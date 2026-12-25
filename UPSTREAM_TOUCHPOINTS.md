@@ -3,15 +3,16 @@
 Tempoo is a thin MIT-licensed fork of [`yetone/alma`](https://github.com/yetone/alma) (macOS desktop focus).
 To keep weekly upstream syncs small and predictable, every **modified upstream file** must be listed here.
 
-## Modified upstream files (15 total)
+## Modified upstream files (18 total)
 
 ### Coexistence isolation (Tempoo vs official Alma)
 
 | File | Why |
 | --- | --- |
-| `desktop-native/cmd/almapack/stage.go` | Default app name (`Tempoo`), slug (`tempoo`), bundle id (`party.monk.tempoo`), URL scheme (`tempoo`) |
-| `desktop-native/cmd/almapack/main.go` | Default update feed URL points to Tempoo releases instead of `updates.alma.now` |
-| `desktop-native/mygo.json` | Dev metadata: `name`, `identifier`, microphone usage description |
+| `desktop-native/cmd/almapack/stage.go` | Default app name (`Tempoo`), slug (`tempoo`), bundle id (`party.monk.tempoo`), URL scheme (`tempoo`), custom `monk/icon.png` |
+| `desktop-native/cmd/almapack/main.go` | Default update feed URL points to Tempoo releases instead of `updates.alma.now`, and macOS bundle/executable paths follow `TEMPOO_APP_NAME` |
+| `desktop-native/cmd/almapack/dmg.go` | Use `TEMPOO_APP_NAME` (default `Tempoo`) for DMG volume name |
+| `desktop-native/mygo.json` | Dev metadata: `name`, `identifier`, macOS usage descriptions (microphone, calendars, local network) |
 | `desktop-native/internal/sidecar/sidecar.go` | Default port `23101` and macOS default `DataDir()` (`~/Library/Application Support/Tempoo`) |
 | `desktop-native/internal/sidecar/fa6_cli.go` | Write `~/.local/bin/tempoo` instead of overwriting `~/.local/bin/alma` |
 | `desktop-native/internal/sidecar/fa6_cli_test.go` | Match POSIX wrapper basename `tempoo` |
@@ -29,6 +30,8 @@ To keep weekly upstream syncs small and predictable, every **modified upstream f
 | `desktop-native/internal/app/composer.go` | Render `provMonkIconID` at full foreground in model chip |
 | `desktop-native/internal/app/fr_quicksetup.go` | Prepend `monk` chip, detect `sk-monk-` prefix, exact-match rank `monk` first |
 | `electron/ai-model.ts` | Default `X-Monk-Web-Search: off` and `X-Monk-Agent: tempoo` for `monk.party` custom providers (user headers win) |
+| `server-go/internal/turns/rawcustom.go` | Apply `withMonkDefaultHeaders` for `monk.party` custom providers in Go raw-custom turns |
+| `server-go/internal/turns/runner.go` | Apply `withMonkDefaultHeaders` for `monk.party` custom providers in Go chat turns |
 
 ## Tempoo-only files (zero upstream conflict surface)
 
@@ -36,9 +39,13 @@ To keep weekly upstream syncs small and predictable, every **modified upstream f
 - `UPSTREAM_TOUCHPOINTS.md`
 - `MONK_NOTICE.md`
 - `monk/brand.json`
+- `monk/icon.svg`
+- `monk/icon.png`
 - `monk/scripts/verify-touchpoints.sh`
 - `monk/scripts/build-macos.sh`
 - `.github/workflows/sync-upstream.yml`
 - `desktop-native/internal/app/prov_monk_icon.go`
 - `desktop-native/internal/app/prov_monk_icon_test.go`
 - `desktop-native/internal/sidecar/tempoo_isolation_test.go`
+- `server-go/internal/turns/monk_headers.go`
+- `server-go/internal/turns/monk_headers_test.go`

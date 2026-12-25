@@ -45,7 +45,7 @@ is_declared() {
 is_tempoo_only() {
   local p="$1"
   case "$p" in
-    .upstream-ref|UPSTREAM_TOUCHPOINTS.md|MONK_NOTICE.md|monk/*|.github/workflows/sync-upstream.yml|desktop-native/internal/app/prov_monk_icon.go|desktop-native/internal/app/prov_monk_icon_test.go|desktop-native/internal/sidecar/tempoo_isolation_test.go)
+    .upstream-ref|UPSTREAM_TOUCHPOINTS.md|MONK_NOTICE.md|monk/*|.github/workflows/sync-upstream.yml|desktop-native/internal/app/prov_monk_icon.go|desktop-native/internal/app/prov_monk_icon_test.go|desktop-native/internal/sidecar/tempoo_isolation_test.go|server-go/internal/turns/monk_headers.go|server-go/internal/turns/monk_headers_test.go)
       return 0 ;;
     *)
       return 1 ;;

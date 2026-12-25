@@ -89,7 +89,7 @@ func makeDMG(app, dmg string) error {
 	}
 	size += size/10 + int64(len(appsIcon)) + 16<<20
 	rw := filepath.Join(work, "rw.dmg")
-	if err := hdiutilRetrying("create", "-ov", "-volname", "Alma", "-srcfolder", src, "-size", fmt.Sprintf("%dk", size>>10),
+	if err := hdiutilRetrying("create", "-ov", "-volname", envOr("TEMPOO_APP_NAME", "Tempoo"), "-srcfolder", src, "-size", fmt.Sprintf("%dk", size>>10),
 		"-fs", "HFS+", "-fsargs", "-c c=64,a=16,e=16", "-format", "UDRW", rw); err != nil {
 		return err
 	}

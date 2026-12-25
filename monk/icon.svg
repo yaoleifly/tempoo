@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </linearGradient>
+    <linearGradient id="flame" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#EA580C"/>
+      <stop offset="50%" stop-color="#F97316"/>
+      <stop offset="100%" stop-color="#FDE047"/>
+    </linearGradient>
+    <linearGradient id="halo" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FB923C" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#F97316" stop-opacity="0.08"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000000" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+  <g transform="translate(46, 46) scale(0.8203125)" filter="url(#shadow)">
+    <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+    <rect x="2" y="2" width="508" height="508" rx="114" stroke="rgba(255,255,255,0.12)" stroke-width="4"/>
+    <circle cx="256" cy="246" r="150" stroke="url(#halo)" stroke-width="12" stroke-linecap="round" fill="none"/>
+    <circle cx="256" cy="148" r="32" fill="url(#flame)"/>
+    <path d="M 172 384 L 208 220 L 256 280 L 224 384 Z" fill="url(#flame)" opacity="0.92"/>
+    <path d="M 340 384 L 304 220 L 256 280 L 288 384 Z" fill="url(#flame)" opacity="0.92"/>
+    <path d="M 256 216 L 278 284 L 256 372 L 234 284 Z" fill="#FFFBEB"/>
+    <circle cx="380" cy="170" r="8" fill="#38BDF8"/>
+    <circle cx="132" cy="310" r="6" fill="#A855F7"/>
+    <circle cx="360" cy="340" r="7" fill="#F59E0B"/>
+  </g>
+</svg>

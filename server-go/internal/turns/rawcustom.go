@@ -36,7 +36,7 @@ func rawCustomModel(db *sql.DB, providerID, modelID, name, apiKey, base, provide
 	if err != nil {
 		return nil, err
 	}
-	headers := withSessionHeaders(modelHeaders(entry, parseCustomHeaders(providerHeaders)), base, "")
+	headers := withMonkDefaultHeaders(withSessionHeaders(modelHeaders(entry, parseCustomHeaders(providerHeaders)), base, ""), base)
 	ua := ""
 	for _, e := range headers {
 		if s, ok := e.value.(string); ok && asciiLower(e.name) == "user-agent" && jsonx.TrimJS(s) != "" {

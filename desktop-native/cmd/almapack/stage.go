@@ -563,13 +563,17 @@ func (p *packer) stage() error {
 
 	// mygo.json: desktop-native's, with what packaging adds.
 	ent := filepath.Join(p.wt, "packaging", "entitlements.mac.plist")
+	iconPath := envOr("TEMPOO_APP_ICON", filepath.Join(p.repo, "monk", "icon.png"))
+	if !exists(iconPath) {
+		iconPath = filepath.Join(p.wt, "resources", "icon.png")
+	}
 	cfg := map[string]any{
 		"name":       envOr("TEMPOO_APP_NAME", "Tempoo"),
 		"slug":       envOr("TEMPOO_APP_SLUG", "tempoo"),
 		"identifier": envOr("ALMA_NATIVE_IDENTIFIER", "party.monk.tempoo"),
 		"version":    p.version,
 		"main":       "github.com/yetone/alma/desktop-native",
-		"icon":       filepath.Join(p.wt, "resources", "icon.png"),
+		"icon":       iconPath,
 		"out":        filepath.Join(p.out, "app"),
 		"urlSchemes": []string{"tempoo"},
 		"macos": map[string]any{

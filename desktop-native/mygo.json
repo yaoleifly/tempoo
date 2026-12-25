@@ -6,6 +6,9 @@
   "macos": {
     "infoPlist": {
       "NSMicrophoneUsageDescription": "Tempoo needs access to the microphone for speech-to-text transcription using Whisper.",
+      "NSCalendarsUsageDescription": "Tempoo needs access to your calendars to query and manage events.",
+      "NSCalendarsFullAccessUsageDescription": "Tempoo needs full access to your calendars to query and manage events.",
+      "NSLocalNetworkUsageDescription": "Tempoo connects straight to your other computers on this network to use their agents, instead of going through the relay.",
       "CFBundleDocumentTypes": [
         {
           "CFBundleTypeName": "Folder",

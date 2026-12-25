@@ -482,7 +482,7 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 		// ("merged into every request body for this model"): chat turns sent
 		// neither, only the utility calls did (Discord: 小布haly).
 		entry, _ := rawModelEntry(p.ModelID, availableModels.String)
-		headers := withSessionHeaders(modelHeaders(entry, parseCustomHeaders(customHeaders.String)), base, p.ThreadID)
+		headers := withMonkDefaultHeaders(withSessionHeaders(modelHeaders(entry, parseCustomHeaders(customHeaders.String)), base, p.ThreadID), base)
 		sdkH, hErr := sdkHeaders(headers)
 		fetch := withModelExtraBody(entry, fetch)
 		if hErr != nil {
