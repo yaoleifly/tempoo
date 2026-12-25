@@ -11,21 +11,21 @@ package personal
 // Mirrored by electron/personal/today.ts (gist, readFailure).
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 var (
-	gistLeadIn = regexp.MustCompile(`[:：]$`)
-	gistFiller = regexp.MustCompile(`^(?i:有(?:一)?[条个件]?新的?(?:消息|邮件|动态|情况)?|新消息|好的|嗯+|收到|简单(?:说|讲)|总结(?:一下)?|汇报(?:一下)?|先说结论|结论|heads[ -]up|quick update|update|fyi|note|ok(?:ay)?|sure|alright)[ \t]*[:：,，][ \t]*`)
+	gistLeadIn = lazyre.New(`[:：]$`)
+	gistFiller = lazyre.New(`^(?i:有(?:一)?[条个件]?新的?(?:消息|邮件|动态|情况)?|新消息|好的|嗯+|收到|简单(?:说|讲)|总结(?:一下)?|汇报(?:一下)?|先说结论|结论|heads[ -]up|quick update|update|fyi|note|ok(?:ay)?|sure|alright)[ \t]*[:：,，][ \t]*`)
 	// The words a correction takes back run from the last space or mark to
 	// the "...不对，" (at most 8 characters), the marker included.
-	gistCorrection = regexp.MustCompile(`[^ \t，,。.、；;：:（(]{0,8}(?:\.{2,}|…+|——?|[，,])[ \t]*(?:不对|哦不|噢不|更正一下|更正|(?i:no wait|i mean))[ \t]*[，,、:：]?[ \t]*`)
-	gistDots       = regexp.MustCompile(`\.{3,}`)
-	gistSpaces     = regexp.MustCompile(`[ \t]{2,}`)
+	gistCorrection = lazyre.New(`[^ \t，,。.、；;：:（(]{0,8}(?:\.{2,}|…+|——?|[，,])[ \t]*(?:不对|哦不|噢不|更正一下|更正|(?i:no wait|i mean))[ \t]*[，,、:：]?[ \t]*`)
+	gistDots       = lazyre.New(`\.{3,}`)
+	gistSpaces     = lazyre.New(`[ \t]{2,}`)
 )
 
 // summaryLines is text's lines with words in them, their markdown taken
@@ -84,18 +84,18 @@ func tidyGist(l string) string {
 }
 
 var (
-	failRetries  = regexp.MustCompile(`^\[Failed after (\d+) retries\][ \t]*`)
-	failAttempts = regexp.MustCompile(`(?i)(?:AI_RetryError:[ \t]*)?Failed after (\d+) attempts(?: with non-retryable error)?[.:]?[ \t]*(?:Last error:[ \t]*)?`)
-	failErrName  = regexp.MustCompile(`^(?:AI_[A-Za-z]+|[A-Z][A-Za-z]*Error):[ \t]*`)
+	failRetries  = lazyre.New(`^\[Failed after (\d+) retries\][ \t]*`)
+	failAttempts = lazyre.New(`(?i)(?:AI_RetryError:[ \t]*)?Failed after (\d+) attempts(?: with non-retryable error)?[.:]?[ \t]*(?:Last error:[ \t]*)?`)
+	failErrName  = lazyre.New(`^(?:AI_[A-Za-z]+|[A-Z][A-Za-z]*Error):[ \t]*`)
 	failKinds    = []struct {
 		kind string
-		re   *regexp.Regexp
+		re   *lazyre.Regexp
 	}{
-		{"quota", regexp.MustCompile(`(?i)quota|insufficient[_ ]|billing|credit balance|exceeded your current`)},
-		{"rateLimit", regexp.MustCompile(`(?i)\b429\b|rate.?limit|too many requests|throttl`)},
-		{"auth", regexp.MustCompile(`(?i)\b40[13]\b|unauthori[sz]ed|forbidden|authenticat|invalid.{0,12}(?:api.?key|token)|(?:api.?key|token).{0,12}(?:invalid|expired)`)},
-		{"network", regexp.MustCompile(`(?i)timed? ?out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|fetch failed|network|socket hang up|getaddrinfo`)},
-		{"overloaded", regexp.MustCompile(`(?i)overloaded|\b50[0234]\b|server.?error|service unavailable|bad gateway|capacity|busy`)},
+		{"quota", lazyre.New(`(?i)quota|insufficient[_ ]|billing|credit balance|exceeded your current`)},
+		{"rateLimit", lazyre.New(`(?i)\b429\b|rate.?limit|too many requests|throttl`)},
+		{"auth", lazyre.New(`(?i)\b40[13]\b|unauthori[sz]ed|forbidden|authenticat|invalid.{0,12}(?:api.?key|token)|(?:api.?key|token).{0,12}(?:invalid|expired)`)},
+		{"network", lazyre.New(`(?i)timed? ?out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|fetch failed|network|socket hang up|getaddrinfo`)},
+		{"overloaded", lazyre.New(`(?i)overloaded|\b50[0234]\b|server.?error|service unavailable|bad gateway|capacity|busy`)},
 	}
 )
 

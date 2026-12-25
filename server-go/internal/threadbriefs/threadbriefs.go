@@ -17,11 +17,11 @@ import (
 	"math"
 	"net/http"
 	"os"
-	"regexp"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/settings"
 )
@@ -69,7 +69,7 @@ func (s *Service) db() (*sql.DB, error) {
 
 // loneSurrogate finds a \uD800-\uDFFF escape: JSON.parse keeps a lone
 // surrogate that Go strings cannot hold, so such rows defer.
-var loneSurrogate = regexp.MustCompile(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
+var loneSurrogate = lazyre.New(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
 
 // parseJS is JSON.parse of a stored column; ok is false when it throws.
 func parseJS(raw string) (any, bool, error) {
@@ -309,9 +309,9 @@ const (
 const jsSpace = `\t\n\x{0B}\f\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}`
 
 var (
-	fence     = regexp.MustCompile("^```(?:json)?[" + jsSpace + "]*|[" + jsSpace + "]*```$")
-	braces    = regexp.MustCompile(`(?s)\{.*\}`)
-	trimSpace = regexp.MustCompile("^[" + jsSpace + "]+|[" + jsSpace + "]+$")
+	fence     = lazyre.New("^```(?:json)?[" + jsSpace + "]*|[" + jsSpace + "]*```$")
+	braces    = lazyre.New(`(?s)\{.*\}`)
+	trimSpace = lazyre.New("^[" + jsSpace + "]+|[" + jsSpace + "]+$")
 )
 
 func jsTrim(s string) string { return trimSpace.ReplaceAllString(s, "") }

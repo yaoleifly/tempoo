@@ -1,12 +1,12 @@
 package app
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // The Christmas easter egg (chatview_christmas.go) in a herdr chat. Alma
@@ -17,7 +17,7 @@ import (
 
 // hdcXmasGreetRe is a Christmas greeting, in the languages Alma speaks and
 // a few more.
-var hdcXmasGreetRe = regexp.MustCompile(`(?i)\b(merry|happy)\s+(christmas|xmas|x-mas)\b|圣诞快乐|聖誕快樂|聖诞快乐|メリー\s*クリスマス|メリクリ|메리\s*크리스마스|feliz\s+navidad|joyeux\s+no[eë]l|frohe\s+weihnachten|buon\s+natale|feliz\s+natal|<!?--\s*christmas\s*-->|<span\s+christmas\s*/?>`)
+var hdcXmasGreetRe = lazyre.New(`(?i)\b(merry|happy)\s+(christmas|xmas|x-mas)\b|圣诞快乐|聖誕快樂|聖诞快乐|メリー\s*クリスマス|メリクリ|메리\s*크리스마스|feliz\s+navidad|joyeux\s+no[eë]l|frohe\s+weihnachten|buon\s+natale|feliz\s+natal|<!?--\s*christmas\s*-->|<span\s+christmas\s*/?>`)
 
 // hdcXmasScan is a chat's scan, rerun only when its items change.
 type hdcXmasScan struct {

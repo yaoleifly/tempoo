@@ -2,8 +2,8 @@ package toolgen
 
 import (
 	"errors"
-	"regexp"
 
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 )
 
@@ -40,7 +40,7 @@ func keepNode(err error) error {
 	return ErrNode
 }
 
-var typeWordRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+var typeWordRE = lazyre.New(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 // typeWord is a provider type as a wake reason may name it: the
 // lower-case word a type is, else "other".

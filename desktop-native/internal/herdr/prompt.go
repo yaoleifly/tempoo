@@ -5,11 +5,12 @@ package herdr
 
 import (
 	"encoding/json"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // PromptOption is one numbered choice.
@@ -309,11 +310,11 @@ func MoveKeys(n int) []string {
 var (
 	// A choice's text may start on the row under its number (agy wraps a
 	// long one there): the number alone is a row of it too.
-	rePromptOption  = regexp.MustCompile(`^([❯›>]\s*)?([↑↓]\s*)?(\d{1,3})[.)](?:\s+(.+))?$`)
-	rePromptMore    = regexp.MustCompile(`^… \+(\d+) \S+$`)
-	rePromptClosing = regexp.MustCompile(`^([❯›>]\s*)?(Submit|Next)(\s{3,}.*)?$`)
-	rePromptBox     = regexp.MustCompile(`^\[([ xX✓✔☒])\]\s+`)
-	reIndented3     = regexp.MustCompile(`^ {3}`)
+	rePromptOption  = lazyre.New(`^([❯›>]\s*)?([↑↓]\s*)?(\d{1,3})[.)](?:\s+(.+))?$`)
+	rePromptMore    = lazyre.New(`^… \+(\d+) \S+$`)
+	rePromptClosing = lazyre.New(`^([❯›>]\s*)?(Submit|Next)(\s{3,}.*)?$`)
+	rePromptBox     = lazyre.New(`^\[([ xX✓✔☒])\]\s+`)
+	reIndented3     = lazyre.New(`^ {3}`)
 )
 
 func trimFrame(s string) string {
@@ -534,7 +535,7 @@ func promptJoin(label, more string) string {
 }
 
 // reSpaceToggle: the keys line says Space ticks a box.
-var reSpaceToggle = regexp.MustCompile(`(?i)\bspace\s+(to\s+)?toggle\b`)
+var reSpaceToggle = lazyre.New(`(?i)\bspace\s+(to\s+)?toggle\b`)
 
 // keysRowAfter is the first keys line between the choices (ending on row start)
 // and row end, -1 when there is none.
@@ -550,7 +551,7 @@ func keysRowAfter(raw []string, start, end int) int {
 
 // reQuestionHeader is agy's header over its question's choices: "Question
 // 1/2: Which color?".
-var reQuestionHeader = regexp.MustCompile(`^Question \d+/\d+\b`)
+var reQuestionHeader = lazyre.New(`^Question \d+/\d+\b`)
 
 // isMenu: the numbered list on rows start..end is a menu waiting on a key,
 // not a list the agent wrote. A list above the agent's own input box is the

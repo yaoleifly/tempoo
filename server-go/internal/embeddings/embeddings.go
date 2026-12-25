@@ -20,12 +20,12 @@ import (
 	"errors"
 	"math"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/providers"
 )
@@ -54,7 +54,7 @@ type Result struct {
 
 const defaultModel = "text-embedding-3-small"
 
-var schemeRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.\-]*:`)
+var schemeRE = lazyre.New(`^[A-Za-z][A-Za-z0-9+.\-]*:`)
 
 // validURL is `new URL(s)` not throwing. ok=false: Go cannot tell.
 func validURL(s string) (valid, ok bool) {

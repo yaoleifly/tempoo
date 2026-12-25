@@ -499,6 +499,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	chatCol.Children(func() {
 		a.leadBannersView(c, p, leadSelRef(sel), rowsL, rowsR) // lead_ui.go
 		wrap := ui.Box(c.Key("hdc-scroll-wrap")).Grow(1).MinHeight(0).FillWidth()
+		a.cmpNoteFree(wrap) // composer_expand.go
 		wrap.Children(func() {
 			held, rest := groups[:hold], groups[hold:]
 			if cut > 0 {
@@ -605,7 +606,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			a.hdcTimeline(c, p, s.store, &st, ps, all, wrap) // hdc_timeline.go
 			a.hdcFindBar(c, p, ps, all)                      // hdc_find.go
 		})
-		a.hdcQuoteBar(c, p, s, ps, wrap.Bounds()) // hdc_quote.go
+		a.hdcQuoteBar(c, p, s, ps, wrap) // hdc_quote.go
 		ui.Column(c.Key("hdc-bottom")).FillWidth().Shrink(0).Padding(0, botR, 0, botL).Children(func() {
 			a.hdcSwarmStrip(c, p, ps)
 			if !a.lgSquadBar(c, p, leadSelRef(sel), 6.5) { // lg_battle.go

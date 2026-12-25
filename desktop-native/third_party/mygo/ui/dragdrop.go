@@ -226,7 +226,7 @@ func (rt *engine) handPress(x, y float32) *state {
 	s.pressed = false
 	a.pressed, a.pressMods, a.pressPending = true, s.pressMods, true
 	a.pressX, a.pressY = a.local(px, py)
-	a.drag.reset(rt.now(), px, py)
+	a.pressAt(rt.now(), px, py)
 	return a
 }
 

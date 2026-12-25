@@ -12,43 +12,44 @@ package projecticon
 
 import (
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // IconPx is ICON_PX: the edge of the PNG sent.
 const IconPx = 96
 
 var (
-	imageRe = regexp.MustCompile(`(?i)\.(png|svg|ico|jpe?g|webp)$`)
+	imageRe = lazyre.New(`(?i)\.(png|svg|ico|jpe?g|webp)$`)
 	// skipDir is SKIP_DIR: folders whose images are never the project's logo.
-	skipDir = regexp.MustCompile(`^(node_modules|vendor|vendors|third_party|third-party|thirdparty|deps|external|pods|carthage|\.git|\.next|\.nuxt|\.svelte-kit|\.turbo|\.cache|dist|out|target|coverage|deriveddata|tmp|temp|__fixtures__|fixtures?|testdata|test|tests|__tests__|e2e|spec|specs|__snapshots__|snapshots|mocks?|__mocks__|examples?|samples?|demos?|screenshots?|playground|benchmarks?|locales?|i18n|emoji|emojis|flags|avatars?|stickers?|wallpapers?|backgrounds?|textures?|sprites?|fonts?|node|site-packages|\.venv|venv)$`)
+	skipDir = lazyre.New(`^(node_modules|vendor|vendors|third_party|third-party|thirdparty|deps|external|pods|carthage|\.git|\.next|\.nuxt|\.svelte-kit|\.turbo|\.cache|dist|out|target|coverage|deriveddata|tmp|temp|__fixtures__|fixtures?|testdata|test|tests|__tests__|e2e|spec|specs|__snapshots__|snapshots|mocks?|__mocks__|examples?|samples?|demos?|screenshots?|playground|benchmarks?|locales?|i18n|emoji|emojis|flags|avatars?|stickers?|wallpapers?|backgrounds?|textures?|sprites?|fonts?|node|site-packages|\.venv|venv)$`)
 	// artDir is ART_DIR: folders that hold a project's own artwork.
-	artDir = regexp.MustCompile(`^(public|static|assets|asset|build|buildresources|resources|res|app|images|image|img|imgs|media|branding|brand|logo|logos|icon|icons|art|artwork|\.github|docs|doc|web|www|site|src-tauri|electron)$`)
+	artDir = lazyre.New(`^(public|static|assets|asset|build|buildresources|resources|res|app|images|image|img|imgs|media|branding|brand|logo|logos|icon|icons|art|artwork|\.github|docs|doc|web|www|site|src-tauri|electron)$`)
 
-	scaleSuffix = regexp.MustCompile(`@\dx$`)
-	stemOnce    = regexp.MustCompile(`[-_.]?(\d+x\d+|\d{2,4}(px)?|x?x?x?hdpi|mdpi|ldpi|dark|light|white|black|color|colour|mono|default|round|rounded|square|filled|transparent|bg|nobg|original|full|large|small)$`)
-	stemTwice   = regexp.MustCompile(`[-_.]?(\d+x\d+|\d{2,4}(px)?|dark|light|white|black|color|colour|mono|default|round|rounded|square|filled|transparent)$`)
-	nameSeps    = regexp.MustCompile(`[-_ .]`)
+	scaleSuffix = lazyre.New(`@\dx$`)
+	stemOnce    = lazyre.New(`[-_.]?(\d+x\d+|\d{2,4}(px)?|x?x?x?hdpi|mdpi|ldpi|dark|light|white|black|color|colour|mono|default|round|rounded|square|filled|transparent|bg|nobg|original|full|large|small)$`)
+	stemTwice   = lazyre.New(`[-_.]?(\d+x\d+|\d{2,4}(px)?|dark|light|white|black|color|colour|mono|default|round|rounded|square|filled|transparent)$`)
+	nameSeps    = lazyre.New(`[-_ .]`)
 
-	reAppIconStem = regexp.MustCompile(`^(app)?icon`)
-	reDarkTinted  = regexp.MustCompile(`(dark|tinted)`)
-	reAppIcon     = regexp.MustCompile(`^app[-_ ]?icon$`)
-	reLogoMark    = regexp.MustCompile(`^logo[-_ ]?(mark|icon|symbol|square|only)$`)
-	reMark        = regexp.MustCompile(`^(mark|symbol)$`)
-	reIconOnly    = regexp.MustCompile(`^icon[-_ ]?(only|mark)$`)
-	reLauncher    = regexp.MustCompile(`^ic_launcher$`)
-	reChrome      = regexp.MustCompile(`^android-chrome$`)
-	reLogoDash    = regexp.MustCompile(`^logo[-_ ]`)
-	reWordy       = regexp.MustCompile(`(text|word|type|full|horizontal|banner|wide|long|name|lockup)`)
-	reIconLogo    = regexp.MustCompile(`(icon|logo)`)
-	reForeground  = regexp.MustCompile(`^ic_launcher_foreground$`)
-	reSizedName   = regexp.MustCompile(`^(icon)?[-_]?$`)
-	reDigits      = regexp.MustCompile(`\d{2,4}`)
-	reSize        = regexp.MustCompile(`(?i)(\d{2,4})(?:x\d+)?(?:@(\d)x)?\.[a-z]+$`)
+	reAppIconStem = lazyre.New(`^(app)?icon`)
+	reDarkTinted  = lazyre.New(`(dark|tinted)`)
+	reAppIcon     = lazyre.New(`^app[-_ ]?icon$`)
+	reLogoMark    = lazyre.New(`^logo[-_ ]?(mark|icon|symbol|square|only)$`)
+	reMark        = lazyre.New(`^(mark|symbol)$`)
+	reIconOnly    = lazyre.New(`^icon[-_ ]?(only|mark)$`)
+	reLauncher    = lazyre.New(`^ic_launcher$`)
+	reChrome      = lazyre.New(`^android-chrome$`)
+	reLogoDash    = lazyre.New(`^logo[-_ ]`)
+	reWordy       = lazyre.New(`(text|word|type|full|horizontal|banner|wide|long|name|lockup)`)
+	reIconLogo    = lazyre.New(`(icon|logo)`)
+	reForeground  = lazyre.New(`^ic_launcher_foreground$`)
+	reSizedName   = lazyre.New(`^(icon)?[-_]?$`)
+	reDigits      = lazyre.New(`\d{2,4}`)
+	reSize        = lazyre.New(`(?i)(\d{2,4})(?:x\d+)?(?:@(\d)x)?\.[a-z]+$`)
 )
 
 // jsLen is a string's .length (UTF-16 code units).

@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // jsSpace is JS's \s as a regexp class body.
@@ -243,13 +244,13 @@ func WindowsArgv(line string) []string {
 	return out
 }
 
-var digitsRe = regexp.MustCompile(`^\d+$`)
+var digitsRe = lazyre.New(`^\d+$`)
 
 // ParseWindowsProcesses is core-source.ts parseWindowsProcesses: pid,
 // parent, start (ms) and command line, tab-separated.
 func ParseWindowsProcesses(out string) *Processes {
 	procs := &Processes{By: map[int]ProcessInfo{}}
-	for _, line := range regexp.MustCompile(`\r?\n`).Split(out, -1) {
+	for _, line := range lineBreak.Split(out, -1) {
 		f := strings.Split(line, "\t")
 		if len(f) < 2 || !digitsRe.MatchString(f[0]) || !digitsRe.MatchString(f[1]) {
 			continue
@@ -273,10 +274,10 @@ func ParseWindowsProcesses(out string) *Processes {
 func baseName(p string) string { return p[strings.LastIndexAny(p, `/\`)+1:] }
 
 var (
-	claudeExe     = regexp.MustCompile(`(?i)^claude(?:\.exe)?$`)
-	claudeScript  = regexp.MustCompile(`@anthropic-ai[\\/]claude-code[\\/]|[\\/]claude[\\/]versions[\\/][^\\/]+$|claude_(?:local|remote)_launcher\.cjs$`)
-	scriptRuntime = regexp.MustCompile(`(?i)^(node|bun|deno)(?:\.exe)?$`)
-	jsSpaces      = regexp.MustCompile(`[` + jsSpace + `]+`)
+	claudeExe     = lazyre.New(`(?i)^claude(?:\.exe)?$`)
+	claudeScript  = lazyre.New(`@anthropic-ai[\\/]claude-code[\\/]|[\\/]claude[\\/]versions[\\/][^\\/]+$|claude_(?:local|remote)_launcher\.cjs$`)
+	scriptRuntime = lazyre.New(`(?i)^(node|bun|deno)(?:\.exe)?$`)
+	jsSpaces      = lazyre.New(`[` + jsSpace + `]+`)
 )
 
 // IsClaudeCommand is core-source.ts isClaudeCommand: whether a command line
@@ -364,9 +365,9 @@ func IsShellTerminal(t *jsonx.Object) bool {
 var (
 	rawKeyBytes = map[string]string{"enter": "\r", "tab": "\t", "backspace": "\x7f", "esc": "\x1b", "escape": "\x1b", "space": " ", "shift+tab": "\x1b[Z"}
 	arrowFinals = map[string]string{"up": "A", "down": "B", "right": "C", "left": "D"}
-	arrowRe     = regexp.MustCompile(`^((?:(?:ctrl|alt|shift)\+)*)(up|down|left|right)$`)
-	ctrlRe      = regexp.MustCompile(`^ctrl\+([a-z])$`)
-	decckmRe    = regexp.MustCompile(`\x1b\[\?([0-9;]+)([hl])`)
+	arrowRe     = lazyre.New(`^((?:(?:ctrl|alt|shift)\+)*)(up|down|left|right)$`)
+	ctrlRe      = lazyre.New(`^ctrl\+([a-z])$`)
+	decckmRe    = lazyre.New(`\x1b\[\?([0-9;]+)([hl])`)
 )
 
 // arrowBytes is core-source.ts arrowBytes; appCursor nil is unknown.

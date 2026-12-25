@@ -2,7 +2,7 @@
 // has to be somewhere in what the row says about the chat, or in the
 // workspace, agent or folder it is in, ignoring case and accents.
 
-import Foundation
+import SwiftUI
 
 enum AgentSearch {
     /// The query's words; none for a blank query.
@@ -17,6 +17,20 @@ enum AgentSearch {
         guard !terms.isEmpty else { return true }
         let text = haystack.joined(separator: "\n")
         return terms.allSatisfy { text.localizedStandardContains($0) }
+    }
+
+    /// The snippet with each word of the query in the text colour, bold.
+    static func marked(_ text: String, query: String) -> AttributedString {
+        var out = AttributedString(text)
+        for term in terms(query) {
+            var from = out.startIndex
+            while from < out.endIndex, let r = out[from...].range(of: term, options: [.caseInsensitive, .diacriticInsensitive]) {
+                out[r].foregroundColor = Theme.Text.primary
+                out[r].inlinePresentationIntent = .stronglyEmphasized
+                from = r.upperBound
+            }
+        }
+        return out
     }
 
     /// What a chat can be found by: its name, the workspace it is in, and

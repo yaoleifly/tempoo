@@ -65,7 +65,7 @@ export interface SleepOverlay {
 export const WOKEN_CARRY_MS = 60_000;
 
 /** A terminal title that names only the agent, the shell or a path (desktop herdr genericTitle). */
-const AGENT_ONLY_TITLE = /^(claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|grok|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|\/.*|[a-z]:\\.*|.*\.exe( .*)?)$/i;
+const AGENT_ONLY_TITLE = /^(claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|hermes|grok|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|\/.*|[a-z]:\\.*|.*\.exe( .*)?)$/i;
 
 export class HerdrSleep {
     private panes = new Map<string, SleepingPane>();

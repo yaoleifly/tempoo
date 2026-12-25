@@ -35,7 +35,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -43,6 +42,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // proxySettings is normalizeProxySettings' result.
@@ -996,7 +996,7 @@ func (f *netFetcher) Do(ctx context.Context, method, rawURL string, headers []he
 // quota, not a window, and the response goes back instead of waiting it out.
 const maxRetryAfter = 5 * time.Minute
 
-var retryAfterNum = regexp.MustCompile(`^\d+(\.\d+)?$`)
+var retryAfterNum = lazyre.New(`^\d+(\.\d+)?$`)
 
 // retryAfter is network.ts retryAfterMs: how long the server asked to wait
 // (retry-after-ms, or Retry-After as seconds or an HTTP date).

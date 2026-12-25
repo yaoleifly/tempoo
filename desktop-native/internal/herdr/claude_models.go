@@ -1,6 +1,11 @@
 package herdr
 
-import "strings"
+import (
+	"slices"
+	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
+)
 
 // The aliases Claude Code's /model takes, and the levels /effort takes, as
 // the phone's model menu offers them (AgentModels.swift).
@@ -16,6 +21,59 @@ type ModelChoice struct {
 	Argument string
 	Name     string
 	Checked  bool
+}
+
+var (
+	reClaudeVersionID   = lazyre.New(`claude-([a-z]+)-(\d+)(?:-(\d{1,2})(?:\D|$))?`)
+	reClaudeVersionName = lazyre.New(`^([a-z]+) (\d+)(?:\.(\d+))?(?: \(1m.*\))?$`)
+)
+
+// claudeVersion is the Claude version a model's id or a list's name says
+// ("claude-sonnet-5-6", "Sonnet 5.6" → "sonnet 5.6"), its 1M context aside;
+// "" when it says none ("Sonnet", "Sonnet · glm-4.6").
+func claudeVersion(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	m := reClaudeVersionID.FindStringSubmatch(s)
+	if m == nil {
+		m = reClaudeVersionName.FindStringSubmatch(s)
+	}
+	if m == nil {
+		return ""
+	}
+	v := m[1] + " " + m[2]
+	if m[3] != "" {
+		v += "." + m[3]
+	}
+	return v
+}
+
+func claudeOneM(s string) bool {
+	s = strings.ToLower(s)
+	return strings.HasSuffix(s, "[1m]") || strings.Contains(s, "(1m")
+}
+
+// ListedVersion is the listed model that is model's version by the name the
+// host gives it, or nil: the alias "sonnet" for claude-sonnet-5-6 where it
+// is listed as "Sonnet 5.6".
+func (l AgentLaunch) ListedVersion(model string) *AgentModelOption {
+	v := claudeVersion(model)
+	if v == "" {
+		return nil
+	}
+	i := slices.IndexFunc(l.Models, func(m AgentModelOption) bool {
+		return claudeVersion(m.Name()) == v && claudeOneM(m.ID) == claudeOneM(model)
+	})
+	if i < 0 {
+		return nil
+	}
+	return &l.Models[i]
+}
+
+// RunsOther is whether the host names the model listed as m by another
+// version than model's: "Sonnet 5.6" isn't what a session on Sonnet 5.5 is on.
+func (m AgentModelOption) RunsOther(model string) bool {
+	a, b := claudeVersion(m.Name()), claudeVersion(model)
+	return a != "" && b != "" && a != b
 }
 
 // CurrentModel is the model in use: the transcript's, or before any reply

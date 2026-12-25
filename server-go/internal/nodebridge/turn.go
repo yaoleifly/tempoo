@@ -305,7 +305,7 @@ type TurnNativeWeb struct {
 // resolved it: the shell, its args, the running CLI's directory (bound onto
 // PATH), the environment (getEnhancedEnv + CI + DEBIAN_FRONTEND), the scratch
 // dir (the cwd fallback), RTK's prefix and database, and the thread's channel
-// chat id (ALMA_CHAT_ID).
+// chat id (ALMA_CHAT_ID; a turn sent in the app gets none, turns.sentFromApp).
 type TurnNativeBash struct {
 	Shell      string            `json:"shell"`
 	ShellArgs  []string          `json:"shellArgs"`

@@ -31,6 +31,8 @@ When typing in the message input:
 |----------|--------|
 | `Enter` | Send message |
 | `Shift + Enter` | New line |
+| `Cmd + Enter` / `Ctrl + Enter` | Send from the expanded message box, where `Enter` starts a new line |
+| `Esc` | Collapse the expanded message box |
 
 ## Tips
 

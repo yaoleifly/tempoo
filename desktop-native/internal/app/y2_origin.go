@@ -12,7 +12,6 @@ package app
 
 import (
 	"encoding/json"
-	"regexp"
 	"strconv"
 	"time"
 
@@ -20,12 +19,13 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 // ---- generationError.ts: thinking-block binding ----
 
-var y2ThinkingBindingRe = regexp.MustCompile(`(?i)invalid signature in thinking block|bound to a different conversation`)
+var y2ThinkingBindingRe = lazyre.New(`(?i)invalid signature in thinking block|bound to a different conversation`)
 
 // y2ThinkingBindingMessage is THINKING_BINDING_DISPLAY_MESSAGE.
 const y2ThinkingBindingMessage = "The model's earlier reasoning no longer matches this conversation (the context was compacted or the system prompt changed). Press Retry to continue without it."

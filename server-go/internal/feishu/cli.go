@@ -18,21 +18,21 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // FallbackVersion is FALLBACK_CLI_VERSION.
 const FallbackVersion = "1.0.51"
 
 var (
-	ansiRE    = regexp.MustCompile("\x1b\\[[0-9;]*[A-Za-z]")
-	versionRE = regexp.MustCompile(`(\d+\.\d+\.\d+)`)
+	ansiRE    = lazyre.New("\x1b\\[[0-9;]*[A-Za-z]")
+	versionRE = lazyre.New(`(\d+\.\d+\.\d+)`)
 )
 
 func stripAnsi(s string) string { return ansiRE.ReplaceAllString(s, "") }

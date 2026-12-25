@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { agyAsks, agyDialogAsks, agyTurn, claudeComposer, claudeTurn, composerHoldsPaste, codexTurn, piTurn, piTurnRuns, pickerOpen, showsChoice, tailLines, transcriptBusy, waitsOnPerson } from './core-status';
+import { agyAsks, agyDialogAsks, agyTurn, claudeComposer, claudeTurn, composerHoldsPaste, codexTurn, hermesScreen, piTurn, piTurnRuns, pickerOpen, showsChoice, tailLines, transcriptBusy, waitsOnPerson } from './core-status';
 
 const j = (...lines: object[]) => lines.map(l => JSON.stringify(l));
 const assistant = (stop_reason: string | null, ...content: object[]) => ({ type: 'assistant', message: { role: 'assistant', stop_reason, content } });
@@ -471,5 +471,31 @@ describe('pickerOpen', () => {
         // Closed, its rows in the scrollback over the composer, it is no picker.
         expect(pickerOpen(narrow + '\n π > ◒ Opus 5.5 > ▶─2%┃─1M─\n╰─  ⇧⇥ to change thinking effort\n')).toBe(false);
         expect(showsChoice(narrow)).toBe(false);
+    });
+});
+
+describe('hermesScreen', () => {
+    const screens = path.join(__dirname, '..', '..', 'server-go', 'internal', 'herdr', 'testdata', 'hermes-screens');
+    const screen = (name: string) => fs.readFileSync(path.join(screens, `${name}.txt`), 'utf8');
+
+    it('reads what Hermes does from the mark on its box, wide and narrow', () => {
+        for (const at of ['', 'narrow-']) {
+            expect(hermesScreen(screen(`${at}idle`))).toBe('idle');
+            expect(hermesScreen(screen(`${at}working`))).toBe('working');
+            expect(hermesScreen(screen(`${at}approval`))).toBe('blocked');
+        }
+    });
+
+    it('knows the other marks, and no box when there is none', () => {
+        const approval = screen('approval');
+        const at = approval.lastIndexOf('⚠');
+        const marked = (mark: string) => hermesScreen(approval.slice(0, at) + mark + approval.slice(at + 1));
+        for (const mark of ['?', '✎', '🔐', '🔑', '⚙']) expect(marked(mark)).toBe('ask');
+        for (const mark of ['⠹', '☤']) expect(marked(mark)).toBe('working');
+        for (const mark of ['●', '◉']) expect(marked(mark)).toBeNull();
+        for (const mark of ['🎤', '❯', 'coder ❯', '→']) expect(marked(mark)).toBe('idle');
+        const line = '─'.repeat(40);
+        for (const none of ['', '~/app $ hermes\n', `${line}\n● ⚠ look out\n${line}\n\n╭─ ☤ Hermes ───╮\nHello\n`, `${line}\n⚠ Careful with this one.\n`])
+            expect(hermesScreen(none)).toBeNull();
     });
 });

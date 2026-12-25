@@ -37,7 +37,7 @@ type szPaDateSt struct {
 var szPaDates = map[*string]*szPaDateSt{}
 
 // szPaCalIcon is Chromium's calendar-picker-indicator glyph.
-var szPaCalIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="15" height="16" viewBox="0 0 15 16"><path fill="currentColor" d="M4 0h1v2h5V0h1v2h2.5A1.5 1.5 0 0 1 15 3.5v11a1.5 1.5 0 0 1-1.5 1.5h-12A1.5 1.5 0 0 1 0 14.5v-11A1.5 1.5 0 0 1 1.5 2H4zM1 6v8.5a.5.5 0 0 0 .5.5h12a.5.5 0 0 0 .5-.5V6zm0-1h13V3.5a.5.5 0 0 0-.5-.5h-12a.5.5 0 0 0-.5.5zm2 3h2v2H3zm3.5 0h2v2h-2zM10 8h2v2h-2zm-7 3.5h2v2H3zm3.5 0h2v2h-2z"/></svg>`))
+var szPaCalIcon = svgLit(`<svg xmlns="http://www.w3.org/2000/svg" width="15" height="16" viewBox="0 0 15 16"><path fill="currentColor" d="M4 0h1v2h5V0h1v2h2.5A1.5 1.5 0 0 1 15 3.5v11a1.5 1.5 0 0 1-1.5 1.5h-12A1.5 1.5 0 0 1 0 14.5v-11A1.5 1.5 0 0 1 1.5 2H4zM1 6v8.5a.5.5 0 0 0 .5.5h12a.5.5 0 0 0 .5-.5V6zm0-1h13V3.5a.5.5 0 0 0-.5-.5h-12a.5.5 0 0 0-.5.5zm2 3h2v2H3zm3.5 0h2v2h-2zM10 8h2v2h-2zm-7 3.5h2v2H3zm3.5 0h2v2h-2z"/></svg>`)
 
 var szPaCalUp = lucide(`<path d="m18 15-6-6-6 6"/>`)
 var szPaCalDown = lucide(`<path d="m6 9 6 6 6-6"/>`)

@@ -22,7 +22,6 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -34,6 +33,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -198,11 +198,11 @@ func qwShareTime(m api.Message) time.Time {
 }
 
 var (
-	qwShareCodeBlock = regexp.MustCompile("```[\\s\\S]*?```")
-	qwShareCode      = regexp.MustCompile("`[^`]+`")
-	qwShareLink      = regexp.MustCompile(`\[([^\]]+)\]\([^)]+\)`)
-	qwShareMarks     = regexp.MustCompile(`[#*_~]`)
-	qwShareNL        = regexp.MustCompile(`\n+`)
+	qwShareCodeBlock = lazyre.New("```[\\s\\S]*?```")
+	qwShareCode      = lazyre.New("`[^`]+`")
+	qwShareLink      = lazyre.New(`\[([^\]]+)\]\([^)]+\)`)
+	qwShareMarks     = lazyre.New(`[#*_~]`)
+	qwShareNL        = lazyre.New(`\n+`)
 )
 
 // qwSharePreviewText is MessageSelector's getPreviewText.

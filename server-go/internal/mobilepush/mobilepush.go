@@ -33,13 +33,13 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"regexp"
 	"strings"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -94,12 +94,12 @@ func (s *Service) now() string {
 }
 
 var (
-	apnsRe     = regexp.MustCompile(`^[0-9a-f]{64,200}$`)
-	fcmChars   = regexp.MustCompile(`^[A-Za-z0-9_:-]*$`)
-	deviceIDRe = regexp.MustCompile(`^[A-Za-z0-9-]{8,64}$`)
+	apnsRe     = lazyre.New(`^[0-9a-f]{64,200}$`)
+	fcmChars   = lazyre.New(`^[A-Za-z0-9_:-]*$`)
+	deviceIDRe = lazyre.New(`^[A-Za-z0-9-]{8,64}$`)
 	// loneSurrogate finds a \uD800-\uDFFF escape: JSON.parse keeps a lone
 	// surrogate that Go strings cannot hold.
-	loneSurrogate = regexp.MustCompile(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
+	loneSurrogate = lazyre.New(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
 )
 
 // fcmToken is isValidFcmToken: /^[A-Za-z0-9_:-]{100,4096}$/ (Go's regexp

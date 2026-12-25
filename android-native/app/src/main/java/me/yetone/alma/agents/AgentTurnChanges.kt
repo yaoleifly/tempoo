@@ -9,6 +9,7 @@ package me.yetone.alma.agents
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.*
@@ -22,7 +23,10 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.artifacts.DiffCount
-import me.yetone.alma.artifacts.DiffView
+import me.yetone.alma.artifacts.DiffSides
+import me.yetone.alma.artifacts.diffItems
+import me.yetone.alma.artifacts.rememberDiffLook
+import me.yetone.alma.artifacts.rememberDiffs
 import me.yetone.alma.artifacts.LineDiff
 import me.yetone.alma.chat.MacVoice
 import me.yetone.alma.chat.SpeechText
@@ -327,9 +331,6 @@ fun AgentTurnFooter(end: AgentTurnEnd, modifier: Modifier = Modifier) {
     }
 }
 
-/** Lines drawn per change; past it a line says how many more. */
-private const val ROW_CAP = 400
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AgentTurnChangesSheet(changes: AgentTurnChanges, onDismiss: () -> Unit) {
@@ -348,6 +349,15 @@ private fun AgentTurnChangesSheet(changes: AgentTurnChanges, onDismiss: () -> Un
         )
         // Opaque, in the sheet's own fill (the floating medium card is a
         // different colour from the docked one), so a diff passes under it.
+        // What is open, worked out here: a list's own block isn't a composable.
+        val look = rememberDiffLook()
+        val diffs = changes.files.filter { it.path in open }.associate { file ->
+            file.path to key(file.path) {
+                val sides = remember(file) { file.changes.map { DiffSides(it.old, it.new) } }
+                val scrolls = remember(sides) { sides.map { ScrollState(0) } }
+                rememberDiffs(file.path, sides) to scrolls
+            }
+        }
         val headerFill = LocalSheetGlass.current?.background ?: Theme.Surface.background
         LazyColumn(
             Modifier.fillMaxWidth().weight(1f, fill = false),
@@ -363,12 +373,11 @@ private fun AgentTurnChangesSheet(changes: AgentTurnChanges, onDismiss: () -> Un
                         FileHeader(file, isOpen) { open = if (isOpen) open - file.path else open + file.path }
                     }
                 }
-                if (isOpen) {
-                    item(key = "d:" + file.path) {
-                        Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            file.changes.forEach { ChangeDiff(it, file.path) }
-                        }
+                diffs[file.path]?.let { (blocks, scrolls) ->
+                    blocks.forEachIndexed { i, diff ->
+                        diffItems("d:${file.path}:$i", diff, look, scrolls[i], top = if (i == 0) 0.dp else 8.dp)
                     }
+                    item(key = "e:" + file.path) { Spacer(Modifier.height(8.dp)) }
                 }
             }
             item("bottom") { Spacer(Modifier.iosBottomSafeArea()) }
@@ -391,11 +400,4 @@ private fun FileHeader(file: AgentTurnChanges.File, open: Boolean, onToggle: () 
         }
         DiffCount(file.added, file.removed, IosFont.footnote)
     }
-}
-
-@Composable
-private fun ChangeDiff(change: AgentTurnChanges.Change, path: String) {
-    val rows = remember(change) { LineDiff.rows(LineDiff.diff(change.old, change.new)) }
-    DiffView(rows.take(ROW_CAP), path, change.old, change.new)
-    if (rows.size > ROW_CAP) T("${rows.size - ROW_CAP} more lines", IosFont.caption, Theme.Text.tertiary)
 }

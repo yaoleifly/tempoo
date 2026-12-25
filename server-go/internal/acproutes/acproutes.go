@@ -11,7 +11,6 @@ import (
 	"math"
 	"net/http"
 	"os/exec"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +18,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -73,9 +73,9 @@ func (w Window) Object() *jsonx.Object {
 }
 
 var (
-	pctRe      = regexp.MustCompile(`^(\d+(?:\.\d+)?)\s*%$`)
-	fiveHourRe = regexp.MustCompile(`(?i)five\s*hour|5\s*h`)
-	weekRe     = regexp.MustCompile(`(?i)week`)
+	pctRe      = lazyre.New(`^(\d+(?:\.\d+)?)\s*%$`)
+	fiveHourRe = lazyre.New(`(?i)five\s*hour|5\s*h`)
+	weekRe     = lazyre.New(`(?i)week`)
 )
 
 // resetTime is Date.parse of the reset column for the forms agy prints (an

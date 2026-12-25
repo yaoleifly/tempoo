@@ -2,7 +2,6 @@ package feishubridge
 
 import (
 	"os"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -11,6 +10,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/htmlmd"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // handleWsMessage is FeishuBridge.handleWsMessage. It runs on the socket's
@@ -340,11 +340,11 @@ var (
 	// JS's \s, for the patterns ported from the bridge.
 	jsWS = `\t\n\v\f\r \x{00a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
 	// /(?:^|\s)(\/[\w./-]+\.(?:jpg|…|xlsx))\b/gi
-	filePathRe      = regexp.MustCompile(`(?i)(?:^|[` + jsWS + `])(/[\w./-]+\.(?:jpg|jpeg|png|gif|webp|mp4|mp3|wav|pdf|zip|csv|xlsx))\b`)
-	imageExtRe      = regexp.MustCompile(`(?i)\.(jpg|jpeg|png|gif|webp)$`)
-	sentStatusStrip = regexp.MustCompile("[()（）.*_~`]")
-	sentStatusRe    = regexp.MustCompile(`(?i)^(sent|done|已发送|已发|message sent|消息已发送)\.?!?$`)
-	authErrorRe     = regexp.MustCompile(`(?i)authentication|token|unauthorized|401|signing in`)
+	filePathRe      = lazyre.New(`(?i)(?:^|[` + jsWS + `])(/[\w./-]+\.(?:jpg|jpeg|png|gif|webp|mp4|mp3|wav|pdf|zip|csv|xlsx))\b`)
+	imageExtRe      = lazyre.New(`(?i)\.(jpg|jpeg|png|gif|webp)$`)
+	sentStatusStrip = lazyre.New("[()（）.*_~`]")
+	sentStatusRe    = lazyre.New(`(?i)^(sent|done|已发送|已发|message sent|消息已发送)\.?!?$`)
+	authErrorRe     = lazyre.New(`(?i)authentication|token|unauthorized|401|signing in`)
 )
 
 // deliver is deliverFor without a specific assistantMessageId.

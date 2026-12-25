@@ -5,6 +5,7 @@
 
 package me.yetone.alma.agents
 
+import me.yetone.alma.networking.HttpResponse
 import me.yetone.alma.support.JsonValue
 
 data class ArchivedChat(
@@ -88,6 +89,37 @@ data class HerdrArchive(val chats: List<ArchivedChat>) {
     }
 }
 
+/** What POST /api/herdr/archive/search found (X: @nomad223001). */
+data class ArchiveHits(
+    /** Chat id → the words around the match, from its newest such message. */
+    val said: Map<String, String> = emptyMap(),
+    val unread: Unread? = null,
+) {
+    /** Why a chat may be missing from the hits. */
+    enum class Unread(val note: String) {
+        Cut("Not everything was read, so some chats may be missing."),
+        Outdated("Only names were searched. Update Alma on that computer to search what was said."),
+        Failed("Only names were searched: the computer didn't answer."),
+    }
+
+    /** The hits that a changed query still matches, kept until its own come. */
+    fun still(query: String): ArchiveHits {
+        val terms = AgentSearch.terms(query)
+        return ArchiveHits(said.filter { AgentSearch.matches(terms, listOf(it.value)) })
+    }
+
+    companion object {
+        fun from(r: HttpResponse): ArchiveHits {
+            val hits = r.json?.get("hits")?.array
+            // An Alma from before the search has no such route.
+            if (!r.isOK || hits == null) return ArchiveHits(unread = if (r.status == 404) Unread.Outdated else Unread.Failed)
+            val said = LinkedHashMap<String, String>()
+            for (hit in hits) said[hit["id"]?.string ?: continue] = hit["snippet"]?.string ?: continue
+            return ArchiveHits(said, if (r.json?.get("cut")?.bool == true) Unread.Cut else null)
+        }
+    }
+}
+
 /** An `{error:{code,message}}` answer's words, or null when there is none. */
 internal fun archiveError(j: JsonValue?): String? {
     val e = j?.get("error") ?: return null
@@ -96,6 +128,20 @@ internal fun archiveError(j: JsonValue?): String? {
 
 /** Archived chats under one heading: a workspace's. */
 data class ArchiveGroup(val key: String, val label: String, val chats: List<ArchivedChat>)
+
+/** How many archived chats bring the page's search field, as on the desktop. */
+const val ARCHIVE_SEARCH_FROM = 4
+
+/** The groups with only the chats a search found: by name, by workspace
+ *  where the list shows those, or by what was said in them. */
+fun foundInArchive(groups: List<ArchiveGroup>, query: String, said: Map<String, String>, workspaces: Boolean): List<ArchiveGroup> {
+    val terms = AgentSearch.terms(query)
+    if (terms.isEmpty()) return groups
+    return groups.mapNotNull { g ->
+        val chats = g.chats.filter { it.id in said || AgentSearch.matches(terms, listOf(it.displayName, g.label.takeIf { workspaces })) }
+        if (chats.isEmpty()) null else g.copy(chats = chats)
+    }
+}
 
 /**
  * The list as it shows: only `space`'s chats when it is set, else every chat

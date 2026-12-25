@@ -12,12 +12,13 @@ package herdr
 // so.
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const (
@@ -33,21 +34,22 @@ const (
 )
 
 var (
-	pastedContentTag = regexp.MustCompile(`</?pasted_content[^>]*>`)
-	slashCommandHead = regexp.MustCompile(`^/[\w:-]+`)
+	pastedContentTag = lazyre.New(`</?pasted_content[^>]*>`)
+	slashCommandHead = lazyre.New(`^/[\w:-]+`)
 	// Codex's `[Pasted Content 1288 chars]`.
-	codexPasted = regexp.MustCompile(`\[Pasted Content \d+ chars\]`)
+	codexPasted = lazyre.New(`\[Pasted Content \d+ chars\]`)
 	// Dimmed placeholder hints rendered inside an otherwise empty composer.
-	claudePlaceholder = regexp.MustCompile(`(?i)^(?:try\s+["'“]|press up to edit queued messages)`)
-	codexPlaceholder  = regexp.MustCompile(`(?i)^(?:ask codex to do anything|explain this codebase|find and fix a bug in @|summarize recent commits|implement \{feature\}|write tests for @|improve documentation in @|use /skills to\b)`)
+	claudePlaceholder = lazyre.New(`(?i)^(?:try\s+["'“]|press up to edit queued messages)`)
+	codexPlaceholder  = lazyre.New(`(?i)^(?:ask codex to do anything|explain this codebase|find and fix a bug in @|summarize recent commits|implement \{feature\}|write tests for @|improve documentation in @|use /skills to\b)`)
 )
 
 // submitCompact is compact(): all whitespace out, as the box wraps lines
-// (and CJK text has no spaces to wrap at), as UTF-16 code units.
+// (and CJK text has no spaces to wrap at), as UTF-16 code units. PlainPrompt's
+// mark too: a screen may not show it.
 func submitCompact(s string) []uint16 {
 	s = pastedContentTag.ReplaceAllString(s, "")
 	s = strings.Map(func(r rune) rune {
-		if jsonx.IsJSSpace(r) {
+		if jsonx.IsJSSpace(r) || r == herdrtranscript.PlainMark {
 			return -1
 		}
 		return r
@@ -134,7 +136,7 @@ func isSlashCommand(text string) bool {
 
 // piPasted is what pi and omp fold a long paste into: "[paste #1 +123
 // lines]", "[paste #2 1234 chars]".
-var piPasted = regexp.MustCompile(`\[paste #\d+(?: (?:\+\d+ lines|\d+ chars))?\]`)
+var piPasted = lazyre.New(`\[paste #\d+(?: (?:\+\d+ lines|\d+ chars))?\]`)
 
 // PiComposerHolds reports whether pi's input box still holds text (for example
 // a slash command with arguments whose Enter was swallowed by autocomplete),
@@ -252,7 +254,7 @@ func BreaksLine(text string) bool {
 	return strings.ContainsAny(text, "\r\n")
 }
 
-var bracketedPaste = regexp.MustCompile(`\x1b\[200~([\s\S]*?)\x1b\[201~`)
+var bracketedPaste = lazyre.New(`\x1b\[200~([\s\S]*?)\x1b\[201~`)
 
 // ConsolePastes is submit.ts consolePastes: data for Grok Build on a Windows
 // console, each bracketed paste in it that breaks a line typed as

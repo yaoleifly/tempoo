@@ -9,12 +9,13 @@ package herdr
 
 import (
 	"math"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // Graphemes splits s into its characters (grapheme clusters): a base and
@@ -513,7 +514,7 @@ func TrimTrailingBlankLines(s string) string {
 	return strings.Join(lines, "\n")
 }
 
-var ruleRuns = regexp.MustCompile(`[─━═]{4,}`)
+var ruleRuns = lazyre.New(`[─━═]{4,}`)
 
 // FittingRules shortens runs of rule characters (───) so no line is wider
 // than columns. A separator drawn across the pane would otherwise wrap onto
@@ -686,7 +687,7 @@ func (l line) isBoxy() bool {
 	return boxLeading[cs[0]] || boxTrailing[cs[len(cs)-1]]
 }
 
-var listMarker = regexp.MustCompile(`^(?:\d{1,3}[.)]|[^\p{L}\p{N}]{1,2})$`)
+var listMarker = lazyre.New(`^(?:\d{1,3}[.)]|[^\p{L}\p{N}]{1,2})$`)
 
 // textStart is where the text starts after a list marker (`⏺ `, `- `,
 // `1. `, `⎿  `), so wrapped lines line up under it.

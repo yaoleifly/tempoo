@@ -26,6 +26,29 @@ func TestCoreAgentOfGrokVersionedAndAlias(t *testing.T) {
 	}
 }
 
+// Hermes's launcher is Python run with the code that imports its CLI, so no
+// word of the command is called hermes (X: @0x0000001b).
+func TestCoreAgentOfHermesLauncher(t *testing.T) {
+	code := "import sys\nimport hermes_bootstrap\nfrom hermes_cli.main import main\nsys.exit(main())"
+	for _, c := range []struct {
+		argv []any
+		want string
+	}{
+		{[]any{"/Users/u/.hermes/hermes-agent/venv/bin/python3", "-I", "-c", code, "--yolo"}, "hermes"},
+		{[]any{"python3", "-m", "hermes_cli.main"}, "hermes"},
+		{[]any{`C:\Users\u\.hermes\bin\hermes.exe`}, "hermes"},
+		{[]any{"python3", "-c", "print(1)", "hermes_cli"}, ""},
+		{[]any{"python3", "-m", "http.server"}, ""},
+	} {
+		term, fg := jsonx.NewObject(), jsonx.NewObject()
+		fg.Set("argv", c.argv)
+		term.Set("foreground", fg)
+		if got := CoreAgentOf(term); got != c.want {
+			t.Errorf("%q = %q, want %q", c.argv, got, c.want)
+		}
+	}
+}
+
 func TestRemoteMachineGrokDiscoverAndMirror(t *testing.T) {
 	id := "01a1b70d-7cc4-7351-a208-4d06a7d8693f"
 	encProj := url.PathEscape("/private/var/tmp/proj")

@@ -24,16 +24,16 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // restAsks is a shell's bottom line when the shell waits on something
 // other than a command: zsh's "correct 'gti' to 'git' [nyae]?", or a line
 // that goes on ("dquote>", "heredoc>", bash's ">").
-var restAsks = regexp.MustCompile(`\[nyae\]\??$|^[a-z ]*>$`)
+var restAsks = lazyre.New(`\[nyae\]\??$|^[a-z ]*>$`)
 
 // RestScriptName is the rest script's file name; a terminal running it is
 // resting (IsRestingTerminal).

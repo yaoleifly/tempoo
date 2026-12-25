@@ -25,7 +25,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -35,6 +34,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -124,7 +124,7 @@ func isLoopback(remoteAddr string) bool {
 // plainURL is the subset of URLs whose WHATWG parse Go is sure of: an http
 // loopback origin with a decimal port in range and a path of unreserved
 // characters.
-var plainURL = regexp.MustCompile(`^http://(?:127\.0\.0\.1|\[::1\]|localhost)(?::([0-9]{1,5}))?(/[A-Za-z0-9._~/-]*)?$`)
+var plainURL = lazyre.New(`^http://(?:127\.0\.0\.1|\[::1\]|localhost)(?::([0-9]{1,5}))?(/[A-Za-z0-9._~/-]*)?$`)
 
 func jsLength(s string) int { return len(utf16.Encode([]rune(s))) }
 

@@ -19,14 +19,14 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // loneEscFull is one surrogate escape, whole.
-var loneEscFull = regexp.MustCompile(`\\u[dD][89a-fA-F][0-9a-fA-F]{2}`)
+var loneEscFull = lazyre.New(`\\u[dD][89a-fA-F][0-9a-fA-F]{2}`)
 
 // readLoneTaskFile is readIdleTaskFileWhy for a file with a lone surrogate:
 // the records read loose, and for each the file's element text.

@@ -7,9 +7,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Files is ProjectFiles: where a folder's files are read, this machine's
@@ -175,8 +176,8 @@ type Exec func(machine, line string, timeoutS int) (code int, stdout []byte, err
 func shq(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 var (
-	rootLine = regexp.MustCompile(`(?m)^R (.+)$`)
-	homeLine = regexp.MustCompile(`(?m)^H (.*)$`)
+	rootLine = lazyre.New(`(?m)^R (.+)$`)
+	homeLine = lazyre.New(`(?m)^H (.*)$`)
 )
 
 // Machine is machineFiles: another machine's folders, read through hc's

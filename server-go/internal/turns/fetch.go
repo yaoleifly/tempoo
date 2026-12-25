@@ -6,11 +6,11 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/ai/providerutils"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // The fetch wrappers streamTurn's model has (server.ts getAIModel: the
@@ -176,7 +176,7 @@ var keepaliveSSETypes = map[string]bool{"ping": true, "keepalive": true, "keep-a
 // transportKeepaliveSSETypes are explicit periodic transport keepalive types.
 var transportKeepaliveSSETypes = map[string]bool{"ping": true, "keepalive": true, "keep-alive": true, "heartbeat": true}
 
-var keepaliveTypeRe = regexp.MustCompile(`"type"\s*:\s*"(?:ping|keepalive|keep-alive|heartbeat|response\.created|response\.in_progress)"`)
+var keepaliveTypeRe = lazyre.New(`"type"\s*:\s*"(?:ping|keepalive|keep-alive|heartbeat|response\.created|response\.in_progress)"`)
 
 func sseKeepaliveEventType(line []byte) (typ string, isData bool, ok bool) {
 	switch {

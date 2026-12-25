@@ -7,18 +7,18 @@ package turns
 
 import (
 	"context"
-	"regexp"
 	"sync/atomic"
 	"time"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/tasks"
 )
 
 // loneSurrogate: JSON.stringify escapes only lone surrogates, which Go's
 // decoder would turn into U+FFFD.
-var loneSurrogate = regexp.MustCompile(`\\u[dD][89a-fA-F]`)
+var loneSurrogate = lazyre.New(`\\u[dD][89a-fA-F]`)
 
 func taskRecord(m *tasks.Mirror, id string) (*jsjson.Object, bool) {
 	text, found := m.Get(id)

@@ -26,12 +26,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
 )
@@ -71,9 +71,9 @@ var peopleDir = func() string {
 }
 
 var (
-	frontmatterRe = regexp.MustCompile(`^---\n((?s).*?)\n---`)
-	telegramIDRe  = regexp.MustCompile(`telegram_id:\s*"?(\d+)"?`)
-	discordIDRe   = regexp.MustCompile(`discord_id:\s*"?(\d+)"?`)
+	frontmatterRe = lazyre.New(`^---\n((?s).*?)\n---`)
+	telegramIDRe  = lazyre.New(`telegram_id:\s*"?(\d+)"?`)
+	discordIDRe   = lazyre.New(`discord_id:\s*"?(\d+)"?`)
 )
 
 // linkedUserIDs is resolveLinkedUserIds: the ids a person file links to

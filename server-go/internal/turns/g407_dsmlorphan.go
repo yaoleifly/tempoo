@@ -21,14 +21,15 @@ package turns
 
 import (
 	"os"
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 var (
 	dsmlCloserNames   = []string{"parameter", "invoke", "calls", "function_calls"}
-	dsmlOrphanCloseRE = regexp.MustCompile(`\s*` + dsmlTag(true, `(?:parameter|invoke|(?:function_)?calls)`) + `\s*` + dsmlClose)
+	dsmlOrphanCloseRE = lazyre.New(`\s*` + dsmlTag(true, `(?:parameter|invoke|(?:function_)?calls)`) + `\s*` + dsmlClose)
 )
 
 func dsmlOrphanClosersOff() bool { return os.Getenv("ALMA_NODE_DSML_ORPHAN_CLOSERS") == "1" }

@@ -9,10 +9,11 @@ package herdr
 // Android's AgentReplies.kt.
 
 import (
-	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // RepliesLimit is how many chips a turn shows at most: a row, not a list.
@@ -66,12 +67,12 @@ func ReplyOffers(text string) []string {
 }
 
 var (
-	replyFence  = regexp.MustCompile("```[\\s\\S]*?```")
-	replyTick   = regexp.MustCompile("`([^`\n]*)`")
-	replyLink   = regexp.MustCompile(`\[([^\]\n]*)\]\([^)\n]*\)`)
-	replyStrong = regexp.MustCompile(`\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~`)
-	replyEm     = regexp.MustCompile(`(^|[^\w*])\*([^\s*][^*\n]*?)\*`)
-	replyLead   = regexp.MustCompile(`^[-*•>\s]+|^\d+[.)、]\s*`)
+	replyFence  = lazyre.New("```[\\s\\S]*?```")
+	replyTick   = lazyre.New("`([^`\n]*)`")
+	replyLink   = lazyre.New(`\[([^\]\n]*)\]\([^)\n]*\)`)
+	replyStrong = lazyre.New(`\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~`)
+	replyEm     = lazyre.New(`(^|[^\w*])\*([^\s*][^*\n]*?)\*`)
+	replyLead   = lazyre.New(`^[-*•>\s]+|^\d+[.)、]\s*`)
 )
 
 // stripReplyMarkup: code says nothing about offers, and its "?" ends no
@@ -131,8 +132,8 @@ var zhReplyLeads = []string{"再帮你", "帮你", "顺手", "顺便", "再", "�
 var zhNonOffers = []string{"确认", "肯定", "保证", "看到", "看出", "想到", "推测", "判断", "说明", "告诉你", "理解", "说"}
 
 var (
-	zhReplyTail = regexp.MustCompile(`(吗|呢|吧|嘛)?\??$`)
-	zhReplyAsk  = regexp.MustCompile(`[，,]\s*(你看|你觉得|要不要|如何|怎么样|可以吗|好吗).*$`)
+	zhReplyTail = lazyre.New(`(吗|呢|吧|嘛)?\??$`)
+	zhReplyAsk  = lazyre.New(`[，,]\s*(你看|你觉得|要不要|如何|怎么样|可以吗|好吗).*$`)
 )
 
 func zhClauseStart(before string) bool {
@@ -200,9 +201,9 @@ var enClauseOnly = map[string]bool{"i can also ": true, "i could also ": true, "
 var enNonOffers = []string{"confirm", "see ", "tell ", "say ", "understand", "not ", "only ", "think", "imagine", "guess", "also see"}
 
 var (
-	enReplyTail = regexp.MustCompile(`\s*\??$`)
-	enReplyPad  = regexp.MustCompile(`(?i)\s+(if you (like|want|'d like)|too|as well|next|for you|instead)\s*$`)
-	enReplyLet  = regexp.MustCompile(`(?i)\s*[,—–-]\s*(just )?let me know.*$`)
+	enReplyTail = lazyre.New(`\s*\??$`)
+	enReplyPad  = lazyre.New(`(?i)\s+(if you (like|want|'d like)|too|as well|next|for you|instead)\s*$`)
+	enReplyLet  = lazyre.New(`(?i)\s*[,—–-]\s*(just )?let me know.*$`)
 )
 
 func enOffer(s string) (string, bool) {

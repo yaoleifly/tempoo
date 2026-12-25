@@ -155,3 +155,61 @@ func TestHiddenThreadsLeaveTheSnapshot(t *testing.T) {
 		t.Fatalf("idle snapshot %s", got)
 	}
 }
+
+// A chat beside a coding agent's session is opened from there and listed
+// nowhere: its row reaches no client (a phone lists any row it is sent), a
+// change says only that it is to be read again, and its turns go out as any
+// chat's, with Node idle and with Node awake.
+func TestUnlistedRowsStayInTheServer(t *testing.T) {
+	r := newLocalHubRig(t)
+	heard := &heardFrames{}
+	r.svc.OnBroadcast = heard.add
+	r.svc.UnlistedThread = func(id string) bool { return id == "lane1" }
+	c := r.dial()
+	read(t, c) // the snapshot
+	events := []struct{ typ, data, want string }{
+		{"thread_created", `{"id":"lane1","title":"Why","metadata":{"sideChat":{"pane":"p"}}}`, ""},
+		{"thread_updated", `{"id":"lane1","title":"Why","metadata":{"sideChat":{"pane":"p"}}}`, `{"type":"thread_messages_reloaded","data":{"threadId":"lane1"}`},
+		{"thread_generating", `{"id":"lane1","isGenerating":true}`, `{"type":"thread_generating","data":{"id":"lane1"`},
+		{"message_added", `{"id":"m1","threadId":"lane1","message":{"role":"user"}}`, `{"type":"message_added","data":{"id":"m1"`},
+		{"generation_completed", `{"threadId":"lane1","messageId":"m1"}`, `{"type":"generation_completed","data":{"threadId":"lane1"`},
+		{"thread_updated", `{"id":"t2","title":"lane1"}`, `{"type":"thread_updated","data":{"id":"t2"`},
+		{"thread_deleted", `{"id":"lane1"}`, `{"type":"thread_deleted","data":{"id":"lane1"}`},
+	}
+	expect := func(how string) {
+		t.Helper()
+		for _, e := range events {
+			if e.want == "" {
+				continue
+			}
+			if got := read(t, c); !strings.HasPrefix(got, e.want) {
+				t.Fatalf("%s: the client got %s\nwant %s…", how, got, e.want)
+			}
+		}
+		if n, done := heard.lane(); n != len(events) || !done {
+			t.Fatalf("%s: the server heard %d of %d frames (completed %v)", how, n, len(events), done)
+		}
+	}
+	for _, e := range events {
+		v, err := jsonx.Parse([]byte(e.data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.svc.IdleSync(e.typ, v)
+	}
+	expect("Node idle")
+
+	heard.mu.Lock()
+	heard.fs = nil
+	heard.mu.Unlock()
+	r.svc.Demand("test")
+	r.ready()
+	up := <-r.node.conns
+	for _, e := range events {
+		f := `{"type":"` + e.typ + `","data":` + e.data + `,"timestamp":"2026-12-25T12:33:00.000Z"}`
+		if err := up.Write(context.Background(), websocket.MessageText, []byte(f)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect("Node awake")
+}

@@ -19,13 +19,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -79,7 +79,7 @@ var audioTypes = map[string]bool{
 	"audio/mp3": true, "audio/ogg": true, "audio/webm": true,
 }
 
-var voiceFile = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$`)
+var voiceFile = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$`)
 
 // Normalize is normalizeVoiceNote for a note this server stored: nil when
 // Node's would be undefined.
@@ -384,7 +384,7 @@ func (s *Service) StoreVoiceNote(ctx context.Context, b []byte, fileName string)
 	return &VoiceNote{URL: marker + name, MediaType: p.mediaType, DurationMs: p.durationMs, Waveform: p.waveform}, nil
 }
 
-var hasAudioExt = regexp.MustCompile(`(?i)\.[a-z0-9]{2,5}$`)
+var hasAudioExt = lazyre.New(`(?i)\.[a-z0-9]{2,5}$`)
 
 func (s *Service) uploadVoiceNote(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	if s.DataDir == "" || over || len(body) > VoiceLimit || r.Header.Get("Content-Encoding") != "" {
@@ -444,7 +444,7 @@ func (s *Service) uploadVoiceNote(w http.ResponseWriter, r *http.Request, body [
 	return nil
 }
 
-var voiceLocalURL = regexp.MustCompile(`(?i)^https?://(?:localhost|127\.0\.0\.1)(?::\d+)?(/.*)$`)
+var voiceLocalURL = lazyre.New(`(?i)^https?://(?:localhost|127\.0\.0\.1)(?::\d+)?(/.*)$`)
 
 // NormalizeVoiceRaw is normalizeVoiceNote on a client's metadata.voice
 // (withNormalizedVoice's input): the note as Node's object literal, or nil

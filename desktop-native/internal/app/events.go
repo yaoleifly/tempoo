@@ -609,11 +609,11 @@ func (a *App) pickModel() string { return a.pickModelFor(a.current) }
 // one down: kept, the chip read "Select model..." and every send went out
 // with a model that cannot answer.
 func (a *App) pickModelFor(threadID string) string {
-	if parentID, ok := ux34DraftParent(threadID); ok {
+	if base, ok := ux34DraftBase(threadID); ok {
 		if m := a.ux34DraftModel(threadID); a.modelUsable(m) {
 			return m
 		}
-		return a.pickModelFor(parentID)
+		return a.pickModelFor(base)
 	}
 	if threadID != "" {
 		if ts := a.states[threadID]; ts != nil && ts.data != nil && a.modelUsable(ts.data.Model) {
@@ -794,8 +794,8 @@ func (a *App) stop(threadID string) {
 	if a.socket == nil {
 		return
 	}
-	sock := a.socket
-	go func() { _ = sock.Send(a.ctx, "stop_generation", map[string]any{"threadId": threadID}) }()
+	send := a.ux34Sender(threadID, a.socket, "stop_generation", map[string]any{"threadId": threadID})
+	go func() { _ = send() }()
 }
 
 func (a *App) regenerate(threadID, assistantID string) {

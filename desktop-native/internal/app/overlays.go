@@ -52,7 +52,7 @@ func (a *App) routeAlive(id string) bool {
 	if hdsAlmaRoute(id) && !a.hdsShownAlmaOn() {
 		return false
 	}
-	return id == "" || strings.HasPrefix(id, "/") || a.threadByID(id) != nil
+	return id == "" || strings.HasPrefix(id, "/") || a.threadByID(id) != nil || a.ux34RefOf(id) != nil
 }
 
 func (a *App) canGoBack() bool {

@@ -2,9 +2,10 @@ package acpsession
 
 import (
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // acp-tool-error.ts: the real error of a failed ACP tool call, not "Unknown
@@ -112,7 +113,7 @@ func exitCodeOf(o any) (float64, bool) {
 	return n, true
 }
 
-var exitCodeMentionRE = regexp.MustCompile(`(?i)exit code:?\s*\d`)
+var exitCodeMentionRE = lazyre.New(`(?i)exit code:?\s*\d`)
 
 // jsNumber is a finite number as JS prints it, for the integers exit codes are.
 func jsNumber(n float64) string {

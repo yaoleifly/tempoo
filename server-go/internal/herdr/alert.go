@@ -10,12 +10,12 @@ package herdr
 import (
 	"context"
 	"log"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // permissionScreenMax is SCREEN_MAX, in bytes: the whole push must stay
@@ -23,9 +23,9 @@ import (
 const permissionScreenMax = 1_500
 
 var (
-	permissionOptionRe = regexp.MustCompile(`^(?:❯` + jsS + `*)?(\d+)\.` + jsS + `+(` + jsDot + `*)$`)
-	permissionYesRe    = regexp.MustCompile(`^Yes\b`)
-	permissionNoRe     = regexp.MustCompile(`^No\b`)
+	permissionOptionRe = lazyre.New(`^(?:❯` + jsS + `*)?(\d+)\.` + jsS + `+(` + jsDot + `*)$`)
+	permissionYesRe    = lazyre.New(`^Yes\b`)
+	permissionNoRe     = lazyre.New(`^No\b`)
 )
 
 // PermissionPrompt is HerdrPermissionPrompt: a yes/no question on an

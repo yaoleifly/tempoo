@@ -16,6 +16,8 @@ struct SourceBlock: View {
     let id: Int
     let metrics: SourceMetrics
     let rest: SourceRest
+    /// Before the block's own number, where several texts share a page.
+    var order = 0
     @State private var wait = SourceRest.Wait()
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
@@ -38,6 +40,8 @@ struct SourceBlock: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(rows.prefix(alone)) { row in
                 line(Text(verbatim: page.number(of: row)), Text(page.text(of: row))).lineLimit(1)
+                    // An empty line has no number beside it to be as high as.
+                    .frame(height: page.gutter > 0 ? nil : metrics.row, alignment: .top)
             }
             if alone < rows.count {
                 let rows = rows.dropFirst(alone)
@@ -48,17 +52,19 @@ struct SourceBlock: View {
         }
         .font(.code)
         .frame(height: CGFloat(rows.count) * metrics.row, alignment: .top)
-        .onAppear { rest.came(wait, id) }
-        .onDisappear { rest.left(id) }
+        .onAppear { rest.came(wait, order + id) }
+        .onDisappear { rest.left(order + id) }
     }
 
     private func line(_ numbers: Text, _ code: Text) -> some View {
         HStack(alignment: .top, spacing: SourcePage.gap) {
-            numbers
-                .foregroundStyle(.tertiary)
-                .fixedSize()
-                .frame(width: page.gutter, alignment: .leading)
-                .textSelection(.disabled)
+            if page.gutter > 0 {
+                numbers
+                    .foregroundStyle(.tertiary)
+                    .fixedSize()
+                    .frame(width: page.gutter, alignment: .leading)
+                    .textSelection(.disabled)
+            }
             code.fixedSize()
         }
     }
@@ -72,25 +78,43 @@ struct SourceMetrics: Equatable {
     /// Nil if no spacing does it: every row is a text of its own then.
     var spacing: CGFloat?
 
+    /// What the code is.
+    enum Face: Hashable, Sendable {
+        /// A file, or what a command printed.
+        case code
+        /// A change: smaller, with some room around each line.
+        case diff
+
+        var font: Font { self == .code ? .code : .system(.footnote, design: .monospaced) }
+        /// Above and below a line, together.
+        var pad: CGFloat { self == .code ? 0 : 3 }
+    }
+
     @MainActor private static var known: [Key: SourceMetrics] = [:]
     private struct Key: Hashable {
+        let face: Face
         let type: DynamicTypeSize
         let scale: CGFloat
     }
 
     /// Asks SwiftUI, once for each text size.
-    @MainActor static func of(_ type: DynamicTypeSize, scale: CGFloat) -> SourceMetrics {
-        let key = Key(type: type, scale: scale)
+    @MainActor static func of(_ type: DynamicTypeSize, scale: CGFloat, face: Face = .code) -> SourceMetrics {
+        let key = Key(face: face, type: type, scale: scale)
         if let hit = known[key] { return hit }
         func height(_ lines: Int, _ spacing: CGFloat = 0) -> CGFloat {
             let text = Text(verbatim: Array(repeating: "0", count: lines).joined(separator: "\n"))
-                .font(.code).lineSpacing(spacing).fixedSize()
+                .font(face.font).lineSpacing(spacing).fixedSize()
                 .dynamicTypeSize(type).environment(\.displayScale, scale)
             return UIHostingController(rootView: text).sizeThatFits(in: CGSize(width: 1000, height: 10_000)).height
         }
-        let row = height(1), more = CGFloat(SourceBlock.size - 1)
-        let spacing = row - (height(SourceBlock.size) - row) / more
-        let there = (height(SourceBlock.size, spacing) - row) / more
+        let line = height(1), row = line + face.pad, more = CGFloat(SourceBlock.size - 1)
+        func step(_ spacing: CGFloat) -> CGFloat { (height(SourceBlock.size, spacing) - line) / more }
+        // Closer together than lines are by themselves, a spacing is what is
+        // taken off. Further apart, it stands in for the room the font leaves
+        // between lines instead of adding to it: up to there nothing changes.
+        let own = step(0)
+        let spacing = row <= own ? row - own : row - (step(row) - row)
+        let there = step(spacing)
         let made = SourceMetrics(row: row, spacing: abs(there - row) * more < 0.5 ? spacing : nil)
         known[key] = made
         return made

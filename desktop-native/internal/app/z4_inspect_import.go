@@ -9,8 +9,9 @@ package app
 
 import (
 	"net/url"
-	"regexp"
 	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // z4Import is one @import of a sheet: the sheet's URL and its media query
@@ -26,9 +27,9 @@ const (
 )
 
 var (
-	z4CSSComment = regexp.MustCompile(`(?s)/\*.*?\*/`)
-	z4ImportRule = regexp.MustCompile(`(?i)^@import\s+(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]*))\s*\)|"([^"]*)"|'([^']*)')\s*([^;]*);`)
-	z4ImportFunc = regexp.MustCompile(`(?i)\b(?:layer|supports)\((?:[^()]|\([^()]*\))*\)|\blayer\b`)
+	z4CSSComment = lazyre.New(`(?s)/\*.*?\*/`)
+	z4ImportRule = lazyre.New(`(?i)^@import\s+(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]*))\s*\)|"([^"]*)"|'([^']*)')\s*([^;]*);`)
+	z4ImportFunc = lazyre.New(`(?i)\b(?:layer|supports)\((?:[^()]|\([^()]*\))*\)|\blayer\b`)
 )
 
 // z4SheetImports reads the @import rules at the head of a sheet's text

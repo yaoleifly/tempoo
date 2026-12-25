@@ -22,21 +22,22 @@ package herdr
 // the prompt altogether.
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 var (
-	reOmpApprovalTopUni   = regexp.MustCompile(`^[╭┌]─\s*(.*?)\s*─+[╮┐]$`)
-	reOmpApprovalTopASCII = regexp.MustCompile(`^\+-\s*(.*?)\s*-+\+$`)
-	reOmpApprovalHints    = regexp.MustCompile(`(?i)(?:\bchoose\b.*\bselect\b|\bdeny and send\b|\bapprove\b.*\bdeny\b|\bapprove\s*·)`)
-	reOmpApprovalSelect   = regexp.MustCompile(`(?i)\b(?:choose|select|deny and send)\b`)
-	reOmpApprovalDrafting = regexp.MustCompile(`(?i)\bdeny and send\b`)
-	reOmpApprovalCursor   = regexp.MustCompile("^([❯›→▶➤>]|" + "\uf054" + `)\s+(\S.*)$`)
-	reOmpApprovalRemember = regexp.MustCompile("^(?:(☐|\\[ \\]|" + "\uf096" + ")|(☑|▣|\\[[xX]\\]|" + "\uf14a" + `))\s+(Rem\S*.*)$`)
-	reOmpApprovalApprove  = regexp.MustCompile(`^(?:Always\s+)?Approve(?:\b|…|\.\.\.|$)`)
-	reOmpApprovalDeny     = regexp.MustCompile(`^Deny(?:\b|…|\.\.\.|$)`)
+	reOmpApprovalTopUni   = lazyre.New(`^[╭┌]─\s*(.*?)\s*─+[╮┐]$`)
+	reOmpApprovalTopASCII = lazyre.New(`^\+-\s*(.*?)\s*-+\+$`)
+	reOmpApprovalHints    = lazyre.New(`(?i)(?:\bchoose\b.*\bselect\b|\bdeny and send\b|\bapprove\b.*\bdeny\b|\bapprove\s*·)`)
+	reOmpApprovalSelect   = lazyre.New(`(?i)\b(?:choose|select|deny and send)\b`)
+	reOmpApprovalDrafting = lazyre.New(`(?i)\bdeny and send\b`)
+	reOmpApprovalCursor   = lazyre.New("^([❯›→▶➤>]|" + "\uf054" + `)\s+(\S.*)$`)
+	reOmpApprovalRemember = lazyre.New("^(?:(☐|\\[ \\]|" + "\uf096" + ")|(☑|▣|\\[[xX]\\]|" + "\uf14a" + `))\s+(Rem\S*.*)$`)
+	reOmpApprovalApprove  = lazyre.New(`^(?:Always\s+)?Approve(?:\b|…|\.\.\.|$)`)
+	reOmpApprovalDeny     = lazyre.New(`^Deny(?:\b|…|\.\.\.|$)`)
 )
 
 const ompApprovalDetailRows = 8

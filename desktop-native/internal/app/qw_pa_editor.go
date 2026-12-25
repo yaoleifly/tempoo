@@ -4,7 +4,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -95,7 +95,7 @@ func qwPaParseTools(raw json.RawMessage) (bool, []string) {
 	return true, nil
 }
 
-var qwPaTplRe = regexp.MustCompile(`(?:\{\{|｛｛)\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:\}\}|｝｝)`)
+var qwPaTplRe = lazyre.New(`(?:\{\{|｛｛)\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:\}\}|｝｝)`)
 
 // qwPaTemplateNames is parseTemplatePlaceholders: unique names in order.
 func qwPaTemplateNames(t string) []string {

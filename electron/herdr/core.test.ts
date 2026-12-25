@@ -159,6 +159,13 @@ describe('coreSnapshot', () => {
         expect(coreAgentOf(fg(['/Users/u/.local/share/devin/cli/_versions/2026.12.1/bin/devin']))).toBe('devin');
         expect(coreAgentOf(fg(['devin', '--continue']))).toBe('devin');
         expect(coreAgentOf(fg(['C:\\Users\\u\\AppData\\Local\\devin\\bin\\devin.exe']))).toBe('devin');
+        // Hermes: its launcher is Python run with the code that imports its CLI (X: @0x0000001b).
+        const hermes = 'import sys\nimport hermes_bootstrap\nfrom hermes_cli.main import main\nsys.exit(main())';
+        expect(coreAgentOf(fg(['/Users/u/.hermes/hermes-agent/venv/bin/python3', '-I', '-c', hermes, '--yolo']))).toBe('hermes');
+        expect(coreAgentOf(fg(['python3', '-m', 'hermes_cli.main']))).toBe('hermes');
+        expect(coreAgentOf(fg(['C:\\Users\\u\\.hermes\\bin\\hermes.exe']))).toBe('hermes');
+        expect(coreAgentOf(fg(['python3', '-c', 'print(1)', 'hermes_cli']))).toBeNull();
+        expect(coreAgentOf(fg(['python3', '-m', 'http.server']))).toBeNull();
         // Grok Build: its installer links ~/.local/bin/grok to ~/.grok/bin/grok (Discord: KazeM).
         expect(coreAgentOf(fg(['/Users/u/.grok/bin/grok']))).toBe('grok');
         expect(coreAgentOf(fg(['grok', '--continue']))).toBe('grok');
@@ -1312,6 +1319,28 @@ describe('HerdrCoreSource', () => {
             );
             expect(((await source.snapshot()).panes as { blocked_kind?: string }[])[0]?.blocked_kind).toBe('approve');
         });
+
+        it("reads what Hermes does off its screen: it tells hc nothing (X: @0x0000001b)", async () => {
+            const shot = (name: string) =>
+                fs.readFileSync(path.join(__dirname, '..', '..', 'server-go', 'internal', 'herdr', 'testdata', 'hermes-screens', `${name}.txt`), 'utf8');
+            const look = async (name: string, status: string) => {
+                core.readText = shot(name);
+                await vi.waitFor(
+                    async () => {
+                        core.terminals.set(
+                            't1',
+                            term('t1', { labels, status: null, foreground: { pid: 0, name: 'hermes', argv: ['hermes'], cwd: '/work/app' } })
+                        );
+                        expect(await statusOf()).toBe(status);
+                    },
+                    { timeout: 4_000, interval: 50 }
+                );
+            };
+            await look('working', 'working');
+            await look('approval', 'blocked');
+            expect(((await source.snapshot()).panes as { blocked_kind?: string }[])[0]?.blocked_kind).toBe('approve');
+            await look('idle', 'done');
+        }, 15_000);
 
         it('leaves a working pi working when its screen asks nothing', async () => {
             core.terminals.set(

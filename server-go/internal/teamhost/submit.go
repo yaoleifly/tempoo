@@ -8,13 +8,13 @@ import (
 	"math"
 	"net/http"
 	"os"
-	"regexp"
 	"strings"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/jsurl"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // POST /api/team/channels/:id/submit on the member listener. Go reads the
@@ -41,11 +41,11 @@ const (
 	submitForwardLimit = 40 * 1024 * 1024
 )
 
-var dataURLRe = regexp.MustCompile(`^data:([^;,]+);base64,([A-Za-z0-9+/=]+)$`)
+var dataURLRe = lazyre.New(`^data:([^;,]+);base64,([A-Za-z0-9+/=]+)$`)
 
 // surrogateEscapeRe finds a \uD800–\uDFFF escape: Go's JSON decoding turns
 // a lone one into U+FFFD, so such a body is Node's to read.
-var surrogateEscapeRe = regexp.MustCompile(`\\u[dD][89abcdefABCDEF]`)
+var surrogateEscapeRe = lazyre.New(`\\u[dD][89abcdefABCDEF]`)
 
 // truthy is JS truthiness for a JSON value.
 func truthy(v any) bool {

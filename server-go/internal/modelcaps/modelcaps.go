@@ -7,6 +7,7 @@ package modelcaps
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -107,19 +108,31 @@ var ErrUnported = errors.New("modelcaps: defer to Node")
 // non-2xx answer, a rejected fetch and a body that is not JSON are errors.
 type FetchJSON func(ctx context.Context, url string, headers [][2]string) (any, error)
 
+// FetchBody is a GET of url as FetchJSON does it, its body unparsed. tag is
+// the ETag of the answer at hand ("" without one); same reports that the
+// server says it still holds. next is the new answer's ETag.
+type FetchBody func(ctx context.Context, url, tag string) (body []byte, next string, same bool, err error)
+
+// maxKnown caps extractKnownModelID's remembered answers.
+const maxKnown = 4096
+
 // Catalog holds what the Node module keeps in module state.
 type Catalog struct {
 	DB    func() *sql.DB // nil until the database is open
 	Fetch FetchJSON
-	Now   func() time.Time // tests
+	// FetchBody is Fetch for the models.dev catalog, when set: unparsed, and
+	// only if it changed.
+	FetchBody FetchBody
+	Now       func() time.Time // tests
 
 	mu        sync.Mutex
-	data      *object           // parsed entries; nil if unloaded or no entry lazily parsed yet
-	raw       map[string]string // non-nil when loaded lazily from DB; entries move into data on first access
-	rawKeys   []string          // DB scan key order (plus any on-demand inserts) while raw != nil
-	ac        *knownModelAC     // lazily built Aho-Corasick index for extractKnownModelID
-	acMemo    map[string]string // lowered id -> best matching key (capped at acMaxMemo)
+	all       *pack             // nil: no cache
+	parsed    map[string]any    // the entries asked for so far
+	extra     []string          // keys read from the database since that all does not have
+	known     map[string]string // extractKnownModelID's answers by lowercase id (at most maxKnown)
 	fetchedAt time.Time
+	tag       string   // the ETag of the answer all was built from; "": from the database, or none sent
+	sum       [32]byte // that answer's body
 	dbLoaded  bool
 	lastFail  time.Time
 	inflight  chan struct{}
@@ -148,20 +161,23 @@ func (c *Catalog) db() *sql.DB {
 
 // ---- models.dev ----
 
-func (c *Catalog) hasCache() bool { return c.data != nil || c.raw != nil }
+func (c *Catalog) hasCache() bool { return c.all != nil }
 
-func (c *Catalog) invalidateAC() {
-	c.ac = nil
-	c.acMemo = nil
+// setAll replaces the cache; c.mu is held.
+func (c *Catalog) setAll(p *pack, at time.Time) {
+	c.all, c.parsed, c.extra, c.known, c.fetchedAt = p, nil, nil, nil, at
+}
+
+func (c *Catalog) setParsed(k string, v any) {
+	if c.parsed == nil {
+		c.parsed = map[string]any{}
+	}
+	c.parsed[k] = v
 }
 
 // loadDB is loadCapabilitiesFromDatabase; c.mu is held. A database that is
 // not open yet is tried again on the next call (Node, whose database opens
 // first, marks it loaded).
-//
-// By default row JSON is retained raw and parsed lazily on first memo(k)
-// lookup, avoiding ~16k eager jsonx.Parse AST allocations on startup. Set
-// ALMA_EAGER_MODELCAPS_PARSE=1 to restore eager parsing.
 func (c *Catalog) loadDB() {
 	if c.dbLoaded {
 		return
@@ -177,41 +193,21 @@ func (c *Catalog) loadDB() {
 		return
 	}
 	defer rows.Close()
-	eager := os.Getenv("ALMA_EAGER_MODELCAPS_PARSE") == "1"
 	var (
-		data       *object
-		rawMap     map[string]string
-		rawKeys    []string
+		all        = newPacker()
 		newest     time.Time
 		lastAt     string
 		lastAtTime time.Time
 		lastAtOK   bool
 		n          int
 	)
-	if eager {
-		data = newObject()
-	} else {
-		rawMap = make(map[string]string, 1024)
-	}
 	for rows.Next() {
 		var id, raw, at string
 		if err := rows.Scan(&id, &raw, &at); err != nil {
 			log.Printf("[ModelCapabilities] Failed to load capabilities from database: %v", err)
 			return
 		}
-		if eager {
-			v, err := jsonx.Parse([]byte(raw))
-			if err != nil {
-				log.Printf("[ModelCapabilities] Failed to load capabilities from database: %v", err)
-				return
-			}
-			data.Set(id, v)
-		} else {
-			if _, exists := rawMap[id]; !exists {
-				rawKeys = append(rawKeys, id)
-			}
-			rawMap[id] = raw
-		}
+		all.add(id, raw)
 		if at != lastAt {
 			lastAt = at
 			lastAtTime, lastAtOK = parseISO(at)
@@ -229,12 +225,7 @@ func (c *Catalog) loadDB() {
 		if now := c.now(); newest.After(now) {
 			newest = now
 		}
-		if eager {
-			c.data, c.raw, c.rawKeys, c.fetchedAt = data, nil, nil, newest
-		} else {
-			c.data, c.raw, c.rawKeys, c.fetchedAt = nil, rawMap, rawKeys, newest
-		}
-		c.invalidateAC()
+		c.setAll(all.done(), newest)
 		log.Printf("[ModelCapabilities] Loaded %d model capabilities from database cache", n)
 	}
 }
@@ -403,7 +394,7 @@ func values(v any) ([]any, error) {
 
 type dbEntry struct {
 	id   string
-	caps *object
+	caps string // JSON
 }
 
 // build is the parse half of fetchCapabilitiesFromApi.
@@ -438,7 +429,7 @@ func build(feed any) (*object, []dbEntry, error) {
 			}
 			mid := jsString(prop(m, "id"))
 			caps.Set(pid+":"+mid, c)
-			entries = append(entries, dbEntry{pid + ":" + mid, c})
+			entries = append(entries, dbEntry{pid + ":" + mid, jsonx.MarshalString(strip(c))})
 			ex, _ := jsonx.AsObject(caps.Val(mid))
 			src, has := source[mid]
 			merged, took := mergeUnprefixed(ex, src, has, c, pid)
@@ -451,7 +442,7 @@ func build(feed any) (*object, []dbEntry, error) {
 	for _, k := range caps.Keys() {
 		if !strings.Contains(k, ":") {
 			o, _ := jsonx.AsObject(caps.Val(k))
-			entries = append(entries, dbEntry{k, o})
+			entries = append(entries, dbEntry{k, jsonx.MarshalString(strip(o))})
 		}
 	}
 	return caps, entries, nil
@@ -472,7 +463,7 @@ func jsString(v any, ok bool) string {
 // retry backoff and keeps the cache.
 func (c *Catalog) refresh() {
 	err := func() error {
-		if c.Fetch == nil {
+		if c.Fetch == nil && c.FetchBody == nil {
 			return errors.New("no fetch")
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), refreshTimeout)
@@ -482,7 +473,25 @@ func (c *Catalog) refresh() {
 		// reaches models.dev.
 		var feed any = newObject()
 		var err error
-		if !authbase.Testing() {
+		var next string
+		var sum [32]byte
+		if !authbase.Testing() && c.FetchBody != nil {
+			c.mu.Lock()
+			tag, was := c.tag, c.sum
+			c.mu.Unlock()
+			var body []byte
+			var same bool
+			if body, next, same, err = c.FetchBody(ctx, modelsDevURL, tag); err == nil {
+				if !same {
+					sum = sha256.Sum256(body)
+				}
+				if same || sum == was {
+					c.unchanged(next)
+					return nil
+				}
+				feed, err = jsonx.Parse(body)
+			}
+		} else if !authbase.Testing() {
 			feed, err = c.Fetch(ctx, modelsDevURL, nil)
 		} else if f := os.Getenv("ALMA_TEST_MODELS_DEV"); f != "" {
 			var b []byte
@@ -500,10 +509,18 @@ func (c *Catalog) refresh() {
 		if err != nil {
 			return err
 		}
+		feed = nil
+		b := newPacker()
+		for _, k := range data.Keys() {
+			o, _ := jsonx.AsObject(data.Val(k))
+			b.add(k, packJSON(o))
+		}
+		all, n := b.done(), data.Len()
+		data = nil
 		now := c.now()
 		c.mu.Lock()
-		c.data, c.raw, c.rawKeys, c.fetchedAt = data, nil, nil, now
-		c.invalidateAC()
+		c.setAll(all, now)
+		c.tag, c.sum = next, sum
 		c.mu.Unlock()
 		if err := c.persist(entries, now); err != nil {
 			log.Printf("[ModelCapabilities] Failed to persist capabilities to database: %v", err)
@@ -511,7 +528,7 @@ func (c *Catalog) refresh() {
 		c.mu.Lock()
 		c.lastFail = time.Time{}
 		c.mu.Unlock()
-		log.Printf("[ModelCapabilities] Cached %d model capabilities from API", data.Len())
+		log.Printf("[ModelCapabilities] Cached %d model capabilities from API", n)
 		return nil
 	}()
 	if err != nil {
@@ -527,12 +544,76 @@ func (c *Catalog) refresh() {
 	}
 }
 
+// unchanged is refresh with the catalog models.dev still holds: only its
+// time moves on, in one row, as loadDB takes the newest of them all.
+func (c *Catalog) unchanged(tag string) {
+	now := c.now()
+	c.mu.Lock()
+	c.tag, c.fetchedAt, c.lastFail = tag, now, time.Time{}
+	id := ""
+	if c.all.len() > 0 {
+		id = c.all.key(0)
+	}
+	c.mu.Unlock()
+	if db := c.db(); db != nil {
+		if _, err := db.Exec(`UPDATE model_capabilities_cache SET fetched_at = ? WHERE id = ?`, isoString(now), id); err != nil {
+			log.Printf("[ModelCapabilities] Failed to persist capabilities to database: %v", err)
+		}
+	}
+}
+
+// rowKeep is how long a row that still holds what the feed says is left
+// alone. The rotator drops rows not written for 30 days.
+const rowKeep = 7 * 24 * time.Hour
+
+// changed is the entries the database does not hold yet, and at least one,
+// for its time. A new feed differs from the last one in a few models: all
+// 15,000 rows written again were most of a refresh's cost.
+func changed(db *sql.DB, entries []dbEntry, now time.Time) ([]dbEntry, error) {
+	rows, err := db.Query(`SELECT id, capabilities FROM model_capabilities_cache WHERE updated_at > ?`, isoString(now.Add(-rowKeep)))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	last := make(map[string]int, len(entries)) // the entry that decides an id's row
+	for i, e := range entries {
+		last[e.id] = i
+	}
+	held := make([]bool, len(entries))
+	var id, raw sql.RawBytes
+	for rows.Next() {
+		if err := rows.Scan(&id, &raw); err != nil {
+			return nil, err
+		}
+		if i, ok := last[string(id)]; ok && entries[i].caps == string(raw) {
+			held[i] = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var out []dbEntry
+	for i, e := range entries {
+		if j := last[e.id]; i == j && !held[i] {
+			out = append(out, e)
+		}
+	}
+	if len(out) == 0 && len(entries) > 0 {
+		out = append(out, entries[last[entries[0].id]])
+	}
+	return out, nil
+}
+
 // persist is bulkSetModelCapabilitiesCache over slices of persistSlice
 // rows, each its own transaction.
 func (c *Catalog) persist(entries []dbEntry, fetched time.Time) error {
 	db := c.db()
 	if db == nil {
 		return errors.New("Database not initialized")
+	}
+	entries, err := changed(db, entries, time.Now())
+	if err != nil {
+		return err
 	}
 	at := isoString(fetched)
 	for i := 0; i < len(entries); i += persistSlice {
@@ -548,7 +629,7 @@ func (c *Catalog) persist(entries []dbEntry, fetched time.Time) error {
             ON CONFLICT(id) DO UPDATE SET
                 capabilities = excluded.capabilities,
                 fetched_at = excluded.fetched_at,
-                updated_at = excluded.updated_at`, e.id, jsonx.MarshalString(strip(e.caps)), at, now, now); err != nil {
+                updated_at = excluded.updated_at`, e.id, e.caps, at, now, now); err != nil {
 				tx.Rollback()
 				return err
 			}
@@ -638,26 +719,22 @@ func (c *Catalog) Prewarm(ctx context.Context) {
 
 // memo is `capabilitiesCache.data[k]` when truthy; c.mu is held.
 func (c *Catalog) memo(k string) (any, bool) {
-	if c.data != nil {
-		if v, exists := c.data.Get(k); exists {
-			return v, truthy(v)
-		}
+	if v, ok := c.parsed[k]; ok {
+		return v, truthy(v)
 	}
-	if c.raw != nil {
-		if raw, exists := c.raw[k]; exists {
-			delete(c.raw, k)
-			v, err := jsonx.Parse([]byte(raw))
-			if err != nil {
-				return nil, false
-			}
-			if c.data == nil {
-				c.data = newObject()
-			}
-			c.data.Set(k, v)
-			return v, truthy(v)
-		}
+	if c.all == nil {
+		return nil, false
 	}
-	return nil, false
+	i := c.all.find(k)
+	if i < 0 {
+		return nil, false
+	}
+	v, ok := unpackJSON(c.all.json(i))
+	if !ok {
+		return nil, false
+	}
+	c.setParsed(k, v)
+	return v, truthy(v)
 }
 
 // cached is getCachedCapabilities: memory, then the database row.
@@ -686,24 +763,11 @@ func (c *Catalog) cached(ctx context.Context, id, pt string) (any, bool) {
 			return nil, false
 		}
 		if c.hasCache() {
-			known := false
-			if c.data != nil {
-				_, known = c.data.Get(k)
+			if _, had := c.parsed[k]; !had && c.all.find(k) < 0 {
+				c.extra = append(c.extra, k)
+				c.known = nil
 			}
-			if !known && c.raw != nil {
-				_, known = c.raw[k]
-				delete(c.raw, k)
-			}
-			if c.data == nil {
-				c.data = newObject()
-			}
-			c.data.Set(k, v)
-			if !known {
-				if c.raw != nil {
-					c.rawKeys = append(c.rawKeys, k)
-				}
-				c.invalidateAC()
-			}
+			c.setParsed(k, v)
 		}
 		return v, true
 	}
@@ -725,27 +789,21 @@ func (c *Catalog) extractKnownModelID(id string) string {
 	if l == "" {
 		return ""
 	}
-	if c.acMemo != nil {
-		if hit, ok := c.acMemo[l]; ok {
-			return hit
+	if hit, ok := c.known[l]; ok {
+		return hit
+	}
+	best, n := c.all.longestIn(l)
+	for _, k := range c.extra {
+		if kl := jsLower(k); len(kl) > n && strings.Contains(l, kl) {
+			best, n = k, len(kl)
 		}
 	}
-	if c.ac == nil {
-		var keys []string
-		if c.raw != nil {
-			keys = c.rawKeys
-		} else {
-			keys = c.data.Keys()
-		}
-		c.ac = buildKnownModelAC(keys)
+	if c.known == nil {
+		c.known = make(map[string]string, 64)
+	} else if len(c.known) >= maxKnown {
+		clear(c.known)
 	}
-	best := c.ac.match(l)
-	if c.acMemo == nil {
-		c.acMemo = make(map[string]string, 64)
-	} else if len(c.acMemo) >= acMaxMemo {
-		clear(c.acMemo)
-	}
-	c.acMemo[l] = best
+	c.known[l] = best
 	return best
 }
 

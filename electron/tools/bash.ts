@@ -376,8 +376,11 @@ export const bashTool = tagNativeTool(
                     // appending a brand-new assistant bubble after it.
                     if (context.messageId) envExtra.ALMA_MESSAGE_ID = context.messageId;
                     if (toolCallId) envExtra.ALMA_TOOL_CALL_ID = toolCallId;
-                    // Inject chat ID so skills can send files/photos to the current chat
-                    try {
+                    // Inject chat ID so skills can send files/photos to the current chat.
+                    // Not when the user sent the turn in the app (it names no source):
+                    // the thread may be a channel's all the same, and what the turn
+                    // sends belongs in the conversation (Discord: fan).
+                    if (context.source) try {
                         const { channelMappingService } = await import('../channels/channel-mapping');
                         const mapping = channelMappingService.getMappingByThreadId(context.threadId);
                         if (mapping?.chatId) envExtra.ALMA_CHAT_ID = mapping.chatId;

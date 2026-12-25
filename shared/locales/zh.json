@@ -333,17 +333,22 @@
             "canRun": "允许执行",
             "broughtBack": "旁聊已带回",
             "broughtBackDesc": "主对话会在你下一条消息时一并收到。",
+            "broughtBackAgent": "{{agent}} 会在你下一条消息时一并收到。",
             "refLabel": "旁聊：{{question}}",
             "noNesting": "旁聊里不能再开旁聊。",
             "askSelection": "在旁聊中提问",
             "needsMessage": "发出第一条消息后才能开旁聊。",
             "commandDescription": "带着当前对话的上下文另问一句，不打扰主对话",
             "emptySubtitle": "这里继续提问，不会打断主聊天",
+            "emptySubtitleAgent": "就这个会话提问，不会打断 {{agent}}",
             "inputPlaceholder": "在旁聊中提问…",
             "newChat": "新建旁聊",
             "selectedSnippets": "{{count}} 个已选文本片段",
             "selectedSnippetsPlural": "{{count}} 个已选文本片段",
-            "clearSnippets": "清除已选片段"
+            "clearSnippets": "清除已选片段",
+            "history": "之前的旁聊",
+            "closeChat": "关闭旁聊",
+            "deleteChat": "删除旁聊"
         },
         "stash": {
             "title": "暂存",
@@ -394,6 +399,8 @@
         "redirectPlaceholder": "或者告诉它换个做法…",
         "typing": "输入消息...",
         "askAnything": "随便问 — @ 引用文件，/ 使用命令",
+        "expandComposer": "展开输入框",
+        "collapseComposer": "收起输入框",
         "moreOptions": "更多选项",
         "scheduledSend": {
             "menu": "定时发送…",

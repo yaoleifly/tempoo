@@ -3,7 +3,6 @@ package herdr
 import (
 	"context"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -11,14 +10,15 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // IsAgentsPath is a route of the Herdr side: /agents or below it.
 func IsAgentsPath(path string) bool { return path == "/agents" || strings.HasPrefix(path, "/agents/") }
 
 var (
-	agentsRouteRe  = regexp.MustCompile(`^/agents/([^/]+)/([^/]+)/?$`)
-	archiveRouteRe = regexp.MustCompile(`^/agents/([^/]+)/archive/([^/]+)/?$`)
+	agentsRouteRe  = lazyre.New(`^/agents/([^/]+)/([^/]+)/?$`)
+	archiveRouteRe = lazyre.New(`^/agents/([^/]+)/archive/([^/]+)/?$`)
 )
 
 // AgentsRoute is the host and pane a route shows (/agents/<host>/<pane>).
@@ -182,15 +182,15 @@ func ParseWordsItems(page any) []WordsItem {
 }
 
 var (
-	mdFence   = regexp.MustCompile("(?s)```.*?(```|$)")
-	mdCode    = regexp.MustCompile("`([^`]*)`")
-	mdLink    = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`)
-	mdLead    = regexp.MustCompile(`(?m)^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+`)
-	mdSpace   = regexp.MustCompile(`\s+`)
-	mdEmphRes = []*regexp.Regexp{
-		regexp.MustCompile(`\*\*(.+?)\*\*`),
-		regexp.MustCompile(`__(.+?)__`),
-		regexp.MustCompile(`~~(.+?)~~`),
+	mdFence   = lazyre.New("(?s)```.*?(```|$)")
+	mdCode    = lazyre.New("`([^`]*)`")
+	mdLink    = lazyre.New(`!?\[([^\]]*)\]\([^)]*\)`)
+	mdLead    = lazyre.New(`(?m)^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+`)
+	mdSpace   = lazyre.New(`\s+`)
+	mdEmphRes = []*lazyre.Regexp{
+		lazyre.New(`\*\*(.+?)\*\*`),
+		lazyre.New(`__(.+?)__`),
+		lazyre.New(`~~(.+?)~~`),
 	}
 )
 

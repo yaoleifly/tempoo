@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"net/url"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -90,8 +90,8 @@ func (a *App) mobileRelaySetupWithAlma() {
 }
 
 var (
-	mobileRelayUnauthorizedRE = regexp.MustCompile(`(?i)token|sign in|account`)
-	mobileRelayRelayRE        = regexp.MustCompile(`^https?://[^\s/]+`)
+	mobileRelayUnauthorizedRE = lazyre.New(`(?i)token|sign in|account`)
+	mobileRelayRelayRE        = lazyre.New(`^https?://[^\s/]+`)
 )
 
 type mobileRelayState struct {

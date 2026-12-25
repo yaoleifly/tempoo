@@ -11,7 +11,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodepath"
 )
 
@@ -29,7 +29,7 @@ func IsPiAgent(agent string) bool { return agent == "pi" || agent == "omp" }
 // when it needs no change.
 func OmpSessionAsPi(agent, value string) bool { return agent == "omp" && value != "" }
 
-var reOmpTitle = regexp.MustCompile(`^π(?::` + jsS + `+(` + jsDot + `+)|` + jsS + `+` + jsNS + `(?:` + jsS + `+(` + jsDot + `+))?|:?)$`)
+var reOmpTitle = lazyre.New(`^π(?::` + jsS + `+(` + jsDot + `+)|` + jsS + `+` + jsNS + `(?:` + jsS + `+(` + jsDot + `+))?|:?)$`)
 
 // OmpTitle is ompTitle: an omp pane's terminal title in pi's words; ok
 // false when the title is none of omp's.
@@ -133,7 +133,7 @@ func realOrUncached(p string) string {
 // nodeTmpdir is os.tmpdir().
 func nodeTmpdir() string { return nodepath.Tmpdir(runtime.GOOS, os.Getenv) }
 
-var reDirSeps = regexp.MustCompile(`[/\\:]`)
+var reDirSeps = lazyre.New(`[/\\:]`)
 
 // OmpSessionDirName is ompSessionDirName: the folder omp keeps cwd's
 // sessions in, from real paths: under the temp folder `-tmp-a-b` (looked
@@ -263,7 +263,7 @@ func win32Relative(from, to string) string {
 	return strings.Join(parts, `\`)
 }
 
-var reLeadSep = regexp.MustCompile(`^[/\\]`)
+var reLeadSep = lazyre.New(`^[/\\]`)
 
 // PiSessionDirName is piSessionDirName: `--a-b--`.
 func PiSessionDirName(cwd string) string {
@@ -278,7 +278,7 @@ type PiSessionFile struct {
 	Name string
 }
 
-var rePiSessionFile = regexp.MustCompile(`^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z_([0-9A-Za-z_-]+)\.jsonl$`)
+var rePiSessionFile = lazyre.New(`^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z_([0-9A-Za-z_-]+)\.jsonl$`)
 
 // PiSessionFileName is piSessionFileName; nil for any other file.
 func PiSessionFileName(n string) *PiSessionFile {
@@ -539,7 +539,7 @@ func PiArgvSession(argv []string) *PiSessionFile {
 	return nil
 }
 
-var rePiUUID = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+var rePiUUID = lazyre.New(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // PiArgvResumeID is piArgvResumeId: explicit session ID passed on a pi or omp
 // command line (`--session`, `--session-id`, and for omp `--resume`, `-r`,
@@ -801,7 +801,7 @@ func (f *PiSessionFinder) Find(panes []UnnamedPiPane, now float64) []PiFound {
 	return out
 }
 
-var reComposerEdge = regexp.MustCompile(`^[─━═-]{10,}`)
+var reComposerEdge = lazyre.New(`^[─━═-]{10,}`)
 
 // PiScreenShowsNewSession is piScreenShowsNewSession: pi's screen shows it
 // just began a new session (`/new`) with nothing said in it yet.
@@ -830,7 +830,7 @@ func PiScreenShowsNewSession(text string) bool {
 	return between <= 6
 }
 
-var reHeldPi = regexp.MustCompile(`_([0-9a-fA-F-]{8,})\.jsonl$`)
+var reHeldPi = lazyre.New(`_([0-9a-fA-F-]{8,})\.jsonl$`)
 
 // HeldPiSession is heldPiSession: the session a running pi or omp is in,
 // from the files it holds open; ok false for none.
@@ -1045,9 +1045,9 @@ const (
 )
 
 var (
-	rePiAskWS       = regexp.MustCompile(`\s+`)
-	rePiScriptExt   = regexp.MustCompile(`(?i)\.(js|mjs|cjs|exe)$`)
-	rePiPkgPath     = regexp.MustCompile(`[\\/]pi-coding-agent[\\/]`)
+	rePiAskWS       = lazyre.New(`\s+`)
+	rePiScriptExt   = lazyre.New(`(?i)\.(js|mjs|cjs|exe)$`)
+	rePiPkgPath     = lazyre.New(`[\\/]pi-coding-agent[\\/]`)
 	piFirstAskMu    sync.Mutex
 	piFirstAskCache = map[string]struct{ stamp, ask string }{}
 )
@@ -1209,7 +1209,7 @@ func readPiFirstAsk(file string, size int64) string {
 			}
 			text = strings.Join(parts, "\n")
 		}
-		if ask := normPiAsk(text); ask != "" {
+		if ask := normPiAsk(stripPlainMark(text)); ask != "" {
 			return ask
 		}
 	}

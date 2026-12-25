@@ -12,10 +12,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // PowerState is the power state the timed captures pace by.
@@ -30,9 +31,9 @@ type PowerState struct {
 const deepIdleMs = 5 * 60_000
 
 var (
-	pmsetBatteryRe  = regexp.MustCompile(`(?i)drawing from 'Battery Power'`)
-	pmsetLowPowerRe = regexp.MustCompile(`(?im)^\s*(lowpowermode|powermode)\s+1\b`)
-	pmsetSpeedRe    = regexp.MustCompile(`(?i)CPU_Speed_Limit\s*=\s*(\d+)`)
+	pmsetBatteryRe  = lazyre.New(`(?i)drawing from 'Battery Power'`)
+	pmsetLowPowerRe = lazyre.New(`(?im)^\s*(lowpowermode|powermode)\s+1\b`)
+	pmsetSpeedRe    = lazyre.New(`(?i)CPU_Speed_Limit\s*=\s*(\d+)`)
 )
 
 // ParsePmset reads `pmset -g batt`, `pmset -g` and `pmset -g therm`.

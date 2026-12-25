@@ -417,6 +417,11 @@ func w3Button(b ui.Element, v btnVariant, hovered, down bool, fg ui.Color) ui.Co
 	sk, t := w3Cur.sk, w3Cur.t
 	b.NoShadow()
 	z6rControl(b) // z6: radius 3 under XP and Longhorn
+	if o := w3Cur.poi; o != nil {
+		bg, ink := o.button(hovered, down)
+		b.Background(bg).Border(1, t.frame).ForceRadius(0)
+		return ink
+	}
 	if w3Cur.name == "win98" {
 		b.Background(t.surface).Border(0, ui.Transparent)
 		gwmRaised(b, t, down)

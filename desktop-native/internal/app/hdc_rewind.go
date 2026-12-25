@@ -169,12 +169,16 @@ func (a *App) hdcRewindRun(s *hdcState) {
 	}
 	rw.busy, rw.err = true, ""
 	seq, b, pane, msg, mode, key := rw.seq, rw.b, rw.pane, rw.msg, rw.mode, rw.draftKey
+	was := a.ux34AgentOf(a.hdcSelection())
 	go func() {
 		// A restart of the agent on the cut session can take a while.
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		res, err := b.Rewind(ctx, pane, msg, mode)
 		cancel()
 		a.update(func() {
+			if err == nil && was != nil && was.Pane == pane {
+				a.ux34SessionMoved(was.Host, was.Session, res.Session) // ux34_side_agent.go
+			}
 			if rw.seq != seq {
 				return
 			}

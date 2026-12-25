@@ -46,7 +46,7 @@ import {
 } from './pi-session';
 import { codexGoalStatus } from './keep-going';
 import { piExtLabel, pruneDeadPiSessions, readPiPidSession, type PiPidSession } from './pi-live';
-import { TURN_READERS, agyDialogAsks, goalPromptOpen, limitMenuOpen, pickerOpen, tailLines, waitsOnPerson, type Turn } from './core-status';
+import { TURN_READERS, agyDialogAsks, goalPromptOpen, hermesScreen, limitMenuOpen, pickerOpen, tailLines, waitsOnPerson, type HermesState, type Turn } from './core-status';
 import {
     SUBMIT_SETTLE_MS,
     TYPED_SLASH_GAP_MS,
@@ -513,6 +513,8 @@ export class HerdrCoreSource {
     /** Terminals whose screen asks the person to allow something, and when each screen was last read. */
     private asking = new Map<string, boolean>();
     private screenReadAt = new Map<string, number>();
+    /** What each terminal's Hermes did when its screen last told (`hermesScreen`). */
+    private hermes = new Map<string, HermesState>();
     /** A new shell's screen, and since when it has looked so, for `startAgent`. */
     private shellScreens = new Map<string, { text: string; since: number }>();
     /** Since when an agent with no transcript yet has shown a question (a trust screen). */
@@ -1957,6 +1959,32 @@ export class HerdrCoreSource {
             }
             if (reported && (reported === 'blocked' || this.agentOf(t) !== 'claude')) continue;
             const agent = this.agentOf(t);
+            // Hermes reports nothing to hc and keeps no transcript Alma
+            // reads: its message box's mark says what it does.
+            if (agent === 'hermes') {
+                kept.add(t.address);
+                this.screenThen(t.address, text => {
+                    const seen = hermesScreen(text);
+                    if (seen) this.hermes.set(t.address, seen);
+                });
+                const seen = this.hermes.get(t.address);
+                if (!seen) continue;
+                let entry = this.turns.get(t.address);
+                if (!entry || entry.file) {
+                    entry = { file: '', mtime: 0, size: 0, written: 0, turn: null, state: null, since: 0 };
+                    this.turns.set(t.address, entry);
+                }
+                // Back at its box from a turn Alma saw run: done, until seen.
+                const ran = !!entry.state && entry.state !== 'idle';
+                const state: string = seen === 'ask' ? 'blocked' : seen === 'idle' && ran ? 'done' : seen;
+                if (state !== entry.state) {
+                    entry.state = state;
+                    entry.since = now;
+                }
+                t.status = { ...t.status, app: agent, state, ...(seen === 'ask' ? { kind: 'ask' } : {}) };
+                t.status_ms = entry.since;
+                continue;
+            }
             const read = agent ? TURN_READERS[agent] : undefined;
             const session = agent && read ? this.sessionOf(t, agent) : null;
             const file = session && agent ? this.transcriptFile(agent, session, t.foreground?.cwd || t.cwd || undefined) : null;
@@ -2024,6 +2052,7 @@ export class HerdrCoreSource {
         for (const a of this.turns.keys()) if (!kept.has(a)) this.turns.delete(a);
         for (const a of this.asking.keys()) if (!kept.has(a)) this.asking.delete(a);
         for (const a of this.screenReadAt.keys()) if (!kept.has(a)) this.screenReadAt.delete(a);
+        for (const a of this.hermes.keys()) if (!kept.has(a)) this.hermes.delete(a);
         for (const a of this.screenAskedAt.keys()) if (!kept.has(a)) this.screenAskedAt.delete(a);
     }
 
@@ -2122,11 +2151,16 @@ export class HerdrCoreSource {
     }
 
     private readScreen(address: string, asks: (screen: string) => boolean = waitsOnPerson): void {
+        this.screenThen(address, text => this.asking.set(address, asks(text)));
+    }
+
+    /** Reads a terminal's screen in the background, at most every 2 s. */
+    private screenThen(address: string, use: (text: string) => void): void {
         const now = Date.now();
         if ((this.screenReadAt.get(address) ?? 0) > now - 2_000) return;
         this.screenReadAt.set(address, now);
         (this.client.call('terminal.read', { terminal: address, lines: 0 }, 3_000) as Promise<{ text?: string }>).then(
-            r => this.asking.set(address, asks(r?.text ?? '')),
+            r => use(r?.text ?? ''),
             () => {}
         );
     }

@@ -1,10 +1,10 @@
 package iabfetch
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"golang.org/x/net/html"
 
 	"github.com/yetone/alma/server-go/internal/htmlmd"
@@ -30,11 +30,11 @@ var paragraphTags = map[string]bool{"P": true, "H1": true, "H2": true, "H3": tru
 const jsWS = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
 
 var (
-	jsSpaceRun = regexp.MustCompile(`[` + jsWS + `]+`)
+	jsSpaceRun = lazyre.New(`[` + jsWS + `]+`)
 	// /(^|;)\s*display\s*:\s*none/i: without the u flag, /i folds ASCII
 	// letters only (Go's (?i) would also take ſ for s).
-	displayNone = regexp.MustCompile(`(?:^|;)[` + jsWS + `]*[dD][iI][sS][pP][lL][aA][yY][` + jsWS + `]*:[` + jsWS + `]*[nN][oO][nN][eE]`)
-	manyBreaks  = regexp.MustCompile(`\n{3,}`)
+	displayNone = lazyre.New(`(?:^|;)[` + jsWS + `]*[dD][iI][sS][pP][lL][aA][yY][` + jsWS + `]*:[` + jsWS + `]*[nN][oO][nN][eE]`)
+	manyBreaks  = lazyre.New(`\n{3,}`)
 )
 
 // tagName is el.tagName.toUpperCase().

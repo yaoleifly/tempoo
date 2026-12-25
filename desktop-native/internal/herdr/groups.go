@@ -5,10 +5,11 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // ThreadGroup is one collapsible sidebar group shared by tabs with the same ID.
@@ -17,7 +18,7 @@ type ThreadGroup struct {
 	Name string `json:"name"`
 }
 
-var threadGroupIDRe = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
+var threadGroupIDRe = lazyre.New(`^[a-zA-Z0-9_-]{1,64}$`)
 
 // NewThreadGroupID returns a fresh group id ("grp_<8hex>").
 func NewThreadGroupID() string {

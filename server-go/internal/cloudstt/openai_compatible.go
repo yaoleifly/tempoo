@@ -5,10 +5,10 @@ import (
 	"context"
 	"mime/multipart"
 	"net/textproto"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 )
 
@@ -22,9 +22,9 @@ const (
 )
 
 var (
-	httpURL           = regexp.MustCompile(`(?i)^https?://[^/]`)
-	transcriptionPath = regexp.MustCompile(`(?i)/audio/transcriptions$`)
-	languageCode      = regexp.MustCompile(`(?i)^[a-z]{2,3}([-_][a-z0-9]+)*$`)
+	httpURL           = lazyre.New(`(?i)^https?://[^/]`)
+	transcriptionPath = lazyre.New(`(?i)/audio/transcriptions$`)
+	languageCode      = lazyre.New(`(?i)^[a-z]{2,3}([-_][a-z0-9]+)*$`)
 )
 
 // openaiCompatibleEndpoint is openai-compatible.ts openaiCompatibleEndpoint:

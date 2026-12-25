@@ -22,13 +22,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"golang.org/x/text/collate"
 	"golang.org/x/text/language"
 
@@ -351,17 +351,17 @@ const (
 )
 
 var (
-	reEtime     = regexp.MustCompile(`^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$`)
-	reLookE     = regexp.MustCompile(`^E (\d+)` + jsSp + `+(` + jsNoSp + `+)`)
-	reLookS     = regexp.MustCompile(`^S (\d+) (\d+) (` + jsDot + `+)$`)
-	reLookA     = regexp.MustCompile(`^A (\d+) ?(` + jsDot + `*)$`)
-	reLookTerm  = regexp.MustCompile(`(?:^|` + jsSp + `)HC_TERMINAL_ID=(` + jsNoSp + `+)`)
-	reLookK     = regexp.MustCompile(`^K (\d+) (\d*) (` + jsDot + `+)$`)
-	reLookP     = regexp.MustCompile(`^P` + jsSp + `+(\d+)` + jsSp + `+(` + jsNoSp + `+)` + jsSp + `(` + jsDot + `*)$`)
-	reLookF     = regexp.MustCompile(`^F (\d+) (\d+) (` + jsDot + `+)$`)
-	reLookG     = regexp.MustCompile(`^G (\d+) (\d+) (` + jsDot + `+)$`)
-	reGrokUUID  = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	reClaudeSID = regexp.MustCompile(`^[\w-]{8,}$`)
+	reEtime     = lazyre.New(`^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$`)
+	reLookE     = lazyre.New(`^E (\d+)` + jsSp + `+(` + jsNoSp + `+)`)
+	reLookS     = lazyre.New(`^S (\d+) (\d+) (` + jsDot + `+)$`)
+	reLookA     = lazyre.New(`^A (\d+) ?(` + jsDot + `*)$`)
+	reLookTerm  = lazyre.New(`(?:^|` + jsSp + `)HC_TERMINAL_ID=(` + jsNoSp + `+)`)
+	reLookK     = lazyre.New(`^K (\d+) (\d*) (` + jsDot + `+)$`)
+	reLookP     = lazyre.New(`^P` + jsSp + `+(\d+)` + jsSp + `+(` + jsNoSp + `+)` + jsSp + `(` + jsDot + `*)$`)
+	reLookF     = lazyre.New(`^F (\d+) (\d+) (` + jsDot + `+)$`)
+	reLookG     = lazyre.New(`^G (\d+) (\d+) (` + jsDot + `+)$`)
+	reGrokUUID  = lazyre.New(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	reClaudeSID = lazyre.New(`^[\w-]{8,}$`)
 )
 
 // etimeMs is `ps -o etime=`'s `[[dd-]hh:]mm:ss`, in ms; ok false when it
@@ -1489,7 +1489,7 @@ func (r *RemoteMachine) readMetas() error {
 }
 
 var (
-	reTranscriptID = regexp.MustCompile(`^[0-9a-fA-F-]{1,80}$`)
+	reTranscriptID = lazyre.New(`^[0-9a-fA-F-]{1,80}$`)
 )
 
 // newestLine is /^N (.+)$/m's capture: ^ and $ at any JS line terminator.

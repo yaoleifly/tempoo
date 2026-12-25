@@ -21,7 +21,7 @@ import { firstPaneId, withSkipPermissions } from './task';
 /** The launch's prompt_error when the agent asks something before it takes a message (inputBox). */
 export const AGENT_ASKS_FIRST = 'Antigravity asks something before it starts. Answer it, then send your message.';
 
-export const LAUNCH_AGENTS = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'agy', 'grok'];
+export const LAUNCH_AGENTS = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'hermes', 'agy', 'grok'];
 
 export interface LaunchCallError {
     code: string;
@@ -79,7 +79,7 @@ export function launchRequest(body: unknown): LaunchRequest | string {
     const workspace = str(b.workspace_id);
     if (!id || [...id].length > 64 || !workspace) return 'expected {id, workspace_id, prompt}';
     const agent = str(b.agent);
-    if (agent && !LAUNCH_AGENTS.includes(agent)) return 'agent is claude, codex, pi, omp, amp, opencode, devin, agy or grok';
+    if (agent && !LAUNCH_AGENTS.includes(agent)) return 'agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy or grok';
     let permissionMode: HerdrPermissionMode | undefined;
     if (b.permission_mode !== undefined && b.permission_mode !== null) {
         permissionMode = parsePermissionMode(b.permission_mode);

@@ -14,19 +14,20 @@ import (
 	"os"
 	"os/exec"
 	"path"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf16"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 var (
-	longUNCRe   = regexp.MustCompile(`(?i)^\\\\\?\\UNC\\`)
-	longDriveRe = regexp.MustCompile(`^\\\\\?\\[A-Za-z]:`)
-	wslUNCRe    = regexp.MustCompile(`(?i)^[\\/]{2}(wsl\.localhost|wsl\$)[\\/]`)
+	longUNCRe   = lazyre.New(`(?i)^\\\\\?\\UNC\\`)
+	longDriveRe = lazyre.New(`^\\\\\?\\[A-Za-z]:`)
+	wslUNCRe    = lazyre.New(`(?i)^[\\/]{2}(wsl\.localhost|wsl\$)[\\/]`)
 )
 
 // winLongPath drops Windows' extended-length prefix: a process's folder can

@@ -2,12 +2,12 @@ package plan
 
 import (
 	"bytes"
-	"regexp"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // indent2 is JSON.stringify(v, null, 2).
@@ -60,7 +60,7 @@ func writeIndent(b *bytes.Buffer, v any, cur string) {
 // keep a lone surrogate the way JSON.parse + JSON.stringify do, so a
 // document with one is left to Node (paired escapes are rare enough to
 // defer too).
-var loneSurrogate = regexp.MustCompile(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
+var loneSurrogate = lazyre.New(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
 
 // decodeUTF8 is Node's fs.readFileSync(p, 'utf-8') text: a BOM is kept
 // and each maximal invalid subsequence becomes one U+FFFD (WHATWG).

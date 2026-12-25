@@ -515,6 +515,7 @@ type modelsState struct {
 	mu         sync.Mutex
 	cached     map[string]cachedModels
 	inflight   map[string]*piModelsRun
+	failed     map[string]time.Time // when a list last came back empty
 	diskLoaded bool
 	// cachePath overrides <DataDir>/herdr/agent-models-cache.json in tests.
 	cachePath func() string
@@ -599,20 +600,34 @@ func runListCommand(name string, args ...string) (string, error) {
 	host := acpsession.Host{GOOS: runtime.GOOS, Home: home, Getenv: os.Getenv, Environ: os.Environ}
 	pathKey, pathVal := host.AugmentedAcpPath()
 	bin := name
-	if name == "agy" {
+	env := withEnvVar(os.Environ(), pathKey, pathVal)
+	stdin := ""
+	switch name {
+	case "agy":
 		if resolved := host.ResolveAgyCliPath(pathVal, map[string]string{"AGY_BIN": os.Getenv("AGY_BIN")}); resolved != "" {
 			bin = resolved
 		}
-	} else {
+		// Avoid spawning agy's background auto-updater (and console flash on Windows).
+		env = withEnvVar(env, "AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+	case "claude":
+		if bin = host.FindUserClaudeCli(pathVal); bin == "" {
+			return "", exec.ErrNotFound
+		}
+		if ext := strings.ToLower(filepath.Ext(bin)); ext == ".js" || ext == ".mjs" || ext == ".cjs" {
+			bin, args = resolveOnPath("node", pathVal), append([]string{bin}, args...)
+		}
+		env = withEnvVar(env, "DISABLE_AUTOUPDATER", "1")
+		stdin = claudeListRequest
+	default:
 		bin = resolveOnPath(name, pathVal)
 	}
 	cmd := exec.CommandContext(ctx, bin, args...)
-	env := withEnvVar(os.Environ(), pathKey, pathVal)
-	if name == "agy" {
-		// Avoid spawning agy's background auto-updater (and console flash on Windows).
-		env = withEnvVar(env, "AGY_CLI_DISABLE_AUTO_UPDATE", "true")
-	}
 	cmd.Env = env
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+		cmd.Dir = home // no project's settings
+	}
+	cmd.WaitDelay = 2 * time.Second
 	worktreeProcAttr(cmd)
 	out, err := cmd.Output()
 	if len(out) > 8<<20 {
@@ -793,12 +808,18 @@ func (s *Service) startModelsRefreshLocked(key string, parse func(string) []Agen
 				m.cached = map[string]cachedModels{}
 			}
 			m.cached[key] = cachedModels{at: s.clock(), models: parsed}
+			delete(m.failed, key)
 			if cachePath = s.modelsCachePathLocked(); cachePath != "" {
 				toSave = make(map[string]cachedModels, len(m.cached))
 				for k, v := range m.cached {
 					toSave[k] = v
 				}
 			}
+		} else {
+			if m.failed == nil {
+				m.failed = map[string]time.Time{}
+			}
+			m.failed[key] = s.clock()
 		}
 		m.mu.Unlock()
 		close(run.done)
@@ -845,10 +866,12 @@ func (s *Service) piModels() []AgentModel {
 }
 
 // WarmAgentModels starts non-blocking background refreshes for installed
-// CLI-listed agents (agy, omp, pi) whose catalog cache is missing or stale.
+// CLI-listed agents (claude, agy, omp, pi) whose catalog cache is missing or stale.
 func (s *Service) WarmAgentModels(installed []string) {
 	for _, agent := range installed {
 		switch agent {
+		case "claude":
+			_, _ = s.claudeListed(true)
 		case "agy":
 			_, _ = s.listedModels(AgyListedModels, true, "agy", "models")
 		case "omp":
@@ -864,7 +887,8 @@ func (s *Service) WarmAgentModels(installed []string) {
 func (s *Service) agentModels(agent string, roots AgentConfigRoots, fast bool) ([]AgentModel, bool) {
 	switch agent {
 	case "claude":
-		return ClaudeModels(roots), false
+		listed, loading := s.claudeListed(fast)
+		return ClaudeModels(roots, listed), loading
 	case "codex":
 		if s.models.codexCatalog != nil {
 			b, err := os.ReadFile(s.models.codexCatalog())
@@ -938,7 +962,7 @@ func (s *Service) cachedListedModels(name string, args ...string) []AgentModel {
 func (s *Service) effortModels(agent string, roots AgentConfigRoots) []AgentModel {
 	switch agent {
 	case "claude":
-		return ClaudeModels(roots)
+		return ClaudeModels(roots, nil)
 	case "codex":
 		if s != nil && s.models.codexCatalog != nil {
 			if b, err := os.ReadFile(s.models.codexCatalog()); err == nil {

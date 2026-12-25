@@ -40,6 +40,39 @@ final class HerdrAgentSettingsTests: XCTestCase {
         XCTAssertEqual(state(["model": "haiku"], launch).efforts, [], "a model that doesn't think offers no level")
     }
 
+    /// A host that lists what Claude Code's own /model has (X: @liukaybee).
+    private let versions = AgentLaunch(models: [AgentLaunchModel(id: "opus", label: "Opus 5.6"), AgentLaunchModel(id: "sonnet", label: "Sonnet 5.6"),
+                                                AgentLaunchModel(id: "claude-sonnet-5-5", label: "Sonnet 5.5"), AgentLaunchModel(id: "haiku", label: "Haiku 4.5"),
+                                                AgentLaunchModel(id: "opusplan", label: "Opus Plan Mode"), AgentLaunchModel(id: "opus[1m]", label: "Opus (1M context)")],
+                                       efforts: ["low"], modelArgs: ["--model", "{model}"], effortArgs: ["--effort", "{effort}"])
+
+    func testAnAliasNamedByItsVersionIsCheckedForThatVersionOnly() {
+        for (inUse, want) in [("claude-sonnet-5-6", "sonnet"), ("claude-sonnet-5-5", "claude-sonnet-5-5"), ("Sonnet 5.6", "sonnet"),
+                              ("claude-sonnet-5-6-20260901", "sonnet"), ("claude-opus-5-6[1m]", "opus[1m]"), ("claude-opus-5-5[1m]", "opus[1m]"),
+                              ("claude-haiku-4-5@20251001", "haiku"), ("us.anthropic.claude-haiku-4-5-20251001-v1:0", "haiku"), ("sonnet", "sonnet")] {
+            let s = state(["model": .string(inUse)], versions)
+            XCTAssertEqual(s.model, want, inUse)
+            XCTAssertNil(s.unlisted, inUse)
+        }
+        // A version the host doesn't list is shown as itself, never as another.
+        for inUse in ["claude-opus-5-5", "claude-sonnet-4-5-20250929", "claude-haiku-5-5"] {
+            let s = state(["model": .string(inUse)], versions)
+            XCTAssertNil(s.model, inUse)
+            XCTAssertEqual(s.unlisted, inUse)
+        }
+        XCTAssertEqual(state(["model": "claude-opus-5-5"], versions).modelName, "Opus 5.5")
+        XCTAssertEqual(state(["models": ["start": "sonnet"]], versions).modelName, "Sonnet 5.6")
+    }
+
+    func testAConfiguredModelAnAliasIsNamedByIsNotListedTwice() {
+        let s = state(["model": "claude-opus-5-6", "models": ["aliases": [:], "configured": ["claude-opus-5-6", "claude-opus-5-5", "kiro/claude-opus-5-6"]]], versions)
+        XCTAssertEqual(names(s), ["Opus 5.6", "Sonnet 5.6", "Sonnet 5.5", "Haiku 4.5", "Opus Plan Mode", "Opus (1M context)", "Opus 5.5", "kiro/claude-opus-5-6"])
+        XCTAssertEqual(s.model, "opus")
+        // An alias pointed at a version is still the one checked.
+        let to = state(["model": "claude-sonnet-4-5", "models": ["aliases": ["opus": "claude-sonnet-4-5"]]], versions)
+        XCTAssertEqual(to.model, "opus")
+    }
+
     func testAnAliasTheHostNamedIsNotNamedOver() {
         let named = AgentLaunch(models: [AgentLaunchModel(id: "sonnet", label: "Sonnet · glm-4.6")], efforts: ["low"], modelArgs: ["--model", "{model}"], effortArgs: ["--effort", "{effort}"])
         XCTAssertEqual(names(state(["model": "glm-4.6", "models": ["aliases": ["sonnet": "glm-4.6"]]], named)), ["Sonnet · glm-4.6"])

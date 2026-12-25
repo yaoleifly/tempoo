@@ -17,7 +17,6 @@ import (
 	"math"
 	"net/http"
 	"os"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -27,6 +26,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/botlane"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/tokenizer"
 )
@@ -43,7 +43,7 @@ func registerSearch(r *router.Registry, s *Service) {
 }
 
 // cjk is tokenizer.ts CJK_REGEX.
-var cjk = regexp.MustCompile(`[\x{4e00}-\x{9fff}\x{3400}-\x{4dbf}\x{3040}-\x{309f}\x{30a0}-\x{30ff}\x{ac00}-\x{d7af}]`)
+var cjk = lazyre.New(`[\x{4e00}-\x{9fff}\x{3400}-\x{4dbf}\x{3040}-\x{309f}\x{30a0}-\x{30ff}\x{ac00}-\x{d7af}]`)
 
 // jsLower is String.prototype.toLowerCase for text without İ (U+0130,
 // which lowercases to two code points) or Σ (U+03A3, context-dependent);

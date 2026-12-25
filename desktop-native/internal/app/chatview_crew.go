@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/sidecar"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -309,16 +309,16 @@ func (a *App) cvCrewOnEvent(ev api.Event) {
 }
 
 var (
-	cvCrewReFence  = regexp.MustCompile("```[\\s\\S]*?```")
-	cvCrewReCode   = regexp.MustCompile("`([^`]*)`")
-	cvCrewReImg    = regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`)
-	cvCrewReLink   = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
-	cvCrewReHead   = regexp.MustCompile(`(?m)^\s{0,3}#{1,6}\s+`)
-	cvCrewReQuote  = regexp.MustCompile(`(?m)^\s{0,3}>\s?`)
-	cvCrewReBullet = regexp.MustCompile(`(?m)^\s{0,3}[-*+]\s+`)
-	cvCrewReNum    = regexp.MustCompile(`(?m)^\s{0,3}\d+\.\s+`)
-	cvCrewReEmph   = regexp.MustCompile(`\*\*|__|~~|\*|_`)
-	cvCrewReSpace  = regexp.MustCompile(`\s+`)
+	cvCrewReFence  = lazyre.New("```[\\s\\S]*?```")
+	cvCrewReCode   = lazyre.New("`([^`]*)`")
+	cvCrewReImg    = lazyre.New(`!\[[^\]]*\]\([^)]*\)`)
+	cvCrewReLink   = lazyre.New(`\[([^\]]*)\]\([^)]*\)`)
+	cvCrewReHead   = lazyre.New(`(?m)^\s{0,3}#{1,6}\s+`)
+	cvCrewReQuote  = lazyre.New(`(?m)^\s{0,3}>\s?`)
+	cvCrewReBullet = lazyre.New(`(?m)^\s{0,3}[-*+]\s+`)
+	cvCrewReNum    = lazyre.New(`(?m)^\s{0,3}\d+\.\s+`)
+	cvCrewReEmph   = lazyre.New(`\*\*|__|~~|\*|_`)
+	cvCrewReSpace  = lazyre.New(`\s+`)
 )
 
 // cvCrewPreview is toPreviewText: markdown flattened to one line.
@@ -982,7 +982,12 @@ func (a *App) cvCrewPillRight() float32 {
 // meta (Discord: saber_er_48191).
 func (a *App) titleCornerRight(bare float32) float32 {
 	if gwmBareCorner() {
-		return bare
+		if a.gwmRetroName(gwmDarkNow(a)) == "" {
+			return bare
+		}
+		// A retro theme's cluster is there on macOS too: it lay over the
+		// strip's last tools.
+		return max(bare, gwmRetroControlsRoom+4-a.pc.rightNow)
 	}
 	return max(bare, 116-a.pc.rightNow)
 }

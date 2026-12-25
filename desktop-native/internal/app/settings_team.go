@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -29,8 +29,8 @@ func init() {
 }
 
 var (
-	teamInviteLinkRE = regexp.MustCompile(`^https?://\S+#\S+$`)
-	teamGravatarRE   = regexp.MustCompile(`^[a-f0-9]{64}$`)
+	teamInviteLinkRE = lazyre.New(`^https?://\S+#\S+$`)
+	teamGravatarRE   = lazyre.New(`^[a-f0-9]{64}$`)
 	teamTints        = []ui.Color{ui.Hex("#be9790"), ui.Hex("#b29f80"), ui.Hex("#92aa8d"), ui.Hex("#7eacae"), ui.Hex("#91a3c1"), ui.Hex("#b098b5")}
 	teamOnline       = ui.Hex("#87ad8e") // oklch(0.72 0.17 150)
 )

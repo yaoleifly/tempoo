@@ -4,11 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
-	"regexp"
 	"strconv"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // linkRow is a reference_links row as the graph and related reads use it.
@@ -58,7 +58,7 @@ func (s *Service) resolveCards(ctx context.Context, uris []string) ([]*jsonx.Obj
 	return out, nil
 }
 
-var plainDepth = regexp.MustCompile(`^[0-9]{1,6}$`)
+var plainDepth = lazyre.New(`^[0-9]{1,6}$`)
 
 // GET /api/refs/graph: getReferenceGraph(uri, depth) — the backlinks
 // (newest 100) and outlinks of the uri and, depth permitting, of what they

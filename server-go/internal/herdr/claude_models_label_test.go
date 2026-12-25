@@ -13,7 +13,7 @@ func TestClaudeModelsLabelAliases(t *testing.T) {
 	home := t.TempDir()
 	none := ""
 	roots := AgentConfigRoots{Env: map[string]string{}, Home: home, Managed: &none}
-	if got := ClaudeModels(roots); len(got) != len(claudeModels) || got[0].Label != "Opus" {
+	if got := ClaudeModels(roots, nil); len(got) != len(claudeModels) || got[0].Label != "Opus" {
 		t.Fatalf("nothing configured = %+v", got)
 	}
 	os.MkdirAll(filepath.Join(home, ".claude"), 0o755)
@@ -23,7 +23,7 @@ func TestClaudeModelsLabelAliases(t *testing.T) {
 		"ANTHROPIC_DEFAULT_OPUS_MODEL_NAME":"GPT-6.3 Astra",
 		"ANTHROPIC_DEFAULT_SONNET_MODEL":"deepseek-v4.1",
 		"ANTHROPIC_SMALL_FAST_MODEL":"kimi-k3"}}`), 0o644)
-	got := ClaudeModels(roots)
+	got := ClaudeModels(roots, nil)
 	label := map[string]string{}
 	for _, m := range got {
 		label[m.ID] = m.Label
@@ -116,7 +116,7 @@ func TestClaudeModelsPicker(t *testing.T) {
 				}
 			}
 			var got []row
-			for _, m := range ClaudeModels(AgentConfigRoots{Env: map[string]string{}, Home: home, Managed: &managed, Cwd: cwd}) {
+			for _, m := range ClaudeModels(AgentConfigRoots{Env: map[string]string{}, Home: home, Managed: &managed, Cwd: cwd}, nil) {
 				got = append(got, row{m.ID, m.Label, m.Description})
 			}
 			if !slices.Equal(got, c.want) {

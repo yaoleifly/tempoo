@@ -49,6 +49,37 @@ class HerdrAgentSettingsTest {
         assertEquals("Opus Plan Mode", session("""{"model":"opusplan"}""", claude).modelLabel)
     }
 
+    /** A computer that lists what Claude Code's own /model has (X: @liukaybee). */
+    private val versions = AgentLaunchCatalog.decode(
+        JsonValue.parse(
+            """{"models":[{"id":"opus","label":"Opus 5.6"},{"id":"sonnet","label":"Sonnet 5.6"},{"id":"claude-sonnet-5-5","label":"Sonnet 5.5"},
+                {"id":"haiku","label":"Haiku 4.5"},{"id":"opusplan","label":"Opus Plan Mode"},{"id":"opus[1m]","label":"Opus (1M context)"}],
+               "efforts":["low"],"launch":{"model":["--model","{model}"],"effort":["--effort","{effort}"]}}""",
+        ),
+    )
+
+    @Test fun anAliasNamedByItsVersionIsCheckedForThatVersionOnly() {
+        for ((inUse, want) in listOf(
+            "claude-sonnet-5-6" to "sonnet", "claude-sonnet-5-5" to "claude-sonnet-5-5", "Sonnet 5.6" to "sonnet",
+            "claude-sonnet-5-6-20260901" to "sonnet", "claude-opus-5-6[1m]" to "opus[1m]", "claude-opus-5-5[1m]" to "opus[1m]",
+            "claude-haiku-4-5@20251001" to "haiku", "us.anthropic.claude-haiku-4-5-20251001-v1:0" to "haiku", "sonnet" to "sonnet",
+            // A version the computer doesn't list is itself, never another.
+            "claude-opus-5-5" to "claude-opus-5-5", "claude-sonnet-4-5-20250929" to "claude-sonnet-4-5-20250929", "claude-haiku-5-5" to "claude-haiku-5-5",
+        )) {
+            assertEquals(inUse, want, session("""{"model":"$inUse"}""", versions).checkedModel)
+        }
+        assertEquals("Opus 5.5", session("""{"model":"claude-opus-5-5"}""", versions).modelLabel)
+        assertEquals("Sonnet 5.6", session("""{"models":{"start":"sonnet"}}""", versions).modelLabel)
+    }
+
+    @Test fun aConfiguredModelAnAliasIsNamedByIsNotListedTwice() {
+        val s = session("""{"model":"claude-opus-5-6","models":{"aliases":{},"configured":["claude-opus-5-6","claude-opus-5-5","kiro/claude-opus-5-6"]}}""", versions)
+        assertEquals(listOf("Opus 5.6", "Sonnet 5.6", "Sonnet 5.5", "Haiku 4.5", "Opus Plan Mode", "Opus (1M context)", "Opus 5.5", "kiro/claude-opus-5-6"), names(s))
+        assertEquals("opus", s.checkedModel)
+        // An alias pointed at a version is still the one checked.
+        assertEquals("opus", session("""{"model":"claude-sonnet-4-5","models":{"aliases":{"opus":"claude-sonnet-4-5"}}}""", versions).checkedModel)
+    }
+
     @Test fun anotherProvidersModelIsItsOwnCheckedRow() {
         val s = session("""{"model":"glm-4.6"}""")
         assertEquals("glm-4.6", s.checkedModel)

@@ -12,10 +12,10 @@ package herdr
 // holds them to that.
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/worktreedir"
 )
 
@@ -80,14 +80,14 @@ var (
 		"happy-coder":                     "happy",
 		"@musistudio/claude-code-router":  "ccr",
 	}
-	happyNone     = regexp.MustCompile(`^(daemon|auth|doctor|notify|logout|connect|install|uninstall|help|version)$`)
-	claudeNative  = regexp.MustCompile(`[\\/]claude[\\/]versions[\\/][^\\/]+$`)
-	grokNative    = regexp.MustCompile(`^grok-\d+\.\d+`)
-	happyLauncher = regexp.MustCompile(`claude_(local|remote)_launcher\.cjs$`)
-	nodeModule    = regexp.MustCompile(`[\\/]node_modules[\\/]((?:@[^\\/]+[\\/])?[^\\/]+)[\\/]`)
-	ccrScript     = regexp.MustCompile(`[\\/]claude-code-router[\\/]`)
-	scriptExt     = regexp.MustCompile(`(?i)\.(js|mjs|cjs|exe)$`)
-	appWord       = regexp.MustCompile(`[-_ ]`)
+	happyNone     = lazyre.New(`^(daemon|auth|doctor|notify|logout|connect|install|uninstall|help|version)$`)
+	claudeNative  = lazyre.New(`[\\/]claude[\\/]versions[\\/][^\\/]+$`)
+	grokNative    = lazyre.New(`^grok-\d+\.\d+`)
+	happyLauncher = lazyre.New(`claude_(local|remote)_launcher\.cjs$`)
+	nodeModule    = lazyre.New(`[\\/]node_modules[\\/]((?:@[^\\/]+[\\/])?[^\\/]+)[\\/]`)
+	ccrScript     = lazyre.New(`[\\/]claude-code-router[\\/]`)
+	scriptExt     = lazyre.New(`(?i)\.(js|mjs|cjs|exe)$`)
+	appWord       = lazyre.New(`[-_ ]`)
 )
 
 // wrappedAgent is core-snapshot.ts wrappedAgent; ok false is undefined.
@@ -176,9 +176,12 @@ func CoreAgentOf(t *jsonx.Object) string {
 	if n > 6 {
 		n = 6
 	}
-	for _, arg := range argv[:n] {
+	for i, arg := range argv[:n] {
 		if strings.HasPrefix(arg, "-") {
 			continue
+		}
+		if i > 0 && hermesCode(argv[i-1], arg) {
+			return "hermes"
 		}
 		if claudeNative.MatchString(arg) || happyLauncher.MatchString(arg) {
 			return "claude"
@@ -215,6 +218,20 @@ func CoreAgentOf(t *jsonx.Object) string {
 		}
 	}
 	return ""
+}
+
+// hermesCode is core-snapshot.ts hermesCode: whether a runtime's `-c` code or
+// `-m` module is Hermes. Its launcher is Python run with the code that imports
+// its CLI (`python3 -I -c '… from hermes_cli.main import main …' <args>`), so
+// no word of the command is called hermes.
+func hermesCode(flag, arg string) bool {
+	switch flag {
+	case "-c":
+		return strings.Contains(arg, "hermes_cli")
+	case "-m":
+		return arg == "hermes_cli" || strings.HasPrefix(arg, "hermes_cli.")
+	}
+	return false
 }
 
 // trimScriptExt is scriptExt.ReplaceAllString(s, ""), without the regexp
@@ -381,11 +398,11 @@ func terminalsIn(node any, out []string) []string {
 }
 
 var (
-	wslUncPrefixRe  = regexp.MustCompile(`(?i)^([\\/]{2}(?:wsl\.localhost|wsl\$)[\\/][^\\/]+)([\\/].*)?$`)
-	winDriveRootRe  = regexp.MustCompile(`^[A-Za-z]:/?$`)
-	winDrivePathRe  = regexp.MustCompile(`^[A-Za-z]:/`)
-	unixHomeDirRe   = regexp.MustCompile(`^/(?:Users|home)/[^/]+$`)
-	winHomeDirRe    = regexp.MustCompile(`(?i)^[a-z]:/users/[^/]+$`)
+	wslUncPrefixRe  = lazyre.New(`(?i)^([\\/]{2}(?:wsl\.localhost|wsl\$)[\\/][^\\/]+)([\\/].*)?$`)
+	winDriveRootRe  = lazyre.New(`^[A-Za-z]:/?$`)
+	winDrivePathRe  = lazyre.New(`^[A-Za-z]:/`)
+	unixHomeDirRe   = lazyre.New(`^/(?:Users|home)/[^/]+$`)
+	winHomeDirRe    = lazyre.New(`(?i)^[a-z]:/users/[^/]+$`)
 )
 
 func splitWslUnc(dir string) (prefix, posix string, ok bool) {

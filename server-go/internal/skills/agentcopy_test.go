@@ -133,3 +133,46 @@ func TestMarkedSkillMd(t *testing.T) {
 		}
 	}
 }
+
+// An agent that reads ~/.agents/skills beside its own folder has no copy of
+// its own there: pi warned of a name collision for each (Discord: cheng).
+func TestBuiltInSkillOnceForAgentsDirReaders(t *testing.T) {
+	e := agentEnv(t)
+	write(t, e.bundled, "weather", md("weather", "the weather", "", "# Weather\nv1\n"))
+	at := func(agent string) string {
+		return filepath.Join(e.home, filepath.FromSlash(agent), "skills", "weather", "SKILL.md")
+	}
+	there := func(agent string) bool { _, err := os.Stat(at(agent)); return err == nil }
+	for _, a := range []string{".claude", ".codex", ".pi/agent"} {
+		os.MkdirAll(filepath.Join(e.home, filepath.FromSlash(a)), 0o755)
+	}
+	id := bundledID(t, e, "weather")
+	routetest.Obj(t, e.reg, "PUT", "/api/skills/"+id, `{"agents":true}`, 200)
+	if !there(".claude") || !there(".codex") || !there(".pi/agent") {
+		t.Fatal("without ~/.agents each agent has its own copy")
+	}
+	// ~/.agents comes later: nothing goes until the skill is there.
+	os.MkdirAll(filepath.Join(e.home, ".agents"), 0o755)
+	refresh(t, e, `{}`)
+	if !there(".codex") || !there(".pi/agent") {
+		t.Fatal("a copy went with nothing in ~/.agents/skills")
+	}
+	routetest.Obj(t, e.reg, "PUT", "/api/skills/"+id, `{"agents":true}`, 200)
+	if !there(".claude") || !there(".agents") || there(".codex") || there(".pi/agent") {
+		t.Fatalf("claude %v agents %v codex %v pi %v", there(".claude"), there(".agents"), there(".codex"), there(".pi/agent"))
+	}
+	// What an earlier Alma left goes at the next look; the user's own stays.
+	b, _ := os.ReadFile(at(".agents"))
+	os.MkdirAll(filepath.Dir(at(".pi/agent")), 0o755)
+	os.WriteFile(at(".pi/agent"), b, 0o644)
+	os.MkdirAll(filepath.Dir(at(".codex")), 0o755)
+	os.WriteFile(at(".codex"), []byte(md("my-weather", "mine", "", "my own\n")), 0o644)
+	refresh(t, e, `{}`)
+	if there(".pi/agent") || !there(".codex") || !there(".agents") {
+		t.Fatalf("agents %v codex %v pi %v", there(".agents"), there(".codex"), there(".pi/agent"))
+	}
+	routetest.Obj(t, e.reg, "PUT", "/api/skills/"+id, `{"agents":false}`, 200)
+	if there(".claude") || there(".agents") || !there(".codex") {
+		t.Fatal("turned off: Alma's copies go, the user's own stays")
+	}
+}

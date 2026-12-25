@@ -6,18 +6,18 @@
 package lead
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Agents is AGENTS; CodingAgents is CODING_AGENTS.
 var (
-	Agents       = []string{"alma", "claude", "codex", "pi", "omp", "amp", "opencode", "devin", "agy", "grok"}
-	CodingAgents = []string{"claude", "codex", "pi", "omp", "amp", "opencode", "devin", "agy", "grok"}
+	Agents       = []string{"alma", "claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok"}
+	CodingAgents = []string{"claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok"}
 )
 
 var agentLabels = map[string]string{
@@ -29,6 +29,7 @@ var agentLabels = map[string]string{
 	"amp":      "Amp",
 	"opencode": "OpenCode",
 	"devin":    "Devin",
+	"hermes":   "Hermes",
 	"agy":      "Antigravity",
 	"grok":     "Grok Build",
 }
@@ -76,7 +77,7 @@ type Ref struct {
 	ComputerID string
 }
 
-var hostID = regexp.MustCompile(`^[a-f0-9]{16}$`)
+var hostID = lazyre.New(`^[a-f0-9]{16}$`)
 
 func hasJSSpace(s string) bool { return strings.IndexFunc(s, jsonx.IsJSSpace) >= 0 }
 
@@ -223,13 +224,13 @@ var leadPSPrograms = map[string]bool{}
 const jsWS = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
 
 var (
-	harmlessRedirect = regexp.MustCompile(`(?i)^(\d?>&\d|\d?>[` + jsWS + `]*/dev/null|&>[` + jsWS + `]*/dev/null|\d?>[` + jsWS + `]*\$null\b)`)
-	shellBlock       = regexp.MustCompile(`^(\(|\{|if |for |while |until |case |function )`)
-	sedInPlace       = regexp.MustCompile(`(^|[` + jsWS + `])-[a-zA-Z]*i`)
-	sedQuiet         = regexp.MustCompile(`(^|[` + jsWS + `])-[a-zA-Z]*n`)
-	almaRefused      = regexp.MustCompile(`^(run|exec|shell|computer|browser (click|type|eval))\b`)
-	winLauncher      = regexp.MustCompile(`(?i)\.(exe|cmd)$`)
-	assignWord       = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+	harmlessRedirect = lazyre.New(`(?i)^(\d?>&\d|\d?>[` + jsWS + `]*/dev/null|&>[` + jsWS + `]*/dev/null|\d?>[` + jsWS + `]*\$null\b)`)
+	shellBlock       = lazyre.New(`^(\(|\{|if |for |while |until |case |function )`)
+	sedInPlace       = lazyre.New(`(^|[` + jsWS + `])-[a-zA-Z]*i`)
+	sedQuiet         = lazyre.New(`(^|[` + jsWS + `])-[a-zA-Z]*n`)
+	almaRefused      = lazyre.New(`^(run|exec|shell|computer|browser (click|type|eval))\b`)
+	winLauncher      = lazyre.New(`(?i)\.(exe|cmd)$`)
+	assignWord       = lazyre.New(`^[A-Za-z_][A-Za-z0-9_]*=`)
 )
 
 func isIdentStart(c byte) bool { return c == '_' || ('A' <= c && c <= 'Z') || ('a' <= c && c <= 'z') }
@@ -513,7 +514,7 @@ func bashRefusal(command string, depth int, ps bool) string {
 // psUTF8Statement is PS_UTF8_STATEMENT: a PowerShell statement that sets
 // the pipe's (or console's) text encoding to UTF-8, a whole statement
 // between ; or newlines.
-var psUTF8Statement = regexp.MustCompile(`(?i)(^|[;\n])[ \t]*(?:(?:\$OutputEncoding|\[(?:System\.)?Console\]::(?:Output|Input)Encoding)[ \t]*=[ \t]*)+` +
+var psUTF8Statement = lazyre.New(`(?i)(^|[;\n])[ \t]*(?:(?:\$OutputEncoding|\[(?:System\.)?Console\]::(?:Output|Input)Encoding)[ \t]*=[ \t]*)+` +
 	`(?:\[(?:System\.)?Text\.UTF8Encoding\]::new\([ \t]*(?:\$(?:false|true))?[ \t]*\)|\[(?:System\.)?Text\.Encoding\]::UTF8|New-Object[ \t]+(?:System\.)?Text\.UTF8Encoding(?:[ \t]+\$(?:false|true))?)` +
 	`[ \t\r]*(;|\n|$)`)
 
@@ -680,7 +681,7 @@ func childBrief(leadTitle, leadRef, title, brief string, n int, isolated bool) s
 	}, "\n")
 }
 
-var winDrive = regexp.MustCompile(`^[A-Za-z]:`)
+var winDrive = lazyre.New(`^[A-Za-z]:`)
 
 // remoteCwd is a folder as another computer should read it: one under this
 // computer's home goes as ~/…, which that computer's Alma takes as its own
@@ -830,7 +831,7 @@ func leadContext(ref, goal, more string, children []contextChild) string {
 		list + "\n" +
 		"\n" +
 		"How:\n" +
-		"- `alma lead spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] \"<title>\" --file - <<'EOF'` … `EOF`: a thread with its own context. Give it everything it needs: the goal, the files and constraints, what done looks like, how to check it. A coding agent (claude, codex, pi, omp, amp, opencode, devin, agy, grok) works in an existing project workspace (`--workspace <name|id>`, plus optional `--cwd` for a subfolder or git worktree; default `--cwd` is this chat's project folder, and git worktrees of an open workspace auto-fold into the main repo workspace; pass `--new-workspace` only when intentionally opening a brand-new workspace); `--computer <name>` runs it on another of the user's computers, the one that has the project (`alma herdr computers --workspaces` lists each computer's workspaces; `--computer auto` picks it and says why, or refuses with the reason — tell the user). `alma` is an Alma chat (research, writing, tools). Pass `--isolated` (Alma chats) for blind review, adversarial/red-team critique, independent valuation, or competing proposals: it starts in a clean context with no personal memory, user profile, project background, activity context, cross-session time clues, or parent thread title — only your brief and system safety rules.\n" +
+		"- `alma lead spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] \"<title>\" --file - <<'EOF'` … `EOF`: a thread with its own context. Give it everything it needs: the goal, the files and constraints, what done looks like, how to check it. A coding agent (claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok) works in an existing project workspace (`--workspace <name|id>`, plus optional `--cwd` for a subfolder or git worktree; default `--cwd` is this chat's project folder, and git worktrees of an open workspace auto-fold into the main repo workspace; pass `--new-workspace` only when intentionally opening a brand-new workspace); `--computer <name>` runs it on another of the user's computers, the one that has the project (`alma herdr computers --workspaces` lists each computer's workspaces; `--computer auto` picks it and says why, or refuses with the reason — tell the user). `alma` is an Alma chat (research, writing, tools). Pass `--isolated` (Alma chats) for blind review, adversarial/red-team critique, independent valuation, or competing proposals: it starts in a clean context with no personal memory, user profile, project background, activity context, cross-session time clues, or parent thread title — only your brief and system safety rules.\n" +
 		"- `alma lead wait [#n …] [--any] [--timeout 9m]`: block until threads stop; prints each one's last reply. Run it with Bash's `timeout_ms` set to 600000. You do not have to wait: end your turn once the threads are running, and the ones that stop are reported to you in a <lead-report> message.\n" +
 		"- `alma lead send #n \"<text>\"`: a follow-up or correction to a thread.\n" +
 		"- `alma lead read #n [--limit 40]`: a thread's conversation, when its last reply is not enough.\n" +

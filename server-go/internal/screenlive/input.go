@@ -3,11 +3,11 @@ package screenlive
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const (
@@ -334,8 +334,8 @@ func (s *Session) handleViewerLocked(msg *jsonx.Object) {
 }
 
 var (
-	focusKey    = regexp.MustCompile(`(?i)^(tab|shift\+tab|escape|esc|return|enter)$`)
-	focusChord  = regexp.MustCompile(`(?i)^(cmd|ctrl|super)\+`)
+	focusKey    = lazyre.New(`(?i)^(tab|shift\+tab|escape|esc|return|enter)$`)
+	focusChord  = lazyre.New(`(?i)^(cmd|ctrl|super)\+`)
 	pointerActs = map[string]bool{"move": true, "down": true, "up": true, "click": true, "double": true, "right": true, "middle": true}
 )
 

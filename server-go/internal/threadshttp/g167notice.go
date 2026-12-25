@@ -11,15 +11,15 @@ import (
 	"database/sql"
 	"errors"
 	"log"
-	"regexp"
 
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/msgtree"
 )
 
 // noticeKeyRe is noticeMessageId's check of a notice key.
-var noticeKeyRe = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
+var noticeKeyRe = lazyre.New(`^[A-Za-z0-9_-]{8,64}$`)
 
 // NoticePost is postPersonalNotice: the agent's notice joins the thread as
 // one assistant message at the end of its active path, indexed and

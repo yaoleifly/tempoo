@@ -9,13 +9,13 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // str is typeof v === 'string' ? v : "".
@@ -38,8 +38,8 @@ func lowerName(v any) string { return strings.ToLower(jsonx.TrimJS(strOr(v))) }
 func trimHash(s string) string { return strings.TrimPrefix(s, "#") }
 
 var (
-	paneInErr = regexp.MustCompile(`--pane ([^` + jsS + `]+)`)
-	modelRE   = regexp.MustCompile(`^[A-Za-z0-9_./:@\[\]-]+$`)
+	paneInErr = lazyre.New(`--pane ([^` + jsS + `]+)`)
+	modelRE   = lazyre.New(`^[A-Za-z0-9_./:@\[\]-]+$`)
 	channelRE = NameRE
 )
 

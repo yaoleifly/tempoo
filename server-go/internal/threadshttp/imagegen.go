@@ -40,11 +40,11 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 )
 
@@ -70,12 +70,12 @@ var (
 // loneEscape is a \uD800–\uDFFF escape: V8 keeps a lone surrogate where
 // Go's decoder writes U+FFFD, so such input stays with Node (conservative:
 // a pair or an escaped backslash counts too).
-var loneEscape = regexp.MustCompile(`\\u[dD][89abcdefABCDEF]`)
+var loneEscape = lazyre.New(`\\u[dD][89abcdefABCDEF]`)
 
 // persistableMime is a media type Go writes to gallery_cache itself:
 // isPersistableInlineFilePart is true for it (image/*, never text-like)
 // and persistBufferToCache's extension needs no case folding.
-var persistableMime = regexp.MustCompile(`^image/[a-z0-9.-]+$`)
+var persistableMime = lazyre.New(`^image/[a-z0-9.-]+$`)
 
 func (s *Service) imageAnswer(w http.ResponseWriter, r *http.Request, kv ...any) {
 	o := jsonx.NewObject()
@@ -483,7 +483,7 @@ func formEscape(s string) string {
 	return strings.NewReplacer("\n", "%0A", "\r", "%0D", `"`, "%22").Replace(s)
 }
 
-var lineBreaks = regexp.MustCompile(`\r?\n|\r`)
+var lineBreaks = lazyre.New(`\r?\n|\r`)
 
 func normalizeLF(s string) string { return lineBreaks.ReplaceAllString(s, "\r\n") }
 

@@ -5,7 +5,6 @@ import (
 	"os"
 	pathpkg "path"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // File links in an agent's chat, after T3Code's file links: a path the
@@ -29,10 +29,10 @@ const hdcFileScheme = "alma-file:"
 
 // hdcCodePathRe is code that reads as a path: a folder or a name with an
 // extension, then perhaps :line and :column.
-var hdcCodePathRe = regexp.MustCompile(`^(~?[\w@.+-]*(?:/[\w@.+-]+)+|[\w@+-][\w@.+-]*\.[A-Za-z][A-Za-z0-9]{0,7})(?::(\d+)(?::(\d+))?)?$`)
+var hdcCodePathRe = lazyre.New(`^(~?[\w@.+-]*(?:/[\w@.+-]+)+|[\w@+-][\w@.+-]*\.[A-Za-z][A-Za-z0-9]{0,7})(?::(\d+)(?::(\d+))?)?$`)
 
 // hdcInlineCodeRe is a one-backtick code span.
-var hdcInlineCodeRe = regexp.MustCompile("`([^`\n]+)`")
+var hdcInlineCodeRe = lazyre.New("`([^`\n]+)`")
 
 // hdcSplitLoc splits path:line:col or path#L42 into its parts: a
 // Windows path (C:\src\app.ts:42:7) too.
@@ -63,7 +63,7 @@ func hdcSplitLoc(s string) (path string, line, col int) {
 }
 
 // hdcLineColRe is a path's :line or :line:col at its end.
-var hdcLineColRe = regexp.MustCompile(`:(\d+)(?::(\d+))?$`)
+var hdcLineColRe = lazyre.New(`:(\d+)(?::(\d+))?$`)
 
 // hdcResolvePath is where path is on this computer, for a chat in cwd.
 func hdcResolvePath(path, cwd, home string) string {
@@ -268,12 +268,12 @@ func hdcRootedCode(code string) bool {
 
 // hdcKeepRe is what a bare path is not looked for in: code, a Markdown
 // link, an autolink, a web address.
-var hdcKeepRe = regexp.MustCompile("`[^`\n]+`|\\[[^\\]\n]*\\]\\([^)\n]*\\)|<[^>\n]+>|[A-Za-z][A-Za-z0-9+.-]*://\\S+")
+var hdcKeepRe = lazyre.New("`[^`\n]+`|\\[[^\\]\n]*\\]\\([^)\n]*\\)|<[^>\n]+>|[A-Za-z][A-Za-z0-9+.-]*://\\S+")
 
 // hdcBarePathRe is an absolute path written as plain text: at the start,
 // or after a space or an opening mark. A Windows one (C:\Users\…, C:/…)
 // too.
-var hdcBarePathRe = regexp.MustCompile(`(?:^|[\s(（:：，、])((?:~?/|~\\|[A-Za-z]:[\\/])[^\s` + "`" + `<>()\[\]{}"'，。；、！？）」》*|]+)`)
+var hdcBarePathRe = lazyre.New(`(?:^|[\s(（:：，、])((?:~?/|~\\|[A-Za-z]:[\\/])[^\s` + "`" + `<>()\[\]{}"'，。；、！？）」》*|]+)`)
 
 // hdcLinkBarePaths links the absolute paths a line names as plain text,
 // those of files that are here (Discord: edc, a picture's path on its own

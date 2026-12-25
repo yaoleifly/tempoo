@@ -28,7 +28,6 @@ import (
 	"os"
 	osexec "os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -38,6 +37,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/memplatform"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/store"
@@ -155,9 +155,9 @@ type memoryRun struct {
 
 // hostZoneName is a zone Go's tzdata reads as ICU does (threadshttp's
 // zoneName).
-var hostZoneName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}$`)
+var hostZoneName = lazyre.New(`^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}$`)
 
-var idMarker = regexp.MustCompile(`\[id:(\d+)\]`)
+var idMarker = lazyre.New(`\[id:(\d+)\]`)
 
 func (s *Service) summarizeAndStore(ctx context.Context, in TurnMemory) (created, deleted []extracted, err error) {
 	if s.Gen == nil || in.Messages == nil {
@@ -419,7 +419,7 @@ func (r *memoryRun) extract(ctx context.Context, conversation, ownerHint string,
 	r.cleanupTemporary(ctx, conversation)
 }
 
-var arraySpan = regexp.MustCompile(`\[[\s\S]*\]`)
+var arraySpan = lazyre.New(`\[[\s\S]*\]`)
 
 // parseMemoryResponse is summarizeAndStoreMemories' parseMemoryResponse.
 func parseMemoryResponse(text string) []memoryOp {
@@ -563,7 +563,7 @@ func (r *memoryRun) deleteMemory(ctx context.Context, id string) (bool, error) {
 	return n > 0, err
 }
 
-var indexSpan = regexp.MustCompile(`\[[\d,` + jsSpace + `]*\]`)
+var indexSpan = lazyre.New(`\[[\d,` + jsSpace + `]*\]`)
 
 // jsSpace is JavaScript's \s inside a character class.
 const jsSpace = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
@@ -628,7 +628,7 @@ func (r *memoryRun) prompt(ctx context.Context, prompt string) (string, error) {
 	return text, err
 }
 
-var personEntry = regexp.MustCompile(`(?s)^PERSON:([^:]+):\s*(.+)$`)
+var personEntry = lazyre.New(`(?s)^PERSON:([^:]+):\s*(.+)$`)
 
 func (r *memoryRun) personOp(ctx context.Context, op memoryOp) {
 	m := personEntry.FindStringSubmatch(jsonx.TrimJS(op.content))
@@ -732,7 +732,7 @@ func memoryAnchors(msgs []TurnMessage) []any {
 	return out
 }
 
-var objectSpan = regexp.MustCompile(`\{[\s\S]*\}`)
+var objectSpan = lazyre.New(`\{[\s\S]*\}`)
 
 // addOp is the ADD branch: generateEmbedding, then addMemoryWithLLMDedup.
 func (r *memoryRun) addOp(ctx context.Context, op memoryOp, anchors []any) error {
@@ -805,7 +805,7 @@ Respond with ONLY a JSON object:
 
 Prefer keeping the store clean: when the new memory adds no genuinely new information, mark it a duplicate.`
 
-var lazyArraySpan = regexp.MustCompile(`\[[\s\S]*?\]`)
+var lazyArraySpan = lazyre.New(`\[[\s\S]*?\]`)
 
 // cleanupTemporary is cleanupTemporaryMemories.
 func (r *memoryRun) cleanupTemporary(ctx context.Context, conversation string) {

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"math"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -93,7 +93,7 @@ type memState struct {
 }
 
 // memSearchToolRe is mcpMemory.ts's pickMemorySearchTool.
-var memSearchToolRe = regexp.MustCompile(`(?i)memor(y|ies)[_-]?search|search[_-]?memor|^(recall|recall_memories|retrieve_memories)$`)
+var memSearchToolRe = lazyre.New(`(?i)memor(y|ies)[_-]?search|search[_-]?memor|^(recall|recall_memories|retrieve_memories)$`)
 
 // memMCPServers lists, by name, the servers whose tools include a memory search.
 func memMCPServers(tools []api.CmpMCPTool) []string {

@@ -19,12 +19,12 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"regexp"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/settings"
@@ -112,7 +112,7 @@ func (s *Service) db() (*sql.DB, error) {
 	return s.DB(), nil
 }
 
-var loneSurrogate = regexp.MustCompile(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
+var loneSurrogate = lazyre.New(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
 
 // field reads input[k] as JS property access on a JSON value.
 func field(input any, k string) (any, bool) {

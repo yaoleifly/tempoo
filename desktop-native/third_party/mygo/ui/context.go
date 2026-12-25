@@ -696,7 +696,7 @@ type state struct {
 	// drag follows the press's moves; released tells that it ended since
 	// the last frame, going at releaseVX and releaseVY in the element's
 	// axes, releaseWX and releaseWY in the window's.
-	drag                 dragTrack
+	drag                 *dragTrack // nil before the first press; dragged()
 	released             bool
 	releaseVX, releaseVY float32
 	releaseWX, releaseWY float32

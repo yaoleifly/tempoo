@@ -1198,6 +1198,8 @@ enum class AgentKind(val raw: String) {
     OpenCode("opencode"),
     /** Cognition's Devin CLI: shown as its terminal, Alma reads no transcript of it. */
     Devin("devin"),
+    /** Nous Research's Hermes: shown as its terminal, Alma reads no transcript of it. */
+    Hermes("hermes"),
     /** Antigravity's CLI: its chat is read from the transcript of the
      *  conversation the computer finds by the lock agy holds. */
     Agy("agy"),
@@ -1216,6 +1218,7 @@ enum class AgentKind(val raw: String) {
             Amp -> "Amp"
             OpenCode -> "OpenCode"
             Devin -> "Devin"
+            Hermes -> "Hermes"
             Agy -> "Antigravity"
             Grok -> "Grok Build"
         }
@@ -1224,7 +1227,7 @@ enum class AgentKind(val raw: String) {
     val hasChat: Boolean
         get() = when (this) {
             Claude, Codex, Pi, Omp, Agy, OpenCode, Grok -> true
-            Amp, Devin -> false
+            Amp, Devin, Hermes -> false
         }
 
     /** The agent's short name in a sentence ("Starting Claude…", "Message Claude"). */
@@ -1237,6 +1240,7 @@ enum class AgentKind(val raw: String) {
             Amp -> "Amp"
             OpenCode -> "OpenCode"
             Devin -> "Devin"
+            Hermes -> "Hermes"
             Agy -> "Antigravity"
             Grok -> "Grok"
         }
@@ -1250,6 +1254,7 @@ enum class AgentKind(val raw: String) {
             Amp -> "AgentAmp"
             OpenCode -> "AgentOpenCode"
             Devin -> "AgentDevin"
+            Hermes -> "AgentHermes"
             Agy -> "AgentAgy"
             Grok -> "AgentGrok"
         }
@@ -1263,6 +1268,7 @@ enum class AgentKind(val raw: String) {
             Amp -> me.yetone.alma.R.drawable.agent_amp
             OpenCode -> me.yetone.alma.R.drawable.agent_opencode
             Devin -> me.yetone.alma.R.drawable.agent_devin
+            Hermes -> me.yetone.alma.R.drawable.agent_hermes
             Agy -> me.yetone.alma.R.drawable.agent_agy
             Grok -> me.yetone.alma.R.drawable.agent_grok
         }
@@ -1279,7 +1285,8 @@ enum class AgentKind(val raw: String) {
             OpenCode -> me.yetone.alma.R.drawable.agent_opencode_menu
             Devin -> me.yetone.alma.R.drawable.agent_devin_menu
             Agy -> me.yetone.alma.R.drawable.agent_agy_menu
-            // One ink, so it takes the menu's text colour (AgentMenuMark).
+            // One ink, so they take the menu's text colour (AgentMenuMark).
+            Hermes -> me.yetone.alma.R.drawable.agent_hermes
             Grok -> me.yetone.alma.R.drawable.agent_grok
         }
 
@@ -1327,4 +1334,4 @@ private val PASTE_PLACEHOLDER = Regex("""(?i)^(?:</?\\?pasted[_ -]?content\b[^>]
  *  `[Pasted text #1 +20 lines]`. It says nothing about the conversation, so
  *  it counts as no title at all. */
 fun isPastePlaceholder(title: String): Boolean = PASTE_PLACEHOLDER.matches(title.trim())
-private val GENERIC_TITLE = Regex("(?i)^(lead mode is (on|off) for this conversation.*|<?lead-report>.*|claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\\\.*|.*\\.exe( .*)?)$")
+private val GENERIC_TITLE = Regex("(?i)^(lead mode is (on|off) for this conversation.*|<?lead-report>.*|claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|hermes|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\\\.*|.*\\.exe( .*)?)$")

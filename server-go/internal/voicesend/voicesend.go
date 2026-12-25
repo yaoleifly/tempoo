@@ -25,13 +25,13 @@ import (
 	"net/textproto"
 	"os"
 	"os/exec"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/authbase"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/router"
 )
@@ -67,7 +67,7 @@ func (s *Service) Register(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/voice/send", Group, true, s.send)
 }
 
-var loneSurrogate = regexp.MustCompile(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
+var loneSurrogate = lazyre.New(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
 
 // body is express.json's req.body: {} for an empty request.
 func body(r *http.Request, raw []byte, over bool) (*jsonx.Object, bool) {

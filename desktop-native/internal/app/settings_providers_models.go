@@ -587,7 +587,11 @@ func (a *App) provModelRow(c *ui.Context, p *theme.Palette, st *provState, prov 
 	}
 	ui.Column(c).Grow(1).MinWidth(0).Gap(sgTextY).Children(func() {
 		ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, provDisplayName(m)).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1)
+			name := provDisplayName(m)
+			label := ui.Text(c, name).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1)
+			if name != mid {
+				label.Tooltip(mid)
+			}
 			if manual {
 				ui.Box(c).Shrink(0).Height(13).Padding(0, sgTextY).Radius(999).Border(1, p.Border).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 					ui.Text(c, provT("settings.providersUi.manualBadge")).FontSize(10).FontWeight(600).LineHeight(1).TextColor(p.Foreground)

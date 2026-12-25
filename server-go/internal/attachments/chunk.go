@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +24,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const (
@@ -33,7 +33,7 @@ const (
 	stalePart        = 24 * time.Hour
 )
 
-var uploadID = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
+var uploadID = lazyre.New(`^[A-Za-z0-9_-]{8,64}$`)
 
 // chunkMu keeps two requests of one upload from interleaving.
 var chunkMu sync.Mutex

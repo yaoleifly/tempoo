@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Pull is a pull request as GitHub has it.
@@ -157,8 +158,8 @@ func (s *Service) atRest(c *childRec) bool {
 // ── What a thread said ───────────────────────────────────────────────
 
 var (
-	pullURLRe = regexp.MustCompile(`https?://([A-Za-z0-9.-]+)/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)`)
-	shaRe     = regexp.MustCompile(`\b[0-9a-f]{7,40}\b`)
+	pullURLRe = lazyre.New(`https?://([A-Za-z0-9.-]+)/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)`)
+	shaRe     = lazyre.New(`\b[0-9a-f]{7,40}\b`)
 )
 
 // pullsSaid is the pull requests msgs name, latest first, the folder's too

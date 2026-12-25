@@ -11,7 +11,7 @@ import (
 // drawn in their own colours (ui.Image), and the 98 title-bar glyphs.
 
 func gwmSVG(w, h int, viewBox, body string) *ui.SVG {
-	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="` + strconv.Itoa(w) + `" height="` + strconv.Itoa(h) + `" viewBox="` + viewBox + `">` + body + `</svg>`))
+	return svgLit(`<svg xmlns="http://www.w3.org/2000/svg" width="` + strconv.Itoa(w) + `" height="` + strconv.Itoa(h) + `" viewBox="` + viewBox + `">` + body + `</svg>`)
 }
 
 const gwmMineBody = `<rect x="7" y="2.5" width="2" height="11" fill="#000"/>` +
@@ -110,7 +110,7 @@ var (
 
 // Win98WindowControls glyphs, in currentColor (#0a0a0a).
 var (
-	gwmW98Min   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="8" height="7" viewBox="0 0 8 7"><rect x="0" y="5" width="6" height="2" fill="currentColor"/></svg>`))
-	gwmW98Max   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="9" height="8" viewBox="0 0 9 8"><path fill-rule="evenodd" d="M0 0h9v8H0V0zm1 3v4h7V3H1z" fill="currentColor"/></svg>`))
-	gwmW98Close = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="8" height="7" viewBox="0 0 8 7"><path d="M0.5 0.5l7 6M7.5 0.5l-7 6" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>`))
+	gwmW98Min   = svgLit(`<svg xmlns="http://www.w3.org/2000/svg" width="8" height="7" viewBox="0 0 8 7"><rect x="0" y="5" width="6" height="2" fill="currentColor"/></svg>`)
+	gwmW98Max   = svgLit(`<svg xmlns="http://www.w3.org/2000/svg" width="9" height="8" viewBox="0 0 9 8"><path fill-rule="evenodd" d="M0 0h9v8H0V0zm1 3v4h7V3H1z" fill="currentColor"/></svg>`)
+	gwmW98Close = svgLit(`<svg xmlns="http://www.w3.org/2000/svg" width="8" height="7" viewBox="0 0 8 7"><path d="M0.5 0.5l7 6M7.5 0.5l-7 6" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>`)
 )

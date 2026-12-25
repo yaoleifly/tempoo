@@ -13,6 +13,7 @@ package app
 // Changes, which for a thread lists its file writes, lists what the chat's
 // own tool calls wrote and edited, and Outputs the files and subagents its
 // tool calls made. Terminal has the agent's own terminal first (hd_term.go).
+// Side chats are about the session (ux34_side_agent.go).
 // Tools and Mentions are thread things, left out. The dock opens from the
 // rail, as a thread's.
 
@@ -36,7 +37,9 @@ var artHdStates = map[*App]*artState{} // under artStatesMu
 
 // artHdMode is whether the dock on screen is a herdr chat's: the herdr page,
 // no thread routed.
-func (a *App) artHdMode() bool { return a.current == "" && a.hdsOn() }
+// A side chat drawn in that dock has its own thread routed meanwhile (sideHd,
+// ux34DockTab).
+func (a *App) artHdMode() bool { return a.sideHd != "" || a.current == "" && a.hdsOn() }
 
 // artIsHd is whether a dock owner is a herdr pane.
 func artIsHd(owner string) bool { return strings.HasPrefix(owner, "hd:") }
@@ -46,6 +49,9 @@ func artHdOwnerOf(sel *hdcSel) string { return "hd:" + sel.HostID + ":" + sel.Pa
 // artOwner is what the dock on screen belongs to: the thread, or on the
 // herdr page the selected pane ("" with none, or a pane without a folder).
 func (a *App) artOwner() string {
+	if a.sideHd != "" {
+		return a.sideHd
+	}
 	if a.current != "" {
 		return a.current
 	}
@@ -304,6 +310,8 @@ func (a *App) artHdBind(owner string) {
 			s.pollAt = time.Time{}
 			if _, plug := plpTabPanel(s.tab); plug && s.open {
 				// A plugin's panel on screen stays (plp_panel.go).
+			} else if s.tab == artTabSideChat && s.open {
+				// So do side chats: this session's now (ux34_side_agent.go).
 			} else if t := artSavedTab(ws.ID); t != "" && artHdTab(t) {
 				if noAutoTerm && t == artTabTerminal {
 					a.artSetOpen(false)
@@ -319,11 +327,7 @@ func (a *App) artHdBind(owner string) {
 
 // artHdTab is whether a tab is in a herdr chat's dock.
 func artHdTab(id string) bool {
-	switch id {
-	case artTabMentions, artTabSideChat:
-		return false
-	}
-	return true
+	return id != artTabMentions
 }
 
 // artHdFrame keeps the Changes tab's rows, the chat's own writes and

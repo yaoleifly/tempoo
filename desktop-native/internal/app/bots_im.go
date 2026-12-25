@@ -7,7 +7,6 @@ package app
 // list (chatview_list.go).
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -265,6 +265,7 @@ func (a *App) botIMChat(c *ui.Context, p *theme.Palette, ts *threadState) {
 	}
 	msgs := a.y2VisibleMsgs(ts, ts.data.Messages)
 	pane := ui.Box(c.Key("bot-im-pane")).Grow(1).MinWidth(0)
+	a.cmpNoteFree(pane)            // composer_expand.go
 	a.mpThreadFade(c, pane, ts.id) // mp_messages.go
 	pane.Children(func() {
 		a.botIMList(c, p, ts, msgs)
@@ -574,10 +575,10 @@ func botIMMarkerComing(m *api.Message, pt *api.Part) bool {
 // (Discord: xssuper). An HTML tag counts too: a model's stray "</p>" at the
 // end of a reply is HTML the chat list's Markdown drops, and plain text
 // drew it as typed (X: @MindfulReturn).
-var botIMMarkdownRe = regexp.MustCompile(`(?m)^\s*\|.*\|\s*$|` + "`" + `|\]\(|\*\*|__|~~|</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>|^\s{0,3}(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>)`)
+var botIMMarkdownRe = lazyre.New(`(?m)^\s*\|.*\|\s*$|` + "`" + `|\]\(|\*\*|__|~~|</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>|^\s{0,3}(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>)`)
 
 // botIMTableRe: a Markdown table's delimiter row, "|---|:--:|".
-var botIMTableRe = regexp.MustCompile(`(?m)^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$`)
+var botIMTableRe = lazyre.New(`(?m)^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$`)
 
 // botIMBodyPct is how wide a message's bubble may grow, in percent of the
 // stream: 72, as a messenger's, but a bot's reply that carries a table

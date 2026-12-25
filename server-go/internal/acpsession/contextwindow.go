@@ -5,11 +5,12 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // acp-context-window.ts: the context window of a model Alma runs through an
@@ -28,7 +29,7 @@ var claudeCodeWindowEnv = []string{"CLAUDE_CODE_MAX_CONTEXT_TOKENS", "CLAUDE_COD
 // ContextWindowKey is acpContextWindowKey.
 func ContextWindowKey(providerID, modelID string) string { return providerID + ":" + modelID }
 
-var claudeCodeSpawnRE = regexp.MustCompile(`(?i)claude-(?:code|agent)-acp|acp-extension-claude`)
+var claudeCodeSpawnRE = lazyre.New(`(?i)claude-(?:code|agent)-acp|acp-extension-claude`)
 
 // IsClaudeCodeAcp is isClaudeCodeAcp.
 func IsClaudeCodeAcp(acpCommand string, acpArgs []string) bool {
@@ -38,7 +39,7 @@ func IsClaudeCodeAcp(acpCommand string, acpArgs []string) bool {
 	return claudeCodeSpawnRE.MatchString(strings.Join(append([]string{acpCommand}, acpArgs...), " "))
 }
 
-var oneMRE = regexp.MustCompile(`(?i)\b1m\b`)
+var oneMRE = lazyre.New(`(?i)\b1m\b`)
 
 // HasLongContextMarker is hasLongContextMarker.
 func HasLongContextMarker(modelID, description string) bool {

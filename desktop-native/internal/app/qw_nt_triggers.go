@@ -3,12 +3,12 @@ package app
 import (
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // The notifications Electron's main process raises, which the headless
@@ -130,8 +130,8 @@ func qwNtDeref(s *string) string {
 }
 
 var (
-	qwNtBlankLine = regexp.MustCompile(`\n\s*\n`)
-	qwNtSpaces    = regexp.MustCompile(`\s+`)
+	qwNtBlankLine = lazyre.New(`\n\s*\n`)
+	qwNtSpaces    = lazyre.New(`\s+`)
 )
 
 // qwNtReplyPreview is the first paragraph of the reply's text parts,
@@ -265,7 +265,7 @@ func (a *App) qwNtQueueMail(accountID, accountName, from, subject string) {
 	})
 }
 
-var qwNtSenderRe = regexp.MustCompile(`^(.*?)\s*<[^>]+>$`)
+var qwNtSenderRe = lazyre.New(`^(.*?)\s*<[^>]+>$`)
 
 // qwNtSenderName is senderName: `Name <addr>` → `Name`.
 func qwNtSenderName(from string) string {

@@ -12,10 +12,10 @@ package iabhost
 
 import (
 	"net/http"
-	"regexp"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -31,8 +31,8 @@ func noApp(w http.ResponseWriter, r *http.Request) {
 // The app.all regex route (case-sensitive, against req.path) and the
 // pattern the handler reads req.originalUrl with.
 var (
-	computerRoute = regexp.MustCompile(`^/api/herdr/computers/([a-f0-9]{16})/(.+)$`)
-	computerURL   = regexp.MustCompile(`^/api/herdr/computers/([a-f0-9]{16})/([^?]+)(\?.*)?$`)
+	computerRoute = lazyre.New(`^/api/herdr/computers/([a-f0-9]{16})/(.+)$`)
+	computerURL   = lazyre.New(`^/api/herdr/computers/([a-f0-9]{16})/([^?]+)(\?.*)?$`)
 )
 
 // RegisterComputers adds the two routes; Express registers them before

@@ -7,7 +7,6 @@ package app
 
 import (
 	"net/url"
-	"regexp"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -26,12 +26,12 @@ const (
 
 var (
 	// ABSOLUTE_PATH_RE without its lookbehinds, which w4SplitPaths checks.
-	w4DrivePathRe = regexp.MustCompile("^[A-Za-z]:[\\\\/][^\\\\/\\s<>\"'|?*`，。；！？）】」』、][^\\s<>\"'|?*`，。；！？）】」』、]*")
-	w4PosixPathRe = regexp.MustCompile("^/[^\\s<>\"'`，。；！？）】」』、]+")
-	w4TrailPunct  = regexp.MustCompile(`[.,;:!?)\]}，。；：！？）】」』、]+$`)
-	w4PathDirRe   = regexp.MustCompile(`[\\/][^\\/]+[\\/]`)
+	w4DrivePathRe = lazyre.New("^[A-Za-z]:[\\\\/][^\\\\/\\s<>\"'|?*`，。；！？）】」』、][^\\s<>\"'|?*`，。；！？）】」』、]*")
+	w4PosixPathRe = lazyre.New("^/[^\\s<>\"'`，。；！？）】」』、]+")
+	w4TrailPunct  = lazyre.New(`[.,;:!?)\]}，。；：！？）】」』、]+$`)
+	w4PathDirRe   = lazyre.New(`[\\/][^\\/]+[\\/]`)
 	// Spans the transform leaves alone: inline code and links.
-	w4MdSkipRe = regexp.MustCompile("`[^`\n]*`|\\[[^\\]\n]*\\]\\([^)\n]*\\)")
+	w4MdSkipRe = lazyre.New("`[^`\n]*`|\\[[^\\]\n]*\\]\\([^)\n]*\\)")
 	w4MdEscape = strings.NewReplacer(`\`, `\\`, "[", `\[`, "]", `\]`, "*", `\*`, "_", `\_`, "`", "\\`", "<", `\<`, "~", `\~`)
 )
 

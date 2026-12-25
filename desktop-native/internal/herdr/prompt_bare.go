@@ -7,35 +7,36 @@ package herdr
 // itself blocked while one is up, so the chat looks for them on screen.
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 var (
 	// The key hints under a dialog, in Claude Code's words and pi's.
-	rePromptHint = regexp.MustCompile(`(?i)(\b(enter|return)\b|⏎|↵)\s*(to\s+)?(select|confirm|continue|submit|choose|toggle)\b|\besc(ape)?\b\s*(to\s+)?(cancel|go back|back|close|dismiss|exit|skip)\b`)
-	reBareCursor = regexp.MustCompile(`^(\s*)([❯›→▶]|>)\s+(\S.*)$`)
+	rePromptHint = lazyre.New(`(?i)(\b(enter|return)\b|⏎|↵)\s*(to\s+)?(select|confirm|continue|submit|choose|toggle)\b|\besc(ape)?\b\s*(to\s+)?(cancel|go back|back|close|dismiss|exit|skip)\b`)
+	reBareCursor = lazyre.New(`^(\s*)([❯›→▶]|>)\s+(\S.*)$`)
 	// The mark on the choice in use, between the cursor and its name.
-	reBareMark = regexp.MustCompile(`^[✓✔]\s+`)
+	reBareMark = lazyre.New(`^[✓✔]\s+`)
 	// A search box's row: its prompt alone, or what was typed after it.
-	reBareSearch  = regexp.MustCompile(`^[>❯›](\s.*)?$`)
-	reSentenceEnd = regexp.MustCompile(`[.?!:;。？！：；…)）]$`)
+	reBareSearch  = lazyre.New(`^[>❯›](\s.*)?$`)
+	reSentenceEnd = lazyre.New(`[.?!:;。？！：；…)）]$`)
 	// A field's value after its name: "How you use Claude here   ‹ Mixed ›".
-	reBareValue = regexp.MustCompile(`^(.*?\S)\s{2,}(‹\s*(.+?)\s*›|\S.*)$`)
-	reLeadSpace = regexp.MustCompile(`^\s*`)
-	reEsc       = regexp.MustCompile(`(?i)\besc(ape)?\b`)
+	reBareValue = lazyre.New(`^(.*?\S)\s{2,}(‹\s*(.+?)\s*›|\S.*)$`)
+	reLeadSpace = lazyre.New(`^\s*`)
+	reEsc       = lazyre.New(`(?i)\besc(ape)?\b`)
 	// A hint in brackets belongs to a status line, not to a dialog's keys:
 	// "⠋ Thinking... (Enter/Esc to cancel)".
-	reParen = regexp.MustCompile(`\([^()]*\)`)
+	reParen = lazyre.New(`\([^()]*\)`)
 	// A row of agy's background tasks: "● [22:47:17] sleep 40 running".
-	reAgyTask = regexp.MustCompile(`^[●○◉◌•]\s*\[\d{1,2}:\d{2}(:\d{2})?\]\s`)
+	reAgyTask = lazyre.New(`^[●○◉◌•]\s*\[\d{1,2}:\d{2}(:\d{2})?\]\s`)
 	// agy's footer when it gives no keys.
-	reAgyFooter = regexp.MustCompile(`^(\? for shortcuts|Press up to edit queued messages)\b`)
+	reAgyFooter = lazyre.New(`^(\? for shortcuts|Press up to edit queued messages)\b`)
 	// agy's keys row under a dialog of its own: "Keyboard: ↑/↓ Navigate  enter Select  esc Close".
-	reAgyKeys = regexp.MustCompile(`^Keyboard:\s`)
+	reAgyKeys = lazyre.New(`^Keyboard:\s`)
 	// agy's title over a dialog of its own: "Antigravity CLI  quota limit reached".
-	reAgyDialogTitle = regexp.MustCompile(`^Antigravity CLI\s{2,}\S`)
+	reAgyDialogTitle = lazyre.New(`^Antigravity CLI\s{2,}\S`)
 )
 
 // agyDetailPairs: the rows of a list without numbers are agy's choices

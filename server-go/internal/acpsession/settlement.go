@@ -1,11 +1,11 @@
 package acpsession
 
 import (
-	"regexp"
 	"sync"
 
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // toolPartSettlement.ts: what a tool part becomes when its turn ends without
@@ -38,7 +38,7 @@ type SideChannel struct {
 // NewSideChannel returns an empty store.
 func NewSideChannel() *SideChannel { return &SideChannel{m: map[string]sideEntry{}} }
 
-var dupSuffixRE = regexp.MustCompile(`_dup_\d+$`)
+var dupSuffixRE = lazyre.New(`_dup_\d+$`)
 
 // Seq returns the current monotonic write sequence number.
 func (c *SideChannel) Seq() uint64 {

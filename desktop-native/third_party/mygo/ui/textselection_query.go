@@ -26,6 +26,31 @@ type TextSelection struct {
 	Unit int
 }
 
+// SelectionWithin reports whether the window's text selection is inside the
+// element with that ID (Element.ID), as the last frame built it: a toolbar
+// over the text of a list tells it by this from text selected in a dialog
+// or a popover that lies over the list, whose boxes overlap the list's.
+func (c *Context) SelectionWithin(id uint64) bool {
+	rt := c.runtime()
+	if rt == nil || id == 0 {
+		return false
+	}
+	if _, _, selected := rt.textSelectionBounds(); !selected {
+		return false
+	}
+	for _, part := range rt.selectedTexts(rt.selection.scope) {
+		for s := rt.states[part.ID]; s != nil; s = rt.states[s.parent] {
+			if s.id == id {
+				return true
+			}
+			if s.parent == 0 {
+				break
+			}
+		}
+	}
+	return false
+}
+
 // TextSelection returns the window's current non-empty text selection
 // across selectable text, if there is one.
 func (c *Context) TextSelection() (TextSelection, bool) {

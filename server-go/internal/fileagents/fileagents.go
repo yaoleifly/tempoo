@@ -12,11 +12,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // BuiltinDef is one built-in Task subagent_type lane.
@@ -75,9 +75,9 @@ const (
 )
 
 var (
-	agentNameRe  = regexp.MustCompile(`^[A-Za-z0-9_:.@-]+$`)
-	fieldKeyRe   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*:`)
-	pluginNameRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+	agentNameRe  = lazyre.New(`^[A-Za-z0-9_:.@-]+$`)
+	fieldKeyRe   = lazyre.New(`^[A-Za-z][A-Za-z0-9_-]*:`)
+	pluginNameRe = lazyre.New(`^[A-Za-z0-9_.-]+$`)
 )
 
 func decodeUTF8(b []byte) string {

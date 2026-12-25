@@ -693,7 +693,9 @@ func (a *App) hdsLazyPage(c *ui.Context, p *theme.Palette, sel hdsSel, cr *hdsCr
 		rowsL, rowsR, botL, botR := a.hdcColumn(chatCol.LayoutBounds().W)
 		chatCol.Children(func() {
 			if cr.pending == "" {
-				ui.Column(c.Key("hds-wt-ready")).Grow(1).FillWidth().MinHeight(0).Padding(0, rowsR, 0, rowsL).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+				ready := ui.Column(c.Key("hds-wt-ready")).Grow(1).FillWidth().MinHeight(0)
+				a.cmpNoteFree(ready) // composer_expand.go
+				ready.Padding(0, rowsR, 0, rowsL).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 					ui.Column(c).MaxWidth(360).Gap(6.5).Padding(24, 0).AlignItems(ui.Center).Children(func() {
 						if cr.worktree {
 							ui.Icon(c, hdciGitBranch).Size(18, 18).TextColor(p.MutedForeground.Alpha(0.6))
@@ -711,6 +713,7 @@ func (a *App) hdsLazyPage(c *ui.Context, p *theme.Palette, sel hdsSel, cr *hdsCr
 					cr.pinBottom = false
 				}
 				wrap := ui.Box(c.Key("hdc-scroll-wrap")).Grow(1).MinHeight(0).FillWidth()
+				a.cmpNoteFree(wrap)
 				wrap.Children(func() {
 					ui.Scroll(c.Key("hdc-scroll")).TrackScroll(sc).Absolute().Left(0).Top(0).Right(0).Bottom(0).Children(func() {
 						ui.Column(c.Key("hdc-rows")).FillWidth().Gap(18).Padding(19.5, rowsR, 19.5, rowsL).LineHeight(1.4).Children(func() {
@@ -959,6 +962,14 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 		d.caret, d.focus = utf8.RuneCountInString(d.text), true
 	}
 
+	expanded := false
+	submit := func() {
+		can := d.canSend() && !cr.busy
+		a.hdsLazySubmit(cr, sel)
+		if can && d.text == "" { // it went
+			a.cmpSetExpanded(cmpExpandHdc(ps.key), false)
+		}
+	}
 	col := ui.Column(c.Key("hdc-composer")).FillWidth().Gap(6.5)
 	dragging := col.FileDragOver()
 	if files := col.DroppedFiles(); len(files) > 0 {
@@ -1008,10 +1019,16 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 				})
 			})
 			ph := i18n.T("herdr.composer.placeholder", "Message {{name}}", "name", pane.AgentName())
-			ta := ui.TextAreaBase(c.Key("ta"), &d.text).Lines(1, 9).MinHeight(44).FillWidth().
+			// composer_expand.go: opened, Enter breaks the line
+			exp := cmpExpandHdc(ps.key)
+			expanded = a.cmpExpanded(exp)
+			var ta ui.Element
+			taBox := ui.Box(c.Key("ta-box")).FillWidth()
+			taBox.Children(func() { ta = ui.TextAreaBase(c.Key("ta"), &d.text) })
+			ta.Lines(1, 9).MinHeight(44).FillWidth().
 				Placeholder(ph).Label(ph).
 				PlaceholderColor(p.MutedForeground.Alpha(.6)).TextColor(p.Foreground).FontSize(textBody).LineHeight(1.5).
-				Padding(9.75, 13, 3.25, 13).Background(ui.Transparent).BorderWidth(0).
+				Padding(9.75, cmpExpandPad, 3.25, 13).Background(ui.Transparent).BorderWidth(0).
 				OnPaste(func(t string) bool { return a.hdcPaste(ps, d, t) }).
 				OnTextKey(func(k ui.TextKey) bool {
 					if k.Composing() {
@@ -1035,10 +1052,18 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 							return true
 						}
 					}
-					if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 {
+					if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 && (!expanded || k.Mods&ui.Cmd != 0) {
 						d.text = k.Text()
-						a.hdsLazySubmit(cr, sel)
+						submit()
 						return true
+					}
+					if k.Key == ui.KeyEnter && expanded && k.Mods&^ui.Shift == 0 {
+						st, en := k.Selection()
+						if s, at, ok := cmpMarkdownListEnter(k.Text(), st, en); ok { // composer_mdlist.go
+							k.SetText(s)
+							d.caret = at
+							return true
+						}
 					}
 					return false
 				})
@@ -1048,6 +1073,8 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 				d.caret = -1
 			}
 			d.hdcMarks(c, ta, p, builtins, mSigil) // cmp_marks.go
+			a.cmpExpandHeight(c, ta, exp, 44, false)
+			taBox.Children(func() { a.cmpExpandButton(c, p, taBox, card, ta, exp, 6.5) })
 			if d.focus {
 				ta.Focus()
 				d.focus = false
@@ -1077,9 +1104,7 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 				}
 				ui.Box(c.Key("spacer")).Grow(1)
 				a.hdcPromptOptAction(c, p, ps.key, d)
-				a.hdcSendButton(c, p, d, false, func() {
-					a.hdsLazySubmit(cr, sel)
-				})
+				a.hdcSendButton(c, p, d, false, expanded, submit)
 			})
 		})
 	})

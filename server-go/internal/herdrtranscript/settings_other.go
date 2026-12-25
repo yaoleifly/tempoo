@@ -4,8 +4,9 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // headLineMax is HEAD_LINE_MAX: the most of a pi or Codex file's first
@@ -258,8 +259,8 @@ func readCodexSettings(buf, head []byte) *Settings {
 }
 
 var (
-	reGitDir  = regexp.MustCompile(`(?m)^gitdir:\s*(.+?)\s*$`)
-	reHeadRef = regexp.MustCompile(`^ref:\s*refs/heads/(.+?)\s*$`)
+	reGitDir  = lazyre.New(`(?m)^gitdir:\s*(.+?)\s*$`)
+	reHeadRef = lazyre.New(`^ref:\s*refs/heads/(.+?)\s*$`)
 )
 
 // gitBranchOf is gitBranchOf: the branch checked out in dir's repository,
@@ -315,10 +316,10 @@ func isAgyLevel(s string) bool {
 }
 
 var (
-	reAgyName      = regexp.MustCompile(`^(` + jsDot + `*` + jsNS + `)` + jsS + `*\(([A-Za-z]+)\)$`)
-	reAgyModelID   = regexp.MustCompile(`^(` + jsDot + `+)-([a-z]+)$`)
-	reAgySlug      = regexp.MustCompile(`[^a-z0-9]+`)
-	reAgySelection = regexp.MustCompile("The user changed setting `Model Selection` from [\\s\\S]*? to ([^\\n]+?)\\.(?: |\\n|$)")
+	reAgyName      = lazyre.New(`^(` + jsDot + `*` + jsNS + `)` + jsS + `*\(([A-Za-z]+)\)$`)
+	reAgyModelID   = lazyre.New(`^(` + jsDot + `+)-([a-z]+)$`)
+	reAgySlug      = lazyre.New(`[^a-z0-9]+`)
+	reAgySelection = lazyre.New("The user changed setting `Model Selection` from [\\s\\S]*? to ([^\\n]+?)\\.(?: |\\n|$)")
 )
 
 // AgyModelOf is agyModelOf: a model's name in agy ("Gemini 4 Neon (High)")

@@ -11,7 +11,6 @@ package app
 
 import (
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -421,11 +421,11 @@ func polMerMark(p *ui.Painter, kind string, x, y, ux, uy float32, col merColors)
 // ---- state diagrams ----
 
 var (
-	polStTrans = regexp.MustCompile(`^(\[\*\]|[\w\p{L}-]+)\s*-->\s*(\[\*\]|[\w\p{L}-]+)(?:\s*:\s*(.+))?$`)
-	polStAlias = regexp.MustCompile(`^state\s+"([^"]+)"\s+as\s+([\w\p{L}]+)\s*$`)
-	polStComp  = regexp.MustCompile(`^state\s+(?:"([^"]+)"\s+as\s+)?([\w\p{L}]+)\s*\{$`)
-	polStDesc  = regexp.MustCompile(`^([\w\p{L}-]+)\s*:\s*(.+)$`)
-	polStDir   = regexp.MustCompile(`(?i)^direction\s+(TD|TB|LR|BT|RL)\s*$`)
+	polStTrans = lazyre.New(`^(\[\*\]|[\w\p{L}-]+)\s*-->\s*(\[\*\]|[\w\p{L}-]+)(?:\s*:\s*(.+))?$`)
+	polStAlias = lazyre.New(`^state\s+"([^"]+)"\s+as\s+([\w\p{L}]+)\s*$`)
+	polStComp  = lazyre.New(`^state\s+(?:"([^"]+)"\s+as\s+)?([\w\p{L}]+)\s*\{$`)
+	polStDesc  = lazyre.New(`^([\w\p{L}-]+)\s*:\s*(.+)$`)
+	polStDir   = lazyre.New(`(?i)^direction\s+(TD|TB|LR|BT|RL)\s*$`)
 )
 
 // polMerState is stateDiagram(-v2): states, [*] start and end pseudo
@@ -505,10 +505,10 @@ func polMerState(lines []string, col merColors) (*merDiagram, bool) {
 // ---- class diagrams ----
 
 var (
-	polClsRel    = regexp.MustCompile(`^([\w\p{L}]+)(?:~[^~]*~)?\s*(?:"([^"]*)"\s*)?(<\|--|--\|>|\*--|--\*|o--|--o|<--|-->|<\.\.|\.\.>|<\|\.\.|\.\.\|>|--|\.\.)\s*(?:"([^"]*)"\s*)?([\w\p{L}]+)(?:~[^~]*~)?(?:\s*:\s*(.+))?$`)
-	polClsBlock  = regexp.MustCompile(`^class\s+([\w\p{L}]+)(?:~([^~]*)~)?\s*(\{)?\s*$`)
-	polClsMember = regexp.MustCompile(`^([\w\p{L}]+)\s*:\s*(.+)$`)
-	polClsAnno   = regexp.MustCompile(`^<<([^>]+)>>\s*([\w\p{L}]+)?$`)
+	polClsRel    = lazyre.New(`^([\w\p{L}]+)(?:~[^~]*~)?\s*(?:"([^"]*)"\s*)?(<\|--|--\|>|\*--|--\*|o--|--o|<--|-->|<\.\.|\.\.>|<\|\.\.|\.\.\|>|--|\.\.)\s*(?:"([^"]*)"\s*)?([\w\p{L}]+)(?:~[^~]*~)?(?:\s*:\s*(.+))?$`)
+	polClsBlock  = lazyre.New(`^class\s+([\w\p{L}]+)(?:~([^~]*)~)?\s*(\{)?\s*$`)
+	polClsMember = lazyre.New(`^([\w\p{L}]+)\s*:\s*(.+)$`)
+	polClsAnno   = lazyre.New(`^<<([^>]+)>>\s*([\w\p{L}]+)?$`)
 )
 
 type polClsData struct {
@@ -648,10 +648,10 @@ func polMerClass(lines []string, col merColors) (*merDiagram, bool) {
 // ---- ER diagrams ----
 
 var (
-	polErRel    = regexp.MustCompile(`^([\w\p{L}-]+|"[^"]+")\s*(\|\||\|o|o\||\}\||\}o|\|\{|o\{)(--|\.\.)(\|\||\|o|o\||\}\||\}o|\|\{|o\{)\s*([\w\p{L}-]+|"[^"]+")\s*:\s*(.+)$`)
-	polErBlock  = regexp.MustCompile(`^([\w\p{L}-]+|"[^"]+")\s*\{\s*$`)
-	polErAttr   = regexp.MustCompile(`^(\S+)\s+(\S+)(?:\s+((?:PK|FK|UK)(?:\s*,\s*(?:PK|FK|UK))*))?(?:\s+"([^"]*)")?\s*$`)
-	polErSingle = regexp.MustCompile(`^([\w\p{L}-]+|"[^"]+")\s*$`)
+	polErRel    = lazyre.New(`^([\w\p{L}-]+|"[^"]+")\s*(\|\||\|o|o\||\}\||\}o|\|\{|o\{)(--|\.\.)(\|\||\|o|o\||\}\||\}o|\|\{|o\{)\s*([\w\p{L}-]+|"[^"]+")\s*:\s*(.+)$`)
+	polErBlock  = lazyre.New(`^([\w\p{L}-]+|"[^"]+")\s*\{\s*$`)
+	polErAttr   = lazyre.New(`^(\S+)\s+(\S+)(?:\s+((?:PK|FK|UK)(?:\s*,\s*(?:PK|FK|UK))*))?(?:\s+"([^"]*)")?\s*$`)
+	polErSingle = lazyre.New(`^([\w\p{L}-]+|"[^"]+")\s*$`)
 )
 
 func polErCard(s string) string {

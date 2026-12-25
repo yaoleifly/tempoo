@@ -8,13 +8,13 @@ package app
 // line, the syntax taken out (bdPlain), as iOS and Android do.
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -23,23 +23,23 @@ var bdIPencil = lucide(`<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.17
 // bdPlainRules take a card's Markdown down to its words, rule for rule
 // the same as iOS's and Android's BoardText.plain.
 var bdPlainRules = []struct {
-	re  *regexp.Regexp
+	re  *lazyre.Regexp
 	rep string
 }{
-	{regexp.MustCompile(`(?s)<!--.*?-->`), ""},          // an issue template's comments
-	{regexp.MustCompile("(?m)^[ \t]*(```|~~~).*$"), ""}, // fence lines; the code stays
-	{regexp.MustCompile(`!\[([^\]]*)\]\([^)]*\)`), ""},  // images
-	{regexp.MustCompile(`\[([^\]]+)\]\([^)]*\)`), "$1"}, // links: their text
-	{regexp.MustCompile(`(?i)</?(details|summary|img|br|p|div|span|sub|sup|kbd|b|i|em|strong|a|picture|source|video|hr)\b[^>]*>`), " "},
-	{regexp.MustCompile(`(?m)^[ \t]*([-*_][ \t]*){3,}$`), ""},                      // rules
-	{regexp.MustCompile(`(?m)^[ \t]*#{1,6}[ \t]+`), ""},                            // headings
-	{regexp.MustCompile(`(?m)^[ \t]*(>[ \t]?)+`), ""},                              // quotes
-	{regexp.MustCompile(`(?m)^[ \t]*([-*+]|\d+[.)])[ \t]+(\[[ xX]\][ \t]+)?`), ""}, // list markers, task boxes
-	{regexp.MustCompile(`\*\*([^*\n]+)\*\*`), "$1"},
-	{regexp.MustCompile(`__([^_\n]+)__`), "$1"},
-	{regexp.MustCompile(`~~([^~\n]+)~~`), "$1"},
-	{regexp.MustCompile(`\*([^*\s][^*\n]*)\*`), "$1"},
-	{regexp.MustCompile("`+"), ""},
+	{lazyre.New(`(?s)<!--.*?-->`), ""},          // an issue template's comments
+	{lazyre.New("(?m)^[ \t]*(```|~~~).*$"), ""}, // fence lines; the code stays
+	{lazyre.New(`!\[([^\]]*)\]\([^)]*\)`), ""},  // images
+	{lazyre.New(`\[([^\]]+)\]\([^)]*\)`), "$1"}, // links: their text
+	{lazyre.New(`(?i)</?(details|summary|img|br|p|div|span|sub|sup|kbd|b|i|em|strong|a|picture|source|video|hr)\b[^>]*>`), " "},
+	{lazyre.New(`(?m)^[ \t]*([-*_][ \t]*){3,}$`), ""},                      // rules
+	{lazyre.New(`(?m)^[ \t]*#{1,6}[ \t]+`), ""},                            // headings
+	{lazyre.New(`(?m)^[ \t]*(>[ \t]?)+`), ""},                              // quotes
+	{lazyre.New(`(?m)^[ \t]*([-*+]|\d+[.)])[ \t]+(\[[ xX]\][ \t]+)?`), ""}, // list markers, task boxes
+	{lazyre.New(`\*\*([^*\n]+)\*\*`), "$1"},
+	{lazyre.New(`__([^_\n]+)__`), "$1"},
+	{lazyre.New(`~~([^~\n]+)~~`), "$1"},
+	{lazyre.New(`\*([^*\s][^*\n]*)\*`), "$1"},
+	{lazyre.New("`+"), ""},
 }
 
 // bdPlain is a card's Markdown as one plain line, for a tile: no `**`, `#`

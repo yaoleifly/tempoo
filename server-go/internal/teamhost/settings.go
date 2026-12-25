@@ -4,19 +4,19 @@ package teamhost
 // for the idle team status.
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/htmlmd"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/mobilerelay"
 )
 
 // DefaultPort is DEFAULT_TEAM_PORT (team/api.ts).
 const DefaultPort = 23111
 
-var relayCodeRe = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
+var relayCodeRe = lazyre.New(`^[A-Za-z0-9_-]{16,128}$`)
 
 // HostSettings is readTeamHostSettings() over the stored settings st (nil:
 // no row): {enabled, port, name, teamName, email, avatar, relay,

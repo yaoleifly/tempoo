@@ -11,10 +11,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // SubagentBlock is one text or thinking block ("text" | "reasoning").
@@ -24,7 +25,7 @@ type SubagentBlock struct {
 	Text string `json:"text"`
 }
 
-var subagentSessionRE = regexp.MustCompile(`^[\w-]+$`)
+var subagentSessionRE = lazyre.New(`^[\w-]+$`)
 
 func subagentConfigDirs(home string) []string {
 	var out []string

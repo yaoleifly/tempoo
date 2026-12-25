@@ -10,6 +10,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/openaicompat"
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/ai/providerutils"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // getAIModel's 'aihubmix' case (aihubmix-language-model.ts): Chat
@@ -64,7 +65,7 @@ func removeOrphanedToolChoice(body *jsjson.Object) *jsjson.Object {
 	return body
 }
 
-var aihubmixImageURLRE = regexp.MustCompile(`^https?://.*$`)
+var aihubmixImageURLRE = lazyre.New(`^https?://.*$`)
 
 // aihubmixModel is createAihubmixChatLanguageModel /
 // createAihubmixResponsesLanguageModel.
@@ -83,7 +84,7 @@ func aihubmixModel(pr typedProvider, modelID string, fetch providerutils.FetchFu
 		Name: "aihubmix", APIKey: key, BaseURL: base, Headers: headers, Fetch: f,
 		IncludeUsage: true, SupportsStructuredOutputs: true,
 		SupportedURLs: func() map[string][]*regexp.Regexp {
-			return map[string][]*regexp.Regexp{"image/*": {aihubmixImageURLRE}}
+			return map[string][]*regexp.Regexp{"image/*": {aihubmixImageURLRE.Std()}}
 		},
 		TransformRequestBody: removeOrphanedToolChoice,
 	}).ChatModel(modelID)

@@ -11,7 +11,6 @@ package app
 // a new chat opens there.
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +19,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -44,7 +44,7 @@ func init() {
 			keywords: []string{"pr", "pull", "request", "checkout", "review", "branch", "github"}, icon: artGIGitPullRequest})
 }
 
-var ux54Num = regexp.MustCompile(`(?:^#?|/pull/|pr checkout\s+#?)(\d+)\b`)
+var ux54Num = lazyre.New(`(?:^#?|/pull/|pr checkout\s+#?)(\d+)\b`)
 
 // ux54Parse is the PR number in ref: 42, #42, a PR URL or `gh pr
 // checkout 42`; 0 for none.

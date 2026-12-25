@@ -128,17 +128,30 @@ data class AgentLaunchCatalog(
 ) {
     fun model(id: String?): AgentModelOption? = id?.let { m -> models.firstOrNull { it.id == m } }
 
+    /** The listed model that is [model]'s version by the name the computer
+     *  gives it: the alias `sonnet` for claude-sonnet-5-6 where it is listed
+     *  as "Sonnet 5.6" (X: @liukaybee). */
+    fun listedVersion(model: String): AgentModelOption? {
+        val v = claudeVersion(model) ?: return null
+        return models.firstOrNull { claudeVersion(it.title) == v && oneM(it.id) == oneM(model) }
+    }
+
     /** The listed model [name] is: by its id (in any case), else, for
      *  Claude's full ids and the names `/model` prints ("claude-opus-5-5",
-     *  "Opus 5.5"), the alias of its family — the 1M one where it says so. */
+     *  "Opus 5.5"), the one named by that version, else the alias of its
+     *  family — the 1M one where it says so — unless that is named by another
+     *  version: "Sonnet 5.6" isn't what a session on Sonnet 5.5 is on. */
     fun listed(name: String?): AgentModelOption? {
         val n = name?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         model(n)?.let { return it }
         val lower = n.lowercase()
         models.firstOrNull { it.id.lowercase() == lower }?.let { return it }
+        listedVersion(n)?.let { return it }
         val family = models.filter { FAMILY.matches(it.id) && lower.contains(it.id) }.maxByOrNull { it.id.length } ?: return null
-        if ("[1m]" in lower || "(1m)" in lower) model(family.id + "[1m]")?.let { return it }
-        return family
+        val version = claudeVersion(n)
+        val other = { m: AgentModelOption -> claudeVersion(m.title).let { it != null && version != null && it != version } }
+        if (oneM(lower)) model(family.id + "[1m]")?.takeUnless(other)?.let { return it }
+        return family.takeUnless(other)
     }
 
     /** What to call [model]: the list's name for that id, else Claude's id
@@ -277,6 +290,20 @@ data class AgentLaunchCatalog(
             )
         }
 
+        private val VERSION_ID = Regex("""claude-([a-z]+)-(\d+)(?:-(\d{1,2})(?!\d))?""")
+        private val VERSION_NAME = Regex("""([a-z]+ \d+(?:\.\d+)?)(?: \(1m.*\))?""")
+
+        /** The Claude version a model's id or a list's name says
+         *  ("claude-sonnet-5-6", "Sonnet 5.6"), its 1M context aside; null
+         *  when it says none ("Sonnet", "Sonnet · glm-4.6"). */
+        fun claudeVersion(s: String): String? {
+            val low = s.trim().lowercase()
+            VERSION_ID.find(low)?.groupValues?.let { g -> return g[1] + " " + listOf(g[2], g[3]).filter { it.isNotEmpty() }.joinToString(".") }
+            return VERSION_NAME.matchEntire(low)?.groupValues?.get(1)
+        }
+
+        private fun oneM(s: String): Boolean = s.lowercase().let { it.endsWith("[1m]") || "(1m" in it }
+
         /** A Claude family's alias ("opus"): what a full id is matched by. */
         private val FAMILY = Regex("[a-z]{4,}")
 
@@ -368,6 +395,8 @@ data class AgentLaunchCatalog(
                 }
                 AgentKind.Amp ->
                     if ("--dangerously-allow-all" in cleaned) cleaned else cleaned + "--dangerously-allow-all"
+                AgentKind.Hermes ->
+                    if ("--yolo" in cleaned) cleaned else cleaned + "--yolo"
             }
         }
     }
@@ -608,6 +637,8 @@ class AgentSessionModels(server: AgentLaunchCatalog?, val settings: HerdrAgentSe
         val builtIn = base.models.any { AgentLaunchCatalog.claudeFallback.model(it.id) != null }
         val extra = settings.configured.filter { builtIn && it.lowercase() !in taken }.distinctBy { it.lowercase() }
             .filter { AgentLaunchCatalog.validModelId(it) }
+            // Not the alias the computer names by this version again.
+            .filter { HerdrAgentSettings.displayName(it) == it || base.listedVersion(it) == null }
             .map { AgentModelOption(it, HerdrAgentSettings.displayName(it).takeIf { n -> n != it }) }
         base.copy(models = named + extra)
     }

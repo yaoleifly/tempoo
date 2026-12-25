@@ -9,7 +9,6 @@ package app
 import (
 	"encoding/json"
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -17,13 +16,14 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 var (
-	apSvgScriptRe = regexp.MustCompile(`(?is)<script\b[^<]*(?:(?:[^<]+|<)*?)</script>`)
-	apSvgOnRe     = regexp.MustCompile(`(?i)\s+on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)`)
-	apSvgWebRe    = regexp.MustCompile(`(?i)<(textPath|image|foreignObject|pattern|filter|fe\w+|animate\w*)\b`)
+	apSvgScriptRe = lazyre.New(`(?is)<script\b[^<]*(?:(?:[^<]+|<)*?)</script>`)
+	apSvgOnRe     = lazyre.New(`(?i)\s+on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)`)
+	apSvgWebRe    = lazyre.New(`(?i)<(textPath|image|foreignObject|pattern|filter|fe\w+|animate\w*)\b`)
 )
 
 const (

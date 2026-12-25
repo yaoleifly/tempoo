@@ -2,11 +2,11 @@ package llmproxy
 
 import (
 	"context"
-	"regexp"
 	"strings"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // G272: the Responses route (`/proxy/:providerId/v1/responses`, what the
@@ -464,7 +464,7 @@ func respAssistantMessage(o *jsonx.Object) (*jsonx.Object, bool) {
 	return obj("type", "message", "role", "assistant", "content", parts), true
 }
 
-var respSchemaName = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+var respSchemaName = lazyre.New(`^[a-zA-Z0-9_-]+$`)
 
 // parseRespFormat is `text.format`'s union.
 func parseRespFormat(f *jsonx.Object) (*jsonx.Object, bool) {

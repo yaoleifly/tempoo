@@ -11,12 +11,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const (
@@ -30,7 +30,7 @@ const (
 )
 
 // NameRE is herdr's agent names, and so ours.
-var NameRE = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,23}$`)
+var NameRE = lazyre.New(`^[a-z][a-z0-9_-]{0,23}$`)
 
 var reserved = map[string]bool{Coordinator: true, You: true, MonitorName: true, All: true, "everyone": true, "swarm": true, "user": true, "me": true}
 
@@ -194,7 +194,7 @@ func (ms *Members) UnmarshalJSON(data []byte) error {
 }
 
 // mentionRE is one `@word` at a word start: `@name`, `@all`, `@#channel`.
-var mentionRE = regexp.MustCompile(`(^|[^A-Za-z0-9_@#./-])@(#?)([A-Za-z][A-Za-z0-9_-]*)`)
+var mentionRE = lazyre.New(`(^|[^A-Za-z0-9_@#./-])@(#?)([A-Za-z][A-Za-z0-9_-]*)`)
 
 // Mentions is what a post calls.
 type Mentions struct {
@@ -203,7 +203,7 @@ type Mentions struct {
 	All      bool
 }
 
-var trailingPunct = regexp.MustCompile(`[-_]+$`)
+var trailingPunct = lazyre.New(`[-_]+$`)
 
 // ParseMentions is parseMentions.
 func ParseMentions(text string) Mentions {
@@ -229,7 +229,7 @@ func ParseMentions(text string) Mentions {
 	return out
 }
 
-var refsRE = regexp.MustCompile(`(^|[^A-Za-z0-9_&#])#(\d{1,6})\b`)
+var refsRE = lazyre.New(`(^|[^A-Za-z0-9_&#])#(\d{1,6})\b`)
 
 // ParseRefs is parseRefs: the `#12` references in a post.
 func ParseRefs(text string) []int {
@@ -249,11 +249,11 @@ const jsS = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\
 // No (?i): Go folds k and s to the Kelvin sign and the long s, JS (no u
 // flag) does not; [dD]… is /i for ASCII.
 var (
-	donePostRE  = regexp.MustCompile(`^[` + jsS + `]*(?:@#?[A-Za-z][A-Za-z0-9_-]*[` + jsS + `,:]*)*\[[dD][oO][nN][eE]\]`)
-	swarmDoneRE = regexp.MustCompile(`^[` + jsS + `]*\[[dD][oO][nN][eE]\]`)
-	doneHeadRE  = regexp.MustCompile(`^[` + jsS + `]*\[[dD][oO][nN][eE]\][` + jsS + `]*`)
-	groupNumRE  = regexp.MustCompile(`-\d+$`)
-	spacesRE    = regexp.MustCompile(`[` + jsS + `]+`)
+	donePostRE  = lazyre.New(`^[` + jsS + `]*(?:@#?[A-Za-z][A-Za-z0-9_-]*[` + jsS + `,:]*)*\[[dD][oO][nN][eE]\]`)
+	swarmDoneRE = lazyre.New(`^[` + jsS + `]*\[[dD][oO][nN][eE]\]`)
+	doneHeadRE  = lazyre.New(`^[` + jsS + `]*\[[dD][oO][nN][eE]\][` + jsS + `]*`)
+	groupNumRE  = lazyre.New(`-\d+$`)
+	spacesRE    = lazyre.New(`[` + jsS + `]+`)
 )
 
 // IsDonePost is isDonePost: `[done]`, after any leading @mentions.

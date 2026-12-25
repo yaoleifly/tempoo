@@ -20,11 +20,11 @@ import (
 	"context"
 	"log"
 	"net/http"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/refs"
 )
 
@@ -37,7 +37,7 @@ const (
 // Go does not read as Node does.
 var errNaming = errDefer
 
-var escapedSurrogate = regexp.MustCompile(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
+var escapedSurrogate = lazyre.New(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
 
 // cleanText is projectCard.ts cleanText.
 func cleanText(v any, max int) (string, error) {

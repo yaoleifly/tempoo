@@ -17,12 +17,12 @@ import (
 	"context"
 	"math"
 	"net/http"
-	"regexp"
 	"strings"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -317,7 +317,7 @@ const inviteHintsInLink = 3
 const jsSpaceClass = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
 
 // inviteLink is teamInvite's LINK.
-var inviteLink = regexp.MustCompile(`(https?://[^` + jsSpaceClass + `#,，]+)#([A-Za-z0-9_-]+)((?:[` + jsSpaceClass + `]*,[` + jsSpaceClass + `]*[A-Za-z0-9.-]+:\d{1,5})*)`)
+var inviteLink = lazyre.New(`(https?://[^` + jsSpaceClass + `#,，]+)#([A-Za-z0-9_-]+)((?:[` + jsSpaceClass + `]*,[` + jsSpaceClass + `]*[A-Za-z0-9.-]+:\d{1,5})*)`)
 
 var fullWidth = strings.NewReplacer("，", ",", "：", ":", "＃", "#", "．", ".", "／", "/")
 
@@ -342,8 +342,8 @@ func parseInviteLink(raw string) *parsedInvite {
 }
 
 var (
-	schemePrefix  = regexp.MustCompile(`^https?://`)
-	trailingSlash = regexp.MustCompile(`/+$`)
+	schemePrefix  = lazyre.New(`^https?://`)
+	trailingSlash = lazyre.New(`/+$`)
 )
 
 // buildInviteLink is teamInvite's buildInviteLink (nil for null).

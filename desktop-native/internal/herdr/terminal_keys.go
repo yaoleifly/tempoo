@@ -8,9 +8,10 @@ package herdr
 // Delete, Insert) go as the bytes xterm sends.
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // TerminalInput is what a key sends: keys by name, or text.
@@ -57,8 +58,8 @@ var codeChars = map[string]string{
 	"Backquote":    "`",
 }
 
-var fKey = regexp.MustCompile(`^F([1-9]|1[0-2])$`)
-var codeKey = regexp.MustCompile(`^(?:Key([A-Z])|Digit([0-9]))$`)
+var fKey = lazyre.New(`^F([1-9]|1[0-2])$`)
+var codeKey = lazyre.New(`^(?:Key([A-Z])|Digit([0-9]))$`)
 
 // TerminalKeyInput is what the key press sends, or nil to leave it to the
 // view: plain typing arrives as text (input methods included), and ⌘ is

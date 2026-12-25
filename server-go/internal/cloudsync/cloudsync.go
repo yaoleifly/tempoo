@@ -20,7 +20,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -28,6 +27,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/mcpclient"
 	"github.com/yetone/alma/server-go/internal/router"
 )
@@ -68,7 +68,7 @@ func defaultSyncDir(home string) string {
 
 // A `\uD800`-style escape: Go's decoder turns a lone surrogate into U+FFFD
 // where JSON.parse keeps it, so such files are Node's.
-var surrogateEscape = regexp.MustCompile(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
+var surrogateEscape = lazyre.New(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
 
 // readConfig is readConfig(): the parsed file, or the defaults when it is
 // missing or does not parse. ok=false defers: a parsed value that is not an

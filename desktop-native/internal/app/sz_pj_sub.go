@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -212,7 +212,7 @@ func (a *App) szPjAppCell(c *ui.Context, p *theme.Palette, ws *api.Workspace, ap
 	}
 }
 
-var szPjSchemeRe = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*://`)
+var szPjSchemeRe = lazyre.New(`(?i)^[a-z][a-z0-9+.-]*://`)
 
 // szPjHostOf is SiteIconPicker's hostOf.
 func szPjHostOf(in string) string {

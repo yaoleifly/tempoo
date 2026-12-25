@@ -25,7 +25,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -34,6 +33,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -70,7 +70,7 @@ func (s *Service) now() time.Time {
 
 // loneEscape finds a \uD800-\uDFFF escape JSON.stringify wrote for a lone
 // surrogate (one not itself escaped by a backslash before it).
-var loneEscape = regexp.MustCompile(`(?i)(^|[^\\])(\\\\)*\\ud[89a-f]`)
+var loneEscape = lazyre.New(`(?i)(^|[^\\])(\\\\)*\\ud[89a-f]`)
 
 // parseRecords decodes the bridge's text; ok is false when it holds
 // something a Go string cannot carry.
@@ -97,7 +97,7 @@ var agentDefs = []agentDef{
 	{"Pi", "pi", "coding", "🥧"},
 }
 
-var lineBreak = regexp.MustCompile(`\r?\n`)
+var lineBreak = lazyre.New(`\r?\n`)
 
 // discover is one agentDefs entry's { ...def, installed, path, version };
 // sure is false when Node might have answered differently.
@@ -309,7 +309,7 @@ func jsRound(x float64) any {
 }
 
 // isoDate is the toISOString shape (milliseconds optional).
-var isoDate = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$`)
+var isoDate = lazyre.New(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$`)
 
 // dateMs is new Date(t[key]).getTime(); ok is false for a value whose
 // Date parsing this port does not reproduce.

@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/authbase"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/router"
 )
@@ -237,11 +237,11 @@ func truncate(s string, n int) string {
 const jsSpace = `[\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}]`
 
 var (
-	reTelegramID  = regexp.MustCompile(`telegram_id:` + jsSpace + `*"?([0-9]+)"?`)
-	reDisplayName = regexp.MustCompile(`display_name:` + jsSpace + `*"?([^"\n]+)"?`)
-	reName        = regexp.MustCompile(`name:` + jsSpace + `*"?([^"\n]+)"?`)
-	reUsername    = regexp.MustCompile(`username:` + jsSpace + `*"?([^"\n]+)"?`)
-	reChatLog     = regexp.MustCompile(`^([0-9]+)_`)
+	reTelegramID  = lazyre.New(`telegram_id:` + jsSpace + `*"?([0-9]+)"?`)
+	reDisplayName = lazyre.New(`display_name:` + jsSpace + `*"?([^"\n]+)"?`)
+	reName        = lazyre.New(`name:` + jsSpace + `*"?([^"\n]+)"?`)
+	reUsername    = lazyre.New(`username:` + jsSpace + `*"?([^"\n]+)"?`)
+	reChatLog     = lazyre.New(`^([0-9]+)_`)
 )
 
 // usersMap is the route's Map: SameValueZero keys, insertion order.

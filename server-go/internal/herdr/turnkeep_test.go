@@ -264,7 +264,7 @@ func TestTurnSourceOf(t *testing.T) {
 // rest with what the old rule told. When this fails: raise turnRules if the
 // same transcript may now give another turn, then put the new sum here.
 func TestTurnRulesVersion(t *testing.T) {
-	const wantRules, wantSum = 1, "916e9c001949bbf1"
+	const wantRules, wantSum = 1, "7d9b1b023caa59cd"
 	funcs := map[string]bool{}
 	for _, n := range []string{"ReadLatestTurn", "ReadLatestTurnPages", "turnText", "clipUTF16", "hasText", "isAsk", "isSubstantiveAsk", "IsAlmaNote", "IsFollowUpAsk", "isFollowUpClause", "splitClauses", "StripUploadPaths", "AskTitle"} {
 		funcs[n] = true

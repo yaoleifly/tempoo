@@ -10,13 +10,13 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // The Claude Code "cloaking" of claude-subscription-service.ts
@@ -37,8 +37,8 @@ const (
 )
 
 var (
-	cchPlaceholderRE = regexp.MustCompile(`(x-anthropic-billing-header:[^"]*?\bcch=)00000(;)`)
-	deviceIDRE       = regexp.MustCompile(`^[a-f0-9]{64}$`)
+	cchPlaceholderRE = lazyre.New(`(x-anthropic-billing-header:[^"]*?\bcch=)00000(;)`)
+	deviceIDRE       = lazyre.New(`^[a-f0-9]{64}$`)
 )
 
 type cloakSession struct {

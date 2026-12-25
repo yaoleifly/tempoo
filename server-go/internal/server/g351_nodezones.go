@@ -12,11 +12,11 @@ package server
 // other zone of that shape Node names as given. Windows' windowsZones ids
 // are already ICU's (only Etc/UTC is UTC).
 
-import "regexp"
+import "github.com/yetone/alma/server-go/internal/lazyre"
 
 // nodeZoneShape is a zone Go names for Node (else Node's): an area's zone,
 // one level below too (America/Argentina/Salta), an Etc zone, or UTC.
-var nodeZoneShape = regexp.MustCompile(`^(Africa|America|Antarctica|Asia|Atlantic|Australia|Europe|Indian|Pacific)/[A-Za-z_-]+(/[A-Za-z_-]+)?$|^Etc/[A-Za-z0-9+-]+$|^UTC$`)
+var nodeZoneShape = lazyre.New(`^(Africa|America|Antarctica|Asia|Atlantic|Australia|Europe|Indian|Pacific)/[A-Za-z_-]+(/[A-Za-z_-]+)?$|^Etc/[A-Za-z0-9+-]+$|^UTC$`)
 
 // nodeZoneNames maps a zone to the name Node gives it, where they differ.
 var nodeZoneNames = map[string]string{

@@ -3,12 +3,12 @@ package herdr
 import (
 	"context"
 	"os/exec"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Windows: the "/" and "$" lists of an agent running inside WSL. Its pane
@@ -17,8 +17,8 @@ import (
 // wslCommandRoots; Discord: -。-).
 
 var (
-	wslShareRe = regexp.MustCompile(`(?i)^([\\/]{2}(?:wsl\.localhost|wsl\$)[\\/][^\\/]+)`)
-	wslHomeRe  = regexp.MustCompile(`^/(root|home/[^/]+)(?:/|$)`)
+	wslShareRe = lazyre.New(`(?i)^([\\/]{2}(?:wsl\.localhost|wsl\$)[\\/][^\\/]+)`)
+	wslHomeRe  = lazyre.New(`^/(root|home/[^/]+)(?:/|$)`)
 )
 
 // linuxAbs: a path starting with one / (not // or /\).

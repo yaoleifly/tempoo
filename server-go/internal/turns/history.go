@@ -29,7 +29,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"unicode/utf8"
@@ -38,6 +37,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const (
@@ -397,7 +397,7 @@ func rehydrateCachedToolImages(msgs []ai.UIMessage, dir string, shouldRehydrate 
 	}
 }
 
-var cleanReadBase64 = regexp.MustCompile(`^[A-Za-z0-9+/]+={0,2}$`)
+var cleanReadBase64 = lazyre.New(`^[A-Za-z0-9+/]+={0,2}$`)
 
 // readToolModelOutput is read.ts's toModelOutput under the turn's
 // visionInput (modelCanSeeImages / imageNotLoadedNotice).
@@ -480,7 +480,7 @@ func readTruthy(o *jsjson.Object, k string) (bool, error) {
 	return false, errHistoryFallback("Read output with a non-boolean " + k)
 }
 
-var invalidBase64Char = regexp.MustCompile(`[^A-Za-z0-9+/=\s]`)
+var invalidBase64Char = lazyre.New(`[^A-Za-z0-9+/=\s]`)
 
 const attachmentUnavailable = "[attachment unavailable: the stored payload is not valid base64 and was dropped so the request could be sent; re-run the tool to view it]"
 
@@ -581,8 +581,8 @@ func toolCallInputObject(input any) any {
 }
 
 var (
-	validToolName   = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
-	invalidToolRune = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
+	validToolName   = lazyre.New(`^[a-zA-Z0-9_-]{1,64}$`)
+	invalidToolRune = lazyre.New(`[^a-zA-Z0-9_-]+`)
 )
 
 // providerToolName is modelMessageSanitizer.ts's: a tool name every provider

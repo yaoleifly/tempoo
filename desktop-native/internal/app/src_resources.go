@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -19,6 +18,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -75,11 +75,11 @@ type srcResState struct {
 func (r *srcResState) init() { r.perMsg = map[string]*srcMsgRes{} }
 
 var (
-	srcServerURL  = regexp.MustCompile("(?i)(?:https?://)?(?:localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0)(?::\\d{2,5})(?:/[^\\s\"'`)\\]]*)?")
-	srcSSH        = regexp.MustCompile(`\bssh\s`)
-	srcNetDiag    = regexp.MustCompile(`\b(ss|netstat|lsof|nmap)\b`)
-	srcHTTPScheme = regexp.MustCompile(`(?i)^https?://`)
-	srcWinAbs     = regexp.MustCompile(`^[A-Za-z]:[/\\]`)
+	srcServerURL  = lazyre.New("(?i)(?:https?://)?(?:localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0)(?::\\d{2,5})(?:/[^\\s\"'`)\\]]*)?")
+	srcSSH        = lazyre.New(`\bssh\s`)
+	srcNetDiag    = lazyre.New(`\b(ss|netstat|lsof|nmap)\b`)
+	srcHTTPScheme = lazyre.New(`(?i)^https?://`)
+	srcWinAbs     = lazyre.New(`^[A-Za-z]:[/\\]`)
 )
 
 // srcHosts are the hosts srcServerURL names; localhost in any case.

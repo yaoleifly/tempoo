@@ -11,18 +11,18 @@ package fsbrowse
 import (
 	"net/http"
 	"os"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // thisPC is THIS_PC, the Windows drive list's path.
 const thisPC = "This PC"
 
-var surrogateEscape = regexp.MustCompile(`\\[uU][dD][89a-fA-F]`)
+var surrogateEscape = lazyre.New(`\\[uU][dD][89a-fA-F]`)
 
 func mkdirError(w http.ResponseWriter, r *http.Request, status int, msg, code string) error {
 	out := jsonx.NewRecord(2)

@@ -17,12 +17,13 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf16"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // multiKeyHeaders is KEY_HEADERS, in the order findSlot reads them.
@@ -38,13 +39,13 @@ type multiKeySlot struct {
 	keys         []string
 }
 
-var bearerPrefix = regexp.MustCompile(`(?i)^\s*Bearer\s+`)
+var bearerPrefix = lazyre.New(`(?i)^\s*Bearer\s+`)
 
 // flatHeaderValue is flatHeaders' value: trimmed, each run of new lines
 // (with the spaces around it) a comma. Node reads a list saved one key per
 // line this way; a value with no new line is only trimmed, as Headers
 // trims it.
-var newLineRun = regexp.MustCompile(`[ \t\v\f]*[\r\n]+[ \t\v\f\r\n]*`)
+var newLineRun = lazyre.New(`[ \t\v\f]*[\r\n]+[ \t\v\f\r\n]*`)
 
 func flatHeaderValue(v string) string {
 	return newLineRun.ReplaceAllString(strings.TrimSpace(v), ",")
@@ -83,7 +84,7 @@ func findMultiKeySlot(hs [][2]string) *multiKeySlot {
 
 // keyProblem is KEY_PROBLEM: an answer body that says the key does not
 // fit the model.
-var keyProblem = regexp.MustCompile(`(?i)no available channel|无可用渠道|没有可用|model[^.\n]{0,40}not (supported|found|available|allowed|exist)|not (allowed|authori[sz]ed|permitted) to (use|access)|does not have access|no access to|access to (this |the )?model|invalid[^.\n]{0,20}(api[ _-]?key|token)|incorrect api key|unauthori[sz]ed|permission denied|insufficient[^.\n]{0,20}(quota|balance|credit)|quota exceeded|exceeded your current quota|rate limit|额度|余额不足|无权|令牌|分组`)
+var keyProblem = lazyre.New(`(?i)no available channel|无可用渠道|没有可用|model[^.\n]{0,40}not (supported|found|available|allowed|exist)|not (allowed|authori[sz]ed|permitted) to (use|access)|does not have access|no access to|access to (this |the )?model|invalid[^.\n]{0,20}(api[ _-]?key|token)|incorrect api key|unauthori[sz]ed|permission denied|insufficient[^.\n]{0,20}(quota|balance|credit)|quota exceeded|exceeded your current quota|rate limit|额度|余额不足|无权|令牌|分组`)
 
 // keyDoesNotFit is keyDoesNotFit: 401, 403 and 429, or a 4xx/5xx (not
 // 408) whose body names a key or channel problem. The body is read and put

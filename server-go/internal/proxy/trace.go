@@ -4,16 +4,17 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"regexp"
 	"runtime"
 	"strings"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // traceOn is ALMA_GO_BRIDGE_TRACE=1: each request Go hands to Node is
 // logged (G18's tally of what still reaches the Node server unmatched).
 var traceOn = os.Getenv("ALMA_GO_BRIDGE_TRACE") == "1"
 
-var idSegment = regexp.MustCompile(`^[A-Za-z0-9_.:%-]*[0-9][A-Za-z0-9_.:%-]*$`)
+var idSegment = lazyre.New(`^[A-Za-z0-9_.:%-]*[0-9][A-Za-z0-9_.:%-]*$`)
 
 // TracePath is the URL path with each segment holding a digit (ids, dates,
 // ports) written ":id", so one route counts once.

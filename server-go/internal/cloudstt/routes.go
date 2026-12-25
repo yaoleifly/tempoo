@@ -9,13 +9,13 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/router"
 )
@@ -267,7 +267,7 @@ func (s *Service) transcribe(w http.ResponseWriter, r *http.Request, raw []byte,
 
 // loneSurrogate is a \uD8xx–\uDFxx escape in the raw body: a string Go
 // could not carry as JS does.
-var loneSurrogate = regexp.MustCompile(`\\u[dD][89a-fA-F]`)
+var loneSurrogate = lazyre.New(`\\u[dD][89a-fA-F]`)
 
 // decodeBase64 is Buffer.from(s, 'base64') for the strings both read the
 // same; ok=false for the rest (Node skips what it cannot read).

@@ -1,7 +1,6 @@
 package app
 
 import (
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -86,8 +86,8 @@ func pjFormatDay(d string, withYear, weekday bool) string {
 	return sxFormatDay(t, withYear, weekday) // sx_dates.go: in the UI language
 }
 
-var pjInlineRef = regexp.MustCompile(`@\[([^\]]*)\]\(([^)\s]+)\)`)
-var pjChipDate = regexp.MustCompile(` · \d{4}-\d{2}-\d{2}.*$`)
+var pjInlineRef = lazyre.New(`@\[([^\]]*)\]\(([^)\s]+)\)`)
+var pjChipDate = lazyre.New(` · \d{4}-\d{2}-\d{2}.*$`)
 
 // pjExcerptParts is timeClueExcerptParts: the quote with chips read as
 // their labels, split around the matched expression and cut at the

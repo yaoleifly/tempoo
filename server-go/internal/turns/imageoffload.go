@@ -10,12 +10,12 @@ import (
 	"fmt"
 	"log"
 	"net/url"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/attachments"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // offloadedImageCount is how many of total images, oldest first, go out as
@@ -47,8 +47,8 @@ type offloadSource struct {
 }
 
 var (
-	offloadSchemeURL = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*://`)
-	offloadBase64Hdr = regexp.MustCompile(`(?i);base64`)
+	offloadSchemeURL = lazyre.New(`(?i)^[a-z][a-z0-9+.-]*://`)
+	offloadBase64Hdr = lazyre.New(`(?i);base64`)
 )
 
 func offloadSourceString(s string) offloadSource {

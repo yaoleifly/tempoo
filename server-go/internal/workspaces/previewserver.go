@@ -23,7 +23,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -35,6 +34,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/remotehosts"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/wshub"
@@ -138,7 +138,7 @@ func jsSliceTail(s string, n int) string {
 	return string(utf16.Decode(u[len(u)-n:]))
 }
 
-var ansiRE = regexp.MustCompile("\x1B(?:[@-Z\\\\-_]|\\[[0-?]*[ -/]*[@-~])")
+var ansiRE = lazyre.New("\x1B(?:[@-Z\\\\-_]|\\[[0-?]*[ -/]*[@-~])")
 
 func stripAnsi(s string) string { return ansiRE.ReplaceAllString(s, "") }
 
@@ -303,7 +303,7 @@ const antiScrollScript = `<script>
 })();
 </script>`
 
-var bodyTagRE = regexp.MustCompile(`<body([^>]*)>`)
+var bodyTagRE = lazyre.New(`<body([^>]*)>`)
 
 func injectAntiScrollScript(html string) string {
 	if strings.Contains(html, "</head>") {
@@ -809,13 +809,13 @@ func (pm *previewManager) installDeps(id, root, bun string, info *previewInfo) e
 }
 
 var (
-	viteReadyRE       = regexp.MustCompile(`Local:\s+http://localhost:(\d+)`)
-	devReadyRE        = regexp.MustCompile(`localhost:(\d+)|http://[\w.]+:(\d+)`)
-	remoteViteReadyRE = regexp.MustCompile(`Local:\s+http://localhost:(\d+)|Local:\s+http://127\.0\.0\.1:(\d+)`)
-	staticReadyRE     = regexp.MustCompile(`Serving HTTP`)
+	viteReadyRE       = lazyre.New(`Local:\s+http://localhost:(\d+)`)
+	devReadyRE        = lazyre.New(`localhost:(\d+)|http://[\w.]+:(\d+)`)
+	remoteViteReadyRE = lazyre.New(`Local:\s+http://localhost:(\d+)|Local:\s+http://127\.0\.0\.1:(\d+)`)
+	staticReadyRE     = lazyre.New(`Serving HTTP`)
 )
 
-func matchPort(re *regexp.Regexp) func(string) (bool, string) {
+func matchPort(re *lazyre.Regexp) func(string) (bool, string) {
 	return func(s string) (bool, string) {
 		m := re.FindStringSubmatch(s)
 		if m == nil {
@@ -917,7 +917,7 @@ func viteOrDev(pkg any) (vite, dev bool) {
 	return false, ok && jsonx.Truthy(sc.Val("dev"))
 }
 
-var pkgProbeRE = regexp.MustCompile(`(?s)__ALMA_PKG__\n(.*?)\n?__ALMA_PKG_END__`)
+var pkgProbeRE = lazyre.New(`(?s)__ALMA_PKG__\n(.*?)\n?__ALMA_PKG_END__`)
 
 func parseRemoteProbe(out string, e entryArg, staticOnly bool) remoteConfig {
 	pm := "npm"
@@ -1034,7 +1034,7 @@ func (pm *previewManager) startRemote(id, root, hostID string, host *remotehosts
 
 // --- routes ---
 
-var loneSurrogateRE = regexp.MustCompile(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
+var loneSurrogateRE = lazyre.New(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
 
 // previewBody is `req.body || {}` for start: nil when express.json()
 // would not hand the handler a parsed body Go reads the same way.

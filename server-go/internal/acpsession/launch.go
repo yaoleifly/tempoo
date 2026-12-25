@@ -11,10 +11,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Host is what launch resolution reads from the machine; tests fake it.
@@ -53,7 +54,7 @@ func fileExists(p string) bool {
 	return err == nil
 }
 
-var hasExtRE = regexp.MustCompile(`(?i)\.[a-z0-9]+$`)
+var hasExtRE = lazyre.New(`(?i)\.[a-z0-9]+$`)
 
 func splitNonEmpty(s, sep string) []string {
 	var out []string
@@ -115,7 +116,7 @@ func (h Host) isAbsPath(p string) bool {
 	return strings.HasPrefix(p, "/")
 }
 
-var winAbsRE = regexp.MustCompile(`(?i)^[a-z]:[\\/]`)
+var winAbsRE = lazyre.New(`(?i)^[a-z]:[\\/]`)
 
 // ResolveAcpCommand is resolveAcpCommand, cached for the process's lifetime.
 func (h Host) ResolveAcpCommand(command string) string {
@@ -212,7 +213,7 @@ func IsLegacyCodexAcp(file string) bool {
 	return has(real) || has(string(readHead(real, 4096)))
 }
 
-var shimExtRE = regexp.MustCompile(`(?i)\.(cmd|exe|ps1)$`)
+var shimExtRE = lazyre.New(`(?i)\.(cmd|exe|ps1)$`)
 
 func lastPathSegment(p string) string {
 	i := strings.LastIndexAny(p, `\/`)
@@ -279,8 +280,8 @@ func isNativeExecutable(file string) bool {
 }
 
 var (
-	agyIDEMarkerRE = regexp.MustCompile(`ELECTRON_RUN_AS_NODE|\bcli\.js\b`)
-	agyExecRE      = regexp.MustCompile(`(?m)^\s*exec\s+(?:"([^"]+)"|'([^']+)'|([^\s"';&|]+))`)
+	agyIDEMarkerRE = lazyre.New(`ELECTRON_RUN_AS_NODE|\bcli\.js\b`)
+	agyExecRE      = lazyre.New(`(?m)^\s*exec\s+(?:"([^"]+)"|'([^']+)'|([^\s"';&|]+))`)
 )
 
 // AgyWrapperTarget is agyWrapperTarget: the native CLI a `#!` script named
@@ -457,7 +458,7 @@ type ResolvedAcpLaunch struct {
 	Source   string `json:"source"`
 }
 
-var msysRE = regexp.MustCompile(`^/([a-zA-Z])/(.*)$`)
+var msysRE = lazyre.New(`^/([a-zA-Z])/(.*)$`)
 
 // Msys2PathToWindows is msys2PathToWindows (Windows only).
 func (h Host) Msys2PathToWindows(p string) string {

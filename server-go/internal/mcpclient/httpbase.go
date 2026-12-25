@@ -7,12 +7,12 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // OAuth is a remote server's authProvider: Node's MCPServerOAuthProvider,
@@ -167,9 +167,9 @@ func readText(resp *http.Response) string {
 }
 
 var (
-	wwwResourceMetadata = regexp.MustCompile(`resource_metadata=(?:"([^"]+)"|([^\s,]+))`)
-	wwwScope            = regexp.MustCompile(`scope=(?:"([^"]+)"|([^\s,]+))`)
-	wwwError            = regexp.MustCompile(`error=(?:"([^"]+)"|([^\s,]+))`)
+	wwwResourceMetadata = lazyre.New(`resource_metadata=(?:"([^"]+)"|([^\s,]+))`)
+	wwwScope            = lazyre.New(`scope=(?:"([^"]+)"|([^\s,]+))`)
+	wwwError            = lazyre.New(`error=(?:"([^"]+)"|([^\s,]+))`)
 )
 
 // wwwAuthenticate is extractWWWAuthenticateParams.
@@ -182,7 +182,7 @@ func wwwAuthenticate(resp *http.Response) (resourceMetadataURL, scope, errCode s
 	if !strings.EqualFold(typ, "bearer") || rest == "" {
 		return
 	}
-	field := func(re *regexp.Regexp) string {
+	field := func(re *lazyre.Regexp) string {
 		m := re.FindStringSubmatch(h)
 		if m == nil {
 			return ""

@@ -6,13 +6,13 @@ package app
 import (
 	"encoding/json"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 
 	"github.com/egoist/mygo/ui"
@@ -311,10 +311,10 @@ func (a *App) a1SubmitSuggestion(text string) {
 // ---- generation error banner (Chat.tsx) ----
 
 var (
-	a1RespBodyRe1 = regexp.MustCompile(`responseBody:\s*'([^']+)'`)
-	a1RespBodyRe2 = regexp.MustCompile(`responseBody:\s*"([^"]+)"`)
-	a1StackRe     = regexp.MustCompile(`^(at\s|file://|node:|requestBody:|url:)`)
-	a1BadEscRe    = regexp.MustCompile(`\\([^"\\/bfnrtu])`)
+	a1RespBodyRe1 = lazyre.New(`responseBody:\s*'([^']+)'`)
+	a1RespBodyRe2 = lazyre.New(`responseBody:\s*"([^"]+)"`)
+	a1StackRe     = lazyre.New(`^(at\s|file://|node:|requestBody:|url:)`)
+	a1BadEscRe    = lazyre.New(`\\([^"\\/bfnrtu])`)
 )
 
 type a1ErrDetails struct {

@@ -4,15 +4,16 @@ import (
 	"crypto/rand"
 	"fmt"
 	"net/url"
-	"regexp"
 	"strings"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // commandCodeSessionHeader is the header Command Code reads a
 // conversation's id from.
 const commandCodeSessionHeader = "CommandCode-Session-Id"
 
-var sessionPlaceholder = regexp.MustCompile(`\{\{\s*(?:sessionId|threadId)\s*\}\}`)
+var sessionPlaceholder = lazyre.New(`\{\{\s*(?:sessionId|threadId)\s*\}\}`)
 
 // isCommandCodeURL is custom-session-headers.ts isCommandCodeURL: base is
 // commandcode.ai or a subdomain of it.

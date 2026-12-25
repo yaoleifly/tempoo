@@ -8,11 +8,11 @@ package app
 
 import (
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 type polXYSeries struct {
@@ -43,15 +43,15 @@ type polXYChart struct {
 }
 
 var (
-	polXYTitle  = regexp.MustCompile(`^title\s+"([^"]+)"`)
-	polXYXCat   = regexp.MustCompile(`^x-axis\s+(?:"([^"]*)"\s*)?\[([^\]]+)\]`)
-	polXYXRange = regexp.MustCompile(`^x-axis\s+(?:"([^"]*)"\s+)?(-?\d+(?:\.\d+)?)\s*-->\s*(-?\d+(?:\.\d+)?)`)
-	polXYYRange = regexp.MustCompile(`^y-axis\s+(?:"([^"]*)"\s+)?(-?\d+(?:\.\d+)?)\s*-->\s*(-?\d+(?:\.\d+)?)`)
-	polXYYTitle = regexp.MustCompile(`^y-axis\s+"([^"]+)"\s*$`)
-	polXYBar    = regexp.MustCompile(`^bar\s+\[([^\]]+)\]`)
-	polXYLine   = regexp.MustCompile(`^line\s+\[([^\]]+)\]`)
-	polXYHead   = regexp.MustCompile(`(?i)^xychart(-beta)?\b`)
-	polXYHoriz  = regexp.MustCompile(`(?i)\bhorizontal\b`)
+	polXYTitle  = lazyre.New(`^title\s+"([^"]+)"`)
+	polXYXCat   = lazyre.New(`^x-axis\s+(?:"([^"]*)"\s*)?\[([^\]]+)\]`)
+	polXYXRange = lazyre.New(`^x-axis\s+(?:"([^"]*)"\s+)?(-?\d+(?:\.\d+)?)\s*-->\s*(-?\d+(?:\.\d+)?)`)
+	polXYYRange = lazyre.New(`^y-axis\s+(?:"([^"]*)"\s+)?(-?\d+(?:\.\d+)?)\s*-->\s*(-?\d+(?:\.\d+)?)`)
+	polXYYTitle = lazyre.New(`^y-axis\s+"([^"]+)"\s*$`)
+	polXYBar    = lazyre.New(`^bar\s+\[([^\]]+)\]`)
+	polXYLine   = lazyre.New(`^line\s+\[([^\]]+)\]`)
+	polXYHead   = lazyre.New(`(?i)^xychart(-beta)?\b`)
+	polXYHoriz  = lazyre.New(`(?i)\bhorizontal\b`)
 )
 
 const (

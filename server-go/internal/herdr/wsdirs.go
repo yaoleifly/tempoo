@@ -12,12 +12,12 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // maxWorkspaceDirs is MAX_WORKSPACE_DIRS: how many more folders a
@@ -138,7 +138,7 @@ func hostPaths() pathStyle {
 	return pathStyle{win: runtime.GOOS == "windows", lower: runtime.GOOS == "windows" || runtime.GOOS == "darwin"}
 }
 
-var driveOnlyRe = regexp.MustCompile(`^[A-Za-z]:$`)
+var driveOnlyRe = lazyre.New(`^[A-Za-z]:$`)
 
 // folderFromInput is files.ts folderFromInput: the folder a typed path
 // names, absolute: empty or ~ is home, ~/… (or ~\…) is under it; on
@@ -177,7 +177,7 @@ func folderFromInput(dir, home string, ps pathStyle) (string, bool) {
 	return winNormalize(d), true
 }
 
-var trailingSepRe = regexp.MustCompile(`[\\/]+$`)
+var trailingSepRe = lazyre.New(`[\\/]+$`)
 
 // NormalizeWorkspaceDirs is normalizeWorkspaceDirs on this computer.
 func NormalizeWorkspaceDirs(input any, mainFolder, home string) ([]string, error) {

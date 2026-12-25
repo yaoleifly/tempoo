@@ -442,6 +442,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         case "opencode": "OpenCode"
         case "grok": "Grok"
         case "devin": "Devin"
+        case "hermes": "Hermes"
         case "gemini": "Gemini"
         case let other?: other.capitalized
         case nil: String(localized: "the agent")
@@ -460,7 +461,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     }
 
     private static let genericTitleRe = try! NSRegularExpression(
-        pattern: #"^(lead mode is (on|off) for this conversation.*|<?lead-report>.*|claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\.*|.*\.exe( .*)?)$"#,
+        pattern: #"^(lead mode is (on|off) for this conversation.*|<?lead-report>.*|claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|hermes|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\.*|.*\.exe( .*)?)$"#,
         options: [.caseInsensitive]
     )
 
@@ -1451,6 +1452,8 @@ enum AgentKind: String, CaseIterable, Identifiable {
     case opencode
     /// Cognition's Devin CLI: shown as its terminal, Alma reads no transcript of it.
     case devin
+    /// Nous Research's Hermes: shown as its terminal, Alma reads no transcript of it.
+    case hermes
     /// Antigravity's CLI: shown as its terminal, Alma reads no transcript of it.
     case agy
     /// xAI's Grok Build (its command is grok): its chat is read from its
@@ -1468,6 +1471,7 @@ enum AgentKind: String, CaseIterable, Identifiable {
         case .amp: "Amp"
         case .opencode: "OpenCode"
         case .devin: "Devin"
+        case .hermes: "Hermes"
         case .agy: "Antigravity"
         case .grok: "Grok Build"
         }
@@ -1477,7 +1481,7 @@ enum AgentKind: String, CaseIterable, Identifiable {
     var hasChat: Bool {
         switch self {
         case .claude, .codex, .pi, .omp, .agy, .opencode, .grok: true
-        case .amp, .devin: false
+        case .amp, .devin, .hermes: false
         }
     }
 
@@ -1491,6 +1495,7 @@ enum AgentKind: String, CaseIterable, Identifiable {
         case .amp: "Amp"
         case .opencode: "OpenCode"
         case .devin: "Devin"
+        case .hermes: "Hermes"
         case .agy: "Antigravity"
         case .grok: "Grok"
         }
@@ -1505,6 +1510,7 @@ enum AgentKind: String, CaseIterable, Identifiable {
         case .amp: "AgentAmp"
         case .opencode: "AgentOpenCode"
         case .devin: "AgentDevin"
+        case .hermes: "AgentHermes"
         case .agy: "AgentAgy"
         case .grok: "AgentGrok"
         }

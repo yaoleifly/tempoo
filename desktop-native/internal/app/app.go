@@ -89,6 +89,7 @@ type App struct {
 	picFrame   atomic.Uint64               // monotonic UI frame counter for image-cache pinning (mem_cache.go)
 	sf         sfState                     // which chats a frame drew, for streamed deltas (sf_frames.go)
 	hds        hdsState                    // herdr side (hds_state.go)
+	sideHd     string                      // the herdr dock's owner while a side chat is drawn in it (ux34DockTab)
 	bd         bdHosts                     // boards, per computer (bd_api.go)
 	rc         rcState                     // the Alma side on another computer (rc_host.go)
 	nw         nwState                     // another window, on a chat of its own (nw_window.go)
@@ -123,6 +124,7 @@ type App struct {
 	genSnapSeen  bool
 	titleShown   string                   // the window's title as last set (ux22_title.go)
 	awakeRelease func()                   // the hold on idle sleep while replies run (ux22_awake.go)
+	awakeAgents  ux22Agents               // the agents at work in this computer's herdr, for that hold
 	ux1Stops     map[string]*ux1StopState // a Stop in flight per thread (ux1_stop.go)
 	ux1TurnEnd   map[string]time.Time     // natural turn-end coyote guard per thread (ux1_stop.go)
 	ux1TypedAt   time.Time                // the composer's last edit (ux1_keys.go)
@@ -325,10 +327,7 @@ func (a *App) Close() {
 		a.cancel()
 	}
 	a.gb1StopTimer()
-	if a.awakeRelease != nil {
-		a.awakeRelease()
-		a.awakeRelease = nil
-	}
+	a.ux22AwakeClose()
 	for id := range a.rc.kids {
 		a.rc.kids[id].Close()
 	}
@@ -1099,7 +1098,7 @@ func hiddenFromThreadList(t api.Thread) bool {
 		return false
 	}
 	m := sbThreadMeta(&t)
-	if m.hasTeamChannel || m.hasBotLane || m.isCronTruthy {
+	if m.hasTeamChannel || m.hasBotLane || m.hasAgentSide || m.isCronTruthy {
 		return true
 	}
 	// A herdr follow-up posts its result back to the main conversation, so
@@ -1109,14 +1108,15 @@ func hiddenFromThreadList(t api.Thread) bool {
 
 // neverListed is the threads that must not be in a.threads at all, which
 // the sidebar, Recent Threads, Background, Unread and Restore all read: a
-// team channel, and the hidden thread a bot room's member thinks in
-// (metadata.botLane, "Room lane · …"; postmortem 450).
+// team channel, the hidden thread a bot room's member thinks in
+// (metadata.botLane, "Room lane · …"; postmortem 450), and a side chat about
+// a coding agent's session (metadata.sideChat, ux34_side_agent.go).
 func neverListed(t api.Thread) bool {
 	if len(t.Metadata) == 0 {
 		return false
 	}
 	m := sbThreadMeta(&t)
-	return m.hasTeamChannel || m.hasBotLane
+	return m.hasTeamChannel || m.hasBotLane || m.hasAgentSide
 }
 
 func isTeamChannel(t api.Thread) bool {

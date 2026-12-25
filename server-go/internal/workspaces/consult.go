@@ -28,7 +28,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -41,6 +40,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/refs"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
@@ -1103,7 +1103,7 @@ func (s *Service) maybeCompact(ctx context.Context, t *transcript, m provider.La
 	return &transcript{messages: t.messages, summary: sum}, nil
 }
 
-var draftObject = regexp.MustCompile(`\{[\s\S]*\}`)
+var draftObject = lazyre.New(`\{[\s\S]*\}`)
 
 // POST /api/workspaces/:id/project-card/draft
 func (s *Service) draftCard(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {

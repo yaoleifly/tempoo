@@ -6,7 +6,6 @@ package app
 
 import (
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -202,10 +202,10 @@ func (a *App) tkQuoteEvaluate(sel ui.TextSelection, kind, path, content string) 
 }
 
 var (
-	tkMdLead  = regexp.MustCompile(`^\s{0,3}(?:#{1,6}\s+|>\s?|(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)`)
-	tkMdLink  = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`)
-	tkMdMarks = regexp.MustCompile("[*_`~]")
-	tkSpaces  = regexp.MustCompile(`\s+`)
+	tkMdLead  = lazyre.New(`^\s{0,3}(?:#{1,6}\s+|>\s?|(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)`)
+	tkMdLink  = lazyre.New(`!?\[([^\]]*)\]\([^)]*\)`)
+	tkMdMarks = lazyre.New("[*_`~]")
+	tkSpaces  = lazyre.New(`\s+`)
 )
 
 // tkPlainMarkdownLine is plainMarkdownLine.

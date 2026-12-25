@@ -2,12 +2,12 @@ package raftbridge
 
 import (
 	"math"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // message is the part of the SDK's RaftMessage (projectRaftMessage) the
@@ -111,9 +111,9 @@ func formatTarget(o *jsonx.Object) string {
 }
 
 var (
-	reDMTarget     = regexp.MustCompile(`^dm:@([^:\s]+)(?::([^:\s]+))?$`)
-	reLoungeTarget = regexp.MustCompile(`(?i)^lounge:@([^:\s]+)(?::([^:\s]+))?$`)
-	reChanTarget   = regexp.MustCompile(`^#([^:\s]+)(?::([^:\s]+))?$`)
+	reDMTarget     = lazyre.New(`^dm:@([^:\s]+)(?::([^:\s]+))?$`)
+	reLoungeTarget = lazyre.New(`(?i)^lounge:@([^:\s]+)(?::([^:\s]+))?$`)
+	reChanTarget   = lazyre.New(`^#([^:\s]+)(?::([^:\s]+))?$`)
 )
 
 // identityFromTarget is the SDK's identityFromTarget (a held message
@@ -248,7 +248,7 @@ func userText(ms []*message) string {
 	return strings.Join(lines, "\n\n")
 }
 
-var reSpaces = regexp.MustCompile(`\s+`)
+var reSpaces = lazyre.New(`\s+`)
 
 // answerText is raftAnswerText: the text parts, else (or besides) an
 // AttemptCompletion result the text does not already hold.

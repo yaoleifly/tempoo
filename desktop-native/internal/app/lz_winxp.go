@@ -3,11 +3,11 @@ package app
 import (
 	"image"
 	"image/color"
-	"regexp"
 	"strconv"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // lzXPTiles are lzXPTileSrc drawn as Chrome draws them at 2x, and their
@@ -28,8 +28,8 @@ var lzXPTiles = sync.OnceValue(func() map[[3]string]*ui.Bitmap {
 })
 
 var (
-	lzXPPathRe = regexp.MustCompile(`<path stroke='(#[0-9a-fA-F]+)' d='([^']*)'`)
-	lzXPCmdRe  = regexp.MustCompile(`([MmHh])\s*(-?\d+)(?:\s+(-?\d+))?`)
+	lzXPPathRe = lazyre.New(`<path stroke='(#[0-9a-fA-F]+)' d='([^']*)'`)
+	lzXPCmdRe  = lazyre.New(`([MmHh])\s*(-?\d+)(?:\s+(-?\d+))?`)
 )
 
 // lzXPGrid paints an XP.css tile's strokes (M, m and h only) into its

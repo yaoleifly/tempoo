@@ -12,10 +12,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // ReleasesURL lists the published releases with their notes: the GitHub
@@ -180,20 +181,20 @@ func decodeReleasesAtom(r io.Reader) ([]release, error) {
 }
 
 var (
-	atomDetails = regexp.MustCompile(`(?i)<details[^>]*>`)
-	atomSummary = regexp.MustCompile(`(?is)<summary[^>]*>(.*?)</summary>`)
-	atomDetEnd  = regexp.MustCompile(`(?i)</details\s*>`)
-	atomHeading = regexp.MustCompile(`(?is)<h([1-6])[^>]*>(.*?)</h[1-6]>`)
-	atomItem    = regexp.MustCompile(`(?is)<li[^>]*>(.*?)</li>`)
-	atomStrong  = regexp.MustCompile(`(?is)<(?:strong|b)>(.*?)</(?:strong|b)>`)
-	atomCode    = regexp.MustCompile(`(?is)<code>(.*?)</code>`)
-	atomBreak   = regexp.MustCompile(`(?i)<br\s*/?>|</p>`)
-	atomTag     = regexp.MustCompile(`(?s)<[^>]*>`)
-	atomBlank   = regexp.MustCompile(`\n{3,}`)
-	atomTable   = regexp.MustCompile(`(?is)<table[^>]*>(.*?)</table\s*>`)
-	atomRow     = regexp.MustCompile(`(?is)<tr[^>]*>(.*?)</tr\s*>`)
-	atomCell    = regexp.MustCompile(`(?is)<t[hd][^>]*>(.*?)</t[hd]\s*>`)
-	atomSpace   = regexp.MustCompile(`\s+`)
+	atomDetails = lazyre.New(`(?i)<details[^>]*>`)
+	atomSummary = lazyre.New(`(?is)<summary[^>]*>(.*?)</summary>`)
+	atomDetEnd  = lazyre.New(`(?i)</details\s*>`)
+	atomHeading = lazyre.New(`(?is)<h([1-6])[^>]*>(.*?)</h[1-6]>`)
+	atomItem    = lazyre.New(`(?is)<li[^>]*>(.*?)</li>`)
+	atomStrong  = lazyre.New(`(?is)<(?:strong|b)>(.*?)</(?:strong|b)>`)
+	atomCode    = lazyre.New(`(?is)<code>(.*?)</code>`)
+	atomBreak   = lazyre.New(`(?i)<br\s*/?>|</p>`)
+	atomTag     = lazyre.New(`(?s)<[^>]*>`)
+	atomBlank   = lazyre.New(`\n{3,}`)
+	atomTable   = lazyre.New(`(?is)<table[^>]*>(.*?)</table\s*>`)
+	atomRow     = lazyre.New(`(?is)<tr[^>]*>(.*?)</tr\s*>`)
+	atomCell    = lazyre.New(`(?is)<t[hd][^>]*>(.*?)</t[hd]\s*>`)
+	atomSpace   = lazyre.New(`\s+`)
 )
 
 // atomTableMarkdown turns a <table> back into a pipe table, its first row
@@ -361,9 +362,9 @@ func mergeNotes(rels []release, from, to, lang string) string {
 // Atom feed keeps <details> and <summary> but not their attributes, so the
 // summary names the language (lang is only a hint). Releases from before
 // carry English alone.
-var notesSection = regexp.MustCompile(`(?is)<details([^>]*)>\s*<summary[^>]*>(.*?)</summary>(.*?)</details\s*>`)
+var notesSection = lazyre.New(`(?is)<details([^>]*)>\s*<summary[^>]*>(.*?)</summary>(.*?)</details\s*>`)
 
-var notesLangAttr = regexp.MustCompile(`(?i)\blang\s*=\s*["']?([a-z]{2})`)
+var notesLangAttr = lazyre.New(`(?i)\blang\s*=\s*["']?([a-z]{2})`)
 
 // notesSectionLang names the translation a section holds: "zh", "ja", or
 // "" for a <details> that is part of the notes themselves.

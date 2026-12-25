@@ -8,9 +8,10 @@ package livetr
 // for, and so never shows as being translated while the others are.
 
 import (
-	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // Lang is a block's language: "zh" is Chinese with nothing that tells
@@ -29,10 +30,10 @@ const (
 
 // jsRe compiles a JavaScript pattern: \s and \S as JavaScript has them (the
 // patterns here use them outside brackets only).
-func jsRe(p string) *regexp.Regexp {
+func jsRe(p string) *lazyre.Regexp {
 	p = strings.ReplaceAll(p, `\s`, jsSpace)
 	p = strings.ReplaceAll(p, `\S`, jsNonSpace)
-	return regexp.MustCompile(p)
+	return lazyre.New(p)
 }
 
 // zhPairs: Simplified / Traditional pairs of common characters that differ.
@@ -70,9 +71,9 @@ var (
 	sentenceEndRe   = jsRe(`[.!?](?:\s|$)|[。！？]`)
 	errorLineRe     = jsRe(`^(?:[A-Z]\w*(?:Error|Exception)|Error|panic|fatal|FATAL|ERROR|WARN(?:ING)?|Traceback|E\d{3,}|npm ERR!)(?::|\s\(|\s*$)`)
 	itemMarkRe      = jsRe(`^\s*(?:[-*+]|\d+[.)])\s+`)
-	latinWordsRe    = regexp.MustCompile(`\p{Latin}{2,}|\bi\b|\ba\b`)
-	germanLettersRe = regexp.MustCompile(`(?i)[äöüß]`)
-	proseStrips     = []*regexp.Regexp{
+	latinWordsRe    = lazyre.New(`\p{Latin}{2,}|\bi\b|\ba\b`)
+	germanLettersRe = lazyre.New(`(?i)[äöüß]`)
+	proseStrips     = []*lazyre.Regexp{
 		jsRe("(?s)```.*?(?:```|$)"),
 		jsRe("`[^`\n]*`?"),
 		jsRe(`<[^>\n]+>`),

@@ -7,7 +7,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -197,7 +197,7 @@ func query(q url.Values, key string) (string, bool) {
 	return v[0], true
 }
 
-var qsIndexRE = regexp.MustCompile(`^\[(\d{0,2})\]$`)
+var qsIndexRE = lazyre.New(`^\[(\d{0,2})\]$`)
 
 // numberQuery is Number(req.query[key]): qs turns key[]= and key[N]= into
 // an array (Number of a one-element array is its element), key[x]= into an

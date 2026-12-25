@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"io"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 
 	"github.com/yetone/alma/server-go/ai/providerutils"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // CacheControlFallback is electron/cacheControlFallback.ts's
@@ -76,7 +76,7 @@ func CacheControlFallback(next providerutils.FetchFunc) providerutils.FetchFunc 
 	}
 }
 
-var cacheControlRe = regexp.MustCompile(`(?i)cache_control`)
+var cacheControlRe = lazyre.New(`(?i)cache_control`)
 
 var cacheControlField = []byte("cache_control")
 

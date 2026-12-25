@@ -18,7 +18,6 @@ import (
 	"math"
 	"net/http"
 	"os"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -27,6 +26,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/activity/activityhint"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const (
@@ -136,12 +136,12 @@ func extractUserInput(lastUser json.RawMessage) (string, error) {
 const jsSpaceClass = `\t\n\x0B\f\r \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}`
 
 // greetingPatterns is GREETING_PATTERNS.
-var greetingPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)^(hi+|hello+|hey+|yo+|sup|hola|halo|howdy|aloha)[` + jsSpaceClass + `!.,~?]*$`),
-	regexp.MustCompile(`(?i)^(good[` + jsSpaceClass + `]+(morning|afternoon|evening|night)|morning|afternoon|evening)[` + jsSpaceClass + `!.,~?]*$`),
-	regexp.MustCompile(`(?i)^(你好|您好|嗨|哈喽|哈罗|早|早啊|早安|早上好|中午好|下午好|晚上好|晚安|喂|喵|在吗|在不|hi呀|hi啊)[` + jsSpaceClass + `!?。，~]*$`),
-	regexp.MustCompile(`(?i)^(おはよう|こんにちは|こんばんは|やあ|もしもし|ハロー)[` + jsSpaceClass + `!?。、~]*$`),
-	regexp.MustCompile(`(?i)^(안녕|안녕하세요)[` + jsSpaceClass + `!?~]*$`),
+var greetingPatterns = []*lazyre.Regexp{
+	lazyre.New(`(?i)^(hi+|hello+|hey+|yo+|sup|hola|halo|howdy|aloha)[` + jsSpaceClass + `!.,~?]*$`),
+	lazyre.New(`(?i)^(good[` + jsSpaceClass + `]+(morning|afternoon|evening|night)|morning|afternoon|evening)[` + jsSpaceClass + `!.,~?]*$`),
+	lazyre.New(`(?i)^(你好|您好|嗨|哈喽|哈罗|早|早啊|早安|早上好|中午好|下午好|晚上好|晚安|喂|喵|在吗|在不|hi呀|hi啊)[` + jsSpaceClass + `!?。，~]*$`),
+	lazyre.New(`(?i)^(おはよう|こんにちは|こんばんは|やあ|もしもし|ハロー)[` + jsSpaceClass + `!?。、~]*$`),
+	lazyre.New(`(?i)^(안녕|안녕하세요)[` + jsSpaceClass + `!?~]*$`),
 }
 
 // looksLikeGreeting is server.ts looksLikeGreeting. ok is false for text

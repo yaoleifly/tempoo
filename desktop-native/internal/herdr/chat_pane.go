@@ -6,9 +6,10 @@ package herdr
 // replace it with that type.
 
 import (
-	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // ChatPane is one pane as the chat sees it.
@@ -119,6 +120,8 @@ func (p ChatPane) AgentName() string {
 		return "Grok"
 	case "devin":
 		return "Devin"
+	case "hermes":
+		return "Hermes"
 	case "amp":
 		return "Amp"
 	case "gemini":
@@ -153,15 +156,15 @@ func (p ChatPane) ConversationTitle() string {
 }
 
 var (
-	reShowsOnScreen = regexp.MustCompile(`(?i)^/[a-z][\w:.-]*(\s|$)`)
+	reShowsOnScreen = lazyre.New(`(?i)^/[a-z][\w:.-]*(\s|$)`)
 	// pi's commands its chat follows (CommandOpensScreen).
-	rePiSkill      = regexp.MustCompile(`^/skill:\S`)
-	rePiModel      = regexp.MustCompile(`^/model(\s|$)`)
-	reOmpSwitch    = regexp.MustCompile(`^/switch(\s|$)`)
-	rePiThinking   = regexp.MustCompile(`^/thinking(\s|$)`)
-	reOmpEffort    = regexp.MustCompile(`^/effort(\s|$)`)
-	reGrokModel    = regexp.MustCompile(`^/(?:model|effort)(\s|$)`)
-	reLocalCommand = regexp.MustCompile(`(?i)^/([a-z][\w:.-]*)(?:\s|$)`)
+	rePiSkill      = lazyre.New(`^/skill:\S`)
+	rePiModel      = lazyre.New(`^/model(\s|$)`)
+	reOmpSwitch    = lazyre.New(`^/switch(\s|$)`)
+	rePiThinking   = lazyre.New(`^/thinking(\s|$)`)
+	reOmpEffort    = lazyre.New(`^/effort(\s|$)`)
+	reGrokModel    = lazyre.New(`^/(?:model|effort)(\s|$)`)
+	reLocalCommand = lazyre.New(`(?i)^/([a-z][\w:.-]*)(?:\s|$)`)
 	// /new and /reset are Claude Code's names for /clear, which the new
 	// session's transcript records as /clear.
 	claudeRecorded = map[string]bool{"compact": true, "clear": true, "new": true, "reset": true, "init": true, "review": true, "security-review": true, "pr-comments": true, "exit": true, "quit": true}
@@ -232,7 +235,7 @@ func ChatShortCwd(cwd string) string {
 	return cwd
 }
 
-var reHomeCwd = regexp.MustCompile(`^/(?:Users|home)/[^/]+(/.*)?$`)
+var reHomeCwd = lazyre.New(`^/(?:Users|home)/[^/]+(/.*)?$`)
 
 // ChatPaneOf is p as the chat sees it, with its tab and workspace looked up
 // in snap.

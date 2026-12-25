@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // G39: the Telegram bot in Go. With EnvBot set (server/telegram.go puts it
@@ -494,7 +495,7 @@ func (b *Bot) external(m ExternalMsg) {
 	}
 }
 
-var logSenderRe = regexp.MustCompile(`\[([^\]]+)\]:`)
+var logSenderRe = lazyre.New(`\[([^\]]+)\]:`)
 
 // initGroupMetaFromLogs is TelegramBot.initGroupMetaFromLogs: each group
 // with logs under groups/ gets its members (the log's senders), its last

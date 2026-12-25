@@ -7,13 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 	"unicode"
 
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 )
@@ -368,7 +368,7 @@ func analyzerPrompt(db *sql.DB, sess asession) (string, error) {
 	return b.String(), nil
 }
 
-var tokenSplit = regexp.MustCompile(`[^a-z0-9\x{4e00}-\x{9fff}]+`)
+var tokenSplit = lazyre.New(`[^a-z0-9\x{4e00}-\x{9fff}]+`)
 
 // tokenize is s.toLowerCase().split(/[^a-z0-9一-鿿]+/).filter(Boolean).
 // Only a-z, 0-9 and CJK survive the split, so the case mappings where JS
@@ -543,7 +543,7 @@ type parsedAnalysis struct {
 	candidates                       []candidate
 }
 
-var fenceAll = regexp.MustCompile("(?i)```(?:json)?")
+var fenceAll = lazyre.New("(?i)```(?:json)?")
 
 // parseAnalysis is parseAnalysis(text); parsed is false for its null. An
 // error defers: JSON.parse would take text jsonx does not.
@@ -617,7 +617,7 @@ func sanitizeStrings(v any, maxItems, maxChars int) []any {
 	return out
 }
 
-var httpPrefix = regexp.MustCompile(`^https?://`)
+var httpPrefix = lazyre.New(`^https?://`)
 
 func sanitizeRefs(v any, maxItems int) []any {
 	arr, _ := v.([]any)

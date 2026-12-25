@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"regexp"
 	"strconv"
 	"unicode/utf16"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/ai/providerutils"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 )
 
@@ -207,7 +207,7 @@ func withBody(req *http.Request, body []byte) *http.Request {
 	return req
 }
 
-var rawStreamOptionsRe = regexp.MustCompile(`(?i)stream_options|include_usage`)
+var rawStreamOptionsRe = lazyre.New(`(?i)stream_options|include_usage`)
 
 // rawStreamUsageFallback is wrapFetchWithStreamUsageFallback: a 4xx answer
 // to a body carrying stream_options whose text names it is retried once

@@ -5,7 +5,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // G20b: FeishuBridge.buildTurnInput (feishu-bridge.ts) here: the quoted
@@ -28,12 +28,12 @@ const EnvNodeInput = "ALMA_NODE_FS_INPUT"
 const jsSpace = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
 
 var (
-	fmRe       = regexp.MustCompile(`^---\n((?s:.)*?)\n---`)
-	fmNameRe   = regexp.MustCompile("name:[" + jsSpace + "]*([^\n\r  ]+)")
-	fmFeishuRe = regexp.MustCompile("feishu_id:[" + jsSpace + `]*"?([^"` + jsSpace + `]+)"?`)
-	fmQuoteRe  = regexp.MustCompile(`^["']|["']$`)
-	fromRe     = regexp.MustCompile(`\[From:[` + jsSpace + `]*([^(@\]]+)`)
-	fromAnyRe  = regexp.MustCompile(`\[From: ([^\]]+)]`)
+	fmRe       = lazyre.New(`^---\n((?s:.)*?)\n---`)
+	fmNameRe   = lazyre.New("name:[" + jsSpace + "]*([^\n\r  ]+)")
+	fmFeishuRe = lazyre.New("feishu_id:[" + jsSpace + `]*"?([^"` + jsSpace + `]+)"?`)
+	fmQuoteRe  = lazyre.New(`^["']|["']$`)
+	fromRe     = lazyre.New(`\[From:[` + jsSpace + `]*([^(@\]]+)`)
+	fromAnyRe  = lazyre.New(`\[From: ([^\]]+)]`)
 )
 
 // ownerInfo is FeishuBridge.getOwnerInfo: USER.md's front matter.

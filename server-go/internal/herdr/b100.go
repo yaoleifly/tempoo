@@ -18,7 +18,6 @@ import (
 	"log"
 	"net/http"
 	"os/exec"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -27,6 +26,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/router"
 )
@@ -131,7 +131,7 @@ const (
 	maxOpenURLLen = 8192
 )
 
-var urlScheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.\-]*:`)
+var urlScheme = lazyre.New(`^[A-Za-z][A-Za-z0-9+.\-]*:`)
 
 // openableURL is openableUrl: the normalized http(s) URL (ok), or bad for
 // what Node refuses with a 400; neither leaves the call to Node (a URL
@@ -174,8 +174,8 @@ type windowRow struct {
 	focused  bool
 }
 
-var ownBundle = regexp.MustCompile(`(?i)^com\.yetone\.alma`)
-var ownApp = regexp.MustCompile(`(?i)^alma$`)
+var ownBundle = lazyre.New(`(?i)^com\.yetone\.alma`)
+var ownApp = lazyre.New(`(?i)^alma$`)
 
 func (w windowRow) own() bool {
 	if w.bundleID != "" {

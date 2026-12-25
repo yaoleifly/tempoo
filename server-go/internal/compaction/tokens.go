@@ -5,11 +5,11 @@ package compaction
 // gate, compact decide, UI compaction), compaction/toolclear, and acpsession.
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const (
@@ -37,9 +37,9 @@ var BinaryValueKeys = map[string]bool{
 }
 
 var (
-	dataURLBase64Re       = regexp.MustCompile(`(?i)data:([a-zA-Z0-9.+_-]+/[a-zA-Z0-9.+_-]+)(?:;[a-zA-Z0-9.+=_-]+)*;base64,([A-Za-z0-9+/=\-_]+)`)
-	jsonBinaryFieldRe     = regexp.MustCompile(`"(image_base64|audio_base64|file_base64|blob|binary|data|b64_json|thumbBase64|image|screenshot)"[ \t\r\n]*:[ \t\r\n]*"([A-Za-z0-9+/=\-_]+)"`)
-	jsonImageCacheFieldRe = regexp.MustCompile(`"image_cache_file"[ \t\r\n]*:[ \t\r\n]*"([^"]+)"`)
+	dataURLBase64Re       = lazyre.New(`(?i)data:([a-zA-Z0-9.+_-]+/[a-zA-Z0-9.+_-]+)(?:;[a-zA-Z0-9.+=_-]+)*;base64,([A-Za-z0-9+/=\-_]+)`)
+	jsonBinaryFieldRe     = lazyre.New(`"(image_base64|audio_base64|file_base64|blob|binary|data|b64_json|thumbBase64|image|screenshot)"[ \t\r\n]*:[ \t\r\n]*"([A-Za-z0-9+/=\-_]+)"`)
+	jsonImageCacheFieldRe = lazyre.New(`"image_cache_file"[ \t\r\n]*:[ \t\r\n]*"([^"]+)"`)
 )
 
 // IsImageDataURLPrefix reports whether s starts with "data:image/" (ASCII case-insensitive).

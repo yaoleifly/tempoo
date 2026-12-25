@@ -46,7 +46,7 @@ struct AgentLaunchModel: Identifiable, Hashable, Sendable {
 /// arguments that pick them (`{model}` and `{effort}` stand for the picks,
 /// e.g. Codex's `["-c", "model_reasoning_effort={effort}"]`). A host that
 /// says nothing of `launch` (an older Alma, or an agent with no flag for
-/// it: OpenCode, Amp, Devin) leaves both templates empty, and a new chat
+/// it: OpenCode, Amp, Devin, Hermes) leaves both templates empty, and a new chat
 /// offers no pickers (desktop: herdr.AgentLaunch).
 struct AgentLaunch: Equatable, Sendable {
     var models: [AgentLaunchModel] = []
@@ -175,6 +175,8 @@ struct AgentLaunch: Equatable, Sendable {
             return hasMode ? cleaned : cleaned + ["--permission-mode", "dangerous"]
         case .amp:
             return cleaned.contains("--dangerously-allow-all") ? cleaned : cleaned + ["--dangerously-allow-all"]
+        case .hermes:
+            return cleaned.contains("--yolo") ? cleaned : cleaned + ["--yolo"]
         }
     }
 
@@ -187,6 +189,38 @@ struct AgentLaunch: Equatable, Sendable {
     /// The listed model `id` names, its case aside.
     func listed(_ id: String) -> AgentLaunchModel? {
         model(id) ?? models.first { $0.id.caseInsensitiveCompare(id) == .orderedSame }
+    }
+
+    /// The Claude version a model's id or a list's name says
+    /// ("claude-sonnet-5-6", "Sonnet 5.6"), its 1M context aside; nil when
+    /// it says none ("Sonnet", "Sonnet · glm-4.6").
+    static func claudeVersion(_ s: String) -> String? {
+        let low = s.trimmingCharacters(in: .whitespaces).lowercased()
+        if let m = low.firstMatch(of: /claude-([a-z]+)-(\d+)(?:-(\d{1,2})(?!\d))?/) {
+            return "\(m.output.1) \(m.output.2)" + (m.output.3.map { ".\($0)" } ?? "")
+        }
+        guard let m = low.wholeMatch(of: /([a-z]+ \d+(?:\.\d+)?)(?: \(1m.*\))?/) else { return nil }
+        return String(m.output.1)
+    }
+
+    private static func oneM(_ s: String) -> Bool {
+        let low = s.lowercased()
+        return low.hasSuffix("[1m]") || low.contains("(1m")
+    }
+
+    /// The listed model that is `model`'s version by the name the host gives
+    /// it: the alias `sonnet` for claude-sonnet-5-6 where it is listed as
+    /// "Sonnet 5.6" (X: @liukaybee).
+    func listedVersion(_ model: String) -> AgentLaunchModel? {
+        guard let v = Self.claudeVersion(model) else { return nil }
+        return models.first { Self.claudeVersion($0.name) == v && Self.oneM($0.id) == Self.oneM(model) }
+    }
+
+    /// The host names `row` by another version than `model`'s: "Sonnet 5.6"
+    /// isn't what a session on Sonnet 5.5 is on.
+    static func runsOther(_ row: AgentLaunchModel, than model: String) -> Bool {
+        guard let a = claudeVersion(row.name), let b = claudeVersion(model) else { return false }
+        return a != b
     }
 
     /// A model as the pickers name it: the label the host lists it under,
@@ -605,6 +639,7 @@ struct AgentPickerState: Equatable {
         let builtIn = base.models.contains { m in AgentLaunch.claude.models.contains { $0.id == m.id } }
         for c in s.configured where builtIn && !targets.contains(c.lowercased()) && AgentLaunch.validModel(c) && seen.insert(c.lowercased()).inserted {
             let name = HerdrAgentSettings.displayName(c)
+            if name != c, base.listedVersion(c) != nil { continue } // the alias the host names by this version
             models.append(AgentLaunchModel(id: c, label: name == c ? nil : name))
         }
         var l = base
@@ -857,9 +892,10 @@ struct AgentPickerState: Equatable {
         return String(id[..<dash])
     }
 
-    /// The listed model `model` is: itself, the alias pointed at it, or
-    /// the alias of its family ("claude-opus-5-5", "Opus 5.5") where that
-    /// alias still runs Claude's own.
+    /// The listed model `model` is: itself, the alias pointed at it, the
+    /// one the host names by its version, or the alias of its family
+    /// ("claude-opus-5-5", "Opus 5.5") where that alias still runs Claude's
+    /// own and isn't named by another version.
     static func match(_ model: String, in l: AgentLaunch, aliases: [String: String]) -> String? {
         let m = model.trimmingCharacters(in: .whitespaces)
         let low = m.lowercased()
@@ -867,10 +903,11 @@ struct AgentPickerState: Equatable {
         if let hit = l.listed(m) { return hit.id }
         let families = HerdrAgentSettings.models.map(\.alias)
         if let alias = families.first(where: { aliases[$0]?.lowercased() == low }), let hit = l.listed(alias) { return hit.id }
+        if let hit = l.listedVersion(m) { return hit.id }
         let oneM = low.hasSuffix("[1m]")
         for a in families where aliases[a] == nil && low.contains(a) {
-            if oneM, let hit = l.listed(a + "[1m]") { return hit.id }
-            if let hit = l.listed(a) { return hit.id }
+            if oneM, let hit = l.listed(a + "[1m]"), !AgentLaunch.runsOther(hit, than: m) { return hit.id }
+            if let hit = l.listed(a), !AgentLaunch.runsOther(hit, than: m) { return hit.id }
         }
         return nil
     }

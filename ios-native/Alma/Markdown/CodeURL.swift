@@ -119,18 +119,27 @@ enum CodeURL {
 
     // MARK: Output
 
-    /// A command's output with its addresses links, in the output's own
-    /// colour, a faint underline the only sign: a tap opens them.
+    /// A command's output with its addresses links; `dress` gives them
+    /// their look.
+    static func linked(_ text: String) -> NSAttributedString {
+        let out = NSMutableAttributedString(string: text)
+        for w in words(in: text) { out.addAttribute(.link, value: w.url, range: NSRange(w.range, in: text)) }
+        return out
+    }
+
     static func linked(_ text: String, color: Color) -> AttributedString {
-        var a = AttributedString(text)
-        for w in words(in: text) {
-            guard let lo = AttributedString.Index(w.range.lowerBound, within: a),
-                  let hi = AttributedString.Index(w.range.upperBound, within: a) else { continue }
-            a[lo..<hi].link = w.url
-            a[lo..<hi].foregroundColor = color
-            a[lo..<hi].underlineStyle = Text.LineStyle(pattern: .solid, color: color.opacity(0.45))
+        var out = AttributedString(linked(text))
+        dress(&out, color: color)
+        return out
+    }
+
+    /// The links in the output's own colour, a faint underline the only
+    /// sign: a tap opens them.
+    static func dress(_ text: inout AttributedString, color: Color) {
+        for range in text.runs.filter({ $0.link != nil }).map(\.range) {
+            text[range].foregroundColor = color
+            text[range].underlineStyle = Text.LineStyle(pattern: .solid, color: color.opacity(0.45))
         }
-        return a
     }
 }
 

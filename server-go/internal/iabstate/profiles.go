@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/store"
 )
 
@@ -77,7 +77,7 @@ func cookieDB(profile string) bool {
 	return exists(jsJoin(profile, "Network", "Cookies")) || exists(jsJoin(profile, "Cookies"))
 }
 
-var profileDir = regexp.MustCompile(`^Profile \d+$`)
+var profileDir = lazyre.New(`^Profile \d+$`)
 
 // infoCache is raw?.profile?.info_cache ?? {}: its keys (Object.keys) and
 // the value under each.

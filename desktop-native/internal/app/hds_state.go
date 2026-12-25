@@ -344,6 +344,7 @@ func (a *App) hdsConnect(base string) {
 		a.hds.notifier = herdr.StartNotifier(reg,
 			func(al herdr.Alert) { a.update(func() { a.hdsAlert(al) }) },
 			func(n int) { a.update(func() { a.hdsBadge(n) }) })
+		a.ux22WatchAgents(reg.Store(herdr.LocalHostID))
 		a.updRestoreArm()
 		a.updRestoreStep()
 	})

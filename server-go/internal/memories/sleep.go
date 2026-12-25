@@ -38,6 +38,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/cron"
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/embeddings"
+	"github.com/yetone/alma/server-go/internal/gctune"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
@@ -972,6 +973,7 @@ func findSimilarPairs(rows []embRow, low float64, isAborted func() bool) ([]simP
 		units[i] = uv
 	}
 	pruneLow := low - 1e-5
+	defer gctune.Wide()()
 	workers := runtime.GOMAXPROCS(0)
 	if workers > 8 {
 		workers = 8

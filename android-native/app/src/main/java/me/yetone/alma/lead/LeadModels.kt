@@ -216,7 +216,7 @@ object Lead {
     }
 
     /** Agents a conversation can be handed to, in the contract's order. */
-    val agents = listOf("alma", "claude", "codex", "pi", "omp", "amp", "opencode", "devin", "agy", "grok")
+    val agents = listOf("alma", "claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok")
 
     /** Coding agents take a folder; Alma takes the source's project. */
     fun takesFolder(agent: String) = agent != "alma"
@@ -399,6 +399,7 @@ object LeadL {
         "amp" -> "Amp"
         "opencode" -> "OpenCode"
         "devin" -> "Devin"
+        "hermes" -> "Hermes"
         "agy" -> "Antigravity"
         "grok" -> "Grok Build"
         else -> id

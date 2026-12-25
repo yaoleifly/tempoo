@@ -15,20 +15,20 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 )
 
 var (
-	acpExeSuffix = regexp.MustCompile(`(?i)\.(cmd|exe|ps1)$`)
-	acpScope     = regexp.MustCompile(`^@[^/]+/`)
-	acpVersion   = regexp.MustCompile(`@[^@]*$`)
+	acpExeSuffix = lazyre.New(`(?i)\.(cmd|exe|ps1)$`)
+	acpScope     = lazyre.New(`^@[^/]+/`)
+	acpVersion   = lazyre.New(`@[^@]*$`)
 )
 
 // acpBase is default-agent.ts's base(): the command's last path part,

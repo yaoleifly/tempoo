@@ -7,7 +7,6 @@ package app
 
 import (
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -269,7 +269,7 @@ func hdcSentCalls(t *herdr.ToolCall) []hdcSent {
 }
 
 // hdcSentLine is the line `alma send` prints in a herdr pane (bin/alma).
-var hdcSentLine = regexp.MustCompile(`(?m)^✅ Sent (.+) to the user: (their Alma chat draws it as a live widget|it shows in their Alma chat as a file they can open)\.\s*$`)
+var hdcSentLine = lazyre.New(`(?m)^✅ Sent (.+) to the user: (their Alma chat draws it as a live widget|it shows in their Alma chat as a file they can open)\.\s*$`)
 
 // hdcSentOutput is what a call's output says `alma send` sent.
 func hdcSentOutput(out string) []hdcSent {

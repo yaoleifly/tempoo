@@ -70,4 +70,28 @@ class ModelNameTest {
         val both = ModelRowText.sharedNames(listOf(c, d))
         assertEquals(ModelRowText("DeepSeek", "Router · x/ds"), ModelRowText.of(c, both))
     }
+
+    // Discord (jjb): every row of a Fireworks provider read
+    // "accounts/fireworks/routers/deep…", so its models could not be told apart.
+    @Test fun aResourcePathIsDropped() {
+        for ((name, id, want) in listOf(
+            Triple("", "accounts/fireworks/models/deepseek-v4p1-flash-1017", "deepseek-v4p1-flash-1017"),
+            Triple("", "accounts/fireworks/routers/deepseek-v4p1-flash-1017", "deepseek-v4p1-flash-1017 · router"),
+            Triple("accounts/fireworks/models/kimi-k3", "accounts/fireworks/models/kimi-k3", "kimi-k3"),
+            Triple("accounts/fireworks/models/kimi-k3 · Fireworks", "fireworks/kimi-k3", "kimi-k3 · Fireworks"),
+            Triple(" · Fireworks", "accounts/fireworks/models/kimi-k3", "kimi-k3 · Fireworks"),
+            Triple("Kimi K3", "accounts/fireworks/models/kimi-k3", "Kimi K3"),
+            Triple("", "accounts/me/models/my-tune", "me/my-tune"),
+            Triple("", "accounts/me/models/a/b", "me/a/b"),
+            Triple("", "accounts/fireworks", "accounts/fireworks"),
+            Triple("", "accounts/fireworks/models/", "accounts/fireworks/models/"),
+            Triple("", "accounts/fireworks/users/x", "accounts/fireworks/users/x"),
+            Triple("", "deepseek/deepseek-v4", "deepseek/deepseek-v4"),
+        )) assertEquals(want, modelDisplayName(name, id))
+    }
+
+    @Test fun pickerPutsRouterOnItsOwnLine() {
+        val m = model("accounts/fireworks/routers/deepseek-v4p1", "", "fireworks")
+        assertEquals(ModelRowText("deepseek-v4p1", "router"), ModelRowText.of(m, ModelRowText.sharedNames(listOf(m))))
+    }
 }

@@ -1946,6 +1946,16 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         archivedCount = next.chats.size
     }
 
+    /** The chats of `ids` whose messages hold every word of `query`
+     *  (server-go/internal/herdr/archive_search.go). */
+    suspend fun searchArchive(query: String, ids: List<String>): ArchiveHits = try {
+        ArchiveHits.from(backend.post("/api/herdr/archive/search", JsonValue.of("q" to query, "ids" to ids)))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        ArchiveHits(unread = ArchiveHits.Unread.Failed)
+    }
+
     /** Closes the chat's tab on the computer, kept to open again later. */
     suspend fun archiveChat(pane: HerdrPane) {
         val r = backend.post("/api/herdr/archive", JsonValue.of("pane" to pane.id))

@@ -56,6 +56,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/refs"
 )
 
@@ -81,7 +82,7 @@ func Read(ctx context.Context, db *sql.DB) (*Membership, error) {
 	return &m, nil
 }
 
-var privateHost = regexp.MustCompile(`(?i)^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$|\[?fe80:)`)
+var privateHost = lazyre.New(`(?i)^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$|\[?fe80:)`)
 
 // PrivateHost is client.ts isPrivateHost: the configured proxy is never
 // used for a host on this LAN.

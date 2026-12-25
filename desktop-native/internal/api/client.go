@@ -8,11 +8,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // Client talks to the Alma REST API (electron/server.ts). There is no auth;
@@ -41,7 +42,7 @@ type Error struct {
 
 // loopbackAPI is a URL a server writes for itself: its own /api/ route on
 // localhost, whatever port it runs on.
-var loopbackAPI = regexp.MustCompile(`(?i)^https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(/api/.*)$`)
+var loopbackAPI = lazyre.New(`(?i)^https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(/api/.*)$`)
 
 // Own is the address of u for this client. A remote server names its own
 // files (an uploaded image, a gallery-cache file) as http://localhost:port/api/…,

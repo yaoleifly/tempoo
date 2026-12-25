@@ -8,10 +8,10 @@ package app
 // text parts draw nothing, as groupedParts does with cleanedTextParts.
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 type x1ArtCache struct {
@@ -26,9 +26,9 @@ type x1ArtCache struct {
 var x1ArtCaches = map[*App]map[string]*x1ArtCache{}
 
 var (
-	x1ArtHrBefore = regexp.MustCompile(`\n---\n+(<!--artifact:[a-zA-Z0-9-]+-->)`)
-	x1ArtHrAfter  = regexp.MustCompile(`(<!--artifact:[a-zA-Z0-9-]+-->)\n+---\n`)
-	x1ArtBlank3   = regexp.MustCompile(`\n{3,}`)
+	x1ArtHrBefore = lazyre.New(`\n---\n+(<!--artifact:[a-zA-Z0-9-]+-->)`)
+	x1ArtHrAfter  = lazyre.New(`(<!--artifact:[a-zA-Z0-9-]+-->)\n+---\n`)
+	x1ArtBlank3   = lazyre.New(`\n{3,}`)
 )
 
 // x1ArtWhole parses message m's whole text for text part idx. ok false:

@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -24,6 +23,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/router"
 )
@@ -430,11 +430,11 @@ func lowerExt(e string) (string, bool) {
 }
 
 var (
-	schemeRe    = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.\-]*:`)
-	userinfoRe  = regexp.MustCompile(`^[A-Za-z0-9._~!$&'()*+,;=:\-]*$`)
-	hostRe      = regexp.MustCompile(`^[A-Za-z0-9.\-]+$`)
-	ipv4Re      = regexp.MustCompile(`^(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}$`)
-	numericLast = regexp.MustCompile(`^([0-9]+|0[xX][0-9A-Fa-f]*)$`)
+	schemeRe    = lazyre.New(`^[A-Za-z][A-Za-z0-9+.\-]*:`)
+	userinfoRe  = lazyre.New(`^[A-Za-z0-9._~!$&'()*+,;=:\-]*$`)
+	hostRe      = lazyre.New(`^[A-Za-z0-9.\-]+$`)
+	ipv4Re      = lazyre.New(`^(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}$`)
+	numericLast = lazyre.New(`^([0-9]+|0[xX][0-9A-Fa-f]*)$`)
 )
 
 var specialSchemes = map[string]bool{"http": true, "https": true, "ws": true, "wss": true, "ftp": true, "file": true}
@@ -570,7 +570,7 @@ func extensionFor(u, filename, mediaType string) (string, bool) {
 
 // ---- the copy store --------------------------------------------------------
 
-var dataURLRe = regexp.MustCompile(`(?s)^data:([^;,]+)?(;base64)?,(.*)$`)
+var dataURLRe = lazyre.New(`(?s)^data:([^;,]+)?(;base64)?,(.*)$`)
 
 type storedCopy struct{ path, mediaType string }
 
@@ -599,7 +599,7 @@ func planDataURL(u string) (data []byte, mediaType string, valid, ok bool) {
 	return []byte(d), m[1], true, true
 }
 
-var httpRe = regexp.MustCompile(`(?i)^https?://`)
+var httpRe = lazyre.New(`(?i)^https?://`)
 
 // storeCopy is storeCopy; nil when no copy could be made.
 func (s *Service) storeCopy(ctx context.Context, id, u, ext, mediaType string) *storedCopy {

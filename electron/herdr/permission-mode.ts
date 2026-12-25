@@ -164,6 +164,9 @@ export function hasExplicitPermissionFlag(agent: string, args: readonly string[]
         case 'gemini':
             flags = ['-y', '--yolo', '--approval-mode'];
             break;
+        case 'hermes':
+            flags = ['--yolo'];
+            break;
         default:
             return false;
     }

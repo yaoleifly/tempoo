@@ -8,7 +8,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/ai/anthropic"
@@ -18,6 +17,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/ai/providerutils"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 )
 
@@ -30,8 +30,8 @@ const (
 )
 
 var (
-	openCodeClaudeRE  = regexp.MustCompile(`(?i)^claude-`)
-	trailingSlashesRE = regexp.MustCompile(`/+$`)
+	openCodeClaudeRE  = lazyre.New(`(?i)^claude-`)
+	trailingSlashesRE = lazyre.New(`/+$`)
 )
 
 // openCodeGoBase is resolveOpenCodeGoBaseURL.
@@ -98,7 +98,7 @@ func openCodeGoFetch(fetch providerutils.FetchFunc, sessionID string) providerut
 	}
 }
 
-var thinkingBudgetUnsupportedRE = regexp.MustCompile(`(?i)thinking budget is not supported`)
+var thinkingBudgetUnsupportedRE = lazyre.New(`(?i)thinking budget is not supported`)
 
 // thinkingLevelForBudget is reasoning-provider-options.ts's.
 func thinkingLevelForBudget(budget float64) string {

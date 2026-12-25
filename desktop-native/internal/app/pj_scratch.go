@@ -3,7 +3,6 @@ package app
 import (
 	"encoding/json"
 	"math"
-	"regexp"
 	"strings"
 	"time"
 
@@ -11,6 +10,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -115,7 +115,7 @@ func pjScratchIcon(kind string) *ui.SVG {
 	return pjiFileText
 }
 
-var pjNoThreadRe = regexp.MustCompile(`(?i)thread`)
+var pjNoThreadRe = lazyre.New(`(?i)thread`)
 
 func (a *App) pjScratchInsert(items ...api.PjScratch) {
 	for _, it := range items {

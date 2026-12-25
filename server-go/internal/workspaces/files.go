@@ -13,7 +13,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,6 +20,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"golang.org/x/text/collate"
 	"golang.org/x/text/language"
 
@@ -627,7 +627,7 @@ var mimeTypes = map[string]string{
 	".xls":  "application/vnd.ms-excel",
 }
 
-var rangeRe = regexp.MustCompile(`^bytes=(\d{1,15})-(\d{0,15})$`)
+var rangeRe = lazyre.New(`^bytes=(\d{1,15})-(\d{0,15})$`)
 
 func (s *Service) fileBinary(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	if r.Method != http.MethodGet {

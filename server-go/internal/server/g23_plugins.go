@@ -26,10 +26,10 @@ package server
 import (
 	"net/http"
 	"path/filepath"
-	"regexp"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/plugins"
 	"github.com/yetone/alma/server-go/internal/pluginspath"
 	"github.com/yetone/alma/server-go/internal/router"
@@ -123,7 +123,7 @@ func g23Rec(k string, v any) *jsonx.Object {
 
 // surrogateEscape: a \uD8xx–\uDFxx escape, which jsonx may not keep as
 // JSON.parse does; such a body is Node's.
-var surrogateEscape = regexp.MustCompile(`\\[uU][dD][89a-fA-F]`)
+var surrogateEscape = lazyre.New(`\\[uU][dD][89a-fA-F]`)
 
 // pluginsIdlePost answers with answer(<field>) while pluginsIdle; field ""
 // skips the check, else a missing or empty string field is Node's 400

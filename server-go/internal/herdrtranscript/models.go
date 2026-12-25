@@ -3,7 +3,6 @@ package herdrtranscript
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // The models a Claude Code session has been configured with, for the
@@ -327,7 +327,7 @@ const modelVar = `(?:ANTHROPIC_(?:MODEL|SMALL_FAST_MODEL|CUSTOM_MODEL_OPTION|DEF
 
 var (
 	reEnv       = re(`(?:^|\s)(` + modelVar + `)=(\S*)`)
-	reModelVar  = regexp.MustCompile(`^` + modelVar + `$`)
+	reModelVar  = lazyre.New(`^` + modelVar + `$`)
 	reArgvModel = re(`(?:^|\s)--model(?:=|\s+)(\S+)`)
 	reArgvEffort = re(`(?:^|\s)--effort(?:=|\s+)(\S+)`)
 	reEnvStart  = re(`\s[A-Za-z_][A-Za-z0-9_]*=`)

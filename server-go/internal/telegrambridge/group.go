@@ -12,6 +12,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/authbase"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 )
 
@@ -210,7 +211,7 @@ func (b *Bot) groupMessage(ctx context.Context, u, msg any) {
 	b.addressed(ctx, msg, true)
 }
 
-var nonWord = regexp.MustCompile(`\W`)
+var nonWord = lazyre.New(`\W`)
 
 // jsUndef is `${v}` for a value that may be missing.
 func jsUndef(v any) string {
@@ -528,19 +529,19 @@ func (b *Bot) cacheUserAvatar(userID int64, name string) {
 // --- link summaries (extractAndInjectLinkContent) ---
 
 var (
-	linkURLRe   = regexp.MustCompile(`(?i)https?://[^\s<>)"']+`)
-	linkMediaRe = regexp.MustCompile(`(?i)\.(jpg|jpeg|png|gif|webp|mp4|mov|avi|pdf)$`)
-	linkTitleRe = regexp.MustCompile(`(?i)<title[^>]*>([^<]+)</title>`)
-	linkBodyRe  = regexp.MustCompile(`(?is)<body[^>]*>(.*?)</body>`)
-	linkStrip   = []*regexp.Regexp{
-		regexp.MustCompile(`(?is)<script[^>]*>.*?</script>`),
-		regexp.MustCompile(`(?is)<style[^>]*>.*?</style>`),
-		regexp.MustCompile(`(?is)<nav[^>]*>.*?</nav>`),
-		regexp.MustCompile(`(?is)<footer[^>]*>.*?</footer>`),
-		regexp.MustCompile(`(?is)<header[^>]*>.*?</header>`),
+	linkURLRe   = lazyre.New(`(?i)https?://[^\s<>)"']+`)
+	linkMediaRe = lazyre.New(`(?i)\.(jpg|jpeg|png|gif|webp|mp4|mov|avi|pdf)$`)
+	linkTitleRe = lazyre.New(`(?i)<title[^>]*>([^<]+)</title>`)
+	linkBodyRe  = lazyre.New(`(?is)<body[^>]*>(.*?)</body>`)
+	linkStrip   = []*lazyre.Regexp{
+		lazyre.New(`(?is)<script[^>]*>.*?</script>`),
+		lazyre.New(`(?is)<style[^>]*>.*?</style>`),
+		lazyre.New(`(?is)<nav[^>]*>.*?</nav>`),
+		lazyre.New(`(?is)<footer[^>]*>.*?</footer>`),
+		lazyre.New(`(?is)<header[^>]*>.*?</header>`),
 	}
-	linkTagRe    = regexp.MustCompile(`<[^>]+>`)
-	linkEntityRe = regexp.MustCompile(`(?i)&[a-z]+;`)
+	linkTagRe    = lazyre.New(`<[^>]+>`)
+	linkEntityRe = lazyre.New(`(?i)&[a-z]+;`)
 )
 
 // jsWS collapses runs of JavaScript's \s to one space and trims them.

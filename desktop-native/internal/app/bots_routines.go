@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -65,7 +65,7 @@ func botRoutineDest(j api.CronJob, sc *cronBotScope) string {
 	return botChannelLabel(plat, to, "")
 }
 
-var botEveryRe = regexp.MustCompile(`^(\d+)\s*(m|h|d)$`)
+var botEveryRe = lazyre.New(`^(\d+)\s*(m|h|d)$`)
 
 // botRoutineSchedule says when a routine runs in words: "Every day at
 // 09:00", "Weekdays at 18:30", "Every 2 hours", "Once at Dec 21 09:00";

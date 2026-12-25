@@ -22,7 +22,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,6 +29,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // SecretRefsPath is Node's way to the references Go issued.
@@ -67,7 +67,7 @@ func secretRefFor(value string) string {
 // credentialKeeps are CREDENTIAL_PATTERNS' keep, in credentialPatterns' order.
 var credentialKeeps = []int{11, 4, 7, 8, 3, 5, 4, 3, 6, 4, 4, 6}
 
-var bearerSecretRe = regexp.MustCompile(`(?i)\b(authorization[` + jsSpace + `]*[:=][` + jsSpace + `]*["']?(?:bearer|token)[` + jsSpace + `]+)([^` + jsSpace + `"',}]{8,})`)
+var bearerSecretRe = lazyre.New(`(?i)\b(authorization[` + jsSpace + `]*[:=][` + jsSpace + `]*["']?(?:bearer|token)[` + jsSpace + `]+)([^` + jsSpace + `"',}]{8,})`)
 
 // maskSecret is mask: !ok where the kept prefix would split a surrogate
 // pair (Node writes the lone half).
@@ -84,7 +84,7 @@ func maskSecret(value string, keep int) (string, bool) {
 
 // replaceSubmatches is String#replace with a /g regex and a replacer that
 // reads the groups.
-func replaceSubmatches(re *regexp.Regexp, s string, fn func(g []string) string) string {
+func replaceSubmatches(re *lazyre.Regexp, s string, fn func(g []string) string) string {
 	locs := re.FindAllStringSubmatchIndex(s, -1)
 	if locs == nil {
 		return s
@@ -266,7 +266,7 @@ func astralSecretRisk(s string) bool {
 		}
 	}
 	e := b.String()
-	for _, re := range []*regexp.Regexp{keyedSecretRe, bearerSecretRe} {
+	for _, re := range []*lazyre.Regexp{keyedSecretRe, bearerSecretRe} {
 		for _, m := range re.FindAllString(e, -1) {
 			if strings.ContainsRune(m, 0xe000) {
 				return true
@@ -325,9 +325,9 @@ var secretRefTools = map[string]bool{"Bash": true, "Edit": true, "MultiEdit": tr
 
 var (
 	// secretMaskRe is MASK_RE: the whole mask pasted back.
-	secretMaskRe = regexp.MustCompile(`[^` + jsSpace + `"'` + "`" + `]*…\[redacted \d+ chars; write \{\{alma-secret:([0-9a-f]{10})\}\} in a tool argument to use the real value\]`)
+	secretMaskRe = lazyre.New(`[^` + jsSpace + `"'` + "`" + `]*…\[redacted \d+ chars; write \{\{alma-secret:([0-9a-f]{10})\}\} in a tool argument to use the real value\]`)
 	// secretTokenRe is SECRET_REF_RE.
-	secretTokenRe = regexp.MustCompile(`\{\{alma-secret:([0-9a-f]{10})\}\}`)
+	secretTokenRe = lazyre.New(`\{\{alma-secret:([0-9a-f]{10})\}\}`)
 )
 
 func secretRefValue(id string) (string, bool) {

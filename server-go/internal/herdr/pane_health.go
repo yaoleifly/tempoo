@@ -15,12 +15,12 @@ package herdr
 
 import (
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Canonical usage-limit window kinds.
@@ -104,53 +104,53 @@ func (d *DisconnectedInfo) Equal(other *DisconnectedInfo) bool {
 }
 
 var (
-	healthAnsiRe = regexp.MustCompile(`\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])`)
+	healthAnsiRe = lazyre.New(`\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])`)
 
 	// High-signal usage limit banners printed by coding agents. Deliberately
 	// specific so ordinary code/discussion mentioning "usage limit" never matches.
-	reUsageLimitStrong = regexp.MustCompile(`(?i)(?:^|[\s■⚠✕✗•·│:(])(?:you['’]ve hit your (?:(?:monthly|weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit\b|you have hit your (?:(?:monthly|weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit\b|(?:claude\s+|codex\s+)?(?:\d+-hour\s+)?usage limit reached\b|\d+-hour limit reached\b|(?:monthly|weekly|daily) limit reached\b|usage_limit_reached\b|out of (?:its|your) allowance\b)`)
-	reUsageLimitError  = regexp.MustCompile(`(?i)(?:usage_limit_reached|rate_limit_exceeded|rate_limit_error|usage limit reached|hit your (?:(?:monthly|weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit|(?:monthly|weekly|daily) limit reached|out of (?:its|your) allowance|quota exceeded|insufficient_quota|too many requests|429\b.*(?:rate|limit|quota|rejected|too many|allowance))`)
-	reScreenLimitMark  = regexp.MustCompile(`(?i)^(?:[■⚠✕✗!]\s*|(?:api\s+)?error:\s*)(?:.*(?:rate limit|usage limit|quota exceeded|too many requests|out of (?:its|your) allowance|429\b|hit your (?:(?:monthly|weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit).*)`)
-	reBillingQuota     = regexp.MustCompile(`(?i)(?:insufficient[_\s]quota|out of credits|credit balance is too low|insufficient (?:balance|credits?)|billing hard limit|check your (?:plan and )?billing)`)
+	reUsageLimitStrong = lazyre.New(`(?i)(?:^|[\s■⚠✕✗•·│:(])(?:you['’]ve hit your (?:(?:monthly|weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit\b|you have hit your (?:(?:monthly|weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit\b|(?:claude\s+|codex\s+)?(?:\d+-hour\s+)?usage limit reached\b|\d+-hour limit reached\b|(?:monthly|weekly|daily) limit reached\b|usage_limit_reached\b|out of (?:its|your) allowance\b)`)
+	reUsageLimitError  = lazyre.New(`(?i)(?:usage_limit_reached|rate_limit_exceeded|rate_limit_error|usage limit reached|hit your (?:(?:monthly|weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit|(?:monthly|weekly|daily) limit reached|out of (?:its|your) allowance|quota exceeded|insufficient_quota|too many requests|429\b.*(?:rate|limit|quota|rejected|too many|allowance))`)
+	reScreenLimitMark  = lazyre.New(`(?i)^(?:[■⚠✕✗!]\s*|(?:api\s+)?error:\s*)(?:.*(?:rate limit|usage limit|quota exceeded|too many requests|out of (?:its|your) allowance|429\b|hit your (?:(?:monthly|weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit).*)`)
+	reBillingQuota     = lazyre.New(`(?i)(?:insufficient[_\s]quota|out of credits|credit balance is too low|insufficient (?:balance|credits?)|billing hard limit|check your (?:plan and )?billing)`)
 
 	// Window kind extraction patterns (precedence: monthly > weekly > daily > 5h > session).
-	reWindowMonthly = regexp.MustCompile(`(?i)\b(?:monthly|30[- ]?days?\s+(?:usage\s+|rate\s+)?(?:limit|quota|allowance|window)|per[- ]?month)\b`)
-	reWindowWeekly  = regexp.MustCompile(`(?i)\b(?:weekly|7[- ]?days?\s+(?:usage\s+|rate\s+)?(?:limit|quota|allowance|window)|per[- ]?week)\b`)
-	reWindowDaily   = regexp.MustCompile(`(?i)\b(?:daily|24[- ]?(?:hours?|hrs?)\s+(?:usage\s+|rate\s+)?(?:limit|quota|allowance|window)|per[- ]?day)\b`)
-	reWindow5h      = regexp.MustCompile(`(?i)\b(?:5[- ]?(?:hours?|hrs?)|5h\s+(?:usage\s+|rate\s+)?(?:limit|quota|allowance|window))\b`)
-	reWindowSession = regexp.MustCompile(`(?i)\b(?:session\s+(?:usage\s+|rate\s+)?(?:limit|quota|allowance|window)|\d+[- ]?(?:hours?|hrs?)\s+(?:usage\s+|rate\s+)?(?:limit|quota|allowance|window))\b`)
+	reWindowMonthly = lazyre.New(`(?i)\b(?:monthly|30[- ]?days?\s+(?:usage\s+|rate\s+)?(?:limit|quota|allowance|window)|per[- ]?month)\b`)
+	reWindowWeekly  = lazyre.New(`(?i)\b(?:weekly|7[- ]?days?\s+(?:usage\s+|rate\s+)?(?:limit|quota|allowance|window)|per[- ]?week)\b`)
+	reWindowDaily   = lazyre.New(`(?i)\b(?:daily|24[- ]?(?:hours?|hrs?)\s+(?:usage\s+|rate\s+)?(?:limit|quota|allowance|window)|per[- ]?day)\b`)
+	reWindow5h      = lazyre.New(`(?i)\b(?:5[- ]?(?:hours?|hrs?)|5h\s+(?:usage\s+|rate\s+)?(?:limit|quota|allowance|window))\b`)
+	reWindowSession = lazyre.New(`(?i)\b(?:session\s+(?:usage\s+|rate\s+)?(?:limit|quota|allowance|window)|\d+[- ]?(?:hours?|hrs?)\s+(?:usage\s+|rate\s+)?(?:limit|quota|allowance|window))\b`)
 
 	// Reset time extraction patterns.
-	reRetryAfterHTTP  = regexp.MustCompile(`(?i)\bretry[-_\s]?after\s*[:=]\s*([A-Z][a-z]{2},\s+\d{1,2}\s+[A-Z][a-z]{2}\s+\d{4}\s+\d{2}:\d{2}:\d{2}\s+GMT)`)
-	reRetryAfterDur   = regexp.MustCompile(`(?i)\bretry[-_\s]?after\s*[:=]\s*(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?|d|days?)?\b`)
-	reJSONResetsAt    = regexp.MustCompile(`(?i)"resets_?at"\s*:\s*(\d{9,13})\b`)
-	reJSONResetsAtISO = regexp.MustCompile(`(?i)"resets_?at"\s*:\s*"([^"]+)"`)
-	reJSONResetsInSec = regexp.MustCompile(`(?i)"(?:resets_in_seconds|retry_after_seconds)"\s*:\s*(\d+(?:\.\d+)?)\b`)
-	reResetIn         = regexp.MustCompile(`(?i)\b(?:try again|resets?)\s+in\s+(?:(\d+)\s*(?:days?|d)\b(?:\s*(?:,\s*and\b|,|\band\b)\s*|\s+)?)?(?:(\d+)\s*(?:hours?|hrs?|h)\b(?:\s*(?:,\s*and\b|,|\band\b)\s*|\s+)?)?(?:(\d+)\s*(?:minutes?|mins?|m)\b(?:\s*(?:,\s*and\b|,|\band\b)\s*|\s+)?)?(?:(\d+)\s*(?:seconds?|secs?|s)\b)?`)
-	reResetAt         = regexp.MustCompile(`(?i)\b(?:try again\s+(?:at|on|before|after)|not asked again\s+(?:before|until|after|at)|available again\s+(?:at|on|after|before)|resets?(?:\s+(?:at|on))?)\s+(\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:[+-]\d{2}:?\d{2})?|[A-Za-z]{3,9}\s+\d{1,2}(?:st|nd|rd|th)?(?:,\s*\d{4})?(?:,?\s+at)?,?\s+(?:\d{1,2}:\d{2}(?:\s*(?:am|pm))?|\d{1,2}\s*(?:am|pm))|\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2})(?:\s*(?:\(([^)]+)\)|((?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|Z)\b))?`)
-	reFixedZone       = regexp.MustCompile(`(?i)^(?:UTC|GMT)(?:\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?)?$`)
-	reOrdSuffix       = regexp.MustCompile(`(\d+)(?:st|nd|rd|th)\b`)
-	reDateAtSep       = regexp.MustCompile(`(?i),?\s+at\s+`)
-	reModelSwitchRow  = regexp.MustCompile(`(?i)^(?:(?:default\s+|session-only\s+)?model:\s+\S|model\s+changed\s+to\b|set\s+model\s+to\b)`)
+	reRetryAfterHTTP  = lazyre.New(`(?i)\bretry[-_\s]?after\s*[:=]\s*([A-Z][a-z]{2},\s+\d{1,2}\s+[A-Z][a-z]{2}\s+\d{4}\s+\d{2}:\d{2}:\d{2}\s+GMT)`)
+	reRetryAfterDur   = lazyre.New(`(?i)\bretry[-_\s]?after\s*[:=]\s*(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?|d|days?)?\b`)
+	reJSONResetsAt    = lazyre.New(`(?i)"resets_?at"\s*:\s*(\d{9,13})\b`)
+	reJSONResetsAtISO = lazyre.New(`(?i)"resets_?at"\s*:\s*"([^"]+)"`)
+	reJSONResetsInSec = lazyre.New(`(?i)"(?:resets_in_seconds|retry_after_seconds)"\s*:\s*(\d+(?:\.\d+)?)\b`)
+	reResetIn         = lazyre.New(`(?i)\b(?:try again|resets?)\s+in\s+(?:(\d+)\s*(?:days?|d)\b(?:\s*(?:,\s*and\b|,|\band\b)\s*|\s+)?)?(?:(\d+)\s*(?:hours?|hrs?|h)\b(?:\s*(?:,\s*and\b|,|\band\b)\s*|\s+)?)?(?:(\d+)\s*(?:minutes?|mins?|m)\b(?:\s*(?:,\s*and\b|,|\band\b)\s*|\s+)?)?(?:(\d+)\s*(?:seconds?|secs?|s)\b)?`)
+	reResetAt         = lazyre.New(`(?i)\b(?:try again\s+(?:at|on|before|after)|not asked again\s+(?:before|until|after|at)|available again\s+(?:at|on|after|before)|resets?(?:\s+(?:at|on))?)\s+(\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:[+-]\d{2}:?\d{2})?|[A-Za-z]{3,9}\s+\d{1,2}(?:st|nd|rd|th)?(?:,\s*\d{4})?(?:,?\s+at)?,?\s+(?:\d{1,2}:\d{2}(?:\s*(?:am|pm))?|\d{1,2}\s*(?:am|pm))|\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2})(?:\s*(?:\(([^)]+)\)|((?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|Z)\b))?`)
+	reFixedZone       = lazyre.New(`(?i)^(?:UTC|GMT)(?:\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?)?$`)
+	reOrdSuffix       = lazyre.New(`(\d+)(?:st|nd|rd|th)\b`)
+	reDateAtSep       = lazyre.New(`(?i),?\s+at\s+`)
+	reModelSwitchRow  = lazyre.New(`(?i)^(?:(?:default\s+|session-only\s+)?model:\s+\S|model\s+changed\s+to\b|set\s+model\s+to\b)`)
 	// PowerShell and Windows prompts (e.g. "PS C:\Users\foo>", "C:\Users\foo>").
-	reWinShellPrompt    = regexp.MustCompile(`^(?:PS\s+[A-Za-z]:\\[^>]*>|PS\s+[^>]*>|[A-Za-z]:\\[^>]*>)$`)
-	reStrictShellEnd    = regexp.MustCompile(`[%$#>❯➜λ»→]$`)
-	reStrictShellHead   = regexp.MustCompile(`^[➜❯λ]\s`)
-	reAgentFooterNotice = regexp.MustCompile(`(?i)(?:\?\s*for shortcuts|shift\+tab\s+to\s+cycle|\besc(?:ape)?\s+to\s+cancel\b|\benter\s+to\s+(?:confirm|select|submit)\b|\bpress enter to confirm\b)`)
-	reCodexBanner       = regexp.MustCompile(`(?i)^[\s│|╭╰>_]*(?:openai codex\b|(?:started )?new session\b)`)
-	reCodexFullContext  = regexp.MustCompile(`(?i)\b100%\s+(?:context\s+)?left\b`)
-	reCodexTurnRow      = regexp.MustCompile(`^(?:[•●⏺]\s|›\s+\S|Worked for\b)`)
+	reWinShellPrompt    = lazyre.New(`^(?:PS\s+[A-Za-z]:\\[^>]*>|PS\s+[^>]*>|[A-Za-z]:\\[^>]*>)$`)
+	reStrictShellEnd    = lazyre.New(`[%$#>❯➜λ»→]$`)
+	reStrictShellHead   = lazyre.New(`^[➜❯λ]\s`)
+	reAgentFooterNotice = lazyre.New(`(?i)(?:\?\s*for shortcuts|shift\+tab\s+to\s+cycle|\besc(?:ape)?\s+to\s+cancel\b|\benter\s+to\s+(?:confirm|select|submit)\b|\bpress enter to confirm\b)`)
+	reCodexBanner       = lazyre.New(`(?i)^[\s│|╭╰>_]*(?:openai codex\b|(?:started )?new session\b)`)
+	reCodexFullContext  = lazyre.New(`(?i)\b100%\s+(?:context\s+)?left\b`)
+	reCodexTurnRow      = lazyre.New(`^(?:[•●⏺]\s|›\s+\S|Worked for\b)`)
 
 	// Disconnected / reconnect lines printed by agents before returning to shell.
-	reCodexDisconnected = regexp.MustCompile(`(?i)disconnected from this task\b[^\n]*`)
-	reCodexResumeCmd    = regexp.MustCompile(`(?i)\b(?:to reconnect,\s*run:|to continue this session,\s*run:?)\s*(codex(?:\.exe)?\s+resume\s+([A-Za-z0-9._-]+))`)
-	reClaudeResumeCmd   = regexp.MustCompile(`(?i)\b(?:resume this session with:?|to continue,\s*run:?)\s*(claude(?:\.exe)?\s+(?:--resume|-r)\s+([A-Za-z0-9._-]+))`)
-	rePiResumeCmd       = regexp.MustCompile(`(?i)\b((?:pi|omp)(?:\.exe)?\s+(?:--session|--resume)\s+([A-Za-z0-9._:/\\-]+))`)
-	reDisconnectedHint  = regexp.MustCompile(`(?i)(?:disconnected from this task|connection (?:closed|lost)|session disconnected|exited unexpectedly|to reconnect,\s*run:)`)
+	reCodexDisconnected = lazyre.New(`(?i)disconnected from this task\b[^\n]*`)
+	reCodexResumeCmd    = lazyre.New(`(?i)\b(?:to reconnect,\s*run:|to continue this session,\s*run:?)\s*(codex(?:\.exe)?\s+resume\s+([A-Za-z0-9._-]+))`)
+	reClaudeResumeCmd   = lazyre.New(`(?i)\b(?:resume this session with:?|to continue,\s*run:?)\s*(claude(?:\.exe)?\s+(?:--resume|-r)\s+([A-Za-z0-9._-]+))`)
+	rePiResumeCmd       = lazyre.New(`(?i)\b((?:pi|omp)(?:\.exe)?\s+(?:--session|--resume)\s+([A-Za-z0-9._:/\\-]+))`)
+	reDisconnectedHint  = lazyre.New(`(?i)(?:disconnected from this task|connection (?:closed|lost)|session disconnected|exited unexpectedly|to reconnect,\s*run:)`)
 
 	// Prompt rows that delimit the live composer vs previous user messages on screen.
-	reLivePromptRow = regexp.MustCompile(`^[>❯›]\s*$`)
-	reSentPromptRow = regexp.MustCompile(`^[>❯›]\s+\S`)
+	reLivePromptRow = lazyre.New(`^[>❯›]\s*$`)
+	reSentPromptRow = lazyre.New(`^[>❯›]\s+\S`)
 )
 
 func stripHealthAnsi(s string) string {

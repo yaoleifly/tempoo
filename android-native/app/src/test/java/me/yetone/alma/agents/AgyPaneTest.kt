@@ -15,7 +15,7 @@ class AgyPaneTest {
 
     @Test fun newTabListsEveryAgentTheComputerStarts() {
         // desktop-native/internal/herdr/types.go AgentKinds, in its order.
-        assertEquals(listOf("claude", "codex", "pi", "omp", "amp", "opencode", "devin", "agy", "grok"), AgentKind.entries.map { it.raw })
+        assertEquals(listOf("claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok"), AgentKind.entries.map { it.raw })
         assertEquals(AgentKind.Agy, AgentKind.of("agy"))
         assertEquals("Antigravity", AgentKind.Agy.title)
     }
@@ -27,6 +27,17 @@ class AgyPaneTest {
         val devin = pane(""","agent":"devin"""")
         assertFalse(devin.opensInChat)
         assertEquals("Devin", devin.agentName)
+    }
+
+    /** Hermes is started from the new-tab menu and shown as its terminal (X: @0x0000001b). */
+    @Test fun hermesIsKnownByName() {
+        assertEquals(AgentKind.Hermes, AgentKind.of("hermes"))
+        assertEquals("Hermes", AgentKind.Hermes.title)
+        val hermes = pane(""","agent":"hermes"""")
+        assertFalse(hermes.opensInChat)
+        assertEquals("Hermes", hermes.agentName)
+        assertEquals(listOf("--yolo"), AgentLaunchCatalog.applyPermissionMode("bypass", emptyList(), AgentKind.Hermes))
+        assertEquals(emptyList<String>(), AgentLaunchCatalog.applyPermissionMode("ask", emptyList(), AgentKind.Hermes))
     }
 
     /** Grok Build is in the new-tab menu and opens as a chat, read from its chat_history.jsonl (Discord: KazeM). */

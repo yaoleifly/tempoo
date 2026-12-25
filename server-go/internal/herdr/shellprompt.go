@@ -11,14 +11,15 @@ import (
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 var (
-	lineBreak       = regexp.MustCompile(`\r?\n`)
-	shellAsksRe     = regexp.MustCompile(`(\[(y/n|yes/no)\]|\((y/n|yes/no)\))` + jsS + `*[:?]?$`)
-	shellPromptEnd  = regexp.MustCompile(`[%$#>❯➜λ»→✗)\]]$`)
-	shellPromptHead = regexp.MustCompile(`^[➜❯→λ]` + jsS)
-	shellPlainWord  = regexp.MustCompile(`^[\w@%+=:,./-]+$`)
+	lineBreak       = lazyre.New(`\r?\n`)
+	shellAsksRe     = lazyre.New(`(\[(y/n|yes/no)\]|\((y/n|yes/no)\))` + jsS + `*[:?]?$`)
+	shellPromptEnd  = lazyre.New(`[%$#>❯➜λ»→✗)\]]$`)
+	shellPromptHead = lazyre.New(`^[➜❯→λ]` + jsS)
+	shellPlainWord  = lazyre.New(`^[\w@%+=:,./-]+$`)
 )
 
 // lastLine is the bottom line a screen shows: where a shell's cursor is
@@ -78,7 +79,7 @@ func CommandNotFound(screen, command string) []string {
 	return out
 }
 
-var argConflictRE = regexp.MustCompile(`^error:` + jsS + `+the argument` + jsS + `+.+\bcannot be used with\b`)
+var argConflictRE = lazyre.New(`^error:` + jsS + `+the argument` + jsS + `+.+\bcannot be used with\b`)
 
 // ArgConflict returns lines where a CLI (such as codex via clap) rejected
 // mutually exclusive launch flags, joining the immediately following non-empty

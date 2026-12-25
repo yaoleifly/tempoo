@@ -10,8 +10,9 @@
 package visionmem
 
 import (
-	"regexp"
 	"sync"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Memory is ImageRejectionMemory. The zero value is ready.
@@ -90,8 +91,8 @@ func IsMalformedRequestStatus(status int) bool {
 }
 
 var (
-	code1210RE = regexp.MustCompile(`\b1210\b`)
-	imageRE    = regexp.MustCompile(`(?i)image|vision|multi-?modal|content\.?type|图片|图像|视觉`)
+	code1210RE = lazyre.New(`\b1210\b`)
+	imageRE    = lazyre.New(`(?i)image|vision|multi-?modal|content\.?type|图片|图像|视觉`)
 )
 
 // IsImageInputRejection is isImageInputRejection: a provider error that

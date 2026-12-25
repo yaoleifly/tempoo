@@ -302,6 +302,7 @@ func TestLeadAllAgentsAndPerComputerChoices(t *testing.T) {
 		"amp":      "Amp",
 		"opencode": "OpenCode",
 		"devin":    "Devin",
+		"hermes":   "Hermes",
 		"agy":      "Antigravity",
 		"grok":     "Grok Build",
 	}

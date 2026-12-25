@@ -15,7 +15,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -23,6 +22,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
@@ -58,7 +58,7 @@ var polishTimeout = 45 * time.Second
 
 // loneSurrogate is a \uD8xx–\uDFxx escape in the raw body: a string Go
 // could not carry as JS does.
-var loneSurrogate = regexp.MustCompile(`\\u[dD][89a-fA-F]`)
+var loneSurrogate = lazyre.New(`\\u[dD][89a-fA-F]`)
 
 // Service answers the route.
 type Service struct {
@@ -92,7 +92,7 @@ func Input(text any) (string, bool) {
 	return string(utf16.Decode(u[:MaxChars])), true
 }
 
-var fence = regexp.MustCompile("^```[a-zA-Z]*\n((?s:.*?))\n```$")
+var fence = lazyre.New("^```[a-zA-Z]*\n((?s:.*?))\n```$")
 
 // quotePairs are the wrappers Output takes off, in Node's order.
 var quotePairs = [][2]string{{`"`, `"`}, {"“", "”"}, {"「", "」"}, {"'", "'"}}

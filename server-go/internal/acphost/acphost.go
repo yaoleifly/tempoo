@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"regexp"
 	"sync"
 	"time"
 
@@ -23,6 +22,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/personal"
 	"github.com/yetone/alma/server-go/internal/secrets"
@@ -396,7 +396,7 @@ func (h *Host) StreamDeps(onError func(error)) acpsession.StreamDeps {
 	}
 }
 
-var dupSuffixRE = regexp.MustCompile(`_dup_\d+$`)
+var dupSuffixRE = lazyre.New(`_dup_\d+$`)
 
 // Denied is shouldPauseTimer's denied check: the tool call (its _dup_N
 // suffix stripped) was denied in this thread.

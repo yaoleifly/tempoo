@@ -1,17 +1,18 @@
 package acpsession
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // G279c-2f: acpStartupErrorText and remoteAcpExitHint
 // (acp-startup-error.ts, acp-remote-launch.ts).
 
 var (
-	ansiRE          = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]")
-	npmNoiseRE      = regexp.MustCompile(`^npm (warn|notice|WARN|NOTICE)\b`)
-	startupErrorRE  = regexp.MustCompile(`(?i)\b(error|fatal|panic|exception|failed|unknown variant)\b`)
+	ansiRE          = lazyre.New("\x1b\\[[0-9;?]*[ -/]*[@-~]")
+	npmNoiseRE      = lazyre.New(`^npm (warn|notice|WARN|NOTICE)\b`)
+	startupErrorRE  = lazyre.New(`(?i)\b(error|fatal|panic|exception|failed|unknown variant)\b`)
 	startupMaxChars = 600
 )
 

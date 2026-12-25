@@ -341,6 +341,46 @@ export function agyDialogAsks(screen: string): boolean {
     return waitsOnPerson(screen) && !/^Keyboard:.*\besc\s+Go Back\b/im.test(screen);
 }
 
+/** The line Hermes draws over its message box, and under it from 64 columns on. */
+const HERMES_RULE = /^─{20,}$/;
+/** The width from which Hermes closes its box with a line (`_use_minimal_tui_chrome`). */
+const HERMES_BOX_MIN = 64;
+
+/** What Hermes does, by its screen: `blocked` at a command to allow, `ask` at a question or a password. */
+export type HermesState = 'working' | 'blocked' | 'ask' | 'idle';
+
+/**
+ * What Hermes does, from the mark its message box begins with; null when no
+ * box is seen. Hermes tells hc nothing (no OSC 7501), and what it writes
+ * beside the marks is in the person's language, so only the marks are read
+ * (`_get_tui_prompt_fragments`).
+ */
+export function hermesScreen(screen: string): HermesState | null {
+    const rows = screen
+        .split(/\r?\n/)
+        .map(l => l.trim())
+        .filter(Boolean)
+        .slice(-20);
+    const lineAbove = (from: number, same?: string): number => {
+        for (let i = from; i >= 0; i--) if (HERMES_RULE.test(rows[i]) && (same === undefined || rows[i] === same)) return i;
+        return -1;
+    };
+    let top = lineAbove(rows.length - 1);
+    if (top < 0) return null;
+    if (rows[top].length >= HERMES_BOX_MIN) top = lineAbove(top - 1, rows[top]);
+    // A narrow box has one line, as the conversation's own have; the status
+    // bar over it tells them apart.
+    else if (!rows[top - 1]?.startsWith('☤ ')) return null;
+    const box = top < 0 ? undefined : rows[top + 1];
+    if (box === undefined) return null;
+    if (box.startsWith('⚠')) return 'blocked';
+    if (/^(?:🔐|🔑|⚙|✎|\?(?: |$))/u.test(box)) return 'ask';
+    if (/^(?:☤|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏](?: |$))/u.test(box)) return 'working';
+    // Listening to the person, over whatever it does.
+    if (/^[●◉]/u.test(box)) return null;
+    return 'idle';
+}
+
 function numberedApproval(screen: string): boolean {
     const rows = screen
         .split(/\r?\n/)

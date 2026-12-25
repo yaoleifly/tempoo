@@ -1,9 +1,10 @@
 package modelcaps
 
 import (
-	"regexp"
 	"strings"
 	"sync"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // The patterns of model-capabilities.ts. They are JS /i regexes without
@@ -22,7 +23,7 @@ const jsDot = `[^\n\r\x{2028}\x{2029}]`
 // read (about a thousand ids, five to ten patterns each), and the
 // backtracking matcher was half of the request's CPU.
 type memoRegexp struct {
-	*regexp.Regexp
+	*lazyre.Regexp
 	mu   sync.Mutex
 	seen map[string]bool
 }
@@ -30,7 +31,7 @@ type memoRegexp struct {
 // memoMax bounds each pattern's memo; a full one starts over.
 const memoMax = 8192
 
-func memoRe(re *regexp.Regexp) *memoRegexp { return &memoRegexp{Regexp: re} }
+func memoRe(re *lazyre.Regexp) *memoRegexp { return &memoRegexp{Regexp: re} }
 
 func (r *memoRegexp) MatchString(s string) bool {
 	r.mu.Lock()
@@ -67,22 +68,22 @@ func asciiLower(s string) string {
 }
 
 var (
-	visionName = memoRe(regexp.MustCompile(`gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|gpt-4-vision|gpt-5|(?:^|/)o3(?:-pro)?(?:-\d{4}-\d{2}-\d{2})?$|(?:^|/)o4-mini|claude-3|claude-4|claude-opus|claude-sonnet|claude-haiku|gemini-|grok-4|llama-?4|vision|pixtral|qwen[\w.-]*-?vl|qwen3\.5|qwen[\w.-]*omni|(?:^|[-_/])omni(?:[-_.]|$)|glm-\d+(?:\.\d+)?v|kimi-k2\.5|doubao[\w.-]*seed|minimax-vl|(?:^|/)step-(?:[\d.]+[a-z]?v|r1-v|3(?:$|[-.]))|(?:^|[-_/])vl(?:[-_.]|$)|internvl|llava|minicpm-v|mistral-(?:small|medium)-3|deepseek-(?:v[\d.]+-)?flash`))
+	visionName = memoRe(lazyre.New(`gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|gpt-4-vision|gpt-5|(?:^|/)o3(?:-pro)?(?:-\d{4}-\d{2}-\d{2})?$|(?:^|/)o4-mini|claude-3|claude-4|claude-opus|claude-sonnet|claude-haiku|gemini-|grok-4|llama-?4|vision|pixtral|qwen[\w.-]*-?vl|qwen3\.5|qwen[\w.-]*omni|(?:^|[-_/])omni(?:[-_.]|$)|glm-\d+(?:\.\d+)?v|kimi-k2\.5|doubao[\w.-]*seed|minimax-vl|(?:^|/)step-(?:[\d.]+[a-z]?v|r1-v|3(?:$|[-.]))|(?:^|[-_/])vl(?:[-_.]|$)|internvl|llava|minicpm-v|mistral-(?:small|medium)-3|deepseek-(?:v[\d.]+-)?flash`))
 
-	nonFunctionCallingName = memoRe(regexp.MustCompile(`(?:^|[-_/:])(?:embed|embedding|rerank|reranker|tts|asr|whisper|audio|realtime|transcribe|moderation|guard|ocr|imagen|image|dall[-.]?e|diffusion|sdxl|flux|veo|wan|seedream|seedance|cogview|base|math|voice|mt|distill|captioner)(?:$|[-_/:.])|(?:^|[-_/:])o1-(?:preview|mini)(?:$|[-_/:.])|^chatgpt-4o-latest$`))
-	functionCallingName    = memoRe(regexp.MustCompile(`gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|gpt-5|(?:^|[/:])o[34](?:$|[-_.:/])|claude-3|claude-4|claude-opus|claude-sonnet|claude-haiku|gemini-|grok-[234]|deepseek[-_](?:chat|reasoner|flash|v?[34](?:[._-]\d+)?|r1-0528)|qwen(?:-?2\.5|-?[34](?:\.\d+)?|-(?:plus|max|turbo|flash|coder|long|vl-max|vl-plus))|qwq(?:-32b|-plus|$)|glm-[45]|kimi-k2|moonshot-v1|minimax-m[12]|doubao-(?:seed|1\.5)|mistral-(?:small|medium|large)|devstral|codestral|llama-?3\.[1-9]|llama-?4`))
+	nonFunctionCallingName = memoRe(lazyre.New(`(?:^|[-_/:])(?:embed|embedding|rerank|reranker|tts|asr|whisper|audio|realtime|transcribe|moderation|guard|ocr|imagen|image|dall[-.]?e|diffusion|sdxl|flux|veo|wan|seedream|seedance|cogview|base|math|voice|mt|distill|captioner)(?:$|[-_/:.])|(?:^|[-_/:])o1-(?:preview|mini)(?:$|[-_/:.])|^chatgpt-4o-latest$`))
+	functionCallingName    = memoRe(lazyre.New(`gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|gpt-5|(?:^|[/:])o[34](?:$|[-_.:/])|claude-3|claude-4|claude-opus|claude-sonnet|claude-haiku|gemini-|grok-[234]|deepseek[-_](?:chat|reasoner|flash|v?[34](?:[._-]\d+)?|r1-0528)|qwen(?:-?2\.5|-?[34](?:\.\d+)?|-(?:plus|max|turbo|flash|coder|long|vl-max|vl-plus))|qwq(?:-32b|-plus|$)|glm-[45]|kimi-k2|moonshot-v1|minimax-m[12]|doubao-(?:seed|1\.5)|mistral-(?:small|medium|large)|devstral|codestral|llama-?3\.[1-9]|llama-?4`))
 
-	chatgpt4oLatest = memoRe(regexp.MustCompile(`^chatgpt-4o-latest$`))
-	imageModel      = memoRe(regexp.MustCompile(`^(?:chatgpt-image|gpt-image)|mai-image|seedream|nano-banana|gemini-[\w.-]*image|grok` + jsDot + `*imag(?:e|ine)|dall[-.]?e|dall` + jsSpace + `e|stable(?:-|` + jsSpace + `)?diffusion|\bsdxl\b|\bflux\b`))
+	chatgpt4oLatest = memoRe(lazyre.New(`^chatgpt-4o-latest$`))
+	imageModel      = memoRe(lazyre.New(`^(?:chatgpt-image|gpt-image)|mai-image|seedream|nano-banana|gemini-[\w.-]*image|grok` + jsDot + `*imag(?:e|ine)|dall[-.]?e|dall` + jsSpace + `e|stable(?:-|` + jsSpace + `)?diffusion|\bsdxl\b|\bflux\b`))
 
-	hcNanoBanana  = memoRe(regexp.MustCompile(`nano-banana`))
-	hcGeminiImage = memoRe(regexp.MustCompile(`gemini-` + jsDot + `*image`))
-	hcGrokImage   = memoRe(regexp.MustCompile(`grok` + jsDot + `*imag(?:e|ine)`))
-	hcOpenAIImage = memoRe(regexp.MustCompile(`^(?:chatgpt-image|gpt-image)`))
-	hcModelRouter = memoRe(regexp.MustCompile(`^model-router$`))
+	hcNanoBanana  = memoRe(lazyre.New(`nano-banana`))
+	hcGeminiImage = memoRe(lazyre.New(`gemini-` + jsDot + `*image`))
+	hcGrokImage   = memoRe(lazyre.New(`grok` + jsDot + `*imag(?:e|ine)`))
+	hcOpenAIImage = memoRe(lazyre.New(`^(?:chatgpt-image|gpt-image)`))
+	hcModelRouter = memoRe(lazyre.New(`^model-router$`))
 
-	acpEffortSuffix = regexp.MustCompile(`/(?:none|minimal|low|medium|high|xhigh|max|ultra|persistent)$`)
-	claudeFamily    = regexp.MustCompile(`^(opus|sonnet|haiku|fable)` + jsSpace + `+(\d+(?:\.\d+)?)\b`)
+	acpEffortSuffix = lazyre.New(`/(?:none|minimal|low|medium|high|xhigh|max|ultra|persistent)$`)
+	claudeFamily    = lazyre.New(`^(opus|sonnet|haiku|fable)` + jsSpace + `+(\d+(?:\.\d+)?)\b`)
 )
 
 // imagenWord is /(?<![a-z])imagen(?![a-z])/ on a lowered id (RE2 has no

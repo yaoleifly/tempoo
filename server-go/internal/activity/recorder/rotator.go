@@ -20,13 +20,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 type recompressTarget struct {
@@ -103,7 +104,7 @@ type recompressed struct {
 
 type recompressor func(file string, t recompressTarget) (*recompressed, error)
 
-var sipsDim = regexp.MustCompile(`pixel(Width|Height):\s*(\d+)`)
+var sipsDim = lazyre.New(`pixel(Width|Height):\s*(\d+)`)
 
 // sipsRecompressor is sipsRecompressor (macOS, ImageIO in a child).
 func sipsRecompressor(file string, t recompressTarget) (*recompressed, error) {

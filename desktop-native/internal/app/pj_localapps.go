@@ -1,12 +1,12 @@
 package app
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/egoist/mygo"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // The installed-apps picker reads this computer itself when the server
@@ -18,7 +18,7 @@ import (
 
 // pjAppsClutter is installed-apps.ts's filter: uninstallers and help links
 // are Start menu clutter, not apps.
-var pjAppsClutter = regexp.MustCompile(`(?i)uninstall|卸载|アンインストール|readme|help$`)
+var pjAppsClutter = lazyre.New(`(?i)uninstall|卸载|アンインストール|readme|help$`)
 
 func pjLocalApps() ([]api.PjInstalledApp, error) {
 	found, err := mygo.Shell.InstalledApps()

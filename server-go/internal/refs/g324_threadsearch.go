@@ -23,7 +23,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -32,6 +31,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 )
 
@@ -574,13 +574,13 @@ const jsSpaceClass = `[\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029
 const fence = "```"
 
 var (
-	artifactXMLRe  = regexp.MustCompile(`(?i)<artifact` + jsSpaceClass + `+(?:[^>]*?` + jsSpaceClass + `+)?type=["']([^"']+)["'](?:` + jsSpaceClass + `+[^>]*?` + jsSpaceClass + `+)?(?:title=["']([^"']+)["'])?[^>]*>([\s\S]*?)</artifact>`)
-	artifactExtRe  = regexp.MustCompile(`(?i)` + fence + `artifact:(\w+)(?::([^\n]+))?\n([\s\S]*?)` + fence)
-	artifactAutoRe = regexp.MustCompile(fence + `(\w*)\n([\s\S]*?)` + fence)
-	mermaidRe      = regexp.MustCompile(`^(graph|sequenceDiagram|classDiagram|flowchart|erDiagram|gantt|pie|gitGraph|mindmap|timeline|journey)`)
-	reactFnRe      = regexp.MustCompile(`function` + jsSpaceClass + `+\w+` + jsSpaceClass + `*\([^)]*\)` + jsSpaceClass + `*\{[\s\S]*return` + jsSpaceClass + `*\(?` + jsSpaceClass + `*<`)
-	reactTitleRe   = regexp.MustCompile(`(?:export` + jsSpaceClass + `+(?:default` + jsSpaceClass + `+)?)?(?:function|const)` + jsSpaceClass + `+(\w+)`)
-	htmlTitleRe    = regexp.MustCompile(`(?i)<title>([^<]+)</title>`)
+	artifactXMLRe  = lazyre.New(`(?i)<artifact` + jsSpaceClass + `+(?:[^>]*?` + jsSpaceClass + `+)?type=["']([^"']+)["'](?:` + jsSpaceClass + `+[^>]*?` + jsSpaceClass + `+)?(?:title=["']([^"']+)["'])?[^>]*>([\s\S]*?)</artifact>`)
+	artifactExtRe  = lazyre.New(`(?i)` + fence + `artifact:(\w+)(?::([^\n]+))?\n([\s\S]*?)` + fence)
+	artifactAutoRe = lazyre.New(fence + `(\w*)\n([\s\S]*?)` + fence)
+	mermaidRe      = lazyre.New(`^(graph|sequenceDiagram|classDiagram|flowchart|erDiagram|gantt|pie|gitGraph|mindmap|timeline|journey)`)
+	reactFnRe      = lazyre.New(`function` + jsSpaceClass + `+\w+` + jsSpaceClass + `*\([^)]*\)` + jsSpaceClass + `*\{[\s\S]*return` + jsSpaceClass + `*\(?` + jsSpaceClass + `*<`)
+	reactTitleRe   = lazyre.New(`(?:export` + jsSpaceClass + `+(?:default` + jsSpaceClass + `+)?)?(?:function|const)` + jsSpaceClass + `+(\w+)`)
+	htmlTitleRe    = lazyre.New(`(?i)<title>([^<]+)</title>`)
 )
 
 var artifactTypes = map[string]bool{"code": true, "html": true, "react": true, "mermaid": true, "svg": true, "script": true}
@@ -822,6 +822,15 @@ func (t *fileTreeCache) clear() {
 	t.mu.Unlock()
 }
 
+// expire drops the tree of id taken at at, once it is too old to use.
+func (t *fileTreeCache) expire(id string, at time.Time) {
+	t.mu.Lock()
+	if e, ok := t.m[id]; ok && e.at.Equal(at) {
+		delete(t.m, id)
+	}
+	t.mu.Unlock()
+}
+
 // workspaceFiles is flatWorkspaceFiles(ws): the tree flattened depth-first,
 // kept 8s per workspace id.
 func (c *searchCtx) workspaceFiles(id, wsPath string) ([]flatFile, error) {
@@ -847,6 +856,7 @@ func (c *searchCtx) workspaceFiles(id, wsPath string) ([]flatFile, error) {
 	}
 	s.trees.m[id] = fileTreeEntry{at: now, files: out}
 	s.trees.mu.Unlock()
+	time.AfterFunc(fileTreeTTL, func() { s.trees.expire(id, now) })
 	return out, nil
 }
 

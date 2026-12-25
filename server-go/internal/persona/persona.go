@@ -17,13 +17,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const (
@@ -186,9 +186,9 @@ func Load(req Request) (*Context, error) {
 const jsS = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
 
 var (
-	frontRE     = regexp.MustCompile(`(?s)\A---\n(.*?)\n---`)
-	ownerLineRE = regexp.MustCompile(`\A([A-Za-z0-9_]+):[` + jsS + `]*"?([^"]*)"?\z`)
-	soulHomeRE  = regexp.MustCompile(`我住在[` + jsS + `]*[^` + jsS + `]+[` + jsS + `]*的[` + jsS + `]*(?:Mac|电脑|Windows|Linux)[` + jsS + `]*里[。.]?`)
+	frontRE     = lazyre.New(`(?s)\A---\n(.*?)\n---`)
+	ownerLineRE = lazyre.New(`\A([A-Za-z0-9_]+):[` + jsS + `]*"?([^"]*)"?\z`)
+	soulHomeRE  = lazyre.New(`我住在[` + jsS + `]*[^` + jsS + `]+[` + jsS + `]*的[` + jsS + `]*(?:Mac|电脑|Windows|Linux)[` + jsS + `]*里[。.]?`)
 )
 
 func (c *Context) loadUser(cfg, ws string) (map[string]string, error) {
@@ -496,8 +496,8 @@ func (c *Context) loadTasks(cfg string) error {
 
 // dateRE: the dates Go reads the way new Date(string) does.
 var (
-	dateOnlyRE = regexp.MustCompile(`\A(\d{4})-(\d{2})-(\d{2})\z`)
-	dateTimeRE = regexp.MustCompile(`\A(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2})\z`)
+	dateOnlyRE = lazyre.New(`\A(\d{4})-(\d{2})-(\d{2})\z`)
+	dateTimeRE = lazyre.New(`\A(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2})\z`)
 )
 
 // dateMs is new Date(v).getTime(); ok=false is NaN; errNode a string Go

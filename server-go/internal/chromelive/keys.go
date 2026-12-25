@@ -1,11 +1,11 @@
 package chromelive
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // CDP's modifier bits.
@@ -134,10 +134,10 @@ func keyInfo(key string) keyFields {
 }
 
 var (
-	schemeRe    = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*:`)
-	localhostRe = regexp.MustCompile(`(?i)^localhost(:\d+)?(/|$)`)
-	hostRe      = regexp.MustCompile(`^[\w-]+(\.[\w-]+)+(:\d+)?(/|$)`)
-	ipRe        = regexp.MustCompile(`^\d{1,3}(\.\d{1,3}){3}(:\d+)?(/|$)`)
+	schemeRe    = lazyre.New(`(?i)^[a-z][a-z0-9+.-]*:`)
+	localhostRe = lazyre.New(`(?i)^localhost(:\d+)?(/|$)`)
+	hostRe      = lazyre.New(`^[\w-]+(\.[\w-]+)+(:\d+)?(/|$)`)
+	ipRe        = lazyre.New(`^\d{1,3}(\.\d{1,3}){3}(:\d+)?(/|$)`)
 )
 
 // resolveTypedAddress is iab-live.ts resolveTypedAddress: what was typed

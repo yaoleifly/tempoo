@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"iter"
-	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/hermes"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // DeepSeek & Qwen tool calls leaked as plain text, recovered as real calls.
@@ -80,39 +80,39 @@ func dsmlTag(closing bool, name string) string {
 }
 
 var (
-	dsmlCallsCloseRE = regexp.MustCompile(dsmlTag(true, `(?:function_)?calls`) + `\s*` + dsmlClose)
-	dsmlInvokeRE     = regexp.MustCompile(`(?s)` + dsmlTag(false, `invoke`) + `\s+name\s*=\s*(?:"([^"]*)"|'([^']*)')\s*` + dsmlClose + `(.*?)` + dsmlTag(true, `invoke`) + `\s*` + dsmlClose)
-	dsmlParamRE      = regexp.MustCompile(`(?s)` + dsmlTag(false, `parameter`) + `\s+name\s*=\s*(?:"([^"]*)"|'([^']*)')([^>＞]*)` + dsmlClose + `(.*?)` + dsmlTag(true, `parameter`) + `\s*` + dsmlClose)
-	dsmlStringAttrRE = regexp.MustCompile(`string\s*=\s*["'](true|false)["']`)
+	dsmlCallsCloseRE = lazyre.New(dsmlTag(true, `(?:function_)?calls`) + `\s*` + dsmlClose)
+	dsmlInvokeRE     = lazyre.New(`(?s)` + dsmlTag(false, `invoke`) + `\s+name\s*=\s*(?:"([^"]*)"|'([^']*)')\s*` + dsmlClose + `(.*?)` + dsmlTag(true, `invoke`) + `\s*` + dsmlClose)
+	dsmlParamRE      = lazyre.New(`(?s)` + dsmlTag(false, `parameter`) + `\s+name\s*=\s*(?:"([^"]*)"|'([^']*)')([^>＞]*)` + dsmlClose + `(.*?)` + dsmlTag(true, `parameter`) + `\s*` + dsmlClose)
+	dsmlStringAttrRE = lazyre.New(`string\s*=\s*["'](true|false)["']`)
 
-	dsTokenCallsEndRE = regexp.MustCompile(dsmlOpen + `\s*` + dsmlBars + `\s*tool` + dsTokSep + `calls` + dsTokSep + `end\s*` + dsmlBars + `\s*` + dsmlClose)
-	dsTokenCallEndRE  = regexp.MustCompile(dsmlOpen + `\s*` + dsmlBars + `\s*tool` + dsTokSep + `call` + dsTokSep + `end\s*` + dsmlBars + `\s*` + dsmlClose)
-	dsTokenCallRE     = regexp.MustCompile(`(?s)` + dsmlOpen + `\s*` + dsmlBars + `\s*tool` + dsTokSep + `call` + dsTokSep + `begin\s*` + dsmlBars + `\s*` + dsmlClose + `\s*(?:function\s*)?` + dsmlOpen + `\s*` + dsmlBars + `\s*tool` + dsTokSep + `sep\s*` + dsmlBars + `\s*` + dsmlClose + `\s*([^\s<＜` + "`" + `]+)(.*?)` + dsmlOpen + `\s*` + dsmlBars + `\s*tool` + dsTokSep + `call` + dsTokSep + `end\s*` + dsmlBars + `\s*` + dsmlClose)
+	dsTokenCallsEndRE = lazyre.New(dsmlOpen + `\s*` + dsmlBars + `\s*tool` + dsTokSep + `calls` + dsTokSep + `end\s*` + dsmlBars + `\s*` + dsmlClose)
+	dsTokenCallEndRE  = lazyre.New(dsmlOpen + `\s*` + dsmlBars + `\s*tool` + dsTokSep + `call` + dsTokSep + `end\s*` + dsmlBars + `\s*` + dsmlClose)
+	dsTokenCallRE     = lazyre.New(`(?s)` + dsmlOpen + `\s*` + dsmlBars + `\s*tool` + dsTokSep + `call` + dsTokSep + `begin\s*` + dsmlBars + `\s*` + dsmlClose + `\s*(?:function\s*)?` + dsmlOpen + `\s*` + dsmlBars + `\s*tool` + dsTokSep + `sep\s*` + dsmlBars + `\s*` + dsmlClose + `\s*([^\s<＜` + "`" + `]+)(.*?)` + dsmlOpen + `\s*` + dsmlBars + `\s*tool` + dsTokSep + `call` + dsTokSep + `end\s*` + dsmlBars + `\s*` + dsmlClose)
 
-	qwenToolCallOpenRE     = regexp.MustCompile(`(?i)^` + dsmlOpen + `\s*tool_call\s*` + dsmlClose)
-	qwenToolCallCloseRE    = regexp.MustCompile(`(?i)` + dsmlOpen + `\s*/\s*tool_call\s*` + dsmlClose)
-	qwenToolCallCloseEndRE = regexp.MustCompile(`(?i)` + dsmlOpen + `\s*/\s*tool_call\s*` + dsmlClose + `$`)
+	qwenToolCallOpenRE     = lazyre.New(`(?i)^` + dsmlOpen + `\s*tool_call\s*` + dsmlClose)
+	qwenToolCallCloseRE    = lazyre.New(`(?i)` + dsmlOpen + `\s*/\s*tool_call\s*` + dsmlClose)
+	qwenToolCallCloseEndRE = lazyre.New(`(?i)` + dsmlOpen + `\s*/\s*tool_call\s*` + dsmlClose + `$`)
 	// <tool_call name="Bash" arguments={…}></tool_call>: the call in the tag's attributes.
-	toolCallAttrOpenRE = regexp.MustCompile(`(?i)^` + dsmlOpen + `\s*tool_call\s+name\s*=`)
+	toolCallAttrOpenRE = lazyre.New(`(?i)^` + dsmlOpen + `\s*tool_call\s+name\s*=`)
 	// A </tool_call> left over after a recovered call (models often close twice).
-	orphanToolCallCloseRE = regexp.MustCompile(`(?i)^\s*` + dsmlOpen + `\s*/\s*tool_call\s*` + dsmlClose)
-	qwenFuncRE            = regexp.MustCompile(`(?is)` + dsmlOpen + `\s*function(?:\s*=\s*([^>＞\s]+)|\s+name\s*=\s*(?:"([^"]*)"|'([^']*)'))\s*` + dsmlClose + `(.*?)` + dsmlOpen + `\s*/\s*function\s*` + dsmlClose)
-	qwenParamRE           = regexp.MustCompile(`(?is)` + dsmlOpen + `\s*parameter(?:\s*=\s*([^>＞\s]+)|\s+name\s*=\s*(?:"([^"]*)"|'([^']*)'))\s*` + dsmlClose + `(.*?)` + dsmlOpen + `\s*/\s*parameter\s*` + dsmlClose)
-	qwenParamOpenRE       = regexp.MustCompile(`(?i)^` + dsmlOpen + `\s*parameter(?:\s*=|\s+name\s*=)`)
-	qwenParamCloseRE      = regexp.MustCompile(`(?i)` + dsmlOpen + `\s*/\s*parameter\s*` + dsmlClose)
+	orphanToolCallCloseRE = lazyre.New(`(?i)^\s*` + dsmlOpen + `\s*/\s*tool_call\s*` + dsmlClose)
+	qwenFuncRE            = lazyre.New(`(?is)` + dsmlOpen + `\s*function(?:\s*=\s*([^>＞\s]+)|\s+name\s*=\s*(?:"([^"]*)"|'([^']*)'))\s*` + dsmlClose + `(.*?)` + dsmlOpen + `\s*/\s*function\s*` + dsmlClose)
+	qwenParamRE           = lazyre.New(`(?is)` + dsmlOpen + `\s*parameter(?:\s*=\s*([^>＞\s]+)|\s+name\s*=\s*(?:"([^"]*)"|'([^']*)'))\s*` + dsmlClose + `(.*?)` + dsmlOpen + `\s*/\s*parameter\s*` + dsmlClose)
+	qwenParamOpenRE       = lazyre.New(`(?i)^` + dsmlOpen + `\s*parameter(?:\s*=|\s+name\s*=)`)
+	qwenParamCloseRE      = lazyre.New(`(?i)` + dsmlOpen + `\s*/\s*parameter\s*` + dsmlClose)
 
-	genUITagOpenRE = regexp.MustCompile(`^` + dsmlOpen + `\s*(` + strings.Join(genUITagNames, "|") + `)(?:\s+[A-Za-z_][\w-]*\s*=|\s*` + dsmlClose + `)`)
+	genUITagOpenRE = lazyre.New(`^` + dsmlOpen + `\s*(` + strings.Join(genUITagNames, "|") + `)(?:\s+[A-Za-z_][\w-]*\s*=|\s*` + dsmlClose + `)`)
 )
 
 // genUITagNames are the tools a model may write as a tag of their name.
 var genUITagNames = []string{"barChart", "pieChart", "widgetRenderer"}
 
-func genUITagCloseRE(name string, anchored bool) *regexp.Regexp {
+func genUITagCloseRE(name string, anchored bool) *lazyre.Regexp {
 	a := ``
 	if anchored {
 		a = `^\s*`
 	}
-	return regexp.MustCompile(a + dsmlOpen + `\s*/\s*` + name + `\s*` + dsmlClose)
+	return lazyre.New(a + dsmlOpen + `\s*/\s*` + name + `\s*` + dsmlClose)
 }
 
 // dsmlOpenerMax bounds how long a partial opener is held back.
@@ -899,7 +899,7 @@ func unwrapDSMLParams(body string) string {
 	}
 }
 
-var dsmlWrapperParamRE = regexp.MustCompile(`(` + dsmlTag(false, `parameter`) + `\s+name\s*=\s*(?:"[^"]*"|'[^']*')[^>＞]*` + dsmlClose + `\s*)` + dsmlTag(false, `parameter`))
+var dsmlWrapperParamRE = lazyre.New(`(` + dsmlTag(false, `parameter`) + `\s+name\s*=\s*(?:"[^"]*"|'[^']*')[^>＞]*` + dsmlClose + `\s*)` + dsmlTag(false, `parameter`))
 
 // parseDSMLCalls reads every complete DSML invoke in block that names a known tool.
 func parseDSMLCalls(block string, known dsmlKnown) []dsmlCall {

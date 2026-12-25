@@ -143,9 +143,9 @@ func (e *node) Draggable(offset *Point, o DraggableOptions) *node {
 		}
 	}
 	space, invertible := e.dragSpace()
-	if r.pressing && st.drag.far && invertible {
+	if r.pressing && st.dragged().far && invertible {
 		// It follows the pointer, from where the press took it.
-		d := &st.drag
+		d := st.dragged()
 		x0, y0 := space.Point(d.ox, d.oy)
 		x1, y1 := space.Point(d.ox+d.wx, d.oy+d.wy)
 		shown = r.band(e, Point{r.from.X + x1 - x0, r.from.Y + y1 - y0})
@@ -154,10 +154,10 @@ func (e *node) Draggable(offset *Point, o DraggableOptions) *node {
 	}
 	if r.pressing && !held {
 		r.pressing = false
-		if st.drag.far || r.caught {
+		if st.dragged().far || r.caught {
 			var v Point
-			if st.drag.far && ended && invertible {
-				d := &st.drag
+			if st.dragged().far && ended && invertible {
+				d := st.dragged()
 				v.X, v.Y = space.VectorAt(d.ox+d.wx, d.oy+d.wy, st.releaseWX, st.releaseWY)
 				v = flingVelocity(v)
 			}
@@ -249,7 +249,7 @@ type dragRec struct {
 // dragged reports whether the press of s dragged the element of r, as
 // Draggable moves it.
 func (r *dragRec) dragged(rt *engine, s *state) bool {
-	return r != nil && r.frame+1 >= rt.frame && s.drag.far && rt.pressButton == 0
+	return r != nil && r.frame+1 >= rt.frame && s.dragged().far && rt.pressButton == 0
 }
 
 // current reports whether the element of r was built with Draggable in

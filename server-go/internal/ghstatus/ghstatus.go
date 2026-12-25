@@ -17,12 +17,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -41,7 +41,7 @@ const (
 	maxErr = 64 * 1024
 )
 
-var loggedIn = regexp.MustCompile(`Logged in to [^ ]+ account ([^ ]+)`)
+var loggedIn = lazyre.New(`Logged in to [^ ]+ account ([^ ]+)`)
 
 var errDefer = httpx.ErrDefer
 

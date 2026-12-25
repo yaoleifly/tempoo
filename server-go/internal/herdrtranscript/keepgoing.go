@@ -27,13 +27,13 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/cron/croner"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/store"
 )
 
@@ -426,7 +426,7 @@ func strOf(v any) *string {
 func sameStr(a *string, b string) bool { return a != nil && *a == b }
 
 // A cron job made: its id after the kind (JS \s is any white space).
-var reScheduled = regexp.MustCompile(`Scheduled (recurring job|one-shot task) ([^\s\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}(]+)`)
+var reScheduled = lazyre.New(`Scheduled (recurring job|one-shot task) ([^\s\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}(]+)`)
 
 // foldClaudeLine folds one Claude Code transcript line that claudeWants
 // into the state.

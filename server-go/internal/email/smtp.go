@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // This file is the SMTP client of nodemailer 9 (smtp-connection, as
@@ -150,7 +152,7 @@ func (s *smtpConn) read(timeout time.Duration) (string, error) {
 	return str, nil
 }
 
-var smtpContinued = regexp.MustCompile(`^\d+-`)
+var smtpContinued = lazyre.New(`^\d+-`)
 
 func (s *smtpConn) cmd(line string) (string, error) {
 	_ = s.c.SetWriteDeadline(time.Now().Add(smtpSocketTimeout))
@@ -174,15 +176,15 @@ func ehloName() string {
 }
 
 var (
-	reSTARTTLS   = regexp.MustCompile(`(?im)[ -]STARTTLS\b`)
-	rePIPELINING = regexp.MustCompile(`(?im)[ -]PIPELINING\b`)
-	reAUTH       = regexp.MustCompile(`(?i)[ -]AUTH\b`)
-	reAuthMech   = func(m string) *regexp.Regexp {
-		return regexp.MustCompile(`(?i)[ -]AUTH(?:(\s+|=)[^\n]*\s+|\s+|=)` + regexp.QuoteMeta(m))
+	reSTARTTLS   = lazyre.New(`(?im)[ -]STARTTLS\b`)
+	rePIPELINING = lazyre.New(`(?im)[ -]PIPELINING\b`)
+	reAUTH       = lazyre.New(`(?i)[ -]AUTH\b`)
+	reAuthMech   = func(m string) *lazyre.Regexp {
+		return lazyre.New(`(?i)[ -]AUTH(?:(\s+|=)[^\n]*\s+|\s+|=)` + regexp.QuoteMeta(m))
 	}
 	authMechs = []struct {
 		name string
-		re   *regexp.Regexp
+		re   *lazyre.Regexp
 	}{{"PLAIN", reAuthMech("PLAIN")}, {"LOGIN", reAuthMech("LOGIN")}, {"CRAM-MD5", reAuthMech("CRAM-MD5")}, {"XOAUTH2", reAuthMech("XOAUTH2")}}
 )
 
@@ -307,7 +309,7 @@ func (s *smtpConn) login(user, pass string) *mailError {
 	return nil
 }
 
-var reLogin334 = regexp.MustCompile(`^334[ -]`)
+var reLogin334 = lazyre.New(`^334[ -]`)
 
 func (s *smtpConn) close() {
 	if s.stop != nil {

@@ -11,7 +11,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Agy is Antigravity's format.
@@ -36,19 +36,19 @@ const agyFullWaitMs = 5_000
 var agyNow = func() float64 { return float64(time.Now().UnixMilli()) }
 
 var (
-	reAgyCallStep   = regexp.MustCompile(`^agy:(\d+):`)
-	reAgyRequest    = regexp.MustCompile(`(?s)<USER_REQUEST>\r?\n?(.*?)\r?\n?</USER_REQUEST>`)
+	reAgyCallStep   = lazyre.New(`^agy:(\d+):`)
+	reAgyRequest    = lazyre.New(`(?s)<USER_REQUEST>\r?\n?(.*?)\r?\n?</USER_REQUEST>`)
 	reAgyRequestTop = re(`^\s*<USER_REQUEST>\r?\n?`)
 	// /<(ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>[\s\S]*?(<\/\1>|$)/g, the backreference spelled out.
-	reAgyMeta        = regexp.MustCompile(`<ADDITIONAL_METADATA>(?s:.*?)(?:</ADDITIONAL_METADATA>|$)|<USER_SETTINGS_CHANGE>(?s:.*?)(?:</USER_SETTINGS_CHANGE>|$)`)
-	reAgyResultHead  = regexp.MustCompile(`^(?:(?:Created|Completed) At: [^\n]*\n)+\n?`)
+	reAgyMeta        = lazyre.New(`<ADDITIONAL_METADATA>(?s:.*?)(?:</ADDITIONAL_METADATA>|$)|<USER_SETTINGS_CHANGE>(?s:.*?)(?:</USER_SETTINGS_CHANGE>|$)`)
+	reAgyResultHead  = lazyre.New(`^(?:(?:Created|Completed) At: [^\n]*\n)+\n?`)
 	reAgyAnswer      = re(`^A(\d+):\s?([^\r\n\x{2028}\x{2029}]*)$`)
-	reAgyLineEnd     = regexp.MustCompile(`\r?\n`)
+	reAgyLineEnd     = lazyre.New(`\r?\n`)
 	reAgyHeadStep    = re(`"step_index"\s*:\s*(\d+)`)
 	reAgyHeadType    = re(`"type"\s*:\s*"([A-Z_]*)"`)
 	reAgyHeadAt      = re(`"created_at"\s*:\s*"([^"\\]*)"`)
 	reAgyFirstStep   = re(`^\s*\{\s*"step_index"\s*:\s*(\d+)`)
-	reAgyTruncMarker = regexp.MustCompile(`<truncated \d+ bytes>`)
+	reAgyTruncMarker = lazyre.New(`<truncated \d+ bytes>`)
 )
 
 // ParseAgy is parseAgy without the file: the items of agy's lines, for
@@ -915,12 +915,12 @@ func agyScanLines(b *agyBranches, buf []byte, base int64) {
 // `<USER_REQUEST>` agy wraps it in, without the metadata it adds after.
 func AgyUserText(raw string) string {
 	if m := reAgyRequest.FindStringSubmatch(raw); m != nil {
-		return trim(m[1])
+		return trim(stripPlainMark(m[1]))
 	}
 	t := reAgyRequestTop.ReplaceAllLiteralString(raw, "")
 	t = reAgyMeta.ReplaceAllLiteralString(t, "")
 	t = strings.ReplaceAll(t, "</USER_REQUEST>", "")
-	return trim(t)
+	return trim(stripPlainMark(t))
 }
 
 // agyResult is a tool result without the "Created At: … / Completed At: …"
@@ -1087,7 +1087,7 @@ func AgyTool(name string, rawArgs any) (string, *jsonx.Object) {
 	return name, a
 }
 
-var reAgyMCP = regexp.MustCompile(`(?s)^mcp_([^_]+)_(.+)$`)
+var reAgyMCP = lazyre.New(`(?s)^mcp_([^_]+)_(.+)$`)
 
 // AgyAnswers is agyAnswers: agy's answers ("A1: …", "A2: User Skipped")
 // in the words Claude Code answers with, which the clients read the

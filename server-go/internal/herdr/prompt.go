@@ -8,13 +8,13 @@ package herdr
 // /i are spelled out: Go's differ.
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // jsS is JavaScript's \s; jsDot is its . without the s flag.
@@ -24,15 +24,15 @@ const (
 )
 
 var (
-	optionRe  = regexp.MustCompile(`^([❯›>]` + jsS + `*)?([0-9]{1,2})[.)]` + jsS + `+(` + jsDot + `+)$`)
-	closingRe = regexp.MustCompile(`^([❯›>]` + jsS + `*)?(Submit|Next)(` + jsS + `{3,}` + jsDot + `*)?$`)
-	boxRe     = regexp.MustCompile(`^\[([ xX✓✔☒])\]` + jsS + `+`)
+	optionRe  = lazyre.New(`^([❯›>]` + jsS + `*)?([0-9]{1,2})[.)]` + jsS + `+(` + jsDot + `+)$`)
+	closingRe = lazyre.New(`^([❯›>]` + jsS + `*)?(Submit|Next)(` + jsS + `{3,}` + jsDot + `*)?$`)
+	boxRe     = lazyre.New(`^\[([ xX✓✔☒])\]` + jsS + `+`)
 	// hintRe is HINT: the keys line under a dialog's choices.
-	hintRe = regexp.MustCompile(`(\b(` + ci("enter") + `|` + ci("return") + `)\b|⏎|↵)` + jsS + `*(` + ci("to") + jsS + `+)?(` +
+	hintRe = lazyre.New(`(\b(` + ci("enter") + `|` + ci("return") + `)\b|⏎|↵)` + jsS + `*(` + ci("to") + jsS + `+)?(` +
 		ci("select") + `|` + ci("confirm") + `|` + ci("continue") + `|` + ci("submit") + `|` + ci("choose") + `|` + ci("toggle") + `)\b|\b` +
 		ci("esc") + `(` + ci("ape") + `)?\b` + jsS + `*(` + ci("to") + jsS + `+)?(` + ci("cancel") + `|` + ci("go back") + `|` + ci("back") + `|` +
 		ci("close") + `|` + ci("dismiss") + `|` + ci("exit") + `|` + ci("skip") + `)\b`)
-	parenRe = regexp.MustCompile(`\([^()]*\)`)
+	parenRe = lazyre.New(`\([^()]*\)`)
 )
 
 // ci spells out JavaScript's /i (without u) for an ASCII word: Go's (?i)
@@ -576,7 +576,7 @@ func parsePrompt(screen string) *pendingPrompt {
 }
 
 // questionHeaderRe is QUESTION_HEADER: agy's "Question 1/2: Which color?".
-var questionHeaderRe = regexp.MustCompile(`^Question [0-9]+/[0-9]+\b`)
+var questionHeaderRe = lazyre.New(`^Question [0-9]+/[0-9]+\b`)
 
 // isMenu is isMenu: whether the numbered list on rows start..end is a menu
 // waiting on a key, not a list the agent wrote (X: @Orz_C).
@@ -618,7 +618,7 @@ func isBoxEdge(t string) bool {
 	return len(r) >= 3 && (r[0] == '╭' || r[0] == '╰') && (r[len(r)-1] == '╮' || r[len(r)-1] == '╯') && allIn(string(r[1:len(r)-1]), "─━")
 }
 
-var promptRowRe = regexp.MustCompile(`^[>❯›](` + jsS + `|$)`)
+var promptRowRe = lazyre.New(`^[>❯›](` + jsS + `|$)`)
 
 // inputBoxBelow is inputBoxBelow: the agent's input box shows below row end.
 func inputBoxBelow(lines []string, end int) bool {
@@ -647,7 +647,7 @@ func inputBoxBelow(lines []string, end int) bool {
 }
 
 // agyTaskRe is AGY_TASK: a row of agy's background tasks.
-var agyTaskRe = regexp.MustCompile(`^[●○◉◌•]` + jsS + `*\[[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?\]` + jsS)
+var agyTaskRe = lazyre.New(`^[●○◉◌•]` + jsS + `*\[[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?\]` + jsS)
 
 // underInputBox is underInputBox: the hint row h is the footer of the
 // agent's input box.
@@ -1072,7 +1072,7 @@ func inner(line string) string {
 	return jsTrim(line)
 }
 
-var trustOptionRe = regexp.MustCompile(`^([❯›>]` + jsS + `*)?((?:Yes|No)\b` + jsDot + `*)$`)
+var trustOptionRe = lazyre.New(`^([❯›>]` + jsS + `*)?((?:Yes|No)\b` + jsDot + `*)$`)
 
 // trustChoice is Claude Code's "Do you trust this folder?" screen, whose
 // two choices have no numbers ("❯ No, exit" above "Yes, I trust this
@@ -1126,9 +1126,9 @@ func trustChoice(lines []string) *pendingPrompt {
 }
 
 var (
-	trustYesRe  = regexp.MustCompile(`^(?:[❯›>]` + jsS + `*)?1\.` + jsS + `+Yes\b`)
-	trustWordRe = regexp.MustCompile(`\btrust\b`)
-	trustWhatRe = regexp.MustCompile(`\b(folder|files|directory|contents|project|workspace)\b`)
+	trustYesRe  = lazyre.New(`^(?:[❯›>]` + jsS + `*)?1\.` + jsS + `+Yes\b`)
+	trustWordRe = lazyre.New(`\btrust\b`)
+	trustWhatRe = lazyre.New(`\b(folder|files|directory|contents|project|workspace)\b`)
 )
 
 // trustPrompt is the question of a "do you trust this folder?" screen, ""

@@ -13,7 +13,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -25,6 +24,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -533,9 +533,9 @@ func (a *App) plpSend(id, msg string) {
 }
 
 var (
-	plpHeadRe    = regexp.MustCompile(`(?i)<head(\s[^>]*)?>`)
-	plpHTMLRe    = regexp.MustCompile(`(?i)<html(\s[^>]*)?>`)
-	plpDoctypeRe = regexp.MustCompile(`(?i)<!doctype[^>]*>`)
+	plpHeadRe    = lazyre.New(`(?i)<head(\s[^>]*)?>`)
+	plpHTMLRe    = lazyre.New(`(?i)<html(\s[^>]*)?>`)
+	plpDoctypeRe = lazyre.New(`(?i)<!doctype[^>]*>`)
 )
 
 // plpBaseStyle comes before the page's own styles, which win over it.
@@ -547,7 +547,7 @@ body { margin: 0; background: var(--alma-background); color: var(--alma-foregrou
 // with the theme's variables and window.alma ahead of its own scripts.
 func plpDoc(html, theme string, gen int) string {
 	head := "<style id=\"alma-theme\">" + theme + "</style>\n" + plpBaseStyle + "\n<script>" + fmt.Sprintf(plpBridge, gen) + "</script>\n"
-	for _, re := range []*regexp.Regexp{plpHeadRe, plpHTMLRe, plpDoctypeRe} {
+	for _, re := range []*lazyre.Regexp{plpHeadRe, plpHTMLRe, plpDoctypeRe} {
 		if at := re.FindStringIndex(html); at != nil {
 			return html[:at[1]] + "\n" + head + html[at[1]:]
 		}

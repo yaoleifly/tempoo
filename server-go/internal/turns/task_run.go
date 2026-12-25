@@ -21,7 +21,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"regexp"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -32,6 +31,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/agentcrew"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/tasks"
 )
@@ -682,7 +682,7 @@ func (r *taskRun) run(ctx context.Context, cancel context.CancelFunc, in *Subage
 	return out, nil
 }
 
-var maskedErrorRe = regexp.MustCompile(`(?i)^an error occurred\.?$`)
+var maskedErrorRe = lazyre.New(`(?i)^an error occurred\.?$`)
 
 // describeTaskFailure is taskManager.ts describeFailure's message, isAbort
 // and name for a run's error (goSubagentError: an Error with the wire's

@@ -630,13 +630,28 @@ data class ModelInfo(
  *  "· routing group". Mirrors electron/model-display-name.ts. */
 fun modelDisplayName(name: String?, id: String): String {
     val n = name?.trim().orEmpty()
-    if (n.isEmpty()) return id
-    if (!n.startsWith("·")) return n
+    if (n.isEmpty()) return shortModelName(id)
+    if (!n.startsWith("·")) return shortModelName(n)
     val source = n.substring(1).trim()
-    if (source.isEmpty()) return id
+    if (source.isEmpty()) return shortModelName(id)
     val slash = id.lastIndexOf('/')
-    val base = if (source.equals("routing group", ignoreCase = true) && slash >= 0 && slash < id.length - 1) id.substring(slash + 1) else id
+    val base = if (source.equals("routing group", ignoreCase = true) && slash >= 0 && slash < id.length - 1) id.substring(slash + 1) else shortModelName(id)
     return "$base · $source"
+}
+
+/** A name without its resource path: Fireworks lists its models as
+ *  "accounts/fireworks/models/<name>" and its routers as
+ *  "accounts/fireworks/routers/<name>", so a narrow row was cut before the
+ *  part that tells two models apart (Discord: jjb). A router says that it is
+ *  one, as a model may have the same name; another account's model keeps the
+ *  account. Any other name is returned as it is. */
+fun shortModelName(name: String): String {
+    if (!name.startsWith("accounts/")) return name
+    val parts = name.split("/", limit = 4)
+    if (parts.size != 4 || parts[1].isEmpty() || parts[3].isEmpty()) return name
+    if (parts[2] != "models" && parts[2] != "routers") return name
+    val model = if (parts[1] == "fireworks") parts[3] else "${parts[1]}/${parts[3]}"
+    return if (parts[2] == "routers") "$model · router" else model
 }
 
 fun MessageMetadata.withSlot(slot: String?): MessageMetadata =

@@ -341,3 +341,40 @@ func TestFilesEndpointDepthParam(t *testing.T) {
 		t.Fatalf("full tree src.children len=%d, want 1", len(fullChildren))
 	}
 }
+
+// TestTreeCacheDropsOldTrees: a tree past its time, or of a folder that
+// changed, is not held.
+func TestTreeCacheDropsOldTrees(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tc := &treeCache{slowThreshold: time.Nanosecond, slowFreshTTL: 60 * time.Millisecond}
+	held := func() int {
+		tc.mu.Lock()
+		defer tc.mu.Unlock()
+		return len(tc.entries)
+	}
+	get := func() {
+		t.Helper()
+		if _, err := tc.get(context.Background(), root, false, 100, 5, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	get()
+	if held() != 1 {
+		t.Fatal("a slow tree is kept for a while")
+	}
+	for i := 0; held() != 0; i++ {
+		if i == 100 {
+			t.Fatal("still held past its time")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	tc.slowFreshTTL = time.Minute
+	get()
+	tc.markDirty(root)
+	if held() != 0 {
+		t.Fatal("still held after the folder changed")
+	}
+}

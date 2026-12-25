@@ -1,13 +1,14 @@
 package herdr
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // reHcOpen is where a HERDR Core message starts: `<hc>` (a note about a
 // child) or `<hc from="t6k">` (another terminal's hc send).
-var reHcOpen = regexp.MustCompile(`<hc(\s[^>]*)?>`)
+var reHcOpen = lazyre.New(`<hc(\s[^>]*)?>`)
 
 // blankHcNotes blanks the rows of HERDR Core's messages, `<hc>…</hc>`,
 // keeping the row count. Typed into an agent, they stay on its screen as

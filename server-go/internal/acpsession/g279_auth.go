@@ -3,10 +3,10 @@ package acpsession
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // G279c: acp-launch.ts's auth and env helpers, and acp-session-manager.ts's
@@ -46,7 +46,7 @@ func AcpAgentKeyEnv(acpCommand, apiKey string) map[string]*string {
 	return map[string]*string{name: &key}
 }
 
-var envNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+var envNameRE = lazyre.New(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // AcpUserEnv is acpUserEnv: the provider's own NAME → string pairs (its
 // acpEnv column), nil when there are none.
@@ -84,8 +84,8 @@ func WithAcpUserEnv(env map[string]*string, userEnv any) map[string]*string {
 	return out
 }
 
-var cmdLauncherRE = regexp.MustCompile(`(?i)(^|[\\/])cmd(\.exe)?$`)
-var codexAcpRE = regexp.MustCompile(`(?i)codex-acp`)
+var cmdLauncherRE = lazyre.New(`(?i)(^|[\\/])cmd(\.exe)?$`)
+var codexAcpRE = lazyre.New(`(?i)codex-acp`)
 
 // CodexAcpFlavor is codexAcpFlavor: "current" (@agentclientprotocol),
 // "legacy" (Zed's) or "" for a launch that names neither. inspect reads a

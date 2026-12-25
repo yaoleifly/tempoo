@@ -20,7 +20,7 @@ type fxPaTextareaSt struct {
 // fxPaTextareas keys each textarea's height by the runner's value pointer.
 var fxPaTextareas = map[*string]*fxPaTextareaSt{}
 
-var fxPaGrip = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 10 10"><path d="M9.5 2.5 2.5 9.5M9.5 6.5 6.5 9.5" stroke="currentColor" stroke-width="1" fill="none" stroke-linecap="round"/></svg>`))
+var fxPaGrip = svgLit(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 10 10"><path d="M9.5 2.5 2.5 9.5M9.5 6.5 6.5 9.5" stroke="currentColor" stroke-width="1" fill="none" stroke-linecap="round"/></svg>`)
 
 // fxPaTextarea is the runner's Textarea with the resizer.
 func fxPaTextarea(c *ui.Context, p *theme.Palette, v *string, placeholder string, minH float32, paste func(string) bool) {

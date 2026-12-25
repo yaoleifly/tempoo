@@ -12,13 +12,13 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // TurnFileBytes is fileUrlBytes(url): the part's bytes, nil where Node has
@@ -182,8 +182,8 @@ func Materialize(root string, b []byte, filename, mediaType string) (path string
 	return f.Path, true, f.Write()
 }
 
-var unsafeOnDisk = regexp.MustCompile(`[/\\:*?"<>|]`)
-var notAlnum = regexp.MustCompile(`[^a-zA-Z0-9]`)
+var unsafeOnDisk = lazyre.New(`[/\\:*?"<>|]`)
+var notAlnum = lazyre.New(`[^a-zA-Z0-9]`)
 
 // safeAttachmentName is safeAttachmentFilename(filename, mediaType).
 func safeAttachmentName(filename, mediaType string) (string, bool) {

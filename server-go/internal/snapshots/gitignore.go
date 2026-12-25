@@ -10,12 +10,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/store"
 )
 
@@ -133,7 +133,7 @@ func HasSnapshotIgnoreEntry(content string) bool {
 	return false
 }
 
-var gitdirLineRe = regexp.MustCompile(`(?m)^\s*gitdir:\s*(.+?)\s*$`)
+var gitdirLineRe = lazyre.New(`(?m)^\s*gitdir:\s*(.+?)\s*$`)
 
 type gitExecResult struct {
 	exitCode   int

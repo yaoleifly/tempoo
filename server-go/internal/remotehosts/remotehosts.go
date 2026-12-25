@@ -13,13 +13,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -83,9 +83,9 @@ func sshTargets(db *sql.DB) (map[string]bool, error) {
 // lineRE is /^(\S+)\s*(?:=\s*|\s+)(.*)$/ for an ASCII line without CR
 // (RE2's \S would take a \v; Perl-style leftmost-first keeps the greedy
 // key Node's backtracking settles on, as in "Key=a=b").
-var lineRE = regexp.MustCompile(`^([^ \t\v\f]+)[ \t\v\f]*(?:=[ \t\v\f]*|[ \t\v\f]+)(.*)$`)
+var lineRE = lazyre.New(`^([^ \t\v\f]+)[ \t\v\f]*(?:=[ \t\v\f]*|[ \t\v\f]+)(.*)$`)
 
-var wsRE = regexp.MustCompile(`[ \t\v\f]+`)
+var wsRE = lazyre.New(`[ \t\v\f]+`)
 
 // List is listSshConfigHosts() for the home directory home. ok=false for a
 // config this port does not read exactly as Node (non-ASCII outside

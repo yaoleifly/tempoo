@@ -23,13 +23,13 @@ import (
 	"log"
 	"math"
 	"os"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // PrepareInGo is false under ALMA_NODE_PROXY_PREPARE=1.
@@ -57,7 +57,7 @@ type Runtime struct {
 	GOOS, GOARCH string
 }
 
-var nodeVersionRe = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+var nodeVersionRe = lazyre.New(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
 
 // ParseRuntime reads almapack's VERSION file ("alma-server X", "node vX",
 // "abi N", "platform os/arch").

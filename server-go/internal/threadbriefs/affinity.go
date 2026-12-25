@@ -12,12 +12,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf16"
 
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
@@ -64,8 +64,8 @@ func strBg(v any, max int) string {
 // ---- prefilter ------------------------------------------------------------
 
 var (
-	tokenJunk = regexp.MustCompile(`[` + jsSpace + `_/\\.,:;!?'"()\[\]{}<>·、，。！？：；「」『』（）]+`)
-	cardSplit = regexp.MustCompile(`[` + jsSpace + `,、，。;；]+`)
+	tokenJunk = lazyre.New(`[` + jsSpace + `_/\\.,:;!?'"()\[\]{}<>·、，。！？：；「」『』（）]+`)
+	cardSplit = lazyre.New(`[` + jsSpace + `,、，。;；]+`)
 )
 
 var stopTokens = map[string]bool{"code": true, "app": true, "ui": true, "api": true, "bug": true, "test": true, "file": true, "project": true, "项目": true, "代码": true, "问题": true, "功能": true, "文件": true}
@@ -266,7 +266,7 @@ func renderCandidate(c *candidate, index int) string {
 }
 
 // jsonFence is parseJsonObject's fence strip (no trim, unlike parseBrief).
-var jsonFence = regexp.MustCompile("^```(?:json)?[" + jsSpace + "]*|[" + jsSpace + "]*```$")
+var jsonFence = lazyre.New("^```(?:json)?[" + jsSpace + "]*|[" + jsSpace + "]*```$")
 
 // parseJSONObject is projects.ts's parseJsonObject: nil for no object;
 // ErrDefer for a lone surrogate. A JSON array or scalar in braces cannot
@@ -597,11 +597,11 @@ func (s *Service) tryCreate(ctx context.Context, db *sql.DB, cluster []*candidat
 // ---- default location -----------------------------------------------------
 
 var (
-	jsSpaces   = regexp.MustCompile(`[` + jsSpace + `]+`)
-	fsIllegal  = regexp.MustCompile(`[\\/:*?"<>|]+`)
-	dashes     = regexp.MustCompile(`-+`)
-	edgeDashes = regexp.MustCompile(`^-+|-+$`)
-	tailDashes = regexp.MustCompile(`-+$`)
+	jsSpaces   = lazyre.New(`[` + jsSpace + `]+`)
+	fsIllegal  = lazyre.New(`[\\/:*?"<>|]+`)
+	dashes     = lazyre.New(`-+`)
+	edgeDashes = lazyre.New(`^-+|-+$`)
+	tailDashes = lazyre.New(`-+$`)
 )
 
 // slugifySessionName is database-sqlite.ts's.

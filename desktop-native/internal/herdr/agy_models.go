@@ -1,9 +1,10 @@
 package herdr
 
 import (
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // Antigravity's `agy models` lists a model once per thinking level
@@ -12,8 +13,8 @@ import (
 // takes /model <id> and /effort <level> mid-chat (X: @liukaybee).
 
 var (
-	reAgyLabelLevel = regexp.MustCompile(`^(.*\S)\s*\(([A-Za-z]+)\)$`)
-	reAgyIDLevel    = regexp.MustCompile(`^(.+)-([a-z]+)$`)
+	reAgyLabelLevel = lazyre.New(`^(.*\S)\s*\(([A-Za-z]+)\)$`)
+	reAgyIDLevel    = lazyre.New(`^(.+)-([a-z]+)$`)
 )
 
 // AgyEfforts are the levels agy's /effort takes, lowest first.

@@ -15,7 +15,6 @@ import (
 	"encoding/hex"
 	"net/http"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodechild"
 	"github.com/yetone/alma/server-go/internal/router"
 )
@@ -120,10 +120,10 @@ func (s *Server) nodeWakesRoute(w http.ResponseWriter, r *http.Request, _ []byte
 var wakeCut = []string{"boot: team tables", "team host", "remote host report", "startup recovery unreadable", "scheduled sends unreadable", "thread loops unreadable"}
 
 var (
-	wakeUUID   = regexp.MustCompile(`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`)
-	wakeIP     = regexp.MustCompile(`[0-9]{1,3}(\.[0-9]{1,3}){3}(:[0-9]+)?`)
-	wakeLongID = regexp.MustCompile(`[A-Za-z0-9_-]*[0-9][A-Za-z0-9_-]{11,}`)
-	wakeHost   = regexp.MustCompile(`[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+`)
+	wakeUUID   = lazyre.New(`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`)
+	wakeIP     = lazyre.New(`[0-9]{1,3}(\.[0-9]{1,3}){3}(:[0-9]+)?`)
+	wakeLongID = lazyre.New(`[A-Za-z0-9_-]*[0-9][A-Za-z0-9_-]{11,}`)
+	wakeHost   = lazyre.New(`[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+`)
 	// wakeFiles are Alma's own file names a reason may give.
 	wakeFiles = map[string]bool{"hooks.json": true, "jobs.json": true, "mcp.json": true, "settings.json": true, "package.json": true, "go-plugin-live.json": true, "go-plugin-lists.json": true, "tasks.json": true}
 )

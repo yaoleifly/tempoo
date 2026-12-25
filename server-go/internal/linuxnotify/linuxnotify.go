@@ -12,7 +12,6 @@ package linuxnotify
 import (
 	"html"
 	"path"
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -21,6 +20,7 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/macnotify"
 )
 
@@ -239,10 +239,10 @@ func stripDesktopSuffix(s string) string {
 }
 
 var (
-	blockBreakRE = regexp.MustCompile(`(?i)<\s*(?:br\s*/?|/\s*(?:p|div|li|tr))\s*>`)
-	imgAltRE     = regexp.MustCompile(`(?i)<\s*img\b[^>]*\balt\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*/?\s*>`)
-	htmlTagRE    = regexp.MustCompile(`</?[a-zA-Z][^<>]*>`)
-	multiNLRE    = regexp.MustCompile(`\n{3,}`)
+	blockBreakRE = lazyre.New(`(?i)<\s*(?:br\s*/?|/\s*(?:p|div|li|tr))\s*>`)
+	imgAltRE     = lazyre.New(`(?i)<\s*img\b[^>]*\balt\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*/?\s*>`)
+	htmlTagRE    = lazyre.New(`</?[a-zA-Z][^<>]*>`)
+	multiNLRE    = lazyre.New(`\n{3,}`)
 )
 
 // StripMarkup removes freedesktop notification HTML subset tags (<b>, <i>, <u>,

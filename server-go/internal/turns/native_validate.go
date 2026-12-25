@@ -15,13 +15,13 @@ package turns
 
 import (
 	"math"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/htmlmd"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 )
 
@@ -453,9 +453,9 @@ func (f nvField) check(x any) (any, bool) {
 
 // nvDigits is taskSchema's /^\s*\d+\s*$/ over ASCII white space; a string
 // with other white space goes to Node (JS's \s takes more).
-var nvDigits = regexp.MustCompile(`^[ \t\n\v\f\r]*[0-9]+[ \t\n\v\f\r]*$`)
+var nvDigits = lazyre.New(`^[ \t\n\v\f\r]*[0-9]+[ \t\n\v\f\r]*$`)
 
 const nvJSSpace = " \t\n\v\f\r"
 
 // presUUID is zod 4's z.string().uuid() pattern (core/regexes.js uuid()).
-var presUUID = regexp.MustCompile(`^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$`)
+var presUUID = lazyre.New(`^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$`)

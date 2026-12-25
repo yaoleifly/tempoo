@@ -16,6 +16,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // site-icon.ts limits.
@@ -72,9 +73,9 @@ func (u *webURL) href() string { return u.origin() + u.path + u.query + u.fragme
 
 // hostRe is a hostname that WHATWG keeps as is once lowercased: ASCII
 // letters, digits, hyphens and dots, not punycode.
-var hostRe = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.?$`)
+var hostRe = lazyre.New(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.?$`)
 
-var dottedQuad = regexp.MustCompile(`^(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}$`)
+var dottedQuad = lazyre.New(`^(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}$`)
 
 // urlByte is the ASCII WHATWG copies unchanged into a special URL's path,
 // query and fragment.
@@ -204,7 +205,7 @@ func parseAbsolute(s string) (*webURL, error) {
 	return &webURL{scheme: scheme, host: host, port: port, path: path, query: query, fragment: fragment}, nil
 }
 
-var schemeStart = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*:`)
+var schemeStart = lazyre.New(`^[a-zA-Z][a-zA-Z0-9+.-]*:`)
 
 // resolveRef is site-icon.ts resolve(href, base): the http(s) href, or ""
 // when the URL is malformed or of another scheme. err is errUnported for
@@ -302,11 +303,11 @@ type candidate struct {
 const jsSpace = `[\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}]`
 
 var (
-	linkTag  = regexp.MustCompile(`(?i)<link\b[^>]*>`)
+	linkTag  = lazyre.New(`(?i)<link\b[^>]*>`)
 	attrRes  = map[string]*regexp.Regexp{}
-	sizeTok  = regexp.MustCompile(`(?i)^(\d+)x(\d+)$`)
-	svgURL   = regexp.MustCompile(`(?i)\.svg(?:$|\?)`)
-	jsSpaces = regexp.MustCompile(jsSpace + `+`)
+	sizeTok  = lazyre.New(`(?i)^(\d+)x(\d+)$`)
+	svgURL   = lazyre.New(`(?i)\.svg(?:$|\?)`)
+	jsSpaces = lazyre.New(jsSpace + `+`)
 )
 
 func init() {

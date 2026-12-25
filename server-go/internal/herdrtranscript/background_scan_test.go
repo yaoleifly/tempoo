@@ -2,8 +2,10 @@ package herdrtranscript
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -110,4 +112,29 @@ func TestIndexJobLine(t *testing.T) {
 	if len(s.jobs) != 2 || len(s.calls) != 0 {
 		t.Fatal(s.jobs, s.calls)
 	}
+}
+
+// TestIndexJobResultHoldsNoLine: a job's name is kept, not the result line
+// it was read from.
+func TestIndexJobResultHoldsNoLine(t *testing.T) {
+	held := func() uint64 {
+		runtime.GC()
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return m.HeapAlloc
+	}
+	s := &jobIndex{calls: map[string]int64{}, jobs: map[string][]jobEntry{}}
+	was := held()
+	for i := range 40 {
+		line := fmt.Sprintf(`{"message":{"content":[{"type":"tool_result","tool_use_id":"toolu_%d","content":"Command running in background with ID: b%06d. %s"}]}}`, i, i, strings.Repeat("x", 500_000))
+		indexJobResult(s, []byte(line), int64(i))
+	}
+	if len(s.jobs) != 40 {
+		t.Fatalf("%d jobs", len(s.jobs))
+	}
+	if now := held(); now > was+2<<20 {
+		t.Errorf("40 jobs hold %d KB", (now-was)>>10)
+	}
+	runtime.KeepAlive(s)
 }

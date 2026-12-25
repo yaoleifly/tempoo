@@ -1,11 +1,11 @@
 package herdrtranscript
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // isMachineMessage: harness records that open with a tag (a
@@ -25,7 +25,7 @@ func userItem(id, time, raw string, images []Image) *Item {
 }
 
 func userItems(id, time, raw string, images []Image) []*Item {
-	text := trim(stripReminders(raw))
+	text := trim(stripPlainMark(stripReminders(raw)))
 	if t := teammateItems(id, time, text); len(t) > 0 {
 		return t
 	}
@@ -242,7 +242,7 @@ func planSummary(v any) string {
 	return strconv.Itoa(done) + "/" + strconv.Itoa(len(list))
 }
 
-var reScriptArg = regexp.MustCompile(`\b(?:prompt|query|description|url|path)[ \t]*:[ \t]*(?:"((?:[^"\\\n\r]|\\[^\n\r])*)"|'([^'\\\n\r]*)'|` + "`" + `([^` + "`" + `\\$]*)` + "`" + `)`)
+var reScriptArg = lazyre.New(`\b(?:prompt|query|description|url|path)[ \t]*:[ \t]*(?:"((?:[^"\\\n\r]|\\[^\n\r])*)"|'([^'\\\n\r]*)'|` + "`" + `([^` + "`" + `\\$]*)` + "`" + `)`)
 
 // scriptArg is the first `prompt: "…"` (or query, url, path; '…' and
 // backquoted too) a script passes.
@@ -498,27 +498,27 @@ func PiTool(name string, args any) (string, any) {
 }
 
 var (
-	reHTTPURL         = regexp.MustCompile(`(?i)^https?://`)
-	reHashlineHead    = regexp.MustCompile(`^\[([^\]\n]+?)#[0-9A-Za-z]+\]`)
-	reOmpPatchOpen    = regexp.MustCompile(`(?:^|\n)@@:open[ \t]+([^\r\n]+)`)
-	reOmpDiffLine     = regexp.MustCompile(`^([ +-])\s*(\d+)\|(.*)$`)
-	reHTMLComment     = regexp.MustCompile(`(?s)<!--.*?-->`)
-	reHTMLScriptStyle = regexp.MustCompile(`(?is)<(script|style)\b[^>]*>.*?</(?:script|style)>`)
-	reHTMLForm        = regexp.MustCompile(`(?is)<form\b[^>]*>(.*?)(?:</form>|$)`)
-	reHTMLBooldeck    = regexp.MustCompile(`(?is)<booldeck\b([^>]*)>(.*?)</booldeck>`)
-	reHTMLCard        = regexp.MustCompile(`(?is)<card\b([^>]*)>(.*?)</card>`)
-	reHTMLPreSvg      = regexp.MustCompile(`(?is)<(?:pre|svg)\b[^>]*>.*?</(?:pre|svg)>`)
-	reHTMLParagraph   = regexp.MustCompile(`(?is)<(?:p|h[1-6])\b[^>]*>(.*?)</(?:p|h[1-6])>`)
-	reHTMLImg         = regexp.MustCompile(`(?is)<img\b([^>]*)>`)
-	reHTMLBr          = regexp.MustCompile(`(?is)<br\s*/?>`)
-	reHTMLControlTag  = regexp.MustCompile(`(?i)<(?:input|select|textarea)\b`)
-	reHTMLControlDrop = regexp.MustCompile(`(?is)<(?:select|textarea|svg)\b[^>]*>.*?</(?:select|textarea|svg)>|<input\b[^>]*>`)
-	reHTMLAnyTag      = regexp.MustCompile(`(?s)<[^>]+>`)
-	reHTMLAttr        = regexp.MustCompile(`([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>` + "`" + `]+)))?`)
-	reHTMLLabel       = regexp.MustCompile(`(?is)<label\b([^>]*)>(.*?)</label>`)
-	reHTMLOption      = regexp.MustCompile(`(?is)<option\b([^>]*)>(.*?)</option>`)
-	reHTMLEntity      = regexp.MustCompile(`&(?:#(\d+)|#x([0-9a-fA-F]+)|(amp|lt|gt|quot|apos|nbsp));`)
-	rePiAskJSONHead   = regexp.MustCompile(`^(?:User answers:|No answer before the timeout; submitted the form's current values:|Ask interrupted by message\. Answers the user gave before it:)\s*`)
+	reHTTPURL         = lazyre.New(`(?i)^https?://`)
+	reHashlineHead    = lazyre.New(`^\[([^\]\n]+?)#[0-9A-Za-z]+\]`)
+	reOmpPatchOpen    = lazyre.New(`(?:^|\n)@@:open[ \t]+([^\r\n]+)`)
+	reOmpDiffLine     = lazyre.New(`^([ +-])\s*(\d+)\|(.*)$`)
+	reHTMLComment     = lazyre.New(`(?s)<!--.*?-->`)
+	reHTMLScriptStyle = lazyre.New(`(?is)<(script|style)\b[^>]*>.*?</(?:script|style)>`)
+	reHTMLForm        = lazyre.New(`(?is)<form\b[^>]*>(.*?)(?:</form>|$)`)
+	reHTMLBooldeck    = lazyre.New(`(?is)<booldeck\b([^>]*)>(.*?)</booldeck>`)
+	reHTMLCard        = lazyre.New(`(?is)<card\b([^>]*)>(.*?)</card>`)
+	reHTMLPreSvg      = lazyre.New(`(?is)<(?:pre|svg)\b[^>]*>.*?</(?:pre|svg)>`)
+	reHTMLParagraph   = lazyre.New(`(?is)<(?:p|h[1-6])\b[^>]*>(.*?)</(?:p|h[1-6])>`)
+	reHTMLImg         = lazyre.New(`(?is)<img\b([^>]*)>`)
+	reHTMLBr          = lazyre.New(`(?is)<br\s*/?>`)
+	reHTMLControlTag  = lazyre.New(`(?i)<(?:input|select|textarea)\b`)
+	reHTMLControlDrop = lazyre.New(`(?is)<(?:select|textarea|svg)\b[^>]*>.*?</(?:select|textarea|svg)>|<input\b[^>]*>`)
+	reHTMLAnyTag      = lazyre.New(`(?s)<[^>]+>`)
+	reHTMLAttr        = lazyre.New(`([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>` + "`" + `]+)))?`)
+	reHTMLLabel       = lazyre.New(`(?is)<label\b([^>]*)>(.*?)</label>`)
+	reHTMLOption      = lazyre.New(`(?is)<option\b([^>]*)>(.*?)</option>`)
+	reHTMLEntity      = lazyre.New(`&(?:#(\d+)|#x([0-9a-fA-F]+)|(amp|lt|gt|quot|apos|nbsp));`)
+	rePiAskJSONHead   = lazyre.New(`^(?:User answers:|No answer before the timeout; submitted the form's current values:|Ask interrupted by message\. Answers the user gave before it:)\s*`)
 )
 
 func decodePiHTML(s string) string {

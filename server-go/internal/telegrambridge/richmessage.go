@@ -1,13 +1,13 @@
 package telegrambridge
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Bot API 10.1 Rich Message limits (https://core.telegram.org/bots/api#rich-messages):
@@ -26,7 +26,7 @@ const (
 )
 
 var (
-	tableCellBRRe = regexp.MustCompile(`(?i)<br\s*/?>`)
+	tableCellBRRe = lazyre.New(`(?i)<br\s*/?>`)
 )
 
 // shouldSendAsRichMessage reports whether text contains any Markdown formatting

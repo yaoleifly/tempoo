@@ -6,21 +6,22 @@ import (
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // The four passes of stripTerminalAnsi (electron/terminalManager.ts). The
 // patterns are ASCII-only and RE2's leftmost-first matching picks what V8's
 // backtracking picks for them.
 var (
-	oscRe     = regexp.MustCompile(`\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`)
-	csiRe     = regexp.MustCompile(`[\x1b\x{9b}][\[\]()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-PR-TZcf-ntqry=><~]`)
-	keypadRe  = regexp.MustCompile(`\x1b[=>]`)
-	controlRe = regexp.MustCompile(`[\x00-\x08\x0b\x0c\x0e-\x1f]`)
-	crlfRe    = regexp.MustCompile(`\r\n?`)
-	blanksRe  = regexp.MustCompile(`\n{3,}`)
-	printfRe  = regexp.MustCompile(`printf '%s(?::%s)?\\n'`)
+	oscRe     = lazyre.New(`\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`)
+	csiRe     = lazyre.New(`[\x1b\x{9b}][\[\]()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-PR-TZcf-ntqry=><~]`)
+	keypadRe  = lazyre.New(`\x1b[=>]`)
+	controlRe = lazyre.New(`[\x00-\x08\x0b\x0c\x0e-\x1f]`)
+	crlfRe    = lazyre.New(`\r\n?`)
+	blanksRe  = lazyre.New(`\n{3,}`)
+	printfRe  = lazyre.New(`printf '%s(?::%s)?\\n'`)
 	// JS `\s` spelled out (RE2's \s is ASCII only).
-	promptNoiseRe = regexp.MustCompile(`^[\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}%\x{2500}-\x{257f}\x{2800}-\x{28ff}\x{e0a0}-\x{e0d7}\x{f000}-\x{f2ff}]*$`)
+	promptNoiseRe = lazyre.New(`^[\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}%\x{2500}-\x{257f}\x{2800}-\x{28ff}\x{e0a0}-\x{e0d7}\x{f000}-\x{f2ff}]*$`)
 )
 
 // StripANSI is stripTerminalAnsi: OSC, CSI, keypad-mode switches and stray

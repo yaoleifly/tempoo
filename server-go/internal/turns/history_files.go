@@ -28,7 +28,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -36,6 +35,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/attachments"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // HistoryFilesEnv tells Node that Go's runner also runs the steps after the
@@ -45,7 +45,7 @@ const HistoryFilesEnv = "ALMA_GO_TURN_HISTORY_FILES"
 
 // historyGalleryURL is the file part URL turn-history.ts's
 // historyFilePartInGo takes: this server's gallery cache, a plain name.
-var historyGalleryURL = regexp.MustCompile(`^http://(localhost|127\.0\.0\.1):[0-9]+/api/gallery/cache/([A-Za-z0-9._-]+)$`)
+var historyGalleryURL = lazyre.New(`^http://(localhost|127\.0\.0\.1):[0-9]+/api/gallery/cache/([A-Za-z0-9._-]+)$`)
 
 // HistoryGalleryName is the gallery-cache name of a file part URL Go's
 // runner reads, or "".

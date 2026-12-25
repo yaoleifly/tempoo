@@ -6,12 +6,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // Origin runs fix-path in its main process before the server starts
@@ -29,7 +30,7 @@ var fa6TimedOut atomic.Bool
 
 const fa6EnvMark = "_ALMA_SHELL_ENV_"
 
-var fa6ANSI = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]")
+var fa6ANSI = lazyre.New("\x1b\\[[0-9;?]*[ -/]*[@-~]")
 
 // fa6FixPath merges the login shell's PATH into the process's (darwin and
 // linux; ALMA_FA6_NO_FIXPATH=1 skips it).

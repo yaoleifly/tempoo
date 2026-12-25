@@ -1,9 +1,10 @@
 package app
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // ConversationTimeline's toPreview: flatten a turn's text into one clean
@@ -13,21 +14,21 @@ import (
 
 const rgTlPreviewCap = 2000 // PREVIEW_INPUT_CAP
 
-var rgTlQuoteTag = regexp.MustCompile(`</?quote\b[^>]*>`)
+var rgTlQuoteTag = lazyre.New(`</?quote\b[^>]*>`)
 
 var rgTlPreviewSteps = []struct {
-	re  *regexp.Regexp
+	re  *lazyre.Regexp
 	rep string
 }{
-	{regexp.MustCompile("(?s)```.*?```"), " "},            // fenced code blocks
-	{regexp.MustCompile("`([^`]+)`"), "$1"},               // inline code
-	{regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`), "$1"}, // links / images
-	{regexp.MustCompile(`(?m)^#{1,6}\s+`), ""},            // headings
-	{regexp.MustCompile(`(?m)^\s*>\s?`), ""},              // blockquotes
-	{regexp.MustCompile(`(?m)^\s*[-*+]\s+`), ""},          // bullet lists
-	{regexp.MustCompile(`(?m)^\s*\d+\.\s+`), ""},          // numbered lists
-	{regexp.MustCompile(`[*_~]{1,3}`), ""},                // emphasis markers
-	{regexp.MustCompile("```+\\w*"), " "},                 // fence left open by the cap
+	{lazyre.New("(?s)```.*?```"), " "},            // fenced code blocks
+	{lazyre.New("`([^`]+)`"), "$1"},               // inline code
+	{lazyre.New(`!?\[([^\]]*)\]\([^)]*\)`), "$1"}, // links / images
+	{lazyre.New(`(?m)^#{1,6}\s+`), ""},            // headings
+	{lazyre.New(`(?m)^\s*>\s?`), ""},              // blockquotes
+	{lazyre.New(`(?m)^\s*[-*+]\s+`), ""},          // bullet lists
+	{lazyre.New(`(?m)^\s*\d+\.\s+`), ""},          // numbered lists
+	{lazyre.New(`[*_~]{1,3}`), ""},                // emphasis markers
+	{lazyre.New("```+\\w*"), " "},                 // fence left open by the cap
 }
 
 // rgTlPreview is toPreview, then capped at max bytes on a rune boundary
@@ -41,7 +42,7 @@ func rgTlPreview(s string, max int) string {
 		s = rgTlCut(s, 4*rgTlPreviewCap)
 	}
 	if strings.IndexByte(s, '<') >= 0 {
-		for _, re := range []*regexp.Regexp{n3aReAppshot, n3aRePicked, n3aReReminder, n3aReThink} {
+		for _, re := range []*lazyre.Regexp{n3aReAppshot, n3aRePicked, n3aReReminder, n3aReThink} {
 			s = re.ReplaceAllString(s, " ")
 		}
 		s = rgTlQuoteTag.ReplaceAllString(s, " ")

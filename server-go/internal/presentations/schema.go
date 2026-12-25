@@ -10,10 +10,10 @@ package presentations
 
 import (
 	"math"
-	"regexp"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const maxSafeInt = 1<<53 - 1
@@ -219,7 +219,7 @@ func runOK(v any) bool {
 	return f.ok
 }
 
-var iconName = regexp.MustCompile(`^[a-z0-9-]+$`)
+var iconName = lazyre.New(`^[a-z0-9-]+$`)
 
 func altText(f *fv) { f.str("altText", true, 1, 500) }
 
@@ -431,7 +431,7 @@ func designOK(v any) bool {
 // isoDatetime is the subset of z.string().datetime() (zod 4: a calendar
 // date, T, HH:MM with optional :SS and fraction, then Z) Go accepts: full
 // seconds and at most 3 fraction digits, where Date.parse is plain.
-var isoDatetime = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$`)
+var isoDatetime = lazyre.New(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$`)
 
 // datetimeMS is Date.parse of a value that passed z.string().datetime().
 func datetimeMS(v any) (int64, bool) {

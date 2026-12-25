@@ -35,7 +35,6 @@ import (
 	"log"
 	"math"
 	"os"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -43,6 +42,7 @@ import (
 
 	"github.com/yetone/alma/server-go/ai/acp"
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -491,7 +491,7 @@ func finalizeTrace(ctx context.Context, db *sql.DB, op *opTrace, messageID strin
 	}
 }
 
-var traceSDKSuffix = regexp.MustCompile(`(?i)\.(chat|responses|completion|messages|embedding)$`)
+var traceSDKSuffix = lazyre.New(`(?i)\.(chat|responses|completion|messages|embedding)$`)
 
 // normalizeTraceProviderID is traceIdentity.ts's ("" for null).
 func normalizeTraceProviderID(raw string) string {

@@ -9,13 +9,13 @@ package turns
 import (
 	"fmt"
 	"math"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -43,8 +43,8 @@ func optionalAny(v any) (string, bool) {
 }
 
 var (
-	redactBearerRE = regexp.MustCompile(`(?i)(authorization\s*[:=]\s*["']?bearer\s+)[^\s,"'}]+`)
-	redactKeyRE    = regexp.MustCompile(`(?i)(["']?(?:api[_-]?key|token|secret)["']?\s*[:=]\s*["'])[^"']+(["'])`)
+	redactBearerRE = lazyre.New(`(?i)(authorization\s*[:=]\s*["']?bearer\s+)[^\s,"'}]+`)
+	redactKeyRE    = lazyre.New(`(?i)(["']?(?:api[_-]?key|token|secret)["']?\s*[:=]\s*["'])[^"']+(["'])`)
 )
 
 // redactSecrets is generation-error.ts's before its .slice(0, 2000), which
@@ -130,8 +130,8 @@ func parseProviderError(v any, depth int) providerErr {
 	return out
 }
 
-var durationRE = regexp.MustCompile(`(\d+(?:\.\d+)?)(ms|d|h|m|s)`)
-var plainSecsRE = regexp.MustCompile(`^\d+(\.\d+)?$`)
+var durationRE = lazyre.New(`(\d+(?:\.\d+)?)(ms|d|h|m|s)`)
+var plainSecsRE = lazyre.New(`^\d+(\.\d+)?$`)
 
 // parseDurationMs is generation-error.ts's.
 func parseDurationMs(value string) (float64, bool) {
@@ -234,13 +234,13 @@ func limitResetAt(headers map[string]string, body string, hasBody bool, now floa
 }
 
 var (
-	retryDelayRE      = regexp.MustCompile(`"retryDelay"\s*:\s*"([^"]+)"`)
-	usageRetryAfterRE = regexp.MustCompile(`(?i)\bretry[-_\s]?after\s*[:=]\s*(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?|d|days?)?\b`)
-	usageResetInRE    = regexp.MustCompile(`(?i)\b(?:try again|resets?)\s+in\s+(?:(\d+)\s*(?:days?|d)\b(?:\s*(?:,\s*and\b|,|\band\b)\s*|\s+)?)?(?:(\d+)\s*(?:hours?|hrs?|h)\b(?:\s*(?:,\s*and\b|,|\band\b)\s*|\s+)?)?(?:(\d+)\s*(?:minutes?|mins?|m)\b(?:\s*(?:,\s*and\b|,|\band\b)\s*|\s+)?)?(?:(\d+)\s*(?:seconds?|secs?|s)\b)?`)
-	usageISORE        = regexp.MustCompile(`(?i)(?:not asked again\s+(?:before|until|after|at)|available again\s+(?:at|on|after|before)|before|after|until|at|resets?(?:\s+(?:at|on))?)\s+(\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2})?)\s*(?:\(?\s*(?:UTC|GMT)\s*([+-]\d{1,2})?(?::?(\d{2}))?\s*\)?|Z)?`)
-	usageMonthDayRE   = regexp.MustCompile(`(?i)(?:not asked again\s+(?:before|until|after|at)|available again\s+(?:at|on|after|before)|try again\s+(?:at|on|before|after)|before|after|until|at|resets?(?:\s+(?:at|on))?)\s+([A-Za-z]{3,9})\s+(\d{1,2})(?:st|nd|rd|th)?(?:,\s*(\d{4}))?(?:,?\s+at)?,?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?:\s*(?:\(([A-Za-z_]+(?:/[A-Za-z0-9_+-]+)+)\)|\(?\s*(?:UTC|GMT)\s*([+-]\d{1,2})?(?::?(\d{2}))?\s*\)?|Z\b))?`)
-	usageClockRE      = regexp.MustCompile(`(?i)(?:before|after|until|at|resets?(?: at)?)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*\(?\s*(?:UTC|GMT)\s*([+-]\d{1,2})?(?::?(\d{2}))?`)
-	usageClockIANARE  = regexp.MustCompile(`(?i)(?:before|after|until|try again\s+at|resets?(?:\s+at)?)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*\(([A-Za-z_]+(?:/[A-Za-z0-9_+-]+)+)\)`)
+	retryDelayRE      = lazyre.New(`"retryDelay"\s*:\s*"([^"]+)"`)
+	usageRetryAfterRE = lazyre.New(`(?i)\bretry[-_\s]?after\s*[:=]\s*(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?|d|days?)?\b`)
+	usageResetInRE    = lazyre.New(`(?i)\b(?:try again|resets?)\s+in\s+(?:(\d+)\s*(?:days?|d)\b(?:\s*(?:,\s*and\b|,|\band\b)\s*|\s+)?)?(?:(\d+)\s*(?:hours?|hrs?|h)\b(?:\s*(?:,\s*and\b|,|\band\b)\s*|\s+)?)?(?:(\d+)\s*(?:minutes?|mins?|m)\b(?:\s*(?:,\s*and\b|,|\band\b)\s*|\s+)?)?(?:(\d+)\s*(?:seconds?|secs?|s)\b)?`)
+	usageISORE        = lazyre.New(`(?i)(?:not asked again\s+(?:before|until|after|at)|available again\s+(?:at|on|after|before)|before|after|until|at|resets?(?:\s+(?:at|on))?)\s+(\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2})?)\s*(?:\(?\s*(?:UTC|GMT)\s*([+-]\d{1,2})?(?::?(\d{2}))?\s*\)?|Z)?`)
+	usageMonthDayRE   = lazyre.New(`(?i)(?:not asked again\s+(?:before|until|after|at)|available again\s+(?:at|on|after|before)|try again\s+(?:at|on|before|after)|before|after|until|at|resets?(?:\s+(?:at|on))?)\s+([A-Za-z]{3,9})\s+(\d{1,2})(?:st|nd|rd|th)?(?:,\s*(\d{4}))?(?:,?\s+at)?,?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?:\s*(?:\(([A-Za-z_]+(?:/[A-Za-z0-9_+-]+)+)\)|\(?\s*(?:UTC|GMT)\s*([+-]\d{1,2})?(?::?(\d{2}))?\s*\)?|Z\b))?`)
+	usageClockRE      = lazyre.New(`(?i)(?:before|after|until|at|resets?(?: at)?)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*\(?\s*(?:UTC|GMT)\s*([+-]\d{1,2})?(?::?(\d{2}))?`)
+	usageClockIANARE  = lazyre.New(`(?i)(?:before|after|until|try again\s+at|resets?(?:\s+at)?)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*\(([A-Za-z_]+(?:/[A-Za-z0-9_+-]+)+)\)`)
 )
 
 var usageMonthMap = map[string]time.Month{

@@ -2083,6 +2083,15 @@ final class AgentsModel {
         archivedCount = list.chats.count
     }
 
+    /// The chats of `ids` whose messages hold every word of `query`
+    /// (server-go/internal/herdr/archive_search.go).
+    func searchArchive(_ query: String, ids: [String]) async -> HerdrArchiveHits {
+        guard let r = try? await backend.post("/api/herdr/archive/search", json: ["q": .string(query), "ids": .array(ids.map(JSONValue.string))]) else {
+            return HerdrArchiveHits(unread: .failed)
+        }
+        return HerdrArchiveHits(r)
+    }
+
     /// Closes the pane's tab on the Mac, kept to open again later.
     /// The count comes over /ws/herdr.
     func archiveChat(_ pane: HerdrPane) async throws {

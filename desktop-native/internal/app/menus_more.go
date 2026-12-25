@@ -64,7 +64,7 @@ type menusState struct {
 }
 
 // pmArrow is the bubble's 16×8 arrow, pointing down at the button.
-var pmArrow = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="8" viewBox="0 0 16 8"><path d="M0 0 L8 8 L16 0 Z" fill="currentColor"/></svg>`))
+var pmArrow = svgLit(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="8" viewBox="0 0 16 8"><path d="M0 0 L8 8 L16 0 Z" fill="currentColor"/></svg>`)
 
 // palMoreButton is Sidebar's ··· trigger: Button variant="ghost"
 // size="icon" rounded-lg, bg-primary/15 (dark: /25) while the menu is

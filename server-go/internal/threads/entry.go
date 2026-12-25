@@ -25,7 +25,6 @@ import (
 	"errors"
 	"log"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +32,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/attachments"
 	"github.com/yetone/alma/server-go/internal/genreg"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/recovery"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
@@ -522,7 +522,7 @@ func entryMetadataWhy(raw json.RawMessage) string {
 
 // entrySurrogate matches a JSON surrogate escape: Go's decoding replaces a
 // lone one, where Node keeps it.
-var entrySurrogate = regexp.MustCompile(`\\u[dD][89a-fA-F]`)
+var entrySurrogate = lazyre.New(`\\u[dD][89a-fA-F]`)
 
 // jsonString: raw is a JSON string.
 func jsonString(raw json.RawMessage) bool {

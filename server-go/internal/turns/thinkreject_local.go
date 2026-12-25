@@ -15,11 +15,11 @@ import (
 	"context"
 	"log"
 	"os"
-	"regexp"
 	"strconv"
 	"time"
 
 	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -28,8 +28,8 @@ func localThinkingRejectOn() bool {
 }
 
 var (
-	thinkingBindingRE = regexp.MustCompile(`(?i)invalid signature in thinking block|bound to a different conversation|block_binding`)
-	blockCoordinateRE = regexp.MustCompile(`messages\.(\d+)\.content\.(\d+)`)
+	thinkingBindingRE = lazyre.New(`(?i)invalid signature in thinking block|bound to a different conversation|block_binding`)
+	blockCoordinateRE = lazyre.New(`messages\.(\d+)\.content\.(\d+)`)
 )
 
 // isThinkingBindingRejection is thinkingBinding.ts's.

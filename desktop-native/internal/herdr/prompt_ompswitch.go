@@ -23,15 +23,16 @@ package herdr
 // (X: @Orz_C). The rule is no row to omp's cursor either: ↑/↓ skip it.
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 var (
-	reOmpSheetTitle  = regexp.MustCompile(`^\s*╭─\s*(\S.*?)\s*─+╮\s*$`)
-	reOmpSheetSearch = regexp.MustCompile(`^(\S{1,4}\s+)?>(\s|$)`)
-	reOmpSheetCursor = regexp.MustCompile(`^[❯›→▶>]\s+(\S.*)$`)
-	reOmpSheetGap    = regexp.MustCompile(`\s{2,}`)
+	reOmpSheetTitle  = lazyre.New(`^\s*╭─\s*(\S.*?)\s*─+╮\s*$`)
+	reOmpSheetSearch = lazyre.New(`^(\S{1,4}\s+)?>(\s|$)`)
+	reOmpSheetCursor = lazyre.New(`^[❯›→▶>]\s+(\S.*)$`)
+	reOmpSheetGap    = lazyre.New(`\s{2,}`)
 )
 
 // ompSwitchSheet is the list in omp's model sheet when one holds the bottom

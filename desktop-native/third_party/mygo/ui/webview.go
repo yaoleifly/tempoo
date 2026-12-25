@@ -106,6 +106,7 @@ type placedWebView struct {
 // and takes the pointer: the hits after its own. A web view built twice,
 // as by an exit transition, shows where it takes the pointer.
 func (rt *engine) webViewPlacements() []placedWebView {
+	clear(rt.webOut) // alma patch: as commit's lists
 	out := rt.webOut[:0]
 	for i := range rt.webPlaces {
 		wp := &rt.webPlaces[i]

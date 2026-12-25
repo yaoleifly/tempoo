@@ -3,12 +3,12 @@ package herdrtranscript
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // LiveClaude is LiveClaude (electron/herdr/claude-session.ts).
@@ -46,8 +46,8 @@ func SamePath(p string) string {
 }
 
 var (
-	reSessionFile = regexp.MustCompile(`^\d+\.json$`)
-	reSessionID   = regexp.MustCompile(`^[\w-]{8,}$`)
+	reSessionFile = lazyre.New(`^\d+\.json$`)
+	reSessionID   = lazyre.New(`^[\w-]{8,}$`)
 )
 
 // LiveSessions is liveClaudeSessions: the Claude Code sessions running now,

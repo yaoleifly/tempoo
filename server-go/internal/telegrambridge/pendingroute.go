@@ -2,10 +2,10 @@ package telegrambridge
 
 import (
 	"net/http"
-	"regexp"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -19,7 +19,7 @@ func (s *Service) RegisterPending(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/reaction/set", PendingGroup, true, s.reactionSet)
 }
 
-var loneSurrogate = regexp.MustCompile(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
+var loneSurrogate = lazyre.New(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
 
 func (s *Service) reactionSet(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
 	if !s.pendingInGo() {

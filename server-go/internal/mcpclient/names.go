@@ -1,20 +1,20 @@
 package mcpclient
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 var (
-	nonDNS       = regexp.MustCompile(`[^a-z0-9-]+`)
-	hyphens      = regexp.MustCompile(`-+`)
-	nonToolName  = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
-	underscores  = regexp.MustCompile(`_+`)
-	manyNewlines = regexp.MustCompile(`\n{3,}`)
+	nonDNS       = lazyre.New(`[^a-z0-9-]+`)
+	hyphens      = lazyre.New(`-+`)
+	nonToolName  = lazyre.New(`[^a-zA-Z0-9_-]+`)
+	underscores  = lazyre.New(`_+`)
+	manyNewlines = lazyre.New(`\n{3,}`)
 	// DESCRIPTION_DIRECTIVE_REGEX (JS \s is Unicode whitespace).
-	safetyDirective = regexp.MustCompile(`(?i)\[alma-output-safety:[\s\x{0B}\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]*(exact|compact|passthrough)[\s\x{0B}\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]*\]`)
+	safetyDirective = lazyre.New(`(?i)\[alma-output-safety:[\s\x{0B}\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]*(exact|compact|passthrough)[\s\x{0B}\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]*\]`)
 )
 
 // ToDNSFormat is toDnsFormat.

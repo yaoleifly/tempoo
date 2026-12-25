@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -26,6 +25,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 )
 
@@ -588,7 +588,7 @@ func (b *bridge) handle(m *Message) error {
 	return b.dispatch(m, chatID, text, images)
 }
 
-var unsafeName = regexp.MustCompile(`[^0-9A-Za-z._-]+`)
+var unsafeName = lazyre.New(`[^0-9A-Za-z._-]+`)
 
 func safeName(s string) string {
 	s = unsafeName.ReplaceAllString(s, "_")
@@ -1054,7 +1054,7 @@ func (b *bridge) reply(t Target, text string) {
 	}
 }
 
-var reSpaces = regexp.MustCompile(`\s+`)
+var reSpaces = lazyre.New(`\s+`)
 
 // AnswerText is a turn's answer: its text parts, and an AttemptCompletion
 // result the text does not already hold.
@@ -1093,8 +1093,8 @@ func AnswerText(parts []any) string {
 }
 
 var (
-	filePathRe = regexp.MustCompile("(?i)(?:^|[\\s(（`\"'])((?:/|[a-z]:[\\\\/])[^\\s`\"'<>()（）\\[\\]{}]+\\.(?:jpe?g|png|gif|webp|pdf|zip|csv|xlsx?|docx?|pptx?|txt|md|mp3|mp4|wav|ogg|m4a))")
-	imageExt   = regexp.MustCompile(`(?i)\.(?:jpe?g|png|gif|webp)$`)
+	filePathRe = lazyre.New("(?i)(?:^|[\\s(（`\"'])((?:/|[a-z]:[\\\\/])[^\\s`\"'<>()（）\\[\\]{}]+\\.(?:jpe?g|png|gif|webp|pdf|zip|csv|xlsx?|docx?|pptx?|txt|md|mp3|mp4|wav|ogg|m4a))")
+	imageExt   = lazyre.New(`(?i)\.(?:jpe?g|png|gif|webp)$`)
 )
 
 func isImage(p string) bool { return imageExt.MatchString(p) }

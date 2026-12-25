@@ -5,13 +5,13 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"net/url"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // parseCodex reads a Codex rollout file: Responses API items, one per line
@@ -205,7 +205,7 @@ func (p *parser) touch(item *Item) {
 	p.out = append(p.out, item)
 }
 
-var reCellCallID = regexp.MustCompile(`#[0-9]+$`)
+var reCellCallID = lazyre.New(`#[0-9]+$`)
 
 // toolInput is the call's input object, nil when it has none.
 func toolInput(tool *Tool) *jsonx.Object {

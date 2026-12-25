@@ -39,13 +39,13 @@ import (
 	"math"
 	"net/http"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"unicode"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const (
@@ -209,14 +209,14 @@ func jsToLowerASCII(s string) string {
 	}, s)
 }
 
-var rejectedTokenPatterns = func() []*regexp.Regexp {
+var rejectedTokenPatterns = func() []*lazyre.Regexp {
 	const ws = `[\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}]`
-	return []*regexp.Regexp{
-		regexp.MustCompile(`(?i)input` + ws + `+([\d,]{4,})` + ws + `+tokens`),
-		regexp.MustCompile(`(?i)([\d,]{4,})` + ws + `+tokens?\)?` + ws + `*(?:>|exceeds|exceed)`),
-		regexp.MustCompile(`(?i)(?:requested|resulted in)` + ws + `+([\d,]{4,})` + ws + `+tokens`),
-		regexp.MustCompile(`(?i)your input[^.]*?([\d,]{5,})`),
-		regexp.MustCompile(`(?i)(?:上下文约|约)` + ws + `*([\d,]{4,})` + ws + `*tokens?`),
+	return []*lazyre.Regexp{
+		lazyre.New(`(?i)input` + ws + `+([\d,]{4,})` + ws + `+tokens`),
+		lazyre.New(`(?i)([\d,]{4,})` + ws + `+tokens?\)?` + ws + `*(?:>|exceeds|exceed)`),
+		lazyre.New(`(?i)(?:requested|resulted in)` + ws + `+([\d,]{4,})` + ws + `+tokens`),
+		lazyre.New(`(?i)your input[^.]*?([\d,]{5,})`),
+		lazyre.New(`(?i)(?:上下文约|约)` + ws + `*([\d,]{4,})` + ws + `*tokens?`),
 	}
 }()
 

@@ -7,15 +7,15 @@ package hermes
 // calls when it resolves to known tools, or flushed as text.
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/ai/provider"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const maxHeldBlockLength = 1e4
 
-var recoverableFenceRe = regexp.MustCompile("(?i)^```(?:json|ya?ml|xml)?[\\t\\n\\v\\f\\r \\x{a0}\\x{1680}\\x{2000}-\\x{200a}\\x{2028}\\x{2029}\\x{202f}\\x{205f}\\x{3000}\\x{feff}]*(?:\\n|$)")
+var recoverableFenceRe = lazyre.New("(?i)^```(?:json|ya?ml|xml)?[\\t\\n\\v\\f\\r \\x{a0}\\x{1680}\\x{2000}-\\x{200a}\\x{2028}\\x{2029}\\x{202f}\\x{205f}\\x{3000}\\x{feff}]*(?:\\n|$)")
 
 var recoverableQwenCallTags = []string{"call", "function", "tool", "invoke"}
 

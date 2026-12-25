@@ -9,10 +9,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // The Mac's menu bar and Dock, shown or hidden from the phone (the Session
@@ -62,7 +63,7 @@ func chromeWant(c MacChrome) MacChromeWant {
 	return MacChromeWant{MenuBar: &m, Dock: &d}
 }
 
-var defaultsTrue = regexp.MustCompile(`(?i)^(1|true|yes)$`)
+var defaultsTrue = lazyre.New(`(?i)^(1|true|yes)$`)
 
 func helperEnv(base []string) []string {
 	out := make([]string, 0, len(base))

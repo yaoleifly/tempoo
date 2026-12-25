@@ -6,7 +6,9 @@ and pi agent as a chat, tells you which one needs you, and lets you answer from
 your desk or your phone. It also has its own agent with every major model
 provider, skills, MCP, a built-in browser and local memory.
 
-Downloads and docs: [alma.now](https://alma.now)
+**Download**: installers for macOS, Windows and Linux, the Android APK and the
+iPhone beta (TestFlight) are at [alma.now](https://alma.now/#download). You
+don't need to build anything. The docs are there too.
 
 ## Repository layout
 

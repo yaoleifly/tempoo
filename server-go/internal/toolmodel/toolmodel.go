@@ -15,12 +15,12 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"regexp"
 	"strings"
 	"sync/atomic"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -223,7 +223,7 @@ func readProviders(db *sql.DB) ([]provider, error) {
 	return out, rows.Err()
 }
 
-var simpleURL = regexp.MustCompile(`^[hH][tT][tT][pP][sS]?://([A-Za-z0-9.-]+)(?::([0-9]*))?(?:[/?#][!-~]*)?$`)
+var simpleURL = lazyre.New(`^[hH][tT][tT][pP][sS]?://([A-Za-z0-9.-]+)(?::([0-9]*))?(?:[/?#][!-~]*)?$`)
 
 // official is isOfficialBaseURL; ok=false for a URL whose WHATWG parse
 // this port does not reproduce.

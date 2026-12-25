@@ -1,8 +1,9 @@
 package support
 
 import (
-	"regexp"
 	"unicode/utf16"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // The offline triage engine of electron/support/triage.ts: the support
@@ -60,8 +61,8 @@ var topics = []topic{
 	},
 }
 
-var topicREs = func() []*regexp.Regexp {
-	res := make([]*regexp.Regexp, len(topics))
+var topicREs = func() []*lazyre.Regexp {
+	res := make([]*lazyre.Regexp, len(topics))
 	for i, t := range topics {
 		res[i] = jsre(t.pattern)
 	}

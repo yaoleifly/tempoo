@@ -14,9 +14,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.design.*
@@ -37,6 +39,9 @@ fun ArchivedChatsView(workspaceID: String? = null) {
     var reopening by remember { mutableStateOf<String?>(null) }
     /** The chats Forget All asks about, while it asks. */
     var confirmForgetAll by remember { mutableStateOf<List<ArchivedChat>?>(null) }
+    var query by remember { mutableStateOf("") }
+    var hits by remember { mutableStateOf(ArchiveHits()) }
+    var searching by remember { mutableStateOf(false) }
 
     suspend fun load() {
         try {
@@ -108,13 +113,31 @@ fun ArchivedChatsView(workspaceID: String? = null) {
     val archive = agents?.archive
     val snapshot = agents?.snapshot ?: HerdrSnapshot.empty
     val space = workspaceID?.let { snapshot.workspace(it) }
-    val listed = archive?.let { a -> archiveGroups(a.chats, space, snapshot).flatMap { it.chats } }.orEmpty()
+    val all = remember(archive, space, snapshot) { archive?.let { archiveGroups(it.chats, space, snapshot) }.orEmpty() }
+    val listed = all.flatMap { it.chats }
+    val asked = query.trim()
+    val groups = remember(all, asked, hits) { foundInArchive(all, asked, hits.said, workspaces = space == null) }
+    // The names filter as you type; what was said is asked of the computer
+    // once typing pauses.
+    LaunchedEffect(asked, agents, archive != null) {
+        if (asked.length < 2 || agents == null || archive == null) {
+            hits = ArchiveHits()
+            searching = false
+            return@LaunchedEffect
+        }
+        hits = hits.still(asked)
+        searching = true
+        delay(300)
+        hits = agents.searchArchive(asked, listed.map { it.id })
+        searching = false
+    }
     AgentListPage(
         title = space?.title ?: "Archived",
         onRefresh = { scope.launch { load() } },
         trailing = {
             // Every chat the page lists at once, after asking (Discord: 许浩然).
-            if (listed.isNotEmpty()) {
+            // Not in a search: it would be the found ones, or all of them.
+            if (listed.isNotEmpty() && asked.isEmpty()) {
                 NavCircleButton("trash", "Forget All", enabled = reopening == null) { confirmForgetAll = listed }
             }
         },
@@ -122,13 +145,22 @@ fun ArchivedChatsView(workspaceID: String? = null) {
             if (archive == null) {
                 val e = loadError
                 if (e == null) Spinner() else ContentUnavailable("Couldn't load archived chats", "exclamationmark.triangle", e)
+            } else if (asked.isNotEmpty() && all.isNotEmpty() && groups.isEmpty()) {
+                if (searching) ArchiveSearching() else ContentUnavailable("No results", "magnifyingglass", hits.unread?.note)
             }
         },
+        bottomBar = if (listed.size < ARCHIVE_SEARCH_FROM && query.isEmpty()) null else ({
+            SearchField(
+                query, { query = it }, hidesKeyboard = true,
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.ime.union(iosBottomInsets))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }),
     ) {
         if (archive == null) return@AgentListPage
         item("top") { Spacer(Modifier.height(18.dp)) }
-        val groups = archiveGroups(archive.chats, space, snapshot)
-        if (groups.isEmpty()) {
+        if (all.isEmpty()) {
             item("none") {
                 IosSection { IosRow(separator = false) { T("No archived chats", IosFont.body, Sys.secondaryLabel) } }
             }
@@ -153,10 +185,19 @@ fun ArchivedChatsView(workspaceID: String? = null) {
                 )
                 Column(Modifier.animateItem().fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = if (last) 18.dp else 0.dp)) {
                     Box(Modifier.fillMaxWidth().clip(shape)) {
-                        ArchivedRow(chat, separator = !last, busy = reopening == chat.id, reopen = { reopen(chat) }, forget = { forget(chat) })
+                        ArchivedRow(chat, separator = !last, busy = reopening == chat.id, snippet = if (asked.isEmpty()) null else hits.said[chat.id], query = asked, reopen = { reopen(chat) }, forget = { forget(chat) })
                     }
                 }
                 }
+            }
+        }
+        // What is still being read, or wasn't, under what was found.
+        if (asked.isNotEmpty() && groups.isNotEmpty()) {
+            val note = hits.unread?.note
+            if (searching) {
+                item("searching") { Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) { ArchiveSearching() } }
+            } else if (note != null) {
+                item("note") { T(note, IosFont.footnote, Sys.secondaryLabel, Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 8.dp), align = TextAlign.Center) }
             }
         }
     }
@@ -176,9 +217,17 @@ fun ArchivedChatsView(workspaceID: String? = null) {
     }
 }
 
+@Composable
+private fun ArchiveSearching() {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Spinner()
+        T("Searching…", IosFont.subheadline, Theme.Text.secondary)
+    }
+}
+
 /** A chat on the list: what it was about, its workspace and when it was archived. */
 @Composable
-private fun ArchivedRow(chat: ArchivedChat, separator: Boolean, busy: Boolean, reopen: () -> Unit, forget: () -> Unit) {
+private fun ArchivedRow(chat: ArchivedChat, separator: Boolean, busy: Boolean, snippet: String?, query: String, reopen: () -> Unit, forget: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val anchor = rememberContextMenuAnchor()
     val fill = LocalSectionFill.current ?: Theme.Surface.cell
@@ -186,7 +235,7 @@ private fun ArchivedRow(chat: ArchivedChat, separator: Boolean, busy: Boolean, r
         SwipeRow(trailing = listOf(SwipeAction("Forget", "trash", Sys.red, forget))) {
             Box(Modifier.background(fill)) {
                 IosRow(onClick = reopen, onLongClick = { Haptics.impact(Haptics.Impact.Light); menu = true }, separator = separator) {
-                    ArchivedLines(chat, busy)
+                    ArchivedLines(chat, busy, snippet, query)
                 }
             }
         }
@@ -198,13 +247,13 @@ private fun ArchivedRow(chat: ArchivedChat, separator: Boolean, busy: Boolean, r
             ),
             anchor, previewBackground = fill,
         ) {
-            Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) { ArchivedLines(chat, busy) }
+            Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) { ArchivedLines(chat, busy, snippet, query) }
         }
     }
 }
 
 @Composable
-private fun RowScope.ArchivedLines(chat: ArchivedChat, busy: Boolean) {
+private fun RowScope.ArchivedLines(chat: ArchivedChat, busy: Boolean, snippet: String? = null, query: String = "") {
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Raw(chat.displayName, IosFont.body, Theme.Text.primary)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -212,6 +261,10 @@ private fun RowScope.ArchivedLines(chat: ArchivedChat, busy: Boolean) {
             val time = me.yetone.alma.threads.relative(chat.archivedAt)
             // The workspace is the heading above it, or the page's title.
             Raw(time, IosFont.footnote, Sys.secondaryLabel)
+        }
+        // What was said in it that the search matched.
+        if (snippet != null) {
+            Text(markedSnippet(snippet, query, Theme.Text.primary), color = Sys.secondaryLabel, style = IosFont.footnote, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
     if (busy) {

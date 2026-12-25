@@ -5,19 +5,19 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/weixinbot"
 )
 
 // G41: the photos and files a turn ends with ('deliver-media' and 'images'),
 // sent here when Go sends for the bot; Node's MessageBridge otherwise.
 
-var selfieCmdRe = regexp.MustCompile(`(?i)alma[` + jsSpace + `]+selfie`)
+var selfieCmdRe = lazyre.New(`(?i)alma[` + jsSpace + `]+selfie`)
 
 var (
 	imageExts = extSet("jpg jpeg png gif webp bmp svg tiff tif heic heif avif")
@@ -107,7 +107,7 @@ func lastImagePart(ps []any) *jsonx.Object {
 	return last
 }
 
-var b64Junk = regexp.MustCompile(`[^A-Za-z0-9+/]`)
+var b64Junk = lazyre.New(`[^A-Za-z0-9+/]`)
 
 // nodeBase64 is Buffer.from(s, 'base64'): other characters are skipped.
 func nodeBase64(s string) []byte {

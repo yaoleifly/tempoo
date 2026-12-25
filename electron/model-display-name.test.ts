@@ -38,4 +38,24 @@ describe('modelDisplayName', () => {
         expect(modelDisplayName(' · ', 'group/fast')).toBe('group/fast');
         expect(modelDisplayName(' · OpenCode Go', 'opencode-go/x')).toBe('opencode-go/x · OpenCode Go');
     });
+
+    // Discord (jjb): every row of a Fireworks provider read
+    // "accounts/fireworks/routers/deep…", so its models could not be told apart.
+    it('drops a resource path from a name', () => {
+        const rows = [
+            ['', 'accounts/fireworks/models/deepseek-v4p1-flash-1017', 'deepseek-v4p1-flash-1017'],
+            ['', 'accounts/fireworks/routers/deepseek-v4p1-flash-1017', 'deepseek-v4p1-flash-1017 · router'],
+            ['accounts/fireworks/models/kimi-k3', 'accounts/fireworks/models/kimi-k3', 'kimi-k3'],
+            ['accounts/fireworks/models/kimi-k3 · Fireworks', 'fireworks/kimi-k3', 'kimi-k3 · Fireworks'],
+            [' · Fireworks', 'accounts/fireworks/models/kimi-k3', 'kimi-k3 · Fireworks'],
+            ['Kimi K3', 'accounts/fireworks/models/kimi-k3', 'Kimi K3'],
+            ['', 'accounts/me/models/my-tune', 'me/my-tune'],
+            ['', 'accounts/me/models/a/b', 'me/a/b'],
+            ['', 'accounts/fireworks', 'accounts/fireworks'],
+            ['', 'accounts/fireworks/models/', 'accounts/fireworks/models/'],
+            ['', 'accounts/fireworks/users/x', 'accounts/fireworks/users/x'],
+            ['', 'deepseek/deepseek-v4', 'deepseek/deepseek-v4'],
+        ];
+        for (const [name, id, want] of rows) expect(modelDisplayName(name, id)).toBe(want);
+    });
 });

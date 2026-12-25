@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +26,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const (
@@ -172,11 +172,11 @@ func PlanRecap(items []*herdrtranscript.Item, o RecapPlanOptions) RecapPlan {
 }
 
 var (
-	recapBlankLines = regexp.MustCompile(`\n{3,}`)
-	recapSpaces     = regexp.MustCompile(`[` + jsSpace + `]+`)
-	recapTags       = regexp.MustCompile(`(?i)</?[a-z][^>]*>`)
-	recapMarks      = regexp.MustCompile("[*_`#]+")
-	recapLabel      = regexp.MustCompile(`(?i)^[` + jsSpace + `]*(recap|summary|回顾|总结|概要|振り返り)[` + jsSpace + `]*[:：][` + jsSpace + `]*`)
+	recapBlankLines = lazyre.New(`\n{3,}`)
+	recapSpaces     = lazyre.New(`[` + jsSpace + `]+`)
+	recapTags       = lazyre.New(`(?i)</?[a-z][^>]*>`)
+	recapMarks      = lazyre.New("[*_`#]+")
+	recapLabel      = lazyre.New(`(?i)^[` + jsSpace + `]*(recap|summary|回顾|总结|概要|振り返り)[` + jsSpace + `]*[:：][` + jsSpace + `]*`)
 )
 
 // recapCut is s.slice(0, n) when s is longer than n UTF-16 units.

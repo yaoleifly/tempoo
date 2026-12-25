@@ -589,8 +589,8 @@ func (e *node) intrinsicSize() (w, h float32) {
 		return e.svg.imageSize()
 	case kindIcon:
 		em := e.resolvedText().size
-		if s := e.svg; s != nil && s.h > 0 {
-			return em * s.w / s.h, em
+		if w, h := e.svg.imageSize(); h > 0 {
+			return em * w / h, em
 		}
 		return em, em
 	}

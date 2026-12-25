@@ -4,9 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // FixtureMarker is the migrations row the fixture leaves: its executed_at
@@ -83,7 +84,7 @@ func firstWords(q string) string {
 	return strings.Join(f, " ")
 }
 
-var isoRe = regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z`)
+var isoRe = lazyre.New(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z`)
 
 // DataDump prints the rows the startup steps touch, with every timestamp
 // later than the fixture's clock shown as <now> (when a step ran differs

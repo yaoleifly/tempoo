@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // swarmSnapshotPosts is swarm.ts SNAPSHOT_POSTS.
@@ -169,10 +169,10 @@ func parseSwarmPostsIdle(raw []byte) ([]swarmPost, bool) {
 }
 
 // swarmSurrogateRE finds an escaped UTF-16 surrogate in a JSON line.
-var swarmSurrogateRE = regexp.MustCompile(`\\u[dD][89a-fA-F]`)
+var swarmSurrogateRE = lazyre.New(`\\u[dD][89a-fA-F]`)
 
 // swarmRefsRE is core.ts parseRefs()'s pattern; RE2 reads it as JS does.
-var swarmRefsRE = regexp.MustCompile(`(^|[^A-Za-z0-9_&#])#(\d{1,6})\b`)
+var swarmRefsRE = lazyre.New(`(^|[^A-Za-z0-9_&#])#(\d{1,6})\b`)
 
 // swarmRefsIdle is parseRefs(text).
 func swarmRefsIdle(text string) []any {

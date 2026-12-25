@@ -15,7 +15,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -23,6 +22,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -113,7 +113,7 @@ func exRender(tw *api.ThreadWithMessages, title string, kind int) ([]byte, error
 	return []byte(ux37Markdown(title, tw.Messages)), nil
 }
 
-var exUnsafeName = regexp.MustCompile(`[\\/:*?"<>|\x00-\x1f]+`)
+var exUnsafeName = lazyre.New(`[\\/:*?"<>|\x00-\x1f]+`)
 
 // exFileName is the suggested name: the title, made safe for a file.
 func exFileName(title string, kind int) string {

@@ -28,7 +28,6 @@ import (
 	"fmt"
 	stdlog "log"
 	"math/rand/v2"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -36,6 +35,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/llmsession"
 	"github.com/yetone/alma/server-go/internal/personal"
 )
@@ -154,9 +154,9 @@ func roomYieldDelay() time.Duration {
 
 // Error classes of a failed bot turn (Cumora daemon.ts).
 var (
-	roomRateLimitRE   = regexp.MustCompile(`(?i)\b(429|503)\b|too many requests|rate.?limit|\bquota\b|resource_exhausted|usage limit|session limit|overloaded|insufficient_quota|service (temporarily )?unavailable`)
-	roomOperatorFixRE = regexp.MustCompile(`(?i)not logged in|please run /login|credit balance is too low|insufficient (credit|quota)|invalid api key|unauthorized`)
-	roomRouteRE       = regexp.MustCompile(`"responseMode"\s*:\s*"(me|each|one-of-us)"`)
+	roomRateLimitRE   = lazyre.New(`(?i)\b(429|503)\b|too many requests|rate.?limit|\bquota\b|resource_exhausted|usage limit|session limit|overloaded|insufficient_quota|service (temporarily )?unavailable`)
+	roomOperatorFixRE = lazyre.New(`(?i)not logged in|please run /login|credit balance is too low|insufficient (credit|quota)|invalid api key|unauthorized`)
+	roomRouteRE       = lazyre.New(`"responseMode"\s*:\s*"(me|each|one-of-us)"`)
 )
 
 // roomErrorClass is "operator" (only the owner can fix it), "rate" (a rate

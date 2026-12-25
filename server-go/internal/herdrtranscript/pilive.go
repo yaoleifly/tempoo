@@ -8,13 +8,13 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // pi-live.ts: pi's session identity and reply while it streams, through the
@@ -37,11 +37,11 @@ const PiExtLabelPrefix = "pi-ext:"
 var PiLiveExtension string
 
 var (
-	rePiValidID   = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
-	rePiExtPid    = regexp.MustCompile(`^[1-9]\d*$`)
-	rePiPidFile   = regexp.MustCompile(`^([1-9]\d*)\.json$`)
-	rePiSessionID = regexp.MustCompile(`_([A-Za-z0-9._-]+)\.jsonl$`)
-	rePiDoneItem  = regexp.MustCompile(`^pi:(\d+)(?::|$)`)
+	rePiValidID   = lazyre.New(`^[A-Za-z0-9._-]+$`)
+	rePiExtPid    = lazyre.New(`^[1-9]\d*$`)
+	rePiPidFile   = lazyre.New(`^([1-9]\d*)\.json$`)
+	rePiSessionID = lazyre.New(`_([A-Za-z0-9._-]+)\.jsonl$`)
+	rePiDoneItem  = lazyre.New(`^pi:(\d+)(?::|$)`)
 )
 
 // piPruneAgeMs is PRUNE_AGE_MS: older <pid>.json files whose pid is gone go.

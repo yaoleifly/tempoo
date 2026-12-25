@@ -21,7 +21,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -29,6 +28,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -433,8 +433,8 @@ func (s *Service) getAvatar(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	return nil
 }
 
-var dataURLPrefix = regexp.MustCompile(`^data:image/[A-Za-z0-9_]+;base64,`)
-var strictBase64 = regexp.MustCompile(`^[A-Za-z0-9+/]*$`)
+var dataURLPrefix = lazyre.New(`^data:image/[A-Za-z0-9_]+;base64,`)
+var strictBase64 = lazyre.New(`^[A-Za-z0-9+/]*$`)
 
 // DecodeBase64 is Buffer.from(s, 'base64') for the inputs where Node's
 // lenient decoder and a strict one agree: standard alphabet, padded to a

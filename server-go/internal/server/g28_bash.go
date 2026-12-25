@@ -22,7 +22,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"sort"
@@ -32,6 +31,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/secrets"
 )
@@ -268,7 +268,7 @@ func sweepScratchOnce(dir string) {
 	})
 }
 
-var nvmAliasNum = regexp.MustCompile(`\d+`)
+var nvmAliasNum = lazyre.New(`\d+`)
 
 // bashDevToolDirs is getCommonDevToolDirs().
 func bashDevToolDirs(e *orderedEnv, home string) []string {

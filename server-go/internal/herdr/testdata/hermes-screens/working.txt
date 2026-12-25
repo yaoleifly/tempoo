@@ -1,0 +1,30 @@
+
+────────────────────────────────────────
+● DELETE the junk folder
+────────────────────────────────────────
+
+  ┊ 💻 preparing terminal…
+/Users/me/hr/agent/pm/shell.py:13: SyntaxWarning: "\W" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\W"? A raw string is also an option.
+  minus C:\Windows\System32\bash.exe (the WSL launcher stub, first on PATH
+
+  ⏱ Timeout — denying command
+
+⚠ Approval: rm -rf /Users/me/hr/home/proj/junk → timed out (no response)
+  ┊ 💻 $         rm -rf /Users/me/hr/home/proj/junk  301.1s [No answer within 5 minutes — the command did not run.]
+  (tip) That tool ran for a while. Use /verbose to cycle tool-progress display modes (all -> new -> off -> verbose). This tip only shows once.
+
+╭─ ☤ Hermes ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+Hello from the fake model, one word at a time so the pane is busy for a while.
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+────────────────────────────────────────
+● say hello slowly
+────────────────────────────────────────
+
+
+╭─ ☤ Hermes ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+
+ ☤ fake-model │ 0/200K │ [░░░░░░░░░░] 0% │ 9m │ ⏱ 3s                                                                                                                     ─ Hello from the fake model #2
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+☤ ❯ msg=interrupt · /queue · /bg · /steer · Ctrl+C cancel
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

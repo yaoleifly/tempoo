@@ -8,7 +8,6 @@ package app
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -18,6 +17,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -541,7 +541,7 @@ func apTip(c *ui.Context, p *theme.Palette, anchor ui.Element, label string) {
 	})
 }
 
-var apFileSafe = regexp.MustCompile(`[^a-zA-Z0-9]`)
+var apFileSafe = lazyre.New(`[^a-zA-Z0-9]`)
 
 // apDownload is handleDownload: a save dialog for title.ext.
 func (a *App) apDownload(art *apArtifact) {

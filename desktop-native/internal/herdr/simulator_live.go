@@ -14,11 +14,12 @@ import (
 	"image"
 	"math"
 	"net/http"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // SimulatorDevice is one simulator the computer can run.
@@ -313,9 +314,9 @@ var codeUsages = map[string]int{
 	"ArrowRight": 79, "ArrowLeft": 80, "ArrowDown": 81, "ArrowUp": 82,
 }
 
-var usageLetter = regexp.MustCompile(`^Key([A-Z])$`)
-var usageDigit = regexp.MustCompile(`^Digit([0-9])$`)
-var usageFn = regexp.MustCompile(`^F([1-9]|1[0-2])$`)
+var usageLetter = lazyre.New(`^Key([A-Z])$`)
+var usageDigit = lazyre.New(`^Digit([0-9])$`)
+var usageFn = lazyre.New(`^F([1-9]|1[0-2])$`)
 
 // KeyUsage is the HID usage of a key press by its DOM code, or 0 for one
 // the keyboard can't send.

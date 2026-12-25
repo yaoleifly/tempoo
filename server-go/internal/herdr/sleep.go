@@ -21,13 +21,13 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // WokenCarryMS is how long a woken chat may show what it showed asleep (Carry).
@@ -36,7 +36,7 @@ const WokenCarryMS = 60_000
 // agentOnlyTitle is a terminal title that names only the agent, the shell or
 // a path (desktop herdr genericTitle).
 // (A JS `.` is [^\n\r\x{2028}\x{2029}].)
-var agentOnlyTitle = regexp.MustCompile(`(?i)^(claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|grok|π( - [^\n\r\x{2028}\x{2029}]*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~[^\n\r\x{2028}\x{2029}]*|/[^\n\r\x{2028}\x{2029}]*|[a-z]:\\[^\n\r\x{2028}\x{2029}]*|[^\n\r\x{2028}\x{2029}]*\.exe( [^\n\r\x{2028}\x{2029}]*)?)$`)
+var agentOnlyTitle = lazyre.New(`(?i)^(claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|hermes|grok|π( - [^\n\r\x{2028}\x{2029}]*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~[^\n\r\x{2028}\x{2029}]*|/[^\n\r\x{2028}\x{2029}]*|[a-z]:\\[^\n\r\x{2028}\x{2029}]*|[^\n\r\x{2028}\x{2029}]*\.exe( [^\n\r\x{2028}\x{2029}]*)?)$`)
 
 // jsFold keeps Go's (?i) to JS's /i (no u flag), which never folds a
 // non-ASCII letter to an ASCII one: ſ and the Kelvin sign match no letter.
@@ -894,7 +894,7 @@ func ParseSleepPs(out string) []SleepProc {
 // computer-use node start when first needed and stay, idle, until it quits.
 // So does the git file watcher Claude Code runs under itself, one for each
 // repository: 13 of 20 idle Claude chats never slept for it alone.
-var helperProc = regexp.MustCompile(`(?i)\bmcp\b|mcp[-_]server|[-_]mcp\b|language[-_]server|\blsp\b|caffeinate|statusline|code-mode-host|cua_node|fsmonitor--daemon run`)
+var helperProc = lazyre.New(`(?i)\bmcp\b|mcp[-_]server|[-_]mcp\b|language[-_]server|\blsp\b|caffeinate|statusline|code-mode-host|cua_node|fsmonitor--daemon run`)
 
 // workerProc: workers an agent starts as it needs them and keeps (omp's
 // eval kernels, its shell, its daemon). /__omp_worker_(?!subagent)|ipykernel/

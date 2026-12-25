@@ -15,7 +15,6 @@ import (
 	"log"
 	"math"
 	"net/http"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,6 +23,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
@@ -36,7 +36,7 @@ type TextGen interface {
 
 // strictDateKey is what Go parses the way parseDateKey does. Other keys
 // (Number() of a part, Date's 0–99 year mapping, Invalid Date) defer.
-var strictDateKey = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+var strictDateKey = lazyre.New(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 
 func parseDateKey(s string) (y, m, d int, ok bool) {
 	if !strictDateKey.MatchString(s) {

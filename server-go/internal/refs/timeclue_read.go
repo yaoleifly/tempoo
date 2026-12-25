@@ -22,7 +22,6 @@ import (
 	"errors"
 	"log"
 	"math"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,6 +30,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/llmsession"
 	"github.com/yetone/alma/server-go/internal/recovery"
 )
@@ -212,14 +212,14 @@ func chipTimeClues(text string, tu []uint16) (scan string, chips []*timeClue, er
 const dateGrammar = `\d{4}-\d{2}-\d{2}|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号]|[上本这下](?:周|星期|礼拜)[一二三四五六日天]|今天|明天|后天|昨天|[上本这下](?:周|星期|礼拜)|下个月|明年`
 
 var (
-	clueExprRe      = regexp.MustCompile(`(?:` + dateGrammar + `)(?:[ \t]*(?:上午|下午|晚上|中午|凌晨)?(?:\d{1,2}:\d{2}|[零一二三四五六七八九十两\d]{1,3}[点时](?:半|[零一二三四五六七八九十两\d]{1,3}分)?))?`)
-	clueDateRe      = regexp.MustCompile(`^(?:` + dateGrammar + `)`)
-	bareWeekRe      = regexp.MustCompile(`^[上本这下](?:周|星期|礼拜)$`)
-	chineseDateRe   = regexp.MustCompile(`^(?:(\d{4})年)?(\d{1,2})月(\d{1,2})[日号]$`)
-	isoPrefixRe     = regexp.MustCompile(`^\d{4}-`)
-	clockRe         = regexp.MustCompile(`(?:(上午|下午|晚上|中午|凌晨))?(?:(\d{1,2}):(\d{2})|([零一二三四五六七八九十两\d]{1,3})[点时](半|[零一二三四五六七八九十两\d]{1,3}分)?)$`)
-	spanConnectorRe = regexp.MustCompile(`^[ \t]*(?:至|到|—|–|-|~|～)[ \t]*$`)
-	allDigitsRe     = regexp.MustCompile(`^\d+$`)
+	clueExprRe      = lazyre.New(`(?:` + dateGrammar + `)(?:[ \t]*(?:上午|下午|晚上|中午|凌晨)?(?:\d{1,2}:\d{2}|[零一二三四五六七八九十两\d]{1,3}[点时](?:半|[零一二三四五六七八九十两\d]{1,3}分)?))?`)
+	clueDateRe      = lazyre.New(`^(?:` + dateGrammar + `)`)
+	bareWeekRe      = lazyre.New(`^[上本这下](?:周|星期|礼拜)$`)
+	chineseDateRe   = lazyre.New(`^(?:(\d{4})年)?(\d{1,2})月(\d{1,2})[日号]$`)
+	isoPrefixRe     = lazyre.New(`^\d{4}-`)
+	clockRe         = lazyre.New(`(?:(上午|下午|晚上|中午|凌晨))?(?:(\d{1,2}):(\d{2})|([零一二三四五六七八九十两\d]{1,3})[点时](半|[零一二三四五六七八九十两\d]{1,3}分)?)$`)
+	spanConnectorRe = lazyre.New(`^[ \t]*(?:至|到|—|–|-|~|～)[ \t]*$`)
+	allDigitsRe     = lazyre.New(`^\d+$`)
 )
 
 const cnDigits = "零一二三四五六七八九"
@@ -468,7 +468,7 @@ var clueSlots = make(chan struct{}, 2)
 
 // timeBearingRe is timeClueModel.ts timeBearing (/iu): \b is ASCII-word in
 // both engines.
-var timeBearingRe = regexp.MustCompile(`(?i)\d|[年月日号周週星期礼拜曜天点點时時分秒早晚午今明昨后後前末底初旬季节節假节日]|\b(?:today|tonight|tomorrow|yesterday|mon|tue|wed|thu|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|weekend|month|year|morning|noon|afternoon|evening|night|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december|deadline|due|eod|eow|eom|asap|later|soon|next|last)\b`)
+var timeBearingRe = lazyre.New(`(?i)\d|[年月日号周週星期礼拜曜天点點时時分秒早晚午今明昨后後前末底初旬季节節假节日]|\b(?:today|tonight|tomorrow|yesterday|mon|tue|wed|thu|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|weekend|month|year|morning|noon|afternoon|evening|night|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december|deadline|due|eod|eow|eom|asap|later|soon|next|last)\b`)
 
 // looksTimeBearing differs from JS only in Unicode case folding of the
 // listed ASCII words (/iu folds K to U+212A and s to U+017F): those two
@@ -504,8 +504,8 @@ func anchorDescription(anchor time.Time, anchorOK bool, zoneName string) string 
 	return l.Format("2006-01-02 15:04") + " (" + l.Weekday().String() + "), time zone " + zoneName
 }
 
-var fenceRe = regexp.MustCompile(`(?is)^` + "```" + `(?:json)?\s*(.*?)\s*` + "```" + `$`)
-var hhmmRe = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
+var fenceRe = lazyre.New(`(?is)^` + "```" + `(?:json)?\s*(.*?)\s*` + "```" + `$`)
+var hhmmRe = lazyre.New(`^([01]\d|2[0-3]):[0-5]\d$`)
 
 type modelItem struct {
 	expression    string

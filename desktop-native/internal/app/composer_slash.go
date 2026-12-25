@@ -1,7 +1,6 @@
 package app
 
 import (
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -11,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -29,8 +29,8 @@ var (
 	// against the text before the caret, so a "/" typed at a line's start
 	// or between words opens the picker too (Discord: sukkk); a CJK
 	// full-width space counts as the space before it.
-	cmpSlashTrigger = regexp.MustCompile(`(?:^|[\s\p{Z}])/(\S*)$`)
-	cmpSlashSpaces  = regexp.MustCompile(`\s{2,}`)
+	cmpSlashTrigger = lazyre.New(`(?:^|[\s\p{Z}])/(\S*)$`)
+	cmpSlashSpaces  = lazyre.New(`\s{2,}`)
 	cmpGray500      = ui.Hex("#6a7282")
 )
 
@@ -153,7 +153,7 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 			s.items = append(s.items, cmpSlashItem{kind: cmpSlashBuiltIn, id: "compact", name: "compact", label: "/compact", desc: desc})
 		}
 		// ux34_side_chat.go: not in a side chat, which cannot start one
-		if sd := i18n.T("chat.sideChat.commandDescription", "Ask a side question with this thread's context, apart from it"); ux34Of(key) == nil && !ux34IsDraftKey(key) &&
+		if sd := i18n.T("chat.sideChat.commandDescription", "Ask a side question with this chat's context, apart from it"); ux34Of(key) == nil && !ux34IsDraftKey(key) &&
 			(search == "" || strings.Contains("side", lower) || strings.Contains("btw", lower) || strings.Contains(strings.ToLower(sd), lower)) {
 			s.items = append(s.items, cmpSlashItem{kind: cmpSlashBuiltIn, id: "side", name: "side", label: "/side", desc: sd})
 		}
@@ -305,7 +305,7 @@ func cmpSlashSplit(text string, caret int) (head, tail string) {
 
 // cmpSlotRe is a blank in a prompt's text to fill in when it is used:
 // "清理 {{branch name}} 分支".
-var cmpSlotRe = regexp.MustCompile(`\{\{[^{}\n]{1,80}\}\}`)
+var cmpSlotRe = lazyre.New(`\{\{[^{}\n]{1,80}\}\}`)
 
 // cmpPromptSlot selects the first {{blank}} of the prompt just picked into
 // text (it ends before rune at), so typing fills it in (Discord:

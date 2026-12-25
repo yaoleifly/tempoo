@@ -20,12 +20,12 @@ import (
 	"math"
 	"net/http"
 	"os"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const (
@@ -257,7 +257,7 @@ func openAIReasoningEffort(effort string) string {
 	return ""
 }
 
-var geminiVersionRE = regexp.MustCompile(`(?i)(?:^|[/:_-])gemini-(\d+)(?:\.(\d+))?(?:-([a-z]+))?`)
+var geminiVersionRE = lazyre.New(`(?i)(?:^|[/:_-])gemini-(\d+)(?:\.(\d+))?(?:-([a-z]+))?`)
 
 func parseGeminiVersion(modelID string) (major, minor float64, variant string, ok bool) {
 	m := geminiVersionRE.FindStringSubmatch(modelID)
@@ -288,7 +288,7 @@ func googleThinkingConfig(modelID, effort string) *jsjson.Object {
 	return jsjson.Obj("thinkingBudget", thinkingBudget(effort), "includeThoughts", true)
 }
 
-var claudeVersionRE = regexp.MustCompile(`(?i)claude-(opus|sonnet|haiku|fable)-(\d+)`)
+var claudeVersionRE = lazyre.New(`(?i)claude-(opus|sonnet|haiku|fable)-(\d+)`)
 
 // parseClaudeVersion is /claude-(opus|sonnet|haiku|fable)-(\d+)(?:[-.](\d{1,2})(?!\d))?/i:
 // the greedy major never gives digits back, and the minor is there only
@@ -335,7 +335,7 @@ func anthropicThinkingOptions(modelID, effort string) *jsjson.Object {
 	return jsjson.Obj("thinking", jsjson.Obj("type", "adaptive", "display", "summarized"), "effort", e)
 }
 
-var forcedResponsesRE = regexp.MustCompile(`^(o1|o3|o4-mini)`)
+var forcedResponsesRE = lazyre.New(`^(o1|o3|o4-mini)`)
 
 func forcedResponsesReasoningOptions(modelID string) *jsjson.Object {
 	if forcedResponsesRE.MatchString(modelID) || (strings.HasPrefix(modelID, "gpt-5") && !strings.HasPrefix(modelID, "gpt-5-chat")) {
@@ -380,8 +380,8 @@ func deepSeekProviderOptions(effort string) *jsjson.Object {
 }
 
 var (
-	nativeCMOpenAIRE    = regexp.MustCompile(`(?i)^(?:gpt-(?:[6-9]|5\.(?:[2-9]|\d{2,}))(?:\b|-)|o[5-9](?:\b|-))`)
-	nativeCMAnthropicRE = regexp.MustCompile(`(?i)claude-(?:fable|mythos)-5|claude-(?:opus|sonnet)-(?:4[-.]6|4[-.]7|4[-.]8|5)(?:\b|-)`)
+	nativeCMOpenAIRE    = lazyre.New(`(?i)^(?:gpt-(?:[6-9]|5\.(?:[2-9]|\d{2,}))(?:\b|-)|o[5-9](?:\b|-))`)
+	nativeCMAnthropicRE = lazyre.New(`(?i)claude-(?:fable|mythos)-5|claude-(?:opus|sonnet)-(?:4[-.]6|4[-.]7|4[-.]8|5)(?:\b|-)`)
 )
 
 // nativeContextManagement is resolveNativeContextManagement.

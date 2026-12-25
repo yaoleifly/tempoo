@@ -836,8 +836,8 @@ func TestReadAndTargets(t *testing.T) {
 		t.Fatalf("text %q", rd.Val("text"))
 	}
 	tg := r.svc.Targets(r.ctx, obj(t, `{"ref":"alma:lead1"}`))
-	if got := len(at(tg, "agents").([]any)); got != 10 {
-		t.Fatalf("agents count = %d, want 10: %s", got, js(tg))
+	if got := len(at(tg, "agents").([]any)); got != 11 {
+		t.Fatalf("agents count = %d, want 11: %s", got, js(tg))
 	}
 	expectAt(t, tg, map[string]any{
 		"agents.0.id": "alma", "agents.1.id": "claude", "agents.2.id": "codex", "agents.2.installed": true,
@@ -845,15 +845,16 @@ func TestReadAndTargets(t *testing.T) {
 		"agents.4.id": "omp", "agents.5.id": "amp", "agents.5.label": "Amp",
 		"agents.6.id": "opencode", "agents.6.label": "OpenCode",
 		"agents.7.id": "devin", "agents.7.label": "Devin",
-		"agents.8.id": "agy", "agents.8.label": "Antigravity",
-		"agents.9.id": "grok", "agents.9.label": "Grok Build",
+		"agents.8.id": "hermes", "agents.8.label": "Hermes",
+		"agents.9.id": "agy", "agents.9.label": "Antigravity",
+		"agents.10.id": "grok", "agents.10.label": "Grok Build",
 		"computer": nil, "cwd": "/code/app", "projectId": "ws1", "defaultAgent": "claude",
 		"computers.0.label":       "mac1",
 		"computers.0.agents.0.id": "claude", "computers.0.agents.0.installed": true,
 		"computers.0.agents.1.id": "codex", "computers.0.agents.1.installed": false,
 		"computers.0.agents.3.id": "omp", "computers.0.agents.3.installed": true,
 		"computers.0.agents.5.id": "opencode", "computers.0.agents.5.installed": true,
-		"computers.0.agents.8.id": "grok", "computers.0.agents.8.installed": true,
+		"computers.0.agents.9.id": "grok", "computers.0.agents.9.installed": true,
 	})
 	// Remote herdr chat: returns its computer id and its folder (pane cwd, or workspace folder fallback).
 	rtg := r.svc.Targets(r.ctx, obj(t, `{"ref":"herdr:0123456789abcdef/w9:p1"}`))
@@ -889,18 +890,18 @@ func TestTargetsPerComputerProbeAndAllCodingAgents(t *testing.T) {
 		"computers.0.agents.6.id": "devin", "computers.0.agents.6.installed": true,
 		"computers.0.agents.0.installed": false,
 		"computers.2.agents.0.installed": true,
-		"computers.2.agents.8.installed": true,
+		"computers.2.agents.9.installed": true,
 	})
 	// Naming the idle computer probes it on demand.
 	tgIdle := r.svc.Targets(r.ctx, obj(t, `{"ref":"alma:lead1","computer":"`+idleID+`"}`))
 	expectAt(t, tgIdle, map[string]any{
 		"computers.1.agents.5.id": "opencode", "computers.1.agents.5.installed": true,
-		"computers.1.agents.8.id": "grok", "computers.1.agents.8.installed": true,
+		"computers.1.agents.9.id": "grok", "computers.1.agents.9.installed": true,
 		"computers.1.agents.0.installed": false,
 	})
 	// All newly added Herdr coding agents can be spawned and handed off to.
 	r.f.threads["lead1"].messages = []Message{{"user", "Ship it"}}
-	for _, ag := range []string{"omp", "amp", "opencode", "devin", "grok"} {
+	for _, ag := range []string{"omp", "amp", "opencode", "devin", "hermes", "grok"} {
 		c := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","agent":"`+ag+`","title":"Task `+ag+`","brief":"do it"}`)))
 		expectAt(t, c, map[string]any{"agent": ag, "kind": "herdr"})
 		ho := must(r.svc.Handoff(r.ctx, obj(t, `{"from":"alma:lead1","to":{"agent":"`+ag+`"},"note":"go"}`)))

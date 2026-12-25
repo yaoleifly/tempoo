@@ -18,6 +18,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // filterWS is JS's \s (WhiteSpace + LineTerminator), as code point ranges.
@@ -200,7 +202,7 @@ func jsFilterRegexp(src string) (re *regexp.Regexp, wide, ok bool) {
 
 // jsBraceQuant is the {n}, {n,} or {n,m} quantifier src opens with, "" if
 // the brace is a literal (Annex B). Counts past RE2's 1000 are Node's.
-var braceQuantRe = regexp.MustCompile(`^\{([0-9]+)(,([0-9]*))?\}`)
+var braceQuantRe = lazyre.New(`^\{([0-9]+)(,([0-9]*))?\}`)
 
 func jsBraceQuant(src string) string {
 	m := braceQuantRe.FindStringSubmatch(src)

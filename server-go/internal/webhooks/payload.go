@@ -6,9 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Payload is one delivery as read: its body parsed when it is JSON (or a
@@ -163,7 +164,7 @@ func text(v any, pretty bool) string {
 // DefaultPrompt is a trigger's prompt when it sets none.
 const DefaultPrompt = "Webhook \"{{name}}\" received {{event}}. Look at what happened and act on it the way the user would want; if nothing needs doing, say so in one line.\n\n{{payload}}"
 
-var placeholder = regexp.MustCompile(`\{\{\s*([A-Za-z0-9_.\-]+)\s*\}\}`)
+var placeholder = lazyre.New(`\{\{\s*([A-Za-z0-9_.\-]+)\s*\}\}`)
 
 // Render fills a trigger's prompt: {{name}}, {{event}}, {{delivery}},
 // {{payload}} (the whole payload, pretty, cut at PayloadLimit) and

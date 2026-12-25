@@ -25,11 +25,11 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/skills"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 )
@@ -500,8 +500,8 @@ func braceSpan(text string) (string, bool) {
 }
 
 var (
-	fenceOpen  = regexp.MustCompile("^```(?:markdown|md)?\n?")
-	fenceClose = regexp.MustCompile("\n?```$")
+	fenceOpen  = lazyre.New("^```(?:markdown|md)?\n?")
+	fenceClose = lazyre.New("\n?```$")
 )
 
 // generateSkillContent is skill-extraction.ts's: the SKILL.md text, or ""

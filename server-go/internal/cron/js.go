@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"errors"
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // JS semantics the Node CronService relies on, one helper each.
@@ -89,8 +89,8 @@ func str(v any) (string, bool) {
 	return s, ok
 }
 
-var relativeRE = regexp.MustCompile(`^\d+(s|m|h|d)$`)
-var intervalRE = regexp.MustCompile(`^(\d+)(s|m|h|d)$`)
+var relativeRE = lazyre.New(`^\d+(s|m|h|d)$`)
+var intervalRE = lazyre.New(`^(\d+)(s|m|h|d)$`)
 
 // isRelative is /^\d+(s|m|h|d)$/.test(v) (the regex coerces v to a string).
 func isRelative(v any) bool {
@@ -179,7 +179,7 @@ func nowISO(now time.Time) string {
 // dateParse is Date.parse for the ISO forms whose meaning is not in doubt:
 // a full date-time with a Z or ±hh:mm offset and at most 3 fraction digits.
 // ok=false means "ask V8".
-var isoRE = regexp.MustCompile(`^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2})$`)
+var isoRE = lazyre.New(`^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2})$`)
 
 func dateParseISO(s string) (ms float64, ok bool) {
 	m := isoRE.FindStringSubmatch(s)

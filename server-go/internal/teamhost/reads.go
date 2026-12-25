@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -22,6 +21,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/jsurl"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/mobilerelay"
 	"github.com/yetone/alma/server-go/internal/team"
 )
@@ -323,7 +323,7 @@ func (rt *Runtime) membersView(ctx context.Context, online []string) (*jsonx.Obj
 
 // loneEscape is a \uD800–\uDFFF escape: JSON.parse keeps a lone one,
 // jsonx.Parse makes it U+FFFD.
-var loneEscape = regexp.MustCompile(`\\u[dD][89a-fA-F]`)
+var loneEscape = lazyre.New(`\\u[dD][89a-fA-F]`)
 
 // readPolicy is getPolicy: normalizePolicy over the stored row, the
 // default without one or when it does not parse.
@@ -590,7 +590,7 @@ func (l *listener) memberGo(w http.ResponseWriter, r *http.Request, what string,
 }
 
 // tokenQuery is a query string URLSearchParams reads as plain bytes.
-var tokenQuery = regexp.MustCompile(`^[A-Za-z0-9_.~=&-]*$`)
+var tokenQuery = lazyre.New(`^[A-Za-z0-9_.~=&-]*$`)
 
 // wsAuth is the /ws/team upgrade's token check (authenticate, touch):
 // ok=false is 401; an error destroys the socket.

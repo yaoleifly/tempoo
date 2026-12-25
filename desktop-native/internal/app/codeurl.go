@@ -21,19 +21,19 @@ package app
 import (
 	"net"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 var (
-	codeURLWeb  = regexp.MustCompile(`(?i)^https?://[^\s/?#]+\S*$`)
-	codeURLHost = regexp.MustCompile(`(?i)^(localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:.]+\]|(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:local|lan|internal|home\.arpa|localhost)):(\d{1,5})((?:[/?#]\S*)?)$`)
+	codeURLWeb  = lazyre.New(`(?i)^https?://[^\s/?#]+\S*$`)
+	codeURLHost = lazyre.New(`(?i)^(localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:.]+\]|(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:local|lan|internal|home\.arpa|localhost)):(\d{1,5})((?:[/?#]\S*)?)$`)
 )
 
 // codeURL is the address code that is wholly one opens, or "".

@@ -13,7 +13,6 @@ import (
 	"errors"
 	"log"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 
@@ -21,6 +20,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/htmlmd"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/jsurl"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // webMCPInGo: the "mcp" engine's calls run in Go when the turn's MCP
@@ -86,14 +86,14 @@ func mcpWebTools(host MCPHost, server string) []mcpWebTool {
 }
 
 var (
-	mcpWebMemoryRe      = regexp.MustCompile(`memor`)
-	mcpWebSearchRe      = regexp.MustCompile(`web[_-]?search`)
-	mcpWebPlainSearchRe = regexp.MustCompile(`^(search|google_search|bing_search|search_web)$`)
-	mcpWebFetchRe       = regexp.MustCompile(`web[_-]?fetch`)
-	mcpWebPlainFetchRe  = regexp.MustCompile(`^(fetch|fetch_url|read_url|url_fetch)$`)
+	mcpWebMemoryRe      = lazyre.New(`memor`)
+	mcpWebSearchRe      = lazyre.New(`web[_-]?search`)
+	mcpWebPlainSearchRe = lazyre.New(`^(search|google_search|bing_search|search_web)$`)
+	mcpWebFetchRe       = lazyre.New(`web[_-]?fetch`)
+	mcpWebPlainFetchRe  = lazyre.New(`^(fetch|fetch_url|read_url|url_fetch)$`)
 )
 
-func mcpWebFind(tools []mcpWebTool, re *regexp.Regexp) *mcpWebTool {
+func mcpWebFind(tools []mcpWebTool, re *lazyre.Regexp) *mcpWebTool {
 	for i := range tools {
 		if re.MatchString(asciiLower(tools[i].name)) {
 			return &tools[i]
@@ -223,7 +223,7 @@ type mcpWebResult struct {
 
 // loneSurrogateEscapeRe: an escape JSON.parse keeps as a lone surrogate,
 // which a Go string cannot hold (an escaped pair matches too).
-var loneSurrogateEscapeRe = regexp.MustCompile(`\\u[dD][89a-fA-F]`)
+var loneSurrogateEscapeRe = lazyre.New(`\\u[dD][89a-fA-F]`)
 
 // mcpWebParse is parseSearchResult: the tool's structured rows when it gives
 // them (structuredContent, or JSON text), else its text as one result.

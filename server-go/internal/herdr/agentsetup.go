@@ -7,11 +7,12 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // agent-setup.ts in Go: coding agents installed for the user, each with
@@ -40,7 +41,7 @@ type AgentRecipe struct {
 // claudeReleases is CLAUDE_RELEASES (tests point it at a local server).
 var claudeReleases = "https://downloads.claude.ai/claude-code-releases"
 
-var claudeVersionRe = regexp.MustCompile(`^\d+\.\d+\.\d+`)
+var claudeVersionRe = lazyre.New(`^\d+\.\d+\.\d+`)
 
 // claudeSize is agent-setup.ts claudeSize: Claude Code's binary size for
 // this computer, from its release manifest.

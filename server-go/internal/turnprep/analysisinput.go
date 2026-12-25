@@ -11,7 +11,6 @@ package turnprep
 
 import (
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/jsurl"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // ANALYSIS_INPUT_MAX_CHARS and ANALYSIS_ATTACHMENT_EXCERPT_CHARS.
@@ -78,7 +78,7 @@ func init() {
 	}
 }
 
-var structuredSuffix = regexp.MustCompile(`\+(json|xml|yaml)$`)
+var structuredSuffix = lazyre.New(`\+(json|xml|yaml)$`)
 
 func baseMediaType(mediaType string) string {
 	mt, _, _ := strings.Cut(strings.ToLower(mediaType), ";")
@@ -143,7 +143,7 @@ func LooksLikeText(b []byte) bool {
 	return utf8.Valid(head)
 }
 
-var base64Header = regexp.MustCompile(`(?i);base64`)
+var base64Header = lazyre.New(`(?i);base64`)
 
 // decodeTextDataURL is decodeTextDataUrl; ok=false is its null.
 func decodeTextDataURL(url, mediaType, filename string) (string, bool) {

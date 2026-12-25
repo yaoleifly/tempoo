@@ -5,10 +5,10 @@ import (
 	"io"
 	"math"
 	"math/big"
-	"regexp"
 	"strconv"
 	"strings"
 
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"gopkg.in/yaml.v3"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -143,14 +143,14 @@ func keyString(k any) string {
 }
 
 var (
-	reNull   = regexp.MustCompile(`^(?:~|[Nn]ull|NULL)?$`)
-	reBool   = regexp.MustCompile(`^(?:[Tt]rue|TRUE|[Ff]alse|FALSE)$`)
-	reOct    = regexp.MustCompile(`^0o[0-7]+$`)
-	reInt    = regexp.MustCompile(`^[-+]?[0-9]+$`)
-	reHex    = regexp.MustCompile(`^0x[0-9a-fA-F]+$`)
-	reNaN    = regexp.MustCompile(`^(?:[-+]?\.(?:inf|Inf|INF)|\.nan|\.NaN|\.NAN)$`)
-	reExp    = regexp.MustCompile(`^[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)[eE][-+]?[0-9]+$`)
-	reFloat  = regexp.MustCompile(`^[-+]?(?:\.[0-9]+|[0-9]+\.[0-9]*)$`)
+	reNull   = lazyre.New(`^(?:~|[Nn]ull|NULL)?$`)
+	reBool   = lazyre.New(`^(?:[Tt]rue|TRUE|[Ff]alse|FALSE)$`)
+	reOct    = lazyre.New(`^0o[0-7]+$`)
+	reInt    = lazyre.New(`^[-+]?[0-9]+$`)
+	reHex    = lazyre.New(`^0x[0-9a-fA-F]+$`)
+	reNaN    = lazyre.New(`^(?:[-+]?\.(?:inf|Inf|INF)|\.nan|\.NaN|\.NAN)$`)
+	reExp    = lazyre.New(`^[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)[eE][-+]?[0-9]+$`)
+	reFloat  = lazyre.New(`^[-+]?(?:\.[0-9]+|[0-9]+\.[0-9]*)$`)
 	notPlain = yaml.DoubleQuotedStyle | yaml.SingleQuotedStyle | yaml.LiteralStyle | yaml.FoldedStyle
 )
 

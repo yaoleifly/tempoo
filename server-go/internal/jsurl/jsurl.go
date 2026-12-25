@@ -10,10 +10,11 @@ package jsurl
 
 import (
 	"encoding/base64"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // ---- domino URL.js ----
@@ -28,7 +29,7 @@ func trimHTMLSpace(s string) string {
 	return strings.Trim(s, " \t\n\r\f")
 }
 
-var portPattern = regexp.MustCompile(`:[0-9]+$`)
+var portPattern = lazyre.New(`:[0-9]+$`)
 
 // parseD is domino's `new URL(url)`.
 func parseD(url string) dURL {
@@ -148,7 +149,7 @@ func (u dURL) String() string {
 	return b.String()
 }
 
-var lastSegment = regexp.MustCompile(`/?[^/]*$`)
+var lastSegment = lazyre.New(`/?[^/]*$`)
 
 func removeDotSegments(p *string) *string {
 	if !truthy(p) {
@@ -453,7 +454,7 @@ func DecodeURIComponent(s string) (string, bool) {
 
 func isC0OrSpace(r rune) bool { return r <= 0x20 }
 
-var schemeRe = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.\-]*:`)
+var schemeRe = lazyre.New(`^[a-zA-Z][a-zA-Z0-9+.\-]*:`)
 
 // Parse is `new URL(input)` with no base. ok reports a URL (false: it
 // throws); sure=false means the input is outside what this port models.

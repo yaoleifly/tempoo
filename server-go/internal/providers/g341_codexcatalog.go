@@ -13,11 +13,11 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // codexCatalog is CodexCatalog: the slugs with a fast tier, and the
@@ -28,10 +28,10 @@ type codexCatalog struct {
 }
 
 var (
-	codexTomlLineSplit = regexp.MustCompile(`\r?\n`)
-	codexTomlTableRe   = regexp.MustCompile(`^\[\s*(.+?)\s*\]\s*(?:#.*)?$`)
-	codexTomlKVRe      = regexp.MustCompile(`^([A-Za-z0-9_-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)')\s*(?:#.*)?$`)
-	codexTomlEscRe     = regexp.MustCompile(`\\(.)`)
+	codexTomlLineSplit = lazyre.New(`\r?\n`)
+	codexTomlTableRe   = lazyre.New(`^\[\s*(.+?)\s*\]\s*(?:#.*)?$`)
+	codexTomlKVRe      = lazyre.New(`^([A-Za-z0-9_-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)')\s*(?:#.*)?$`)
+	codexTomlEscRe     = lazyre.New(`\\(.)`)
 )
 
 func expandCodexTilde(raw, home string) string {
@@ -189,7 +189,7 @@ func readCodexCatalog(file string) codexCatalog {
 	return out
 }
 
-var codexAcpRe = regexp.MustCompile(`(?i)codex-acp`)
+var codexAcpRe = lazyre.New(`(?i)codex-acp`)
 
 // isCodexAcpCommand is isCodexAcpCommand: the built-in preset, or a
 // command or argument naming codex-acp.

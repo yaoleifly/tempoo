@@ -27,13 +27,13 @@ import (
 	"log"
 	"math"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/msgtree"
 	"github.com/yetone/alma/server-go/internal/router"
 )
@@ -85,9 +85,9 @@ const loopUnitsSrc = `seconds|second|secs|sec|s|秒钟|秒|minutes|minute|mins|m
 var (
 	loopWS       = `[` + jsWS + `]`
 	loopUnitsCI  = ciAlts(loopUnitsSrc)
-	loopLeadRE   = regexp.MustCompile(`^(?:(?:` + ci("every") + `|每隔?)` + loopWS + `*([0-9]+)?|([0-9]+))` + loopWS + `*(` + loopUnitsCI + `)(?:[^A-Za-z]|$)`)
-	loopLeadTail = regexp.MustCompile(`^` + loopWS + `*(?:一次)?[` + jsWS + `,，:：]*`)
-	loopTrailRE  = regexp.MustCompile(`(?:` + loopWS + `+` + ci("every") + loopWS + `+|[` + jsWS + `,，]*每隔?` + loopWS + `*)([0-9]+)?` + loopWS + `*(` + loopUnitsCI + `)` + loopWS + `*(?:一次)?[` + jsWS + `。.!！]*$`)
+	loopLeadRE   = lazyre.New(`^(?:(?:` + ci("every") + `|每隔?)` + loopWS + `*([0-9]+)?|([0-9]+))` + loopWS + `*(` + loopUnitsCI + `)(?:[^A-Za-z]|$)`)
+	loopLeadTail = lazyre.New(`^` + loopWS + `*(?:一次)?[` + jsWS + `,，:：]*`)
+	loopTrailRE  = lazyre.New(`(?:` + loopWS + `+` + ci("every") + loopWS + `+|[` + jsWS + `,，]*每隔?` + loopWS + `*)([0-9]+)?` + loopWS + `*(` + loopUnitsCI + `)` + loopWS + `*(?:一次)?[` + jsWS + `。.!！]*$`)
 )
 
 // ciAlts is ci over each ASCII alternative of an alternation.

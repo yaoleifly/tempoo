@@ -12,23 +12,23 @@ package app
 import (
 	"bytes"
 	"encoding/json"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 var (
 	// The cleaner's form: dots, the bracket, dots, on a line of its own.
-	y1CompactedDotted = regexp.MustCompile(`\n?\.{3}\[alma compacted\b[^\n]*?\]\.{3}\n?`)
+	y1CompactedDotted = lazyre.New(`\n?\.{3}\[alma compacted\b[^\n]*?\]\.{3}\n?`)
 	// Any other `[alma compacted …]`.
-	y1CompactedBare = regexp.MustCompile(`\.{0,3}\[alma compacted\b[^\]\n]*\]\.{0,3}`)
+	y1CompactedBare = lazyre.New(`\.{0,3}\[alma compacted\b[^\]\n]*\]\.{0,3}`)
 	// The storage cap's suffix.
-	y1StorageTruncated = regexp.MustCompile(`\n*\[TRUNCATED for storage:[^\n]*\]`)
+	y1StorageTruncated = lazyre.New(`\n*\[TRUNCATED for storage:[^\n]*\]`)
 	// For citations (webSearchUtils cleanCitationText).
-	y1StorageTruncatedCite = regexp.MustCompile(`\[TRUNCATED for storage:[^\]\n]*\]`)
+	y1StorageTruncatedCite = lazyre.New(`\[TRUNCATED for storage:[^\]\n]*\]`)
 	// A terminal colour code (taskCards ANSI).
-	y1ANSI = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]")
+	y1ANSI = lazyre.New("\x1b\\[[0-9;?]*[ -/]*[@-~]")
 )
 
 // y1HasModelMarkers is hasModelMarkers.

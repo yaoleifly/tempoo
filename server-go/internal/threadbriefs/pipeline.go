@@ -24,7 +24,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +31,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/llmsession"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/router"
@@ -345,11 +345,11 @@ func (s *Service) backfill(w http.ResponseWriter, r *http.Request, body []byte, 
 // ---- material -------------------------------------------------------------
 
 var (
-	codeFence = regexp.MustCompile("(?s)```.*?```")
-	reminder  = regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>`)
-	appshot   = regexp.MustCompile(`(?s)<appshot.*?</appshot>`)
-	picked    = regexp.MustCompile(`(?s)<picked-element>.*?</picked-element>`)
-	blanks    = regexp.MustCompile(`[ \t]+`)
+	codeFence = lazyre.New("(?s)```.*?```")
+	reminder  = lazyre.New(`(?s)<system-reminder>.*?</system-reminder>`)
+	appshot   = lazyre.New(`(?s)<appshot.*?</appshot>`)
+	picked    = lazyre.New(`(?s)<picked-element>.*?</picked-element>`)
+	blanks    = lazyre.New(`[ \t]+`)
 )
 
 // condense strips what is bulk rather than conversation.

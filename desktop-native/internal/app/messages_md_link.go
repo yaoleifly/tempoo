@@ -12,13 +12,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 const (
@@ -44,9 +44,9 @@ func linkDecode(s string) string {
 }
 
 var (
-	linkScheme = regexp.MustCompile(`(?i)^https?://`)
-	linkWWW    = regexp.MustCompile(`(?i)^www\.`)
-	linkIndex  = regexp.MustCompile(`(?i)^index\.[a-z]+$`)
+	linkScheme = lazyre.New(`(?i)^https?://`)
+	linkWWW    = lazyre.New(`(?i)^www\.`)
+	linkIndex  = lazyre.New(`(?i)^index\.[a-z]+$`)
 )
 
 // msgIsBareURLText reports whether a link's text is its own address.

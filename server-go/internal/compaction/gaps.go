@@ -1,11 +1,12 @@
 package compaction
 
 import (
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // The gap pass of a compaction (postmortem/357):
@@ -29,7 +30,7 @@ type GapItem struct {
 	Open bool `json:"open,omitempty"`
 }
 
-var gapHome = regexp.MustCompile(`^/(?:Users|home)/[^/]+(/.*)$`)
+var gapHome = lazyre.New(`^/(?:Users|home)/[^/]+(/.*)$`)
 
 // abbreviated is abbreviated: whether note names value only by its last
 // path segment (a run id, a file name) or with ~ for its home folder.
@@ -173,10 +174,10 @@ Answer with one line per item, in the items' order, and nothing else:
 <n>: drop — <the evidence, at most 12 words: the handle that shows it ended (commit, build, version), or why it is only a reference>`
 
 var (
-	gapToolLine = regexp.MustCompile(`^(call:|result:|error:|\[Tool:|\[Message sent-at)`)
-	gapRole     = regexp.MustCompile(`^(USER|ASSISTANT|SYSTEM|TOOL)(?: \(continued\))?:$`)
-	gapBullet   = regexp.MustCompile(`^[-*>][ \t]+`)
-	gapVerdict  = regexp.MustCompile(`(?i)^\[?([0-9]+)\]?[ \t]*[:.)]?[ \t]*(?:[^\n]*?[ \t][—:-]+[ \t]*)?(keep|drop)\b[ \t]*[—:-]*[ \t]*(.*)$`)
+	gapToolLine = lazyre.New(`^(call:|result:|error:|\[Tool:|\[Message sent-at)`)
+	gapRole     = lazyre.New(`^(USER|ASSISTANT|SYSTEM|TOOL)(?: \(continued\))?:$`)
+	gapBullet   = lazyre.New(`^[-*>][ \t]+`)
+	gapVerdict  = lazyre.New(`(?i)^\[?([0-9]+)\]?[ \t]*[:.)]?[ \t]*(?:[^\n]*?[ \t][—:-]+[ \t]*)?(keep|drop)\b[ \t]*[—:-]*[ \t]*(.*)$`)
 )
 
 // gapCarriesValue is carriesValue: v is value, or value is a whole path
@@ -350,32 +351,32 @@ func GapRequest(note string, items []GapItem) string {
 var (
 	// gapOpenClaim is OPEN_CLAIM: a drop reason that calls the identifier's
 	// work still open, which is not the evidence of an end GapSystem asks for.
-	gapOpenClaim = regexp.MustCompile(`(?i)\b(?:still|pending|waiting|blocked|in progress|not yet|not (?:merged|deployed|released|switched|verified|tested)|unverified|unchecked|queued)\b|仍|还在|还没|还未|还差|尚未|未完成|未核|未合|未上线|未发|待(?:验证|合并|发布|上线|确认|审)|等待|阻塞|排队`)
-	gapNoLonger  = regexp.MustCompile(`(?i)\bno longer\b|不再`)
+	gapOpenClaim = lazyre.New(`(?i)\b(?:still|pending|waiting|blocked|in progress|not yet|not (?:merged|deployed|released|switched|verified|tested)|unverified|unchecked|queued)\b|仍|还在|还没|还未|还差|尚未|未完成|未核|未合|未上线|未发|待(?:验证|合并|发布|上线|确认|审)|等待|阻塞|排队`)
+	gapNoLonger  = lazyre.New(`(?i)\bno longer\b|不再`)
 	// gapFieldLabel is FIELD_LABEL: an Active work field label at the start
 	// of a line.
-	gapFieldLabel = regexp.MustCompile(`^\*\*[^*\n]+\*\*[ \t]*:?[ \t]*`)
+	gapFieldLabel = lazyre.New(`^\*\*[^*\n]+\*\*[ \t]*:?[ \t]*`)
 	// gapReplacedClaim is REPLACED_CLAIM: a newer value replaced it.
-	gapReplacedClaim = regexp.MustCompile(`(?i)\b(?:superseded|replaced|newer|obsolete)\b|取代|替代|替换|新版`)
+	gapReplacedClaim = lazyre.New(`(?i)\b(?:superseded|replaced|newer|obsolete)\b|取代|替代|替换|新版`)
 	// gapEndClaim is END_CLAIM: a drop reason that says the work ended.
-	gapEndClaim = regexp.MustCompile(`(?i)\b(?:merged|completed?|done|finished|closed|shipped|released|landed|superseded|replaced|resolved|fixed)\b|合并|完成|关闭|发布|上线|取代|替代|修复|解决`)
+	gapEndClaim = lazyre.New(`(?i)\b(?:merged|completed?|done|finished|closed|shipped|released|landed|superseded|replaced|resolved|fixed)\b|合并|完成|关闭|发布|上线|取代|替代|修复|解决`)
 	// gapItemEnded is ITEM_ENDED: an item's own line that says its work
 	// ended, stricter than gapEndClaim ("npm 发布 x" names the release).
-	gapItemEnded = regexp.MustCompile(`(?i)\b(?:merged|completed|done|finished|closed|shipped|released|landed|resolved|fixed)\b|已(?:经)?(?:合并|合入|完成|关闭|发布|上线|修复|解决)|(?:合并|合入|完成|关闭|发布|上线|修复|解决)了|✅|✓`)
-	gapDigits    = regexp.MustCompile(`\d+`)
+	gapItemEnded = lazyre.New(`(?i)\b(?:merged|completed|done|finished|closed|shipped|released|landed|resolved|fixed)\b|已(?:经)?(?:合并|合入|完成|关闭|发布|上线|修复|解决)|(?:合并|合入|完成|关闭|发布|上线|修复|解决)了|✅|✓`)
+	gapDigits    = lazyre.New(`\d+`)
 	// gapUnsureClaim is UNSURE_CLAIM: a drop reason that admits it does not know.
-	gapUnsureClaim = regexp.MustCompile(`(?i)\b(?:not mentioned|never mentioned|no (?:later |further |new )?(?:mention|evidence|update|news)|unknown|unclear|uncertain|not sure)\b|未提及|没(?:有)?(?:再)?提|未知|不清楚|不确定|不明`)
+	gapUnsureClaim = lazyre.New(`(?i)\b(?:not mentioned|never mentioned|no (?:later |further |new )?(?:mention|evidence|update|news)|unknown|unclear|uncertain|not sure)\b|未提及|没(?:有)?(?:再)?提|未知|不清楚|不确定|不明`)
 	// gapStanding, gapOneOff, gapRetracted are STANDING, ONE_OFF, RETRACTED:
 	// a standing rule is dropped only as carried or withdrawn.
-	gapStanding     = regexp.MustCompile(`(?i)一定|必须|务必|不要|不许|不能|不准|禁止|每次|总是|永远|以后|一律|始终|都要|只能|要|别|\b(?:always|never|must|don't|do not|every time|from now on|only)\b`)
-	gapOneOff       = regexp.MustCompile(`(?i)一下|帮我|帮忙|麻烦|\b(?:please|can you|could you)\b`)
-	gapRetracted    = regexp.MustCompile(`(?i)retract|withdr[ae]w|revok|supersed|replac|cancel|overrid|reversed|changed (?:to|their mind)|撤回|取消|改[为成]|不再需要|作废|推翻`)
-	gapCarriedClaim = regexp.MustCompile(`(?i)constraint|carrie[sd]|already (?:in|listed|noted|recorded|covered|captured)|in (?:the )?note|已(?:在|有|收录|记录|列)|收录|约束`)
-	gapReasonSplit  = regexp.MustCompile("[ \t,;()（），。；：、\"'`]+")
-	gapReasonTail   = regexp.MustCompile(`[.:]+$`)
-	gapConstraints  = regexp.MustCompile(`^##[ \t]+Constraints\b`)
-	gapSection      = regexp.MustCompile(`^##[ \t]`)
-	gapUnit         = regexp.MustCompile(`[a-z0-9][a-z0-9._/-]+|\p{Han}`)
+	gapStanding     = lazyre.New(`(?i)一定|必须|务必|不要|不许|不能|不准|禁止|每次|总是|永远|以后|一律|始终|都要|只能|要|别|\b(?:always|never|must|don't|do not|every time|from now on|only)\b`)
+	gapOneOff       = lazyre.New(`(?i)一下|帮我|帮忙|麻烦|\b(?:please|can you|could you)\b`)
+	gapRetracted    = lazyre.New(`(?i)retract|withdr[ae]w|revok|supersed|replac|cancel|overrid|reversed|changed (?:to|their mind)|撤回|取消|改[为成]|不再需要|作废|推翻`)
+	gapCarriedClaim = lazyre.New(`(?i)constraint|carrie[sd]|already (?:in|listed|noted|recorded|covered|captured)|in (?:the )?note|已(?:在|有|收录|记录|列)|收录|约束`)
+	gapReasonSplit  = lazyre.New("[ \t,;()（），。；：、\"'`]+")
+	gapReasonTail   = lazyre.New(`[.:]+$`)
+	gapConstraints  = lazyre.New(`^##[ \t]+Constraints\b`)
+	gapSection      = lazyre.New(`^##[ \t]`)
+	gapUnit         = lazyre.New(`[a-z0-9][a-z0-9._/-]+|\p{Han}`)
 )
 
 // gapUnits is units: lowercase ASCII words of two or more characters and Han

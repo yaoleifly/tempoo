@@ -1,13 +1,13 @@
 package app
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -94,7 +94,7 @@ func pkBlock(list []*pkItem) string {
 // A leading file quote stays first, where msgParseQuote reads it.
 func pkWithText(block, text string) string {
 	head := ""
-	for _, re := range []*regexp.Regexp{msgQuoteRe, msgQuoteLegacyRe} {
+	for _, re := range []*lazyre.Regexp{msgQuoteRe, msgQuoteLegacyRe} {
 		if m := re.FindStringIndex(text); m != nil && m[0] == 0 {
 			head, text = text[:m[1]], strings.TrimSpace(text[m[1]:])
 			break

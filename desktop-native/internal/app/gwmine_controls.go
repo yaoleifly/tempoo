@@ -2,7 +2,6 @@ package app
 
 import (
 	"os"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -11,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -63,7 +63,7 @@ func gwmTrack(w *mygo.Window) *gwmWinFlags {
 }
 
 // gwmTilingRe is linuxWindowChrome.ts's TILING_WM_RE.
-var gwmTilingRe = regexp.MustCompile(`(?i)\b(hyprland|sway|i3|niri|river|bspwm|dwm|dwl|qtile|awesome|xmonad|herbstluftwm|wayfire|leftwm|spectrwm|swayfx|miracle-wm|cosmic-tiling)\b`)
+var gwmTilingRe = lazyre.New(`(?i)\b(hyprland|sway|i3|niri|river|bspwm|dwm|dwl|qtile|awesome|xmonad|herbstluftwm|wayfire|leftwm|spectrwm|swayfx|miracle-wm|cosmic-tiling)\b`)
 
 var (
 	gwmHideOnce sync.Once

@@ -8,7 +8,6 @@ package app
 import (
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -17,6 +16,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -33,8 +33,8 @@ var (
 // ---- system reminders (user messages) ----
 
 var (
-	msgReminderRe = regexp.MustCompile(`<system-reminder>([\s\S]*?)</system-reminder>`)
-	msgAnsiRe     = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]")
+	msgReminderRe = lazyre.New(`<system-reminder>([\s\S]*?)</system-reminder>`)
+	msgAnsiRe     = lazyre.New("\x1b\\[[0-9;?]*[ -/]*[@-~]")
 )
 
 type msgSeg struct {
@@ -276,16 +276,16 @@ func (a *App) msgPickedCard(c *ui.Context, p *theme.Palette, meta *msgPickedMeta
 const msgFence3 = "```"
 
 var (
-	msgToolLineRe    = regexp.MustCompile(`(?m)^[ \t]*\*?[ \t]*\[Tool:[ \t]*[\w.\- ]+\][ \t]*\*?[ \t]*$`)
-	msgBlankRunRe    = regexp.MustCompile(`\n{3,}`)
-	msgArtXMLRe      = regexp.MustCompile(`<artifact\s+(?:[^>]*?\s+)?type=["']([^"']+)["'](?:\s+[^>]*?\s+)?(?:title=["']([^"']+)["'])?[^>]*>([\s\S]*?)</artifact>`)
-	msgArtFenceRe    = regexp.MustCompile(msgFence3 + `artifact:(\w+)(?::([^\n]+))?\n([\s\S]*?)` + msgFence3)
-	msgArtAutoRe     = regexp.MustCompile(msgFence3 + `(\w*)\n([\s\S]*?)` + msgFence3)
-	msgArtPlaceRe    = regexp.MustCompile(`<!--artifact:([a-zA-Z0-9-]+)-->`)
-	msgArtReactName  = regexp.MustCompile(`(?:export\s+(?:default\s+)?)?(?:function|const)\s+(\w+)`)
-	msgArtHTMLTitle  = regexp.MustCompile(`<title>([^<]+)</title>`)
-	msgArtJSXReturn  = regexp.MustCompile(`function\s+\w+\s*\([^)]*\)\s*\{[\s\S]*return\s*\(?\s*<`)
-	msgArtMermaidPre = regexp.MustCompile(`^(graph|sequenceDiagram|classDiagram|flowchart|erDiagram|gantt|pie|gitGraph|mindmap|timeline|journey)`)
+	msgToolLineRe    = lazyre.New(`(?m)^[ \t]*\*?[ \t]*\[Tool:[ \t]*[\w.\- ]+\][ \t]*\*?[ \t]*$`)
+	msgBlankRunRe    = lazyre.New(`\n{3,}`)
+	msgArtXMLRe      = lazyre.New(`<artifact\s+(?:[^>]*?\s+)?type=["']([^"']+)["'](?:\s+[^>]*?\s+)?(?:title=["']([^"']+)["'])?[^>]*>([\s\S]*?)</artifact>`)
+	msgArtFenceRe    = lazyre.New(msgFence3 + `artifact:(\w+)(?::([^\n]+))?\n([\s\S]*?)` + msgFence3)
+	msgArtAutoRe     = lazyre.New(msgFence3 + `(\w*)\n([\s\S]*?)` + msgFence3)
+	msgArtPlaceRe    = lazyre.New(`<!--artifact:([a-zA-Z0-9-]+)-->`)
+	msgArtReactName  = lazyre.New(`(?:export\s+(?:default\s+)?)?(?:function|const)\s+(\w+)`)
+	msgArtHTMLTitle  = lazyre.New(`<title>([^<]+)</title>`)
+	msgArtJSXReturn  = lazyre.New(`function\s+\w+\s*\([^)]*\)\s*\{[\s\S]*return\s*\(?\s*<`)
+	msgArtMermaidPre = lazyre.New(`^(graph|sequenceDiagram|classDiagram|flowchart|erDiagram|gantt|pie|gitGraph|mindmap|timeline|journey)`)
 )
 
 // msgStripToolLines is stripToolPlaceholderLines.

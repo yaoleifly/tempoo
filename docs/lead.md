@@ -4,7 +4,7 @@ A **lead** is a conversation that directs work instead of doing it. It
 thinks, splits the goal, starts **threads** that do the pieces, sends them
 follow-ups, waits for them, reads their results and reports to the person.
 Each thread runs where its work is: an Alma chat on this server, or a coding
-agent (Claude Code, Codex, pi, omp, Amp, OpenCode, Devin, Antigravity, Grok
+agent (Claude Code, Codex, pi, omp, Amp, OpenCode, Devin, Hermes, Antigravity, Grok
 Build) in herdr on this computer or on another of the user's computers.
 
 It follows the shape the agent products converged on in 2026 (Amp's Spaces
@@ -59,7 +59,7 @@ All bodies are JSON. Errors are `{error: string}` with 400/404/409/503.
 ### Types
 
 ```ts
-type Agent = 'alma' | 'claude' | 'codex' | 'pi' | 'omp' | 'amp' | 'opencode' | 'devin' | 'agy' | 'grok';
+type Agent = 'alma' | 'claude' | 'codex' | 'pi' | 'omp' | 'amp' | 'opencode' | 'devin' | 'hermes' | 'agy' | 'grok';
 type State = 'starting' | 'working' | 'needs_you' | 'done' | 'idle' | 'error' | 'stopped' | 'missing';
 type Computer = { id: string; label: string } | null;           // null = this computer
 type Open = { threadId?: string; pane?: string; computer?: Computer };  // what a client opens
@@ -188,14 +188,14 @@ a question comes with what each answer leads to.
 
 ```
 alma lead start [--goal <text>]                 # this conversation leads (ALMA_THREAD_ID or HERDR_PANE_ID)
-alma lead spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--computer <name>] [--cwd <dir>|--workspace <ws>|--project <id>]
+alma lead spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--computer <name>] [--cwd <dir>|--workspace <ws>|--project <id>]
                 [--model <m>] [--effort <e>] [--isolated] <title> (<brief> | --file <path|->)  # prints the thread's ref
 alma lead send <thread> [--effort <e>] (<text> | --file <path|->)
 alma lead wait [<thread>...] [--any] [--timeout 30m]                  # all unfinished threads by default
 alma lead status [--json]
 alma lead read <thread> [--limit 20]
 alma lead attach <ref> | archive <thread>
-alma lead handoff [--to alma|claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--computer <name>] [--cwd <dir>] [--model <m>] [--effort <e>] [<note>]   # hand this conversation off
+alma lead handoff [--to alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--computer <name>] [--cwd <dir>] [--model <m>] [--effort <e>] [<note>]   # hand this conversation off
 ```
 
 `<thread>` is a ref or `#n`. The lead is the calling conversation unless
@@ -270,7 +270,7 @@ All three clients (desktop `desktop-native`, iOS, Android) show the same:
 4. **Hand off…** in the conversation menu of Alma chats and herdr chats: a
    real modal with Agent (Alma and every installed Herdr coding agent on the
    selected computer: Claude Code, Codex, pi, omp, Amp, OpenCode, Devin,
-   Antigravity, Grok Build), Computer (this one and the paired ones), Folder
+   Hermes, Antigravity, Grok Build), Computer (this one and the paired ones), Folder
    (prefilled; only for coding agents), and a note. Hand off opens the new
    conversation.
 5. **New lead**: in the new-chat menu (Alma chats), and **Lead mode** in

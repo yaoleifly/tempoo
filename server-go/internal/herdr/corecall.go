@@ -7,12 +7,12 @@ import (
 	"log"
 	"math"
 	"os"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // The old herdr's methods on hc's terminals and Herdr.app's window
@@ -96,7 +96,7 @@ func asRPCError(err error) (*RPCError, bool) {
 	return e, ok
 }
 
-var layoutConflict = regexp.MustCompile(`version|conflict|stale`)
+var layoutConflict = lazyre.New(`version|conflict|stale`)
 
 // docOf is the layout doc's value, {spaces: []} when there is none, with
 // spaces always there.
@@ -255,7 +255,7 @@ func targetOf(m *jsonx.Object) string {
 	return t
 }
 
-var wslTarget = regexp.MustCompile(`^wsl\.exe -d ([\w.-]+) -e sh -c$`)
+var wslTarget = lazyre.New(`^wsl\.exe -d ([\w.-]+) -e sh -c$`)
 
 // hostFolder is hostFolder: a terminal's folder as a new shell here takes
 // it; a WSL distro's /home/u is \\wsl.localhost\<distro>\home\u.
@@ -420,8 +420,8 @@ func (s *CoreSource) tabCreateTarget(space *jsonx.Object) (far, farCwd string, i
 	return far, farCwd, isFar, folder
 }
 
-var wslGuestRe = regexp.MustCompile(`(?i)^[\\/]{2}(?:wsl\.localhost|wsl\$)[\\/]([^\\/]+)(?:[\\/](.*))?$`)
-var slashes = regexp.MustCompile(`[\\/]+`)
+var wslGuestRe = lazyre.New(`(?i)^[\\/]{2}(?:wsl\.localhost|wsl\$)[\\/]([^\\/]+)(?:[\\/](.*))?$`)
+var slashes = lazyre.New(`[\\/]+`)
 
 // wslGuestFolder is files.ts wslGuestFolder: \\wsl.localhost\Ubuntu\home\u
 // is /home/u in Ubuntu.
@@ -614,8 +614,8 @@ type wslMachineEntry struct {
 	name string
 }
 
-var wslDistroName = regexp.MustCompile(`^[\w.-]+$`)
-var notMachineWord = regexp.MustCompile(`[^\w-]+`)
+var wslDistroName = lazyre.New(`^[\w.-]+$`)
+var notMachineWord = lazyre.New(`[^\w-]+`)
 
 // wslMachine is wslMachine: Windows, a WSL distro as one of hc's machines
 // (wsl-ubuntu), reached with `wsl.exe -d <distro> -e sh -c`; "" when it
@@ -685,8 +685,8 @@ func (s *CoreSource) closeTerminals(addresses []string, tidy func(spaces []any) 
 }
 
 var (
-	terminalWord = regexp.MustCompile(`(?i)terminal`)
-	paneMethod   = regexp.MustCompile(`^(pane|agent)\.`)
+	terminalWord = lazyre.New(`(?i)terminal`)
+	paneMethod   = lazyre.New(`^(pane|agent)\.`)
 )
 
 // Call is call(): one of the old herdr's methods, on hc's terminals and

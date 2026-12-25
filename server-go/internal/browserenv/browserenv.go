@@ -4,11 +4,11 @@
 package browserenv
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // DefaultID names the default environment.
@@ -31,7 +31,7 @@ func AnyLossy(envs []Env) bool {
 	return false
 }
 
-var idRE = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
+var idRE = lazyre.New(`^[a-z0-9-]{1,40}$`)
 
 // colors are BROWSER_ENV_COLOR_HEX's keys; `color in` also sees
 // Object.prototype's names.

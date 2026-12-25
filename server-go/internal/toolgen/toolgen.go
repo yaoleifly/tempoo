@@ -28,7 +28,6 @@ import (
 	"log"
 	"math/big"
 	"net/http"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,6 +42,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/ai/providerutils"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/llmsession"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/turns"
@@ -428,7 +428,7 @@ func (s *Service) raw(r row, modelID string, models []modelEntry) (provider.Lang
 	return nil, nodeBecause("provider type " + typeWord(r.typ))
 }
 
-var httpToken = regexp.MustCompile("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
+var httpToken = lazyre.New("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
 
 // customHeaders is the parsed provider.customHeaders (goTurnCustomHeadersPortable
 // decides what Go sends): ok false defers.
@@ -578,7 +578,7 @@ func maxCompletionTokens(next providerutils.FetchFunc) providerutils.FetchFunc {
 	}
 }
 
-var streamOptionsRe = regexp.MustCompile(`(?i)stream_options|include_usage`)
+var streamOptionsRe = lazyre.New(`(?i)stream_options|include_usage`)
 
 // streamUsageFallback is wrapFetchWithStreamUsageFallback: a 4xx answer to
 // a body carrying stream_options whose text names it is retried once

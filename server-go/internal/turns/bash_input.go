@@ -2,10 +2,10 @@ package turns
 
 import (
 	"math"
-	"regexp"
 	"strconv"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const (
@@ -13,7 +13,7 @@ const (
 	bashMinTimeoutMessage = "Too small: timeout_ms is in milliseconds and at least 1000 (one second); 120 seconds is 120000"
 )
 
-var bashTimeoutDigits = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
+var bashTimeoutDigits = lazyre.New(`^[0-9]+(\.[0-9]+)?$`)
 
 // bashInput is bashInput.ts's: Bash's input with a `timeout`, the limit's old
 // name, read as the `timeout_ms` it is now. That name says no unit, so its

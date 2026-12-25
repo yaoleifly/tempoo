@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime/debug"
 	"strings"
 	"time"
@@ -24,6 +23,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -38,7 +38,7 @@ type msgMedia struct {
 	picsPendingRelease bool // at least one large bitmap awaits dormant pixel release
 }
 
-var msgSchemeRe = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*:`)
+var msgSchemeRe = lazyre.New(`^[a-zA-Z][a-zA-Z0-9+.-]*:`)
 
 // msgLocalImage reports a reference LocalImage reads from disk: file://,
 // an absolute path, a Windows drive path or a workspace-relative path.

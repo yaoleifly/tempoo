@@ -2,13 +2,13 @@ package feishubridge
 
 import (
 	"errors"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/feishu"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // G20b: the bot's text sends and reactions, run here through lark-cli the
@@ -46,7 +46,7 @@ func textContent(text string) string { return jsonx.MarshalString(obj("text", te
 // may be 150 KB).
 const postMaxBytes = 28 << 10
 
-var mdHeading = regexp.MustCompile(`^#{1,6}[ \t]+(.+?)[ \t#]*$`)
+var mdHeading = lazyre.New(`^#{1,6}[ \t]+(.+?)[ \t#]*$`)
 
 // mdContent is a reply as a post of one md element, which Feishu / Lark
 // render (code blocks, bold, lists, links, quotes): sent as text, a

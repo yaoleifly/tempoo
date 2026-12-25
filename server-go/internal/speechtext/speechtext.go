@@ -9,12 +9,12 @@ package speechtext
 
 import (
 	"net/http"
-	"regexp"
 	"strings"
 	"unicode"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -25,33 +25,33 @@ const Group = "tts"
 const jsSpace = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
 
 var (
-	reFencedCode = regexp.MustCompile("(?s)```.*?```")
-	reInlineCode = regexp.MustCompile("`([^`]*)`")
-	reImage      = regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`)
-	reLink       = regexp.MustCompile(`\[([^\]]+)\]\([^)]*\)`)
+	reFencedCode = lazyre.New("(?s)```.*?```")
+	reInlineCode = lazyre.New("`([^`]*)`")
+	reImage      = lazyre.New(`!\[[^\]]*\]\([^)]*\)`)
+	reLink       = lazyre.New(`\[([^\]]+)\]\([^)]*\)`)
 	// The per-line patterns, anchored to a whole line (see perLine).
-	reHeadingMark  = regexp.MustCompile(`^[ \t]{0,3}#{1,6}[ \t]+`)
-	reBlockquote   = regexp.MustCompile(`^[ \t]{0,3}>[ \t]?`)
-	reListMarker   = regexp.MustCompile(`^[ \t]*([-*+]|\d+[.)])[ \t]+`)
-	reTableDivider = regexp.MustCompile(`^[ \t]*\|?[ \t:|-]+\|[ \t:|-]*$`)
+	reHeadingMark  = lazyre.New(`^[ \t]{0,3}#{1,6}[ \t]+`)
+	reBlockquote   = lazyre.New(`^[ \t]{0,3}>[ \t]?`)
+	reListMarker   = lazyre.New(`^[ \t]*([-*+]|\d+[.)])[ \t]+`)
+	reTableDivider = lazyre.New(`^[ \t]*\|?[ \t:|-]+\|[ \t:|-]*$`)
 
-	reEmphasis      = regexp.MustCompile(`(\*\*|__|\*|_|~~)`)
-	reHTMLTag       = regexp.MustCompile(`<[^>]+>`)
-	reBareURL       = regexp.MustCompile(`https?://[^` + jsSpace + `]+`)
-	reMultiNewline  = regexp.MustCompile(`\n{3,}`)
-	reMultiSpace    = regexp.MustCompile(`[ \t]{2,}`)
-	reHanSpaceHan   = regexp.MustCompile(`(\p{Han})[ \t]+(\p{Han})`)
-	reEmoji         = regexp.MustCompile(`[\x{1F000}-\x{1FFFF}\x{2190}-\x{21FF}\x{2300}-\x{23FF}\x{2460}-\x{24FF}\x{2500}-\x{25FF}\x{2600}-\x{27BF}\x{2900}-\x{297F}\x{2B00}-\x{2BFF}\x{FE00}-\x{FE0F}\x{200D}\x{20E3}\x{2022}\x{2023}\x{2043}\x{2122}\x{2139}\x{3030}\x{303D}\x{3297}\x{3299}\x{00A9}\x{00AE}]`)
-	reBracketGroup  = regexp.MustCompile(`[（(][^（()）]*[)）]`)
-	reQuotes        = regexp.MustCompile(`["“”„「」『』《》〈〉]`)
-	reAcronym       = regexp.MustCompile(`[A-Z]{2,}`)
-	reDashRun       = regexp.MustCompile(`[—―]+`)
-	reInterpunct    = regexp.MustCompile(`[·・]`)
-	reNumericRange  = regexp.MustCompile(`([0-9])[` + jsSpace + `]*[—―～〜][` + jsSpace + `]*([0-9])`)
-	reWaveDash      = regexp.MustCompile(`[～〜]`)
-	reSpaceAfterCJK = regexp.MustCompile(`([，、；：。！？])[ \t]+`)
-	reTrailingSpace = regexp.MustCompile(`[ \t]+$`)
-	reSecondary     = regexp.MustCompile(`[^，、；：,;—…]*[，、；：,;—…]|[^，、；：,;—…]+$`)
+	reEmphasis      = lazyre.New(`(\*\*|__|\*|_|~~)`)
+	reHTMLTag       = lazyre.New(`<[^>]+>`)
+	reBareURL       = lazyre.New(`https?://[^` + jsSpace + `]+`)
+	reMultiNewline  = lazyre.New(`\n{3,}`)
+	reMultiSpace    = lazyre.New(`[ \t]{2,}`)
+	reHanSpaceHan   = lazyre.New(`(\p{Han})[ \t]+(\p{Han})`)
+	reEmoji         = lazyre.New(`[\x{1F000}-\x{1FFFF}\x{2190}-\x{21FF}\x{2300}-\x{23FF}\x{2460}-\x{24FF}\x{2500}-\x{25FF}\x{2600}-\x{27BF}\x{2900}-\x{297F}\x{2B00}-\x{2BFF}\x{FE00}-\x{FE0F}\x{200D}\x{20E3}\x{2022}\x{2023}\x{2043}\x{2122}\x{2139}\x{3030}\x{303D}\x{3297}\x{3299}\x{00A9}\x{00AE}]`)
+	reBracketGroup  = lazyre.New(`[（(][^（()）]*[)）]`)
+	reQuotes        = lazyre.New(`["“”„「」『』《》〈〉]`)
+	reAcronym       = lazyre.New(`[A-Z]{2,}`)
+	reDashRun       = lazyre.New(`[—―]+`)
+	reInterpunct    = lazyre.New(`[·・]`)
+	reNumericRange  = lazyre.New(`([0-9])[` + jsSpace + `]*[—―～〜][` + jsSpace + `]*([0-9])`)
+	reWaveDash      = lazyre.New(`[～〜]`)
+	reSpaceAfterCJK = lazyre.New(`([，、；：。！？])[ \t]+`)
+	reTrailingSpace = lazyre.New(`[ \t]+$`)
+	reSecondary     = lazyre.New(`[^，、；：,;—…]*[，、；：,;—…]|[^，、；：,;—…]+$`)
 )
 
 const (
@@ -94,7 +94,7 @@ func isLineTerm(r rune) bool { return r == '\n' || r == '\r' || r == ' ' || r 
 
 // perLine is s.replace(re, repl) for a /gm pattern that starts with ^ and
 // cannot cross a line: re runs on each line between JS line terminators.
-func perLine(s string, re *regexp.Regexp, repl string) string {
+func perLine(s string, re *lazyre.Regexp, repl string) string {
 	var b strings.Builder
 	start := 0
 	flush := func(end int) {
@@ -323,7 +323,7 @@ func Split(md string) []string {
 
 // reLoneSurrogate: a \uD800–\uDFFF escape, which Go's JSON decoding would
 // turn into U+FFFD while JS keeps it.
-var reLoneSurrogate = regexp.MustCompile(`\\u[dD][89a-fA-F]`)
+var reLoneSurrogate = lazyre.New(`\\u[dD][89a-fA-F]`)
 
 // Register adds POST /api/tts/speech/split.
 func Register(r *router.Registry) {

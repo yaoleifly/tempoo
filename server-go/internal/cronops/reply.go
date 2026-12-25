@@ -5,11 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"math"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/personal"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 )
@@ -149,8 +149,8 @@ func FinalResponseText(parts []any) string {
 // ── date: new Date(value).getTime() ──
 
 var (
-	dateOnlyRE  = regexp.MustCompile(`^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$`)
-	localTimeRE = regexp.MustCompile(`^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?| (\d{2}):(\d{2})(?::(\d{2}))?)$`)
+	dateOnlyRE  = lazyre.New(`^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$`)
+	localTimeRE = lazyre.New(`^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?| (\d{2}):(\d{2})(?::(\d{2}))?)$`)
 )
 
 // Date answers the forms whose V8 result is certain (the scheduler parses
@@ -274,7 +274,7 @@ func rowText(row *jsonx.Object) string {
 	return jsonx.TrimJS(strings.Join(texts, "\n"))
 }
 
-var systemTurnRE = regexp.MustCompile(`^\[(System|System Event - CronJob|The user approved request)\b`)
+var systemTurnRE = lazyre.New(`^\[(System|System Event - CronJob|The user approved request)\b`)
 
 func rowMeta(row *jsonx.Object) *jsonx.Object {
 	if m, ok := jsonx.AsObject(row.Val("metadata")); ok {

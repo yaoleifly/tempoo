@@ -294,6 +294,7 @@ final class LeadTests: XCTestCase {
         XCTAssertEqual(Lead.agentTitle("amp"), "Amp")
         XCTAssertEqual(Lead.agentTitle("opencode"), "OpenCode")
         XCTAssertEqual(Lead.agentTitle("devin"), "Devin")
+        XCTAssertEqual(Lead.agentTitle("hermes"), "Hermes")
         XCTAssertEqual(Lead.agentTitle("agy"), "Antigravity")
         XCTAssertEqual(Lead.agentTitle("grok"), "Grok Build")
     }

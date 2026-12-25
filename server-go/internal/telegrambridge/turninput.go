@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -12,6 +11,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // G13c: the Telegram turn's calls a Go bot answers itself (server-go/PLAN.md
@@ -34,13 +34,13 @@ func nodeChannel() bool {
 type ownerInfo struct{ name, telegramID, discordID string }
 
 var (
-	fmRe        = regexp.MustCompile(`^---\n((?s:.)*?)\n---`)
-	fmNameRe    = regexp.MustCompile("name:[" + jsSpace + "]*([^\n\r\u2028\u2029]+)")
-	fmTgRe      = regexp.MustCompile("telegram_id:[" + jsSpace + `]*"?(\d+)"?`)
-	fmDcRe      = regexp.MustCompile("discord_id:[" + jsSpace + `]*"?(\d+)"?`)
-	fmQuoteRe   = regexp.MustCompile(`^["']|["']$`)
-	fromRe      = regexp.MustCompile(`\[From:[` + jsSpace + `]*([^(@\]]+)`)
-	urlSchemeRe = regexp.MustCompile(`(?i)https?://`)
+	fmRe        = lazyre.New(`^---\n((?s:.)*?)\n---`)
+	fmNameRe    = lazyre.New("name:[" + jsSpace + "]*([^\n\r\u2028\u2029]+)")
+	fmTgRe      = lazyre.New("telegram_id:[" + jsSpace + `]*"?(\d+)"?`)
+	fmDcRe      = lazyre.New("discord_id:[" + jsSpace + `]*"?(\d+)"?`)
+	fmQuoteRe   = lazyre.New(`^["']|["']$`)
+	fromRe      = lazyre.New(`\[From:[` + jsSpace + `]*([^(@\]]+)`)
+	urlSchemeRe = lazyre.New(`(?i)https?://`)
 )
 
 func readOwnerInfo(home string) ownerInfo {
@@ -321,7 +321,7 @@ var telegramFileMimes = map[string]string{
 
 const telegramInlineMaxBytes = 20 * 1024 * 1024
 
-var telegramXMLJSONRe = regexp.MustCompile(`\+(json|xml)$`)
+var telegramXMLJSONRe = lazyre.New(`\+(json|xml)$`)
 
 func canInlineTelegramFile(mt string) bool {
 	return mt == "application/pdf" ||
@@ -452,9 +452,9 @@ func (b *Bot) imageParts(paths []string) []any {
 const jsSpace = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
 
 var (
-	toolPathRe  = regexp.MustCompile("([/~](?:[^" + jsSpace + "`\"'<>()\\[\\]{}])+\\.\\w+)")
-	pathTrailRe = regexp.MustCompile(`[.,;:!?)]+$`)
-	dataURLRe   = regexp.MustCompile(`(?s)^data:[^;]+;base64,(.+)$`)
+	toolPathRe  = lazyre.New("([/~](?:[^" + jsSpace + "`\"'<>()\\[\\]{}])+\\.\\w+)")
+	pathTrailRe = lazyre.New(`[.,;:!?)]+$`)
+	dataURLRe   = lazyre.New(`(?s)^data:[^;]+;base64,(.+)$`)
 )
 
 // imageToSend is sendGeneratedImages' pick: the last image file part, when

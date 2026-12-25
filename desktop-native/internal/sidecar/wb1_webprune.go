@@ -4,9 +4,10 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // The Web UI's files are named by their content (cmd/almapack/web.go), so
@@ -18,7 +19,7 @@ import (
 // longer loads. macOS (a signed bundle swapped whole), the zip swap, the
 // AppImage and .deb/.rpm installs replace the whole folder and leave none.
 
-var wb1Versioned = regexp.MustCompile(`^(alma\.[0-9a-f]{8,64}\.wasm|wasm_exec\.[0-9a-f]{8,64}\.js)(\.gz)?$`)
+var wb1Versioned = lazyre.New(`^(alma\.[0-9a-f]{8,64}\.wasm|wasm_exec\.[0-9a-f]{8,64}\.js)(\.gz)?$`)
 
 // Wb1PruneWeb clears the Web UI of the app at exe of earlier versions'
 // files, on Windows.

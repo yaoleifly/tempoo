@@ -16,12 +16,12 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"golang.org/x/text/collate"
 	"golang.org/x/text/language"
 
@@ -43,15 +43,15 @@ func Register(r *router.Registry, booting BootBridge) {
 }
 
 var (
-	simulatorID = regexp.MustCompile(`^(?:[0-9A-Fa-f-]{36}|android:[A-Za-z0-9._-]{1,128})$`)
-	avdName     = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
-	iosRuntime  = regexp.MustCompile(`SimRuntime\.iOS-(\d+)-(\d+)`)
-	apiLevel    = regexp.MustCompile(`android-(\d+)`)
-	pidFile     = regexp.MustCompile(`^pid_(\d+)\.ini$`)
-	iPad        = regexp.MustCompile(`(?i)iPad`)
-	iPhone      = regexp.MustCompile(`(?i)iPhone`)
-	alreadyUp   = regexp.MustCompile(`(?i)current state: Booted|Unable to boot device in current state: Booting`)
-	alreadyDown = regexp.MustCompile(`(?i)current state: Shutdown`)
+	simulatorID = lazyre.New(`^(?:[0-9A-Fa-f-]{36}|android:[A-Za-z0-9._-]{1,128})$`)
+	avdName     = lazyre.New(`^[A-Za-z0-9._-]{1,128}$`)
+	iosRuntime  = lazyre.New(`SimRuntime\.iOS-(\d+)-(\d+)`)
+	apiLevel    = lazyre.New(`android-(\d+)`)
+	pidFile     = lazyre.New(`^pid_(\d+)\.ini$`)
+	iPad        = lazyre.New(`(?i)iPad`)
+	iPhone      = lazyre.New(`(?i)iPhone`)
+	alreadyUp   = lazyre.New(`(?i)current state: Booted|Unable to boot device in current state: Booting`)
+	alreadyDown = lazyre.New(`(?i)current state: Shutdown`)
 )
 
 const xcodeDeveloperDir = "/Applications/Xcode.app/Contents/Developer"
@@ -312,7 +312,7 @@ func avdHome() string {
 	return filepath.Join(u, "avd")
 }
 
-var newline = regexp.MustCompile(`\r?\n`)
+var newline = lazyre.New(`\r?\n`)
 
 func readIni(file string) map[string]string {
 	out := map[string]string{}

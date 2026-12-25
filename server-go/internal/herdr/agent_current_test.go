@@ -152,6 +152,7 @@ func TestAgentCurrent(t *testing.T) {
 	write(filepath.Join(project, "opencode.json"), `{"model":"magpie/deepseek/deepseek-flash"}`)
 	check("opencode", with(project, nil), AgentCurrent{"magpie/deepseek/deepseek-flash", "high"})
 	check("devin", roots, AgentCurrent{})
+	check("hermes", roots, AgentCurrent{})
 }
 
 func TestTomlStrings(t *testing.T) {

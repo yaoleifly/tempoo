@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"math"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 
@@ -12,6 +11,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -71,20 +71,20 @@ func messageMarkdown(m *api.Message) string {
 }
 
 var plainRules = []struct {
-	re  *regexp.Regexp
+	re  *lazyre.Regexp
 	rep string
 }{
-	{regexp.MustCompile("`([^`]+)`"), "$1"},
-	{regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`), ""},
-	{regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`), "$1"},
-	{regexp.MustCompile(`(?m)^>\s?`), ""},
-	{regexp.MustCompile(`(?m)^#{1,6}\s*`), ""},
-	{regexp.MustCompile(`[*_]{1,3}([^*_]+)[*_]{1,3}`), "$1"},
-	{regexp.MustCompile(`(?m)^-\s+`), "• "},
-	{regexp.MustCompile(`(?m)^(\d+)\.\s+`), "$1) "},
+	{lazyre.New("`([^`]+)`"), "$1"},
+	{lazyre.New(`!\[[^\]]*\]\([^)]*\)`), ""},
+	{lazyre.New(`\[([^\]]+)\]\(([^)]+)\)`), "$1"},
+	{lazyre.New(`(?m)^>\s?`), ""},
+	{lazyre.New(`(?m)^#{1,6}\s*`), ""},
+	{lazyre.New(`[*_]{1,3}([^*_]+)[*_]{1,3}`), "$1"},
+	{lazyre.New(`(?m)^-\s+`), "• "},
+	{lazyre.New(`(?m)^(\d+)\.\s+`), "$1) "},
 }
 
-var fenceRe = regexp.MustCompile("(?s)```.*?```")
+var fenceRe = lazyre.New("(?s)```.*?```")
 
 // markdownToPlain is the menu's markdownToPlain, rule for rule.
 func markdownToPlain(md string) string {
@@ -373,7 +373,7 @@ func (a *App) branchFrom(threadID, messageID string) {
 	}()
 }
 
-var refLabelSpace = regexp.MustCompile(`\s+`)
+var refLabelSpace = lazyre.New(`\s+`)
 
 // mentionMessage is handleReferenceMessage: an @[label](alma://thread/…/
 // message/…) reference to the message, labelled with its first line, put

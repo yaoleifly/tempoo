@@ -1,8 +1,9 @@
 package app
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // A Markdown file's YAML front matter (a SKILL.md's name and description)
@@ -13,7 +14,7 @@ import (
 // lines (lists, block scalars, nesting), a yaml code block.
 
 // mdFrontmatterKey is a plain top-level `key: value` line.
-var mdFrontmatterKey = regexp.MustCompile(`^([A-Za-z0-9_][A-Za-z0-9_.-]*)[ \t]*:(?:[ \t]+(.*))?$`)
+var mdFrontmatterKey = lazyre.New(`^([A-Za-z0-9_][A-Za-z0-9_.-]*)[ \t]*:(?:[ \t]+(.*))?$`)
 
 // mdSplitFrontmatter splits src's leading front matter from the rest: the
 // lines between a first line of --- and the next line of --- (or ...).
@@ -102,7 +103,7 @@ func mdLooksLikeYaml(fm string) bool {
 	return true
 }
 
-var mdFrontmatterKeyStart = regexp.MustCompile(`^["']?[A-Za-z0-9_][A-Za-z0-9_. -]*["']?[ \t]*:([ \t]|$)`)
+var mdFrontmatterKeyStart = lazyre.New(`^["']?[A-Za-z0-9_][A-Za-z0-9_. -]*["']?[ \t]*:([ \t]|$)`)
 
 // mdYamlScalar is a plain scalar's text: a quoted one unquoted, a trailing
 // comment dropped.

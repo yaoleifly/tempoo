@@ -2,18 +2,18 @@ package herdrtranscript
 
 import (
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 var (
 	reSystemNoticeWrap     = re(`(?s)^<system-notice>\s*(.*?)\s*</system-notice>$`)
 	reIRCWrap              = re(`(?s)^<irc>\s*(.*?)\s*</irc>$`)
-	reIRCFrom              = regexp.MustCompile("^Incoming IRC message from agent `([^`]+)`[^\\n]*:")
+	reIRCFrom              = lazyre.New("^Incoming IRC message from agent `([^`]+)`[^\\n]*:")
 	reHarnessEscaped       = re(`(?i)&lt;(\s*/?\s*(?:irc|system-[a-z][a-z-]*))([^a-zA-Z0-9_-]|$)`)
 	reAsyncSingleHead      = re(`^Background job (\S+)(?: \(([^\n]+)\))? has completed\.$`)
 	reAsyncSingleMultiHead = re(`(?s)^Background job (\S+) \((.*?)\) has completed\.(?:\r?\n|$)`)

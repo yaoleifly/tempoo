@@ -31,13 +31,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // RemotePrefix is HERDR_REMOTE_PREFIX.
@@ -713,15 +713,15 @@ func (m *RemoteHosts) Base() string {
 var (
 	// The remote Chat: any of the host's own API and sockets, not the
 	// remote tunnels of that host (no hopping on to a third computer).
-	rmtChatAllowRE = regexp.MustCompile(`^/(api|ws)/[A-Za-z0-9]`)
-	rmtChatDenyRE  = regexp.MustCompile(`^/api/(herdr-remote|alma-remote)(/|$)`)
-	rmtPathRE      = regexp.MustCompile(`^([A-Za-z0-9_-]+)/([a-f0-9]{16})(/.*)$`)
-	rmtAllowRE     = []*regexp.Regexp{
-		regexp.MustCompile(`^/api/herdr/[^/]`),
-		regexp.MustCompile(`^/ws/herdr(/[a-z]+)?$`),
-		regexp.MustCompile(`^/ws/screen$`),
-		regexp.MustCompile(`^/api/simulators(/([A-Fa-f0-9-]{36}|android:[A-Za-z0-9._-]{1,128})/(boot|shutdown))?$`),
-		regexp.MustCompile(`^/ws/simulator/([A-Fa-f0-9-]{36}|android:[A-Za-z0-9._-]{1,128})$`),
+	rmtChatAllowRE = lazyre.New(`^/(api|ws)/[A-Za-z0-9]`)
+	rmtChatDenyRE  = lazyre.New(`^/api/(herdr-remote|alma-remote)(/|$)`)
+	rmtPathRE      = lazyre.New(`^([A-Za-z0-9_-]+)/([a-f0-9]{16})(/.*)$`)
+	rmtAllowRE     = []*lazyre.Regexp{
+		lazyre.New(`^/api/herdr/[^/]`),
+		lazyre.New(`^/ws/herdr(/[a-z]+)?$`),
+		lazyre.New(`^/ws/screen$`),
+		lazyre.New(`^/api/simulators(/([A-Fa-f0-9-]{36}|android:[A-Za-z0-9._-]{1,128})/(boot|shutdown))?$`),
+		lazyre.New(`^/ws/simulator/([A-Fa-f0-9-]{36}|android:[A-Za-z0-9._-]{1,128})$`),
 	}
 )
 
@@ -804,7 +804,7 @@ func (m *RemoteHosts) ScreenPageURL(host string, display, window int) (string, e
 	return u, nil
 }
 
-var rmtHostRE = regexp.MustCompile(`^[a-f0-9]{16}$`)
+var rmtHostRE = lazyre.New(`^[a-f0-9]{16}$`)
 
 // isScreenPage: path is `<prefix><token>/<host>/screen`, the token this
 // launch's.

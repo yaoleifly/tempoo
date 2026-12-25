@@ -18,7 +18,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -27,6 +26,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/workspaces"
 )
 
@@ -119,7 +119,7 @@ func WslProbeArgs(distro string) []string {
 	return []string{"-d", distro, "-e", "sh", "-c", login, WslProbeScript()}
 }
 
-var posixRoot = regexp.MustCompile(`^/[^\\/]|^/$`)
+var posixRoot = lazyre.New(`^/[^\\/]|^/$`)
 
 // wslDistroOfWorkspace is wslDistroOfWorkspace: the WSL distro a
 // workspace's folder is in, or "". Its panes report the Linux folder

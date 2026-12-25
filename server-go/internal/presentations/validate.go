@@ -16,12 +16,12 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // ValidateEnv keeps PresentationValidate in Node; the Go turn reads it
@@ -40,12 +40,12 @@ var slideSize = map[string][2]float64{"wide": {13.333, 7.5}, "standard": {10, 7.
 const jsSpace = `[\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}]`
 
 // unsafeSVG are validation.ts's five unsafe_svg regexes.
-var unsafeSVG = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)<(?:script|foreignObject)\b`),
-	regexp.MustCompile(`(?i)` + jsSpace + `on[a-z]+` + jsSpace + `*=`),
-	regexp.MustCompile(`(?i)(?:href|src)` + jsSpace + `*=` + jsSpace + `*["'](?:https?:|file:|javascript:)`),
-	regexp.MustCompile(`(?i)@import\b`),
-	regexp.MustCompile(`(?i)url\(` + jsSpace + `*["']?` + jsSpace + `*(?:https?:|file:|javascript:)`),
+var unsafeSVG = []*lazyre.Regexp{
+	lazyre.New(`(?i)<(?:script|foreignObject)\b`),
+	lazyre.New(`(?i)` + jsSpace + `on[a-z]+` + jsSpace + `*=`),
+	lazyre.New(`(?i)(?:href|src)` + jsSpace + `*=` + jsSpace + `*["'](?:https?:|file:|javascript:)`),
+	lazyre.New(`(?i)@import\b`),
+	lazyre.New(`(?i)url\(` + jsSpace + `*["']?` + jsSpace + `*(?:https?:|file:|javascript:)`),
 }
 
 // Validate runs PresentationValidate for presentation id in the workspace

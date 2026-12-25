@@ -18,10 +18,11 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // ActiveWorkHeading is ACTIVE_WORK_HEADING.
@@ -127,12 +128,12 @@ func awKeyOfLabel(label string) int {
 }
 
 var (
-	awHeadingRE = regexp.MustCompile(`^#{1,3}[ \t]*[Aa][Cc][Tt][Ii][Vv][Ee][ \t]+[Ww][Oo][Rr][Kk]`)
-	awEndRE     = regexp.MustCompile(`^#{1,2}[ \t]`)
-	awNoneRE    = regexp.MustCompile(`^[Nn][Oo][Nn][Ee]\b`)
-	awFieldRE   = regexp.MustCompile(`^ ?[-*][ \t]+\*\*([^\n\r\x{2028}\x{2029}]+?)\*\*[ \t]*:?[ \t]*([^\n\r\x{2028}\x{2029}]*)$`)
-	awListRE    = regexp.MustCompile(`^([-*]|[0-9]+\.)[ \t]`)
-	awBulletRE  = regexp.MustCompile(`^([-*]|[0-9]+\.)[ \t]+`)
+	awHeadingRE = lazyre.New(`^#{1,3}[ \t]*[Aa][Cc][Tt][Ii][Vv][Ee][ \t]+[Ww][Oo][Rr][Kk]`)
+	awEndRE     = lazyre.New(`^#{1,2}[ \t]`)
+	awNoneRE    = lazyre.New(`^[Nn][Oo][Nn][Ee]\b`)
+	awFieldRE   = lazyre.New(`^ ?[-*][ \t]+\*\*([^\n\r\x{2028}\x{2029}]+?)\*\*[ \t]*:?[ \t]*([^\n\r\x{2028}\x{2029}]*)$`)
+	awListRE    = lazyre.New(`^([-*]|[0-9]+\.)[ \t]`)
+	awBulletRE  = lazyre.New(`^([-*]|[0-9]+\.)[ \t]+`)
 )
 
 func awIndent(line string) int {
@@ -252,22 +253,22 @@ func renderActiveWork(f *awFields) string {
 // ---------------------------------------------------------------------------
 
 type awFactPattern struct {
-	re    *regexp.Regexp
+	re    *lazyre.Regexp
 	label string
 }
 
 var awFactPatterns = []awFactPattern{
-	{regexp.MustCompile(`(?:checkout|switch|worktree add[ -~]{0,200}?) -[bcBC] ([A-Za-z0-9][A-Za-z0-9._/-]{1,80})`), "branch"},
-	{regexp.MustCompile(`(?:Current branch|On branch|[Bb]ranch:)[ \t]+([A-Za-z0-9][A-Za-z0-9._/-]{1,80})`), "branch"},
-	{regexp.MustCompile(`((?:~|/Users/[A-Za-z0-9._-]+|/home/[A-Za-z0-9._-]+|/Volumes/[A-Za-z0-9._-]+)(?:/[A-Za-z0-9._+@-]+)*/(?:wt|worktrees|\.worktrees)/[A-Za-z0-9._+@-]+)`), "worktree"},
-	{regexp.MustCompile(`\b(w[0-9]+:p[0-9A-Za-z]+)\b`), "pane"},
-	{regexp.MustCompile(`\b[Pp]ane(?:[ _-]?[Ii][Dd])?[ \t]*[:=]?[ \t]*(%[0-9]+)`), "pane"},
-	{regexp.MustCompile(`\b(20[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9])\b`), "build"},
-	{regexp.MustCompile(`actions/runs/([0-9]{6,})`), "CI run"},
-	{regexp.MustCompile(`\b(?:[Rr]un[ _-]?[Ii][Dd]|CI run)[ \t]*[:=#]?[ \t]*([0-9]{6,})\b`), "CI run"},
-	{regexp.MustCompile(`(?:\b[Tt]ag|\b[Rr]elease[sd]?|\b[Vv]ersion|发版|版本)[ \t:=]*(v?[0-9]+\.[0-9]+\.[0-9]+)\b`), "version"},
-	{regexp.MustCompile(`\b(?:[Cc]ommit(?:ted)?|[Pp]ushed|[Mm]erged|[Cc]herry-picked)[ \t:]+([0-9a-f]{7,40})\b`), "commit"},
-	{regexp.MustCompile(`(?:^|\n)\[[A-Za-z0-9._/-]+ ([0-9a-f]{7,12})\] `), "commit"},
+	{lazyre.New(`(?:checkout|switch|worktree add[ -~]{0,200}?) -[bcBC] ([A-Za-z0-9][A-Za-z0-9._/-]{1,80})`), "branch"},
+	{lazyre.New(`(?:Current branch|On branch|[Bb]ranch:)[ \t]+([A-Za-z0-9][A-Za-z0-9._/-]{1,80})`), "branch"},
+	{lazyre.New(`((?:~|/Users/[A-Za-z0-9._-]+|/home/[A-Za-z0-9._-]+|/Volumes/[A-Za-z0-9._-]+)(?:/[A-Za-z0-9._+@-]+)*/(?:wt|worktrees|\.worktrees)/[A-Za-z0-9._+@-]+)`), "worktree"},
+	{lazyre.New(`\b(w[0-9]+:p[0-9A-Za-z]+)\b`), "pane"},
+	{lazyre.New(`\b[Pp]ane(?:[ _-]?[Ii][Dd])?[ \t]*[:=]?[ \t]*(%[0-9]+)`), "pane"},
+	{lazyre.New(`\b(20[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9])\b`), "build"},
+	{lazyre.New(`actions/runs/([0-9]{6,})`), "CI run"},
+	{lazyre.New(`\b(?:[Rr]un[ _-]?[Ii][Dd]|CI run)[ \t]*[:=#]?[ \t]*([0-9]{6,})\b`), "CI run"},
+	{lazyre.New(`(?:\b[Tt]ag|\b[Rr]elease[sd]?|\b[Vv]ersion|发版|版本)[ \t:=]*(v?[0-9]+\.[0-9]+\.[0-9]+)\b`), "version"},
+	{lazyre.New(`\b(?:[Cc]ommit(?:ted)?|[Pp]ushed|[Mm]erged|[Cc]herry-picked)[ \t:]+([0-9a-f]{7,40})\b`), "commit"},
+	{lazyre.New(`(?:^|\n)\[[A-Za-z0-9._/-]+ ([0-9a-f]{7,12})\] `), "commit"},
 }
 
 const maxExtractedFacts = 30
@@ -376,7 +377,7 @@ func todoContent(content string) string {
 	return jsTrim(strings.Join(lines, "\n"))
 }
 
-var awSummaryHeadingRE = regexp.MustCompile(`(?:^|\n)## Conversation Summary`)
+var awSummaryHeadingRE = lazyre.New(`(?:^|\n)## Conversation Summary`)
 
 // restAfterBlock is restAfterBlock: the text after the block, behind a
 // heading the parser stops at.

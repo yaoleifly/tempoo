@@ -12,13 +12,13 @@ import (
 	"database/sql"
 	"errors"
 	"log"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"golang.org/x/net/html"
 
 	"github.com/yetone/alma/server-go/ai"
@@ -251,10 +251,10 @@ func stringList(in *jsjson.Object, key string) ([]string, bool) {
 func hasJSFoldOutlier(s string) bool { return strings.ContainsAny(s, "Kſ") }
 
 var (
-	yearRe            = regexp.MustCompile(`\b(?:19|20)\d{2}\b`)
-	relativeTimeRe    = regexp.MustCompile(`(?i)\b(today|latest|this year|current year|now|recent|breaking)\b|今天|最新|今年|当前年份|最近|近日`)
-	freshnessIntentRe = regexp.MustCompile(`(?i)\b(news|headlines|updates?)\b|新闻|资讯|快讯|动态`)
-	historicalRe      = regexp.MustCompile(`(?i)\b(history|historical|archive|from|since|during|between|retrospective)\b|历史|回顾|档案|过去|往年`)
+	yearRe            = lazyre.New(`\b(?:19|20)\d{2}\b`)
+	relativeTimeRe    = lazyre.New(`(?i)\b(today|latest|this year|current year|now|recent|breaking)\b|今天|最新|今年|当前年份|最近|近日`)
+	freshnessIntentRe = lazyre.New(`(?i)\b(news|headlines|updates?)\b|新闻|资讯|快讯|动态`)
+	historicalRe      = lazyre.New(`(?i)\b(history|historical|archive|from|since|during|between|retrospective)\b|历史|回顾|档案|过去|往年`)
 )
 
 // normalizeTimeSensitiveQuery is webSearch.ts's; ok=false sends it to Node.
@@ -709,7 +709,7 @@ func decodeDuckDuckGoRedirect(input string) (string, bool) {
 	return input, true
 }
 
-var httpSchemeSlashes = regexp.MustCompile(`(?i)^https?://`)
+var httpSchemeSlashes = lazyre.New(`(?i)^https?://`)
 
 func decodeBingRedirect(input string) (string, bool) {
 	u, ok, sure := jsurl.Parse(input)
@@ -739,7 +739,7 @@ func decodeBingRedirect(input string) (string, bool) {
 	return input, true
 }
 
-var httpSchemeRe = regexp.MustCompile(`(?i)^https?:`)
+var httpSchemeRe = lazyre.New(`(?i)^https?:`)
 
 func sanitizeSerpResults(raw []serpResult) ([]serpResult, bool) {
 	var out []serpResult
@@ -875,12 +875,12 @@ func (ws *webSearcher) visit(ctx context.Context, query string, r serpResult) (*
 
 var jsS = `[\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}]`
 
-var blockedPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`浏览器版本过低|浏览器兼容模式|请升级(您的)?浏览器|升级您的浏览器`),
-	regexp.MustCompile(`(?i)请(开启|打开)` + jsS + `*JavaScript|enable JavaScript|JavaScript is (required|disabled)`),
-	regexp.MustCompile(`(?i)人机验证|验证码|滑动验证|captcha|are you a (human|robot)|verify you are human`),
-	regexp.MustCompile(`(?i)访问(被)?拒绝|access denied|\b403\b|forbidden|您的访问出现异常`),
-	regexp.MustCompile(`(?i)unusual traffic|检测到异常|安全验证`),
+var blockedPatterns = []*lazyre.Regexp{
+	lazyre.New(`浏览器版本过低|浏览器兼容模式|请升级(您的)?浏览器|升级您的浏览器`),
+	lazyre.New(`(?i)请(开启|打开)` + jsS + `*JavaScript|enable JavaScript|JavaScript is (required|disabled)`),
+	lazyre.New(`(?i)人机验证|验证码|滑动验证|captcha|are you a (human|robot)|verify you are human`),
+	lazyre.New(`(?i)访问(被)?拒绝|access denied|\b403\b|forbidden|您的访问出现异常`),
+	lazyre.New(`(?i)unusual traffic|检测到异常|安全验证`),
 }
 
 func looksLikeBlockedContent(text string) bool {
@@ -896,8 +896,8 @@ func looksLikeBlockedContent(text string) bool {
 	return false
 }
 
-var mdLinkRe = regexp.MustCompile(`\[([^\]]+)\]\([^)]+\)`)
-var tagRe = regexp.MustCompile(`<[^>]*>`)
+var mdLinkRe = lazyre.New(`\[([^\]]+)\]\([^)]+\)`)
+var tagRe = lazyre.New(`<[^>]*>`)
 
 // ellipsize is `s.length > max ? s.slice(0, cut) + '…' : s`.
 func ellipsize(s string, max, cut int) (string, bool) {
@@ -930,7 +930,7 @@ func buildSnippet(fallback *string, markdown string) (*string, bool) {
 	return &s, ok
 }
 
-var newlinesRe = regexp.MustCompile(`\n+`)
+var newlinesRe = lazyre.New(`\n+`)
 
 // splitSentences is s.split(/(?<=[.!?])\s+/).
 func splitSentences(s string) []string {
@@ -1439,7 +1439,7 @@ type selCompound struct {
 	attrs   []selAttr
 }
 
-var classQueryRe = regexp.MustCompile(`^\.\w+$`)
+var classQueryRe = lazyre.New(`^\.\w+$`)
 
 func mustSel(s string) *selGroup {
 	g := &selGroup{}

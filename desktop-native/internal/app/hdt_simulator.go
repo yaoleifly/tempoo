@@ -16,7 +16,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"time"
 
@@ -25,6 +24,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -181,7 +181,7 @@ func (a *App) hdtShutdown(b *herdr.Backend, udid string, after ...func()) {
 	}()
 }
 
-var hdtBadFileChars = regexp.MustCompile(`[/\\:*?"<>|]`)
+var hdtBadFileChars = lazyre.New(`[/\\:*?"<>|]`)
 
 // hdtSaveScreenshot writes the picture as a PNG to Downloads and puts it on
 // the clipboard.
@@ -732,7 +732,7 @@ func (a *App) hdtSimPicker(c *ui.Context, p *theme.Palette, b *herdr.Backend, tr
 	}
 }
 
-var hdtRuntimePrefix = regexp.MustCompile(`^(iOS|Android)\s*`)
+var hdtRuntimePrefix = lazyre.New(`^(iOS|Android)\s*`)
 
 // hdtPickRow is a SimulatorPicker device button: a plain <button>, so its
 // 13px text takes the body's 1.4 line height (27.9 DIPs a row), not a

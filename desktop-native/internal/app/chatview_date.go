@@ -1,7 +1,6 @@
 package app
 
 import (
-	"regexp"
 	"strings"
 	"time"
 
@@ -9,6 +8,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -36,7 +36,7 @@ type cvDate struct {
 	calErr     string
 }
 
-var cvDateRe = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})~(.+)$`)
+var cvDateRe = lazyre.New(`^(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})~(.+)$`)
 
 // cvDateEnter is parseDateRangeId plus the page's SWR fetch.
 func (a *App) cvDateEnter(rangeID string) {

@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf16"
 
@@ -138,21 +139,51 @@ type indexedChat struct {
 	mtime    int64
 	size     int64
 	messages []string
-	folded   []string
-	joined   string
+	joined   string // the messages folded, one after another with "\n" between
+	ends     []int  // where message i ends in joined
 	used     uint64
 }
 
+// folded is message i as Fold has it.
+func (e *indexedChat) folded(i int) string {
+	from := 0
+	if i > 0 {
+		from = e.ends[i-1] + 1
+	}
+	return e.joined[from:e.ends[i]]
+}
+
 // ChatTextIndex is ChatTextIndex: each session file's messages and their
-// folded text, read again only when the file changed.
+// folded text, read again only when the file changed. All of it goes once
+// nobody has searched for a while: tens of MB with many chats open.
 type ChatTextIndex struct {
 	mu    sync.Mutex
 	seq   uint64
 	files map[string]*indexedChat
+	idle  *time.Timer
+}
+
+// chatTextIdle is how long the texts stay after the last search.
+const chatTextIdle = 5 * time.Minute
+
+func (x *ChatTextIndex) drop() {
+	x.mu.Lock()
+	x.files = nil
+	x.mu.Unlock()
+}
+
+// usedLocked puts drop off.
+func (x *ChatTextIndex) usedLocked() {
+	if x.idle == nil {
+		x.idle = time.AfterFunc(chatTextIdle, x.drop)
+	} else {
+		x.idle.Reset(chatTextIdle)
+	}
 }
 
 func (x *ChatTextIndex) entry(path string, mtime, size int64, read func() ([]*herdrtranscript.Item, error)) (*indexedChat, error) {
 	x.mu.Lock()
+	x.usedLocked()
 	had := x.files[path]
 	if had != nil && had.mtime == mtime && had.size == size {
 		x.seq++
@@ -166,11 +197,16 @@ func (x *ChatTextIndex) entry(path string, mtime, size int64, read func() ([]*he
 		return nil, err
 	}
 	messages := ChatMessages(items)
-	folded := make([]string, len(messages))
+	next := &indexedChat{mtime: mtime, size: size, messages: messages, ends: make([]int, len(messages))}
+	var joined strings.Builder
 	for i, m := range messages {
-		folded[i] = Fold(m)
+		if i > 0 {
+			joined.WriteByte('\n')
+		}
+		joined.WriteString(Fold(m))
+		next.ends[i] = joined.Len()
 	}
-	next := &indexedChat{mtime: mtime, size: size, messages: messages, folded: folded, joined: strings.Join(folded, "\n")}
+	next.joined = strings.Clone(joined.String())
 	x.mu.Lock()
 	if x.files == nil {
 		x.files = map[string]*indexedChat{}
@@ -226,8 +262,8 @@ func (x *ChatTextIndex) Find(path string, mtime, size int64, read func() ([]*her
 		return "", false, nil
 	}
 	for i := len(e.messages) - 1; i >= 0; i-- {
-		if hasAll(e.folded[i], ts) {
-			return snippetFromMatch(e.messages[i], e.folded[i], ts[0], width), true, nil
+		if folded := e.folded(i); hasAll(folded, ts) {
+			return snippetFromMatch(e.messages[i], folded, ts[0], width), true, nil
 		}
 	}
 	return "", false, nil

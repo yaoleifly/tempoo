@@ -17,12 +17,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/vitals"
 )
 
@@ -104,7 +104,7 @@ type emotion struct {
 	body, updated   string
 }
 
-var emotionRE = regexp.MustCompile(`(?s)\A---\n(.*?)\n---\n?(.*)`)
+var emotionRE = lazyre.New(`(?s)\A---\n(.*?)\n---\n?(.*)`)
 
 // metaVal is `isNaN(Number(raw)) ? raw : Number(raw)`.
 type metaVal struct {

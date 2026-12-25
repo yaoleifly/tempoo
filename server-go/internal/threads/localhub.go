@@ -201,6 +201,10 @@ func (s *Service) localBroadcast(typ string, data any) {
 	if s.hiddenThread(typ, str("threadId"), str("id")) {
 		return // hidden.go
 	}
+	if id := str("id"); s.unlisted(typ, id) {
+		s.sendUnlisted(typ, id)
+		return
+	}
 	s.Channel.Broadcast(msg, nil)
 }
 

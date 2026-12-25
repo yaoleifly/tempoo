@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/jsurl"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodepath"
 )
 
@@ -49,7 +49,7 @@ func GrokHome(env, home string) string {
 // GrokSessionsDir is grokSessionsDir(home).
 func GrokSessionsDir(home string) string { return filepath.Join(home, "sessions") }
 
-var reGrokSessionID = regexp.MustCompile(`^(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+var reGrokSessionID = lazyre.New(`^(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // grokObj is the TypeScript's obj(): an object, else an empty one.
 func grokObj(v any) *jsonx.Object {
@@ -142,8 +142,8 @@ func grokTextOf(content any) string {
 }
 
 var (
-	reGrokQuery    = regexp.MustCompile(`<user_query>\n?([\s\S]*?)\n?</user_query>`)
-	reGrokReminder = regexp.MustCompile(`<system-reminder>[\s\S]*?</system-reminder>`)
+	reGrokQuery    = lazyre.New(`<user_query>\n?([\s\S]*?)\n?</user_query>`)
+	reGrokReminder = lazyre.New(`<system-reminder>[\s\S]*?</system-reminder>`)
 )
 
 // GrokUserText is grokUserText: what the person typed, from a user line;
@@ -309,8 +309,8 @@ func GrokLines(dir string) ([]GrokLine, bool) {
 func grokDecodeDir(name string) (string, bool) { return jsurl.DecodeURIComponent(name) }
 
 var (
-	reGrokTrailingBackslashes = regexp.MustCompile(`\\+$`)
-	reGrokTrailingSlashes     = regexp.MustCompile(`/+$`)
+	reGrokTrailingBackslashes = lazyre.New(`\\+$`)
+	reGrokTrailingSlashes     = lazyre.New(`/+$`)
 )
 
 // GrokSameDir is grokSameDir: two folders compared as Grok's are. On

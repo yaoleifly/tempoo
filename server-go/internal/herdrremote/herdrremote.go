@@ -17,7 +17,6 @@ import (
 	"encoding/base64"
 	"net/http"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/coder/websocket"
@@ -25,6 +24,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/jsurl"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -62,11 +62,11 @@ func New() *Service {
 }
 
 var (
-	tailRe     = regexp.MustCompile(`^([A-Za-z0-9_-]+)/([a-f0-9]{16})(/.*)$`)
-	herdrAPIRe = regexp.MustCompile(`^/api/herdr/[^/]`)
-	herdrWSRe  = regexp.MustCompile(`^/ws/herdr(/[a-z]+)?$`)
-	simAPIRe   = regexp.MustCompile(`^/api/simulators(/([A-Fa-f0-9-]{36}|android:[A-Za-z0-9._-]{1,128})/(boot|shutdown))?$`)
-	simWSRe    = regexp.MustCompile(`^/ws/simulator/([A-Fa-f0-9-]{36}|android:[A-Za-z0-9._-]{1,128})$`)
+	tailRe     = lazyre.New(`^([A-Za-z0-9_-]+)/([a-f0-9]{16})(/.*)$`)
+	herdrAPIRe = lazyre.New(`^/api/herdr/[^/]`)
+	herdrWSRe  = lazyre.New(`^/ws/herdr(/[a-z]+)?$`)
+	simAPIRe   = lazyre.New(`^/api/simulators(/([A-Fa-f0-9-]{36}|android:[A-Za-z0-9._-]{1,128})/(boot|shutdown))?$`)
+	simWSRe    = lazyre.New(`^/ws/simulator/([A-Fa-f0-9-]{36}|android:[A-Za-z0-9._-]{1,128})$`)
 )
 
 func (s *Service) tokenMatches(candidate string) bool {

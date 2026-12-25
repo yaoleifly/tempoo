@@ -6,10 +6,11 @@ import (
 	"log"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // acp-dispose.ts and acp-turn-processes.ts: an ACP agent is a process tree
@@ -35,8 +36,8 @@ const (
 )
 
 var (
-	psPairRE     = regexp.MustCompile(`^(\d+)\s+(\d+)$`)
-	psDetailedRE = regexp.MustCompile(`^(\d+)\s+(\d+)\s+(\d+)\s+(.+)$`)
+	psPairRE     = lazyre.New(`^(\d+)\s+(\d+)$`)
+	psDetailedRE = lazyre.New(`^(\d+)\s+(\d+)\s+(\d+)\s+(.+)$`)
 )
 
 // ParsePsTable is parsePsTable (`ps -A -o pid=,ppid=`).

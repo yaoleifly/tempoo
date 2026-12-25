@@ -1,16 +1,17 @@
 package app
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 var (
-	mdOrderedLineRe = regexp.MustCompile(`^([ \t]*)(\d+)([.)])[ \t]+(.*)$`)
-	mdTaskLineRe    = regexp.MustCompile(`^([ \t]*)([-*+])[ \t]+\[[ xX]\][ \t]+(.*)$`)
-	mdBulletLineRe  = regexp.MustCompile(`^([ \t]*)([-*+])[ \t]+(.*)$`)
+	mdOrderedLineRe = lazyre.New(`^([ \t]*)(\d+)([.)])[ \t]+(.*)$`)
+	mdTaskLineRe    = lazyre.New(`^([ \t]*)([-*+])[ \t]+\[[ xX]\][ \t]+(.*)$`)
+	mdBulletLineRe  = lazyre.New(`^([ \t]*)([-*+])[ \t]+(.*)$`)
 )
 
 // cmpMarkdownListEnter continues (or exits, on an empty marker) a Markdown

@@ -221,7 +221,7 @@ func setAgentCopy(src, name string, on bool, dirs []string) (ok bool) {
 		}
 		ok = false
 	}
-	for _, d := range dirs {
+	for _, d := range AgentsDirFirst(dirs) {
 		dst := filepath.Join(d, name)
 		_, err := os.Stat(dst)
 		mine := err == nil && isMarked(filepath.Join(dst, "SKILL.md"))
@@ -231,6 +231,12 @@ func setAgentCopy(src, name string, on bool, dirs []string) (ok bool) {
 		if !on {
 			if mine {
 				os.RemoveAll(dst)
+			}
+			continue
+		}
+		if InAgentsDir(name, dirs) != "" && HasInAgentsDir(name, d, dirs) {
+			if mine {
+				os.RemoveAll(dst) // its agent reads the one in ~/.agents/skills
 			}
 			continue
 		}
@@ -251,9 +257,13 @@ func refreshAgentCopies(bundled []*jsonx.Object, dirs []string) {
 		}
 		var files map[string][]byte
 		on := false
-		for _, d := range dirs {
+		for _, d := range AgentsDirFirst(dirs) {
 			dst := filepath.Join(d, name)
 			if !isMarked(filepath.Join(dst, "SKILL.md")) {
+				continue
+			}
+			if InAgentsDir(name, dirs) != "" && HasInAgentsDir(name, d, dirs) {
+				os.RemoveAll(dst) // its agent reads the one in ~/.agents/skills
 				continue
 			}
 			on = true

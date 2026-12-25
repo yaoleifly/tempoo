@@ -2,9 +2,10 @@ package compaction
 
 import (
 	"math"
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // The shape of a compaction summary (a "context checkpoint",
@@ -45,41 +46,41 @@ type section struct {
 func trimSpaces(s string) string { return strings.Trim(s, " \t\r") }
 
 var (
-	headingRe            = regexp.MustCompile(`^##[ \t]+(.+)$`)
-	numberingRe          = regexp.MustCompile(`^[0-9]+[.)][ \t]*`)
-	trailColon           = regexp.MustCompile(`[:：][ \t]*$`)
-	noneRe               = regexp.MustCompile(`(?i)^([-*][ \t]+)?none\b`)
-	bulletRe             = regexp.MustCompile(`^[ \t]*[-*][ \t]+`)
-	listBulletRe         = regexp.MustCompile(`^[ \t]*(?:[-*]|[0-9]+\.)[ \t]+`)
-	fieldRe              = regexp.MustCompile(`^ ?[-*][ \t]+\*\*(.+?)\*\*[ \t]*:?[ \t]*(.*)$`)
-	factsFieldRe         = regexp.MustCompile(`(?i)fact|事实`)
-	doneFieldRe          = regexp.MustCompile(`(?i)^(?:done|completed|已完成)`)
-	subHeadRe            = regexp.MustCompile(`^#{1,3}[ \t]`)
-	subSectionRe         = regexp.MustCompile(`^###[ \t]`)
-	hexHashRe            = regexp.MustCompile(`(?i)^[0-9a-f]{7,40}$`)
-	codeSpanRe           = regexp.MustCompile("`[^`\n]+`")
-	pathOrURLRe          = regexp.MustCompile("https?://[^ \t\r\n\f\v`'\"<>\\])）」,，。；;]+|(?:~|/[A-Za-z0-9._@-]+)/[A-Za-z0-9._/+@-]+")
-	openFactRe           = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_/-])(?:still|pending|waiting|blocked|in progress|unmerged|not yet|not (?:merged|deployed|released|switched|verified|tested|done|finished|closed|resolved|fixed)|unverified|unchecked|queued|running|wip)(?:$|[^A-Za-z0-9_/-])|仍|还在|还没|还未|还差|尚未|未完成|未核|未合|未上线|未发|未关|待(?:验证|合并|发布|上线|确认|审|处理|修|做)|等待|阻塞|排队|进行中`)
-	noLongerRe           = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_/-])no longer(?:$|[^A-Za-z0-9_/-])|不再`)
-	retiredFactRe        = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_/-])(?:merged|shipped|released|landed|closed|completed?|finished|resolved|retired|superseded|replaced|obsolete|removed|deleted|archived|deprecated|abandoned|cancelled|canceled|done|pushed to main|cherry-picked)(?:$|[^A-Za-z0-9_/-])|已(?:经)?(?:合并|合入|完成|关闭|发布|上线|删除|移除|清理|归档|废弃|淘汰|取代|替代|替换|取消|推[送]?到?[ \t]*main|解决)|(?:合并|合入|完成|关闭|发布|上线|删除|移除|清理|废弃)了|已合|已关|已删|已废|已过[期时]|过期|作废|✅|✓`)
-	transcriptToolLineRe = regexp.MustCompile(`^(?:call:|result:|error:|\[Tool:|\[Message sent-at)`)
-	prRefRe              = regexp.MustCompile(`^#[0-9]{2,}$`)
-	prRefScanRe          = regexp.MustCompile(`#[0-9]{2,}`)
-	ruleDateTailRe       = regexp.MustCompile(`(?i)[ \t]*[(（](?:date unknown|[0-9]{4}-[0-9]{2}-[0-9]{2}[^)）]*)[)）]`)
-	ruleNormStripRe      = regexp.MustCompile("[ \t\r\n\"'“”「」`.,;:!?，。；：！？、—–-]+")
-	ruleUnitRe           = regexp.MustCompile(`[a-z0-9][a-z0-9._/-]+|\p{Han}`)
-	ruleNegationRe       = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_/-])(?:never|not|no|don't|do not|avoid|stop|without|forbid|ban)(?:$|[^A-Za-z0-9_/-])|不要|不用|不必|无需|不许|不能|不准|禁止|不再|千万别|(?:^|[^特区分差告类识级个性])别(?:[^人的处]|$)|勿`)
-	spacesRunRe          = regexp.MustCompile(`[ \t]+`)
-	factAtomCodeSpanRe   = regexp.MustCompile("`([^`\n]+)`")
-	factAtomASCIIWordRe  = regexp.MustCompile(`[!-~]+`)
-	factAtomWordLeadRe   = regexp.MustCompile(`^[("'\[{<]+`)
-	factAtomWordTrailRe  = regexp.MustCompile(`[)"'\]}>,.;:!?]+$`)
-	factAtomSignalRe     = regexp.MustCompile(`[0-9/]`)
-	tokenRes             = []*regexp.Regexp{
-		regexp.MustCompile("`([^`\n]+)`"),
-		regexp.MustCompile(`"([^"\n]+)"`),
-		regexp.MustCompile(`“([^”\n]+)”`),
-		regexp.MustCompile(`「([^」\n]+)」`),
+	headingRe            = lazyre.New(`^##[ \t]+(.+)$`)
+	numberingRe          = lazyre.New(`^[0-9]+[.)][ \t]*`)
+	trailColon           = lazyre.New(`[:：][ \t]*$`)
+	noneRe               = lazyre.New(`(?i)^([-*][ \t]+)?none\b`)
+	bulletRe             = lazyre.New(`^[ \t]*[-*][ \t]+`)
+	listBulletRe         = lazyre.New(`^[ \t]*(?:[-*]|[0-9]+\.)[ \t]+`)
+	fieldRe              = lazyre.New(`^ ?[-*][ \t]+\*\*(.+?)\*\*[ \t]*:?[ \t]*(.*)$`)
+	factsFieldRe         = lazyre.New(`(?i)fact|事实`)
+	doneFieldRe          = lazyre.New(`(?i)^(?:done|completed|已完成)`)
+	subHeadRe            = lazyre.New(`^#{1,3}[ \t]`)
+	subSectionRe         = lazyre.New(`^###[ \t]`)
+	hexHashRe            = lazyre.New(`(?i)^[0-9a-f]{7,40}$`)
+	codeSpanRe           = lazyre.New("`[^`\n]+`")
+	pathOrURLRe          = lazyre.New("https?://[^ \t\r\n\f\v`'\"<>\\])）」,，。；;]+|(?:~|/[A-Za-z0-9._@-]+)/[A-Za-z0-9._/+@-]+")
+	openFactRe           = lazyre.New(`(?i)(?:^|[^A-Za-z0-9_/-])(?:still|pending|waiting|blocked|in progress|unmerged|not yet|not (?:merged|deployed|released|switched|verified|tested|done|finished|closed|resolved|fixed)|unverified|unchecked|queued|running|wip)(?:$|[^A-Za-z0-9_/-])|仍|还在|还没|还未|还差|尚未|未完成|未核|未合|未上线|未发|未关|待(?:验证|合并|发布|上线|确认|审|处理|修|做)|等待|阻塞|排队|进行中`)
+	noLongerRe           = lazyre.New(`(?i)(?:^|[^A-Za-z0-9_/-])no longer(?:$|[^A-Za-z0-9_/-])|不再`)
+	retiredFactRe        = lazyre.New(`(?i)(?:^|[^A-Za-z0-9_/-])(?:merged|shipped|released|landed|closed|completed?|finished|resolved|retired|superseded|replaced|obsolete|removed|deleted|archived|deprecated|abandoned|cancelled|canceled|done|pushed to main|cherry-picked)(?:$|[^A-Za-z0-9_/-])|已(?:经)?(?:合并|合入|完成|关闭|发布|上线|删除|移除|清理|归档|废弃|淘汰|取代|替代|替换|取消|推[送]?到?[ \t]*main|解决)|(?:合并|合入|完成|关闭|发布|上线|删除|移除|清理|废弃)了|已合|已关|已删|已废|已过[期时]|过期|作废|✅|✓`)
+	transcriptToolLineRe = lazyre.New(`^(?:call:|result:|error:|\[Tool:|\[Message sent-at)`)
+	prRefRe              = lazyre.New(`^#[0-9]{2,}$`)
+	prRefScanRe          = lazyre.New(`#[0-9]{2,}`)
+	ruleDateTailRe       = lazyre.New(`(?i)[ \t]*[(（](?:date unknown|[0-9]{4}-[0-9]{2}-[0-9]{2}[^)）]*)[)）]`)
+	ruleNormStripRe      = lazyre.New("[ \t\r\n\"'“”「」`.,;:!?，。；：！？、—–-]+")
+	ruleUnitRe           = lazyre.New(`[a-z0-9][a-z0-9._/-]+|\p{Han}`)
+	ruleNegationRe       = lazyre.New(`(?i)(?:^|[^A-Za-z0-9_/-])(?:never|not|no|don't|do not|avoid|stop|without|forbid|ban)(?:$|[^A-Za-z0-9_/-])|不要|不用|不必|无需|不许|不能|不准|禁止|不再|千万别|(?:^|[^特区分差告类识级个性])别(?:[^人的处]|$)|勿`)
+	spacesRunRe          = lazyre.New(`[ \t]+`)
+	factAtomCodeSpanRe   = lazyre.New("`([^`\n]+)`")
+	factAtomASCIIWordRe  = lazyre.New(`[!-~]+`)
+	factAtomWordLeadRe   = lazyre.New(`^[("'\[{<]+`)
+	factAtomWordTrailRe  = lazyre.New(`[)"'\]}>,.;:!?]+$`)
+	factAtomSignalRe     = lazyre.New(`[0-9/]`)
+	tokenRes             = []*lazyre.Regexp{
+		lazyre.New("`([^`\n]+)`"),
+		lazyre.New(`"([^"\n]+)"`),
+		lazyre.New(`“([^”\n]+)”`),
+		lazyre.New(`「([^」\n]+)」`),
 	}
 	ruleStopwords = map[string]bool{
 		"the": true, "and": true, "for": true, "with": true, "that": true, "this": true,
@@ -390,7 +391,7 @@ func factTokens(line string) []string {
 }
 
 // namedField finds a named field inside an Active work body (at < 0: none).
-func namedField(body []string, match *regexp.Regexp) (at, end int) {
+func namedField(body []string, match *lazyre.Regexp) (at, end int) {
 	at = -1
 	for i, line := range body {
 		if m := fieldRe.FindStringSubmatch(line); m != nil && match.MatchString(trimSpaces(strings.TrimSuffix(m[1], ":"))) {
@@ -1101,12 +1102,12 @@ func addRules(bodies [][]string, lines []string) int {
 
 var (
 	// ruleCue is RULE_CUE: words that make a user line a rule.
-	ruleCue = regexp.MustCompile(`(?i)一定|必须|务必|不要|不用|不必|无需|直接|不许|不能|不准|禁止|每次|每回|总是|永远|以后|今后|一律|始终|都要|都得|只能|只用|记得|记住|默认|千万|不再|忽略|统一|优先|时(?:用|要|先|别|不|都|只)|前先|后再|(?:^|[^需主重只想])要(?:[^是不么]|$)|(?:^|[^特区分差告类识级个性])别(?:[^人的处]|$)|\b(?:always|never|must|don't|do not|every time|from now on|make sure|remember|use|prefer|avoid|stop)\b`)
+	ruleCue = lazyre.New(`(?i)一定|必须|务必|不要|不用|不必|无需|直接|不许|不能|不准|禁止|每次|每回|总是|永远|以后|今后|一律|始终|都要|都得|只能|只用|记得|记住|默认|千万|不再|忽略|统一|优先|时(?:用|要|先|别|不|都|只)|前先|后再|(?:^|[^需主重只想])要(?:[^是不么]|$)|(?:^|[^特区分差告类识级个性])别(?:[^人的处]|$)|\b(?:always|never|must|don't|do not|every time|from now on|make sure|remember|use|prefer|avoid|stop)\b`)
 	// questionRe is QUESTION: a line that asks.
-	questionRe = regexp.MustCompile(`[?？]$|[吗呢][?？]`)
+	questionRe = lazyre.New(`[?？]$|[吗呢][?？]`)
 	// oneStepRe and lastingRe are ONE_STEP and LASTING.
-	oneStepRe = regexp.MustCompile(`(?i)一下|帮我|帮忙|麻烦|赶紧|\b(?:please|can you|could you)\b`)
-	lastingRe = regexp.MustCompile(`(?i)以后|今后|每次|每回|总是|永远|一律|始终|\b(?:always|never|every time|from now on)\b`)
+	oneStepRe = lazyre.New(`(?i)一下|帮我|帮忙|麻烦|赶紧|\b(?:please|can you|could you)\b`)
+	lastingRe = lazyre.New(`(?i)以后|今后|每次|每回|总是|永远|一律|始终|\b(?:always|never|every time|from now on)\b`)
 )
 
 // asksOnce is asksOnce: a question, or a one-step request without a word of
@@ -1215,8 +1216,8 @@ func FinalizeSummary(summary, previous string) (string, int) {
 var (
 	// wrappedRe is a bullet the model wrapped whole in backticks, its own
 	// bullet inside: "- `- Port: `17883`" and a closing backtick.
-	wrappedRe     = regexp.MustCompile("^([ \t]*(?:[-*]|[0-9]+\\.)[ \t]+)`[-*][ \t]+(.*)$")
-	backtickRunRe = regexp.MustCompile("`{2,}")
+	wrappedRe     = lazyre.New("^([ \t]*(?:[-*]|[0-9]+\\.)[ \t]+)`[-*][ \t]+(.*)$")
+	backtickRunRe = lazyre.New("`{2,}")
 )
 
 // UnwrapBullets is unwrapBullets: each wrappedRe bullet of text unwrapped
@@ -1360,8 +1361,8 @@ func FinalizeSummaryWithTranscript(summary, previous, transcript string, facts, 
 
 var (
 	// quoteBulletRe is a bullet that opens with a quote of the user.
-	quoteBulletRe = regexp.MustCompile(`^[ \t]*[-*][ \t]+(?:"([^"\n]+)"|“([^”\n]+)”|「([^」\n]+)」)`)
-	fenceRe       = regexp.MustCompile("^[ \t]*(?:```|~~~)")
+	quoteBulletRe = lazyre.New(`^[ \t]*[-*][ \t]+(?:"([^"\n]+)"|“([^”\n]+)”|「([^」\n]+)」)`)
+	fenceRe       = lazyre.New("^[ \t]*(?:```|~~~)")
 )
 
 func indentOf(line string) int { return len(line) - len(strings.TrimLeft(line, " \t")) }

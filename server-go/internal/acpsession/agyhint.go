@@ -2,13 +2,13 @@ package acpsession
 
 import (
 	"errors"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/ai/acp"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
-var fileNotFoundRE = regexp.MustCompile(`(?m)\bFile not found:[ \t]*(.*)$`)
+var fileNotFoundRE = lazyre.New(`(?m)\bFile not found:[ \t]*(.*)$`)
 
 // AgyAcpMissingCliHint is acp-startup-error.ts's agyAcpMissingCliHint: what
 // to do when the agy-acp adapter's PTY spawn of the Antigravity CLI fails

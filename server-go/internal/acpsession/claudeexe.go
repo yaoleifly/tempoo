@@ -14,11 +14,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const (
@@ -28,7 +29,7 @@ const (
 	FallbackBundledClaudeCodeVersion = "2.1.197"
 )
 
-var claudeVersionRE = regexp.MustCompile(`(\d+)\.(\d+)\.(\d+)`)
+var claudeVersionRE = lazyre.New(`(\d+)\.(\d+)\.(\d+)`)
 
 // ParseClaudeVersion is parseClaudeVersion: the first X.Y.Z, or "".
 func ParseClaudeVersion(s string) string {
@@ -95,7 +96,7 @@ func DecideClaudeCodeExecutable(userOverride string, cli *ClaudeCliProbe, bundle
 	return ClaudeExecutableDecision{cli.Path, "cli-same"}
 }
 
-var winShimNameRE = regexp.MustCompile(`(?i)\.(cmd|exe|ps1|bat)$`)
+var winShimNameRE = lazyre.New(`(?i)\.(cmd|exe|ps1|bat)$`)
 
 func baseNameNoExt(p string) string {
 	return strings.ToLower(winShimNameRE.ReplaceAllString(lastPathSegment(p), ""))
@@ -107,7 +108,7 @@ type ClaudeAdapterLaunchKind struct {
 	Bin  string
 }
 
-var driveAbsRE = regexp.MustCompile(`(?i)^[a-z]:[\\/]`)
+var driveAbsRE = lazyre.New(`(?i)^[a-z]:[\\/]`)
 
 // ClaudeAdapterLaunch is claudeAdapterLaunch, or nil for another agent.
 func ClaudeAdapterLaunch(command string, args []string) *ClaudeAdapterLaunchKind {
@@ -157,7 +158,7 @@ func sdkClaudeCodeVersionFrom(dir string) string {
 	return ""
 }
 
-var cmdShimExtRE = regexp.MustCompile(`(?i)\.(cmd|ps1|bat)$`)
+var cmdShimExtRE = lazyre.New(`(?i)\.(cmd|ps1|bat)$`)
 
 func (h Host) adapterPackageDir(bin string) string {
 	if cmdShimExtRE.MatchString(bin) || h.win() {
@@ -217,8 +218,8 @@ func (h Host) BundledClaudeCodeVersion(launch ClaudeAdapterLaunchKind, npxCacheD
 }
 
 var (
-	cmdShimTargetRE = regexp.MustCompile(`(?i)%~?dp0%?\\([^"\r\n]+?\.(?:exe|js|mjs|cjs))"`)
-	nodeExeRE       = regexp.MustCompile(`(?i)(^|\\)node\.exe$`)
+	cmdShimTargetRE = lazyre.New(`(?i)%~?dp0%?\\([^"\r\n]+?\.(?:exe|js|mjs|cjs))"`)
+	nodeExeRE       = lazyre.New(`(?i)(^|\\)node\.exe$`)
 )
 
 // NpmCmdShimTarget is npmCmdShimTarget: what an npm .cmd shim runs.
@@ -235,7 +236,7 @@ func NpmCmdShimTarget(shimFile, content string) string {
 	return filepath.Join(filepath.Dir(shimFile), target)
 }
 
-var agentSDKPathRE = regexp.MustCompile(`(?i)[\\/]@anthropic-ai[\\/]claude-agent-sdk[^\\/]*[\\/]`)
+var agentSDKPathRE = lazyre.New(`(?i)[\\/]@anthropic-ai[\\/]claude-agent-sdk[^\\/]*[\\/]`)
 
 // isNotUsersClaude: Alma's own copies (app bundle, ~/.alma) or another
 // SDK's bundled binary.
@@ -347,7 +348,7 @@ func fileFingerprint(file string) string {
 	return strings.Join(parts, "|")
 }
 
-var jsScriptRE = regexp.MustCompile(`(?i)\.(m?js|cjs)$`)
+var jsScriptRE = lazyre.New(`(?i)\.(m?js|cjs)$`)
 
 func (h Host) runVersion(file, pathValue string) string {
 	command, args := file, []string{"--version"}

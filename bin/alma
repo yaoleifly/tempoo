@@ -130,7 +130,8 @@ function describeConnectError(err, url = BASE_URL) {
     return lines.join('\n');
 }
 
-async function api(method, path, body) {
+// hint: what else to try, said after a request that failed.
+async function api(method, path, body, hint) {
     const headers = { 'Content-Type': 'application/json' };
     if (process.env.ALMA_TURN_TOKEN) headers['X-Alma-Turn-Token'] = process.env.ALMA_TURN_TOKEN;
     if (process.env.ALMA_TOOL_CALL_ID) headers['X-Alma-Tool-Call-Id'] = process.env.ALMA_TOOL_CALL_ID;
@@ -146,6 +147,7 @@ async function api(method, path, body) {
         if (!resp.ok) {
             const text = await resp.text().catch(() => '');
             console.error(`Error: HTTP ${resp.status} ${resp.statusText}${text ? ' — ' + text : ''}`);
+            if (hint) console.error(hint);
             process.exit(1);
         }
         const ct = resp.headers.get('content-type') || '';
@@ -1687,7 +1689,7 @@ Usage:
   alma herdr where <workspace|folder>  Which computer has the project, and why (what --computer auto on herdr new / lead spawn picks)
   alma herdr workspaces                herdr workspaces: id, label, folder, how many chats are free
   alma herdr chats [workspace]         Every chat (pane id, agent, status, what it was doing)
-  alma herdr new --workspace W|--cwd D [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--model M] [--title T] [--group <name|id>|--no-group] [<task>]   Open a new coding chat and send it the task (no task: just open it); pass --new-workspace to create a new workspace when none matches --cwd; --model starts the agent on that model
+  alma herdr new --workspace W|--cwd D [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--model M] [--title T] [--group <name|id>|--no-group] [<task>]   Open a new coding chat and send it the task (no task: just open it); pass --new-workspace to create a new workspace when none matches --cwd; --model starts the agent on that model
   alma herdr send --pane P <task>      Continue a free chat with the task
   alma herdr group list|set|ungroup|rename|dissolve   Organize coding chats into collapsible sidebar groups
   alma herdr card --pane P             Print a chat's card line (Alma shows it as a card that opens the chat), busy or not; sends nothing
@@ -8184,7 +8186,7 @@ Without --squad: the squad for this folder, or the only one.`;
   start [--goal "<text>"]                         this conversation leads threads (Alma chats: lead mode on)
   stop                                            lead mode off (its threads stay listed)
   goal "<text>"                                   set the goal
-  spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--project ID]
+  spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--project ID]
         [--model M] [--effort off|low|medium|high|xhigh|max|ultra|persistent] [--isolated] "<title>" ("<brief>" | --file <path|->)
                                                   start a thread; prints its ref. Pass --new-workspace only to
                                                   create a new herdr workspace when no open one matches --cwd.
@@ -8199,7 +8201,7 @@ Without --squad: the squad for this folder, or the only one.`;
   read <thread> [--limit 20]                      a thread's latest messages
   attach <ref>                                    an existing conversation joins this lead
   archive <thread> | unarchive <thread>
-  handoff [--to alma|claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] ["<note>"]
+  handoff [--to alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] ["<note>"]
                                                   continue this conversation in another agent
   all                                             every lead
 <thread> is #n, or a ref: alma:<threadId>, herdr:<pane>, herdr:<computerId>/<pane>.
@@ -8263,6 +8265,7 @@ Without --squad: the squad for this folder, or the only one.`;
                     amp: 'Amp',
                     opencode: 'OpenCode',
                     devin: 'Devin',
+                    hermes: 'Hermes',
                     agy: 'Antigravity',
                     grok: 'Grok Build',
                 }[c.agent] || c.agent
@@ -9413,7 +9416,7 @@ Without --squad: the squad for this folder, or the only one.`;
                 process.exit(1);
             }
             if (sub === 'new' && (body.pane || (!body.workspace && !body.cwd))) {
-                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--model M] [--title T] ["<task>"]');
+                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--model M] [--title T] ["<task>"]');
                 process.exit(1);
             }
             if (sub === 'send' && body.args) {
@@ -12781,7 +12784,7 @@ Without --squad: the squad for this folder, or the only one.`;
             console.error('       alma send widget "/absolute/path/widget.html" [title]   (a live page in the herdr chat)');
             console.error('       alma send text [--platform weixin|telegram|discord|feishu|lark|dingtalk] [--chat <chatId>] "<text>"   (the text as is)');
             console.error('       alma send voice [--thread <threadId>] --text "words to say"   (read out with your voice, GUI threads)');
-            console.error('Reads ALMA_CHAT_ID / ALMA_THREAD_ID from environment (set automatically by Alma during tool execution).');
+            console.error('Goes to the chat the message came from: the Alma conversation, or the channel (ALMA_THREAD_ID / ALMA_CHAT_ID, set by Alma during tool execution).');
             process.exit(1);
         }
 
@@ -12904,6 +12907,17 @@ Without --squad: the squad for this folder, or the only one.`;
             process.exit(1);
         }
 
+        // A channel can be out of reach (its upload server, the bridge) while the
+        // conversation is not: say which one failed, and the way round it.
+        const failedHint = [
+            `❌ Could not send ${subcmd} to ${targetMode === 'chat' ? `the channel chat ${chatId}` : `thread ${threadId}`}.`,
+            ...(targetMode === 'chat' && threadId ? [`   To show it in the Alma conversation instead: alma send ${subcmd} --thread ${threadId} "${actualFilePath}"`] : []),
+        ].join('\n');
+        const sayFailed = (why) => {
+            console.error('Failed:', why);
+            console.error(failedHint);
+            process.exit(1);
+        };
         try {
             const targetId = targetMode === 'chat' ? chatId : threadId;
             const targetEndpoint = targetMode === 'chat' ? `/api/chat/${chatId}/${endpoint}` : `/api/threads/${threadId}/${threadVideo ? 'send-photo' : endpoint}`;
@@ -12918,16 +12932,14 @@ Without --squad: the squad for this folder, or the only one.`;
                 if (process.env.ALMA_MESSAGE_ID) body.messageId = process.env.ALMA_MESSAGE_ID;
                 if (process.env.ALMA_TOOL_CALL_ID) body.toolCallId = process.env.ALMA_TOOL_CALL_ID;
             }
-            const result = await api('POST', targetEndpoint, body);
+            const result = await api('POST', targetEndpoint, body, failedHint);
             if (result?.ok || result?.messageId) {
                 console.log(`✅ Sent ${subcmd} to ${targetMode} ${targetId}`);
             } else {
-                console.error('Failed:', result?.error || result?.description || 'unknown error');
-                process.exit(1);
+                sayFailed(result?.error || result?.description || 'unknown error');
             }
         } catch (err) {
-            console.error('❌ Send failed:', err.message || err);
-            process.exit(1);
+            sayFailed(err.message || err);
         }
         return;
     }

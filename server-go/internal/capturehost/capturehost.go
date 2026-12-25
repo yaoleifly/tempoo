@@ -35,7 +35,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -46,6 +45,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/linuxscreen"
 	"github.com/yetone/alma/server-go/internal/router"
 )
@@ -114,7 +114,7 @@ func isLoopback(remoteAddr string) bool {
 	return h == "127.0.0.1" || h == "::1" || h == "::ffff:127.0.0.1"
 }
 
-var plainURL = regexp.MustCompile(`^http://(?:127\.0\.0\.1|\[::1\]|localhost)(?::([0-9]{1,5}))?(/[A-Za-z0-9._~/-]*)?$`)
+var plainURL = lazyre.New(`^http://(?:127\.0\.0\.1|\[::1\]|localhost)(?::([0-9]{1,5}))?(/[A-Za-z0-9._~/-]*)?$`)
 
 func jsLength(s string) int { return len(utf16.Encode([]rune(s))) }
 

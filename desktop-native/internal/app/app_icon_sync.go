@@ -5,10 +5,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // The App Icon choice outside the running process: syncBundleIcon
@@ -267,7 +268,7 @@ func appUserApplicationsDir() string {
 	return filepath.Join(h, ".local", "share", "applications")
 }
 
-var appDesktopGroup = regexp.MustCompile(`^\s*\[.*\]\s*$`)
+var appDesktopGroup = lazyre.New(`^\s*\[.*\]\s*$`)
 
 func appDesktopRange(lines []string) (int, int, bool) {
 	start := -1

@@ -262,7 +262,7 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 		to = jsonx.NewObject()
 	}
 	if !IsAgent(to.Val("agent")) {
-		return nil, errf(400, "to.agent is alma, claude, codex, pi, omp, amp, opencode, devin, agy or grok")
+		return nil, errf(400, "to.agent is alma, claude, codex, pi, omp, amp, opencode, devin, hermes, agy or grok")
 	}
 	agent := to.Val("agent").(string)
 	computer, err := s.findComputer(ctx, to.Val("computer"))

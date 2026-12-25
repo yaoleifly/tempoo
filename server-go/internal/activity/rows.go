@@ -4,10 +4,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"math"
-	"regexp"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // undef is a column the row does not have (row.x is undefined in Node):
@@ -127,7 +127,7 @@ func truthy(v any) bool {
 	}
 }
 
-var loneSurrogate = regexp.MustCompile(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
+var loneSurrogate = lazyre.New(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
 
 // safeJSONParse is the store's safeJsonParse(s, fallback).
 func safeJSONParse(v any, fallback func() any) (any, error) {

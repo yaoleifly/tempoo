@@ -3,11 +3,11 @@ package herdrtranscript
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Subagent is ClaudeSubagent: the subagent Claude Code ran for one
@@ -19,7 +19,7 @@ type Subagent struct {
 	Finished               bool
 }
 
-var reToolUse = regexp.MustCompile(`^[A-Za-z0-9_-]{1,100}$`)
+var reToolUse = lazyre.New(`^[A-Za-z0-9_-]{1,100}$`)
 
 func subagentsDir(sessionFile string) string {
 	return filepath.Join(strings.TrimSuffix(sessionFile, ".jsonl"), "subagents")

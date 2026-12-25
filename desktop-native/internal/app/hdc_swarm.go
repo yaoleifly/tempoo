@@ -14,7 +14,6 @@ import (
 	"encoding/json"
 	"math"
 	"net/url"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,6 +24,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -1023,7 +1023,7 @@ func chatJSONError(v any) (string, bool) {
 
 // ---- Board ----
 
-var hdcSwarmToken = regexp.MustCompile(`@#?[a-z0-9][a-z0-9_-]*|#\d+\b|\[done\]|\[stall\]`)
+var hdcSwarmToken = lazyre.New(`@#?[a-z0-9][a-z0-9_-]*|#\d+\b|\[done\]|\[stall\]`)
 
 type hdcSwarmSpanKey struct {
 	text       string

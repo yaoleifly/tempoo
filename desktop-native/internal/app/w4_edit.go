@@ -6,14 +6,14 @@ package app
 // chip is dropped and a new one added.
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
-var w4DataMediaRe = regexp.MustCompile(`^data:([^;,]+)`)
+var w4DataMediaRe = lazyre.New(`^data:([^;,]+)`)
 
 // w4EditAtts is filePartsToAttachments.
 func (a *App) w4EditAtts(m *api.Message) []*cmpAtt {
@@ -57,7 +57,7 @@ func (a *App) w4EditAtts(m *api.Message) []*cmpAtt {
 }
 
 // w4SliceRe reads d1SliceName's "<base> (i of n).jpg".
-var w4SliceRe = regexp.MustCompile(`^(.*) \((\d+) of (\d+)\)\.(jpg|png)$`)
+var w4SliceRe = lazyre.New(`^(.*) \((\d+) of (\d+)\)\.(jpg|png)$`)
 
 // w4GroupSlices folds a long image's parts back into the one chip the
 // composer showed when it was pasted (cmpUploadParts): editing the message

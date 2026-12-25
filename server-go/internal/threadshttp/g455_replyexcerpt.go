@@ -11,11 +11,11 @@ package threadshttp
 // surrogate, a clip that splits a surrogate pair) stays Node's.
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // replyExcerptMax is REPLY_EXCERPT_MAX.
@@ -25,18 +25,18 @@ const replyExcerptMax = 280
 const excerptSpaceChars = `\t\n\v\f\r \x{00a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
 
 var (
-	excerptBlocks = []*regexp.Regexp{
-		regexp.MustCompile(`(?s)<quote>.*?</quote>`),
-		regexp.MustCompile(`(?s)<appshot\b[^>]*>.*?</appshot>`),
-		regexp.MustCompile(`(?s)<picked-element\b[^>]*>.*?</picked-element>`),
-		regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>`),
-		regexp.MustCompile(`(?s)<think>.*?(?:</think>|\z)`),
+	excerptBlocks = []*lazyre.Regexp{
+		lazyre.New(`(?s)<quote>.*?</quote>`),
+		lazyre.New(`(?s)<appshot\b[^>]*>.*?</appshot>`),
+		lazyre.New(`(?s)<picked-element\b[^>]*>.*?</picked-element>`),
+		lazyre.New(`(?s)<system-reminder>.*?</system-reminder>`),
+		lazyre.New(`(?s)<think>.*?(?:</think>|\z)`),
 	}
-	excerptMention = regexp.MustCompile(`@\[([^\]\n]+)\]\(alma://[^)` + excerptSpaceChars + `]+\)`)
-	excerptFence   = regexp.MustCompile("```[^\\n]*\\n?")
+	excerptMention = lazyre.New(`@\[([^\]\n]+)\]\(alma://[^)` + excerptSpaceChars + `]+\)`)
+	excerptFence   = lazyre.New("```[^\\n]*\\n?")
 	// excerptLead is /^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/ at one line start.
-	excerptLead   = regexp.MustCompile(`\A[` + excerptSpaceChars + `]{0,3}(?:#{1,6}|>|[-*+]|[0-9]+\.)[` + excerptSpaceChars + `]+`)
-	excerptSpaces = regexp.MustCompile(`[` + excerptSpaceChars + `]+`)
+	excerptLead   = lazyre.New(`\A[` + excerptSpaceChars + `]{0,3}(?:#{1,6}|>|[-*+]|[0-9]+\.)[` + excerptSpaceChars + `]+`)
+	excerptSpaces = lazyre.New(`[` + excerptSpaceChars + `]+`)
 )
 
 // ReplyExcerpt is replyExcerpt(text) for other packages (cronops).

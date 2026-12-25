@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -315,8 +316,8 @@ func (t *tokenizer) split(text string) []string {
 }
 
 var (
-	ctlDrop  = regexp.MustCompile(`[\x{1}-\x{8}\x{B}\x{E}-\x{1F}\x{7F}\x{8F}\x{9F}]`)
-	ctlSpace = regexp.MustCompile(`[\x{9}\x{A}\x{C}\x{D}\x{A0}\x{1680}\x{2000}-\x{200F}\x{2028}\x{2029}\x{202F}\x{205F}\x{2581}\x{3000}\x{FEFF}\x{FFFD}]`)
+	ctlDrop  = lazyre.New(`[\x{1}-\x{8}\x{B}\x{E}-\x{1F}\x{7F}\x{8F}\x{9F}]`)
+	ctlSpace = lazyre.New(`[\x{9}\x{A}\x{C}\x{D}\x{A0}\x{1680}\x{2000}-\x{200F}\x{2028}\x{2029}\x{202F}\x{205F}\x{2581}\x{3000}\x{FEFF}\x{FFFD}]`)
 )
 
 // fullTilde stays as it is: sentencepiece does not fold it to ~.

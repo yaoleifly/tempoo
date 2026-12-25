@@ -12,7 +12,6 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"errors"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -21,6 +20,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/htmlmd"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/mcpclient"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
@@ -163,7 +163,7 @@ func toolSearchFail(query, msg string) *jsjson.Object {
 	return jsjson.Obj("query", query, "found", float64(0), "tools", []any{}, "error", msg)
 }
 
-var toolSearchJSONBlock = regexp.MustCompile(`\{[\s\S]*\}`)
+var toolSearchJSONBlock = lazyre.New(`\{[\s\S]*\}`)
 
 type toolSearchEnv struct {
 	mcp   []toolSearchMCP

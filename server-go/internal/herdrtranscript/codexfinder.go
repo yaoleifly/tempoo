@@ -4,7 +4,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // codex-session.ts's CodexSessionFinder: names the session of a Codex pane
@@ -197,7 +197,7 @@ func toldOf(paneID string) (toldAsk, bool) {
 	return t, ok
 }
 
-var reJSSpaces = regexp.MustCompile(jsS + `+`)
+var reJSSpaces = lazyre.New(jsS + `+`)
 
 // askKey is askKey, in UTF-16 units as JS slices it.
 func askKey(text string) []uint16 {

@@ -328,7 +328,7 @@ func (rt *engine) pointerMove(x, y float32) {
 		dx, dy := rt.pressed.vector(rt.pointerX, rt.pointerY, x-rt.pointerX, y-rt.pointerY)
 		rt.pressed.dragX += dx
 		rt.pressed.dragY += dy
-		rt.pressed.drag.move(rt.now(), dx, dy, x-rt.pointerX, y-rt.pointerY)
+		rt.pressed.dragged().move(rt.now(), dx, dy, x-rt.pointerX, y-rt.pointerY)
 		if rt.pressed.flags&(flagTrackPointer|flagDraggable|flagEditable|flagSelectable) != 0 {
 			rt.requestFrame()
 		} else {
@@ -440,7 +440,7 @@ func (rt *engine) pointerDown(x, y float32, button int, mods Modifiers, clicks i
 		h.pressed = true
 		h.pressPending = true
 		h.pressX, h.pressY = h.local(x, y)
-		h.drag.reset(rt.now(), x, y)
+		h.pressAt(rt.now(), x, y)
 		return
 	}
 	if button == 2 && rt.autoscrollPress(chain, x, y) {
@@ -473,7 +473,7 @@ func (rt *engine) pointerDown(x, y float32, button int, mods Modifiers, clicks i
 	target.pressed, target.pressMods = true, mods
 	target.pressPending = true
 	target.pressX, target.pressY = target.local(x, y)
-	target.drag.reset(rt.now(), x, y)
+	target.pressAt(rt.now(), x, y)
 	if button == 0 && rt.pressTextSelection(target, x, y, mods, clicks) {
 		return
 	}
@@ -574,8 +574,8 @@ func (rt *engine) pointerUp(button, clicks int) {
 	rt.pressed = nil
 	s.pressed = false
 	// A press that moved ends a drag; a click does not.
-	s.released = s.drag.n > 1
-	v := s.drag.velocities(rt.now())
+	s.released = s.dragged().n > 1
+	v := s.dragged().velocities(rt.now())
 	s.releaseVX, s.releaseVY, s.releaseWX, s.releaseWY = v[0], v[1], v[2], v[3]
 	if s.editor != nil {
 		s.editor.release()
@@ -1712,7 +1712,7 @@ func (e *node) DragVelocity() (vx, vy float32) {
 	if !s.pressed {
 		return 0, 0
 	}
-	return s.drag.velocity(e.c.rt.now())
+	return s.dragged().velocity(e.c.rt.now())
 }
 
 // DragEnded reports whether the pointer pressing the element, and moving,
@@ -1748,6 +1748,23 @@ type dragTrack struct {
 type dragSample struct {
 	at           time.Time
 	x, y, wx, wy float32
+}
+
+// dragged returns the element's track, one of its own once it was pressed:
+// few of a window's elements ever are. (alma patch)
+func (s *state) dragged() *dragTrack {
+	if s.drag == nil {
+		return &dragTrack{}
+	}
+	return s.drag
+}
+
+// pressAt starts tracking a press at the window's point (x, y).
+func (s *state) pressAt(now time.Time, x, y float32) {
+	if s.drag == nil {
+		s.drag = new(dragTrack)
+	}
+	s.drag.reset(now, x, y)
 }
 
 // reset starts tracking a press at the window's point (x, y).

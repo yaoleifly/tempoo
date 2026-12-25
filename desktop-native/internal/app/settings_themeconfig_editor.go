@@ -3,7 +3,6 @@ package app
 import (
 	"encoding/json"
 	"math"
-	"regexp"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -933,7 +933,7 @@ type tcPicker struct {
 	ph      float32
 }
 
-var tcHexInputRe = regexp.MustCompile(`(?i)^#?([0-9a-f]{3}|[0-9a-f]{6})$`)
+var tcHexInputRe = lazyre.New(`(?i)^#?([0-9a-f]{3}|[0-9a-f]{6})$`)
 
 func tcHexToHSV(hex string) (h, s, v float64) {
 	c := tcHexToRGB(tcExpandHex(hex))

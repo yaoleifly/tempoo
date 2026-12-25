@@ -12,13 +12,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/workspaces"
 )
 
@@ -95,7 +95,7 @@ func frontmatter(text string) (group string, length int, ok bool) {
 	return "", 0, false
 }
 
-var fieldKey = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*:`)
+var fieldKey = lazyre.New(`^[A-Za-z][A-Za-z0-9_-]*:`)
 
 // fieldLine is /^([A-Za-z][\w-]*):\s*(.*)$/ on one line.
 func fieldLine(line string) (key, value string, ok bool) {
@@ -258,13 +258,13 @@ func ancestorsToRepoTop(start string) []string {
 	return chain
 }
 
-var skillOwnName = regexp.MustCompile(`^[A-Za-z0-9_:.-]+$`)
+var skillOwnName = lazyre.New(`^[A-Za-z0-9_:.-]+$`)
 
 // claudePlugin is a Claude Code plugin's folder and the name its commands
 // and skills are typed under.
 type claudePlugin struct{ dir, name string }
 
-var pluginName = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+var pluginName = lazyre.New(`^[A-Za-z0-9_.-]+$`)
 
 // pathWithin is within(): dir is top or inside it.
 func pathWithin(dir, top string) bool {
@@ -599,7 +599,7 @@ var claudeBuiltinAgents = []agentCommand{
 }
 
 // agentName is AGENT_NAME: a name Claude Code takes after "@agent-".
-var agentName = regexp.MustCompile(`^[A-Za-z0-9_:.@-]+$`)
+var agentName = lazyre.New(`^[A-Za-z0-9_:.@-]+$`)
 
 // frontmatterHas is frontmatterHas: whether the frontmatter has key, as
 // Claude Code requires name and description of an agent.

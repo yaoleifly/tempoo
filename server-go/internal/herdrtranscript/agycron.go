@@ -13,10 +13,11 @@ package herdrtranscript
 import (
 	"bytes"
 	"encoding/json"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // AgyCron is an agy cron job its transcript has started and not seen end.
@@ -38,14 +39,14 @@ type agyState struct {
 
 var (
 	agyMarks     = [][]byte{[]byte("Task Description: Cron:"), []byte(" cancelled."), []byte("sender=")}
-	agyStarted   = regexp.MustCompile(`task id: (\S+)\s*\nTask Description: Cron: (.+?), Prompt: ([\s\S]*?)(?:\nTask logs are available at:|$)`)
-	agyCancelled = regexp.MustCompile(`(?m)^Task "([^"]+)" cancelled\.`)
-	agyMessage   = regexp.MustCompile(`\[Message\] timestamp=(\S+) sender=(\S+) [^\n]*?content=([^\n]*)`)
-	agyRound     = regexp.MustCompile(`\(iteration (\d+)\)\s*$`)
-	agyTaskRow   = regexp.MustCompile(`^[●○◉◌•]\s*\[\d{1,2}:\d{2}(:\d{2})?\]\s`)
-	agyCronRow   = regexp.MustCompile(`\]\s+cron\b`)
-	agyRowEnded  = regexp.MustCompile(`\b(completed|cancell?ed|failed|killed|stopped)\s*$`)
-	agyTasks     = regexp.MustCompile(`\b(\d+) task\(s\)`)
+	agyStarted   = lazyre.New(`task id: (\S+)\s*\nTask Description: Cron: (.+?), Prompt: ([\s\S]*?)(?:\nTask logs are available at:|$)`)
+	agyCancelled = lazyre.New(`(?m)^Task "([^"]+)" cancelled\.`)
+	agyMessage   = lazyre.New(`\[Message\] timestamp=(\S+) sender=(\S+) [^\n]*?content=([^\n]*)`)
+	agyRound     = lazyre.New(`\(iteration (\d+)\)\s*$`)
+	agyTaskRow   = lazyre.New(`^[●○◉◌•]\s*\[\d{1,2}:\d{2}(:\d{2})?\]\s`)
+	agyCronRow   = lazyre.New(`\]\s+cron\b`)
+	agyRowEnded  = lazyre.New(`\b(completed|cancell?ed|failed|killed|stopped)\s*$`)
+	agyTasks     = lazyre.New(`\b(\d+) task\(s\)`)
 	agyFrame     = strings.NewReplacer("│", "", "┃", "", "║", "")
 )
 

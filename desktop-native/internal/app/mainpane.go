@@ -120,8 +120,12 @@ func (a *App) topBar(c *ui.Context, p *theme.Palette) {
 
 // home is the new-chat hero: avatar, serif heading, subtitle, composer.
 func (a *App) home(c *ui.Context, p *theme.Palette) {
-	a.w8HomeDrop(ui.Column(c)).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Padding(w3Num(0.9, 0.9+fa7RetroGap), 26, 9.1, 26).Children(func() { // fa7: +8 under the 31px retro band; m3: hero centre at Electron's (heading y 388.7)
-		a.mpHeroFade(c, ui.Image(c, theme.AlmaIcon()).Size(78, 78).Label("Alma")) // mp_messages.go: hero-fade
+	host := a.w8HomeDrop(ui.Column(c)).Grow(1)
+	host.AlignItems(ui.Center).Justify(ui.Center).Padding(w3Num(0.9, 0.9+fa7RetroGap), 26, 9.1, 26).Children(func() { // fa7: +8 under the 31px retro band; m3: hero centre at Electron's (heading y 388.7)
+		logo := a.mpHeroFade(c, ui.Image(c, theme.AlmaIcon()).Size(78, 78).Label("Alma")) // mp_messages.go: hero-fade
+		// The hero is centred: the room its composer can grow into is as
+		// much again below as above the logo (composer_expand.go).
+		a.cmp.expand.free = max(0, 2*(logo.LayoutBounds().Y-host.LayoutBounds().Y)) + .01
 		a.mpHeroFade(c, ui.Text(c, i18n.T("main.heroTitle", "Where shall we begin?")).Font(theme.FontSerif).FontSize(29.25).FontWeight(600).
 			LineHeight(32.5/29.25).LetterSpacing(-0.73).TextColor(p.Foreground).Margin(19.5, 0, 0, 0))
 		a.mpHeroFade(c, ui.Text(c, i18n.T("main.heroSubtitle", "An idea, a half-thought, a paste — Alma takes it from there.")).
@@ -179,6 +183,7 @@ func (a *App) chat(c *ui.Context, p *theme.Palette, ts *threadState) {
 	// lead_ui.go: Led by, Continued from / in
 	a.leadBannersView(c, p, leadAlmaRef(ts.id), 9.75, 9.75)
 	pane := ui.Box(c.Key("cv-list-pane")).Grow(1)
+	a.cmpNoteFree(pane)            // composer_expand.go
 	a.mpThreadFade(c, pane, ts.id) // mp_messages.go: the 120ms content fade
 	pane.Children(func() {
 		a.chatListSafe(c, p, ts, msgs, generating, pane)
@@ -304,9 +309,9 @@ func (a *App) chatList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []
 	}
 	// t2_listpad.go: the open dock drops the rail's clearance
 	lr := a.t2ListPadR(list, ts, lrDef)
-	a.czJumpList(c, ts)                    // cz_jump.go
-	a.msgSelNoteList(ts.id, list.Bounds()) // messages_chrome_select.go: the selection pill stays inside it
-	a.z5ActWheel(list)                     // z5_actwheel.go: any wheel ends a segment's anchor
+	a.czJumpList(c, ts)           // cz_jump.go
+	a.msgSelNoteList(ts.id, list) // messages_chrome_select.go: the selection pill stays inside it
+	a.z5ActWheel(list)            // z5_actwheel.go: any wheel ends a segment's anchor
 	// w6_cardjump.go: a crew jump lands on its Task card
 	a.w6CardJumpList(c, ts, list, lt)
 	listW := list.Bounds().W

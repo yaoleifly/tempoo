@@ -12,13 +12,13 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/gitargs"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // git runs commands in one local working directory. gone marks a folder
@@ -171,7 +171,7 @@ var defaultGitignoreEntries = func() []string {
 	return out
 }()
 
-var trailingSlashes = regexp.MustCompile(`/+$`)
+var trailingSlashes = lazyre.New(`/+$`)
 
 // gitignoreBackfill is ensureGitignoreEntries' new content, or ok=false when
 // nothing is missing.
@@ -326,7 +326,7 @@ func parseStatusLine(line string) (staged, unstaged *jsonx.Object, err error) {
 	return nil, nil, nil
 }
 
-var branchAB = regexp.MustCompile(`# branch\.ab \+(\d+) -(\d+)`)
+var branchAB = lazyre.New(`# branch\.ab \+(\d+) -(\d+)`)
 
 func emptyStatus(isRepo bool) *jsonx.Object {
 	return obj("isGitRepo", isRepo, "branch", nil, "upstream", nil, "ahead", 0, "behind", 0,
@@ -539,7 +539,7 @@ func parseCount2(s string) float64 {
 	return f
 }
 
-var statsRe = regexp.MustCompile(`(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?`)
+var statsRe = lazyre.New(`(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?`)
 
 func (g *git) commitDetail(hash string) (*jsonx.Object, error) {
 	out, err := g.run("log", "-1", "--format=%H%x00%h%x00%s%x00%b%x00%an%x00%ae%x00%aI%x00%P", hash)
@@ -616,7 +616,7 @@ func (g *git) branches() ([]any, error) {
 	return list, nil
 }
 
-var remoteRe = regexp.MustCompile(`^(\S+)\s+(\S+)\s+\((fetch|push)\)$`)
+var remoteRe = lazyre.New(`^(\S+)\s+(\S+)\s+\((fetch|push)\)$`)
 
 func (g *git) remotes() ([]any, error) {
 	out, err := g.runTimeout(3*time.Second, "remote", "-v")
@@ -667,7 +667,7 @@ func (g *git) defaultRemote() (string, error) {
 	return rs[0].(*jsonx.Object).Val("name").(string), nil
 }
 
-var remoteHeadRe = regexp.MustCompile(`refs/remotes/[^/]+/(.+)$`)
+var remoteHeadRe = lazyre.New(`refs/remotes/[^/]+/(.+)$`)
 
 func (g *git) remoteDefaultBranch(remote string) (string, error) {
 	out, err := g.run("symbolic-ref", "refs/remotes/"+remote+"/HEAD")
@@ -707,7 +707,7 @@ func (g *git) remoteDefaultBranch(remote string) (string, error) {
 	return "", nil
 }
 
-var stashRe = regexp.MustCompile(`stash@\{(\d+)\}`)
+var stashRe = lazyre.New(`stash@\{(\d+)\}`)
 
 func (g *git) stashes() ([]any, error) {
 	out, err := g.run("stash", "list", "--format=%gd%x00%s%x00%aI")

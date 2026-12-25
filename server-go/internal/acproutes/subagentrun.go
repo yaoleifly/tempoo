@@ -13,13 +13,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -33,7 +33,7 @@ const (
 	maxMisses  = 500
 )
 
-var toolUseIDRe = regexp.MustCompile(`^[\w-]+$`)
+var toolUseIDRe = lazyre.New(`^[\w-]+$`)
 
 func claudeConfigDirs(home string, getenv func(string) string) []string {
 	var out []string

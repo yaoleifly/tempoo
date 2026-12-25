@@ -27,11 +27,11 @@ import (
 	"log"
 	"math"
 	"net/http"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -77,7 +77,7 @@ var kinds = []struct {
 	{"send-voice", "voice"},
 }
 
-var loneSurrogate = regexp.MustCompile(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
+var loneSurrogate = lazyre.New(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
 
 // Register adds the routes.
 func (s *Service) Register(r *router.Registry) {

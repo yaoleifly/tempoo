@@ -38,6 +38,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Node's SnapshotService constants. MaxSnapshotFiles is a var as Node's
@@ -677,11 +678,11 @@ func CompileIgnoreGlobs(patterns any) []*regexp.Regexp {
 }
 
 var (
-	reBackslash   = regexp.MustCompile(`\\`)
-	reTrailSlash  = regexp.MustCompile(`/+$`)
-	reTrailGlob   = regexp.MustCompile(`/\*\*$`)
-	reLeadSlash   = regexp.MustCompile(`^/+`)
-	reMetaEscaped = regexp.MustCompile(`[.+^${}()|\\]`)
+	reBackslash   = lazyre.New(`\\`)
+	reTrailSlash  = lazyre.New(`/+$`)
+	reTrailGlob   = lazyre.New(`/\*\*$`)
+	reLeadSlash   = lazyre.New(`^/+`)
+	reMetaEscaped = lazyre.New(`[.+^${}()|\\]`)
 )
 
 // compileIgnoreGlob is snapshotIgnore.ts's compileIgnoreGlob, as regexp

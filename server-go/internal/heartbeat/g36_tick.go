@@ -21,7 +21,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -29,6 +28,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // GoTick is what a Go tick needs (G36); nil on Service: every idle tick
@@ -146,7 +146,7 @@ func (g *GoTick) ensureHeartbeatMd() {
 }
 
 // zoneName: an IANA name Go and Intl agree on.
-var zoneName = regexp.MustCompile(`^[A-Za-z][A-Za-z_]*(/[A-Za-z0-9_+\-]+)*$`)
+var zoneName = lazyre.New(`^[A-Za-z][A-Za-z_]*(/[A-Za-z0-9_+\-]+)*$`)
 
 // clock is getCurrentHour / getDateStr's zone: config.timezone (intl),
 // else the local one. errNode: a timezone Go cannot be sure Intl reads the
@@ -243,8 +243,8 @@ func jsRound(x float64) float64 {
 }
 
 var (
-	isoDateTime = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?(Z|[+-]\d{2}:\d{2})$`)
-	isoDate     = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+	isoDateTime = lazyre.New(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?(Z|[+-]\d{2}:\d{2})$`)
+	isoDate     = lazyre.New(`^\d{4}-\d{2}-\d{2}$`)
 )
 
 // dateMs is new Date(v).getTime() (absent: NaN); errNode for a value

@@ -631,7 +631,7 @@ func (a *App) paletteGroupsBuild(retro bool) []palGroup {
 	wsID, _ := a.palWorkspace()
 	for i := range paletteActions {
 		it := &paletteActions[i]
-		if it.win98 && !retro || it.needsWs && wsID == "" || it.needsThread && a.current == "" {
+		if it.win98 && !retro || it.needsWs && wsID == "" || it.needsThread && a.current == "" && (it.id != "action:side-chat" || a.ux34Parent() == "") {
 			continue
 		}
 		if sc := palHit(it.id, it.tr, it.kw, search); sc >= 0 { // ux27_palrank.go

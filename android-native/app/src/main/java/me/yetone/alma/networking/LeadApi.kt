@@ -18,7 +18,7 @@ data class LeadOpen(val threadId: String? = null, val pane: String? = null, val 
 data class LeadChild(
     val ref: String,
     val n: Int,
-    /** alma, claude, codex, pi, omp, amp, opencode, devin, agy, grok. */
+    /** alma, claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok. */
     val agent: String,
     /** alma or herdr. */
     val kind: String,

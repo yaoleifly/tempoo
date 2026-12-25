@@ -15,14 +15,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sync"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 var (
-	reAttachedJob = regexp.MustCompile(`Opening .{1,600}?, running in the background \(([A-Za-z0-9_-]{4,64})\)`)
-	reTalkLine    = regexp.MustCompile(`"type"\s*:\s*"(user|assistant)"`)
+	reAttachedJob = lazyre.New(`Opening .{1,600}?, running in the background \(([A-Za-z0-9_-]{4,64})\)`)
+	reTalkLine    = lazyre.New(`"type"\s*:\s*"(user|assistant)"`)
 )
 
 // attachTail is how much of a transcript's end is looked through for the

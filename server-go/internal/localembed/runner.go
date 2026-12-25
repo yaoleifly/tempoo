@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/embedrun"
+	"github.com/yetone/alma/server-go/internal/gctune"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -165,7 +166,9 @@ func (r *Runner) Embed(ctx context.Context, model, text string) ([]float32, erro
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	done := gctune.Wide()
 	v, err := gm.m.EmbedContext(ctx, text)
+	done()
 	if err != nil && ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -292,7 +295,9 @@ func (r *Runner) get(hfID string) (*goModel, error) {
 		load = embedrun.Load
 	}
 	t0 := time.Now()
+	done := gctune.Wide()
 	m, err := load(dir)
+	done()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err != nil {

@@ -10,7 +10,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
@@ -18,6 +17,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -37,9 +37,9 @@ type msgShellRead struct {
 
 var (
 	// outputBudget.ts bufferOverflowNotice: the shell buffer dropped the head.
-	msgShellOverflow = regexp.MustCompile(`(?s)^\.\.\. \[this command has produced more than \d+ characters of (?:stdout|stderr);.*?\] \.\.\.\n*`)
+	msgShellOverflow = lazyre.New(`(?s)^\.\.\. \[this command has produced more than \d+ characters of (?:stdout|stderr);.*?\] \.\.\.\n*`)
 	// outputBudget.ts clipOutputForModel: the middle was cut to fit the budget.
-	msgShellElided = regexp.MustCompile(`(?s)\n*\.\.\. \[\d+ characters \(\d+ lines\) elided from the middle of this output.*?\] \.\.\.\n*`)
+	msgShellElided = lazyre.New(`(?s)\n*\.\.\. \[\d+ characters \(\d+ lines\) elided from the middle of this output.*?\] \.\.\.\n*`)
 )
 
 // msgShellText is one stream as a person reads it: the notices written

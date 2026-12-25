@@ -13,7 +13,6 @@ package herdr
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/store"
 )
 
@@ -40,12 +40,12 @@ func PastID(agent, session string) string { return pastPrefix + agent + ":" + se
 func IsPastID(id string) bool { return strings.HasPrefix(id, pastPrefix) }
 
 var (
-	pastSpaces = regexp.MustCompile(`[\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}]+`)
-	pastImage  = regexp.MustCompile(`\[Image #\d+\]`)
+	pastSpaces = lazyre.New(`[\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}]+`)
+	pastImage  = lazyre.New(`\[Image #\d+\]`)
 	// A line cut off by the read: the first "text" string in it.
-	pastCutText = regexp.MustCompile(`"text":("(?:[^"\\]|\\[^\n\r\x{2028}\x{2029}])*")`)
+	pastCutText = lazyre.New(`"text":("(?:[^"\\]|\\[^\n\r\x{2028}\x{2029}])*")`)
 	// Who began a Claude session: "cli" for a person, "sdk-…" for a program.
-	pastEntrypoint = regexp.MustCompile(`"entrypoint":"([^"]*)"`)
+	pastEntrypoint = lazyre.New(`"entrypoint":"([^"]*)"`)
 )
 
 // pastOneLine is oneLine(s, 120): one line, cut to 120 UTF-16 units with
@@ -252,7 +252,7 @@ func ClaudePastSessions(configDirs []string, folder string, now float64, limit i
 	return out
 }
 
-var pastStateDB = regexp.MustCompile(`^state_\d+\.sqlite$`)
+var pastStateDB = lazyre.New(`^state_\d+\.sqlite$`)
 
 // codexStateDB is the newest state_N.sqlite in a Codex home, "" for none.
 func codexStateDB(home string) string {

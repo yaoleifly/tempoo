@@ -45,6 +45,8 @@ The sidebar groups agents by status:
 
 Alma sends a desktop notification when an agent needs you or finishes. Mute a workspace or a tab from its menu when you don't want to hear from it.
 
+While an agent works, Alma keeps the computer from going to sleep on its own, so a long run isn't cut short when you step away. The display still turns off, and closing a laptop's lid still puts it to sleep. The switch is **Settings › General › Keep the computer awake while agents work**.
+
 ## Workspaces and tabs
 
 Everything herdr has, Alma has too:

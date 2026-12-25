@@ -12,11 +12,11 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"net/http"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -126,7 +126,7 @@ func leadInfoIdle(st *leadStoreG155, i int) (*jsonx.Object, bool) {
 }
 
 // leadHostIDRE is core.ts HOST_ID.
-var leadHostIDRE = regexp.MustCompile(`^[a-f0-9]{16}$`)
+var leadHostIDRE = lazyre.New(`^[a-f0-9]{16}$`)
 
 // parseLeadRefIdle is core.ts parseRef: the kind ("alma", "herdr") of a
 // ref it takes, "" for one it refuses.

@@ -1,8 +1,9 @@
 package turns
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // The local rules' answers for a command (quickLocalAnalysis).
@@ -16,7 +17,7 @@ const (
 const bashQuotedGT = 0x01
 
 var (
-	bashHeredocRe = regexp.MustCompile(`^<<(-?)[ \t]*(?:'([A-Za-z0-9_.-]+)'|"([A-Za-z0-9_.-]+)"|([A-Za-z0-9_.-]+))`)
+	bashHeredocRe = lazyre.New(`^<<(-?)[ \t]*(?:'([A-Za-z0-9_.-]+)'|"([A-Za-z0-9_.-]+)"|([A-Za-z0-9_.-]+))`)
 	bashBareRe    = jsRe(`^[\s({!]+`)
 	bashAssignRe  = jsRe(`^(?:\w+=\S*\s+)+`)
 	bashCdRe      = jsRe(`^cd(\s|$)`)
@@ -140,7 +141,7 @@ func bashSplit(command string) (parts []string, ok bool) {
 	return parts, true
 }
 
-func bashAnyMatch(res []*regexp.Regexp, s string) bool {
+func bashAnyMatch(res []*lazyre.Regexp, s string) bool {
 	for _, re := range res {
 		if re.MatchString(s) {
 			return true

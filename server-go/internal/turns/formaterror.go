@@ -27,6 +27,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -275,14 +276,14 @@ func ci(w string) string {
 }
 
 var (
-	htmlStartRE  = regexp.MustCompile(`^[` + jsWS + `]*(<!` + ci("doctype") + `[` + jsWS + `]+` + ci("html") + `|<` + ci("html") + `[` + jsWS + `>])`)
-	htmlOpenRE   = regexp.MustCompile(`<` + ci("html") + `[` + jsWS + `>]`)
-	htmlCloseRE  = regexp.MustCompile(`</` + ci("html") + `>`)
-	htmlTitleRE  = regexp.MustCompile(`<` + ci("title") + `[^>]*>([^<]*)</` + ci("title") + `>`)
-	htmlScriptRE = regexp.MustCompile(`(?s)<` + ci("script") + `.*?</` + ci("script") + `>`)
-	htmlStyleRE  = regexp.MustCompile(`(?s)<` + ci("style") + `.*?</` + ci("style") + `>`)
-	htmlTagRE    = regexp.MustCompile(`<[^>]+>`)
-	jsSpacesRE   = regexp.MustCompile(`[` + jsWS + `]+`)
+	htmlStartRE  = lazyre.New(`^[` + jsWS + `]*(<!` + ci("doctype") + `[` + jsWS + `]+` + ci("html") + `|<` + ci("html") + `[` + jsWS + `>])`)
+	htmlOpenRE   = lazyre.New(`<` + ci("html") + `[` + jsWS + `>]`)
+	htmlCloseRE  = lazyre.New(`</` + ci("html") + `>`)
+	htmlTitleRE  = lazyre.New(`<` + ci("title") + `[^>]*>([^<]*)</` + ci("title") + `>`)
+	htmlScriptRE = lazyre.New(`(?s)<` + ci("script") + `.*?</` + ci("script") + `>`)
+	htmlStyleRE  = lazyre.New(`(?s)<` + ci("style") + `.*?</` + ci("style") + `>`)
+	htmlTagRE    = lazyre.New(`<[^>]+>`)
+	jsSpacesRE   = lazyre.New(`[` + jsWS + `]+`)
 )
 
 // condenseErrorResponseBody is generation-error.ts's.

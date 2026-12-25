@@ -12,12 +12,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
 	"syscall"
 
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodepath"
 )
 
@@ -79,10 +79,10 @@ func joinName(dir, name string) (string, bool) {
 	return filepath.Join(dir, name), true
 }
 
-var driveRoot = regexp.MustCompile(`^[A-Za-z]:\\$`)
+var driveRoot = lazyre.New(`^[A-Za-z]:\\$`)
 
 // wslRoot is a WSL distro's top, \\wsl.localhost\Ubuntu\ (or \\wsl$\…).
-var wslRoot = regexp.MustCompile(`(?i)^\\\\wsl(?:\.localhost|\$)\\([^\\]+)\\?$`)
+var wslRoot = lazyre.New(`(?i)^\\\\wsl(?:\.localhost|\$)\\([^\\]+)\\?$`)
 
 // wslName is how This PC names a distro's top: Ubuntu (WSL).
 func wslName(root string) string {

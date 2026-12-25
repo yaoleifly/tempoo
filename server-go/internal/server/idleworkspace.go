@@ -5,11 +5,11 @@ import (
 	"database/sql"
 	"log"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/workspaces"
@@ -28,7 +28,7 @@ func idleProvisionEnabled() bool { return os.Getenv("ALMA_NODE_SESSION_WORKSPACE
 // ALMA_NODE_SESSION_FALLBACK=1 leaves such a send to Node.
 func sessionFallbackInGo() bool { return os.Getenv("ALMA_NODE_SESSION_FALLBACK") != "1" }
 
-var idleEscapedSurrogate = regexp.MustCompile(`\\u[dD][89a-fA-F]`)
+var idleEscapedSurrogate = lazyre.New(`\\u[dD][89a-fA-F]`)
 
 // idleMessageText is extractTextFromUIMessage on the send's userMessage
 // (prepareTurn's hint when the thread has no title yet): its text parts,

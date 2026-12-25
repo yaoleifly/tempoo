@@ -15,13 +15,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"syscall"
 
 	_ "image/gif"
 	_ "image/png"
 
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	_ "golang.org/x/image/bmp"
 	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/tiff"
@@ -106,7 +106,7 @@ func (s *Service) StageAttachment(rawName string, data []byte, mime string) (*js
 	return meta, nil
 }
 
-var stagedID = regexp.MustCompile(`^a_[0-9a-z]+$`)
+var stagedID = lazyre.New(`^a_[0-9a-z]+$`)
 
 // staged is the uploads ids, every one found (or a 400) before anything
 // moves; leaving is the files the same edit removes.

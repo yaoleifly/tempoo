@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/authbase"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // G21b: the Discord bot Go owns. With the bot in Go, Node makes no
@@ -100,7 +100,7 @@ type Owned struct {
 	seen      *seenSet
 }
 
-var reBotPrefix = regexp.MustCompile(`(?i)^(Bot|Bearer)\s*`)
+var reBotPrefix = lazyre.New(`(?i)^(Bot|Bearer)\s*`)
 
 // NewOwned makes the client for token (login has not happened).
 func (rt *Runtime) NewOwned(token string, hooks OwnHooks) *Owned {

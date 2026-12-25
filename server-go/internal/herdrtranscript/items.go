@@ -128,6 +128,10 @@ func (t *Tool) Input() *jsonx.Object { o, _ := t.vals["input"].(*jsonx.Object); 
 // Summary is `tool.summary` when it is a string.
 func (t *Tool) Summary() string { s, _ := t.vals["summary"].(string); return s }
 
+// Result is `tool.result` when it is a string: what the call answered,
+// clipped by the parsers.
+func (t *Tool) Result() string { s, _ := t.vals["result"].(string); return s }
+
 // IsError is whether the call's result says it failed.
 func (t *Tool) IsError() bool {
 	switch v := t.vals["is_error"].(type) {

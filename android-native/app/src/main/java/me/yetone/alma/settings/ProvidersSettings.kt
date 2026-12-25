@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import me.yetone.alma.agents.AdvancedSection
 import me.yetone.alma.app.AppModel
+import me.yetone.alma.chat.shortModelName
 import me.yetone.alma.design.*
 import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.support.ErrorText
@@ -65,12 +66,15 @@ internal data class ProviderConfig(
             for (m in available) {
                 val id = m["id"]?.string ?: continue
                 if (!seen.add(id)) continue
-                val name = m["name"]?.string.orEmpty()
-                rows += ProviderModelRow(id, name.takeIf { it.isNotEmpty() && it != id }, m["isManual"]?.bool == true)
+                rows += ProviderModelRow(id, rowName(m["name"]?.string, id), m["isManual"]?.bool == true)
             }
-            for (id in models) if (seen.add(id)) rows += ProviderModelRow(id, null, false)
+            for (id in models) if (seen.add(id)) rows += ProviderModelRow(id, rowName(null, id), false)
             return rows
         }
+
+    /** The name above the id in a row; null when it would only repeat the id. */
+    private fun rowName(name: String?, id: String): String? =
+        shortModelName(name.orEmpty().ifEmpty { id }).takeIf { it != id }
 
     companion object {
         fun from(j: JsonValue): ProviderConfig? {
