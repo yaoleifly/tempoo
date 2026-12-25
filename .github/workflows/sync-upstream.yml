@@ -88,7 +88,7 @@ jobs:
             git commit -m "chore: bump .upstream-ref to ${TARGET_TAG}"
             echo "conflict=false" >> "$GITHUB_OUTPUT"
           else
-            CONFLICTS="$(git diff --name-only --diff-filter=U | paste -sd ', ' -)"
+            CONFLICTS="$(git diff --name-only --diff-filter=U | paste -sd ',' - | sed 's/,/, /g')"
             echo "conflict=true" >> "$GITHUB_OUTPUT"
             echo "conflicts=$CONFLICTS" >> "$GITHUB_OUTPUT"
             git add -u || true
@@ -100,7 +100,7 @@ jobs:
           OVERLAP=""
           if [[ -n "$DECLARED" ]]; then
             # shellcheck disable=SC2086
-            OVERLAP="$(git diff --name-only "${CURRENT_TAG}..${TARGET_TAG}" -- $DECLARED 2>/dev/null | paste -sd ', ' - || true)"
+            OVERLAP="$(git diff --name-only "${CURRENT_TAG}..${TARGET_TAG}" -- $DECLARED 2>/dev/null | paste -sd ',' - | sed 's/,/, /g' || true)"
           fi
           echo "overlap=${OVERLAP:-none}" >> "$GITHUB_OUTPUT"
 
@@ -126,7 +126,7 @@ jobs:
         if: steps.meta.outputs.up_to_date == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ steps.meta.outputs.branch }}
+          BRANCH: ${{ steps.merge.outputs.branch }}
           CURRENT_TAG: ${{ steps.meta.outputs.current_tag }}
           TARGET_TAG: ${{ steps.meta.outputs.target_tag }}
           CONFLICT: ${{ steps.merge.outputs.conflict }}
