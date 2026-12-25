@@ -157,9 +157,9 @@ jobs:
             "- **Compare**: https://github.com/yetone/alma/compare/${CURRENT_TAG}...${TARGET_TAG}" \
             "- **Releases**: https://github.com/yetone/alma-releases/releases/tag/${TARGET_TAG}")"
 
-          if gh pr view "$BRANCH" >/dev/null 2>&1; then
-            gh pr edit "$BRANCH" --title "$TITLE" --body "$BODY"
+          if gh pr view "$BRANCH" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh pr edit "$BRANCH" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$BODY"
           else
             # shellcheck disable=SC2086
-            gh pr create $DRAFT_FLAG --base main --head "$BRANCH" --title "$TITLE" --body "$BODY"
+            gh pr create $DRAFT_FLAG --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" --title "$TITLE" --body "$BODY"
           fi
