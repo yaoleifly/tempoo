@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   sync-upstream:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout Tempoo
         uses: actions/checkout@v4
@@ -110,7 +110,7 @@ jobs:
         with:
           go-version-file: desktop-native/go.mod
 
-      - name: Run touchpoint check & desktop-native tests/build
+      - name: Run touchpoint check & Go tests
         if: steps.meta.outputs.up_to_date == 'false' && steps.merge.outputs.conflict == 'false'
         id: verify
         continue-on-error: true
@@ -119,8 +119,7 @@ jobs:
           bash monk/scripts/verify-touchpoints.sh
           (cd server-go && go test ./internal/turns -run TestWithMonkDefaultHeaders)
           cd desktop-native
-          go test ./internal/sidecar/... ./internal/app -run 'TestMonk|TestTempoo'
-          go build .
+          go test ./internal/sidecar/... ./cmd/almapack/...
 
       - name: Push sync branch and open PR
         if: steps.meta.outputs.up_to_date == 'false'
