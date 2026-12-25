@@ -1,0 +1,12 @@
+{
+  "name": "Tempoo",
+  "slug": "tempoo",
+  "identifier": "party.monk.tempoo",
+  "urlScheme": "tempoo",
+  "dataDirName": "Tempoo",
+  "defaultPort": 23101,
+  "cliName": "tempoo",
+  "monkBaseURL": "https://monk.party/v1",
+  "monkAccountURL": "https://monk.party/me/",
+  "updateFeedURL": "https://github.com/yaoleifly/tempoo/releases/latest/download/"
+}

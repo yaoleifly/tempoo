@@ -1,0 +1,4 @@
+TAG=v0.4.3051
+COMMIT=082bb6f298b87f95d4a7903cd0b3964fef4761b8
+SOURCE_REPO=https://github.com/yetone/alma.git
+RELEASES_REPO=https://github.com/yetone/alma-releases.git

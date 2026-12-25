@@ -1,0 +1,164 @@
+name: Weekly Upstream Sync (yetone/alma)
+
+on:
+  schedule:
+    # Mondays 01:00 UTC (09:00 Asia/Shanghai)
+    - cron: '0 1 * * 1'
+  workflow_dispatch:
+    inputs:
+      target_tag:
+        description: 'Optional upstream release tag to sync (e.g. v0.4.3052). Defaults to latest published in alma-releases.'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync-upstream:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout Tempoo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup remotes & resolve latest published upstream tag
+        id: meta
+        env:
+          INPUT_TAG: ${{ github.event.inputs.target_tag }}
+        run: |
+          set -euo pipefail
+          source .upstream-ref
+          echo "current_tag=$TAG" >> "$GITHUB_OUTPUT"
+
+          git remote get-url upstream >/dev/null 2>&1 || git remote add upstream "$SOURCE_REPO"
+
+          if [[ -n "${INPUT_TAG:-}" ]]; then
+            TARGET="$INPUT_TAG"
+          else
+            # Use alma-releases (published builds) + semver sort (-V) to avoid
+            # lexicographical traps (e.g. v0.4.999) and skipped failed tags.
+            TARGET="$(git ls-remote --tags --refs "$RELEASES_REPO" \
+              | awk '{print $2}' \
+              | sed 's|refs/tags/||' \
+              | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+              | sort -V \
+              | tail -n 1)"
+          fi
+
+          if [[ -z "$TARGET" ]]; then
+            echo "ERROR: could not resolve target upstream tag" >&2
+            exit 1
+          fi
+
+          echo "target_tag=$TARGET" >> "$GITHUB_OUTPUT"
+          if [[ "$TARGET" == "$TAG" ]]; then
+            echo "up_to_date=true" >> "$GITHUB_OUTPUT"
+            echo "Already synced to $TAG"
+          else
+            echo "up_to_date=false" >> "$GITHUB_OUTPUT"
+            echo "New upstream tag detected: $TAG -> $TARGET"
+          fi
+
+      - name: Fetch target tag & attempt merge
+        if: steps.meta.outputs.up_to_date == 'false'
+        id: merge
+        env:
+          TARGET_TAG: ${{ steps.meta.outputs.target_tag }}
+          CURRENT_TAG: ${{ steps.meta.outputs.current_tag }}
+        run: |
+          set -euo pipefail
+          BRANCH="sync/upstream-${TARGET_TAG}"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+
+          git fetch upstream "refs/tags/${TARGET_TAG}:refs/tags/${TARGET_TAG}"
+          git fetch upstream "refs/tags/${CURRENT_TAG}:refs/tags/${CURRENT_TAG}" || true
+          git config user.name "tempoo-sync-bot"
+          git config user.email "tempoo-sync-bot@users.noreply.github.com"
+
+          git checkout -B "$BRANCH" main
+          if git merge --no-edit "$TARGET_TAG"; then
+            TARGET_SHA="$(git rev-parse "${TARGET_TAG}^{commit}")"
+            printf 'TAG=%s\nCOMMIT=%s\nSOURCE_REPO=%s\nRELEASES_REPO=%s\n' \
+              "$TARGET_TAG" "$TARGET_SHA" "$SOURCE_REPO" "$RELEASES_REPO" > .upstream-ref
+            git add .upstream-ref
+            git commit -m "chore: bump .upstream-ref to ${TARGET_TAG}"
+            echo "conflict=false" >> "$GITHUB_OUTPUT"
+          else
+            CONFLICTS="$(git diff --name-only --diff-filter=U | paste -sd ', ' -)"
+            echo "conflict=true" >> "$GITHUB_OUTPUT"
+            echo "conflicts=$CONFLICTS" >> "$GITHUB_OUTPUT"
+            git add -u || true
+            git commit --no-verify -m "chore: WIP merge ${TARGET_TAG} (conflicts require resolution)" || true
+          fi
+
+          # Record upstream commits that touched our declared touchpoint files
+          DECLARED="$(awk -F'`' '/^\| `[^`]+` \|/ { print $2 }' UPSTREAM_TOUCHPOINTS.md)"
+          OVERLAP=""
+          if [[ -n "$DECLARED" ]]; then
+            # shellcheck disable=SC2086
+            OVERLAP="$(git diff --name-only "${CURRENT_TAG}..${TARGET_TAG}" -- $DECLARED 2>/dev/null | paste -sd ', ' - || true)"
+          fi
+          echo "overlap=${OVERLAP:-none}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Go
+        if: steps.meta.outputs.up_to_date == 'false' && steps.merge.outputs.conflict == 'false'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop-native/go.mod
+
+      - name: Run touchpoint check & desktop-native tests/build
+        if: steps.meta.outputs.up_to_date == 'false' && steps.merge.outputs.conflict == 'false'
+        id: verify
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          bash monk/scripts/verify-touchpoints.sh
+          cd desktop-native
+          go test ./internal/sidecar/... ./internal/app -run 'TestMonk|TestTempoo'
+          go build .
+
+      - name: Push sync branch and open PR
+        if: steps.meta.outputs.up_to_date == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.meta.outputs.branch }}
+          CURRENT_TAG: ${{ steps.meta.outputs.current_tag }}
+          TARGET_TAG: ${{ steps.meta.outputs.target_tag }}
+          CONFLICT: ${{ steps.merge.outputs.conflict }}
+          CONFLICTS: ${{ steps.merge.outputs.conflicts }}
+          OVERLAP: ${{ steps.merge.outputs.overlap }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+        run: |
+          set -euo pipefail
+          git push --force-with-lease origin "$BRANCH"
+
+          DRAFT_FLAG=""
+          TITLE="sync: merge upstream ${TARGET_TAG}"
+          STATUS="clean merge, checks passed"
+          if [[ "$CONFLICT" == "true" ]]; then
+            DRAFT_FLAG="--draft"
+            TITLE="sync: merge upstream ${TARGET_TAG} (conflicts)"
+            STATUS="CONFLICTS in: ${CONFLICTS}"
+          elif [[ "$VERIFY_OUTCOME" != "success" ]]; then
+            DRAFT_FLAG="--draft"
+            TITLE="sync: merge upstream ${TARGET_TAG} (checks failed)"
+            STATUS="clean merge, verification failed (${VERIFY_OUTCOME})"
+          fi
+
+          BODY="$(printf '%s\n' \
+            "Automated weekly sync from \`yetone/alma\` \`${CURRENT_TAG}\` → \`${TARGET_TAG}\`." \
+            "" \
+            "- **Status**: ${STATUS}" \
+            "- **Touchpoints changed upstream**: ${OVERLAP}" \
+            "- **Compare**: https://github.com/yetone/alma/compare/${CURRENT_TAG}...${TARGET_TAG}" \
+            "- **Releases**: https://github.com/yetone/alma-releases/releases/tag/${TARGET_TAG}")"
+
+          if gh pr view "$BRANCH" >/dev/null 2>&1; then
+            gh pr edit "$BRANCH" --title "$TITLE" --body "$BODY"
+          else
+            # shellcheck disable=SC2086
+            gh pr create $DRAFT_FLAG --base main --head "$BRANCH" --title "$TITLE" --body "$BODY"
+          fi
