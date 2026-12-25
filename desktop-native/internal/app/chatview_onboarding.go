@@ -43,11 +43,11 @@ const (
 )
 
 const (
-	cvOnbVideoURL = "https://assets.alma.now/videos/2842fbceda5c00dcc84c4c956649cbeb.mp4"
-	cvOnbAudioURL = "https://assets.alma.now/audios/My%20Favorite%20Things%20-%20Sleeping%20at%20Last%20(1).flac"
-	cvBrandTitle  = "Alma"
-	cvBrandSub    = "Your AI, beautifully unified."
-	cvLaunchedKey = "alma.hasLaunchedBefore"
+	cvOnbVideoURL = ""
+	cvOnbAudioURL = ""
+	cvBrandTitle  = "Tempoo"
+	cvBrandSub    = "Your AI, fast and unified."
+	cvLaunchedKey = "tempoo.hasLaunchedBefore"
 )
 
 // cvOnboardingAuto is whether the first-launch gate may show the
@@ -278,7 +278,7 @@ func cvMediaFile(url string) (string, error) {
 // and the music (looping at volume 0.8, playing unless muted).
 func (a *App) cvOnbLoadMedia() {
 	o := &a.cvApp().onb
-	if o.mediaLoad {
+	if o.mediaLoad || (cvOnbVideoURL == "" && cvOnbAudioURL == "") {
 		return
 	}
 	o.mediaLoad = true

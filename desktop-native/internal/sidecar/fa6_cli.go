@@ -67,7 +67,7 @@ func fa6CLIWrapper(bundle, home, localAppData, goos, appImage string) (path, con
 		return filepath.Join(localAppData, "Alma", "bin", "alma.cmd"), "@echo off\r\n\"" + bun + "\" \"" + cli + "\" %*\r\n", true
 	}
 	bun := filepath.Join(res, "bun", "bun")
-	return filepath.Join(home, ".local", "bin", "alma"), fa6PosixWrapper(bun, cli, appImage), true
+	return filepath.Join(home, ".local", "bin", "tempoo"), fa6PosixWrapper(bun, cli, appImage), true
 }
 
 // fa6PosixWrapper is cli-wrapper.ts posixCliWrapperContent: an AppImage

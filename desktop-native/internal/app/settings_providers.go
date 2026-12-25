@@ -202,6 +202,7 @@ const (
 
 // provPredefined is PREDEFINED_PROVIDERS, in order.
 var provPredefined = []provDef{
+	{id: "monk", name: "Monk", typ: "custom", descKey: "settings.providersUi.providerDescriptions.monk", baseURL: monkGatewayBaseURL, models: []string{"monk", "monk-coding", "monk-fast", "monk-free", "monk-opus", "monk-astra"}},
 	{id: "magpie", name: "Magpie", typ: "custom", descKey: "settings.providersUi.providerDescriptions.magpie", baseURL: magpieGatewayBaseURL},
 	{id: "openai", name: "OpenAI", typ: "openai", descKey: "settings.providersUi.providerDescriptions.openai", baseURL: "https://api.openai.com/v1", models: []string{"gpt-4o-mini", "gpt-4o", "gpt-4-turbo", "gpt-3.5-turbo"}},
 	{id: "anthropic", name: "Anthropic", typ: "anthropic", descKey: "settings.providersUi.providerDescriptions.anthropic", models: []string{"claude-3-5-sonnet-20241022", "claude-3-7-sonnet-20250219", "claude-3-5-haiku-20241022", "claude-3-7-sonnet-latest"}},
@@ -249,6 +250,7 @@ func provPredefByID(id string) *provDef {
 
 // provAPIKeyLinks is PROVIDER_API_KEY_LINKS.
 var provAPIKeyLinks = map[string][2]string{
+	"monk":                  {monkAccountURL, "Monk Console"},
 	"openai":                {"https://platform.openai.com/api-keys", "OpenAI API Keys"},
 	"anthropic":             {"https://console.anthropic.com/settings/keys", "Anthropic Console"},
 	"gemini":                {"https://aistudio.google.com/apikey", "Google AI Studio"},
@@ -767,6 +769,11 @@ var provTypeBrand = map[string]string{
 // plugin providers get their brand icon (or Blocks / Plug) and the "*".
 func provLogo(c *ui.Context, p *theme.Palette, ptype, icon string, size float32, color ui.Color) {
 	if ptype == "" {
+		return
+	}
+	if icon == provMonkIconID {
+		// Monk's built-in gateway emblem: no "*".
+		ui.Icon(c, provMonkIcon).Size(size, size).Shrink(0).TextColor(color)
 		return
 	}
 	if icon == provMagpieIconID {

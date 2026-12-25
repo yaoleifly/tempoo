@@ -82,7 +82,11 @@ func (a *App) provPredefCard(c *ui.Context, p *theme.Palette, st *provState, d *
 					provTitle(c, p, d.name)
 					provStatusBadge(c, p, prov != nil && prov.Enabled)
 				})
-				ui.Text(c, provT(d.descKey)).Margin(sgTextY, 0, 0, 0).FontSize(textSm).LineHeight(lhSm).TextColor(spGray600)
+				desc := provT(d.descKey)
+				if d.id == "monk" && (desc == "" || desc == d.descKey) {
+					desc = "Monk AI API (monk.party) — unified monthly groups and Monk Pro models."
+				}
+				ui.Text(c, desc).Margin(sgTextY, 0, 0, 0).FontSize(textSm).LineHeight(lhSm).TextColor(spGray600)
 				if d.id == "magpie" {
 					// the gateway is Magpie's: someone without it gets it from here
 					ui.Row(c.Key("get")).Margin(sgTextY, 0, 0, 0).Children(func() {
@@ -221,6 +225,10 @@ func provPredefBody(d *provDef, apiKey string) map[string]any {
 		}
 	}
 	body := map[string]any{"id": d.id, "name": d.name, "type": d.typ, "apiKey": key, "models": []string{}, "enabled": true}
+	if d.id == "monk" {
+		body["apiFormat"] = "openai-chat"
+		body["icon"] = provMonkIconID
+	}
 	if d.id == "magpie" {
 		body["apiFormat"] = "openai-chat"
 		body["icon"] = provMagpieIconID
@@ -431,6 +439,9 @@ func (a *App) provTypeFields(c *ui.Context, p *theme.Palette, st *provState, pro
 				provHintText(c, p, hint)
 			}
 		})
+	}
+	if d.id == "monk" {
+		baseField(provT("settings.providersUi.baseUrl"), monkGatewayBaseURL, "")
 	}
 	if d.id == "magpie" {
 		baseField(provT("settings.providersUi.baseUrl"), magpieGatewayBaseURL, "")

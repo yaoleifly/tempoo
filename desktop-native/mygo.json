@@ -1,11 +1,11 @@
 {
-  "name": "Alma",
-  "identifier": "com.yetone.alma.native",
+  "name": "Tempoo",
+  "identifier": "party.monk.tempoo",
   "version": "0.1.0",
   "out": "build",
   "macos": {
     "infoPlist": {
-      "NSMicrophoneUsageDescription": "Alma needs access to the microphone for speech-to-text transcription using Whisper.",
+      "NSMicrophoneUsageDescription": "Tempoo needs access to the microphone for speech-to-text transcription using Whisper.",
       "CFBundleDocumentTypes": [
         {
           "CFBundleTypeName": "Folder",

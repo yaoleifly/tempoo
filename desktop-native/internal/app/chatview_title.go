@@ -163,7 +163,7 @@ func (a *App) cvTitleCenter(c *ui.Context, p *theme.Palette) {
 			return
 		}
 		col.Children(func() {
-			h := ui.Text(c.Key("cv-home-h1"), i18n.T("app.name", "Alma")).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground)
+			h := ui.Text(c.Key("cv-home-h1"), "Tempoo").FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground)
 			ui.MarkBlock(h, false) // z6: an <h1>, a capture candidate even while faded out
 			v := h.AnimateWith(cvTitleKey{}, boolf(collapsed), cvTitleDur, twEaseOut)
 			if v < 1 {

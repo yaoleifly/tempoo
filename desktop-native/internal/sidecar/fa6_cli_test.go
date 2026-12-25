@@ -17,7 +17,7 @@ func TestFa6CLIWrapper(t *testing.T) {
 	bun := filepath.Join(bundle, "resources", "bun", "bun")
 
 	path, content, ok := fa6CLIWrapper(bundle, "/h", "", "linux", "")
-	if !ok || path != filepath.Join("/h", ".local", "bin", "alma") || content != "#!/bin/bash\nexec \""+fa6ShellQuote(bun)+"\" \""+fa6ShellQuote(cli)+"\" \"$@\"\n" {
+	if !ok || path != filepath.Join("/h", ".local", "bin", "tempoo") || content != "#!/bin/bash\nexec \""+fa6ShellQuote(bun)+"\" \""+fa6ShellQuote(cli)+"\" \"$@\"\n" {
 		t.Errorf("posix: %q %q", path, content)
 	}
 	// cli-wrapper.ts posixCliWrapperContent('/m/bun', '/m/cli', '/a/Al"ma.AppImage')

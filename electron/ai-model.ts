@@ -278,6 +278,22 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
             // (alma-releases#62) — force the configured value onto the wire.
             // The chat's id where Command Code (or a {{sessionId}} header) asks for one (Discord: cgyy).
             customHeadersObj = withSessionHeaders(customHeadersObj, provider.baseURL, options?.sessionId);
+            // Tempoo default headers for monk.party: keep agent prompts untouched
+            // and isolate usage/rate-limits per app unless the user overrides them.
+            if (provider.baseURL) {
+                try {
+                    const host = new URL(provider.baseURL).hostname.toLowerCase();
+                    if (host === 'monk.party' || host.endsWith('.monk.party')) {
+                        const next = { ...(customHeadersObj || {}) };
+                        const hasKey = (target: string) => Object.keys(next).some(k => k.toLowerCase() === target);
+                        if (!hasKey('x-monk-web-search')) next['X-Monk-Web-Search'] = 'off';
+                        if (!hasKey('x-monk-agent')) next['X-Monk-Agent'] = 'tempoo';
+                        customHeadersObj = next;
+                    }
+                } catch {
+                    // Invalid baseURL is handled downstream by the SDK.
+                }
+            }
             const customUserAgent = pickCustomUserAgent(customHeadersObj);
             // Per-model extra body fields (e.g. {"chat_template_kwargs": {"enable_thinking": false}})
             // merged into every JSON request body; the model-configured value wins.

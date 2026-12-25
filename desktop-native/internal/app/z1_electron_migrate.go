@@ -77,7 +77,7 @@ func Z1AppImageExitAfterInstall() bool {
 // Z1MigrateElectron imports the Electron app's window bounds and
 // localStorage. Call it before app.New and the first window.
 func Z1MigrateElectron() {
-	if os.Getenv("ALMA_NO_ELECTRON_IMPORT") == "1" {
+	if os.Getenv("TEMPOO_ALLOW_ELECTRON_IMPORT") != "1" || os.Getenv("ALMA_NO_ELECTRON_IMPORT") == "1" {
 		return
 	}
 	old, native := z1ElectronUserData(), z1NativeUserData()

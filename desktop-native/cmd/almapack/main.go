@@ -66,7 +66,7 @@ func run() error {
 	flag.StringVar(&p.node, "node", os.Getenv("ALMA_NODE"), "the Node binary to bundle (default $ALMA_NODE, else node on PATH); its ABI is the one the native modules are built for")
 	flag.StringVar(&p.version, "version", os.Getenv("ALMA_NATIVE_VERSION"), "app version (default: the repo's package.json)")
 	flag.StringVar(&p.channel, "channel", envOr("ALMA_UPDATE_CHANNEL", "latest"), "update channel: feeds are <channel>-mac.yml, <channel>.yml, <channel>-linux.yml")
-	flag.StringVar(&p.feedURL, "feed-url", envOr("ALMA_UPDATE_URL", "https://updates.alma.now/"), "base URL of feeds and artifacts")
+	flag.StringVar(&p.feedURL, "feed-url", envOr("ALMA_UPDATE_URL", "https://github.com/yaoleifly/tempoo/releases/latest/download/"), "base URL of feeds and artifacts")
 	flag.StringVar(&p.out, "out", "", "output directory (default <desktop-native>/build/package)")
 	flag.StringVar(&notesFile, "notes", "", "release notes (Markdown file) for the feed")
 	flag.BoolVar(&p.rebuildServer, "rebuild-server", false, "run `pnpm build:server` in the repo first (otherwise only when bin/server.mjs is missing)")

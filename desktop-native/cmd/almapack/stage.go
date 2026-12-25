@@ -564,14 +564,14 @@ func (p *packer) stage() error {
 	// mygo.json: desktop-native's, with what packaging adds.
 	ent := filepath.Join(p.wt, "packaging", "entitlements.mac.plist")
 	cfg := map[string]any{
-		"name":       "Alma",
-		"slug":       "alma",
-		"identifier": envOr("ALMA_NATIVE_IDENTIFIER", "com.yetone.alma"),
+		"name":       envOr("TEMPOO_APP_NAME", "Tempoo"),
+		"slug":       envOr("TEMPOO_APP_SLUG", "tempoo"),
+		"identifier": envOr("ALMA_NATIVE_IDENTIFIER", "party.monk.tempoo"),
 		"version":    p.version,
 		"main":       "github.com/yetone/alma/desktop-native",
 		"icon":       filepath.Join(p.wt, "resources", "icon.png"),
 		"out":        filepath.Join(p.out, "app"),
-		"urlSchemes": []string{"alma"},
+		"urlSchemes": []string{"tempoo"},
 		"macos": map[string]any{
 			"minimumSystemVersion": macMinimumSystemVersion, // m12_macos12.go
 			"entitlements":         ent,

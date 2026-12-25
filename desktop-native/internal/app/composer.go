@@ -605,7 +605,7 @@ const cmpToolbarLabelMin = 36 * 13
 // provider's (its brand's icon, or blocks, with the "*") dimmed as
 // ProviderLogo's fallback is, Magpie's and the built-in ones' full.
 func cmpChipLogoColor(p *theme.Palette, ptype, picon string) ui.Color {
-	if ptype == "custom" && picon != provMagpieIconID {
+	if ptype == "custom" && picon != provMagpieIconID && picon != provMonkIconID {
 		return p.Foreground.Alpha(0.4)
 	}
 	return p.Foreground

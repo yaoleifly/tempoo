@@ -21,6 +21,9 @@ const provMagpieIconID = "magpie"
 // whose base URL is Magpie's local gateway (an "openai" one added by hand
 // drew OpenAI's knot in the model picker).
 func provIconFor(id, icon, baseURL string) string {
+	if icon == "" && (id == "monk" || provAtMonkGateway(baseURL)) {
+		return provMonkIconID
+	}
 	if icon == "" && (id == "magpie" || provAtMagpieGateway(baseURL)) {
 		return provMagpieIconID
 	}

@@ -33,7 +33,7 @@ import (
 const frQsMaxModels = 6
 
 // frQsKeyProviders are the providers a pasted key can be for, as chips.
-var frQsKeyProviders = []string{"openai", "anthropic", "gemini", "deepseek", "openrouter"}
+var frQsKeyProviders = []string{"monk", "openai", "anthropic", "gemini", "deepseek", "openrouter"}
 
 type frQsState struct {
 	probed bool
@@ -186,7 +186,10 @@ func frQsLogo(c *ui.Context, p *theme.Palette, d *provDef, size float32) {
 		}
 	}
 	icon := ""
-	if d.id == "magpie" {
+	switch d.id {
+	case "monk":
+		icon = provMonkIconID
+	case "magpie":
 		icon = provMagpieIconID
 	}
 	provLogo(c, p, d.typ, icon, size, color)
@@ -293,6 +296,8 @@ const errNoModels = frQsErr("no models")
 func frQsGuess(key string) string {
 	k := strings.TrimSpace(key)
 	switch {
+	case strings.HasPrefix(k, "sk-monk-"):
+		return "monk"
 	case strings.HasPrefix(k, "sk-ant-"):
 		return "anthropic"
 	case strings.HasPrefix(k, "sk-or-"):
@@ -316,6 +321,7 @@ func frQsGuess(key string) string {
 // contains is its rank, and within a rank the later version (the
 // larger id) comes first.
 var frQsPrefer = map[string][]string{
+	"monk":            {"monk", "monk-coding", "monk-fast", "monk-opus", "monk-astra", "monk-free"},
 	"anthropic":       {"sonnet", "opus", "haiku"},
 	"claude-code-acp": {"sonnet", "opus", "haiku", "default"},
 	"openai":          {"gpt-5", "gpt-4.1", "gpt-4o", "o4", "o3"},
@@ -357,6 +363,13 @@ func frQsPickModels(provider string, ids []string) []string {
 		}
 		rank := len(prefer)
 		for j, pat := range prefer {
+			if provider == "monk" {
+				if low == pat {
+					rank = j
+					break
+				}
+				continue
+			}
 			if strings.Contains(low, pat) {
 				rank = j
 				break
