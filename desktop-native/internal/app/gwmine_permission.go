@@ -97,7 +97,7 @@ func gwmPermOpen(key string) {
 	s.key, s.granted, s.opened, s.closeSchedule = key, false, time.Now(), false
 	var w *mygo.Window
 	w = mygo.NewWindow(mygo.WindowOptions{
-		Title: "Alma", X: 100, Y: 100, Width: gwmPermW, Height: gwmPermH,
+		Title: "Tempoo", X: 100, Y: 100, Width: gwmPermW, Height: gwmPermH,
 		Frameless: true, Transparent: true, Hidden: true, AlwaysOnTop: true, SkipTaskbar: true,
 		DisableResize: true, DisableMove: true, DisableMinimize: true, DisableMaximize: true, DisableFullScreen: true,
 		Panel:   true, // focusable:false / type:'panel'
@@ -288,7 +288,7 @@ func gwmPermTileShell(c *ui.Context, pal gwmPermPalette) ui.Element {
 // gwmPermTile is AppTile: the Alma icon, "Alma", then a check or trailing.
 func gwmPermTile(c *ui.Context, pal gwmPermPalette, granted bool, trailing func()) {
 	ui.Image(c, theme.AlmaIcon()).Size(22.75, 22.75).Shrink(0)
-	ui.Text(c, "Alma").FontSize(13).FontWeight(600).TextColor(pal.text).NoWrap()
+	ui.Text(c, "Tempoo").FontSize(13).FontWeight(600).TextColor(pal.text).NoWrap()
 	if granted {
 		ui.Icon(c, gwmiSCheck).Size(13, 13).TextColor(pal.green)
 	} else if trailing != nil {

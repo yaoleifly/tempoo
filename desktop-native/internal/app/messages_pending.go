@@ -478,7 +478,7 @@ func (a *App) msgApprovalCard(c *ui.Context, p *theme.Palette, r *api.ApprovalRe
 					})
 					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-							ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() { msgWho(c, p, "Alma") })
+							ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() { msgWho(c, p, "Tempoo") })
 							msgAgoTick(c, seen)
 							ui.Text(c, msgAgo(time.Since(seen))).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(.8)).Shrink(0)
 						})
@@ -944,7 +944,7 @@ func (a *App) msgQuestionCard(c *ui.Context, p *theme.Palette, q *api.QuestionRe
 			ui.Column(c).Size(22, 22).Shrink(0).Radius(6).Background(p.Muted).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 				ui.Icon(c, msgIcMessageSquareQuote).Size(12, 12).TextColor(p.Foreground.Alpha(.7))
 			})
-			spans := []ui.Span{{Text: "Alma", Weight: 500, Color: p.Foreground.Alpha(.85)}}
+			spans := []ui.Span{{Text: "Tempoo", Weight: 500, Color: p.Foreground.Alpha(.85)}}
 			if h := strings.TrimSpace(cur.Header); h != "" && h != msgQTitle(cur) {
 				spans = append(spans, ui.Span{Text: "  ·  " + h, Color: p.MutedForeground})
 			}
@@ -1199,7 +1199,7 @@ func (a *App) msgQOther(c *ui.Context, p *theme.Palette, q *api.QuestionRequest,
 					return k.Key == ui.KeyEnter && k.Mods == 0 && !k.Composing() && a.msgQCustomEnter(rid, i, k.Text())
 				})
 		}
-		ph := i18n.T("askUserQuestion.otherPlaceholder", "Other… tell {{who}} what to do", "who", "Alma")
+		ph := i18n.T("askUserQuestion.otherPlaceholder", "Other… tell {{who}} what to do", "who", "Tempoo")
 		in.Placeholder(ph).Label(ph).Grow(1).Shrink(1).MinWidth(0).
 			PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).FontSize(13).LineHeight(1.4)
 		if d.focus {

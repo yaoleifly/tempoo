@@ -25,7 +25,7 @@ import (
 const cvRem = 0.8125
 
 const (
-	cvXmasMusicURL    = "https://assets.alma.now/audios/Vienna%20Boys'%20Choir-Jingle%20Bells.m4a"
+	cvXmasMusicURL    = ""
 	cvXmasMusicVolume = 0.7
 	cvXmasEffectKey   = "christmas-effect-enabled"
 	cvXmasMutedKey    = "christmas-music-muted"
@@ -164,7 +164,7 @@ func (a *App) cvIsSnowing() bool {
 // pauses it otherwise.
 func (a *App) cvXmasMusic() {
 	x := a.cvXmas()
-	want := a.cvChristmasOnScreen() && !x.muted && cvOnbMedia()
+	want := a.cvChristmasOnScreen() && !x.muted && cvOnbMedia() && cvXmasMusicURL != ""
 	if want && x.music == nil && !x.musicLoad {
 		x.musicLoad = true
 		go func() {

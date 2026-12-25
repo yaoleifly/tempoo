@@ -147,7 +147,7 @@ func (a *App) ux31ThreadTitle(threadID string) string {
 			}
 		}
 	}
-	return "Alma"
+	return "Tempoo"
 }
 
 // ux31What is the held call as its row reads ("Run Clean the build

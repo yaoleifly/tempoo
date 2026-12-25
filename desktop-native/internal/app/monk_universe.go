@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -17,14 +16,6 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
-)
-
-//go:embed tempoo_icon.png
-var tempooIconPNG []byte
-
-var (
-	tempooHeroOnce sync.Once
-	tempooHeroBmp  ui.ImageSource
 )
 
 // Monk Universe URLs & palette accents extracted from https://monk.party/.
@@ -53,14 +44,8 @@ func monkAccent(p *theme.Palette) ui.Color {
 	return monkOrangeLight
 }
 
-// tempooHeroIcon returns the embedded 512x512 Tempoo icon for the home hero.
+// tempooHeroIcon returns the Tempoo portrait icon (backed by theme.AlmaIcon).
 func tempooHeroIcon() ui.ImageSource {
-	tempooHeroOnce.Do(func() {
-		tempooHeroBmp, _ = ui.DecodeImage(tempooIconPNG)
-	})
-	if tempooHeroBmp != nil {
-		return tempooHeroBmp
-	}
 	return theme.AlmaIcon()
 }
 

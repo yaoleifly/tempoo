@@ -3,7 +3,7 @@
 Tempoo is a thin MIT-licensed fork of [`yetone/alma`](https://github.com/yetone/alma) (macOS desktop focus).
 To keep weekly upstream syncs small and predictable, every **modified upstream file** must be listed here.
 
-## Modified upstream files (20 total)
+## Modified upstream files (33 total)
 
 ### Coexistence isolation (Tempoo vs official Alma)
 
@@ -20,7 +20,20 @@ To keep weekly upstream syncs small and predictable, every **modified upstream f
 | `desktop-native/internal/app/chatview_onboarding.go` | Brand title/subtitle (`Tempoo`), launch key (`tempoo.hasLaunchedBefore`), skip `assets.alma.now` intro media |
 | `desktop-native/internal/app/chatview_title.go` | Home title bar displays `Tempoo` |
 | `desktop-native/internal/app/mainpane.go` | Home hero icon (`tempooHeroIcon`), Monk Universe title/subtitle, and server startup label |
-| `desktop-native/internal/app/settings_about.go` | Tempoo MIT-fork About copy, Tempoo issue tracker URL, and Monk Universe ecosystem card |
+| `desktop-native/internal/app/settings_about.go` | Tempoo MIT-fork About copy, Tempoo issue tracker URL, Monk Universe card, remove Alma Discord card |
+| `desktop-native/internal/theme/assets.go` | Default `AlmaIcon()` returns embedded `tempoo-icon.png` across sidebar, dialogs, notifications, and hero |
+| `desktop-native/internal/i18n/i18n.go` | Apply whole-word `rebrandAlma` in `T()` so localized UI strings display `Tempoo` without editing `shared/locales/*.json` |
+| `desktop-native/main.go` | Main window title `Tempoo` |
+| `desktop-native/internal/app/nw_window.go` | Secondary window title `Tempoo` |
+| `desktop-native/internal/app/ux22_title.go` | Dynamic window title suffix `Tempoo` |
+| `desktop-native/internal/app/menus_tray.go` | Tray ID `tempoo` and tooltip `Tempoo` |
+| `desktop-native/internal/app/hds_toggle.go` | Sidebar Tempoo/Herdr segment label `Tempoo` |
+| `desktop-native/internal/app/messages_pending.go` | Approval/question prompt speaker label `Tempoo` |
+| `desktop-native/internal/app/gwmine_permission.go` | Permission panel title & app tile label `Tempoo` |
+| `desktop-native/internal/app/browser_guide.go` | Browser guide overlay title & badge `Tempoo` |
+| `desktop-native/internal/app/w3_retro.go` | Retro title band `Tempoo` |
+| `desktop-native/internal/app/ux31_approval_notify.go` | Fallback notification title `Tempoo` |
+| `desktop-native/internal/app/chatview_christmas.go` | Disable `assets.alma.now` remote Christmas music fetch |
 
 ### Monk default preset & `sk-monk-*` quick setup
 
@@ -50,7 +63,9 @@ To keep weekly upstream syncs small and predictable, every **modified upstream f
 - `desktop-native/internal/app/prov_monk_icon_test.go`
 - `desktop-native/internal/app/monk_universe.go`
 - `desktop-native/internal/app/monk_universe_test.go`
-- `desktop-native/internal/app/tempoo_icon.png`
+- `desktop-native/internal/i18n/rebrand.go`
+- `desktop-native/internal/i18n/rebrand_test.go`
+- `desktop-native/internal/theme/assets/tempoo-icon.png`
 - `desktop-native/internal/sidecar/tempoo_isolation_test.go`
 - `server-go/internal/turns/monk_headers.go`
 - `server-go/internal/turns/monk_headers_test.go`

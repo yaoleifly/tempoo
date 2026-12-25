@@ -22,6 +22,8 @@ var (
 	ioskeley []byte
 	//go:embed assets/IoskeleyMono-Bold.ttf
 	ioskeleyBold []byte
+	//go:embed assets/tempoo-icon.png
+	tempooIcon []byte
 	//go:embed assets/alma-icon.png
 	almaIcon []byte
 	// JetBrains Mono as Nerd Fonts patched it, the faces iOS and Android
@@ -94,7 +96,13 @@ func AlmaIcon() ui.ImageSource {
 			return img
 		}
 	}
-	iconOnce.Do(func() { iconBmp, _ = ui.DecodeImage(almaIcon) })
+	iconOnce.Do(func() {
+		if img, err := ui.DecodeImage(tempooIcon); err == nil && img != nil {
+			iconBmp = img
+			return
+		}
+		iconBmp, _ = ui.DecodeImage(almaIcon)
+	})
 	return iconBmp
 }
 

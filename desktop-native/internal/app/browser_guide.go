@@ -267,7 +267,7 @@ func (a *App) bgdPicture(c *ui.Context, p *theme.Palette, live bool) {
 				g.Opacity(.42 + .58*g.AnimateWith(bgdLiveKey{}, boolf(live), 280*time.Millisecond, hdcEaseOut))
 				g.Children(func() {
 					ui.Box(c.Key("name")).Padding(2, 6).Radius(5).Background(p.Foreground).Children(func() {
-						ui.Text(c, "Alma").FontSize(9.5).LineHeight(1.25).FontWeight(600).TextColor(p.Card).NoWrap()
+						ui.Text(c, "Tempoo").FontSize(9.5).LineHeight(1.25).FontWeight(600).TextColor(p.Card).NoWrap()
 					})
 					for i := range 2 {
 						ui.Column(c.Key("tab" + strconv.Itoa(i))).Width(46).Height(17).Justify(ui.SpaceBetween).Children(func() {
@@ -547,7 +547,7 @@ func (a *App) bgdPanelOpen() {
 		x, y = wa.X+(wa.Width-bgdPanelW)/2, wa.Y+wa.Height-bgdPanelH-56
 	}
 	w := bgdNewWindow(mygo.WindowOptions{
-		Title: "Alma", X: x, Y: y, Width: bgdPanelW, Height: bgdPanelH,
+		Title: "Tempoo", X: x, Y: y, Width: bgdPanelW, Height: bgdPanelH,
 		Hidden: true, Frameless: true, Transparent: true, BackgroundColor: "#00000000",
 		AlwaysOnTop: true, SkipTaskbar: true, Panel: true, DisableShadow: true,
 		DisableResize: true, DisableMinimize: true, DisableMaximize: true, DisableFullScreen: true,

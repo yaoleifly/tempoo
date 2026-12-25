@@ -125,7 +125,7 @@ func T(key string, fallback string, args ...any) string {
 		s = strings.ReplaceAll(s, "{{"+name+"}}", val)
 		s = strings.ReplaceAll(s, "{{ "+name+" }}", val)
 	}
-	return s
+	return rebrandAlma(s)
 }
 
 // Has reports whether key exists in English.
