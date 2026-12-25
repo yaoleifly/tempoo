@@ -70,6 +70,7 @@ jobs:
           CURRENT_TAG: ${{ steps.meta.outputs.current_tag }}
         run: |
           set -euo pipefail
+          source .upstream-ref
           BRANCH="sync/upstream-${TARGET_TAG}"
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
 
@@ -116,6 +117,7 @@ jobs:
         run: |
           set -euo pipefail
           bash monk/scripts/verify-touchpoints.sh
+          (cd server-go && go test ./internal/turns -run TestWithMonkDefaultHeaders)
           cd desktop-native
           go test ./internal/sidecar/... ./internal/app -run 'TestMonk|TestTempoo'
           go build .
