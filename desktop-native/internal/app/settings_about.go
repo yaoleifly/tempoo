@@ -22,7 +22,7 @@ import (
 func init() { settingsPages["about"] = (*App).settingsAbout }
 
 const (
-	aboutFeedbackURL = "https://github.com/yetone/alma-releases/issues/new"
+	aboutFeedbackURL = tempooIssuesURL
 	aboutDiscordURL  = "https://discord.gg/h5brCvjVDM"
 	aboutAuthorURL   = "https://x.com/yetone"
 )
@@ -122,7 +122,7 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 		// About.
 		aboutCard(c.Key("about"), p, func() {
 			aboutHeader(c, p, nil, T("settings.about.title", "About"), func() {
-				aboutAuthorLine(c, p, T("settings.about.description", "Alma is a polished desktop orchestrator for AI providers, crafted by <author>yetone</author>."))
+				aboutAuthorLine(c, p, tempooAboutDescription())
 			})
 			aboutSection(c, func() {
 				ui.Column(c).Gap(sgStackY).Children(func() {
@@ -178,6 +178,9 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 		if supported {
 			a.aboutUpdatePrefs(c, p)
 		}
+
+		// Monk Universe ecosystem links.
+		a.monkAboutEcosystemCard(c, p)
 
 		// Send Feedback.
 		aboutCard(c.Key("feedback"), p, func() {

@@ -61,12 +61,13 @@ func (a *App) frQuickSetup(c *ui.Context, p *theme.Palette) {
 		}
 	}
 	ui.Column(c).WidthPercent(100).MaxWidth(494).MinWidth(0).Margin(26, 0, 0, 0).Gap(9.75).Children(func() {
-		ui.Text(c, i18n.T("main.quickSetup.title", "Connect a model to start chatting")).
+		ui.Text(c, tempooQuickSetupTitle()).
 			FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).AlignSelf(ui.Center)
 		for _, id := range st.found {
 			a.frQsFoundRow(c, p, st, id)
 		}
 		a.frQsKeyRow(c, p, st)
+		a.monkQuickSetupLinks(c, p)
 		if st.err != "" {
 			ui.Text(c, st.err).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive)
 		}
@@ -119,7 +120,7 @@ func (a *App) frQsKeyRow(c *ui.Context, p *theme.Palette, st *frQsState) {
 		}
 	}
 	ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-		in := ux23Mask(provInput(c.Key("qs-key"), p, &st.key, i18n.T("main.quickSetup.keyPlaceholder", "Paste an API key")), st.show).Grow(1).MinWidth(0)
+		in := ux23Mask(provInput(c.Key("qs-key"), p, &st.key, tempooQuickSetupPlaceholder()), st.show).Grow(1).MinWidth(0)
 		if in.Changed() {
 			st.err = ""
 		}

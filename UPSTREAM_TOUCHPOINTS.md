@@ -3,7 +3,7 @@
 Tempoo is a thin MIT-licensed fork of [`yetone/alma`](https://github.com/yetone/alma) (macOS desktop focus).
 To keep weekly upstream syncs small and predictable, every **modified upstream file** must be listed here.
 
-## Modified upstream files (18 total)
+## Modified upstream files (20 total)
 
 ### Coexistence isolation (Tempoo vs official Alma)
 
@@ -19,6 +19,8 @@ To keep weekly upstream syncs small and predictable, every **modified upstream f
 | `desktop-native/internal/app/z1_electron_migrate.go` | Skip importing official Electron Alma state unless `TEMPOO_ALLOW_ELECTRON_IMPORT=1` |
 | `desktop-native/internal/app/chatview_onboarding.go` | Brand title/subtitle (`Tempoo`), launch key (`tempoo.hasLaunchedBefore`), skip `assets.alma.now` intro media |
 | `desktop-native/internal/app/chatview_title.go` | Home title bar displays `Tempoo` |
+| `desktop-native/internal/app/mainpane.go` | Home hero icon (`tempooHeroIcon`), Monk Universe title/subtitle, and server startup label |
+| `desktop-native/internal/app/settings_about.go` | Tempoo MIT-fork About copy, Tempoo issue tracker URL, and Monk Universe ecosystem card |
 
 ### Monk default preset & `sk-monk-*` quick setup
 
@@ -46,6 +48,9 @@ To keep weekly upstream syncs small and predictable, every **modified upstream f
 - `.github/workflows/sync-upstream.yml`
 - `desktop-native/internal/app/prov_monk_icon.go`
 - `desktop-native/internal/app/prov_monk_icon_test.go`
+- `desktop-native/internal/app/monk_universe.go`
+- `desktop-native/internal/app/monk_universe_test.go`
+- `desktop-native/internal/app/tempoo_icon.png`
 - `desktop-native/internal/sidecar/tempoo_isolation_test.go`
 - `server-go/internal/turns/monk_headers.go`
 - `server-go/internal/turns/monk_headers_test.go`

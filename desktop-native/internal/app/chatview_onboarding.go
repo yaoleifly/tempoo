@@ -46,7 +46,7 @@ const (
 	cvOnbVideoURL = ""
 	cvOnbAudioURL = ""
 	cvBrandTitle  = "Tempoo"
-	cvBrandSub    = "Your AI, fast and unified."
+	cvBrandSub    = "Monk 宇宙 · 天下武功，唯快不破"
 	cvLaunchedKey = "tempoo.hasLaunchedBefore"
 )
 

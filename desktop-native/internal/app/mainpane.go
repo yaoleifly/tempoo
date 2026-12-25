@@ -121,10 +121,10 @@ func (a *App) topBar(c *ui.Context, p *theme.Palette) {
 // home is the new-chat hero: avatar, serif heading, subtitle, composer.
 func (a *App) home(c *ui.Context, p *theme.Palette) {
 	a.w8HomeDrop(ui.Column(c)).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Padding(w3Num(0.9, 0.9+fa7RetroGap), 26, 9.1, 26).Children(func() { // fa7: +8 under the 31px retro band; m3: hero centre at Electron's (heading y 388.7)
-		a.mpHeroFade(c, ui.Image(c, theme.AlmaIcon()).Size(78, 78).Label("Alma")) // mp_messages.go: hero-fade
-		a.mpHeroFade(c, ui.Text(c, i18n.T("main.heroTitle", "Where shall we begin?")).Font(theme.FontSerif).FontSize(29.25).FontWeight(600).
+		a.mpHeroFade(c, ui.Image(c, tempooHeroIcon()).Size(78, 78).Label("Tempoo")) // mp_messages.go: hero-fade
+		a.mpHeroFade(c, ui.Text(c, tempooHeroTitle()).Font(theme.FontSerif).FontSize(29.25).FontWeight(600).
 			LineHeight(32.5/29.25).LetterSpacing(-0.73).TextColor(p.Foreground).Margin(19.5, 0, 0, 0))
-		a.mpHeroFade(c, ui.Text(c, i18n.T("main.heroSubtitle", "An idea, a half-thought, a paste — Alma takes it from there.")).
+		a.mpHeroFade(c, ui.Text(c, tempooHeroSubtitle()).
 			FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(9.7, 0, 0, 0))
 		// Main.tsx's w-full inside max-w-2xl px-8: as wide as 494 where
 		// there is room, narrower with the window. A fixed Width(494) kept
@@ -137,7 +137,7 @@ func (a *App) home(c *ui.Context, p *theme.Palette) {
 		if a.client == nil {
 			ui.Row(c).Gap(6.5).Margin(13, 0, 0, 0).AlignItems(ui.Center).Children(func() {
 				ui.Spinner(c).FontSize(textSm).LineHeight(lhSm)
-				ui.Text(c, i18n.T("chat.serverStarting", "Starting the Alma server…")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+				ui.Text(c, tempooServerStartingText()).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 			})
 		}
 	})
