@@ -1,0 +1,64 @@
+package app
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+)
+
+func TestMonkPillSummary(t *testing.T) {
+	// Healthy with Pro wallet -> wallet short label + accent icon, no alert dot.
+	lbl, alert, acc := monkPillSummary(
+		&monkStatusResp{Overall: "ok"},
+		&monkMeSummary{HasWallet: true, WalletShort: "¥42.5", HasDaysLeft: true, DaysLeft: 20},
+		"monk",
+	)
+	if lbl != "¥42.5" || alert != "" || !acc {
+		t.Fatalf("wallet case: got (%q, %q, %v)", lbl, alert, acc)
+	}
+
+	// Expiring soon (<=5 days) takes precedence over wallet.
+	lbl, alert, _ = monkPillSummary(
+		&monkStatusResp{Overall: "ok"},
+		&monkMeSummary{HasWallet: true, WalletShort: "¥42.5", HasDaysLeft: true, DaysLeft: 3},
+		"monk",
+	)
+	if alert != "degraded" || (!strings.Contains(lbl, "3")) {
+		t.Fatalf("expiring case: got (%q, %q)", lbl, alert)
+	}
+
+	// Healthy without wallet -> quiet icon-only.
+	lbl, alert, acc = monkPillSummary(&monkStatusResp{Overall: "ok"}, &monkMeSummary{HasDaysLeft: true, DaysLeft: 25}, "monk-coding")
+	if lbl != "" || alert != "" || acc {
+		t.Fatalf("quiet idle case: got (%q, %q, %v)", lbl, alert, acc)
+	}
+
+	// Active Pro model without wallet info still tints emblem.
+	_, _, acc = monkPillSummary(&monkStatusResp{Overall: "ok"}, nil, "monk-opus")
+	if !acc {
+		t.Fatal("expected accent icon when active model is monk-opus")
+	}
+
+	// Degraded overall with no wallet shows anomaly label.
+	lbl, alert, _ = monkPillSummary(&monkStatusResp{Overall: "degraded"}, nil, "monk")
+	if lbl != "Monk" || alert != "degraded" {
+		t.Fatalf("degraded case: got (%q, %q)", lbl, alert)
+	}
+}
+
+func TestMonkConfiguredProviderID(t *testing.T) {
+	a := New()
+	if got := a.monkConfiguredProviderID(); got != "" {
+		t.Fatalf("empty app should report no Monk provider, got %q", got)
+	}
+	a.cmp.models = []api.CmpModel{{ProviderID: "openai", ID: "gpt-4o"}}
+	if got := a.monkConfiguredProviderID(); got != "" {
+		t.Fatalf("non-Monk app should report no Monk provider, got %q", got)
+	}
+	icon := provMonkIconID
+	a.cmp.models = append(a.cmp.models, api.CmpModel{ProviderID: "monk", ProviderIcon: &icon, ID: "monk-coding"})
+	if got := a.monkConfiguredProviderID(); got != "monk" {
+		t.Fatalf("expected monk provider ID, got %q", got)
+	}
+}

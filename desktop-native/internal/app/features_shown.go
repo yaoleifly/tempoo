@@ -125,7 +125,10 @@ func featHiddenIn(v any, id string) bool {
 // window shows is the choice of who sits at it.
 func (a *App) featHidden() any {
 	g, _ := a.rcRoot().localTree()["general"].(map[string]any)
-	return g["hiddenFeatures"]
+	if v, ok := g["hiddenFeatures"]; ok && v != nil {
+		return v
+	}
+	return tempooDefaultHiddenFeatures
 }
 
 // featOn reports whether the feature id is shown.

@@ -505,12 +505,20 @@ func (a *App) a1GenErrorBanner(c *ui.Context, p *theme.Palette, ts *threadState)
 	if ts.lastError == "" {
 		return
 	}
+	mh := a.monkErrFor(ts)
 	ui.Row(c.Key("a1-gen-error")).Margin(0, 0, 13, 0).Padding(6.5, 9.75).Gap(6.5).Radius(8.125).
 		AlignItems(ui.Start).Background(p.Destructive.Alpha(0.1)).Border(1, p.Destructive.Alpha(0.4)).Children(func() {
 		ui.Icon(c, a1iTriangleAlert).Size(13, 13).Shrink(0).Margin(1.6, 0, 0, 0).TextColor(p.Destructive)
 		ui.Column(c).Grow(1).Shrink(1).Children(func() {
-			ui.Text(c, a.ux33Title(ts)).FontSize(textSm).LineHeight(lhSm).
+			title := a.ux33Title(ts)
+			if mh != nil && mh.Title != "" {
+				title = mh.Title
+			}
+			ui.Text(c, title).FontSize(textSm).LineHeight(lhSm).
 				FontWeight(500).TextColor(p.Destructive)
+			if mh != nil && mh.Hint != "" {
+				ui.Text(c, mh.Hint).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground.Alpha(.85))
+			}
 			if line := a.ux33Line(ts); line != "" { // ux33_usage_limit.go
 				if ss := api.ThreadScheduledSend(a.threadByID(ts.id)); ss != nil && ss.Time().After(c.Now()) {
 					c.After(snoozeNextTick(ss.Time(), c.Now()))
@@ -575,7 +583,8 @@ func (a *App) a1GenErrorBanner(c *ui.Context, p *theme.Palette, ts *threadState)
 				a.retryFailedTurn(ts)
 			}
 		}
-		if prov := ts.lastErrKey; prov != "" {
+		a.monkErrActions(c, p, ts, mh)
+		if prov := ts.lastErrKey; prov != "" && (mh == nil || !mh.OpenMonkSettings) {
 			if a.a1ErrAction(c, p, "check-key", i18n.T("chat.checkApiKey", "Check API key")) {
 				st := a.provState()
 				st.active, st.activeInit = prov, true

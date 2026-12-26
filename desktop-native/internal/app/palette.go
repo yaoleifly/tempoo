@@ -313,7 +313,7 @@ var paletteDefaults = map[string]any{
 	"chat.showTokenUsage":         true,
 	"chat.enableMarkdown":         true,
 	"chat.infographicEnabled":     true,
-	"chat.showNewChatSuggestions": true,
+	"chat.showNewChatSuggestions": false,
 	"chat.soundEffects.enabled":   false,
 	"ui.showLineNumbers":          false,
 	"ui.wordWrap":                 true,

@@ -97,24 +97,6 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 	}
 
 	sgStack(c.Key("about-page"), func() {
-		// Official support: a chat on this computer's own models, so not on
-		// one that is only a client.
-		if !a.swClientOnly() {
-			aboutCard(c.Key("support"), p, func() {
-				aboutHeader(c, p, func() {
-					ui.Icon(c, siAbShieldCheck).Size(17, 17).Shrink(0).TextColor(ui.Hex("#668e79")) // text-emerald-600
-				}, T("support.entryTitle", "Official Support (zero-permission)"), func() {
-					aboutDesc(c, p, T("support.entryDescription", ""))
-				})
-				aboutSection(c, func() {
-					if sButton(c.Key("support-open"), p, btnOutline, T("support.entryButton", "Start a support session"), false).AlignSelf(ui.Start).Clicked() {
-						st.supportOpen = true
-					}
-				})
-			})
-		}
-		a.supportDialog(c, p, &st.supportOpen, &st.sup)
-
 		// About.
 		aboutCard(c.Key("about"), p, func() {
 			aboutHeader(c, p, nil, T("settings.about.title", "About"), func() {

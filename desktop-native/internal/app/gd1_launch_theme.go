@@ -34,12 +34,12 @@ func (a *App) Gd1LaunchTheme(settingsJSON string) {
 	a.gd1TakeTree(tree)
 }
 
-// The theme.Light and theme.Dark backgrounds.
+// The theme.Light and theme.Dark backgrounds (Monk warm palette).
 const (
-	gd1BgLight = "#ffffff"
-	gd1BgDark  = "#1d1e21"
+	gd1BgLight = "#faf8f4"
+	gd1BgDark  = "#141519"
 	// theme.SoftDark's.
-	gd1BgSoftDark = "#222226"
+	gd1BgSoftDark = "#1c1d22"
 )
 
 // WindowBackground is the main window's background before its view paints:

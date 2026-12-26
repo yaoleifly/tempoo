@@ -41,7 +41,7 @@ func init() {
 		"chat.autoCompact.threshold":          80.0,
 		"chat.autoCompact.keepRecentMessages": 4.0,
 		"chat.autoSuggestions.enabled":        true,
-		"chat.showNewChatSuggestions":         true,
+		"chat.showNewChatSuggestions":         false,
 		"chat.incognitoByDefault":             false,
 		"chat.followUpBehavior":               "queue",
 		"tools.hashlineEdit":                  false,

@@ -119,52 +119,29 @@ func (a *App) cvOnboardingGate() {
 	if !cvOnboardingAuto() {
 		return
 	}
-	launched, _ := cvLocalGet(cvLaunchedKey)
-	dismissed := false
-	if o, ok := a.settingsTree["onboarding"].(map[string]any); ok {
-		dismissed = truthy(o["dismissed"])
-	}
-	if dismissed || launched == "true" {
-		if a.c3OnbPermFollows() { // c3_onboarding.go: not launched before until Permissions is done
-			return
+	// Tempoo: skip the upstream black-screen cinematic and blocking first-launch
+	// permissions gate so new users land directly in Home / Quick Setup.
+	a.c3OnbPermFollows()
+	cvLocalSet(cvLaunchedKey, "true")
+	st.mainShown = true
+	a.frRevealStartFast() // fr_reveal.go: startReveal(true)
+	o, _ := a.settingsTree["onboarding"].(map[string]any)
+	if !truthy(o["dismissed"]) || !truthy(o["permissionsDismissed"]) {
+		next := map[string]any{}
+		for k, v := range o {
+			next[k] = v
 		}
-		cvLocalSet(cvLaunchedKey, "true")
-		a.frRevealStartFast() // fr_reveal.go: startReveal(true)
-		return
+		next["dismissed"], next["permissionsDismissed"] = true, true
+		a.settingsTree["onboarding"] = next
+		if cl := a.client; cl != nil {
+			go func() { _ = cl.UpdateSettings(a.ctx, map[string]any{"onboarding": next}) }()
+		}
 	}
-	a.cvShowOnboarding()
 }
 
-// cvSpaceShortcut counts Space presses outside text fields: the seventh
-// within 1.5s of the one before replays the onboarding.
+// cvSpaceShortcut is disabled in Tempoo (cinematic intro media removed).
 func (a *App) cvSpaceShortcut(c *ui.Context) {
-	st := a.cvApp()
-	// Not while the intro shows, nor where Space types: a terminal, the remote screen and the
-	// simulator take text (TextCaret), and asking for the shortcut there
-	// would take each Space's key from them, so seven spaces typed into a
-	// herdr pane played the intro over the window (X: @Orz_C). Electron's
-	// keydown skipped its inputs and textareas, xterm's among them.
-	if st.onb.visible || c.TextFocused() {
-		st.space = cvSpaceCount{}
-		return
-	}
-	if !c.Shortcut(0, ui.KeySpace) {
-		return
-	}
-	now := c.Now()
-	gap := now.Sub(st.space.last)
-	switch {
-	case !st.space.last.IsZero() && gap < cvSpaceRepeat:
-		st.space = cvSpaceCount{last: now}
-		return
-	case gap > 1500*time.Millisecond:
-		st.space.n = 0
-	}
-	st.space.n++
-	st.space.last = now
-	if st.space.n >= 7 {
-		a.cvShowOnboarding()
-	}
+	_ = c
 }
 
 // cvOnbChoose is handleAudioCheckChoice.

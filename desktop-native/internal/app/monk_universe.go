@@ -18,16 +18,12 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// Monk Universe URLs & palette accents extracted from https://monk.party/.
+// Monk Universe URLs & palette accents aligned with https://monk.party/.
 const (
 	monkHomeURL     = "https://monk.party/"
 	monkUniverseURL = "https://universe.monk.party/"
 	monkProURL      = "https://monk.party/me/#pro"
-	monkSkillURL    = "https://monk.party/skill/"
 	monkHelpURL     = "https://monk.party/help/"
-	monkLearnURL    = "https://monk.party/learn/"
-	monkPiURL       = "https://github.com/yaoleifly/monk-pi"
-	monkBarURL      = "https://github.com/yaoleifly/monk-bar"
 	tempooIssuesURL = "https://github.com/yaoleifly/tempoo/issues/new"
 )
 
@@ -66,8 +62,8 @@ func tempooHeroTitle() string {
 
 func tempooHeroSubtitle() string {
 	return tempooPick(
-		"Tempoo · Monk 宇宙的 macOS Harness 客户端 — 难的交给旗舰，跑量交给月卡。",
-		"Tempoo · macOS Agent Harness in the Monk Universe — Frontier for hard work, flash fusion for scale.",
+		"Monk 宇宙 · macOS Agent Harness",
+		"Tempoo · macOS Agent Harness",
 	)
 }
 
@@ -76,7 +72,7 @@ func tempooServerStartingText() string {
 }
 
 func tempooQuickSetupTitle() string {
-	return tempooPick("粘贴 Monk 或任意模型的 API Key，马上开聊", "Connect Monk or any provider to start chatting")
+	return tempooPick("粘贴 Monk 或任意模型的 API Key", "Paste a Monk or provider API key")
 }
 
 func tempooQuickSetupPlaceholder() string {
@@ -85,48 +81,33 @@ func tempooQuickSetupPlaceholder() string {
 
 func monkProviderDesc() string {
 	return tempooPick(
-		"Monk 宇宙融合模型 API（monk.party）— 月卡 ¥30/30 天含 4 条 Flash 容灾链，同一把 Key 按量通调 Monk Pro 旗舰池。",
-		"Monk Universe fusion API (monk.party) — 4 Flash fallback chains + pay-as-you-go Monk Pro frontier pool on one key.",
+		"Monk 融合模型 API（monk.party）— 同一把 Key 通调月卡容灾链与 Monk Pro 旗舰池。",
+		"Monk fusion API (monk.party) — Monthly fallback chains and Monk Pro frontier pool on one key.",
 	)
 }
 
 func tempooAboutDescription() string {
 	return tempooPick(
-		"Tempoo 是 Monk 宇宙生态的 macOS AI Agent Harness 客户端，基于 MIT 开源项目 Alma（<author>yetone</author>）构建。天下武功，唯快不破。",
+		"Tempoo 是 Monk 宇宙生态的 macOS AI Agent Harness 客户端，基于 MIT 开源项目 Alma（<author>yetone</author>）构建。",
 		"Tempoo is the macOS AI Agent Harness client in the Monk Universe, built on MIT-licensed Alma by <author>yetone</author>.",
 	)
 }
 
-// monkQuickSetupLinks renders compact Monk Universe links beneath the home quick-setup card.
+// monkQuickSetupLinks renders compact, quiet Monk links beneath the home quick-setup input.
 func (a *App) monkQuickSetupLinks(c *ui.Context, p *theme.Palette) {
 	ui.Row(c.Key("monk-qs-links")).AlignSelf(ui.Center).AlignItems(ui.Center).Wrap().Gap(8).Margin(2, 0, 0, 0).Children(func() {
 		ui.Icon(c, provMonkIcon).Size(12, 12).Shrink(0).TextColor(monkAccent(p))
-		if provTextLink(c.Key("get-key"), p, tempooPick("去 monk.party 获取 Key（¥30/30天 · 通调 Monk Pro）", "Get a Monk Key at monk.party"), true).Clicked() {
+		if provTextLink(c.Key("get-key"), p, tempooPick("获取 Monk Key", "Get Monk Key"), true).Clicked() {
 			openExternal(monkHomeURL)
 		}
 		ui.Text(c, "·").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-		if provTextLink(c.Key("universe"), p, tempooPick("Monk 宇宙星图", "Monk Universe"), true).Clicked() {
+		if provTextLink(c.Key("universe"), p, tempooPick("Monk 宇宙", "Monk Universe"), true).Clicked() {
 			openExternal(monkUniverseURL)
 		}
 	})
 }
 
-// monkProviderHeaderLinks renders quick links right under the Monk provider card description.
-func (a *App) monkProviderHeaderLinks(c *ui.Context, p *theme.Palette) {
-	ui.Row(c.Key("monk-hdr-links")).Margin(sgTextY, 0, 0, 0).Gap(10).Wrap().AlignItems(ui.Center).Children(func() {
-		if provTextLink(c.Key("home"), p, tempooPick("开通月卡 / Monk Pro", "Get Key & Monk Pro"), true).Clicked() {
-			openExternal(monkHomeURL)
-		}
-		if provTextLink(c.Key("console"), p, tempooPick("控制台与余额", "Console & Wallet"), true).Clicked() {
-			openExternal(monkAccountURL)
-		}
-		if provTextLink(c.Key("universe"), p, tempooPick("Monk 宇宙星图", "Monk Universe"), true).Clicked() {
-			openExternal(monkUniverseURL)
-		}
-	})
-}
-
-// ---- Live Monk /v1/status & /v1/me panel ----
+// ---- Live Monk /v1/status & /v1/me telemetry ----
 
 type monkStatusModel struct {
 	ID             string   `json:"id"`
@@ -143,22 +124,27 @@ type monkStatusResp struct {
 }
 
 type monkMeSummary struct {
-	PlanLine   string
-	WalletLine string
-	Notices    []string
+	PlanLine    string
+	DaysLeft    int
+	HasDaysLeft bool
+	WalletLine  string
+	WalletShort string
+	HasWallet   bool
+	Notices     []string
 }
 
 type monkLiveState struct {
-	mu       sync.Mutex
-	at       time.Time
-	loading  bool
-	keyHash  string
-	err      string
-	status   *monkStatusResp
-	me       *monkMeSummary
+	mu      sync.Mutex
+	at      time.Time
+	loading bool
+	keyHash string
+	root    string
+	err     string
+	status  *monkStatusResp
+	me      *monkMeSummary
 }
 
-const monkStatusStale = 2 * time.Minute
+const monkStatusStale = 5 * time.Minute
 
 var (
 	monkLive       monkLiveState
@@ -234,13 +220,23 @@ func parseMonkMeSummary(raw map[string]any) *monkMeSummary {
 		if name := monkAnyString(plan, "name", "tier", "status"); name != "" {
 			parts = append(parts, name)
 		}
+		if days, ok := monkAnyNumber(plan, "days_left", "daysLeft", "remaining_days"); ok {
+			s.DaysLeft = int(math.Ceil(days))
+			s.HasDaysLeft = true
+		}
 		if exp := monkAnyString(plan, "expires_at", "expiresAt", "expiry"); exp != "" {
+			if !s.HasDaysLeft {
+				if t, err := time.Parse(time.RFC3339, exp); err == nil {
+					s.DaysLeft = int(math.Ceil(time.Until(t).Hours() / 24))
+					s.HasDaysLeft = true
+				}
+			}
 			if len(exp) >= 10 {
 				exp = exp[:10]
 			}
 			parts = append(parts, tempooPick("到期 ", "Expires ")+exp)
-		} else if days, ok := monkAnyNumber(plan, "days_left", "daysLeft", "remaining_days"); ok {
-			parts = append(parts, fmt.Sprintf(tempooPick("剩余 %.0f 天", "%.0f days left"), days))
+		} else if s.HasDaysLeft {
+			parts = append(parts, fmt.Sprintf(tempooPick("剩余 %d 天", "%d days left"), s.DaysLeft))
 		}
 		if len(parts) > 0 {
 			s.PlanLine = strings.Join(parts, " · ")
@@ -250,12 +246,16 @@ func parseMonkMeSummary(raw map[string]any) *monkMeSummary {
 	// Monk Pro wallet summary (kept under key "opus" per monk.party openapi.json)
 	if opus, ok := raw["opus"].(map[string]any); ok {
 		if cny, ok := monkAnyNumber(opus, "balance_cny", "balanceCny", "balance"); ok {
+			s.HasWallet = true
 			s.WalletLine = fmt.Sprintf("¥%.2f", cny)
+			s.WalletShort = monkFormatShortCNY(cny)
 			if usd, ok := monkAnyNumber(opus, "balance_usd", "balanceUsd"); ok {
 				s.WalletLine += fmt.Sprintf(" ($%.2f)", usd)
 			}
 		} else if usd, ok := monkAnyNumber(opus, "balance_usd", "balanceUsd"); ok {
+			s.HasWallet = true
 			s.WalletLine = fmt.Sprintf("$%.2f", usd)
+			s.WalletShort = fmt.Sprintf("$%.2f", usd)
 		}
 	}
 
@@ -270,6 +270,13 @@ func parseMonkMeSummary(raw map[string]any) *monkMeSummary {
 		}
 	}
 	return s
+}
+
+func monkFormatShortCNY(v float64) string {
+	if math.Abs(v-math.Round(v)) < 0.005 {
+		return fmt.Sprintf("¥%.0f", v)
+	}
+	return fmt.Sprintf("¥%.1f", v)
 }
 
 func monkAnyString(m map[string]any, keys ...string) string {
@@ -297,20 +304,42 @@ func isMonkProv(prov *api.ProvConfig) bool {
 	return prov.ID == "monk" || provAtMonkGateway(prov.BaseURL) || strings.HasPrefix(strings.TrimSpace(prov.APIKey), "sk-monk-")
 }
 
-func (a *App) monkLiveFetch(prov *api.ProvConfig, force bool) {
+// monkLiveModelHealth returns the cached 15m status ("ok", "degraded", "down")
+// for a Monk model ID, or "" if unknown.
+func monkLiveModelHealth(id string) string {
+	monkLive.mu.Lock()
+	st := monkLive.status
+	monkLive.mu.Unlock()
+	if st == nil {
+		return ""
+	}
+	for _, m := range st.Models {
+		if m.ID == id {
+			return strings.ToLower(strings.TrimSpace(m.Status))
+		}
+	}
+	return ""
+}
+
+func (a *App) monkLiveFetchRoot(root, key string, force bool) {
 	monkLive.mu.Lock()
 	if monkLive.loading {
 		monkLive.mu.Unlock()
 		return
 	}
-	root := monkAPIRoot(prov.BaseURL)
-	key := strings.TrimSpace(prov.APIKey)
-	if !force && time.Since(monkLive.at) < monkStatusStale && monkLive.keyHash == key && (monkLive.status != nil || monkLive.err != "") {
+	root = monkAPIRoot(root)
+	key = strings.TrimSpace(key)
+	if !force && time.Since(monkLive.at) < monkStatusStale && monkLive.keyHash == key && monkLive.root == root && (monkLive.status != nil || monkLive.err != "") {
 		monkLive.mu.Unlock()
 		return
 	}
 	monkLive.loading = true
+	prevKey := monkLive.keyHash
+	if key == "" || key != prevKey {
+		monkLive.me = nil
+	}
 	monkLive.keyHash = key
+	monkLive.root = root
 	monkLive.mu.Unlock()
 
 	ctx := a.ctx
@@ -320,8 +349,9 @@ func (a *App) monkLiveFetch(prov *api.ProvConfig, force bool) {
 	go func() {
 		st, stErr := fetchMonkStatus(ctx, root)
 		var me *monkMeSummary
+		var meErr error
 		if key != "" {
-			me, _ = fetchMonkMe(ctx, root, key)
+			me, meErr = fetchMonkMe(ctx, root, key)
 		}
 		a.update(func() {
 			monkLive.mu.Lock()
@@ -333,10 +363,29 @@ func (a *App) monkLiveFetch(prov *api.ProvConfig, force bool) {
 				monkLive.err = ""
 				monkLive.status = st
 			}
-			monkLive.me = me
+			monkLiveApplyMe(&monkLive, key, me, meErr)
 			monkLive.mu.Unlock()
 		})
 	}()
+}
+
+// monkLiveApplyMe updates cached /v1/me data without wiping a valid wallet
+// summary on transient network errors for the same key.
+func monkLiveApplyMe(ls *monkLiveState, key string, me *monkMeSummary, meErr error) {
+	if key == "" {
+		ls.me = nil
+		return
+	}
+	if meErr == nil {
+		ls.me = me
+	}
+}
+
+func (a *App) monkLiveFetch(prov *api.ProvConfig, force bool) {
+	if prov == nil {
+		return
+	}
+	a.monkLiveFetchRoot(prov.BaseURL, prov.APIKey, force)
 }
 
 func monkStatusDotColor(p *theme.Palette, status string) ui.Color {
@@ -352,7 +401,15 @@ func monkStatusDotColor(p *theme.Palette, status string) ui.Color {
 	}
 }
 
-// monkStatusBox renders live /v1/status & /v1/me info inside the Monk provider settings card.
+func monkStatusChipTip(m monkStatusModel) string {
+	tip := m.ID + " · " + strings.ToLower(m.Status)
+	if m.SuccessRate15m != nil && m.Samples15m > 0 {
+		tip += fmt.Sprintf(" (%.0f%% / 15m, %d)", math.Round(*m.SuccessRate15m*100), m.Samples15m)
+	}
+	return tip
+}
+
+// monkStatusBox renders compact live /v1/status & /v1/me info inside the Monk provider card.
 func (a *App) monkStatusBox(c *ui.Context, p *theme.Palette, prov *api.ProvConfig) {
 	if !isMonkProv(prov) {
 		return
@@ -370,12 +427,12 @@ func (a *App) monkStatusBox(c *ui.Context, p *theme.Palette, prov *api.ProvConfi
 		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, provMonkIcon).Size(13, 13).Shrink(0).TextColor(monkAccent(p))
-				ui.Text(c, tempooPick("Monk 实时状态与账户", "Monk Live Status & Account")).
+				ui.Text(c, tempooPick("Monk 账户与节点", "Monk Account & Health")).
 					FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-				if st != nil && st.Overall != "" {
+				if st != nil && st.Overall != "" && !strings.EqualFold(st.Overall, "ok") {
 					dotCol := monkStatusDotColor(p, st.Overall)
 					ui.Box(c).Size(6, 6).Radius(999).Background(dotCol)
-					ui.Text(c, strings.ToUpper(st.Overall)).FontSize(10.5).FontWeight(600).TextColor(dotCol)
+					ui.Text(c, strings.ToLower(st.Overall)).FontSize(10.5).FontWeight(500).TextColor(dotCol)
 				}
 			})
 			rb := ui.ButtonBase(c.Key("refresh")).Size(22.75, 22.75).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
@@ -390,7 +447,7 @@ func (a *App) monkStatusBox(c *ui.Context, p *theme.Palette, prov *api.ProvConfi
 				if loading {
 					provSpinner(c, rb, brOaIRefreshCw, 11.375, p.Foreground)
 				} else {
-					ui.Icon(c, brOaIRefreshCw).Size(11.375, 11.375).TextColor(p.Foreground)
+					ui.Icon(c, brOaIRefreshCw).Size(11.375, 11.375).TextColor(p.MutedForeground)
 				}
 			})
 			if rb.Clicked() {
@@ -399,12 +456,17 @@ func (a *App) monkStatusBox(c *ui.Context, p *theme.Palette, prov *api.ProvConfi
 		})
 
 		if me != nil && (me.PlanLine != "" || me.WalletLine != "") {
-			ui.Row(c.Key("me")).Wrap().Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("me")).Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
 				if me.PlanLine != "" {
-					ui.Text(c, tempooPick("套餐：", "Plan: ")+me.PlanLine).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground)
+					ui.Text(c, me.PlanLine).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground)
 				}
 				if me.WalletLine != "" {
-					ui.Text(c, tempooPick("Monk Pro 钱包：", "Pro Wallet: ")+me.WalletLine).FontSize(textXs).LineHeight(lhXs).TextColor(monkAccent(p))
+					ui.Row(c.Key("wallet")).Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, tempooPick("Pro 钱包 ", "Pro ")+me.WalletLine).FontSize(textXs).LineHeight(lhXs).TextColor(monkAccent(p))
+						if provTextLink(c.Key("topup"), p, tempooPick("充值", "Top up"), false).Clicked() {
+							openExternal(monkProURL)
+						}
+					})
 				}
 			})
 		}
@@ -415,76 +477,47 @@ func (a *App) monkStatusBox(c *ui.Context, p *theme.Palette, prov *api.ProvConfi
 		}
 
 		if errText != "" && st == nil {
-			ui.Text(c, tempooPick("暂未连上 monk.party/v1/status：", "Status unavailable: ")+errText).
+			ui.Text(c, tempooPick("暂未连上状态接口：", "Status unavailable: ")+errText).
 				FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
 			return
 		}
 		if st == nil {
-			ui.Text(c, tempooPick("正在获取 15 分钟节点健康度…", "Fetching 15m model health…")).
+			ui.Text(c, tempooPick("正在获取节点状态…", "Checking model health…")).
 				FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 			return
 		}
 
-		ui.Row(c.Key("models")).Wrap().Gap(6).Children(func() {
+		ui.Row(c.Key("models")).Wrap().Gap(5).Children(func() {
 			for _, m := range st.Models {
-				label := m.ID
-				if m.SuccessRate15m != nil && m.Samples15m > 0 {
-					label += fmt.Sprintf(" %.0f%%", math.Round(*m.SuccessRate15m*100))
-				}
 				dotCol := monkStatusDotColor(p, m.Status)
-				ui.Row(c.Key("m-"+m.ID)).Padding(2, 7).Gap(5).Radius(6).AlignItems(ui.Center).Background(p.Muted.Alpha(0.6)).Children(func() {
-					ui.Box(c).Size(6, 6).Radius(999).Background(dotCol)
-					ui.Text(c, label).FontSize(11).LineHeight(1.3).TextColor(p.Foreground).NoWrap()
+				ui.Row(c.Key("m-"+m.ID)).Padding(2, 7).Gap(5).Radius(6).AlignItems(ui.Center).
+					Background(p.Muted.Alpha(0.55)).Tooltip(monkStatusChipTip(m)).Children(func() {
+					ui.Box(c).Size(5.5, 5.5).Radius(999).Background(dotCol)
+					ui.Text(c, m.ID).FontSize(11).LineHeight(1.3).TextColor(p.Foreground).NoWrap()
 				})
 			}
 		})
 	})
 }
 
-// monkGuideBox renders the Monk Combo selection guide extracted from monk.party.
-func (a *App) monkGuideBox(c *ui.Context, p *theme.Palette) {
-	provInfoBox(c, p, "monk-guide",
-		tempooPick("Monk Combo 选型指南 · 指定哪个就走哪个（自动容灾，无感切换）", "Monk Combo Guide · Auto-Fallback Chains"),
-		func() {
-			provInfoText(c, p, tempooPick(
-				"难的交给旗舰，跑量交给月卡。同一把 sk-monk-* Key 共用月卡四条容灾链与 Monk Pro 按量旗舰池（只填 combo 名，不写上游模型名）：",
-				"One sk-monk-* key unlocks four monthly fallback chains plus the pay-as-you-go Monk Pro frontier pool:",
-			))
-		},
-		[]provInfoItem{
-			{label: tempooPick("monk（默认 · 质量优先）：", "monk (Default · Quality): "), code: "DeepSeek V4.1 Flash · Agnes 3.0 · MiniMax M3.1 · GLM-5.4"},
-			{label: tempooPick("monk-coding（编码 Agent · 工具调用）：", "monk-coding (Coding Agent): "), code: "DeepSeek V4.1 Flash → monk"},
-			{label: tempooPick("monk-fast（短对话 · 低延迟）：", "monk-fast (Low Latency): "), code: "monk → Solar Mini 4.5"},
-			{label: tempooPick("monk-free（免费模型池）：", "monk-free (Free Tier): "), code: "Agnes · MiniMax auto-rotation"},
-			{label: tempooPick("Monk Pro（按量旗舰池）：", "Monk Pro (Frontier PAYG): "), code: "monk-opus (3折) · monk-astra (5折) · monk-neon"},
-			{label: tempooPick("控制台与 Pro 充值：", "Console & Pro Wallet: "), link: "monk.party/me/", url: monkAccountURL},
-			{label: tempooPick("私藏 Skill 库：", "Curated Skill Library: "), link: "monk.party/skill/", url: monkSkillURL},
-			{label: tempooPick("帮助中心与错误码：", "Help & Error Codes: "), link: "monk.party/help/", url: monkHelpURL},
-		},
-	)
-}
-
-// monkAboutEcosystemCard renders the Monk Universe ecosystem card on Settings → About.
+// monkAboutEcosystemCard renders a calm, single-row Monk Universe card on Settings → About.
 func (a *App) monkAboutEcosystemCard(c *ui.Context, p *theme.Palette) {
 	aboutCard(c.Key("monk-universe"), p, func() {
 		aboutHeader(c, p, func() {
 			ui.Icon(c, provMonkIcon).Size(16.25, 16.25).Shrink(0).TextColor(monkAccent(p))
-		}, tempooPick("Monk 宇宙生态", "Monk Universe"), func() {
+		}, tempooPick("Monk 宇宙", "Monk Universe"), func() {
 			aboutDesc(c, p, tempooPick(
-				"Tempoo 是 Monk 宇宙的 macOS Harness 桌面端。同一把 sk-monk-* Key 可跨客户端、CLI 与菜单栏工具无缝互通。",
-				"Tempoo is the macOS Agent Harness in the Monk Universe. Use one sk-monk-* key across Tempoo, monk-pi, and MonkBar.",
+				"同一把 sk-monk-* Key 可在 Tempoo 与 Monk 生态工具间互通。",
+				"Use one sk-monk-* key across Tempoo and Monk Universe tools.",
 			))
 		})
 		aboutSection(c, func() {
 			type ecoLink struct{ key, label, url string }
 			links := []ecoLink{
-				{"home", tempooPick("Monk 官网 & 月卡 (monk.party)", "Monk Home (monk.party)"), monkHomeURL},
-				{"universe", tempooPick("Monk 宇宙星图 (universe.monk.party)", "Monk Universe Map"), monkUniverseURL},
-				{"pro", tempooPick("控制台 & Monk Pro 钱包", "Console & Pro Wallet"), monkProURL},
-				{"skill", tempooPick("私藏 Skill 库", "Skill Library"), monkSkillURL},
-				{"learn", tempooPick("Monk 学院 & 术语词典", "Monk Academy"), monkLearnURL},
-				{"pi", "monk-pi (CLI)", monkPiURL},
-				{"bar", "MonkBar (macOS Menu Bar)", monkBarURL},
+				{"home", "monk.party", monkHomeURL},
+				{"universe", tempooPick("Monk 宇宙星图", "Monk Universe"), monkUniverseURL},
+				{"pro", tempooPick("控制台 & Pro 钱包", "Console & Pro Wallet"), monkProURL},
+				{"help", tempooPick("帮助文档", "Docs"), monkHelpURL},
 			}
 			ui.Row(c).Wrap().Gap(sgInlineX).Children(func() {
 				for _, l := range links {

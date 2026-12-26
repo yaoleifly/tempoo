@@ -67,21 +67,24 @@ func (a *App) frQuickSetup(c *ui.Context, p *theme.Palette) {
 			a.frQsFoundRow(c, p, st, id)
 		}
 		a.frQsKeyRow(c, p, st)
-		a.monkQuickSetupLinks(c, p)
+		ui.Row(c.Key("qs-footer")).AlignSelf(ui.Center).AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
+			a.monkQuickSetupLinks(c, p)
+			ui.Text(c, "·").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+			more := ui.ButtonBase(c.Key("qs-more")).Padding(2, 4).Radius(6).Label(i18n.T("main.quickSetup.moreProviders", "More providers"))
+			fg := p.MutedForeground
+			if more.Hovered() {
+				fg = p.Foreground
+			}
+			if more.Clicked() {
+				a.showSettings("providers", "")
+			}
+			more.Children(func() {
+				ui.Text(c, i18n.T("main.quickSetup.moreProviders", "More providers")).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
+			})
+		})
 		if st.err != "" {
 			ui.Text(c, st.err).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive)
 		}
-		more := ui.ButtonBase(c.Key("qs-more")).AlignSelf(ui.Center).Padding(3.25, 6.5).Radius(6).Label(i18n.T("main.quickSetup.moreProviders", "More providers"))
-		fg := p.MutedForeground
-		if more.Hovered() {
-			fg = p.Foreground
-		}
-		if more.Clicked() {
-			a.showSettings("providers", "")
-		}
-		more.Children(func() {
-			ui.Text(c, i18n.T("main.quickSetup.moreProviders", "More providers")).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
-		})
 	})
 }
 
@@ -138,6 +141,11 @@ func (a *App) frQsKeyRow(c *ui.Context, p *theme.Palette, st *frQsState) {
 			connect()
 		}
 	})
+	// Tempoo: keep the empty home quick-setup quiet — only reveal provider
+	// disambiguation chips when the user types a non-Monk API key.
+	if key == "" || (st.pick == "" && target == "monk") {
+		return
+	}
 	ui.Row(c).Gap(4.875).Wrap().Children(func() {
 		for _, id := range frQsKeyProviders {
 			d := provPredefByID(id)

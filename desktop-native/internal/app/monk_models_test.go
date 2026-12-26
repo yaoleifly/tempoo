@@ -1,0 +1,43 @@
+package app
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+)
+
+func TestMonkModelSortAndMetadata(t *testing.T) {
+	icon := provMonkIconID
+	ms := []*api.CmpModel{
+		{ProviderID: "monk", ProviderIcon: &icon, ID: "monk-free"},
+		{ProviderID: "monk", ProviderIcon: &icon, ID: "monk-astra"},
+		{ProviderID: "monk", ProviderIcon: &icon, ID: "monk-fast"},
+		{ProviderID: "monk", ProviderIcon: &icon, ID: "monk-neon"},
+		{ProviderID: "monk", ProviderIcon: &icon, ID: "monk-opus"},
+		{ProviderID: "monk", ProviderIcon: &icon, ID: "monk-coding"},
+		{ProviderID: "monk", ProviderIcon: &icon, ID: "monk"},
+	}
+	monkSortGroup(ms)
+	want := []string{"monk", "monk-coding", "monk-fast", "monk-opus", "monk-astra", "monk-neon", "monk-free"}
+	for i, id := range want {
+		if ms[i].ID != id {
+			t.Fatalf("pos %d: got %q, want %q", i, ms[i].ID, id)
+		}
+	}
+
+	if !isMonkProModelID("monk-opus") || !isMonkProModelID("monk-astra") || !isMonkProModelID("monk-neon") {
+		t.Fatal("expected monk-opus/monk-astra/monk-neon to be flagged as Pro")
+	}
+	if isMonkProModelID("monk") || isMonkProModelID("monk-coding") {
+		t.Fatal("monthly combos should not be flagged as Pro")
+	}
+
+	if desc := monkModelDesc(ms[3]); !strings.Contains(desc, "Opus") {
+		t.Fatalf("monk-opus role desc = %q, expected Opus mention", desc)
+	}
+	nonMonk := &api.CmpModel{ProviderID: "openai", ID: "monk-opus"}
+	if monkModelDesc(nonMonk) != "" {
+		t.Fatalf("non-Monk provider should not receive Monk role desc")
+	}
+}

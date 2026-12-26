@@ -89,6 +89,7 @@ func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad 
 			sbUpdateBadgeButton(a, c, p) // the Update Badge, right after More
 		}
 		ui.Spacer(c)
+		a.monkFooterPill(c, p)
 		a.pjCrystalDock(c, p) // CrystalDock ml-auto mr-1, then PluginUpdatesBadge
 		ui.Box(c).Width(3.25).Shrink(0)
 		a.sbmoPluginBadge(c, p)

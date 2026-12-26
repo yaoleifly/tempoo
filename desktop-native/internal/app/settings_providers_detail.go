@@ -87,9 +87,6 @@ func (a *App) provPredefCard(c *ui.Context, p *theme.Palette, st *provState, d *
 					desc = monkProviderDesc()
 				}
 				ui.Text(c, desc).Margin(sgTextY, 0, 0, 0).FontSize(textSm).LineHeight(lhSm).TextColor(spGray600)
-				if d.id == "monk" {
-					a.monkProviderHeaderLinks(c, p)
-				}
 				if d.id == "magpie" {
 					// the gateway is Magpie's: someone without it gets it from here
 					ui.Row(c.Key("get")).Margin(sgTextY, 0, 0, 0).Children(func() {
@@ -151,9 +148,6 @@ func (a *App) provPredefCard(c *ui.Context, p *theme.Palette, st *provState, d *
 		default:
 			a.provAPIKeyField(c, p, st, prov, d.id)
 			a.monkStatusBox(c, p, prov)
-			if d.id == "monk" {
-				a.monkGuideBox(c, p)
-			}
 			a.gwQuotaBox(c, p, st, prov)
 		}
 		a.provTypeFields(c, p, st, prov, d)

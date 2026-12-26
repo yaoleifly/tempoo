@@ -92,9 +92,11 @@ type provState struct {
 	loaded     bool
 	loadSeq    int
 	list       []api.ProvConfig
-	active     string
-	activeInit bool
-	search     string // provider search
+	active        string
+	activeInit    bool
+	othersOpen    bool   // Tempoo: collapsible drawer for inactive non-Monk built-ins
+	othersAutoFor string // Tempoo: active id that already triggered auto-expand
+	search        string // provider search
 	lastActive string
 
 	modelSearch string
@@ -567,14 +569,14 @@ func (a *App) settingsProviders(c *ui.Context, p *theme.Palette) {
 		a.provLoad(st)
 	}
 	items := st.sidebar()
-	// activeTab: the first enabled entry once the list is known, else
-	// openai. The renderer's first render already ran with the list
-	// empty, so 'openai' is what a fresh window shows.
-	if !st.activeInit {
+	// Tempoo: show Monk immediately before providers load; once loaded, pick
+	// the first enabled provider (or stay on Monk).
+	if st.active == "" {
+		st.active = "monk"
+	}
+	if !st.activeInit && st.loaded {
 		st.activeInit = true
-		if st.active == "" {
-			st.active = "openai"
-		}
+		st.active = provDefaultActive(items)
 	}
 	if st.active != st.lastActive {
 		st.lastActive = st.active
@@ -635,18 +637,58 @@ func (a *App) provHeader(c *ui.Context, p *theme.Palette, st *provState) {
 // provSidebar is the w-64 rounded-xl list card: the scrolling p-2 gap-2
 // TabsList over the pinned plugin hint.
 func (a *App) provSidebar(c *ui.Context, p *theme.Palette, st *provState, items []provSideItem) {
+	primary, others := provPartitionSidebar(items, st.search)
+	provSyncOthersAutoOpen(st, others)
 	sgCardBox(c.Key("prov-list"), p).Width(sgSplitListW).Shrink(0).MinHeight(0).Clip().Children(func() {
 		ui.Scroll(c.Key("prov-list-scroll")).Grow(1).MinHeight(0).Children(func() {
 			ui.Column(c).Padding(sgStep6).Gap(mgListGap).Children(func() {
-				for _, it := range items {
+				for _, it := range primary {
 					if a.provTrigger(c.Key("prov-tab-"+it.id), p, st, it) {
-						st.active = it.id
+						st.active, st.activeInit = it.id, true
+					}
+				}
+				if len(others) > 0 {
+					a.provOthersFold(c, p, st, len(others))
+					if st.othersOpen {
+						for _, it := range others {
+							if a.provTrigger(c.Key("prov-tab-"+it.id), p, st, it) {
+								st.active, st.activeInit = it.id, true
+							}
+						}
 					}
 				}
 			})
 		})
 		a.provPluginHint(c, p)
 	})
+}
+
+type provFoldChevKey struct{}
+
+func (a *App) provOthersFold(c *ui.Context, p *theme.Palette, st *provState, count int) {
+	label := tempooPick("其他供应商", "Other providers") + " (" + strconv.Itoa(count) + ")"
+	b := ui.ButtonBase(c.Key("prov-others-fold")).Height(mgRowH).Margin(sgStep4, 0, 0, 0).Padding(0, sgStep8).
+		Radius(mgRowRadius).Gap(sgIconX).AlignItems(ui.Center).Label(label)
+	fg := p.MutedForeground
+	if b.Hovered() {
+		b.Background(p.Muted)
+		fg = p.Foreground
+	}
+	b.Transition(colorFade(hoverDuration))
+	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	deg := float32(-90)
+	if st.othersOpen {
+		deg = 0
+	}
+	deg = b.AnimateWith(provFoldChevKey{}, deg, hoverDuration, a2PulseEase)
+	b.Children(func() {
+		ui.Icon(c, siChevronDown).Size(12, 12).Shrink(0).TextColor(fg).Rotate(deg)
+		ui.Text(c, label).Grow(1).TextAlign(ui.Start).FontSize(textXs).FontWeight(500).LineHeight(lhXs).
+			TextColor(fg).MaxLines(1).Ellipsis("…")
+	})
+	if b.Clicked() {
+		st.othersOpen = !st.othersOpen
+	}
 }
 
 // provTrigger is one TabsTrigger, drawn as a Magpie list row.

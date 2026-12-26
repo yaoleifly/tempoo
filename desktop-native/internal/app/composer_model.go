@@ -149,6 +149,7 @@ func (a *App) cmpModelItems(cur string) []cmpModelItem {
 		}
 	}
 	for _, ms := range groups {
+		monkSortGroup(ms)
 		for i, m := range ms {
 			if m.Key() == cur && i > 0 {
 				copy(ms[1:i+1], ms[:i])
@@ -584,7 +585,7 @@ func (a *App) cmpGroupRow(c *ui.Context, p *theme.Palette, it cmpModelItem, high
 }
 
 func cmpModelRowH(m *api.CmpModel) float32 {
-	if d, ok := m.Description.(string); ok && d != "" {
+	if monkModelDesc(m) != "" {
 		return 64
 	}
 	return 46
@@ -758,6 +759,7 @@ func (a *App) cmpModelRow(c *ui.Context, p *theme.Palette, key string, it cmpMod
 				ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(p.PopoverForeground).
 						TextAlign(ui.Start).MaxLines(1).Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+					monkModelTierBadge(c, p, m)
 					tip := i18n.T("chat.modelPicker.favorite", "Add to favorites")
 					if it.starred {
 						tip = i18n.T("chat.modelPicker.unfavorite", "Remove from favorites")
@@ -786,13 +788,16 @@ func (a *App) cmpModelRow(c *ui.Context, p *theme.Palette, key string, it cmpMod
 						a.provToggleFavorite(m.Key())
 					}
 				})
-				if d, ok := m.Description.(string); ok && d != "" {
+				if d := monkModelDesc(m); d != "" {
 					ui.Text(c, d).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(0.8)).MaxLines(1).Ellipsis("…")
 				}
 				ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
 					cmpCapIcons(c, p, m.Capabilities)
-					ui.Text(c, m.ID).Font(theme.FontMono).FontSize(11).LineHeight(20.0 / 14).
-						TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+					ui.Row(c).Gap(5).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+						monkModelHealthDot(c, p, m)
+						ui.Text(c, m.ID).Font(theme.FontMono).FontSize(11).LineHeight(20.0 / 14).
+							TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+					})
 				})
 			})
 		})

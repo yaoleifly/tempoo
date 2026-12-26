@@ -3,7 +3,7 @@
 Tempoo is a thin MIT-licensed fork of [`yetone/alma`](https://github.com/yetone/alma) (macOS desktop focus).
 To keep weekly upstream syncs small and predictable, every **modified upstream file** must be listed here.
 
-## Modified upstream files (33 total)
+## Modified upstream files (45 total)
 
 ### Coexistence isolation (Tempoo vs official Alma)
 
@@ -17,10 +17,11 @@ To keep weekly upstream syncs small and predictable, every **modified upstream f
 | `desktop-native/internal/sidecar/fa6_cli.go` | Write `~/.local/bin/tempoo` instead of overwriting `~/.local/bin/alma` |
 | `desktop-native/internal/sidecar/fa6_cli_test.go` | Match POSIX wrapper basename `tempoo` |
 | `desktop-native/internal/app/z1_electron_migrate.go` | Skip importing official Electron Alma state unless `TEMPOO_ALLOW_ELECTRON_IMPORT=1` |
-| `desktop-native/internal/app/chatview_onboarding.go` | Brand title/subtitle (`Tempoo`), launch key (`tempoo.hasLaunchedBefore`), skip `assets.alma.now` intro media |
+| `desktop-native/internal/app/chatview_onboarding.go` | Brand title/subtitle (`Tempoo`), launch key (`tempoo.hasLaunchedBefore`), skip `assets.alma.now` intro media, short-circuit first-launch cinematic & `Space×7` replay |
+| `desktop-native/internal/app/c3_onboarding.go` | Skip blocking first-launch macOS Permissions screen (macOS requests JIT; `Settings → Permissions` stays available) |
 | `desktop-native/internal/app/chatview_title.go` | Home title bar displays `Tempoo` |
 | `desktop-native/internal/app/mainpane.go` | Home hero icon (`tempooHeroIcon`), Monk Universe title/subtitle, and server startup label |
-| `desktop-native/internal/app/settings_about.go` | Tempoo MIT-fork About copy, Tempoo issue tracker URL, Monk Universe card, remove Alma Discord card |
+| `desktop-native/internal/app/settings_about.go` | Tempoo MIT-fork About copy, Tempoo issue tracker URL, Monk Universe card, remove Alma Discord & Official Support cards |
 | `desktop-native/internal/theme/assets.go` | Default `AlmaIcon()` returns embedded `tempoo-icon.png` across sidebar, dialogs, notifications, and hero |
 | `desktop-native/internal/i18n/i18n.go` | Apply whole-word `rebrandAlma` in `T()` so localized UI strings display `Tempoo` without editing `shared/locales/*.json` |
 | `desktop-native/main.go` | Main window title `Tempoo` |
@@ -35,15 +36,26 @@ To keep weekly upstream syncs small and predictable, every **modified upstream f
 | `desktop-native/internal/app/ux31_approval_notify.go` | Fallback notification title `Tempoo` |
 | `desktop-native/internal/app/chatview_christmas.go` | Disable `assets.alma.now` remote Christmas music fetch |
 
-### Monk default preset & `sk-monk-*` quick setup
+### Monk deep fusion, theme, model picker, status pill & UX subtraction
 
 | File | Why |
 | --- | --- |
-| `desktop-native/internal/app/settings_providers.go` | Prepend `monk` to `provPredefined`, add `monk` to `provAPIKeyLinks`, render `provMonkIcon` |
-| `desktop-native/internal/app/settings_providers_detail.go` | Description fallback, `openai-chat` + `monk` icon on create, base URL placeholder |
+| `desktop-native/internal/theme/theme.go` | Signature Monk warm neutral default palettes (`#FAF8F4` paper / `#141519` obsidian) with Monk orange (`#EA580C`/`#F97316`) accent |
+| `desktop-native/internal/app/gd1_launch_theme.go` | Match initial window launch background hex colors (`#faf8f4`, `#141519`, `#1c1d22`) to Monk palettes |
+| `desktop-native/internal/app/settings_providers.go` | Prepend `monk` to `provPredefined`, default active tab to enabled/`monk`, fold inactive non-Monk built-ins under collapsible drawer, add `monk` API key link & icon |
+| `desktop-native/internal/app/settings_providers_detail.go` | Description fallback, `openai-chat` + `monk` icon on create, base URL placeholder, live `monkStatusBox` |
 | `desktop-native/internal/app/prov_magpie_icon.go` | Return `provMonkIconID` in `provIconFor` for `monk` or `*.monk.party` |
-| `desktop-native/internal/app/composer.go` | Render `provMonkIconID` at full foreground in model chip |
-| `desktop-native/internal/app/fr_quicksetup.go` | Prepend `monk` chip, detect `sk-monk-` prefix, exact-match rank `monk` first |
+| `desktop-native/internal/app/composer.go` | Render `provMonkIconID` in model chip (Monk orange tint on active Monk Pro models) |
+| `desktop-native/internal/app/composer_model.go` | Canonical Monk combo ordering, concise role hints, Monthly/Free/Pro tier badges, anomaly-only health dot |
+| `desktop-native/internal/app/sidebar.go` | Mount compact Monk status/wallet pill (`monkFooterPill`) in shared `sbFooterPad` |
+| `desktop-native/internal/app/a1_main.go` | Render inline Monk 401/402/429/503 recovery hints and 1-click actions inside `a1GenErrorBanner` |
+| `desktop-native/internal/app/fr_quicksetup.go` | Prepend `monk` chip, detect `sk-monk-` prefix, quiet empty footer row, hide chip wall until non-Monk key input |
+| `desktop-native/internal/app/sidebar_personal.go` | Default `sidebarAlmaCardOn` to `false` when unset (hide Alma mascot orb; opt-in via Settings → Chat) |
+| `desktop-native/internal/app/settings.go` | Use `tempooDefaultHiddenFeaturesAny()` as default for `general.hiddenFeatures` |
+| `desktop-native/internal/app/features_shown.go` | Fall back to `tempooDefaultHiddenFeatures` when `general.hiddenFeatures` is unset |
+| `desktop-native/internal/app/settings_search.go` | Fold `channels`, `mobileRelay`, `whisper` under `More`; lift `providers` under `general` |
+| `desktop-native/internal/app/palette.go` | Default `chat.showNewChatSuggestions` to `false` for calm home empty state |
+| `desktop-native/internal/app/settings_chat.go` | Default `chat.showNewChatSuggestions` to `false` in Settings → Chat defaults |
 | `electron/ai-model.ts` | Default `X-Monk-Web-Search: off` and `X-Monk-Agent: tempoo` for `monk.party` custom providers (user headers win) |
 | `server-go/internal/turns/rawcustom.go` | Apply `withMonkDefaultHeaders` for `monk.party` custom providers in Go raw-custom turns |
 | `server-go/internal/turns/runner.go` | Apply `withMonkDefaultHeaders` for `monk.party` custom providers in Go chat turns |
@@ -63,6 +75,16 @@ To keep weekly upstream syncs small and predictable, every **modified upstream f
 - `desktop-native/internal/app/prov_monk_icon_test.go`
 - `desktop-native/internal/app/monk_universe.go`
 - `desktop-native/internal/app/monk_universe_test.go`
+- `desktop-native/internal/app/monk_theme.go`
+- `desktop-native/internal/app/monk_theme_test.go`
+- `desktop-native/internal/app/monk_models.go`
+- `desktop-native/internal/app/monk_models_test.go`
+- `desktop-native/internal/app/monk_status_pill.go`
+- `desktop-native/internal/app/monk_status_pill_test.go`
+- `desktop-native/internal/app/monk_errors.go`
+- `desktop-native/internal/app/monk_errors_test.go`
+- `desktop-native/internal/app/tempoo_defaults.go`
+- `desktop-native/internal/app/tempoo_defaults_test.go`
 - `desktop-native/internal/i18n/rebrand.go`
 - `desktop-native/internal/i18n/rebrand_test.go`
 - `desktop-native/internal/theme/assets/tempoo-icon.png`

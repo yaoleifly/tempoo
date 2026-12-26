@@ -615,10 +615,10 @@ func cmpChipLogoColor(p *theme.Palette, ptype, picon string) ui.Color {
 // the model's label and a chevron.
 func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string, showLabel bool) {
 	label := ""
-	ptype, picon := "", ""
+	ptype, picon, modelID := "", "", ""
 	for i := range a.cmp.models {
 		if m := &a.cmp.models[i]; m.Key() == cur {
-			label, ptype, picon = cmpModelLabel(m), m.ProviderType, cmpIcon(m)
+			label, ptype, picon, modelID = cmpModelLabel(m), m.ProviderType, cmpIcon(m), m.ID
 		}
 	}
 	if label == "" {
@@ -652,7 +652,7 @@ func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string, sho
 		if ptype == "" {
 			// m2: ProviderLogo draws nothing without a provider type.
 		} else {
-			provLogo(c, p, ptype, picon, iconSize, cmpChipLogoColor(p, ptype, picon))
+			provLogo(c, p, ptype, picon, iconSize, monkChipLogoColor(p, ptype, picon, modelID))
 		}
 		// hidden @xl/toolbar:inline, the label and the chevron (kept without
 		// a logo, which would leave the button empty). Shown, the label is

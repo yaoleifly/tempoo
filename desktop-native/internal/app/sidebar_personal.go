@@ -66,13 +66,14 @@ func (a *App) persCardOff() bool {
 	return !sidebarAlmaCardOn(a.settingAt("chat.sidebarAlmaCard"), a.settingAt("chat.companionEnabled"))
 }
 
-// sidebarAlmaCardOn is the card switch's value: as set, else, never set,
-// Companion persona's (off hid the card before it had a switch of its own).
+// sidebarAlmaCardOn is the card switch's value: explicit bool when set,
+// otherwise off by default in Tempoo (opt-in via Settings → Chat).
 func sidebarAlmaCardOn(card, companion any) bool {
 	if v, ok := card.(bool); ok {
 		return v
 	}
-	return companion != false
+	_ = companion
+	return false
 }
 
 // persName is the personal agent's name: the card's, and the main
