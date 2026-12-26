@@ -1,4 +1,4 @@
-name: Release
+name: Release Tempoo (macOS arm64)
 
 on:
   push:
@@ -6,44 +6,115 @@ on:
       - 'v*'
   workflow_dispatch:
     inputs:
-      version:
-        description: 'Version to release (e.g., 0.1.0)'
-        required: true
+      tag:
+        description: 'Release tag (e.g. v0.4.3058, defaults to package.json version)'
+        required: false
         type: string
 
+permissions:
+  contents: write
+
 jobs:
-  trigger-release:
-    runs-on: ubuntu-latest
-
+  release-macos:
+    name: Build & Publish macOS arm64
+    runs-on: macos-15
+    timeout-minutes: 45
     steps:
-      - name: Get version
-        id: version
-        run: |
-          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            # Extract version without 'v' prefix
-            VERSION="${{ github.ref_name }}"
-            VERSION="${VERSION#v}"
-            REF="${{ github.ref_name }}"
-          else
-            VERSION="${{ github.event.inputs.version }}"
-            REF="v${{ github.event.inputs.version }}"
-          fi
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "ref=$REF" >> $GITHUB_OUTPUT
-          echo "Triggering release for version: $VERSION (ref: $REF)"
+      - uses: actions/checkout@v4
 
-      - name: Trigger release workflow in alma-releases
-        uses: peter-evans/repository-dispatch@v3
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
         with:
-          token: ${{ secrets.RELEASES_REPO_TOKEN }}
-          repository: yetone/alma-releases
-          event-type: release
-          client-payload: '{"ref": "${{ steps.version.outputs.ref }}", "version": "${{ steps.version.outputs.version }}"}'
+          node-version: 22
+          cache: pnpm
 
-      - name: Output status
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop-native/go.mod
+          cache-dependency-path: desktop-native/go.sum
+
+      - name: Verify Tempoo touchpoints
+        run: bash monk/scripts/verify-touchpoints.sh
+
+      - name: Install dependencies & build server
         run: |
-          echo "Successfully triggered release workflow in alma-releases repository"
-          echo "Version: ${{ steps.version.outputs.version }}"
-          echo "Ref: ${{ steps.version.outputs.ref }}"
-          echo ""
-          echo "Check the workflow status at: https://github.com/yetone/alma-releases/actions"
+          pnpm install --frozen-lockfile --ignore-scripts
+          node scripts/patch-ai-clone.mjs
+          npm rebuild better-sqlite3
+          pnpm build:server
+
+      - name: Run Monk & Tempoo tests
+        run: |
+          (cd server-go && go test ./internal/turns -run 'TestMonk' -count=1)
+          (cd desktop-native && go test ./internal/app -run 'TestMonk|TestTempoo|TestBrand|TestRebrand' -count=1)
+          (cd desktop-native && go test ./internal/i18n/... ./internal/sidecar/... -count=1)
+
+      - name: Import Apple Developer ID certificate (optional)
+        if: ${{ secrets.APPLE_CERTIFICATE_BASE64 != '' }}
+        env:
+          CERT_B64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          CERT_PASS: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASS: ${{ runner.temp }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/tempoo-build.keychain-db"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          echo "$CERT_B64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -P "$CERT_PASS" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security list-keychain -d user -s "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN"
+
+      - name: Write Apple Notary API key (optional)
+        if: ${{ secrets.APPLE_API_KEY_BASE64 != '' }}
+        env:
+          API_KEY_B64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+        run: |
+          echo "$API_KEY_B64" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
+          echo "APPLE_API_KEY=$RUNNER_TEMP/AuthKey.p8" >> "$GITHUB_ENV"
+
+      - name: Build Tempoo macOS bundle & DMG
+        env:
+          ALMA_MAC_SIGN_IDENTITY: ${{ secrets.APPLE_MAC_SIGN_IDENTITY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash monk/scripts/build-macos.sh -self-test
+
+      - name: Prepare release assets & SHA256SUMS
+        id: meta
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          TAG="${{ github.event.inputs.tag }}"
+          if [[ -z "$TAG" ]]; then
+            if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+              TAG="${{ github.ref_name }}"
+            else
+              TAG="v${VERSION}"
+            fi
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+          OUT="desktop-native/build/package/release"
+          mkdir -p "$RUNNER_TEMP/release-assets"
+          cp "$OUT"/*.dmg "$OUT"/*.zip "$OUT"/latest-mac.yml "$RUNNER_TEMP/release-assets/"
+          (cd "$RUNNER_TEMP/release-assets" && shasum -a 256 *.dmg *.zip > SHA256SUMS.txt)
+          ls -lh "$RUNNER_TEMP/release-assets"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          VERSION="${{ steps.meta.outputs.version }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$RUNNER_TEMP/release-assets/"* --clobber
+          else
+            gh release create "$TAG" "$RUNNER_TEMP/release-assets/"* \
+              --title "Tempoo ${TAG}" \
+              --notes "Tempoo ${VERSION} for macOS (Apple Silicon arm64). MIT-licensed Monk Universe Agent Harness client based on yetone/alma."
+          fi

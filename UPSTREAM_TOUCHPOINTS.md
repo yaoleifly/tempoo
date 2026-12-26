@@ -59,6 +59,10 @@ To keep weekly upstream syncs small and predictable, every **modified upstream f
 | `electron/ai-model.ts` | Default `X-Monk-Web-Search: off` and `X-Monk-Agent: tempoo` for `monk.party` custom providers (user headers win) |
 | `server-go/internal/turns/rawcustom.go` | Apply `withMonkDefaultHeaders` for `monk.party` custom providers in Go raw-custom turns |
 | `server-go/internal/turns/runner.go` | Apply `withMonkDefaultHeaders` for `monk.party` custom providers in Go chat turns |
+| `.github/workflows/release.yml` | Replace upstream `yetone/alma-releases` trigger with Tempoo macOS arm64 build & GitHub Release workflow |
+| `.github/workflows/deploy-website.yml` | Removed (upstream Alma website deploy workflow unused in Tempoo fork) |
+| `.github/workflows/postmortem-check.yml` | Removed (upstream Alma internal postmortem workflow unused in Tempoo fork) |
+| `.github/workflows/postmortem-generate.yml` | Removed (upstream Alma internal postmortem workflow unused in Tempoo fork) |
 
 ## Tempoo-only files (zero upstream conflict surface)
 
