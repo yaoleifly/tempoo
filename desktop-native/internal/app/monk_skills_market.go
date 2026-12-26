@@ -1148,7 +1148,10 @@ func (a *App) monkSkillInstall(st *skState, mk *monkSkillMarketState, it monkSki
 				st.skills = refreshed
 			}
 			mk.statusErr = false
-			mk.statusMsg = fmt.Sprintf(monkSkillText("已安装「%s」并自动生效", "Installed %s and refreshed skills"), it.Title)
+			mk.statusMsg = fmt.Sprintf(
+				monkSkillText("已安装「%s」并自动生效，在对话输入 /%s 即可调用", "Installed %s — type /%s in chat to use"),
+				it.Title, it.Slug,
+			)
 		})
 	}()
 }
@@ -1190,7 +1193,10 @@ func (a *App) monkSkillInstallMine(st *skState, mk *monkSkillMarketState, item m
 				st.skills = refreshed
 			}
 			mk.statusErr = false
-			mk.statusMsg = fmt.Sprintf(monkSkillText("已安装自建技能「%s」并自动生效", "Installed custom skill %s and refreshed skills"), item.Title)
+			mk.statusMsg = fmt.Sprintf(
+				monkSkillText("已安装自建技能「%s」并自动生效，在对话输入 /%s 即可调用", "Installed custom skill %s — type /%s in chat to use"),
+				item.Title, item.Slug,
+			)
 		})
 	}()
 }
@@ -1270,11 +1276,77 @@ func (a *App) monkSkillConfirmDeepLink(st *skState, mk *monkSkillMarketState) {
 				st.skills = refreshed
 			}
 			mk.statusErr = false
+			usageHint := ""
+			if len(installed) == 1 {
+				usageHint = fmt.Sprintf(monkSkillText("，输入 /%s 即可调用", " — type /%s in chat"), installed[0])
+			}
 			mk.statusMsg = fmt.Sprintf(
-				monkSkillText("已安装 %d 个技能（%s）并自动生效", "Installed %d skill(s) (%s) and refreshed"),
-				len(installed), strings.Join(installed, ", "),
+				monkSkillText("已安装 %d 个技能（%s）并自动生效%s", "Installed %d skill(s) (%s)%s"),
+				len(installed), strings.Join(installed, ", "), usageHint,
 			)
 			a.showToast(mk.statusMsg)
+		})
+	}()
+}
+
+func (a *App) monkSkillUpdateAll(st *skState, mk *monkSkillMarketState, items []monkSkillItem) {
+	if len(items) == 0 || mk.busySlug != "" || mk.linkBusy {
+		return
+	}
+	mk.busySlug = "_update_all"
+	mk.statusMsg = ""
+	mk.statusErr = false
+	personalDir := monkSkillResolvePersonalDir(st)
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	client := a.client
+	go func() {
+		apiKey := ""
+		for _, it := range items {
+			if it.PriceCny > 0 {
+				apiKey = a.monkSkillResolveAPIKey(ctx)
+				break
+			}
+		}
+		updated := make([]string, 0, len(items))
+		var failed []string
+		for _, it := range items {
+			if err := monkSkillDownloadAndInstallWithKey(ctx, personalDir, it, apiKey); err != nil {
+				failed = append(failed, it.Slug)
+			} else {
+				updated = append(updated, it.Slug)
+			}
+		}
+		var refreshed []api.SKSkill
+		var refreshErr error
+		if len(updated) > 0 && client != nil {
+			refreshed, refreshErr = client.SKRefresh(ctx)
+		}
+		meta := monkSkillScanInstalledMeta(personalDir)
+		a.update(func() {
+			mk.busySlug = ""
+			mk.installedMeta = meta
+			mk.metaScannedDir = personalDir
+			mk.metaScannedAt = time.Now()
+			if refreshErr == nil && refreshed != nil {
+				st.skills = refreshed
+			}
+			if len(failed) > 0 {
+				mk.statusErr = true
+				mk.statusMsg = fmt.Sprintf(
+					monkSkillText("已更新 %d 个技能，%d 个失败（%s）", "Updated %d skill(s), %d failed (%s)"),
+					len(updated), len(failed), strings.Join(failed, ", "),
+				)
+				a.showError(mk.statusMsg)
+				return
+			}
+			mk.statusErr = false
+			mk.statusMsg = fmt.Sprintf(
+				monkSkillText("已全部更新 %d 个技能并自动生效", "Updated all %d skill(s) and refreshed"),
+				len(updated),
+			)
 		})
 	}()
 }
@@ -1381,10 +1453,11 @@ func (a *App) skMarketView(c *ui.Context, p *theme.Palette, st *skState, mk *mon
 	}
 
 	// Summary toolbar
+	var updatable []monkSkillItem
 	sgToolbar(c, func() {
 		summary := monkSkillText("连接 monk.party/skill 精选技能库，一键安装至本地个人技能目录。", "Browse curated skills from monk.party/skill and install directly into Tempoo.")
 		if mk.loaded {
-			installedN, updatesN := 0, 0
+			installedN := 0
 			for _, it := range mk.skills {
 				status, _ := monkSkillInstallState(st, mk, it)
 				switch status {
@@ -1392,11 +1465,13 @@ func (a *App) skMarketView(c *ui.Context, p *theme.Palette, st *skState, mk *mon
 					installedN++
 				case "update":
 					installedN++
-					updatesN++
+					if mk.canUseCatalogSkill(it) {
+						updatable = append(updatable, it)
+					}
 				}
 			}
-			if updatesN > 0 {
-				summary = fmt.Sprintf(monkSkillText("共 %d 个技能 · 已安装 %d 个 · %d 个可更新", "%d skills · %d installed · %d updates"), len(mk.skills), installedN, updatesN)
+			if len(updatable) > 0 {
+				summary = fmt.Sprintf(monkSkillText("共 %d 个技能 · 已安装 %d 个 · %d 个可更新", "%d skills · %d installed · %d updates"), len(mk.skills), installedN, len(updatable))
 			} else {
 				summary = fmt.Sprintf(monkSkillText("共 %d 个技能 · 已安装 %d 个", "%d skills · %d installed"), len(mk.skills), installedN)
 			}
@@ -1408,6 +1483,16 @@ func (a *App) skMarketView(c *ui.Context, p *theme.Palette, st *skState, mk *mon
 		}
 		g4Sm(c, summary, p.MutedForeground).Grow(1).Shrink(1).MinWidth(0)
 		ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Shrink(0).Children(func() {
+			if len(updatable) > 0 {
+				updBusy := mk.busySlug == "_update_all"
+				if g4Btn(c.Key("mk-sk-updall"), p, g4B{
+					v: g4Primary, sm: true, spin: updBusy, icon: skBusyIcon(updBusy),
+					label:    fmt.Sprintf(monkSkillText("全部更新 (%d)", "Update All (%d)"), len(updatable)),
+					disabled: mk.busySlug != "" || mk.linkBusy,
+				}).Clicked() {
+					a.monkSkillUpdateAll(st, mk, updatable)
+				}
+			}
 			if g4Btn(c.Key("mk-sk-refresh"), p, g4B{
 				v: g4Outline, sm: true, icon: siSKRefreshCw, gap: 8.125, spin: mk.loading,
 				label:    monkSkillText("刷新目录", "Refresh"),

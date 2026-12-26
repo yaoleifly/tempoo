@@ -189,11 +189,21 @@ func (a *App) monkErrActions(c *ui.Context, p *theme.Palette, ts *threadState, m
 		return
 	}
 	if mh.SwitchModelID != "" {
-		if a.a1ErrAction(c, p, "monk-switch", mh.SwitchLabel) {
+		canRetry := !a.generating[ts.id] && ts.data != nil && len(ts.data.Messages) > 0
+		label := mh.SwitchLabel
+		if canRetry {
+			label = tempooPick("切到 "+mh.SwitchModelID+" 并重试", "Switch to "+mh.SwitchModelID+" & retry")
+		}
+		if a.a1ErrAction(c, p, "monk-switch", label) {
 			target := a.monkErrSwitchTarget(mh.ProviderID, mh.SwitchModelID)
 			a.setThreadModel(ts.id, target)
 			ts.lastError, ts.lastErrKey, ts.errDetailOpen = "", "", false
-			a.showToast(tempooPick("已切换到 ", "Switched to ") + mh.SwitchModelID)
+			if canRetry {
+				a.retryFailedTurn(ts)
+				a.showToast(tempooPick("已切换到 "+mh.SwitchModelID+" 并重试", "Switched to "+mh.SwitchModelID+" and retrying"))
+			} else {
+				a.showToast(tempooPick("已切换到 ", "Switched to ") + mh.SwitchModelID)
+			}
 		}
 	}
 	if mh.ActionURL != "" && mh.ActionLabel != "" {

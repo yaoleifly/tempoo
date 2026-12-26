@@ -16,7 +16,8 @@ import (
 )
 
 type monkLocalPrefs struct {
-	ProAlertCNY float64 `json:"proAlertCNY"`
+	ProAlertCNY         float64 `json:"proAlertCNY"`
+	NewChatMonthlyGuard *bool   `json:"newChatMonthlyGuard,omitempty"`
 }
 
 const monkDefaultProAlertCNY = 10
@@ -64,6 +65,49 @@ func monkSetProAlertCNY(v float64) {
 	if err == nil && path != "" {
 		_ = os.MkdirAll(filepath.Dir(path), 0o755)
 		_ = os.WriteFile(path, data, 0o600)
+	}
+}
+
+// monkGetNewChatMonthlyGuard reports whether starting a new chat should
+// automatically reset a pay-as-you-go Monk Pro model back to the monthly combo.
+// Defaults to true to prevent accidental Pro wallet spend on casual chats.
+func monkGetNewChatMonthlyGuard() bool {
+	_ = monkGetProAlertCNY() // ensures prefs loaded
+	monkPrefsMu.Lock()
+	defer monkPrefsMu.Unlock()
+	if monkPrefs.NewChatMonthlyGuard == nil {
+		return true
+	}
+	return *monkPrefs.NewChatMonthlyGuard
+}
+
+func monkSetNewChatMonthlyGuard(v bool) {
+	_ = monkGetProAlertCNY()
+	monkPrefsMu.Lock()
+	monkPrefsLoaded = true
+	val := v
+	monkPrefs.NewChatMonthlyGuard = &val
+	path := monkPrefsPath()
+	data, err := json.MarshalIndent(monkPrefs, "", "  ")
+	monkPrefsMu.Unlock()
+	if err == nil && path != "" {
+		_ = os.MkdirAll(filepath.Dir(path), 0o755)
+		_ = os.WriteFile(path, data, 0o600)
+	}
+}
+
+// monkApplyNewChatMonthlyGuard resets the new-chat draft model from a Monk Pro
+// model back to a monthly combo when the guard preference is enabled.
+func (a *App) monkApplyNewChatMonthlyGuard() {
+	if !monkGetNewChatMonthlyGuard() {
+		return
+	}
+	cur := a.pickModelFor("")
+	if !isMonkProModelKey(cur) {
+		return
+	}
+	if monthly := monkPreferredMonthlyModel(a.cmp.models, cur); monthly != "" {
+		a.draftModel = monthly
 	}
 }
 
@@ -405,6 +449,28 @@ func (a *App) monkFooterPopover(c *ui.Context, p *theme.Palette, anchor ui.Eleme
 								alertCNY,
 							)).FontSize(10.5).LineHeight(1.35).TextColor(monkAmber).Wrap()
 						}
+						guardOn := monkGetNewChatMonthlyGuard()
+						ui.Row(c.Key("pop-monthly-guard")).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, tempooPick("新对话默认回月卡", "Monthly on new chat")).FontSize(10.5).LineHeight(1.3).TextColor(p.MutedForeground)
+							lbl := tempooPick("已开", "On")
+							fg := monkAccent(p)
+							if !guardOn {
+								lbl = tempooPick("已关", "Off")
+								fg = p.MutedForeground
+							}
+							gb := ui.ButtonBase(c.Key("guard-tog")).Padding(1, 6).Radius(4).Label(lbl)
+							if guardOn {
+								gb.Background(monkAccent(p).Alpha(0.16))
+							} else if gb.Hovered() {
+								gb.Background(rowHover(p))
+							}
+							if gb.Clicked() {
+								monkSetNewChatMonthlyGuard(!guardOn)
+							}
+							gb.Children(func() {
+								ui.Text(c, lbl).FontSize(10).FontWeight(500).LineHeight(1.3).TextColor(fg).NoWrap()
+							})
+						})
 					})
 				}
 
@@ -430,12 +496,16 @@ func (a *App) monkFooterPopover(c *ui.Context, p *theme.Palette, anchor ui.Eleme
 
 				// Quiet footer actions
 				ui.Box(c).Height(1).FillWidth().Background(p.Border)
-				ui.Row(c.Key("pop-acts")).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-					if provTextLink(c.Key("console"), p, tempooPick("控制台与充值", "Console & Top up"), true).Clicked() {
+				ui.Row(c.Key("pop-acts")).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(6).Children(func() {
+					if provTextLink(c.Key("skills"), p, tempooPick("技能市场", "Skills"), false).Clicked() {
+						ps.open = false
+						a.monkOpenSkillMarket()
+					}
+					if provTextLink(c.Key("console"), p, tempooPick("控制台", "Console"), true).Clicked() {
 						ps.open = false
 						openExternal(monkProURL)
 					}
-					if provTextLink(c.Key("settings"), p, tempooPick("Monk 设置", "Monk Settings"), false).Clicked() {
+					if provTextLink(c.Key("settings"), p, tempooPick("设置", "Settings"), false).Clicked() {
 						ps.open = false
 						a.monkOpenProviderSettings(provID)
 					}
@@ -445,6 +515,16 @@ func (a *App) monkFooterPopover(c *ui.Context, p *theme.Palette, anchor ui.Eleme
 	})
 	if open && !shown {
 		ps.open = false
+	}
+}
+
+func (a *App) monkOpenSkillMarket() {
+	a.openSettingsTab("skills", "")
+	st := pageState[skState](&a.sw, "skills")
+	st.marketTab = true
+	if !st.market.asked {
+		st.market.asked = true
+		a.monkSkillLoadCatalog(&st.market, false)
 	}
 }
 

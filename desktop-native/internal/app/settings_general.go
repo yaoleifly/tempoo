@@ -31,19 +31,24 @@ var uiLanguages = []selOpt{{"en", "English"}, {"zh", "中文"}, {"ja", "日本�
 // generalAdvancedAnchors are the rows inside General's Advanced fold; a
 // search jump to one opens the fold.
 var generalAdvancedAnchors = map[string]bool{
-	"settings-general-translate-to":       true,
-	"settings-general-app-icon":           true,
-	"settings-general-windows-shell":      true,
-	"settings-general-start-minimized":    true,
-	"settings-general-hide-dock-icon":     true,
-	"settings-general-hide-tray-icon":     true,
-	"settings-general-tray-icon-style":    true,
-	"settings-general-screen-context":     true,
-	"settings-general-ambient-mode":       true,
-	"settings-general-title-instructions": true,
-	"settings-general-plugin-badge":       true,
-	"settings-general-agent-sleep":        true,
-	"settings-general-logs":               true,
+	"settings-general-herdr-show-perm-button": true,
+	"settings-general-quick-chat":             true,
+	"settings-general-window":                 true,
+	"settings-general-close-to-tray":          true,
+	"settings-general-analytics":              true,
+	"settings-general-translate-to":           true,
+	"settings-general-app-icon":               true,
+	"settings-general-windows-shell":          true,
+	"settings-general-start-minimized":        true,
+	"settings-general-hide-dock-icon":         true,
+	"settings-general-hide-tray-icon":         true,
+	"settings-general-tray-icon-style":        true,
+	"settings-general-screen-context":         true,
+	"settings-general-ambient-mode":           true,
+	"settings-general-title-instructions":     true,
+	"settings-general-plugin-badge":           true,
+	"settings-general-agent-sleep":            true,
+	"settings-general-logs":                   true,
 }
 
 func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
@@ -60,7 +65,7 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 			a2Mark(c, p, "settings-general-tool-model", sRowOf(c.Key("tool-model"), p, sRowSpec{
 				title: T("settings.toolModel.title", "Tool Model"),
 				desc:  T("settings.generalShort.toolModel", "For titles, memory and other background tasks"),
-				link:  "https://alma.now/docs/settings/general#tool-model",
+				link:  monkHelpURL,
 				below: func() {
 					a.modelSelector(c, p, &s.toolPick, false)
 					s.toolThinkingRow(c, p)
@@ -95,9 +100,26 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 			a.hdsModeRow(c, p) // hds_off.go: Alma and Herdr, Alma only, Herdr only
 			a.featuresRow(c, p) // features_shown.go: which optional features show (X: @Ecc1esia_)
 			if s.on("general.herdrEnabled") {
-				a.hdsAgentsSetting(c, p) // hds_agents_setting.go: installed, or Install (X: @heyiwei5)
-				a.hdsDefaultAgentRow(c, p) // hds_default_agent.go: default agent for new Herdr chats (X: @DesperateGuts)
+				a.hdsAgentsSetting(c, p)    // hds_agents_setting.go: installed, or Install (X: @heyiwei5)
+				a.hdsDefaultAgentRow(c, p)  // hds_default_agent.go: default agent for new Herdr chats (X: @DesperateGuts)
 				a.hdsNewWorkspacesRow(c, p) // hds_new_ws_backend.go: new workspaces in Herdr Core or the herdr TUI (Discord: xy)
+			}
+			// electron/herdr/send-skill.ts: alma-send-file and alma-swarm in the agents' skills folders; off takes Alma's copies away.
+			// settings_agent_skills.go: one check per skill under it (Discord: royce).
+			s.agentSkillsRow(c, p, mac && !a.rcRemote())
+			s.d1HerdrNotifyRows(c, p) // d1_herdr_notify.go
+			a.generalConfirmRows(c, p, s.on("general.herdrEnabled"))
+		})
+
+		sGroup(c.Key("system"), p, T("settings.generalGroups.system", "System"), func() {
+			a.generalLanguageRow(c, p)
+			s.toggleRow(c, p, "settings-general-startup", "general.autoStart",
+				T("settings.startup.autoStart", "Launch at login"), "", false)
+			a.settingsDaemonRow(c, p) // settings_daemon.go: persistent launchd/systemd background daemon
+		})
+
+		sAdvanced(c, p, "general", generalAdvancedAnchors, func() {
+			if s.on("general.herdrEnabled") {
 				s.toggleRow(c, p, "settings-general-herdr-skip-perms", "general.herdrSkipPermissions",
 					T("settings.general.herdrSkipPermissions", "Start coding agents without permission prompts"), "", false)
 				// hds_perm.go: show/hide inline permission shield buttons in Herdr sidebar & chat composer (Discord: Ian).
@@ -116,10 +138,6 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 						T("settings.generalShort.syncSidebarHost", "When off, Alma and Herdr each keep their own selected computer independently"), false)
 				}
 			}
-			// electron/herdr/send-skill.ts: alma-send-file and alma-swarm in the agents' skills folders; off takes Alma's copies away.
-			// settings_agent_skills.go: one check per skill under it (Discord: royce).
-			s.agentSkillsRow(c, p, mac && !a.rcRemote())
-			s.d1HerdrNotifyRows(c, p) // d1_herdr_notify.go
 			s.toggleRow(c, p, "settings-general-keep-awake", "general.keepAwakeWhileAgentsWork",
 				T("settings.general.keepAwake", "Keep the computer awake while agents work"), "", false) // ux22_awake.go
 			s.toggleRow(c, p, "settings-general-auto-resume-limit", "general.autoResumeUsageLimit",
@@ -127,23 +145,12 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 				T("settings.generalShort.autoResumeUsageLimit", "Automatically snooze rate-limited chats and send Continue when the limit resets"), false)
 			s.toggleRow(c, p, "settings-general-quick-chat", "general.quickChatHideOnBlur",
 				T("settings.quickChat.hideOnBlur", "Hide quick chat on blur"), "", false)
-			a.generalConfirmRows(c, p, s.on("general.herdrEnabled"))
-		})
-
-		sGroup(c.Key("system"), p, T("settings.generalGroups.system", "System"), func() {
-			a.generalLanguageRow(c, p)
-			s.toggleRow(c, p, "settings-general-startup", "general.autoStart",
-				T("settings.startup.autoStart", "Launch at login"), "", false)
-			a.settingsDaemonRow(c, p) // settings_daemon.go: persistent launchd/systemd background daemon
 			s.toggleRow(c, p, "settings-general-window", minimizeToTrayPath,
 				T("settings.window.minimizeToTray", "Minimize to tray"), "", false)
 			s.toggleRow(c, p, "settings-general-close-to-tray", "general.closeToTray",
 				T("settings.window.closeToTray", "Close to tray"), "", false)
 			s.toggleRow(c, p, "settings-general-analytics", "general.analyticsEnabled",
 				T("settings.general.analytics.enable", "Enable anonymous analytics"), "", false)
-		})
-
-		sAdvanced(c, p, "general", generalAdvancedAnchors, func() {
 			opts := append([]selOpt{{"auto", T("settings.translateTo.auto", "Auto")}}, translateTargets...)
 			a2Mark(c, p, "settings-general-translate-to", sRowOf(c.Key("translate-to"), p, sRowSpec{
 				title: T("settings.translateTo.title", "Translate To"), reset: s.resetFor("general.translateTo"),

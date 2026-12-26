@@ -28,17 +28,17 @@ type monkModelMeta struct {
 var monkModelTable = map[string]monkModelMeta{
 	"monk": {
 		rank: 0, badgeZH: "月卡", badgeEN: "Monthly",
-		roleZH: "均衡主力 · 固定顺序自动容灾", roleEN: "Balanced default · Auto-fallback",
+		roleZH: "日常主力 · 固定顺序自动容灾", roleEN: "Everyday default · Auto-fallback",
 		routeZH: "月卡组 · 多上游自动顺序容灾，不扣 Pro 钱包", routeEN: "Monthly pool · Ordered auto-fallback, zero Pro spend",
 	},
 	"monk-coding": {
 		rank: 1, badgeZH: "月卡", badgeEN: "Monthly",
-		roleZH: "编码 Agent · 多节点自动容灾", roleEN: "Coding agent · Auto-fallback",
+		roleZH: "写代码首选 · 多节点自动容灾", roleEN: "Best for coding · Auto-fallback",
 		routeZH: "月卡编码组 · 工具调用优先，失败自动顺延", routeEN: "Monthly coding pool · Tool-use priority, auto-fallback",
 	},
 	"monk-fast": {
 		rank: 2, badgeZH: "月卡", badgeEN: "Monthly",
-		roleZH: "低延迟 · 轻量快答自动容灾", roleEN: "Low latency · Fast auto-fallback",
+		roleZH: "低延迟快答 · 自动容灾", roleEN: "Low latency · Fast auto-fallback",
 		routeZH: "月卡极速组 · 低延迟节点自动切换", routeEN: "Monthly fast pool · Low-latency auto-fallback",
 	},
 	"monk-opus": {
@@ -73,6 +73,62 @@ func isMonkCmpModel(m *api.CmpModel) bool {
 func isMonkProModelID(id string) bool {
 	meta, ok := monkModelTable[strings.ToLower(strings.TrimSpace(id))]
 	return ok && meta.pro
+}
+
+func isMonkProModelKey(key string) bool {
+	_, id := monkSplitModelKey(key)
+	return isMonkProModelID(id)
+}
+
+// monkSplitBillingTiers partitions a Monk provider's models into monthly/free
+// combos vs pay-as-you-go Monk Pro models while preserving canonical ranking.
+func monkSplitBillingTiers(ms []*api.CmpModel) (monthly, pro []*api.CmpModel) {
+	if len(ms) == 0 || !isMonkCmpModel(ms[0]) {
+		return nil, nil
+	}
+	for _, m := range ms {
+		if isMonkProModelID(m.ID) {
+			pro = append(pro, m)
+		} else {
+			monthly = append(monthly, m)
+		}
+	}
+	monkSortGroup(monthly)
+	monkSortGroup(pro)
+	return monthly, pro
+}
+
+// monkPreferredMonthlyModel returns the best monthly combo key for the same
+// Monk provider as curKey (preferring monk -> monk-coding -> monk-fast).
+func monkPreferredMonthlyModel(models []api.CmpModel, curKey string) string {
+	provID, _ := monkSplitModelKey(curKey)
+	for _, want := range []string{"monk", "monk-coding", "monk-fast"} {
+		for i := range models {
+			m := &models[i]
+			if !isMonkCmpModel(m) {
+				continue
+			}
+			if provID != "" && m.ProviderID != "" && m.ProviderID != provID {
+				continue
+			}
+			if strings.EqualFold(m.ID, want) {
+				return m.Key()
+			}
+		}
+	}
+	return ""
+}
+
+// monkChipProBadge draws a subtle Monk-orange "Pro" micro-pill on the composer
+// model chip when a pay-as-you-go Monk Pro model is active.
+func monkChipProBadge(c *ui.Context, p *theme.Palette, picon, modelID string) {
+	if picon != provMonkIconID || !isMonkProModelID(modelID) {
+		return
+	}
+	acc := monkAccent(p)
+	ui.Box(c.Key("monk-chip-pro")).MarginStart(4.5).Padding(0.5, 4).Radius(3.5).Background(acc.Alpha(0.14)).Shrink(0).Children(func() {
+		ui.Text(c, "Pro").FontSize(9.5).FontWeight(600).LineHeight(1.25).TextColor(acc).NoWrap()
+	})
 }
 
 // monkModelRouteSummary returns a single-line routing / fallback explanation

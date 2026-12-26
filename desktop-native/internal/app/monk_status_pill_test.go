@@ -97,4 +97,27 @@ func TestMonkWalletThresholdAndPrefs(t *testing.T) {
 	if got := monkGetProAlertCNY(); got != 30 {
 		t.Fatalf("expected persisted threshold 30, got %v", got)
 	}
+
+	// New-chat monthly guard defaults to true and persists toggle cleanly.
+	if !monkGetNewChatMonthlyGuard() {
+		t.Fatal("expected NewChatMonthlyGuard to default true")
+	}
+	a := New()
+	icon := provMonkIconID
+	a.cmp.models = []api.CmpModel{
+		{ProviderID: "monk", ProviderIcon: &icon, ID: "monk-opus"},
+		{ProviderID: "monk", ProviderIcon: &icon, ID: "monk-coding"},
+	}
+	a.draftModel = "monk:monk-opus"
+	a.monkApplyNewChatMonthlyGuard()
+	if a.draftModel != "monk:monk-coding" {
+		t.Fatalf("expected monthly guard to reset draftModel to monk:monk-coding, got %q", a.draftModel)
+	}
+
+	monkSetNewChatMonthlyGuard(false)
+	a.draftModel = "monk:monk-opus"
+	a.monkApplyNewChatMonthlyGuard()
+	if a.draftModel != "monk:monk-opus" {
+		t.Fatalf("expected disabled monthly guard to preserve monk:monk-opus, got %q", a.draftModel)
+	}
 }

@@ -691,6 +691,7 @@ func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string, sho
 		if showLabel || ptype == "" {
 			lbl := ui.Text(c.Key("lbl"), label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg).MarginStart(m2If(ptype != "", float32(5), 0)).MaxLines(1).Ellipsis("…").MaxWidth(200).MinWidth(0)
 			mcBlurSettle(c, lbl, label, false)
+			monkChipProBadge(c, p, picon, modelID)
 		}
 		if showLabel {
 			ch := ui.Icon(c.Key("chev"), luChevronDown).Size(iconSize, iconSize).TextColor(p.Foreground).Opacity(0.4).MarginStart(4.9).Shrink(0)

@@ -581,6 +581,18 @@ func (a *App) rcHostBar(c *ui.Context, p *theme.Palette, top float32) {
 	}
 	st := a.rcHosts()
 	front := a.rcFront()
+	// Tempoo: keep the sidebar quiet on single-Mac setups by hiding the
+	// host switcher until a second/remote computer is configured or active.
+	hasRemote := false
+	for _, h := range st.Hosts {
+		if h.Remote {
+			hasRemote = true
+			break
+		}
+	}
+	if !hasRemote && front.rc.parent == nil && r.rc.pending == "" && !r.rc.menu {
+		return
+	}
 	var cur *herdr.Host
 	if front.rc.parent != nil {
 		cur = front.rcHost(front.rc.host)

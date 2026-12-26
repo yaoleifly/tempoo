@@ -204,7 +204,7 @@ const (
 
 // provPredefined is PREDEFINED_PROVIDERS, in order.
 var provPredefined = []provDef{
-	{id: "monk", name: "Monk", typ: "custom", descKey: "settings.providersUi.providerDescriptions.monk", baseURL: monkGatewayBaseURL, models: []string{"monk", "monk-coding", "monk-fast", "monk-free", "monk-opus", "monk-astra"}},
+	{id: "monk", name: "Monk", typ: "custom", descKey: "settings.providersUi.providerDescriptions.monk", baseURL: monkGatewayBaseURL, models: []string{"monk", "monk-coding", "monk-fast", "monk-free", "monk-opus", "monk-astra", "monk-neon"}},
 	{id: "magpie", name: "Magpie", typ: "custom", descKey: "settings.providersUi.providerDescriptions.magpie", baseURL: magpieGatewayBaseURL},
 	{id: "openai", name: "OpenAI", typ: "openai", descKey: "settings.providersUi.providerDescriptions.openai", baseURL: "https://api.openai.com/v1", models: []string{"gpt-4o-mini", "gpt-4o", "gpt-4-turbo", "gpt-3.5-turbo"}},
 	{id: "anthropic", name: "Anthropic", typ: "anthropic", descKey: "settings.providersUi.providerDescriptions.anthropic", models: []string{"claude-3-5-sonnet-20241022", "claude-3-7-sonnet-20250219", "claude-3-5-haiku-20241022", "claude-3-7-sonnet-latest"}},

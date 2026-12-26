@@ -865,6 +865,7 @@ func (a *App) newChat() {
 		}
 	}
 	a.navigate("")
+	a.monkApplyNewChatMonthlyGuard()
 	if scope != "" {
 		a.cmpWsPatch("", map[string]any{"workspaceId": scope})
 	}

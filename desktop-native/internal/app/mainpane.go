@@ -130,13 +130,18 @@ func (a *App) home(c *ui.Context, p *theme.Palette) {
 			LineHeight(32.5/29.25).LetterSpacing(-0.73).TextColor(p.Foreground).Margin(19.5, 0, 0, 0))
 		a.mpHeroFade(c, ui.Text(c, tempooHeroSubtitle()).
 			FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(9.7, 0, 0, 0))
-		// Main.tsx's w-full inside max-w-2xl px-8: as wide as 494 where
-		// there is room, narrower with the window. A fixed Width(494) kept
-		// the composer at 494 in a narrow window, past the pane's edge.
-		a.mpHeroFade(c, ui.Column(c).WidthPercent(100).MaxWidth(494).MinWidth(0).Margin(26, 0, 0, 0)).Children(func() {
-			a.composer(c, p, true)
-		})
-		a.a1HomeSuggestions(c, p) // a1_main.go
+		// Tempoo: when no provider is configured yet, keep the empty home screen
+		// focused on the single Monk / API key activation card instead of stacking
+		// a disabled chat composer above a second key input.
+		if !(a.client != nil && a.cv.provNone) {
+			// Main.tsx's w-full inside max-w-2xl px-8: as wide as 494 where
+			// there is room, narrower with the window. A fixed Width(494) kept
+			// the composer at 494 in a narrow window, past the pane's edge.
+			a.mpHeroFade(c, ui.Column(c).WidthPercent(100).MaxWidth(494).MinWidth(0).Margin(26, 0, 0, 0)).Children(func() {
+				a.composer(c, p, true)
+			})
+			a.a1HomeSuggestions(c, p) // a1_main.go
+		}
 		a.cvHomeCTA(c, p)         // chatview_home.go: no-provider CTA
 		if a.client == nil {
 			ui.Row(c).Gap(6.5).Margin(13, 0, 0, 0).AlignItems(ui.Center).Children(func() {

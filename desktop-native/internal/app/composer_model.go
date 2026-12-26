@@ -224,6 +224,19 @@ func (a *App) cmpModelItems(cur string) []cmpModelItem {
 			continue
 		}
 		if len(vendors) == 0 {
+			if q == "" && len(ms) > 0 && isMonkCmpModel(ms[0]) {
+				if monthly, pro := monkSplitBillingTiers(ms); len(monthly) > 0 && len(pro) > 0 {
+					items = append(items, cmpModelItem{header: tempooPick("月卡池 · 不扣钱包", "Monthly · No Pro spend"), vsub: true})
+					for _, m := range monthly {
+						items = append(items, cmpModelItem{m: m, starred: fav[m.Key()]})
+					}
+					items = append(items, cmpModelItem{header: tempooPick("Monk Pro · 按量计费", "Monk Pro · Pay-as-you-go"), vsub: true})
+					for _, m := range pro {
+						items = append(items, cmpModelItem{m: m, starred: fav[m.Key()]})
+					}
+					continue
+				}
+			}
 			for _, m := range ms {
 				items = append(items, cmpModelItem{m: m, starred: fav[m.Key()]})
 			}

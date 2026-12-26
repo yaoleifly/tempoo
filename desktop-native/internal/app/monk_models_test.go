@@ -46,4 +46,19 @@ func TestMonkModelSortAndMetadata(t *testing.T) {
 	if route := monkModelRouteSummary("gpt-4o"); route != "" {
 		t.Fatalf("expected empty route summary for non-Monk model, got %q", route)
 	}
+
+	monthly, pro := monkSplitBillingTiers(ms)
+	if len(monthly) != 4 || len(pro) != 3 {
+		t.Fatalf("monkSplitBillingTiers: got %d monthly, %d pro; want 4, 3", len(monthly), len(pro))
+	}
+	if monthly[0].ID != "monk" || pro[0].ID != "monk-opus" {
+		t.Fatalf("unexpected tier ordering: monthly[0]=%q pro[0]=%q", monthly[0].ID, pro[0].ID)
+	}
+	flat := make([]api.CmpModel, len(ms))
+	for i, m := range ms {
+		flat[i] = *m
+	}
+	if got := monkPreferredMonthlyModel(flat, "monk:monk-opus"); got != "monk:monk" {
+		t.Fatalf("monkPreferredMonthlyModel = %q, want monk:monk", got)
+	}
 }
