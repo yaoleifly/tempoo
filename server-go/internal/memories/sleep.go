@@ -41,6 +41,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/gctune"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/sqlitevec"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/toolgen"
@@ -922,6 +923,33 @@ type simPair struct {
 // verifies survivors with exact cosineSimilarity, and fans out across workers.
 func findSimilarPairs(rows []embRow, low float64, isAborted func() bool) ([]simPair, error) {
 	n := len(rows)
+	pruneLow := low - 1e-5
+	// Fast path on darwin/arm64: delegate the N x D self-multiply to Apple
+	// Accelerate's AMX/NEON cblas_sgemm via purego, then verify survivors with
+	// exact cosineSimilarity so results stay bit-exact with zero false negatives.
+	if n >= 128 {
+		vecs := make([][]float32, n)
+		for i := range rows {
+			vecs[i] = rows[i].vec
+		}
+		const eps = 1e-4
+		if cands, ok := sqlitevec.CosinePairsAbove(vecs, low-eps); ok {
+			if isAborted != nil && isAborted() {
+				return nil, errCancelled
+			}
+			pairs := make([]simPair, 0, len(cands))
+			for idx, p := range cands {
+				if isAborted != nil && idx%yieldEvery == yieldEvery-1 && isAborted() {
+					return nil, errCancelled
+				}
+				sim := cosineSimilarity(rows[p.I].vec, rows[p.J].vec)
+				if sim >= low {
+					pairs = append(pairs, simPair{i: p.I, j: p.J, a: rows[p.I].id, b: rows[p.J].id, sim: sim})
+				}
+			}
+			return pairs, nil
+		}
+	}
 	type unitVec struct {
 		u          []float32
 		p0, p1, p2 int
@@ -972,7 +1000,6 @@ func findSimilarPairs(rows []embRow, low float64, isAborted func() bool) ([]simP
 		}
 		units[i] = uv
 	}
-	pruneLow := low - 1e-5
 	defer gctune.Wide()()
 	workers := runtime.GOMAXPROCS(0)
 	if workers > 8 {

@@ -603,8 +603,117 @@ func (a *App) sbProjBuild() {
 	if k == s.projKey && s.projItems != nil {
 		return
 	}
-	s.projKey = k
+	baseKey := k
+	baseKey.current = ""
 	now := time.Now()
+	// Fast path: when only a.current changed (active chat switch) and no
+	// reveal/scope is pending, reuse Stage-A project grouping & sorting and
+	// only re-emit the 0–2 project groups whose folded/collapsed slice could
+	// be affected by oldCurrent or a.current.
+	if s.projHasBase && s.projBaseKey == baseKey && k.filt == 0 && s.revealID == "" && s.projItems != nil {
+		oldCur := s.projLastCurrent
+		newCur := a.current
+		s.projKey = k
+		s.projLastCurrent = newCur
+		gOld, hasOld := s.projGroupOfThread[oldCur]
+		gNew, hasNew := s.projGroupOfThread[newCur]
+		needRebuild := false
+		affected := [2]int{-1, -1}
+		addAffected := func(gi int) {
+			if gi < 0 || gi >= len(s.projBaseGroups) {
+				return
+			}
+			g := &s.projBaseGroups[gi]
+			if s.projBaseIdleN > 0 && gi >= s.projBaseIdleFrom && !s.projIdleShown {
+				return
+			}
+			// A group's emitted items depend on a.current only when collapsed
+			// or folded (len(threads) > recentN and not revealed, and not filtered).
+			if s.projCollapsed[g.id] || (!g.filtered && !s.projRevealed[g.id] && len(g.threads) > s.projBaseRecentN) {
+				if affected[0] == -1 {
+					affected[0] = gi
+					needRebuild = true
+				} else if affected[0] != gi && affected[1] == -1 {
+					affected[1] = gi
+					needRebuild = true
+				}
+			}
+		}
+		if hasOld {
+			addAffected(gOld)
+		}
+		if hasNew {
+			addAffected(gNew)
+		}
+		if !needRebuild {
+			return
+		}
+		lastConv := i18n.T("conversationTime.lastConversation", "Last conversation") + ": "
+		lastAct := i18n.T("conversationTime.lastActivity", "Last activity") + ": "
+		row := func(gi, ti, idx int) sbProjItem {
+			t := a.sbThread(ti)
+			it := sbProjItem{key: sbProjItemKey{sbPKRow, t.ID}, kind: sbPKRow, g: gi, ti: ti, idx: idx}
+			var ch sbChronology
+			sbParseChronology(t.Metadata, &ch)
+			if at := ch.Chronology.LastUserMessageAt; at != "" {
+				parsed := sbParseTime(at)
+				if rel := sbFormatDistance(parsed, now); rel != "" {
+					it.sub = lastConv + rel
+				}
+				it.ago = sbShortAgo(parsed, now)
+			} else if t.UpdatedAt != "" {
+				parsed := time.UnixMilli(s.projBaseUpdated[ti])
+				if s.projBaseUpdated[ti] == 0 {
+					parsed = sbParseTime(t.UpdatedAt)
+				}
+				if rel := sbFormatDistance(parsed, now); rel != "" {
+					it.sub = lastAct + rel
+				}
+				it.ago = sbShortAgo(parsed, now)
+			}
+			if it.sub != "" {
+				it.tip = sbTimeDetails(t, &ch)
+			}
+			it.merged = t.WorkspaceID != nil && s.projBaseMerged[*t.WorkspaceID]
+			return it
+		}
+		marks := map[string]sbNestMark{}
+		for _, gi := range affected {
+			if gi < 0 {
+				continue
+			}
+			s.projGroupItems[gi] = a.sbProjEmitOneGroup(gi, &s.projBaseGroups[gi], s.projBaseRecentN, row, marks)
+		}
+		items := s.projItems[:0]
+		for gi := range s.projBaseGroups {
+			if s.projBaseIdleN > 0 && gi == s.projBaseIdleFrom {
+				items = append(items, sbProjItem{key: sbProjItemKey{sbPKIdleFold, ""}, kind: sbPKIdleFold, g: gi, hidden: s.projBaseIdleN})
+			}
+			if s.projBaseIdleN > 0 && gi >= s.projBaseIdleFrom && !s.projIdleShown {
+				continue
+			}
+			items = append(items, s.projGroupItems[gi]...)
+		}
+		if !w3On() {
+			items = append(items, sbProjItem{key: sbProjItemKey{sbPKAdd, ""}, kind: sbPKAdd, g: len(s.projBaseGroups)})
+		}
+		for i := range items {
+			if items[i].kind == sbPKIdleFold || items[i].kind == sbPKAdd {
+				continue
+			}
+			next := sbPKAdd
+			if i+1 < len(items) {
+				next = items[i+1].kind
+			}
+			items[i].last = next == sbPKHeader || next == sbPKIdleFold || next == sbPKAdd
+		}
+		s.proj.groups = s.projBaseGroups
+		s.proj.projects = s.projBaseProjects
+		s.proj.total = s.projBaseTotal
+		s.projItems = items
+		return
+	}
+	s.projKey = k
 
 	byID := make(map[string]*api.Workspace, len(s.workspaces))
 	for i := range s.workspaces {
@@ -824,6 +933,14 @@ func (a *App) sbProjBuild() {
 
 	items := s.projItems[:0]
 	marks := map[string]sbNestMark{}
+	groupItems := make([][]sbProjItem, len(groups))
+	groupOfThread := make(map[string]int, len(src))
+	updatedMap := make(map[int]int64, len(src))
+	for _, ti := range src {
+		if ti >= 0 && ti < len(updated) {
+			updatedMap[ti] = updated[ti]
+		}
+	}
 	s.proj.projects, s.proj.total = 0, 0
 	for gi := range groups {
 		g := &groups[gi]
@@ -831,127 +948,21 @@ func (a *App) sbProjBuild() {
 			s.proj.projects++
 		}
 		s.proj.total += len(g.threads)
+		for _, ti := range g.threads {
+			if t := a.sbThread(ti); t != nil {
+				groupOfThread[t.ID] = gi
+			}
+		}
 		if idleN > 0 && gi == idleFrom {
 			items = append(items, sbProjItem{key: sbProjItemKey{sbPKIdleFold, ""}, kind: sbPKIdleFold, g: gi, hidden: idleN})
 		}
 		if idleN > 0 && gi >= idleFrom && !s.projIdleShown {
 			continue
 		}
-		items = append(items, sbProjItem{key: sbProjItemKey{sbPKHeader, g.id}, kind: sbPKHeader, g: gi})
 		g.shown, g.filtered = a.sbFilterApply(g)
-		if s.projCollapsed[g.id] {
-			// The open chat stays in sight under its shut project, so the
-			// sidebar always shows where you are.
-			for k, ti := range g.threads {
-				if a.sbThread(ti).ID == a.current {
-					items = append(items, row(gi, ti, k))
-					break
-				}
-			}
-			continue
-		}
-		if g.filtered { // sb_filter.go: every match, unfolded
-			if len(g.shown) == 0 {
-				items = append(items, sbProjItem{key: sbProjItemKey{sbPKEmpty, g.id}, kind: sbPKEmpty, g: gi})
-			}
-			for k, ti := range g.shown {
-				items = append(items, row(gi, ti, k))
-			}
-			continue
-		}
-		if len(g.threads) == 0 {
-			items = append(items, sbProjItem{key: sbProjItemKey{sbPKEmpty, g.id}, kind: sbPKEmpty, g: gi})
-			continue
-		}
-		revealed := s.projRevealed[g.id]
-		clear(marks)
-		flat := a.sbExpandTree(g.threads, true, false)
-		hasLg := false
-		for _, fr := range flat {
-			if fr.kind != lgFlatThread {
-				hasLg = true
-				break
-			}
-		}
-		if !hasLg {
-			list := make([]int, 0, len(flat))
-			for _, fr := range flat {
-				list = append(list, fr.rowIdx)
-				if fr.depth > 0 || fr.kids > 0 {
-					if t := a.sbThread(fr.rowIdx); t != nil {
-						marks[t.ID] = sbNestMark{depth: fr.depth, kids: fr.kids, isLgLeaf: fr.isLeaf, lgLeaf: fr.leaf}
-					}
-				}
-			}
-			nrow := func(ti, k int) sbProjItem {
-				it := row(gi, ti, k)
-				it.nest = marks[a.sbThread(ti).ID]
-				return it
-			}
-			wsID := ""
-			if g.ws != nil {
-				wsID = g.ws.ID
-			}
-			items = a.sbProjEmitGrouped(items, gi, g.id, wsID, list, recentN, revealed, nrow)
-			continue
-		}
-		// Emit 2-level Legion rows alongside regular project threads.
-		topCount := 0
-		for _, fr := range flat {
-			if fr.depth == 0 {
-				topCount++
-			}
-		}
-		folds := topCount > recentN
-		emitFlat := func(fr lgFlatRow, k int) {
-			if fr.kind == lgFlatThread {
-				it := row(gi, fr.rowIdx, k)
-				it.nest = sbNestMark{depth: fr.depth, kids: fr.kids, isLgLeaf: fr.isLeaf, lgLeaf: fr.leaf}
-				items = append(items, it)
-				return
-			}
-			var keyID string
-			switch fr.kind {
-			case lgFlatCmd:
-				keyID = "lgcmd:" + fr.tree.LeadRef
-			case lgFlatAgent:
-				keyID = "lgag:" + fr.agent.Key
-			case lgFlatHerdr:
-				keyID = "lgh:" + fr.session.Ref
-			}
-			items = append(items, sbProjItem{
-				key:   sbProjItemKey{sbPKLgRow, keyID},
-				kind:  sbPKLgRow,
-				g:     gi,
-				idx:   k,
-				lgRow: fr,
-			})
-		}
-		if folds && !revealed {
-			seenTop := 0
-			hiddenTop := 0
-			inHidden := false
-			for k, fr := range flat {
-				if fr.depth == 0 {
-					seenTop++
-					inHidden = seenTop > recentN
-					if inHidden {
-						hiddenTop++
-					}
-				}
-				if !inHidden || (fr.kind == lgFlatThread && a.sbThread(fr.rowIdx).ID == a.current) {
-					emitFlat(fr, k)
-				}
-			}
-			items = append(items, sbProjItem{key: sbProjItemKey{sbPKFold, g.id}, kind: sbPKFold, g: gi, hidden: hiddenTop})
-			continue
-		}
-		for k, fr := range flat {
-			emitFlat(fr, k)
-		}
-		if folds {
-			items = append(items, sbProjItem{key: sbProjItemKey{sbPKFold, g.id}, kind: sbPKFold, g: gi, hidden: -1})
-		}
+		giItems := a.sbProjEmitOneGroup(gi, g, recentN, row, marks)
+		groupItems[gi] = giItems
+		items = append(items, giItems...)
 	}
 	if !w3On() { // the retro tree keeps its PROJECTS header and its button
 		// g past the groups: no project's sticky header or motion is its.
@@ -969,9 +980,142 @@ func (a *App) sbProjBuild() {
 	}
 	s.proj.groups = groups
 	s.projItems = items
+	s.projBaseKey = baseKey
+	s.projBaseGroups = groups
+	s.projBaseUpdated = updatedMap
+	s.projBaseMerged = merged
+	s.projBaseIdleN = idleN
+	s.projBaseIdleFrom = idleFrom
+	s.projBaseRecentN = recentN
+	s.projBaseTotal = s.proj.total
+	s.projBaseProjects = s.proj.projects
+	s.projGroupItems = groupItems
+	s.projGroupOfThread = groupOfThread
+	s.projLastCurrent = a.current
+	s.projHasBase = !revealing
 	if revealing {
 		a.sbRevealScroll()
 	}
+}
+
+// sbProjEmitOneGroup builds the flattened sidebar rows for one project group.
+func (a *App) sbProjEmitOneGroup(gi int, g *sbProjGroup, recentN int, row func(gi, ti, idx int) sbProjItem, marks map[string]sbNestMark) []sbProjItem {
+	s := &a.sb
+	items := make([]sbProjItem, 0, min(len(g.threads), recentN+3)+2)
+	items = append(items, sbProjItem{key: sbProjItemKey{sbPKHeader, g.id}, kind: sbPKHeader, g: gi})
+	if s.projCollapsed[g.id] {
+		// The open chat stays in sight under its shut project, so the
+		// sidebar always shows where you are.
+		for k, ti := range g.threads {
+			if a.sbThread(ti).ID == a.current {
+				items = append(items, row(gi, ti, k))
+				break
+			}
+		}
+		return items
+	}
+	if g.filtered { // sb_filter.go: every match, unfolded
+		if len(g.shown) == 0 {
+			items = append(items, sbProjItem{key: sbProjItemKey{sbPKEmpty, g.id}, kind: sbPKEmpty, g: gi})
+		}
+		for k, ti := range g.shown {
+			items = append(items, row(gi, ti, k))
+		}
+		return items
+	}
+	if len(g.threads) == 0 {
+		items = append(items, sbProjItem{key: sbProjItemKey{sbPKEmpty, g.id}, kind: sbPKEmpty, g: gi})
+		return items
+	}
+	revealed := s.projRevealed[g.id]
+	clear(marks)
+	flat := a.sbExpandTree(g.threads, true, false)
+	hasLg := false
+	for _, fr := range flat {
+		if fr.kind != lgFlatThread {
+			hasLg = true
+			break
+		}
+	}
+	if !hasLg {
+		list := make([]int, 0, len(flat))
+		for _, fr := range flat {
+			list = append(list, fr.rowIdx)
+			if fr.depth > 0 || fr.kids > 0 {
+				if t := a.sbThread(fr.rowIdx); t != nil {
+					marks[t.ID] = sbNestMark{depth: fr.depth, kids: fr.kids, isLgLeaf: fr.isLeaf, lgLeaf: fr.leaf}
+				}
+			}
+		}
+		nrow := func(ti, k int) sbProjItem {
+			it := row(gi, ti, k)
+			it.nest = marks[a.sbThread(ti).ID]
+			return it
+		}
+		wsID := ""
+		if g.ws != nil {
+			wsID = g.ws.ID
+		}
+		return a.sbProjEmitGrouped(items, gi, g.id, wsID, list, recentN, revealed, nrow)
+	}
+	// Emit 2-level Legion rows alongside regular project threads.
+	topCount := 0
+	for _, fr := range flat {
+		if fr.depth == 0 {
+			topCount++
+		}
+	}
+	folds := topCount > recentN
+	emitFlat := func(fr lgFlatRow, k int) {
+		if fr.kind == lgFlatThread {
+			it := row(gi, fr.rowIdx, k)
+			it.nest = sbNestMark{depth: fr.depth, kids: fr.kids, isLgLeaf: fr.isLeaf, lgLeaf: fr.leaf}
+			items = append(items, it)
+			return
+		}
+		var keyID string
+		switch fr.kind {
+		case lgFlatCmd:
+			keyID = "lgcmd:" + fr.tree.LeadRef
+		case lgFlatAgent:
+			keyID = "lgag:" + fr.agent.Key
+		case lgFlatHerdr:
+			keyID = "lgh:" + fr.session.Ref
+		}
+		items = append(items, sbProjItem{
+			key:   sbProjItemKey{sbPKLgRow, keyID},
+			kind:  sbPKLgRow,
+			g:     gi,
+			idx:   k,
+			lgRow: fr,
+		})
+	}
+	if folds && !revealed {
+		seenTop := 0
+		hiddenTop := 0
+		inHidden := false
+		for k, fr := range flat {
+			if fr.depth == 0 {
+				seenTop++
+				inHidden = seenTop > recentN
+				if inHidden {
+					hiddenTop++
+				}
+			}
+			if !inHidden || (fr.kind == lgFlatThread && a.sbThread(fr.rowIdx).ID == a.current) {
+				emitFlat(fr, k)
+			}
+		}
+		items = append(items, sbProjItem{key: sbProjItemKey{sbPKFold, g.id}, kind: sbPKFold, g: gi, hidden: hiddenTop})
+		return items
+	}
+	for k, fr := range flat {
+		emitFlat(fr, k)
+	}
+	if folds {
+		items = append(items, sbProjItem{key: sbProjItemKey{sbPKFold, g.id}, kind: sbPKFold, g: gi, hidden: -1})
+	}
+	return items
 }
 
 // sbProjOrder is settings.ui.projectSidebarOrder.

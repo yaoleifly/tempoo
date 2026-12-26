@@ -448,7 +448,13 @@ func (a *App) writeLive(ts *threadState, m api.Message) {
 	ts.ledger.MarkLiveWrite(m.ID)
 	base := ts.data
 	if base != nil && base.ID == m.ThreadID {
-		if i := indexOf(base.Messages, m.ID); i >= 0 {
+		i := -1
+		if n := len(base.Messages); n > 0 && base.Messages[n-1].ID == m.ID {
+			i = n - 1
+		} else {
+			i = indexOf(base.Messages, m.ID)
+		}
+		if i >= 0 {
 			cur := &base.Messages[i]
 			slot := cur.Metadata.SlotID
 			if (m.Metadata.SlotID == "" || m.Metadata.SlotID == slot) && ledger.SendKey(cur) == ledger.SendKey(&m) {

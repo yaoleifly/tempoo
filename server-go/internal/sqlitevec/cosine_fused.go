@@ -8,6 +8,10 @@ package sqlitevec
 // element through FMADDS. Go fuses c + x*y into FMADDS on arm64; the
 // float32 conversions in the paired loop stop it there.
 func sums(a, b []float32) (dot, aMag, bMag float32) {
+	if len(a) == 0 {
+		return 0, 0, 0
+	}
+	_ = b[len(a)-1]
 	n := len(a) &^ 1
 	for i := 0; i < n; i++ {
 		x, y := a[i], b[i]

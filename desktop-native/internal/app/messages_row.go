@@ -220,6 +220,24 @@ func msgMetaBool(m *api.Message, key string) bool {
 	return bytes.Equal(bytes.TrimSpace(raw), []byte("true"))
 }
 
+// msgMetaString reads a string metadata field without forcing caller-side
+// interface{} boxing / heap escape on every frame.
+func msgMetaString(m *api.Message, key string) (string, bool) {
+	raw, ok := msgMetaRaw(m, key)
+	if !ok {
+		return "", false
+	}
+	t := bytes.TrimSpace(raw)
+	if len(t) >= 2 && t[0] == '"' && t[len(t)-1] == '"' && bytes.IndexByte(t[1:len(t)-1], '\\') < 0 {
+		return string(t[1 : len(t)-1]), true
+	}
+	var s string
+	if json.Unmarshal(t, &s) == nil {
+		return s, true
+	}
+	return "", false
+}
+
 // msgPlural is i18next's count suffix: English has _one, Chinese and
 // Japanese only _other.
 func msgPlural(key, one, other string, n int) string {
@@ -235,6 +253,50 @@ func msgSentAt(m *api.Message) (time.Time, bool) {
 	at := m.CreatedAt
 	if at == "" {
 		at = m.Timestamp
+	}
+	if at == "" {
+		return time.Time{}, false
+	}
+	// Fast zero-alloc path for standard UTC ISO-8601 ("YYYY-MM-DDTHH:MM:SS(.nnn)Z").
+	if n := len(at); (n == 20 || n == 24) && at[4] == '-' && at[7] == '-' && at[10] == 'T' && at[13] == ':' && at[16] == ':' && at[n-1] == 'Z' {
+		d2 := func(i int) (int, bool) {
+			a, b := at[i]-'0', at[i+1]-'0'
+			if a > 9 || b > 9 {
+				return 0, false
+			}
+			return int(a)*10 + int(b), true
+		}
+		yHi, ok1 := d2(0)
+		yLo, ok2 := d2(2)
+		mo, ok3 := d2(5)
+		day, ok4 := d2(8)
+		hr, ok5 := d2(11)
+		mi, ok6 := d2(14)
+		sec, ok7 := d2(17)
+		if ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7 && mo >= 1 && mo <= 12 && day >= 1 && day <= 31 && hr <= 23 && mi <= 59 && sec <= 59 {
+			nsec := 0
+			msOK := true
+			if n == 24 {
+				if at[19] != '.' {
+					msOK = false
+				} else {
+					mHi, ok8 := d2(20)
+					mLo := at[22] - '0'
+					if ok8 && mLo <= 9 {
+						nsec = (mHi*10 + int(mLo)) * 1_000_000
+					} else {
+						msOK = false
+					}
+				}
+			}
+			if msOK {
+				year := yHi*100 + yLo
+				t := time.Date(year, time.Month(mo), day, hr, mi, sec, nsec, time.UTC)
+				if t.Year() == year && int(t.Month()) == mo && t.Day() == day {
+					return t.Local(), true
+				}
+			}
+		}
 	}
 	t, err := time.Parse(time.RFC3339Nano, at)
 	if err != nil {

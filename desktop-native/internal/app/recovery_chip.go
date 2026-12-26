@@ -35,16 +35,17 @@ func recoveryInjected(m *api.Message) bool {
 	if m.Role() != "user" {
 		return false
 	}
-	if msgMetaBool(m, "isRecoveryInjected") {
-		return true
+	if len(m.Metadata.Extra) > 0 || len(m.Message.Metadata) > 0 {
+		if msgMetaBool(m, "isRecoveryInjected") {
+			return true
+		}
+		if src, ok := msgMetaString(m, "source"); ok && src == "recovery" {
+			return true
+		}
 	}
-	var src string
-	if msgMeta(m, "source", &src) && src == "recovery" {
-		return true
-	}
-	for _, pt := range m.Message.Parts {
-		if pt.Type == "text" {
-			return recoveryText(pt.Text)
+	for i := range m.Message.Parts {
+		if m.Message.Parts[i].Type == "text" {
+			return recoveryText(m.Message.Parts[i].Text)
 		}
 	}
 	return false

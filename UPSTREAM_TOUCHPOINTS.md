@@ -3,7 +3,7 @@
 Tempoo is a thin MIT-licensed fork of [`yetone/alma`](https://github.com/yetone/alma) (macOS desktop focus).
 To keep weekly upstream syncs small and predictable, every **modified upstream file** must be listed here.
 
-## Modified upstream files (45 total)
+## Modified upstream files (70 total)
 
 ### Coexistence isolation (Tempoo vs official Alma)
 
@@ -71,6 +71,25 @@ To keep weekly upstream syncs small and predictable, every **modified upstream f
 | `.github/workflows/postmortem-check.yml` | Removed (upstream Alma internal postmortem workflow unused in Tempoo fork) |
 | `.github/workflows/postmortem-generate.yml` | Removed (upstream Alma internal postmortem workflow unused in Tempoo fork) |
 
+### Phase 1 performance optimizations (first-principles quick wins)
+
+| File | Why |
+| --- | --- |
+| `server-go/internal/sqlitevec/cosine_fused.go` | Hoist slice bounds check before arm64 cosine inner loop |
+| `server-go/internal/memories/sleep.go` | Route `findSimilarPairs` (N ≥ 128) through Apple Accelerate `CosinePairsAbove` + bit-exact `cosineSimilarity` verification |
+| `server-go/internal/schema/tables.go` | Add partial covering index `idx_activity_ocr_frames_embedding_created` on `(created_at DESC) WHERE embedding IS NOT NULL` |
+| `server-go/internal/schema/testdata/schema.golden` | Update schema golden with `idx_activity_ocr_frames_embedding_created` |
+| `server-go/internal/schema/testdata/schema-old.golden` | Update legacy schema golden with `idx_activity_ocr_frames_embedding_created` |
+| `server-go/internal/threadshttp/search.go` | Zero-alloc `parseStrictISOMilli` timestamp parser and batched `workspaces` name lookup in `SearchThreads` |
+| `server-go/internal/perfbaseline/baseline_bench_test.go` | Add `BenchmarkBaseline_G5b_MemorySleepCosine_2000x384_Accelerate` comparison benchmark |
+| `desktop-native/internal/api/delta.go` | Fast path single-delta `Accumulator.Apply` without slice copy/sort |
+| `desktop-native/internal/app/events.go` | O(1) tail-element check in `writeLive` before scanning `base.Messages` |
+| `desktop-native/internal/app/messages_row.go` | Add zero-escape `msgMetaString` and zero-alloc ISO-8601 fast path in `msgSentAt` |
+| `desktop-native/internal/app/recovery_chip.go` | Use `msgMetaString` in `recoveryInjected` to eliminate per-frame heap escapes |
+| `desktop-native/internal/app/sidebar_state.go` | Store Stage-A project grouping cache fields (`projBase*`, `projGroupItems`, `projGroupOfThread`) |
+| `desktop-native/internal/app/sidebar_project.go` | Incremental `sbProjBuild` reuse across active chat switches (`a.current` changes) |
+| `desktop-native/internal/sidecar/fa6_path.go` | Cache login shell `PATH` in `shell-path-cache.json` invalidated by shell binary & rc/profile `(size, mtime)` stamps |
+
 ## Tempoo-only files (zero upstream conflict surface)
 
 - `.upstream-ref`
@@ -104,3 +123,9 @@ To keep weekly upstream syncs small and predictable, every **modified upstream f
 - `desktop-native/internal/sidecar/tempoo_isolation_test.go`
 - `server-go/internal/turns/monk_headers.go`
 - `server-go/internal/turns/monk_headers_test.go`
+- `server-go/internal/sqlitevec/accelerate_darwin.go`
+- `server-go/internal/sqlitevec/accelerate_other.go`
+- `server-go/internal/sqlitevec/batch.go`
+- `server-go/internal/sqlitevec/batch_test.go`
+- `desktop-native/internal/sidecar/fa6_path_cache_test.go`
+- `desktop-native/internal/app/sidebar_project_cache_test.go`

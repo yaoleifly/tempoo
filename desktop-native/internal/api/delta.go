@@ -222,8 +222,11 @@ func (a *Accumulator) AdoptSnapshotEarly(early []Delta) bool {
 
 // Apply folds in a batch and reports whether the message changed.
 func (a *Accumulator) Apply(batch []Delta) bool {
-	ds := append([]Delta(nil), batch...)
-	sort.SliceStable(ds, func(i, j int) bool { return ds[i].Seq < ds[j].Seq })
+	ds := batch
+	if len(batch) > 1 {
+		ds = append([]Delta(nil), batch...)
+		sort.SliceStable(ds, func(i, j int) bool { return ds[i].Seq < ds[j].Seq })
+	}
 	changed := false
 	for _, d := range ds {
 		if isOutOfBandDelta(d) {

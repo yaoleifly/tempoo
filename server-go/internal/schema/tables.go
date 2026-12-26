@@ -733,6 +733,7 @@ func (m *migrator) createTables() {
 		`CREATE INDEX IF NOT EXISTS idx_activity_ocr_frames_session ON activity_ocr_frames(session_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_activity_ocr_frames_snapshot ON activity_ocr_frames(snapshot_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_activity_ocr_frames_embedding_null ON activity_ocr_frames(session_id) WHERE embedding IS NULL`,
+		`CREATE INDEX IF NOT EXISTS idx_activity_ocr_frames_embedding_created ON activity_ocr_frames(created_at DESC) WHERE embedding IS NOT NULL`,
 		`CREATE INDEX IF NOT EXISTS idx_activity_summaries_date ON activity_summaries(kind, date_key)`,
 		`CREATE INDEX IF NOT EXISTS idx_activity_sessions_project ON activity_sessions(project)`,
 	}

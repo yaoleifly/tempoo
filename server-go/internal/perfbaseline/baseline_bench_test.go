@@ -347,3 +347,34 @@ func BenchmarkBaseline_G5_MemorySleepCosine_2000x384(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkBaseline_G5b_MemorySleepCosine_2000x384_Accelerate(b *testing.B) {
+	const N = 2000
+	const D = 384
+	vecs := make([][]float32, N)
+	for i := range N {
+		v := make([]float32, D)
+		for d := range D {
+			v[d] = float32(math.Sin(float64(i)*0.1 + float64(d)*0.01))
+		}
+		vecs[i] = v
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	const eps = 1e-4
+	for b.Loop() {
+		pairs, ok := sqlitevec.CosinePairsAbove(vecs, 0.95-eps)
+		if !ok {
+			b.Skip("Accelerate unavailable")
+		}
+		hits := 0
+		for _, p := range pairs {
+			if float64(p.Sim) >= 0.95+eps || 1-float64(sqlitevec.Cosine(vecs[p.I], vecs[p.J])) >= 0.95 {
+				hits++
+			}
+		}
+		if hits < 0 {
+			b.Fatal(hits)
+		}
+	}
+}

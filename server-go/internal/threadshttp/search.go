@@ -276,6 +276,43 @@ type SearchOpts struct {
 	MetadataOnly, Raw                      bool
 }
 
+// parseStrictISOMilli parses a strict UTC ISO-8601 timestamp
+// ("YYYY-MM-DDTHH:MM:SS.mmmZ") without regex or allocations.
+func parseStrictISOMilli(s string) (int64, bool) {
+	if len(s) != 24 || s[4] != '-' || s[7] != '-' || s[10] != 'T' || s[13] != ':' || s[16] != ':' || s[19] != '.' || s[23] != 'Z' {
+		return 0, false
+	}
+	d2 := func(i int) (int, bool) {
+		a, b := s[i]-'0', s[i+1]-'0'
+		if a > 9 || b > 9 {
+			return 0, false
+		}
+		return int(a)*10 + int(b), true
+	}
+	yHi, ok1 := d2(0)
+	yLo, ok2 := d2(2)
+	mo, ok3 := d2(5)
+	day, ok4 := d2(8)
+	hr, ok5 := d2(11)
+	mi, ok6 := d2(14)
+	sec, ok7 := d2(17)
+	msHi, ok8 := d2(20)
+	msLo := s[22] - '0'
+	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 || !ok7 || !ok8 || msLo > 9 {
+		return 0, false
+	}
+	year := yHi*100 + yLo
+	ms := msHi*10 + int(msLo)
+	if mo < 1 || mo > 12 || day < 1 || day > 31 || hr > 23 || mi > 59 || sec > 59 {
+		return 0, false
+	}
+	t := time.Date(year, time.Month(mo), day, hr, mi, sec, ms*1_000_000, time.UTC)
+	if t.Year() != year || int(t.Month()) != mo || t.Day() != day {
+		return 0, false
+	}
+	return t.UnixMilli(), true
+}
+
 // SearchThreads is databaseService.searchThreads(keyword, o) over a trimmed,
 // non-empty keyword; httpx.ErrDefer where Node would answer otherwise.
 func SearchThreads(db *sql.DB, keyword string, o SearchOpts) ([]any, error) {
@@ -473,18 +510,18 @@ func SearchThreads(db *sql.DB, keyword string, o SearchOpts) ([]any, error) {
 					createdAt = float64(n)
 				}
 				updatedAt, ok := updatedRaw.(string)
-				if !ok || !strictISO.MatchString(updatedAt) {
+				if !ok {
 					trows.Close()
 					return errDefer // new Date(updatedAt) in the sort
 				}
-				ut, err := time.Parse("2006-01-02T15:04:05.000Z", updatedAt)
-				if err != nil {
+				updatedMs, ok := parseStrictISOMilli(updatedAt)
+				if !ok {
 					trows.Close()
 					return errDefer
 				}
 				liteByID[tid] = threadLite{
 					id: tid, title: title, workspaceID: wsID, model: model,
-					isGenerating: isGen, createdAt: createdAt, updatedAt: updatedAt, updatedMs: ut.UnixMilli(),
+					isGenerating: isGen, createdAt: createdAt, updatedAt: updatedAt, updatedMs: updatedMs,
 				}
 			}
 			trows.Close()
@@ -517,7 +554,57 @@ func SearchThreads(db *sql.DB, keyword string, o SearchOpts) ([]any, error) {
 			return cands[i].t.updatedMs > cands[j].t.updatedMs
 		})
 
+		// Batch-fetch workspace names for the top candidate window to avoid N+1
+		// queries across the WASM SQLite boundary.
 		wsNameCache := map[any]any{}
+		if o.Limit > 0 {
+			wsIDs := make([]any, 0, min(len(cands), o.Limit))
+			wsSeen := make(map[any]bool, min(len(cands), o.Limit))
+			for i := 0; i < len(cands) && i < o.Limit*2; i++ {
+				wsID := cands[i].t.workspaceID
+				if jsonx.Truthy(wsID) && !wsSeen[wsID] {
+					wsSeen[wsID] = true
+					wsIDs = append(wsIDs, wsID)
+				}
+			}
+			if len(wsIDs) > 0 {
+				marks := strings.Repeat("?,", len(wsIDs))
+				marks = marks[:len(marks)-1]
+				wrows, werr := tx.Query(`SELECT "id", "name" FROM "workspaces" WHERE "id" IN (`+marks+`)`, wsIDs...)
+				if werr != nil {
+					return werr
+				}
+				for wrows.Next() {
+					var wid, name any
+					if serr := wrows.Scan(&wid, &name); serr != nil {
+						wrows.Close()
+						return serr
+					}
+					switch x := name.(type) {
+					case string:
+						wsNameCache[wid] = x
+					case int64:
+						wsNameCache[wid] = float64(x)
+					case float64:
+						wsNameCache[wid] = x
+					case nil:
+						wsNameCache[wid] = nil
+					default:
+						wrows.Close()
+						return errDefer
+					}
+				}
+				wrows.Close()
+				if werr := wrows.Err(); werr != nil {
+					return werr
+				}
+				for _, wid := range wsIDs {
+					if _, exists := wsNameCache[wid]; !exists {
+						wsNameCache[wid] = nil
+					}
+				}
+			}
+		}
 		for _, cand := range cands {
 			if len(results) >= o.Limit {
 				break

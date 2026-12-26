@@ -75,6 +75,22 @@ type sbState struct {
 	projLead     int // leading scrollable top-section rows before projItems
 	projList     ui.ListState
 	proj         sbProjState
+	// Cached Stage-A project grouping & per-group emitted items (independent of
+	// a.current) so switching active threads only re-emits the 0–2 affected
+	// project groups instead of re-grouping & re-sorting all threads.
+	projBaseKey       sbProjKey
+	projBaseGroups    []sbProjGroup
+	projBaseUpdated   map[int]int64
+	projBaseMerged    map[string]bool
+	projBaseIdleN     int
+	projBaseIdleFrom  int
+	projBaseRecentN   int
+	projBaseTotal     int
+	projBaseProjects  int
+	projGroupItems    [][]sbProjItem
+	projGroupOfThread map[string]int
+	projLastCurrent   string
+	projHasBase       bool
 
 	// GTD mode.
 	gtdOpen     map[string]bool // gtdSidebarSections: true = open

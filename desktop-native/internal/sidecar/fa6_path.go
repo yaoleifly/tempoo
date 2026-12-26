@@ -2,6 +2,7 @@ package sidecar
 
 import (
 	"context"
+	"encoding/json"
 	"log"
 	"os"
 	"os/exec"
@@ -96,6 +97,11 @@ func fa6StartPathJob() *fa6PathJob {
 	go func() {
 		defer cancel()
 		start := time.Now()
+		if cached, ok := fa6LoadCachedPath(); ok {
+			j.path, j.took = cached, time.Since(start)
+			close(j.done)
+			return
+		}
 		p, timedOut := fa6ShellPathCtx(ctx, 10*time.Second)
 		if p == "" && timedOut {
 			// A profile can be slow only while the machine boots, the
@@ -103,10 +109,139 @@ func fa6StartPathJob() *fa6PathJob {
 			// longer wait still yields its PATH (T3Code #35033).
 			p, _ = fa6ShellPathCtx(ctx, 20*time.Second)
 		}
+		if p != "" {
+			fa6SaveCachedPath(p)
+		}
 		j.path, j.took = p, time.Since(start)
 		close(j.done)
 	}()
 	return j
+}
+
+type fa6PathFileStamp struct {
+	Path  string `json:"path"`
+	Size  int64  `json:"size"`
+	Mtime int64  `json:"mtime"`
+}
+
+type fa6PathCacheEntry struct {
+	Shell  string             `json:"shell"`
+	Stamps []fa6PathFileStamp `json:"stamps"`
+	Path   string             `json:"path"`
+}
+
+func fa6ShellBin() string {
+	sh := os.Getenv("SHELL")
+	if sh == "" {
+		sh = "/bin/sh"
+		if runtime.GOOS == "darwin" {
+			sh = "/bin/zsh"
+		}
+	}
+	return sh
+}
+
+func fa6ProfileFiles(home string) []string {
+	files := []string{"/etc/paths", "/etc/profile", "/etc/zprofile", "/etc/zshrc"}
+	if home != "" {
+		files = append(files,
+			filepath.Join(home, ".zshenv"),
+			filepath.Join(home, ".zprofile"),
+			filepath.Join(home, ".zshrc"),
+			filepath.Join(home, ".zlogin"),
+			filepath.Join(home, ".bash_profile"),
+			filepath.Join(home, ".bashrc"),
+			filepath.Join(home, ".profile"),
+		)
+	}
+	return files
+}
+
+func fa6CollectStamps(home string) []fa6PathFileStamp {
+	files := fa6ProfileFiles(home)
+	out := make([]fa6PathFileStamp, 0, len(files))
+	for _, f := range files {
+		fi, err := os.Stat(f)
+		if err != nil {
+			continue
+		}
+		out = append(out, fa6PathFileStamp{
+			Path:  f,
+			Size:  fi.Size(),
+			Mtime: fi.ModTime().UnixNano(),
+		})
+	}
+	return out
+}
+
+func fa6StampsEqual(a, b []fa6PathFileStamp) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func fa6PathCacheFile() string {
+	dir := DataDir()
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "shell-path-cache.json")
+}
+
+func fa6LoadCachedPath() (string, bool) {
+	if os.Getenv("ALMA_FA6_NO_PATH_CACHE") == "1" {
+		return "", false
+	}
+	p := fa6PathCacheFile()
+	if p == "" {
+		return "", false
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return "", false
+	}
+	var e fa6PathCacheEntry
+	if json.Unmarshal(raw, &e) != nil || e.Path == "" {
+		return "", false
+	}
+	if e.Shell != fa6ShellBin() {
+		return "", false
+	}
+	home, _ := os.UserHomeDir()
+	if !fa6StampsEqual(e.Stamps, fa6CollectStamps(home)) {
+		return "", false
+	}
+	return e.Path, true
+}
+
+func fa6SaveCachedPath(path string) {
+	if os.Getenv("ALMA_FA6_NO_PATH_CACHE") == "1" || path == "" {
+		return
+	}
+	p := fa6PathCacheFile()
+	if p == "" {
+		return
+	}
+	home, _ := os.UserHomeDir()
+	b, err := json.Marshal(fa6PathCacheEntry{
+		Shell:  fa6ShellBin(),
+		Stamps: fa6CollectStamps(home),
+		Path:   path,
+	})
+	if err != nil {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(p), 0o755)
+	tmp := p + ".tmp"
+	if os.WriteFile(tmp, b, 0o600) == nil {
+		_ = os.Rename(tmp, p)
+	}
 }
 
 func fa6TakePathJob() *fa6PathJob {
