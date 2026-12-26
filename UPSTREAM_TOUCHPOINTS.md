@@ -3,7 +3,7 @@
 Tempoo is a thin MIT-licensed fork of [`yetone/alma`](https://github.com/yetone/alma) (macOS desktop focus).
 To keep weekly upstream syncs small and predictable, every **modified upstream file** must be listed here.
 
-## Modified upstream files (70 total)
+## Modified upstream files (74 total)
 
 ### Coexistence isolation (Tempoo vs official Alma)
 
@@ -90,6 +90,17 @@ To keep weekly upstream syncs small and predictable, every **modified upstream f
 | `desktop-native/internal/app/sidebar_project.go` | Incremental `sbProjBuild` reuse across active chat switches (`a.current` changes) |
 | `desktop-native/internal/sidecar/fa6_path.go` | Cache login shell `PATH` in `shell-path-cache.json` invalidated by shell binary & rc/profile `(size, mtime)` stamps |
 
+### Phase 2 engine optimizations (Raw JSON passthrough, SQLite pool tuning, zero-closure Markdown, gateway prewarm)
+
+| File | Why |
+| --- | --- |
+| `server-go/internal/threadshttp/b22.go` | Use `messagesTable.AllRaw` for HTTP `GET /api/threads/:id`, zero-alloc `isStrictISO`, single-pass `lightRows` slot ordering, and fast raw checks for `userParticipation`/`imageLike` |
+| `server-go/internal/threadshttp/threadshttp.go` | Support `jsonx.Raw` (and `{}` fast path) in `spreadBase` |
+| `server-go/internal/jsonx/jsonx.go` | Pre-size `bytes.Buffer` via `estimateJSONSize` in `jsonx.Marshal` to eliminate repeated buffer doublings on large thread responses |
+| `server-go/internal/store/store.go` | Raise idle connection retention (`15s → 2m`) and page cache (`2MB → 8MB`) to avoid cold WASM reconnect spikes and FTS5 page thrashing |
+| `server-go/internal/server/ready.go` | Trigger non-blocking `prewarmMonkGateway` after Go early-ready startup |
+| `desktop-native/third_party/mygo/ui/markdown/view.go` | Extract `buildBlockOne`/`placeBlockOne` to eliminate 2–3 per-block heap-escaping closures every frame in `blockRange` |
+
 ## Tempoo-only files (zero upstream conflict surface)
 
 - `.upstream-ref`
@@ -129,3 +140,4 @@ To keep weekly upstream syncs small and predictable, every **modified upstream f
 - `server-go/internal/sqlitevec/batch_test.go`
 - `desktop-native/internal/sidecar/fa6_path_cache_test.go`
 - `desktop-native/internal/app/sidebar_project_cache_test.go`
+- `server-go/internal/server/monk_prewarm.go`

@@ -149,9 +149,9 @@ func DSN(path string) string {
 // OS file cache holds the rest. ScanCacheKiB is for the one query that wants
 // more (WithScanCache).
 const (
-	ConnMaxIdle     = 15 * time.Second
+	ConnMaxIdle     = 2 * time.Minute
 	ConnMaxLifetime = 10 * time.Minute
-	CacheKiB        = 2000
+	CacheKiB        = 8000
 	ScanCacheKiB    = 16000
 )
 

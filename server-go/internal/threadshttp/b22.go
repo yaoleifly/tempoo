@@ -80,8 +80,8 @@ func (s *Service) threadsRTLong(ctx context.Context, op string, kv ...any) (*jso
 
 // lightRow is one chat_messages row without its message column.
 type lightRow struct {
-	id, slot, parent, parentTool, createdAt string
-	hasParent                               bool
+	id, slot, parent, parentTool, createdAt, timestamp string
+	hasParent                                          bool
 }
 
 func (m lightRow) slotKey() string {
@@ -131,8 +131,20 @@ func (m *lightMemo) ExecContext(ctx context.Context, q string, args ...any) (sql
 	return m.dbtx.ExecContext(ctx, q, args...)
 }
 
+func isStrictISO(s string) bool {
+	if len(s) != 24 || s[4] != '-' || s[7] != '-' || s[10] != 'T' || s[13] != ':' || s[16] != ':' || s[19] != '.' || s[23] != 'Z' {
+		return false
+	}
+	for _, i := range [17]int{0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18, 20, 21, 22} {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 func readLightRows(tx dbtx, threadID string) ([]lightRow, error) {
-	rows, err := tx.Query(`SELECT "id", "slot_id", "parent_id", "parent_tool_call_id", "created_at" FROM "chat_messages" WHERE "thread_id" = ?`, threadID)
+	rows, err := tx.Query(`SELECT "id", "slot_id", "parent_id", "parent_tool_call_id", "created_at", "timestamp" FROM "chat_messages" WHERE "thread_id" = ?`, threadID)
 	if err != nil {
 		return nil, err
 	}
@@ -140,14 +152,14 @@ func readLightRows(tx dbtx, threadID string) ([]lightRow, error) {
 	var out []lightRow
 	for rows.Next() {
 		var m lightRow
-		var slot, parent, tool sql.NullString
-		if err := rows.Scan(&m.id, &slot, &parent, &tool, &m.createdAt); err != nil {
+		var slot, parent, tool, ts sql.NullString
+		if err := rows.Scan(&m.id, &slot, &parent, &tool, &m.createdAt, &ts); err != nil {
 			return nil, deferWhy("row scan")
 		}
-		if !strictISO.MatchString(m.createdAt) {
+		if !isStrictISO(m.createdAt) {
 			return nil, deferWhy("createdAt not strict ISO")
 		}
-		m.slot, m.parent, m.hasParent, m.parentTool = slot.String, parent.String, parent.Valid, tool.String
+		m.slot, m.parent, m.hasParent, m.parentTool, m.timestamp = slot.String, parent.String, parent.Valid, tool.String, ts.String
 		out = append(out, m)
 	}
 	return out, rows.Err()
@@ -379,32 +391,24 @@ func readThreadWindowWF(tx dbtx, id string, win *threadWindowReq, repaired, well
 		}
 	}
 
-	// versionInfo: the slots' members in timestamp order, then sorted by
-	// createdAt (stable).
-	byID := map[string]lightRow{}
+	// versionInfo: lightRows already walked chat_messages in timestamp ASC order,
+	// so we build byID and bySlot in one pass without a second SQLite query.
+	byID := make(map[string]lightRow, len(all))
+	bySlot := make(map[string][]lightRow, len(all))
 	for _, m := range all {
 		byID[m.id] = m
-	}
-	vrows, err := tx.Query(`SELECT "id" FROM "chat_messages" WHERE "thread_id" = ? ORDER BY "timestamp" ASC`, id)
-	if err != nil {
-		return nil, err
-	}
-	bySlot := map[string][]lightRow{}
-	for vrows.Next() {
-		var mid string
-		if err := vrows.Scan(&mid); err != nil {
-			vrows.Close()
-			return nil, deferWhy("versions scan")
-		}
-		m := byID[mid]
-		bySlot[m.slotKey()] = append(bySlot[m.slotKey()], m)
-	}
-	vrows.Close()
-	if err := vrows.Err(); err != nil {
-		return nil, err
+		k := m.slotKey()
+		bySlot[k] = append(bySlot[k], m)
 	}
 	for _, sibs := range bySlot {
-		sort.SliceStable(sibs, func(i, j int) bool { return sibs[i].createdAt < sibs[j].createdAt })
+		if len(sibs) > 1 {
+			sort.SliceStable(sibs, func(i, j int) bool {
+				if sibs[i].createdAt != sibs[j].createdAt {
+					return sibs[i].createdAt < sibs[j].createdAt
+				}
+				return sibs[i].timestamp < sibs[j].timestamp
+			})
+		}
 	}
 
 	// The slot dedupe, the orphan re-parent and the dangling-entry drop
@@ -440,17 +444,25 @@ func readThreadWindowWF(tx dbtx, id string, win *threadWindowReq, repaired, well
 			return nil, deferWhy("surrogate column")
 		}
 	}
-	messages := []any{}
+	messages := make([]any, 0, len(path))
 	if len(path) > 0 {
 		args := make([]any, len(path))
 		for i, mid := range path {
 			args[i] = mid
 		}
-		rows, err := messagesTable.All(tx, `WHERE "id" IN (?`+strings.Repeat(", ?", len(path)-1)+`)`, args...)
+		var (
+			rows []any
+			err  error
+		)
+		if wellFormed {
+			rows, err = messagesTable.AllRaw(tx, `WHERE "id" IN (?`+strings.Repeat(", ?", len(path)-1)+`)`, args...)
+		} else {
+			rows, err = messagesTable.All(tx, `WHERE "id" IN (?`+strings.Repeat(", ?", len(path)-1)+`)`, args...)
+		}
 		if err != nil {
 			return nil, err
 		}
-		got := map[string]*jsonx.Object{}
+		got := make(map[string]*jsonx.Object, len(rows))
 		for _, v := range rows {
 			o := v.(*jsonx.Object)
 			got[o.Val("id").(string)] = o
@@ -512,7 +524,50 @@ var automatedSources = map[string]bool{"cron": true, "heartbeat": true, "system"
 // userParticipation is shared/lib/conversationTime.ts isUserParticipation;
 // errDefer where Node's would throw.
 func userParticipation(row *jsonx.Object) (bool, error) {
-	msg, ok := jsonx.AsObject(row.Val("message"))
+	msgVal := row.Val("message")
+	if raw, isRaw := msgVal.(jsonx.Raw); isRaw {
+		s := string(raw)
+		if len(s) < 2 || s[0] != '{' {
+			return false, errDefer
+		}
+		// Fast path: canonical JSON for non-user roles skips full AST parse.
+		if !strings.Contains(s, `"role":"user"`) {
+			return false, nil
+		}
+		if jsonx.Truthy(row.Val("parentToolCallId")) {
+			return false, nil
+		}
+		if role, ok := jsonx.RawField(raw, "role"); ok {
+			if role != "user" {
+				return false, nil
+			}
+			meta, _ := jsonx.AsObject(row.Val("metadata"))
+			if meta != nil {
+				if jsonx.Truthy(meta.Val("isCompactionIndicator")) || jsonx.Truthy(meta.Val("automated")) {
+					return false, nil
+				}
+				switch src := meta.Val("source").(type) {
+				case string:
+					if automatedSources[src] {
+						return false, nil
+					}
+				case []any:
+					return false, errDefer
+				}
+			}
+			if !strings.Contains(s, cronEnvelope) &&
+				(!strings.Contains(s, `"parts":`) || strings.Contains(s, `"parts":[{`) || strings.Contains(s, `"parts":[]`) || strings.Contains(s, `"parts":null`)) &&
+				!strings.Contains(s, `"parts":[null`) {
+				return true, nil
+			}
+		}
+		parsed, err := jsonx.Parse([]byte(s))
+		if err != nil {
+			return false, errDefer
+		}
+		msgVal = parsed
+	}
+	msg, ok := jsonx.AsObject(msgVal)
 	if !ok {
 		return false, errDefer
 	}
@@ -557,7 +612,9 @@ const isoLayout = "2006-01-02T15:04:05.000Z"
 
 // chronology is conversationChronology(rows) over strict-ISO send times.
 func chronology(rows []any) (*jsonx.Object, error) {
-	var first, last *time.Time
+	var firstAt, lastAt string
+	var firstMs, lastMs int64
+	hasUser := false
 	for _, v := range rows {
 		row := v.(*jsonx.Object)
 		user, err := userParticipation(row)
@@ -568,29 +625,31 @@ func chronology(rows []any) (*jsonx.Object, error) {
 			continue
 		}
 		at, _ := row.Val("createdAt").(string)
-		if !strictISO.MatchString(at) {
+		ms, ok := parseStrictISOMilli(at)
+		if !ok {
 			return nil, errDefer
 		}
-		tm, err := time.Parse(isoLayout, at)
-		if err != nil {
-			return nil, errDefer
+		if !hasUser {
+			firstAt, lastAt = at, at
+			firstMs, lastMs = ms, ms
+			hasUser = true
+			continue
 		}
-		if first == nil || tm.Before(*first) {
-			first = &tm
+		if ms < firstMs {
+			firstMs, firstAt = ms, at
 		}
-		if last == nil || tm.After(*last) {
-			last = &tm
+		if ms > lastMs {
+			lastMs, lastAt = ms, at
 		}
 	}
 	out := jsonx.NewObject()
-	iso := func(t *time.Time) any {
-		if t == nil {
-			return nil
-		}
-		return t.UTC().Format(isoLayout)
+	if hasUser {
+		out.Set("firstUserMessageAt", firstAt)
+		out.Set("lastUserMessageAt", lastAt)
+	} else {
+		out.Set("firstUserMessageAt", nil)
+		out.Set("lastUserMessageAt", nil)
 	}
-	out.Set("firstUserMessageAt", iso(first))
-	out.Set("lastUserMessageAt", iso(last))
 	out.Set("coverage", "active-path")
 	return out, nil
 }
@@ -600,6 +659,21 @@ func chronology(rows []any) (*jsonx.Object, error) {
 // output carrying an image): those reads and copies stay Node's. A part
 // whose shape would make those helpers throw defers too.
 func imageLike(msg any) (bool, error) {
+	if raw, isRaw := msg.(jsonx.Raw); isRaw {
+		s := string(raw)
+		if len(s) < 2 || s[0] != '{' {
+			return false, errDefer
+		}
+		if !strings.Contains(s, `"type":"file"`) && !strings.Contains(s, `"image_`) &&
+			(!strings.Contains(s, `"parts":`) || strings.Contains(s, `"parts":[{`) || strings.Contains(s, `"parts":[]`) || strings.Contains(s, `"parts":null`)) {
+			return false, nil
+		}
+		parsed, err := jsonx.Parse([]byte(s))
+		if err != nil {
+			return false, errDefer
+		}
+		msg = parsed
+	}
 	m, ok := jsonx.AsObject(msg)
 	if !ok {
 		return false, errDefer
@@ -1103,6 +1177,13 @@ func readGetThreadImagesAt(tx dbtx, id string, live bool, images func(dbtx, *jso
 		}
 		if images == nil {
 			return nil, deferWhy("image parts")
+		}
+		if raw, isRaw := row.Val("message").(jsonx.Raw); isRaw {
+			parsed, perr := jsonx.Parse([]byte(raw))
+			if perr != nil {
+				return nil, deferWhy("image parts")
+			}
+			row.Set("message", parsed)
 		}
 		if why := images(tx, row); why != "" {
 			if why == staleGalleryWhy {

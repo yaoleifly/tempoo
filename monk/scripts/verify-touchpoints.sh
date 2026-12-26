@@ -45,7 +45,7 @@ is_declared() {
 is_tempoo_only() {
   local p="$1"
   case "$p" in
-    .upstream-ref|UPSTREAM_TOUCHPOINTS.md|MONK_NOTICE.md|monk/*|.github/workflows/sync-upstream.yml|desktop-native/internal/app/prov_monk_icon*.go|desktop-native/internal/app/monk_*.go|desktop-native/internal/app/tempoo_*.go|desktop-native/internal/i18n/rebrand*.go|desktop-native/internal/theme/assets/tempoo-icon.png|desktop-native/internal/sidecar/tempoo_isolation_test.go|server-go/internal/turns/monk_headers*.go)
+    .upstream-ref|UPSTREAM_TOUCHPOINTS.md|MONK_NOTICE.md|monk/*|.github/workflows/sync-upstream.yml|desktop-native/internal/app/prov_monk_icon*.go|desktop-native/internal/app/monk_*.go|desktop-native/internal/app/tempoo_*.go|desktop-native/internal/app/sidebar_project_cache_test.go|desktop-native/internal/i18n/rebrand*.go|desktop-native/internal/theme/assets/tempoo-icon.png|desktop-native/internal/sidecar/tempoo_isolation_test.go|desktop-native/internal/sidecar/fa6_path_cache_test.go|server-go/internal/turns/monk_headers*.go|server-go/internal/sqlitevec/accelerate_*.go|server-go/internal/sqlitevec/batch*.go|server-go/internal/server/monk_prewarm.go)
       return 0 ;;
     *)
       return 1 ;;

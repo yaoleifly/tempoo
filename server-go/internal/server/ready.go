@@ -178,5 +178,6 @@ func (s *Server) markStartupDone(allDone bool) {
 		return
 	}
 	s.setEarlyReady()
+	s.prewarmMonkGateway()
 	log.Printf("[alma-server] startup steps done in Go: serving before Node")
 }

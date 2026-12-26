@@ -329,9 +329,54 @@ func IsJSObject(v any) bool {
 // Marshal encodes v as JSON.stringify would.
 func Marshal(v any) []byte {
 	var b bytes.Buffer
-	b.Grow(256)
+	est := estimateJSONSize(v, 0)
+	if est < 256 {
+		est = 256
+	}
+	b.Grow(est)
 	write(&b, v)
 	return b.Bytes()
+}
+
+// estimateJSONSize computes a fast lower-bound byte size so large responses
+// (e.g. 400-message threads with jsonx.Raw payloads) allocate one buffer
+// instead of repeatedly doubling bytes.Buffer.
+func estimateJSONSize(v any, depth int) int {
+	if depth > 6 {
+		return 64
+	}
+	switch x := v.(type) {
+	case nil:
+		return 4
+	case bool:
+		return 5
+	case float64, int, int64:
+		return 12
+	case string:
+		return len(x) + 4
+	case Raw:
+		return len(x)
+	case []any:
+		n := 2 + len(x)
+		for _, e := range x {
+			n += estimateJSONSize(e, depth+1)
+		}
+		return n
+	case *Object:
+		if x == nil {
+			return 4
+		}
+		n := 2 + (len(x.idx)+len(x.keys))*4
+		for _, e := range x.idx {
+			n += len(e.k) + estimateJSONSize(e.v, depth+1)
+		}
+		for _, e := range x.keys {
+			n += len(e.k) + estimateJSONSize(e.v, depth+1)
+		}
+		return n
+	default:
+		return 64
+	}
 }
 
 // MarshalJSON writes o as Marshal does, so an *Object reached through

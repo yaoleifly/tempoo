@@ -527,50 +527,14 @@ func (st *viewState) blockRange(c *ui.Context, from, to int, top0 bool, tight bo
 			}
 		}
 		var el ui.Element
-		build := func() {
-			if last >= 0 {
-				el = st.detailsBlock(c, j, last, to, base)
-			} else {
-				st.html = hb
-				el = st.block(c, j, tight, base)
-				st.html = nil
-				st.fadeIn(el, b)
-			}
-		}
-		if around := st.o.Around; around != nil && top0 && st.nest == nil {
-			inner := build
-			build = func() {
-				box := ui.Column(c).AlignSelf(ui.Stretch)
-				box.Children(func() { around(c, d, j, inner) })
-				el = box
-			}
-		}
-		place := func() {
-			if align != ui.Start {
-				outer := st.align
-				st.align = align
-				box := ui.Column(c).AlignSelf(ui.Stretch).TextAlign(align)
-				box.Children(build)
-				st.align = outer
-				el = box
-			} else if dir, ok := st.blockDir(c, j, max(j, last), last >= 0); ok {
-				// A list, quote or fold reads in its text's direction (direction.go).
-				box := ui.Column(c).Direction(dir).AlignSelf(ui.Stretch)
-				box.Children(build)
-				el = box
-			} else {
-				build()
-			}
-			if top0 {
-				st.ap.block(c, st, el, j)
-			}
-		}
 		if !skip {
 			if lbox.Valid() {
-				lbox.Children(place)
+				lbox.Children(func() {
+					el = st.placeBlockOne(c, j, last, to, top0, tight, base, align, hb, b)
+				})
 				el = lbox
 			} else {
-				place()
+				el = st.placeBlockOne(c, j, last, to, top0, tight, base, align, hb, b)
 			}
 			if top > 0 {
 				el.Margin(top, 0, 0, 0)
@@ -594,6 +558,66 @@ func (st *viewState) blockRange(c *ui.Context, from, to int, top0 bool, tight bo
 	if lz != nil {
 		lz.flush(c, -1)
 	}
+}
+
+// buildBlockOne builds block j (or a <details> range ending at last) without
+// allocating per-block closures in the common path.
+func (st *viewState) buildBlockOne(c *ui.Context, j, last, to int, tight bool, base spanStyle, hb *htmlBlock, b *parser.Block) ui.Element {
+	if last >= 0 {
+		return st.detailsBlock(c, j, last, to, base)
+	}
+	st.html = hb
+	el := st.block(c, j, tight, base)
+	st.html = nil
+	st.fadeIn(el, b)
+	return el
+}
+
+// placeBlockOne wraps buildBlockOne with Around / alignment / BiDi direction
+// only when active, avoiding 2–3 heap-escaping closures per block per frame.
+func (st *viewState) placeBlockOne(c *ui.Context, j, last, to int, top0, tight bool, base spanStyle, align ui.Align, hb *htmlBlock, b *parser.Block) ui.Element {
+	around := st.o.Around
+	hasAround := around != nil && top0 && st.nest == nil
+	dir, hasDir := ui.Direction(0), false
+	if align == ui.Start {
+		dir, hasDir = st.blockDir(c, j, max(j, last), last >= 0)
+	}
+	var el ui.Element
+	if !hasAround && align == ui.Start && !hasDir {
+		el = st.buildBlockOne(c, j, last, to, tight, base, hb, b)
+	} else {
+		run := func() {
+			if hasAround {
+				box := ui.Column(c).AlignSelf(ui.Stretch)
+				box.Children(func() {
+					around(c, st.doc, j, func() {
+						el = st.buildBlockOne(c, j, last, to, tight, base, hb, b)
+					})
+				})
+				el = box
+				return
+			}
+			el = st.buildBlockOne(c, j, last, to, tight, base, hb, b)
+		}
+		if align != ui.Start {
+			outer := st.align
+			st.align = align
+			box := ui.Column(c).AlignSelf(ui.Stretch).TextAlign(align)
+			box.Children(run)
+			st.align = outer
+			el = box
+		} else if hasDir {
+			box := ui.Column(c).Direction(dir).AlignSelf(ui.Stretch)
+			box.Children(run)
+			el = box
+		} else {
+			run()
+		}
+	}
+	if top0 {
+		st.ap.block(c, st, el, j)
+	}
+	return el
 }
 
 // isFigure tells the blocks FigureSpacing sets apart.
