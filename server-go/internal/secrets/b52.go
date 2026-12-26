@@ -18,17 +18,17 @@ import (
 	"database/sql"
 	"log"
 	"net/http"
-	"regexp"
 	"time"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/store"
 )
 
-var loneSurrogate = regexp.MustCompile(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
+var loneSurrogate = lazyre.New(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
 
 // RegisterWrites adds the B52 routes; written drops Node's cache.
 func RegisterWrites(r *router.Registry, db func() *sql.DB, written func(ctx context.Context) error) {

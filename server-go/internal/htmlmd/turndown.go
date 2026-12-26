@@ -2,11 +2,11 @@ package htmlmd
 
 import (
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"golang.org/x/net/html"
 )
 
@@ -33,7 +33,7 @@ func ToMarkdown(input string) (md string, err error) {
 	return JSTrim(out), nil
 }
 
-var manyNewlines = regexp.MustCompile(`\n{3,}`)
+var manyNewlines = lazyre.New(`\n{3,}`)
 
 // Turndown is TurndownService.turndown(input) with the tools' options.
 func Turndown(input string) (out string, err error) {
@@ -83,7 +83,7 @@ func Turndown(input string) (out string, err error) {
 	return s, nil
 }
 
-var leadingTRN = regexp.MustCompile(`^[\t\r\n]+`)
+var leadingTRN = lazyre.New(`^[\t\r\n]+`)
 
 var blockElements = set("ADDRESS", "ARTICLE", "ASIDE", "AUDIO", "BLOCKQUOTE", "BODY", "CANVAS",
 	"CENTER", "DD", "DIR", "DIV", "DL", "DT", "FIELDSET", "FIGCAPTION", "FIGURE",
@@ -208,7 +208,7 @@ func collapseWhitespace(element *html.Node) {
 	}
 }
 
-var asciiWsRun = regexp.MustCompile(`[ \r\n\t]+`)
+var asciiWsRun = lazyre.New(`[ \r\n\t]+`)
 
 type nodeFlags struct {
 	isBlock, isCode, isBlank bool
@@ -311,22 +311,22 @@ func flanked(n *html.Node, left bool) bool {
 }
 
 var escapes = []struct {
-	re  *regexp.Regexp
+	re  *lazyre.Regexp
 	rep string
 }{
-	{regexp.MustCompile(`\\`), `\\`},
-	{regexp.MustCompile(`\*`), `\*`},
-	{regexp.MustCompile(`^-`), `\-`},
-	{regexp.MustCompile(`^\+ `), `\+ `},
-	{regexp.MustCompile(`^(=+)`), `\$1`},
-	{regexp.MustCompile(`^(#{1,6}) `), `\$1 `},
-	{regexp.MustCompile("`"), "\\`"},
-	{regexp.MustCompile(`^~~~`), `\~~~`},
-	{regexp.MustCompile(`\[`), `\[`},
-	{regexp.MustCompile(`\]`), `\]`},
-	{regexp.MustCompile(`^>`), `\>`},
-	{regexp.MustCompile(`_`), `\_`},
-	{regexp.MustCompile(`^(\d+)\. `), `$1\. `},
+	{lazyre.New(`\\`), `\\`},
+	{lazyre.New(`\*`), `\*`},
+	{lazyre.New(`^-`), `\-`},
+	{lazyre.New(`^\+ `), `\+ `},
+	{lazyre.New(`^(=+)`), `\$1`},
+	{lazyre.New(`^(#{1,6}) `), `\$1 `},
+	{lazyre.New("`"), "\\`"},
+	{lazyre.New(`^~~~`), `\~~~`},
+	{lazyre.New(`\[`), `\[`},
+	{lazyre.New(`\]`), `\]`},
+	{lazyre.New(`^>`), `\>`},
+	{lazyre.New(`_`), `\_`},
+	{lazyre.New(`^(\d+)\. `), `$1\. `},
 }
 
 func escapeMD(s string) string {
@@ -563,8 +563,8 @@ func (c *conv) ruleFor(n *html.Node, f *nodeFlags) replacement {
 	}
 }
 
-var highlightRe = regexp.MustCompile(`highlight-(?:text|source)-([a-z0-9]+)`)
-var parenRe = regexp.MustCompile(`([()])`)
+var highlightRe = lazyre.New(`highlight-(?:text|source)-([a-z0-9]+)`)
+var parenRe = lazyre.New(`([()])`)
 
 // isCheckbox is `node.type === 'checkbox'`: an <input> whose type attribute
 // is checkbox (case-insensitively).
@@ -680,8 +680,8 @@ func listItem(content string, n *html.Node, _ *nodeFlags) string {
 	return prefix + content
 }
 
-var languageRe = regexp.MustCompile(`language-([^\s\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}]+)`)
-var fenceRunRe = regexp.MustCompile("(?m)^`{3,}")
+var languageRe = lazyre.New(`language-([^\s\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}]+)`)
+var fenceRunRe = lazyre.New("(?m)^`{3,}")
 
 func fencedCode(_ string, n *html.Node, _ *nodeFlags) string {
 	code := n.FirstChild
@@ -729,7 +729,7 @@ func fenceRunsJS(s string) []int {
 	return out
 }
 
-var backtickRun = regexp.MustCompile("`+")
+var backtickRun = lazyre.New("`+")
 
 func inlineCode(content string, _ *html.Node, _ *nodeFlags) string {
 	if content == "" {
@@ -845,7 +845,7 @@ func jsNumber(s string) float64 {
 	return v
 }
 
-var jsDecimal = regexp.MustCompile(`^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$`)
+var jsDecimal = lazyre.New(`^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$`)
 
 // jsNumberString is Number.prototype.toString().
 func jsNumberString(f float64) string {

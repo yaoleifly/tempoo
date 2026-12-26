@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 
@@ -11,6 +10,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -306,7 +306,7 @@ func provSpinner(c *ui.Context, host ui.Element, icon *ui.SVG, size float32, col
 
 // ---- BaseURLVersionHint ----
 
-var provVersionTail = regexp.MustCompile(`/v\d+\w*/?$`)
+var provVersionTail = lazyre.New(`/v\d+\w*/?$`)
 
 // provVersionHint is BaseURLVersionHint: the amber "add /v1" tip under a
 // base URL that has no version segment.

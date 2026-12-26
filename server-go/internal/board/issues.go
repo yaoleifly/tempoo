@@ -19,7 +19,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -28,6 +27,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // IssueRemote is a repo whose issues a board can follow.
@@ -134,8 +134,8 @@ func (r *IssueRef) json() *jsonx.Object {
 // ── The repo ────────────────────────────────────────────────────────
 
 var (
-	remoteURLRe = regexp.MustCompile(`(?i)^([a-z][a-z0-9+.-]*)://(?:[^@/]*@)?([^/:]+)(?::(\d+))?/(.+)$`)
-	remoteScpRe = regexp.MustCompile(`^(?:[^@/]+@)?([^:/]+):([^/].*)$`)
+	remoteURLRe = lazyre.New(`(?i)^([a-z][a-z0-9+.-]*)://(?:[^@/]*@)?([^/:]+)(?::(\d+))?/(.+)$`)
+	remoteScpRe = lazyre.New(`^(?:[^@/]+@)?([^:/]+):([^/].*)$`)
 )
 
 // ParseRemoteURL is parseRemoteUrl: host and owner/repo of a git remote URL
@@ -182,7 +182,7 @@ func ParseRemoteURL(raw string) (host, repo string, ok bool) {
 	return strings.ToLower(host), repo, true
 }
 
-var gitdirRe = regexp.MustCompile(`(?m)^gitdir:[\t\n\v\f\r ]*(.+?)[\t\n\v\f\r ]*$`)
+var gitdirRe = lazyre.New(`(?m)^gitdir:[\t\n\v\f\r ]*(.+?)[\t\n\v\f\r ]*$`)
 
 func resolvePath(base, p string) string {
 	if !filepath.IsAbs(p) {
@@ -226,9 +226,9 @@ func GitConfigFile(dir string) string {
 }
 
 var (
-	sectionRe = regexp.MustCompile(`^\s*\[\s*([^\]\s"]+)(?:\s+"([^"]*)")?\s*\]`)
-	urlKeyRe  = regexp.MustCompile(`(?i)^\s*url\s*=\s*(.*?)\s*$`)
-	lineRe    = regexp.MustCompile(`\r?\n`)
+	sectionRe = lazyre.New(`^\s*\[\s*([^\]\s"]+)(?:\s+"([^"]*)")?\s*\]`)
+	urlKeyRe  = lazyre.New(`(?i)^\s*url\s*=\s*(.*?)\s*$`)
+	lineRe    = lazyre.New(`\r?\n`)
 )
 
 // ConfigRemotes is the remotes' URLs in a git config's text, by remote
@@ -405,9 +405,9 @@ func listedIn(files []string, host string) bool {
 }
 
 var (
-	portRe       = regexp.MustCompile(`:\d+$`)
-	giteaNameRe  = regexp.MustCompile(`gitea|forgejo|codeberg`)
-	githubNameRe = regexp.MustCompile(`(^|[.-])github([.-]|$)`)
+	portRe       = lazyre.New(`:\d+$`)
+	giteaNameRe  = lazyre.New(`gitea|forgejo|codeberg`)
+	githubNameRe = lazyre.New(`(^|[.-])github([.-]|$)`)
 )
 
 // ProviderOf is whose issues a host has: github (github.com, a host gh
@@ -490,7 +490,7 @@ func IssueCardID(boardID, key string) string {
 	return "c_" + s[len(s)-6:]
 }
 
-var prRe = regexp.MustCompile("https?://[^\\s<>()\\[\\]\"'`]+/pulls?/\\d+")
+var prRe = lazyre.New("https?://[^\\s<>()\\[\\]\"'`]+/pulls?/\\d+")
 
 // IssueSummary is the comment a card reaching Done leaves on its issue:
 // where it was done, its chat's last words, and a pull request they link.
@@ -509,7 +509,7 @@ func IssueSummary(boardName string, lastReply *string) string {
 	return strings.Join(lines, "\n")
 }
 
-var repoRe = regexp.MustCompile(`^[^/]+/[^/]+$`)
+var repoRe = lazyre.New(`^[^/]+/[^/]+$`)
 
 func remoteFrom(o *jsonx.Object) (IssueRemote, bool) {
 	p, _ := o.Val("provider").(string)
@@ -742,12 +742,12 @@ func firstLine(s string) string {
 }
 
 var (
-	authRe      = regexp.MustCompile(`(?i)not logged in|auth login|authenticat|unauthori[sz]ed|\b401\b|bad credentials|no login|login add|token`)
-	rateRe      = regexp.MustCompile(`(?i)rate limit|\b429\b`)
-	goneRe      = regexp.MustCompile(`(?i)not found|could not resolve|\b404\b|no such issue`)
-	closedRe    = regexp.MustCompile(`(?i)already closed`)
-	createdRe   = regexp.MustCompile(`https?://\S+?/issues/(\d+)`)
-	createdNoRe = regexp.MustCompile(`#(\d+)`)
+	authRe      = lazyre.New(`(?i)not logged in|auth login|authenticat|unauthori[sz]ed|\b401\b|bad credentials|no login|login add|token`)
+	rateRe      = lazyre.New(`(?i)rate limit|\b429\b`)
+	goneRe      = lazyre.New(`(?i)not found|could not resolve|\b404\b|no such issue`)
+	closedRe    = lazyre.New(`(?i)already closed`)
+	createdRe   = lazyre.New(`https?://\S+?/issues/(\d+)`)
+	createdNoRe = lazyre.New(`#(\d+)`)
 )
 
 // CLIProblem is what went wrong with a CLI call, said with the command
@@ -880,7 +880,7 @@ type IssueCLI struct {
 // NewIssueCLI runs the CLIs through run.
 func NewIssueCLI(run CLIRunner) *IssueCLI { return &IssueCLI{run: run} }
 
-var giteaWordRe = regexp.MustCompile(`(?i)gitea`)
+var giteaWordRe = lazyre.New(`(?i)gitea`)
 
 func (c *IssueCLI) cli(ctx context.Context, provider, dir string) string {
 	if provider == "github" {

@@ -146,3 +146,35 @@ func TestSearchRoute(t *testing.T) {
 		}
 	}
 }
+
+// TestChatTextIndexDrops: the texts go once nobody searches, and a search
+// after that reads them again.
+func TestChatTextIndexDrops(t *testing.T) {
+	var x ChatTextIndex
+	reads := 0
+	read := func() ([]*herdrtranscript.Item, error) {
+		reads++
+		return []*herdrtranscript.Item{{Kind: "user", Text: "Größe  one"}, {Kind: "assistant", Text: ""}, {Kind: "assistant", Text: "two\nWörter"}, {Kind: "user", Text: "three"}}, nil
+	}
+	find := func(q, want string) {
+		t.Helper()
+		if got, _, err := x.Find("/a", 1, 1, read, q, 90); err != nil || got != want {
+			t.Errorf("Find(%q) = %q, %v; want %q", q, got, err, want)
+		}
+	}
+	find("grosse", "")
+	find("große", "Größe one")
+	find("worter two", "two Wörter")
+	find("three", "three")
+	find("one two", "") // not in one message
+	if reads != 1 {
+		t.Fatalf("read %d times", reads)
+	}
+	x.drop()
+	if len(x.files) != 0 {
+		t.Fatal("still held")
+	}
+	if find("three", "three"); reads != 2 {
+		t.Fatalf("read %d times, want 2", reads)
+	}
+}

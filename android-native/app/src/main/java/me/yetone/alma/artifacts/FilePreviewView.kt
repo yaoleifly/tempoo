@@ -497,7 +497,7 @@ fun SourceView(text: String, language: String, truncated: Boolean = false) {
 
 /** A text of [rows] rows, as tall as its rows: Compose won't shrink one below
  *  JetBrains Mono's taller natural extent, and rounds a row's pitch up. */
-private fun Modifier.fitRows(lineHeight: TextUnit, rows: Int) = layout { measurable, constraints ->
+internal fun Modifier.fitRows(lineHeight: TextUnit, rows: Int) = layout { measurable, constraints ->
     val p = measurable.measure(constraints)
     val height = rows * ceil(lineHeight.toPx()).toInt()
     layout(p.width, height) { p.place(0, (height - p.height) / 2) }
@@ -520,7 +520,7 @@ internal class SourceBlock(val id: Int, val rows: Int, val numbers: String, val 
 }
 
 /** What a selection in [SourceView] copies: the file's lines, not the screen's rows. */
-private class SourceClipboard(private val system: Clipboard) : Clipboard by system {
+internal class SourceClipboard(private val system: Clipboard) : Clipboard by system {
     override suspend fun setClipEntry(clipEntry: ClipEntry?) {
         val text = clipEntry?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text ?: return system.setClipEntry(clipEntry)
         system.setClipEntry(ClipEntry(ClipData.newPlainText("text", SourceBlock.copied(text.toString()))))

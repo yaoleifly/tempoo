@@ -9,11 +9,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Plugin is one plugin folder whose plugin.json is valid.
@@ -28,7 +28,7 @@ func Dir(home string) string { return filepath.Join(home, ".agents", "plugins") 
 // DataDir is the plugin's ${PLUGIN_DATA}: ~/.agents/plugins/data/<name>.
 func DataDir(home, name string) string { return filepath.Join(Dir(home), "data", name) }
 
-var nameRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,62}[a-z0-9])?$`)
+var nameRe = lazyre.New(`^[a-z0-9]([a-z0-9.-]{0,62}[a-z0-9])?$`)
 
 // ValidName is the spec's plugin name: 1–64 of a-z 0-9 - ., alphanumeric at
 // both ends, no "--" or "..".

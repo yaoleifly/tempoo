@@ -149,9 +149,6 @@ struct AgentTurnChangesSheet: View {
         _open = State(initialValue: [])
     }
 
-    /// Lines drawn per change; past it a line says how many more.
-    private static let rowCap = 400
-
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -164,7 +161,7 @@ struct AgentTurnChangesSheet: View {
                             if open.contains(file.id) {
                                 VStack(alignment: .leading, spacing: 8) {
                                     ForEach(Array(file.changes.enumerated()), id: \.offset) { _, change in
-                                        diff(change, path: file.path)
+                                        DiffView(change: .sides(old: change.old, new: change.new), path: file.path, atOnce: false)
                                     }
                                 }
                                 .padding(.bottom, 8)
@@ -222,53 +219,5 @@ struct AgentTurnChangesSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    private func diff(_ change: AgentTurnChanges.Change, path: String) -> some View {
-        TurnChangeDiff(change: change, path: path, rowCap: Self.rowCap)
-    }
-}
-
-/// One change's diff, worked out off the main thread: diffed in the
-/// sheet's body, a big edit held the main thread on every redraw while the
-/// sheet was open (Discord: tuantuantrader).
-private struct TurnChangeDiff: View {
-    let change: AgentTurnChanges.Change
-    let path: String
-    let rowCap: Int
-    @State private var rows: (key: Int, rows: [LineDiff.Row], total: Int)?
-
-    private var key: Int {
-        var h = Hasher()
-        h.combine(change.old); h.combine(change.new)
-        return h.finalize()
-    }
-
-    var body: some View {
-        let key = key
-        Group {
-            if let rows, rows.key == key {
-                DiffView(rows: rows.rows, path: path, old: change.old, new: change.new)
-                if rows.total > rowCap {
-                    Text("\(rows.total - rowCap) more lines")
-                        .font(.caption)
-                        .foregroundStyle(Theme.Text.tertiary)
-                }
-            } else {
-                ProgressView()
-                    .controlSize(.small)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-            }
-        }
-        .task(id: key) {
-            if rows?.key == key { return }
-            let old = change.old, new = change.new, cap = rowCap
-            let out = await Task.detached(priority: .userInitiated) { () -> ([LineDiff.Row], Int) in
-                let all = LineDiff.rows(LineDiff.diff(old, new))
-                return (Array(all.prefix(cap)), all.count)
-            }.value
-            guard !Task.isCancelled else { return }
-            rows = (key, out.0, out.1)
-        }
     }
 }

@@ -28,7 +28,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -37,6 +36,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodepath"
 	"github.com/yetone/alma/server-go/internal/store"
 )
@@ -58,7 +58,7 @@ func OpencodeDataDir(env, home string) string {
 // OpencodeDb is opencodeDb: the database in OpenCode's data folder.
 func OpencodeDb(dir string) string { return filepath.Join(dir, "opencode.db") }
 
-var reOpencodeSession = regexp.MustCompile(`^ses_[A-Za-z0-9]+$`)
+var reOpencodeSession = lazyre.New(`^ses_[A-Za-z0-9]+$`)
 
 // ocConn is open()'s better-sqlite3 handle: one read-only connection with
 // a 200 ms busy timeout.

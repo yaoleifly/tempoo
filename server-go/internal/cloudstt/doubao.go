@@ -12,7 +12,6 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +20,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 )
 
@@ -119,7 +119,7 @@ func streamMessage(err error) string {
 }
 
 // jsSpaces is /\s+/g.
-var jsSpaces = regexp.MustCompile(`[\s\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}\x{0b}]+`)
+var jsSpaces = lazyre.New(`[\s\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}\x{0b}]+`)
 
 // header is res.headers.get(name): the values joined, nil when absent.
 func header(res *providers.FetchResult, name string) *string {

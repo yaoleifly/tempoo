@@ -16,11 +16,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // idleTaskFile is TASKS_FILE (join(homedir(), '.config', 'alma', 'tasks',
@@ -35,7 +35,7 @@ var idleTaskFile = func() (string, error) {
 
 // loneSurrogateEsc: JSON.stringify escapes only lone surrogates, which a
 // Go string cannot carry.
-var loneSurrogateEsc = regexp.MustCompile(`\\u[dD][89a-fA-F]`)
+var loneSurrogateEsc = lazyre.New(`\\u[dD][89a-fA-F]`)
 
 // idleTask is one loaded record: JSON.stringify of it, and of it without
 // messages (op 'list').

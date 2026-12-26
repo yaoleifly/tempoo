@@ -72,10 +72,16 @@ func (a *App) cvScrollButtonInner(c *ui.Context, p *theme.Palette, ts *threadSta
 	}
 	// Clean translucent surface without BackdropBlur so scrolling under the
 	// follow-bottom button avoids Metal encoder splits and offscreen blur passes.
-	b.Background(bg).Border(1, border).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25))
 	sc := float32(1)
 	if hovered {
 		sc = 1.1
+	}
+	if o := w3Cur.poi; o != nil { // flat and square, the accent on hover
+		bg, fg = o.button(hovered, b.Pressed())
+		b.Background(bg).Border(1, o.t.frame).ForceRadius(0)
+		sc = 1
+	} else {
+		b.Background(bg).Border(1, border).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25))
 	}
 	if sc = fadeValue(b, cvScaleKey{}, sc, cvBtnDur); sc != 1 {
 		b.TransformOrigin(0.5, 0.5).Scale(sc, sc)

@@ -8,14 +8,14 @@ package herdr
 import (
 	"context"
 	"log"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // numberedTab is a tab herdr only numbered ("9"): it gets a new number.
-var numberedTab = regexp.MustCompile(`^\d+$`)
+var numberedTab = lazyre.New(`^\d+$`)
 
 // RestoreAutoArchived opens again every chat the old idle sweep archived,
 // each in a new tab of its workspace, asleep: the tab is back in the list,

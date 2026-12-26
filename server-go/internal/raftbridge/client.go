@@ -8,13 +8,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // The Raft Agent API as @botiverse/raft-sdk speaks it (createRaftAgent):
@@ -91,9 +91,9 @@ func newOpError(code string, status int) *opError {
 }
 
 var (
-	reServerCode = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
-	reScope      = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,64}$`)
-	reTrailPunct = regexp.MustCompile(`[.:;!]+$`)
+	reServerCode = lazyre.New(`^[a-z0-9_]{1,64}$`)
+	reScope      = lazyre.New(`^[A-Za-z0-9_.:-]{1,64}$`)
+	reTrailPunct = lazyre.New(`[.:;!]+$`)
 )
 
 // refusalSentence is the SDK's refusalSentence: a 4xx body's own one-line

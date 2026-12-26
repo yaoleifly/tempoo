@@ -16,12 +16,14 @@ import (
 	"compress/gzip"
 	_ "embed"
 	"io"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 //go:embed data/dict.txt.gz
@@ -33,8 +35,8 @@ var hmmGz []byte
 // jieba-rs RE_HAN_DEFAULT and RE_SKIP_DEFAULT. Rust's \s is Unicode
 // White_Space, spelled out here (Go's \s is ASCII only).
 var (
-	reHanDefault  = regexp.MustCompile(`[\x{3400}-\x{4DBF}\x{4E00}-\x{9FFF}\x{F900}-\x{FAFF}\x{20000}-\x{2A6DF}\x{2A700}-\x{2B73F}\x{2B740}-\x{2B81F}\x{2B820}-\x{2CEAF}\x{2CEB0}-\x{2EBEF}\x{2F800}-\x{2FA1F}a-zA-Z0-9+#&\._%\-]+`)
-	reSkipDefault = regexp.MustCompile(`\r\n|[\t\n\x{0B}\f\r \x{85}\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}]`)
+	reHanDefault  = lazyre.New(`[\x{3400}-\x{4DBF}\x{4E00}-\x{9FFF}\x{F900}-\x{FAFF}\x{20000}-\x{2A6DF}\x{2A700}-\x{2B73F}\x{2B740}-\x{2B81F}\x{2B820}-\x{2CEAF}\x{2CEB0}-\x{2EBEF}\x{2F800}-\x{2FA1F}a-zA-Z0-9+#&\._%\-]+`)
+	reSkipDefault = lazyre.New(`\r\n|[\t\n\x{0B}\f\r \x{85}\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}]`)
 )
 
 type dictionary struct {
@@ -44,17 +46,40 @@ type dictionary struct {
 	logTotal float64
 }
 
+// tables are what a cut reads. They take 8 MB, and a cut comes with a
+// message or a search: they go when none has come for a while, and are read
+// again, in under 100 ms, for the next.
+type tables struct {
+	dict  *dictionary
+	model *hmmModel
+}
+
+const tablesIdle = 5 * time.Minute
+
 var (
-	loadOnce sync.Once
-	dict     *dictionary
-	model    *hmmModel
+	heldMu sync.Mutex
+	held   *tables
+	idle   *time.Timer
 )
 
-func load() {
-	loadOnce.Do(func() {
-		dict = loadDict(gunzip(dictGz))
-		model = loadHMM(gunzip(hmmGz))
-	})
+func load() *tables {
+	heldMu.Lock()
+	defer heldMu.Unlock()
+	if held == nil {
+		held = &tables{loadDict(gunzip(dictGz)), loadHMM(gunzip(hmmGz))}
+	}
+	if idle == nil {
+		idle = time.AfterFunc(tablesIdle, drop)
+	} else {
+		idle.Reset(tablesIdle)
+	}
+	return held
+}
+
+func drop() {
+	heldMu.Lock()
+	held = nil
+	heldMu.Unlock()
 }
 
 func gunzip(b []byte) []byte {
@@ -147,11 +172,11 @@ func (d *dictionary) prefixes(s string, fn func(end int)) {
 // Cut is jieba-wasm's cut(sentence, true). sentence must be valid UTF-8
 // (a JS string reaches the wasm as UTF-8 with lone surrogates replaced).
 func Cut(sentence string) []string {
-	load()
+	t := load()
 	words := make([]string, 0, len(sentence)/2)
 	split(reHanDefault, sentence, func(block string, matched bool) {
 		if matched {
-			words = cutDAGHMM(block, words)
+			words = t.cutDAGHMM(block, words)
 			return
 		}
 		split(reSkipDefault, block, func(w string, _ bool) {
@@ -167,7 +192,7 @@ func Cut(sentence string) []string {
 
 // split is jieba-rs's SplitMatches: the text cut into the regex's matches
 // and the pieces between them, in order, empty pieces left out.
-func split(re *regexp.Regexp, s string, fn func(piece string, matched bool)) {
+func split(re *lazyre.Regexp, s string, fn func(piece string, matched bool)) {
 	last := 0
 	for _, m := range re.FindAllStringIndex(s, -1) {
 		if m[0] > last {
@@ -196,8 +221,8 @@ type route struct {
 }
 
 // cutDAGHMM is Jieba::cut_dag_hmm on one RE_HAN_DEFAULT block.
-func cutDAGHMM(s string, words []string) []string {
-	d := dict
+func (t *tables) cutDAGHMM(s string, words []string) []string {
+	d := t.dict
 	// calc: the best route from each character start to the end, computed
 	// right to left over the DAG of dictionary words.
 	rt := make([]route, len(s)+1)
@@ -236,7 +261,7 @@ func cutDAGHMM(s string, words []string) []string {
 			words = append(words, word)
 		default:
 			if _, ok := d.lookup(word); !ok {
-				words = hmmCut(word, words)
+				words = t.model.cut(word, words)
 			} else {
 				words = appendChars(words, word)
 			}

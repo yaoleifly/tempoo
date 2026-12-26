@@ -7,13 +7,13 @@ package app
 // path alone, by common naming conventions (T3Code's changedFileKind).
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -36,19 +36,19 @@ var chgGeneratedFiles = map[string]bool{
 }
 
 var (
-	chgGeneratedName = regexp.MustCompile(`(\.generated\.|\.gen\.|\.g\.dart$|\.pb\.go$|_pb2(_grpc)?\.py$|\.pb\.(cc|h)$|\.min\.(js|css)$|\.(js|css)\.map$)`)
+	chgGeneratedName = lazyre.New(`(\.generated\.|\.gen\.|\.g\.dart$|\.pb\.go$|_pb2(_grpc)?\.py$|\.pb\.(cc|h)$|\.min\.(js|css)$|\.(js|css)\.map$)`)
 	chgGeneratedDirs = map[string]bool{"__generated__": true, "_generated": true, "generated": true}
-	chgMockName      = regexp.MustCompile(`(\.snap$|\.(mocks?|fixtures?|stubs?|fakes?)\.[^.]+$|^(mocks?|fixtures?|stubs?|fakes?)([-_.A-Z]|$))`)
+	chgMockName      = lazyre.New(`(\.snap$|\.(mocks?|fixtures?|stubs?|fakes?)\.[^.]+$|^(mocks?|fixtures?|stubs?|fakes?)([-_.A-Z]|$))`)
 	chgMockDirs      = map[string]bool{"__fixtures__": true, "__mocks__": true, "__snapshots__": true, "fakes": true, "fixture": true,
 		"fixtures": true, "mock": true, "mocks": true, "stubs": true, "testdata": true}
-	chgTestName = regexp.MustCompile(`(?i)(\.(test|spec|e2e|eval|stories)\.[^.]+$|_(test|spec)\.[^.]+$|^test_.+\.py$|^conftest\.py$|^(vitest|jest)\.setup\.[^.]+$)`)
+	chgTestName = lazyre.New(`(?i)(\.(test|spec|e2e|eval|stories)\.[^.]+$|_(test|spec)\.[^.]+$|^test_.+\.py$|^conftest\.py$|^(vitest|jest)\.setup\.[^.]+$)`)
 	// Case-sensitive: FooTest.java is a test class, Latest.java is not.
-	chgClassTestName = regexp.MustCompile(`(Tests?|Spec)\.(java|kt|kts|scala|groovy|cs|php|swift|m)$`)
+	chgClassTestName = lazyre.New(`(Tests?|Spec)\.(java|kt|kts|scala|groovy|cs|php|swift|m)$`)
 	chgTestDirs      = map[string]bool{"__tests__": true, "__test__": true, "cypress": true, "e2e": true, "evals": true,
 		"spec": true, "specs": true, "test": true, "tests": true}
-	chgDocsName = regexp.MustCompile(`(?i)\.(md|mdx|markdown|rst|adoc|txt)$`)
+	chgDocsName = lazyre.New(`(?i)\.(md|mdx|markdown|rst|adoc|txt)$`)
 	// Plain-text files that tools read as config or input, not prose.
-	chgNotDocsName = regexp.MustCompile(`(?i)^(requirements.*|constraints.*|CMakeLists|robots|llms)\.txt$`)
+	chgNotDocsName = lazyre.New(`(?i)^(requirements.*|constraints.*|CMakeLists|robots|llms)\.txt$`)
 )
 
 // chgKindOf sorts a changed file by its path.

@@ -24,7 +24,7 @@ in Alma, \`$HERDR_PANE_ID\` / \`$HC_TERMINAL_ID\` in herdr).
 | Command | What it is for |
 |---|---|
 | \`alma lead start [--goal "…"]\` | This conversation leads. |
-| \`alma lead spawn [--agent alma\\|claude\\|codex\\|pi\\|omp\\|amp\\|opencode\\|devin\\|agy\\|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] "<title>" --file -\` | Start a thread; the brief comes on stdin. Prints \`#n\` and its ref. |
+| \`alma lead spawn [--agent alma\\|claude\\|codex\\|pi\\|omp\\|amp\\|opencode\\|devin\\|hermes\\|agy\\|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] "<title>" --file -\` | Start a thread; the brief comes on stdin. Prints \`#n\` and its ref. |
 | \`alma lead wait [#n …] [--any] [--timeout 9m]\` | Block until the threads stop; prints their last replies. |
 | \`alma lead send #n [--effort E] "<text>"\` | A follow-up or a correction (\`--effort\` applies to idle Alma threads). |
 | \`alma lead read #n [--limit 40]\` | The thread's conversation, when its last reply is not enough. |
@@ -113,7 +113,7 @@ another computer. Tell the user where it continues.
 
 export const LEAD_SKILL = `---
 name: lead
-description: "Lead: direct several threads — coding agents (Claude Code, Codex, pi, omp, Amp, OpenCode, Devin, Antigravity, Grok Build) in herdr chats on this computer or another of the user's computers, and Alma chats — instead of doing the work yourself. Use when the user asks you to lead, coordinate or orchestrate work, to split a goal across agents or computers, to run pieces in parallel, or to hand this conversation off to another agent (/lead, /handoff). Also read it when a message carries <lead-report>."
+description: "Lead: direct several threads — coding agents (Claude Code, Codex, pi, omp, Amp, OpenCode, Devin, Hermes, Antigravity, Grok Build) in herdr chats on this computer or another of the user's computers, and Alma chats — instead of doing the work yourself. Use when the user asks you to lead, coordinate or orchestrate work, to split a goal across agents or computers, to run pieces in parallel, or to hand this conversation off to another agent (/lead, /handoff). Also read it when a message carries <lead-report>."
 allowed-tools:
   - Bash
 ---

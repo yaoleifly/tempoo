@@ -3,12 +3,12 @@ package personal
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // The prompt texts of policy.ts, personalAgent.ts, watch.ts (DONE_MEANS) and
@@ -191,9 +191,9 @@ type SideReply struct {
 }
 
 var (
-	sideReplyRE    = regexp.MustCompile(`(?is)^\s*\**\s*(CHAT|WORK|SAME)\b[\s*:：.-]*(.*)$`)
-	sideQuoteStart = regexp.MustCompile(`^["“'「『]+`)
-	sideQuoteEnd   = regexp.MustCompile(`["”'」』]+$`)
+	sideReplyRE    = lazyre.New(`(?is)^\s*\**\s*(CHAT|WORK|SAME)\b[\s*:：.-]*(.*)$`)
+	sideQuoteStart = lazyre.New(`^["“'「『]+`)
+	sideQuoteEnd   = lazyre.New(`["”'」』]+$`)
 )
 
 // ParseSideReply is parseSideReply; ok false is null.
@@ -242,7 +242,7 @@ Message:
 Reply with ONLY "YES" or "NO".`
 }
 
-var commitmentRE = regexp.MustCompile(`(?i)^[^A-Za-z0-9_]*yes\b`)
+var commitmentRE = lazyre.New(`(?i)^[^A-Za-z0-9_]*yes\b`)
 
 // IsCommitment is isCommitment.
 func IsCommitment(answer string) bool { return commitmentRE.MatchString(jsonx.TrimJS(answer)) }

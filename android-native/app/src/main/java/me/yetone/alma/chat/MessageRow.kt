@@ -5,6 +5,18 @@
 
 package me.yetone.alma.chat
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.key
+import me.yetone.alma.artifacts.CodeSelection
+import me.yetone.alma.artifacts.DiffSides
+import me.yetone.alma.artifacts.codeItems
+import me.yetone.alma.artifacts.diffItems
+import me.yetone.alma.artifacts.rememberCode
+import me.yetone.alma.artifacts.rememberDiffLook
+import me.yetone.alma.artifacts.rememberDiffs
+import me.yetone.alma.artifacts.rememberRowLook
 import me.yetone.alma.personal.LocalPersonalChat
 import me.yetone.alma.personal.typingDotsLeave
 import me.yetone.alma.markdown.paragraphStyle
@@ -67,7 +79,6 @@ import me.yetone.alma.app.LocalApp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -176,6 +187,7 @@ import me.yetone.alma.markdown.LocalMarkdownSelectable
 import me.yetone.alma.markdown.LocalWritingClock
 import me.yetone.alma.markdown.MarkdownText
 import me.yetone.alma.markdown.WritingClock
+import me.yetone.alma.support.L10n
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
@@ -2656,6 +2668,9 @@ private fun shellResult(part: Part): ShellResult? {
     )
 }
 
+/** A titled box of code in the tool sheet. */
+private class CodePart(val key: String, val title: String, val text: String, val error: Boolean = false)
+
 @Composable
 fun ToolDetailSheet(part: Part, onDismiss: () -> Unit) {
     val shell = shellResult(part)
@@ -2702,39 +2717,66 @@ fun ToolDetailSheet(part: Part, onDismiss: () -> Unit) {
         }
     }
 
+    // The code this sheet shows, as titled boxes in the order they stand in.
+    val sections = buildList {
+        if (changes == null) {
+            if (primaryInput != null) add(CodePart("in", primaryInput.first.replace("_", " ").split(" ").joinToString(" ") { w -> w.lowercase().replaceFirstChar { it.uppercase() } }, primaryInput.second))
+            else if (!input.isNull && input.obj == null) add(CodePart("in", "Input", input.string ?: input.prettyText))
+        }
+        if (shell != null) {
+            add(CodePart("out", "Output", shell.stdout))
+            add(CodePart("err", "Errors", shell.stderr, error = true))
+        } else add(CodePart("out", "Output", outputText))
+    }.filter { it.text.isNotEmpty() }
+    val changesTitle = if (part.toolName == "Write") "Content" else "Changes"
+    val headline = label.`object`.takeIf { it.isNotEmpty() && it != primaryInput?.second?.trim() }
+
     IosSheet(onDismiss, rememberSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.background) {
         NavBar(
             title = { NavTitle(label.verb) },
             trailing = { NavTextButton("Done") { onDismiss() } },
         )
-        SelectionContainer {
-            Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(Theme.Spacing.gutter).iosBottomSafeArea(),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-            ) {
+        val sides = remember(changes) { changes.orEmpty().map { DiffSides(it.old, it.new, it.start) } }
+        val diffs = rememberDiffs(input["file_path"]?.string ?: input["path"]?.string ?: "", sides)
+        val diffScrolls = remember(sides.size) { sides.map { ScrollState(0) } }
+        val diffLook = rememberDiffLook()
+        val code = sections.map { key(it.key) { rememberCode(it.text) to rememberScrollState() } }
+        val codeLook = rememberRowLook(IosFont.code)
+        val red = Theme.Text.destructive
+        // Everything the sheet says, a paragraph each: what "Select all" copies.
+        val all = {
+            buildList {
+                headline?.let { add(it) }
+                part.errorText?.let { add(it) }
+                if (sides.isNotEmpty()) add(L10n.tr(changesTitle) + "\n" + sides.joinToString("\n\n") { it.text() })
+                val texts = sections.map { it.key to L10n.tr(it.title) + "\n" + it.text }
+                texts.filter { it.first == "in" }.forEach { add(it.second) }
+                if (secondaryInputs.isNotEmpty()) add(secondaryInputs.joinToString("\n") { (k, v) -> "$k: $v" })
+                texts.filter { it.first != "in" }.forEach { add(it.second) }
+            }.joinToString("\n\n")
+        }
+        // A list, its code a few lines to an item: a file written whole, or a
+        // command's long output, was laid out to its end before the sheet could move.
+        CodeSelection(all, Modifier.weight(1f, fill = false)) {
+            LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(Theme.Spacing.gutter)) {
                 // The row's reading ("Show working tree status…") leads the
                 // sheet unless it is literally the primary input shown below.
-                if (label.`object`.isNotEmpty() && label.`object` != primaryInput?.second?.trim()) {
-                    T(label.`object`, if (label.mono) IosFont.body.monospaced else IosFont.body.medium, Sys.label)
+                if (headline != null) item("headline") {
+                    T(headline, if (label.mono) IosFont.body.monospaced else IosFont.body.medium, Sys.label, Modifier.padding(bottom = 18.dp))
                 }
-                ToolStatusLine(part, shell)
-                part.errorText?.let { T(it, IosFont.callout, Theme.Text.destructive) }
-                if (changes != null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        T(if (part.toolName == "Write") "Content" else "Changes", IosFont.caption.semibold, Sys.secondaryLabel)
-                        val path = input["file_path"]?.string ?: input["path"]?.string ?: ""
-                        changes.forEach { ch ->
-                            val rows = remember(ch) { me.yetone.alma.artifacts.LineDiff.rows(me.yetone.alma.artifacts.LineDiff.diff(ch.old, ch.new)) }
-                            me.yetone.alma.artifacts.DiffView(rows, path, ch.old, ch.new, firstLine = ch.start)
-                        }
-                    }
-                } else if (primaryInput != null) {
-                    CodeSection(primaryInput.first.replace("_", " ").split(" ").joinToString(" ") { w -> w.lowercase().replaceFirstChar { it.uppercase() } }, primaryInput.second)
-                } else if (!input.isNull && input.obj == null) {
-                    CodeSection("Input", input.string ?: input.prettyText)
+                item("status") { ToolStatusLine(part, shell) }
+                part.errorText?.let { item("error") { T(it, IosFont.callout, Theme.Text.destructive, Modifier.padding(top = 18.dp)) } }
+                if (diffs.isNotEmpty()) {
+                    item("changes") { T(changesTitle, IosFont.caption.semibold, Sys.secondaryLabel, Modifier.padding(top = 18.dp)) }
+                    diffs.forEachIndexed { i, diff -> diffItems("change-$i", diff, diffLook, diffScrolls[i], top = 6.dp) }
                 }
-                if (secondaryInputs.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                fun box(i: Int) = codeItems(
+                    sections[i].key, sections[i].title, code[i].first.value, codeLook, code[i].second,
+                    top = 18.dp, tint = if (sections[i].error) red else null,
+                )
+                sections.indices.filter { sections[it].key == "in" }.forEach { box(it) }
+                if (secondaryInputs.isNotEmpty()) item("inputs") {
+                    Column(Modifier.padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         secondaryInputs.forEach { (k, v) ->
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 ToolArgKey(k)
@@ -2743,15 +2785,11 @@ fun ToolDetailSheet(part: Part, onDismiss: () -> Unit) {
                         }
                     }
                 }
-                if (shell != null) {
-                    if (shell.stdout.isNotEmpty()) CodeSection("Output", shell.stdout)
-                    if (shell.stderr.isNotEmpty()) CodeSection("Errors", shell.stderr, tint = Theme.Text.destructive)
-                    if (shell.stdout.isEmpty() && shell.stderr.isEmpty() && part.state == "output-available") {
-                        T("No output", IosFont.callout, Sys.tertiaryLabel)
-                    }
-                } else {
-                    CodeSection("Output", outputText)
+                sections.indices.filter { sections[it].key != "in" }.forEach { box(it) }
+                if (shell != null && shell.stdout.isEmpty() && shell.stderr.isEmpty() && part.state == "output-available") {
+                    item("none") { T("No output", IosFont.callout, Sys.tertiaryLabel, Modifier.padding(top = 18.dp)) }
                 }
+                item("bottom") { Spacer(Modifier.iosBottomSafeArea()) }
             }
         }
     }
@@ -2826,55 +2864,6 @@ private fun ToolStatusLine(part: Part, sh: ShellResult?) {
             }
         }
     }
-}
-
-/**
- * One row per line, long lines continued on further rows. A single text
- * holding a long output grew past what the renderer will draw and the box
- * came up empty (same failure as `SourceView`).
- */
-private fun codeRows(text: String): List<String> {
-    val wrap = 160
-    val body = if (text.length > 40_000) text.take(40_000) + "\n…" else text
-    val rows = mutableListOf<String>()
-    for (line in body.split("\n")) {
-        var rest = line
-        do {
-            val piece = rest.take(wrap)
-            rows.add(piece.ifEmpty { " " })
-            rest = rest.drop(piece.length)
-        } while (rest.isNotEmpty())
-    }
-    return rows
-}
-
-@Composable
-private fun CodeSection(title: String, text: String, tint: Color? = null) {
-    if (text.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        T(title, IosFont.caption.semibold, Sys.secondaryLabel)
-        val rows = remember(text) { codeRows(text) }
-        Box(
-            Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(Theme.Radius.code))
-                .background(Theme.Surface.code)
-                .horizontalScroll(rememberScrollState()),
-        ) {
-            Column(Modifier.padding(12.dp)) {
-                val color = tint ?: Sys.label
-                rows.forEach { row ->
-                    // Its addresses open (CodeUrl), in the output's colour.
-                    val linked = remember(row) { me.yetone.alma.markdown.CodeUrl.linked(row) }
-                    androidx.compose.material3.Text(linked, color = color, style = IosFont.code, maxLines = 1, overflow = TextOverflow.Clip, softWrap = false)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun T(text: String, style: androidx.compose.ui.text.TextStyle, color: Color, maxLines: Int, overflow: TextOverflow, softWrap: Boolean) {
-    androidx.compose.material3.Text(text, color = color, style = style, maxLines = maxLines, overflow = overflow, softWrap = softWrap)
 }
 
 // MARK: - Shimmer

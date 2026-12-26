@@ -22,7 +22,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -32,6 +31,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -485,7 +485,7 @@ func lookupHost(db *sql.DB, id string) (*host, error) {
 	return h, nil
 }
 
-var sshTargetPort = regexp.MustCompile(`^(.*?)(?:\[([^\]]+)\]|([^:\[\]]+)):(\d{1,5})$`)
+var sshTargetPort = lazyre.New(`^(.*?)(?:\[([^\]]+)\]|([^:\[\]]+)):(\d{1,5})$`)
 
 // splitSSHTarget is splitSshTarget(): a port typed into the target
 // ("user@host:2222", "ssh://user@host:2222", an frp-mapped SSH) moves to

@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/json"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -11,6 +10,7 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -35,7 +35,7 @@ type n3aHerdrChat struct {
 // n3aHerdrLine is the fixed line `alma herdr new|send` prints, and
 // `alma herdr card` with no verb (`Herdr chat: …`) for a chat it only shows.
 // `alma herdr --computer` adds ` on "<name>" (<host id>)`; `card` a ` — <tab>`.
-var n3aHerdrLine = regexp.MustCompile(`Herdr chat(?: (started|continued))?: (\S+) \[([a-z]+)\] in "([^"\n]*)"(?: on "[^"\n]*" \(([a-f0-9]{16})\))?`)
+var n3aHerdrLine = lazyre.New(`Herdr chat(?: (started|continued))?: (\S+) \[([a-z]+)\] in "([^"\n]*)"(?: on "[^"\n]*" \(([a-f0-9]{16})\))?`)
 
 // n3aTextOf is textOf: strings, arrays and object values, line-joined.
 // Object keys go in sorted order (Go maps have none).

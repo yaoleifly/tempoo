@@ -61,6 +61,19 @@ describe('actual CLI GUI document delivery routing', () => {
         await cli('file', ['--chat', 'external-chat']);
         expect(requests.at(-1)).toEqual({ url: '/api/chat/external-chat/send-document', body: { filePath: filename, caption: 'test return' } });
     });
+    it('says the channel failed and how to send to the conversation instead', async () => {
+        responseStatus = 500;
+        try {
+            await expect(cli('photo', [], { ALMA_CHAT_ID: 'external-chat' })).rejects.toMatchObject({
+                code: 1,
+                stderr: expect.stringMatching(/the channel chat external-chat[\s\S]*alma send photo --thread gui-thread/),
+            });
+            expect(requests.at(-1)?.url).toBe('/api/chat/external-chat/send-photo');
+            await expect(cli('photo')).rejects.toMatchObject({ code: 1, stderr: expect.not.stringContaining('instead:') });
+        } finally {
+            responseStatus = 200;
+        }
+    });
     it('does not claim positive delivery for rejected stale turns', async () => {
         responseStatus = 409;
         try {

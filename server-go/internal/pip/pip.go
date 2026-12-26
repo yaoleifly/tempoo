@@ -19,7 +19,6 @@ package pip
 
 import (
 	"context"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -27,6 +26,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Group is the route group's kill-switch name (ALMA_GO_ROUTES=-pip leaves
@@ -407,8 +407,8 @@ func (s *Service) endSession(gen int) {
 }
 
 var (
-	appSep   = regexp.MustCompile(`[-_]+`)
-	appCamel = regexp.MustCompile(`([a-z])([A-Z])`)
+	appSep   = lazyre.New(`[-_]+`)
+	appCamel = lazyre.New(`([a-z])([A-Z])`)
 )
 
 // AppLabel is appLabel: "com.apple.finder" → "Finder", "com.foo.my-app"

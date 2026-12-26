@@ -12,7 +12,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -20,6 +19,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/personal"
 )
 
@@ -194,9 +194,9 @@ var (
 	validGroupModes  = map[string]bool{"on_mention": true, "active": true, "silent": true}
 	validTargetKinds = map[string]bool{"team_channel": true, "external_group": true}
 	validPlatforms   = map[string]bool{"team": true, "telegram": true, "discord": true, "feishu": true, "lark": true, "weixin": true}
-	slugNonAlnumRE   = regexp.MustCompile(`[^a-z0-9_-]+`)
-	slugCollapseRE   = regexp.MustCompile(`[-_]{2,}`)
-	hexColorRE      = regexp.MustCompile(`^#[0-9a-fA-F]{3,8}$`)
+	slugNonAlnumRE   = lazyre.New(`[^a-z0-9_-]+`)
+	slugCollapseRE   = lazyre.New(`[-_]{2,}`)
+	hexColorRE      = lazyre.New(`^#[0-9a-fA-F]{3,8}$`)
 	botColorPalette = []string{
 		"#1f1f23", "#52647a", "#527966", "#9a6374", "#a8844c", "#565e8a",
 		"#447478", "#735f84", "#a86452", "#7c6352", "#6b6b70", "#eceae4",

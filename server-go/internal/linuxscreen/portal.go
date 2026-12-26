@@ -22,13 +22,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/screenlive"
 )
 
@@ -61,7 +61,7 @@ var portalKeysyms = map[string]uint32{
 	"ctrl": 0xffe3, "shift": 0xffe1, "alt": 0xffe9, "super": 0xffeb,
 }
 
-var fKeyRe = regexp.MustCompile(`^F(\d+)$`)
+var fKeyRe = lazyre.New(`^F(\d+)$`)
 
 // Keysym is an X keysym name ("Left", "F5", "a") as its number.
 func Keysym(name string) (uint32, bool) {
@@ -287,7 +287,7 @@ func ReadHelper(r io.Reader, on func(msg map[string]any, data []byte)) error {
 	}
 }
 
-var gstWarnRe = regexp.MustCompile(`\s(?:WARN|ERROR)\s+\S+\s+\S+?:\d+:[^:]*:(?:<[^>]*>)?\s*(.*)$`)
+var gstWarnRe = lazyre.New(`\s(?:WARN|ERROR)\s+\S+\s+\S+?:\d+:[^:]*:(?:<[^>]*>)?\s*(.*)$`)
 
 // LastWarning is the newest GStreamer warning or other helper complaint,
 // without its log prefix.

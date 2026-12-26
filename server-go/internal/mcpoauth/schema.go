@@ -3,10 +3,10 @@ package mcpoauth
 import (
 	"errors"
 	"math"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // The SDK's zod schemas (shared/auth.js), as checks. A value that fails
@@ -31,7 +31,7 @@ type field struct {
 	required bool
 }
 
-var schemeRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.\-]*:`)
+var schemeRE = lazyre.New(`^[A-Za-z][A-Za-z0-9+.\-]*:`)
 
 // isURL is z.url() plus SafeUrl's scheme refusal. An http(s) URL is held
 // to what Go can vouch for; another scheme passes on its shape (deviation:

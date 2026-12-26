@@ -7,13 +7,13 @@ import (
 	"errors"
 	"image/jpeg"
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/screenlive"
 )
 
@@ -323,8 +323,8 @@ var keysyms = map[string]string{
 }
 
 var (
-	fKey     = regexp.MustCompile(`^f([1-9]|1[0-9]|2[0-4])$`)
-	plainKey = regexp.MustCompile(`^[a-z0-9]$`)
+	fKey     = lazyre.New(`^f([1-9]|1[0-9]|2[0-4])$`)
+	plainKey = lazyre.New(`^[a-z0-9]$`)
 )
 
 // XdotoolKey is the helper's combo ("cmd+shift+left") as an xdotool key

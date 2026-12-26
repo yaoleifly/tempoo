@@ -253,7 +253,7 @@ func TestSavedScansHoldEveryField(t *testing.T) {
 // sessions with what the old rule gathered. When this fails: raise scanRules
 // if the same lines may now give another state, then put the new sum here.
 func TestScanRulesVersion(t *testing.T) {
-	const wantRules, wantSum = 1, "3855ccff56edb853"
+	const wantRules, wantSum = 1, "f37133ae5450a890"
 	rules := map[string][]string{
 		"keepgoing.go":  {"claudeWants", "foldClaudeLine", "foldPiLine", "contentText", "lineTime", "msOf", "strOf", "nonEmpty", "jsNumber", "setCron", "deleteCron"},
 		"background.go": {"indexJobLine", "indexJobResult", "hasJobName", "idAfter"},

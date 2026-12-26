@@ -13,12 +13,12 @@ import (
 	"encoding/json"
 	"log"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // hbFocused is FrontAppContext.focusedElement.
@@ -230,12 +230,12 @@ func hbParseTerminal(nodes []hbNode) string {
 	return hbTail(strings.Join(hbDedupeAdjacent(lines), "\n"), hbMaxChars)
 }
 
-var hbWebChatNoise = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)^(Home|New chat|Library|Sora|GPTs|Projects|Explore|Settings|Log out|Upgrade|Help|Support|Feedback)$`),
-	regexp.MustCompile(`(?i)^(Send|Stop|Regenerate|Copy|Edit|Delete|Share|Save|Retry|Like|Dislike)$`),
-	regexp.MustCompile(`(?i)^(You said|ChatGPT said|Claude said|Assistant said)\s*$`),
-	regexp.MustCompile(`(?i)^[a-z0-9]+\.(com|ai|org)$`),
-	regexp.MustCompile(`(?i)^(\s*|·|•|—|-)$`),
+var hbWebChatNoise = []*lazyre.Regexp{
+	lazyre.New(`(?i)^(Home|New chat|Library|Sora|GPTs|Projects|Explore|Settings|Log out|Upgrade|Help|Support|Feedback)$`),
+	lazyre.New(`(?i)^(Send|Stop|Regenerate|Copy|Edit|Delete|Share|Save|Retry|Like|Dislike)$`),
+	lazyre.New(`(?i)^(You said|ChatGPT said|Claude said|Assistant said)\s*$`),
+	lazyre.New(`(?i)^[a-z0-9]+\.(com|ai|org)$`),
+	lazyre.New(`(?i)^(\s*|·|•|—|-)$`),
 }
 
 // hbParseWebChat keeps the conversation of ChatGPT / Claude style pages.
@@ -261,8 +261,8 @@ outer:
 }
 
 var (
-	hbChatNoise = regexp.MustCompile(`(?i)^(Sent|Delivered|Read|Typing|Online|Offline|Just now)$`)
-	hbChatTime  = regexp.MustCompile(`(?i)^\d{1,2}:\d{2}(\s?(AM|PM))?$`)
+	hbChatNoise = lazyre.New(`(?i)^(Sent|Delivered|Read|Typing|Online|Offline|Just now)$`)
+	hbChatTime  = lazyre.New(`(?i)^\d{1,2}:\d{2}(\s?(AM|PM))?$`)
 )
 
 // hbParseChatApp keeps the messages of Messages / Slack / Discord style
@@ -349,12 +349,12 @@ var hbBrowsers = map[string]string{
 	"com.apple.SafariTechnologyPreview": "safari",
 }
 
-var hbWebChatURLs = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)^https?://(www\.)?chatgpt\.com/`),
-	regexp.MustCompile(`(?i)^https?://(www\.)?chat\.openai\.com/`),
-	regexp.MustCompile(`(?i)^https?://claude\.ai/`),
-	regexp.MustCompile(`(?i)^https?://gemini\.google\.com/`),
-	regexp.MustCompile(`(?i)^https?://(www\.)?perplexity\.ai/`),
+var hbWebChatURLs = []*lazyre.Regexp{
+	lazyre.New(`(?i)^https?://(www\.)?chatgpt\.com/`),
+	lazyre.New(`(?i)^https?://(www\.)?chat\.openai\.com/`),
+	lazyre.New(`(?i)^https?://claude\.ai/`),
+	lazyre.New(`(?i)^https?://gemini\.google\.com/`),
+	lazyre.New(`(?i)^https?://(www\.)?perplexity\.ai/`),
 }
 
 // hbPickParser is pickParser: nil means plain `probe traverse`.
@@ -407,7 +407,7 @@ return ""
 `
 }
 
-var hbHTTPURL = regexp.MustCompile(`^https?://`)
+var hbHTTPURL = lazyre.New(`^https?://`)
 
 // hbParseBrowserURL takes the URL half of the script's "url\ttitle".
 func hbParseBrowserURL(out string) *string {

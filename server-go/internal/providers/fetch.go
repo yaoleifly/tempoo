@@ -5,12 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/modelcaps"
 	"github.com/yetone/alma/server-go/internal/router"
 )
@@ -251,8 +251,8 @@ func anthropicHeaders(key string) []header {
 }
 
 var (
-	trailingSlashes = regexp.MustCompile(`/+$`)
-	versionSuffix   = regexp.MustCompile(`(?i)/v\d+[a-z]*$`)
+	trailingSlashes = lazyre.New(`/+$`)
+	versionSuffix   = lazyre.New(`(?i)/v\d+[a-z]*$`)
 )
 
 // deferredFetchTypes need Node: OAuth tokens (copilot,

@@ -8,7 +8,6 @@ package legion
 import (
 	"fmt"
 	"math"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // ── The board ────────────────────────────────────────────────────────
@@ -175,8 +175,8 @@ func layoutBoard(regions []*Region, objectives []Objective, scouted bool) *Board
 	return out
 }
 
-var leadDot = regexp.MustCompile(`^\./?`)
-var trailSlash = regexp.MustCompile(`/+$`)
+var leadDot = lazyre.New(`^\./?`)
+var trailSlash = lazyre.New(`/+$`)
 
 // regionFor is the board region a path falls in (longest folder match).
 func regionFor(board *Board, p string) *BoardRegion {
@@ -454,7 +454,7 @@ func parsePlan(raw any, callsigns []string) (*parsedPlan, error) {
 	return out, nil
 }
 
-var choiceRE = regexp.MustCompile(`^(owner|first):([a-z0-9-]+)$`)
+var choiceRE = lazyre.New(`^(owner|first):([a-z0-9-]+)$`)
 
 func isConflictChoice(v any, c *Conflict) bool {
 	if v == "ignore" {

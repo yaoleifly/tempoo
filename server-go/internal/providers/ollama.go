@@ -13,11 +13,12 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Ollama loads a model with a context of 4,096 tokens on a computer with
@@ -354,7 +355,7 @@ func ollamaLoad(ctx context.Context, root, auth, name string) error {
 	return nil
 }
 
-var ollamaTooLongRE = regexp.MustCompile(`(?i)\((\d+) tokens\) exceeds the (?:available )?context`)
+var ollamaTooLongRE = lazyre.New(`(?i)\((\d+) tokens\) exceeds the (?:available )?context`)
 
 // ollamaTooLong: the request doesn't fit the context, and its real size (0:
 // not told).

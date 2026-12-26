@@ -5,11 +5,11 @@ import (
 	"errors"
 	"math"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"golang.org/x/text/encoding/htmlindex"
 
 	"github.com/yetone/alma/server-go/internal/htmlmd"
@@ -76,8 +76,8 @@ func isASCII(s string) bool {
 }
 
 var (
-	headerCharset = regexp.MustCompile(`(?i)charset[` + jsWS + `]*=[` + jsWS + `]*["']?([\w.:-]+)`)
-	metaCharset   = regexp.MustCompile(`(?i)<meta[^>]+charset[` + jsWS + `]*=[` + jsWS + `]*["']?([\w.:-]+)`)
+	headerCharset = lazyre.New(`(?i)charset[` + jsWS + `]*=[` + jsWS + `]*["']?([\w.:-]+)`)
+	metaCharset   = lazyre.New(`(?i)<meta[^>]+charset[` + jsWS + `]*=[` + jsWS + `]*["']?([\w.:-]+)`)
 )
 
 // charsetOf: the charset the response names, else the one its HTML

@@ -8,12 +8,12 @@
 package personal
 
 import (
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 )
 
@@ -277,8 +277,8 @@ var backgroundSources = map[string]bool{"cron": true, "heartbeat": true, "dispat
 func IsBackgroundSource(source string) bool { return backgroundSources[source] }
 
 var (
-	spendRE    = regexp.MustCompile(`(?i)(place\s+(your\s+)?order|buy\s+now|complete\s+(the\s+)?(purchase|order|booking|payment)|confirm\s+(and\s+)?(pay|purchase|order|booking|payment)|pay\s+now|submit\s+(payment|order)|proceed\s+to\s+(payment|checkout)|\bcheckout\b|book\s+now|reserve\s+now|confirm\s+booking|下单|立即购买|提交订单|确认支付|立即支付|去支付|付款|确认预订|立即预订|确认购买)`)
-	sendBashRE = regexp.MustCompile(`(?i)` + strings.Join([]string{
+	spendRE    = lazyre.New(`(?i)(place\s+(your\s+)?order|buy\s+now|complete\s+(the\s+)?(purchase|order|booking|payment)|confirm\s+(and\s+)?(pay|purchase|order|booking|payment)|pay\s+now|submit\s+(payment|order)|proceed\s+to\s+(payment|checkout)|\bcheckout\b|book\s+now|reserve\s+now|confirm\s+booking|下单|立即购买|提交订单|确认支付|立即支付|去支付|付款|确认预订|立即预订|确认购买)`)
+	sendBashRE = lazyre.New(`(?i)` + strings.Join([]string{
 		`\balma\s+(?:telegram|discord|feishu|lark|weixin|wechat|email|mail|slack|team|channel|channels|comms)\s+(?:[\w-]+\s+)?(?:send|reply|forward|post|dm|broadcast)\b`,
 		`\balma\s+(?:dm|msg|broadcast)\b`,
 		`\b(?:sendmail|mutt|msmtp)\b`,
@@ -287,10 +287,10 @@ var (
 		`\bgh\s+(?:issue|pr)\s+(?:create|comment|review)\b`,
 		`\bcurl\b[\s\S]*(?:api\.telegram\.org/bot[^\s]*/send|hooks\.slack\.com|discord(?:app)?\.com/api/webhooks|api\.sendgrid\.com|api\.mailgun\.net|api\.twilio\.com)`,
 	}, "|"))
-	browserBashRE    = regexp.MustCompile(`(?i)\balma\s+(?:browser|iab|cdp|cu|cua)\b`)
-	browserActBashRE = regexp.MustCompile(`(?i)\balma\s+(?:browser|iab|cdp)\s+(?:[\w-]+\s+)?(?:click|dom-click|type|dom-type|press|submit|eval|exec)\b`)
-	browserToolRE    = regexp.MustCompile(`^(Browser|ChromeRelay)`)
-	browserActToolRE = regexp.MustCompile(`^(Browser|ChromeRelay)(Click|Type|Eval|Upload)$`)
+	browserBashRE    = lazyre.New(`(?i)\balma\s+(?:browser|iab|cdp|cu|cua)\b`)
+	browserActBashRE = lazyre.New(`(?i)\balma\s+(?:browser|iab|cdp)\s+(?:[\w-]+\s+)?(?:click|dom-click|type|dom-type|press|submit|eval|exec)\b`)
+	browserToolRE    = lazyre.New(`^(Browser|ChromeRelay)`)
+	browserActToolRE = lazyre.New(`^(Browser|ChromeRelay)(Click|Type|Eval|Upload)$`)
 	fileTools        = map[string]bool{"Write": true, "Edit": true, "MultiEdit": true, "NotebookEdit": true}
 	webTools         = map[string]bool{"WebSearch": true, "WebFetch": true}
 )
@@ -464,15 +464,15 @@ func heredocAt(s string, start int) int {
 }
 
 var (
-	singleQuotedRE = regexp.MustCompile(`'[^']*'`)
-	doubleQuotedRE = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
-	segmentSplitRE = regexp.MustCompile("\\|\\||&&|\\$\\(|[;|&\n`()]")
-	assignRE       = regexp.MustCompile(`^\w+=`)
-	xcodebuildRead = regexp.MustCompile(`^-(version|showsdks|list|showBuildSettings|showdestinations|help)$`)
-	npmBuildRE     = regexp.MustCompile(`^(build|package|make|dist|release)(:|$)`)
-	gitTagReadRE   = regexp.MustCompile(`^(-l|--list|-n\d*|--contains|--points-at|--sort.*|--merged|--no-merged)$`)
-	ghReleaseRE    = regexp.MustCompile(`^(create|upload|edit|delete)$`)
-	ghPRRE         = regexp.MustCompile(`^(create|merge)$`)
+	singleQuotedRE = lazyre.New(`'[^']*'`)
+	doubleQuotedRE = lazyre.New(`"(?:[^"\\]|\\.)*"`)
+	segmentSplitRE = lazyre.New("\\|\\||&&|\\$\\(|[;|&\n`()]")
+	assignRE       = lazyre.New(`^\w+=`)
+	xcodebuildRead = lazyre.New(`^-(version|showsdks|list|showBuildSettings|showdestinations|help)$`)
+	npmBuildRE     = lazyre.New(`^(build|package|make|dist|release)(:|$)`)
+	gitTagReadRE   = lazyre.New(`^(-l|--list|-n\d*|--contains|--points-at|--sort.*|--merged|--no-merged)$`)
+	ghReleaseRE    = lazyre.New(`^(create|upload|edit|delete)$`)
+	ghPRRE         = lazyre.New(`^(create|merge)$`)
 )
 
 func shellSegments(command string) []string {
@@ -702,9 +702,9 @@ func SummarizeToolCall(toolName string, input any) string {
 }
 
 var (
-	mdInlineRE = regexp.MustCompile("[\\\\`*_\\[\\]<>|~]")
-	mdBlockRE  = regexp.MustCompile(`^(\s*)([#+-])`)
-	mdListRE   = regexp.MustCompile(`^(\s*\d+)([.)])`)
+	mdInlineRE = lazyre.New("[\\\\`*_\\[\\]<>|~]")
+	mdBlockRE  = lazyre.New(`^(\s*)([#+-])`)
+	mdListRE   = lazyre.New(`^(\s*\d+)([.)])`)
 )
 
 // EscapeMarkdown is escapeMarkdown.
@@ -715,9 +715,9 @@ func EscapeMarkdown(s string) string {
 }
 
 var (
-	paraSplitRE  = regexp.MustCompile(`\n\s*\n`)
-	headingLead  = regexp.MustCompile(`^(#{1,6}\s|---+$|` + "```" + `)`)
-	headingLines = regexp.MustCompile(`(?m)^#{1,6}\s+`)
+	paraSplitRE  = lazyre.New(`\n\s*\n`)
+	headingLead  = lazyre.New(`^(#{1,6}\s|---+$|` + "```" + `)`)
+	headingLines = lazyre.New(`(?m)^#{1,6}\s+`)
 )
 
 // ConclusionOf is conclusionOf: the first prose paragraph, flattened.
@@ -809,7 +809,7 @@ func ReportOf(text string, max int) string {
 
 // ── Inbound triage ──────────────────────────────────────────────────────
 
-var subjectPrefixRE = regexp.MustCompile(`(?i)^\s*((re|fw|fwd|aw|sv|回复|答复|转发)\s*(\[\d+\])?\s*[:：]\s*)+`)
+var subjectPrefixRE = lazyre.New(`(?i)^\s*((re|fw|fwd|aw|sv|回复|答复|转发)\s*(\[\d+\])?\s*[:：]\s*)+`)
 
 // NormalizeSubject is normalizeSubject.
 func NormalizeSubject(subject string) string {
@@ -846,7 +846,7 @@ type TriageDecision struct {
 // TriageCandidate is an open conversation triage may route to.
 type TriageCandidate struct{ ID, Title string }
 
-var braceRE = regexp.MustCompile(`\{[\s\S]*\}`)
+var braceRE = lazyre.New(`\{[\s\S]*\}`)
 
 // ParseTriage is parseTriage; ok false is null.
 func ParseTriage(text string, candidates []TriageCandidate, autoHandle bool) (TriageDecision, bool) {
@@ -895,7 +895,7 @@ func ParseTriage(text string, candidates []TriageCandidate, autoHandle bool) (Tr
 	return d, true
 }
 
-var bulkRE = regexp.MustCompile(`(?i)(no-?reply|newsletter|notifications?@|mailer-daemon|marketing|digest|unsubscribe)`)
+var bulkRE = lazyre.New(`(?i)(no-?reply|newsletter|notifications?@|mailer-daemon|marketing|digest|unsubscribe)`)
 
 // FallbackTriage is fallbackTriage: without a model.
 func FallbackTriage(m InboundMessage) TriageDecision {
@@ -939,14 +939,14 @@ func OverBudget(spent float64, budget *float64) bool { return budget != nil && s
 const noOutputWords = `(?:no output|nothing to report|无输出|無輸出|没有输出|沒有輸出|无内容|出力なし)`
 
 var (
-	noOutputBare = regexp.MustCompile("(?i)^[\\s\"'`*_“”「」『』]*" + noOutputWords + "[\\s\"'`*_“”「」『』。.]*$")
-	noOutputTail = regexp.MustCompile("(?i)[(（]\\s*" + noOutputWords + "\\s*[)）][\\s\"'`*_“”「」『』。.]*$")
+	noOutputBare = lazyre.New("(?i)^[\\s\"'`*_“”「」『』]*" + noOutputWords + "[\\s\"'`*_“”「」『』。.]*$")
+	noOutputTail = lazyre.New("(?i)[(（]\\s*" + noOutputWords + "\\s*[)）][\\s\"'`*_“”「」『』。.]*$")
 	// The whole reply is the bracketed sentinel with a stray token the
 	// model let slip inside it ("(no output京)"): still silence. Only the
 	// whole reply, so "… (no output from the linter)" is never taken for one.
-	noOutputBracketStray = regexp.MustCompile("(?i)^[\\s\"'`*_“”「」『』]*[(（]\\s*" + noOutputWords + "[^()（）\\n]{0,16}[)）][\\s\"'`*_“”「」『』。.]*$")
-	hbHead               = regexp.MustCompile(`(?i)^HEARTBEAT_OK`)
-	hbTail               = regexp.MustCompile(`(?i)HEARTBEAT_OK\s*$`)
+	noOutputBracketStray = lazyre.New("(?i)^[\\s\"'`*_“”「」『』]*[(（]\\s*" + noOutputWords + "[^()（）\\n]{0,16}[)）][\\s\"'`*_“”「」『』。.]*$")
+	hbHead               = lazyre.New(`(?i)^HEARTBEAT_OK`)
+	hbTail               = lazyre.New(`(?i)HEARTBEAT_OK\s*$`)
 )
 
 // IsQuietRunReply is isQuietRunReply: nothing worth telling the user.
@@ -997,9 +997,9 @@ func jsRound(x float64) float64 {
 }
 
 var (
-	turnEndFilterRE = regexp.MustCompile(`^(content_filter|safety|prohibited_content|blocklist|spii|recitation|refusal|image_safety|sensitive)$`)
-	turnEndToolRE   = regexp.MustCompile(`^(tool_calls|tool_use|function_call)$`)
-	turnEndLengthRE = regexp.MustCompile(`^(length|max_tokens|max_output_tokens)$`)
+	turnEndFilterRE = lazyre.New(`^(content_filter|safety|prohibited_content|blocklist|spii|recitation|refusal|image_safety|sensitive)$`)
+	turnEndToolRE   = lazyre.New(`^(tool_calls|tool_use|function_call)$`)
+	turnEndLengthRE = lazyre.New(`^(length|max_tokens|max_output_tokens)$`)
 )
 
 // TurnEndFailure is turnEndFailure: why a background turn that ended with

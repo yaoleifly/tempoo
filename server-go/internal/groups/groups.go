@@ -11,10 +11,10 @@ import (
 	"context"
 	"math"
 	"net/http"
-	"regexp"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -66,7 +66,7 @@ var checks = []struct {
 	{"leave", needs("", "")},
 }
 
-var loneSurrogate = regexp.MustCompile(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
+var loneSurrogate = lazyre.New(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
 
 // Bot answers a request that passed the checks: its status and body;
 // ok=false leaves it to Node.

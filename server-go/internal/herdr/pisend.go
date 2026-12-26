@@ -1,12 +1,12 @@
 package herdr
 
 import (
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Messages pi loses (Discord: 8ugMak1r, postmortem 499).
@@ -38,13 +38,13 @@ const (
 const PiDroppedMessage = "pi took the message out of its input box but didn't start on it. Send it again."
 
 var (
-	piOldHeader = regexp.MustCompile(`\bpi v(\d+)\.(\d+)\.\d+`)
-	piNewHeader = regexp.MustCompile(`[▀-▟]\s+v(\d+)\.(\d+)\.\d+`)
-	piSpinner   = regexp.MustCompile(`^\s*[⠀-⣿]\s`)
-	piRetrying  = regexp.MustCompile(`(?m)^\s*[⠀-⣿] Retrying \(\d+/\d+\)`)
+	piOldHeader = lazyre.New(`\bpi v(\d+)\.(\d+)\.\d+`)
+	piNewHeader = lazyre.New(`[▀-▟]\s+v(\d+)\.(\d+)\.\d+`)
+	piSpinner   = lazyre.New(`^\s*[⠀-⣿]\s`)
+	piRetrying  = lazyre.New(`(?m)^\s*[⠀-⣿] Retrying \(\d+/\d+\)`)
 	// piRuleRow is a ruleRow, or the one pi 1.x draws its spinner in
 	// ("── ⠋ Working... ─────"); Node's piComposer knows the first only.
-	piRuleRow = regexp.MustCompile(`^[` + jsSpace + `]*(?:─{3,}|─{1,2} [⠀-⣿] .*─{3,}$)`)
+	piRuleRow = lazyre.New(`^[` + jsSpace + `]*(?:─{3,}|─{1,2} [⠀-⣿] .*─{3,}$)`)
 )
 
 // piKeepsEarly is whether the pi whose terminal text this is keeps a message
@@ -53,7 +53,7 @@ var (
 func piKeepsEarly(text string) (keeps, known bool) {
 	at := -1
 	var major, minor string
-	for _, re := range []*regexp.Regexp{piOldHeader, piNewHeader} {
+	for _, re := range []*lazyre.Regexp{piOldHeader, piNewHeader} {
 		for _, m := range re.FindAllStringSubmatchIndex(text, -1) {
 			if m[0] > at {
 				at, major, minor = m[0], text[m[2]:m[3]], text[m[4]:m[5]]

@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"log"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/ai"
@@ -26,6 +25,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/turns"
@@ -194,7 +194,7 @@ func modelMessagesAreText(msgs []ai.ModelMessage) bool {
 	return true
 }
 
-var httpToken = regexp.MustCompile("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
+var httpToken = lazyre.New("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
 
 // customHeadersPortable is goTurnCustomHeadersPortable.
 func customHeadersPortable(raw any) bool {

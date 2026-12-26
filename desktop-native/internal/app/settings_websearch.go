@@ -1,7 +1,6 @@
 package app
 
 import (
-	"regexp"
 	"slices"
 	"sort"
 	"time"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -52,9 +52,9 @@ type webSearchState struct {
 // server qualifies with web_search, or a plain search tool; a memory
 // search never does.
 var (
-	wsSearchToolRe  = regexp.MustCompile(`(?i)web[_-]?search`)
-	wsPlainSearchRe = regexp.MustCompile(`(?i)^(search|google_search|bing_search|search_web)$`)
-	wsMemoryRe      = regexp.MustCompile(`(?i)memor`)
+	wsSearchToolRe  = lazyre.New(`(?i)web[_-]?search`)
+	wsPlainSearchRe = lazyre.New(`(?i)^(search|google_search|bing_search|search_web)$`)
+	wsMemoryRe      = lazyre.New(`(?i)memor`)
 )
 
 // wsSearchServers lists, by name, the servers whose tools include a search tool.

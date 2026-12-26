@@ -1,7 +1,6 @@
 package app
 
 import (
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -27,11 +27,11 @@ import (
 // confirmation in Electron either.
 
 var (
-	cmpRefStrict = regexp.MustCompile(`(?:^|[^\w@])@([^\s@]*)$`)
-	cmpRefLoose  = regexp.MustCompile(`(?:^|[^\w@])@([^\s@][^@\n]*)$`)
-	cmpRefInline = regexp.MustCompile(`^@\[([^\]\n]{1,200})\]\((alma://[^\s()]+)\)`)
-	cmpRefClean  = regexp.MustCompile(`[\[\]()\r\n\t]+`)
-	cmpRefSpaces = regexp.MustCompile(`\s+`)
+	cmpRefStrict = lazyre.New(`(?:^|[^\w@])@([^\s@]*)$`)
+	cmpRefLoose  = lazyre.New(`(?:^|[^\w@])@([^\s@][^@\n]*)$`)
+	cmpRefInline = lazyre.New(`^@\[([^\]\n]{1,200})\]\((alma://[^\s()]+)\)`)
+	cmpRefClean  = lazyre.New(`[\[\]()\r\n\t]+`)
+	cmpRefSpaces = lazyre.New(`\s+`)
 )
 
 const cmpRefScratchLimit = 5 // SCRATCH_REFERENCE_LIMIT

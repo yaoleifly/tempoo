@@ -26,7 +26,6 @@ package turns
 import (
 	"os"
 	"os/exec"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -34,6 +33,7 @@ import (
 	"syscall"
 	"unsafe"
 
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"golang.org/x/sys/windows"
 
 	"github.com/yetone/alma/server-go/internal/nodebridge"
@@ -279,7 +279,7 @@ func winBashRoot(root string) bool {
 	return winDriveAbs(root) && win32Ordinary(root[3:])
 }
 
-var win32DeviceRe = regexp.MustCompile(`(?i)^(CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³]|CONIN\$|CONOUT\$)$`)
+var win32DeviceRe = lazyre.New(`(?i)^(CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³]|CONIN\$|CONOUT\$)$`)
 
 // win32Ordinary: no colon and no device-name segment, where Node versions'
 // path.win32.normalize differ.

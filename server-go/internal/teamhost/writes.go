@@ -9,9 +9,9 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"regexp"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/team"
 )
 
@@ -27,7 +27,7 @@ func WritesEnabled() bool { return os.Getenv(WritesEnv) != "1" }
 
 func (rt *Runtime) goWrites() bool { return WritesEnabled() && rt.goReads() }
 
-var gravatarRe = regexp.MustCompile(`^[a-f0-9]{64}$`)
+var gravatarRe = lazyre.New(`^[a-f0-9]{64}$`)
 
 // cleanAvatar is host.ts cleanAvatar: a Gravatar hash or null.
 func cleanAvatar(v any) any {

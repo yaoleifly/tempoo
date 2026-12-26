@@ -12,16 +12,16 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 var (
-	translateFenceOpen  = regexp.MustCompile("(?i)^```(?:json)?" + jsSpaceClass + "*")
-	translateFenceClose = regexp.MustCompile("```" + jsSpaceClass + "*$")
+	translateFenceOpen  = lazyre.New("(?i)^```(?:json)?" + jsSpaceClass + "*")
+	translateFenceClose = lazyre.New("```" + jsSpaceClass + "*$")
 )
 
 // translateTarget is the route's target: a non-blank string trimmed and cut

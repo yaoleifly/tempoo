@@ -18,13 +18,13 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Error is LeadError: a refusal with its HTTP status.
@@ -1478,7 +1478,7 @@ func (s *Service) view(ctx context.Context, c *childRec) *jsonx.Object {
 	return o
 }
 
-var childNum = regexp.MustCompile(`^#?(\d+)$`)
+var childNum = lazyre.New(`^#?(\d+)$`)
 
 // childOf is a lead's thread by ref or #n; s.mu held.
 func (s *Service) childOf(l *leadRec, v any) (*childRec, error) {
@@ -1654,7 +1654,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	var agent string
 	if b.Has("agent") {
 		if !IsAgent(b.Val("agent")) {
-			return nil, errf(400, "agent is alma, claude, codex, pi, omp, amp, opencode, devin, agy or grok")
+			return nil, errf(400, "agent is alma, claude, codex, pi, omp, amp, opencode, devin, hermes, agy or grok")
 		}
 		agent = b.Val("agent").(string)
 	} else if isolated && cwd == "" && workspace == "" && computer == nil {
@@ -1810,7 +1810,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	return s.view(ctx, child), nil
 }
 
-var paneInMsg = regexp.MustCompile(`--pane ([^` + jsWS + `]+)`)
+var paneInMsg = lazyre.New(`--pane ([^` + jsWS + `]+)`)
 
 func (s *Service) home() string {
 	if s.o.Home != "" {

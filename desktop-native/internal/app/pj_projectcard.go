@@ -3,7 +3,6 @@ package app
 import (
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
@@ -11,6 +10,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -143,8 +143,8 @@ func (a *App) pjCardLoadOpts() {
 	}()
 }
 
-var pjMcpRe = regexp.MustCompile(`[^a-z0-9-]+`)
-var pjDashRe = regexp.MustCompile(`-+`)
+var pjMcpRe = lazyre.New(`[^a-z0-9-]+`)
+var pjDashRe = lazyre.New(`-+`)
 
 // pjMcpPrefix is mcpServerToolPrefix.
 func pjMcpPrefix(id string) string {
@@ -357,8 +357,8 @@ func (a *App) pjResolveProposal(accept bool) {
 }
 
 var (
-	pjThreadURI  = regexp.MustCompile(`^alma://thread/([^/]+)`)
-	pjMessageURI = regexp.MustCompile(`^alma://message/([^/]+)/`)
+	pjThreadURI  = lazyre.New(`^alma://thread/([^/]+)`)
+	pjMessageURI = lazyre.New(`^alma://message/([^/]+)/`)
 )
 
 func (a *App) pjOpenURI(c *ui.Context, uri string) {

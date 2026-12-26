@@ -7,11 +7,12 @@ import (
 	"log"
 	"os"
 	"path"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // core-setup.ts in Go: Herdr Core on this computer, whether it is
@@ -458,7 +459,7 @@ func (s *CoreSetup) Start() bool {
 	return s.trackLocked("starting", func(ctx context.Context) error { return s.startWith(ctx, bin, "start") })
 }
 
-var bareUIDRe = regexp.MustCompile(`^\d+$`)
+var bareUIDRe = lazyre.New(`^\d+$`)
 
 func bareUID(out string) bool { return bareUIDRe.MatchString(strings.TrimSpace(out)) }
 

@@ -1,10 +1,10 @@
 package acphost
 
 import (
-	"regexp"
 	"sort"
 	"strings"
 
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/remotehosts"
 )
 
@@ -21,7 +21,7 @@ type RemoteSSH struct {
 	Target, Name string
 }
 
-var remoteEnvNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+var remoteEnvNameRE = lazyre.New(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // remoteAgentScript is remoteAcpAgentScript: the script ssh runs on the
 // host. fd 3 carries the real stdout past the login profile.

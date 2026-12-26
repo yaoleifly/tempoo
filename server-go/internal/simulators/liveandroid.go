@@ -20,7 +20,6 @@ import (
 	"net/http"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,6 +27,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const (
@@ -303,7 +303,7 @@ func adbPath(root string) string { return filepath.Join(root, "platform-tools", 
 
 func serialArgs(r *running) []string { return []string{"-s", "emulator-" + strconv.Itoa(r.serial)} }
 
-var shellCommand = regexp.MustCompile(`^[a-z ]+[0-9 ]*$`)
+var shellCommand = lazyre.New(`^[a-z ]+[0-9 ]*$`)
 
 // deviceShell is DeviceShell: one `adb shell` kept open for `input
 // keyevent` (it works on every AVD, and an open shell saves adb's start-up

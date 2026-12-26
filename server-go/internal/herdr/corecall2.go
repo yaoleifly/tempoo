@@ -6,7 +6,6 @@ package herdr
 
 import (
 	"math"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // typedRecentlyMS is TYPED_RECENTLY_MS: keys sent this soon after typing
@@ -573,7 +573,7 @@ func (s *CoreSource) agentPrompt(p *jsonx.Object, timeout time.Duration) (any, e
 			lastScreen, hasScreen, readAttempted = screen, true, true
 		}
 	}
-	text := paramStr(p, "text")
+	text := PlainPrompt(paramStr(p, "text"))
 	clearDraft := func(screen string, skipIfHolds bool) error {
 		if skipIfHolds && ComposerHolds(screen, text) {
 			return nil
@@ -798,7 +798,7 @@ func withStarted(sent any) *jsonx.Object {
 	return out
 }
 
-var agentKind = regexp.MustCompile(`^[\w-]+$`)
+var agentKind = lazyre.New(`^[\w-]+$`)
 
 // startAgent is startAgent: types the agent's command at the pane's shell
 // and waits until the agent is up, as herdr's agent.start does. The name it

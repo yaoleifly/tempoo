@@ -5,12 +5,12 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -38,7 +38,7 @@ var allowedMethods = map[string]bool{
 	"workspace.rename": true,
 }
 
-var readMethod = regexp.MustCompile(`^[a-z_]+\.(list|get)$`)
+var readMethod = lazyre.New(`^[a-z_]+\.(list|get)$`)
 
 // phoneMayCall is phoneMayCall in electron/herdr/index.ts.
 func phoneMayCall(method string) bool {

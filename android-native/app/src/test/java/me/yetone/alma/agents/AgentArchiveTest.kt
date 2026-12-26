@@ -1,5 +1,6 @@
 package me.yetone.alma.agents
 
+import me.yetone.alma.networking.HttpResponse
 import me.yetone.alma.support.JsonValue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -102,5 +103,39 @@ class AgentArchiveTest {
         assertEquals(listOf("alma" to listOf("old"), "site" to listOf("new")),
             archiveGroups(chats, null, gone).map { it.label to it.chats.map { c -> c.id } })
         assertEquals(listOf("old"), archiveGroups(chats, gone.workspaces[0], gone).single().chats.map { it.id })
+    }
+
+    /** A search finds a chat by its name, by its workspace where the list
+     *  shows those, or by what was said in it (X: @nomad223001). */
+    @Test fun aSearchFindsByNameWorkspaceAndWords() {
+        val a = HerdrArchive.from(JsonValue.parse("""{"chats":[
+            {"id":"a","archived_at":3,"workspace":"alma","title":"Fix the Café page","agent":"claude"},
+            {"id":"b","archived_at":2,"workspace":"alma","title":"Relay","agent":"claude"},
+            {"id":"c","archived_at":1,"workspace":"site","title":"Footer","agent":"codex"}]}"""))!!
+        val all = archiveGroups(a.chats, null, HerdrSnapshot.empty)
+        fun ids(q: String, said: Map<String, String> = emptyMap(), workspaces: Boolean = true) =
+            foundInArchive(all, q, said, workspaces).flatMap { it.chats }.map { it.id }
+        assertEquals(listOf("a", "b", "c"), ids(""))
+        assertEquals(listOf("a"), ids("cafe fix"))
+        assertEquals(listOf("c"), ids("site"))
+        assertEquals(emptyList<String>(), ids("site", workspaces = false))
+        assertEquals(listOf("b"), ids("timeout", mapOf("b" to "…a timeout of 8 s…")))
+        // A workspace with nothing found leaves no heading.
+        assertEquals(listOf("site"), foundInArchive(all, "footer", emptyMap(), true).map { it.label })
+    }
+
+    /** The search's answer, and why it may lack a chat. */
+    @Test fun theSearchsAnswer() {
+        fun hits(status: Int, body: String) = ArchiveHits.from(HttpResponse(status, emptyMap(), body.toByteArray()))
+        val found = hits(200, """{"hits":[{"id":"a","snippet":"the relay retries"},{"id":"b"}],"cut":true}""")
+        assertEquals(mapOf("a" to "the relay retries"), found.said)
+        assertEquals(ArchiveHits.Unread.Cut, found.unread)
+        assertNull(hits(200, """{"hits":[],"cut":false}""").unread)
+        // An Alma from before the search.
+        assertEquals(ArchiveHits.Unread.Outdated, hits(404, "Cannot POST /api/herdr/archive/search").unread)
+        assertEquals(ArchiveHits.Unread.Failed, hits(502, "").unread)
+        // Typing on keeps only the hits the longer query still matches.
+        assertEquals(1, found.still("relay re").said.size)
+        assertEquals(0, found.still("relay stops").said.size)
     }
 }

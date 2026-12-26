@@ -9,12 +9,12 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	xdraw "golang.org/x/image/draw"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -619,11 +619,11 @@ func (ss *k3LiveSess) setPending(u string) {
 }
 
 var (
-	k3SchemeRe = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*:`)
-	k3SpaceRe  = regexp.MustCompile(`\s`)
-	k3LocalRe  = regexp.MustCompile(`(?i)^localhost(:\d+)?(/|$)`)
-	k3HostRe   = regexp.MustCompile(`^[\w-]+(\.[\w-]+)+(:\d+)?(/|$)`)
-	k3IPv4Re   = regexp.MustCompile(`^\d{1,3}(\.\d{1,3}){3}(:\d+)?(/|$)`)
+	k3SchemeRe = lazyre.New(`(?i)^[a-z][a-z0-9+.-]*:`)
+	k3SpaceRe  = lazyre.New(`\s`)
+	k3LocalRe  = lazyre.New(`(?i)^localhost(:\d+)?(/|$)`)
+	k3HostRe   = lazyre.New(`^[\w-]+(\.[\w-]+)+(:\d+)?(/|$)`)
+	k3IPv4Re   = lazyre.New(`^\d{1,3}(\.\d{1,3}){3}(:\d+)?(/|$)`)
 )
 
 // k3ResolveTyped is iab-live.ts resolveTypedAddress.

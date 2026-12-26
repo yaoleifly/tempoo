@@ -15,12 +15,12 @@ import (
 	"log"
 	"math"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/mcpclient"
 )
 
@@ -38,8 +38,8 @@ type MCPMemoryHost interface {
 const mcpMemoryWaitDefault = 8 * time.Second
 
 var (
-	mcpMemoryToolRe   = regexp.MustCompile(`(?i)memor(y|ies)[_-]?search|search[_-]?memor`)
-	mcpMemoryRecallRe = regexp.MustCompile(`(?i)^(recall|recall_memories|retrieve_memories)$`)
+	mcpMemoryToolRe   = lazyre.New(`(?i)memor(y|ies)[_-]?search|search[_-]?memor`)
+	mcpMemoryRecallRe = lazyre.New(`(?i)^(recall|recall_memories|retrieve_memories)$`)
 	// errMCPMemoryProps: a primitive inputSchema.properties makes Node's
 	// `in` throw; Node keeps that case.
 	errMCPMemoryProps = errors.New("mcp memory: primitive inputSchema.properties")
@@ -56,7 +56,7 @@ func mcpMemoryName(db *sql.DB) string {
 // pickMemoryTool is pickMemorySearchTool: memory_search, search_memories,
 // then recall.
 func pickMemoryTool(tools []*jsonx.Object) *jsonx.Object {
-	for _, re := range []*regexp.Regexp{mcpMemoryToolRe, mcpMemoryRecallRe} {
+	for _, re := range []*lazyre.Regexp{mcpMemoryToolRe, mcpMemoryRecallRe} {
 		for _, t := range tools {
 			if t == nil {
 				continue

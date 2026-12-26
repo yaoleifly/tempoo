@@ -57,6 +57,8 @@ type RewindChanges struct {
 type RewindResult struct {
 	Text  string
 	Files int
+	// Session is the one the agent goes on in, "" when it kept its own.
+	Session string
 }
 
 // ErrRewindOld: the computer's Alma has no rewind yet.
@@ -157,6 +159,7 @@ func (b *ChatBackend) Rewind(ctx context.Context, paneID, messageID, mode string
 	}
 	out := RewindResult{}
 	out.Text, _ = m["text"].(string)
+	out.Session, _ = m["session_id"].(string)
 	if f, ok := m["files"].(float64); ok {
 		out.Files = int(f)
 	}

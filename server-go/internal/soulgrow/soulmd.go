@@ -3,11 +3,12 @@ package soulgrow
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const (
@@ -20,7 +21,7 @@ const (
 	maxTraitRunes = 200
 )
 
-var traitRE = regexp.MustCompile(`^- \[(\d{4}-\d{2}-\d{2})\] (.+)$`)
+var traitRE = lazyre.New(`^- \[(\d{4}-\d{2}-\d{2})\] (.+)$`)
 
 // trait is one line of the evolved section.
 type trait struct {

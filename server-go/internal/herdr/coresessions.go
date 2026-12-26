@@ -11,13 +11,13 @@ import (
 	"context"
 	"math"
 	"os/exec"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const (
@@ -581,8 +581,8 @@ func (s *CoreSessions) paneOf(t *jsonx.Object) *sessPane {
 	return p
 }
 
-var codexLabelRe = regexp.MustCompile(`^codex:id:(` + jsDotPlus + `)$`)
-var piOmpLabelRe = regexp.MustCompile(`^(pi|omp):id:(` + jsDotPlus + `)$`)
+var codexLabelRe = lazyre.New(`^codex:id:(` + jsDotPlus + `)$`)
+var piOmpLabelRe = lazyre.New(`^(pi|omp):id:(` + jsDotPlus + `)$`)
 
 type foundLabel struct {
 	address, value, by string

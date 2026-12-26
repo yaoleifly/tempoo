@@ -6,7 +6,6 @@ package app
 // browser area; artBrowserPage is its slot.
 
 import (
-	"regexp"
 	"strings"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -247,9 +247,9 @@ func artBrowserNavigate(text string) string {
 }
 
 // artHostPortRe is a single-label host with a port (nas:5000).
-var artHostPortRe = regexp.MustCompile(`^[\w-]+:\d+(/|$)`)
+var artHostPortRe = lazyre.New(`^[\w-]+:\d+(/|$)`)
 
-var artAnsiRe = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
+var artAnsiRe = lazyre.New(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
 
 func (a *App) artBrowserTab(c *ui.Context, p *theme.Palette, s *artState, visible bool) {
 	if !visible {

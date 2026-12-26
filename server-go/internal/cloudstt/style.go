@@ -2,12 +2,12 @@ package cloudstt
 
 import (
 	"context"
-	"regexp"
 	"sync"
 	"time"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // G197: style.ts deriveSpeechStyle, the speaking style a small model hears
@@ -89,8 +89,8 @@ func (c *styleCache) drop(text string, e *styleEntry) {
 }
 
 var (
-	styleLines  = regexp.MustCompile(`\n+`)
-	styleQuotes = regexp.MustCompile(`^["'“”「『]+|["'“”」』]+$`)
+	styleLines  = lazyre.New(`\n+`)
+	styleQuotes = lazyre.New(`^["'“”「『]+|["'“”」』]+$`)
 )
 
 // cleanStyle is style.ts cleanStyle: one line, no wrapping quotes, at most

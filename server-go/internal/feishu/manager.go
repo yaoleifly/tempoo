@@ -6,13 +6,13 @@ import (
 	"io"
 	"log"
 	"os/exec"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/qrpng"
 )
 
@@ -29,7 +29,7 @@ const (
 // userLoginDomains is USER_LOGIN_DOMAINS.
 const userLoginDomains = "drive,docs,sheets,wiki"
 
-var qrURLRE = regexp.MustCompile(`https?://[^\s'"]+/page/cli\?[^\s'"]+`)
+var qrURLRE = lazyre.New(`https?://[^\s'"]+/page/cli\?[^\s'"]+`)
 
 // Manager is LarkCliManager: one brand's lark-cli profile and its QR-scan
 // connect flow. The mutex guards the fields; it is never held across a

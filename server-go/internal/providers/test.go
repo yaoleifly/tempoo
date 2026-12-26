@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 
@@ -15,6 +14,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -46,7 +46,7 @@ func defaultTestModel(typ string) string {
 	return "gpt-4o-mini"
 }
 
-var httpTokenRE = regexp.MustCompile("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
+var httpTokenRE = lazyre.New("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
 
 // customHeadersPortable is go-turn-bridge.ts goTurnCustomHeadersPortable,
 // plus a name given twice in different case (Headers would join them).

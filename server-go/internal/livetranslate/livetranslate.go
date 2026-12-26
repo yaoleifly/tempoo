@@ -21,7 +21,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +29,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
@@ -642,7 +642,7 @@ func (s *Service) model(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 
 // loneSurrogate is a \uD8xx–\uDFxx escape in the raw body: a string Go
 // could not carry as JS does.
-var loneSurrogate = regexp.MustCompile(`\\u[dD][89a-fA-F]`)
+var loneSurrogate = lazyre.New(`\\u[dD][89a-fA-F]`)
 
 func utf16Len(s string) int { return len(utf16.Encode([]rune(s))) }
 

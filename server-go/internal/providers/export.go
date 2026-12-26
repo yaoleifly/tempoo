@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -248,14 +249,7 @@ func ParseFetchURL(raw string) (*url.URL, bool) { return parseFetchURL(raw) }
 // a non-2xx status, a rejection or a body that is not JSON is an error.
 // network.proxy "system" resolves through resolve (nil = direct).
 func NetFetchJSON(ctx context.Context, db func() *sql.DB, resolve func(ctx context.Context, target string) (string, error), url string, headers [][2]string) (any, error) {
-	if resolve == nil {
-		resolve = func(context.Context, string) (string, error) { return "", nil }
-	}
-	hs := make([]header, len(headers))
-	for i, h := range headers {
-		hs[i] = header{h[0], h[1]}
-	}
-	res, err := (&netFetcher{DB: db, ResolveSystemProxy: resolve, Cancelable: true}).Fetch(ctx, url, hs)
+	res, err := netFetch(ctx, db, resolve, url, headers)
 	if err != nil {
 		return nil, err
 	}
@@ -267,6 +261,42 @@ func NetFetchJSON(ctx context.Context, db func() *sql.DB, resolve func(ctx conte
 		return nil, errors.New("invalid JSON")
 	}
 	return v, nil
+}
+
+func netFetch(ctx context.Context, db func() *sql.DB, resolve func(ctx context.Context, target string) (string, error), url string, headers [][2]string) (*fetchResult, error) {
+	if resolve == nil {
+		resolve = func(context.Context, string) (string, error) { return "", nil }
+	}
+	hs := make([]header, len(headers))
+	for i, h := range headers {
+		hs[i] = header{h[0], h[1]}
+	}
+	return (&netFetcher{DB: db, ResolveSystemProxy: resolve, Cancelable: true}).Fetch(ctx, url, hs)
+}
+
+// NetFetchIfChanged is NetFetchJSON's GET for an answer the caller has seen
+// before: tag is the ETag it came with ("" on the first), and same means
+// the server still holds that one. body is UTF-8 text, not yet parsed.
+func NetFetchIfChanged(ctx context.Context, db func() *sql.DB, resolve func(ctx context.Context, target string) (string, error), url, tag string) (body []byte, next string, same bool, err error) {
+	var headers [][2]string
+	if tag != "" {
+		headers = [][2]string{{"If-None-Match", tag}}
+	}
+	res, err := netFetch(ctx, db, resolve, url, headers)
+	if err != nil {
+		return nil, "", false, err
+	}
+	if tag != "" && res.Status == http.StatusNotModified {
+		return nil, tag, true, nil
+	}
+	if !res.ok() {
+		return nil, "", false, fmt.Errorf("HTTP %d: %s", res.Status, res.StatusText)
+	}
+	body = bytes.TrimPrefix(res.Body, []byte("\xEF\xBB\xBF"))
+	if !utf8.Valid(body) {
+		body = []byte(res.text())
+	}
+	return body, res.Header.Get("ETag"), false, nil
 }
 
 // SystemGlobalTransport is GlobalTransport where network.proxy "system"

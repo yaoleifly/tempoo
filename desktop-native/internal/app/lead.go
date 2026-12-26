@@ -1132,6 +1132,8 @@ func leadAgentLabel(agent string) string {
 		return "OpenCode"
 	case "devin":
 		return "Devin"
+	case "hermes":
+		return "Hermes"
 	case "agy":
 		return "Antigravity"
 	case "grok":

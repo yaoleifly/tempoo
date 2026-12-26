@@ -3,9 +3,9 @@ package hermes
 // Unprefixed names for the JS-semantics helpers of jsregex.go, used by the
 // parser files (progress, repair, resolve, stream, scan, policy, recovery).
 
-import "regexp"
+import "github.com/yetone/alma/server-go/internal/lazyre"
 
-func jsRegexp(src string, ignoreCase bool) *regexp.Regexp { return polJsRegexp(src, ignoreCase) }
+func jsRegexp(src string, ignoreCase bool) *lazyre.Regexp { return polJsRegexp(src, ignoreCase) }
 func jsEscapeRegExpCI(value string) string                { return polJsEscapeRegExpCI(value) }
 func isJSSpaceAt(s string, i int) bool                    { return polIsJSSpaceAt(s, i) }
 func isJSSpaceBefore(s string, i int) (bool, int)         { return polIsJSSpaceBefore(s, i) }

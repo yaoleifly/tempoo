@@ -14,10 +14,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // ChatBackend reaches one host: Base is http://127.0.0.1:port for this
@@ -429,7 +430,7 @@ func (b *ChatBackend) SubagentTail(ctx context.Context, paneID, toolID string, l
 
 // reHcBlocked is herdr-core's own refusal, "t13 is blocked (permission)",
 // from an Alma that passes it on without a code.
-var reHcBlocked = regexp.MustCompile(`^\S+ is blocked \([\w-]+\)$`)
+var reHcBlocked = lazyre.New(`^\S+ is blocked \([\w-]+\)$`)
 
 // AgentBlocked: the message was refused because the agent waits on the
 // person (agent_blocked; herdr-core's "is blocked (permission)"). Its words

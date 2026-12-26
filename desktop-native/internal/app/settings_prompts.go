@@ -2,7 +2,6 @@ package app
 
 import (
 	"errors"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -48,7 +48,7 @@ type promptsState struct {
 // promptsDrag is the row value a drag carries (dataTransfer's id).
 type promptsDrag string
 
-var promptsNameRe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+var promptsNameRe = lazyre.New(`^[a-zA-Z0-9_-]+$`)
 
 // promptsLoad is useSWR('/api/prompts'): fetch, then keep sortOrder order.
 func (a *App) promptsLoad(st *promptsState) {

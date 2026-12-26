@@ -8,10 +8,11 @@ package herdr
 import (
 	"context"
 	"math"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // CursorMarkBody is the OSC body that marks the next cell as the cursor's.
@@ -155,11 +156,11 @@ const (
 const nerdFallbackMax = 8
 
 var (
-	nerdName   = regexp.MustCompile(`(?i)nerd font`)
-	nerdNF     = regexp.MustCompile(`\bNF[MP]?\b`)
-	nerdMono   = regexp.MustCompile(`(?i)\bmono\b|\bNFM\b`)
-	nerdSymbol = regexp.MustCompile(`(?i)^symbols nerd font`)
-	wordOnly   = regexp.MustCompile(`^[\w-]+$`)
+	nerdName   = lazyre.New(`(?i)nerd font`)
+	nerdNF     = lazyre.New(`\bNF[MP]?\b`)
+	nerdMono   = lazyre.New(`(?i)\bmono\b|\bNFM\b`)
+	nerdSymbol = lazyre.New(`(?i)^symbols nerd font`)
+	wordOnly   = lazyre.New(`^[\w-]+$`)
 	// Symbols-only Nerd Fonts, named in case the list misses them.
 	nerdSymbols  = []string{"Symbols Nerd Font Mono", "Symbols Nerd Font"}
 	fontGenerics = map[string]bool{"monospace": true, "ui-monospace": true, "sans-serif": true, "serif": true, "system-ui": true,

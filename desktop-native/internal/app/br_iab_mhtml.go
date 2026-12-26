@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 const (
@@ -35,7 +36,7 @@ const (
 	brIabMhtMaxBytes = 64 << 20
 )
 
-var brIabCSSURL = regexp.MustCompile(`url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"\s]*))\s*\)|@import\s+(?:"([^"]*)"|'([^']*)')`)
+var brIabCSSURL = lazyre.New(`url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"\s]*))\s*\)|@import\s+(?:"([^"]*)"|'([^']*)')`)
 
 type brIabMhtPart struct {
 	url, ctype string

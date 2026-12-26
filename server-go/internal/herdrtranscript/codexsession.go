@@ -14,13 +14,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/store"
 )
 
@@ -124,7 +124,7 @@ func (t CodexThread) JSON() *jsonx.Object {
 var (
 	seenMu    sync.Mutex
 	seenHomes []string
-	reHomeOf  = regexp.MustCompile(`^(` + jsDot + `*)[\\/]sessions[\\/]`)
+	reHomeOf  = lazyre.New(`^(` + jsDot + `*)[\\/]sessions[\\/]`)
 )
 
 // NoteCodexHomes is noteCodexHomes: the Codex homes these processes use,
@@ -179,7 +179,7 @@ func CodexThreadsIn(homes []string) []CodexThread {
 	return out
 }
 
-var reStateDB = regexp.MustCompile(`^state_\d+\.sqlite$`)
+var reStateDB = lazyre.New(`^state_\d+\.sqlite$`)
 
 // registryThreads is the threads table of the newest state_N.sqlite in one
 // Codex home folder: nil without one or when the table is empty, an error
@@ -469,8 +469,8 @@ func ParseRolloutMeta(text string) *Rollout {
 }
 
 var (
-	rePsLine = regexp.MustCompile(`^` + jsS + `*(\d+) (` + jsDot + `{24})` + jsS + `+(` + jsDot + `*)$`)
-	reLstart = regexp.MustCompile(`^[A-Z][a-z]{2} ([A-Z][a-z]{2}) ([ \d]\d) (\d{2}):(\d{2}):(\d{2}) (\d{4})$`)
+	rePsLine = lazyre.New(`^` + jsS + `*(\d+) (` + jsDot + `{24})` + jsS + `+(` + jsDot + `*)$`)
+	reLstart = lazyre.New(`^[A-Z][a-z]{2} ([A-Z][a-z]{2}) ([ \d]\d) (\d{2}):(\d{2}):(\d{2}) (\d{4})$`)
 	months   = map[string]time.Month{"Jan": 1, "Feb": 2, "Mar": 3, "Apr": 4, "May": 5, "Jun": 6, "Jul": 7, "Aug": 8, "Sep": 9, "Oct": 10, "Nov": 11, "Dec": 12}
 )
 
@@ -570,7 +570,7 @@ func lessUTF16(a, b string) bool {
 	return len(x) < len(y)
 }
 
-var reRollout = regexp.MustCompile(`/sessions/` + jsDot + `*/rollout-[^/]*\.jsonl$`)
+var reRollout = lazyre.New(`/sessions/` + jsDot + `*/rollout-[^/]*\.jsonl$`)
 
 // isRollout is reRollout.test(file), the regexp only for a path that ends
 // in .jsonl and has a sessions folder.
@@ -579,11 +579,11 @@ func isRollout(file string) bool {
 }
 
 var (
-	reAppServer = regexp.MustCompile(`^` + jsS + `*` + jsNS + `*codex` + jsS + `+app-server(?:` + jsS + `|$)`)
-	reDaemon    = regexp.MustCompile(`^` + jsS + `*` + jsNS + `*codex` + jsS + `+app-server` + jsS + `(?:` + jsDot + `*` + jsS + `)?--managed-daemon(?:` + jsS + `|$)`)
+	reAppServer = lazyre.New(`^` + jsS + `*` + jsNS + `*codex` + jsS + `+app-server(?:` + jsS + `|$)`)
+	reDaemon    = lazyre.New(`^` + jsS + `*` + jsNS + `*codex` + jsS + `+app-server` + jsS + `(?:` + jsDot + `*` + jsS + `)?--managed-daemon(?:` + jsS + `|$)`)
 	// JS's /i, spelt out: Go's (?i) also folds ſ to s and K (Kelvin) to k.
-	reResumeID = regexp.MustCompile(`(?:^|` + jsS + `)[Rr][Ee][Ss][Uu][Mm][Ee]` + jsS + `+([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?:` + jsS + `|$)`)
-	reResume   = regexp.MustCompile(`(?:^|` + jsS + `)resume(?:` + jsS + `|$)`)
+	reResumeID = lazyre.New(`(?:^|` + jsS + `)[Rr][Ee][Ss][Uu][Mm][Ee]` + jsS + `+([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?:` + jsS + `|$)`)
+	reResume   = lazyre.New(`(?:^|` + jsS + `)resume(?:` + jsS + `|$)`)
 )
 
 // ParseCodexCommand is parseCodexCommand: the pane and resumed thread in a

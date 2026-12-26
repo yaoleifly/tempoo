@@ -18,13 +18,13 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"unicode"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // hookAllowed is what a lead's agent may still call: its shell (checked),
@@ -75,10 +75,10 @@ func PaneMarkerName(pane string) string {
 }
 
 var (
-	shellProg = regexp.MustCompile(`(^|/)(ba|z)?sh$`)
-	shellFlag = regexp.MustCompile(`^-l?c$`)
-	psProg    = regexp.MustCompile(`(?i)(^|[\\/])(powershell|pwsh)(\.exe)?$`)
-	psFlag    = regexp.MustCompile(`(?i)^-(c|command)$`)
+	shellProg = lazyre.New(`(^|/)(ba|z)?sh$`)
+	shellFlag = lazyre.New(`^-l?c$`)
+	psProg    = lazyre.New(`(?i)(^|[\\/])(powershell|pwsh)(\.exe)?$`)
+	psFlag    = lazyre.New(`(?i)^-(c|command)$`)
 )
 
 // shellCommandOf is a shell call's script, and whether PowerShell runs it.

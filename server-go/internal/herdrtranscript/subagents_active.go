@@ -9,12 +9,12 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // PendingSubagent is a subagent or teammate launched by the main agent that
@@ -42,10 +42,10 @@ const (
 )
 
 var (
-	reAgentIDText        = regexp.MustCompile(`(?i)\bagentId\s*[:=]\s*([A-Za-z0-9_-]{1,128})`)
-	reAgyConvIDJSON      = regexp.MustCompile(`"conversation(?:Id|_id)"\s*:\s*"([A-Za-z0-9_-]{1,128})"`)
-	reAgyConvIDText      = regexp.MustCompile(`(?i)\bconversation(?:[ _]?id)\s*[:=]\s*([A-Za-z0-9_-]{1,128})`)
-	reCodexSubagentNotif = regexp.MustCompile(`(?s)<subagent_notification>(.*?)</subagent_notification>`)
+	reAgentIDText        = lazyre.New(`(?i)\bagentId\s*[:=]\s*([A-Za-z0-9_-]{1,128})`)
+	reAgyConvIDJSON      = lazyre.New(`"conversation(?:Id|_id)"\s*:\s*"([A-Za-z0-9_-]{1,128})"`)
+	reAgyConvIDText      = lazyre.New(`(?i)\bconversation(?:[ _]?id)\s*[:=]\s*([A-Za-z0-9_-]{1,128})`)
+	reCodexSubagentNotif = lazyre.New(`(?s)<subagent_notification>(.*?)</subagent_notification>`)
 )
 
 // ParsePendingSubagents scans the tail lines of a session transcript and
@@ -473,7 +473,7 @@ func parsePiPendingSubagents(lines []string, fallbackMS float64) []PendingSubage
 // agyIdle: agy's own word that an agent stopped without a message from it:
 // canceled by the user, or gone idle with or without a report. The name is
 // the agent's id, in quotes or among other words.
-var agyIdle = regexp.MustCompile(`Subagent ([^\n]{1,200}?) (?:has been explicitly cancell?ed|has gone idle|went idle)`)
+var agyIdle = lazyre.New(`Subagent ([^\n]{1,200}?) (?:has been explicitly cancell?ed|has gone idle|went idle)`)
 
 type agyPendingCall struct {
 	name      string

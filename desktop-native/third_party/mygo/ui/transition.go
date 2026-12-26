@@ -165,16 +165,20 @@ type transition struct {
 	// where it puts it in the frame being laid out, and shown where it
 	// shows: ch move the components of moving (movePos, …) there.
 	target, next, shown tbox
-	ch                  [7]channel
-	moving              uint8
-	fresh               bool
+	// ch is nil while everything rests, at base: a window has hundreds of
+	// elements that could move and hardly one that does. (alma patch)
+	ch     *[7]channel
+	base   tbox
+	moving uint8
+	fresh  bool
 	// collapse is the axis a Motion collapses the element along, while it
 	// does.
 	collapse uint8
 	// The background and border colors, which move as the element
 	// paints, after its styleFn set them, k of the way from colorFrom.
+	// colorK is nil while they rest.
 	colorTarget, colorFrom, colorShown [2]Color
-	colorK                             channel
+	colorK                             *channel
 	colorMoving, colorSet              bool
 	colorFrame                         uint64
 	// ghost is the copy of the element going, which moves from gone,
@@ -188,8 +192,9 @@ type transition struct {
 	// went from, which orders the copies going under one parent.
 	index int
 	// match moves an element appearing where the one it Matches showed:
-	// its box in the window, from the box that one had.
-	match    [4]channel
+	// its box in the window, from the box that one had. It is nil unless
+	// matching.
+	match    *[4]channel
 	matching bool
 }
 
@@ -227,14 +232,26 @@ func (r *transition) duration() time.Duration {
 	return defaultDuration
 }
 
+// channels returns the transition's channels, made at rest at base if they
+// are not there.
+func (r *transition) channels(now time.Time) *[7]channel {
+	if r.ch == nil {
+		r.ch = new([7]channel)
+		for i, v := range r.base.vals() {
+			r.ch[i] = channel{value: float64(v), target: float64(v), at: now}
+		}
+	}
+	return r.ch
+}
+
 // head sends the channels of move from where they are to target, as the
 // transition's animation says, from now.
 func (r *transition) head(target tbox, move uint8, now time.Time) {
 	a := r.animation()
-	to := target.vals()
-	for i := range r.ch {
+	to, ch := target.vals(), r.channels(now)
+	for i := range ch {
 		if move&groupOf[i] != 0 {
-			headFor(&r.ch[i], float64(to[i]), a, now)
+			headFor(&ch[i], float64(to[i]), a, now)
 		}
 	}
 	r.moving |= move
@@ -248,10 +265,10 @@ func (r *transition) headMotion(target tbox, m *Motion, now time.Time) {
 		return
 	}
 	r.head(target, movePos|moveSize, now)
-	to := target.vals()
-	for i := range r.ch {
+	to, ch := target.vals(), r.channels(now)
+	for i := range ch {
 		if groupOf[i]&(moveAlpha|moveTurn) != 0 {
-			headFor(&r.ch[i], float64(to[i]), *m.Animation, now)
+			headFor(&ch[i], float64(to[i]), *m.Animation, now)
 		}
 	}
 	r.moving |= moveAlpha | moveTurn
@@ -279,6 +296,9 @@ func headFor(ch *channel, to float64, a Animation, now time.Time) {
 // scales instead, so that one collapsed opens on in proportion, never
 // below nothing as the layout makes it smaller.
 func (r *transition) follow(next tbox, props uint8) {
+	if r.ch == nil {
+		return // nothing moves
+	}
 	var own uint8
 	if props&propPosition != 0 {
 		own |= movePos
@@ -302,11 +322,9 @@ func (r *transition) follow(next tbox, props uint8) {
 	}
 }
 
-// rest puts every channel at rest at b.
-func (r *transition) rest(b tbox, now time.Time) {
-	for i, v := range b.vals() {
-		r.ch[i] = channel{value: float64(v), target: float64(v), at: now}
-	}
+// rest puts everything the transition moves at rest at b.
+func (r *transition) rest(b tbox) {
+	r.base, r.ch = b, nil
 	r.moving, r.collapse = 0, 0
 }
 
@@ -314,11 +332,15 @@ func (r *transition) rest(b tbox, now time.Time) {
 // element going to target: the components not moving there at once.
 // The moves over, the transition no longer moves.
 func (r *transition) sample(target tbox, now time.Time) tbox {
-	to := target.vals()
+	if r.moving == 0 {
+		r.rest(target)
+		return target
+	}
+	to, chs := target.vals(), r.channels(now)
 	var v [7]float32
 	var still uint8 = moveAll
-	for i := range r.ch {
-		ch := &r.ch[i]
+	for i := range chs {
+		ch := &chs[i]
 		if r.moving&groupOf[i] == 0 {
 			*ch = channel{value: float64(to[i]), target: float64(to[i]), at: now}
 		} else {
@@ -331,7 +353,7 @@ func (r *transition) sample(target tbox, now time.Time) tbox {
 	}
 	r.moving &^= still
 	if r.moving == 0 {
-		r.collapse = 0
+		r.rest(target)
 		return target
 	}
 	return boxOf(v)
@@ -468,7 +490,7 @@ func (rt *engine) animateLayout(root *node, w, h float32) {
 		next := r.next
 		switch {
 		case r.fresh:
-			r.rest(next, now)
+			r.rest(next)
 			// An element appearing in a parent that was there comes in;
 			// whole new parts of the interface, as a page, appear at once.
 			if m := r.t.Enter; m != nil && (!still || m.fades()) && !resized && e.st.born == rt.frame && e.parent.st.born != rt.frame {
@@ -476,12 +498,12 @@ func (rt *engine) animateLayout(root *node, w, h float32) {
 				if !still {
 					axis = collapseAxis(m, e.parent)
 				}
-				r.rest(next.moved(m, axis, still), now)
+				r.rest(next.moved(m, axis, still))
 				r.collapse = axis
 				r.headMotion(next, m, now)
 			}
 		case resized || still && r.moving&^moveAlpha != 0:
-			r.rest(next, now)
+			r.rest(next)
 		default:
 			props := r.properties()
 			var changed uint8
@@ -510,7 +532,7 @@ func (rt *engine) animateLayout(root *node, w, h float32) {
 		if r.moving != 0 {
 			rt.animating = true
 		} else {
-			r.rest(next, now)
+			r.rest(next)
 		}
 		r.shown = shown
 		r.apply(e, shown)
@@ -547,9 +569,10 @@ func (rt *engine) animateMatches() {
 		rec := rt.matched[m]
 		switch {
 		case still || rt.instant():
-			r.matching = false
+			r.matching, r.match = false, nil
 		case r.fresh && rec != nil && rec.id != e.id && rec.frame+1 == rt.frame:
 			from := [4]float32{rec.box.X, rec.box.Y, rec.box.W, rec.box.H}
+			r.match = new([4]channel)
 			for i := range r.match {
 				r.match[i] = channel{value: float64(from[i]), target: float64(from[i]), at: now}
 			}
@@ -573,7 +596,7 @@ func (rt *engine) animateMatches() {
 				v[i] = float32(ch.value)
 			}
 			if !moving {
-				r.matching = false
+				r.matching, r.match = false, nil
 			} else {
 				shown = Rect{v[0], v[1], max(v[2], 0), max(v[3], 0)}
 				e.showAt(shown)
@@ -849,8 +872,8 @@ func (rt *engine) animateColors(e *node, r *transition) {
 			r.colorMoving = false
 		case target != r.colorTarget:
 			r.colorFrom, r.colorMoving = r.colorShown, true
-			r.colorK = channel{at: now}
-			headFor(&r.colorK, 1, r.animation(), now)
+			r.colorK = &channel{at: now}
+			headFor(r.colorK, 1, r.animation(), now)
 		}
 		r.colorSet, r.colorTarget, r.colorFrame = true, target, rt.frame
 		r.colorShown = target
@@ -863,6 +886,9 @@ func (rt *engine) animateColors(e *node, r *transition) {
 				r.colorShown = [2]Color{mixPremultiplied(r.colorFrom[0], target[0], k), mixPremultiplied(r.colorFrom[1], target[1], k)}
 				rt.animating = true
 			}
+		}
+		if !r.colorMoving {
+			r.colorK = nil
 		}
 		if m := r.t.Match; m != nil {
 			if rec := rt.matched[m]; rec != nil && rec.id == e.id {

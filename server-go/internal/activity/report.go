@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
@@ -26,7 +26,7 @@ import (
 // Every read and the skeleton are checked before the narrative call; the
 // cache write is the only write and comes last.
 
-var dateKeyRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+var dateKeyRe = lazyre.New(`^\d{4}-\d{2}-\d{2}$`)
 
 func ymd(t time.Time) string {
 	return fmt.Sprintf("%d-%02d-%02d", t.Year(), int(t.Month()), t.Day())
@@ -363,8 +363,8 @@ func listEventObjs(db *sql.DB, sid any, limit int, kinds ...string) ([]event, er
 
 // ---- URL host -------------------------------------------------------------
 
-var hostChars = regexp.MustCompile(`^[A-Za-z0-9._~-]*$`)
-var schemeRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
+var hostChars = lazyre.New(`^[A-Za-z0-9._~-]*$`)
+var schemeRe = lazyre.New(`^[A-Za-z][A-Za-z0-9+.-]*:`)
 
 // urlHost is new URL(raw).host for the URLs this port reproduces: valid is
 // false where the constructor throws, ok is false for a URL whose WHATWG
@@ -454,7 +454,7 @@ func authorityHost(auth string, special bool, defPort string) (string, bool, boo
 	return h + ":" + p, true, true
 }
 
-var genericHost = regexp.MustCompile(`(?i)^(google\.com|bing\.com|duckduckgo\.com)$`)
+var genericHost = lazyre.New(`(?i)^(google\.com|bing\.com|duckduckgo\.com)$`)
 
 // addHosts is signatureOf's visited-host keys.
 func addHosts(sig map[string]bool, visits []visit) error {

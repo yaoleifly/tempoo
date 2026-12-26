@@ -21,7 +21,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -30,6 +29,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -164,7 +164,7 @@ func (rt *Runtime) path() string {
 	return ""
 }
 
-var semver = regexp.MustCompile(`(\d+\.\d+\.\d+)`)
+var semver = lazyre.New(`(\d+\.\d+\.\d+)`)
 
 // version is getWorktrunkVersion: "" when it fails (null) or prints
 // nothing (`version || undefined`).

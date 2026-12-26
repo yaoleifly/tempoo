@@ -11,10 +11,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // ToolTimeout is TOOL_TIMEOUT_MS.
@@ -43,7 +44,7 @@ func ToolFor(goos string, getenv func(string) string) Tool {
 	return Tool{Read: []string{"xclip", "-selection", "clipboard", "-o"}, Write: []string{"xclip", "-selection", "clipboard", "-i"}}
 }
 
-var utf8Re = regexp.MustCompile(`(?i)utf-?8`)
+var utf8Re = lazyre.New(`(?i)utf-?8`)
 
 // ToolEnv is toolEnv(): pbcopy and pbpaste read and write the locale's
 // encoding, and a launchd start has no LANG, so without a UTF-8 locale

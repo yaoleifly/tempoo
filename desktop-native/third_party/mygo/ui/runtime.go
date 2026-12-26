@@ -1251,7 +1251,13 @@ func (rt *engine) endFrame() {
 
 // commit records the laid out frame in the elements' states: their
 // boxes, the hit list in paint order, the focus order.
+//
+// The lists are cleared as they empty (alma patch): what is past the end of
+// a shorter one still counts as in use, and the states of the one frame that
+// had the most elements stayed for as long as the window, 4366 of them after
+// a launch.
 func (rt *engine) commit(root *node, w, h float32) {
+	clear(rt.hits)
 	rt.hits = rt.hits[:0]
 	clear(rt.posed)
 	rt.posed = rt.posed[:0]
@@ -1264,8 +1270,10 @@ func (rt *engine) commit(root *node, w, h float32) {
 		rt.groups = map[uint64]groupInfo{}
 	}
 	clear(rt.groups)
+	clear(rt.labels)
 	rt.labels = rt.labels[:0]
 	rt.capCtl = 0
+	clear(rt.capFields)
 	rt.capFields = rt.capFields[:0]
 	rt.imageBoxes = rt.imageBoxes[:0]
 	rt.blockBoxes, rt.skipBoxes = rt.blockBoxes[:0], rt.skipBoxes[:0]

@@ -1,12 +1,13 @@
 package herdr
 
 import (
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // What's sent from here shows the moment it's sent (iOS's AgentChatModel
@@ -107,7 +108,7 @@ func (s *ChatStore) saidLocked(st *ChatState) {
 	st.Sending = slices.DeleteFunc(slices.Clone(st.Sending), func(it ChatItem) bool { return said[chatSendKey(it.Text)] })
 }
 
-var chatPastedRe = regexp.MustCompile(`</?pasted_content[^>]*>`)
+var chatPastedRe = lazyre.New(`</?pasted_content[^>]*>`)
 
 // chatSendKey is text as compared: no <pasted_content> tags, whitespace
 // runs as one space.

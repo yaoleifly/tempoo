@@ -13,7 +13,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -22,6 +21,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
@@ -300,8 +300,8 @@ func ChatLogLine(dir, prefix, channelID, from, text string, isBot bool, botTag s
 const jsSpace = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
 
 var (
-	toolFileRe  = regexp.MustCompile("([/~](?:[^" + jsSpace + "`\"'<>()\\[\\]{}])+\\.[0-9A-Za-z_]+)")
-	trailPunct  = regexp.MustCompile(`[.,;:!?)]+$`)
+	toolFileRe  = lazyre.New("([/~](?:[^" + jsSpace + "`\"'<>()\\[\\]{}])+\\.[0-9A-Za-z_]+)")
+	trailPunct  = lazyre.New(`[.,;:!?)]+$`)
 	lastAsstErr = errors.New("chanops: message row")
 )
 

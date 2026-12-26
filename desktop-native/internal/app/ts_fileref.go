@@ -9,7 +9,6 @@ package app
 import (
 	"context"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -26,16 +26,16 @@ import (
 const tsFileRefScheme = "alma-fileref:"
 
 var (
-	tsLineSuffix  = regexp.MustCompile(`:(\d+)(?::\d+)?$`)
-	tsAbsolute    = regexp.MustCompile(`^(/|[A-Za-z]:/)`)
-	tsCodeish     = regexp.MustCompile("[\\s()<>{}\\[\\]\"'`;=|*?!$%^&@,]")
-	tsExt         = regexp.MustCompile(`\.[A-Za-z][A-Za-z0-9]{0,7}$`)
-	tsNonFilename = regexp.MustCompile("[<>\"|?*`]")
-	tsCodeURL     = regexp.MustCompile(`^https?://\S+$`)
+	tsLineSuffix  = lazyre.New(`:(\d+)(?::\d+)?$`)
+	tsAbsolute    = lazyre.New(`^(/|[A-Za-z]:/)`)
+	tsCodeish     = lazyre.New("[\\s()<>{}\\[\\]\"'`;=|*?!$%^&@,]")
+	tsExt         = lazyre.New(`\.[A-Za-z][A-Za-z0-9]{0,7}$`)
+	tsNonFilename = lazyre.New("[<>\"|?*`]")
+	tsCodeURL     = lazyre.New(`^https?://\S+$`)
 	// tsBareDomain is a host name ending in a web top-level domain that is
 	// not also a common file extension (course.educg.net, www.example.com):
 	// its "extension" is the domain's, so its shape alone names no file.
-	tsBareDomain = regexp.MustCompile(`(?i)^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|net|org|cn|edu|gov|io|dev|app|ai|co|me|xyz|top|uk|jp|de|fr|ru|tech|site|tv|now|cloud|online|biz|us|hk|tw|kr|eu|gg|fm|page|link|work|space|shop|store|blog|news|wiki|email|tools)$`)
+	tsBareDomain = lazyre.New(`(?i)^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|net|org|cn|edu|gov|io|dev|app|ai|co|me|xyz|top|uk|jp|de|fr|ru|tech|site|tv|now|cloud|online|biz|us|hk|tw|kr|eu|gg|fm|page|link|work|space|shop|store|blog|news|wiki|email|tools)$`)
 )
 
 // tsLooksLikeFilePath is looksLikeFilePath: a path-shaped string whose

@@ -14,14 +14,15 @@ package herdr
 // Each choice is answered by pressing its hotkey directly (via PromptOption.Keys).
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 var (
-	reGrokHotkeyOpt = regexp.MustCompile(`^\s*(?:([❯›>])\s*)?([A-Za-z][^│┃║\r\n]{1,60}?)\s{4,}([a-z])\s*$`)
-	reGrokConfirm   = regexp.MustCompile(`(?i)\b(yes|no|allow|deny|proceed|quit|reject|cancel|approve|trust|accept|skip|always|once)\b`)
+	reGrokHotkeyOpt = lazyre.New(`^\s*(?:([❯›>])\s*)?([A-Za-z][^│┃║\r\n]{1,60}?)\s{4,}([a-z])\s*$`)
+	reGrokConfirm   = lazyre.New(`(?i)\b(yes|no|allow|deny|proceed|quit|reject|cancel|approve|trust|accept|skip|always|once)\b`)
 )
 
 // grokHotkeyPrompt parses Grok Build's right-aligned hotkey prompt when no

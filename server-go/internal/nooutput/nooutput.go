@@ -4,10 +4,10 @@
 package nooutput
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // jsWS is the JS regex \s class.
@@ -20,9 +20,9 @@ const (
 )
 
 var (
-	bare    = regexp.MustCompile(`(?i)^` + lead + words + trail + `$`)
-	tail    = regexp.MustCompile(`(?i)[(（][` + jsWS + `]*` + words + `[` + jsWS + `]*[)）]` + trail + `$`)
-	bracket = regexp.MustCompile(`(?i)^` + lead + `[(（][` + jsWS + `]*` + words + `[^()（）\n]{0,16}[)）]` + trail + `$`)
+	bare    = lazyre.New(`(?i)^` + lead + words + trail + `$`)
+	tail    = lazyre.New(`(?i)[(（][` + jsWS + `]*` + words + `[` + jsWS + `]*[)）]` + trail + `$`)
+	bracket = lazyre.New(`(?i)^` + lead + `[(（][` + jsWS + `]*` + words + `[^()（）\n]{0,16}[)）]` + trail + `$`)
 )
 
 // IsSentinel is isNoOutputSentinel: the reply says it has nothing to say

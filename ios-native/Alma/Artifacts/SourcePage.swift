@@ -22,10 +22,14 @@ struct SourcePage: @unchecked Sendable {
         /// One code column, and how many of them a CJK character takes.
         var column: CGFloat
         var wide: CGFloat
+        /// A file's lines have numbers, a command's output has none.
+        var numbered = true
 
         static func digits(lines: Int) -> Int { max(String(lines).count, 2) }
         func gutter(lines: Int) -> CGFloat { CGFloat(Self.digits(lines: lines)) * column }
-        func columns(lines: Int) -> CGFloat { max(20, (width - gutter(lines: lines) - SourcePage.gap) / column) }
+        func columns(lines: Int) -> CGFloat {
+            max(20, (numbered ? width - gutter(lines: lines) - SourcePage.gap : width) / column)
+        }
     }
 
     /// Between the numbers and the code.
@@ -34,15 +38,16 @@ struct SourcePage: @unchecked Sendable {
     /// Never written to once it is here, so any thread may read it.
     let text: NSAttributedString
     let rows: [Row]
+    /// The numbers' width; 0 where there are none.
     let gutter: CGFloat
+    /// The colour of an address, where they open.
+    let link: Color?
     /// Digits of the widest number there is room for.
     private let digits: Int
 
     func text(of row: Row) -> AttributedString {
         guard row.length > 0 else { return AttributedString() }
-        var out = AttributedString(text.attributedSubstring(from: NSRange(location: row.start, length: row.length)))
-        out.font = .code
-        return out
+        return dressed(text.attributedSubstring(from: NSRange(location: row.start, length: row.length)))
     }
 
     /// Several rows as one text, a line each.
@@ -52,8 +57,13 @@ struct SourcePage: @unchecked Sendable {
             if row.id != rows.first?.id { all.append(NSAttributedString(string: "\n")) }
             all.append(text.attributedSubstring(from: NSRange(location: row.start, length: row.length)))
         }
-        var out = AttributedString(all)
+        return dressed(all)
+    }
+
+    private func dressed(_ text: NSAttributedString) -> AttributedString {
+        var out = AttributedString(text)
         out.font = .code
+        if let link { CodeURL.dress(&out, color: link) }
         return out
     }
 
@@ -76,7 +86,7 @@ struct SourcePage: @unchecked Sendable {
         return await Task.detached(priority: .userInitiated) { SourcePage(NSAttributedString(colored), layout: layout) }.value
     }
 
-    init(_ text: NSAttributedString, layout: Layout) {
+    init(_ text: NSAttributedString, layout: Layout, link: Color? = nil) {
         let string = text.string
         let units = Array(string.utf16)
         let lines = Self.lines(units)
@@ -107,8 +117,9 @@ struct SourcePage: @unchecked Sendable {
         }
         self.text = text
         self.rows = rows
-        gutter = layout.gutter(lines: lines.count)
-        digits = Layout.digits(lines: lines.count)
+        self.link = link
+        gutter = layout.numbered ? layout.gutter(lines: lines.count) : 0
+        digits = layout.numbered ? Layout.digits(lines: lines.count) : 0
     }
 
     struct Line: Equatable {

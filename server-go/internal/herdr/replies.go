@@ -21,7 +21,6 @@ import (
 	"encoding/hex"
 	"log"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +28,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const (
@@ -81,10 +81,10 @@ func runeTail(s string, n int) string {
 }
 
 var (
-	repliesFence  = regexp.MustCompile("(?s)^```[a-zA-Z]*\\s*(.*?)\\s*```$")
-	repliesMdLink = regexp.MustCompile(`\[([^\]\n]*)\]\([^)\n]*\)`)
-	repliesMdMark = regexp.MustCompile("\\*\\*(.+?)\\*\\*|__(.+?)__|~~(.+?)~~|`([^`\n]*)`")
-	repliesLead   = regexp.MustCompile(`^(?:[-*•>]\s*|\d+[.)、]\s*)`)
+	repliesFence  = lazyre.New("(?s)^```[a-zA-Z]*\\s*(.*?)\\s*```$")
+	repliesMdLink = lazyre.New(`\[([^\]\n]*)\]\([^)\n]*\)`)
+	repliesMdMark = lazyre.New("\\*\\*(.+?)\\*\\*|__(.+?)__|~~(.+?)~~|`([^`\n]*)`")
+	repliesLead   = lazyre.New(`^(?:[-*•>]\s*|\d+[.)、]\s*)`)
 	repliesQuotes = "\"'“”‘’「」『』"
 )
 

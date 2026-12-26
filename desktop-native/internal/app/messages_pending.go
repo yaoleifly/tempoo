@@ -10,7 +10,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"regexp"
 	"strings"
 	"time"
 
@@ -18,6 +17,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -57,7 +57,7 @@ type msgPendState struct {
 	later      map[string]bool      // by requestId: a question folded to a line
 }
 
-var msgDupSuffix = regexp.MustCompile(`_dup_\d+$`)
+var msgDupSuffix = lazyre.New(`_dup_\d+$`)
 
 func msgCanonCallID(id string) string { return msgDupSuffix.ReplaceAllString(id, "") }
 

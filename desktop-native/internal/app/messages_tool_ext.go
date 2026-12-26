@@ -6,7 +6,6 @@ package app
 
 import (
 	"encoding/json"
-	"regexp"
 	"strings"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -57,7 +57,7 @@ func (a *App) msgTools() *msgToolStore {
 func (a *App) msgToolsPeek() *msgToolStore { return msgToolStores[a] }
 
 // msgIsCompletion is isAttemptCompletionToolName.
-var msgCompletionRe = regexp.MustCompile(`[:.]AttemptCompletion$`)
+var msgCompletionRe = lazyre.New(`[:.]AttemptCompletion$`)
 
 func msgIsCompletion(name string) bool {
 	return name == "AttemptCompletion" || msgCompletionRe.MatchString(name) ||

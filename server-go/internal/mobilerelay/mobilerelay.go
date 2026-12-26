@@ -36,13 +36,13 @@ import (
 	"errors"
 	"math"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/mcpclient"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/settings"
@@ -475,7 +475,7 @@ func (s *Service) write(r *http.Request, next func(c config, stored *jsonx.Objec
 	return after, live, nil
 }
 
-var httpURL = regexp.MustCompile(`^https?://`)
+var httpURL = lazyre.New(`^https?://`)
 
 // POST /api/mobile-relay/enable
 func (s *Service) enable(w http.ResponseWriter, r *http.Request, b []byte, over bool) error {

@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Notification is MacNotification.
@@ -57,11 +57,11 @@ func DBCandidates() []string {
 
 // Never routed: Alma's own banners (already about the main conversation) and
 // system plumbing (Wi-Fi, Bluetooth, Screen Time…).
-var alwaysSkipped = []*regexp.Regexp{
-	regexp.MustCompile(`^com\.yetone\.alma`),
-	regexp.MustCompile(`^com\.github\.electron$`),
-	regexp.MustCompile(`^_system_center_:`),
-	regexp.MustCompile(`^com\.apple\.(screentime|wifi|bluetooth|btusernotifications|controlcenter|tccd|timezoneupdates|replaykit|cmio|universalcontrol)`),
+var alwaysSkipped = []*lazyre.Regexp{
+	lazyre.New(`^com\.yetone\.alma`),
+	lazyre.New(`^com\.github\.electron$`),
+	lazyre.New(`^_system_center_:`),
+	lazyre.New(`^com\.apple\.(screentime|wifi|bluetooth|btusernotifications|controlcenter|tccd|timezoneupdates|replaykit|cmio|universalcontrol)`),
 }
 
 // IsSystemApp is isSystemApp.

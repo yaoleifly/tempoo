@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/botlane"
 	"github.com/yetone/alma/server-go/internal/fileagents"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 )
 
@@ -194,7 +194,7 @@ func (c *searchCtx) listedWorkspaces() ([]*jsonx.Object, error) {
 
 // ---- date ------------------------------------------------------------------
 
-var weekDayRe = regexp.MustCompile(`^([上本这下])周([一二三四五六日天])$`)
+var weekDayRe = lazyre.New(`^([上本这下])周([一二三四五六日天])$`)
 
 var (
 	todayWords     = []string{"今天", "today"}

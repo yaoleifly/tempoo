@@ -15,16 +15,16 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/ghstatus"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // prOutputURL is detectAndPersistPRFromOutput's prUrlPattern.
-var prOutputURL = regexp.MustCompile(`https://github\.com/[^/]+/[^/]+/pull/(\d+)`)
+var prOutputURL = lazyre.New(`https://github\.com/[^/]+/[^/]+/pull/(\d+)`)
 
 // DetectPREnabled is false under ALMA_NODE_BASH_PR=1 (Node detects).
 func DetectPREnabled() bool { return os.Getenv("ALMA_NODE_BASH_PR") != "1" }

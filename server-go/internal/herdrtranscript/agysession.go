@@ -17,7 +17,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -28,6 +27,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/macproc"
 	"github.com/yetone/alma/server-go/internal/jsurl"
 	"github.com/yetone/alma/server-go/internal/store"
@@ -40,14 +40,14 @@ const AgyCommand = `(^|/)(agy|antigravity|antigravity-cli)( |$)`
 const agyUUID = `[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`
 
 var (
-	agyUUIDRe      = regexp.MustCompile(`^` + agyUUID + `$`)
-	agyPresenceRe  = regexp.MustCompile(`[\\/]presence[\\/]([^\\/]+)\.lock$`)
-	agyPsRe        = regexp.MustCompile(`^` + jsS + `*(\d+)` + jsS + `+(` + jsDot + `*)$`)
-	agyLogPidRe    = regexp.MustCompile(`Starting language server process with pid (\d+)`)
-	agyLogStreamRe = regexp.MustCompile(`\] [Ss][Tt][Rr][Ee][Aa][Mm][Ii][Nn][Gg] [Cc][Oo][Nn][Vv][Ee][Rr][Ss][Aa][Tt][Ii][Oo][Nn] (` + agyUUID + `)\b`)
-	agyLogLabelRe  = regexp.MustCompile(`Propagating selected model override to backend: label="([^"\n]*)"`)
-	agyLogModeRe   = regexp.MustCompile(`\] SetCycleMode called: ?([^\r\n]*)`)
-	agyTimeRe      = regexp.MustCompile(`^(\d{4}-\d\d-\d\dT?` + jsS + `?\d\d:\d\d:\d\d)(\.\d+)?(` + jsDot + `*)$`)
+	agyUUIDRe      = lazyre.New(`^` + agyUUID + `$`)
+	agyPresenceRe  = lazyre.New(`[\\/]presence[\\/]([^\\/]+)\.lock$`)
+	agyPsRe        = lazyre.New(`^` + jsS + `*(\d+)` + jsS + `+(` + jsDot + `*)$`)
+	agyLogPidRe    = lazyre.New(`Starting language server process with pid (\d+)`)
+	agyLogStreamRe = lazyre.New(`\] [Ss][Tt][Rr][Ee][Aa][Mm][Ii][Nn][Gg] [Cc][Oo][Nn][Vv][Ee][Rr][Ss][Aa][Tt][Ii][Oo][Nn] (` + agyUUID + `)\b`)
+	agyLogLabelRe  = lazyre.New(`Propagating selected model override to backend: label="([^"\n]*)"`)
+	agyLogModeRe   = lazyre.New(`\] SetCycleMode called: ?([^\r\n]*)`)
+	agyTimeRe      = lazyre.New(`^(\d{4}-\d\d-\d\dT?` + jsS + `?\d\d:\d\d:\d\d)(\.\d+)?(` + jsDot + `*)$`)
 )
 
 // AgyPair is one entry of a JS Map, kept in insertion order.

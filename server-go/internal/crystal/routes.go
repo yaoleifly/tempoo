@@ -5,7 +5,6 @@ import (
 	"errors"
 	"math"
 	"net/http"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -660,7 +660,7 @@ func materialPreview(ctx context.Context, db querier, kind string, ref any) stri
 	return slice16(jsonx.TrimJS(wsRun.ReplaceAllString(text, " ")), 200)
 }
 
-var wsRun = regexp.MustCompile(`\s+`)
+var wsRun = lazyre.New(`\s+`)
 
 // deleteMaterial removes a material the user judged unrelated.
 func (s *Service) deleteMaterial(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
@@ -700,7 +700,7 @@ const prefillSystemTail = "每个待填字段输出 {\"value\": \"...\", \"sourc
 	"只输出一个 JSON 对象，键为字段名。不要任何解释。"
 
 // prefillTagSuffix strips a trailing "（记录于 ...）" / "(...)" note if the model copied it.
-var prefillTagNoteRe = regexp.MustCompile(`[\s（(].*$`)
+var prefillTagNoteRe = lazyre.New(`[\s（(].*$`)
 
 // normalizePrefillTag resolves a model-emitted source tag against valid tags:
 // strips surrounding brackets/whitespace/notes and resolves unambiguous bare IDs.

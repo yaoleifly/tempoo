@@ -15,7 +15,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"log"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -23,6 +22,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/llmsession"
 )
 
@@ -40,10 +40,10 @@ const (
 )
 
 var (
-	selfApprovalRE = regexp.MustCompile(`\balma\s+personal\s+(approve|deny|settings|main)\b|/api/personal/(approvals|settings|main)\b`)
-	cjkRE          = regexp.MustCompile(`[\x{3040}-\x{30ff}\x{3400}-\x{9fff}\x{ac00}-\x{d7af}]`)
-	skippedRE      = regexp.MustCompile(`^\[Skipped\]\s*`)
-	deliveryRE     = regexp.MustCompile(`^\[Delivery (Success|Skipped)\]`)
+	selfApprovalRE = lazyre.New(`\balma\s+personal\s+(approve|deny|settings|main)\b|/api/personal/(approvals|settings|main)\b`)
+	cjkRE          = lazyre.New(`[\x{3040}-\x{30ff}\x{3400}-\x{9fff}\x{ac00}-\x{d7af}]`)
+	skippedRE      = lazyre.New(`^\[Skipped\]\s*`)
+	deliveryRE     = lazyre.New(`^\[Delivery (Success|Skipped)\]`)
 )
 
 // replyingSources are turn sources that answer the user (no source: they typed it).

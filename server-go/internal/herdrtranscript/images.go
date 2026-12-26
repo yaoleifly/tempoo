@@ -6,8 +6,9 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sync"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // ImagePrefix is HERDR_IMAGE_PREFIX.
@@ -60,7 +61,7 @@ func (s *ImageStore) imageRaw(raw []byte, mediaType string) *Image {
 	return &Image{URL: ImagePrefix + name, MediaType: mediaType}
 }
 
-var canonicalB64 = regexp.MustCompile(`^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{2,3})?$`)
+var canonicalB64 = lazyre.New(`^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{2,3})?$`)
 
 // Put stores an image and returns its name, "" for none (an unknown media
 // type or a write that failed).
@@ -185,7 +186,7 @@ func trimPad(s string) string {
 	return s
 }
 
-var reImageName = regexp.MustCompile(`^[0-9a-f]{32}\.(png|jpg|gif|webp)$`)
+var reImageName = lazyre.New(`^[0-9a-f]{32}\.(png|jpg|gif|webp)$`)
 
 // File is the file for a name this store hands out, "" for anything else.
 func (s *ImageStore) File(name string) string {

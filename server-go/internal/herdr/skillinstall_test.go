@@ -182,7 +182,7 @@ func TestInstallBootSkills(t *testing.T) {
 	if d := AgentSkillDirs(home, env); !reflect.DeepEqual(d, wantDirs) {
 		t.Fatalf("dirs %v, want %v", d, wantDirs)
 	}
-	// pi: the user's own swarm skill (no marker) stays; omp: an old managed copy is replaced.
+	// pi: the user's own swarm skill (no marker) stays; omp: an old managed copy goes.
 	own := filepath.Join(home, ".pi", "agent", "skills", SwarmSkillName, "SKILL.md")
 	old := filepath.Join(home, ".omp", "agent", "skills", SendSkillName, "SKILL.md")
 	for f, text := range map[string]string{own: "my swarm\n", old: "old\n" + Marker + "\n"} {
@@ -209,8 +209,10 @@ func TestInstallBootSkills(t *testing.T) {
 	}
 	pending := BootSkillsPending(home, env, nil)
 	written := InstallBootSkills(home, env, nil)
-	if len(written) != 17 || len(pending) != 17 {
-		t.Fatalf("written %d %v, pending %d %v; want 17", len(written), written, len(pending), pending)
+	// pi and omp read ~/.agents/skills: only the swarm, which stays out of
+	// it, goes to their own folders (Discord: cheng).
+	if len(written) != 11 || len(pending) != 11 {
+		t.Fatalf("written %d %v, pending %d %v; want 11", len(written), written, len(pending), pending)
 	}
 	if _, err := os.Stat(filepath.Dir(agy)); err == nil {
 		t.Fatal("Alma's swarm left in ~/.agents/skills")
@@ -239,8 +241,8 @@ func TestInstallBootSkills(t *testing.T) {
 	if b, _ := os.ReadFile(own); string(b) != "my swarm\n" {
 		t.Fatalf("the user's own skill changed: %q", b)
 	}
-	if b, _ := os.ReadFile(old); string(b) != SendSkill {
-		t.Fatal("the old managed copy was not replaced")
+	if exists(old) {
+		t.Fatal("omp's old copy stayed beside the one in ~/.agents/skills")
 	}
 	if again := InstallBootSkills(home, env, nil); len(again) != 0 {
 		t.Fatalf("a second boot wrote %v", again)

@@ -166,7 +166,7 @@ extension AlmaAPI {
     }
 }
 
-/// git's unified diff read into the rows `DiffView` draws: each hunk's
+/// git's unified diff read into the rows of a `DiffPage`: each hunk's
 /// lines numbered from its `@@ -a,b +c,d @@` header, the lines skipped
 /// between hunks as a gap.
 enum UnifiedDiff {
@@ -176,8 +176,7 @@ enum UnifiedDiff {
         var oldNo = 0, newNo = 0
         var inHunk = false
         var lastNew = 0
-        for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            let line = raw.hasSuffix("\r") ? raw.dropLast() : raw
+        for line in LineDiff.lines(text) {
             if line.hasPrefix("@@") {
                 guard let (o, n) = header(line) else { continue }
                 // Lines before the first hunk, or between two, that the diff left out.
@@ -199,8 +198,7 @@ enum UnifiedDiff {
             } else if line.hasPrefix("-") {
                 rows.append(.line(.init(id: id, op: .delete, text: String(line.dropFirst()), oldNumber: oldNo, newNumber: nil)))
                 oldNo += 1
-            } else if line.hasPrefix(" ") || line.isEmpty {
-                if line.isEmpty, raw.endIndex == text.endIndex { continue } // the trailing newline
+            } else if line.hasPrefix(" ") || line.isEmpty || line == "\r" {
                 rows.append(.line(.init(id: id, op: .equal, text: String(line.dropFirst()), oldNumber: oldNo, newNumber: newNo)))
                 lastNew = newNo
                 oldNo += 1; newNo += 1

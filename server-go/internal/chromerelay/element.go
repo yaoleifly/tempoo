@@ -5,13 +5,13 @@ import (
 	"errors"
 	"math"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // The element tools (B71): chromeRelayManager's click, type, readContent
@@ -235,7 +235,7 @@ func (h *Hub) tabIDSet() (keys []string, tabs map[string]any, err error) {
 	return keys, tabs, nil
 }
 
-var refRE = regexp.MustCompile(`^e[0-9]+$`)
+var refRE = lazyre.New(`^e[0-9]+$`)
 
 // trimmed is selector.trim(), with the TypeError a non-string throws.
 func trimmed(v any) (string, error) {
@@ -572,7 +572,7 @@ func (h *Hub) Click(tabID, selector, index, allowHidden any) (*jsonx.Object, err
 	return out, nil
 }
 
-var httpRE = regexp.MustCompile(`(?i)^https?:`)
+var httpRE = lazyre.New(`(?i)^https?:`)
 
 func (h *Hub) factsOnThis() string {
 	return tmpl(jsFactsOnThis, "${ELEMENT_FACTS_FN}", jsElementFacts)

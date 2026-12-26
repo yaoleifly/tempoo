@@ -24,13 +24,14 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // XDisplayName is a parsed $DISPLAY. Host is empty (or "unix") for the
@@ -41,7 +42,7 @@ type XDisplayName struct {
 	Screen  int
 }
 
-var xDisplayRe = regexp.MustCompile(`^([^:]*):(\d+)(?:\.(\d+))?$`)
+var xDisplayRe = lazyre.New(`^([^:]*):(\d+)(?:\.(\d+))?$`)
 
 // ParseXDisplay reads ":0", ":1.0", "unix:10", "localhost:10.0"; false for
 // anything else.

@@ -3,6 +3,7 @@ package app
 import (
 	"image/png"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,6 +68,25 @@ func TestSbMarksTakeAClick(t *testing.T) {
 	}
 	if a.current != "t1" {
 		t.Fatalf("the pin opened %q", a.current)
+	}
+
+	// In the title strip both are its tools' size and stand clear of the
+	// count after them (Discord: INNOKSADK).
+	var pin ui.Rect
+	for _, l := range []string{"Add to Favorites", "Pin to sidebar"} {
+		r, ok := tt.Find(l)
+		if !ok || r.Y > cvTitleH || r.W != tbToolW || r.H != tbToolW {
+			t.Fatalf("%s: %+v, not a tool's %v in the title strip", l, r, tbToolW)
+		}
+		pin = r
+	}
+	for _, s := range tt.Texts() {
+		if !strings.HasSuffix(s, " message") && !strings.HasSuffix(s, " messages") {
+			continue
+		}
+		if r, ok := tt.Find(s); ok && r.Y < cvTitleH && r.X-(pin.X+pin.W) < tbToolGap+cvMetaCountPad {
+			t.Fatalf("%q starts %v after the pin", s, r.X-(pin.X+pin.W))
+		}
 	}
 
 	click("Add to Favorites") // the title strip's star

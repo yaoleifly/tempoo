@@ -22,12 +22,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Error is SwarmError: a status, a code and the message.
@@ -629,7 +629,7 @@ func (s *Service) noteAnswer(st *State, l *liveState, m *Member, state string, p
 	return true
 }
 
-var leadingMention = regexp.MustCompile(`^@[^` + jsS + `]+[` + jsS + `]*`)
+var leadingMention = lazyre.New(`^@[^` + jsS + `]+[` + jsS + `]*`)
 
 // briefText is text.replace(/^@\S+\s*/, ""): a brief post without its
 // @name.

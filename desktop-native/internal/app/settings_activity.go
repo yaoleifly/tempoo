@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"math"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -385,9 +385,9 @@ func activityRelative(ts float64, now time.Time) string {
 	return i18n.T("settings.activityRecorder.daysAgo", "{{n}}d ago", "n", n(86_400_000))
 }
 
-var activityNewline = regexp.MustCompile(`\r?\n`)
+var activityNewline = lazyre.New(`\r?\n`)
 
-func activitySplit(s string, sep *regexp.Regexp) []any {
+func activitySplit(s string, sep *lazyre.Regexp) []any {
 	out := []any{}
 	for _, part := range sep.Split(s, -1) {
 		if t := strings.TrimSpace(part); t != "" {
@@ -397,7 +397,7 @@ func activitySplit(s string, sep *regexp.Regexp) []any {
 	return out
 }
 
-var activityComma = regexp.MustCompile(`,`)
+var activityComma = lazyre.New(`,`)
 
 // ---- page ----
 

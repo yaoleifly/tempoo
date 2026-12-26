@@ -21,7 +21,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -29,6 +28,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -91,7 +91,7 @@ func ux35Put(path string, p *ux35Proj) {
 
 // ---- what a project declares ----
 
-var ux35MakeRE = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9_.-]*)\s*:([^=]|$)`)
+var ux35MakeRE = lazyre.New(`^([A-Za-z0-9][A-Za-z0-9_.-]*)\s*:([^=]|$)`)
 
 // ux35Common is the order package.json scripts are offered in.
 var ux35Common = map[string]int{"dev": 0, "start": 1, "build": 2, "test": 3, "lint": 4, "typecheck": 5, "format": 6}

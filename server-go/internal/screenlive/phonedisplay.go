@@ -3,13 +3,13 @@ package screenlive
 import (
 	"context"
 	"errors"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // The display at the phone's shape ("Fit to phone screen", remote desktop;
@@ -128,7 +128,7 @@ func phoneSize(w, h float64) *Size {
 	return &Size{W: jsRound(w), H: jsRound(h)}
 }
 
-var fitParamRe = regexp.MustCompile(`^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$`)
+var fitParamRe = lazyre.New(`^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$`)
 
 // ParseFitParam reads ?fit=WxH on the screen socket (the phone's points).
 func ParseFitParam(v string) *Size {

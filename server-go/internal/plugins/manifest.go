@@ -2,12 +2,12 @@ package plugins
 
 import (
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // verdict is what PluginManifestSchema.safeParse (electron/plugins/types.ts,
@@ -64,7 +64,7 @@ func zEmail(v any) (any, verdict) {
 	return s, valid
 }
 
-var emailBody = regexp.MustCompile(`^([A-Za-z0-9_'+\-.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$`)
+var emailBody = lazyre.New(`^([A-Za-z0-9_'+\-.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$`)
 
 // zURL is z.string().url(): new URL(value.trim()) parses, and the value is
 // the trimmed string. Go vouches for a plain http(s) URL only (a dotted
@@ -88,9 +88,9 @@ func zURL(v any) (any, verdict) {
 	return t, valid
 }
 
-var punycode = regexp.MustCompile(`(?i)^https?://([^/?#]*\.)?xn--`)
+var punycode = lazyre.New(`(?i)^https?://([^/?#]*\.)?xn--`)
 
-var plainURL = regexp.MustCompile(`^(?i:https?)://(?:[A-Za-z0-9-]+\.)*[A-Za-z][A-Za-z0-9-]*(?::([0-9]{1,5}))?(?:[/?#][\x21-\x7e]*)?$`)
+var plainURL = lazyre.New(`^(?i:https?)://(?:[A-Za-z0-9-]+\.)*[A-Za-z][A-Za-z0-9-]*(?::([0-9]{1,5}))?(?:[/?#][\x21-\x7e]*)?$`)
 
 // zNumber is z.number(): finite numbers only.
 func zNumber(v any) (any, verdict) {
@@ -215,7 +215,7 @@ func zUnion(members ...schema) schema {
 	}
 }
 
-var idChars = regexp.MustCompile(`^[@A-Za-z0-9\-_./]+$`)
+var idChars = lazyre.New(`^[@A-Za-z0-9\-_./]+$`)
 
 func zPluginID(v any) (any, verdict) {
 	s, ok := v.(string)
@@ -225,7 +225,7 @@ func zPluginID(v any) (any, verdict) {
 	return s, valid
 }
 
-var semverPrefix = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+`)
+var semverPrefix = lazyre.New(`^[0-9]+\.[0-9]+\.[0-9]+`)
 
 func zVersion(v any) (any, verdict) {
 	s, ok := v.(string)
@@ -289,7 +289,7 @@ var manifestFields = func() []field {
 	}
 }()
 
-var loneSurrogateEscape = regexp.MustCompile(`\\u[dD][89a-fA-F]`)
+var loneSurrogateEscape = lazyre.New(`\\u[dD][89a-fA-F]`)
 
 // parseManifest is pluginManager.parseManifest on a manifest.json's bytes
 // (fs.readFileSync utf-8, JSON.parse, safeParse): the stripped manifest, or

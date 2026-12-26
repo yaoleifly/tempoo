@@ -17,6 +17,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/gctune"
 )
 
 const (
@@ -41,7 +42,6 @@ var (
 	picCacheSeq          atomic.Uint64
 	picDecodeSem         = make(chan struct{}, max(2, min(4, runtime.NumCPU()/2)))
 	desktopHeapWatchOnce sync.Once
-	desktopLastHeapFree  atomic.Int64
 )
 
 func picDecodeAcquire(ctx context.Context) (func(), bool) {
@@ -253,18 +253,10 @@ func parseDesktopMemLimit(getenv func(string) string) int64 {
 	return defaultDesktopMemLimitBytes
 }
 
-// desktopShouldReleaseHeap reports whether Go's heap holds enough free spans
-// or uncollected dead objects to justify forcing a GC + OS scavenge.
-func desktopShouldReleaseHeap(freeBytes, objectsBytes, liveBytes uint64) bool {
-	if freeBytes > 32<<20 {
-		return true
-	}
-	return objectsBytes > 96<<20 && objectsBytes > liveBytes+64<<20
-}
-
-// InitMemoryPolicy installs a soft GOMEMLIMIT (unless configured via env) and
-// starts a periodic heap-slack watcher that returns freed/uncollected memory to
-// the OS across all desktop platforms.
+// InitMemoryPolicy installs a soft GOMEMLIMIT (unless configured via env),
+// has the collector follow the allocation rate and give memory back at rest
+// (unless GOGC is set, the pace is then that), and keeps the process to a few
+// cores, on all desktop platforms.
 func InitMemoryPolicy() {
 	lim := parseDesktopMemLimit(os.Getenv)
 	if lim > 0 {
@@ -272,7 +264,11 @@ func InitMemoryPolicy() {
 	}
 	// Only our default floats; a limit the user set is theirs.
 	adaptive := lim == defaultDesktopMemLimitBytes && strings.TrimSpace(os.Getenv("ALMA_DESKTOP_MEMLIMIT")) == ""
-	desktopHeapWatchOnce.Do(func() { go watchDesktopHeap(adaptive) })
+	desktopHeapWatchOnce.Do(func() {
+		ui.OnSoftwareDrawing(func() { gctune.Wide() }) // for good: it draws on up to eight
+		gctune.LimitProcs()
+		go watchDesktopHeap(adaptive)
+	})
 }
 
 // Headroom the soft limit keeps above what the process needs. A soft limit
@@ -300,6 +296,8 @@ func desktopAdaptiveMemLimit(base int64, live, other uint64) int64 {
 	return (need + desktopMemLimitStep - 1) / desktopMemLimitStep * desktopMemLimitStep
 }
 
+// watchDesktopHeap follows the heap for as long as the process lives: a
+// metrics read every gctune.Tick and after each collection.
 func watchDesktopHeap(adaptive bool) {
 	sample := []metrics.Sample{
 		{Name: "/memory/classes/heap/free:bytes"},
@@ -308,6 +306,7 @@ func watchDesktopHeap(adaptive bool) {
 		{Name: "/memory/classes/total:bytes"},
 		{Name: "/memory/classes/heap/unused:bytes"},
 		{Name: "/memory/classes/heap/released:bytes"},
+		{Name: "/gc/heap/allocs:bytes"},
 	}
 	u64 := func(i int) uint64 {
 		if sample[i].Value.Kind() == metrics.KindUint64 {
@@ -315,17 +314,26 @@ func watchDesktopHeap(adaptive bool) {
 		}
 		return 0
 	}
-	// The limit is checked every few seconds (a metrics read, no GC); the
-	// heap slack every 30 s, as before.
-	t := time.NewTicker(5 * time.Second)
+	setGC := func(percent int) { debug.SetGCPercent(percent) }
+	if strings.TrimSpace(os.Getenv("GOGC")) != "" {
+		setGC = func(int) {}
+	}
+	metrics.Read(sample)
+	pace := gctune.NewPacer(time.Now(), u64(6), u64(2), setGC)
+	cycles := gctune.Cycles()
+	t := time.NewTicker(gctune.Tick)
 	defer t.Stop()
 	limit := int64(defaultDesktopMemLimitBytes)
-	for n := 1; ; n++ {
-		<-t.C
+	for {
+		ticked := false
+		select {
+		case <-cycles:
+		case <-t.C:
+			ticked = true
+		}
 		metrics.Read(sample)
-		free, objs, live := u64(0), u64(1), u64(2)
+		free, objs, live, total, unused, released, allocs := u64(0), u64(1), u64(2), u64(3), u64(4), u64(5), u64(6)
 		if adaptive {
-			total, unused, released := u64(3), u64(4), u64(5)
 			var other uint64
 			if heap := objs + unused + free + released; total > heap {
 				other = total - heap
@@ -335,18 +343,20 @@ func watchDesktopHeap(adaptive bool) {
 				limit = next
 			}
 		}
-		if n%6 == 0 && desktopShouldReleaseHeap(free, objs, live) {
-			releaseDesktopHeap()
+		if !ticked {
+			pace.Cycle(allocs, live)
+			continue
+		}
+		switch pace.Tick(time.Now(), allocs, live, objs+unused+free) {
+		case gctune.Pools:
+			// The first collection only moves what the sync.Pools hold to
+			// their victim caches; the next frees it.
+			runtime.GC()
+			debug.FreeOSMemory()
+		case gctune.Collect:
+			debug.FreeOSMemory()
 		}
 	}
-}
-
-func releaseDesktopHeap() {
-	now, last := time.Now().UnixNano(), desktopLastHeapFree.Load()
-	if now-last < int64(30*time.Second) || !desktopLastHeapFree.CompareAndSwap(last, now) {
-		return
-	}
-	go debug.FreeOSMemory()
 }
 
 // pruneThreadCaches releases per-message UI caches, inline artifact parse

@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -10,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -71,9 +71,9 @@ func cronDeliverSplit(v string) (platform, chatID string) {
 const cronAtLayout = "2006-01-02 15:04"
 
 var (
-	cronEveryRe = regexp.MustCompile(`^(\d+)\s*(m|h|d)$`)
-	cronDailyRe = regexp.MustCompile(`^(\d{1,2}) (\d{1,2}) \* \* (\*|1-5)$`)
-	cronClockRe = regexp.MustCompile(`^(\d{1,2})[:：](\d{2})$`)
+	cronEveryRe = lazyre.New(`^(\d+)\s*(m|h|d)$`)
+	cronDailyRe = lazyre.New(`^(\d{1,2}) (\d{1,2}) \* \* (\*|1-5)$`)
+	cronClockRe = lazyre.New(`^(\d{1,2})[:：](\d{2})$`)
 )
 
 // cronNewForm is a new task's fields: every day at 9.

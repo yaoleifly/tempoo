@@ -12,12 +12,12 @@ package server
 import (
 	"fmt"
 	"net/http"
-	"regexp"
 	"sort"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/turns"
@@ -97,7 +97,7 @@ const subagentRestartMarker = "Process terminated on app restart"
 
 // subagentStamp is a toISOString() stamp: localeCompare orders two of them
 // as their bytes do.
-var subagentStamp = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$`)
+var subagentStamp = lazyre.New(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$`)
 
 // subagentRecordsIdle is listTaskRecords() while Node is idle; ok=false
 // asks Node.

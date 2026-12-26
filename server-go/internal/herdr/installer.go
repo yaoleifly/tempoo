@@ -14,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -23,6 +22,8 @@ import (
 	"syscall"
 	"time"
 	"unicode"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // installer.ts in Go: runs a tool's own official installer (Herdr Core's,
@@ -83,7 +84,7 @@ const (
 	installSizeTimeout = 10 * time.Second
 )
 
-var ansiRe = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(\x07|\x1b\\)|\r`)
+var ansiRe = lazyre.New(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(\x07|\x1b\\)|\r`)
 
 // LogTail is installer.ts LogTail: the run's output, its last lines,
 // without colours.
@@ -148,8 +149,8 @@ func (t *LogTail) Text() string {
 }
 
 var (
-	ruleLineRe = regexp.MustCompile(`^[-=*#.\s]+$`)
-	failLineRe = regexp.MustCompile(`(?i)error|fail|cannot|can't|unable|denied|not |no build|needs|damaged|mismatch|unsupported|refused|timed out`)
+	ruleLineRe = lazyre.New(`^[-=*#.\s]+$`)
+	failLineRe = lazyre.New(`(?i)error|fail|cannot|can't|unable|denied|not |no build|needs|damaged|mismatch|unsupported|refused|timed out`)
 )
 
 // LastMeaningfulLine is installer.ts lastMeaningfulLine: the last line
@@ -175,15 +176,15 @@ func LastMeaningfulLine(log string) string {
 
 var failureKinds = []struct {
 	code string
-	re   *regexp.Regexp
+	re   *lazyre.Regexp
 }{
-	{"region", regexp.MustCompile(`(?i)supported-countries|not available in your (country|region)|unsupported (country|region)`)},
-	{"disk", regexp.MustCompile(`(?i)no space left|ENOSPC|disk (is )?full`)},
-	{"checksum", regexp.MustCompile(`(?i)checksum|damaged|sha-?256 mismatch`)},
-	{"unsupported", regexp.MustCompile(`(?i)no build for|not supported|unsupported (operating system|architecture|platform)|runs on Linux and macOS`)},
-	{"network", regexp.MustCompile(`(?i)could not resolve|couldn't resolve|failed to connect|connection (refused|reset|timed out)|cannot reach|download failed|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|SSL|certificate|fetch failed|network|proxy|Operation timed out|HTTP (4|5)\d\d|returned error: (4|5)\d\d`)},
-	{"permission", regexp.MustCompile(`(?i)permission denied|EACCES|EPERM|operation not permitted|read-only file system`)},
-	{"needs", regexp.MustCompile(`(?i)needs (curl|tar|bash|unzip)|command not found|neither is installed|is required`)},
+	{"region", lazyre.New(`(?i)supported-countries|not available in your (country|region)|unsupported (country|region)`)},
+	{"disk", lazyre.New(`(?i)no space left|ENOSPC|disk (is )?full`)},
+	{"checksum", lazyre.New(`(?i)checksum|damaged|sha-?256 mismatch`)},
+	{"unsupported", lazyre.New(`(?i)no build for|not supported|unsupported (operating system|architecture|platform)|runs on Linux and macOS`)},
+	{"network", lazyre.New(`(?i)could not resolve|couldn't resolve|failed to connect|connection (refused|reset|timed out)|cannot reach|download failed|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|SSL|certificate|fetch failed|network|proxy|Operation timed out|HTTP (4|5)\d\d|returned error: (4|5)\d\d`)},
+	{"permission", lazyre.New(`(?i)permission denied|EACCES|EPERM|operation not permitted|read-only file system`)},
+	{"needs", lazyre.New(`(?i)needs (curl|tar|bash|unzip)|command not found|neither is installed|is required`)},
 }
 
 // ClassifyFailure is installer.ts classifyFailure.
@@ -420,7 +421,7 @@ func ContentLength(ctx context.Context, u string, timeout time.Duration) (int64,
 	return int64(n), true
 }
 
-var htmlPageRe = regexp.MustCompile(`(?i)^\s*<(!doctype|html)`)
+var htmlPageRe = lazyre.New(`(?i)^\s*<(!doctype|html)`)
 
 // envWith is env with key set (replacing every key of that name).
 func envWith(env []string, key, val string) []string {

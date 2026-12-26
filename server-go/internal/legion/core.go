@@ -8,7 +8,6 @@ package legion
 import (
 	"bytes"
 	"encoding/json"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -16,6 +15,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 var (
@@ -376,7 +376,7 @@ func nextCallsign(taken []string) string {
 	}
 }
 
-var callsignRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,23}$`)
+var callsignRE = lazyre.New(`^[a-z][a-z0-9-]{0,23}$`)
 
 func titleCase(s string) string {
 	b := []byte(s)
@@ -411,7 +411,7 @@ type Scan struct {
 	Computers []HostComputer
 }
 
-var noTest = regexp.MustCompile(`no test specified`)
+var noTest = lazyre.New(`no test specified`)
 
 // regionOf is one manifest in a folder (files = the names in it) as a
 // region kind and its test command; ok false for none.

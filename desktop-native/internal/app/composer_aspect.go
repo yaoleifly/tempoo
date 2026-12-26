@@ -1,12 +1,11 @@
 package app
 
 import (
-	"regexp"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -18,7 +17,7 @@ var cmpAspectOptions = []string{"auto", "1:1", "16:9", "9:16", "4:3", "3:4"}
 // Grok Imagine accepts a wider set, square → landscape → portrait → cinematic.
 var cmpAspectGrok = []string{"auto", "1:1", "4:3", "3:2", "16:9", "2:1", "20:9", "19.5:9", "3:4", "2:3", "9:16", "1:2", "9:20", "9:19.5"}
 
-var cmpAspectGrokRe = regexp.MustCompile(`(?i)grok-imagine`)
+var cmpAspectGrokRe = lazyre.New(`(?i)grok-imagine`)
 
 type cmpAspectFg struct{}
 

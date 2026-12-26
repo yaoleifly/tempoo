@@ -4,9 +4,10 @@ package herdr
 // pane's composer.
 
 import (
-	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // SlashCommand is HerdrSlashCommand.
@@ -276,7 +277,7 @@ func agentSlashCommands(agent string) []SlashCommand {
 	return nil
 }
 
-var reCommandName = regexp.MustCompile(`^[\w:.@-]+$`)
+var reCommandName = lazyre.New(`^[\w:.@-]+$`)
 
 // ParseSlashCommands is parseSlashCommands, given the "commands" array.
 func ParseSlashCommands(v any) []SlashCommand {
@@ -317,11 +318,11 @@ func MergeSlashCommands(builtins, own []SlashCommand) []SlashCommand {
 	return append(out, own...)
 }
 
-var reSlashQuery = regexp.MustCompile(`^/([\w:.-]*)$`)
+var reSlashQuery = lazyre.New(`^/([\w:.-]*)$`)
 
-var reMentionQuery = map[string]*regexp.Regexp{
-	"$": regexp.MustCompile(`(^|\s)\$([\w:.-]*)$`),
-	"@": regexp.MustCompile(`(^|\s)@([\w:.-]*)$`),
+var reMentionQuery = map[string]*lazyre.Regexp{
+	"$": lazyre.New(`(^|\s)\$([\w:.-]*)$`),
+	"@": lazyre.New(`(^|\s)@([\w:.-]*)$`),
 }
 
 // MentionSigil is what the agent's composer lists mentions after (GET

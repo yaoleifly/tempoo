@@ -10,12 +10,12 @@ import (
 	"errors"
 	"math"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"golang.org/x/text/collate"
 	"golang.org/x/text/language"
 
@@ -332,7 +332,7 @@ func HyprWorkspaceArgs(id string) [][]string {
 	}
 }
 
-var digits = regexp.MustCompile(`^\d+$`)
+var digits = lazyre.New(`^\d+$`)
 
 // Hyprctl runs hyprctl's dispatches in whichever form (classic or Lua)
 // worked last: Run runs one command and gives its output ("ok" when the
@@ -586,7 +586,7 @@ func SwayWorkspaceArgs(name string) []string {
 	return []string{"workspace", `"` + r.Replace(name) + `"`}
 }
 
-var cursorPos = regexp.MustCompile(`^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$`)
+var cursorPos = lazyre.New(`^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$`)
 
 // ParseCursorPos is `hyprctl cursorpos`: the cursor in the layout's
 // logical pixels.

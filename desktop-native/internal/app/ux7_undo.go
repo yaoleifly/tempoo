@@ -119,6 +119,7 @@ func (a *App) ux7Undo(g *ux7Group) {
 	a.ux7Drop(g)
 	for _, id := range g.ids {
 		delete(a.goneThreads, id)
+		a.ux34Undelete(id)
 	}
 	a.fetchThreads()
 	if g.current != "" && a.current == "" {

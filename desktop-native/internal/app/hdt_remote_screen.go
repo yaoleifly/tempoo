@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"image"
 	"math"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -254,8 +254,8 @@ var hdtRemoteCodeChars = map[string]string{
 }
 
 var (
-	hdtRemoteFKey = regexp.MustCompile(`^F([1-9]|1[0-5])$`)
-	hdtRemoteCode = regexp.MustCompile(`^(?:Key([A-Z])|Digit([0-9]))$`)
+	hdtRemoteFKey = lazyre.New(`^F([1-9]|1[0-5])$`)
+	hdtRemoteCode = lazyre.New(`^(?:Key([A-Z])|Digit([0-9]))$`)
 )
 
 // hdtRemoteKeyName is the helper's name for a key press that isn't plain

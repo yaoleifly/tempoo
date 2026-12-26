@@ -5,12 +5,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // TeamReadFunc is nodebridge.Client.TeamRead (readTeamForGo in Node).
@@ -20,7 +20,7 @@ type TeamReadFunc func(ctx context.Context, what string, args map[string]string)
 // tests).
 var GravatarBase = "https://gravatar.com/avatar/"
 
-var avatarHash = regexp.MustCompile(`^[a-f0-9]{64}$`)
+var avatarHash = lazyre.New(`^[a-f0-9]{64}$`)
 
 // badNameChars is /[\\/:*?"<>|]/g.
 const badNameChars = `\/:*?"<>|`

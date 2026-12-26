@@ -4,11 +4,11 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sync/atomic"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Retention. Every snapshot keeps a full index of the workspace, so the
@@ -27,7 +27,7 @@ var (
 	pruneEvery = 24 * time.Hour
 	// An object written this recently may belong to a snapshot being taken.
 	pruneObjectGrace = time.Hour
-	hashRE           = regexp.MustCompile(`"([0-9a-f]{64})"`)
+	hashRE           = lazyre.New(`"([0-9a-f]{64})"`)
 )
 
 type pruneState struct {

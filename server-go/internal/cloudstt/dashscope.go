@@ -7,13 +7,13 @@ import (
 	"errors"
 	"mime/multipart"
 	"net/textproto"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 )
 
@@ -45,10 +45,10 @@ func dashscopeHost(region string) string {
 }
 
 var (
-	dashscopeFileModel  = regexp.MustCompile(`^(paraformer|fun-asr|sensevoice)`)
-	dashscopeAudioModel = regexp.MustCompile(`^qwen-audio-\d`)
-	dashscopeQwen       = regexp.MustCompile(`(?i)^qwen`)
-	dashscopeModelHint  = regexp.MustCompile(`(?i)model|not support|invalid`)
+	dashscopeFileModel  = lazyre.New(`^(paraformer|fun-asr|sensevoice)`)
+	dashscopeAudioModel = lazyre.New(`^qwen-audio-\d`)
+	dashscopeQwen       = lazyre.New(`(?i)^qwen`)
+	dashscopeModelHint  = lazyre.New(`(?i)model|not support|invalid`)
 )
 
 // dashscopeSTTRoute is dashscopeSttRoute.
@@ -375,7 +375,7 @@ func undiciEscape(s string) string {
 	return strings.NewReplacer("\n", "%0A", "\r", "%0D", `"`, "%22").Replace(s)
 }
 
-var lineBreaks = regexp.MustCompile(`\r?\n|\r`)
+var lineBreaks = lazyre.New(`\r?\n|\r`)
 
 // dashscopeForm is the upload's FormData as undici sends it.
 func dashscopeForm(fields [][2]string, fileName, mimeType string, data []byte) ([]byte, string, error) {

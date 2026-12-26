@@ -9,7 +9,6 @@ import (
 	"math"
 	"net"
 	"net/http"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/authbase"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // The REST runtime: @discordjs/rest 2.6.0's REST.queueRequest with its
@@ -64,11 +64,11 @@ type routeData struct {
 }
 
 var (
-	reMajor     = regexp.MustCompile(`(?:^/webhooks/(\d{17,19}/[^/?]+))|(?:^/(?:channels|guilds|webhooks)/(\d{17,19}))`)
-	reSnowflake = regexp.MustCompile(`\d{17,19}`)
-	reReaction  = regexp.MustCompile(`/reactions/(.*)`)
-	reWebhook   = regexp.MustCompile(`^/webhooks/(\d+)/[^/?]+`)
-	reTailID    = regexp.MustCompile(`\d{17,19}$`)
+	reMajor     = lazyre.New(`(?:^/webhooks/(\d{17,19}/[^/?]+))|(?:^/(?:channels|guilds|webhooks)/(\d{17,19}))`)
+	reSnowflake = lazyre.New(`\d{17,19}`)
+	reReaction  = lazyre.New(`/reactions/(.*)`)
+	reWebhook   = lazyre.New(`^/webhooks/(\d+)/[^/?]+`)
+	reTailID    = lazyre.New(`\d{17,19}$`)
 )
 
 // discordEpoch is DiscordSnowflake's epoch (2015-01-01).

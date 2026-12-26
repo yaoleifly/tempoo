@@ -50,7 +50,7 @@ var (
 	sbVioletLight = ui.Hex("#857daa") // violet-500
 	sbVioletDark  = ui.Hex("#a098c1") // violet-400
 	// sbIMerged is MergedThreadBadge's glyph (a 16-unit box).
-	sbIMerged = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="3.5" r="1.6"/><circle cx="8" cy="12.5" r="1.6"/><path d="M8 5.1V10.9"/><path d="M12.5 5.1C12.5 7.5 10 8 8 8" stroke-linecap="round"/><circle cx="12.5" cy="3.5" r="1.6"/></svg>`))
+	sbIMerged = svgLit(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="3.5" r="1.6"/><circle cx="8" cy="12.5" r="1.6"/><path d="M8 5.1V10.9"/><path d="M12.5 5.1C12.5 7.5 10 8 8 8" stroke-linecap="round"/><circle cx="12.5" cy="3.5" r="1.6"/></svg>`)
 )
 
 type sbProjKind uint8

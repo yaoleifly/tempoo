@@ -125,6 +125,7 @@ class LeadTest {
         assertEquals("Amp", LeadL.agent("amp"))
         assertEquals("OpenCode", LeadL.agent("opencode"))
         assertEquals("Devin", LeadL.agent("devin"))
+        assertEquals("Hermes", LeadL.agent("hermes"))
         assertEquals("Antigravity", LeadL.agent("agy"))
         assertEquals("Grok Build", LeadL.agent("grok"))
     }

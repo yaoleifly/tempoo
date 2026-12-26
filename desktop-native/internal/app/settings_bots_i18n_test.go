@@ -12,6 +12,10 @@ import (
 // translate its headings, labels, buttons, badges, and modes rather than
 // falling back to hardcoded English.
 func TestSettingsBotsI18nAllLocalesAndRender(t *testing.T) {
+	// Registered first, so it runs after the harness's own, which puts back
+	// the language this test was in when it was made.
+	prev := i18n.Tag()
+	t.Cleanup(func() { i18n.SetLanguage(prev) })
 	keys := []string{
 		"settings.bots.title",
 		"settings.bots.defaultModel",
@@ -210,7 +214,6 @@ func TestSettingsBotsI18nAllLocalesAndRender(t *testing.T) {
 		"settings.bots.dm":                true,
 	}
 
-	defer i18n.SetLanguage("en")
 	enVals := map[string]string{}
 	i18n.SetLanguage("en")
 	for _, k := range keys {

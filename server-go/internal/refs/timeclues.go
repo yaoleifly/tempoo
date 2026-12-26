@@ -22,7 +22,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -31,6 +30,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/cron"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const dayMs = 86400000
@@ -42,14 +42,14 @@ type dateRange struct {
 	startAt, endAt               int64
 }
 
-var rangeIDRe = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})~(.+)$`)
+var rangeIDRe = lazyre.New(`^(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})~(.+)$`)
 
 var tzAreas = map[string]bool{
 	"Africa": true, "America": true, "Antarctica": true, "Arctic": true, "Asia": true, "Atlantic": true,
 	"Australia": true, "Europe": true, "Indian": true, "Pacific": true, "Etc": true,
 }
 
-var tzNameRe = regexp.MustCompile(`^[A-Za-z]+(/[A-Za-z0-9_+\-]+){1,2}$`)
+var tzNameRe = lazyre.New(`^[A-Za-z]+(/[A-Za-z0-9_+\-]+){1,2}$`)
 
 // zone is the Intl time zone Go can stand in for, or nil (ask Node).
 func zone(name string) *time.Location {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,6 +12,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/chanbind"
 	"github.com/yetone/alma/server-go/internal/channelcontinue"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // gen is PendingGeneration.
@@ -67,9 +67,9 @@ const ephemeralContext = "[System: The user is chatting via WeChat (微信). Thi
 const jsS = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
 
 var (
-	commandRe = regexp.MustCompile(`^/([A-Za-z]+)(?:[` + jsS + `]+([\s\S]*))?$`)
-	quoteRe   = regexp.MustCompile(`^\[引用:[^\]]*\][` + jsS + `]*`)
-	spacesRe  = regexp.MustCompile(`[` + jsS + `]+`)
+	commandRe = lazyre.New(`^/([A-Za-z]+)(?:[` + jsS + `]+([\s\S]*))?$`)
+	quoteRe   = lazyre.New(`^\[引用:[^\]]*\][` + jsS + `]*`)
+	spacesRe  = lazyre.New(`[` + jsS + `]+`)
 )
 
 var weixinCommands = map[string]bool{"start": true, "help": true, "new": true, "threads": true, "thread": true, "continue": true, "stop": true, "model": true}
@@ -505,7 +505,7 @@ func (b *Bot) commandText(conv, command, args string) (string, error) {
 	return "", nil
 }
 
-var digitsRe = regexp.MustCompile(`^\d+$`)
+var digitsRe = lazyre.New(`^\d+$`)
 
 // modelCommand is handleModelCommand: /model lists the models, numbered
 // (WeChat has no buttons); /model <n> or /model <provider:model> switches

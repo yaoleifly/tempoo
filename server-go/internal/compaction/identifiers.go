@@ -1,9 +1,10 @@
 package compaction
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // The identifier checklist of a compaction request (postmortem/357):
@@ -22,13 +23,13 @@ const (
 )
 
 var (
-	identSpanRe  = regexp.MustCompile("`([^`\n]+)`")
-	identURLRe   = regexp.MustCompile("https?://[^ \t\r\n\f\v`'\"<>)\\]）」]+")
-	identURLTail = regexp.MustCompile(`[.,;:。，；：]+$`)
-	identHexRe   = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
-	identDigitRe = regexp.MustCompile(`[0-9]`)
-	identNumRe   = regexp.MustCompile(`[0-9]{3,}`)
-	identNameRe  = regexp.MustCompile(`^[A-Za-z0-9]+(?:[-_.][A-Za-z0-9]+)+$`)
+	identSpanRe  = lazyre.New("`([^`\n]+)`")
+	identURLRe   = lazyre.New("https?://[^ \t\r\n\f\v`'\"<>)\\]）」]+")
+	identURLTail = lazyre.New(`[.,;:。，；：]+$`)
+	identHexRe   = lazyre.New(`^[0-9a-f]{7,40}$`)
+	identDigitRe = lazyre.New(`[0-9]`)
+	identNumRe   = lazyre.New(`[0-9]{3,}`)
+	identNameRe  = lazyre.New(`^[A-Za-z0-9]+(?:[-_.][A-Za-z0-9]+)+$`)
 )
 
 func trimASCIISpaces(s string) string { return strings.Trim(s, " \t\r\f\v") }

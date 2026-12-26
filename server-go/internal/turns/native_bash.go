@@ -26,7 +26,6 @@ import (
 	"log"
 	"os"
 	"os/exec"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,6 +37,7 @@ import (
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/jsurl"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -96,7 +96,7 @@ var (
 
 const jsSpaceClass = `\t\n\v\f\r \x{a0}\x{feff}\x{2028}\x{2029}\p{Zs}`
 
-func jsRe(src string) *regexp.Regexp {
+func jsRe(src string) *lazyre.Regexp {
 	var b strings.Builder
 	inClass := false
 	for i := 0; i < len(src); i++ {
@@ -124,11 +124,11 @@ func jsRe(src string) *regexp.Regexp {
 		}
 		b.WriteByte(c)
 	}
-	return regexp.MustCompile(b.String())
+	return lazyre.New(b.String())
 }
 
-func jsRes(srcs ...string) []*regexp.Regexp {
-	out := make([]*regexp.Regexp, len(srcs))
+func jsRes(srcs ...string) []*lazyre.Regexp {
+	out := make([]*lazyre.Regexp, len(srcs))
 	for i, s := range srcs {
 		out[i] = jsRe(s)
 	}
@@ -238,8 +238,8 @@ func bashSkipsGate(command, root string, extra []string) bool {
 // rtkBridge.ts maybeApplyRtk / isRtkPrefixed for a bash shell.
 
 var (
-	rtkCompoundRe = regexp.MustCompile("[|&;`$(){}]")
-	rtkAssignRe   = regexp.MustCompile(`^[A-Za-z_]\w*=`)
+	rtkCompoundRe = lazyre.New("[|&;`$(){}]")
+	rtkAssignRe   = lazyre.New(`^[A-Za-z_]\w*=`)
 	rtkWordRe     = jsRe(`\S+`)
 	rtkBinaries   = map[string]bool{"git": true, "npm": true, "pnpm": true, "yarn": true, "bun": true, "cargo": true, "grep": true, "rg": true,
 		"find": true, "fd": true, "ls": true, "tree": true, "cat": true, "tsc": true, "eslint": true, "vitest": true, "jest": true,
@@ -326,7 +326,7 @@ var (
 	rtkRewriteMu    sync.Mutex
 	rtkRewriteCache = map[string]rtkRewriteHit{}
 	rtkRewriteOrder []string
-	rtkMentionRe    = regexp.MustCompile(`(^|[\s;&|(])rtk\s`)
+	rtkMentionRe    = lazyre.New(`(^|[\s;&|(])rtk\s`)
 	// rtkRewriteRun runs `rtk rewrite -- command`: its exit code and stdout
 	// (a test stands in for the binary).
 	rtkRewriteRun = func(binary, command string) (int, string) {
@@ -1345,7 +1345,7 @@ func (s *bashStreamer) close() {
 // ---------------------------------------------------------------------------
 // The tools.
 
-var prURLRe = regexp.MustCompile(`https://github\.com/[^/]+/[^/]+/pull/(\d+)`)
+var prURLRe = lazyre.New(`https://github\.com/[^/]+/[^/]+/pull/(\d+)`)
 
 func bashBackgroundResult(s *bashShell, notice string) *jsjson.Object {
 	o := jsjson.NewObject()
@@ -1482,7 +1482,7 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 		if toolCallID != "" {
 			extra["ALMA_TOOL_CALL_ID"] = toolCallID
 		}
-		if cfg.ChatID != "" {
+		if cfg.ChatID != "" && !t.sentFromApp() {
 			extra["ALMA_CHAT_ID"] = cfg.ChatID
 		}
 	}

@@ -57,8 +57,52 @@ struct HerdrArchivedChat: Identifiable, Equatable {
     }
 }
 
+/// What POST /api/herdr/archive/search found (X: @nomad223001).
+struct HerdrArchiveHits: Equatable {
+    /// Why a chat may be missing from the hits.
+    enum Unread { case cut, outdated, failed }
+
+    /// Chat id → the words around the match, from its newest such message.
+    var said: [String: String] = [:]
+    var unread: Unread?
+
+    init(said: [String: String] = [:], unread: Unread? = nil) {
+        self.said = said
+        self.unread = unread
+    }
+
+    init(_ r: HTTPResponse) {
+        guard r.isOK, let hits = r.json?["hits"]?.array else {
+            // An Alma from before the search has no such route.
+            unread = r.status == 404 ? .outdated : .failed
+            return
+        }
+        for hit in hits {
+            if let id = hit["id"]?.string, let snippet = hit["snippet"]?.string { said[id] = snippet }
+        }
+        if r.json?["cut"]?.bool == true { unread = .cut }
+    }
+
+    /// The hits that a changed query still matches, kept until its own come.
+    func still(matching query: String) -> HerdrArchiveHits {
+        HerdrArchiveHits(said: said.filter { AgentSearch.matches(query: query, haystack: [$0.value]) })
+    }
+
+    var note: String? {
+        switch unread {
+        case nil: nil
+        case .cut: String(localized: "Not everything was read, so some chats may be missing.")
+        case .outdated: String(localized: "Only names were searched. Update Alma on that computer to search what was said.")
+        case .failed: String(localized: "Only names were searched: the computer didn't answer.")
+        }
+    }
+}
+
 /// The archived chats, newest first: a tap opens one again.
 struct ArchivedChatsView: View {
+    /// How many chats bring the search field, as on the desktop.
+    static let searchFrom = 4
+
     /// Only this workspace's chats; nil is every workspace's, each under
     /// its own heading.
     var workspaceID: String? = nil
@@ -68,25 +112,36 @@ struct ArchivedChatsView: View {
     @State private var reopening: String?
     @State private var failure: (title: String, message: String)?
     @State private var confirmForgetAll = false
+    @State private var query = ""
+    @State private var hits = HerdrArchiveHits()
+    @State private var searching = false
+
+    /// What the search runs for: the words, once there are chats to look in.
+    private struct Ask: Equatable {
+        var query: String
+        var loaded: Bool
+    }
 
     var body: some View {
         let agents = app.agents(on: computer)
         let archive = agents?.archive
         let snapshot = agents?.snapshot ?? .empty
         let space = workspaceID.flatMap { snapshot.workspace($0) }
-        let groups = archive.map { Self.groups($0.chats, in: space, snapshot: snapshot) } ?? []
-        let listed = groups.flatMap(\.chats)
+        let all = archive.map { Self.groups($0.chats, in: space, snapshot: snapshot) } ?? []
+        let listed = all.flatMap(\.chats)
+        let asked = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let groups = Self.found(all, query: asked, said: hits.said, workspaces: space == nil)
         List {
             if archive == nil {
                 Section { ProgressView().frame(maxWidth: .infinity) }
-            } else if groups.isEmpty {
+            } else if all.isEmpty {
                 Section { Text("No archived chats").foregroundStyle(.secondary) }
             }
             ForEach(groups, id: \.key) { group in
                 Section {
                     ForEach(group.chats) { chat in
                         Button { reopen(chat) } label: {
-                            ArchivedChatRow(chat: chat, reopening: reopening == chat.id)
+                            ArchivedChatRow(chat: chat, reopening: reopening == chat.id, snippet: asked.isEmpty ? nil : hits.said[chat.id], query: asked)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -108,8 +163,55 @@ struct ArchivedChatsView: View {
                     if space == nil { Text(group.label) }
                 }
             }
+            // What is still being read, or wasn't, under what was found.
+            if !asked.isEmpty, !groups.isEmpty {
+                if searching {
+                    ArchiveSearching().frame(maxWidth: .infinity).listRowBackground(Color.clear)
+                } else if let note = hits.note {
+                    Text(note)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear)
+                }
+            }
         }
         .listStyle(.insetGrouped)
+        .scrollDismissesKeyboard(.immediately)
+        .overlay {
+            if !asked.isEmpty, !all.isEmpty, groups.isEmpty {
+                if searching {
+                    ArchiveSearching()
+                } else if let note = hits.note {
+                    ContentUnavailableView {
+                        Label("No results", systemImage: "magnifyingglass")
+                    } description: {
+                        Text(note)
+                    }
+                } else {
+                    ContentUnavailableView.search(text: asked)
+                }
+            }
+        }
+        .modifier(ArchiveSearch(query: $query, on: listed.count >= Self.searchFrom || !query.isEmpty))
+        // The names filter as you type; what was said is asked of the
+        // computer once typing pauses.
+        .task(id: Ask(query: asked, loaded: archive != nil)) {
+            guard asked.count >= 2, let agents, archive != nil else {
+                hits = HerdrArchiveHits()
+                searching = false
+                return
+            }
+            hits = hits.still(matching: asked)
+            searching = true
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            let found = await agents.searchArchive(asked, ids: listed.map(\.id))
+            guard !Task.isCancelled else { return }
+            hits = found
+            searching = false
+        }
         .scrollContentBackground(.hidden)
         .background(Theme.Surface.background.ignoresSafeArea())
         .animation(Motion.snappy, value: archive)
@@ -117,7 +219,8 @@ struct ArchivedChatsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             // Every chat the page lists at once, after asking (Discord: 许浩然).
-            if !groups.isEmpty {
+            // Not in a search: it would be the found ones, or all of them.
+            if !listed.isEmpty, asked.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Forget All", systemImage: "trash") { confirmForgetAll = true }
                         .disabled(reopening != nil)
@@ -176,6 +279,19 @@ struct ArchivedChatsView: View {
         return (Array(out[..<known]) + gone).filter { !$0.chats.isEmpty }
     }
 
+    /// The groups with only the chats a search found: by name, by workspace
+    /// where the list shows those, or by what was said in them.
+    static func found(_ groups: [Group], query: String, said: [String: String], workspaces: Bool) -> [Group] {
+        guard !query.isEmpty else { return groups }
+        return groups.compactMap { group in
+            var group = group
+            group.chats.removeAll { chat in
+                said[chat.id] == nil && !AgentSearch.matches(query: query, haystack: workspaces ? [chat.displayTitle, group.label] : [chat.displayTitle])
+            }
+            return group.chats.isEmpty ? nil : group
+        }
+    }
+
     private func reopen(_ chat: HerdrArchivedChat) {
         guard let agents = app.agents(on: computer), reopening == nil else { return }
         Haptics.selection()
@@ -216,9 +332,37 @@ struct ArchivedChatsView: View {
     }
 }
 
+/// The list's search field, once it holds more than a few chats.
+private struct ArchiveSearch: ViewModifier {
+    @Binding var query: String
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if on {
+            content.searchable(text: $query, prompt: "Search")
+        } else {
+            content
+        }
+    }
+}
+
+private struct ArchiveSearching: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text("Searching…")
+                .font(.subheadline)
+                .foregroundStyle(Theme.Text.secondary)
+        }
+    }
+}
+
 private struct ArchivedChatRow: View {
     let chat: HerdrArchivedChat
     let reopening: Bool
+    /// What was said in it that a search matched, and that search.
+    var snippet: String?
+    var query = ""
 
     var body: some View {
         HStack(spacing: 12) {
@@ -234,6 +378,12 @@ private struct ArchivedChatRow: View {
                 }
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+                if let snippet {
+                    Text(AgentSearch.marked(snippet, query: query))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
             }
             Spacer(minLength: 0)
             if reopening {

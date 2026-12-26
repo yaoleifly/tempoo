@@ -2,13 +2,13 @@ package turns
 
 import (
 	"encoding/json"
-	"regexp"
 	"strings"
 	"unicode"
 
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/ai/provider"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Ports of the small pure helpers streamTurn runs on every snapshot
@@ -302,7 +302,7 @@ func assistantResponseText(parts []ai.UIMessagePart) string {
 	return completion
 }
 
-var fenceRE = regexp.MustCompile("(?is)^```(?:json)?\\s*(.*?)\\s*```$")
+var fenceRE = lazyre.New("(?is)^```(?:json)?\\s*(.*?)\\s*```$")
 
 // isToolSelectionPayloadText is isToolSelectionPayloadText: the text is only
 // a tool-routing payload ({"tools": [...], "reasoning": "..."}).

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/ai/anthropic"
@@ -16,6 +15,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/openrouter"
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/ai/providerutils"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // typedProvider is what server.ts getAIModel reads from a provider row for
@@ -56,8 +56,8 @@ var openAICompatDefaults = map[string]struct{ name, baseURL string }{
 const kimiCodingPlanBaseURL = "https://api.kimi.com/coding/v1"
 
 var (
-	azureSchemeRE   = regexp.MustCompile(`^https?://`)
-	azureEndpointRE = regexp.MustCompile(`\.openai\.azure\.com.*$`)
+	azureSchemeRE   = lazyre.New(`^https?://`)
+	azureEndpointRE = lazyre.New(`\.openai\.azure\.com.*$`)
 )
 
 // azureResourceName is getAIModel's
@@ -68,7 +68,7 @@ func azureResourceName(baseURL string) string {
 
 // azureTestHostRE matches the contract suite's stand-in Azure resource,
 // https://ct-mock-<port>.openai.azure.com.
-var azureTestHostRE = regexp.MustCompile(`^ct-mock-(\d+)\.openai\.azure\.com$`)
+var azureTestHostRE = lazyre.New(`^ct-mock-(\d+)\.openai\.azure\.com$`)
 
 // azureTestFetch is getAIModel's ALMA_TEST_AZURE_HTTP hook (server.ts
 // azureTestFetch): with the env set to 1 (contract.sh sets it for both

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 
@@ -13,6 +12,7 @@ import (
 	mi18n "github.com/egoist/mygo/i18n"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // The two locales Electron's renderer formats with:
@@ -137,7 +137,7 @@ func fxSentAtFull(ts string) string {
 // <input type="time"> shows the locale's short time with every field two
 // digits wide (Chromium's DateTimeEditBuilder pads the hour): "03:00 AM",
 // "03:00", "上午03:00".
-var fxOneDigitHour = regexp.MustCompile(`(^|[^0-9])([0-9])([:.])`)
+var fxOneDigitHour = lazyre.New(`(^|[^0-9])([0-9])([:.])`)
 
 // fxMemTimeLabel renders HH:MM as Chromium's time input in the system locale.
 func fxMemTimeLabel(v string) (string, bool) {

@@ -6,8 +6,9 @@ package herdr
 // `⚠ This service has been disabled… / Error ID: …`.
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // ScreenFailure is the warning and, when given, its error ID.
@@ -16,7 +17,7 @@ type ScreenFailure struct {
 	ErrorID string
 }
 
-var reErrorID = regexp.MustCompile(`^Error ID:\s*(\S+)`)
+var reErrorID = lazyre.New(`^Error ID:\s*(\S+)`)
 
 func failureRule(s string) bool {
 	if len([]rune(s)) < 3 {

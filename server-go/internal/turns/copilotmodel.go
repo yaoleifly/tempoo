@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -15,6 +14,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/ai/providerutils"
 	"github.com/yetone/alma/server-go/internal/authbase"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // getAIModel's 'copilot' case: the Copilot SDK (ai/copilot) with
@@ -36,7 +36,7 @@ var copilotRequestHeaders = map[string]string{
 	"Editor-Plugin-Version":  "copilot-chat/0.26.7",
 }
 
-var copilotGPTRE = regexp.MustCompile(`^gpt-(\d+)`)
+var copilotGPTRE = lazyre.New(`^gpt-(\d+)`)
 
 // copilotUsesResponses is shouldUseResponses: GPT-5 and later, except
 // gpt-5-mini.

@@ -45,22 +45,6 @@ func TestParseDesktopMemLimit(t *testing.T) {
 	}
 }
 
-func TestDesktopShouldReleaseHeap(t *testing.T) {
-	const mb = 1 << 20
-	if desktopShouldReleaseHeap(10*mb, 40*mb, 20*mb) {
-		t.Fatal("small heap should not trigger release")
-	}
-	if !desktopShouldReleaseHeap(33*mb, 40*mb, 20*mb) {
-		t.Fatal("free > 32 MiB should trigger release")
-	}
-	if !desktopShouldReleaseHeap(4*mb, 140*mb, 50*mb) {
-		t.Fatal("uncollected dead slack should trigger release")
-	}
-	if desktopShouldReleaseHeap(4*mb, 140*mb, 100*mb) {
-		t.Fatal("mostly live heap should not trigger release")
-	}
-}
-
 func TestPicCacheTrim(t *testing.T) {
 	pics := map[string]*cvTeamPic{}
 	for i := range 5 {

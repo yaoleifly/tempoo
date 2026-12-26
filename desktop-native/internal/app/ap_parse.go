@@ -6,15 +6,16 @@ package app
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 var (
-	apOpenXMLRe   = regexp.MustCompile(`(?i)<artifact\s+(?:[^>]*?\s+)?type=["']([^"']+)["'](?:\s+[^>]*?\s+)?(?:title=["']([^"']+)["'])?[^>]*>`)
-	apOpenFenceRe = regexp.MustCompile(msgFence3 + `artifact:(\w+)(?::([^\n]+))?\n`)
-	apOpenAutoRe  = regexp.MustCompile(msgFence3 + `(\w+)\n`)
-	apHalfTagRe   = regexp.MustCompile(`(?i)<artifact[^>]*$`)
+	apOpenXMLRe   = lazyre.New(`(?i)<artifact\s+(?:[^>]*?\s+)?type=["']([^"']+)["'](?:\s+[^>]*?\s+)?(?:title=["']([^"']+)["'])?[^>]*>`)
+	apOpenFenceRe = lazyre.New(msgFence3 + `artifact:(\w+)(?::([^\n]+))?\n`)
+	apOpenAutoRe  = lazyre.New(msgFence3 + `(\w+)\n`)
+	apHalfTagRe   = lazyre.New(`(?i)<artifact[^>]*$`)
 )
 
 func apGenerating(typ string) string {

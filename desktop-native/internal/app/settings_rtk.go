@@ -337,7 +337,7 @@ func (a *App) rtkGauge(c *ui.Context, p *theme.Palette, st *rtkState, pct float6
 	})
 }
 
-var rtkGaugeTrack = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="140" height="80" viewBox="0 0 140 80" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round"><path d="M 14 70 A 56 56 0 0 1 126 70"/></svg>`))
+var rtkGaugeTrack = svgLit(`<svg xmlns="http://www.w3.org/2000/svg" width="140" height="80" viewBox="0 0 140 80" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round"><path d="M 14 70 A 56 56 0 0 1 126 70"/></svg>`)
 
 // rtkDailyChart is DailySavingsChart: 160px of flex-1 bars, gap-px,
 // colored by the day's savings, with react-tooltip's dark tip.

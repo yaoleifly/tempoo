@@ -7,13 +7,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -297,7 +297,7 @@ func (h *Hub) settleTab(tab any) (any, error) {
 
 type tabMeta struct{ url, title any }
 
-var newtabRe = regexp.MustCompile(`^chrome://newtab`)
+var newtabRe = lazyre.New(`^chrome://newtab`)
 
 // metadataPoll is waitForTabMetadata's poll interval and patience.
 var (

@@ -1,13 +1,13 @@
 package app
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -19,7 +19,7 @@ import (
 // 400 wide). The state is its own cmpRefState; the composer's rows,
 // headers and chips are reused.
 
-var szPjKindHead = regexp.MustCompile(`^@?[a-zA-Z_-]+:`)
+var szPjKindHead = lazyre.New(`^@?[a-zA-Z_-]+:`)
 
 // szPjResume is the picker's state.
 type szPjResume struct {

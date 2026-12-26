@@ -22,7 +22,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,6 +29,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/gitargs"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const (
@@ -270,7 +270,7 @@ func (c *Checkpoints) Restore(ctx context.Context, cwd, tree string) (changes Ch
 
 // numstatLine is a line of diff-tree --numstat (a JavaScript dot: no line
 // ends of any kind).
-var numstatLine = regexp.MustCompile("^(\\d+|-)\t(\\d+|-)\t([^\n\r  ]+)$")
+var numstatLine = lazyre.New("^(\\d+|-)\t(\\d+|-)\t([^\n\r  ]+)$")
 
 func (c *Checkpoints) diff(ctx context.Context, repo *checkpointRepo, from, to string) (CheckpointChanges, error) {
 	ch := CheckpointChanges{Paths: []string{}}
@@ -315,11 +315,11 @@ func (c *Checkpoints) serial(root string) func() {
 }
 
 // excludeSpecial is the characters a gitignore pattern needs escaped.
-var excludeSpecial = regexp.MustCompile(`([*?\[\\!#])`)
+var excludeSpecial = lazyre.New(`([*?\[\\!#])`)
 
-var addVanished = regexp.MustCompile(`(?i)unable to (stat|index)|No such file`)
+var addVanished = lazyre.New(`(?i)unable to (stat|index)|No such file`)
 
-var treeHash = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
+var treeHash = lazyre.New(`^[0-9a-f]{40,64}$`)
 
 func (c *Checkpoints) take(ctx context.Context, repo *checkpointRepo, log bool) (*Checkpoint, error) {
 	env := checkpointEnv(repo)

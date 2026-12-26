@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/skills"
 )
 
 // SendSkillName is SEND_SKILL_NAME.
@@ -184,12 +185,18 @@ func unlinkManagedLink(skillDir string) bool {
 // that is that one through a link (SkillLandsOut) gets none: an agent whose
 // skills folder is ~/.agents/skills goes without it, since agy reads that
 // folder too. An agent's link to Alma's copy there gives way to a copy of
-// its own.
+// its own. Any other skill goes to ~/.agents/skills first, and an agent that
+// reads that folder beside its own (skills.HasInAgentsDir) has no second
+// copy: the one Alma wrote before goes.
 func InstallManagedSkill(name, text string, dirs []string) []string {
 	var written []string
 	out := stayOutPlaces(name, dirs)
-	for _, dir := range dirs {
+	for _, dir := range skills.AgentsDirFirst(dirs) {
 		if SkillStaysOut(name, dir) {
+			RemoveManagedSkill(name, []string{dir})
+			continue
+		}
+		if len(out) == 0 && skills.InAgentsDir(name, dirs) != "" && skills.HasInAgentsDir(name, dir, dirs) {
 			RemoveManagedSkill(name, []string{dir})
 			continue
 		}
@@ -284,12 +291,30 @@ func BootSkillsPending(home string, env func(string) string, off []string) []str
 				}
 				continue
 			}
+			if inAgentsDir(s[0], s[1], dirs) && skills.HasInAgentsDir(s[0], dir, dirs) {
+				continue
+			}
 			if f, ok := skillWrite(dir, s[0], s[1]); ok {
 				out = append(out, f)
 			}
 		}
 	}
 	return out
+}
+
+// inAgentsDir: name is in ~/.agents/skills, or an install puts it there.
+func inAgentsDir(name, text string, dirs []string) bool {
+	for _, d := range dirs {
+		if !skills.IsAgentsDir(d) || SkillStaysOut(name, d) {
+			continue
+		}
+		if skills.InAgentsDir(name, dirs) != "" {
+			return true
+		}
+		_, ok := skillWrite(d, name, text)
+		return ok
+	}
+	return false
 }
 
 // AgentSkillsOn is send-skill.ts agentSkillsOn: Settings → General →
@@ -589,7 +614,7 @@ const SwarmSkill = "---\n" +
 // LeadSkill is electron/lead/skill.ts LEAD_SKILL.
 const LeadSkill = "---\n" +
 	"name: lead\n" +
-	"description: \"Lead: direct several threads — coding agents (Claude Code, Codex, pi, omp, Amp, OpenCode, Devin, Antigravity, Grok Build) in herdr chats on this computer or another of the user's computers, and Alma chats — instead of doing the work yourself. Use when the user asks you to lead, coordinate or orchestrate work, to split a goal across agents or computers, to run pieces in parallel, or to hand this conversation off to another agent (/lead, /handoff). Also read it when a message carries <lead-report>.\"\n" +
+	"description: \"Lead: direct several threads — coding agents (Claude Code, Codex, pi, omp, Amp, OpenCode, Devin, Hermes, Antigravity, Grok Build) in herdr chats on this computer or another of the user's computers, and Alma chats — instead of doing the work yourself. Use when the user asks you to lead, coordinate or orchestrate work, to split a goal across agents or computers, to run pieces in parallel, or to hand this conversation off to another agent (/lead, /handoff). Also read it when a message carries <lead-report>.\"\n" +
 	"allowed-tools:\n" +
 	"  - Bash\n" +
 	"---\n" +
@@ -611,7 +636,7 @@ const LeadSkill = "---\n" +
 	"| Command | What it is for |\n" +
 	"|---|---|\n" +
 	"| `alma lead start [--goal \"…\"]` | This conversation leads. |\n" +
-	"| `alma lead spawn [--agent alma\\|claude\\|codex\\|pi\\|omp\\|amp\\|opencode\\|devin\\|agy\\|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] \"<title>\" --file -` | Start a thread; the brief comes on stdin. Prints `#n` and its ref. |\n" +
+	"| `alma lead spawn [--agent alma\\|claude\\|codex\\|pi\\|omp\\|amp\\|opencode\\|devin\\|hermes\\|agy\\|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] \"<title>\" --file -` | Start a thread; the brief comes on stdin. Prints `#n` and its ref. |\n" +
 	"| `alma lead wait [#n …] [--any] [--timeout 9m]` | Block until the threads stop; prints their last replies. |\n" +
 	"| `alma lead send #n [--effort E] \"<text>\"` | A follow-up or a correction (`--effort` applies to idle Alma threads). |\n" +
 	"| `alma lead read #n [--limit 40]` | The thread's conversation, when its last reply is not enough. |\n" +

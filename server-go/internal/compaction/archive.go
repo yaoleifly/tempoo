@@ -11,7 +11,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,6 +19,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const (
@@ -50,7 +50,7 @@ type ArchiveBody struct {
 
 var binaryKeys = map[string]bool{"data": true, "image": true, "base64": true, "url": true, "file_data": true, "bytes": true}
 
-var base64Prefix = regexp.MustCompile(`^[A-Za-z0-9+/=\-_]+$`)
+var base64Prefix = lazyre.New(`^[A-Za-z0-9+/=\-_]+$`)
 
 func looksBinary(key, v string) bool {
 	if jsLen(v) <= 4_000 {
@@ -127,7 +127,7 @@ func (w *archiveWriter) push(s string) {
 	w.size += jsLen(s)
 }
 
-var backtickRun = regexp.MustCompile("`+")
+var backtickRun = lazyre.New("`+")
 
 func (w *archiveWriter) value(label, raw string) {
 	text := raw
@@ -585,7 +585,7 @@ func sanitizeThreadID(id string) string {
 	return b.String()
 }
 
-var seqName = regexp.MustCompile(`^(\d+)-`)
+var seqName = lazyre.New(`^(\d+)-`)
 
 func nextSeq(dir string) int {
 	max := 0
@@ -730,7 +730,7 @@ func archiveBlocks(text string) [][2]int {
 	}
 }
 
-var archiveLine = regexp.MustCompile("^- `([^`]+)` \\((\\d+) messages?\\)")
+var archiveLine = lazyre.New("^- `([^`]+)` \\((\\d+) messages?\\)")
 
 // ParseArchiveRefs is parseArchiveRefs. ok false: a block holds a line
 // terminator Go's multiline mode does not split on (\r, U+2028, U+2029).

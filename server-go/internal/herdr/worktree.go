@@ -15,7 +15,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -23,6 +22,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/workspaces"
 )
 
@@ -353,7 +353,7 @@ done
 printf 'ERR\tgit_failed\tno free name\n'
 `
 
-var notNameChar = regexp.MustCompile(`[^a-z0-9-]`)
+var notNameChar = lazyre.New(`[^a-z0-9-]`)
 
 // worktreeNames is worktreeNames: a few names to try, adjective-animal as
 // Alma's own worktrees are named.
@@ -442,7 +442,7 @@ func parseWorktreeOutput(stdout string, base *string) (dir, branch, prefix strin
 	return "", "", "", &WorktreeError{"git_failed", "git couldn’t make the worktree."}
 }
 
-var winRootRe = regexp.MustCompile(`^[A-Za-z]:|^\\\\`)
+var winRootRe = lazyre.New(`^[A-Za-z]:|^\\\\`)
 
 // joinPrefix is joinPrefix: <root>/<prefix> in the path style of root
 // (posix, or Windows for a UNC or drive root).
@@ -681,7 +681,7 @@ func gitForWindowsSh() string {
 	return shSeen
 }
 
-var msysDriveRe = regexp.MustCompile(`^/([a-zA-Z])(/.*)?$`)
+var msysDriveRe = lazyre.New(`^/([a-zA-Z])(/.*)?$`)
 
 // windowsPathOfMsys is windowsPathOfMsys: /c/Users/x (MSYS) → C:\Users\x.
 func windowsPathOfMsys(p string) string {

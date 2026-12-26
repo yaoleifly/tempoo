@@ -4,11 +4,12 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // This file is nodemailer 9's composition of the one message shape Node's
@@ -46,12 +47,12 @@ const maxComposeBody = 16 * 1024
 var (
 	// composeAddr is an address nodemailer leaves as given apart from
 	// lowercasing the domain: a dot-atom local part and an LDH domain.
-	composeAddr = regexp.MustCompile(`^[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*$`)
+	composeAddr = lazyre.New(`^[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*$`)
 	// composeName is a display name addressparser keeps verbatim and
 	// _encodeAddressName leaves bare (/^[\w ]*$/): words, single spaces.
-	composeName = regexp.MustCompile(`^[A-Za-z0-9_]+(?: [A-Za-z0-9_]+)*$`)
+	composeName = lazyre.New(`^[A-Za-z0-9_]+(?: [A-Za-z0-9_]+)*$`)
 	// composeMsgID is one msg-id token: no whitespace, no control.
-	composeMsgID = regexp.MustCompile(`^[\x21-\x7e]+$`)
+	composeMsgID = lazyre.New(`^[\x21-\x7e]+$`)
 )
 
 // composeAddress renders one draft entry as _convertAddresses does, with
@@ -315,8 +316,8 @@ func encodeWord(data string, enc byte) string {
 }
 
 var (
-	splitTailEsc = regexp.MustCompile(`(?i)=[0-9A-F]?$`)
-	splitHeadEsc = regexp.MustCompile(`(?i)^=([0-9A-F]{2})`)
+	splitTailEsc = lazyre.New(`(?i)=[0-9A-F]?$`)
+	splitHeadEsc = lazyre.New(`(?i)^=([0-9A-F]{2})`)
 )
 
 // splitMimeEncoded is mimeFuncs.splitMimeEncodedString (ASCII input).
@@ -421,11 +422,11 @@ func qpEncode(b []byte) string {
 }
 
 var (
-	qpSoftBreak = regexp.MustCompile(`[ \t.,!?][^ \t.,!?]*$`)
-	qpEscTail   = regexp.MustCompile(`(?i)=[\da-f]{0,2}$`)
-	qpEscTail1  = regexp.MustCompile(`(?i)=[\da-f]?$`)
-	qpEscOnly   = regexp.MustCompile(`(?i)^(?:=[\da-f]{2}){1,4}$`)
-	qpEsc2      = regexp.MustCompile(`(?i)=[\da-f]{2}$`)
+	qpSoftBreak = lazyre.New(`[ \t.,!?][^ \t.,!?]*$`)
+	qpEscTail   = lazyre.New(`(?i)=[\da-f]{0,2}$`)
+	qpEscTail1  = lazyre.New(`(?i)=[\da-f]?$`)
+	qpEscOnly   = lazyre.New(`(?i)^(?:=[\da-f]{2}){1,4}$`)
+	qpEsc2      = lazyre.New(`(?i)=[\da-f]{2}$`)
 )
 
 // qpWrap is libqp wrap(str, 76) for ASCII input.

@@ -6,12 +6,12 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"regexp"
 	"runtime"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"golang.org/x/text/collate"
 	"golang.org/x/text/language"
 
@@ -121,7 +121,7 @@ func unique(list []string) []string {
 }
 
 // escapedUnicode is standardize's /\\u([\da-f]{4})/gi.
-var escapedUnicode = regexp.MustCompile(`(?i)\\u[0-9a-f]{4}`)
+var escapedUnicode = lazyre.New(`(?i)\\u[0-9a-f]{4}`)
 
 // cleanFont is one name through font-list's standardize (quoted when it
 // has whitespace, parentheses or a plus) and then the route's

@@ -626,7 +626,7 @@ describe('LeadService', () => {
             cwd: string;
             defaultAgent: string;
         };
-        expect(t.agents.map(a => a.id)).toEqual(['alma', 'claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'agy', 'grok']);
+        expect(t.agents.map(a => a.id)).toEqual(['alma', 'claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'hermes', 'agy', 'grok']);
         expect(t.agents.find(a => a.id === 'agy')!.label).toBe('Antigravity');
         expect(t.agents.find(a => a.id === 'opencode')!.label).toBe('OpenCode');
         expect(t.agents.find(a => a.id === 'grok')!.label).toBe('Grok Build');
@@ -637,7 +637,7 @@ describe('LeadService', () => {
         expect(t.cwd).toBe('/code/app');
         expect(t.defaultAgent).toBe('claude');
 
-        for (const ag of ['omp', 'amp', 'opencode', 'devin', 'grok'] as const) {
+        for (const ag of ['omp', 'amp', 'opencode', 'devin', 'hermes', 'grok'] as const) {
             const spawned = await svc.spawn({ lead: 'alma:lead1', agent: ag, title: `Task ${ag}`, brief: 'do it' });
             expect(spawned.agent).toBe(ag);
             const handed = await svc.handoff({ from: 'alma:lead1', to: { agent: ag }, note: 'go' });

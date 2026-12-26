@@ -17,15 +17,16 @@ package app
 //     message (or creates a thread if the main thread has no messages yet),
 //     transfers the pending quote chips / model / effort / fast choices, and
 //     shows only the side chat's own turns (messages after Base) in the dock;
+//   - Several stay open at once, as tabs (ux34_side_tabs.go);
+//   - A coding agent's session has them too (ux34_side_agent.go);
 //   - "Bring back" hands the side chat's Q&A back to the main thread's
-//     composer as a snippet reference; "+" starts a fresh blank side chat;
+//     composer as a snippet reference;
 //   - `/side`, `/btw`, Command Palette, and ⌘⌥S all open/toggle this dock tab;
 //   - A side chat does not start another.
 
 import (
 	"context"
 	"encoding/json"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +35,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -52,14 +54,29 @@ type ux34Side struct {
 	// Run lets this side chat run commands and change files; off, a side
 	// question only reads (Discord: xiaoyumuxi).
 	Run bool `json:"run,omitempty"`
+	// Title is its first question, what its tab says (ux34TabName).
+	Title string `json:"title,omitempty"`
+	// Shown is its place among the open tabs, from 1; 0 is a closed one.
+	Shown int `json:"shown,omitempty"`
+	// At is when it was last looked at, in ms.
+	At int64 `json:"at,omitempty"`
+	// Agent is the coding agent's session it is about, nil for a thread's.
+	Agent *ux34Agent `json:"agent,omitempty"`
 }
 
 // ux34DockState hangs off artState so every App instance (and test) has
 // isolated dock side-chat state.
 type ux34DockState struct {
-	// active maps a main thread ID to the live side-chat thread ID currently
-	// displayed in its right-dock Side chat tab ("" = fresh blank session).
+	// tabs is a main thread's open side chats in order, thread IDs and
+	// draft keys; active is the one on screen (ux34_side_tabs.go).
+	tabs   map[string][]string
 	active map[string]string
+	// reveal is a tab to scroll into the strip's view.
+	reveal      string
+	historyOpen bool
+	historyPres presence
+	// removed keeps the records of deleted side chats for Undo.
+	removed map[string]*ux34Side
 	// models holds an explicit model override chosen in a blank side chat
 	// before the backend thread exists, keyed by draft key.
 	models map[string]string
@@ -76,16 +93,26 @@ type ux34DockState struct {
 	building bool
 	// citeExpanded toggles the inline expanded quote cards for a composer key.
 	citeExpanded map[string]bool
+
+	// ux34_side_agent.go: the sessions seen, by parent key and by pane; each
+	// side chat's sends in line and the session as last read, by parent; and
+	// a side chat waiting for its session's page.
+	agents    map[string]*ux34Agent
+	last      map[string]*ux34Agent
+	line      map[string]*ux34Ticket
+	read      map[string]string
+	opening   string
+	openingAt time.Time
 }
 
 const ux34Key = "alma:side-chats"
 
 var (
 	ux34Sides  map[string]*ux34Side
-	ux34Prompt = map[string]string{}                                  // a /side question waiting for its thread to load
-	ux34Quote  = map[string]string{}                                  // legacy pending quote text (kept for tests/cleanup)
-	ux34Busy   = map[string]bool{}                                    // a main thread creating a side chat, or a side chat being brought back
-	ux34SideRE = regexp.MustCompile(`(?i)^\s*/(?:side|btw)(?:\s+|$)`) // /btw as in Claude Code (Discord: xiaoyumuxi)
+	ux34Prompt = map[string]string{}                          // a /side question waiting for its thread to load
+	ux34Quote  = map[string]string{}                          // legacy pending quote text (kept for tests/cleanup)
+	ux34Busy   = map[string]bool{}                            // a draft key whose side chat is being made, or a side chat being brought back
+	ux34SideRE = lazyre.New(`(?i)^\s*/(?:side|btw)(?:\s+|$)`) // /btw as in Claude Code (Discord: xiaoyumuxi)
 )
 
 var (
@@ -98,7 +125,7 @@ var ux34NavHook func(*App, string) bool
 
 func init() {
 	ux34NavHook = (*App).ux34OpenSide
-	palHooks["action:side-chat"] = func(a *App) { a.ux34Open(a.current, "") }
+	palHooks["action:side-chat"] = func(a *App) { a.ux34Open(a.ux34Parent(), "") }
 	paletteActions = append(paletteActions,
 		paletteActionItem{id: "action:side-chat", labelKey: "settings.keybindings.sideChat.label", label: "Side Chat",
 			keywords: []string{"side", "chat", "aside", "question", "branch", "fork", "btw"}, icon: piMessagesSquare, needsThread: true})
@@ -127,7 +154,7 @@ func ux34DraftParent(key string) (string, bool) {
 	if !strings.HasPrefix(key, ux34DraftPrefix) {
 		return "", false
 	}
-	p := strings.TrimPrefix(key, ux34DraftPrefix)
+	p, _, _ := strings.Cut(strings.TrimPrefix(key, ux34DraftPrefix), ux34DraftSep)
 	return p, p != ""
 }
 
@@ -156,10 +183,13 @@ func ux34QuoteText(sel string) string {
 }
 
 // ux34DockFrame keeps the Side chat dock tab visibility aligned with the
-// current thread: hidden in Herdr, Quick Chat, or inside a side chat itself.
+// current thread: hidden in Quick Chat, inside a side chat itself, and in a
+// herdr chat without a session.
 func (a *App) ux34DockFrame() {
+	a.ux34OpeningFrame()
 	s := a.artS()
-	hidden := s.hd || a.qwQuickChat() || ux34Of(a.artThread()) != nil
+	parent := a.ux34Parent()
+	hidden := a.qwQuickChat() || ux34Of(parent) != nil || s.hd && parent == ""
 	s.sideChatHidden = hidden
 	s.featHidden = a.featHidden() // features_shown.go
 	if hidden && s.tab == artTabSideChat {
@@ -170,8 +200,7 @@ func (a *App) ux34DockFrame() {
 // ux34DockBuilding reports whether the right-dock Side chat tab is currently
 // building its embedded chat list / composer.
 func (a *App) ux34DockBuilding() bool {
-	s := a.artSFor(false)
-	return s != nil && s.side.building
+	return a.ux34S().building
 }
 
 func (a *App) ux34DockList(ts *threadState) *ui.ListState {
@@ -226,38 +255,11 @@ func (a *App) ux34SetDraftModel(key, model string) {
 	s.side.models[key] = model
 }
 
-// ux34ActiveSide returns parentID's currently active dock side-chat thread ID,
-// or "" if the dock side chat for parentID is in its fresh blank state.
-func (a *App) ux34ActiveSide(parentID string) string {
-	if parentID == "" {
-		return ""
-	}
-	s := a.artSFor(false)
-	id := s.side.active[parentID]
-	if id == "" {
-		return ""
-	}
-	if ux34Of(id) == nil {
-		delete(s.side.active, parentID)
-		return ""
-	}
-	return id
-}
-
-// ux34ActiveKey returns the composer key for parentID's dock side chat: the
-// live side-chat thread ID once created, or parentID's blank draft key.
-func (a *App) ux34ActiveKey(parentID string) string {
-	if id := a.ux34ActiveSide(parentID); id != "" {
-		return id
-	}
-	return ux34DraftKey(parentID)
-}
-
 // ux34IsOpenSide reports whether id is the side chat currently open in the
 // right-dock Side chat tab beside the active thread, without allocating
 // artState if the dock has never been opened.
 func (a *App) ux34IsOpenSide(id string) bool {
-	if id == "" || a.current == "" || a.artHdMode() || a.cv.page != "" {
+	if id == "" || a.current == "" || ux34Of(id) == nil || a.artHdMode() || a.cv.page != "" {
 		return false
 	}
 	artStatesMu.Lock()
@@ -266,29 +268,16 @@ func (a *App) ux34IsOpenSide(id string) bool {
 	if s == nil || !s.open || s.sideChatHidden || s.tab != artTabSideChat {
 		return false
 	}
-	return s.side.active[a.current] == id && ux34Of(id) != nil
+	return a.ux34ActiveSide(a.current) == id
 }
 
-func (a *App) ux34SetActiveSide(parentID, sideID string) {
-	s := a.artSFor(false)
-	if s.side.active == nil {
-		s.side.active = map[string]string{}
-	}
-	if sideID == "" {
-		delete(s.side.active, parentID)
-		return
-	}
-	s.side.active[parentID] = sideID
-}
-
-// ux34NewBlank resets parentID's dock side chat to a fresh blank session.
-// Any prior side chat with messages stays saved under parentID in the sidebar.
+// ux34NewBlank opens a fresh blank side chat beside parentID's others.
 func (a *App) ux34NewBlank(parentID string) {
 	if parentID == "" {
 		return
 	}
 	a.ux34SetActiveSide(parentID, "")
-	k := ux34DraftKey(parentID)
+	k := a.ux34ActiveKey(parentID)
 	a.cmp.refFocus = &k
 	a.n3aS().focus[k] = true
 	if a.win != nil {
@@ -325,6 +314,9 @@ func (a *App) ux34OpenSide(sideID string) bool {
 	if side == nil || side.Parent == "" || side.Parent == sideID {
 		return false
 	}
+	if side.Agent != nil {
+		return a.ux34OpenAgentSide(sideID, side)
+	}
 	if a.threadByID(side.Parent) == nil {
 		return false
 	}
@@ -344,17 +336,46 @@ func (a *App) ux34OpenSide(sideID string) bool {
 	return true
 }
 
-// ux34OnRemoveThread clears dock side-chat bindings when a side chat is removed.
+// ux34OnRemoveThread drops a removed side chat, its tab with it. The record
+// is kept for the delete's Undo (ux34Undelete).
 func (a *App) ux34OnRemoveThread(id string) {
-	if id == "" {
+	side := ux34Of(id)
+	if side == nil {
 		return
 	}
-	if side := ux34Of(id); side != nil {
-		if a.ux34ActiveSide(side.Parent) == id {
-			a.ux34SetActiveSide(side.Parent, "")
+	a.ux34CloseTab(side.Parent, id)
+	delete(ux34Load(), id)
+	ux34Save()
+	st := a.ux34S()
+	if st.removed == nil {
+		st.removed = map[string]*ux34Side{}
+	}
+	st.removed[id] = side
+	delete(st.panes, id)
+	delete(st.lists, id)
+}
+
+// ux34Undelete makes a thread brought back by Undo a side chat again: without
+// its record it was a copy of the main conversation.
+func (a *App) ux34Undelete(id string) {
+	st := a.ux34S()
+	side := st.removed[id]
+	if side == nil || ux34Of(id) != nil {
+		return
+	}
+	delete(st.removed, id)
+	ux34Load()[id] = side
+	ux34Save()
+}
+
+// ux34Delete deletes a side chat from the list of closed ones.
+func (a *App) ux34Delete(id string) {
+	name := a.ux34TabName(id)
+	a.deleteThread(id)
+	if n := len(a.ux7.groups); n > 0 {
+		if g := a.ux7.groups[n-1]; len(g.ids) == 1 && g.ids[0] == id {
+			g.toast.desc = name
 		}
-		delete(ux34Load(), id)
-		ux34Save()
 	}
 }
 
@@ -368,16 +389,16 @@ func (a *App) ux34Toggle(parentID string) {
 		a.showToast(i18n.T("chat.sideChat.noNesting", "Side chats cannot start side chats."))
 		return
 	}
-	s := a.artSFor(false)
-	if !a.artHdMode() && s.open && s.tab == artTabSideChat {
+	s := a.artS()
+	if s.open && s.tab == artTabSideChat {
 		a.artSetOpen(false)
 		return
 	}
 	a.ux34Open(parentID, "")
 }
 
-// ux34Open opens parentID's Side chat tab in the right dock (blank by default),
-// asking prompt immediately when non-empty.
+// ux34Open opens parentID's Side chat tab in the right dock, on the side chat
+// last looked at; prompt, when there is one, is asked at once in a new one.
 func (a *App) ux34Open(parentID, prompt string) {
 	if parentID == "" {
 		return
@@ -386,24 +407,20 @@ func (a *App) ux34Open(parentID, prompt string) {
 		a.showToast(i18n.T("chat.sideChat.noNesting", "Side chats cannot start side chats."))
 		return
 	}
-	s := a.artSFor(false)
-	s.keepTab = true
+	s := a.artS()
+	s.keepTab = !s.hd // artHdBind keeps it by itself
 	a.artOpen(artTabSideChat)
 	key := a.ux34ActiveKey(parentID)
-	a.ux34Ask(key, "")
 	prompt = strings.TrimSpace(prompt)
-	if prompt == "" {
-		return
+	if prompt != "" && (!ux34IsDraftKey(key) || ux34Busy[key] || strings.TrimSpace(a.draft[key]) != "") {
+		// A question is a side chat of its own; what is open stays as it is.
+		a.ux34SetActiveSide(parentID, "")
+		key = a.ux34ActiveKey(parentID)
 	}
-	if ux34IsDraftKey(key) {
+	a.ux34Ask(key, "")
+	if prompt != "" {
 		a.ux34SubmitBlank(parentID, key, prompt)
-		return
 	}
-	if ts := a.states[key]; ts != nil && ts.data != nil && !a.generating[key] {
-		a.cmpSubmit(key, prompt)
-		return
-	}
-	ux34Prompt[key] = prompt
 }
 
 // ux34AskSelection opens parentID's dock Side chat tab and attaches sel as a
@@ -432,8 +449,8 @@ func (a *App) ux34AskSelectionCite(ts *threadState, parentID, msgID, sel string,
 	if rt == nil {
 		return
 	}
-	s := a.artSFor(false)
-	s.keepTab = true
+	s := a.artS()
+	s.keepTab = !s.hd // artHdBind keeps it by itself
 	a.artOpen(artTabSideChat)
 	targetKey := a.ux34ActiveKey(parentID)
 	a.n3aAddCite(targetKey, rt)
@@ -513,7 +530,7 @@ func (a *App) ux34Pane(ts *threadState) {
 // thread if parentID has no messages yet), migrates draft choices and pending
 // quote chips onto the new thread, and sends the turn.
 func (a *App) ux34SubmitBlank(parentID, draftKey, text string) bool {
-	if parentID == "" || ux34Busy[parentID] {
+	if parentID == "" || ux34Busy[draftKey] {
 		return false
 	}
 	a.cmpInit()
@@ -541,6 +558,7 @@ func (a *App) ux34SubmitBlank(parentID, draftKey, text string) bool {
 	if (strings.TrimSpace(text) == "" && len(atts) == 0) || model == "" {
 		return false
 	}
+	question := ux34NameOf(text) // before a reference turns into its link
 	text = a.cmpRefMaterialize(draftKey, text)
 	a.cmpRefSent(draftKey)
 	atts = a.cmpTakeReadyAtts(draftKey, true)
@@ -555,10 +573,12 @@ func (a *App) ux34SubmitBlank(parentID, draftKey, text string) bool {
 	}
 	a.draft[draftKey] = ""
 
-	// Inherit effort/fast/tools/skills/mcp chosen on the draft key or from parentID.
+	// Inherit effort/fast/tools/skills/mcp chosen on the draft key or from
+	// what it is beside.
+	base, _ := ux34DraftBase(draftKey)
 	effort, hasEffort := a.cmp.effort[draftKey]
 	if !hasEffort {
-		if pe, ok := a.cmp.effort[parentID]; ok {
+		if pe, ok := a.cmp.effort[base]; ok {
 			effort, hasEffort = pe, true
 		}
 	}
@@ -566,7 +586,7 @@ func (a *App) ux34SubmitBlank(parentID, draftKey, text string) bool {
 	if f := a.cmp.fast[draftKey]; f != nil {
 		v := *f
 		fastVal = &v
-	} else if f := a.cmp.fast[parentID]; f != nil {
+	} else if f := a.cmp.fast[base]; f != nil {
 		v := *f
 		fastVal = &v
 	}
@@ -599,12 +619,20 @@ func (a *App) ux34SubmitBlank(parentID, draftKey, text string) bool {
 	if parentThread != nil {
 		title = strings.TrimSpace(parentThread.Title)
 	}
-	name := i18n.T("chat.sideChat.title", "Side chat · {{title}}", "title", title)
-	if title == "" {
+	ref := a.ux34Ref(parentID) // a coding agent's session, ux34_side_agent.go
+	if ref != nil {
+		title = strings.TrimSpace(ref.Title)
+	}
+	name := question
+	switch {
+	case name != "":
+	case title != "":
+		name = i18n.T("chat.sideChat.title", "Side chat · {{title}}", "title", title)
+	default:
 		name = i18n.T("chat.sideChat.label", "Side chat")
 	}
 
-	ux34Busy[parentID] = true
+	ux34Busy[draftKey] = true
 	cl := a.client
 	var wsID string
 	if parentThread != nil && parentThread.WorkspaceID != nil {
@@ -620,8 +648,18 @@ func (a *App) ux34SubmitBlank(parentID, draftKey, text string) bool {
 			tw, err = cl.BranchThreadTitled(ctx, parentID, lastMsgID, name)
 		} else {
 			body := map[string]any{"title": name, "model": model}
+			if ref != nil {
+				body["sideChat"] = ref
+				if !ref.Away && ref.Cwd != "" {
+					if ws, werr := cl.ArtWorkspaceForPath(ctx, ref.Cwd); werr == nil && ws != nil {
+						wsID = ws.ID // the session's folder, for Read and its like
+					}
+				}
+			}
 			if wsID != "" {
 				body["workspaceId"] = wsID
+			} else if ref != nil {
+				body["noProject"] = true
 			}
 			t, cerr := cl.CreateThread(ctx, body)
 			err = cerr
@@ -651,7 +689,7 @@ func (a *App) ux34SubmitBlank(parentID, draftKey, text string) bool {
 			}
 		}
 		a.update(func() {
-			delete(ux34Busy, parentID)
+			delete(ux34Busy, draftKey)
 			if err != nil || tw == nil {
 				if err != nil {
 					a.pushToast(toastError, i18n.T("chat.sideChat.failed", "Couldn't open the side chat"), err.Error())
@@ -684,19 +722,11 @@ func (a *App) ux34SubmitBlank(parentID, draftKey, text string) bool {
 			if mcpCopy != nil {
 				a.cmp.mcp[tw.ID] = mcpCopy
 			}
-			delete(a.cmp.effort, draftKey)
-			delete(a.cmp.fast, draftKey)
-			if s.side.models != nil {
-				delete(s.side.models, draftKey)
-			}
-
 			ts := a.state(tw.ID)
 			ts.data = tw
 			a.mergeThreadMeta(tw.Thread)
-			ux34Load()[tw.ID] = &ux34Side{Parent: parentID, Base: len(tw.Messages), Run: s.side.run[draftKey]}
-			delete(s.side.run, draftKey)
-			ux34Save()
-			a.ux34SetActiveSide(parentID, tw.ID)
+			ux34Load()[tw.ID] = &ux34Side{Parent: parentID, Base: len(tw.Messages), Run: s.side.run[draftKey], Title: question, At: nowMs(), Agent: ref}
+			a.ux34TabBecame(parentID, draftKey, tw.ID)
 			cmpHistory.Rename(draftKey, tw.ID)
 			if pendingReply != nil {
 				a.n3aS().pending[tw.ID] = pendingReply
@@ -704,8 +734,20 @@ func (a *App) ux34SubmitBlank(parentID, draftKey, text string) bool {
 			}
 			a.fetchThreads()
 			a.cmpSend(tw.ID, "generate_response", text, atts, nil)
-			k := tw.ID
-			a.cmp.refFocus = &k
+			// What was typed, attached or quoted meanwhile is for the next turn.
+			if t := a.draft[draftKey]; strings.TrimSpace(t) != "" {
+				a.draft[tw.ID] = t
+			}
+			if at := a.cmp.atts[draftKey]; len(at) > 0 {
+				a.cmp.atts[tw.ID] = at
+			}
+			if rt := a.n3aS().pending[draftKey]; rt != nil {
+				a.n3aS().pending[tw.ID] = rt
+			}
+			a.ux34DropDraft(draftKey)
+			if k := tw.ID; a.ux34ActiveSide(parentID) == k {
+				a.cmp.refFocus = &k
+			}
 		})
 	}()
 	return true
@@ -751,10 +793,14 @@ func (a *App) ux34Added(sideID string) []api.Message {
 }
 
 // ux34BringBack puts the side chat into its main thread's composer as a
-// snippet reference and closes the side pane / resets the dock side chat.
+// snippet reference and closes its pane or tab.
 func (a *App) ux34BringBack(sideID string) {
 	s := ux34Of(sideID)
 	if s == nil || ux34Busy[sideID] || a.client == nil {
+		return
+	}
+	if s.Agent != nil {
+		a.ux34BringBackAgent(sideID, s)
 		return
 	}
 	text, q, lastID := ux34Transcript(a.ux34Added(sideID))
@@ -773,13 +819,7 @@ func (a *App) ux34BringBack(sideID string) {
 				a.showError(msgErrText(err))
 				return
 			}
-			a.cvSplitClose(sideID)
-			if a.ux34ActiveSide(parent) == sideID {
-				a.ux34SetActiveSide(parent, "")
-				if ds := a.artSFor(false); ds.open && ds.tab == artTabSideChat {
-					a.artSetOpen(false)
-				}
-			}
+			a.ux34Brought(parent, sideID)
 			a.msgInsertRef(parent, label, snip.URI)
 			a.showSuccess(i18n.T("chat.sideChat.broughtBack", "Side chat brought back"),
 				i18n.T("chat.sideChat.broughtBackDesc", "The main thread gets it with your next message there."))
@@ -797,21 +837,20 @@ func (a *App) ux34Close(sideID string) {
 	if ts := a.states[sideID]; ts == nil || ts.data == nil {
 		return // never loaded: nothing says it is empty
 	}
-	delete(ux34Load(), sideID)
-	ux34Save()
 	a.removeThread(sideID)
+	delete(a.ux34S().removed, sideID)
 	if cl := a.client; cl != nil {
 		ctx := a.ctxOrBg()
 		go func() { _ = cl.DeleteThread(ctx, sideID) }()
 	}
 }
 
-// ux34Header draws Bring back in a side chat pane's title row.
+// ux34Header draws Bring back in a side chat's pane or dock tab.
 func (a *App) ux34Header(c *ui.Context, p *theme.Palette, sideID string) {
-	if ux34Of(sideID) == nil {
+	if len(a.ux34Added(sideID)) == 0 || !a.ux34CanBringBack(sideID) {
 		return
 	}
-	ready := len(a.ux34Added(sideID)) > 0 && !a.generating[sideID] && !ux34Busy[sideID]
+	ready := !a.generating[sideID] && !ux34Busy[sideID]
 	label := i18n.T("chat.sideChat.bringBack", "Bring back")
 	b := ui.ButtonBase(c.Key("ux34-bring-back")).Shrink(0).Padding(1.6, 6.5).Radius(radiusMd).Label(label)
 	fg := p.MutedForeground
@@ -831,14 +870,15 @@ func (a *App) ux34Header(c *ui.Context, p *theme.Palette, sideID string) {
 
 // ---- right-dock Side chat tab ----
 
-func (a *App) ux34DockPane(s *artState, key string) *cvSplitPane {
-	if s.side.panes == nil {
-		s.side.panes = map[string]*cvSplitPane{}
+func (a *App) ux34DockPane(key string) *cvSplitPane {
+	st := a.ux34S()
+	if st.panes == nil {
+		st.panes = map[string]*cvSplitPane{}
 	}
-	pc := s.side.panes[key]
+	pc := st.panes[key]
 	if pc == nil {
 		pc = &cvSplitPane{}
-		s.side.panes[key] = pc
+		st.panes[key] = pc
 	}
 	return pc
 }
@@ -848,10 +888,10 @@ func (a *App) ux34DockPane(s *artState, key string) *cvSplitPane {
 // question, with a compact composer pinned to the bottom.
 func (a *App) ux34DockTab(c *ui.Context, p *theme.Palette, s *artState) {
 	cp := canvasPalette(p)
-	parentID := a.artThread()
+	parentID := a.ux34Parent()
 	if parentID == "" {
 		ui.Column(c.Key("ux34-dock-empty-root")).Grow(1).FillWidth().Background(cp.Background).Children(func() {
-			a.ux34EmptyState(c, cp)
+			a.ux34EmptyState(c, cp, "")
 		})
 		return
 	}
@@ -864,15 +904,15 @@ func (a *App) ux34DockTab(c *ui.Context, p *theme.Palette, s *artState) {
 		return
 	}
 
+	activeKey := a.ux34ActiveKey(parentID)
+	a.ux34Strip(c, cp, parentID, a.ux34Tabs(parentID), activeKey)
+	activeKey = a.ux34ActiveKey(parentID) // the strip may have moved it
 	sideID := a.ux34ActiveSide(parentID)
-	activeKey := ux34DraftKey(parentID)
-	if sideID != "" {
-		activeKey = sideID
-	}
-	pc := a.ux34DockPane(s, activeKey)
+	pc := a.ux34DockPane(activeKey)
 
 	var ts *threadState
 	if sideID != "" {
+		a.rsRead(sideID) // it is on screen
 		if pc.ts == nil || a.states[sideID] != pc.ts {
 			ts = a.state(sideID)
 			if ts.data == nil {
@@ -886,23 +926,26 @@ func (a *App) ux34DockTab(c *ui.Context, p *theme.Palette, s *artState) {
 	}
 
 	ui.Column(c.Key("ux34-dock-body")).Grow(1).FillWidth().MinHeight(0).MinWidth(0).Background(cp.Background).Children(func() {
-		if sideID != "" {
-			a.ux34DockSubHeader(c, cp, parentID, sideID)
-		}
 		routed := a.current
 		a.cvSplitSwap(pc, activeKey)
 		prevRouted := a.routed
 		a.routed = routed
-		s.side.building = true
+		st := a.ux34S()
+		st.building = true
+		if s.hd {
+			// The page is the herdr chat's still: what is opened from in here
+			// goes to its dock (artHdMode).
+			a.sideHd = s.threadID
+		}
 
 		if sideID == "" {
-			a.ux34EmptyState(c, cp)
+			a.ux34EmptyState(c, cp, parentID)
 		} else {
 			a.ux34Pane(ts)
 			if a.chatShowsLoadState(ts) {
 				a.chatLoading(c, cp, ts)
 			} else if len(a.ux34Added(sideID)) == 0 && !a.generating[sideID] {
-				a.ux34EmptyState(c, cp)
+				a.ux34EmptyState(c, cp, parentID)
 			} else {
 				a.chat(c, cp, ts)
 			}
@@ -913,11 +956,12 @@ func (a *App) ux34DockTab(c *ui.Context, p *theme.Palette, s *artState) {
 				a.a1GenErrorBanner(c, cp, ts)
 				a.cvIndAbove(c, cp, ts)
 			}
-			a.ux34RunRow(c, cp, s, activeKey)
+			a.ux34RunRow(c, cp, activeKey)
 			a.composer(c, cp, false)
 		})
 
-		s.side.building = false
+		st.building = false
+		a.sideHd = ""
 		a.routed = prevRouted
 		moved := a.current
 		a.cvSplitSwap(pc, routed)
@@ -927,35 +971,19 @@ func (a *App) ux34DockTab(c *ui.Context, p *theme.Palette, s *artState) {
 	})
 }
 
-// ux34DockSubHeader is the slim action bar shown once a side chat has started:
-// Bring back into the main thread, or start a fresh blank side chat (+).
-func (a *App) ux34DockSubHeader(c *ui.Context, p *theme.Palette, parentID, sideID string) {
-	ui.Row(c.Key("ux34-dock-subhdr")).FillWidth().Height(32).Shrink(0).AlignItems(ui.Center).
-		Padding(0, 8, 0, 12).Gap(6).BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.6)).Children(func() {
-		ui.Icon(c, piMessagesSquare).Size(12, 12).Shrink(0).TextColor(p.MutedForeground)
-		title := i18n.T("chat.sideChat.label", "Side chat")
-		if t := a.threadByID(sideID); t != nil && strings.TrimSpace(t.Title) != "" {
-			title = strings.TrimSpace(t.Title)
-		}
-		ui.Text(c, title).FontSize(textXs).LineHeight(lhXs).FontWeight(500).
-			TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
-		a.ux34Header(c, p, sideID)
-		newLabel := i18n.T("chat.sideChat.newChat", "New side chat")
-		btn := ghostIcon{w: 22, h: 22, radius: radiusMd, icon: 12, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: rowHover(p)}
-		if btn.build(c.Key("ux34-dock-new"), p, piSidePlus, newLabel).Clicked() {
-			a.ux34NewBlank(parentID)
-		}
-	})
-}
-
 // ux34EmptyState is Codex's quiet centered blank state: icon, title, subtitle.
-func (a *App) ux34EmptyState(c *ui.Context, p *theme.Palette) {
-	ui.Column(c.Key("ux34-empty")).Grow(1).FillWidth().MinHeight(0).
-		AlignItems(ui.Center).Justify(ui.Center).Padding(24).Gap(6).Children(func() {
+func (a *App) ux34EmptyState(c *ui.Context, p *theme.Palette, parentID string) {
+	sub := i18n.T("chat.sideChat.emptySubtitle", "Ask follow-up questions here without interrupting the main chat")
+	if ref := a.ux34Ref(parentID); ref != nil && ref.Agent != "" {
+		sub = i18n.T("chat.sideChat.emptySubtitleAgent", "Ask about this session without interrupting {{agent}}", "agent", ref.Agent)
+	}
+	empty := ui.Column(c.Key("ux34-empty")).Grow(1).FillWidth().MinHeight(0)
+	a.cmpNoteFree(empty) // composer_expand.go
+	empty.AlignItems(ui.Center).Justify(ui.Center).Padding(24).Gap(6).Children(func() {
 		ui.Icon(c, piMessageCirclePlus).Size(24, 24).TextColor(p.MutedForeground.Alpha(0.8)).Margin(0, 0, 4, 0)
 		ui.Text(c, i18n.T("chat.sideChat.label", "Side chat")).
 			FontSize(14).LineHeight(1.35).FontWeight(600).TextColor(p.Foreground).TextAlign(ui.Center)
-		ui.Text(c, i18n.T("chat.sideChat.emptySubtitle", "Ask follow-up questions here without interrupting the main chat")).
+		ui.Text(c, sub).
 			FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).TextAlign(ui.Center).MaxWidth(260)
 	})
 }
@@ -1091,6 +1119,9 @@ func (a *App) ux34CiteBar(c *ui.Context, p *theme.Palette, key string, rt *n3aRe
 // ux34CanRun says whether the side chat at key (a side thread or a blank
 // one's draft key) may run commands and change files.
 func (a *App) ux34CanRun(key string) bool {
+	if ux34Away(a.ux34RefOf(key)) {
+		return false
+	}
 	if sd := ux34Of(key); sd != nil {
 		return sd.Run
 	}
@@ -1121,10 +1152,20 @@ func (a *App) ux34SetCanRun(key string, on bool) {
 // ux34RunRow is the one switch above the side chat's composer: off (the
 // default), a side question only reads; on, it may run commands and edit
 // files beside the main chat without touching it (Discord: xiaoyumuxi).
-func (a *App) ux34RunRow(c *ui.Context, p *theme.Palette, s *artState, key string) {
+// Bring back is at its other end once there is something to bring.
+func (a *App) ux34RunRow(c *ui.Context, p *theme.Palette, key string) {
+	away := ux34Away(a.ux34RefOf(key)) // nothing to run there
+	if away && (len(a.ux34Added(key)) == 0 || !a.ux34CanBringBack(key)) {
+		return
+	}
 	on := a.ux34CanRun(key)
 	label := i18n.T("chat.sideChat.canRun", "Can run commands")
 	ui.Row(c.Key("ux34-run-row")).FillWidth().Height(28).AlignItems(ui.Center).Justify(ui.End).Gap(8).Padding(0, 2).Children(func() {
+		a.ux34Header(c, p, key)
+		ui.Box(c.Key("ux34-run-gap")).Grow(1)
+		if away {
+			return
+		}
 		// The words flip it too, as a label does its checkbox.
 		l := ui.ButtonBase(c.Key("ux34-run-label")).Shrink(1).MinWidth(0)
 		fg := p.MutedForeground

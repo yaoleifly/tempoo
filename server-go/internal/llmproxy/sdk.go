@@ -12,12 +12,12 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 )
 
@@ -111,7 +111,7 @@ func headerGet(h http.Header, k string) (string, bool) {
 	return strings.Join(vs, ", "), true
 }
 
-var floatPrefix = regexp.MustCompile(`^[+-]?(Infinity|(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?)`)
+var floatPrefix = lazyre.New(`^[+-]?(Infinity|(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?)`)
 
 // parseFloat is JS parseFloat.
 func parseFloat(s string) float64 {

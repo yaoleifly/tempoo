@@ -39,12 +39,12 @@ import (
 	"log"
 	"math"
 	"net/http"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/router"
 )
@@ -67,7 +67,7 @@ var errDefer = httpx.ErrDefer
 
 // loneSurrogate matches a \uD800-\uDFFF escape: JSON.parse keeps a lone
 // surrogate Go's decoder replaces.
-var loneSurrogate = regexp.MustCompile(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
+var loneSurrogate = lazyre.New(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
 
 // count is one section's tally, keys in Node's order.
 type count struct {

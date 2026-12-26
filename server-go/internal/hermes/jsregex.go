@@ -14,6 +14,7 @@ import (
 	"unsafe"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // polJsWSClassInner is JS's \s (WhiteSpace + LineTerminator) as RE2 class body.
@@ -30,7 +31,7 @@ const polJsWSClassInner = `\t\n\x0B\f\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\
 //
 // RE2 picks the same leftmost-first match a backtracking engine does, so
 // test / exec / match(/g) results agree for these patterns.
-func polJsRegexp(src string, ignoreCase bool) *regexp.Regexp {
+func polJsRegexp(src string, ignoreCase bool) *lazyre.Regexp {
 	var b strings.Builder
 	inClass := false
 	for i := 0; i < len(src); i++ {
@@ -76,7 +77,7 @@ func polJsRegexp(src string, ignoreCase bool) *regexp.Regexp {
 			b.WriteByte(c)
 		}
 	}
-	return regexp.MustCompile(b.String())
+	return lazyre.New(b.String())
 }
 
 // polJsEscapeRegExpCI is `escapeRegExp(value)` placed in a /i JS regex, written

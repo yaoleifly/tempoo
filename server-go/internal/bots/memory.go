@@ -5,12 +5,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -64,7 +64,7 @@ const (
 	maxHitText     = 400
 )
 
-var noteDateRE = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+var noteDateRE = lazyre.New(`^\d{4}-\d{2}-\d{2}$`)
 
 // MemoryDir is the folder a bot keeps its file memory in: the config folder
 // for the default bot, the bot's own folder (next to its SOUL.md) for the

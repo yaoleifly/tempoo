@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 )
 
@@ -36,25 +36,25 @@ const EnvNodeInput = "ALMA_NODE_DC_INPUT"
 const jsSpace = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
 
 var (
-	fmRe        = regexp.MustCompile(`^---\n((?s:.)*?)\n---`)
-	fmNameRe    = regexp.MustCompile("name:[" + jsSpace + "]*([^\n\r  ]+)")
-	fmDiscordRe = regexp.MustCompile(`discord_id:[` + jsSpace + `]*"?(\d+)"?`)
-	fmQuoteRe   = regexp.MustCompile(`^["']|["']$`)
-	fromRe      = regexp.MustCompile(`\[From:[` + jsSpace + `]*([^(@\]]+)`)
-	fromAnyRe   = regexp.MustCompile(`\[From: ([^\]]+)]`)
-	unsafeName  = regexp.MustCompile(`[/\\:*?"<>|]`)
+	fmRe        = lazyre.New(`^---\n((?s:.)*?)\n---`)
+	fmNameRe    = lazyre.New("name:[" + jsSpace + "]*([^\n\r  ]+)")
+	fmDiscordRe = lazyre.New(`discord_id:[` + jsSpace + `]*"?(\d+)"?`)
+	fmQuoteRe   = lazyre.New(`^["']|["']$`)
+	fromRe      = lazyre.New(`\[From:[` + jsSpace + `]*([^(@\]]+)`)
+	fromAnyRe   = lazyre.New(`\[From: ([^\]]+)]`)
+	unsafeName  = lazyre.New(`[/\\:*?"<>|]`)
 
-	urlRe      = regexp.MustCompile(`(?i)https?://[^` + jsSpace + `<>)"']+`)
-	mediaURLRe = regexp.MustCompile(`(?i)\.(jpg|jpeg|png|gif|webp|mp4|mov|avi|pdf)$`)
-	socialRe   = regexp.MustCompile(`(?i)twitter\.com|x\.com|instagram\.com|facebook\.com`)
-	titleRe    = regexp.MustCompile(`(?i)<title[^>]*>([^<]+)</title>`)
-	bodyRe     = regexp.MustCompile(`(?is)<body[^>]*>(.*?)</body>`)
-	scriptRe   = regexp.MustCompile(`(?is)<script[^>]*>.*?</script>`)
-	styleRe    = regexp.MustCompile(`(?is)<style[^>]*>.*?</style>`)
-	tagRe      = regexp.MustCompile(`<[^>]+>`)
-	entityRe   = regexp.MustCompile(`(?i)&[a-z]+;`)
-	spacesRe   = regexp.MustCompile(`[` + jsSpace + `]+`)
-	xmlJSONRe  = regexp.MustCompile(`\+(json|xml)$`)
+	urlRe      = lazyre.New(`(?i)https?://[^` + jsSpace + `<>)"']+`)
+	mediaURLRe = lazyre.New(`(?i)\.(jpg|jpeg|png|gif|webp|mp4|mov|avi|pdf)$`)
+	socialRe   = lazyre.New(`(?i)twitter\.com|x\.com|instagram\.com|facebook\.com`)
+	titleRe    = lazyre.New(`(?i)<title[^>]*>([^<]+)</title>`)
+	bodyRe     = lazyre.New(`(?is)<body[^>]*>(.*?)</body>`)
+	scriptRe   = lazyre.New(`(?is)<script[^>]*>.*?</script>`)
+	styleRe    = lazyre.New(`(?is)<style[^>]*>.*?</style>`)
+	tagRe      = lazyre.New(`<[^>]+>`)
+	entityRe   = lazyre.New(`(?i)&[a-z]+;`)
+	spacesRe   = lazyre.New(`[` + jsSpace + `]+`)
+	xmlJSONRe  = lazyre.New(`\+(json|xml)$`)
 )
 
 // ownerInfo is DiscordBridge.getOwnerInfo: USER.md's front matter.

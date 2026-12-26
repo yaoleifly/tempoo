@@ -9,7 +9,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -24,10 +23,11 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-var hdcPastedRe = regexp.MustCompile(`</?pasted_content[^>]*>`)
+var hdcPastedRe = lazyre.New(`</?pasted_content[^>]*>`)
 
 // hdcDisplayQueued is displayQueued: text sent with <pasted_content> around
 // it, shown without the tags.
@@ -168,7 +168,7 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 	return m
 }
 
-var hdcURLRe = regexp.MustCompile(`https?://[^\s<>"'` + "`" + `]+`)
+var hdcURLRe = lazyre.New(`https?://[^\s<>"'` + "`" + `]+`)
 
 // hdcMdPunctTable marks the ASCII punctuation characters escaped by
 // hdcLinkedMarkdown (equivalent to `[\`*_{}\[\]()#+\-.!|<>~&$=:"']`).
@@ -1558,7 +1558,7 @@ const hdcToolIndent = hdcToolPadX + 11.375 + 6.5
 
 var hdcStepOrder = []string{"command", "edit", "read", "search", "web", "agent", "other"}
 
-var hdcStepMCP = regexp.MustCompile(`^mcp__([^_]+(?:_[^_]+)*)__(.+)$`)
+var hdcStepMCP = lazyre.New(`^mcp__([^_]+(?:_[^_]+)*)__(.+)$`)
 
 func hdcNormalizeStepTool(name string) string {
 	s := strings.TrimSpace(name)

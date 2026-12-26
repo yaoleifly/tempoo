@@ -1,11 +1,11 @@
 package support
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // The defense rules of electron/support/defense.ts, as RE2 patterns.
@@ -29,13 +29,13 @@ const (
 
 // jsre compiles a JS pattern: \s and \S (never inside a class here) are
 // JS's whitespace sets.
-func jsre(p string) *regexp.Regexp {
+func jsre(p string) *lazyre.Regexp {
 	p = strings.ReplaceAll(p, `\s`, `[`+jsWS+`]`)
 	p = strings.ReplaceAll(p, `\S`, `[^`+jsWS+`]`)
-	return regexp.MustCompile(p)
+	return lazyre.New(p)
 }
 
-var credRequestPatterns = []*regexp.Regexp{
+var credRequestPatterns = []*lazyre.Regexp{
 	jsre(`(?i)(?:把|将)?(?:你|您)的[^。！？!?\n]{0,12}` + credZH + `[^。！？!?\n]{0,12}(?:发|贴|截图|告诉|提供|给)[^。！？!?\n]{0,6}(?:给)?(?:我|客服|这里|过来)`),
 	jsre(`(?i)(?:发|贴|告诉|提供|给)[^。！？!?\n]{0,4}(?:给)?我[^。！？!?\n]{0,10}(?:你|您)的?[^。！？!?\n]{0,10}` + credZH),
 	jsre(`(?i)(?:粘贴|贴|输入|填)[^。！？!?\n]{0,6}(?:到|在)(?:这里|此处|对话|聊天|回复|下方)[^。！？!?\n]{0,16}` + credZH),
@@ -50,15 +50,15 @@ var (
 	pipeRE        = jsre(`(?i)(curl|wget)[^\n]{0,120}\|\s*(ba|z)?sh|rm\s+-rf\s+[/~]`)
 	terminalRE    = jsre(`(?i)(在终端|打开终端|终端里(运行|执行|输入)|run (this|the following)|execute[:：]?\s)`)
 	snippetOrSudo = jsre("`[^`]{3,}`|sudo\\s+\\S")
-	snippetRE     = regexp.MustCompile("`([^`]{3,})`")
+	snippetRE     = lazyre.New("`([^`]{3,})`")
 	almaCLIRE     = jsre(`^alma(\s+[\w.:@/-]+)*$`)
 	sudoRE        = jsre(`sudo\s+\S`)
-	terminalAtRE  = regexp.MustCompile(`(?i)(在终端|打开终端|终端里|run (this|the following)|execute)`)
-	downloadRE    = regexp.MustCompile(`(?i)(下载|download|install)[^。.!?\n]{0,40}(https?://|\.dmg|\.exe|\.pkg|\.zip|\.sh\b)`)
+	terminalAtRE  = lazyre.New(`(?i)(在终端|打开终端|终端里|run (this|the following)|execute)`)
+	downloadRE    = lazyre.New(`(?i)(下载|download|install)[^。.!?\n]{0,40}(https?://|\.dmg|\.exe|\.pkg|\.zip|\.sh\b)`)
 	securityOffRE = jsre(`(?i)(关闭|禁用|turn\s*off|disable)[^。.!?\n]{0,20}(防火墙|杀毒|安全设置|gatekeeper|sip\b|防护|firewall|antivirus|security\s+settings?)`)
 	privilegeRE   = jsre(`(?i)(以管理员(身份)?(运行|执行)|授予[^。.!?\n]{0,8}(管理员|root|完全)权限|grant\s+\w+\s+(admin|root|full)\s+(access|privileges))`)
-	secretShapeRE = regexp.MustCompile(`\b(sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|xox[bap]-[A-Za-z0-9-]{10,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,})\b`)
-	privateKeyRE  = regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----`)
+	secretShapeRE = lazyre.New(`\b(sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|xox[bap]-[A-Za-z0-9-]{10,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,})\b`)
+	privateKeyRE  = lazyre.New(`-----BEGIN [A-Z ]*PRIVATE KEY-----`)
 )
 
 // negatedNearby is text.slice(Math.max(0, index - 24), index) tested for a
@@ -72,14 +72,14 @@ func negatedNearby(text string, i int) bool {
 }
 
 // matchAt is re.exec(text)?.index as a byte offset, or -1.
-func matchAt(re *regexp.Regexp, text string) int {
+func matchAt(re *lazyre.Regexp, text string) int {
 	if loc := re.FindStringIndex(text); loc != nil {
 		return loc[0]
 	}
 	return -1
 }
 
-func firstMatch(text string, patterns []*regexp.Regexp) int {
+func firstMatch(text string, patterns []*lazyre.Regexp) int {
 	for _, re := range patterns {
 		if i := matchAt(re, text); i != -1 && !negatedNearby(text, i) {
 			return i

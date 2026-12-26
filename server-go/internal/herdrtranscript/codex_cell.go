@@ -1,11 +1,11 @@
 package herdrtranscript
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Codex's code mode (0.172+): the model runs its tools from a JavaScript
@@ -523,7 +523,7 @@ func parseCodexCell(js string) codexCell {
 	return cell
 }
 
-var reCodexCellHeader = regexp.MustCompile(`^Script (completed|failed|running with cell ID ([^ \t\n\r\v\f]+))\r?\n(?:Wall time [^\n]*\n)?(?:Output:\r?\n)?`)
+var reCodexCellHeader = lazyre.New(`^Script (completed|failed|running with cell ID ([^ \t\n\r\v\f]+))\r?\n(?:Wall time [^\n]*\n)?(?:Output:\r?\n)?`)
 
 // codexCellResult: one command of a cell, as the cell's own output reports
 // it: `{"chunk_id":"…","exit_code":0,"output":"…"}` once it finished, or
@@ -615,7 +615,7 @@ func codexCellOutput(text string) (state, rest string, results []codexCellResult
 	return state, rest, codexCellResults(rest)
 }
 
-var reCodexDeclined = regexp.MustCompile(`\b(rejected|declined|denied) by (the )?user\b|\buser (rejected|declined|denied)\b`)
+var reCodexDeclined = lazyre.New(`\b(rejected|declined|denied) by (the )?user\b|\buser (rejected|declined|denied)\b`)
 
 // codexCellDeclined is the TypeScript's case-insensitive test, which folds
 // ASCII letters only.

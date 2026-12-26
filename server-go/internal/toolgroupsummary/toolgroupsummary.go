@@ -24,7 +24,6 @@ import (
 	"log"
 	"net/http"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,6 +32,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/llmsession"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
@@ -773,13 +773,13 @@ func Upsert(db *sql.DB, segmentKey, threadID, messageID, toolSignature string, s
 // ---- Prompt construction & cleaning ----
 
 var (
-	reToolPrefix = regexp.MustCompile(`^(?:default_api:|functions\.|mcp_tools_)`)
-	reMCPName    = regexp.MustCompile(`^mcp__([^_]+(?:_[^_]+)*)__(.+)$`)
-	reHTMLTag    = regexp.MustCompile(`(?i)</?[a-z][^>]*>`)
-	reLeadLabel  = regexp.MustCompile(`(?i)^(?:summary|title|label|摘要|标题|概要)\s*[:：]\s*`)
-	reSpaces     = regexp.MustCompile(`\s+`)
-	reURLHost    = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]+)`)
-	reGeneric    = regexp.MustCompile(`(?i)^(?:\d+\s+)?(?:other\s+steps?|steps?|tool\s+calls?|tools?\s+used|ran\s+tools?|executed\s+tools?|working|thinking|n/?a|null|undefined|工具调用|其他步骤)$`)
+	reToolPrefix = lazyre.New(`^(?:default_api:|functions\.|mcp_tools_)`)
+	reMCPName    = lazyre.New(`^mcp__([^_]+(?:_[^_]+)*)__(.+)$`)
+	reHTMLTag    = lazyre.New(`(?i)</?[a-z][^>]*>`)
+	reLeadLabel  = lazyre.New(`(?i)^(?:summary|title|label|摘要|标题|概要)\s*[:：]\s*`)
+	reSpaces     = lazyre.New(`\s+`)
+	reURLHost    = lazyre.New(`^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]+)`)
+	reGeneric    = lazyre.New(`(?i)^(?:\d+\s+)?(?:other\s+steps?|steps?|tool\s+calls?|tools?\s+used|ran\s+tools?|executed\s+tools?|working|thinking|n/?a|null|undefined|工具调用|其他步骤)$`)
 )
 
 // NormalizeToolName strips wrapper prefixes (mcp_tools_, default_api:,

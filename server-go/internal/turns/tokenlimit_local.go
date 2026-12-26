@@ -39,7 +39,6 @@ import (
 	"log"
 	"math"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 
@@ -47,6 +46,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/turnprep"
 )
@@ -118,8 +118,8 @@ var tokenLimitPatterns = []string{
 	"上下文超限",
 }
 
-var tokenLimitRegexps = []*regexp.Regexp{
-	regexp.MustCompile(`exceeds\s+(?:the\s+)?max(?:imum)?\s+(?:context\s+)?length`),
+var tokenLimitRegexps = []*lazyre.Regexp{
+	lazyre.New(`exceeds\s+(?:the\s+)?max(?:imum)?\s+(?:context\s+)?length`),
 }
 
 func isTokenLimitText(s string) bool {
@@ -201,8 +201,8 @@ func plainValueJSON(raw json.RawMessage) string {
 }
 
 var (
-	opaqueTooLargeRE   = regexp.MustCompile(`(?i)payload too large|request entity too large`)
-	opaqueBadRequestRE = regexp.MustCompile(`(?i)^(?:bad request|400(?: bad request)?)\.?$`)
+	opaqueTooLargeRE   = lazyre.New(`(?i)payload too large|request entity too large`)
+	opaqueBadRequestRE = lazyre.New(`(?i)^(?:bad request|400(?: bad request)?)\.?$`)
 )
 
 // isOpaqueRejection is generation-error.ts isOpaqueRequestRejection over

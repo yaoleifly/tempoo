@@ -12,7 +12,6 @@ import (
 	"errors"
 	"log"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +19,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/htmlmd"
 	"github.com/yetone/alma/server-go/internal/jsurl"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 )
 
@@ -37,7 +37,7 @@ type deepSeekCfg struct {
 	apiKey, base string
 }
 
-var deepSeekAPIPathRe = regexp.MustCompile(`(?i)/(anthropic|v1)$`)
+var deepSeekAPIPathRe = lazyre.New(`(?i)/(anthropic|v1)$`)
 
 // deepSeekWebBase is the provider's address with the API path the model
 // clients add removed.

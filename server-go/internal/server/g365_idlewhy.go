@@ -1,10 +1,10 @@
 package server
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/threads"
 )
 
@@ -70,7 +70,7 @@ func idleWhyKind(why string) string {
 
 // turnRunKey is a turn_run key as the composer names it (a field name of
 // the code); anything else is left out.
-var turnRunKey = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,39}$`)
+var turnRunKey = lazyre.New(`^[A-Za-z][A-Za-z0-9_]{0,39}$`)
 
 // turnRunKind is G373's "turn run" kind with the keys the composer could
 // not fill ("<key> (<why>)" joined by "; "): the why after each key may

@@ -1,15 +1,15 @@
 package chanops
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const silentWS = `\t\n\v\f\r \x{00a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
 
-var silentReplyRe = regexp.MustCompile(
+var silentReplyRe = lazyre.New(
 	`(?i)^[` + silentWS + `"'` + "`" + `*_~(\[（【]*(?:NO_REPLY|SILENT_REPLY)[` + silentWS + `"'` + "`" + `*_~)\]）】。.]*$`,
 )
 

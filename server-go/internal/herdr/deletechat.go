@@ -13,12 +13,12 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/ncruces/go-sqlite3"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // hasSessionRecord is hasSessionRecord: an agent whose record may go.
@@ -27,7 +27,7 @@ func hasSessionRecord(agent string) bool {
 }
 
 // safeID is SAFE_ID: letters, digits, '-', '_' and '.'.
-var safeID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{5,127}$`)
+var safeID = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._-]{5,127}$`)
 
 // safeSessionID is safeSessionId: a session id safe to put in a path,
 // never with "..".

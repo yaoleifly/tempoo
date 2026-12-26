@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"regexp"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/ai/acp"
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/acpsession"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // AgentSaidError is an error Node marks acpAgentSaid: why the agent could
@@ -199,7 +199,7 @@ func probeDiscoveredModelCaps(ctx context.Context, m *acp.Model, resp *jsjson.Ob
 
 // hiddenStart is acpStartupFailureText's test for an error that hides why
 // the agent would not start.
-var hiddenStart = regexp.MustCompile(`Timeout:|did not respond|Unknown error`)
+var hiddenStart = lazyre.New(`Timeout:|did not respond|Unknown error`)
 
 // discoverFailure is the discovery's last error as Node's catch sees it: a
 // spawn failure as it is; an agent that exited, timed out or failed without

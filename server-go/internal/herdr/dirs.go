@@ -24,7 +24,6 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -36,6 +35,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/fsbrowse"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodepath"
 	"github.com/yetone/alma/server-go/internal/workspaces"
 )
@@ -212,7 +212,7 @@ func direntKind(e fs.DirEntry) (dir, link bool) {
 
 // windowsHidden are Windows' folders at the top of a disk that Explorer
 // hides.
-var windowsHidden = regexp.MustCompile(`(?i)^(\$|System Volume Information$|Config\.Msi$)`)
+var windowsHidden = lazyre.New(`(?i)^(\$|System Volume Information$|Config\.Msi$)`)
 
 // legacyJunction tells the profile's old names kept as junctions
 // (Application Data, NetHood, Recent...), which lead into the profile's
@@ -340,7 +340,7 @@ func windowsDrives() []string {
 	return drives
 }
 
-var badFolderName = regexp.MustCompile(`[/\\\x00]`)
+var badFolderName = lazyre.New(`[/\\\x00]`)
 
 // makeFolder makes name in dir (as listFolders reads it).
 func makeFolder(dir, name, home string) (string, *dirsErr) {

@@ -163,6 +163,11 @@ func (tc *treeCache) markDirty(root string) {
 		tc.gen = map[string]uint64{}
 	}
 	tc.gen[root]++
+	for k, e := range tc.entries {
+		if k.root == root && !e.unc { // get answers with it only while the tree is unchanged
+			delete(tc.entries, k)
+		}
+	}
 	tc.mu.Unlock()
 }
 
@@ -296,19 +301,36 @@ func (tc *treeCache) runBuild(key treeCacheKey, flight *treeInFlight, unc bool) 
 				delete(tc.entries, oldestKey)
 			}
 		}
-		tc.entries[key] = &treeCacheEntry{
+		e := &treeCacheEntry{
 			res:     res,
 			gen:     flight.gen,
 			builtAt: tc.clock(),
 			dur:     dur,
 			unc:     unc,
 		}
+		tc.entries[key] = e
+		// A tree past its time is never answered with again: 9 MB for one of
+		// 19,000 files, held as long as the server ran.
+		ttl := tc.slowFresh()
+		if unc {
+			ttl = tc.uncStale()
+		}
+		at := e.builtAt // not e: the timer would hold a replaced tree
+		time.AfterFunc(ttl, func() { tc.expire(key, at) })
 	}
 	if tc.inFlight[key] == flight {
 		delete(tc.inFlight, key)
 	}
 	tc.mu.Unlock()
 	close(flight.done)
+}
+
+func (tc *treeCache) expire(key treeCacheKey, at time.Time) {
+	tc.mu.Lock()
+	if e := tc.entries[key]; e != nil && e.builtAt.Equal(at) {
+		delete(tc.entries, key)
+	}
+	tc.mu.Unlock()
 }
 
 func buildTreeCached(ctx context.Context, root string, showHidden bool, maxEntries, maxDepth int, forceRefresh bool) (treeResult, error) {

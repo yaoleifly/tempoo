@@ -19,12 +19,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -57,12 +57,12 @@ const jsSpace = `[\t\n\x{0B}\f\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}
 
 // The patterns run on an ASCII-lowered copy (see the package comment).
 var (
-	favLinkOpen = regexp.MustCompile(`<link`)
-	favLinkRel  = regexp.MustCompile(`rel=["'](?:icon|shortcut icon)["']`)
-	favLinkHref = regexp.MustCompile(`^href=["']([^"'?#]+)`)
-	favRunRel   = regexp.MustCompile(`\brel` + jsSpace + `*:` + jsSpace + `*["'](?:icon|shortcut icon)["']`)
-	favRunHref  = regexp.MustCompile(`\bhref` + jsSpace + `*:` + jsSpace + `*["']([^"'?#]+)`)
-	favScheme   = regexp.MustCompile(`^[a-z]+:`)
+	favLinkOpen = lazyre.New(`<link`)
+	favLinkRel  = lazyre.New(`rel=["'](?:icon|shortcut icon)["']`)
+	favLinkHref = lazyre.New(`^href=["']([^"'?#]+)`)
+	favRunRel   = lazyre.New(`\brel` + jsSpace + `*:` + jsSpace + `*["'](?:icon|shortcut icon)["']`)
+	favRunHref  = lazyre.New(`\bhref` + jsSpace + `*:` + jsSpace + `*["']([^"'?#]+)`)
+	favScheme   = lazyre.New(`^[a-z]+:`)
 )
 
 func asciiLower(s string) string {

@@ -20,7 +20,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -29,6 +28,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/relaye2e"
 )
 
@@ -454,7 +454,7 @@ func (c *Client) tokenHash() string {
 	return hex.EncodeToString(sum[:])
 }
 
-var trailingSlashes = regexp.MustCompile(`/+$`)
+var trailingSlashes = lazyre.New(`/+$`)
 
 func (c *Client) connectLocked() {
 	if c.stopped {

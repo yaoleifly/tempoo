@@ -3,11 +3,12 @@ package email
 import (
 	"bytes"
 	"encoding/base64"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // This file is the strict subset of mailparser 3's simpleParser (with
@@ -81,7 +82,7 @@ var relevantHeaders = map[string]bool{
 	"content-id": true,
 }
 
-var reHeaderKey = regexp.MustCompile(`^[!-9;-~]+$`)
+var reHeaderKey = lazyre.New(`^[!-9;-~]+$`)
 
 // binaryTrim is String.prototype.trim on a binary (latin1) string.
 func binaryTrim(b []byte) []byte {
@@ -161,16 +162,16 @@ type headerValue struct {
 }
 
 var (
-	reMimeType  = regexp.MustCompile(`^[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*$`)
-	reParamKey  = regexp.MustCompile(`^[a-z0-9-]+$`)
-	reBoundary  = regexp.MustCompile(`^[0-9A-Za-z'()+_,./:=?-]{1,70}$`)
-	reFilename  = regexp.MustCompile(`^[ -~]+$`)
-	reAddrSpec  = regexp.MustCompile(`^[A-Za-z0-9_%+-]+(\.[A-Za-z0-9_%+-]+)*@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*$`)
-	reNameWords = regexp.MustCompile(`^[A-Za-z0-9.'_+-]+( [A-Za-z0-9.'_+-]+)*$`)
-	reWord      = regexp.MustCompile(`=\?([\w_\-*]+)\?([QqBb])\?([^?]*)\?=`)
-	reWordText  = regexp.MustCompile(`^[A-Za-z0-9+/=_.!-]+$`)
-	reB64Text   = regexp.MustCompile(`^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$`)
-	reB64Line   = regexp.MustCompile(`^[A-Za-z0-9+/=]*$`)
+	reMimeType  = lazyre.New(`^[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*$`)
+	reParamKey  = lazyre.New(`^[a-z0-9-]+$`)
+	reBoundary  = lazyre.New(`^[0-9A-Za-z'()+_,./:=?-]{1,70}$`)
+	reFilename  = lazyre.New(`^[ -~]+$`)
+	reAddrSpec  = lazyre.New(`^[A-Za-z0-9_%+-]+(\.[A-Za-z0-9_%+-]+)*@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*$`)
+	reNameWords = lazyre.New(`^[A-Za-z0-9.'_+-]+( [A-Za-z0-9.'_+-]+)*$`)
+	reWord      = lazyre.New(`=\?([\w_\-*]+)\?([QqBb])\?([^?]*)\?=`)
+	reWordText  = lazyre.New(`^[A-Za-z0-9+/=_.!-]+$`)
+	reB64Text   = lazyre.New(`^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$`)
+	reB64Line   = lazyre.New(`^[A-Za-z0-9+/=]*$`)
 )
 
 func parseHeaderValue(v string, typed bool) (headerValue, bool) {
@@ -737,7 +738,7 @@ func hasControl(s string) bool {
 	return false
 }
 
-var reDate = regexp.MustCompile(`^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), )?(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{4}) (\d{2}):(\d{2})(?::(\d{2}))? ([+-]\d{4}|GMT|UT|UTC)$`)
+var reDate = lazyre.New(`^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), )?(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{4}) (\d{2}):(\d{2})(?::(\d{2}))? ([+-]\d{4}|GMT|UT|UTC)$`)
 
 var months = map[string]time.Month{
 	"Jan": 1, "Feb": 2, "Mar": 3, "Apr": 4, "May": 5, "Jun": 6, "Jul": 7, "Aug": 8, "Sep": 9, "Oct": 10, "Nov": 11, "Dec": 12,

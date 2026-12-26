@@ -16,6 +16,8 @@ import (
 	"runtime"
 	"sync"
 	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/gctune"
 )
 
 // Z4H264 encodes pictures of one size.
@@ -163,11 +165,17 @@ func z4ToYUV(img *image.RGBA, w, h int, y []byte, yStride int, u, v []byte, uvSt
 }
 
 // Z4Bands calls rows over [0,h) in bands of even rows, on several
-// goroutines when a w×h picture is big enough to pay for them, and returns
-// when all are done.
+// goroutines when a w×h picture is big enough to pay for them (which then
+// has the process use every core, gctune.Wide), and returns when all are
+// done.
 func Z4Bands(w, h int, rows func(r0, r1 int)) {
+	if w*h < 640*360 || h < 64 {
+		rows(0, h)
+		return
+	}
+	defer gctune.Wide()()
 	n := min(runtime.GOMAXPROCS(0), 8)
-	if w*h < 640*360 || n < 2 || h < 64 {
+	if n < 2 {
 		rows(0, h)
 		return
 	}

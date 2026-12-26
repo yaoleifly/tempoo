@@ -4,11 +4,12 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Availability is herdrAvailable (electron/herdr/index.ts) worked out in
@@ -94,7 +95,7 @@ func (a *Availability) decide() (bool, string) {
 	return false, "offline, no Herdr Core binary"
 }
 
-var pipePath = regexp.MustCompile(`(?i)^[\\/]{2}[.?][\\/]pipe[\\/]`)
+var pipePath = lazyre.New(`(?i)^[\\/]{2}[.?][\\/]pipe[\\/]`)
 
 // dialAnswers: a unix socket that takes a connection. A Windows named pipe
 // (or the pid file herdr writes beside it) counts when present.
@@ -158,7 +159,7 @@ func herdrSocketCandidates(env func(string) string, home, goos string) []string 
 	return dedupe(out)
 }
 
-var sessionName = regexp.MustCompile(`^[\w.-]+$`)
+var sessionName = lazyre.New(`^[\w.-]+$`)
 
 // coreSocketCandidates is core-client.ts herdrCoreSocketCandidates for
 // Alma's own environment, without the session folders' scan and, on
@@ -205,7 +206,7 @@ func corePipeUser(user string) string {
 	return string(b)
 }
 
-var configSocket = regexp.MustCompile(`(?m)^\s*socket\s*=\s*["']([^"']+)["']`)
+var configSocket = lazyre.New(`(?m)^\s*socket\s*=\s*["']([^"']+)["']`)
 
 // coreConfiguredSocket is `socket = "…"` from herdr-core's config.toml.
 func coreConfiguredSocket(env func(string) string, home, goos string) string {

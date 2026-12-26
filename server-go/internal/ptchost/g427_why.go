@@ -5,11 +5,12 @@ package ptchost
 // The forward now names itself: "bridge ptchost (almaTool Bash)".
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
-var toolWordRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,39}$`)
+var toolWordRe = lazyre.New(`^[A-Za-z][A-Za-z0-9_]{0,39}$`)
 
 // toolWord is a tool name fit for a wake reason: a built-in or plugin tool
 // name as it is, "mcp" for an MCP server's tool (its name holds the

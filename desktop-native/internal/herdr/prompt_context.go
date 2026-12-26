@@ -1,12 +1,13 @@
 package herdr
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
-var rePromptQueueSuffix = regexp.MustCompile(`^(.+?)(\s+)(\d+)\s+of\s+(\d+)$`)
+var rePromptQueueSuffix = lazyre.New(`^(.+?)(\s+)(\d+)\s+of\s+(\d+)$`)
 
 // splitPromptQueue extracts Claude Code's right-aligned queue counter ("5 of 16")
 // from the panel's title row before unwrap runs. Requiring either a multi-space

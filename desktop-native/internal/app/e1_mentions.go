@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/json"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -19,7 +19,7 @@ import (
 const e1MentionShown = 40
 
 // e1MentionReminder is SYSTEM_REMINDER_RE.
-var e1MentionReminder = regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>`)
+var e1MentionReminder = lazyre.New(`(?s)<system-reminder>.*?</system-reminder>`)
 
 // e1MentionThreads is the ['mention-thread', id] SWR, per App.
 type e1MentionThreads struct {

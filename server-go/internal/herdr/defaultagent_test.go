@@ -195,6 +195,8 @@ func TestSkipPermissions(t *testing.T) {
 		{"devin", []string{"--permission-mode", "auto"}, []string{"--permission-mode", "auto"}},
 		{"amp", []string{"-m", "high"}, []string{"--dangerously-allow-all", "-m", "high"}},
 		{"gemini", []string{"-m", "g3"}, []string{"--yolo", "-m", "g3"}},
+		{"hermes", []string{"-m", "m1"}, []string{"--yolo", "-m", "m1"}},
+		{"hermes", []string{"--yolo"}, []string{"--yolo"}},
 		{"unknown", []string{"--model", "x"}, []string{"--model", "x"}},
 	} {
 		if got := withSkipPermissions(c.agent, c.args); !slices.Equal(got, c.want) {

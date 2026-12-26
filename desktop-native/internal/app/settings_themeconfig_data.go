@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -326,7 +327,7 @@ func tcSetInlineCode(dst *ui.Color, s string) {
 
 type tcRGB struct{ r, g, b float64 }
 
-var tcHexRe = regexp.MustCompile(`(?i)^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$`)
+var tcHexRe = lazyre.New(`(?i)^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$`)
 
 func tcHexToRGB(hex string) tcRGB {
 	m := tcHexRe.FindStringSubmatch(hex)
@@ -584,8 +585,8 @@ var tcBase16Groups = []tcColorGroup{
 // ---- parser.ts ----
 
 var (
-	tcLuaPair = regexp.MustCompile(`(\w+)\s*=\s*["']([^"']+)["']`)
-	tcLuaType = regexp.MustCompile(`(?:M\.)?type\s*=\s*["'](\w+)["']`)
+	tcLuaPair = lazyre.New(`(\w+)\s*=\s*["']([^"']+)["']`)
+	tcLuaType = lazyre.New(`(?:M\.)?type\s*=\s*["'](\w+)["']`)
 )
 
 func tcLuaTable(content, name string) (string, bool) {
@@ -623,9 +624,9 @@ func tcParseLua(content string) (b30, b16 map[string]string, typ string, ok bool
 }
 
 var (
-	tcNameStrip = regexp.MustCompile(`[^a-z0-9\s-]`)
-	tcNameSpace = regexp.MustCompile(`\s+`)
-	tcNameDash  = regexp.MustCompile(`-+`)
+	tcNameStrip = lazyre.New(`[^a-z0-9\s-]`)
+	tcNameSpace = lazyre.New(`\s+`)
+	tcNameDash  = lazyre.New(`-+`)
 )
 
 // tcInternalName is generateInternalName.

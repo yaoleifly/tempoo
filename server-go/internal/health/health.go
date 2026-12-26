@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Group is the route group's kill-switch name.
@@ -128,7 +128,7 @@ func (s *Service) Get(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) 
 // DeviceIDFile is mobile-identity.ts DEVICE_ID_FILE.
 const DeviceIDFile = "device-id"
 
-var deviceIDRe = regexp.MustCompile(`^[0-9a-fA-F-]{16,64}$`)
+var deviceIDRe = lazyre.New(`^[0-9a-fA-F-]{16,64}$`)
 
 func readDeviceID(file string) string {
 	b, err := os.ReadFile(file)
@@ -261,7 +261,7 @@ func ResolveDeviceName(custom any, auto string) string {
 	return t
 }
 
-var localSuffix = regexp.MustCompile(`(?i)\.(local|lan)$`)
+var localSuffix = lazyre.New(`(?i)\.(local|lan)$`)
 
 // AutoDeviceName is mobile-identity.ts autoDeviceName, uncached.
 func AutoDeviceName() string {

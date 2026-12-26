@@ -8,7 +8,6 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -17,6 +16,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/authbase"
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
@@ -569,7 +569,7 @@ func (b *Bot) directedPrompt(chatID int64, senderName, text string, isReplyToOth
 	return "In a group chat (" + sizeText + "), someone wrote: \"" + text + "\"" + emotionHint + replyHint + "\n\nShould Alma respond?" + cooldownHint + " Answer YES if it's a question, directed at Alma, involves her, or she can add genuine value. When in doubt, lean YES. Answer YES or NO only."
 }
 
-var moodFront = regexp.MustCompile(`^---\n([\s\S]*?)\n---`)
+var moodFront = lazyre.New(`^---\n([\s\S]*?)\n---`)
 
 func parseMood(content string) map[string]string {
 	m := moodFront.FindStringSubmatch(content)
@@ -647,7 +647,7 @@ func groupBoostRate(chatID int64) float64 {
 
 // otherBotRe is an @mention of a bot in lowercased text (Telegram bot
 // usernames end in "bot").
-var otherBotRe = regexp.MustCompile(`@[a-z0-9_]*bot\b`)
+var otherBotRe = lazyre.New(`@[a-z0-9_]*bot\b`)
 
 // directedSystem is isDirectedAtBot's instructions for the bot's own username.
 func directedSystem(botUsername string) string {

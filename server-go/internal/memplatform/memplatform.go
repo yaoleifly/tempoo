@@ -1,9 +1,9 @@
 // Package memplatform names the platform of a memory namespace.
 package memplatform
 
-import "regexp"
+import "github.com/yetone/alma/server-go/internal/lazyre"
 
-var snowflake = regexp.MustCompile(`^[0-9]{17,}$`)
+var snowflake = lazyre.New(`^[0-9]{17,}$`)
 
 // ForID is the platform of a memory namespace
 // ("platform:userId") when the chat has no channel mapping to name it, from

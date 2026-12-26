@@ -48,6 +48,7 @@ import (
 	xdraw "golang.org/x/image/draw"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 const (
@@ -1033,7 +1034,7 @@ func brIabExport(b brIabTarget, format, out string) (int, any) {
 	return brIabOK(map[string]any{"path": dest, "format": format, "url": b.page.URL()})
 }
 
-var brIabGsuiteRe = regexp.MustCompile(`https://docs\.google\.com/(document|spreadsheets|presentation|drawings)/d/([^/]+)`)
+var brIabGsuiteRe = lazyre.New(`https://docs\.google\.com/(document|spreadsheets|presentation|drawings)/d/([^/]+)`)
 
 func (a *App) brIabExportGsuite(b brIabTarget, typ, out string) (int, any) {
 	cur := b.page.URL()

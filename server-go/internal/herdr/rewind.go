@@ -25,7 +25,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,6 +34,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/cron"
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // RewindPoint is RewindPoint: a message the chat can be rewound to.
@@ -415,7 +415,7 @@ func randomUUID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 
-var claudeSessionIDField = regexp.MustCompile(`"sessionId":"[0-9a-fA-F-]{8,}"`)
+var claudeSessionIDField = lazyre.New(`"sessionId":"[0-9a-fA-F-]{8,}"`)
 
 // ForkClaude is forkClaude: a copy of Claude Code's session file up to the
 // message at `at`, as a new session ("" newID: a random one).
@@ -459,9 +459,9 @@ func ForkClaude(file string, at int64, newID string) (Fork, error) {
 }
 
 var (
-	codexActiveType = regexp.MustCompile(`"type":"(function_call|custom_tool_call|local_shell_call|reasoning|web_search_call)"`)
-	codexAssistant  = regexp.MustCompile(`"role":"assistant"`)
-	codexEventMsg   = regexp.MustCompile(`"type":"event_msg"`)
+	codexActiveType = lazyre.New(`"type":"(function_call|custom_tool_call|local_shell_call|reasoning|web_search_call)"`)
+	codexAssistant  = lazyre.New(`"role":"assistant"`)
+	codexEventMsg   = lazyre.New(`"type":"event_msg"`)
 )
 
 // codexActive is codexActive: a rollout line that shows the agent at work
@@ -654,8 +654,8 @@ func AgyRewindKeys(back int) []string {
 }
 
 var (
-	agyRewindTitle = regexp.MustCompile(`^[` + jsSpace + `]*Rewind Conversation\b`)
-	agySelected    = regexp.MustCompile(`^[` + jsSpace + `]*[>❯›][` + jsSpace + `]+([^\n\r\x{2028}\x{2029}]*[^` + jsSpace + `])[` + jsSpace + `]*$`)
+	agyRewindTitle = lazyre.New(`^[` + jsSpace + `]*Rewind Conversation\b`)
+	agySelected    = lazyre.New(`^[` + jsSpace + `]*[>❯›][` + jsSpace + `]+([^\n\r\x{2028}\x{2029}]*[^` + jsSpace + `])[` + jsSpace + `]*$`)
 )
 
 // AgySelectedRow is agySelectedRow: the row agy's /rewind list has
@@ -674,7 +674,7 @@ func AgySelectedRow(screen string) (string, bool) {
 	return "", false
 }
 
-var rowEllipsis = regexp.MustCompile(`(…|\.\.\.)$`)
+var rowEllipsis = lazyre.New(`(…|\.\.\.)$`)
 
 // AgyRowMatches is agyRowMatches: whether agy's row (one line, cut to the
 // screen) shows text.

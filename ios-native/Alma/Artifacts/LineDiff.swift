@@ -29,34 +29,20 @@ enum LineDiff {
         }
     }
 
+    /// Split at each "\n", found by its byte (some ten times faster than
+    /// going from character to character). To Swift "\r\n" is one character
+    /// and not a "\n": a file with Windows line ends was one single line. The
+    /// "\r" stays on its line, so a change of the line ends alone is one.
     static func lines(_ text: String) -> [Substring] {
-        // Scan UTF-8 bytes directly for 0x0A ('\n') instead of Character-level
-        // grapheme segmentation (~10x faster on multi-thousand-line files).
-        // Matches Swift's `split(separator: "\n")` behavior by not splitting
-        // inside a "\r\n" grapheme cluster.
         let utf8 = text.utf8
-        if utf8.isEmpty { return [] }
         var parts: [Substring] = []
         parts.reserveCapacity(max(8, utf8.count / 40))
         var start = utf8.startIndex
-        var i = start
-        var prev: UInt8 = 0
-        let end = utf8.endIndex
-        while i < end {
-            let b = utf8[i]
-            if b == 0x0A && prev != 0x0D {
-                parts.append(text[start..<i])
-                i = utf8.index(after: i)
-                start = i
-                prev = 0
-                continue
-            }
-            prev = b
-            i = utf8.index(after: i)
-        }
-        if start < end {
+        while let end = utf8[start...].firstIndex(of: 0x0A) {
             parts.append(text[start..<end])
+            start = utf8.index(after: end)
         }
+        if start < utf8.endIndex { parts.append(text[start...]) }
         return parts
     }
 

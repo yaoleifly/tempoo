@@ -16,13 +16,13 @@ package board
 import (
 	"context"
 	"encoding/json"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/cron"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // ProjectColumns is the board columns a project's statuses stand for.
@@ -267,8 +267,8 @@ func itemKey(host string, i RemoteItem) string {
 func draftKey(itemID string) string { return "item:" + itemID }
 
 var (
-	ownerRe     = regexp.MustCompile(`^[^/\s]+$`)
-	ownerRepoRe = regexp.MustCompile(`^[^/\s]+/[^/\s]+$`)
+	ownerRe     = lazyre.New(`^[^/\s]+$`)
+	ownerRepoRe = lazyre.New(`^[^/\s]+/[^/\s]+$`)
 )
 
 func isOwner(s string) bool { return ownerRe.MatchString(s) && !hasSpace(s) }
@@ -463,11 +463,11 @@ type ProjectRef struct {
 }
 
 var (
-	ghProjectURLRe    = regexp.MustCompile(`(?i)^https?://[^/]+(?:/.*)?/(?:orgs|users)/([^/\s]+)/projects/(\d+)(?:/views/\d+)?$`)
-	giteaOrgURLRe     = regexp.MustCompile(`(?i)^https?://[^/]+(?:/.*)?/([^/\s]+)/-/projects/(\d+)$`)
-	giteaRepoURLRe    = regexp.MustCompile(`(?i)^https?://[^/]+(?:/.*)?/([^/\s]+)/([^/\s]+)/projects/(\d+)$`)
-	projectRefRe      = regexp.MustCompile(`^(?:([^/\s:]+)/)?(?:([^/\s:]+)/)?#?(\d+)$`)
-	trailingSlashesRe = regexp.MustCompile(`/+$`)
+	ghProjectURLRe    = lazyre.New(`(?i)^https?://[^/]+(?:/.*)?/(?:orgs|users)/([^/\s]+)/projects/(\d+)(?:/views/\d+)?$`)
+	giteaOrgURLRe     = lazyre.New(`(?i)^https?://[^/]+(?:/.*)?/([^/\s]+)/-/projects/(\d+)$`)
+	giteaRepoURLRe    = lazyre.New(`(?i)^https?://[^/]+(?:/.*)?/([^/\s]+)/([^/\s]+)/projects/(\d+)$`)
+	projectRefRe      = lazyre.New(`^(?:([^/\s:]+)/)?(?:([^/\s:]+)/)?#?(\d+)$`)
+	trailingSlashesRe = lazyre.New(`/+$`)
 )
 
 // ParseProjectRef is a project as a person names it: its number (the repo
@@ -569,10 +569,10 @@ const draftMutation = `mutation($project: ID!, $title: String!, $body: String) {
 func ghHost(host string) string { return portRe.ReplaceAllString(host, "") }
 
 var (
-	scopeRe        = regexp.MustCompile(`(?i)INSUFFICIENT_SCOPES|required scopes|read:project`)
-	noProjectRe    = regexp.MustCompile(`(?i)could not resolve to a projectv2`)
-	noOwnerRe      = regexp.MustCompile(`(?i)could not resolve to a (user|organization|repositoryowner)|repositoryOwner.*null`)
-	giteaMissingRe = regexp.MustCompile(`(?i)\b404\b|not found`)
+	scopeRe        = lazyre.New(`(?i)INSUFFICIENT_SCOPES|required scopes|read:project`)
+	noProjectRe    = lazyre.New(`(?i)could not resolve to a projectv2`)
+	noOwnerRe      = lazyre.New(`(?i)could not resolve to a (user|organization|repositoryowner)|repositoryOwner.*null`)
+	giteaMissingRe = lazyre.New(`(?i)\b404\b|not found`)
 )
 
 // projectWho is what a project's errors name.

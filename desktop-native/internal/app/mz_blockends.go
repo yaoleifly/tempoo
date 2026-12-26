@@ -9,14 +9,15 @@ package app
 // Only the rendering changes: Copy and Edit keep the text as sent.
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 var (
-	mzListItemRe  = regexp.MustCompile(`^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)`)
-	mzQuoteLineRe = regexp.MustCompile(`^ {0,3}>`)
-	mzDashLineRe  = regexp.MustCompile(`^ {0,3}-{2,}[ \t]*$`)
+	mzListItemRe  = lazyre.New(`^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)`)
+	mzQuoteLineRe = lazyre.New(`^ {0,3}>`)
+	mzDashLineRe  = lazyre.New(`^ {0,3}-{2,}[ \t]*$`)
 )
 
 // mzBlockEnds returns text with the blank lines that keep each typed line

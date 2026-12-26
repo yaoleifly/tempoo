@@ -70,6 +70,17 @@ func hdcCancelEdit(d *hdcDraft) {
 	d.caret, d.focus, d.err = utf8.RuneCountInString(d.text), true, ""
 }
 
+// hdcEditEscape leaves the edit in the herdr composer that has the keyboard.
+// The window's Esc shortcut takes the key ahead of its OnTextKey.
+func (a *App) hdcEditEscape() bool {
+	d := a.cmp.hdcEdit
+	if d == nil || d.edit == "" || d.sending {
+		return false
+	}
+	hdcCancelEdit(d)
+	return true
+}
+
 // hdcMessageGone: the host no longer has the message to go back to (an
 // earlier try went back but its answer was lost, or the agent is in another
 // session). Asking again can only fail again, so the edit ends.

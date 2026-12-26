@@ -45,12 +45,18 @@ type msgSelToolbar struct {
 	parts        []ui.SelectedText
 	w, h         float32
 	entered      bool
-	free         bool               // not in the message list (the dock's @ page)
-	lists        map[string]ui.Rect // each thread's message list, last frame
+	free         bool                  // not in the message list (the dock's @ page)
+	lists        map[string]msgSelList // each thread's message list, last frame
 
 	busy         bool
 	busyX, busyY float32
 	busyW        float32
+}
+
+// msgSelList is a thread's message list: its box and its element.
+type msgSelList struct {
+	rect ui.Rect
+	id   uint64
 }
 
 // msgTranslation is a passage translated in place: rune range start..end
@@ -142,7 +148,8 @@ func (a *App) msgSelectionToolbar(c *ui.Context, p *theme.Palette, ts *threadSta
 			st.dismissed = "" // a triple click: the line it is on, looked at next frame, even one dismissed before
 		default:
 			st.evaluated = sig + "@" + tsID
-			a.msgSelEvaluate(st, sel, sig, ts)
+			l := st.lists[tsID].id
+			a.msgSelEvaluate(st, sel, sig, ts, l == 0 || c.SelectionWithin(l))
 		}
 	}
 	if st.open && st.threadID == tsID && ok && !sel.Visible && !sel.Dragging {
@@ -152,7 +159,7 @@ func (a *App) msgSelectionToolbar(c *ui.Context, p *theme.Palette, ts *threadSta
 		st.open, st.dismissed = false, sig
 	}
 	ww, wh := c.Size()
-	if st.open && st.threadID == tsID && sel.Visible && (st.free || msgSelInList(st.rect, st.lists[tsID])) {
+	if st.open && st.threadID == tsID && sel.Visible && (st.free || msgSelInList(st.rect, st.lists[tsID].rect)) {
 		a.msgSelPill(c, p, st, ts, ww, wh)
 	}
 	if st.busy {
@@ -182,13 +189,13 @@ func msgSelInList(sel, list ui.Rect) bool {
 	return sel.Y+max(sel.H, 1) > list.Y && sel.Y < list.Y+list.H
 }
 
-// msgSelNoteList records thread id's message list box (mainpane.go).
-func (a *App) msgSelNoteList(id string, r ui.Rect) {
+// msgSelNoteList records thread id's message list (mainpane.go).
+func (a *App) msgSelNoteList(id string, list ui.Element) {
 	st := &a.msgChrome().sel
 	if st.lists == nil {
-		st.lists = map[string]ui.Rect{}
+		st.lists = map[string]msgSelList{}
 	}
-	st.lists[id] = r
+	st.lists[id] = msgSelList{list.Bounds(), list.ID()}
 }
 
 // msgSelMoved: the selection's box moved, as the list scrolled.
@@ -204,12 +211,17 @@ func msgPillLeft(x, w, ww float32) float32 {
 }
 
 // msgSelEvaluate is the toolbar's evaluate: the selection must be long
-// enough and come from a message of the thread in view.
-func (a *App) msgSelEvaluate(st *msgSelToolbar, sel ui.TextSelection, sig string, ts *threadState) {
+// enough and come from a message of the thread in view. inList is whether
+// it is in the thread's list: text selected in a dialog over the chat (the
+// update's notes) lies on a row, and is not of it.
+func (a *App) msgSelEvaluate(st *msgSelToolbar, sel ui.TextSelection, sig string, ts *threadState, inList bool) {
 	if ts == nil || ts.data == nil || sel.Rect.W <= 0 && sel.Rect.H <= 0 {
 		return
 	}
 	if a.w5SelEvaluate(st, sel, sig, ts) { // w5_select.go: the dock's @ page
+		return
+	}
+	if !inList {
 		return
 	}
 	var lines []string
@@ -361,7 +373,7 @@ func msgSelPillPlace(ax, ay, w, h, ww, wh float32, list ui.Rect) (left, top floa
 // go. It grows in from that point; Escape or a press elsewhere dismisses it.
 func (a *App) msgSelPill(c *ui.Context, p *theme.Palette, st *msgSelToolbar, ts *threadState, ww, wh float32) {
 	actions := a.msgSelectionActions()
-	list := st.lists[ts.id]
+	list := st.lists[ts.id].rect
 	if st.free {
 		list = ui.Rect{}
 	}

@@ -11,13 +11,13 @@ package turns
 
 import (
 	"iter"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
-var unavailableToolError = regexp.MustCompile(`^Model tried to call unavailable tool '([^']+)'`)
+var unavailableToolError = lazyre.New(`^Model tried to call unavailable tool '([^']+)'`)
 
 // loadedToolError reports p as the unavailable-tool card of a catalog tool.
 func loadedToolError(p *ai.UIMessagePart, catalog map[string]*ai.Tool) bool {

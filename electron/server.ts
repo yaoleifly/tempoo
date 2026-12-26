@@ -52,6 +52,7 @@ import { normalizeReplyTo, replyOrCitesContextText, withNormalizedReplyTo } from
 import { normalizeVoiceNote, voiceOf, voiceReplyPolicy, withNormalizedVoice, type VoiceNote } from './personal/voiceNote';
 import { prepareVoiceAudio } from './personal/voiceAudio';
 import { isHerdrFollowUpThread } from './personal/herdrFollowUp';
+import { isAgentSideChat } from './agent-side-chat';
 import { isBotLaneThread, notBotLaneSql } from './bot-lane';
 import { stripMarkdownForSpeech } from './tts/sherpa/text-clean';
 import { forgetAllTeamClues, forgetTeamMessageClues, indexTeamMentionClues, teamPostCluesCurrent, type TeamPostForClues } from './references/teamTimeClues';
@@ -16548,7 +16549,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             // payload and of the parse time. Other clients get full rows.
             const listOnly = req.query.fields === 'list';
             const threads = (listOnly ? databaseService.getThreadListItems() : databaseService.getAllThreads()).filter(
-                t => !t.metadata?.teamChannel && !isBotLaneThread(t)
+                t => !t.metadata?.teamChannel && !isBotLaneThread(t) && !isAgentSideChat(t)
             );
             const showExternal = req.query.showExternal === 'true';
             // `includeCron=true` (alma threads --cron): the cron-run threads
@@ -44726,7 +44727,7 @@ ${result.logs}
                     .getThreadListItems()
                     .filter(t => {
                         const m = (t.metadata ?? {}) as Record<string, unknown>;
-                        return !m.isCron && !m.personalRun && !isBotLaneThread(t) && !channelIds.has(t.id);
+                        return !m.isCron && !m.personalRun && !isBotLaneThread(t) && !isAgentSideChat(t) && !channelIds.has(t.id);
                     })
                     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
                     .slice(0, 12)

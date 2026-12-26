@@ -6,13 +6,13 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // handleWsMessage is WeixinBridge.handleWsMessage. It runs on the socket's
@@ -194,10 +194,10 @@ func (b *Bot) deliver(g *gen, r reply) {
 }
 
 var (
-	toolPathRe = regexp.MustCompile(`(/[^` + jsS + `,.)。，"'` + "`" + `]+\.[a-zA-Z0-9]{1,10})`)
-	textPathRe = regexp.MustCompile(`(/[^` + jsS + `,.)。，]+\.[a-zA-Z0-9]{1,10})`)
-	dataURLRe  = regexp.MustCompile(`^data:([^;\n\r\x{2028}\x{2029}]+);base64,([^\n\r\x{2028}\x{2029}]+)$`)
-	blankRunRe = regexp.MustCompile(`\n{3,}`)
+	toolPathRe = lazyre.New(`(/[^` + jsS + `,.)。，"'` + "`" + `]+\.[a-zA-Z0-9]{1,10})`)
+	textPathRe = lazyre.New(`(/[^` + jsS + `,.)。，]+\.[a-zA-Z0-9]{1,10})`)
+	dataURLRe  = lazyre.New(`^data:([^;\n\r\x{2028}\x{2029}]+);base64,([^\n\r\x{2028}\x{2029}]+)$`)
+	blankRunRe = lazyre.New(`\n{3,}`)
 )
 
 var audioExts = map[string]bool{"wav": true, "mp3": true, "ogg": true, "opus": true, "m4a": true, "silk": true}

@@ -10,7 +10,6 @@ package turns
 import (
 	"context"
 	"errors"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/htmlmd"
 	"github.com/yetone/alma/server-go/internal/jsurl"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 )
 
@@ -197,7 +197,7 @@ func webFetchSummary(md string) string {
 	return strings.Join(lines, " ")
 }
 
-var promptTokenSplit = regexp.MustCompile(`[^a-zA-Z0-9]+`)
+var promptTokenSplit = lazyre.New(`[^a-zA-Z0-9]+`)
 
 // jsLower is String.prototype.toLowerCase where it matters for matching an
 // ASCII keyword: U+0130 lowers to "i̇" (Go's simple mapping gives "i").

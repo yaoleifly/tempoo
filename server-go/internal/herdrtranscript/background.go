@@ -3,12 +3,12 @@ package herdrtranscript
 import (
 	"bytes"
 	"os"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // bgCall is the tool call that started a background job.
@@ -270,7 +270,7 @@ const maxJobIndexes = 256
 // was reading.
 func JobIndexSettled(file string) { jobIndexes.settled(file) }
 
-var reJobNamed = regexp.MustCompile(`(?:with ID: |\(ID: |\(task |agentId: )([A-Za-z0-9_-]{1,64})`)
+var reJobNamed = lazyre.New(`(?:with ID: |\(ID: |\(task |agentId: )([A-Za-z0-9_-]{1,64})`)
 
 // jobResultMax: a result naming a job is the short reply its launch got.
 const jobResultMax = 1 << 20
@@ -398,7 +398,10 @@ func indexJobResult(s *jobIndex, line []byte, at int64) {
 			continue
 		}
 		done[m[1]] = true
-		s.jobs[m[1]] = append(s.jobs[m[1]], jobEntry{at: at, use: useID, callAt: callAt})
+		// Its own copy: a piece of the line as a key keeps the whole line,
+		// a result of up to MBs, for as long as the index lives.
+		job := strings.Clone(m[1])
+		s.jobs[job] = append(s.jobs[job], jobEntry{at: at, use: useID, callAt: callAt})
 	}
 }
 

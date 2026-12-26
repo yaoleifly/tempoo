@@ -3,9 +3,10 @@ package screenlive
 import (
 	"context"
 	"os/exec"
-	"regexp"
 	"runtime"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // The Mac's own "Require password after screen saver begins or display is
@@ -15,8 +16,8 @@ import (
 // phone that unlocked it goes away.
 
 var (
-	screenLockOffRe = regexp.MustCompile(`(?i)screenLock is off\b`)
-	screenLockOnRe  = regexp.MustCompile(`(?i)screenLock delay is (immediate|\d+ seconds?)`)
+	screenLockOffRe = lazyre.New(`(?i)screenLock is off\b`)
+	screenLockOnRe  = lazyre.New(`(?i)screenLock delay is (immediate|\d+ seconds?)`)
 )
 
 // ParseScreenLockStatus is parseScreenLockStatus: sysadminctl writes its

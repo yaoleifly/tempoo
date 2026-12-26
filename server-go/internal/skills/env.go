@@ -9,12 +9,12 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // NodePaths are the Node process's facts the bundled dir candidates read.
@@ -51,10 +51,10 @@ func ResolveBundledDir(p NodePaths) string {
 // migrationMarker is bundledMigrationMarkerPath's name.
 const migrationMarker = ".bundled-skills-migrated"
 
-var alwaysInjectLine = regexp.MustCompile(`(?m)^always-inject:[^\n\r\x{2028}\x{2029}]*\n?`)
+var alwaysInjectLine = lazyre.New(`(?m)^always-inject:[^\n\r\x{2028}\x{2029}]*\n?`)
 
 // stripFirst is String#replace with a non-global regex.
-func stripFirst(re *regexp.Regexp, s string) string {
+func stripFirst(re *lazyre.Regexp, s string) string {
 	loc := re.FindStringIndex(s)
 	if loc == nil {
 		return s

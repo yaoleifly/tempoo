@@ -7,10 +7,10 @@ import (
 	"errors"
 	"mime/multipart"
 	"net/textproto"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 )
 
@@ -88,7 +88,7 @@ func formFile(field string, req *Request) (body []byte, contentType string, err 
 	return buf.Bytes(), w.FormDataContentType(), nil
 }
 
-var fluxModel = regexp.MustCompile(`(?i)^flux-`)
+var fluxModel = lazyre.New(`(?i)^flux-`)
 
 // deepgramError is deepgram.ts deepgramError.
 func deepgramError(res *providers.FetchResult) error {
@@ -583,7 +583,7 @@ func (c *client) gladia(ctx context.Context, cfg *Config, req *Request) (*Result
 	return &Result{Text: text, Language: lang}, nil
 }
 
-var tokenPlanKey = regexp.MustCompile(`(?i)^t?tp-`)
+var tokenPlanKey = lazyre.New(`(?i)^t?tp-`)
 
 // mimoHost is mimo.ts mimoHost.
 func mimoHost(key, region string) string {

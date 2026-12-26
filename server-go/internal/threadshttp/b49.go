@@ -22,7 +22,6 @@ import (
 	"log"
 	"math"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,6 +33,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -245,7 +245,7 @@ func hasContentParts(parts []any) bool {
 	return false
 }
 
-var dispatchRunID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+var dispatchRunID = lazyre.New(`^[A-Za-z0-9_-]{1,64}$`)
 
 const busyNote = "[This message arrived while you were busy with another turn. It was not part of that turn and is handled on its own, outside your turns: it gets a reply of its own and, if it asks for work, a background run whose result is posted in this conversation, quoting it. It is not missed — don't answer it or start it again. Asked about it, say it is being handled; `alma personal runs` lists the runs.]"
 
@@ -429,7 +429,7 @@ func pushRow(row effRow, parts []any, hasParts bool, hostZone string) (*effMsg, 
 	return &effMsg{parts: append([]any{textPart(line)}, parts...), hasParts: true, role: row.role, id: row.msgID, meta: row.msgMeta, sentAt: row.createdAt, zone: zone, src: row.msg, notes: len(notes) > 0}, nil
 }
 
-var zoneName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}$`)
+var zoneName = lazyre.New(`^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}$`)
 
 // localIn is formatSentAtLocal's tryFormat for one zone; ok=false when the
 // zone is not one Go reads as ICU would.

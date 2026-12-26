@@ -30,11 +30,11 @@ import (
 	"encoding/base64"
 	"errors"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/store"
 )
 
@@ -52,7 +52,7 @@ const (
 var sealMagic = []byte{0x00, 0x61, 0x6e, 0x31}
 
 // secretNameRe is SECRET_NAME_RE.
-var secretNameRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
+var secretNameRe = lazyre.New(`^[A-Z][A-Z0-9_]{0,63}$`)
 
 // nameError is secretsService.validateName.
 func nameError(name string) string {

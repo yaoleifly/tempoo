@@ -6,11 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // OS workspace / virtual desktop capture & silent restore across update
@@ -411,7 +412,7 @@ func updHyprFindClient(clients []updHyprClient, env updLinuxEnv, selfPID int, re
 	return pick(false)
 }
 
-var updDigitsRe = regexp.MustCompile(`^\d+$`)
+var updDigitsRe = lazyre.New(`^\d+$`)
 
 // updHyprWorkspaceTarget formats a Hyprland workspace target string for
 // movetoworkspacesilent:

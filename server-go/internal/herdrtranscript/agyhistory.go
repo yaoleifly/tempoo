@@ -24,13 +24,13 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodepath"
 	"github.com/yetone/alma/server-go/internal/store"
 )
@@ -141,7 +141,7 @@ func pbText(fields *PbFields, f float64) string {
 	return ""
 }
 
-var reAgyFrac = regexp.MustCompile(`\.\d+Z$`)
+var reAgyFrac = lazyre.New(`\.\d+Z$`)
 
 // agyStepTime is stepTime: the step's time as the transcript writes it
 // (2026-11-25T10:02:20Z), undefined when it has none; err when Node's
@@ -419,7 +419,7 @@ func IsAgyHistoryCopy(transcript string) bool {
 	return strings.HasPrefix(nodepath.Resolve(transcript), nodepath.Resolve(AgyCopiesDir())+string(filepath.Separator))
 }
 
-var reAgyID = regexp.MustCompile(`(?i)^[0-9a-f-]{36}$`)
+var reAgyID = lazyre.New(`(?i)^[0-9a-f-]{36}$`)
 
 // AgyHistoryCopy is agyHistoryCopy: for a conversation agy has written no
 // transcript for yet, a transcript-shaped copy of its steps from its

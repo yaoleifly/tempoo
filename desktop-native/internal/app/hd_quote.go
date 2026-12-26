@@ -34,7 +34,7 @@ import (
 // hdQuoteDraft is the composer of the herdr pane whose dock is on screen;
 // nil off the herdr page.
 func (a *App) hdQuoteDraft() *hdcDraft {
-	if !a.artHdMode() {
+	if !a.artHdMode() || a.sideHd != "" { // a side chat has its own composer
 		return nil
 	}
 	owner := a.artOwner()

@@ -7,15 +7,15 @@ package herdr
 // (testdata/coreturn-golden.jsonl).
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 var (
-	hcOpen = regexp.MustCompile(`<hc(` + jsS + `[^>]*)?>`)
-	hcRule = regexp.MustCompile(`^[─━═]{3,}$`)
+	hcOpen = lazyre.New(`<hc(` + jsS + `[^>]*)?>`)
+	hcRule = lazyre.New(`^[─━═]{3,}$`)
 )
 
 // BlankHcNotes is prompt.ts blankHcNotes: the rows of a HERDR Core note
@@ -60,7 +60,7 @@ func UnderInputBox(lines []string, h int) bool { return underInputBox(lines, h) 
 
 // agyFooter is agy's footer when it gives no keys: "? for shortcuts", or
 // "Press up to edit queued messages" while a message waits.
-var agyFooter = regexp.MustCompile(`^(\? for shortcuts|Press up to edit queued messages)\b`)
+var agyFooter = lazyre.New(`^(\? for shortcuts|Press up to edit queued messages)\b`)
 
 // InputBoxShows is prompt.ts inputBoxShows: whether the screen ends in the
 // agent's input box, its footer under it ("esc to cancel" while agy works,
@@ -101,7 +101,7 @@ func DialogShows(screen string) bool {
 
 // agyApprovalKeys is the keys row of agy's approval panel for a subagent's
 // call.
-var agyApprovalKeys = regexp.MustCompile(`^ctrl\+k approve\b.*\balt\+j manage\b`)
+var agyApprovalKeys = lazyre.New(`^ctrl\+k approve\b.*\balt\+j manage\b`)
 
 // AgyApprovalRow is prompt.ts agyApprovalRow: the keys row of agy's
 // approval panel when one stands right over its input box, -1 otherwise. A

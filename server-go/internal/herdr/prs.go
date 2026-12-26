@@ -22,7 +22,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +29,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -548,8 +548,8 @@ func (c *prCache) branchOfGit(ctx context.Context, cwd string) (branch string, r
 }
 
 var (
-	ghAuthRe  = regexp.MustCompile(`(?i)gh auth login|not logged in|authentication`)
-	ghPlainRe = regexp.MustCompile(`(?i)no pull requests found|could not determine|not a git repository|none of the git remotes|no git remotes`)
+	ghAuthRe  = lazyre.New(`(?i)gh auth login|not logged in|authentication`)
+	ghPlainRe = lazyre.New(`(?i)no pull requests found|could not determine|not a git repository|none of the git remotes|no git remotes`)
 	errOddRun = errors.New("herdr: unexpected run error")
 )
 

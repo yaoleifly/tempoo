@@ -1,9 +1,9 @@
 package htmlmd
 
 import (
-	"regexp"
 	"strings"
 
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 )
@@ -163,7 +163,7 @@ func Title(doc *html.Node) string {
 	return strings.Trim(asciiSpaceRun.ReplaceAllString(TextContent(t), " "), " ")
 }
 
-var asciiSpaceRun = regexp.MustCompile(`[ \t\n\r\f]+`)
+var asciiSpaceRun = lazyre.New(`[ \t\n\r\f]+`)
 
 // domino's serializer (NodeUtils.serializeOne).
 
@@ -206,7 +206,7 @@ func attrName(a html.Attribute) string {
 
 var escText = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", " ", "&nbsp;")
 var escAttr = strings.NewReplacer("&", "&amp;", `"`, "&quot;", "<", "&lt;", ">", "&gt;", " ", "&nbsp;")
-var closingComment = regexp.MustCompile(`(--!?)>`)
+var closingComment = lazyre.New(`(--!?)>`)
 
 func serializeOne(b *strings.Builder, kid, parent *html.Node) {
 	switch kid.Type {

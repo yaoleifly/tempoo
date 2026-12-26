@@ -9,13 +9,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // ChatImage is HerdrImage: a backend path or URL of an image.
@@ -387,7 +388,7 @@ func ParseChatPage(v any) *ChatPage {
 	return p
 }
 
-var reClaudeModel = regexp.MustCompile(`(?i)^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?$`)
+var reClaudeModel = lazyre.New(`(?i)^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?$`)
 
 // ModelDisplayName: "claude-opus-5-5" reads "Opus 5.5".
 func ModelDisplayName(model string) string {
@@ -498,12 +499,12 @@ type NoticeEvent struct {
 }
 
 var (
-	reNotice        = regexp.MustCompile(`(?i)^\s*(background command|background task|command|subagent|agent|monitor|task|workflow)\s+"([^"\n]+)"\s+([^\n]+?)\s*$`)
-	reExitCode      = regexp.MustCompile(`(?i)exit code (-?\d+)`)
-	reNoticeFailed  = regexp.MustCompile(`(?i)\b(fail|error|crash)`)
-	reNoticeWaiting = regexp.MustCompile(`(?i)\bwaiting\b`)
-	reNoticeStopped = regexp.MustCompile(`(?i)\b(stopped|killed|cancel+ed|interrupted|timed out)\b`)
-	reNoticeDone    = regexp.MustCompile(`(?i)^(has )?(finished|completed|succeeded|done)\b`)
+	reNotice        = lazyre.New(`(?i)^\s*(background command|background task|command|subagent|agent|monitor|task|workflow)\s+"([^"\n]+)"\s+([^\n]+?)\s*$`)
+	reExitCode      = lazyre.New(`(?i)exit code (-?\d+)`)
+	reNoticeFailed  = lazyre.New(`(?i)\b(fail|error|crash)`)
+	reNoticeWaiting = lazyre.New(`(?i)\bwaiting\b`)
+	reNoticeStopped = lazyre.New(`(?i)\b(stopped|killed|cancel+ed|interrupted|timed out)\b`)
+	reNoticeDone    = lazyre.New(`(?i)^(has )?(finished|completed|succeeded|done)\b`)
 	noticeSubjects  = map[string]string{"background command": "command", "command": "command", "agent": "agent", "subagent": "agent", "monitor": "monitor", "task": "task", "background task": "task", "workflow": "task"}
 )
 
@@ -573,7 +574,7 @@ func SupersededNotices(items []ChatItem) map[string]bool {
 // reUploadImage is a picture the composer attached: the path it was
 // uploaded to, under herdr/uploads, bare or in quotes (a path with a space,
 // as the Mac's "Application Support" has).
-var reUploadImage = regexp.MustCompile(`(?i)"[^"\n]*[\\/]herdr[\\/]uploads[\\/][^"\n]*\.(?:png|jpe?g|gif|webp|heic)"|[^\s"]*[\\/]herdr[\\/]uploads[\\/][^\s"]*\.(?:png|jpe?g|gif|webp|heic)`)
+var reUploadImage = lazyre.New(`(?i)"[^"\n]*[\\/]herdr[\\/]uploads[\\/][^"\n]*\.(?:png|jpe?g|gif|webp|heic)"|[^\s"]*[\\/]herdr[\\/]uploads[\\/][^\s"]*\.(?:png|jpe?g|gif|webp|heic)`)
 
 // containsFoldASCII reports whether s contains the lowercase ASCII substring
 // sub, case-insensitively and without allocating.
@@ -781,7 +782,7 @@ func lowerASCIIRune(r rune) rune {
 
 // Herdr Core (without its own ansi read) repaints each run of cells as
 // "\x1b[0;<sgr>m", so dim comes as "\x1b[0;2m" there, not "\x1b[2m".
-var reSuggestion = regexp.MustCompile(`^(?:\x1b\[0m)?\x1b\[(?:0;)?2m([^\x1b]+)\x1b\[0m\s*$`)
+var reSuggestion = lazyre.New(`^(?:\x1b\[0m)?\x1b\[(?:0;)?2m([^\x1b]+)\x1b\[0m\s*$`)
 
 // ClaudeSuggestion is claudeSuggestion: the dim text on an empty prompt line.
 func ClaudeSuggestion(ansi string) string {
@@ -805,10 +806,10 @@ func ClaudeSuggestion(ansi string) string {
 }
 
 var (
-	reMdLink   = regexp.MustCompile(`\[([^\]\n]*)\]\([^)\n]*\)`)
-	reMdCode   = regexp.MustCompile("`([^`\n]*)`")
-	reMdStrong = regexp.MustCompile(`\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~`)
-	reMdEm     = regexp.MustCompile(`(^|[^\w*])\*([^\s*][^*\n]*?)\*`)
+	reMdLink   = lazyre.New(`\[([^\]\n]*)\]\([^)\n]*\)`)
+	reMdCode   = lazyre.New("`([^`\n]*)`")
+	reMdStrong = lazyre.New(`\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~`)
+	reMdEm     = lazyre.New(`(^|[^\w*])\*([^\s*][^*\n]*?)\*`)
 )
 
 // PlainInline is a reply chip's text, sent as typed: inline code, **bold**,
@@ -836,11 +837,11 @@ type StatusLine struct {
 }
 
 var (
-	reCounters       = regexp.MustCompile(`\s*\(([^()]*)\)?\s*$`)
-	reCounted        = regexp.MustCompile(`\d+s|interrupt|tokens|to cancel`)
-	reClosedCounters = regexp.MustCompile(`\([^()]*(?:\d+s|interrupt|tokens|to cancel)[^()]*\)`)
-	reWideGap        = regexp.MustCompile(`\s{3,}`)
-	reCounter        = regexp.MustCompile(`^\s*(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?`)
+	reCounters       = lazyre.New(`\s*\(([^()]*)\)?\s*$`)
+	reCounted        = lazyre.New(`\d+s|interrupt|tokens|to cancel`)
+	reClosedCounters = lazyre.New(`\([^()]*(?:\d+s|interrupt|tokens|to cancel)[^()]*\)`)
+	reWideGap        = lazyre.New(`\s{3,}`)
+	reCounter        = lazyre.New(`^\s*(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?`)
 	spinners         = "·✢✳✶✻✽*•"
 	ompSpinners      = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏◜◠◝◞◡◟"
 )

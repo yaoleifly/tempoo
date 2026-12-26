@@ -35,7 +35,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -47,6 +46,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/refs"
 	"github.com/yetone/alma/server-go/internal/router"
@@ -772,7 +772,7 @@ func updateRow(ctx context.Context, db *sql.DB, id string, cols []string, vals [
 	return byID(ctx, db, id)
 }
 
-var pngDataURL = regexp.MustCompile(`^data:image/png;base64,[A-Za-z0-9+/]+=*$`)
+var pngDataURL = lazyre.New(`^data:image/png;base64,[A-Za-z0-9+/]+=*$`)
 
 func (s *Service) update(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
 	db := s.db()

@@ -30,7 +30,7 @@ type LeadOpen struct {
 type LeadChild struct {
 	Ref       string        `json:"ref"`
 	N         int           `json:"n"`
-	Agent     string        `json:"agent"` // alma | claude | codex | pi | omp | amp | opencode | devin | agy | grok
+	Agent     string        `json:"agent"` // alma | claude | codex | pi | omp | amp | opencode | devin | hermes | agy | grok
 	Kind      string        `json:"kind"`  // alma | herdr
 	Computer  *LeadComputer `json:"computer"`
 	Title     string        `json:"title"`

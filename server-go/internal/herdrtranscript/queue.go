@@ -100,7 +100,7 @@ func replayQueue(buf []byte) []QueuedMessage {
 		h.Write([]byte(t))
 		h.Write([]byte{0})
 		h.Write([]byte(q.content))
-		out = append(out, QueuedMessage{ID: hex.EncodeToString(h.Sum(nil))[:16], Text: trim(stripReminders(q.content))})
+		out = append(out, QueuedMessage{ID: hex.EncodeToString(h.Sum(nil))[:16], Text: trim(stripPlainMark(stripReminders(q.content)))})
 	}
 	return out
 }

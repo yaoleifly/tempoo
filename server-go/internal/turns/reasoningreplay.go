@@ -1,11 +1,10 @@
 package turns
 
 import (
-	"regexp"
-
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/ai/openaicompat"
 	"github.com/yetone/alma/server-go/ai/provider"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // reasoning-replay.ts: the OpenAI-compatible chat model replays every earlier
@@ -14,7 +13,7 @@ import (
 // history carrying its raw chain of thought as text is what OpenCode's
 // anti-distillation check blocks (Discord: 琪露诺).
 
-var claudeModelRE = regexp.MustCompile(`(?i)claude`)
+var claudeModelRE = lazyre.New(`(?i)claude`)
 
 // replaysReasoningAsText is a Claude model on the OpenAI-compatible chat model.
 func replaysReasoningAsText(m provider.LanguageModel) bool {
@@ -64,7 +63,7 @@ func stripAssistantReasoning(prompt provider.Prompt) provider.Prompt {
 // DeepSeek through a Magpie routing group, magpie:auto/deepseek-flash).
 // Mirrors electron/reasoning-replay.ts.
 
-var deepseekModelRE = regexp.MustCompile(`(?i)deepseek`)
+var deepseekModelRE = lazyre.New(`(?i)deepseek`)
 
 // passesBackEmptyReasoning is a DeepSeek model on the OpenAI-compatible chat
 // model, or one whose history already replays reasoning there: every

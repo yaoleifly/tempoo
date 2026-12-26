@@ -3,10 +3,11 @@ package herdr
 import (
 	"context"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // loginShellNames are readLoginShellEnv's variables.
@@ -21,8 +22,8 @@ func loginShellScript() string {
 	return "echo __ALMA_ENV__; " + strings.Join(parts, "; ")
 }
 
-var shellSession = regexp.MustCompile(`^(HERDR|HC)_SESSION=`)
-var shellSessionValue = regexp.MustCompile(`^[\w.-]+$`)
+var shellSession = lazyre.New(`^(HERDR|HC)_SESSION=`)
+var shellSessionValue = lazyre.New(`^[\w.-]+$`)
 
 // parseLoginShell is readLoginShellEnv's reading of the shell's output; nil
 // when it named nothing.

@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/ghstatus"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -52,7 +52,7 @@ const (
 	ghMaxErr = 64 * 1024
 )
 
-var prURLNumber = regexp.MustCompile(`/pull/([0-9]+)$`)
+var prURLNumber = lazyre.New(`/pull/([0-9]+)$`)
 
 // proc is one finished child process.
 type proc struct {
@@ -381,7 +381,7 @@ func gitIn(dir string) (string, bool) {
 // GET /api/workspaces/:id/github/pr/:number in Node.
 func PRByNumberEnabled() bool { return os.Getenv("ALMA_NODE_WS_PR_NUMBER") != "1" }
 
-var allDigits = regexp.MustCompile(`^[0-9]+$`)
+var allDigits = lazyre.New(`^[0-9]+$`)
 
 // getPRByNumber is getWorkspacePRByNumber (the Check out pull request
 // dialog): 404 {error:'Not found'} for an unknown workspace or a number that

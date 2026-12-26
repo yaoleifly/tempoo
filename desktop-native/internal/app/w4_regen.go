@@ -31,6 +31,7 @@ func (a *App) w4RegenPayload(threadID string) map[string]any {
 	if a.cmpSupportsReasoning(m) {
 		payload["reasoningEffort"] = a.cmpEffort(threadID, m)
 	}
+	a.ux34Restrict(threadID, payload) // ux34_side_agent.go: a side question reads
 	return payload
 }
 
@@ -51,12 +52,14 @@ func (a *App) w4Regenerate(threadID, assistantID string) {
 		payload["regenerate"] = true
 		a.fa1RetryEndStart(threadID) // fa1_edit.go: onRetryStart('')
 	}
-	stopFirst := a.generating[threadID]
+	stop := func() error { return nil }
+	if a.generating[threadID] {
+		stop = a.ux34Sender(threadID, sock, "stop_generation", map[string]any{"threadId": threadID})
+	}
+	send := a.ux34Sender(threadID, sock, "generate_response", payload) // ux34_side_agent.go
 	go func() {
-		if stopFirst {
-			_ = sock.Send(a.ctx, "stop_generation", map[string]any{"threadId": threadID})
-		}
-		if err := sock.Send(a.ctx, "generate_response", payload); err != nil {
+		_ = stop()
+		if err := send(); err != nil {
 			a.update(func() { a.showToast("Couldn't regenerate: " + err.Error()) })
 		}
 	}()

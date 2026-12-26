@@ -140,17 +140,67 @@ function unlinkManagedLink(skillDir: string): boolean {
     }
 }
 
+function isAgentsDir(dir: string): boolean {
+    return path.basename(dir) === 'skills' && path.basename(path.dirname(dir)) === '.agents';
+}
+
+/** dir is the skills folder of an agent that reads ~/.agents/skills too: Codex, pi and omp (Claude Code does not). */
+function readsAgentsDir(dir: string): boolean {
+    if (path.basename(dir) !== 'skills') return false;
+    const own = path.dirname(dir);
+    if (path.basename(own) === '.codex') return true;
+    return path.basename(own) === 'agent' && ['.pi', '.omp'].includes(path.basename(path.dirname(own)));
+}
+
+/** ~/.agents/skills holds a SKILL.md of this name. */
+function inAgentsDir(name: string, dirs: readonly string[]): boolean {
+    const dir = dirs.find(isAgentsDir);
+    try {
+        return dir !== undefined && fs.statSync(path.join(dir, name, 'SKILL.md')).isFile();
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * With the skill in ~/.agents/skills, the agent whose skills folder is dir reads it there and needs no copy in dir:
+ * with both, pi warned of a name collision at every start and Codex listed the skill twice (Discord: cheng). Not
+ * where the copy in dir is that one, or one another agent reads, under another name (a folder linked to the other):
+ * taking it away would take theirs. As server-go's skills.HasInAgentsDir.
+ */
+function hasInAgentsDir(name: string, dir: string, dirs: readonly string[]): boolean {
+    if (!readsAgentsDir(dir)) return false;
+    const at = (d: string) => fs.statSync(path.join(d, name, 'SKILL.md'), { bigint: true, throwIfNoEntry: false });
+    try {
+        const here = at(dir);
+        if (!here) return true;
+        return !dirs.some(d => {
+            if (readsAgentsDir(d)) return false;
+            const there = at(d);
+            return there !== undefined && there.ino === here.ino && there.dev === here.dev;
+        });
+    } catch {
+        return false;
+    }
+}
+
 /**
  * Writes a skill Alma keeps (its text carries MARKER) into each folder; a copy without the marker is the user's
  * and stays. Where the skill stays out (skillStaysOut), the copy Alma wrote before goes, and a folder that is that
  * one through a link (skillLandsOut) gets none: an agent whose skills folder is ~/.agents/skills goes without it,
- * since agy reads that folder too. An agent's link to Alma's copy there gives way to a copy of its own.
+ * since agy reads that folder too. An agent's link to Alma's copy there gives way to a copy of its own. Any other
+ * skill goes to ~/.agents/skills first, and an agent that reads that folder beside its own (hasInAgentsDir) has no
+ * second copy: the one Alma wrote before goes.
  */
 export function installManagedSkill(name: string, text: string, dirs = agentSkillDirs()): string[] {
     const written: string[] = [];
     const out = dirs.filter(d => skillStaysOut(name, d)).map(realPlace);
-    for (const dir of dirs) {
+    for (const dir of [...dirs.filter(isAgentsDir), ...dirs.filter(d => !isAgentsDir(d))]) {
         if (skillStaysOut(name, dir)) {
+            removeManagedSkill(name, [dir]);
+            continue;
+        }
+        if (out.length === 0 && inAgentsDir(name, dirs) && hasInAgentsDir(name, dir, dirs)) {
             removeManagedSkill(name, [dir]);
             continue;
         }

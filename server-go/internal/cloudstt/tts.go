@@ -3,12 +3,12 @@ package cloudstt
 import (
 	"context"
 	"errors"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/speechtext"
 )
@@ -471,10 +471,10 @@ func (c *client) doubaoSpeak(ctx context.Context, cfg *ttsConfig, text string) (
 }
 
 var (
-	mimoStyleEnd = regexp.MustCompile(`[。.！!]+$`)
-	mimoTagSplit = regexp.MustCompile(`[\s、,，/]+`)
-	mimoTagWord  = regexp.MustCompile(`^[\p{L}\p{N}'-]+$`)
-	cjkIdeograph = regexp.MustCompile(`[\x{3400}-\x{9fff}]`)
+	mimoStyleEnd = lazyre.New(`[。.！!]+$`)
+	mimoTagSplit = lazyre.New(`[\s、,，/]+`)
+	mimoTagWord  = lazyre.New(`^[\p{L}\p{N}'-]+$`)
+	cjkIdeograph = lazyre.New(`[\x{3400}-\x{9fff}]`)
 )
 
 // mimoStyleTag is mimo.ts mimoStyleTag: a few short style words as MiMo's
@@ -553,9 +553,9 @@ func (c *client) mimoSpeak(ctx context.Context, cfg *ttsConfig, text string) ([]
 }
 
 var (
-	murfGen3   = regexp.MustCompile(`(?i)^gen[\s_-]*3$`)
-	murfVoice  = regexp.MustCompile(`(?i)^([a-z]{2})-([a-z]{2})-`)
-	hanScript  = regexp.MustCompile(`\p{Han}`)
+	murfGen3   = lazyre.New(`(?i)^gen[\s_-]*3$`)
+	murfVoice  = lazyre.New(`(?i)^([a-z]{2})-([a-z]{2})-`)
+	hanScript  = lazyre.New(`\p{Han}`)
 	murfFields = []string{"errorMessage", "message", "error", "detail"}
 )
 
@@ -644,21 +644,21 @@ func (c *client) murfGenerate(ctx context.Context, key string, body *jsonx.Objec
 }
 
 var (
-	dashscopeAudioTTSNext = regexp.MustCompile(`^qwen-audio-[\d.]+-tts-next`)
-	dashscopeCJKText      = regexp.MustCompile(`[\x{3040}-\x{30ff}\x{3400}-\x{9fff}\x{ac00}-\x{d7af}]`)
-	dashscopePromptEnd    = regexp.MustCompile(`[\s\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}\x{0b}。.:：,，]+$`)
-	dashscopeVoiceUpper   = regexp.MustCompile(`^[A-Z]`)
-	dashscopeV35          = regexp.MustCompile(`^cosyvoice-v3\.5`)
+	dashscopeAudioTTSNext = lazyre.New(`^qwen-audio-[\d.]+-tts-next`)
+	dashscopeCJKText      = lazyre.New(`[\x{3040}-\x{30ff}\x{3400}-\x{9fff}\x{ac00}-\x{d7af}]`)
+	dashscopePromptEnd    = lazyre.New(`[\s\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}\x{0b}。.:：,，]+$`)
+	dashscopeVoiceUpper   = lazyre.New(`^[A-Z]`)
+	dashscopeV35          = lazyre.New(`^cosyvoice-v3\.5`)
 	// dashscopeSystemVoices is SYSTEM_VOICES: a model's own voice.
 	dashscopeSystemVoices = []struct {
-		re    *regexp.Regexp
+		re    *lazyre.Regexp
 		voice string
 	}{
-		{regexp.MustCompile(`^cosyvoice-v3-(flash|plus)`), "longanyang"},
-		{regexp.MustCompile(`^cosyvoice-v2`), "longxiaochun_v2"},
-		{regexp.MustCompile(`^cosyvoice-v1`), "longxiaochun"},
-		{regexp.MustCompile(`^qwen-audio-3\.1-tts`), "longanhuan_v3.1"},
-		{regexp.MustCompile(`^qwen-audio-3\.0-tts`), "longanhuan_v3.6"},
+		{lazyre.New(`^cosyvoice-v3-(flash|plus)`), "longanyang"},
+		{lazyre.New(`^cosyvoice-v2`), "longxiaochun_v2"},
+		{lazyre.New(`^cosyvoice-v1`), "longxiaochun"},
+		{lazyre.New(`^qwen-audio-3\.1-tts`), "longanhuan_v3.1"},
+		{lazyre.New(`^qwen-audio-3\.0-tts`), "longanhuan_v3.6"},
 	}
 )
 

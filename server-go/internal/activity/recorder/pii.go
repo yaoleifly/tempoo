@@ -16,6 +16,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // jsSpace is the members of JS's \s.
@@ -119,7 +121,7 @@ func luhn(d []byte) bool {
 }
 
 // regexMeta is the class compileCustomRules escapes for a literal rule.
-var regexMeta = regexp.MustCompile(`[.*+?^${}()|[\]\\]`)
+var regexMeta = lazyre.New(`[.*+?^${}()|[\]\\]`)
 
 type cachedCustomRule struct {
 	re *regexp.Regexp

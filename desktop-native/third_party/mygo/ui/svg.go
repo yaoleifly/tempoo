@@ -32,6 +32,7 @@ type SVG struct {
 	doc  *svg.Doc
 	id   uint64
 	w, h float32
+	lazy *lazySVG // alma patch: of LazySVG, which has no doc
 }
 
 var lastSVG atomic.Uint64
@@ -63,13 +64,18 @@ func MustParseSVG(data []byte) *SVG {
 
 // Size returns the size the SVG says it has, its width and height or
 // those of its viewBox, which Image shows as DIPs.
-func (s *SVG) Size() (w, h float32) { return s.w, s.h }
+func (s *SVG) Size() (w, h float32) {
+	if s.lazy != nil {
+		s.lazy.measure(s)
+	}
+	return s.w, s.h
+}
 
 func (s *SVG) imageSize() (float32, float32) {
 	if s == nil {
 		return 0, 0
 	}
-	return s.w, s.h
+	return s.Size()
 }
 
 // Icon creates an element showing an SVG as an icon: its shapes in the
@@ -86,8 +92,10 @@ func (s *SVG) imageSize() (float32, float32) {
 func coreIcon(c *context, s *SVG) *node {
 	e := c.newElement(kindIcon)
 	e.svg = s
-	if s != nil && s.h > 0 {
-		e.aspect = s.w / s.h
+	if s != nil {
+		if w, h := s.Size(); h > 0 {
+			e.aspect = w / h
+		}
 	}
 	return e
 }
@@ -228,9 +236,9 @@ func (rt *engine) rasterizeIcon() (int, int, []byte) {
 	j := &rt.svgs.job
 	img := rt.canvasFor(j.cw, j.ch)
 	if j.rotate != 0 {
-		j.s.doc.DrawRotated(img, color.NRGBA{A: 255}, float64(j.w), float64(j.h), float64(j.rotate))
+		j.s.document().DrawRotated(img, color.NRGBA{A: 255}, float64(j.w), float64(j.h), float64(j.rotate))
 	} else {
-		j.s.doc.Draw(img, color.NRGBA{A: 255}, false)
+		j.s.document().Draw(img, color.NRGBA{A: 255}, false)
 	}
 	n := j.cw * j.ch
 	if cap(rt.svgs.mask) < n {
@@ -246,7 +254,11 @@ func (rt *engine) rasterizeIcon() (int, int, []byte) {
 // drawSVG paints an SVG in its own colors, with current for currentColor,
 // scaled into box as fit says, clipped to radius and in gray if gray.
 func (p *Painter) drawSVG(s *SVG, box Rect, fit Fit, radius [4]float32, current Color, gray bool) {
-	if s == nil || s.w <= 0 || s.h <= 0 || !p.visible(box, 0) {
+	if s == nil || !p.visible(box, 0) {
+		return
+	}
+	sw, sh := s.Size()
+	if sw <= 0 || sh <= 0 {
 		return
 	}
 	dst := box
@@ -254,13 +266,13 @@ func (p *Painter) drawSVG(s *SVG, box Rect, fit Fit, radius [4]float32, current 
 		scale := float32(1)
 		switch fit {
 		case Contain:
-			scale = min(box.W/s.w, box.H/s.h)
+			scale = min(box.W/sw, box.H/sh)
 		case Cover:
-			scale = max(box.W/s.w, box.H/s.h)
+			scale = max(box.W/sw, box.H/sh)
 		case ScaleDown:
-			scale = min(box.W/s.w, box.H/s.h, 1)
+			scale = min(box.W/sw, box.H/sh, 1)
 		}
-		dst.W, dst.H = s.w*scale, s.h*scale
+		dst.W, dst.H = sw*scale, sh*scale
 		dst.X += (box.W - dst.W) / 2
 		dst.Y += (box.H - dst.H) / 2
 	}
@@ -269,7 +281,7 @@ func (p *Painter) drawSVG(s *SVG, box Rect, fit Fit, radius [4]float32, current 
 	if w <= 0 || h <= 0 || w > 4096 || h > 4096 {
 		return
 	}
-	if !s.doc.UsesCurrentColor() {
+	if !s.usesCurrentColor() {
 		current = Color{}
 	}
 	// Pictures are bitmaps in sRGB: current draws there as its nearest
@@ -312,7 +324,7 @@ func (rt *engine) picture(k pictureKey) *scene.Image {
 		img = scene.NewImageRGBA(k.w, k.h, make([]byte, k.w*k.h*4))
 	}
 	c := k.color
-	k.s.doc.Draw(&image.RGBA{Pix: img.Pix, Stride: k.w * 4, Rect: image.Rect(0, 0, k.w, k.h)}, color.NRGBA{c.R, c.G, c.B, c.A}, k.stretch)
+	k.s.document().Draw(&image.RGBA{Pix: img.Pix, Stride: k.w * 4, Rect: image.Rect(0, 0, k.w, k.h)}, color.NRGBA{c.R, c.G, c.B, c.A}, k.stretch)
 	img.Changed()
 	pics[k] = &picture{img: img, used: rt.frame}
 	return img

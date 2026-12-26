@@ -4,22 +4,23 @@ package herdr
 // shared/lib/herdr/prompt.ts ompApproval / ompApprovalRow.
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 var (
-	ompApprovalTopUniRe   = regexp.MustCompile(`^[╭┌]─` + jsS + `*(.*?)` + jsS + `*─+[╮┐]$`)
-	ompApprovalTopASCIIRe = regexp.MustCompile(`^\+-` + jsS + `*(.*?)` + jsS + `*-+\+$`)
-	ompApprovalHintsRe    = regexp.MustCompile(`(?:\bchoose\b.*\bselect\b|\bdeny and send\b|\bapprove\b.*\bdeny\b|\bapprove` + jsS + `*·)`)
-	ompApprovalSelectRe   = regexp.MustCompile(`\b(?:choose|select|deny and send)\b`)
-	ompApprovalDraftingRe = regexp.MustCompile(`\bdeny and send\b`)
-	ompApprovalCursorRe   = regexp.MustCompile("^([❯›→▶➤>]|" + "\uf054" + `)` + jsS + `+([^` + jsS[1:] + jsDot + `*)$`)
-	ompApprovalRememberRe = regexp.MustCompile("^(?:(☐|\\[ \\]|" + "\uf096" + ")|(☑|▣|\\[[xX]\\]|" + "\uf14a" + `))` + jsS + `+(Rem[^` + jsS[1:] + `*` + jsDot + `*)$`)
-	ompApprovalApproveRe  = regexp.MustCompile(`^(?:Always` + jsS + `+)?Approve(?:\b|…|\.\.\.|$)`)
-	ompApprovalDenyRe     = regexp.MustCompile(`^Deny(?:\b|…|\.\.\.|$)`)
+	ompApprovalTopUniRe   = lazyre.New(`^[╭┌]─` + jsS + `*(.*?)` + jsS + `*─+[╮┐]$`)
+	ompApprovalTopASCIIRe = lazyre.New(`^\+-` + jsS + `*(.*?)` + jsS + `*-+\+$`)
+	ompApprovalHintsRe    = lazyre.New(`(?:\bchoose\b.*\bselect\b|\bdeny and send\b|\bapprove\b.*\bdeny\b|\bapprove` + jsS + `*·)`)
+	ompApprovalSelectRe   = lazyre.New(`\b(?:choose|select|deny and send)\b`)
+	ompApprovalDraftingRe = lazyre.New(`\bdeny and send\b`)
+	ompApprovalCursorRe   = lazyre.New("^([❯›→▶➤>]|" + "\uf054" + `)` + jsS + `+([^` + jsS[1:] + jsDot + `*)$`)
+	ompApprovalRememberRe = lazyre.New("^(?:(☐|\\[ \\]|" + "\uf096" + ")|(☑|▣|\\[[xX]\\]|" + "\uf14a" + `))` + jsS + `+(Rem[^` + jsS[1:] + `*` + jsDot + `*)$`)
+	ompApprovalApproveRe  = lazyre.New(`^(?:Always` + jsS + `+)?Approve(?:\b|…|\.\.\.|$)`)
+	ompApprovalDenyRe     = lazyre.New(`^Deny(?:\b|…|\.\.\.|$)`)
 )
 
 type ompChoiceKind uint8

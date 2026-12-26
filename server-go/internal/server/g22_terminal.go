@@ -33,7 +33,6 @@ import (
 	osuser "os/user"
 	"path"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -41,6 +40,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 func (s *Server) termIdle() bool { return s.idleFor("TERMSPEC") }
@@ -366,8 +366,8 @@ func formatCFUserTextEncoding(uid int, file string) (string, bool) {
 }
 
 var (
-	langUTF8   = regexp.MustCompile(`(?i)utf-?8`)
-	langPrefix = regexp.MustCompile(`^[a-z]{2,3}_[A-Z]{2}`)
+	langUTF8   = lazyre.New(`(?i)utf-?8`)
+	langPrefix = lazyre.New(`^[a-z]{2,3}_[A-Z]{2}`)
 )
 
 // terminalEnv is terminalEnv.ts in place; false for a LANG its regexps
@@ -495,7 +495,7 @@ func passwdShell(passwd, uid string) string {
 var (
 	warnedShellMu sync.Mutex
 	warnedShell   string
-	quotedShell   = regexp.MustCompile(`^(["'])(.*)(["'])$`)
+	quotedShell   = lazyre.New(`^(["'])(.*)(["'])$`)
 )
 
 // getTerminalShell is shellDetector.ts's: terminal.shell when it resolves,

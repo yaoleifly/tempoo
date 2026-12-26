@@ -12,12 +12,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const cdnBaseURL = "https://novac2c.cdn.weixin.qq.com/c2c"
@@ -144,7 +144,7 @@ func staleContextToken(resp any) bool {
 
 // ── AES-128-ECB (PKCS7), the CDN's encryption ──
 
-var hex32 = regexp.MustCompile(`^[0-9a-fA-F]{32}$`)
+var hex32 = lazyre.New(`^[0-9a-fA-F]{32}$`)
 
 // nodeBase64 is Buffer.from(s, 'base64'): lenient (URL-safe letters,
 // missing padding and stray characters accepted).
@@ -263,17 +263,17 @@ func mimeFromFilename(name string) string {
 const jsS = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
 
 var mdSteps = []struct {
-	re  *regexp.Regexp
+	re  *lazyre.Regexp
 	rep string
 }{
-	{regexp.MustCompile("(?m)^```[a-zA-Z]*[" + jsS + "]*$"), ""},
-	{regexp.MustCompile(`(?m)^#{1,6}[` + jsS + `]+([^\n\r\x{2028}\x{2029}]+)$`), "${1}"},
-	{regexp.MustCompile(`\*{1,3}([^*]+)\*{1,3}`), "${1}"},
-	{regexp.MustCompile(`_{1,3}([^_]+)_{1,3}`), "${1}"},
-	{regexp.MustCompile("`([^`]+)`"), "${1}"},
-	{regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`), "${1} (${2})"},
-	{regexp.MustCompile(`!\[([^\]]*)\]\([^)]+\)`), "${1}"},
-	{regexp.MustCompile(`\n{3,}`), "\n\n"},
+	{lazyre.New("(?m)^```[a-zA-Z]*[" + jsS + "]*$"), ""},
+	{lazyre.New(`(?m)^#{1,6}[` + jsS + `]+([^\n\r\x{2028}\x{2029}]+)$`), "${1}"},
+	{lazyre.New(`\*{1,3}([^*]+)\*{1,3}`), "${1}"},
+	{lazyre.New(`_{1,3}([^_]+)_{1,3}`), "${1}"},
+	{lazyre.New("`([^`]+)`"), "${1}"},
+	{lazyre.New(`\[([^\]]+)\]\(([^)]+)\)`), "${1} (${2})"},
+	{lazyre.New(`!\[([^\]]*)\]\([^)]+\)`), "${1}"},
+	{lazyre.New(`\n{3,}`), "\n\n"},
 }
 
 // markdownToPlainText is markdownToPlainText (WeChat renders no Markdown).

@@ -458,6 +458,9 @@ func (a *App) hdcSubmit(ps *hdcPaneSt, d *hdcDraft, onSent func(string)) {
 		a.hdcOpenRewind(a.hdcSt(), ps, "")
 		return
 	}
+	if len(d.atts) == 0 && a.ux34AgentTurn(ps, d) {
+		return // `/side question`: a side chat about the session (ux34_side_agent.go)
+	}
 	if d.sending && strings.TrimSpace(d.text) != "" {
 		// Return again before the last send has gone: kept in the box.
 		a.showToast(i18n.T("herdr.dock.stillSending", "The last message is still being sent. Send this one when it's through."))
@@ -546,7 +549,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	}
 	var matches []herdr.SlashCommand
 	if asked {
-		matches = herdr.MatchSlashCommands(herdr.MergeSlashCommands(builtins, d.own), query)
+		matches = herdr.MatchSlashCommands(herdr.MergeSlashCommands(a.ux34SlashCommands(sel, builtins), d.own), query)
 	}
 	// The "$" list: codex's skills, while a "$name" is typed at the end, as
 	// codex's own composer lists them (Discord: xsw); the "@" list: Claude
@@ -711,10 +714,23 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				})
 			})
 			ph := a.leadHerdrPlaceholder(i18n.T("herdr.composer.placeholder", "Message {{name}}", "name", pane.AgentName()), sel) // lead_ui.go
-			ta := ui.TextAreaBase(c.Key("ta"), &d.text).Lines(1, 9).MinHeight(44).FillWidth().
+			// composer_expand.go: opened, Enter breaks the line
+			exp := cmpExpandHdc(ps.key)
+			expanded := a.cmpExpanded(exp)
+			submit := func() {
+				can := d.canSend()
+				a.hdcSubmit(ps, d, onSent)
+				if can && d.text == "" { // it went
+					a.cmpSetExpanded(exp, false)
+				}
+			}
+			var ta ui.Element
+			taBox := ui.Box(c.Key("ta-box")).FillWidth()
+			taBox.Children(func() { ta = ui.TextAreaBase(c.Key("ta"), &d.text) })
+			ta.Lines(1, 9).MinHeight(44).FillWidth().
 				Placeholder(ph).Label(ph).
 				PlaceholderColor(p.MutedForeground.Alpha(.6)).TextColor(p.Foreground).FontSize(textBody).LineHeight(1.5). // Alma's message size; Font Size zooms both
-				Padding(9.75, 13, 3.25, 13).Background(ui.Transparent).BorderWidth(0).
+				Padding(9.75, cmpExpandPad, 3.25, 13).Background(ui.Transparent).BorderWidth(0).
 				OnPaste(func(t string) bool { return a.hdcPaste(ps, d, t) }).
 				OnTextKey(func(k ui.TextKey) bool {
 					if k.Composing() {
@@ -754,13 +770,17 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						k.SetText(d.text)
 						return true
 					}
-					if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 {
-						d.text = k.Text()
-						d.interrupt = a.hdcInterrupts(k.Mods&ui.Cmd != 0, pane.AgentStatus == "working")
-						a.hdcSubmit(ps, d, onSent)
+					if expanded && k.Key == ui.KeyEscape && k.Mods == 0 {
+						a.update(func() { a.cmpSetExpanded(exp, false) })
 						return true
 					}
-					if k.Key == ui.KeyEnter && k.Mods == ui.Shift {
+					if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 && (!expanded || k.Mods&ui.Cmd != 0) {
+						d.text = k.Text()
+						d.interrupt = a.hdcInterrupts(!expanded && k.Mods&ui.Cmd != 0, pane.AgentStatus == "working")
+						submit()
+						return true
+					}
+					if k.Key == ui.KeyEnter && (k.Mods == ui.Shift || expanded && k.Mods == 0) {
 						st, en := k.Selection()
 						if s, at, ok := cmpMarkdownListEnter(k.Text(), st, en); ok { // composer_mdlist.go (X: @JonahFu)
 							k.SetText(s)
@@ -776,6 +796,11 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				d.caret = -1
 			}
 			d.hdcMarks(c, ta, p, builtins, mSigil) // cmp_marks.go
+			if ta.Focused() && d.edit != "" {
+				a.cmp.hdcEdit = d // Esc leaves the edit (hdcEditEscape)
+			}
+			a.cmpExpandHeight(c, ta, exp, 44, false)
+			taBox.Children(func() { a.cmpExpandButton(c, p, taBox, card, ta, exp, 6.5) })
 			if d.focus {
 				ta.Focus()
 				d.focus = false
@@ -812,9 +837,9 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				ui.Box(c.Key("spacer")).Grow(1)
 				hdcContextMeter(c, p, st.Settings, onCompact)
 				a.hdcPromptOptAction(c, p, ps.key, d)
-				a.hdcSendButton(c, p, d, pane.AgentStatus == "working", func() {
+				a.hdcSendButton(c, p, d, pane.AgentStatus == "working", expanded, func() {
 					d.interrupt = a.hdcInterrupts(false, pane.AgentStatus == "working")
-					a.hdcSubmit(ps, d, onSent)
+					submit()
 				})
 			})
 		})
@@ -843,11 +868,14 @@ func (a *App) hdcInterrupts(cmdEnter, working bool) bool {
 // sends; faint when there's nothing to send. While the agent works its
 // tooltip tells of ⌘Enter, which stops the turn before sending (with
 // Follow-up set to Steer, Enter and the button already do).
-func (a *App) hdcSendButton(c *ui.Context, p *theme.Palette, d *hdcDraft, working bool, submit func()) {
+// An opened composer's names the chord that sends (composer_expand.go).
+func (a *App) hdcSendButton(c *ui.Context, p *theme.Palette, d *hdcDraft, working, expanded bool, submit func()) {
 	can := d.canSend()
 	b := ui.ButtonBase(c.Key("send")).Size(22.75, 22.75).Radius(9999).Justify(ui.Center).AlignItems(ui.Center).
 		Label(i18n.T("herdr.composer.send", "Send"))
-	if working && !a.followUpSteerDefault() {
+	if expanded {
+		b.Tooltip(i18n.T("herdr.composer.send", "Send") + " (" + kbLabel(cmpExpandSendKey("Enter")) + ")")
+	} else if working && !a.followUpSteerDefault() {
 		b.Tooltip(i18n.T("herdr.composer.interruptHint", "{{keys}} stops the agent and sends", "keys", kbLabel("Cmd+Enter")))
 	}
 	// disabled:opacity-100: its own faint look, not Disabled's half

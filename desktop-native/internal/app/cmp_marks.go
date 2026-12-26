@@ -1,7 +1,6 @@
 package app
 
 import (
-	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -9,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -24,7 +24,7 @@ import (
 // it was heading for; Backspace right after the icon takes the "/" and so
 // shows the scheme again.
 
-var cmpLinkRe = regexp.MustCompile(`https?://[^\s<>"'` + "`" + `，。；：！？、（）【】「」『』《》]+`)
+var cmpLinkRe = lazyre.New(`https?://[^\s<>"'` + "`" + `，。；：！？、（）【】「」『』《》]+`)
 
 const cmpLinkMax = 40 // links drawn as such in one draft
 

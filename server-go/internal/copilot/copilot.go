@@ -23,7 +23,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -32,6 +31,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/authbase"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/router"
 )
@@ -75,7 +75,7 @@ var requestHeaders = []kv{
 }
 
 // AccountIDRe is COPILOT_ACCOUNT_ID_RE (electron/server.ts).
-var AccountIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+var AccountIDRe = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // Service owns the account store and the caches.
 type Service struct {

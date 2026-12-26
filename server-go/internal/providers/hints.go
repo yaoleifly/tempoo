@@ -4,16 +4,16 @@ import (
 	"crypto/rand"
 	"math"
 	"math/big"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // maxEffortModel is MAX_EFFORT_MODEL_PATTERN (electron/reasoning-levels.ts).
-var maxEffortModel = regexp.MustCompile(`(?i)(?:^|/)gpt-(?:5\.(?:[6-9]|\d{2,})|[6-9]|\d{2,})(?:[.\-_]|$)`)
+var maxEffortModel = lazyre.New(`(?i)(?:^|/)gpt-(?:5\.(?:[6-9]|\d{2,})|[6-9]|\d{2,})(?:[.\-_]|$)`)
 
 // inferReasoningLevels is inferReasoningLevels: nil when none.
 func inferReasoningLevels(modelID string) []any {
@@ -334,7 +334,7 @@ func isASCII(s string) bool {
 }
 
 // openAIOwnModel is gateway-model-hints.ts OPENAI_OWN_MODEL.
-var openAIOwnModel = regexp.MustCompile(`^(gpt-|o\d|chatgpt-|chat-latest|codex-)`)
+var openAIOwnModel = lazyre.New(`^(gpt-|o\d|chatgpt-|chat-latest|codex-)`)
 
 // GatewayModelAPIFormat is gateway-model-hints.ts gatewayModelApiFormat:
 // "openai-responses" for a gateway item whose native_endpoints (Magpie's:

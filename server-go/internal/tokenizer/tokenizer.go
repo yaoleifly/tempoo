@@ -6,18 +6,18 @@ package tokenizer
 
 import (
 	"os"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jieba"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // cjk is tokenizer.ts CJK_REGEX (one character) and CJK_SEQUENCE_REGEX
 // (a run).
 var (
-	cjk    = regexp.MustCompile(`[\x{4e00}-\x{9fff}\x{3400}-\x{4dbf}\x{3040}-\x{309f}\x{30a0}-\x{30ff}\x{ac00}-\x{d7af}]`)
-	cjkRun = regexp.MustCompile(`[\x{4e00}-\x{9fff}\x{3400}-\x{4dbf}\x{3040}-\x{309f}\x{30a0}-\x{30ff}\x{ac00}-\x{d7af}]+`)
+	cjk    = lazyre.New(`[\x{4e00}-\x{9fff}\x{3400}-\x{4dbf}\x{3040}-\x{309f}\x{30a0}-\x{30ff}\x{ac00}-\x{d7af}]`)
+	cjkRun = lazyre.New(`[\x{4e00}-\x{9fff}\x{3400}-\x{4dbf}\x{3040}-\x{309f}\x{30a0}-\x{30ff}\x{ac00}-\x{d7af}]+`)
 )
 
 // JiebaEnv is the kill switch: set to 1, CJK text goes back to Node.

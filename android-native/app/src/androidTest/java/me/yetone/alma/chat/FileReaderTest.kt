@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -28,7 +29,9 @@ import androidx.core.view.WindowCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import me.yetone.alma.design.PageLayerView
 import me.yetone.alma.design.ProvideGlass
 import me.yetone.alma.markdown.MermaidBlockView
@@ -45,7 +48,10 @@ import java.io.File
 /** A text file opens as a layer of the page, a few rows to a text, and copies as the file's own lines (postmortem 512). */
 @RunWith(AndroidJUnit4::class)
 class FileReaderTest {
-    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    // Effects go on on the main thread, as in the app: the rule's own dispatcher
+    // goes on where the background work ended, in the middle of a measure.
+    @OptIn(ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>(StandardTestDispatcher())
     private var diagram by mutableStateOf(false)
     private val flow = "flowchart TD\n  A[Phone] --> B{Relay}\n  B --> C[Mac]\n  B --> D[Server]"
     private val instrumentation = InstrumentationRegistry.getInstrumentation()

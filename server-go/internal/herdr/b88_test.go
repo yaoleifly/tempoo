@@ -312,7 +312,7 @@ func TestB88Task(t *testing.T) {
 	var prompted string
 	f.calls["agent.prompt"] = func(p *jsonx.Object) (any, *jsonx.Object) { prompted = js(p); return map[string]any{}, nil }
 	reg, _ := hubReg(f)
-	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"agent":"gemini"}`, 400), `{"error":{"code":"bad_request","message":"agent is claude, codex, pi, omp, amp, opencode, devin, agy or grok"}}`)
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"agent":"gemini"}`, 400), `{"error":{"code":"bad_request","message":"agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy or grok"}}`)
 	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"pane":"p2","text":"go"}`, 200), `{"error":{"code":"busy","message":"p2 is in the middle of a turn, so it can't take a task now. To only show the user where it is, run `+"`alma herdr card --pane p2`"+` (its card, nothing sent); to hand work over, wait until it is free, pick a free chat or open a new one"}}`)
 	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"pane":"p1","text":"  "}`, 200), `{"error":{"code":"bad_request","message":"the task is empty"}}`)
 	f.attach = jsonx.NewObject()

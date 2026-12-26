@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/compaction"
 	"github.com/yetone/alma/server-go/internal/computeruse"
 	"github.com/yetone/alma/server-go/internal/debugsrv"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/originguard"
 	"github.com/yetone/alma/server-go/internal/speechtext"
 	"github.com/yetone/alma/server-go/internal/tts"
@@ -21,7 +22,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -137,6 +137,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/screenlive"
 	"github.com/yetone/alma/server-go/internal/secrets"
 	"github.com/yetone/alma/server-go/internal/settings"
+	"github.com/yetone/alma/server-go/internal/sidechat"
 	"github.com/yetone/alma/server-go/internal/simulators"
 	"github.com/yetone/alma/server-go/internal/skills"
 	"github.com/yetone/alma/server-go/internal/skillspath"
@@ -264,6 +265,7 @@ type Server struct {
 	Bots          *bots.Orchestrator              // multi-bot personal agents, Bot Rooms, Goal Blackboards, group memberships
 	turnBots      turnBotMap                      // active bot identity bound to an in-flight thread turn
 	lanes         botlane.Set                     // the bot rooms' hidden lane threads, which no client hears of
+	sideChats     botlane.Set                     // the chats beside coding agents' sessions, which no client lists (sidechat)
 	Webhooks      *webhooks.Service               // outside events that start the personal agent's work: /api/webhooks, /hooks/<name>
 	Refs          *refs.Service                   // references; the scratch tray's clock runs here (B21)
 	Workspaces    *workspaces.Service             // the turn's project card (go-bridge turnproject)
@@ -686,8 +688,9 @@ func New(cfg Config) *Server {
 		s.TeamHost.ThreadEvent(frame) // G283: the members, while Node is idle
 		s.idleThreadHookEvent(frame)  // file-based thread.created/deleted while Node is idle
 	}
-	s.Threads.HiddenThread = s.lanes.Has  // after OnBroadcast: the orchestrator above hears a lane, no client does
-	s.Threads.OnTurnEnd = s.turnEndFanout // G7d step 3: Node idle
+	s.Threads.HiddenThread = s.lanes.Has       // after OnBroadcast: the orchestrator above hears a lane, no client does
+	s.Threads.UnlistedThread = s.sideChats.Has // beside a coding agent's session: opened there, on no list
+	s.Threads.OnTurnEnd = s.turnEndFanout      // G7d step 3: Node idle
 	// The AskUserQuestion dispatcher: every turn's question cards, the
 	// handoff routes and their WebSocket.
 	if r.Enabled(userquestion.Group) {
@@ -1004,7 +1007,7 @@ func New(cfg Config) *Server {
 	threadlabels.Register(r, s.DB, s.settingsChannel())
 	ths := &threadshttp.Service{DB: s.DB, ThreadSync: s.Bridge.ThreadSync, Node: s.Bridge.ThreadsRT, NodeLong: s.Bridge.ThreadsRTLong, Tasks: s.agentTasks,
 		DataDir: s.cfg.DataDir, PublicPort: s.cfg.PublicPort, Production: childEnvValue(s.cfg.Child.Env, "NODE_ENV") == "production",
-		ThreadBotAuthor: s.botAuthorForThread}
+		ThreadBotAuthor: s.botAuthorForThread, SideChatCreated: s.sideChats.Add}
 	s.trash = ths
 	if threadshttp.WorktreeCleanupInGo() {
 		ths.RemoveWorktree = workspaces.RemoveWorktree // G336
@@ -1311,6 +1314,8 @@ func New(cfg Config) *Server {
 	(&localembed.Service{DataDir: s.cfg.DataDir, Bridge: s.Bridge.LocalEmbeddings, Runner: s.localEmbed}).Register(r) // B81
 	s.Caps = &modelcaps.Catalog{DB: s.DB, Fetch: func(ctx context.Context, url string, headers [][2]string) (any, error) {
 		return providers.NetFetchJSON(ctx, s.DB, s.systemProxy, url, headers)
+	}, FetchBody: func(ctx context.Context, url, tag string) ([]byte, string, bool, error) {
+		return providers.NetFetchIfChanged(ctx, s.DB, s.systemProxy, url, tag)
 	}}
 	s.Providers = &providers.Service{DB: s.DB, Bridge: s.Bridge, Caps: s.Caps, NodeAddr: s.Child.Addr, WaitReady: s.waitReady, Admit: s.admitWS, ResolveSystemProxy: s.systemProxy}
 	s.Providers.ACPTest = s.acpTestGo         // G398
@@ -2603,6 +2608,9 @@ func (s *Server) openDB() {
 	if err := s.lanes.Load(context.Background(), db); err != nil {
 		log.Printf("[Bots] read the room lanes: %v", err)
 	}
+	if err := s.sideChats.LoadFrom(context.Background(), db, sidechat.IDs); err != nil {
+		log.Printf("[threads] read the side chats: %v", err)
+	}
 	s.db = db
 	go s.backfillLeadParentIds(context.Background(), db)
 }
@@ -3076,7 +3084,7 @@ func (s *Server) stopServices(budget time.Duration) {
 	s.closeDatabase(cutOff)
 }
 
-var internalPrefix = regexp.MustCompile(`(?i)^/+__alma_go(/|$)`)
+var internalPrefix = lazyre.New(`(?i)^/+__alma_go(/|$)`)
 
 // ServeHTTP routes one request. A keyed one (a phone's send, retried
 // after its tunnel dropped) runs once; its retries get the same answer.
@@ -3658,9 +3666,9 @@ func headerHasToken(h http.Header, name, token string) bool {
 }
 
 var (
-	iosClientRe = regexp.MustCompile(`(?i)^ios\b`)
-	cfNetworkRe = regexp.MustCompile(`\bCFNetwork/[\d.]+ Darwin/`)
-	deviceIDRe  = regexp.MustCompile(`^[A-Za-z0-9-]{8,64}$`)
+	iosClientRe = lazyre.New(`(?i)^ios\b`)
+	cfNetworkRe = lazyre.New(`\bCFNetwork/[\d.]+ Darwin/`)
+	deviceIDRe  = lazyre.New(`^[A-Za-z0-9-]{8,64}$`)
 )
 
 // isPhoneRequest ports electron/mobile-client-presence.ts.

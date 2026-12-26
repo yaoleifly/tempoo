@@ -310,6 +310,7 @@ describe('agent models', () => {
         write(path.join(project, 'opencode.json'), JSON.stringify({ model: 'magpie/deepseek/deepseek-flash' }));
         expect((await agentLaunch('opencode', { ...roots, cwd: project })).current).toEqual({ model: 'magpie/deepseek/deepseek-flash', effort: 'high' });
         expect(agentCurrent('devin', roots)).toEqual({});
+        expect(agentCurrent('hermes', roots)).toEqual({});
     });
 
     it('reads the strings of a TOML file by table', () => {

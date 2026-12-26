@@ -13,11 +13,11 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 )
 
@@ -29,9 +29,9 @@ const (
 )
 
 var (
-	turnAppshotRe  = regexp.MustCompile(jsSpaceClass + `*<appshot\b[^>]*>[\s\S]*?</appshot>` + jsSpaceClass + `*`)
-	turnPickedRe   = regexp.MustCompile(jsSpaceClass + `*<picked-element\b[^>]*>[\s\S]*?</picked-element>` + jsSpaceClass + `*`)
-	turnReminderRe = regexp.MustCompile(`<system-reminder>[\s\S]*?</system-reminder>`)
+	turnAppshotRe  = lazyre.New(jsSpaceClass + `*<appshot\b[^>]*>[\s\S]*?</appshot>` + jsSpaceClass + `*`)
+	turnPickedRe   = lazyre.New(jsSpaceClass + `*<picked-element\b[^>]*>[\s\S]*?</picked-element>` + jsSpaceClass + `*`)
+	turnReminderRe = lazyre.New(`<system-reminder>[\s\S]*?</system-reminder>`)
 )
 
 // turnFail is an Error createSnippetFromTurns throws: the route answers it

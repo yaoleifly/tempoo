@@ -1010,6 +1010,19 @@ final class HerdrPaneChatTests: XCTestCase {
         XCTAssertEqual(pane(#","agent":"devin""#)?.agentName, "Devin")
     }
 
+    /// Hermes is in the new-tab menu with its mark, and opens as its terminal:
+    /// Alma reads no transcript of it (X: @0x0000001b).
+    func testHermesIsKnownByName() {
+        XCTAssertEqual(AgentKind(rawValue: "hermes"), .hermes)
+        XCTAssertEqual(AgentKind.hermes.title, "Hermes")
+        XCTAssertNotNil(UIImage(named: AgentKind.hermes.image))
+        XCTAssertNotNil(UIImage(named: AgentKind.hermes.menuImage))
+        XCTAssertEqual(pane(#","agent":"hermes""#)?.opensInChat, false)
+        XCTAssertEqual(pane(#","agent":"hermes""#)?.agentName, "Hermes")
+        XCTAssertEqual(AgentLaunch.applyPermissionMode("bypass", to: [], agent: .hermes), ["--yolo"])
+        XCTAssertEqual(AgentLaunch.applyPermissionMode("ask", to: [], agent: .hermes), [])
+    }
+
     /// Grok Build is in the new-tab menu with its mark, and opens as a chat
     /// read from its chat_history.jsonl (Discord: KazeM).
     func testGrokIsKnownByName() {

@@ -26,7 +26,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,6 +36,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -306,7 +306,7 @@ func surrogateCols(tx dbtx, ids []string) (bool, error) {
 }
 
 // surrogateEscape is a \uD800-\uDFFF escape, in any case.
-var surrogateEscape = regexp.MustCompile(`(?i)\\ud[89a-f]`)
+var surrogateEscape = lazyre.New(`(?i)\\ud[89a-f]`)
 
 // readThread is getThreadWithMessages(id) when that call would not write:
 // nil (no error) when the thread does not exist, errDefer whenever Node's

@@ -3,12 +3,12 @@ package weixinbot
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"sync"
 	"time"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // idFields are the field names an id of a message (or of the message a
@@ -40,7 +40,7 @@ func idsOf(v any) []string {
 
 // losslessRe is LOSSLESS_RE without its lookahead: the id fields whose
 // uint64 values JSON.parse would round (client_id excluded).
-var losslessRe = regexp.MustCompile(`"(svrid|svr_id|server_id|msg_id|msgid|message_id|new_msg_id)"(\s*:\s*)(-?\d+)(\s*[,}\]])`)
+var losslessRe = lazyre.New(`"(svrid|svr_id|server_id|msg_id|msgid|message_id|new_msg_id)"(\s*:\s*)(-?\d+)(\s*[,}\]])`)
 
 // parseWeixinJSON is parseWeixinJson: JSON.parse that keeps message ids
 // exact, as strings.

@@ -57,8 +57,11 @@ func (s *Set) Has(id string) bool {
 }
 
 // Load adds the lanes db already holds.
-func (s *Set) Load(ctx context.Context, db *sql.DB) error {
-	rows, err := db.QueryContext(ctx, IDs)
+func (s *Set) Load(ctx context.Context, db *sql.DB) error { return s.LoadFrom(ctx, db, IDs) }
+
+// LoadFrom adds the ids a query selects.
+func (s *Set) LoadFrom(ctx context.Context, db *sql.DB, query string) error {
+	rows, err := db.QueryContext(ctx, query)
 	if err != nil {
 		return err
 	}

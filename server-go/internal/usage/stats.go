@@ -25,7 +25,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -35,6 +34,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/store"
 )
@@ -101,7 +101,7 @@ type row struct {
 	input, output, cached, cacheWrite, reasoning, total, messages float64
 }
 
-var dateRe = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+var dateRe = lazyre.New(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 
 type filters struct{ from, to, provider, model string }
 

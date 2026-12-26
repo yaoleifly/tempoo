@@ -1,7 +1,6 @@
 package app
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -9,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -19,8 +19,8 @@ type msgQuote struct {
 }
 
 var (
-	msgQuoteRe       = regexp.MustCompile(`^<quote><file_path>([\s\S]*?)</file_path><start_line>(\d+)</start_line><end_line>(\d+)</end_line><content>([\s\S]*?)</content></quote>`)
-	msgQuoteLegacyRe = regexp.MustCompile(`^<quote><file_path>([\s\S]*?)</file_path><content>([\s\S]*?)</content></quote>`)
+	msgQuoteRe       = lazyre.New(`^<quote><file_path>([\s\S]*?)</file_path><start_line>(\d+)</start_line><end_line>(\d+)</end_line><content>([\s\S]*?)</content></quote>`)
+	msgQuoteLegacyRe = lazyre.New(`^<quote><file_path>([\s\S]*?)</file_path><content>([\s\S]*?)</content></quote>`)
 )
 
 // msgParseQuote is parseQuoteFromText: a leading <quote> block and the

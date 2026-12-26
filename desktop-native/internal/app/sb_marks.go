@@ -37,6 +37,27 @@ func (a *App) sbStarMark(c *ui.Context, id string, size float32) (sbInk, bool) {
 	return m, clicked
 }
 
+// cvMark draws one of the open chat's marks: among the title strip's tools
+// it has their box, icon and hover fill, so it stands level with the folder
+// beside it (Discord: INNOKSADK); in the centred title it is a row's mark.
+func (a *App) cvMark(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, ink, hot ui.Color, tip string) bool {
+	l := a.cvMetaLook()
+	if !l.strip {
+		_, clicked := sbMarkButton(c, key, icon, 11, ink, hot, tip)
+		return clicked
+	}
+	b := ui.ButtonBase(c.Key(key)).AlignItems(ui.Center).Shrink(0).Label(tip).Tooltip(tip)
+	l.box(b, p, false)
+	if b.Hovered() {
+		ink = hot
+	}
+	ink = fadeColor(b, fgKey{}, ink, hoverDuration)
+	b.Children(func() {
+		ui.Icon(c, icon).Size(l.icon, l.icon).TextColor(ink)
+	})
+	return b.Clicked()
+}
+
 // cvMarks is the open chat's star, and its sidebar pin in the project
 // sidebar, at the start of the title strip's meta row.
 func (a *App) cvMarks(c *ui.Context, p *theme.Palette) {
@@ -50,7 +71,7 @@ func (a *App) cvMarks(c *ui.Context, p *theme.Palette) {
 	if t.IsFavorited {
 		icon, ink, hot, tip = sbIStarFill, sbAmber.Alpha(0.6), sbAmber, i18n.T("sidebar.contextMenu.unfavorite", "Remove from Favorites")
 	}
-	if _, clicked := sbMarkButton(c, "cv-star", icon, 11, ink, hot, tip); clicked {
+	if a.cvMark(c, p, "cv-star", icon, ink, hot, tip) {
 		a.sbToggleFavorite(id)
 	}
 	if a.sidebarMode != "project" {
@@ -65,7 +86,7 @@ func (a *App) cvMarks(c *ui.Context, p *theme.Palette) {
 	if pinned {
 		icon, ink, hot, tip = sbIPinFill, p.Primary.Alpha(0.7), p.Primary, i18n.T("sidebar.pinned.unpin", "Unpin from sidebar")
 	}
-	if _, clicked := sbMarkButton(c, "cv-pin", icon, 11, ink, hot, tip); clicked {
+	if a.cvMark(c, p, "cv-pin", icon, ink, hot, tip) {
 		if pinned {
 			a.sbSetPin(id, 0)
 		} else {

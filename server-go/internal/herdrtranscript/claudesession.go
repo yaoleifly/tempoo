@@ -14,7 +14,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -22,6 +21,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/macproc"
 )
 
@@ -382,7 +382,7 @@ func ClaudeJobs(configDir string) []ClaudeJob {
 	return out
 }
 
-var reISODate = regexp.MustCompile(`^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|[+-]\d{2}:\d{2})$`)
+var reISODate = lazyre.New(`^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|[+-]\d{2}:\d{2})$`)
 
 // parseISODate is Date.parse for the ISO date-times with a zone Claude
 // Code writes (toISOString's); any other form reads as NaN, i.e. 0.
@@ -430,12 +430,12 @@ func parseISODate(s string) (float64, bool) {
 }
 
 var (
-	reBorderName = regexp.MustCompile(`^` + jsS + `*─{3,} (` + jsDot + `+?) ─{1,3}` + jsS + `*$`)
-	reBorderEnd  = regexp.MustCompile(`^(` + jsDot + `*?) ─{1,3}` + jsS + `*$`)
-	rePrompt     = regexp.MustCompile(`^` + jsS + `*❯`)
-	reBorderHead = regexp.MustCompile(`^` + jsS + `*─{3,} (` + jsDot + `+?)` + jsS + `*$`)
-	reRuleEnd    = regexp.MustCompile(`─` + jsS + `*$`)
-	reRuleStart  = regexp.MustCompile(`^` + jsS + `*─{3,} `)
+	reBorderName = lazyre.New(`^` + jsS + `*─{3,} (` + jsDot + `+?) ─{1,3}` + jsS + `*$`)
+	reBorderEnd  = lazyre.New(`^(` + jsDot + `*?) ─{1,3}` + jsS + `*$`)
+	rePrompt     = lazyre.New(`^` + jsS + `*❯`)
+	reBorderHead = lazyre.New(`^` + jsS + `*─{3,} (` + jsDot + `+?)` + jsS + `*$`)
+	reRuleEnd    = lazyre.New(`─` + jsS + `*$`)
+	reRuleStart  = lazyre.New(`^` + jsS + `*─{3,} `)
 )
 
 // ClaudeBorderTitle is claudeBorderTitle: the name on the composer's top
@@ -558,7 +558,7 @@ func ClaudeShownSession(file ShownFile, jobs []ClaudeJob, title string, hasTrans
 	return file.SessionID
 }
 
-var reValidSession = regexp.MustCompile(`^[0-9a-fA-F-]+$`)
+var reValidSession = lazyre.New(`^[0-9a-fA-F-]+$`)
 
 // ValidSessionID is validSessionId.
 func ValidSessionID(id string) bool {
@@ -770,8 +770,8 @@ func CodexHomes(home, osHome, codexHome string, seen []string) []string {
 }
 
 var (
-	reEnvConfigDir = regexp.MustCompile(`(?:^|` + jsS + `)CLAUDE_CONFIG_DIR=(/` + jsNS + `*)`)
-	reEnvHome      = regexp.MustCompile(`(?:^|` + jsS + `)HOME=(/` + jsNS + `*)`)
+	reEnvConfigDir = lazyre.New(`(?:^|` + jsS + `)CLAUDE_CONFIG_DIR=(/` + jsNS + `*)`)
+	reEnvHome      = lazyre.New(`(?:^|` + jsS + `)HOME=(/` + jsNS + `*)`)
 )
 
 // ClaudeConfigDirOf is claudeConfigDirOf: the folder Claude keeps its

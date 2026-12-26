@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -24,6 +23,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // ThreadGroup is one sidebar group shared by tabs carrying the same ID.
@@ -47,7 +47,7 @@ const (
 	threadGroupNameMax = 80
 )
 
-var threadGroupIDRe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+var threadGroupIDRe = lazyre.New(`^[a-zA-Z0-9_-]+$`)
 
 func (s *Service) groupsFile() string { return filepath.Join(s.dir(), "thread-groups.json") }
 

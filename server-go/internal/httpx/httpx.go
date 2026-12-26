@@ -12,12 +12,12 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // ErrDefer, returned by a Go handler before it has written anything, hands
@@ -113,7 +113,7 @@ func ETag(body []byte) string {
 	return `W/"` + strconv.FormatInt(int64(len(body)), 16) + "-" + hash + `"`
 }
 
-var noCacheRe = regexp.MustCompile(`(?:^|,)\s*?no-cache\s*?(?:,|$)`)
+var noCacheRe = lazyre.New(`(?:^|,)\s*?no-cache\s*?(?:,|$)`)
 
 // Fresh is Express's req.fresh for a response with this status and ETag
 // (and no Last-Modified).

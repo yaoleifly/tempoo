@@ -3,8 +3,9 @@ package skills
 import (
 	"bytes"
 	"encoding/json"
-	"regexp"
 	"strings"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // A SKILL.md frontmatter that YAML refuses only because a plain value holds
@@ -14,11 +15,11 @@ import (
 // the file behind. electron/skills/frontmatter-repair.ts is the same.
 
 var (
-	fmTopKey       = regexp.MustCompile(`^([A-Za-z_][\w.-]*):[ \t]+(\S.*)$`)
-	fmContinuation = regexp.MustCompile(`^[ \t]+\S`)
-	fmListItem     = regexp.MustCompile(`^[ \t]*-([ \t]|$)`)
-	fmNotPlain     = regexp.MustCompile("^[\"'|>\\[{&*!%@`#]")
-	fmBlock        = regexp.MustCompile(`^---\r?\n([\s\S]*?)\r?\n---(\r?\n|$)`)
+	fmTopKey       = lazyre.New(`^([A-Za-z_][\w.-]*):[ \t]+(\S.*)$`)
+	fmContinuation = lazyre.New(`^[ \t]+\S`)
+	fmListItem     = lazyre.New(`^[ \t]*-([ \t]|$)`)
+	fmNotPlain     = lazyre.New("^[\"'|>\\[{&*!%@`#]")
+	fmBlock        = lazyre.New(`^---\r?\n([\s\S]*?)\r?\n---(\r?\n|$)`)
 )
 
 func needsQuotes(v string) bool {

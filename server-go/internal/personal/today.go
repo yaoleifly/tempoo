@@ -21,11 +21,11 @@ package personal
 import (
 	"context"
 	"database/sql"
-	"regexp"
 	"sort"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // TodayRange is the window a today read covers, [From, To).
@@ -205,11 +205,11 @@ func sortNewest(l []*jsonx.Object) {
 }
 
 var (
-	mdLink       = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`)
-	mdLead       = regexp.MustCompile(`^(?:#{1,6}\s+|>\s*|[-*+•]\s+|\d+[.)]\s+|\[[ xX]\]\s+)+`)
-	mdEmphasis   = regexp.MustCompile("\\*\\*|__|`")
-	mdRule       = regexp.MustCompile("^(?:-{3,}|\\*{3,}|_{3,}|```.*)$")
-	mdTableSplit = regexp.MustCompile(`^\|?[\s:|-]+\|?$`)
+	mdLink       = lazyre.New(`!?\[([^\]]*)\]\([^)]*\)`)
+	mdLead       = lazyre.New(`^(?:#{1,6}\s+|>\s*|[-*+•]\s+|\d+[.)]\s+|\[[ xX]\]\s+)+`)
+	mdEmphasis   = lazyre.New("\\*\\*|__|`")
+	mdRule       = lazyre.New("^(?:-{3,}|\\*{3,}|_{3,}|```.*)$")
+	mdTableSplit = lazyre.New(`^\|?[\s:|-]+\|?$`)
 )
 
 // FirstLine is a row's summary: the first line with words in it, its

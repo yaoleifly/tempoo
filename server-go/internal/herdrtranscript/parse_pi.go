@@ -4,9 +4,10 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // piMessageID is piMessageId: a pi assistant message's items are named for
@@ -199,7 +200,7 @@ func (t *Transcript) parsePi(src *span, tools map[string]*Item) []*Item {
 
 const blobRefPrefix = "blob:sha256:"
 
-var reBlobRef = regexp.MustCompile(`^blob:sha256:([a-f0-9]{64})$`)
+var reBlobRef = lazyre.New(`^blob:sha256:([a-f0-9]{64})$`)
 
 func readPiBlob(transcriptPath, hash, mediaType string) []byte {
 	if transcriptPath == "" {

@@ -21,7 +21,6 @@ package hermes
 
 import (
 	"math"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,6 +30,7 @@ import (
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // ---- JS value helpers -------------------------------------------------
@@ -259,7 +259,7 @@ func finalSigma(rs []rune, i int) bool {
 }
 
 // numericRe is NUMERIC_REGEX (\d is ASCII in both engines; $ is end of text).
-var numericRe = regexp.MustCompile(`^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$`)
+var numericRe = lazyre.New(`^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$`)
 
 // jsNumber is Number(s) / parseFloat(s) for a string numericRe accepted.
 func jsNumber(s string) float64 {

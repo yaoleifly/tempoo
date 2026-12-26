@@ -18,7 +18,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,6 +28,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const (
@@ -136,9 +136,9 @@ func isTailnetIPv4(address string) bool {
 
 // virtualAdapter is VIRTUAL_ADAPTER: adapters a phone on the same Wi-Fi can
 // never reach (VM networks, container bridges, VPN and proxy TUNs).
-var virtualAdapter = regexp.MustCompile(`(?i)vmware|vmnet|virtualbox|vboxnet|vethernet|hyper-v|wsl|docker|^br-|^veth|virbr|^lxc|^lxd|podman|cni|flannel|tailscale|zerotier|wireguard|^wg\d|mihomo|clash|^tun|^tap|^utun|bridge\d|parallels|vnic|npcap|loopback`)
+var virtualAdapter = lazyre.New(`(?i)vmware|vmnet|virtualbox|vboxnet|vethernet|hyper-v|wsl|docker|^br-|^veth|virbr|^lxc|^lxd|podman|cni|flannel|tailscale|zerotier|wireguard|^wg\d|mihomo|clash|^tun|^tap|^utun|bridge\d|parallels|vnic|npcap|loopback`)
 
-var localHostSuffix = regexp.MustCompile(`(?i)\.local\.?$`)
+var localHostSuffix = lazyre.New(`(?i)\.local\.?$`)
 
 // lanHostsOf is lanHosts(hostname, interfaces): `${name}.local`, then every
 // private IPv4 of a real adapter (en0 first); a virtual adapter's only when
@@ -193,7 +193,7 @@ func tailnetHostsOf(adapters []lanAdapter) []string {
 
 // tailnetTyped is one address of network.tailnetAddress: an IP or a name
 // (mac.tail1234.ts.net), never a URL, a port or an IPv6 address.
-var tailnetTyped = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$`)
+var tailnetTyped = lazyre.New(`^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$`)
 
 // ManualTailnetHosts is network.tailnetAddress: the addresses this
 // computer's tailnet reaches it at, typed by hand, comma or space apart. A
@@ -242,7 +242,7 @@ func containsStr(list []string, s string) bool {
 
 // ---- firewalls ----------------------------------------------------------------
 
-var ufwEnabledRe = regexp.MustCompile(`(?im)^\s*ENABLED\s*=\s*"?yes"?\s*$`)
+var ufwEnabledRe = lazyre.New(`(?im)^\s*ENABLED\s*=\s*"?yes"?\s*$`)
 
 // ufwEnabled is ufwEnabled(conf).
 func ufwEnabled(conf string) bool { return ufwEnabledRe.MatchString(conf) }

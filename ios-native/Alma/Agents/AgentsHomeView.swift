@@ -3035,7 +3035,7 @@ private struct TabRow: View {
                         Text("·")
                     }
                     if let snippet {
-                        Text(Self.marked(snippet, query: query ?? "")).lineLimit(2)
+                        Text(AgentSearch.marked(snippet, query: query ?? "")).lineLimit(2)
                     } else {
                         Text(subtitle(lead, count: panes.count)).lineLimit(1)
                     }
@@ -3070,20 +3070,6 @@ private struct TabRow: View {
         if let cwd = pane?.shortCwd { parts.append(cwd) }
         if count > 1 { parts.append(String(localized: "\(count) panes")) }
         return parts.joined(separator: " · ")
-    }
-
-    /// The snippet with each word of the query in the text colour, bold.
-    static func marked(_ text: String, query: String) -> AttributedString {
-        var out = AttributedString(text)
-        for term in AgentSearch.terms(query) {
-            var from = out.startIndex
-            while from < out.endIndex, let r = out[from...].range(of: term, options: [.caseInsensitive, .diacriticInsensitive]) {
-                out[r].foregroundColor = Theme.Text.primary
-                out[r].inlinePresentationIntent = .stronglyEmphasized
-                from = r.upperBound
-            }
-        }
-        return out
     }
 }
 

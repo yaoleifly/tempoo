@@ -22,7 +22,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -35,6 +34,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/chromerelay"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/presentations"
 	"github.com/yetone/alma/server-go/internal/userwait"
@@ -497,7 +497,7 @@ func nativeInputNeedsNode(v any) bool {
 }
 
 // visionToolBlockReason's Read test (any vision setting: Node handles images).
-var imageFileRe = regexp.MustCompile(`(?i)\.(?:avif|bmp|gif|heic|heif|ico|jpe?g|png|svg|tiff?|webp)$`)
+var imageFileRe = lazyre.New(`(?i)\.(?:avif|bmp|gif|heic|heif|ico|jpe?g|png|svg|tiff?|webp)$`)
 
 // read.ts IMAGE_EXTENSIONS.
 var readImageExts = map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true, ".bmp": true, ".tif": true, ".tiff": true, ".heic": true}
@@ -1223,7 +1223,7 @@ const (
 	jsNumOther // ±Infinity, or a 0x / 0o / 0b literal: Node handles it
 )
 
-var jsDecimalRe = regexp.MustCompile(`^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$`)
+var jsDecimalRe = lazyre.New(`^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$`)
 
 // jsNumber is Number(string).
 func jsNumber(s string) (float64, int) {

@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // A workspace's worktrees, as herdr's own `worktree list | open | remove`:
@@ -67,7 +67,7 @@ func parseWorktreeList(out string) []Worktree {
 	return list
 }
 
-var worktreeGitDirRe = regexp.MustCompile(`^(.+?)[/\\]worktrees[/\\][^/\\]+[/\\]?$`)
+var worktreeGitDirRe = lazyre.New(`^(.+?)[/\\]worktrees[/\\][^/\\]+[/\\]?$`)
 
 // mainOfGitDir is the repository a worktree's git dir belongs to: /r/.git/
 // worktrees/x is /r's (a bare one's is the repository itself). "" for a

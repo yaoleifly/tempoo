@@ -4,7 +4,6 @@ import (
 	"errors"
 	"math/rand"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +12,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/htmlmd"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // handleWsMessage is MessageBridge.handleWsMessage. It runs on the socket's
@@ -450,9 +450,9 @@ func (b *Bot) completeGeneration(threadID string, g *gen, assistantMessageID str
 }
 
 var (
-	sentStatusStrip = regexp.MustCompile("[()（）.*_~`]")
-	sentStatusRe    = regexp.MustCompile(`(?i)^(sent|done|已发送|已发|message sent|消息已发送)\.?!?$`)
-	voiceFileRe     = regexp.MustCompile(`\.(wav|ogg|mp3|opus)`)
+	sentStatusStrip = lazyre.New("[()（）.*_~`]")
+	sentStatusRe    = lazyre.New(`(?i)^(sent|done|已发送|已发|message sent|消息已发送)\.?!?$`)
+	voiceFileRe     = lazyre.New(`\.(wav|ogg|mp3|opus)`)
 )
 
 var toolSendCommands = []string{"alma group send", "alma discord send", "alma feishu send", "alma dm", "alma send", "alma msg sticker", "alma msg react"}
@@ -575,18 +575,18 @@ func (b *Bot) voiceDecision(isVoiceInput bool) string {
 }
 
 type redaction struct {
-	re         *regexp.Regexp
+	re         *lazyre.Regexp
 	head, tail int
 }
 
 var redactions = []redaction{
-	{regexp.MustCompile(`\b(sk-[a-zA-Z0-9]{20,})\b`), 5, 4},
-	{regexp.MustCompile(`\b(AIzaSy[a-zA-Z0-9_-]{30,})\b`), 8, 4},
-	{regexp.MustCompile(`\b(ghp_[a-zA-Z0-9]{30,})\b`), 6, 4},
-	{regexp.MustCompile(`\b(key-[a-zA-Z0-9]{20,})\b`), 6, 4},
-	{regexp.MustCompile(`\b(xai-[a-zA-Z0-9]{20,})\b`), 6, 4},
-	{regexp.MustCompile(`\b(sk-ant-[a-zA-Z0-9-]{20,})\b`), 9, 4},
-	{regexp.MustCompile(`\b(sk-proj-[a-zA-Z0-9-]{20,})\b`), 10, 4},
+	{lazyre.New(`\b(sk-[a-zA-Z0-9]{20,})\b`), 5, 4},
+	{lazyre.New(`\b(AIzaSy[a-zA-Z0-9_-]{30,})\b`), 8, 4},
+	{lazyre.New(`\b(ghp_[a-zA-Z0-9]{30,})\b`), 6, 4},
+	{lazyre.New(`\b(key-[a-zA-Z0-9]{20,})\b`), 6, 4},
+	{lazyre.New(`\b(xai-[a-zA-Z0-9]{20,})\b`), 6, 4},
+	{lazyre.New(`\b(sk-ant-[a-zA-Z0-9-]{20,})\b`), 9, 4},
+	{lazyre.New(`\b(sk-proj-[a-zA-Z0-9-]{20,})\b`), 10, 4},
 }
 
 // redactSecrets is MessageBridge.redactSecrets (the matches are ASCII).
@@ -599,7 +599,7 @@ func redactSecrets(text string) string {
 	return text
 }
 
-var paragraphBreak = regexp.MustCompile(`\n\n+`)
+var paragraphBreak = lazyre.New(`\n\n+`)
 
 // splitDelay is the pause between the segments of a split reply;
 // ALMA_TEST_TELEGRAM_SPLIT_DELAY_MS pins it (tests).
@@ -684,10 +684,10 @@ func (b *Bot) logSent(chatID, msgID int64) {
 }
 
 var (
-	staleMsgRe  = regexp.MustCompile(`(?i)\bmsg_[a-zA-Z0-9]+\b.*not found|not found.*\bmsg_[a-zA-Z0-9]+\b`)
-	tooLongRe   = regexp.MustCompile(`(?i)string too long|maximum length \d+`)
-	errPrefixRe = regexp.MustCompile(`(?i)^(Error:\s*)+`)
-	apiPrefixRe = regexp.MustCompile(`(?i)^(AI_APICallError:\s*)+`)
+	staleMsgRe  = lazyre.New(`(?i)\bmsg_[a-zA-Z0-9]+\b.*not found|not found.*\bmsg_[a-zA-Z0-9]+\b`)
+	tooLongRe   = lazyre.New(`(?i)string too long|maximum length \d+`)
+	errPrefixRe = lazyre.New(`(?i)^(Error:\s*)+`)
+	apiPrefixRe = lazyre.New(`(?i)^(AI_APICallError:\s*)+`)
 )
 
 // handleGenerationError is MessageBridge.handleGenerationError.

@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"log"
 	"math"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/personal"
 )
 
@@ -169,7 +169,7 @@ var (
 	// roundtable and manual are kept only so old rooms read back unchanged.
 	validRoomModes = map[string]bool{"group": true, "manual": true, "lead": true, "roundtable": true}
 	validRoles     = map[string]bool{"lead": true, "member": true, "reviewer": true}
-	jsonObjRE      = regexp.MustCompile(`\{[\s\S]*\}`)
+	jsonObjRE      = lazyre.New(`\{[\s\S]*\}`)
 )
 
 func clampTurnCap(n, fallback int) int {

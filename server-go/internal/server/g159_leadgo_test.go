@@ -332,7 +332,7 @@ func TestG159LeadHostInstalledAgentsUsesHerdrProbe(t *testing.T) {
 		Home:   t.TempDir(),
 		Getenv: func(string) string { return "" },
 		OnPath: func() map[string]bool {
-			return map[string]bool{"omp": true, "opencode": true, "grok": true, "devin": true, "amp": true}
+			return map[string]bool{"omp": true, "opencode": true, "grok": true, "devin": true, "hermes": true, "amp": true}
 		},
 		Run: func(context.Context, string, []string, string, []string) string { return "" },
 	})
@@ -345,7 +345,7 @@ func TestG159LeadHostInstalledAgentsUsesHerdrProbe(t *testing.T) {
 	for _, a := range got {
 		has[a] = true
 	}
-	for _, want := range []string{"omp", "amp", "opencode", "devin", "grok"} {
+	for _, want := range []string{"omp", "amp", "opencode", "devin", "hermes", "grok"} {
 		if !has[want] {
 			t.Fatalf("InstalledAgents = %v, missing %q", got, want)
 		}

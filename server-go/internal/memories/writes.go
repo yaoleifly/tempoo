@@ -30,7 +30,6 @@ import (
 	"log"
 	"math/big"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -39,6 +38,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/router"
 )
@@ -69,7 +69,7 @@ func (s *Service) writeDB(ctx context.Context) (*sql.DB, error) {
 
 // loneSurrogate matches a \uD800-\uDFFF escape: JSON.parse keeps a lone
 // surrogate that Go's decoder replaces.
-var loneSurrogate = regexp.MustCompile(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
+var loneSurrogate = lazyre.New(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
 
 func jsonBody(r *http.Request, body []byte, over bool) (*jsonx.Object, bool) {
 	in, ok := httpx.JSONBody(r, body, over)

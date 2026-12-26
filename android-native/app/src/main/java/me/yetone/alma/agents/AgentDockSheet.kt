@@ -4,6 +4,7 @@
 
 package me.yetone.alma.agents
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -29,7 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -54,18 +54,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.artifacts.DiffCount
-import me.yetone.alma.artifacts.DiffView
+import me.yetone.alma.artifacts.DiffBlocks
+import me.yetone.alma.artifacts.DiffSides
+import me.yetone.alma.artifacts.diffBlocks
+import me.yetone.alma.artifacts.diffItems
+import me.yetone.alma.artifacts.rememberDiffLook
+import me.yetone.alma.artifacts.rememberDiffs
 import me.yetone.alma.artifacts.FileGlyph
 import me.yetone.alma.artifacts.FileKind
 import me.yetone.alma.artifacts.GitFile
 import me.yetone.alma.artifacts.GitStatus
-import me.yetone.alma.artifacts.LineDiff
 import me.yetone.alma.artifacts.TerminalTabView
 import me.yetone.alma.artifacts.UnifiedDiff
 import me.yetone.alma.chat.ImageLightboxView
@@ -381,9 +387,6 @@ private fun DockPageBar(title: String, added: Int?, removed: Int?, trailing: @Co
 
 // MARK: - Changes
 
-/** Lines drawn per change; past it a line says how many more. */
-private const val ROW_CAP = 400
-
 /** Every edit the chat made, by file, in the order made (PM-209: an op
  *  log, never one write per path). */
 @Composable
@@ -429,22 +432,21 @@ private fun DockFileChanges(model: AgentDockModel, path: String, subagent: Strin
     val items = if (subagent == null) model.items else (model.subagent?.items ?: emptyList())
     val changes = if (subagent == null) model.changes(items) else remember(items) { AgentTurnChanges(items.mapNotNull { it.tool }) }
     val file = changes.files.firstOrNull { AgentDockPaths.resolve(it.path, model.cwd) == path }
+    val sides = remember(file) { file?.changes.orEmpty().map { DiffSides(it.old, it.new) } }
     Column(Modifier.fillMaxSize().background(Theme.Surface.background)) {
         DockPageBar(HerdrSent.name(path), file?.added, file?.removed) {
             if (AgentDockPaths.isInside(path, model.cwd)) {
                 NavCircleButton("doc.text", "Open File") { nav?.push("file:" + AgentDockPaths.relative(path, model.cwd)) }
             }
         }
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = Theme.Spacing.gutter).padding(top = 12.dp, bottom = 12.dp + iosBottomInset),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        val diffs = rememberDiffs(file?.path.orEmpty(), sides)
+        val look = rememberDiffLook()
+        val scrolls = remember(sides) { sides.map { ScrollState(0) } }
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = 12.dp, bottom = 12.dp + iosBottomInset),
         ) {
-            file?.changes?.forEach { change ->
-                val rows = remember(change) { LineDiff.rows(LineDiff.diff(change.old, change.new)) }
-                DiffView(rows.take(ROW_CAP), file.path, change.old, change.new)
-                if (rows.size > ROW_CAP) T("${rows.size - ROW_CAP} more lines", IosFont.caption, Sys.tertiaryLabel)
-            }
+            diffs.forEachIndexed { i, diff -> diffItems("$i", diff, look, scrolls[i], top = if (i == 0) 0.dp else 12.dp) }
         }
     }
 }
@@ -758,20 +760,19 @@ private fun CommitBox(model: AgentDockModel, status: GitStatus) {
 }
 
 /** Lines drawn of a git diff; past it a line says how many more. */
-private const val GIT_ROW_CAP = 2000
-
 /** A file's diff in git, with staging at hand. */
 @Composable
 private fun DockGitDiff(model: AgentDockModel, file: GitFile) {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
-    var rows by remember(file.id) { mutableStateOf<List<LineDiff.Row>?>(null) }
+    var diff by remember(file.id) { mutableStateOf<DiffBlocks?>(null) }
     var error by remember(file.id) { mutableStateOf<String?>(null) }
     var discarding by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     LaunchedEffect(file.id) {
         try {
-            rows = UnifiedDiff.rows(model.diff(file))
+            val text = model.diff(file)
+            diff = withContext(Dispatchers.Default) { diffBlocks(UnifiedDiff.rows(text)) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -797,18 +798,16 @@ private fun DockGitDiff(model: AgentDockModel, file: GitFile) {
                 }
             }
         }
-        val r = rows
+        val d = diff
         val err = error
+        val look = rememberDiffLook()
+        val sideways = rememberScrollState()
         when {
-            r != null && r.isNotEmpty() -> Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                    .padding(horizontal = Theme.Spacing.gutter).padding(top = 12.dp, bottom = 12.dp + iosBottomInset),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                DiffView(r.take(GIT_ROW_CAP), file.path)
-                if (r.size > GIT_ROW_CAP) T("${r.size - GIT_ROW_CAP} more lines", IosFont.caption, Sys.tertiaryLabel)
-            }
-            r != null -> Centered { ContentUnavailable("No changes to show", "doc", "It may be a binary file.") }
+            d != null && d.blocks.isNotEmpty() -> LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = 12.dp, bottom = 12.dp + iosBottomInset),
+            ) { diffItems("d", d, look, sideways) }
+            d != null -> Centered { ContentUnavailable("No changes to show", "doc", "It may be a binary file.") }
             err != null -> Centered { ContentUnavailable("Couldn't load the diff", "exclamationmark.triangle", err) }
             else -> Centered { Spinner() }
         }

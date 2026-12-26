@@ -13,6 +13,7 @@ package threads
 import (
 	"bytes"
 	"encoding/json"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -145,4 +146,46 @@ func (s *Service) shownSnapshot(frame []byte) []byte {
 		return frame
 	}
 	return jsonx.Marshal(o)
+}
+
+// unlisted reports a frame that is the row of a chat the clients open but do
+// not list (UnlistedThread). Each of them puts a row it is sent into its
+// list, phones that know nothing of such chats among them.
+func (s *Service) unlisted(typ, id string) bool {
+	return (typ == "thread_created" || typ == "thread_updated") && id != "" && s.UnlistedThread != nil && s.UnlistedThread(id)
+}
+
+// sendUnlisted tells the clients of an unlisted chat's change without its
+// row: whoever has it open reads it again, as after thread_updated (an
+// edit, a version switch); the others do nothing.
+func (s *Service) sendUnlisted(typ, id string) {
+	if typ != "thread_updated" {
+		return
+	}
+	data := jsonx.NewObject()
+	data.Set("threadId", id)
+	frame := jsonx.NewObject()
+	frame.Set("type", "thread_messages_reloaded")
+	frame.Set("data", data)
+	frame.Set("timestamp", time.Now().UTC().Format("2006-01-02T15:04:05.000Z"))
+	s.Channel.Broadcast(jsonx.Marshal(frame), nil)
+}
+
+// rowFrame is the type and thread of a frame that is a thread's row, as Node
+// wrote it; "" for any other.
+func rowFrame(msg []byte) (typ, id string) {
+	if !bytes.HasPrefix(msg, []byte(`{"type":"thread_created"`)) && !bytes.HasPrefix(msg, []byte(`{"type":"thread_updated"`)) {
+		return "", ""
+	}
+	var f struct {
+		Type string `json:"type"`
+		Data struct {
+			ID any `json:"id"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(msg, &f) != nil {
+		return "", ""
+	}
+	id, _ = f.Data.ID.(string)
+	return f.Type, id
 }

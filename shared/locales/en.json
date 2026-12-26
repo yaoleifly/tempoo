@@ -333,17 +333,22 @@
             "canRun": "Can run commands",
             "broughtBack": "Side chat brought back",
             "broughtBackDesc": "The main thread gets it with your next message there.",
+            "broughtBackAgent": "{{agent}} gets it with your next message.",
             "refLabel": "Side chat: {{question}}",
             "noNesting": "Side chats cannot start side chats.",
             "askSelection": "Ask in side chat",
             "needsMessage": "Side chats start after the first message.",
-            "commandDescription": "Ask a side question with this thread's context, apart from it",
+            "commandDescription": "Ask a side question with this chat's context, apart from it",
             "emptySubtitle": "Ask follow-up questions here without interrupting the main chat",
+            "emptySubtitleAgent": "Ask about this session without interrupting {{agent}}",
             "inputPlaceholder": "Ask a side question…",
             "newChat": "New side chat",
             "selectedSnippets": "{{count}} selected snippet",
             "selectedSnippetsPlural": "{{count}} selected snippets",
-            "clearSnippets": "Clear selected snippets"
+            "clearSnippets": "Clear selected snippets",
+            "history": "Earlier side chats",
+            "closeChat": "Close side chat",
+            "deleteChat": "Delete side chat"
         },
         "stash": {
             "title": "Stash",
@@ -395,6 +400,8 @@
         "redirectPlaceholder": "Or tell it what to do instead…",
         "typing": "Type a message...",
         "askAnything": "Ask anything — @ for files, / for commands",
+        "expandComposer": "Expand the message box",
+        "collapseComposer": "Collapse the message box",
         "moreOptions": "More options",
         "scheduledSend": {
             "menu": "Schedule a send…",
@@ -2618,7 +2625,7 @@
             },
             "sideChat": {
                 "label": "Side Chat",
-                "description": "Ask a side question with the open thread's context, in a pane beside it"
+                "description": "Ask a side question with the open chat's context, in a pane beside it"
             },
             "runAction": {
                 "label": "Run Action",

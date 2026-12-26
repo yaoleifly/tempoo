@@ -241,9 +241,9 @@ func (a *App) msgResendEdit(text string) bool {
 	// fa1_edit.go: the composer's selections
 	payload := a.fa1EditPayload(threadID, id, text, send)
 	n3aReplyPut(payload, rt) // n3a_state.go
-	sock := a.socket
+	resend := a.ux34Sender(threadID, a.socket, "generate_response", payload) // ux34_side_agent.go
 	go func() {
-		if err := sock.Send(a.ctx, "generate_response", payload); err != nil {
+		if err := resend(); err != nil {
 			a.update(func() {
 				if ts := a.states[threadID]; ts != nil && ts.data != nil && indexOf(ts.data.Messages, id) >= 0 {
 					a.writeLive(ts, orig)

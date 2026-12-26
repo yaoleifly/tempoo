@@ -12,15 +12,15 @@ package turns
 import (
 	"context"
 	"os"
-	"regexp"
 
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
 // readToolRe is visionToolBlockReason's /^read$/i.
-var readToolRe = regexp.MustCompile(`(?i)^read$`)
+var readToolRe = lazyre.New(`(?i)^read$`)
 
 // personalVisionBlocks is whether visionToolBlockReason blocks the call:
 // then Node returns before the personal hooks, and so does Go.

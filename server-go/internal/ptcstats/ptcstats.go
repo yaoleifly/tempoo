@@ -22,7 +22,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -33,12 +32,13 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
 // surrogateEscape finds a \uD800-\uDFFF escape: JSON.parse keeps a lone
 // one, which sorts as itself in JS and as U+FFFD here.
-var surrogateEscape = regexp.MustCompile(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
+var surrogateEscape = lazyre.New(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
 
 // Group is the route group's kill-switch name.
 const Group = "ptc"

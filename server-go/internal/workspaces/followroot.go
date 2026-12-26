@@ -16,13 +16,13 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
-var chatDay = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+var chatDay = lazyre.New(`^\d{4}-\d{2}-\d{2}$`)
 
 // movedChatFolder is where the chat folder old went, now that chats live
 // under root: "" when it is still where its row says, or can't be told.

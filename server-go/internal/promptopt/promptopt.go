@@ -10,7 +10,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -18,6 +17,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
@@ -79,7 +79,7 @@ type Input struct {
 }
 
 // loneSurrogate matches \uD8xx–\uDFxx escapes that Go strings cannot faithfully carry like JS.
-var loneSurrogate = regexp.MustCompile(`\\u[dD][89a-fA-F]`)
+var loneSurrogate = lazyre.New(`\\u[dD][89a-fA-F]`)
 
 func utf16Len(s string) int { return len(utf16.Encode([]rune(s))) }
 
@@ -118,9 +118,9 @@ func ParseInput(body *jsonx.Object) (Input, bool) {
 }
 
 var (
-	outerFenceOpen  = regexp.MustCompile("(?i)^```(?:markdown|md|text|txt|prompt)?[ \t]*\r?\n")
-	outerFenceClose = regexp.MustCompile("\r?\n```[ \t]*$")
-	innerFenceLine  = regexp.MustCompile("(?:^|\r?\n)```")
+	outerFenceOpen  = lazyre.New("(?i)^```(?:markdown|md|text|txt|prompt)?[ \t]*\r?\n")
+	outerFenceClose = lazyre.New("\r?\n```[ \t]*$")
+	innerFenceLine  = lazyre.New("(?:^|\r?\n)```")
 	quotePairs      = [][2]string{{`"`, `"`}, {"“", "”"}, {"「", "」"}, {"'", "'"}}
 )
 

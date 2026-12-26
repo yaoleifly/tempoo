@@ -17,7 +17,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,6 +28,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/mcpclient"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/turnprep"
@@ -848,7 +848,7 @@ func (c *resultCleaner) cleanValue(v any, p *cleanProfile, scale float64, leaf s
 	return v
 }
 
-var ansiRe = regexp.MustCompile(`\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])`)
+var ansiRe = lazyre.New(`\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])`)
 
 func normalizeToolText(s string) string {
 	s = ansiRe.ReplaceAllString(s, "")
@@ -976,7 +976,7 @@ const (
 	overflowNameLimit = 40
 )
 
-var nonNameRe = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
+var nonNameRe = lazyre.New(`[^a-zA-Z0-9_-]`)
 
 func sanitizeOverflowPart(s string) string {
 	s = nonNameRe.ReplaceAllString(s, "")
@@ -1094,28 +1094,28 @@ func pruneOverflowDir(dir string) {
 const jsSpace = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
 
 var (
-	credentialPatterns = []*regexp.Regexp{
-		regexp.MustCompile(`\bgithub_pat_[A-Za-z0-9_]{20,}`),
-		regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{16,}`),
-		regexp.MustCompile(`\bsk-ant-[A-Za-z0-9_-]{20,}`),
-		regexp.MustCompile(`\bsk-proj-[A-Za-z0-9_-]{20,}`),
-		regexp.MustCompile(`\bsk-[A-Za-z0-9]{32,}`),
-		regexp.MustCompile(`\bxox[baprs]-[A-Za-z0-9-]{10,}`),
-		regexp.MustCompile(`\bAIza[A-Za-z0-9_-]{30,}`),
-		regexp.MustCompile(`\bBSA[A-Za-z0-9_-]{20,}`),
-		regexp.MustCompile(`\bglpat-[A-Za-z0-9_-]{16,}`),
-		regexp.MustCompile(`\bnpm_[A-Za-z0-9]{30,}`),
-		regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b`),
-		regexp.MustCompile(`\bey[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`),
+	credentialPatterns = []*lazyre.Regexp{
+		lazyre.New(`\bgithub_pat_[A-Za-z0-9_]{20,}`),
+		lazyre.New(`\bgh[pousr]_[A-Za-z0-9]{16,}`),
+		lazyre.New(`\bsk-ant-[A-Za-z0-9_-]{20,}`),
+		lazyre.New(`\bsk-proj-[A-Za-z0-9_-]{20,}`),
+		lazyre.New(`\bsk-[A-Za-z0-9]{32,}`),
+		lazyre.New(`\bxox[baprs]-[A-Za-z0-9-]{10,}`),
+		lazyre.New(`\bAIza[A-Za-z0-9_-]{30,}`),
+		lazyre.New(`\bBSA[A-Za-z0-9_-]{20,}`),
+		lazyre.New(`\bglpat-[A-Za-z0-9_-]{16,}`),
+		lazyre.New(`\bnpm_[A-Za-z0-9]{30,}`),
+		lazyre.New(`\bAKIA[0-9A-Z]{16}\b`),
+		lazyre.New(`\bey[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`),
 	}
-	keyedSecretRe = regexp.MustCompile(`(?i)(["']?(?:api[_-]?key|apikey|access[_-]?token|auth[_-]?token|token|secret|password|passwd|client[_-]?secret)["']?[` + jsSpace + `]*[:=][` + jsSpace + `]*["']?)([^` + jsSpace + `"',;}]{16,})`)
-	base64BlobRe  = regexp.MustCompile(`[A-Za-z0-9+/]{200,}={0,2}`)
+	keyedSecretRe = lazyre.New(`(?i)(["']?(?:api[_-]?key|apikey|access[_-]?token|auth[_-]?token|token|secret|password|passwd|client[_-]?secret)["']?[` + jsSpace + `]*[:=][` + jsSpace + `]*["']?)([^` + jsSpace + `"',;}]{16,})`)
+	base64BlobRe  = lazyre.New(`[A-Za-z0-9+/]{200,}={0,2}`)
 
-	digitRe       = regexp.MustCompile(`\d`)
-	dottedIdentRe = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*(\.[A-Za-z_$][A-Za-z0-9_$]*)+$`)
-	envNameRe     = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
-	literalRe     = regexp.MustCompile(`(?i)^(null|true|false|undefined)$`)
-	placeholderRe = regexp.MustCompile(`(?i)^(your[_-]|xxx|\.{3}|<|\$\{)`)
+	digitRe       = lazyre.New(`\d`)
+	dottedIdentRe = lazyre.New(`^[A-Za-z_$][A-Za-z0-9_$]*(\.[A-Za-z_$][A-Za-z0-9_$]*)+$`)
+	envNameRe     = lazyre.New(`^[A-Z][A-Z0-9_]*$`)
+	literalRe     = lazyre.New(`(?i)^(null|true|false|undefined)$`)
+	placeholderRe = lazyre.New(`(?i)^(your[_-]|xxx|\.{3}|<|\$\{)`)
 )
 
 func looksLikeCredentialValue(v string) bool {

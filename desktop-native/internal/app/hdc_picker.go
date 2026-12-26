@@ -37,6 +37,7 @@ type hdcPicker struct {
 // hdcSwitchContinueSettle is the brief pause between sending /model and
 // sending "Continue" when triggered from the usage-limit Switch model button.
 var hdcSwitchContinueSettle = 600 * time.Millisecond
+
 // hdcFetchModels asks the computer what the agent takes (GET
 // /api/herdr/models, its catalog and what its config starts it on).
 func (a *App) hdcFetchModels(ps *hdcPaneSt, d *hdcDraft, agent, cwd string) {
@@ -117,6 +118,9 @@ func hdcClaudeModels(l herdr.AgentLaunch, st *herdr.AgentSettings) herdr.AgentLa
 		seen[strings.ToLower(id)] = true
 		o := herdr.AgentModelOption{ID: id}
 		if n := herdr.ModelDisplayName(id); n != id {
+			if l.ListedVersion(id) != nil {
+				continue // the alias the host names by this version
+			}
 			o.Label = n
 		}
 		out = append(out, o)
@@ -160,11 +164,15 @@ func hdcCheckedModel(l herdr.AgentLaunch, st *herdr.AgentSettings, cur string, c
 		}
 	}
 	if claude {
+		aliased := slices.ContainsFunc(herdr.ClaudeModelAliases, func(a struct{ Alias, Name string }) bool { return strings.EqualFold(st.Aliases[a.Alias], cur) })
+		if m := l.ListedVersion(cur); m != nil && !aliased {
+			return m.ID
+		}
 		s := *st
 		s.Model = cur
 		for _, ch := range s.ModelChoices() {
 			if ch.Checked && ch.Argument != "" {
-				if m := l.Listed(ch.Argument); m != nil {
+				if m := l.Listed(ch.Argument); m != nil && (aliased || !m.RunsOther(cur)) {
 					return m.ID
 				}
 			}

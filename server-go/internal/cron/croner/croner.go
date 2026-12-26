@@ -20,12 +20,13 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Cron is a parsed croner job: either a pattern or a one-shot date (croner
@@ -98,7 +99,7 @@ func cronDateTZMessage(name, inner string) string {
 	return "CronDate: Failed to convert date to timezone '" + name + "'. This may happen with invalid timezone names or dates. Original error: " + inner
 }
 
-var offsetTZRe = regexp.MustCompile(`^([+-])([01]\d|2[0-3])(?::?([0-5]\d))?$`)
+var offsetTZRe = lazyre.New(`^([+-])([01]\d|2[0-3])(?::?([0-5]\d))?$`)
 
 // resolveTZ accepts the names V8's Intl.DateTimeFormat accepts: IANA names
 // and links, case-insensitively, and UTC offsets (+05:30, +0530, +05).
@@ -735,7 +736,7 @@ func (p *cronPattern) validateRange(from, to float64, step *float64, name, e str
 	return nil
 }
 
-var rangeStepRe = regexp.MustCompile(`^(\d+)-(\d+)/(\d+)$`)
+var rangeStepRe = lazyre.New(`^(\d+)-(\d+)/(\d+)$`)
 
 func (p *cronPattern) handleRangeWithStepping(e, name string, off int, n nthVal) error {
 	if strings.Contains(asciiUpper(e), "W") {
@@ -1165,7 +1166,7 @@ func (c *Cron) next(afterMs int64) (int64, bool, error) {
 // isoRe is the subset of V8's Date.parse accepted here: ISO 8601 date-time
 // (T, t or space separator, optional seconds and fraction) with an optional
 // Z/z or ±HH:MM/±HHMM offset.
-var isoRe = regexp.MustCompile(`^([+-]\d{6}|\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|z|[+-]\d{2}:?\d{2})?$`)
+var isoRe = lazyre.New(`^([+-]\d{6}|\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|z|[+-]\d{2}:?\d{2})?$`)
 
 // jsDateParse is Date.parse for date-time strings; ok=false is NaN.
 func jsDateParse(s string, sys *time.Location) (int64, bool) {

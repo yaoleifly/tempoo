@@ -1,13 +1,12 @@
 package turnprep
 
 import (
-	"regexp"
-
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // historyGalleryFileURL is turn-history.ts's GALLERY_FILE_URL.
-var historyGalleryFileURL = regexp.MustCompile(`^http://(localhost|127\.0\.0\.1):[0-9]+/api/gallery/cache/([A-Za-z0-9._-]+)$`)
+var historyGalleryFileURL = lazyre.New(`^http://(localhost|127\.0\.0\.1):[0-9]+/api/gallery/cache/([A-Za-z0-9._-]+)$`)
 
 // historyFilePartInGo is turn-history.ts's (G247).
 func historyFilePartInGo(po *jsonx.Object) bool {

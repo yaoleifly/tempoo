@@ -22,13 +22,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // BootBridge is nodebridge.Client.AndroidBoot: op "join" (args name) and
@@ -135,8 +135,8 @@ func waitFor(ctx context.Context, what string, timeout time.Duration, poll func(
 }
 
 var (
-	errorLine   = regexp.MustCompile(`(?i)ERROR|FATAL|error:`)
-	errorPrefix = regexp.MustCompile(`(?i)^[^\n\r\x{2028}\x{2029}]*?(ERROR|FATAL)[\t\n\v\f\r \x{00a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}]*\|?[\t\n\v\f\r \x{00a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}]*`)
+	errorLine   = lazyre.New(`(?i)ERROR|FATAL|error:`)
+	errorPrefix = lazyre.New(`(?i)^[^\n\r\x{2028}\x{2029}]*?(ERROR|FATAL)[\t\n\v\f\r \x{00a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}]*\|?[\t\n\v\f\r \x{00a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}]*`)
 )
 
 // tail is tail(log): the last two error lines, joined, without the first
@@ -204,8 +204,8 @@ func connect(root string, r *running) (*controller, error) {
 }
 
 var (
-	protoPackage = regexp.MustCompile(`(?m)^\s*package\s+android\.emulation\.control\s*;`)
-	protoService = regexp.MustCompile(`(?m)^\s*service\s+EmulatorController\s*\{`)
+	protoPackage = lazyre.New(`(?m)^\s*package\s+android\.emulation\.control\s*;`)
+	protoService = lazyre.New(`(?m)^\s*service\s+EmulatorController\s*\{`)
 )
 
 // grpcError is a call's failure: code is grpc-status (0 for a transport

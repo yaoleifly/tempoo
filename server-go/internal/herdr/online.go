@@ -14,10 +14,11 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Env is one environment's lookup.
@@ -195,8 +196,8 @@ func (p *Probe) CoreSockets() []string {
 }
 
 var (
-	corePipe   = regexp.MustCompile(`(?i)^herdr-core-.+\.sock$`)
-	holderName = regexp.MustCompile(`(?i)\.holder\.`)
+	corePipe   = lazyre.New(`(?i)^herdr-core-.+\.sock$`)
+	holderName = lazyre.New(`(?i)\.holder\.`)
 )
 
 // sessionSockets is core-client.ts sessionSockets.

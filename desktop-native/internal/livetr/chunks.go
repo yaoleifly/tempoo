@@ -6,8 +6,9 @@
 package livetr
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // Block is one block of a reply.
@@ -19,22 +20,22 @@ type Block struct {
 }
 
 var (
-	fenceRe   = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})")
-	headingRe = regexp.MustCompile(`^ {0,3}#{1,6}(\s|$)`)
-	itemRe    = regexp.MustCompile(`^\s*([-*+]|\d{1,9}[.)])\s+\S`)
-	quoteRe   = regexp.MustCompile(`^ {0,3}>`)
-	tableRe   = regexp.MustCompile(`^\s*\|`)
-	htmlRe    = regexp.MustCompile(`^\s*</?[A-Za-z][^>]*>\s*$`)
-	errorRe   = regexp.MustCompile(`(?i)^\s*(?:(?:error|fatal|panic|warning|exception)(?:\[[^\]]*\])?:|Traceback \(most recent call last\)|[A-Za-z_.]*(?:Error|Exception):|at\s+\S+\s+\(.*:\d+(?::\d+)?\)\s*$)`)
+	fenceRe   = lazyre.New("^ {0,3}(`{3,}|~{3,})")
+	headingRe = lazyre.New(`^ {0,3}#{1,6}(\s|$)`)
+	itemRe    = lazyre.New(`^\s*([-*+]|\d{1,9}[.)])\s+\S`)
+	quoteRe   = lazyre.New(`^ {0,3}>`)
+	tableRe   = lazyre.New(`^\s*\|`)
+	htmlRe    = lazyre.New(`^\s*</?[A-Za-z][^>]*>\s*$`)
+	errorRe   = lazyre.New(`(?i)^\s*(?:(?:error|fatal|panic|warning|exception)(?:\[[^\]]*\])?:|Traceback \(most recent call last\)|[A-Za-z_.]*(?:Error|Exception):|at\s+\S+\s+\(.*:\d+(?::\d+)?\)\s*$)`)
 	strips    = []struct {
-		re   *regexp.Regexp
+		re   *lazyre.Regexp
 		with string
 	}{
-		{regexp.MustCompile("`+[^`]*`+"), " "},
-		{regexp.MustCompile(`\]\([^)]*\)`), "]"},
-		{regexp.MustCompile(`https?://\S+`), " "},
-		{regexp.MustCompile(`(?:^|\s)(?:~|\.{1,2})?/[^\s]*`), " "},
-		{regexp.MustCompile(`[A-Za-z0-9_.-]+\.[A-Za-z]{1,5}(?::\d+)?\b`), " "},
+		{lazyre.New("`+[^`]*`+"), " "},
+		{lazyre.New(`\]\([^)]*\)`), "]"},
+		{lazyre.New(`https?://\S+`), " "},
+		{lazyre.New(`(?:^|\s)(?:~|\.{1,2})?/[^\s]*`), " "},
+		{lazyre.New(`[A-Za-z0-9_.-]+\.[A-Za-z]{1,5}(?::\d+)?\b`), " "},
 	}
 )
 

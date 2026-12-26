@@ -21,7 +21,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,6 +29,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/store"
 )
@@ -518,7 +518,7 @@ type Thread struct {
 	UpdatedAt *string
 }
 
-var unsafeTitle = regexp.MustCompile(`[/\\:*?"<>|]`)
+var unsafeTitle = lazyre.New(`[/\\:*?"<>|]`)
 
 // SafeTitle is safeThreadTitle.
 func SafeTitle(title *string) string {
@@ -587,7 +587,7 @@ func orNull(p *string) string {
 	return *p
 }
 
-var systemPrefix = regexp.MustCompile(`(?s)^\[System:.*?\]`)
+var systemPrefix = lazyre.New(`(?s)^\[System:.*?\]`)
 
 // cleanText is .replace(/^\[System:.*?\]\s*/s, ”).trim().
 func cleanText(s string) string {
@@ -654,7 +654,7 @@ func FormatTime(v any) string {
 }
 
 var (
-	isoFull = regexp.MustCompile(`^([+-]\d{6}|\d{4})(?:-(\d{2})(?:-(\d{2}))?)?(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:\d{2})?)?$`)
+	isoFull = lazyre.New(`^([+-]\d{6}|\d{4})(?:-(\d{2})(?:-(\d{2}))?)?(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:\d{2})?)?$`)
 )
 
 // parseJSDate reads the ISO 8601 forms Date.parse defines (the strings

@@ -19,13 +19,14 @@ package herdr
 // "is blocked (permission)" (X: @_Orion0o).
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 var (
-	reAgyApprovalKeys = regexp.MustCompile(`^ctrl\+k approve\b.*\balt\+j manage\b`)
-	reAgyApprovalCall = regexp.MustCompile(`(?s)^[●•]\s*([\w.:-]+)\((.*)\)$`)
+	reAgyApprovalKeys = lazyre.New(`^ctrl\+k approve\b.*\balt\+j manage\b`)
+	reAgyApprovalCall = lazyre.New(`(?s)^[●•]\s*([\w.:-]+)\((.*)\)$`)
 )
 
 // agyApprovalRow is the keys row of agy's approval panel when one stands

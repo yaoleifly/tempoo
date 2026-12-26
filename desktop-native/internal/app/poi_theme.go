@@ -108,6 +108,18 @@ func (o *poiChrome) skin() *w3Skin {
 	return &o.sk
 }
 
+// button is a POI button's ground and ink: flat and square inside one 1px
+// line, the accent filling it under the pointer (Discord: pseudoyu).
+func (o *poiChrome) button(hovered, down bool) (bg, ink ui.Color) {
+	switch {
+	case down:
+		return o.sel.Mix(o.ink, 0.18), o.selFg
+	case hovered:
+		return o.sel, o.selFg
+	}
+	return o.t.surface, o.ink
+}
+
 // poiFont is IBM Plex Sans when it is installed, else "" (the theme's
 // own font stays).
 var poiFont = sync.OnceValue(func() string {

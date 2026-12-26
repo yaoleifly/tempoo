@@ -2,11 +2,11 @@ package chromerelay
 
 import (
 	"errors"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 var (
@@ -450,7 +450,7 @@ func walkDom(node any, parentPath *string, nth int, facts map[string]*domFact) e
 
 var noPath = ""
 
-var cssSpecial = regexp.MustCompile(`[^\w-]`)
+var cssSpecial = lazyre.New(`[^\w-]`)
 
 // cssIdent escapes an id for a `#id` selector.
 func cssIdent(raw string) string {

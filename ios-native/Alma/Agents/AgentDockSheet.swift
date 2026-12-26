@@ -244,9 +244,6 @@ private struct AgentDockFileChanges: View {
     let path: String
     let subagent: String?
 
-    /// Lines drawn per change; past it a line says how many more.
-    private static let rowCap = 400
-
     private var file: AgentTurnChanges.File? {
         let items = subagent == nil ? model.items : (model.subagent?.items ?? [])
         let changes = subagent == nil ? model.changes(items) : AgentTurnChanges(items.compactMap(\.tool))
@@ -259,13 +256,7 @@ private struct AgentDockFileChanges: View {
             LazyVStack(alignment: .leading, spacing: 12) {
                 if let file {
                     ForEach(Array(file.changes.enumerated()), id: \.offset) { _, change in
-                        let rows = LineDiff.rows(LineDiff.diff(change.old, change.new))
-                        DiffView(rows: Array(rows.prefix(Self.rowCap)), path: file.path, old: change.old, new: change.new)
-                        if rows.count > Self.rowCap {
-                            Text("\(rows.count - Self.rowCap) more lines")
-                                .font(.caption)
-                                .foregroundStyle(Theme.Text.tertiary)
-                        }
+                        DiffView(change: .sides(old: change.old, new: change.new), path: file.path)
                     }
                 }
             }
@@ -643,20 +634,20 @@ private struct AgentDockGitDiff: View {
     let model: AgentDockModel
     let file: GitFile
     @Environment(\.dismiss) private var dismiss
-    @State private var rows: [LineDiff.Row]?
+    @State private var page: DiffPage?
     @State private var error: String?
     @State private var discarding = false
-
-    private static let rowCap = 2000
+    @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.displayScale) private var scale
 
     var body: some View {
         Group {
-            if let rows, !rows.isEmpty {
+            if let page, !page.rows.isEmpty {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
-                        DiffView(rows: Array(rows.prefix(Self.rowCap)), path: file.path)
-                        if rows.count > Self.rowCap {
-                            Text("\(rows.count - Self.rowCap) more lines")
+                        DiffColumn(page: page, metrics: DiffMetrics.of(type, scale: scale))
+                        if page.more > 0 {
+                            Text("\(page.more) more lines")
                                 .font(.caption)
                                 .foregroundStyle(Theme.Text.tertiary)
                         }
@@ -665,7 +656,7 @@ private struct AgentDockGitDiff: View {
                     .padding(.vertical, 12)
                     .readableColumn()
                 }
-            } else if rows != nil {
+            } else if page != nil {
                 ContentUnavailableView("No changes to show", systemImage: "doc", description: Text("It may be a binary file."))
             } else if let error {
                 ContentUnavailableView("Couldn't load the diff", systemImage: "exclamationmark.triangle", description: Text(error))
@@ -705,7 +696,7 @@ private struct AgentDockGitDiff: View {
         .task(id: file.id) {
             do {
                 let text = try await model.diff(file)
-                rows = UnifiedDiff.rows(text)
+                page = await DiffPage.make(.patch(text), language: "", dark: false, wide: CodeWidth.column(.footnote).wide).page
             } catch {
                 if !error.isCancellation { self.error = error.localizedDescription }
             }

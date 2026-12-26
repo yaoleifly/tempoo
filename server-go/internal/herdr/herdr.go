@@ -40,7 +40,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -52,6 +51,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/toolgroupsummary"
 )
@@ -169,6 +169,7 @@ func (s *Service) Register(r *router.Registry) {
 	}
 	if s.Transcript != nil {
 		r.Handle(http.MethodGet, "/api/herdr/chat", Group, false, s.chatPage)
+		r.Handle(http.MethodGet, "/api/herdr/chat/context", Group, false, s.chatContext) // chat_context.go
 		r.Handle(http.MethodGet, "/api/herdr/subagent", Group, false, s.subagentPage)
 		r.Handle(http.MethodGet, "/api/herdr/sent", Group, false, s.sentFile) // sent.go
 		s.registerChatLast(r)                                                 // chat_last.go
@@ -222,7 +223,7 @@ func text(w http.ResponseWriter, r *http.Request, status int, msg string) {
 	httpx.Send(w, r, status, "text/html; charset=utf-8", []byte(msg))
 }
 
-var noCacheDirective = regexp.MustCompile(`(?:^|,)\s*?no-cache\s*?(?:,|$)`)
+var noCacheDirective = lazyre.New(`(?:^|,)\s*?no-cache\s*?(?:,|$)`)
 
 // serveStaticFile answers GET or HEAD for an already-opened regular file with
 // Express send's weak size-mtime ETag and http.ServeContent for conditional
@@ -251,7 +252,7 @@ func serveStaticFile(w http.ResponseWriter, r *http.Request, f *os.File, st os.F
 
 // ---- GET /api/herdr/image/:name ------------------------------------------
 
-var imageName = regexp.MustCompile(`^[0-9a-f]{32}\.(png|jpg|gif|webp)$`)
+var imageName = lazyre.New(`^[0-9a-f]{32}\.(png|jpg|gif|webp)$`)
 
 var imageTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 
@@ -470,7 +471,7 @@ var uploadTypes = map[string]string{
 	"image/webp": ".webp",
 }
 
-var nameUnsafe = regexp.MustCompile(`[\x00-\x1f<>:"|?*]`)
+var nameUnsafe = lazyre.New(`[\x00-\x1f<>:"|?*]`)
 
 // uploadName is uploadName in electron/herdr/index.ts, path.basename on
 // the server's own OS.
@@ -506,7 +507,7 @@ func (s *Service) stamp() string {
 	return s.clock().UTC().Format("20060102-150405") + "-" + hex.EncodeToString(b[:])
 }
 
-var uploadID = regexp.MustCompile(`^[A-Za-z0-9-]{8,64}$`)
+var uploadID = lazyre.New(`^[A-Za-z0-9-]{8,64}$`)
 
 func (s *Service) upload(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	// express.json skips only this exact path; any other spelling of it is

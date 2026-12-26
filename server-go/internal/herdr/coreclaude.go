@@ -22,7 +22,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,6 +30,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // The labels Alma puts on a terminal it found a session for.
@@ -420,7 +420,7 @@ func isLiveTerminal(t *jsonx.Object) bool {
 
 // machineRe is core-machine.ts's machine pattern; MachineOf follows it
 // without the regexp.
-var machineRe = regexp.MustCompile(`^([^/]+)/(.+)$`)
+var machineRe = lazyre.New(`^([^/]+)/(.+)$`)
 
 // MachineOf is core-machine.ts machineOf: the other machine an address is
 // on, "" for this one.
@@ -441,8 +441,8 @@ func labelOf(t *jsonx.Object, k string) (string, bool) {
 
 var (
 	jsDotPlus      = `[^\n\r\x{2028}\x{2029}]+`
-	jsDecimal      = regexp.MustCompile(`^[+-]?(?:Infinity|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)$`)
-	jsRadix        = regexp.MustCompile(`^0([xXoObB])([0-9a-fA-F]+)$`)
+	jsDecimal      = lazyre.New(`^[+-]?(?:Infinity|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)$`)
+	jsRadix        = lazyre.New(`^0([xXoObB])([0-9a-fA-F]+)$`)
 )
 
 // numberOf is JS Number(s) for a string.
@@ -503,9 +503,9 @@ func labelledClaudeOf(t *jsonx.Object) (claudeLast, bool) {
 }
 
 var (
-	sessionIDRe = regexp.MustCompile(`^[\w-]{8,}$`)
-	parkedIDRe  = regexp.MustCompile(`^[\w-]{4,}$`)
-	pidFileRe   = regexp.MustCompile(`^\d+\.json$`)
+	sessionIDRe = lazyre.New(`^[\w-]{8,}$`)
+	parkedIDRe  = lazyre.New(`^[\w-]{4,}$`)
+	pidFileRe   = lazyre.New(`^\d+\.json$`)
 )
 
 func mtimeOf(fi os.FileInfo) float64 {

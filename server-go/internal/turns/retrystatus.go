@@ -11,7 +11,6 @@ import (
 	"context"
 	"errors"
 	"log"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +18,7 @@ import (
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -29,15 +29,15 @@ const (
 )
 
 var (
-	retryRedactBearerRE = regexp.MustCompile(`(?i)\bbearer\s+[A-Za-z0-9._\-/+]{8,}`)
-	retryRedactKeyRE    = regexp.MustCompile(`\bsk-[A-Za-z0-9_\-]{12,}`)
-	retryWrapPrefixRE   = regexp.MustCompile(`(?i)^(?:(?:AI_RetryError|RetryError):\s*)?Failed after \d+ attempts(?: with non-retryable error)?\.?\s*(?:Last error:\s*)?`)
-	retryErrPrefixRE    = regexp.MustCompile(`^(?:AI_APICallError|APICallError|Error):\s*`)
-	retryHTMLTitleRE    = regexp.MustCompile(`(?is)<title[^>]*>([^<]*)</title>`)
-	retryHTMLTagRE      = regexp.MustCompile(`(?s)<[^>]+>`)
-	retryStatusCodeRE   = regexp.MustCompile(`(?i)\b(?:http|status(?:\s+code)?)\s*:?\s*(408|409|429|499|5\d{2})\b|\b(408|409|429|499|500|502|503|504|529)\s+(?:client\s+closed|canceled|cancelled|internal\s+server|bad\s+gateway|service\s+unavailable|gateway\s+time|too\s+many\s+requests|overloaded|request\s+timeout)`)
-	retryOuterWrapRE    = regexp.MustCompile(`^retryable error \((.+)\)$`)
-	retrySpacesRE       = regexp.MustCompile(`\s+`)
+	retryRedactBearerRE = lazyre.New(`(?i)\bbearer\s+[A-Za-z0-9._\-/+]{8,}`)
+	retryRedactKeyRE    = lazyre.New(`\bsk-[A-Za-z0-9_\-]{12,}`)
+	retryWrapPrefixRE   = lazyre.New(`(?i)^(?:(?:AI_RetryError|RetryError):\s*)?Failed after \d+ attempts(?: with non-retryable error)?\.?\s*(?:Last error:\s*)?`)
+	retryErrPrefixRE    = lazyre.New(`^(?:AI_APICallError|APICallError|Error):\s*`)
+	retryHTMLTitleRE    = lazyre.New(`(?is)<title[^>]*>([^<]*)</title>`)
+	retryHTMLTagRE      = lazyre.New(`(?s)<[^>]+>`)
+	retryStatusCodeRE   = lazyre.New(`(?i)\b(?:http|status(?:\s+code)?)\s*:?\s*(408|409|429|499|5\d{2})\b|\b(408|409|429|499|500|502|503|504|529)\s+(?:client\s+closed|canceled|cancelled|internal\s+server|bad\s+gateway|service\s+unavailable|gateway\s+time|too\s+many\s+requests|overloaded|request\s+timeout)`)
+	retryOuterWrapRE    = lazyre.New(`^retryable error \((.+)\)$`)
+	retrySpacesRE       = lazyre.New(`\s+`)
 )
 
 // retryStatusPayload builds the wire payload for a `generation_retry` broadcast.

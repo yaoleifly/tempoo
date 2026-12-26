@@ -2,10 +2,10 @@ package app
 
 import (
 	"encoding/json"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // n3a: origin catch-up 23312a0f..2d30b65a, the chat side.
@@ -176,15 +176,15 @@ func (a *App) n3aS() *n3aState {
 const n3aReplyExcerptMax = 280
 
 var (
-	n3aReQuote    = regexp.MustCompile(`<quote>[\s\S]*?</quote>`)
-	n3aReAppshot  = regexp.MustCompile(`<appshot\b[^>]*>[\s\S]*?</appshot>`)
-	n3aRePicked   = regexp.MustCompile(`<picked-element\b[^>]*>[\s\S]*?</picked-element>`)
-	n3aReReminder = regexp.MustCompile(`<system-reminder>[\s\S]*?</system-reminder>`)
-	n3aReThink    = regexp.MustCompile(`<think>[\s\S]*?(</think>|$)`)
-	n3aReMention  = regexp.MustCompile(`@\[([^\]\n]+)\]\(alma://[^)\s]+\)`)
-	n3aReFence    = regexp.MustCompile("```[^\\n]*\\n?")
-	n3aReLead     = regexp.MustCompile(`(?m)^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+`)
-	n3aReSpace    = regexp.MustCompile(`[\s\p{Zs}\x{feff}]+`)
+	n3aReQuote    = lazyre.New(`<quote>[\s\S]*?</quote>`)
+	n3aReAppshot  = lazyre.New(`<appshot\b[^>]*>[\s\S]*?</appshot>`)
+	n3aRePicked   = lazyre.New(`<picked-element\b[^>]*>[\s\S]*?</picked-element>`)
+	n3aReReminder = lazyre.New(`<system-reminder>[\s\S]*?</system-reminder>`)
+	n3aReThink    = lazyre.New(`<think>[\s\S]*?(</think>|$)`)
+	n3aReMention  = lazyre.New(`@\[([^\]\n]+)\]\(alma://[^)\s]+\)`)
+	n3aReFence    = lazyre.New("```[^\\n]*\\n?")
+	n3aReLead     = lazyre.New(`(?m)^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+`)
+	n3aReSpace    = lazyre.New(`[\s\p{Zs}\x{feff}]+`)
 )
 
 // n3aReplyExcerpt is replyExcerpt: plain one-line text for a quote.

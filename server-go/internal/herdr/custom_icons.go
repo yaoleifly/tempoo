@@ -12,12 +12,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/projecticon"
 )
 
@@ -61,7 +61,7 @@ func (s *Service) customIconsAll() *jsonx.Object {
 	return s.customIconsLocked().Clone()
 }
 
-var dataURL = regexp.MustCompile(`(?s)^data:[^,]*?(;base64)?,(.*)$`)
+var dataURL = lazyre.New(`(?s)^data:[^,]*?(;base64)?,(.*)$`)
 
 // customIconPicture is the picture a data: URL holds; false when it is none.
 func customIconPicture(image string) ([]byte, bool) {

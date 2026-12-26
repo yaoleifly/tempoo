@@ -10,13 +10,13 @@ package app
 // each line with its +, - or space, since those lines are in no file.
 
 import (
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -31,7 +31,7 @@ type dqLine struct {
 	text       string
 }
 
-var dqHunk = regexp.MustCompile(`^@@ -(\d+)(?:,\d+)? \+(\d+)`)
+var dqHunk = lazyre.New(`^@@ -(\d+)(?:,\d+)? \+(\d+)`)
 
 // dqHunkStart is a hunk header's first old and new line.
 func dqHunkStart(header string) (int, int) {

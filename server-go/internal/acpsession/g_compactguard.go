@@ -3,11 +3,11 @@ package acpsession
 import (
 	"context"
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // acp-compact-guard.ts. The Context Window a user sets on a Claude Code
@@ -41,7 +41,7 @@ func UsedOf(update map[string]any) (int, bool) {
 	return int(math.Floor(f)), true
 }
 
-var compactWindowRe = regexp.MustCompile(`^(\d+(?:\.\d+)?)\s*([kKmM]?)$`)
+var compactWindowRe = lazyre.New(`^(\d+(?:\.\d+)?)\s*([kKmM]?)$`)
 
 // CompactWindowOf is acpCompactWindowOf: CLAUDE_CODE_AUTO_COMPACT_WINDOW in
 // the agent's env, with k/M suffixes.

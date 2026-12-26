@@ -22,13 +22,13 @@ import (
 	"math"
 	"net/http"
 	"os"
-	"regexp"
 	"sync"
 	"time"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 )
@@ -80,10 +80,10 @@ func readSchedSend(metadata any) (schedSend, bool) {
 
 // schedRFC3339 is the ISO 8601 form Date.parse and time.Parse read alike
 // (a zone given; no zone is local time in Date.parse).
-var schedRFC3339 = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$`)
+var schedRFC3339 = lazyre.New(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$`)
 
 // schedDecimal is a string Number() reads as Go's ParseFloat does.
-var schedDecimal = regexp.MustCompile(`^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$`)
+var schedDecimal = lazyre.New(`^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$`)
 
 func jsRoundF(x float64) float64 { return math.Floor(x + 0.5) }
 
@@ -466,7 +466,7 @@ func schedFrame(threadID, model, text string) []byte {
 
 // schedSurrogate: a JSON surrogate escape, which Go's decoding replaces
 // where Node keeps it.
-var schedSurrogate = regexp.MustCompile(`\\u[dD][89a-fA-F]`)
+var schedSurrogate = lazyre.New(`\\u[dD][89a-fA-F]`)
 
 // schedRouteOK: Go answers the route (Node idle, or Go holding the sends,
 // G209; Go's timer running).

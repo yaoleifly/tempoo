@@ -29,3 +29,26 @@ func TestModelDisplayNameNamesNamelessGroupsByID(t *testing.T) {
 		}
 	}
 }
+
+// Discord (jjb): every row of a Fireworks provider read
+// "accounts/fireworks/routers/deep…", so its models could not be told apart.
+func TestModelDisplayNameDropsAResourcePath(t *testing.T) {
+	for _, c := range []struct{ name, id, want string }{
+		{"", "accounts/fireworks/models/deepseek-v4p1-flash-1017", "deepseek-v4p1-flash-1017"},
+		{"", "accounts/fireworks/routers/deepseek-v4p1-flash-1017", "deepseek-v4p1-flash-1017 · router"},
+		{"accounts/fireworks/models/kimi-k3", "accounts/fireworks/models/kimi-k3", "kimi-k3"},
+		{"accounts/fireworks/models/kimi-k3 · Fireworks", "fireworks/kimi-k3", "kimi-k3 · Fireworks"},
+		{" · Fireworks", "accounts/fireworks/models/kimi-k3", "kimi-k3 · Fireworks"},
+		{"Kimi K3", "accounts/fireworks/models/kimi-k3", "Kimi K3"},
+		{"", "accounts/me/models/my-tune", "me/my-tune"},
+		{"", "accounts/me/models/a/b", "me/a/b"},
+		{"", "accounts/fireworks", "accounts/fireworks"},
+		{"", "accounts/fireworks/models/", "accounts/fireworks/models/"},
+		{"", "accounts/fireworks/users/x", "accounts/fireworks/users/x"},
+		{"", "deepseek/deepseek-v4", "deepseek/deepseek-v4"},
+	} {
+		if got := modelDisplayName(c.name, c.id); got != c.want {
+			t.Errorf("modelDisplayName(%q, %q) = %q, want %q", c.name, c.id, got, c.want)
+		}
+	}
+}

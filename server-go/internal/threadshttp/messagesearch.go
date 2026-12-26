@@ -17,7 +17,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,6 +25,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/botlane"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/recovery"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/tokenizer"
@@ -140,7 +140,7 @@ var errBadOpt = errors.New("bad option")
 
 const storedTime = "2006-01-02T15:04:05.000Z"
 
-var relTime = regexp.MustCompile(`^(\d+)\s*(h|d|w)$`)
+var relTime = lazyre.New(`^(\d+)\s*(h|d|w)$`)
 
 // ParseTimeBound reads a since/until bound: 24h, 7d, 2w (that long before
 // now), today, yesterday, a date (2026-12-01, local midnight; as an end
@@ -359,7 +359,7 @@ func SearchMessages(ctx context.Context, db *sql.DB, keyword string, o MessageSe
 }
 
 // quietReply is a room pass ("(no output)"): not part of the chat.
-var quietReply = regexp.MustCompile(`(?i)^\(?\s*no output\s*\)?\.?$`)
+var quietReply = lazyre.New(`(?i)^\(?\s*no output\s*\)?\.?$`)
 
 // messageHit reads a stored message for a result: its text, role, author
 // and snippet; ok=false for a message with nothing to find in it.

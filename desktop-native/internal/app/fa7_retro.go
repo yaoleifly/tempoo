@@ -33,6 +33,14 @@ func fa7RetroSubmit(b ui.Element, status string, disabled, hovered bool, bg, fg 
 	}
 	ink := w3Button(b, btnOutline, hovered, b.Pressed() && !disabled, fg)
 	bg = ui.Transparent
+	if w3Cur.poi != nil {
+		// POI's button says its state with the accent, the stop glyph too.
+		bg, ink = w3Cur.poi.button(hovered && !disabled, b.Pressed() && !disabled)
+		if !disabled {
+			fg = ink
+		}
+		return bg, fg
+	}
 	if w3Cur.name == "win98" {
 		bg = w3Cur.t.surface
 	}

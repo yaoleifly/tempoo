@@ -9,7 +9,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"strings"
 	"time"
 
@@ -18,6 +17,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -178,7 +178,7 @@ func (a *App) tkSubRunRunning(m *api.Message, callID string, sr *tkSubRun, now t
 	return sr.polling && !sr.stopped && a.tkAsyncPendingFresh(m, callID, now)
 }
 
-var tkNotFoundRe = regexp.MustCompile(`(?i)not found`)
+var tkNotFoundRe = lazyre.New(`(?i)not found`)
 
 type (
 	tkTaskRotKey  struct{}

@@ -5,8 +5,9 @@
 package acpsession
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // acp-compaction-status.ts: Claude Code's ACP adapters report the agent's own
@@ -30,8 +31,8 @@ type CompactionStatus struct {
 }
 
 var (
-	compactionFailedRE   = regexp.MustCompile(`^Compacting failed(?:[.:]|$)`)
-	compactionReasonCode = regexp.MustCompile(`(?s)^(Compacting failed:\s*)([a-z0-9]+(?:_[a-z0-9]+)+)([A-Z].*)$`)
+	compactionFailedRE   = lazyre.New(`^Compacting failed(?:[.:]|$)`)
+	compactionReasonCode = lazyre.New(`(?s)^(Compacting failed:\s*)([a-z0-9]+(?:_[a-z0-9]+)+)([A-Z].*)$`)
 )
 
 // CompactionStatusOf is acpCompactionStatus: the status a session/update

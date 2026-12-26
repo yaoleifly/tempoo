@@ -3,7 +3,6 @@ package discordbridge
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -12,6 +11,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/htmlmd"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // handleWsMessage is DiscordBridge.handleWsMessage. It runs on the socket's
@@ -284,11 +284,11 @@ func (b *Bot) completionFallback(threadID, assistantMessageID, source string) {
 var (
 	// JS's \s, for the patterns ported from the bridge.
 	jsWS             = `\t\n\v\f\r \x{00a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
-	filePathRe       = regexp.MustCompile("(?i)([/~](?:[^" + jsWS + "`\"'<>()\\[\\]{}])+\\.(?:jpg|jpeg|png|gif|webp|mp4|mp3|wav|ogg|opus|aac|pdf|zip|csv|xlsx))")
-	toolSendRe       = regexp.MustCompile(`alma[` + jsWS + `]+discord[` + jsWS + `]+(?:send|dm)[` + jsWS + `]+[^` + jsWS + `]+[` + jsWS + `]+"([^"]+)"`)
-	reactionCmdRe    = regexp.MustCompile(`/api/discord/reaction|/api/reaction/set`)
-	sentStatusStrip  = regexp.MustCompile("[()（）.*_~`]")
-	sentStatusRe     = regexp.MustCompile(`(?i)^(sent|done|已发送|已发|message sent|消息已发送)\.?!?$`)
+	filePathRe       = lazyre.New("(?i)([/~](?:[^" + jsWS + "`\"'<>()\\[\\]{}])+\\.(?:jpg|jpeg|png|gif|webp|mp4|mp3|wav|ogg|opus|aac|pdf|zip|csv|xlsx))")
+	toolSendRe       = lazyre.New(`alma[` + jsWS + `]+discord[` + jsWS + `]+(?:send|dm)[` + jsWS + `]+[^` + jsWS + `]+[` + jsWS + `]+"([^"]+)"`)
+	reactionCmdRe    = lazyre.New(`/api/discord/reaction|/api/reaction/set`)
+	sentStatusStrip  = lazyre.New("[()（）.*_~`]")
+	sentStatusRe     = lazyre.New(`(?i)^(sent|done|已发送|已发|message sent|消息已发送)\.?!?$`)
 	lightweightTools = map[string]bool{"tool-Skill": true, "tool-ToolSearch": true, "tool-Reactions": true, "tool-reactions": true}
 )
 
@@ -599,7 +599,7 @@ func summarizeBridgeError(raw string) string {
 	return cleaned
 }
 
-var errorPrefixRe = regexp.MustCompile(`(?i)^(Error:[` + jsWS + `]*)+`)
+var errorPrefixRe = lazyre.New(`(?i)^(Error:[` + jsWS + `]*)+`)
 
 // foreignTurn is a completion on a desktop thread the chat follows by
 // /continue (channelcontinue) that the chat did not send: it stays in the app.

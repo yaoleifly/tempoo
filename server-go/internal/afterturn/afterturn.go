@@ -30,13 +30,13 @@ import (
 	"database/sql"
 	"errors"
 	"log"
-	"regexp"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
@@ -217,7 +217,7 @@ func (s *Service) write(ctx context.Context, threadID, messageID string, patch *
 }
 
 // loneEscape is JSON.stringify's escape of a lone surrogate in stored text.
-var loneEscape = regexp.MustCompile(`(?i)\\ud[89a-f]`)
+var loneEscape = lazyre.New(`(?i)\\ud[89a-f]`)
 
 // readMessage is getMessageById(id).message; nil for a missing row.
 func readMessage(ctx context.Context, db *sql.DB, id string) (*jsonx.Object, error) {

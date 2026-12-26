@@ -1,13 +1,13 @@
 package app
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -419,11 +419,11 @@ func (a *App) provOAuthStub(c *ui.Context, p *theme.Palette, st *provState, prov
 // ---- type-specific fields ----
 
 var (
-	provCFAccount = regexp.MustCompile(`gateway\.ai\.cloudflare\.com/v1/([^/]+)`)
-	provCFGateway = regexp.MustCompile(`gateway\.ai\.cloudflare\.com/v1/[^/]+/([^/]+)`)
+	provCFAccount = lazyre.New(`gateway\.ai\.cloudflare\.com/v1/([^/]+)`)
+	provCFGateway = lazyre.New(`gateway\.ai\.cloudflare\.com/v1/[^/]+/([^/]+)`)
 )
 
-func provMatch(re *regexp.Regexp, s string) string {
+func provMatch(re *lazyre.Regexp, s string) string {
 	if m := re.FindStringSubmatch(s); len(m) > 1 {
 		return m[1]
 	}

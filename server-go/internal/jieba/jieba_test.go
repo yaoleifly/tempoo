@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"reflect"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -113,7 +114,7 @@ func TestLn(t *testing.T) {
 	if lj.JiebaWasm != "2.4.0" {
 		t.Errorf("log.json is from jieba-wasm %s", lj.JiebaWasm)
 	}
-	load()
+	dict := load().dict
 	if want := ln(float64(lj.Total)); dict.logTotal != want {
 		t.Errorf("dict total: ln %v, want ln(%d)", dict.logTotal, lj.Total)
 	}
@@ -144,4 +145,29 @@ func TestCutConcurrent(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+// TestCutAfterDrop: the tables go when idle and come back the same.
+func TestCutAfterDrop(t *testing.T) {
+	const s = "我们中出了一个叛徒，小明硕士毕业于中国科学院计算所"
+	want := Cut(s)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 3 {
+				if got := Cut(s); !slices.Equal(got, want) {
+					t.Errorf("cut %q, want %q", got, want)
+				}
+				drop()
+			}
+		}()
+	}
+	wg.Wait()
+	drop()
+	if heldMu.Lock(); held != nil {
+		t.Error("still held")
+	}
+	heldMu.Unlock()
 }

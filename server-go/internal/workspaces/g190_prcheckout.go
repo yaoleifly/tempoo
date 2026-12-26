@@ -14,13 +14,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -34,7 +34,7 @@ var prCheckoutSetup = runDependencySetup
 
 const prCheckoutFallback = "Failed to check out the pull request"
 
-var usedByWorktree = regexp.MustCompile(`already used by worktree at '([^']+)'`)
+var usedByWorktree = lazyre.New(`already used by worktree at '([^']+)'`)
 
 // ghRunner is runGh in dir.
 type ghRunner func(exact bool, dir string, args ...string) (stdout, errMsg string, ok bool)

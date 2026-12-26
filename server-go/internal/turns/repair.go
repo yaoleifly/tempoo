@@ -4,7 +4,6 @@ import (
 	"errors"
 	"log"
 	"math"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/hermes"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Port of electron/tools/toolCallRepair.ts: streamTurn's repairToolCall.
@@ -300,7 +300,7 @@ func matchesType(value any, typ string) bool {
 	return false
 }
 
-var numericRe = regexp.MustCompile(`^[+-]?(\d+\.?\d*|\.\d+)$`)
+var numericRe = lazyre.New(`^[+-]?(\d+\.?\d*|\.\d+)$`)
 
 func jsTypeof(v any) string {
 	switch v.(type) {
@@ -395,7 +395,7 @@ func maybeFixEnumCase(value any, prop *jsjson.Object) (any, bool) {
 	return value, false
 }
 
-var repairFenceRE = regexp.MustCompile(`(?is)^` + "```" + `(?:json|jsonc|json5)?[ \t]*\r?\n(.*?)\r?\n?` + "```" + `$`)
+var repairFenceRE = lazyre.New(`(?is)^` + "```" + `(?:json|jsonc|json5)?[ \t]*\r?\n(.*?)\r?\n?` + "```" + `$`)
 
 func stripMarkdownFence(s string) string {
 	if m := repairFenceRE.FindStringSubmatch(s); m != nil {
@@ -746,7 +746,7 @@ func healToolInput(schema any, rawInput string, toolName string) (*jsjson.Object
 	return healed, changed, notes, nil
 }
 
-var toolNamespaceRe = regexp.MustCompile(`^[A-Za-z0-9_-]+(?:[:.][A-Za-z0-9_-]+)*[:.]([A-Za-z0-9_-]+)$`)
+var toolNamespaceRe = lazyre.New(`^[A-Za-z0-9_-]+(?:[:.][A-Za-z0-9_-]+)*[:.]([A-Za-z0-9_-]+)$`)
 
 // stripToolNamespace: "default_api:AttemptCompletion" / "functions.Read" →
 // the name after the last ':' or '.'.

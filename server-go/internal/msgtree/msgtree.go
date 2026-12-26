@@ -28,10 +28,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"regexp"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // ErrDefer means Node must do this write itself.
@@ -87,7 +87,7 @@ var now = func() string { return time.Now().UTC().Format(isoLayout) }
 
 // surrogate matches a \uD800-\uDFFF escape (JSON.parse keeps a lone one,
 // Go's decoder would replace it).
-var surrogate = regexp.MustCompile(`\\u[dD][89a-fA-F][0-9a-fA-F]{2}`)
+var surrogate = lazyre.New(`\\u[dD][89a-fA-F][0-9a-fA-F]{2}`)
 
 // Insert runs the transaction. It returns ErrDefer (nothing written) when
 // Node must do the write.

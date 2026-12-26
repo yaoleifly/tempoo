@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -24,15 +23,16 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/cron"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // What a turn that ended on an error starts with (Claude Code, codex, pi).
-var transportErrorLead = regexp.MustCompile(`(?i)^(?:api error\b|error\b|stream (?:disconnected|error)\b|request failed\b|connection (?:dropped|lost|reset|refused|error|closed)\b|network error\b|fetch failed\b)`)
+var transportErrorLead = lazyre.New(`(?i)^(?:api error\b|error\b|stream (?:disconnected|error)\b|request failed\b|connection (?:dropped|lost|reset|refused|error|closed)\b|network error\b|fetch failed\b)`)
 
-var transportErrorWords = regexp.MustCompile(`(?i)\b(?:ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|EPIPE|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|UND_ERR_\w+)\b|socket hang up|connection (?:dropped|lost|reset|refused|error|closed)|stopped arriving|server error mid-response|stream disconnected|\b(?:HTTP(?:` + jsSpaceClass + `|\n)*)?(?:500|502|503|504|529)\b|bad gateway|service unavailable|gateway time-?out|timed? ?out|overloaded|network error|fetch failed`)
+var transportErrorWords = lazyre.New(`(?i)\b(?:ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|EPIPE|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|UND_ERR_\w+)\b|socket hang up|connection (?:dropped|lost|reset|refused|error|closed)|stopped arriving|server error mid-response|stream disconnected|\b(?:HTTP(?:` + jsSpaceClass + `|\n)*)?(?:500|502|503|504|529)\b|bad gateway|service unavailable|gateway time-?out|timed? ?out|overloaded|network error|fetch failed`)
 
 // A retry can't fix these: limits, logins, a refused account or region, a bad request.
-var notTransport = regexp.MustCompile(`(?i)\blimit\b|/login|log ?in\b|logged in|\b40[0-4]\b|\b413\b|\b429\b|account|credits?\b|blocked|region|prompt is too long|invalid|not allowed|model\b`)
+var notTransport = lazyre.New(`(?i)\blimit\b|/login|log ?in\b|logged in|\b40[0-4]\b|\b413\b|\b429\b|account|credits?\b|blocked|region|prompt is too long|invalid|not allowed|model\b`)
 
 // foldSafe hides the two letters Go's (?i) folds onto ASCII ones (K, the
 // Kelvin sign, and ſ, the long s) and a JavaScript regexp without the u
@@ -786,7 +786,7 @@ func itemText(it any) string {
 	return jsonx.ToString(v)
 }
 
-var taskNotification = regexp.MustCompile(`<task-notification>`)
+var taskNotification = lazyre.New(`<task-notification>`)
 
 // WaitsOnItself is waitsOnItself: whether the chat's agent stopped to wait
 // on work of its own that wakes it by itself: a background shell,

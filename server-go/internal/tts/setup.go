@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // setupState is Node's ttsSetupState. Go runs the setup, so it owns it.
@@ -37,7 +37,7 @@ const setupTimeout = 30 * time.Minute
 
 // --- GET /api/tts/local-status ----------------------------------------------
 
-var reLocalWeights = regexp.MustCompile(`\.(safetensors|npz|bin)$`)
+var reLocalWeights = lazyre.New(`\.(safetensors|npz|bin)$`)
 
 // findWeights is local-status's: a weight file anywhere under dir
 // (directories only, not links, and not dot-directories).

@@ -19,13 +19,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/fileagents"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/refs"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/workspaces"
@@ -1045,7 +1045,7 @@ func BuildWith(ctx context.Context, db *sql.DB, threadID string, messages []any,
 
 // loneSurrogate is a JSON.stringify'd lone surrogate (\udXXX), which a Go
 // decode would turn into U+FFFD.
-var loneSurrogate = regexp.MustCompile(`\\u[dD][89a-fA-F][0-9a-fA-F]{2}`)
+var loneSurrogate = lazyre.New(`\\u[dD][89a-fA-F][0-9a-fA-F]{2}`)
 
 // Service answers the bridge.
 type Service struct {

@@ -143,6 +143,14 @@ function wrappedAgent(wrapper: string, next: string | undefined): string | null 
 }
 
 /**
+ * Whether a runtime's `-c` code or `-m` module is Hermes. Its launcher is
+ * Python run with the code that imports its CLI (`python3 -I -c '… from
+ * hermes_cli.main import main …' <args>`), so no word of the command is
+ * called hermes.
+ */
+const hermesCode = (flag: string | undefined, arg: string) => (flag === '-c' && arg.includes('hermes_cli')) || (flag === '-m' && /^hermes_cli(\.|$)/.test(arg));
+
+/**
  * The coding agent a terminal is running, from what it reports (hc's
  * status record names its app) or else from its foreground command. The
  * process name alone won't do: Claude Code's binary is named after its
@@ -157,8 +165,9 @@ export function coreAgentOf(t: CoreTerminal): string | null {
         if (named) return named;
     }
     const argv = t.foreground?.argv?.length ? t.foreground.argv : (t.argv ?? []);
-    for (const arg of argv.slice(0, 6)) {
+    for (const [i, arg] of argv.slice(0, 6).entries()) {
         if (arg.startsWith('-')) continue;
+        if (hermesCode(argv[i - 1], arg)) return 'hermes';
         // Claude Code's native install: ~/.local/share/claude/versions/<version>.
         if (/[\\/]claude[\\/]versions[\\/][^\\/]+$/.test(arg)) return 'claude';
         // happy's own launchers for Claude.

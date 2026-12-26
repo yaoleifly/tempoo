@@ -1,13 +1,13 @@
 package plan
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
-var idPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
+var idPattern = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 
 // detectCycle is plan-weave's: the first cycle found by a DFS over ids in
 // order, as the path closing on its first node.

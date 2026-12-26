@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -11,6 +10,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -138,7 +138,7 @@ type ccQuotaState struct {
 	quota   *api.BrOaClaudeQuota
 }
 
-var claudeCodeACPRe = regexp.MustCompile(`(?i)claude-(?:code|agent)-acp|acp-extension-claude`)
+var claudeCodeACPRe = lazyre.New(`(?i)claude-(?:code|agent)-acp|acp-extension-claude`)
 
 // isClaudeCodeACP is electron/acp-context-window.ts isClaudeCodeAcp.
 func isClaudeCodeACP(command string, args []string) bool {

@@ -24,13 +24,13 @@ import (
 	"math"
 	"net/http"
 	"os"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -79,7 +79,7 @@ func classifyRetry(e *nodebridge.TurnError, now time.Time) retryBranch {
 	return b
 }
 
-var http499RE = regexp.MustCompile(`(?i)\b(?:http|status(?:\s+code)?)\s*:?\s*499\b|\b499\s+(?:client\s+closed|canceled|cancelled)`)
+var http499RE = lazyre.New(`(?i)\b(?:http|status(?:\s+code)?)\s*:?\s*499\b|\b499\s+(?:client\s+closed|canceled|cancelled)`)
 
 // isRetryableTurnError is server.ts isRetryableError on the deserialized
 // error (IMAGE_INPUT_REJECTED / THINKING_BINDING_REJECTED are Node's own
@@ -169,9 +169,9 @@ func isStreamTermination(e *nodebridge.TurnError, depth int) bool {
 
 // retry-classify.ts.
 var (
-	usageLimitRE = regexp.MustCompile(`(?i)usage limit|usage_limit|hit your (?:(?:weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit|\d+-hour limit\b|weekly limit\b|insufficient_quota|exceeded your current quota|quota (?:has been )?exceeded|out of credits|credit balance is too low|insufficient (?:balance|credits?)|billing hard limit|余额不足|额度已用完|用量已达上限`)
-	unreachRE    = regexp.MustCompile(`(?i)\bECONNREFUSED\b|\bENOTFOUND\b|connect: connection refused|: no such host\b`)
-	nanRE        = regexp.MustCompile(`(?i)floating point nan|not-a-number`)
+	usageLimitRE = lazyre.New(`(?i)usage limit|usage_limit|hit your (?:(?:weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit|\d+-hour limit\b|weekly limit\b|insufficient_quota|exceeded your current quota|quota (?:has been )?exceeded|out of credits|credit balance is too low|insufficient (?:balance|credits?)|billing hard limit|余额不足|额度已用完|用量已达上限`)
+	unreachRE    = lazyre.New(`(?i)\bECONNREFUSED\b|\bENOTFOUND\b|connect: connection refused|: no such host\b`)
+	nanRE        = lazyre.New(`(?i)floating point nan|not-a-number`)
 )
 
 // errChain is retry-classify.ts chain: the error and what it wraps

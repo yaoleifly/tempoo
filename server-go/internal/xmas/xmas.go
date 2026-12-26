@@ -8,14 +8,15 @@
 package xmas
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Marker is what the model is asked to write.
 const Marker = "<span christmas>"
 
-var re = regexp.MustCompile(`(?i)<span\s+christmas\s*/?>(?:\s*</span>)?|<!?--\s*christmas\s*-->`)
+var re = lazyre.New(`(?i)<span\s+christmas\s*/?>(?:\s*</span>)?|<!?--\s*christmas\s*-->`)
 
 // Strip is text without the marker, for what is read as plain words: a
 // notification, another bot's transcript.

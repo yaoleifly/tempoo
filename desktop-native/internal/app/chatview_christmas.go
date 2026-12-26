@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/audio"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -721,8 +721,8 @@ func cvArc(pth *ui.Path, cx, cy, r float32, a0, a1 float64) *ui.Path {
 // ---- ChristmasControl ----
 
 var (
-	cvXmasStocking   = ui.MustParseSVG([]byte(cvStockingSVG()))
-	cvXmasStockingSh = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="37" height="56" viewBox="0 0 37 56"><g fill="#000"><path d="` + cvStockingPath + `"/><rect x="1" y="5" width="25" height="12" rx="5" ry="5"/></g></svg>`))
+	cvXmasStocking   = ui.LazySVG(cvStockingSVG)
+	cvXmasStockingSh = svgLit(`<svg xmlns="http://www.w3.org/2000/svg" width="37" height="56" viewBox="0 0 37 56"><g fill="#000"><path d="` + cvStockingPath + `"/><rect x="1" y="5" width="25" height="12" rx="5" ry="5"/></g></svg>`)
 	cvXmasSnowIcon   = lucideStroke(`<path d="M12 2v20M2 12h20M6 6l12 12M18 6L6 18" stroke-linecap="round"/>`, "2.5")
 	cvXmasSoundIcon  = lucideStroke(`<path d="M11 5L6 9H2v6h4l5 4V5z" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07" stroke-linecap="round"/>`, "2.5")
 	cvXmasMutedIcon  = lucideStroke(`<path d="M11 5L6 9H2v6h4l5 4V5z" stroke-linecap="round" stroke-linejoin="round"/><line x1="22" y1="9" x2="16" y2="15" stroke-linecap="round"/><line x1="16" y1="9" x2="22" y2="15" stroke-linecap="round"/>`, "2.5")
@@ -808,7 +808,7 @@ func cvChristmasSplit(text string) []string {
 // cvXmasMarkerRe is the marker the server's prompt asks for (server-go's
 // internal/xmas): an HTML tag, which clients that know no marker drop, and
 // the "<--Christmas-->" that servers before 0.4.3014 ask for.
-var cvXmasMarkerRe = regexp.MustCompile(`(?i)<span\s+christmas\s*/?>(?:\s*</span>)?|<!?--\s*christmas\s*-->`)
+var cvXmasMarkerRe = lazyre.New(`(?i)<span\s+christmas\s*/?>(?:\s*</span>)?|<!?--\s*christmas\s*-->`)
 
 func cvXmasMarked(text string) bool {
 	return strings.Contains(text, "hristmas") && cvXmasMarkerRe.MatchString(text)

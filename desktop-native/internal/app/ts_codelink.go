@@ -8,7 +8,6 @@ package app
 // opening as any link does (mxOpenHTTP).
 
 import (
-	"regexp"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -17,6 +16,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -25,7 +25,7 @@ import (
 const tsPreviewScheme = "alma-preview:"
 
 // tsPreviewURL is previewLink.ts's LOCALHOST_URL_RE.
-var tsPreviewURL = regexp.MustCompile(`(?i)^https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d{1,5})?(?:/\S*)?$`)
+var tsPreviewURL = lazyre.New(`(?i)^https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d{1,5})?(?:/\S*)?$`)
 
 // tsCodeAddress is the link inline code holding an address makes, or "":
 // parsePreviewUrl's chip first, then INLINE_CODE_URL's link, whose

@@ -11,10 +11,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Daemon is the computer-use daemon: one command and its reply's data.
@@ -42,7 +42,7 @@ type pump struct {
 	failures      int
 }
 
-var unsafeID = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
+var unsafeID = lazyre.New(`[^a-zA-Z0-9_-]+`)
 
 func (s *Service) pumpOutPath(id string) string {
 	return filepath.Join(s.opts.TempDir, "alma-pip-"+unsafeID.ReplaceAllString(id, "_")+".jpg")

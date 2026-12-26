@@ -29,13 +29,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -215,7 +215,7 @@ func newID() string {
 	return hex.EncodeToString(b)
 }
 
-var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+var nameRe = lazyre.New(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 
 var reserved = map[string]bool{"in": true, "events": true, "config": true}
 

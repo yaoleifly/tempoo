@@ -333,17 +333,22 @@
             "canRun": "コマンドを実行可",
             "broughtBack": "サイドチャットを持ち帰りました",
             "broughtBackDesc": "メインのスレッドには次のメッセージと一緒に渡されます。",
+            "broughtBackAgent": "次のメッセージと一緒に {{agent}} に渡されます。",
             "refLabel": "サイドチャット: {{question}}",
             "noNesting": "サイドチャットから別のサイドチャットは開けません。",
             "askSelection": "サイドチャットで聞く",
             "needsMessage": "最初のメッセージの後にサイドチャットを開けます。",
-            "commandDescription": "このスレッドの文脈のまま、別に質問します",
+            "commandDescription": "このチャットの文脈のまま、別に質問します",
             "emptySubtitle": "メインの会話を妨げずに、ここで続けて質問できます",
+            "emptySubtitleAgent": "{{agent}} の作業を止めずに、このセッションについて質問できます",
             "inputPlaceholder": "サイドチャットで質問…",
             "newChat": "新しいサイドチャット",
             "selectedSnippets": "{{count}} 件の選択テキスト",
             "selectedSnippetsPlural": "{{count}} 件の選択テキスト",
-            "clearSnippets": "選択テキストをクリア"
+            "clearSnippets": "選択テキストをクリア",
+            "history": "以前のサイドチャット",
+            "closeChat": "サイドチャットを閉じる",
+            "deleteChat": "サイドチャットを削除"
         },
         "stash": {
             "title": "一時保存",
@@ -394,6 +399,8 @@
         "redirectPlaceholder": "または、代わりにどうするか伝える…",
         "typing": "メッセージを入力...",
         "askAnything": "何でも聞いてください — @ でファイル、/ でコマンド",
+        "expandComposer": "入力欄を広げる",
+        "collapseComposer": "入力欄を元に戻す",
         "moreOptions": "その他のオプション",
         "scheduledSend": {
             "menu": "予約送信…",
@@ -2578,7 +2585,7 @@
             },
             "sideChat": {
                 "label": "サイドチャット",
-                "description": "開いているスレッドの文脈のまま、隣のペインで別に質問します"
+                "description": "開いているチャットの文脈のまま、隣のペインで別に質問します"
             },
             "runAction": {
                 "label": "アクションを実行",

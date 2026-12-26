@@ -490,6 +490,7 @@ describe('withSkipPermissions (Discord: 毛丁)', () => {
         expect(withSkipPermissions('opencode', ['--standalone'])).toEqual(['--auto', '--standalone']);
         expect(withSkipPermissions('grok', ['-m', 'grok-4.7'])).toEqual(['--always-approve', '-m', 'grok-4.7']);
         expect(withSkipPermissions('devin', ['--model', 'opus'])).toEqual(['--permission-mode', 'dangerous', '--model', 'opus']);
+        expect(withSkipPermissions('hermes', ['-m', 'm1'])).toEqual(['--yolo', '-m', 'm1']);
         expect(withSkipPermissions('amp', ['-m', 'high'])).toEqual(['--dangerously-allow-all', '-m', 'high']);
         expect(withSkipPermissions('gemini', ['-m', 'g3'])).toEqual(['--yolo', '-m', 'g3']);
     });
@@ -504,6 +505,7 @@ describe('withSkipPermissions (Discord: 毛丁)', () => {
         expect(withSkipPermissions('omp', ['--approval-mode', 'always-ask'])).toEqual(['--approval-mode', 'always-ask']);
         expect(withSkipPermissions('pi', ['--no-approve'])).toEqual(['--no-approve']);
         expect(withSkipPermissions('devin', ['--permission-mode', 'auto'])).toEqual(['--permission-mode', 'auto']);
+        expect(withSkipPermissions('hermes', ['--yolo'])).toEqual(['--yolo']);
         expect(withSkipPermissions('unknown', ['--model', 'x'])).toEqual(['--model', 'x']);
     });
 });

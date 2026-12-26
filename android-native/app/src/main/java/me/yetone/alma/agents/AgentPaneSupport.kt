@@ -118,6 +118,7 @@ val HerdrPane.agentName: String
         "opencode" -> "OpenCode"
         "grok" -> "Grok"
         "devin" -> "Devin"
+        "hermes" -> "Hermes"
         "agy" -> "Antigravity"
         "gemini" -> "Gemini"
         null -> "the agent"

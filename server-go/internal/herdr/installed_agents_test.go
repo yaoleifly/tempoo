@@ -92,7 +92,7 @@ func TestInstalledAgentsProbe(t *testing.T) {
 
 	src := readNodeSource(t, "installed-agents.ts")
 	for _, line := range []string{
-		"export const HERDR_AGENT_KINDS = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'agy', 'grok'] as const;",
+		"export const HERDR_AGENT_KINDS = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'hermes', 'agy', 'grok'] as const;",
 		"const TTL_MS = 60_000;",
 		"const SHELL_TIMEOUT_MS = 6_000;",
 		"const MARK = '@@alma-agent:';",

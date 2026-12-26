@@ -26,7 +26,6 @@ import (
 	"os/exec"
 	"os/user"
 	"path"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -34,6 +33,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // SessionEnvKeys are the variables that make up a graphical session's
@@ -144,14 +144,14 @@ func runtimeDir(env func(string) string, probe SessionProbe) string {
 }
 
 var (
-	waylandSockRe = regexp.MustCompile(`^wayland-\d+$`)
-	xSockRe       = regexp.MustCompile(`^X\d+$`)
-	xauthNameRe   = regexp.MustCompile(`^(xauth_|\.mutter-Xwaylandauth\.)`)
-	screenNumRe   = regexp.MustCompile(`\.\d+$`)
+	waylandSockRe = lazyre.New(`^wayland-\d+$`)
+	xSockRe       = lazyre.New(`^X\d+$`)
+	xauthNameRe   = lazyre.New(`^(xauth_|\.mutter-Xwaylandauth\.)`)
+	screenNumRe   = lazyre.New(`\.\d+$`)
 )
 
 // sortedBy keeps names matching re, ordered by the number after skip.
-func sortedBy(names []string, re *regexp.Regexp, skip int) []string {
+func sortedBy(names []string, re *lazyre.Regexp, skip int) []string {
 	var out []string
 	for _, n := range names {
 		if re.MatchString(n) {

@@ -4,11 +4,11 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/llmsession"
 )
 
@@ -27,11 +27,11 @@ const extractorSystem = "你是一个称呼抽取器。从用户消息中提取�
 // maxTurnsPerRun is MAX_TURNS_PER_RUN.
 const maxTurnsPerRun = 3
 
-var proseStrip = []*regexp.Regexp{
-	regexp.MustCompile("(?s)```.*?```"),
-	regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>`),
-	regexp.MustCompile(`(?s)<appshot.*?</appshot>`),
-	regexp.MustCompile(`(?s)<picked-element>.*?</picked-element>`),
+var proseStrip = []*lazyre.Regexp{
+	lazyre.New("(?s)```.*?```"),
+	lazyre.New(`(?s)<system-reminder>.*?</system-reminder>`),
+	lazyre.New(`(?s)<appshot.*?</appshot>`),
+	lazyre.New(`(?s)<picked-element>.*?</picked-element>`),
 }
 
 // stripToUserProse is stripToUserProse.

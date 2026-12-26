@@ -14,7 +14,6 @@ import (
 	"math"
 	"net"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +21,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -40,7 +40,7 @@ func (s *Service) RegisterProxyTest(r *router.Registry) {
 
 // A host new URL() takes as is in `http://host:port` (ProxyAgent parses
 // it; a host it rejects or rewrites goes to Node).
-var plainProxyHost = regexp.MustCompile(`^[a-z0-9_-]+(\.[a-z0-9_-]+)*$`)
+var plainProxyHost = lazyre.New(`^[a-z0-9_-]+(\.[a-z0-9_-]+)*$`)
 
 func proxyHostOK(h string) bool {
 	if plainProxyHost.MatchString(h) {

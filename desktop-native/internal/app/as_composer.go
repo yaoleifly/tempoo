@@ -2,12 +2,12 @@ package app
 
 import (
 	"encoding/base64"
-	"regexp"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/asdaemon"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -26,7 +26,7 @@ type asCtx struct {
 	icon        *ui.Bitmap // iconDataUrl, decoded
 }
 
-var asUnsafeName = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
+var asUnsafeName = lazyre.New(`[^A-Za-z0-9_-]+`)
 
 // asDecodeIcon decodes a data:image/...;base64 icon.
 func asDecodeIcon(dataURL string) *ui.Bitmap {

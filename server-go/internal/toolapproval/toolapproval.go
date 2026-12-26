@@ -19,7 +19,6 @@ import (
 	"maps"
 	"math/big"
 	"os"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -29,6 +28,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/userwait"
 )
 
@@ -279,13 +279,13 @@ func jsLower(s string) string {
 
 // destructiveBashRes is DESTRUCTIVE_BASH: commands a thread's Always Allow
 // never covers (Discord: flydreamu2).
-var destructiveBashRes = []*regexp.Regexp{
-	regexp.MustCompile(`\brm\s+(?:[^;&|\n]*\s)?(?:-[a-zA-Z]*[rRf]|--recursive|--force)`),
-	regexp.MustCompile(`\bfind\b[^;&|\n]*\s-delete\b`),
-	regexp.MustCompile(`\bgit\s+(?:[^;&|\n]*\s)?(?:reset\s+(?:[^;&|\n]*\s)?--hard|clean\s+(?:[^;&|\n]*\s)?-[a-zA-Z]*[fdxX]|push\s+(?:[^;&|\n]*\s)?(?:--force|-f\b)|branch\s+(?:[^;&|\n]*\s)?-D\b)`),
-	regexp.MustCompile(`\b(?:sudo|shred|mkfs(?:\.[a-z0-9]+)?)\b`),
-	regexp.MustCompile(`\bdd\s+[^;&|\n]*\bof=`),
-	regexp.MustCompile(`\b(?:rmtree|rimraf)\b`),
+var destructiveBashRes = []*lazyre.Regexp{
+	lazyre.New(`\brm\s+(?:[^;&|\n]*\s)?(?:-[a-zA-Z]*[rRf]|--recursive|--force)`),
+	lazyre.New(`\bfind\b[^;&|\n]*\s-delete\b`),
+	lazyre.New(`\bgit\s+(?:[^;&|\n]*\s)?(?:reset\s+(?:[^;&|\n]*\s)?--hard|clean\s+(?:[^;&|\n]*\s)?-[a-zA-Z]*[fdxX]|push\s+(?:[^;&|\n]*\s)?(?:--force|-f\b)|branch\s+(?:[^;&|\n]*\s)?-D\b)`),
+	lazyre.New(`\b(?:sudo|shred|mkfs(?:\.[a-z0-9]+)?)\b`),
+	lazyre.New(`\bdd\s+[^;&|\n]*\bof=`),
+	lazyre.New(`\b(?:rmtree|rimraf)\b`),
 }
 
 // destructiveBash is isDestructiveBashCommand.

@@ -1,20 +1,19 @@
 package turnprep
 
 import (
-	"regexp"
-
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // electron/presentation-routing.ts. JS's \b under the u flag is ASCII
 // word based, as RE2's is.
 var (
-	presentationWord     = regexp.MustCompile(`(?i)(?:\bpptx?\b|\bpower\s*point\b|\bpresentation\b|\bslide\s*deck\b|\bslides\b|演示文稿|幻灯片|课件)`)
-	presentationFile     = regexp.MustCompile(`(?i)\.pptx?(?:\b|$)`)
-	presentationCreate   = regexp.MustCompile(`(?i)(?:生成|制作|创建|新建|改写|修改|编辑|优化|美化|做(?:一份|个)?|create|generate|make|build|edit|revise|redesign)`)
-	presentationReport   = regexp.MustCompile(`(?i)(?:路演|汇报(?:材料)?|pitch\s*deck|keynote)`)
-	presentationMime     = regexp.MustCompile(`(?i)application/(?:vnd\.(?:openxmlformats-officedocument\.presentationml\.presentation|ms-powerpoint)|mspowerpoint)`)
-	presentationFieldKey = regexp.MustCompile(`(?i)^(?:name|filename|fileName|path|mime|mimeType|mediaType)$`)
+	presentationWord     = lazyre.New(`(?i)(?:\bpptx?\b|\bpower\s*point\b|\bpresentation\b|\bslide\s*deck\b|\bslides\b|演示文稿|幻灯片|课件)`)
+	presentationFile     = lazyre.New(`(?i)\.pptx?(?:\b|$)`)
+	presentationCreate   = lazyre.New(`(?i)(?:生成|制作|创建|新建|改写|修改|编辑|优化|美化|做(?:一份|个)?|create|generate|make|build|edit|revise|redesign)`)
+	presentationReport   = lazyre.New(`(?i)(?:路演|汇报(?:材料)?|pitch\s*deck|keynote)`)
+	presentationMime     = lazyre.New(`(?i)application/(?:vnd\.(?:openxmlformats-officedocument\.presentationml\.presentation|ms-powerpoint)|mspowerpoint)`)
+	presentationFieldKey = lazyre.New(`(?i)^(?:name|filename|fileName|path|mime|mimeType|mediaType)$`)
 )
 
 // ShouldEnablePresentationSkill is shouldEnablePresentationSkill(userText, parts).

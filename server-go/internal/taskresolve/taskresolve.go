@@ -21,11 +21,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/fileagents"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/settings"
 )
@@ -373,7 +373,7 @@ func customModelOK(p *jsonx.Object, modelID string) (bool, error) {
 
 // loneSurrogate is a JSON.stringify'd lone surrogate (\udXXX), which a Go
 // decode would turn into U+FFFD.
-var loneSurrogate = regexp.MustCompile(`\\u[dD][89a-fA-F][0-9a-fA-F]{2}`)
+var loneSurrogate = lazyre.New(`\\u[dD][89a-fA-F][0-9a-fA-F]{2}`)
 
 func optString(o *jsonx.Object, key string) (string, bool) {
 	v := o.Val(key)

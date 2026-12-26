@@ -7,12 +7,13 @@
 package schema
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // /["']?chat_messages_old["']?/g
-var chatMessagesOldRe = regexp.MustCompile(`["']?chat_messages_old["']?`)
+var chatMessagesOldRe = lazyre.New(`["']?chat_messages_old["']?`)
 
 func (m *migrator) createTables() {
 	createThreadsTable := `

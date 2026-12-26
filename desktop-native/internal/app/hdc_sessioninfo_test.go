@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -147,6 +148,46 @@ func TestHdcModelPickersNames(t *testing.T) {
 	// An agent without in-session CLI model switching keeps hdcComposerInfo.
 	if _, drew := render("opencode", &herdr.AgentSettings{Model: "x"}, opts, onModel); drew {
 		t.Errorf("opencode got the pickers")
+	}
+}
+
+// A host that lists what Claude Code's own /model has names an alias by the
+// version it runs: it is checked for that version only, and a configured
+// model it is isn't listed twice (X: @liukaybee).
+func TestHdcCheckedModelByVersion(t *testing.T) {
+	l := herdr.AgentLaunch{Models: []herdr.AgentModelOption{{ID: "opus", Label: "Opus 5.6"}, {ID: "sonnet", Label: "Sonnet 5.6"}, {ID: "claude-sonnet-5-5", Label: "Sonnet 5.5"},
+		{ID: "haiku", Label: "Haiku 4.5"}, {ID: "opusplan", Label: "Opus Plan Mode"}, {ID: "opus[1m]", Label: "Opus (1M context)"}}}
+	st := &herdr.AgentSettings{Configured: []string{"claude-opus-5-6", "claude-opus-5-5", "kiro/claude-opus-5-6"}}
+	cl := hdcClaudeModels(l, st)
+	var ids []string
+	for _, m := range cl.Models {
+		ids = append(ids, m.ID)
+	}
+	if want := []string{"opus", "sonnet", "claude-sonnet-5-5", "haiku", "opusplan", "opus[1m]", "claude-opus-5-5", "kiro/claude-opus-5-6"}; !slices.Equal(ids, want) {
+		t.Errorf("list %q, want %q", ids, want)
+	}
+	l = hdcClaudeModels(l, &herdr.AgentSettings{})
+	for _, c := range []struct{ cur, want string }{
+		{"claude-sonnet-5-6", "sonnet"},
+		{"claude-sonnet-5-5", "claude-sonnet-5-5"},
+		{"Sonnet 5.6", "sonnet"},
+		{"claude-sonnet-5-6-20260901", "sonnet"},
+		{"claude-haiku-4-5@20251001", "haiku"},
+		{"us.anthropic.claude-haiku-4-5-20251001-v1:0", "haiku"},
+		{"sonnet", "sonnet"},
+		// A version the host doesn't list is itself, never another.
+		{"claude-opus-5-5", "claude-opus-5-5"},
+		{"claude-sonnet-4-5-20250929", "claude-sonnet-4-5-20250929"},
+		{"claude-haiku-5-5", "claude-haiku-5-5"},
+	} {
+		if got := hdcCheckedModel(l, &herdr.AgentSettings{}, c.cur, true); got != c.want {
+			t.Errorf("checked(%q) = %q, want %q", c.cur, got, c.want)
+		}
+	}
+	// An alias pointed at a version is still the one checked.
+	to := &herdr.AgentSettings{Aliases: map[string]string{"opus": "claude-sonnet-4-5"}}
+	if got := hdcCheckedModel(hdcClaudeModels(l, to), to, "claude-sonnet-4-5", true); got != "opus" {
+		t.Errorf("pointed alias: %q", got)
 	}
 }
 

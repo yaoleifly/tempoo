@@ -21,6 +21,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/discord"
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/speechcfg"
 	"github.com/yetone/alma/server-go/internal/toolgen"
@@ -288,8 +289,8 @@ func (b *Bot) forgetMessage(channelID, messageID string) {
 }
 
 var (
-	reImageExt = regexp.MustCompile(`(?i)\.(jpg|jpeg|png|gif|webp|bmp)$`)
-	reAudioExt = regexp.MustCompile(`(?i)\.(ogg|mp3|wav|m4a|opus|flac|aac|weba)$`)
+	reImageExt = lazyre.New(`(?i)\.(jpg|jpeg|png|gif|webp|bmp)$`)
+	reAudioExt = lazyre.New(`(?i)\.(ogg|mp3|wav|m4a|opus|flac|aac|weba)$`)
 )
 
 // jsExtname is path.extname.

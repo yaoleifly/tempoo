@@ -2,11 +2,11 @@ package app
 
 import (
 	"encoding/json"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // n4: origin 0df66f52 + 11764307 (shared/lib/noOutputReply.ts). A background
@@ -17,13 +17,13 @@ import (
 const n4NoOutputWords = `(?:no output|nothing to report|无输出|無輸出|没有输出|沒有輸出|无内容|出力なし)`
 
 var (
-	n4NoOutputBare = regexp.MustCompile(`(?i)^[\s"'` + "`" + `*_“”「」『』]*` + n4NoOutputWords + `[\s"'` + "`" + `*_“”「」『』。.]*$`)
+	n4NoOutputBare = lazyre.New(`(?i)^[\s"'` + "`" + `*_“”「」『』]*` + n4NoOutputWords + `[\s"'` + "`" + `*_“”「」『』。.]*$`)
 	// Ending in the bracketed sentinel is the model's verdict of silence,
 	// even after a stray line of narration.
-	n4NoOutputTail = regexp.MustCompile(`(?i)[(（]\s*` + n4NoOutputWords + `\s*[)）][\s"'` + "`" + `*_“”「」『』。.]*$`)
+	n4NoOutputTail = lazyre.New(`(?i)[(（]\s*` + n4NoOutputWords + `\s*[)）][\s"'` + "`" + `*_“”「」『』。.]*$`)
 	// Nothing but the bracket, with a stray token the model let slip
 	// inside it ("(no output京)").
-	n4NoOutputStray = regexp.MustCompile(`(?i)^[\s"'` + "`" + `*_“”「」『』]*[(（]\s*` + n4NoOutputWords + `[^()（）\n]{0,16}[)）][\s"'` + "`" + `*_“”「」『』。.]*$`)
+	n4NoOutputStray = lazyre.New(`(?i)^[\s"'` + "`" + `*_“”「」『』]*[(（]\s*` + n4NoOutputWords + `[^()（）\n]{0,16}[)）][\s"'` + "`" + `*_“”「」『』。.]*$`)
 )
 
 // n4IsNoOutputSentinel is isNoOutputSentinel.
@@ -48,8 +48,8 @@ func n4IsWholeNoOutputSentinel(text string) bool {
 
 var (
 	n4NoOutputWordList  = []string{"no output", "nothing to report", "无输出", "無輸出", "没有输出", "沒有輸出", "无内容", "出力なし"}
-	n4NoOutputTrailOnly = regexp.MustCompile(`^[\s"'` + "`" + `*_“”「」『』。.]*$`)
-	n4NoOutputStrayRest = regexp.MustCompile(`^[^()（）\n]{0,16}(?:[)）][\s"'` + "`" + `*_“”「」『』。.]*)?$`)
+	n4NoOutputTrailOnly = lazyre.New(`^[\s"'` + "`" + `*_“”「」『』。.]*$`)
+	n4NoOutputStrayRest = lazyre.New(`^[^()（）\n]{0,16}(?:[)）][\s"'` + "`" + `*_“”「」『』。.]*)?$`)
 )
 
 // n4CouldBecomeNoOutputSentinel is couldBecomeNoOutputSentinel: text

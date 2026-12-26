@@ -27,7 +27,7 @@ func (f *listFrame) dragSelect() {
 		return
 	}
 	if !d.on {
-		if !p.drag.far || b.i >= f.n || f.isHeader(b.i) {
+		if !p.dragged().far || b.i >= f.n || f.isHeader(b.i) {
 			return
 		}
 		d.on, d.from, d.id, d.add = true, b.i, p.id, p.pressMods&Cmd != 0
@@ -42,7 +42,7 @@ func (f *listFrame) dragSelect() {
 			f.choose(d.from)
 		}
 		if f.choosesCells() {
-			f.startDragCells(p.drag.ox, p.drag.oy, extend)
+			f.startDragCells(p.dragged().ox, p.dragged().oy, extend)
 		}
 	}
 	if d.id != p.id {

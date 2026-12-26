@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"math"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -14,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -35,9 +35,9 @@ const cvTeamGroupWindow = 5 * time.Minute
 
 // cvTeamLinkRE is lib/teamInvite.ts LINK.
 var (
-	cvTeamLinkRE   = regexp.MustCompile(`(https?://[^\s#,，]+)#([A-Za-z0-9_-]+)((?:\s*,\s*[A-Za-z0-9.-]+:\d{1,5})*)`)
+	cvTeamLinkRE   = lazyre.New(`(https?://[^\s#,，]+)#([A-Za-z0-9_-]+)((?:\s*,\s*[A-Za-z0-9.-]+:\d{1,5})*)`)
 	cvTeamFullWide = strings.NewReplacer("，", ",", "：", ":", "＃", "#", "．", ".", "／", "/")
-	cvTeamMention  = regexp.MustCompile(`(^|\s)@([^\s@]*)$`)
+	cvTeamMention  = lazyre.New(`(^|\s)@([^\s@]*)$`)
 )
 
 // cvTeamRow is one laid-out message (layout() in TeamMessages.tsx), built

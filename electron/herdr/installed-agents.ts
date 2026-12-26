@@ -19,7 +19,7 @@ import { wslGuestFolder } from './files';
 import { listWorkspaces } from './task';
 
 /** Every kind a herdr tab can start, in menu order (desktop-native herdr.AgentKinds). */
-export const HERDR_AGENT_KINDS = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'agy', 'grok'] as const;
+export const HERDR_AGENT_KINDS = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'hermes', 'agy', 'grok'] as const;
 
 const TTL_MS = 60_000;
 const SHELL_TIMEOUT_MS = 6_000;

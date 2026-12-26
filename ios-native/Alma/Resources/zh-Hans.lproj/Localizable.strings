@@ -1428,6 +1428,9 @@
 "Couldn't forget the chat" = "无法忘记对话";
 "Couldn't forget the chats" = "无法忘记这些对话";
 "Forget All" = "全部忘记";
+"Not everything was read, so some chats may be missing." = "没有全部读完，可能还有对话没找出来。";
+"Only names were searched. Update Alma on that computer to search what was said." = "只搜索了名称。要搜索对话内容，请先更新那台电脑上的 Alma。";
+"Only names were searched: the computer didn't answer." = "只搜索了名称：电脑没有响应。";
 "Forget %lld archived chats?" = "忘记这 %lld 个已归档的对话？";
 "Their sessions stay on the computer." = "它们的会话仍保留在电脑上。";
 "Couldn't archive the chat" = "无法归档对话";

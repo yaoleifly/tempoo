@@ -1,12 +1,12 @@
 package herdrtranscript
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // JavaScript's `\s` (WhiteSpace and LineTerminator), for regexps that must
@@ -14,39 +14,39 @@ import (
 const jsWS = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
 
 // re compiles a JS regexp source after spelling `\s` and `\S` out.
-func re(src string) *regexp.Regexp {
+func re(src string) *lazyre.Regexp {
 	src = strings.ReplaceAll(src, `[^\s<]`, `[^`+jsWS+`<]`)
 	src = strings.ReplaceAll(src, `\S`, `[^`+jsWS+`]`)
 	src = strings.ReplaceAll(src, `[\s>]`, `[`+jsWS+`>]`)
 	src = strings.ReplaceAll(src, `\s`, `[`+jsWS+`]`)
-	return regexp.MustCompile(src)
+	return lazyre.New(src)
 }
 
 var (
-	reANSI             = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>78]`)
-	reSystemReminder   = regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>`)
-	reCodexMemCitation = regexp.MustCompile(`(?s)<oai-mem-citation>.*?</oai-mem-citation>`)
-	reCommandName      = regexp.MustCompile(`(?s)<command-name>(.*?)</command-name>`)
-	reCommandArgs      = regexp.MustCompile(`(?s)<command-args>(.*?)</command-args>`)
-	reCommandOut       = regexp.MustCompile(`(?s)<local-command-(?:stdout|stderr)>(.*?)</local-command-(?:stdout|stderr)>`)
-	reTaskSummary      = regexp.MustCompile(`(?s)<task-notification>.*?<summary>(.*?)</summary>`)
+	reANSI             = lazyre.New(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>78]`)
+	reSystemReminder   = lazyre.New(`(?s)<system-reminder>.*?</system-reminder>`)
+	reCodexMemCitation = lazyre.New(`(?s)<oai-mem-citation>.*?</oai-mem-citation>`)
+	reCommandName      = lazyre.New(`(?s)<command-name>(.*?)</command-name>`)
+	reCommandArgs      = lazyre.New(`(?s)<command-args>(.*?)</command-args>`)
+	reCommandOut       = lazyre.New(`(?s)<local-command-(?:stdout|stderr)>(.*?)</local-command-(?:stdout|stderr)>`)
+	reTaskSummary      = lazyre.New(`(?s)<task-notification>.*?<summary>(.*?)</summary>`)
 	reAnyTag           = re(`^\s*<([a-z][a-z0-9-]*)>`)
 	// pi's `/skill:<name> [args]`: the whole SKILL.md in front of what the user typed.
-	rePiSkill       = regexp.MustCompile(`^<skill name="([^"]+)" location="[^"]*">\r?\n(?s:.*?)\r?\n</skill>(?:\r?\n\r?\n((?s:.+)))?$`)
+	rePiSkill       = lazyre.New(`^<skill name="([^"]+)" location="[^"]*">\r?\n(?s:.*?)\r?\n</skill>(?:\r?\n\r?\n((?s:.+)))?$`)
 	reLeadingTag    = re(`^\s*<([a-z][a-z0-9_-]*)[\s>]`)
 	reTeammateStart = re(`^(?:Another Claude session sent a message:\s*)?<teammate-message[\s>]`)
-	reTeammate      = regexp.MustCompile(`(?s)<teammate-message\b([^>]*)>(.*?)</teammate-message>`)
-	reAttr          = regexp.MustCompile(`([a-zA-Z_][\w-]*)="([^"]*)"`)
+	reTeammate      = lazyre.New(`(?s)<teammate-message\b([^>]*)>(.*?)</teammate-message>`)
+	reAttr          = lazyre.New(`([a-zA-Z_][\w-]*)="([^"]*)"`)
 	reSetModel      = re("<local-command-stdout>(?:Set model to|Kept model as) (?:`([^`]+)`|([^\\s<]+))")
-	reSetEffort     = regexp.MustCompile(`<local-command-stdout>Set effort level to ([A-Za-z]+)`)
+	reSetEffort     = lazyre.New(`<local-command-stdout>Set effort level to ([A-Za-z]+)`)
 	reTaskID        = re(`<task-id>\s*([A-Za-z0-9_-]{1,64})\s*</task-id>`)
 	reOutputFile    = re(`<output-file>\s*([^<\n]+?)\s*</output-file>`)
-	reInlineResult  = regexp.MustCompile(`(?s)<result>(.*?)</result>`)
+	reInlineResult  = lazyre.New(`(?s)<result>(.*?)</result>`)
 	reToolUseID     = re(`<tool-use-id>\s*([A-Za-z0-9_-]{1,128})\s*</tool-use-id>`)
-	reDataURL       = regexp.MustCompile(`(?s)^data:(image/[a-z+.-]+);base64,(.*)$`)
+	reDataURL       = lazyre.New(`(?s)^data:(image/[a-z+.-]+);base64,(.*)$`)
 	reCodexContext  = re(`^\s*<([a-z][a-z0-9_]*)>`)
 	reGuardianFence = re("(?s)^```(?:json)?\\s*\\n(.*?)\\n?```$")
-	reShell         = regexp.MustCompile(`(^|/)(ba|z)?sh$`)
+	reShell         = lazyre.New(`(^|/)(ba|z)?sh$`)
 )
 
 func stripANSI(s string) string { return reANSI.ReplaceAllString(s, "") }
@@ -54,6 +54,19 @@ func stripANSI(s string) string { return reANSI.ReplaceAllString(s, "") }
 func stripReminders(s string) string { return reSystemReminder.ReplaceAllString(s, "") }
 
 func stripCodexCitations(s string) string { return reCodexMemCitation.ReplaceAllString(s, "") }
+
+// PlainMark is the invisible character herdr.PlainPrompt puts before a message
+// that an agent would run as a shell command.
+const PlainMark = '\u200b'
+
+// stripPlainMark is a message without PlainMark: what the person typed.
+func stripPlainMark(s string) string {
+	t, ok := strings.CutPrefix(trimStart(s), string(PlainMark))
+	if ok && (strings.HasPrefix(t, "!") || strings.HasPrefix(t, "$")) {
+		return t
+	}
+	return s
+}
 
 func trim(s string) string { return jsonx.TrimJS(s) }
 

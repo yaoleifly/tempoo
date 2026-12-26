@@ -9,12 +9,12 @@ import (
 	"context"
 	"errors"
 	"os"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // PullInfo is a pull request with what following it takes.
@@ -54,8 +54,8 @@ type pullCache struct {
 }
 
 var (
-	ghFieldRe = regexp.MustCompile(`(?i)unknown json field`)
-	ghGoneRe  = regexp.MustCompile(`(?i)could not resolve to a (pullrequest|repository)|no pull requests found|HTTP 404`)
+	ghFieldRe = lazyre.New(`(?i)unknown json field`)
+	ghGoneRe  = lazyre.New(`(?i)could not resolve to a (pullrequest|repository)|no pull requests found|HTTP 404`)
 )
 
 // Pull is the pull request at url as GitHub has it at since (ms) or later.

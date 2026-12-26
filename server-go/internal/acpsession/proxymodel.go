@@ -1,6 +1,6 @@
 package acpsession
 
-import "regexp"
+import "github.com/yetone/alma/server-go/internal/lazyre"
 
 // acp-proxy-model.ts: which model the local Anthropic proxy sends upstream
 // for a Claude Code ACP session linked to another provider.
@@ -30,7 +30,7 @@ func MappedModelIDs(m *ModelMapping) []string {
 	return ids
 }
 
-var contextSuffixRE = regexp.MustCompile(`\[[^\]]*\]$`)
+var contextSuffixRE = lazyre.New(`\[[^\]]*\]$`)
 
 // ResolveProxyModel is resolveAcpProxyModel.
 func ResolveProxyModel(requestModel any, sessionTarget string, knownModels []string) string {

@@ -7,7 +7,15 @@ func lucide(body string) *ui.SVG { return lucideStroke(body, "2") }
 
 // lucideStroke is a Lucide icon drawn with strokeWidth w.
 func lucideStroke(body, w string) *ui.SVG {
-	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="` + w + `" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
+	return ui.LazySVG(func() string {
+		return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="` + w + `" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`
+	})
+}
+
+// svgLit is an icon written out in the source, parsed when it first shows:
+// parsing the app's thousand took half of its start's allocations.
+func svgLit(doc string) *ui.SVG {
+	return ui.LazySVG(func() string { return doc })
 }
 
 var (

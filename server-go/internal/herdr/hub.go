@@ -17,7 +17,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"regexp"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -26,6 +25,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // The hub's timings: hub.ts POLL_MS, IDLE_POLL_MS, OFFLINE_GRACE_MS,
@@ -389,7 +389,7 @@ type readResult struct {
 	missing, refused bool
 }
 
-var refusedErr = regexp.MustCompile(`\b(ECONNREFUSED|ENOENT)\b`)
+var refusedErr = lazyre.New(`\b(ECONNREFUSED|ENOENT)\b`)
 
 // read is hub.ts read: the snapshot from the socket in use, or else from
 // the first other candidate that answers, which becomes the one in use.

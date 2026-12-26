@@ -14,10 +14,10 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // bpBrowser is one Chromium-family browser: its source id, app name, the
@@ -30,7 +30,7 @@ type bpBrowser struct {
 	Bins   []string
 }
 
-var bpProfileDir = regexp.MustCompile(`^Profile \d+$`)
+var bpProfileDir = lazyre.New(`^Profile \d+$`)
 
 func bpHasCookies(profile string) bool {
 	for _, p := range []string{filepath.Join(profile, "Network", "Cookies"), filepath.Join(profile, "Cookies")} {

@@ -41,13 +41,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 const (
@@ -91,7 +91,7 @@ func ModeOf(env string, general *jsonx.Object) Mode {
 	return ModeInstall
 }
 
-var versionRe = regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)$`)
+var versionRe = lazyre.New(`^v?(\d+)\.(\d+)\.(\d+)$`)
 
 // ParseVersion is parseVersion: X.Y.Z (a leading v allowed) as numbers.
 func ParseVersion(v string) ([3]float64, bool) {
@@ -136,7 +136,7 @@ type Asset struct {
 	SHA256             string // hex, when the release says
 }
 
-var digestRe = regexp.MustCompile(`(?i)^sha256:([0-9a-f]{64})$`)
+var digestRe = lazyre.New(`(?i)^sha256:([0-9a-f]{64})$`)
 
 // PickServerAsset is pickServerAsset: the server tarball for arch in a
 // GitHub release object; nil when the release is a draft, a prerelease,

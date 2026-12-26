@@ -1,13 +1,13 @@
 package app
 
 import (
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -263,7 +263,7 @@ var lzKeywords = strings.Fields("break case const continue default delete export
 
 // lzDeclRe finds the names the code declares, as localCompletionSource
 // does from the syntax tree.
-var lzDeclRe = regexp.MustCompile(`\b(const|let|var|function|class)\s+([A-Za-z_$][\w$]*)`)
+var lzDeclRe = lazyre.New(`\b(const|let|var|function|class)\s+([A-Za-z_$][\w$]*)`)
 
 // lzComplete answers a completion request as CodeMirror's JavaScript
 // sources do: snippets, keywords and the names declared, never in a

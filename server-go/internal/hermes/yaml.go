@@ -10,10 +10,10 @@ import (
 	"errors"
 	"io"
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"gopkg.in/yaml.v3"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
@@ -21,14 +21,14 @@ import (
 )
 
 var (
-	yamlNullRe  = regexp.MustCompile(`^(?:~|[Nn]ull|NULL)?$`)
-	yamlBoolRe  = regexp.MustCompile(`^(?:[Tt]rue|TRUE|[Ff]alse|FALSE)$`)
-	yamlIntRe   = regexp.MustCompile(`^[-+]?[0-9]+$`)
-	yamlOctRe   = regexp.MustCompile(`^0o[0-7]+$`)
-	yamlHexRe   = regexp.MustCompile(`^0x[0-9a-fA-F]+$`)
-	yamlFloatRe = regexp.MustCompile(`^[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?$`)
-	yamlInfRe   = regexp.MustCompile(`^[-+]?\.(?:inf|Inf|INF)$`)
-	yamlNaNRe   = regexp.MustCompile(`^\.(?:nan|NaN|NAN)$`)
+	yamlNullRe  = lazyre.New(`^(?:~|[Nn]ull|NULL)?$`)
+	yamlBoolRe  = lazyre.New(`^(?:[Tt]rue|TRUE|[Ff]alse|FALSE)$`)
+	yamlIntRe   = lazyre.New(`^[-+]?[0-9]+$`)
+	yamlOctRe   = lazyre.New(`^0o[0-7]+$`)
+	yamlHexRe   = lazyre.New(`^0x[0-9a-fA-F]+$`)
+	yamlFloatRe = lazyre.New(`^[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?$`)
+	yamlInfRe   = lazyre.New(`^[-+]?\.(?:inf|Inf|INF)$`)
+	yamlNaNRe   = lazyre.New(`^\.(?:nan|NaN|NAN)$`)
 )
 
 var errYamlUnsupported = errors.New("yaml: unsupported construct")

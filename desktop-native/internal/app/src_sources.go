@@ -8,12 +8,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"regexp"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -110,15 +110,15 @@ func (a *App) srcCites(m *api.Message) *srcMsgCites {
 }
 
 var (
-	srcCleanAlma    = regexp.MustCompile(`(?i)\.*\s*\[alma\b[^\]]*\]`)
-	srcCleanImage   = regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`)
-	srcCleanLink    = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
-	srcCleanHeading = regexp.MustCompile(`(?m)^\s{0,3}#{1,6}\s+`)
-	srcCleanBullet  = regexp.MustCompile(`(?m)^\s{0,3}[-*+]\s+`)
-	srcCleanQuote   = regexp.MustCompile(`(?m)^\s{0,3}>\s?`)
-	srcCleanHashes  = regexp.MustCompile(`(^|\s)#{2,6}\s+`)
-	srcCleanMarks   = regexp.MustCompile("[*_`~]+")
-	srcCleanSpace   = regexp.MustCompile(`\s+`)
+	srcCleanAlma    = lazyre.New(`(?i)\.*\s*\[alma\b[^\]]*\]`)
+	srcCleanImage   = lazyre.New(`!\[[^\]]*\]\([^)]*\)`)
+	srcCleanLink    = lazyre.New(`\[([^\]]*)\]\([^)]*\)`)
+	srcCleanHeading = lazyre.New(`(?m)^\s{0,3}#{1,6}\s+`)
+	srcCleanBullet  = lazyre.New(`(?m)^\s{0,3}[-*+]\s+`)
+	srcCleanQuote   = lazyre.New(`(?m)^\s{0,3}>\s?`)
+	srcCleanHashes  = lazyre.New(`(^|\s)#{2,6}\s+`)
+	srcCleanMarks   = lazyre.New("[*_`~]+")
+	srcCleanSpace   = lazyre.New(`\s+`)
 )
 
 // srcCleanCitationText is cleanCitationText: scraped Markdown as plain

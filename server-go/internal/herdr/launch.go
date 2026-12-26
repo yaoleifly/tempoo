@@ -146,7 +146,7 @@ func (s *Service) launchRoute(w http.ResponseWriter, r *http.Request, body []byt
 		return nil
 	}
 	if req.agent != "" && !slices.Contains(taskAgents, req.agent) {
-		rpcError(w, r, 400, "bad_request", "agent is claude, codex, pi, omp, amp, opencode, devin, agy or grok")
+		rpcError(w, r, 400, "bad_request", "agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy or grok")
 		return nil
 	}
 	if req.agentName == "" {
@@ -387,7 +387,7 @@ func (s *Service) launchPrompt(pane, target, text string) (failed string, typed 
 			continue
 		}
 		if warming || notActiveAgent.MatchString(e.Message) {
-			if _, e := s.launchCall("pane.send_text", obj("pane_id", pane, "text", "\x1b[200~"+text+"\x1b[201~")); e != nil {
+			if _, e := s.launchCall("pane.send_text", obj("pane_id", pane, "text", "\x1b[200~"+PlainPrompt(text)+"\x1b[201~")); e != nil {
 				return e.Message, false
 			}
 			s.launchSleep(150 * time.Millisecond)

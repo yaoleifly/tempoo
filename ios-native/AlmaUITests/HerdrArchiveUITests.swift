@@ -73,4 +73,28 @@ final class HerdrArchiveUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Chart the relay's reconnects"].firstMatch.exists, "magpie's chat is under alma")
         shot("archive-more-alma")
     }
+
+    /// The search finds a chat by what was said in it, with the words under
+    /// its title, beside those whose names match (X: @nomad223001).
+    func testSearchFindsWhatWasSaid() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_HERDR_ARCHIVED": "many"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let named = app.staticTexts["Fix the upload retry"].firstMatch
+        XCTAssertTrue(named.waitForExistence(timeout: 30), "the Archived page didn't open")
+        sleep(1)
+        shot("archive-search-field")
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "no search field over 6 chats")
+        field.tap()
+        field.typeText("upload")
+        let said = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'so the upload moves to the next version'")).firstMatch
+        XCTAssertTrue(said.waitForExistence(timeout: 10), "what was said isn't shown")
+        XCTAssertTrue(app.staticTexts["Draft the release notes"].firstMatch.exists, "the chat it was said in isn't listed")
+        XCTAssertTrue(named.exists, "the chat found by name went")
+        XCTAssertFalse(app.staticTexts["Tighten the sidebar row spacing"].firstMatch.exists, "a chat without the words is still listed")
+        XCTAssertFalse(app.buttons["Forget All"].firstMatch.exists, "Forget All shows over a search")
+        shot("archive-search")
+    }
 }

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +13,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // agy's subagents in a chat (Discord: Kotori0629).
@@ -36,7 +36,7 @@ import (
 // agyPollEvery is how often the running subagents' transcripts are read.
 const agyPollEvery = 700 * time.Millisecond
 
-var agyUUIDPrefix = regexp.MustCompile(`^([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}):.`)
+var agyUUIDPrefix = lazyre.New(`^([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}):.`)
 
 // agyTask is one subagent of the running turn.
 type agyTask struct {

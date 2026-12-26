@@ -18,13 +18,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
 
 // hoPairing is RemoteHandoffPairing.
@@ -36,7 +36,7 @@ type hoPairing struct {
 	direct string
 }
 
-var hoCodeRE = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+var hoCodeRE = lazyre.New(`^[A-Za-z0-9_-]{43}$`)
 
 func hoLoopback(host string) bool {
 	return host == "localhost" || host == "127.0.0.1" || host == "::1"

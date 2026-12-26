@@ -4,12 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/ai/provider"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/turns"
 )
@@ -22,7 +22,7 @@ import (
 // Anthropic and Kimi don't think unless asked; moonshot, zai, volcengine and
 // ollama get no reasoning control in Node either.
 
-var openAIReasoningPrefix = regexp.MustCompile(`^(o1|o3|o4-mini)`)
+var openAIReasoningPrefix = lazyre.New(`^(o1|o3|o4-mini)`)
 
 // isOpenAIReasoningModelID is isOpenAIReasoningModelId.
 func isOpenAIReasoningModelID(modelID string) bool {

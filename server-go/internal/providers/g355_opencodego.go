@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/modelcaps"
 )
 
@@ -30,9 +30,9 @@ var legacyOpenCodeBaseURLs = map[string]bool{
 }
 
 var (
-	openCodeAnthropicRE = []*regexp.Regexp{regexp.MustCompile(`(?i)^minimax-`), regexp.MustCompile(`(?i)^qwen`), regexp.MustCompile(`(?i)^claude-`)}
-	openCodeResponsesRE = []*regexp.Regexp{regexp.MustCompile(`(?i)^muse-spark`), regexp.MustCompile(`(?i)^grok-`), regexp.MustCompile(`(?i)^gpt-`)}
-	openCodeGoogleRE    = regexp.MustCompile(`(?i)^gemini-`)
+	openCodeAnthropicRE = []*lazyre.Regexp{lazyre.New(`(?i)^minimax-`), lazyre.New(`(?i)^qwen`), lazyre.New(`(?i)^claude-`)}
+	openCodeResponsesRE = []*lazyre.Regexp{lazyre.New(`(?i)^muse-spark`), lazyre.New(`(?i)^grok-`), lazyre.New(`(?i)^gpt-`)}
+	openCodeGoogleRE    = lazyre.New(`(?i)^gemini-`)
 )
 
 // OpenCodeGoBase is resolveOpenCodeGoBaseURL: trimmed, trailing slashes
@@ -45,7 +45,7 @@ func OpenCodeGoBase(baseURL string) string {
 	return n
 }
 
-func anyRE(res []*regexp.Regexp, s string) bool {
+func anyRE(res []*lazyre.Regexp, s string) bool {
 	for _, re := range res {
 		if re.MatchString(s) {
 			return true

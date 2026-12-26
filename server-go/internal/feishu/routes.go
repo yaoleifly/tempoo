@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -17,6 +16,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/chatsend"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -132,7 +132,7 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	return nil
 }
 
-var loneSurrogate = regexp.MustCompile(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
+var loneSurrogate = lazyre.New(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
 
 // body is express.json's req.body: {} for an empty request, the object
 // for a JSON object; anything else is Node's (ok=false).

@@ -9,10 +9,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"regexp"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -20,7 +20,7 @@ import (
 // phone's own timeout decides.
 const phoneRPCTimeout = 10 * time.Minute
 
-var readOnlyRPC = regexp.MustCompile(`\.(read|get|list)$`)
+var readOnlyRPC = lazyre.New(`\.(read|get|list)$`)
 
 // typedFolder is files.ts withTypedFolder: the folder another device typed
 // for a new workspace or tab, as this computer names it (`~/app` under

@@ -9,7 +9,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +19,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/sidecar"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -337,7 +337,7 @@ func (a *App) cvOpenUpdater() {
 func (a *App) cvCloseUpdater() { a.rcRoot().cvApp().updOpen = false }
 
 // cvUpdHTML is formatReleaseNotes's tag strip.
-var cvUpdHTML = regexp.MustCompile(`<[^>]+>`)
+var cvUpdHTML = lazyre.New(`<[^>]+>`)
 
 func cvReleaseNotes(notes string) string {
 	if notes == "" {
@@ -689,7 +689,7 @@ func cvUpdMdOptions(p *theme.Palette) *markdown.Options {
 	return o
 }
 
-var cvUpdVersionRe = regexp.MustCompile(`^##\s+v?(\d+\.\d+\.\d+\S*)\s*$`)
+var cvUpdVersionRe = lazyre.New(`^##\s+v?(\d+\.\d+\.\d+\S*)\s*$`)
 
 // cvUpdVersionHeading is the version a "## 0.4.880" line names, else "".
 func cvUpdVersionHeading(line string) string {
