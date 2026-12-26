@@ -3,7 +3,7 @@
 Tempoo is a thin MIT-licensed fork of [`yetone/alma`](https://github.com/yetone/alma) (macOS desktop focus).
 To keep weekly upstream syncs small and predictable, every **modified upstream file** must be listed here.
 
-## Modified upstream files (74 total)
+## Modified upstream files (75 total)
 
 ### Coexistence isolation (Tempoo vs official Alma)
 
@@ -61,6 +61,7 @@ To keep weekly upstream syncs small and predictable, every **modified upstream f
 | `desktop-native/internal/app/settings.go` | Use `tempooDefaultHiddenFeaturesAny()` as default for `general.hiddenFeatures` |
 | `desktop-native/internal/app/features_shown.go` | Fall back to `tempooDefaultHiddenFeatures` when `general.hiddenFeatures` is unset |
 | `desktop-native/internal/app/settings_search.go` | Fold `channels`, `mobileRelay`, `whisper` under `More`; lift `providers` under `general` |
+| `desktop-native/internal/app/settings_skills.go` | Add top `Installed \| Monk Skill Market` segmented tab entry routing to `monk_skills_market.go` |
 | `desktop-native/internal/app/palette.go` | Default `chat.showNewChatSuggestions` to `false` for calm home empty state |
 | `desktop-native/internal/app/settings_chat.go` | Default `chat.showNewChatSuggestions` to `false` in Settings → Chat defaults |
 | `electron/ai-model.ts` | Default `X-Monk-Web-Search: off` and `X-Monk-Agent: tempoo` for `monk.party` custom providers (user headers win) |
@@ -126,6 +127,8 @@ To keep weekly upstream syncs small and predictable, every **modified upstream f
 - `desktop-native/internal/app/monk_status_pill_test.go`
 - `desktop-native/internal/app/monk_errors.go`
 - `desktop-native/internal/app/monk_errors_test.go`
+- `desktop-native/internal/app/monk_skills_market.go`
+- `desktop-native/internal/app/monk_skills_market_test.go`
 - `desktop-native/internal/app/tempoo_defaults.go`
 - `desktop-native/internal/app/tempoo_defaults_test.go`
 - `desktop-native/internal/i18n/rebrand.go`

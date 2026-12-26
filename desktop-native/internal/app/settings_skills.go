@@ -37,6 +37,8 @@ type skState struct {
 	del           g4Dlg
 	delSkill      api.SKSkill
 	deleting      bool
+	marketTab     bool
+	market        monkSkillMarketState
 }
 
 // skSources is the sections in order: source, title key, fallback, icon.
@@ -304,6 +306,11 @@ func (a *App) settingsSkills(c *ui.Context, p *theme.Palette) {
 	}
 
 	sgStack(c, func() {
+		a.skRenderModeTabs(c, p, st, &st.market)
+		if st.marketTab {
+			a.skMarketView(c, p, st, &st.market)
+			return
+		}
 		a.skExtraction(c, p)
 		a.n1SkillFoldersCard(c, p) // n1: other tools' skill folders (a38188b1)
 
