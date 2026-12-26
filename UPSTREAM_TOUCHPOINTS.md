@@ -28,6 +28,10 @@ To keep weekly upstream syncs small and predictable, every **modified upstream f
 | `desktop-native/internal/app/nw_window.go` | Secondary window title `Tempoo` |
 | `desktop-native/internal/app/ux22_title.go` | Dynamic window title suffix `Tempoo` |
 | `desktop-native/internal/app/menus_tray.go` | Tray ID `tempoo` and tooltip `Tempoo` |
+| `desktop-native/internal/app/hds_assets/alma-icon.png` | Tempoo Temple Eave T icon for sidebar `Tempoo \| Herdr` toggle & chat rows |
+| `desktop-native/internal/app/menus_assets/alma.png` | Tempoo Temple Eave T default icon in Settings → General → App Icon |
+| `desktop-native/internal/app/menus_assets/almaTray@2x.png` | Tempoo Temple Eave T tray icon (40×40) |
+| `desktop-native/internal/app/menus_assets/almaTrayTemplate@2x.png` | Tempoo Temple Eave T monochrome macOS menu bar template icon (32×32) |
 | `desktop-native/internal/app/hds_toggle.go` | Sidebar Tempoo/Herdr segment label `Tempoo` |
 | `desktop-native/internal/app/messages_pending.go` | Approval/question prompt speaker label `Tempoo` |
 | `desktop-native/internal/app/gwmine_permission.go` | Permission panel title & app tile label `Tempoo` |
