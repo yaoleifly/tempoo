@@ -683,15 +683,32 @@ func pruneNodeModules(dir, goos, goarch string) {
 		if err != nil {
 			return nil
 		}
+		name := d.Name()
 		if !d.IsDir() {
-			// Debug symbols (node-pty's Windows prebuilds carry 5-6 MB of
-			// .pdb per binary): never loaded.
-			if strings.EqualFold(filepath.Ext(d.Name()), ".pdb") {
+			// Debug symbols (.pdb), source maps (.map), TypeScript declarations,
+			// and package docs are never loaded by the Node runtime.
+			low := strings.ToLower(name)
+			if strings.HasSuffix(low, ".pdb") ||
+				strings.HasSuffix(low, ".map") ||
+				strings.HasSuffix(low, ".d.ts") ||
+				strings.HasSuffix(low, ".d.mts") ||
+				strings.HasSuffix(low, ".d.cts") ||
+				strings.HasSuffix(low, ".md") ||
+				strings.HasSuffix(low, ".markdown") {
 				os.Remove(p)
 			}
 			return nil
 		}
-		if filepath.Base(filepath.Dir(p)) == "prebuilds" && prebuildIsOther(d.Name(), platform, arch, other) {
+		if filepath.Dir(p) == dir && name == "@types" {
+			os.RemoveAll(p)
+			return filepath.SkipDir
+		}
+		switch name {
+		case "test", "tests", "__tests__", "example", "examples":
+			os.RemoveAll(p)
+			return filepath.SkipDir
+		}
+		if filepath.Base(filepath.Dir(p)) == "prebuilds" && prebuildIsOther(name, platform, arch, other) {
 			os.RemoveAll(p)
 			return filepath.SkipDir
 		}
@@ -812,10 +829,11 @@ func macDocumentTypes() []any {
 }
 
 func macInfoPlist() map[string]any {
+	appName := envOr("TEMPOO_APP_NAME", "Tempoo")
 	return map[string]any{
-		"NSMicrophoneUsageDescription":          "Alma needs access to the microphone for speech-to-text transcription using Whisper.",
-		"NSCalendarsUsageDescription":           "Alma needs access to your calendars to query and manage events.",
-		"NSCalendarsFullAccessUsageDescription": "Alma needs full access to your calendars to query and manage events.",
+		"NSMicrophoneUsageDescription":          appName + " needs access to the microphone for speech-to-text transcription using Whisper.",
+		"NSCalendarsUsageDescription":           appName + " needs access to your calendars to query and manage events.",
+		"NSCalendarsFullAccessUsageDescription": appName + " needs full access to your calendars to query and manage events.",
 		"LSApplicationCategoryType":             "public.app-category.productivity",
 		// The built-in browser opens what the user types, plain http
 		// included: App Transport Security let WKWebView reach http
