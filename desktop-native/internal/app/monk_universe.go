@@ -124,13 +124,17 @@ type monkStatusResp struct {
 }
 
 type monkMeSummary struct {
-	PlanLine    string
-	DaysLeft    int
-	HasDaysLeft bool
-	WalletLine  string
-	WalletShort string
-	HasWallet   bool
-	Notices     []string
+	PlanLine     string
+	DaysLeft     int
+	HasDaysLeft  bool
+	WalletLine   string
+	WalletShort  string
+	WalletCNY    float64
+	HasWalletCNY bool
+	WalletUSD    float64
+	HasWalletUSD bool
+	HasWallet    bool
+	Notices      []string
 }
 
 type monkLiveState struct {
@@ -247,13 +251,19 @@ func parseMonkMeSummary(raw map[string]any) *monkMeSummary {
 	if opus, ok := raw["opus"].(map[string]any); ok {
 		if cny, ok := monkAnyNumber(opus, "balance_cny", "balanceCny", "balance"); ok {
 			s.HasWallet = true
+			s.HasWalletCNY = true
+			s.WalletCNY = cny
 			s.WalletLine = fmt.Sprintf("¥%.2f", cny)
 			s.WalletShort = monkFormatShortCNY(cny)
 			if usd, ok := monkAnyNumber(opus, "balance_usd", "balanceUsd"); ok {
+				s.HasWalletUSD = true
+				s.WalletUSD = usd
 				s.WalletLine += fmt.Sprintf(" ($%.2f)", usd)
 			}
 		} else if usd, ok := monkAnyNumber(opus, "balance_usd", "balanceUsd"); ok {
 			s.HasWallet = true
+			s.HasWalletUSD = true
+			s.WalletUSD = usd
 			s.WalletLine = fmt.Sprintf("$%.2f", usd)
 			s.WalletShort = fmt.Sprintf("$%.2f", usd)
 		}

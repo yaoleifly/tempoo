@@ -62,3 +62,39 @@ func TestMonkConfiguredProviderID(t *testing.T) {
 		t.Fatalf("expected monk provider ID, got %q", got)
 	}
 }
+
+func TestMonkWalletThresholdAndPrefs(t *testing.T) {
+	// Low CNY wallet triggers degraded alert when threshold is set.
+	lowMe := &monkMeSummary{HasWallet: true, HasWalletCNY: true, WalletCNY: 8.5, WalletShort: "¥8.5", HasDaysLeft: true, DaysLeft: 20}
+	lbl, alert, acc := monkPillSummaryWithThreshold(&monkStatusResp{Overall: "ok"}, lowMe, "monk-opus", 10)
+	if lbl != "¥8.5" || alert != "degraded" || !acc {
+		t.Fatalf("low wallet case: got (%q, %q, %v)", lbl, alert, acc)
+	}
+
+	// Threshold 0 disables low-wallet alert.
+	lbl, alert, _ = monkPillSummaryWithThreshold(&monkStatusResp{Overall: "ok"}, lowMe, "monk-opus", 0)
+	if lbl != "¥8.5" || alert != "" {
+		t.Fatalf("disabled threshold should clear alert, got (%q, %q)", lbl, alert)
+	}
+
+	// Prefs persist to disk and reload cleanly.
+	tmp := t.TempDir()
+	origPath := monkPrefsPath
+	t.Cleanup(func() {
+		monkPrefsPath = origPath
+		monkPrefsMu.Lock()
+		monkPrefsLoaded = false
+		monkPrefs = monkLocalPrefs{ProAlertCNY: monkDefaultProAlertCNY}
+		monkPrefsMu.Unlock()
+	})
+	monkPrefsPath = func() string { return tmp + "/tempoo-monk-prefs.json" }
+	monkSetProAlertCNY(30)
+
+	monkPrefsMu.Lock()
+	monkPrefsLoaded = false
+	monkPrefs = monkLocalPrefs{ProAlertCNY: 0}
+	monkPrefsMu.Unlock()
+	if got := monkGetProAlertCNY(); got != 30 {
+		t.Fatalf("expected persisted threshold 30, got %v", got)
+	}
+}

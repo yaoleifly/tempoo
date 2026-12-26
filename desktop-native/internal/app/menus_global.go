@@ -149,15 +149,17 @@ var menusArgs = func() []string { return os.Args[1:] }
 func (a *App) menusDeliverLink(raw string) {
 	a.menusShowWindow()
 	u, err := url.Parse(raw)
-	if err != nil || !strings.EqualFold(u.Scheme, "alma") {
+	if err != nil || (!strings.EqualFold(u.Scheme, "alma") && !strings.EqualFold(u.Scheme, "tempoo")) {
 		return
 	}
 	a.updRestoreMarkExplicit()
-	if a.sessionLinkOpen(raw) { // session_link.go: alma://thread/<id>
+	if a.sessionLinkOpen(raw) { // session_link.go: alma:// or tempoo://thread/<id>
 		return
 	}
 	route := strings.TrimRight(u.Host+u.Path, "/")
 	switch route {
+	case "auth", "monk/auth":
+		a.monkDeliverAuthLink(u)
 	case "team/join":
 		if palTeamJoin != nil {
 			palTeamJoin(a, u.Query().Get("link"))

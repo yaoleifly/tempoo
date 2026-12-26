@@ -66,6 +66,7 @@ func (a *App) frQuickSetup(c *ui.Context, p *theme.Palette) {
 		for _, id := range st.found {
 			a.frQsFoundRow(c, p, st, id)
 		}
+		a.monkQuickSetupConnectRow(c, p, st)
 		a.frQsKeyRow(c, p, st)
 		ui.Row(c.Key("qs-footer")).AlignSelf(ui.Center).AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
 			a.monkQuickSetupLinks(c, p)

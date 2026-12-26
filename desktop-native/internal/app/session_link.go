@@ -24,7 +24,7 @@ func sessionLinkParse(raw string) (id, slot string, ok bool) {
 		return "", "", false
 	}
 	u, err := url.Parse(raw)
-	if err != nil || !strings.EqualFold(u.Scheme, "alma") || u.Host != "thread" || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || (!strings.EqualFold(u.Scheme, "alma") && !strings.EqualFold(u.Scheme, "tempoo")) || u.Host != "thread" || u.RawQuery != "" || u.Fragment != "" {
 		return "", "", false
 	}
 	segs := strings.Split(strings.Trim(u.EscapedPath(), "/"), "/")

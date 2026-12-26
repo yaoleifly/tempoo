@@ -46,7 +46,7 @@ jobs:
 
       - name: Run Monk & Tempoo tests
         run: |
-          (cd server-go && go test ./internal/turns -run 'TestMonk' -count=1)
+          (cd server-go && go test ./internal/turns -run 'TestWithMonkDefaultHeaders' -count=1)
           (cd desktop-native && go test ./internal/app -run 'TestMonk|TestTempoo|TestBrand|TestRebrand' -count=1)
           (cd desktop-native && go test ./internal/i18n/... ./internal/sidecar/... -count=1)
 

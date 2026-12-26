@@ -1,15 +1,86 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/sidecar"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
+
+type monkLocalPrefs struct {
+	ProAlertCNY float64 `json:"proAlertCNY"`
+}
+
+const monkDefaultProAlertCNY = 10
+
+var (
+	monkPrefsMu     sync.Mutex
+	monkPrefsLoaded bool
+	monkPrefs       = monkLocalPrefs{ProAlertCNY: monkDefaultProAlertCNY}
+	monkPrefsPath   = func() string {
+		dir := sidecar.DataDir()
+		if dir == "" {
+			return ""
+		}
+		return filepath.Join(dir, "tempoo-monk-prefs.json")
+	}
+)
+
+func monkGetProAlertCNY() float64 {
+	monkPrefsMu.Lock()
+	defer monkPrefsMu.Unlock()
+	if !monkPrefsLoaded {
+		monkPrefsLoaded = true
+		if p := monkPrefsPath(); p != "" {
+			if raw, err := os.ReadFile(p); err == nil {
+				var loaded monkLocalPrefs
+				if json.Unmarshal(raw, &loaded) == nil && loaded.ProAlertCNY >= 0 {
+					monkPrefs = loaded
+				}
+			}
+		}
+	}
+	return monkPrefs.ProAlertCNY
+}
+
+func monkSetProAlertCNY(v float64) {
+	if v < 0 {
+		v = 0
+	}
+	monkPrefsMu.Lock()
+	monkPrefsLoaded = true
+	monkPrefs.ProAlertCNY = v
+	path := monkPrefsPath()
+	data, err := json.MarshalIndent(monkPrefs, "", "  ")
+	monkPrefsMu.Unlock()
+	if err == nil && path != "" {
+		_ = os.MkdirAll(filepath.Dir(path), 0o755)
+		_ = os.WriteFile(path, data, 0o600)
+	}
+}
+
+// monkWalletBelowThreshold reports whether the cached Monk Pro wallet balance
+// is at or below the user's configured CNY alert line (0 disables alerts).
+func monkWalletBelowThreshold(me *monkMeSummary, thresholdCNY float64) bool {
+	if me == nil || !me.HasWallet || thresholdCNY <= 0 {
+		return false
+	}
+	if me.HasWalletCNY {
+		return me.WalletCNY <= thresholdCNY
+	}
+	if me.HasWalletUSD {
+		return me.WalletUSD*7.2 <= thresholdCNY
+	}
+	return false
+}
 
 // monk_status_pill.go renders an ultra-clean 22px Monk status/wallet pill in
 // the shared sidebar footer (sbFooterPad) ONLY when Monk is configured.
@@ -119,6 +190,10 @@ func (a *App) monkPillEnsureTelemetry(provID string, force bool) {
 // monkPillSummary chooses the single highest-signal metric for the 22px pill:
 // Pro wallet balance > expiry warning (<=5d) > degraded/down anomaly > quiet icon-only.
 func monkPillSummary(st *monkStatusResp, me *monkMeSummary, activeModelID string) (label, alertStatus string, accentIcon bool) {
+	return monkPillSummaryWithThreshold(st, me, activeModelID, monkGetProAlertCNY())
+}
+
+func monkPillSummaryWithThreshold(st *monkStatusResp, me *monkMeSummary, activeModelID string, alertCNY float64) (label, alertStatus string, accentIcon bool) {
 	if st != nil {
 		ov := strings.ToLower(strings.TrimSpace(st.Overall))
 		if ov == "down" || ov == "degraded" {
@@ -126,6 +201,10 @@ func monkPillSummary(st *monkStatusResp, me *monkMeSummary, activeModelID string
 		}
 	}
 	accentIcon = isMonkProModelID(activeModelID) || (me != nil && me.HasWallet)
+	lowWallet := monkWalletBelowThreshold(me, alertCNY)
+	if lowWallet && alertStatus == "" {
+		alertStatus = "degraded"
+	}
 
 	switch {
 	case me != nil && me.HasDaysLeft && me.DaysLeft <= 0:
@@ -254,7 +333,19 @@ func (a *App) monkFooterPopover(c *ui.Context, p *theme.Palette, anchor ui.Eleme
 					}
 				})
 
+				// Active model routing & fallback clarity
+				if activeID := a.monkActiveModelID(); monkModelRouteSummary(activeID) != "" {
+					ui.Column(c.Key("pop-route")).Gap(2).Padding(6, 7).Radius(6).Background(p.Muted.Alpha(0.45)).Children(func() {
+						ui.Text(c, tempooPick("当前路由 · ", "Active route · ")+activeID).
+							FontSize(10.5).FontWeight(500).LineHeight(1.3).TextColor(p.PopoverForeground)
+						ui.Text(c, monkModelRouteSummary(activeID)).
+							FontSize(10.5).LineHeight(1.35).TextColor(p.MutedForeground).Wrap()
+					})
+				}
+
 				// Account & Pro Wallet
+				alertCNY := monkGetProAlertCNY()
+				lowWallet := monkWalletBelowThreshold(me, alertCNY)
 				if me != nil && (me.PlanLine != "" || me.WalletLine != "") {
 					ui.Column(c.Key("pop-me")).Gap(3).Children(func() {
 						if me.PlanLine != "" {
@@ -263,8 +354,56 @@ func (a *App) monkFooterPopover(c *ui.Context, p *theme.Palette, anchor ui.Eleme
 						if me.WalletLine != "" {
 							ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
 								ui.Text(c, tempooPick("Monk Pro 钱包", "Pro Wallet")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-								ui.Text(c, me.WalletLine).FontSize(textXs).FontWeight(500).FontFeatures("tnum").LineHeight(lhXs).TextColor(monkAccent(p))
+								col := monkAccent(p)
+								if lowWallet {
+									col = monkAmber
+								}
+								ui.Text(c, me.WalletLine).FontSize(textXs).FontWeight(500).FontFeatures("tnum").LineHeight(lhXs).TextColor(col)
 							})
+						}
+					})
+				}
+
+				// Pro low-balance alert threshold control
+				if (me != nil && me.HasWallet) || isMonkProModelID(a.monkActiveModelID()) {
+					ui.Column(c.Key("pop-budget")).Gap(4).Children(func() {
+						ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, tempooPick("Pro 余额提醒", "Pro alert")).FontSize(10.5).LineHeight(1.3).TextColor(p.MutedForeground)
+							ui.Row(c).Gap(3).AlignItems(ui.Center).Children(func() {
+								presets := []struct {
+									val   float64
+									label string
+								}{
+									{0, tempooPick("关", "Off")},
+									{10, "¥10"},
+									{30, "¥30"},
+									{100, "¥100"},
+								}
+								for _, pr := range presets {
+									on := alertCNY == pr.val
+									pb := ui.ButtonBase(c.Key(pr.label)).Padding(1, 5).Radius(4).Label(pr.label)
+									fg := p.MutedForeground
+									if on {
+										pb.Background(monkAccent(p).Alpha(0.16))
+										fg = monkAccent(p)
+									} else if pb.Hovered() {
+										pb.Background(rowHover(p))
+										fg = p.PopoverForeground
+									}
+									if pb.Clicked() {
+										monkSetProAlertCNY(pr.val)
+									}
+									pb.Children(func() {
+										ui.Text(c, pr.label).FontSize(10).FontWeight(500).LineHeight(1.3).TextColor(fg).NoWrap()
+									})
+								}
+							})
+						})
+						if lowWallet {
+							ui.Text(c, fmt.Sprintf(
+								tempooPick("Pro 余额低于 ¥%.0f 提醒线，长程任务建议切回月卡组或先充值。", "Pro wallet is below ¥%.0f — switch to a monthly combo or top up."),
+								alertCNY,
+							)).FontSize(10.5).LineHeight(1.35).TextColor(monkAmber).Wrap()
 						}
 					})
 				}

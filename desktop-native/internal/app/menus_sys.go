@@ -303,10 +303,11 @@ func pmLocalSet(key string, v bool) {
 	_ = os.WriteFile(p, b, 0o644)
 }
 
-// menusDeepLink is deepLinkIn: the first alma:// argument.
+// menusDeepLink is deepLinkIn: the first tempoo:// or alma:// argument.
 func menusDeepLink(args []string) string {
 	for _, s := range args {
-		if strings.HasPrefix(strings.ToLower(s), "alma://") {
+		low := strings.ToLower(s)
+		if strings.HasPrefix(low, "tempoo://") || strings.HasPrefix(low, "alma://") {
 			return s
 		}
 	}

@@ -40,4 +40,10 @@ func TestMonkModelSortAndMetadata(t *testing.T) {
 	if monkModelDesc(nonMonk) != "" {
 		t.Fatalf("non-Monk provider should not receive Monk role desc")
 	}
+	if route := monkModelRouteSummary("monk-coding"); route == "" {
+		t.Fatal("expected non-empty route summary for monk-coding")
+	}
+	if route := monkModelRouteSummary("gpt-4o"); route != "" {
+		t.Fatalf("expected empty route summary for non-Monk model, got %q", route)
+	}
 }

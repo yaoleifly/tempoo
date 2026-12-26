@@ -20,37 +20,46 @@ type monkModelMeta struct {
 	badgeEN  string
 	roleZH   string
 	roleEN   string
+	routeZH  string
+	routeEN  string
 	tierTone int // 0 = muted (monthly/free), 1 = monk orange (live Pro), 2 = muted Pro (upcoming)
 }
 
 var monkModelTable = map[string]monkModelMeta{
 	"monk": {
 		rank: 0, badgeZH: "月卡", badgeEN: "Monthly",
-		roleZH: "均衡主力 · 自动容灾", roleEN: "Balanced default · Auto-fallback",
+		roleZH: "均衡主力 · 固定顺序自动容灾", roleEN: "Balanced default · Auto-fallback",
+		routeZH: "月卡组 · 多上游自动顺序容灾，不扣 Pro 钱包", routeEN: "Monthly pool · Ordered auto-fallback, zero Pro spend",
 	},
 	"monk-coding": {
 		rank: 1, badgeZH: "月卡", badgeEN: "Monthly",
-		roleZH: "编码 Agent · 工具调用", roleEN: "Coding agent · Tool use",
+		roleZH: "编码 Agent · 多节点自动容灾", roleEN: "Coding agent · Auto-fallback",
+		routeZH: "月卡编码组 · 工具调用优先，失败自动顺延", routeEN: "Monthly coding pool · Tool-use priority, auto-fallback",
 	},
 	"monk-fast": {
 		rank: 2, badgeZH: "月卡", badgeEN: "Monthly",
-		roleZH: "低延迟 · 轻量快答", roleEN: "Low latency · Fast replies",
+		roleZH: "低延迟 · 轻量快答自动容灾", roleEN: "Low latency · Fast auto-fallback",
+		routeZH: "月卡极速组 · 低延迟节点自动切换", routeEN: "Monthly fast pool · Low-latency auto-fallback",
 	},
 	"monk-opus": {
 		rank: 3, pro: true, tierTone: 1, badgeZH: "Pro · 3折", badgeEN: "Pro · 30%",
 		roleZH: "Claude Opus 5.5 · 规划与长程编码", roleEN: "Claude Opus 5.5 · Planning & coding",
+		routeZH: "Monk Pro 按量扣费 · 约官方 3 折，独立余额池", routeEN: "Monk Pro pay-as-you-go · ~30% official, Pro wallet",
 	},
 	"monk-astra": {
 		rank: 4, pro: true, tierTone: 1, badgeZH: "Pro · 5折", badgeEN: "Pro · 50%",
 		roleZH: "ChatGPT Astra · 前沿推理", roleEN: "ChatGPT Astra · Frontier reasoning",
+		routeZH: "Monk Pro 按量扣费 · 约官方 5 折，独立余额池", routeEN: "Monk Pro pay-as-you-go · ~50% official, Pro wallet",
 	},
 	"monk-neon": {
 		rank: 5, pro: true, tierTone: 2, badgeZH: "Pro", badgeEN: "Pro",
 		roleZH: "Gemini Neon · 超长上下文", roleEN: "Gemini Neon · Long context",
+		routeZH: "Monk Pro 池 · 超长上下文与多模态（上线状态以 /v1/status 为准）", routeEN: "Monk Pro pool · Long context (see /v1/status)",
 	},
 	"monk-free": {
 		rank: 6, badgeZH: "免费", badgeEN: "Free",
-		roleZH: "免费模型池 · 轻度任务", roleEN: "Free pool · Light tasks",
+		roleZH: "免费模型池 · 轻度任务自动切换", roleEN: "Free pool · Light auto-fallback",
+		routeZH: "免费池 · 节点受限时自动切至下一个免费节点", routeEN: "Free pool · Auto-switches across free nodes",
 	},
 }
 
@@ -64,6 +73,16 @@ func isMonkCmpModel(m *api.CmpModel) bool {
 func isMonkProModelID(id string) bool {
 	meta, ok := monkModelTable[strings.ToLower(strings.TrimSpace(id))]
 	return ok && meta.pro
+}
+
+// monkModelRouteSummary returns a single-line routing / fallback explanation
+// for the given Monk model ID, or "" for non-Monk models.
+func monkModelRouteSummary(id string) string {
+	meta, ok := monkModelTable[strings.ToLower(strings.TrimSpace(id))]
+	if !ok {
+		return ""
+	}
+	return tempooPick(meta.routeZH, meta.routeEN)
 }
 
 // monkChipLogoColor returns Monk orange when the active composer model is a
