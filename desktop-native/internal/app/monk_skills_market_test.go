@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -274,5 +275,239 @@ func TestMonkSkillMarketUIRendersAndFilters(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("Monk 动效规范") || tt.HasText("深度安全审计") {
 		t.Fatal("search query filter did not narrow Monk market list")
+	}
+}
+
+func TestMonkSkillParseDeepLink(t *testing.T) {
+	u, _ := url.Parse("tempoo://skill/install?s=pdf,code-review,pdf")
+	req, err := monkSkillParseDeepLink(u)
+	if err != nil {
+		t.Fatalf("parse valid slugs: %v", err)
+	}
+	if len(req.Slugs) != 2 || req.Slugs[0] != "pdf" || req.Slugs[1] != "code-review" {
+		t.Fatalf("unexpected slugs: %+v", req.Slugs)
+	}
+
+	uCode, _ := url.Parse("tempoo://skill/install?c=AbCdEf0123456789_-xy")
+	req, err = monkSkillParseDeepLink(uCode)
+	if err != nil || req.Code != "AbCdEf0123456789_-xy" {
+		t.Fatalf("parse valid code = %+v, err=%v", req, err)
+	}
+
+	mineID := "11111111-2222-3333-4444-555555555555"
+	uMine, _ := url.Parse("tempoo://skill/install?m=" + mineID)
+	req, err = monkSkillParseDeepLink(uMine)
+	if err != nil || len(req.Mine) != 1 || req.Mine[0] != mineID {
+		t.Fatalf("parse valid mine = %+v, err=%v", req, err)
+	}
+
+	badURLs := []string{
+		"tempoo://skill/install",
+		"tempoo://skill/install?s=../etc",
+		"tempoo://skill/install?s=pdf;rm",
+		"tempoo://skill/install?c=too-short",
+		"tempoo://skill/install?m=not-a-uuid",
+	}
+	for _, raw := range badURLs {
+		bu, _ := url.Parse(raw)
+		if _, err := monkSkillParseDeepLink(bu); err == nil {
+			t.Fatalf("expected error for invalid deep link %q", raw)
+		}
+	}
+}
+
+func TestMonkSkillPhase2BearerAuthAndDeepLinkInstall(t *testing.T) {
+	const testKey = "sk-monk-phase2validkey123456"
+	const mineID = "11111111-2222-3333-4444-555555555555"
+	const oneTimeCode = "AbCdEf0123456789_-xy"
+
+	paidTgz := makeTestTarGz(t, []testTarEntry{
+		{name: "pro-audit/SKILL.md", body: "---\nname: pro-audit\n---\n# Pro Audit\n", mode: 0o644},
+	})
+	mineTgz := makeTestTarGz(t, []testTarEntry{
+		{name: "my-guide/SKILL.md", body: "---\nname: my-guide\n---\n# My Guide\n", mode: 0o644},
+		{name: "my-guide/references/01.md", body: "Ref body\n", mode: 0o644},
+	})
+	bundleTgz := makeTestTarGz(t, []testTarEntry{
+		{name: "pro-audit/SKILL.md", body: "---\nname: pro-audit\n---\n# Pro Audit\n", mode: 0o644},
+		{name: "my-guide/SKILL.md", body: "---\nname: my-guide\n---\n# My Guide\n", mode: 0o644},
+	})
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authOK := r.Header.Get("Authorization") == "Bearer "+testKey
+		switch r.URL.Path {
+		case "/me/api/skill/access":
+			if !authOK {
+				w.WriteHeader(http.StatusUnauthorized)
+				_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": "Monk API Key 无效或已停用"})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(monkSkillAccessResp{
+				Success: true, OK: true, Via: "sub", Owned: []string{"pro-audit"}, Email: "user@example.com",
+			})
+		case "/me/api/skill/mine":
+			if !authOK {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(monkSkillMineResp{
+				Success: true, Used: 1, Limit: 30,
+				Items: []monkSkillMineItem{{ID: mineID, Slug: "my-guide", Title: "我的规范", Status: "private", Files: 2, UpdatedAt: 700}},
+			})
+		case "/me/api/skill/mine/get":
+			if !authOK || r.URL.Query().Get("id") != mineID {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(monkSkillMineGetResp{
+				Success: true,
+				Item:    monkSkillMineItem{ID: mineID, Slug: "my-guide", Title: "我的规范"},
+				SkillMD: "# My Guide Full",
+				Files:   []monkSkillPreviewFile{{Path: "SKILL.md", Size: 15}},
+			})
+		case "/me/api/skill/file":
+			if !authOK {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(monkSkillFileResp{Success: true, Path: "SKILL.md", Text: "# Pro Audit Full"})
+		case "/me/api/skill/pack.tgz":
+			q := r.URL.Query()
+			if q.Get("c") == oneTimeCode {
+				w.Header().Set("Content-Type", "application/gzip")
+				_, _ = w.Write(bundleTgz)
+				return
+			}
+			if q.Get("m") == mineID {
+				if !authOK {
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				w.Header().Set("Content-Type", "application/gzip")
+				_, _ = w.Write(mineTgz)
+				return
+			}
+			if q.Get("s") == "pro-audit" {
+				if !authOK {
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
+				w.Header().Set("Content-Type", "application/gzip")
+				_, _ = w.Write(paidTgz)
+				return
+			}
+			http.NotFound(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	origBase := monkSkillBaseURL
+	origHTTP := monkSkillHTTP
+	monkSkillBaseURL = srv.URL
+	monkSkillHTTP = srv.Client()
+	t.Cleanup(func() {
+		monkSkillBaseURL = origBase
+		monkSkillHTTP = origHTTP
+	})
+
+	ctx := context.Background()
+	acc, err := monkSkillFetchAccess(ctx, testKey)
+	if err != nil || !acc.OK || len(acc.Owned) != 1 {
+		t.Fatalf("fetch access = %+v, err=%v", acc, err)
+	}
+	if _, err := monkSkillFetchAccess(ctx, "sk-monk-wrongkey00000000"); err == nil {
+		t.Fatal("expected error for invalid API key")
+	}
+
+	mine, err := monkSkillFetchMine(ctx, testKey)
+	if err != nil || len(mine.Items) != 1 || mine.Items[0].Slug != "my-guide" {
+		t.Fatalf("fetch mine = %+v, err=%v", mine, err)
+	}
+	minePv, err := monkSkillFetchMineDetail(ctx, mineID, testKey)
+	if err != nil || minePv.Preview != "# My Guide Full" {
+		t.Fatalf("mine detail = %+v, err=%v", minePv, err)
+	}
+	fullMD, err := monkSkillFetchFullFile(ctx, "pro-audit", testKey)
+	if err != nil || fullMD != "# Pro Audit Full" {
+		t.Fatalf("full file = %q, err=%v", fullMD, err)
+	}
+
+	dir := t.TempDir()
+	// Paid skill installs cleanly with Bearer key
+	paidItem := monkSkillItem{Slug: "pro-audit", Title: "深度审计", PriceCny: 9.9, UpdatedAt: 500}
+	if err := monkSkillDownloadAndInstallWithKey(ctx, dir, paidItem, testKey); err != nil {
+		t.Fatalf("install paid skill with key: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pro-audit", "SKILL.md")); err != nil {
+		t.Fatalf("pro-audit SKILL.md missing: %v", err)
+	}
+
+	// /mine skill installs cleanly with Bearer key
+	if err := monkSkillDownloadAndInstallMine(ctx, dir, mine.Items[0], testKey); err != nil {
+		t.Fatalf("install mine skill: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "my-guide", "references", "01.md")); err != nil {
+		t.Fatalf("my-guide reference missing: %v", err)
+	}
+
+	// Deep link with one-time install code installs multi-skill bundle without requiring API key
+	dlDir := t.TempDir()
+	dlReq := &monkSkillDeepLinkReq{Code: oneTimeCode}
+	gotSlugs, err := monkSkillDownloadAndInstallDeepLink(ctx, dlDir, dlReq, "", nil)
+	if err != nil {
+		t.Fatalf("deep link install: %v", err)
+	}
+	if len(gotSlugs) != 2 {
+		t.Fatalf("expected 2 installed skills from bundle, got %v", gotSlugs)
+	}
+	for _, s := range []string{"pro-audit", "my-guide"} {
+		if _, err := os.Stat(filepath.Join(dlDir, s, "SKILL.md")); err != nil {
+			t.Fatalf("bundle skill %q missing: %v", s, err)
+		}
+	}
+}
+
+func TestMonkSkillPhase2UIRendersUnlockedMineAndDeepLinkCard(t *testing.T) {
+	a, _ := liveApp()
+	st := pageState[skState](&a.sw, "skills")
+	st.asked = true
+	st.loaded = true
+	st.path = t.TempDir()
+	st.marketTab = true
+	st.market = monkSkillMarketState{
+		asked:        true,
+		loaded:       true,
+		fetchedAt:    time.Now(),
+		accessLoaded: true,
+		hasSub:       true,
+		skills: []monkSkillItem{
+			{Slug: "pro-audit", Title: "深度安全审计", Summary: "付费审计包", Category: "dev", PriceCny: 19},
+		},
+		mine: []monkSkillMineItem{
+			{ID: "11111111-2222-3333-4444-555555555555", Slug: "my-guide", Title: "团队规范", Summary: "内部手册", Status: "private", Files: 3},
+		},
+		pendingLink: &monkSkillDeepLinkReq{Slugs: []string{"pro-audit"}},
+		limit:       monkSkillPageSize,
+	}
+
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.settingsSkills(c, paletteDark)
+	}, 960, 760)
+	tt.Frame()
+
+	if !tt.HasText("tempoo://skill/install") {
+		t.Fatal("expected deep link confirmation card to render")
+	}
+	if !tt.HasText("深度安全审计") {
+		t.Fatal("expected paid skill card to render")
+	}
+
+	// Switch to My Skills filter
+	st.market.category = "_mine"
+	tt.Frame()
+	if !tt.HasText("团队规范") {
+		t.Fatal("expected custom /mine skill card to render under _mine filter")
 	}
 }

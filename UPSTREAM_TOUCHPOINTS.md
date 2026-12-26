@@ -54,7 +54,7 @@ To keep weekly upstream syncs small and predictable, every **modified upstream f
 | `desktop-native/internal/app/sidebar.go` | Mount compact Monk status/wallet pill (`monkFooterPill`) in shared `sbFooterPad` |
 | `desktop-native/internal/app/a1_main.go` | Render inline Monk 401/402/429/503 recovery hints and 1-click actions inside `a1GenErrorBanner` |
 | `desktop-native/internal/app/fr_quicksetup.go` | Prepend `monk` chip, mount one-click `monkQuickSetupConnectRow`, detect `sk-monk-` prefix, quiet empty footer row, hide chip wall until non-Monk key input |
-| `desktop-native/internal/app/menus_global.go` | Accept `tempoo://` scheme in `menusDeliverLink` and route `tempoo://auth` to `monkDeliverAuthLink` |
+| `desktop-native/internal/app/menus_global.go` | Accept `tempoo://` scheme in `menusDeliverLink` and route `tempoo://auth` & `tempoo://skill/install` |
 | `desktop-native/internal/app/menus_sys.go` | Accept `tempoo://` scheme in `menusDeepLink` |
 | `desktop-native/internal/app/session_link.go` | Accept `tempoo://thread/...` in `sessionLinkParse` alongside `alma://` |
 | `desktop-native/internal/app/sidebar_personal.go` | Default `sidebarAlmaCardOn` to `false` when unset (hide Alma mascot orb; opt-in via Settings → Chat) |

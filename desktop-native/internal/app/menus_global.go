@@ -160,6 +160,8 @@ func (a *App) menusDeliverLink(raw string) {
 	switch route {
 	case "auth", "monk/auth":
 		a.monkDeliverAuthLink(u)
+	case "skill/install", "skills/install":
+		a.monkDeliverSkillInstallLink(u)
 	case "team/join":
 		if palTeamJoin != nil {
 			palTeamJoin(a, u.Query().Get("link"))
