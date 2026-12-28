@@ -14,6 +14,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  issues: write
 
 jobs:
   sync-upstream:
@@ -23,6 +24,9 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          # Optional PAT with `workflow` scope (SYNC_PAT) lets the bot push
+          # upstream merges whose commit history touches `.github/workflows/*`.
+          token: ${{ secrets.SYNC_PAT || github.token }}
 
       - name: Setup remotes & resolve latest published upstream tag
         id: meta
@@ -80,20 +84,36 @@ jobs:
           git config user.email "tempoo-sync-bot@users.noreply.github.com"
 
           git checkout -B "$BRANCH" main
-          if git merge --no-edit "$TARGET_TAG"; then
+
+          WORKFLOW_CHANGES="$(git diff --name-status "${CURRENT_TAG}..${TARGET_TAG}" -- .github/workflows/ 2>/dev/null \
+            | awk '{print $1 " " $2}' | paste -sd ',' - | sed 's/,/, /g' || true)"
+          echo "workflow_changes=${WORKFLOW_CHANGES:-none}" >> "$GITHUB_OUTPUT"
+
+          set +e
+          git merge --no-commit --no-ff "$TARGET_TAG"
+          MERGE_RC=$?
+          set -e
+
+          # Always keep main's .github/workflows/ intact on the automated sync branch:
+          # Tempoo maintains its own workflows and GITHUB_TOKEN cannot push workflow edits.
+          git rm -rf --ignore-unmatch .github/workflows >/dev/null 2>&1 || true
+          git checkout main -- .github/workflows
+
+          CONFLICTS="$(git diff --name-only --diff-filter=U | paste -sd ',' - | sed 's/,/, /g')"
+          if [[ -z "$CONFLICTS" ]]; then
             TARGET_SHA="$(git rev-parse "${TARGET_TAG}^{commit}")"
             printf 'TAG=%s\nCOMMIT=%s\nSOURCE_REPO=%s\nRELEASES_REPO=%s\n' \
               "$TARGET_TAG" "$TARGET_SHA" "$SOURCE_REPO" "$RELEASES_REPO" > .upstream-ref
             git add .upstream-ref
-            git commit -m "chore: bump .upstream-ref to ${TARGET_TAG}"
+            git commit -m "Merge tag '${TARGET_TAG}' into ${BRANCH}"
             echo "conflict=false" >> "$GITHUB_OUTPUT"
           else
-            CONFLICTS="$(git diff --name-only --diff-filter=U | paste -sd ',' - | sed 's/,/, /g')"
             echo "conflict=true" >> "$GITHUB_OUTPUT"
             echo "conflicts=$CONFLICTS" >> "$GITHUB_OUTPUT"
             git add -u || true
             git commit --no-verify -m "chore: WIP merge ${TARGET_TAG} (conflicts require resolution)" || true
           fi
+          echo "merge_rc=$MERGE_RC"
 
           # Record upstream commits that touched our declared touchpoint files
           DECLARED="$(awk -F'`' '/^\| `[^`]+` \|/ { print $2 }' UPSTREAM_TOUCHPOINTS.md)"
@@ -124,17 +144,17 @@ jobs:
       - name: Push sync branch and open PR
         if: steps.meta.outputs.up_to_date == 'false'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.SYNC_PAT || github.token }}
           BRANCH: ${{ steps.merge.outputs.branch }}
           CURRENT_TAG: ${{ steps.meta.outputs.current_tag }}
           TARGET_TAG: ${{ steps.meta.outputs.target_tag }}
           CONFLICT: ${{ steps.merge.outputs.conflict }}
           CONFLICTS: ${{ steps.merge.outputs.conflicts }}
           OVERLAP: ${{ steps.merge.outputs.overlap }}
+          WORKFLOW_CHANGES: ${{ steps.merge.outputs.workflow_changes }}
           VERIFY_OUTCOME: ${{ steps.verify.outcome }}
         run: |
           set -euo pipefail
-          git push --force-with-lease origin "$BRANCH"
 
           DRAFT_FLAG=""
           TITLE="sync: merge upstream ${TARGET_TAG}"
@@ -154,8 +174,41 @@ jobs:
             "" \
             "- **Status**: ${STATUS}" \
             "- **Touchpoints changed upstream**: ${OVERLAP}" \
+            "- **Upstream workflow changes (kept main's \`.github/workflows/\`)**: ${WORKFLOW_CHANGES}" \
             "- **Compare**: https://github.com/yetone/alma/compare/${CURRENT_TAG}...${TARGET_TAG}" \
             "- **Releases**: https://github.com/yetone/alma-releases/releases/tag/${TARGET_TAG}")"
+
+          set +e
+          PUSH_OUT="$(git push --force-with-lease origin "$BRANCH" 2>&1)"
+          PUSH_RC=$?
+          set -e
+          echo "$PUSH_OUT"
+
+          if [[ "$PUSH_RC" -ne 0 ]]; then
+            if grep -qE "refusing to allow .* workflow|without \`workflows\` permission" <<< "$PUSH_OUT"; then
+              echo "::warning::GitHub rejected pushing ${BRANCH} because upstream history modified .github/workflows/* and no SYNC_PAT with workflow scope is configured. Opening a tracking issue instead."
+              ISSUE_TITLE="sync: merge upstream ${TARGET_TAG} (manual push needed)"
+              ISSUE_BODY="$(printf '%s\n' \
+                "$BODY" \
+                "" \
+                "> **Why no PR was opened**: GitHub rejects pushing a merge commit via \`GITHUB_TOKEN\` when upstream commit history touches \`.github/workflows/*\` (even though this workflow preserves \`main\`'s \`.github/workflows/\`)." \
+                "> Configure a \`SYNC_PAT\` secret (with \`workflow\` scope) for automatic PR pushes, or run the local merge:" \
+                "" \
+                '```bash' \
+                "git fetch upstream tag ${TARGET_TAG}" \
+                "git merge --no-commit --no-ff ${TARGET_TAG}" \
+                "git checkout main -- .github/workflows" \
+                '```')"
+              EXISTING_ISSUE="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"${ISSUE_TITLE}\" in:title" --json number --jq '.[0].number // empty')"
+              if [[ -n "$EXISTING_ISSUE" ]]; then
+                gh issue edit "$EXISTING_ISSUE" --repo "$GITHUB_REPOSITORY" --body "$ISSUE_BODY"
+              else
+                gh issue create --repo "$GITHUB_REPOSITORY" --title "$ISSUE_TITLE" --body "$ISSUE_BODY"
+              fi
+              exit 0
+            fi
+            exit "$PUSH_RC"
+          fi
 
           if gh pr view "$BRANCH" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh pr edit "$BRANCH" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$BODY"
