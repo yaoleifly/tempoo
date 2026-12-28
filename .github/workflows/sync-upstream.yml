@@ -78,19 +78,33 @@ jobs:
           BRANCH="sync/upstream-${TARGET_TAG}"
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
 
-          git fetch upstream "refs/tags/${TARGET_TAG}:refs/tags/${TARGET_TAG}"
-          git fetch upstream "refs/tags/${CURRENT_TAG}:refs/tags/${CURRENT_TAG}" || true
+          # Fetch upstream tag into an isolated namespace (--no-tags) so Tempoo's own
+          # release tags (e.g. v0.4.3162) never collide with upstream tags.
+          TARGET_REF="refs/upstream-tags/${TARGET_TAG}"
+          git fetch --no-tags upstream "+refs/tags/${TARGET_TAG}:${TARGET_REF}"
+          TARGET_SHA="$(git rev-parse "${TARGET_REF}^{commit}")"
+
+          BASE_REF="${COMMIT:-}"
+          if [[ -z "$BASE_REF" ]] || ! git rev-parse --verify "${BASE_REF}^{commit}" >/dev/null 2>&1; then
+            CURRENT_REF="refs/upstream-tags/${CURRENT_TAG}"
+            git fetch --no-tags upstream "+refs/tags/${CURRENT_TAG}:${CURRENT_REF}" || true
+            BASE_REF="$(git rev-parse "${CURRENT_REF}^{commit}" 2>/dev/null || echo "")"
+          fi
+
           git config user.name "tempoo-sync-bot"
           git config user.email "tempoo-sync-bot@users.noreply.github.com"
 
           git checkout -B "$BRANCH" main
 
-          WORKFLOW_CHANGES="$(git diff --name-status "${CURRENT_TAG}..${TARGET_TAG}" -- .github/workflows/ 2>/dev/null \
-            | awk '{print $1 " " $2}' | paste -sd ',' - | sed 's/,/, /g' || true)"
+          WORKFLOW_CHANGES=""
+          if [[ -n "$BASE_REF" ]]; then
+            WORKFLOW_CHANGES="$(git diff --name-status "${BASE_REF}..${TARGET_SHA}" -- .github/workflows/ 2>/dev/null \
+              | awk '{print $1 " " $2}' | paste -sd ',' - | sed 's/,/, /g' || true)"
+          fi
           echo "workflow_changes=${WORKFLOW_CHANGES:-none}" >> "$GITHUB_OUTPUT"
 
           set +e
-          git merge --no-commit --no-ff "$TARGET_TAG"
+          git merge --no-commit --no-ff "$TARGET_SHA"
           MERGE_RC=$?
           set -e
 
@@ -101,7 +115,6 @@ jobs:
 
           CONFLICTS="$(git diff --name-only --diff-filter=U | paste -sd ',' - | sed 's/,/, /g')"
           if [[ -z "$CONFLICTS" ]]; then
-            TARGET_SHA="$(git rev-parse "${TARGET_TAG}^{commit}")"
             printf 'TAG=%s\nCOMMIT=%s\nSOURCE_REPO=%s\nRELEASES_REPO=%s\n' \
               "$TARGET_TAG" "$TARGET_SHA" "$SOURCE_REPO" "$RELEASES_REPO" > .upstream-ref
             git add .upstream-ref
@@ -118,9 +131,9 @@ jobs:
           # Record upstream commits that touched our declared touchpoint files
           DECLARED="$(awk -F'`' '/^\| `[^`]+` \|/ { print $2 }' UPSTREAM_TOUCHPOINTS.md)"
           OVERLAP=""
-          if [[ -n "$DECLARED" ]]; then
+          if [[ -n "$DECLARED" && -n "$BASE_REF" ]]; then
             # shellcheck disable=SC2086
-            OVERLAP="$(git diff --name-only "${CURRENT_TAG}..${TARGET_TAG}" -- $DECLARED 2>/dev/null | paste -sd ',' - | sed 's/,/, /g' || true)"
+            OVERLAP="$(git diff --name-only "${BASE_REF}..${TARGET_SHA}" -- $DECLARED 2>/dev/null | paste -sd ',' - | sed 's/,/, /g' || true)"
           fi
           echo "overlap=${OVERLAP:-none}" >> "$GITHUB_OUTPUT"
 
@@ -129,6 +142,7 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: desktop-native/go.mod
+          cache-dependency-path: desktop-native/go.sum
 
       - name: Run touchpoint check & Go tests
         if: steps.meta.outputs.up_to_date == 'false' && steps.merge.outputs.conflict == 'false'
@@ -212,6 +226,9 @@ jobs:
 
           if gh pr view "$BRANCH" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh pr edit "$BRANCH" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$BODY"
+            if [[ -z "$DRAFT_FLAG" ]]; then
+              gh pr ready "$BRANCH" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || true
+            fi
           else
             # shellcheck disable=SC2086
             gh pr create $DRAFT_FLAG --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" --title "$TITLE" --body "$BODY"
