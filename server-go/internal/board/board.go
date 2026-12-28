@@ -65,6 +65,9 @@ type Board struct {
 	Pause       string
 	Follow      bool
 	ArchiveDone *bool
+	// WorkspaceFolder is the folder Workspace had when it was picked: it
+	// tells which workspace is meant (place.go).
+	WorkspaceFolder string
 	// ProjectDir is the project folder whose .alma/boards.json keeps the
 	// board too (project.go); "" = only boards.json.
 	ProjectDir string
@@ -123,6 +126,7 @@ type Card struct {
 	Column          string
 	Order           int
 	Workspace       string
+	WorkspaceFolder string // as Board's
 	Cwd             string
 	Agent           string
 	Model           string
@@ -474,8 +478,9 @@ func CardPrompt(c *Card, b *Board, cards []*Card, column string, run Run) string
 		fmt.Sprintf("You are the chat of card %s %s on the board %s (%s); when this chat started, the card stood in %s.", c.ID, q(c.Title), q(b.Name), b.ID, ColumnPlace(column)),
 		"The card moves while you work — Alma moves it to Review when this chat stops, and the user moves cards too — so when asked where it is now, run `alma board card` first and answer from that.",
 	}
-	workspace := pick(run.Workspace, c.Workspace, b.Workspace)
-	cwd := pick(run.Cwd, c.Cwd, b.Cwd)
+	at := placeOf(c, b, nil)
+	workspace := pick(run.Workspace, at.workspace)
+	cwd := pick(run.Cwd, at.cwd)
 	agent := pick(run.Agent, c.Agent, b.Agent)
 	model := pick(run.Model, CardModel(c, b))
 	var where []string

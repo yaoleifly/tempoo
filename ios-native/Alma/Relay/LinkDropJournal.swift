@@ -137,6 +137,8 @@ enum AppPresence {
     private struct State {
         var count = 0
         var inBackground = false
+        var leftAt = Date.distantPast
+        var away: Duration = .zero
         var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
         var observing = false
     }
@@ -146,6 +148,8 @@ enum AppPresence {
 
     static var backgroundings: Int { lock.withLock { state.count } }
     static var inBackground: Bool { lock.withLock { state.inBackground } }
+    /// How long the app was away the last time it came back.
+    static var lastAway: Duration { lock.withLock { state.away } }
 
     static func capture() -> Stamp {
         lock.withLock { Stamp(backgroundings: state.count, inBackground: state.inBackground) }
@@ -162,11 +166,13 @@ enum AppPresence {
             guard !state.inBackground else { return }
             state.inBackground = true
             state.count += 1
+            state.leftAt = Date()
         }
     }
 
     static func becameActive() {
         let waiters: [CheckedContinuation<Void, Never>] = lock.withLock {
+            if state.inBackground { state.away = .seconds(max(0, Date().timeIntervalSince(state.leftAt))) }
             state.inBackground = false
             let list = Array(state.waiters.values)
             state.waiters.removeAll()

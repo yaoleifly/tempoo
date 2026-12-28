@@ -267,7 +267,7 @@
     "AskUserQuestion": {
       "name": "AskUserQuestion",
       "digest": "cdeee0c951ec6cf2",
-      "units": 2377,
+      "units": 2365,
       "cjk": 0
     },
     "PresentationCreate": {
@@ -303,7 +303,7 @@
     "PresentationInspectTemplate": {
       "name": "PresentationInspectTemplate",
       "digest": "64045e8815ef2ad3",
-      "units": 1087,
+      "units": 1075,
       "cjk": 0
     },
     "PresentationExtractMaterial": {

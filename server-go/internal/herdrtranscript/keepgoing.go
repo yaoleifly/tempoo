@@ -429,20 +429,151 @@ func sameStr(a *string, b string) bool { return a != nil && *a == b }
 var reScheduled = lazyre.New(`Scheduled (recurring job|one-shot task) ([^\s\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}(]+)`)
 
 // foldClaudeLine folds one Claude Code transcript line that claudeWants
-// into the state.
+// into the state. Of the lines it is handed, few tell anything: most only
+// say a mark's word somewhere in a tool's output, or are other calls'
+// results while one is waited for. So a line is walked over first, and only
+// one with a goal, a carry or a call of ours in it is parsed (postmortem/610).
 func foldClaudeLine(s *claudeState, raw []byte) {
-	line, ok := parseJSON(raw)
-	if !ok {
-		return
-	}
-	typ := get(line, "type")
-	if typ == "user" && get(line, "isMeta") != true {
-		text := trim(contentText(get(get(line, "message"), "content")))
+	typ, meta, message, stamp, told := "", false, -1, -1, false
+	ok := eachMember(raw, 0, func(key []byte, at int) bool {
+		switch string(key) {
+		case "type":
+			typ = plainString(raw, at)
+		case "isMeta":
+			meta = bytes.HasPrefix(raw[at:], []byte("true"))
+		case "message":
+			message = at
+		case "timestamp":
+			stamp = at
+		case "attachment":
+			eachMember(raw, at, func(key []byte, at int) bool {
+				if string(key) != "type" {
+					return true
+				}
+				t := plainString(raw, at)
+				told = t == "goal_status" || t == "session_cron_carry"
+				return false
+			})
+		}
+		return true
+	})
+	if ok {
 		// The person's own words, not a command's echo or a reminder.
-		if text != "" && !strings.HasPrefix(text, "<") {
-			s.promptAt = lineTime(line, s.now)
+		if typ == "user" && !meta && message >= 0 && ownWords(raw, message) {
+			s.promptAt = stampTime(raw, stamp, s.now)
+		}
+		if !(told && typ == "attachment") && (message < 0 || !ourCalls(s, raw, message)) {
+			return
 		}
 	}
+	if line, ok := parseJSON(raw); ok {
+		foldClaudeParsed(s, line, get(line, "type"))
+	}
+}
+
+// stampTime is lineTime of a line whose timestamp is at i, -1 for none.
+func stampTime(b []byte, i int, now func() float64) float64 {
+	if i >= 0 {
+		if t, ok := parseISODate(plainString(b, i)); ok {
+			return t
+		}
+	}
+	return now()
+}
+
+// ownWords reports whether the text of the message at i, trimmed, is there
+// and starts with anything but a "<".
+func ownWords(b []byte, i int) bool {
+	said := false
+	eachMember(b, i, func(key []byte, at int) bool {
+		if string(key) != "content" {
+			return true
+		}
+		if b[at] == '"' {
+			_, said = firstLetter(b, at)
+			return false
+		}
+		eachItem(b, at, func(i int) bool {
+			begun := false
+			eachMember(b, i, func(key []byte, at int) bool {
+				if string(key) != "text" {
+					return true
+				}
+				if b[at] == '"' {
+					begun, said = firstLetter(b, at)
+				}
+				return false
+			})
+			return !begun // the first part with words in it tells
+		})
+		return false
+	})
+	return said
+}
+
+// firstLetter reports whether the string at i has anything but white space
+// in it, and whether that starts with something else than a "<".
+func firstLetter(b []byte, i int) (begun, own bool) {
+	for k := i + 1; k < len(b); k++ {
+		switch c := b[k]; {
+		case c == ' ':
+		case c == '"':
+			return false, false
+		case c == '\\' && k+1 < len(b) && (b[k+1] == 'n' || b[k+1] == 't' || b[k+1] == 'r'):
+			k++
+		case c == '\\' || c >= 0x80:
+			// An escape, or perhaps one of the wide spaces.
+			end := skipString(b, i+1)
+			if end < 0 {
+				return false, false
+			}
+			v, _ := parseJSON(b[i:end])
+			text, _ := v.(string)
+			text = trimStart(text)
+			return text != "", text != "" && text[0] != '<'
+		default:
+			return true, c != '<'
+		}
+	}
+	return false, false
+}
+
+// ourCalls reports whether the message at i holds a call foldClaudeParsed
+// takes in, or the result of one that is waited for.
+func ourCalls(s *claudeState, b []byte, i int) bool {
+	ours := false
+	eachMember(b, i, func(key []byte, at int) bool {
+		if string(key) != "content" {
+			return true
+		}
+		eachItem(b, at, func(i int) bool {
+			typ, name, result := "", "", ""
+			eachMember(b, i, func(key []byte, at int) bool {
+				switch string(key) {
+				case "type":
+					typ = plainString(b, at)
+				case "name":
+					name = plainString(b, at)
+				case "tool_use_id":
+					result = plainString(b, at)
+				}
+				return typ == "" || typ == "tool_use" && name == "" || typ == "tool_result" && result == ""
+			})
+			switch typ {
+			case "tool_use":
+				ours = name == "ScheduleWakeup" || name == "CronCreate" || name == "CronDelete"
+			case "tool_result":
+				_, ours = s.pending[result]
+			}
+			return !ours
+		})
+		return false
+	})
+	return ours
+}
+
+// foldClaudeParsed folds a line's goal, carry or calls into the state.
+func foldClaudeParsed(s *claudeState, line, typ any) {
 	a := get(line, "attachment")
 	if typ == "attachment" && is(a, "type", "goal_status") {
 		at := lineTime(line, s.now)

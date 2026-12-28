@@ -104,9 +104,6 @@ type hdcReplyLinkKey struct {
 }
 
 var (
-	hdcFileMu     sync.Mutex
-	hdcFileExist  = map[string]bool{}
-	hdcFileMissed = map[string]time.Time{}
 	hdcLinkedMu   sync.Mutex
 	hdcLinked     = map[hdcReplyLinkKey]hdcLinkedText{}
 	hdcLinkedPrev = map[hdcReplyLinkKey]hdcLinkedText{}
@@ -119,27 +116,8 @@ func hdcResetLinkedCache() {
 	hdcLinkedMu.Unlock()
 }
 
-// hdcIsFile reports whether path is a file here. A file found stays found;
-// one missing is asked again after a few seconds, as the agent may be
-// about to write it.
-var hdcIsFile = func(path string) bool {
-	hdcFileMu.Lock()
-	defer hdcFileMu.Unlock()
-	if hdcFileExist[path] {
-		return true
-	}
-	if at, ok := hdcFileMissed[path]; ok && time.Since(at) < 5*time.Second {
-		return false
-	}
-	fi, err := os.Stat(path)
-	if err == nil && !fi.IsDir() {
-		hdcFileExist[path] = true
-		delete(hdcFileMissed, path)
-		return true
-	}
-	hdcFileMissed[path] = time.Now()
-	return false
-}
+// hdcIsFile reports whether path is a file here (slow_paths.go).
+var hdcIsFile = func(path string) bool { return pathIs(path, pathFile) }
 
 // hdcReplyLinked is hdcLinkFilePaths for a reply as it is shown. The
 // result is kept; one where a path named no file is made again after a
@@ -181,7 +159,8 @@ func hdcReplyLinkedIn(text string, dirs []string, home string) string {
 		}
 	}
 	hdcLinkedMu.Unlock()
-	if ok && (!e.missed || time.Since(e.at) < 5*time.Second) {
+	finds := pathLateFinds.Load()
+	if ok && (!e.missed || e.finds == finds && time.Since(e.at) < 5*time.Second) {
 		return e.out
 	}
 	out, missed := hdcLinkFilePathsIn(text, dirs, home)
@@ -190,7 +169,7 @@ func hdcReplyLinkedIn(text string, dirs []string, home string) string {
 		hdcLinkedPrev = hdcLinked
 		hdcLinked = make(map[hdcReplyLinkKey]hdcLinkedText, 64)
 	}
-	hdcLinked[key] = hdcLinkedText{out, missed, time.Now()}
+	hdcLinked[key] = hdcLinkedText{out, missed, time.Now(), finds}
 	hdcLinkedMu.Unlock()
 	return out
 }
@@ -199,6 +178,7 @@ type hdcLinkedText struct {
 	out    string
 	missed bool
 	at     time.Time
+	finds  uint64 // pathLateFinds when it was made
 }
 
 // hdcLinkFilePaths makes the paths in code in an agent's reply links,
@@ -485,6 +465,7 @@ func (a *App) hdcOpenFileLink(link string, mods ui.Modifiers) bool {
 	if sel == nil || sel.Remote {
 		return false
 	}
+	defer pathsPatient()() // slow_paths.go
 	dirs := a.hdcLinkDirs(sel)
 	abs, line, col, tried := hdcFileLinkPathIn(link, dirs, hdcHome())
 	if abs == "" {

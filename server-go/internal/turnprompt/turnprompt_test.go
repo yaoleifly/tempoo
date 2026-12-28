@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -22,11 +23,12 @@ import (
 )
 
 type golden struct {
-	Name               string `json:"name"`
-	SystemPromptLength int    `json:"systemPromptLength"`
-	SystemPromptSha256 string `json:"systemPromptSha256"`
-	DynamicContext     string `json:"dynamicContext"`
-	FileMemoryContext  string `json:"fileMemoryContext"`
+	Name               string   `json:"name"`
+	SystemPromptLength int      `json:"systemPromptLength"`
+	SystemPromptSha256 string   `json:"systemPromptSha256"`
+	DynamicContext     string   `json:"dynamicContext"`
+	FileMemoryContext  string   `json:"fileMemoryContext"`
+	Once               []string `json:"once"`
 }
 
 // TestGolden: electron/turn-prompt.golden.test.ts writes golden.jsonl from
@@ -61,8 +63,8 @@ func TestGolden(t *testing.T) {
 		}
 		p := Assemble(&cases[i].Facts)
 		sum := sha256.Sum256([]byte(p.SystemPrompt))
-		got := golden{g.Name, len(utf16.Encode([]rune(p.SystemPrompt))), hex.EncodeToString(sum[:]), p.DynamicContext, p.FileMemoryContext}
-		if got != g {
+		got := golden{g.Name, len(utf16.Encode([]rune(p.SystemPrompt))), hex.EncodeToString(sum[:]), p.DynamicContext, p.FileMemoryContext, append([]string{}, p.Once...)}
+		if !reflect.DeepEqual(got, g) {
 			t.Errorf("%s:\n got %+v\nwant %+v", g.Name, got, g)
 		}
 		i++
@@ -70,6 +72,31 @@ func TestGolden(t *testing.T) {
 	if i != len(cases) {
 		t.Fatalf("golden has %d of %d cases", i, len(cases))
 	}
+}
+
+// Prompts for independent threads share a byte-identical prefix across
+// workspaces and dates, so provider prompt caches can reuse it.
+func TestStablePrefixAcrossWorkspaces(t *testing.T) {
+	facts := func(ws string, date int) *Facts {
+		return &Facts{ThreadID: "t", WorkspacePath: ws, Platform: "darwin",
+			Clock: Clock{Year: 2026, Month: 11, Date: date, Day: 4, Hours: 10, Time: "10:00:00", TimezoneOffset: -480}}
+	}
+	a := Assemble(facts("/w/one", 17)).SystemPrompt
+	b := Assemble(facts("/w/two", 24)).SystemPrompt
+	const marker = "\n\nSYSTEM INFO - You are running on "
+	ia, ib := strings.Index(a, marker), strings.Index(b, marker)
+	if ia <= 0 || ia != ib || a[:ia] != b[:ib] {
+		t.Fatalf("prefix differs at %d/%d (markers %d/%d)", firstDiff(a, b), ia, ia, ib)
+	}
+}
+
+func firstDiff(a, b string) int {
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if a[i] != b[i] {
+			return i
+		}
+	}
+	return min(len(a), len(b))
 }
 
 func TestPieces(t *testing.T) {
@@ -437,5 +464,25 @@ func TestBridgeFindsTheThreadsBot(t *testing.T) {
 	serve(`{"threadId":"dm","nowMs":1,"soulPath":"/x/SOUL.md","botIdentityPrompt":"You are X."}`)
 	if asked != "" || got.SoulPath != "/x/SOUL.md" {
 		t.Fatalf("named bot asked again: %q %+v", asked, got)
+	}
+}
+
+// A Bot in a plain chat hears its name and soul, not the commands and files
+// of its own memory: it has no tools (X: @SatoshiSilk).
+func TestPlainChatBot(t *testing.T) {
+	f := &Facts{ThreadID: "t", WorkspacePath: "/w", Platform: "darwin", PlainChat: true,
+		Clock:             Clock{Year: 2026, Month: 11, Date: 17, Day: 4, Hours: 10, Time: "10:00:00", TimezoneOffset: -480},
+		BotIdentityPrompt: "ACTIVE BOT IDENTITY — You are Nova (@nova, botId=b1).\n- YOUR OWN MEMORY lives in /b/1/"}
+	f.Persona.SoulContext = "\n\nSOUL (update this file at /b/1/SOUL.md):\nCalm and short.\n\nPERSONALITY EVOLUTION — You are a living being"
+	got := Assemble(f).SystemPrompt
+	for _, want := range []string{"You are Nova (@nova", "Calm and short.", "TOOLS OFF"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the prompt misses %q", want)
+		}
+	}
+	for _, no := range []string{"YOUR OWN MEMORY", "SOUL.md", "PERSONALITY EVOLUTION"} {
+		if strings.Contains(got, no) {
+			t.Errorf("the prompt has %q", no)
+		}
 	}
 }

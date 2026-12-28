@@ -11,7 +11,8 @@ package app
 //   - Expand brings the main window forward on that thread and opens the
 //     dock's Browser once the thread's workspace is bound
 //     (iab:reveal-browser).
-//   - pipStack.attachToMainWindow: the panel moves with the main window.
+//   - pipStack.attachToMainWindow: the panel moves and resizes with the
+//     main window (c4PipMainMoved: anchored to its bottom-right corner).
 
 import (
 	"strings"
@@ -206,13 +207,14 @@ func (a *App) c4PipFrame() {
 	}
 	ps.anchored = true
 	main := a.win
-	go func() {
-		b := main.Bounds()
-		ps.mu.Lock()
-		ps.last, ps.haveLast = b, true
-		ps.mu.Unlock()
-	}()
-	main.OnMove(func() { go a.c4PipMainMoved(main) })
+	// The anchor is the main window's bottom-right corner (c4PipMainMoved),
+	// read and kept on the UI thread where the listeners run, so moves and
+	// resizes reach the panel in the order they happened.
+	ps.mu.Lock()
+	ps.last, ps.haveLast = main.Bounds(), true
+	ps.mu.Unlock()
+	main.OnMove(func() { a.c4PipMainMoved(main) })
+	main.OnResize(func() { a.c4PipMainMoved(main) })
 	main.OnFocus(func() { go a.c4PipMainFocused(main) })
 }
 
@@ -231,7 +233,18 @@ func (a *App) c4PipMainFocused(main *mygo.Window) {
 	bpPipSyncMacAttach(pw, main, false)
 }
 
-// c4PipMainMoved shifts the panel by the main window's move.
+// c4PipMainMoved keeps the panel with the main window when the window moves
+// or resizes: the panel rides the window's bottom-right corner, where it
+// opens (bzPipBounds, just above the composer). A move shifts it by the
+// move; a resize by how far the right/bottom edges went — dragging the
+// right or bottom edge carries the panel along, dragging the left or top
+// edge leaves it in place, and maximizing or snapping puts it back at the
+// corner above the composer.
+//
+// The listeners call it on the UI thread, in order, and it reads Bounds
+// there: reading them in a goroutine per event (as it did) let two quick
+// moves be applied out of order, each shifting the panel by a delta taken
+// against the wrong previous bounds and leaving it off by the difference.
 func (a *App) c4PipMainMoved(main *mygo.Window) {
 	if main.IsDestroyed() || !main.IsVisible() || main.IsMinimized() {
 		return
@@ -242,9 +255,12 @@ func (a *App) c4PipMainMoved(main *mygo.Window) {
 	defer ps.mu.Unlock()
 	last, had := ps.last, ps.haveLast
 	ps.last, ps.haveLast = nb, true
-	dx, dy := nb.X-last.X, nb.Y-last.Y
+	if !had {
+		return
+	}
+	dx, dy := c4PipAnchorDelta(last, nb)
 	pw := ps.pipWin.Load()
-	if !had || (dx == 0 && dy == 0) || pw == nil || pw.IsDestroyed() {
+	if (dx == 0 && dy == 0) || pw == nil || pw.IsDestroyed() {
 		return
 	}
 	// When attached as an AppKit child window on macOS, AppKit moves pw
@@ -253,6 +269,14 @@ func (a *App) c4PipMainMoved(main *mygo.Window) {
 		return
 	}
 	c4PipShift(pw, dx, dy)
+}
+
+// c4PipAnchorDelta is how far the panel moves when the main window's bounds
+// go from last to next: the delta of the window's bottom-right corner, the
+// corner the panel is anchored to. A move changes it by the move, a resize
+// by how far the dragged edges went.
+func c4PipAnchorDelta(last, next mygo.Rectangle) (dx, dy int) {
+	return (next.X + next.Width) - (last.X + last.Width), (next.Y + next.Height) - (last.Y + last.Height)
 }
 
 // c4PipShiftedBounds shifts pb by dx, dy and clamps it inside wa (when

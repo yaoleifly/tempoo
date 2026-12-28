@@ -5,6 +5,7 @@ package text
 import (
 	"errors"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall/js"
@@ -53,8 +54,10 @@ type canvasEngine struct {
 	words map[wordKey][]float32
 	// names are the families the app registered fonts under.
 	names []string
-	seg   segmenter.Segmenter
-	para  bidi.Paragraph
+	// urls are the fonts registered by URL that nothing has used yet.
+	urls []urlFont
+	seg  segmenter.Segmenter
+	para bidi.Paragraph
 	// image is the canvas's pixels read back, reused.
 	image []byte
 	w, h  int
@@ -140,6 +143,9 @@ func (e *canvasEngine) font(style Style) *Font {
 	css := fc.at(size)
 	if f, ok := e.fonts[css]; ok {
 		return f
+	}
+	if len(e.urls) > 0 {
+		e.loadFonts(style, fc.family)
 	}
 	e.setFont(css)
 	m := e.ctx.Call("measureText", "Hg")
@@ -285,7 +291,7 @@ func (e *canvasEngine) shape(text []rune, style Style, spans []Span, width float
 	}
 
 	// Where lines may break, and the clusters between.
-	e.seg.Init(text)
+	e.seg.Init(keepHangulWords(text, style.Lang))
 	var breaks []int
 	for it := e.seg.LineIterator(); it.Next(); {
 		l := it.Line()
@@ -566,7 +572,9 @@ var shadeGray = [...]uint8{0, 137, 188, 225, 255, 0}
 // glyph draws a glyph's text in the gray of its shade and reads its
 // coverage back: gray, or color for color fonts (emoji).
 func (e *canvasEngine) glyph(f *Font, id uint32, scale, dx float32, shade Shade, _ bool) bitmap {
-	if int(id) >= len(e.texts) || id == 0 {
+	// Glyphs of fonts since let go of draw nothing rather than stop the
+	// page (forgetFonts). alma patch
+	if int(id) >= len(e.texts) || id == 0 || int(f.native) >= len(e.css) {
 		return bitmap{}
 	}
 	text := e.texts[id]
@@ -767,3 +775,71 @@ func (e *canvasEngine) register(data []byte, family string) error {
 }
 
 var errNoFamily = errors.New("mygo: browsers need the family of a font to add")
+
+// urlFont is a font the browser is to fetch once text wants it.
+type urlFont struct {
+	url, family string
+	weight      int
+	loaded      func()
+}
+
+// RegisterFontURL adds a font file of the page that the browser fetches the
+// first time text uses family at about its weight; until it is here such
+// text draws with the next of its families, and loaded, called when it is,
+// has the windows draw again. The faces of a family each have their weight:
+// of several without, browsers take the last for all text.
+func (s *System) RegisterFontURL(url, family string, weight int, loaded func()) error {
+	if family == "" {
+		return errNoFamily
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, ok := s.engine().(*canvasEngine)
+	if !ok {
+		return nil
+	}
+	e.urls = append(e.urls, urlFont{url, family, weight, func() {
+		s.mu.Lock()
+		s.forgetFonts(e)
+		s.mu.Unlock()
+		if loaded != nil {
+			loaded()
+		}
+	}})
+	if !slices.Contains(e.names, family) {
+		e.names = append(e.names, family)
+	}
+	s.families, s.listed = nil, false
+	s.familiesGen++
+	s.gen++
+	clear(s.fonts)
+	return nil
+}
+
+// loadFonts starts the fetch of the fonts registered by URL that text of
+// style, whose CSS families are family, draws with.
+func (e *canvasEngine) loadFonts(style Style, family string) {
+	e.urls = slices.DeleteFunc(e.urls, func(f urlFont) bool {
+		if (f.weight >= 600) != (style.weight() >= 600) || !strings.Contains(family, strconv.Quote(f.family)) {
+			return false
+		}
+		face := js.Global().Get("FontFace").New(f.family, "url("+strconv.Quote(f.url)+")",
+			map[string]any{"weight": strconv.Itoa(f.weight)})
+		var done, failed js.Func
+		done = js.FuncOf(func(js.Value, []js.Value) any {
+			done.Release()
+			failed.Release()
+			js.Global().Get("document").Get("fonts").Call("add", face)
+			go f.loaded()
+			return nil
+		})
+		// It stays out until the page is loaded again.
+		failed = js.FuncOf(func(js.Value, []js.Value) any {
+			done.Release()
+			failed.Release()
+			return nil
+		})
+		face.Call("load").Call("then", done, failed)
+		return true
+	})
+}

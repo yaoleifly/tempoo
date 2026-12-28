@@ -310,22 +310,21 @@ internal fun memoryPreview(text: String): String? {
 internal fun noteDateLabel(
     date: String,
     today: LocalDate = LocalDate.now(),
-    chinese: Boolean = L10n.chinese,
+    lang: String = L10n.lang,
     locale: Locale = Locale.getDefault(),
+    chineseLocale: Locale = L10n.chineseLocale,
 ): String {
     val d = runCatching { LocalDate.parse(date) }.getOrNull() ?: return date
     return when (d) {
         today -> L10n.tr("Today")
         today.minusDays(1) -> L10n.tr("Yesterday")
         else -> {
-            val zh = chinese
-            val pattern = when {
-                zh && d.year == today.year -> "M月d日 EEE"
-                zh -> "yyyy年M月d日"
-                d.year == today.year -> "EEE, MMM d"
-                else -> "MMM d, yyyy"
-            }
-            DateTimeFormatter.ofPattern(pattern, if (zh) Locale.SIMPLIFIED_CHINESE else locale).format(d)
+            val thisYear = d.year == today.year
+            when (lang) {
+                "zh" -> DateTimeFormatter.ofPattern(if (thisYear) "M月d日 EEE" else "yyyy年M月d日", chineseLocale)
+                "ko" -> DateTimeFormatter.ofPattern(if (thisYear) "M월 d일 (EEE)" else "yyyy년 M월 d일", Locale.KOREA)
+                else -> DateTimeFormatter.ofPattern(if (thisYear) "EEE, MMM d" else "MMM d, yyyy", locale)
+            }.format(d)
         }
     }
 }

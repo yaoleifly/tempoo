@@ -180,6 +180,11 @@ export function savedAttachmentNote(filename: string | undefined, mediaType: str
     return `[Attachment ${label} (${mediaType || 'unknown type'}, ${formatSize(bytes)}) was uploaded by the user and saved to: ${filePath}\nRead or process it from that path with your tools; when you hand this work to another agent (alma herdr new/send, alma personal dispatch), put this path in the task.]`;
 }
 
+/** A file the assistant sent, noted in its own message: a model turn takes pictures only. */
+export function sentFileNote(filename: string | undefined, mediaType: string, bytes: number, filePath: string | undefined): string {
+    return `[File sent to the user: ${filename ? `"${filename}"` : 'file'} (${mediaType}, ${formatSize(bytes)}).${filePath ? ` A copy is at: ${filePath}` : ''}]`;
+}
+
 /** True for a URL this Alma server itself serves (a stored attachment), which no provider can reach. */
 export function isSameServerUrl(url: string, port: number): boolean {
     try {

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -94,9 +95,10 @@ type provState struct {
 	list       []api.ProvConfig
 	active        string
 	activeInit    bool
-	othersOpen    bool   // Tempoo: collapsible drawer for inactive non-Monk built-ins
-	othersAutoFor string // Tempoo: active id that already triggered auto-expand
-	search        string // provider search
+	othersOpen    bool     // Tempoo: collapsible drawer for inactive non-Monk built-ins
+	othersAutoFor string   // Tempoo: active id that already triggered auto-expand
+	search        string   // provider search
+	found         []string // ids found on this computer (frQsProbe)
 	lastActive string
 
 	modelSearch string
@@ -199,8 +201,10 @@ type provDef struct {
 const (
 	magpieGatewayBaseURL = "http://127.0.0.1:3425/v1"
 	magpieGatewayAPIKey  = "magpie-alma"
-	magpieDownloadURL    = "https://usemagpie.ai"
+	magpieDownloadURL    = "https://usemagpie.ai/?utm_source=alma&utm_medium=app&utm_campaign=providers&utm_content=get_magpie"
 )
+
+var provOpenExternal = openExternal
 
 // provPredefined is PREDEFINED_PROVIDERS, in order.
 var provPredefined = []provDef{
@@ -389,10 +393,11 @@ type provSideItem struct {
 	ptype string
 	def   *provDef
 	inst  *api.ProvConfig
+	here  bool // found on this computer and not set up yet
 }
 
 // sidebar is sidebarProviders: filtered by name, enabled first, then
-// built-in, plugin, custom, custom ACP; built-ins in their order, the
+// those found on this computer, then built-in, plugin, custom, custom ACP; built-ins in their order, the
 // rest by name.
 func (st *provState) sidebar() []provSideItem {
 	q := strings.ToLower(strings.TrimSpace(st.search))
@@ -401,22 +406,24 @@ func (st *provState) sidebar() []provSideItem {
 	for i := range provPredefined {
 		d := &provPredefined[i]
 		if match(d.name) {
-			items = append(items, provSideItem{"predefined", d.id, d.name, d.typ, d, st.forPredef(d)})
+			inst := st.forPredef(d)
+			items = append(items, provSideItem{kind: "predefined", id: d.id, label: d.name, ptype: d.typ, def: d, inst: inst,
+				here: inst == nil && slices.Contains(st.found, d.id)})
 		}
 	}
 	for _, p := range st.customList() {
 		if match(p.Name) {
-			items = append(items, provSideItem{"custom", p.ID, p.Name, "custom", nil, p})
+			items = append(items, provSideItem{kind: "custom", id: p.ID, label: p.Name, ptype: "custom", inst: p})
 		}
 	}
 	for _, p := range st.customACPList() {
 		if match(p.Name) {
-			items = append(items, provSideItem{"customACP", p.ID, p.Name, "acp", nil, p})
+			items = append(items, provSideItem{kind: "customACP", id: p.ID, label: p.Name, ptype: "acp", inst: p})
 		}
 	}
 	for _, p := range st.pluginList() {
 		if match(p.Name) {
-			items = append(items, provSideItem{"plugin", p.ID, p.Name, "plugin", nil, p})
+			items = append(items, provSideItem{kind: "plugin", id: p.ID, label: p.Name, ptype: "plugin", inst: p})
 		}
 	}
 	typeOrder := map[string]int{"predefined": 0, "plugin": 1, "custom": 2, "customACP": 3}
@@ -425,6 +432,9 @@ func (st *provState) sidebar() []provSideItem {
 		ae, be := a.inst != nil && a.inst.Enabled, b.inst != nil && b.inst.Enabled
 		if ae != be {
 			return ae
+		}
+		if a.here != b.here {
+			return a.here
 		}
 		if a.kind != b.kind {
 			return typeOrder[a.kind] < typeOrder[b.kind]
@@ -555,6 +565,7 @@ func (a *App) provPatch(st *provState, id string, patch map[string]any, local fu
 // provModelsChanged refreshes the app's model list after a provider or
 // model change (the renderer's providers socket does this).
 func (a *App) provModelsChanged() {
+	a.cv.provDirty = true
 	if a.client != nil {
 		go a.loadModels(a.client)
 	}
@@ -567,6 +578,11 @@ func (a *App) settingsProviders(c *ui.Context, p *theme.Palette) {
 	if !st.asked {
 		st.asked = true
 		a.provLoad(st)
+		a.frQsLook()
+	}
+	st.found = nil
+	if st.loaded {
+		st.found = a.cv.qs.found
 	}
 	items := st.sidebar()
 	// Tempoo: show Monk immediately before providers load; once loaded, pick
@@ -725,6 +741,10 @@ func (a *App) provTrigger(c *ui.Context, p *theme.Palette, st *provState, it pro
 				provListBadge(c, p, "ACP")
 			}
 		})
+		if it.here {
+			a.provUseHere(c, p, st, it.def)
+			return
+		}
 		dot := ui.Hex("#d1d5dc") // bg-gray-300
 		if p.Dark {
 			dot = ui.Hex("#4a5565") // dark:bg-gray-600
@@ -735,6 +755,30 @@ func (a *App) provTrigger(c *ui.Context, p *theme.Palette, st *provState, it pro
 		ui.Box(c).Size(8.125, 8.125).Radius(4.0625).Shrink(0).Background(dot)
 	})
 	return b.Clicked()
+}
+
+// provUseHere is the first run's one-click "Use" on the row of a provider
+// this computer already has (Claude Code, Codex, Magpie, Ollama). That card
+// is gone once any provider is set up, so one passed over there had to be
+// found in the list, added, and its models fetched by hand
+// (X: @Tom75921632).
+func (a *App) provUseHere(c *ui.Context, p *theme.Palette, st *provState, d *provDef) {
+	qs := &a.cv.qs
+	if qs.busy == d.id {
+		ui.Spinner(c).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+		return
+	}
+	use := mgBtn(c.Key("use"), p, btnOpt{V: btnOutline, Sm: true, Label: i18n.T("main.quickSetup.use", "Use"), Disabled: qs.busy != ""})
+	use.Height(22).Padding(0, sgStep8).Shrink(0)
+	if use.Clicked() && qs.busy == "" {
+		st.active = d.id
+		a.frQsConnectThen(d, "", func(failed string) {
+			if failed != "" {
+				a.showError(failed)
+			}
+			a.provLoad(st)
+		})
+	}
 }
 
 // provListBadge is Badge variant="secondary" text-[10px] uppercase

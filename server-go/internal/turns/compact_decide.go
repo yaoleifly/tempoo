@@ -256,6 +256,11 @@ func DecideTurnStartCompaction(in *jsonx.Object) (*CompactDecision, error) {
 				if err != nil {
 					return nil, err
 				}
+				// An agent says how full its context is; its output count is
+				// the whole turn's and is not in it.
+				if held, _ := usage.Val("contextTokens").(float64); held > 0 {
+					in, out, cache = held, 0, 0
+				}
 				usageIn, usageOut, usageCache, haveUsage = in, out, cache, true
 				usageUIID = msg.uiID
 			}

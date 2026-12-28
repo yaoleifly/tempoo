@@ -479,7 +479,7 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 					return false
 				}
 				if a.cmp.modelCoyote.shouldHold(now, px, py, ptrOK) {
-					c.After(subCoyoteGrace)
+					a.cmp.modelCoyote.again(c)
 					return false
 				}
 				a.cmpCloseSub()

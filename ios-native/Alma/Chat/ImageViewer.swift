@@ -20,6 +20,9 @@ final class Lightbox {
         var startAnnotating = false
         /// The images a swipe pages through, `url` among them.
         var urls: [String] = []
+        /// The picture as sent, when whoever opens it has it: a file of a
+        /// workspace, whose path alone doesn't lead to it.
+        var data: Data?
     }
     var item: Item?
     /// An annotated image on its way to the message being written.
@@ -31,10 +34,10 @@ final class Lightbox {
     /// The conversation's images in reading order, asked for when one opens.
     @ObservationIgnored var gallery: @MainActor () -> [String] = { [] }
 
-    func show(_ image: UIImage, url: String, annotating: Bool = false) {
+    func show(_ image: UIImage, url: String, annotating: Bool = false, data: Data? = nil) {
         Haptics.selection()
         let urls = gallery()
-        item = Item(image: image, url: url, startAnnotating: annotating, urls: urls.contains(url) ? urls : [url])
+        item = Item(image: image, url: url, startAnnotating: annotating, urls: urls.contains(url) ? urls : [url], data: data)
     }
 }
 
@@ -56,7 +59,7 @@ struct ImageLightboxView: View {
     @State private var index = 0
     @State private var pictures: PagePictures
     @State private var motion = PageMotion()
-    @State private var bytes = PageBytes()
+    @State private var bytes: PageBytes
     /// The page, in points and in pixels.
     @State private var pageWidth: CGFloat = 0
     @State private var box: CGSize = .zero
@@ -74,6 +77,7 @@ struct ImageLightboxView: View {
         let urls = item.urls.isEmpty ? [item.url] : item.urls
         _index = State(initialValue: urls.firstIndex(of: item.url) ?? 0)
         _pictures = State(initialValue: PagePictures(item.url, item.image))
+        _bytes = State(initialValue: PageBytes(item.data, for: item.url))
     }
 
     /// Backdrop and image fade as the pull-down progresses.
@@ -124,6 +128,7 @@ struct ImageLightboxView: View {
             await sharpen(urls[index], for: annotating ? .marks : zoomed ? .zoom : .page)
         }
         .onChange(of: index) { _, _ in bytes.keep(near) }
+        .task(id: index) { await play(urls[index]) }
         .task(id: index) {
             // Once the pages have come to rest: letting go of a picture
             // builds pages again, and a turn has no frame to spare for it.
@@ -164,7 +169,7 @@ struct ImageLightboxView: View {
     private func page(_ i: Int) -> some View {
         PictureReader(pictures: pictures, url: urls[i]) { image in
             if let image, i == index {
-                ZoomableImage(image: image, zoomed: $zoomed, dragOffset: $dragOffset,
+                ZoomableImage(image: image, moving: pictures.moving(urls[i]), zoomed: $zoomed, dragOffset: $dragOffset,
                               onPageDrag: urls.count > 1 ? { pageDrag($0) } : nil, onPageEnd: { pageEnd($0, $1, $2) }) {
                     dismiss()
                 }
@@ -177,6 +182,13 @@ struct ImageLightboxView: View {
                 ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+    }
+
+    /// Plays the open picture if it is one that moves.
+    private func play(_ url: String) async {
+        guard pictures.moving(url) == nil, let data = await bytes.of(url, api: api) else { return }
+        let moves = await Task.detached(priority: .userInitiated) { MovingPicture.moves(data) }.value
+        if moves, !Task.isCancelled { pictures.playing = .init(url: url, data: data) }
     }
 
     /// The chat hands over the image at its drawn size: the page shows
@@ -380,8 +392,15 @@ private final class PagePictures {
         let exact: Bool
     }
 
+    /// The open picture as sent, when it is one that moves.
+    struct Playing {
+        let url: String
+        let data: Data
+    }
+
     private var images: [String: UIImage]
     var sharp: Sharp?
+    var playing: Playing?
     /// The page size, in pixels, `images` were made for.
     @ObservationIgnored var made: [String: CGSize] = [:]
 
@@ -393,6 +412,8 @@ private final class PagePictures {
         if let sharp, sharp.url == url { return sharp.image }
         return images[url]
     }
+
+    func moving(_ url: String) -> Data? { playing?.url == url ? playing?.data : nil }
 
     func set(_ image: UIImage, for url: String) { images[url] = image }
 
@@ -464,6 +485,10 @@ private struct PageSlide: ViewModifier {
 @MainActor final class PageBytes {
     private var fetches: [String: Task<Data?, Never>] = [:]
 
+    init(_ data: Data? = nil, for url: String = "") {
+        if let data { fetches[url] = Task { data } }
+    }
+
     func of(_ url: String, api: AlmaAPI?) async -> Data? {
         if let under = fetches[url], let data = await under.value { return data }
         let fetch = Task { try? await api?.imageData(url: url) }
@@ -523,6 +548,8 @@ struct SharedPicture: Transferable, Sendable {
 
 private struct ZoomableImage: View {
     let image: UIImage
+    /// The picture as sent, when it moves.
+    var moving: Data?
     @Binding var zoomed: Bool
     @Binding var dragOffset: CGSize
     /// A sideways swipe at rest pages instead of pulling: its translation
@@ -547,9 +574,7 @@ private struct ZoomableImage: View {
     var body: some View {
         GeometryReader { geo in
             let fitted = fittedSize(in: geo.size)
-            Image(uiImage: image)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
+            PlayingImage(image: image, moving: moving)
                 .frame(width: fitted.width, height: fitted.height)
                 .scaleEffect(scale, anchor: anchor)
                 .offset(pan)

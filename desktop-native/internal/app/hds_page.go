@@ -12,8 +12,9 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// hdsEmpty is Empty: an icon, a title and a detail, centred by margins.
-func hdsEmpty(c *ui.Context, p *theme.Palette, icon *ui.SVG, spin bool, title, detail string) {
+// hdsEmpty is Empty: an icon, a title and a detail, centred by margins,
+// with an optional action below.
+func hdsEmpty(c *ui.Context, p *theme.Palette, icon *ui.SVG, spin bool, title, detail string, extra ...func()) {
 	ui.Scroll(c.Key("hds-empty")).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		_, wh := c.Size()
 		ui.Column(c.Key("hds-empty-in")).FillWidth().MinHeight(wh-48).Padding(0, 19.5).Justify(ui.Center).Children(func() {
@@ -27,6 +28,9 @@ func hdsEmpty(c *ui.Context, p *theme.Palette, icon *ui.SVG, spin bool, title, d
 				ui.Text(c, title).FontSize(14).FontWeight(500).LineHeight(1.4).TextColor(p.Foreground).TextAlign(ui.Center)
 				if detail != "" {
 					ui.Text(c, detail).MaxWidth(360).FontSize(12.5).LineHeight(1.4).TextColor(p.MutedForeground).TextAlign(ui.Center)
+				}
+				if len(extra) > 0 && extra[0] != nil {
+					extra[0]()
 				}
 			})
 		})
@@ -43,6 +47,9 @@ func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	rv := a.hdsFollowRoute()
+	if a.artHdMode() {
+		a.artHdSwitch() // the chat is laid out beside its own dock from its first frame
+	}
 	route, routeHost, paneID, archiveID, screen := rv.route, rv.routeHost, rv.paneID, rv.archiveID, rv.screen
 	hosts, hostKnown, sel, pane := rv.hosts, rv.hostKnown, rv.sel, rv.pane
 	a.hdsDirectToast(sel)
@@ -133,7 +140,18 @@ func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	a.hdcLeave()
-	hdsEmpty(c, p, hdsEPanelLeft, false, i18n.T("herdr.page.noAgents", "No agents yet"), i18n.T("herdr.page.noAgentsDetail", "Start one with the new-tab button at the top of the sidebar."))
+	if len(sel.State.Snapshot.Workspaces) == 0 {
+		hdsEmpty(c, p, hdsEPanelLeft, false,
+			i18n.T("herdr.empty.noWorkspaces", "No workspaces yet"),
+			i18n.T("herdr.empty.noWorkspacesDetail", "Create a workspace for a folder first, then start an agent in it."),
+			func() {
+				if g4Btn(c, p, g4B{v: g4Outline, sm: true, label: i18n.T("herdr.newWorkspace.menu", "New workspace…")}).Margin(6.5, 0, 0, 0).Clicked() {
+					a.hdsOpenNewWorkspace(sel)
+				}
+			})
+		return
+	}
+	hdsEmpty(c, p, hdsEPanelLeft, false, i18n.T("herdr.page.noAgents", "No agents yet"), i18n.T("herdr.page.noAgentsDetail", "Start one in a workspace with the new-tab button at the top of the sidebar."))
 }
 
 // hdsDirectToast is "On your local Wi-Fi" when the link to a computer
@@ -179,6 +197,7 @@ func (a *App) hdsFollowRoute() hdsRouteView {
 		return hdsRouteView{}
 	}
 	route := a.cvRoute()
+	s.shownRoute = route
 	routeHost, paneID, screen := hdsRouteOf(route)
 	archiveID := ""
 	if h, aid, ok := herdr.ArchivePreviewRoute(route); ok {

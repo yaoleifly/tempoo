@@ -40,6 +40,11 @@ sys.stdout = sys.stderr
 # A longer reference only slows every sentence down; CosyVoice clips are 5-15 s.
 MAX_REF_SECONDS = 30
 
+# What MLX may keep of the memory it is done with, for its next step. Its own
+# limit is most of the machine's memory, and every sentence has other sizes, so
+# what it keeps hardly fits the next one: 27 GB after nine sentences.
+CACHE_BYTES = 256 << 20
+
 # CosyVoice3 reads the prompt transcript after a system line (official format).
 COSYVOICE3_PROMPT_PREFIX = "You are a helpful assistant.<|endofprompt|>"
 
@@ -66,7 +71,10 @@ def stub_converters():
 
 
 def load(args):
+    import mlx.core as mx
     import numpy as np
+
+    mx.set_cache_limit(CACHE_BYTES)
 
     if args.engine in ("cosyvoice2", "cosyvoice3"):
         stub_converters()
@@ -109,7 +117,8 @@ def load(args):
     # One short warm-up so the first real sentence doesn't pay for kernel
     # compilation and lazy sub-model downloads.
     synth("你好。")
-    return synth, sample_rate
+    mx.clear_cache()
+    return synth, sample_rate, mx.clear_cache
 
 
 def main():
@@ -122,7 +131,7 @@ def main():
     args = parser.parse_args()
 
     try:
-        synth, sample_rate = load(args)
+        synth, sample_rate, let_go = load(args)
     except BaseException as e:  # noqa: BLE001 - report every load failure to the parent
         send({"event": "fatal", "error": f"{type(e).__name__}: {e}"})
         sys.exit(1)
@@ -142,6 +151,8 @@ def main():
             send({"id": rid, "ok": True, "sampleRate": sample_rate, "pcm": base64.b64encode(samples.tobytes()).decode("ascii")})
         except Exception as e:  # noqa: BLE001
             send({"id": rid, "ok": False, "error": f"{type(e).__name__}: {e}"})
+        # The next sentence may be minutes away: nothing kept meanwhile.
+        let_go()
 
 
 if __name__ == "__main__":

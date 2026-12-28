@@ -28,6 +28,7 @@ type menusSys struct {
 	tray         *mygo.Tray
 	trayOff      bool // general.hideTrayIcon
 	trayStyle    string
+	trayDark     bool // the icon is the one for a dark bar
 	recOn        bool // the activity recorder is running
 	recStore     bool // the activity store answers (the digest item's enabled)
 	trayMenu     string

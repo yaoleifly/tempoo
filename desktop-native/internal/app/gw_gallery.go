@@ -437,6 +437,9 @@ func (a *App) gwGalleryScroll(c *ui.Context, p *theme.Palette, inset float32, ra
 	if vb.H <= 0 {
 		bottom = 4000
 	}
+	// The cards are drawn from the list and layout this frame began with; what
+	// a card asks to change is done once all of them are drawn.
+	remove, relayout := "", false
 	sc.Children(func() {
 		ui.Column(c).Padding(13+wxGalTopGap(), 13, 13, 13).FillWidth().Children(func() {
 			ui.Box(c).Width(width).Height(g.layH).Children(func() {
@@ -445,7 +448,11 @@ func (a *App) gwGalleryScroll(c *ui.Context, p *theme.Palette, inset float32, ra
 					if cell.y+cell.h+13 < top || cell.y+13 > bottom {
 						continue
 					}
-					a.gwCard(c.Key(g.images[i].ID), p, i, cell)
+					rm, stale := a.gwCard(c.Key(g.images[i].ID), p, i, cell)
+					if rm {
+						remove = g.images[i].ID
+					}
+					relayout = relayout || stale
 				}
 			})
 			if g.loadingMore {
@@ -458,12 +465,23 @@ func (a *App) gwGalleryScroll(c *ui.Context, p *theme.Palette, inset float32, ra
 			}
 		})
 	})
+	if relayout {
+		g.layout = nil
+	}
+	if remove != "" {
+		a.gwGalleryRemove(remove)
+	}
+	if relayout || remove != "" {
+		c.Invalidate()
+	}
 }
 
 // gwCard is GalleryCard: rounded-lg bg-muted/30, hover:ring-2
 // ring-primary/50, a from-black/60 gradient and the thread's title on
-// hover, all over 200ms; a pulsing square while the picture loads.
-func (a *App) gwCard(c *ui.Context, p *theme.Palette, i int, cell gwCell) {
+// hover, all over 200ms; a pulsing square while the picture loads. It runs
+// while the grid walks g.layout, so it only reports: removed, its Remove was
+// pressed; stale, its picture's shape is not the one laid out.
+func (a *App) gwCard(c *ui.Context, p *theme.Palette, i int, cell gwCell) (removed, stale bool) {
 	g := &a.gw().gal
 	img := &g.images[i]
 	u := a.gwImageURL(img)
@@ -474,7 +492,7 @@ func (a *App) gwCard(c *ui.Context, p *theme.Palette, i int, cell gwCell) {
 			// The picture told its shape: keep it, and lay out again.
 			a.gw().aspects[img.ID] = pic.h / pic.w
 			if want := cell.w * pic.h / pic.w; want-cell.h > 0.5 || cell.h-want > 0.5 {
-				g.layout = nil
+				stale = true
 			}
 		}
 	}
@@ -485,7 +503,6 @@ func (a *App) gwCard(c *ui.Context, p *theme.Palette, i int, cell gwCell) {
 	if ring > 0.001 {
 		card.Shadow(0, 0, 0, 2, p.Primary.Alpha(0.5*ring))
 	}
-	removed := false
 	card.Children(func() {
 		switch {
 		case pic != nil && pic.src != nil:
@@ -506,14 +523,11 @@ func (a *App) gwCard(c *ui.Context, p *theme.Palette, i int, cell gwCell) {
 			removed = gwCardRemove(c, ring)
 		}
 	})
-	if removed {
-		a.gwGalleryRemove(img.ID)
-		return
-	}
-	if card.Clicked() {
+	if !removed && card.Clicked() {
 		a.gwOpenLightboxFull(g.images, i, g.total, g.hasMore, false)
 		a.gw().lb.fromGallery = true
 	}
+	return removed, stale
 }
 
 // gwCardRemove is the hovered card's Remove from Gallery: a small trash

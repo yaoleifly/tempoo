@@ -62,12 +62,7 @@ export function isUNCPath(p: string): boolean {
     if (!p || p.length < 3) return false;
     const lower = p.toLowerCase();
     if (lower.startsWith('\\\\?\\unc\\') || lower.startsWith('//?/unc/')) return true;
-    if (
-        lower.startsWith('\\\\wsl.localhost\\') ||
-        lower.startsWith('//wsl.localhost/') ||
-        lower.startsWith('\\\\wsl$\\') ||
-        lower.startsWith('//wsl$/')
-    ) {
+    if (lower.startsWith('\\\\wsl.localhost\\') || lower.startsWith('//wsl.localhost/') || lower.startsWith('\\\\wsl$\\') || lower.startsWith('//wsl$/')) {
         return true;
     }
     if (p.startsWith('\\\\') && p[2] !== '?' && p[2] !== '.' && p[2] !== '\\') {
@@ -506,13 +501,7 @@ export function buildFileTreeShared(workspacePath: string, options: BuildFileTre
     return startSharedBuild(key, workspacePath, generation, unc, options);
 }
 
-function startSharedBuild(
-    key: string,
-    workspacePath: string,
-    generation: number,
-    unc: boolean,
-    options: BuildFileTreeOptions
-): Promise<FileTreeNode[]> {
+function startSharedBuild(key: string, workspacePath: string, generation: number, unc: boolean, options: BuildFileTreeOptions): Promise<FileTreeNode[]> {
     const running = sharedTreeBuilds.get(key);
     const start = async () => {
         const startedAt = Date.now();
@@ -551,7 +540,14 @@ export async function buildFileTree(workspacePath: string, relativePath: string 
     if (relativePath === '') {
         const hostId = resolveHostIdForPath(workspacePath);
         if (hostId) {
-            return getRemoteDaemon(hostId).call<FileTreeNode[]>('tree', { path: workspacePath, showHidden: showHiddenFiles });
+            return getRemoteDaemon(hostId).call<FileTreeNode[]>('tree', {
+                path: workspacePath,
+                showHidden: showHiddenFiles,
+                maxEntries,
+                maxDepth: options.maxDepth,
+                timeBudgetMs: options.timeBudgetMs,
+                skipFileStat: options.skipFileStat,
+            });
         }
     }
 

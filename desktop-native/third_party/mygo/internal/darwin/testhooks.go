@@ -608,6 +608,9 @@ func TestMaterial(handle uintptr) (class string, style int, radius float64, acti
 	if layer := send(w.view, "layer"); layer != 0 {
 		radius = msgFloat(layer, sel("cornerRadius"))
 	}
+	if w.systemRound { // alma patch: AppKit cuts the window (roundBySystem)
+		radius = msgFloat(w.win, sel("_cornerRadius"))
+	}
 	if respondsTo(w.win, "_hasActiveAppearance") {
 		active = sendBool(w.win, "_hasActiveAppearance")
 	}

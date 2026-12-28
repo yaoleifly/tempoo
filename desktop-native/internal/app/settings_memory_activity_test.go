@@ -80,11 +80,34 @@ func TestMemoryActivityApart(t *testing.T) {
 	if !chip {
 		t.Fatalf("the memory isn't marked: %v", tt.Texts())
 	}
+	// A memory's row has the card's own colour behind it, in both schemes: it
+	// used to be a fixed blue-grey.
+	plain := func(scheme string) {
+		t.Helper()
+		head, ok := tt.Find("Memory List")
+		row, ok2 := tt.Find("likes tea")
+		if !ok || !ok2 {
+			t.Fatalf("%s: no memory list: %v", scheme, tt.Texts())
+		}
+		im := tt.Image()
+		card, in := im.At(int(head.X-4), int(head.Y+head.H/2)), im.At(int(row.X-4), int(row.Y+row.H/2))
+		if card != in {
+			t.Errorf("%s: a memory's row is %v on a card of %v", scheme, in, card)
+		}
+	}
+	// Past the page's fade, so a picture shows the colours it settles on.
+	tt.Advance(time.Second)
+	tt.Frame()
 	rfSave(t, tt, "memory-activity-all")
+	plain("light")
 	tt.SetDark(true)
 	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
 	rfSave(t, tt, "memory-activity-all-dark")
+	plain("dark")
 	tt.SetDark(false)
+	tt.Frame()
 
 	click("Other")
 	wait(func() bool { return asked("GET /api/memories?limit=20&offset=0&from=chat ") })

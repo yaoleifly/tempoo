@@ -361,26 +361,38 @@ struct FocusedFieldHold: UIViewRepresentable {
     }
 }
 
-/// The words of hold-to-talk, in Chinese when the phone is (the app has no
-/// string catalog yet; these follow WeChat's wording).
+/// The words of hold-to-talk, in Chinese or Korean when the phone is (the app
+/// has no string catalog yet; the Chinese follows WeChat's wording).
 enum HoldToTalkWords {
     /// Read once: the composer's placeholder asks for it in every body, and
     /// `Locale.preferredLanguages` reads the preferences each time (PM-391).
     /// Changing the language restarts the app, so it can't go stale.
-    static let zh: Bool = Locale.preferredLanguages.first?.hasPrefix("zh") == true
-    static var placeholder: String { zh ? "按住 说话" : "Hold to talk" }
-    static var release: String { zh ? "松开 发送" : "Release to send" }
-    static var releaseToCancel: String { zh ? "松开 取消" : "Release to cancel" }
-    static var releaseToEdit: String { zh ? "松开 编辑" : "Release to edit" }
-    static var releaseToPolish: String { zh ? "松开 润色" : "Release to polish" }
-    static var cancel: String { zh ? "取消" : "Cancel" }
-    static var edit: String { zh ? "编辑" : "Edit" }
-    static var polish: String { zh ? "润色" : "Polish" }
-    static var polishing: String { zh ? "正在润色…" : "Polishing…" }
-    static var polishFailed: String { zh ? "没能润色，放入的是原话" : "Couldn't polish; these are your own words" }
-    static var starting: String { zh ? "正在准备…" : "Starting…" }
-    static var listening: String { zh ? "正在听…" : "Listening…" }
-    static var sending: String { zh ? "正在识别…" : "Finishing…" }
+    private static let tag = Locale.preferredLanguages.first ?? "en"
+    private static let lang = String(tag.prefix(2))
+    private static let traditional = isTraditional(tag)
+
+    /// `zh-Hant-*`, or a region that writes Traditional when no script is named.
+    static func isTraditional(_ tag: String) -> Bool {
+        let t = tag.lowercased().replacingOccurrences(of: "_", with: "-")
+        return ["zh-hant", "zh-tw", "zh-hk", "zh-mo"].contains { t.hasPrefix($0) }
+    }
+
+    static func pick(_ en: String, _ hans: String, _ hant: String, _ ko: String) -> String {
+        lang == "zh" ? (traditional ? hant : hans) : lang == "ko" ? ko : en
+    }
+    static var placeholder: String { pick("Hold to talk", "按住 说话", "按住 說話", "길게 눌러 말하기") }
+    static var release: String { pick("Release to send", "松开 发送", "放開 傳送", "손을 떼면 보내기") }
+    static var releaseToCancel: String { pick("Release to cancel", "松开 取消", "放開 取消", "손을 떼면 취소") }
+    static var releaseToEdit: String { pick("Release to edit", "松开 编辑", "放開 編輯", "손을 떼면 편집") }
+    static var releaseToPolish: String { pick("Release to polish", "松开 润色", "放開 潤飾", "손을 떼면 다듬기") }
+    static var cancel: String { pick("Cancel", "取消", "取消", "취소") }
+    static var edit: String { pick("Edit", "编辑", "編輯", "편집") }
+    static var polish: String { pick("Polish", "润色", "潤飾", "다듬기") }
+    static var polishing: String { pick("Polishing…", "正在润色…", "正在潤飾…", "다듬는 중…") }
+    static var polishFailed: String { pick("Couldn't polish; these are your own words", "没能润色，放入的是原话", "沒能潤飾，放入的是原話", "다듬지 못해 원래 말을 그대로 넣었어요") }
+    static var starting: String { pick("Starting…", "正在准备…", "正在準備…", "시작하는 중…") }
+    static var listening: String { pick("Listening…", "正在听…", "正在聆聽…", "듣는 중…") }
+    static var sending: String { pick("Finishing…", "正在识别…", "正在辨識…", "마무리하는 중…") }
 }
 
 /// In the field's place while the finger is down: the level and how long it

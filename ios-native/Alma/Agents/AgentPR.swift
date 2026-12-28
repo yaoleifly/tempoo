@@ -11,6 +11,8 @@ struct PRBadge: View {
     var body: some View {
         Text(verbatim: "#\(pr.number)")
             .font(.caption2.monospacedDigit().weight(.semibold))
+            .lineLimit(1)
+            .fixedSize()
             .foregroundStyle(tint)
             .padding(.horizontal, 5)
             .padding(.vertical, 1)

@@ -49,6 +49,67 @@ func TestLanHostsMatchesNode(t *testing.T) {
 	eq(tailnetHostsOf([]lanAdapter{ad("en0", "192.168.1.9")}))
 }
 
+// A phone on the same virtual network as the computer (EasyTier, ZeroTier,
+// WireGuard) gets its address there, apart from the LAN ones; a proxy's TUN
+// and VM bridges stay out (X: databottle). The cases of
+// electron/lan-direct-server.test.ts.
+func TestMeshHostsMatchesNode(t *testing.T) {
+	eq := func(got []string, want ...string) {
+		t.Helper()
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Fatalf("got %q want %q", got, want)
+		}
+	}
+	net4 := func(name string, bits int, addrs ...string) lanAdapter {
+		a := ad(name, addrs...)
+		for range addrs {
+			a.Bits = append(a.Bits, bits)
+		}
+		return a
+	}
+	far := func(ifs ...lanAdapter) []string { return farHostsOf(ifs, lanHostsOf("pc", ifs)) }
+	wlan := net4("WLAN", 24, "192.168.0.108")
+
+	// EasyTier on Windows, macOS and Linux.
+	eq(far(wlan, net4("et_1", 24, "10.126.126.3")), "10.126.126.3")
+	eq(lanHostsOf("pc", []lanAdapter{wlan, net4("et_1", 24, "10.126.126.3")}), "pc.local", "192.168.0.108")
+	eq(far(net4("en0", 24, "192.168.1.9"), net4("utun6", 24, "10.126.126.3")), "10.126.126.3")
+	eq(far(net4("eth0", 24, "192.168.1.9"), net4("tun0", 16, "10.144.0.2")), "10.144.0.2")
+	// Others, whose names say whose they are: any prefix.
+	eq(far(wlan, net4("ZeroTier One [8056c2e21c000001]", 16, "10.147.17.5")), "10.147.17.5")
+	eq(far(wlan, net4("ztabcdefgh", 24, "10.147.17.5"), net4("feth4823", 24, "10.147.18.5")), "10.147.17.5", "10.147.18.5")
+	eq(far(wlan, net4("nebula1", 32, "10.42.0.7")), "10.42.0.7")
+	eq(far(wlan, net4("wg0", 24, "10.8.0.2")), "10.8.0.2")
+	// Tailscale first, and nothing twice.
+	eq(far(wlan, net4("utun6", 24, "10.126.126.3"), net4("utun4", 32, "100.101.7.3")), "100.101.7.3", "10.126.126.3")
+
+	// A proxy's TUN, a VPN to the internet, VMs and containers.
+	eq(far(wlan, net4("tun0", 30, "172.19.0.1"), net4("utun5", 28, "172.18.0.1"), net4("utun7", 32, "10.2.0.2"),
+		net4("Mihomo", 16, "198.18.0.1"), net4("clash", 16, "172.20.0.1"), net4("docker0", 16, "172.17.0.1"),
+		net4("vEthernet (WSL)", 20, "172.20.32.1"), net4("bridge100", 24, "192.168.64.1")))
+	eq(far(wlan, ad("tun0", "10.144.0.2"))) // no prefix known
+	eq(far(lanAdapter{Name: "utun6", Internal: true, IPv4: []string{"10.0.0.1"}, Bits: []int{24}}))
+
+	// The only network there is: it is among the LAN addresses already.
+	alone := []lanAdapter{net4("et_1", 24, "10.126.126.3")}
+	eq(lanHostsOf("pc", alone), "pc.local", "10.126.126.3")
+	eq(far(alone...))
+}
+
+// lanAdapters gives every IPv4 address its prefix length.
+func TestLanAdaptersPrefix(t *testing.T) {
+	for _, a := range lanAdapters() {
+		if len(a.Bits) != len(a.IPv4) {
+			t.Fatalf("%+v", a)
+		}
+		for i, addr := range a.IPv4 {
+			if addr == "127.0.0.1" && a.Bits[i] != 8 {
+				t.Fatalf("loopback is a /%d", a.Bits[i])
+			}
+		}
+	}
+}
+
 // network.tailnetAddress: a tailnet run in user space by a proxy app has no
 // adapter to find, so its address is typed (Discord: Wakkana).
 func TestManualTailnetHosts(t *testing.T) {

@@ -2,8 +2,19 @@ import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-const { herdrPinsForGo, herdrGroupsForGo } = vi.hoisted(() => ({ herdrPinsForGo: vi.fn(() => true), herdrGroupsForGo: vi.fn(() => true) }));
-vi.mock('./herdr', () => ({ herdrPinsForGo, herdrGroupsForGo, herdrMutesForGo: vi.fn(), herdrPaneCwdForGo: vi.fn(), herdrPhoneRpcForGo: vi.fn() }));
+const { herdrPinsForGo, herdrGroupsForGo, herdrLaterForGo } = vi.hoisted(() => ({
+    herdrPinsForGo: vi.fn(() => true),
+    herdrGroupsForGo: vi.fn(() => true),
+    herdrLaterForGo: vi.fn(() => true),
+}));
+vi.mock('./herdr', () => ({
+    herdrPinsForGo,
+    herdrGroupsForGo,
+    herdrLaterForGo,
+    herdrMutesForGo: vi.fn(),
+    herdrPaneCwdForGo: vi.fn(),
+    herdrPhoneRpcForGo: vi.fn(),
+}));
 vi.mock('./hooks/hooksManager', () => ({ hooksManager: {} }));
 vi.mock('./bunPath', () => ({ resolveBunPath: vi.fn() }));
 
@@ -65,5 +76,25 @@ describe('herdr pins in go mode', () => {
         expect(herdrGroupsForGo).toHaveBeenCalledWith(payload);
         herdrGroupsForGo.mockReturnValueOnce(false);
         expect(await (await postGroups({ groups: {} })).json()).toEqual({ found: false });
+    });
+
+    const postLater = (body: unknown, secret = 's3cret') =>
+        fetch(`${base}/__alma_go/herdr/later`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-alma-go-secret': secret },
+            body: JSON.stringify(body),
+        });
+
+    it('forwards herdr later tabs to the herdr service and rejects malformed bodies', async () => {
+        expect((await postLater({ tabs: {} }, 'nope')).status).toBe(403);
+        expect((await postLater({})).status).toBe(400);
+        expect((await postLater({ tabs: ['bad'] })).status).toBe(400);
+        expect(herdrLaterForGo).not.toHaveBeenCalled();
+
+        const payload = { 'w1:t1': 1_900_000_000_000 };
+        expect(await (await postLater({ tabs: payload })).json()).toEqual({ found: true });
+        expect(herdrLaterForGo).toHaveBeenCalledWith(payload);
+        herdrLaterForGo.mockReturnValueOnce(false);
+        expect(await (await postLater({ tabs: {} })).json()).toEqual({ found: false });
     });
 });

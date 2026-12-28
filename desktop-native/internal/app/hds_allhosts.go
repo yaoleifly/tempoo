@@ -50,8 +50,9 @@ func (a *App) hdsShowHost(id string) {
 // hdsAllRows is one computer's chats for All computers, its pinned ones
 // apart; none while the computer can't show any yet.
 type hdsAllRows struct {
-	list, pinned []herdr.Conversation
-	activeTab    string
+	list, pinned, later, done []herdr.Conversation
+	laterMap                  map[string]int64
+	activeTab                 string
 }
 
 func (a *App) hdsAllList(c *ui.Context, p *theme.Palette, sel hdsSel) {
@@ -76,6 +77,8 @@ func (a *App) hdsAllList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			a.hdsAllHost(c, p, hs, r, now)
 		})
 	}
+	a.hdsAllLater(c, p, hss, rows, now)
+	a.hdsAllDone(c, p, hss, rows, now) // hds_done.go
 }
 
 // hdsAllRowsOf is hs's chats, pinned ones apart (hds_pinned.go).
@@ -88,21 +91,54 @@ func (a *App) hdsAllRowsOf(hs hdsSel, now int64) hdsAllRows {
 	act := hs.Activity.State()
 	list := a.hdsConversations(hs, &act, "")
 	_, list = hdsSplitSnoozed(list, now)
+	laterMap := a.hdsLaterTabs(hs.Host.ID)
+	laterRows, list := hdsSplitLater(laterMap, list, now)
+	doneRows, list := hdsSplitDone(st.DoneTabs, list)
 	activeTab := ""
 	if pane := st.Snapshot.FindPane(hdsActivePane(hs, a.cvRoute())); pane != nil {
 		activeTab = herdr.ConversationRowID(st.Snapshot, pane.ID)
 	}
 	if a.hds.unreadOnly {
-		var keep []herdr.Conversation
-		for _, cv := range list {
-			if cv.Unread || cv.RowID() == activeTab {
-				keep = append(keep, cv)
-			}
-		}
-		list = keep
+		laterRows = hdsUnreadOf(laterRows, activeTab)
+		doneRows = hdsUnreadOf(doneRows, activeTab)
+		list = hdsUnreadOf(list, activeTab)
 	}
 	pinned, list := hdsSplitPinned(a.hdsPinnedTabs(hs.Host.ID), list)
-	return hdsAllRows{list: list, pinned: pinned, activeTab: activeTab}
+	return hdsAllRows{list: list, pinned: pinned, later: laterRows, done: doneRows, laterMap: laterMap, activeTab: activeTab}
+}
+
+// hdsAllLater is the combined Later section at the bottom of All computers.
+func (a *App) hdsAllLater(c *ui.Context, p *theme.Palette, hss []hdsSel, rows []hdsAllRows, now int64) {
+	s := &a.hds
+	count := 0
+	for _, r := range rows {
+		count += len(hdsUnits(r.later))
+	}
+	if count == 0 {
+		return
+	}
+	ui.Column(c.Key("all-later")).Shrink(0).FillWidth().Padding(w3Num(10, 7), 0, 0, 0).Children(func() {
+		a.hdsFoldSection(c, p, "lt", i18n.T("herdr.sidebar.later", "Later"), count, false, &s.laterFolded, "alma.herdr.laterFolded", func() {
+			ui.Column(c.Key("lt-rows")).Shrink(0).Padding(2, 0, 0, 0).Children(func() {
+				for i, r := range rows {
+					if len(r.later) == 0 {
+						continue
+					}
+					hs, r := hss[i], r
+					units := hdsUnits(r.later)
+					prevLater := s.laterRowMap
+					w := s.accW
+					s.laterRowMap = r.laterMap
+					s.accW = hdsLaterAccWidth(c, units, r.laterMap, now)
+					ui.Column(c.Key("lt:"+hs.Host.ID)).Shrink(0).FillWidth().Children(func() {
+						a.hdsRenderBlocks(c, p, hs, "lt:"+hs.Host.ID, units, true, r.activeTab, now, true, false)
+					})
+					s.laterRowMap = prevLater
+					s.accW = w
+				}
+			})
+		})
+	})
 }
 
 // hdsAllPinned is the one Pinned section over every computer's pins.
@@ -201,8 +237,8 @@ func (a *App) hdsAllHost(c *ui.Context, p *theme.Palette, hs hdsSel, rows hdsAll
 
 	list, activeTab := rows.list, rows.activeTab
 	if len(list) == 0 {
-		if len(rows.pinned) > 0 {
-			return // all of them are up in Pinned
+		if len(rows.pinned) > 0 || len(rows.later) > 0 || len(rows.done) > 0 {
+			return // all of them are in Pinned, Later or Done
 		}
 		if s.unreadOnly {
 			note(i18n.T("herdr.sidebar.allRead", "All caught up"))

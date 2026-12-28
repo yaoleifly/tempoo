@@ -38,9 +38,27 @@ type SleepCalls struct {
 	Kill      func(pid float64, sig string)
 	Ps        func() string
 	SessionOf func(paneID string) string
+
+	// MachinePs is Ps run on one of hc's machines, a WSL distro ("" when it
+	// can't be asked; nil: none can).
+	MachinePs func(machine string) string
+
 	// WakeShell runs a resting terminal's shell again (corerest.go) before
 	// the agent is started in it; nil: none rests.
 	WakeShell func(paneID string) error
+
+	// PaneAccount is the further login a core pane was started on ({} for
+	// none); passed to agent.start on wake as a fallback if Accounts.Where
+	// does not find the session file, matching restart.go.
+	PaneAccount func(paneID string) AgentAccount
+
+	// Woken hears the permission mode a sleeping agent was started again
+	// with, before its sleeping entry, which held it, is put away (nil:
+	// nobody).
+	Woken func(paneID, mode string)
+
+	// Prompted hears of each message on its way to a pane (nil: nobody).
+	Prompted func(pane, text string)
 	// Notice leaves a line in a chat's terminal once its agent is asleep,
 	// so the shell it is left with reads as sleep, not a crash (Discord:
 	// ylorn); nil: none.
@@ -104,6 +122,9 @@ func (c *SleepCalls) randHex() string {
 // Call is call(): a call that types into a sleeping chat wakes its agent
 // first (WakeTarget); pane.get shows a sleeping pane as its agent's.
 func (c *SleepCalls) Call(method string, params any, timeout time.Duration) (any, error) {
+	if pane, text, ok := promptedText(method, params); ok && c.Prompted != nil {
+		c.Prompted(pane, text)
+	}
 	if target, ok := WakeTarget(method, params); ok && c.Asleep.Has(target) {
 		if err := c.WakePane(target); err != nil {
 			return nil, err
@@ -221,6 +242,11 @@ func (c *SleepCalls) wake(paneID string) error {
 		cwd, _ := e.Val("cwd").(string)
 		pm, _ := e.Val("permission_mode").(string)
 		launch := PaneLaunch{Agent: agent, Session: session, Flags: stringsIn(e.Val("args")), Cwd: cwd, PermissionMode: ParsePermissionMode(pm)}
+		if c.PaneAccount != nil {
+			if x := c.PaneAccount(paneID); x.Agent == agent {
+				launch.Account = x.ID
+			}
+		}
 		// Its shell first: the cd StartSession may type must reach a shell.
 		if c.WakeShell != nil {
 			if err := c.WakeShell(paneID); err != nil {
@@ -238,6 +264,13 @@ func (c *SleepCalls) wake(paneID string) error {
 			if c.readyIn(paneID) {
 				break
 			}
+		}
+		mode := launch.PermissionMode
+		if mode == "" && HasExplicitPermissionFlag(agent, launch.Flags) {
+			mode = ParsePermissionMode(PermissionModeFromArgs(agent, launch.Flags))
+		}
+		if c.Woken != nil && mode != "" {
+			c.Woken(paneID, mode)
 		}
 	}
 	c.Asleep.Wake(paneID, -1)
@@ -329,6 +362,7 @@ type PaneLaunch struct {
 	Flags          []string
 	Cwd            string // "" for none
 	PermissionMode string // "" for none
+	Account        string // "" for none
 }
 
 func stringsIn(v any) []string {
@@ -378,6 +412,9 @@ func StartSession(call func(method string, params any, timeout time.Duration) (a
 	start := obj("name", name, "kind", launch.Agent, "pane_id", paneID, "args", strs(resumeArgs(launch.Agent, launch.Flags, launch.Session)), "timeout_ms", float64(startTimeoutMS))
 	if launch.PermissionMode != "" {
 		start.Set("permission_mode", launch.PermissionMode)
+	}
+	if launch.Account != "" {
+		start.Set("account", launch.Account)
 	}
 	for attempt := 1; ; attempt++ {
 		_, err := call("agent.start", start, (startTimeoutMS+10_000)*time.Millisecond)

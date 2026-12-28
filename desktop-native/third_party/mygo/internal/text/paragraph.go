@@ -115,7 +115,7 @@ type hyphens struct {
 func (h *hyphens) opportunity(text []rune, i int) bool {
 	if h.opps == nil {
 		var seg segmenter.Segmenter
-		h.opps = lineBreaks(&seg, nil, text)
+		h.opps = lineBreaks(&seg, nil, text, h.style.Lang)
 	}
 	return i >= 0 && i < len(h.opps) && h.opps[i]
 }

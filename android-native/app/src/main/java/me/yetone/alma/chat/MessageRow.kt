@@ -83,6 +83,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -132,6 +133,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.core.content.res.ResourcesCompat
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -246,6 +248,21 @@ private fun MessageBody(message: ChatMessage, isLast: Boolean, generating: Boole
         return
     } else if (message.metadata.isCompactionIndicator) {
         if (!compactionInlined) CompactionRow(message)
+        return
+    }
+    // A lead's report or an operation's words: Alma's, not the user's (RelayNote.kt).
+    val note = remember(message) { RelayNote.of(message) }
+    if (note != null) {
+        val thread = LocalThread.current
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            RelayNoteRow(note)
+            thread?.segmentFold?.control(turnFold, foldDefaults())?.let {
+                TurnFoldButton(it, Modifier.align(Alignment.End))
+            }
+        }
     } else {
         when (message.role) {
             MessageRole.User -> UserRow(message, generating, turnFold, steerState)
@@ -278,7 +295,6 @@ private fun MessageBody(message: ChatMessage, isLast: Boolean, generating: Boole
  */
 @Composable
 private fun CompactionRow(message: ChatMessage) {
-    var showSummary by remember { mutableStateOf(false) }
     val meta = message.metadata
     val detail = run {
         val bits = mutableListOf<String>()
@@ -288,9 +304,15 @@ private fun CompactionRow(message: ChatMessage) {
         if (o != null && c != null && o > c) bits.add("${compactionTokens(o - c)} saved")
         bits.joinToString(" · ")
     }
+    CompactionMark(meta.compactionSummary, detail, Modifier.padding(horizontal = Theme.Spacing.gutter))
+}
 
+/** The seam itself, in Alma's own chats and in a coding agent's. [summary] is null when it wasn't handed over. */
+@Composable
+internal fun CompactionMark(summary: String?, detail: String = "", modifier: Modifier = Modifier) {
+    var showSummary by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter),
+        modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -300,8 +322,8 @@ private fun CompactionRow(message: ChatMessage) {
                 Modifier
                     .clip(CircleShape)
                     .background(Theme.Surface.code)
-                    .pressable(enabled = meta.compactionSummary != null, scale = 1f, dim = 0.5f) {
-                        if (meta.compactionSummary == null) return@pressable
+                    .pressable(enabled = summary != null, scale = 1f, dim = 0.5f) {
+                        if (summary == null) return@pressable
                         Haptics.selection()
                         showSummary = true
                     }
@@ -317,7 +339,7 @@ private fun CompactionRow(message: ChatMessage) {
         CompactionSeam(Modifier.weight(1f))
     }
     if (showSummary) {
-        CompactionSummarySheet(meta.compactionSummary ?: "", detail) { showSummary = false }
+        CompactionSummarySheet(summary ?: "", detail) { showSummary = false }
     }
 }
 
@@ -518,8 +540,8 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             message.metadata.replyTo?.let { ReplyQuote(it) }
-            files.filter { (it.mediaType ?: "").startsWith("image/") }.forEach { p ->
-                androidx.compose.runtime.key(p.id) { RemoteImage(p.url ?: "", maxHeight = 220.dp) }
+            messagePictures(files).forEach { p ->
+                androidx.compose.runtime.key(p.id) { RemoteImage(p.url, maxHeight = 220.dp, parts = p.parts) }
             }
             files.filter { !(it.mediaType ?: "").startsWith("image/") }.forEach { p ->
                 androidx.compose.runtime.key(p.id) { ChatFilePart(p) }
@@ -574,7 +596,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
                 VersionPager(message, locked = generating)
             }
             // The turn's fold-all button, under the message whose replies it folds.
-            thread?.segmentFold?.control(turnFold, defaultOpen = DevFlags.expandAll)?.let {
+            thread?.segmentFold?.control(turnFold, foldDefaults())?.let {
                 TurnFoldButton(it, Modifier.offset(x = 2.dp))
             }
         }
@@ -641,6 +663,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
         SelectTextSheet(
             parsed.plain,
             onQuote = if (thread != null && !message.isOptimistic) { s -> thread.beginReply(message, s) } else null,
+            onAskSide = if (thread != null && !message.isOptimistic) LocalSideChatDoor.current?.asks(message) else null,
         ) { selecting = false }
     }
     DeleteMessageConfirm(message, thread, deleting) { deleting = false }
@@ -1135,7 +1158,7 @@ fun TurnFold.turns(messages: List<ChatMessage>, generating: Boolean): Map<String
                 // A room bot's thinking stays folded while it streams too (ActivitySegment foldedWhileLive).
                 val live = generating && i == messages.lastIndex && !m.isPostedWhole && BotAuthorMeta.from(m.metadata.raw["botAuthor"]) == null
                 for (g in foldedActivity(groupedParts(m))) {
-                    if (g is Group.Activity) segs.add(TurnFold.Segment(key(m.id, g.id), g.ps.any { it.state == "approval-requested" }, g.ps.size, live))
+                    if (g is Group.Activity) segs.add(TurnFold.Segment(key(m.id, g.id), g.ps.any { it.state == "approval-requested" }, g.ps.size, live, g.ps.all { it.kind == PartKind.Reasoning }))
                 }
             }
             MessageRole.System -> {}
@@ -1387,6 +1410,7 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
         SelectTextSheet(
             menuText?.takeIf { it.isNotBlank() } ?: message.plainText,
             onQuote = if (quotable) { s -> thread?.beginReply(message, s) } else null,
+            onAskSide = if (quotable) LocalSideChatDoor.current?.asks(message) else null,
         ) { selecting = false }
     }
     DeleteMessageConfirm(message, thread, deleting) { deleting = false }
@@ -1458,22 +1482,23 @@ internal fun LongReplyRow(text: String, message: ChatMessage, last: Boolean, per
             MessagePreview(text, user = false)
         }
     }
-    if (selecting) SelectTextSheet(text, onQuote = null) { selecting = false }
+    if (selecting) SelectTextSheet(
+        text, onAskSide = if (personal || message.isOptimistic) null else LocalSideChatDoor.current?.asks(message),
+    ) { selecting = false }
 }
 
 /**
  * What she has sent so far. Her words once finished; what she shows or
- * asks (images, widgets, a question); a step only when it waits on the
- * user's OK. The last group of a streaming turn is still being written.
+ * asks (images, widgets, a question). Never a step: one that waits on the
+ * user's OK asks over the composer. The last group of a streaming turn is
+ * still being written.
  */
 private fun sent(groups: List<Group>, streaming: Boolean): List<Group> {
     val out = mutableListOf<Group>()
     groups.forEachIndexed { i, g ->
         val writing = streaming && i == groups.size - 1
         when (g) {
-            is Group.Reasoning -> {}
-            is Group.Tools -> if (g.ps.any { it.state == "approval-requested" }) out.add(g)
-            is Group.Activity -> if (g.ps.any { it.state == "approval-requested" }) out.add(g)
+            is Group.Reasoning, is Group.Tools, is Group.Activity -> {}
             is Group.Text, is Group.Completion, is Group.Widget -> if (!writing) out.add(g)
             is Group.Image, is Group.File, is Group.Question -> out.add(g)
         }
@@ -1691,7 +1716,7 @@ internal fun personalTailStep(messages: List<ChatMessage>, generating: Boolean):
  * she is in. The dots also while she writes: her words come once she has
  * finished them, and without the dots the chat stood empty until they did
  * (Discord: fan). None for what already shows as its own card (a question,
- * a widget, a step awaiting OK).
+ * a widget, a step awaiting OK, over the composer).
  */
 internal fun personalLiveStep(parts: List<Part>): Part? {
     val p = parts.lastOrNull {
@@ -1746,10 +1771,11 @@ private fun GroupView(
                 duration = if (stamped.isEmpty()) message.metadata.reasoningDuration else stamped.sum(),
             )
         }
-        // The card that asks for the OK sits under the step that waits on it.
+        // What a chat waits on is over its composer (ComposerApprovals.kt). A
+        // subagent's page has none: there the card sits under the step.
         is Group.Tools -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ToolGroupRow(group.ps.map { it.withThread(message.threadId) })
-            ApprovalCards(group.ps)
+            if (LocalThread.current == null) ApprovalCards(group.ps)
         }
         is Group.Activity -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ActivitySegment(
@@ -1760,7 +1786,7 @@ private fun GroupView(
                 fold = fold?.let { it to TurnFold.key(message.id, group.id) },
                 foldedWhileLive = BotAuthorMeta.from(message.metadata.raw["botAuthor"]) != null,
             )
-            ApprovalCards(group.ps)
+            if (LocalThread.current == null) ApprovalCards(group.ps)
         }
         is Group.Widget -> WidgetView(group.p, group.html)
         is Group.Completion -> androidx.compose.runtime.CompositionLocalProvider(LocalLiveTranslatable provides true) {
@@ -2096,23 +2122,27 @@ internal object PreviewHead {
 // MARK: - Select Text
 
 private const val QUOTE_ACTION_ID = 0x51A0
+private const val ASK_SIDE_ACTION_ID = 0x51A1
 
 /** The message as plain selectable text: drag the handles to copy any part,
  *  or quote it: [onQuote] replies to the message with just that passage
  *  (null where the message can't be replied to: still streaming, not saved).
  *  [onQuoteSelection] is the same with where the passage was picked, so a
- *  passage that shows more than once is quoted from that place. */
+ *  passage that shows more than once is quoted from that place.
+ *  [onAskSide] asks about the passage beside the chat (SideChatPage.kt). */
 @Composable
 fun SelectTextSheet(
     text: String,
     onQuote: ((String) -> Unit)? = null,
     onQuoteSelection: ((QuotedSelection) -> Unit)? = null,
+    onAskSide: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     var selection by remember { mutableStateOf(QuotedSelection()) }
     val wants = onQuoteSelection ?: onQuote?.let { q -> { s: QuotedSelection -> q(s.text) } }
     val quote: ((QuotedSelection) -> Unit)? = wants?.let { q -> { s: QuotedSelection -> Haptics.selection(); q(s); onDismiss() } }
+    val askSide: ((QuotedSelection) -> Unit)? = onAskSide?.let { ask -> { s: QuotedSelection -> Haptics.selection(); ask(s.text); onDismiss() } }
     IosSheet(onDismiss, background = Theme.Surface.background) {
         NavBar(
             title = { NavTitle("Select Text") },
@@ -2125,25 +2155,40 @@ fun SelectTextSheet(
             },
             trailing = { NavTextButton("Done") { onDismiss() } },
         )
-        SelectableText(text, Modifier.fillMaxWidth().weight(1f), onSelection = { selection = it }, onQuote = quote)
-        if (quote != null) {
+        SelectableText(text, Modifier.fillMaxWidth().weight(1f), onSelection = { selection = it }, onQuote = quote, onAskSide = askSide)
+        if (quote != null || askSide != null) {
             val enabled = selection.text.isNotEmpty()
-            Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(Sys.fill)
-                        .pressable(enabled = enabled) { quote(selection) }
-                        .padding(horizontal = 18.dp, vertical = 11.dp)
-                        .alpha(if (enabled) 1f else 0.4f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Sym("text.quote", 17.dp, Theme.accent)
-                    T(if (enabled) "Quote Selection" else "Select a passage to quote", IosFont.body, Theme.accent)
+            // One under the other where the two don't fit on a line.
+            FlowRow(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Theme.Spacing.gutter, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (quote != null) SelectionPill("text.quote", if (enabled) "Quote Selection" else "Select a passage to quote", enabled) { quote(selection) }
+                // Until something is selected there is one hint, not two.
+                if (askSide != null && (enabled || quote == null)) {
+                    SelectionPill("plus.bubble", "Ask in Side Chat", enabled, Modifier.testTag("askInSideChat")) { askSide(selection) }
                 }
             }
         }
+    }
+}
+
+/** What to do with the passage selected, under the text. */
+@Composable
+private fun SelectionPill(icon: String, title: String, enabled: Boolean, modifier: Modifier = Modifier, action: () -> Unit) {
+    Row(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(Sys.fill)
+            .pressable(enabled = enabled, onClick = action)
+            .padding(horizontal = 18.dp, vertical = 11.dp)
+            .alpha(if (enabled) 1f else 0.4f),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Sym(icon, 17.dp, Theme.accent)
+        T(title, IosFont.body, Theme.accent)
     }
 }
 
@@ -2153,11 +2198,12 @@ fun SelectTextSheet(
 data class QuotedSelection(val text: String = "", val start: Int = -1, val end: Int = -1)
 
 @Composable
-private fun SelectableText(text: String, modifier: Modifier, onSelection: (QuotedSelection) -> Unit = {}, onQuote: ((QuotedSelection) -> Unit)? = null) {
+private fun SelectableText(text: String, modifier: Modifier, onSelection: (QuotedSelection) -> Unit = {}, onQuote: ((QuotedSelection) -> Unit)? = null, onAskSide: ((QuotedSelection) -> Unit)? = null) {
     val label = Sys.label.toArgb()
     val link = Theme.accent.toArgb()
     val currentSelection by rememberUpdatedState(onSelection)
     val currentQuote by rememberUpdatedState(onQuote)
+    val currentAskSide by rememberUpdatedState(onAskSide)
     // The TextView scrolls itself (SelectableScrollText): wrapped in
     // Compose's verticalScroll it took every touch and never scrolled, and
     // inside a NestedScrollView a selection could not be dragged past what
@@ -2181,13 +2227,18 @@ private fun SelectableText(text: String, modifier: Modifier, onSelection: (Quote
                 customSelectionActionModeCallback = object : android.view.ActionMode.Callback {
                     override fun onCreateActionMode(mode: android.view.ActionMode, menu: android.view.Menu): Boolean {
                         if (currentQuote != null) menu.add(android.view.Menu.NONE, QUOTE_ACTION_ID, 0, "Quote")
+                        if (currentAskSide != null) menu.add(android.view.Menu.NONE, ASK_SIDE_ACTION_ID, 1, L10n.tr("Ask in Side Chat"))
                         return true
                     }
                     override fun onPrepareActionMode(mode: android.view.ActionMode, menu: android.view.Menu) = false
                     override fun onActionItemClicked(mode: android.view.ActionMode, item: android.view.MenuItem): Boolean {
-                        if (item.itemId != QUOTE_ACTION_ID) return false
+                        val act = when (item.itemId) {
+                            QUOTE_ACTION_ID -> currentQuote
+                            ASK_SIDE_ACTION_ID -> currentAskSide
+                            else -> return false
+                        }
                         val s = selected()
-                        if (s.text.isNotEmpty()) currentQuote?.invoke(s)
+                        if (s.text.isNotEmpty()) act?.invoke(s)
                         mode.finish()
                         return true
                     }
@@ -2372,20 +2423,10 @@ fun ReasoningRow(parts: List<Part>, streaming: Boolean, duration: Double?) {
                     drawRect(bar, size = androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height))
                 }.padding(start = 12.dp),
             ) {
-                ReasoningBody(ReasoningText.joined(parts.map { it.text }), Sys.secondaryLabel)
+                LiveThinking(ReasoningText.joined(parts.map { it.text }), streaming, IosFont.subheadline, Sys.secondaryLabel)
             }
         }
     }
-}
-
-/**
- * The model's own thinking, as it streams. Not through `T`: that looks the
- * string up in the UI-language table and caches it, so in Chinese every
- * streamed token parsed and kept one more copy of the whole growing text.
- */
-@Composable
-internal fun ReasoningBody(text: String, color: Color) {
-    androidx.compose.material3.Text(text, color = color, style = IosFont.subheadline)
 }
 
 object ReasoningText {
@@ -2503,6 +2544,16 @@ data class ToolRowLabel(
 ) {
     companion object {
         private val toolNameSepRe = Regex("[_-]+")
+        private val spaces = Regex("\\s+")
+
+        /**
+         * mcp_list-files as words. A name that has spaces already is an ACP
+         * agent's title for the call, often a command: it only goes on one
+         * line, for split at its dashes `scp -o` read `scp  o`.
+         */
+        fun spoken(name: String): String =
+            if (name.any { it.isWhitespace() }) name.take(300).trim().replace(spaces, " ")
+            else name.replace(toolNameSepRe, " ")
 
         fun lines(s: String?): Int? {
             if (s.isNullOrEmpty()) return null
@@ -2563,7 +2614,7 @@ data class ToolRowLabel(
                 else -> {
                     // Unknown tools read as their name, plus the first short string
                     // argument as the object — the desktop's generic fallback.
-                    val verb = name.replace(toolNameSepRe, " ")
+                    val verb = spoken(name)
                     var obj = ""
                     input.obj?.let { o ->
                         for (k in o.keys.sorted()) {
@@ -2888,9 +2939,10 @@ fun Modifier.shimmer(active: Boolean, rest: Float = 1f): Modifier = composed {
     // a tool does redrew the window twice as often. Read only where it is
     // drawn, so a step redraws the row, never recomposes it.
     val phaseState = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val shown = me.yetone.alma.design.rememberOnScreen()
     androidx.compose.runtime.LaunchedEffect(Unit) {
         var start = -1L
-        me.yetone.alma.design.ambientFrames(me.yetone.alma.design.Ambient.Move) { t ->
+        me.yetone.alma.design.ambientFrames(shown, me.yetone.alma.design.Ambient.Move) { t ->
             if (start < 0) start = t
             phaseState.floatValue = ((t - start) / 1_000_000L % period).toFloat() / period
         }

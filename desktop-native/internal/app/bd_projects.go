@@ -192,7 +192,7 @@ func (a *App) bdCanAddItem(st *bdState, cd *bdCard) bool {
 // issue's item where it has one.
 func (a *App) bdAddItem(st *bdState, id string) {
 	st.acting = "item"
-	a.bdMutateOf(st, http.MethodPost, bdPath("cards", id, "item"), nil, func(_ *bdCard, _ string, err error) {
+	a.bdPostSavedCard(st, id, "item", func(_ *bdCard, _ string, err error) {
 		st.acting = ""
 		if err != nil {
 			a.pushToast(toastError, i18n.T("board.toast.itemFailed", "Couldn't add to the project: {{error}}", "error", err.Error()), "")

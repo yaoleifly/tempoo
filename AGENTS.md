@@ -17,6 +17,12 @@ not only Claude Code. The rule agents break most:
 - `electron/` is the backend (`alma-server`). Its Electron shell
   (`main.ts`, `preload.ts`, windows, IPC) is retired: don't fix or extend it.
 
+## Translations
+
+Before you add or change a string the user sees, read
+[docs/translating.md](docs/translating.md): where the strings of each app
+live, what checks them, and the Korean glossary.
+
 ## Credit who reported it
 
 A fix or feature that came from someone's report names them, so the

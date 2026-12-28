@@ -134,6 +134,51 @@ func TestCronPost(t *testing.T) {
 	}
 }
 
+func TestCronPostReleasesWriteLockBeforeNotifyAndKeepsRowOnNotifyError(t *testing.T) {
+	db, _, svc := setupB26(t)
+	thread(t, db, "t", "T", `{"activePath":["a1"]}`)
+	message(t, db, "a1", "t", "", "2026-01-01T00:00:01.000Z", "2026-01-01T00:00:01.000Z")
+	svc.Busy = func(string) bool { return false }
+	var opened, ended int
+	svc.BeginWrite = func(string) (func(), bool) {
+		opened++
+		return func() { ended++ }, true
+	}
+	svc.Reindex = func(context.Context, *sql.DB, string) (bool, error) { return true, nil }
+	push := func(context.Context, string, any) error { return nil }
+
+	var endedBeforeNotify int
+	var notifyCalls int
+	notify := func(_ context.Context, threadID, messageID string) error {
+		notifyCalls++
+		endedBeforeNotify = ended
+		if threadID != "t" || !strings.HasPrefix(messageID, "t--") {
+			t.Errorf("unexpected notify args: %s %s", threadID, messageID)
+		}
+		return errors.New("upstream down")
+	}
+
+	routine := parseAny(t, `{"type":"routine","jobId":"j1","runId":"r1","title":"Reminder","threadId":"side"}`).(*jsonx.Object)
+	id, err := svc.CronPost(context.Background(), "t", "take a break", routine, nil, nil, push, notify)
+	if err != nil {
+		t.Fatalf("CronPost returned error on notify failure: %v", err)
+	}
+	rowID, _ := id.(string)
+	if !strings.HasPrefix(rowID, "t--") {
+		t.Fatalf("expected persisted row id, got %v", id)
+	}
+	if opened != 1 || ended != 1 || endedBeforeNotify != 1 {
+		t.Fatalf("write lock lifecycle: opened=%d ended=%d endedBeforeNotify=%d", opened, ended, endedBeforeNotify)
+	}
+	if notifyCalls != 1 {
+		t.Fatalf("notifyCalls = %d, want 1", notifyCalls)
+	}
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM chat_messages WHERE id = ?`, rowID).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("persisted row count = %d, err = %v", count, err)
+	}
+}
+
 func parseAny(t *testing.T, s string) any {
 	t.Helper()
 	v, err := jsonx.Parse([]byte(s))

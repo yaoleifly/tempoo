@@ -28,7 +28,7 @@ func TestReplyAssembly(t *testing.T) {
 	text := func(s string) string { return `,{"type":"text","text":"` + s + `","state":"streaming"}` }
 	appendDelta := func(g *gen, id, s string) {
 		d := parseObj(t, `{"type":"text_append","partType":"text","partIndex":1,"text":"`+s+`"}`)
-		g.addDeltaText(id, deltaText(d))
+		g.addDeltaText(id, deltaText(d), false)
 	}
 
 	t.Run("first chunk in the first row", func(t *testing.T) {
@@ -55,7 +55,7 @@ func TestReplyAssembly(t *testing.T) {
 	t.Run("empty first row, all from deltas", func(t *testing.T) {
 		g := &gen{}
 		g.addFrameText(row("a1", text("")))
-		g.addDeltaText("a1", deltaText(parseObj(t, `{"type":"part_add","part":{"type":"text","text":"All "}}`)))
+		g.addDeltaText("a1", deltaText(parseObj(t, `{"type":"part_add","part":{"type":"text","text":"All "}}`)), true)
 		appendDelta(g, "a1", "deltas.")
 		if g.accumulatedText != "All deltas." {
 			t.Fatalf("got %q", g.accumulatedText)

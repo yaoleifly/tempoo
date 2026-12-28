@@ -54,4 +54,19 @@ class TerminalImagesTest {
         val shot = render("\u001b]1337;File=inline=1:$b64\u0007done\r\n")
         assertTrue("no green pixels", count(shot, green) > 200)
     }
+
+    /**
+     * A picture sent the Kitty way (agy's avatars) isn't drawn here, but its
+     * placeholder cells are empty, not boxes with a "?".
+     */
+    @Test fun aKittyPlaceholderCellIsEmpty() {
+        val cell = String(Character.toChars(0x10EEEE))
+        val row0 = "$cell\u0305\u0305$cell\u0305\u030d"
+        val row1 = "$cell\u030d\u0305$cell\u030d\u030d"
+        val sent = render(
+            "\u001b_Ga=t,f=24,s=1,v=1,i=42,q=2;/wAA\u001b\\\u001b_Ga=p,U=1,i=42,c=2,r=2,q=2\u001b\\" +
+                "\u001b[38;5;42m$row0\u001b[39m one\r\n\u001b[38;5;42m$row1\u001b[39m two\r\n",
+        )
+        assertTrue("the cells are not empty", sent.sameAs(render("   one\r\n   two\r\n")))
+    }
 }

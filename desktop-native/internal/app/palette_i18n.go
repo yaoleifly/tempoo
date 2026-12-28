@@ -24,7 +24,7 @@ func palT() *paletteTexts {
 // palLocalize re-resolves the registry when the language changed. UI
 // thread only.
 func palLocalize() {
-	l := i18n.Language()
+	l := i18n.Catalog()
 	if l == palLang {
 		return
 	}

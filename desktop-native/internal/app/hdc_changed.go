@@ -7,9 +7,11 @@ package app
 // on this computer opens in the editor, at the first line the turn changed.
 
 import (
+	"hash/maphash"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -51,23 +53,60 @@ func (h *hdcChanges) file(path string) *hdcChangedFile {
 	return &h.files[i]
 }
 
+type hdcCounts struct {
+	add, del int
+	line     int // the first line added, 0 when none
+}
+
+var (
+	hdcCountSeed = maphash.MakeSeed()
+	hdcCountMu   sync.Mutex
+	hdcCountKept = map[[2]uint64]hdcCounts{}
+)
+
+// hdcLineCounts is how many lines a change adds and takes away, and where it
+// starts, kept by the texts' hashes: the chat asks for every change of the
+// turns on show in each frame, and comparing two texts takes a table of their
+// lines (postmortem/592).
+func hdcLineCounts(oldS, newS string) hdcCounts {
+	key := [2]uint64{maphash.String(hdcCountSeed, oldS), maphash.String(hdcCountSeed, newS)}
+	hdcCountMu.Lock()
+	n, ok := hdcCountKept[key]
+	hdcCountMu.Unlock()
+	if ok {
+		return n
+	}
+	for _, l := range msgLineDiff(oldS, newS) {
+		switch l.op {
+		case '+':
+			n.add++
+		case '-':
+			n.del++
+		default:
+			continue
+		}
+		if n.line == 0 && l.new > 0 {
+			n.line = l.new
+		}
+	}
+	hdcCountMu.Lock()
+	defer hdcCountMu.Unlock()
+	if len(hdcCountKept) >= 4096 {
+		clear(hdcCountKept)
+	}
+	hdcCountKept[key] = n
+	return n
+}
+
 func (h *hdcChanges) diff(path, oldS, newS string) {
 	f := h.file(path)
 	if oldS != "" || newS != "" {
 		f.changes = append(f.changes, hdcChange{oldS, newS})
 	}
-	for _, l := range msgLineDiff(oldS, newS) {
-		switch l.op {
-		case '+':
-			f.add++
-		case '-':
-			f.del++
-		default:
-			continue
-		}
-		if f.line == 0 && l.new > 0 {
-			f.line = l.new
-		}
+	n := hdcLineCounts(oldS, newS)
+	f.add, f.del = f.add+n.add, f.del+n.del
+	if f.line == 0 {
+		f.line = n.line
 	}
 }
 

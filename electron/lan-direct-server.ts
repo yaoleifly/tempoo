@@ -29,9 +29,10 @@ export interface LanCandidates {
     port: number;
     hosts: string[];
     /**
-     * Tailscale addresses (100.64.0.0/10), tried only when no `hosts` entry
-     * answers: a phone away from home with Tailscale on reaches the Mac
-     * straight through the tailnet, with nothing to type. Kept apart from
+     * Tailscale addresses (100.64.0.0/10) and those of the user's other
+     * virtual networks (EasyTier, ZeroTier, WireGuard), tried only when no
+     * `hosts` entry answers: a phone away from home with Tailscale on reaches
+     * the Mac straight through the tailnet, with nothing to type. Kept apart from
      * `hosts` because a proxy app on the phone (Surge, Clash) answers TCP for
      * any address; mixed in, a 100.x could win the probe race at home, fail
      * the handshake and leave the phone on the relay. Older phones ignore it.
@@ -56,7 +57,28 @@ function isPrivateIPv4(address: string): boolean {
  * while the PC sat on the same Wi-Fi (Discord: ethanhome, Windows 10).
  */
 const VIRTUAL_ADAPTER =
-    /vmware|vmnet|virtualbox|vboxnet|vethernet|hyper-v|wsl|docker|^br-|^veth|virbr|^lxc|^lxd|podman|cni|flannel|tailscale|zerotier|wireguard|^wg\d|mihomo|clash|^tun|^tap|^utun|bridge\d|parallels|vnic|npcap|loopback/i;
+    /vmware|vmnet|virtualbox|vboxnet|vethernet|hyper-v|wsl|docker|^br-|^veth|virbr|^lxc|^lxd|podman|cni|flannel|tailscale|zerotier|wireguard|^wg\d|mihomo|clash|^tun|^tap|^utun|easytier|^et_|^zt|^feth\d|netbird|^wt\d|nebula|bridge\d|parallels|vnic|npcap|loopback/i;
+
+/**
+ * The adapter of a network someone built to reach their own computers from
+ * anywhere (EasyTier names its own et_1 on Windows, ZeroTier ztxxxx on Linux
+ * and feth1234 on macOS).
+ */
+const MESH_ADAPTER = /tailscale|easytier|^et_|zerotier|^zt|^feth\d|netbird|^wt\d|nebula/i;
+
+/**
+ * Adapters whose name says tunnel and not whose. EasyTier is tun0 on Linux
+ * and utun4 on macOS, and so are WireGuard, company VPNs and the TUN of a
+ * proxy app.
+ */
+const TUNNEL_ADAPTER = /wireguard|^wg\d|^tun|^tap|^utun/i;
+
+/**
+ * A tunnel that carries a whole network, /24 or wider, has other computers on
+ * it. A proxy's TUN is a /30 or /28 (sing-box's 172.19.0.1/30), a VPN to the
+ * internet a /32.
+ */
+const MESH_PREFIX = 24;
 
 type Interfaces = ReturnType<typeof os.networkInterfaces>;
 
@@ -95,6 +117,38 @@ export function tailnetHosts(networkInterfaces: Interfaces = os.networkInterface
         }
     }
     return hosts;
+}
+
+/** The prefix length of a `cidr` ("10.0.0.5/24" is 24), 0 when there is none. */
+function prefixOf(cidr: string | null | undefined): number {
+    const bits = Number((cidr ?? '').split('/')[1] || 0);
+    return Number.isInteger(bits) ? bits : 0;
+}
+
+/**
+ * This computer's private addresses on the user's own virtual network
+ * (EasyTier, ZeroTier, WireGuard). They are offered beside the tailnet ones,
+ * for a phone on the same network through its VPN: tried only when nothing on
+ * the LAN answers (X: databottle).
+ */
+export function meshHosts(networkInterfaces: Interfaces = os.networkInterfaces()): string[] {
+    const hosts: string[] = [];
+    for (const [adapter, addresses] of Object.entries(networkInterfaces)) {
+        const mesh = MESH_ADAPTER.test(adapter);
+        if (!mesh && !TUNNEL_ADAPTER.test(adapter)) continue;
+        for (const info of addresses ?? []) {
+            if (info.internal || info.family !== 'IPv4' || !isPrivateIPv4(info.address)) continue;
+            const bits = prefixOf(info.cidr);
+            if (!mesh && (bits < 1 || bits > MESH_PREFIX)) continue;
+            if (!hosts.includes(info.address)) hosts.push(info.address);
+        }
+    }
+    return hosts;
+}
+
+/** The tailnet addresses, then the other virtual networks' that aren't already among the LAN ones. */
+export function farHosts(networkInterfaces: Interfaces = os.networkInterfaces(), lan: string[] = lanHosts(undefined, networkInterfaces)): string[] {
+    return [...tailnetHosts(networkInterfaces), ...meshHosts(networkInterfaces).filter(host => !lan.includes(host))];
 }
 
 /**
@@ -348,9 +402,10 @@ export class LanDirectServer {
 
     candidates(): LanCandidates | null {
         if (this.listeningPort === null) return null;
+        const hosts = lanHosts();
         const tailnet = [...(this.typedTailnet?.() ?? [])];
-        for (const host of tailnetHosts()) if (!tailnet.includes(host)) tailnet.push(host);
-        return tailnet.length ? { port: this.listeningPort, hosts: lanHosts(), tailnet } : { port: this.listeningPort, hosts: lanHosts() };
+        for (const host of farHosts(undefined, hosts)) if (!tailnet.includes(host)) tailnet.push(host);
+        return tailnet.length ? { port: this.listeningPort, hosts, tailnet } : { port: this.listeningPort, hosts };
     }
 
     async start(): Promise<void> {
@@ -394,7 +449,7 @@ export class LanDirectServer {
         }
         const address = server.address();
         this.listeningPort = address && typeof address === 'object' ? address.port : null;
-        relayLog('log', `LAN direct listening on tcp/${this.listeningPort} (${[...lanHosts(), ...tailnetHosts()].join(', ') || 'no LAN address'})`);
+        relayLog('log', `LAN direct listening on tcp/${this.listeningPort} (${[...lanHosts(), ...farHosts()].join(', ') || 'no LAN address'})`);
 
         this.pingTimer = setInterval(() => {
             for (const ws of wss.clients) {

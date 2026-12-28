@@ -26,6 +26,7 @@ type fakeAgent struct {
 	newSession func(params *jsjson.Object) any
 	// onLoad answers session/load and session/resume (default {}).
 	onLoad     func(a *fakeAgent, method string, params *jsjson.Object) (any, error)
+	onSetMode  func(params *jsjson.Object) (any, error)
 	initResult any
 }
 
@@ -87,7 +88,12 @@ func (a *fakeAgent) serve(r io.Reader, w io.Writer) {
 				return jsjson.NewObject(), nil
 			}
 			return nil, nil
-		case MethodAuthenticate, MethodSessionSetMode, MethodSessionSetModel:
+		case MethodSessionSetMode:
+			if a.onSetMode != nil {
+				return a.onSetMode(p)
+			}
+			return jsjson.NewObject(), nil
+		case MethodAuthenticate, MethodSessionSetModel, MethodSessionSetConfigOption, MethodSessionClose:
 			return jsjson.NewObject(), nil
 		case MethodSessionPrompt:
 			if a.onPrompt != nil {

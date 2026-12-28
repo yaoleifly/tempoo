@@ -41,7 +41,7 @@ func (t *Transcript) parseCodex(src *span, tools map[string]*Item) []*Item {
 		}
 		etype := get(e, "type")
 		if etype == "compacted" {
-			p.push(&Item{ID: id(), Kind: "notice", Time: time(), Text: "Context compacted"})
+			p.codexCompacted(id(), time(), orStr(get(pl, "message")))
 			return
 		}
 		if etype == "event_msg" {
@@ -151,7 +151,9 @@ func (t *Transcript) parseCodex(src *span, tools map[string]*Item) []*Item {
 			case "assistant":
 				cleaned := trim(stripCodexCitations(text))
 				if cleaned != "" && !isGuardianAssessment(cleaned) {
-					p.push(&Item{ID: id(), Kind: "assistant", Time: time(), Text: cleaned})
+					item := &Item{ID: id(), Kind: "assistant", Time: time(), Text: cleaned}
+					p.local[codexSaid] = item
+					p.push(item)
 				}
 			}
 		case "reasoning":
@@ -317,7 +319,7 @@ func (t *Transcript) codexCommandRan(p *parser, x any, time string) {
 	declined := is(x, "status", "declined")
 	failed := is(x, "status", "failed") || declined || (hasExit && exit != 0)
 	var result any = undef
-	if r := truncate(stripANSI(output), 6000); r != "" {
+	if r := truncateResult(stripANSI(output), 6000); r != "" {
 		result = r
 	} else if failed && hasExit {
 		result = "Exited (status " + jsonx.FormatNumber(exit) + ")"
@@ -354,9 +356,9 @@ func (t *Transcript) codexCellWaited(p *parser, callID string, pl any) {
 	}
 	text, images, failed := t.codexOutput(get(pl, "output"))
 	state, rest, _ := codexCellOutput(text)
-	if result := truncate(strings.TrimSpace(stripANSI(rest)), 6000); result != "" {
+	if result := truncateResult(strings.TrimSpace(stripANSI(rest)), 6000); result != "" {
 		if prev, _ := item.Tool.vals["result"].(string); prev != "" {
-			result = truncate(prev+"\n"+result, 6000)
+			result = truncateResult(prev+"\n"+result, 6000)
 		}
 		item.Tool.set("result", result)
 	}
@@ -475,7 +477,7 @@ func (t *Transcript) codexCellEnded(p *parser, callID string, pl any) bool {
 		if out == "" {
 			out = stripANSI(r.reason)
 		}
-		res := orUndef(truncate(out, 6000))
+		res := orUndef(truncateResult(out, 6000))
 		if res == undef && r.hasExit && r.exit != 0 {
 			res = "Exited (status " + jsonx.FormatNumber(r.exit) + ")"
 		}
@@ -502,7 +504,7 @@ func (t *Transcript) codexCellEnded(p *parser, callID string, pl any) bool {
 		}
 		tool.set("done", true)
 		tool.set("is_error", true)
-		tool.set("result", orUndef(truncate(stripANSI(rest), 6000)))
+		tool.set("result", orUndef(truncateResult(stripANSI(rest), 6000)))
 		p.touch(item)
 		p.push(&Item{ID: tool.ID() + ":declined", Kind: "notice", Time: item.Time, Text: trim("You declined Codex's request to run " + tool.Command())})
 	}
@@ -614,6 +616,63 @@ func isGuardianAssessment(text string) bool {
 		return false
 	}
 	return o.Has("risk_level") && (o.Has("outcome") || o.Has("user_authorization") || o.Has("rationale"))
+}
+
+// codexSaid marks the last thing Codex said, by the key it has in the map of
+// calls.
+const codexSaid = "codex:said"
+
+// KeepSaid seeds a live read with the last thing said in the items before
+// it: a summary written there may be told from a reply only by a line to come.
+func (t *Transcript) KeepSaid(tools map[string]*Item, items []*Item) {
+	if t.format() != Codex {
+		return
+	}
+	for i := len(items) - 1; i >= 0; i-- {
+		if items[i].Kind == "assistant" {
+			tools[codexSaid] = items[i]
+			return
+		}
+	}
+}
+
+// codexCompacted is the context's compaction. Done on the computer (any
+// provider but OpenAI's own), it writes the summary the conversation goes on
+// from as a reply like any other, then this record with the same text after a
+// preface of Codex's. That reply becomes the marker, with the text inside, so
+// pages of notes to itself aren't read as an answer (X: elespitter).
+func (p *parser) codexCompacted(id, time, message string) {
+	const marker = "Context compacted"
+	summary := trim(stripCodexCitations(message))
+	if summary == "" { // done by OpenAI's servers, which hand back no text
+		p.push(&Item{ID: id, Kind: "notice", Time: time, Text: marker})
+		return
+	}
+	if said := p.find(codexSaid); said != nil && strings.HasSuffix("\n"+summary, "\n"+said.Text) {
+		if p.local[codexSaid] == said {
+			said.Kind, said.Text, said.Summary = "notice", marker, said.Text
+		} else { // sent in an earlier read: it goes out again under its id
+			p.push(&Item{ID: said.ID, Kind: "notice", Time: said.Time, Summary: said.Text, Text: marker})
+		}
+		delete(p.local, codexSaid)
+		if p.tools != nil {
+			delete(p.tools, codexSaid)
+		}
+		return
+	}
+	if strings.HasPrefix(summary, "Another language model started") {
+		if _, rest, ok := strings.Cut(summary, "\n"); ok {
+			summary = trim(rest)
+		}
+	}
+	p.push(&Item{ID: id, Kind: "notice", Time: time, Summary: summary, Text: marker})
+}
+
+// codexCutSummary reports a window that may start between a compaction's
+// summary and its record: the page before would show the summary as a reply.
+func (t *Transcript) codexCutSummary(items []*Item) bool {
+	return t.format() == Codex && len(items) > 0 && items[0].Kind == "notice" && items[0].Summary != "" &&
+		strings.HasPrefix(items[0].ID, "codex-")
 }
 
 // find is a mark this read or an earlier one left, without emitting it.

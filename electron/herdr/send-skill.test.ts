@@ -6,6 +6,7 @@ import {
     agentSkillDirs,
     agentSkillsOff,
     agentSkillsOn,
+    agySkillDirs,
     autoResumeUsageLimitOn,
     herdrEnabledOn,
     installManagedSkill,
@@ -103,6 +104,36 @@ describe('send skill', () => {
             expect(fs.lstatSync(path.dirname(f)).isSymbolicLink()).toBe(false);
             expect(fs.readFileSync(f, 'utf8')).toBe(text);
         }
+    });
+
+    it("keeps Alma's swarm out of agy's own skills folders", () => {
+        const { h, claude } = linked();
+        const pi = path.join(h, '.pi', 'agent', 'skills', 'alma-swarm', 'SKILL.md');
+        const skill = (...sub: string[]) => path.join(h, '.gemini', ...sub, 'SKILL.md');
+        const files = { copied: skill('skills', 'alma-swarm'), renamed: skill('antigravity-cli', 'skills', 'swarm'), own: skill('config', 'skills', 'swarm') };
+        for (const f of Object.values(files)) fs.mkdirSync(path.dirname(f), { recursive: true });
+        fs.writeFileSync(files.copied, text);
+        fs.writeFileSync(files.renamed, text);
+        fs.writeFileSync(files.own, "the user's swarm\n");
+        const dirs = [...agentSkillDirs(h, {}), ...agySkillDirs(h)];
+        expect(installManagedSkill('alma-swarm', text, dirs)).toEqual([claude, pi]);
+        expect([files.copied, files.renamed, files.own].map(f => fs.existsSync(f))).toEqual([false, false, true]);
+        installSendSkill(dirs);
+        expect(fs.existsSync(path.join(h, '.gemini', 'skills', SEND_SKILL_NAME))).toBe(false);
+    });
+
+    it("keeps Alma's swarm out of Claude Code's folder when agy's is a link to it", () => {
+        const { h, claude } = linked();
+        const pi = path.join(h, '.pi', 'agent', 'skills', 'alma-swarm', 'SKILL.md');
+        const claudeSkills = path.join(h, '.claude', 'skills');
+        fs.mkdirSync(claudeSkills);
+        fs.mkdirSync(path.join(h, '.gemini'));
+        fs.symlinkSync(claudeSkills, path.join(h, '.gemini', 'skills'));
+        const dirs = [...agentSkillDirs(h, {}), ...agySkillDirs(h)];
+        expect(installManagedSkill('alma-swarm', text, dirs)).toEqual([pi]);
+        expect(fs.existsSync(claude)).toBe(false);
+        installSendSkill(dirs);
+        expect(fs.existsSync(path.join(claudeSkills, SEND_SKILL_NAME, 'SKILL.md'))).toBe(true);
     });
 
     it("leaves a link of the user's own into ~/.agents/skills alone", () => {

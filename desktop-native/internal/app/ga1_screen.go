@@ -14,7 +14,7 @@ package app
 
 import (
 	"math"
-	"strings"
+	"slices"
 	"time"
 )
 
@@ -77,7 +77,6 @@ func ga1ScrollToShow(top, bottom, scrollTop, height, margin float32) (float32, b
 type ga1ScreenX struct {
 	lastInput time.Time // when a key last went to the app
 	drawn     []string  // the rows drawn last
-	drawnRaw  string
 	drawnLine float32
 	// follow is set by a redraw (new rows or pitch) that may answer a key:
 	// the rows that changed, for hdtScreen's scroll to follow.
@@ -88,21 +87,15 @@ type ga1ScreenX struct {
 // ga1Input notes a key going to the app (send's lastInput).
 func (st *hdtScreenState) ga1Input() { st.ga1.lastInput = time.Now() }
 
-// ga1Drawn notes the rows a layout drew (raw, at pitch line) and whether
+// ga1Drawn notes the lines a layout drew (rows, at pitch line) and whether
 // the redraw is one to follow: the effect on [raw, line] of origin.
-func (st *hdtScreenState) ga1Drawn(raw string, line float32) {
+func (st *hdtScreenState) ga1Drawn(rows []string, line float32) {
 	x := &st.ga1
-	if raw == x.drawnRaw && line == x.drawnLine && x.drawn != nil {
+	if x.drawn != nil && line == x.drawnLine && slices.Equal(rows, x.drawn) {
 		return
 	}
-	var rows []string
-	if raw != "" {
-		rows = strings.Split(raw, "\n")
-	} else {
-		rows = []string{}
-	}
 	before := x.drawn
-	x.drawn, x.drawnRaw, x.drawnLine = rows, raw, line
+	x.drawn, x.drawnLine = rows, line
 	x.follow = false
 	if st.history != nil || x.lastInput.IsZero() || time.Since(x.lastInput) >= ga1FollowInput {
 		return

@@ -18,6 +18,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import me.yetone.alma.agents.AgentGlyph
 import me.yetone.alma.agents.AgentStatus
 import me.yetone.alma.agents.AgentStatusDot
+import me.yetone.alma.personal.BotAvatarCircle
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,6 +47,19 @@ class TitleCapsuleShotTest {
                         leading = { NavCircleButton("chevron.left", "Back") {} },
                         trailing = { NavCircleButton("folder", "Workspace") {} },
                     )
+                    // A bot's own chat: its face and its name.
+                    for (name in listOf("eee", "A bot whose name runs on past the bar")) {
+                        NavBar(
+                            principal = true,
+                            title = {
+                                TitleCapsule(name, 200.dp, marquee = true, face = {
+                                    BotAvatarCircle("f:shield:calm", "#52647a", TITLE_FACE, seed = "eee")
+                                }) {}
+                            },
+                            leading = { NavCircleButton("chevron.left", "Back") {} },
+                            trailing = { NavCircleButton("folder", "Workspace") {} },
+                        )
+                    }
                     NavBar(
                         principal = true,
                         title = {

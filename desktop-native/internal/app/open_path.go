@@ -161,6 +161,40 @@ func (a *App) openPathReady() bool {
 	return a.client != nil && (a.sb.wsLoaded || a.sb.workspaces != nil)
 }
 
+// openPathLink opens the path of an alma://open link. A web page can hand one
+// over, so it only opens what is on this computer.
+func (a *App) openPathLink(raw string) {
+	wd, _ := openPathWorkDir()
+	if openPathIsAway(raw, wd, runtime.GOOS) {
+		a.menusShowWindow()
+		a.showError(i18n.T("workspace.openPath.unreadable", "Cannot read path: {{path}}", "path", raw))
+		return
+	}
+	a.openPathRequest(raw)
+}
+
+// openPathIsAway reports a path on another computer: on Windows just looking
+// at \\server\share signs in there. WSL's own folders look the same but are here.
+func openPathIsAway(raw, wd, goos string) bool {
+	if goos != "windows" {
+		return false
+	}
+	p, ok := openPathNormalizeForOS(raw, wd, goos)
+	if !ok {
+		return false
+	}
+	p = strings.ToLower(strings.ReplaceAll(p, "/", `\`))
+	if !strings.HasPrefix(p, `\\`) {
+		return false
+	}
+	for _, here := range []string{`\\wsl.localhost\`, `\\wsl$\`} {
+		if strings.HasPrefix(p, here) {
+			return false
+		}
+	}
+	return !(strings.HasPrefix(p, `\\?\`) && len(p) > 6 && openPathASCIIAlpha(p[4]) && p[5] == ':' && p[6] == '\\')
+}
+
 // openPathRequest queues a local folder or file to open in Alma, processing it
 // immediately once the backend client and workspaces have loaded.
 func (a *App) openPathRequest(raw string) {

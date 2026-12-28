@@ -16,8 +16,8 @@ import (
 
 // wlscreen.go is waylandScreen (electron/screen-linux.ts): a wlroots
 // desktop (Sway, Hyprland, niri) where the server reaches the compositor
-// itself, with grim for the pictures and the virtual pointer and wtype
-// for the input.
+// itself, with grim for the pictures and the virtual pointer, the virtual
+// keyboard and wtype for the input.
 
 // PointerDevice is what the screen uses of a VirtualPointer.
 type PointerDevice interface {
@@ -28,12 +28,22 @@ type PointerDevice interface {
 	Closed() bool
 }
 
+// KeyboardDevice is what the screen uses of a VirtualKeyboard.
+type KeyboardDevice interface {
+	Press(code, mods uint32) error
+	Close()
+	Closed() bool
+}
+
 // WaylandScreenOptions is what WaylandScreen takes; tests fake all of it.
 type WaylandScreenOptions struct {
 	// Pointer is the pointer already connected; Connect connects again
 	// after the compositor hung up.
 	Pointer PointerDevice
 	Connect func() (PointerDevice, error)
+	// Keyboard connects the virtual keyboard keys go through; nil, or an
+	// error from it, leaves them to wtype.
+	Keyboard func() (KeyboardDevice, error)
 	// System is the desktop's displays (the ids capture and input use)
 	// and the primary one's id.
 	System func() ([]SystemDisplay, int64)
@@ -96,6 +106,24 @@ func WaylandScreen(o WaylandScreenOptions) *screenlive.OwnScreen {
 			pointer = p
 		}
 		return pointer, nil
+	}
+	var keyboard KeyboardDevice
+	noKeyboard := o.Keyboard == nil
+	keys := func() KeyboardDevice {
+		mu.Lock()
+		defer mu.Unlock()
+		if noKeyboard || keyboard != nil && !keyboard.Closed() {
+			return keyboard
+		}
+		k, err := o.Keyboard()
+		if err != nil {
+			keyboard = nil
+			noKeyboard = errors.Is(err, ErrNoVirtualKeyboard)
+			logf("[screen-live] keys go through wtype: %v", err)
+			return nil
+		}
+		keyboard = k
+		return k
 	}
 	// display is the one asked for, else the primary.
 	display := func(displayID *int64) ([]SystemDisplay, SystemDisplay, error) {
@@ -190,6 +218,20 @@ func WaylandScreen(o WaylandScreenOptions) *screenlive.OwnScreen {
 	wtype := func(args ...string) error {
 		_, err := t.run("wtype", args, 5*time.Second)
 		return err
+	}
+	// press goes over the virtual keyboard, with the codes a real one has;
+	// wtype has the keys and the desktops it can't do.
+	press := func(combo string) error {
+		if code, mods, ok := EvdevKey(combo); ok {
+			if k := keys(); k != nil && k.Press(code, mods) == nil {
+				return nil
+			}
+		}
+		args := WtypeKey(combo)
+		if args == nil {
+			return errors.New("Unknown key: " + combo)
+		}
+		return wtype(args...)
 	}
 
 	return &screenlive.OwnScreen{
@@ -287,18 +329,14 @@ func WaylandScreen(o WaylandScreenOptions) *screenlive.OwnScreen {
 				return nil
 			case "key":
 				key, _ := a.Val("key").(string)
-				keys := WtypeKey(key)
-				if keys == nil {
-					return errors.New("Unknown key: " + key)
-				}
-				return wtype(keys...)
+				return press(key)
 			case "text":
 				// wtype types characters; line breaks go as Return presses.
 				text, _ := a.Val("text").(string)
 				text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 				for i, line := range strings.Split(text, "\n") {
 					if i > 0 {
-						if err := wtype("-k", "Return"); err != nil {
+						if err := press("return"); err != nil {
 							return err
 						}
 					}
@@ -315,9 +353,14 @@ func WaylandScreen(o WaylandScreenOptions) *screenlive.OwnScreen {
 			mu.Lock()
 			p := pointer
 			pointer = nil
+			k := keyboard
+			keyboard = nil
 			mu.Unlock()
 			if p != nil {
 				p.Close()
+			}
+			if k != nil {
+				k.Close()
 			}
 		},
 		// grim leaves the pointer out of every shot (it draws it only with

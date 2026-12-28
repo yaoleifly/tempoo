@@ -98,6 +98,9 @@ type palThreadResult struct {
 	matches            int
 	at                 time.Time // last updated
 	project            string    // threadProject, filled in when the row is built
+
+	msg  string // the message the snippet is from; "" when only the title matched
+	said bool   // that message holds the query as it was typed
 }
 
 // palRow is one cmdk item.
@@ -123,6 +126,7 @@ type palGroup struct {
 
 // paletteState is the palette's state on App.
 type paletteState struct {
+	snippets   palSnippetCache
 	open, was  bool
 	openedAt   time.Time
 	focused    bool
@@ -498,7 +502,9 @@ func (a *App) paletteFetch(q string) {
 				out := make([]palThreadResult, 0, len(res))
 				for i := range res {
 					r := &res[i]
-					out = append(out, palThreadResult{id: r.ID, title: a.persTitle(r.ID, r.Title), snippet: buildSnippet(r, q), matches: r.MatchCount, at: sbParseTime(r.UpdatedAt)})
+					row := palThreadResult{id: r.ID, title: a.persTitle(r.ID, r.Title), matches: r.MatchCount, at: sbParseTime(r.UpdatedAt)}
+					row.snippet, row.msg, row.said = palFound(r, q)
+					out = append(out, row)
 				}
 				a.pal.results, a.pal.searchFailed = out, false
 			} else if ctx.Err() == nil {
@@ -510,11 +516,13 @@ func (a *App) paletteFetch(q string) {
 	}()
 }
 
-// buildSnippet is ±40 characters around the first message matching the
-// query, else the first message's first 120.
-func buildSnippet(r *api.ThreadSearchResult, query string) string {
+// palFound is what a result's row shows and the message it is from: ±40
+// characters around the first message holding the query as typed (said),
+// else the server's best match, whose words can stand apart, else (the
+// title matched) the first message's first 120 and no message.
+func palFound(r *api.ThreadSearchResult, query string) (snippet, msg string, said bool) {
 	if len(r.Messages) == 0 {
-		return ""
+		return "", "", false
 	}
 	needle := []rune(strings.ToLower(query))
 	for i := range r.Messages {
@@ -539,10 +547,17 @@ func buildSnippet(r *api.ThreadSearchResult, query string) string {
 		if end < len(text) {
 			out += "…"
 		}
-		return out
+		return out, r.Messages[i].ID, true
+	}
+	for _, h := range r.Hits {
+		for i := range r.Messages {
+			if m := &r.Messages[i]; m.ID == h.MessageID || m.Message.ID == h.MessageID {
+				return h.Snippet, m.ID, false
+			}
+		}
 	}
 	t := []rune(messageText(&r.Messages[0]))
-	return string(t[:min(len(t), 120)])
+	return string(t[:min(len(t), 120)]), "", false
 }
 
 func runeIndex(hay, needle []rune) int {
@@ -835,10 +850,8 @@ func (a *App) paletteSelect(r palRow, beside bool) {
 		q := strings.TrimSpace(s.query)
 		a.closePalette()
 		a.navigate(id)
-		a.sbReveal(id, false) // sb_reveal.go: in Projects, the tree shows where it lives
-		if r.thread.matches > 0 && q != "" && !strings.HasPrefix(q, ">") {
-			a.ux48FindOn(id, q)
-		}
+		a.sbReveal(id, false)      // sb_reveal.go: in Projects, the tree shows where it lives
+		a.palGoTo(id, q, r.thread) // ux12_find.go
 	}
 }
 
@@ -1197,10 +1210,12 @@ func (a *App) paletteRow(c *ui.Context, p *theme.Palette, r palRow, selected boo
 				if _, ok := cur.(string); !ok {
 					l = ""
 				}
-				ui.Text(c, l).FontSize(textXs).LineHeight(lhXs).TextColor(muted.Alpha(0.7)).
-					Padding(1.625, 4.875).Radius(radiusXs).Background(p.Muted.Alpha(0.5)).Shrink(0)
+				palWord(c, p, l, true)
 			default:
-				if sSwitch(c.Key("switch"), p, it.tr, truthy(cur)) {
+				sWords = true
+				hit := sSwitch(c.Key("switch"), p, it.tr, truthy(cur))
+				sWords = false
+				if hit {
 					besideClicked = true
 					a.paletteToggle(it)
 				}
@@ -1233,7 +1248,7 @@ func (a *App) paletteRow(c *ui.Context, p *theme.Palette, r palRow, selected boo
 			ui.Column(c).Grow(1).Shrink(1).Children(func() {
 				ui.Text(c, t.title).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
 				if t.snippet != "" {
-					palSnippet(c, p, t.snippet, strings.TrimSpace(s.query)) // palette_agents.go
+					a.palSnippet(c, p, t.snippet, strings.TrimSpace(s.query)) // palette_agents.go
 				}
 			})
 			palFrom(c, p, t.project)

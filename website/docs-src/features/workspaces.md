@@ -28,6 +28,11 @@ Set a default workspace for new chat threads:
 1. Go to **Settings** → **General**
 2. Select a default workspace
 
+### AGENTS.md
+Keep your rules for a project in a file named `AGENTS.md` in its folder, and Alma follows them in every chat of that workspace. The folders above are read too, so shared rules can sit in an outer folder and each project adds its own; where two disagree, the one nearer the workspace wins. Alma takes up to 32 KB in all, the nearest files first. Without such a file nothing is added.
+
+Coding agents such as Claude Code and Codex read their own instruction files. Projects on another computer over SSH aren't covered yet.
+
 ## File Tree
 
 When a workspace is active:

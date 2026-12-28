@@ -216,9 +216,12 @@ func (a *App) cvGauge(c *ui.Context, p *theme.Palette, b ui.Element, u *api.Cont
 // Chat.tsx's thread-switch reset does; a compaction still running on
 // the thread switched to comes back from compactingIDs.
 func (a *App) cvGaugeSync() {
+	if a.cvPane != nil { // events reach the routed chat's state only
+		a.cv.compacting = a.cvRouted().compactingIDs[a.current]
+	}
 	if a.cv.gaugeThread != a.current {
 		a.cv.gaugeThread = a.current
-		a.cv.compacting = a.current != "" && a.cv.compactingIDs[a.current]
+		a.cv.compacting = a.current != "" && a.cvRouted().compactingIDs[a.current]
 		a.cv.overflowPending = false
 	}
 }
@@ -259,6 +262,7 @@ func (a *App) cvOnEvent(ev api.Event) {
 		a.cvSetCompacting(ev.ThreadID(), true)
 	case "context_compacted":
 		a.cvSetCompacting(ev.ThreadID(), false)
+		a.cvPanesAsk(ev.ThreadID())
 		a.cmpTurnFinished(ev.ThreadID())
 	}
 	a.cvGaugeSync()
@@ -305,26 +309,29 @@ func (a *App) cvCompactNow() {
 	}
 	a.cmp.compacting[id] = true
 	a.cv.gaugeBusy, a.cv.gaugeErr = true, ""
+	here := a.cvHere()
 	go func() {
 		res, err := cl.CVCompact(a.ctx, id, model)
 		a.update(func() {
 			delete(a.cmp.compacting, id)
-			a.cv.gaugeBusy = false
-			switch {
-			case err != nil:
-				a.cv.gaugeErr, a.cv.gaugeNotice = err.Error(), false
-			case !res.Success && res.Code == "nothing_to_compact":
-				a.cv.gaugeErr, a.cv.gaugeNotice = i18n.T("chat.contextUsage.nothingToCompact", "Nothing left to compact"), true
-			case !res.Success:
-				msg := res.Error
-				if msg == "" {
-					msg = i18n.T("chat.contextUsage.compactFailed", "Compaction failed")
+			here(func() {
+				a.cv.gaugeBusy = false
+				switch {
+				case err != nil:
+					a.cv.gaugeErr, a.cv.gaugeNotice = err.Error(), false
+				case !res.Success && res.Code == "nothing_to_compact":
+					a.cv.gaugeErr, a.cv.gaugeNotice = i18n.T("chat.contextUsage.nothingToCompact", "Nothing left to compact"), true
+				case !res.Success:
+					msg := res.Error
+					if msg == "" {
+						msg = i18n.T("chat.contextUsage.compactFailed", "Compaction failed")
+					}
+					a.cv.gaugeErr, a.cv.gaugeNotice = msg, false
+				default:
+					a.cv.gaugeOpen = false
+					a.fetchContextUsage(id, model)
 				}
-				a.cv.gaugeErr, a.cv.gaugeNotice = msg, false
-			default:
-				a.cv.gaugeOpen = false
-				a.fetchContextUsage(id, model)
-			}
+			})
 			a.cmpTurnFinished(id)
 		})
 	}()

@@ -50,6 +50,7 @@ alma send voice --text "Morning! Your 9:30 moved to 10."
 ## Target Resolution
 
 - Preferred explicit flags: `--chat <chatId>` or `--thread <threadId>`
+- A chat of a plugin's channel (QQ, …) is one address, `plugin:…/…`, given as `--chat` without `--platform`; `alma send chats` lists the ones the user allowed. Send to one of them only when the user asked for it or the message came from there.
 - If no explicit target is provided:
   - use `ALMA_CHAT_ID` when present
   - otherwise use `ALMA_THREAD_ID`

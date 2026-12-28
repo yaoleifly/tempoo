@@ -30,6 +30,8 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
     /// Been, "< 键貌似被分离出来了，体感上应该跟着标题一起走"). As a
     /// leading item it goes with them.
     var leading = false
+    /// The chat list's small line (RouteTitleLabel.quiet).
+    var quiet = false
     /// The width left between the bar's buttons, once measured.
     @State private var room: CGFloat?
 
@@ -86,7 +88,7 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
             }
             .animation(Motion.snappy, value: headingGone)
         } else if menuShown {
-            Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: route, road: app.shownRoad, dot: app.shownLinkDot, mark: mark, maxWidth: room, subtitle: subtitle) }
+            Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: route, road: app.shownRoad, dot: app.shownLinkDot, mark: mark, maxWidth: room, subtitle: subtitle, quiet: quiet) }
                 .buttonStyle(.plain)
         } else {
             RouteTitleLabel(title: title, chevron: false, route: route, road: app.shownRoad, dot: app.shownLinkDot, mark: mark, maxWidth: room, subtitle: subtitle)
@@ -120,11 +122,15 @@ private struct RouteTitleLabel: View {
     var maxWidth: CGFloat?
     /// A quiet second line: the link to the Mac while it isn't up.
     var subtitle: String?
+    /// The computer's name as a small line over the chats: how it stands,
+    /// then its name, in the page's second ink. How it is reached is in the
+    /// menu.
+    var quiet = false
 
     var body: some View {
         WidthCap(width: maxWidth) {
             VStack(spacing: 0) {
-                content
+                if quiet { quietContent } else { content }
                 if let subtitle {
                     Text(subtitle)
                         .font(.caption2)
@@ -135,6 +141,28 @@ private struct RouteTitleLabel: View {
             }
             .animation(Motion.snappy, value: subtitle)
         }
+    }
+
+    private var quietContent: some View {
+        HStack(spacing: 6) {
+            if let dot {
+                Circle()
+                    .fill(dot.color)
+                    .frame(width: 6, height: 6)
+                    .padding(.trailing, 2)
+                    .accessibilityElement()
+                    .accessibilityLabel(dot.spoken)
+                    .accessibilityIdentifier("route.linkDot")
+            }
+            Text(title).font(.subheadline.weight(.medium)).lineLimit(1)
+            if chevron {
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).opacity(0.7).accessibilityHidden(true)
+            }
+        }
+        .foregroundStyle(Theme.Text.secondary)
+        .animation(.easeInOut(duration: 0.2), value: dot)
+        .frame(minHeight: 32)
+        .contentShape(Rectangle())
     }
 
     private var content: some View {
@@ -189,6 +217,8 @@ struct RouteTitleMenu<MenuContent: View>: View {
     var subtitle: String?
     /// The most the title may take; the name truncates to fit.
     var maxWidth: CGFloat?
+    /// The chat list's small line (RouteTitleLabel.quiet).
+    var quiet = false
     @ViewBuilder let menu: () -> MenuContent
 
     var body: some View {
@@ -202,7 +232,7 @@ struct RouteTitleMenu<MenuContent: View>: View {
     }
 
     private func label(chevron: Bool) -> some View {
-        RouteTitleLabel(title: title, chevron: chevron, route: app.shownRoute, road: app.shownRoad, dot: app.shownLinkDot, mark: mark, maxWidth: maxWidth, subtitle: subtitle)
+        RouteTitleLabel(title: title, chevron: chevron, route: app.shownRoute, road: app.shownRoad, dot: app.shownLinkDot, mark: mark, maxWidth: maxWidth, subtitle: subtitle, quiet: quiet)
     }
 }
 
@@ -299,8 +329,9 @@ private struct BarTitleRemoved: ViewModifier {
 
 /// Offers its content no more than `width`, so a title's text truncates
 /// rather than running on under the bar's buttons. A menu offers its
-/// label no width at all, which a plain `frame(maxWidth:)` passes on.
-private struct WidthCap: Layout {
+/// label no width at all, which a plain `frame(maxWidth:)` passes on, and a
+/// row's frame would take the whole `width` for a short word.
+struct WidthCap: Layout {
     let width: CGFloat?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -507,7 +538,7 @@ extension AppModel {
     /// Which direct road while the Mac is reached directly.
     var shownRoad: DirectRoad? {
         #if DEBUG
-        // ALMA_DEV_ROAD=lan | tailscale | internet, beside ALMA_DEV_ROUTE=direct.
+        // ALMA_DEV_ROAD=lan | tailscale | vpn | internet, beside ALMA_DEV_ROUTE=direct.
         if ProcessInfo.processInfo.environment["ALMA_DEV_ROUTE"] != nil {
             return ProcessInfo.processInfo.environment["ALMA_DEV_ROAD"].flatMap(DirectRoad.init(rawValue:))
         }
@@ -557,12 +588,12 @@ extension AppModel {
 
 extension TunnelRoute {
     /// The title's glyph for this road: Wi-Fi on the LAN, linked nodes
-    /// straight across the internet (Tailscale, a public address, a
+    /// straight across the internet (Tailscale, a VPN, a public address, a
     /// WebRTC hole), a globe through the relay.
     func symbol(_ road: DirectRoad?) -> String {
         switch (self, road) {
         case (.relay, _): return "globe"
-        case (.direct, .tailscale?), (.direct, .internet?): return "point.3.connected.trianglepath.dotted"
+        case (.direct, .tailscale?), (.direct, .vpn?), (.direct, .internet?): return "point.3.connected.trianglepath.dotted"
         case (.direct, _): return "wifi"
         }
     }
@@ -571,6 +602,7 @@ extension TunnelRoute {
         switch (self, road) {
         case (.relay, _): return "Via relay"
         case (.direct, .tailscale?): return "Direct over Tailscale"
+        case (.direct, .vpn?): return "Direct over VPN"
         case (.direct, .internet?): return "Direct over the internet"
         case (.direct, _): return "Local network"
         }
@@ -588,7 +620,7 @@ extension View {
     /// `headingGone` puts it back in the bar, small, once the heading has
     /// scrolled away.
     /// `leading` puts it beside the back button (iOS 26), see `RouteTitle.leading`.
-    func routeTitle<M: View>(_ title: String, menuShown: Bool, inHeading: Bool = false, headingGone: Bool = false, mark: String? = nil, subtitle: String? = nil, leading: Bool = false, @ViewBuilder menu: @escaping () -> M) -> some View {
-        modifier(RouteTitle(title: title, menuShown: menuShown, menu: menu, inHeading: inHeading, mark: mark, headingGone: headingGone, subtitle: subtitle, leading: leading))
+    func routeTitle<M: View>(_ title: String, menuShown: Bool, inHeading: Bool = false, headingGone: Bool = false, mark: String? = nil, subtitle: String? = nil, leading: Bool = false, quiet: Bool = false, @ViewBuilder menu: @escaping () -> M) -> some View {
+        modifier(RouteTitle(title: title, menuShown: menuShown, menu: menu, inHeading: inHeading, mark: mark, headingGone: headingGone, subtitle: subtitle, leading: leading, quiet: quiet))
     }
 }

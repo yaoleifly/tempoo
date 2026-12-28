@@ -219,6 +219,10 @@ func sSwitch(c *ui.Context, p *theme.Palette, label string, on bool) bool {
 // is this one, at this size: a smaller "dense" switch beside a full one
 // read as two different controls (user, 2026-12-11: 对齐样式).
 func switchIn(c *ui.Context, p *theme.Palette, b ui.Element, on bool) {
+	if sWords { // in the command palette (palette_settings.go)
+		palSwitchWord(c, p, b, on)
+		return
+	}
 	if w3On() { // the retro switch keeps its own well (z6r_controls.go)
 		b.Size(35.75, 19.5).Radius(9.75).Padding(sgSwitchInset).Justify(ui.Start).AlignItems(ui.Center)
 		z6rSwitch(c, b, on)

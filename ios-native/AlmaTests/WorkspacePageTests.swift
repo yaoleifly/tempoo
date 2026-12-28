@@ -66,6 +66,28 @@ final class WorkspacePageTests: XCTestCase {
         XCTAssertEqual(got, "rgb(1, 2, 3)|true")
     }
 
+    /// A page's own modules, data and fonts are its own origin; a frame of
+    /// no origin reads none of them.
+    func testOnlyThePageReadsItsFiles() async throws {
+        let src = FakeSource()
+        src.files["site/index.html"] = Data(#"<!doctype html><script type="module" src="main.js"></script>"#.utf8)
+        src.files["site/main.js"] = Data(#"""
+        import { word } from './lib/word.js';
+        const n = (await (await fetch('data.json')).json()).n;
+        window.own = word + n;
+        window.addEventListener('message', e => { window.other = e.data; });
+        const f = document.createElement('iframe');
+        f.sandbox = 'allow-scripts';
+        f.srcdoc = `<script>fetch('${new URL('data.json', location.href)}').then(r => r.text()).then(t => 'read ' + t, () => 'refused').then(t => parent.postMessage(t, '*'))<\/script>`;
+        document.body.append(f);
+        """#.utf8)
+        src.files["site/lib/word.js"] = Data("export const word = 'n=';".utf8)
+        src.files["site/data.json"] = Data(#"{"n":7}"#.utf8)
+        let web = try host(WorkspacePageView(source: src, path: "site/index.html"))
+        let got = try await waitFor(web, "window.own && window.other ? window.own + '|' + window.other : ''")
+        XCTAssertEqual(got, "n=7|refused")
+    }
+
     private var window: UIWindow?
 
     private func host(_ view: WorkspacePageView) throws -> WKWebView {

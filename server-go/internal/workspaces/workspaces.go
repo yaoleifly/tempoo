@@ -95,8 +95,13 @@ var errDefer = httpx.ErrDefer
 
 // Register adds the group's routes in Express's order.
 func (s *Service) Register(r *router.Registry) {
-	h := func(m, p string, body bool, fn router.Handler) { r.Handle(m, p, Group, body, fn) }
 	const ws = "/api/workspaces/:id"
+	h := func(m, p string, body bool, fn router.Handler) {
+		if strings.HasPrefix(p, ws+"/git/") {
+			fn = repoAware(fn) // nestedrepos.go
+		}
+		r.Handle(m, p, Group, body, fn)
+	}
 	get, post, put, del := http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete
 
 	h(get, "/api/workspaces", false, s.list)
@@ -128,6 +133,7 @@ func (s *Service) Register(r *router.Registry) {
 		r.HandleWSPrefix(WorkspaceWSPrefix, Group, s.WorkspaceSocket(s.Proxy))
 	}
 
+	h(get, ws+"/git/repos", false, s.gitRepos) // Go's own
 	h(get, ws+"/git/status", false, s.gitStatus)
 	h(get, ws+"/git/is-repo", false, s.gitIsRepo)
 	h(post, ws+"/git/init", false, s.gitInit)
@@ -378,12 +384,26 @@ func threadCount(ctx context.Context, q querier, id string) (int64, error) {
 	return n, err
 }
 
-// shownThreadCount is threadCount without the bot rooms' hidden lanes, for
-// the number a client shows; what a delete or a move must not lose counts
-// them all.
-func shownThreadCount(ctx context.Context, q querier, id string) (int64, error) {
+// projectThreadCountSQL counts a project and every worktree descended from
+// it. path accumulates visited ids, so a corrupt parent chain cannot recurse
+// forever. botlane.NotLane keeps the same rows out as the thread list.
+var projectThreadCountSQL = `WITH RECURSIVE project_tree(id, path) AS (
+    SELECT ?1, ',' || ?1 || ',' FROM workspaces WHERE id = ?1
+    UNION ALL
+    SELECT w.id, pt.path || w.id || ','
+    FROM workspaces w JOIN project_tree pt ON w.parent_workspace_id = pt.id
+    WHERE instr(pt.path, ',' || w.id || ',') = 0
+)
+SELECT count(*) FROM chat_threads t JOIN project_tree pt ON t.workspace_id = pt.id
+WHERE ` + botlane.NotLane("t.")
+
+// shownProjectThreadCount is the API's project threadCount: the project's
+// listed threads plus its worktrees'. The sidebar itself walks thread
+// workspace ids up to the project, so this keeps every client reading
+// workspace threadCount in step with it.
+func shownProjectThreadCount(ctx context.Context, q querier, id string) (int64, error) {
 	var n int64
-	err := q.QueryRowContext(ctx, `SELECT count(*) FROM chat_threads WHERE workspace_id = ? AND `+botlane.NotLane(""), id).Scan(&n)
+	err := q.QueryRowContext(ctx, projectThreadCountSQL, id).Scan(&n)
 	return n, err
 }
 
@@ -583,7 +603,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 	}
 	out := make([]any, 0, len(list))
 	for _, ws := range list {
-		n, err := shownThreadCount(ctx, db, ws.ID())
+		n, err := shownProjectThreadCount(ctx, db, ws.ID())
 		if err != nil {
 			return err
 		}
@@ -605,7 +625,7 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) 
 	if err != nil || ws == nil {
 		return err
 	}
-	n, err := shownThreadCount(r.Context(), db, ws.ID())
+	n, err := shownProjectThreadCount(r.Context(), db, ws.ID())
 	if err != nil {
 		return err
 	}
@@ -663,6 +683,9 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, raw []byte, ove
 	if runtime.GOOS == "windows" && hostID == "" && p == "This PC" {
 		httpx.Error(w, r, 400, "Choose a drive or a folder in it.")
 		return nil
+	}
+	if runtime.GOOS == "windows" && hostID == "" {
+		p = wholeWslShare(p)
 	}
 	// getWorkspaceByPath(path, remoteHostId ?? null): "" is a string host.
 	var existing *workspace

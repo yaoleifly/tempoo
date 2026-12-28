@@ -23,12 +23,13 @@ func (hdsPrefs) Set(key string, v any)        { artPrefSet(key, v) }
 
 // hdsPending is the rename or close the sidebar asks about.
 type hdsPending struct {
-	kind  string // renameTab, renameWorkspace, closeTab, closeWorkspace, closeWorktree, mergePR, deleteChat, newGroup, renameGroup
+	kind  string // renameTab, renameWorkspace, closeTab, closeWorkspace, closeWorktree, mergePR, deleteChat, newGroup, renameGroup, moveAllCore, moveAllTui
 	tab   herdr.Tab
 	ws    herdr.Workspace
 	pr    hdsPR // mergePR: the PR, and the pane whose folder is on it
 	pane  herdr.Pane
 	group herdr.ThreadGroup
+	host  string // the computer it is on; empty: the selected one
 }
 
 // hdsCtxMenu is a row's or a chip's context menu.
@@ -38,6 +39,7 @@ type hdsCtxMenu struct {
 	group     *herdr.ThreadGroup
 	groupTabs []string
 	groupWS   *herdr.Workspace
+	host      string // the row's computer; empty: the selected one (All computers shows every one's rows)
 	x, y      float32
 	muted     bool // tab/workspace muted now
 	canMu     bool // the host's Alma can mute it
@@ -65,8 +67,15 @@ type hdsCtxMenu struct {
 	permPane *herdr.Pane
 	// snoozedPane is set when the row's pane is currently snoozed/scheduled to resume.
 	snoozedPane *herdr.Pane
-	// snoozePaneID is a non-snoozed pane that can be manually snoozed from the menu.
-	snoozePaneID string
+	// laterTabID is the tab id offered for Later in the context menu; laterUntil > 0
+	// when the tab is currently in Later.
+	laterTabID string
+	laterUntil int64
+	// laterOnly: the clock at a row's end opened it, for the times alone.
+	laterOnly bool
+	// doneTabID is the tab offered Done, or, isDone, its way back to the list.
+	doneTabID string
+	isDone    bool
 	// moveTui is the tab's Herdr Core pane when the herdr TUI runs beside
 	// it, so its chat can move back there (hds_move_tui.go).
 	moveTui string
@@ -105,6 +114,8 @@ type hdsState struct {
 	mergeFor           *App
 	sideHold           int
 	ob                 hdsOnboardState
+	versions           hdsAgentVersions
+	accounts           hdsAccounts
 	// migrateClosed: the hosts whose note about moving into Herdr Core
 	// the user closed (hds_migrate.go), read once from the prefs.
 	migrateClosed map[string]bool
@@ -167,6 +178,9 @@ type hdsState struct {
 	// grouping instead; the Working and Settled sections fold; pinTab is
 	// the open conversation, kept in pinSec while it stays open.
 	byWorkspace bool
+	computerOf  string // the open conversation last frame (hds_by_computer.go)
+	// tree is the Tree style's folders (hds_tree.go).
+	tree hdsTreeState
 	// wsStyle is how the workspace filter looks (hds_wsstyle.go): chips,
 	// cards or deck; wsCardsOpen shows every card; deckDX is a swipe so far.
 	wsStyle     string
@@ -187,8 +201,10 @@ type hdsState struct {
 	// "status" what needs you first, "name".
 	spaceSort                                   string
 	deckDX                                      float32
-	workingFolded, settledFolded, snoozedFolded bool
-	pinTab, pinSec                              string
+	workingFolded, settledFolded, snoozedFolded, laterFolded bool
+	// doneFolded: the Done section (hds_done.go), folded until opened.
+	doneFolded bool
+	pinTab, pinSec                                           string
 	// Pinned chats and workspaces (hds_pinned.go): per host, the tab/workspace
 	// ids in pin order, kept here only for a host whose Alma doesn't keep them;
 	// pinMoved / pinWsMoved are the hosts whose old local pins went up to Alma.
@@ -197,6 +213,13 @@ type hdsState struct {
 	pinnedWs     map[string][]string
 	pinWsMoved   map[string]bool
 	pinnedFolded bool
+	// Later chats (hds_later.go): local fallback per host, migration flag, and
+	// the map currently active while drawing rows inside hdsLaterSection.
+	later       map[string]map[string]int64
+	laterMoved  map[string]bool
+	laterRowMap map[string]int64
+	// doneRows is set while drawing the rows of the Done section.
+	doneRows bool
 	// Thread groups (hds_groups.go): local fallback map per host and
 	// collapsed group IDs per host.
 	groups          map[string]map[string]herdr.ThreadGroup
@@ -224,9 +247,13 @@ type hdsState struct {
 	folding    bool
 	starting   bool
 	ctxMenu    *hdsCtxMenu
+	askHost    string // the computer of the menu being drawn, for the dialog it opens
 	ctxShown   hdsCtxMenu
 	ctxPres    presence
 	ctxSubOpen string
+
+	ctxCoyote subCoyoteState // the way to its open submenu (ux_principles.go)
+
 	drag       *hdsDrag
 	dragged    time.Time // a drop's click is not an open
 	// split is a row pressed, maybe dragged out beside a chat
@@ -242,7 +269,8 @@ type hdsState struct {
 	closeSkip              bool // the close-tab confirm's "Don't ask again" (hds_closeskip.go)
 	deletePres             presence
 	deleteRecord           bool // the delete confirm's "Also delete … session" (hds_delete.go)
-	mergePres              presence
+	mergePres, moveAllPres presence
+	moveAllTitle           string
 	renameText, renameErr  string
 	renameBusy             bool
 	renameSelected         bool // the name was selected on open (origin's input.select())
@@ -253,7 +281,9 @@ type hdsState struct {
 	newWsBusy              bool
 	newWsErr               string
 	newWsStore             *herdr.Store
-	newWsDirs              []string // more folders (hds_folders.go)
+	newWsMachine           string      // the ssh computer it is made on; "" for the store's
+	ssh                    hdsMachines // hds_machines.go
+	newWsDirs              []string    // more folders (hds_folders.go)
 	newWsDirIn             string
 	newWsDirsOpen          bool
 	folders                hdsFolders           // hds_folders.go
@@ -280,6 +310,7 @@ type hdsState struct {
 	// while refreshing in the background (hds_launch.go, hdc_picker.go).
 	launchCache map[string]herdr.AgentLaunch
 	shownPane   string // the pane the main area shows now
+	shownRoute  string // the route it went by (hdsFollowRoute)
 	seen        string // pane+status last marked seen
 	routeWas    map[string]herdr.Route
 	autoOpen    string
@@ -522,6 +553,22 @@ func (a *App) hdsSelected() hdsSel {
 	return s
 }
 
+// hdsOnHost is sel for the computer id: All computers lists every one's
+// chats, and two computers' tabs can have the same id, so what a row's menu
+// or dialog does goes to the row's own computer.
+func (a *App) hdsOnHost(sel hdsSel, id string) hdsSel {
+	if id == "" || sel.Host != nil && sel.Host.ID == id {
+		return sel
+	}
+	for i := range sel.Hosts.Hosts {
+		if h := sel.Hosts.Hosts[i]; h.ID == id {
+			st, act := a.hdsWatch(id)
+			return hdsSel{Reg: sel.Reg, Hosts: sel.Hosts, Host: &h, Store: st, Activity: act, State: st.State()}
+		}
+	}
+	return sel
+}
+
 // hdsMarkSeen marks a pane read (activity.markSeen), for the pane view.
 func (a *App) hdsMarkSeen(hostID, paneID string) {
 	if a.hds.reg == nil {
@@ -684,7 +731,7 @@ func (a *App) hdsShortcuts(c *ui.Context) {
 func (a *App) hdsAlmaUnread() int {
 	n := 0
 	for id, on := range a.unread {
-		if on && a.threadByID(id) != nil && !a.suppressLeadChildUnread(id) {
+		if on && a.threadSets().listed[id] && !a.suppressLeadChildUnread(id) {
 			n++
 		}
 	}

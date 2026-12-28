@@ -43,3 +43,40 @@ final class ListFetches<Kind: Comparable & Sendable> {
         await task.value
     }
 }
+
+/// A fetch asked again on its own after it fails, sooner at first
+/// (`PollBackoff`). One at a time, as the list's are, so an older answer
+/// never lands on a newer one. Android: ListFetches.kt.
+@MainActor
+final class RetriedFetch {
+    private let fetches = ListFetches<ListFetch>()
+    private var waits: PollBackoff
+    private var retry: Task<Void, Never>?
+
+    init(base: Double = 2, cap: Double = 30) { waits = PollBackoff(base: base, cap: cap) }
+
+    /// `op` returns false to be asked again.
+    func run(_ op: @escaping @MainActor () async -> Bool) async {
+        await fetches.run(.refresh) { [weak self] _ in
+            let done = await op()
+            guard let self else { return }
+            if done {
+                stop()
+                waits.reset()
+            } else if retry == nil {
+                let wait = waits.next(changed: false)
+                retry = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(wait))
+                    guard let self, !Task.isCancelled else { return }
+                    retry = nil
+                    await run(op)
+                }
+            }
+        }
+    }
+
+    func stop() {
+        retry?.cancel()
+        retry = nil
+    }
+}

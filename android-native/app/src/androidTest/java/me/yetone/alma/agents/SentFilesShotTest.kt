@@ -64,13 +64,15 @@ class SentFilesShotTest {
         override suspend fun shutdown() {}
     }
 
-    private fun bash(id: String, cmd: String) =
-        HerdrChatItem(id, HerdrChatItem.Kind.Tool, null, emptyList(), HerdrToolCall(id, "Bash", cmd.take(60), mapOf("command" to JsonValue.Str(cmd)), "ok", emptyList(), false, true), false, time = Instant.now())
+    private fun bash(id: String, cmd: String, out: String = "ok") =
+        HerdrChatItem(id, HerdrChatItem.Kind.Tool, null, emptyList(), HerdrToolCall(id, "Bash", cmd.take(60), mapOf("command" to JsonValue.Str(cmd)), out, emptyList(), false, true), false, time = Instant.now())
 
     private val items = listOf(
         HerdrChatItem("u", HerdrChatItem.Kind.User, "Export the Q3 report as a PDF and send it to me with the chart.", emptyList(), null, false, time = Instant.now()),
         bash("t1", "cd ~/work/report && pandoc report.md -o \"/Users/me/work/report/Q3 report.pdf\""),
-        bash("t2", "alma send file \"/Users/me/work/report/Q3 report.pdf\" \"Q3 report\""),
+        // Through a variable: only what the send printed names the file.
+        bash("t2", "A=\$(command -v alma); \"\$A\" send file \"/Users/me/work/report/Q3 report.pdf\"; echo \"exit \$?\"",
+            "✅ Sent /Users/me/work/report/Q3 report.pdf to the user: it shows in their Alma chat as a file they can open.\nexit 0"),
         bash("t3", "alma send photo /Users/me/work/report/chart.png"),
         HerdrChatItem("a", HerdrChatItem.Kind.Assistant, "Sent you the report and the chart.", emptyList(), null, false, time = Instant.now()),
     )

@@ -43,11 +43,13 @@ function agentModel(text: string, fail?: Error): LanguageModelV3 {
 describe('acpSummaryLanguageModelV3', () => {
     it('makes each summary call in a session of its own, never the thread’s, and stops it after', async () => {
         const built: string[] = [];
+        const originalThreads: string[] = [];
         const stopped: string[] = [];
         const model = acpSummaryLanguageModelV3(
             { provider: 'acp', modelId: 'opus', threadId: 'th1' },
-            async key => {
+            async (key, requestThreadId) => {
                 built.push(key);
+                originalThreads.push(requestThreadId);
                 return agentModel(`summary ${built.length}`);
             },
             async key => {
@@ -65,6 +67,7 @@ describe('acpSummaryLanguageModelV3', () => {
         expect(built[0]).not.toBe('th1');
         expect(built[0].startsWith('th1')).toBe(true);
         expect(built[1]).not.toBe(built[0]);
+        expect(originalThreads).toEqual(['th1', 'th1']);
         expect(stopped).toEqual(built);
     });
 

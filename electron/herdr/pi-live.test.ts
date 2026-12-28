@@ -267,11 +267,12 @@ describe('pi live extension', () => {
             expect(readPiPidSession(process.pid, { home: h })).toBeNull();
 
             let sid = '01a24b25-15e8-7607-952d-7150c2dead53';
+            let sessionFile: string | undefined;
             const ctx = {
                 mode: 'tui',
                 sessionManager: {
                     getSessionId: () => sid,
-                    getSessionFile: () => `/u/.pi/agent/sessions/--a--/2026_${sid}.jsonl`,
+                    getSessionFile: () => sessionFile ?? `/u/.pi/agent/sessions/--a--/2026_${sid}.jsonl`,
                     getCwd: () => '/u/a',
                 },
             };
@@ -312,6 +313,14 @@ describe('pi live extension', () => {
             expect(JSON.parse(fs.readFileSync(liveFile, 'utf8')).message.content[0].text).toBe('final answer');
             on.get('tool_execution_start')?.({}, ctx);
             expect(fs.existsSync(liveFile)).toBe(false);
+
+            // `--session-dir ./x` gives a relative file; "" is only for a pi that keeps none (--no-session).
+            sessionFile = path.join('x', `2026_${sid}.jsonl`);
+            on.get('agent_start')?.({}, ctx);
+            expect(readPiPidSession(process.pid, { home: h })?.sessionFile).toBe(path.resolve(sessionFile));
+            sessionFile = '';
+            on.get('agent_start')?.({}, ctx);
+            expect(readPiPidSession(process.pid, { home: h })?.sessionFile).toBeNull();
 
             on.get('session_shutdown')?.({}, ctx);
             expect(readPiPidSession(process.pid, { home: h })).toBeNull();

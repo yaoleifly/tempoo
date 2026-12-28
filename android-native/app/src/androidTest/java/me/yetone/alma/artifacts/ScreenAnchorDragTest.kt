@@ -122,6 +122,44 @@ class ScreenAnchorDragTest {
         assertTrue("the pinch zoomed: $zoomed", zoomed.scale > 1.2f)
     }
 
+    /** Two fingers sliding up side by side, over a picture zoomed in to its
+     *  middle: the page scrolls, the picture stays (X: @sun76790508). */
+    @Test fun twoFingersScrollTheZoomedPage() {
+        val events = mutableListOf<PageTouchSurface.Event>()
+        val start = PageZoom(2f, Offset(-160f, -100f))
+        var zoomed = start
+        rule.setContent {
+            Box(Modifier.size(box.width.dp, box.height.dp).testTag("pad")) {
+                PageTouchSurface(
+                    size = box, pageSize = page, zoom = zoomed, onZoom = { zoomed = it }, longPress = true, tapDrag = true,
+                    perAxis = true, anchorDrag = true, onEvent = { events += it }, modifier = Modifier.size(box.width.dp, box.height.dp),
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("pad").performTouchInput {
+            val px = { p: Offset -> Offset(p.x.dp.toPx(), p.y.dp.toPx()) }
+            down(0, px(Offset(130f, 150f)))
+            advanceEventTime(20)
+            down(1, px(Offset(190f, 150f)))
+            for (i in 1..20) {
+                advanceEventTime(16)
+                updatePointerTo(0, px(Offset(130f, 150f - 5f * i)))
+                updatePointerTo(1, px(Offset(190f, 150f - 5f * i)))
+                move()
+            }
+            up(0); up(1)
+        }
+        rule.waitForIdle()
+        val scrolls = events.filterIsInstance<PageTouchSurface.Event.Scroll>()
+        assertEquals("the picture stays", start, zoomed)
+        assertTrue("only scrolls: $events", events.size == scrolls.size)
+        // 100 dp up, less what it took to tell: 2.5 page points a dp at 2×.
+        val dy = scrolls.sumOf { it.by.y.toDouble() }
+        assertTrue("scrolled down with the fingers: $dy", dy in 200.0..250.5)
+        assertTrue("not sideways", abs(scrolls.sumOf { it.by.x.toDouble() }) < 1)
+    }
+
     @Test fun trackpadHeldFingerAndDragDrags() {
         val sent = mutableListOf<JsonValue>()
         val app = AlmaApplication.app

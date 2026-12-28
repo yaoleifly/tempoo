@@ -587,6 +587,9 @@ func botAvatarLiveSpec(c *ui.Context, p *theme.Palette, spec botAvatarSpec, body
 	if !spec.isFace() {
 		return botAvatarSpecView(c, p, spec, body, seed, size, false, false)
 	}
+	if el, ok := botPictureView(c, p, spec, size, mood); ok {
+		return el
+	}
 	ensureBotProfiles()
 	still := c.Preferences().ReduceMotion || w3On()
 	key := seed + "|" + strconv.Itoa(int(size*4)) + "|" + slot

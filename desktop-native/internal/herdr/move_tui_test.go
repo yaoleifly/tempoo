@@ -70,8 +70,12 @@ func TestCanMoveToTui(t *testing.T) {
 		{core, "hc:p1", false},
 		{both, "", false},
 	} {
-		if got := CanMoveToTui(c.snap, c.pane); got != c.want {
+		if got := CanMoveToTui(State{Snapshot: c.snap}, c.pane); got != c.want {
 			t.Errorf("CanMoveToTui(%v, %q) = %v, want %v", c.snap.Workspaces, c.pane, got, c.want)
 		}
+	}
+	// Every chat left the herdr TUI, so it has no workspace, but it runs.
+	if st := (State{Snapshot: core, Migration: Migration{Known: true, OnCore: 1}}); !CanMoveToTui(st, "hc:p1") || CanMoveToTui(st, "p2") {
+		t.Error("an empty herdr TUI")
 	}
 }

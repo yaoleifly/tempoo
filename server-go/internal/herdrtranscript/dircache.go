@@ -12,6 +12,7 @@ package herdrtranscript
 // hide a second change in the same tick).
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"sync"
@@ -201,4 +202,16 @@ func (f *foundFiles) drop(k string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.m, k)
+}
+
+// DirNames is the names in dir, sorted, from the listing kept while dir is
+// unchanged. They are shared: never write to them.
+func DirNames(dir string) ([]string, error) {
+	if l := listing(dir); l != nil {
+		return l.names, nil
+	}
+	if _, err := os.Stat(dir); err != nil {
+		return nil, err
+	}
+	return nil, errors.New("not a folder that can be read")
 }

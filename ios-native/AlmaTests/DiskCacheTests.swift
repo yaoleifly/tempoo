@@ -8,10 +8,15 @@ final class DiskCacheTests: XCTestCase {
         let lock = NSLock()
         var gets: [String] = []
         var body = Data("picture".utf8)
+        /// What an up-to-date computer answers a chat's `preview` with.
+        var small: Data?
         var displayName: String { "fake" }
         var isEncrypted: Bool { true }
         func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
             lock.withLock { gets.append(path) }
+            if let small, path.contains("preview=") {
+                return HTTPResponse(status: 200, headers: ["x-alma-preview": "small"], body: small)
+            }
             return HTTPResponse(status: 200, headers: [:], body: self.body)
         }
         func stream(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> (RelayResponseHead, AsyncThrowingStream<Data, Error>) {
@@ -76,6 +81,54 @@ final class DiskCacheTests: XCTestCase {
         _ = try await api.imageData(url: "/Users/me/outputs/chart.png")
         _ = try await api.imageData(url: "/Users/me/outputs/chart.png")
         XCTAssertEqual(backend.gets.count, 3)
+    }
+
+    /// A chat's picture comes down small, once; opening it brings the picture
+    /// itself, which the chat uses from then on (#707).
+    func testAChatsPictureComesDownSmall() async throws {
+        let backend = CountingBackend()
+        backend.small = Data("small".utf8)
+        let api = AlmaAPI(backend: backend, scope: "mac-1", disk: DiskCache(directory: dir, capacity: 1 << 20))
+        let img = "http://localhost:23001/api/gallery/cache/upload-0123456789abcdef.png"
+        for _ in 0..<2 {
+            let got = try await api.chatImageData(url: img, tall: 780)
+            XCTAssertEqual(got, Data("small".utf8))
+        }
+        XCTAssertEqual(backend.gets, ["/api/gallery/cache/upload-0123456789abcdef.png?preview=780"])
+        let whole = try await api.imageData(url: img)
+        XCTAssertEqual(whole, Data("picture".utf8))
+        let after = try await api.chatImageData(url: img, tall: 780)
+        XCTAssertEqual(after, Data("picture".utf8))
+        XCTAssertEqual(backend.gets.count, 2)
+        // Neither would decode: both are fetched again.
+        api.forgetImage(url: img)
+        _ = try await api.chatImageData(url: img, tall: 780)
+        XCTAssertEqual(backend.gets.count, 3)
+    }
+
+    /// An older computer sends the picture itself, and it is kept as that.
+    func testAnOlderComputerSendsThePictureItself() async throws {
+        let backend = CountingBackend()
+        let api = AlmaAPI(backend: backend, scope: "mac-1", disk: DiskCache(directory: dir, capacity: 1 << 20))
+        let img = "/api/herdr/image/0123456789abcdef0123456789abcdef.png"
+        _ = try await api.chatImageData(url: img, tall: 780)
+        let whole = try await api.imageData(url: img)
+        XCTAssertEqual(whole, Data("picture".utf8))
+        XCTAssertEqual(backend.gets, [img + "?preview=780"])
+        // A file that can change is asked for each time, small too.
+        _ = try await api.chatImageData(url: "/Users/me/outputs/chart.png", tall: 780)
+        _ = try await api.chatImageData(url: "/Users/me/outputs/chart.png", tall: 780)
+        XCTAssertEqual(backend.gets.count, 3)
+        XCTAssertTrue(backend.gets.last?.hasSuffix("&preview=780") == true, backend.gets.last ?? "")
+        // A picture of the web, or one with no height: as before.
+        XCTAssertFalse(AlmaAPI.hasSmallCopy("/api/assets/x.png"))
+        XCTAssertFalse(AlmaAPI.hasSmallCopy("/api/herdr/files/binary?path=x.png"))
+        // What an agent sent, and a picture its reply names, have one.
+        _ = try await api.chatImageData(url: HerdrSent.url(pane: "w1:p2", path: "/Users/me/out/shot.png"), tall: 780)
+        XCTAssertTrue(backend.gets.last?.hasSuffix("&preview=780") == true, backend.gets.last ?? "")
+        XCTAssertTrue(AlmaAPI.hasSmallCopy("/api/herdr/file?path=x.png"))
+        _ = try await api.chatImageData(url: "/api/herdr/image/00000000000000000000000000000000.png", tall: 0)
+        XCTAssertEqual(backend.gets.last, "/api/herdr/image/00000000000000000000000000000000.png")
     }
 
     func testAnImageThatWouldNotDecodeIsFetchedAgain() async throws {

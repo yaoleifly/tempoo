@@ -522,7 +522,7 @@ struct ScreenKeyboardBar: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ScreenPasteButton(live: live, fill: floating ? keyFill : nil)
-                        ForEach(ScreenModifier.allCases) { m in
+                        ForEach(ScreenModifier.on(live.resolvedShortcutPlatform)) { m in
                             ScreenModifierKey(live: live, modifier: m)
                         }
                         Rectangle()

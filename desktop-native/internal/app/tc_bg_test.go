@@ -57,7 +57,7 @@ func TestThemeBackgroundImage(t *testing.T) {
 		tt := ui.NewTester(a.View, 1200, 800)
 		for i := 0; i < 50; i++ {
 			tt.Frame()
-			if bg := a.tcStyleOf("nord").bg; bg == "" || tcBgBitmap(bg, nil) != nil {
+			if bg := a.tcStyleOf("paper").bg; bg == "" || tcBgBitmap(bg, nil) != nil {
 				break
 			}
 			time.Sleep(20 * time.Millisecond)
@@ -66,7 +66,7 @@ func TestThemeBackgroundImage(t *testing.T) {
 		im := tt.Image()
 		if out := os.Getenv("ALMA_E2E_SHOTS"); out != "" {
 			name := "tcbg-plain.png"
-			if a.tcStyleOf("nord").bg != "" {
+			if a.tcStyleOf("paper").bg != "" {
 				name = "tcbg-worn.png"
 			}
 			if f, err := os.Create(filepath.Join(out, name)); err == nil {
@@ -77,10 +77,10 @@ func TestThemeBackgroundImage(t *testing.T) {
 		return im.RGBAAt(900, 400)
 	}
 	plain, _ := liveApp()
-	plain.settingsTree = map[string]any{"themeConfig": map[string]any{"lightTheme": "nord", "darkTheme": "nord"}}
+	plain.settingsTree = map[string]any{"themeConfig": map[string]any{"lightTheme": "paper", "darkTheme": "nord"}}
 	worn, _ := liveApp()
-	worn.settingsTree = map[string]any{"themeConfig": map[string]any{"lightTheme": "nord", "darkTheme": "nord",
-		"styles": map[string]any{"nord": tcStyle{bg: dst}.value()}}}
+	worn.settingsTree = map[string]any{"themeConfig": map[string]any{"lightTheme": "paper", "darkTheme": "nord",
+		"styles": map[string]any{"paper": tcStyle{bg: dst}.value(), "nord": tcStyle{bg: dst}.value()}}}
 	p0, p1 := center(plain), center(worn)
 	if !(int(p1.R)-int(p1.G) > int(p0.R)-int(p0.G)+15) {
 		t.Fatalf("pane does not wear the image: plain %v, with background %v", p0, p1)

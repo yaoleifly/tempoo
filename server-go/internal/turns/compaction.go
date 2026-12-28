@@ -361,6 +361,29 @@ func (c *midTurnCompaction) tryReArmSuspended(stepNumber int, currentTokens floa
 	return true
 }
 
+// compactionStep returns the usage for context decisions only. Magpie's
+// agy-tui hands off further calls of one generation with a single cached
+// token. The SDK can strip its tool_handoff label, so require the exact
+// counts and a tool response. Never change the step's accounting usage.
+func compactionStep(last *ai.StepResult) (ai.Usage, []ai.ModelMessage, bool) {
+	var usage ai.Usage
+	tools := []ai.ModelMessage{}
+	if last != nil {
+		usage = last.Usage
+		for _, m := range last.Response.Messages {
+			if m.Role == "tool" {
+				tools = append(tools, m)
+			}
+		}
+	}
+	cache := usage.InputTokenDetails.CacheReadTokens
+	if len(tools) > 0 && usage.InputTokens != nil && *usage.InputTokens == 1 &&
+		usage.OutputTokens != nil && *usage.OutputTokens == 0 && cache != nil && *cache == 1 {
+		return ai.Usage{}, tools, true
+	}
+	return usage, tools, false
+}
+
 // step runs prepareStep's compaction for one step. messages are what the step
 // would be sent with; the result is the replacement list and the thinking
 // signatures it unbound, or nil when nothing was compacted. heartbeat keeps
@@ -377,12 +400,8 @@ func (c *midTurnCompaction) step(ctx context.Context, o ai.PrepareStepOptions, m
 		last = c.previousCallLast
 		c.mu.Unlock()
 	}
-	var usage ai.Usage
-	var usageKnown bool
-	if last != nil {
-		usage = last.Usage
-		usageKnown = last.Usage.InputTokens != nil && *last.Usage.InputTokens != 0
-	}
+	usage, tools, handoff := compactionStep(last)
+	usageKnown := usage.InputTokens != nil && *usage.InputTokens != 0
 	// Mid-turn anti-thrash / convergence breaker (Discord: iamguantik):
 	// verify against the very next real provider measurement (even during the
 	// 2-step cooldown, which is the exact step carrying the post-compaction
@@ -421,14 +440,6 @@ func (c *midTurnCompaction) step(ctx context.Context, o ai.PrepareStepOptions, m
 			c.recordThrash("delete", 0)
 		}
 	}
-	tools := []ai.ModelMessage{}
-	if last != nil {
-		for _, m := range last.Response.Messages {
-			if m.Role == "tool" {
-				tools = append(tools, m)
-			}
-		}
-	}
 	c.mu.Lock()
 	suspended := c.state.Suspended
 	c.mu.Unlock()
@@ -436,7 +447,9 @@ func (c *midTurnCompaction) step(ctx context.Context, o ai.PrepareStepOptions, m
 		if !c.spacingMet(o.StepNumber) {
 			return nil, nil
 		}
-		if suspended {
+		// A handoff cannot re-arm on a low projection. Still check the full
+		// history against the normal trigger below, including the Node path.
+		if suspended && !handoff {
 			if usageKnown {
 				inTok := float64(*usage.InputTokens)
 				outTok, cacheTok := 0.0, 0.0

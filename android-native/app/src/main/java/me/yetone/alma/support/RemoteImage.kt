@@ -7,22 +7,28 @@ package me.yetone.alma.support
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.AnimatedImageDrawable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,6 +76,9 @@ object ImageCache {
     const val DISPLAY_PIXELS = 1600
     /** The tallest a chat image is drawn, in dp ([RemoteImage]'s default). */
     const val DISPLAY_HEIGHT = 260
+    /** Width to height of the narrowest a chat image is drawn: a longer one
+     *  (a scrolled page) shows its top, not a thread of a few dp. */
+    const val NARROWEST = 0.4f
 
     sealed interface LoadOutcome {
         data class Loaded(val bitmap: Bitmap) : LoadOutcome
@@ -86,6 +95,7 @@ object ImageCache {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
     private val inflight = HashMap<String, Deferred<LoadOutcome>>()
+    private val whole = SharedFetch<ByteArray>(fetchScope)
     private val lastScopeForUrl = HashMap<String, String>()
     private var memoryWatch: android.content.ComponentCallbacks2? = null
 
@@ -107,8 +117,8 @@ object ImageCache {
             images.get(key)?.let { return LoadOutcome.Loaded(it) }
             inflight[key] ?: fetchScope.async {
                 val outcome = try {
-                    val data = api.imageData(url)
                     val screen = screenPixels()
+                    val data = api.chatImageData(url, screen.second)
                     val bmp = withContext(Dispatchers.Default) { decode(data, screen) }
                     if (bmp != null) LoadOutcome.Loaded(bmp)
                     else {
@@ -147,7 +157,8 @@ object ImageCache {
     private suspend fun bytes(url: String, api: AlmaApi?, file: File?): ByteArray? =
         file?.let { withContext(Dispatchers.IO) { runCatching { it.readBytes() }.getOrNull() } }
         ?: if (url.startsWith("data:")) withContext(Dispatchers.Default) { java.util.Base64.getDecoder().decode(url.substringAfter(',')) }
-        else api?.imageData(url)
+        // The page and the look whether it moves ask at the same moment.
+        else api?.let { whole.of(cacheKey(url, it.scope)) { it.imageData(url) } }
 
     /** The picture as sent, for the full-screen viewer and saving. Not kept decoded; its bytes come from the disk cache when the chat showed it. */
     suspend fun fullImage(url: String, api: AlmaApi?, file: File? = null): Bitmap? {
@@ -160,6 +171,16 @@ object ImageCache {
             null
         }
     }
+
+    /** The picture as one that plays, when it is a GIF or a WebP that moves. */
+    suspend fun moving(url: String, api: AlmaApi?, file: File? = null): AnimatedImageDrawable? =
+        try {
+            bytes(url, api, file)?.let { movingPicture(it) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
 
     /**
      * A page of the full-screen viewer: the picture with the pixels a [boxW] x
@@ -237,6 +258,13 @@ object ImageCache {
     }
 
     /** Synchronous peek, so a re-composed row shows a cached image without a placeholder frame. */
+    /** Pictures a computer said it doesn't have, asked for once a run. */
+    private val missing = HashSet<String>()
+
+    fun isMissing(url: String, api: AlmaApi?): Boolean = synchronized(missing) { cacheKey(url, api?.scope) in missing }
+
+    fun noteMissing(url: String, api: AlmaApi?) { synchronized(missing) { missing += cacheKey(url, api?.scope) } }
+
     fun cached(url: String, scope: String? = null): Bitmap? {
         images.get(cacheKey(url, scope))?.let { return it }
         if (scope == null) {
@@ -260,7 +288,12 @@ object ImageCache {
      */
     fun chatPixels(w: Int, h: Int, floor: Int, screenLong: Int, tall: Int): Int {
         if (w <= 0 || h <= 0) return floor
-        val drawn = if (w > h) minOf(screenLong, (tall.toLong() * w / h).toInt()) else tall
+        val drawn = when {
+            w > h -> minOf(screenLong, (tall.toLong() * w / h).toInt())
+            // Drawn cropped, as wide as that; a texture any phone can hold.
+            w < h * NARROWEST -> minOf(4096, (tall * NARROWEST * h / w).toInt())
+            else -> tall
+        }
         return minOf(maxOf(floor, drawn), maxOf(w, h))
     }
 
@@ -374,8 +407,15 @@ internal enum class Turn(/** The number a JPEG has for it. */ val said: Int, val
 
 private val RETRY_DELAYS_MS = longArrayOf(600L, 1500L, 3000L)
 
+/**
+ * Called by a row that has just become taller by itself, before the frame it
+ * grew in is measured: a chat resting on its end goes on resting there
+ * (postmortem/742). The same lambda each time, or every row composes again.
+ */
+val LocalKeepsEnd = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 @Composable
-fun RemoteImage(url: String, maxHeight: Dp = 260.dp) {
+fun RemoteImage(url: String, maxHeight: Dp = 260.dp, parts: List<String> = emptyList()) {
     val app = LocalApp.current
     val lightbox = LocalLightbox.current
     val computer = LocalHerdrComputer.current
@@ -389,17 +429,36 @@ fun RemoteImage(url: String, maxHeight: Dp = 260.dp) {
     }
     var image by remember(resolvedScope, url) { mutableStateOf(ImageCache.cached(url, resolvedScope)) }
     var failed by remember(resolvedScope, url) { mutableStateOf(false) }
+    var missing by remember(resolvedScope, url) { mutableStateOf(parts.isNotEmpty() && ImageCache.isMissing(url, resolvedApi)) }
+    if (missing) {
+        // A cut picture this computer can't put together (MessagePictures.kt).
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            parts.forEach { key(it) { RemoteImage(it, maxHeight) } }
+        }
+        return
+    }
     var retryTick by remember(resolvedScope, url) { mutableIntStateOf(0) }
 
     val img = image ?: ImageCache.cached(url, resolvedScope)
+    val keepsEnd = LocalKeepsEnd.current
+    val shown = remember(resolvedScope, url) { booleanArrayOf(img != null) }
+    SideEffect {
+        if (img != null && !shown[0]) {
+            shown[0] = true
+            keepsEnd?.invoke()
+        }
+    }
     if (img != null) {
+        val aspect = img.width.toFloat() / img.height.coerceAtLeast(1)
+        val long = aspect < ImageCache.NARROWEST
         Image(
             img.asImageBitmap(),
             contentDescription = null,
-            contentScale = ContentScale.Fit,
+            contentScale = if (long) ContentScale.Crop else ContentScale.Fit,
+            alignment = if (long) Alignment.TopCenter else Alignment.Center,
             modifier = Modifier
                 .heightIn(max = maxHeight)
-                .aspectRatio(img.width.toFloat() / img.height.coerceAtLeast(1), matchHeightConstraintsFirst = true)
+                .aspectRatio(aspect.coerceAtLeast(ImageCache.NARROWEST), matchHeightConstraintsFirst = true)
                 .clip(RoundedCornerShape(14.dp))
                 .semantics { contentDescription = "Image"; onClick("Opens full screen") { lightbox?.show(img, url); true } }
                 .pressable { lightbox?.show(img, url) },
@@ -454,10 +513,16 @@ fun RemoteImage(url: String, maxHeight: Dp = 260.dp) {
                     return@LaunchedEffect
                 }
                 ImageCache.LoadOutcome.Permanent -> {
+                    if (parts.isNotEmpty()) { ImageCache.noteMissing(url, api); missing = true }
                     failed = true
                     return@LaunchedEffect
                 }
                 ImageCache.LoadOutcome.NotFound -> {
+                    if (parts.isNotEmpty()) {
+                        ImageCache.noteMissing(url, api)
+                        missing = true
+                        return@LaunchedEffect
+                    }
                     if (attempt > 0) {
                         failed = true
                         return@LaunchedEffect

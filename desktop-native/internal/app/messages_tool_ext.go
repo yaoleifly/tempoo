@@ -13,7 +13,6 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
-	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -56,12 +55,14 @@ func (a *App) msgTools() *msgToolStore {
 
 func (a *App) msgToolsPeek() *msgToolStore { return msgToolStores[a] }
 
-// msgIsCompletion is isAttemptCompletionToolName.
-var msgCompletionRe = lazyre.New(`[:.]AttemptCompletion$`)
-
+// msgIsCompletion is isAttemptCompletionToolName. It is asked of every step
+// of every reply on screen each frame, so it looks at the name's end only: a
+// pattern read an agent's whole script to get there (#814).
 func msgIsCompletion(name string) bool {
-	return name == "AttemptCompletion" || msgCompletionRe.MatchString(name) ||
-		strings.EqualFold(name, "attempt_completion")
+	if head, ok := strings.CutSuffix(name, "AttemptCompletion"); ok {
+		return head == "" || head[len(head)-1] == ':' || head[len(head)-1] == '.'
+	}
+	return strings.EqualFold(name, "attempt_completion")
 }
 
 // msgToolCardExt draws a standalone tool part; true when it handled it.
@@ -166,7 +167,11 @@ func (a *App) msgToolOnEvent(ev api.Event) {
 	switch ev.Type {
 	case "ptc_inner_call":
 		a.msgPtcOnEvent(ev.Data)
-	case "subagent_message_added", "subagent_message_delta", "subagent_message_completed":
+	case "subagent_message_delta":
+		if d, err := ev.Delta(); err == nil {
+			a.msgSubApply(ev.Type, msgSubEvent{Context: d.Context, Deltas: d.Deltas})
+		}
+	case "subagent_message_added", "subagent_message_completed":
 		a.msgSubOnEvent(ev.Type, ev.Data)
 	case "thread_generating":
 		var d struct {

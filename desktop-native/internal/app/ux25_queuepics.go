@@ -64,7 +64,7 @@ func ux25QueueLabel(m *cmpQueued) string {
 	if n == 0 {
 		return ""
 	}
-	return "[" + strconv.Itoa(n) + " " + i18n.T("chat.queuedMessages.files", "file(s)") + "]"
+	return "[" + i18n.Counted(strconv.Itoa(n), i18n.T("chat.queuedMessages.files", "file(s)")) + "]"
 }
 
 func ux25Or(s, d string) string {

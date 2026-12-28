@@ -542,3 +542,74 @@ func TestAgySessionsLogIsSure(t *testing.T) {
 	}
 	s.Panes(nil)
 }
+
+// agy's index is read again only when it or its write-ahead log changed.
+func TestAgyRecentKept(t *testing.T) {
+	root := t.TempDir()
+	file := filepath.Join(root, "conversation_summaries.db")
+	db, err := sql.Open("sqlite3", "file:"+file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	run := func(q string, args ...any) {
+		t.Helper()
+		if _, err := db.ExecContext(context.Background(), q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("PRAGMA journal_mode=WAL")
+	run("CREATE TABLE conversation_summaries (conversation_id TEXT, workspace_uris TEXT, last_modified_time TEXT, step_count INTEGER)")
+	add := func(id string) {
+		t.Helper()
+		run("INSERT INTO conversation_summaries VALUES (?, ?, ?, 3)", "0193a1b2-c3d4-7e5f-8a9b-00000000000"+id, `["file:///w"]`, "2026-12-20 01:02:03")
+	}
+	look := func() string {
+		var ids []string
+		for _, r := range AgyRecentConversations([]string{root}) {
+			ids = append(ids, r.ID[len(r.ID)-1:])
+		}
+		slices.Sort(ids)
+		return strings.Join(ids, " ")
+	}
+	old := time.Now().Add(-time.Hour)
+	age := func(at time.Time) {
+		t.Helper()
+		for _, f := range []string{file, file + "-wal"} {
+			if err := os.Chtimes(f, at, at); err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+		}
+	}
+	add("a")
+	if got := look(); got != "a" { // written just now: not kept
+		t.Fatalf("first look = %q", got)
+	}
+	if _, ok := agyRecents.m[file]; ok {
+		t.Fatal("kept an index written a moment ago")
+	}
+	age(old)
+	if got := look(); got != "a" {
+		t.Fatalf("old index = %q", got)
+	}
+	if _, ok := agyRecents.m[file]; !ok {
+		t.Fatal("an index at rest wasn't kept")
+	}
+	// Proof that it is the kept answer: the file says b too, under its old
+	// time and size.
+	kept := agyRecents.m[file]
+	add("b")
+	if got := look(); got != "a b" {
+		t.Fatalf("after a write to the log = %q", got)
+	}
+	age(old)
+	agyRecents.m[file] = agyRecentKept{dbStampOf(file), dbStampOf(file + "-wal"), kept.list}
+	if got := look(); got != "a" {
+		t.Fatalf("an unchanged index was read again: %q", got)
+	}
+	age(old.Add(time.Minute))
+	if got := look(); got != "a b" {
+		t.Fatalf("after its time moved = %q", got)
+	}
+}

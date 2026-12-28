@@ -24,7 +24,7 @@ Each message supports:
 ### Text Input
 Type your message in the input field at the bottom. Press **Enter** to send or **Shift+Enter** for a new line.
 
-For a long message, click the arrows in the corner of the message box. It opens into a large page where **Enter** starts a new line and **Cmd+Enter** (**Ctrl+Enter** on Windows and Linux) sends. Sending, the arrows again or **Esc** close it.
+For a long message, click the arrows in the corner of the message box. It opens into a large page where **Enter** starts a new line and **Cmd+Enter** (**Ctrl+Enter** on Windows and Linux) sends. Sending, clicking the arrows again or pressing **Esc** closes it.
 
 ### Model Selection
 Click the model dropdown to switch between models mid-conversation.

@@ -11,6 +11,7 @@ describe('real cron CLI external target routing', () => {
     let server: Server;
     let base: string;
     const writes: Array<{ method: string; payload: CronJobPayload }> = [];
+    const sends: Array<{ url: string; body: Record<string, string> }> = [];
     let existingPayload: CronJobPayload;
     beforeAll(async () => {
         server = createServer(async (request, response) => {
@@ -18,6 +19,17 @@ describe('real cron CLI external target routing', () => {
             if (request.url?.startsWith('/api/threads/')) {
                 response.statusCode = request.url.endsWith('/alma-thread') ? 200 : 404;
                 response.end('{}');
+                return;
+            }
+            if (request.url === '/api/plugin-channels') {
+                response.end(JSON.stringify({ channels: [{ key: 'plugin:onebot:qq', name: 'QQ', accepts: ['image'], chats: [{ chat: '10001/42', address: 'plugin:onebot:qq/10001/42', name: 'Team', kind: 'group' }] }] }));
+                return;
+            }
+            if (request.url?.startsWith('/api/chat/')) {
+                let body = '';
+                for await (const chunk of request) body += chunk;
+                sends.push({ url: request.url, body: JSON.parse(body) });
+                response.end('{"ok":true}');
                 return;
             }
             if (request.method === 'GET') {
@@ -77,5 +89,31 @@ describe('real cron CLI external target routing', () => {
     it('allows an explicit platform and target update together without guessing', async () => {
         await cli('update', 'fixture-job', '--delivery-platform', 'discord', '--deliver-to', '456');
         expect(writes).toEqual([{ method: 'PUT', payload: { deliveryPlatform: 'discord', deliverTo: '456' } }]);
+    });
+
+    // yetone/alma#512
+    const qq = 'plugin:onebot:qq/10001/42';
+    it("takes the one address of a plugin's chat apart", async () => {
+        await add('--deliver-to', qq);
+        await add('--delivery-platform', 'plugin:onebot:qq', '--deliver-to', '10001/42');
+        existingPayload = { deliverTo: '123', deliveryPlatform: 'discord' };
+        await cli('update', 'fixture-job', '--deliver-to', qq);
+        const payload = { deliveryPlatform: 'plugin:onebot:qq', deliverTo: '10001/42' };
+        expect(writes).toEqual([{ method: 'POST', payload }, { method: 'POST', payload }, { method: 'PUT', payload }]);
+    });
+    it("refuses a plugin's chat that is not allowed", async () => {
+        await expect(add('--deliver-to', 'plugin:onebot:qq/10001/43')).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining('not an allowed chat of QQ') });
+        expect(writes).toHaveLength(0);
+    });
+    it("lists and reaches the chats of plugins' channels", async () => {
+        const alma = (...args: string[]) => run(process.execPath, [resolve('bin/alma'), 'send', ...args], { env: { ...process.env, ALMA_API_URL: base } });
+        expect((await alma('chats')).stdout).toBe(`QQ (text, image)\n  ${qq}  Team  (group)\n`);
+        await alma('text', '--chat', qq, 'hello');
+        await alma('photo', '--chat', qq, 'package.json', 'today');
+        const url = `/api/chat/${encodeURIComponent(qq)}`;
+        expect(sends).toEqual([
+            { url: `${url}/send-text`, body: { text: 'hello' } },
+            { url: `${url}/send-photo`, body: { filePath: resolve('package.json'), caption: 'today' } },
+        ]);
     });
 });

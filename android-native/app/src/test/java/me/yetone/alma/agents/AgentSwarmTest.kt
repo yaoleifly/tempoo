@@ -73,7 +73,7 @@ class AgentSwarmTest {
     @Test fun tree() {
         val rows = Swarm.tree(snap(base)).map { it.first.name to it.second }
         assertEquals(
-            listOf("coordinator" to 0, "api" to 1, "api-h1" to 2, "web" to 1, "loose" to 0, "old" to 0),
+            listOf("coordinator" to 0, "api" to 0, "api-h1" to 1, "web" to 0, "loose" to 0, "old" to 0),
             rows,
         )
     }
@@ -121,7 +121,61 @@ class AgentSwarmTest {
         assertEquals(200f, c.x, 0.01f)
         assertTrue(n.any { it.name == Swarm.YOU })
         val h1 = n.first { it.name == "api-h1" }
-        assertEquals(13f, h1.r, 0f)
+        assertEquals(14f, h1.r, 0f)
         assertTrue(n.none { it.name == "old" })
+    }
+
+    @Test fun layoutStaysOnThePage() {
+        for ((w, h) in listOf(400f to 400f, 393f to 560f, 360f to 480f, 900f to 640f)) {
+            val s = snap(base)
+            val nodes = swarmLayout(s, w, h)
+            for (n in nodes) {
+                assertTrue("${n.name} at $w x $h", n.x - n.r >= 0 && n.x + n.r <= w)
+                assertTrue("${n.name} at $w x $h", n.y - n.r >= 0 && n.y + n.r <= h)
+            }
+            val labels = swarmLabels(nodes, swarmEdges(s, null), w, h) { androidx.compose.ui.geometry.Size(it.length * 7f, 15f) }
+            assertEquals(nodes.map { it.name }.toSet(), labels.keys)
+            for ((name, l) in labels) {
+                assertTrue("$name at $w x $h", l.at.left >= 0 && l.at.right <= w && l.at.top >= 0 && l.at.bottom <= h)
+                for (n in nodes) if (n.name != name) {
+                    val x = n.x.coerceIn(l.at.left, l.at.right) - n.x
+                    val y = n.y.coerceIn(l.at.top, l.at.bottom) - n.y
+                    assertTrue("$name over ${n.name}", x * x + y * y > n.r * n.r)
+                }
+            }
+        }
+    }
+
+    @Test fun standings() {
+        val by = snap(base).members.associateBy { it.name }
+        assertEquals("working", Swarm.standing(by["api"]!!))
+        assertEquals("blocked", Swarm.standing(by["api-h1"]!!))
+        assertEquals("done", Swarm.standing(by["web"]!!))
+        assertEquals("waiting", Swarm.standing(by["loose"]!!))
+        assertEquals("working", Swarm.standing(by["loose"]!!.copy(state = "starting")))
+        assertEquals("waiting", Swarm.standing(by["loose"]!!.copy(state = "something new")))
+    }
+
+    @Test fun grouped() {
+        val t = java.time.Instant.parse("2026-12-28T10:00:00Z")
+        val a = snap(base).posts.first().copy(agent = "api", kind = null, channel = null, time = t)
+        val b = a.copy(seq = 9, time = t.plusSeconds(60))
+        assertTrue(Swarm.grouped(a, b))
+        assertTrue(Swarm.grouped(a.copy(kind = "brief"), b.copy(kind = "brief")))
+        assertEquals(false, Swarm.grouped(a, b.copy(agent = "web")))
+        assertEquals(false, Swarm.grouped(a, b.copy(channel = "ops")))
+        assertEquals(false, Swarm.grouped(a, b.copy(kind = "done")))
+        assertEquals(false, Swarm.grouped(a.copy(kind = "done"), b.copy(kind = "done")))
+        assertEquals(false, Swarm.grouped(a, b.copy(time = t.plusSeconds(180))))
+        assertEquals(false, Swarm.grouped(a, b.copy(time = null)))
+    }
+
+    @Test fun longPosts() {
+        assertEquals(false, Swarm.isLong("short", 300f, 15f))
+        assertEquals(false, Swarm.isLong(List(9) { "a line" }.joinToString("\n"), 300f, 15f))
+        assertTrue(Swarm.isLong(List(10) { "a line" }.joinToString("\n"), 300f, 15f))
+        // 40 columns at 300 wide: a wide character takes two.
+        assertEquals(false, Swarm.isLong("a".repeat(360), 300f, 15f))
+        assertTrue(Swarm.isLong("字".repeat(200), 300f, 15f))
     }
 }

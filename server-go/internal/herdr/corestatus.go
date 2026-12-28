@@ -170,23 +170,16 @@ func titleWords(v any) string {
 // reported after the agent exits to its shell (herdrdev/herdr-core#57),
 // which would list a bare shell as an agent. A terminal back at the shell
 // it started with has no agent: hc says so elsewhere; on Windows, where hc
-// names the shell regardless, the process list does.
+// names the shell regardless, the process list does. So it does for a shell
+// run for a command (`sh -c 'pi "…"; true'`, runsScript), in front all the
+// while: its agent was gone from the list with its status (X: @shenggxhz).
 func (s *CoreStatus) DropLeftStatus(terminals []*jsonx.Object) {
 	ask := false
 	for _, t := range terminals {
-		status := objOf(t.Val("status"))
-		if status == nil || (!jsonx.Truthy(status.Val("state")) && !jsonx.Truthy(status.Val("app"))) {
+		if !statusAtShell(t) {
 			continue
 		}
-		fg := objOf(t.Val("foreground"))
-		var fgPid any
-		if fg != nil {
-			fgPid = fg.Val("pid")
-		}
-		if !IsShellTerminal(t) || !jsonx.Truthy(fgPid) || (jsonx.Truthy(t.Val("pid")) && fgPid != t.Val("pid")) {
-			continue
-		}
-		if s.Deps.Windows && liveLocal(t) {
+		if (s.Deps.Windows || runsScript(t)) && liveLocal(t) {
 			ask = true
 			if s.Deps.Claude.shellKeepsAgent(t) {
 				continue
@@ -197,6 +190,21 @@ func (s *CoreStatus) DropLeftStatus(terminals []*jsonx.Object) {
 	if ask {
 		s.Deps.Claude.RefreshProcesses(false)
 	}
+}
+
+// statusAtShell: a terminal at the shell it started with, with an agent's
+// status.
+func statusAtShell(t *jsonx.Object) bool {
+	status := objOf(t.Val("status"))
+	if status == nil || (!jsonx.Truthy(status.Val("state")) && !jsonx.Truthy(status.Val("app"))) {
+		return false
+	}
+	fg := objOf(t.Val("foreground"))
+	var fgPid any
+	if fg != nil {
+		fgPid = fg.Val("pid")
+	}
+	return IsShellTerminal(t) && jsonx.Truthy(fgPid) && (!jsonx.Truthy(t.Val("pid")) || fgPid == t.Val("pid"))
 }
 
 // shellKeepsAgent: no process list yet, or an agent runs under the

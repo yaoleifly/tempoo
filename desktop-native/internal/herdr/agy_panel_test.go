@@ -126,3 +126,34 @@ func TestWithCommandEchoesOutput(t *testing.T) {
 		t.Fatalf("recorded: %d items, want 3", len(got))
 	}
 }
+
+// TestPluginSkillByItsShortName: Claude Code records a plugin's skill typed
+// by its own name alone under its full one, and the chat, looking for the
+// name that was typed, added "Shown on the terminal" beside it (X: @JingDi21).
+func TestPluginSkillByItsShortName(t *testing.T) {
+	recorded := func(text string) []ChatItem {
+		return []ChatItem{{ID: "a1", Kind: KindAssistant, Text: "hello"}, {ID: "n1", Kind: KindNotice, Command: "input", Text: text}}
+	}
+	for _, c := range []struct {
+		name, text string
+		want       int
+	}{
+		{"hello", "/demo:hello Ann", 1},
+		{"hello", "/hello Ann", 1},
+		{"hello", "/demo:hello", 1},
+		{"demo:hello", "/demo:hello\nAnn", 1},
+		{"demo:hello", "/other:hello Ann", 0},
+		{"demo:hello", "/hello", 0},
+		{"hello", "/demo:greet hello", 0},
+		{"hello", "demo:hello", 0},
+		{"hello", "", 0},
+	} {
+		if got := CommandCount(recorded(c.text), nil, c.name); got != c.want {
+			t.Errorf("/%s in %q: %d, want %d", c.name, c.text, got, c.want)
+		}
+	}
+	echo := []LocalCommandEcho{{ID: "e1", Name: "hello", Text: "/hello Ann", AfterID: "a1"}}
+	if got := WithCommandEchoes(recorded("/demo:hello Ann"), nil, echo); len(got) != 2 {
+		t.Errorf("%d items, want the recorded two", len(got))
+	}
+}

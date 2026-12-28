@@ -35,6 +35,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -106,6 +107,19 @@ fun RTCVideoSurface(
     }
 }
 
+/** The pixels a video is drawn in for a view of [view] pixels showing frames
+ *  of [frame]: the view's own, but never more than the frame has. A zoomed
+ *  remote screen is laid out several times the phone's size, and a drawing
+ *  buffer that followed it (up to 9696×5454, 210 MB each, made anew at every
+ *  step of the pinch) is past what a phone's GPU draws (Discord: fan). The
+ *  view stretches the buffer over itself, so it keeps the view's shape. */
+internal fun videoBuffer(view: IntSize, frame: IntSize): IntSize {
+    if (view.width <= 0 || view.height <= 0 || frame.width <= 0 || frame.height <= 0) return view
+    val k = maxOf(frame.width.toFloat() / view.width, frame.height.toFloat() / view.height)
+    if (k >= 1f) return view
+    return IntSize(Math.round(view.width * k).coerceAtLeast(1), Math.round(view.height * k).coerceAtLeast(1))
+}
+
 /** TextureView + EglRenderer: what `RTCMTLVideoView` is on iOS. */
 private class VideoTextureView(context: Context) : TextureView(context), TextureView.SurfaceTextureListener, VideoSink {
     private val renderer = EglRenderer("RTCVideoSurface")
@@ -113,6 +127,10 @@ private class VideoTextureView(context: Context) : TextureView(context), Texture
     private var lastW = 0
     private var lastH = 0
     private var hadSurface = false
+    /** The frames' size as the main thread knows it, and the drawing
+     *  buffer's (videoBuffer). */
+    private var frameSize = IntSize.Zero
+    private var buffer = IntSize.Zero
     @Volatile private var surfaceUp = false
     @Volatile private var counter: ScreenVideoCounter? = null
     @Volatile private var shown = true
@@ -179,7 +197,11 @@ private class VideoTextureView(context: Context) : TextureView(context), Texture
         if (w != lastW || h != lastH) {
             lastW = w
             lastH = h
-            post { onFrameSize?.invoke(w, h) }
+            post {
+                frameSize = IntSize(w, h)
+                surfaceTexture?.let(::fitBuffer)
+                onFrameSize?.invoke(w, h)
+            }
         }
         renderer.onFrame(frame)
         if (surfaceUp && shown) counter?.shown()
@@ -188,13 +210,26 @@ private class VideoTextureView(context: Context) : TextureView(context), Texture
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
         val recreated = hadSurface
         hadSurface = true
+        buffer = IntSize(width, height)
+        fitBuffer(surface)
         renderer.createEglSurface(surface)
         surfaceUp = true
         counter?.surface(this, isAttachedToWindow)
         if (recreated) post { onSurfaceRecreated?.invoke() }
     }
 
-    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {}
+    /** The view has just set the buffer to its own size. */
+    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+        buffer = IntSize(width, height)
+        fitBuffer(surface)
+    }
+
+    private fun fitBuffer(surface: SurfaceTexture) {
+        val fit = videoBuffer(IntSize(width, height), frameSize)
+        if (fit == buffer || fit.width <= 0 || fit.height <= 0) return
+        buffer = fit
+        surface.setDefaultBufferSize(fit.width, fit.height)
+    }
 
     /** The texture stays ours (false) until the render thread has let go of
      *  it, then goes: nothing here waits on the main thread. */
@@ -267,9 +302,9 @@ object PageTouchSurface {
  *  events, and pinches into a local zoom. A tap clicks where it landed. A
  *  one-finger drag scrolls the page under the finger; once the page is
  *  zoomed in, it slides the zoomed view first and scrolls the page only
- *  when the view has reached an edge. Two fingers pinch to zoom about
- *  their midpoint, and moving them together slides the zoomed view the
- *  same way (at 1× they scroll the page). With `momentum`, a drag let go
+ *  when the view has reached an edge. Two fingers coming apart or together
+ *  zoom about their midpoint; sliding side by side they scroll the page
+ *  under them, zoomed in or not. With `momentum`, a drag let go
  *  while moving glides on and slows, as a page scrolls under a finger
  *  here; the next touch stops it. Every touch is consumed, so the
  *  sheet's drag-to-dismiss never moves with a finger scrolling the page.
@@ -354,15 +389,39 @@ fun PageTouchSurface(
                     min(0f, max(viewport.height - size.height * scale, offset.y)),
                 )
 
+                // The page follows a finger that moved by `d` at `p`.
+                // Dragging it down means scrolling up; a box point is 1/scale
+                // of a page point when zoomed.
+                fun scroll(d: Offset, p: Offset) {
+                    onEventS.value(PageTouchSurface.Event.Scroll(pagePoint(p), Offset(-d.x / z.scale * pageScale, -d.y / z.scale * pageScale)))
+                }
+
                 fun slide(d: Offset, p: Offset) {
                     val wanted = z.offset + d
                     val taken = clamp(wanted, z.scale)
                     val left = wanted - taken
                     if (taken != z.offset) setZoom(z.copy(offset = taken))
                     if (abs(left.x) > 0.01f || abs(left.y) > 0.01f) {
-                        // Dragging the page down means scrolling up; a box point
-                        // is 1/scale of a page point when zoomed.
-                        onEventS.value(PageTouchSurface.Event.Scroll(pagePoint(p), Offset(-left.x / z.scale * pageScale, -left.y / z.scale * pageScale)))
+                        scroll(left, p)
+                    }
+                }
+
+                // Lets go of a finger moving at `v` (px/s): `step` goes on by
+                // itself, 5% slower each 1/60 s, as the iOS glide, until it
+                // is under 20 dp/s.
+                fun glideOn(v: Velocity, step: (Offset) -> Unit) {
+                    val fling = Offset(v.x / density, v.y / density)
+                    if (fling.getDistance() <= 250f) return
+                    glide[0] = glideScope.launch {
+                        var speed = fling
+                        var prev = withFrameNanos { it }
+                        while (speed.getDistance() > 20f) {
+                            val now = withFrameNanos { it }
+                            val dt = ((now - prev) / 1e9f).coerceIn(0f, 0.05f)
+                            prev = now
+                            speed *= 0.95f.pow(dt * 60f)
+                            step(speed * dt)
+                        }
                     }
                 }
 
@@ -392,6 +451,12 @@ fun PageTouchSurface(
                 var pinchStartDist = 1f
                 var pinchAnchor = Offset.Zero
                 var pinchLeftover = Offset.Zero
+                // What two fingers turned out to do: decided once, by the
+                // first to pass 8% closer or further apart, or 10 dp of
+                // sliding side by side (iOS: TwoFinger).
+                var two = TwoFinger.Undecided
+                var twoStart = Offset.Zero
+                var twoLast = Offset.Zero
                 val velocity = VelocityTracker()
                 velocity.addPosition(down.uptimeMillis, down.position)
                 val anchor = if (anchorDrag) AnchorDrag().also { it.began(down.id.value, start, down.uptimeMillis) } else null
@@ -473,10 +538,23 @@ fun PageTouchSurface(
                         if (!pinching) {
                             pinching = true
                             pinched = true
-                            pinchStartScale = z.scale
+                            two = TwoFinger.Undecided
+                            twoStart = mid
                             pinchStartDist = dist
-                            pinchAnchor = Offset((mid.x - z.offset.x) / z.scale, (mid.y - z.offset.y) / z.scale)
-                            pinchLeftover = Offset.Zero
+                            velocity.resetTracking()
+                        } else if (two == TwoFinger.Undecided) {
+                            if (abs(dist / pinchStartDist - 1f) > 0.08f) {
+                                two = TwoFinger.Zoom
+                                pinchStartScale = z.scale
+                                pinchStartDist = dist
+                                pinchAnchor = Offset((mid.x - z.offset.x) / z.scale, (mid.y - z.offset.y) / z.scale)
+                                pinchLeftover = Offset.Zero
+                            } else if ((mid - twoStart).getDistance() > 10f) {
+                                two = TwoFinger.Scroll
+                                scroll(mid - twoLast, mid)
+                            }
+                        } else if (two == TwoFinger.Scroll) {
+                            scroll(mid - twoLast, mid)
                         } else {
                             val hasOverflow = size.width > viewport.width + 0.5f || size.height > viewport.height + 0.5f
                             val maxPinch = if (!hasOverflow) PageTouchSurface.maxScale else {
@@ -500,6 +578,8 @@ fun PageTouchSurface(
                                 onEventS.value(PageTouchSurface.Event.Scroll(pagePoint(mid), Offset(-d.x / scale * pageScale, -d.y / scale * pageScale)))
                             }
                         }
+                        twoLast = mid
+                        velocity.addPosition(pressed[0].uptimeMillis, mid * density)
                         continue
                     }
 
@@ -517,13 +597,18 @@ fun PageTouchSurface(
                     }
 
                     if (pinching) {
-                        // The pinch ended (a finger lifted).
+                        // The two fingers are done (one lifted).
                         pinching = false
+                        if (two == TwoFinger.Scroll) {
+                            val from = twoLast
+                            if (momentum) glideOn(velocity.calculateVelocity()) { scroll(it, from) }
+                        }
+                        val zoomed = two == TwoFinger.Zoom
                         val hasOverflow = size.width > viewport.width + 0.5f || size.height > viewport.height + 0.5f
-                        if (z.scale < 1.03f) {
+                        if (zoomed && z.scale < 1.03f) {
                             setZoom(if (hasOverflow) PageZoom(1f, clamp(z.offset, 1f)) else PageZoom())
                         }
-                        if (z.scale > 1f) Haptics.selection()
+                        if (zoomed && z.scale > 1f) Haptics.selection()
                     }
 
                     if (pressed.isEmpty()) {
@@ -542,22 +627,7 @@ fun PageTouchSurface(
                                 onEventS.value(PageTouchSurface.Event.Tap(at))
                             }
                         } else if (momentum && moved && !pinched) {
-                            val v = velocity.calculateVelocity()
-                            val fling = Offset(v.x / density, v.y / density)
-                            if (fling.getDistance() > 250f) {
-                                glide[0] = glideScope.launch {
-                                    // Slows by 5% each 1/60 s, as the iOS glide; stops under 20 dp/s.
-                                    var speed = fling
-                                    var prev = withFrameNanos { it }
-                                    while (speed.getDistance() > 20f) {
-                                        val now = withFrameNanos { it }
-                                        val dt = ((now - prev) / 1e9f).coerceIn(0f, 0.05f)
-                                        prev = now
-                                        speed *= 0.95f.pow(dt * 60f)
-                                        slide(speed * dt, up)
-                                    }
-                                }
-                            }
+                            glideOn(velocity.calculateVelocity()) { slide(it, up) }
                         }
                         break
                     }
@@ -601,6 +671,9 @@ fun PageTouchSurface(
 /** Whether a point in the box's own dp is on the box the page shows through. */
 internal fun pageTouchInBox(p: Offset, viewport: Size): Boolean =
     p.x >= 0f && p.y >= 0f && p.x <= viewport.width && p.y <= viewport.height
+
+/** What PageTouchSurface's two fingers are doing. */
+private enum class TwoFinger { Undecided, Zoom, Scroll }
 
 /** PageTouchSurface's memory of the last tap, across gestures. */
 private class LastTap {

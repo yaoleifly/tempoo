@@ -136,7 +136,7 @@ func TestReasoningFoldsWhenAnswerStarts(t *testing.T) {
 	}
 }
 
-// Auto-collapse reasoning keeps live thinking folded to one header line
+// Fold thinking (Settings) keeps live thinking folded to one header line
 // until opened by hand (X: huangqiqiqiqiqi); clicking the header opens
 // and closes it again.
 func TestReasoningAutoCollapseSetting(t *testing.T) {

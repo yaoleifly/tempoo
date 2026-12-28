@@ -232,7 +232,7 @@ private fun ArchivedRow(chat: ArchivedChat, separator: Boolean, busy: Boolean, s
     val anchor = rememberContextMenuAnchor()
     val fill = LocalSectionFill.current ?: Theme.Surface.cell
     Box(Modifier.contextMenuAnchor(anchor)) {
-        SwipeRow(trailing = listOf(SwipeAction("Forget", "trash", Sys.red, forget))) {
+        SwipeRow(trailing = listOf(SwipeAction("Forget", "trash", Sys.red, forget)), fullSwipe = false) {
             Box(Modifier.background(fill)) {
                 IosRow(onClick = reopen, onLongClick = { Haptics.impact(Haptics.Impact.Light); menu = true }, separator = separator) {
                     ArchivedLines(chat, busy, snippet, query)

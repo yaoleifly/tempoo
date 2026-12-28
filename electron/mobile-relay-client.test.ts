@@ -409,6 +409,18 @@ describe('MobileRelayClient E2E pairing refuses plaintext traffic', () => {
         c.stop();
     });
 
+    it('stays on the local server: a path that does not begin with a slash is refused', async () => {
+        const { c, ws } = await client(false);
+        ws.emit('message', JSON.stringify({ t: 'hreq', id: 'h3', method: 'GET', path: '@other.test/x', headers: {} }));
+        ws.emit('message', JSON.stringify({ t: 'wopen', id: 'w3', path: '@other.test/x' }));
+        await flush();
+        expect(fetchSpy).not.toHaveBeenCalled();
+        expect(sockets.length).toBe(1);
+        expect(frames(ws).find(f => f.id === 'h3')).toEqual({ t: 'herr', id: 'h3', message: 'Bad path' });
+        expect(frames(ws).find(f => f.id === 'w3')).toEqual({ t: 'werr', id: 'w3', message: 'Bad path' });
+        c.stop();
+    });
+
     it('still opens the encrypted tunnel', async () => {
         const { c, ws } = await client(true);
         ws.emit('message', JSON.stringify({ t: 'wopen', id: 'w2', path: '/__alma_e2e__' }));

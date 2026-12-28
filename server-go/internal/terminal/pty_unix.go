@@ -15,6 +15,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// ptyKind: the PTY passes on what the program writes, as it is.
+const ptyKind = ""
+
 var drain = exitDrain{after: 200}
 
 type unixProc struct {

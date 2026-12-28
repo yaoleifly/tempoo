@@ -61,6 +61,7 @@ const (
 	cairoStatusSuccess         = 0
 	fcResultMatch              = 0
 	fcMatchPattern             = 0
+	fcRGBANone                 = 5
 	fcLangEqual                = 0
 	fcSetApplication           = 1
 	gTrue, gFalse          int = 1, 0
@@ -116,9 +117,10 @@ type (
 )
 
 var pangoLib struct {
-	gObjectRef   func(obj uintptr) uintptr
-	gObjectUnref func(obj uintptr)
-	gFree        func(p uintptr)
+	gObjectRef        func(obj uintptr) uintptr
+	gObjectUnref      func(obj uintptr)
+	gObjectGetPointer func(object uintptr, name string, value *uintptr, end uintptr)
+	gFree             func(p uintptr)
 
 	fontMapListFamilies   func(fontMap uintptr, families **uintptr, n *int32)
 	fontFamilyGetName     func(family uintptr) *byte
@@ -182,6 +184,8 @@ var pangoLib struct {
 	cairoFontOptionsHintStyle func(options uintptr, style int32)
 	cairoFontOptionsSubpixel  func(options uintptr, order int32)
 	cairoScaledFontFace       func(font uintptr) uintptr
+	cairoFontFaceFromPattern  func(pattern uintptr) uintptr
+	cairoFontFaceDestroy      func(face uintptr)
 	cairoScaledFontMatrix     func(font uintptr, m *cairoMatrix)
 	cairoScaledFontOptions    func(font, options uintptr)
 	cairoScaledFontCreate     func(face uintptr, fontMatrix, ctm *cairoMatrix, options uintptr) uintptr
@@ -206,6 +210,9 @@ var pangoLib struct {
 	fcPatternCreate           func() uintptr
 	fcPatternDestroy          func(pattern uintptr)
 	fcPatternAddString        func(pattern uintptr, object, s string) int32
+	fcPatternAddInteger       func(pattern uintptr, object string, value int32) int32
+	fcPatternDuplicate        func(pattern uintptr) uintptr
+	fcPatternDel              func(pattern uintptr, object string) int32
 	fcPatternGetLangSet       func(pattern uintptr, object string, n int32, out *uintptr) int32
 	fcLangSetHasLang          func(langs uintptr, lang string) int32
 	fcConfigSubstitute        func(config, pattern uintptr, kind int32) int32
@@ -256,6 +263,7 @@ func loadPango() error {
 	}
 	l := &pangoLib
 	bind(gobject, &l.gObjectRef, "g_object_ref")
+	bind(gobject, &l.gObjectGetPointer, "g_object_get")
 	bind(gobject, &l.gObjectUnref, "g_object_unref")
 	bind(glib, &l.gFree, "g_free")
 	bind(pango, &l.fontMapListFamilies, "pango_font_map_list_families")
@@ -312,6 +320,8 @@ func loadPango() error {
 	bind(cairo, &l.cairoFontOptionsHintStyle, "cairo_font_options_set_hint_style")
 	bind(cairo, &l.cairoFontOptionsSubpixel, "cairo_font_options_set_subpixel_order")
 	bind(cairo, &l.cairoScaledFontFace, "cairo_scaled_font_get_font_face")
+	bind(cairo, &l.cairoFontFaceFromPattern, "cairo_ft_font_face_create_for_pattern")
+	bind(cairo, &l.cairoFontFaceDestroy, "cairo_font_face_destroy")
 	bind(cairo, &l.cairoScaledFontMatrix, "cairo_scaled_font_get_font_matrix")
 	bind(cairo, &l.cairoScaledFontOptions, "cairo_scaled_font_get_font_options")
 	bind(cairo, &l.cairoScaledFontCreate, "cairo_scaled_font_create")
@@ -353,6 +363,9 @@ func loadPango() error {
 		bind(fc, &l.fcPatternCreate, "FcPatternCreate")
 		bind(fc, &l.fcPatternDestroy, "FcPatternDestroy")
 		bind(fc, &l.fcPatternAddString, "FcPatternAddString")
+		bind(fc, &l.fcPatternAddInteger, "FcPatternAddInteger")
+		bind(fc, &l.fcPatternDuplicate, "FcPatternDuplicate")
+		bind(fc, &l.fcPatternDel, "FcPatternDel")
 		bind(fc, &l.fcPatternGetLangSet, "FcPatternGetLangSet")
 		bind(fc, &l.fcLangSetHasLang, "FcLangSetHasLang")
 		bind(fc, &l.fcConfigSubstitute, "FcConfigSubstitute")
@@ -943,10 +956,35 @@ func (e *pangoEngine) scaledFont(f *Font, scale float32, subpixel bool) uintptr 
 	identity := cairoMatrix{xx: 1, yy: 1}
 	opts := l.cairoFontOptionsCreate()
 	l.cairoScaledFontOptions(src, opts)
-	if !subpixel && e.antialias == cairoAntialiasSubpixel {
+	if !subpixel && e.antialias != cairoAntialiasNone {
+		// Also where the desktop's settings leave antialiasing to
+		// fontconfig (cairo's default), which may give the font subpixel
+		// antialiasing (rgba): cairo would draw the glyph so, and draw
+		// would take its colored coverage for a color glyph's, white
+		// whatever the text's color (egoist/mygo#1426). Fonts fontconfig
+		// draws without antialiasing keep it off.
 		l.cairoFontOptionsAntialias(opts, cairoAntialiasGray)
 	}
-	sf := l.cairoScaledFontCreate(l.cairoScaledFontFace(src), &m, &identity, opts)
+	face := l.cairoScaledFontFace(src)
+	// On Cairo 1.16, a font face's fontconfig subpixel order can override
+	// cairoFontOptionsAntialias(CAIRO_ANTIALIAS_GRAY); strip rgba on a
+	// duplicated pattern for the grayscale face (egoist/mygo#1627).
+	if !subpixel && l.fcPatternAddInteger != nil && l.fcPatternDuplicate != nil && l.fcPatternDel != nil {
+		var original uintptr
+		l.gObjectGetPointer(f.native, "pattern", &original, 0)
+		if original != 0 {
+			if pattern := l.fcPatternDuplicate(original); pattern != 0 {
+				l.fcPatternDel(pattern, "rgba")
+				l.fcPatternAddInteger(pattern, "rgba", fcRGBANone)
+				if grayFace := l.cairoFontFaceFromPattern(pattern); grayFace != 0 {
+					face = grayFace
+					defer l.cairoFontFaceDestroy(grayFace)
+				}
+				l.fcPatternDestroy(pattern)
+			}
+		}
+	}
+	sf := l.cairoScaledFontCreate(face, &m, &identity, opts)
 	l.cairoFontOptionsDestroy(opts)
 	if sf == 0 || l.cairoScaledFontStatus(sf) != cairoStatusSuccess {
 		return 0

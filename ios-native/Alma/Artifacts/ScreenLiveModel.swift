@@ -309,8 +309,13 @@ struct ScreenPrivacyScreen: Equatable {
     var state: ScreenPrivacyState?
     var asked = false
 
-    /// The computer can put the curtain up: the switch is shown.
-    var offered: Bool { state != nil && state != .unsupported }
+    /// The computer knows of the curtain: the switch is shown. Also where
+    /// it couldn't put it up, or a choice left on could never be seen or
+    /// turned off (Discord: SayaGoodBye); `failed` says so under it.
+    var offered: Bool { state != nil }
+
+    /// Asked for, and the computer couldn't put it up.
+    func failed(choice: Bool) -> Bool { choice && state == .unsupported }
 
     /// The switch reads off while someone at the computer has it lifted.
     func shown(choice: Bool) -> Bool { choice && state != .dismissed }
@@ -332,7 +337,7 @@ struct ScreenPrivacyScreen: Equatable {
     /// the computer's status says.
     mutating func flipped(_ on: Bool) {
         asked = true
-        guard let s = state, s != .unsupported else { return }
+        guard state != nil else { return }
         state = on ? .on : .off
     }
 }
@@ -451,6 +456,12 @@ final class ScreenLiveModel: Identifiable {
 
     func setShortcutPreset(_ preset: ScreenShortcutPreset) {
         guard shortcutPreset != preset else { return }
+        // A key held on the old bar may not be on the new one to let go.
+        if ScreenModifier.main(resolvedShortcutPlatform) != ScreenModifier.main(preset.resolve(
+            hostPlatform: hostPlatform, hostDesktop: hostDesktop, windowCloseKind: windowCloseKind,
+            hasWorkspaces: !workspaces.isEmpty, typeToUnlock: typeToUnlock)) {
+            modifiers.clear()
+        }
         shortcutPreset = preset
     }
 
@@ -578,25 +589,10 @@ final class ScreenLiveModel: Identifiable {
             guard quality != oldValue else { return }
             UserDefaults.standard.set(quality.rawValue, forKey: ScreenQuality.key)
             if quality != .saver { UserDefaults.standard.set(quality.rawValue, forKey: ScreenQuality.lastFullKey) }
-            if !settingPicture { sendQuality(["quality": qualityJSON]) }
+            sendQuality(["quality": qualityJSON])
         }
     }
-    /// The preset's size is held: a slow link costs frames, not sharpness
-    /// (the session's HD and Native, Discord: Axel Burks).
-    private(set) var qualityHold = UserDefaults.standard.bool(forKey: ScreenQuality.holdKey)
-    @ObservationIgnored private var settingPicture = false
-    var qualityJSON: JSONValue { quality.json(hold: qualityHold) }
-
-    /// The session's Picture choice: a preset, held or left to the link.
-    func setPicture(_ q: ScreenQuality, hold: Bool) {
-        guard q != quality || hold != qualityHold else { return }
-        settingPicture = true
-        qualityHold = hold
-        UserDefaults.standard.set(hold, forKey: ScreenQuality.holdKey)
-        quality = q
-        settingPicture = false
-        sendQuality(["quality": qualityJSON])
-    }
+    var qualityJSON: JSONValue { quality.json }
     /// The Mac encoder's own numbers, every couple of seconds while video streams.
     private(set) var link: ScreenLinkStats?
     var videoReady = false

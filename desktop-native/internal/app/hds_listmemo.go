@@ -62,26 +62,36 @@ func (s *hdsAccSlot) of(day hdsDayKey, measure func() float32) float32 {
 	return s.w
 }
 
-// hdsSplitMemo is hdsSplitSnoozed, with hdsUrgent and hdsTabsOf of the rest.
+// hdsSplitMemo is hdsSplitSnoozed + hdsSplitLater + hdsSplitDone, with hdsUrgent and hdsTabsOf of the rest.
 type hdsSplitMemo struct {
-	ok   bool
-	list []herdr.Conversation
-	// The same agents are asleep from from until until: the wake-up times
+	ok    bool
+	list  []herdr.Conversation
+	later map[string]int64
+	done  map[string]int64
+	// The same agents are snoozed/later from from until until: the wake-up times
 	// on either side of when it was worked out.
 	from, until int64
 
-	snoozed, rest []herdr.Conversation
-	urgent, needs []herdr.Conversation
-	needUnits     int
+	snoozed, laterRows, doneRows, rest []herdr.Conversation
+	urgent, needs                      []herdr.Conversation
+	needUnits                          int
 }
 
 func (m *hdsSplitMemo) of(list []herdr.Conversation, nowMs int64) *hdsSplitMemo {
-	if m.ok && sameList(m.list, list) && nowMs >= m.from && nowMs < m.until {
+	return m.ofPutAway(list, nil, nil, nowMs)
+}
+
+func (m *hdsSplitMemo) ofPutAway(list []herdr.Conversation, later, done map[string]int64, nowMs int64) *hdsSplitMemo {
+	if m.ok && sameList(m.list, list) && maps.Equal(m.later, later) && maps.Equal(m.done, done) && nowMs >= m.from && nowMs < m.until {
 		return m
 	}
-	*m = hdsSplitMemo{ok: true, list: list}
-	m.from, m.until = hdsSnoozeSpan(list, nowMs)
+	*m = hdsSplitMemo{ok: true, list: list, later: maps.Clone(later), done: maps.Clone(done)}
+	sf, su := hdsSnoozeSpan(list, nowMs)
+	lf, lu := hdsLaterSpan(later, nowMs)
+	m.from, m.until = max(sf, lf), min(su, lu)
 	m.snoozed, m.rest = hdsSplitSnoozed(list, nowMs)
+	m.laterRows, m.rest = hdsSplitLater(later, m.rest, nowMs)
+	m.doneRows, m.rest = hdsSplitDone(done, m.rest)
 	m.urgent = hdsUrgent(m.rest)
 	m.needs = hdsTabsOf(m.rest, m.urgent) // whole units: a tab's further agents under its lead
 	m.needUnits = len(hdsUnits(m.needs))

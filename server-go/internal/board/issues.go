@@ -448,10 +448,10 @@ func IssueRemoteOf(dir string, e CLIEnv) (IssueRemote, bool) {
 	return IssueRemote{Provider: p, Host: host, Repo: repo}, true
 }
 
-// FolderIssueRemote is boardView's issueRemote for a board's cwd and
-// workspace (the idle reader's): its folder's repo, as this computer sees it.
-func FolderIssueRemote(cwd, workspace string, workspaces func() []Workspace) (*jsonx.Object, bool) {
-	dir, err := BoardFolder(cwd, workspace, workspaces)
+// FolderIssueRemote is boardView's issueRemote for a board's cwd, workspace
+// and the folder kept for that (the idle reader's): its folder's repo, as this computer sees it.
+func FolderIssueRemote(cwd, workspace, folder string, workspaces func() []Workspace) (*jsonx.Object, bool) {
+	dir, err := BoardFolder(cwd, workspace, folder, workspaces)
 	if err != nil {
 		return nil, false
 	}

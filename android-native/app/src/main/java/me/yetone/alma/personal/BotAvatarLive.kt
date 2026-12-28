@@ -336,6 +336,7 @@ internal fun BotLiveFace(spec: BotAvatarSpec, body: Color, size: Dp, mood: BotMo
     // Shown already in its mood: nothing to play (lists compose rows anew as they scroll).
     var anim by remember { mutableStateOf(BotLiveAnim(mood, -1e9)) }
     var clock by remember { mutableDoubleStateOf(nowSec()) }
+    val shown = me.yetone.alma.design.rememberOnScreen()
     LaunchedEffect(mood, still) {
         // One clock throughout: the frame clock (System.nanoTime's on a
         // device, the test clock under compose tests).
@@ -350,7 +351,7 @@ internal fun BotLiveFace(spec: BotAvatarSpec, body: Color, size: Dp, mood: BotMo
             // A change of mood at the screen's rate; then, thinking, its dots
             // only pulse: 30 a second, as on iOS.
             if (mood != BotMood.THINKING || clock - anim.since < BotLive.MORPH_SEC) withFrameNanos { clock = it / 1e9 }
-            else ambientFrames(Ambient.Fade) { clock = it / 1e9 }
+            else ambientFrames(shown, Ambient.Fade) { clock = it / 1e9 }
         }
     }
     val path = remember { Path() }

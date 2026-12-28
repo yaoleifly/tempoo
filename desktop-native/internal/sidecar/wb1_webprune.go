@@ -11,7 +11,8 @@ import (
 )
 
 // The Web UI's files are named by their content (cmd/almapack/web.go), so
-// every release brings a new alma.<hash>.wasm[.gz] and wasm_exec.<hash>.js.
+// every release brings a new alma.<hash>.wasm[.gz], and now and then a new
+// wasm_exec.<hash>.js or another of the files it fetches (internal/webfiles).
 // A Windows install that the NSIS installer updates in place keeps the old
 // ones: File /r overwrites, it never removes, and each release left ~50 MB
 // in alma-server\resources\web — 22 GB on the C: drive after a few hundred
@@ -19,7 +20,7 @@ import (
 // longer loads. macOS (a signed bundle swapped whole), the zip swap, the
 // AppImage and .deb/.rpm installs replace the whole folder and leave none.
 
-var wb1Versioned = lazyre.New(`^(alma\.[0-9a-f]{8,64}\.wasm|wasm_exec\.[0-9a-f]{8,64}\.js)(\.gz)?$`)
+var wb1Versioned = lazyre.New(`^(alma\.[0-9a-f]{8,64}\.wasm|wasm_exec\.[0-9a-f]{8,64}\.js|[a-z-]+\.[0-9a-f]{12}\.(bin|ttf|wav))(\.gz)?$`)
 
 // Wb1PruneWeb clears the Web UI of the app at exe of earlier versions'
 // files, on Windows.

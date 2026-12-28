@@ -3,8 +3,8 @@ package me.yetone.alma.threads
 // A phone's chat list and herdr's list are laid out as the desktop's
 // sidebar (Discord: Alex): the computer's name on top, then one switch for
 // Alma, herdr and the computer's screen (the desktop's SidebarSideToggle),
-// the list, and along the foot Settings and the layout on the left, a new
-// chat on the right. Port of iOS SideSwitch.swift.
+// the list, and along the foot Settings on the left, a new chat on the
+// right. Port of iOS SideSwitch.swift.
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -42,7 +42,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -223,38 +222,10 @@ fun SideSwitch(
     }
 }
 
-val ThreadsLayout.symbol: String
-    get() = when (this) {
-        ThreadsLayout.Recents -> "clock"
-        ThreadsLayout.Projects -> "folder"
-        ThreadsLayout.Gtd -> "checklist"
-    }
-
-/** Settings and the list's layout at the foot of a phone's list, on the left. */
+/** Settings at the foot of a phone's list, on the left. */
 @Composable
-fun SidebarFootTools(
-    layout: ThreadsLayout,
-    updateDot: Color?,
-    settings: () -> Unit,
-    /** How the layout's chats sort (ChatSort), null where it has no choice. */
-    sort: ChatSort? = null,
-    sorts: List<ChatSort> = emptyList(),
-    pickSort: (ChatSort) -> Unit = {},
-    pickLayout: (ThreadsLayout) -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
+fun SidebarFootTools(updateDot: Color?, settings: () -> Unit) {
     NavButtonGroup(spacing = 8.dp) {
         NavGroupIcon("gearshape", contentDescription = "Settings", badge = updateDot, width = 48.dp) { settings() }
-        Box {
-            NavGroupIcon(layout.symbol, contentDescription = "Layout", width = 48.dp) { Haptics.selection(); open = true }
-            val layouts = ThreadsLayout.entries.map { l -> MenuItem(l.label, l.symbol, checked = l == layout) { pickLayout(l) } }
-            // Projects and GTD sort their chats: Pinned, Recent (and Manual).
-            val sortItems = if (sort == null || sorts.isEmpty()) emptyList() else listOf(MenuItem.Divider, MenuItem(
-                "Sort Chats", "arrow.up.arrow.down", subtitle = sort.label,
-                children = sorts.map { o -> MenuItem(o.label, o.symbol, checked = o == sort) { pickSort(o) } },
-            ))
-            IosMenu(open, { open = false }, layouts + sortItems,
-                offset = DpOffset(0.dp, (-8).dp), alignment = Alignment.BottomStart)
-        }
     }
 }

@@ -19,37 +19,41 @@ import me.yetone.alma.support.L10n
 internal data class ReplyStep(val kind: Kind, val detail: String = "") {
     enum class Kind { Thinking, Searching, Reading, Editing, Running, Delegating, Tool, Writing }
 
+    private fun p(lang: String, en: String, zh: String, ko: String) = when (lang) { "zh" -> L10n.zh(zh); "ko" -> ko; else -> en }
+
     /** The chip's few letters: it has room for about four Chinese characters. */
-    fun chip(zh: Boolean = L10n.chinese): String = when (kind) {
-        Kind.Thinking -> if (zh) "思考中" else "Thinking"
-        Kind.Searching -> if (zh) "查资料" else "Searching"
-        Kind.Reading -> if (zh) "读取中" else "Reading"
-        Kind.Editing -> if (zh) "改文件" else "Editing"
-        Kind.Running -> if (zh) "执行中" else "Running"
-        Kind.Delegating -> if (zh) "分派中" else "Delegating"
-        Kind.Tool -> if (zh) "用工具" else "Using tool"
-        Kind.Writing -> if (zh) "撰写中" else "Writing"
+    fun chip(lang: String = L10n.lang): String = when (kind) {
+        Kind.Thinking -> p(lang, "Thinking", "思考中", "생각 중")
+        Kind.Searching -> p(lang, "Searching", "查资料", "검색 중")
+        Kind.Reading -> p(lang, "Reading", "读取中", "읽는 중")
+        Kind.Editing -> p(lang, "Editing", "改文件", "편집 중")
+        Kind.Running -> p(lang, "Running", "执行中", "실행 중")
+        Kind.Delegating -> p(lang, "Delegating", "分派中", "맡기는 중")
+        Kind.Tool -> p(lang, "Using tool", "用工具", "툴 사용")
+        Kind.Writing -> p(lang, "Writing", "撰写中", "작성 중")
     }
 
-    fun line(zh: Boolean = L10n.chinese): String {
+    fun line(lang: String = L10n.lang): String {
+        val zh = lang == "zh"
         val verb = when (kind) {
-            Kind.Thinking -> return if (zh) "正在思考…" else "Thinking…"
-            Kind.Writing -> return if (zh) "正在写回复…" else "Writing the reply…"
-            Kind.Searching -> if (zh) "正在查资料" else "Searching"
-            Kind.Reading -> if (zh) "正在读取" else "Reading"
-            Kind.Editing -> if (zh) "正在修改" else "Editing"
-            Kind.Running -> if (zh) "正在执行" else "Running"
-            Kind.Delegating -> if (zh) "正在分派任务" else "Delegating"
-            Kind.Tool -> if (zh) "正在使用" else "Using"
+            Kind.Thinking -> return p(lang, "Thinking…", "正在思考…", "생각 중…")
+            Kind.Writing -> return p(lang, "Writing the reply…", "正在写回复…", "답변 작성 중…")
+            Kind.Searching -> p(lang, "Searching", "正在查资料", "검색 중")
+            Kind.Reading -> p(lang, "Reading", "正在读取", "읽는 중")
+            Kind.Editing -> p(lang, "Editing", "正在修改", "편집 중")
+            Kind.Running -> p(lang, "Running", "正在执行", "실행 중")
+            Kind.Delegating -> p(lang, "Delegating", "正在分派任务", "작업 맡기는 중")
+            Kind.Tool -> p(lang, "Using", "正在使用", "사용 중")
         }
         // A command's description is a phrase of its own ("Run the tests").
         if (kind == Kind.Running && detail.isNotEmpty()) return detail
+        if (detail.isNotEmpty() && lang == "ko") return "$verb: $detail"
         if (detail.isNotEmpty()) return if (zh && kind in setOf(Kind.Searching, Kind.Delegating)) "$verb：$detail" else "$verb $detail"
         return when (kind) {
-            Kind.Reading -> if (zh) "正在读取文件…" else "Reading a file…"
-            Kind.Editing -> if (zh) "正在修改文件…" else "Editing a file…"
-            Kind.Running -> if (zh) "正在执行命令…" else "Running a command…"
-            Kind.Tool -> if (zh) "正在使用工具…" else "Using a tool…"
+            Kind.Reading -> p(lang, "Reading a file…", "正在读取文件…", "파일 읽는 중…")
+            Kind.Editing -> p(lang, "Editing a file…", "正在修改文件…", "파일 편집 중…")
+            Kind.Running -> p(lang, "Running a command…", "正在执行命令…", "명령 실행 중…")
+            Kind.Tool -> p(lang, "Using a tool…", "正在使用工具…", "툴 사용 중…")
             else -> "$verb…"
         }
     }

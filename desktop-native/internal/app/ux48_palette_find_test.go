@@ -25,7 +25,7 @@ func TestUx48PaletteMatchOpensFind(t *testing.T) {
 	}
 	a.openPalette()
 	a.pal.query = "Question 0 "
-	a.paletteSelect(palRow{kind: palThread, thread: &palThreadResult{id: ts.id, title: "x", snippet: "Question 0", matches: 1}}, false)
+	a.paletteSelect(palRow{kind: palThread, thread: &palThreadResult{id: ts.id, title: "x", snippet: "Question 0", matches: 1, msg: "u0", said: true}}, false)
 	frames(8)
 	if !a.find.open || a.find.query != "Question 0" {
 		t.Fatalf("find open %v query %q", a.find.open, a.find.query)
@@ -40,7 +40,7 @@ func TestUx48PaletteMatchOpensFind(t *testing.T) {
 
 	a.openPalette()
 	a.pal.query = "deploy"
-	a.paletteSelect(palRow{kind: palThread, thread: &palThreadResult{id: ts.id, title: "deploy"}}, false)
+	a.paletteSelect(palRow{kind: palThread, thread: &palThreadResult{id: ts.id, title: "deploy", matches: 1}}, false)
 	frames(2)
 	if a.find.open {
 		t.Fatal("a title match opened find")

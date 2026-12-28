@@ -16,7 +16,8 @@ import fs from 'fs';
 import path from 'path';
 import { randomBytes } from 'crypto';
 import type { BoardHerdrHost } from '../herdr';
-import { byId, folderPath, isDir, parseProjectFile, projectFile, renderProjectFile, stampOf, workspaceFolders } from './project';
+import { boardPlace, broadFolder, findPlace, keepFolder, noPlace, placeOf, spacesOf, targetOf } from './place';
+import { byId, folderPath, isDir, parseProjectFile, projectFile, renderProjectFile, stampOf, workspaceFolders, type WorkspaceFolder } from './project';
 import {
     ISSUE_SKIP_MAX,
     ISSUE_SYNC_MS,
@@ -71,6 +72,8 @@ export interface Board {
     id: string;
     name: string;
     workspace?: string;
+    /** The folder `workspace` had when it was picked: it tells which workspace is meant (place.ts). */
+    workspaceFolder?: string;
     cwd?: string;
     agent?: BoardAgent;
     /** The model its chats' agent starts on (`--model`); only for cards that keep the board's agent. */
@@ -138,6 +141,8 @@ export interface Card {
     column: Column;
     order: number;
     workspace?: string;
+    /** As the board's. */
+    workspaceFolder?: string;
     cwd?: string;
     agent?: BoardAgent;
     /** The model its chat's agent starts on (`--model`), over the board's. */
@@ -386,11 +391,6 @@ interface ProjectState {
     broken?: boolean;
 }
 
-/** A folder too broad to be a project (a workspace opened at home or at `/`). */
-function broadFolder(dir: string): boolean {
-    return dir === path.parse(dir).root || dir === folderPath(process.env.HOME || process.env.USERPROFILE || '');
-}
-
 function columnOf(v: unknown): Column | undefined {
     if (v === undefined) return undefined;
     if (typeof v !== 'string' || !(COLUMNS as readonly string[]).includes(v)) throw new BoardError(400, 'bad_request', `column is one of ${COLUMNS.join(', ')}`);
@@ -448,8 +448,8 @@ const SIBLINGS_MAX = 15;
  * `cards` is the board's cards (this one included); `column` is where the card stands once its chat starts.
  */
 export function cardPrompt(
-    card: Pick<Card, 'id' | 'title' | 'body' | 'workspace' | 'cwd' | 'agent' | 'model' | 'attachments'>,
-    board: Pick<Board, 'id' | 'name' | 'workspace' | 'cwd' | 'agent' | 'model' | 'parallel'>,
+    card: Pick<Card, 'id' | 'title' | 'body' | 'workspace' | 'workspaceFolder' | 'cwd' | 'agent' | 'model' | 'attachments'>,
+    board: Pick<Board, 'id' | 'name' | 'workspace' | 'workspaceFolder' | 'projectDir' | 'cwd' | 'agent' | 'model' | 'parallel'>,
     cards: Pick<Card, 'id' | 'title' | 'column'>[],
     column: Column,
     run: { workspace?: string; cwd?: string; agent?: string; model?: string } = {}
@@ -460,8 +460,9 @@ export function cardPrompt(
         `You are the chat of card ${card.id} ${q(card.title)} on the board ${q(board.name)} (${board.id}); when this chat started, the card stood in ${columnPlace(column)}.`,
         `The card moves while you work — Alma moves it to Review when this chat stops, and the user moves cards too — so when asked where it is now, run \`alma board card\` first and answer from that.`,
     ];
-    const workspace = run.workspace ?? card.workspace ?? board.workspace;
-    const cwd = run.cwd ?? card.cwd ?? board.cwd;
+    const at = placeOf(card, board);
+    const workspace = run.workspace ?? at.workspace;
+    const cwd = run.cwd ?? at.cwd;
     const agent = run.agent ?? card.agent ?? board.agent;
     const model = run.model ?? cardModel(card, board);
     const where = [workspace && `workspace ${workspace}`, cwd && `folder ${cwd}`, agent && `agent ${agent}`, model && `model ${model}`].filter(Boolean);
@@ -762,7 +763,7 @@ export class BoardService {
         // Into the project, out of it, or (kept in one) to the project of the board's new place.
         let dir = board.projectDir;
         if (project === false) dir = undefined;
-        else if (project === true || (dir && (board.cwd !== before.cwd || board.workspace !== before.workspace))) {
+        else if (project === true || (dir && (board.cwd !== before.cwd || board.workspace !== before.workspace || board.workspaceFolder !== before.workspaceFolder))) {
             const found = this.projectDirOf(board);
             if (typeof found === 'string') dir = found;
             else if (project) {
@@ -791,11 +792,20 @@ export class BoardService {
         return this.boardView(board, this.panes());
     }
 
+    /** herdr's workspaces and their folders. */
+    private workspaces(): WorkspaceFolder[] {
+        return workspaceFolders(this.options.herdr()?.snapshot());
+    }
+
     private applyBoard(board: Board, input: Record<string, unknown>): void {
+        const workspace = board.workspace;
+        // The folder its workspace had when it was put in its project.
+        if (!board.workspaceFolder && !board.cwd && board.projectDir && board.workspace && !folderPath(board.workspace)) board.workspaceFolder = board.projectDir;
         setOptional(board, 'workspace', optional(input.workspace, 'workspace'));
         setOptional(board, 'cwd', optional(input.cwd, 'cwd'));
         setOptional(board, 'agent', agentOf(input.agent));
         setOptional(board, 'model', modelOf(input.model));
+        keepFolder(board, optional(input.workspaceFolder, 'workspaceFolder'), workspace, () => this.workspaces());
         if (input.parallel !== undefined) {
             const n = Number(input.parallel);
             if (!Number.isInteger(n) || n < 0 || n > 20) throw new BoardError(400, 'bad_request', 'parallel is a whole number from 0 to 20');
@@ -954,8 +964,10 @@ export class BoardService {
             createdAt: at,
             updatedAt: at,
         };
+        const placed = card.workspace;
         setOptional(card, 'workspace', optional(input.workspace, 'workspace'));
         setOptional(card, 'cwd', optional(input.cwd, 'cwd'));
+        keepFolder(card, optional(input.workspaceFolder, 'workspaceFolder'), placed, () => this.workspaces());
         setOptional(card, 'agent', agentOf(input.agent));
         setOptional(card, 'model', modelOf(input.model));
         setOptional(card, 'reasoningEffort', reasoningEffortOf(input.reasoningEffort));
@@ -1006,8 +1018,10 @@ export class BoardService {
         if (title) card.title = title;
         const body = text(input.body, 'body');
         if (body !== undefined) card.body = body;
+        const placed = card.workspace;
         setOptional(card, 'workspace', optional(input.workspace, 'workspace'));
         setOptional(card, 'cwd', optional(input.cwd, 'cwd'));
+        keepFolder(card, optional(input.workspaceFolder, 'workspaceFolder'), placed, () => this.workspaces());
         setOptional(card, 'agent', agentOf(input.agent));
         setOptional(card, 'model', modelOf(input.model));
         setOptional(card, 'reasoningEffort', reasoningEffortOf(input.reasoningEffort));
@@ -1131,9 +1145,11 @@ export class BoardService {
         const held = new Set(this.cards.flatMap(c => (c.chat ? [c.chat.paneId] : [])));
         const senders = new Set(this.boards.flatMap(b => (b.gather ? [b.gather.paneId] : [])));
         const panes = [...(snap.panes ?? [])].filter(p => p.agent).sort((a, b) => byId(a.pane_id, b.pane_id));
+        const here = spacesOf(boardPlace(board), this.workspaces());
+        const wrong = here && 'error' in here ? here.error : undefined;
         let added = 0;
         for (const p of panes) {
-            if (held.has(p.pane_id) || senders.has(p.pane_id)) continue;
+            if (held.has(p.pane_id) || senders.has(p.pane_id) || (here && ('error' in here || !here.has(p.workspace_id ?? '')))) continue;
             const status = p.agent_status || 'unknown';
             const column: Column = status === 'working' || status === 'blocked' ? 'doing' : 'review';
             const workspaceId = p.workspace_id ?? '';
@@ -1166,16 +1182,18 @@ export class BoardService {
         const mine = this.cardsOf(board.id).filter(c => c.tracked && c.chat && live.has(c.chat.paneId));
         const cards = mine.map(c => ({ id: c.id, paneId: c.chat!.paneId, agent: c.chat!.agent, status: live.get(c.chat!.paneId)!.agent_status || 'unknown' }));
         const done = (more: { paneId?: string; error?: string } = {}) => ({ board: this.boardView(board, this.panes()), added, cards: cards.map(c => c.id), ...more });
-        if (!cards.length) return done();
+        if (!cards.length) return done(wrong ? { error: wrong } : {});
         // The chat sent before, still open: busy, it is left to finish; else it is sent the board again.
         const before = board.gather ? live.get(board.gather.paneId) : undefined;
         if (before && (before.agent_status === 'working' || before.agent_status === 'blocked')) return done({ paneId: before.pane_id });
-        if (!before && !board.workspace && !board.cwd) return done({ error: 'Say where it runs: set the board’s workspace or folder.' });
+        if (!before && noPlace(boardPlace(board))) return done({ error: 'Say where it runs: set the board’s workspace or folder.' });
         const model = before ? undefined : board.model;
+        const to = before ? {} : targetOf(boardPlace(board), this.workspaces());
+        if ('error' in to) return done({ error: to.error });
         try {
             const result = await host.start({
                 text: gatherPrompt(board, cards),
-                ...(before ? { pane: before.pane_id } : { workspace: board.workspace, cwd: board.cwd, agent: board.agent, title: gatherTitle(board) }),
+                ...(before ? { pane: before.pane_id } : { workspace: to.workspace, cwd: to.cwd, ...(to.fresh ? { new_workspace: true } : {}), agent: board.agent, title: gatherTitle(board) }),
                 ...(model ? { args: ['--model', model] } : {}),
                 thread_id: from?.threadId,
             });
@@ -1225,27 +1243,28 @@ export class BoardService {
             return message;
         };
         if (!host) return fail('herdr is not set up on this computer');
-        const workspace = card.workspace ?? board?.workspace;
-        const cwd = card.cwd ?? board?.cwd;
-        if (!opts.pane && !workspace && !cwd) return fail('Say where it runs: set the board’s workspace or folder (or the card’s).');
+        if (!opts.pane && noPlace(placeOf(card, board))) return fail('Say where it runs: set the board’s workspace or folder (or the card’s).');
         this.starting.add(card.id);
         try {
             await host.ensureOnline();
             if (!host.online()) return fail('herdr is not running');
+            const all = opts.pane ? [] : this.workspaces();
+            const to = opts.pane ? {} : targetOf(placeOf(card, board, all), all);
+            if ('error' in to) return fail(to.error);
             const task = taskText(card);
             const agent = card.agent ?? board?.agent;
             // A chat that is already open (--pane) keeps the model it runs on.
             const model = opts.pane ? undefined : cardModel(card, board);
             const reasoningEffort = opts.pane ? undefined : card.reasoningEffort;
             const prompt = board
-                ? cardPrompt(card, board, this.cardsOf(board.id), 'doing', opts.pane ? { model: '' } : { workspace, cwd, agent, model })
+                ? cardPrompt(card, board, this.cardsOf(board.id), 'doing', opts.pane ? { model: '' } : { workspace: to.name ?? '', cwd: to.cwd ?? '', agent, model })
                 : task;
             const result = await host.start(
                 {
                     text: prompt,
                     pane: opts.pane,
-                    workspace: opts.pane ? undefined : workspace,
-                    cwd: opts.pane ? undefined : cwd,
+                    workspace: to.workspace,
+                    cwd: to.cwd,
                     ...(opts.pane ? {} : { new_workspace: true }),
                     agent,
                     ...(model ? { args: ['--model', model] } : {}),
@@ -2146,11 +2165,10 @@ export class BoardService {
     private projectDirOf(board: Board): string | { error: string } {
         let dir = folderPath(board.cwd);
         if (!dir && board.workspace) {
-            dir = folderPath(board.workspace);
+            dir = folderPath(board.workspace) ?? folderPath(board.workspaceFolder);
             if (!dir) {
-                const all = workspaceFolders(this.options.herdr()?.snapshot());
-                const q = board.workspace.toLowerCase();
-                const ws = all.find(w => w.id === board.workspace) ?? all.find(w => w.label.toLowerCase() === q);
+                const ws = findPlace({ workspace: board.workspace }, this.workspaces());
+                if (ws && 'error' in ws) return ws;
                 dir = folderPath(ws?.folder ?? undefined);
             }
         }

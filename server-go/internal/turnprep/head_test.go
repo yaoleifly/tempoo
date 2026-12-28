@@ -20,25 +20,24 @@ func parse(t *testing.T, s string) *jsonx.Object {
 const base = `"prompt":{"result":{"systemPrompt":"BASE","dynamicContext":"DYN","fileMemoryContext":"F"}}`
 
 func TestComposeHead(t *testing.T) {
-	guide := parse(t, `{"result":{"prompt":"+GUIDE","clues":"+CLUES"}}`)
+	guide := parse(t, `{"result":{"prompt":"+GUIDE","clues":"\n\nCLUES"}}`)
 	for _, tc := range []struct {
 		name, prompt, sys, dyn, once, why string
-		acp                               bool
 	}{
 		{"all", `{` + base + `,"skills":{"result":{"skillIds":["a"],"prompt":"+SK"}},"channel":{"result":{"system":"+CH","dynamic":"+CD"}},"project":{"result":"PROJ"},"refs":{"result":"REFS"}}`,
-			"BASE+GUIDE+SK+CH\n\nPROJ", "DYN+CD+CLUES", "REFS", "", false},
-		{"picks and references grow, so they are once blocks", `{` + base + `,"skills":{"result":{"skillIds":["a"],"prompt":"+SK","picked":"<available_skills>\nA\n</available_skills>"}},"project":{"result":""},"refs":{"result":"<referenced_objects>\nRULES\n\nCARDS\n\nMORE\n</referenced_objects>"}}`,
-			"BASE+GUIDE+SK", "DYN+CLUES", "<available_skills>\nA\n</available_skills>|<reference_rules>\nRULES\n</reference_rules>|<referenced_objects>\nCARDS\n\nMORE\n</referenced_objects>", "", false},
-		{"an ACP agent's references stay in its prompt", `{` + base + `,"skills":{"result":{"skillIds":["a"],"prompt":"+SK","picked":""}},"project":{"result":"PROJ"},"refs":{"result":"REFS"}}`,
-			"BASE+GUIDE+SK\n\nPROJ\n\nREFS", "DYN+CLUES", "", "", true},
+			"BASE+GUIDE+SK+CH\n\nPROJ", "DYN+CD", "<time_clues>\nCLUES\n</time_clues>|REFS", ""},
+		{"picks, time clues and references are once blocks", `{` + base + `,"skills":{"result":{"skillIds":["a"],"prompt":"+SK","picked":"<available_skills>\nA\n</available_skills>"}},"project":{"result":""},"refs":{"result":"<referenced_objects>\nRULES\n\nCARDS\n\nMORE\n</referenced_objects>"}}`,
+			"BASE+GUIDE+SK", "DYN", "<available_skills>\nA\n</available_skills>|<time_clues>\nCLUES\n</time_clues>|<reference_rules>\nRULES\n</reference_rules>|<referenced_objects>\nCARDS\n\nMORE\n</referenced_objects>", ""},
+		{"the prompt's own once blocks come first", `{"prompt":{"result":{"systemPrompt":"BASE","dynamicContext":"DYN","fileMemoryContext":"F","once":["<emotion_rules>\nE\n</emotion_rules>","<fatigue_rules>\nT\n</fatigue_rules>"]}},"skills":{"result":{"skillIds":["a"],"prompt":"+SK","picked":"<available_skills>\nA\n</available_skills>"}},"project":{"result":""},"refs":{"result":""}}`,
+			"BASE+GUIDE+SK", "DYN", "<emotion_rules>\nE\n</emotion_rules>|<fatigue_rules>\nT\n</fatigue_rules>|<available_skills>\nA\n</available_skills>|<time_clues>\nCLUES\n</time_clues>", ""},
 		{"no skills picked, empty card and refs, no channel", `{` + base + `,"skills":{"result":{"skillIds":[],"prompt":"+SK"}},"project":{"result":""},"refs":{"result":""}}`,
-			"BASE+GUIDE", "DYN+CLUES", "", "", false},
-		{"skills fell back", `{` + base + `,"skills":{"fallback":"x"},"project":{"result":""},"refs":{"result":""}}`, "", "", "", "skills", false},
-		{"refs not asked", `{` + base + `,"skills":{"result":{"skillIds":[],"prompt":""}},"project":{"result":""}}`, "", "", "", "refs", false},
-		{"channel fell back", `{` + base + `,"skills":{"result":{"skillIds":[],"prompt":""}},"channel":{"fallback":"x"},"project":{"result":""},"refs":{"result":""}}`, "", "", "", "channel", false},
-		{"no base", `{"skills":{"result":{"skillIds":[],"prompt":""}}}`, "", "", "", "prompt", false},
+			"BASE+GUIDE", "DYN", "<time_clues>\nCLUES\n</time_clues>", ""},
+		{"skills fell back", `{` + base + `,"skills":{"fallback":"x"},"project":{"result":""},"refs":{"result":""}}`, "", "", "", "skills"},
+		{"refs not asked", `{` + base + `,"skills":{"result":{"skillIds":[],"prompt":""}},"project":{"result":""}}`, "", "", "", "refs"},
+		{"channel fell back", `{` + base + `,"skills":{"result":{"skillIds":[],"prompt":""}},"channel":{"fallback":"x"},"project":{"result":""},"refs":{"result":""}}`, "", "", "", "channel"},
+		{"no base", `{"skills":{"result":{"skillIds":[],"prompt":""}}}`, "", "", "", "prompt"},
 	} {
-		h, why := ComposeHead(parse(t, tc.prompt), guide, tc.acp)
+		h, why := ComposeHead(parse(t, tc.prompt), guide)
 		if why != tc.why {
 			t.Errorf("%s: why %q, want %q", tc.name, why, tc.why)
 			continue
@@ -53,10 +52,10 @@ func TestComposeHead(t *testing.T) {
 			t.Errorf("%s: got %q / %q / %q", tc.name, h.SystemPrompt, h.DynamicContext, h.Once)
 		}
 	}
-	if _, why := ComposeHead(parse(t, `{`+base+`}`), parse(t, `{"fallback":"x","toolSearch":true}`), false); why != "guide" {
+	if _, why := ComposeHead(parse(t, `{`+base+`}`), parse(t, `{"fallback":"x","toolSearch":true}`)); why != "guide" {
 		t.Errorf("guide fallback: why %q", why)
 	}
-	if _, why := ComposeHead(parse(t, `{`+base+`}`), nil, false); why != "guide" {
+	if _, why := ComposeHead(parse(t, `{`+base+`}`), nil); why != "guide" {
 		t.Errorf("no guide: why %q", why)
 	}
 }
@@ -74,15 +73,15 @@ func TestHeadAnswerBytes(t *testing.T) {
 
 func TestHeadsTakeOnce(t *testing.T) {
 	var h Heads
-	if p, _ := h.Take("x"); p != nil {
+	if p := h.Take("x"); p != nil {
 		t.Fatal("empty store")
 	}
 	o := jsonx.NewObject()
-	h.Put("x", o, true)
-	if p, acp := h.Take("x"); p != o || !acp {
+	h.Put("x", o)
+	if p := h.Take("x"); p != o {
 		t.Fatal("take")
 	}
-	if p, _ := h.Take("x"); p != nil {
+	if p := h.Take("x"); p != nil {
 		t.Fatal("take once")
 	}
 }

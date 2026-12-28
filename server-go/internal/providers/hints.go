@@ -174,7 +174,7 @@ func takesImages(m *jsonx.Object) bool {
 // says tool_call: false or a known false stands with no claim from Magpie,
 // and sees images when its input modalities hold image (X: @iamforu_).
 func magpieToolAndVisionHints(base, m *jsonx.Object) *jsonx.Object {
-	if drawsImages(m) || base.Val("imageOutput") == true {
+	if drawsImages(m) || embeds(m) || base.Val("imageOutput") == true {
 		return base
 	}
 	out := base
@@ -229,6 +229,10 @@ func applyGatewayModelHints(base *jsonx.Object, item *jsonx.Object, magpie bool)
 	// An image model is sent to /images/generations, not chat.
 	if drawsImages(item) {
 		out.Set("imageOutput", true)
+	}
+	// One that embeds is sent to /embeddings: memory picks from these.
+	if embeds(item) {
+		out.Set("embedding", true)
 	}
 	return out
 }

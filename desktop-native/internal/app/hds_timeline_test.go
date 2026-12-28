@@ -3,6 +3,7 @@ package app
 import (
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -240,4 +241,38 @@ func TestHdsWithHits(t *testing.T) {
 	if !reflect.DeepEqual(snips, map[string]string{"t3": "s3", "t2": "s2", "t1": "s1"}) {
 		t.Fatalf("snips %v", snips)
 	}
+}
+
+func TestPalSnippetCache(t *testing.T) {
+	var s palSnippetCache
+	const text = "Café 修复"
+	got := s.marks(text, "CAFE")
+	if !reflect.DeepEqual(got, []hdsMark{{Text: "Café", On: true}, {Text: " 修复"}}) {
+		t.Fatal(got)
+	}
+	if &got[0] != &s.marks(text, "CAFE")[0] {
+		t.Fatal("unchanged row recomputed")
+	}
+	if other := s.marks("other", "CAFE"); len(other) != 1 || other[0].On {
+		t.Fatal(other)
+	}
+	if next := s.marks(text, "修复"); len(next) != 2 || next[0].On || !next[1].On {
+		t.Fatal(next)
+	}
+}
+
+func BenchmarkPalSnippet(b *testing.B) {
+	text := strings.Repeat("A long Café 修复 result ", 20)
+	b.Run("cold", func(b *testing.B) {
+		for b.Loop() {
+			hdsSnippetSpans(text, "cafe result")
+		}
+	})
+	b.Run("redraw", func(b *testing.B) {
+		var s palSnippetCache
+		s.marks(text, "cafe result")
+		for b.Loop() {
+			s.marks(text, "cafe result")
+		}
+	})
 }

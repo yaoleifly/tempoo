@@ -43,6 +43,12 @@ const (
 	// picture twice (Discord: humorce, a screenshot of the composer sent as
 	// two).
 	d1SliceWhole = 2048
+	// d1SliceWide is the same for an image wider than it is tall: whole, it
+	// still keeps half its size, and a Retina screenshot as wide as the
+	// screen reads well at half. Cut, a strip of a window went out as its
+	// left and its right, two pictures of half a sentence each (Discord:
+	// xiaoyumuxi).
+	d1SliceWide = 2 * d1ImageBox
 	// d1ImageBytes is the most one part weighs: Claude takes 5 MB of base64.
 	d1ImageBytes = 3_700_000
 )
@@ -61,7 +67,11 @@ func d1PlanImageSlices(width, height int) []d1ImageSlice {
 	whole := func(scale float64) []d1ImageSlice {
 		return []d1ImageSlice{{SW: w, SH: h, Width: d1JSRound(w * scale), Height: d1JSRound(h * scale)}}
 	}
-	if fit := math.Min(1, d1ImageBox/long); long/short <= d1SliceAspect || long <= d1SliceWhole {
+	most := float64(d1SliceWhole)
+	if !vertical {
+		most = d1SliceWide
+	}
+	if fit := math.Min(1, d1ImageBox/long); long/short <= d1SliceAspect || long <= most {
 		return whole(fit)
 	}
 	step := float64(d1SliceLong - d1SliceOver)

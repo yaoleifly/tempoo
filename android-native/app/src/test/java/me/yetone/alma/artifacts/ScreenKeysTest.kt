@@ -23,8 +23,24 @@ class ScreenKeysTest {
 
     @Test fun joinOrdersModifiers() {
         assertEquals("cmd+shift+left", RemoteKeyMap.join("shift+left", setOf(ScreenModifier.Cmd)))
-        assertEquals("cmd+ctrl+opt+shift+a", RemoteKeyMap.join("a", ScreenModifier.entries.toSet()))
+        assertEquals("cmd+ctrl+opt+shift+a", RemoteKeyMap.join("a", ScreenModifier.on(ScreenShortcutPlatform.Mac).toSet()))
         assertEquals("Enter", RemoteKeyMap.join("Enter", emptySet()))
+    }
+
+    /** Super has to arrive by its own name: "cmd" is Ctrl on a Linux computer. */
+    @Test fun superGoesByItsOwnName() {
+        assertEquals("super+w", RemoteKeyMap.comboForCharacter('w', setOf(ScreenModifier.Super)))
+        assertEquals("super+ctrl+opt+shift+a", RemoteKeyMap.join("a", ScreenModifier.on(ScreenShortcutPlatform.Linux).toSet()))
+        assertEquals("super+shift+tab", RemoteKeyMap.join("super+tab", setOf(ScreenModifier.Shift)))
+        assertEquals("super+escape", RemoteKeyMap.join("win+escape", setOf(ScreenModifier.Super)))
+        assertEquals("super+cmd+c", RemoteKeyMap.join("cmd+c", setOf(ScreenModifier.Super)))
+    }
+
+    @Test fun superStandsForCommandOnLinuxOnly() {
+        assertEquals(ScreenModifier.Cmd, ScreenModifier.main(ScreenShortcutPlatform.Mac))
+        assertEquals(ScreenModifier.Cmd, ScreenModifier.main(ScreenShortcutPlatform.Windows))
+        assertEquals(ScreenModifier.Super, ScreenModifier.main(ScreenShortcutPlatform.Linux))
+        for (p in ScreenShortcutPlatform.entries) assertEquals(4, ScreenModifier.on(p).size)
     }
 
     @Test fun charactersBecomeCombos() {

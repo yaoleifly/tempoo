@@ -48,6 +48,33 @@ func TestQwNtReplyBodySkipsNoOutput(t *testing.T) {
 	}
 }
 
+func TestQwNtReplyBodyFinalPhaseAndThinkTags(t *testing.T) {
+	multiStep := ntTestMessage(t, `{"id":"m","message":{"id":"m","role":"assistant","parts":[{"type":"step-start"},{"type":"text","text":"Checking logs first."},{"type":"tool-Bash","input":{}},{"type":"step-start"},{"type":"text","text":"Patching now."},{"type":"dynamic-tool","toolName":"Edit","input":{}},{"type":"step-start"},{"type":"text","text":"Fixed the crash.\n\n- a.go"}]}}`)
+	toolOnlyPre := ntTestMessage(t, `{"id":"m","message":{"id":"m","role":"assistant","parts":[{"type":"text","text":"Running script..."},{"type":"tool-Bash","input":{}}]}}`)
+	silentPre := ntTestMessage(t, `{"id":"m","message":{"id":"m","role":"assistant","parts":[{"type":"text","text":"(no output)"},{"type":"tool-Bash","input":{}}]}}`)
+	completion := ntTestMessage(t, `{"id":"m","message":{"id":"m","role":"assistant","parts":[{"type":"text","text":"Working..."},{"type":"tool-AttemptCompletion","output":{"result":"All done.\n\nDetails"}}]}}`)
+	inlineThink := ntTestMessage(t, `{"id":"m","message":{"id":"m","role":"assistant","parts":[{"type":"text","text":"<thought>Plan</thought>\n\nShipped v1.2.\n\nNotes"}]}}`)
+	fencedThink := ntTestMessage(t, `{"id":"m","message":{"id":"m","role":"assistant","parts":[{"type":"text","text":"Use `+"`<think>`"+` tags carefully."}]}}`)
+	for _, c := range []struct {
+		name     string
+		msg      *api.Message
+		overview string
+		want     string
+	}{
+		{"multi-step keeps final text", multiStep, "", "Fixed the crash."},
+		{"multi-step overview wins", multiStep, "Custom summary", "Custom summary"},
+		{"a turn ending on a tool gives the text before it", toolOnlyPre, "", "Running script..."},
+		{"the sentinel before a last tool", silentPre, "", ""},
+		{"AttemptCompletion result", completion, "", "All done."},
+		{"inline think stripped", inlineThink, "", "Shipped v1.2."},
+		{"inline prose mention preserved", fencedThink, "", "Use `<think>` tags carefully."},
+	} {
+		if got := qwNtReplyBody(c.msg, c.overview); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
 // Every notification entry (reply, herdr alert, plugin, approval) passes
 // qwNtNotify or hdnSystem: one whose text is the sentinel shows neither
 // the card nor the system's notification.

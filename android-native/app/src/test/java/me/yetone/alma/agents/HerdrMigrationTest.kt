@@ -17,8 +17,9 @@ class HerdrMigrationTest {
         assertTrue(m.shown(false))
         assertFalse(m.shown(true))
         assertFalse(m.started)
-        assertEquals("Move to Herdr Core", m.button)
-        assertEquals("3 chats are on the old herdr", m.title)
+        assertEquals(HerdrMigration.Go("Move to Herdr Core…", HerdrMigration.Way.Core, asks = true), m.button)
+        assertEquals("3 chats are in the herdr TUI", m.title)
+        assertEquals("Move 3 chats to Herdr Core?", m.question(HerdrMigration.Way.Core).first)
         assertNotNull(m.detail)
     }
 
@@ -45,10 +46,10 @@ class HerdrMigrationTest {
     }
 
     @Test fun aFailedStartSaysWhy() {
-        val m = m("""{"legacy":3,"core":"running"}""").begun().copy(running = false, error = "herdr is not running", finished = true)
+        val m = m("""{"legacy":3,"core":"running"}""").begun().failed(HerdrMigration.Way.Core, "herdr is not running")
         assertEquals("Couldn't move to Herdr Core", m.title)
         assertEquals("herdr is not running", m.detail)
-        assertEquals("Move the rest", m.button)
+        assertEquals(HerdrMigration.Go("Move the rest", HerdrMigration.Way.Core, asks = false), m.button)
     }
 
     @Test fun allMoved() {
@@ -56,6 +57,45 @@ class HerdrMigrationTest {
         assertTrue(m.allMoved)
         assertTrue(m.shown(false))
         assertNull(m.button)
+    }
+
+    // Everything back into the herdr TUI (X: @darkodeve).
+
+    @Test fun afterAMoveItOffersTheWayBack() {
+        val m = m("""{"legacy":0,"core":"running","on_core":6,"state":{"running":false,"total":6,"done":6,"moved":6,"finished_at":1}}""")
+        assertTrue(m.canReturn)
+        assertEquals(HerdrMigration.Go("Move back…", HerdrMigration.Way.Tui, asks = true), m.button)
+        assertEquals("Move 6 chats to the herdr TUI?", m.question(HerdrMigration.Way.Tui).first)
+        val begun = m.begun(HerdrMigration.Way.Tui)
+        assertTrue(begun.busy)
+        assertEquals("Moving to the herdr TUI… 0/6", begun.title)
+        val failed = begun.failed(HerdrMigration.Way.Tui, "herdr is not running")
+        assertEquals("Couldn't move to the herdr TUI", failed.title)
+        assertEquals("herdr is not running", failed.detail)
+        assertEquals(HerdrMigration.Go("Move the rest", HerdrMigration.Way.Tui, asks = false), failed.button)
+    }
+
+    @Test fun movingBackShowsProgressThenWhatStayed() {
+        val going = m("""{"legacy":2,"core":"running","on_core":4,"stay":true,"back":{"running":true,"total":6,"done":2,"moved":2,"current":"fix tests"}}""")
+        assertTrue(going.shown(false))
+        assertFalse(going.canReturn)
+        assertFalse(going.canStart)
+        assertNull(going.button)
+        assertEquals("Moving to the herdr TUI… 2/6", going.title)
+        assertEquals("fix tests", going.detail)
+        val done = m("""{"legacy":5,"core":"running","on_core":1,"stay":true,"back":{"running":false,"total":6,"done":6,"moved":5,"finished_at":1,"skipped":[{"pane_id":"hc:p1","title":"pi","reason":"busy"}]}}""")
+        assertEquals("Moved 5 to the herdr TUI", done.title)
+        assertEquals("1 stayed on Herdr Core:", done.detail)
+        assertTrue(done.showsLeft)
+        assertEquals(listOf("hc:p1"), done.left.map { it.paneID })
+        assertEquals(HerdrMigration.Go("Move the rest", HerdrMigration.Way.Tui, asks = false), done.button)
+    }
+
+    /** Someone who keeps their chats in the TUI isn't asked to leave it. */
+    @Test fun stayingInTheTuiShowsNoNote() {
+        val m = m("""{"legacy":5,"core":"running","stay":true}""")
+        assertFalse(m.shown(false))
+        assertTrue(m.canStart)
     }
 
     @Test fun moved() {

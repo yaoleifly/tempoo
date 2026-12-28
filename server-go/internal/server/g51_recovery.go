@@ -61,12 +61,79 @@ type recoverThread struct {
 	reset     *startup.Reset
 }
 
+// recoveryClaimTTL bounds how long a pending startup-recovery claim protects a background run.
+const recoveryClaimTTL = 3 * time.Minute
+
 // recoveryState is the boot's recovery: done once Go took the threads or
 // handed them all to Node.
 type recoveryState struct {
 	mu      sync.Mutex
 	done    bool
 	threads []recoverThread
+	pending map[string]time.Time
+}
+
+func (r *recoveryState) isPending(threadID string) bool {
+	if threadID == "" {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	exp, ok := r.pending[threadID]
+	if !ok {
+		return false
+	}
+	if time.Now().After(exp) {
+		delete(r.pending, threadID)
+		return false
+	}
+	return true
+}
+
+func (r *recoveryState) seedPending(ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.pending == nil {
+		r.pending = map[string]time.Time{}
+	}
+	exp := time.Now().Add(recoveryClaimTTL)
+	for _, id := range ids {
+		if id != "" {
+			r.pending[id] = exp
+		}
+	}
+}
+
+func (r *recoveryState) setPending(ids []string) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	next := make(map[string]time.Time, len(ids))
+	exp := time.Now().Add(recoveryClaimTTL)
+	for _, id := range ids {
+		if id != "" {
+			next[id] = exp
+		}
+	}
+	var dropped []string
+	for id := range r.pending {
+		if _, keep := next[id]; !keep {
+			dropped = append(dropped, id)
+		}
+	}
+	r.pending = next
+	return dropped
+}
+
+func (r *recoveryState) clearPending(threadID string) {
+	if threadID == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.pending, threadID)
 }
 
 // handBack is a Node start: whatever Go has not taken is Node's (the
@@ -85,6 +152,13 @@ func (r *recoveryState) install(threads []recoverThread) bool {
 		return false
 	}
 	r.threads = threads
+	if r.pending == nil {
+		r.pending = map[string]time.Time{}
+	}
+	exp := time.Now().Add(recoveryClaimTTL)
+	for _, t := range threads {
+		r.pending[t.id] = exp
+	}
 	return true
 }
 
@@ -114,6 +188,11 @@ func (s *Server) recoveryIdle(ctx context.Context, db *sql.DB) {
 	list, err := recoveryThreads(ctx, db, s.bootResets, time.Now())
 	if err != nil {
 		log.Printf("[StartupRecovery] threads to resume: %v; Node's pass reads them", err)
+		ids := make([]string, 0, len(s.bootResets))
+		for _, br := range s.bootResets {
+			ids = append(ids, br.ID)
+		}
+		s.recov.seedPending(ids)
 		// G445: a fixed phrase says which read failed
 		why := "threads unreadable"
 		var re recoveryErr
@@ -143,18 +222,31 @@ func (s *Server) recoveryIdle(ctx context.Context, db *sql.DB) {
 type recoveryDeps struct {
 	db        func() *sql.DB
 	busy      func(threadID string) bool
-	model     func(ctx context.Context, db *sql.DB, threadID, preferred string, threadModel any) (string, string)
+	model     func(ctx context.Context, db *sql.DB, threadID, preferred string, threadModel any) (model string, standIn bool, why string)
 	startTurn func(threadID string, frame []byte) (claim string, sent, busy bool)
 	tasks     func() ([]*jsonx.Object, string)
 	need      func(reason string)
+	onSettled func(ctx context.Context, threadID string, handedToNode bool)
 }
 
 func (s *Server) recoveryDeps() recoveryDeps {
 	d := s.schedDeps()
 	return recoveryDeps{
 		db: d.db, busy: d.busy, startTurn: d.startTurn, need: d.need,
-		model: func(ctx context.Context, db *sql.DB, threadID, preferred string, threadModel any) (string, string) {
-			return s.automatedTurnModel(ctx, db, threadID, "StartupRecovery", preferred, threadModel)
+		onSettled: func(ctx context.Context, threadID string, handedToNode bool) {
+			if handedToNode {
+				s.recov.seedPending([]string{threadID})
+				return
+			}
+			s.recov.clearPending(threadID)
+			if !d.busy(threadID) && s.Personal != nil {
+				if a := s.Personal.Current(); a != nil {
+					a.FailUnrecoveredRun(ctx, threadID)
+				}
+			}
+		},
+		model: func(ctx context.Context, db *sql.DB, threadID, preferred string, threadModel any) (string, bool, string) {
+			return s.automatedTurnPick(ctx, db, threadID, "StartupRecovery", preferred, threadModel)
 		},
 		tasks: func() ([]*jsonx.Object, string) {
 			_, _, recs, why := readTaskFileWhy(true)
@@ -401,10 +493,15 @@ func recoverAll(ctx context.Context, threads []recoverThread, path string, d rec
 	for _, t := range threads {
 		if r := recoverOne(ctx, t, d); r != "" {
 			log.Printf("[StartupRecovery] thread %s goes to Node: %s", t.id, r)
+			if d.onSettled != nil {
+				d.onSettled(ctx, t.id, true)
+			}
 			why = append(why, r)
 			if t.reset != nil {
 				back = append(back, *t.reset)
 			}
+		} else if d.onSettled != nil {
+			d.onSettled(ctx, t.id, false)
 		}
 	}
 	if len(why) == 0 {
@@ -448,7 +545,7 @@ func recoverOne(ctx context.Context, t recoverThread, d recoveryDeps) string {
 		current = row.model
 	}
 	preferred, _ := t.model.(string)
-	model, why := d.model(ctx, db, t.id, preferred, current)
+	model, standIn, why := d.model(ctx, db, t.id, preferred, current)
 	if why != "" {
 		return "model pick: " + why
 	}
@@ -460,7 +557,7 @@ func recoverOne(ctx context.Context, t recoverThread, d recoveryDeps) string {
 		log.Printf("[StartupRecovery] Not resuming thread %s (%q): busy", t.id, t.title)
 		return ""
 	}
-	claim, sent, busy := d.startTurn(t.id, recoveryFrame(t.id, model, text))
+	claim, sent, busy := d.startTurn(t.id, recoveryFrame(t.id, model, standIn, text))
 	switch {
 	case sent:
 		log.Printf("[StartupRecovery] Resuming interrupted task in thread: %s (%q) from Go (claim %s)", t.id, t.title, claim)
@@ -581,7 +678,7 @@ func utf16Cut(s string, n int) (string, bool) {
 }
 
 // recoveryFrame is startRecoveryTurn's generateChatResponse.
-func recoveryFrame(threadID, model, text string) []byte {
+func recoveryFrame(threadID, model string, standIn bool, text string) []byte {
 	part := jsonx.NewRecord(2)
 	part.Set("type", "text")
 	part.Set("text", text)
@@ -595,6 +692,7 @@ func recoveryFrame(threadID, model, text string) []byte {
 	data := jsonx.NewRecord(5)
 	data.Set("threadId", threadID)
 	data.Set("model", model)
+	setStandIn(data, standIn)
 	data.Set("userMessage", user)
 	data.Set("source", "recovery")
 	data.Set("userMessageMetadata", meta)

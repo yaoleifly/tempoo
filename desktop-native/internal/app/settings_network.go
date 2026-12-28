@@ -183,7 +183,7 @@ func (a *App) netSRoutesCard(c *ui.Context, p *theme.Palette) {
 			}
 			labels := map[string]string{
 				"lan":     T("settings.network.remoteRoutesLan", "Local network"),
-				"tailnet": T("settings.network.remoteRoutesTailnet", "Tailscale"),
+				"tailnet": T("settings.network.remoteRoutesTailnet", "Tailscale / VPN"),
 				"relay":   T("settings.network.remoteRoutesRelay", "Encrypted relay"),
 			}
 			for _, k := range keys {

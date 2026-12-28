@@ -107,8 +107,9 @@ func SetConfigOption(ctx context.Context, m ModelTarget, configID, value string)
 // (recommended)" → "default"). Antigravity is exempt, the CLI's own `agy
 // acp` and the agy-acp adapter alike: its ids are what it listed, and the
 // first word of one is another model or none (Discord: 思维怪怪).
+// So is pi-acp: its provider ids are case-sensitive.
 func NormalizeModelID(command, modelID string) string {
-	if IsAgyCommand(command) || IsDshCommand(command) || strings.HasPrefix(modelID, "[") {
+	if IsAgyCommand(command) || IsDshCommand(command) || IsPiCommand(command) || strings.HasPrefix(modelID, "[") {
 		return modelID
 	}
 	upper := modelID != "" && modelID[0] >= 'A' && modelID[0] <= 'Z'

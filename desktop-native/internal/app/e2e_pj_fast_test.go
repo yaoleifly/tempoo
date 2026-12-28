@@ -18,8 +18,13 @@ func TestE2EPjDefaultFast(t *testing.T) {
 	p.until(t, "card", 10*time.Second, tt, func() bool { return a.pj().card.data != nil })
 	pjSettle(p, t, tt, 300*time.Millisecond)
 	st := &a.pj().card
-	a.pjBeginCfgEdit()
+	if err := tt.Click("Edit run configuration"); err != nil {
+		t.Fatal(err)
+	}
 	pjSettle(p, t, tt, 600*time.Millisecond)
+	if !st.cfgEditing || tt.HasText("Confirm & save") {
+		t.Fatalf("expected the run configuration footer: %v", tt.Texts())
+	}
 	if st.cfgFast {
 		t.Fatal("Fast is on before it was switched")
 	}
@@ -35,8 +40,12 @@ func TestE2EPjDefaultFast(t *testing.T) {
 		_ = png.Encode(f, tt.Image())
 		f.Close()
 	}
-	a.pjCfgSave()
-	p.until(t, "saved", 10*time.Second, tt, func() bool { return !st.cfgEditing })
+	if err := tt.Click("Save configuration"); err != nil {
+		t.Fatal(err)
+	}
+	p.until(t, "project card footer after saving", 10*time.Second, tt, func() bool {
+		return st.open && !st.cfgEditing && tt.HasText("Confirm & save")
+	})
 	ctx := context.Background()
 	res, err := a.client.PjProjectCard(ctx, ws)
 	if err != nil || res.Config == nil || !res.Config.DefaultFastMode {

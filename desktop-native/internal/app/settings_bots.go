@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
 	"strconv"
 	"strings"
@@ -39,6 +40,9 @@ type botsSettingsState struct {
 	// bots_memory.go): a fresh state each when another bot is picked.
 	rt  *cronState
 	mem *botMemState
+
+	// The selected bot's own USER.md (bots_user.go).
+	user *botUserState
 
 	// Create new bot form
 	newName       string
@@ -107,6 +111,7 @@ func (a *App) botsSettingsSyncSelected(st *botsSettingsState) {
 	st.loadedBotID = b.ID
 	st.fill(botEditOf(b))
 	st.soulDraft = b.Soul
+	st.user = nil
 	a.botsLoadSoul(st, b.ID)
 }
 
@@ -182,10 +187,14 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 	a.botsSettingsSyncSelected(st)
 
 	modelOpts := []selOpt{{value: "", label: T("settings.bots.defaultModel", "Default model")}}
-	for _, m := range a.models {
+	for i := range a.models {
+		m := &a.models[i]
 		lbl := m.Name
 		if lbl == "" {
 			lbl = m.ID
+		}
+		if h := botHarness(m); h != almaHarness {
+			lbl = botRanLabel("", h, lbl) // the same model may be on offer in both
 		}
 		// "providerId:modelId", as every model setting: a bare id read its
 		// first ":" as the provider's end, so an Ollama tag
@@ -195,6 +204,7 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 	st.editModel = botsQualifyModel(a.models, st.editModel)
 
 	page.Children(func() {
+		a.botsFailureCard(c, p) // server_problem.go
 		// Status / feedback banner
 		if st.err != "" {
 			sCard(c.Key("bots-err"), p, func() {
@@ -272,7 +282,10 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 								lbl += "  " + T("settings.bots.badgeDisabled", "[Disabled]")
 							}
 							d6Sm(c, p, lbl)
-							meta := b.Description
+							meta := a.botRunsLabel(&b)
+							if b.Description != "" {
+								meta += " · " + b.Description
+							}
 							if b.DailyBudgetUsd != nil {
 								meta += " · " + T("settings.bots.spentBudget", "Spent {{spent}} / {{budget}}", "spent", d6Money(b.SpentTodayUsd), "budget", d6Money(*b.DailyBudgetUsd))
 							}
@@ -373,7 +386,7 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 					}
 				})
 				if st.newPickerOpen {
-					botAvatarPicker(c, p, "nb-picker", &st.newPicker, &st.newAvatar, &st.newColor, "new")
+					botAvatarPicker(c, p, "nb-picker", a.botPicPick, &st.newPicker, &st.newAvatar, &st.newColor, "new")
 				}
 			})
 		})
@@ -400,14 +413,14 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 				})
 
 				ui.Column(c).Margin(10, 0, 0, 0).Gap(10).Children(func() {
-					botAvatarPicker(c, p, "ed-picker-"+selBot.ID, &st.editPicker, &st.editAvatar, &st.editColor, selBot.Slug)
+					botAvatarPicker(c, p, "ed-picker-"+selBot.ID, a.botPicPick, &st.editPicker, &st.editAvatar, &st.editColor, selBot.Slug)
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
 						g3ShellInput(c.Key("ed-name"), p, &st.editName, T("settings.bots.name", "Name")).Width(180)
 						g3ShellInput(c.Key("ed-desc"), p, &st.editDesc, T("settings.bots.description", "Description")).Grow(1).MinWidth(180)
 					})
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
 						ui.Text(c, T("settings.bots.model", "Model:")).FontSize(textXs).TextColor(p.MutedForeground)
-						ui.Column(c).Width(180).Children(func() {
+						ui.Column(c).Width(240).Children(func() {
 							if v, ok := a.sw.sSelect(c, p, "bot-model-"+selBot.ID, st.editModel, modelOpts); ok {
 								st.editModel = v
 							}
@@ -453,6 +466,8 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 						}
 					})
 				})
+
+				a.botsUserSection(c, p, st, selBot)
 
 				// Its own routines and memory
 				a.botsRoutinesSection(c, p, st, selBot)
@@ -530,10 +545,14 @@ func (a *App) botsChannelSection(c *ui.Context, p *theme.Palette, st *botsSettin
 	for _, b := range bot.Channels {
 		mine[b.Platform+":"+b.ChatID] = true
 	}
+	chats, others := a.botPluginChats(bot)
 	ui.Column(c.Key("bot-chans-"+bot.ID)).Margin(12, 0, 0, 0).Gap(8).Padding(10, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
 		ui.Column(c).Gap(2).Children(func() {
 			d6H3(c, p, T("settings.bots.channels", "Channels"))
 			d6Xs(c, p, T("settings.bots.channelsHint", "Chats here continue this bot's conversation in Alma — one context everywhere."))
+			if len(chats)+len(others) > 0 {
+				d6Xs(c, p, T("settings.bots.pluginChatsHint", "A plugin's chats keep a conversation of their own with it."))
+			}
 		})
 		for _, b := range bot.Channels {
 			ch := b
@@ -549,6 +568,16 @@ func (a *App) botsChannelSection(c *ui.Context, p *theme.Palette, st *botsSettin
 				}
 			})
 		}
+		for _, m := range chats {
+			channel, chat := chStr(m, "channel"), chStr(m, "chat")
+			ui.Row(c.Key("chan-"+channel+":"+chat)).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).
+				Padding(5, 8).Radius(radiusMd).Background(p.Muted.Alpha(.35)).Children(func() {
+				d6Sm(c, p, chPluginLabel(m))
+				if !bot.IsDefault && d6SmButton(c.Key("chan-unbind-"+channel+":"+chat), p, btnOutline, T("settings.bots.unbind", "Unbind"), st.busy).Clicked() {
+					chPluginSet(&a.sw, channel, chat, func(m map[string]any) { delete(m, "bot") })
+				}
+			})
+		}
 		var avail []api.GroupTarget
 		for _, t := range a.bots.groupTargets {
 			if t.TargetKind == "team_channel" || t.Platform == "team" || mine[t.Platform+":"+t.TargetID] {
@@ -556,8 +585,20 @@ func (a *App) botsChannelSection(c *ui.Context, p *theme.Palette, st *botsSettin
 			}
 			avail = append(avail, t)
 		}
-		if len(avail) > 0 {
+		if len(avail)+len(others) > 0 {
 			ui.Row(c).Gap(6).Wrap().Children(func() {
+				for _, m := range others {
+					channel, chat := chStr(m, "channel"), chStr(m, "chat")
+					label := "+ " + chPluginLabel(m)
+					for i := range a.bots.bots {
+						if b := &a.bots.bots[i]; b.ID == chStr(m, "bot") || b.IsDefault && chStr(m, "bot") == "" {
+							label += " · " + b.Name
+						}
+					}
+					if d6SmButton(c.Key("chan-bind-"+channel+":"+chat), p, btnOutline, label, st.busy).Clicked() {
+						chPluginSet(&a.sw, channel, chat, func(m map[string]any) { m["bot"] = bot.ID })
+					}
+				}
 				for _, t := range avail {
 					tgt := t
 					key := tgt.Platform + ":" + tgt.TargetID
@@ -570,7 +611,7 @@ func (a *App) botsChannelSection(c *ui.Context, p *theme.Palette, st *botsSettin
 					}
 				}
 			})
-		} else if len(bot.Channels) == 0 {
+		} else if len(bot.Channels)+len(chats) == 0 {
 			d6Xs(c, p, T("settings.bots.noChannels", "No chats yet — message the Telegram, Discord, Feishu or WeChat bot first."))
 		}
 		if !st.chanManualOpen {
@@ -603,6 +644,25 @@ func (a *App) botsChannelSection(c *ui.Context, p *theme.Palette, st *botsSettin
 			}
 		})
 	})
+}
+
+// botPluginChats splits the allowed chats of plugin channels into those bot
+// answers in and the others. A chat nobody was picked for is the default
+// bot's.
+func (a *App) botPluginChats(bot *api.BotProfile) (its, others []map[string]any) {
+	for _, m := range chPluginChats(&a.sw) {
+		if id := chStr(m, "bot"); id == bot.ID || id == "" && bot.IsDefault {
+			its = append(its, m)
+		} else {
+			others = append(others, m)
+		}
+	}
+	return its, others
+}
+
+// chPluginLabel names an allowed chat: "[QQ] Reading club".
+func chPluginLabel(m map[string]any) string {
+	return fmt.Sprintf("[%s] %s", cmp.Or(chStr(m, "channelName"), chStr(m, "channel")), cmp.Or(chStr(m, "name"), chStr(m, "chat")))
 }
 
 func (a *App) botsBindChannel(st *botsSettingsState, botID, platform, chatID, name string) {

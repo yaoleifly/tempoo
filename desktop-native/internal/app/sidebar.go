@@ -26,11 +26,17 @@ func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 	switch a.sidebarMode {
 	case "project":
 		a.sbProjectCard(c, p, op)
-		return
 	case "gtd":
 		a.sbGtdCard(c, p, op)
-		return
+	default:
+		a.sbSimpleCard(c, p, op)
 	}
+	if a.sidebarShown {
+		a.hdsMergeOverlays(c, p) // the merged agents' menu and dialogs (hds_merge.go)
+	}
+}
+
+func (a *App) sbSimpleCard(c *ui.Context, p *theme.Palette, op float32) {
 	collapsed := !a.sidebarShown
 	card := ui.Column(c.Key("sbCard")).Absolute().Left(sidebarMargin).Top(sidebarMargin).Bottom(sidebarMargin).Width(a.sb.width).
 		Background(p.Card).Border(1, p.CardEdge).Radius(n1WindowCardRadius()).
@@ -55,9 +61,6 @@ func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 		}
 		a.sbResizeHandle(c, p)
 	})
-	if !collapsed {
-		a.hdsMergeOverlays(c, p) // the merged agents' menu and dialogs (hds_merge.go)
-	}
 }
 
 // sbFooter is the Simple footer: the More menu and the plan gem.
@@ -90,7 +93,8 @@ func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad 
 		}
 		ui.Spacer(c)
 		a.monkFooterPill(c, p)
-		a.pjCrystalDock(c, p) // CrystalDock ml-auto mr-1, then PluginUpdatesBadge
+		a.quotaMarks(c, p, a.quotaHere(), row.LayoutBounds().W, f.taken()) // quota_glance.go
+		a.pjCrystalDock(c, p)                                              // CrystalDock ml-auto mr-1, then PluginUpdatesBadge
 		ui.Box(c).Width(3.25).Shrink(0)
 		a.sbmoPluginBadge(c, p)
 	})
@@ -318,7 +322,7 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 				return
 			}
 			if a.selectMode && !collapsed {
-				a.sbSelectRow(c, p, i, t)
+				a.sbSelectRow(c, p, t)
 				return
 			}
 			a.sbmoSimpleRow(c, t.ID, a.sbGhostAt(rows[i]), collapsed, func() {
@@ -337,6 +341,7 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 		if !collapsed {
 			sbScrollFades(c, p, &mo.simpleScroll, sbSimpleFadeH, 1, sbSimpleFadeDur)
 		}
+		a.sbFlushFreshGone(c)
 	})
 }
 
@@ -531,7 +536,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 	}
 	a.ux20RowMenuKey(row, id)                        // ux20_menukeys.go
 	slid := a.ux21Shifted(c, row, &a.threadList, id) // ux21_shift.go
-	if row.Clicked() && a.current != id && !slid {
+	if row.Clicked() && !slid && !a.sbClickSelects(c, row, id, id) && a.current != id {
 		a.ux21OpenRow(id)
 	}
 	if row.DoubleClicked() && !slid {
@@ -585,10 +590,7 @@ func (a *App) deleteButton(c *ui.Context, p *theme.Palette, id string) bool {
 	}
 	var b ui.Element
 	if armed {
-		// Armed, it is the destructive text button (mgBtn), small.
-		confirm := i18n.T("common.confirmDelete", "Click again to confirm")
-		b = mgBtn(c.Key("sbDel"), p, btnOpt{V: btnDestructive, Sm: true, Icon: luTrash2, Label: i18n.T("common.delete", "Delete")}).
-			Shrink(0).Label(confirm).Tooltip(confirm)
+		b = sbArmedDelete(c, p)
 	} else {
 		b = ui.ButtonBase(c.Key("sbDel")).Height(22).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0)
 	}
@@ -624,6 +626,36 @@ func (a *App) deleteButton(c *ui.Context, p *theme.Palette, id string) bool {
 	return true
 }
 
+// sbArmedDelete is the armed "Delete" at a list row's end: a small pill
+// with the same air (4 to 5) over, under and after it in a 28 to 30 high
+// row. mgBtn's small button is 26 high and set in the title's size: it
+// filled the row from edge to edge. What takes the click is 22 high, as
+// the × it stands in for, so the second click lands where the first did.
+func sbArmedDelete(c *ui.Context, p *theme.Palette) ui.Element {
+	confirm := i18n.T("common.confirmDelete", "Click again to confirm")
+	b := ui.ButtonBase(c.Key("sbDel")).Height(22).AlignItems(ui.Center).Shrink(0).Label(confirm).Tooltip(confirm)
+	hovered, down := b.Hovered(), b.Pressed()
+	return b.Children(func() {
+		pill := ui.Row(c.Key("pill")).Height(sbArmedH).Padding(0, 7).Radius(sbArmedRadius).AlignItems(ui.Center)
+		bg, fg := p.Destructive.Alpha(0.12), p.Destructive // --red-soft
+		if hovered {
+			bg = p.Destructive.Alpha(0.17)
+		}
+		pill.Background(bg)
+		fg = w3Button(pill, btnDestructive, hovered, down, fg) // w3_retro.go
+		mgPress(pill, .96, down)
+		pill.Transition(colorFade(hoverDuration))
+		pill.Children(func() {
+			ui.Text(c, i18n.T("common.delete", "Delete")).FontSize(mgTextLabel).LineHeight(1.3).FontWeight(500).TextColor(fg).NoWrap()
+		})
+	})
+}
+
+const (
+	sbArmedH      = 20
+	sbArmedRadius = 5
+)
+
 // selectBar heads the list in Select Mode (mb-2 px-1): "N selected", the
 // destructive ghost Delete, and X to leave.
 func (a *App) selectBar(c *ui.Context, p *theme.Palette, vis []int) {
@@ -642,14 +674,14 @@ func (a *App) selectBar(c *ui.Context, p *theme.Palette, vis []int) {
 		}
 		x := ghostIcon{w: iconBtn, h: 26, radius: radiusXl, icon: iconSize, fg: p.Foreground}.build(c, p, sbIX, i18n.T("common.cancel", "Cancel"))
 		if x.Clicked() {
-			a.selectMode, a.selected = false, map[string]bool{}
+			a.sbLeaveSelect()
 		}
 	})
 }
 
 // sbSelectRow is a Select Mode row: a 13px checkbox, the star, the title;
 // bg-primary/10 when picked, hover bg-muted; Shift-click picks a range.
-func (a *App) sbSelectRow(c *ui.Context, p *theme.Palette, i int, t *api.Thread) {
+func (a *App) sbSelectRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	id := t.ID
 	on := a.selected[id]
 	row := ui.ButtonBase(c.Key("sel"+id)).Radius(radiusMd).PaddingX(9.75).Gap(4.875).AlignItems(ui.Center).Label(sbTitle(t)).Margin(0, 0, 3.7, 0)
@@ -692,16 +724,13 @@ func (a *App) sbSelectRow(c *ui.Context, p *theme.Palette, i int, t *api.Thread)
 	})
 	a.mvSelRowMenu(row, id) // sidebar_move.go
 	if row.Clicked() {
-		if c.Modifiers()&ui.Shift != 0 && a.sb.lastSel >= 0 {
-			vis := a.sbVisible()
-			lo, hi := min(a.sb.lastSel, i), max(a.sb.lastSel, i)
-			for k := lo; k <= hi && k < len(vis); k++ {
-				a.selected[a.threads[vis[k]].ID] = true
+		a.sbPick(c, row, id, id, func(yield func(any, string) bool) {
+			for _, ti := range a.sbVisible() {
+				if t := a.threads[ti]; !yield(t.ID, t.ID) {
+					return
+				}
 			}
-		} else {
-			a.selected[id] = !on
-		}
-		a.sb.lastSel = i
+		})
 	}
 }
 

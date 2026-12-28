@@ -130,6 +130,7 @@ func (a *App) w5Reasoning(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 		}
 		fg = trig.AnimateColor("w5fg", fg, ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.CubicBezier(.4, 0, .2, 1)})
 		if trig.Clicked() {
+			a.w5FloorLetGo(c)
 			b.open, b.closeAt = !b.open, time.Time{}
 		}
 		trig.Children(func() {

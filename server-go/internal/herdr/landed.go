@@ -12,7 +12,11 @@ package herdr
 // this route in Node too.
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -59,7 +63,76 @@ func landedGit(ctx context.Context, args []string, cwd string) (string, error) {
 	if len(args) > 0 && args[0] == "status" {
 		args = gitargs.Index(cwd, args...)
 	}
-	return execRun(ctx, "git", append([]string{"--no-optional-locks"}, args...), cwd)
+	return execRunMax(ctx, "git", append([]string{"--no-optional-locks"}, args...), cwd, landedMaxBuffer)
+}
+
+// landedMaxBuffer is the most of one git answer landedGit keeps. The 4 MB of
+// defaultRun held nothing back until postmortem 750, and a folder with tens
+// of thousands of new files has a status longer than that: it keeps its
+// answer. What can be far longer goes through landedGitLines.
+const landedMaxBuffer = 64 * 1024 * 1024
+
+// landedGitLines runs git as landedGit does and hands each its answer line by
+// line, without the newline and only for the call; each says false to stop
+// git there. Nothing of the answer is kept: a diff with a branch left long
+// ago was 52 MB (postmortem 750).
+func landedGitLines(ctx context.Context, args []string, cwd string, each func(line []byte) bool) error {
+	ctx, cancel := context.WithTimeout(ctx, execTimeout)
+	defer cancel()
+	c := execCommand(ctx, "git", append([]string{"--no-optional-locks"}, args...), cwd)
+	out, err := c.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := c.Start(); err != nil {
+		return err
+	}
+	stopped, rerr := scanLines(out, each)
+	if stopped {
+		cancel()
+		c.Wait()
+		return nil
+	}
+	if err := c.Wait(); err != nil {
+		return err
+	}
+	return rerr
+}
+
+// lineBufs are scanLines's: git is asked for every branch, over and over.
+var lineBufs = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 64<<10) }}
+
+// scanLines hands each the lines of r without their newline, the last one too
+// when nothing ends it; stopped is whether each said false.
+func scanLines(r io.Reader, each func(line []byte) bool) (stopped bool, err error) {
+	b := lineBufs.Get().(*bufio.Reader)
+	b.Reset(r)
+	defer func() {
+		b.Reset(nil)
+		lineBufs.Put(b)
+	}()
+	var long []byte // a line's start, while it is longer than the buffer
+	for {
+		l, err := b.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			long = append(long, l...)
+			continue
+		}
+		if err != nil && err != io.EOF {
+			return false, err
+		}
+		if len(long) > 0 {
+			long = append(long, l...)
+			l = long
+		}
+		if len(l) > 0 && !each(bytes.TrimSuffix(l, []byte{'\n'})) {
+			return true, nil
+		}
+		if err == io.EOF {
+			return false, nil
+		}
+		long = nil
+	}
 }
 
 // landedBase is baseOf: "origin/main" and the like, "" when there is none.

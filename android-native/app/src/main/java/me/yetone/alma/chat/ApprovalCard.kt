@@ -1,5 +1,6 @@
 // A tool call waiting on the user's OK (a Bash command, say), answered from
-// the phone: Deny, Allow in Chat, Allow. Shown under the step that asked,
+// the phone: Deny, Allow in Chat, Allow. Shown over the chat's composer
+// (ComposerApprovals.kt), on a subagent's page under the step that asked,
 // while the server still holds the request; afterwards the step's own row
 // says what happened. Port of Chat/ApprovalCard.swift.
 
@@ -66,7 +67,8 @@ fun ApprovalCard(request: PendingApproval) {
             // The server words it in English; a known title reads in the app's language.
             T(request.title.ifEmpty { "Allow Bash Command?" }, IosFont.subheadline.semibold)
         }
-        request.command?.takeIf { it.isNotEmpty() }?.let { c ->
+        val asked = request.asked
+        asked?.let { c ->
             T(
                 c, IosFont.footnote.copy(fontFamily = FontFamily.Monospace), Theme.Text.primary,
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))

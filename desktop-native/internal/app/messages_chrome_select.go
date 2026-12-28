@@ -502,7 +502,7 @@ func (a *App) msgTranslateTarget() string {
 	if s, _ := a.settingAt("general.translateTo").(string); s != "" && s != "auto" {
 		return s
 	}
-	return i18n.Language()
+	return i18n.Catalog()
 }
 
 // msgTranslate is translateRange: each selected paragraph part goes as a

@@ -590,7 +590,7 @@ func (h *leadHost) leadTurnGo(ctx context.Context, id, text string) (string, boo
 	if !ok || thread == nil {
 		return "", false
 	}
-	model, why := s.automatedTurnModel(ctx, db, id, "Lead", "", thread.model)
+	model, standIn, why := s.automatedTurnPick(ctx, db, id, "Lead", "", thread.model)
 	if why != "" {
 		log.Printf("[Lead] thread %s: model pick goes to Node (%s)", id, why)
 		return "", false
@@ -615,6 +615,7 @@ func (h *leadHost) leadTurnGo(ctx context.Context, id, text string) (string, boo
 	data := jsonx.NewObject()
 	data.Set("threadId", id)
 	data.Set("model", model)
+	setStandIn(data, standIn)
 	data.Set("userMessage", user)
 	data.Set("source", "lead-report")
 	data.Set("userMessageMetadata", meta)
@@ -639,6 +640,14 @@ func (h *leadHost) leadTurnGo(ctx context.Context, id, text string) (string, boo
 		return "busy", true
 	}
 	return "", false
+}
+
+// OrdersFor is lead.OrderKeeper: the Legion operation the conversation commands.
+func (h *leadHost) OrdersFor(ref string) string {
+	if h.s.legion == nil {
+		return ""
+	}
+	return h.s.legion.OrdersFor(ref)
 }
 
 func (h *leadHost) Notice(ctx context.Context, id, text string) {

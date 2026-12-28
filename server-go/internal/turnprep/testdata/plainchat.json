@@ -1,0 +1,38 @@
+[
+    { "name": "everything off", "req": { "toolKeys": [], "enabledMCPServerIds": [] }, "plain": true },
+    { "name": "no tools sent at all", "req": { "enabledMCPServerIds": [] }, "plain": false },
+    { "name": "Auto", "req": { "toolKeys": ["__auto__"], "enabledMCPServerIds": [] }, "plain": false },
+    { "name": "one tool on", "req": { "toolKeys": ["Read"], "enabledMCPServerIds": [] }, "plain": false },
+    { "name": "an MCP server on", "req": { "toolKeys": [], "enabledMCPServerIds": ["srv"] }, "plain": false },
+    { "name": "no word on MCP servers", "req": { "toolKeys": [] }, "plain": false },
+    { "name": "a scheduled turn", "req": { "toolKeys": [], "enabledMCPServerIds": [], "source": "cron" }, "plain": false },
+    { "name": "an ACP agent", "req": { "toolKeys": [], "enabledMCPServerIds": [], "acp": true }, "plain": false },
+    { "name": "alma run", "req": { "toolKeys": [], "enabledMCPServerIds": [], "headless": true }, "plain": false },
+    { "name": "an isolated thread", "req": { "toolKeys": [], "enabledMCPServerIds": [], "isolated": true }, "plain": false },
+    { "name": "a cron thread", "req": { "toolKeys": [], "enabledMCPServerIds": [], "cron": true }, "plain": false },
+    { "name": "a lead", "req": { "toolKeys": [], "enabledMCPServerIds": [], "lead": true }, "plain": false },
+    { "name": "Artifacts on", "req": { "toolKeys": [], "enabledMCPServerIds": [], "artifacts": true }, "plain": false },
+    { "name": "a skill picked by hand", "req": { "toolKeys": [], "enabledMCPServerIds": [], "threadSkillIds": ["pdf"] }, "plain": false },
+    { "name": "skills off", "req": { "toolKeys": [], "enabledMCPServerIds": [], "threadSkillIds": [] }, "plain": true },
+    { "name": "skills on Auto", "req": { "toolKeys": [], "enabledMCPServerIds": [], "threadSkillIds": "__auto_skill__" }, "plain": true },
+    {
+        "name": "a local model after a tool call",
+        "req": { "toolKeys": [], "enabledMCPServerIds": [], "messages": [{ "parts": [{ "type": "text" }, { "type": "tool-Bash" }] }] },
+        "plain": true
+    },
+    {
+        "name": "Claude after a tool call",
+        "req": { "toolKeys": [], "enabledMCPServerIds": [], "claude": true, "messages": [{ "parts": [{ "type": "tool-Bash" }] }] },
+        "plain": false
+    },
+    {
+        "name": "Claude after an MCP call",
+        "req": { "toolKeys": [], "enabledMCPServerIds": [], "claude": true, "messages": [{}, { "parts": [{ "type": "dynamic-tool" }] }] },
+        "plain": false
+    },
+    {
+        "name": "Claude with words only",
+        "req": { "toolKeys": [], "enabledMCPServerIds": [], "claude": true, "messages": [{ "parts": [{ "type": "text" }] }] },
+        "plain": true
+    }
+]

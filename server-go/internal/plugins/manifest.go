@@ -219,7 +219,8 @@ var idChars = lazyre.New(`^[@A-Za-z0-9\-_./]+$`)
 
 func zPluginID(v any) (any, verdict) {
 	s, ok := v.(string)
-	if !ok || !idChars.MatchString(s) {
+	// The id names the plugin's folder: "." and ".." are none.
+	if !ok || !idChars.MatchString(s) || strings.Trim(s, ".") == "" {
 		return nil, invalid
 	}
 	return s, valid

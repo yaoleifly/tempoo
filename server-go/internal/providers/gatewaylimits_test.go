@@ -230,8 +230,8 @@ func TestGatewayLimitsMagpieDropsGoneModels(t *testing.T) {
 	if got := read("mp2"); got != models {
 		t.Fatalf("an empty list dropped models: %s", got)
 	}
-	if reqs := r.up.take(); len(reqs) != 2 {
-		t.Fatalf("magpieOnly fetched %d lists, want Magpie's two", len(reqs))
+	if reqs := r.up.take(); len(reqs) != 4 {
+		t.Fatalf("magpieOnly fetched %d lists, want Magpie's two, chat and embedding", len(reqs))
 	}
 }
 

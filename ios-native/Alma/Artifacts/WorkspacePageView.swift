@@ -110,11 +110,12 @@ private final class WorkspaceSchemeHandler: NSObject, WKURLSchemeHandler {
             switch result {
             case .success(let data):
                 let mime = WorkspacePage.mimeType(path)
+                // No Access-Control-Allow-Origin: a frame from another site
+                // must not read these files.
                 let headers = [
                     "Content-Type": WorkspacePage.isTextual(mime) ? mime + "; charset=utf-8" : mime,
                     "Content-Length": String(data.count),
                     "Cache-Control": "no-store",
-                    "Access-Control-Allow-Origin": "*",
                 ]
                 let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)!
                 task.didReceive(response)

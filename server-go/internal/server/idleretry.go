@@ -20,6 +20,9 @@ func (s *Server) idleRetry(ctx context.Context, threadID string, st nodebridge.T
 	if !ok {
 		return nil, "no entered send to retry"
 	}
+	if st.Model != "" {
+		e.Model = st.Model // turns/fallback.go: the send's model failed for good
+	}
 	s.openDB()
 	db := s.DB()
 	if db == nil {

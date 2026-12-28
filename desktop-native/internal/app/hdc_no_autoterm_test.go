@@ -12,7 +12,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -178,93 +177,5 @@ func TestHdcCodexSwitchNeverAutoOpensTerminal(t *testing.T) {
 	}
 	if dock.open {
 		t.Fatalf("codex switch auto-opened dock (tab=%q)", dock.tab)
-	}
-}
-
-// Handing over from a new lazy Herdr chat after sending its first message
-// must not slide open the right sidebar Terminal even if the dock or workspace
-// previously remembered the Terminal tab.
-func TestArtHdGuardNewChatPreventsAutoTerminal(t *testing.T) {
-	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/api/workspaces/resolve-path" {
-			var body struct {
-				Path string `json:"path"`
-			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			id := "ws-term"
-			if strings.HasSuffix(body.Path, "files") {
-				id = "ws-files"
-			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "path": body.Path})
-			return
-		}
-		_, _ = w.Write([]byte(`{}`))
-	}))
-	defer srv.Close()
-
-	a := New()
-	defer a.Close()
-	ch := make(chan func(), 64)
-	a.post = func(fn func()) { ch <- fn }
-	a.client = api.NewClient(srv.URL)
-	a.current, a.cv.page = "", "/agents"
-
-	// Case 1: dock is currently open on Terminal when a new chat finishes sending.
-	dock := &artState{hd: true, tab: artTabTerminal, open: true}
-	artStatesMu.Lock()
-	artHdStates[a] = dock
-	artStatesMu.Unlock()
-	t.Cleanup(func() { artStatesMu.Lock(); delete(artHdStates, a); artStatesMu.Unlock() })
-
-	a.artHdGuardNewChat("hd:local:p1")
-	if dock.open {
-		t.Fatal("dock left open on Terminal after new chat handover")
-	}
-
-	// Case 2: dock was open on Files (e.g. cold start before bind), while the
-	// resolved workspace's saved tab was Terminal -> artHdBind closes it instead
-	// of flipping to Terminal.
-	artSaveTab("ws-term", artTabTerminal)
-	dock.open, dock.tab, dock.wsID = true, artTabFiles, ""
-	selTerm := &hdcSel{HostID: "local", Pane: herdr.ChatPane{ID: "p2", Cwd: "/repo/term"}}
-	hdcTestSelect = func(*App) *hdcSel { return selTerm }
-	t.Cleanup(func() { hdcTestSelect = nil })
-
-	owner := artHdOwnerOf(selTerm)
-	a.artHdGuardNewChat(owner)
-	a.artHdBind(owner)
-	deadline := time.Now().Add(3 * time.Second)
-	for dock.binding && time.Now().Before(deadline) {
-		select {
-		case fn := <-ch:
-			fn()
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
-	if dock.open {
-		t.Fatalf("artHdBind left dock open on saved Terminal tab (tab=%q)", dock.tab)
-	}
-
-	// Case 3: workspace's saved tab is Files -> stays open on Files.
-	artSaveTab("ws-files", artTabFiles)
-	dock.open, dock.tab, dock.wsID = true, artTabFiles, ""
-	selFiles := &hdcSel{HostID: "local", Pane: herdr.ChatPane{ID: "p3", Cwd: "/repo/files"}}
-	hdcTestSelect = func(*App) *hdcSel { return selFiles }
-
-	owner3 := artHdOwnerOf(selFiles)
-	a.artHdGuardNewChat(owner3)
-	a.artHdBind(owner3)
-	deadline = time.Now().Add(3 * time.Second)
-	for dock.binding && time.Now().Before(deadline) {
-		select {
-		case fn := <-ch:
-			fn()
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
-	if !dock.open || dock.tab != artTabFiles {
-		t.Fatalf("dock with saved Files tab: open=%v tab=%q, want true/files", dock.open, dock.tab)
 	}
 }

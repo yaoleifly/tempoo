@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"os"
@@ -11,6 +12,10 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/routetest"
+	"github.com/yetone/alma/server-go/internal/settings"
+	"github.com/yetone/alma/server-go/internal/threads"
+	"github.com/yetone/alma/server-go/internal/workspaces"
+	"github.com/yetone/alma/server-go/internal/wshub"
 )
 
 func TestParseThreadSend(t *testing.T) {
@@ -79,6 +84,7 @@ func TestPickAutoModel(t *testing.T) {
 			resolveUnprefixed: func(id string) (string, error) { return "", nil },
 		}
 	}
+	late := func(m string) (bool, error) { return m == "p:late", nil }
 	type tc struct {
 		name          string
 		mod           func(*autoModelInputs)
@@ -99,6 +105,18 @@ func TestPickAutoModel(t *testing.T) {
 		{"unverified", func(in *autoModelInputs) { in.enabled = nil; in.threadModel = "z:z" }, "z:z", "unverified"},
 		{"unverified raw trim", func(in *autoModelInputs) { in.enabled = nil; in.threadModel = " "; in.defaultModel = "d:d" }, "d:d", "unverified"},
 		{"null", func(in *autoModelInputs) { in.enabled = nil }, "", ""},
+		{"only the list lacks it", func(in *autoModelInputs) {
+			in.threadModel, in.defaultModel, in.unlisted = "p:late", "p:a", late
+		}, "p:late", "thread-unlisted"},
+		{"switched off", func(in *autoModelInputs) {
+			in.threadModel, in.defaultModel, in.unlisted = "p:off", "p:a", late
+		}, "p:a", "default"},
+		{"only the list lacks the default", func(in *autoModelInputs) {
+			in.threadModel, in.defaultModel, in.unlisted = "p:off", "p:late", late
+		}, "p:late", "default-unlisted"},
+		{"unlisted outside the boundary", func(in *autoModelInputs) {
+			in.threadModel, in.allowed, in.unlisted = "p:late", []string{"q:b"}, late
+		}, "q:b", "first-enabled"},
 		{"outside boundary", func(in *autoModelInputs) { in.enabled = nil; in.threadModel = "z:z"; in.allowed = []string{"q:b"} }, "", ""},
 	} {
 		in := base()
@@ -112,6 +130,97 @@ func TestPickAutoModel(t *testing.T) {
 	in.recent = func() ([]string, error) { return nil, errors.New("x") }
 	if _, _, why := pickAutoModel(in); why == "" {
 		t.Fatal("a failed recent read is Node's")
+	}
+	in = base()
+	in.threadModel, in.unlisted = "p:late", func(string) (bool, error) { return false, errors.New("x") }
+	if _, _, why := pickAutoModel(in); why == "" {
+		t.Fatal("a failed provider read is Node's")
+	}
+}
+
+// A chat's model that only the list lacks stays the chat's; one its person
+// switched off, or whose provider is gone or off, is stood in for, and the
+// chat is not moved to the stand-in (Discord: kars).
+func TestAutomatedTurnPickKeepsTheChatsModel(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openBotsServerTestDB(t)
+	get := func() *sql.DB { return db }
+	s := &Server{db: db, Settings: &settings.Service{DB: get}, Workspaces: &workspaces.Service{DB: get}}
+	for _, p := range [][4]string{
+		{"p", "1", `[{"id":"a"}]`, `[{"id":"a"},{"id":"off"}]`},
+		{"down", "0", `["d"]`, `["d"]`},
+	} {
+		mustExec(t, db, `INSERT INTO providers (id, name, type, api_key, enabled, models, available_models, created_at, updated_at) VALUES (?, ?, 'custom', 'k', ?, ?, ?, 'c', 'u')`, p[0], p[0], p[1], p[2], p[3])
+	}
+	mustExec(t, db, `INSERT INTO chat_threads (id, title, model, created_at, updated_at) VALUES ('th', 'T', 'p:off', 'c', 'u')`)
+	for _, c := range []struct {
+		own, preferred any
+		model          string
+		standIn        bool
+	}{
+		{"p:a", "", "p:a", false},
+		{"p:late", "", "p:late", false}, // a list that came back short
+		{" p:late ", "", "p:late", false},
+		{"p:off", "", "p:a", true},                  // switched off
+		{"down:d", "", "p:a", true},                 // its provider is off
+		{"gone:x", "", "p:a", true},                 // its provider is gone
+		{"plugin:x:y:m", "", "plugin:x:y:m", false}, // no plugin list could be read
+		{nil, "", "p:a", false},                     // no model of its own: it gets this one
+		{"", "", "p:a", false},
+		{"p:off", "p:a", "p:a", false}, // asked for by name
+		{"p:off", "p:off", "p:a", true},
+	} {
+		model, standIn, why := s.automatedTurnPick(ctx, db, "th", "Test", c.preferred.(string), c.own)
+		if why != "" || model != c.model || standIn != c.standIn {
+			t.Errorf("own %v, preferred %v: %q stand-in %v (%s), want %q %v", c.own, c.preferred, model, standIn, why, c.model, c.standIn)
+		}
+	}
+	if m, in := s.chatTurnModel(ctx, "th"); m != "p:a" || !in {
+		t.Errorf("a follow-up in the chat: %q stand-in %v", m, in)
+	}
+	if m, _ := s.chatTurnModel(ctx, "none"); m != "" {
+		t.Errorf("a chat that is not there: %q", m)
+	}
+}
+
+// The model a stand-in turn runs on is announced as this turn's only and not
+// written into the chat; any other turn's is the chat's from now on.
+func TestIdleGeneratingKeepsTheChatsModelOnAStandIn(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openBotsServerTestDB(t)
+	s := &Server{db: db, Threads: &threads.Service{Channel: &wshub.Channel{}}}
+	mustExec(t, db, `INSERT INTO chat_threads (id, title, model, created_at, updated_at) VALUES ('th', 'T', 'p:own', 'c', 'u')`)
+	for _, c := range []struct {
+		model   string
+		standIn bool
+		want    string
+	}{{"p:other", true, "p:own"}, {"p:next", false, "p:next"}} {
+		mustExec(t, db, `UPDATE chat_threads SET is_generating = 0 WHERE id = 'th'`)
+		s.idleGenerating(ctx, db, "th", c.model, c.standIn)
+		var model string
+		var on int
+		if err := db.QueryRow(`SELECT model, is_generating FROM chat_threads WHERE id = 'th'`).Scan(&model, &on); err != nil {
+			t.Fatal(err)
+		}
+		if model != c.want || on != 1 {
+			t.Errorf("a turn on %s (stand-in %v) left the chat on %q, generating %d; want %q", c.model, c.standIn, model, on, c.want)
+		}
+	}
+}
+
+// The mark travels from the frame a starter built to the turn's facts.
+func TestStandInReachesTheTurnsFacts(t *testing.T) {
+	for _, in := range []bool{true, false} {
+		data := threadSendFrameData("th", "p:a", jsonx.NewObject(), nil, turnSettings{}, "", "")
+		setStandIn(data, in)
+		frame := jsonx.NewObject()
+		frame.Set("type", "generate_response")
+		frame.Set("data", data)
+		var e enteredSends
+		e.note("th", jsonx.Marshal(frame), true)
+		if got, ok := e.take("th"); !ok || got.Facts.StandIn != in {
+			t.Errorf("stand-in %v: facts %+v (entered %v)", in, got.Facts, ok)
+		}
 	}
 }
 

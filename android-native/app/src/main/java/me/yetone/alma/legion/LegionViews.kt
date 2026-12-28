@@ -35,6 +35,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,19 +50,33 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -83,6 +99,7 @@ import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.floatingChrome
 import me.yetone.alma.design.iosBottomSafeArea
+import me.yetone.alma.design.isFromHardwareKeyboard
 import me.yetone.alma.design.medium
 import me.yetone.alma.design.pressable
 import me.yetone.alma.design.semibold
@@ -203,11 +220,10 @@ fun LegionStrip(v: LegionView, onOpen: () -> Unit) {
         HexMark(if (paused) muted else Theme.Palette.foreground, 11.dp)
         val text = buildAnnotatedString {
             withStyle(SpanStyle(color = Theme.Palette.foreground)) { append(s.name) }
-            withStyle(SpanStyle(color = muted)) {
-                append(" · ")
-                append(Legion.stage(s))
-                append(" · ")
-            }
+            withStyle(SpanStyle(color = muted)) { append(" · ") }
+            // The plan waits for the user's Go: that stands out.
+            withStyle(SpanStyle(color = if (s.stage == LegionSummary.Stage.ToConfirm) Theme.Palette.foreground else muted)) { append(Legion.stage(s)) }
+            withStyle(SpanStyle(color = muted)) { append(" · ") }
             withStyle(SpanStyle(color = muted, fontFeatureSettings = "tnum")) { append(Legion.spend(s)) }
         }
         BasicText(text, Modifier.weight(1f), style = sysFont(13, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -260,7 +276,7 @@ fun LegionSheet(model: LegionModel, api: LegionApi, onOpen: (LeadOpen) -> Unit) 
                 T(
                     Legion.stage(s) + " · " + Legion.spend(s),
                     IosFont.footnote.copy(fontFeatureSettings = "tnum"),
-                    if (s.stage == LegionSummary.Stage.Paused) Theme.Text.primary else Theme.Text.secondary,
+                    if (s.stage == LegionSummary.Stage.Paused || s.stage == LegionSummary.Stage.ToConfirm) Theme.Text.primary else Theme.Text.secondary,
                     maxLines = 1,
                 )
             }
@@ -272,17 +288,20 @@ fun LegionSheet(model: LegionModel, api: LegionApi, onOpen: (LeadOpen) -> Unit) 
             Spacer(Modifier.height(8.dp))
             Text(op.task.trim(), color = Theme.Text.secondary, style = IosFont.subheadline, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
+        // What waits for an answer comes first, whoever asks.
+        for (ask in op.openAsks) {
+            androidx.compose.runtime.key(ask.id) {
+                Spacer(Modifier.height(12.dp))
+                AskBlock(
+                    ask, model.busy, Legion.asker(v, ask),
+                    answer = { o -> scope.launch { model.call { api.answer(op.id, ask.id, o) } } },
+                    close = { scope.launch { model.call { api.closeAsk(op.id, ask.id) } } },
+                ) { Legion.openOf(op.members.firstOrNull { it.callsign == ask.from }?.ref ?: op.lead)?.let(onOpen) }
+            }
+        }
         if (op.regions.any { it.cells.isNotEmpty() }) {
             Spacer(Modifier.height(14.dp))
             HexBoard(op.regions, shades, Modifier.fillMaxWidth().height(172.dp))
-        }
-        // The commander's questions (over budget, say).
-        for (ask in Legion.looseAsks(v)) {
-            Spacer(Modifier.height(14.dp))
-            T(LegionL.commander, IosFont.subheadline.semibold, Theme.Text.primary, maxLines = 1)
-            AskBlock(ask, model.busy, answer = { o -> scope.launch { model.call { api.answer(op.id, ask.id, o) } } }) {
-                Legion.openOf(op.lead)?.let(onOpen)
-            }
         }
         if (op.briefing) {
             Divider()
@@ -298,9 +317,8 @@ fun LegionSheet(model: LegionModel, api: LegionApi, onOpen: (LeadOpen) -> Unit) 
             if (i > 0) me.yetone.alma.design.Hairline(Modifier.padding(vertical = 2.dp), Theme.Surface.separator)
             MemberRow(
                 m, v.progressOf(m.callsign), shades[m.callsign] ?: Theme.Palette.mutedForeground,
-                Legion.openAsk(op.asks, m.callsign), model.busy,
-                answer = { ask, o -> scope.launch { model.call { api.answer(op.id, ask.id, o) } } },
-                openConversation = { Legion.openOf(m.ref)?.let(onOpen) },
+                asks = op.openAsks.any { it.from == m.callsign },
+                open = Legion.openOf(m.ref)?.let { o -> { onOpen(o) } },
             )
         }
         Spacer(Modifier.height(16.dp))
@@ -333,20 +351,18 @@ private fun Briefing(v: LegionView) {
 }
 
 /** A member: `⬢ Iron-Wolf  Engineer        Working`, its agent and spend,
- *  how much of its ground is taken, and its open question. */
+ *  and how much of its ground is taken. A tap opens its conversation. */
 @Composable
 private fun MemberRow(
     m: LegionMember,
     progress: Double,
     shade: Color,
-    ask: LegionAsk?,
-    busy: Boolean,
-    answer: (LegionAsk, String) -> Unit,
-    openConversation: () -> Unit,
+    asks: Boolean,
+    open: (() -> Unit)?,
 ) {
     val gone = m.state == "withdrawn" || m.state == "missing" || m.state == "stopped"
-    val needs = m.state == "needs_you" || ask != null
-    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+    val needs = m.state == "needs_you" || asks
+    Column(Modifier.fillMaxWidth().pressable(open != null) { Haptics.selection(); open?.invoke() }.padding(vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             HexMark(shade, 10.dp, filled = true)
             T(Legion.titleCase(m.callsign), IosFont.subheadline.semibold, if (gone) Theme.Text.secondary else Theme.Text.primary, maxLines = 1)
@@ -359,11 +375,6 @@ private fun MemberRow(
             T(Legion.money(m.cost), IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary, maxLines = 1)
         }
         ProgressLine(progress.toFloat(), Modifier.padding(start = 18.dp, top = 7.dp))
-        if (ask != null) {
-            Column(Modifier.padding(start = 18.dp)) {
-                AskBlock(ask, busy, answer = { o -> answer(ask, o) }, openConversation = openConversation)
-            }
-        }
     }
 }
 
@@ -377,22 +388,79 @@ private fun ProgressLine(f: Float, modifier: Modifier = Modifier) {
     }
 }
 
-/** A question: its words, then its answers as buttons, or the way to the
- *  conversation when it has none. */
+/** A question: who asks ([name]), its words,
+ *  then its answers as buttons and in the user's own words. One the agent
+ *  itself waits with is answered in its conversation: the way there. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AskBlock(ask: LegionAsk, busy: Boolean, answer: (String) -> Unit, openConversation: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-        if (ask.text.isNotBlank()) {
-            Text(ask.text.trim(), color = Theme.Text.primary, style = IosFont.callout, maxLines = 8, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(8.dp))
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (ask.options.isEmpty()) {
-                OutlineButton(LegionL.openConversation, "arrow.up.right", enabled = true) { openConversation() }
-            } else {
+private fun AskBlock(
+    ask: LegionAsk, busy: Boolean, name: String, answer: (String) -> Unit, close: () -> Unit, openConversation: () -> Unit,
+) {
+    val inWords = Legion.inWords(ask)
+    var writing by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).border(1.dp, Theme.Surface.separator, shape).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        T(name, IosFont.subheadline.semibold, Theme.Text.primary, maxLines = 1)
+        Text(ask.text.trim().ifEmpty { LegionL.state("needs_you") }, color = Theme.Text.primary, style = IosFont.footnote)
+        if (ask.options.isNotEmpty() || !inWords) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (o in ask.options) OutlineButton(Legion.option(ask, o), null, enabled = !busy) { answer(o) }
+                if (ask.options.isEmpty()) OutlineButton(LegionL.openConversation, "arrow.up.right", enabled = true) { openConversation() }
+                else if (inWords && !writing) OutlineButton(LegionL.other, null, enabled = !busy) { writing = true }
             }
+        }
+        if (inWords) {
+            if (ask.options.isEmpty() || writing) OwnWords(busy, focus = writing, answer)
+            T(
+                LegionL.answeredInChat, IosFont.footnote, Theme.Text.secondary,
+                Modifier.pressable(!busy) { Haptics.selection(); close() }.testTag("legionAskClose").padding(vertical = 2.dp), maxLines = 1,
+            )
+        }
+    }
+}
+
+/** The answer in the user's own words. Return on a hardware keyboard sends
+ *  it; the on-screen keyboard's breaks the line, as in the composer. */
+@Composable
+private fun OwnWords(busy: Boolean, focus: Boolean, answer: (String) -> Unit) {
+    var words by remember { mutableStateOf("") }
+    val field = remember { FocusRequester() }
+    val said = words.trim()
+    val ready = said.isNotEmpty() && !busy
+    val send = { if (ready) answer(said) }
+    if (focus) LaunchedEffect(field) { field.requestFocus() }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Theme.Text.primary.copy(alpha = 0.06f)).padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Box(Modifier.weight(1f).padding(vertical = 10.dp)) {
+            if (words.isEmpty()) T(LegionL.ownWords, IosFont.subheadline, Theme.Text.tertiary, maxLines = 1)
+            BasicTextField(
+                words, { words = it },
+                Modifier.fillMaxWidth().testTag("legionAskOwn").focusRequester(field).onPreviewKeyEvent { e ->
+                    if (e.key != Key.Enter && e.key != Key.NumPadEnter) return@onPreviewKeyEvent false
+                    if (!e.isFromHardwareKeyboard || e.isCtrlPressed || e.isAltPressed || e.isMetaPressed || e.isShiftPressed) return@onPreviewKeyEvent false
+                    if (e.type == KeyEventType.KeyDown) send()
+                    true
+                },
+                textStyle = IosFont.subheadline.copy(color = Theme.Text.primary),
+                cursorBrush = SolidColor(Theme.accent),
+                maxLines = 6,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            )
+        }
+        Box(
+            Modifier.pressable(ready) { Haptics.selection(); send() }.testTag("legionAskSend")
+                .semantics { contentDescription = LegionL.send }.width(36.dp).height(40.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier.size(24.dp).clip(CircleShape).background(Theme.Text.primary.copy(alpha = if (ready) 1f else 0.3f)),
+                contentAlignment = Alignment.Center,
+            ) { Sym("arrow.up", 13.dp, Theme.Surface.background) }
         }
     }
 }

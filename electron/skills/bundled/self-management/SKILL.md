@@ -38,6 +38,7 @@ alma providers                     # List providers with IDs
 alma providers <id> models         # List models for a provider
 alma voices                        # List available TTS voices
 alma threads [limit]               # List recent threads
+alma usage --since 7d --by model   # Tokens and cost (--by day|model|provider)
 alma soul                          # Show your SOUL.md
 alma soul set "<content>"          # Update your SOUL.md
 alma soul append-trait "<desc>"    # Add an evolved personality trait to ## Evolved Traits

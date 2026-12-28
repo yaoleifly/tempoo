@@ -70,6 +70,7 @@ func (a *App) mzResultMD(md *msgUIState) *markdown.Options {
 		msgCopyOptions(o, src)
 		o.Block, o.LinkObject, o.LinkElement = src.Block, src.LinkObject, src.LinkElement
 		o.LinkIcon, o.LinkLabel, o.CodeLink = src.LinkIcon, src.LinkLabel, src.CodeLink
+		o.CodeLinkRev = src.CodeLinkRev
 		th := *src.Theme
 		th.FontSize = textSm
 		o.Theme = &th

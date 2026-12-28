@@ -23,6 +23,23 @@ final class ViewerPagesUITests: XCTestCase {
         return Int(text.split(separator: "/").first ?? "") ?? -1
     }
 
+    /// Every iOS: glass in a button's label can let the tap through.
+    func testCloseTakesATapAnywhereOnIt() {
+        for at in [CGVector(dx: 0.5, dy: 0.5), CGVector(dx: 0.2, dy: 0.5), CGVector(dx: 0.5, dy: 0.2)] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+            app.launchEnvironment = ["ALMA_DEV_SCREEN": "viewer", "ALMA_DEV_NO_SAFE_MODE": "1"]
+            app.launch()
+            let close = app.buttons["Close"].firstMatch
+            XCTAssertTrue(close.waitForExistence(timeout: 60))
+            sleep(1)
+            close.coordinate(withNormalizedOffset: at).tap()
+            let gone = close.waitForNonExistence(timeout: 4)
+            print("TAP_VIEWER \(at) \(close.exists ? close.frame : .zero) closed \(gone)")
+            XCTAssertTrue(gone, "a tap at \(at) of the × did nothing")
+        }
+    }
+
     func testPagingKeepsOnlyWhatThePagesShow() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]

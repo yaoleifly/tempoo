@@ -304,7 +304,7 @@ func TestPruneThreadCachesAndIdleSubRuns(t *testing.T) {
 			acp: map[string]*tkACPList{"t-evict\x00p1": {}, "t-active\x00p1": {}},
 		},
 	}
-	x1ArtCaches[a] = map[string]*x1ArtCache{"m1": {}, "m2": {}}
+	x1ArtCaches[a] = map[x1ArtKey]*x1ArtCache{{"m1", false}: {}, {"m1", true}: {}, {"m2", false}: {}}
 	msgCullW[a] = map[string]*msgCullRow{"m1/tool": {}, "m2/tool": {}}
 	w6Fields["t-evict"] = &w6DotField{}
 	w6Fields["t-active"] = &w6DotField{}
@@ -364,7 +364,7 @@ func TestPruneThreadCachesAndIdleSubRuns(t *testing.T) {
 	if _, ok := a.msgUI.rows["tc1"]; ok {
 		t.Fatal("tc1 row not pruned")
 	}
-	if _, ok := x1ArtCaches[a]["m1"]; ok {
+	if _, ok := x1ArtCaches[a][x1ArtKey{"m1", false}]; ok {
 		t.Fatal("m1 x1ArtCache not pruned")
 	}
 	if _, ok := msgCullW[a]["m1/tool"]; ok {
@@ -433,7 +433,7 @@ func TestCleanupAppCaches(t *testing.T) {
 	fa6CapHosts.Store(a, "y")
 	k2UpdHosts.Store(a, "z")
 	bpgStates[a] = &bpgState{inputs: map[string]*bpgInput{}, widgets: map[string]*bpgWidget{}, heights: map[string]float32{}}
-	x1ArtCaches[a] = map[string]*x1ArtCache{"m1": {}}
+	x1ArtCaches[a] = map[x1ArtKey]*x1ArtCache{{"m1", false}: {}}
 
 	a.cleanupAppCaches()
 

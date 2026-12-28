@@ -324,6 +324,29 @@ class AgentLaunchTest {
         assertNull(catalog(claude).currentEffort(null))
     }
 
+    /** The login picked is remembered per agent, also past a model pick, and
+     *  one the computer no longer has falls back to the default. */
+    @Test fun theAccountIsRememberedWhileTheComputerHasIt() {
+        val work = HerdrAccount.from(JsonValue.parse("""{"id":"a1","name":"Work","agent":"claude"}""")!!)!!
+        assertNull(HerdrAccount.from(JsonValue.parse("""{"id":"","name":"Work","agent":"claude"}""")!!))
+        var list = listOf(work)
+        fun choice(agent: AgentKind) = AgentLaunchChoice(agent, listAccounts = { list }) { null }
+        val c = choice(AgentKind.Claude).apply { devSet(catalog(claude)) }
+        assertNull(c.account)
+        c.chooseAccount(work)
+        c.chooseModel("haiku")
+        assertEquals(work, c.account)
+        assertEquals(work, choice(AgentKind.Claude).account)
+        assertNull(choice(AgentKind.Codex).account)
+        list = emptyList()
+        assertNull(c.account)
+        list = listOf(work)
+        c.chooseAccount(null)
+        assertNull(choice(AgentKind.Claude).account)
+        assertEquals("Claude (Work)", HerdrAccount.named("Claude", "Work"))
+        assertEquals("Claude", HerdrAccount.named("Claude", null))
+    }
+
     @Test fun theMenuNamesWhatTheAgentStartsOnInsteadOfDefault() = runBlocking {
         val c = catalog(claude.replace("\"models\":[", "\"current\":{\"model\":\"opus\",\"effort\":\"high\"},\"models\":["))
         val choice = AgentLaunchChoice(AgentKind.Claude) { c }
@@ -649,5 +672,20 @@ class AgentLaunchTest {
             listOf("--model", "opus", "--dangerously-skip-permissions"),
             AgentLaunchCatalog.applyPermissionMode("bypass", listOf("--permission-mode=auto", "--model", "opus"), AgentKind.Claude),
         )
+    }
+
+    // An empty list says why (Discord: jym); one that came, or that is still
+    // on its way, has nothing to say.
+    @Test fun anEmptyListSaysWhy() {
+        val why = """"problem":{"code":"failed","command":"omp models --json","detail":"addon is 19.8.6"}"""
+        fun problem(j: String) = AgentLaunchCatalog.decode(JsonValue.parse(j))!!.problem
+        assertEquals("“omp models --json” failed: addon is 19.8.6", problem("""{"models":[],$why}""")!!.text)
+        assertEquals("“agy” isn't installed there", problem("""{"models":[],"problem":{"code":"missing","command":"agy models"}}""")!!.text)
+        assertEquals("“agy models” took too long", problem("""{"models":[],"problem":{"code":"timeout","command":"agy models"}}""")!!.text)
+        assertEquals("“agy models” listed no models", problem("""{"models":[],"problem":{"code":"empty","command":"agy models"}}""")!!.text)
+        assertNull(problem("""{"models":[],"loading":true,$why}"""))
+        assertNull(problem("""{"models":[{"id":"m"}],$why}"""))
+        assertNull(problem("""{"models":[],"problem":"no"}"""))
+        assertNull(problem("""{"models":[]}"""))
     }
 }

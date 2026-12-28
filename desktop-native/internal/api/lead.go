@@ -264,15 +264,17 @@ func (c *Client) LeadLinks(ctx context.Context, ref, etag string) (*LeadLinks, e
 	return &out, nil
 }
 
-// LeadAll lists every lead with its thread counts.
-func (c *Client) LeadAll(ctx context.Context) ([]LeadSummary, error) {
+// LeadAll lists every lead with its thread counts, and the id of every Alma
+// chat a lead has started, put away ones too (nil from an older Alma).
+func (c *Client) LeadAll(ctx context.Context) ([]LeadSummary, []string, error) {
 	var out struct {
-		Leads []LeadSummary `json:"leads"`
+		Leads        []LeadSummary `json:"leads"`
+		ChildThreads []string      `json:"childThreads"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/api/lead/all", nil, &out); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return out.Leads, nil
+	return out.Leads, out.ChildThreads, nil
 }
 
 func (c *Client) leadInfo(ctx context.Context, path string, body any) (*LeadInfo, error) {

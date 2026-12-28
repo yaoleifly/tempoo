@@ -62,7 +62,7 @@ func TestE2EHdcScheduledSend(t *testing.T) {
 	tt := e.tt
 	e.cur = "p2"
 	tt.Frame()
-	e.until(t, "idle chat", func() bool { return tt.HasText("Run the tests") })
+	e.until(t, "idle chat", func() bool { return e.offers("Run the tests") })
 
 	// Nothing typed: the clock is off.
 	ps := e.a.hdcSt().panes["local:p2"]

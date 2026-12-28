@@ -448,3 +448,34 @@ func (c *Client) CHTestDingtalk(ctx context.Context, clientID, secret string) (s
 func (c *Client) CHDingtalkRestart(ctx context.Context) error {
 	return c.wsDo(ctx, http.MethodPost, "/api/dingtalk/restart", nil, nil)
 }
+
+// PluginChannel is a network a plugin connects (QQ, …) and the chats that
+// wrote to it and wait to be allowed.
+type PluginChannel struct {
+	Key     string              `json:"key"`
+	Plugin  string              `json:"plugin"`
+	Name    string              `json:"name"`
+	Error   string              `json:"error"`
+	Chats   []PluginChannelChat `json:"chats"` // the allowed ones
+	Waiting []PluginChannelChat `json:"waiting"`
+}
+
+// PluginChannelChat is one chat, allowed or waiting.
+type PluginChannelChat struct {
+	Chat   string `json:"chat"`
+	Name   string `json:"name"`
+	Kind   string `json:"kind"` // private, group
+	Sender string `json:"sender"`
+	At     string `json:"at"`
+}
+
+// PluginChannels is GET /api/plugin-channels.
+func (c *Client) PluginChannels(ctx context.Context) ([]PluginChannel, error) {
+	var out struct {
+		Channels []PluginChannel `json:"channels"`
+	}
+	if err := c.wsDo(ctx, http.MethodGet, "/api/plugin-channels", nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Channels, nil
+}

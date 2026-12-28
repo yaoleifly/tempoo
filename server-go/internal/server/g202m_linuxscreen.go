@@ -38,8 +38,12 @@ type linuxReach struct {
 	Probe func() linuxscreen.SessionProbe
 	// Pointer connects the wlroots virtual pointer.
 	Pointer func(getenv func(string) string) (linuxscreen.PointerDevice, error)
-	Portal  func(ctx context.Context, o linuxscreen.PortalOptions) (*linuxscreen.PortalScreen, error)
-	X11     func() (linuxscreen.XSource, error)
+	// Keyboard connects the wlroots virtual keyboard; nil leaves the keys
+	// to wtype.
+	Keyboard func(getenv func(string) string) (linuxscreen.KeyboardDevice, error)
+
+	Portal func(ctx context.Context, o linuxscreen.PortalOptions) (*linuxscreen.PortalScreen, error)
+	X11    func() (linuxscreen.XSource, error)
 	// Sleep paces the wait for the native app's capture host.
 	Sleep    func(time.Duration)
 	Now      func() time.Time
@@ -63,6 +67,13 @@ func hostLinuxReach() linuxReach {
 				return nil, err
 			}
 			return p, nil
+		},
+		Keyboard: func(getenv func(string) string) (linuxscreen.KeyboardDevice, error) {
+			k, err := (&linuxscreen.Wayland{}).ConnectKeyboard(linuxscreen.SocketPath(getenv))
+			if err != nil {
+				return nil, err
+			}
+			return k, nil
 		},
 		Portal: linuxscreen.OpenPortalScreen,
 		X11: func() (linuxscreen.XSource, error) {
@@ -222,9 +233,14 @@ func (l *linuxScreen) open(ctx context.Context) (*screenlive.OwnScreen, string) 
 		},
 		Pointer: func() (linuxscreen.PointerDevice, error) { return r.Pointer(r.Getenv) },
 		Wayland: func(p linuxscreen.PointerDevice) *screenlive.OwnScreen {
+			var keyboard func() (linuxscreen.KeyboardDevice, error)
+			if r.Keyboard != nil {
+				keyboard = func() (linuxscreen.KeyboardDevice, error) { return r.Keyboard(r.Getenv) }
+			}
 			return linuxscreen.WaylandScreen(linuxscreen.WaylandScreenOptions{
 				Pointer:  p,
 				Connect:  func() (linuxscreen.PointerDevice, error) { return r.Pointer(r.Getenv) },
+				Keyboard: keyboard,
 				System:   l.system,
 				Tools:    l.tools,
 				IsLocked: l.isLocked,

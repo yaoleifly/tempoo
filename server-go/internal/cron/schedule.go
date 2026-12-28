@@ -13,6 +13,19 @@ import (
 // zone get the local one, saved back.
 func (s *Service) loadAndScheduleAll(t *task) {
 	jobs := s.listJobs()
+	// Index persisted starts once; a run cut off before completion may not
+	// have updated the job's lastRunAt yet.
+	starts := make(map[string]float64)
+	for _, r := range s.runs {
+		at := persistedTime(get(r, "startedAt"))
+		if math.IsInf(at, -1) {
+			continue
+		}
+		k := mapKey(get(r, "jobId"))
+		if prev, ok := starts[k]; !ok || at > prev {
+			starts[k] = at
+		}
+	}
 	updated := false
 	enabled := 0
 	for _, job := range jobs {
@@ -27,7 +40,7 @@ func (s *Service) loadAndScheduleAll(t *task) {
 		}
 		if truthy(o.Val("enabled")) {
 			enabled++
-			s.scheduleJob(t, o)
+			s.scheduleJob(t, o, starts)
 		}
 	}
 	if updated {
@@ -72,9 +85,38 @@ func (s *Service) setLongTimeout(dueAt int64, fn func(*task)) *longTimeout {
 	return l
 }
 
+// persistedTime reads the ISO timestamps stored by the scheduler. Missing or
+// invalid timestamps must not wake Node during startup for date parsing.
+func persistedTime(v any) float64 {
+	if str, ok := v.(string); ok {
+		if ms, ok := dateParseISO(str); ok {
+			return ms
+		}
+	}
+	return math.Inf(-1)
+}
+
+// untilFirstTick recovers the remaining interval from durable activity.
+// A long outage makes the first tick immediately due, not one tick per
+// missed interval. A future timestamp never postpones it beyond one period.
+func untilFirstTick(job *jsonx.Object, starts map[string]float64, now, ms float64) float64 {
+	last := math.Inf(-1)
+	if at, ok := starts[mapKey(job.Val("id"))]; ok {
+		last = at
+	}
+	for _, field := range []string{"createdAt", "updatedAt", "lastRunAt"} {
+		last = math.Max(last, persistedTime(job.Val(field)))
+	}
+	if math.IsInf(last, -1) {
+		return ms
+	}
+	return math.Max(0, math.Min(ms, last+ms-now))
+}
+
 // scheduleJob is CronService.scheduleJob. The callbacks keep the job object
-// they were scheduled with, as Node's closures do.
-func (s *Service) scheduleJob(t *task, job *jsonx.Object) {
+// they were scheduled with, as Node's closures do. A non-nil starts map is
+// supplied when restoring jobs; a normal add, edit or toggle starts afresh.
+func (s *Service) scheduleJob(t *task, job *jsonx.Object, starts map[string]float64) {
 	id := job.Val("id")
 	k := mapKey(id)
 	s.unscheduleJob(id)
@@ -142,10 +184,15 @@ func (s *Service) scheduleJob(t *task, job *jsonx.Object) {
 			log.Printf("[CronService] Failed to schedule job %q: %v", name, err)
 			return
 		}
-		s.observePhase(k, id, everyStr, ms)
+		now := float64(s.nowMS())
+		first := ms
+		if starts != nil {
+			first = untilFirstTick(job, starts, now, ms)
+		}
+		s.observePhase(k, id, everyStr, ms, now+first)
 		running := false
-		s.activeJobs[k] = timerJob{s.setInterval(ms, func(t *task) {
-			s.observePhase(k, id, everyStr, ms)
+		s.activeJobs[k] = timerJob{s.setIntervalFrom(first, ms, func(t *task) {
+			s.observePhase(k, id, everyStr, ms, float64(s.nowMS())+ms)
 			s.notify()
 			if running {
 				log.Printf("[CronService] Interval job %q is still running, skipping tick.", name)

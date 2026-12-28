@@ -17,7 +17,9 @@ package app
 // device read the same thing; Unarchive restores the status it had.
 
 import (
+	"cmp"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -127,10 +129,53 @@ func ux38Archived(t *api.Thread) bool { return sbThreadMeta(t).GtdStatus == "arc
 // ux38Hides reports whether the sidebar's mode leaves archived threads out.
 func (a *App) ux38Hides() bool { return a.sidebarMode != "gtd" }
 
+func (a *App) ux38CanArchive(t *api.Thread) bool { return a.ux38CanArchiveBut(t, a.ux38Held()) }
+
+func (a *App) ux38CanArchiveBut(t *api.Thread, held map[string]bool) bool {
+	return t != nil && !sbIsCron(t) && !ux38Archived(t) && !a.sbBusy(t.ID) && !held[t.ID]
+}
+
+// ux38CanArchiveAny reports whether Archive would do something for ids.
+func (a *App) ux38CanArchiveAny(ids []string) bool {
+	held := a.ux38Held()
+	return slices.ContainsFunc(ids, func(id string) bool { return a.ux38CanArchiveBut(a.threadByID(id), held) })
+}
+
+// ux38AllWorking reports whether every one of ids is at work, itself or
+// below it: the Archived status is not for those either.
+func (a *App) ux38AllWorking(ids []string) bool {
+	held := a.ux38Held()
+	return !slices.ContainsFunc(ids, func(id string) bool { return !a.sbBusy(id) && !held[id] })
+}
+
+// A child waiting for input can still be generating even when its Lead
+// reports no work. Cache the edges, not the busy state: it changes live.
+func (a *App) ux38Held() map[string]bool {
+	if len(a.generating) == 0 && len(a.cv.compactingIDs) == 0 && len(a.cmp.compacting) == 0 && !a.sbHasAnyActiveSubagent() {
+		return nil
+	}
+	held, parents := map[string]bool{}, a.threadSets().parents
+	var hold func(id string)
+	hold = func(id string) {
+		for _, up := range parents[id] {
+			if !held[up] {
+				held[up] = true
+				hold(up)
+			}
+		}
+	}
+	for id := range parents {
+		if a.sbBusy(id) {
+			hold(id)
+		}
+	}
+	return held
+}
+
 // ux38Archive archives id.
 func (a *App) ux38Archive(id string) {
 	t := a.threadByID(id)
-	if t == nil || ux38Archived(t) || a.generating[id] || a.msgSubHasRunning(id) {
+	if t == nil || ux38Archived(t) || a.sbBusy(id) || a.ux38Held()[id] {
 		return
 	}
 	prev := sbThreadMeta(t).GtdStatus
@@ -142,32 +187,20 @@ func (a *App) ux38Archive(id string) {
 
 // ux38ArchiveMany archives several threads at once (Select Mode's Archive
 // Selected, a project's Archive All Conversations): one toast, whose Undo
-// brings them all back. A thread still generating, a scheduled one, or one
-// already archived is left as it is.
+// brings them all back. A thread still working (itself, or a chat it
+// leads), a scheduled one, or one already archived is left as it is.
 func (a *App) ux38ArchiveMany(ids []string) int {
-	// Process Lead parents before their Lead children so a parent archive
-	// cascades cleanly to its children (avoiding redundant PUTs and letting
-	// Undo restore the whole tree with exact previous statuses).
-	leadParents := a.sbLeadParentMap()
-	inBatch := make(map[string]bool, len(ids))
+	var can []string
+	held := a.ux38Held()
 	for _, id := range ids {
-		inBatch[id] = true
-	}
-	ordered := make([]string, 0, len(ids))
-	var kids []string
-	for _, id := range ids {
-		if pid := leadParents[id]; pid != "" && inBatch[pid] {
-			kids = append(kids, id)
-		} else {
-			ordered = append(ordered, id)
+		if a.ux38CanArchiveBut(a.threadByID(id), held) {
+			can = append(can, id)
 		}
 	}
-	ordered = append(ordered, kids...)
-
 	var done []string
-	for _, id := range ordered {
+	for _, id := range ux38LeadsFirst(can, a.sbLeadParentMap()) {
 		t := a.threadByID(id)
-		if t == nil || ux38Archived(t) || a.generating[id] || a.msgSubHasRunning(id) || sbIsCron(t) {
+		if !a.ux38CanArchiveBut(t, held) {
 			continue
 		}
 		a.sbPatchMeta(id, map[string]any{"gtdStatus": "archived", "archivedFrom": sbThreadMeta(t).GtdStatus})
@@ -176,24 +209,54 @@ func (a *App) ux38ArchiveMany(ids []string) int {
 	if len(done) == 0 {
 		return 0
 	}
-	it := a.pushToast(toastSuccess, i18n.T("sidebar.archive.doneCount", "Archived {{count}} conversations", "count", len(done)), "")
+	n := 0
+	for _, id := range can {
+		if t := a.threadByID(id); t != nil && ux38Archived(t) {
+			n++
+		}
+	}
+	it := a.pushToast(toastSuccess, i18n.T("sidebar.archive.doneCount", "Archived {{count}} conversations", "count", n), "")
 	it.action = i18n.T("common.undo", "Undo")
 	it.onAction = func() {
 		for _, id := range done {
 			a.ux38Unarchive(id)
 		}
 	}
-	return len(done)
+	return n
+}
+
+func ux38LeadsFirst(ids []string, parentOf map[string]string) []string {
+	picked, above := make(map[string]bool, len(ids)), make(map[string]int, len(ids))
+	for _, id := range ids {
+		picked[id] = true
+	}
+	for _, id := range ids {
+		for up, d := parentOf[id], 0; up != "" && d < len(parentOf); up, d = parentOf[up], d+1 {
+			if picked[up] {
+				above[id]++
+			}
+		}
+	}
+	out := slices.Clone(ids)
+	slices.SortStableFunc(out, func(x, y string) int { return cmp.Compare(above[x], above[y]) })
+	return out
+}
+
+func (a *App) ux38ArchiveSelected(ids []string) {
+	if a.ux38ArchiveMany(ids) > 0 {
+		a.sbLeaveSelect()
+	}
 }
 
 // ux38ProjectThreads is what a project's Archive All Conversations takes:
 // the project's listed threads that can be archived now.
 func (a *App) ux38ProjectThreads(wsID string) []string {
 	var out []string
+	held := a.ux38Held()
 	for i := range a.threads {
 		t := &a.threads[i]
 		if t.WorkspaceID == nil || *t.WorkspaceID != wsID || hiddenFromThreadList(*t) ||
-			ux38Archived(t) || bgRunTucked(t) || a.generating[t.ID] || a.msgSubHasRunning(t.ID) || sbIsCron(t) {
+			bgRunTucked(t) || !a.ux38CanArchiveBut(t, held) {
 			continue
 		}
 		out = append(out, t.ID)
@@ -404,7 +467,7 @@ func (a *App) ux38Row(c *ui.Context, p *theme.Palette, t *api.Thread, grouped bo
 // Not on a scheduled thread or one already archived, as the menu. It
 // reports a click.
 func (a *App) sbArchiveButton(c *ui.Context, p *theme.Palette, t *api.Thread) bool {
-	if t == nil || sbIsCron(t) || ux38Archived(t) || a.generating[t.ID] || a.msgSubHasRunning(t.ID) {
+	if !a.ux38CanArchive(t) {
 		return false
 	}
 	lbl := i18n.T("sidebar.contextMenu.archive", "Archive")

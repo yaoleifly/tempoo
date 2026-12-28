@@ -25,8 +25,44 @@ var translateTargets = []selOpt{
 	{"ko", "한국어"}, {"fr", "Français"}, {"de", "Deutsch"}, {"es", "Español"},
 }
 
+// uiLanguageSystem is the Language row's value for following the system
+// language; general.language stores "" for it.
+const uiLanguageSystem = "system"
+
 // uiLanguages is getSupportedLanguages().
-var uiLanguages = []selOpt{{"en", "English"}, {"zh", "中文"}, {"ja", "日本語"}, {"ru", "Русский"}}
+var uiLanguages = []selOpt{{"en", "English"}, {"zh", "简体中文"}, {"zh-TW", "繁體中文"}, {"ja", "日本語"}, {"ru", "Русский"}, {"ko", "한국어"}, {"vi", "Tiếng Việt"}, {"tr", "Türkçe"}}
+
+// uiLanguageStored maps the Language row's value to general.language:
+// System is stored as "" (no explicit language).
+func uiLanguageStored(v string) string {
+	if v == uiLanguageSystem {
+		return ""
+	}
+	return v
+}
+
+// uiLanguageValue is the Language row's value: System when this computer's
+// general.language names no language (unset, "", "auto" or "system"), else
+// the option its tag reads ("zh-CN" is 简体中文). On a remote computer's settings page it is this
+// computer's, as the words are.
+func (a *App) uiLanguageValue() string {
+	var g map[string]any
+	if a.rcRemote() {
+		if t := a.rcRoot().localTree(); t != nil {
+			g, _ = t["general"].(map[string]any)
+		}
+	} else if a.sw.local != nil {
+		g, _ = a.sw.local["general"].(map[string]any)
+	} else if t := a.localTree(); t != nil {
+		g, _ = t["general"].(map[string]any)
+	}
+	v, _ := g["language"].(string)
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "", "auto", "system":
+		return uiLanguageSystem
+	}
+	return i18n.CatalogOf(v)
+}
 
 // generalAdvancedAnchors are the rows inside General's Advanced fold; a
 // search jump to one opens the fold.
@@ -66,6 +102,7 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 				title: T("settings.toolModel.title", "Tool Model"),
 				desc:  T("settings.generalShort.toolModel", "For titles, memory and other background tasks"),
 				link:  monkHelpURL,
+				reset: a.modelReset(toolModelPath),
 				below: func() {
 					a.modelSelector(c, p, &s.toolPick, false)
 					s.toolThinkingRow(c, p)
@@ -100,8 +137,9 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 			a.hdsModeRow(c, p) // hds_off.go: Alma and Herdr, Alma only, Herdr only
 			a.featuresRow(c, p) // features_shown.go: which optional features show (X: @Ecc1esia_)
 			if s.on("general.herdrEnabled") {
-				a.hdsAgentsSetting(c, p)    // hds_agents_setting.go: installed, or Install (X: @heyiwei5)
-				a.hdsDefaultAgentRow(c, p)  // hds_default_agent.go: default agent for new Herdr chats (X: @DesperateGuts)
+				a.hdsAgentsSetting(c, p)   // hds_agents_setting.go: installed, or Install (X: @heyiwei5)
+				a.hdsAccountsSetting(c, p) // hds_accounts.go: further logins of Claude Code and Codex (X: @denia37x)
+				a.hdsDefaultAgentRow(c, p) // hds_default_agent.go: default agent for new Herdr chats (X: @DesperateGuts)
 				a.hdsNewWorkspacesRow(c, p) // hds_new_ws_backend.go: new workspaces in Herdr Core or the herdr TUI (Discord: xy)
 			}
 			// electron/herdr/send-skill.ts: alma-send-file and alma-swarm in the agents' skills folders; off takes Alma's copies away.
@@ -264,11 +302,13 @@ func (a *App) generalConfirmRows(c *ui.Context, p *theme.Palette, agents bool) {
 // generalLanguageRow is the language of the app's words.
 func (a *App) generalLanguageRow(c *ui.Context, p *theme.Palette) {
 	s, T := &a.sw, i18n.T
-	// a2: getCurrentLanguage(), the live language. The words are
-	// this computer's, on a remote computer's page too.
-	lang := i18n.Language()
+	// System first: the default follows the system language until a
+	// language is picked. The words are this computer's, on a remote
+	// computer's page too.
+	opts := append([]selOpt{{uiLanguageSystem, T("settings.languageSystem", "System")}}, uiLanguages...)
+	lang := a.uiLanguageValue()
 	a2Mark(c, p, "settings-general-language", sRow(c.Key("language"), p, T("settings.language", "Language"), "", func() {
-		if v, ok := s.rowSelect(c, p, "language", lang, uiLanguages); ok {
+		if v, ok := s.rowSelect(c, p, "language", lang, opts); ok {
 			a.setUILanguage(v)
 			a.invalidateAll()
 		}
@@ -472,6 +512,11 @@ type modelPick struct {
 	// "Select Tool Model" (Memory's memory.toolModel); with a path set the
 	// auto-detected tool model is not the effective one.
 	path, placeholder string
+
+	// pick takes the chosen model instead of a setting's path; width is the
+	// popover's when its trigger is only a button.
+	pick  func(api.Model)
+	width float32
 }
 
 type pickRow struct {
@@ -483,6 +528,11 @@ type pickRow struct {
 	auto      bool
 
 	provType, provIcon string // w7: the group header's ProviderLogo
+
+	// pid is a provider header's key in collapsedModelProviders: a click
+	// folds its models, here and in the composer's picker (X: @0x0000001b).
+	pid    string
+	folded bool
 }
 
 // modelSelector is the shared shape of ToolModelSelector and
@@ -677,7 +727,14 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 		}
 	}
 	for _, id := range order {
-		rows = append(rows, pickRow{header: names[id], provType: groups[id][0].ProviderType, provIcon: groups[id][0].ProviderIcon})
+		h := pickRow{header: names[id], provType: groups[id][0].ProviderType, provIcon: groups[id][0].ProviderIcon}
+		if q == "" { // a search shows every match
+			h.pid, h.folded = id, a.cmpProviderCollapsed(id)
+		}
+		rows = append(rows, h)
+		if h.folded {
+			continue
+		}
 		g := groups[id]
 		for i := range g {
 			if g[i].Key() == eff && i > 0 {
@@ -709,8 +766,12 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 		if st.path != "" {
 			path = st.path
 		}
-		if r.useNone {
-			s.set(path, a2NoneValue(st.path)) // a2_modelpick.go
+		if st.pick != nil {
+			if r.model != nil {
+				st.pick(*r.model)
+			}
+		} else if r.useNone {
+			a.clearModel(path) // settings_reset.go
 		} else if r.model != nil {
 			s.set(path, r.model.Key())
 		}
@@ -720,7 +781,7 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 	sPopUp(st.open)
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		panel.Margin(sgTight, 0, 0, 0)
-		popShadow(panel.Width(trig.Bounds().W).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border), p)
+		popShadow(panel.Width(max(trig.Bounds().W, st.width)).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border), p)
 		_, wh := c.Size()
 		ab := trig.Bounds()
 		if h := panel.Bounds().H; h > 0 {
@@ -775,13 +836,22 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 				si := 0
 				for i, r := range rows {
 					if r.header != "" {
-						ui.Row(c.Key(fmt.Sprint("h", i))).Height(32).Padding(0, sgIconX).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
+						hdr := a.pickHeader(c, p, st, r, fmt.Sprint("h", i))
+						hdr.Height(32).Padding(0, sgIconX).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 							if r.favorites {
 								ui.Icon(c, siStar).Size(13, 13).Padding(sgTextY).TextColor(p.MutedForeground)
 							} else {
 								provLogo(c, p, r.provType, r.provIcon, 13, p.Foreground.Alpha(0.4)) // w7
 							}
 							ui.Text(c, r.header).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground)
+							if r.pid != "" {
+								ic := luChevronDown
+								if r.folded {
+									ic = luChevronRight
+								}
+								ui.Spacer(c)
+								ui.Icon(c, ic).Size(12, 12).Shrink(0).TextColor(p.MutedForeground)
+							}
 						})
 						continue
 					}
@@ -808,11 +878,14 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 						}
 						inner.Children(func() {
 							if r.useNone {
-								ui.Icon(c, siX).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
-								l := T("settings.toolModel.useDefault", "Use default")
-								if vision {
-									l = T("settings.visionModel.disable", "None")
+								icon, l := siKbRotateCcw, T("settings.toolModel.useDefault", "Use Default Tool Model")
+								switch {
+								case vision:
+									icon, l = siX, T("settings.visionModel.disable", "None")
+								case st.path == "": // the tool model itself: Alma picks one
+									l = T("settings.toolModel.automatic", "Pick automatically")
 								}
+								ui.Icon(c, icon).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
 								ui.Text(c, l).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 								return
 							}
@@ -839,6 +912,22 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 	if open && !shown {
 		st.open = false
 	}
+}
+
+// pickHeader is a header's row: a provider's folds its models on a click.
+func (a *App) pickHeader(c *ui.Context, p *theme.Palette, st *modelPick, r pickRow, key string) ui.Element {
+	if r.pid == "" {
+		return ui.Row(c.Key(key))
+	}
+	b := ui.ButtonBase(c.Key(key)).Justify(ui.Start).Radius(radiusSm).Label(r.header)
+	if b.Clicked() {
+		a.cmpToggleProvider(r.pid)
+		st.focused = false // typing goes on searching
+	}
+	if b.Hovered() {
+		b.Background(p.Muted.Alpha(0.5))
+	}
+	return b
 }
 
 func rowLabel(r pickRow) string {

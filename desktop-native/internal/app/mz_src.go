@@ -16,7 +16,8 @@ import (
 // markdown view shows: mz-occ:<base>.<n>.<state>|alma://…. Each chip then
 // has its own hover, anchor and hover card (React keeps one per element),
 // and a scratch reference that runs out changes the text, so its chip is
-// laid out again with the "reference expired" suffix.
+// laid out again with the "reference expired" suffix. The state is
+// mzRefState's letter, then the sides that touch text (src_chipgap.go).
 const mzOccScheme = "mz-occ:"
 
 // mzOccSplit is a link destination's key (the whole tagged destination)
@@ -29,6 +30,18 @@ func mzOccSplit(dest string) (key, uri string) {
 		return dest, dest[i+1:]
 	}
 	return dest, dest
+}
+
+// mzOccTouch is the sides of a tagged link's chip that touch text.
+func mzOccTouch(dest string) string {
+	if !strings.HasPrefix(dest, mzOccScheme) {
+		return ""
+	}
+	tag, _, ok := strings.Cut(dest, "|")
+	if i := strings.LastIndexByte(tag, '.'); ok && i >= 0 && i+2 <= len(tag) {
+		return tag[i+2:]
+	}
+	return ""
 }
 
 // mzOccStrip is a link's text without its tag (an autolink's text is its
@@ -48,7 +61,7 @@ func (a *App) mzTagAlma(text, base string) string {
 		return text
 	}
 	var b strings.Builder
-	last, n := 0, 0
+	last, n, prev := 0, 0, -1 // prev: where the chip before ends
 	for i := 0; i < len(text); {
 		j := strings.Index(text[i:], "alma://")
 		if j < 0 {
@@ -66,6 +79,18 @@ func (a *App) mzTagAlma(text, base string) string {
 		for end < len(text) && !strings.ContainsRune(" \t\n()<>[]\"'`", rune(text[end])) {
 			end++
 		}
+		start, stop := at-1, end
+		if text[at-1] == '(' {
+			start = srcLinkStart(text, at-2)
+		}
+		if stop < len(text) && (text[stop] == ')' || text[stop] == '>') {
+			stop++
+		}
+		touch := srcChipTouch(text, start, stop)
+		if start == prev { // the chip right before made the room
+			touch = strings.TrimPrefix(touch, srcTouchLeft)
+		}
+		prev = stop
 		n++
 		b.WriteString(text[last:at])
 		b.WriteString(mzOccScheme)
@@ -74,6 +99,7 @@ func (a *App) mzTagAlma(text, base string) string {
 		b.WriteString(strconv.Itoa(n))
 		b.WriteByte('.')
 		b.WriteString(a.mzRefState(text[at:end]))
+		b.WriteString(touch)
 		b.WriteByte('|')
 		last = at
 	}

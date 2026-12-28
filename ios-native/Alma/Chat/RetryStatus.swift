@@ -9,6 +9,9 @@ struct RetryStatus: Sendable, Equatable {
     let statusCode: Int?
     let message: String?
     let retryAt: Date
+    /// The model the turn moves on to (`provider:model`), when its own failed
+    /// for good and the computer has a backup model set.
+    var model: String?
 
     static let detailMaxChars = 48
 
@@ -55,8 +58,16 @@ struct RetryStatus: Sendable, Equatable {
             maxAttempts: maxAttempts,
             statusCode: code,
             message: (msg?.isEmpty == false) ? msg : nil,
-            retryAt: retryAt
+            retryAt: retryAt,
+            model: data["model"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         ))
+    }
+
+    /// Whether the notice stays when the turn starts again with `started`: the
+    /// backup model it names is at work now, and nothing else says so before
+    /// its first words.
+    func staysWhenStarting(_ started: String?) -> Bool {
+        model != nil && model == started
     }
 
     func remainingSeconds(now: Date = Date()) -> Int {
@@ -102,6 +113,14 @@ struct RetryStatus: Sendable, Equatable {
     }
 
     func formattedLabel(now: Date = Date(), bundle: Bundle = .main) -> String {
+        if let model {
+            let reason = Self.conciseDetail(statusCode: statusCode, raw: message)
+                ?? statusCode.map { "HTTP \($0)" }
+                ?? NSLocalizedString("Upstream error", bundle: bundle, comment: "")
+            let name = model.firstIndex(of: ":").map { String(model[model.index(after: $0)...]) } ?? model
+            let fmt = NSLocalizedString("%@ · switching to %@…", bundle: bundle, comment: "")
+            return String(format: fmt, reason, name)
+        }
         let sec = remainingSeconds(now: now)
         let att = max(1, attempt)
         let maxAtt = max(att, maxAttempts)

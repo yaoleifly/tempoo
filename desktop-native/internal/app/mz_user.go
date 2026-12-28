@@ -14,7 +14,8 @@ import (
 )
 
 // mzURefScheme is a user bubble's inline reference chip in its markdown:
-// mz-uref:<n>:<state>:<message>|<alma uri>.
+// mz-uref:<n>:<state>:<message>|<alma uri>, the state with the sides that
+// touch text (src_chipgap.go) after its letter.
 const mzURefScheme = "mz-uref:"
 
 // mzUserMD is the user bubble's markdown options and its text cache.
@@ -55,6 +56,10 @@ func (a *App) mzUserBubble(c *ui.Context, p *theme.Palette, ts *threadState, m *
 		}
 	}
 	if !draws {
+		return txt
+	}
+	if n := relayUserNote(m); n != nil { // relay_note.go: a lead's report, an operation's word
+		ui.Column(c).AlignSelf(ui.Stretch).Padding(13, 13, 0, 13).Children(func() { a.relayNoteRow(c, p, m.ID, n) })
 		return txt
 	}
 	if notes := snNoteBodies(m); len(notes) > 0 { // sn_note.go: notes alone are pills, no bubble
@@ -275,17 +280,22 @@ func (a *App) mzUserMarkdown(c *ui.Context, p *theme.Palette, m *api.Message, pa
 }
 
 // mzUserSource is the markdown a user text renders: chips as mz-uref
-// links between their trimmed neighbours (each segment of mixed content
-// is its own trimmed span), every line break kept (remark-breaks).
+// links between the text as it was typed, every line break kept
+// (remark-breaks). Origin trimmed each piece between two chips, which took
+// the space the composer puts after one, and a line break beside it.
 func (a *App) mzUserSource(msgID, text string) string {
 	if strings.Contains(text, "@[") {
 		segs := srcUserSegments(text)
 		if len(segs) > 1 || len(segs) == 1 && segs[0].uri != "" {
 			var b strings.Builder
 			n := 0
-			for _, sg := range segs {
+			for i, sg := range segs {
 				if sg.uri == "" {
-					b.WriteString(strings.TrimSpace(sg.text))
+					t := sg.text
+					if i+1 < len(segs) {
+						t = mzChipIndent(t, i == 0)
+					}
+					b.WriteString(t)
 					continue
 				}
 				n++
@@ -296,6 +306,17 @@ func (a *App) mzUserSource(msgID, text string) string {
 				b.WriteString(strconv.Itoa(n))
 				b.WriteByte(':')
 				b.WriteString(a.mzRefState(sg.uri))
+				// Of two chips side by side the first makes the room.
+				before, after := "", ""
+				if i > 0 {
+					before = segs[i-1].text
+				}
+				if i+1 < len(segs) {
+					if after = segs[i+1].text; segs[i+1].uri != "" {
+						after = "@"
+					}
+				}
+				b.WriteString(srcChipTouch(before+after, len(before), len(before)))
 				b.WriteByte(':')
 				b.WriteString(msgID)
 				b.WriteByte('|')
@@ -306,6 +327,21 @@ func (a *App) mzUserSource(msgID, text string) string {
 		}
 	}
 	return mzBreaks(mzBlockEnds(text)) // mz_blockends.go
+}
+
+// mzChipIndent is the text before a chip, with the indentation of a chip
+// that starts its line kept short of a code block, which would show the
+// chip's link as it is written. first tells the text starts the message.
+func mzChipIndent(text string, first bool) string {
+	i := strings.LastIndexByte(text, '\n')
+	if i < 0 && !first {
+		return text
+	}
+	in := text[i+1:]
+	if strings.Trim(in, " \t") != "" || len(in) < 4 && !strings.Contains(in, "\t") {
+		return text
+	}
+	return text[:i+1] + "   "
 }
 
 // mzBreaks is remark-breaks: a line break within a paragraph is a hard
@@ -375,22 +411,23 @@ func mzUserExtensions(ext parser.Extensions) parser.Extensions {
 	return ext | parser.ExtLeadingWhitespace | parser.ExtDashRules | parser.ExtDoubleTildeStrike
 }
 
-// mzURef parses a chip destination: its hover key, URI and label key.
-func mzURef(dest string) (key, uri string, ok bool) {
+// mzURef parses a chip destination: its hover key, URI and the sides that
+// touch text.
+func mzURef(dest string) (key, uri, touch string, ok bool) {
 	rest, ok := strings.CutPrefix(dest, mzURefScheme)
 	if !ok {
-		return "", "", false
+		return "", "", "", false
 	}
 	head, uri, ok := strings.Cut(rest, "|")
 	if !ok {
-		return "", "", false
+		return "", "", "", false
 	}
 	f := strings.SplitN(head, ":", 3)
-	if len(f) != 3 {
-		return "", "", false
+	if len(f) != 3 || f[1] == "" {
+		return "", "", "", false
 	}
 	// The key srcUserText used: u:<message>:<uri>:<n>.
-	return "u:" + f[2] + ":" + uri + ":" + f[0], uri, true
+	return "u:" + f[2] + ":" + uri + ":" + f[0], uri, f[1][1:], true
 }
 
 // mzUserOptions derives the bubble's markdown options from the app's:
@@ -457,7 +494,7 @@ func (a *App) mzUserOptions(p *theme.Palette) *markdown.Options {
 	o.InlineEmoji = msgInlineEmoji // pol_twemoji.go
 	o.LinkIcon, o.LinkLabel = nil, nil
 	o.LinkObject = func(dest, text string, size float32) (markdown.InlineObject, bool) {
-		key, uri, ok := mzURef(dest)
+		key, uri, touch, ok := mzURef(dest)
 		if !ok {
 			return markdown.InlineObject{}, false
 		}
@@ -465,15 +502,15 @@ func (a *App) mzUserOptions(p *theme.Palette) *markdown.Options {
 		ch := a.srcChipOf(uri, text)
 		g := a.srcChipGeom(&ch, size)
 		u.labels[key] = ch.label
-		return markdown.InlineObject{Width: g.w, Height: g.ascent, Depth: g.h - g.ascent, Draw: func(pa *ui.Painter, r ui.Rect) {
+		return srcChipRoom(markdown.InlineObject{Width: g.w, Height: g.ascent, Depth: g.h - g.ascent, Draw: func(pa *ui.Painter, r ui.Rect) {
 			if st.pal == nil {
 				return
 			}
 			srcPaintChip(pa, st.pal, r, &ch, &g, st.pal.ChatUserFg, st.hov[key])
-		}}, true
+		}}, touch), true
 	}
 	o.LinkElement = func(dest string, l ui.Element) {
-		if key, uri, ok := mzURef(dest); ok {
+		if key, uri, _, ok := mzURef(dest); ok {
 			l.Cursor(ui.CursorPointer)
 			a.srcChipElement(key, uri, u.labels[key], l)
 			return

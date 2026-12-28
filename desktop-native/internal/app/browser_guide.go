@@ -41,6 +41,7 @@ type bgdState struct {
 	again   bool            // "Add it again" on a card that thought it installed
 	closed  map[string]bool // message ids whose card was put away
 	entered map[string]bool // cards that have come in
+	turns   map[string]bgdTurn
 
 	panel   *mygo.Window // the folder, floating over the browser
 	leaving bool         // it has said it is connected and closes by itself
@@ -49,22 +50,58 @@ type bgdState struct {
 // bgdNeed is the code the chat's last turn stopped on, and the message it
 // is in: the last `alma browser` command after the user's last message
 // decides, so a turn that got through after all shows nothing.
-func bgdNeed(msgs []api.Message) (code, msgID string) {
+func bgdNeed(msgs []api.Message, kept map[string]bgdTurn) (code, msgID string) {
 	for i := len(msgs) - 1; i >= 0; i-- {
 		m := &msgs[i]
 		if m.Role() == "user" {
 			break
 		}
-		for j := len(m.Message.Parts) - 1; j >= 0; j-- {
-			if c, decided := bgdPartCode(&m.Message.Parts[j]); decided {
-				if c == "" {
-					return "", ""
-				}
-				return c, m.ID
+		sig := bgdSig(m)
+		k, ok := kept[m.ID]
+		if !ok || k.sig != sig {
+			k = bgdTurn{sig: sig}
+			for j := len(m.Message.Parts) - 1; j >= 0 && !k.decided; j-- {
+				k.code, k.decided = bgdPartCode(&m.Message.Parts[j])
 			}
+			if kept != nil {
+				if len(kept) > 200 {
+					clear(kept)
+				}
+				kept[m.ID] = k
+			}
+		}
+		if k.decided {
+			if k.code == "" {
+				return "", ""
+			}
+			return k.code, m.ID
 		}
 	}
 	return "", ""
+}
+
+// bgdTurn is what a reply said of the browser when it was last read. The
+// card is asked for at every frame, and a long turn's scripts and output
+// are megabytes to search (#814), so a reply is read again only when one of
+// its calls has something new.
+type bgdTurn struct {
+	sig     uint64
+	code    string
+	decided bool
+}
+
+func bgdSig(m *api.Message) uint64 {
+	h := uint64(len(m.Message.Parts))
+	for i := range m.Message.Parts {
+		pt := &m.Message.Parts[i]
+		if pt.ToolCallID == "" || (len(pt.Output) == 0 && pt.ErrorText == "") {
+			continue
+		}
+		for _, n := range [...]int{i, len(pt.Input), len(pt.Output), len(pt.ErrorText)} {
+			h = h*1099511628211 + uint64(n)
+		}
+	}
+	return h
 }
 
 // bgdPartCode reads one part: decided when it is a finished call that used
@@ -203,8 +240,11 @@ func (a *App) bgdBrowserNow(state string) (b bgdBrowser, ok bool) {
 
 // browserGuide draws the card for the chat, if its last turn needs it.
 func (a *App) browserGuide(c *ui.Context, p *theme.Palette, ts *threadState, msgs []api.Message, generating bool, pad ...float32) {
-	code, id := bgdNeed(msgs)
 	s := &a.bgd
+	if s.turns == nil {
+		s.turns = map[string]bgdTurn{}
+	}
+	code, id := bgdNeed(msgs, s.turns)
 	if code == "" || s.closed[id] {
 		return
 	}

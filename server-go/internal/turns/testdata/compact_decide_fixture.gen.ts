@@ -116,6 +116,10 @@ function scenarios(): Array<{ name: string; input: TurnCompactDecideInput }> {
     add('usage-above', base({ rows: rowsOf(anchored, { 'a-a4': { usage: usage(190000, 300) } }), messages: anchored, wireRatio: 1.17 }));
     add('usage-cache-read', base({ rows: rowsOf(anchored, { 'a-a4': { usage: usage(2000, 100, 170000) } }), messages: anchored }));
     add('usage-no-output', base({ rows: rowsOf(anchored, { 'a-a4': { usage: { inputTokens: 150000 } } }), messages: anchored, threshold: 75.5 }));
+    add(
+        'usage-agent-context',
+        base({ rows: rowsOf(anchored, { 'a-a4': { usage: { ...usage(100000, 90000, 60000), contextTokens: 100000 } } }), messages: anchored })
+    );
     add('usage-zero-input', base({ rows: rowsOf(anchored, { 'a-a4': { usage: usage(0, 300) } }), messages: anchored }));
     // The measured row is not in the request (memory-rewritten history).
     const unanchored = anchored.filter(m => m.id !== 'a-a4');

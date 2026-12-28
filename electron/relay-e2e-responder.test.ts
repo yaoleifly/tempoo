@@ -161,6 +161,24 @@ describe('RelayE2EResponder conditional requests', () => {
 });
 
 
+describe('RelayE2EResponder paths', () => {
+    it('stays on the local server: a path that does not begin with a slash is refused', async () => {
+        let asked = 0;
+        const other = http.createServer((_req, res) => (asked++, res.end()));
+        await new Promise<void>(resolve => other.listen(0, '127.0.0.1', resolve));
+        const away = `@127.0.0.1:${(other.address() as AddressInfo).port}/x`;
+        const { phone, responder, frames } = await connect(false);
+        await phone.sendFrame({ t: 'hreq', id: 'h', method: 'GET', path: away, headers: {} });
+        await phone.sendFrame({ t: 'wopen', id: 'w', path: away });
+        await until(() => frames.length >= 2);
+        expect(frames.find(f => f.id === 'h')).toMatchObject({ t: 'herr', message: 'Bad path' });
+        expect(frames.find(f => f.id === 'w')).toMatchObject({ t: 'werr', message: 'Bad path' });
+        expect(asked).toBe(0);
+        responder.destroy();
+        other.close();
+    });
+});
+
 describe('RelayE2EResponder gzip', () => {
     const body = (frames: Record<string, unknown>[], id: string) =>
         Buffer.concat(frames.filter(f => f.t === 'hchunk' && f.id === id).map(f => Buffer.from(f.b as Uint8Array)));

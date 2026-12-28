@@ -8,7 +8,8 @@ import { toolCookieJar } from '../toolCookieJar';
 import { tagNativeTool } from './nativeTool';
 import { deepSeekFetch, deepSeekWebConfig, webEngineIsDeepSeek } from './deepseekWeb';
 import { mcpWebFetch, mcpWebServer } from './mcpWeb';
-import { networkFetch, applyProxyToSession, setupProxyAuth, TOOL_BROWSER_PARTITION, TOOL_BROWSER_USER_AGENT } from '../network';
+import { applyProxyToSession, setupProxyAuth, TOOL_BROWSER_PARTITION, TOOL_BROWSER_USER_AGENT } from '../network';
+import { webToolFetch } from './webGuard';
 
 const _require = createRequire(import.meta.url);
 const TurndownService: typeof import('turndown') = _require('turndown');
@@ -474,7 +475,7 @@ const fetchPage = async (url: string, prompt: string, max_bytes: number) => {
         // The tool cookie jar stands in for the persist:alma-browser
         // partition (the native app pushes its sign-in cookies to it).
         const cookie = toolCookieJar.headerFor(url);
-        const response = await networkFetch(url, cookie ? { headers: { Cookie: cookie } } : undefined);
+        const response = await webToolFetch(url, cookie ? { headers: { Cookie: cookie } } : undefined);
         if (!response.ok) {
             throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);
         }
@@ -493,7 +494,7 @@ const fetchPage = async (url: string, prompt: string, max_bytes: number) => {
         } catch (electronError) {
             console.error('[WebFetch] Electron fetch failed, falling back to network fetch:', electronError);
             // Fallback to simple fetch if Electron fails
-            const response = await networkFetch(url);
+            const response = await webToolFetch(url);
             if (!response.ok) {
                 throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);
             }

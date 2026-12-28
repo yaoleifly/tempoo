@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/realpath"
 )
 
 // DBFile is the database's name inside the data directory.
@@ -69,10 +71,24 @@ func desktopDataDirFor(goos string, getenv func(string) string, userHome func() 
 	return filepath.Join(home, ".config", "alma")
 }
 
+// The SQLite VFS walks paths with filepath.EvalSymlinks, which on Windows
+// can treat a junction (e.g. Scoop's current and data) as a non-directory.
+// Resolve the parent by handle: the database itself may not exist yet.
+func databasePath(path string) string {
+	if runtime.GOOS == "windows" && filepath.IsAbs(path) {
+		// Not onto a network share: SQLite takes no file://server/share/ URI,
+		// and a mapped drive (Z:\) opens as it is.
+		if dir, err := realpath.Native(filepath.Dir(path)); err == nil && !strings.HasPrefix(dir, `\\`) {
+			return filepath.Join(dir, filepath.Base(path))
+		}
+	}
+	return path
+}
+
 // Open opens the database at path, with sqlite-vec loaded on every
 // connection (driver.go).
 func Open(path string) (*sql.DB, error) {
-	c, err := newConnector(DSN(path))
+	c, err := newConnector(DSN(databasePath(path)))
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +112,7 @@ func Open(path string) (*sql.DB, error) {
 // writes page 1). Open's DSN sets WAL first, after which auto_vacuum can no
 // longer change, so a new file goes through this first (internal/schema).
 func CreateIncremental(path string) error {
-	c, err := newConnector(uriPath(path))
+	c, err := newConnector(uriPath(databasePath(path)))
 	if err != nil {
 		return err
 	}

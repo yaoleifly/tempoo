@@ -105,6 +105,23 @@ func rcSideShot(t *testing.T, tt *ui.Tester, name string) {
 	}
 }
 
+func TestRcSideMergedAgentsByMode(t *testing.T) {
+	r, k, tt, frames := rcSideWindow(t)
+	for _, mode := range []string{"project", "gtd"} {
+		r.sidebarMode = mode
+		k.sbTouch()
+		frames(40)
+		if k.sidebarMode != mode || !tt.HasText(rcSideAgent) {
+			t.Errorf("%s sidebar missing agent: %v", mode, tt.Texts())
+		}
+	}
+	r.settingsTree = nil
+	frames(40)
+	if tt.HasText(rcSideAgent) {
+		t.Error("agent still visible with merging off")
+	}
+}
+
 // Discord: Kayphoon. With another computer picked, "Show Herdr agents in
 // Alma's sidebar" lists that computer's agents over its chats; an agent
 // opened from there keeps that computer's sidebar beside it, and each of

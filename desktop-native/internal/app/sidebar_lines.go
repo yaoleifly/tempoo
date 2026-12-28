@@ -261,6 +261,8 @@ func sbLocaleString(t time.Time) string {
 	switch lang := i18n.Language(); {
 	case strings.HasPrefix(lang, "zh"), strings.HasPrefix(lang, "ja"):
 		return t.Format("2006/1/2 15:04:05")
+	case strings.HasPrefix(lang, "ko"):
+		return czDateTime(t)
 	}
 	return t.Format("1/2/2006, 3:04:05 PM")
 }

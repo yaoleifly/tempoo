@@ -3,9 +3,8 @@
 // them (desktop-native/internal/app/hdc_filecards.go, hdcSentCards): a
 // picture as a picture, a widget's page drawn as Alma's chat draws
 // widgetRenderer, any other file as a card that opens it. The
-// computer serves them from GET /api/herdr/sent, and only a path one of the
-// pane's own finished `alma send` calls names
-// (server-go/internal/herdr/sent.go).
+// computer serves them from GET /api/herdr/sent, and only a path a call in
+// the pane's own transcript sent (server-go/internal/herdr/sent.go).
 
 package me.yetone.alma.agents
 
@@ -59,19 +58,61 @@ object HerdrSent {
      *  draw, titled by the words after its path. */
     data class Sent(val path: String, val widget: Boolean = false, val title: String = "")
 
-    /** The files a finished, successful shell call sent the user. */
+    /** The files a call sent the user, in order. */
     fun files(tool: HerdrToolCall?): List<String> = sends(tool).map { it.path }
 
-    /** What a finished, successful shell call sent the user, in order. */
-    fun sends(tool: HerdrToolCall?): List<Sent> {
-        if (tool == null || !tool.done || tool.isError || tool.name != "Bash") return emptyList()
-        return sends(tool.string("command") ?: return emptyList())
+    /** What a call sent the user, in order. */
+    fun sends(tool: HerdrToolCall?): List<Sent> = tool?.sent ?: emptyList()
+
+    /**
+     * Reads what a call sent ([HerdrToolCall.sent]) as hdcSentCalls on the
+     * desktop does: what `alma send` printed says it, whatever the command
+     * line looks like (`"$A" send file …`, `"$F"`, a script), and even when a
+     * later step failed. Without that, as with an older CLI, the command line
+     * of a finished, successful shell call does.
+     */
+    internal fun read(tool: HerdrToolCall): List<Sent> {
+        if (!tool.done) return emptyList()
+        val command = if (tool.name == "Bash") tool.string("command") else null
+        val said = said(tool.result ?: "")
+        if (said.isEmpty()) return if (tool.isError || command == null) emptyList() else sends(command)
+        if (said.none { it.widget }) return said
+        // A widget's page runs, and can write to the agent. Words in a file
+        // the agent only read must not draw one: it stays a card.
+        val named = command?.let { sends(it) } ?: emptyList()
+        val asked = command != null && command.contains("send widget")
+        return said.map { s ->
+            if (!s.widget) s
+            else s.copy(widget = asked, title = named.firstOrNull { it.widget && it.path == s.path }?.title ?: "")
+        }
     }
+
+    /** What the lines `alma send` prints in a herdr pane (bin/alma) say was
+     *  sent, in order. An older CLI's bare file name says too little. */
+    internal fun said(output: String): List<Sent> {
+        if (!output.contains("their Alma chat")) return emptyList()
+        val out = ArrayList<Sent>()
+        for (line in output.lineSequence()) {
+            if (!line.startsWith(SENT)) continue
+            val l = line.trimEnd()
+            val widget = l.endsWith(AS_WIDGET)
+            if (!widget && !l.endsWith(AS_FILE)) continue
+            val path = l.substring(SENT.length, l.length - (if (widget) AS_WIDGET else AS_FILE).length)
+            if (path.startsWith("/")) out.add(Sent(clean(path), widget))
+            else if (windowsPath.containsMatchIn(path)) out.add(Sent(path, widget))
+        }
+        return out
+    }
+
+    private const val SENT = "✅ Sent "
+    private const val AS_FILE = " to the user: it shows in their Alma chat as a file they can open."
+    private const val AS_WIDGET = " to the user: their Alma chat draws it as a live widget."
+    private val windowsPath = Regex("""^[A-Za-z]:[/\\]""")
 
     fun files(cmd: String): List<String> = sends(cmd).map { it.path }
 
     private val kinds = setOf("file", "document", "doc", "photo", "image", "audio", "music", "video", "widget")
-    private val ops = setOf("&&", "||", ";", "|")
+    private val ops = setOf("&&", "||", ";", "|", "&")
 
     /**
      * The files a shell command sends with `alma send file|photo …`, in
@@ -124,16 +165,23 @@ object HerdrSent {
     }
 
     /** Splits a command line as a shell would its words: quotes and
-     *  backslashes, with && || ; | and newlines words of their own. */
+     *  backslashes, with && || ; | & and newlines words of their own, and
+     *  redirections left out. */
     fun shellWords(s: String): List<String> {
         val words = ArrayList<String>()
         val b = StringBuilder()
         var inWord = false
+        // Part of the word was quoted, so its digits are no descriptor.
+        var quoted = false
+        // The next word is where a redirection goes.
+        var target = false
         fun flush() {
             if (inWord) {
-                words.add(b.toString())
+                if (!target) words.add(b.toString())
                 b.setLength(0)
                 inWord = false
+                quoted = false
+                target = false
             }
         }
         var i = 0
@@ -142,11 +190,13 @@ object HerdrSent {
             when {
                 r == '\'' -> {
                     inWord = true
+                    quoted = true
                     i++
                     while (i < s.length && s[i] != '\'') { b.append(s[i]); i++ }
                 }
                 r == '"' -> {
                     inWord = true
+                    quoted = true
                     i++
                     while (i < s.length && s[i] != '"') {
                         if (s[i] == '\\' && i + 1 < s.length && s[i + 1] in "\"\\$`") i++
@@ -158,16 +208,30 @@ object HerdrSent {
                     i++
                     if (s[i] != '\n') {
                         inWord = true
+                        quoted = true
                         b.append(s[i])
                     }
                 }
                 r == ' ' || r == '\t' -> flush()
                 r == '\n' || r == ';' -> {
                     flush()
+                    target = false
                     words.add(";")
                 }
+                r == '<' || r == '>' -> {
+                    // 2>&1, >/dev/null, &>log: the digits right before it are its own.
+                    if (inWord && !quoted && b.all { it in '0'..'9' }) {
+                        b.setLength(0)
+                        inWord = false
+                    }
+                    flush()
+                    while (i + 1 < s.length && s[i + 1] in "<>&|") i++
+                    target = true
+                }
+                r == '&' && i + 1 < s.length && s[i + 1] == '>' -> flush()
                 r == '&' || r == '|' -> {
                     flush()
+                    target = false
                     if (i + 1 < s.length && s[i + 1] == r) {
                         words.add("$r$r")
                         i++

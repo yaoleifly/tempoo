@@ -25,6 +25,26 @@ final class AgentTimelineTests: XCTestCase {
         XCTAssertEqual(AgentTimeSection.of(nil, now: now, calendar: cal), .earlier)
     }
 
+    /// The list's sections are each tab's own section, newest first; tabs of
+    /// one time, or of none, keep their order (postmortem/688).
+    func testGroupsAsEachTabWouldBe() {
+        let dates: [Date?] = [ago(days: 1), nil, ago(days: 0, hours: 2), ago(days: 9), ago(days: 0, hours: 1), nil, ago(days: 1), ago(days: 4), ago(days: 0, hours: 2), ago(days: 0, hours: -1)]
+        let tabs = dates.indices.map { HerdrTab(.object(["tab_id": .string("\($0)"), "workspace_id": "w1"]))! }
+        let at: (HerdrTab) -> Date? = { dates[Int($0.id)!] }
+        let sorted = AgentTimeSection.group(tabs, inOrder: false, now: now, calendar: cal, at: at)
+        XCTAssertEqual(sorted.mapValues { $0.map(\.id) }, [
+            .today: ["9", "4", "2", "8"], .yesterday: ["0", "6"], .week: ["7"], .earlier: ["3", "1", "5"],
+        ])
+        for (section, list) in sorted {
+            for tab in list { XCTAssertEqual(AgentTimeSection.of(at(tab), now: now, calendar: cal), section) }
+        }
+        let inOrder = AgentTimeSection.group(tabs, inOrder: true, now: now, calendar: cal, at: at)
+        XCTAssertEqual(inOrder.mapValues { $0.map(\.id) }, [
+            .today: ["2", "4", "8", "9"], .yesterday: ["0", "6"], .week: ["7"], .earlier: ["1", "3", "5"],
+        ])
+        XCTAssertTrue(AgentTimeSection.group([], inOrder: false, at: at).isEmpty)
+    }
+
     func testGridCountsTimeByProject() {
         let items = [
             AgentScrubGrid.Item(tabID: "a", workspaceID: "w1", date: ago(days: 0, hours: 1)),

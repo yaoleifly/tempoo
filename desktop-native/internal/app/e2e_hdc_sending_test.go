@@ -4,7 +4,7 @@ package app
 
 // A new chat's first message shows the moment it's sent: the pane has no
 // transcript yet, and the message stands where "No conversation yet"
-// stood, dimmed, until the transcript has it (herdr/chat_sending.go).
+// stood until the transcript has it (herdr/chat_sending.go).
 
 import (
 	"encoding/json"

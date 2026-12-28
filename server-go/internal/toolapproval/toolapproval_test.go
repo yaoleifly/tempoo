@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/store"
 )
@@ -829,4 +830,101 @@ func TestShownThread(t *testing.T) {
 	if got := wait(t, ch); got.Approved {
 		t.Fatal("the lane's grant covers the room")
 	}
+}
+
+func readApprovalEvent(t *testing.T, ctx context.Context, ws *websocket.Conn) *jsonx.Object {
+	t.Helper()
+	_, b, err := ws.Read(ctx)
+	if err != nil {
+		t.Fatalf("read frame: %v", err)
+	}
+	v, err := jsonx.Parse(b)
+	if err != nil {
+		t.Fatalf("frame %q: %v", b, err)
+	}
+	o, ok := jsonx.AsObject(v)
+	if !ok {
+		t.Fatalf("frame not an object: %s", b)
+	}
+	return o
+}
+
+func approvalEventID(o *jsonx.Object) string {
+	if o.Val("type") == "show" {
+		req, _ := jsonx.AsObject(o.Val("request"))
+		return jsonx.ToString(req.Val("requestId"))
+	}
+	dec, _ := jsonx.AsObject(o.Val("decision"))
+	return jsonx.ToString(dec.Val("requestId"))
+}
+
+// A client that (re)connects after missing a show frame (a phone's LAN
+// direct reset) receives the cards still pending, oldest first, then the
+// live events: a resolved request is not replayed.
+func TestStreamReplaysPendingOnConnect(t *testing.T) {
+	ask_(t)
+	d := &Dispatcher{}
+	rec, _ := listen(d)
+	c1 := ask(t, d, context.Background(), bashIn)
+	id1 := shown(t, rec)
+	c2 := ask(t, d, context.Background(), safeBashIn)
+	id2 := shown(t, rec)
+
+	srv := httptest.NewServer(http.HandlerFunc(d.ServeWS))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer ws.CloseNow()
+
+	if o := readApprovalEvent(t, ctx, ws); o.Val("type") != "show" || approvalEventID(o) != id1 {
+		t.Fatalf("first frame %s, want show %s", jsonx.MarshalString(o), id1)
+	}
+	if o := readApprovalEvent(t, ctx, ws); o.Val("type") != "show" || approvalEventID(o) != id2 {
+		t.Fatalf("second frame %s, want show %s", jsonx.MarshalString(o), id2)
+	}
+
+	// Resolving while connected still reaches the stream as a resolved frame.
+	if !d.Respond(id2, true) {
+		t.Fatal("respond refused")
+	}
+	wait(t, c2)
+	if o := readApprovalEvent(t, ctx, ws); o.Val("type") != "resolved" || approvalEventID(o) != id2 {
+		t.Fatalf("frame %s, want resolved %s", jsonx.MarshalString(o), id2)
+	}
+
+	// A request raised while connected shows up on the same stream.
+	c3 := ask(t, d, context.Background(), bashIn)
+	id3 := shown(t, rec)
+	if o := readApprovalEvent(t, ctx, ws); o.Val("type") != "show" || approvalEventID(o) != id3 {
+		t.Fatalf("frame %s, want show %s", jsonx.MarshalString(o), id3)
+	}
+
+	// A later connection gets only what is still pending: id1 and id3, not id2.
+	ws2, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatalf("dial 2: %v", err)
+	}
+	defer ws2.CloseNow()
+	if o := readApprovalEvent(t, ctx, ws2); o.Val("type") != "show" || approvalEventID(o) != id1 {
+		t.Fatalf("reconnect first frame %s, want show %s", jsonx.MarshalString(o), id1)
+	}
+	if o := readApprovalEvent(t, ctx, ws2); o.Val("type") != "show" || approvalEventID(o) != id3 {
+		t.Fatalf("reconnect second frame %s, want show %s", jsonx.MarshalString(o), id3)
+	}
+	// The next frame on the new connection is a live event, not id2 replayed.
+	if !d.Respond(id1, true) {
+		t.Fatal("respond refused")
+	}
+	wait(t, c1)
+	if o := readApprovalEvent(t, ctx, ws2); o.Val("type") != "resolved" || approvalEventID(o) != id1 {
+		t.Fatalf("reconnect third frame %s, want resolved %s", jsonx.MarshalString(o), id1)
+	}
+	if !d.Respond(id3, true) {
+		t.Fatal("respond refused")
+	}
+	wait(t, c3)
 }

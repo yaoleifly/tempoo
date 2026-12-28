@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -143,7 +144,7 @@ func TestEnteredSendRetake(t *testing.T) {
 	}
 	m.retake("t", nodebridge.TurnRetryState{Empty: 1, Attempt: 2, Failures: 3, Progressed: true})
 	e, ok := m.take("t")
-	if !ok || e.Model != "p:m" || e.Retry == nil || *e.Retry != (nodebridge.TurnRetryState{Empty: 1, Attempt: 2, Failures: 3, Progressed: true}) {
+	if !ok || e.Model != "p:m" || e.Retry == nil || !reflect.DeepEqual(*e.Retry, nodebridge.TurnRetryState{Empty: 1, Attempt: 2, Failures: 3, Progressed: true}) {
 		t.Fatalf("retry: %+v %v", e, ok)
 	}
 	// recordKnown captures attempt 1's baseline message IDs once and preserves them across retakes.

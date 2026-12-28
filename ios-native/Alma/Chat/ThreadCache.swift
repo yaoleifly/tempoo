@@ -136,6 +136,28 @@ struct ThreadCache: Sendable {
         } catch { return false }
     }
 
+    // MARK: Bots and rooms
+
+    /// The Mac's bots and rooms as it sent them ({bots, rooms}): which of
+    /// the list's chats are theirs (see BotsModel.restore).
+    func bots() -> JSONValue? { read(Self.botsFile) }
+
+    /// nil forgets them: a Mac that has none.
+    func save(bots: JSONValue?) {
+        let dir = dir
+        Self.io.async {
+            let url = dir.appendingPathComponent(Self.botsFile)
+            guard let bots else {
+                try? FileManager.default.removeItem(at: url)
+                return
+            }
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? bots.encoded().write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+    }
+
+    private static let botsFile = "bots.json"
+
     private static let listFile = "list.json"
     /// What changed since `list.json` was written, a line each: the
     /// server's own difference, about 1 KB a chat, instead of the whole

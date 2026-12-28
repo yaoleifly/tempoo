@@ -90,3 +90,20 @@ func TestSkillsBody(t *testing.T) {
 }
 
 func obj(v any) *jsonx.Object { o, _ := jsonx.AsObject(v); return o }
+
+func TestAutoSkills(t *testing.T) {
+	for _, c := range []struct {
+		ids, def any
+		want     bool
+	}{
+		{AutoSkillSelection, "auto", true}, {AutoSkillSelection, "none", true}, {AutoSkillSelection, "all", true},
+		{nil, nil, true}, {nil, "auto", true}, {nil, "none", false}, {nil, "all", false},
+		// Chats of a desktop that wrote the tools' marker.
+		{"__auto__", nil, true}, {"__auto__", "auto", true}, {"__auto__", "none", true}, {"__auto__", "all", false},
+		{[]any{}, "auto", false}, {[]any{"a"}, "auto", false},
+	} {
+		if got := AutoSkills(c.ids, c.def); got != c.want {
+			t.Errorf("AutoSkills(%v, %v) = %v", c.ids, c.def, got)
+		}
+	}
+}

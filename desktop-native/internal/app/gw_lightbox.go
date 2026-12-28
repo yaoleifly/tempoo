@@ -408,7 +408,7 @@ func (a *App) gwLbArea(c *ui.Context, pic *gwPic, loadErr string) {
 			if pic.w > 0 && pic.h > 0 && maxW > 0 && maxH > 0 {
 				s := min(1, maxW/pic.w, maxH/pic.h)
 				lb.imgW, lb.imgH = pic.w*s, pic.h*s
-				img := ui.Image(c, pic.src).Size(pic.w*s, pic.h*s).Fit(ui.Contain).Radius(8.125).TransformOrigin(0.5, 0.5)
+				img := movingImage(c, pic.src, pic.play).Size(pic.w*s, pic.h*s).Fit(ui.Contain).Radius(8.125).TransformOrigin(0.5, 0.5)
 				cur := ui.CursorGrab
 				if lb.panning {
 					cur = ui.CursorGrabbing

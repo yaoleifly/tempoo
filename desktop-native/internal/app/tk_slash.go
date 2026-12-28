@@ -1,8 +1,9 @@
 package app
 
 // PromptsPicker's ACP agent commands and plugin commands: an ACP thread
-// lists its agent's slash commands (getACPCommands) after the built-ins,
-// then the enabled plugins' commands, then skills and prompts.
+// lists its agent's slash commands (getACPCommands) after the built-ins and
+// the prompts (cmpSlashPromptsLead), then the enabled plugins' commands,
+// then skills.
 
 import (
 	"strings"

@@ -134,9 +134,12 @@ fun screenColors(): AnsiColors {
 /** Turns terminal output with SGR escapes into styled text. Other escape
  *  sequences (cursor moves, OSC titles) are dropped. */
 object ANSIText {
-    private data class Style(
-        val fg: Color? = null,
-        val bg: Color? = null,
+    /** How text looks, its colours as the terminal names them: which ones they
+     *  are is looked up when it is drawn, so a style can be carried from row to
+     *  row whatever scheme is chosen. */
+    data class Style(
+        val fg: Int = NONE,
+        val bg: Int = NONE,
         val bold: Boolean = false,
         val dim: Boolean = false,
         val italic: Boolean = false,
@@ -144,22 +147,87 @@ object ANSIText {
         val inverse: Boolean = false,
         /** The terminal's cursor is on this cell (see `TerminalCursor`). */
         val cursor: Boolean = false,
-    )
+    ) {
+        companion object {
+            val plain = Style()
+        }
+    }
+
+    /** No colour given. Others are a palette index (0–255, and `OTHER` for
+     *  one that isn't) or `RGB` with red, green and blue in the low bytes. */
+    private const val NONE = -1
+    private const val OTHER = 256
+    private const val RGB = 0x1000000
+
+    private fun ink(n: Int) = if (n in 0..255) n else OTHER
+
+    private fun color(ink: Int, colors: AnsiColors): Color? = when {
+        ink == NONE -> null
+        ink >= RGB -> Color((ink shr 16 and 0xFF) / 255f, (ink shr 8 and 0xFF) / 255f, (ink and 0xFF) / 255f)
+        else -> indexed(ink, colors)
+    }
+
+    /** Past the `ESC [` sequence whose first parameter is at `from`: the place
+     *  of its last character, or the text's end. */
+    private fun csiEnd(input: String, from: Int): Int {
+        var j = from
+        while (j < input.length && input[j].code !in 0x40..0x7E) j += 1
+        return j
+    }
+
+    /** The end of a sequence closed by BEL or ST, whose text starts at `from`. */
+    private fun stringEnd(input: String, from: Int): Int {
+        var j = from
+        while (j < input.length && input[j] != '\u0007' && !(input[j] == '\u001b' && j + 1 < input.length && input[j + 1] == '\\')) j += 1
+        return j
+    }
+
+    private fun pastString(input: String, end: Int) = if (end < input.length && input[end] == '\u0007') end + 1 else end + 2
+
+    private fun opensString(c: Char) = c == ']' || c == 'P' || c == '_' || c == '^' || c == 'X'
+
+    /** The style in force after `row`, which began in `style`. */
+    fun carry(row: String, style: Style): Style {
+        var i = row.indexOf('\u001b')
+        var s = style
+        while (i >= 0 && i + 1 < row.length) {
+            val next = row[i + 1]
+            val after = when {
+                next == '[' -> {
+                    val j = csiEnd(row, i + 2)
+                    if (j < row.length && row[j] == 'm') s = apply(row.substring(i + 2, j), s)
+                    j + 1
+                }
+                opensString(next) -> pastString(row, stringEnd(row, i + 2))
+                else -> i + 2
+            }
+            i = if (after < row.length) row.indexOf('\u001b', after) else -1
+        }
+        return s
+    }
 
     /** `kern`, when given, returns the extra advance (in em) a character
-     *  needs so it takes exactly its terminal cells (see `TerminalCells`). */
-    fun parse(input: String, colors: AnsiColors, kern: ((String) -> Float)? = null): AnnotatedString = buildAnnotatedString {
-        var style = Style()
+     *  needs so it takes exactly its terminal cells (see `TerminalCells`).
+     *  `from` is the style the text begins in. `behind`, when given, is told
+     *  each background and the characters it is behind, for a caller that
+     *  draws them itself; otherwise they are part of the text's style. */
+    fun parse(
+        input: String,
+        colors: AnsiColors,
+        from: Style = Style.plain,
+        behind: ((start: Int, end: Int, color: Color) -> Unit)? = null,
+        kern: ((String) -> Float)? = null,
+    ): AnnotatedString = buildAnnotatedString {
+        var style = from
         val run = StringBuilder()
-        val cps = input.codePoints().toArray()
         var i = 0
         /** Past the cursor's mark: the next character is the cursor's cell. */
         var cursorNext = false
 
         fun flush() {
             if (run.isEmpty()) return
-            var fg = style.fg
-            var bg = style.bg
+            var fg = color(style.fg, colors)
+            var bg = color(style.bg, colors)
             if (style.inverse) {
                 val f = bg ?: colors.background
                 val b = fg ?: colors.primary
@@ -175,76 +243,72 @@ object ANSIText {
                 style.dim -> colors.secondary
                 else -> Color.Unspecified
             }
-            val span = SpanStyle(
-                color = color,
-                background = bg ?: Color.Unspecified,
-                fontWeight = if (style.bold) FontWeight.Bold else null,
-                fontStyle = if (style.italic) FontStyle.Italic else null,
-                textDecoration = if (style.underline) TextDecoration.Underline else null,
-            )
             val start = length
             if (kern != null) cellAligned(this, run.toString(), kern) else append(run.toString())
-            addStyle(span, start, length)
+            if (behind != null && bg != null) behind(start, length, bg)
+            val background = if (behind == null && bg != null) bg else Color.Unspecified
+            if (color != Color.Unspecified || background != Color.Unspecified || style.bold || style.italic || style.underline) {
+                addStyle(
+                    SpanStyle(
+                        color = color,
+                        background = background,
+                        fontWeight = if (style.bold) FontWeight.Bold else null,
+                        fontStyle = if (style.italic) FontStyle.Italic else null,
+                        textDecoration = if (style.underline) TextDecoration.Underline else null,
+                    ),
+                    start,
+                    length,
+                )
+            }
             run.setLength(0)
         }
 
-        while (i < cps.size) {
-            val c = cps[i]
-            if (c == 0x1B && i + 1 < cps.size) {
-                val next = cps[i + 1]
-                if (next == '['.code) {
-                    var j = i + 2
-                    val params = StringBuilder()
-                    while (j < cps.size && cps[j] !in 0x40..0x7E) {
-                        params.appendCodePoint(cps[j])
-                        j += 1
-                    }
-                    if (j < cps.size && cps[j] == 'm'.code) {
-                        flush()
-                        style = apply(params.toString(), style, colors)
+        // Escapes are ASCII, so UTF-16 units are safe here.
+        while (i < input.length) {
+            val c = input[i]
+            if (c == '\u001b' && i + 1 < input.length) {
+                val next = input[i + 1]
+                if (next == '[') {
+                    val j = csiEnd(input, i + 2)
+                    if (j < input.length && input[j] == 'm') {
+                        val after = apply(input.substring(i + 2, j), style)
+                        if (after != style) flush()
+                        style = after
                     }
                     i = j + 1
                     continue
                 }
-                if (next == ']'.code) {
+                if (opensString(next)) {
                     // OSC: skip to BEL or ST.
-                    var j = i + 2
-                    while (j < cps.size && cps[j] != 0x07 && !(cps[j] == 0x1B && j + 1 < cps.size && cps[j + 1] == '\\'.code)) j += 1
-                    if (String(cps, i + 2, j - (i + 2)) == TerminalCursor.MARK_BODY) cursorNext = true
-                    i = if (j < cps.size && cps[j] == 0x07) j + 1 else j + 2
-                    continue
-                }
-                if (next == 'P'.code || next == '_'.code || next == '^'.code || next == 'X'.code) {
-                    var j = i + 2
-                    while (j < cps.size && cps[j] != 0x07 && !(cps[j] == 0x1B && j + 1 < cps.size && cps[j + 1] == '\\'.code)) j += 1
-                    i = if (j < cps.size && cps[j] == 0x07) j + 1 else j + 2
+                    val j = stringEnd(input, i + 2)
+                    if (next == ']' && input.regionMatches(i + 2, TerminalCursor.MARK_BODY, 0, TerminalCursor.MARK_BODY.length) && j - i - 2 == TerminalCursor.MARK_BODY.length) cursorNext = true
+                    i = pastString(input, j)
                     continue
                 }
                 i += 2
                 continue
             }
-            if (c == '\r'.code) { i += 1; continue }
-            if (c == '\n'.code) cursorNext = false
+            if (c == '\r') { i += 1; continue }
+            if (c == '\n') cursorNext = false
             if (cursorNext) {
                 // The cursor's cell: a run of its own (a wide or combined
                 // character takes all its code points).
                 cursorNext = false
                 flush()
                 style = style.copy(cursor = true)
-                var cell = String(Character.toChars(c))
-                i += 1
-                while (i < cps.size && cps[i] != 0x1B && cps[i] != '\n'.code) {
-                    val more = cell + String(Character.toChars(cps[i]))
-                    if (graphemes(more).size != 1) break
-                    cell = more
-                    i += 1
+                var end = input.offsetByCodePoints(i, 1)
+                while (end < input.length && input[end] != '\u001b' && input[end] != '\n') {
+                    val more = input.offsetByCodePoints(end, 1)
+                    if (graphemes(input.substring(i, more)).size != 1) break
+                    end = more
                 }
-                run.append(cell)
+                run.append(input, i, end)
+                i = end
                 flush()
                 style = style.copy(cursor = false)
                 continue
             }
-            run.appendCodePoint(c)
+            run.append(c)
             i += 1
         }
         flush()
@@ -252,30 +316,21 @@ object ANSIText {
 
     /** The text without any escape sequences. */
     fun strip(input: String): String {
-        val out = StringBuilder()
-        val cps = input.codePoints().toArray()
+        if (input.indexOf('\u001b') < 0 && input.indexOf('\r') < 0) return input
+        val out = StringBuilder(input.length)
         var i = 0
-        while (i < cps.size) {
-            val c = cps[i]
-            if (c == 0x1B && i + 1 < cps.size) {
-                val next = cps[i + 1]
-                if (next == '['.code) {
-                    var j = i + 2
-                    while (j < cps.size && cps[j] !in 0x40..0x7E) j += 1
-                    i = j + 1
-                    continue
+        while (i < input.length) {
+            val c = input[i]
+            if (c == '\u001b' && i + 1 < input.length) {
+                val next = input[i + 1]
+                i = when {
+                    next == '[' -> csiEnd(input, i + 2) + 1
+                    opensString(next) -> pastString(input, stringEnd(input, i + 2))
+                    else -> i + 2
                 }
-                if (next == ']'.code || next == 'P'.code || next == '_'.code || next == '^'.code || next == 'X'.code) {
-                    var j = i + 2
-                    while (j < cps.size && cps[j] != 0x07 && !(cps[j] == 0x1B && j + 1 < cps.size && cps[j + 1] == '\\'.code)) j += 1
-                    i = if (j < cps.size && cps[j] == 0x07) j + 1 else j + 2
-                    continue
-                }
-                i += 2
                 continue
             }
-            if (c == '\r'.code) { i += 1; continue }
-            out.appendCodePoint(c)
+            if (c != '\r') out.append(c)
             i += 1
         }
         return out.toString()
@@ -284,8 +339,12 @@ object ANSIText {
     /** A run split so each character that is wider or narrower in the font
      *  than its cells carries the kerning that makes up the difference. */
     private fun cellAligned(b: AnnotatedString.Builder, run: String, kern: (String) -> Float) {
+        if (run.all { it.code < 128 }) {
+            b.append(run)
+            return
+        }
         for (ch in graphemes(run)) {
-            val k = if (ch.all { it.code < 128 }) 0f else kern(ch)
+            val k = if (ch[0].code < 128 && ch.length == 1) 0f else kern(ch)
             if (abs(k) < 0.001f) {
                 b.append(ch)
                 continue
@@ -296,7 +355,8 @@ object ANSIText {
         }
     }
 
-    private fun apply(params: String, s0: Style, colors: AnsiColors): Style {
+    private fun apply(params: String, s0: Style): Style {
+        if (params.isEmpty() || params == "0") return Style.plain
         var s = s0
         val codes = if (params.isEmpty()) {
             listOf(0)
@@ -331,7 +391,7 @@ object ANSIText {
         while (k < codes.size) {
             val c = codes[k]
             when (c) {
-                0 -> s = Style()
+                0 -> s = Style.plain
                 1 -> s = s.copy(bold = true)
                 2 -> s = s.copy(dim = true)
                 3 -> s = s.copy(italic = true)
@@ -341,19 +401,19 @@ object ANSIText {
                 23 -> s = s.copy(italic = false)
                 24 -> s = s.copy(underline = false)
                 27 -> s = s.copy(inverse = false)
-                in 30..37 -> s = s.copy(fg = basic(c - 30, false, colors))
-                in 90..97 -> s = s.copy(fg = basic(c - 90, true, colors))
-                39 -> s = s.copy(fg = null)
-                in 40..47 -> s = s.copy(bg = basic(c - 40, false, colors))
-                in 100..107 -> s = s.copy(bg = basic(c - 100, true, colors))
-                49 -> s = s.copy(bg = null)
+                in 30..37 -> s = s.copy(fg = c - 30)
+                in 90..97 -> s = s.copy(fg = c - 90 + 8)
+                39 -> s = s.copy(fg = NONE)
+                in 40..47 -> s = s.copy(bg = c - 40)
+                in 100..107 -> s = s.copy(bg = c - 100 + 8)
+                49 -> s = s.copy(bg = NONE)
                 38, 48 -> {
-                    var color: Color? = null
+                    var color = NONE
                     if (k + 2 < codes.size && codes[k + 1] == 5) {
-                        color = indexed(codes[k + 2], colors)
+                        color = ink(codes[k + 2])
                         k += 2
                     } else if (k + 4 < codes.size && codes[k + 1] == 2) {
-                        color = Color(codes[k + 2].coerceIn(0, 255) / 255f, codes[k + 3].coerceIn(0, 255) / 255f, codes[k + 4].coerceIn(0, 255) / 255f)
+                        color = RGB or (codes[k + 2].coerceIn(0, 255) shl 16) or (codes[k + 3].coerceIn(0, 255) shl 8) or codes[k + 4].coerceIn(0, 255)
                         k += 4
                     }
                     s = if (c == 38) s.copy(fg = color) else s.copy(bg = color)
@@ -399,9 +459,13 @@ object ANSIText {
 }
 
 fun trimmingTrailingBlankLines(s: String): String {
-    val lines = s.split("\n").toMutableList()
-    while (lines.isNotEmpty() && ANSIText.strip(lines.last()).trim(' ', '\t').isEmpty()) lines.removeAt(lines.size - 1)
-    return lines.joinToString("\n")
+    var end = s.length
+    while (true) {
+        val start = if (end == 0) 0 else s.lastIndexOf('\n', end - 1) + 1
+        if (!ANSIText.strip(s.substring(start, end)).all { it == ' ' || it == '\t' }) return if (end == s.length) s else s.substring(0, end)
+        if (start == 0) return ""
+        end = start - 1
+    }
 }
 
 private val ruleRun = Regex("[─━═]{4,}")
@@ -763,6 +827,34 @@ data class PendingPrompt(
         /** Without spaces and frame bars: a question wrapped in Claude
          *  Code's box carries a bar on every line. */
         private fun flat(s: String): String = s.filterNot { it.isWhitespace() || it in "│┃║" }
+
+        private val firstChoice = Regex("""^[\s│┃║]*(?:[❯›>]\s*)?1[.)]\s""")
+
+        /** What a screen shows above its choices, without spaces and
+         *  frames; from Codex's question on, which its transcript is above. */
+        private fun aboveChoices(p: PendingPrompt, screen: String): String {
+            val lines = screen.split("\n")
+            val first = p.options.firstOrNull()?.label ?: return ""
+            var at = lines.indexOfLast { firstChoice.containsMatchIn(it) }
+            if (at < 0) at = lines.indexOfLast { trimFrame(it).trimStart('❯', '›', '>', ' ').startsWith(first) }
+            if (at < 0) return ""
+            val above = flat(lines.subList(0, at).joinToString("")).filterNot { it in "─━═╌╭╮╰╯" }
+            return above.substring(maxOf(0, above.lastIndexOf("Wouldyouliketo")))
+        }
+
+        /** Whether two screens ask the same about the same command or
+         *  change. Claude Code asks "Do you want to proceed?" of every
+         *  command, with the same choices, so an answer from a notification
+         *  also holds what stood above them against what stands there now.
+         *  One screen may show less of it than the other. */
+        fun sameAsk(seen: PendingPrompt, seenScreen: String, now: PendingPrompt, nowScreen: String): Boolean {
+            if (!now.isSameQuestion(seen)) return false
+            if (!seen.context?.command.isNullOrBlank() && !now.context?.command.isNullOrBlank()) return now.isSameSubject(seen)
+            val a = aboveChoices(seen, seenScreen)
+            val b = aboveChoices(now, nowScreen)
+            val (short, long) = if (a.length <= b.length) a to b else b to a
+            return short.isNotEmpty() && long.endsWith(short.takeLast(300))
+        }
 
         private fun codePoints(s: String): List<String> = s.codePoints().toArray().map { String(Character.toChars(it)) }
 
@@ -2133,8 +2225,23 @@ data class PendingPrompt(
  *  text and emoji fall back to fonts whose glyphs are not two cells wide,
  *  which would push the rest of the line (box edges, columns) out of place. */
 object TerminalCells {
+    /** `width` of signs and symbols (0x2000–0x2BFF), looked up once: 0 is
+     *  not known yet. */
+    private val signs = ByteArray(0xC00)
+
+    /** `width` of a character that is one unit long. */
+    fun width(c: Char): Int = when (val code = c.code) {
+        in 0x0000..0x10FF, in 0x2500..0x25FC, in 0xE000..0xF8FF -> 1
+        in 0x4E00..0x9FFF, in 0xAC00..0xD7A3 -> 2
+        in 0x2000..0x2BFF -> signs[code - 0x2000].toInt().takeIf { it > 0 }
+            ?: wide(c.toString()).also { signs[code - 0x2000] = it.toByte() }
+        else -> wide(c.toString())
+    }
+
     /** 2 for East Asian wide characters and emoji, otherwise 1. */
-    fun width(ch: String): Int {
+    fun width(ch: String): Int = if (ch.length == 1) width(ch[0]) else wide(ch)
+
+    private fun wide(ch: String): Int {
         if (ch.isEmpty() || ch.all { it.code < 128 }) return 1
         val first = ch.codePointAt(0)
         if (ch.contains('️') || isEmojiPresentation(first)) return 2
@@ -2149,7 +2256,7 @@ object TerminalCells {
         if (android.os.Build.VERSION.SDK_INT >= 28) android.icu.lang.UCharacter.hasBinaryProperty(cp, android.icu.lang.UProperty.EMOJI_PRESENTATION)
         else cp in 0x1F300..0x1FAFF
 
-    fun widthOfLine(line: String): Int = graphemes(line).sumOf { width(it) }
+    fun widthOfLine(line: String): Int = if (isPlain(line)) line.sumOf { width(it) } else graphemes(line).sumOf { width(it) }
 
     /** Advances at 1 em, per font, measured once. They scale linearly. */
     private val advances = HashMap<FontFamily, HashMap<String, Float>>()
@@ -2167,9 +2274,12 @@ object TerminalCells {
     fun cellEm(measurer: TextMeasurer, family: FontFamily): Float = advanceEm("0", measurer, family)
 
     /** Styled terminal text in which every character spans exactly its cells. */
-    fun aligned(raw: String, measurer: TextMeasurer, family: FontFamily, colors: AnsiColors): AnnotatedString {
+    fun aligned(
+        raw: String, measurer: TextMeasurer, family: FontFamily, colors: AnsiColors,
+        from: ANSIText.Style = ANSIText.Style.plain, behind: ((start: Int, end: Int, color: Color) -> Unit)? = null,
+    ): AnnotatedString {
         val cell = cellEm(measurer, family)
-        return ANSIText.parse(raw, colors) { ch -> width(ch) * cell - advanceEm(ch, measurer, family) }
+        return ANSIText.parse(raw, colors, from, behind) { ch -> width(ch) * cell - advanceEm(ch, measurer, family) }
     }
 }
 
@@ -2227,65 +2337,6 @@ object AgentScreenPrefs {
     }
 }
 
-/** Terminal output on a fixed grid: lines never wrap, and every character
- *  keeps its column, so boxes and TUIs look as they do on the Mac. */
-@Composable
-fun TerminalGrid(raw: String, fontSize: Float, columns: Int, selectable: Boolean = true) {
-    val measurer = rememberTextMeasurer()
-    val family = screenFamily()
-    val colors = screenColors()
-    // Built once per frame and size, not on every recomposition of the page.
-    val lines = remember(raw, family, colors) {
-        terminalLines(TerminalCells.aligned(raw, measurer, family, colors))
-    }
-    val cellDp = with(LocalDensity.current) { (TerminalCells.cellEm(measurer, family) * fontSize).sp.toDp() }
-    val face = terminalFace(fontSize)
-    // A Text per line, not one for the screen: a frame usually changes a
-    // line or two, and only those are laid out again. One Text for a whole
-    // Claude Code screen was laid out again on every pushed frame.
-    // Moved, not made again, in and out of the selection: the keyboard going
-    // up or down turns selection off and on, and every line of a long
-    // history was made and laid out again in that one frame — the screen
-    // stalled, then flashed (X: @Orz_C).
-    val grid = remember {
-        movableContentOf { ls: List<AnnotatedString>, style: TextStyle, color: Color, min: Dp ->
-            Column(Modifier.widthIn(min = min)) {
-                ls.forEachIndexed { i, line ->
-                    key(i) {
-                        Text(line, style = style, color = color, softWrap = false, maxLines = 1)
-                    }
-                }
-            }
-        }
-    }
-    // While typing, a long press is the arrow keys' (AgentScreenView), not a selection's.
-    if (selectable) {
-        val selHex = remember(colors) { colors.scheme!!.selectionColors().first }
-        val selColor = Color(0xFF000000.toInt() or (selHex and 0xFFFFFF))
-        CompositionLocalProvider(
-            LocalTextSelectionColors provides TextSelectionColors(handleColor = selColor, backgroundColor = selColor.copy(alpha = 0.4f)),
-        ) {
-            SelectionContainer { grid(lines, face, colors.primary, cellDp * columns) }
-        }
-    } else grid(lines, face, colors.primary, cellDp * columns)
-}
-
-/** Splits styled text at its line breaks; an empty line keeps a space so
- *  it still takes a line's height. */
-private fun terminalLines(text: AnnotatedString): List<AnnotatedString> {
-    val out = mutableListOf<AnnotatedString>()
-    var start = 0
-    val s = text.text
-    while (true) {
-        val nl = s.indexOf('\n', start)
-        val end = if (nl < 0) s.length else nl
-        out.add(if (end == start) AnnotatedString(" ") else text.subSequence(start, end))
-        if (nl < 0) break
-        start = nl + 1
-    }
-    return out
-}
-
 /** A pane's screen as the Mac pushes it over /ws/herdr/screen, or, from an
  *  Alma that has no such socket, read every second or so. */
 class AgentScreenFeed {
@@ -2310,6 +2361,57 @@ class AgentScreenFeed {
     /** The read came back with all the lines asked for: there may be more. */
     private var historyFull = false
     private var loadingHistory = false
+    /** Goes up when the history is let go of: a read still on its way then is
+     *  for a page that isn't there any more. */
+    private var historyEpoch = 0
+
+    /** The page would show more lines above, were they read. */
+    val readsMore: Boolean get() = history != null && historyFull && !loadingHistory
+
+    /** What the text is laid out for: the pane's columns, and the phone's
+     *  when it is wrapped to them. */
+    data class Layout(val paneColumns: Int, val phoneColumns: Int?)
+
+    private class Made(val text: String, val layout: Layout, val page: TerminalPage)
+    private var made: Made? = null
+    /** The layout last asked for. */
+    private var layout: Layout? = null
+    /** Goes up when a page laid out off the main thread is there. */
+    private var laidOut by mutableIntStateOf(0)
+    /** The live screen's rows, so that one that changed is all a frame costs. */
+    private val kept = TerminalReflow.Reflower()
+
+    /** What is shown, in rows. A screen is laid out where it is shown; a long
+     *  history off the main thread, by whoever read it or by [layOut], and the
+     *  page before it stays up until then. */
+    fun page(layout: Layout): TerminalPage {
+        laidOut
+        val text = shown
+        this.layout = layout
+        val had = made
+        if (had != null && had.layout == layout && had.text == text) return had.page
+        if (had != null && long(text)) return had.page
+        val new = if (history == null) TerminalPage.of(text, layout.paneColumns, layout.phoneColumns, kept)
+            else TerminalPage.of(text, layout.paneColumns, layout.phoneColumns)
+        val page = new.numbered(had?.page ?: TerminalPage())
+        made = Made(text, layout, page)
+        return page
+    }
+
+    private fun long(text: String) = history != null && text.length > 60_000
+
+    /** Lays a long history out again when the width or the size changed, once
+     *  the fingers have settled on one. */
+    suspend fun layOut(layout: Layout) {
+        val text = history ?: return
+        val had = made
+        if (!long(text) || had == null || had.layout == layout && had.text === text) return
+        delay(40)
+        val page = withContext(Dispatchers.Default) { TerminalPage.of(text, layout.paneColumns, layout.phoneColumns) }
+        if (history !== text || this.layout != layout) return
+        made = Made(text, layout, page.numbered(had.page))
+        laidOut += 1
+    }
 
     /** Reads the lines above the screen; at the top of what it read, reads
      *  again asking for more (500, 2000, 8000, 20000), as desktop does. */
@@ -2320,23 +2422,46 @@ class AgentScreenFeed {
             historyNext(historyLines).takeIf { it > 0 } ?: return
         }
         loadingHistory = true
+        val epoch = historyEpoch
         try {
-            val shown = ANSIText.strip(text).split("\n").size
-            suspend fun read(format: String): String? = try {
-                agents.rpc("pane.read", mapOf("pane_id" to paneID, "source" to "recent", "format" to format, "lines" to lines))
-                    .get("read")?.get("text")?.string?.let { trimmingTrailingBlankLines(it) }
-            } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
-            // In color first; an app's own history (pi's) comes only as text.
-            var t = read("ansi") ?: return
-            if (t.split("\n").size <= shown) t = read("text") ?: return
-            val n = t.split("\n").size
-            if (n <= shown) return
+            val screen = text
             val had = history
+            val hadRows = historyRows
+            // All of the work on the text is off the main thread: a read is up
+            // to a few MB, and it lands under a finger.
+            suspend fun read(format: String): Pair<String, Int>? {
+                val raw = try {
+                    agents.rpc("pane.read", mapOf("pane_id" to paneID, "source" to "recent", "format" to format, "lines" to lines))
+                        .get("read")?.get("text")?.string
+                } catch (e: CancellationException) { throw e } catch (_: Throwable) { null } ?: return null
+                return withContext(Dispatchers.Default) { trimmingTrailingBlankLines(raw).let { t -> t to t.count { it == '\n' } + 1 } }
+            }
+            val shown = screen.count { it == '\n' } + 1
+            // In color first; an app's own history (pi's) comes only as text.
+            var got = read("ansi") ?: return
+            if (got.second <= shown) got = read("text") ?: return
+            val n = got.second
+            if (n <= shown) return
             // The reader stays as far from the bottom as they were: what the
             // agent wrote since the last read goes, or it carried them past
             // a stretch of the conversation they never saw (X: @Orz_C).
-            if (had != null) anchoredRead(had, t, historyRows)?.let { t = it }
-            if (had != null && t.length <= had.length) { historyFull = false; return }
+            val t = if (had == null) got.first else withContext(Dispatchers.Default) { anchoredRead(had, got.first, hadRows) ?: got.first }
+            if (had != null && t.length <= had.length) {
+                if (epoch == historyEpoch) historyFull = false
+                return
+            }
+            // Laid out before it is shown, for the width the page has by then.
+            var at = layout
+            var page: TerminalPage? = null
+            while (at != null) {
+                val l = at
+                page = withContext(Dispatchers.Default) { TerminalPage.of(t, l.paneColumns, l.phoneColumns) }
+                at = layout
+                if (at == l) break
+            }
+            if (epoch != historyEpoch) return
+            val l = at
+            if (page != null && l != null) made = Made(t, l, page.numbered(made?.page ?: TerminalPage()))
             if (had == null) historyRows = rows ?: 0
             history = t
             historyLines = lines
@@ -2453,6 +2578,7 @@ class AgentScreenFeed {
 
     /** Back at the bottom: the live screen again. */
     fun dropHistory() {
+        historyEpoch += 1
         history = null
         historyLines = 0
         historyRows = 0
@@ -2471,7 +2597,7 @@ class AgentScreenFeed {
 
     /** The reader scrolled up off the end: the screen holds still under them. */
     fun leave() {
-        if (paused == null && history == null) paused = cursor?.marking(text) ?: text
+        if (paused == null && history == null) paused = marked()
     }
 
     /** Back at the end, or a key sent: the live screen, followed again. */
@@ -2623,7 +2749,7 @@ class AgentScreenFeed {
     /** Follows the pushed screen until the socket closes. */
     private suspend fun follow(backend: Backend, paneID: String): FollowEnd {
         val s = try {
-            backend.socket("/ws/herdr/screen?pane=${queryEncode(paneID)}")
+            backend.socket("/ws/herdr/screen?patch=1&pane=${queryEncode(paneID)}")
         } catch (e: CancellationException) { throw e } catch (_: Throwable) { return FollowEnd.Unsupported }
         // The Mac sends the screen as soon as the socket opens. An Alma that
         // doesn't know the path may leave it open and silent.
@@ -2643,10 +2769,9 @@ class AgentScreenFeed {
         // resize, and since when frames have been.
         var held: Job? = null
         var heldSince = 0L
-        fun show(read: JsonValue?, cursor: TerminalCursor?) {
+        fun show(read: JsonValue?, raw: String, cursor: TerminalCursor?) {
             held?.cancel()
             held = null
-            val raw = read?.get("text")?.string ?: ""
             val now = System.nanoTime()
             // The keyboard went up or down and the pane was resized: an
             // agent that clears its screen and draws it all again (agy) is
@@ -2672,6 +2797,7 @@ class AgentScreenFeed {
         }
         try {
             var seq = 0.0
+            var whole = ""
             for (m in s.messages) {
                 if (!coroutineContext.isActive) break
                 val t = (m as? SocketMessage.Text)?.text ?: continue
@@ -2681,9 +2807,15 @@ class AgentScreenFeed {
                         heard = true
                         val n = j["seq"]?.double ?: (seq + 1)
                         if (n <= seq) continue
+                        // The rows that changed, on top of the screen before
+                        // it; one that doesn't fit starts over.
+                        val patch = j["patch"]?.array
+                        whole = if (patch == null) j["read"]?.get("text")?.string ?: ""
+                        else (if (j["base"]?.double == seq) screenPatched(whole, patch) else null)
+                            ?: return FollowEnd.Dropped
                         seq = n
                         apply(j["cols"]?.double, j["rows"]?.double)
-                        show(j["read"], TerminalCursor.from(j["cursor"] ?: j["read"]?.get("cursor")))
+                        show(j["read"], whole, TerminalCursor.from(j["cursor"] ?: j["read"]?.get("cursor")))
                     }
                     "closed" -> return FollowEnd.Gone
                 }
@@ -2711,21 +2843,30 @@ class AgentScreenFeed {
         if (trimmed == text && cursor == this.cursor) return
         if (cursor != this.cursor) this.cursor = cursor
         if (trimmed != text) text = trimmed
-        val lines = ANSIText.strip(trimmed).split("\n")
         // The cursor may sit on a blank row past the last written one.
-        lineCount = maxOf(lines.size, cursor?.let { it.row + 1 } ?: 0)
-        widest = maxOf(lines.maxOfOrNull { TerminalCells.widthOfLine(it) } ?: 0, cursor?.let { it.col + 1 } ?: 0)
+        lineCount = maxOf(trimmed.count { it == '\n' } + 1, cursor?.let { it.row + 1 } ?: 0)
+        widest = maxOf(kept.widest(trimmed), cursor?.let { it.col + 1 } ?: 0)
     }
 
     /** What to draw: the pane's history while it is open, the screen held
      *  for a reader scrolled up, else the live screen with its cursor
      *  (history has scrolled the cursor out of place). */
-    val shown: String get() = history ?: paused ?: cursor?.marking(text) ?: text
+    val shown: String get() = history ?: paused ?: marked()
+
+    /** The live screen with its cursor, marked once for each it is shown with. */
+    private fun marked(): String {
+        val screen = text
+        val at = cursor ?: return screen
+        lastMarked?.let { if (it.first === screen && it.second == at) return it.third }
+        return at.marking(screen).also { lastMarked = Triple(screen, at, it) }
+    }
+    private var lastMarked: Triple<String, TerminalCursor, String>? = null
 }
 
 /** `.transition(.floatUp)`: rises from below with a fade and a slight scale. */
 @Composable
 fun floatUpEnter(): EnterTransition {
+    if (LocalReduceMotion.current) return fadeIn(Motion.snappy())
     val px = with(LocalDensity.current) { 24.dp.roundToPx() }
     return slideInVertically(Motion.snappyOffset) { px } + fadeIn(Motion.snappy()) +
         scaleIn(Motion.snappy(), initialScale = 0.96f, transformOrigin = TransformOrigin(0.5f, 1f))
@@ -2733,6 +2874,7 @@ fun floatUpEnter(): EnterTransition {
 
 @Composable
 fun floatUpExit(): ExitTransition {
+    if (LocalReduceMotion.current) return fadeOut(Motion.snappy())
     val px = with(LocalDensity.current) { 12.dp.roundToPx() }
     return slideOutVertically(Motion.snappyOffset) { px } + fadeOut(Motion.snappy())
 }
@@ -3082,7 +3224,9 @@ fun AgentScreenView(
                         }
                         return@collect
                     }
-                    if (v <= 0 && m > 0 || m == 0) {
+                    // The lines above those already read are asked for before
+                    // the reader gets there, so they needn't stop at the top.
+                    if (v <= 0 && m > 0 || m == 0 || feed.readsMore && v < viewport.height * 2) {
                         fromBottom = m - v
                         launch { feed.loadHistory(agents, pane.id) }
                     }
@@ -3232,13 +3376,9 @@ fun AgentScreenView(
                     Modifier.padding(inset)
                         .widthIn(min = with(density) { viewport.width.toDp() } - inset * 2),
                 ) {
-                    val shownText = feed.shown
-                    if (widthMode == TerminalWidthMode.Reflow) {
-                        val text = remember(shownText, columns, phoneColumns) { TerminalReflow.reflow(shownText, columns, phoneColumns) }
-                        TerminalGrid(text, shownSize.toFloat(), phoneColumns, selectable = !stripShown)
-                    } else {
-                        TerminalGrid(shownText, shownSize.toFloat(), columns, selectable = !stripShown)
-                    }
+                    val layout = AgentScreenFeed.Layout(columns, phoneColumns.takeIf { widthMode == TerminalWidthMode.Reflow })
+                    LaunchedEffect(layout) { feed.layOut(layout) }
+                    TerminalGrid(feed.page(layout), shownSize.toFloat(), layout.phoneColumns ?: columns, vScroll, inset, selectable = !stripShown)
                 }
             }
             // The size while pinching, gone when the fingers lift.

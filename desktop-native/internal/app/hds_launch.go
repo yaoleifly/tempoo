@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -25,6 +26,7 @@ type hdsLaunch struct {
 	hdsPicker
 	agent    herdr.AgentKind
 	host     string
+	account  string
 	opts     herdr.AgentLaunch
 	asked    bool
 	loaded   bool
@@ -34,26 +36,30 @@ type hdsLaunch struct {
 	model, effort string
 }
 
-func hdsLaunchCacheKey(host, agent, cwd string) string {
-	return host + "\x00" + agent + "\x00" + cwd
+func hdsLaunchCacheKey(host, agent, cwd, account string) string {
+	key := host + "\x00" + agent + "\x00" + cwd
+	if account != "" {
+		key += "\x00" + account
+	}
+	return key
 }
 
-func (a *App) hdsLaunchCached(host, agent, cwd string) (herdr.AgentLaunch, bool) {
+func (a *App) hdsLaunchCached(host, agent, cwd, account string) (herdr.AgentLaunch, bool) {
 	if a.hds.launchCache == nil {
 		return herdr.AgentLaunch{}, false
 	}
-	if opts, ok := a.hds.launchCache[hdsLaunchCacheKey(host, agent, cwd)]; ok {
+	if opts, ok := a.hds.launchCache[hdsLaunchCacheKey(host, agent, cwd, account)]; ok {
 		return opts, true
 	}
 	if cwd != "" {
-		if opts, ok := a.hds.launchCache[hdsLaunchCacheKey(host, agent, "")]; ok {
+		if opts, ok := a.hds.launchCache[hdsLaunchCacheKey(host, agent, "", account)]; ok {
 			return opts, true
 		}
 	}
 	return herdr.AgentLaunch{}, false
 }
 
-func (a *App) hdsLaunchPut(host, agent, cwd string, opts herdr.AgentLaunch) {
+func (a *App) hdsLaunchPut(host, agent, cwd, account string, opts herdr.AgentLaunch) {
 	if opts.Loading {
 		return
 	}
@@ -61,14 +67,14 @@ func (a *App) hdsLaunchPut(host, agent, cwd string, opts herdr.AgentLaunch) {
 		a.hds.launchCache = map[string]herdr.AgentLaunch{}
 	}
 	// Never overwrite a populated catalog with an empty one on transient CLI failure.
-	kExact := hdsLaunchCacheKey(host, agent, cwd)
+	kExact := hdsLaunchCacheKey(host, agent, cwd, account)
 	if len(opts.Models) == 0 && opts.CanPick() {
 		if prev, ok := a.hds.launchCache[kExact]; ok && len(prev.Models) > 0 {
 			return
 		}
 	}
 	a.hds.launchCache[kExact] = opts
-	kBase := hdsLaunchCacheKey(host, agent, "")
+	kBase := hdsLaunchCacheKey(host, agent, "", account)
 	if cwd != "" {
 		if len(opts.Models) > 0 || !opts.CanPick() {
 			a.hds.launchCache[kBase] = opts
@@ -77,13 +83,22 @@ func (a *App) hdsLaunchPut(host, agent, cwd string, opts herdr.AgentLaunch) {
 }
 
 // hdsLaunchOf is cr's pickers, asking the host what the agent takes once.
+// None in a workspace on another machine: what the host lists are its own
+// models, and the agent there may know none of them, so it starts on its own.
 func (a *App) hdsLaunchOf(cr *hdsCreating, b *herdr.ChatBackend) *hdsLaunch {
-	if !herdr.AgentHasChat(string(cr.agent)) {
+	if !herdr.AgentHasChat(string(cr.agent)) || cr.ws.Machine != "" {
 		return nil
 	}
-	if cr.launch == nil {
-		l := &hdsLaunch{agent: cr.agent, host: cr.host}
-		if cached, ok := a.hdsLaunchCached(cr.host, string(cr.agent), cr.cwd); ok {
+	account := ""
+	if cr.agent == "codex" {
+		if !cr.accountRestored && len(cr.accounts()) > 0 {
+			cr.restoreAccount()
+		}
+		account = cr.accountID()
+	}
+	if cr.launch == nil || cr.launch.account != account {
+		l := &hdsLaunch{agent: cr.agent, host: cr.host, account: account}
+		if cached, ok := a.hdsLaunchCached(cr.host, string(cr.agent), cr.cwd, account); ok {
 			opts := cached
 			if l.agent == "agy" {
 				opts = herdr.AgyLaunchModels(opts)
@@ -98,7 +113,7 @@ func (a *App) hdsLaunchOf(cr *hdsCreating, b *herdr.ChatBackend) *hdsLaunch {
 		l.asked = true
 		agent, cwd := string(cr.agent), cr.cwd
 		apply := func(opts herdr.AgentLaunch) {
-			a.hdsLaunchPut(l.host, agent, cwd, opts)
+			a.hdsLaunchPut(l.host, agent, cwd, account, opts)
 			norm := opts
 			if l.agent == "agy" {
 				norm = herdr.AgyLaunchModels(norm)
@@ -118,7 +133,7 @@ func (a *App) hdsLaunchOf(cr *hdsCreating, b *herdr.ChatBackend) *hdsLaunch {
 		}
 		go func() {
 			ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
-			opts, ok := b.AgentLaunchOfFast(ctx, agent, cwd)
+			opts, ok := b.AgentLaunchOfFast(ctx, agent, cwd, account)
 			cancel()
 			a.update(func() {
 				if !ok {
@@ -130,13 +145,14 @@ func (a *App) hdsLaunchOf(cr *hdsCreating, b *herdr.ChatBackend) *hdsLaunch {
 				}
 				apply(opts)
 			})
-			if ok && opts.Loading {
+			for n := 0; ok && opts.Loading && n < hdsLaunchAsks; n++ {
 				ctx2, cancel2 := context.WithTimeout(a.ctx, 30*time.Second)
-				fullOpts, ok2 := b.AgentLaunchOf(ctx2, agent, cwd)
+				full, ok2 := b.AgentLaunchOf(ctx2, agent, cwd, account)
 				cancel2()
 				if ok2 {
-					a.update(func() { apply(fullOpts) })
+					a.update(func() { apply(full) })
 				}
+				opts, ok = full, ok2
 			}
 		}()
 	}
@@ -207,6 +223,32 @@ func (l *hdsLaunch) setEffort(e string) {
 // and their popovers (hds_picker.go); nothing while the host hasn't said.
 // An agent with no launch flags (e.g. OpenCode) still shows its configured
 // model and thinking level as quiet read-only chips when known.
+// hdsLaunchAsks is how often a list that is still loading is asked for: an
+// answer waits up to 25 s, and an agent in a distro that has to start first
+// may need longer.
+const hdsLaunchAsks = 3
+
+// hdsLaunchProblem is why there is no model to pick, "" for none.
+func hdsLaunchProblem(l herdr.AgentLaunch) string {
+	p := l.Problem
+	if p == nil {
+		return ""
+	}
+	switch p.Code {
+	case "missing":
+		name, _, _ := strings.Cut(p.Command, " ")
+		return i18n.T("herdr.launch.problem.missing", "{{name}} isn't installed there", "name", name)
+	case "timeout":
+		return i18n.T("herdr.launch.problem.timeout", "{{command}} took too long", "command", p.Command)
+	case "empty":
+		return i18n.T("herdr.launch.problem.empty", "{{command}} listed no models", "command", p.Command)
+	}
+	if p.Detail == "" {
+		return i18n.T("herdr.launch.problem.failed", "{{command}} failed", "command", p.Command)
+	}
+	return i18n.T("herdr.launch.problem.failedWith", "{{command}} failed: {{detail}}", "command", p.Command, "detail", p.Detail)
+}
+
 func (a *App) hdsLaunchPickers(c *ui.Context, p *theme.Palette, l *hdsLaunch, busy bool) {
 	if l == nil || !l.loaded {
 		return

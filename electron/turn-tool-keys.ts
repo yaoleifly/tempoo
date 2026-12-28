@@ -56,6 +56,39 @@ export type TurnToolKeysRequest = {
  */
 export const WHOLE_SERVER_MAX_TOOLS = 12;
 
+/**
+ * From this context on, a tool the tool model newly picks isn't added to the
+ * request. The tools come first in the prompt, so one more tool makes the
+ * provider read the whole conversation again instead of taking it from its
+ * cache (GitHub #670); below it that costs less than the ToolSearch step the
+ * model needs to load the tool itself. The message names the picks instead
+ * (laterToolsBlock). Mirrored in server-go/internal/turnkeys (LongThreadTokens).
+ */
+export const LONG_THREAD_TOKENS = 32_000;
+
+/** How many held-back picks the message names. */
+const LATER_TOOLS_NAMED = 12;
+
+/** The turn context's `once` block naming the held-back picks ('' without any). Mirrored in turnprep.LaterToolsBlock. */
+export function laterToolsBlock(tools: string[] | undefined): string {
+    if (!tools?.length) return '';
+    return `<tools_to_load>\nThese tools may fit this message and are not loaded yet: ${tools.slice(0, LATER_TOOLS_NAMED).join(', ')}.\nIf you need one, load it with ToolSearch.\n</tools_to_load>`;
+}
+
+/**
+ * The context the newest reply held, when it ran on Alma's tool list
+ * (loadedTools) and is still in the conversation as it was; else 0.
+ */
+export function heldContext(metadata: unknown[]): number {
+    let held = 0;
+    for (const raw of metadata) {
+        const m = raw as { usage?: { inputTokens?: unknown } | null; loadedTools?: unknown; isCompacted?: unknown } | null | undefined;
+        const input = m?.usage?.inputTokens;
+        if (typeof input === 'number' && input > 0) held = Array.isArray(m?.loadedTools) && !m?.isCompacted ? input : 0;
+    }
+    return held;
+}
+
 type McpServer = { dns: string; tools: Set<string> };
 type McpServers = { byTool: Map<string, McpServer> };
 
@@ -104,7 +137,8 @@ function withoutExpandedLoadedTools(metadata: unknown, servers: McpServers): unk
     return kept === strings ? metadata : { loadedTools: kept };
 }
 
-export type TurnToolKeys = { effectiveToolKeys: string[]; initialActiveTools: string[] | undefined };
+/** laterTools: this turn's new picks a long thread names instead of loading (LONG_THREAD_TOKENS). */
+export type TurnToolKeys = { effectiveToolKeys: string[]; initialActiveTools: string[] | undefined; laterTools?: string[] };
 
 let keysURL = '';
 let catalogURL = '';
@@ -166,19 +200,20 @@ function keysBody(req: Omit<TurnToolKeysRequest, 'catalog'>): Record<string, unk
 }
 
 /** Go's keys answer as Node applies it, or null when it is not one. */
-function goKeys(r: { effectiveToolKeys?: unknown; initialActiveTools?: unknown } | null | undefined): TurnToolKeys | null {
+function goKeys(r: { effectiveToolKeys?: unknown; initialActiveTools?: unknown; laterTools?: unknown } | null | undefined): TurnToolKeys | null {
     if (!r || !Array.isArray(r.effectiveToolKeys)) return null;
     console.log('[GoTurnTools] effectiveToolKeys:', r.effectiveToolKeys);
     return {
         effectiveToolKeys: r.effectiveToolKeys as string[],
         initialActiveTools: Array.isArray(r.initialActiveTools) ? (r.initialActiveTools as string[]) : undefined,
+        ...(Array.isArray(r.laterTools) && r.laterTools.length > 0 ? { laterTools: r.laterTools as string[] } : {}),
     };
 }
 
 export async function buildTurnToolKeys(req: TurnToolKeysRequest): Promise<TurnToolKeys> {
     const body = keysBody(req);
     if (body) {
-        const r = goKeys(await post<{ effectiveToolKeys: string[]; initialActiveTools: string[] | null }>(keysURL, { op: 'keys', ...body, catalog: req.catalog }));
+        const r = goKeys(await post<{ effectiveToolKeys: string[]; initialActiveTools: string[] | null; laterTools?: string[] }>(keysURL, { op: 'keys', ...body, catalog: req.catalog }));
         if (r) return r;
     }
     return turnToolKeys(req);
@@ -220,7 +255,7 @@ export async function turnToolKeysFromFrame(
     const catalog = req.catalog ?? [];
     const same = !!goNames && !!req.catalog && goNames.length === catalog.length && goNames.every((n, i) => n === catalog[i]);
     if (same && answer) {
-        const r = 'result' in answer ? goKeys(answer.result as { effectiveToolKeys?: unknown; initialActiveTools?: unknown }) : null;
+        const r = 'result' in answer ? goKeys(answer.result as { effectiveToolKeys?: unknown; initialActiveTools?: unknown; laterTools?: unknown }) : null;
         if (r) return r;
         // Go answered for this very catalog and could not: as after op "keys"' fallback.
         console.warn('[GoTurnTools] keys fallback:', (answer as { fallback?: unknown }).fallback);
@@ -234,6 +269,8 @@ export function turnToolKeys(req: TurnToolKeysRequest): TurnToolKeys {
     let effectiveToolKeys: string[] = req.toolKeys;
     // The metadata of the thread's rows (auto selection only), read once.
     const earlierMetadata = req.auto ? req.threadMessages().map(msg => msg.metadata) : [];
+    // This turn's new picks, held back while the thread is long (LONG_THREAD_TOKENS).
+    let later: string[] = [];
     if (req.auto) {
         // Earlier turns' picks are kept even when this turn's analysis failed
         // or had no text: dropping them shrank the tool list and lost the prompt cache.
@@ -274,8 +311,23 @@ export function turnToolKeys(req: TurnToolKeysRequest): TurnToolKeys {
             }
         }
 
-        const accumulatedBuiltInTools = mergeAutoSelection(earlierBuiltInTools, req.analysisTools);
-        for (const toolId of req.analysisMcpTools ?? []) addMcpPick(toolId);
+        let builtInPicks = req.analysisTools;
+        let mcpPicks = req.analysisMcpTools ?? [];
+        if (!req.acp && !req.noTools && req.catalog?.includes('ToolSearch') && heldContext(earlierMetadata) >= LONG_THREAD_TOKENS) {
+            const loaded = new Set(earlierLoadedTools(earlierMetadata.map(m => withoutExpandedLoadedTools(m, servers)), new Set(req.catalog)));
+            const hadBuiltIn = (t: string): boolean => earlierBuiltInTools.includes(t as AnalyzableToolKey) || loaded.has(t);
+            const hadMcp = (t: string): boolean => {
+                const server = servers.byTool.get(t);
+                if (!server) return selectedMcpServerNames.has(t.split('__')[0]);
+                if (isLargeServer(server)) return pickedLargeServerTools.has(t) || loaded.has(t);
+                return selectedMcpServerNames.has(server.dns) || [...server.tools].every(n => loaded.has(n));
+            };
+            later = [...(builtInPicks ?? []).filter(t => !hadBuiltIn(t)), ...mcpPicks.filter(t => !hadMcp(t))];
+            builtInPicks = builtInPicks?.filter(hadBuiltIn);
+            mcpPicks = mcpPicks.filter(hadMcp);
+        }
+        const accumulatedBuiltInTools = mergeAutoSelection(earlierBuiltInTools, builtInPicks);
+        for (const toolId of mcpPicks) addMcpPick(toolId);
 
         // Expand accumulated MCP tools: every tool of a selected (small) server, the picked tools of a large one
         for (const mcpTool of req.mcpToolsForAnalysis) {
@@ -353,6 +405,12 @@ export function turnToolKeys(req: TurnToolKeysRequest): TurnToolKeys {
         const loaded = earlierLoadedTools(earlierMetadata.map(m => withoutExpandedLoadedTools(m, servers)), catalog).filter(name => !effectiveToolKeys.includes(name));
         if (loaded.length > 0) console.log('[AutoToolSelection] Tools loaded on earlier turns kept active:', loaded);
         initialActiveTools = buildInitialActiveTools([...effectiveToolKeys, ...loaded], catalog, req.ptc(), { headless: req.headless });
+        const active = new Set(initialActiveTools);
+        later = later.filter(name => catalog.has(name) && !active.has(name));
+        if (later.length > 0) {
+            console.log('[AutoToolSelection] Long thread: new picks named, not loaded:', later);
+            return { effectiveToolKeys, initialActiveTools, laterTools: later };
+        }
     }
     return { effectiveToolKeys, initialActiveTools };
 }

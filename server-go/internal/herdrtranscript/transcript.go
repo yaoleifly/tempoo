@@ -50,6 +50,20 @@ type Transcript struct {
 	// Sidechain: a subagent's own file, where every line is a sidechain line.
 	Sidechain bool
 	Images    *ImageStore // nil stores no images
+	// words: read for what was said alone (Words).
+	words bool
+}
+
+// Words is t read for what was said alone: its items are the same, but a
+// picture is only noted, not stored, and a background task's notice comes
+// without its job, whose call is looked for back through the file.
+func (t *Transcript) Words() *Transcript {
+	w := *t
+	w.words = true
+	if w.Images != nil {
+		w.Images = notedImages
+	}
+	return &w
 }
 
 func (t *Transcript) format() string {
@@ -151,6 +165,7 @@ func (t *Transcript) readBefore(end int64, want int) (*Page, error) {
 		return nil, err
 	}
 	chunk := firstChunk(want)
+	whole := false
 	for {
 		start, err := lineStart(f, max(0, end-chunk), end)
 		if err != nil {
@@ -178,7 +193,10 @@ func (t *Transcript) readBefore(end int64, want int) (*Page, error) {
 			}
 			items = append(head, items...)
 		}
-		if len(items) >= want || start == 0 || chunk >= 256*mb {
+		// Once: a record that names no summary here won't further back either.
+		cut := !whole && start > 0 && t.codexCutSummary(items)
+		whole = whole || cut
+		if len(items) >= want && !cut || start == 0 || chunk >= 256*mb {
 			return &Page{Items: items, Start: start, End: end}, nil
 		}
 		chunk *= 4
@@ -193,6 +211,12 @@ const readHeadMaxBytes int64 = 4 * mb
 func (t *Transcript) ReadHead(want int) (items []*Item, err error) {
 	defer guard(&err)
 	return t.readHead(want, readHeadMaxBytes)
+}
+
+// ReadHeadMax is readHead(want, maxBytes): ReadHead with its own limit.
+func (t *Transcript) ReadHeadMax(want int, maxBytes int64) (items []*Item, err error) {
+	defer guard(&err)
+	return t.readHead(want, maxBytes)
 }
 
 func (t *Transcript) readHead(want int, maxBytes int64) ([]*Item, error) {
@@ -383,6 +407,7 @@ func (t *Transcript) ReadSince(since int64, maxItems int, maxBytes int64) (page 
 				tools[item.Tool.ID()] = item
 			}
 		}
+		t.KeepSaid(tools, before.Items)
 	}
 	// A rewind among the lines since, or an index-only rewind ceiling active
 	// on this file: what the client holds is the abandoned branch, which
@@ -741,7 +766,7 @@ func (p *parser) done() []*Item {
 
 // setResult writes a call's result the way all three parsers do.
 func setResult(tool *Tool, text string, images []Image, isError any) {
-	tool.set("result", orUndef(truncate(text, 6000)))
+	tool.set("result", orUndef(truncateResult(text, 6000)))
 	if len(images) > 0 {
 		tool.set("result_images", images)
 	} else {

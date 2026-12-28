@@ -22,6 +22,10 @@ through links too (`skillLandsOut`): an agent's skills folder that is
 Alma's, so agy keeps its own), and an agent's `alma-swarm` that is a link to
 Alma's copy there is replaced by a copy of its own.
 
+agy's own folders (`~/.gemini/skills`, `~/.gemini/config/skills`,
+`~/.gemini/antigravity-cli/skills`; `agySkillDirs`) follow the same rule: a
+copy of Alma's swarm there goes, whether a link or agy's migration brought it.
+
 ## Pieces
 
 | Where | What |

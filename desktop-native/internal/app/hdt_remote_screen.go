@@ -27,6 +27,7 @@ const (
 
 // hdtRemoteState is one host's screen while shown.
 type hdtRemoteState struct {
+	pic hdtPicture
 	// composing: an input method has marked text on the surface, so keys
 	// are its, not the remote's (read in the handler, where the element's
 	// Composing can't be).
@@ -100,9 +101,12 @@ func (a *App) hdtRemoteFor(pane *hdtPane) *hdtRemoteState {
 		q := hdtRemoteQualityID()
 		st = &hdtRemoteState{backend: pane.Backend, window: want, display: disp, quality: q, self: !pane.Remote}
 		st.stats.on = stats
-		st.live = herdr.NewScreenLiveOn(pane.Backend, want, disp, hdtRemoteQuality(q), a.hdtRedraw, func(text string) {
+		st.live = herdr.NewScreenLiveOn(pane.Backend, want, disp, hdtRemoteQuality(q), func() { a.hdtPictureCame(&st.pic, st.said) }, func(text string) {
 			a.update(func() { st.clip, st.clipNew = text, true })
 		})
+		if !st.self {
+			st.live.WantPrivacy(artPrefBool(hdtRemotePrivacyPref+pane.HostID, false))
+		}
 		s.remotes[pane.HostID] = st
 	}
 	st.seen = s.gen
@@ -442,6 +446,29 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 	})
 }
 
+// take takes the newest picture of ls.
+func (st *hdtRemoteState) take(ls herdr.ScreenLiveState, now time.Time) {
+	hdtStill(&st.img, &st.imgSeq, &st.imgW, &st.imgH, ls.Still, ls.StillSeq)
+	if ls.Video {
+		frame, seq := st.live.VideoFrame()
+		hdtVideoFrame(&st.vid, &st.img, &st.imgW, &st.imgH, frame, seq)
+		st.stats.frame(st.vid.seq, now)
+	} else if ls.Still != nil {
+		st.stats.frame(ls.StillSeq, now)
+	}
+}
+
+// said is what a view of st is built with but for the picture.
+func (st *hdtRemoteState) said() any { return hdtScreenSaid(st.live.State()) }
+
+func hdtScreenSaid(ls herdr.ScreenLiveState) any {
+	if ls.Still != nil {
+		ls.Still = hdtSomeStill
+	}
+	ls.StillSeq = 0
+	return ls
+}
+
 // hdtRemoteTick is the stream's work each frame, wherever its picture
 // shows (the page, or full screen): the latest picture, the clipboard
 // both ways, and the keys going there as soon as it shows.
@@ -454,14 +481,8 @@ func (a *App) hdtRemoteTick(c *ui.Context, pane *hdtPane) (*hdtRemoteState, herd
 		st.window = 0
 		delete(a.hdt().remoteWin, pane.HostID)
 	}
-	hdtStill(&st.img, &st.imgSeq, &st.imgW, &st.imgH, ls.Still, ls.StillSeq)
-	if ls.Video {
-		frame, seq := st.live.VideoFrame()
-		hdtVideoFrame(&st.vid, &st.img, &st.imgW, &st.imgH, frame, seq)
-		st.stats.frame(st.vid.seq, c.Now())
-	} else if ls.Still != nil {
-		st.stats.frame(ls.StillSeq, c.Now())
-	}
+	st.take(ls, c.Now())
+	st.pic.built(c, st.img, hdtScreenSaid(ls))
 	if st.clipNew {
 		st.clipNew = false
 		c.WriteClipboard(st.clip)
@@ -551,11 +572,12 @@ func (a *App) hdtRemoteSurface(c *ui.Context, p *theme.Palette, st *hdtRemoteSta
 		caret = ui.Rect{X: st.clickAt.X, Y: st.clickAt.Y - 8, W: 1, H: 16}
 	}
 	sf.TextCaret(caret)
-	img := st.img
 	sf.Draw(func(pt *ui.Painter, r ui.Rect) {
-		if img != nil {
-			pt.Clip(r, radius, func() { pt.Image(img, r, ui.FillBox) })
-		}
+		a.hdtPaintPicture(pt, r, radius, &st.img, func(pt *ui.Painter) bool {
+			w, h, since := st.imgW, st.imgH, st.stats.since
+			st.take(st.live.State(), pt.Now())
+			return st.imgW != w || st.imgH != h || st.stats.on && st.stats.since != since
+		})
 	})
 	if !st.self {
 		hdtClaimEscape(sf, st.composing, st.live.Key, "escape")

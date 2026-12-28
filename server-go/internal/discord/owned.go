@@ -1371,6 +1371,38 @@ func (o *Owned) FetchMessage(ctx context.Context, channelID, id string) (*jsonx.
 	return m, nil
 }
 
+// GuildMember reports whether a user is in a server the bot is in (GET
+// /guilds/{id}/members/{user}); an error is an answer that did not come.
+func (o *Owned) GuildMember(ctx context.Context, guildID, userID string) (bool, error) {
+	if !reID.MatchString(guildID) || !reID.MatchString(userID) {
+		return false, nil
+	}
+	c := o.call(ctx, "bot")
+	if c == nil {
+		return false, errors.New("no token")
+	}
+	res, err := c.request(http.MethodGet, "/guilds/"+guildID+"/members/"+userID, "", wireBody{})
+	o.settle(c)
+	var ce *callErr
+	if errors.As(err, &ce) && (ce.status == http.StatusNotFound || ce.status == http.StatusForbidden) {
+		return false, nil
+	}
+	if err != nil {
+		return false, errors.New(errText(err))
+	}
+	return res.ok(), nil
+}
+
+// ChannelGuild is the server of a cached channel, "" for none.
+func (o *Owned) ChannelGuild(id string) string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if ch := o.channels[id]; ch != nil {
+		return ch.guildID
+	}
+	return ""
+}
+
 // InteractionCallback is interaction.update(body) (body nil:
 // deferUpdate()): POST /interactions/{id}/{token}/callback, no auth.
 func (o *Owned) InteractionCallback(ctx context.Context, id, token string, data any) error {

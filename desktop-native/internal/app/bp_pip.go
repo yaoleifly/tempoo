@@ -323,16 +323,22 @@ func (a *App) bpPipServerSync() {
 	}
 	ps.server = true
 	go func() {
+		open := false // whether the panel was, at the last answer
 		for a.ctx.Err() == nil {
 			st, err := a.client.BpPipState(a.ctx)
-			if err == nil {
+			if err == nil && (st.Open || open) { // a closed one has nothing to mirror
+				open = st.Open
 				a.onUI(func() {
 					if a.bpPipMerge(st) {
 						a.redrawAll()
 					}
 				})
 			}
-			time.Sleep(1500 * time.Millisecond)
+			if open {
+				time.Sleep(1500 * time.Millisecond)
+			} else {
+				time.Sleep(5 * time.Second)
+			}
 		}
 	}()
 }

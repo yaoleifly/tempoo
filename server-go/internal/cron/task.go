@@ -114,16 +114,28 @@ func (s *Service) setTimeout(ms float64, fn func(*task)) *jsTimer {
 
 // setInterval runs fn every ms, each tick its own macrotask.
 func (s *Service) setInterval(ms float64, fn func(*task)) *jsTimer {
+	return s.setIntervalFrom(ms, ms, fn)
+}
+
+// setIntervalFrom waits first ms for the initial tick, then ticks every ms.
+// One handle owns both phases so clear() cancels either one.
+func (s *Service) setIntervalFrom(first, ms float64, fn func(*task)) *jsTimer {
 	j := &jsTimer{stop: make(chan struct{})}
 	d := jsDelay(ms)
+	initial := jsDelay(first)
 	go func() {
-		tk := time.NewTicker(d)
+		tk := time.NewTicker(initial)
 		defer tk.Stop()
+		reset := initial != d
 		for {
 			select {
 			case <-j.stop:
 				return
 			case <-tk.C:
+				if reset {
+					tk.Reset(d)
+					reset = false
+				}
 				s.flight.add()
 				go func() {
 					defer s.flight.done()

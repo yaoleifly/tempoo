@@ -124,7 +124,7 @@ func TestB73StaticHandler(t *testing.T) {
 		return rec.Code, rec.Header(), string(b)
 	}
 	code, hd, body := get("GET", "/?q=1")
-	if code != 200 || hd.Get("Content-Type") != "text/html" || body != "<head>"+antiScrollScript+"</head>idx" || hd.Get("Access-Control-Allow-Origin") != "*" {
+	if code != 200 || hd.Get("Content-Type") != "text/html" || body != "<head>"+antiScrollScript+"</head>idx" || hd.Get("Access-Control-Allow-Origin") != "" {
 		t.Errorf("index %d %v %q", code, hd, body)
 	}
 	if code, hd, body = get("GET", "/sub/p.htm"); code != 200 || body != "<body>"+antiScrollScript+"p</body>" {
@@ -245,5 +245,113 @@ func TestB73LocalDevServer(t *testing.T) {
 	}
 	if _, err := previews.startLocal("t-b73", ws, entryArg{}, false, "unknown", 3000, bun); err == nil || !strings.HasPrefix(err.Error(), "Could not detect project type") {
 		t.Errorf("unknown %v", err)
+	}
+}
+
+// What the preview serves is its folder: a link in it that leads out is
+// refused, whatever it leads to, and one that stays in still works.
+func TestPreviewStaysInItsFolder(t *testing.T) {
+	base := t.TempDir()
+	root, out := filepath.Join(base, "site"), filepath.Join(base, "private")
+	write := func(p, s string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := func(to, at string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(to, at); err != nil {
+			t.Skipf("no links here: %v", err)
+		}
+	}
+	write(filepath.Join(root, "index.html"), "home")
+	write(filepath.Join(root, "store/lib/a.js"), "lib")
+	write(filepath.Join(out, "key.txt"), "secret")
+	write(filepath.Join(out, "index.html"), "secret page")
+	link(filepath.Join(out, "key.txt"), filepath.Join(root, "file.txt"))
+	link(out, filepath.Join(root, "dir"))
+	link("../../private/key.txt", filepath.Join(root, "sub/rel.txt"))
+	link(filepath.Join(out, "index.html"), filepath.Join(root, "out.html"))
+	link(filepath.Join(root, "store/lib"), filepath.Join(root, "node_modules/lib"))
+	link("store/lib/a.js", filepath.Join(root, "a.js"))
+	link(filepath.Join(root, "nowhere"), filepath.Join(root, "dangling.js"))
+
+	get := func(entry, path string) (int, string) {
+		rec := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", "http://localhost:3000"+path, nil)
+		r.RequestURI = path
+		staticHandler(root, entry).ServeHTTP(rec, r)
+		return rec.Code, strings.TrimPrefix(rec.Body.String(), antiScrollScript)
+	}
+	for _, c := range []struct {
+		entry, path string
+		code        int
+		body        string
+	}{
+		{"", "/file.txt", 403, "Forbidden"},
+		{"", "/dir/key.txt", 403, "Forbidden"},
+		{"", "/dir/nothing.txt", 403, "Forbidden"}, // nor whether it is there
+		{"", "/dir", 403, "Forbidden"},
+		{"", "/sub/rel.txt", 403, "Forbidden"},
+		{"out.html", "/", 403, "Forbidden"},
+		{"out.html", "/some/route", 403, "Forbidden"},
+		{"", "/a.js", 200, "lib"},
+		{"", "/node_modules/lib/a.js", 200, "lib"},
+	} {
+		if code, body := get(c.entry, c.path); code != c.code || body != c.body {
+			t.Errorf("%s (entry %q): %d %q, want %d %q", c.path, c.entry, code, body, c.code, c.body)
+		}
+	}
+	for _, p := range []string{"/", "/some/route", "/dangling.js", "/store"} {
+		if code, body := get("", p); code != 200 || !strings.Contains(body, "home") {
+			t.Errorf("%s: %d %q, want the page", p, code, body)
+		}
+	}
+	// The folder itself may be reached through a link.
+	link(root, filepath.Join(base, "site-link"))
+	rec := httptest.NewRecorder()
+	r := httptest.NewRequest("GET", "http://localhost:3000/a.js", nil)
+	r.RequestURI = "/a.js"
+	staticHandler(filepath.Join(base, "site-link"), "").ServeHTTP(rec, r)
+	if rec.Code != 200 || rec.Body.String() != "lib" {
+		t.Errorf("a linked folder: %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+// Only a page on this computer may read the answer.
+func TestPreviewWhoMayRead(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		host, origin string
+		code         int
+		cors         string
+	}{
+		{"localhost:3000", "", 200, ""},
+		{"127.0.0.1:3000", "http://localhost:5173", 200, "http://localhost:5173"},
+		{"localhost:3000", "http://127.0.0.1:8080", 200, "http://127.0.0.1:8080"},
+		{"localhost:3000", "https://evil.example", 200, ""},
+		{"localhost:3000", "null", 200, ""},
+		{"evil.example:3000", "", 403, ""},
+	} {
+		r := httptest.NewRequest("GET", "/a.txt", nil)
+		r.Host = c.host
+		if c.origin != "" {
+			r.Header.Set("Origin", c.origin)
+		}
+		rec := httptest.NewRecorder()
+		staticHandler(root, "").ServeHTTP(rec, r)
+		if got := rec.Header().Get("Access-Control-Allow-Origin"); rec.Code != c.code || got != c.cors {
+			t.Errorf("%s from %q: %d %q, want %d %q", c.host, c.origin, rec.Code, got, c.code, c.cors)
+		}
 	}
 }

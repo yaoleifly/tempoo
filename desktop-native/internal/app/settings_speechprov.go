@@ -11,13 +11,14 @@ import (
 
 // Cloud speech providers (electron/speech): Deepgram, Soniox, Qwen
 // (DashScope), Doubao (Volcengine) and Xiaomi MiMo, for Speech Input
-// (whisper.provider) and Read Aloud (tts.provider); AssemblyAI, Gladia and
-// any OpenAI-compatible /audio/transcriptions endpoint for Speech Input
-// only, Murf for Read Aloud only. Their keys and options live once in
-// speechProviders.<id>, shared by both pages:
+// (whisper.provider) and Read Aloud (tts.provider), and any service answering
+// OpenAI's /audio/transcriptions and /audio/speech; AssemblyAI and Gladia
+// for Speech Input only, Murf for Read Aloud only. Their keys and options
+// live once in speechProviders.<id>, shared by both pages:
 //
 //	{ apiKey, appId (doubao), region (dashscope: cn | intl; mimo: cn | sgp | ams;
-//	  assemblyai: us | eu), baseUrl (openai-compatible),
+//	  assemblyai: us | eu), baseUrl (openai-compatible; ttsBaseUrl and
+//	  ttsApiKey where another service reads aloud),
 //	  sttModel, ttsModel, ttsVoice, ttsResource (doubao),
 //	  ttsInstructions, ttsAutoInstructions (a speaking style) }
 //
@@ -51,8 +52,9 @@ var speechProviders = []speechProvider{
 		sttModel: "mimo-v2.5-asr", ttsModel: "mimo-v2.5-tts", ttsVoice: "mimo_default"},
 	{id: "assemblyai", label: "AssemblyAI", sttModel: "assemblyai-stt-3-7", only: "stt"},
 	{id: "gladia", label: "Gladia", sttModel: "solaria-1", only: "stt"},
-	{id: speechOpenAICompat, labelKey: "settings.speechProviders.openaiCompatible", label: "OpenAI Compatible", sttModel: "whisper-1", only: "stt"},
 	{id: "murf", label: "Murf", ttsModel: "falcon-2.1", ttsVoice: "en-US-natalie", only: "tts"}, // or GEN3
+	{id: speechOpenAICompat, labelKey: "settings.speechProviders.openaiCompatible", label: "OpenAI Compatible",
+		sttModel: "whisper-1", ttsModel: "tts-1", ttsVoice: "alloy"},
 }
 
 // speechDomestic are the providers served from mainland China: listed first
@@ -159,6 +161,28 @@ func speechReadyField(id string) string {
 // speechKeyReady reports whether provider id has its key (or Base URL) set.
 func (s *settingsWindow) speechKeyReady(id string) bool {
 	return strings.TrimSpace(s.str("speechProviders."+id+"."+speechReadyField(id))) != ""
+}
+
+// ttsKeyReady is speechKeyReady for Read Aloud: OpenAI Compatible may have
+// a service of its own there, and asks the speech-input one without it.
+func (s *settingsWindow) ttsKeyReady(id string) bool {
+	return s.speechKeyReady(id) || id == speechOpenAICompat && strings.TrimSpace(s.str("speechProviders."+id+".ttsBaseUrl")) != ""
+}
+
+// ttsOpenAICompatRows are the fields of a service answering OpenAI's
+// /audio/speech (Discord: fan). An empty Base URL is the speech-input
+// service's, so that one shows as the placeholder.
+func (s *settingsWindow) ttsOpenAICompatRows(c *ui.Context, p *theme.Palette, sp speechProvider, anchor string) {
+	T := i18n.T
+	prefix := "speechProviders." + sp.id
+	base := strings.TrimSpace(s.str(prefix + ".baseUrl"))
+	if base == "" {
+		base = "http://localhost:8880/v1"
+	}
+	a2Mark(c, p, anchor, s.speechField(c, p, T("settings.speechProviders.baseUrl", "Base URL"), prefix+".ttsBaseUrl", base, false))
+	s.speechField(c, p, T("settings.speechProviders.model", "Model"), prefix+".ttsModel", sp.ttsModel, false)
+	s.speechField(c, p, T("settings.speechProviders.voice", "Voice"), prefix+".ttsVoice", sp.ttsVoice, false)
+	s.speechField(c, p, T("settings.speechProviders.apiKey", "API Key"), prefix+".ttsApiKey", T("settings.speechProviders.optional", "Optional"), true)
 }
 
 // speechField is a row whose control is an input bound to path.

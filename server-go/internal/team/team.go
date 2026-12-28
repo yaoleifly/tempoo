@@ -330,17 +330,6 @@ func conditional(r *http.Request) bool {
 	return false
 }
 
-// containsDotFile is send's check over normalize(path).split(sep): on
-// Windows both separators split.
-func containsDotFile(p string) bool {
-	for _, part := range strings.FieldsFunc(p, func(c rune) bool { return c < 0x80 && os.IsPathSeparator(uint8(c)) }) {
-		if len(part) > 1 && part[0] == '.' {
-			return true
-		}
-	}
-	return false
-}
-
 func (s *service) file(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	if FileDeferred(r) {
 		return httpx.ErrDefer
@@ -385,9 +374,11 @@ func FileDeferred(r *http.Request) bool {
 // max-age=86400 for an image teamFilePath returned; common sets the app's
 // own headers (the loopback app's cors and X-Powered-By, or the member
 // listener's). A missing file is 404 Not found (sendFile's error callback);
-// anything send() would answer differently is ErrDefer, before a write.
+// anything send() would answer differently is ErrDefer, before a write. The
+// data folder may be below a dot folder (~/.local/share/alma), so callers
+// check the file's own name, and the path isn't checked here.
 func SendFile(w http.ResponseWriter, r *http.Request, file string, common func(http.Header)) error {
-	if !filepath.IsAbs(file) || containsDotFile(file) {
+	if !filepath.IsAbs(file) {
 		return httpx.ErrDefer
 	}
 	return sendRegular(w, r, file, common, "private, max-age=86400", func() error {
@@ -402,10 +393,10 @@ func Conditional(r *http.Request) bool { return conditional(r) }
 
 // SendFileCC is res.sendFile(file) with send()'s defaults behind
 // Cache-Control cc, for an image file the caller already found. Anything
-// send() would answer differently (a dot segment, another type, a file gone
+// send() would answer differently (another type, a file gone
 // since the caller looked) is ErrDefer, before a write.
 func SendFileCC(w http.ResponseWriter, r *http.Request, file string, common func(http.Header), cc string) error {
-	if !filepath.IsAbs(file) || containsDotFile(file) || (conditional(r) && httpx.ConditionalInNode()) {
+	if !filepath.IsAbs(file) || (conditional(r) && httpx.ConditionalInNode()) {
 		return httpx.ErrDefer
 	}
 	return sendRegular(w, r, file, common, cc, func() error { return httpx.ErrDefer })

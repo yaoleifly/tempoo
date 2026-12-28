@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -140,10 +141,14 @@ func TestLeadChildDesktopNotificationSuppressedByDefault(t *testing.T) {
 		},
 		threadsReady: true,
 	}
-	// Clean held timers before/after.
+	// Clean held timers before/after. An App another test left behind may
+	// still own the notifications (qwNtClaim).
+	owner := qwNt.owner
+	qwNt.owner = nil
 	qwNtDropHeld("lead-main")
 	qwNtDropHeld("lead-kid")
 	defer func() {
+		qwNt.owner = owner
 		qwNtDropHeld("lead-main")
 		qwNtDropHeld("lead-kid")
 	}()
@@ -178,4 +183,71 @@ func TestLeadChildDesktopNotificationSuppressedByDefault(t *testing.T) {
 	if qwNtHeld["lead-kid"] == nil {
 		t.Fatal("Lead child reply toast should schedule when muteLeadChildNotifications=false")
 	}
+}
+
+// A chat a Lead put away, a Legion's soldier the Lead's list doesn't name and
+// a child whose run failed are none of them a new reply; one the user marked
+// unread is (Discord: jym).
+func TestLeadThreadSetsPutAwayAndSoldiers(t *testing.T) {
+	a := New()
+	a.settingsTree = map[string]any{}
+	a.threadsReady = true
+	a.threads = []api.Thread{{ID: "cmd"}, {ID: "old"}, {ID: "soldier"}, {ID: "kid"}, {ID: "own"}}
+	h := a.leadHub()
+	h.all["alma:cmd"] = api.LeadSummary{Ref: "alma:cmd", Children: []string{"alma:kid"}}
+	h.childThreads = []string{"old", "kid"}
+	h.legionOps = map[string]api.LegionOp{"alma:cmd": {ID: "op", Lead: "alma:cmd", State: "won",
+		Members: []api.LegionMember{{Ref: "alma:cmd"}, {Ref: "alma:soldier"}, {Ref: "herdr:p1"}, {}}}}
+	h.allVer++
+	for _, id := range []string{"cmd", "old", "soldier", "own"} {
+		a.unread[id] = true
+	}
+	a.ux26OnError("kid")
+	shown := func() (out []string) {
+		for i := range a.threads {
+			if a.threadUnread(a.threads[i].ID) {
+				out = append(out, a.threads[i].ID)
+			}
+		}
+		return out
+	}
+	if got := fmt.Sprint(shown()); got != "[cmd own]" {
+		t.Errorf("unread %s, want [cmd own]", got)
+	}
+	a.w8().manualUnread = map[string]bool{"old": true}
+	if got := fmt.Sprint(shown()); got != "[cmd old own]" {
+		t.Errorf("after marking one unread: %s, want [cmd old own]", got)
+	}
+}
+
+// The sets the unread marks ask follow the list and the Leads' links.
+func TestLeadThreadSetsFollowChanges(t *testing.T) {
+	a := &App{
+		unread:     map[string]bool{"a": true, "b": true, "gone": true},
+		generating: map[string]bool{},
+		threads:    []api.Thread{{ID: "a"}, {ID: "b"}, {ID: "lead"}},
+	}
+	a.threadsReady = true
+	count := func(want int, when string) {
+		t.Helper()
+		if got := a.hdsAlmaUnread(); got != want {
+			t.Errorf("%s: %d unread, want %d", when, got, want)
+		}
+	}
+	count(2, "at first")
+	a.mergeThreadMeta(api.Thread{ID: "a", Metadata: json.RawMessage(`{"leadParentId":"lead"}`)})
+	count(1, "after one became a Lead's child")
+	h := a.leadHub()
+	h.all["herdr:p1"] = api.LeadSummary{Ref: "herdr:p1", Children: []string{"alma:b"}}
+	h.allVer++
+	count(0, "after a herdr Lead's child")
+	delete(h.all, "herdr:p1")
+	h.refs["herdr:p1"] = &leadRef{links: &api.LeadLinks{Ref: "herdr:p1", Children: []api.LeadChild{{Ref: "alma:b"}}}}
+	h.allVer++
+	count(0, "from the open Lead's links")
+	h.refs["herdr:p1"].links = &api.LeadLinks{Ref: "herdr:p1", Children: []api.LeadChild{{Ref: "alma:b", Archived: true}}}
+	h.allVer++
+	count(1, "after the child was archived")
+	a.mergeThreadMeta(api.Thread{ID: "gone"})
+	count(2, "after a thread came back")
 }

@@ -17,6 +17,8 @@ import (
 var (
 	//go:embed menus_assets/almaTrayTemplate@2x.png
 	menusTrayTemplate []byte
+	//go:embed menus_assets/almaTrayTemplateDark@2x.png
+	menusTrayTemplateDark []byte
 	//go:embed menus_assets/almaTray@2x.png
 	menusTrayColor []byte
 	//go:embed menus_assets/alma.png
@@ -36,11 +38,15 @@ const (
 // readable on both dark and light taskbars without inverting the face into a
 // white silhouette, Discord: Smb) and switches to the monochrome template when
 // general.trayIconStyle is "monochrome".
-func menusTrayIcon(goos, style string) ([]byte, bool) {
-	if goos == "darwin" {
-		return menusTrayTemplate, true
-	}
-	if goos == "windows" && style == trayIconStyleMonochrome {
+//
+// A template's ink is white on a dark bar, so the drawing for a light one
+// would show there as a negative: a black face in white hair (X: @hyou_yhb).
+// dark, mygo's Tray.Dark, picks the one drawn for it (scripts/tray_glyph.py).
+func menusTrayIcon(goos, style string, dark bool) ([]byte, bool) {
+	if goos == "darwin" || goos == "windows" && style == trayIconStyleMonochrome {
+		if dark {
+			return menusTrayTemplateDark, true
+		}
 		return menusTrayTemplate, true
 	}
 	return menusTrayColor, false
@@ -65,7 +71,7 @@ func (a *App) menusTray(show bool) {
 		if s.tray != nil {
 			s.tray.Destroy()
 			s.tray = nil
-			s.trayStyle = ""
+			s.trayStyle, s.trayDark = "", false
 		}
 		return
 	}
@@ -73,34 +79,46 @@ func (a *App) menusTray(show bool) {
 		return
 	}
 	style := a.menusTrayStyle()
-	icon, template := menusTrayIcon(runtime.GOOS, style)
+	icon, template := menusTrayIcon(runtime.GOOS, style, false)
 	t, err := mygo.NewTray(mygo.TrayOptions{ID: "tempoo", Icon: icon, IconIsTemplate: template, ToolTip: "Tempoo"})
 	if err != nil {
 		log.Printf("[Tray] %v", err)
 		return
 	}
-	s.tray, s.trayMenu, s.trayStyle = t, "", style
+	s.tray, s.trayMenu, s.trayStyle, s.trayDark = t, "", style, false
+	// macOS says how dark the bar is a moment after the icon is in it, and
+	// again as the system's appearance or the wallpaper turns.
+	t.OnAppearanceChange(func() {
+		a.update(func() {
+			if s.tray == t {
+				a.menusApplyTrayIcon(s.trayStyle)
+			}
+		})
+	})
+	a.menusApplyTrayIcon(style)
 	// The double click (and Linux's activation) shows the window.
 	t.OnClick(func() { a.update(a.menusShowWindow) })
 	a.menusTrayMenu()
 }
 
-// menusApplyTrayIcon updates the live tray icon when general.trayIconStyle changes.
+// menusApplyTrayIcon updates the live tray icon when general.trayIconStyle
+// or the bar's appearance changes.
 func (a *App) menusApplyTrayIcon(style string) {
 	s := &a.menus.sys
 	if s.tray == nil || !a.menusLive() {
 		return
 	}
 	style = normalizeTrayIconStyle(style)
-	if style == s.trayStyle {
+	dark := s.tray.Dark()
+	if style == s.trayStyle && dark == s.trayDark {
 		return
 	}
-	icon, template := menusTrayIcon(runtime.GOOS, style)
+	icon, template := menusTrayIcon(runtime.GOOS, style, dark)
 	if err := s.tray.SetIcon(icon, template); err != nil {
 		log.Printf("[Tray] SetIcon: %v", err)
 		return
 	}
-	s.trayStyle = style
+	s.trayStyle, s.trayDark = style, dark
 }
 
 // menusTrayMenu rebuilds the menu when the recorder's state changed, so
@@ -119,7 +137,7 @@ func (a *App) menusTrayMenu() {
 	}
 	// The language is part of the key: a switch in Settings rebuilds the
 	// menu in the new language.
-	key += "+" + i18n.Language()
+	key += "+" + i18n.Catalog()
 	if key == s.trayMenu {
 		return
 	}

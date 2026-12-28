@@ -81,6 +81,7 @@ var (
 )
 
 func (a *App) apS() *apState {
+	a = a.artHost() // a side chat's own App shares its page's panel
 	apStatesMu.Lock()
 	defer apStatesMu.Unlock()
 	s := apStates[a]

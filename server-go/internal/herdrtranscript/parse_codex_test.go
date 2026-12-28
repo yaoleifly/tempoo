@@ -2,8 +2,10 @@ package herdrtranscript
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -217,5 +219,37 @@ func TestParseCodexWaitImages(t *testing.T) {
 	}
 	if n != 2 {
 		t.Fatalf("whole read: pictures = %d, want 2", n)
+	}
+}
+
+// A page that would start between a local compaction's summary and its record
+// reads on, or the page before it would show the summary as a reply.
+func TestCodexCompactedAcrossPages(t *testing.T) {
+	said := func(role, text string) string {
+		return fmt.Sprintf(`{"type":"response_item","payload":{"type":"message","role":%q,"content":[{"type":"output_text","text":%q}]}}`, role, text)
+	}
+	lines := []string{
+		said("user", "rename the helper"),
+		said("assistant", "## Handoff summary\n\nRenamed."),
+		`{"type":"event_msg","payload":{"type":"token_count","pad":"` + strings.Repeat("x", 100<<10) + `"}}`,
+		`{"type":"compacted","payload":{"message":"Another language model started to solve this problem:\n## Handoff summary\n\nRenamed."}}`,
+		said("assistant", "All done."),
+	}
+	path := filepath.Join(t.TempDir(), "rollout.jsonl")
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tr := &Transcript{Path: path, Format: Codex}
+	page, err := tr.ReadBefore(-1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, it := range page.Items {
+		got = append(got, it.Kind+":"+it.Text+":"+it.Summary)
+	}
+	want := []string{"user:rename the helper:", "notice:Context compacted:## Handoff summary\n\nRenamed.", "assistant:All done.:"}
+	if !slices.Equal(got, want) {
+		t.Errorf("items %q, want %q", got, want)
 	}
 }

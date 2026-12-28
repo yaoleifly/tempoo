@@ -3,6 +3,7 @@ package turns
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
@@ -147,6 +148,18 @@ func TestRowPlanNodeLessNormalizesNegZero(t *testing.T) {
 		}
 		if !strings.Contains(string(got), tc.want) || strings.Contains(string(got), "-0") {
 			t.Errorf("%s: got %.300q, want %q without -0", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A longer reply is saved less often: 512 KB a second, up to 5 s apart.
+func TestRowInterval(t *testing.T) {
+	for size, want := range map[int]time.Duration{
+		0: time.Second, 100 << 10: time.Second, 512 << 10: time.Second,
+		1 << 20: 2 * time.Second, 3 << 20: 5 * time.Second, 40 << 20: 5 * time.Second,
+	} {
+		if got := rowInterval(size); got != want {
+			t.Errorf("a %d byte reply is saved every %v, want %v", size, got, want)
 		}
 	}
 }

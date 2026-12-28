@@ -204,7 +204,8 @@ func (m *Manager) routeCreate(body any) (int, any) {
 			spec.Env = withPWD(spec.Env, cwd)
 		}
 	}
-	s, err := m.create(spec, workspaceID, orNull(threadID), name, remote, jsonx.Truthy(threadID))
+	s, err := m.createAt(spec, workspaceID, orNull(threadID), name, remote, jsonx.Truthy(threadID),
+		firstGrid(field(body, "cols"), field(body, "rows")))
 	if err != nil {
 		return fail(err.Error())
 	}

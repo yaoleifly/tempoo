@@ -128,6 +128,40 @@ func (d *Dispatcher) Subscribe(fn func(event []byte)) func() {
 	}
 }
 
+// SubscribeWithSnapshot adds a transport listener and returns the show
+// events of the questions pending at that moment, oldest first. Both
+// happen under one lock: a question raised after the snapshot reaches the
+// listener, an answered one is in neither. A question raised just before
+// the snapshot can be in both, which clients keyed by requestId take as
+// an update.
+func (d *Dispatcher) SubscribeWithSnapshot(fn func(event []byte)) (snapshot [][]byte, unsub func()) {
+	d.mu.Lock()
+	if d.listeners == nil {
+		d.listeners = map[uint64]func([]byte){}
+	}
+	d.nextL++
+	id := d.nextL
+	d.listeners[id] = fn
+	es := make([]*entry, 0, len(d.pending))
+	for _, e := range d.pending {
+		es = append(es, e)
+	}
+	sort.Slice(es, func(i, j int) bool { return es[i].seq < es[j].seq })
+	snapshot = make([][]byte, 0, len(es))
+	for _, e := range es {
+		ev := jsonx.NewObject()
+		ev.Set("type", "show")
+		ev.Set("request", e.request)
+		snapshot = append(snapshot, jsonx.Marshal(ev))
+	}
+	d.mu.Unlock()
+	return snapshot, func() {
+		d.mu.Lock()
+		delete(d.listeners, id)
+		d.mu.Unlock()
+	}
+}
+
 func (d *Dispatcher) emit(event *jsonx.Object, still func() bool) {
 	d.emitMu.Lock()
 	defer d.emitMu.Unlock()

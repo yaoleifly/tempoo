@@ -557,4 +557,40 @@ final class RowsAheadTests: XCTestCase {
         XCTAssertTrue(content.isDescendant(of: a))
         XCTAssertFalse(content.isDescendant(of: b))
     }
+
+    /// The list asks a cell it made ahead how high it is while the cell's row
+    /// has gone back to wait and is not measured yet: as high as the row is,
+    /// not as the page is, which is what the row is laid out in until then.
+    func testACellAskedWhileItsRowWaitsUnmeasuredIsAsHighAsTheRow() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let list = UIScrollView(frame: CGRect(x: 0, y: 0, width: 300, height: 700))
+        window.addSubview(list)
+        let ahead = RowsAhead()
+        ahead.attach(to: window, list: list, shown: { [] })
+        let slices = RowSlices()
+        slices.finish()
+        let content = UIHostingConfiguration { Color.red.frame(height: 40) }.margins(.all, 0).makeContentView()
+        let row = BuiltRow(item: "a", box: NSObject(), content: content, slices: slices)
+        // What a cell has for its content view.
+        let shown = BuiltRowConfiguration(row: row).makeContentView()
+        XCTAssertTrue(content.superview === shown)
+        ahead.add(row, width: 300)
+        XCTAssertTrue(content.superview === ahead.room)
+        let size = shown.systemLayoutSizeFitting(
+            CGSize(width: 300, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+        XCTAssertEqual(size.height, 40, accuracy: 1)
+
+        // In another cell by now, still as high as the list took it to be.
+        let other = BuiltRowConfiguration(row: row).makeContentView()
+        other.frame = CGRect(x: 0, y: 0, width: 300, height: 240)
+        other.layoutIfNeeded()
+        XCTAssertTrue(content.superview === other)
+        let there = shown.systemLayoutSizeFitting(
+            CGSize(width: 300, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+        XCTAssertEqual(there.height, 40, accuracy: 1)
+        XCTAssertTrue(content.superview === other)
+    }
 }

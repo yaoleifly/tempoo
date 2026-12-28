@@ -22,6 +22,8 @@ func (s *Service) registerSetupRoutes(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/herdr/setup/onboard", Group, true, s.onboardRoute)
 	r.Handle(http.MethodPost, "/api/herdr/agents/install", Group, true, s.agentsInstallRoute)
 	r.Handle(http.MethodPost, "/api/herdr/agents/dismiss", Group, true, s.agentsDismissRoute)
+	r.Handle(http.MethodGet, "/api/herdr/agents/versions", Group, false, s.agentVersionsRoute)
+	r.Handle(http.MethodPost, "/api/herdr/agents/update", Group, true, s.agentsUpdateRoute)
 	r.Handle(http.MethodGet, "/api/herdr/migrate", Group, false, s.migrateGet)
 	r.Handle(http.MethodPost, "/api/herdr/migrate", Group, true, s.migratePost)
 	r.Handle(http.MethodPost, "/api/herdr/move-to-tui", Group, true, s.moveToTuiPost)
@@ -191,16 +193,73 @@ func (s *Service) agentsDismissRoute(w http.ResponseWriter, r *http.Request, bod
 		return httpx.ErrDefer
 	}
 	setup.Dismiss(kindOf(b))
+	if u := s.Runtime.AgentUpdates; u != nil {
+		u.Dismiss(kindOf(b))
+	}
 	httpx.JSON(w, r, http.StatusOK, obj("ok", true))
 	return nil
 }
 
+// agentVersionsRoute is GET /api/herdr/agents/versions[?fresh=1]: the
+// coding agents on this computer with their versions and what can be
+// updated, and the ones Alma could install.
+func (s *Service) agentVersionsRoute(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	u := s.Runtime.AgentUpdates
+	if u == nil {
+		unsupported(w, r)
+		return nil
+	}
+	s.agentLines(w, r, r.URL.Query().Get("fresh") == "1")
+	return nil
+}
+
+// agentsUpdateRoute is POST /api/herdr/agents/update {kinds: [kind…]}: the
+// installed ones updated with their own update commands, the others
+// installed. Answers at once with the list; versions says how it goes.
+func (s *Service) agentsUpdateRoute(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+	u := s.Runtime.AgentUpdates
+	if u == nil {
+		unsupported(w, r)
+		return nil
+	}
+	b, ok := b88Body(r, body, over)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	var kinds []string
+	raw, _ := b.Val("kinds").([]any)
+	for _, k := range raw {
+		if k, ok := k.(string); ok {
+			kinds = append(kinds, k)
+		}
+	}
+	if len(kinds) == 0 {
+		rpcError(w, r, http.StatusBadRequest, "bad_request", "kinds is required")
+		return nil
+	}
+	u.Start(kinds)
+	s.agentLines(w, r, false)
+	return nil
+}
+
+func (s *Service) agentLines(w http.ResponseWriter, r *http.Request, fresh bool) {
+	lines := s.Runtime.AgentUpdates.Lines(r.Context(), fresh)
+	out := make([]any, len(lines))
+	for i, l := range lines {
+		out[i] = structObject(l)
+	}
+	httpx.JSON(w, r, http.StatusOK, obj("agents", out))
+}
+
 // moveToTuiPost is POST /api/herdr/move-to-tui {pane_ids}: Herdr Core
 // chats back into the herdr TUI; answers once they moved, with the panes
-// that stayed and why.
+// that stayed and why. {all: true} moves every one, and answers the
+// migrate message once the move has begun (/ws/herdr says how it goes).
 func (s *Service) moveToTuiPost(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
 	var ids []string
+	all := false
 	if b, err := jsonx.Parse(body); err == nil {
+		all = ccGet(b, "all") == true
 		arr, _ := ccGet(b, "pane_ids").([]any)
 		for _, v := range arr {
 			if id, ok := v.(string); ok && id != "" {
@@ -208,11 +267,18 @@ func (s *Service) moveToTuiPost(w http.ResponseWriter, r *http.Request, body []b
 			}
 		}
 	}
-	if len(ids) == 0 {
+	if len(ids) == 0 && !all {
 		rpcError(w, r, http.StatusBadRequest, "bad_request", "pane_ids is required")
 		return nil
 	}
-	done, err := s.Runtime.Migration.MoveToTui(ids)
+	m := s.Runtime.Migration
+	var done MigrateState
+	var err error
+	if all {
+		err = m.AllToTui()
+	} else {
+		done, err = m.MoveToTui(ids)
+	}
 	if err != nil {
 		code, status := "failed", http.StatusInternalServerError
 		var re *RPCError
@@ -228,6 +294,10 @@ func (s *Service) moveToTuiPost(w http.ResponseWriter, r *http.Request, body []b
 			}
 		}
 		rpcError(w, r, status, code, errMessage(err))
+		return nil
+	}
+	if all {
+		httpx.JSON(w, r, http.StatusOK, m.Message())
 		return nil
 	}
 	js := done.JS()

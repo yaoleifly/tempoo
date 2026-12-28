@@ -145,3 +145,22 @@ func TestWslRoots(t *testing.T) {
 		t.Fatalf("no distros: %q", got)
 	}
 }
+
+// A share that lost a backslash on its way here is still that share, not
+// C:\wsl.localhost (alma-releases #1087: krin).
+func TestWholeWslShare(t *testing.T) {
+	for in, want := range map[string]string{
+		`\wsl.localhost\Ubuntu\home\u\app`:  `\\wsl.localhost\Ubuntu\home\u\app`,
+		`/wsl.localhost/Ubuntu/home/u/app`:  `\\wsl.localhost\Ubuntu\home\u\app`,
+		`\WSL$\Ubuntu\home`:                 `\\WSL$\Ubuntu\home`,
+		`\\wsl.localhost\Ubuntu\home\u\app`: `\\wsl.localhost\Ubuntu\home\u\app`,
+		`//wsl.localhost/Ubuntu/home`:       `//wsl.localhost/Ubuntu/home`,
+		`\wsl.localhosts\x`:                 `\wsl.localhosts\x`,
+		`C:\wsl.localhost\x`:                `C:\wsl.localhost\x`,
+		`/home/u/wsl.localhost/x`:           `/home/u/wsl.localhost/x`,
+	} {
+		if got := wholeWslShare(in); got != want {
+			t.Errorf("%s: %s, want %s", in, got, want)
+		}
+	}
+}

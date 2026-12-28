@@ -324,12 +324,21 @@ const wsWorktreesDirPath = "general.worktreesDir"
 // aLezy).
 const wsChatsDirPath = "general.sessionWorkspaceRoot"
 
-var wsAdvancedAnchors = map[string]bool{"settings-workspace-worktrees-dir": true, "settings-workspace-chats-dir": true}
+var wsAdvancedAnchors = map[string]bool{
+	"settings-workspace-worktrees-dir":       true,
+	"settings-workspace-chats-dir":           true,
+	"settings-workspace-default-remote":      true,
+	"settings-workspace-default-base-branch": true,
+	"settings-workspace-branch-prefix":       true,
+	"settings-workspace-push-after-commit":   true,
+	"settings-workspace-commit-instructions": true,
+}
 
-// wsAdvancedRows is Advanced: where this computer's folders go.
+// wsAdvancedRows holds folder locations and the Git defaults for all projects.
 func (a *App) wsAdvancedRows(c *ui.Context, p *theme.Palette) {
 	a.wsDirRow(c, p, "chats-dir", i18n.T("workspace.chatsDir", "Chat folder"), wsChatsDirPath, "Documents", "Alma")
 	a.wsDirRow(c, p, "worktrees-dir", i18n.T("workspace.worktreesDir", "Worktree folder"), wsWorktreesDirPath, "alma", "worktrees")
+	a.sw.wsGitRows(c, p)
 }
 
 // wsDirRow is one folder: a path field whose placeholder is the default

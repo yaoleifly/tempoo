@@ -91,7 +91,7 @@ func (s *Server) acpHookInGo(ctx context.Context, op string, body any) (bool, er
 		if f, ok := b.Val("fast").(bool); ok {
 			fast = &f
 		}
-		return s.Providers.RecordACPEffortLevels(ctx, pid, mid, levels, fast), nil
+		return s.Providers.RecordACPEffortLevels(ctx, pid, mid, levels, fast, b.Val("ultrafast") == true), nil
 	}
 	return false, nil
 }

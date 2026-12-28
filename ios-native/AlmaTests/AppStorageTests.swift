@@ -172,6 +172,29 @@ final class AppStorageTests: XCTestCase {
         XCTAssertEqual(shown.bodies["p2"], before["p2"])
     }
 
+    /// A write through the app's own storage reads only its key again: every
+    /// other holder of that key has to follow, and so does a key somebody
+    /// writes in answer to it.
+    func testAnOwnWriteReachesEveryHolderAndWritesMadeInAnswer() {
+        let flag = Alma.AppStorage(wrappedValue: false, "test.468.flag"), other = Alma.AppStorage(wrappedValue: true, "test.468.flag")
+        let answer = Alma.AppStorage(wrappedValue: 0, "test.468.count")
+        var answered = false
+        let hears = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: nil) { _ in
+            guard !answered else { return }
+            answered = true
+            UserDefaults.standard.set(7, forKey: "test.468.count")
+        }
+        defer { NotificationCenter.default.removeObserver(hears) }
+        flag.wrappedValue = true
+        XCTAssertTrue(other.wrappedValue)
+        XCTAssertEqual(answer.wrappedValue, 7)
+        other.wrappedValue = false
+        XCTAssertFalse(flag.wrappedValue)
+        // One written straight to UserDefaults after it is still seen.
+        UserDefaults.standard.set(8, forKey: "test.468.count")
+        XCTAssertEqual(answer.wrappedValue, 8)
+    }
+
     /// The terminal's font and colours are read through statics.
     func testAStaticReadInABodyIsFollowed() async throws {
         let shown = Shown(), was = TerminalFont.current, scheme = TerminalScheme.choice

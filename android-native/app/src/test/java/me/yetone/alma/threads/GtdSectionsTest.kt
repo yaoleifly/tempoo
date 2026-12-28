@@ -110,6 +110,5 @@ class GtdSectionsTest {
         )
         val newReplies = NewReplies.section(threads, unseen, searching = false, workingIds = setOf("sub"))
         assertEquals(listOf("idle"), newReplies.map { it.id })
-        assertTrue(NewReplies.onMainList(threads[0], unseen, searching = false, workingIds = setOf("sub")))
     }
 }

@@ -25,7 +25,7 @@ func TestBundledSkillsHaveLocalizedDescriptions(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s: frontmatter does not parse", f)
 		}
-		o := fsSkill(filepath.Dir(f), "bundled", string(b), meta, "")
+		o := fsSkill(filepath.Dir(f), "bundled", meta)
 		d, _ := o.Val("descriptions").(*jsonx.Object)
 		if d == nil {
 			t.Fatalf("%s: no descriptions", f)
@@ -46,7 +46,7 @@ func TestLocalizedDescriptionsAbsentWithoutKeys(t *testing.T) {
 	if !ok {
 		t.Fatal("parse")
 	}
-	if _, has := fsSkill("/x", "personal", "", meta, "body").Get("descriptions"); has {
+	if _, has := fsSkill("/x", "personal", meta).Get("descriptions"); has {
 		t.Fatal("descriptions set without description-<lang> keys")
 	}
 }
@@ -61,11 +61,11 @@ func TestManualOnly(t *testing.T) {
 		"disable-model-invocation: yes\n":      false,
 		"":                                     false,
 	} {
-		meta, body, ok := parseSkillMd("---\nname: x\ndescription: d\n" + fm + "---\nbody")
+		meta, _, ok := parseSkillMd("---\nname: x\ndescription: d\n" + fm + "---\nbody")
 		if !ok {
 			t.Fatalf("%q: does not parse", fm)
 		}
-		v, has := fsSkill("/x", "personal", "", meta, body).Get("manualOnly")
+		v, has := fsSkill("/x", "personal", meta).Get("manualOnly")
 		if has != want || (has && v != true) {
 			t.Errorf("%q: manualOnly %v %v, want %v", fm, v, has, want)
 		}

@@ -22,7 +22,6 @@ import (
 	"bufio"
 	"bytes"
 	"compress/flate"
-	_ "embed"
 	"encoding/binary"
 	"io"
 	"strconv"
@@ -34,9 +33,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
-
-//go:embed pol_twemoji/twemoji.bin
-var polTwArchive []byte
 
 // polTwLoc is where an SVG is: its block, and its bytes in the block
 // decoded.
@@ -59,9 +55,8 @@ type polTwBlock struct {
 	data    []byte
 }
 
-func polTwLoad() {
+func polTwLoad(b []byte) {
 	polTwIndex = map[string]polTwLoc{}
-	b := polTwArchive
 	if !bytes.HasPrefix(b, []byte("TWB1")) {
 		return
 	}
@@ -184,7 +179,11 @@ func polTwSVGKey(key string) *ui.SVG {
 	if s, ok := polTwSVGs[key]; ok {
 		return s
 	}
-	polTwOnce.Do(polTwLoad)
+	archive := polTwArchive()
+	if archive == nil {
+		return nil // the web's is on its way (bigfiles_js.go)
+	}
+	polTwOnce.Do(func() { polTwLoad(archive) })
 	var s *ui.SVG
 	if l, ok := polTwIndex[key]; ok {
 		if data := polTwBlockData(l.block); l.off+l.n <= len(data) {

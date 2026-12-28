@@ -70,6 +70,47 @@ final class HerdrNeedsYouTests: XCTestCase {
         XCTAssertEqual(model.needsYou.map(\.id), [])
     }
 
+    func testAChatMarkedDoneIsNoNews() {
+        let model = AgentsModel(backend: NoBackend())
+        _ = model.apply(Self.snapshot([Self.asking, Self.finished, Self.quit]))
+        XCTAssertEqual(model.queue.map(\.id), ["a", "c", "b"])
+        _ = model.apply(["type": "done", "tabs": ["t2": 1_700_000_000_000, "t3": 1_700_000_000_000]])
+        XCTAssertEqual(model.needsYou.map(\.id), ["a"])
+        XCTAssertEqual(model.doneUnread.map(\.id), [])
+        XCTAssertEqual(model.queue.map(\.id), ["a"])
+        // The host takes them out again: they are back as they were.
+        _ = model.apply(["type": "done", "tabs": [:]])
+        XCTAssertEqual(model.queue.map(\.id), ["a", "c", "b"])
+    }
+
+    func testDoneTakesTheChatsListedUnderItAlong() {
+        let at = Date(timeIntervalSince1970: 1_700_000_000)
+        let under = ["worker": "lead", "other": "busy"]
+        XCTAssertEqual(AgentAttention.away(done: [:], under: under), [])
+        XCTAssertEqual(AgentAttention.away(done: ["lead": at, "alone": at], under: under), ["lead", "worker", "alone"])
+        // A worker goes where its lead is, whatever its own mark.
+        XCTAssertEqual(AgentAttention.away(done: ["other": at], under: under), [])
+        XCTAssertEqual(AgentAttention.newestFirst(["a": at, "b": at.addingTimeInterval(1), "c": at]), ["b", "a", "c"])
+    }
+
+    func testOnlyAChatThatHasStoppedCanBeMarkedDone() {
+        func pane(_ id: String, _ tab: String, _ status: String, _ more: [String: JSONValue] = [:]) -> JSONValue {
+            .object(["pane_id": .string(id), "workspace_id": "w1", "tab_id": .string(tab), "agent": "claude", "agent_status": .string(status)].merging(more) { _, b in b })
+        }
+        func can(_ tab: String, _ panes: [JSONValue], under: [String: String] = [:], leads: Set<String> = []) -> Bool {
+            AgentAttention.canSettle(tab, HerdrSnapshot(Self.snapshot(panes)["snapshot"]!), under: under, activeLeadPanes: leads)
+        }
+        XCTAssertTrue(can("t1", [pane("a", "t1", "idle")]))
+        XCTAssertTrue(can("t1", [pane("a", "t1", "done")]))
+        XCTAssertFalse(can("t1", [pane("a", "t1", "working")]))
+        XCTAssertFalse(can("t1", [pane("a", "t1", "blocked")]))
+        XCTAssertFalse(can("t1", [pane("a", "t1", "idle"), pane("b", "t1", "working")]), "another agent of the tab works")
+        XCTAssertFalse(can("t1", [pane("a", "t1", "idle"), pane("b", "t2", "working")], under: ["t2": "t1"]), "one listed under it works")
+        XCTAssertFalse(can("t2", [pane("a", "t1", "idle"), pane("b", "t2", "idle")], under: ["t2": "t1"]), "it goes with its lead")
+        XCTAssertFalse(can("t1", [pane("a", "t1", "idle")], leads: ["a"]), "its lead chat is running")
+        XCTAssertTrue(can("t1", [pane("a", "t1", "blocked", ["usage_limit": ["message": "Limit reached"]])]), "out of quota, it has stopped")
+    }
+
     func testLaterOffersAnHourTonightAndTomorrowMorning() {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "Asia/Shanghai")!
@@ -121,6 +162,23 @@ final class HerdrNeedsYouTests: XCTestCase {
         XCTAssertEqual(HerdrSnoozeFormat.countdown(until: now.addingTimeInterval(45 * 60), now: now), "45m")
         XCTAssertEqual(HerdrSnoozeFormat.countdown(until: now.addingTimeInterval(30), now: now), "30s")
         XCTAssertEqual(HerdrSnoozeFormat.countdown(until: now.addingTimeInterval(27 * 3600), now: now), "1d 3h")
+    }
+
+    /// Codex's transcript says "gpt-6.3-astra" for a gateway's
+    /// "gate-one/codex/gpt-6.3-astra"; a level goes out with the listed name.
+    func testCodexEffortKeepsTheGatewayPrefix() {
+        let one = AgentLaunchModel(id: "gate-one/codex/gpt-6.3-astra", label: "Astra", group: nil, efforts: ["low", "ultra"])
+        let two = AgentLaunchModel(id: "gate-two/gpt-6.3-astra", label: "Astra", group: nil, efforts: ["low"])
+        func sent(_ launch: AgentLaunch?, _ model: String?) -> String? {
+            AgentPickerState.effortCommand(agent: "codex", level: "ultra", currentModel: AgentPickerState.listedName(model, in: launch))
+        }
+        let listed = "/model gate-one/codex/gpt-6.3-astra --reasoning=ultra"
+        XCTAssertEqual(sent(AgentLaunch(models: [one], efforts: ["low"]), "gpt-6.3-astra"), listed)
+        XCTAssertEqual(sent(AgentLaunch(models: [one], efforts: ["low"]), "gate-one/codex/gpt-6.3-astra"), listed)
+        // Two gateways have it and nothing says which: as the transcript has it.
+        XCTAssertEqual(sent(AgentLaunch(models: [two, one], efforts: ["low"]), "gpt-6.3-astra"), "/model gpt-6.3-astra --reasoning=ultra")
+        XCTAssertEqual(sent(nil, "gpt-6.3-astra"), "/model gpt-6.3-astra --reasoning=ultra")
+        XCTAssertEqual(sent(nil, nil), "/model --reasoning=ultra")
     }
 
     func testUnifiedRunningModelSwitchAndPiProxyEfforts() {

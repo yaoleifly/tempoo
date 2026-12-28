@@ -1,11 +1,13 @@
 import XCTest
 
-/// The chat list's Bots and Rooms, as on the desktop's sidebar: every
-/// enabled bot (Alma marked main), Manage and + on the header, the rooms
-/// once there is one, each group's fold kept across launches; + opens
-/// New Room with only a name and members (no mode).
+/// The faces over the chat list: Alma (beside a page), every enabled bot and
+/// their rooms in one row, then "+" for a new one. A tap opens the chat, a
+/// long press has what can be done with it, and none of their chats is in
+/// the list under them as well.
 final class BotsSidebarUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
+
+    private let room = "Designer & Product Manager"
 
     private func shot(_ name: String) {
         let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -14,19 +16,19 @@ final class BotsSidebarUITests: XCTestCase {
         add(a)
     }
 
-    private func launch(_ bots: String, layout: String = "recents", almaCard: Bool = false) -> XCUIApplication {
+    private func launch(layout: String = "recents", almaFace: Bool = false, bots: String = "1") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_THREADS_BOTS": bots,
-                                 "ALMA_DEV_THREADS_LAYOUT": layout, "ALMA_DEV_THREADS_PERSONAL": almaCard ? "1" : "0"]
+                                 "ALMA_DEV_THREADS_LAYOUT": layout, "ALMA_DEV_THREADS_PERSONAL": almaFace ? "1" : "0",
+                                 // The computer, by a name nobody else on the page has.
+                                 "ALMA_DEV_SWITCHER_TITLE": "Mac mini"]
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         return app
     }
 
-    /// The element labelled so, whatever SwiftUI made of it (a button, a
-    /// selectable cell, a header).
-    private func el(_ app: XCUIApplication, _ label: String) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+    private func face(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@", name)).firstMatch
     }
 
     private func gone(_ e: XCUIElement, _ message: String) {
@@ -34,106 +36,138 @@ final class BotsSidebarUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [p], timeout: 5), .completed, message)
     }
 
-    func testBotsAndRoomsInTheList() {
-        var app = launch("1")
-        let botsHeader = el(app, "Bots")
-        XCTAssertTrue(botsHeader.waitForExistence(timeout: 30), "no Bots header")
-        XCTAssertTrue(el(app, "Designer").waitForExistence(timeout: 5), "bots of the user's own leave Bots open")
-        XCTAssertTrue(el(app, "Fix the iOS archive on CI").exists, "the other chats went with the cards")
-        XCTAssertTrue(el(app, "Product Manager").exists)
-        let almaRow = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Alma' AND value == 'main'")).firstMatch
-        XCTAssertTrue(almaRow.exists, "Alma's row isn't marked main")
-        XCTAssertFalse(el(app, "Retired").exists, "a disabled bot is listed")
-        XCTAssertTrue(app.buttons["Manage"].exists, "no Manage on the Bots header")
-        XCTAssertTrue(el(app, "Rooms").exists, "no Rooms header with a room")
-        let room = "Designer & Product Manager"
-        XCTAssertTrue(el(app, room).exists, "the room isn't listed")
-        assertNoCardChatsInTheList(app)
-        shot("ios-sidebar-bots-rooms")
+    private func isTheListOf(_ app: XCUIApplication, _ title: String) -> Bool {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", title)).firstMatch.exists
+    }
 
-        // A fold is kept across launches.
-        el(app, "Rooms").tap()
-        gone(el(app, room), "Rooms didn't fold")
-        app.terminate()
-        app = launch("keep")
-        XCTAssertTrue(el(app, "Rooms").waitForExistence(timeout: 30), "no Rooms header after relaunch")
-        XCTAssertTrue(el(app, "Designer").waitForExistence(timeout: 5), "Bots folded with Rooms")
-        XCTAssertFalse(el(app, room).exists, "the Rooms fold wasn't kept")
-        el(app, "Rooms").tap()
-        XCTAssertTrue(el(app, room).waitForExistence(timeout: 5), "Rooms didn't open again")
+    /// The room's chat (c3) and Designer's 1:1 chat (c2) are faces, not in
+    /// the chat list under them as well.
+    private func assertNoFaceChatsInTheList(_ app: XCUIApplication) {
+        for title in ["Landing page hero copy", "Why is Friday's TestFlight build missing"] {
+            XCTAssertFalse(isTheListOf(app, title), "\(title) is in the chat list too")
+        }
+    }
 
-        // + → New Room: a name and members, nothing else; Create waits
-        // for a bot.
-        app.buttons["New Room"].firstMatch.tap()
+    /// The bots used most go to the front: arranged from a bot's menu by
+    /// dragging, and put back from the same page (X: @ycyc0421).
+    func testArrangesTheBots() {
+        let app = launch(bots: "4")
+        let writer = face(app, "Writer"), designer = face(app, "Designer")
+        XCTAssertTrue(designer.waitForExistence(timeout: 30), "no Designer")
+        XCTAssertLessThan(designer.frame.midX, writer.frame.midX)
+        designer.press(forDuration: 1.2)
+        let arrange = app.buttons["Arrange Bots"]
+        XCTAssertTrue(arrange.waitForExistence(timeout: 5), "no Arrange Bots in the bot's menu")
+        shot("ios-bots-order-menu")
+        arrange.tap()
+        XCTAssertTrue(app.navigationBars["Arrange Bots"].waitForExistence(timeout: 5), "no page to arrange them on")
+        let restore = app.buttons["Restore Default Order"]
+        XCTAssertFalse(restore.isEnabled, "nothing to restore yet")
+        func grip(_ name: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Reorder' AND label CONTAINS %@", name)).firstMatch
+        }
+        XCTAssertTrue(grip("Writer").waitForExistence(timeout: 5), "nothing to drag Writer by")
+        grip("Writer").press(forDuration: 0.6, thenDragTo: grip("Designer"))
+        XCTAssertLessThan(grip("Writer").frame.midY, grip("Designer").frame.midY, "Writer didn't go up")
+        XCTAssertTrue(restore.isEnabled, "no way back to the default order")
+        shot("ios-bots-order")
+        app.buttons["Done"].tap()
+        gone(restore, "Done left the page up")
+        XCTAssertLessThan(writer.frame.midX, designer.frame.midX, "the faces aren't in the order given")
+        shot("ios-bots-order-faces")
+        designer.press(forDuration: 1.2)
+        arrange.tap()
+        XCTAssertTrue(restore.waitForExistence(timeout: 5))
+        restore.tap()
+        XCTAssertFalse(restore.isEnabled)
+    }
+
+    func testFacesOverTheList() {
+        let app = launch()
+        XCTAssertTrue(face(app, "Designer").waitForExistence(timeout: 30), "no Designer")
+        XCTAssertTrue(face(app, "Product Manager").exists, "no Product Manager")
+        XCTAssertTrue(face(app, room).exists, "no room")
+        XCTAssertTrue(isTheListOf(app, "Fix the iOS archive on CI"), "the other chats went with the faces")
+        XCTAssertFalse(isTheListOf(app, "Retired"), "a disabled bot is there")
+        assertNoFaceChatsInTheList(app)
+        // One row, on one line.
+        XCTAssertEqual(face(app, "Designer").frame.midY, face(app, room).frame.midY, accuracy: 1, "the room isn't in the bots' row")
+        shot("ios-faces")
+
+        // + → New Room: a name and members, nothing else; Create waits for
+        // a bot.
+        let plus = app.buttons["threadsNewBot"].firstMatch
+        XCTAssertTrue(plus.waitForExistence(timeout: 5), "no + at the end of the faces")
+        for _ in 0..<3 where !plus.isHittable { face(app, room).swipeLeft() }
+        plus.tap()
+        let new = app.buttons["New Room"].firstMatch
+        XCTAssertTrue(new.waitForExistence(timeout: 5), "no New Room in the + menu")
+        XCTAssertTrue(app.buttons["New Bot"].exists, "no New Bot in the + menu")
+        shot("ios-faces-new")
+        new.tap()
         let create = app.buttons["Create"]
         XCTAssertTrue(create.waitForExistence(timeout: 5), "no New Room sheet")
         XCTAssertTrue(app.navigationBars["New Room"].exists, "the sheet isn't New Room")
         XCTAssertFalse(create.isEnabled, "Create with no bot picked")
         for word in ["Lead", "Roundtable", "Manual", "Mode", "Max turns", "Budget"] {
-            XCTAssertFalse(el(app, word).exists, "New Room asks for \(word)")
+            XCTAssertFalse(isTheListOf(app, word), "New Room asks for \(word)")
         }
-        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Designer'")).firstMatch.tap()
-        XCTAssertTrue(create.isEnabled, "Create stays off with a bot picked")
-        shot("ios-sidebar-new-room")
         app.buttons["Cancel"].tap()
         gone(create, "Cancel left New Room up")
 
-        // A bot's menu: New Room with it already picked.
-        el(app, "Designer").press(forDuration: 1.2)
+        // Held, a bot's menu: New Room with it already picked, and the way
+        // to all of them.
+        let designer = face(app, "Designer")
+        for _ in 0..<3 where !designer.isHittable { face(app, room).swipeRight() }
+        designer.press(forDuration: 1.2)
         let with = app.buttons["New Room with @designer"]
         XCTAssertTrue(with.waitForExistence(timeout: 5), "no New Room with @designer in the bot's menu")
+        shot("ios-faces-menu")
         with.tap()
         XCTAssertTrue(create.waitForExistence(timeout: 5), "no New Room sheet from the menu")
         XCTAssertTrue(create.isEnabled, "the bot wasn't picked")
         app.buttons["Cancel"].tap()
         gone(create, "Cancel left New Room up")
-
-        // Manage → the bots, their proposals and rooms.
-        app.buttons["Manage"].tap()
-        XCTAssertTrue(app.navigationBars["Bots & Rooms"].waitForExistence(timeout: 5), "Manage didn't open Bots & Rooms")
-        shot("ios-sidebar-manage")
+        designer.press(forDuration: 1.2)
+        let manage = app.buttons["Manage Bots"]
+        XCTAssertTrue(manage.waitForExistence(timeout: 5), "no Manage Bots in the bot's menu")
+        manage.tap()
+        XCTAssertTrue(app.navigationBars["Bots & Rooms"].waitForExistence(timeout: 5), "Manage Bots didn't open Bots & Rooms")
         app.buttons["Done"].tap()
 
-        // A bot's row opens its 1:1 chat: its title beside the list too.
-        let title = app.staticTexts.matching(NSPredicate(format: "label == %@", "Why is Friday's TestFlight build missing"))
-        let before = title.count
-        el(app, "Designer").tap()
-        let opened = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count > %d", before), object: title)
-        XCTAssertEqual(XCTWaiter().wait(for: [opened], timeout: 5), .completed, "Designer's row didn't open its chat")
-        shot("ios-sidebar-bot-dm")
+        // A tap opens its 1:1 chat.
+        XCTAssertTrue(designer.waitForExistence(timeout: 5))
+        designer.tap()
+        let title = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Why is Friday's TestFlight build missing")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 8), "Designer's face didn't open its chat")
+        shot("ios-faces-dm")
     }
 
-    /// Projects' cards: Bots and Rooms are cards of their own on top.
-    func testBotsAndRoomsAsCards() {
-        let app = launch("1", layout: "projects")
-        XCTAssertTrue(el(app, "Bots").waitForExistence(timeout: 30), "no Bots card")
-        XCTAssertTrue(el(app, "Designer").waitForExistence(timeout: 5))
-        XCTAssertTrue(el(app, "Rooms").exists, "no Rooms card")
-        XCTAssertTrue(el(app, "Designer & Product Manager").exists)
-        assertNoCardChatsInTheList(app)
-        XCTAssertTrue(el(app, "Fix the iOS archive on CI").exists, "the other chats went with them")
-        shot("ios-sidebar-bots-cards")
+    /// The same faces over Projects.
+    func testFacesOverProjects() {
+        let app = launch(layout: "projects")
+        XCTAssertTrue(face(app, "Designer").waitForExistence(timeout: 30), "no Designer")
+        XCTAssertTrue(face(app, room).exists, "no room")
+        assertNoFaceChatsInTheList(app)
+        XCTAssertTrue(isTheListOf(app, "Fix the iOS archive on CI"), "the other chats went with them")
+        shot("ios-faces-projects")
     }
 
-    /// Alma's card on top (an iPad with her home): she isn't a Bots row
-    /// too, and the room is there once (Discord: yetone, "为什么有两个 all").
-    func testAlmaCardOnTop() {
-        let app = launch("1", almaCard: true)
-        XCTAssertTrue(el(app, "Bots").waitForExistence(timeout: 30), "no Bots card")
-        XCTAssertTrue(el(app, "Designer").waitForExistence(timeout: 5))
-        let almaRow = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Alma' AND value == 'main'")).firstMatch
-        XCTAssertFalse(almaRow.exists, "Alma is a Bots row under her own card")
-        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Designer & Product Manager")).count, 1,
-                       "the room is listed twice")
-        assertNoCardChatsInTheList(app)
-        shot("ios-sidebar-bots-alma-card")
-    }
-
-    /// The room's chat (c3) and Designer's 1:1 chat (c2) are in the cards,
-    /// not in the chat list under them as well.
-    private func assertNoCardChatsInTheList(_ app: XCUIApplication) {
-        for title in ["Landing page hero copy", "Why is Friday's TestFlight build missing"] {
-            XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label == %@", title)).firstMatch.exists, "\(title) is in the chat list too")
-        }
+    /// Alma's own face (beside a page): she isn't a bot's face too, and the
+    /// room is there once (Discord: yetone, "为什么有两个 all").
+    func testAlmaIsThereOnce() throws {
+        let app = launch(almaFace: true)
+        let alma = app.buttons["Alma, your conversation"].firstMatch
+        XCTAssertTrue(app.buttons.firstMatch.waitForExistence(timeout: 30))
+        guard alma.waitForExistence(timeout: 10) else { throw XCTSkip("a phone opens on her home instead") }
+        XCTAssertTrue(face(app, "Designer").waitForExistence(timeout: 5), "no Designer")
+        // In the faces' row: the Duo's rail has a tab of that name.
+        let line = face(app, "Designer").frame
+        let others = app.buttons.matching(NSPredicate(format: "label == 'Alma'")).allElementsBoundByIndex.filter { abs($0.frame.midY - line.midY) < 2 }
+        XCTAssertTrue(others.isEmpty, "Alma is a bot's face beside her own")
+        let rooms = app.buttons.matching(NSPredicate(format: "label == %@", room)).allElementsBoundByIndex
+        XCTAssertEqual(Set(rooms.map { "\($0.frame)" }).count, 1, "the room is there twice: \(rooms.map { "\($0.frame) \($0.identifier)" })")
+        assertNoFaceChatsInTheList(app)
+        shot("ios-faces-alma")
     }
 }

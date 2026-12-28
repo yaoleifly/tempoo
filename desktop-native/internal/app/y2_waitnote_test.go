@@ -36,6 +36,7 @@ func TestY2WaitText(t *testing.T) {
 	}
 	for lang, want := range map[string]string{
 		"zh-CN": "45s · 上下文约 25.2K tokens", "ja": "45s · コンテキスト約 25.2K トークン", "ru": "45s · контекст ~25.2K токенов",
+		"ko": "45s · 컨텍스트 토큰 약 25.2K개",
 	} {
 		i18n.SetLanguage(lang)
 		if got := y2WaitText(45*time.Second, u); got != want {

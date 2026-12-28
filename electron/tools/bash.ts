@@ -383,7 +383,8 @@ export const bashTool = tagNativeTool(
                     if (context.source) try {
                         const { channelMappingService } = await import('../channels/channel-mapping');
                         const mapping = channelMappingService.getMappingByThreadId(context.threadId);
-                        if (mapping?.chatId) envExtra.ALMA_CHAT_ID = mapping.chatId;
+                        // A plugin's chat by its whole address, as `alma send` takes it (#512).
+                        if (mapping?.chatId) envExtra.ALMA_CHAT_ID = mapping.platform.startsWith('plugin:') ? `${mapping.platform}/${mapping.chatId}` : mapping.chatId;
                     } catch {
                         /* ignore mapping lookup errors */
                     }

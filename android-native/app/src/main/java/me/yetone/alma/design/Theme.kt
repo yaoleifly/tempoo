@@ -39,6 +39,7 @@ fun dyn(light: Color, dark: Color) = Dyn(light, dark)
 object Theme {
     /** Magpie's graphite `--accent`: a soft ink in light, a pale one in dark. */
     val accent: Color @Composable @ReadOnlyComposable get() = Palette.primary
+    fun accent(dark: Boolean): Color = P.primary.resolve(dark)
 
     object Palette {
         val background: Color @Composable @ReadOnlyComposable get() = P.background.value
@@ -101,6 +102,9 @@ object Theme {
         val secondary: Color @Composable @ReadOnlyComposable get() = Palette.mutedForeground
         val tertiary: Color @Composable @ReadOnlyComposable get() = Palette.mutedForeground.copy(alpha = 0.7f)
         val destructive: Color @Composable @ReadOnlyComposable get() = Palette.destructive
+        private val unpickedP = dyn(0xb4b4bc, 0x5f5f68)
+        /** A large title beside the picked one (Recents, Projects, GTD). */
+        val unpicked: Color @Composable @ReadOnlyComposable get() = unpickedP.value
     }
 
     object Surface {
@@ -125,6 +129,7 @@ object Theme {
          * the white thread and on the grey personal page alike.
          */
         val inlineCode: Color @Composable @ReadOnlyComposable get() = inlineCodeP.value
+        fun inlineCode(dark: Boolean): Color = inlineCodeP.resolve(dark)
         private val inlineCodeP = dyn(hex(0x1D1D1F, 0.075f), hex(0xFFFFFF, 0.11f))
     }
 
@@ -161,6 +166,22 @@ object Theme {
         val messageGap = 18.dp
     }
 
+    /** Behind a row pulled aside (iOS Theme.Swipe). */
+    object Swipe {
+        object P {
+            val neutral = dyn(0x63636b, 0x4a4a52) // later, move, read, restore
+            val quiet = dyn(0x85858d, 0x3f3f46) // archive
+            val pin = dyn(0xc9923a, 0x9c7535) // pin, favorite
+            val done = dyn(0x4f9a6b, 0x3f7d57) // done, handled
+            val destructive = dyn(0xd64545, 0xb44a45)
+        }
+        val neutral: Color @Composable @ReadOnlyComposable get() = P.neutral.value
+        val quiet: Color @Composable @ReadOnlyComposable get() = P.quiet.value
+        val pin: Color @Composable @ReadOnlyComposable get() = P.pin.value
+        val done: Color @Composable @ReadOnlyComposable get() = P.done.value
+        val destructive: Color @Composable @ReadOnlyComposable get() = P.destructive.value
+    }
+
     /**
      * What a mark says about work: waiting on the reader, done, failed. The
      * desktop's quiet tones, a step deeper in light so a small number still
@@ -169,6 +190,8 @@ object Theme {
      */
     object Status {
         object P {
+            val unread = dyn(0x5b7fbf, 0x6f8fcc)
+            val working = dyn(0x4e9a8c, 0x5ea597)
             val waiting = dyn(0xae7d53, 0xcba887)
             val done = dyn(0x5b8a74, 0x7ba791)
             val failed = dyn(0xa9605a, 0xc98a84)
@@ -176,6 +199,9 @@ object Theme {
             val star = dyn(0xc9923a, 0xc99a4c)
         }
 
+        /** A reply not read yet, a room at work: iOS's Personal.blue and teal. */
+        val unread: Color @Composable @ReadOnlyComposable get() = P.unread.value
+        val working: Color @Composable @ReadOnlyComposable get() = P.working.value
         val waiting: Color @Composable @ReadOnlyComposable get() = P.waiting.value
         val done: Color @Composable @ReadOnlyComposable get() = P.done.value
         val failed: Color @Composable @ReadOnlyComposable get() = P.failed.value
@@ -200,6 +226,10 @@ object Theme {
             val mutedOnPage = dyn(0x4b4b53, 0xb9b9c1)
             /** The flat light-gray disc the mascot sits in. */
             val mascotDisc = dyn(0xe9e9ee, 0x2d2d33)
+            /** The same disc and the hairline ring on a sidebar's panel, which
+             *  is a step darker than the page (light) or lighter (dark). */
+            val sidebarDisc = dyn(0xd8d8de, 0x3d3d44)
+            val sidebarRing = dyn(0xcdcdd4, 0x4b4b53)
             /** A card: solid --card, not glass. */
             val glass = dyn(0xffffff, 0x232327)
             /** The reader's own bubble: the pill. */
@@ -225,6 +255,8 @@ object Theme {
         val muted: Color @Composable @ReadOnlyComposable get() = P.muted.value
         val mutedOnPage: Color @Composable @ReadOnlyComposable get() = P.mutedOnPage.value
         val mascotDisc: Color @Composable @ReadOnlyComposable get() = P.mascotDisc.value
+        val sidebarDisc: Color @Composable @ReadOnlyComposable get() = P.sidebarDisc.value
+        val sidebarRing: Color @Composable @ReadOnlyComposable get() = P.sidebarRing.value
         val glass: Color @Composable @ReadOnlyComposable get() = P.glass.value
         val glassLight: Color @Composable @ReadOnlyComposable get() = P.glassLight.value
         val glassEdge: Color @Composable @ReadOnlyComposable get() = P.glassEdge.value

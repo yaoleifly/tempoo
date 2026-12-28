@@ -1,0 +1,88 @@
+[
+    {
+        "name": "numbered, a dash before the address, the page's text under it",
+        "text": "1. Go 1.26 — https://go.example.invalid/1.26\nReleased in February.\n\nTwo changes.\n\n2. Notes — https://notes.example.invalid/?a=1\n\n3.  — https://bare.example.invalid/\nNo title.",
+        "pages": [
+            ["Go 1.26", "https://go.example.invalid/1.26", "Released in February.\n\nTwo changes."],
+            ["Notes", "https://notes.example.invalid/?a=1", ""],
+            ["https://bare.example.invalid/", "https://bare.example.invalid/", "No title."]
+        ],
+        "words": ""
+    },
+    {
+        "name": "a page's own lists stay its text",
+        "text": "1. A — https://a.example.invalid\n1. first — https://x.example.invalid\n- point — https://y.example.invalid\nTitle: not one\nURL: https://z.example.invalid\n\nSources:\n- S — https://s.example.invalid\n\n2. B — https://b.example.invalid\nb",
+        "pages": [
+            ["A", "https://a.example.invalid", "1. first — https://x.example.invalid\n- point — https://y.example.invalid\nTitle: not one\nURL: https://z.example.invalid\n\nSources:\n- S — https://s.example.invalid"],
+            ["B", "https://b.example.invalid", "b"]
+        ],
+        "words": ""
+    },
+    {
+        "name": "a title with dashes",
+        "text": "1. One - two — three – four — https://a.example.invalid/b-c",
+        "pages": [["One - two — three – four", "https://a.example.invalid/b-c", ""]],
+        "words": ""
+    },
+    {
+        "name": "an answer and its sources",
+        "text": "It rains [today].\n\n1. Take a coat.\n2. Or stay in.\n\nSources:\n- Weather — https://w.example.invalid/today\n- [News](https://n.example.invalid/a_(b))\n- Weather again — https://w.example.invalid/today",
+        "pages": [
+            ["Weather", "https://w.example.invalid/today", ""],
+            ["News", "https://n.example.invalid/a_(b)", ""]
+        ],
+        "words": "It rains [today].\n\n1. Take a coat.\n2. Or stay in."
+    },
+    {
+        "name": "sources in Chinese, in bold, numbered in brackets",
+        "text": "今天有雨。\n\n**来源:**\n[1] 天气 (https://w.example.invalid)\n[2] https://n.example.invalid",
+        "pages": [
+            ["天气", "https://w.example.invalid", ""],
+            ["https://n.example.invalid", "https://n.example.invalid", ""]
+        ],
+        "words": "今天有雨。"
+    },
+    {
+        "name": "title and address lines",
+        "text": "Detailed Results:\n\nTitle: A\nURL: https://a.example.invalid\nContent: aa\nmore\n\nTitle: B\nDescription: about b\nURL: https://b.example.invalid",
+        "pages": [
+            ["A", "https://a.example.invalid", "aa\nmore"],
+            ["B", "https://b.example.invalid", "about b"]
+        ],
+        "words": ""
+    },
+    {
+        "name": "numbered titles, the address on the next line",
+        "text": "Found 2 search results:\r\n\r\n1. A\r\n   URL: https://a.example.invalid\r\n   Summary: sa\r\n\r\n2. B\r\n   https://b.example.invalid\r\n",
+        "pages": [
+            ["A", "https://a.example.invalid", "sa"],
+            ["B", "https://b.example.invalid", ""]
+        ],
+        "words": ""
+    },
+    {
+        "name": "an answer before the list is kept",
+        "text": "Answer: yes.\n\nTitle: A\nURL: https://a.example.invalid\nContent: aa",
+        "pages": [["A", "https://a.example.invalid", "aa"]],
+        "words": "Answer: yes."
+    },
+    {
+        "name": "no list: all words",
+        "text": "See https://a.example.invalid for more.\n1. one\n2. two — not a link\nSources:\nnone",
+        "pages": [],
+        "words": "See https://a.example.invalid for more.\n1. one\n2. two — not a link\nSources:\nnone"
+    },
+    {
+        "name": "only web addresses are pages",
+        "text": "1. A — file:///etc/hosts\n2. B — javascript:alert(1)",
+        "pages": [],
+        "words": "1. A — file:///etc/hosts\n2. B — javascript:alert(1)"
+    },
+    {
+        "name": "a page's indents stay",
+        "text": "1. A — https://a.example.invalid\nfunc f() {\n\treturn\n}",
+        "pages": [["A", "https://a.example.invalid", "func f() {\n\treturn\n}"]],
+        "words": ""
+    },
+    { "name": "nothing", "text": "", "pages": [], "words": "" }
+]

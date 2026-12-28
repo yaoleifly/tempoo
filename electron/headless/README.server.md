@@ -15,6 +15,14 @@ alma-server --version
 
 Node.js, the native modules, bun and uv are included; nothing else to install.
 
+Or with Homebrew on Linux:
+
+```sh
+brew tap yetone/alma https://github.com/yetone/alma-releases
+brew install yetone/alma/alma-server
+brew services start alma-server
+```
+
 ## Run
 
 ```sh

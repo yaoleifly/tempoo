@@ -140,15 +140,26 @@ object WebLinks {
     /** The inline-content id a favicon goes under in an AnnotatedString. */
     fun inlineID(host: String): String = "favicon:$host"
 
-    /** Inline content for the favicons of `hosts`, drawn bare at cap height
-     *  and centred on the text beside it. */
-    fun inlineContent(hosts: Collection<String>, density: Density): Map<String, InlineTextContent> {
-        if (hosts.isEmpty()) return emptyMap()
-        val placeholder = with(density) {
-            Placeholder((Favicons.side + Favicons.gap).dp.toSp(), Favicons.side.dp.toSp(), PlaceholderVerticalAlign.TextCenter)
-        }
-        return hosts.toSet().associate { host -> inlineID(host) to InlineTextContent(placeholder) { FaviconGlyph(host) } }
+    /** The room a favicon takes in a line: cap height, centred on the text beside it. */
+    fun placeholder(density: Density): Placeholder = with(density) {
+        Placeholder((Favicons.side + Favicons.gap).dp.toSp(), Favicons.side.dp.toSp(), PlaceholderVerticalAlign.TextCenter)
     }
+
+    /** Inline content for the favicons of `hosts`, drawn bare; not [drawn], only their room. */
+    fun inlineContent(hosts: Collection<String>, density: Density, drawn: Boolean = true): Map<String, InlineTextContent> {
+        if (hosts.isEmpty()) return emptyMap()
+        val placeholder = placeholder(density)
+        return hosts.toSet().associate { host -> inlineID(host) to InlineTextContent(placeholder) { if (drawn) FaviconGlyph(host) } }
+    }
+
+    /** The favicons [appendFavicon] put in: whose, and where. */
+    fun AnnotatedString.favicons(): List<AnnotatedString.Range<String>> =
+        getStringAnnotations(INLINE_CONTENT, 0, length).mapNotNull { r ->
+            if (r.item.startsWith("favicon:")) AnnotatedString.Range(r.item.removePrefix("favicon:"), r.start, r.end) else null
+        }
+
+    /** The tag `appendInlineContent` marks its places with (Compose keeps the name to itself). */
+    private const val INLINE_CONTENT = "androidx.compose.foundation.text.inlineContent"
 
     /** Puts a site's favicon into a string being built, if it is fetched;
      *  returns false (and the caller asks for it) when it isn't yet. */
@@ -179,6 +190,11 @@ object Favicons {
     val version = sharedIntStateOf(0)
 
     fun cached(host: String): Glyph? = done[host]
+
+    /** For tests: [host]'s icon without the network; null for a site that has none. */
+    internal fun put(host: String, image: ImageBitmap?) {
+        if (done.put(host, Glyph(image)) == null) version.intValue += 1
+    }
 
     @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
     suspend fun glyph(host: String): Glyph {

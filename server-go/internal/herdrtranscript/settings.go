@@ -11,6 +11,9 @@ import (
 // Settings is HerdrAgentSettings: nil fields are null.
 type Settings struct {
 	Model, Effort, Cwd, GitBranch, PermissionMode *string
+	// Provider is whose Model is (OpenCode, which has one name from several);
+	// left out when the transcript doesn't say.
+	Provider *string
 	ContextTokens                                 *float64
 }
 
@@ -34,6 +37,9 @@ func (s *Settings) JS(models any) *jsonx.Object {
 		o.Set("contextTokens", nil)
 	} else {
 		o.Set("contextTokens", *s.ContextTokens)
+	}
+	if s.Provider != nil {
+		o.Set("modelProvider", *s.Provider)
 	}
 	if models != nil {
 		o.Set("models", models)
@@ -64,9 +70,11 @@ func ptr(s string) *string { return &s }
 func readAgentSettings(buf []byte) *Settings {
 	out := &Settings{}
 	contextKnown, permissionKnown := false, false
+	// A switch to a model with no level says so: an older one isn't looked for.
+	noEffort := false
 	end := len(buf)
 	done := func() bool {
-		return out.Model != nil && out.Effort != nil && out.Cwd != nil && permissionKnown && contextKnown
+		return out.Model != nil && (out.Effort != nil || noEffort) && out.Cwd != nil && permissionKnown && contextKnown
 	}
 	for end > 0 && !done() {
 		start := bytes.LastIndexByte(buf[:end], '\n') + 1
@@ -76,8 +84,8 @@ func readAgentSettings(buf []byte) *Settings {
 		} else {
 			end = 0
 		}
-		modelOrEffort := out.Model == nil || out.Effort == nil
-		wanted := (modelOrEffort && strings.Contains(line, "<local-command-stdout>")) ||
+		modelOrEffort := out.Model == nil || (out.Effort == nil && !noEffort)
+		wanted := (modelOrEffort && (strings.Contains(line, "<local-command-stdout>") || strings.Contains(line, `"model_switched"`))) ||
 			((modelOrEffort || !contextKnown) && strings.Contains(line, `"type":"assistant"`)) ||
 			(!contextKnown && strings.Contains(line, `"compact_boundary"`)) ||
 			(out.Cwd == nil && strings.Contains(line, `"cwd"`)) ||
@@ -104,14 +112,29 @@ func readAgentSettings(buf []byte) *Settings {
 		if typ == "system" && is(e, "subtype", "compact_boundary") {
 			contextKnown = true
 		}
+		provider, _ := get(e, "provider").(string)
+		if typ == "system" && is(e, "subtype", "model_switched") { // OpenCode's (ocEmit.switched)
+			if m, ok := get(e, "model").(string); out.Model == nil && ok && m != "" {
+				out.Model, out.Provider = ptr(m), ptr(provider)
+			}
+			if ef, _ := get(e, "effort").(string); out.Effort == nil && !noEffort {
+				if noEffort = ef == ""; !noEffort {
+					out.Effort = ptr(jsLower(ef))
+				}
+			}
+			continue
+		}
 		if typ == "assistant" {
 			msg := get(e, "message")
 			m, real := get(msg, "model").(string)
 			real = real && m != "" && !strings.HasPrefix(m, "<")
 			if out.Model == nil && real {
 				out.Model = ptr(m)
+				if provider != "" {
+					out.Provider = ptr(provider)
+				}
 			}
-			if ef, ok := get(e, "effort").(string); out.Effort == nil && ok && ef != "" {
+			if ef, ok := get(e, "effort").(string); out.Effort == nil && !noEffort && ok && ef != "" {
 				out.Effort = ptr(jsLower(ef))
 			}
 			if u := get(msg, "usage"); !contextKnown && real && truthy(u) && isObj(u) {
@@ -148,7 +171,7 @@ func readAgentSettings(buf []byte) *Settings {
 				}
 			}
 		}
-		if out.Effort == nil {
+		if out.Effort == nil && !noEffort {
 			if m := reSetEffort.FindStringSubmatch(text); m != nil {
 				out.Effort = ptr(strings.ToLower(m[1]))
 			}

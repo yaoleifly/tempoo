@@ -106,6 +106,25 @@ func w5ResList(rs []msgResource, ws string) []msgResource {
 	return list
 }
 
+// w5Left is what a reply leaves after it, by the workspace its relative
+// paths were read against.
+type w5Left struct {
+	ws    string
+	cards []msgResource
+	files []hdcChangedFile
+}
+
+func w5LeftOf(d *msgDerived, ws string) *w5Left {
+	if d.left == nil || d.left.ws != ws {
+		cards, changed := w5ResSplit(w5ResList(d.resources, ws))
+		d.left = &w5Left{ws: ws, cards: cards}
+		if len(changed) > 0 {
+			d.left.files = w5ChangedFiles(changed, d.changed.files, ws)
+		}
+	}
+	return d.left
+}
+
 // w5Resources is what a reply leaves after it: what it made as cards, the
 // files it changed as a list (w5_changes.go).
 func (a *App) w5Resources(c *ui.Context, p *theme.Palette, id string, d *msgDerived) {
@@ -113,12 +132,12 @@ func (a *App) w5Resources(c *ui.Context, p *theme.Palette, id string, d *msgDeri
 	if w := a.cvThreadWorkspace(); w != nil {
 		ws = w.Path
 	}
-	cards, changed := w5ResSplit(w5ResList(d.resources, ws))
-	if len(cards) > 0 {
-		a.w5ResCards(c, p, cards, ws)
+	left := w5LeftOf(d, ws)
+	if len(left.cards) > 0 {
+		a.w5ResCards(c, p, left.cards, ws)
 	}
-	if len(changed) > 0 {
-		a.w5ChangedList(c, p, id, w5ChangedFiles(changed, d.changed.files, ws), ws)
+	if len(left.files) > 0 {
+		a.w5ChangedList(c, p, id, left.files, ws)
 	}
 }
 

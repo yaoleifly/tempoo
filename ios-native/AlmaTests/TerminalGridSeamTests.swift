@@ -7,13 +7,20 @@ import XCTest
 @MainActor
 final class TerminalGridSeamTests: XCTestCase {
     func testPaintedRowsLeaveNoSeam() throws {
-        let font = TerminalFont.current.uiFont(size: 17)
         let raw = (0..<4).map { _ in "\u{1B}[48;2;255;0;0m" + String(repeating: " ", count: 20) + "\u{1B}[0m" }.joined(separator: "\n")
-        let lines = TerminalGrid.lines(TerminalCells.aligned(raw, font: font))
-        let view = TerminalGrid(lines: lines, fontSize: 17, columns: 20).background(Color.white)
-        let renderer = ImageRenderer(content: view)
-        renderer.scale = 1
-        let image = try XCTUnwrap(renderer.cgImage)
+        let page = TerminalPage(raw, paneColumns: 20, phoneColumns: nil)
+        let face = TerminalRowFace(font: TerminalFont.current.uiFont(size: 17), scheme: nil, scale: 1)
+        let sheet = TerminalSheet(frame: CGRect(x: 0, y: 0, width: 20 * face.cell, height: 4 * face.height))
+        sheet.show(page, face: face, selectable: true)
+        sheet.layoutIfNeeded()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let picture = UIGraphicsImageRenderer(bounds: sheet.bounds, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(sheet.bounds)
+            sheet.layer.render(in: context.cgContext)
+        }
+        let image = try XCTUnwrap(picture.cgImage)
         let w = image.width, h = image.height
         var px = [UInt8](repeating: 0, count: w * h * 4)
         let ctx = try XCTUnwrap(CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,

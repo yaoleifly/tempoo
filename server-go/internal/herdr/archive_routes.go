@@ -31,6 +31,10 @@ func (s *Service) registerRuntime(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/herdr/sleeping", Group, false, s.sleepingList)
 	r.Handle(http.MethodPost, "/api/herdr/sleep", Group, true, s.paneAction(func(pane string) error { return s.Runtime.Calls.SleepPane(pane) }))
 	r.Handle(http.MethodPost, "/api/herdr/wake", Group, true, s.paneAction(func(pane string) error { return s.Runtime.Calls.WakePane(pane) }))
+	r.Handle(http.MethodGet, "/api/herdr/accounts", Group, false, s.accountsList)
+	r.Handle(http.MethodPost, "/api/herdr/accounts", Group, true, s.accountAdd)
+	r.Handle(http.MethodPut, "/api/herdr/accounts/:id", Group, true, s.accountRename)
+	r.Handle(http.MethodDelete, "/api/herdr/accounts/:id", Group, true, s.accountRemove)
 	s.registerWorkspaceRoutes(r)
 	s.registerOngoingRoutes(r)
 	s.registerSetupRoutes(r) // G148
@@ -136,9 +140,30 @@ func (s *Service) archiveChat(w http.ResponseWriter, r *http.Request, body []byt
 		return nil
 	}
 	tab := routeField(s.Runtime.PaneSession(pane), "tab_id")
+	hasOtherInTab := false
+	if tid := jsonx.ToString(tab); tid != "" {
+		if snap := s.Runtime.Hub.CurrentSnapshot(); snap != nil {
+			if panes, ok := snap.Val("panes").([]any); ok {
+				for _, x := range panes {
+					if o, ok := jsonx.AsObject(x); ok && jsonx.ToString(o.Val("tab_id")) == tid && jsonx.ToString(o.Val("pane_id")) != pane {
+						hasOtherInTab = true
+						break
+					}
+				}
+			}
+		}
+	}
 	chat, err := s.Runtime.ArchivePane(pane)
 	if err != nil {
 		return runtimeFailed(w, r, err)
+	}
+	if tid := jsonx.ToString(tab); tid != "" && !hasOtherInTab {
+		if s.LaterChanged != nil {
+			s.unlater(tid)
+		}
+		if s.DoneChanged != nil {
+			s.undone(tid)
+		}
 	}
 	if s.Crew != nil {
 		if crew := s.Crew(pane); len(crew) > 0 {
@@ -167,13 +192,19 @@ func (s *Service) deleteChat(w http.ResponseWriter, r *http.Request, body []byte
 		return nil
 	}
 	var unpin func(string)
-	if s.PinsChanged != nil || s.GroupsChanged != nil {
+	if s.PinsChanged != nil || s.GroupsChanged != nil || s.LaterChanged != nil || s.DoneChanged != nil {
 		unpin = func(tab string) {
 			if s.PinsChanged != nil {
 				s.unpin(tab)
 			}
 			if s.GroupsChanged != nil {
 				s.ungroupTab(tab)
+			}
+			if s.LaterChanged != nil {
+				s.unlater(tab)
+			}
+			if s.DoneChanged != nil {
+				s.undone(tab)
 			}
 		}
 	}
@@ -226,6 +257,11 @@ func (s *Service) archiveTranscript(w http.ResponseWriter, r *http.Request) (q m
 	}
 	if !chatFormat(found.Format) {
 		httpx.JSON(w, r, http.StatusOK, obj("error", obj("code", "unsupported_agent", "message", "no chat transcript for this archived chat")))
+		return nil, nil, "", true
+	}
+	found, err := rt.Transcripts.Unpacked(found)
+	if err != nil {
+		archiveReadFailed(w, r, err)
 		return nil, nil, "", true
 	}
 	s.chatInit()

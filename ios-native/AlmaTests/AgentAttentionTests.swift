@@ -183,6 +183,42 @@ final class AgentAttentionTests: XCTestCase {
         XCTAssertEqual(AgentSwarmTeam.leadTeams(nil), [])
     }
 
+    /// An Alma chat's soldiers go under a row that names it; it has none of
+    /// its own in the agents list (Discord: jym).
+    func testAnAlmaChatsAgentsStandTogether() {
+        let leads = AgentAlmaLead.all(.array([
+            .object(["ref": "alma:T2", "title": "Second", "children": .array(["herdr:p3", "herdr:p4"])]),
+            .object(["ref": "alma:T1", "title": " First ", "children": .array(["herdr:p1", "alma:T9", "herdr:m2/p3", "herdr:p3"])]),
+            .object(["ref": "alma:T3", "title": "", "children": .array(["herdr:p5", "herdr:p6"])]),
+            .object(["ref": "alma:T4", "title": "Only chats", "children": .array(["alma:T5"])]),
+            .object(["ref": "herdr:pc", "title": "A herdr chat", "children": .array(["herdr:p1"])]),
+        ]))
+        XCTAssertEqual(leads, [
+            AgentAlmaLead(id: "T1", title: "First", panes: ["p1", "p3"]),
+            AgentAlmaLead(id: "T2", title: "Second", panes: ["p3", "p4"]),
+        ])
+        XCTAssertEqual(AgentAlmaLead.all(nil), [])
+
+        let s = HerdrSnapshot(DuoSideSwitchCostTests.bigSnapshot(tabs: 12))
+        let tab = { (pane: String) in s.pane(pane)!.tabID }
+        // p3 is the first lead's; the second is left with one chat, no row.
+        XCTAssertEqual(AgentAlmaLead.over(s, leads, nest: [:]).mapValues(\.id), [tab("p1"): "T1", tab("p3"): "T1"])
+        // A chat already under another's row stays there.
+        XCTAssertEqual(AgentAlmaLead.over(s, leads, nest: [tab("p1"): "x"]).mapValues(\.id), [tab("p3"): "T2", tab("p4"): "T2"])
+
+        let tabs = ["p1", "p2", "p3", "p4"].compactMap { s.tab(tab($0)) }
+        let units = AgentAlmaLead.units(tabs, AgentAlmaLead.over(s, leads, nest: [:]))
+        XCTAssertEqual(units.map { $0.lead?.id }, ["T1", nil, nil])
+        XCTAssertEqual(units.map { $0.tabs.map(\.id) }, [[tab("p1"), tab("p3")], [tab("p2")], [tab("p4")]])
+        XCTAssertEqual(AgentAlmaLead.units(tabs, [:]).count, 4)
+    }
+
+    func testALeadFoldedByHandIsRemembered() {
+        let folds = ["T1": true, "studio/T2": false]
+        XCTAssertEqual(AgentAlmaLead.decodeFolds(AgentAlmaLead.encodeFolds(folds)), folds)
+        XCTAssertEqual(AgentAlmaLead.decodeFolds(""), [:])
+    }
+
     /// X: C2hhh1992761 — a lead that started many agents filled the list
     /// with them after they finished. Finished ones fold into one row; the
     /// open chat, one at work or asking, and agents a person opened stay rows.
@@ -344,5 +380,61 @@ final class AgentAttentionTests: XCTestCase {
         let split = AgentAttention.split(snap, workspaces: snap.workspaces, sort: .herdr, urgent: [], pin: nil, activeLeadPanes: activeLeads)
         XCTAssertEqual(split.working.map(\.id), ["t-lead"])
         XCTAssertEqual(split.settled.map(\.id), ["t-sleep", "t-shell", "t-idle"])
+    }
+
+    /// One walk over the panes says what asking tab by tab says: workers'
+    /// work counts for their lead, a sleeping agent and a shell for nobody
+    /// (postmortem/688).
+    func testOneWalkAgreesWithAskingEachTab() {
+        let states = ["working", "idle", "blocked", "done", "working"]
+        var tabs: [JSONValue] = [], panes: [JSONValue] = []
+        var under: [String: String] = [:], leads = Set<String>()
+        for i in 0..<60 {
+            let tab = "t\(i)"
+            tabs.append(.object(["tab_id": .string(tab), "workspace_id": "w1"]))
+            // Tabs 40… are workers, some of a tab with nothing of its own to do.
+            if i >= 40 { under[tab] = "t\((i * 7) % 40)" }
+            for n in 0..<(i % 3) {
+                let id = "p\(i)-\(n)"
+                var pane: [String: JSONValue] = ["pane_id": .string(id), "workspace_id": "w1", "tab_id": .string(tab), "agent_status": .string(states[(i + n) % 5])]
+                if (i + n) % 4 != 0 { pane["agent"] = "claude" }
+                if (i + n) % 7 == 0 { pane["sleeping"] = .bool(true) }
+                if i % 11 == 1 { leads.insert(id) }
+                panes.append(.object(pane))
+            }
+        }
+        let snap = HerdrSnapshot(.object([
+            "workspaces": .array([.object(["workspace_id": "w1", "label": "alma"])]), "tabs": .array(tabs), "panes": .array(panes),
+        ]))
+        let none: [String: String] = [:], quiet = Set<String>()
+        for (nest, active) in [(none, quiet), (under, quiet), (none, leads), (under, leads)] {
+            let busy = AgentAttention.workingHomes(snap, under: nest, activeLeadPanes: active)
+            let rows = snap.tabs.filter { nest[$0.id] == nil }
+            for tab in rows {
+                XCTAssertEqual(busy.contains(tab.id), AgentAttention.isWorking(tab, snap, under: nest, activeLeadPanes: active), tab.id)
+            }
+            let split = AgentAttention.split(snap, workspaces: snap.workspaces, sort: .herdr, urgent: [], pin: nil, under: nest, activeLeadPanes: active)
+            XCTAssertEqual(split.working.map(\.id), rows.filter { busy.contains($0.id) }.map(\.id))
+            XCTAssertEqual(split.working.count + split.settled.count, rows.count)
+            XCTAssertFalse(split.working.isEmpty)
+        }
+    }
+
+    func testWorkersStandInTheTabsOrder() {
+        let snap = Self.snapshot(["a", "b", "c", "d", "e"].map { ($0, "w1", "claude", "idle") })
+        let under = ["e": "b", "a": "b", "d": "c"]
+        XCTAssertEqual(AgentAttention.workers(snap, under: under), ["b": ["a", "e"], "c": ["d"]])
+        XCTAssertEqual(AgentAttention.workers(snap, under: [:]), [:])
+        XCTAssertEqual(AgentAttention.furtherAgents(snap.tab("b")!, snap, under: under).map(\.id), ["pa", "pe"])
+        XCTAssertEqual(AgentAttention.furtherAgents(snap.tab("e")!, snap, under: under).map(\.id), [])
+    }
+
+    func testAKeptValueIsMadeAgainOnlyForAnotherKey() {
+        let kept = KeptValue<[Int], Int>()
+        XCTAssertEqual(kept([1, 2]) { 3 }, 3)
+        XCTAssertEqual(kept([1, 2]) { XCTFail("made twice"); return 0 }, 3)
+        XCTAssertEqual(kept([2, 2]) { 4 }, 4)
+        XCTAssertEqual(kept([1, 2]) { 5 }, 5, "only the last one is kept")
+        XCTAssertEqual(kept.made, 3)
     }
 }

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"math"
+	"sync/atomic"
 
 	"github.com/egoist/mygo/internal/scene"
 	"github.com/egoist/mygo/internal/text"
@@ -72,7 +73,116 @@ type Glyph struct {
 	id    uint32
 	thick bool
 	flat  bool
+
+	// of is the text the glyph was shaped with, and at which of its glyphs
+	// it is, to find it again once the system let go of its font. alma patch
+	at int32
+	of *shapedText
 }
+
+// shapedText is a text Shape made glyphs of. The system lets go of its
+// fonts now and then (text.System.EndFrame), and numbers those it makes
+// afterwards from the start: a glyph kept from before would draw with
+// another font and another character, or with a font that is gone, which
+// crashed. Its text is shaped again instead. alma patch
+type shapedText struct {
+	text string
+	font Font
+	n    int    // its glyphs
+	gen  uint64 // the text system's as the text was shaped
+	// again holds the glyphs shaped since, when the system moved on.
+	again atomic.Pointer[shapedGlyphs]
+}
+
+// shapedGlyphs are the fonts and numbers of a text's glyphs in one
+// generation of the text system. alma patch
+type shapedGlyphs struct {
+	gen    uint64
+	glyphs []glyphRef
+}
+
+type glyphRef struct {
+	font    *text.Font
+	id      uint32
+	cluster int
+}
+
+// shape shapes the text, and returns the generation its glyphs are of.
+// alma patch
+func (t *shapedText) shape() (*text.Layout, uint64) {
+	sys := text.Shared()
+	for {
+		gen := sys.Generation()
+		l := sys.Shape(text.Params{Text: t.text, Style: t.font.style(), NoWrap: true, KeepSpaces: true})
+		if sys.Generation() == gen {
+			return l, gen
+		}
+	}
+}
+
+// follow shapes the text again unless its glyphs are of generation gen.
+// alma patch
+func (t *shapedText) follow(gen uint64) {
+	if t.gen == gen {
+		return
+	}
+	if now := t.again.Load(); now != nil && now.gen == gen {
+		return
+	}
+	l, at := t.shape()
+	now := &shapedGlyphs{gen: at}
+	for _, line := range l.Lines {
+		for _, g := range line.Glyphs {
+			now.glyphs = append(now.glyphs, glyphRef{g.Font, g.ID, g.Cluster})
+		}
+	}
+	t.again.Store(now)
+}
+
+// in returns the font and number g has in generation gen of the text
+// system, which its text follows: no font when the text has none for its
+// cluster now, as when another font joins it with the one before.
+// alma patch
+func (g *Glyph) in(gen uint64) (*text.Font, uint32) {
+	t := g.of
+	if t == nil || t.gen == gen {
+		return g.font, g.id
+	}
+	now := t.again.Load()
+	if now == nil || now.gen != gen {
+		return nil, 0
+	}
+	if len(now.glyphs) == t.n {
+		r := now.glyphs[g.at]
+		return r.font, r.id
+	}
+	for _, r := range now.glyphs {
+		if r.cluster == g.Cluster {
+			return r.font, r.id
+		}
+	}
+	return nil, 0
+}
+
+// followGlyphs has the texts of glyphs follow the text system, and returns
+// its generation. alma patch
+func followGlyphs(sys *text.System, glyphs []Glyph) uint64 {
+	gen := sys.Generation()
+	var last *shapedText
+	for i := range glyphs {
+		if t := glyphs[i].of; t != nil && t != last {
+			t.follow(gen)
+			last = t
+		}
+	}
+	return gen
+}
+
+// TextGeneration returns a number that changes when the system lets go of
+// its fonts or takes others, as those a page fetches: text laid out from
+// Shape's advances before may have others now. Glyphs kept draw as they
+// should either way. alma patch
+func TextGeneration() uint64 { return text.Shared().Generation() }
 
 // Shape shapes s in font f, on one line, for Painter.Glyphs: the
 // system's text engine finds the font, falls back to others for what it
@@ -80,11 +190,20 @@ type Glyph struct {
 // which ui caches by content, it caches nothing: keep the glyphs of text
 // drawn in several frames.
 func Shape(s string, f Font) []Glyph {
-	l := text.Shared().Shape(text.Params{Text: s, Style: f.style(), NoWrap: true, KeepSpaces: true})
-	var out []Glyph
+	of := &shapedText{text: s, font: f}
+	l, gen := of.shape()
+	n := 0
+	for _, line := range l.Lines {
+		n += len(line.Glyphs)
+	}
+	if n == 0 {
+		return nil
+	}
+	of.n, of.gen = n, gen
+	out := make([]Glyph, 0, n)
 	for _, line := range l.Lines {
 		for _, g := range line.Glyphs {
-			out = append(out, Glyph{Cluster: g.Cluster, Runes: g.Runes, X: line.X + g.X, Advance: g.Advance, font: g.Font, id: g.ID, thick: f.Thicken, flat: f.Antialiased})
+			out = append(out, Glyph{Cluster: g.Cluster, Runes: g.Runes, X: line.X + g.X, Advance: g.Advance, font: g.Font, id: g.ID, thick: f.Thicken, flat: f.Antialiased, at: int32(len(out)), of: of})
 		}
 	}
 	return out
@@ -101,46 +220,89 @@ func (p *Painter) Glyphs(glyphs []Glyph, x, y float32, c Color) {
 	baseline := sys.Baseline(y * s)
 	start := int32(len(p.s.Glyphs))
 	left, right := p.clip.X*s, (p.clip.X+p.clip.W)*s
-	var run *glyphRun
 	if sys.JoinsGlyphs() {
-		run = &glyphRun{}
-	}
-	for _, g := range glyphs {
-		if g.font == nil {
-			continue
+		p.joinedGlyphs(glyphs, x, baseline, c, shade)
+	} else {
+		// alma patch: the line's glyphs read at once.
+		var wide uint16
+		wideSet := false
+		gen := followGlyphs(sys, glyphs)
+		r := sys.ReadGlyphs(s, p.opaque)
+		for r.Generation() != gen {
+			// A font a page fetched came in between.
+			r.Close()
+			gen = followGlyphs(sys, glyphs)
+			r = sys.ReadGlyphs(s, p.opaque)
 		}
-		pen := (x + g.X) * s
-		if !p.transform.Set && (pen > right || pen+(g.Advance+g.font.Size)*s < left) {
-			continue
+		for i := range glyphs {
+			g := &glyphs[i]
+			font, id := g.in(gen)
+			if font == nil {
+				continue
+			}
+			pen := (x + g.X) * s
+			if !p.transform.Set && (pen > right || pen+(g.Advance+font.Size)*s < left) {
+				continue
+			}
+			gi := r.Glyph(font, id, pen, g.shadeIn(shade))
+			if !gi.OK {
+				continue
+			}
+			if !wideSet {
+				wide, wideSet = p.glyphWide(c), true
+			}
+			p.s.Glyphs = append(p.s.Glyphs, scene.Glyph{
+				X: float32(math.Floor(float64(pen))) + gi.Left, Y: baseline + gi.Top, W: float32(gi.W), H: float32(gi.H),
+				U: gi.X, V: gi.Y, UW: gi.W, VH: gi.H,
+				Color: color, Wide: wide, Colored: gi.Colored, Subpixel: gi.Subpixel, Thin: gi.Thin,
+			})
 		}
-		ix := float32(math.Floor(float64(pen)))
-		shade := shade
-		if g.thick {
-			shade = text.Thick
-		} else if g.flat {
-			shade = text.Flat
-		}
-		gi := sys.Glyph(g.font, g.id, s, pen, shade, p.opaque)
-		if !gi.OK {
-			continue
-		}
-		sg := scene.Glyph{
-			X: ix + gi.Left, Y: baseline + gi.Top, W: float32(gi.W), H: float32(gi.H),
-			U: gi.X, V: gi.Y, UW: gi.W, VH: gi.H,
-			Color: color, Wide: p.glyphWide(c), Colored: gi.Colored, Subpixel: gi.Subpixel, Thin: gi.Thin,
-		}
-		if run != nil {
-			run.add(p, text.Glyph{Font: g.font, ID: g.id}, gi, pen, sg, shade, baseline)
-			continue
-		}
-		p.s.Glyphs = append(p.s.Glyphs, sg)
-	}
-	if run != nil {
-		run.flush(p, baseline)
+		r.Close()
 	}
 	if end := int32(len(p.s.Glyphs)); end > start {
 		p.add(scene.Op{Kind: scene.OpGlyphs, Start: start, End: end})
 	}
+}
+
+// shadeIn is the shade a glyph takes in text of one. alma patch
+func (g *Glyph) shadeIn(shade text.Shade) text.Shade {
+	if g.thick {
+		return text.Thick
+	} else if g.flat {
+		return text.Flat
+	}
+	return shade
+}
+
+// joinedGlyphs adds the glyphs to the scene as Glyphs does, for systems
+// that join those sharing pixels.
+func (p *Painter) joinedGlyphs(glyphs []Glyph, x, baseline float32, c Color, shade text.Shade) {
+	sys, s, color := p.rt.text, p.scale, c.scene()
+	left, right := p.clip.X*s, (p.clip.X+p.clip.W)*s
+	run := &glyphRun{}
+	gen := followGlyphs(sys, glyphs)
+	for _, g := range glyphs {
+		font, id := g.in(gen)
+		if font == nil {
+			continue
+		}
+		pen := (x + g.X) * s
+		if !p.transform.Set && (pen > right || pen+(g.Advance+font.Size)*s < left) {
+			continue
+		}
+		ix := float32(math.Floor(float64(pen)))
+		shade := g.shadeIn(shade)
+		gi := sys.Glyph(font, id, s, pen, shade, p.opaque)
+		if !gi.OK {
+			continue
+		}
+		run.add(p, text.Glyph{Font: font, ID: id}, gi, pen, scene.Glyph{
+			X: ix + gi.Left, Y: baseline + gi.Top, W: float32(gi.W), H: float32(gi.H),
+			U: gi.X, V: gi.Y, UW: gi.W, VH: gi.H,
+			Color: color, Wide: p.glyphWide(c), Colored: gi.Colored, Subpixel: gi.Subpixel, Thin: gi.Thin,
+		}, shade, baseline)
+	}
+	run.flush(p, baseline)
 }
 
 // TextLine paints the glyphs of the first line of l, a layout of this

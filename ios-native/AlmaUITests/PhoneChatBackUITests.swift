@@ -31,7 +31,8 @@ final class PhoneChatBackUITests: XCTestCase {
     private let rowTitle = "Why is Friday's TestFlight build missing"
 
     private func openChat(_ app: XCUIApplication) {
-        let row = app.staticTexts[rowTitle]
+        // The row reads as one element: its title, then what else it says.
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", rowTitle)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 30), "no chat row")
         row.tap()
     }
@@ -111,6 +112,39 @@ final class PhoneChatBackUITests: XCTestCase {
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
             .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
         XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "the swipe left it there")
+    }
+
+    /// Alma's conversation: a swipe to the right brings the list in, from
+    /// anywhere on it; one up or down doesn't (Discord: Kayphoon).
+    func testSwipeRightOverTheConversationOpensTheList() {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_THREADS_PERSONAL": "1"]
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let compose = app.buttons.matching(identifier: "threadsNewChat").firstMatch
+        let field = app.descendants(matching: .any).matching(identifier: "composerField").firstMatch
+        XCTAssertTrue(app.buttons["Chats and search"].firstMatch.waitForExistence(timeout: 30), "no conversation")
+        sleep(2)
+        shot("home")
+        let window = app.windows.firstMatch
+        func drag(_ from: CGVector, _ to: CGVector, _ speed: XCUIGestureVelocity = .default, hold: TimeInterval = 0) {
+            window.coordinate(withNormalizedOffset: from)
+                .press(forDuration: 0.02, thenDragTo: window.coordinate(withNormalizedOffset: to), withVelocity: speed, thenHoldForDuration: hold)
+        }
+        drag(CGVector(dx: 0.5, dy: 0.6), CGVector(dx: 0.55, dy: 0.3))
+        sleep(1)
+        XCTAssertFalse(compose.exists && compose.isHittable, "scrolling opened the list")
+        drag(CGVector(dx: 0.3, dy: 0.4), CGVector(dx: 0.45, dy: 0.4), .slow, hold: 0.5)
+        sleep(1)
+        shot("let go too soon")
+        XCTAssertFalse(compose.exists && compose.isHittable, "a short pull opened the list")
+        drag(CGVector(dx: 0.35, dy: 0.4), CGVector(dx: 0.9, dy: 0.42))
+        XCTAssertTrue(compose.waitForExistence(timeout: 5), "the swipe didn't open the list")
+        sleep(1)
+        shot("list")
+        XCTAssertTrue(compose.isHittable)
+        openChat(app)
+        XCTAssertTrue(field.waitForExistence(timeout: 15), "no chat over it")
     }
 
     /// Words typed, the keyboard put away by a tap on the conversation,

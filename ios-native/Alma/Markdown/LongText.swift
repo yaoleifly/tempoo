@@ -235,6 +235,7 @@ struct LongReplyRow: View, Equatable {
     let message: ChatMessage
     let last: Bool
     let personal: Bool
+    @Environment(\.sideChatDoor) private var sideChatDoor
     @State private var selecting = false
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
@@ -264,7 +265,7 @@ struct LongReplyRow: View, Equatable {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.Spacing.gutter)
-        .sheet(isPresented: $selecting) { SelectTextSheet(text: text, onQuote: nil) }
+        .sheet(isPresented: $selecting) { SelectTextSheet(text: text, onQuote: nil, onAskSide: message.isOptimistic ? nil : sideChatDoor?.asks(about: message, shown: text)) }
     }
 }
 

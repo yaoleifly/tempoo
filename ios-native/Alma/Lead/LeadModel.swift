@@ -291,7 +291,7 @@ enum Lead {
         }
     }
 
-    static func stateLabel(_ s: LeadState) -> String {
+    nonisolated static func stateLabel(_ s: LeadState) -> String {
         switch s {
         case .starting: String(localized: "lead.state.starting", defaultValue: "Starting")
         case .working: String(localized: "lead.state.working", defaultValue: "Working")

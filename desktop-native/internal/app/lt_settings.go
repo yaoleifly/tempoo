@@ -25,8 +25,8 @@ func ltSources() []selOpt {
 }
 
 // chatLiveTranslate is Chat → Live translation: Original (off),
-// Translation or Bilingual, for agents' replies in Alma and herdr, and the
-// languages, from → into, side by side.
+// Translation or Bilingual, for agents' replies in Alma and herdr, which of
+// the two stands out in Bilingual, and the languages, from → into, side by side.
 func (a *App) chatLiveTranslate(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	T := i18n.T
@@ -45,6 +45,21 @@ func (a *App) chatLiveTranslate(c *ui.Context, p *theme.Palette) {
 					s.set(path, v)
 				}
 			}}))
+		if s.str(path) == ltBilingual {
+			const path = "liveTranslation.emphasis"
+			sRowOf(c.Key("lt-emphasis"), p, sRowSpec{
+				title: T("liveTranslate.emphasis", "Emphasize"),
+				reset: s.resetFor(path),
+				control: func() {
+					cur := s.str(path)
+					if cur != ltTranslation {
+						cur = ltOriginal
+					}
+					if v, ok := sSegmented(c, p, path, cur, []selOpt{{ltOriginal, ltModeLabel(ltOriginal)}, {ltTranslation, ltModeLabel(ltTranslation)}}); ok {
+						s.set(path, v)
+					}
+				}})
+		}
 		src, dst := s.str("liveTranslation.source"), s.str("liveTranslation.target")
 		if src == "" {
 			src = ltAuto
@@ -147,6 +162,7 @@ func (a *App) chatLiveTranslateAdvanced(c *ui.Context, p *theme.Palette) {
 	a2Mark(c, p, "settings-chat-live-model", sRowOf(c.Key("lt-model"), p, sRowSpec{
 		title: T("liveTranslate.model", "Live translation model"),
 		desc:  ltModelLine(a.ltModelInfo()),
+		reset: a.modelReset(st.path),
 		below: func() { a.modelSelector(c, p, st, false) },
 	}))
 }

@@ -159,6 +159,14 @@ func (a *App) ltMode() string {
 	return ltOriginal
 }
 
+// ltTranslationFirst: in bilingual mode the translation is the text to read
+// and the original is the faded one, instead of the other way round (X:
+// @Tinwung11).
+func (a *App) ltTranslationFirst() bool {
+	v, _ := a.settingAt("liveTranslation.emphasis").(string)
+	return v == ltTranslation
+}
+
 // ltLangs are the stored source ("auto" by default) and target; a target
 // never set follows the text selection's "Translate into" (Discord: humorce).
 func (a *App) ltLangs() (source, target string) {
@@ -362,13 +370,16 @@ func (a *App) ltBlock(c *ui.Context, p *theme.Palette, o *markdown.Options, d *p
 		return
 	}
 	st.want(a, pieces)
-	got := 0
+	got, skipped := 0, 0
 	// since: the earliest ask of a block still being translated; arrived:
 	// the newest translation that came while on screen (lt_motion.go).
 	var since, arrived time.Time
 	now := c.Now()
 	for _, pc := range pieces {
 		t := pc.Text
+		if st.skip[t] {
+			skipped++
+		}
 		if _, ok := st.got[t]; ok {
 			got++
 			if at, ok := st.arrived[t]; ok {
@@ -398,10 +409,14 @@ func (a *App) ltBlock(c *ui.Context, p *theme.Palette, o *markdown.Options, d *p
 	}
 	// The original, in a box of its own whatever comes, so its dim eases
 	// out on the same element it eased in on.
+	swap := st.mode == ltBilingual && a.ltTranslationFirst()
+	// Not in a list with items in the target language already: they have no
+	// translation, the original is where they are read.
+	faded := swap && got > 0 && skipped == 0
 	original := func() {
 		box := ui.Column(c.Key("lt-src")).AlignSelf(ui.Stretch)
 		box.Children(build)
-		ltShimmering(c, box, since)
+		ltShimmering(c, box, since, faded)
 	}
 	if got == 0 {
 		original()
@@ -424,7 +439,7 @@ func (a *App) ltBlock(c *ui.Context, p *theme.Palette, o *markdown.Options, d *p
 		if since.IsZero() {
 			ltFade(c, tr, arrived)
 		} else {
-			ltShimmering(c, tr, since) // a list with items still to come
+			ltShimmering(c, tr, since, false) // a list with items still to come
 		}
 		return
 	}
@@ -449,6 +464,14 @@ func (a *App) ltBlock(c *ui.Context, p *theme.Palette, o *markdown.Options, d *p
 	}
 	bi := ui.Row(c.Key("lt-bi")).AlignSelf(ui.Stretch).Margin(4, 0, 0, 0).Gap(9)
 	ltFade(c, bi, arrived)
+	if swap {
+		bi.Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+				markdown.View(c.Key("lt-bi-md"), sb.String(), &lo.plain)
+			})
+		})
+		return
+	}
 	bi.Children(func() {
 		ui.Column(c).Width(2).Shrink(0).AlignSelf(ui.Stretch).Radius(1).Background(p.MutedForeground.Alpha(.28))
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {

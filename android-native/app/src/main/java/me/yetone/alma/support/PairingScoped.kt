@@ -27,6 +27,7 @@ object PairingScoped {
     const val MODEL = "composer.model"
     const val EFFORT = "composer.effort"
     const val FAST = "composer.fast"
+    const val ULTRAFAST = "composer.ultrafast"
     const val AGENT_WORKSPACE = "agents.workspace"
     const val AGENT_DRAFTS = "agent.composer.drafts"
     const val NAV_STATE = "nav.lastState"

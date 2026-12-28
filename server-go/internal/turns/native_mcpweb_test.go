@@ -172,6 +172,12 @@ func TestG267Parse(t *testing.T) {
 			`q1||{"items":[{"title":"x"}]}|`},
 		// bad JSON text is just text
 		{`{"content":[{"type":"text","text":"[oops"}]}`, `q1||[oops|`},
+		// a text that lists its pages: "1. Title — URL" and the page's text
+		{`{"content":[{"type":"text","text":"1. A — https://a.example.invalid\nabout a\n\n2. B — https://b.example.invalid"}]}`,
+			`A|https://a.example.invalid|about a|;B|https://b.example.invalid||`},
+		// an answer and its sources: the words last, without an address
+		{`{"content":[{"type":"text","text":"It rains.\n\nSources:\n- A — https://a.example.invalid"}]}`,
+			`A|https://a.example.invalid||;q1||It rains.|`},
 		// nothing at all
 		{`{"content":[]}`, ``},
 		{`{}`, ``},
@@ -254,6 +260,20 @@ func TestG267Search(t *testing.T) {
 		t.Fatalf("calls = %v", h.calls)
 	}
 
+	// An answer with a list of sources: the pages, at most 3 of them and
+	// none of a blocked site, and the answer last; the answer goes too when
+	// no page is left.
+	h = &fakeMCP{view: g267View(t, `{"name":"search"}`), result: `{"content":[{"type":"text","text":"It rains.\n\nSources:\n` +
+		`- A — https://a.example.invalid\n- X — https://blocked.example.invalid/x\n- B — https://b.example.invalid\n- C — https://c.example.invalid"}]}`}
+	if got, _, err := g267Search(t, h, "q5"); err != nil || got != `{"title":"A","url":"https://a.example.invalid"}`+"\n"+
+		`{"title":"B","url":"https://b.example.invalid"}`+"\n"+`{"title":"q5","url":"","snippet":"It rains.","summary":"It rains."}` {
+		t.Fatalf("sources: %s %v", got, err)
+	}
+	h = &fakeMCP{view: g267View(t, `{"name":"search"}`), result: `{"content":[{"type":"text","text":"It rains.\n\nSources:\n- X — https://blocked.example.invalid/x"}]}`}
+	if got, _, err := g267Search(t, h, "q6"); err != nil || got != `` {
+		t.Fatalf("blocked sources: %s %v", got, err)
+	}
+
 	// No search tool, an error result and a failed call search as before.
 	for _, h := range []*fakeMCP{
 		{view: g267View(t, `{"name":"web_fetch"}`)},
@@ -274,6 +294,23 @@ func TestG267Search(t *testing.T) {
 	defer cancel()
 	if _, err := ws.perform(ctx, "q4", nil, nil, 3, false); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("cancelled = %v", err)
+	}
+}
+
+func TestG267FetchURLs(t *testing.T) {
+	view := g267View(t, `{"name":"web_fetch_exa","inputSchema":{"properties":{"urls":{"type":"array","items":{"type":"string"}}},"required":["urls"]}}`)
+	h := &fakeMCP{view: view, result: `{"content":[{"type":"text","text":"# Page"}]}`}
+	tr := g267Turn(t, g267MCPSettings, h)
+	ctx := context.Background()
+	m, err := tr.newMCPWeb(ctx)
+	if err != nil || m == nil {
+		t.Fatalf("newMCPWeb = %v %v", m, err)
+	}
+	if text, ok, err := m.fetch(ctx, "https://a.example.invalid/p"); err != nil || !ok || text != "# Page" {
+		t.Fatalf("fetch = %q %v %v", text, ok, err)
+	}
+	if len(h.calls) != 1 || h.calls[0] != `magpie/web_fetch_exa {"urls":["https://a.example.invalid/p"]}` {
+		t.Fatalf("calls = %v", h.calls)
 	}
 }
 

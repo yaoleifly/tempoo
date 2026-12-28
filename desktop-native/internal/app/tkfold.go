@@ -1,9 +1,9 @@
 package app
 
 // Subagent (Task) cards and folding (Discord: kokoro):
-//   - Settings → Tool Card Default Expand reaches them too: Never keeps a
+//   - Settings → Chat → Tool calls reaches them too: Folded keeps a
 //     card folded to its header, which still names the task and shows its
-//     state and time; Auto and Always keep it open while it runs or has
+//     state and time; Auto and Expanded keep it open while it runs or has
 //     something to read, as before;
 //   - the turn's Collapse all / Expand all folds or opens them with the
 //     rest of the turn, and a turn folded with Collapse all keeps the cards

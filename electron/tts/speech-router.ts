@@ -40,6 +40,7 @@ export interface RoutedSynth extends SynthResult {
 }
 
 class LoadWaitExceeded extends Error {}
+class LoadFailedError extends Error {}
 
 export class SpeechRouter {
     private failedUntil = new Map<MlxEngineId, number>();
@@ -76,11 +77,13 @@ export class SpeechRouter {
                 if (result.samples.length > 0) return { ...result, engine: id };
                 throw new Error('engine produced no audio');
             } catch (err) {
-                const reason = err instanceof Error ? err.message : String(err);
-                if (!(err instanceof LoadWaitExceeded)) {
-                    this.failedUntil.set(id, this.now() + (this.deps.cooldownMs ?? 120_000));
+                if (!(err instanceof LoadFailedError)) {
+                    const reason = err instanceof Error ? err.message : String(err);
+                    if (!(err instanceof LoadWaitExceeded)) {
+                        this.failedUntil.set(id, this.now() + (this.deps.cooldownMs ?? 120_000));
+                    }
+                    this.deps.onFallback?.(id, reason);
                 }
-                this.deps.onFallback?.(id, reason);
             }
         }
         return { ...(await this.deps.sherpa(text)), engine: 'sherpa' };
@@ -115,7 +118,12 @@ export class SpeechRouter {
             const waitMs = this.deps.loadWaitMs ?? 15_000;
             let timer: NodeJS.Timeout | undefined;
             const waited = await Promise.race([
-                loaded.then(() => true),
+                loaded.then(
+                    () => true,
+                    () => {
+                        throw new LoadFailedError();
+                    }
+                ),
                 new Promise<false>(resolve => {
                     timer = setTimeout(() => resolve(false), waitMs);
                 }),

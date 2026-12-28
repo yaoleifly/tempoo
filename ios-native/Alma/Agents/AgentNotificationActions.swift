@@ -49,7 +49,8 @@ extension AgentsModel {
     func answer(paneID: String, allow: Bool, screen: String) async throws -> Bool {
         guard let seen = PendingPrompt.parse(screen) else { return false }
         let res = try await rpc("pane.read", ["pane_id": .string(paneID), "source": "visible", "format": "text"])
-        guard let now = PendingPrompt.parse(res["read"]?["text"]?.string ?? ""),
+        let text = res["read"]?["text"]?.string ?? ""
+        guard let now = PendingPrompt.parse(text), PendingPrompt.sameAsk(seen, on: screen, now, on: text),
               let keys = Self.notificationKeys(allow: allow, seen: seen, now: now) else { return false }
         try await rpc("pane.send_keys", ["pane_id": .string(paneID), "keys": .array(keys.map { .string($0) })])
         return true
@@ -98,7 +99,7 @@ extension AppModel {
                 return
             } catch {
                 if attempt == 0 { try? await Task.sleep(for: .seconds(1)); continue }
-                return Self.couldNotAnswer(info, (error as? AgentError)?.message ?? error.localizedDescription)
+                return Self.couldNotAnswer(info, error.localizedDescription)
             }
         }
     }

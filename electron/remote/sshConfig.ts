@@ -124,3 +124,10 @@ export function splitSshTarget(target: string): { target: string; port?: number 
     if (!(port > 0 && port < 65536)) return { target: t };
     return { target: m[1] + (m[2] ?? m[3]), port };
 }
+
+export const BAD_SSH_TARGET = 'sshTarget must be an ~/.ssh/config alias or user@host';
+
+/** A target ssh would read as one of its own options, not as a computer. */
+export function isSshFlag(target: string): boolean {
+    return splitSshTarget(target).target.trim().startsWith('-');
+}

@@ -118,6 +118,7 @@ type Request struct {
 	// Go leaves it and the keys to Node (tools picked by hand whose
 	// gateChosenTools inputs Go could not read).
 	ActiveTools    []string
+	LaterTools     []string // the keys answer's laterTools, named in the turn context
 	ActiveToolsWhy string
 	// Chosen is gateChosenTools' inputs for tools picked by hand (nil:
 	// not picked); Artifacts is the thread row's enableArtifacts (nil: no

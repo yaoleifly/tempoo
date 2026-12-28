@@ -1,7 +1,6 @@
 /**
  * Builds the `<referenced_objects>` block for a generation. It goes into the
- * turn's context, in front of the user message (turnContext.ts); an ACP
- * agent's goes into its system prompt.
+ * turn's context, in front of the user message (turnContext.ts).
  *
  * Principle: references are pointers. Each mentioned object gets ONE compact
  * card (kind, title, ≤600-char summary, concrete next steps). The model

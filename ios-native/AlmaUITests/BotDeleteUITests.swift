@@ -15,7 +15,7 @@ final class BotDeleteUITests: XCTestCase {
 
     func testSwipeAndMenuDeleteAskFirst() {
         let app = XCUIApplication()
-        app.launchEnvironment = ["ALMA_DEV_SCREEN": "bots"]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "bots", "ALMA_DEV_NO_SAFE_MODE": "1"]
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 

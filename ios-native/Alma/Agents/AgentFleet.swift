@@ -140,14 +140,25 @@ struct AgentFleet {
 
     let members: [Member]
 
+    /// What each computer showed, by its id, for a list that must not move
+    /// just now (ListHold); nil: as it is.
+    var held: [String: HerdrSnapshot]?
+
     init(_ members: [Member]) { self.members = members }
+
+    private func shown(_ m: Member) -> HerdrSnapshot { held?[m.id] ?? m.model.snapshot }
+
+    /// Each computer's agents as they are now, to be `held` later.
+    var snapshots: [String: HerdrSnapshot] {
+        Dictionary(members.map { ($0.id, $0.model.snapshot) }, uniquingKeysWith: { a, _ in a })
+    }
 
     /// Every listed computer's workspaces, tabs and panes, in the members'
     /// order. Merged on each read: a page reads it once per update.
     /// Single local computer fast path avoids allocating arrays or checking mirrors.
     var snapshot: HerdrSnapshot {
-        if members.count == 1, members[0].scope == nil { return members[0].model.snapshot }
-        return .merged(members.map { ($0.scope, $0.model.snapshot) }).without(mirrored)
+        if members.count == 1, members[0].scope == nil { return shown(members[0]) }
+        return .merged(members.map { ($0.scope, shown($0)) }).without(mirrored)
     }
 
     /// Panes another listed computer serves as its own, by the ids the list
@@ -162,14 +173,14 @@ struct AgentFleet {
         guard many else { return [] }
         var own: [String: String] = [:]
         for m in members where m.model.connected && m.model.live && m.model.herdrOnline {
-            for p in m.model.snapshot.panes {
+            for p in shown(m).panes {
                 if let k = p.meshKey, k.own { own[k.key] = m.id }
             }
         }
         guard !own.isEmpty else { return [] }
         var out = Set<String>()
         for m in members {
-            for p in m.model.snapshot.panes {
+            for p in shown(m).panes {
                 guard let k = p.meshKey, !k.own, let owner = own[k.key], owner != m.id else { continue }
                 out.insert(HerdrScope.scoped(p.id, m.scope))
             }
@@ -224,7 +235,7 @@ struct AgentFleet {
     var needsYou: [HerdrPane] {
         // Stable: each computer's own order within an urgency.
         let hidden = mirrored
-        let all = members.flatMap { m in m.model.needsYou.map { $0.scoped(m.scope) } }.filter { !hidden.contains($0.id) }
+        let all = members.flatMap { m in m.model.needsYou(in: shown(m)).map { $0.scoped(m.scope) } }.filter { !hidden.contains($0.id) }
         return all.enumerated().sorted { ($0.element.urgency, $0.offset) < ($1.element.urgency, $1.offset) }.map(\.element)
     }
 
@@ -259,6 +270,37 @@ struct AgentFleet {
     /// Whether the computer of this workspace keeps its workspace pins.
     func keepsWorkspacePins(_ wsID: String) -> Bool { member(for: wsID)?.model.pinnedWorkspaces != nil }
 
+    /// nil when no computer listed keeps synced Later (older Alma everywhere).
+    var later: [String: Date]? {
+        let keeping = members.filter { $0.model.later != nil }
+        guard !keeping.isEmpty else { return nil }
+        var out: [String: Date] = [:]
+        for m in keeping {
+            for (tabID, date) in m.model.later ?? [:] {
+                out[HerdrScope.scoped(tabID, m.scope)] = date
+            }
+        }
+        return out
+    }
+
+    /// Whether the computer of this tab keeps synced Later.
+    func keepsLater(_ tabID: String) -> Bool { member(for: tabID)?.model.later != nil }
+
+    /// The chats marked Done, and when; nil when no computer listed keeps
+    /// them (older Alma everywhere).
+    var doneTabs: [String: Date]? {
+        let keeping = members.filter { $0.model.doneTabs != nil }
+        guard !keeping.isEmpty else { return nil }
+        var out: [String: Date] = [:]
+        for m in keeping {
+            for (tabID, date) in m.model.doneTabs ?? [:] { out[HerdrScope.scoped(tabID, m.scope)] = date }
+        }
+        return out
+    }
+
+    /// Whether the computer of this tab keeps the chats marked Done.
+    func keepsDone(_ tabID: String) -> Bool { member(for: tabID)?.model.doneTabs != nil }
+
     /// With the computer on screen alone, worked out from the snapshot the
     /// list shows (PM-382); several computers' come from their own.
     func swarmUnder(in snapshot: HerdrSnapshot) -> [String: String] {
@@ -272,6 +314,16 @@ struct AgentFleet {
             for (k, v) in m.model.swarmUnder { out[HerdrScope.scoped(k, m.scope)] = HerdrScope.scoped(v, m.scope) }
         }
         return out
+    }
+
+    /// The Alma chats with agents in this list. Only the computer this app
+    /// has open can show one (its chats have no scope).
+    var almaLeads: [AgentAlmaLead] {
+        members.flatMap { m in
+            m.scope == nil ? m.model.almaLeads : m.model.almaLeads.map {
+                AgentAlmaLead(id: HerdrScope.scoped($0.id, m.scope), title: $0.title, panes: $0.panes.map { HerdrScope.scoped($0, m.scope) }, here: false)
+            }
+        }
     }
 
     var startable: [AgentKind] {
@@ -402,6 +454,14 @@ struct AgentFleet {
         try await member(for: ws.id)?.model.setWorkspacePinned(ws.local, on)
     }
 
+    func setLater(_ tabID: String, until: Date?) async throws {
+        try await member(for: tabID)?.model.setLater(HerdrScope.local(tabID), until: until)
+    }
+
+    func setDone(_ tabID: String, _ done: Bool, at: Date? = nil) async throws {
+        try await member(for: tabID)?.model.setDone(HerdrScope.local(tabID), done, at: at)
+    }
+
     /// Whether the computer of this id is answering with its own snapshot:
     /// what the phone keeps about its tabs can be tidied.
     func isLive(_ id: String) -> Bool {
@@ -456,10 +516,17 @@ struct AgentFleet {
 
     /// Starts an agent in a new tab of the workspace (optionally in a worktree),
     /// waits for it to launch, and delivers its first prompt.
-    func newAgentTabAndPrompt(in ws: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String] = [], permissionMode: String? = nil, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> (paneID: String, promptError: String?)? {
+    func newAgentTabAndPrompt(in ws: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String] = [], permissionMode: String? = nil, account: String? = nil, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> (paneID: String, promptError: String?)? {
         guard let m = member(for: ws.id) else { return nil }
-        guard let out = try await m.model.newAgentTabAndPrompt(in: ws.local, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, args: args, permissionMode: permissionMode, macScope: m.scope ?? MacScope.current, onStep: onStep) else { return nil }
+        guard let out = try await m.model.newAgentTabAndPrompt(in: ws.local, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, args: args, permissionMode: permissionMode, account: account, macScope: m.scope ?? MacScope.current, onStep: onStep) else { return nil }
         return (HerdrScope.scoped(out.paneID, m.scope), out.promptError)
+    }
+
+    /// The further logins a new chat of `agent` in the workspace can start
+    /// on: only in Herdr Core's workspaces on the computer itself.
+    func accounts(_ agent: AgentKind, in ws: HerdrWorkspace) -> [HerdrAccount] {
+        guard ws.machine?.isEmpty != false, HerdrScope.local(ws.id).hasPrefix("hc:") else { return [] }
+        return member(for: ws.id)?.model.accounts.filter { $0.agent == agent.rawValue } ?? []
     }
 
     /// What a new chat of `agent` in the workspace can start on, as its computer says.
@@ -470,6 +537,11 @@ struct AgentFleet {
     /// Slash commands for a lazy new chat tab before its pane exists.
     func commands(_ agent: AgentKind, forWorkspace workspaceID: String, cwd: String? = nil) async -> [AgentCommand] {
         await member(for: workspaceID)?.model.commands(agent: agent.rawValue, cwd: cwd) ?? []
+    }
+
+    /// The saved prompts of the workspace's computer.
+    func prompts(forWorkspace workspaceID: String) async -> [PromptInfo]? {
+        await member(for: workspaceID)?.model.prompts()
     }
 
     /// "@" subagents / "$" skills for a lazy new chat tab before its pane exists.

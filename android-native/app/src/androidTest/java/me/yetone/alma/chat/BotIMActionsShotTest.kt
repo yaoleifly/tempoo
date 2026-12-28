@@ -72,6 +72,49 @@ class BotIMActionsShotTest {
         }
     }
 
+    /** A room says beside each name what the reply was written with. */
+    @Test fun aRoomSaysWhatEachReplyRanOn() {
+        val dir = InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir("bot-im-actions")!!
+        val at = Instant.parse("2026-12-28T07:00:00Z")
+        fun say(id: String, text: String, name: String?, harness: String? = null, model: String? = null, after: Long) = ChatMessage(
+            id, "t1", if (name == null) MessageRole.User else MessageRole.Assistant, listOf(Part(index = 0, kind = PartKind.Text, text = text)),
+            MessageMetadata(
+                if (name == null) JsonValue.of()
+                else JsonValue.of("botAuthor" to JsonValue.of("botId" to name.lowercase(), "slug" to name.lowercase(), "name" to name, "harness" to harness, "modelName" to model)),
+            ),
+            at.plusSeconds(after),
+        )
+        val rows = BotIMChat.rows(
+            listOf(
+                say("u1", "Can someone look at the login page?", null, after = 0),
+                say("b1", "On it.", "Developer", "Claude Code", "Opus 5.6", 5),
+                say("b2", "The button was behind the keyboard. Fixed.", "Developer", "Claude Code", "Opus 5.6", 10),
+                say("b3", "Ok.", "Designer", after = 15),
+                say("b4", "The spacing is right now.", "Designer", "Alma", "Claude Opus 5.6", 20),
+                say("b5", "Yes.", "Researcher", "An agent with quite a long name", "Qwen3 Coder 480B A35B Instruct", 25),
+                say("b6", "I'll write it up.", "Alma", "Alma", "Claude Opus 5.6", 30),
+            ),
+            room = true,
+        ).filterNotNull()
+        var dark by mutableStateOf(false)
+        rule.setContent {
+            CompositionLocalProvider(LocalDark provides dark, me.yetone.alma.design.LocalChatCanvas provides true) {
+                Column(Modifier.fillMaxWidth().background(Theme.Personal.page).padding(vertical = 20.dp)) {
+                    rows.forEach { BotIMRowView(it, group = true) }
+                }
+            }
+        }
+        for (scheme in listOf("light", "dark")) {
+            dark = scheme == "dark"
+            rule.waitForIdle()
+            rule.onAllNodesWithText("Claude Code · Opus 5.6").assertCountEquals(1)
+            rule.onAllNodesWithText("Alma · Claude Opus 5.6").assertCountEquals(1)
+            rule.onAllNodesWithText("Claude Opus 5.6").assertCountEquals(1)
+            val bmp = rule.onRoot().captureToImage().asAndroidBitmap()
+            File(dir, "bot-ran-$scheme.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
     @Test fun replyQuoteAndMenu() {
         val dir = InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir("bot-im-actions")!!
         val at = Instant.parse("2026-12-21T17:25:00Z")

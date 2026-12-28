@@ -299,6 +299,15 @@ func (a *App) mpFinishSmoke(id string) {
 	}
 }
 
+// mpRollbackDeleteMessage undoes an optimistic delete the server refused:
+// cancel the pending smoke so its timer does not drop the row (and re-add a
+// tombstone) after the rollback, and lift the tombstone so a fetch restores
+// the row even if the smoke already dropped it.
+func (a *App) mpRollbackDeleteMessage(ts *threadState, id string) {
+	delete(a.mpS().smoke, id)
+	ts.ledger.RemoveTombstone(id)
+}
+
 // mpSmoking reports whether message id is mid-smoke: the server's
 // message_deleted echo waits for it.
 func (a *App) mpSmoking(id string) bool {

@@ -44,6 +44,16 @@ func Fa6InstallCLI() {
 	if b, err := os.ReadFile(path); err == nil && string(b) == content {
 		return
 	}
+	// Writing follows a symlink, which may lead to the CLI inside the signed
+	// bundle or to nothing: replace the link, not what it points to.
+	if st, err := os.Lstat(path); err == nil && st.Mode()&os.ModeSymlink != 0 {
+		if err := os.Remove(path); err != nil {
+			if !os.IsPermission(err) {
+				log.Printf("cli: %v", err)
+			}
+			return
+		}
+	}
 	if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
 		if !os.IsPermission(err) {
 			log.Printf("cli: %v", err)

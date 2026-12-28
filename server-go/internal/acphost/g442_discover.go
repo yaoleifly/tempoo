@@ -147,6 +147,9 @@ func probeDiscoveredModelCaps(ctx context.Context, m *acp.Model, resp *jsjson.Ob
 		if acpsession.SupportsFast(r) {
 			entry.Set("fast", true)
 		}
+		if acpsession.SupportsUltrafast(r) {
+			entry.Set("ultrafast", true)
+		}
 		perModel.Set(modelID, entry)
 	}
 

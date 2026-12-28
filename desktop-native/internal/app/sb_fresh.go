@@ -12,6 +12,8 @@ package app
 import (
 	"strings"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
@@ -56,12 +58,36 @@ func (a *App) sbLeaveFresh(prev, next string) {
 		return
 	}
 	delete(a.sb.fresh, prev)
-	a.removeThread(prev)
-	a.uxDraftForget(prev)
+	if a.sb.glideIn != nil {
+		// Asked from inside a sidebar ui.List click callback: mutating
+		// a.threads mid-frame shifts every later row and group header index.
+		a.sb.freshGone = append(a.sb.freshGone, prev)
+		return
+	}
+	a.sbFinishLeaveFresh(prev)
+}
+
+func (a *App) sbFinishLeaveFresh(id string) {
+	a.removeThread(id)
+	a.uxDraftForget(id)
 	a.sbTouch()
 	c := a.client
 	if c == nil {
 		return
 	}
-	go func() { _ = c.DeleteThread(a.ctx, prev) }()
+	go func() { _ = c.DeleteThread(a.ctx, id) }()
+}
+
+func (a *App) sbFlushFreshGone(c *ui.Context) {
+	if len(a.sb.freshGone) == 0 {
+		return
+	}
+	q := a.sb.freshGone
+	a.sb.freshGone = nil
+	for _, id := range q {
+		a.sbFinishLeaveFresh(id)
+	}
+	if c != nil {
+		c.AnimationFrame()
+	}
 }

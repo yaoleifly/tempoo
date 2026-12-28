@@ -91,6 +91,7 @@ struct ScheduledSendSheet: View {
                     }
                 }
             }
+            .clearOnGlass()
             .navigationTitle("Schedule a Send")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -66,10 +66,10 @@ func hdsDefaultAgentTitle(kind herdr.AgentKind) string {
 	return hdsAgentTitle(kind)
 }
 
-// hdsFallbackAgent picks the agent for actions that start a chat without
-// prompting ("In another workspace", "New chat in group", New Workspace's
-// initial selection): the configured default agent when usable, else Claude
-// Code when installed, else the first installed agent.
+// hdsFallbackAgent is the agent a dialog has picked as it opens (New
+// workspace), and the one an existing worktree opens with: the configured
+// default agent when usable, else Claude Code when installed, else the
+// first installed agent. A plain new chat asks instead (hdncNewChatIn).
 func (a *App) hdsFallbackAgent(installed []herdr.AgentKind) herdr.AgentKind {
 	if kind, ok := a.hdsDefaultAgent(); ok && hdsAgentUsable(installed, kind) {
 		return kind

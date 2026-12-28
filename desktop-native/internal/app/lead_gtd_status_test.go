@@ -68,9 +68,15 @@ func TestLeadParentChildStatusCascadeAndRestore(t *testing.T) {
 		t.Fatalf("manual/prior statuses clobbered: k2=%q k3=%q", status("k2"), status("k3"))
 	}
 
-	// 2. Archive Lead cascades to idle children, skips generating child k1, and Unarchive restores cleanly.
+	// The action refuses to archive over a generating child even without a Lead summary.
 	a.generating["k1"] = true
 	a.ux38Archive("lead")
+	if status("lead") != "inbox" || status("k1") != "inbox" || status("k2") != "in_progress" || status("gk1") != "in_progress" {
+		t.Fatal("the Lead or its children were archived over a running turn")
+	}
+
+	// The cascade itself must still skip a child that started after admission.
+	a.sbPatchMeta("lead", map[string]any{"gtdStatus": "archived", "archivedFrom": "inbox"})
 	if status("lead") != "archived" || status("k2") != "archived" || status("gk1") != "archived" {
 		t.Fatalf("archive cascade failed: lead=%q k2=%q gk1=%q", status("lead"), status("k2"), status("gk1"))
 	}

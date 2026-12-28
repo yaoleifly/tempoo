@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,7 +26,8 @@ import (
 // `summary.json` its folder and title, and `rewind_points.jsonl` when each
 // prompt was sent. The lines are read into Claude Code's transcript lines,
 // written to a copy the chat follows as it follows Claude Code's file; the
-// copy only grows, so the byte offsets the chat holds stay good.
+// copy only grows, so the byte offsets the chat holds stay good. Newer
+// versions may keep a session in a second place (groktranscripts.go).
 
 // CopyLine is one transcript line of a copy (Grok's, OpenCode's) and what
 // it stands for: Key is the same however often the session is read.
@@ -110,6 +112,33 @@ func GrokTool(name string, a *jsonx.Object) (string, *jsonx.Object) {
 		return "AskUserQuestion", obj("questions", getU(a, "questions"))
 	case "spawn_subagent":
 		return "Agent", obj("description", getU(a, "description"), "prompt", getU(a, "prompt"))
+	// The names in the sessions its agent host writes (groktranscripts.go).
+	case "Shell":
+		return "Bash", obj("command", getU(a, "command"), "description", getU(a, "description"))
+	case "Read":
+		return "Read", obj("file_path", orDefault(getU(a, "file_path"), getU(a, "path")), "offset", getU(a, "offset"), "limit", getU(a, "limit"))
+	case "Write":
+		return "Write", obj("file_path", orDefault(getU(a, "file_path"), getU(a, "path")), "content", orDefault(getU(a, "content"), getU(a, "contents")))
+	case "StrReplace":
+		return "Edit", obj("file_path", orDefault(getU(a, "file_path"), getU(a, "path")), "old_string", orDefault(getU(a, "old_string"), ""), "new_string", orDefault(getU(a, "new_string"), ""), "replace_all", getU(a, "replace_all"))
+	case "List", "LS":
+		return "Bash", obj("command", jsonx.TrimJS("ls "+grokStr(orDefault(getU(a, "path"), getU(a, "target_directory")))))
+	case "Delete":
+		return "Bash", obj("command", jsonx.TrimJS("rm "+grokStr(getU(a, "path"))))
+	case "Glob":
+		return "Glob", obj("pattern", orDefault(getU(a, "pattern"), getU(a, "glob_pattern")), "path", orDefault(getU(a, "path"), getU(a, "target_directory")))
+	case "WebSearch":
+		return "WebSearch", obj("query", orDefault(getU(a, "query"), getU(a, "search_term")))
+	case "Task":
+		return "Agent", obj("description", getU(a, "description"), "prompt", getU(a, "prompt"))
+	case "AskQuestion":
+		list, _ := a.Val("questions").([]any)
+		questions := []any{}
+		for _, raw := range list {
+			q := grokObj(raw)
+			questions = append(questions, obj("question", orDefault(getU(q, "question"), getU(q, "prompt")), "options", getU(q, "options")))
+		}
+		return "AskUserQuestion", obj("questions", questions)
 	}
 	return name, a
 }
@@ -207,7 +236,7 @@ func grokSummaryOf(dir string) *jsonx.Object {
 func GrokLines(dir string) ([]GrokLine, bool) {
 	b, err := os.ReadFile(filepath.Join(dir, "chat_history.jsonl"))
 	if err != nil {
-		return nil, false
+		return grokTranscriptLines(dir)
 	}
 	buf := decode(b)
 	summary := grokSummaryOf(dir)
@@ -347,17 +376,17 @@ func GrokSessionDir(id, sessions string) (string, bool) {
 	if !reGrokSessionID.MatchString(id) {
 		return "", false
 	}
-	projects, err := readdirNames(sessions)
-	if err != nil {
-		return "", false
-	}
+	old := ""
+	projects, _ := readdirNames(sessions)
 	for _, p := range projects {
 		dir := filepath.Join(sessions, p, id)
 		if _, err := os.Stat(filepath.Join(dir, "chat_history.jsonl")); err == nil {
-			return dir, true
+			old = dir
+			break
 		}
 	}
-	return "", false
+	dir := grokNewer(old, grokTranscriptDir(id, sessions))
+	return dir, dir != ""
 }
 
 // readdirNames is fs.readdirSync: the names, sorted as libuv sorts them.
@@ -398,14 +427,13 @@ func GrokSessionsIn(cwd, sessions string, win bool) []GrokSessionCandidate {
 	if cwd == "" {
 		return nil
 	}
-	projects, err := readdirNames(sessions)
-	if err != nil {
-		return nil
-	}
+	projects, _ := readdirNames(sessions)
+	cwds := []string{cwd}
 	realCwd := ""
 	if !win {
 		if r, err := filepath.EvalSymlinks(cwd); err == nil && r != "" && !GrokSameDir(r, cwd, false) {
 			realCwd = r
+			cwds = append(cwds, r)
 		}
 	}
 	var out []GrokSessionCandidate
@@ -430,6 +458,14 @@ func GrokSessionsIn(cwd, sessions string, win bool) []GrokSessionCandidate {
 				continue
 			}
 			out = append(out, GrokSessionCandidate{ID: id, Written: mtimeMs(fi)})
+		}
+	}
+	// A session in both places counts once, by its later write.
+	for _, c := range grokTranscriptsIn(cwds, sessions, win) {
+		if i := slices.IndexFunc(out, func(o GrokSessionCandidate) bool { return o.ID == c.ID }); i >= 0 {
+			out[i].Written = max(out[i].Written, c.Written)
+		} else {
+			out = append(out, c)
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Written > out[j].Written })
@@ -560,6 +596,9 @@ func grokStampOf(dir string) (string, bool) {
 	}
 	chat := st("chat_history.jsonl")
 	if chat == "-" {
+		chat = st(grokIDOf(dir) + ".jsonl")
+	}
+	if chat == "-" {
 		return "", false
 	}
 	return chat + "/" + st("rewind_points.jsonl"), true
@@ -667,6 +706,9 @@ func GrokHistoryCopy(id, sessions, dir string) (string, bool) {
 func GrokHistoryCopyDir(id, src, dir string) (string, bool) {
 	if id == "" || src == "" || dir == "" {
 		return "", false
+	}
+	if !exists(filepath.Join(src, "chat_history.jsonl")) {
+		dir = filepath.Join(dir, "agent-host") // a session in both places has a copy of each
 	}
 	grokMu.Lock()
 	defer grokMu.Unlock()

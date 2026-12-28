@@ -199,7 +199,9 @@ final class PersonalTodayModel {
         let w = span.window()
         do {
             if let page = try await api.personalToday(date: w.date, days: w.days) {
-                pages[span] = page
+                // Every run that starts, waits or ends asks again, and most
+                // answers are the page already up.
+                if pages[span] != page { pages[span] = page }
                 needsMacUpdate = false
             } else {
                 needsMacUpdate = true
@@ -233,7 +235,10 @@ struct TodayView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: TodayMetrics.sectionGap) {
+            // Lazy, and each row its own item: Earlier is a week of runs
+            // (79 rows on one computer, 204 more folded away), all of them
+            // built before the page could answer the tap (postmortem/703).
+            LazyVStack(alignment: .leading, spacing: 0) {
                 TodayHead(model: model)
                 content
             }
@@ -264,26 +269,16 @@ struct TodayView: View {
     private var content: some View {
         if model.needsMacUpdate {
             TodayEmpty(symbol: "arrow.down.circle", title: Text("Update Alma on your Mac"))
+                .padding(.top, TodayMetrics.sectionGap)
         } else if let page = model.page {
-            if !page.attention.isEmpty {
-                section(TodaySectionHeader(title: Text("Needs you"), count: page.attention.count), rows: page.attention)
+            ForEach(TodayLine.lines(page, span: model.span, quietOpen: showQuiet)) { line in
+                TodayLineView(line: line, quietOpen: $showQuiet, open: open)
             }
-            if page.isEmpty {
-                TodayEmpty(symbol: "tray", title: Text(model.span.empty))
-            } else if model.span == .earlier {
-                ForEach(Self.byDay(page.items), id: \.day) { group in
-                    section(TodaySectionHeader(title: Text(group.day.formatted(.dateTime.month().day().weekday()))), rows: group.rows)
-                }
-            } else {
-                ForEach(Self.byPartOfDay(page.items), id: \.part) { group in
-                    section(TodaySectionHeader(title: Text(group.part.title)), rows: group.rows)
-                }
-            }
-            if !page.quiet.isEmpty { quiet(page.quiet) }
         } else if let error = model.error {
             TodayEmpty(symbol: "wifi.exclamationmark", title: Text(verbatim: error))
+                .padding(.top, TodayMetrics.sectionGap)
         } else {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: TodayMetrics.headerGap) {
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
                     .fill(Theme.Personal.glassLight)
                     .frame(width: 64, height: 10)
@@ -303,53 +298,64 @@ struct TodayView: View {
                     }
                 }
             }
+            .padding(.top, TodayMetrics.sectionGap)
         }
     }
+}
 
-    private func section(_ header: TodaySectionHeader, rows: [PersonalTodayRow]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            header
-            TodayCard { rowList(rows) }
-        }
+/// One item of the page's lazy stack: a section's name, a run, or the line
+/// the quiet runs fold under. A card is the run of rows between its first
+/// and its last, each drawing its own strip of it (CardSlice).
+struct TodayLine: Identifiable, Equatable {
+    enum Title: Hashable {
+        case needsYou, day(Date), part(PartOfDay)
     }
 
-    private func rowList(_ rows: [PersonalTodayRow], dim: Bool = false) -> some View {
-        ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
-            TodayRowView(row: row, dim: dim) { open(row) }
-                .overlay(alignment: .bottom) { if i < rows.count - 1 { TodayHairline() } }
-        }
+    enum Kind: Equatable {
+        case header(Title, count: Int?)
+        case row(PersonalTodayRow, dim: Bool)
+        case quiet(count: Int)
+        case empty(TodaySpan)
     }
 
-    /// "2 more with nothing to report": its own card, the rows opening
-    /// inside it under a hairline.
-    private func quiet(_ rows: [PersonalTodayRow]) -> some View {
-        TodayCard {
-            Button {
-                Haptics.selection()
-                showQuiet.toggle()
-            } label: {
-                HStack(spacing: TodayMetrics.iconGap) {
-                    TodayIcon(symbol: "moon.zzz", tint: Theme.Personal.muted, tinted: false)
-                    Text("\(rows.count) more with nothing to report")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Theme.Personal.muted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.Personal.muted)
-                        .rotationEffect(.degrees(showQuiet ? 180 : 0))
-                }
-                .padding(.vertical, TodayMetrics.rowPad)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.pressableRow)
-            .accessibilityAddTraits(showQuiet ? .isSelected : [])
-            if showQuiet {
-                TodayHairline()
-                rowList(rows, dim: true)
-                    .transition(.opacity)
+    let id: String
+    let kind: Kind
+    /// The space over it.
+    var gap: CGFloat = 0
+    var first = false
+    var last = false
+
+    static func lines(_ page: PersonalToday, span: TodaySpan, quietOpen: Bool) -> [TodayLine] {
+        var out: [TodayLine] = []
+        out.reserveCapacity(page.attention.count + page.items.count + (quietOpen ? page.quiet.count : 0) + 10)
+
+        // The place in the id too: a run that waits on the user may be
+        // among the day's as well.
+        func rows(_ rows: [PersonalTodayRow], in place: String, gap: CGFloat, dim: Bool = false, under: Bool = false) {
+            for (i, row) in rows.enumerated() {
+                out.append(TodayLine(id: place + row.id, kind: .row(row, dim: dim), gap: i == 0 ? gap : 0,
+                                     first: i == 0 && !under, last: i == rows.count - 1))
             }
         }
+        func section(_ title: Title, _ list: [PersonalTodayRow], count: Int? = nil, in place: String) {
+            out.append(TodayLine(id: place, kind: .header(title, count: count), gap: TodayMetrics.sectionGap))
+            rows(list, in: place, gap: TodayMetrics.headerGap)
+        }
+
+        if !page.attention.isEmpty { section(.needsYou, page.attention, count: page.attention.count, in: "needs/") }
+        if page.isEmpty {
+            out.append(TodayLine(id: "empty", kind: .empty(span), gap: TodayMetrics.sectionGap))
+        } else if span == .earlier {
+            for g in byDay(page.items) { section(.day(g.day), g.rows, in: "day\(Int(g.day.timeIntervalSince1970))/") }
+        } else {
+            for g in byPartOfDay(page.items) { section(.part(g.part), g.rows, in: "part\(g.part.rawValue)/") }
+        }
+        if !page.quiet.isEmpty {
+            out.append(TodayLine(id: "quiet", kind: .quiet(count: page.quiet.count), gap: TodayMetrics.sectionGap,
+                                 first: true, last: !quietOpen))
+            if quietOpen { rows(page.quiet, in: "quiet/", gap: 0, dim: true, under: true) }
+        }
+        return out
     }
 
     private static func byDay(_ rows: [PersonalTodayRow]) -> [(day: Date, rows: [PersonalTodayRow])] {
@@ -369,6 +375,67 @@ struct TodayView: View {
             if let i = out.firstIndex(where: { $0.part == part }) { out[i].rows.append(r) } else { out.append((part, [r])) }
         }
         return out
+    }
+}
+
+private struct TodayLineView: View {
+    let line: TodayLine
+    @Binding var quietOpen: Bool
+    let open: (PersonalTodayRow) -> Void
+
+    var body: some View {
+        content.padding(.top, line.gap)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch line.kind {
+        case let .header(title, count):
+            TodaySectionHeader(title: Self.text(title), count: count)
+        case let .row(row, dim):
+            TodayRowView(row: row, dim: dim) { open(row) }
+                .overlay(alignment: .bottom) { if !line.last { TodayHairline() } }
+                .modifier(CardSlice(radius: TodayMetrics.radius, first: line.first, last: line.last))
+        case let .quiet(count):
+            quiet(count)
+                .overlay(alignment: .bottom) { if !line.last { TodayHairline() } }
+                .modifier(CardSlice(radius: TodayMetrics.radius, first: true, last: line.last))
+        case let .empty(span):
+            TodayEmpty(symbol: "tray", title: Text(span.empty))
+        }
+    }
+
+    private static func text(_ title: TodayLine.Title) -> Text {
+        switch title {
+        case .needsYou: Text("Needs you")
+        case let .day(d): Text(d.formatted(.dateTime.month().day().weekday()))
+        case let .part(p): Text(p.title)
+        }
+    }
+
+    /// "2 more with nothing to report": its own card, the rows opening
+    /// inside it under a hairline.
+    private func quiet(_ count: Int) -> some View {
+        Button {
+            Haptics.selection()
+            quietOpen.toggle()
+        } label: {
+            HStack(spacing: TodayMetrics.iconGap) {
+                TodayIcon(symbol: "moon.zzz", tint: Theme.Personal.muted, tinted: false)
+                Text("\(count) more with nothing to report")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Theme.Personal.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.Personal.muted)
+                    .rotationEffect(.degrees(quietOpen ? 180 : 0))
+            }
+            .padding(.vertical, TodayMetrics.rowPad)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressableRow)
+        .accessibilityAddTraits(quietOpen ? .isSelected : [])
     }
 }
 
@@ -403,6 +470,8 @@ enum TodayMetrics {
     static let iconGap: CGFloat = 12
     static let rowPad: CGFloat = 12
     static let sectionGap: CGFloat = 22
+    /// Between a section's name and its card.
+    static let headerGap: CGFloat = 8
 }
 
 /// The date the page is about and what came of it, the span switch beside it.
@@ -595,7 +664,8 @@ private struct TodayRowView: View {
     private var opens: Bool { row.messageId != nil || row.herdrPaneId != nil || row.runThreadId != nil }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        BodyStats.todayRows &+= 1
+        return VStack(alignment: .leading, spacing: 8) {
             Button {
                 guard opens else { return }
                 open()

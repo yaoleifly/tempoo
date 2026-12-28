@@ -66,8 +66,8 @@ func PlanJS(plan []MoveWorkspace) []any {
 	return out
 }
 
-// MigrateSkipped is a pane that stayed in the old herdr: Reason is busy,
-// running, unsupported or failed.
+// MigrateSkipped is a pane that stayed where it was: Reason is busy,
+// running, unsupported, account or failed.
 type MigrateSkipped struct{ PaneID, Title, Reason, Message string }
 
 // JS is the skip as migrate.ts has it.
@@ -266,6 +266,34 @@ func MigrationPlanOf(snapshot any, core bool, only map[string]bool) []MoveWorksp
 	}
 	return out
 }
+
+// BackPlan is what moves out of Herdr Core into the herdr TUI: the panes
+// in only, or with nil every one that can go. Terminals of the other
+// computers Herdr Core reaches stay there, and so does, asked for all of
+// them, a chat on a further account (see movePane).
+func BackPlan(snapshot any, only map[string]bool) []MoveWorkspace {
+	goes := map[string]bool{}
+	for _, p := range objsIn(ccGet(snapshot, "panes")) {
+		if id := strVal(p, "pane_id"); ownCorePane(id) && (only[id] || only == nil && p.Val("account") == nil) {
+			goes[id] = true
+		}
+	}
+	return MigrationPlanOf(snapshot, true, goes)
+}
+
+// BackCount is how many chats BackPlan would move with no choice made.
+func BackCount(snapshot any) int {
+	n := 0
+	for _, p := range objsIn(ccGet(snapshot, "panes")) {
+		if ownCorePane(strVal(p, "pane_id")) && p.Val("account") == nil {
+			n++
+		}
+	}
+	return n
+}
+
+// ownCorePane: a Herdr Core terminal on this computer.
+func ownCorePane(id string) bool { return isCoreID(id) && MachineOf(fromCoreID(id)) == "" }
 
 // LegacyCount is legacyCount: how many chats the old herdr holds.
 func LegacyCount(snapshot any) int {
@@ -546,6 +574,13 @@ func MigrateTo(d MigrateDeps, plan []MoveWorkspace, to string) MigrateState {
 		movePane := func(p MovePane) error {
 			var launch *PaneLaunch
 			quitHere := false
+			// The herdr TUI starts an agent with no environment of its own, so
+			// a session in a further account's folder would not be found there.
+			// Asked before the agent quits.
+			if live := d.livePane(p.PaneID); !intoCore && live != nil && live.Val("account") != nil {
+				skip(p, "account", "")
+				return nil
+			}
 			if p.Sleeping {
 				l, ok := PaneLaunch{}, false
 				if d.Asleep != nil {

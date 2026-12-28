@@ -65,6 +65,7 @@ class ToolGroupSummariesTest {
         assertEquals("サーバーログを確認してクラッシュを修正", entry.localized(choice = L10n.SYSTEM, systemLang = "ja"))
         assertEquals("Проверил логи сервера и исправил сбой", entry.localized(choice = L10n.SYSTEM, systemLang = "ru"))
         assertEquals("Checked server logs and fixed crash", entry.localized(choice = L10n.SYSTEM, systemLang = "fr"))
+        assertEquals("서버 로그 확인 및 충돌 수정", entry.copy(ko = "서버 로그 확인 및 충돌 수정").localized(choice = L10n.KO, systemLang = "en"))
     }
 
     @Test

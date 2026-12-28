@@ -190,6 +190,8 @@ class ThreadSocket(private val backend: Backend) {
         val regenerate: Boolean = false,
         /** Fast (priority tier) for this turn; null leaves the chat's own. */
         val fastMode: Boolean? = null,
+        /** What a side chat's turn is limited to, and told. */
+        val side: me.yetone.alma.chat.SideTurn = me.yetone.alma.chat.SideTurn(),
     )
 
     /** Returns the session the frame went out on (see [carries]). */
@@ -216,6 +218,7 @@ class ThreadSocket(private val backend: Backend) {
         r.voice?.let { meta["voice"] = it.json }
         data["userMessageMetadata"] = JsonValue.Obj(meta)
         data["fromQuickChat"] = JsonValue.Bool(false)
+        r.side.apply(data)
         return send(if (r.steer) "steer_generation" else "generate_response", JsonValue.Obj(data))
     }
 

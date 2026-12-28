@@ -156,6 +156,30 @@ func (o *Object) reindex() {
 	}
 }
 
+// Share readies v for reading from several goroutines at once: an object of
+// many keys builds its index on its first lookup, which is a write.
+func Share(v any) {
+	switch x := v.(type) {
+	case *Object:
+		if x == nil {
+			return
+		}
+		if x.pos == nil && len(x.idx)+len(x.keys) > indexAfter {
+			x.reindex()
+		}
+		for i := range x.idx {
+			Share(x.idx[i].v)
+		}
+		for i := range x.keys {
+			Share(x.keys[i].v)
+		}
+	case []any:
+		for _, e := range x {
+			Share(e)
+		}
+	}
+}
+
 // Len is the number of keys.
 func (o *Object) Len() int {
 	if o == nil {

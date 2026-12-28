@@ -13,26 +13,17 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The faces the Electron renderer loads from public/fonts (Ioskeley Mono
-// converted from its woff2) and the avatar the home hero shows.
+// The serif face the Electron renderer loads from public/fonts (the
+// monospaced ones are in monofonts.go) and the avatar the home hero shows.
 var (
 	//go:embed assets/Slabo27px-Regular.ttf
 	slabo []byte
-	//go:embed assets/IoskeleyMono-Regular.ttf
-	ioskeley []byte
-	//go:embed assets/IoskeleyMono-Bold.ttf
-	ioskeleyBold []byte
 	//go:embed assets/tempoo-icon.png
 	tempooIcon []byte
 	//go:embed assets/alma-icon.png
 	almaIcon []byte
-	// JetBrains Mono as Nerd Fonts patched it, the faces iOS and Android
-	// bundle for their terminals (prompt glyphs included).
-	//go:embed assets/JetBrainsMonoNerdFontMono-Regular.ttf
-	jetbrainsMono []byte
-	//go:embed assets/JetBrainsMonoNerdFontMono-Bold.ttf
-	jetbrainsMonoBold []byte
-	// JetBrainsMonoLicense is its SIL Open Font License, shipped with it.
+	// JetBrainsMonoLicense is JetBrains Mono's SIL Open Font License,
+	// shipped with it.
 	//go:embed assets/JetBrainsMono-OFL.txt
 	JetBrainsMonoLicense string
 )
@@ -59,10 +50,7 @@ var fontsOnce sync.Once
 func RegisterFonts() {
 	fontsOnce.Do(func() {
 		_ = ui.RegisterFont(slabo, FontSerif)
-		_ = ui.RegisterFont(ioskeley, FontMono)
-		_ = ui.RegisterFont(ioskeleyBold, FontMono)
-		_ = ui.RegisterFont(jetbrainsMono, FontTerminal)
-		_ = ui.RegisterFont(jetbrainsMonoBold, FontTerminal)
+		registerMonoFonts()
 	})
 }
 

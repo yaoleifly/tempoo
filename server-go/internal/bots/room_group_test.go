@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 // fastRoomTiming shrinks the room's waits so a test runs in milliseconds.
@@ -22,6 +24,8 @@ func fastRoomTiming(t *testing.T, o *Orchestrator) {
 	roomHeldBackoff, roomSpokenYield, roomSpokenYieldJitter = time.Millisecond, 2*time.Millisecond, 2*time.Millisecond
 	roomSpokenYieldStep, roomSpokenYieldMax, roomSpokenDeferPoll = time.Millisecond, 8*time.Millisecond, time.Millisecond
 	roomSpokenYieldLimit = time.Second
+	rw, rp := roomRestartWithin, roomRoutedPoll
+	roomRoutedPoll = time.Millisecond
 	lp, lsa, lag, lse, lr, lrc := roomLanePoll, roomLaneStopAfter, roomLaneStopAgain, roomLaneSettle, roomLaneRetry, roomLaneRetryCap
 	roomLanePoll, roomLaneStopAfter, roomLaneStopAgain, roomLaneSettle = 2*time.Millisecond, 5*time.Millisecond, 20*time.Millisecond, 10*time.Millisecond
 	roomLaneRetry, roomLaneRetryCap = 10*time.Millisecond, 40*time.Millisecond
@@ -43,6 +47,7 @@ func fastRoomTiming(t *testing.T, o *Orchestrator) {
 		roomWakeDebounce, roomLaneBusyWait, roomPreemptWait, roomTriageTimeout, roomRouteTimeout = d, bw, pw, tt, rt
 		roomHeldBackoff, roomSpokenYield, roomSpokenYieldJitter, roomSpokenYieldStep, roomSpokenYieldMax, roomSpokenDeferPoll = hb, sy, sj, ss, sm, sp
 		roomSpokenYieldLimit = sl
+		roomRestartWithin, roomRoutedPoll = rw, rp
 		roomLanePoll, roomLaneStopAfter, roomLaneStopAgain, roomLaneSettle, roomLaneRetry, roomLaneRetryCap = lp, lsa, lag, lse, lr, lrc
 	})
 	o.pacer = newAdaptivePacer(time.Millisecond, 8*time.Millisecond)
@@ -167,7 +172,7 @@ func (g *groupFixture) waitTurns(t *testing.T, n int) []string {
 func (g *groupFixture) owner(t *testing.T, text string) {
 	t.Helper()
 	g.host.human(text)
-	if err := g.orch.OnUserMessage(g.ctx, g.room.ThreadID, text); err != nil {
+	if err := g.orch.OnUserMessage(g.ctx, g.room.ThreadID, "", text); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -390,6 +395,31 @@ func TestRoomSinceOwnerMarksOwnPostsAndSkipsSystem(t *testing.T) {
 	}
 	if roomSinceOwner(log[1:2], "me") != "" {
 		t.Fatal("a window without the owner got a block")
+	}
+}
+
+func TestRoomForwardsImagesToEveryLane(t *testing.T) {
+	g := newGroupFixture(t)
+	g.host.turnFn = func(StartBotTurnOpts, <-chan struct{}) (string, string) { return "(no output)", "" }
+	for i, caption := range []string{"look at this", ""} {
+		image := jsonx.NewObject()
+		image.Set("type", "file")
+		image.Set("mediaType", "image/png")
+		image.Set("url", fmt.Sprintf("http://localhost:23001/api/gallery/cache/%d.png", i))
+		g.host.human(cmpOr(caption, "[attachment]"))
+		g.host.mu.Lock()
+		g.host.log[len(g.host.log)-1].FileParts = []any{image}
+		g.host.mu.Unlock()
+		if err := g.orch.OnUserMessage(g.ctx, g.room.ThreadID, "", caption); err != nil {
+			t.Fatal(err)
+		}
+		g.waitTurns(t, 3*(i+1))
+		g.settle(t)
+		for _, turn := range g.turns()[3*i:] {
+			if !strings.Contains(turn.UserText, cmpOr(caption, "[attachment]")) || len(turn.FileParts) != 1 || turn.FileParts[0] != image {
+				t.Fatalf("%s got %q with files %v", turn.BotID, turn.UserText, turn.FileParts)
+			}
+		}
 	}
 }
 
@@ -670,17 +700,18 @@ func TestRoomNamedBotAloneAnswers(t *testing.T) {
 	}
 }
 
-// The router never narrows @all, and an answer it cannot read wakes all.
+// The router never narrows @all, and an answer it cannot read wakes all when
+// the words are for the room.
 func TestRoomRouterFailsOpen(t *testing.T) {
 	g := newGroupFixture(t)
 	members := g.orch.memberProfiles(g.ctx, g.room)
 	g.host.mu.Lock()
 	g.host.smallFn = func(string, string) string { return `{"responseMode":"me"}` }
 	g.host.mu.Unlock()
-	if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, "@all @developer 看下"); only != nil {
+	if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, "@all @developer 看下", RoomLine{}); only != nil {
 		t.Fatalf("@all narrowed to %v", only)
 	}
-	if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, "大家看下"); only != nil {
+	if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, "大家看下", RoomLine{}); only != nil {
 		t.Fatalf("a message naming nobody narrowed to %v", only)
 	}
 	g.host.mu.Lock()
@@ -690,13 +721,13 @@ func TestRoomRouterFailsOpen(t *testing.T) {
 	if calls != 0 {
 		t.Fatalf("router asked %d time(s) for @all / no names", calls)
 	}
-	if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, "@developer 看下"); only != nil {
+	if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, "大家看下 @developer 的方案", RoomLine{}); only != nil {
 		t.Fatalf("unreadable route narrowed to %v", only)
 	}
 	g.host.mu.Lock()
 	g.host.smallFn = func(string, string) string { return `{"responseMode":"me"}` }
 	g.host.mu.Unlock()
-	if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, "@developer 看下"); !slices.Equal(only, []string{g.dev.ID}) {
+	if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, "@developer 看下", RoomLine{}); !slices.Equal(only, []string{g.dev.ID}) {
 		t.Fatalf("route = %v, want developer", only)
 	}
 }
@@ -1116,23 +1147,41 @@ func TestRoomHeldEnvelopesEscalate(t *testing.T) {
 	}
 }
 
+func TestRoomHeldFollowIncludesOnlyShownFiles(t *testing.T) {
+	o := &Orchestrator{}
+	bot := &BotProfile{ID: "a"}
+	r := &roomRunner{seen: 1}
+	hold := &roomHold{newer: []RoomLine{{Seq: 1, Kind: "bot", Text: "old", FileParts: []any{"old"}}}}
+	var log []RoomLine
+	for i := 0; i < roomHeldShown; i++ {
+		log = append(log, RoomLine{Seq: int64(i + 2), Kind: "bot", BotID: "b", Text: "new", FileParts: []any{i}})
+	}
+	text, files := o.roomHeldFollow(r, bot, hold, log)
+	if strings.Contains(text, "]: old") || len(files) != roomHeldShown || files[0] != 0 || files[len(files)-1] != roomHeldShown-1 {
+		t.Fatalf("held follow-up got %q with files %v", text, files)
+	}
+}
+
 func TestRoomDeltaShowsOnlyWhatIsNew(t *testing.T) {
 	room := &BotRoomSummary{ThreadID: "room", Title: "All"}
 	me := &BotProfile{ID: "a", Slug: "alma", Name: "Alma"}
 	log := []RoomLine{
-		{ID: "1", Kind: "human", Text: "数数", Seq: 1},
-		{ID: "2", Kind: "bot", BotID: "a", Slug: "alma", Name: "Alma", Text: "1", Seq: 2},
-		{ID: "3", Kind: "bot", BotID: "d", Slug: "designer", Name: "Designer", Text: "2", Seq: 3},
+		{ID: "1", Kind: "human", Text: "数数", Seq: 1, FileParts: []any{"seen"}},
+		{ID: "2", Kind: "bot", BotID: "a", Slug: "alma", Name: "Alma", Text: "1", Seq: 2, FileParts: []any{"own"}},
+		{ID: "3", Kind: "bot", BotID: "d", Slug: "designer", Name: "Designer", Text: "2", Seq: 3, FileParts: []any{"new"}},
 	}
-	fresh, newest := roomDelta(room, me, log, 0, true)
+	fresh, newest, _ := roomDelta(room, me, log, 0, true)
 	if newest != 3 || !strings.HasPrefix(fresh, `[Room "All" — the latest messages`) || !strings.Contains(fresh, "[Alma (@alma) — you]: 1") {
 		t.Fatalf("fresh delta (%d):\n%s", newest, fresh)
 	}
-	delta, _ := roomDelta(room, me, log, 1, false)
+	delta, _, files := roomDelta(room, me, log, 1, false)
+	if !slices.Equal(files, []any{"new"}) {
+		t.Fatalf("delta files = %v, want only the teammate's new file", files)
+	}
 	if strings.Contains(delta, "数数") || strings.Contains(delta, "]: 1") || !strings.Contains(delta, "[Designer (@designer)]: 2") {
 		t.Fatalf("delta:\n%s", delta)
 	}
-	if d, _ := roomDelta(room, me, log, 3, false); d != "" {
+	if d, _, _ := roomDelta(room, me, log, 3, false); d != "" {
 		t.Fatalf("nothing new, got:\n%s", d)
 	}
 }

@@ -12,9 +12,10 @@ if [ ! -f bin/server.mjs ] || [ "${E2E_REBUILD:-}" = 1 ]; then
 	pnpm build:server >/tmp/alma-e2e-build.log 2>&1 || { tail -30 /tmp/alma-e2e-build.log; exit 1; }
 fi
 # node-pty's prebuilt spawn-helper comes out of the package store without
-# its exec bit (Electron's postinstall builds node-pty from source instead),
-# and every terminal then fails with "posix_spawnp failed".
-chmod +x node_modules/node-pty/prebuilds/*/spawn-helper 2>/dev/null || true
+# its exec bit; postinstall/rebuild:node run this too, and calling it here
+# also repairs a node_modules that predates that hook. Every terminal fails
+# with "posix_spawnp failed" without it.
+node scripts/fix-node-pty.mjs
 sandbox=$(mktemp -d)
 port=${E2E_PORT:-23571}
 shots=${ALMA_E2E_SHOTS:-$HOME/alma-e2e-shots}

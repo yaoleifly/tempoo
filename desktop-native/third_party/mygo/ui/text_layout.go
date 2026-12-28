@@ -17,8 +17,9 @@ import (
 type TextLayout struct {
 	mu         sync.Mutex
 	l          *text.Layout
-	units      []int // rune offset -> UTF-16 offset
-	boundaries []int // grapheme boundaries in runes
+	gen        uint64 // the text system's as l was made. alma patch
+	units      []int  // rune offset -> UTF-16 offset
+	boundaries []int  // grapheme boundaries in runes
 	spans      []Span
 }
 
@@ -154,8 +155,9 @@ func shapeTextAligned(s string, font Font, shape TextShape, spans []Span) *TextL
 	case shape.Align == End:
 		params.Align = text.End
 	}
+	gen := text.Shared().Generation()
 	l := text.Shared().Shape(params)
-	t := &TextLayout{l: l, units: make([]int, len(l.Runes)+1), spans: spans}
+	t := &TextLayout{l: l, gen: gen, units: make([]int, len(l.Runes)+1), spans: spans}
 	for i, r := range l.Runes {
 		t.units[i+1] = t.units[i] + utf16.RuneLen(r)
 	}
@@ -326,5 +328,9 @@ func (p *Painter) TextLayout(layout *TextLayout, x, y float32, color Color) {
 	}
 	layout.mu.Lock()
 	defer layout.mu.Unlock()
+	// The fonts of a layout kept from before may be gone. alma patch
+	if gen := p.rt.text.Generation(); gen != layout.gen {
+		layout.l, layout.gen = p.rt.text.Shape(layout.l.Params), gen
+	}
 	p.textLayout(layout.l, x, y, color, textStyle{size: layout.l.Params.Style.FontSize()}, newSpanPaint(layout.spans))
 }

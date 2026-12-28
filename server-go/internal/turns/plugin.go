@@ -59,10 +59,10 @@ func pluginModel(p *nodebridge.TurnPrepareResponse, fetch providerutils.FetchFun
 		if pl.APIKey != nil {
 			key = *pl.APIKey
 		}
-		return openaicompat.New(openaicompat.Settings{Name: "plugin-" + p.ProviderID, BaseURL: pl.BaseURL, APIKey: key, Fetch: CacheControlFallback(fetch), Headers: pl.Headers}).ChatModel(p.ModelID), nil
+		return openaicompat.New(openaicompat.Settings{Name: "plugin-" + p.ProviderID, BaseURL: pl.BaseURL, APIKey: key, Fetch: CacheControlFallback(RefusedParams(p.ModelID, fetch)), Headers: pl.Headers}).ChatModel(p.ModelID), nil
 	default:
 		// openai(modelId) and openai.responses(modelId) are both the
 		// Responses API in @ai-sdk/openai 4.
-		return openai.New(openai.Settings{APIKey: pl.APIKey, BaseURL: pl.BaseURL, Fetch: fetch, Headers: pl.Headers}).Responses(p.ModelID), nil
+		return openai.New(openai.Settings{APIKey: pl.APIKey, BaseURL: pl.BaseURL, Fetch: RefusedParams(p.ModelID, fetch), Headers: pl.Headers}).Responses(p.ModelID), nil
 	}
 }

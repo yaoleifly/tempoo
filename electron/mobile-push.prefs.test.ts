@@ -53,6 +53,7 @@ describe('push prefs', () => {
             mirrors: ['a'],
             lang: 'zh',
         });
+        expect(parsePushPrefs({ lang: 'ko' })).toMatchObject({ lang: 'ko' });
         expect(parsePushPrefs({ level: 'loud', batch: 7 })).toMatchObject({ level: 'all', batch: 0 });
         const p = parsePushPrefs({ level: 'off', batch: 60 });
         expect(writePushPrefs(p)).toBe('{"level":"off","sound":true,"batch":60,"mirrors":[],"lang":"en"}');

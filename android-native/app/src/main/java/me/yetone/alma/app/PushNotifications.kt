@@ -37,8 +37,10 @@ import kotlinx.coroutines.CompletableDeferred
 import me.yetone.alma.R
 import me.yetone.alma.chat.ChatThread
 import me.yetone.alma.chat.MessageRole
+import me.yetone.alma.networking.PendingApproval
 import me.yetone.alma.networking.PendingQuestion
 import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.L10n
 import me.yetone.alma.support.Log
 import me.yetone.alma.support.Platform
 import me.yetone.alma.support.sharedStateOf
@@ -64,6 +66,9 @@ data class PushInfo(
     val legionAsk: String? = null,
     /** An agent push: the terminal's key across the computers of an hc mesh (core-ids.ts meshOf). */
     val mesh: String? = null,
+
+    /** The tap came from a "Reply" button: the chat opens with its keyboard up. */
+    val write: Boolean = false,
 ) {
     fun into(intent: Intent): Intent = intent.apply {
         putExtra(EXTRA_THREAD, threadId)
@@ -73,6 +78,7 @@ data class PushInfo(
         if (legionOp != null) putExtra(EXTRA_LEGION_OP, legionOp)
         if (legionAsk != null) putExtra(EXTRA_LEGION_ASK, legionAsk)
         if (mesh != null) putExtra(EXTRA_MESH, mesh)
+        if (write) putExtra(EXTRA_WRITE, true)
     }
 
     companion object {
@@ -84,6 +90,7 @@ data class PushInfo(
         private const val EXTRA_LEGION_OP = "alma.legionOp"
         private const val EXTRA_LEGION_ASK = "alma.legionAsk"
         private const val EXTRA_MESH = "alma.mesh"
+        private const val EXTRA_WRITE = "alma.write"
 
         fun from(intent: Intent?): PushInfo? {
             val threadId = intent?.getStringExtra(EXTRA_THREAD)?.takeIf { it.isNotEmpty() } ?: return null
@@ -92,6 +99,7 @@ data class PushInfo(
                 threadId, intent.getStringExtra(EXTRA_KIND) ?: "reply", intent.getStringExtra(EXTRA_MAC), at,
                 intent.getStringExtra(EXTRA_LEGION_OP)?.takeIf { it.isNotEmpty() }, intent.getStringExtra(EXTRA_LEGION_ASK)?.takeIf { it.isNotEmpty() },
                 intent.getStringExtra(EXTRA_MESH)?.takeIf { it.isNotEmpty() },
+                intent.getBooleanExtra(EXTRA_WRITE, false),
             )
         }
     }
@@ -217,14 +225,25 @@ object PushCenter {
     }
 
     /** A new tool approval request: the agent waits until someone approves or denies. */
-    fun noteApproval(app: AppModel, a: me.yetone.alma.networking.PendingApproval) {
+    fun noteApproval(app: AppModel, a: PendingApproval) {
         val threadId = a.threadId?.takeIf { it.isNotEmpty() } ?: return
         if (app.leadMutesNotification(threadId, needsYou = true)) return
         val title = app.threads.firstOrNull { it.id == threadId }?.title?.trim()?.takeIf { it.isNotEmpty() } ?: "Alma"
-        val body = listOfNotNull(a.title.trim().takeIf { it.isNotEmpty() }, a.command?.trim()?.takeIf { it.isNotEmpty() })
+        val body = listOfNotNull(a.title.trim().takeIf { it.isNotEmpty() }?.let { L10n.tr(it) }, a.asked?.trim()?.takeIf { it.isNotEmpty() })
             .joinToString(" — ")
             .ifEmpty { "Needs approval" }
-        post(app, PushInfo(threadId, "question", app.pairing?.pushKey), title, body, urgent = true)
+        post(app, PushInfo(threadId, "question", app.pairing?.pushKey), title, body, urgent = true, approval = a)
+    }
+
+    /** Which request a chat's notification answers, by its thread. */
+    private val approvalShown = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** Answered, here or anywhere: its notification has nothing left to ask. */
+    fun removeApproval(requestId: String) {
+        val threadId = approvalShown.entries.firstOrNull { it.value == requestId }?.key ?: return
+        approvalShown.remove(threadId)
+        val tag = "question:$threadId"
+        runCatching { NotificationManagerCompat.from(context).cancel(tag, tag.hashCode()) }
     }
 
     private val clampWsRe = Regex("\\s+")
@@ -303,15 +322,15 @@ object PushCenter {
      * `willPresent`: the reader looking at that very conversation already
      * has the reply on screen, a banner over it would be noise.
      */
-    private fun post(app: AppModel, info: PushInfo, title: String, body: String, urgent: Boolean) {
+    private fun post(app: AppModel, info: PushInfo, title: String, body: String, urgent: Boolean, approval: PendingApproval? = null) {
         val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-        if (foreground && app.visibleThread?.threadId == info.threadId) return
+        if (foreground && (app.root ?: app).visibleThread?.threadId == info.threadId) return
         val ring = NotifyGate.shared.local(NotifySettings.prefs, urgent)
         if (ring == Ring.None) return
-        show(info, title, body, ring)
+        show(info, title, body, ring, approval = approval)
     }
 
-    private fun show(info: PushInfo, title: String, body: String, ring: Ring, tag: String? = null) {
+    private fun show(info: PushInfo, title: String, body: String, ring: Ring, tag: String? = null, approval: PendingApproval? = null) {
         refresh()
         if (!status.isOn) return
         // Each Legion question stands on its own; the rest replace their chat's last.
@@ -337,7 +356,10 @@ object PushCenter {
             // A summary is news of its own each time, even over the last one.
             .setOnlyAlertOnce(tag == null)
             .setContentIntent(pi)
+            .apply { if (approval != null) ApprovalActions.add(this, context, approval, info.mac) }
             .build()
+        // One a chat: a later question in it takes the buttons' place.
+        if (tag == null && info.kind == "question") approval?.let { approvalShown[info.threadId] = it.requestId } ?: approvalShown.remove(info.threadId)
         try {
             NotificationManagerCompat.from(context).notify(collapse, id, n)
             Log.app.info("notification posted (${info.kind}) → thread ${info.threadId}")
@@ -352,7 +374,7 @@ object PushCenter {
         Log.app.info("notification tapped → thread ${info.threadId}")
         val pane = info.threadId.removePrefix(me.yetone.alma.agents.AgentRoute.PANE_PREFIX)
         if (info.kind == "agent" && pane != info.threadId) app.openAgentAlert(pane, info.threadId, info.mac, info.at, info.mesh)
-        else app.open(info.threadId, info.mac)
+        else app.open(info.threadId, info.mac, write = info.write)
         // A squad's question: its battle sheet opens over the commander's chat.
         if (info.kind == "legion" && info.legionOp != null && info.legionAsk != null) {
             app.legionOpen = me.yetone.alma.legion.LegionOpenRequest(info.legionOp, info.legionAsk)

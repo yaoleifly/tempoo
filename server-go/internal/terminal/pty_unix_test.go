@@ -171,6 +171,16 @@ func TestPTYResizeAndInput(t *testing.T) {
 	}
 }
 
+func TestPTYStartsAtTheClientsSize(t *testing.T) {
+	has := func(want string) func(string) bool {
+		return func(out string) bool { return strings.Contains(out, want) }
+	}
+	spec := shSpec(t, "-c", "stty size; sleep 30")
+	checkCreatedAt(t, spec, `{"workspaceId":"w1","cols":101,"rows":33}`, has("33 101"), 1)
+	// A client that predates the fields: 80x24, then its own size.
+	checkCreatedAt(t, spec, `{"workspaceId":"w1"}`, has("24 80"), 2)
+}
+
 func TestPTYKillReachesChildren(t *testing.T) {
 	nl := &nodeLog{}
 	m := NewManager(nl.node)

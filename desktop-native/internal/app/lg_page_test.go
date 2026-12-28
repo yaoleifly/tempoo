@@ -85,12 +85,68 @@ func (f *lgFakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// TestLegionOpensAtTheProjectInView: two projects with a squad each. Opened
+// from a chat of the second, the page shows the second's, whatever squad was
+// looked at last, and the deploy dialog names its folder (X: @0x0000001b).
+func TestLegionOpensAtTheProjectInView(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	a := New()
+	defer a.cancel()
+	a.client = api.NewClient("http://127.0.0.1:1")
+	a.sb.workspaces = []api.Workspace{{ID: "p1", Path: "/x/shop", Name: "shop"}, {ID: "p2", Path: "/x/blog", Name: "blog"}, {ID: "p3", Path: "/x/notes", Name: "notes"}}
+	p1, p2, p3 := "p1", "p2", "p3"
+	a.threads = []api.Thread{{ID: "t1", WorkspaceID: &p1}, {ID: "t2", WorkspaceID: &p2}, {ID: "t3", WorkspaceID: &p3}}
+	squads := []api.LegionSquad{{ID: "sq1", Name: "main", Cwd: "/x/shop", ProjectID: &p1}, {ID: "sq2", Name: "main 2", Cwd: "/x/blog"}}
+	open := func(chat string) *lgState {
+		a.cv.page, a.current = "", chat
+		a.lgOpen()
+		return a.lg()
+	}
+
+	st := open("t1")
+	st.squads = squads
+	a.lgPickOf(st)
+	a.lgSelect("sq1") // looked at last
+	if st = open("t2"); st.squadID != "sq2" || st.place != "p2" {
+		t.Fatalf("from blog: squad %q, place %q", st.squadID, st.place)
+	}
+	// The squads come after the page is open.
+	st.squads, st.squadID = nil, "sq1"
+	if st = open("t2"); st.squadID != "sq1" {
+		t.Fatalf("picked %q with no squads read", st.squadID)
+	}
+	st.squads = squads
+	a.lgPickOf(st)
+	if st.squadID != "sq2" {
+		t.Fatalf("squads read after: %q", st.squadID)
+	}
+	// A squad picked on the page stays when the list is read again.
+	a.lgSelect("sq1")
+	a.lgPickOf(st)
+	if st.squadID != "sq1" {
+		t.Fatalf("the person's pick was taken back: %q", st.squadID)
+	}
+	// A project with no squad keeps the last one, and says whose it is.
+	if st = open("t3"); st.squadID != "sq1" || st.place != "p3" {
+		t.Fatalf("from notes: squad %q, place %q", st.squadID, st.place)
+	}
+	for dir, want := range map[string]bool{"/x/blog": true, "/x/blog/a": true, "/x/blog-old": false, "/x": false, `C:\w\blog`: false} {
+		if lgUnder(dir, "/x/blog") != want {
+			t.Errorf("lgUnder(%q) = %v", dir, !want)
+		}
+	}
+	if !lgUnder(`C:\w\blog\a`, `C:\w\blog`) || lgUnder("/x", "") {
+		t.Error("lgUnder: windows or empty root")
+	}
+}
+
 // TestLegionAssembleAndDeploy: the empty page assembles the project's
 // squad in one click, shows it (scaffold bar, members, objectives,
 // orders), and Deploy opens the commander's chat; a
 // legion_changed event then shows the operation.
 func TestLegionAssembleAndDeploy(t *testing.T) {
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	chIsolateLocal(t)
 	fs := &lgFakeServer{bodies: map[string]map[string]any{}}
 	srv := httptest.NewServer(fs)
 	defer srv.Close()
@@ -162,11 +218,47 @@ func TestLegionAssembleAndDeploy(t *testing.T) {
 	if err := tt.Click("Deploy"); err != nil {
 		t.Fatal(err)
 	}
-	run("the deploy dialog", func() bool { return a.lg().deploy.open && tt.HasText("Deploy alma") })
-	a.lg().deploy.task = "Ship offline mode"
+	run("the deploy dialog", func() bool { return a.lg().deploy.open && tt.HasText("Deploy alma") && tt.HasText("/x/alma") })
+	// What is written stays through a closed dialog (X: @KoKoQwQ46), for
+	// this squad only, and typing goes on at its end.
+	st := a.lg()
+	draft := func() string { v, _ := cvLocalGet(lgDraftKey(st.host, "sq1")); return v }
+	tt.Type("Ship offline")
 	tt.Frame()
+	if got := draft(); got != "Ship offline" {
+		t.Fatalf("kept draft = %q", got)
+	}
+	tt.Key(0, ui.KeyEscape)
+	fade := func() { tt.Frame(); tt.Advance(400 * time.Millisecond); tt.Frame() }
+	fade()
+	run("the dialog gone", func() bool { return !st.deploy.open && !tt.HasText("Deploy alma") })
+	st.lgOpenDeploy("another squad")
+	if st.deploy.task != "" {
+		t.Fatalf("another squad's dialog opened with %q", st.deploy.task)
+	}
+	st.deploy.open = false
+	fade()
+	run("the dialog gone again", func() bool { return !tt.HasText("Deploy alma") })
+	if err := tt.Click("Deploy"); err != nil {
+		t.Fatal(err)
+	}
+	run("the draft back", func() bool { return st.deploy.open && st.deploy.task == "Ship offline" })
+	tt.Type(" mode")
+	tt.Frame()
+	if st.deploy.task != "Ship offline mode" || draft() != "Ship offline mode" {
+		t.Fatalf("typed on: task %q, kept %q", st.deploy.task, draft())
+	}
 	shot("legion-deploy.png")
-	a.lg().deploy.task = "Ship offline mode"
+	st.deploy.task = strings.TrimSpace(strings.Repeat("Ship offline mode for the iOS app, with every screen that can be read without a network.\n", 30))
+	tt.Frame()
+	tt.Frame()
+	shot("legion-deploy-long.png")
+	if r, ok := tt.Find("Cancel"); !ok || r.Y+r.H > 1100 {
+		t.Fatalf("a long task pushed the buttons out: %v %v", r, ok)
+	}
+	st.deploy.task = "Ship offline mode"
+	tt.Frame()
+	tt.Frame()
 	btns := tt.FindAll("Deploy")
 	if len(btns) < 2 {
 		t.Fatalf("Deploy buttons: %v", btns)
@@ -179,6 +271,9 @@ func TestLegionAssembleAndDeploy(t *testing.T) {
 	fs.mu.Unlock()
 	if db["squad"] != "sq1" || db["task"] != "Ship offline mode" {
 		t.Fatalf("deploy body = %v", db)
+	}
+	if got := draft(); got != "" || st.deploy.task != "" {
+		t.Fatalf("a sent task is still kept: %q, %q", got, st.deploy.task)
 	}
 
 	// Back on the page, an event shows the operation.

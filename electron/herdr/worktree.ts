@@ -2,6 +2,7 @@ import { execFile, execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { adjectives, animals, uniqueNamesGenerator } from 'unique-names-generator';
+import type { GitPrefs } from '../gitPrefs';
 import type { MachineExec } from './core-machine';
 import { wslGuestFolder } from './files';
 
@@ -150,7 +151,11 @@ case "$common" in */.git) repo=$(basename "$(dirname "$common")") ;; *) repo=$(b
 printf 'STEP\\trepo\\t%s\\n' "$repo"
 base=$2
 shift 2
-remote=$(git remote 2>/dev/null | grep -x origin || git remote 2>/dev/null | head -n 1)
+remote=$({ [ -n "$ALMA_GIT_REMOTE" ] && git remote 2>/dev/null | grep -Fx -e "$ALMA_GIT_REMOTE"; } || git remote 2>/dev/null | grep -x origin || git remote 2>/dev/null | head -n 1)
+want=
+if [ -z "$base" ]; then
+  if [ "$ALMA_GIT_BASE" = HEAD ]; then base=HEAD; else want=$ALMA_GIT_BASE; fi
+fi
 start=HEAD
 if [ "$base" = HEAD ] || [ "$base" = head ]; then
   start=HEAD
@@ -164,6 +169,8 @@ elif [ -n "$remote" ]; then
     if git rev-parse --verify --quiet "refs/remotes/$remote/$base" >/dev/null; then start="$remote/$base"
     elif git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then start=$base
     else printf 'ERR\\tbad_base\\t%s\\n' "$base"; exit 0; fi
+  elif [ -n "$want" ] && git rev-parse --verify --quiet "refs/remotes/$remote/$want" >/dev/null; then start="$remote/$want"
+  elif [ -n "$want" ] && git rev-parse --verify --quiet "$want^{commit}" >/dev/null; then start=$want
   else
     def=$(git symbolic-ref --quiet --short "refs/remotes/$remote/HEAD" 2>/dev/null)
     if [ -z "$def" ]; then
@@ -180,19 +187,27 @@ elif [ -n "$remote" ]; then
 elif [ -n "$base" ]; then
   git rev-parse --verify --quiet "$base^{commit}" >/dev/null || { printf 'ERR\\tbad_base\\t%s\\n' "$base"; exit 0; }
   start=$base
+elif [ -n "$want" ] && git rev-parse --verify --quiet "$want^{commit}" >/dev/null; then start=$want
 fi
 printf 'STEP\\tbase\\t%s\\n' "$start"
 dir="\${ALMA_WORKTREES_DIR:-$HOME/alma/worktrees}/$repo"
+pre=$ALMA_GIT_BRANCH_PREFIX
+up=$pre
+while [ "$up" != "\${up%/*}" ]; do
+  up=\${up%/*}
+  git show-ref --verify --quiet "refs/heads/$up" && pre=
+done
 for name in "$@"; do
   [ -e "$dir/$name" ] && continue
-  git show-ref --verify --quiet "refs/heads/$name" && continue
+  case "$name" in "$pre"*) branch=$name ;; *) branch=$pre$name ;; esac
+  git show-ref --verify --quiet "refs/heads/$branch" && continue
   show="$dir/$name"
   if [ -n "$HOME" ]; then case "$show" in "$HOME"/*) show="~\${show#"$HOME"}" ;; esac; fi
   printf 'STEP\\tdir\\t%s\\n' "$show"
   mkdir -p "$dir" || { printf 'ERR\\tgit_failed\\tcannot make %s\\n' "$dir"; exit 0; }
-  printf 'STEP\\tbranch\\t%s\\n' "$name"
-  if out=$(git worktree add --quiet -b "$name" "$dir/$name" "$start" 2>&1 </dev/null); then
-    printf 'OK\\t%s\\t%s\\t%s\\n' "$dir/$name" "$name" "$prefix"
+  printf 'STEP\\tbranch\\t%s\\n' "$branch"
+  if out=$(git worktree add --quiet -b "$branch" "$dir/$name" "$start" 2>&1 </dev/null); then
+    printf 'OK\\t%s\\t%s\\t%s\\n' "$dir/$name" "$branch" "$prefix"
   else
     printf 'ERR\\tgit_failed\\t%s\\n' "$(printf '%s' "$out" | tr '\\n\\t' '  ')"
   fi
@@ -291,6 +306,7 @@ export async function makeWorktree(opts: {
      * whose folders this computer's path doesn't name.
      */
     worktreesDir?: string | null;
+    git?: GitPrefs;
 }): Promise<MadeWorktree> {
     const names = opts.names ?? worktreeNames();
     const platform = opts.platform ?? process.platform;
@@ -299,12 +315,20 @@ export async function makeWorktree(opts: {
     let toHost = (p: string) => p;
     let run = opts.run;
     if (!run) {
+        // SSH and WSL do not inherit this process's environment. Quote each
+        // value for the inner shell, then quote the whole script for SSH.
+        const { defaultRemote = '', defaultBaseBranch = '', branchPrefix = '' } = opts.git ?? {};
+        const vars =
+            defaultRemote || defaultBaseBranch || branchPrefix
+                ? `ALMA_GIT_REMOTE=${shq(defaultRemote)} ALMA_GIT_BASE=${shq(defaultBaseBranch)} ALMA_GIT_BRANCH_PREFIX=${shq(branchPrefix)}`
+                : '';
+        const script = vars + WORKTREE_SCRIPT;
         if (opts.machine) {
             if (!opts.exec) throw new WorktreeError('unsupported', 'That computer can’t be reached to make a worktree.');
             const exec = opts.exec;
             const machine = opts.machine;
             run = async (args, ms) => {
-                const line = `sh -c ${shq(WORKTREE_SCRIPT)} sh ${args.map(shq).join(' ')}`;
+                const line = `sh -c ${shq(script)} sh ${args.map(shq).join(' ')}`;
                 const r = await exec(machine, line, Math.ceil(ms / 1000));
                 return r.stdout.toString('utf8');
             };
@@ -314,18 +338,18 @@ export async function makeWorktree(opts: {
                 cwd = guest.posix;
                 const distro = guest.distro;
                 toHost = p => `\\\\wsl.localhost\\${distro}${p.replace(/\//g, '\\')}`;
-                run = (args, ms, onLine) => runFile('wsl.exe', ['-d', distro, '-e', 'sh', '-c', WORKTREE_SCRIPT, 'sh', ...args], ms, onLine);
+                run = (args, ms, onLine) => runFile('wsl.exe', ['-d', distro, '-e', 'sh', '-c', script, 'sh', ...args], ms, onLine);
             } else {
                 const sh = gitForWindowsSh();
                 if (!sh) throw new WorktreeError('unsupported', 'Worktrees on Windows need Git for Windows (its sh.exe).');
                 toHost = p => windowsPathOfMsys(p);
                 // Forward slashes for Git for Windows' sh: D:/x.
                 const env = worktreesDirEnv(opts.worktreesDir?.replace(/\\/g, '/'));
-                run = (args, ms, onLine) => runFile(sh, ['-c', WORKTREE_SCRIPT, 'sh', ...args], ms, onLine, env);
+                run = (args, ms, onLine) => runFile(sh, ['-c', script, 'sh', ...args], ms, onLine, env);
             }
         } else {
             const env = worktreesDirEnv(opts.worktreesDir);
-            run = (args, ms, onLine) => runFile('sh', ['-c', WORKTREE_SCRIPT, 'sh', ...args], ms, onLine, env);
+            run = (args, ms, onLine) => runFile('sh', ['-c', script, 'sh', ...args], ms, onLine, env);
         }
     }
     const onStep = opts.onStep;

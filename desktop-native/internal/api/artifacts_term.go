@@ -19,6 +19,11 @@ type ArtTermMsg struct {
 	Cols     int    `json:"cols,omitempty"`
 	Rows     int    `json:"rows,omitempty"`
 	Error    string `json:"error,omitempty"`
+
+	// Pty, in the first terminal_resize, is "conpty" where Windows' console
+	// draws the terminal. A terminal_output with a grid is history written
+	// at that grid.
+	Pty string `json:"pty,omitempty"`
 }
 
 // ArtTermConn is one terminal session's socket. Its callbacks run on the

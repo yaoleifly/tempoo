@@ -1007,6 +1007,14 @@ enum ImageEditInstruction {
 
         static var current: Strings {
             let lang = Locale.preferredLanguages.first ?? "en"
+            if HoldToTalkWords.isTraditional(lang) {
+                return Strings(
+                    directive: "請直接編輯下面這張已標註的圖片（務必用影像編輯能力在原圖上修改，不要重新產生一張新圖）。",
+                    sourcePathLabel: "要編輯的來源圖片本機路徑（請用它作為編輯輸入）：",
+                    visibleHeader: "🖌️ 請按下面的標註修改這張圖片（編號對應圖上的區域）：",
+                    overallLabel: "整體說明："
+                )
+            }
             if lang.hasPrefix("zh") {
                 return Strings(
                     directive: "请直接编辑下面这张已标注的图片（务必用图像编辑能力在原图上修改，不要重新生成一张新图）。",
@@ -1021,6 +1029,14 @@ enum ImageEditInstruction {
                     sourcePathLabel: "編集元画像のローカルパス（編集入力に使用）：",
                     visibleHeader: "🖌️ 下記の注釈に従ってこの画像を編集してください（番号は画像上の領域に対応）：",
                     overallLabel: "全体："
+                )
+            }
+            if lang.hasPrefix("ko") {
+                return Strings(
+                    directive: "주석이 표시된 이 이미지를 직접 편집해 주세요(원본에 이미지 편집 기능을 사용하고, 새 이미지를 생성하지 마세요).",
+                    sourcePathLabel: "원본 이미지의 로컬 경로(편집 입력으로 사용하세요): ",
+                    visibleHeader: "🖌️ 아래 표시에 따라 이 이미지를 편집해 주세요(번호는 이미지의 영역과 일치해요):",
+                    overallLabel: "전체: "
                 )
             }
             return Strings(
@@ -1039,7 +1055,7 @@ enum ImageEditInstruction {
     /// no instruction to edit the image itself.
     static func draft(marks: [ImageAnnotation.Result.Mark], note: String) -> String {
         let lang = Locale.preferredLanguages.first ?? "en"
-        let header = lang.hasPrefix("zh") ? "图上的标注（序号对应图中区域）：" : lang.hasPrefix("ja") ? "画像の注釈（番号は画像上の領域に対応）：" : "Marks on the image (numbers match the regions):"
+        let header = HoldToTalkWords.isTraditional(lang) ? "圖上的標註（編號對應圖中區域）：" : lang.hasPrefix("zh") ? "图上的标注（序号对应图中区域）：" : lang.hasPrefix("ja") ? "画像の注釈（番号は画像上の領域に対応）：" : lang.hasPrefix("ko") ? "이미지의 표시(번호는 영역과 일치해요):" : "Marks on the image (numbers match the regions):"
         let lines = marks.map { m in "\(m.index >= 1 && m.index <= 20 ? String(circled[m.index - 1]) : "\(m.index).") \(m.label)" }
         var parts: [String] = []
         if !lines.isEmpty { parts.append(([header] + lines).joined(separator: "\n")) }

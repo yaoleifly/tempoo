@@ -1,0 +1,30 @@
+/* The agents Live Activity (AgentsLiveActivity.swift). The widget extension
+   doesn't see the app's strings, so it carries its own. */
+"Agents" = "에이전트";
+"Needs your input" = "입력 필요";
+"Working" = "작업 중";
+"All done" = "모두 완료";
+"%lld waiting" = "대기 중 %lld개";
+"%lld working" = "작업 중 %lld개";
+
+/* Quick Chat Home Screen & Lock Screen widget (QuickChatWidget.swift). */
+"Quick Chat" = "퀵챗";
+"Jump straight into a new chat, Alma, voice input, or Agents." = "새 채팅, Alma, 음성 입력, 에이전트로 바로 이동해요.";
+"Choose what tapping the small or lock screen widget opens." = "작은 위젯이나 잠금 화면 위젯을 탭했을 때 열 항목을 선택하세요.";
+"Action" = "동작";
+"New Chat" = "새 채팅";
+"Voice Chat" = "음성 채팅";
+"Voice" = "음성";
+"Start a fresh conversation" = "새로운 대화 시작";
+"Open Alma's main chat" = "Alma의 기본 채팅 열기";
+"Open Alma ready to listen" = "바로 들을 수 있는 상태로 Alma 열기";
+"Tap and speak right away" = "탭하고 바로 말하기";
+"Check running agents" = "실행 중인 에이전트 확인";
+"Ask Alma…" = "Alma에게 물어보기…";
+"Ask Alma anything…" = "Alma에게 무엇이든 물어보기…";
+"Message Alma…" = "Alma에게 메시지 보내기…";
+"Speak now…" = "지금 말하세요…";
+"View agents" = "에이전트 보기";
+"Alma · New Chat" = "Alma · 새 채팅";
+"Alma · Voice" = "Alma · 음성";
+"Alma · Agents" = "Alma · 에이전트";

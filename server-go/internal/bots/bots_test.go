@@ -394,6 +394,7 @@ type postedMsg struct {
 	text     string
 	botID    string
 	source   string
+	model    string // what the author says it was written with
 }
 
 func (f *fakeHost) CreateRoomThread(ctx context.Context, title, _, _ string) (string, error) {
@@ -588,12 +589,12 @@ func (f *fakeHost) PostRoomMessage(_ context.Context, threadID, text string, aut
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.msgSeq++
-	bid := ""
+	bid, ran := "", ""
 	if author != nil {
-		bid = author.BotID
+		bid, ran = author.BotID, author.Model
 	}
 	id := "msg_" + strconv.Itoa(f.msgSeq)
-	f.posted = append(f.posted, postedMsg{threadID: threadID, text: text, botID: bid, source: source})
+	f.posted = append(f.posted, postedMsg{threadID: threadID, text: text, botID: bid, source: source, model: ran})
 	if f.msgTexts == nil {
 		f.msgTexts = map[string]string{}
 	}
@@ -737,7 +738,7 @@ func TestOrchestratorSchedulingMentionsCircuitBreakersAndGoalDispatch(t *testing
 	}
 	host.mu.Unlock()
 	host.human("Let's plan the launch.")
-	if err := orch.OnUserMessage(ctx, room.ThreadID, "Let's plan the launch."); err != nil {
+	if err := orch.OnUserMessage(ctx, room.ThreadID, "", "Let's plan the launch."); err != nil {
 		t.Fatal(err)
 	}
 	waitForCondition(t, 2*time.Second, func() bool {
@@ -814,6 +815,57 @@ func TestOrchestratorSchedulingMentionsCircuitBreakersAndGoalDispatch(t *testing
 	}
 	if gFinal.Status != "review" {
 		t.Fatalf("expected goal status=review once all tasks done, got %q", gFinal.Status)
+	}
+}
+
+func TestGoalFailedDependencyWakesRoomBotsWhenBlocked(t *testing.T) {
+	ctx := context.Background()
+	db, dir := openTestDB(t)
+	reg := NewRegistry(func() *sql.DB { return db }, dir)
+	_, _ = reg.EnsureDefaultBot(ctx, "th_main")
+	des, err := reg.CreateBot(ctx, CreateBotInput{Name: "Des", Slug: "des"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev, err := reg.CreateBot(ctx, CreateBotInput{Name: "Dev", Slug: "dev"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	orch := NewOrchestrator(reg)
+	fastRoomTiming(t, orch)
+	host := &fakeHost{db: db}
+	orch.Attach(host)
+
+	room, err := orch.CreateRoom(ctx, CreateRoomInput{
+		Title:        "Blocked DAG Room",
+		MemberBotIDs: []string{des.ID, dev.ID},
+		LeadBotID:    des.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := orch.Goals.UpsertGoal(ctx, room.ThreadID, UpsertGoalInput{Title: "Ship", LeadBotID: des.ID}); err != nil {
+		t.Fatal(err)
+	}
+	t1, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "Design", OwnerBotID: des.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "Build", OwnerBotID: dev.ID, DependsOn: []string{t1.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := orch.ApproveAndStartGoal(ctx, room.ThreadID); err != nil {
+		t.Fatal(err)
+	}
+
+	orch.OnBackgroundRunFinished(ctx, room.ThreadID, t1.ID, "run_"+t1.ID, "th_"+t1.ID, "failed", "", "Interrupted (Alma quit while it ran)")
+
+	orch.mu.Lock()
+	st := orch.rooms[room.ThreadID]
+	woke := st != nil && st.activeLocked()
+	orch.mu.Unlock()
+	if !woke {
+		t.Fatal("expected room bots to wake when remaining todo tasks are blocked on a failed dependency")
 	}
 }
 
@@ -927,6 +979,37 @@ func TestRoutesAndTurnTokenAntiSpoofing(t *testing.T) {
 	})
 	if rec.Code != 200 {
 		t.Fatalf("expected 200 when designer edits own SOUL, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Its own USER.md is the user's to write; saved blank it is gone.
+	if rec = doReq("GET", "/api/bots/"+desID, nil, nil); !strings.Contains(rec.Body.String(), `"user":""`) {
+		t.Fatalf("a bot says whether it has a USER.md of its own: %s", rec.Body.String())
+	}
+	if rec = doReq("PUT", "/api/bots/"+desID+"/user", map[string]any{"content": "x"}, map[string]string{"X-Alma-Turn-Token": desTok}); rec.Code != 403 {
+		t.Fatalf("a turn rewrote who the bot talks with: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doReq("PUT", "/api/bots/"+desID+"/user", map[string]any{"content": "Sam, my partner"}, nil)
+	if rec.Code != 200 {
+		t.Fatalf("USER.md: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec = doReq("GET", "/api/bots/"+desID, nil, nil); !strings.Contains(rec.Body.String(), `"user":"Sam, my partner"`) {
+		t.Fatalf("USER.md didn't stay: %s", rec.Body.String())
+	}
+	if rec = doReq("PUT", "/api/bots/"+desID+"/user", map[string]any{"content": " \n"}, nil); rec.Code != 200 {
+		t.Fatalf("blank USER.md: %d %s", rec.Code, rec.Body.String())
+	}
+	des, err := reg.GetBot(context.Background(), desID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(des.SoulPath), "USER.md")); !os.IsNotExist(err) {
+		t.Fatalf("a blank USER.md was kept (%v)", err)
+	}
+	if rec = doReq("PUT", "/api/bots/"+DefaultBotID+"/user", map[string]any{"content": "x"}, nil); rec.Code != 400 {
+		t.Fatalf("the default bot's USER.md is the shared one: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec = doReq("GET", "/api/bots/"+DefaultBotID, nil, nil); strings.Contains(rec.Body.String(), `"user":`) {
+		t.Fatalf("the default bot offers a USER.md of its own: %s", rec.Body.String())
 	}
 
 	// Forged/invalid token on tool call -> 401 on resolveCallerBotID!

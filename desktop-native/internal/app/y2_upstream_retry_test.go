@@ -92,6 +92,44 @@ func TestY2UpstreamRetryCountdownAndLocales(t *testing.T) {
 	}
 }
 
+// A turn that moves on to a backup model says which one, and why.
+func TestY2UpstreamRetrySwitchesModel(t *testing.T) {
+	t.Cleanup(func() { i18n.SetLanguage("en") })
+	a := New()
+	a.current = "t1"
+	a.handleEvent(api.Event{Type: "thread_generating", Data: json.RawMessage(`{"id":"t1","isGenerating":true}`)})
+	for _, c := range []struct{ lang, data, want string }{
+		{"en", `"statusCode":429,"message":"You exceeded your quota","model":"p1:gpt-5.2:high"`, "You exceeded your quota · switching to gpt-5.2:high…"},
+		{"zh-CN", `"statusCode":429,"message":"You exceeded your quota","model":"p1:gpt-5.2:high"`, "You exceeded your quota，换用 gpt-5.2:high…"},
+		{"en", `"statusCode":503,"message":"Service Unavailable","model":"p1:m"`, "HTTP 503 · switching to m…"},
+		{"en", `"model":"p1:m"`, "Upstream error · switching to m…"},
+	} {
+		i18n.SetLanguage(c.lang)
+		a.handleEvent(api.Event{Type: "generation_retry", Data: json.RawMessage(`{"threadId":"t1","attempt":1,"maxAttempts":1,"retryInMs":200,` + c.data + `}`)})
+		if got, _ := a.y2TypingLabel(); got != c.want {
+			t.Errorf("%s: %q, want %q", c.lang, got, c.want)
+		}
+	}
+	// The backup model starting keeps the notice; its first words end it.
+	i18n.SetLanguage("en")
+	a.handleEvent(api.Event{Type: "thread_generating", Data: json.RawMessage(`{"id":"t1","isGenerating":true,"model":"p1:m"}`)})
+	if r := a.y2RetryFor("t1"); r == nil || r.model != "p1:m" {
+		t.Fatalf("the notice went when the backup model started: %+v", r)
+	}
+	a.handleEvent(api.Event{Type: "message_delta", Data: json.RawMessage(`{"threadId":"t1","messageId":"m1","deltas":[]}`)})
+	if r := a.y2RetryFor("t1"); r != nil {
+		t.Fatalf("still there after the first words: %+v", r)
+	}
+	// A turn on any other model is a new one, and so is an ordinary retry's.
+	for _, data := range []string{`"model":"p1:m"`, `"statusCode":500`} {
+		a.handleEvent(api.Event{Type: "generation_retry", Data: json.RawMessage(`{"threadId":"t1","attempt":1,"maxAttempts":1,` + data + `}`)})
+		a.handleEvent(api.Event{Type: "thread_generating", Data: json.RawMessage(`{"id":"t1","isGenerating":true,"model":"p1:other"}`)})
+		if r := a.y2RetryFor("t1"); r != nil {
+			t.Fatalf("%s: left over in a new turn: %+v", data, r)
+		}
+	}
+}
+
 func TestY2UpstreamRetryClearingAndThreadSwitch(t *testing.T) {
 	i18n.SetLanguage("en")
 	a := New()

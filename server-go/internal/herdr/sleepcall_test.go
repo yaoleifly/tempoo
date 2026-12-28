@@ -231,6 +231,63 @@ func TestSleepCallWakeOnce(t *testing.T) {
 	}
 }
 
+// TestSleepCallWakePreservesAccount: waking a sleeping chat forwards the
+// pane's account id to agent.start when its agent matches, and omits it when
+// it does not.
+func TestSleepCallWakePreservesAccount(t *testing.T) {
+	cases := []struct {
+		name    string
+		account AgentAccount
+		want    string
+	}{
+		{name: "matching agent", account: AgentAccount{ID: "acct-a", Agent: "claude"}, want: "acct-a"},
+		{name: "different agent", account: AgentAccount{ID: "acct-codex", Agent: "codex"}, want: ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			file := filepath.Join(dir, "sleeping.json")
+			entry := `{"panes":[{"pane_id":"hc:p1","agent":"claude","agent_session":{"value":"s1"},"cwd":null,"asleep":true}]}`
+			if err := os.WriteFile(file, []byte(entry), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			var gotAccount any
+			var hasAccount bool
+			ready := obj("workspaces", []any{}, "panes", []any{obj("pane_id", "hc:p1", "agent", "claude", "agent_status", "idle")})
+			r := NewCallRouter(dir, func(method string, params any, _ time.Duration) (any, error) {
+				switch method {
+				case "agent.start":
+					if p := objOf(params); p != nil {
+						gotAccount, hasAccount = p.Get("account")
+					}
+				case "pane.get":
+					return obj("pane", obj("pane_id", "hc:p1", "agent", nil)), nil
+				}
+				return obj("ok", true), nil
+			}, nil, func() (bool, bool) { return true, false }, func() *jsonx.Object { return ready }, func() {})
+			c := &SleepCalls{
+				Router:      r,
+				Asleep:      NewHerdrSleep(file, nil),
+				PaneAccount: func(string) AgentAccount { return tc.account },
+				Pause:       func(int) {},
+				Logf:        func(string, ...any) {},
+			}
+			if err := c.WakePane("hc:p1"); err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == "" {
+				if hasAccount {
+					t.Fatalf("unexpected account %v passed to agent.start", gotAccount)
+				}
+				return
+			}
+			if !hasAccount || gotAccount != tc.want {
+				t.Fatalf("agent.start account = %v (present=%v), want %q", gotAccount, hasAccount, tc.want)
+			}
+		})
+	}
+}
+
 // TestSleepCallMirrorsNode: the lines of index.ts and restart.ts this port
 // follows are still there (a change to them is a change to port).
 func TestSleepCallMirrorsNode(t *testing.T) {

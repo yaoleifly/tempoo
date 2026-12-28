@@ -34,7 +34,7 @@ alma memory stats
 
 ## When to Use
 
-- **User asks anything about the past** ("do you know what I like", "what did we discuss before", "what was that plan we talked about last time") → Search memories AND grep threads
+- **User asks anything about the past** ("do you know what I like", "what did we discuss before", "what was that plan we talked about last time") → Search memories AND grep threads, unless the user named the source to use
 - **User says "remember this"** → `alma memory add "..."`
 - **User asks "do you remember..."** → `alma memory search "..."` + `alma memory grep "..."`
 - **User says "forget about..."** → Search and delete matching memories
@@ -44,11 +44,13 @@ Store dates against the ORIGINAL source message's sent-at and known timezone, no
 
 ## Search Strategy
 
-When the user asks about past information, **always try both layers**:
+When the user asks about past information, **try both layers by default**:
 1. `alma memory search "<query>"` — semantic search for related concepts
 2. `alma memory grep "<keyword>"` — keyword search in conversation history
 
 If one layer returns nothing, try the other. They complement each other.
+
+**A limit the user sets on sources comes first.** When they ask for one thread, one project's records or one named source only, or for a blind test that must not see other chats or memories, search only there: `alma thread messages <id>` reads one thread, `alma messages search "<words>" --thread <id>` or `--project <id>` stays inside one. Do not widen the search to complete the two layers. If the answer is not in what they allowed, say so and ask before you look elsewhere.
 
 ## Conversation History Search
 

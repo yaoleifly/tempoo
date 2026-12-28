@@ -44,8 +44,23 @@ import java.util.concurrent.atomic.AtomicLong
 enum class TunnelRoute { Direct, Relay }
 
 /** Which kind of direct road: the Mac's LAN address, its Tailscale address,
- *  or across the open internet (its public address, or a WebRTC hole). */
-enum class DirectRoad { Lan, Tailscale, Internet }
+ *  its address on another virtual network the phone is on through its VPN
+ *  (EasyTier, ZeroTier, WireGuard; X: databottle), or across the open
+ *  internet (its public address, or a WebRTC hole). */
+enum class DirectRoad {
+    Lan, Tailscale, Vpn, Internet;
+
+    companion object {
+        /** The road to one of the candidates' `tailnet` addresses:
+         *  Tailscale's own are 100.64.0.0/10 and *.ts.net names. */
+        fun ofTailnet(host: String?): DirectRoad {
+            val h = host?.lowercase()?.removeSuffix(".") ?: return Tailscale
+            if (h.endsWith(".ts.net")) return Tailscale
+            val parts = h.split('.').map { it.toIntOrNull()?.takeIf { n -> n in 0..255 } }
+            return if (parts.size == 4 && null !in parts && parts[0] == 100 && parts[1] in 64..127) Tailscale else Vpn
+        }
+    }
+}
 
 /** Where the Mac's LAN server listens: `<hostname>.local` first, then its
  *  private IPv4s. [tailnet]: its Tailscale addresses, tried only when no
@@ -53,8 +68,7 @@ enum class DirectRoad { Lan, Tailscale, Internet }
  *  in they could win the race at home and fail the handshake).
  *  [publicHosts] (`public` in the JSON): its addresses on the open internet,
  *  a global IPv6 of its own or the router's IPv4 forwarded to it by UPnP.
- *  The same kind of road as the tailnet ([remote]), but reached over the
- *  phone's own network rather than Tailscale's VPN, and kept when Settings
+ *  The same kind of road as the tailnet ([remote]), but kept when Settings
  *  skips Tailscale. */
 data class LanCandidates(
     val port: Int,
@@ -74,9 +88,6 @@ data class LanCandidates(
     /** The "Tailscale only" setting: the tailnet addresses alone, or null
      *  when the Mac has reported none. */
     fun tailnetAlone(): LanCandidates? = if (tailnet.isEmpty()) null else LanCandidates(port, emptyList(), tailnet, emptyList())
-
-    /** The public road alone. */
-    fun publicOnly(): LanCandidates = LanCandidates(port, emptyList(), emptyList(), publicHosts)
 
     /** What kind of road [host] is, for the log: "tailnet", "public" or "". */
     fun roadLabel(host: String): String = when (host) {
@@ -267,7 +278,8 @@ data class Ipv4Subnet(val iface: String, val address: String, val prefixLength: 
  * a WireGuard tunnel), or the phone is hosting a Mobile Hotspot / USB tether
  * ([hotspotSubnets]). A VPN over Wi-Fi still has the Wi-Fi under it; one
  * over cellular may route to the Mac's network (Surge's Ponte, a home
- * WireGuard), so it is worth a probe too. Cellular alone never is.
+ * WireGuard), so it is worth a probe too. Cellular alone can still reach
+ * remote addresses, but is never a LAN.
  *
  * [tunnelOnly]: through a VPN with no Wi-Fi/Ethernet or hotspot under it. The
  * direct road, if any, rides the VPN over cellular, so [network] is the VPN itself.
@@ -277,9 +289,8 @@ data class NetworkSnapshot(
     val key: String,
     val network: Network?,
     val tunnelOnly: Boolean = false,
-    /** The VPN when one is the default network: Tailscale's tailnet is only
-     *  reachable through it, while [network] may be the Wi-Fi under it. The
-     *  LAN hosts are tried through it too when the Wi-Fi road fails. */
+    /** The VPN when one is the default network, while [network] may be
+     *  the Wi-Fi under it. LAN hosts are tried through it too when Wi-Fi fails. */
     val vpn: Network? = null,
     /** [network] is a Wi-Fi or Ethernet that is up but not the default
      *  network: Android put the phone's traffic on cellular (the Wi-Fi
@@ -292,10 +303,15 @@ data class NetworkSnapshot(
     /** Hotspot is the only local LAN (no upstream Wi-Fi/Ethernet or VPN). */
     val hotspotOnly: Boolean = false,
     /** The default upstream network (cellular) when [network] is left null
-     *  for hotspot-only LAN sockets so public hosts still have a road. */
+     *  for hotspot-only LAN sockets so remote hosts still have a road. */
     val upstream: Network? = null,
 ) {
     val hotspot: Boolean get() = hotspotSubnets.isNotEmpty()
+
+    /** A router or transparent proxy can route the tailnet without Android
+     *  reporting a VPN. Prefer the VPN when present, otherwise try the
+     *  same network as for a public address. */
+    val remoteNetwork: Network? get() = LanProbe.remoteRoad(network, vpn, upstream)
 
     fun matchesHotspot(host: String): Boolean = hotspotSubnets.any { it.contains(host) }
 
@@ -526,6 +542,9 @@ object LanProbe {
      */
     fun <N> lanRoads(network: N?, vpn: N?): List<N> = listOfNotNull(network, vpn?.takeIf { it != network })
 
+    /** The network for both the remote probe and its WebSocket. */
+    fun <N> remoteRoad(network: N?, vpn: N?, upstream: N?): N? = vpn ?: network ?: upstream
+
     /** The first of [roads] on which [probe] finds a host, in order: a later
      *  road is tried only when every earlier one found none. */
     suspend fun <N, A> firstOnRoads(roads: List<N>, probe: suspend (N) -> A?): Pair<A, N>? {
@@ -542,8 +561,7 @@ object LanProbe {
     fun tailnetTimeout(lanTimeoutMs: Long): Long = maxOf(lanTimeoutMs, TAILNET_PROBE_TIMEOUT)
 
     /** The LAN [LanCandidates.hosts] over [lanRoads], and beside them the
-     *  internet road: the tailnet addresses through the VPN, the public ones
-     *  over the default network (the VPN, else [NetworkSnapshot.network]);
+     *  tailnet and public addresses over [NetworkSnapshot.remoteNetwork];
      *  a LAN host that answers wins. `lanOnly` leaves the internet road out
      *  (it was slower than the relay a moment ago). Why each candidate
      *  failed goes into [failures] ("host: reason"), for the log. */
@@ -554,20 +572,19 @@ object LanProbe {
         lanOnly: Boolean = false,
         failures: MutableList<String>? = null,
     ): Reach? {
-        val roads = lanRoads(net.network, net.vpn)
+        val roads = if (net.local) lanRoads(net.network, net.vpn) else emptyList()
         val hotspotHosts = net.hotspotCandidates(c)
-        val vpn = net.vpn
+        val remote = net.remoteNetwork
         val far = mutableListOf<suspend () -> Reach?>()
-        if (!lanOnly && vpn != null && c.tailnet.isNotEmpty()) far += {
-            val p = firstReachable(c.copy(hosts = c.tailnet), vpn, tailnetTimeout(timeoutMs))
-            if (p.answer == null) failures?.let { f -> synchronized(f) { f.addAll(p.describe("tailnet")) } }
-            p.answer?.let { Reach(it.host, vpn, tailnet = true, address = it.address) }
-        }
-        val publicRoad = vpn ?: net.network ?: net.upstream
-        if (!lanOnly && publicRoad != null && c.publicHosts.isNotEmpty()) far += {
-            val p = firstReachable(c.copy(hosts = c.publicHosts), publicRoad, tailnetTimeout(timeoutMs))
-            if (p.answer == null) failures?.let { f -> synchronized(f) { f.addAll(p.describe("public")) } }
-            p.answer?.let { Reach(it.host, publicRoad, tailnet = true, address = it.address) }
+        if (!lanOnly && remote != null) {
+            for ((label, hosts) in listOf("tailnet" to c.tailnet, "public" to c.publicHosts)) {
+                if (hosts.isEmpty()) continue
+                far += {
+                    val p = firstReachable(c.copy(hosts = hosts), remote, tailnetTimeout(timeoutMs))
+                    if (p.answer == null) failures?.let { f -> synchronized(f) { f.addAll(p.describe(label)) } }
+                    p.answer?.let { Reach(it.host, remote, tailnet = true, address = it.address) }
+                }
+            }
         }
         val tailnet: (suspend () -> Reach?)? = when (far.size) {
             0 -> null
@@ -640,7 +657,7 @@ object LanProbe {
     }
 
     /** The first candidate host that accepts a TCP connection within `timeoutMs`,
-     *  all tried at once, over the local network only (never cellular). */
+     *  all tried at once over the selected network. */
     suspend fun firstReachable(c: LanCandidates, network: Network?, timeoutMs: Long): Probed<Answer> {
         if (network == null) return Probed(null, c.hosts.associateWith { "no local network to try it on" })
         return firstAnswering(c.hosts, timeoutMs) { host -> reachable(host, c.port, network, timeoutMs) }

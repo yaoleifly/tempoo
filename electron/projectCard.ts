@@ -24,6 +24,7 @@
  * claimed here.
  */
 import type { Application, Request, Response } from 'express';
+import { renderAgentsMd } from './agentsMd';
 import { databaseService } from './database-sqlite';
 import { parseReferenceUri } from '../shared/lib/references/core';
 import { resolveReference } from './references/registry';
@@ -387,8 +388,8 @@ export function useGoTurnProject(base: string, secret: string): void {
 }
 
 /** request build R7b3: what /turn/project takes, or null when Go does not render the block. */
-export function projectContextGoBody(threadId: string): Record<string, unknown> | null {
-    return goTurnProject ? { threadId } : null;
+export function projectContextGoBody(threadId: string, acp = false): Record<string, unknown> | null {
+    return goTurnProject ? { threadId, acp } : null;
 }
 
 /**
@@ -396,11 +397,11 @@ export function projectContextGoBody(threadId: string): Record<string, unknown> 
  * answers {"result": text} or {"fallback": reason}; on a fallback (or a
  * failed request) this process renders it.
  */
-export async function buildProjectContext(threadId: string, framed?: { result?: string; fallback?: string }): Promise<string> {
+export async function buildProjectContext(threadId: string, framed?: { result?: string; fallback?: string }, acp = false): Promise<string> {
     if (framed) {
         if (typeof framed.result === 'string') return framed.result;
         console.warn('[GoTurnProject] fallback:', framed.fallback);
-        return renderProjectContext(threadId);
+        return renderProjectContext(threadId, acp);
     }
     const server = goTurnProject;
     if (server) {
@@ -408,7 +409,7 @@ export async function buildProjectContext(threadId: string, framed?: { result?: 
             const res = await fetch(server.base + '/__alma_go/turn/project', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret },
-                body: JSON.stringify({ threadId }),
+                body: JSON.stringify({ threadId, acp }),
             });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const out = (await res.json()) as { result?: string; fallback?: string };
@@ -418,10 +419,11 @@ export async function buildProjectContext(threadId: string, framed?: { result?: 
             console.warn('[GoTurnProject] bridge failed:', err instanceof Error ? err.message : err);
         }
     }
-    return renderProjectContext(threadId);
+    return renderProjectContext(threadId, acp);
 }
 
-export function renderProjectContext(threadId: string): string {
+/** acp: the turn goes to an ACP agent, which reads the project's AGENTS.md files by itself. */
+export function renderProjectContext(threadId: string, acp = false): string {
     let ws: ReturnType<typeof databaseService.getWorkspaceById>;
     try {
         const thread = databaseService.getThreadById(threadId);
@@ -431,7 +433,9 @@ export function renderProjectContext(threadId: string): string {
         return '';
     }
     if (!ws || ws.isTemporary) return '';
-    const folders = renderProjectFolders(ws.path, additionalPathsOf(ws));
+    // A remote project's folder is on its own machine: nothing to read here.
+    const instructions = acp || ws.remoteHostId ? '' : renderAgentsMd(ws.path);
+    const folders = [renderProjectFolders(ws.path, additionalPathsOf(ws)), instructions].filter(Boolean).join('\n');
     const card = parseProjectCard((ws as { projectCard?: string | null }).projectCard);
     const cfg = parseProjectConfig((ws as { projectConfig?: string | null }).projectConfig);
     if (!card && !cfg) return folders;

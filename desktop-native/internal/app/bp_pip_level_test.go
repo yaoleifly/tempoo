@@ -291,6 +291,32 @@ func TestC4PipShiftedBoundsClampsToWorkArea(t *testing.T) {
 	}
 }
 
+// The panel is anchored to the main window's bottom-right corner (where it
+// opens, above the composer): a move carries it by the move, a resize by how
+// far the right/bottom edges went, and a resize that only drags the left or
+// top edge leaves it alone.
+func TestC4PipAnchorDeltaFollowsBottomRightCorner(t *testing.T) {
+	last := mygo.Rectangle{X: 100, Y: 100, Width: 1200, Height: 800}
+	cases := []struct {
+		name   string
+		next   mygo.Rectangle
+		dx, dy int
+	}{
+		{"move", mygo.Rectangle{X: 150, Y: 40, Width: 1200, Height: 800}, 50, -60},
+		{"grow right and bottom", mygo.Rectangle{X: 100, Y: 100, Width: 1400, Height: 900}, 200, 100},
+		{"shrink right and bottom", mygo.Rectangle{X: 100, Y: 100, Width: 1000, Height: 700}, -200, -100},
+		{"drag left and top edges only", mygo.Rectangle{X: 300, Y: 250, Width: 1000, Height: 650}, 0, 0},
+		{"maximize", mygo.Rectangle{X: 0, Y: 0, Width: 1920, Height: 1040}, 620, 140},
+		{"move and resize together", mygo.Rectangle{X: 50, Y: 60, Width: 1300, Height: 700}, 50, -140},
+	}
+	for _, c := range cases {
+		dx, dy := c4PipAnchorDelta(last, c.next)
+		if dx != c.dx || dy != c.dy {
+			t.Errorf("%s: delta = %d,%d, want %d,%d", c.name, dx, dy, c.dx, c.dy)
+		}
+	}
+}
+
 func TestSettingsPipConsistencyAndSearch(t *testing.T) {
 	s := &settingsWindow{local: map[string]any{"computerUsePipEnabled": false}}
 	if s.raw("chat.browserAutoPip") != nil {

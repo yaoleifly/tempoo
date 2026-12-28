@@ -99,6 +99,24 @@ class BotIMChatTest {
         assertEquals("on it\n\ndone", BotIMChat.visibleText(m))
     }
 
+    /** A room's reply says what it was written with, as the computer recorded
+     *  it (X: @ycyc0421); a bot whose model changed starts a new run, which
+     *  names the new one. A 1:1 chat draws no name, so nothing splits there. */
+    @Test fun roomRepliesSayWhatTheyRanOn() {
+        fun ran(harness: String, model: String) =
+            JsonValue.of("botId" to "dev", "slug" to "dev", "name" to "Developer", "harness" to harness, "modelName" to model)
+        val said = listOf(
+            message("a", MessageRole.Assistant, listOf(text(0, "On it.")), at(7, 0, 0), bot("dev", "Developer")),
+            message("b", MessageRole.Assistant, listOf(text(0, "Fixed.")), at(7, 0, 5), ran("Claude Code", "Opus 5.6")),
+            message("c", MessageRole.Assistant, listOf(text(0, "Shipped.")), at(7, 0, 10), ran("Claude Code", "Opus 5.6")),
+            message("d", MessageRole.Assistant, listOf(text(0, "Checked.")), at(7, 0, 15), ran("Alma", "Claude Opus 5.6")),
+        )
+        val rows = BotIMChat.rows(said, zone, room = true).filterNotNull()
+        assertEquals(listOf(null, "Claude Code · Opus 5.6", "Claude Code · Opus 5.6", "Alma · Claude Opus 5.6"), rows.map { it.author?.ran })
+        assertEquals(listOf(true, true, false, true), rows.map { it.head })
+        assertEquals(listOf(true, false, false, false), BotIMChat.rows(said, zone).filterNotNull().map { it.head })
+    }
+
     // The Mac's reminder to keep a promise, a compaction's summary and
     // indicator draw no bubble, as in the chat list: the nudge showed as the
     // user's own "[System: Your last message told the user…" (Discord: junjie).

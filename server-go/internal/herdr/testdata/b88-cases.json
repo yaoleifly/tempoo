@@ -2655,6 +2655,90 @@
   "session": "sess-1"
  },
  {
+  "name": "flags/codex/3",
+  "op": "keptFlags",
+  "agent": "codex",
+  "argv": [
+   "codex",
+   "--no-daemon",
+   "resume",
+   "abc"
+  ],
+  "session": "sess-1"
+ },
+ {
+  "name": "flags/codex/4",
+  "op": "keptFlags",
+  "agent": "codex",
+  "argv": [
+   "codex",
+   "--no-daemon",
+   "resume",
+   "resume",
+   "abc"
+  ],
+  "session": "sess-1"
+ },
+ {
+  "name": "flags/codex/5",
+  "op": "keptFlags",
+  "agent": "codex",
+  "argv": [
+   "codex",
+   "--approve-for-me",
+   "--add-dir",
+   "/a",
+   "resume",
+   "abc"
+  ],
+  "session": "sess-1"
+ },
+ {
+  "name": "flags/codex/6",
+  "op": "keptFlags",
+  "agent": "codex",
+  "argv": [
+   "codex",
+   "--enable",
+   "web",
+   "--brand-new",
+   "resume",
+   "abc"
+  ],
+  "session": "sess-1"
+ },
+ {
+  "name": "flags/codex/7",
+  "op": "keptFlags",
+  "agent": "codex",
+  "argv": [
+   "codex",
+   "--worktree",
+   "--strict-config",
+   "-i",
+   "a.png",
+   "b.png",
+   "fork",
+   "abc"
+  ],
+  "session": "sess-1"
+ },
+ {
+  "name": "flags/codex/extra folders on restart",
+  "op": "keptFlags",
+  "agent": "codex",
+  "argv": [
+   "codex",
+   "--add-dir",
+   "/side project",
+   "--add-dir=/lib",
+   "--no-daemon",
+   "resume",
+   "old-id"
+  ],
+  "session": "sess-1"
+ },
+ {
   "name": "flags/pi/0",
   "op": "keptFlags",
   "agent": "pi",

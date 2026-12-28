@@ -49,6 +49,13 @@ func IsDshCommand(command string) bool {
 	return base == "dsh"
 }
 
+// IsPiCommand is acp-launch.ts isPiCommand: pi-acp, whose model ids are
+// `provider/model` with case-sensitive provider ids (GitHub: alma#162).
+func IsPiCommand(command string) bool {
+	base := shimExtRE.ReplaceAllString(lastPathSegment(command), "")
+	return base == "pi-acp"
+}
+
 // ReplayBudgetBytes is acpReplayBudgetBytes (0 = no byte limit).
 func ReplayBudgetBytes(isAgy bool, systemPrompt string) int {
 	if !isAgy {

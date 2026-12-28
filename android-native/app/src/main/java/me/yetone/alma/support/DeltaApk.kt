@@ -17,6 +17,12 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.channels.FileChannel
+import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 
 object DeltaApk {
     /** The newer APK, read by range. */
@@ -24,6 +30,10 @@ object DeltaApk {
         val size: Long
         /** Exactly [length] bytes at [offset], written to [sink] as they arrive. */
         fun read(offset: Long, length: Long, sink: (ByteArray, Int, Int) -> Unit)
+        /** How many [read]s may run at once. */
+        val lanes: Int get() = 1
+        /** Ends the [read]s under way: the build has failed or was called off. */
+        fun stop() {}
     }
 
     data class Entry(
@@ -59,6 +69,9 @@ object DeltaApk {
     private const val TAIL = 64 * 1024L
     /** Entries smaller than this are not worth a separate request; neither is a gap smaller than this between two. */
     const val MIN_REUSE = 64 * 1024L
+
+    /** The most one lane fetches in one request: long enough that asking costs little, short enough that the lanes end together. */
+    const val PART = 512 * 1024L
 
     // MARK: - Reading zips
 
@@ -185,7 +198,11 @@ object DeltaApk {
      * or a bar measured against the APK stopped at the changed share (16%)
      * and the update was ready (Discord: fengweilin).
      */
-    fun build(installed: File, source: Source, out: File, progress: (done: Long, total: Long) -> Unit = { _, _ -> }): Plan {
+    fun build(
+        installed: File, source: Source, out: File,
+        alive: () -> Boolean = { true },
+        progress: (done: Long, total: Long) -> Unit = { _, _ -> },
+    ): Plan {
         val total = source.size
         val tailLen = minOf(total, TAIL + 22)
         val tail = readAll(source, total - tailLen, tailLen)
@@ -210,37 +227,78 @@ object DeltaApk {
             }
         }
         val plan = plan(entries, cdOffset, signingStart, total, localIndex(installed))
-        var fetched = 0L
-        val toFetch = plan.downloadBytes
+        // The end of the file is here already: the directory was read from it.
+        val parts = parts(plan.pieces, headStart)
+        val toFetch = parts.sumOf { it.length }
+        val fetched = AtomicLong()
         progress(0, toFetch)
         RandomAccessFile(installed, "r").use { src ->
             RandomAccessFile(out, "rw").use { dst ->
-                dst.setLength(0)
-                val buf = ByteArray(256 * 1024)
-                for (p in plan.pieces) {
-                    dst.seek(p.at)
-                    when (p) {
-                        is Piece.Local -> {
-                            src.seek(p.from)
-                            var left = p.length
-                            while (left > 0) {
-                                val n = src.read(buf, 0, minOf(left, buf.size.toLong()).toInt())
-                                if (n < 0) throw IOException("installed APK ended early")
-                                dst.write(buf, 0, n)
-                                left -= n
+                dst.setLength(total)
+                val to = dst.channel
+                write(to, headStart, head, 0, head.size)
+                val next = AtomicInteger()
+                val broken = AtomicReference<Throwable?>()
+                fun fail(t: Throwable) { if (broken.compareAndSet(null, t)) source.stop() }
+                val crew = List(minOf(source.lanes, parts.size)) { lane ->
+                    thread(name = "update-$lane", priority = Thread.NORM_PRIORITY - 1) {
+                        try {
+                            while (broken.get() == null) {
+                                val part = parts.getOrNull(next.getAndIncrement()) ?: break
+                                var at = part.at
+                                source.read(part.at, part.length) { b, o, n ->
+                                    if (!alive()) throw CancellationException("update called off")
+                                    write(to, at, b, o, n)
+                                    at += n
+                                    progress(fetched.addAndGet(n.toLong()), toFetch)
+                                }
                             }
-                        }
-                        is Piece.Remote -> source.read(p.at, p.length) { b, o, n ->
-                            dst.write(b, o, n)
-                            fetched += n
-                            progress(fetched, toFetch)
-                        }
+                        } catch (t: Throwable) { fail(t) }
                     }
                 }
+                try {
+                    for (p in plan.pieces) {
+                        if (broken.get() != null) break
+                        if (p is Piece.Local) copy(src.channel, p, to)
+                    }
+                } catch (t: Throwable) { fail(t) }
+                // Every lane is out of the file before it is closed, or written anew by a full download.
+                crew.forEach { it.join() }
+                broken.get()?.let { throw it }
                 if (dst.length() != total) throw IOException("built ${dst.length()} bytes, expected $total")
             }
         }
         return plan
+    }
+
+    /** What of [pieces] is still to download below [known], in requests of at most [PART], the longest first. */
+    internal fun parts(pieces: List<Piece>, known: Long): List<Piece.Remote> = buildList {
+        for (p in pieces) {
+            if (p !is Piece.Remote) continue
+            val end = minOf(p.at + p.length, known)
+            var at = p.at
+            while (at < end) {
+                val n = minOf(PART, end - at)
+                add(Piece.Remote(at, n))
+                at += n
+            }
+        }
+    }.sortedByDescending { it.length }
+
+    private fun write(to: FileChannel, at: Long, b: ByteArray, o: Int, n: Int) {
+        val from = ByteBuffer.wrap(b, o, n)
+        var pos = at
+        while (from.hasRemaining()) pos += to.write(from, pos)
+    }
+
+    private fun copy(from: FileChannel, p: Piece.Local, to: FileChannel) {
+        to.position(p.at)
+        var done = 0L
+        while (done < p.length) {
+            val n = from.transferTo(p.from + done, p.length - done, to)
+            if (n <= 0) throw IOException("installed APK ended early")
+            done += n
+        }
     }
 
     private fun readAll(source: Source, offset: Long, length: Long): ByteArray {

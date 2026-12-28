@@ -76,6 +76,10 @@ type Controls struct {
 	// PersonalMain (G4b) is the personal agent's main thread ("" for none);
 	// known=false when Go does not hold the agent Node runs.
 	PersonalMain func(ctx context.Context) (id string, known bool)
+	// TurnModel is the model a turn that goes on with the chat runs on, and
+	// whether it stands in for the chat's own ("" = no answer); nil = the
+	// chat's own.
+	TurnModel func(ctx context.Context, threadID string) (model string, standIn bool)
 	// PluginGate (G6b, idlestop.go's pluginGate) reports whether a plugin
 	// may take part in a turn on model (plugins.Set.TouchesTurn); nil = no
 	// answer.
@@ -83,6 +87,10 @@ type Controls struct {
 	// StopSubagents cancels the subagent runs Go drives that the thread
 	// started (turns.StopThreadSubagents); nil = none.
 	StopSubagents func(threadID string) []string
+	// UserStopped hears of the user's Stop in a thread; not of a stop that
+	// makes way for a new turn (goesOn), nor of a scheduled task's. It must
+	// not block. nil = nobody listens.
+	UserStopped func(threadID string)
 }
 
 const controlTimeout = 15 * time.Second

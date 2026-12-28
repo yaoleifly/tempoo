@@ -41,7 +41,7 @@ With no Tool Model set, Alma picks one from your enabled providers that have a k
 2. It takes the provider's first preferred model: `gpt-4o-mini`, `claude-haiku-4-5`, or `gemini-2.5-flash`.
 3. A provider with a custom base URL is used only if its model list has a preferred model.
 
-If nothing matches, there is no tool model. Auto mode then uses the everyday tools, and Bash commands ask before running. The detected model is marked **Recommended** in the picker; **Use Default Tool Model** goes back to it.
+If nothing matches, there is no tool model. Auto mode then uses the everyday tools, and Bash commands ask before running. The detected model is marked **Recommended** in the picker. After picking a model yourself, click ↺ on that row, or **Pick automatically** at the top of the list, to go back to it.
 
 ### Testing
 

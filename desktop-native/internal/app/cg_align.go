@@ -40,6 +40,8 @@ func cgDocLang() string {
 	switch i18n.Language() {
 	case "ja":
 		return "ja"
+	case "ko":
+		return "ko"
 	case "zh":
 		return fxDocLang() // fx_locale.go: zh-TW for a traditional tag
 	}
@@ -56,6 +58,7 @@ func cgDocLang() string {
 var cgDocFonts = map[string]string{
 	"zh-CN": "system-ui, PingFang SC, Hiragino Sans GB, Microsoft YaHei UI, Microsoft YaHei, Noto Sans CJK SC, Noto Sans SC, Source Han Sans SC, WenQuanYi Micro Hei, sans-serif",
 	"ja":    "system-ui, Hiragino Sans, Hiragino Kaku Gothic ProN, Yu Gothic UI, Meiryo, Noto Sans CJK JP, Noto Sans JP, Source Han Sans JP, sans-serif",
+	"ko":    "system-ui, Apple SD Gothic Neo, Malgun Gothic, Noto Sans CJK KR, Noto Sans KR, Source Han Sans KR, sans-serif",
 }
 
 // cgDocRoot gives the window's root the document language and its font
@@ -73,6 +76,14 @@ func cgDocRoot(e ui.Element) ui.Element { return cgDocRootFont(e, "") }
 func cgDocRootFont(e ui.Element, font string) ui.Element {
 	if lang, f := cgDocFont(font); f != "" {
 		e.Lang(lang).Font(f)
+	}
+	return e
+}
+
+// Lines break between Korean words only in text marked Korean (mygo's keepHangulWords).
+func cgKoreanRoot(e ui.Element) ui.Element {
+	if cgDocLang() == "ko" {
+		e.Lang("ko")
 	}
 	return e
 }

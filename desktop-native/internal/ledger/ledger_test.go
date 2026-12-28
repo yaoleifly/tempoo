@@ -378,3 +378,21 @@ func TestVanishGuardRestoresInPlace(t *testing.T) {
 	lost := l.FindIllegitimatelyLost(prev, next)
 	eq(t, ids(l.RestoreLost(prev, next, lost)), []string{"assistant1", "user2", "compaction1", "assistant2"})
 }
+
+func TestRemoveTombstoneLetsFetchRestoreRefusedDelete(t *testing.T) {
+	l := newL()
+	l.AddTombstone("m1")
+	l.AddTombstone("m3")
+	prev := th(msg("m1", "user"), msg("m2", "assistant"))
+	snap := th(msg("m1", "user"), msg("m2", "assistant"), msg("m3", "assistant"))
+	r, _ := l.ReconcileSnapshot(prev, snap, now0)
+	eq(t, ids(r), []string{"m2"})
+
+	l.RemoveTombstone("m1")
+	if l.IsTombstoned("m1") || !l.IsTombstoned("m3") {
+		t.Fatal("RemoveTombstone must lift only the refused delete's tombstone")
+	}
+	r2, _ := l.ReconcileSnapshot(r, snap, now0+1)
+	eq(t, ids(r2), []string{"m1", "m2"})
+	l.RemoveTombstone("m1") // idempotent when absent
+}

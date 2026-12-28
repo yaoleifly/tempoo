@@ -23,6 +23,7 @@ package memories
 // POST /api/memories/search is search.go.
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -162,7 +163,13 @@ func optString(v any) (string, bool) {
 type addOpts struct {
 	threadID, messageID, userID string // "" = null
 	metadata                    *jsonx.Object
+	was                         *archivedMemory // of a memory coming back from the archive
 }
+
+// archivedMemory is what a memory was before it was archived: it comes back
+// under its own id (what refers to it still finds it) and with its own times
+// (it is not something learned today).
+type archivedMemory struct{ id, createdAt, updatedAt string }
 
 // buildMetadata is addMemory's
 // `{source: m?.source || 'manual', tags: m?.tags || [], importance:
@@ -201,7 +208,20 @@ func insertMemory(tx *sql.Tx, content string, emb *nodebridge.MemoryEmbedding, o
 		return nil, errDefer // FLOAT[0]: vec0's error text
 	}
 	id := generateID()
-	now := dbrow.Now()
+	created := dbrow.Now()
+	updated := created
+	if o.was != nil {
+		if o.was.id != "" {
+			var taken int
+			switch err := tx.QueryRow(`SELECT 1 FROM "memories" WHERE "id" = ?`, o.was.id).Scan(&taken); {
+			case errors.Is(err, sql.ErrNoRows):
+				id = o.was.id
+			case err != nil:
+				return nil, err
+			}
+		}
+		created, updated = cmp.Or(o.was.createdAt, created), cmp.Or(o.was.updatedAt, updated)
+	}
 	meta := string(jsonx.Marshal(buildMetadata(o.metadata)))
 	if emb != nil {
 		if err := ensureVectorTableDimensions(tx, emb.Dims); err != nil {
@@ -210,7 +230,7 @@ func insertMemory(tx *sql.Tx, content string, emb *nodebridge.MemoryEmbedding, o
 	}
 	insert := func(threadID string) error {
 		_, err := tx.Exec(`INSERT INTO "memories" ("id", "content", "metadata", "thread_id", "message_id", "user_id", "created_at", "updated_at") VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, content, meta, nullable(threadID), nullable(o.messageID), nullable(o.userID), now, now)
+			id, content, meta, nullable(threadID), nullable(o.messageID), nullable(o.userID), created, updated)
 		return err
 	}
 	if err := insert(o.threadID); err != nil {
@@ -605,6 +625,14 @@ func (s *Service) restore(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 		if !ok1 || !ok2 || !ok3 {
 			return errDefer
 		}
+		o.was = &archivedMemory{}
+		o.was.id, _ = cur.Val("originalId").(string)
+		o.was.createdAt, _ = cur.Val("originalCreatedAt").(string)
+		o.was.updatedAt, _ = cur.Val("originalUpdatedAt").(string)
+		if meta == nil {
+			meta = jsonx.NewObject()
+		}
+		meta.Set("restoredAt", dbrow.Now()) // the nightly run leaves it alone
 		o.metadata = meta
 		// restoreFromArchive adds the row it re-read; the embedding is of
 		// listArchive's copy, as in Node.

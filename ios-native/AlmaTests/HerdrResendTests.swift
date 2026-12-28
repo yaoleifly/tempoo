@@ -7,6 +7,14 @@ import XCTest
 /// resend.go.
 @MainActor
 final class HerdrResendTests: XCTestCase {
+    func testSendNowPressesTheAgentsOwnKey() throws {
+        let q = HerdrQueuedMessage.list(.parse(#"[{"id":"a","text":"one"},{"id":"b","text":"two","send_keys":["alt+m"]}]"#))
+        XCTAssertEqual(q.count, 2)
+        XCTAssertEqual(HerdrQueue.sendNowKeys("agy", q), ["alt+m"])
+        XCTAssertNil(HerdrQueue.sendNowKeys("agy", Array(q.prefix(1))), "on its way already")
+        XCTAssertEqual(HerdrQueue.sendNowKeys("claude", Array(q.prefix(1))), ["ctrl+x", "ctrl+s"])
+    }
+
     func testRewindFailureKeepsItsCode() {
         XCTAssertThrowsError(try HerdrRewind.done(status: 200, json: JSONValue.parse(#"{"error": {"code": "agent_busy", "message": "claude is working"}}"#))) {
             XCTAssertTrue(HerdrResend.busy($0))

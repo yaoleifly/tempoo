@@ -270,9 +270,9 @@ object GoalLoopText {
     }
 
     /** "Set 14:02 · 3 checks". */
-    fun goalSet(goal: HerdrGoal, clock: (Long) -> String, zh: Boolean = L10n.chinese): List<String> {
+    fun goalSet(goal: HerdrGoal, clock: (Long) -> String, lang: String = L10n.lang): List<String> {
         val t = clock(goal.since)
-        val set = if (zh) "$t 设定" else "Set $t"
+        val set = when (lang) { "zh" -> L10n.zh("$t 设定"); "ko" -> "$t 설정"; else -> "Set $t" }
         return when (goal.checks) {
             0 -> listOf(set)
             1 -> listOf(set, "1 check")
@@ -303,10 +303,10 @@ object GoalLoopText {
     }
 
     /** "Run 4 · since 13:10". */
-    fun loopRuns(loop: HerdrLoop, clock: (Long) -> String, zh: Boolean = L10n.chinese): List<String> {
+    fun loopRuns(loop: HerdrLoop, clock: (Long) -> String, lang: String = L10n.lang): List<String> {
         val since = if (loop.since > 0) "since " + clock(loop.since) else null
         if (loop.runs <= 0) return listOfNotNull(since?.replaceFirstChar { it.uppercase() })
-        return listOfNotNull(if (zh) "第 ${loop.runs} 次" else "Run ${loop.runs}", since)
+        return listOfNotNull(when (lang) { "zh" -> "第 ${loop.runs} 次"; "ko" -> "${loop.runs}번째 실행"; else -> "Run ${loop.runs}" }, since)
     }
 
     /** Parts, each translated, joined with " · ". */

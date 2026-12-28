@@ -662,8 +662,9 @@ var topologyEvents = []string{
 	"pane.agent_detected", "layout.updated",
 }
 
-// RPCError is client.ts HerdrRpcError.
-type RPCError struct{ Code, Message string }
+// RPCError is client.ts HerdrRpcError; Hint is what Herdr Core says to do
+// about it ("" for nothing).
+type RPCError struct{ Code, Message, Hint string }
 
 func (e *RPCError) Error() string { return e.Message }
 

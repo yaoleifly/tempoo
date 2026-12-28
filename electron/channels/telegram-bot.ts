@@ -8,10 +8,12 @@
 
 import * as fs from 'fs';
 import { BoundedSeenSet } from './inbound-dedupe';
+import { senderTagName } from './memory-platform';
 import * as path from 'path';
 import * as os from 'os';
 // go-bridge(telegram, B19): Bot API requests go through the Go server when it sends them.
 import { telegramFetch as networkFetch, goTelegramEnabled, postGoTelegramBrain, startGoPoll, stopGoPoll } from './telegram-wire';
+import { TelegramGroupGate } from './telegram-group-gate';
 import { richMessageText, withRichText } from './telegram-rich-text';
 import { markdownToRichMessages, shouldSendAsRichMessage, type InputRichMessage } from './telegram-rich-message';
 import { databaseService } from '../database-sqlite';
@@ -117,6 +119,8 @@ interface TelegramUpdate {
         caption?: string;
         date: number;
         new_chat_members?: Array<{ id: number; first_name?: string; username?: string; is_bot?: boolean }>;
+        migrate_to_chat_id?: number;
+        migrate_from_chat_id?: number;
         reply_to_message?: {
             message_id: number;
             from?: { id: number; first_name?: string; username?: string; is_bot?: boolean };
@@ -169,6 +173,7 @@ export class TelegramBot {
     private running = false;
     private abortController: AbortController | null = null;
     private allowedUserIds: Set<string>;
+    private groupGate = new TelegramGroupGate();
     // Recent message history per group chat for context-aware response detection
     private groupHistory: Map<number, GroupMessage[]> = new Map();
     private static readonly GROUP_HISTORY_MAX = 50;
@@ -1176,10 +1181,33 @@ export class TelegramBot {
 
     /** go-bridge(tg bot, G39): an update Go's own bot leaves to this headless bot (a group message). */
     goHandleUpdate(update: TelegramUpdate): Promise<void> {
-        return this.handleUpdate(update);
+        return this.routeUpdate(update); // Go has already asked its own groupgate.go
     }
 
     private async handleUpdate(update: TelegramUpdate): Promise<void> {
+        if (this.admits(update)) await this.routeUpdate(update);
+    }
+
+    /** With a list of allowed users set, whether the update is the bot's to read at all (telegram-group-gate.ts). */
+    private admits(update: TelegramUpdate): boolean {
+        if (this.allowedUserIds.size === 0) return true;
+        const cq = update.callback_query;
+        if (cq) {
+            const chatId = cq.message?.chat?.id ?? 0;
+            return chatId < 0 ? this.groupGate.has(chatId) : this.allowedUserIds.has(String(cq.from.id));
+        }
+        if (update.message_reaction) return this.groupGate.has(update.message_reaction.chat.id);
+        const msg = update.message;
+        if (!msg || (msg.chat.type !== 'group' && msg.chat.type !== 'supergroup')) return true;
+        withRichText(msg);
+        return this.groupGate.admits(
+            msg,
+            { id: this.botId, username: this.botUsername },
+            id => this.allowedUserIds.has(String(id)) || String(id) === this.ownerId?.()
+        );
+    }
+
+    private async routeUpdate(update: TelegramUpdate): Promise<void> {
         // Debug: log all incoming updates with chat info
         const debugMsg = update.message;
         if (debugMsg?.chat) {
@@ -1264,7 +1292,7 @@ export class TelegramBot {
             this.saveState();
         }
 
-        // Security: check allowed users (skip for groups — group access is controlled by adding bot to group)
+        // Security: check allowed users (a group was checked by admits)
         if (!isGroup && this.allowedUserIds.size > 0 && !this.allowedUserIds.has(String(userId))) {
             this.sendMessage(chatId, '⛔ 你没有使用此机器人的权限').catch(() => {});
             // Someone is trying to reach the owner through the bot: the owner may want to know.
@@ -1586,7 +1614,7 @@ export class TelegramBot {
             const botTag = msg.from.is_bot ? ' [BOT]' : '';
             const userIdTag = ` [id:${userId}]`;
             const msgIdTag = ` [msg:${msg.message_id}]`;
-            text = `[From: ${senderName}${senderTag}${userIdTag}${msgIdTag}${botTag}] ${text}`;
+            text = `[From: ${senderTagName(senderName)}${senderTag}${userIdTag}${msgIdTag}${botTag}] ${text}`;
         }
 
         // Check for commands
@@ -2775,7 +2803,7 @@ export class TelegramBot {
 
             // Build consistent sender prefix for group messages
             const senderTag = username ? ` (@${username})` : '';
-            const senderPrefix = `[From: ${latest.senderName}${senderTag} [id:${userId}] [msg:${messageId}]]`;
+            const senderPrefix = `[From: ${senderTagName(latest.senderName)}${senderTag} [id:${userId}] [msg:${messageId}]]`;
 
             // go-bridge(tg group media): Go downloads the reply photo (and a photo, video or document) and hands the turn on —
             // the voice and text branches too (go-bridge(tg detected text)); false keeps it here.
@@ -3005,7 +3033,7 @@ export class TelegramBot {
             const logFile = pathMod.default.join(logDir, `${chatId}_${date}.log`);
             const msgTag = messageId ? ` [msg:${messageId}]` : '';
             const userTag = !isBot && userId ? ` (@${username || 'unknown'}) [id:${userId}]` : '';
-            const line = `[${time}]${msgTag} ${isBot ? '[Alma]' : `[${from}${userTag}]`}: ${text.replace(/\n/g, ' ')}\n`;
+            const line = `[${time}]${msgTag} ${isBot ? '[Alma]' : `[${senderTagName(from)}${userTag}]`}: ${text.replace(/\n/g, ' ')}\n`;
             fsMod.appendFileSync(logFile, line, 'utf-8');
         } catch {
             // ignore
@@ -3646,7 +3674,7 @@ neutral|5|普通闲聊`,
                     const tag = info.username ? `@${info.username}` : '';
                     const bot = info.isBot ? ' 🤖' : '';
                     const uid = info.userId ? ` [id:${info.userId}]` : '';
-                    return tag ? `${name} (${tag}${uid}${bot})` : `${name}${uid}${bot}`;
+                    return `${senderTagName(name)}${tag ? ` (${tag}${uid}${bot})` : `${uid}${bot}`}`;
                 });
                 const lastActiveStr = new Date(meta.lastActive).toISOString().replace('T', ' ').substring(0, 19);
                 lines.push(`### ${meta.title}`);

@@ -24,9 +24,12 @@ const (
 )
 
 var (
-	optionRe  = lazyre.New(`^([❯›>]` + jsS + `*)?([0-9]{1,2})[.)]` + jsS + `+(` + jsDot + `+)$`)
+	optionRe  = lazyre.New(`^([❯›>]` + jsS + `*)?([0-9]{1,2})[.)](?:` + jsS + `+(` + jsDot + `+))?$`)
 	closingRe = lazyre.New(`^([❯›>]` + jsS + `*)?(Submit|Next)(` + jsS + `{3,}` + jsDot + `*)?$`)
 	boxRe     = lazyre.New(`^\[([ xX✓✔☒])\]` + jsS + `+`)
+	// A row that starts inside the first column's frame, or ends at one.
+	promptInsetRe = lazyre.New(`^(?:` + jsS + `|[│┃║])`)
+	promptWallRe  = lazyre.New(`[│┃║]` + jsS + `*$`)
 	// hintRe is HINT: the keys line under a dialog's choices.
 	hintRe = lazyre.New(`(\b(` + ci("enter") + `|` + ci("return") + `)\b|⏎|↵)` + jsS + `*(` + ci("to") + jsS + `+)?(` +
 		ci("select") + `|` + ci("confirm") + `|` + ci("continue") + `|` + ci("submit") + `|` + ci("choose") + `|` + ci("toggle") + `)\b|\b` +
@@ -444,6 +447,33 @@ func prefixColumns(line string, columns int) string {
 	return b.String()
 }
 
+// promptWraps: a row (raw, and line frame-trimmed) goes on with the choice
+// above it. agy draws its choices two columns in and wraps a long one back
+// to the first column, or puts it all under the number when it doesn't fit
+// beside it (Chinese, X: @blankrezzz). prompt.ts promptWraps.
+func promptWraps(raw, line string) bool {
+	if line == "" || raw == "" || promptInsetRe.MatchString(raw) || promptWallRe.MatchString(raw) {
+		return false
+	}
+	if optionRe.MatchString(line) || closingRe.MatchString(line) || allIn(line, "─━═╭╮╰╯") {
+		return false
+	}
+	return !hintRe.MatchString(parenRe.ReplaceAllString(line, ""))
+}
+
+// promptJoin is a choice's label with the row it wraps onto: a space between
+// words, none between Chinese or Japanese characters.
+func promptJoin(label, more string) string {
+	if label == "" {
+		return more
+	}
+	l := graphemes(label)
+	if m := graphemes(more); cellWidth(l[len(l)-1]) == 2 && len(m) > 0 && cellWidth(m[0]) == 2 {
+		return label + more
+	}
+	return label + " " + more
+}
+
 // parsePrompt is the last numbered list (1, 2, …) on screen and the line
 // above it; nil for none.
 func parsePrompt(screen string) *pendingPrompt {
@@ -482,7 +512,18 @@ func parsePrompt(screen string) *pendingPrompt {
 	var current []promptOption
 	var submit *submitAt
 	start := 0
+	wrapAt := -1 // the row a choice ends on, while the next may go on with it
 	for i, line := range lines {
+		if i == wrapAt+1 && len(current) > 0 && promptWraps(raw[i], line) {
+			next := append([]promptOption(nil), current...)
+			o := &next[len(next)-1]
+			o.label = promptJoin(o.label, line)
+			current, wrapAt = next, i
+			if len(current) >= 2 {
+				best = &found{start, i, current, submit}
+			}
+			continue
+		}
 		if m := closingRe.FindStringSubmatchIndex(line); m != nil && len(current) > 0 {
 			anyBox := false
 			for _, o := range current {
@@ -512,7 +553,10 @@ func parsePrompt(screen string) *pendingPrompt {
 			submit = nil
 			continue
 		}
-		label := line[m[6]:m[7]]
+		label := ""
+		if m[6] >= 0 {
+			label = line[m[6]:m[7]]
+		}
 		var checked *bool
 		if bm := boxRe.FindStringSubmatchIndex(label); bm != nil {
 			c := label[bm[2]:bm[3]] != " "
@@ -522,6 +566,7 @@ func parsePrompt(screen string) *pendingPrompt {
 		next := make([]promptOption, len(current), len(current)+1)
 		copy(next, current)
 		current = append(next, promptOption{number: n, label: label, selected: m[2] >= 0, checked: checked})
+		wrapAt = i
 		if len(current) >= 2 {
 			best = &found{start, i, current, submit}
 		}

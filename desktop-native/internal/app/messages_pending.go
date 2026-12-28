@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -59,7 +60,12 @@ type msgPendState struct {
 
 var msgDupSuffix = lazyre.New(`_dup_\d+$`)
 
-func msgCanonCallID(id string) string { return msgDupSuffix.ReplaceAllString(id, "") }
+func msgCanonCallID(id string) string {
+	if !strings.Contains(id, "_dup_") {
+		return id // nearly all: asked for every call on every frame
+	}
+	return msgDupSuffix.ReplaceAllString(id, "")
+}
 
 // msgPending returns the pending state, (re)starting the watchers when the
 // client changed.
@@ -199,9 +205,12 @@ func msgDropReq[T any](list []T, rid string, id func(T) string) []T {
 	return out
 }
 
+// msgAnyApproval is whether any call waits for approval at all.
+func (a *App) msgAnyApproval() bool { return a.msgPend != nil && len(a.msgPend.approvals) > 0 }
+
 // msgApprovalFor is the pending approval of a tool call.
 func (a *App) msgApprovalFor(toolCallID string) *api.ApprovalRequest {
-	if a.msgPend == nil || toolCallID == "" {
+	if !a.msgAnyApproval() || toolCallID == "" {
 		return nil
 	}
 	canon := msgCanonCallID(toolCallID)
@@ -405,6 +414,20 @@ func (a *App) msgRespondApproval(r *api.ApprovalRequest, resp api.ApprovalRespon
 	}()
 }
 
+// msgApprovalToolShortLimit is the longest single-line ACP toolName or
+// fallback title shown verbatim in the card's bold header; anything multi-line
+// or longer is summarized in the header and shown in the scrollable detail box
+// so it cannot push Deny / Allow off screen (GitHub: #318).
+const msgApprovalToolShortLimit = 64
+
+func msgApprovalSingleLineShort(s string) bool {
+	s = strings.TrimSpace(s)
+	if s == "" || strings.ContainsAny(s, "\r\n") {
+		return false
+	}
+	return utf8.RuneCountInString(s) <= msgApprovalToolShortLimit
+}
+
 // msgApprovalAction is what the card says the agent wants to do: the
 // server's titles are questions ("Allow Bash Command?") that don't follow
 // "Alma wants to", so the known sources say it as an action.
@@ -415,14 +438,80 @@ func msgApprovalAction(r *api.ApprovalRequest) string {
 	case "ptc":
 		return i18n.T("chat.toolPermission.actRunScript", "Run a script")
 	case "acp":
-		if t, _ := r.Metadata["toolName"].(string); strings.TrimSpace(t) != "" {
-			return i18n.T("chat.toolPermission.actUseTool", "Use {{tool}}", "tool", strings.TrimSpace(t))
+		toolName, _ := r.Metadata["toolName"].(string)
+		toolName = strings.TrimSpace(toolName)
+		if msgApprovalSingleLineShort(toolName) {
+			return i18n.T("chat.toolPermission.actUseTool", "Use {{tool}}", "tool", toolName)
+		}
+		if kind, _ := r.Metadata["kind"].(string); msgApprovalSingleLineShort(kind) {
+			kind = strings.TrimSpace(kind)
+			if strings.EqualFold(kind, "execute") {
+				return i18n.T("chat.toolPermission.actRunCommand", "Run a command")
+			}
+			return i18n.T("chat.toolPermission.actUseTool", "Use {{tool}}", "tool", kind)
+		}
+		if toolName != "" {
+			return i18n.T("chat.toolPermission.toolPermissionRequired", "Tool permission required")
 		}
 	}
-	if t := strings.TrimSpace(r.Title); t != "" {
+	if t := strings.TrimSpace(r.Title); msgApprovalSingleLineShort(t) {
 		return t
 	}
 	return i18n.T("chat.toolPermission.toolPermissionRequired", "Tool permission required")
+}
+
+// msgApprovalBody returns the text for the card's scrollable, selectable
+// monospace box. When a multi-line or long ACP toolName (or fallback title)
+// was kept out of the compact header, ensure the full text appears here
+// without duplicating it when r.Message already carries it.
+func msgApprovalBody(r *api.ApprovalRequest, why *msgApprovalWhy) string {
+	if why != nil {
+		return why.command
+	}
+	body := strings.TrimSpace(r.Message)
+	extra := ""
+	switch r.Source {
+	case "acp":
+		if t, _ := r.Metadata["toolName"].(string); strings.TrimSpace(t) != "" && !msgApprovalSingleLineShort(t) {
+			extra = strings.TrimSpace(t)
+		}
+	case "bash", "ptc":
+	default:
+		if t := strings.TrimSpace(r.Title); t != "" && !msgApprovalSingleLineShort(t) {
+			extra = t
+		}
+	}
+	if extra == "" {
+		return body
+	}
+	if body == "" {
+		return extra
+	}
+	if strings.Contains(body, extra) {
+		return body
+	}
+	return extra + "\n\n" + body
+}
+
+// msgApprovalBodyMaxH bounds the scrollable detail area so a multi-line
+// command remains readable while the card's Deny / Allow footer stays above
+// the composer.
+func msgApprovalBodyMaxH(c *ui.Context) float32 {
+	_, wh := c.Size()
+	if wh <= 0 {
+		return 117
+	}
+	return max(96, min(wh*.22, 220))
+}
+
+// msgPendingApprovalsMaxH bounds standalone stacked approval containers
+// outside a virtualized message list (such as botIMApprovals).
+func msgPendingApprovalsMaxH(c *ui.Context) float32 {
+	_, wh := c.Size()
+	if wh <= 0 {
+		return 360
+	}
+	return max(220, min(wh-240, wh*.55))
 }
 
 // msgWho is "Alma wants to" with the name in the foreground.
@@ -482,14 +571,14 @@ func (a *App) msgApprovalCard(c *ui.Context, p *theme.Palette, r *api.ApprovalRe
 							msgAgoTick(c, seen)
 							ui.Text(c, msgAgo(time.Since(seen))).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(.8)).Shrink(0)
 						})
-						ui.Text(c, msgApprovalAction(r)).FontSize(14).LineHeight(1.35).FontWeight(600).TextColor(p.Foreground).Margin(1, 0, 0, 0)
+						ui.Text(c, msgApprovalAction(r)).FontSize(14).LineHeight(1.35).FontWeight(600).TextColor(p.Foreground).Margin(1, 0, 0, 0).MaxLines(2).Ellipsis("…")
 					})
 				})
 				// Why it asks, apart from what it runs (a Bash card that
-				// carries the analysis); else the request's own message.
-				body := r.Message
+				// carries the analysis); else the request's own message (plus
+				// any multi-line/long ACP toolName kept out of the header).
+				body := msgApprovalBody(r, why)
 				if why != nil {
-					body = why.command
 					ui.Text(c, why.reason).FontSize(textSm).LineHeight(1.5).TextColor(p.MutedForeground).Margin(10, 0, 0, 0).Selectable()
 					if why.risk != "" {
 						ui.Row(c).Margin(8, 0, 0, 0).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
@@ -504,7 +593,7 @@ func (a *App) msgApprovalCard(c *ui.Context, p *theme.Palette, r *api.ApprovalRe
 					}
 				}
 				if strings.TrimSpace(body) != "" {
-					ui.Scroll(c).Margin(10, 0, 0, 0).MaxHeight(117).Radius(8).Border(1, lineSoft(p)).Background(p.Muted.Alpha(.55)).Children(func() {
+					ui.Scroll(c.Key("body-scroll")).Margin(10, 0, 0, 0).MaxHeight(msgApprovalBodyMaxH(c)).Radius(8).Border(1, lineSoft(p)).Background(p.Muted.Alpha(.55)).Children(func() {
 						ui.Text(c, body).Font(theme.FontMono).FontSize(12).LineHeight(1.6).TextColor(p.Foreground.Alpha(.88)).
 							Padding(8, 11).Selectable()
 					})

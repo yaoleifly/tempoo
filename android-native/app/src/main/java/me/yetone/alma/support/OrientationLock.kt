@@ -12,6 +12,11 @@ import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import java.lang.ref.WeakReference
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 object OrientationLock {
     /** UIInterfaceOrientationMask, the cases the app uses. */
@@ -28,7 +33,10 @@ object OrientationLock {
     /** MainActivity registers itself so the lock can reach its window. */
     fun attach(a: Activity) {
         activity = WeakReference(a)
-        apply(a, allowed(a))
+        // Before its first frame, so it never shows the wrong way up.
+        val first = allowed(a)
+        asked = first
+        if (a.requestedOrientation != first) a.requestedOrientation = first
     }
 
     /**
@@ -91,8 +99,24 @@ object OrientationLock {
         Mask.All -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
     }
 
+    /** What the activity was last asked for. */
+    @Volatile private var asked: Int? = null
+
+    /** One at a time, in the order they were asked. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val turns = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
+    /**
+     * Asked from another thread: the system works out the whole turn before
+     * it answers, 14 to 25 ms on an emulator in which the page that asked
+     * stood still, at the very start of its opening or closing
+     * (postmortem/606). Nothing here waits for the answer; the turn itself
+     * comes back as a configuration change.
+     */
     private fun apply(a: Activity, orientation: Int) {
-        if (a.requestedOrientation != orientation) a.requestedOrientation = orientation
+        if (asked == orientation) return
+        asked = orientation
+        turns.launch { if (asked == orientation) a.requestedOrientation = orientation }
     }
 
     /**

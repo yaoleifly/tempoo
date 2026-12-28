@@ -257,6 +257,7 @@
 "Chips" = "标签";
 "Cards" = "卡片";
 "Deck" = "牌堆";
+"Tree" = "树状";
 "needs you" = "等你";
 "All Workspaces" = "全部工作区";
 "Selected" = "已选中";
@@ -354,12 +355,12 @@
 /* A new tab's page while its worktree is made (agents/AgentPendingTab.kt). */
 "Creating worktree…" = "正在创建 Worktree…";
 "From %@" = "基于 %@";
-"From the default branch" = "基于默认分支";
+"From the base branch" = "基于基础分支";
 "Couldn't create the worktree" = "无法创建 Worktree";
 "Try again" = "重试";
 "Open without worktree" = "不用 Worktree 打开";
 "New worktree chat" = "新建 Worktree 对话";
-"A fresh worktree from the default branch will be created when you send your first message." = "发送第一条消息时，将基于默认分支创建新的 Worktree。";
+"A fresh worktree from the base branch will be created when you send your first message." = "发送第一条消息时，将基于基础分支创建新的 Worktree。";
 "A fresh worktree from %@ will be created when you send your first message." = "发送第一条消息时，将基于 %@ 创建新的 Worktree。";
 "Opening chat…" = "正在打开对话…";
 "Starting %@…" = "正在启动 %@…";
@@ -508,8 +509,21 @@
 "New Room with @%@" = "和 @%@ 新建房间";
 "Manage" = "管理";
 "Manage Bots" = "管理机器人";
+"Arrange Bots" = "排列机器人";
+"Restore Default Order" = "恢复默认顺序";
+"Couldn't save the order." = "没能保存顺序。";
 "1 bot" = "1 个机器人";
 "%lld bots" = "%lld 个机器人";
 "Allow in Chat" = "本对话允许";
 "Couldn't stop the agent" = "没能停止 Agent";
 "Download updates on Wi-Fi" = "Wi-Fi 下自动下载更新";
+"Tool calls" = "工具调用";
+"Folded" = "折叠";
+"Fold thinking" = "折叠思考过程";
+"New Bot or Room" = "新建机器人或房间";
+"Your approval" = "等你批准";
+"Your answer" = "等你回答";
+"Draft" = "草稿";
+"No chats here" = "这里没有对话";
+"Clear or switch the filter to see other chats." = "清除或换一个筛选，就能看到其他对话。";
+"1 chat" = "1 个对话";

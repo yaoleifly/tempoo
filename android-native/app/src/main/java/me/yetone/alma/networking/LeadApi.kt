@@ -276,6 +276,9 @@ object LeadJson {
         )
     }
 
+    /** The id of every Alma chat a lead has started, put away ones too (none from an older Alma). */
+    fun childThreads(j: JsonValue?): List<String> = j?.get("childThreads")?.array.orEmpty().mapNotNull { it.string }
+
     fun all(j: JsonValue?): List<LeadSummary> = j?.get("leads")?.array.orEmpty().mapNotNull { l ->
         val ref = l["ref"].str() ?: return@mapNotNull null
         val c = l["counts"]
@@ -346,7 +349,11 @@ class LeadApi(val backend: Backend) {
         return LeadJson.links(check(r))
     }
 
-    suspend fun all(): List<LeadSummary> = LeadJson.all(check(backend.get("/api/lead/all")))
+    /** Every lead, and the Alma chats leads have started ([LeadJson.childThreads]). */
+    suspend fun all(): Pair<List<LeadSummary>, List<String>> {
+        val j = check(backend.get("/api/lead/all"))
+        return LeadJson.all(j) to LeadJson.childThreads(j)
+    }
 
     suspend fun start(ref: String, goal: String? = null, title: String? = null): LeadInfo? =
         LeadJson.info(check(backend.post("/api/lead/start", JsonValue.of("ref" to ref, "goal" to goal, "title" to title).dropNulls())))

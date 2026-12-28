@@ -53,6 +53,7 @@ final class NotifyPrefsTests: XCTestCase {
     func testLang() {
         XCTAssertEqual(NotifyPrefs.lang("zh-Hans"), "zh")
         XCTAssertEqual(NotifyPrefs.lang("ja"), "ja")
+        XCTAssertEqual(NotifyPrefs.lang("ko-KR"), "ko")
         XCTAssertEqual(NotifyPrefs.lang("en"), "en")
         XCTAssertEqual(NotifyPrefs.lang("fr"), "en")
         XCTAssertEqual(NotifyPrefs.lang(nil), "en")

@@ -188,17 +188,17 @@ func TestG51RecoverAll(t *testing.T) {
 	d := recoveryDeps{
 		db:   func() *sql.DB { return db },
 		busy: func(id string) bool { return id == "busy" },
-		model: func(_ context.Context, _ *sql.DB, id, preferred string, current any) (string, string) {
+		model: func(_ context.Context, _ *sql.DB, id, preferred string, current any) (string, bool, string) {
 			switch id {
 			case "pick":
-				return "", "a model Go leaves to Node"
+				return "", false, "a model Go leaves to Node"
 			case "nomodel":
-				return "", ""
+				return "", false, ""
 			}
 			if preferred != "p:m" || current != "p:m" {
 				t.Errorf("model args %q %v", preferred, current)
 			}
-			return "p:m2", ""
+			return "p:m2", true, ""
 		},
 		startTurn: func(id string, frame []byte) (string, bool, bool) {
 			frames = append(frames, string(frame))
@@ -223,7 +223,7 @@ func TestG51RecoverAll(t *testing.T) {
 		t.Fatalf("frames %v", frames)
 	}
 	text, _ := recoveryText(context.Background(), db, "go")
-	want := `{"type":"generate_response","data":{"threadId":"go","model":"p:m2","userMessage":{"role":"user","parts":[{"type":"text","text":` +
+	want := `{"type":"generate_response","data":{"threadId":"go","model":"p:m2","standInModel":true,"userMessage":{"role":"user","parts":[{"type":"text","text":` +
 		string(jsonx.Marshal(text)) + `}]},"source":"recovery","userMessageMetadata":{"source":"recovery","automated":true,"isRecoveryInjected":true}}}`
 	if frames[0] != want {
 		t.Fatalf("frame\n%s\nwant\n%s", frames[0], want)

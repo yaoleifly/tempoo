@@ -66,3 +66,35 @@ func TestVoiceOpenAICompatSettings(t *testing.T) {
 		t.Fatalf("sent an empty key: %v", cfg)
 	}
 }
+
+// OpenAI Compatible on Read Aloud (Discord: fan): a service answering
+// /audio/speech, its Base URL, Model, Voice and optional API Key shown at
+// once. Without a Base URL of its own it is the speech-input service's,
+// which the placeholder shows.
+func TestReadAloudOpenAICompatSettings(t *testing.T) {
+	sh := newSettingsHarness(t, "tts", 1400)
+	s := &sh.a.sw
+	s.set("tts.provider", "openai-compatible")
+	sh.frames(30)
+	for _, w := range []string{"OpenAI Compatible", "Base URL", "http://localhost:8880/v1", "Model", "tts-1", "Voice", "alloy", "API Key", "Optional"} {
+		if !sh.tt.HasText(w) {
+			t.Errorf("no %q: %q", w, sh.tt.Texts())
+		}
+	}
+	for _, w := range []string{"Advanced", "Try the Voice"} {
+		if sh.tt.HasText(w) {
+			t.Errorf("%q before a Base URL is set", w)
+		}
+	}
+	s.set("speechProviders", map[string]any{"openai-compatible": map[string]any{"baseUrl": "http://127.0.0.1:9000/v1"}})
+	sh.frames(30)
+	if !sh.tt.HasText("Try the Voice") || !sh.tt.HasText("http://127.0.0.1:9000/v1") {
+		t.Errorf("the speech-input service: %q", sh.tt.Texts())
+	}
+	s.set("speechProviders", map[string]any{"openai-compatible": map[string]any{"ttsBaseUrl": "http://127.0.0.1:8880/v1", "ttsModel": "kokoro", "ttsVoice": "zf_xiaoxiao"}})
+	sh.frames(30)
+	if !sh.tt.HasText("Try the Voice") || sh.tt.HasText("http://127.0.0.1:9000/v1") {
+		t.Errorf("a service of its own: %q", sh.tt.Texts())
+	}
+	speechShot(sh, "read-aloud-openai-compatible")
+}

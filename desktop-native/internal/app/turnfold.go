@@ -131,6 +131,7 @@ func (a *App) turnFoldSet(fs []turnFold, open bool, now time.Time) {
 		rs.blocks = map[string]*w5ReasonBlock{}
 	}
 	s.foldSnap, s.foldSnapUntil = s.foldSnap[:0], now.Add(tfSnapFor)
+	a.w5().floor.hand = now // w5FloorLetGo
 	for _, f := range fs {
 		for _, seg := range f.segs {
 			st := s.segs[seg.key]

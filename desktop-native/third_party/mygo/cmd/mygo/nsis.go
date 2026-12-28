@@ -237,13 +237,15 @@ BrandingText " "
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "$(MYGO_DESKTOP_SHORTCUT)"
 !define MUI_FINISHPAGE_SHOWREADME_FUNCTION CreateDesktopShortcut
 !include "MUI2.nsh"
+; alma patch: a folder this user can't write in is turned down on its page.
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckInstallDir
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 ` + languages + include + `
-` + nsisCloseApp(c) + `
+` + nsisCloseApp(c) + nsisCheckInstallDir(c) + `
 Section
   Push "$INSTDIR"
   Call CloseApp
@@ -272,7 +274,15 @@ Section
   Quit
   mygo_extract_ok:
   SetOutPath "$INSTDIR"
-` + nsisRenamedShortcuts(c) + `  CreateShortCut "$SMPROGRAMS\` + shortcut + `" "$INSTDIR\` + nsisEscape(exe) + `"
+` + nsisRenamedShortcuts(c) + `  ; A silent update leaves the Start menu's shortcut as it is: it may start
+  ; the app through a script, or with arguments.
+  IfSilent 0 mygo_shortcut
+  ReadRegStr $R0 HKCU ` + nsisString(uninstallKey) + ` "InstallLocation"
+  StrCmp $R0 "$INSTDIR" 0 mygo_shortcut
+  IfFileExists "$SMPROGRAMS\` + shortcut + `" mygo_shortcut_kept
+  mygo_shortcut:
+  CreateShortCut "$SMPROGRAMS\` + shortcut + `" "$INSTDIR\` + nsisEscape(exe) + `"
+  mygo_shortcut_kept:
 ` + nsisUninstallEntry(c, uninstallKey, exe) + register + install + `SectionEnd
 
 ; The finish page offers it, so silent installs (/S) make none.
@@ -315,6 +325,51 @@ Section "Uninstall"
   RMDir /r "$INSTDIR"
 SectionEnd
 `, nil
+}
+
+// nsisCheckInstallDir returns the function that runs when the user leaves
+// the page of the folder. (alma patch)
+//
+// The installer asks for no administrator rights, so in Program Files, the
+// folder many people pick, it could write nothing: NSIS then asked "Abort,
+// Retry or Ignore?" at the first file, and Ignore went on to an install
+// with nothing in it. The function writes a file there first. When it
+// can't, it says why, puts the app's own folder on the page and stays on
+// it, so the next click on Install works. A silent install (/S) shows no
+// page and runs none of this.
+func nsisCheckInstallDir(c *Config) string {
+	own := `$LOCALAPPDATA\Programs\` + nsisEscape(c.installDirName())
+	name := nsisEscape(c.windowsName())
+	return `
+Function CheckInstallDir
+  Push $0
+  Push $1
+  ClearErrors
+  CreateDirectory "$INSTDIR"
+  IfErrors denied
+  FileOpen $0 "$INSTDIR\mygo-write-test.tmp" w
+  IfErrors denied
+  FileClose $0
+  Delete "$INSTDIR\mygo-write-test.tmp"
+  Goto done
+  denied:
+  ; The app's own folder, when even that one fails, has no better one to
+  ; offer: the install says what is wrong with it.
+  StrCmp "$INSTDIR" "` + own + `" done
+  StrCpy $1 "$INSTDIR"
+  StrCpy $INSTDIR "` + own + `"
+  FindWindow $0 "#32770" "" $HWNDPARENT
+  GetDlgItem $0 $0 1019
+  SendMessage $0 ${WM_SETTEXT} 0 "STR:$INSTDIR"
+  MessageBox MB_OK|MB_ICONEXCLAMATION "` + name + ` can't write to this folder:$\n$1$\n$\nIt installs for you only, without administrator rights, so it needs a folder of yours.$\n$\nClick Install to use this one:$\n$INSTDIR" /SD IDOK
+  Pop $1
+  Pop $0
+  Abort
+  done:
+  Pop $1
+  Pop $0
+FunctionEnd
+`
 }
 
 // nsisHooks returns the commands that let windows.installerInclude, a

@@ -1,10 +1,12 @@
 import SwiftUI
 import UIKit
 
-/// One line of text that, when it doesn't fit, runs from right to left
-/// round and round, a pause at the start of each lap (Discord: Alex).
-/// Constant motion: linear. With Reduce Motion it stays still and ends in
-/// an ellipsis.
+/// One line of text that, when it doesn't fit, runs from right to left, a
+/// pause at the start of each lap (Discord: Alex). Constant motion: linear.
+/// `laps` laps to read it by, then it stands at its start and the screen
+/// draws nothing (postmortem 535); it runs again when its page or the app
+/// comes back, or the text changes. With Reduce Motion it stays still and
+/// ends in an ellipsis.
 ///
 /// The running line is drawn and moved by Core Animation (`MarqueeRun`), not
 /// a SwiftUI `repeatForever`. That one re-rendered the title bar 60–120 times
@@ -29,6 +31,8 @@ struct MarqueeText: View {
     /// Points a second: slow enough to read.
     static let speed: CGFloat = 32
     static let pause: Double = 1.6
+    /// Laps each time it comes on screen.
+    static let laps: Float = 2
     /// The soft ends while it runs, so the words come and go.
     static let fade: CGFloat = 8
 
@@ -91,7 +95,7 @@ private extension Font.TextStyle {
 }
 
 /// The running line: the text twice, a gap between, moved left by one lap
-/// and back, over and over, on the render server.
+/// and back, on the render server.
 private struct MarqueeRun: UIViewRepresentable {
     let text: String
     let font: UIFont
@@ -117,6 +121,9 @@ final class RunView: UIView {
     private(set) var lap: CGFloat = 0
     static let key = "marquee"
 
+    /// How many laps it runs before it rests.
+    var laps = MarqueeText.laps
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
@@ -131,11 +138,17 @@ final class RunView: UIView {
         fade.endPoint = CGPoint(x: 1, y: 0.5)
         fade.colors = [UIColor.clear.cgColor, UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
         layer.mask = fade
+        // The background takes the run away, finished or not.
+        NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: UIApplication.willEnterForegroundNotification, object: nil)
     }
+
+    @objc private func cameBack() { sync() }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func set(text: String, font: UIFont, color: UIColor) {
+        // Another title runs even where it is exactly as wide.
+        if first.text != text { lap = 0 }
         for label in [first, second] {
             if label.text != text { label.text = text }
             if label.font != font { label.font = font }
@@ -163,7 +176,7 @@ final class RunView: UIView {
         fade.locations = [0, NSNumber(value: Double(edge)), NSNumber(value: Double(1 - edge)), 1]
         CATransaction.commit()
         let newLap = w + MarqueeText.gap
-        if abs(newLap - lap) > 0.5 || strip.layer.animation(forKey: Self.key) == nil {
+        if abs(newLap - lap) > 0.5 {
             lap = newLap
             sync()
         }
@@ -184,9 +197,8 @@ final class RunView: UIView {
         a.keyTimes = [0, NSNumber(value: MarqueeText.pause / total), 1]
         a.calculationMode = .linear
         a.duration = total
-        // Kept when the app goes to the background, or the line would stand
-        // still at its start on the way back.
-        a.endless(.ambientMove)
+        a.repeatCount = laps
+        a.preferredFrameRateRange = .ambientMove
         strip.layer.add(a, forKey: Self.key)
     }
 

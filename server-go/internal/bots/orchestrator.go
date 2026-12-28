@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -87,6 +88,10 @@ type UpdateRoomInput struct {
 	Paused              *bool
 	PauseReason         *string
 	ClearPauseReason    bool
+	// KeepBotID, when Pausing is true, is the bot whose active turn in this
+	// room called pause: other members are stopped while this bot finishes
+	// and posts its current turn before the room stays paused.
+	KeepBotID string
 }
 
 // StartBotTurnOpts launches one bot turn on a room or Team channel thread.
@@ -100,7 +105,8 @@ type StartBotTurnOpts struct {
 	// UserText, when set, is the turn's new user message (a room lane is
 	// shown the room's new messages this way); else the turn continues the
 	// thread as it stands.
-	UserText string
+	UserText  string
+	FileParts []any
 }
 
 // DispatchGoalTaskInput requests a background run for one goal task.
@@ -214,6 +220,11 @@ func NewOrchestrator(reg *Registry) *Orchestrator {
 	o.Goals.SetOnChange(func(roomThreadID string) {
 		o.emitRoomChanged(context.Background(), roomThreadID)
 	})
+	if reg != nil {
+		reg.AddOnChange(func() {
+			o.emitBotsChanged(context.Background())
+		})
+	}
 	return o
 }
 
@@ -241,6 +252,14 @@ func (o *Orchestrator) emitRoomChanged(ctx context.Context, threadID string) {
 		} else {
 			h.Broadcast(ctx, "room_state_changed", map[string]any{})
 		}
+	}
+}
+
+// emitBotsChanged tells clients to reread bots, proposals, and group
+// memberships. o.mu must not be held.
+func (o *Orchestrator) emitBotsChanged(ctx context.Context) {
+	if h := o.getHost(); h != nil {
+		h.Broadcast(ctx, "bot_state_changed", map[string]any{})
 	}
 }
 
@@ -639,9 +658,16 @@ func (o *Orchestrator) UpdateRoom(ctx context.Context, threadID string, in Updat
 		}
 	}
 	if paused {
-		if n := o.cancelRoomLanes(threadID); n > 0 {
-			log.Printf("[Room] %s paused: stopped %d thinking bot(s)", threadID, n)
+		if !existing.Paused || (in.Paused != nil && *in.Paused) {
+			if n := o.pauseRoomLanes(threadID, in.KeepBotID); n > 0 {
+				log.Printf("[Room] %s paused: stopped %d thinking bot(s)", threadID, n)
+			}
+			o.syncRoomGenerating(threadID)
+		} else {
+			o.setRoomPaused(threadID, true)
 		}
+	} else {
+		o.setRoomPaused(threadID, false)
 	}
 	o.emitRoomChanged(ctx, threadID)
 	if renameErr != nil {
@@ -794,12 +820,34 @@ func (o *Orchestrator) RemoveMember(ctx context.Context, threadID, botIDOrSlug s
 
 // PauseRoom pauses floor progression in a room.
 func (o *Orchestrator) PauseRoom(ctx context.Context, threadID, reason string) (*BotRoomSummary, error) {
+	return o.pauseRoom(ctx, threadID, reason, "")
+}
+
+func (o *Orchestrator) pauseRoom(ctx context.Context, threadID, reason, keepBotID string) (*BotRoomSummary, error) {
 	p := true
 	r := strings.TrimSpace(reason)
 	if r == "" {
 		r = "Paused by user"
 	}
-	return o.UpdateRoom(ctx, threadID, UpdateRoomInput{Paused: &p, PauseReason: &r})
+	return o.UpdateRoom(ctx, threadID, UpdateRoomInput{Paused: &p, PauseReason: &r, KeepBotID: keepBotID})
+}
+
+// pauseCallerBotID returns the bot ID that should be exempted from lane
+// cancellation when pausing roomID: only a verified turn token belonging to
+// a turn executing inside roomID qualifies.
+func (o *Orchestrator) pauseCallerBotID(roomID string, id *TurnTokenIdentity) string {
+	if id == nil || id.BotID == "" || roomID == "" {
+		return ""
+	}
+	if id.RoomThreadID == roomID {
+		return id.BotID
+	}
+	if id.ThreadID != "" {
+		if laneBot, laneRoom := o.LaneOf(id.ThreadID); laneRoom == roomID && laneBot == id.BotID {
+			return id.BotID
+		}
+	}
+	return ""
 }
 
 // ResumeRoom unpauses a room, resets its counters, and wakes the members
@@ -846,12 +894,13 @@ func botIDs(bs []BotProfile) []string {
 	return out
 }
 
-// OnUserMessage handles a human message in a Bot Room. It stops every bot
-// still thinking (what they were writing is about the room before this
-// message), resets the room's counters, and wakes the members at once:
-// all of them, or only the ones it names when the router says it is meant
-// for them. Each still decides for itself whether to speak.
-func (o *Orchestrator) OnUserMessage(ctx context.Context, threadID, text string) error {
+// OnUserMessage handles a human message in a Bot Room. It resets the
+// room's counters and wakes the members at once: all of them, or only the
+// ones it is meant for (routeRoomMessage). One still thinking about an
+// earlier word begins again, goes on, or stops (ownerSpokeLocked). Each
+// still decides for itself whether to speak. messageID is the saved
+// message ("": the newest human one with that text).
+func (o *Orchestrator) OnUserMessage(ctx context.Context, threadID, messageID, text string) error {
 	room, err := o.GetRoom(ctx, threadID)
 	if err != nil || room == nil {
 		return err
@@ -884,62 +933,58 @@ func (o *Orchestrator) OnUserMessage(ctx context.Context, threadID, text string)
 			return nil
 		}
 	}
-	if stopped := o.cancelRoomLanes(threadID); stopped > 0 {
-		log.Printf("[Room] owner spoke in %s: stopped %d thinking bot(s)", threadID, stopped)
-	}
 	if host.IsGenerating(threadID) {
 		// A turn on the room thread itself (from before concurrent rooms).
 		host.StopGeneration(threadID)
 	}
+	// Routing is a model call: keep it off a caller that may be short-lived.
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), roomRouteTimeout+2*time.Second)
+	defer cancel()
+	msg := roomHumanLine(host.RoomLog(rctx, threadID, 8), messageID, text)
+	only := o.routeRoomMessage(rctx, host, room, members, text, msg)
+	stop := roomStopRE.MatchString(roomNoMentions(text, members))
 	o.mu.Lock()
 	st := o.roomStateLocked(threadID)
 	st.botTurns = 0
 	st.spoke = nil
 	st.humanAt = time.Now()
-	for _, r := range st.runners {
-		r.held = 0
-	}
-	o.mu.Unlock()
-
-	// Routing is a model call: keep it off a caller that may be short-lived.
-	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), roomRouteTimeout+2*time.Second)
-	defer cancel()
-	only := o.routeRoomMessage(rctx, host, room, members, text)
-	if only != nil {
-		if id := roomNewestHumanLine(host.RoomLog(rctx, threadID, 8), text); id != "" {
-			o.mu.Lock()
-			if st.directed == nil {
-				st.directed = map[string][]string{}
-			}
-			st.directed[id] = only
-			if len(st.directed) > 32 {
-				// Only the newest few matter: older ones are out of every
-				// bot's unread long before.
-				for k := range st.directed {
-					if k != id {
-						delete(st.directed, k)
-						break
-					}
+	stopped, kept := o.ownerSpokeLocked(threadID, members, only, stop)
+	if id := msg.ID; id != "" && only != nil {
+		if st.directed == nil {
+			st.directed = map[string][]string{}
+		}
+		st.directed[id] = only
+		if len(st.directed) > 32 {
+			// Only the newest few matter: older ones are out of every
+			// bot's unread long before.
+			for k := range st.directed {
+				if k != id {
+					delete(st.directed, k)
+					break
 				}
 			}
-			o.mu.Unlock()
 		}
 	}
-	log.Printf("[Room] owner spoke in %s: waking %s", threadID, roomWakeList(members, only))
+	o.mu.Unlock()
+	log.Printf("[Room] owner spoke in %s: waking %s (%d began again, %d go on)", threadID, roomWakeList(members, only), stopped, kept)
 	o.wakeRoomBots(rctx, room, "", only)
 	o.emitRoomChanged(rctx, threadID)
 	return nil
 }
 
-// roomNewestHumanLine is the id of the newest human line with text.
-func roomNewestHumanLine(log []RoomLine, text string) string {
+// roomHumanLine is the human line saved as id, or with no id the newest one
+// with text; the zero line when log has none.
+func roomHumanLine(log []RoomLine, id, text string) RoomLine {
 	want := strings.TrimSpace(text)
-	for i := len(log) - 1; i >= 0; i-- {
-		if log[i].Kind == "human" && strings.TrimSpace(log[i].Text) == want {
-			return log[i].ID
+	for _, l := range slices.Backward(log) {
+		if l.Kind != "human" {
+			continue
+		}
+		if l.ID == id || id == "" && strings.TrimSpace(l.Text) == want {
+			return l
 		}
 	}
-	return ""
+	return RoomLine{}
 }
 
 func roomWakeList(members []BotProfile, only []string) string {
@@ -1054,6 +1099,10 @@ func (o *Orchestrator) ObserveThreadEvent(frame []byte) {
 		return
 	}
 	typ, _ := top.Val("type").(string)
+	if typ == "thread_updated" {
+		o.observeRename(top)
+		return
+	}
 	if typ != "generation_completed" && typ != "generation_stopped" && typ != "generation_error" {
 		return
 	}
@@ -1088,6 +1137,48 @@ func (o *Orchestrator) ObserveThreadEvent(frame []byte) {
 		return
 	}
 	go o.onTurnCompleted(ctx, threadID, data)
+}
+
+// observeRename gives a room the name its chat was given in the chat list:
+// Settings, `alma room list` and the members kept the old one (Discord:
+// jujuxia). Only a name a person typed counts (metadata.titleByUser).
+func (o *Orchestrator) observeRename(top *jsonx.Object) {
+	row, _ := jsonx.AsObject(top.Val("data"))
+	if row == nil {
+		return
+	}
+	id, _ := row.Val("id").(string)
+	meta, _ := jsonx.AsObject(row.Val("metadata"))
+	if id == "" || meta == nil || !jsonx.Truthy(meta.Val("botRoom")) || !jsonx.Truthy(meta.Val("titleByUser")) {
+		return
+	}
+	go func() { // the sender may still hold the database's one connection
+		ctx := context.Background()
+		db, err := o.Registry.db(ctx)
+		if err == nil && namesFromChats(ctx, db, id) > 0 {
+			o.emitRoomChanged(ctx, id)
+		}
+	}()
+}
+
+// namesFromChats gives the room threadID, or every room for "", the name a
+// person typed for its chat, and is how many had another one. A room renamed
+// in Settings has given its chat that name already.
+func namesFromChats(ctx context.Context, db *sql.DB, threadID string) int64 {
+	res, err := db.ExecContext(ctx, `
+		UPDATE bot_rooms
+		SET title = (SELECT trim(t.title) FROM chat_threads t WHERE t.id = bot_rooms.thread_id), updated_at = ?
+		WHERE (? = '' OR thread_id = ?) AND EXISTS (
+			SELECT 1 FROM chat_threads t
+			WHERE t.id = bot_rooms.thread_id AND trim(t.title) NOT IN ('', bot_rooms.title)
+			  AND json_valid(t.metadata) AND json_extract(t.metadata, '$.titleByUser')
+		)`, nowISO(), threadID, threadID)
+	if err != nil {
+		log.Printf("[Room] names from the chat list weren't read: %v", err)
+		return 0
+	}
+	n, _ := res.RowsAffected()
+	return n
 }
 
 func (o *Orchestrator) onTurnCompleted(ctx context.Context, threadID string, data *jsonx.Object) {
@@ -1257,14 +1348,14 @@ func (o *Orchestrator) botTurnModel(ctx context.Context, host RoomHost, bot *Bot
 	return host.DefaultModel(ctx)
 }
 
-func (o *Orchestrator) clearRoomGenerating(ctx context.Context, host RoomHost, threadID, errMsg string) {
-	if host == nil || threadID == "" {
+// roomError tells the room's clients that a member could not start. Whether
+// the room is still at work is syncRoomGenerating's to say: another member
+// may well be thinking (postmortem 539).
+func (o *Orchestrator) roomError(ctx context.Context, host RoomHost, threadID, errMsg string) {
+	if host == nil || threadID == "" || errMsg == "" {
 		return
 	}
-	host.Broadcast(ctx, "thread_generating", map[string]any{"id": threadID, "isGenerating": false, "reason": "reset"})
-	if errMsg != "" {
-		host.Broadcast(ctx, "generation_error", map[string]any{"threadId": threadID, "error": errMsg})
-	}
+	host.Broadcast(ctx, "generation_error", map[string]any{"threadId": threadID, "error": errMsg})
 }
 
 // ── Goal Execution Automation ───────────────────────────────────────────
@@ -1425,23 +1516,28 @@ func (o *Orchestrator) OnBackgroundRunFinished(ctx context.Context, roomThreadID
 	}
 
 	// Cascade newly unblocked tasks.
-	o.DispatchReadyGoalTasks(ctx, roomThreadID)
+	dispatched := o.DispatchReadyGoalTasks(ctx, roomThreadID)
 
-	// Check if all tasks finished → move goal to review & wake lead/reviewer.
+	// Check if all tasks finished → move goal to review & wake lead/reviewer,
+	// or wake room bots when remaining todo tasks are blocked on a failed dependency.
 	goal, _ := o.Goals.GetActiveGoal(ctx, roomThreadID)
 	if goal != nil && goal.Status == "executing" && len(goal.Tasks) > 0 {
-		allSettled := true
+		hasActive := false
+		hasTodo := false
 		for _, t := range goal.Tasks {
-			if t.Status == "todo" || t.Status == "running" || t.Status == "waiting_approval" {
-				allSettled = false
-				break
+			switch t.Status {
+			case "running", "waiting_approval":
+				hasActive = true
+			case "todo":
+				hasTodo = true
 			}
 		}
-		if allSettled {
-			_, _ = o.Goals.SetGoalStatus(ctx, roomThreadID, "review")
+		if !hasActive && len(dispatched) == 0 {
+			if !hasTodo {
+				_, _ = o.Goals.SetGoalStatus(ctx, roomThreadID, "review")
+			}
 			room, _ := o.GetRoom(ctx, roomThreadID)
 			if room != nil && !room.Paused {
-				// Everyone reads the results.
 				o.wakeRoomBots(ctx, room, "", nil)
 			}
 		}

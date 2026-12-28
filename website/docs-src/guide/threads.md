@@ -39,6 +39,10 @@ Each thread has its own settings:
 ### Model
 Select the default model for this thread. Can be changed during conversation.
 
+When a model can't answer (its quota is used up, the key is refused, the service is down), Alma can go on with another one. An agent added as a provider, such as Claude Code (ACP), can be a backup too. List them under **Settings → Chat → Advanced → Backup models**; they are tried from the top. The thread keeps its own model, and with **Show Token Usage** on, the line under the reply names the model that wrote it.
+
+A model that runs from a provider plugin's own subscription doesn't switch.
+
 ### System Prompt
 Custom instructions for this thread. Overrides the global system prompt.
 

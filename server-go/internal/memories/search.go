@@ -42,29 +42,31 @@ import (
 type Rewriter func(ctx context.Context, query string) (string, error)
 
 // rewriteInstructions is rewriteQueryForMemorySearch's instructions, verbatim.
-const rewriteInstructions = `You are a query optimizer for semantic memory search. Transform the user's message into English search terms.
+const rewriteInstructions = `You are a query optimizer for semantic memory search. Turn the user's message into the words the wanted memory would be written in.
 
 ## Key Rules
-1. ALWAYS output in English, regardless of input language
+1. Write in the language of the user's message. Memories are kept in the language they were said in, so never translate
 2. Think: what stored facts would answer this question?
-3. Memories are stored like: "User's name is John", "User works as engineer", "User likes Python"
-4. For broad queries about the user, list multiple specific attributes
+3. Memories are stored like: "User's name is John", "用户在用 Go 重写支付服务", "The team chose PostgreSQL over MongoDB on 2026-03-02"
+4. Keep names, project names, file names, code identifiers, versions, error messages, numbers and dates exactly as written
+5. Keep a time range as it was said: "最近一周" stays "最近一周", it is not "this week". Never add a time the message doesn't have
+6. Only a broad question about the user as a person lists several attributes. Any other message keeps its own subject, with nothing narrowed and nothing added
 
 ## Examples
 
-"我叫什么" → "User's name is"
+"我叫什么" → "用户的名字是"
 "What's my job?" → "User works as occupation job"
-"我喜欢吃什么" → "User likes food eat"
-"介绍一下我" → "User's name is, User works as, User likes, User lives in"
-"Help me with React" → "User React programming frontend"
-"我住在哪里" → "User lives in location city"
-"Remember my favorite color?" → "User's favorite color is"
-"你还记得我的爱好吗" → "User's hobbies are, User likes"
-"Tell me about myself" → "User's name is, User works as, User lives in, User likes"
+"介绍一下我" → "用户的名字是，用户的工作是，用户喜欢，用户住在"
 "What do you know about me?" → "User's name, User works, User lives, User likes, User prefers"
+"最近一周我在做什么研发项目" → "用户最近一周在做的研发项目，研发进展"
+"2026年3月2日至6日 支付服务进展" → "2026年3月2日至6日 支付服务进展"
+"Why did we drop MongoDB?" → "decision to drop MongoDB, reason, what replaced it"
+"上次那个 ERR_CONN_RESET 是怎么解决的" → "ERR_CONN_RESET 的原因和解决办法"
+"What's left on parser-v2 since last month?" → "parser-v2 remaining work since last month"
+"Help me with React" → "User React programming frontend"
 
 ## Output
-English only. Match the storage format. No quotes around output.`
+One line, in the language of the user's message. Match the storage format. No quotes around output.`
 
 // QueryRewriter builds the Rewriter on the memory tool model
 // (getMemoryToolModel) and toolgen (getAIModelByProviderId + generateText).
@@ -144,6 +146,26 @@ type searchOpts struct {
 	skipActivity bool
 	// onlyActivity keeps to it (activityBeside).
 	onlyActivity bool
+	// ownOnly leaves out the memories of no user too: with userIDs, those a
+	// channel user may change (extract.go's guest).
+	ownOnly bool
+}
+
+// hides is the SQL condition for the memories userIDs and ownOnly leave out,
+// "" when they leave out none.
+func (o searchOpts) hides() (string, []any) {
+	if len(o.userIDs) == 0 {
+		return "", nil
+	}
+	args := make([]any, len(o.userIDs))
+	for i, id := range o.userIDs {
+		args[i] = id
+	}
+	others := `COALESCE("user_id", '') NOT IN (` + strings.Repeat("?, ", len(args)-1) + "?"
+	if o.ownOnly {
+		return others + ")", args
+	}
+	return others + ", '')", args
 }
 
 // memoryBotID is the bot a memory belongs to: metadata.botId, "" for the
@@ -296,10 +318,19 @@ func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error
 		// Any of the rest may come before them.
 		fetch = math.MaxInt64
 		drop = func(h scored) bool { return !only[h.id] }
-	} else if o.skipActivity {
-		left, err := activityMemoryIDs(tx)
-		if err != nil {
-			return nil, err
+	} else {
+		left := map[string]bool{}
+		if o.skipActivity {
+			if left, err = activityMemoryIDs(tx); err != nil {
+				return nil, err
+			}
+		}
+		// Nor may other people's memories use up the limit, or a busy group
+		// would leave a chat with nothing of its own.
+		if cond, args := o.hides(); cond != "" {
+			if err := memoryIDs(tx, left, cond, args...); err != nil {
+				return nil, err
+			}
 		}
 		if fetch > 0 {
 			fetch += int64(len(left))
@@ -383,7 +414,7 @@ func resultsTx(tx *sql.Tx, hits []scored, o searchOpts, limit int64) ([]any, err
 			}
 		}
 		if len(o.userIDs) > 0 {
-			if u, _ := m.Val("userId").(string); u != "" && !slices.Contains(o.userIDs, u) {
+			if u, _ := m.Val("userId").(string); (u != "" || o.ownOnly) && !slices.Contains(o.userIDs, u) {
 				continue
 			}
 		}

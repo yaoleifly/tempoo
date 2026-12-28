@@ -55,6 +55,7 @@ type hdcMd struct {
 	user      markdown.Options
 	dialogRes markdown.Options
 	think     markdown.Options
+	relayOp   markdown.Options // relay_note.go
 	// codeURLs are the addresses code links to (codeurl.go).
 	codeURLs sync.Map
 }
@@ -152,10 +153,13 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 	// The thinking reads as Alma's does (s.think): Markdown, muted, its
 	// bold a shade up ("Reasoning 内容没有Markdown渲染": its **headings**
 	// showed their asterisks). Written for a terminal, as a reply is.
-	derive(&m.think, 12.5, 1.625, p.MutedForeground)
-	m.think.Theme.BlockSpacing = 6.5 / 12.5
-	m.think.Theme.Strong = p.Foreground.Alpha(.78)
-	m.think.HardBreaks = true
+	for _, o := range []*markdown.Options{&m.think, &m.relayOp} {
+		derive(o, 12.5, 1.625, p.MutedForeground)
+		o.Theme.BlockSpacing = 6.5 / 12.5
+		o.Theme.Strong = p.Foreground.Alpha(.78)
+		o.HardBreaks = true
+	}
+	m.relayOp.Extensions = parser.GFM // typed text: no math, as in user
 	ufg := p.Foreground
 	if w3On() {
 		ufg = w3UserFg(p) // the retro bubble is a light field
@@ -364,8 +368,9 @@ func hdcImageVersioned(url, src, home string) string {
 }
 
 type hdcVerE struct {
-	v  int64
-	at time.Time
+	v      int64
+	at     time.Time
+	asking bool
 }
 
 var (
@@ -374,28 +379,39 @@ var (
 )
 
 // hdcFileVer is the file's modification time and size folded together,
-// looked at again every two seconds; 0 when it isn't there.
+// looked at again every two seconds; 0 when it isn't there, and what it was
+// while its disk has not answered (slow_paths.go).
 var hdcFileVer = func(p string) int64 {
+	if pathForeign(p) {
+		return 0
+	}
 	hdcVerMu.Lock()
-	e, ok := hdcVerM[p]
-	hdcVerMu.Unlock()
-	if ok && time.Since(e.at) < 2*time.Second {
+	e := hdcVerM[p]
+	if e.asking || time.Since(e.at) < 2*time.Second {
+		hdcVerMu.Unlock()
 		return e.v
 	}
-	var v int64
-	if st, err := os.Stat(p); err == nil {
-		v = st.ModTime().UnixNano()/1e6 ^ st.Size()<<40
-		if v < 0 {
-			v = -v
-		}
-	}
-	hdcVerMu.Lock()
 	if len(hdcVerM) > 400 {
 		hdcVerM = map[string]hdcVerE{}
 	}
-	hdcVerM[p] = hdcVerE{v, time.Now()}
+	e.asking = true
+	hdcVerM[p] = e
 	hdcVerMu.Unlock()
-	return v
+	pathAsk(p, func() {
+		var v int64
+		if st, err := os.Stat(p); err == nil {
+			v = st.ModTime().UnixNano()/1e6 ^ st.Size()<<40
+			if v < 0 {
+				v = -v
+			}
+		}
+		hdcVerMu.Lock()
+		hdcVerM[p] = hdcVerE{v: v, at: time.Now()}
+		hdcVerMu.Unlock()
+	})
+	hdcVerMu.Lock()
+	defer hdcVerMu.Unlock()
+	return hdcVerM[p].v
 }
 
 // hdcImgMaxPx bounds a chat picture's width in pixels (a wide chat column
@@ -540,7 +556,7 @@ func (a *App) hdcItemView(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *he
 		growing, _ := hdcThinkLive(ps, it)
 		a.ltHolding(growing, func() { a.hdcAssistant(c, p, ps, it.ID, it.Text, hdcStreaming(ps, it) || hdcRevealing(ps, it.ID)) })
 	case herdr.KindThinking:
-		hdcThinking(c, p, ps, it, &a.hdcMarkdown(p).think, truthy(a.settingAt("chat.autoCollapseReasoning")))
+		hdcThinking(c, p, ps, it, &a.hdcMarkdown(p).think, a.hdcFoldThinking())
 	case herdr.KindTool:
 		if it.Tool != nil && hdcIsSubagent(it.Tool) {
 			a.hdcSubagentCard(c, p, ps, it.Tool, it.Time)
@@ -557,13 +573,17 @@ func (a *App) hdcItemView(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *he
 			a.hdcNotice(c, p, ps, it)
 		}
 	case herdr.KindRecap:
-		a.hdcRecap(c, p, it.Text)
+		a.hdcRecap(c, p, it.Text, it.Ask)
 	case herdr.KindTeammate:
 		a.hdcTeammate(c, p, ps, it)
 	}
 }
 
 func (a *App) hdcUserBubble(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem) {
+	if n := relayNoteOf(it.Text); n != nil && len(it.Images) == 0 { // relay_note.go: Alma's words, not the user's
+		a.relayNoteRow(c, p, ps.key+":"+it.ID, n)
+		return
+	}
 	var images []string
 	for _, im := range it.Images {
 		images = append(images, im.URL)
@@ -745,7 +765,7 @@ func hdcThinkLive(ps *hdcPaneSt, it *herdr.ChatItem) (live bool, secs int) {
 	if i < 0 {
 		return false, 0
 	}
-	working := ps.sel != nil && ps.sel.Pane.AgentStatus == "working"
+	working := ps.sel != nil && ps.sel.Pane.AgentStatus == "working" && !ps.send.held
 	if i == len(items)-1 {
 		return working, 0
 	}
@@ -814,16 +834,23 @@ func hdcThoughtTitle(live bool, secs int) string {
 	return hdcThoughtFor(secs)
 }
 
+// hdcFoldThinking is Settings → Chat → Fold thinking: a thought stays one
+// line until it is opened, live or inside an opened run of steps.
+func (a *App) hdcFoldThinking() bool { return truthy(a.settingAt("chat.autoCollapseReasoning")) }
+
 // hdcStepThinking is one thinking segment inside an expanded steps rail: open
-// by default when the outer steps run opens, with a clickable "Thought for Ns"
+// by default when the outer steps run opens (unless hdcFoldThinking), with a clickable "Thought for Ns"
 // header so the reader can fold an individual long thought while keeping
 // surrounding tool calls and their outputs open.
 func (a *App) hdcStepThinking(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem) {
-	a.hdcStepThinkingKeyed(c, p, ps, it, "think:"+it.ID, true)
+	a.hdcStepThinkingKeyed(c, p, ps, it, "think:"+it.ID, !a.hdcFoldThinking())
 }
 
 func (a *App) hdcStepThinkingKeyed(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem, thinkID string, defaultOpen bool) {
-	thinkOpen := hdcOpenAs(ps, thinkID, func() bool { return defaultOpen })
+	thinkOpen, chosen := ps.open[thinkID]
+	if !chosen {
+		thinkOpen = defaultOpen
+	}
 	live, secs := hdcThinkLive(ps, it)
 	ui.Column(c.Key(it.ID)).FillWidth().Padding(0, hdcToolPadX).Children(func() {
 		b := ui.ButtonBase(c.Key("btn")).AlignSelf(ui.Start).MinWidth(0).Shrink(1).Gap(3.25).AlignItems(ui.Center)
@@ -837,7 +864,8 @@ func (a *App) hdcStepThinkingKeyed(c *ui.Context, p *theme.Palette, ps *hdcPaneS
 			hdcChevron(c, "chev", thinkOpen, 9, fg)
 		})
 		if b.Clicked() {
-			hdcToggle(ps, thinkID)
+			ps.open[thinkID] = !thinkOpen
+			ps.openedAt = time.Now()
 		}
 		hdcReveal(c, "body", thinkOpen, func() {
 			ui.Column(c).FillWidth().Padding(3.25, 0, 0, 0).Children(func() {
@@ -860,6 +888,10 @@ func (a *App) hdcNotice(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herd
 	body := strings.TrimSpace(it.Text)
 	if ev := herdr.ParseNoticeEvent(body); ev != nil {
 		a.hdcNoticeEvent(c, p, ps, it, ev)
+		return
+	}
+	if sum := strings.TrimSpace(it.Summary); sum != "" {
+		a.hdcCompacted(c, p, ps, it.ID, body, sum)
 		return
 	}
 	if len([]rune(body)) <= 80 && !strings.Contains(body, "\n") {
@@ -896,6 +928,38 @@ func (a *App) hdcNotice(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herd
 		if long && b.Clicked() {
 			hdcToggle(ps, id)
 		}
+	})
+}
+
+// hdcCompacted is a compaction that wrote down its summary: the marker's line,
+// with the summary, often pages of it, under it until it is asked for.
+func (a *App) hdcCompacted(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, itemID, body, summary string) {
+	id := "notice:" + itemID
+	open := ps.open[id]
+	ui.Column(c.Key("compacted")).FillWidth().Children(func() {
+		b := ui.ButtonBase(c.Key("btn")).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(9.75).Padding(1.625, 0).Label(body)
+		fg := p.MutedForeground.Alpha(.8)
+		if b.Hovered() {
+			fg = p.Foreground
+		}
+		fg = fadeColor(b, "fg", fg, hoverDuration)
+		b.Children(func() {
+			ui.Box(c).Height(1).Grow(1).Gradient(p.Border.Alpha(0), p.Border, 90)
+			ui.Row(c).Gap(4.875).AlignItems(ui.Center).MaxWidthPercent(70).Shrink(1).Children(func() {
+				ui.Text(c, body).FontSize(11.5).TextColor(fg).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+				hdcChevron(c, "chev", open, 9.75, fg)
+			})
+			ui.Box(c).Height(1).Grow(1).Gradient(p.Border, p.Border.Alpha(0), 90)
+		})
+		if b.Clicked() {
+			hdcToggle(ps, id)
+		}
+		hdcReveal(c, "reveal", open, func() {
+			md := a.hdcMarkdown(p)
+			ui.Column(c).FillWidth().Margin(6.5, 0, 0, 0).Radius(10).Border(1, p.Border.Alpha(.6)).Padding(8.125, 11).Selectable().Children(func() {
+				markdown.View(c, summary, &md.note)
+			})
+		})
 	})
 }
 
@@ -1186,14 +1250,19 @@ func hdcCommandOutput(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.
 	})
 }
 
-func (a *App) hdcRecap(c *ui.Context, p *theme.Palette, text string) {
+func (a *App) hdcRecap(c *ui.Context, p *theme.Palette, text, ask string) {
 	md := a.hdcMarkdown(p)
 	ui.Column(c.Key("recap")).FillWidth().Radius(radiusXl).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.4)).Padding(8.125, 11.375).Children(func() {
 		ui.Row(c).Gap(4.875).AlignItems(ui.Center).Margin(0, 0, 3.25, 0).Children(func() {
 			ui.Icon(c, hdciHistory).Size(11.375, 11.375).TextColor(p.MutedForeground)
 			ui.Text(c, i18n.T("herdr.chat.recap", "Recap")).FontSize(11).FontWeight(500).TextColor(p.MutedForeground)
 		})
-		ui.Column(c).Selectable().Children(func() { markdown.View(c, strings.TrimSpace(text), &md.note) })
+		ui.Column(c).Selectable().Children(func() {
+			if ask != "" {
+				ui.Text(c, i18n.T("herdr.chat.recapAsk", "Original request: {{ask}}", "ask", ask)).FontSize(12.5).LineHeight(1.55).TextColor(p.MutedForeground).TextAlign(ui.Start).FillWidth().Margin(0, 0, 4.875, 0)
+			}
+			markdown.View(c, strings.TrimSpace(text), &md.note)
+		})
 	})
 }
 
@@ -1283,14 +1352,14 @@ func (a *App) hdcCode(c *ui.Context, p *theme.Palette, code, lang string) {
 	// p-4 text-sm leading-[1.5], scrolling sideways; shiki's one-light /
 	// one-dark-pro colours (hdc_code.go).
 	box := ui.Column(c).FillWidth().MinWidth(0).Radius(radiusMd).Border(1, p.Border).Background(p.Background).TextColor(p.Foreground).Clip()
-	lines := hdcCodeLines(box, code, lang, p.Dark)
+	blocks := hdcCodeBlocks(box, code, lang, p.Dark)
 	box.Children(func() {
 		ui.ScrollHorizontal(c.Key("x")).FillWidth().Children(func() {
 			ui.Column(c.Key("lines")).Padding(13).Children(func() {
 				codeFont := a.uiCodeFont()
-				for i, l := range lines {
-					ui.RichText(c.Key(i), l...).Font(codeFont).FontSize(hdcCodeSize).LineHeight(1.5).NoWrap().
-						MinHeight(hdcCodeSize * 1.5).Selectable()
+				for i, b := range blocks {
+					ui.RichText(c.Key(i), b.spans...).Font(codeFont).FontSize(hdcCodeSize).LineHeight(1.5).NoWrap().
+						MinHeight(hdcCodeSize * 1.5 * float32(b.lines)).Selectable()
 				}
 			})
 		})
@@ -1299,9 +1368,10 @@ func (a *App) hdcCode(c *ui.Context, p *theme.Palette, code, lang string) {
 
 // hdcDiff is EditToolDiff: the change as numbered lines, red out, green in.
 func hdcDiff(c *ui.Context, p *theme.Palette, oldS, newS, path string) {
-	lines := msgLineDiff(oldS, newS)
 	red, green := ui.Hex("#b17d78").Alpha(.15), ui.Hex("#87ae8d").Alpha(.15)
-	ui.Column(c).FillWidth().Radius(radiusMd).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.4)).Clip().Children(func() {
+	box := ui.Column(c).FillWidth().Radius(radiusMd).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.4)).Clip()
+	runs := hdcDiffRuns(box, oldS, newS)
+	box.Children(func() {
 		if path != "" {
 			ui.Row(c).Padding(4.875, 8.125).BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(.6)).Children(func() {
 				ui.Text(c, path).Font(theme.FontMono).FontSize(11).TextColor(p.MutedForeground).SingleLine().Ellipsis("…")
@@ -1309,18 +1379,18 @@ func hdcDiff(c *ui.Context, p *theme.Palette, oldS, newS, path string) {
 		}
 		ui.ScrollHorizontal(c).Children(func() {
 			ui.Column(c).Grow(1).Children(func() {
-				for _, l := range lines {
-					bg, mark, num, fg := ui.Transparent, " ", l.new, p.MutedForeground
-					switch l.op {
+				for i, r := range runs {
+					bg, fg := ui.Transparent, p.MutedForeground
+					switch r.op {
 					case '-':
-						bg, mark, num, fg = red, "-", l.old, msgRed(p)
+						bg, fg = red, msgRed(p)
 					case '+':
-						bg, mark, fg = green, "+", msgGreen(p)
+						bg, fg = green, msgGreen(p)
 					}
-					ui.Row(c).Height(18).Background(bg).Children(func() {
-						ui.Text(c, strconv.Itoa(num)+" "+mark).Font(theme.FontMono).FontSize(textXs).LineHeight(18 / textXs).TextColor(fg).
+					ui.Row(c.Key(i)).Height(18 * float32(r.lines)).Background(bg).Children(func() {
+						ui.Text(c, r.nums).Font(theme.FontMono).FontSize(textXs).FixedLineHeight(18).TextColor(fg).
 							Width(45.5).TextAlign(ui.End).PaddingEnd(6.5).Shrink(0).Unselectable()
-						ui.Text(c, l.text).Font(theme.FontMono).FontSize(textXs).LineHeight(18 / textXs).TextColor(p.Foreground).NoWrap().Selectable()
+						ui.Text(c, r.text).Font(theme.FontMono).FontSize(textXs).FixedLineHeight(18).TextColor(p.Foreground).NoWrap().Selectable()
 					})
 				}
 			})
@@ -1740,6 +1810,42 @@ func hdcStepGroups(items []herdr.ChatItem) [][]herdr.ChatItem {
 	return groups
 }
 
+// What a run of steps shows under its line.
+type hdcStepsShown int
+
+const (
+	hdcStepsLine hdcStepsShown = iota // nothing
+	hdcStepsTail                      // its last few steps, while the agent is on them
+	hdcStepsAll
+)
+
+// hdcStepsLiveTail is how many steps hdcStepsTail is.
+const hdcStepsLiveTail = 4
+
+// hdcStepsShows is what run id shows. Until the reader folds or unfolds it,
+// Settings → Chat → Tool calls says: Auto keeps the last few steps in view
+// while the agent is on them, then the line; Expanded all of it; Folded the
+// line, live too. A click then folds whatever shows to the line, and the
+// line opens to all of it. A folded live run used to go on showing its last
+// steps, so the click did nothing one could see (X: @elespitter). The
+// read-only archive preview starts folded.
+func (a *App) hdcStepsShows(ps *hdcPaneSt, id string, live bool) hdcStepsShown {
+	if open, chosen := ps.open[id]; chosen {
+		if open {
+			return hdcStepsAll
+		}
+		return hdcStepsLine
+	}
+	mode := a.ux25ToolExpandMode()
+	switch {
+	case mode == "always" && !ps.readOnly:
+		return hdcStepsAll
+	case mode != "never" && live:
+		return hdcStepsTail
+	}
+	return hdcStepsLine
+}
+
 // hdcStepsGroup is StepsGroup: a run of thinking and tool calls folded to one
 // quiet line — showing the persisted tool-model summary when settled, or a
 // clean deterministic fallback while loading / offline. span is how long the
@@ -1775,9 +1881,6 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 		}
 	}
 	id := "steps:" + items[0].ID
-	// Always opens the run as well, so each tool in it shows; read-only
-	// archive preview keeps tool runs collapsed by default.
-	open := hdcOpenAs(ps, id, func() bool { return !ps.readOnly && a.ux25ToolExpandMode() == "always" })
 	var running *herdr.ToolCall
 	failed := false
 	var images []herdr.ChatImage
@@ -1788,13 +1891,13 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 		failed = failed || t.IsError
 		images = append(images, t.ResultImages...)
 	}
-	// Live: while the turn is still working on this trailing steps group (or a
-	// tool/thought inside it is active), keep the last few steps visible on the
-	// rail instead of collapsing the whole viewport into one static wrench line.
-	const hdcStepsLiveTail = 4
+	// Live: the turn is still working on this trailing steps group (or a
+	// tool/thought inside it is active).
 	held := !settled && !ps.readOnly
 	live := running != nil || liveThought != nil || held
 	groupSettled := !live
+	shows := a.hdcStepsShows(ps, id, live)
+	open := shows == hdcStepsAll
 	ui.Column(c.Key("steps")).FillWidth().Children(func() {
 		b := ui.ButtonBase(c.Key("btn")).AlignSelf(ui.Start).MinWidth(0).Shrink(1).Gap(3.25).AlignItems(ui.Center)
 		fg := p.MutedForeground
@@ -1841,46 +1944,41 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 			if failed && !live {
 				ui.Icon(c, hdciCircleAlert).Size(9.75, 9.75).TextColor(fg).Shrink(0).Margin(0, 0, 0, 1.625)
 			}
-			hdcChevron(c, "chev", open, 9.75, fg)
+			hdcChevron(c, "chev", shows != hdcStepsLine, 9.75, fg)
 		})
 		if b.Clicked() {
-			hdcToggle(ps, id)
+			ps.open[id] = shows == hdcStepsLine
+			ps.openedAt = time.Now()
 		}
-		if !open && live {
+		tail := func() {
 			tail := items
 			if len(tail) > hdcStepsLiveTail {
 				tail = tail[len(tail)-hdcStepsLiveTail:]
 			}
-			autoCollapse := truthy(a.settingAt("chat.autoCollapseReasoning"))
-			hasVisible := false
-			for i := range tail {
-				if tail[i].Kind != herdr.KindThinking || liveThought == nil || tail[i].ID != liveThought.ID || !autoCollapse {
-					hasVisible = true
-					break
-				}
-			}
-			if hasVisible {
-				ui.Column(c.Key("live-tail")).FillWidth().Padding(6, 0, 3, 5).Children(func() {
-					ui.Column(c).FillWidth().Gap(6).Padding(0, 0, 0, 5).BorderWidth(0, 0, 0, 1).BorderColor(p.Border).Children(func() {
-						for i := range tail {
-							it := &tail[i]
-							if it.Kind == herdr.KindThinking {
-								if liveThought != nil && it.ID == liveThought.ID {
-									if !autoCollapse {
-										ui.Column(c.Key("live-think:"+it.ID)).FillWidth().Padding(0, hdcToolPadX).Children(func() {
-											hdcThoughtBody(c, p, it, &a.hdcMarkdown(p).think)
-										})
-									}
-								} else {
-									a.hdcStepThinkingKeyed(c, p, ps, it, "live-think:"+it.ID, false)
-								}
-								continue
+			foldThinking := a.hdcFoldThinking()
+			ui.Column(c).FillWidth().Padding(6, 0, 3, 5).Children(func() {
+				ui.Column(c).FillWidth().Gap(6).Padding(0, 0, 0, 5).BorderWidth(0, 0, 0, 1).BorderColor(p.Border).Children(func() {
+					for i := range tail {
+						it := &tail[i]
+						if it.Kind == herdr.KindThinking {
+							if liveThought == nil || it.ID != liveThought.ID {
+								a.hdcStepThinkingKeyed(c, p, ps, it, "live-think:"+it.ID, false)
+							} else if !foldThinking {
+								ui.Column(c.Key("live-think:"+it.ID)).FillWidth().Padding(0, hdcToolPadX).Children(func() {
+									hdcThoughtBody(c, p, it, &a.hdcMarkdown(p).think)
+								})
 							}
-							ui.Column(c.Key(it.ID)).FillWidth().Children(func() { a.hdcItemView(c, p, ps, it, nil) })
+							continue
 						}
-					})
+						ui.Column(c.Key(it.ID)).FillWidth().Children(func() { a.hdcItemView(c, p, ps, it, nil) })
+					}
 				})
-			}
+			})
+		}
+		// A click folds the tail away as the whole run does; a run that is
+		// through drops it at once, for the reply that comes under it.
+		if _, chosen := ps.open[id]; chosen || shows == hdcStepsTail {
+			hdcReveal(c, "live-tail", shows == hdcStepsTail, tail)
 		}
 		hdcReveal(c, "items", open, func() {
 			// The run hangs off the header on a hairline under its glyph, the
@@ -1918,7 +2016,13 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 // it takes them in. The stack RISEs in and out (in the flow, with what it
 // showed last); a message comes as ITEM and goes popLayout, out of the
 // flow at once, while the others slide over (layout="position").
-func (a *App) hdcQueuedStack(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, queued []herdr.QueuedMessage) {
+func (a *App) hdcQueuedStack(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, st *herdr.ChatState, queued []herdr.QueuedMessage) {
+	// A message shown as sent till now goes on from there, and one the
+	// transcript has now is there, not here as well (hdc_sendmotion.go).
+	key := func(q herdr.QueuedMessage) string { return st.ShownAs(q.ID) }
+	fromSent := func(q herdr.QueuedMessage) bool { return ps.send.wasRow(key(q)) }
+	in := ps.takenIn(st)
+	taken := func(q herdr.QueuedMessage) bool { return in[herdr.SendKey(q.Text)] > 0 }
 	var lists [][]herdr.QueuedMessage
 	if len(queued) > 0 {
 		lists = append(lists, queued)
@@ -1929,13 +2033,18 @@ func (a *App) hdcQueuedStack(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, que
 	ps.queuedSeen = true
 	for _, l := range hdcKeep(c, &ps.queuedKept, lists, func([]herdr.QueuedMessage) string { return "queued" }, hdcLeaveD) {
 		queued, leaving := l.V, l.Leaving
+		if leaving && !slices.ContainsFunc(queued, func(q herdr.QueuedMessage) bool { return !taken(q) }) {
+			continue
+		}
+		handed := len(queued) > 0 && fromSent(queued[0])
 		stack := ui.Column(c.Key("queued")).FillWidth().AlignItems(ui.End).Gap(4.875).Padding(0, 0, 0, 39)
-		hdcMoPlay(stack, hdcMoRise, leaving, false, animate)
+		hdcMoPlay(stack, hdcMoRise, leaving, false, animate && !handed)
 		fresh := ui.Local(stack, hdcQueuedStK{}, func() bool { return true })
-		inner := !*fresh // the messages there with the stack come with it
+		first := *fresh
+		inner := !first // the messages there with the stack come with it
 		*fresh = false
-		kept := hdcKeepOn(c, stack, queued, func(q herdr.QueuedMessage) string { return q.ID }, hdcLeaveD)
-		keys := make([]string, 0, len(kept))
+		kept := hdcKeepOn(c, stack, queued, key, hdcLeaveD)
+		keys := append(make([]string, 0, len(kept)+1), hdcQueuedHead)
 		for _, k := range kept {
 			if !k.Leaving {
 				keys = append(keys, k.Key)
@@ -1944,26 +2053,53 @@ func (a *App) hdcQueuedStack(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, que
 		// The view follows the end of a transcript taller than the pane:
 		// the stack stands on the bottom, so the messages before one that
 		// left come down to close ranks. A shorter one stands on its top.
-		flip := hdcFlipOn(c, stack, keys, ps.following && ps.scroll.MaxY > 0).Inset(39, 0)
+		// One that stands on its foot stays there as the chat above it moves.
+		foot := ps.following && ps.scroll.MaxY > 0
+		ps.scroll.FollowTail = foot
+		flip := hdcFlipOn(c, stack, keys, foot).Inset(39, 0)
 		stack.Children(func() {
-			ui.Row(c.Key("head")).Gap(3.25).AlignItems(ui.Center).Children(func() {
+			head := ui.Row(c.Key("head")).Gap(3.25).AlignItems(ui.Center)
+			// The message the agent took in goes up over the head, which is
+			// out of its way meanwhile.
+			passed := ps.send.passed(kept, taken)
+			if v := hdcHandover(head, first && handed) * hdcQueuedHeadIn(head, passed); v < 1 {
+				head.Opacity(v)
+			}
+			flip.Item(head, hdcQueuedHead, false, 4.875)
+			head.Children(func() {
 				ui.Icon(c, hdciClock).Size(9.75, 9.75).TextColor(p.MutedForeground)
 				ui.Text(c, hdcPlural("herdr.chat.queued", "Queued", "{{count}} queued", len(queued))).FontSize(11.5).FontWeight(500).TextColor(p.MutedForeground)
 				if !leaving {
 					a.hdcQueuedSendNow(c, p, ps, queued)
 				}
 			})
+			row := float32(0) // how far below the first bubble the next one stood
 			for _, k := range kept {
-				b := ui.Column(c.Key("q:"+k.Key)).MaxWidthPercent(100).Radius(13).Border(1, p.Border.Alpha(.7)).Background(p.Background.Alpha(.8)).
+				if k.Leaving && taken(k.V) {
+					continue
+				}
+				b := ui.Column(c.Key("q:"+k.Key)).MaxWidthPercent(100).Radius(13).
 					Padding(6.5, 9.75).TransformOrigin(1, .5)
-				hdcMoPlay(b, hdcMoItem, k.Leaving, flip.Held(k.Key), inner)
+				sent := fromSent(k.V)
+				// From the bubble it was sent in to the one it waits in.
+				v := hdcHandover(b, sent)
+				if v < 1 && sent && handed {
+					b.Translate(0, (row-hdcQueuedLift)*(1-v))
+				}
+				row += ps.send.rows[k.Key].h + 18 - hdcQueuedChip
+				b.Border(1, p.Muted.Mix(p.Border.Alpha(.7), v)).Background(p.Muted.Mix(p.Background.Alpha(.8), v))
+				mo := hdcMoItem
+				if len(keys) > 2 {
+					mo.Delay = hdcQueuedRoom
+				}
+				hdcMoPlay(b, mo, k.Leaving, flip.Held(k.Key), inner && !sent)
 				if k.Leaving {
 					hdcPopOut(b, stack, true)
 				} else {
 					flip.Item(b, k.Key, false, 4.875)
 				}
 				b.Children(func() {
-					ui.Text(c, hdcDisplayQueued(k.V.Text)).FontSize(13).TextColor(p.MutedForeground).MaxLines(3).Ellipsis("…")
+					ui.Text(c, hdcDisplayQueued(k.V.Text)).FontSize(13).TextColor(p.Foreground.Mix(p.MutedForeground, v)).MaxLines(3).Ellipsis("…")
 				})
 			}
 		})
@@ -1971,15 +2107,19 @@ func (a *App) hdcQueuedStack(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, que
 	}
 }
 
-// hdcQueuedSendNow is the queued stack's Send now: Claude Code's send-now
-// key, so what waits goes in at the agent's next step rather than after its
-// turn (Discord: xy). Once pressed it rests while the same messages wait —
+// hdcQueuedSendNow is the queued stack's Send now: the agent's own send-now
+// key (herdr.SendNowKeys), so what waits goes in at its next step rather than
+// after its turn (Discord: xy, xiaoyumuxi). Once pressed it rests while the same messages wait —
 // a second press would only send the key again — and for at most
 // hdcQueuedSendRest; the stack goes when the transcript says they were
 // taken in.
 func (a *App) hdcQueuedSendNow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, queued []herdr.QueuedMessage) {
 	sel := ps.sel
-	if sel == nil || sel.Pane.Agent != "claude" {
+	if sel == nil {
+		return
+	}
+	keys := herdr.SendNowKeys(sel.Pane.Agent, queued)
+	if keys == nil {
 		return
 	}
 	var ids strings.Builder
@@ -2010,7 +2150,7 @@ func (a *App) hdcQueuedSendNow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, q
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 10*time.Second)
 		defer cancel()
-		if err := sel.Backend.SendKeys(ctx, sel.Pane.ID, herdr.SendQueuedNowKeys...); err != nil {
+		if err := sel.Backend.SendKeys(ctx, sel.Pane.ID, keys...); err != nil {
 			a.update(func() {
 				ps.queuedSendAt = time.Time{}
 				headline, _ := uxSplitError(err.Error())
@@ -2021,5 +2161,5 @@ func (a *App) hdcQueuedSendNow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, q
 }
 
 // hdcQueuedSendRest is the longest Send now rests after a press while the
-// same messages still wait, so a key Claude Code missed can be sent again.
+// same messages still wait, so a key the agent missed can be sent again.
 const hdcQueuedSendRest = 10 * time.Second

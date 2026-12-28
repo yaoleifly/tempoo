@@ -31,6 +31,8 @@ type leadNest struct {
 	allKey sbForkKey
 	all    map[string]string
 	leads  map[string]bool // the leads among all's parents
+
+	sets leadThreadSets // lead_unread.go
 }
 
 // leadNestParents maps each Alma thread of an Alma lead to the lead, from

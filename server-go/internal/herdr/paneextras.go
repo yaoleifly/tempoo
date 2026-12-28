@@ -77,6 +77,8 @@ type PaneExtras struct {
 	ScheduledSend func(paneID string) *ScheduledSend
 	// PermissionMode reports the pane's observed permission tier ("ask" | "auto" | "bypass").
 	PermissionMode func(paneID string, p *jsonx.Object) string
+	// Account is the further login the pane's agent is on (accounts.go).
+	Account func(paneID string, p *jsonx.Object) (AgentAccount, bool)
 }
 
 func isCoreID(id string) bool { return strings.HasPrefix(id, CorePrefix) }
@@ -307,7 +309,12 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	if x.PermissionMode != nil {
 		permMode = ParseObservedPermissionMode(x.PermissionMode(id, p))
 	}
-	if title == "" && !asks && !runs && !agyIdle && !staleBlocked && heldSession == nil && kind == "" && agy == "" && omp == nil && oc == "" && grok == "" && !hasTitleOverride && overlay == nil && !hasActive && machineID == "" && usageLimit == nil && disconnected == nil && schedResume == nil && schedSend == nil && permMode == "" {
+	var account AgentAccount
+	onAccount := false
+	if x.Account != nil {
+		account, onAccount = x.Account(id, p)
+	}
+	if !onAccount && title == "" && !asks && !runs && !agyIdle && !staleBlocked && heldSession == nil && kind == "" && agy == "" && omp == nil && oc == "" && grok == "" && !hasTitleOverride && overlay == nil && !hasActive && machineID == "" && usageLimit == nil && disconnected == nil && schedResume == nil && schedSend == nil && permMode == "" {
 		return nil
 	}
 	// The overlay is this call's own: pane was merged from a copy of it.
@@ -382,6 +389,9 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	}
 	if permMode != "" {
 		out.Set("permission_mode", permMode)
+	}
+	if onAccount {
+		out.Set("account", account.paneJSON())
 	}
 	return out
 }

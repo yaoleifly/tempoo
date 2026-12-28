@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { generatedBranch } from '../gitService';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -17,7 +19,7 @@ interface Pane {
 
 class FakeHerdr {
     panes: Pane[] = [];
-    starts: { text: string; pane?: string; workspace?: string; agent?: string; title?: string; args?: string[] }[] = [];
+    starts: { text: string; cwd?: string; pane?: string; workspace?: string; agent?: string; title?: string; args?: string[] }[] = [];
     calls: { method: string; params: unknown }[] = [];
     private next = 2;
     fail: string | null = null;
@@ -145,6 +147,18 @@ describe('core', () => {
 });
 
 describe('SwarmService', () => {
+    it.each(['share', 'branch'])('tells the %s worker the actual branch even when its prefix starts with swarm/', async workspace => {
+        const cwd = path.join(fs.realpathSync(dir), 'repo');
+        execFileSync('git', ['init', '-q', '-b', 'main', cwd]);
+        execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'first', '--allow-empty'], { cwd });
+        svc = new SwarmService({ dir, herdr: () => herdr.host(), branch: (root, name) => generatedBranch(root, name, 'swarm/team/') });
+        await svc.add({ pane: 'w1:p1', name: 'parser', brief: 'Read the code.', cwd, workspace });
+        const worker = herdr.starts[0];
+        expect(worker.cwd).toBeTruthy();
+        const branch = execFileSync('git', ['branch', '--show-current'], { cwd: worker.cwd, encoding: 'utf8' }).trim();
+        expect(branch).toMatch(/^swarm\/team\/swarm\/parser-/);
+        expect(worker.text).toContain(`(branch ${branch})`);
+    });
     it('makes the first adder coordinator and posts the brief publicly', async () => {
         const r = await svc.add({ pane: 'w1:p1', name: 'parser', brief: 'You own src/parser.rs.', title: 'Parser rewrite' });
         expect(r.added).toEqual([{ name: 'parser', pane: 'w1:p2' }]);

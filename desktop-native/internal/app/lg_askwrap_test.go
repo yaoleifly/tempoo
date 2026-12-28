@@ -33,7 +33,7 @@ func TestLegionAskCardLongOptionsStayInside(t *testing.T) {
 	const w = 240
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Width(w).Height(600).Background(p.Background).Children(func() {
-			a.lgAskCard(c, p, v, q)
+			a.lgAskCard(c, p, v, &lgOpUI{choices: map[string]string{}, words: map[string]*string{}}, q)
 		})
 	}, 400, 600)
 	tt.SetScale(2)

@@ -27,6 +27,9 @@ func (o *rbOld) Call(method string, params any, _ time.Duration) (any, error) {
 	o.got = append(o.got, method+" "+jsonx.MarshalString(params))
 	f := o.answer
 	o.mu.Unlock()
+	if f == nil {
+		return nil, errors.New("no answer to " + method)
+	}
 	return f(method, params)
 }
 

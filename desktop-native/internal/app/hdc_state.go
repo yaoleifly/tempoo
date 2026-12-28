@@ -35,6 +35,13 @@ type hdcState struct {
 	// handedSending names the pending sending item id already risen into view
 	// on the lazy worktree page, per host:pane, so handover does not animate it twice.
 	handedSending map[string]string
+	// handedCard is the steps under that message on the page, which fade
+	// out in the chat (hdcHandedCard).
+	handedCard map[string]*hdcHandedSteps
+	// colW is how wide the chat last was with the pane to itself, and
+	// colMain the main area then: what one just opened is laid out for till
+	// it is measured (paneHdcColWidths).
+	colW, colMain float32
 	// rewind: the Rewind dialog (hdc_rewind.go).
 	rewind hdcRewindSt
 	// msgMenu: the per-message "More" menu (hdc_msgmenu.go).
@@ -198,6 +205,8 @@ type hdcPaneSt struct {
 	// (hdcQueuedStack).
 	queuedKept hdcKept[[]herdr.QueuedMessage]
 	queuedSeen bool
+	// The messages sent from here (hdc_sendmotion.go).
+	send hdcSendMotion
 
 	// When its Send now was pressed, and the queued ids it was pressed for
 	// (hdcQueuedSendNow).

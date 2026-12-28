@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
 	"net/url"
 )
 
@@ -15,6 +16,12 @@ type BotAuthorMeta struct {
 	Name   string  `json:"name"`
 	Avatar *string `json:"avatar,omitempty"`
 	Color  *string `json:"color,omitempty"`
+
+	// What the reply was written with, on a message whose turn is known:
+	// "provider:model", that model's name, and the harness it ran in.
+	Model     string `json:"model,omitempty"`
+	ModelName string `json:"modelName,omitempty"`
+	Harness   string `json:"harness,omitempty"`
 }
 
 // BotGroupMembership binds a persistent bot to a Team channel or external group.
@@ -180,6 +187,9 @@ type BotRoom struct {
 type BotsListResponse struct {
 	Bots      []BotProfile  `json:"bots"`
 	Proposals []BotProposal `json:"proposals"`
+	// Arranged reports whether a person put the bots in an order of their
+	// own; nil from a server that keeps none (older than 0.4.3101).
+	Arranged *bool `json:"arranged"`
 }
 
 type GroupTargetsResponse struct {
@@ -234,6 +244,29 @@ func (c *Client) UpdateBot(ctx context.Context, id string, patch map[string]any)
 	return &out, nil
 }
 
+// OrderBots has the server list the bots in this order; no ids puts back
+// the order they were made in.
+func (c *Client) OrderBots(ctx context.Context, ids []string) error {
+	if ids == nil {
+		ids = []string{}
+	}
+	return c.do(ctx, "PUT", "/api/bots/order", map[string]any{"ids": ids}, nil)
+}
+
+// SaveBotPicture keeps a bot's picture on the server and returns its id.
+func (c *Client) SaveBotPicture(ctx context.Context, raw []byte) (string, error) {
+	var out struct {
+		ID string `json:"id"`
+	}
+	err := c.do(ctx, "POST", "/api/bots/pictures", map[string]any{"data": base64.StdEncoding.EncodeToString(raw)}, &out)
+	return out.ID, err
+}
+
+// BotPictureURL is where the server gives picture id.
+func (c *Client) BotPictureURL(id string) string {
+	return c.Base + "/api/bots/pictures/" + url.PathEscape(id)
+}
+
 func (c *Client) DeleteBot(ctx context.Context, id string) error {
 	return c.do(ctx, "DELETE", "/api/bots/"+url.PathEscape(id), nil, nil)
 }
@@ -250,6 +283,23 @@ func (c *Client) GetBotSoul(ctx context.Context, id string) (string, error) {
 
 func (c *Client) UpdateBotSoul(ctx context.Context, id, content string) error {
 	return c.do(ctx, "PUT", "/api/bots/"+url.PathEscape(id)+"/soul", map[string]any{"content": content}, nil)
+}
+
+// BotUser is a bot's own USER.md: "" when it reads the owner's, nil when
+// it can't have one (the default bot, or a server older than 0.4.3068).
+func (c *Client) BotUser(ctx context.Context, id string) (*string, error) {
+	var out struct {
+		User *string `json:"user"`
+	}
+	if err := c.do(ctx, "GET", "/api/bots/"+url.PathEscape(id), nil, &out); err != nil {
+		return nil, err
+	}
+	return out.User, nil
+}
+
+// UpdateBotUser writes a bot's own USER.md; blank takes it away.
+func (c *Client) UpdateBotUser(ctx context.Context, id, content string) error {
+	return c.do(ctx, "PUT", "/api/bots/"+url.PathEscape(id)+"/user", map[string]any{"content": content}, nil)
 }
 
 func (c *Client) OpenBotDM(ctx context.Context, id string) (string, error) {

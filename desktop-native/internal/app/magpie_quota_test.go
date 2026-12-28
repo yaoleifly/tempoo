@@ -91,8 +91,8 @@ func TestGwQuotaBox(t *testing.T) {
 
 	run()
 	shot("gwq-first")
-	has(true, "Usage Quota", "Claude Code", "max · Work", "5-hour", "37% left", "7-day · Fable", "92% left", "Gemini · 7-day",
-		"Claude & GPT · 5-hour", "as of ", "Monthly", "7.48 / 50", "Unlimited", "Show all (6)")
+	has(true, "Usage Quota", "Claude Code", "max · Work", "5-hour", "37% left", "7-day · Fable", "92% left", "Gemini\n7-day",
+		"Claude & GPT\n5-hour", "as of ", "Monthly", "7.48 / 50", "Unlimited", "Show all (6)")
 	has(false, "DeepSeek", "WorkBuddy", "85% left")
 	if tt.Click("Show all (6)") != nil {
 		t.Fatal("no Show all")

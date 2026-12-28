@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/yetone/alma/server-go/internal/routetest"
 	"github.com/yetone/alma/server-go/internal/store"
 )
 
@@ -127,6 +128,20 @@ func TestTrailingUserMessage(t *testing.T) {
 		got, why := trailingUserMessage(context.Background(), db, c.thread, c.row)
 		if got != c.want || why != "" {
 			t.Errorf("%s/%s: %v %q", c.thread, c.row, got, why)
+		}
+	}
+}
+
+// The folder a turn works in: its workspace, the artifact workspace when that
+// is on, nothing for a remote one or none.
+func TestIdleFolder(t *testing.T) {
+	db := routetest.DB(t, `CREATE TABLE chat_threads (id TEXT, workspace_id TEXT, enable_artifacts INTEGER DEFAULT 0, artifact_workspace_id TEXT);
+CREATE TABLE workspaces (id TEXT, path TEXT, remote_host_id TEXT);
+INSERT INTO workspaces VALUES ('w', '/w', NULL), ('a', '/a', ''), ('r', '/r', 'host');
+INSERT INTO chat_threads VALUES ('t', 'w', 0, 'a'), ('art', 'w', 1, 'a'), ('noart', 'w', 1, NULL), ('remote', 'r', 0, NULL), ('none', NULL, 0, NULL)`)
+	for id, want := range map[string]string{"t": "/w", "art": "/a", "noart": "/w", "remote": "", "none": "", "gone": ""} {
+		if got := idleFolder(context.Background(), db, id); got != want {
+			t.Errorf("%s: %q, want %q", id, got, want)
 		}
 	}
 }

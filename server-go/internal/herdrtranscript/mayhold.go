@@ -159,6 +159,30 @@ func eachMember(b []byte, i int, fn func(key []byte, at int) bool) bool {
 	}
 }
 
+// eachItem calls fn with where each item of the array at i begins, until it
+// answers false.
+func eachItem(b []byte, i int, fn func(at int) bool) {
+	if i >= len(b) || b[i] != '[' {
+		return
+	}
+	for i++; ; {
+		i = skipSpace(b, i)
+		if i >= len(b) || b[i] == ']' {
+			return
+		}
+		if b[i] == ',' {
+			i++
+			continue
+		}
+		if !fn(i) {
+			return
+		}
+		if i = skipValue(b, i); i < 0 {
+			return
+		}
+	}
+}
+
 func skipSpace(b []byte, i int) int {
 	for i < len(b) && (b[i] == ' ' || b[i] == '\t' || b[i] == '\r' || b[i] == '\n') {
 		i++

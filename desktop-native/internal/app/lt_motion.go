@@ -14,8 +14,9 @@ package app
 //
 // A translation that arrives while the block is on screen fades in over
 // 220ms (strong ease-out); in bilingual mode the original comes back to
-// full over 150ms as it does. One already known when the block is built (a
-// chat opened again) shows at once.
+// full over 150ms as it does, or stays at 55% when the translation is the
+// one to stand out (liveTranslation.emphasis). One already known when the
+// block is built (a chat opened again) shows at once.
 
 import (
 	"sync"
@@ -64,9 +65,12 @@ var ltShim = sync.OnceValue(func() *shader.Shader { return shader.MustCompile(lt
 // ltShimmering dims and sweeps e, the original of a block being
 // translated since since (zero: not being translated). The dim's level
 // lives on e (key "lt-dim"), so it eases in and, when the translation
-// comes, back out.
-func ltShimmering(c *ui.Context, e ui.Element, since time.Time) {
+// comes, back out; faded keeps it there with the band gone.
+func ltShimmering(c *ui.Context, e ui.Element, since time.Time, faded bool) {
 	target := float32(0)
+	if faded {
+		target = 1
+	}
 	if !since.IsZero() {
 		if left := ltShimmerDelay - c.Now().Sub(since); left > 0 {
 			c.After(left) // the dim starts then: no frames before it
@@ -80,6 +84,10 @@ func ltShimmering(c *ui.Context, e ui.Element, since time.Time) {
 	}
 	k := e.AnimateWith("lt-dim", target, d, ltEaseOut)
 	if k <= .001 {
+		return
+	}
+	if since.IsZero() && faded {
+		e.Opacity(1 - k*(1-ltDimRest))
 		return
 	}
 	o := shader.Options{Uniforms: map[string]any{"K": k, "R": float32(ltDimRest)}}

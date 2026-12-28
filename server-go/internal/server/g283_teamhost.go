@@ -160,13 +160,15 @@ func (s *Server) teamHostIdle(ctx context.Context) {
 func (s *Server) teamRelayIdleConfig(st, cfg *jsonx.Object) *jsonx.Object {
 	serverURL, key := mobilerelay.TeamRelayAccount(st)
 	code, _ := cfg.Val("relayCode").(string)
-	if cfg.Val("relay") != true || code == "" || key == "" {
+	if cfg.Val("relay") != true || code == "" || !mobilerelay.TeamRelayReady(serverURL, key) {
 		return nil
 	}
 	o := jsonx.NewObject()
 	o.Set("serverUrl", serverURL)
 	o.Set("connectCode", code)
-	o.Set("registrationKey", key)
+	if key != "" {
+		o.Set("registrationKey", key)
+	}
 	o.Set("port", cfg.Val("port"))
 	o.Set("deviceName", "team:"+health.ResolveDeviceName(st.Val("deviceName"), health.AutoDeviceName()))
 	o.Set("logFile", filepath.Join(s.cfg.DataDir, "logs", "mobile-relay.log"))

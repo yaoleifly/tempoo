@@ -29,6 +29,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/gallery"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
@@ -93,6 +94,9 @@ func (s *Service) resolvePath(w http.ResponseWriter, r *http.Request, _ []byte, 
 	if name == "" {
 		httpx.Error(w, r, 404, "not found")
 		return nil
+	}
+	if whole := gallery.Joined(s.cacheDir(), dec); whole != "" { // a cut picture, opened as one
+		name = whole
 	}
 	abs := filepath.Join(s.cacheDir(), name)
 	if _, err := os.Stat(abs); err != nil {

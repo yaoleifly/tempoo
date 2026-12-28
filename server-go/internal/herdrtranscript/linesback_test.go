@@ -17,7 +17,7 @@ func TestLinesBack(t *testing.T) {
 		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		cut, err := (&Transcript{Path: file}).linesBack(context.Background(), most, stretch, longest, func(line []byte) bool {
+		cut, err := (&Transcript{Path: file}).linesBack(context.Background(), most, stretch, longest, func(line []byte, _ int64) bool {
 			got = append(got, string(line))
 			return true
 		})

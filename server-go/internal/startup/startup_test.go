@@ -54,8 +54,13 @@ func TestRunFixture(t *testing.T) {
 	if want := `{"id":"m-tool","role":"assistant","parts":[{"type":"text","text":"running"},{"type":"tool-Bash","toolCallId":"c1","state":"output-error","input":{"command":"ls"},"errorText":"Interrupted (app restarted)"},{"type":"dynamic-tool","toolName":"x","toolCallId":"c2","state":"output-error","errorText":"Interrupted (app restarted)"},{"type":"tool-Read","toolCallId":"c3","state":"output-available","output":"ok"}],"metadata":{"model":"p:m"}}`; msg("m-tool") != want {
 		t.Fatalf("m-tool:\n%s", msg("m-tool"))
 	}
-	if !strings.Contains(msg("m-reason"), `{"state":"done","type":"reasoning"`) || !strings.Contains(msg("m-stale-old"), `"input-available"`) {
-		t.Fatalf("m-reason %s / m-stale-old %s", msg("m-reason"), msg("m-stale-old"))
+	if !strings.Contains(msg("m-reason"), `{"state":"done","type":"reasoning"`) || !strings.Contains(msg("m-idle-old"), `"input-available"`) {
+		t.Fatalf("m-reason %s / m-idle-old %s", msg("m-reason"), msg("m-idle-old"))
+	}
+	// A turn of over 30 minutes cut off by a crash: its thread is still marked
+	// generating, so its old row is closed too, its text included (#652).
+	if want := `"parts":[{"type":"tool-Bash","toolCallId":"c9","state":"output-error","errorText":"Interrupted (app restarted)"},{"type":"text","text":"still at","state":"done"}]`; !strings.Contains(msg("m-stale-old"), want) {
+		t.Fatalf("m-stale-old %s", msg("m-stale-old"))
 	}
 	var gen int
 	if err := db.QueryRow(`SELECT count(*) FROM chat_threads WHERE is_generating = 1`).Scan(&gen); err != nil || gen != 1 { // the prompt-app thread

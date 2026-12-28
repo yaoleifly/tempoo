@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -314,7 +315,7 @@ func (a *App) mcServerCard(c *ui.Context, p *theme.Palette, st *mcState, s api.M
 				g4Text(c, s.Name, 13, 19.5, 600, p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 				mcStatusBadge(c, p, s.Status)
 				if len(tools) > 0 {
-					o := mcSecondary(p, strconv.Itoa(len(tools))+" "+T("settings.mcp.toolsLabel", "tools"), siChevronDown, 10)
+					o := mcSecondary(p, i18n.Counted(strconv.Itoa(len(tools)), T("settings.mcp.toolsLabel", "tools")), siChevronDown, 10)
 					if open {
 						o = mcOutline(p, o.label, siChevronDown, 10)
 					}
@@ -326,7 +327,7 @@ func (a *App) mcServerCard(c *ui.Context, p *theme.Palette, st *mcState, s api.M
 					}
 				}
 				if nres > 0 {
-					mcBadge(c, mcSecondary(p, strconv.Itoa(nres)+" "+T("settings.mcp.resourcesLabel", "resources"), siMCFolderOpen, 8.125))
+					mcBadge(c, mcSecondary(p, i18n.Counted(strconv.Itoa(nres), T("settings.mcp.resourcesLabel", "resources")), siMCFolderOpen, 8.125))
 				}
 				a.brOaMCPBadge(c, p, st, s) // br_oa_mcp.go
 			})

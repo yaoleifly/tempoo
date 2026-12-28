@@ -408,7 +408,8 @@ func (a *App) pruneThreadCaches(id string, ts *threadState) {
 			}
 			if xc := x1ArtCaches[a]; len(xc) > 0 {
 				for mid := range msgIDs {
-					delete(xc, mid)
+					delete(xc, x1ArtKey{mid, false})
+					delete(xc, x1ArtKey{mid, true})
 				}
 			}
 			if cw := msgCullW[a]; len(cw) > 0 {

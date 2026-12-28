@@ -33,6 +33,25 @@ final class ComposerSlashDismissTests: XCTestCase {
         XCTAssertEqual(ComposerTrigger.open(in: "@ab", closedSlash: 0).trigger, .at(query: "ab", start: 0))
     }
 
+    func testAClosedAtStaysClosedWhileTypingOn() {
+        func read(_ text: String, _ closed: Int?, _ labels: [String] = []) -> (trigger: ComposerTrigger?, closedAt: Int?) {
+            ComposerTrigger.openAt(ComposerTrigger.detect(in: text), closedAt: closed, labels: labels)
+        }
+        XCTAssertEqual(read("ask @al", nil).trigger, .at(query: "al", start: 4))
+        var closed: Int? = 4
+        for typed in ["ask @al", "ask @ali", "ask @alic", "ask @alic "] {
+            let now = read(typed, closed)
+            XCTAssertNil(now.trigger, typed)
+            closed = now.closedAt
+        }
+        XCTAssertNil(read("ask ", closed).closedAt, "forgotten with the @")
+        XCTAssertEqual(read("ask @al @", closed).trigger, .at(query: "", start: 8))
+        // A picked reference opens nothing, until its label is cut short.
+        let picked = read("ask @main.go ", 4, ["main.go"])
+        XCTAssertNil(picked.trigger)
+        XCTAssertEqual(read("ask @main.g", picked.closedAt).trigger, .at(query: "main.g", start: 4))
+    }
+
     func testAgentSlashQuery() {
         XCTAssertEqual(AgentCommand.slashQuery("/"), "")
         XCTAssertEqual(AgentCommand.slashQuery("/comp"), "comp")

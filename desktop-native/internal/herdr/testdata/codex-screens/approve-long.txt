@@ -1,0 +1,17 @@
+  Would you like to run the following command?
+
+  Environment: local
+
+  Reason: Install the helper script this project needs, since the sandbox has no network access and cannot
+  write to /usr/local
+
+  $ curl -s https://example.com/install/a/very/long/path/that/goes/on/and/on/script.sh -o /tmp/script.sh &&
+  chmod +x /tmp/script.sh && /tmp/script.sh --prefix /usr/local --with-everything
+
+
+› 1. Yes, proceed (y)
+  2. Yes, and don't ask again for commands that start with `curl -s https://example.com/install/a/very/long/
+     path/that/goes/on/and/on/script.sh -o /tmp/script.sh` (p)
+  3. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel

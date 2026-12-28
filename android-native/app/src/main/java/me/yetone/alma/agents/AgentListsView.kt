@@ -174,17 +174,14 @@ fun AllAgentsView() {
         for ((status, title) in groups) {
             val members = agents.filter { it.agentStatus == status }
             if (members.isNotEmpty()) {
-                item(status.raw) {
-                    IosSection(header = title, modifier = Modifier.animateItem()) {
-                        members.forEachIndexed { i, pane ->
-                            key(pane.id) {
-                                IosRow(Modifier.beforeTap { app.ready(AgentRoute.pane(pane.id)) }, onClick = { nav?.push(AgentRoute.pane(pane.id)) }, separator = i < members.lastIndex) {
-                                    AgentRow(snapshot, pane, fleet)
-                                    Spacer(Modifier.width(8.dp))
-                                    Disclosure()
-                                }
-                            }
-                        }
+                // A few hundred agents: only the rows near the screen are made
+                // (postmortem 707). The status is part of a row's key, or the
+                // list would follow the row at its top into another section.
+                iosSection(members, { "${status.raw}-${it.id}" }, header = title, id = status.raw) { i, pane ->
+                    IosRow(Modifier.beforeTap { app.ready(AgentRoute.pane(pane.id)) }, onClick = { nav?.push(AgentRoute.pane(pane.id)) }, separator = i < members.lastIndex) {
+                        AgentRow(snapshot, pane, fleet)
+                        Spacer(Modifier.width(8.dp))
+                        Disclosure()
                     }
                 }
             }
@@ -357,6 +354,8 @@ internal fun AgentListPage(
     /** True when embedded inside `ThreadsView`'s kept-alive phone dual-pane
      *  host: the host provides the shared `NavBar` and `SideSwitch` above. */
     embedded: Boolean = false,
+    /** For a list whose rows change places by themselves. */
+    hand: ListHand? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val nav = LocalNav.current
@@ -381,7 +380,7 @@ internal fun AgentListPage(
             // white / #1C1C1E (measured (28,28,30) on the dark page).
             CompositionLocalProvider(LocalSectionFill provides if (!sectionFill) null else if (LocalDark.current) Color(0xFF1C1C1E) else Color.White) {
             LazyColumn(
-                Modifier.fillMaxSize().glassSource(),
+                (if (hand == null) Modifier.fillMaxSize() else Modifier.fillMaxSize().watchHand(hand)).glassSource(),
                 state = state,
                 contentPadding = PaddingValues(
                     top = if (embedded) 0.dp else top + 8.dp,

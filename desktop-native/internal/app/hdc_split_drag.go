@@ -28,6 +28,11 @@ type hdsSplitDrag struct {
 	out          bool    // the pointer left the row's column
 	leaf, zone   string  // the chat under the pointer and the side lit
 	pal          *theme.Palette
+
+	// frame is the last one that built the row still pressed. The list may
+	// go on without it: its agent ends, moves to another section, the
+	// computer reconnects.
+	frame uint64
 }
 
 // free is whether the drag carries the chat now (the chip shows and the
@@ -41,7 +46,7 @@ func (a *App) hdsSplitDragging() bool { return a.hds.split.free() }
 
 // hdsSplitDragRow follows a press on a sidebar row (b) for a split, and on
 // release opens the chat on the side lit.
-func (a *App) hdsSplitDragRow(b ui.Element, p *theme.Palette, hostID string, cv herdr.Conversation, agent string) {
+func (a *App) hdsSplitDragRow(c *ui.Context, b ui.Element, p *theme.Palette, hostID string, cv herdr.Conversation, agent string) {
 	s := &a.hds
 	if hostID == "" || cv.Pane.ID == "" {
 		return
@@ -50,17 +55,10 @@ func (a *App) hdsSplitDragRow(b ui.Element, p *theme.Palette, hostID string, cv 
 	d := s.split
 	dx, dy, pressed := b.Dragged()
 	if !pressed {
-		if d != nil && d.id == id {
-			s.split = nil
-			if d.moved {
-				s.dragged = time.Now()
-			}
-			if d.free() && d.leaf != "" && d.zone != "" {
-				a.hdcSplitDrop(d.leaf, id, d.zone)
-			}
-			if a.win != nil {
-				a.win.Invalidate()
-			}
+		// Another row of the same chat, or this one built elsewhere, while
+		// the button is down: hdsSplitGhost ends the drag.
+		if d != nil && d.id == id && !c.PointerHeld() {
+			a.hdsSplitEnd()
 		}
 		return
 	}
@@ -68,7 +66,7 @@ func (a *App) hdsSplitDragRow(b ui.Element, p *theme.Palette, hostID string, cv 
 		d = &hdsSplitDrag{id: id, title: cv.Title, agent: agent}
 		s.split = d
 	}
-	d.pal, d.lift = p, s.liftRows
+	d.pal, d.lift, d.frame = p, s.liftRows, c.Frame()
 	d.dx += dx
 	d.dy += dy
 	if !d.moved && d.dx*d.dx+d.dy*d.dy >= 16 {
@@ -76,6 +74,23 @@ func (a *App) hdsSplitDragRow(b ui.Element, p *theme.Palette, hostID string, cv 
 	}
 	x, _, _ := b.PointerPosition()
 	d.out = d.moved && (x < -8 || x > b.Bounds().W+8)
+}
+
+// hdsSplitEnd ends the drag as the button is let go: over a chat's lit side,
+// it opens there.
+func (a *App) hdsSplitEnd() {
+	s := &a.hds
+	d := s.split
+	s.split = nil
+	if d.moved {
+		s.dragged = time.Now()
+	}
+	if d.free() && d.leaf != "" && d.zone != "" {
+		a.hdcSplitDrop(d.leaf, d.id, d.zone)
+	}
+	if a.win != nil {
+		a.win.Invalidate()
+	}
 }
 
 // hdcSplitDrop opens id on side of anchor, a chat on screen.
@@ -139,9 +154,22 @@ func (a *App) hdcSplitDropZone(c *ui.Context, p *theme.Palette, el ui.Element, l
 
 // hdsSplitGhost is the dragged chat's chip under the pointer, as a
 // project's "+" drags one (w8PlusChip): its agent and title, held at
-// (12, h/2). The root's last overlay.
+// (12, h/2). The root's last overlay, it also ends a drag whose row the
+// frame did not build: only the row used to, and the chip then stuck to the
+// pointer for good (postmortem/528).
 func (a *App) hdsSplitGhost(c *ui.Context) {
-	d := a.hds.split
+	s := &a.hds
+	if s.drag != nil && !c.PointerHeld() {
+		s.drag = nil // a row that moved among its neighbours, gone too
+	}
+	d := s.split
+	if d != nil && d.frame != c.Frame() {
+		if !c.PointerHeld() {
+			a.hdsSplitEnd()
+			return
+		}
+		d.lift = false // no row left to move in the list
+	}
 	if !d.free() || d.pal == nil {
 		return
 	}

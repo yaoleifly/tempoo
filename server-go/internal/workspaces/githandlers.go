@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -34,12 +35,14 @@ func (s *Service) gitWorkspace(w http.ResponseWriter, r *http.Request, db *sql.D
 	}
 	st, err := os.Stat(ws.Path())
 	if err != nil && errors.Is(err, fs.ErrNotExist) && filepath.IsAbs(ws.Path()) && os.Getenv("ALMA_NODE_GIT_GONE_DIR") != "1" {
-		return ws, &git{cwd: ws.Path(), gone: true}, nil
+		g := &git{cwd: ws.Path(), gone: true}
+		return ws, g, inRepo(w, r, ws, g)
 	}
 	if err != nil || !st.IsDir() {
 		return nil, nil, httpx.DeferBecause(errNotDirWhy)
 	}
-	return ws, &git{cwd: ws.Path()}, nil
+	g := &git{cwd: ws.Path(), prefs: storedPrefs(r.Context(), db)}
+	return ws, g, inRepo(w, r, ws, g)
 }
 
 // gitReadWorkspace is gitWorkspace for the routes that only run git (status,
@@ -64,11 +67,11 @@ func (s *Service) gitReadWorkspace(w http.ResponseWriter, r *http.Request, db *s
 	if err != nil {
 		return nil, nil, httpx.DeferBecause("remote workspace host")
 	}
-	g := &git{cwd: ws.Path(), ssh: spawn}
+	g := &git{cwd: ws.Path(), ssh: spawn, prefs: storedPrefs(r.Context(), db)}
 	if s.RemoteCall != nil {
 		g.rfs = &remoteFS{ctx: r.Context(), host: ws.RemoteHostID(), call: s.RemoteCall}
 	}
-	return ws, g, nil
+	return ws, g, inRepo(w, r, ws, g)
 }
 
 // gitFilesWorkspace is gitReadWorkspace for the routes that also read or
@@ -92,11 +95,10 @@ func fail(w http.ResponseWriter, r *http.Request, prefix string, err error) erro
 	return nil
 }
 
-// errArg (NODE-BUG, security): Node passes remote, branch and path values
-// from the request straight into git's argument list, so "--upload-pack=…"
-// as a fetch/pull remote or "--receive-pack=…" as a push remote runs an
-// arbitrary command. Go refuses a value git would read as an option.
-func errArg(v string) error { return &gitError{"Invalid git argument: " + v} }
+// errArg refuses a value git would read as an option: "--upload-pack=…" as
+// a fetch/pull remote or "--receive-pack=…" as a push remote runs an
+// arbitrary command.
+func errArg(v string) error { return &gitError{"Invalid git argument: " + withoutCredentials(v)} }
 
 func optionLike(vs ...string) error {
 	for _, v := range vs {
@@ -356,17 +358,30 @@ func (s *Service) gitCommit(w http.ResponseWriter, r *http.Request, raw []byte, 
 	if err != nil || g == nil {
 		return err
 	}
+	// Older clients only request a commit and cannot report a push failure.
+	push := b.Val("usePushAfterCommitSetting") == true && g.settings().PushAfterCommit
+	var ref string
+	var refErr error
+	var deadline time.Time
+	if push {
+		deadline = time.Now().Add(commitPushTimeout)
+		ref, refErr = g.currentBranchRef()
+	}
 	if _, err := g.run("commit", "-m", msg); err != nil {
 		return fail(w, r, "", err)
 	}
-	log, err := g.log("1", "0")
-	if err != nil {
-		return fail(w, r, "", err)
+	// Do not defer to Node after the commit: that would run it again.
+	log, err := g.log("1", "0", ref)
+	if err != nil || len(log) == 0 {
+		httpx.Error(w, r, 500, "The commit was saved locally, but Git could not read it back.")
+		return nil
 	}
-	if len(log) == 0 {
-		return errDefer // res.json(undefined); not reachable after a commit
+	commit := log[0].(*jsonx.Object)
+	if push {
+		g.deadline = deadline
+		g.pushCommit(commit, ref, refErr)
 	}
-	httpx.JSON(w, r, 200, log[0])
+	httpx.JSON(w, r, 200, commit)
 	return nil
 }
 
@@ -520,9 +535,8 @@ func (s *Service) gitRemotes(w http.ResponseWriter, r *http.Request, _ []byte, _
 
 // ---- push, pull, fetch ------------------------------------------------------------
 
-// remoteOp is push/pull/fetch: optional remote (and branch) fields, then one
-// git command.
-func (s *Service) remoteOp(w http.ResponseWriter, r *http.Request, raw []byte, over bool, build func(b *jsonx.Object, remote, branch string) []string, withBranch bool) error {
+// remoteOp parses the optional remote and branch for push, pull and fetch.
+func (s *Service) remoteOp(w http.ResponseWriter, r *http.Request, raw []byte, over bool, build func(g *git, b *jsonx.Object, remote, branch string) ([]string, error), withBranch bool) error {
 	db := s.db("remote_hosts")
 	if db == nil {
 		return errDefer
@@ -546,7 +560,14 @@ func (s *Service) remoteOp(w http.ResponseWriter, r *http.Request, raw []byte, o
 	if err := optionLike(remote, branch); err != nil {
 		return fail(w, r, "", err)
 	}
-	if _, err := g.run(build(b, remote, branch)...); err != nil {
+	args, err := build(g, b, remote, branch)
+	if err != nil {
+		return fail(w, r, "", err)
+	}
+	if _, err := g.run(args...); err != nil {
+		if args[0] == "push" && strings.Contains(err.Error(), "://") {
+			err = &gitError{withoutCredentials(err.Error())}
+		}
 		return fail(w, r, "", err)
 	}
 	httpx.JSON(w, r, 200, obj("success", true))
@@ -563,31 +584,45 @@ func appendIf(args []string, vs ...string) []string {
 }
 
 func (s *Service) gitPush(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
-	return s.remoteOp(w, r, raw, over, func(b *jsonx.Object, remote, branch string) []string {
+	return s.remoteOp(w, r, raw, over, func(g *git, b *jsonx.Object, remote, branch string) ([]string, error) {
+		if strings.HasPrefix(branch, "+") {
+			return nil, &gitError{"Force push is not supported."}
+		}
+		setUpstream := flag(b, "setUpstream", false)
+		if remote == "" && branch == "" && (g.settings().PushAfterCommit || g.remoteOr("") != "") {
+			ref, err := g.currentBranchRef()
+			if err != nil {
+				return nil, err
+			}
+			args, err := g.pushArgs(ref, setUpstream)
+			if err != nil || args != nil {
+				return args, err
+			}
+		}
 		args := []string{"push"}
-		if flag(b, "setUpstream", false) {
+		if setUpstream {
 			args = append(args, "-u")
 		}
-		return appendIf(args, remote, branch)
+		return appendIf(args, remote, branch), nil
 	}, true)
 }
 
 func (s *Service) gitPull(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
-	return s.remoteOp(w, r, raw, over, func(_ *jsonx.Object, remote, branch string) []string {
-		return appendIf([]string{"pull"}, remote, branch)
+	return s.remoteOp(w, r, raw, over, func(_ *git, _ *jsonx.Object, remote, branch string) ([]string, error) {
+		return appendIf([]string{"pull"}, remote, branch), nil
 	}, true)
 }
 
 func (s *Service) gitFetch(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
-	return s.remoteOp(w, r, raw, over, func(b *jsonx.Object, remote, _ string) []string {
+	return s.remoteOp(w, r, raw, over, func(_ *git, b *jsonx.Object, remote, _ string) ([]string, error) {
 		args := []string{"fetch"}
 		if flag(b, "prune", false) {
 			args = append(args, "--prune")
 		}
 		if remote != "" {
-			return append(args, remote)
+			return append(args, remote), nil
 		}
-		return append(args, "--all")
+		return append(args, "--all"), nil
 	}, false)
 }
 
@@ -944,7 +979,7 @@ func (s *Service) rebaseStart(w http.ResponseWriter, r *http.Request, raw []byte
 	if !ok {
 		return errDefer
 	}
-	_, g, err := s.gitReadWorkspace(w, r, db)
+	ws, g, err := s.gitReadWorkspace(w, r, db)
 	if err != nil || g == nil {
 		return err
 	}
@@ -967,6 +1002,9 @@ func (s *Service) rebaseStart(w http.ResponseWriter, r *http.Request, raw []byte
 			if _, err := g.run("fetch", remote); err != nil {
 				return fail(w, r, "", err)
 			}
+		}
+		if ref := g.rebaseBase(r.Context(), db, ws, remote); ref != "" {
+			onto = ref
 		}
 	} else if err := optionLike(onto); err != nil {
 		return fail(w, r, "", err)
@@ -1053,11 +1091,11 @@ func (s *Service) resolveConflict(w http.ResponseWriter, r *http.Request, raw []
 	}
 	// The path comes from the client and the tree from a git checkout
 	// (which can carry symlinks): it must land inside the repository.
-	full, inside, unsure := containedPath(ws.Path(), filePath, false, followAll)
+	full, inside, unsure := containedPath(g.cwd, filePath, false, followAll)
 	if unsure {
 		return errDefer
 	}
-	if !inside || isRoot(ws.Path(), full) {
+	if !inside || isRoot(g.cwd, full) {
 		httpx.Error(w, r, 403, "Access denied: path traversal detected")
 		return nil
 	}

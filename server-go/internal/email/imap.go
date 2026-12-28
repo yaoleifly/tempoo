@@ -211,6 +211,15 @@ func imapHandshake(conn net.Conn, cfg imapConfig) (*imapConn, *mailError) {
 		return nil, merr
 	}
 	ic.caps = ic.c.Caps()
+	if ic.caps.Has(imap.CapID) {
+		// NetEase rejects SELECT without a post-login ID (RFC 2971).
+		// Other servers may advertise ID but reject it with NO or BAD.
+		var status *imap.Error
+		if _, err := ic.c.ID(&imap.IDData{Name: "Alma"}).Wait(); err != nil && !errors.As(err, &status) {
+			ic.c.Close()
+			return nil, unmapped(err)
+		}
+	}
 	return ic, nil
 }
 

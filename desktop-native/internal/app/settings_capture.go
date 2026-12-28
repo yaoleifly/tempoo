@@ -91,6 +91,11 @@ func sTakeEnter() bool {
 	return v
 }
 
+// sWords has the switches drawn next say On or Off in place of a switch: a
+// column of switches is the heaviest thing in a list one reads and types
+// in (X: @IADENS1).
+var sWords bool
+
 // sPops counts the lists open over a control, as they are drawn: the
 // palette, itself a layer that a press outside or Esc closes, leaves that
 // press to them.

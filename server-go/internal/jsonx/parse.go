@@ -8,19 +8,28 @@ import (
 	"unicode/utf8"
 )
 
-// ErrTrailing is returned when data has more than one JSON value.
-var ErrTrailing = errors.New("jsonx: unexpected data after the JSON value")
+var (
+	ErrTrailing = errors.New("jsonx: unexpected data after the JSON value")
+	// ErrMaxDepth is returned when a value nests deeper than maxDepth
+	// (the same 10,000-container limit as encoding/json). Unchecked nesting
+	// can overflow the goroutine stack, which is a fatal runtime error.
+	ErrMaxDepth = errors.New("jsonx: maximum nesting depth exceeded")
+)
 
 var errSyntax = errors.New("jsonx: invalid JSON")
 
-// Parse decodes one JSON value (JSON.parse). It accepts exactly what
-// encoding/json accepts and decodes strings as it does (invalid UTF-8 and
-// unpaired surrogate escapes become U+FFFD) and, like the Decoder.Token
-// loop it replaces, without a nesting limit, in one pass over data.
+// maxDepth matches encoding/json's maxNestingDepth.
+const maxDepth = 10000
+
+// Parse decodes one JSON value (JSON.parse). It accepts what encoding/json
+// accepts (including its 10,000-container nesting limit) and decodes strings
+// as it does (invalid UTF-8 and unpaired surrogate escapes become U+FFFD),
+// in one pass over data. Nesting past maxDepth returns ErrMaxDepth instead
+// of recursing until the process's stack limit kills it.
 func Parse(data []byte) (any, error) {
 	p := parser{s: data}
 	p.ws()
-	v, err := p.value()
+	v, err := p.value(0)
 	if err != nil {
 		return nil, err
 	}
@@ -52,12 +61,15 @@ func (p *parser) ws() {
 	}
 }
 
-func (p *parser) value() (any, error) {
+func (p *parser) value(depth int) (any, error) {
 	if p.i >= len(p.s) {
 		return nil, errSyntax
 	}
 	switch c := p.s[p.i]; {
 	case c == '{':
+		if depth >= maxDepth {
+			return nil, ErrMaxDepth
+		}
 		p.i++
 		p.ws()
 		if p.i < len(p.s) && p.s[p.i] == '}' {
@@ -79,7 +91,7 @@ func (p *parser) value() (any, error) {
 			}
 			p.i++
 			p.ws()
-			v, err := p.value()
+			v, err := p.value(depth + 1)
 			if err != nil {
 				return nil, err
 			}
@@ -103,6 +115,9 @@ func (p *parser) value() (any, error) {
 			}
 		}
 	case c == '[':
+		if depth >= maxDepth {
+			return nil, ErrMaxDepth
+		}
 		p.i++
 		p.ws()
 		if p.i < len(p.s) && p.s[p.i] == ']' {
@@ -111,7 +126,7 @@ func (p *parser) value() (any, error) {
 		}
 		base := len(p.vals)
 		for {
-			v, err := p.value()
+			v, err := p.value(depth + 1)
 			if err != nil {
 				return nil, err
 			}

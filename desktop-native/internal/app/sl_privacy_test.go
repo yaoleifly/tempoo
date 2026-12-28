@@ -2,6 +2,8 @@ package app
 
 import (
 	"errors"
+	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -206,5 +208,28 @@ func TestSlpLockedIsTriedAgain(t *testing.T) {
 	}
 	if r := m.set(true, 0); r.State != "on" || n != 2 {
 		t.Fatalf("unlocked: %+v (%d tries)", r, n)
+	}
+}
+
+// The Windows curtain can only be tried on Windows (TestSlpLive), so this
+// keeps the one order it depends on: a layered window without attributes
+// has no surface, SetWindowDisplayAffinity fails on it, and the curtain
+// never came up on any PC (Discord: SayaGoodBye).
+func TestSlpWindowsAttributesBeforeAffinity(t *testing.T) {
+	src, err := os.ReadFile("sl_privacy_windows.go")
+	if err != nil {
+		t.Skip(err) // a test binary run away from its source
+	}
+	_, create, ok := strings.Cut(string(src), "func (c *slpWin) create() error {")
+	if !ok {
+		t.Fatal("create() is gone")
+	}
+	create, _, _ = strings.Cut(create, "\n}\n")
+	made := strings.Index(create, "slpCreateWindowExW.Call(")
+	attrs := strings.Index(create, "slpSetLayeredWindowAttrs.Call(")
+	affinity := strings.Index(create, "slpSetWindowDisplayAffinity.Call(")
+	shown := strings.Index(create, "slpSetWindowPos.Call(")
+	if made < 0 || !(made < attrs && attrs < affinity && affinity < shown) {
+		t.Fatalf("want created, attributes, affinity, shown; got %d, %d, %d, %d", made, attrs, affinity, shown)
 	}
 }

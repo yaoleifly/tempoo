@@ -57,7 +57,6 @@ type sbGtdItem struct {
 	count int
 	open  bool
 	ti    int // the thread, as an index into a.threads
-	flat  int // its index in the flat list of shown rows
 	more  int // hidden rows behind Show more
 	exp   bool
 	gap   bool       // a header after another group's rows: air above it
@@ -303,7 +302,7 @@ func (a *App) sbGtdBuild() {
 				return
 			}
 			id := a.threads[fr.rowIdx].ID
-			items = append(items, sbGtdItem{key: sec + "-thread-" + id, kind: sbGKRow, sec: sec, ti: fr.rowIdx, flat: len(flat), nest: sbNestMark{depth: fr.depth, kids: fr.kids, isLgLeaf: fr.isLeaf, lgLeaf: fr.leaf}})
+			items = append(items, sbGtdItem{key: sec + "-thread-" + id, kind: sbGKRow, sec: sec, ti: fr.rowIdx, nest: sbNestMark{depth: fr.depth, kids: fr.kids, isLgLeaf: fr.isLeaf, lgLeaf: fr.leaf}})
 			flat = append(flat, fr.rowIdx)
 		}
 		hidden := 0
@@ -450,7 +449,7 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 			a.sbGtdSelectHeader(c, p)
 		})
 		lead := 0
-		if !a.selectMode && (a.persCardShown() || a.sbBotsShown()) {
+		if !a.selectMode && (a.persCardShown() || a.sbBotsShown() || a.hdsMergeShows()) {
 			lead = 1
 		}
 		s.gtdLead = lead
@@ -474,6 +473,7 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 						if a.client != nil {
 							a.sbBotsGroups(c, p) // bots_chat.go: scrolls with the list
 						}
+						a.hdsMergeSection(c, p)
 					})
 					if b := top.LayoutBounds(); b.H > 0 {
 						s.gtdLeadH = b.H
@@ -497,6 +497,7 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 			s.glideIn = nil
 			g.end(list)
 			a.sbGtdSticky(c, p)
+			a.sbFlushFreshGone(c)
 		})
 		if area.RightClicked() && s.menu == menuBefore && s.gtdMenu == gtdBefore {
 			b := area.Bounds()
@@ -576,7 +577,7 @@ func (a *App) sbGtdSelectHeader(c *ui.Context, p *theme.Palette) {
 		ui.Spacer(c)
 		x := ghostIcon{w: 19.5, radius: radiusXl, icon: 14, fg: p.Foreground}.build(c, p, sbIX, i18n.T("common.cancel", "Cancel"))
 		if x.Clicked() {
-			a.selectMode, a.selected = false, map[string]bool{}
+			a.sbLeaveSelect()
 		}
 	})
 }
@@ -813,6 +814,8 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 			a.w8ThreadDrag(row, id, title) // w8_dnd.go: threadDragProps
 		}
 		hovered := row.Hovered()
+		canArchive := (hovered || menuOpen) && !sel && !renaming && a.ux38CanArchive(t)
+		unread := a.threadUnread(id) && !ux38Archived(t) // as the counts have it (lead_unread.go)
 		if !sel && a.sbGtdDropOn(row, it.sec) {
 			row.Shadow(0, 0, 0, 1.5, p.Primary.Alpha(0.5))
 		}
@@ -876,10 +879,16 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 				lit := a.sbLamp(c, p, row, tt, id, tfg, active || sideActive || on || menuOpen) // sidebar_lamp.go
 				lit.lightAll(marks...)
 				a.gwcRedact(tt, tfg, gwcBar)
-				if tag, ok := a.sbProjectTag(c, p, t); ok && (a.sbBusy(id) || a.threadUnread(id)) {
+				if tag, ok := a.sbProjectTag(c, p, t); ok && (a.sbBusy(id) || unread && !canArchive) {
 					tag.MarginEnd(9.75) // clear of the spinner/dot at right-3
 				}
 				lit.lightAll(a.sbDraftPen(c, p, id, 12))
+			}
+			if canArchive {
+				// The title's line height: the 22px button must not grow the row under the pointer.
+				ui.Row(c.Key("end")).Shrink(0).Height(16.25).AlignItems(ui.Center).Children(func() {
+					a.sbArchiveButton(c, p, t) // ux38_archive.go
+				})
 			}
 		})
 		switch {
@@ -887,7 +896,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 			ui.Row(c).Absolute().Right(9.75).Top(0).Bottom(0).AlignItems(ui.Center).PassThrough().Children(func() {
 				p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs)
 			})
-		case a.threadUnread(id):
+		case unread && !canArchive:
 			ui.Row(c).Absolute().Right(9.75).Top(0).Bottom(0).AlignItems(ui.Center).PassThrough().Children(func() {
 				ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(a.ux26DotColor(p, id))
 			})
@@ -906,19 +915,14 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 		slid := a.ux21Shifted(c, row, &a.sb.gtdList, fmt.Sprint(it.key)) // ux21_shift.go
 		if row.Clicked() && !slid {
 			if sel {
-				s := &a.sb
-				if c.Modifiers()&ui.Shift != 0 && s.lastSel >= 0 {
-					lo, hi := min(s.lastSel, it.flat), max(s.lastSel, it.flat)
-					for k := lo; k <= hi && k < len(s.gtdFlat); k++ {
-						a.selected[a.threads[s.gtdFlat[k]].ID] = true
+				a.sbPick(c, row, id, it.key, func(yield func(any, string) bool) {
+					for _, r := range a.sb.gtdItems {
+						if r.kind == sbGKRow && r.ti < len(a.threads) && !yield(r.key, a.threads[r.ti].ID) {
+							return
+						}
 					}
-				} else if on {
-					delete(a.selected, id)
-				} else {
-					a.selected[id] = true
-				}
-				s.lastSel = it.flat
-			} else if a.current != id {
+				})
+			} else if !a.sbClickSelects(c, row, id, it.key) && a.current != id {
 				a.ux21OpenRow(id)
 			}
 		}
@@ -945,7 +949,7 @@ func (a *App) sbGtdDropOn(el ui.Element, sec string) bool {
 		}
 		m := sbThreadMeta(t)
 		if isStatus {
-			return m.GtdStatus != status
+			return m.GtdStatus != status && (status != "archived" || !a.ux38AllWorking([]string{t.ID}))
 		}
 		for _, l := range m.LabelIDs {
 			if l == label {
@@ -988,13 +992,17 @@ func (a *App) sbSetStatus(ids []string, status string) {
 		}
 		ordered = append(ordered, kids...)
 	}
+	var held map[string]bool
+	if status == "archived" {
+		held = a.ux38Held()
+	}
 	for _, id := range ordered {
 		t := a.threadByID(id)
 		if t == nil {
 			continue
 		}
 		prev := sbThreadMeta(t).GtdStatus
-		if prev == status {
+		if prev == status || status == "archived" && (a.sbBusy(id) || held[id]) {
 			continue
 		}
 		fields := map[string]any{"gtdStatus": status}
@@ -1007,7 +1015,7 @@ func (a *App) sbSetStatus(ids []string, status string) {
 		a.sbPatchMeta(id, fields)
 	}
 	if len(ids) > 1 || (a.selectMode && len(ids) == 1 && a.selected[ids[0]]) {
-		a.selectMode, a.selected = false, map[string]bool{}
+		a.sbLeaveSelect()
 	}
 }
 
@@ -1069,6 +1077,11 @@ func (a *App) sbBatchMenuItems(c *ui.Context, p *theme.Palette, item func(key st
 		on := a.ux36AllUnread(ids)
 		if item("bunread", luMailDot, p.Foreground, ux36Label(on, len(ids)), p.Foreground) { // ux36_mark_unread.go
 			a.ux36SetUnread(ids, !on)
+			close()
+		}
+		if a.ux38CanArchiveAny(ids) &&
+			item("barchive", sbIArchive, p.Foreground, i18n.T("sidebar.contextMenu.archiveSelected", "Archive Selected", "count", len(ids)), p.Foreground) {
+			a.ux38ArchiveSelected(ids)
 			close()
 		}
 	}

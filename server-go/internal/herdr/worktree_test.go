@@ -249,6 +249,7 @@ func wtgRun(c *jsonx.Object, dir string) any {
 			// Go asks for the git dir in the same call (worktree_list.go);
 			// Node, whose recording this is, had no use for it.
 			line = strings.Replace(line, " --git-dir", "", 1)
+			line, _, _ = strings.Cut(line, " || sh -c ")
 			calls = append(calls, []any{machine, line, float64(timeoutS)})
 			a := ccGet(answers, machine)
 			if a == nil || a == "throw" {

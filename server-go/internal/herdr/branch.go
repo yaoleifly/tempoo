@@ -202,6 +202,9 @@ func (r *Runtime) Branch(pane, message, mode string) (*jsonx.Object, error) {
 	if len(args) > 0 {
 		start.Set("args", strs(args))
 	}
+	if x, ok := r.paneAccount(pane, p); ok {
+		start.Set("account", x.ID)
+	}
 	var startErr error
 	for attempt := 0; attempt < 30; attempt++ {
 		_, startErr = r.Calls.Call("agent.start", start, (startTimeoutMS+10_000)*time.Millisecond)

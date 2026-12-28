@@ -75,6 +75,10 @@ type srcMsgCites struct {
 	sig     uint64
 	results []srcResult
 	byIndex map[int]*srcResult
+
+	// pages are the ones MCP search tools found (src_mcpsearch.go): listed
+	// with the sources, not cited by number.
+	pages []srcResult
 }
 
 // srcResult is a WebSearchResultItem.
@@ -140,6 +144,9 @@ type srcToolResult struct {
 	ok    bool
 	query string
 	items []srcResult
+
+	// words is what a result without an address says.
+	words string
 }
 
 type srcJump struct {

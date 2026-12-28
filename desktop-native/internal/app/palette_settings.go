@@ -14,7 +14,7 @@ import (
 
 // Settings in the command palette. A search finds every setting the
 // Settings window's own search does, and a row carries the setting's
-// control: a switch, a list, a segmented choice, or a chevron that unfolds
+// control: On or Off, a list, a segmented choice, or a chevron that unfolds
 // what does not fit a line (a model, the agents installed). It applies at
 // once and the palette stays open, so a setting is changed without leaving
 // for the page it lives on (X: @Fei2411). ⌘↵ goes to that page.
@@ -334,7 +334,7 @@ func (a *App) palUnfold(r palRow) {
 // takes its page out of the palette, not the window down.
 func palPart(r palRow, fn func()) {
 	defer func() {
-		sEnter = false
+		sEnter, sWords = false, false
 		if e := recover(); e != nil {
 			tab, _ := palSettingAt(r)
 			log.Printf("palette: %s: %v\n%s", r.value, e, debug.Stack())
@@ -342,6 +342,25 @@ func palPart(r palRow, fn func()) {
 		}
 	}()
 	fn()
+}
+
+// palWord is a row's value at its end: a word, as quiet as the icon at the
+// other end, and no chip, which is what a shortcut looks like.
+func palWord(c *ui.Context, p *theme.Palette, s string, on bool) {
+	fg := p.MutedForeground
+	if on {
+		fg = p.Foreground.Alpha(0.85)
+	}
+	ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(fg).MaxLines(1).Shrink(0)
+}
+
+// palSwitchWord draws a switch as its word into b.
+func palSwitchWord(c *ui.Context, p *theme.Palette, b ui.Element, on bool) {
+	s := palT().off
+	if on {
+		s = palT().on
+	}
+	b.Height(22).Justify(ui.End).AlignItems(ui.Center).Children(func() { palWord(c, p, s, on) })
 }
 
 // palSettingRow fills r's row and answers whether the pointer is on a
@@ -371,8 +390,9 @@ func (a *App) palSettingRow(c *ui.Context, p *theme.Palette, r palRow, title str
 		pressed := s.press == r.value
 		ctl.Children(func() {
 			palPart(r, func() {
-				sEnter = pressed
+				sEnter, sWords = pressed, true
 				spec.control()
+				sWords = false
 				if pressed {
 					s.press = ""
 					if sEnter { // nothing there answers to Enter: a number, a button
@@ -411,7 +431,7 @@ func (a *App) palSettingRow(c *ui.Context, p *theme.Palette, r palRow, title str
 	return onControl
 }
 
-// palSettingBelow is what unfolds under r's row.
+// palSettingBelow is what unfolds under r's row, and what is wrong with it.
 func (a *App) palSettingBelow(c *ui.Context, p *theme.Palette, r palRow) {
 	s := &a.pal.set
 	box := func() ui.Element {
@@ -424,9 +444,19 @@ func (a *App) palSettingBelow(c *ui.Context, p *theme.Palette, r palRow) {
 		return
 	}
 	_, anchor := palSettingAt(r)
-	if spec := s.specs[anchor]; spec.below != nil && s.unfolded[r.value] {
-		box().Children(func() { palPart(r, spec.below) })
+	spec := s.specs[anchor]
+	open := spec.below != nil && s.unfolded[r.value]
+	if !open && spec.alert == "" {
+		return
 	}
+	box().Children(func() {
+		if open {
+			palPart(r, spec.below)
+		}
+		if spec.alert != "" {
+			ui.Text(c.Key("alert"), spec.alert).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Destructive).Wrap()
+		}
+	})
 }
 
 // palPutTheme sets the theme as Settings → Appearance does: at once.

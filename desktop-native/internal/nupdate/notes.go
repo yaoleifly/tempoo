@@ -12,9 +12,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
@@ -195,6 +197,7 @@ var (
 	atomRow     = lazyre.New(`(?is)<tr[^>]*>(.*?)</tr\s*>`)
 	atomCell    = lazyre.New(`(?is)<t[hd][^>]*>(.*?)</t[hd]\s*>`)
 	atomSpace   = lazyre.New(`\s+`)
+	atomRule    = lazyre.New(`(?i)<hr\s*/?>`)
 )
 
 // atomTableMarkdown turns a <table> back into a pipe table, its first row
@@ -243,6 +246,7 @@ func htmlNotesToMarkdown(s string) string {
 	s = atomItem.ReplaceAllString(s, "- $1\n")
 	s = atomStrong.ReplaceAllString(s, "**$1**")
 	s = atomCode.ReplaceAllString(s, "`$1`")
+	s = atomRule.ReplaceAllString(s, "\n\n---\n\n")
 	s = atomBreak.ReplaceAllString(s, "\n")
 	s = atomTag.ReplaceAllString(s, "")
 	s = html.UnescapeString(s)
@@ -331,10 +335,12 @@ func mergeNotes(rels []release, from, to, lang string) string {
 	}
 	var b strings.Builder
 	for _, e := range picked {
-		body := e.body
-		if first, _, _ := strings.Cut(body, "\n"); strings.TrimSpace(first) != "## "+e.version {
-			body = strings.TrimSpace("## " + e.version + "\n\n" + body)
-		}
+		// Some releases carry the heading themselves, under what was added
+		// above their notes.
+		head := "## " + e.version
+		lines := slices.DeleteFunc(strings.Split(e.body, "\n"), func(l string) bool { return strings.TrimSpace(l) == head })
+		body := strings.TrimSpace(strings.Join(lines, "\n"))
+		body = strings.TrimSpace(head + "\n\n" + atomBlank.ReplaceAllString(body, "\n\n"))
 		if b.Len() > 0 {
 			b.WriteString("\n\n")
 		}
@@ -364,6 +370,9 @@ func mergeNotes(rels []release, from, to, lang string) string {
 // carry English alone.
 var notesSection = lazyre.New(`(?is)<details([^>]*)>\s*<summary[^>]*>(.*?)</summary>(.*?)</details\s*>`)
 
+// atomCodeSpan is inline code: names and commands, in no language.
+var atomCodeSpan = lazyre.New("`[^`\n]*`")
+
 var notesLangAttr = lazyre.New(`(?i)\blang\s*=\s*["']?([a-z]{2})`)
 
 // notesSectionLang names the translation a section holds: "zh", "ja", or
@@ -383,24 +392,111 @@ func notesSectionLang(attrs, summary string) string {
 	return ""
 }
 
-// localizeNotes picks lang's translation out of a release's notes, or the
-// English without the translations when the release has none for lang.
-func localizeNotes(body, lang string) string {
-	body = strings.ReplaceAll(body, "\r\n", "\n")
-	var want string
-	en := notesSection.ReplaceAllStringFunc(body, func(m string) string {
-		g := notesSection.FindStringSubmatch(m)
-		l := notesSectionLang(g[1], g[2])
-		if l == "" {
-			return m
+// A rule cuts a release's notes into parts: numbers added above the notes by
+// hand stand in one part per language, the English first. The blank line
+// before it is what tells a rule from a heading's underline.
+var notesRule = lazyre.New(`\n[ \t]*\n[ \t]*-{3,}[ \t]*(?:\n|$)`)
+
+// notesPart is one part of a release's notes, with its translations.
+type notesPart struct {
+	text string
+	lang string
+	in   map[string]string
+}
+
+// notesParts cuts a release's notes at their rules (one inside a <details>
+// belongs to it), and puts each part written in another language with the
+// English part before it.
+func notesParts(body string) []notesPart {
+	var parts []notesPart
+	add := func(s string) {
+		p := notesPart{in: map[string]string{}}
+		s = notesSection.ReplaceAllStringFunc(s, func(m string) string {
+			g := notesSection.FindStringSubmatch(m)
+			l := notesSectionLang(g[1], g[2])
+			if l == "" {
+				return m
+			}
+			if t := strings.TrimSpace(g[3]); t != "" && p.in[l] == "" {
+				p.in[l] = t
+			}
+			return ""
+		})
+		p.text = strings.TrimSpace(atomBlank.ReplaceAllString(s, "\n\n"))
+		p.lang = notesWrittenIn(p.text)
+		if p.text == "" && len(p.in) == 0 {
+			return
 		}
-		if l == lang && want == "" {
-			want = strings.TrimSpace(g[3])
+		if n := len(parts); n > 0 && parts[n-1].lang == "" {
+			last := parts[n-1]
+			if p.lang != "" && last.in[p.lang] == "" && len(p.in) == 0 {
+				last.in[p.lang] = p.text
+				return
+			}
+			if p.text == "" {
+				for l, t := range p.in {
+					if last.in[l] == "" {
+						last.in[l] = t
+					}
+				}
+				return
+			}
 		}
-		return ""
-	})
-	if want != "" {
-		return want
+		parts = append(parts, p)
 	}
-	return strings.TrimSpace(atomBlank.ReplaceAllString(en, "\n\n"))
+	folded := notesSection.FindAllStringIndex(body, -1)
+	from := 0
+	for _, r := range notesRule.FindAllStringIndex(body, -1) {
+		inside := false
+		for _, f := range folded {
+			inside = inside || f[0] <= r[0] && r[1] <= f[1]
+		}
+		if !inside {
+			add(body[from:r[0]])
+			from = r[1]
+		}
+	}
+	add(body[from:])
+	return parts
+}
+
+// notesWrittenIn names the language a part is written in: "zh", "ja", or ""
+// for English and what can't be told. English notes quote Chinese names and
+// Chinese ones are full of English words, so it goes by how much there is of
+// each: a Chinese character stands for about as much as three letters.
+func notesWrittenIn(s string) string {
+	var latin, han, kana int
+	for _, r := range atomCodeSpan.ReplaceAllString(s, "") {
+		switch {
+		case r < 0x80 && unicode.IsLetter(r):
+			latin++
+		case unicode.Is(unicode.Han, r):
+			han++
+		case unicode.In(r, unicode.Hiragana, unicode.Katakana):
+			kana++
+		}
+	}
+	switch {
+	case 3*(han+kana) <= latin:
+		return ""
+	case kana*4 > han:
+		return "ja"
+	}
+	return "zh"
+}
+
+// localizeNotes picks lang's translation out of a release's notes, part by
+// part; a part without one stays in English.
+func localizeNotes(body, lang string) string {
+	var picked []string
+	for _, p := range notesParts(strings.ReplaceAll(body, "\r\n", "\n")) {
+		t := p.in[lang]
+		if t == "" {
+			t = p.text
+		}
+		if t != "" {
+			picked = append(picked, t)
+		}
+	}
+	return strings.Join(picked, "\n\n---\n\n")
 }

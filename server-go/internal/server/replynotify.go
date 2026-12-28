@@ -55,6 +55,11 @@ func (s *Server) replyNotify(threadID, messageID, overview string) {
 			log.Printf("[notifications] thread %s: reply notification: Node: %v", threadID, err)
 			return
 		}
+		// Node answers before the /ws/threads upstream is dialled.
+		if err := s.Threads.Channel.WaitUpstream(ctx); err != nil {
+			log.Printf("[notifications] thread %s: reply notification: threads upstream: %v", threadID, err)
+			return
+		}
 		if err := s.Threads.PushReplyNotifyOverview(ctx, threadID, messageID, overview); err != nil {
 			log.Printf("[notifications] thread %s: reply notification: %v", threadID, err)
 		}

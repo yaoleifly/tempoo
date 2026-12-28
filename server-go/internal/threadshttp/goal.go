@@ -43,6 +43,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/internal/embeddings"
@@ -98,6 +99,9 @@ type Goals struct {
 	// thread is idle (threads.Service.StartTurn); nil = Node's goal-continue
 	// op starts the continuation.
 	StartTurn func(threadID string, frame []byte) (claimID string, sent, busy bool)
+	// TurnModel is the model a turn that goes on with the chat runs on, and
+	// whether it stands in for the chat's own ("" = no answer).
+	TurnModel func(ctx context.Context, threadID string) (model string, standIn bool)
 	// Now is Date.now() (default time.Now).
 	Now func() time.Time
 
@@ -277,27 +281,81 @@ func goalTranscriptLine(m *jsonx.Object) (role, text string, ok bool) {
 			if !isObj {
 				continue // part?.type of a primitive is undefined
 			}
-			if t := po.Val("type"); t != "text" && t != "tool-result" {
-				continue
-			}
-			if s, isStr := po.Val("text").(string); isStr {
-				texts = append(texts, s)
-				continue
-			}
-			out := po.Val("output")
-			if out == nil {
-				out = ""
-			}
-			cut, ok := cutUnits(jsonx.MarshalString(out), 500)
+			text, shown, ok := goalPartText(po)
 			if !ok {
 				return "", "", false
 			}
-			texts = append(texts, cut)
+			if shown {
+				texts = append(texts, text)
+			}
 		}
 	default:
-		return "", "", false // .filter of a non-array
+		return "", "", false // parts that is not an array
 	}
 	return role, strings.Join(texts, "\n"), true
+}
+
+// goalPartText is one part's line in goalMessageText (electron/goal.ts):
+// text, or a finished tool call with what it ran and what came back;
+// shown=false for a part the evaluator does not read.
+func goalPartText(po *jsonx.Object) (text string, shown, ok bool) {
+	typ, _ := po.Val("type").(string)
+	orEmpty := func(v any) any {
+		if v == nil {
+			return ""
+		}
+		return v
+	}
+	if typ == "text" || typ == "tool-result" {
+		if s, isStr := po.Val("text").(string); isStr {
+			return s, true, true
+		}
+		cut, ok := cutUnits(jsonx.MarshalString(orEmpty(po.Val("output"))), 500)
+		return cut, true, ok
+	}
+	if typ != "dynamic-tool" && !strings.HasPrefix(typ, "tool-") {
+		return "", false, true
+	}
+	state := po.Val("state")
+	if state != "output-available" && state != "output-error" {
+		return "", false, true
+	}
+	name := strings.TrimPrefix(typ, "tool-")
+	if typ == "dynamic-tool" {
+		name = "tool"
+		if s, isStr := po.Val("toolName").(string); isStr {
+			name = s
+		}
+	}
+	input := ""
+	if in := po.Val("input"); in != nil {
+		input = " " + clipEnds(jsonx.MarshalString(in), 200, 100)
+	}
+	verb, result := "returned", ""
+	if state == "output-error" {
+		verb = "failed"
+		result, _ = po.Val("errorText").(string)
+	} else {
+		result = jsonx.MarshalString(orEmpty(po.Val("output")))
+	}
+	return "[" + name + input + "] " + verb + ": " + clipEnds(result, 150, 350), true, true
+}
+
+// clipEnds is electron/goal.ts clipEnds: s's first head and last tail UTF-16
+// units when it is longer than both, never half a surrogate pair.
+func clipEnds(s string, head, tail int) string {
+	u := utf16.Encode([]rune(s))
+	if len(u) <= head+tail {
+		return s
+	}
+	start, end := u[:head], u[len(u)-tail:]
+	if n := len(start); n > 0 && start[n-1] >= 0xD800 && start[n-1] < 0xDC00 {
+		start = start[:n-1]
+	}
+	if len(end) > 0 && end[0] >= 0xDC00 && end[0] < 0xE000 {
+		end = end[1:]
+	}
+	return string(utf16.Decode(start)) + "…" + string(utf16.Decode(end))
 }
 
 // goalTranscript is buildTranscript(lines, 12_000).
@@ -308,6 +366,12 @@ func goalTranscript(roles, texts []string) string {
 		line := roles[i] + ": " + texts[i]
 		n := u16len(line)
 		if used+n > 12000 {
+			// The newest message alone can pass the budget (a long turn is one
+			// message with all its tool calls): keep its end, or the evaluator
+			// would read nothing at all.
+			if len(lines) == 0 {
+				lines = []string{roles[i] + ": " + clipEnds(texts[i], 0, 12000)}
+			}
 			lines = append([]string{"[earlier turns omitted]"}, lines...)
 			break
 		}
@@ -341,28 +405,36 @@ func goalEvaluatorPrompt(condition, transcript string) string {
 // An answer with no verdict in it is unavailable (reason says so).
 func goalParseVerdict(raw string) (met bool, reason string, ok bool) {
 	text := jsonx.TrimJS(raw)
-	// /\{[\s\S]*?\}/: the first '{' and the first '}' after it.
+	// The answer ends at the first '}' that closes it: a reason may hold one too.
 	if i := strings.IndexByte(text, '{'); i >= 0 {
-		if j := strings.IndexByte(text[i:], '}'); j >= 0 {
-			match := text[i : i+j+1]
+		for end := i; ; {
+			j := strings.IndexByte(text[end:], '}')
+			if j < 0 {
+				break
+			}
+			end += j + 1
+			match := text[i:end]
 			if surrogateEscape.MatchString(match) {
 				return false, "", false
 			}
-			if v, err := jsonx.Parse([]byte(match)); err == nil {
-				if o, isObj := jsonx.AsObject(v); isObj {
-					if m, isBool := o.Val("met").(bool); isBool {
-						reason = "Not met yet."
-						if m {
-							reason = "Condition met."
-						}
-						if s, isStr := o.Val("reason").(string); isStr && jsonx.TrimJS(s) != "" {
-							reason = jsonx.TrimJS(s)
-						}
-						cut, ok := cutUnits(reason, 200)
-						return m, cut, ok
+			v, err := jsonx.Parse([]byte(match))
+			if err != nil {
+				continue
+			}
+			if o, isObj := jsonx.AsObject(v); isObj {
+				if m, isBool := o.Val("met").(bool); isBool {
+					reason = "Not met yet."
+					if m {
+						reason = "Condition met."
 					}
+					if s, isStr := o.Val("reason").(string); isStr && jsonx.TrimJS(s) != "" {
+						reason = jsonx.TrimJS(s)
+					}
+					cut, ok := cutUnits(reason, 200)
+					return m, cut, ok
 				}
 			}
+			break
 		}
 	}
 	head, ok := cutUnits(text, 80)
@@ -611,7 +683,7 @@ func (s *Service) evaluateGoal(ctx context.Context, db *sql.DB, threadID string)
 	if d.action != "continue" {
 		return
 	}
-	if s.goalContinueInGo(threadID, thread.Val("model"), d.guidance, condition) {
+	if s.goalContinueInGo(ctx, threadID, thread.Val("model"), d.guidance, condition) {
 		return
 	}
 	out, err := s.threadsRT(ctx, "goal-continue", "threadId", threadID, "model", thread.Val("model"),
@@ -634,7 +706,7 @@ func (s *Service) evaluateGoal(ctx context.Context, db *sql.DB, threadID string)
 // busy); false = Node's goal-continue op starts it: the kill switch
 // (ALMA_NODE_GOAL_CONTINUE=1), Go turns off (no registry), no model or one
 // the WebSocket path would resolve (no ':'), or a send Node never got.
-func (s *Service) goalContinueInGo(threadID string, model any, guidance, condition string) bool {
+func (s *Service) goalContinueInGo(ctx context.Context, threadID string, model any, guidance, condition string) bool {
 	g := s.Goals
 	if g.StartTurn == nil || !GoalContinueEnabled() {
 		return false
@@ -643,10 +715,16 @@ func (s *Service) goalContinueInGo(threadID string, model any, guidance, conditi
 	if !isStr || !strings.Contains(m, ":") {
 		return false
 	}
+	standIn := false
+	if g.TurnModel != nil {
+		if now, in := g.TurnModel(ctx, threadID); now != "" {
+			m, standIn = now, in
+		}
+	}
 	meta := jsonx.NewObject()
 	meta.Set("almaGoalTurn", true)
 	meta.Set("goalCondition", condition)
-	claim, sent, busy := g.StartTurn(threadID, goalTurnFrame(threadID, m, guidance, meta, "goalContinue"))
+	claim, sent, busy := g.StartTurn(threadID, goalTurnFrame(threadID, m, standIn, guidance, meta, "goalContinue"))
 	switch {
 	case busy:
 		return true
@@ -662,7 +740,7 @@ func (s *Service) goalContinueInGo(threadID string, model any, guidance, conditi
 // user message metadata when there is one, and flag (goalContinue or
 // goalStart) set, which Node's handler reads to drop the turn when a
 // generation it registered before Go saw it holds the thread.
-func goalTurnFrame(threadID, model, text string, meta *jsonx.Object, flag string) []byte {
+func goalTurnFrame(threadID, model string, standIn bool, text string, meta *jsonx.Object, flag string) []byte {
 	part := jsonx.NewObject()
 	part.Set("type", "text")
 	part.Set("text", text)
@@ -672,6 +750,9 @@ func goalTurnFrame(threadID, model, text string, meta *jsonx.Object, flag string
 	data := jsonx.NewObject()
 	data.Set("threadId", threadID)
 	data.Set("model", model)
+	if standIn {
+		data.Set("standInModel", true)
+	}
 	data.Set("userMessage", um)
 	data.Set("source", "goal")
 	if meta != nil {
@@ -718,7 +799,7 @@ func (s *Service) goalOpeningModel(ctx context.Context, db *sql.DB, threadID str
 // never reached Node, and Node's startGoalTurn must decide (threads-rt
 // goal-start).
 func (s *Service) goalStartInGo(threadID, model, condition string) (started, ok bool) {
-	claim, sent, busy := s.Goals.StartTurn(threadID, goalTurnFrame(threadID, model, "Work toward this goal until it holds:\n\n"+condition, nil, "goalStart"))
+	claim, sent, busy := s.Goals.StartTurn(threadID, goalTurnFrame(threadID, model, false, "Work toward this goal until it holds:\n\n"+condition, nil, "goalStart"))
 	switch {
 	case busy:
 		log.Printf("[Goal] thread %s: opening turn not started, busy in Go", threadID)

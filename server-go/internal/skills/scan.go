@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/fsanswer"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -63,8 +64,9 @@ func parseSkillMd(content string) (meta *jsonx.Object, body string, ok bool) {
 }
 
 // fsSkill is a FileSystemSkill in Node's key order; keys whose value is
-// undefined in Node are left out.
-func fsSkill(dir, source, fullContent string, meta *jsonx.Object, body string) *jsonx.Object {
+// undefined in Node are left out, and so are content and fullContent, the
+// file's text: withText reads it where it is asked for.
+func fsSkill(dir, source string, meta *jsonx.Object) *jsonx.Object {
 	o := jsonx.NewObject()
 	o.Set("id", skillID(dir))
 	o.Set("name", meta.Val("name"))
@@ -86,10 +88,40 @@ func fsSkill(dir, source, fullContent string, meta *jsonx.Object, body string) *
 	if d := localizedDescriptions(meta); d != nil {
 		o.Set("descriptions", d)
 	}
-	o.Set("content", body)
-	o.Set("fullContent", fullContent)
 	o.Set("path", dir)
 	o.Set("source", source)
+	return o
+}
+
+// FullContent is a skill's whole SKILL.md, "" where it can't be read.
+func FullContent(sk *jsonx.Object) string {
+	full, _ := withText(sk).Val("fullContent").(string)
+	return full
+}
+
+// withText is a copy of sk with its SKILL.md's text, content and
+// fullContent, where Node has them. The skills held have none: a few
+// hundred came to 6 MB, for the one or two that are ever opened
+// (postmortem/546). One that brings its text (a remote project's, scanned
+// by Node) keeps it.
+func withText(sk *jsonx.Object) *jsonx.Object {
+	if sk.Has("fullContent") {
+		return sk.Clone()
+	}
+	full := ""
+	dir, _ := sk.Val("path").(string)
+	if raw, err := os.ReadFile(filepath.Join(dir, "SKILL.md")); err == nil {
+		full = decodeUTF8(raw)
+	}
+	_, body, _ := parseSkillMd(full)
+	o := jsonx.NewObject()
+	for _, k := range sk.Keys() {
+		if k == "path" {
+			o.Set("content", body)
+			o.Set("fullContent", full)
+		}
+		o.Set(k, sk.Val(k))
+	}
 	return o
 }
 
@@ -114,6 +146,10 @@ func localizedDescriptions(meta *jsonx.Object) *jsonx.Object {
 // root (hidden folders and node_modules excepted).
 const skillGroupDepth = 3
 
+// skillWait is how long a scan waits for a folder macOS guards. Somebody at
+// the Mac who presses Allow later has its skills at the next scan.
+const skillWait = 3 * time.Second
+
 // scanDir is scanSkillsDirectory: every subdirectory (or symlink to one)
 // with a SKILL.md that parses, in name order (libuv sorts scandir); a
 // subdirectory with no SKILL.md is scanned the same way, depth first.
@@ -123,6 +159,12 @@ func scanDir(dir, source string) []*jsonx.Object {
 
 func scanDirDepth(dir, source string, depth int) []*jsonx.Object {
 	if _, err := os.Stat(dir); err != nil {
+		return nil
+	}
+	// A skill linked into Documents of a locked Mac: its open never returns,
+	// and every turn waited for it (#584). Folders below are inside this
+	// one, so only a link is asked about again.
+	if depth == 0 && !fsanswer.Answers(dir, skillWait) {
 		return nil
 	}
 	entries, err := os.ReadDir(dir)
@@ -142,6 +184,9 @@ func scanDirDepth(dir, source string, depth int) []*jsonx.Object {
 				continue
 			}
 			isDir = st.IsDir()
+			if isDir && !fsanswer.Answers(skillDir, skillWait) {
+				continue
+			}
 		}
 		if !isDir {
 			continue
@@ -165,7 +210,12 @@ func scanDirDepth(dir, source string, depth int) []*jsonx.Object {
 			out = append(out, routed...)
 			continue
 		}
-		out = append(out, fsSkill(skillDir, source, md.full, jsonx.DeepClone(md.meta).(*jsonx.Object), md.body))
+		// Alma's copies of its built-in skills (agentcopy.go) are not skills
+		// of their own: the built-in skill stands for them.
+		if md.almas && (source == "claude-code" || source == "codex" || source == "agents") {
+			continue
+		}
+		out = append(out, fsSkill(skillDir, source, jsonx.DeepClone(md.meta).(*jsonx.Object)))
 	}
 	return out
 }
@@ -180,13 +230,12 @@ func scanRouted(skillDir, source string) []*jsonx.Object {
 }
 
 // skillMd is a SKILL.md read and parsed: meta nil for one that doesn't
-// parse.
+// parse, almas for a copy Alma wrote (agentcopy.go).
 type skillMd struct {
 	size  int64
 	mtime time.Time
-	full  string
 	meta  *jsonx.Object
-	body  string
+	almas bool
 }
 
 // skillMds are the SKILL.md files read, by path, kept while their size and
@@ -218,13 +267,19 @@ func readSkillMd(file string) (md *skillMd, ok bool) {
 			return md, true
 		}
 	}
+	if l, err := os.Lstat(file); err == nil && l.Mode()&os.ModeSymlink != 0 {
+		if real, err := filepath.EvalSymlinks(file); err == nil && !fsanswer.Answers(filepath.Dir(real), skillWait) {
+			return nil, false
+		}
+	}
 	raw, err := os.ReadFile(file)
 	if err != nil {
 		return nil, false
 	}
-	md = &skillMd{full: decodeUTF8(raw)}
-	if meta, body, ok := parseSkillMd(md.full); ok {
-		md.meta, md.body = meta, body
+	full := decodeUTF8(raw)
+	md = &skillMd{almas: strings.Contains(full, AgentMarker)}
+	if meta, _, ok := parseSkillMd(full); ok {
+		md.meta = meta
 	}
 	// Kept only when the stat before the read saw the file as it was read
 	// (one written in between is read again next time), and not while its

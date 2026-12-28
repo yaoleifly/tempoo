@@ -71,6 +71,7 @@ struct SettingsView: View {
                 switch app.road {
                 case .lan?: Text("Connected · Local network").foregroundStyle(Theme.accent)
                 case .tailscale?: Text("Connected · Direct over Tailscale").foregroundStyle(Theme.accent)
+                case .vpn?: Text("Connected · Direct over VPN").foregroundStyle(Theme.accent)
                 case .internet?: Text("Connected · Direct over the internet").foregroundStyle(Theme.accent)
                 case nil: Text("Connected · Direct").foregroundStyle(Theme.accent)
                 }
@@ -99,7 +100,9 @@ struct SettingsView: View {
             String(localized: "Alma can't tell you when a reply finishes or it has a question while you're away from your computer.")
         case .authorized, .provisional, .ephemeral:
             // A `where` clause would bind to the last pattern only, so branch inside.
-            app.pushCapable == false
+            app.pushBlocked == "relay"
+                ? String(localized: "Your computer uses a self-hosted relay without push keys, so it can't notify this phone. Notifications reach the Alma app only through the Alma relay.")
+                : app.pushCapable == false
                 ? String(localized: "Notifications travel through Remote Access. Turn it on in Alma on your computer (Settings → Remote Access) and pair again.")
                 : String(localized: "Alma tells you when a reply finishes or it has a question, while you're away from your computer.")
         default:
@@ -155,6 +158,7 @@ struct SettingsView: View {
                         .accessibilityAddTraits(p.id == app.pairing?.id ? .isSelected : [])
                         .swipeActions {
                             Button("Forget", role: .destructive) { forgetting = p }
+                                .tint(Theme.Swipe.destructive)
                         }
                     }
                     Button {
@@ -197,7 +201,7 @@ struct SettingsView: View {
                             .accessibilityIdentifier("settings.notifySound")
                         if app.pushCapable == false {
                             LabeledContent("Delivery") {
-                                Text("Needs Remote Access").foregroundStyle(Theme.Status.waiting)
+                                Text(app.pushBlocked == "relay" ? "Not supported by this relay" : "Needs Remote Access").foregroundStyle(Theme.Status.waiting)
                             }
                         }
                     case .denied:
@@ -300,6 +304,12 @@ struct SettingsView: View {
                             LabeledContent("Providers", value: String(localized: "\(app.models.count) models"))
                         }
                         .accessibilityIdentifier("settings.providers")
+                        NavigationLink("Coding Agents") { CodingAgentsSettings() }
+                            .accessibilityIdentifier("settings.codingAgents")
+                        NavigationLink("Quota Left") { QuotaPage() }
+                            .accessibilityIdentifier("settings.quota")
+                        NavigationLink("Usage") { UsagePage() }
+                            .accessibilityIdentifier("settings.usage")
                         BackgroundModelRow(kind: .tool)
                     }
                     Section {
@@ -314,6 +324,7 @@ struct SettingsView: View {
                             Text("Keep the order you dragged chats into on your computer. Synced with desktop.")
                         }
                     }
+                    Section { ActivityFoldingRows() }
                     Section {
                         Toggle("Fold a Lead's Chats Under It", isOn: Binding(
                             get: { app.foldLeadThreads },
@@ -371,6 +382,7 @@ struct SettingsView: View {
                     }
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("settings.liveTranslate")
+                    LiveEmphasisRow()
                     LiveLanguageRows()
                     if app.pairing != nil { BackgroundModelRow(kind: .translation) }
                 } header: {
@@ -464,9 +476,9 @@ struct SettingsView: View {
                         if let agents = app.agents { AgentSleepRow(agents: agents) }
                         Picker("Connection route", selection: $routePreference) {
                             Text("Automatic").tag(RoutePreference.automatic)
-                            Text("Skip Tailscale").tag(RoutePreference.noTailnet)
+                            Text("Skip Tailscale / VPN").tag(RoutePreference.noTailnet)
                             Text("Relay only").tag(RoutePreference.relayOnly)
-                            Text("Tailscale only").tag(RoutePreference.tailnetOnly)
+                            Text("Tailscale / VPN only").tag(RoutePreference.tailnetOnly)
                         }
                         .onChange(of: routePreference) {
                             NotificationCenter.default.post(name: RoutePreference.changed, object: nil)
@@ -679,6 +691,20 @@ extension Bundle {
         let v = infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         let b = infoDictionary?["CFBundleVersion"] as? String ?? "?"
         return "\(v) (\(b))"
+    }
+}
+
+/// Settings → Live translation, bilingual: which of the two stands out.
+private struct LiveEmphasisRow: View {
+    var body: some View {
+        let lt = LiveTranslator.shared
+        if lt.mode == .bilingual {
+            Picker("Emphasize", selection: Bindable(lt).translationFirst) {
+                Text("Original").tag(false)
+                Text("Translation").tag(true)
+            }
+            .accessibilityIdentifier("settings.liveTranslate.emphasis")
+        }
     }
 }
 

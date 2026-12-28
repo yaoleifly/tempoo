@@ -141,6 +141,21 @@ func TestCreateValidation(t *testing.T) {
 	}
 }
 
+func TestTargetIsNoFlag(t *testing.T) {
+	r, _ := setup(t)
+	for _, target := range []string{"-oProxyCommand=x", " -Fconf", "ssh://-oProxyCommand=x", "-oProxyCommand=x:22", "-J me@box"} {
+		o := routetest.Obj(t, r, http.MethodPost, "/api/remote-hosts", `{"sshTarget":`+jsonx.MarshalString(target)+`}`, 400)
+		if o.Val("error") != badSSHTarget {
+			t.Fatal(target, jsonx.MarshalString(o))
+		}
+	}
+	for _, target := range []string{"box", "me@my-box", "my-box:2222", "ssh://me@box/", "me@[::1]:22"} {
+		if isSSHFlag(target) {
+			t.Errorf("%s is a computer", target)
+		}
+	}
+}
+
 func TestBridgeDownDefers(t *testing.T) {
 	r, f := setup(t)
 	routetest.Obj(t, r, http.MethodPost, "/api/remote-hosts", `{"sshTarget":"a"}`, 201)

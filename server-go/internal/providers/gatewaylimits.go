@@ -156,12 +156,19 @@ func applyGatewayLimits(stored []any, items []any, apiFormats bool) []any {
 // in), so it drops nothing. Nor does a short list, right after a start, say a
 // model is gone for good, and what the user set on one (its context window)
 // went with it: a model with settings of its own stays (Discord: Blues).
-func dropGoneMagpieModels(stored []any, items []any) []any {
+// items are its chat models, embedding the ones it embeds with, asked for
+// apart: when none came back, the stored ones that embed stay.
+func dropGoneMagpieModels(stored, items, embedding []any) []any {
+	if len(items) == 0 {
+		return nil
+	}
 	listed := map[string]bool{}
-	for _, it := range items {
-		if o, ok := jsonx.AsObject(it); ok {
-			if id, ok := o.Val("id").(string); ok {
-				listed[id] = true
+	for _, list := range [][]any{items, embedding} {
+		for _, it := range list {
+			if o, ok := jsonx.AsObject(it); ok {
+				if id, ok := o.Val("id").(string); ok {
+					listed[id] = true
+				}
 			}
 		}
 	}
@@ -171,7 +178,8 @@ func dropGoneMagpieModels(stored []any, items []any) []any {
 	next := make([]any, 0, len(stored))
 	for _, m := range stored {
 		if model, ok := jsonx.AsObject(m); ok && model.Val("isManual") != true {
-			if id, ok := model.Val("id").(string); ok && !listed[id] && !hasOwnSettings(model) {
+			if id, ok := model.Val("id").(string); ok && !listed[id] && !hasOwnSettings(model) &&
+				!(len(embedding) == 0 && storedEmbeds(model)) {
 				continue
 			}
 		}
@@ -329,7 +337,12 @@ func (g *GatewayLimits) refreshProvider(ctx context.Context, db *sql.DB, p *json
 		if !ok {
 			continue // offline, not ok, or not JSON: the next URL
 		}
-		if g.store(ctx, db, id, items, typ == "custom", IsMagpieProviderRow(p)) {
+		var embedding []any
+		if IsMagpieProviderRow(p) || hasMagpieItem(items) {
+			more, _ := g.fetchItems(ctx, f, embeddingListURL(u), h)
+			embedding = embeddingItems(more)
+		}
+		if g.store(ctx, db, id, items, embedding, typ == "custom", IsMagpieProviderRow(p)) {
 			log.Printf("[GatewayLimits] %s: limits updated from %s", id, u)
 		}
 		return
@@ -364,7 +377,7 @@ func (g *GatewayLimits) fetchItems(ctx context.Context, f *netFetcher, u string,
 // them (updateProviderAvailableModels) when something changed. It reads
 // the row again inside the write, so a model list changed while the
 // gateway answered is kept.
-func (g *GatewayLimits) store(ctx context.Context, db *sql.DB, id string, items []any, apiFormats, magpie bool) bool {
+func (g *GatewayLimits) store(ctx context.Context, db *sql.DB, id string, items, embedding []any, apiFormats, magpie bool) bool {
 	s := g.Service
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -384,9 +397,16 @@ func (g *GatewayLimits) store(ctx context.Context, db *sql.DB, id string, items 
 		if base == nil {
 			base = stored
 		}
-		if kept := dropGoneMagpieModels(base, items); kept != nil {
+		if kept := dropGoneMagpieModels(base, items, embedding); kept != nil {
 			next = kept
 		}
+	}
+	base := next
+	if base == nil {
+		base = stored
+	}
+	if more := addEmbedders(base, embedding); more != nil {
+		next = more
 	}
 	if next == nil {
 		return false

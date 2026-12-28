@@ -124,7 +124,10 @@ func (a *App) hdcUsageLimitBar(c *ui.Context, p *theme.Palette, s *hdcState, ps 
 	ul := pane.UsageLimit
 	d := s.draft(ps.key)
 	agent := herdr.SlashAgent(pane.Agent, pane.SessionAgent)
-	_, canSwitchModel := herdr.AgentModelSwitch(agent)
+	spec, canSwitchModel := herdr.AgentModelSwitch(agent)
+	if spec.HostSwitches {
+		canSwitchModel = d.picker.opts.Switch
+	}
 	sched := pane.ScheduledResume
 	now := c.Now()
 	title := hdcUsageLimitTitle(ul, now)

@@ -246,7 +246,7 @@ final class ComposerMarksPainter {
     }
 
     /// Where a range of the text is, a frame for each line it is on.
-    private func frames(of range: NSRange) -> [CGRect] { segments(of: range).map(\.frame) }
+    func frames(of range: NSRange) -> [CGRect] { segments(of: range).map(\.frame) }
 
     private func segments(of range: NSRange) -> [(frame: CGRect, baseline: CGFloat)] {
         guard let layout = view.textLayoutManager, let content = layout.textContentManager,

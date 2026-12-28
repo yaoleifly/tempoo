@@ -60,7 +60,8 @@ export async function gateTurnToolSet<T>(
     // The skills' tools join the turn's (skill-first: Bash + Skill, plus
     // each skill's allowedTools), unless the turn has no tools. selectedTools
     // stays the whole catalog: ToolSearch activates from it in prepareStep.
-    let { effectiveToolKeys, initialActiveTools } = await req.keys(selectedTools ? Object.keys(selectedTools) : null);
+    const keys = await req.keys(selectedTools ? Object.keys(selectedTools) : null);
+    let { effectiveToolKeys, initialActiveTools } = keys;
     // ...and nothing but them: not the tools an earlier ToolSearch found, nor any
     // other the model names (deferredToolsCalled loads from this catalog).
     if (req.chosenToolKeys && selectedTools && initialActiveTools) {
@@ -72,5 +73,6 @@ export async function gateTurnToolSet<T>(
         const gated = selectedTools;
         effectiveToolKeys = effectiveToolKeys.filter(name => name in gated);
     }
-    return { selectedTools, skillAllow, keys: { effectiveToolKeys, initialActiveTools } };
+    const laterTools = req.chosenToolKeys ? undefined : keys.laterTools;
+    return { selectedTools, skillAllow, keys: { effectiveToolKeys, initialActiveTools, ...(laterTools ? { laterTools } : {}) } };
 }

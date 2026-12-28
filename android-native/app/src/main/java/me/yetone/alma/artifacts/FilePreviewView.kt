@@ -16,6 +16,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
+import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -121,6 +122,8 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlinx.coroutines.flow.first
 import me.yetone.alma.support.ImageCache
+import me.yetone.alma.support.PlayingImage
+import me.yetone.alma.support.movingPicture
 
 @Composable
 fun FilePreviewView(
@@ -351,6 +354,8 @@ fun FilePreviewView(
 @Stable
 internal class PictureFile {
     var shown by mutableStateOf<Bitmap?>(null); private set
+    /** The same playing, when it is a picture that moves (a GIF). */
+    var moving by mutableStateOf<AnimatedImageDrawable?>(null); private set
     /** The page's own size, once it has one. */
     var room by mutableStateOf(IntSize.Zero)
 
@@ -358,6 +363,7 @@ internal class PictureFile {
     suspend fun open(data: ByteArray): Boolean {
         val box = snapshotFlow { room }.first { it.width > 0 && it.height > 0 }
         shown = withContext(Dispatchers.Default) { ImageCache.decodePage(data, box.width, box.height, 1f, null) } ?: return false
+        moving = movingPicture(data)
         return true
     }
 
@@ -372,8 +378,8 @@ internal class PictureFile {
 internal fun PicturePage(picture: PictureFile, img: Bitmap, name: String, file: File?, onOpen: () -> Unit) {
     LaunchedEffect(picture.room, file) { if (file != null) picture.fill(file) }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Image(
-            img.asImageBitmap(), contentDescription = name, contentScale = ContentScale.Fit,
+        PlayingImage(
+            img, picture.moving, name,
             modifier = Modifier
                 .sizeIn(maxWidth = maxWidth - Theme.Spacing.gutter * 2, maxHeight = maxHeight - 32.dp)
                 .aspectRatio(img.width.toFloat() / max(1, img.height))
@@ -512,10 +518,12 @@ internal class SourceBlock(val id: Int, val rows: Int, val numbers: String, val 
         const val WRAP = '\u2063'
         /** After a block's last row, when the line ends there. */
         const val LINE = '\u2064'
+        /** After a table's cell that isn't its row's last. */
+        const val CELL = '\u2062'
 
         /** The file's own lines out of rows picked from blocks: a selection joins its texts with nothing between. */
         fun copied(rows: String): String =
-            rows.removeSuffix("$LINE").replace("$WRAP\n", "").replace("$WRAP", "").replace(LINE, '\n')
+            (if (rows.endsWith(LINE) || rows.endsWith(CELL)) rows.dropLast(1) else rows).replace("$WRAP\n", "").replace("$WRAP", "").replace(LINE, '\n').replace(CELL, '\t')
     }
 }
 

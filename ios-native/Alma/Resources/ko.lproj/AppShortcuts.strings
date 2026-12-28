@@ -1,0 +1,8 @@
+/* Shortcuts, Siri and the Action Button (AlmaIntents.swift). */
+"Talk to ${applicationName}" = "${applicationName}에게 말하기";
+"Start a voice chat with ${applicationName}" = "${applicationName}에서 음성 채팅 시작";
+"Start ${applicationName} voice chat" = "${applicationName} 음성 채팅 시작";
+"New ${applicationName} chat" = "새 ${applicationName} 채팅";
+"Start a new chat in ${applicationName}" = "${applicationName}에서 새 채팅 시작";
+"Send a message to ${applicationName}" = "${applicationName}에게 메시지 보내기";
+"Message ${applicationName}" = "${applicationName}에게 메시지";

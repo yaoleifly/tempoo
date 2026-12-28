@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_voice_chat">음성 채팅 시작</string>
+    <string name="shortcut_new_chat">새 채팅</string>
+    <string name="widget_quick_chat_name">퀵챗</string>
+    <string name="widget_quick_chat_description">새 채팅, Alma, 음성 채팅, 에이전트를 바로 열어요.</string>
+    <string name="widget_brand">Alma</string>
+    <string name="widget_ask_placeholder">Alma에게 무엇이든 물어보세요…</string>
+    <string name="widget_action_new_chat">새 채팅</string>
+    <string name="widget_action_alma">Alma</string>
+    <string name="widget_action_voice">음성</string>
+    <string name="widget_action_agents">에이전트</string>
+</resources>

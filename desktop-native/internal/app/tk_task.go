@@ -438,6 +438,7 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 				h.BorderWidth(0, 0, 1, 0).BorderColor(p.Border)
 			}
 			if h.Clicked() {
+				a.w5FloorLetGo(c)
 				s.taskSet[key] = true
 				s.open[key] = !open
 				if open {
@@ -495,7 +496,7 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 			}
 			inner.Children(func() {
 				a.mzTaskScrollOf(a.z5TaskFloor(key, open && (isStreaming || asyncRunning), min(wh*0.6, 640), ui.Scroll(c.Key("sc")).FillWidth().MaxHeight(min(wh*0.6, 640))), key, isStreaming).Children(func() {
-					a.z5TaskFloorContent(key, ui.Column(c).Padding(13).Gap(6.5)).Children(func() {
+					a.z5TaskFloorContent(c, key, ui.Column(c).Padding(13).Gap(6.5)).Children(func() {
 						norm := strings.TrimSpace(displayResult)
 						for ri := range runs {
 							r := &runs[ri]
@@ -542,6 +543,10 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 						if pt.State == "output-available" && displayResult == "" && displayError == "" && !hideResult &&
 							!hasContent && !isStreaming && !asyncRunning {
 							ui.Text(c, emptyLabel()).FontSize(textSm).LineHeight(lhSm).Italic().TextColor(p.MutedForeground.Alpha(.7))
+						} else if open && !hasContent && displayResult == "" && displayError == "" && !(pt.State == "output-error" && pt.ErrorText != "") &&
+							(isStreaming || asyncRunning || liveRunning || messageStreaming && !strings.HasPrefix(pt.State, "output-")) {
+							// Open and at work, with nothing written yet.
+							ui.Text(c, i18n.T("chat.taskResume.noOutputYet", "Nothing written yet")).FontSize(textSm).LineHeight(lhSm).Italic().TextColor(p.MutedForeground.Alpha(.7))
 						}
 						if pt.State == "output-error" && pt.ErrorText != "" {
 							section(i18n.T("taskTool.errorLabel", "Error"), func() {

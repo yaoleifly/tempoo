@@ -19,6 +19,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/feishu"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/memplatform"
 	"github.com/yetone/alma/server-go/internal/speechcfg"
 )
 
@@ -933,7 +934,7 @@ func (t *transport) handleMessageEvent(e *event) {
 			t.mu.Unlock()
 			return
 		}
-		text = "[From: " + senderName + " [id:" + userID + "] [msg:" + messageID + "]] " + text
+		text = "[From: " + memplatform.SenderName(senderName) + " [id:" + userID + "] [msg:" + messageID + "]] " + text
 	} else {
 		text = "[msg:" + messageID + "] " + text
 	}

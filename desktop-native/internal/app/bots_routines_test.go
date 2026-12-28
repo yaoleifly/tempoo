@@ -270,6 +270,27 @@ func TestBotsRoutinesAndMemory(t *testing.T) {
 	sh.a.botsRefresh()
 	sh.frames(40)
 
+	// The roster says what each bot runs on; the model menu names an outside
+	// agent, which may offer the same model as Alma does.
+	mira := "cc:opus"
+	sh.a.models = []api.Model{
+		{ProviderID: "cc", ProviderType: "acp", ProviderName: "Claude Code (ACP)", ID: "opus", Name: "Opus 5.6"},
+		{ProviderID: "sub", ProviderType: "claude-subscription", ProviderName: "Claude Subscription", ID: "claude-opus-5-6", Name: "Opus 5.6"},
+	}
+	sh.a.defaultModel = "sub:claude-opus-5-6"
+	for i := range sh.a.bots.bots {
+		if sh.a.bots.bots[i].ID == "mira" {
+			sh.a.bots.bots[i].Model = &mira
+		}
+	}
+	sh.a.sw.pages["bots"].(*botsSettingsState).editModel = mira
+	sh.frames(2)
+	// Once in her row, and twice on the menu: its words, and its name to a
+	// screen reader.
+	if n := len(sh.tt.FindAll("Claude Code · Opus 5.6")); n != 3 || !sh.tt.HasText("Opus 5.6") {
+		t.Errorf("Mira's harness is on the page %d times, want her row and her model: %q", n, sh.tt.Texts())
+	}
+
 	for _, s := range []string{"Routines", "New routine", "Morning standup digest", "Check the release feeds", "Weekly retro notes",
 		"Memory", "Daily notes", "2026-12-19", "1.8 KB", "People · 2", "Yin", "Ari"} {
 		if !sh.tt.HasText(s) {

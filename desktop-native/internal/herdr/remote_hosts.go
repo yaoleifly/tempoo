@@ -6,7 +6,9 @@ package herdr
 //
 //	/api/herdr-remote/<token>/<host>/api/herdr/...       HTTP
 //	/api/herdr-remote/<token>/<host>/ws/herdr...         WebSocket
+//	/api/herdr-remote/<token>/<host>/api/health          whether it has a desktop
 //	/api/herdr-remote/<token>/<host>/ws/screen           the Mac's screen
+//	/api/herdr-remote/<token>/<host>/ws/chrome           a tab of its Chrome (Remote Browser)
 //	/api/herdr-remote/<token>/<host>/screen              that screen as a web page
 //	/api/herdr-remote/<token>/<host>/api/simulators      its simulators
 //	/api/herdr-remote/<token>/<host>/ws/simulator/<id>   one simulator
@@ -720,6 +722,8 @@ var (
 		lazyre.New(`^/api/herdr/[^/]`),
 		lazyre.New(`^/ws/herdr(/[a-z]+)?$`),
 		lazyre.New(`^/ws/screen$`),
+		lazyre.New(`^/api/health$`),
+		lazyre.New(`^/ws/chrome$`),
 		lazyre.New(`^/api/simulators(/([A-Fa-f0-9-]{36}|android:[A-Za-z0-9._-]{1,128})/(boot|shutdown))?$`),
 		lazyre.New(`^/ws/simulator/([A-Fa-f0-9-]{36}|android:[A-Za-z0-9._-]{1,128})$`),
 	}

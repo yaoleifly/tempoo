@@ -227,9 +227,10 @@ func (a *App) cvCrumb(c *ui.Context, p *theme.Palette, t *api.Thread, proj, sliv
 		return
 	}
 	pers := a.persThread(t.ID)
+	bot := a.botTitled(t.ID) // its face and name alone, as a messenger's header
 	row := ui.Row(c.Key("cv-crumb")).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(6)
 	row.Children(func() {
-		if ws := a.threadProjectWS(t.ID); ws != nil && !pers && proj {
+		if ws := a.threadProjectWS(t.ID); ws != nil && !pers && bot == nil && proj {
 			name := sbWsName(ws)
 			label := sbShowInProjectLabel()
 			b := ui.ButtonBase(c.Key("cv-crumb-proj")).Shrink(1).MinWidth(0).MaxWidth(cvCrumbProj).Label(name).Description(label).
@@ -255,6 +256,17 @@ func (a *App) cvCrumb(c *ui.Context, p *theme.Palette, t *api.Thread, proj, sliv
 		if pers {
 			ui.Text(c, persName()).FontSize(cvCrumbFs).LineHeight(cvCrumbLH).FontWeight(500).TextColor(p.Foreground).
 				MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+			return
+		}
+		if bot != nil {
+			least := float32(0)
+			if !sliver {
+				natural, _ := c.MeasureText(0, ui.Span{Text: bot.Name, Size: cvCrumbFs, Weight: 500})
+				least = min(cvCrumbTitle, natural)
+			}
+			botTitleFace(c, p, bot, 18, "crumb")
+			a.gwcRedact(ui.Text(c.Key("cv-crumb-title"), bot.Name).FontSize(cvCrumbFs).LineHeight(cvCrumbLH).FontWeight(500).
+				TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1000).MinWidth(least), p.Foreground, gwcBar)
 			return
 		}
 		title := t.Title

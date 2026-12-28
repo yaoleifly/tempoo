@@ -296,7 +296,8 @@ func (p *packer) build() (string, error) {
 	}
 	args = append(args, p.proj)
 	logf("mygo build %s/%s", p.goos, p.goarch)
-	if err := command(p.wt, p.gb1PostHogEnv(), "go", args...); err != nil { // gb1_posthog.go: the PostHog key
+	env, gocmd := p.sr1Env()                                                                 // sr1_runtime.go: fewer wakeups at rest
+	if err := command(p.wt, append(env, p.gb1PostHogEnv()...), gocmd, args...); err != nil { // gb1_posthog.go: the PostHog key
 		return "", err
 	}
 	dir := filepath.Join(appOut, p.goos+"-"+p.goarch)

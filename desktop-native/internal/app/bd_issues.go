@@ -232,10 +232,29 @@ func (a *App) bdCanCreateIssue(st *bdState, cd *bdCard) bool {
 // the two.
 func (a *App) bdCreateIssue(st *bdState, id string) {
 	st.acting = "issue"
-	a.bdMutateOf(st, http.MethodPost, bdPath("cards", id, "issue"), nil, func(_ *bdCard, _ string, err error) {
+	a.bdPostSavedCard(st, id, "issue", func(_ *bdCard, _ string, err error) {
 		st.acting = ""
 		if err != nil {
 			a.pushToast(toastError, i18n.T("board.toast.issueFailed", "Couldn't create the issue: {{error}}", "error", err.Error()), "")
 		}
+	})
+}
+
+func (a *App) bdPostSavedCard(st *bdState, id, action string, done func(cd *bdCard, startErr string, err error)) {
+	post := func() { a.bdMutateOf(st, http.MethodPost, bdPath("cards", id, action), nil, done) }
+	var edits map[string]any
+	if cd := st.card(id); cd != nil && st.detail == id {
+		edits = st.cardEdits(cd)
+	}
+	if len(edits) == 0 {
+		post()
+		return
+	}
+	a.bdMutateOf(st, http.MethodPatch, bdPath("cards", id), edits, func(cd *bdCard, startErr string, err error) {
+		if err != nil {
+			done(cd, startErr, err)
+			return
+		}
+		post()
 	})
 }

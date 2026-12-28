@@ -284,7 +284,7 @@ func TestUx34TabStrip(t *testing.T) {
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
 	prev := i18n.Language()
 	defer i18n.SetLanguage(prev)
-	for _, lang := range []string{"en", "zh", "ja", "ru"} {
+	for _, lang := range []string{"en", "zh", "ja", "ru", "ko"} {
 		t.Run(lang, func(t *testing.T) {
 			i18n.SetLanguage(lang)
 			T := i18n.T

@@ -17,6 +17,7 @@ const (
 	MethodAuthenticate           = "authenticate"
 	MethodInitialize             = "initialize"
 	MethodSessionCancel          = "session/cancel"
+	MethodSessionClose           = "session/close"
 	MethodSessionLoad            = "session/load"
 	MethodSessionNew             = "session/new"
 	MethodSessionPrompt          = "session/prompt"
@@ -79,7 +80,8 @@ func objParams(params any) (*jsjson.Object, error) {
 
 // ClientSideConnection is the client end of an ACP connection to an agent.
 type ClientSideConnection struct {
-	conn *Connection
+	conn           *Connection
+	onConfigOption func(*jsjson.Object)
 }
 
 // NewClientSideConnection routes the agent's requests to client and starts
@@ -221,7 +223,11 @@ func (c *ClientSideConnection) SetSessionModel(ctx context.Context, params any) 
 
 // SetSessionConfigOption sends session/set_config_option.
 func (c *ClientSideConnection) SetSessionConfigOption(ctx context.Context, params any) (*jsjson.Object, error) {
-	return c.request(ctx, MethodSessionSetConfigOption, params, false)
+	resp, err := c.request(ctx, MethodSessionSetConfigOption, params, false)
+	if err == nil && c.onConfigOption != nil {
+		c.onConfigOption(asObject(params))
+	}
+	return resp, err
 }
 
 // Authenticate sends authenticate (a null answer is {}).

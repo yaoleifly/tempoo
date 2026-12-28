@@ -7,16 +7,24 @@
 import type { Ability, Board, Conflict, Estimate, Member, Mvp, PerkOption, Round, Service } from './battle';
 
 export type Role = 'cmd' | 'eng' | 'rev' | 'sco';
-export type Agent = 'alma' | 'claude' | 'codex' | 'pi' | 'omp' | 'agy';
+export type Agent = 'alma' | 'claude' | 'codex' | 'pi' | 'omp' | 'agy' | 'opencode';
 export type Formation = 'relay' | 'pincer' | 'race' | 'cover';
 export type Template = 'standard' | 'light' | 'assault';
 
 export const ROLES: Role[] = ['cmd', 'eng', 'rev', 'sco'];
-export const AGENTS: Agent[] = ['alma', 'claude', 'codex', 'pi', 'omp', 'agy'];
-export const CODING_AGENTS: Agent[] = ['claude', 'codex', 'pi', 'omp', 'agy'];
+export const AGENTS: Agent[] = ['alma', 'claude', 'codex', 'pi', 'omp', 'agy', 'opencode'];
+export const CODING_AGENTS: Agent[] = ['claude', 'codex', 'pi', 'omp', 'agy', 'opencode'];
 export const FORMATIONS: Formation[] = ['relay', 'pincer', 'race', 'cover'];
 export const TEMPLATES: Template[] = ['standard', 'light', 'assault'];
-export const AGENT_LABELS: Record<Agent, string> = { alma: 'Alma', claude: 'Claude Code', codex: 'Codex', pi: 'pi', omp: 'omp', agy: 'agy' };
+export const AGENT_LABELS: Record<Agent, string> = {
+    alma: 'Alma',
+    claude: 'Claude Code',
+    codex: 'Codex',
+    pi: 'pi',
+    omp: 'omp',
+    agy: 'agy',
+    opencode: 'OpenCode',
+};
 
 export function isLocalBase(s: string): boolean {
     const t = s.trim().toLowerCase();
@@ -274,9 +282,12 @@ export function nextCallsign(taken: Iterable<string>): string {
     }
 }
 
-export const CALLSIGN_RE = /^[a-z][a-z0-9-]{0,23}$/;
+// Letters of any language (a callsign is the user's to choose), but no space,
+// slash or colon: it goes into commands, folder and branch names, and
+// conflict choices.
+export const CALLSIGN_RE = /^\p{L}[\p{L}\p{M}\p{N}-]{0,23}$/u;
 
-export const titleCase = (s: string) => s.replace(/(^|-)([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase());
+export const titleCase = (s: string) => s.replace(/(^|-)(\p{Ll})/gu, (_, a: string, b: string) => a + b.toUpperCase());
 
 // ── Scanning a project ───────────────────────────────────────────────
 
@@ -560,7 +571,7 @@ export function commanderBrief(i: { op: Op; squad: Squad; members: CommandUnit[]
             ? null
             : 'As work lands: `alma legion take <callsign> <folder> --tests 38/38` when an area is changed and its tests pass; `alma legion report <callsign> "<one line>" [--dir <folder> --progress 0.5]` for progress worth telling.',
         'When only the user can decide: `alma legion ask <callsign> "<question>" --option "<a>" --option "<b>"`. The answer comes back to you as a message; keep the rest moving meanwhile.',
-        'A rework: send it back (`alma lead send #n`) and record it with `alma legion lesson <callsign> "<what to do differently>"`; the lesson goes with that unit into every later operation.',
+        'A rework: send it back (`alma lead send <n>`) and record it with `alma legion lesson <callsign> "<what to do differently>"`; the lesson goes with that unit into every later operation.',
         op.scoutOnly
             ? null
             : `Debrief. When the work is in, \`alma legion debrief\`. It runs the objectives and prints what failed. Send failures back to their owners, then debrief again. If the task cannot be done, \`alma legion debrief --end "<why>" --lost\` ends it as lost; if the user calls it off, \`--end "<why>"\` alone stops it, neither won nor lost. Then tell the user the result in two or three lines.`,

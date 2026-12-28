@@ -115,6 +115,15 @@ func TestConPTYExitCodeAndInputResize(t *testing.T) {
 	}
 }
 
+func TestConPTYStartsAtTheClientsSize(t *testing.T) {
+	has := func(cols, rows string) func(string) bool {
+		return func(out string) bool { return strings.Contains(out, cols) && strings.Contains(out, rows) }
+	}
+	spec := cmdSpec(t, "/k", "mode con")
+	checkCreatedAt(t, spec, `{"workspaceId":"w1","cols":101,"rows":33}`, has("101", "33"), 1)
+	checkCreatedAt(t, spec, `{"workspaceId":"w1"}`, has("80", "24"), 2)
+}
+
 func TestConPTYKillTakesTheTree(t *testing.T) {
 	m := NewManager(nil)
 	defer m.Shutdown()

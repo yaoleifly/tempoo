@@ -21,7 +21,7 @@ import { withReadableToolError } from './acp-tool-error';
 import { agentTree, backgroundProcesses, formatBackgroundProcesses, killTurnCommands, listProcessesDetailed, turnCommands } from './acp-turn-processes';
 import { installAcpSystemPrompt } from './acp-system-prompt';
 import { acpCompactCommand, acpCompactDue, acpCompactWindowFor, acpCompactWindowOf, acpUsedOf } from './acp-compact-guard';
-import { guardAcpModel, noteAcpSessionUpdate, softCancelAcpPrompt } from './acp-turn-guard';
+import { guardAcpModel, noteAcpSessionUpdate, getAcpTurnContextUsed, softCancelAcpPrompt } from './acp-turn-guard';
 import {
     buildElicitationResponseContent,
     buildPermissionOutcomeMeta,
@@ -183,6 +183,9 @@ export interface ACPSessionConfig {
     /** The agent as configured, before it was resolved to a local launch: what
      * runs on the host when cwd is an SSH project's (acp-remote-launch.ts). */
     agent?: { command: string; args: string[] };
+    /** cwd is known to be on this computer, even when an SSH project has the
+     * same path: its host is this very machine (remoteFolderIsHere). */
+    folderHere?: boolean;
     mcpServers: MCPServer[];
     requestThreadId?: string; // Thread that should receive approvals / tool updates
     authMethodId?: string; // Authentication method ID (e.g., 'chatgpt', 'codex-api-key', 'openai-api-key')
@@ -248,6 +251,8 @@ interface ACPSession {
     secretsStamp?: string;
     /** The agent's last `usage_update.used`: the context it holds (acp-compact-guard.ts). */
     contextUsed?: number;
+    /** Latest matching `usage_update.used` from this session's own prompt (never a child's). */
+    liveContextUsed?: number;
     /** The thread's latest compaction by Alma when the agent started (useCompactionMark). */
     compactionMark?: string;
 }
@@ -421,7 +426,7 @@ export interface AgentLaunch {
  * tovelo).
  */
 export function agentLaunch(config: ACPSessionConfig): AgentLaunch {
-    const hostId = resolveHostIdForPath(config.cwd);
+    const hostId = config.folderHere ? null : resolveHostIdForPath(config.cwd);
     if (!hostId) {
         if (config.cwd && !fs.existsSync(config.cwd)) {
             throw new AcpAgentStartError(`The project folder ${config.cwd} is not on this computer, so the agent can't start in it.`);
@@ -472,6 +477,7 @@ class ACPSessionManager {
     // Callback for tool_call_update session updates
     private toolExecutionResultCallback: ACPToolExecutionResultCallback | null = null;
     // Callback for the agent's own compaction status (shown with Alma's indicator)
+    onContextUsage?: (threadId: string, totalTokens: number, contextWindow: number) => void;
     private compactionStatusCallback: ACPCompactionStatusCallback | null = null;
     private reapTimer: ReturnType<typeof setInterval> | null = null;
     private settingsSource: (() => unknown) | null = null;
@@ -638,10 +644,22 @@ class ACPSessionManager {
                             recordReportedContextWindow(acpContextWindowKey(providerId, session.currentModelId), reportedWindow);
                         }
                         // The context the agent holds now, for the turn's usage (acp-turn-guard.ts).
-                        noteAcpSessionUpdate(internalModel, params);
+                        const liveUsed = noteAcpSessionUpdate(internalModel, params);
                         // …and for compacting at the window the user set (acp-compact-guard.ts).
                         const used = acpUsedOf(params?.update);
                         if (used !== undefined) session.contextUsed = used;
+                        // An agent can compact several times within one prompt. Publish its latest
+                        // measurement even when it falls, never a child or replaced session's.
+                        if (
+                            liveUsed !== undefined &&
+                            session.threadId === session.almaThreadId &&
+                            this.sessions.get(sessionKey) === session
+                        ) {
+                            session.liveContextUsed = liveUsed;
+                            if (reportedWindow !== null) {
+                                this.onContextUsage?.(session.threadId, liveUsed, acpCompactWindowFor(session.config) ?? reportedWindow);
+                            }
+                        }
                     } catch {
                         /* capture must never break the notification flow */
                     }
@@ -1722,6 +1740,34 @@ class ACPSessionManager {
     getSession(threadId: string, providerId: string): ACPSession | undefined {
         const sessionKey = this.getSessionKey(threadId, providerId);
         return this.sessions.get(sessionKey);
+    }
+
+    /**
+     * Latest matching `usage_update.used` for the main thread's active session,
+     * used by GET /context-usage while a turn is running (or when no stored
+     * post-compaction usage exists) instead of falling back to character estimates.
+     */
+    getLiveContextUsage(threadId: string, providerId: string, modelId?: string): { used: number; inflight: boolean } | undefined {
+        const session = this.sessions.get(this.getSessionKey(threadId, providerId));
+        if (!session || session.threadId !== session.almaThreadId) return undefined;
+        if (modelId && session.currentModelId && session.currentModelId !== modelId) return undefined;
+        if (typeof session.liveContextUsed !== 'number' || session.liveContextUsed <= 0) return undefined;
+        if (this.compactionMarkOf) {
+            const currentMark = this.compactionMarkOf(threadId);
+            if (currentMark === undefined || currentMark !== session.compactionMark) return undefined;
+        }
+        return { used: session.liveContextUsed, inflight: session.activePrompts > 0 };
+    }
+
+    /** Latest matching `usage_update.used` recorded during the session's most recent turn. */
+    getTurnContextUsed(threadId: string, providerId: string): number | undefined {
+        const session = this.sessions.get(this.getSessionKey(threadId, providerId));
+        if (!session || session.threadId !== session.almaThreadId) return undefined;
+        try {
+            return getAcpTurnContextUsed(session.provider.languageModel());
+        } catch {
+            return undefined;
+        }
     }
 
     /**

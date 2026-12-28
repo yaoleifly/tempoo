@@ -124,6 +124,14 @@ Rules:
 - If changes span multiple areas, focus on the most significant change`
 }
 
+// Append the user's instructions without changing the default prompt when unset.
+func withCommitInstructions(instructions, own string) string {
+	if own == "" {
+		return instructions
+	}
+	return instructions + "\n\nThe user's own instructions; where they disagree with the rules above, follow these, and still output only the commit message:\n" + own
+}
+
 const conflictInstructions = `You are an expert software engineer helping to resolve git merge conflicts.
 
 Your task is to analyze the conflict and produce a resolved version that:
@@ -275,7 +283,8 @@ func (s *Service) generateCommitMessage(w http.ResponseWriter, r *http.Request, 
 		}
 		diff = cut + "\n\n... (diff truncated)"
 	}
-	text, err := s.ask(r.Context(), providerID, modelID, commitMessageInstructions(commitMessageLanguage(r.Context(), db)),
+	instructions := withCommitInstructions(commitMessageInstructions(commitMessageLanguage(r.Context(), db)), g.settings().CommitInstructions)
+	text, err := s.ask(r.Context(), providerID, modelID, instructions,
 		"Generate a conventional commit message for these staged changes:\n\n"+diff, nil)
 	if errors.Is(err, errDefer) {
 		return errDefer
@@ -536,7 +545,7 @@ func (s *Service) resolveConflictAI(w http.ResponseWriter, r *http.Request, raw 
 		httpx.Error(w, r, 404, "Conflict not found for the specified file")
 		return nil
 	}
-	if g.rfs == nil && !conflictTargets(ws.Path(), []any{file}) {
+	if g.rfs == nil && !conflictTargets(g.cwd, []any{file}) {
 		return errDefer
 	}
 	res, err := s.resolveOne(r.Context(), file, cc)
@@ -580,7 +589,7 @@ func (s *Service) resolveAllConflictsAI(w http.ResponseWriter, r *http.Request, 
 		return nil
 	}
 	cc, ok := readConflictContext(b.Val("context"), ws.str("worktreeBranch"))
-	if !ok || (g.rfs == nil && !conflictTargets(ws.Path(), list)) {
+	if !ok || (g.rfs == nil && !conflictTargets(g.cwd, list)) {
 		return errDefer
 	}
 	results := make([]any, 0, len(list))

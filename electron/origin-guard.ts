@@ -7,12 +7,22 @@
 import type { IncomingHttpHeaders, IncomingMessage } from 'http';
 import type { NextFunction, Request, Response } from 'express';
 import { isIP } from 'net';
+import { posix } from 'path';
 
 export const ALLOWED_ORIGINS_ENV = 'ALMA_ALLOWED_ORIGINS';
 export const ORIGIN_REFUSED = `This page may not use Alma's local API. To allow its address, set ${ALLOWED_ORIGINS_ENV} on the server.`;
 
 /** What Alma's browser extension uses: the socket's token, and the socket, which checks it. */
 const EXTENSION_PATHS = new Set(['/api/browser-relay/config', '/ws/browser-relay']);
+
+/** The one answer under /api that is a page: the relay sign-in's way back. */
+const CALLBACK_PATH = '/api/mobile-relay/oauth-callback';
+
+/** The first segments that are the server's own; anything else is the web client or a callback page. */
+const SERVER_PATHS = new Set(['api', 'ws', 'v1', 'proxy', 'anthropic-proxy', 'iab-rtc-bridge', '__alma_go']);
+
+/** An API answer is data: no other type than the one it names, and as a page no script, no request and no origin. */
+const SEALED_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 
 interface Place {
     scheme: string;
@@ -59,11 +69,28 @@ function hostOk(host: string): boolean {
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : (v ?? '')).toLowerCase();
 
-/** What a page of another site may do: open a link, show media. */
-function passive(method: string, headers: IncomingHttpHeaders): boolean {
+/** A path as every router here could read it: one slash between segments, no dots, lowercase. */
+function cleanPath(path: string): string {
+    let p = path;
+    try {
+        p = decodeURIComponent(path);
+    } catch {
+        // Not a path anything answers; read as sent.
+    }
+    return posix.normalize(`/${p}`).replace(/(.)\/$/, '$1').toLowerCase();
+}
+
+const firstSegment = (path: string) => cleanPath(path).split('/')[1];
+
+const isSealed = (path: string) => cleanPath(path) !== CALLBACK_PATH && firstSegment(path) === 'api';
+
+/** What a page of another site may do: open a page (the web client, a sign-in's way back), show media. */
+function passive(method: string, path: string, headers: IncomingHttpHeaders): boolean {
     if (method !== 'GET' && method !== 'HEAD') return false;
     const dest = one(headers['sec-fetch-dest']);
-    if (dest === 'document') return one(headers['sec-fetch-mode']) === 'navigate';
+    if (dest === 'document') {
+        return one(headers['sec-fetch-mode']) === 'navigate' && (cleanPath(path) === CALLBACK_PATH || !SERVER_PATHS.has(firstSegment(path)));
+    }
     return dest === 'image' || dest === 'audio' || dest === 'video';
 }
 
@@ -90,7 +117,7 @@ export function checkOrigin(
     }
     if (origins.length) return { ok: true, cors };
     const site = one(req.headers['sec-fetch-site']);
-    return { ok: (site !== 'cross-site' && site !== 'same-site') || passive(req.method, req.headers) };
+    return { ok: (site !== 'cross-site' && site !== 'same-site') || passive(req.method, req.path, req.headers) };
 }
 
 let allowedFromEnv: Place[] | undefined;
@@ -102,13 +129,28 @@ export function checkRequest(req: IncomingMessage): { ok: boolean; cors?: string
     return checkOrigin({ method: req.method ?? 'GET', path, headers: req.headers, origins }, allowedFromEnv);
 }
 
-/** In place of cors(): refuses other pages, answers OPTIONS as cors() did. */
+/**
+ * The check for a page's own preview server, which serves one folder to
+ * whatever browser opens it: no Host someone else can have made its own, and
+ * a CORS header only for a page on this computer (another dev server).
+ */
+export function previewRequest(headers: IncomingHttpHeaders): { ok: boolean; cors?: string } {
+    if (!hostOk(splitHost(headers.host ?? '').host)) return { ok: false };
+    const from = splitOrigin(headers.origin ?? '');
+    return { ok: true, cors: from && isLoopback(from.host) ? headers.origin : undefined };
+}
+
+/** In place of cors(): refuses other pages, marks the API's answers as data, answers OPTIONS as cors() did. */
 export function originGuard(req: Request, res: Response, next: NextFunction) {
     const { ok, cors } = checkRequest(req);
     if (!ok) return void res.status(403).json({ error: ORIGIN_REFUSED });
     if (cors) {
         res.setHeader('Access-Control-Allow-Origin', cors);
         res.vary('Origin');
+    }
+    if (isSealed(req.path)) {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Security-Policy', SEALED_CSP);
     }
     if (req.method !== 'OPTIONS') return next();
     res.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,PUT,PATCH,POST,DELETE');

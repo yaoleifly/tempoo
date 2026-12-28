@@ -177,26 +177,42 @@ func fxDetectLanguage() string {
 }
 
 // fxApplyLanguage takes settings.general's language: useSettings'
-// changeLanguage(language) when it is set; an empty one (falsy, so the
-// effect never runs) leaves i18next on what it detected from
-// navigator.languages. "auto" is not special there: i18next takes it as
-// a language without a catalog and shows English. A general
-// with no language key at all is settingsApiService's merged default, en,
-// which the caller's i18n already holds.
+// changeLanguage(language) when it names a language; when it is unset,
+// empty, "auto" or "system" (the Language setting's System default) the
+// UI follows the system language, as i18next's navigator detection does.
+// A general with no language key at all is the same as System: a fresh
+// profile has never picked a language.
 func fxApplyLanguage(general json.RawMessage) {
 	var g map[string]any
-	if json.Unmarshal(general, &g) != nil {
+	if len(general) > 0 && json.Unmarshal(general, &g) != nil {
 		return
 	}
-	v, ok := g["language"]
-	if !ok {
+	s, _ := g["language"].(string)
+	fxSetLanguage(s)
+}
+
+// fxSetLanguage applies a stored general.language: an explicit language
+// tag is used as is; unset, "", "auto" and "system" follow the system.
+func fxSetLanguage(s string) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "", "auto", "system":
+		fxFollowSystemLanguage()
 		return
-	}
-	s, _ := v.(string)
-	if s == "" {
-		return // z5: falsy, so changeLanguage never runs
 	}
 	i18n.SetLanguage(s)
+}
+
+// fxFollowSystemLanguage applies the system's preferred language and keeps
+// the cached first-frame language out of the way, so the next start
+// detects the system's language again.
+func fxFollowSystemLanguage() {
+	detected := fxDetectLanguage()
+	if i18n.Tag() != detected {
+		i18n.SetLanguage(detected)
+	}
+	if i18n.OnSet != nil {
+		artPrefDel(x1LangKey)
+	}
 }
 
 // fxDocLang is documentLangFor(i18n.language) for zh: zh-TW for a
@@ -215,16 +231,18 @@ func init() {
 
 // setUILanguage is the Language row: the window's words change at once
 // (changeLanguage) and the choice is kept as this computer's
-// general.language. On a remote computer's settings page it was written
-// to that computer instead, so the window here stayed in English, through
-// a restart too (Discord: HuanCheng Bai).
+// general.language. "system" follows the system language and is stored as
+// "" (no explicit language). On a remote computer's settings page it was
+// written to that computer instead, so the window here stayed in English,
+// through a restart too (Discord: HuanCheng Bai).
 func (a *App) setUILanguage(v string) {
-	i18n.SetLanguage(v)
+	stored := uiLanguageStored(v)
+	fxSetLanguage(stored)
 	if !a.rcRemote() {
-		a.sw.set("general.language", v)
+		a.sw.set("general.language", stored)
 		return
 	}
-	a.rcRoot().putLanguage(v)
+	a.rcRoot().putLanguage(stored)
 }
 
 // putLanguage writes general.language to this computer's backend at once,

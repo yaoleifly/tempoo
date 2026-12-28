@@ -11,6 +11,7 @@
 html{--font:-apple-system,BlinkMacSystemFont,system-ui,"PingFang SC","Hiragino Sans","Noto Sans CJK SC",Roboto,sans-serif}
 /* iOS 27.2 WebKit draws Chinese and Japanese as boxes when -apple-system comes first, so those put their own face first */
 html:lang(zh){--font:"PingFang SC","Noto Sans CJK SC",-apple-system,system-ui,Roboto,sans-serif}
+html:lang(ko){--font:"Apple SD Gothic Neo","Noto Sans CJK KR",-apple-system,system-ui,Roboto,sans-serif;word-break:keep-all}
 html:lang(ja){--font:"Hiragino Sans","Noto Sans CJK JP",-apple-system,system-ui,Roboto,sans-serif}
 html,body{margin:0;height:100%;overflow:hidden;background:transparent;color:var(--fg);font:14px/1.4 sans-serif;-webkit-font-smoothing:antialiased;font-family:var(--font);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
 body{display:flex;flex-direction:column}
@@ -43,7 +44,7 @@ const Q = new URLSearchParams(location.search);
 document.documentElement.dataset.theme = Q.get('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 const post = window.webkit && webkit.messageHandlers && webkit.messageHandlers.alma ? m => webkit.messageHandlers.alma.postMessage(m)
   : window.AlmaHost ? m => AlmaHost.post(JSON.stringify(m)) : null;
-const LANG = (() => { const l = (Q.get('lang') || navigator.language || 'en').toLowerCase(); return l.startsWith('zh') ? 'zh' : l.startsWith('ja') ? 'ja' : 'en'; })();
+const LANG = (() => { const l = (Q.get('lang') || navigator.language || 'en').toLowerCase(); return l.startsWith('zh') ? 'zh' : l.startsWith('ja') ? 'ja' : l.startsWith('ko') ? 'ko' : 'en'; })();
 document.documentElement.lang = LANG;
 const STR = {
   en: {score: (c, e) => `${c} caught` + (e ? ` · ${e} got away` : ''), start: 'Put stones round the cat', move: n => `Move ${n}`,
@@ -55,6 +56,9 @@ const STR = {
   ja: {score: (c, e) => `つかまえた ${c} 匹` + (e ? ` · 逃げた ${e} 匹` : ''), start: '石を置いて、ねこを囲もう', move: n => `${n} 手目`,
     won: (n, b, nb) => `${n} 手でつかまえた` + (nb ? ' · 新記録' : b ? ` · 最短 ${b} 手` : ''), lost: 'ねこに逃げられた',
     again: 'もう一局', credit: 'Chat Noir に着想'},
+  ko: {score: (c, e) => `${c}마리 잡음` + (e ? ` · ${e}마리 놓침` : ''), start: '고양이 둘레에 돌을 놓으세요', move: n => `${n}번째 수`,
+    won: (n, b, nb) => `${n}수 만에 잡았어요` + (nb ? ' · 새 기록' : b ? ` · 최고 기록 ${b}수` : ''), lost: '고양이가 달아났어요',
+    again: '새 게임', credit: 'Chat Noir에서 영감을 받았어요'},
 }[LANG];
 const CREDIT_URL = 'https://www.gamedesign.jp/sp/cat/';
 const buzz = ms => { if (post) post({t: 'haptic', ms}); else try { navigator.vibrate && navigator.vibrate(ms); } catch {} };

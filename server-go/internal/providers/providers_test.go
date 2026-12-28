@@ -303,7 +303,8 @@ func TestFetchKeepsOneModelPerID(t *testing.T) {
 	if code != 200 || jsonx.MarshalString(o.Val("data")) != `["ai-studio/gemini-3.1-flash-image","auto/gpt-6-sol"]` {
 		t.Fatalf("fetch: %d %s", code, jsonx.MarshalString(o))
 	}
-	if q := r.up.take(); len(q) != 1 || q[0].Header.Get(MagpieDrawersHeader) != "1" {
+	// and the ones it embeds with are asked for apart
+	if q := r.up.take(); len(q) != 2 || q[0].Header.Get(MagpieDrawersHeader) != "1" || q[1].URL.RawQuery != "kind=embedding" {
 		t.Fatalf("request: %+v", q)
 	}
 	got := r.stored(t, "magpie")

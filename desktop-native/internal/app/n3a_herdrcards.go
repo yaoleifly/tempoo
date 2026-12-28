@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/ui"
 
@@ -90,6 +91,35 @@ func n3aHerdrChats(m *api.Message) []n3aHerdrChat {
 	return out
 }
 
+// n3aChatsMemo is what n3aHerdrChats read last. Every frame asks it of
+// every reply on screen, and a long one holds megabytes of output (#814):
+// they are read again when a step's output changes.
+type n3aChatsMemo struct {
+	sig   uint64
+	chats []n3aHerdrChat
+}
+
+var n3aChatsKept = struct {
+	sync.Mutex
+	m map[string]n3aChatsMemo
+}{m: map[string]n3aChatsMemo{}}
+
+func n3aChatsOf(m *api.Message) []n3aHerdrChat {
+	sig := srcPartsSig(m)
+	n3aChatsKept.Lock()
+	defer n3aChatsKept.Unlock()
+	k, ok := n3aChatsKept.m[m.ID]
+	if !ok || k.sig != sig || m.ID == "" {
+		chats := n3aHerdrChats(m)
+		k = n3aChatsMemo{sig: sig, chats: chats[:len(chats):len(chats)]}
+		if len(n3aChatsKept.m) > 2000 {
+			clear(n3aChatsKept.m)
+		}
+		n3aChatsKept.m[m.ID] = k
+	}
+	return k.chats
+}
+
 // n3aNoticeChat is the herdr chat a personal-agent report is about: the
 // follow-up on a chat Alma follows posts its report into the main
 // conversation as text, with no tool call of its own there, so no card line
@@ -106,8 +136,7 @@ func n3aNoticeChat(m *api.Message) (n3aHerdrChat, bool) {
 
 // n3aMessageChats: the chats the turn's tool calls printed, then the one a
 // report is about, each once.
-func n3aMessageChats(m *api.Message) []n3aHerdrChat {
-	chats := n3aHerdrChats(m)
+func n3aMessageChats(m *api.Message, chats []n3aHerdrChat) []n3aHerdrChat {
 	if nc, ok := n3aNoticeChat(m); ok {
 		for _, ch := range chats {
 			if ch.paneID == nc.paneID && ch.computer == "" {
@@ -131,7 +160,7 @@ func (a *App) n3aHerdrCards(c *ui.Context, p *theme.Palette, m *api.Message) {
 	if m.Role() != "assistant" {
 		return
 	}
-	chats := n3aMessageChats(m)
+	chats := n3aMessageChats(m, n3aChatsOf(m))
 	if len(chats) == 0 {
 		return
 	}

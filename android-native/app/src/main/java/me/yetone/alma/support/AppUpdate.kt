@@ -19,6 +19,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -27,12 +28,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import me.yetone.alma.BuildConfig
 import me.yetone.alma.R
+import me.yetone.alma.networking.OwnTraffic
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -372,12 +375,33 @@ object AppUpdate {
     private fun prefetch() {
         val r = available ?: return
         if (!autoDownload || ready || failed || !r.isApk) return
-        val cm = Platform.context.getSystemService(ConnectivityManager::class.java) ?: return
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return
-        val local = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-        if (!local || caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) || cm.isActiveNetworkMetered) return
-        startDownload(r, installAfter = false)
+        if (freeNetwork() == true) startDownload(r, installAfter = false)
     }
+
+    /** Whether the network costs nothing to download over; null while there is none. */
+    private fun freeNetwork(): Boolean? {
+        val cm = Platform.context.getSystemService(ConnectivityManager::class.java) ?: return null
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return null
+        val local = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        return local && !caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && !cm.isActiveNetworkMetered
+    }
+
+    @Volatile private var networkSeen = 0L
+    @Volatile private var networkCosts = false
+
+    /** A download nobody asked for stays off mobile data, also when the Wi-Fi goes away halfway. Every lane asks this for every piece it gets. */
+    private fun mayGoOn(): Boolean {
+        if (installAfterDownload) return true
+        val now = SystemClock.elapsedRealtime()
+        if (now - networkSeen > 1_000) { networkSeen = now; networkCosts = freeNetwork() == false }
+        return !networkCosts
+    }
+
+    /** A download nobody waits for leaves the line to what the app itself is asking for. */
+    private fun standsAside() = unasked() && OwnTraffic.busy()
+
+    /** A download nobody tapped for, and so nobody waits for. */
+    private fun unasked() = !installAfterDownload
 
     /** What a tap on the update does: restart into a downloaded one, else fetch it and then restart. */
     fun update(release: Release) {
@@ -387,64 +411,64 @@ object AppUpdate {
         startDownload(release, installAfter = true)
     }
 
-    private var installAfterDownload = false
+    @Volatile private var installAfterDownload = false
 
     private fun startDownload(r: Release, installAfter: Boolean) {
         if (installAfter) installAfterDownload = true
         if (download?.isActive == true) return
         progress = 0f
+        val before = download
         download = scope.launch {
             try {
-                withContext(Dispatchers.IO) { fetch(r) }
+                // One called off is still leaving the folder this one writes in.
+                before?.join()
+                progress = 0f
+                withContext(Dispatchers.IO) { fetch(r) { isActive && mayGoOn() } }
                 ready = true
                 if (installAfterDownload) install(r)
             } catch (e: CancellationException) {
+                Log.app.info("update download called off")
                 throw e
             } catch (e: Throwable) {
                 Log.app.info("update download failed · ${e.message}")
-                failed = true
+                // Nobody asked for this one, and the network was gone: a tap may still try.
+                failed = installAfterDownload || e !is RangeSource.Unreachable
             } finally {
-                progress = null
-                installAfterDownload = false
+                // Called off for another one: these are that one's now.
+                if (download === coroutineContext[Job]) {
+                    progress = null
+                    installAfterDownload = false
+                }
             }
         }
     }
 
-    private fun fetch(r: Release) {
-        fetchApk(r)
+    private fun fetch(r: Release, alive: () -> Boolean) {
+        fetchApk(r, alive)
         // The profile is an extra: without it the update installs as before.
-        runCatching { fetchProfile(r) }.onFailure { Log.app.info("update ${r.version} · no compile profile · ${it.message}") }
+        runCatching { fetchProfile(r, alive) }.onFailure { Log.app.info("update ${r.version} · no compile profile · ${it.message}") }
     }
 
-    private fun fetchProfile(r: Release) {
+    private fun fetchProfile(r: Release, alive: () -> Boolean) {
         if (Build.VERSION.SDK_INT < ReleaseTags.PROFILE_MIN_SDK) return
         val dest = profileFile(r)
         if (dest.exists()) return
         val url = ReleaseTags.profileUrl(r.url) ?: return
         val part = File(dir, dest.name + ".part")
-        val req = Request.Builder().url(url).header("User-Agent", "Alma-Android/$current").build()
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
-            val body = resp.body ?: throw IOException("empty")
-            if (body.contentLength() > ReleaseTags.PROFILE_MAX) throw IOException("too big")
-            val out = java.io.ByteArrayOutputStream()
-            body.byteStream().use { i ->
-                val buf = ByteArray(64 * 1024)
-                while (true) {
-                    val n = i.read(buf); if (n < 0) break
-                    out.write(buf, 0, n)
-                    if (out.size() > ReleaseTags.PROFILE_MAX) throw IOException("too big")
-                }
-            }
-            val bytes = out.toByteArray()
-            if (!ReleaseTags.looksLikeProfile(bytes.copyOf(minOf(4, bytes.size)), bytes.size.toLong())) throw IOException("not a profile")
-            part.writeBytes(bytes)
-        }
+        val source = RangeSource(url, null, "Alma-Android/$current", lanes = 1, alive = alive, quiet = ::unasked, aside = ::standsAside)
+        val bytes = try {
+            if (source.size > ReleaseTags.PROFILE_MAX) throw IOException("too big")
+            val out = java.io.ByteArrayOutputStream(source.size.toInt())
+            source.read(0, source.size) { b, from, n -> out.write(b, from, n) }
+            out.toByteArray()
+        } finally { source.close() }
+        if (!ReleaseTags.looksLikeProfile(bytes.copyOf(minOf(4, bytes.size)), bytes.size.toLong())) throw IOException("not a profile")
+        part.writeBytes(bytes)
         if (!part.renameTo(dest)) throw IOException("rename failed")
         Log.app.info("update ${r.version} · compile profile ${dest.length()} bytes")
     }
 
-    private fun fetchApk(r: Release) {
+    private fun fetchApk(r: Release, alive: () -> Boolean) {
         val dest = apkFile(r)
         if (dest.exists()) return
         dir.deleteRecursively(); dir.mkdirs()
@@ -452,14 +476,22 @@ object AppUpdate {
         val total = r.size.takeIf { it > 0 }
         val installed = File(Platform.context.applicationInfo.sourceDir)
         val built = runCatching {
-            val source = RangeSource(r.url, total)
-            val plan = DeltaApk.build(installed, source, part) { n, of -> progress = if (of > 0) (n.toFloat() / of).coerceAtMost(1f) else 1f }
-            Log.app.info("update ${r.version} · downloaded ${plan.downloadBytes} of ${plan.size} bytes in ${plan.requests} requests")
+            val began = System.nanoTime()
+            val source = RangeSource(r.url, total, "Alma-Android/$current", alive = alive, quiet = ::unasked, aside = ::standsAside)
+            val plan = try {
+                DeltaApk.build(installed, source, part, alive) { n, of -> step(n, of) }
+            } finally { source.close() }
+            Log.app.info("update ${r.version} · downloaded ${plan.downloadBytes} of ${plan.size} bytes in ${(System.nanoTime() - began) / 1_000_000} ms")
             verify(part, r)
-        }.onFailure { Log.app.info("update delta failed, full download · ${it.message}") }.isSuccess
+        }.onFailure {
+            if (!alive()) throw CancellationException("update called off")
+            // Without a network the whole file has no better luck, and starts over.
+            if (it is CancellationException || it is RangeSource.Unreachable) throw it
+            Log.app.info("update delta failed, full download · ${it.message}")
+        }.isSuccess
         if (!built) {
             progress = 0f
-            full(r, part)
+            full(r, part, alive)
             verify(part, r)
         }
         if (!part.renameTo(dest)) throw IOException("rename failed")
@@ -477,9 +509,16 @@ object AppUpdate {
         if (!got.equals(want, ignoreCase = true)) throw IOException("digest mismatch")
     }
 
-    private fun full(r: Release, out: File) {
+    /** The row says whole percents: a state written for every piece that arrives drew it a thousand times over. */
+    private fun step(got: Long, of: Long) {
+        val now = if (of > 0) (got.toFloat() / of).coerceAtMost(1f) else 1f
+        if ((now * 100).toInt() > ((progress ?: -1f) * 100).toInt()) progress = now
+    }
+
+    private fun full(r: Release, out: File, alive: () -> Boolean) {
         val req = Request.Builder().url(r.url).header("User-Agent", "Alma-Android/$current").build()
-        client.newCall(req).execute().use { resp ->
+        val line = if (unasked()) client.newBuilder().socketFactory(Narrow(RangeSource.LANES * RangeSource.QUIET_WINDOW)).build() else client
+        line.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
             val body = resp.body ?: throw IOException("empty")
             val total = body.contentLength().takeIf { it > 0 } ?: r.size
@@ -488,63 +527,13 @@ object AppUpdate {
                 body.byteStream().use { i ->
                     val buf = ByteArray(256 * 1024)
                     while (true) {
+                        if (!alive()) throw CancellationException("update called off")
                         val n = i.read(buf); if (n < 0) break
                         o.write(buf, 0, n); got += n
-                        if (total > 0) progress = (got.toFloat() / total).coerceAtMost(1f)
+                        if (total > 0) step(got, total)
+                        while (standsAside() && alive()) Thread.sleep(50)
                     }
                 }
-            }
-        }
-    }
-
-    /** The release asset by byte range, through the address GitHub redirects to (re-asked if that expires). */
-    private class RangeSource(private val url: String, knownSize: Long?) : DeltaApk.Source {
-        private val noRedirects = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
-        private var lastTotal = -1L
-        private var target: String = resolve()
-        override val size: Long = knownSize ?: probeSize()
-
-        private fun resolve(): String {
-            var u = url
-            repeat(5) {
-                val req = Request.Builder().url(u).head().header("User-Agent", "Alma-Android/$current").build()
-                noRedirects.newCall(req).execute().use { r ->
-                    val loc = r.header("Location")
-                    if (r.isRedirect && loc != null) u = r.request.url.resolve(loc)?.toString() ?: return u else return u
-                }
-            }
-            return u
-        }
-
-        private fun probeSize(): Long {
-            read(0, 1) { _, _, _ -> }
-            return lastTotal.takeIf { it > 0 } ?: throw IOException("no size")
-        }
-
-        override fun read(offset: Long, length: Long, sink: (ByteArray, Int, Int) -> Unit) {
-            var attempt = 0
-            while (true) {
-                val req = Request.Builder().url(target)
-                    .header("Range", "bytes=$offset-${offset + length - 1}")
-                    .header("User-Agent", "Alma-Android/$current").build()
-                val ok = noRedirects.newCall(req).execute().use { r ->
-                    if (r.code != 206) return@use false
-                    r.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()?.let { lastTotal = it }
-                    var left = length
-                    r.body!!.byteStream().use { i ->
-                        val buf = ByteArray(256 * 1024)
-                        while (left > 0) {
-                            val n = i.read(buf, 0, minOf(left, buf.size.toLong()).toInt())
-                            if (n < 0) throw IOException("range ended early")
-                            sink(buf, 0, n); left -= n
-                        }
-                    }
-                    true
-                }
-                if (ok) return
-                if (++attempt > 1) throw IOException("no range support")
-                target = resolve()
             }
         }
     }

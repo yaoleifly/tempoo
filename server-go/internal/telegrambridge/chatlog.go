@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/memplatform"
 )
 
 // The private chat logs, ~/.config/alma/chats/<chatId>_<date>.log:
@@ -83,7 +84,7 @@ func chatLogLine(dir string, body *jsonx.Object) (file, line string, ok bool) {
 	who := "[Alma]"
 	if !isBot {
 		from, hasFrom := body.Get("from")
-		who = "[" + jsTmpl(from, hasFrom) + userTag + "]"
+		who = "[" + memplatform.SenderName(jsTmpl(from, hasFrom)) + userTag + "]"
 	}
 	return file, "[" + clock + "]" + msgTag + " " + who + ": " + strings.ReplaceAll(text, "\n", " ") + "\n", true
 }

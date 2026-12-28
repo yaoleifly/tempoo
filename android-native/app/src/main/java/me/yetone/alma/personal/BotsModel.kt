@@ -11,15 +11,27 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.launch
+import me.yetone.alma.chat.ThreadCache
 import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.L10n
+import me.yetone.alma.support.Log
+import me.yetone.alma.threads.BotsSidebar
 
 class BotsModel(private val scope: CoroutineScope) {
     var bots by mutableStateOf<List<BotProfile>>(emptyList()); private set
+    /** Whether the bots stand in an order a person gave them; null where the
+     *  computer can't be given one. */
+    var arranged by mutableStateOf<Boolean?>(null); private set
+    /** The order on its way to the computer: a read begun before it is taken
+     *  there must not put the bots back. */
+    private var ordering: List<String>? = null
     var templates by mutableStateOf<List<BotTemplate>>(emptyList()); private set
     var proposals by mutableStateOf<List<BotProposal>>(emptyList()); private set
     var rooms by mutableStateOf<List<BotRoom>>(emptyList()); private set
@@ -35,8 +47,28 @@ class BotsModel(private val scope: CoroutineScope) {
     var supported by mutableStateOf(true); private set
     var loaded by mutableStateOf(false); private set
     var lastError by mutableStateOf<String?>(null); private set
+    /** Why the bots or the rooms themselves could not be read, for their page
+     *  to say: with nothing said, a read that fails looks like having none. */
+    var listError by mutableStateOf<String?>(null); private set
+    /** Tests have no Android log. */
+    internal var note: (String) -> Unit = { Log.app.error(it) }
 
     private var reloadJob: Job? = null
+    /** Asked for again while a read was under way: one more follows it. */
+    private var reloadAgain = false
+    /** [reloadJob] only waits to try a failed read again. */
+    private var reloadWaiting = false
+    private var reloadApi: AlmaApi? = null
+    /** Grows as the phone turns to another computer: a read begun before it
+     *  belongs to the last one. */
+    private var generation = 0
+
+    /** Where the bots and rooms are kept between launches. */
+    var cache: ThreadCache? = null
+    private var saved: JsonValue? = null
+    /** The waits before a failed read is tried again; then the next event,
+     *  or coming back to the app, asks. */
+    internal var retryDelaysMs = listOf(1_000L, 3_000L, 10_000L, 30_000L)
     private val details = HashMap<String, BotDetailModel>()
 
     /** The bot's routines and memory, kept while the app runs so its pages
@@ -106,47 +138,199 @@ class BotsModel(private val scope: CoroutineScope) {
         )
     }
 
-    fun scheduleRefresh(api: AlmaApi?) {
+    /**
+     * Reads the bots and rooms again. Asked for while a read is under way,
+     * one more follows it: a room at work sends an event every few hundred
+     * milliseconds, and starting over at each left a slow link without the
+     * lists for as long as the room talked. [restart] is for a link that is
+     * new, where the read under way may never be answered.
+     */
+    fun scheduleRefresh(api: AlmaApi?, restart: Boolean = false) {
+        api ?: return
+        if (reloadJob?.isActive == true && !restart && !reloadWaiting && reloadApi === api) {
+            reloadAgain = true
+            return
+        }
         reloadJob?.cancel()
-        reloadJob = scope.launch { refresh(api) }
+        reloadApi = api
+        reloadAgain = false
+        reloadWaiting = false
+        reloadJob = scope.launch {
+            var failures = 0
+            while (true) {
+                reloadAgain = false
+                if (refresh(api)) {
+                    failures = 0
+                    if (reloadAgain) continue
+                } else if (failures < retryDelaysMs.size) {
+                    reloadWaiting = true
+                    delay(retryDelaysMs[failures++])
+                    reloadWaiting = false
+                    continue
+                }
+                return@launch
+            }
+        }
     }
 
-    suspend fun refresh(api: AlmaApi?) {
-        api ?: return
+    /**
+     * Whether everything was read. The bots, the rooms and the chat apps'
+     * groups are three requests, and one that fails leaves the other two
+     * standing: together, a failed list of groups kept every bot and room
+     * off the chat list, and their chats fell into the projects under it
+     * (Discord: Elon#24).
+     */
+    suspend fun refresh(api: AlmaApi?): Boolean {
+        api ?: return false
         val started = System.nanoTime()
-        try {
-            val overview = api.botsOverview()
-            if (overview == null) {
-                supported = false
+        val generation = generation
+        var failure: Throwable? = null
+        var listFailure: Throwable? = null
+        var missing = false
+        supervisorScope {
+            val roomsReq = async { api.rooms() }
+            val groupsReq = async { api.groupTargets() }
+            suspend fun <T> read(block: suspend () -> T): T? = try {
+                block()
+            } catch (e: Throwable) {
+                // Our own end, not a request's.
+                ensureActive()
+                failure = failure ?: e
+                null
+            }
+            var asked = false
+            val overview = read { api.botsOverview().also { asked = true } }
+            if (overview != null) {
+                if (generation != this@BotsModel.generation) return@supervisorScope
+                // Their page shows the bots at once; only the chat list waits
+                // for the rooms too (`loaded`), or a room's chat would be
+                // anybody's for that long.
+                supported = true
+                bots = ordering?.let { BotsSidebar.inOrder(overview.bots, it) } ?: overview.bots
+                if (ordering == null) arranged = overview.arranged
+                templates = overview.templates
+                proposals = overview.proposals
+                val fetchedRooms = read { roomsReq.await() }
+                listFailure = failure
+                if (generation != this@BotsModel.generation) return@supervisorScope
+                if (fetchedRooms != null) {
+                    rooms = fetchedRooms.rooms
+                    // The rooms as read are newer than an event they began after.
+                    val older = thinkingAt.filterValues { it < started }.keys.toSet()
+                    if (older.isNotEmpty()) {
+                        older.forEach { thinkingAt.remove(it) }
+                        thinkingByRoom = thinkingByRoom - older
+                    }
+                    keep(overview.raw, fetchedRooms.raw, overview.arranged)
+                }
                 loaded = true
-                return
+            } else if (asked) {
+                // A computer whose Alma predates bots, unless it had some
+                // before: then the part that answers for them isn't running,
+                // and what the phone has is all there is of whose chats are whose.
+                missing = true
+                if (generation == this@BotsModel.generation && bots.isEmpty()) {
+                    supported = false
+                    loaded = true
+                    if (saved != null) cache?.saveBots(null)
+                    saved = null
+                }
+                failure = null
+                roomsReq.cancel()
+                groupsReq.cancel()
+                return@supervisorScope
+            } else {
+                listFailure = failure
+                // The rooms stand on their own too.
+                val fetchedRooms = read { roomsReq.await() }
+                if (fetchedRooms != null && generation == this@BotsModel.generation) rooms = fetchedRooms.rooms
             }
-            supported = true
-            val (fetchedRooms, fetchedGroups) = coroutineScope {
-                val r = async { api.rooms() }
-                val g = async { api.groupTargets() }
-                r.await() to g.await()
-            }
-            bots = overview.bots
-            templates = overview.templates
-            proposals = overview.proposals
-            rooms = fetchedRooms
-            // The rooms as read are newer than an event they began after.
-            val older = thinkingAt.filterValues { it < started }.keys
-            if (older.isNotEmpty()) {
-                older.forEach { thinkingAt.remove(it) }
-                thinkingByRoom = thinkingByRoom - older
-            }
+            val fetchedGroups = read { groupsReq.await() } ?: return@supervisorScope
+            if (generation != this@BotsModel.generation) return@supervisorScope
             groupTargets = fetchedGroups.targets
             groupMemberships = fetchedGroups.memberships
             channelBindings = fetchedGroups.bindings
-            lastError = null
-            loaded = true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            lastError = e.message ?: "Failed to load bots"
         }
+        if (generation != this.generation) return false
+        lastError = failure?.let { it.message ?: "Failed to load bots" }
+        say(
+            if (missing) L10n.tr("Alma on this computer doesn't answer for bots right now. Restart Alma there; if that doesn't help, install its latest version again.")
+            else listFailure?.let { it.message ?: L10n.tr("Failed to load bots") },
+        )
+        return failure == null
+    }
+
+    /** Each reason once in the connection log: a read that fails is tried
+     *  again and again. */
+    private fun say(reason: String?) {
+        if (listError == reason) return
+        listError = reason
+        if (reason != null) note("bots and rooms not read: $reason")
+    }
+
+    /**
+     * Stands the bots as given, here at once and then on the computer, for
+     * its other clients too; nothing given goes back to the computer's own
+     * order. [failed] says why the computer wouldn't, with the bots back as
+     * they were.
+     */
+    fun order(ids: List<String>, api: AlmaApi?, failed: (String) -> Unit) {
+        api ?: return
+        val before = bots to arranged
+        val generation = generation
+        if (ids.isNotEmpty()) bots = BotsSidebar.inOrder(bots, ids)
+        arranged = ids.isNotEmpty()
+        ordering = ids
+        scope.launch {
+            val error = try {
+                api.orderBots(ids)
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                e
+            }
+            // Another computer, or a newer order, has the say.
+            if (generation != this@BotsModel.generation || ordering !== ids) return@launch
+            ordering = null
+            if (error != null) {
+                bots = before.first
+                arranged = before.second
+                failed(ErrorText.of(error, "Couldn't save the order."))
+            }
+            scheduleRefresh(api)
+        }
+    }
+
+    // The phone's copy
+
+    /**
+     * The bots and rooms as they were last time, until the computer
+     * answers: the chat list has a copy of its own, and without this one the
+     * bots' and rooms' chats were in it as anybody's, under their project,
+     * for as long as the computer took, or was away.
+     */
+    fun restore(copy: JsonValue?) {
+        val list = copy?.get("bots")?.array
+        if (loaded || list == null) return
+        saved = copy
+        bots = list.mapNotNull { BotProfile.from(it) }
+        arranged = copy["arranged"]?.bool
+        rooms = copy["rooms"]?.array.orEmpty().mapNotNull { BotRoom.from(it) }
+        supported = true
+        loaded = true
+    }
+
+    private fun keep(bots: JsonValue, rooms: JsonValue, arranged: Boolean?) {
+        val copy = JsonValue.of(*listOfNotNull(
+            "bots" to bots,
+            // Who was thinking then says nothing about later.
+            "rooms" to JsonValue.Arr(rooms.array.orEmpty().map { r -> r.obj?.let { JsonValue.Obj(it - "runtime") } ?: r }),
+            arranged?.let { "arranged" to it },
+        ).toTypedArray())
+        if (copy == saved) return
+        saved = copy
+        cache?.saveBots(copy)
     }
 
     /** Tests: rooms as a refresh would have read them. */
@@ -156,9 +340,18 @@ class BotsModel(private val scope: CoroutineScope) {
     }
 
     fun clear() {
+        generation++
         reloadJob?.cancel()
         reloadJob = null
+        reloadApi = null
+        reloadAgain = false
+        reloadWaiting = false
+        cache = null
+        saved = null
+        supported = true
         bots = emptyList()
+        arranged = null
+        ordering = null
         templates = emptyList()
         proposals = emptyList()
         rooms = emptyList()
@@ -171,6 +364,7 @@ class BotsModel(private val scope: CoroutineScope) {
         details.clear()
         loaded = false
         lastError = null
+        listError = null
     }
 }
 

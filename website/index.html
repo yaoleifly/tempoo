@@ -505,6 +505,90 @@
                 font-size: 13px;
             }
 
+            /* ---- Sponsors: a row each, at the sizes of magpie's home page ---- */
+            .sponsors {
+                margin-top: 8px;
+                text-align: center;
+            }
+            .sponsors-by {
+                margin-bottom: 14px;
+                color: var(--muted);
+                font-size: 12px;
+            }
+            .seats {
+                display: grid;
+                gap: 12px;
+            }
+            .seat {
+                display: flex;
+                align-items: center;
+                gap: 20px;
+                min-height: 62px;
+                padding: 12px 20px 12px 22px;
+                border: 1px solid var(--line);
+                border-radius: 14px;
+                background: var(--card);
+                color: var(--fg-2);
+                font-size: 14px;
+                line-height: 1.5;
+                text-align: left;
+                text-decoration: none;
+                transition: border-color 0.15s ease;
+            }
+            .seat img,
+            .seat b {
+                flex: none;
+                width: 124px;
+                height: auto;
+            }
+            .seat b {
+                color: var(--muted);
+                font-weight: 500;
+                text-align: center;
+            }
+            .seat span {
+                flex: 1;
+                padding-left: 20px;
+                border-left: 1px solid var(--line);
+            }
+            .seat .ic {
+                flex: none;
+                color: var(--muted);
+                transition: color 0.15s ease;
+            }
+            .sponsors-more {
+                display: inline-block;
+                margin-top: 10px;
+                color: var(--muted);
+                font-size: 12.5px;
+                text-decoration: none;
+                transition: color 0.15s ease;
+            }
+            @media (max-width: 560px) {
+                .seat {
+                    flex-direction: column;
+                    gap: 10px;
+                    padding: 16px 20px;
+                    text-align: center;
+                }
+                .seat span {
+                    padding-left: 0;
+                    border-left: 0;
+                }
+                .seat .ic {
+                    display: none;
+                }
+            }
+            @media (hover: hover) and (pointer: fine) {
+                .seat:hover {
+                    border-color: var(--faint);
+                }
+                .seat:hover .ic,
+                .sponsors-more:hover {
+                    color: var(--fg);
+                }
+            }
+
             /* ---- A window: one hairline edge, as the app draws it; no card around it ---- */
             .frame img {
                 width: 100%;
@@ -515,7 +599,7 @@
             }
             .hero-shot {
                 max-width: 1120px;
-                margin: 56px auto 0;
+                margin: 40px auto 0;
                 padding: 0 24px;
             }
 
@@ -531,6 +615,11 @@
                 align-items: end;
                 margin-bottom: 40px;
             }
+            /* No lead column (features, FAQ): don't squeeze the title into half the width,
+               which wrapped the Chinese features title leaving a single character orphaned. */
+            .head-single {
+                grid-template-columns: 1fr;
+            }
             .label {
                 margin-bottom: 14px;
                 color: var(--muted);
@@ -543,6 +632,7 @@
                 font-size: clamp(32px, 4.4vw, 46px);
                 line-height: 1.1;
                 letter-spacing: -0.01em;
+                text-wrap: balance;
             }
             .lead {
                 color: var(--fg-2);
@@ -1174,13 +1264,45 @@
                         <a href="https://testflight.apple.com/join/rSzrhtBH" class="btn btn-outline" id="hero-mobile" target="_blank" rel="noopener"
                             ><span data-i18n="hero.beta">iPhone beta</span><svg class="ic" aria-hidden="true"><use href="#i-arrow-up-right" /></svg
                         ></a>
-                        <a href="https://github.com/yetone/alma-releases/releases/download/android-v10.20/Alma-10.20.apk" class="btn btn-outline" id="hero-android"
+                        <a href="https://github.com/yetone/alma-releases/releases/download/android-v11.06/Alma-11.06.apk" class="btn btn-outline" id="hero-android"
                             ><svg class="ic" aria-hidden="true"><use href="#i-download" /></svg><span data-i18n="hero.android">Android APK</span></a
                         >
                     </span>
                 </div>
                 <p class="hero-note" data-i18n="hero.note">herdr GUI for macOS, Windows, Linux, iPhone and Android · OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter and any compatible API</p>
             </section>
+
+            <!--
+                Sponsors: five seats, a row each, in the order they went live. A new sponsor goes
+                above the open seat:
+                    <a class="seat" href="https://…" target="_blank" rel="noopener sponsored">
+                        <img class="light-img" src="/assets/sponsors/acme.svg" alt="Acme" />
+                        <img class="dark-img" src="/assets/sponsors/acme-dark.svg" alt="Acme" />
+                        <span>One line about it</span>
+                        <svg class="ic"><use href="#i-arrow-right" /></svg>
+                    </a>
+                and give the span its i18n key, with the Chinese line in the ZH dictionary below.
+                Count the open seat's number down in both languages; with five sponsors, take
+                the open seat out.
+                The README has its own six seats.
+            -->
+            <aside class="wrap sponsors" aria-label="Sponsors">
+                <p class="sponsors-by" data-i18n="sponsor.by">Sponsors</p>
+                <div class="seats">
+                    <a class="seat" href="https://modelflare.dev/sign-up?utm_source=website&amp;utm_campaign=alma" target="_blank" rel="noopener sponsored">
+                        <img class="light-img" src="/assets/sponsors/modelflare.svg" width="616" height="144" alt="Modelflare" />
+                        <img class="dark-img" src="/assets/sponsors/modelflare-dark.svg" width="616" height="144" alt="Modelflare" />
+                        <span data-i18n="sponsor.modelflare">Low-cost, reliable access to GPT and Claude. Use code ALMA for 10% off.</span>
+                        <svg class="ic"><use href="#i-arrow-right" /></svg>
+                    </a>
+                    <a class="seat" href="mailto:yetoneful@gmail.com?subject=Sponsoring%20Alma">
+                        <b data-i18n="sponsor.logo">Your logo</b>
+                        <span data-i18n="sponsor.open">4 seats open</span>
+                        <svg class="ic"><use href="#i-arrow-right" /></svg>
+                    </a>
+                </div>
+                <a class="sponsors-more" href="mailto:yetoneful@gmail.com?subject=Sponsoring%20Alma" data-i18n="sponsor.become">Become a sponsor</a>
+            </aside>
 
             <div class="hero-shot reveal">
                 <div class="frame">
@@ -1270,7 +1392,7 @@
                             <a href="https://testflight.apple.com/join/rSzrhtBH" class="btn btn-primary btn-sm" target="_blank" rel="noopener"
                                 ><span data-i18n="ios.cta">Join on TestFlight</span><svg class="ic" aria-hidden="true"><use href="#i-arrow-up-right" /></svg
                             ></a>
-                            <a href="https://github.com/yetone/alma-releases/releases/download/android-v10.20/Alma-10.20.apk" class="btn btn-outline btn-sm"
+                            <a href="https://github.com/yetone/alma-releases/releases/download/android-v11.06/Alma-11.06.apk" class="btn btn-outline btn-sm"
                                 ><svg class="ic" aria-hidden="true"><use href="#i-download" /></svg><span data-i18n="dl.apk">Download APK</span></a
                             >
                         </div>
@@ -1356,7 +1478,7 @@
 
             <!-- Features -->
             <section id="features" class="wrap section">
-                <div class="head reveal">
+                <div class="head head-single reveal">
                     <div>
                         <p class="label" data-i18n="features.eyebrow">The harness</p>
                         <h2 class="h2" data-i18n="features.title">Powerful on its own, <em>herdr or not.</em></h2>
@@ -1401,7 +1523,7 @@
 
             <!-- FAQ -->
             <section id="faq" class="wrap section">
-                <div class="head reveal">
+                <div class="head head-single reveal">
                     <div>
                         <p class="label" data-i18n="faq.eyebrow">herdr + Alma, answered</p>
                         <h2 class="h2" data-i18n="faq.title">Questions about the herdr GUI.</h2>
@@ -1526,7 +1648,7 @@
                         </div>
                         <div class="dl-links">
                             <span class="hint" data-i18n="dl.pairs">Pairs with Alma on your computer</span>
-                            <a class="download-btn" href="https://github.com/yetone/alma-releases/releases/download/android-v10.20/Alma-10.20.apk">
+                            <a class="download-btn" href="https://github.com/yetone/alma-releases/releases/download/android-v11.06/Alma-11.06.apk">
                                 <span data-i18n="dl.apk">Download APK</span><span class="meta">.apk</span>
                             </a>
                         </div>
@@ -1574,6 +1696,11 @@
                 'hero.beta': 'iPhone 公测版',
                 'hero.android': 'Android 版',
                 'hero.note': 'herdr 客户端支持 macOS、Windows、Linux、iPhone 和 Android · 支持 OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter 及任何兼容 API',
+                'sponsor.by': '赞助商',
+                'sponsor.become': '成为赞助商',
+                'sponsor.logo': '你的 Logo',
+                'sponsor.open': '还有 4 个席位',
+                'sponsor.modelflare': '稳定、低成本使用 GPT、Claude，优惠码 ALMA 享 9 折。',
                 'agents.eyebrow': 'herdr 图形客户端',
                 'agents.title': '你的编程 Agent，<em>读起来就像对话。</em>',
                 'agents.lead':
@@ -1629,7 +1756,7 @@
                 'features.6.t': '本地优先',
                 'features.6.d': '对话保存在你自己电脑上的数据库里，API Key 直连各家服务商。',
                 'faq.eyebrow': 'herdr + Alma 常见问题',
-                'faq.title': '关于 herdr 图形客户端',
+                'faq.title': '关于 herdr 图形客户端。',
                 'faq.q1': "最好的 herdr 图形客户端是哪个？",
                 'faq.a1': "Alma。它连接你电脑上的 herdr 服务，把每个面板变成能读、能回复的界面：Claude Code、Codex 和 pi 的会话显示为干净的对话，等你回应的 Agent 排在最前，真实终端一键切换。支持 macOS、Windows 和 Linux，iPhone 和 Android 与电脑配对后也能用。",
                 'faq.q2': "Alma 的 herdr 客户端支持哪些平台？",

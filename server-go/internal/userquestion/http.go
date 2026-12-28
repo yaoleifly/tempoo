@@ -87,12 +87,14 @@ func (d *Dispatcher) ServeWS(w http.ResponseWriter, r *http.Request) {
 }
 
 // Stream subscribes conn until it closes. A client that falls 256 events
-// behind is closed.
+// behind is closed. What is already pending goes out first, as on
+// /ws/handoff/tool-approvals: a client that missed a show while its link
+// was down sees the card again on reconnect, without a separate GET.
 func (d *Dispatcher) Stream(ctx context.Context, conn *websocket.Conn) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	q := make(chan []byte, 256)
-	unsub := d.Subscribe(func(b []byte) {
+	snapshot, unsub := d.SubscribeWithSnapshot(func(b []byte) {
 		select {
 		case q <- b:
 		default:
@@ -108,6 +110,12 @@ func (d *Dispatcher) Stream(ctx context.Context, conn *websocket.Conn) {
 			}
 		}
 	}()
+	for _, b := range snapshot {
+		if err := conn.Write(ctx, websocket.MessageText, b); err != nil {
+			_ = conn.CloseNow()
+			return
+		}
+	}
 	for {
 		select {
 		case <-ctx.Done():

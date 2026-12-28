@@ -599,15 +599,24 @@ func (s *Service) createPR(w http.ResponseWriter, r *http.Request, raw []byte, o
 		return errDefer
 	}
 
-	// hasUnpushedCommits: a failing rev-list means the branch is not on
-	// origin yet.
-	p, err := spawnIn(g.dir, os.Environ(), 0, git, "rev-list", "--count", "origin/"+branch+".."+branch)
+	if strings.HasPrefix(branch, "-") || strings.Contains(branch, ":") {
+		httpx.Error(w, r, 400, "Invalid branch name")
+		return nil
+	}
+	// A failing rev-list also covers a branch that has not been pushed yet.
+	remote, err := prRemote(ctx, db, g.dir, branch)
+	if err != nil {
+		httpx.Error(w, r, 500, withoutCredentials(err.Error()))
+		return nil
+	}
+	p, err := spawnIn(g.dir, os.Environ(), 0, git, "rev-list", "--count", remote+"/"+branch+".."+branch)
 	if err != nil {
 		return errDefer
 	}
 	if p.code != 0 || parseIntPositive(string(p.stdout)) {
 		env := append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-		p, err := spawnIn(g.dir, env, 0, git, "push", "origin", branch)
+		ref := "refs/heads/" + branch
+		p, err := spawnIn(g.dir, env, 0, git, "push", remote, ref+":"+ref)
 		if err != nil {
 			return errDefer // nothing ran
 		}
@@ -618,7 +627,7 @@ func (s *Service) createPR(w http.ResponseWriter, r *http.Request, raw []byte, o
 			if msg == "" {
 				msg = "git push failed with code " + p.codeStr()
 			}
-			httpx.Error(w, r, 500, msg)
+			httpx.Error(w, r, 500, withoutCredentials(msg))
 			return nil
 		}
 	}
@@ -640,7 +649,7 @@ func (s *Service) createPR(w http.ResponseWriter, r *http.Request, raw []byte, o
 		return nil
 	}
 	if msg != "" {
-		httpx.Error(w, r, 500, msg)
+		httpx.Error(w, r, 500, withoutCredentials(msg))
 		return nil
 	}
 	m := prURLNumber.FindStringSubmatch(jsonx.TrimJS(out))
@@ -655,7 +664,7 @@ func (s *Service) createPR(w http.ResponseWriter, r *http.Request, raw []byte, o
 		return nil
 	}
 	if msg != "" {
-		httpx.Error(w, r, 500, msg)
+		httpx.Error(w, r, 500, withoutCredentials(msg))
 		return nil
 	}
 	info, st := parsePRJSON(out)

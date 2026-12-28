@@ -24,14 +24,19 @@ type awakeHerdr struct {
 	pane   map[string]any
 	online bool
 	down   bool
+	closed bool // the agent's pane, closed in herdr
 }
 
 func (h *awakeHerdr) msgs() [][]byte {
 	on, _ := json.Marshal(map[string]any{"type": "herdr", "online": h.online})
+	panes := []any{h.pane}
+	if h.closed {
+		panes = []any{}
+	}
 	snap, _ := json.Marshal(map[string]any{"type": "snapshot", "snapshot": map[string]any{
 		"workspaces": []any{map[string]any{"workspace_id": "w1", "label": "app", "number": 1}},
 		"tabs":       []any{map[string]any{"tab_id": "t1", "workspace_id": "w1", "number": 1, "label": "fix"}},
-		"panes":      []any{h.pane},
+		"panes":      panes,
 	}})
 	return [][]byte{on, snap}
 }
@@ -201,6 +206,12 @@ func TestUx22AwakeAgents(t *testing.T) {
 	wait(0, "the agent asleep")
 	h.say(t, func() { h.pane["sleeping"] = false })
 	wait(1, "the agent woken")
+
+	// Its pane closed mid-turn: no status ever says it stopped.
+	h.say(t, func() { h.closed = true })
+	wait(0, "the pane closed")
+	h.say(t, func() { h.closed = false })
+	wait(1, "an agent at work in a new pane")
 
 	// herdr stopped, then back; then the link gone.
 	h.say(t, func() { h.online = false })

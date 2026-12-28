@@ -184,14 +184,18 @@ func rankByWords(query string, rows []wordRow) []scored {
 // searchWordsTx is searchTx without vectors: the memories that share words
 // with query, under the same filters and ranking.
 func searchWordsTx(tx *sql.Tx, query string, o searchOpts) ([]any, error) {
-	where := ""
+	where := "1"
 	switch {
 	case o.onlyActivity:
-		where = `WHERE ` + activityWhere
+		where = activityWhere
 	case o.skipActivity:
-		where = `WHERE NOT (` + activityWhere + `)`
+		where = `NOT (` + activityWhere + `)`
 	}
-	rs, err := tx.Query(`SELECT "id", "content" FROM "memories" ` + where + ` ORDER BY "created_at" DESC`)
+	hidden, args := o.hides()
+	if hidden != "" {
+		where += ` AND NOT (` + hidden + `)`
+	}
+	rs, err := tx.Query(`SELECT "id", "content" FROM "memories" WHERE `+where+` ORDER BY "created_at" DESC`, args...)
 	if err != nil {
 		return nil, err
 	}

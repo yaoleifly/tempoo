@@ -20,12 +20,29 @@ enum DuoLayout: Equatable {
     }
 
     var sideBySide: Bool { self == .wide || self == .book }
+
+    /// Whether the tab bar has a place of its own beside this layout. It is
+    /// a rail down the right edge held shut and opened out on its side, but
+    /// where it goes is the system's to say, not the window's shape: a low
+    /// window, Alma under another app, is wide too and has the bar across
+    /// the bottom, floating over the search field and the composer (Discord:
+    /// ylorn). So the bar's own shape is asked. It can be read while the bar
+    /// is hidden, and hiding it doesn't change it.
+    func hasTabs(bar: CGSize) -> Bool {
+        switch self {
+        case .compact: true
+        case .tall: false
+        case .wide, .book: bar.width <= 0 || bar.height <= 0 || bar.height > bar.width
+        }
+    }
 }
 
 /// What the page's bar needs to know: a way back when the page is pushed
 /// over the list, a sidebar button when the list sits beside it.
 struct DuoState: Equatable {
     var layout: DuoLayout = .compact
+    /// The tab bar is shown (`DuoLayout.hasTabs`).
+    var tabs = true
     var collapsed = true
     var sidebarShown = true
 }
@@ -80,6 +97,7 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
     private var bookPosture = false
     private var foldPlaced = false
     private var updatingLayout = false
+    private var askingBar = false
     private var reported: DuoState?
     private var layout: DuoLayout {
         var size = view.bounds.size
@@ -111,6 +129,10 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
         split.primaryBackgroundStyle = .none
         let sidebar = UIColor(Theme.Surface.grouped)
         listHost.view.backgroundColor = sidebar
+        // The list's two pages stand side by side in it (SidePager), and the
+        // one off to the side goes no further than the column: over an
+        // upright Duo's page the column is only part of the window.
+        listHost.view.clipsToBounds = true
         primary.view.backgroundColor = sidebar
         detailHost.view.backgroundColor = page
         secondary.view.backgroundColor = page
@@ -159,6 +181,26 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
         }
         (folded ? foldHost?.controller : split)?.view.frame = view.bounds
         layoutColumns()
+        askBarAgain()
+    }
+
+    /// The bar moved from one edge to another: so did the space it takes.
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        askBarAgain()
+    }
+
+    /// The bar is laid out by the tab controller, not by this page, and may
+    /// get its place after it: asked once more when this pass is over, or a
+    /// rail read too early would stay hidden.
+    private func askBarAgain() {
+        guard !askingBar else { return }
+        askingBar = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            askingBar = false
+            report()
+        }
     }
 
     /// The page opened or closed: pushed over the list when they share
@@ -222,10 +264,20 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
     /// right edge held shut and opened out on its side, and stays. Opened
     /// out upright the system lays it across the bottom, floating over the
     /// page's composer (photo, 2026-12-23 03:33): hidden there, the list's
-    /// own buttons are the way between the sides (ThreadsView.duoTabs).
+    /// own buttons are the way between the sides (ThreadsView.duoTabs). The
+    /// same in the lower half of a split screen (`DuoLayout.hasTabs`).
+    private var hasTabs: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        // The iPad standing in for a Duo on its side has its bar across the
+        // top, where the Duo has the rail.
+        if ProcessInfo.processInfo.environment["ALMA_DEV_DUO_WIDE"] != nil { return layout.hasTabs(bar: .zero) }
+        #endif
+        return layout.hasTabs(bar: tabBarController?.tabBar.frame.size ?? .zero)
+    }
+
     private func syncTabBar() {
         guard view.window != nil, let tabs = tabBarController else { return }
-        let hide = layout == .tall
+        let hide = !hasTabs
         if #available(iOS 18, *) {
             if tabs.isTabBarHidden != hide { tabs.setTabBarHidden(hide, animated: false) }
         } else if tabs.tabBar.isHidden != hide {
@@ -236,7 +288,7 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
     private func report(sidebarShown: Bool? = nil) {
         guard isViewLoaded else { return }
         syncTabBar()
-        let state = DuoState(layout: layout, collapsed: !folded && split.isCollapsed,
+        let state = DuoState(layout: layout, tabs: hasTabs, collapsed: !folded && split.isCollapsed,
                              sidebarShown: sidebarShown ?? (split.displayMode != .secondaryOnly))
         guard state != reported else { return }
         reported = state

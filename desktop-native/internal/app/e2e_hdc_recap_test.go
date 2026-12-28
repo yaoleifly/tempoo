@@ -42,7 +42,7 @@ func TestE2EHdcRecap(t *testing.T) {
 			case "p2":
 				json.NewEncoder(rw).Encode(map[string]any{"session_id": "s2", "made": true, "recaps": []any{
 					map[string]any{"id": "r1", "text": "An older recap of this test.", "time": "2026-11-02T11:00:00Z", "after": "u1"},
-					map[string]any{"id": "r2", "text": "Writing a test for the reset broadcast in Chat.test.tsx.", "time": "2026-11-02T11:30:00Z", "after": "u1"},
+					map[string]any{"id": "r2", "text": "Writing a test for the reset broadcast in Chat.test.tsx.", "ask": "Cover the reset broadcast with a test, so a finished turn is never mistaken for one", "time": "2026-11-02T11:30:00Z", "after": "u1"},
 					map[string]any{"id": "r3", "text": "A recap of something not loaded.", "time": "2026-11-02T11:40:00Z", "after": "gone"},
 				}})
 			default:
@@ -91,6 +91,10 @@ func TestE2EHdcRecap(t *testing.T) {
 	between(t, "Why does the sidebar flicker when a thread finishes streaming? Please find the cause and fix it.",
 		"Looking for why the sidebar flickers after a stream ends.", "Found it. The ")
 
+	if strings.Contains(strings.Join(tt.Texts(), " "), "Original request") {
+		t.Fatal("a recap without an ask shows the line")
+	}
+
 	// p2's agent is idle: a recap is asked for.
 	e.cur = "p2"
 	tt.Frame()
@@ -105,6 +109,8 @@ func TestE2EHdcRecap(t *testing.T) {
 	if !tt.HasText("Recap") {
 		t.Fatal("the card's label is missing")
 	}
+	// What the user first asked, above the recap itself.
+	between(t, "Recap", "Original request: Cover the reset broadcast with a test, so a finished turn is never mistaken for one", "Writing a test")
 	between(t, "Add a test for the reset broadcast.", "Writing a test for the reset broadcast in Chat.test.tsx.", "Added ")
 	shot(t, tt, "hdc-recap")
 

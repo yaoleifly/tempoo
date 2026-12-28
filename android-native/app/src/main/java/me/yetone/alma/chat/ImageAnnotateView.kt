@@ -1020,6 +1020,14 @@ object ImageEditInstruction {
             val current: Strings
                 get() {
                     val lang = LocaleList.getDefault().get(0)?.toLanguageTag() ?: "en"
+                    if (traditional(lang)) {
+                        return Strings(
+                            directive = "請直接編輯下面這張已標註的圖片（務必用影像編輯能力在原圖上修改，不要重新產生一張新圖）。",
+                            sourcePathLabel = "要編輯的來源圖片本機路徑（請用它作為編輯輸入）：",
+                            visibleHeader = "🖌️ 請按下面的標註修改這張圖片（編號對應圖上的區域）：",
+                            overallLabel = "整體說明：",
+                        )
+                    }
                     if (lang.startsWith("zh")) {
                         return Strings(
                             directive = "请直接编辑下面这张已标注的图片（务必用图像编辑能力在原图上修改，不要重新生成一张新图）。",
@@ -1036,6 +1044,14 @@ object ImageEditInstruction {
                             overallLabel = "全体：",
                         )
                     }
+                    if (lang.startsWith("ko")) {
+                        return Strings(
+                            directive = "주석이 표시된 이 이미지를 직접 편집해 주세요(원본에 이미지 편집 기능을 사용하고, 새 이미지를 생성하지 마세요).",
+                            sourcePathLabel = "원본 이미지의 로컬 경로(편집 입력으로 사용하세요): ",
+                            visibleHeader = "🖌️ 아래 표시에 따라 이 이미지를 편집해 주세요(번호는 이미지의 영역과 일치해요):",
+                            overallLabel = "전체: ",
+                        )
+                    }
                     return Strings(
                         directive = "Please edit this annotated image directly (use image editing on the original — do NOT generate a new image).",
                         sourcePathLabel = "Local path of the source image (use it as the edit input): ",
@@ -1048,14 +1064,19 @@ object ImageEditInstruction {
 
     private const val circled = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
 
+    /** The phone reads Traditional Chinese (Taiwan, Hong Kong, Macau). */
+    private fun traditional(tag: String) = me.yetone.alma.support.L10n.isTraditional(java.util.Locale.forLanguageTag(tag))
+
     /** The marks and note as words for a message still being written, to an
      *  agent that may change code rather than the picture: no edit card,
      *  no instruction to edit the image itself. */
     fun draft(marks: List<ImageAnnotation.Result.Mark>, note: String): String {
         val lang = LocaleList.getDefault().get(0)?.toLanguageTag() ?: "en"
         val header = when {
+            traditional(lang) -> "圖上的標註（編號對應圖中區域）："
             lang.startsWith("zh") -> "图上的标注（序号对应图中区域）："
             lang.startsWith("ja") -> "画像の注釈（番号は画像上の領域に対応）："
+            lang.startsWith("ko") -> "이미지의 표시(번호는 영역과 일치해요):"
             else -> "Marks on the image (numbers match the regions):"
         }
         val lines = marks.map { m -> "${if (m.index in 1..20) circled[m.index - 1].toString() else "${m.index}."} ${m.label}" }

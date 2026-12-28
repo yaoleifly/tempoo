@@ -117,7 +117,7 @@ func TestG160AlmaCost(t *testing.T) {
 		`INSERT INTO usage_records (id, message_id, thread_id, model, date, input_tokens, output_tokens, cached_input_tokens, cache_write_input_tokens, timestamp, created_at)
 		 VALUES ('u1', 'm1', 'T1', 'claude-x', '2026-12-01', 1000000, 500000, 0, 0, '2026-12-01T10:00:00.000Z', '')`,
 		`INSERT INTO usage_records (id, message_id, thread_id, model, date, input_tokens, output_tokens, cached_input_tokens, cache_write_input_tokens, timestamp, created_at)
-		 VALUES ('u2', 'm2', 'T1', 'claude-x', '2026-12-01', 1000000, 0, 0, 0, '2026-12-01T11:00:00.000Z', '')`,
+		 VALUES ('u2', 'm2', 'T1', 'claude-x', '2026-12-01', 1000000, 0, 900000, 0, '2026-12-01T11:00:00.000Z', '')`,
 		`INSERT INTO usage_records (id, message_id, thread_id, model, date, input_tokens, output_tokens, cached_input_tokens, cache_write_input_tokens, timestamp, created_at)
 		 VALUES ('u3', 'm3', 'T1', NULL, '2026-12-01', 1000000, 0, 0, 0, '2026-12-01T11:00:00.000Z', '')`,
 		`INSERT INTO usage_records (id, message_id, thread_id, model, date, input_tokens, output_tokens, cached_input_tokens, cache_write_input_tokens, timestamp, created_at)
@@ -132,14 +132,15 @@ func TestG160AlmaCost(t *testing.T) {
 	price := func(model string) *legion.Pricing {
 		asked = append(asked, model)
 		if model == "claude-x" {
-			return &legion.Pricing{Input: 3, Output: 15}
+			return &legion.Pricing{Input: 3, Output: 15, CacheRead: 0.3}
 		}
 		return nil
 	}
 	f, err := almaCost(context.Background(), db, "T1", since, price)
-	// Two million input at $3 and half a million output at $15; the
-	// unpriced row adds nothing, the row before since is left out.
-	if err != nil || math.Abs(f-13.5) > 1e-9 || strings.Join(asked, ",") != ",claude-x" {
+	// Two million input, 1.1 of it at $3 and the 0.9 out of the cache at
+	// $0.30, and half a million output at $15; the unpriced row adds nothing,
+	// the row before since is left out.
+	if err != nil || math.Abs(f-11.07) > 1e-9 || strings.Join(asked, ",") != ",claude-x" {
 		t.Fatal(f, err, asked)
 	}
 	if f, err := almaCost(context.Background(), db, "T9", since, price); err != nil || f != 0 {
@@ -262,6 +263,9 @@ func TestG160LegionNodeSource(t *testing.T) {
 	}
 	if strings.Count(s, "new LegionService(") != 1 || strings.Count(s, "registerLegionRoutes(") != 1 {
 		t.Fatal("Node builds a LegionService under ALMA_GO_LEGION=1")
+	}
+	if strings.Count(s, "installedAgents: installedCodingAgents,") != 2 || strings.Contains(s, "(['claude', 'codex', 'pi', 'agy'] as const)") {
+		t.Fatal("Node Legion must share installedCodingAgents discovery with Lead")
 	}
 }
 

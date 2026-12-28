@@ -72,7 +72,9 @@ func (s *Service) lastItem(r *http.Request, pane string) (it *herdrtranscript.It
 		return nil, false
 	}
 	s.chatInit()
-	t := &herdrtranscript.Transcript{Path: path, Format: format, Images: s.chat.images}
+	// Only its id and time are wanted: no picture is stored for it, and the
+	// call of a finished background task isn't looked for.
+	t := (&herdrtranscript.Transcript{Path: path, Format: format, Images: s.chat.images}).Words()
 	if t.Format == herdrtranscript.Agy {
 		if _, err := t.AgyIndexed(herdrtranscript.AgyIndexEntry(t.Path), nil); err != nil {
 			return nil, false

@@ -1,6 +1,7 @@
 package turns
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -67,5 +68,38 @@ func TestFirstToolCallIDOfKeptTail(t *testing.T) {
 		{"role":"assistant","content":[{"type":"tool-call","toolCallId":"c2","toolName":"Bash","input":{}}]}]`)
 	if got := firstToolCallIDOfKeptTail(msgs); got != "c1" {
 		t.Fatalf("first call: %v", got)
+	}
+}
+
+// After a compaction the model is told the task again: the user's words, not
+// the context (date, mood, rules) their message was sent with.
+func TestLatestUserObjectiveIsWhatTheUserWrote(t *testing.T) {
+	context := "[Context: EMOTION SYSTEM — " + strings.Repeat("rule ", 500) + "]\n\n[Message sent-at: 2026-12-28 03:00:00 Mon]"
+	user := func(texts ...string) any {
+		parts := make([]any, len(texts))
+		for i, s := range texts {
+			p := jsonx.NewObject()
+			p.Set("type", "text")
+			p.Set("text", s)
+			parts[i] = p
+		}
+		m := jsonx.NewObject()
+		m.Set("role", "user")
+		m.Set("content", parts)
+		return m
+	}
+	for _, c := range []struct {
+		name, want string
+		msgs       []any
+	}{
+		{"words", "把第三章改完", []any{user(context, "an older ask"), user(context, "把第三章改完")}},
+		{"pictures alone", "", []any{user(context, "an older ask"), user(context)}},
+		{"long", "改" + strings.Repeat("长", 1199) + "...", []any{user(context, "改"+strings.Repeat("长", 3000))}},
+		{"no context", "plain ask", []any{user("plain ask")}},
+	} {
+		got, err := latestUserObjective(c.msgs)
+		if err != nil || got != c.want {
+			t.Errorf("%s: got %q, %v; want %q", c.name, got, err, c.want)
+		}
 	}
 }

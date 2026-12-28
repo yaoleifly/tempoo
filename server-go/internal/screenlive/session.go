@@ -172,6 +172,10 @@ type Deps struct {
 	// OwnRelock locks the computer again (unless it is locked) once the
 	// phone that unlocked it has gone.
 	OwnRelock func(ctx context.Context) error
+
+	// KeepDisplayOn keeps the display on, and the computer unlocked with
+	// it, until release; called when the first phone opens the screen.
+	KeepDisplayOn func() (release func())
 }
 
 func (d *Deps) fill() {
@@ -240,6 +244,9 @@ type Hub struct {
 	// owedRelock: the Mac was unlocked from a phone that has left while
 	// another socket was open; it is locked again when the last one goes.
 	owedRelock bool
+	// awakeRelease lets the display sleep again, once awakeEnd fires (awake.go).
+	awakeRelease func()
+	awakeEnd     *timer
 	// macChromeRestore puts the menu bar and Dock back once the last phone has gone.
 	macChromeRestore *timer
 	nextID           int
@@ -543,6 +550,7 @@ func (h *Hub) Open(conn Conn, opts Options) *Session {
 	s.unlockedByPhone = h.claimPendingRelock()
 	h.mu.Lock()
 	h.liveSockets++
+	h.holdAwakeLocked()
 	h.sessions[id] = s
 	h.macChromeRestore.cancel()
 	h.macChromeRestore = nil

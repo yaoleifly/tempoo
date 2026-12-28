@@ -110,12 +110,14 @@ import (
 	"github.com/yetone/alma/server-go/internal/nettunnel"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/nodechild"
+	"github.com/yetone/alma/server-go/internal/ownports"
 	"github.com/yetone/alma/server-go/internal/people"
 	"github.com/yetone/alma/server-go/internal/persona"
 	"github.com/yetone/alma/server-go/internal/personal"
 	"github.com/yetone/alma/server-go/internal/pip"
 	"github.com/yetone/alma/server-go/internal/plan"
 	"github.com/yetone/alma/server-go/internal/planmode"
+	"github.com/yetone/alma/server-go/internal/pluginchannels"
 	"github.com/yetone/alma/server-go/internal/plugins"
 	"github.com/yetone/alma/server-go/internal/pluginspath"
 	"github.com/yetone/alma/server-go/internal/poppy"
@@ -257,6 +259,7 @@ type Server struct {
 	FeishuBrain   *feishubridge.Service           // the Feishu / Lark bot's FeishuBridge, unless ALMA_NODE_FEISHU=1
 	WeixinBrain   *weixinbridge.Service           // the WeChat bot's WeixinBridge, unless ALMA_NODE_WEIXIN=1
 	Raft          *raftbridge.Service             // the raft.build agent's RaftBridge (G284), unless ALMA_NODE_RAFT_BOT=1
+	PluginChats   *pluginchannels.Service         // chats that plugins carry in (#382)
 	Dingtalk      *dingtalk.Service               // the DingTalk robot (yetone/alma-releases#960): Go's alone
 	Crystal       *crystal.Service                // 结晶 routes and turn-end extractor (B21)
 	Briefs        *threadbriefs.Service           // the brief pipeline (B85)
@@ -412,6 +415,7 @@ func NewSecret() string {
 // adds ALMA_GO_BRIDGE_SECRET.
 func New(cfg Config) *Server {
 	s := &Server{cfg: cfg, Secret: NewSecret()}
+	ownports.Add(cfg.PublicPort)
 	cfg.Child.Env = append(cfg.Child.Env, "ALMA_GO_BRIDGE_SECRET="+s.Secret)
 	s.Registry = router.New(cfg.Routes)
 	cfg.Child.Env = mcpChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
@@ -689,6 +693,12 @@ func New(cfg Config) *Server {
 		s.idleThreadHookEvent(frame)  // file-based thread.created/deleted while Node is idle
 	}
 	s.Threads.HiddenThread = s.lanes.Has       // after OnBroadcast: the orchestrator above hears a lane, no client does
+	s.Threads.LiveRooms = func() []string {    // a room's members think in their lanes: it has no turn of its own
+		if s.Bots == nil {
+			return nil
+		}
+		return s.Bots.GeneratingRooms()
+	}
 	s.Threads.UnlistedThread = s.sideChats.Has // beside a coding agent's session: opened there, on no list
 	s.Threads.OnTurnEnd = s.turnEndFanout      // G7d step 3: Node idle
 	// The AskUserQuestion dispatcher: every turn's question cards, the
@@ -869,7 +879,8 @@ func New(cfg Config) *Server {
 		// B102: ACP turns run their agents in Go when the acp group is on.
 		if r.Enabled(acphost.Group) {
 			s.ACP = acphost.New(acphost.Deps{Hooks: acpHooks{s}, Threads: s.Threads, DB: s.DB,
-				APIPort: strconv.Itoa(cfg.PublicPort), Stderr: os.Stderr, Questions: s.Questions, Approvals: s.Approvals, Secrets: s.acpSecrets})
+				APIPort: strconv.Itoa(cfg.PublicPort), Stderr: os.Stderr, Questions: s.Questions, Approvals: s.Approvals, Secrets: s.acpSecrets,
+				LiveTurn: tr.StreamingTurn})
 		}
 		tr.ACP = func() turns.ACPHost {
 			if s.ACP == nil {
@@ -965,6 +976,7 @@ func New(cfg Config) *Server {
 				}
 				return s.Personal.MainThreadID(ctx), true
 			},
+			TurnModel: s.chatTurnModel,
 			// G6b: whether a plugin or file-based hook may take part in a send's turn (G1's set).
 			PluginGate: func(ctx context.Context, model string) bool {
 				if s.hooksHasAny(turnHookNames...) {
@@ -979,6 +991,11 @@ func New(cfg Config) *Server {
 					s.bgResume.markConsumed(id)
 				}
 				return ids
+			},
+			UserStopped: func(tid string) {
+				if s.legion != nil {
+					go s.legion.LeadStopped(lead.AlmaRef(tid))
+				}
 			}})
 	}
 	// B23: /api/chat/completions (text-only requests on custom / openai /
@@ -1109,6 +1126,7 @@ func New(cfg Config) *Server {
 		ths.Goals = &threadshttp.Goals{Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}, NodeLong: s.Bridge.ThreadsRTLong}
 		if s.Threads != nil {
 			ths.Goals.StartTurn = s.Threads.StartTurn // go-bridge(goal-continue)
+			ths.Goals.TurnModel = s.chatTurnModel
 		}
 		s.goals = ths
 	}
@@ -1206,6 +1224,7 @@ func New(cfg Config) *Server {
 			}
 			tr.RetryAttempt = s.entered.retake // G7 (d) step 5
 			tr.LocalRetry = s.idleRetry        // G25
+			tr.NextModel = s.nextFallbackModel
 			ths.TaskByToolCall = s.taskByToolCall
 			tr.FixStuck = ths.FixStuckToolStates                   // G25
 			tr.DiscardFailed = ths.DiscardFailedAssistant          // G25
@@ -1486,6 +1505,12 @@ func New(cfg Config) *Server {
 			o.Set(k, goObj)
 		}
 		return s.Bridge.HerdrGroups(ctx, o)
+	}, LaterChanged: func(ctx context.Context, tabs map[string]int64) error {
+		o := jsonx.NewObject()
+		for k, v := range tabs {
+			o.Set(k, float64(v))
+		}
+		return s.Bridge.HerdrLater(ctx, o)
 	}, Transcript: s.Bridge.HerdrTranscript, Hub: s.Bridge.HerdrB88, DB: s.DB, Idle: s.herdrIdle, SysInfo: s.herdrSysInfo(), StepSummaries: s.toolGroupSummaries} // G22: Idle; G120: SysInfo
 	s.herdrSvc.RemoteTree = s.herdrRemoteTree // G312
 	// G136: the runtime first, so Register adds the routes it answers
@@ -1815,6 +1840,9 @@ func New(cfg Config) *Server {
 		}
 	}
 	ths.IdleGauge = s.idleGauge           // G23: g23_gauge.go
+	if s.ACP != nil {
+		ths.ACPLiveContext = s.ACP.LiveContextUsage
+	}
 	ths.IdleLoopWritten = s.loopWrittenGo // G50: g50_loops.go
 	ths.LoopsOwned = s.loopsOwned         // G208: g208_loopsown.go
 	ths.LoopDeferred = s.loopDeferred
@@ -1832,7 +1860,9 @@ func New(cfg Config) *Server {
 		s.ClaudeSub = claudeSvc
 	}
 	claudeSvc.Register(r)
-	(&acproutes.Service{Host: acpsession.DefaultHost()}).Register(r) // G186
+	acpSvc := &acproutes.Service{Host: acpsession.DefaultHost()}
+	acpSvc.Register(r) // G186
+	s.quotas(claudeSvc, acpSvc).Register(r)
 	copilotSvc := &copilot.Service{DataDir: s.cfg.DataDir, DB: s.DB}
 	if r.Enabled(copilot.Group) {
 		s.Copilot = copilotSvc
@@ -1859,7 +1889,7 @@ func New(cfg Config) *Server {
 			s.Dingtalk.SettingsWritten(previous, current)
 		}
 	}
-	(&chatsend.Service{DB: s.DB, Send: s.Bridge.ChatSend, NodeUp: func() bool { return s.Child.Addr() != "" }, Weixin: s.chatSendWeixin, Feishu: s.chatSendFeishu, Discord: s.chatSendDiscord, Telegram: s.chatSendTelegram, Dingtalk: s.Dingtalk.ChatSend}).Register(r) // B93
+	(&chatsend.Service{DB: s.DB, Send: s.Bridge.ChatSend, NodeUp: func() bool { return s.Child.Addr() != "" }, Weixin: s.chatSendWeixin, Feishu: s.chatSendFeishu, Discord: s.chatSendDiscord, Telegram: s.chatSendTelegram, Dingtalk: s.Dingtalk.ChatSend, Plugin: s.pluginChatPush}).Register(r) // B93
 	// G23: an idle lazy Node holds no send_voice callback (it runs no turn), so
 	// its op would answer {}; kill switch ALMA_NODE_GEN_LAZY_VOICESEND=1.
 	(&voicesend.Service{DB: s.DB, Pending: s.pendingSendVoice, NodeUp: func() bool { return s.Child.Addr() != "" || s.idleFor("VOICESEND") }}).Register(r) // B97
@@ -2068,6 +2098,7 @@ func New(cfg Config) *Server {
 			}
 		}
 	}
+	s.PluginChats = s.newPluginChannels()
 	// G284: the raft.build agent (RaftBridge) is Go's; Node makes none.
 	if raftOwned(r) {
 		home, _ := os.UserHomeDir()
@@ -2155,6 +2186,24 @@ func New(cfg Config) *Server {
 	// G38a: the agent Go attaches at a lazy boot (g38_personal.go).
 	personalHost.Pending, personalHost.Idle = s.Personal.Pending, s.nodeIdle
 	personalHost.Busy = func(id string) bool { return s.Threads != nil && s.Threads.Busy(id) }
+	personalHost.GoIsRecovering = func(id string) bool {
+		if s.Threads != nil && s.Threads.HasStopHold(id) {
+			s.recov.seedPending([]string{id})
+			return true
+		}
+		return s.recov.isPending(id)
+	}
+	s.Personal.OnNodeStartRecovery = func(ctx context.Context, ids []string) {
+		dropped := s.recov.setPending(ids)
+		if a := s.Personal.Current(); a != nil {
+			for _, id := range dropped {
+				a.FailUnrecoveredRun(ctx, id)
+			}
+		}
+	}
+	s.Personal.OnNodeRecoverySettled = func(_ context.Context, id string) {
+		s.recov.clearPending(id)
+	}
 	personalHost.OnPendingState = s.personalStateChanged
 	personalHost.OnStateChanged = s.macNotifyStateChanged
 	s.personalNoticesGo(personalHost, ths) // G167: g167_notices.go
@@ -2333,6 +2382,9 @@ func New(cfg Config) *Server {
 				ops.Weixin = s.WeixinBrain.CronSend
 			}
 			ops.Dingtalk = s.Dingtalk.CronSend // #960: Go's alone
+			ops.Plugin = func(ctx context.Context, channel, chat, text string) error {
+				return s.pluginChatPush(ctx, channel, chat, text, nil)
+			}
 			ops.Feishu = s.cronSendFeishu
 			if ths.Reindex != nil && s.Threads != nil {
 				// G10b: a routine's reply is written, indexed and broadcast here.
@@ -2340,7 +2392,11 @@ func New(cfg Config) *Server {
 					push := func(ctx context.Context, typ string, data any) error {
 						return s.Threads.Broadcast(ctx, typ, json.RawMessage(jsonx.Marshal(data)), nil)
 					}
-					return ths.CronPost(ctx, threadID, text, meta, replyTo, cards, push, s.Threads.PushReplyNotify)
+					notify := func(_ context.Context, threadID, messageID string) error {
+						s.replyNotify(threadID, messageID, "")
+						return nil
+					}
+					return ths.CronPost(ctx, threadID, text, meta, replyTo, cards, push, notify)
 				}
 			}
 			s.Cron.GoOps = ops.Handle
@@ -2394,6 +2450,20 @@ func New(cfg Config) *Server {
 		// Each bot's memories are its own (bot first-class).
 		s.memories.ThreadBot = s.memoryThreadBot
 	}
+	// Extraction's model fails, or works again: every client hears it once.
+	s.memories.Failing = func(f *jsonx.Object) {
+		if s.Threads == nil {
+			return
+		}
+		data := jsonx.NewObject()
+		data.Set("failing", f != nil)
+		if f != nil {
+			data.Set("extraction", f)
+		}
+		if err := s.Threads.Broadcast(context.Background(), "memory_extraction", json.RawMessage(jsonx.Marshal(data)), nil); err != nil {
+			log.Printf("[Memory] Telling the clients: %v", err)
+		}
+	}
 	s.memories.Register(r)
 	if s.afterTurn != nil { // G5c-3: a Go turn's memory extraction
 		s.afterTurn.Memory = func(ctx context.Context, threadID string, at *nodebridge.TurnAfterTurn) (*jsonx.Object, error) {
@@ -2410,7 +2480,7 @@ func New(cfg Config) *Server {
 					}
 					out := make([]memories.TurnMessage, len(eff))
 					for i, m := range eff {
-						out[i] = memories.TurnMessage{Role: m.Role, ID: m.ID, Parts: m.Parts, Summary: m.Summary, SentAt: m.SentAt, Zone: m.Zone}
+						out[i] = memories.TurnMessage{Role: m.Role, ID: m.ID, Parts: m.Parts, Summary: m.Summary, SentAt: m.SentAt, Zone: m.Zone, Others: m.Others}
 					}
 					return out, nil
 				},
@@ -3052,6 +3122,9 @@ func (s *Server) stopServices(budget time.Duration) {
 	if s.WeixinBrain != nil {
 		stop("weixin", s.WeixinBrain.Close)
 	}
+	if s.PluginChats != nil {
+		stop("plugin-channels", s.PluginChats.Close)
+	}
 	if s.Raft != nil {
 		stop("raft", s.Raft.Close)
 	}
@@ -3092,6 +3165,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if originguard.Refuse(w, r) {
 		return // a web page, not a program of this computer
 	}
+	originguard.Seal(w.Header(), r)
 	if idempotent.Applies(r) && !internalPrefix.MatchString(r.URL.Path) {
 		idempotent.Default.Serve(w, r, http.HandlerFunc(s.serve))
 		return
@@ -3431,6 +3505,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.Personal.ServeNode(w, r)
+		return
+	}
+	if s.PluginChats != nil && r.Method == http.MethodPost && r.URL.Path == pluginchannels.Path && s.fromNode(r) {
+		s.openDB()
+		s.PluginChats.ServeNode(w, r)
 		return
 	}
 	if s.WeixinBrain != nil && s.Registry.Enabled(weixin.Group) && r.Method == http.MethodPost && r.URL.Path == weixinbridge.Path && s.fromNode(r) {

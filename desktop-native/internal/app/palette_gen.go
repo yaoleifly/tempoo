@@ -92,7 +92,7 @@ var paletteDeep = []paletteDeepItem{
 	{id: "deep:ui.wordWrap", labelKey: "commandPalette.deep.uiWordWrap", label: "Word Wrap", keywords: []string{"word", "wrap", "text", "editor"}, tab: "ui", anchor: "settings-ui-editor", tabKey: "settings.ui.title", tabLabel: "User Interface"},
 	{id: "deep:ui.minimap", labelKey: "commandPalette.deep.minimap", label: "Show Minimap", keywords: []string{"minimap", "navigation", "code"}, tab: "ui", anchor: "settings-ui-editor", tabKey: "settings.ui.title", tabLabel: "User Interface"},
 	{id: "deep:ui.systemCaret", labelKey: "commandPalette.deep.systemCaret", label: "System Caret", keywords: []string{"caret", "cursor", "system", "native"}, tab: "ui", anchor: "settings-ui-editor", tabKey: "settings.ui.title", tabLabel: "User Interface"},
-	{id: "deep:ui.toolCardExpand", labelKey: "commandPalette.deep.toolCardExpand", label: "Tool Card Default Expand", keywords: []string{"tool", "card", "expand", "collapse", "default"}, tab: "ui", anchor: "settings-ui-editor", tabKey: "settings.ui.title", tabLabel: "User Interface"},
+	{id: "deep:ui.toolCardExpand", labelKey: "commandPalette.deep.toolCardExpand", label: "Tool Calls: Expanded or Folded", keywords: []string{"tool", "card", "calls", "expand", "collapse", "fold", "default"}, tab: "chat", anchor: "settings-chat-response", tabKey: "settings.chat.title", tabLabel: "Chat"},
 	{id: "deep:ui.terminalFont", labelKey: "commandPalette.deep.terminalFont", label: "Terminal Font", keywords: []string{"terminal", "font", "console"}, tab: "ui", anchor: "settings-ui-terminal", tabKey: "settings.ui.title", tabLabel: "User Interface"},
 	{id: "deep:ui.persistTerminals", labelKey: "commandPalette.deep.persistTerminals", label: "Persist Terminals", keywords: []string{"terminal", "persist", "keep", "session"}, tab: "ui", anchor: "settings-ui-terminal", tabKey: "settings.ui.title", tabLabel: "User Interface"},
 	{id: "deep:ui.terminalCursorBlink", labelKey: "commandPalette.deep.terminalCursorBlink", label: "Terminal Cursor Blink", keywords: []string{"terminal", "cursor", "blink", "caret"}, tab: "ui", anchor: "settings-ui-terminal", tabKey: "settings.ui.title", tabLabel: "User Interface"},
@@ -117,6 +117,8 @@ type paletteTexts struct {
 	searchFailed   string
 	recent         string
 	removeRecent   string
+	on             string
+	off            string
 	actions        string
 	quickActions   string
 	settings       string
@@ -139,6 +141,8 @@ func paletteTextLoad() paletteTexts {
 		searchFailed:   i18n.T("commandPalette.searchFailed", "Couldn't search conversations. Type again to retry."),
 		recent:         i18n.T("commandPalette.group.recent", "Recent Searches"),
 		removeRecent:   i18n.T("commandPalette.removeRecent", "Remove from history"),
+		on:             i18n.T("commandPalette.on", "On"),
+		off:            i18n.T("commandPalette.off", "Off"),
 		actions:        i18n.T("commandPalette.group.actions", "Actions"),
 		quickActions:   i18n.T("commandPalette.group.quickActions", "Quick Actions"),
 		settings:       i18n.T("navigation.settings", "Settings"),

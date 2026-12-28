@@ -15,9 +15,10 @@ import (
 // newMigration is the service's move, over the hub, the sleep list and
 // the panes in use.
 func (r *Runtime) newMigration() *Migration {
-	autoFile := ""
+	autoFile, stayFile := "", ""
 	if r.o.Session == "" {
 		autoFile = filepath.Join(r.o.DataDir, "herdr-migrate-auto")
+		stayFile = filepath.Join(r.o.DataDir, "herdr-stay-tui")
 	}
 	o := MigrationOptions{
 		Setup:    r.Setup,
@@ -28,6 +29,7 @@ func (r *Runtime) newMigration() *Migration {
 		Notify:   r.Hub.Notify,
 		Kick:     r.Hub.Kick,
 		AutoFile: autoFile,
+		StayFile: stayFile,
 		Deps:     r.Calls.agentDeps,
 		Asleep:   r.asleepLaunch,
 		ForgetAsleep: func(id string) {
@@ -110,16 +112,26 @@ func (r *Runtime) Restarting(paneID string) bool {
 // when its transcript isn't known).
 func (r *Runtime) paneLastActive(p *jsonx.Object) (float64, bool) {
 	id, _ := p.Val("pane_id").(string)
+	at, path, ok := r.paneWritten(id)
+	if !ok {
+		return 0, false
+	}
+	return math.Max(at, SideFolderMtime(path, 2)), true
+}
+
+// paneWritten is when a pane's chat was last used or its own transcript
+// written, whichever is later, and where that transcript is.
+func (r *Runtime) paneWritten(id string) (at float64, path string, ok bool) {
 	found := r.Transcripts.For(id)
 	if found.Code != "" {
-		return 0, false
+		return 0, "", false
 	}
 	st, err := os.Stat(found.Path)
 	if err != nil {
-		return 0, false
+		return 0, "", false
 	}
 	mtime := float64(st.ModTime().UnixNano()) / 1e6
-	return math.Max(math.Max(r.Use.LastUsed(id), mtime), SideFolderMtime(found.Path, 2)), true
+	return math.Max(r.Use.LastUsed(id), mtime), found.Path, true
 }
 
 // maySweep is whether this server moves and sweeps chats by itself: one

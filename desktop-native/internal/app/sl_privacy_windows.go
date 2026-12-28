@@ -468,13 +468,16 @@ func (c *slpWin) create() error {
 		}
 		c.hwnds = append(c.hwnds, hwnd)
 		c.ids = append(c.ids, uint64(hwnd))
+		// A layered window has no surface until it gets its attributes, and
+		// SetWindowDisplayAffinity fails on one without
+		// (ERROR_NOT_ENOUGH_MEMORY): the attributes first, always.
+		slpSetLayeredWindowAttrs.Call(hwnd, 0, 255, slpLWAAlpha)
 		if ok, _, err := slpSetWindowDisplayAffinity.Call(hwnd, c.affinity); ok == 0 {
 			return fmt.Errorf("can't keep the privacy screen out of screen captures: %v", err)
 		}
 		px, py := w-slpProbeInset, h-slpProbeInset
 		rgn, _, _ := slpCreateRectRgn.Call(uintptr(px), uintptr(py), uintptr(px+slpProbeSide), uintptr(py+slpProbeSide))
 		slpSetWindowRgn.Call(hwnd, rgn, 0) // the window owns rgn now
-		slpSetLayeredWindowAttrs.Call(hwnd, 0, 255, slpLWAAlpha)
 		slpSetWindowPos.Call(hwnd, slpHWNDTopmost, uintptr(r.Left), uintptr(r.Top), uintptr(w), uintptr(h), slpSWPNoActivate|slpSWPShowWindow)
 		slpUpdateWindow.Call(hwnd)
 	}

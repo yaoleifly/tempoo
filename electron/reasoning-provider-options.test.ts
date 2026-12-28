@@ -56,7 +56,20 @@ describe('buildReasoningProviderOptions', () => {
         });
         // Ids the SDK already treats as reasoning models keep its defaults.
         expect(buildReasoningProviderOptions({ ...responses, modelId: 'gpt-5.2' }, 'high')).toEqual({ openai: { reasoningEffort: 'high' } });
-        expect(buildReasoningProviderOptions({ ...responses, modelId: 'deepseek-v4.1-flash' }, 'off')).toBeUndefined();
+        expect(buildReasoningProviderOptions({ ...responses, modelId: 'kimi-k3' }, 'off')).toBeUndefined();
+    });
+
+    it('says Off to a model that thinks unless told not to (X: @wonderfulvvorld)', () => {
+        const none = { openai: { reasoningEffort: 'none', reasoningSummary: null, forceReasoning: true, systemMessageMode: 'system' } };
+        const ds = { ...base, modelId: 'deepseek-v4.1-flash' };
+        expect(buildReasoningProviderOptions({ ...ds, providerType: 'openai' }, 'off')).toEqual(none);
+        expect(buildReasoningProviderOptions({ ...ds, providerType: 'custom', customApiFormat: 'openai-responses', customOptionsKey: 'gw' }, 'off')).toEqual(none);
+        const chat = { ...ds, providerType: 'custom', customApiFormat: 'openai-chat', customOptionsKey: 'gw' };
+        expect(buildReasoningProviderOptions(chat, 'off')).toEqual({ gw: { thinking: { type: 'disabled' } } });
+        expect(buildReasoningProviderOptions({ ...chat, modelId: 'gpt-5.2' }, 'off')).toBeUndefined();
+        expect(buildReasoningProviderOptions({ ...ds, providerId: 'p', pluginSdkType: 'openai-compatible' }, 'off')).toEqual({
+            'plugin-p': { thinking: { type: 'disabled' } },
+        });
     });
 
     it('forces the effort for non-OpenAI ids on an OpenAI-type provider (always Responses)', () => {

@@ -1,5 +1,11 @@
 package app
 
+import (
+	"errors"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+)
+
 // w4_regen.go: regenerate with the composer's selections (ChatMessageCard
 // retryAssistantMessage / retryFromConversationEnd). Tools, MCP servers and
 // reasoning effort come from the thread's composer; fastMode is omitted, as
@@ -54,13 +60,13 @@ func (a *App) w4Regenerate(threadID, assistantID string) {
 	}
 	stop := func() error { return nil }
 	if a.generating[threadID] {
-		stop = a.ux34Sender(threadID, sock, "stop_generation", map[string]any{"threadId": threadID})
+		stop = a.ux34Sender(threadID, sock, "stop_generation", map[string]any{"threadId": threadID, "goesOn": true})
 	}
 	send := a.ux34Sender(threadID, sock, "generate_response", payload) // ux34_side_agent.go
 	go func() {
 		_ = stop()
-		if err := send(); err != nil {
-			a.update(func() { a.showToast("Couldn't regenerate: " + err.Error()) })
+		if err := send(); err != nil && !errors.Is(err, api.ErrTakenBack) {
+			a.update(func() { a.showToast("Couldn't regenerate: " + sendWhy(err)) })
 		}
 	}()
 }

@@ -31,6 +31,7 @@ import (
 
 const (
 	subCoyoteGrace   = 160 * time.Millisecond
+	subCoyoteRest    = 200 * time.Millisecond // a pointer still this long on the way means the item under it
 	subTrianglePadY  = float32(14)
 	subTriangleSlopX = float32(4)
 )
@@ -45,6 +46,10 @@ type subCoyoteState struct {
 	subRect     ui.Rect
 	graceUntil  time.Time
 	pendingDrop bool
+
+	// lastX, lastY is where the pointer last was over a sibling, since movedAt.
+	lastX, lastY float32
+	movedAt      time.Time
 }
 
 // subMenuSafeTriangle reports whether (px, py) lies inside the corridor from
@@ -111,10 +116,16 @@ func (s *subCoyoteState) shouldHold(now time.Time, px, py float32, ptrOK bool) b
 	if s.subKey == "" {
 		return false
 	}
+	if px != s.lastX || py != s.lastY || s.movedAt.IsZero() {
+		s.lastX, s.lastY, s.movedAt = px, py, now
+	}
 	if ptrOK && s.haveExit && subMenuSafeTriangle(s.exitX, s.exitY, px, py, s.subRect) {
-		s.graceUntil = now.Add(subCoyoteGrace)
+		s.graceUntil = s.movedAt.Add(subCoyoteRest)
+		if s.subRect.Contains(px, py) {
+			s.graceUntil = now.Add(subCoyoteGrace) // there already
+		}
 		s.pendingDrop = true
-		return true
+		return now.Before(s.graceUntil)
 	}
 	if !s.pendingDrop {
 		s.graceUntil = now.Add(subCoyoteGrace)
@@ -124,7 +135,84 @@ func (s *subCoyoteState) shouldHold(now time.Time, px, py float32, ptrOK bool) b
 	return now.Before(s.graceUntil)
 }
 
+// again asks for the frame that looks once more when a hold is over.
+func (s *subCoyoteState) again(c *ui.Context) {
+	c.After(max(s.graceUntil.Sub(c.Now()), time.Millisecond))
+}
+
 func (s *subCoyoteState) reset() { *s = subCoyoteState{} }
+
+// subHover is one frame of a menu whose items open submenus on hover: open is
+// the key of the one that is, "" for none.
+type subHover struct {
+	s      *subCoyoteState
+	c      *ui.Context
+	open   *string
+	px, py float32
+	over   bool // the pointer is over the menu
+	onSub  bool // and on an item with a submenu
+}
+
+// over starts the frame; call it before the menu's items are built.
+func (s *subCoyoteState) over(c *ui.Context, menu ui.Element, open *string) *subHover {
+	h := &subHover{s: s, c: c, open: open}
+	h.px, h.py, h.over = menu.PointerPosition()
+	b := menu.Bounds()
+	h.px, h.py = h.px+b.X, h.py+b.Y
+	return h
+}
+
+// holds reports whether the open submenu stays, asking for the frame that
+// looks again.
+func (h *subHover) holds() bool {
+	if !h.s.shouldHold(h.c.Now(), h.px, h.py, h.over) {
+		return false
+	}
+	h.s.again(h.c)
+	return true
+}
+
+// trigger is the item b, which opens the submenu key when it is clicked or
+// hovered; crossed on the way to another one it waits.
+func (h *subHover) trigger(key string, b ui.Element, open bool) {
+	if !open {
+		return
+	}
+	if b.Clicked() {
+		*h.open = key
+		h.s.noteTrigger(key, h.px, h.py, h.over)
+	}
+	if !b.Hovered() {
+		return
+	}
+	h.onSub = true
+	if *h.open == "" || *h.open == key || !h.holds() {
+		*h.open = key
+		h.s.noteTrigger(key, h.px, h.py, h.over)
+	}
+}
+
+// rest closes the open submenu once the pointer has settled on an item
+// without one; call it after the items.
+func (h *subHover) rest(open bool) {
+	if open && h.over && !h.onSub && *h.open != "" && !h.holds() {
+		*h.open = ""
+		h.s.reset()
+	}
+}
+
+// panel is the open submenu as built, the zero Element for none.
+func (h *subHover) panel(sub ui.Element) {
+	if sub == (ui.Element{}) {
+		return
+	}
+	if b := sub.Bounds(); b.W > 0 {
+		h.s.subRect = b
+	}
+	if sub.Hovered() {
+		h.s.pendingDrop = false
+	}
+}
 
 // ---- Hitstop + Impact Frame ----
 

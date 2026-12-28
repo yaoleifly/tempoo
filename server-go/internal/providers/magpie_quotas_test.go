@@ -10,7 +10,7 @@ import (
 
 const magpieCardsAnswer = `{"data":[
 {"provider":"workbuddy","name":"WorkBuddy","kind":"subscription","user":"a@example.com","error":"signed out: a long story"},
-{"provider":"claude","name":"Claude Code","kind":"subscription","plan":"max","user":"b@example.com","alias":"Work","windows":[
+{"provider":"claude","icon":"claude-color","name":"Claude Code","kind":"subscription","plan":"max","user":"b@example.com","alias":"Work","windows":[
  {"name":"5 hours","used":62.687105,"resetsAt":"2026-12-23T10:00:00Z","amount":3},
  {"name":"7 days · Fable","used":130}]},
 {"provider":"agy","name":"Antigravity","asOf":"2026-12-19T00:56:46+08:00","windows":[
@@ -30,13 +30,13 @@ func TestGatewayQuotas(t *testing.T) {
 		t.Fatalf("%v %d %s", err, w.Code, w.Body)
 	}
 	want := `{"cards":[` +
-		`{"name":"Claude Code","account":"Work","plan":"max","windows":[{"name":"5 hours","used":62.687105,"resetsAt":"2026-12-23T10:00:00Z"},{"name":"7 days · Fable","used":100}]},` +
+		`{"name":"Claude Code","provider":"claude","icon":"claude-color","account":"Work","plan":"max","windows":[{"name":"5 hours","used":62.687105,"resetsAt":"2026-12-23T10:00:00Z"},{"name":"7 days · Fable","used":100}]},` +
 		// the group's own window stands for its models; a group with none keeps them
-		`{"name":"Antigravity","asOf":"2026-12-19T00:56:46+08:00","windows":[{"name":"7 days","group":"Gemini","used":20},{"name":"Claude Opus 5.5","used":30}]},` +
-		`{"name":"Cursor","windows":[{"name":"On-demand","used":0,"display":"$0.00","unlimited":true},{"name":"Credits","text":"12 left"}]},` +
-		`{"name":"DeepSeek","balance":"$75.00","windows":[]},` +
+		`{"name":"Antigravity","provider":"agy","asOf":"2026-12-19T00:56:46+08:00","windows":[{"name":"7 days","group":"Gemini","used":20},{"name":"Claude Opus 5.5","used":30}]},` +
+		`{"name":"Cursor","provider":"cursor","windows":[{"name":"On-demand","used":0,"display":"$0.00","unlimited":true},{"name":"Credits","text":"12 left"}]},` +
+		`{"name":"DeepSeek","provider":"deepseek","balance":"$75.00","windows":[]},` +
 		// nothing to tell: last, by name alone, the error not repeated
-		`{"name":"WorkBuddy","account":"a@example.com","windows":[]}]}`
+		`{"name":"WorkBuddy","provider":"workbuddy","account":"a@example.com","windows":[]}]}`
 	if got := w.Body.String(); got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
@@ -101,5 +101,25 @@ func TestMagpieQuotasURL(t *testing.T) {
 	}
 	if magpieQuotaCards([]any{"x", jsonx.NewObject()}) == nil {
 		t.Error("nil cards")
+	}
+}
+
+// Two providers at one gateway are asked once; one that is off, not at all.
+func TestMagpieQuotaCards(t *testing.T) {
+	r := newRig(t)
+	r.up.handle = func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, magpieCardsAnswer) }
+	r.insert(t, map[string]any{"id": "m1", "type": "custom", "apiKey": "sk-magpie-1", "baseURL": r.url + "/v1"})
+	r.insert(t, map[string]any{"id": "m2", "type": "anthropic", "apiKey": "sk-magpie-1", "baseURL": r.url})
+	r.insert(t, map[string]any{"id": "o1", "type": "openai", "apiKey": "sk-other", "baseURL": r.url + "/other/v1"})
+	cards, ok := r.svc.MagpieQuotaCards(t.Context(), false)
+	if !ok || len(cards) != 5 {
+		t.Fatalf("ok %v, %d cards", ok, len(cards))
+	}
+	if reqs := r.up.take(); len(reqs) != 1 {
+		t.Fatalf("asked %d times", len(reqs))
+	}
+	r.up.handle = func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(502) }
+	if cards, ok = r.svc.MagpieQuotaCards(t.Context(), true); ok || len(cards) != 0 {
+		t.Fatalf("a gateway that fails: ok %v, %d cards", ok, len(cards))
 	}
 }

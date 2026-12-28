@@ -163,6 +163,7 @@ var (
 
 // bpS returns the browser panel's state, creating it on first use.
 func (a *App) bpS() *bpState {
+	a = a.artHost()
 	bpStatesMu.Lock()
 	defer bpStatesMu.Unlock()
 	s := bpStates[a]

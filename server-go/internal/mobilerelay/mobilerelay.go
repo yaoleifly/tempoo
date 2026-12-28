@@ -201,6 +201,12 @@ func TeamRelayAccount(st *jsonx.Object) (serverURL, registrationKey string) {
 	return c.serverURL, c.registrationKey
 }
 
+// TeamRelayReady: the team tunnel may dial the relay. relay.alma.now wants
+// the Alma account; a self-hosted relay may be open, and answers for itself.
+func TeamRelayReady(serverURL, registrationKey string) bool {
+	return registrationKey != "" || (serverURL != "" && serverURL != defaultRelayURL)
+}
+
 // ConnectCode is readMobileRelaySettings().connectCode: the stored pairing
 // code, "" for none (G37b: the push's `mac`).
 func ConnectCode(st *jsonx.Object) string {
@@ -496,7 +502,7 @@ func (s *Service) enable(w http.ResponseWriter, r *http.Request, b []byte, over 
 	if hasToken {
 		relayToken = jsonx.TrimJS(relayToken)
 	}
-	return s.mutate(w, r, func(c config, _ *jsonx.Object) []field {
+	return s.mutate(w, r, func(c config, st *jsonx.Object) []field {
 		code := c.connectCode
 		if code == "" {
 			code = s.generateConnectCode()
@@ -504,16 +510,18 @@ func (s *Service) enable(w http.ResponseWriter, r *http.Request, b []byte, over 
 		if !hasE2E {
 			e2e = c.e2e
 		}
-		key := c.registrationKey
+		var given *string
 		if hasToken {
-			key = relayToken
+			given = &relayToken
 		}
+		key, away := keysForMove(c, st, serverURL, given)
 		return []field{
 			{key: "enabled", val: true},
 			{key: "serverUrl", val: serverURL},
 			{key: "connectCode", val: code},
 			{key: "e2eEncryption", val: e2e},
 			{key: "registrationKey", val: key, undef: key == ""},
+			{key: "registrationKeys", val: away, undef: away == nil},
 		}
 	})
 }
@@ -652,7 +660,7 @@ func StoredAccountEmail(st *jsonx.Object) (string, bool) {
 }
 
 // StoredSignIn is the relay sign-in a stored settings object holds:
-// whether readMobileRelaySettings() has a registrationKey, and
+// whether the team tunnel may dial with it (TeamRelayReady), and
 // getMobileRelayPublicStatus().accountEmail (a string or nil). ok=false
 // for a section or key this port leaves to Node.
 func StoredSignIn(st *jsonx.Object) (signedIn bool, email any, ok bool) {
@@ -661,5 +669,5 @@ func StoredSignIn(st *jsonx.Object) (signedIn bool, email any, ok bool) {
 	if !ok {
 		return false, nil, false
 	}
-	return c.registrationKey != "", email, true
+	return TeamRelayReady(c.serverURL, c.registrationKey), email, true
 }

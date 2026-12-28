@@ -326,9 +326,10 @@ struct LoopRowTime: View {
     var body: some View {
         HStack(spacing: 3) {
             Image(systemName: GoalGlyph.loop).imageScale(.small)
-            if let next = loop.next { Text(GoalText.time(next)).monospacedDigit() }
+            if let next = loop.next { Text(GoalText.time(next)).monospacedDigit().lineLimit(1) }
         }
         .font(.footnote)
+        .fixedSize()
         .foregroundStyle(Theme.Text.secondary)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(loop.next.map { Text("Loop, next at \(GoalText.time($0))") } ?? Text("Loop"))

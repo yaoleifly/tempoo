@@ -232,7 +232,9 @@ func (c *SleepCalls) SleepPane(paneID string) error {
 	if c.Asleep.Has(paneID) || c.Waking(paneID) {
 		return nil
 	}
-	if c.Router.remoteAddress(paneID) != "" {
+	// A WSL distro's is this computer's: quitting its agent gives this
+	// computer's memory back (Discord: krin).
+	if c.Router.elsewhere(paneID) != "" {
 		return &RPCError{Code: "unsupported", Message: "chats on another computer stay awake"}
 	}
 	shown := c.paneSession(paneID)
@@ -317,9 +319,11 @@ func (c *SleepCalls) sleepOp(d AgentDeps, paneID string, shown *jsonx.Object) er
 
 // backgroundOf is what the pane's agent left running in the background
 // (BackgroundWork): a shell, a server, a subagent. Where the processes
-// can't be listed (Windows) nothing is known to run.
+// can't be listed (Windows) nothing is known to run; a WSL distro lists its
+// own.
 func (c *SleepCalls) backgroundOf(paneID string) []SleepProc {
-	if runtime.GOOS == "windows" {
+	machine := MachineOf(c.Router.remoteAddress(paneID))
+	if machine == "" && runtime.GOOS == "windows" || machine != "" && c.MachinePs == nil {
 		return nil
 	}
 	info, err := c.Router.CallDirect("pane.process_info", obj("pane_id", paneID), 3*time.Second)
@@ -335,6 +339,9 @@ func (c *SleepCalls) backgroundOf(paneID string) []SleepProc {
 	}
 	if len(fg) == 0 {
 		return nil
+	}
+	if machine != "" {
+		return BackgroundWork(ParseSleepPs(c.MachinePs(machine)), fg, 30)
 	}
 	return BackgroundWork(c.processesUnder(fg), fg, 30)
 }

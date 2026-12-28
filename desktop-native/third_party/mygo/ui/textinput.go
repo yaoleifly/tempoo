@@ -295,6 +295,9 @@ func (e *node) SetTextSelection(start, end int) *node {
 	}
 	n := ed.buf.n
 	start, end = min(max(start, 0), n), min(max(end, 0), n)
+	if start != ed.anchor || end != ed.caret {
+		ed.commitCompose()
+	}
 	ed.editorSelection = editorSelection{anchor: start, caret: end}
 	ed.hasDesired = false
 	if ed.area != nil {

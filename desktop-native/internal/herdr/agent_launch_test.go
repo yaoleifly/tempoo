@@ -2,6 +2,8 @@ package herdr
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"testing"
 )
@@ -54,6 +56,17 @@ func TestAgentLaunch(t *testing.T) {
 	json.Unmarshal([]byte(`{"models":[],"efforts":["low"],"launch":{"model":["--model"],"effort":["--effort","{effort}"]}}`), &v)
 	if l := ParseAgentLaunch(v); l.CanPick() || l.EffortArgs == nil {
 		t.Errorf("bad template: %+v", l)
+	}
+
+	// OpenCode: whether a running chat's model can be switched by the host.
+	for body, want := range map[string]bool{
+		`{"models":[{"id":"a/b"}],"launch":{"model":["--model","{model}"]},"switch":true}`: true,
+		`{"models":[{"id":"a/b"}],"launch":{"model":["--model","{model}"]}}`:               false,
+	} {
+		json.Unmarshal([]byte(body), &v)
+		if l := ParseAgentLaunch(v); l.Switch != want || !l.CanPick() {
+			t.Errorf("%s: %+v", body, l)
+		}
 	}
 }
 
@@ -155,5 +168,50 @@ func TestAgentLaunchCurrent(t *testing.T) {
 	}
 	if got := l.Args("", "xhigh"); len(got) != 0 {
 		t.Errorf("non-thinking default model args: %v", got)
+	}
+}
+
+// An empty list says why (Discord: jym); one that came, or that is still on
+// its way, has nothing to say.
+func TestLaunchProblem(t *testing.T) {
+	const why = `"problem":{"code":"failed","command":"omp models --json","detail":"addon is 19.8.6"}`
+	for in, want := range map[string]*LaunchProblem{
+		`{"models":[],` + why + `}`:                                         {"failed", "omp models --json", "addon is 19.8.6"},
+		`{"models":[],"problem":{"code":"missing","command":"agy models"}}`: {"missing", "agy models", ""},
+		`{"models":[],"loading":true,` + why + `}`:                          nil,
+		`{"models":[{"id":"m"}],` + why + `}`:                               nil,
+		`{"models":[],"problem":"no"}`:                                      nil,
+		`{"models":[]}`:                                                     nil,
+	} {
+		var v any
+		if err := json.Unmarshal([]byte(in), &v); err != nil {
+			t.Fatal(err)
+		}
+		if got := ParseAgentLaunch(v).Problem; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v", in, got)
+		}
+	}
+}
+
+func TestAgentLaunchAccountRequests(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("account") != "work+second" || q.Get("cwd") != "/my project" || q.Get("agent") != "codex" {
+			t.Errorf("wrong catalog request %s", r.URL)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if q.Get("fast") == "1" {
+			w.Write([]byte(`{"loading":true}`))
+			return
+		}
+		w.Write([]byte(`{"models":[{"id":"demo"}]}`))
+	}))
+	defer srv.Close()
+	b := &ChatBackend{Base: srv.URL, HTTP: srv.Client()}
+	if l, ok := b.AgentLaunchOfFast(t.Context(), "codex", "/my project", "work+second"); !ok || !l.Loading {
+		t.Fatal("fast request failed")
+	}
+	if l, ok := b.AgentLaunchOf(t.Context(), "codex", "/my project", "work+second"); !ok || l.Model("demo") == nil {
+		t.Fatal("full request failed")
 	}
 }

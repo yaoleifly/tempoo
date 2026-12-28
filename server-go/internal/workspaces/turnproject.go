@@ -2,7 +2,8 @@ package workspaces
 
 // go-bridge(turnproject): renderProjectContext of electron/projectCard.ts in
 // Go — the <project_card> block a turn of a project with a card or a run
-// configuration carries in its system prompt. Node POSTs {threadId} to
+// configuration carries in its system prompt, and the AGENTS.md files on the
+// way to its folder (agentsmd.go). Node POSTs {threadId, acp} to
 // TurnProjectPath and gets {"result": text} or {"fallback": reason}.
 //
 // Node keeps what parseProjectCard / parseProjectConfig leave to it here
@@ -95,8 +96,9 @@ func threadWorkspaceID(ctx context.Context, db *sql.DB, threadID string) (string
 	return "", errTurnProjectNode
 }
 
-// RenderProjectContext is renderProjectContext(threadId).
-func RenderProjectContext(ctx context.Context, db *sql.DB, threadID string) (string, error) {
+// RenderProjectContext is renderProjectContext(threadId, acp). acp: the turn
+// goes to an ACP agent, which reads the project's AGENTS.md files by itself.
+func RenderProjectContext(ctx context.Context, db *sql.DB, threadID string, acp bool) (string, error) {
 	wsID, err := threadWorkspaceID(ctx, db, threadID)
 	if err != nil || wsID == "" {
 		return "", err
@@ -121,6 +123,15 @@ func RenderProjectContext(ctx context.Context, db *sql.DB, threadID string) (str
 		return "", err
 	}
 	folders := renderProjectFolders(ws.Path(), ws.AdditionalPaths())
+	// A remote project's folder is on its own machine: nothing to read here.
+	if !acp && ws.RemoteHostID() == "" {
+		if text := renderAgentsMd(ws.Path()); text != "" {
+			if folders != "" {
+				folders += "\n"
+			}
+			folders += text
+		}
+	}
 	if card == nil && cfg == nil {
 		return folders, nil
 	}
@@ -205,6 +216,7 @@ func RenderProjectContext(ctx context.Context, db *sql.DB, threadID string) (str
 func (s *Service) ServeTurnProject(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ThreadID string `json:"threadId"`
+		ACP      bool   `json:"acp"`
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err == nil {
@@ -220,7 +232,7 @@ func (s *Service) ServeTurnProject(w http.ResponseWriter, r *http.Request) {
 		if db == nil {
 			return "", errTurnProjectNode
 		}
-		return RenderProjectContext(r.Context(), db, req.ThreadID)
+		return RenderProjectContext(r.Context(), db, req.ThreadID, req.ACP)
 	}()
 	if err != nil {
 		_ = json.NewEncoder(w).Encode(map[string]string{"fallback": errTurnProjectNode.Error()})

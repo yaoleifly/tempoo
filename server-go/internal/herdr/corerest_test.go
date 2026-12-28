@@ -313,7 +313,7 @@ func TestSweepRestsSleepingShells(t *testing.T) {
 	r := NewCallRouter(dir, nil, nil, func() (bool, bool) { return true, false }, func() *jsonx.Object { return snap }, func() {})
 	calls := &SleepCalls{Router: r, Asleep: asleep, Now: now, Pause: func(int) {}}
 	lastActive := map[string]float64{}
-	rested := []string{}
+	rested, read := []string{}, []string{}
 	w := &SleepSweep{
 		Calls:    calls,
 		Online:   func() bool { return true },
@@ -323,6 +323,7 @@ func TestSweepRestsSleepingShells(t *testing.T) {
 		},
 		LastActive: func(p *jsonx.Object) (float64, bool) {
 			id, _ := p.Val("pane_id").(string)
+			read = append(read, id)
 			at, ok := lastActive[id]
 			return at, ok
 		},
@@ -343,11 +344,29 @@ func TestSweepRestsSleepingShells(t *testing.T) {
 	if got := strings.Join(rested, ","); got != "hc:t4,hc:t5,hc:t6,hc:t7,hc:t8,hc:t9,hc:t10,hc:t11" {
 		t.Fatalf("first sweep rested %s", got)
 	}
-	rested = nil
+	// t3 went to sleep just now by its own word: no file can say it earlier.
+	asleep.Add(obj("pane_id", "hc:t3", "asleep", true, "slept_at", clock))
+	rested, read = nil, nil
 	clock += 60_000
 	w.Sweep()
 	if len(rested) != 0 {
 		t.Fatalf("asked again within RestRecheckMS: %v", rested)
+	}
+	// Each sweep runs over every sleeping chat; the files are read only for
+	// the one they can still change something for.
+	if got := strings.Join(read, ","); got != "hc:t2" {
+		t.Fatalf("second sweep read the files of %s", got)
+	}
+	// Nor for that one while its own transcript says enough.
+	read = nil
+	w.UsedWithin = func(p *jsonx.Object, idle float64) bool {
+		id, _ := p.Val("pane_id").(string)
+		at, ok := lastActive[id]
+		return ok && clock-at < idle
+	}
+	w.Sweep()
+	if len(rested)+len(read) != 0 {
+		t.Fatalf("rested %v, read the files of %v", rested, read)
 	}
 	clock += 6 * 60_000
 	w.Sweep()

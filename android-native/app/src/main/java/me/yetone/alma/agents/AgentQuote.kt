@@ -371,6 +371,7 @@ object HerdrQuote {
             HerdrChatItem.Kind.User -> {
                 if (item.queued) return null
                 val said = BoardContext.split(AgentQueued.display(raw)).first
+                if (me.yetone.alma.chat.RelayNote.of(said) != null) return null
                 val body = splitAll(said)?.second ?: said
                 body.ifEmpty { null }
             }

@@ -59,8 +59,13 @@ class ScreenPrivacy {
         const val DISMISSED = "dismissed"
         private val STATES = setOf("off", "on", DISMISSED, UNSUPPORTED)
 
-        /** The switch shows: the computer can put the curtain up. */
-        fun offered(state: String?): Boolean = state != null && state != UNSUPPORTED
+        /** The switch shows: the computer knows of the curtain. Also where it
+         *  couldn't put it up, or a choice left on could never be seen or
+         *  turned off (Discord: SayaGoodBye); [failed] says so under it. */
+        fun offered(state: String?): Boolean = state != null
+
+        /** Asked for, and the computer couldn't put it up. */
+        fun failed(choice: Boolean, state: String?): Boolean = choice && state == UNSUPPORTED
 
         /** The switch's value: the choice, but off while lifted at the computer. */
         fun shownOn(choice: Boolean, state: String?): Boolean = choice && state != DISMISSED

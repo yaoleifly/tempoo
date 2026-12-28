@@ -42,10 +42,12 @@ func (a *App) c1ArtLoadExternal(s *artState, path string, seq int) bool {
 			defer cancel()
 			b, err := cl.ArtFetchBytes(ctx, cl.ArtExternalBinaryURL(path), 64<<20)
 			var src ui.ImageSource
+			var play *ui.VideoPlayer
 			if err == nil {
 				src, err = ui.DecodeImage(b)
 				if err == nil {
 					releaseBitmapPixels(src)
+					play = gifPlayer(b)
 				}
 			}
 			a.update(func() {
@@ -64,7 +66,7 @@ func (a *App) c1ArtLoadExternal(s *artState, path string, seq int) bool {
 					}
 					return
 				}
-				v.img = src
+				v.img, v.imgPlay = src, play
 				v.imgW, v.imgH = ui.ImageSize(src)
 				v.zoom = 0
 			})

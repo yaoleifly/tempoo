@@ -2,7 +2,7 @@
 
 ## Overview
 
-This document outlines the design for Alma's plugin system. As a GUI application, Alma's plugin system is designed to be more powerful and user-friendly than TUI-based alternatives like OpenCode, with support for:
+This document outlines the design for Alma's plugin system. Because Alma is a GUI application, its plugin system is designed to be more powerful and user-friendly than TUI-based alternatives like OpenCode, with support for:
 
 - **UI Extensions**: React components, settings panels, sidebar items, toolbar buttons
 - **Tool Extensions**: Custom AI tools with visual feedback
@@ -736,6 +736,7 @@ type PluginPermission =
   | 'settings:write'            // Modify settings
   | 'providers:manage'          // Manage AI providers
   | 'tools:register'            // Register custom tools
+  | 'channels:register'         // Carry an outside network's chats to the user's bots
   | 'ui:webview'                // Create webview panels
 ```
 

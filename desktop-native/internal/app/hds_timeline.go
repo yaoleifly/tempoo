@@ -13,6 +13,8 @@ import (
 	"time"
 	"unicode"
 
+	"golang.org/x/text/transform"
+
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
@@ -61,13 +63,16 @@ func hdsTimeSectionTitle(sec int) string {
 	return i18n.T("herdr.sidebar.earlier", "Earlier")
 }
 
-// hdsClock is a short clock time: "3:04 PM", 15:04 in Japanese and Chinese.
+// hdsClock is a short clock time: "3:04 PM", 15:04 in Japanese and Chinese,
+// "오후 3:04" in Korean.
 func hdsClock(t time.Time) string {
 	switch czLang() {
 	case "ja", "zh":
 		return t.Format("15:04")
 	case "zh-TW":
 		return czAmPm(t) + t.Format("3:04")
+	case "ko":
+		return czAmPmKo(t) + t.Format("3:04")
 	}
 	return t.Format("3:04 PM")
 }
@@ -89,6 +94,11 @@ func hdsWeekday(t time.Time, wide bool) string {
 			return "週" + sxWeekdayZh[d]
 		}
 		return "周" + sxWeekdayZh[d]
+	case "ko":
+		if wide {
+			return sxWeekdayKo[d] + "요일"
+		}
+		return sxWeekdayKo[d]
 	}
 	if wide {
 		return t.Format("Monday")
@@ -106,6 +116,11 @@ func hdsMonthTitle(t time.Time, sameYear bool) string {
 			s = strconv.Itoa(t.Year()) + "年" + s
 		}
 		return s
+	case "ko":
+		if sameYear {
+			return strconv.Itoa(int(t.Month())) + "월"
+		}
+		return sxMonthTitle(t)
 	}
 	if sameYear {
 		return t.Format("January")
@@ -448,9 +463,22 @@ func hdsSnippetSpans(text, query string) []hdsMark {
 	}
 	runes := []rune(text)
 	// Fold rune by rune so indices stay in step with the text.
-	folded := make([]string, len(runes))
+	folded := make([]rune, len(runes))
+	var folder transform.Transformer
 	for i, r := range runes {
-		folded[i] = hdsFold(string(r))
+		if r <= unicode.MaxASCII {
+			folded[i] = unicode.ToLower(r)
+			continue
+		}
+		// transform.String resets the chain on each call. Reuse its buffers
+		// throughout this snippet without sharing state across searches.
+		if folder == nil {
+			folder = hdsFolder()
+		}
+		folded[i] = -1 // a removed mark or expansion cannot match a single rune
+		if f := []rune(hdsFoldWith(folder, string(r))); len(f) == 1 {
+			folded[i] = f[0]
+		}
 	}
 	on := make([]bool, len(runes))
 	for _, term := range terms {
@@ -458,7 +486,7 @@ func hdsSnippetSpans(text, query string) []hdsMark {
 		for i := 0; i+len(tr) <= len(runes); i++ {
 			ok := true
 			for k := range tr {
-				if folded[i+k] != string(tr[k]) {
+				if folded[i+k] != tr[k] {
 					ok = false
 					break
 				}

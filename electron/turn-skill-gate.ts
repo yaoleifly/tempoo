@@ -12,6 +12,21 @@
  * auto selection is switched off; a project boundary) keeps the tool.
  */
 
+/** A thread's skillIds when its skills are picked for each turn. */
+export const AUTO_SKILL_SELECTION = '__auto_skill__';
+
+/**
+ * Whether the turn's skills are picked for it. `__auto__` is the tools'
+ * marker: the desktop wrote it into skillIds until 0.4.3084, both for Auto
+ * and for the "all" default, so those chats never had a skill picked
+ * (postmortem 576).
+ */
+export function autoSkills(threadSkillIds: unknown, defaultSkillSelection: unknown): boolean {
+    if (threadSkillIds === AUTO_SKILL_SELECTION) return true;
+    if (threadSkillIds === '__auto__') return defaultSkillSelection !== 'all';
+    return (threadSkillIds === undefined || threadSkillIds === null) && defaultSkillSelection === 'auto';
+}
+
 /** Whether the thread's own choice is "no skills". */
 export function skillsChosenOff(threadSkillIds: unknown, defaultSkillSelection: unknown): boolean {
     if (Array.isArray(threadSkillIds)) return threadSkillIds.length === 0;

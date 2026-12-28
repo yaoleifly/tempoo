@@ -91,7 +91,13 @@ func KeysAnswer(v, toolKeys any) (keys []string, auto bool, why string) {
 }
 
 // ActiveToolsAnswer is the keys answer's initialActiveTools (nil: unset).
-func ActiveToolsAnswer(v any) []string {
+func ActiveToolsAnswer(v any) []string { return keysList(v, "initialActiveTools") }
+
+// LaterToolsAnswer is the keys answer's laterTools: new picks a long thread
+// names instead of loading (turnkeys LongThreadTokens).
+func LaterToolsAnswer(v any) []string { return keysList(v, "laterTools") }
+
+func keysList(v any, key string) []string {
 	sec, _ := jsonx.AsObject(v)
 	if sec == nil {
 		return nil
@@ -100,7 +106,7 @@ func ActiveToolsAnswer(v any) []string {
 	if res == nil {
 		return nil
 	}
-	l, _ := stringList(res.Val("initialActiveTools"))
+	l, _ := stringList(res.Val(key))
 	return l
 }
 

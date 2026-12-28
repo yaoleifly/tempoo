@@ -77,10 +77,17 @@ describe('tool-model reasoning floor (X: @Xezn_w)', () => {
             openai: { reasoningEffort: 'low', reasoningSummary: null },
             copilot: { reasoningEffort: 'low' },
         });
-        expect(buildAuxReasoningProviderOptions(ctx({ providerType: 'custom', customApiFormat: 'openai-chat', customOptionsKey: 'relay', modelId: 'qwen3-max' }))).toEqual({
+        expect(buildAuxReasoningProviderOptions(ctx({ providerType: 'custom', customApiFormat: 'openai-chat', customOptionsKey: 'relay', modelId: 'kimi-k3' }))).toEqual({
             openai: { reasoningEffort: 'low', reasoningSummary: null },
             relay: { reasoningEffort: 'low' },
         });
+        // A model with an off switch of its own does not think for a title.
+        const none = { reasoningEffort: 'none', reasoningSummary: null, forceReasoning: true, systemMessageMode: 'system' };
+        expect(buildAuxReasoningProviderOptions(ctx({ providerType: 'custom', customApiFormat: 'openai-chat', customOptionsKey: 'relay', modelId: 'qwen3-max' }))).toEqual({
+            openai: none,
+            relay: { enable_thinking: false },
+        });
+        expect(buildAuxReasoningProviderOptions(ctx({ providerType: 'openai', modelId: 'deepseek-v4.1-flash' }))).toEqual({ openai: none });
         expect(buildAuxReasoningProviderOptions(ctx({ providerId: 'plugin:cursor', pluginSdkType: 'openai-compatible', modelId: 'gpt-5' }))).toEqual({
             'plugin-plugin:cursor': { reasoningEffort: 'low' },
         });

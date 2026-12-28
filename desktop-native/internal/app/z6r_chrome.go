@@ -200,9 +200,9 @@ func z6rTabStrip(c *ui.Context, ids, labels []string, cur string) (drawn bool, c
 }
 
 // z6rChTabs is Channels' tab list as the retro tab strip.
-func z6rChTabs(c *ui.Context, st *chState) bool {
-	ids, labels := make([]string, len(chTabs)), make([]string, len(chTabs))
-	for i, t := range chTabs {
+func z6rChTabs(c *ui.Context, st *chState, tabs []chTab) bool {
+	ids, labels := make([]string, len(tabs)), make([]string, len(tabs))
+	for i, t := range tabs {
 		ids[i], labels[i] = t.id, t.label
 	}
 	drawn, clicked := z6rTabStrip(c, ids, labels, st.tab)

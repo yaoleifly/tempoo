@@ -3,7 +3,8 @@
 package app
 
 // ⌘Enter while the agent works stops the turn (the Stop button's Esc)
-// and sends the message; a plain Enter only sends it.
+// and sends the message once the turn has ended; a plain Enter only
+// sends it.
 
 import (
 	"bytes"
@@ -30,6 +31,9 @@ func TestE2EHdcInterruptSend(t *testing.T) {
 	inner := hdcFakeHerdr(t, fx)
 	var mu sync.Mutex
 	var calls []string // "agent.prompt <text>" / "pane.send_keys <keys>"
+	// The agent takes a while to stop after Esc, as in the middle of a command.
+	const winds = 1200 * time.Millisecond
+	var escAt, promptAt time.Time
 	u, _ := url.Parse(inner.URL)
 	proxy := httputil.NewSingleHostReverseProxy(u)
 	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -44,14 +48,30 @@ func TestE2EHdcInterruptSend(t *testing.T) {
 				} `json:"params"`
 			}
 			json.Unmarshal(body, &req)
+			var answer map[string]any
 			mu.Lock()
+			ended := !escAt.IsZero() && time.Since(escAt) > winds
 			switch req.Method {
 			case "agent.prompt":
 				calls = append(calls, "prompt "+req.Params.Text)
+				promptAt = time.Now()
 			case "pane.send_keys":
 				calls = append(calls, "keys "+strings.Join(req.Params.Keys, ","))
+				if escAt.IsZero() {
+					escAt = time.Now()
+				}
+			case "pane.get":
+				answer = map[string]any{"pane": map[string]any{"agent_status": map[bool]string{false: "working", true: "idle"}[ended]}}
+			case "pane.read":
+				if ended {
+					answer = map[string]any{"read": map[string]any{"text": "✻ Sautéed for 2s · done 11:01 PM\n\n────\n❯ \n────"}}
+				}
 			}
 			mu.Unlock()
+			if answer != nil {
+				json.NewEncoder(w).Encode(map[string]any{"result": answer})
+				return
+			}
 		}
 		proxy.ServeHTTP(w, r)
 	}))
@@ -114,6 +134,12 @@ func TestE2EHdcInterruptSend(t *testing.T) {
 	}
 	if got := send("Use the ledger instead", ui.Cmd); !strings.HasPrefix(got, "keys esc | prompt Use the ledger instead") {
 		t.Fatalf("⌘Enter: %s; want Esc, then the prompt", got)
+	}
+	mu.Lock()
+	waited := promptAt.Sub(escAt)
+	mu.Unlock()
+	if waited < winds {
+		t.Fatalf("the prompt went %v after Esc, into the turn that was still ending", waited)
 	}
 	if got := send("And add a test", 0); strings.Contains(got, "keys esc") || !strings.HasPrefix(got, "prompt And add a test") {
 		t.Fatalf("Enter: %s; want only the prompt", got)

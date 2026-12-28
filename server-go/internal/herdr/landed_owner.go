@@ -16,12 +16,16 @@ package herdr
 // so in the default branch, or was there and has been changed since.
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 // landedPane is a pane with its folder and its chat's time, in ms since the
@@ -120,52 +124,95 @@ func gitUnquote(p string) string {
 // landsByContent reads; a bigger branch keeps merge-tree's answer.
 const landedContentMax = 50_000
 
+// landedPathspecMax is the most bytes of file names one git command is given:
+// Windows takes 32 KB in all.
+const landedPathspecMax = 24_000
+
+// literalPath makes a pathspec of a file as a patch names it: from the top of
+// the repository, whichever folder of it git runs in, and no pattern.
+const literalPath = ":(top,literal)"
+
+// gitLines is landedGitLines, or a test's.
+type gitLines func(ctx context.Context, args []string, cwd string, each func(line []byte) bool) error
+
 // landsByContent is whether every line HEAD added or removed since it left
 // base is so in base too, or was so there once (base changed it again
 // after a squash or rebase). A handful of lines out of a thousand may
 // differ: main took the change and reworded a line of it.
-func landsByContent(ctx context.Context, run gitRun, cwd, base, head, mb string) bool {
+//
+// Only the branch's own lines are kept. How base differs from it, and what
+// base did since, is as big as all the work of everyone else.
+func landsByContent(ctx context.Context, lines gitLines, cwd, base, head, mb string) bool {
 	diff := []string{"--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "-U0"}
-	out, err := run(ctx, append(append([]string{"diff"}, diff...), mb, head), cwd)
-	if err != nil {
+	ours, files := map[diffLine]bool{}, map[string]bool{}
+	read := patchReader{each: func(path string, sign byte, text []byte) bool {
+		if k := (diffLine{path, sign, string(text)}); !ours[k] {
+			ours[k], files[path] = true, true
+		}
+		return true
+	}}
+	if lines(ctx, append(append([]string{"diff"}, diff...), mb, head), cwd, read.line) != nil {
 		return false
 	}
-	ours := diffLineSet(out)
 	if len(ours) == 0 {
 		return false
 	}
-	if out, err = run(ctx, append(append([]string{"diff"}, diff...), base, head), cwd); err != nil {
+
+	missing, paths := map[diffLine]bool{}, map[string]bool{}
+	read = patchReader{only: files, each: func(path string, sign byte, text []byte) bool {
+		if ours[diffLine{path, sign, string(text)}] {
+			missing[diffLine{path, sign, string(text)}], paths[path] = true, true
+		}
+		return true
+	}}
+	args := append(append([]string{"diff"}, diff...), base, head)
+	if of := literalPaths(files); of != nil {
+		args = append(append(args, "--"), of...)
+	}
+	if lines(ctx, args, cwd, read.line) != nil {
 		return false
 	}
-	missing := map[diffLine]bool{}
-	paths := map[string]bool{}
-	for k := range diffLineSet(out) {
-		if ours[k] {
-			missing[k] = true
-			paths[k.path] = true
-		}
-	}
+	// Few enough for the branch to count as landed.
+	few := func() bool { return len(missing) == 0 || (len(missing) <= 3 && len(missing)*1000 <= len(ours)) }
 	if len(missing) == 0 {
 		return true
 	}
 	if len(paths) > 200 {
 		return false
 	}
-	args := append(append([]string{"log"}, diff...), "-p", "--format=", mb+".."+base, "--")
+
+	args = append(append([]string{"log"}, diff...), "-p", "--format=", mb+".."+base, "--")
 	for p := range paths {
-		args = append(args, ":(literal)"+p)
+		args = append(args, literalPath+p)
 	}
-	if out, err = run(ctx, args, cwd); err != nil {
+	read = patchReader{only: paths, each: func(path string, sign byte, text []byte) bool {
+		if !missing[diffLine{path, sign, string(text)}] {
+			return true
+		}
+		delete(missing, diffLine{path, sign, string(text)})
+		return !few() // the rest of the log can't change the answer
+	}}
+	if lines(ctx, args, cwd, read.line) != nil {
 		return false
 	}
-	was := diffLineSet(out)
-	left := 0
-	for k := range missing {
-		if !was[k] {
-			left++
-		}
+	return few()
+}
+
+// literalPaths are pathspecs for files, nil when they are too many for one
+// command: git is asked for every file then.
+func literalPaths(files map[string]bool) []string {
+	if len(files) > 200 {
+		return nil
 	}
-	return left == 0 || (left <= 3 && left*1000 <= len(ours))
+	out, n := make([]string, 0, len(files)), 0
+	for p := range files {
+		out = append(out, literalPath+p)
+		n += len(literalPath) + len(p) + 1
+	}
+	if n > landedPathspecMax {
+		return nil
+	}
+	return out
 }
 
 // shortstatLines is the insertions and deletions git diff --shortstat
@@ -189,46 +236,54 @@ type diffLine struct {
 	text string
 }
 
-// diffLineSet is the lines a -U0 patch (git diff or git log -p) adds and
-// removes, leaving out those too short to tell one change from another
-// (fewer than four characters besides spaces).
-func diffLineSet(patch string) map[diffLine]bool {
-	out := map[diffLine]bool{}
-	path, minus := "", ""
-	header := false
-	for _, l := range strings.Split(patch, "\n") {
-		switch {
-		case strings.HasPrefix(l, "diff --git "):
-			header, path, minus = true, "", ""
-			continue
-		case header && strings.HasPrefix(l, "--- "):
-			minus = diffPath(l[4:], "a/")
-			continue
-		case header && strings.HasPrefix(l, "+++ "):
-			path = diffPath(l[4:], "b/")
-			if path == "" {
-				path = minus
-			}
-			continue
-		case strings.HasPrefix(l, "@@"):
-			header = false
-			continue
+// patchReader reads a -U0 patch (git diff or git log -p) a line at a time and
+// hands each the lines it adds and removes, trimmed, leaving out those too
+// short to tell one change from another (fewer than four characters besides
+// spaces). text is only for the call; each says false to stop.
+type patchReader struct {
+	only map[string]bool // the files that matter; nil is all
+	each func(path string, sign byte, text []byte) bool
+
+	path, minus string
+	header      bool
+}
+
+func (p *patchReader) line(l []byte) bool {
+	switch {
+	case bytes.HasPrefix(l, []byte("diff --git ")):
+		p.header, p.path, p.minus = true, "", ""
+		return true
+	case p.header && bytes.HasPrefix(l, []byte("--- ")):
+		p.minus = diffPath(jsonx.DecodeUTF8(l[4:]), "a/")
+		return true
+	case p.header && bytes.HasPrefix(l, []byte("+++ ")):
+		if p.path = diffPath(jsonx.DecodeUTF8(l[4:]), "b/"); p.path == "" {
+			p.path = p.minus
 		}
-		if header || path == "" || l == "" || (l[0] != '+' && l[0] != '-') {
-			continue
+		if p.only != nil && !p.only[p.path] {
+			p.path = ""
 		}
-		text := strings.TrimSpace(l[1:])
-		n := 0
-		for _, r := range text {
-			if !unicode.IsSpace(r) {
-				n++
-			}
-		}
-		if n >= 4 {
-			out[diffLine{path, l[0], text}] = true
+		return true
+	case bytes.HasPrefix(l, []byte("@@")):
+		p.header = false
+		return true
+	}
+	if p.header || p.path == "" || len(l) == 0 || (l[0] != '+' && l[0] != '-') {
+		return true
+	}
+	text := l[1:]
+	if !utf8.Valid(text) {
+		text = []byte(jsonx.DecodeUTF8(text))
+	}
+	text = bytes.TrimSpace(text)
+	n := 0
+	for i := 0; i < len(text) && n < 4; {
+		r, w := utf8.DecodeRune(text[i:])
+		if i += w; !unicode.IsSpace(r) {
+			n++
 		}
 	}
-	return out
+	return n < 4 || p.each(p.path, l[0], text)
 }
 
 // diffPath is a ---/+++ line's path without its a/ or b/; "" for /dev/null.

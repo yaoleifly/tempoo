@@ -29,11 +29,17 @@ func (a *App) botAuthorBadge(c *ui.Context, p *theme.Palette, m *api.Message, st
 	if seed == "" {
 		seed = ba.Name
 	}
+	a.botPicNeed(ba.Avatar)
 	ui.Row(c.Key("bot-author-"+m.ID)).Padding(0, 13, 0, 13).Margin(0, 0, 3.25, 0).Gap(6).AlignItems(ui.Center).Children(func() {
 		botAvatarLive(c.Key("av"), p, ba.Avatar, colorHex, seed, 18, a.botMessageMood(m, streaming, last), "msg-"+m.ID, false)
 		ui.Text(c, ba.Name).FontSize(textXs).FontWeight(600).LineHeight(lhXs).TextColor(p.Foreground).Unselectable()
-		if ba.Slug != "" {
-			ui.Text(c, "@"+ba.Slug).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
+		// What wrote it, once the server says; the handle before that.
+		by := botRanLabel(ba.Name, ba.Harness, ba.ModelName)
+		if by == "" && ba.Slug != "" {
+			by = "@" + ba.Slug
+		}
+		if by != "" {
+			ui.Text(c, by).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0).Unselectable()
 		}
 	})
 }
@@ -47,11 +53,18 @@ func (a *App) botAuthorBadge(c *ui.Context, p *theme.Palette, m *api.Message, st
 // a group chat says who is typing: "A is thinking", "A and B are thinking",
 // "A and 3 more are thinking", with up to three avatars stacked.
 func (a *App) botTypingBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
-	if ts == nil || !a.generating[ts.id] {
+	if ts == nil {
+		return
+	}
+	// A room is at work while a member thinks: the members think in threads
+	// of their own, and a server from before postmortem 539 leaves the room
+	// out of generating_snapshot.
+	room := a.botRoomFor(ts.id)
+	if room == nil && !a.generating[ts.id] {
 		return
 	}
 	var who []api.BotAuthorMeta
-	if room := a.botRoomFor(ts.id); room != nil {
+	if room != nil {
 		for _, id := range a.botRoomThinking(room) {
 			if ba, ok := a.botCapsuleAuthor(room, id); ok {
 				who = append(who, ba)
@@ -247,8 +260,16 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 						bg = p.Foreground.Alpha(.08)
 						border = col.Alpha(.75)
 					}
-					chip := ui.Row(c.Key("rm-mem-"+m.BotID)).Padding(2.5, 8).Gap(5).AlignItems(ui.Center).
-						Radius(999).Background(bg).Border(1, border)
+					chip := ui.ButtonBase(c.Key("rm-mem-"+m.BotID)).Padding(2.5, 8).Gap(5).AlignItems(ui.Center).
+						Radius(999).Border(1, border).Label(m.Name)
+					if chip.Hovered() {
+						bg = p.Foreground.Alpha(.08)
+					}
+					chip.Background(bg).Transition(colorFade(hoverDuration))
+					if chip.Clicked() {
+						a.botsOpenEditor(m.BotID) // its model and the rest
+					}
+					a.botRoomMemberTip(c, p, chip, room, &m)
 					chip.Children(func() {
 						// A speaking bot's state is a pulsing dot on its avatar;
 						// the turn's clock and the spinner live in the capsule
@@ -263,6 +284,10 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 						label := m.Name
 						label += botRoomRoleSuffix(room.Mode, m.Role)
 						ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).Unselectable()
+						if runs := a.botRoomRuns(room, &m); runs != "" {
+							ui.Text(c, runs).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
+								MaxWidth(180).MaxLines(1).Ellipsis("…").Unselectable()
+						}
 					})
 				}
 				// Add member toggle button
@@ -365,6 +390,9 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 						}
 					}
 				}
+				if d6SmButton(c.Key("rm-create"), p, btnGhost, T("settings.bots.createBot", "Create Bot")+"…", false).Clicked() {
+					a.botRoomCreateOpen(room.ThreadID)
+				}
 			})
 		}
 
@@ -373,6 +401,7 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 			a.botRoomGoalBoard(c, p, room, g)
 		}
 	})
+	a.botRoomCreateDialog(c, p, room)
 }
 
 func (a *App) botRoomGoalBoard(c *ui.Context, p *theme.Palette, room *api.BotRoom, g *api.BotGoal) {
@@ -482,7 +511,7 @@ func (a *App) sbBotsUnderCard() bool {
 func (a *App) sbBotsListed() []api.BotProfile {
 	card := a.sbBotsUnderCard()
 	out := make([]api.BotProfile, 0, len(a.bots.bots))
-	for _, b := range a.bots.bots {
+	for _, b := range botsInOrder(a.bots.bots, a.bots.order.local) {
 		if b.Enabled && !(b.IsDefault && card) {
 			out = append(out, b)
 		}
@@ -522,6 +551,7 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 			for _, bot := range bots {
 				active := bot.DmThreadID != nil && *bot.DmThreadID != "" && a.current == *bot.DmThreadID
 				row := a.sbBotsRow(c, p, "sb-bot-"+bot.ID, bot.Name, active)
+				a.sbBotRowDrag(row, &bot, bots)
 				if row.Clicked() {
 					a.openBotDM(bot.ID)
 				}
@@ -539,6 +569,7 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 					if view, _ := a.botDMViewLabel(); m.Item(view).Chosen() { // bots_dm_view.go
 						a.botDMSetChatView(!a.botDMChatView())
 					}
+					a.botsOrderMenu(m)
 					if !bot.IsDefault {
 						m.Separator()
 						if m.Item(T("settings.bots.deleteBotMenu", "Delete Bot…")).Chosen() {
@@ -755,7 +786,7 @@ func botRoomRoleSuffix(mode, role string) string {
 }
 
 // msgFoldsWhileLive: the message's live thinking stays folded until opened
-// by hand. Settings → Chat "Auto-collapse reasoning" asks it of every turn;
+// by hand. Settings → Chat "Fold thinking" asks it of every turn;
 // a bot's message in a room always does, since a relay where each bot thinks
 // in turn laid every bot's thinking out one after another (yetone, room
 // "all").

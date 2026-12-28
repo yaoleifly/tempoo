@@ -121,8 +121,8 @@ func deltaText(d any) string {
 }
 
 // addDeltaText appends a delta's text to the reply.
-func (g *gen) addDeltaText(messageID, text string) {
-	g.accumulatedText += text
+func (g *gen) addDeltaText(messageID, text string, starts bool) {
+	g.accumulatedText = g.part.Add(g.accumulatedText, messageID, text, starts)
 	if g.countedText == nil {
 		g.countedText = map[string]string{}
 	}
@@ -146,20 +146,20 @@ func (g *gen) addFrameText(row *jsonx.Object) {
 	if id == "" || !ok || msg.Val("role") != "assistant" {
 		return
 	}
-	var text strings.Builder
+	var texts []string
 	for _, p := range parts(msg) {
 		if !jsonx.Truthy(get(p, "parentToolCallId")) {
 			if s, ok := get(p, "text").(string); ok && isReplyTextPart(strField(p, "type")) {
-				text.WriteString(s)
+				texts = append(texts, s)
 			}
 		}
 	}
-	full := text.String()
+	full := strings.Join(texts, "")
 	counted := g.countedText[id]
 	if len(full) <= len(counted) || !strings.HasPrefix(full, counted) {
 		return
 	}
-	g.accumulatedText += full[len(counted):]
+	g.accumulatedText = g.part.AddFrame(g.accumulatedText, id, texts, len(counted))
 	if g.countedText == nil {
 		g.countedText = map[string]string{}
 	}
@@ -189,7 +189,7 @@ func (b *Bot) handleMessageDelta(threadID, messageID string, deltas []any) {
 		}
 		switch text := deltaText(d); {
 		case text != "":
-			g.addDeltaText(messageID, text)
+			g.addDeltaText(messageID, text, dt == "part_add")
 		case dt == "part_add" && (partType == "tool-invocation" || (strings.HasPrefix(partType, "tool-") && !strings.Contains(partType, "result"))):
 			g.toolStatus++
 			g.hadToolCalls = true
@@ -228,7 +228,7 @@ func textOf(msg *jsonx.Object, withOutput bool) string {
 			}
 		}
 	}
-	return jsonx.TrimJS(strings.Join(texts, "\n"))
+	return chanops.JoinParts(texts)
 }
 
 // handleGenerationCompleted is MessageBridge.handleGenerationCompleted: the

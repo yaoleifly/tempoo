@@ -148,7 +148,10 @@ func (e *memEmbed) options() []memEmbedOpt {
 		case "google":
 			fallback = memGoogleEmbeds
 		}
-		if len(found) == 0 {
+		// Magpie says which models embed, and runs no other: OpenAI's names
+		// picked here failed every time (X: @OoopsHh).
+		magpie := isMagpieProv(&api.ProvConfig{ID: pr.ID, BaseURL: pr.BaseURL, APIKey: pr.APIKey})
+		if len(found) == 0 && !magpie {
 			for _, id := range fallback {
 				add(id, id)
 			}

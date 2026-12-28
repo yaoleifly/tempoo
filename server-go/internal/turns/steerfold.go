@@ -26,6 +26,8 @@
 // Node's take still runs where Go would not reproduce it: a steer with a file
 // part (the attachment pipeline) or one converting to images (the vision
 // strip), a queue Go holds no bodies for, a conversion fallback, no socket.
+// A Node-less turn has no such take: Go runs its files too, and a fold it
+// refuses ends the turn (steerfold_local.go).
 //
 // Kill switch: ALMA_NODE_GEN_STEERING=1 (also ALMA_NODE_GEN_OWNER /
 // ALMA_NODE_GEN_REGISTRY).
@@ -38,7 +40,9 @@ import (
 	"errors"
 	"log"
 	"os"
+	"slices"
 	"strings"
+
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -86,15 +90,19 @@ func (t *turn) foldSteersInGo() (*steerFold, string) {
 	if len(ids) == 0 || len(bodies) != len(ids) {
 		return nil, "bodies not in Go"
 	}
-	for _, b := range bodies {
-		if steerHasFilePart(b) {
-			return nil, "file part"
-		}
+	files := slices.ContainsFunc(bodies, steerHasFilePart)
+	if files && !local {
+		return nil, "file part"
 	}
 	steers, err := ConvertHistory(&TurnHistoryRequest{Messages: bodies})
 	switch {
 	case err != nil:
 		return nil, err.Error()
+	case files:
+		var why string
+		if steers, why = t.steerFilesLocal(steers); why != "" {
+			return nil, why
+		}
 	case messagesContainImages(steers):
 		return nil, "images"
 	}
@@ -121,6 +129,9 @@ func (t *turn) foldSteersInGo() (*steerFold, string) {
 			if why := t.settleSteeredLocal(ctx, db, prev); why != "" {
 				return nil, why
 			}
+		}
+		if files {
+			t.recordSteerFiles(ctx)
 		}
 		t.r.SteerTake(threadID, ids)
 		t.markSteeringDelivered(ids)
@@ -198,8 +209,10 @@ func settleSteerInterruptedParts(parts []ai.UIMessagePart) bool {
 	}
 	return changed
 }
+
 // steerHasFilePart: steeringModelMessages' hasFileParts (a part of type
-// "file"), the attachment pipeline Go leaves to Node.
+// "file"), the attachment pipeline: Go's for a Node-less turn
+// (steerFilesLocal), else Node's.
 func steerHasFilePart(body json.RawMessage) bool {
 	var m struct {
 		Parts []struct {

@@ -98,7 +98,7 @@ func (t *Transcript) backgroundJob(raw string, at int64) *Tool {
 	if call != nil && call.hasTime {
 		started = call.time
 	}
-	return newTool("id", taskID, "name", name, "input", inputV, "result", orUndef(truncate(result, 6000)), "done", true, "started_at", started)
+	return newTool("id", taskID, "name", name, "input", inputV, "result", orUndef(truncateResult(result, 6000)), "done", true, "started_at", started)
 }
 
 // backgroundCall is the tool call whose result said it started job taskID,

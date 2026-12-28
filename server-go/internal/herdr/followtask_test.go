@@ -300,6 +300,48 @@ func TestTaskFollowWorkspaceGone(t *testing.T) {
 	}
 }
 
+// A chat in WSL works in /home/u/app, which Windows doesn't have: its watch
+// ended the first time it stopped, and "done" was never told (krin).
+func TestTaskFollowFolderOnAnotherMachine(t *testing.T) {
+	for _, pane := range []string{"hc:wsl-ubuntu/t1", "hc:devbox/t4"} {
+		r := newFollowRig(t)
+		r.watch(pane)
+		r.set(pane, "done", assistantSaid("All done."))
+		if err := os.Remove(r.cwd); err != nil {
+			t.Fatal(err)
+		}
+		r.change(pane, "working", "done")
+		r.fire(SettleMS)
+		if s := r.takeStops(); len(s) != 1 || s[0].LastReply != "All done." {
+			t.Fatalf("%s: stops %+v", pane, s)
+		}
+		if r.f.o.Watches.Get(pane) == nil {
+			t.Fatalf("%s: its watch ended", pane)
+		}
+	}
+}
+
+func TestFolderGone(t *testing.T) {
+	here := t.TempDir()
+	gone := filepath.Join(here, "gone")
+	for _, c := range []struct {
+		pane, cwd string
+		want      bool
+	}{
+		{"hc:t1", here, false},
+		{"hc:t1", gone, true},
+		{"w1:p1", gone, true},
+		{"hc:wsl-ubuntu/t1", gone, false},
+		{"hc:t1", "", false},
+		{"hc:t1", "not/absolute", false},
+		{"hc:t1", `\\wsl.localhost\Ubuntu\home\u\app`, false},
+	} {
+		if got := folderGone(c.pane, c.cwd); got != c.want {
+			t.Errorf("folderGone(%q, %q) = %v", c.pane, c.cwd, got)
+		}
+	}
+}
+
 func TestTaskFollowTransportRetries(t *testing.T) {
 	r := newFollowRig(t)
 	r.watch("p1")
@@ -501,7 +543,8 @@ func TestTaskFollowMirrorsNode(t *testing.T) {
 		"const minutes = Math.round((Date.now() - (w.activeAt ?? w.startedAt)) / 60_000);",
 		"onStop({ ...(await this.stopOf(watch, status)), idleMinutes: Math.max(minutes, Math.round((watch.nudgeMs ?? STALL_MS) / 60_000)) });",
 		"const cwd = p?.foreground_cwd || p?.cwd;",
-		"if (!cwd || fs.existsSync(cwd)) return false;",
+		"if (!cwd || machineOf(fromCoreId(paneId)) || !path.isAbsolute(cwd) || /^[\\\\/]{2}wsl(\\.localhost|\\$)[\\\\/]/i.test(cwd)) return false;",
+		"if (fs.existsSync(cwd)) return false;",
 		"return pane ? pane.agent_status || 'unknown' : null;",
 		"if (status === 'blocked' || question) {",
 		"const screen = await this.call('pane.read', { pane_id: paneId, source: 'visible', format: 'text' }, 3_000)",

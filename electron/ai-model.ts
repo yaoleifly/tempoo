@@ -8,7 +8,7 @@ import type { SharedV4ProviderOptions, JSONObject } from '@ai-sdk/provider';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { pickCustomUserAgent, forceCustomUserAgent } from './services/customUserAgent';
+import { withCustomUserAgent } from './services/customUserAgent';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createAzure } from '@ai-sdk/azure';
 import { type Provider } from './database-sqlite';
@@ -26,6 +26,7 @@ import { withStreamingFallback } from './streaming-fallback';
 import { withLlmSession, withUsageTracking, type UsagePurpose } from './usage-tracking';
 import { wrapFetchWithStreamUsageFallback } from './streamUsageOption';
 import { wrapFetchWithCacheControlFallback } from './cacheControlFallback';
+import { wrapFetchWithRefusedParams } from './refusedParamsFallback';
 import { wrapFetchWithGoogleThinkingLevelFallback } from './reasoning-provider-options';
 import { applyAuxReasoning, toolModelThinking } from './aux-reasoning';
 import { withThinkingDisabled } from './aux-thinking-off';
@@ -54,7 +55,7 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
             const openai = createOpenAI({
                 apiKey: provider.apiKey,
                 baseURL: provider.baseURL || undefined,
-                fetch: withResponsesMessageType(openaiNetworkFetch),
+                fetch: withResponsesMessageType(wrapFetchWithRefusedParams(modelId, openaiNetworkFetch)),
             });
             return openai(modelId);
         }
@@ -116,7 +117,7 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
                 // Responses API uses the /openai/v1 data plane and should NOT send api-version.
                 apiVersion: provider.isResponseAPI ? undefined : provider.apiVersion || '2024-08-01-preview',
                 useDeploymentBasedUrls: !provider.isResponseAPI,
-                fetch: withResponsesMessageType(openaiNetworkFetch),
+                fetch: withResponsesMessageType(wrapFetchWithRefusedParams(modelId, openaiNetworkFetch)),
             });
             return provider.isResponseAPI ? azure.responses(modelId) : azure.chat(modelId);
         }
@@ -294,10 +295,9 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
                     // Invalid baseURL is handled downstream by the SDK.
                 }
             }
-            const customUserAgent = pickCustomUserAgent(customHeadersObj);
             // Per-model extra body fields (e.g. {"chat_template_kwargs": {"enable_thinking": false}})
             // merged into every JSON request body; the model-configured value wins.
-            const baseFetch: typeof fetch = (input, init) => openaiNetworkFetch(input, forceCustomUserAgent(init, customUserAgent));
+            const baseFetch = withCustomUserAgent(customHeadersObj, openaiNetworkFetch);
             const sendFetch = withModelExtraBody(modelEntry?.extraBody, baseFetch);
             // Custom fetch wrapper to convert max_tokens to max_completion_tokens if needed
             const customFetch: typeof fetch = provider.useMaxCompletionTokens
@@ -327,7 +327,7 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
                 name: provider.name,
                 apiKey: provider.apiKey,
                 baseURL: provider.baseURL!,
-                fetch: wrapFetchWithStreamUsageFallback(wrapFetchWithCacheControlFallback(customFetch)),
+                fetch: wrapFetchWithStreamUsageFallback(wrapFetchWithCacheControlFallback(wrapFetchWithRefusedParams(modelId, customFetch))),
                 headers: customHeadersObj,
                 includeUsage: true,
             });
@@ -415,7 +415,7 @@ async function getAIModelForPluginProvider(providerId: string, modelId: string) 
                 name: `plugin-${providerId}`,
                 apiKey: sdkConfig.apiKey,
                 baseURL: sdkConfig.baseURL,
-                fetch: wrapFetchWithCacheControlFallback(wrapFetchWithProxy(sdkConfig.fetch)),
+                fetch: wrapFetchWithCacheControlFallback(wrapFetchWithRefusedParams(modelId, wrapFetchWithProxy(sdkConfig.fetch))),
                 headers: sdkConfig.headers,
             });
             return compatible.chatModel(modelId);
@@ -427,7 +427,7 @@ async function getAIModelForPluginProvider(providerId: string, modelId: string) 
             const openai = createOpenAI({
                 apiKey: sdkConfig.apiKey,
                 baseURL: sdkConfig.baseURL,
-                fetch: withResponsesMessageType(wrapFetchWithProxy(sdkConfig.fetch)),
+                fetch: withResponsesMessageType(wrapFetchWithRefusedParams(modelId, wrapFetchWithProxy(sdkConfig.fetch))),
                 headers: sdkConfig.headers,
             });
             // Use Responses API if explicitly requested by the plugin

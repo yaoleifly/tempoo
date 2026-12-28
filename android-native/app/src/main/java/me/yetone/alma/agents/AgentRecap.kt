@@ -16,11 +16,13 @@ package me.yetone.alma.agents
 
 import me.yetone.alma.support.JsonValue
 
-/** One recap Alma wrote of a chat: [after] is the id of the item it follows. */
-data class HerdrRecap(val id: String, val text: String, val time: java.time.Instant?, val after: String) {
+/** One recap Alma wrote of a chat: [after] is the id of the item it follows,
+ *  [ask] what the user first asked of the session (null from an older
+ *  computer, or when none was found). */
+data class HerdrRecap(val id: String, val text: String, val time: java.time.Instant?, val after: String, val ask: String? = null) {
     /** As a chat row, for the Recap view Claude Code's own recaps use. */
     fun asItem(): HerdrChatItem = HerdrChatItem(
-        id = "recap:$id", kind = HerdrChatItem.Kind.Recap, text = text, images = emptyList(), tool = null, queued = false, time = time,
+        id = "recap:$id", kind = HerdrChatItem.Kind.Recap, text = text, images = emptyList(), tool = null, queued = false, time = time, ask = ask,
     )
 
     companion object {
@@ -30,7 +32,8 @@ data class HerdrRecap(val id: String, val text: String, val time: java.time.Inst
             val text = j["text"]?.string?.trim()?.takeIf { it.isNotEmpty() } ?: return null
             val after = j["after"]?.string?.takeIf { it.isNotEmpty() } ?: return null
             val time = j["time"]?.string?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() }
-            return HerdrRecap(id, text, time, after)
+            val ask = j["ask"]?.string?.trim()?.takeIf { it.isNotEmpty() }
+            return HerdrRecap(id, text, time, after, ask)
         }
     }
 }

@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"strings"
+	"unicode/utf8"
 )
 
 // Thread is ChatThread (shared/types/chat.ts).
@@ -126,8 +127,8 @@ func (p *Part) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	*p = Part{
-		Type: f.Type, Text: f.Text, State: f.State,
-		ToolCallID: f.ToolCallID, ToolName: f.ToolName, Input: f.Input, Output: f.Output, ErrorText: f.ErrorText,
+		Type: cutToolName(f.Type), Text: f.Text, State: f.State,
+		ToolCallID: f.ToolCallID, ToolName: cutToolName(f.ToolName), Input: f.Input, Output: f.Output, ErrorText: f.ErrorText,
 		MediaType: f.MediaType, URL: f.URL, Filename: f.Filename, Stream: f.Stream,
 	}
 	dropText := f.Type == "text" || f.Type == "reasoning"
@@ -143,6 +144,61 @@ func (p *Part) UnmarshalJSON(b []byte) error {
 	}
 	p.Raw = append(json.RawMessage(nil), b...)
 	return nil
+}
+
+// An ACP agent's title for a call is its tool name here, and for a shell
+// command the title is the whole script: a reply of 241 calls carried
+// 1.85 MB of names, read again for every frame (#814). No place shows more
+// than one line of a name, so a part keeps its first toolNameMax bytes. The
+// script itself stands in the call's input, and Raw keeps the name whole.
+const toolNameMax = 1000
+
+// cutToolName is s, cut at a character when it is longer than toolNameMax.
+// The copy lets go of the long string.
+func cutToolName(s string) string {
+	if len(s) <= toolNameMax {
+		return s
+	}
+	n := toolNameMax
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + "…"
+}
+
+// cutFrom reports that v is what cutToolName leaves of the JSON string raw.
+func cutFrom(v string, raw json.RawMessage) bool {
+	if len(v) < toolNameMax || len(raw) < len(v) {
+		return false
+	}
+	var s string
+	return json.Unmarshal(raw, &s) == nil && len(s) > toolNameMax && cutToolName(s) == v
+}
+
+// WholeToolName is the call's name as the server has it, for a place that
+// writes it out in full (an export).
+func (p *Part) WholeToolName() string {
+	name := p.ToolName
+	if name == "" {
+		name = strings.TrimPrefix(p.Type, "tool-")
+	}
+	if len(name) < toolNameMax-16 {
+		return name // too short to have been cut
+	}
+	var f struct {
+		Type     string `json:"type"`
+		ToolName string `json:"toolName"`
+	}
+	if json.Unmarshal(p.Raw, &f) != nil {
+		return name
+	}
+	if p.ToolName != "" && f.ToolName != "" {
+		return f.ToolName
+	}
+	if f.Type != "" {
+		return strings.TrimPrefix(f.Type, "tool-")
+	}
+	return name
 }
 
 // A part's JSON was held twice: decoded into the fields and again whole in
@@ -332,9 +388,16 @@ func (p Part) MarshalJSON() ([]byte, error) {
 			return nil, err
 		}
 	}
-	m["type"] = p.Type
+	// A name that was cut goes out as it came in.
+	whole := func(k, v string) bool {
+		raw, _ := m[k].(string)
+		return len(raw) > len(v) && cutToolName(raw) == v
+	}
+	if !whole("type", p.Type) {
+		m["type"] = p.Type
+	}
 	set := func(k, v string) {
-		if v != "" {
+		if v != "" && !whole(k, v) {
 			m[k] = v
 		}
 	}
@@ -363,6 +426,14 @@ func (p Part) MarshalJSON() ([]byte, error) {
 
 // Merge shallow-merges JSON fields into the part (Object.assign).
 func (p *Part) Merge(updates map[string]json.RawMessage) error {
+	if done, err := p.mergeMembers(updates); done { // part_merge.go
+		return err
+	}
+	return p.mergeWhole(updates)
+}
+
+// mergeWhole is Merge through the part's whole JSON.
+func (p *Part) mergeWhole(updates map[string]json.RawMessage) error {
 	b, err := p.MarshalJSON()
 	if err != nil {
 		return err

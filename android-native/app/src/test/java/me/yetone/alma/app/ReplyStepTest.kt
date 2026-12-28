@@ -21,14 +21,14 @@ class ReplyStepTest {
     )
     private fun msg(id: String, role: MessageRole, vararg parts: Part) =
         ChatMessage(id, "t1", role, parts.toList(), MessageMetadata(JsonValue.Obj(emptyMap())), Instant.EPOCH)
-    private fun zh(vararg parts: Part) = ReplyStep.ofParts(parts.toList()).line(zh = true)
-    private fun chip(vararg parts: Part) = ReplyStep.ofParts(parts.toList()).chip(zh = true)
+    private fun zh(vararg parts: Part) = ReplyStep.ofParts(parts.toList()).line(lang = "zh")
+    private fun chip(vararg parts: Part) = ReplyStep.ofParts(parts.toList()).chip(lang = "zh")
 
     @Test fun unknownWithNothingLoaded() = assertNull(ReplyStep.of(emptyList()))
 
     @Test fun thinkingUntilTheReplyBegins() {
         val old = msg("a0", MessageRole.Assistant, text(0, "上一轮的回答"))
-        assertEquals("正在思考…", ReplyStep.of(listOf(old, msg("u1", MessageRole.User, text(0, "查一下"))))!!.line(zh = true))
+        assertEquals("正在思考…", ReplyStep.of(listOf(old, msg("u1", MessageRole.User, text(0, "查一下"))))!!.line(lang = "zh"))
         assertEquals("正在思考…", zh(reasoning(0)))
         // What a finished call brought back is being read.
         assertEquals("正在思考…", zh(text(0, "看看"), tool(1, "Bash", "output-available")))

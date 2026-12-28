@@ -125,6 +125,9 @@ type cvExtAudio struct {
 	abl      cvABL
 }
 
+// cvMediaPlays is whether the film and the music can be played here.
+const cvMediaPlays = true
+
 func cvOpenAudio(path string) (audio.Decoder, error) {
 	if err := cvMediaLoad(); err != nil {
 		return nil, err

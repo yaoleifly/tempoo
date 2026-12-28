@@ -4,6 +4,7 @@ package app
 // ahead/behind counts and fetch / pull / push (git/GitBranchSection.tsx).
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -99,21 +100,102 @@ func (a *App) artGBranchRow(c *ui.Context, p *theme.Palette, s *artState) {
 				pushLabel = i18n.T("artifactsUi.pushSetUpstream", "Push and set upstream")
 			}
 			if artGIconBtn(c.Key("push"), p, 22.75, 22.75, artGIArrowUp, 11.375, p.Foreground, st.pushBusy,
-				pushLabel, st.pushBusy).Clicked() {
-				st.pushBusy = true
-				setUp := upstream == ""
-				a.artGGo(s, func(cl *api.Client, ws string) func() {
-					err := cl.ArtGitPush(a.ctx, ws, "", "", setUp)
-					return func() {
-						st.pushBusy = false
-						if err != nil {
-							a.showError(err.Error())
-						}
-						a.artGChanged(s)
-					}
-				})
+				pushLabel, st.branchBusy()).Clicked() {
+				a.artGPush(s)
 			}
 		})
+	})
+}
+
+// The commit endpoint returns these messages instead of Git's stderr.
+const (
+	artGBranchChanged = "No branch is checked out or the branch changed during the commit."
+	artGPushFailed    = "The commit was saved locally. Push failed."
+)
+
+type artGUnpushed struct {
+	branch string
+	reason string // empty when there's no remote
+}
+
+func (st *artGitState) pushBranchChanged() {
+	st.unpushed = nil
+	st.commitErr = artGCheckBranch()
+}
+
+// What a commit that was made still asks for before a push.
+func artGCheckBranch() string {
+	return i18n.T("artifactsUi.commitBranchChanged", "Committed locally. Check the branch before pushing.")
+}
+
+func artGCheckHistory() string {
+	return i18n.T("artifactsUi.commitReadFailed", "Committed locally. Check Git history before pushing.")
+}
+
+func (st *artGitState) branchBusy() bool {
+	return st.committing || st.pushBusy || st.creating || st.checkingOut != ""
+}
+
+// Both Push buttons retry only the push. A checkout outside Alma can make
+// the last status poll stale, so check the branch again before retrying.
+func (a *App) artGPush(s *artState) {
+	st := &s.gitp
+	if st.branchBusy() || st.ws != s.wsID {
+		return
+	}
+	st.pushBusy = true
+	pending := st.unpushed
+	status := st.status
+	a.artGGo(s, func(cl *api.Client, ws string) func() {
+		var err error
+		if pending != nil {
+			status, err = cl.ArtGitStatus(a.ctx, ws, false)
+			if err == nil && status.Branch == nil { // not read, which is not a checkout
+				err = errors.New(i18n.T("artifactsUi.failedLoadGitStatus", "Failed to load git status"))
+			}
+		}
+		changed := err == nil && pending != nil && artGStr(status.Branch) != pending.branch
+		if err == nil && !changed {
+			err = cl.ArtGitPush(a.ctx, ws, "", "", artGStr(status.Upstream) == "")
+		}
+		return func() {
+			st.pushBusy = false
+			switch {
+			case changed:
+				st.pushBranchChanged()
+			case err == nil:
+				st.unpushed = nil
+				if st.commitErr == artGCheckBranch() || st.commitErr == artGCheckHistory() {
+					st.commitErr = ""
+				}
+			case st.unpushed != nil:
+				st.unpushed.reason = err.Error()
+			default:
+				a.showError(err.Error())
+			}
+			a.artGChanged(s)
+		}
+	})
+}
+
+func (a *App) artGPushNotice(c *ui.Context, p *theme.Palette, s *artState) {
+	st := &s.gitp
+	if st.ws != s.wsID || st.unpushed.branch != artGStr(st.status.Branch) || st.creating || st.checkingOut != "" {
+		return
+	}
+	ui.Column(c.Key("art-git-unpushed")).FillWidth().Gap(6.5).Children(func() {
+		if reason := st.unpushed.reason; reason != "" {
+			ui.Text(c, i18n.T("artifactsUi.commitPushFailed", "Committed locally. Push failed.")).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).Wrap()
+			if reason != artGPushFailed {
+				ui.Text(c, reason).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
+			}
+		} else {
+			ui.Text(c, i18n.T("artifactsUi.commitNotPushed", "Committed locally. Add a Git remote before pushing.")).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Wrap()
+		}
+		if artGBtn(c.Key("retry-push"), p, artGOutline, 26, 8.45, true, artGIArrowUp, st.pushBusy,
+			i18n.T("artifactsUi.retryPush", "Retry push"), st.branchBusy()).Clicked() {
+			a.artGPush(s)
+		}
 	})
 }
 
@@ -180,7 +262,7 @@ func (a *App) artGBranchPicker(c *ui.Context, p *theme.Palette, s *artState, bra
 			ui.Row(c).FillWidth().Padding(6.5).Gap(4.875).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				create := func() {
 					nm := strings.TrimSpace(st.newBranch)
-					if nm == "" || st.creating {
+					if nm == "" || st.branchBusy() {
 						return
 					}
 					// The box finds as well: a name that is already a branch
@@ -202,6 +284,7 @@ func (a *App) artGBranchPicker(c *ui.Context, p *theme.Palette, s *artState, bra
 								a.showError(err.Error())
 								return
 							}
+							st.unpushed = nil
 							st.newBranch = ""
 							st.branchOpen = false
 							a.artGChanged(s)
@@ -310,7 +393,7 @@ func (a *App) artGBranchGroup(c *ui.Context, p *theme.Palette, s *artState, titl
 // artGCheckout checks out the branch name and closes the picker.
 func (a *App) artGCheckout(s *artState, name string) {
 	st := &s.gitp
-	if st.checkingOut != "" {
+	if st.branchBusy() {
 		return
 	}
 	st.checkingOut = name
@@ -322,6 +405,7 @@ func (a *App) artGCheckout(s *artState, name string) {
 				a.showError(err.Error())
 				return
 			}
+			st.unpushed = nil
 			st.branchOpen = false
 			st.newBranch = ""
 			a.artGChanged(s)

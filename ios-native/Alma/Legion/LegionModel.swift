@@ -119,6 +119,11 @@ final class LegionModel {
     }
 
     @discardableResult
+    func close(_ ask: LegionAsk) async -> Bool {
+        await act(ask.id) { try await $0.closeAsk(op: $1, ask: ask.id) }
+    }
+
+    @discardableResult
     func setPaused(_ paused: Bool) async -> Bool {
         await act("pause") { try await $0.pause(op: $1, paused: paused) }
     }
@@ -172,9 +177,11 @@ enum Legion {
         [Lead.agentTitle(m.agent), m.model].compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// The bar's phase: Paused, Briefing, or the round.
+    /// The bar's phase: Paused, Briefing (To confirm once the plan is
+    /// filed), or the round.
     static func phase(_ v: LegionOpView) -> String {
         if v.paused { return paused }
+        if v.awaitsGo { return String(localized: "legion.toConfirm", defaultValue: "To confirm") }
         if v.isBriefing { return briefing }
         return round(max(1, v.round))
     }
@@ -231,6 +238,11 @@ enum Legion {
     static let pause = String(localized: "legion.pause", defaultValue: "Pause")
     static let resume = String(localized: "legion.resume", defaultValue: "Resume")
     static let goTitle = String(localized: "legion.go", defaultValue: "Go")
+    /// Who asks: a member by its callsign, else the commander.
+    static func asker(_ a: LegionAsk, in v: LegionOpView) -> String {
+        v.members.contains { $0.callsign == a.from } ? callsign(a.from) : role("cmd")
+    }
+
     static let openConversation = String(localized: "legion.openConversation", defaultValue: "Open conversation")
     static let scouting = String(localized: "legion.scouting", defaultValue: "Scouting the code…")
     static let failed = String(localized: "legion.failed", defaultValue: "Couldn't send it")

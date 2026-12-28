@@ -43,6 +43,8 @@ export interface PersonalAgentApi {
     busyDispatchWords(userMessageId: string, text: string, side: { reply: string } | null): string | null | Promise<string | null>;
     herdrStopped(stop: HerdrTaskStop, contextFile?: string | null): Promise<BackgroundRun | null>;
     onThreadEvent(type: string, data: ThreadEventData | null | undefined): void;
+    onRecoveryAborted?(threadId: string): void;
+    onRecoverySettled?(threadId: string): void;
     inbound(m: InboundMessage): Promise<{ run: BackgroundRun; decision: TriageDecision }>;
     onNotifications(batch: { bundleId: string; app: string; subject?: string; text: string; threadKey?: string }): Promise<void>;
     setNotificationInfo(info: { status: string; apps: { bundleId: string; app: string; count: number; lastAt: string }[] }): void;
@@ -82,12 +84,23 @@ export class GoPersonalAgent implements PersonalAgentApi {
     constructor(
         private readonly post: GoPersonalPost,
         readonly host: PersonalHost,
-        dir: string
+        dir: string,
+        recoveringThreadIds?: string[]
     ) {
-        this.ready = this.call({ op: 'start', dir })
+        this.ready = this.call({ op: 'start', dir, ...(recoveringThreadIds ? { recoveringThreadIds } : {}) })
             .then(s => this.setSnapshot(s))
             .catch(err => console.error('[Personal] Go personal agent did not start:', err instanceof Error ? err.message : err));
         this.chain = this.ready;
+    }
+
+    onRecoveryAborted(threadId: string): void {
+        if (!threadId) return;
+        this.send({ op: 'recoveryAborted', threadId });
+    }
+
+    onRecoverySettled(threadId: string): void {
+        if (!threadId) return;
+        this.send({ op: 'recoverySettled', threadId });
     }
 
     /** One op, after start; throws Go's error (with its status) back. */

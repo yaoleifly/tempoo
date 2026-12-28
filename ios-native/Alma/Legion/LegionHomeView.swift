@@ -93,7 +93,7 @@ struct LegionHomeView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task(id: "\(app.connectionGeneration)|\(app.legionTick)") { await load() }
-        .sheet(item: $deploying) { s in
+        .apartSheet(item: $deploying, size: .half) { s in
             LegionDeploySheet(squad: s) { lead, op in open(lead: lead, op: op) }
                 .presentationDetents([.medium, .large])
         }
@@ -187,6 +187,23 @@ struct LegionHomeView: View {
     }
 }
 
+/// A squad's unsent task: closing the sheet, or Alma, does not lose it.
+enum LegionDraft {
+    static func key(_ squad: String) -> String { "legion.draft." + squad }
+
+    static func text(squad: String, in store: UserDefaults = .standard) -> String {
+        store.string(forKey: key(squad)) ?? ""
+    }
+
+    static func keep(_ text: String, squad: String, in store: UserDefaults = .standard) {
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            store.removeObject(forKey: key(squad))
+        } else {
+            store.set(text, forKey: key(squad))
+        }
+    }
+}
+
 /// A new operation for a squad: the task, then go.
 struct LegionDeploySheet: View {
     @AppEnvironment private var app
@@ -203,13 +220,14 @@ struct LegionDeploySheet: View {
             Form {
                 Section {
                     TextField(String(localized: "legion.deploy.task", defaultValue: "What should the squad do?"), text: $task, axis: .vertical)
-                        .lineLimit(4...10)
+                        .lineLimit(8...14)
                         .focused($focused)
                         .accessibilityIdentifier("legionDeployTask")
                 } footer: {
                     if let error { Text(error).foregroundStyle(.red) }
                 }
             }
+            .clearOnGlass()
             .navigationTitle(squad.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -220,7 +238,11 @@ struct LegionDeploySheet: View {
                         .accessibilityIdentifier("legionDeployGo")
                 }
             }
-            .onAppear { focused = true }
+            .onAppear {
+                if task.isEmpty { task = LegionDraft.text(squad: squad.id) }
+                focused = true
+            }
+            .onChange(of: task) { _, now in LegionDraft.keep(now, squad: squad.id) }
         }
     }
 
@@ -233,6 +255,7 @@ struct LegionDeploySheet: View {
             defer { sending = false }
             do {
                 let r = try await LegionAPI(backend: b).deploy(squad: squad.id, task: text)
+                LegionDraft.keep("", squad: squad.id)
                 dismiss()
                 if !r.lead.isEmpty { started(r.lead, r.op) }
             } catch {

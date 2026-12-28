@@ -8,9 +8,12 @@ package compaction
 // (toolOutputsClearedThrough) so every later request clears the same ones.
 
 import (
+	"log"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -345,6 +348,58 @@ func ClearOldModelToolOutputs(msgs []any, protect float64, est func(string) int)
 		out[i] = nm
 	}
 	return ToolOutputClearing{Messages: out, Through: through, Originals: originals, Saved: saved}
+}
+
+// ClearingMarks is clearingMark: the boundaries a thread's rows carry, in order.
+type ClearingMarks struct {
+	marks  []string
+	folded bool // a compaction followed the newest mark, so it may have folded the call into its summary
+}
+
+// Row reads one row's metadata.
+func (c *ClearingMarks) Row(meta *jsonx.Object) {
+	if meta.Val("isCompactionIndicator") == true {
+		c.folded = true
+	}
+	if s, ok := meta.Val(ToolOutputsClearedKey).(string); ok && s != "" {
+		c.marks, c.folded = append(c.marks, s), false
+	}
+}
+
+// lostMarks are the marks already logged as missing.
+var lostMarks sync.Map
+
+// In is the boundary in force for these parts: the newest mark whose call is
+// still there ("" without one). The newest one alone isn't enough: an edited
+// thread, or a provider that names two calls alike, can leave it without its
+// call, and then every output it cleared was sent whole again (GitHub #670).
+func (c *ClearingMarks) In(parts [][]any) string {
+	if len(c.marks) == 0 {
+		return ""
+	}
+	here := map[string]bool{}
+	for _, ps := range parts {
+		for _, part := range ps {
+			if p, ok := part.(*jsonx.Object); ok {
+				if id, ok := p.Val("toolCallId").(string); ok {
+					here[id] = true
+				}
+			}
+		}
+	}
+	through := ""
+	for _, m := range slices.Backward(c.marks) {
+		if here[m] {
+			through = m
+			break
+		}
+	}
+	if newest := c.marks[len(c.marks)-1]; through != newest && !c.folded {
+		if _, seen := lostMarks.LoadOrStore(newest, true); !seen {
+			log.Printf("[ToolOutputClearing] The boundary %q names no tool call of its thread; using %q", newest, through)
+		}
+	}
+	return through
 }
 
 // ApplyToolOutputsCleared is applyToolOutputsCleared over parts lists: each

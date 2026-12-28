@@ -83,7 +83,7 @@ final class StoredCell<Value>: ObservableObject, Refreshable {
             // A key not stored yet is written even with its fallback: "never
             // chosen" and "chosen, and the same" are told apart elsewhere.
             let raw = kind.pack(newValue), stored = UserDefaults.standard.object(forKey: key)
-            if !Self.same(raw, stored) { UserDefaults.standard.set(raw, forKey: key) }
+            if !Self.same(raw, stored) { StoredWrites.write(raw, key) }
         }
     }
 
@@ -112,6 +112,7 @@ enum StoredCells {
     }
 
     private static var cells: [ID: [any Refreshable]] = [:]
+    private static var byKey: [String: [any Refreshable]] = [:]
 
     fileprivate static func cell<Value>(_ key: String, _ fallback: Value, _ kind: () -> StoredKind<Value>) -> StoredCell<Value> {
         let id = ID(key: key, type: ObjectIdentifier(Value.self))
@@ -120,11 +121,17 @@ enum StoredCells {
         StoredWrites.watch()
         let new = StoredCell(key, fallback, kind())
         cells[id, default: []].append(new)
+        byKey[key, default: []].append(new)
         return new
     }
 
-    fileprivate static func refresh() {
-        for list in cells.values { for cell in list { cell.refresh() } }
+    /// nil: any key may have changed.
+    fileprivate static func refresh(_ key: String?) {
+        if let key {
+            for cell in byKey[key] ?? [] { cell.refresh() }
+        } else {
+            for list in byKey.values { for cell in list { cell.refresh() } }
+        }
     }
 }
 
@@ -137,21 +144,39 @@ enum StoredWrites {
         // straight to UserDefaults on the main thread is here for the next line.
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: nil) { _ in
             if Thread.isMainThread {
-                MainActor.assumeIsolated { refresh() }
+                MainActor.assumeIsolated {
+                    let key = own
+                    own = nil
+                    refresh(key)
+                }
             } else if !waiting.withLock({ was in defer { was = true }; return was }) {
                 DispatchQueue.main.async {
                     waiting.withLock { $0 = false }
-                    refresh()
+                    refresh(nil)
                 }
             }
         }
     }()
 
+    /// The key a cell is writing right now. Its notice comes before `set`
+    /// returns and is about this key alone, so only this key is read again:
+    /// reading them all took 2 ms of every tap that changes a setting, a tab
+    /// or a fold (postmortem 689). Used up by the first notice: should
+    /// somebody else's observer write in the middle of it, the next one
+    /// reads everything.
+    @MainActor private static var own: String?
+
+    @MainActor static func write(_ raw: Any?, _ key: String) {
+        own = key
+        UserDefaults.standard.set(raw, forKey: key)
+        own = nil
+    }
+
     static func watch() { _ = watching }
 
-    @MainActor private static func refresh() {
-        StoredCells.refresh()
-        Stored.refresh()
+    @MainActor private static func refresh(_ key: String?) {
+        StoredCells.refresh(key)
+        Stored.refresh(key)
     }
 }
 

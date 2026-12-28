@@ -233,7 +233,19 @@
    "dirs": [
     "/a"
    ],
-   "name": "add: codex before"
+   "name": "add: codex resume restores its folders"
+  },
+  {
+   "op": "add",
+   "kind": "codex",
+   "args": [
+    "--profile",
+    "resume"
+   ],
+   "dirs": [
+    "/a"
+   ],
+   "name": "add: codex fresh with a profile named resume"
   },
   {
    "op": "add",

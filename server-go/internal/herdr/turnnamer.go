@@ -9,6 +9,7 @@ package herdr
 import (
 	"log"
 	"math"
+	"sync"
 	"time"
 )
 
@@ -52,20 +53,25 @@ type TurnNamer struct {
 	// reads holds a place for each background read under way; those that
 	// wait for one get it in the order they asked.
 	reads chan struct{}
+	// reading are the transcripts read right now, each closed when done.
+	mu      sync.Mutex
+	reading map[string]chan struct{}
 }
 
 // NewTurnNamer is the service's naming, with o.
 func NewTurnNamer(o TurnNamerOptions) *TurnNamer {
-	return &TurnNamer{o: o, reads: make(chan struct{}, turnReadsAtOnce)}
+	return &TurnNamer{o: o, reads: make(chan struct{}, turnReadsAtOnce), reading: map[string]chan struct{}{}}
 }
 
 // latestTurn is the latest turn t tells and the file it is of (path "" when
-// it can't be kept): as read before while the file is the same, else read
-// now. A read in the background waits its turn; a notification, which waits
-// only so long for its title, reads right away.
+// it can't be kept): as read before while the file is the same or only went
+// on with that turn, else read now. A read in the background waits its turn;
+// a notification, which waits only so long for its title, reads right away.
 func (n *TurnNamer) latestTurn(t TurnTailReader, background bool) (keptTurn, turnSource, error) {
+	var src turnSource
+	kept := false
 	if n.o.Kept != nil {
-		if src, ok := turnSourceOf(t); ok {
+		if src, kept = turnSourceOf(t); kept {
 			if had, ok := n.o.Kept.get(src); ok {
 				return had, src, nil
 			}
@@ -75,12 +81,22 @@ func (n *TurnNamer) latestTurn(t TurnTailReader, background bool) (keptTurn, tur
 		n.reads <- struct{}{}
 		defer func() { <-n.reads }()
 	}
-	// What is written from here on isn't in the turn: the file as it is now.
-	var src turnSource
-	if n.o.Kept != nil {
-		src, _ = turnSourceOf(t)
+	if kept {
+		// The tab and the Live Activity ask for the same name together: the
+		// second gets what the first read.
+		defer n.alone(src.path)()
+		// What is written from here on isn't in the turn: the file as it is now.
+		if src, kept = turnSourceOf(t); kept {
+			if had, ok := n.o.Kept.get(src); ok {
+				return had, src, nil
+			}
+			if had := n.o.Kept.last(src.path); stillInTurn(t, src, had) {
+				had.Mark = turnMark(src.path, src.size)
+				return n.o.Kept.put(src, had), src, nil
+			}
+		}
 	}
-	turn, err := ReadLatestTurn(t)
+	turn, err := readTurn(t)
 	if err != nil {
 		return keptTurn{}, turnSource{}, err
 	}
@@ -88,10 +104,35 @@ func (n *TurnNamer) latestTurn(t TurnTailReader, background bool) (keptTurn, tur
 	if turn != nil {
 		read = keptTurn{ID: turn.ID, Text: turn.Text, Ask: AskTitle(turn.Asked)}
 	}
-	if src.path != "" {
-		read = n.o.Kept.put(src, read)
+	if !kept {
+		return read, turnSource{}, nil
 	}
-	return read, src, nil
+	if turn != nil && turn.Asked != "" {
+		read.Mark = turnMark(src.path, src.size)
+	}
+	return n.o.Kept.put(src, read), src, nil
+}
+
+// alone waits until no other read of file is under way, and holds the next
+// ones back until done.
+func (n *TurnNamer) alone(file string) (done func()) {
+	for {
+		n.mu.Lock()
+		busy := n.reading[file]
+		if busy == nil {
+			mine := make(chan struct{})
+			n.reading[file] = mine
+			n.mu.Unlock()
+			return func() {
+				n.mu.Lock()
+				delete(n.reading, file)
+				n.mu.Unlock()
+				close(mine)
+			}
+		}
+		n.mu.Unlock()
+		<-busy
+	}
 }
 
 func (n *TurnNamer) after(ms float64, f func()) {

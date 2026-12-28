@@ -238,4 +238,15 @@ class ScreenDisplayModeTest {
             assertNotNull("missing zh-Hans translation for $key", table.lookup(key))
         }
     }
+
+    /** HD and Native ask the Mac to stay sharp on a slow link, whichever
+     *  menu they were picked in; the others follow the link. */
+    @Test
+    fun hdAndNativeAreHeld() {
+        for (q in ScreenQuality.entries) {
+            val held = q == ScreenQuality.Hd || q == ScreenQuality.Native
+            assertEquals(q.raw, held, q.json["hold"]?.bool ?: false)
+            assertEquals(q.raw, q.maxShort, q.json["maxShort"]?.int)
+        }
+    }
 }

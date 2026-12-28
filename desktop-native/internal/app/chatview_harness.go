@@ -140,7 +140,7 @@ func cvHarnessPrepare(m *api.CVCrewMission) cvHarnessMV {
 			sv.evals = append(sv.evals, ev)
 		}
 		if n := len(sv.crit); n > 0 {
-			sv.sub = strconv.Itoa(n) + " " + i18n.T("chat.crew.criteria", "criteria")
+			sv.sub = i18n.Counted(strconv.Itoa(n), i18n.T("chat.crew.criteria", "criteria"))
 			if k := len(sv.evals); k > 0 {
 				sv.sub += " · " + strconv.Itoa(k) + " attempt"
 				if k > 1 {

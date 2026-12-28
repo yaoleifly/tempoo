@@ -52,19 +52,11 @@ func (g *subagentCompactGate) toCompactGate() *compactGate {
 	return &compactGate{contextWindow: g.ContextWindow, threshold: th, outputLimit: g.OutputLimit, wireSafe: true}
 }
 
-func subagentStepUsage(o ai.PrepareStepOptions) (ai.Usage, []ai.ModelMessage) {
-	var usage ai.Usage
-	tools := []ai.ModelMessage{}
-	if n := len(o.Steps); n > 0 {
-		ls := o.Steps[n-1]
-		usage = ls.Usage
-		for _, m := range ls.Response.Messages {
-			if m.Role == "tool" {
-				tools = append(tools, m)
-			}
-		}
+func subagentStepUsage(o ai.PrepareStepOptions) (ai.Usage, []ai.ModelMessage, bool) {
+	if len(o.Steps) == 0 {
+		return compactionStep(nil)
 	}
-	return usage, tools
+	return compactionStep(o.Steps[len(o.Steps)-1])
 }
 
 func subagentUsageMeasured(usage ai.Usage) (float64, bool) {
@@ -174,17 +166,7 @@ func subagentCompactDue(label string, g *subagentCompactGate, o ai.PrepareStepOp
 		th = 80 // thresholdPercent || 80
 	}
 	gate := &compactGate{contextWindow: g.ContextWindow, threshold: th, outputLimit: g.OutputLimit, wireSafe: true}
-	var usage ai.Usage
-	tools := []ai.ModelMessage{}
-	if n := len(o.Steps); n > 0 {
-		ls := o.Steps[n-1]
-		usage = ls.Usage
-		for _, m := range ls.Response.Messages {
-			if m.Role == "tool" {
-				tools = append(tools, m)
-			}
-		}
-	}
+	usage, tools, _ := subagentStepUsage(o)
 	v, ok := gate.decideFull(usage, tools, o.Messages, g.Overhead)
 	if !ok || v.compact || v.current >= v.trigger*localGateMargin {
 		return true
@@ -213,17 +195,7 @@ func subagentNothingToCompact(label string, g *subagentCompactGate, o ai.Prepare
 		th = 80
 	}
 	gate := &compactGate{contextWindow: g.ContextWindow, threshold: th, outputLimit: g.OutputLimit, wireSafe: true}
-	var usage ai.Usage
-	tools := []ai.ModelMessage{}
-	if n := len(o.Steps); n > 0 {
-		ls := o.Steps[n-1]
-		usage = ls.Usage
-		for _, m := range ls.Response.Messages {
-			if m.Role == "tool" {
-				tools = append(tools, m)
-			}
-		}
-	}
+	usage, tools, _ := subagentStepUsage(o)
 	v, ok := gate.decideFull(usage, tools, o.Messages, g.Overhead)
 	if !ok || !v.compact {
 		return false

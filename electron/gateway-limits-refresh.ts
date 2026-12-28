@@ -19,6 +19,7 @@
 import { databaseService } from './database-sqlite';
 import type { StoredProviderModel } from './database-schema';
 import { gatewayListHeaders, gatewayModelApiFormat, isMagpieProvider, levelsOf, tiersOf } from './gateway-model-hints';
+import { addMagpieEmbedders, embeddingItems, embeddingListUrl, listedByMagpie, storedEmbeds } from './magpie-embedders';
 import { networkFetch } from './network';
 
 function positive(...values: unknown[]): number | undefined {
@@ -100,17 +101,30 @@ export function applyGatewayLimits(stored: StoredProviderModel[], items: unknown
  * (Magpie starting, or not signed in), so it drops nothing. Nor does a short
  * list, right after a start, say a model is gone for good, and what the user
  * set on one (its context window) went with it: a model with settings of its
- * own stays (Discord: Blues).
+ * own stays (Discord: Blues). `items` are its chat models, `embedding` the
+ * ones it embeds with, asked for apart: when none came back, the stored ones
+ * that embed stay.
  */
-export function dropGoneMagpieModels(stored: StoredProviderModel[], items: unknown[]): StoredProviderModel[] | null {
+export function dropGoneMagpieModels(
+    stored: StoredProviderModel[],
+    items: unknown[],
+    embedding: unknown[] = []
+): StoredProviderModel[] | null {
+    if (items.length === 0) return null;
     const listed = new Set<string>();
-    for (const item of items) {
+    for (const item of [...items, ...embedding]) {
         const id = item && typeof item === 'object' ? (item as { id?: unknown }).id : undefined;
         if (typeof id === 'string') listed.add(id);
     }
     if (listed.size === 0) return null;
     const next = stored.filter(
-        m => !m || m.isManual === true || typeof m.id !== 'string' || listed.has(m.id) || hasOwnSettings(m)
+        m =>
+            !m ||
+            m.isManual === true ||
+            typeof m.id !== 'string' ||
+            listed.has(m.id) ||
+            hasOwnSettings(m) ||
+            (embedding.length === 0 && storedEmbeds(m))
     );
     return next.length === stored.length || next.length === 0 ? null : next;
 }
@@ -144,6 +158,16 @@ export function gatewayModelsUrls(provider: Pick<ProviderRow, 'type' | 'baseURL'
     return urls;
 }
 
+/** The models Magpie embeds with; none when it does not say. */
+async function listEmbedders(listUrl: string, headers: Record<string, string>): Promise<ReturnType<typeof embeddingItems>> {
+    try {
+        const response = await networkFetch(embeddingListUrl(listUrl), { headers, signal: AbortSignal.timeout(15_000) });
+        return response.ok ? embeddingItems(((await response.json()) as { data?: unknown } | null)?.data) : [];
+    } catch {
+        return [];
+    }
+}
+
 async function refreshProvider(provider: ProviderRow): Promise<void> {
     const stored = (Array.isArray(provider.availableModels) ? provider.availableModels : []) as StoredProviderModel[];
     if (stored.length === 0) return;
@@ -165,7 +189,9 @@ async function refreshProvider(provider: ProviderRow): Promise<void> {
             const data = (await response.json()) as { data?: unknown };
             const items = Array.isArray(data?.data) ? data.data : [];
             let next = applyGatewayLimits(stored, items, provider.type === 'custom');
-            if (isMagpieProvider(provider)) next = dropGoneMagpieModels(next ?? stored, items) ?? next;
+            const embedding = listedByMagpie(provider, items) ? await listEmbedders(url, headers) : [];
+            if (isMagpieProvider(provider)) next = dropGoneMagpieModels(next ?? stored, items, embedding) ?? next;
+            next = addMagpieEmbedders(next ?? stored, embedding) ?? next;
             if (next) {
                 databaseService.updateProviderAvailableModels(provider.id, next);
                 console.log(`[GatewayLimits] ${provider.id}: limits updated from ${url}`);

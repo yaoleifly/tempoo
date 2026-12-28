@@ -73,6 +73,9 @@ type Host interface {
 // Options are SwarmServiceOptions.
 type Options struct {
 	Dir string
+	// Branch is a branch name made up here as the repository at dir takes
+	// it: with the branch prefix setting (nil: as it is).
+	Branch func(dir, name string) string
 	// Host is herdr, nil while it is not running here.
 	Host func() Host
 	// Changed is told each write (broadcast swarm_changed).
@@ -955,35 +958,47 @@ func (s *Service) git(dir string, args ...string) (string, error) {
 
 // workingCopy is a worker's own copy of the repository: a git worktree
 // (share) or a local clone (branch), under the swarm's folder. Called
-// without the lock.
-func (s *Service) workingCopy(id, name, cwd, kind string) (string, error) {
+// without the lock. branch is the name to use in the worker's prompt.
+func (s *Service) workingCopy(id, name, cwd, kind string) (dir, branch string, err error) {
 	root, err := s.git(cwd, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return "", fail(400, "not_a_repo", cwd+" is not in a git repository, so it has no working copy to share; leave --workspace off")
+		return "", "", fail(400, "not_a_repo", cwd+" is not in a git repository, so it has no working copy to share; leave --workspace off")
 	}
 	rel, err := filepath.Rel(root, cwd)
 	if err != nil || rel == "." {
 		rel = ""
 	}
 	dest := filepath.Join(s.dirOf(id), "work", name)
+	short := "swarm/" + name
+	generated := short + "-" + id[3:min(9, len(id))]
+	promptName := func(actual string) string {
+		if actual == "" || actual == generated {
+			return short
+		}
+		return actual
+	}
 	if _, err := os.Stat(dest); err == nil {
-		return filepath.Join(dest, rel), nil
+		branch, _ = s.git(dest, "symbolic-ref", "--short", "HEAD")
+		return filepath.Join(dest, rel), promptName(branch), nil
 	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		return "", err
+		return "", "", err
 	}
-	branch := "swarm/" + name + "-" + id[3:min(9, len(id))]
+	branch = generated
+	if s.o.Branch != nil {
+		branch = s.o.Branch(root, branch)
+	}
 	if kind == "share" {
 		if _, err := s.git(root, "worktree", "add", "-b", branch, dest, "HEAD"); err != nil {
-			return "", err
+			return "", "", err
 		}
 	} else {
 		if _, err := s.git(filepath.Dir(dest), "clone", "--local", "--no-hardlinks", root, dest); err != nil {
-			return "", err
+			return "", "", err
 		}
 		if _, err := s.git(dest, "checkout", "-b", branch); err != nil {
-			return "", err
+			return "", "", err
 		}
 	}
-	return filepath.Join(dest, rel), nil
+	return filepath.Join(dest, rel), promptName(branch), nil
 }

@@ -75,11 +75,24 @@ func portArg(v any) (string, bool) {
 // whose OpenSSH has none.
 func sshMux() bool { return runtime.GOOS != "windows" }
 
+// sshOptions are a file helper's runs. They share the signed-in connection
+// like any other run (a security key is touched once per host, not once per
+// run), and on a timeout leave it open: it may carry live chats.
+type sshOptions struct {
+	independent bool // never reset the shared connection
+	alone       bool // sign in on a connection of its own (the retry of a start)
+}
+
 // buildSshArgs is buildSshArgs(host) for a non-tty run.
-func buildSshArgs(h host) []string {
+func buildSshArgs(h host, opts ...sshOptions) []string {
 	args := []string{"-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4", "-o", "StrictHostKeyChecking=accept-new", "-o", "BatchMode=yes"}
 	if sshMux() {
-		args = append(args, "-o", "ControlMaster=auto", "-o", "ControlPath="+filepath.Join(controlSocketDir(), "%C"), "-o", "ControlPersist="+strconv.Itoa(controlPersistSeconds))
+		if len(opts) > 0 && opts[0].alone {
+			// Said out loud, so ~/.ssh/config cannot share it either.
+			args = append(args, "-o", "ControlMaster=no", "-o", "ControlPath=none")
+		} else {
+			args = append(args, "-o", "ControlMaster=auto", "-o", "ControlPath="+filepath.Join(controlSocketDir(), "%C"), "-o", "ControlPersist="+strconv.Itoa(controlPersistSeconds))
+		}
 	}
 	if p, ok := portArg(h.port); ok {
 		args = append(args, "-p", p)
@@ -222,19 +235,23 @@ func execOnHost(h host, script string, timeout time.Duration, st *marks) (execRe
 
 // execOnHostRaw is execOnHost with opts.stdin (nil: none) and the raw
 // stdout/stderr bytes.
-func execOnHostRaw(h host, script string, stdin []byte, timeout time.Duration, st *marks) (stdout, stderr []byte, code int, err error) {
-	return runOnHost(h, "sh -c "+shq(script), stdin, timeout, st)
+func execOnHostRaw(h host, script string, stdin []byte, timeout time.Duration, st *marks, opts ...sshOptions) (stdout, stderr []byte, code int, err error) {
+	return runOnHost(h, "sh -c "+shq(script), stdin, timeout, st, opts...)
 }
 
 // runOnHost is runOnHost(): remote, as the host's own shell reads it. A run
 // with no signed-in connection to share gets signInGrace more.
-func runOnHost(h host, remote string, stdin []byte, timeout time.Duration, st *marks) (stdout, stderr []byte, code int, err error) {
-	signingIn := !masterUp(h)
+func runOnHost(h host, remote string, stdin []byte, timeout time.Duration, st *marks, opts ...sshOptions) (stdout, stderr []byte, code int, err error) {
+	var o sshOptions
+	if len(opts) > 0 {
+		o = opts[0]
+	}
+	signingIn := o.alone || !masterUp(h)
 	budget := timeout
 	if signingIn {
 		budget += signInGrace
 	}
-	args := append(buildSshArgs(h), h.target, remote)
+	args := append(buildSshArgs(h, opts...), h.target, remote)
 	cmd := exec.Command(sshBin(), args...)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
@@ -253,16 +270,19 @@ func runOnHost(h host, remote string, stdin []byte, timeout time.Duration, st *m
 	select {
 	case <-time.After(budget):
 		phase := ""
-		if sshMux() {
-			phase = "command"
+		if sshMux() && !o.alone {
 			if signingIn && !masterUp(h) {
 				phase = "sign-in"
+			} else if !o.independent {
+				phase = "command" // says the connection was reset
 			}
 		}
 		cmd.Process.Kill()
 		mark, msg := sshTimeout(h, secs, phase)
 		st.fail(mark)
-		go resetControlMaster(h)
+		if !o.independent {
+			go resetControlMaster(h)
+		}
 		return nil, nil, 0, errors.New(msg)
 	case <-done:
 	}
@@ -482,7 +502,19 @@ func lookupHost(db *sql.DB, id string) (*host, error) {
 			h.port = float64(p) // what was typed with the host wins over the port field
 		}
 	}
+	if isSSHFlag(h.target) {
+		return nil, errors.New(badSSHTarget)
+	}
 	return h, nil
+}
+
+const badSSHTarget = "sshTarget must be an ~/.ssh/config alias or user@host"
+
+// isSSHFlag reports a target ssh would read as one of its own options, not as
+// a computer: no host's name starts with "-".
+func isSSHFlag(target string) bool {
+	t, _ := splitSSHTarget(target)
+	return strings.HasPrefix(strings.TrimSpace(t), "-")
 }
 
 var sshTargetPort = lazyre.New(`^(.*?)(?:\[([^\]]+)\]|([^:\[\]]+)):(\d{1,5})$`)

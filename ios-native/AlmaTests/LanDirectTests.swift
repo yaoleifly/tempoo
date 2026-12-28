@@ -121,6 +121,14 @@ final class LanDirectTests: XCTestCase {
         XCTAssertEqual(reach, LanReach(host: "127.0.0.1", tailnet: true))
         let lanOnly = await LanProbe.reach(away, timeout: .milliseconds(400), lanOnly: true)
         XCTAssertNil(lanOnly, "a tailnet found slower is left out")
+        // The connection log says why each address was a miss (Discord: ianjoyce_).
+        let misses = LanProbe.Misses()
+        let none = LanCandidates(port: port, hosts: ["192.0.2.1"], publicHosts: ["2001:db8::1"])
+        let nobody = await LanProbe.reach(none, timeout: .milliseconds(400), misses: misses)
+        XCTAssertNil(nobody)
+        let whys = misses.text(none.allHosts)
+        XCTAssertTrue(whys.hasPrefix("192.0.2.1 "), whys)
+        XCTAssertTrue(whys.contains("; 2001:db8::1 "), whys)
         let home = await LanProbe.reach(LanCandidates(port: port, hosts: ["localhost"], tailnet: ["127.0.0.1"]), timeout: .milliseconds(400))
         XCTAssertEqual(home, LanReach(host: "localhost", tailnet: false))
     }

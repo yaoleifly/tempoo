@@ -829,6 +829,72 @@ final class BoardStoreTests: XCTestCase {
         XCTAssertEqual(BoardModelRules.defaultRowLabel(inheritedModel: nil, inheritLabel: "Default", catalog: catalog), "Default · Sonnet")
     }
 
+    /// A form's agent starts in the place it names, else its board's.
+    func testAFormsFolder() throws {
+        let share = #"\\wsl.localhost\Ubuntu\srv\app"#
+        let snap = HerdrSnapshot(.object([
+            "workspaces": .array([
+                .object(["workspace_id": "w1", "label": "app", "folder": .string(share)]),
+                .object(["workspace_id": "w2", "label": "bare"]),
+            ]),
+            "tabs": .array([]), "panes": .array([]),
+        ]))
+        func board(_ key: String, _ place: String) throws -> Board {
+            guard case .object(var b) = Self.board else { throw CocoaError(.coderInvalidValue) }
+            b[key] = .string(place)
+            return try XCTUnwrap(Board(.object(b)))
+        }
+        func at(workspace: String = "", folder: String = "", _ b: Board? = nil) -> String {
+            BoardModelRules.folder(workspace: workspace, folder: folder, board: b, in: snap)
+        }
+        let app = try board("workspace", "app")
+        XCTAssertEqual(at(app), share)
+        XCTAssertEqual(at(workspace: "w1"), share)
+        XCTAssertEqual(at(folder: " /srv/other ", app), "/srv/other")
+        XCTAssertEqual(at(folder: #"C:\src"#), #"C:\src"#)
+        XCTAssertEqual(at(try board("cwd", "D:/src")), "D:/src")
+        // Not known: a home folder, a workspace without one, a name herdr doesn't list.
+        for w in ["bare", "gone"] { XCTAssertEqual(at(workspace: w), "") }
+        for f in ["", "~/app", "src", "C:"] { XCTAssertEqual(at(folder: f), "") }
+    }
+
+    /// Two workspaces share a name: the one picked keeps its folder.
+    func testPlacesOfOneName() throws {
+        func ws(_ id: String, _ label: String, _ folder: String) -> JSONValue {
+            .object(["workspace_id": .string(id), "label": .string(label), "folder": .string(folder)])
+        }
+        let snap = HerdrSnapshot(.object([
+            "workspaces": .array([
+                ws("w1", "app", "/srv/one/app"), ws("w2", "app", "/srv/two/app"), ws("w3", "site", "/srv/site"),
+                .object(["workspace_id": "w4", "label": "bare"]),
+            ]),
+            "tabs": .array([]), "panes": .array([]),
+        ]))
+        let two = "app\n/srv/two/app"
+        let places = BoardModelRules.places(in: snap)
+        XCTAssertEqual(places.map(\.id), ["app\n/srv/one/app", two, "site\n/srv/site", "bare"])
+        XCTAssertEqual(places.map(\.title), ["app · /srv/one/app", "app · /srv/two/app", "site", "bare"])
+        func at(_ workspace: String, _ b: Board? = nil) -> String {
+            BoardModelRules.folder(workspace: workspace, folder: "", board: b, in: snap)
+        }
+        guard case .object(var o) = Self.board else { return XCTFail() }
+        o["workspace"] = "app"
+        o["workspaceFolder"] = "/srv/two/app"
+        let board = try XCTUnwrap(Board(.object(o)))
+        XCTAssertEqual(BoardModelRules.place(board.workspace, board.workspaceFolder), two)
+        XCTAssertEqual(at(two), "/srv/two/app")
+        XCTAssertEqual(at("", board), "/srv/two/app")
+        XCTAssertEqual(at("app\n/srv/gone"), "/srv/gone")
+        // Set by its name or id alone.
+        XCTAssertEqual(BoardModelRules.placeNow("site", in: snap), "site\n/srv/site")
+        XCTAssertEqual(BoardModelRules.placeNow("w2", in: snap), two)
+        for p in ["", "app", "gone", "site\n/srv/old"] { XCTAssertEqual(BoardModelRules.placeNow(p, in: snap), p) }
+        // What is sent.
+        XCTAssertEqual(BoardModelRules.fields(two), ["workspace": "app", "workspaceFolder": "/srv/two/app"])
+        XCTAssertEqual(BoardModelRules.fields("bare"), ["workspace": "bare"])
+        XCTAssertEqual(BoardModelRules.fields(""), ["workspace": ""])
+    }
+
     func testBoardModelRoundTripAndLoadModels() async throws {
         let mac = Scripted()
         guard case .object(var b) = Self.board else { return XCTFail() }
@@ -868,7 +934,17 @@ final class BoardStoreTests: XCTestCase {
         // Loading responses are returned but not cached.
         let loading = await store.loadModels(agent: "", api: api)
         XCTAssertEqual(loading?.loading, true)
-        XCTAssertNil(store.models[""])
+        XCTAssertNil(store.launch(""))
+
+        // A folder inside WSL has the distro's models, not Windows' (Discord: jym, krin).
+        let share = #"\\wsl.localhost\Ubuntu\srv\app"#
+        mac.routes["GET /api/herdr/models?agent=codex&cwd=%5C%5Cwsl.localhost%5CUbuntu%5Csrv%5Capp"] = (200, [
+            "models": [["id": "gpt-distro", "label": "GPT distro"]],
+        ])
+        let distro = await store.loadModels(agent: "codex", cwd: share, api: api)
+        XCTAssertEqual(distro?.models.map(\.id), ["gpt-distro"])
+        XCTAssertEqual(store.launch("codex", cwd: share)?.models.map(\.id), ["gpt-distro"])
+        XCTAssertEqual(store.launch("codex")?.models.map(\.id), ["gpt-5.5", "gpt-5.5-mini"])
 
         // Card add & edit round-trip `model`.
         try await store.addCard(["title": "Task", "model": "gpt-5.5-mini"], api: api)

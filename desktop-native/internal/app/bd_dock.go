@@ -191,7 +191,7 @@ func (a *App) bdDockHere(s *artState) bdHereAt {
 		return a.bdDockHereHd()
 	}
 	if ws := a.threadProjectWS(a.current); ws != nil && ws.RemoteHostID == nil {
-		return bdHereAt{ws: ws.Name, cwd: ws.Path}
+		return bdHereAt{ws: ws.Name, dir: ws.Path, cwd: ws.Path}
 	}
 	return bdHereAt{}
 }
@@ -215,14 +215,14 @@ func (a *App) bdDockHereHd() bdHereAt {
 
 // bdPaneHere is where a herdr pane is: its workspace's name and its
 // folder. A pane on another computer is keyed by that computer too, and
-// its folder, which is there, is left out.
+// its folders, which are there, are left out.
 func bdPaneHere(snap herdr.Snapshot, host string, pn herdr.Pane) bdHereAt {
 	h := bdHereAt{cwd: pn.Cwd}
 	if w := snap.SpaceOf(pn.WorkspaceID); w != nil {
-		h.ws = w.Label
+		h.ws, h.dir = w.Label, w.Folder
 	}
 	if host != "" && host != herdr.LocalHostID {
-		h.host, h.cwd = host, ""
+		h.host, h.dir, h.cwd = host, "", ""
 	}
 	return h
 }
@@ -250,11 +250,12 @@ func bdDockPrefKey(scope string) string { return "alma.board.dock." + scope }
 
 // bdDockPick is the board the dock shows for a chat: the one last picked
 // there, else the one whose place is that project, else "" (none: the
-// dock says so, rather than keep the board of the chat before).
+// dock says so, rather than keep the board of the chat before). One picked
+// for another project of the same name is not this one's.
 func bdDockPick(boards []bdBoard, remembered string, h bdHereAt) string {
 	if remembered != "" {
 		for _, bd := range boards {
-			if bd.ID == remembered {
+			if bd.ID == remembered && !bdOther(bd, h) {
 				return remembered
 			}
 		}

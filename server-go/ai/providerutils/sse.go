@@ -90,7 +90,7 @@ func readLine(br *bufio.Reader) (string, error) {
 		b, err := br.ReadByte()
 		if err != nil {
 			if buf.Len() > 0 {
-				return buf.String(), io.EOF
+				return buf.String(), err
 			}
 			return "", err
 		}

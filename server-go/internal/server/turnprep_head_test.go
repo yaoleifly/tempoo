@@ -39,12 +39,12 @@ func TestTurnPrepHeadFrames(t *testing.T) {
 	if got := string(jsonx.Marshal(tools.Val("head"))); got != `{"result":{"systemPrompt":"B+G+S\n\nP","dynamicContext":"D","once":[]}}` {
 		t.Errorf("turn_tools head: %s", got)
 	}
-	// An ACP agent's references stay in its prompt, also when the head waits.
+	// An ACP agent's references go in its turn too (postmortem 727).
 	out = g7Obj(t, strings.Replace(g7Prompt, `"refs":{"result":""}`, `"refs":{"result":"R"}`, 1))
 	s.turnPromptHead("t1", g7Obj(t, `{"prepareId":"gp4","skills":{"acp":true}}`), out)
 	tools = g7Obj(t, `{"catalog":{"result":{}},"guide":{"result":{"prompt":"+G"},"toolSearch":true}}`)
 	s.turnToolsHead(g7Obj(t, `{"threadId":"t1","prepareId":"gp4"}`), tools)
-	if got := string(jsonx.Marshal(tools.Val("head"))); got != `{"result":{"systemPrompt":"B+G+S\n\nP\n\nR","dynamicContext":"D","once":[]}}` {
+	if got := string(jsonx.Marshal(tools.Val("head"))); got != `{"result":{"systemPrompt":"B+G+S\n\nP","dynamicContext":"D","once":["R"]}}` {
 		t.Errorf("an ACP turn's head: %s", got)
 	}
 	// Taken once.

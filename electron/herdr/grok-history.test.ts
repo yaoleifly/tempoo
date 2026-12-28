@@ -127,3 +127,32 @@ describe('grokHistoryCopy', () => {
         expect(all).toContain('"again"');
     });
 });
+
+describe("a session its agent host runs", () => {
+    const NEW = '01a19751-b6a2-7172-b233-ebb9aaac02bb';
+    const said = (role: string, ...content: unknown[]) => line({ role, message: { content } });
+
+    it('is found, read and followed', () => {
+        const at = path.join(root, 'agent-host', 'projects', 'work-app', 'agent-transcripts', NEW);
+        fs.mkdirSync(path.join(at, 'subagents'), { recursive: true });
+        fs.writeFileSync(path.join(at, 'subagents', `${ID}.jsonl`), said('user', { type: 'text', text: 'a helper' }));
+        const file = path.join(at, `${NEW}.jsonl`);
+        fs.writeFileSync(
+            file,
+            said('user', { type: 'text', text: '<user_query>\nSum a.txt\n</user_query>' }) +
+                said('assistant', { type: 'text', text: 'Reading it.\n\n[REDACTED]' }, { type: 'tool_use', name: 'Read', input: { path: 'a.txt' } }),
+        );
+        const later = Date.now() / 1000 + 60;
+        fs.utimesSync(file, later, later);
+        expect(grokSessionIn(CWD, 0, sessions)).toBe(NEW);
+        expect(grokSessionDir(NEW, sessions)).toBe(at);
+        const read = () => {
+            const t = new HerdrTranscript(grokHistoryCopy(NEW, sessions, path.join(root, 'copies'))!, null, false, 'grok');
+            return t.readBefore(Number.MAX_SAFE_INTEGER, 50).items.map(i => (i.kind === 'tool' ? `${i.tool!.name}:${!!i.tool!.done}` : `${i.kind}:${i.text}`));
+        };
+        expect(read()).toEqual(['user:Sum a.txt', 'assistant:Reading it.', 'Read:false']);
+        fs.appendFileSync(file, line({ type: 'turn_ended', status: 'success' }));
+        expect(read()).toEqual(['user:Sum a.txt', 'assistant:Reading it.', 'Read:true']);
+        expect(fs.readdirSync(path.join(root, 'copies'))).toEqual(['agent-host']);
+    });
+});

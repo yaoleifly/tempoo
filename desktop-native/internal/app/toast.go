@@ -76,6 +76,7 @@ func (a *App) showError(s string)             { a.pushToast(toastError, s, "") }
 // result, never on a.toasts[0]: a push can go to the Settings window's
 // stack (n4_swtoast.go), and a.toasts is the main one again by then.
 func (a *App) pushToast(k toastKind, t, d string) *toastItem {
+	a = a.artHost() // a dock App has no toaster of its own
 	var it *toastItem
 	if a.n4PushSettingsToast(func() { it = a.pushToast(k, t, d) }) {
 		return it

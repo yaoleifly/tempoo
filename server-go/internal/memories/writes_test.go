@@ -220,8 +220,11 @@ func TestRestore(t *testing.T) {
 
 	o := routetest.Obj(t, reg, "POST", "/api/memories/archive/r1/restore", "", 200)
 	mem, _ := jsonx.AsObject(o.Val("memory"))
-	if got := shape(mem); got != `{"id":"ID","content":"first","metadata":{"source":"chat","tags":[],"importance":0.7,"accessCount":0},"threadId":null,"messageId":"m9","userId":"u1","createdAt":"T","updatedAt":"T"}` {
+	if got := shape(mem); got != `{"id":"ID","content":"first","metadata":{"source":"chat","tags":[],"importance":0.7,"accessCount":0,"restoredAt":"T"},"threadId":null,"messageId":"m9","userId":"u1","createdAt":"c","updatedAt":"u"}` {
 		t.Fatalf("restored = %s", got)
+	}
+	if mem.Val("id") != "orig" { // links to it still find it
+		t.Fatalf("restored as %v", mem.Val("id"))
 	}
 	if got := jsonx.MarshalString(o.Val("mergedTarget")); got != `{"id":"`+target+`","content":"merged"}` {
 		t.Fatalf("mergedTarget = %s", got)
@@ -232,6 +235,9 @@ func TestRestore(t *testing.T) {
 	o = routetest.Obj(t, reg, "POST", "/api/memories/archive/r2/restore", "", 200)
 	if o.Val("mergedTarget") != nil || o.Val("success") != true {
 		t.Fatalf("plain restore = %s", jsonx.Marshal(o))
+	}
+	if mem, _ := jsonx.AsObject(o.Val("memory")); mem.Val("id") == "orig" || mem.Val("id") == "" { // taken by r1
+		t.Fatalf("restored over another: %s", jsonx.Marshal(o))
 	}
 
 	// With no embedding model an entry that is there comes back without a

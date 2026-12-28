@@ -5,6 +5,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import me.yetone.alma.chat.FieldSelection
+import me.yetone.alma.chat.PromptInfo
 import me.yetone.alma.design.NavPath
 import me.yetone.alma.design.SidebarPath
 import me.yetone.alma.networking.Backend
@@ -14,12 +16,14 @@ import me.yetone.alma.relay.RelayError
 import me.yetone.alma.relay.RelayResponseHead
 import me.yetone.alma.relay.TunnelBody
 import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.L10n
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /** A new tab in a workspace whose worktree is on opens its page at once:
  *  chat-capable agents wait lazily until the first message is sent and stream
@@ -163,6 +167,29 @@ class AgentPendingTabTest {
         assertEquals(startsBefore, mac.startCalls)
     }
 
+    /** The blank of a prompt picked while the chat is made, handed on with it. */
+    private fun handedBlank(change: PendingTab.() -> Unit): FieldSelection? {
+        var handed: FieldSelection? = null
+        val gate = CompletableDeferred<CreatedTab?>()
+        val t = PendingTabs.begin("app", "", nav = null, lazy = true, onFollowUpDraft = { _, _, blank -> handed = blank }) { _, _, _ -> gate.await() }
+        t.shown = 1
+        t.submit(now, "First")
+        t.pickPrompt(PromptInfo("1", "Review", " Review {{file}} "))
+        t.selected = t.blankSelection!!.range
+        t.change()
+        gate.complete(CreatedTab("p9"))
+        return handed
+    }
+
+    @Test fun theSelectedBlankGoesWithTheFollowUp() {
+        val blank = handedBlank { attachments += ComposerAttachment(null, "a").apply { path = "/tmp/a b.png" } }!!
+        assertEquals("\"/tmp/a b.png\" Review {{file}}", blank.text)
+        assertEquals("{{file}}", blank.text.substring(blank.range.start, blank.range.end))
+        assertNull("typed over", handedBlank { draft = " Review a.kt " })
+        assertNull("the cursor is elsewhere", handedBlank { selected = null })
+        assertNull("the page was left", handedBlank { shown = 0 })
+    }
+
     @Test fun lazyTabWaitsForFirstMessageStreamsStepsAndPreservesFollowUpDraft() {
         val gate = CompletableDeferred<CreatedTab?>()
         val nav = NavPath(listOf(AgentRoute.HOME))
@@ -175,7 +202,7 @@ class AgentPendingTabTest {
             nav = nav,
             agentName = "Claude",
             lazy = true,
-            onFollowUpDraft = { pane, text -> followUp = pane to text },
+            onFollowUpDraft = { pane, text, _ -> followUp = pane to text },
         ) { wt, prompt, onStep ->
             calls += wt to prompt
             emit = onStep
@@ -207,6 +234,51 @@ class AgentPendingTabTest {
         assertFalse(AgentKind.Amp.hasChat)
     }
 
+    @Test fun aSecondFirstMessageIsAnotherBubbleAndARetryIsNot() {
+        var fail = true
+        val nav = NavPath(listOf(AgentRoute.HOME))
+        val gate = CompletableDeferred<CreatedTab?>()
+        val t = PendingTabs.begin("app", "", nav, agentName = "Claude", lazy = true) { _, _, _ ->
+            if (fail) throw AgentError("no") else gate.await()
+        }
+        nav.push(t.route)
+        t.shown = 1
+        assertFalse(t.starting)
+        t.submit(now, "One")
+        val one = t.first!!
+        assertEquals("One", one.text)
+        // It failed: what the agent starts on can be changed again.
+        assertFalse(t.starting)
+        val tried = t.lastTry
+        assertEquals("no", tried.failed)
+        t.submit(now, "Two")
+        val two = t.first!!
+        assertTrue(one.key != two.key)
+        assertTrue(t.lastTry.number > tried.number)
+        fail = false
+        t.run(now)
+        assertEquals(two, t.first)
+        assertTrue(t.starting)
+        gate.complete(CreatedTab("p9"))
+    }
+
+    @Test fun theCursorIsGivenToTheChatOnceAndToNoOther() {
+        ComposerFocus.give("p9")
+        assertFalse(ComposerFocus.take("p8"))
+        assertTrue(ComposerFocus.take("p9"))
+        assertFalse(ComposerFocus.take("p9"))
+        // Only what was being typed in passes it on.
+        for (typing in listOf(true, false)) {
+            val nav = NavPath(listOf(AgentRoute.HOME))
+            val t = PendingTabs.begin("app", "", nav) { _, _, _ -> CreatedTab("p7") }
+            t.typing = { typing }
+            nav.push(t.route)
+            t.shown = 1
+            t.run(now)
+            assertEquals(typing, ComposerFocus.take("p7"))
+        }
+    }
+
     @Test fun theTabTakesThePendingPagesPlace() {
         val gate = CompletableDeferred<CreatedTab?>()
         val nav = NavPath(listOf(AgentRoute.HOME))
@@ -225,7 +297,24 @@ class AgentPendingTabTest {
         assertEquals(listOf(AgentRoute.HOME, AgentRoute.pane("p9")), nav.ids)
         // In place, not pushed: no slide, and Back goes to the list.
         assertTrue(nav.cut)
+        // And the page that goes is drawn on under it, until it is all there.
+        val over = nav.handOver!!
+        assertEquals(t.route to AgentRoute.pane("p9"), over.from to over.to)
+        assertTrue(t.swapped)
         assertEquals(listOf(true), asked)
+    }
+
+    /** The computer may have a base branch of its own for a blank one, so the
+     *  page does not call it the default branch. */
+    @Test fun aBlankBaseIsTheBaseBranchInBothLanguages() {
+        val t = PendingTabs.begin("app", "", NavPath(listOf(AgentRoute.HOME))) { _, _, _ -> null }
+        assertEquals("From the base branch", fromText(t))
+        assertEquals("A fresh worktree from the base branch will be created when you send your first message.", readyDetail(t))
+        val zh = L10n.Table().apply {
+            for (f in listOf("zh-Hans.strings", "zh-Hans.android.strings")) load(File("src/main/assets/l10n/$f").readText())
+        }
+        assertEquals("基于基础分支", zh.lookup(fromText(t)))
+        assertEquals("发送第一条消息时，将基于基础分支创建新的 Worktree。", zh.lookup(readyDetail(t)))
     }
 
     @Test fun aFailureKeepsStepsAndClearsThemOnRetryOrWithoutWorktree() {
@@ -318,6 +407,7 @@ class AgentPendingTabTest {
         assertEquals(t.route, list.shown)
         t.run(now)
         assertEquals(listOf(AgentRoute.HOME, AgentRoute.pane("p9")), root.ids)
+        assertEquals(t.route to AgentRoute.pane("p9"), root.handOver?.let { it.from to it.to })
         assertFalse(swapPage(list, t.route, AgentRoute.pane("p8")))
         assertTrue(AgentRoute.isAgentPage(t.route))
     }
@@ -361,8 +451,8 @@ class AgentPendingTabTest {
 
         assertTrue(t.submit(now, "Review this"))
         assertEquals(listOf(true to "\"/tmp/my spec.pdf\" Review this"), sent)
-        assertEquals("Review this", t.pendingText)
-        assertEquals(listOf("my spec.pdf"), t.pendingFileNames)
+        assertEquals("Review this", t.first?.text)
+        assertEquals(listOf("my spec.pdf"), t.first?.fileNames)
         assertTrue(t.attachments.isEmpty())
         assertNull(t.uploadError)
         assertEquals(listOf(AgentRoute.HOME, AgentRoute.pane("p20")), nav.ids)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -79,6 +80,50 @@ func (*fakeRowStore) StopTurnAssistant(context.Context, string, []byte) *jsonx.O
 func (f *fakeRowStore) MarkReasoningDuration(_ context.Context, id string, s float64) bool {
 	f.marked = append(f.marked, fmt.Sprintf("%s=%v", id, s))
 	return true
+}
+
+func (f *fakeRowStore) MarkLoadedTools(_ context.Context, id string, tools []string) bool {
+	f.marked = append(f.marked, id+"="+strings.Join(tools, ","))
+	return true
+}
+
+// A reply's tools are on its row before the turn is over (GitHub #670): a
+// stopped turn keeps them for the next one. Written once per row, and again
+// when a ToolSearch loads more.
+func TestKeepLoadedTools(t *testing.T) {
+	db := routetest.DB(t, `CREATE TABLE chat_messages (id TEXT PRIMARY KEY, message TEXT);`)
+	initial := []string{"ToolSearch", "Read"}
+	turnOf := func(sticky bool) (*turn, *fakeRowStore) {
+		rows := &fakeRowStore{}
+		r := &Runner{DB: func() *sql.DB { return db }, Threads: &fakeThreads{}, TurnRows: rows}
+		p := &nodebridge.TurnPrepareResponse{TurnID: "tu", ThreadID: "th", StickyTools: sticky, InitialActiveTools: &initial,
+			Tools: []nodebridge.TurnTool{{Name: "ToolSearch"}, {Name: "Read"}, {Name: "WebFetch"}}}
+		return &turn{r: r, p: p, storageID: "th--a"}, rows
+	}
+	tr, rows := turnOf(true)
+	tr.keepLoadedTools()
+	if len(rows.marked) != 0 {
+		t.Fatalf("written before there is a row: %v", rows.marked)
+	}
+	tr.rowKeepsTools.Store(true)
+	tr.keepLoadedTools()
+	tr.keepLoadedTools()
+	tr.activated = []string{"WebFetch"}
+	tr.keepLoadedTools()
+	tr.keepLoadedTools()
+	tr.storageID = "th--b"
+	tr.keepLoadedTools()
+	want := "th--a=ToolSearch,Read|th--a=ToolSearch,Read,WebFetch|th--b=ToolSearch,Read,WebFetch"
+	if got := strings.Join(rows.marked, "|"); got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	if tr, rows := turnOf(false); true {
+		tr.rowKeepsTools.Store(true)
+		tr.keepLoadedTools()
+		if len(rows.marked) != 0 {
+			t.Fatalf("without auto selection: %v", rows.marked)
+		}
+	}
 }
 
 // The `read` op in Go: the turn's bubble as stored, nil for none or a

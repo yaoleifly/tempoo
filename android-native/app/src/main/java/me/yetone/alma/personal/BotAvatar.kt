@@ -6,6 +6,10 @@
 
 package me.yetone.alma.personal
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -32,12 +36,19 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import me.yetone.alma.app.LocalApp
 import me.yetone.alma.design.*
+import me.yetone.alma.networking.ApiError
 import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.L10n
 import kotlin.random.Random
 
 enum class BotAvatarShape(
@@ -224,9 +235,16 @@ data class BotAvatarSpec(
     val shape: BotAvatarShape,
     val expr: BotAvatarExpr,
     val custom: String = "",
+    /** The id of the bot's own picture (BotPicture.kt); the face stands in
+     *  for it where it can't be shown. */
+    val picture: String = "",
 ) {
     val isFace: Boolean get() = custom.isEmpty()
-    val token: String get() = if (isFace) "f:${shape.id}:${expr.id}" else custom
+    val token: String get() = when {
+        !isFace -> custom
+        picture.isEmpty() -> "f:${shape.id}:${expr.id}"
+        else -> "f:${shape.id}:${expr.id}:$picture"
+    }
 
     companion object {
         fun fnv1a(s: String): UInt {
@@ -244,8 +262,6 @@ data class BotAvatarSpec(
             return all[(fnv1a(seed) % all.size.toUInt()).toInt()]
         }
 
-        fun isFaceToken(raw: String?): Boolean = raw?.trim()?.startsWith("f:") == true
-
         fun resolve(avatar: String?, seed: String): BotAvatarSpec {
             val s = avatar?.trim().orEmpty()
             if (s.isEmpty()) return BotAvatarSpec(defaultShape(seed), BotAvatarExpr.CALM)
@@ -253,7 +269,8 @@ data class BotAvatarSpec(
                 val parts = s.drop(2).split(':')
                 val sh = parts.getOrNull(0)?.let(BotAvatarShape::byId) ?: defaultShape(seed)
                 val ex = parts.getOrNull(1)?.let(BotAvatarExpr::byId) ?: BotAvatarExpr.CALM
-                return BotAvatarSpec(sh, ex)
+                val picture = if (parts.size == 3 && BotPicture.isId(parts[2])) parts[2] else ""
+                return BotAvatarSpec(sh, ex, picture = picture)
             }
             return BotAvatarSpec(BotAvatarShape.ORB, BotAvatarExpr.CALM, s)
         }
@@ -412,15 +429,21 @@ fun BotAvatarCircle(
         }
         return
     }
-    if (forceBlink) {
-        val arcPath = remember { Path() }
-        Canvas(modifier.size(size)) {
-            drawBotFace(spec.shape, spec.expr, true, colorHex, dark, arcPath)
+    val shownMood = mood ?: if (speaking) BotMood.THINKING else BotMood.IDLE
+    val face: @Composable () -> Unit = {
+        if (forceBlink) {
+            val arcPath = remember { Path() }
+            Canvas(modifier.size(size)) {
+                drawBotFace(spec.shape, spec.expr, true, colorHex, dark, arcPath)
+            }
+        } else {
+            BotLiveFace(spec, botFaceBodyColor(colorHex), size, shownMood, modifier)
         }
-        return
     }
-    BotLiveFace(spec, botFaceBodyColor(colorHex), size, mood ?: if (speaking) BotMood.THINKING else BotMood.IDLE, modifier)
+    if (spec.picture.isEmpty()) face() else BotPictureCircle(spec.picture, size, shownMood, modifier, face)
 }
+
+private enum class BotAvatarMode(val label: String) { FACE("Geometric"), EMOJI("Emoji"), PICTURE("Photo") }
 
 @Composable
 internal fun BotAvatarPicker(
@@ -432,10 +455,58 @@ internal fun BotAvatarPicker(
 ) {
     val dark = LocalDark.current
     val initialSpec = remember(seed) { BotAvatarSpec.resolve(avatar, seed) }
-    var emojiMode by remember(seed) { mutableStateOf(avatar.isNotBlank() && !BotAvatarSpec.isFaceToken(avatar)) }
+    var mode by remember(seed) {
+        mutableStateOf(
+            when {
+                !initialSpec.isFace -> BotAvatarMode.EMOJI
+                initialSpec.picture.isNotEmpty() -> BotAvatarMode.PICTURE
+                else -> BotAvatarMode.FACE
+            },
+        )
+    }
     var lastShape by remember(seed) { mutableStateOf(initialSpec.shape) }
     var lastExpr by remember(seed) { mutableStateOf(initialSpec.expr) }
-    var lastEmoji by remember(seed) { mutableStateOf(if (emojiMode) avatar.trim() else "") }
+    var lastEmoji by remember(seed) { mutableStateOf(if (mode == BotAvatarMode.EMOJI) avatar.trim() else "") }
+    var lastPicture by remember(seed) { mutableStateOf(initialSpec.picture) }
+    var saving by remember { mutableStateOf(false) }
+    var pictureError by remember(seed) { mutableStateOf<String?>(null) }
+    val app = LocalApp.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val change by rememberUpdatedState(onAvatarChange)
+
+    fun show(picture: String) = change(BotAvatarSpec(lastShape, lastExpr, picture = picture).token)
+
+    suspend fun use(uri: Uri) {
+        pictureError = null
+        saving = true
+        try {
+            val square = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() }?.let(BotPicture::square) }.getOrNull()
+            }
+            if (square == null) {
+                pictureError = L10n.tr("This picture can't be read")
+                return
+            }
+            val api = app?.api ?: throw ApiError(0, L10n.tr("Not connected"))
+            val id = api.saveBotPicture(square)
+            lastPicture = id
+            // Something else may have been chosen while it was on its way.
+            if (mode == BotAvatarMode.PICTURE) show(id)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            pictureError = e.message ?: L10n.tr("Couldn't save")
+        } finally {
+            saving = false
+        }
+    }
+
+    val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch { use(uri) }
+    }
+    fun choosePhoto() = photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+
     var blinkSeq by remember { mutableIntStateOf(0) }
     var blinking by remember { mutableStateOf(false) }
     var pressedPop by remember { mutableStateOf(false) }
@@ -492,15 +563,15 @@ internal fun BotAvatarPicker(
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SegmentedPicker(
-                    options = listOf(false, true),
-                    selection = emojiMode,
-                    label = { if (it) "Emoji" else "Geometric" },
-                    onSelect = { isEmoji ->
-                        emojiMode = isEmoji
-                        if (isEmoji) {
-                            onAvatarChange(lastEmoji)
-                        } else {
-                            onAvatarChange("f:${lastShape.id}:${lastExpr.id}")
+                    options = BotAvatarMode.entries,
+                    selection = mode,
+                    label = { it.label },
+                    onSelect = { next ->
+                        mode = next
+                        when (next) {
+                            BotAvatarMode.FACE -> show("")
+                            BotAvatarMode.EMOJI -> onAvatarChange(lastEmoji)
+                            BotAvatarMode.PICTURE -> if (lastPicture.isEmpty()) choosePhoto() else show(lastPicture)
                         }
                     },
                 )
@@ -514,7 +585,7 @@ internal fun BotAvatarPicker(
                             val sh = BotAvatarShape.entries[Random.nextInt(BotAvatarShape.entries.size)]
                             val ex = BotAvatarExpr.entries[Random.nextInt(BotAvatarExpr.entries.size)]
                             val sw = BOT_AVATAR_PALETTE[Random.nextInt(BOT_AVATAR_PALETTE.size)]
-                            emojiMode = false
+                            mode = BotAvatarMode.FACE
                             lastShape = sh
                             lastExpr = ex
                             onAvatarChange("f:${sh.id}:${ex.id}")
@@ -531,7 +602,7 @@ internal fun BotAvatarPicker(
             }
         }
 
-        if (!emojiMode) {
+        if (mode == BotAvatarMode.FACE) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 T("Shape", IosFont.caption2.copy(fontWeight = FontWeight.Medium), Sys.secondaryLabel, maxLines = 1)
                 BotAvatarShape.entries.chunked(6).forEach { rowShapes ->
@@ -595,6 +666,24 @@ internal fun BotAvatarPicker(
                     }
                 }
             }
+        } else if (mode == BotAvatarMode.PICTURE) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(Theme.Text.primary.copy(alpha = 0.06f))
+                        .border(0.75.dp, Theme.Palette.border, CircleShape)
+                        .clickable(remember { MutableInteractionSource() }, null, enabled = !saving) { choosePhoto() }
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Sym("photo", 14.dp, Theme.Text.primary)
+                    T("Choose Photo", IosFont.subheadline.copy(fontWeight = FontWeight.Medium), Theme.Text.primary, maxLines = 1)
+                }
+                if (saving) Spinner()
+            }
+            pictureError?.let { T(it, IosFont.footnote, Theme.Text.destructive) }
         } else {
             Box(
                 Modifier

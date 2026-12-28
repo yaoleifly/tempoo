@@ -192,7 +192,10 @@ class TodayModel {
         }
         val (date, days) = span.window(today)
         try {
-            pages[span] = api.personalToday(date, days)
+            // Every run that starts, waits or ends asks again, and most
+            // answers are the page already up.
+            val page = api.personalToday(date, days)
+            if (pages[span] != page) pages[span] = page
             error = null
             needsMacUpdate = false
         } catch (e: kotlinx.coroutines.CancellationException) {

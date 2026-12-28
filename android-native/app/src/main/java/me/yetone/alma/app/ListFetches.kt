@@ -5,7 +5,9 @@ package me.yetone.alma.app
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import me.yetone.alma.support.PollBackoff
 
 /** What a list fetch reads: bootstrap reads everything refreshThreads
  *  does, and the models, so it stands in for one. */
@@ -45,5 +47,38 @@ class ListFetches<K : Comparable<K>>(private val scope: CoroutineScope) {
         }
         running = job
         job.join()
+    }
+}
+
+/**
+ * A fetch asked again on its own after it fails, sooner at first
+ * (PollBackoff). One at a time, as the list's are, so an older answer never
+ * lands on a newer one. Call it on one thread, as ListFetches.
+ */
+class RetriedFetch(private val scope: CoroutineScope, base: Long = 2_000L, cap: Long = 30_000L) {
+    private val fetches = ListFetches<ListFetch>(scope)
+    private val waits = PollBackoff(base, cap)
+    private var retry: Job? = null
+
+    /** [op] returns false to be asked again. */
+    suspend fun run(op: suspend () -> Boolean) {
+        fetches.run(ListFetch.Refresh) {
+            if (op()) {
+                stop()
+                waits.reset()
+            } else if (retry == null) {
+                val wait = waits.next(changed = false)
+                retry = scope.launch {
+                    delay(wait)
+                    retry = null
+                    run(op)
+                }
+            }
+        }
+    }
+
+    fun stop() {
+        retry?.cancel()
+        retry = null
     }
 }

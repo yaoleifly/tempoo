@@ -27,6 +27,7 @@ import (
 const artTabLegion = "legion"
 
 var (
+	lgIStop  = lucide(`<rect x="5" y="5" width="14" height="14" rx="2"/>`)
 	lgIPause = lucide(`<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>`)
 	lgISend  = lucide(`<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>`)
 )
@@ -57,6 +58,9 @@ type lgOpUI struct {
 	feedAll  bool
 	retry    bool
 	retPres  presence
+	words    map[string]*string // a question's id → the answer being typed
+	typing   string             // the question whose field takes the focus once
+	reveal   string             // what the squad bar was pressed for: "asks", "go"
 }
 
 type lgBattleState struct {
@@ -88,7 +92,7 @@ func (a *App) lgb() *lgBattleState {
 func (st *lgBattleState) opUI(id string) *lgOpUI {
 	u := st.ui[id]
 	if u == nil {
-		u = &lgOpUI{choices: map[string]string{}}
+		u = &lgOpUI{choices: map[string]string{}, words: map[string]*string{}}
 		st.ui[id] = u
 	}
 	return u
@@ -225,6 +229,49 @@ func (a *App) lgOpDo(v *api.LegionOpView, busy, action string, body map[string]a
 			}
 		})
 	}()
+}
+
+// lgPausedText says that the operation rests: stopped by the user, or
+// paused.
+func lgPausedText(op *api.LegionOp) string {
+	if op.Stopped() {
+		return i18n.T("legion.op.stopped", "Stopped")
+	}
+	return i18n.T("legion.op.paused", "Paused")
+}
+
+// lgResumeBtn lets a paused or stopped operation go on.
+func (a *App) lgResumeBtn(c *ui.Context, p *theme.Palette, v *api.LegionOpView) {
+	st := a.lgb()
+	if g4Btn(c.Key("lg-resume"), p, g4B{v: g4Outline, sm: true, icon: lgIPlay, iconSize: 10, label: i18n.T("legion.resume", "Resume"), spin: st.busy == "pause", disabled: st.busy != ""}).Clicked() {
+		a.lgOpDo(v, "pause", "pause", map[string]any{"paused": false}, nil)
+	}
+}
+
+// lgStopWithLead is the Stop of an agent's chat for the operation that
+// chat commands: the squad stops with its commander. Call it on the UI
+// thread and run what it returns off it, once the commander's turn is
+// stopped (or could not be). An Alma commander needs none of this: the
+// server sees its stop itself.
+func (a *App) lgStopWithLead(sel *hdcSel) func(leadStopped bool) {
+	ref := lgRefForHost(leadSelRef(sel), a.lgHost())
+	v, cl := a.lgOpWant("ref:"+ref), a.lgClient()
+	if ref == "" || cl == nil || v == nil || v.Op.State != "active" || v.Op.Lead != ref {
+		return func(bool) {}
+	}
+	id := v.Op.ID
+	return func(leadStopped bool) {
+		ctx, cancel := context.WithTimeout(a.ctxOrBg(), time.Minute)
+		defer cancel()
+		out, err := cl.LegionOpAction(ctx, "stop", id, map[string]any{"leadStopped": leadStopped})
+		a.update(func() {
+			if err != nil {
+				a.showError(lgErrText(err))
+				return
+			}
+			lgOpShareOf(a.lgb(), out)
+		})
+	}
 }
 
 // lgRefForHost puts a Lead ref in the terms of host's server: a pane of
@@ -472,8 +519,12 @@ func (a *App) lgBriefCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView) 
 		if op.ScoutOnly && op.Scouting != nil {
 			state = i18n.T("legion.brief.scouted", "Scouted")
 		}
+		if op.Stopped() {
+			state = lgPausedText(op)
+		}
 		lgCardHead(c, p, i18n.T("legion.brief.title", "Briefing"), v.Squad.Name+" · "+lgFormation(v.Squad.Formation), state)
 		ui.Text(c, op.Task).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground.Alpha(.86)).MaxLines(3).Ellipsis("…")
+		a.lgAsks(c, p, v, u)
 		if sc := op.Scouting; sc != nil {
 			line := i18n.T("legion.brief.scoutDone", "{{name}} scouted · read {{n}} files · {{t}}", "name", lgCallsign(sc.By), "n", strconv.Itoa(sc.Files), "t", lgMins(float64(sc.Ms)/60000))
 			g4Xs(c, "✓ "+line, p.MutedForeground)
@@ -503,13 +554,21 @@ func (a *App) lgBriefCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView) 
 			line += " · " + i18n.T("legion.order.budget", "Budget ${{n}}", "n", strconv.FormatFloat(v.Squad.Orders.Budget, 'f', -1, 64))
 			ui.Text(c, line).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(p.MutedForeground)
 		}
-		ui.Row(c.Key("lg-brief-btns")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+		btns := ui.Row(c.Key("lg-brief-btns")).FillWidth().Gap(6).AlignItems(ui.Center)
+		if u.reveal == "go" {
+			u.reveal = ""
+			btns.ScrollIntoView()
+		}
+		btns.Children(func() {
 			if g4Btn(c.Key("lg-brief-open"), p, g4B{v: g4Ghost, sm: true, icon: lgIOpen, iconSize: 12, label: i18n.T("legion.op.open", "Open commander")}).Clicked() {
 				a.lgOpenRef(op.Lead)
 			}
 			ui.Spacer(c).Grow(1)
 			if g4Btn(c.Key("lg-brief-end"), p, g4B{v: g4Ghost, sm: true, label: i18n.T("legion.op.retreat", "Retreat"), disabled: a.lg().busy != ""}).Clicked() {
 				a.lgRunDebrief(op.ID, false, true)
+			}
+			if op.Stopped() { // stopped while it was being planned; Go lets it go on too
+				a.lgResumeBtn(c, p, v)
 			}
 			if g4Btn(c.Key("lg-brief-go"), p, g4B{v: g4Primary, sm: true, icon: lgIPlay, iconSize: 10, label: i18n.T("legion.brief.go", "Go"), spin: st.busy == "confirm", disabled: st.busy != ""}).Clicked() {
 				choices := map[string]any{}
@@ -555,9 +614,15 @@ func lgRoundRow(c *ui.Context, p *theme.Palette, i int, rd api.LegionRound) {
 	})
 }
 
+// lgConflictKey keeps a pick with its files: a plan filed again numbers
+// its conflicts anew, and the server refuses a choice that isn't one.
+func lgConflictKey(cf api.LegionConflict) string { return cf.ID + " " + cf.Path }
+
 func lgConflictPick(u *lgOpUI, cf api.LegionConflict) string {
-	if ch, ok := u.choices[cf.ID]; ok {
-		return ch
+	if ch, ok := u.choices[lgConflictKey(cf)]; ok {
+		if _, who, _ := strings.Cut(ch, ":"); ch == "ignore" || slices.Contains(cf.Callsigns, who) {
+			return ch
+		}
 	}
 	if cf.Choice != "" {
 		return cf.Choice
@@ -590,7 +655,7 @@ func (a *App) lgConflictRow(c *ui.Context, p *theme.Palette, u *lgOpUI, cf api.L
 			opts = append(opts, selOpt{"ignore", i18n.T("legion.conflict.ignore", "Leave it")})
 			for _, o := range opts {
 				if lgPill(c, p, "cfo-"+o.value, o.label, o.value == cur) {
-					u.choices[cf.ID] = o.value
+					u.choices[lgConflictKey(cf)] = o.value
 				}
 			}
 		})
@@ -627,15 +692,15 @@ func (a *App) lgFight(c *ui.Context, p *theme.Palette, v *api.LegionOpView) {
 	op := &v.Op
 	u := st.opUI(op.ID)
 	ui.Column(c.Key("lg-fight-" + op.ID)).FillWidth().Gap(12).Children(func() {
-		// The head: the squad, the rounds, the money, Pause.
+		// The head: the squad, the rounds, the money, Stop and Pause.
 		ui.Column(c.Key("lg-f-head")).FillWidth().Gap(8).Children(func() {
 			state := i18n.T("legion.op.active", "In operation") + " · " + lgSince(op.StartedAt)
 			if op.Paused {
-				state = i18n.T("legion.op.paused", "Paused")
+				state = lgPausedText(op)
 			}
 			lgCardHead(c, p, v.Squad.Name, op.Task, "")
 			ui.Row(c.Key("lg-f-meta")).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, state).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
+				ui.Text(c, state).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).MinWidth(0).Shrink(1)
 				ui.Spacer(c).Grow(1)
 				money := lgMoney(op.Cost) + " / " + strconv.FormatFloat(v.Squad.Orders.Budget, 'f', -1, 64)
 				fg := p.MutedForeground
@@ -643,24 +708,37 @@ func (a *App) lgFight(c *ui.Context, p *theme.Palette, v *api.LegionOpView) {
 					fg = p.Destructive
 				}
 				ui.Text(c, money).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(fg).Shrink(0)
-				label := i18n.T("legion.pause", "Pause all")
-				if op.Paused {
-					label = i18n.T("legion.resume", "Resume")
+				// One button with words at a time: a dock is narrow.
+				if !op.Stopped() {
+					tip, words := i18n.T("legion.stopTip", "Ends everyone's current step. Nobody goes on until you resume."), i18n.T("legion.stop", "Stop all")
+					if op.Paused {
+						tip = words
+					}
+					if g4Btn(c.Key("lg-stop"), p, g4B{v: g4Outline, sm: true, icon: lgIStop, iconSize: 11, label: words, tip: tip, iconOnly: op.Paused, spin: st.busy == "stop", disabled: st.busy != ""}).Clicked() {
+						a.lgOpDo(v, "stop", "stop", nil, nil)
+					}
 				}
-				if g4Btn(c.Key("lg-pause"), p, g4B{v: g4Outline, sm: true, icon: lgIPause, iconSize: 11, label: label, spin: st.busy == "pause", disabled: st.busy != ""}).Clicked() {
-					a.lgOpDo(v, "pause", "pause", map[string]any{"paused": !op.Paused}, nil)
+				if op.Paused {
+					a.lgResumeBtn(c, p, v)
+				} else {
+					words := i18n.T("legion.pause", "Pause all")
+					tip := words + "\n" + i18n.T("legion.pauseTip", "Everyone finishes their current step, then waits.")
+					if g4Btn(c.Key("lg-pause"), p, g4B{v: g4Outline, sm: true, icon: lgIPause, iconSize: 11, tip: tip, iconOnly: true, spin: st.busy == "pause", disabled: st.busy != ""}).Label(words).Clicked() {
+						a.lgOpDo(v, "pause", "pause", map[string]any{"paused": true}, nil)
+					}
 				}
 			})
 			if len(op.Rounds) > 0 {
 				lgRoundsBar(c, p, op)
 			}
 		})
+		a.lgAsks(c, p, v, u)
 		if op.Board != nil {
 			lgBoard(c, p, "lg-f-board", op.Board, op.Members, 170)
 			lgBoardLegend(c, p, op.Board)
 		}
 		// The members.
-		ui.Row(c.Key("lg-f-members")).FillWidth().Wrap().GapX(6).GapY(6).Children(func() {
+		ui.Row(c.Key("lg-f-members")).FillWidth().Wrap().GapX(6).GapY(6).AlignItems(ui.Stretch).Children(func() {
 			for _, m := range op.Members {
 				a.lgMemberCard(c, p, v, u, m)
 			}
@@ -668,12 +746,6 @@ func (a *App) lgFight(c *ui.Context, p *theme.Palette, v *api.LegionOpView) {
 		// A failed debrief: again for one, someone else, or retreat.
 		if n := len(op.Debriefs); n > 0 {
 			a.lgFailedRuns(c, p, v, u, op.Debriefs[n-1])
-		}
-		// Questions not answered, then the report.
-		for _, q := range op.Asks {
-			if q.Answer == "" {
-				a.lgAskCard(c, p, v, q)
-			}
 		}
 		a.lgFeed(c, p, v, u)
 		a.lgOrderBox(c, p, v, u)
@@ -736,7 +808,7 @@ func (a *App) lgMemberCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView,
 	st := a.lgb()
 	dim := m.State == "withdrawn" || m.State == "pending"
 	b := ui.ButtonBase(c.Key("mc-"+m.Callsign)).Width(132).Grow(1).MaxWidth(200).Padding(8, 10, 7, 10).Radius(8).Gap(3).
-		Column().AlignItems(ui.Stretch).Label(lgCallsign(m.Callsign))
+		Column().AlignItems(ui.Stretch).Justify(ui.Start).Label(lgCallsign(m.Callsign))
 	border := p.Border
 	if m.State == "needs_you" {
 		border = p.Primary.Alpha(.6)
@@ -826,15 +898,44 @@ func (a *App) lgMemberCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView,
 	})
 }
 
-// lgAskCard is a member's question, answered here with its options or in
-// its chat.
-func (a *App) lgAskCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView, q api.LegionAsk) {
+// lgAsks is what waits for the user, above everything else in the battle
+// and in the briefing: below the members it was found only by scrolling,
+// and the briefing had none (X: @GoodMan_Lee).
+func (a *App) lgAsks(c *ui.Context, p *theme.Palette, v *api.LegionOpView, u *lgOpUI) {
+	for _, q := range v.Op.Asks {
+		if q.Open() {
+			a.lgAskCard(c, p, v, u, q)
+		}
+	}
+	if u.reveal == "asks" { // none is open any more
+		u.reveal = ""
+	}
+}
+
+// lgAskCard is a question for the user: one of its options or their own
+// words. A member that waits in its chat (an approval) is answered there.
+func (a *App) lgAskCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView, u *lgOpUI, q api.LegionAsk) {
 	st := a.lgb()
-	ui.Column(c.Key("ask-"+q.ID)).FillWidth().Gap(8).Padding(10, 12).Radius(9).Border(1, p.Primary.Alpha(.45)).Children(func() {
+	card := ui.Column(c.Key("ask-"+q.ID)).FillWidth().Gap(8).Padding(10, 12).Radius(9).Border(1, p.Primary.Alpha(.45))
+	if u.reveal == "asks" {
+		u.reveal = ""
+		card.ScrollIntoView()
+	}
+	inWords := !q.Auto && (q.Kind == "" || q.Kind == "stall")
+	answer := func(busy, text string) {
+		a.lgOpDo(v, "ans:"+q.ID+":"+busy, "answer", map[string]any{"ask": q.ID, "answer": text}, func() { delete(u.words, q.ID) })
+	}
+	card.Children(func() {
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, lgClock(q.At)).FontSize(11).LineHeight(1.35).FontFeatures("tnum").TextColor(p.MutedForeground).Shrink(0)
 			ui.Text(c, lgCallsign(q.From)).FontSize(textXs).LineHeight(lhXs).FontWeight(600).TextColor(p.Foreground).Shrink(0)
 			ui.Text(c, i18n.T("legion.ask.title", "asks")).FontSize(textXs).LineHeight(lhXs).TextColor(p.Primary).Shrink(0)
+			if inWords {
+				ui.Spacer(c).Grow(1)
+				if g4Btn(c.Key("ask-close"), p, g4B{v: g4Ghost, sm: true, iconOnly: true, icon: lgIX, iconSize: 11, tip: i18n.T("legion.ask.close", "Already answered in the chat"), spin: st.busy == "ans:"+q.ID+":x", disabled: st.busy != ""}).Clicked() {
+					a.lgOpDo(v, "ans:"+q.ID+":x", "answer", map[string]any{"ask": q.ID, "dismiss": true}, func() { delete(u.words, q.ID) })
+				}
+			}
 		})
 		ui.Text(c, q.Text).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(6).Ellipsis("…")
 		// Options that are sentences go one under another, each as wide as
@@ -845,34 +946,66 @@ func (a *App) lgAskCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView, q 
 			ui.Column(c.Key("ask-rows")).FillWidth().Gap(6).Children(func() {
 				for i, o := range q.Options {
 					if a.lgAskOptionRow(c.Key("ar-"+strconv.Itoa(i)), p, lgAskOption(q, o), i == 0, st.busy == "ans:"+q.ID+":"+o, st.busy != "") {
-						a.lgOpDo(v, "ans:"+q.ID+":"+o, "answer", map[string]any{"ask": q.ID, "answer": o}, nil)
+						answer(o, o)
 					}
 				}
 			})
 		}
 		m := lgOpMember(v, q.From)
-		if long && (m == nil || m.Ref == "") {
-			return
+		chat := q.Auto && m != nil && m.Ref != ""
+		words := u.words[q.ID]
+		if inWords && words == nil && len(q.Options) == 0 {
+			words = new(string)
+			u.words[q.ID] = words
 		}
-		ui.Row(c.Key("ask-opts")).FillWidth().Wrap().GapX(6).GapY(6).AlignItems(ui.Center).Children(func() {
-			for i, o := range q.Options {
-				if long {
-					break
+		other := inWords && words == nil
+		if !long && len(q.Options) > 0 || chat || other {
+			ui.Row(c.Key("ask-opts")).FillWidth().Wrap().GapX(6).GapY(6).AlignItems(ui.Center).Children(func() {
+				for i, o := range q.Options {
+					if long {
+						break
+					}
+					vv := g4Outline
+					if i == 0 {
+						vv = g4Primary
+					}
+					if g4Btn(c.Key("ao-"+strconv.Itoa(i)), p, g4B{v: vv, sm: true, label: lgAskOption(q, o), spin: st.busy == "ans:"+q.ID+":"+o, disabled: st.busy != ""}).Clicked() {
+						answer(o, o)
+					}
 				}
-				vv := g4Outline
-				if i == 0 {
-					vv = g4Primary
+				if chat {
+					vv := g4Primary
+					if len(q.Options) > 0 {
+						vv = g4Ghost
+					}
+					if g4Btn(c.Key("ao-open"), p, g4B{v: vv, sm: true, label: i18n.T("legion.m.open", "Open chat")}).Clicked() {
+						a.lgOpenRef(m.Ref)
+					}
 				}
-				if g4Btn(c.Key("ao-"+strconv.Itoa(i)), p, g4B{v: vv, sm: true, label: lgAskOption(q, o), spin: st.busy == "ans:"+q.ID+":"+o, disabled: st.busy != ""}).Clicked() {
-					a.lgOpDo(v, "ans:"+q.ID+":"+o, "answer", map[string]any{"ask": q.ID, "answer": o}, nil)
+				if other {
+					if g4Btn(c.Key("ao-other"), p, g4B{v: g4Ghost, sm: true, label: i18n.T("legion.ask.other", "Other…"), disabled: st.busy != ""}).Clicked() {
+						u.words[q.ID] = new(string)
+						u.typing = q.ID
+					}
 				}
-			}
-			if m != nil && m.Ref != "" {
-				if g4Btn(c.Key("ao-open"), p, g4B{v: g4Ghost, sm: true, label: i18n.T("legion.m.open", "Open chat")}).Clicked() {
-					a.lgOpenRef(m.Ref)
+			})
+		}
+		if inWords && words != nil {
+			ui.Row(c.Key("ask-own")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+				own := i18n.T("legion.ask.own", "Answer in your own words…")
+				in := g3Input(c.Key("ask-own-in"), p, words, own).Label(own).Grow(1).MinWidth(0)
+				if u.typing == q.ID {
+					u.typing = ""
+					in.Focus()
 				}
-			}
-		})
+				text := strings.TrimSpace(*words)
+				spin := st.busy == "ans:"+q.ID+":own"
+				sent := g4Btn(c.Key("ask-own-send"), p, g4B{v: g4Primary, iconOnly: true, icon: lgISend, iconSize: 13, tip: i18n.T("legion.order.send", "Send"), spin: spin, disabled: text == "" || st.busy != ""}).Clicked()
+				if (in.Submitted() || sent) && text != "" {
+					answer("own", text)
+				}
+			})
+		}
 	})
 }
 
@@ -1015,6 +1148,9 @@ func lgFeedText(v *api.LegionOpView, it api.LegionFeedItem) string {
 	case "withdraw":
 		return i18n.T("legion.feed.withdraw", "withdrawn")
 	case "pause":
+		if d("stop") == "1" {
+			return i18n.T("legion.feed.stopped", "The squad was stopped")
+		}
 		if d("paused") == "1" {
 			return i18n.T("legion.feed.paused", "The squad paused")
 		}
@@ -1189,10 +1325,7 @@ func (a *App) lgSwapDialog(c *ui.Context, p *theme.Palette, v *api.LegionOpView)
 				bdFieldLabel(c, p, i18n.T("legion.swap.unit", "Another unit"))
 				ui.Column(c.Key("sw-units")).FillWidth().Gap(2).Children(func() {
 					for _, x := range others {
-						who := lgCallsign(x.Callsign) + " · " + lgAgent(x.Agent)
-						if x.Model != "" {
-							who += " · " + x.Model
-						}
+						who := lgCallsign(x.Callsign) + " · " + a.lgAgentModel(x.Agent, x.Model)
 						if x.Busy {
 							who += " · " + i18n.T("legion.busy", "in another operation")
 						}
@@ -1496,7 +1629,7 @@ func (a *App) lgPerkDialog(c *ui.Context, p *theme.Palette) {
 				return
 			}
 			for _, o := range u.PendingPerk.Options {
-				b := ui.ButtonBase(c.Key("pk-"+o.ID)).FillWidth().Column().AlignItems(ui.Stretch).Gap(3).Padding(10, 12).Radius(9).Border(1, p.Border).Label(o.Text)
+				b := ui.ButtonBase(c.Key("pk-"+o.ID)).FillWidth().Column().AlignItems(ui.Stretch).Gap(3).Padding(10, 12).Radius(9).Border(1, p.Border).Label(lgPerkText(o.ID, o.Text))
 				if b.Hovered() {
 					b.Background(p.Foreground.Alpha(.04)).Border(1, p.Foreground.Alpha(.3))
 				}
@@ -1505,7 +1638,7 @@ func (a *App) lgPerkDialog(c *ui.Context, p *theme.Palette) {
 					b.Scale(.985, .985)
 				}
 				b.Children(func() {
-					ui.Text(c, o.Text).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).MaxLines(4)
+					ui.Text(c, lgPerkText(o.ID, o.Text)).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).MaxLines(4)
 					if o.From != "" {
 						g4Xs(c, o.From, p.MutedForeground)
 					}
@@ -1527,8 +1660,9 @@ func (a *App) lgPerkDialog(c *ui.Context, p *theme.Palette) {
 // ---- the squad bar and the dock tab ----
 
 // lgSquadBar is the bar over a chat's composer when the chat is in an
-// operation: the squad, the round, each member's state, what waits on
-// you, the money; a click opens the battle beside the chat. It reports
+// operation: the squad, the round, each member's state, the money; a
+// click opens the battle beside the chat. What waits on you has its own
+// button, which leads to where it is answered. It reports
 // whether it showed (the Lead strip then stays away).
 func (a *App) lgSquadBar(c *ui.Context, p *theme.Palette, ref string, side float32) bool {
 	if ref == "" {
@@ -1540,12 +1674,6 @@ func (a *App) lgSquadBar(c *ui.Context, p *theme.Palette, ref string, side float
 		return false
 	}
 	op := &v.Op
-	asks := 0
-	for _, q := range op.Asks {
-		if q.Answer == "" {
-			asks++
-		}
-	}
 	ui.Row(c.Key("lg-bar-pad")).FillWidth().Gap(6).AlignItems(ui.Center).Padding(0, side, 4.875, side).Children(func() {
 		b := ui.ButtonBase(c.Key("lg-bar")).Grow(1).MinWidth(0).MinHeight(34).AlignItems(ui.Center).Gap(8).Radius(12).
 			Padding(4.875, 9.75).Border(1, p.Border.Alpha(.7)).Label(i18n.T("legion.bar.open", "Open the battle"))
@@ -1568,7 +1696,7 @@ func (a *App) lgSquadBar(c *ui.Context, p *theme.Palette, ref string, side float
 				where = i18n.T("legion.bar.round", "Round {{n}}/{{of}}", "n", strconv.Itoa(op.Round), "of", strconv.Itoa(len(op.Rounds)))
 			}
 			if op.Paused {
-				where = i18n.T("legion.op.paused", "Paused")
+				where = lgPausedText(op)
 			}
 			if where != "" {
 				ui.Text(c, where).FontSize(12.5).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
@@ -1589,9 +1717,6 @@ func (a *App) lgSquadBar(c *ui.Context, p *theme.Palette, ref string, side float
 					ui.Box(c.Key("d-"+m.Callsign)).Size(6, 6).Radius(3).Background(col).Tooltip(lgCallsign(m.Callsign) + " · " + lgMemberState(m))
 				}
 			})
-			if asks > 0 {
-				ui.Text(c, i18n.T("legion.bar.asks", "{{n}} asking", "n", strconv.Itoa(asks))).FontSize(12.5).FontWeight(500).LineHeight(1.4).TextColor(p.Primary).Shrink(0)
-			}
 			ui.Spacer(c).Grow(1)
 			ui.Text(c, lgMoney(op.Cost)+"/"+strconv.FormatFloat(v.Squad.Orders.Budget, 'f', -1, 64)).FontSize(12).FontFeatures("tnum").LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
 			ui.Icon(c, leadIcChevronR).Size(11.375, 11.375).TextColor(p.MutedForeground.Alpha(.7)).Shrink(0)
@@ -1599,6 +1724,7 @@ func (a *App) lgSquadBar(c *ui.Context, p *theme.Palette, ref string, side float
 		if b.Clicked() {
 			a.artOpen(artTabLegion)
 		}
+		a.lgBarWaits(c, p, v, ref)
 		if ref != op.Lead && op.Phase != "briefing" {
 			if g4Btn(c.Key("lg-bar-cmd"), p, g4B{v: g4Ghost, sm: true, label: i18n.T("legion.bar.commander", "Commander") + " " + ux3Label(0), tip: i18n.T("legion.op.open", "Open commander")}).Clicked() {
 				a.lgOpenRef(op.Lead)
@@ -1606,6 +1732,41 @@ func (a *App) lgSquadBar(c *ui.Context, p *theme.Palette, ref string, side float
 		}
 	})
 	return true
+}
+
+// lgBarWaits is the squad bar's button for what waits on the user: a
+// member's own approval opens that member's chat, questions and a plan
+// to confirm open the battle right at them.
+func (a *App) lgBarWaits(c *ui.Context, p *theme.Palette, v *api.LegionOpView, ref string) {
+	op := &v.Op
+	var open []api.LegionAsk
+	for _, q := range op.Asks {
+		if m := lgOpMember(v, q.From); q.Open() && !(q.Auto && m != nil && m.Ref == ref) { // it is on screen already
+			open = append(open, q)
+		}
+	}
+	label, show, chat := "", "", ""
+	switch {
+	case len(open) == 1 && open[0].Auto:
+		if m := lgOpMember(v, open[0].From); m != nil {
+			chat = m.Ref
+		}
+		label, show = i18n.T("legion.bar.member", "{{name}} asks", "name", lgCallsign(open[0].From)), "asks"
+	case len(open) > 0:
+		label, show = i18n.T("legion.bar.asks", "{{n}} asking", "n", strconv.Itoa(len(open))), "asks"
+	case (op.Phase == "briefing" || op.ScoutOnly) && len(op.Rounds) > 0 && !op.Paused:
+		label, show = i18n.T("legion.brief.pending", "To confirm"), "go"
+	default:
+		return
+	}
+	if g4Btn(c.Key("lg-bar-wait"), p, g4B{v: g4Primary, sm: true, label: label}).Clicked() {
+		if chat != "" {
+			a.lgOpenRef(chat)
+			return
+		}
+		a.lgb().opUI(op.ID).reveal = show
+		a.artOpen(artTabLegion)
+	}
 }
 
 // lgDockFrame keeps the dock's Legion tab to chats in an operation.

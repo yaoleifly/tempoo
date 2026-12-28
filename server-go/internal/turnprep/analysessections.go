@@ -162,11 +162,7 @@ func AnalysesSections(in AnalysesInputs) (*jsonx.Object, string) {
 	if keys, isArr := in.ToolKeys.([]any); isArr && len(keys) == 1 && keys[0] == AutoToolSelection {
 		autoTool = true
 	}
-	def, isStr := "auto", true
-	if in.DefaultSelection != nil {
-		def, isStr = in.DefaultSelection.(string)
-	}
-	autoSkill := in.ThreadSkillIDs == AutoSkillSelection || (in.ThreadSkillIDs == nil && isStr && def == "auto")
+	autoSkill := AutoSkills(in.ThreadSkillIDs, in.DefaultSelection)
 	if in.HasThread && in.Cron {
 		autoTool, autoSkill = false, false
 	}

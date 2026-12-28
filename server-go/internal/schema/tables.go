@@ -1747,4 +1747,9 @@ func (m *migrator) createTables() {
 		m.must(`ALTER TABLE channel_mappings ADD COLUMN attached INTEGER NOT NULL DEFAULT 0`)
 	})
 	// column already exists
+	// Migration: the order the user arranged the bots in (null = never arranged)
+	m.try(func() {
+		m.must(`ALTER TABLE bots ADD COLUMN sort_order INTEGER`)
+	})
+	// column already exists
 }

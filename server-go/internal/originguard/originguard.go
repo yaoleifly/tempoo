@@ -15,7 +15,11 @@
 //   - Host: a name anyone can register (evil.example resolving to
 //     127.0.0.1, DNS rebinding) would make the page same-origin;
 //   - Sec-Fetch-Site, for the requests that carry no Origin: a page of
-//     another site may show a picture or a clip and open a link, no more.
+//     another site may show a picture or a clip and open a link to a page
+//     (the web client, a sign-in's way back), no more.
+//
+// What the API answers is data, whatever its type says: Seal marks it so
+// that a browser never runs it as a page of Alma's own.
 //
 // Programs (the apps, `alma`, curl, Node, Bun) send none of these.
 // ALMA_ALLOWED_ORIGINS lets in the address of a reverse proxy, or a page
@@ -29,6 +33,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path"
 	"strings"
 	"sync"
 
@@ -46,6 +51,24 @@ const Message = "This page may not use Alma's local API. To allow its address, s
 // and the socket, which checks it.
 var extensionPaths = map[string]bool{"/api/browser-relay/config": true, "/ws/browser-relay": true}
 
+// callbackPath is the one answer under /api that is a page: the relay
+// sign-in's way back.
+const callbackPath = "/api/mobile-relay/oauth-callback"
+
+// serverPaths are the first segments that are the server's own; anything
+// else is the web client or a callback page.
+var serverPaths = map[string]bool{
+	"api": true, "ws": true, "v1": true, "proxy": true, "anthropic-proxy": true,
+	"iab-rtc-bridge": true, "__alma_go": true,
+}
+
+// The headers of an API answer: no other type than the one it names, and as
+// a page no script, no request and no origin.
+const (
+	NoSniff   = "nosniff"
+	SealedCSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+)
+
 var allowedOnce = sync.OnceValue(func() []string { return parseAllowed(os.Getenv(EnvAllowed)) })
 
 // Refuse answers r with 403 when it comes from a web page that may not use
@@ -62,6 +85,43 @@ func Refuse(w http.ResponseWriter, r *http.Request) bool {
 		w.Header().Add("Vary", "Origin")
 	}
 	return false
+}
+
+// Seal marks the answer to r as data when r is for the API.
+func Seal(h http.Header, r *http.Request) {
+	if Sealed(r.URL.Path) {
+		h.Set("X-Content-Type-Options", NoSniff)
+		h.Set("Content-Security-Policy", SealedCSP)
+	}
+}
+
+// Sealed reports a path whose answers Seal marks.
+func Sealed(p string) bool { return cleanPath(p) != callbackPath && firstSegment(p) == "api" }
+
+// cleanPath is p as every router here could read it: one slash between
+// segments, no dots, lowercase.
+func cleanPath(p string) string { return strings.ToLower(path.Clean("/" + p)) }
+
+func firstSegment(p string) string {
+	first, _, _ := strings.Cut(cleanPath(p)[1:], "/")
+	return first
+}
+
+// Preview is the check for a page's own preview server, which serves one
+// folder to whatever browser opens it: ok is false for a Host someone else
+// can have made its own, and cors names the asking page when that page is on
+// this computer too (another development server). Any other page gets no
+// CORS header, so it cannot read the folder.
+func Preview(r *http.Request) (ok bool, cors string) {
+	host, _ := splitHost(r.Host)
+	if !hostOK(host) {
+		return false, ""
+	}
+	o := r.Header.Get("Origin")
+	if _, from, _, valid := splitOrigin(o); valid && loopback(from) {
+		return true, o
+	}
+	return true, ""
 }
 
 // StripBrowser drops what a browser says about a page from the headers of a
@@ -113,15 +173,16 @@ func check(r *http.Request, allowed []string) (ok bool, cors string) {
 	return true, ""
 }
 
-// passive reports a request a page of another site may make: opening a link
-// (a sign-in's way back to /api/mcp/oauth/callback) and showing media.
+// passive reports a request a page of another site may make: opening a page
+// (the web client, a sign-in's way back) and showing media.
 func passive(r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
 	}
 	switch strings.ToLower(r.Header.Get("Sec-Fetch-Dest")) {
 	case "document":
-		return strings.EqualFold(r.Header.Get("Sec-Fetch-Mode"), "navigate")
+		return strings.EqualFold(r.Header.Get("Sec-Fetch-Mode"), "navigate") &&
+			(cleanPath(r.URL.Path) == callbackPath || !serverPaths[firstSegment(r.URL.Path)])
 	case "image", "audio", "video":
 		return true
 	}

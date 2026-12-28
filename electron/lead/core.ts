@@ -357,7 +357,7 @@ export function leadBashDenial(why: string): string {
     return (
         `Refused: ${why}. This conversation is a lead: it plans, starts threads and follows them, and does not do the work itself. ` +
         'Start a thread for it: `alma lead spawn [--agent claude|codex|alma] [--workspace WS] [--cwd DIR] "<title>" "<everything it needs>"`, ' +
-        'or read a thread with `alma lead read #n`.'
+        'or read a thread with `alma lead read <n>`.'
     );
 }
 
@@ -419,7 +419,7 @@ export function reportText(items: ReportItem[], remaining: number): string {
         remaining > 0
             ? `${remaining} other thread${remaining === 1 ? ' is' : 's are'} still working.`
             : 'No other thread is working.',
-        'Decide what comes next. A thread that says it is done without saying what it ran and what that showed goes back (`alma lead send #n`). Otherwise follow up, start more threads, read one in full (`alma lead read #n`), or tell the user where things stand: one digest of all the threads, in place of your last one; one line when nothing changed for them. </lead-report>'
+        'Decide what comes next. A thread that says it is done without saying what it ran and what that showed goes back (`alma lead send <n>`). Otherwise follow up, start more threads, read one in full (`alma lead read <n>`), or tell the user where things stand: one digest of all the threads, in place of your last one; one line when nothing changed for them. </lead-report>'
     );
     return lines.join('\n');
 }
@@ -531,12 +531,13 @@ ${roster}
 
 How:
 - \`alma lead spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] "<title>" --file - <<'EOF'\` … \`EOF\`: a thread with its own context. Give it everything it needs: the goal, the files and constraints, what done looks like, how to check it. A coding agent (claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok) works in an existing project workspace (\`--workspace <name|id>\`, plus optional \`--cwd\` for a subfolder or git worktree; default \`--cwd\` is this chat's project folder, and git worktrees of an open workspace auto-fold into the main repo workspace; pass \`--new-workspace\` only when intentionally opening a brand-new workspace); \`--computer <name>\` runs it on another of the user's computers, the one that has the project (\`alma herdr computers --workspaces\` lists each computer's workspaces; \`--computer auto\` picks it and says why, or refuses with the reason — tell the user). \`alma\` is an Alma chat (research, writing, tools). Pass \`--isolated\` (Alma chats) for blind review, adversarial/red-team critique, independent valuation, or competing proposals: it starts in a clean context with no personal memory, user profile, project background, activity context, cross-session time clues, or parent thread title — only your brief and system safety rules.
-- \`alma lead wait [#n …] [--any] [--timeout 9m]\`: block until threads stop; prints each one's last reply. Run it with Bash's \`timeout_ms\` set to 600000. You do not have to wait: end your turn once the threads are running, and the ones that stop are reported to you in a <lead-report> message.
-- \`alma lead send #n "<text>"\`: a follow-up or correction to a thread.
-- \`alma lead read #n [--limit 40]\`: a thread's conversation, when its last reply is not enough.
+- \`alma lead wait [<n> …] [--any] [--timeout 9m]\`: block until threads stop; prints each one's last reply. Run it with Bash's \`timeout_ms\` set to 600000. You do not have to wait: end your turn once the threads are running, and the ones that stop are reported to you in a <lead-report> message.
+- \`alma lead send <n> "<text>"\`: a follow-up or correction to a thread.
+- \`alma lead read <n> [--limit 40]\`: a thread's conversation, when its last reply is not enough.
 - \`alma lead status\`: every thread and its state.
-- \`alma lead archive #n\`: hide a thread that is finished with.
-Run independent pieces in parallel (spawn them all, then wait). A piece is done when its report says what was run and what that showed, and that covers the brief; when it does not, send the thread back (\`alma lead send #n\`) before you tell the user it is done.
+- \`alma lead archive <n>\`: hide a thread that is finished with.
+Run independent pieces in parallel (spawn them all, then wait). A piece is done when its report says what was run and what that showed, and that covers the brief; when it does not, send the thread back (\`alma lead send <n>\`) before you tell the user it is done.
+Before you start another round of work or widen the scope, hold it against the goal and the user's latest instructions: what would it change for them? When what the threads found already answers the goal, stop and report it instead of refining one piece further. That never drops something the user asked for, or a real problem that is still open. Make this check silently, unless the direction really changes or the choice is the user's.
 What you tell the user is one digest of all the threads, complete on its own, in place of your last one — not a message per thread. Group it by who has to act, leave out empty groups, and use a short table when there are several threads:
 - Needs you: the thread, what it asks (a permission prompt or a question in its chat), and what each answer leads to ("yes: it merges and goes out").
 - Finished: what came of it, and what shows that it works.

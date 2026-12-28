@@ -822,6 +822,16 @@ func TestCheckAndUpdate(t *testing.T) {
 	}
 }
 
+func TestCheckRoundWithoutDatabase(t *testing.T) {
+	e := newEnv(t)
+	e.svc.DB = func() *sql.DB { return nil }
+	e.svc.checkRound(context.Background())
+	if len(e.host.ops) == 0 || e.host.ops[len(e.host.ops)-1] != "check-updates" {
+		t.Fatalf("expected host fallback, got %v", e.host.ops)
+	}
+	e.deferred("GET", "/api/plugins", "")
+}
+
 func TestCheckRoundDefersToHost(t *testing.T) {
 	g := withGitHub(t)
 	e := newEnv(t, "a")
@@ -897,6 +907,14 @@ func TestManifestVerdicts(t *testing.T) {
 	}
 	if _, vd := parseManifest([]byte(manifestJSON("bad id!", "1.0.0", ""))); vd != invalid {
 		t.Fatal("bad id")
+	}
+	for _, id := range []string{".", "..", "..."} {
+		if _, vd := parseManifest([]byte(manifestJSON(id, "1.0.0", ""))); vd != invalid {
+			t.Errorf("id %q is a plugin's name", id)
+		}
+	}
+	if _, vd := parseManifest([]byte(manifestJSON("a.b", "1.0.0", ""))); vd != valid {
+		t.Error("a dot in an id")
 	}
 	if _, vd := parseManifest([]byte(manifestJSON("ok", "1.0", ""))); vd != invalid {
 		t.Fatal("bad version")

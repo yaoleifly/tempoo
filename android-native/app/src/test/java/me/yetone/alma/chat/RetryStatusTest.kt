@@ -53,6 +53,24 @@ class RetryStatusTest {
         assertEquals(RetryStatus.Parsed.Clear, RetryStatus.parse(dClear, now))
     }
 
+    @Test fun switchingToAnotherModel() {
+        val id = { s: String -> s }
+        fun status(json: String) = (RetryStatus.parse(JsonValue.parse(json)!!) as RetryStatus.Parsed.Set).status
+        val limit = status("""{"attempt":1,"maxAttempts":1,"statusCode":429,"message":"You exceeded your quota","model":"p1:gpt-5.2:high"}""")
+        assertEquals("You exceeded your quota · switching to gpt-5.2:high…", limit.formattedLabel(translate = id))
+        assertEquals("You exceeded your quota，换用 gpt-5.2:high…", limit.formattedLabel(translate = zhTranslate()))
+        val bare = status("""{"attempt":1,"maxAttempts":1,"statusCode":503,"message":"Service Unavailable","model":"p1:m"}""")
+        assertEquals("HTTP 503 · switching to m…", bare.formattedLabel(translate = id))
+        val none = status("""{"attempt":1,"maxAttempts":1,"model":"p1:m"}""")
+        assertEquals("Upstream error · switching to m…", none.formattedLabel(translate = id))
+        val plain = status("""{"attempt":1,"maxAttempts":3,"model":""}""")
+        assertNull(plain.model)
+        assertTrue(none.staysWhenStarting("p1:m"))
+        assertFalse(none.staysWhenStarting("p1:other"))
+        assertFalse(none.staysWhenStarting(null))
+        assertFalse(plain.staysWhenStarting(null))
+    }
+
     @Test fun outputDetectionClearsOnlyRealAssistantOutput() {
         assertFalse(RetryStatus.hasOutputToClear(emptyList()))
         assertFalse(RetryStatus.hasOutputToClear(listOf(Part(kind = PartKind.Text, text = "   "))))

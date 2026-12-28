@@ -35,12 +35,22 @@ class ScreenLaptopTest {
     }
 
     @Test fun everyRowIsAsWide() {
-        for (function in listOf(false, true)) for (mac in listOf(false, true)) {
-            val rows = ScreenLaptopKeys.rows(function, mac)
+        for (function in listOf(false, true)) for ((mac, linux) in listOf(false to false, true to false, false to true)) {
+            val rows = ScreenLaptopKeys.rows(function, mac, linux)
             for (row in rows) assertEquals(row.map { it.id }.toString(), ScreenLaptopKeys.ROW_UNITS, ScreenLaptopKeys.units(row), 0.001f)
             val ids = rows.flatten().map { it.id } + listOf(ScreenLaptopKeys.left, ScreenLaptopKeys.up, ScreenLaptopKeys.down, ScreenLaptopKeys.right).map { it.id }
             assertEquals(ids.size, ids.toSet().size)
         }
+    }
+
+    @Test fun linuxHasSuperWhereThePcHasIt() {
+        fun mods(linux: Boolean) = ScreenLaptopKeys.rows(function = false, mac = false, linux = linux).last()
+            .mapNotNull { (it.action as? ScreenLaptopKey.Action.Mod)?.modifier }
+        assertTrue(ScreenModifier.Super !in mods(false))
+        assertEquals(
+            listOf(ScreenModifier.Ctrl, ScreenModifier.Super, ScreenModifier.Opt, ScreenModifier.Opt, ScreenModifier.Super),
+            mods(true),
+        )
     }
 
     @Test fun fnTurnsKeys() {

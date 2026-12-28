@@ -25,10 +25,16 @@ import (
 const (
 	w5FloorRelease = 240 * time.Millisecond
 	w5FloorSlack   = 0.4
+
+	// w5FloorHand is how long the floors follow their content down after
+	// the user folded something: msgCollapse's spring and a frame or two.
+	w5FloorHand = 800 * time.Millisecond
 )
 
 type w5FloorState struct {
 	m map[string]*w5FloorBox
+
+	hand time.Time // the last fold or unfold by the user (w5FloorLetGo)
 }
 
 type w5FloorBox struct {
@@ -38,6 +44,22 @@ type w5FloorBox struct {
 	seen    float32 // the content's height last observed
 	relAt   time.Time
 	relFrom float32
+}
+
+// w5FloorLetGo is called by every control that folds or unfolds part of a
+// reply. The floors are there for the changes nobody asked for; what the
+// user folds away must take its room with it, or a tall blank stays
+// under it until the run ends (Discord: manyu).
+func (a *App) w5FloorLetGo(c *ui.Context) { a.w5().floor.hand = c.Now() }
+
+// w5FloorByHand reports whether the content is changing by the user's hand.
+func (a *App) w5FloorByHand(c *ui.Context) bool {
+	at := a.w5().floor.hand
+	if at.IsZero() || c.Now().Sub(at) >= w5FloorHand {
+		return false
+	}
+	c.AnimationFrame() // the content's height is known a frame late
+	return true
 }
 
 func (a *App) w5FloorOf(id string) *w5FloorBox {
@@ -85,7 +107,7 @@ func (a *App) w5FloorContent(c *ui.Context, ts *threadState, m *api.Message, str
 		f.live, f.relAt = true, time.Time{}
 		if h > 0 {
 			f.seen = h
-			if h > f.floor {
+			if h > f.floor || a.w5FloorByHand(c) {
 				f.floor = h
 			} else {
 				vp := float32(a.w5().winH)

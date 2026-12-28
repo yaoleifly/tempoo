@@ -64,6 +64,74 @@ func (b *ChatBackend) StopTurn(ctx context.Context, paneID string) error {
 	return nil
 }
 
+// StopForSend's pace: how long it waits for the turn to end, how often it
+// looks, and how long an Esc gets before it is pressed again.
+var (
+	StopSendWait  = 10 * time.Second
+	StopSendLook  = 250 * time.Millisecond
+	StopSendAgain = 2500 * time.Millisecond
+)
+
+// StopForSend stops the agent's turn (Esc) and returns once it has ended,
+// so a message sent next starts a turn of its own instead of landing in
+// the one that is still winding down. A fixed 300 ms was the wait before:
+// an agent in the middle of a command takes longer (yetone/alma#393).
+//
+// An agent whose screen showed it at work has stopped when the screen no
+// longer does, twice running: the host may not hear of a stop. One whose
+// screen can't be read has stopped when the host says so. After
+// StopSendWait the message goes anyway, and the agent queues it.
+func (b *ChatBackend) StopForSend(ctx context.Context, paneID string) error {
+	live := func() (bool, error) {
+		screen, err := b.Screen(ctx, paneID, false)
+		if err != nil {
+			return false, err
+		}
+		l := AgentStatusLineOf(screen)
+		return l != nil && l.Live, nil
+	}
+	seen, _ := live()
+	if err := b.SendKeys(ctx, paneID, "esc"); err != nil {
+		return err
+	}
+	pressed, escs, quiet := time.Now(), 1, 0
+	for deadline := pressed.Add(StopSendWait); time.Now().Before(deadline); {
+		if !resendSleep(ctx, StopSendLook) {
+			return ctx.Err()
+		}
+		on, err := live()
+		if err != nil {
+			return nil // the send itself says what is wrong
+		}
+		if on {
+			seen, quiet = true, 0
+			if escs < 3 && time.Since(pressed) >= StopSendAgain {
+				// The Esc went to a menu or vim's insert mode, as in StopTurn.
+				_ = b.SendKeys(ctx, paneID, "esc")
+				pressed, escs = time.Now(), escs+1
+			}
+			continue
+		}
+		if quiet++; seen && quiet >= 2 {
+			return nil
+		}
+		if s := b.paneStatus(ctx, paneID); s != "" && s != "working" {
+			return nil
+		}
+	}
+	return nil
+}
+
+// paneStatus is the host's word on the pane's agent, "" when it has none.
+func (b *ChatBackend) paneStatus(ctx context.Context, paneID string) string {
+	res, err := b.RPC(ctx, "pane.get", map[string]any{"pane_id": paneID})
+	if err != nil {
+		return ""
+	}
+	s, _ := chatJmap(chatJmap(res)["pane"])["agent_status"].(string)
+	return s
+}
+
 // RewindForResend rewinds the conversation to before messageID. With
 // stop, the agent is working: Esc stops it first, and the rewind is asked
 // again while the host still sees it working.

@@ -79,3 +79,26 @@ func TestAttemptCheckBytes(t *testing.T) {
 		t.Fatal("imageOutput differs but agreed")
 	}
 }
+
+// Picks a long thread doesn't load are named after the head's own blocks,
+// which stay as they were (electron/turn-tool-keys.ts laterToolsBlock).
+func TestContextsNameLaterTools(t *testing.T) {
+	head := &Head{Once: make([]string, 1, 4)}
+	head.Once[0] = "<a>1</a>"
+	q := &Request{Head: head, FileMemoryOK: true, MemoryContextOK: true, Tail: &nodebridge.TurnSystemTail{}, Messages: []any{},
+		LaterTools: LaterToolsAnswer(parseObj(t, `{"result":{"laterTools":["BrowserOpen","big__t5"]}}`))}
+	w, why := buildContexts(q, &nodebridge.TurnPrepareResponse{GoPrepare: &nodebridge.TurnGoPrepare{}})
+	if w == nil {
+		t.Fatal(why)
+	}
+	want := "<tools_to_load>\nThese tools may fit this message and are not loaded yet: BrowserOpen, big__t5.\nIf you need one, load it with ToolSearch.\n</tools_to_load>"
+	if len(w.Once) != 2 || w.Once[1] != want {
+		t.Fatalf("once = %q", w.Once)
+	}
+	if len(head.Once) != 1 || head.Once[:2][1] != "" {
+		t.Fatalf("the head's blocks changed: %q", head.Once[:2])
+	}
+	if b := LaterToolsBlock(nil); b != "" {
+		t.Fatal(b)
+	}
+}

@@ -118,7 +118,9 @@ if [ ! -d node_modules ] || [ "$(cat "$cache/deps.stamp" 2>/dev/null)" != "$deps
 	echo "$deps" >"$cache/deps.stamp"
 fi
 # node-pty's prebuilt spawn-helper comes out of the store without its exec bit.
-chmod +x node_modules/node-pty/prebuilds/*/spawn-helper 2>/dev/null || true
+# The install hooks run this too; keep the cached tree repaired if node_modules
+# predates them.
+node scripts/fix-node-pty.mjs
 src=$(fingerprint)
 if [ ! -f bin/server.mjs ] || [ "${E2E_REBUILD:-}" = 1 ] || [ "$(cat "$cache/build.stamp" 2>/dev/null)" != "$src" ]; then
 	echo "pnpm build:server (sources changed)"

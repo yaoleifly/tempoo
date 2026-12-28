@@ -218,6 +218,9 @@ actor ThreadSocket {
         var replyTo: ReplyTo?
         /// The voice message this text was spoken as (`userMessageMetadata.voice`).
         var voice: VoiceNote?
+        /// What a side chat's turn may do, and what it is told for this
+        /// turn alone (SideChat.swift).
+        var side = SideTurn()
     }
 
     /// Returns the session the frame went out on (see `carries`).
@@ -244,6 +247,7 @@ actor ThreadSocket {
         if let voice = r.voice { meta["voice"] = voice.json }
         data["userMessageMetadata"] = .object(meta)
         data["fromQuickChat"] = false
+        r.side.apply(to: &data)
         return try await send(r.steer ? "steer_generation" : "generate_response", .object(data))
     }
 

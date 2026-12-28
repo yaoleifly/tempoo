@@ -100,3 +100,37 @@ describe('ActivityRotator recompression', () => {
         expect(snaps.filter(s => s.tier === 'hot')).toHaveLength(0);
     });
 });
+
+describe('ActivityRotator storage cap', () => {
+    const MB = 1024 * 1024;
+
+    // A cap below the fixed 7.5 GB target used to delete nothing.
+    it.each([
+        ['over a small cap', 100 * MB, 10 * MB, 12, 7],
+        ['under a small cap', 100 * MB, 10 * MB, 9, 9],
+        ['over the default cap', DEFAULT_ROTATOR_CONFIG.maxTotalBytes, 1024 * MB, 11, 7],
+        ['no positive cap', 0, 10 * MB, 12, 12],
+    ])('keeps the newest snapshots: %s', async (_name, maxTotalBytes, sizeBytes, stored, kept) => {
+        const now = Date.now();
+        const snaps: Snap[] = Array.from({ length: stored }, (_, i) => ({
+            id: `s${i}`,
+            timestamp: now - (stored - i) * 60_000,
+            filePath: '',
+            sizeBytes,
+            tier: 'hot',
+        }));
+        const ids = snaps.map(s => s.id);
+        const store = {
+            ...fakeStore(snaps),
+            totalStorageBytes: () => snaps.reduce((sum, s) => sum + s.sizeBytes, 0),
+            deleteSnapshot: (id: string) => {
+                const i = snaps.findIndex(s => s.id === id);
+                snaps.splice(i, 1);
+            },
+        };
+        const r = new ActivityRotator(store as never, { ...DEFAULT_ROTATOR_CONFIG, maxTotalBytes });
+        const out = await r.runOnce();
+        expect(out.deleted).toBe(stored - kept);
+        expect(snaps.map(s => s.id)).toEqual(ids.slice(stored - kept));
+    });
+});

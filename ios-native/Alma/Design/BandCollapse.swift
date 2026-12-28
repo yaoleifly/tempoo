@@ -132,23 +132,25 @@ struct SearchFieldSlot<Field: View>: View {
 /// that has no row sure to be there for a `ScrollViewFinder`): the nearest
 /// one, around this view, as wide as it and over its middle.
 struct ListScrollViewFinder: UIViewRepresentable {
-    let collapse: BandCollapse
+    var collapse: BandCollapse?
+    var found: ((UIScrollView) -> Void)?
 
     func makeUIView(context: Context) -> Probe {
         let v = Probe()
-        v.collapse = collapse
-        collapse.finder = v
+        updateUIView(v, context: context)
         v.isUserInteractionEnabled = false
         return v
     }
 
     func updateUIView(_ v: Probe, context: Context) {
         v.collapse = collapse
-        collapse.finder = v
+        v.found = found
+        collapse?.finder = v
     }
 
     final class Probe: UIView {
         weak var collapse: BandCollapse?
+        var found: ((UIScrollView) -> Void)?
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -199,6 +201,7 @@ struct ListScrollViewFinder: UIViewRepresentable {
                         if abs(r.width - mine.width) < 1, r.minY <= mine.midY, r.maxY >= mine.midY,
                            r.minX <= mine.midX, r.maxX >= mine.midX {
                             if collapse?.scrollView !== list { collapse?.scrollView = list }
+                            found?(list)
                             return true
                         }
                         continue

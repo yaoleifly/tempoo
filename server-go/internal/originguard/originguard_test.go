@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -35,7 +36,11 @@ func (c guardCase) request() *http.Request {
 		r.Method = c.Method
 	}
 	if c.Path != "" {
-		r.URL.Path = c.Path
+		u, err := url.ParseRequestURI(c.Path) // as the server reads a request line
+		if err != nil {
+			panic(err)
+		}
+		r.URL.Path, r.URL.RawPath = u.Path, u.RawPath
 	}
 	if c.Host != nil {
 		r.Host = *c.Host
@@ -71,6 +76,21 @@ func TestRefuse(t *testing.T) {
 	r.Header.Del("Origin")
 	if w = httptest.NewRecorder(); Refuse(w, r) || w.Body.Len() != 0 {
 		t.Fatalf("a program was refused: %d %s", w.Code, w.Body)
+	}
+}
+
+// TestSeal: an answer of the API is data to a browser; a page is not marked.
+func TestSeal(t *testing.T) {
+	for path, want := range map[string]bool{
+		"/api/threads": true, "/api": true, "//api/threads": true, "/API/threads": true,
+		"/": false, "/assets/app.js": false, "/apis": false, "/ws/threads": false,
+		"/mcp/oauth/callback": false, callbackPath: false,
+	} {
+		h := http.Header{}
+		Seal(h, &http.Request{URL: &url.URL{Path: path}})
+		if got := h.Get("X-Content-Type-Options") == NoSniff && h.Get("Content-Security-Policy") == SealedCSP; got != want || (!want && len(h) != 0) {
+			t.Errorf("%s: %v", path, h)
+		}
 	}
 }
 

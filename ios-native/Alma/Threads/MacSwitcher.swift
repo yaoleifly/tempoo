@@ -8,6 +8,8 @@ import SwiftUI
 struct MacSwitcherItems: View {
     @AppEnvironment private var app
     @AppStorage("agents.computer") private var agentsComputer = ""
+    /// Says how the computer is reached, where its name no longer does.
+    var showsRoute = false
     let onAdd: () -> Void
 
     var body: some View {
@@ -39,6 +41,9 @@ struct MacSwitcherItems: View {
             }
         }
         Button(action: onAdd) { Label("Add a Device", systemImage: "plus") }
+        if showsRoute, let route = app.shownRoute {
+            Section { Label { Text(route.spoken(app.shownRoad)) } icon: { Image(systemName: route.symbol(app.shownRoad)) } }
+        }
     }
 
     private func pick(_ id: String) {

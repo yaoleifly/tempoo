@@ -60,6 +60,9 @@ struct MessageRow: View, Equatable {
             if recoveryRepeat { EmptyView() } else { RecoveryRow() }
         } else if message.metadata.isCompactionIndicator {
             if compactionInlined { EmptyView() } else { CompactionRow(message: message) }
+        } else if let note = RelayNote.of(message) {
+            // A lead's report or an operation's words: Alma's, not the user's (RelayNote.swift).
+            RelayMessageRow(message: message, note: note, turnFold: turnFold)
         } else {
             switch message.role {
             case .user: UserRow(message: message, generating: generating, turnFold: turnFold, steerState: steerState)
@@ -200,7 +203,6 @@ extension ChatMessage {
 /// the summary on tap. Mirrors the desktop's CompactionDivider.
 private struct CompactionRow: View {
     let message: ChatMessage
-    @State private var showSummary = false
 
     private var meta: MessageMetadata { message.metadata }
 
@@ -214,10 +216,34 @@ private struct CompactionRow: View {
     }
 
     var body: some View {
+        CompactionSeam(summary: meta.compactionSummary, detail: detail)
+            .padding(.horizontal, Theme.Spacing.gutter)
+    }
+
+    /// 3,882,723 → "3.9M tokens"; 1,657 → "1.7K tokens".
+    static func tokens(_ n: Int) -> String {
+        let s: String
+        switch n {
+        case 1_000_000...: s = String(format: "%.1fM", Double(n) / 1_000_000).replacingOccurrences(of: ".0M", with: "M")
+        case 1_000...: s = String(format: "%.1fK", Double(n) / 1_000).replacingOccurrences(of: ".0K", with: "K")
+        default: s = "\(n)"
+        }
+        return s + " tokens"
+    }
+}
+
+/// The seam itself, in Alma's own chats and in a coding agent's.
+struct CompactionSeam: View {
+    /// What the conversation goes on from; nil when it wasn't handed over.
+    let summary: String?
+    var detail = ""
+    @State private var showSummary = false
+
+    var body: some View {
         HStack(spacing: 10) {
             seam
             Button {
-                guard meta.compactionSummary != nil else { return }
+                guard summary != nil else { return }
                 Haptics.selection()
                 showSummary = true
             } label: {
@@ -241,7 +267,7 @@ private struct CompactionRow: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .disabled(meta.compactionSummary == nil)
+            .disabled(summary == nil)
             // Its full width when the row has it, cut short when not: held
             // at its full width (fixedSize), a capsule wider than the phone
             // (Chinese, large text) widened the whole thread, and every
@@ -249,9 +275,8 @@ private struct CompactionRow: View {
             .layoutPriority(1)
             seam
         }
-        .padding(.horizontal, Theme.Spacing.gutter)
-        .sheet(isPresented: $showSummary) {
-            CompactionSummarySheet(summary: meta.compactionSummary ?? "", detail: detail)
+        .apartSheet(isPresented: $showSummary, size: .half, inRow: true) {
+            CompactionSummarySheet(summary: summary ?? "", detail: detail)
         }
     }
 
@@ -260,17 +285,6 @@ private struct CompactionRow: View {
             .fill(Theme.Surface.separator)
             .frame(height: 1)
             .frame(maxWidth: .infinity)
-    }
-
-    /// 3,882,723 → "3.9M tokens"; 1,657 → "1.7K tokens".
-    static func tokens(_ n: Int) -> String {
-        let s: String
-        switch n {
-        case 1_000_000...: s = String(format: "%.1fM", Double(n) / 1_000_000).replacingOccurrences(of: ".0M", with: "M")
-        case 1_000...: s = String(format: "%.1fK", Double(n) / 1_000).replacingOccurrences(of: ".0K", with: "K")
-        default: s = "\(n)"
-        }
-        return s + " tokens"
     }
 }
 
@@ -380,13 +394,45 @@ private struct SteerDeliveryBadge: View {
     }
 }
 
+/// A lead's report or an operation's words in an Alma chat: the chip, and
+/// the turn's fold-all button under it as under any message that began one.
+private struct RelayMessageRow: View {
+    let message: ChatMessage
+    let note: RelayNote
+    let turnFold: [TurnFold.Segment]
+    @Environment(AppModel.self) private var app: AppModel?
+    @Environment(ThreadModel.self) private var thread: ThreadModel?
+
+    var body: some View {
+        VStack(spacing: 6) {
+            RelayNoteRow(note: note)
+                .environment(\.rowFoldKey, message.id)
+            if let thread, TurnFold.shows(turnFold) {
+                let turnFold = TurnFold.under(app?.folding ?? ActivityFolding(), turnFold)
+                TurnFoldButton(control: TurnFold.Control(anyOpen: TurnFold.anyOpen(turnFold, choices: thread.segmentFold, defaultOpen: DevFlags.expandAll)) {
+                    var t = Transaction()
+                    t.disablesAnimations = true
+                    withTransaction(t) {
+                        thread.segmentFold = TurnFold.toggled(turnFold, choices: thread.segmentFold, defaultOpen: DevFlags.expandAll)
+                    }
+                })
+                .padding(.vertical, -6)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        .padding(.horizontal, Theme.Spacing.gutter)
+    }
+}
+
 private struct UserRow: View {
     let message: ChatMessage
     let generating: Bool
     let turnFold: [TurnFold.Segment]
     let steerState: SteeringDeliveryState?
+    @Environment(AppModel.self) private var app: AppModel?
     @Environment(ThreadModel.self) private var thread: ThreadModel?
     @Environment(\.personalChat) private var personal
+    @Environment(\.sideChatDoor) private var sideChatDoor
     @State private var selecting = false
     @State private var deleting = false
 
@@ -411,8 +457,8 @@ private struct UserRow: View {
                 if cite == nil, let reply = message.metadata.replyTo {
                     ReplyQuote(reply: reply)
                 }
-                ForEach(files.filter { ($0.mediaType ?? "").hasPrefix("image/") }) { p in
-                    RemoteImage(url: p.url ?? "", maxHeight: 220)
+                ForEach(MessagePicture.all(of: files)) { p in
+                    RemoteImage(url: p.url, maxHeight: 220, parts: p.parts)
                 }
                 ForEach(files.filter { !($0.mediaType ?? "").hasPrefix("image/") }) { p in
                     ChatFilePart(part: p)
@@ -466,9 +512,9 @@ private struct UserRow: View {
                         .padding(.horizontal, 15)
                         .padding(.vertical, 10)
                         .personalGlass(RoundedRectangle(cornerRadius: 20, style: .continuous), .light, shadow: false)
+                        .sendRippleLeaf(selectable: true)
                         // Hidden while the composer's words fly into it.
                         .sendFlightTarget(message.sendKey)
-                        .sendRippleLeaf(selectable: true)
                 }
                 if let steerState {
                     SteerDeliveryBadge(state: steerState)
@@ -478,6 +524,7 @@ private struct UserRow: View {
                     VersionPager(message: message, locked: generating)
                 }
                 if let thread, TurnFold.shows(turnFold) {
+                    let turnFold = TurnFold.under(app?.folding ?? ActivityFolding(), turnFold)
                     TurnFoldButton(control: TurnFold.Control(anyOpen: TurnFold.anyOpen(turnFold, choices: thread.segmentFold, defaultOpen: DevFlags.expandAll)) {
                         // All at once and without a transition: a dozen rails sliding together reads as a jolt.
                         var t = Transaction()
@@ -548,8 +595,9 @@ private struct UserRow: View {
         } } preview: {
             MessagePreview(text: parsed.plain, user: true)
         }
-        .sheet(isPresented: $selecting) {
-            SelectTextSheet(text: parsed.plain, onQuote: quotable ? { (s: QuotedSelection) -> Void in thread?.beginQuote(message, text: s.text, shown: SelectableText.styled(parsed.plain).string, at: s.range) } : nil)
+        .apartSheet(isPresented: $selecting, size: .tall, inRow: true) {
+            SelectTextSheet(text: parsed.plain, onQuote: quotable ? { (s: QuotedSelection) -> Void in thread?.beginQuote(message, text: s.text, shown: SelectableText.styled(parsed.plain).string, at: s.range) } : nil,
+                            onAskSide: quotable ? sideChatDoor?.asks(about: message, shown: parsed.plain) : nil)
         }
         .modifier(DeleteMessageConfirm(message: message, thread: thread, isPresented: $deleting))
     }
@@ -1039,6 +1087,7 @@ private struct AssistantRow: View {
     private var notice: PersonalNotice? { PersonalNotice(message.metadata.raw["personal"]) }
     private var botAuthor: BotAuthorMeta? { BotAuthorMeta(message.metadata.raw["botAuthor"]) }
     @Environment(\.personalChat) private var personal
+    @Environment(\.sideChatDoor) private var sideChatDoor
     @Environment(\.longReplyRows) private var continued
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1123,9 +1172,10 @@ private struct AssistantRow: View {
         } preview: {
             MessagePreview(text: workOnly ? workSummary : message.plainText, user: false)
         }
-        .sheet(isPresented: $selecting) {
+        .apartSheet(isPresented: $selecting, size: .tall, inRow: true) {
             let text = selectText ?? message.plainText
-            SelectTextSheet(text: text, onQuote: quotable ? { (s: QuotedSelection) -> Void in thread?.beginQuote(message, text: s.text, shown: SelectableText.styled(text).string, at: s.range) } : nil)
+            SelectTextSheet(text: text, onQuote: quotable ? { (s: QuotedSelection) -> Void in thread?.beginQuote(message, text: s.text, shown: SelectableText.styled(text).string, at: s.range) } : nil,
+                            onAskSide: quotable ? sideChatDoor?.asks(about: message, shown: text) : nil)
         }
         .modifier(DeleteMessageConfirm(message: message, thread: thread, isPresented: $deleting))
     }
@@ -1274,17 +1324,16 @@ private struct AssistantRow: View {
     }
 
     /// What she has sent so far. Her words once finished; what she shows or
-    /// asks (images, widgets, a question); a step only when it waits on the
-    /// user's OK. The last group of a streaming turn is still being written.
+    /// asks (images, widgets, a question). Never a step: one that waits on the
+    /// user's OK asks over the composer. The last group of a streaming turn
+    /// is still being written.
     static func sent(_ groups: [Group], streaming: Bool) -> [Group] {
         var out: [Group] = []
         for (i, g) in groups.enumerated() {
             let writing = streaming && i == groups.count - 1
             switch g {
-            case .reasoning:
+            case .reasoning, .tools, .activity:
                 continue
-            case .tools(let ps), .activity(let ps):
-                if ps.contains(where: { $0.state == "approval-requested" }) { out.append(g) }
             case .text, .completion, .widget:
                 if !writing { out.append(g) }
             case .image, .file, .question:
@@ -1419,10 +1468,12 @@ private struct AssistantRow: View {
             ReasoningRow(parts: parts,
                          streaming: streaming && isLast,
                          duration: stamped.isEmpty ? message.metadata.reasoningDuration : stamped.reduce(0, +))
+        // What a chat waits on is over its composer (ComposerApprovals). A
+        // subagent's page has none: there the card sits under the step.
         case .tools(let parts):
             VStack(alignment: .leading, spacing: 8) {
                 ToolGroupRow(parts: parts.map { $0.withThread(message.threadId) })
-                ApprovalCards(parts: parts)
+                if thread == nil { ApprovalCards(parts: parts) }
             }
         case .activity(let parts):
             VStack(alignment: .leading, spacing: 8) {
@@ -1431,8 +1482,9 @@ private struct AssistantRow: View {
                                 holdOpen: streaming,
                                 messageDuration: message.metadata.reasoningDuration,
                                 userOpen: foldBinding(group.id),
-                                foldedWhileLive: botAuthor != nil)
-                ApprovalCards(parts: parts)
+                                foldedWhileLive: botAuthor != nil,
+                                thoughtFold: { foldBinding("\(group.id)#\($0)") })
+                if thread == nil { ApprovalCards(parts: parts) }
             }
         case .widget(let p, let html):
             WidgetView(part: p, html: html)
@@ -1784,12 +1836,15 @@ struct SelectTextSheet: View {
     /// Reply to the message quoting the selected passage; nil where the
     /// message can't be replied to (still streaming, not saved yet).
     var onQuote: ((QuotedSelection) -> Void)?
+    /// Ask about the passage in a side chat; nil where there are none.
+    var onAskSide: ((QuotedSelection) -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var selection = QuotedSelection()
 
     var body: some View {
         NavigationStack {
-            SelectableText(text: text, selection: $selection, onQuote: onQuote.map { q in { q($0); dismiss() } })
+            SelectableText(text: text, selection: $selection, onQuote: onQuote.map { q in { q($0); dismiss() } },
+                           onAskSide: onAskSide.map { q in { q($0); dismiss() } })
                 .background(Theme.Surface.background)
                 .navigationTitle("Select Text")
                 .navigationBarTitleDisplayMode(.inline)
@@ -1814,11 +1869,29 @@ struct SelectTextSheet: View {
                                 // A Label collapses to its icon in a bottom bar.
                                 HStack(spacing: 6) {
                                     Image(systemName: "text.quote")
-                                    Text(selection.text.isEmpty ? "Select a passage to quote" : "Quote Selection")
+                                    // Beside Ask in Side Chat there is room for the short one:
+                                    // with the long one the bar folds into a "…".
+                                    Text(selection.text.isEmpty ? "Select a passage to quote" : onAskSide == nil ? "Quote Selection" : "Quote")
                                 }
                                 .padding(.horizontal, 8)
                             }
                             .disabled(selection.text.isEmpty)
+                        }
+                    }
+                    if let onAskSide, !selection.text.isEmpty {
+                        ToolbarItem(placement: .bottomBar) {
+                            Button {
+                                Haptics.selection()
+                                onAskSide(selection)
+                                dismiss()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "plus.bubble")
+                                    Text("Ask in Side Chat")
+                                }
+                                .padding(.horizontal, 8)
+                            }
+                            .accessibilityIdentifier("askInSideChat")
                         }
                     }
                 }
@@ -1840,6 +1913,7 @@ struct SelectableText: UIViewRepresentable {
     let text: String
     @Binding var selection: QuotedSelection
     var onQuote: ((QuotedSelection) -> Void)?
+    var onAskSide: ((QuotedSelection) -> Void)?
 
     func makeUIView(context: Context) -> UITextView {
         let view = UITextView()
@@ -1887,15 +1961,19 @@ struct SelectableText: UIViewRepresentable {
 
         /// "Quote" first in the menu over a selection, next to Copy.
         func textView(_ view: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
-            guard let onQuote = parent.onQuote, range.length > 0 else { return nil }
-            let quote = UIAction(title: "Quote", image: UIImage(systemName: "text.quote")) { [weak view] _ in
-                guard let view else { return }
-                let s = Self.selected(in: view)
-                guard !s.text.isEmpty else { return }
-                Haptics.selection()
-                onQuote(s)
+            guard range.length > 0 else { return nil }
+            func act(_ title: String, _ symbol: String, _ then: @escaping (QuotedSelection) -> Void) -> UIAction {
+                UIAction(title: title, image: UIImage(systemName: symbol)) { [weak view] _ in
+                    guard let view else { return }
+                    let s = Self.selected(in: view)
+                    guard !s.text.isEmpty else { return }
+                    Haptics.selection()
+                    then(s)
+                }
             }
-            return UIMenu(children: [quote] + suggestedActions)
+            let own = [parent.onQuote.map { act(String(localized: "Quote"), "text.quote", $0) },
+                       parent.onAskSide.map { act(String(localized: "Ask in Side Chat"), "plus.bubble", $0) }].compactMap { $0 }
+            return own.isEmpty ? nil : UIMenu(children: own + suggestedActions)
         }
     }
 
@@ -2054,15 +2132,11 @@ struct ReasoningRow: View {
             .zIndex(1)
             if expanded {
                 // Flows in at an even pace, as in the activity rail.
-                Reveal(text: Self.joined(parts.map(\.text)), streaming: streaming, fromStart: false) { shown, _, tail in
-                    Text(shown)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .modifier(StreamTail(tail: tail))
+                Reveal(text: Self.joined(parts.map(\.text)), streaming: streaming, fromStart: false) { shown, live, tail in
+                    LiveThinking(text: shown, live: live, tail: tail)
                 }
                 .padding(.leading, 12)
                 .overlay(alignment: .leading) { Rectangle().fill(Theme.Surface.separator).frame(width: 2) }
-                .textSelection(.enabled)
             }
         }
     }
@@ -2134,6 +2208,16 @@ struct ToolRowLabel: Equatable {
     var minus: Int?
 
     private static let toolNameSepRe = try! NSRegularExpression(pattern: "[_-]+")
+
+    /// mcp_list-files as words. A name that has spaces already is an ACP
+    /// agent's title for the call, often a command: it only goes on one line,
+    /// for split at its dashes `scp -o` read `scp  o`.
+    static func spoken(_ name: String) -> String {
+        if name.contains(where: \.isWhitespace) {
+            return name.prefix(160).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+        return toolNameSepRe.stringByReplacingMatches(in: name, range: NSRange(name.startIndex..., in: name), withTemplate: " ")
+    }
 
     static func lines(_ s: String?) -> Int? {
         guard let s, !s.isEmpty else { return nil }
@@ -2212,7 +2296,7 @@ struct ToolRowLabel: Equatable {
         default:
             // Unknown tools read as their name, plus the first short string
             // argument as the object — the desktop's generic fallback.
-            let verb = Self.toolNameSepRe.stringByReplacingMatches(in: name, range: NSRange(name.startIndex..., in: name), withTemplate: " ")
+            let verb = Self.spoken(name)
             var object = ""
             if let o = input.object {
                 for k in o.keys.sorted() {
@@ -2567,10 +2651,12 @@ extension TurnFold {
             case .assistant:
                 guard user != nil else { continue }
                 // A room bot's thinking stays folded while it streams too (ActivitySegment.foldedWhileLive).
-                let live = generating && i == messages.count - 1 && !m.isPostedWhole && BotAuthorMeta(m.metadata.raw["botAuthor"]) == nil
+                let bot = BotAuthorMeta(m.metadata.raw["botAuthor"]) != nil
+                let live = generating && i == messages.count - 1 && !m.isPostedWhole && !bot
                 for g in AssistantRow.foldedActivity(AssistantRow.groupedParts(m.parts)) {
                     guard case .activity(let ps) = g else { continue }
-                    segs.append(Segment(id: key(m.id, g.id), waitsOnApproval: ps.contains { $0.state == "approval-requested" }, units: ps.count, openByDefault: live))
+                    segs.append(Segment(id: key(m.id, g.id), waitsOnApproval: ps.contains { $0.state == "approval-requested" }, units: ps.count, openByDefault: live,
+                                        thinkingOnly: ps.allSatisfy { $0.kind == .reasoning }, bot: bot))
                 }
             case .system:
                 continue

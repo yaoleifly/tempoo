@@ -64,8 +64,9 @@ enum FileLink {
     }
 
     /// Opens the file over the page on top.
-    @MainActor static func open(_ path: String) {
-        guard let app = AppDelegate.app, let top = TopPresenter.top() else { return }
+    /// `app`: whose computer it is on, when not the one on screen.
+    @MainActor static func open(_ path: String, in app: AppModel? = nil) {
+        guard let app = app ?? AppDelegate.app, let top = TopPresenter.top() else { return }
         Haptics.impact(.light)
         let host = UIHostingController(rootView: AnyView(EmptyView()))
         host.rootView = AnyView(

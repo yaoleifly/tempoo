@@ -188,6 +188,7 @@ describe('coreSnapshot', () => {
         expect(app('kiro-cli')).toBe('kiro');
         expect(app('agy')).toBe('agy');
         expect(app('qodercli')).toBe('qodercli');
+        expect(app('qoderclicn')).toBe('qodercli');
         expect(app('cursor-agent')).toBe('cursor');
         for (const name of ['grok', 'hermes', 'amp', 'kimi', 'mastracode', 'droid', 'opencode']) expect(app(name)).toBe(name);
         expect(app('zsh')).toBeNull();

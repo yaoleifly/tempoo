@@ -20,11 +20,13 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
-// hdRecap is one recap: its text, when it was made, and the id of the
-// chat item it follows.
+// hdRecap is one recap: its text, what the user first asked of the session
+// (empty from an older Alma, or when none was found), when it was made, and
+// the id of the chat item it follows.
 type hdRecap struct {
 	ID    string
 	Text  string
+	Ask   string
 	Time  time.Time
 	After string
 }
@@ -63,7 +65,7 @@ func hdRecapParse(v any) (session string, recaps []hdRecap, ok bool) {
 			continue
 		}
 		t, _ := time.Parse(time.RFC3339Nano, hdOgStr(r, "time"))
-		recaps = append(recaps, hdRecap{ID: hdOgStr(r, "id"), Text: text, Time: t, After: after})
+		recaps = append(recaps, hdRecap{ID: hdOgStr(r, "id"), Text: text, Ask: strings.TrimSpace(hdOgStr(r, "ask")), Time: t, After: after})
 	}
 	return session, recaps, true
 }
@@ -99,7 +101,7 @@ func hdRecapMerge(items []herdr.ChatItem, recaps []hdRecap) []herdr.ChatItem {
 		if id == "" {
 			id = r.After
 		}
-		out = append(out, herdr.ChatItem{ID: "recap:" + id, Kind: herdr.KindRecap, Text: r.Text, Time: r.Time})
+		out = append(out, herdr.ChatItem{ID: "recap:" + id, Kind: herdr.KindRecap, Text: r.Text, Ask: r.Ask, Time: r.Time})
 		delete(newest, it.ID) // an item listed twice gets one
 	}
 	if out == nil {

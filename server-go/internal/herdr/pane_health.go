@@ -146,6 +146,8 @@ var (
 	reCodexResumeCmd    = lazyre.New(`(?i)\b(?:to reconnect,\s*run:|to continue this session,\s*run:?)\s*(codex(?:\.exe)?\s+resume\s+([A-Za-z0-9._-]+))`)
 	reClaudeResumeCmd   = lazyre.New(`(?i)\b(?:resume this session with:?|to continue,\s*run:?)\s*(claude(?:\.exe)?\s+(?:--resume|-r)\s+([A-Za-z0-9._-]+))`)
 	rePiResumeCmd       = lazyre.New(`(?i)\b((?:pi|omp)(?:\.exe)?\s+(?:--session|--resume)\s+([A-Za-z0-9._:/\\-]+))`)
+	// agy leaves "Resume with -c (or command below):" and the command on the next row.
+	reAgyResumeCmd      = lazyre.New(`(?i)\bresume with\b[^\n]*:\s*\n\s*((?:\S*[/\\])?(?:agy|antigravity)(?:\.exe)?\s+(?:--conversation|--resume|-r)[=\s]\s*([A-Za-z0-9._-]+))`)
 	reDisconnectedHint  = lazyre.New(`(?i)(?:disconnected from this task|connection (?:closed|lost)|session disconnected|exited unexpectedly|to reconnect,\s*run:)`)
 
 	// Prompt rows that delimit the live composer vs previous user messages on screen.
@@ -907,6 +909,14 @@ func ParseScreenDisconnected(screen string) *DisconnectedInfo {
 			SessionID: m[2],
 			Command:   strings.TrimSpace(m[1]),
 			Reason:    reason,
+		}
+	}
+	if m := reAgyResumeCmd.FindStringSubmatch(block); m != nil {
+		return &DisconnectedInfo{
+			Agent:     "agy",
+			SessionID: m[2],
+			Command:   strings.TrimSpace(m[1]),
+			Reason:    "Session exited",
 		}
 	}
 	if reDisconnectedHint.MatchString(block) {

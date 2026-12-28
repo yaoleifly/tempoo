@@ -6,11 +6,15 @@ package app
 // on release the order is saved for that project in
 // settings.ui.projectThreadOrder ({projectId: [threadId, …]}), so each
 // project keeps its own. A chat the saved order doesn't know (a new one)
-// leads the project, newest first, until the list is dragged again. The
-// drag is still the row's reference drag: dropped on a pane's edge it
-// still opens a split, on a composer an @ mention.
+// leads the project, the last created first, until the list is dragged
+// again: by when it was created, never by when it was last used, so a reply
+// moves nothing (Discord: 毛丁). The drag is still the row's reference drag:
+// dropped on a pane's edge it still opens a split, on a composer an @
+// mention.
 
 import (
+	"math"
+	"sort"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -24,6 +28,12 @@ const (
 	z9SortKey    = "projectThreadSort"
 	z9SortRecent = "recent"
 	z9SortManual = "manual"
+
+	// z9FreezeMax is how long a project's list may be for the switch to
+	// Manual order to write it down. The settings go to every client on each
+	// change, so a project of thousands of chats goes by creation date until
+	// it is dragged.
+	z9FreezeMax = 300
 )
 
 // z9NormalizeSort maps any unknown or empty value to "recent".
@@ -41,7 +51,8 @@ func (a *App) z9SortMode() string {
 }
 
 // z9SetSortMode switches between recent-activity and manual ordering, keeping
-// any saved projectThreadOrder intact so toggling back preserves it.
+// any saved projectThreadOrder intact so toggling back preserves it. A
+// project never dragged keeps the order it shows at the switch (z9Frozen).
 func (a *App) z9SetSortMode(mode string) {
 	mode = z9NormalizeSort(mode)
 	if mode != z9SortManual {
@@ -49,9 +60,45 @@ func (a *App) z9SetSortMode(mode string) {
 			*st = z9State{}
 		}
 	}
-	a.sbSaveUI(map[string]any{z9SortKey: mode})
+	kv := map[string]any{z9SortKey: mode}
+	if mode == z9SortManual {
+		if all := a.z9Frozen(); all != nil {
+			kv[z9OrderKey] = all
+		}
+	}
+	a.sbSaveUI(kv)
 	a.sb.settingsVer++
 	a.sb.proj.rev++
+}
+
+// z9Frozen is the saved orders with, for each project that has none, the one
+// it shows now, so that choosing Manual order moves nothing. It is nil when
+// there is nothing to add, as when the order is manual already.
+func (a *App) z9Frozen() map[string]any {
+	if a.z9SortMode() == z9SortManual {
+		return nil
+	}
+	a.sbProjBuild()
+	cur, _ := a.sbUI()[z9OrderKey].(map[string]any)
+	var all map[string]any
+	for gi := range a.sb.proj.groups {
+		g := &a.sb.proj.groups[gi]
+		if g.ws == nil || len(g.threads) < 2 || len(g.threads) > z9FreezeMax || a.z9Order(g.id) != nil {
+			continue
+		}
+		if all == nil {
+			all = make(map[string]any, len(cur)+1)
+			for k, v := range cur {
+				all[k] = v
+			}
+		}
+		l := make([]any, len(g.threads))
+		for i, ti := range g.threads {
+			l[i] = a.sbThread(ti).ID
+		}
+		all[g.id] = l
+	}
+	return all
 }
 
 // z9SortMenu adds the Recent activity / Manual order switcher to a project
@@ -113,14 +160,16 @@ func (a *App) z9Order(gid string) []string {
 }
 
 // z9Apply puts th (indexes into the threads, already in the project's usual
-// order) in the project's chat order; the chats it doesn't know lead, in
-// their usual order.
+// order) in the project's chat order; the chats it doesn't know lead, the
+// starred ones first, then the last created. All of them are such chats in a
+// project that has no order: their place must not follow their last use, or
+// Manual order is recent activity by another name.
 func (a *App) z9Apply(gid string, th []int) {
 	if a.z9SortMode() != z9SortManual {
 		return
 	}
 	order := a.z9Order(gid)
-	if len(order) == 0 || len(th) < 2 {
+	if len(th) < 2 {
 		return
 	}
 	rank := make(map[string]int, len(order))
@@ -143,8 +192,30 @@ func (a *App) z9Apply(gid string, th []int) {
 			known[j], known[j-1] = known[j-1], known[j]
 		}
 	}
+	a.z9ByCreated(fresh)
 	copy(th, fresh)
 	copy(th[len(fresh):], known)
+}
+
+// z9ByCreated sorts th by star, then the last created first. A chat with no
+// date was made here a moment ago: it leads.
+func (a *App) z9ByCreated(th []int) {
+	if len(th) < 2 {
+		return
+	}
+	made := make(map[int]int64, len(th))
+	for _, ti := range th {
+		made[ti] = math.MaxInt64
+		if t := sbParseTime(a.sbThread(ti).CreatedAt); !t.IsZero() {
+			made[ti] = t.UnixMilli()
+		}
+	}
+	sort.SliceStable(th, func(i, j int) bool {
+		if si, sj := a.sbThread(th[i]).IsFavorited, a.sbThread(th[j]).IsFavorited; si != sj {
+			return si
+		}
+		return made[th[i]] > made[th[j]]
+	})
 }
 
 // z9RowDrag makes a project's chat row a reorder source and target. Called

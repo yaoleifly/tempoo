@@ -263,6 +263,8 @@
 {"method":"POST","path":"/api/herdr/follow"},
 {"method":"GET","path":"/api/herdr/groups"},
 {"method":"PUT","path":"/api/herdr/groups"},
+{"method":"GET","path":"/api/herdr/later"},
+{"method":"PUT","path":"/api/herdr/later"},
 {"method":"GET","path":"/api/herdr/image/:name"},
 {"method":"GET","path":"/api/herdr/info"},
 {"method":"GET","path":"/api/herdr/landed"},

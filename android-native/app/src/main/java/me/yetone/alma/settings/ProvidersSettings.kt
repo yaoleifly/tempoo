@@ -277,7 +277,7 @@ internal fun ProvidersSettings(app: AppModel, store: ProvidersStore) {
                         }
                     }
                     if (p.isPlugin) row()
-                    else SwipeRow(trailing = listOf(SwipeAction("Delete", "trash", Sys.red) { deleting = p }), always = true) { row() }
+                    else SwipeRow(trailing = listOf(SwipeAction("Delete", "trash", Sys.red, stays = true) { deleting = p }), always = true) { row() }
                 }
             }
         } else if (store.failure == null) {

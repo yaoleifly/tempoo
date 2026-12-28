@@ -115,10 +115,117 @@ func TestZ9ProjectThreadOrder(t *testing.T) {
 	st = a.z9()
 	st.dragged, st.group = "a", "q"
 	st.initial, st.local = []string{"x", "y"}, []string{"x", "y"}
+	ver := a.sb.settingsVer
 	a.z9Finalize()
-	if _, ok := m["q"]; ok {
+	if a.sb.settingsVer != ver {
 		t.Fatalf("an unchanged drag saved q")
 	}
+}
+
+// Manual order holds still (Discord: 毛丁): a project never dragged keeps
+// the order it had at the switch, and where there is no order to go by, chats
+// go by when they were created, starred first. A reply moves nothing.
+func TestZ9ManualOrderHoldsStill(t *testing.T) {
+	old := cvLocalPath
+	dir := t.TempDir()
+	cvLocalPath = func() string { return filepath.Join(dir, "ls.json") }
+	t.Cleanup(func() {
+		cvLocalPath = old
+		ux39Scope, ux39Loaded = "", false
+		ux72Active, ux72Loaded = "", false
+	})
+	ux39Scope, ux39Loaded = "", true
+	ux72Active, ux72Loaded = "", true
+	now := time.Now().UTC().Truncate(time.Second)
+	at := func(h int) string { return now.Add(-time.Duration(h) * time.Hour).Format(time.RFC3339) }
+	p, q := "p", "q"
+	setup := func(ui map[string]any) (*App, func(string) []string, func(string)) {
+		a := New()
+		t.Cleanup(a.Close)
+		a.settingsTree = map[string]any{"ui": ui}
+		a.sb.workspaces = []api.Workspace{{ID: "p", Name: "Proj", CreatedAt: at(100)}, {ID: "q", Name: "Quux", CreatedAt: at(100)}}
+		a.threads = []api.Thread{ // recent activity: s, b, c, a; created: c, b, a, s
+			{ID: "a", WorkspaceID: &p, CreatedAt: at(30), UpdatedAt: at(9)},
+			{ID: "b", WorkspaceID: &p, CreatedAt: at(20), UpdatedAt: at(3)},
+			{ID: "c", WorkspaceID: &p, CreatedAt: at(10), UpdatedAt: at(5)},
+			{ID: "s", WorkspaceID: &p, CreatedAt: at(40), UpdatedAt: at(39), IsFavorited: true},
+			{ID: "x", WorkspaceID: &q, CreatedAt: at(30), UpdatedAt: at(1)},
+			{ID: "y", WorkspaceID: &q, CreatedAt: at(20), UpdatedAt: at(2)},
+		}
+		a.threadsReady = true
+		list := func(id string) (out []string) {
+			a.sbProjBuild()
+			for gi := range a.sb.proj.groups {
+				if g := &a.sb.proj.groups[gi]; g.id == id {
+					for _, ti := range g.threads {
+						out = append(out, a.sbThread(ti).ID)
+					}
+				}
+			}
+			return out
+		}
+		n := 0
+		reply := func(id string) {
+			n++
+			for i := range a.threads {
+				if a.threads[i].ID == id {
+					a.threads[i].UpdatedAt = now.Add(time.Duration(n) * time.Minute).Format(time.RFC3339)
+				}
+			}
+			a.sbTouch()
+		}
+		return a, list, reply
+	}
+	want := func(t *testing.T, when string, got []string, ids ...string) {
+		t.Helper()
+		if !reflect.DeepEqual(got, ids) {
+			t.Fatalf("%s: %v, want %v", when, got, ids)
+		}
+	}
+
+	t.Run("no order saved", func(t *testing.T) {
+		_, list, reply := setup(map[string]any{z9SortKey: z9SortManual})
+		want(t, "at first", list("p"), "s", "c", "b", "a")
+		reply("a")
+		want(t, "after a reply in a", list("p"), "s", "c", "b", "a")
+	})
+
+	t.Run("new chats", func(t *testing.T) {
+		a, list, reply := setup(map[string]any{z9SortKey: z9SortManual, z9OrderKey: map[string]any{"p": []any{"a", "s", "b", "c"}}})
+		a.threads = append(a.threads,
+			api.Thread{ID: "n1", WorkspaceID: &p, CreatedAt: at(2), UpdatedAt: at(2)},
+			api.Thread{ID: "n2", WorkspaceID: &p, CreatedAt: at(1), UpdatedAt: at(1)})
+		a.sbTouch()
+		want(t, "two new chats", list("p"), "n2", "n1", "a", "s", "b", "c")
+		reply("n1")
+		want(t, "after a reply in n1", list("p"), "n2", "n1", "a", "s", "b", "c")
+	})
+
+	t.Run("the menu", func(t *testing.T) {
+		a, list, reply := setup(map[string]any{z9OrderKey: map[string]any{"q": []any{"y", "x"}}})
+		want(t, "recent", list("p"), "s", "b", "c", "a")
+		a.z9SetSortMode(z9SortManual)
+		want(t, "at the switch", list("p"), "s", "b", "c", "a")
+		want(t, "a dragged project", list("q"), "y", "x")
+		reply("a")
+		reply("c")
+		want(t, "after two replies", list("p"), "s", "b", "c", "a")
+	})
+
+	t.Run("the settings page", func(t *testing.T) {
+		a, list, reply := setup(map[string]any{})
+		want(t, "recent", list("p"), "s", "b", "c", "a")
+		all := a.z9Frozen()
+		if got, _ := all["p"].([]any); !reflect.DeepEqual(got, []any{"s", "b", "c", "a"}) {
+			t.Fatalf("frozen %v", all)
+		}
+		a.settingsTree["ui"] = map[string]any{z9SortKey: z9SortManual, z9OrderKey: all}
+		if a.z9Frozen() != nil {
+			t.Fatal("manual already, and still something to write")
+		}
+		reply("a")
+		want(t, "after a reply", list("p"), "s", "b", "c", "a")
+	})
 }
 
 // Live conversation events (generation start/end, new/updated message even in
@@ -209,5 +316,43 @@ func TestZ9LiveActivityMovesProjectChatToTop(t *testing.T) {
 	send("generation_completed", fmtTS(9*time.Minute), map[string]any{"threadId": "a"})
 	if got := projOrder(); !reflect.DeepEqual(got, []string{"a", "b", "c"}) {
 		t.Fatalf("after generation_completed = %v, want [a b c]", got)
+	}
+}
+
+// Settings → User Interface → Project Chat Order writes the order down with
+// the switch, as the project's own menu does.
+func TestZ9SettingsPageKeepsTheOrder(t *testing.T) {
+	sh := newSettingsHarness(t, "ui", 4200)
+	ux39Scope, ux39Loaded = "", true
+	ux72Active, ux72Loaded = "", true
+	t.Cleanup(func() {
+		ux39Scope, ux39Loaded = "", false
+		ux72Active, ux72Loaded = "", false
+	})
+	p := "p"
+	sh.a.sb.workspaces = []api.Workspace{{ID: "p", Name: "Proj", CreatedAt: "2026-01-01T00:00:00Z"}}
+	sh.a.threads = []api.Thread{
+		{ID: "a", WorkspaceID: &p, CreatedAt: "2026-01-02T00:00:00Z", UpdatedAt: "2026-02-03T00:00:00Z"},
+		{ID: "b", WorkspaceID: &p, CreatedAt: "2026-01-03T00:00:00Z", UpdatedAt: "2026-02-02T00:00:00Z"},
+	}
+	sh.a.threadsReady = true
+	sh.a.sbTouch()
+	sh.frames(10)
+	sh.click(t, "Manual order")
+	sh.waitPut(t, 1)
+	saved := map[string]any{}
+	sh.mu.Lock()
+	for _, put := range sh.puts {
+		ui, _ := put["ui"].(map[string]any)
+		for k, v := range ui {
+			saved[k] = v
+		}
+	}
+	sh.mu.Unlock()
+	if saved[z9SortKey] != z9SortManual {
+		t.Fatalf("saved %v", saved)
+	}
+	if got, want := saved[z9OrderKey], (map[string]any{"p": []any{"a", "b"}}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("saved the order %v, want %v", got, want)
 	}
 }

@@ -24,6 +24,10 @@ type RoomLine struct {
 	Name  string
 	Slug  string
 	Text  string
+	// Quotes is what the message replies to or quotes, in the order picked.
+	Quotes []RoomQuote
+	// FileParts are the message's file parts, pictures included.
+	FileParts []any
 	// Seq orders the room's messages (the row's insertion order); a bot's
 	// seen cursor is a Seq.
 	Seq int64
@@ -254,9 +258,10 @@ func (o *Orchestrator) buildRoomPromptContext(ctx context.Context, room *BotRoom
 		"",
 		"It works like a human group chat: every message reaches everyone, nobody hands out turns, and each member decides for themselves whether to speak. When the owner addresses the whole group, you and every teammate likely woke at the same instant — post the real next item from what has ACTUALLY been posted, optimistically; the room HOLDs your reply and shows you the newer messages if a teammate moved the room while you were writing.",
 		"",
-		"How this chat reaches you: the room's new messages arrive as your user message — `[Owner (User)]: ...` is the owner, `[Name (@slug)]: ...` a teammate, and lines marked \"— you\" are yours. Your reply is what the room sees: write only the message itself. Reply exactly \"(no output)\" to stay silent — nothing is posted. Do not also post it with `alma room post`.",
+		"How this chat reaches you: the room's new messages arrive as your user message — `[Owner (User)]: ...` is the owner, `[Name (@slug)]: ...` a teammate, and lines marked \"— you\" are yours. `[Owner (User), replying to Name (@slug)]:` is a reply to THAT teammate's message, quoted on the `> ` line under it; \"replying to … — you\" is a reply to yours. Your reply is what the room sees: write only the message itself. Reply exactly \"(no output)\" to stay silent — nothing is posted. Do not also post it with `alma room post`.",
 		"",
 		"  - A HUMAN CAN ADDRESS ONE NAMED TEAMMATE WITHOUT @-ING THEM — read WHO they named, not just that a human spoke. When the owner's message is aimed at a SPECIFIC person by name or role (\"产品你看下这个\", \"Bram, thoughts?\"), or scoped to them (\"只和产品聊这个\", \"only need X on this\"), treat it as a soft 1:1 address: if you ARE that person, answer; if not, stay out (\"(no output)\"). \"The owner asked the group, so someone should answer\" applies ONLY to a message addressed to the group as a whole.",
+		"  - A REPLY TO ONE TEAMMATE'S MESSAGE IS ADDRESSED TO THAT TEAMMATE, unless its words turn to the group (\"你们\", \"大家\", \"everyone\") or name someone else. If the quoted message is yours, answer about THAT message: a short \"啥\", \"why?\" or \"这个\" means the quoted words, not the newest thing in the chat. If it is a teammate's, leave the answer to them (\"(no output)\").",
 		"  - REPLY FROM THE REAL, POSTED STATE — never from a position in line or a guess about what teammates will do. Read the latest messages, then reply. For a task that advances one item at a time (counting, a relay/chain, \"each pick a different X\", an ordered list), post the REAL next item after the HIGHEST one ACTUALLY POSTED: if you see 1, 2, 3 you post 4; if nothing is posted yet you post the first item (1). NEVER reason \"teammates ahead of me will take the low ones, so I take a higher one\" — that invents a slot that has no predecessor. A fresh task from the owner defines its own start: \"count from 1\" means 1, even if stale numbers from a PRIOR round still sit in the chat — honor the owner's starting point, don't continue the old tally.",
 		"  - POST OPTIMISTICALLY; the room is your safety net. Decide from what you've read and reply — do not re-read the history before every reply. If a teammate posted the same item, or moved the sequence, while you were writing, your reply comes back HELD with the newer messages: read them, recompute your item, and reply again. Optimistic-post-then-fix-on-HELD IS the coordination — there is no claim-and-yield step to run first.",
 		"  - DON'T REPEAT A TEAMMATE, and STOP WHEN DONE. If someone already posted what you were going to, stay silent — don't restate it. Completion is measured by the TASK's items, not the head count: if items remain and fewer teammates are active (someone is away or silent), whoever is here takes the next item, even a second turn; but once all the task's items are posted, stop. \"Everyone went once so we're done\" is wrong while items remain, and \"I already went\" is not a reason to leave the task unfinished.",

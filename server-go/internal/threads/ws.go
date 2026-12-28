@@ -192,6 +192,12 @@ type Service struct {
 	LocalHub      func() bool
 	Demand        func(reason string)
 	LiveSubagents func() []string
+
+	// LiveRooms is the bot rooms whose members are at work. They think in
+	// threads of their own, so a room has no turn in the registry and a
+	// snapshot has to be told of it (room_snapshot.go).
+	LiveRooms func() []string
+
 	// upEver: the bridge has connected (the hub is Node's from then).
 	upEver atomic.Bool
 	// localMu orders Go's own fan-out with a client's snapshot and join.
@@ -405,7 +411,7 @@ var errOpenTimeout = errors.New("threads: Node did not take the client")
 // which does the same for the runs Node holds (Discord: 周一凡). A cron's
 // stop of its own generation leaves them.
 func (s *Service) stopSubagentsOf(msg []byte) {
-	if s.ctl == nil || s.ctl.StopSubagents == nil {
+	if s.ctl == nil || (s.ctl.StopSubagents == nil && s.ctl.UserStopped == nil) || !bytes.Contains(msg, stopGeneration) {
 		return
 	}
 	var f localFrame
@@ -416,10 +422,17 @@ func (s *Service) stopSubagentsOf(msg []byte) {
 	if !ok || tid == "" {
 		return
 	}
-	if ids := s.ctl.StopSubagents(tid); len(ids) > 0 {
-		log.Printf("[threads] thread %s: stop ended subagents %v", tid, ids)
+	if s.ctl.StopSubagents != nil {
+		if ids := s.ctl.StopSubagents(tid); len(ids) > 0 {
+			log.Printf("[threads] thread %s: stop ended subagents %v", tid, ids)
+		}
+	}
+	if s.ctl.UserStopped != nil && !jsonx.Truthy(f.Data.GoesOn) {
+		s.ctl.UserStopped(tid)
 	}
 }
+
+var stopGeneration = []byte("stop_generation")
 
 func (s *Service) onMessage(c *wshub.Client, msg []byte) {
 	s.mu.Lock()
@@ -607,7 +620,7 @@ func (s *Service) onUpstream(msg []byte) bool {
 		}
 		if !st.joined {
 			// B27: the client's first frame, its generating_snapshot, from Go's registry.
-			st.c.Send(s.shownSnapshot(s.snapshotFrame(env.ClientID, env.Payload)))
+			st.c.Send(s.shownSnapshot(s.withLiveRooms(s.snapshotFrame(env.ClientID, env.Payload))))
 		} else {
 			st.c.Send([]byte(env.Payload))
 		}

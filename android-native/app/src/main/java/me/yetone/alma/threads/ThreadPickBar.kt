@@ -25,7 +25,7 @@ import me.yetone.alma.design.pressable
  *  The desktop sidebar's Select Mode on a phone (Discord: ɴᴇᴋᴏ); iOS's
  *  ThreadPickBar. */
 @Composable
-internal fun ThreadPickBar(count: Int, allFavorited: Boolean, modifier: Modifier = Modifier, favorite: () -> Unit, delete: () -> Unit, done: () -> Unit) {
+internal fun ThreadPickBar(count: Int, allFavorited: Boolean, canArchive: Boolean, modifier: Modifier = Modifier, favorite: () -> Unit, archive: () -> Unit, delete: () -> Unit, done: () -> Unit) {
     Row(
         modifier.height(48.dp).floatingChrome(CircleShape).padding(start = 18.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -33,6 +33,7 @@ internal fun ThreadPickBar(count: Int, allFavorited: Boolean, modifier: Modifier
         T("$count selected", IosFont.subheadline.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary, maxLines = 1)
         Spacer(Modifier.width(12.dp))
         PickIcon(if (allFavorited) "star.slash" else "star", if (allFavorited) "Unfavorite" else "Favorite", Theme.Text.primary, count > 0, favorite)
+        PickIcon("archivebox", "Archive", Theme.Text.primary, canArchive, archive)
         PickIcon("trash", "Delete", Theme.Text.destructive, count > 0, delete)
         PickIcon("xmark", "Done", Theme.Text.primary, true, done)
     }

@@ -494,6 +494,28 @@ func TestKillSharedTabClosesPane(t *testing.T) {
 	}
 }
 
+// Workers names each worker's pane with its coordinator's, until it is killed.
+func TestWorkers(t *testing.T) {
+	r := newRig(t)
+	r.add("pane", "w1:p1", "name", "parser", "brief", "b")
+	r.herdr.mu.Lock()
+	worker := r.herdr.panes[1].id
+	r.herdr.mu.Unlock()
+	got := map[string]string{}
+	r.svc.Workers(got)
+	if want := map[string]string{worker: "w1:p1"}; !reflect.DeepEqual(got, want) {
+		t.Fatal(got)
+	}
+	if _, err := r.svc.Kill(obj("pane", "w1:p1", "name", "parser")); err != nil {
+		t.Fatal(err)
+	}
+	got = map[string]string{}
+	r.svc.Workers(got)
+	if len(got) != 0 {
+		t.Fatal(got)
+	}
+}
+
 func TestArchivedChannelDropped(t *testing.T) {
 	r := newRig(t)
 	r.add("pane", "w1:p1", "name", "seed", "brief", "b")

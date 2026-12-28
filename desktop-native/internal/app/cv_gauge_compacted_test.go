@@ -69,3 +69,29 @@ func TestCVGaugePendingTokensKeptApart(t *testing.T) {
 		t.Fatalf("gauge %+v, want nothing pending after the compacted step", u)
 	}
 }
+
+func TestCVGaugeStaleFetchDoesNotOverwriteLiveBroadcast(t *testing.T) {
+	release := make(chan struct{})
+	started := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/context-usage") {
+			close(started)
+			<-release
+			_, _ = w.Write([]byte(`{"threadId":"t1","usagePercent":128,"totalTokens":329675,"contextWindow":258400}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	a := New()
+	a.client = api.NewClient(srv.URL)
+	a.current = "t1"
+	a.fetchContextUsage("t1", "codex-acp:gpt-6.3-astra")
+	<-started
+	a.handleEvent(api.Event{Type: "context_usage_update", Data: json.RawMessage(`{"threadId":"t1","usagePercent":53.9,"totalTokens":139282,"contextWindow":258400}`)})
+	close(release)
+	time.Sleep(150 * time.Millisecond)
+	if u := a.ctxUsage["t1"]; u == nil || u.TotalTokens != 139282 || u.UsagePercent != 53.9 {
+		t.Fatalf("stale GET overwrote live broadcast: %+v, want 139282 (53.9%%)", u)
+	}
+}

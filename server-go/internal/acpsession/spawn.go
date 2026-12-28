@@ -65,6 +65,20 @@ type ModelAgent struct{ Provider *acp.Provider }
 // Model is the provider's language model (created on first use).
 func (a *ModelAgent) Model() *acp.Model { return a.Provider.Call() }
 
+// An unopened agent is reusable; a transport that has finished closing is not.
+func (a *ModelAgent) disconnected() bool {
+	if model := a.Provider.Model(); model != nil {
+		if connection := model.Connection(); connection != nil {
+			select {
+			case <-connection.Done():
+				return true
+			default:
+			}
+		}
+	}
+	return false
+}
+
 // Pid implements Agent.
 func (a *ModelAgent) Pid() int {
 	if m := a.Provider.Model(); m != nil {
@@ -77,6 +91,14 @@ func (a *ModelAgent) Pid() int {
 func (a *ModelAgent) AgentSessionID() string {
 	if m := a.Provider.Model(); m != nil {
 		return m.SessionID()
+	}
+	return ""
+}
+
+// SessionSystemPrompt is the system prompt to reopen the session with.
+func (a *ModelAgent) SessionSystemPrompt() string {
+	if m := a.Provider.Model(); m != nil {
+		return m.SessionSystemPrompt()
 	}
 	return ""
 }
@@ -136,6 +158,7 @@ func ProviderSettings(req SpawnRequest, o ModelSpawnOptions) acp.Settings {
 		Initialize:      jsjson.Obj("clientCapabilities", ClientCapabilities()),
 		AuthMethodID:    req.Config.AuthMethodID,
 		ResumeSessionID: req.ResumeSessionID,
+		ResumeSystem:    req.ResumeSystem,
 		// An agent that takes a system prompt gets Alma's as its own append,
 		// not as "System:" user text it would file the session under.
 		SystemPromptAppend: true,

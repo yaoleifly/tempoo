@@ -91,6 +91,14 @@ func (l *Ledger) AddTombstone(id string) {
 	l.tombstones.set(id, l.Now())
 }
 
+// RemoveTombstone lifts an intentional-removal mark, for a delete the
+// server refused: the message is allowed back from the next snapshot.
+func (l *Ledger) RemoveTombstone(id string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.tombstones.del(id)
+}
+
 func (l *Ledger) IsTombstoned(id string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()

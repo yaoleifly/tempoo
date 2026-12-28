@@ -1124,11 +1124,11 @@ func (c *Catalog) withOverrides(ctx context.Context, sync bool, id, pt string, o
 			}
 		}
 	}
-	userImgOut := false
-	if uo, ok := jsonx.AsObject(user); ok && uo.Val("imageOutput") == true {
-		userImgOut = true
+	userNoChat := false // the user says it draws, or embeds
+	if uo, ok := jsonx.AsObject(user); ok && (uo.Val("imageOutput") == true || uo.Val("embedding") == true) {
+		userNoChat = true
 	}
-	if gatewayTakesTools && !userImgOut {
+	if gatewayTakesTools && !userNoChat {
 		if auto, err = withGatewayToolCalling(auto); err != nil {
 			return nil, err
 		}
@@ -1197,13 +1197,14 @@ func (c *Catalog) withOverrides(ctx context.Context, sync bool, id, pt string, o
 // withGatewayToolCalling is model-capabilities.ts withGatewayToolCalling
 // (the gatewayTakesTools option, set for a Magpie provider): a chat model
 // whose functionCalling nothing stated takes native tools, and loses the
-// functionCallingViaXml stub. A known value and an image model stay.
+// functionCallingViaXml stub. A known value, an image model and one that
+// embeds stay.
 func withGatewayToolCalling(caps any) (any, error) {
 	a, err := asCaps(caps)
 	if err != nil {
 		return nil, err
 	}
-	if _, has := get(a, "functionCalling"); has || a.Val("imageOutput") == true {
+	if _, has := get(a, "functionCalling"); has || a.Val("imageOutput") == true || a.Val("embedding") == true {
 		return caps, nil
 	}
 	out, err := spread(a)

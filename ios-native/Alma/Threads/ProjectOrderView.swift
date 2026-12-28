@@ -10,7 +10,7 @@ struct ProjectOrderView: View {
 
     /// Projects in the order the list currently shows them.
     private var projects: [Workspace] {
-        ThreadGrouping.ordered(app.projectWorkspaces, order: app.projectOrder, id: \.id, name: \.displayName)
+        app.orderedProjects
     }
 
     private var followsMac: Bool { app.phoneProjectOrder == nil }

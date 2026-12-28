@@ -4,6 +4,7 @@ import { memoryService, formatMemoriesForContext, type EmbeddingProvider } from 
 import { databaseService } from '../database-sqlite';
 import { parseModelString } from '../model-utils';
 import { getEmbeddingSdkType } from '../database-schema';
+import { embedderOf } from '../magpie-embedders';
 
 // Input schema for recall tool
 const recallInputSchema = z.object({
@@ -98,7 +99,7 @@ export function getEmbeddingProvider(): EmbeddingProvider | null {
                 type: getEmbeddingSdkType(configuredProvider.type),
                 apiKey: configuredProvider.apiKey || undefined,
                 baseURL,
-                model: embeddingModel,
+                model: embedderOf(configuredProvider.availableModels, embeddingModel),
             };
         }
     }
@@ -111,7 +112,7 @@ export function getEmbeddingProvider(): EmbeddingProvider | null {
             type: 'openai',
             apiKey: openaiProvider.apiKey,
             baseURL,
-            model: embeddingModel,
+            model: embedderOf(openaiProvider.availableModels, embeddingModel),
         };
     }
 

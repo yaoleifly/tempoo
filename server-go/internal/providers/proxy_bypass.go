@@ -6,6 +6,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/yetone/alma/server-go/internal/sysproxy"
 )
 
 // defaultNoProxyEntries are always bypassed for Alma's proxy routing and
@@ -256,20 +258,77 @@ func shouldBypassProxyURL(u *url.URL, customBypass string) bool {
 // bypassProxy applies the proxy bypass to s for a request to u. A host
 // bypassed only for being on the LAN (no bypass rule of the user's or
 // NO_PROXY names it) keeps the proxy as LANFallback: tried when the
-// direct connection fails.
+// direct connection fails. When network.proxy.enabled is not explicitly
+// configured and the host is not bypassed, falls back to environment
+// proxies via sysproxy.FromEnv (matching type:"system").
 func (s *netSettings) bypassProxy(u *url.URL) {
-	if !shouldBypassProxyURL(u, s.Proxy.Bypass) {
+	if shouldBypassProxyURL(u, s.Proxy.Bypass) {
+		p := s.Proxy
+		s.Proxy = proxySettings{}
+		if !p.Enabled || p.Type == "system" || isLoopbackHost(u.Hostname()) || !isPrivateOrLocalHost(u.Hostname()) {
+			return
+		}
+		if matchesBypassList(u, os.Getenv("NO_PROXY")) || matchesBypassList(u, os.Getenv("no_proxy")) || (p.Bypass != "" && matchesBypassList(u, p.Bypass)) {
+			return
+		}
+		s.LANFallback = p
 		return
 	}
-	p := s.Proxy
-	s.Proxy = proxySettings{}
-	if !p.Enabled || p.Type == "system" || isLoopbackHost(u.Hostname()) || !isPrivateOrLocalHost(u.Hostname()) {
+	if !s.Proxy.Enabled && !s.Proxy.Explicit {
+		s.applyEnvProxyFallback(u)
+	}
+}
+
+// applyEnvProxyFallback resolves HTTP_PROXY/HTTPS_PROXY/ALL_PROXY/SOCKS_SERVER
+// via sysproxy.FromEnv without caching so env changes take effect immediately.
+// Callers must have already checked shouldBypassProxyURL. A name without a
+// dot (http://ollama:11434 beside Alma in Docker, http://nas) is on the
+// user's own network: direct.
+func (s *netSettings) applyEnvProxyFallback(u *url.URL) {
+	if u == nil {
 		return
 	}
-	if matchesBypassList(u, os.Getenv("NO_PROXY")) || matchesBypassList(u, os.Getenv("no_proxy")) || (p.Bypass != "" && matchesBypassList(u, p.Bypass)) {
+	if h := normalizeHostForBypass(u.Hostname()); net.ParseIP(h) == nil && !strings.Contains(h, ".") {
 		return
 	}
-	s.LANFallback = p
+	uri := sysproxy.FromEnv(os.Getenv).For(u.String())
+	if uri == "" {
+		return
+	}
+	if p, ok := proxySettingsFromURI(uri); ok {
+		p.Username, p.Password = envProxyLogin(u, p)
+		s.Proxy = p
+	}
+}
+
+// envProxyLogin is the user:password of the variable sysproxy.FromEnv took p
+// from for u (its Proxy has none).
+func envProxyLogin(u *url.URL, p proxySettings) (user, password string) {
+	own := "http_proxy"
+	if scheme := strings.ToLower(u.Scheme); scheme == "https" || scheme == "wss" {
+		own = "https_proxy"
+	}
+	for _, k := range []string{"all_proxy", own, "socks_server"} {
+		v := os.Getenv(k)
+		if v == "" {
+			v = os.Getenv(strings.ToUpper(k))
+		}
+		if v = strings.TrimSpace(v); v == "" {
+			continue
+		}
+		if !strings.Contains(v, "://") {
+			v = "http://" + v
+		}
+		e, err := url.Parse(v)
+		if err != nil || e.User == nil {
+			continue
+		}
+		if from := sysproxy.ParseProxy(v, "http"); from != nil && from.Host == p.Host && from.Port == p.Port {
+			password, _ = e.User.Password()
+			return e.User.Username(), password
+		}
+	}
+	return "", ""
 }
 
 // shouldBypassProxyHost checks proxy bypass given only a host (e.g. SystemProxy).

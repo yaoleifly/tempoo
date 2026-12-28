@@ -14,10 +14,17 @@ func TestKeepForNextAdoptsTheWokenNodesStart(t *testing.T) {
 	h := newHarness(t)
 	job := h.mustAdd(`{"name":"g240b","scheduleType":"every","schedule":"5m","executionMode":"main","payload":{"threadId":"current-thread"}}`)
 	k := mapKey(job.Val("id"))
-	phase := func() float64 {
-		var p float64
-		h.do(func(*task) { p = h.s.live[k].nextTickAt })
-		return p
+	interval := func() (*jsTimer, float64) {
+		var j timerJob
+		var next float64
+		h.do(func(*task) {
+			j, _ = h.s.activeJobs[k].(timerJob)
+			next = h.s.live[k].nextTickAt
+		})
+		if j.t == nil {
+			t.Fatal("no active interval timer")
+		}
+		return j.t, next
 	}
 	start := func() {
 		b := jsonx.NewObject()
@@ -26,18 +33,18 @@ func TestKeepForNextAdoptsTheWokenNodesStart(t *testing.T) {
 		b.Set("timezone", "UTC")
 		h.s.nodeOp("start", b)
 	}
-	before := phase()
+	before, due := interval()
 	h.s.KeepForNext()
 	h.advance(1000)
 	start()
-	if p := phase(); p != before {
-		t.Fatalf("the woken Node's op start re-armed the interval: %v, was %v", p, before)
+	if timer, next := interval(); timer != before || next != due {
+		t.Fatalf("adopt: timer %p, due %v; want original timer %p, due %v", timer, next, before, due)
 	}
 	// Without a park in between, a second op start is Start's reset, as before.
 	h.advance(1000)
 	start()
-	if p := phase(); p == before {
-		t.Fatal("an op start with no park in between adopted")
+	if timer, next := interval(); timer == before || next != due {
+		t.Fatalf("reset: timer %p, due %v; want a new timer, still due %v", timer, next, due)
 	}
 }
 

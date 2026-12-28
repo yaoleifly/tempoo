@@ -47,6 +47,30 @@ final class RetryStatusTests: XCTestCase {
         }
     }
 
+    func testSwitchingToAnotherModel() throws {
+        let en = Bundle(path: Bundle.main.path(forResource: "en", ofType: "lproj") ?? "") ?? .main
+        let zh = try XCTUnwrap(Bundle(path: XCTUnwrap(Bundle.main.path(forResource: "zh-Hans", ofType: "lproj"))))
+        func status(_ json: String) throws -> RetryStatus {
+            guard case .set(let s)? = RetryStatus.parse(try XCTUnwrap(JSONValue.parse(json))) else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            return s
+        }
+        let limit = try status(#"{"attempt":1,"maxAttempts":1,"statusCode":429,"message":"You exceeded your quota","model":"p1:gpt-5.2:high"}"#)
+        XCTAssertEqual(limit.formattedLabel(bundle: en), "You exceeded your quota · switching to gpt-5.2:high…")
+        XCTAssertEqual(limit.formattedLabel(bundle: zh), "You exceeded your quota，换用 gpt-5.2:high…")
+        let bare = try status(#"{"attempt":1,"maxAttempts":1,"statusCode":503,"message":"Service Unavailable","model":"p1:m"}"#)
+        XCTAssertEqual(bare.formattedLabel(bundle: en), "HTTP 503 · switching to m…")
+        let none = try status(#"{"attempt":1,"maxAttempts":1,"model":"p1:m"}"#)
+        XCTAssertEqual(none.formattedLabel(bundle: en), "Upstream error · switching to m…")
+        let plain = try status(#"{"attempt":1,"maxAttempts":3,"model":""}"#)
+        XCTAssertNil(plain.model)
+        XCTAssertTrue(none.staysWhenStarting("p1:m"))
+        XCTAssertFalse(none.staysWhenStarting("p1:other"))
+        XCTAssertFalse(none.staysWhenStarting(nil))
+        XCTAssertFalse(plain.staysWhenStarting(nil))
+    }
+
     func testDecodeHTTP499WithDetailAndNetworkError() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let enBundle = Bundle(path: Bundle.main.path(forResource: "en", ofType: "lproj") ?? "") ?? .main

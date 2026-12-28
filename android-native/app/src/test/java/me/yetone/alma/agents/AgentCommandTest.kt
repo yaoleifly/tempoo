@@ -1,5 +1,6 @@
 package me.yetone.alma.agents
 
+import me.yetone.alma.chat.PromptInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -17,6 +18,20 @@ class AgentCommandTest {
         val all = listOf("review", "skill:view", "compact", "vibe").map { AgentCommand(it, "") }
         assertEquals(listOf("vibe", "review", "skill:view"), AgentCommand.matching("vi", all).map { it.name })
         assertEquals(all, AgentCommand.matching("", all))
+    }
+
+    /** One name, a command and a prompt: the "/" list has both. */
+    @Test fun commandsAndPromptsAreBothListed() {
+        val commands = AgentCommand.matching("rev", listOf(AgentCommand("compact", ""), AgentCommand("review", "")))
+        assertEquals(listOf("review"), commands.map { it.name })
+        val all = listOf(
+            PromptInfo("1", "ship", "commit, then review it"),
+            PromptInfo("2", "Review", "review {{file}}"),
+            PromptInfo("3", "tidy", "clean up"),
+        )
+        // By name, then by what it says.
+        assertEquals(listOf("2", "1"), PromptInfo.matching("rev", all).map { it.id })
+        assertEquals(all, PromptInfo.matching("", all))
     }
 
     @Test fun builtInsAreTheAgents() {

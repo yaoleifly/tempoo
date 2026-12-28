@@ -48,6 +48,7 @@ import (
 // proxySettings is normalizeProxySettings' result.
 type proxySettings struct {
 	Enabled  bool
+	Explicit bool   // true when `enabled` was explicitly set in settings JSON
 	Type     string // http, https, socks5, system
 	Host     string
 	Port     int
@@ -97,6 +98,9 @@ func normalizeProxy(v any) proxySettings {
 		return defaultNetSettings().Proxy
 	}
 	p := proxySettings{Enabled: jsonx.Truthy(o.Val("enabled")), Type: "http"}
+	if rawEnabled, has := o.Get("enabled"); has && rawEnabled != nil {
+		p.Explicit = true
+	}
 	switch t := o.Val("type"); t {
 	case "https", "socks5", "system":
 		p.Type = t.(string)
@@ -277,6 +281,7 @@ type transportKey struct {
 	ipv4  bool
 	ca    string
 	lan   proxySettings // LANFallback
+	web   bool          // the web tools' (webguard.go)
 }
 
 var transports struct {
@@ -298,7 +303,11 @@ func baseTransport() *http.Transport {
 // transportFor is getDispatcher: the proxy if one is set up, else an IPv4
 // pin, else the custom CA, else plain. loopback targets use plain.
 func transportFor(s netSettings, loopback bool) (http.RoundTripper, error) {
-	key := transportKey{}
+	return transportOf(s, loopback, false)
+}
+
+func transportOf(s netSettings, loopback, web bool) (http.RoundTripper, error) {
+	key := transportKey{web: web}
 	if !loopback {
 		p := s.Proxy
 		if p.Enabled && p.Type == "system" {
@@ -313,11 +322,13 @@ func transportFor(s netSettings, loopback bool) (http.RoundTripper, error) {
 				return nil, errSystemProxy
 			}
 			p.Bypass = ""
+			p.Explicit = false
 			key.proxy = p
 		} else {
 			key.ipv4 = s.PreferIPv4
 			if l := s.LANFallback; l.Enabled && l.Type != "system" && l.Host != "" && l.Port > 0 {
 				l.Bypass = ""
+				l.Explicit = false
 				key.lan = l
 			}
 		}
@@ -347,9 +358,13 @@ func newTransport(key transportKey) *http.Transport {
 		t.TLSClientConfig = &tls.Config{RootCAs: pool}
 	}
 	dialer := &net.Dialer{Timeout: 0, KeepAlive: 60 * time.Second}
+	toProxy := dialer // the proxy itself may be anywhere
+	if key.web {
+		dialer = &net.Dialer{Timeout: 0, KeepAlive: 60 * time.Second, ControlContext: webDialControl}
+	}
 	switch {
 	case key.proxy.Enabled:
-		t.DialContext = proxyDial(dialer, key.proxy, pool)
+		t.DialContext = proxyDial(toProxy, key.proxy, pool)
 	case key.ipv4:
 		t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 			return dialer.DialContext(ctx, "tcp4", addr)
@@ -358,7 +373,11 @@ func newTransport(key transportKey) *http.Transport {
 		t.DialContext = dialer.DialContext
 	}
 	if key.lan.Enabled {
-		t.DialContext = lanFallbackDial(t.DialContext, proxyDial(dialer, key.lan, pool), proxyHostPort(key.lan), lanProxyFirst(key.lan))
+		viaProxy := proxyDial(toProxy, key.lan, pool)
+		if key.web {
+			viaProxy = webProxyLeg(viaProxy)
+		}
+		t.DialContext = lanFallbackDial(t.DialContext, viaProxy, proxyHostPort(key.lan), lanProxyFirst(key.lan))
 	}
 	return t
 }
@@ -697,6 +716,8 @@ type netFetcher struct {
 	// Proxy, when it names one (ParseProxy), stands in for the stored
 	// network proxy (NetForwardVia).
 	Proxy string
+	// Web holds the request to the web tools' rules (webguard.go).
+	Web bool
 }
 
 var allowedURLByte = func() [256]bool {
@@ -931,7 +952,7 @@ func (f *netFetcher) Do(ctx context.Context, method, rawURL string, headers []he
 		return nil, errUnported
 	}
 	retries := int(s.Retries)
-	tr, err := transportFor(s, loopback)
+	tr, err := transportOf(s, loopback, f.Web)
 	if err != nil {
 		return nil, err
 	}
@@ -960,9 +981,21 @@ func (f *netFetcher) Do(ctx context.Context, method, rawURL string, headers []he
 
 	var lastErr error
 	for attempt := 0; attempt <= retries; attempt++ {
-		res, err := f.attempt(ctx, client, method, u, h, body, timeoutMs)
+		actx, guard := ctx, (*webGuard)(nil)
+		if f.Web {
+			guard = &webGuard{}
+			client.CheckRedirect = guard.redirect
+			actx = context.WithValue(ctx, webGuardKey{}, guard)
+			if err := guard.check(actx, u); err != nil {
+				return nil, &fetchError{err.Error()}
+			}
+		}
+		res, err := f.attempt(actx, client, method, u, h, body, timeoutMs)
 		if cerr := ctx.Err(); cerr != nil {
 			return nil, cerr // aborted by the caller: no retry
+		}
+		if guard != nil && err != nil && guard.refused() != "" {
+			return nil, &fetchError{guard.refused()} // the answer will not change
 		}
 		wait, _ := retryWait(attempt, 0, nil, time.Now())
 		if err == nil {

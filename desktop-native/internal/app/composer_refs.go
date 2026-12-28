@@ -813,12 +813,16 @@ func (a *App) cmpRefRoomBots(s *cmpRefState, key string) {
 			if title == "" {
 				title = m.Slug
 			}
-			s.bots = append(s.bots, api.CmpRefCandidate{Kind: cmpRefBotKind, ID: m.Slug, URI: "bot:" + m.Slug, Title: title, Subtitle: "@" + m.Slug})
+			sub := "@" + m.Slug
+			if runs := a.botRoomRuns(room, &m); runs != "" {
+				sub += " · " + runs
+			}
+			s.bots = append(s.bots, api.CmpRefCandidate{Kind: cmpRefBotKind, ID: m.Slug, URI: "bot:" + m.Slug, Title: title, Subtitle: sub})
 		}
 	}
 	var b strings.Builder
 	for _, c := range s.bots {
-		b.WriteString(c.ID)
+		b.WriteString(c.Subtitle)
 		b.WriteByte(' ')
 	}
 	s.botsSig = b.String()

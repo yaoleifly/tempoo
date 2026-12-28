@@ -37,16 +37,17 @@ func TestG155LeadAllIdle(t *testing.T) {
 		}
 		return strings.TrimSpace(w.Body.String())
 	}
-	const none = `{"leads":[]}`
+	const none = `{"leads":[],"childThreads":[]}`
 	if got := get(); got != none {
 		t.Fatal("no store:", got)
 	}
 	file := filepath.Join(user, "leads", "leads.json")
 	os.MkdirAll(filepath.Dir(file), 0o755)
 	for body, want := range map[string]string{
-		// Leads at rest: none shows.
+		// Leads at rest: none shows, their threads are named still.
 		`{"version":2,"leads":{"herdr:hc:t4g":{"ref":"herdr:hc:t4g","title":"a","goal":"","active":false,"createdAt":1,"updatedAt":2,"children":[]},
-			"alma:t1":{"ref":"alma:t1","active":0,"children":[{"ref":"alma:t2","n":1,"archived":true}]}},"handoffs":[]}`: none,
+			"alma:t1":{"ref":"alma:t1","active":0,"children":[{"ref":"alma:t2","n":1,"archived":true},{"ref":"alma:t1","n":2,"archived":true},{"ref":"herdr:hc:t9","n":3,"archived":true}]}},"handoffs":[]}`: `{"leads":[],"childThreads":["t2"]}`,
+		`{"version":2,"leads":{"alma:t1":{"active":false,"children":[{"n":1,"archived":true}]}}}`: none, // no ref
 		// Version 1: its herdr leads are turned off at load.
 		`{"leads":{"herdr:w1:p1":{"ref":"herdr:w1:p1","active":true,"children":[]}}}`:             none,
 		`{"version":2,"leads":{"herdr:w1:p1":{"ref":"herdr:w1:p1","active":true,"children":[]}}}`: "defer",

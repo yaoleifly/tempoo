@@ -105,6 +105,9 @@ const EFFORTS: Record<string, { supports: boolean; reasoning: Reasoning }> = {
     xhigh: { supports: true, reasoning: { requested: 'xhigh', threadEffort: null, projectDefault: null, levels: [] } },
     ultra: { supports: true, reasoning: { requested: null, threadEffort: 'ultra', projectDefault: 'low', levels: null } },
     snapped: { supports: true, reasoning: { requested: 'medium', threadEffort: null, projectDefault: null, levels: ['low', 'high', 'max'] } },
+    // Not marked as a reasoning model: off was picked, or nothing was.
+    unmarkedOff: { supports: false, reasoning: { requested: null, threadEffort: 'off', projectDefault: 'high', levels: null } },
+    unmarkedNone: { supports: false, reasoning: { requested: null, threadEffort: null, projectDefault: null, levels: null } },
     none: { supports: false, reasoning: { requested: 'high', threadEffort: null, projectDefault: null, levels: null } },
 };
 
@@ -207,6 +210,22 @@ function cases(): Case[] {
             add(`effort-${i}-${p}`, { ...req(P[p], p === 'google' ? 'gemini-3-flash' : 'claude-opus-4-7', 'default'), reasoning });
         }
     }
+
+    // Off, for models that think unless told not to and for some that cannot stop.
+    for (const m of ['deepseek-v4.1-flash', 'glm-5.2', 'glm-5.4', 'doubao-seed-2-1-pro-260715', 'qwen3.8-plus', 'kimi-k3', 'gpt-5.2']) {
+        for (const p of ['openai', 'copilot', 'custom-chat', 'custom-responses', 'custom-anthropic', 'custom-noname', 'plugin-compatible', 'openrouter']) {
+            add(`off-${m}-${p}`, req(P[p], m, 'off'));
+        }
+    }
+    for (const m of ['deepseek-v4.1-flash', 'gpt-4o']) {
+        for (const p of ['openai', 'custom-chat', 'custom-responses', 'plugin-compatible']) {
+            add(`unmarked-off-${m}-${p}`, req(P[p], m, 'unmarkedOff'));
+            add(`unmarked-none-${m}-${p}`, req(P[p], m, 'unmarkedNone'));
+            add(`unmarked-high-${m}-${p}`, req(P[p], m, 'none'));
+        }
+    }
+    add('off-user-custom-chat', req(P['custom-chat'], 'deepseek-v4.1-flash', 'off', { userProviderOptions: { thinking: { type: 'enabled' } } }));
+    add('off-user-openai', req(P.openai, 'deepseek-v4.1-flash', 'off', { userProviderOptions: { openai: { reasoningEffort: 'high' } } }));
 
     // User providerOptions.
     const users: unknown[] = [

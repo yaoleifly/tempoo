@@ -10,8 +10,10 @@ describe('withAddDirs', () => {
         // A restart keeps --add-dir: not added twice.
         expect(withAddDirs('claude', ['--add-dir', '/a', '--resume', 's1'], ['/a', '/b'])).toEqual(['--add-dir', '/a', '--resume', 's1', '--add-dir', '/b']);
     });
-    it("puts Codex's before its subcommand", () => {
-        expect(withAddDirs('codex', ['resume', 'id1'], ['/a'])).toEqual(['--add-dir', '/a', 'resume', 'id1']);
+    it('adds extra folders on a fresh Codex launch, but lets resume restore the saved workspace', () => {
+        expect(withAddDirs('codex', ['--profile', 'resume'], ['/a'])).toEqual(['--add-dir', '/a', '--profile', 'resume']);
+        const args = ['--no-daemon', 'resume', 'id1'];
+        expect(withAddDirs('codex', args, ['/a', '/b'])).toBe(args);
     });
     it('leaves an agent without --add-dir alone', () => {
         const args = ['--x'];

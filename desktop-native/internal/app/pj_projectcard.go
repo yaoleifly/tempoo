@@ -897,14 +897,6 @@ func (a *App) pjConfigEditor(c *ui.Context, p *theme.Palette) {
 				}
 			})
 		})
-		ui.Row(c).Justify(ui.End).Gap(6.5).Children(func() {
-			if pjOutlineSm(c.Key("cancel"), p, nil, T("projectCard.cancel", "Cancel"), st.cfgSaving).Clicked() {
-				st.cfgEditing = false
-			}
-			if pjPrimarySmIcon(c.Key("save"), p, nil, T("projectCard.saveConfig", "Save configuration"), st.cfgSaving).Clicked() {
-				a.pjCfgSave()
-			}
-		})
 	})
 }
 
@@ -919,6 +911,15 @@ func (a *App) pjCardFooter(c *ui.Context, p *theme.Palette) {
 			}
 		}
 		ui.Spacer(c)
+		if st.cfgEditing {
+			if pjOutlineSm(c.Key("cancel"), p, nil, T("projectCard.cancel", "Cancel"), st.cfgSaving).Height(swControlH).Padding(0, 13).Radius(radiusXl).Clicked() {
+				st.cfgEditing = false
+			}
+			if pjPrimaryBtn(c.Key("saveConfig"), p, T("projectCard.saveConfig", "Save configuration"), st.cfgSaving, st.cfgSaving, false).Clicked() {
+				a.pjCfgSave()
+			}
+			return
+		}
 		if pjOutlineSm(c.Key("close"), p, nil, T("projectCard.close", "Close"), false).Height(swControlH).Padding(0, 13).Radius(radiusXl).Clicked() {
 			a.pjCardClose()
 		}

@@ -45,6 +45,28 @@ func TestReadCallLineWhateverItsSize(t *testing.T) {
 	}
 }
 
+// TestBigBuffersAreForBigAnswers: a small call never takes a big buffer, which
+// left the next big one to make another (postmortem 680).
+func TestBigBuffersAreForBigAnswers(t *testing.T) {
+	const big = 300_000
+	for range 20 {
+		b := make([]byte, 0, big)
+		putCallBuf(&b)
+	}
+	for _, size := range []int{0, 100, callBufSmall, callBufKeep + 1} {
+		if bp := getCallBuf(size); cap(*bp) != callBufSmall {
+			t.Fatalf("a call for %d bytes got a buffer of %d", size, cap(*bp))
+		}
+	}
+	for _, size := range []int{callBufSmall + 1, big, big + 1, callBufKeep} {
+		bp := getCallBuf(size)
+		if cap(*bp) < size || len(*bp) != 0 {
+			t.Fatalf("a call for %d bytes got a buffer of %d, %d used", size, cap(*bp), len(*bp))
+		}
+		putCallBuf(bp)
+	}
+}
+
 // TestAnswerSizeFollowsTheLastAnswer: a method's buffer is sized from its
 // last answer, and no other method's.
 func TestAnswerSizeFollowsTheLastAnswer(t *testing.T) {

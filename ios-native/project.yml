@@ -138,14 +138,6 @@ targets:
         # buttons, wheel), not as a finger: the Mac screen uses it as the
         # Mac's mouse.
         UIApplicationSupportsIndirectInputEvents: true
-        # Terminal faces (Nerd Font Mono builds, regular + bold).
-        UIAppFonts:
-          - JetBrainsMonoNerdFontMono-Regular.ttf
-          - JetBrainsMonoNerdFontMono-Bold.ttf
-          - HackNerdFontMono-Regular.ttf
-          - HackNerdFontMono-Bold.ttf
-          - CaskaydiaCoveNerdFontMono-Regular.ttf
-          - CaskaydiaCoveNerdFontMono-Bold.ttf
         ITSAppUsesNonExemptEncryption: false
         # herdr's agents on the lock screen and in the Dynamic Island (AlmaWidgets).
         NSSupportsLiveActivities: true

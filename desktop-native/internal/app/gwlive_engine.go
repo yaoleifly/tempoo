@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"embed"
 	"encoding/json"
 	"io"
 	"io/fs"
@@ -26,9 +25,6 @@ import (
 // banks either, so the engine is fully offline.
 //
 // @strudel/web 1.3.0 is AGPL-3.0-or-later, as it is in the Electron build.
-
-//go:embed gwlive_strudel
-var gwlFS embed.FS
 
 var gwlSrv struct {
 	once sync.Once

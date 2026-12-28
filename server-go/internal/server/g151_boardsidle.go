@@ -78,7 +78,7 @@ func (s *Server) idleWorkspaces() []board.Workspace {
 	}
 	var out []board.Workspace
 	for _, w := range herdr.WorkspaceFolders(rt.Hub.CurrentSnapshot()) {
-		out = append(out, board.Workspace{ID: w.ID, Label: w.Label, Folder: w.Folder})
+		out = append(out, board.Workspace{ID: w.ID, Label: w.Label, Folder: w.Folder, Repo: w.Repo})
 	}
 	return out
 }
@@ -124,7 +124,8 @@ func boardViewIdle(b *jsonx.Object, cards []*jsonx.Object, workspaces func() []b
 	}
 	cwd, _ := b.Val("cwd").(string)
 	ws, _ := b.Val("workspace").(string)
-	if r, ok := board.FolderIssueRemote(cwd, ws, workspaces); ok {
+	folder, _ := b.Val("workspaceFolder").(string)
+	if r, ok := board.FolderIssueRemote(cwd, ws, folder, workspaces); ok {
 		v.Set("issueRemote", r)
 	}
 	return v

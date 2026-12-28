@@ -490,9 +490,13 @@ func (a *App) w8AddProjectPath(path string) {
 	}
 	name := w8ProjName(path)
 	go func() {
-		if _, err := c.CreateWorkspace(a.ctx, path, name); err != nil && !strings.Contains(err.Error(), "already exists") {
-			return // the renderer throws it to the console only
+		ws, err := c.CreateWorkspace(a.ctx, path, name)
+		if err != nil {
+			if !strings.Contains(err.Error(), "already exists") {
+				return // the renderer throws it to the console only
+			}
+			ws = nil
 		}
-		a.update(a.sbFetchWorkspaces)
+		a.update(func() { a.sbProjectAdded(path, ws) })
 	}()
 }

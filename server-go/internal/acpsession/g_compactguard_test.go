@@ -57,8 +57,9 @@ func TestCompactGuardReadsWindowAndContext(t *testing.T) {
 
 func TestCompactFirstSendsCompactUnderTheGuard(t *testing.T) {
 	m := NewManager(ManagerDeps{Host: Host{GOOS: runtime.GOOS, Home: t.TempDir(), Getenv: func(string) string { return "" }}, TurnDir: t.TempDir()})
-	s := &Session{Key: "k", Agent: &mgrAgent{}}
+	s := &Session{Key: "k", Agent: &mgrAgent{}, TurnFile: TurnFilePath("k", t.TempDir())}
 	s.Guard = NewTurnGuard(m.hooks(s), -1)
+	m.sessions[s.Key] = s
 	var sent []string
 	send := func(sid, text string) (*jsjson.Object, error) {
 		sent = append(sent, sid+" "+text)

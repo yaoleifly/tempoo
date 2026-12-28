@@ -26,15 +26,18 @@ import (
 
 // CodexProcess is a running Codex inside a herdr pane (codex-session.ts
 // CodexProcess). Daemon is Codex 0.165+'s app-server daemon, which is no
-// pane's Codex: PaneID is the pane its hooks speak for.
+// pane's Codex: PaneID is the pane its hooks speak for. External is a Codex
+// outside herdr (Codex Desktop's app-server) with Rollout open, one of these
+// for each it has open: it has no PaneID.
 type CodexProcess struct {
-	PaneID  string
-	Started float64
-	Resume  string
-	Rollout string
-	Resumed bool
-	Home    string
-	Daemon  bool
+	PaneID   string
+	Started  float64
+	Resume   string
+	Rollout  string
+	Resumed  bool
+	Home     string
+	Daemon   bool
+	External bool
 }
 
 // JSON is the process as Node builds it.
@@ -54,6 +57,9 @@ func (p CodexProcess) json(started bool) *jsonx.Object {
 	}
 	if p.Daemon {
 		o.Set("daemon", true)
+	}
+	if p.External {
+		o.Set("external", true)
 	}
 	if started {
 		o.Set("started", p.Started)
@@ -105,6 +111,8 @@ type CodexThread struct {
 	Updated  float64
 	Archived bool
 	Side     bool
+	// Title is the name Codex shows it under; Node reads none.
+	Title string
 }
 
 // JSON is the thread as Node builds it.
@@ -159,11 +167,12 @@ func NoteCodexHomes(procs []CodexProcess) {
 	}
 }
 
-// SeenCodexHomes is codex-session.ts seenHomes, in the order they were seen.
+// SeenCodexHomes is codex-session.ts seenHomes, in the order they were seen,
+// and the homes of the person's further logins.
 func SeenCodexHomes() []string {
 	seenMu.Lock()
 	defer seenMu.Unlock()
-	return append([]string(nil), seenHomes...)
+	return append(append([]string(nil), seenHomes...), accountCodexHomes()...)
 }
 
 // CodexThreadsIn is codexThreadsIn: the threads of the registry in each
@@ -235,18 +244,22 @@ func registryThreads(dir string) ([]CodexThread, error) {
 		return "NULL"
 	}
 	rows, err := db.Query(`SELECT id, cwd, COALESCE(created_at_ms, created_at * 1000) AS created, COALESCE(updated_at_ms, updated_at * 1000) AS updated, archived, ` +
-		col("source") + ` AS source, ` + col("thread_source") + ` AS thread_source FROM threads`)
+		col("source") + ` AS source, ` + col("thread_source") + ` AS thread_source, ` + col("name") + ` AS name, ` + col("title") + ` AS title FROM threads`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []CodexThread
 	for rows.Next() {
-		var id, cwd, created, updated, archived, source, threadSource any
-		if err := rows.Scan(&id, &cwd, &created, &updated, &archived, &source, &threadSource); err != nil {
+		var id, cwd, created, updated, archived, source, threadSource, name, title any
+		if err := rows.Scan(&id, &cwd, &created, &updated, &archived, &source, &threadSource, &name, &title); err != nil {
 			return nil, err
 		}
-		out = append(out, RegistryThread(sqlText(id), sqlText(cwd), sqlNum(created), sqlNum(updated), sqlTruthy(archived), source, threadSource))
+		th := RegistryThread(sqlText(id), sqlText(cwd), sqlNum(created), sqlNum(updated), sqlTruthy(archived), source, threadSource)
+		if th.Title = threadTitle(name); th.Title == "" {
+			th.Title = threadTitle(title)
+		}
+		out = append(out, th)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -289,6 +302,16 @@ func sqlTruthy(v any) bool {
 		return true
 	}
 	return false
+}
+
+// threadTitle is as much of a thread's name as a terminal's title can show:
+// an unnamed one is its first message, which may be pages long.
+func threadTitle(v any) string {
+	s := sqlText(v)
+	if len(s) > 400 {
+		s = s[:400]
+	}
+	return strings.Clone(oneLine(strings.ToValidUTF8(s, "")))
 }
 
 // RegistryThread is registryThread: a row of Codex's threads table. The
@@ -525,6 +548,51 @@ func ParseCodexPs(text string, rollouts map[string]string, zone *time.Location) 
 		p.Started = started
 		p.Rollout = rollouts[m[1]]
 		out = append(out, p)
+	}
+	return out
+}
+
+// ParseExternalCodexPs is parseExternalCodexPs: the same `ps` lines as the
+// Codexes outside herdr, by every rollout each has open (by PID).
+func ParseExternalCodexPs(text string, open map[string][]string, zone *time.Location) []CodexProcess {
+	var out []CodexProcess
+	for _, line := range strings.Split(text, "\n") {
+		m := rePsLine.FindStringSubmatch(line)
+		if m == nil || len(open[m[1]]) == 0 {
+			continue
+		}
+		if started, ok := parseLstart(m[2], zone); ok {
+			out = append(out, externalCodex(m[3], started, open[m[1]])...)
+		}
+	}
+	return out
+}
+
+// externalCodex is externalCodex: a Codex outside herdr, once for each
+// rollout it has open; none for a pane's Codex. Nor for a managed daemon,
+// whatever its environment: it runs the threads of panes' TUIs too.
+func externalCodex(command string, started float64, open []string) []CodexProcess {
+	if _, ok := ParseCodexCommand(command); ok || reDaemon.MatchString(command) {
+		return nil
+	}
+	var out []CodexProcess
+	for _, file := range open {
+		out = append(out, CodexProcess{Started: started, Rollout: file, External: true})
+	}
+	return out
+}
+
+// ParseLsofOpenRollouts is parseLsofOpenRollouts: `lsof -Fpn` as PID → every
+// rollout it has open.
+func ParseLsofOpenRollouts(text string) map[string][]string {
+	out := map[string][]string{}
+	pid := ""
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(line, "p") {
+			pid = line[1:]
+		} else if strings.HasPrefix(line, "n") && pid != "" && isRollout(line[1:]) {
+			out[pid] = append(out[pid], line[1:])
+		}
 	}
 	return out
 }

@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -263,6 +264,43 @@ func mapKey(v any) string {
 	return "o" + jsonx.MarshalString(v)
 }
 
+// keptError is a run's error as it is kept: one longer than maxResultLength
+// by its beginning and its end. A model's error can quote the whole request,
+// and a run history keeps a hundred of them a job: routines that kept
+// failing had made it 16 MB, held in memory and written out again at
+// every step of every run (postmortem/546).
+func keptError(e string) string {
+	const most = maxResultLength + 64 // one shortened already, its note included
+	if len(e) <= most {               // no more UTF-16 units than bytes
+		return e
+	}
+	u := utf16Units(e)
+	if len(u) <= most {
+		return e
+	}
+	const tail = maxResultLength / 4
+	const head = maxResultLength - tail
+	return fromUnits(u[:head]) + "\n… (" + strconv.Itoa(len(u)-head-tail) + " characters left out) …\n" + fromUnits(u[len(u)-tail:])
+}
+
+// shortenErrors brings the errors of an older history down to keptError's,
+// and says whether there were any.
+func (s *Service) shortenErrors() bool {
+	changed := false
+	for _, r := range s.runs {
+		o, ok := jsonx.AsObject(r)
+		if !ok {
+			continue
+		}
+		e, _ := o.Val("error").(string)
+		if short := keptError(e); short != e {
+			o.Set("error", short)
+			changed = true
+		}
+	}
+	return changed
+}
+
 // loadFromFile reads both files, migrating from SQLite when a file is
 // missing, and closes runs a previous backend left open.
 func (s *Service) loadFromFile() {
@@ -280,6 +318,7 @@ func (s *Service) loadFromFile() {
 			log.Printf("[CronService] save jobs: %v", err)
 		}
 	}
+	shortened := false
 	if exists(s.runsFile()) {
 		a, _, err := readArray(s.runsFile())
 		if err != nil {
@@ -287,13 +326,14 @@ func (s *Service) loadFromFile() {
 			a = []any{}
 		}
 		s.runs = a
+		shortened = s.shortenErrors()
 	} else {
 		s.runs = s.migrateRuns()
 		if err := s.saveRuns(); err != nil {
 			log.Printf("[CronService] save runs: %v", err)
 		}
 	}
-	if s.adoptRestartedRuns() {
+	if s.adoptRestartedRuns() || shortened {
 		if err := s.saveRuns(); err != nil {
 			log.Printf("[CronService] save runs: %v", err)
 		}

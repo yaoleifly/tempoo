@@ -132,6 +132,9 @@ func (a *textInputAdapter) ReplaceText(r *platform.TextRange, s string) {
 }
 func (a *textInputAdapter) SetMarkedText(r *platform.TextRange, s string, selected platform.TextRange) {
 	if c, _ := a.client(); c != nil {
+		if _, marked := c.MarkedRange(); s == "" && r == nil && !marked {
+			return // nothing to take back: the client would delete its selection
+		}
 		c.SetMarkedText(r, s, selected)
 		a.changed()
 	}

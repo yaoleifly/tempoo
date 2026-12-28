@@ -28,10 +28,10 @@ class HerdrRecapTest {
     @Test fun parsesTheAnswer() {
         val got = HerdrRecaps.from(JsonValue.parse("""
             {"session_id": "s1", "made": true, "recaps": [
-              {"id": "r1", "text": "  Where it stands.\n", "time": "2026-12-09T10:00:00Z", "after": "a1"},
+              {"id": "r1", "text": "  Where it stands.\n", "ask": " Fix the flicker ", "time": "2026-12-09T10:00:00Z", "after": "a1"},
               {"id": "r2", "text": "", "time": "2026-12-09T10:05:00Z", "after": "a2"},
               {"id": "r3", "text": "No anchor", "time": "2026-12-09T10:06:00Z"},
-              {"id": "r4", "text": "No time", "after": "a2"}
+              {"id": "r4", "text": "No time", "ask": "", "after": "a2"}
             ]}
         """.trimIndent()))!!
         assertEquals("s1", got.session)
@@ -41,6 +41,9 @@ class HerdrRecapTest {
         assertNull(got.recaps[1].time)
         assertEquals(HerdrChatItem.Kind.Recap, got.recaps[0].asItem().kind)
         assertEquals("recap:r1", got.recaps[0].asItem().id)
+        // What the user first asked; none found reads as an older computer's recap.
+        assertEquals("Fix the flicker", got.recaps[0].asItem().ask)
+        assertNull(got.recaps[1].ask)
     }
 
     @Test fun aReasonWithNoneIsAnEmptyList() {

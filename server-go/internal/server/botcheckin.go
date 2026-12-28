@@ -85,5 +85,5 @@ func (s *Server) wireBotCheckIns() {
 	}
 	s.Cron.OnStarted = sync
 	s.Cron.BotCheckInRemoved = s.botCheckInRemoved
-	s.Bots.Registry.SetOnChange(func() { go sync() })
+	s.Bots.Registry.AddOnChange(func() { go sync() })
 }

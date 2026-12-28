@@ -185,13 +185,19 @@ func dropEventsWatch() {
 		cbDropEvents = purego.NewCallback(func(event, data ptr) {
 			// GdkEventDND: type, window, send_event, context.
 			ev := *(*unsafe.Pointer)(unsafe.Pointer(&event))
-			switch *(*int32)(ev) {
+			kind := *(*int32)(ev)
+			switch kind {
 			case gdkDragEnter:
 				probesRelease(*(*ptr)(unsafe.Add(ev, 24)))
 			case gdkDragLeave, gdkDropStart:
 				gIdleAddFull(0, cbProbesRelease, *(*ptr)(unsafe.Add(ev, 24)), 0)
 			}
 			gtkMainDoEvent(event)
+			// Over a part that takes nothing GTK signals no drag-leave, and
+			// the surface would think it dragged over for good (alma patch).
+			if s := gtkDragOver; s != nil && (kind == gdkDragLeave || kind == gdkDropStart) {
+				s.dataDragLeft()
+			}
 		})
 		gdkEventHandlerSet(cbDropEvents, 0, 0)
 	})
@@ -252,7 +258,7 @@ func probeData(widget, context, sel ptr) *gtkDropProbe {
 func (s *surface) probedMotion(p *gtkDropProbe) {
 	d, targets := gtkOffer(p.context)
 	applyProbe(p, d, targets)
-	s.send(platform.SurfaceEvent{Kind: platform.DataDragOver, X: float64(p.x), Y: float64(p.y), Drag: d})
+	s.dataDragOver(float64(p.x), float64(p.y), d)
 	gdkDragStatus(p.context, gtkOperations(d.Operation), p.time)
 }
 

@@ -44,8 +44,9 @@ export interface TurnSkills {
     /**
      * Auto mode: the picks' <available_skills>, for the turn's context
      * (turnContext.ts). A thread's picks grow, and in the system prompt each
-     * new one had the whole history billed again (Discord: xinmm). '' for none,
-     * and for an ACP agent, whose prompt lists them.
+     * new one had the whole history billed again (Discord: xinmm). An
+     * ACP agent's come here too, each with its path (postmortem 727). '' for
+     * none.
      */
     picked: string;
     names: string[];
@@ -144,7 +145,7 @@ const ACP_SKILLS_TEXT = `\n\nThere is no Skill tool here. To use a skill from <a
 export const OTHER_SKILLS_INTRO =
     'Also installed and enabled: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), load it with the Skill tool by name.';
 export const OTHER_SKILLS_INTRO_ACP =
-    'Also installed and enabled, not picked for this message: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), read the SKILL.md at the path listed for it.';
+    'Also installed and enabled: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), read the SKILL.md at the path listed for it.';
 
 function otherSkillsText(req: TurnSkillsRequest, ids: readonly string[]): string {
     if (!req.auto || req.forceNoTools || req.hideOtherSkills) return '';
@@ -221,7 +222,7 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
         return text ? `<available_skills>\n${text}\n</available_skills>` : '';
     };
     const always = new Set(alwaysInjectSkills.map(s => s.id));
-    const inPrompt = req.auto && !req.acp ? [...always] : ids;
+    const inPrompt = req.auto ? [...always] : ids;
     if (inPrompt !== ids) out.picked = listed(ids.filter(id => !always.has(id)));
     const head = listed(inPrompt);
     if (head || out.picked) {

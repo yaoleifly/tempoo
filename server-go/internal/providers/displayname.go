@@ -30,6 +30,9 @@ func modelDisplayName(name any, id string) string {
 	return base + " · " + source
 }
 
+// ModelDisplayName is modelDisplayName for the other packages.
+func ModelDisplayName(name any, id string) string { return modelDisplayName(name, id) }
+
 // shortModelName takes the resource path off a name: Fireworks lists its models
 // as "accounts/fireworks/models/<name>" and its routers as
 // "accounts/fireworks/routers/<name>", thirty characters that say nothing,

@@ -50,6 +50,7 @@ type ScreenFeed struct {
 	cancel context.CancelFunc
 	wake   chan struct{} // n3b: Wake
 	size   screenSize    // the view's grid, for the host (screen_size.go)
+	lines  AnsiScreen    // measures the widest line; under mu
 }
 
 // Timing knobs; tests shorten them.
@@ -116,8 +117,15 @@ func (f *ScreenFeed) apply(raw *string, cols, rows int, cursor ...any) {
 		text := TrimTrailingBlankLines(*raw)
 		if text != f.st.Text {
 			w := f.st.Widest // n3b: the widest seen since the pane opened
-			for _, l := range strings.Split(StripAnsi(text), "\n") {
-				w = max(w, TextWidth(l))
+			lines := strings.Split(text, "\n")
+			if rows, ok := f.lines.Rows(lines); ok {
+				for _, r := range rows {
+					w = max(w, r.Width)
+				}
+			} else {
+				for _, l := range strings.Split(StripAnsi(text), "\n") {
+					w = max(w, TextWidth(l))
+				}
 			}
 			f.st.Text, f.st.Widest, changed = text, w, true
 		}
@@ -186,7 +194,7 @@ const (
 )
 
 func (f *ScreenFeed) follow(ctx context.Context) followEnd {
-	ws, err := f.b.Dial(ctx, "/ws/herdr/screen?pane="+Escape(f.paneID))
+	ws, err := f.b.Dial(ctx, "/ws/herdr/screen?patch=1&pane="+Escape(f.paneID))
 	if err != nil {
 		if ctx.Err() != nil {
 			return followGone
@@ -209,6 +217,7 @@ func (f *ScreenFeed) follow(ctx context.Context) followEnd {
 	})
 	defer wd.Stop()
 	seq := 0.0
+	screen := "" // as it came last, which a patch changes
 	for {
 		typ, data, err := ws.Read(ctx)
 		if err != nil {
@@ -242,11 +251,18 @@ func (f *ScreenFeed) follow(ctx context.Context) followEnd {
 			if n <= seq {
 				continue
 			}
-			seq = n
 			text := ""
-			if rd, ok := j["read"].(map[string]any); ok {
+			if patch, ok := j["patch"].([]any); ok {
+				// Only the rows that changed. One that doesn't follow on
+				// what is here means asking for the whole screen again.
+				base, _ := j["base"].(float64)
+				if text, ok = ScreenPatched(screen, patch); !ok || base != seq {
+					return followDropped
+				}
+			} else if rd, ok := j["read"].(map[string]any); ok {
 				text, _ = rd["text"].(string)
 			}
+			seq, screen = n, text
 			cols, rows := -1, -1
 			if v, ok := j["cols"].(float64); ok {
 				cols = int(v)

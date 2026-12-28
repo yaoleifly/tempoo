@@ -213,6 +213,7 @@ func TestSettingsBotsI18nAllLocalesAndRender(t *testing.T) {
 		"settings.bots.platform.weixin":   true,
 		"settings.bots.dm":                true,
 	}
+	koreanKeepsEnglish := map[string]bool{"bots.room.roleLead": true, "bots.goal.title": true}
 
 	enVals := map[string]string{}
 	i18n.SetLanguage("en")
@@ -226,14 +227,14 @@ func TestSettingsBotsI18nAllLocalesAndRender(t *testing.T) {
 		}
 	}
 
-	for _, lang := range []string{"zh-CN", "ja", "ru-RU"} {
+	for _, lang := range []string{"zh-CN", "ja", "ru-RU", "ko-KR"} {
 		i18n.SetLanguage(lang)
 		for _, k := range keys {
 			got := i18n.T(k, "__MISSING__")
 			if got == "__MISSING__" || got == "" {
 				t.Errorf("%s: missing key %q", lang, k)
 			}
-			if !sameOK[k] && got == enVals[k] {
+			if !sameOK[k] && !(lang == "ko-KR" && koreanKeepsEnglish[k]) && got == enVals[k] {
 				t.Errorf("%s: key %q was not translated (still %q)", lang, k, got)
 			}
 		}

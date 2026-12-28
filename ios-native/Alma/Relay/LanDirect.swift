@@ -26,9 +26,24 @@ enum DirectRoad: String, Sendable {
     case lan
     /// The Mac's Tailscale address.
     case tailscale
+    /// Its address on another virtual network the phone is on through its
+    /// VPN: EasyTier, ZeroTier, WireGuard (X: databottle).
+    case vpn
     /// Across the open internet: the Mac's public address, or a WebRTC
     /// hole punched through both NATs.
     case internet
+}
+
+extension DirectRoad {
+    /// The road to one of the candidates' `tailnet` addresses: Tailscale's
+    /// own are 100.64.0.0/10 and *.ts.net names.
+    static func ofTailnet(host: String?) -> DirectRoad {
+        guard let host = host?.lowercased() else { return .tailscale }
+        if host.hasSuffix(".ts.net") || host.hasSuffix(".ts.net.") { return .tailscale }
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
+        guard parts.count == 4, parts[0] == 100, let b = parts[1], (64...127).contains(b), parts[2] != nil, parts[3] != nil else { return .vpn }
+        return .tailscale
+    }
 }
 
 /// Which roads the user lets the tunnel take (Settings → Advanced →
@@ -608,7 +623,10 @@ enum LanProbe {
     /// The tailnet is probed beside the LAN hosts, not after them, so a
     /// phone away from home doesn't wait out the LAN timeout first; a LAN
     /// host that answers within its timeout still wins.
-    static func reach(_ c: LanCandidates, timeout: Duration, overCellular: Bool = false, lanOnly: Bool = false) async -> LanReach? {
+    /// `misses` takes why each address that didn't answer didn't.
+    static func reach(
+        _ c: LanCandidates, timeout: Duration, overCellular: Bool = false, lanOnly: Bool = false, misses: Misses? = nil
+    ) async -> LanReach? {
         let tailnet = lanOnly ? [] : c.remote
         let tailnetWait = tailnetTimeout(lan: timeout)
         return await withTaskGroup(of: LanReach.self) { group in
@@ -616,13 +634,13 @@ enum LanProbe {
             if lanPending {
                 group.addTask {
                     // A miss is reported too (an empty host), so the wait on the tailnet can end.
-                    await firstReachable(c.hosts, port: c.port, timeout: timeout, overCellular: overCellular)
+                    await firstReachable(c.hosts, port: c.port, timeout: timeout, overCellular: overCellular, misses: misses)
                         .map { LanReach(host: $0, tailnet: false) } ?? LanReach(host: "", tailnet: false)
                 }
             }
             if !tailnet.isEmpty {
                 group.addTask {
-                    await firstReachable(tailnet, port: c.port, timeout: tailnetWait, overCellular: overCellular)
+                    await firstReachable(tailnet, port: c.port, timeout: tailnetWait, overCellular: overCellular, misses: misses)
                         .map { LanReach(host: $0, tailnet: true) } ?? LanReach(host: "", tailnet: true)
                 }
             }
@@ -641,10 +659,30 @@ enum LanProbe {
         }
     }
 
-    private static func firstReachable(_ hosts: [String], port: Int, timeout: Duration, overCellular: Bool) async -> String? {
+    /// Why addresses didn't answer, for the connection log.
+    final class Misses: @unchecked Sendable {
+        private let lock = NSLock()
+        private var whys: [String: String] = [:]
+
+        func add(_ host: String, _ why: String) {
+            lock.lock(); defer { lock.unlock() }
+            whys[host] = why
+        }
+
+        /// In the order of `hosts`: the answers come in any order, and the
+        /// same ones must read the same.
+        func text(_ hosts: [String]) -> String {
+            lock.lock(); defer { lock.unlock() }
+            return hosts.compactMap { h in whys[h].map { "\(h) \($0)" } }.joined(separator: "; ")
+        }
+    }
+
+    private static func firstReachable(
+        _ hosts: [String], port: Int, timeout: Duration, overCellular: Bool, misses: Misses?
+    ) async -> String? {
         await withTaskGroup(of: String?.self) { group in
             for host in hosts {
-                group.addTask { await reachable(host: host, port: port, timeout: timeout, overCellular: overCellular) ? host : nil }
+                group.addTask { await reachable(host: host, port: port, timeout: timeout, overCellular: overCellular, misses: misses) ? host : nil }
             }
             for await result in group {
                 if let result {
@@ -656,7 +694,7 @@ enum LanProbe {
         }
     }
 
-    private static func reachable(host: String, port: Int, timeout: Duration, overCellular: Bool) async -> Bool {
+    private static func reachable(host: String, port: Int, timeout: Duration, overCellular: Bool, misses: Misses?) async -> Bool {
         guard let nwPort = NWEndpoint.Port(rawValue: UInt16(port)) else { return false }
         let params = NWParameters.tcp
         // A private address must never wander out over bare cellular; under
@@ -667,22 +705,26 @@ enum LanProbe {
         let queue = DispatchQueue(label: "alma.lan-probe", qos: .userInitiated)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
-                let finish: @Sendable (Bool) -> Void = { ok in
+                let finish: @Sendable (Bool, String) -> Void = { ok, why in
                     guard once.claim() else { return }
+                    if !ok { misses?.add(host, why) }
                     connection.cancel()
                     c.resume(returning: ok)
                 }
                 connection.stateUpdateHandler = { state in
                     switch state {
-                    case .ready: finish(true)
+                    case .ready: finish(true, "")
                     // `.waiting` is the stack retrying something already
                     // refused (no route, denied permission): not reachable now.
-                    case .waiting, .failed, .cancelled: finish(false)
+                    case .waiting(let error), .failed(let error): finish(false, "\(error)")
+                    case .cancelled: finish(false, "cancelled")
                     default: break
                     }
                 }
                 connection.start(queue: queue)
-                queue.asyncAfter(deadline: .now() + .milliseconds(Int(timeout / .milliseconds(1)))) { finish(false) }
+                queue.asyncAfter(deadline: .now() + .milliseconds(Int(timeout / .milliseconds(1)))) {
+                    finish(false, "no answer in \(timeout.ms)")
+                }
             }
         } onCancel: {
             connection.cancel()

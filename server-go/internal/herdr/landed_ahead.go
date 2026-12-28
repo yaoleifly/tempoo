@@ -268,8 +268,8 @@ func landedAhead(ctx context.Context, run gitRun, cwd, base, head string, was *l
 	k.From = from[0]
 	var ours map[string]rawChange
 	if len(from) == 1 {
-		if ours = rawChanges(ctx, run, cwd, k.From, head); len(ours) > 0 {
-			k.Conflicts = conflictsBetween(ctx, run, cwd, rawChanges(ctx, run, cwd, k.From, base), ours)
+		if ours = rawChanges(ctx, run, cwd, k.From, head, nil); len(ours) > 0 {
+			k.Conflicts = conflictsBetween(ctx, run, cwd, rawChanges(ctx, run, cwd, k.From, base, ours), ours)
 		}
 	}
 	if len(k.Conflicts) == 0 && mergesToNothing(ctx, run, cwd, base, head) {
@@ -283,14 +283,26 @@ func landedAhead(ctx context.Context, run gitRun, cwd, base, head string, was *l
 		k.Big = shortstatLines(stat) > landedContentMax
 	}
 	if !k.Big {
-		if landsByContent(ctx, run, cwd, base, head, k.From) {
+		if landsByContent(ctx, landedGitLines, cwd, base, head, k.From) {
 			return 0, &landedKept{}
 		}
 		if len(k.Conflicts) > 0 && len(ours) <= landedPathsMax {
 			k.Paths = slices.Sorted(maps.Keys(ours))
 		}
 	}
+	k.own()
 	return ahead, k
+}
+
+// own gives k names of its own. Those from rawChanges are cut from git's whole
+// answer, megabytes when the branch left the base long ago, and one of them
+// keeps all of it for as long as k is kept (postmortem 680).
+func (k *landedKept) own() {
+	for _, names := range [][]string{k.Conflicts, k.Paths} {
+		for i, p := range names {
+			names[i] = strings.Clone(p)
+		}
+	}
 }
 
 // rawChange is a file that differs between two commits.
@@ -300,8 +312,9 @@ type rawChange struct {
 }
 
 // rawChanges are the files that differ between two commits, nil when git
-// didn't say.
-func rawChanges(ctx context.Context, run gitRun, cwd, from, to string) map[string]rawChange {
+// didn't say; with only, those of them it has. Every string in it is a piece
+// of git's answer: clone what is to be kept.
+func rawChanges(ctx context.Context, run gitRun, cwd, from, to string, only map[string]rawChange) map[string]rawChange {
 	out, err := run(ctx, []string{"diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-renames", from, to}, cwd)
 	if err != nil {
 		return nil
@@ -314,6 +327,11 @@ func rawChanges(ctx context.Context, run gitRun, cwd, from, to string) map[strin
 		}
 		var path string
 		path, out, _ = strings.Cut(rest, "\x00")
+		if only != nil {
+			if _, ok := only[path]; !ok {
+				continue
+			}
+		}
 		f := strings.Fields(info) // :100644 100644 <was> <now> M
 		if len(f) != 5 {
 			return nil

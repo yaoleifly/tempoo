@@ -214,6 +214,19 @@ final class LeadTests: XCTestCase {
         XCTAssertEqual(LeadAskDraft(a).answers(a), [LeadAskAnswer()], "none ticked is an answer on a screen")
     }
 
+    /// The chats a lead has put away come beside the leads (Discord: jym).
+    func testAllNamesTheChatsPutAway() async throws {
+        let backend = StubLeadBackend()
+        backend.answer = (200, try XCTUnwrap(JSONValue.parse(Data(#"{"leads":[{"ref":"alma:c1","children":["alma:k1"]}],"childThreads":["k1","old",3]}"#.utf8))))
+        let api = LeadAPI(backend: backend)
+        let all = try await api.all()
+        XCTAssertEqual(all.leads.map(\.ref), ["alma:c1"])
+        XCTAssertEqual(all.childThreads, ["k1", "old"])
+        backend.answer = (200, ["leads": []])
+        let older = try await api.all()
+        XCTAssertTrue(older.childThreads.isEmpty)
+    }
+
     func testDetailAndAnswerRequests() async throws {
         let backend = StubLeadBackend()
         backend.answer = (200, try XCTUnwrap(JSONValue.parse(Data("""

@@ -63,13 +63,30 @@ var linear = func() (t [256]float32) {
 	return t
 }()
 
-type glyphKey struct {
+// strikeKey is what the glyphs of a strike share. alma patch
+type strikeKey struct {
 	font     *Font
-	id       uint32
 	scale    uint32 // pixels per DIP, in 1/256
-	subX     uint8  // the position within a pixel, of placement.n
 	shade    Shade
 	subpixel bool
+}
+
+// strike is a font at a scale and shade: where its glyphs are placed, and
+// the ones drawn. Text is mostly runs of one strike, so a glyph is found
+// by its number in it rather than by all that tells it from every other.
+// alma patch
+type strike struct {
+	placement
+	glyphs map[uint64]*atlasEntry // by id<<8 | the position within a pixel
+	salt   uint32                 // where System.near keeps them
+}
+
+// nearGlyph is a glyph looked up lately, by its strike and its key there.
+// alma patch
+type nearGlyph struct {
+	strike *strike
+	key    uint64
+	e      *atlasEntry
 }
 
 // placement is how the system's text stack places glyphs of a font at a
@@ -182,16 +199,16 @@ func (s *System) makeRoom(color bool, want int, size image.Point, grow bool) {
 			keep = append(keep, e)
 		}
 	}
-	for k, e := range s.glyphs {
+	s.forgetGlyphs(func(e *atlasEntry) bool {
 		if !e.OK || e.inColor() != color {
-			continue // blank glyphs take no room
+			return false // blank glyphs take no room
 		}
 		if e.used != s.frame {
-			delete(s.glyphs, k)
-			continue
+			return true
 		}
 		keep = append(keep, e)
-	}
+		return false
+	})
 	for k, e := range s.runs {
 		if e.inColor() != color {
 			continue
@@ -241,11 +258,7 @@ func (s *System) makeRoom(color bool, want int, size image.Point, grow bool) {
 	}
 	if !ok {
 		a.Reset()
-		for k, e := range s.glyphs {
-			if e.OK && e.inColor() == color {
-				delete(s.glyphs, k)
-			}
-		}
+		s.forgetGlyphs(func(e *atlasEntry) bool { return e.OK && e.inColor() == color })
 		for k, e := range s.runs {
 			if e.inColor() == color {
 				delete(s.runs, k)
@@ -268,23 +281,63 @@ func (s *System) makeRoom(color bool, want int, size image.Point, grow bool) {
 // opaque backgrounds may be subpixel ones, when the system's settings
 // (TextParams) ask for subpixel antialiasing.
 func (s *System) Glyph(f *Font, id uint32, scale, x float32, shade Shade, opaque bool) GlyphImage {
+	r := s.ReadGlyphs(scale, opaque)
+	g := r.Glyph(f, id, x, shade)
+	r.Close()
+	return g
+}
+
+// GlyphReader returns the glyphs of a line of text one after another, each
+// as Glyph does. It keeps the system locked until closed: nothing else of
+// the system can be called meanwhile, and Close must be.
+// alma patch
+type GlyphReader struct {
+	s      *System
+	scale  float32
+	opaque bool
+	font   *Font
+	shade  Shade
+	st     *strike // font's in shade, while it is still the last used
+}
+
+// ReadGlyphs starts reading glyphs at a scale, for text on an opaque
+// background or not. alma patch
+func (s *System) ReadGlyphs(scale float32, opaque bool) GlyphReader {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	return GlyphReader{s: s, scale: scale, opaque: opaque && s.subpixel}
+}
+
+// Generation is System.Generation. alma patch
+func (r *GlyphReader) Generation() uint64 { return r.s.gen }
+
+// Close lets others use the system. alma patch
+func (r *GlyphReader) Close() { r.s.mu.Unlock() }
+
+// Glyph is System.Glyph. alma patch
+func (r *GlyphReader) Glyph(f *Font, id uint32, x float32, shade Shade) GlyphImage {
 	if f == nil {
 		return GlyphImage{}
 	}
-	shade = f.shadeFor(shade)
-	subpixel := opaque && s.subpixel
-	q, n, carry := s.place(f, scale, subpixel, x)
-	key := glyphKey{font: f, id: id, scale: uint32(scale*256 + 0.5), subX: uint8(q), shade: shade, subpixel: subpixel}
-	e, ok := s.glyphs[key]
-	if !ok {
-		failed := s.failed
-		g := s.rasterize(f, id, scale, float32(q)/float32(n), key.shade, key.subpixel)
-		e = &atlasEntry{g, s.frame}
-		if s.failed == failed { // not left out of a full atlas
-			s.glyphs[key] = e
+	s, st := r.s, r.st
+	// The strike of the glyph before, mostly.
+	if st == nil || st != s.strike || f != r.font || shade != r.shade {
+		at := strikeKey{f, uint32(r.scale*256 + 0.5), f.shadeFor(shade), r.opaque}
+		if st = s.strike; st == nil || at != s.strikeAt {
+			st = s.strikeOf(at, r.scale)
 		}
+		r.font, r.shade, r.st = f, shade, st
+	}
+	q, carry := st.position(x)
+	key := uint64(id)<<8 | uint64(q)
+	near := &s.near[(id*5+uint32(q)+st.salt)%uint32(len(s.near))]
+	e := near.e
+	if near.key != key || near.strike != st {
+		if e = st.glyphs[key]; e == nil {
+			g := s.drawGlyph(st, s.strikeAt, id, r.scale, q)
+			g.Left += carry
+			return g
+		}
+		*near = nearGlyph{st, key, e}
 	}
 	e.used = s.frame
 	g := e.GlyphImage
@@ -292,10 +345,75 @@ func (s *System) Glyph(f *Font, id uint32, scale, x float32, shade Shade, opaque
 	return g
 }
 
+// strikeOf finds the strike at, whose scale is scale, or makes it.
+// alma patch
+func (s *System) strikeOf(at strikeKey, scale float32) *strike {
+	st := s.strikes[at]
+	if st == nil {
+		st = &strike{placement: s.placement(at.font, scale, at.subpixel), glyphs: map[uint64]*atlasEntry{}, salt: s.salt}
+		s.salt += 61
+		if s.strikes == nil {
+			s.strikes = map[strikeKey]*strike{}
+		}
+		s.strikes[at] = st
+	}
+	s.strike, s.strikeAt = st, at
+	return st
+}
+
+// drawGlyph rasterizes a glyph the strike has not. It unlocks s only if
+// that panics. alma patch
+func (s *System) drawGlyph(st *strike, at strikeKey, id uint32, scale float32, q int) GlyphImage {
+	drawn := false
+	defer func() {
+		if !drawn {
+			s.mu.Unlock()
+		}
+	}()
+	failed := s.failed
+	g := s.rasterize(at.font, id, scale, float32(q)/float32(st.n), at.shade, at.subpixel)
+	if s.failed == failed { // not left out of a full atlas
+		st.glyphs[uint64(id)<<8|uint64(q)] = &atlasEntry{g, s.frame}
+	}
+	drawn = true
+	return g
+}
+
+// forgetGlyphs forgets the glyphs drawn that drop reports, and the strikes
+// left without any. alma patch
+func (s *System) forgetGlyphs(drop func(*atlasEntry) bool) {
+	for at, st := range s.strikes {
+		for k, e := range st.glyphs {
+			if drop(e) {
+				delete(st.glyphs, k)
+			}
+		}
+		if len(st.glyphs) == 0 {
+			delete(s.strikes, at)
+		}
+	}
+	s.strike = nil
+	clear(s.near[:])
+}
+
+// clearGlyphs forgets every glyph, and where fonts place them. alma patch
+func (s *System) clearGlyphs() {
+	clear(s.strikes)
+	clear(s.places)
+	s.strike = nil
+	clear(s.near[:])
+}
+
 // place returns where the system's text stack draws a glyph of f whose pen
 // is at x: at position q of the n within a pixel, carry pixels right of
 // the pixel x is in.
 func (s *System) place(f *Font, scale float32, subpixel bool, x float32) (q, n int, carry float32) {
+	pl := s.placement(f, scale, subpixel)
+	q, carry = pl.position(x)
+	return q, pl.n, carry
+}
+
+func (s *System) placement(f *Font, scale float32, subpixel bool) placement {
 	pk := placeKey{f, uint32(scale*256 + 0.5), subpixel}
 	pl, ok := s.places[pk]
 	if !ok {
@@ -303,14 +421,18 @@ func (s *System) place(f *Font, scale float32, subpixel bool, x float32) (q, n i
 		pl.n = max(pl.n, 1)
 		s.places[pk] = pl
 	}
+	return pl
+}
+
+func (pl placement) position(x float32) (q int, carry float32) {
 	frac := float64(x) - math.Floor(float64(x))
 	if pl.round {
 		if q = int(math.Floor(frac*float64(pl.n) + 0.5)); q == pl.n {
-			return 0, pl.n, 1
+			return 0, 1
 		}
-		return q, pl.n, 0
+		return q, 0
 	}
-	return min(int(frac*float64(pl.n)), pl.n-1), pl.n, 0
+	return min(int(frac*float64(pl.n)), pl.n-1), 0
 }
 
 // Baseline returns where the system's text stack draws a baseline that is

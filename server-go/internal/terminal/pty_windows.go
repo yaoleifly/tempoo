@@ -12,8 +12,14 @@ import (
 	"sync"
 	"unsafe"
 
+	"github.com/yetone/alma/server-go/internal/winpath"
 	"golang.org/x/sys/windows"
 )
+
+// ptyKind names the pseudoterminal to clients: ConPTY draws a screen of its
+// own and addresses its rows by number, so a client must keep its rows in
+// step with that screen when the size changes.
+const ptyKind = "conpty"
 
 // ConPTY reports the exit once output has been quiet for a second
 // (node-pty's conpty agent flushes the same way).
@@ -105,7 +111,7 @@ func startProc(spec Spec, cols, rows int32) (proc, error) {
 			return fail(err)
 		}
 	}
-	env := envBlock(spec.Env)
+	env := envBlock(winpath.WidenEnv(spec.Env, winpath.Now()))
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return fail(err)

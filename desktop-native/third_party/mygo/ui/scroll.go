@@ -20,7 +20,75 @@ type ScrollState struct {
 	// out: Y is MaxY at the end. The container sets them.
 	MaxX, MaxY float32
 
-	glide *scrollGlide
+	// FollowAnimation, when set, moves the rows of a container kept at
+	// its end to their new place as it says, rather than at once, when
+	// what is below them changed (alma patch), as a ListState's does: a
+	// chat's messages make room for the next one. The rows are the
+	// children of the container's content. The offset is at the end all the
+	// while; only what shows is behind it (Lag).
+	FollowAnimation *Animation
+	// FollowFrameRate is the most frames a second that move asks for; 0,
+	// the display's.
+	FollowFrameRate float32
+	// FollowTail tells that the last row stands on its lower edge: what
+	// changes in it changes over that, and it moves by itself, as a stack
+	// of what waits under a chat's messages. The others go by the last of
+	// them that stays.
+	FollowTail bool
+
+	glide  *scrollGlide
+	glided uint64 // the last frame a ScrollTo moved
+	follow *scrollFollow
+}
+
+// scrollFollow is a container moving its rows to their new place, as
+// FollowAnimation says (alma patch).
+type scrollFollow struct {
+	// lag is how far below their place the rows show; base, how the frame
+	// found it: each layout of a frame starts from there.
+	lag, base channel
+	// tail is the same of the last row, with FollowTail.
+	tail, tailBase channel
+	frame          uint64
+	// now is what the last layout placed, was what the last frame showed.
+	now, was followedRows
+}
+
+// followedRows is a container as placed: its offset, content and height,
+// and the last rows, the last first.
+type followedRows struct {
+	seen          bool
+	y, content, h float64
+	rows          []followedRow
+	// tail is the last row with FollowTail, its lower edge as top; it is
+	// not one of rows then.
+	tail followedRow
+}
+
+type followedRow struct {
+	id  uint64
+	top float64
+}
+
+// followedRowsKept is how many of the last rows a frame remembers: one of
+// them is still there when those after it go.
+const followedRowsKept = 8
+
+// Lag returns how far below their place the rows show, on their way there
+// with FollowAnimation.
+func (s *ScrollState) Lag() float32 {
+	if s.follow == nil {
+		return 0
+	}
+	return float32(s.follow.lag.value)
+}
+
+// rowLag is Lag for what is in the container's row n.
+func (s *ScrollState) rowLag(n *node) float32 {
+	if f := s.follow; f != nil && n != nil && n.id != 0 && n.id == f.now.tail.id {
+		return float32(f.tail.value)
+	}
+	return s.Lag()
 }
 
 // scrollGlide is a ScrollTo on its way: to x and y, as a says.
@@ -176,12 +244,159 @@ func (e *node) glide(t *ScrollState) {
 	}
 	g.x.advance(now)
 	g.y.advance(now)
-	t.X, t.Y = float32(g.x.value), float32(g.y.value)
+	t.X, t.Y, t.glided = float32(g.x.value), float32(g.y.value), rt.frame
 	if g.x.moving || g.x.pending || g.y.moving || g.y.pending {
 		rt.animating = true
 	} else {
 		t.glide = nil
 	}
+}
+
+// followEnd returns how far below its place a container kept at its end
+// shows its content, on the way there with a FollowAnimation: by as much
+// as what changed below the last row that stays moved it up, and on to its
+// place from there. The content's boxes are laid out, not placed yet, and
+// the offset is within them.
+func (e *node) followEnd() float64 {
+	t := e.track
+	if t == nil || e.flags&flagScrollY == 0 {
+		return 0
+	}
+	rt, now := e.c.rt, e.c.now
+	if t.FollowAnimation == nil || rt.preferences().ReduceMotion || rt.instant() {
+		t.follow = nil
+		return 0
+	}
+	f := t.follow
+	if f == nil || f.frame != rt.frame && f.frame+1 != rt.frame {
+		f = &scrollFollow{lag: channel{at: now}} // new, or not shown for a while
+		f.base, f.tail, f.tailBase, f.frame = f.lag, f.lag, f.lag, rt.frame
+		t.follow = f
+	}
+	ch, tail := &f.lag, &f.tail
+	if f.frame != rt.frame {
+		ch.advance(now)
+		tail.advance(now)
+		f.frame, f.base, f.tailBase = rt.frame, *ch, *tail
+		f.was, f.now = f.now, f.was
+	} else {
+		*ch, *tail = f.base, f.tailBase
+	}
+	st, h := e.st, float64(e.h)
+	cur := followedRows{seen: true, y: st.scrollY, content: e.contentTall(), h: h, rows: f.now.rows[:0]}
+	content := e.first
+	for content != nil && !content.inFlow() {
+		content = content.next
+	}
+	var last *node
+	if content != nil {
+		for r := content.first; r != nil; r = r.next {
+			if !r.inFlow() || r.id == 0 {
+				continue
+			}
+			if len(cur.rows) == followedRowsKept {
+				copy(cur.rows, cur.rows[1:])
+				cur.rows = cur.rows[:followedRowsKept-1]
+			}
+			cur.rows = append(cur.rows, followedRow{r.id, float64(content.y) + float64(r.y)})
+			last = r
+		}
+		slices.Reverse(cur.rows)
+		// It stops being one at rest: the content may no longer reach the
+		// container's end as it moves.
+		if last != nil && (t.FollowTail || last.id == f.was.tail.id && (tail.moving || tail.pending)) {
+			cur.tail = followedRow{last.id, cur.rows[0].top + float64(last.h)}
+			cur.rows = slices.Delete(cur.rows, 0, 1)
+		}
+	}
+	// A last row that was not one the frame before moves with the others.
+	kept := cur.tail.id != 0 && cur.tail.id == f.was.tail.id
+	f.now = cur
+	if w := &f.was; w.seen {
+		// Where the offset was before the app moved it; the user's own
+		// scrolling, and a ScrollTo, move the rows as they are.
+		from, pinned := st.scrollY, false
+		if st.moveFrame == rt.frame && t.glided != rt.frame {
+			from, pinned = st.startY, st.startY != st.scrollY
+		}
+		atEnd := from >= scrollEnd(w.content, w.h)-0.5
+		if end := scrollEnd(e.contentH, h); st.scrollY >= end-0.5 && (atEnd || pinned) {
+			// What the container's own height moved is at once: it is as
+			// tall as what is around it leaves, which moves by itself.
+			if was := scrollEnd(w.content, h); atEnd {
+				from = was
+			} else {
+				from = min(from, was)
+			}
+			moved := func(ch *channel, top, now float64) {
+				if m := (top - from) - (now - st.scrollY); m > 0.5 || m < -0.5 {
+					ch.value = max(min(ch.value+m, h), -h)
+					ch.retarget(0, *t.FollowAnimation)
+				}
+			}
+			if top, now, ok := sameRow(w.rows, cur.rows); !ok {
+				*ch = channel{at: ch.at} // other rows: nothing to go on from
+			} else {
+				moved(ch, top, now)
+			}
+			if kept {
+				moved(tail, w.tail.top, cur.tail.top)
+			}
+		}
+	}
+	if !kept {
+		*tail = *ch
+	}
+	if cur.tail.id != 0 {
+		last.tailLag = float32(tail.value - ch.value)
+	}
+	if ch.moving || ch.pending || cur.tail.id != 0 && (tail.moving || tail.pending) {
+		if t.FollowFrameRate > 0 {
+			rt.animRate = max(rt.animRate, t.FollowFrameRate)
+		} else {
+			rt.animating = true
+		}
+	}
+	return ch.value
+}
+
+// contentTall is how tall a scroll container's content is by itself:
+// contentH is never less than the container, and one that fits would seem
+// to have filled it when the container gets shorter.
+func (e *node) contentTall() float64 {
+	if e.contentH > float64(e.h)+0.5 {
+		return e.contentH
+	}
+	end := float32(0)
+	for c := e.first; c != nil; c = c.next {
+		if !c.inFlow() {
+			continue
+		}
+		b := c.y + c.h
+		if m := c.margin[2]; !isAuto(m) {
+			b += m
+		}
+		end = max(end, b)
+	}
+	return float64(end + e.pad[2] + e.border[2])
+}
+
+// sameRow returns where the last row of was that is still there, in now,
+// was and is.
+func sameRow(was, now []followedRow) (from, to float64, ok bool) {
+	for _, w := range was {
+		for _, n := range now {
+			if n.id == w.id {
+				return w.top, n.top, true
+			}
+		}
+	}
+	return 0, 0, false
+}
+
+// inFlow reports whether the element takes room among its siblings.
+func (e *node) inFlow() bool {
+	return e.flags&flagAbsolute == 0 && !e.hidden && e.leaving == 0
 }
 
 // maxScroll returns as far as the element scrolls its content, on the axes
@@ -191,15 +406,20 @@ func (e *node) maxScroll() (x, y float64) {
 		x = max(0, e.contentW-float64(e.w))
 	}
 	if e.flags&flagScrollY != 0 {
-		y = max(0, e.contentH-float64(e.h))
-		if cssPixelText {
-			// Chromium's scrollHeight and clientHeight are whole layout
-			// pixels, so the end of a scroll is too: the content's
-			// text then rounds at the end as at the top (textSnap).
-			y = max(0, math.Round(e.contentH)-math.Round(float64(e.h)))
-		}
+		y = scrollEnd(e.contentH, float64(e.h))
 	}
 	return x, y
+}
+
+// scrollEnd returns as far as content scrolls in a container h tall.
+func scrollEnd(content, h float64) float64 {
+	if cssPixelText {
+		// Chromium's scrollHeight and clientHeight are whole layout
+		// pixels, so the end of a scroll is too: the content's
+		// text then rounds at the end as at the top (textSnap).
+		return max(0, math.Round(content)-math.Round(h))
+	}
+	return max(0, content-h)
 }
 
 // scrollLeft returns how far the scroll container moves its content to

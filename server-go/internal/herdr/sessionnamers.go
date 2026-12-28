@@ -135,7 +135,7 @@ func (n *SessionNamers) NameCodex(snapshot any) {
 		if isCoreID(id) && paneSessionOf(p) == "" {
 			continue
 		}
-		c := herdrtranscript.CodexPane{PaneID: id, Cwd: strOr(p.Val("cwd")), Agent: strOr(p.Val("agent")), Status: strOr(p.Val("agent_status"))}
+		c := herdrtranscript.CodexPane{PaneID: id, Cwd: strOr(p.Val("cwd")), Agent: strOr(p.Val("agent")), Status: strOr(p.Val("agent_status")), Title: strOr(p.Val("terminal_title"))}
 		if s := objOf(p.Val("agent_session")); s != nil {
 			c.Session = &herdrtranscript.CodexPaneSession{Agent: strOr(s.Val("agent")), Value: strOr(s.Val("value"))}
 		}

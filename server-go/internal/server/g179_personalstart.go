@@ -42,7 +42,7 @@ var (
 type personalStart struct {
 	controls  func() bool
 	db        func() *sql.DB
-	pick      func(ctx context.Context, db *sql.DB, threadID, preferred string) (model string, ok bool)
+	pick      func(ctx context.Context, db *sql.DB, threadID, preferred string) (model string, standIn, ok bool)
 	startTurn func(threadID string, frame []byte) (claim string, sent, busy bool)
 	busy      func(threadID string) bool
 	steer     func(frame []byte) (served, live bool) // nil: Node steers
@@ -57,17 +57,17 @@ func (s *Server) personalStartTurnGo(h *personal.NodeHost) {
 	p := personalStart{
 		controls: func() bool { return s.Threads.Controls() && s.Threads.Gen() != nil },
 		db:       s.DB,
-		pick: func(ctx context.Context, db *sql.DB, threadID, preferred string) (string, bool) {
+		pick: func(ctx context.Context, db *sql.DB, threadID, preferred string) (string, bool, bool) {
 			thread, ok := readThreadSendRow(ctx, db, threadID)
 			if !ok || thread == nil {
-				return "", false
+				return "", false, false
 			}
-			model, why := s.automatedTurnModel(ctx, db, threadID, "Personal", preferred, thread.model)
+			model, standIn, why := s.automatedTurnPick(ctx, db, threadID, "Personal", preferred, thread.model)
 			if why != "" {
 				log.Printf("[Personal] thread %s: model pick goes to Node (%s)", threadID, why)
-				return "", false
+				return "", false, false
 			}
-			return model, true
+			return model, standIn, true
 		},
 		startTurn: s.Threads.StartTurn,
 		busy:      s.Threads.Busy,
@@ -102,7 +102,7 @@ func (p personalStart) start(ctx context.Context, threadID, model, text, source 
 		}
 		return false, httpx.DeferBecause("thread busy, Node steers")
 	}
-	usable, ok := p.pick(ctx, db, threadID, model)
+	usable, standIn, ok := p.pick(ctx, db, threadID, model)
 	if !ok {
 		return false, httpx.DeferBecause("model pick")
 	}
@@ -112,7 +112,7 @@ func (p personalStart) start(ctx context.Context, threadID, model, text, source 
 	if usable == "" {
 		return false, httpx.DeferBecause("no model")
 	}
-	claim, sent, _ := p.startTurn(threadID, personalTurnFrame(threadID, usable, text, source, meta, reasoningEffort))
+	claim, sent, _ := p.startTurn(threadID, personalTurnFrame(threadID, usable, standIn, text, source, meta, reasoningEffort))
 	if !sent {
 		return false, httpx.DeferBecause("send not taken")
 	}
@@ -129,7 +129,7 @@ func (p personalStart) start(ctx context.Context, threadID, model, text, source 
 
 // personalTurnFrame is the generate_response of generateChatResponse(
 // threadId, model, userTurn(text), {source, userMessageMetadata: metadata}).
-func personalTurnFrame(threadID, model, text, source string, meta *jsonx.Object, reasoningEffort string) []byte {
+func personalTurnFrame(threadID, model string, standIn bool, text, source string, meta *jsonx.Object, reasoningEffort string) []byte {
 	part := jsonx.NewObject()
 	part.Set("type", "text")
 	part.Set("text", text)
@@ -139,6 +139,7 @@ func personalTurnFrame(threadID, model, text, source string, meta *jsonx.Object,
 	data := jsonx.NewObject()
 	data.Set("threadId", threadID)
 	data.Set("model", model)
+	setStandIn(data, standIn)
 	data.Set("userMessage", um)
 	if source != "" {
 		data.Set("source", source)

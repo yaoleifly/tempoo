@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -95,7 +96,9 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 		return s
 	}
 	if s.key != key || s.text != text {
-		s.dismissed = false
+		// Another query orders the rows anew: the row that was picked out
+		// can be another one now, and Enter would take that.
+		s.dismissed, s.sel, s.scroll = false, 0, true
 	}
 	s.key, s.text, s.sig, s.tkGen = key, text, a.cmp.listsAt, a.tk.slashGen
 	n := len(s.items)
@@ -172,6 +175,7 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 		(search == "" || strings.Contains("fast", lower) || strings.Contains(strings.ToLower(fd), lower)) {
 		s.items = append(s.items, cmpSlashItem{kind: cmpSlashBuiltIn, id: "fast", name: "fast", label: "/fast", desc: fd})
 	}
+	own := len(s.items)
 	s.items = a.tkSlashItems(s.items, key, search, lower)
 	skStart := len(s.items)
 	var skScore []int
@@ -198,11 +202,11 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 			ns := "prompts:" + n
 			body := strings.ToLower(pr.Content)
 			switch {
-			case strings.HasPrefix(n, bare) || strings.HasPrefix(ns, lower):
+			case strings.HasPrefix(n, bare):
 				sc = 0
-			case strings.Contains(n, bare) || strings.Contains(ns, lower):
+			case strings.Contains(n, bare):
 				sc = 1
-			case strings.Contains(body, lower) || strings.Contains(body, bare):
+			case strings.Contains(ns, lower) || strings.Contains(body, lower) || strings.Contains(body, bare):
 				sc = 2
 			default:
 				continue
@@ -212,6 +216,8 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 		score = append(score, sc)
 	}
 	sort.Stable(cmpSlashByScore{s.items[start:], score})
+	named := start + sort.SearchInts(score, 2)
+	cmpSlashPromptsLead(s.items[own:named], start-own, search)
 	if len(s.items) != n {
 		s.sel = 0
 	}
@@ -219,6 +225,31 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 		s.sel = 0
 	}
 	return s
+}
+
+// cmpSlashPromptsLead moves the prompts, items[start:], above the agent's
+// commands, the plugins' and the skills before them, which can be too many
+// to see past. One of those typed out in full stays first: Enter takes the
+// first row. The caller leaves out prompts matched only by their text or by
+// the word "prompts", for the same reason.
+func cmpSlashPromptsLead(items []cmpSlashItem, start int, search string) {
+	others, prompts := slices.Clone(items[:start]), slices.Clone(items[start:])
+	typed := func(it cmpSlashItem) bool {
+		// A plugin's name is its command's title, which nobody types.
+		return search != "" && (it.kind != cmpSlashPlugin && strings.EqualFold(it.name, search) || strings.EqualFold(it.label, "/"+search))
+	}
+	out := items[:0]
+	for _, it := range others {
+		if typed(it) {
+			out = append(out, it)
+		}
+	}
+	out = append(out, prompts...)
+	for _, it := range others {
+		if !typed(it) {
+			out = append(out, it)
+		}
+	}
 }
 
 type cmpSlashByScore struct {

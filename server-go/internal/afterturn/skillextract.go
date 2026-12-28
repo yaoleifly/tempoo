@@ -118,7 +118,13 @@ func (s *Service) extractSkill(ctx context.Context, threadID, messageID string, 
 		want := jsonx.TrimJS(jsLower(name))
 		for _, sk := range inOrder {
 			if n, _ := sk.Val("name").(string); jsLower(n) == want {
-				existingContent, _ = sk.Val("fullContent").(string)
+				if sk.Val("source") == "bundled" && skills.Pinned(n) {
+					log.Printf("[SkillExtraction] Not worthy: %s is a built-in skill that stays as it is", n)
+					progress("skipped", "No reusable patterns found", nil)
+					stamp()
+					return nil
+				}
+				existingContent = skills.FullContent(sk)
 				existingPath, _ = sk.Val("path").(string)
 				break
 			}
@@ -561,8 +567,13 @@ func (s *Service) saveExtractedSkill(ctx context.Context, analysis *jsonx.Object
 		return nil
 	}
 	var dir, action string
+	var copied bool // dir is a copy of a built-in skill made here
 	if existingPath != "" && exists(existingPath) {
-		dir, action = existingPath, "updated"
+		var err error
+		if dir, copied, err = s.Skills.Writable(ctx, existingPath); err != nil {
+			return fail(err)
+		}
+		action = "updated"
 	} else {
 		personal, err := s.Skills.PersonalDir()
 		if err != nil {
@@ -590,6 +601,9 @@ func (s *Service) saveExtractedSkill(ctx context.Context, analysis *jsonx.Object
 		previous, _ = os.ReadFile(file)
 	}
 	if err := os.WriteFile(file, []byte(skills.SanitizeSkillMd(content)), 0o666); err != nil {
+		if copied {
+			_ = os.RemoveAll(dir)
+		}
 		return fail(err)
 	}
 	log.Printf("[SkillExtraction] %s skill at: %s", action, file)
@@ -611,7 +625,7 @@ func (s *Service) saveExtractedSkill(ctx context.Context, analysis *jsonx.Object
 		// A skill that doesn't load isn't left behind to fail every
 		// reload: a new one goes, an update gets its old file back.
 		log.Print("[SkillExtraction] Saved skill not found after refresh")
-		if action == "created" {
+		if action == "created" || copied {
 			_ = os.RemoveAll(dir)
 		} else if previous != nil {
 			_ = os.WriteFile(file, previous, 0o666)

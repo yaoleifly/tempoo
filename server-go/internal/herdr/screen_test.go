@@ -232,7 +232,7 @@ func TestScreenStreamCursor(t *testing.T) {
 	if got.len()-n != 3 {
 		t.Fatal(got.len() - n)
 	}
-	if k := s.lastCursor; k != "|any,true|alt" {
+	if k := s.lastCursor; k != "|any,true|alt|0x0" {
 		t.Fatal(k)
 	}
 }

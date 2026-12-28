@@ -120,6 +120,9 @@ func (s *Service) Frame(ctx context.Context, threadID string, in *jsonx.Object) 
 				} else {
 					r.Set("initialActiveTools", nil)
 				}
+				if len(res.LaterTools) > 0 {
+					r.Set("laterTools", res.LaterTools)
+				}
 				out.Set("keys", frameAnswer("result", r))
 				keysOK = true
 			}

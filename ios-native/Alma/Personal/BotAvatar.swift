@@ -1,8 +1,10 @@
 // Minimalist geometric bot avatar system (12 shapes × 8 expressions + blink,
 // 12 quiet low-saturation colors). Stored in the existing `avatar` field as
-// `f:<shape>:<expr>` (<= 16 ASCII bytes); any non-`f:` value renders as a
+// `f:<shape>:<expr>` (<= 16 ASCII bytes), a picture's id after it when the
+// bot has its own (BotPicture.swift); any non-`f:` value renders as a
 // custom emoji or glyph inside a restrained monochrome circle.
 
+import PhotosUI
 import SwiftUI
 
 enum BotAvatarShape: String, CaseIterable, Identifiable, Sendable {
@@ -202,11 +204,15 @@ struct BotAvatarSpec: Equatable, Sendable {
     var shape: BotAvatarShape
     var expr: BotAvatarExpr
     var custom: String
+    /// The id of the bot's own picture (BotPicture.swift); the face stands in
+    /// for it where it can't be shown.
+    var picture = ""
 
     var isFace: Bool { custom.isEmpty }
 
     var token: String {
-        isFace ? "f:\(shape.rawValue):\(expr.rawValue)" : custom
+        guard isFace else { return custom }
+        return "f:\(shape.rawValue):\(expr.rawValue)" + (picture.isEmpty ? "" : ":\(picture)")
     }
 
     static func fnv1a(_ s: String) -> UInt32 {
@@ -241,7 +247,8 @@ struct BotAvatarSpec: Equatable, Sendable {
             let parts = s.dropFirst(2).split(separator: ":", omittingEmptySubsequences: false)
             let sh = parts.first.flatMap { BotAvatarShape(rawValue: String($0)) } ?? defaultShape(seed: seed)
             let ex = parts.count >= 2 ? (BotAvatarExpr(rawValue: String(parts[1])) ?? .calm) : .calm
-            return BotAvatarSpec(shape: sh, expr: ex, custom: "")
+            let picture = parts.count == 3 && BotPicture.isID(parts[2]) ? String(parts[2]) : ""
+            return BotAvatarSpec(shape: sh, expr: ex, custom: "", picture: picture)
         }
         return BotAvatarSpec(shape: .orb, expr: .calm, custom: s)
     }
@@ -330,7 +337,15 @@ struct BotAvatarCircle: View {
                 .frame(width: size, height: size)
                 .background(Color.primary.opacity(0.06), in: Circle())
                 .overlay(Circle().strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.75))
-        } else if forceBlink {
+        } else if !spec.picture.isEmpty {
+            BotPictureCircle(id: spec.picture, size: size, mood: mood ?? (speaking ? .thinking : .idle)) { face(spec) }
+        } else {
+            face(spec)
+        }
+    }
+
+    @ViewBuilder private func face(_ spec: BotAvatarSpec) -> some View {
+        if forceBlink {
             BotFaceCanvas(shape: spec.shape, expr: spec.expr, blink: true, colorHex: colorHex, size: size, dark: scheme == .dark)
         } else {
             BotLiveFace(shape: spec.shape, expr: spec.expr, rgb: botFaceBodyRGB(colorHex), size: size,
@@ -348,13 +363,26 @@ struct BotAvatarPickerView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var initialized = false
-    @State private var emojiMode = false
+    @State private var mode = Mode.face
     @State private var lastShape: BotAvatarShape = .orb
     @State private var lastExpr: BotAvatarExpr = .calm
     @State private var lastEmoji = ""
+    @State private var lastPicture = ""
+    @State private var choosing = false
+    @State private var picked: PhotosPickerItem?
+    @State private var saving = false
+    @State private var pictureError: String?
     @State private var blinking = false
     @State private var popScale: CGFloat = 1.0
     @State private var blinkTask: Task<Void, Never>?
+
+    @Environment(AppModel.self) private var app: AppModel?
+
+    private enum Mode { case face, emoji, picture }
+
+    private var faceToken: String {
+        BotAvatarSpec(shape: lastShape, expr: lastExpr, custom: "").token
+    }
 
     private var activeColorHex: String {
         let c = color.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -379,30 +407,22 @@ struct BotAvatarPickerView: View {
                 .accessibilityLabel("Avatar")
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Picker("Avatar", selection: $emojiMode) {
-                        Text("Geometric").tag(false)
-                        Text("Emoji").tag(true)
+                    Picker("Avatar", selection: Binding(get: { mode }, set: { choose($0) })) {
+                        Text("Geometric").tag(Mode.face)
+                        Text("Emoji").tag(Mode.emoji)
+                        Text("Photo").tag(Mode.picture)
                     }
                     .pickerStyle(.segmented)
-                    .onChange(of: emojiMode) { _, isEmoji in
-                        guard initialized else { return }
-                        Haptics.selection()
-                        if isEmoji {
-                            avatar = lastEmoji
-                        } else {
-                            avatar = "f:\(lastShape.rawValue):\(lastExpr.rawValue)"
-                        }
-                    }
 
                     Button {
                         Haptics.selection()
                         let sh = BotAvatarShape.allCases.randomElement() ?? .orb
                         let ex = BotAvatarExpr.allCases.randomElement() ?? .calm
                         let col = BotAvatarColor.palette.randomElement() ?? BotAvatarColor.palette[0]
-                        emojiMode = false
+                        mode = .face
                         lastShape = sh
                         lastExpr = ex
-                        avatar = "f:\(sh.rawValue):\(ex.rawValue)"
+                        avatar = faceToken
                         color = col.hex
                         triggerBlink()
                     } label: {
@@ -414,7 +434,8 @@ struct BotAvatarPickerView: View {
                 }
             }
 
-            if !emojiMode {
+            switch mode {
+            case .face:
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Shape")
                         .font(.caption2.weight(.medium))
@@ -425,7 +446,7 @@ struct BotAvatarPickerView: View {
                             Button {
                                 Haptics.selection()
                                 lastShape = sh
-                                avatar = "f:\(sh.rawValue):\(lastExpr.rawValue)"
+                                avatar = faceToken
                             } label: {
                                 BotFaceCanvas(shape: sh, expr: lastExpr, blink: false, colorHex: activeColorHex, size: 24, dark: scheme == .dark)
                                     .frame(maxWidth: .infinity)
@@ -455,7 +476,7 @@ struct BotAvatarPickerView: View {
                             Button {
                                 Haptics.selection()
                                 lastExpr = ex
-                                avatar = "f:\(lastShape.rawValue):\(ex.rawValue)"
+                                avatar = faceToken
                             } label: {
                                 BotFaceCanvas(shape: lastShape, expr: ex, blink: false, colorHex: activeColorHex, size: 22, dark: scheme == .dark)
                                     .frame(maxWidth: .infinity)
@@ -474,7 +495,7 @@ struct BotAvatarPickerView: View {
                         }
                     }
                 }
-            } else {
+            case .emoji:
                 TextField("Custom emoji (optional)", text: Binding(
                     get: { avatar },
                     set: {
@@ -482,6 +503,21 @@ struct BotAvatarPickerView: View {
                         lastEmoji = $0
                     }
                 ))
+            case .picture:
+                HStack(spacing: 10) {
+                    Button {
+                        choosing = true
+                    } label: {
+                        Label("Choose Photo", systemImage: "photo")
+                            .font(.subheadline.weight(.medium))
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(saving)
+                    if saving { ProgressView().controlSize(.small) }
+                }
+                if let pictureError {
+                    Text(pictureError).font(.footnote).foregroundStyle(Theme.Text.destructive)
+                }
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -527,11 +563,12 @@ struct BotAvatarPickerView: View {
             let trimmed = avatar.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty || BotAvatarSpec.isFaceToken(trimmed) {
                 let resolved = BotAvatarSpec.resolve(avatar: trimmed, seed: seed)
-                emojiMode = false
+                mode = resolved.picture.isEmpty ? .face : .picture
+                lastPicture = resolved.picture
                 lastShape = resolved.shape
                 lastExpr = resolved.expr
             } else {
-                emojiMode = true
+                mode = .emoji
                 lastShape = BotAvatarSpec.defaultShape(seed: seed)
                 lastExpr = .calm
                 lastEmoji = trimmed
@@ -544,6 +581,48 @@ struct BotAvatarPickerView: View {
         .onDisappear {
             blinkTask?.cancel()
             blinkTask = nil
+        }
+        .photosPicker(isPresented: $choosing, selection: $picked, matching: .images)
+        .onChange(of: picked) { _, item in
+            guard let item else { return }
+            picked = nil
+            Task { await use(item) }
+        }
+    }
+
+    private func choose(_ next: Mode) {
+        guard initialized, next != mode else { return }
+        Haptics.selection()
+        mode = next
+        switch next {
+        case .face: avatar = faceToken
+        case .emoji: avatar = lastEmoji
+        case .picture:
+            if lastPicture.isEmpty { choosing = true } else { show(lastPicture) }
+        }
+    }
+
+    private func show(_ picture: String) {
+        avatar = BotAvatarSpec(shape: lastShape, expr: lastExpr, custom: "", picture: picture).token
+    }
+
+    private func use(_ item: PhotosPickerItem) async {
+        pictureError = nil
+        saving = true
+        defer { saving = false }
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self),
+                  let square = await Task.detached(priority: .userInitiated, operation: { BotPicture.square(data) }).value else {
+                pictureError = String(localized: "This picture can't be read")
+                return
+            }
+            guard let api = app?.api else { throw APIError(status: 0, message: String(localized: "Not connected")) }
+            let id = try await api.saveBotPicture(square)
+            lastPicture = id
+            // Something else may have been chosen while it was on its way.
+            if mode == .picture { show(id) }
+        } catch {
+            pictureError = error.localizedDescription
         }
     }
 

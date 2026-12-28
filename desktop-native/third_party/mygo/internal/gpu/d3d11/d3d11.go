@@ -369,6 +369,7 @@ type Renderer struct {
 	diff      scene.Differ
 	pipelines gpu.Pipelines
 	held      bool
+	whole     int // frames still to draw whole (Refresh; alma patch)
 	part      gpu.Part
 	redrew    redrawn
 }
@@ -955,6 +956,12 @@ func (r *Renderer) Render(s *scene.Scene) error {
 	}
 	return nil
 }
+
+// Refresh has the next frames draw whole, one for each buffer the swap chain
+// may have. A game overlay hooked into Present draws into the frame it is
+// given and counts on the next one to cover it; a frame that draws only what
+// changed keeps what the overlay left. (alma patch, #582)
+func (r *Renderer) Refresh() { r.held, r.whole = false, 3 }
 
 // draw draws s whole into the swap chain's back buffer, without
 // presenting it, for tests and RenderOffscreen.
@@ -1634,14 +1641,20 @@ func (r *Renderer) present(sync uintptr) error {
 	if failed(hr) {
 		return fmt.Errorf("d3d11: present failed: %#x", uint32(hr))
 	}
-	// A frame presented while the window shows nowhere, as the first of a
-	// window made hidden, may not be what the window shows once it does:
-	// the next frame draws whole.
-	r.held = r.ctx1 != 0 && uint32(hr) != dxgiStatusOccluded
+	r.presented(uint32(hr) == dxgiStatusOccluded)
 	if r.frame%120 == 0 {
 		r.sweep()
 	}
 	return nil
+}
+
+// presented tells whether the next frame may draw only what changed. A frame
+// presented while the window shows nowhere, as the first of a window made
+// hidden, may not be what the window shows once it does: the next frame
+// draws whole, as do the frames Refresh asked for.
+func (r *Renderer) presented(occluded bool) {
+	r.whole = max(r.whole-1, 0) // alma patch
+	r.held = r.ctx1 != 0 && !occluded && r.whole == 0
 }
 
 // FrameInfo describes the last frame for MYGO_FRAME_STATS.

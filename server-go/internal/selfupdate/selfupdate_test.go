@@ -738,6 +738,61 @@ func TestReleaseFetcher(t *testing.T) {
 	}
 }
 
+// The feed answers first; GitHub is asked only while the feed can't say, and
+// its hourly limit is named.
+func TestLatestRelease(t *testing.T) {
+	var asked []string
+	answers := map[string]*http.Response{}
+	client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		asked = append(asked, r.URL.Host)
+		res := answers[r.URL.Host]
+		if res == nil {
+			return nil, errors.New("dial tcp: no such host")
+		}
+		res.Request = r
+		return res, nil
+	})}
+	say := func(code int, body string, h ...string) *http.Response {
+		res := &http.Response{StatusCode: code, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}
+		for i := 0; i+1 < len(h); i += 2 {
+			res.Header.Set(h[i], h[i+1])
+		}
+		return res
+	}
+	const feed, github = "updates.alma.now", "api.github.com"
+	for _, c := range []struct {
+		name           string
+		feed, github   *http.Response
+		want, err, ask string
+	}{
+		{"feed", say(200, `{"tag_name":"v2.0.0"}`), nil, `{"tag_name":"v2.0.0"}`, "", feed},
+		{"no feed yet", say(404, "not found"), say(200, `{"tag_name":"v1.0.0"}`), `{"tag_name":"v1.0.0"}`, "", feed + " " + github},
+		{"feed is a page", say(200, "<html>"), say(200, `{"tag_name":"v1.0.0"}`), `{"tag_name":"v1.0.0"}`, "", feed + " " + github},
+		{"feed down, limit used up", nil, say(403, "{}", "X-RateLimit-Remaining", "0"), "",
+			"Update check failed: too many requests to GitHub from this network, try again in an hour (HTTP 403)", feed + " " + github},
+		{"both down", nil, nil, "", "fetch failed", feed + " " + github},
+	} {
+		asked = nil
+		answers[feed], answers[github] = c.feed, c.github
+		v, err := LatestRelease("", client)(context.Background())
+		got, msg := "", ""
+		if v != nil {
+			got = string(jsonx.Marshal(v))
+		}
+		if err != nil {
+			msg = err.Error()
+		}
+		if got != c.want || msg != c.err || strings.Join(asked, " ") != c.ask {
+			t.Errorf("%s: %q %q, asked %v", c.name, got, msg, asked)
+		}
+	}
+	asked = nil
+	answers["mirror.invalid"] = say(200, `{"tag_name":"v3.0.0"}`)
+	if v, err := LatestRelease("https://mirror.invalid/x", client)(context.Background()); err != nil || v == nil || len(asked) != 1 {
+		t.Errorf("given address: %v %v, asked %v", v, err, asked)
+	}
+}
+
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

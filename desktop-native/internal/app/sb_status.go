@@ -95,9 +95,6 @@ func (a *App) sbStatusRows() []sbStatusRow {
 		// (Discord: ndemonctur, 有正在执行的任务，但是不显示了). One that starts
 		// while open (a send there) still keeps out, so the list never
 		// shifts under the composer.
-		if t.ID == a.sb.pers.id && a.persCardShown() { // Alma's own card shows its spinner
-			continue
-		}
 		if t.ID == a.current && !listed[t.ID] {
 			if !needs[t.ID] {
 				r = append(r, sbStatusRow{t: *t, kind: sbStRunning, host: true})
@@ -108,8 +105,10 @@ func (a *App) sbStatusRows() []sbStatusRow {
 		case needs[t.ID]:
 			n = append(n, sbStatusRow{t: *t, kind: sbStNeeds})
 		case a.sbThreadWorking(t.ID):
-			r = append(r, sbStatusRow{t: *t, kind: sbStRunning})
-		case a.threadUnread(t.ID) && len(u) < sbStUnreadMax:
+			if t.ID != a.sb.pers.id || !a.persCardShown() { // Alma's own card shows its spinner
+				r = append(r, sbStatusRow{t: *t, kind: sbStRunning})
+			}
+		case a.threadUnread(t.ID) && !ux38Archived(t) && len(u) < sbStUnreadMax:
 			u = append(u, sbStatusRow{t: *t, kind: sbStUnread})
 		}
 	}
@@ -361,7 +360,7 @@ func (a *App) sbStatusHead(c *ui.Context, p *theme.Palette, kind int, title stri
 func (a *App) sbStatusRow(c *ui.Context, p *theme.Palette, r sbStatusRow) {
 	t := &r.t
 	id := t.ID
-	row := ui.ButtonBase(c.Key("st" + id)).Height(mgNavSubH).Radius(mgNavSubRadius).PaddingX(8).Gap(8).AlignItems(ui.Center).Label(sbTitle(t))
+	row := ui.ButtonBase(c.Key("st" + id)).Height(mgNavSubH).Radius(mgNavSubRadius).PaddingX(8).Gap(8).AlignItems(ui.Center).Label(a.threadName(t))
 	if r.under {
 		row.MarginStart(leadNestIndent(1, 8))
 	}
@@ -399,12 +398,16 @@ func (a *App) sbStatusRow(c *ui.Context, p *theme.Palette, r sbStatusRow) {
 				ui.Box(c).Size(6, 6).Radius(3).Background(a.ux26DotColor(p, id)).Tooltip(a.ux26DotTip(id))
 			}
 		})
-		a.gwcRedact(ui.Text(c, sbTitle(t)).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(1.3).
+		a.gwcRedact(ui.Text(c, a.threadName(t)).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(1.3).
 			TextColor(fg), fg, gwcBar)
+		if hovered && a.ux38CanArchive(t) { // in the project's place, as an unread chat has one
+			a.sbArchiveButton(c, p, t) // ux38_archive.go
+			return
+		}
 		a.gwcRedact(ui.Text(c, a.sbWsDisplayName(t.WorkspaceID)).MaxLines(1).Ellipsis("…").Shrink(2).MinWidth(0).MaxWidth(90).
 			FontSize(mgTextLabel).LineHeight(1.43).TextColor(p.MutedForeground), p.MutedForeground, gwcBar)
 	})
-	if row.Clicked() && !foldClicked && !active {
+	if row.Clicked() && !foldClicked && !a.sbClickSelects(c, row, id, id) && !active {
 		a.ux21OpenRow(id)
 		// The group lists chats of every workspace: the footer's workspace
 		// follows to the one the chat is in, and the tree below opens on

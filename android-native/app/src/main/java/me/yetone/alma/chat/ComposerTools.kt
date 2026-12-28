@@ -84,9 +84,13 @@ fun ComposerMoreButton(items: () -> List<MenuItem>, modifier: Modifier = Modifie
 }
 
 /** How hard the model thinks: the level in use, a menu of the model's levels.
- *  [selection] is null where nobody says which it is (an agent on an old computer). */
+ *  [selection] is null where nobody says which it is (an agent on an old computer).
+ *  [onDefault]: no level at all can be picked too, in the first row (nearest the button). */
 @Composable
-fun ComposerEffortButton(levels: List<String>, selection: String?, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
+fun ComposerEffortButton(
+    levels: List<String>, selection: String?, onSelect: (String) -> Unit, modifier: Modifier = Modifier,
+    onDefault: (() -> Unit)? = null,
+) {
     val name = selection?.let { effortLabel(it) } ?: L10n.tr("Default")
     val menu = rememberMenuToggle()
     Box(modifier) {
@@ -105,9 +109,10 @@ fun ComposerEffortButton(levels: List<String>, selection: String?, onSelect: (St
         }
         IosMenu(
             menu.open, menu::dismiss,
-            levels.reversed().map { level ->
-                MenuItem(effortLabel(level), checked = level == selection) { Haptics.selection(); onSelect(level) }
-            },
+            listOfNotNull(onDefault?.let { MenuItem(L10n.tr("Default"), checked = selection == null) { Haptics.selection(); it() } }) +
+                levels.reversed().map { level ->
+                    MenuItem(effortLabel(level), checked = level == selection) { Haptics.selection(); onSelect(level) }
+                },
             offset = aboveTools, alignment = Alignment.BottomStart, width = 200.dp, focusable = false,
         )
         BackHandler(enabled = menu.open) { menu.dismiss() }

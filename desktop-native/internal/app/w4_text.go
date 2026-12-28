@@ -19,8 +19,7 @@ import (
 // w4CopyButton is the toolbar's Copy: the plain text, completion answer
 // included, and no button at all when there is none (canCopy).
 func (a *App) w4CopyButton(c *ui.Context, p *theme.Palette, btn ghostIcon, m *api.Message) {
-	txt := n3aPlainText(m)
-	if strings.TrimSpace(txt) == "" {
+	if !n3aHasText(m) {
 		return
 	}
 	copied := a.copiedMsg == m.ID && c.Now().Before(a.copiedUntil)
@@ -36,7 +35,7 @@ func (a *App) w4CopyButton(c *ui.Context, p *theme.Palette, btn ghostIcon, m *ap
 		}
 	}
 	if cb.build(c, p, icon, i18n.T("chat.messageMenu.copy", "Copy")).Clicked() {
-		c.WriteClipboard(txt)
+		c.WriteClipboard(n3aPlainText(m))
 		a.copiedMsg, a.copiedUntil = m.ID, c.Now().Add(1500*time.Millisecond)
 	}
 }

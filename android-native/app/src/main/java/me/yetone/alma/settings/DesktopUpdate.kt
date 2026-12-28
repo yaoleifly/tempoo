@@ -266,10 +266,11 @@ private const val SEEN_KEY = "desktopUpdateNoteSeen"
  * The note's second line: which computer, when the phone knows its name
  * (several can be paired; a relay pairing's host is the relay's, so it never
  * stands in). iOS's key is "On %@", too short for L10n's pattern table, so
- * the Chinese is built here.
+ * the Chinese and the Korean are built here.
  */
-internal fun desktopUpdateWhere(name: String?, zh: Boolean = me.yetone.alma.support.L10n.chinese): String = when {
+internal fun desktopUpdateWhere(name: String?, lang: String = me.yetone.alma.support.L10n.lang): String = when {
     name.isNullOrBlank() -> "On your computer"
-    zh -> "在 $name 上"
+    lang == "zh" -> "在 $name 上"
+    lang == "ko" -> "${name}에서"
     else -> "On $name"
 }

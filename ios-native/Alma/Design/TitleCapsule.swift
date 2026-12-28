@@ -21,6 +21,8 @@ struct TitleCapsule<Meta: View>: View {
     /// The title alone, running right to left when it doesn't fit
     /// (`MarqueeText`): a conversation's title bar (Discord: Alex).
     var marquee = false
+    /// A bot's own chat: its face before its name, as a messenger's header.
+    var bot: BotProfile? = nil
     @ViewBuilder var meta: Meta
     /// What the bar's slot lets the glass have (`BarSlotRoom`). A capsule
     /// not yet measured starts from the last slot any capsule measured: a
@@ -90,29 +92,54 @@ struct TitleCapsule<Meta: View>: View {
 
     /// The title and its marks, sized as the glass.
     private var content: some View {
-        CappedWidth(cap: max(80, maxWidth - Self.inset * 2)) {
-            if let glassHeight {
-                // Short glass: the roomiest layout whose height fits inside
-                // it. Type that ran past the glass spilled over its rim,
-                // where a clip cuts first.
-                ViewThatFits(in: .vertical) {
-                    lines(.subheadline, gap: 1, meta: true)
-                    lines(.footnote, gap: 0, meta: true)
-                    lines(.caption, gap: -2, meta: true)
-                    lines(.footnote, gap: 0, meta: false)
-                    lines(.caption2, gap: 0, meta: false).minimumScaleFactor(0.6)
+        CappedWidth(cap: max(80, maxWidth - leadingInset - Self.inset)) {
+            if let bot {
+                HStack(spacing: 7) {
+                    // At rest whatever the bot is doing: the capsule over the
+                    // composer says that, and dots pulsing here would redraw
+                    // the glass for a whole turn.
+                    BotAvatarCircle(avatar: bot.avatar, fallback: bot.slug, colorHex: bot.color, size: faceSize,
+                                    mood: bot.enabled ? .idle : .sleep)
+                        .accessibilityHidden(true)
+                    words
                 }
-                .frame(maxHeight: max(0, glassHeight - TitleCapsuleHeight.inner * 2))
             } else {
-                lines(.subheadline, gap: 1, meta: true)
+                words
             }
         }
         .foregroundStyle(Theme.Text.primary)
-        .padding(.horizontal, Self.inset)
+        .padding(.leading, leadingInset)
+        .padding(.trailing, Self.inset)
         // As tall as the bar's circle buttons either side, so the three
         // read as one row of glass; fitted to a clipping slot, its room.
         .frame(height: glassHeight)
         .frame(minHeight: glassHeight == nil ? Self.height : nil)
+    }
+
+    /// The face's size: smaller where a slot clips the glass short.
+    private var faceSize: CGFloat { min(Self.face, max(12, (glassHeight ?? Self.height) - 6)) }
+    /// A face sits as far from the glass's end as from its top and bottom.
+    private var leadingInset: CGFloat {
+        bot == nil ? Self.inset : min(Self.inset, ((glassHeight ?? Self.height) - faceSize) / 2)
+    }
+
+    /// The title and its marks, in the layout the glass has room for.
+    @ViewBuilder private var words: some View {
+        if let glassHeight {
+            // Short glass: the roomiest layout whose height fits inside
+            // it. Type that ran past the glass spilled over its rim,
+            // where a clip cuts first.
+            ViewThatFits(in: .vertical) {
+                lines(.subheadline, gap: 1, meta: true)
+                lines(.footnote, gap: 0, meta: true)
+                lines(.caption, gap: -2, meta: true)
+                lines(.footnote, gap: 0, meta: false)
+                lines(.caption2, gap: 0, meta: false).minimumScaleFactor(0.6)
+            }
+            .frame(maxHeight: max(0, glassHeight - TitleCapsuleHeight.inner * 2))
+        } else {
+            lines(.subheadline, gap: 1, meta: true)
+        }
     }
 
     /// The title and, under it, the meta tokens; `inner` free above and
@@ -143,6 +170,7 @@ struct TitleCapsule<Meta: View>: View {
     }
 
     static var inset: CGFloat { 14 }
+    static var face: CGFloat { 26 }
     /// The bar's glass circle buttons (iOS 26 toolbar items).
     static var height: CGFloat { TitleCapsuleHeight.full }
     static var rimClearance: CGFloat { TitleCapsuleHeight.clearance }

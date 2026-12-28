@@ -32,7 +32,8 @@ func readLines(rnd *rand.Rand, from, n int) string {
 			line(`{"type":"assistant","uuid":"a%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_%s","name":"Bash","input":{"command":"cd /x && alma send file /out/%s.pdf"}}]}}`, id, id, id)
 			if rnd.Intn(4) > 0 {
 				line(`{"type":"assistant","uuid":"b%s","message":{"role":"assistant","content":[{"type":"text","text":"on its way"}]}}`, id)
-				line(`{"type":"user","uuid":"r%s","message":{"role":"user","content":[{"tool_use_id":"toolu_%s","type":"tool_result","content":"Sent","is_error":%v}]}}`, id, id, rnd.Intn(3) == 0)
+				line(`{"type":"user","uuid":"r%s","message":{"role":"user","content":[{"tool_use_id":"toolu_%s","type":"tool_result","content":%s,"is_error":%v}]}}`, id, id,
+					[]string{`"Sent"`, `"done\n✅ Sent /said/` + id + `.pdf to the user: it shows in their Alma chat as a file they can open.\nexit 0"`}[rnd.Intn(2)], rnd.Intn(3) == 0)
 			}
 		case 5:
 			line(`{"type":"assistant","uuid":"a%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_%s","name":"Read","input":{"file_path":"/x"}},{"type":"tool_use","id":"toolu_%sb","name":"Bash","input":{"command":"grep send x"}}]}}`, id, id, id)
@@ -68,6 +69,13 @@ func TestStartReadsMatchFullParse(t *testing.T) {
 		for _, it := range items {
 			if it.Kind == "user" {
 				turns = append(turns, clipTurn(it.ID, it.Text, it.Queued))
+			}
+			if it.Tool != nil && it.Tool.Done() {
+				for _, line := range strings.Split(it.Tool.Result(), "\n") {
+					if p := herdrtranscript.SentLine(line); p != "" {
+						sent[p] = true
+					}
+				}
 			}
 			if it.Tool != nil && it.Tool.Done() && !it.Tool.IsError() && it.Tool.Name() == "Bash" {
 				for _, f := range SentFiles(it.Tool.Command()) {

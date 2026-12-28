@@ -9,7 +9,10 @@ package herdr
 // 不需要我们手动处理" gave "们手动处理"); clients still fall back to that
 // when there is no tool model (reason no_model).
 //
-// POST /api/herdr/replies {reply, ask?, pane_id?} →
+// omp writes its own next message; an omp chat takes that first
+// (replies_omp.go).
+//
+// POST /api/herdr/replies {reply, ask?, pane_id?, agent?} →
 // {replies: [...], made, reason?}: made is true when the tool model
 // answered, even with none (nothing follows naturally), so a client shows
 // none then and does not fall back. reason: off (Settings → Chat → Auto
@@ -284,7 +287,7 @@ func RepliesOn(settings *jsonx.Object) bool {
 	return v != false
 }
 
-// replies is POST /api/herdr/replies {reply, ask?, pane_id?}.
+// replies is POST /api/herdr/replies {reply, ask?, pane_id?, agent?}.
 func (s *Service) replies(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	b, ok := b88Body(r, body, over)
 	if !ok {
@@ -300,6 +303,15 @@ func (s *Service) replies(w http.ResponseWriter, r *http.Request, body []byte, o
 		httpx.JSON(w, r, http.StatusOK, RepliesResult{Reason: "no_model"}.JS())
 		return nil
 	}
-	httpx.JSON(w, r, http.StatusOK, s.Runtime.Replies.For(r.Context(), ask, reply).JS())
+	x := s.Runtime.Replies
+	if x.o.On == nil || x.o.On() {
+		pane, _ := b.Val("pane_id").(string)
+		agent, _ := b.Val("agent").(string)
+		if own := s.Runtime.ompReplies(r.Context(), pane, agent); len(own) > 0 {
+			httpx.JSON(w, r, http.StatusOK, RepliesResult{Replies: own, Made: true}.JS())
+			return nil
+		}
+	}
+	httpx.JSON(w, r, http.StatusOK, x.For(r.Context(), ask, reply).JS())
 	return nil
 }

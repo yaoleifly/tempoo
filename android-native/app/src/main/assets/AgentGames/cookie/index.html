@@ -11,6 +11,7 @@
 html{--font:-apple-system,BlinkMacSystemFont,system-ui,"PingFang SC","Hiragino Sans","Noto Sans CJK SC",Roboto,sans-serif}
 /* iOS 27.2 WebKit draws Chinese and Japanese as boxes when -apple-system comes first, so those put their own face first */
 html:lang(zh){--font:"PingFang SC","Noto Sans CJK SC",-apple-system,system-ui,Roboto,sans-serif}
+html:lang(ko){--font:"Apple SD Gothic Neo","Noto Sans CJK KR",-apple-system,system-ui,Roboto,sans-serif;word-break:keep-all}
 html:lang(ja){--font:"Hiragino Sans","Noto Sans CJK JP",-apple-system,system-ui,Roboto,sans-serif}
 html,body{margin:0;height:100%;overflow:hidden;background:transparent;color:var(--fg);font:14px/1.4 -apple-system,BlinkMacSystemFont,system-ui,"PingFang SC","Hiragino Sans","Noto Sans CJK SC",Roboto,sans-serif;-webkit-font-smoothing:antialiased;font-family:var(--font);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
 body{display:flex;flex-direction:column}
@@ -48,7 +49,7 @@ const Q = new URLSearchParams(location.search);
 document.documentElement.dataset.theme = Q.get('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 const post = window.webkit && webkit.messageHandlers && webkit.messageHandlers.alma ? m => webkit.messageHandlers.alma.postMessage(m)
   : window.AlmaHost ? m => AlmaHost.post(JSON.stringify(m)) : null;
-const LANG = (() => { const l = (Q.get('lang') || navigator.language || 'en').toLowerCase(); return l.startsWith('zh') ? 'zh' : l.startsWith('ja') ? 'ja' : 'en'; })();
+const LANG = (() => { const l = (Q.get('lang') || navigator.language || 'en').toLowerCase(); return l.startsWith('zh') ? 'zh' : l.startsWith('ja') ? 'ja' : l.startsWith('ko') ? 'ko' : 'en'; })();
 document.documentElement.lang = LANG;
 const FONT = getComputedStyle(document.documentElement).getPropertyValue('--font').trim() || 'sans-serif';
 const STR = {
@@ -73,6 +74,13 @@ const STR = {
     stir: '柔らかくなった、ボウルの中でぐるぐる混ぜて', pour: '型を押さえて流し込む', tap: a => a ? 'もう1回' : '軽く2回たたいて気泡を抜く', set: '固まるのを待つ…', ready: '固まった',
     unmould: '取り出す', done: s => `${s}のチョコ`, putBox: '箱に入れる', made: n => `${n} 個作った`, empty: 'まだ空っぽ', backPick: 'クッキーに戻る',
     shelf: 'コレクション', shelfCount: n => `${n} 箱しまってある`, boxN: n => `${n} 箱目`, sealed: 'ひと箱いっぱい、コレクションにしまった'},
+  ko: {shapes: ['하트', '별', '발바닥', '조개', '바'], chips: n => `${n}알`, short: n => `${n}알 부족`, melting: '녹이기', meltingShape: s => `녹이기 · ${s}`,
+    boxCount: n => `초콜릿 ${n}개`, dish: n => `접시에 ${n}알`, dishNeed: (n, m) => `접시에 ${n}알 · ${m}알 더 있으면 녹일 수 있어요`,
+    intact: (a, n) => `온전한 것 ${a}알 · 접시에 ${n}알`, melt: '녹이기', box: '상자', next: '새 쿠키',
+    pickMould: '틀 고르기', back: '뒤로', hard: '아직 단단해서 숟가락이 긁기만 해요', notYet: '아직 다 녹지 않았어요. 조금 더 데우세요', warming: '중탕으로 데우는 중…',
+    stir: '부드러워졌어요. 그릇을 둥글게 저으세요', pour: '틀을 길게 눌러 부으세요', tap: a => a ? '한 번 더 탭하세요' : '두 번 탭해 기포를 빼세요', set: '굳는 중…', ready: '굳었어요',
+    unmould: '틀에서 꺼내기', done: s => `${s} 초콜릿`, putBox: '상자에 넣기', made: n => `${n}개 만듦`, empty: '아직 비어 있어요', backPick: '쿠키로 돌아가기',
+    shelf: '소장품', shelfCount: n => `${n}상자 소장`, boxN: n => `${n}번째 상자`, sealed: '상자가 가득 차서 소장품에 넣었어요'},
 }[LANG];
 const SHAPES = [20, 20, 26, 26, 39].map((c, i) => ({n: STR.shapes[i], c}));
 const CK = 1254;
@@ -501,7 +509,7 @@ function boxThumb(n, px) {
   c.style.aspectRatio = c.width + '/' + c.height; thumbs.set(key, c); return c;
 }
 const shelfEl = document.getElementById('shelf');
-const day = new Intl.DateTimeFormat({zh: 'zh-CN', ja: 'ja-JP', en: 'en-US'}[LANG], {year: 'numeric', month: 'short', day: 'numeric'});
+const day = new Intl.DateTimeFormat({zh: 'zh-CN', ja: 'ja-JP', ko: 'ko-KR', en: 'en-US'}[LANG], {year: 'numeric', month: 'short', day: 'numeric'});
 function fillShelf() {
   shelfEl.textContent = ''; shelfEl.scrollTop = 0;
   const px = Math.max(100, Math.min(200, (shelfEl.clientWidth - 48)/2));

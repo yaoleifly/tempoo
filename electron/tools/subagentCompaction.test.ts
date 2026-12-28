@@ -52,6 +52,18 @@ describe('estimateSubagentContextTokens', () => {
         expect(previous).toBe(40_100);
     });
 
+    it('keeps small real measurements unless the whole handoff signature matches', () => {
+        const cached = toolStep(1, 0, '', 1);
+        const noTool = { ...cached, response: { ...cached.response, messages: [] } };
+        for (const result of [noTool, toolStep(1, 0, 'ok'), toolStep(1, 1, 'ok', 1), toolStep(2, 0, 'ok', 1)]) {
+            const { usage } = estimateSubagentContextTokens(
+                { steps: [result], stepNumber: 1, messages: baseMessages },
+                { systemPrompt: '', toolDefinitionTokens: 0 }
+            );
+            expect(usage).toBeDefined();
+        }
+    });
+
     it('falls back to the heuristic without usage', () => {
         const { current, heuristic, usage } = estimateSubagentContextTokens(
             { steps: [], stepNumber: 1, messages: baseMessages },
@@ -87,6 +99,24 @@ describe('createSubagentCompactionStep', () => {
         });
         return { step, compact, log };
     };
+
+    it('verifies the first measurement past cached tool handoffs and keeps suspension across another handoff', async () => {
+        const { step, compact } = makeStep();
+        const high = toolStep(55_000, 100, 'ok');
+        const handoff = toolStep(1, 0, 'next', 1);
+        for (const [index, result] of [high, handoff, high, handoff, high].entries()) {
+            await step({ steps: [result], stepNumber: index + 1, messages: baseMessages });
+        }
+        expect(compact).toHaveBeenCalledTimes(1);
+        expect(handoff.usage.inputTokens).toBe(1);
+    });
+
+    it('still prices the full local history on a handoff', async () => {
+        const { step, compact } = makeStep();
+        const messages: ModelMessage[] = [{ role: 'user', content: 'long text '.repeat(30_000) }, ...baseMessages];
+        await step({ steps: [toolStep(1, 0, 'next', 1)], stepNumber: 1, messages });
+        expect(compact).toHaveBeenCalledTimes(1);
+    });
 
     it('never compacts step 0', async () => {
         const { step, compact } = makeStep();

@@ -3,6 +3,7 @@ package threadshttp
 import (
 	"context"
 	"database/sql"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -35,6 +36,9 @@ func TestSideChatCreate(t *testing.T) {
 	put := routetest.Obj(t, reg, "PUT", "/api/threads/"+id, `{"metadata":{"other":1}}`, 200)
 	if side(put) == nil {
 		t.Fatalf("lost on update: %s", put.String())
+	}
+	if m, _ := jsonx.AsObject(put.Val("metadata")); m == nil || js(m.Val("side")) != `{"parent":"agent:local:s-1","base":0,"run":false}` {
+		t.Fatalf("record %s", put.String())
 	}
 	for _, bad := range []string{`{"host":"local"}`, `"p1"`, `null`, `{"pane":7}`} {
 		o := routetest.Obj(t, reg, "POST", "/api/threads", `{"title":"Plain","noProject":true,"sideChat":`+bad+`}`, 201)
@@ -89,5 +93,78 @@ func TestSideChatIsKnownBeforeItsFirstFrame(t *testing.T) {
 	routetest.Obj(t, reg, "POST", "/api/threads", `{"title":"Why","noProject":true,"sideChat":{"pane":"p1"}}`, 201)
 	if got := strings.Join(order, " "); got != "thread_created known thread_created" {
 		t.Fatalf("order %q", got)
+	}
+}
+
+// Every client reads one record of a side chat: a branch asked for as one
+// says what it is beside and how much of it is copied, the switch is written
+// back without losing the rest, and the list has only that parent's.
+func TestSideChatRecord(t *testing.T) {
+	db, reg, _ := setupB22(t, &fakeNode{})
+	settled(t, db)
+	list := func(parent string) string {
+		t.Helper()
+		rows, _ := routetest.Want(t, reg, "GET", "/api/side-chats?parent="+url.QueryEscape(parent), "", 200).([]any)
+		var b strings.Builder
+		for _, v := range rows {
+			o, _ := jsonx.AsObject(v)
+			b.WriteString(js(o.Val("title")) + js(o.Val("base")) + js(o.Val("run")) + js(o.Val("isGenerating")) + " ")
+			if o.Val("parent") != parent || o.Val("updatedAt") == "" {
+				t.Errorf("row %s", js(o))
+			}
+		}
+		return strings.TrimSpace(b.String())
+	}
+	routetest.Obj(t, reg, "GET", "/api/side-chats", "", 400)
+	if got := list("t"); got != "" {
+		t.Fatalf("before any: %s", got)
+	}
+
+	plain := routetest.Obj(t, reg, "POST", "/api/threads/t/branch", `{"targetMessageId":"a","title":"plain"}`, 201)
+	if m, _ := jsonx.AsObject(plain.Val("metadata")); m.Has("side") {
+		t.Fatalf("an ordinary branch is marked: %s", js(m))
+	}
+	made := routetest.Obj(t, reg, "POST", "/api/threads/t/branch", `{"targetMessageId":"a","title":"why","side":true}`, 201)
+	m, _ := jsonx.AsObject(made.Val("metadata"))
+	if got := js(m.Val("side")); got != `{"parent":"t","base":2,"run":false}` {
+		t.Fatalf("record %s", got)
+	}
+	if n := len(made.Val("messages").([]any)); n != 2 {
+		t.Fatalf("%d copies", n)
+	}
+	if got := list("t"); got != `"why"2falsefalse` {
+		t.Fatalf("list %s", got)
+	}
+
+	id := made.Val("id").(string)
+	put := routetest.Obj(t, reg, "PUT", "/api/threads/"+id, `{"skipUpdatedAt":true,"metadata":{"side":{"parent":"t","base":2,"run":true}}}`, 200)
+	if m, _ := jsonx.AsObject(put.Val("metadata")); m.Val("branchOf") != "t" {
+		t.Fatalf("the switch lost the rest: %s", js(m))
+	}
+	if got := list("t"); got != `"why"2truefalse` {
+		t.Fatalf("list after the switch %s", got)
+	}
+	routetest.Obj(t, reg, "POST", "/api/threads/t/branch", `{"targetMessageId":"a","title":"runs","side":{"run":true}}`, 201)
+	if got := list("t"); !strings.Contains(got, `"runs"2truefalse`) || !strings.Contains(got, `"why"`) || strings.Contains(got, "plain") {
+		t.Fatalf("list of two %s", got)
+	}
+
+	// Beside an agent's session: one made before the record too.
+	routetest.Obj(t, reg, "POST", "/api/threads", `{"title":"new","noProject":true,"side":{"run":true},"sideChat":{"host":"local","pane":"p1","session":"s-1"}}`, 201)
+	thread(t, db, "old", "old", `{"sideChat":{"host":"local","pane":"p9","session":"s-1","agent":"Codex"}}`)
+	thread(t, db, "else", "else", `{"sideChat":{"host":"mac2","pane":"p1","session":"s-1"}}`)
+	thread(t, db, "moved", "moved", `{"side":{"parent":"agent:local:s-1","base":0,"run":false},"sideChat":{"host":"local","pane":"p1","session":"s-0"}}`)
+	thread(t, db, "broken", "broken", `{"side":{"parent":"agent:local:s-1"`)
+	got := list("agent:local:s-1")
+	for _, want := range []string{`"new"0truefalse`, `"old"0falsefalse`, `"moved"0falsefalse`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%s is not in %s", want, got)
+		}
+	}
+	if len(strings.Fields(got)) != 3 {
+		t.Errorf("list %s", got)
+	}
+	if got := list("agent:local:s-0"); got != "" {
+		t.Errorf("a side chat stayed with the session it left: %s", got)
 	}
 }

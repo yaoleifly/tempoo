@@ -86,7 +86,7 @@ func (s *CoreSource) handoffShell(pane string, t *jsonx.Object, parentOf func(in
 	}
 	unavailable := &RPCError{Code: "invalid_state", Message: "pane " + coreID(pane) + " is not an available shell: waiting for a macOS desktop terminal"}
 	line := handoffLine(t)
-	now, err := s.terminal(pane)
+	now, err := s.shellNow(pane, false)
 	if line == "" || err != nil || fgPid(now) != fgPid(t) || numOf(now, "pid") != float64(fgPid(t)) || now.Val("keep") != true ||
 		!IsShellTerminal(now) || IsRestingTerminal(now) || s.Claude.AgentOf(now) != "" {
 		return nil, unavailable
@@ -96,7 +96,7 @@ func (s *CoreSource) handoffShell(pane string, t *jsonx.Object, parentOf func(in
 	}
 	for waited := 0; waited < 12_000; waited += 250 {
 		s.sleep(250)
-		next, err := s.terminal(pane)
+		next, err := s.shellNow(pane, false)
 		if err != nil || fgPid(next) <= 1 || fgPid(next) == fgPid(t) || numOf(next, "pid") != float64(fgPid(next)) {
 			continue
 		}
@@ -110,7 +110,7 @@ func (s *CoreSource) handoffShell(pane string, t *jsonx.Object, parentOf func(in
 		if err := s.waitForPrompt(pane, 8_000); err != nil {
 			return nil, err
 		}
-		ready, err := s.terminal(pane)
+		ready, err := s.shellNow(pane, false)
 		if err != nil || fgPid(ready) != fgPid(next) || !IsShellTerminal(ready) || s.Claude.AgentOf(ready) != "" {
 			return nil, unavailable
 		}

@@ -9,7 +9,8 @@ import SwiftUI
 // Loud while live: the rail stays open on the whole run and the header
 // names what is happening now ("Exploring 3 files"). It only grows while
 // the turn runs, then folds into the one header row when the turn ends,
-// so the reply is the dominant thing in history.
+// so the reply is the dominant thing in history. That is how a run starts
+// with Settings → Tool calls on Automatic (ActivityFolding).
 
 struct ActivityPhase: Identifiable {
     enum Kind {
@@ -75,8 +76,6 @@ struct ActivityPhase: Identifiable {
         return stamped.isEmpty ? nil : stamped.reduce(0, +)
     }
 
-    private static let toolNameSepRe = try! NSRegularExpression(pattern: "[_-]+")
-
     /// Present progressive while live, past tense in history.
     func label(live: Bool, seconds: Double?) -> (verb: String, rest: String) {
         let n = parts.count
@@ -101,9 +100,9 @@ struct ActivityPhase: Identifiable {
         case .running:
             return (live ? String(localized: "Running") : String(localized: "Ran"), n == 1 ? String(localized: "1 command") : String(localized: "\(n) commands"))
         case .generic:
-            let names = Set(parts.compactMap(\.toolName))
-            if names.count == 1, let name = names.first {
-                let nm = Self.toolNameSepRe.stringByReplacingMatches(in: name, range: NSRange(name.startIndex..., in: name), withTemplate: " ")
+            // Compared, not gathered in a Set: that hashed every name whole.
+            if let name = parts.first?.toolName, parts.allSatisfy({ $0.toolName == name }) {
+                let nm = ToolRowLabel.spoken(name)
                 return (live ? String(localized: "Using") : String(localized: "Used"), n == 1 ? nm : "\(nm) ×\(n)")
             }
             return (live ? String(localized: "Working") : String(localized: "Worked"), n == 1 ? String(localized: "1 step") : String(localized: "\(n) steps"))
@@ -130,6 +129,9 @@ struct ActivitySegment: View {
     /// even while it streams. A relay where each bot thinks in turn laid
     /// every bot's thinking out one after another (yetone, room "all").
     var foldedWhileLive: Bool = false
+    /// The reader's fold of one thinking phase, by the phase's id: while
+    /// Fold thinking keeps its words for a tap.
+    let thoughtFold: (Int) -> Binding<Bool?>
 
     @State private var selected: Part?
     @Environment(WorkspaceModel.self) private var workspace: WorkspaceModel?
@@ -150,14 +152,14 @@ struct ActivitySegment: View {
         // A tap folds it even live: a long run's thinking must not fill
         // the screen with no way to close it (X feedback).
         if let userOpen { return userOpen }
-        // Settings → Chat "Auto-collapse reasoning" keeps the running turn's
-        // activity folded until it is opened, tools and all, as on desktop
-        // (messages_activity.go): gated on thinking alone, the first tool
-        // call laid the whole thinking out until the turn ended (Discord:
-        // Freedom, #869).
-        if live || holdOpen, foldedWhileLive || app?.settings.autoCollapseReasoning == true { return false }
-        return live || (holdOpen && holdSettled) || DevFlags.expandAll
+        if foldedWhileLive { return !live && !holdOpen && DevFlags.expandAll }
+        // A subagent's page is a transcript to read through.
+        let folding = holdSettled ? folding : folding.readOnly
+        return folding.opensRun(running: live || (holdOpen && holdSettled), thinkingOnly: parts.allSatisfy { $0.kind == .reasoning })
+            || (DevFlags.expandAll && !(folding.foldsThinking && (live || holdOpen)))
     }
+
+    private var folding: ActivityFolding { app?.folding ?? ActivityFolding() }
 
     private func seconds(_ phase: ActivityPhase, in phases: [ActivityPhase]) -> Double? {
         if let s = phase.thinkingSeconds { return s }
@@ -281,28 +283,48 @@ struct ActivitySegment: View {
     /// Tool rows speak for themselves; only thinking keeps a caption.
     private func rail(_ phases: [ActivityPhase]) -> some View {
         let allThinking = !phases.isEmpty && phases.allSatisfy { $0.kind == .thinking }
+        // Opened by hand the run is there whole.
+        let foldsThoughts = folding.foldsThinking && userOpen != true
         return VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(phases.enumerated()), id: \.element.id) { i, phase in
                 if phase.kind == .thinking {
                     let liveEdge = live && i == phases.count - 1
+                    let fold = thoughtFold(phase.id)
+                    let open = !foldsThoughts || fold.wrappedValue == true
+                    let text = ReasoningRow.joined(phase.parts.map(\.text))
                     VStack(alignment: .leading, spacing: 4) {
-                        if !allThinking && !liveEdge {
+                        if foldsThoughts, !text.isEmpty {
+                            let l = phase.label(live: liveEdge, seconds: seconds(phase, in: phases))
+                            Button {
+                                Haptics.selection()
+                                withAnimation(.snappy(duration: 0.22)) { fold.wrappedValue = !open }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    labelText(l.verb, l.rest, emphasis: 0.85)
+                                    Image(systemName: "chevron.down")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.tertiary)
+                                        .rotationEffect(.degrees(open ? 180 : 0))
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.vertical, 5)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            // Over the selectable words, which took its taps.
+                            .zIndex(1)
+                        } else if !allThinking && !liveEdge {
                             let l = phase.label(live: false, seconds: seconds(phase, in: phases))
                             labelText(l.verb, l.rest, emphasis: 0.85)
                         }
-                        let text = ReasoningRow.joined(phase.parts.map(\.text))
-                        if !text.isEmpty {
+                        if !text.isEmpty, open {
                             // Flows in at an even pace (Reveal): the model
                             // sends thinking in bursts of a few characters at
                             // uneven gaps, and each burst popped in whole.
                             // The same view before and after the edge moves
                             // on, so what is still pending flows in too.
-                            Reveal(text: text, streaming: liveEdge && phase.parts.contains { $0.state == "streaming" }, fromStart: false) { shown, _, tail in
-                                Text(shown)
-                                    .font(.subheadline)
-                                    .foregroundStyle(Theme.Text.secondary)
-                                    .modifier(StreamTail(tail: tail))
-                                    .textSelection(.enabled)
+                            Reveal(text: text, streaming: liveEdge && phase.parts.contains { $0.state == "streaming" }, fromStart: false) { shown, live, tail in
+                                LiveThinking(text: shown, live: live, tail: tail)
                             }
                         }
                     }

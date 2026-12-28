@@ -110,7 +110,8 @@ func TestTurnGuide(t *testing.T) {
 			}
 		}
 	}
-	unq := strings.NewReplacer(`\n`, "\n", `\"`, `"`, `<`, "<", `>`, ">", `&`, "&").Replace(body)
+	plain := strings.NewReplacer(`\n`, "\n", `\"`, `"`, `<`, "<", `>`, ">", `&`, "&")
+	unq := plain.Replace(body)
 	for _, want := range []string{
 		"TODAY'S TIME-CLUE REFERENCES (temporary, not this user's current message): [",
 		"More candidates: resolve date " + today + " in ",
@@ -124,5 +125,29 @@ func TestTurnGuide(t *testing.T) {
 	}
 	if t.Failed() {
 		t.Logf("request: %.3000s", unq)
+	}
+
+	// The clues are said again only once they changed (postmortem 613): over the
+	// whole conversation the third turn sends, no two blocks are the same.
+	turnEvents(t, ws, generate(t, ws, tid, model, "third "+tag), tid)
+	body = ""
+	for _, k := range []mockllm.Kind{mockllm.KindResponses, mockllm.KindChat} {
+		for _, r := range llm.RequestsOf(k) {
+			if r.Stream && strings.Contains(r.LastUserText(), "third "+tag) {
+				body = string(r.Body)
+			}
+		}
+	}
+	unq = plain.Replace(body)
+	seen := map[string]bool{}
+	for _, part := range strings.Split(unq, "<time_clues>\n")[1:] {
+		block, _, _ := strings.Cut(part, "\n</time_clues>")
+		if seen[block] {
+			t.Errorf("the conversation says the same clues twice: %.600s", block)
+		}
+		seen[block] = true
+	}
+	if n := strings.Count(unq, "TODAY'S TIME-CLUE REFERENCES (temporary"); n == 0 || n != len(seen) {
+		t.Errorf("the clues are in the third request %d times, in %d different blocks", n, len(seen))
 	}
 }

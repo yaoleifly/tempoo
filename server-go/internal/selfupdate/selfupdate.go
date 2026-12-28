@@ -58,6 +58,12 @@ const (
 	CronMargin         = 2 * time.Minute
 	HealthyAfter       = 30 * time.Second
 	DefaultReleasesURL = "https://api.github.com/repos/yetone/alma-releases/releases/latest"
+
+	// FeedURL is the same object from where the packages themselves are.
+	// GitHub answers 60 requests an hour from one address, and servers
+	// behind a shared one were told HTTP 403 (Discord: Zhu_Low_Key).
+	FeedURL  = "https://updates.alma.now/latest-server.json"
+	feedWait = 10 * time.Second
 )
 
 // Mode is AutoMode.
@@ -847,6 +853,24 @@ func fetchError(ctx context.Context, err error) error {
 	return errors.New("fetch failed")
 }
 
+// LatestRelease is latestRelease: url's release when the server was given
+// one, else the feed's, and GitHub's while the feed has none to say.
+func LatestRelease(url string, client *http.Client) func(ctx context.Context) (any, error) {
+	if url != "" {
+		return ReleaseFetcher(url, client)
+	}
+	feed, github := ReleaseFetcher(FeedURL, client), ReleaseFetcher(DefaultReleasesURL, client)
+	return func(ctx context.Context) (any, error) {
+		fctx, cancel := context.WithTimeout(ctx, feedWait)
+		r, err := feed(fctx)
+		cancel()
+		if err == nil && r != nil {
+			return r, nil
+		}
+		return github(ctx)
+	}
+}
+
 // ReleaseFetcher is releaseFetcher: GitHub's latest release (or url's
 // object of the same shape) through client; nil when there is none yet.
 func ReleaseFetcher(url string, client *http.Client) func(ctx context.Context) (any, error) {
@@ -866,6 +890,9 @@ func ReleaseFetcher(url string, client *http.Client) func(ctx context.Context) (
 			return nil, nil
 		}
 		if res.StatusCode < 200 || res.StatusCode > 299 {
+			if res.Header.Get("X-RateLimit-Remaining") == "0" {
+				return nil, fmt.Errorf("Update check failed: too many requests to GitHub from this network, try again in an hour (HTTP %d)", res.StatusCode)
+			}
 			return nil, fmt.Errorf("Update check failed: HTTP %d", res.StatusCode)
 		}
 		b, err := io.ReadAll(res.Body)

@@ -171,6 +171,18 @@ func TestNodeLessCompactionOverheadMoved(t *testing.T) {
 	}
 }
 
+func TestNodeLessToolHandoffPricesFullHistory(t *testing.T) {
+	tt, b, _, _ := nodeLessCompactTurn(t, nil)
+	c := tt.newCompaction(nil, nil)
+	c.startCall()
+	opts := ai.PrepareStepOptions{StepNumber: 3, Steps: []*ai.StepResult{cachedToolHandoffStep()}}
+	msgs := append(longToolLoop(), ai.UserMessage(strings.Repeat("large result ", 20000)))
+	out, _ := c.step(tt.ctx, opts, msgs, nil, func() {})
+	if out == nil || b.compacts != 0 {
+		t.Fatalf("expected local compaction, got %d messages and %d bridge calls", len(out), b.compacts)
+	}
+}
+
 // TestNodeLessCompactionSummaryModel: settings.chat.autoCompact.summaryModel
 // is not the turn's model. The summary is made on it (presendInGo's summary
 // model), not asked of Node.

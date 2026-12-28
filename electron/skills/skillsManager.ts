@@ -6,6 +6,7 @@ import { app } from '../headless/electron-shim';
 import { createHash } from 'crypto';
 import { parseFrontmatter } from './frontmatter-repair';
 import { agentPluginSkillDirs, agentPluginsDir } from '../agentPlugins';
+import { fileAnswers, folderAnswers } from '../folder-answers';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -13,6 +14,9 @@ const __dirname = path.dirname(__filename);
 
 /** Bundled skills that no installed or project skill may shadow (see loadSkills). */
 const PINNED_BUNDLED_SKILLS = new Set(['herdr']);
+
+/** In a personal skill's folder: it stands in for the built-in skill of the same name (writableSkillDir). */
+const OWN_COPY_FILE = '.replaces-built-in';
 
 // Skill metadata from YAML frontmatter
 export interface SkillMetadata {
@@ -159,6 +163,9 @@ export function platformSkillOffered(platform: string, arch: string): Record<str
 
 /** Skills that hand the work to other agents; a Task subagent is not offered them (subagentSplit). */
 export const HANDOFF_SKILLS: ReadonlySet<string> = new Set(['herdr', 'lead', 'legion', 'board']);
+
+/** How long a skill folder may take to answer (folder-answers.ts). */
+const SKILL_WAIT_MS = 3000;
 
 class SkillsManager {
     private skills: Map<string, Skill> = new Map();
@@ -406,6 +413,9 @@ class SkillsManager {
         } catch {
             return skills;
         }
+        // A folder macOS holds back until somebody answers its question is left
+        // out: reading it would never return, and no chat would (postmortem 691).
+        if (depth === 0 && !(await folderAnswers(dirPath, SKILL_WAIT_MS))) return skills;
 
         try {
             const entries = await fsp.readdir(dirPath, { withFileTypes: true });
@@ -418,7 +428,7 @@ class SkillsManager {
                 if (!isDir && entry.isSymbolicLink()) {
                     try {
                         const stat = await fsp.stat(skillDir);
-                        isDir = stat.isDirectory();
+                        isDir = stat.isDirectory() && (await folderAnswers(skillDir, SKILL_WAIT_MS));
                     } catch {
                         // Broken symlink, skip it
                         continue;
@@ -439,6 +449,7 @@ class SkillsManager {
                 }
 
                 try {
+                    if (!(await fileAnswers(skillMdPath, SKILL_WAIT_MS))) continue;
                     const fullContent = await fsp.readFile(skillMdPath, 'utf-8');
                     const parsed = this.parseSkillMd(fullContent);
 
@@ -649,7 +660,8 @@ class SkillsManager {
         }
         for (const skill of personalSkills) {
             const key = skill.name.toLowerCase();
-            if (bundledNames.has(key)) continue;
+            // The user's version of a built-in skill stands in for it.
+            if (bundledNames.has(key) && (pinned(key) || !fs.existsSync(path.join(skill.path, OWN_COPY_FILE)))) continue;
             skillsByName.set(key, skill);
         }
         // Bundled skills fill any name not already taken by project/codex (the only
@@ -955,11 +967,41 @@ class SkillsManager {
     }
 
     /**
+     * The folder an update of the skill in dir is written to: dir, or for a
+     * built-in skill the user's copy of it, made now when there is none
+     * (Discord: jujuxia — it was written into the app itself, and gone with the
+     * next update). server-go/internal/skills/owncopy.go does the same.
+     */
+    async writableSkillDir(dir: string): Promise<{ dir: string; made: boolean }> {
+        const bundledDir = await this.resolveBundledSkillsDir();
+        const name = bundledDir ? path.relative(bundledDir, dir) : '';
+        if (!name || name.startsWith('..') || path.isAbsolute(name)) return { dir, made: false };
+        if (PINNED_BUNDLED_SKILLS.has(name.toLowerCase())) throw new Error(`The built-in skill ${name} can't be changed`);
+        this.ensurePersonalSkillsDir();
+        for (let i = 1; i < 100; i++) {
+            const own = path.join(this.personalSkillsPath, i === 1 ? name : `${name}-${i}`);
+            if (fs.existsSync(path.join(own, OWN_COPY_FILE))) return { dir: own, made: false };
+            // A folder of that name without the mark is a skill of the user's own.
+            if (fs.lstatSync(own, { throwIfNoEntry: false })) continue;
+            try {
+                fs.cpSync(dir, own, { recursive: true });
+                fs.writeFileSync(path.join(own, OWN_COPY_FILE), `${name}\n`, 'utf-8');
+            } catch (error) {
+                fs.rmSync(own, { recursive: true, force: true });
+                throw error;
+            }
+            return { dir: own, made: true };
+        }
+        throw new Error(`No folder for a copy of ${name}`);
+    }
+
+    /**
      * Scan bundled skills directly from their source directory.
      * These are read-only and always reflect the current app version. Bundled
      * skills are authoritative against same-named skills in ~/.config/alma,
      * ~/.claude (skills + plugins), and ~/.agents — those sources cannot
-     * shadow a bundled skill. Project (<workspace>/.alma) and Codex (~/.codex)
+     * shadow a bundled skill, except the user's version of one (OWN_COPY_FILE).
+     * Project (<workspace>/.alma) and Codex (~/.codex)
      * skills can still override.
      */
     private async scanBundledSkills(): Promise<FileSystemSkill[]> {

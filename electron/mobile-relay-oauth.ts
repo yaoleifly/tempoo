@@ -50,7 +50,7 @@ export function looksLikeRelayToken(token: unknown): token is string {
     return typeof token === 'string' && token.split('.').length === 3 && token.length > 20;
 }
 
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
     return text.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] as string);
 }
 

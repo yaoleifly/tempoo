@@ -9,7 +9,7 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
-// Subagent cards take Tool Card Default Expand and the turn's Collapse all,
+// Subagent cards take the Tool calls setting and the turn's Collapse all,
 // and a folded turn keeps later cards folded (Discord: kokoro).
 
 const (

@@ -85,8 +85,8 @@ func TestE2EHdcWorkingHoldsStill(t *testing.T) {
 	}
 	y0 := last()
 	n := 0
-	for k := range ps.open {
-		if strings.HasPrefix(k, "steps:") && !strings.HasPrefix(k, "steps:bz") && !ps.open[k] { // above the view, not the last run
+	for _, k := range hdcStepRunKeys(ps) {
+		if !strings.HasPrefix(k, "steps:bz") && !ps.open[k] { // above the view, not the last run
 			ps.open[k] = true
 			n++
 		}

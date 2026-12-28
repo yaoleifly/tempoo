@@ -12,6 +12,9 @@ package mobilerelay
 //   - phone: whether a phone holds a tunnel right now, and when one last
 //     sent anything through the relay.
 //
+// Then what the relay can do (relaycaps.go): push, whether it can deliver
+// notifications, and turn, whether it hands out TURN servers.
+//
 // Every hop answers on its own: one that fails carries "error" and the
 // others still report.
 
@@ -71,9 +74,12 @@ func (rt *Runtime) PingRTT(ctx context.Context) (time.Duration, error) {
 
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
 
-// healthzURL is the relay's /healthz for the stored relay address (which
-// may be ws(s):// or carry a path).
-func healthzURL(serverURL string) (string, error) {
+// healthzURL is the relay's /healthz.
+func healthzURL(serverURL string) (string, error) { return relayEndpoint(serverURL, "/healthz") }
+
+// relayEndpoint is path on the stored relay address (which may be ws(s)://
+// or carry a path of its own).
+func relayEndpoint(serverURL, path string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(serverURL))
 	if err != nil || u.Host == "" {
 		return "", errors.New("invalid relay address")
@@ -87,7 +93,7 @@ func healthzURL(serverURL string) (string, error) {
 	default:
 		return "", errors.New("invalid relay address")
 	}
-	u.Path = strings.TrimRight(u.Path, "/") + "/healthz"
+	u.Path = strings.TrimRight(u.Path, "/") + path
 	u.RawQuery, u.Fragment = "", ""
 	return u.String(), nil
 }
@@ -254,17 +260,21 @@ func (s *Service) probe(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 		key string
 		val *jsonx.Object
 	}
-	done := make(chan hop, 2)
-	go func() { done <- hop{"relay", probeHealthz(ctx, hc, c.serverURL)} }()
-	go func() {
-		if s.Relay == nil {
-			done <- hop{"tunnel", nil}
-			return
-		}
-		done <- hop{"tunnel", probeTunnel(ctx, s.Relay)}
-	}()
+	hops := []func() hop{
+		func() hop { return hop{"relay", probeHealthz(ctx, hc, c.serverURL)} },
+		func() hop { return hop{"turn", probeTurn(ctx, hc, c.serverURL, c.registrationKey)} },
+	}
+	if s.Relay != nil {
+		hops = append(hops,
+			func() hop { return hop{"tunnel", probeTunnel(ctx, s.Relay)} },
+			func() hop { return hop{"push", probePush(ctx, s.Relay)} })
+	}
+	done := make(chan hop, len(hops))
+	for _, run := range hops {
+		go func() { done <- run() }()
+	}
 	out := jsonx.NewObject()
-	for range 2 {
+	for range hops {
 		h := <-done
 		if h.val != nil {
 			out.Set(h.key, h.val)

@@ -306,6 +306,7 @@ func TestSnapshotFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	base = filepath.Join(base, ".config") // where Linux keeps the data
 	root := filepath.Join(base, "rec")
 	outside := filepath.Join(base, "rec-evil")
 	for _, d := range []string{root, outside} {

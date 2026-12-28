@@ -44,7 +44,7 @@ final class ScreenLaptopTests: XCTestCase {
     }
 
     func testEveryRowIsAsWideAsTheKeyboard() {
-        for row in ScreenLaptopKeys.rows(function: true, mac: true) + [ScreenLaptopKeys.functionPlain, ScreenLaptopKeys.home] {
+        for row in ScreenLaptopKeys.rows(function: true, mac: true) + [ScreenLaptopKeys.functionPlain, ScreenLaptopKeys.home, ScreenLaptopKeys.spaceLinux] {
             XCTAssertEqual(ScreenLaptopKeys.units(row), ScreenLaptopKeys.rowUnits, accuracy: 0.0001, "\(row.map(\.id))")
         }
     }
@@ -52,6 +52,18 @@ final class ScreenLaptopTests: XCTestCase {
     func testKeyIDsAreUnique() {
         let ids = ScreenLaptopKeys.rows(function: true, mac: true).flatMap { $0.map(\.id) }
             + [ScreenLaptopKeys.left, ScreenLaptopKeys.up, ScreenLaptopKeys.down, ScreenLaptopKeys.right].map(\.id)
+        XCTAssertEqual(Set(ids).count, ids.count)
+    }
+
+    func testLinuxHasSuperWhereThePCHasIt() {
+        func mods(linux: Bool) -> [ScreenModifier] {
+            ScreenLaptopKeys.rows(function: false, mac: false, linux: linux).last!.compactMap {
+                if case .modifier(let m) = $0.action { m } else { nil }
+            }
+        }
+        XCTAssertFalse(mods(linux: false).contains(.sup))
+        XCTAssertEqual(mods(linux: true), [.ctrl, .sup, .opt, .opt, .sup])
+        let ids = ScreenLaptopKeys.spaceLinux.map(\.id)
         XCTAssertEqual(Set(ids).count, ids.count)
     }
 

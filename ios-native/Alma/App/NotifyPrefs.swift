@@ -87,6 +87,7 @@ enum NotifyPrefs {
         let p = (preferred ?? "en").lowercased()
         if p.hasPrefix("zh") { return "zh" }
         if p.hasPrefix("ja") { return "ja" }
+        if p.hasPrefix("ko") { return "ko" }
         return "en"
     }
 

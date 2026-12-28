@@ -2,8 +2,13 @@ package app
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestBdIssuesBody(t *testing.T) {
@@ -91,5 +96,75 @@ func TestBdCanCreateIssue(t *testing.T) {
 	}
 	if a.bdCanCreateIssue(st, &bdCard{ID: "c_2", BoardID: "b_2"}) {
 		t.Error("a board with no remote has nowhere to open it")
+	}
+}
+
+func TestBdCreateSendsTypedText(t *testing.T) {
+	const typed = "Use as many subagents as the system can take."
+	for _, c := range []struct {
+		name, action string
+		create       func(*App, *bdState, string)
+		saveFails    bool
+		want         []string
+	}{
+		{"issue", "issue", (*App).bdCreateIssue, false, []string{"PATCH", "POST issue with " + typed}},
+		{"project item", "item", (*App).bdAddItem, false, []string{"PATCH", "POST item with " + typed}},
+		{"text not saved", "issue", (*App).bdCreateIssue, true, []string{"PATCH"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+			board := bdBoard{ID: "b1"}
+			card := bdCard{ID: "c1", BoardID: "b1", Title: "Better graphics", Column: "doing"}
+			reqs := make(chan string, 8)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch {
+				case r.Method == http.MethodPatch:
+					reqs <- "PATCH"
+					if c.saveFails {
+						w.WriteHeader(http.StatusInternalServerError)
+						return
+					}
+					_ = json.NewDecoder(r.Body).Decode(&card)
+				case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/cards/c1/"+c.action):
+					reqs <- "POST " + c.action + " with " + card.Body
+				case strings.HasSuffix(r.URL.Path, "/boards"):
+					_ = json.NewEncoder(w).Encode(map[string]any{"boards": []bdBoard{board}})
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"board": board, "cards": []bdCard{card}, "card": card})
+			}))
+			defer srv.Close()
+			old := bdRemoteBase
+			bdRemoteBase = func(string) string { return srv.URL }
+			defer func() { bdRemoteBase = old }()
+
+			posted := make(chan func(), 64)
+			a := New()
+			defer a.cancel()
+			a.post = func(fn func()) { posted <- fn }
+			st := a.bdUse("h1")
+			a.bdBackend(st)
+			st.boards, st.boardID, st.cards = []bdBoard{board}, "b1", []bdCard{card}
+			a.bdOpenCard("c1")
+			st.detForm.body = typed
+			c.create(a, st, "c1")
+			for st.acting != "" || st.inflight > 0 {
+				select {
+				case fn := <-posted:
+					fn()
+				case <-time.After(5 * time.Second):
+					t.Fatal("no answer")
+				}
+			}
+			close(reqs)
+			var got []string
+			for r := range reqs {
+				got = append(got, r)
+			}
+			if !reflect.DeepEqual(got, c.want) {
+				t.Errorf("requests = %q, want %q", got, c.want)
+			}
+		})
 	}
 }

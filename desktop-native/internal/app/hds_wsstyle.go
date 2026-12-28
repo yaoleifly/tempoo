@@ -27,6 +27,7 @@ const (
 	hdsWsCards    = "cards"
 	hdsWsDeck     = "deck"
 	hdsWsDropdown = "dropdown"
+	hdsWsTree     = "tree" // no filter: the list is folders (hds_tree.go)
 
 	hdsWsStylePref = "alma.herdr.workspaceStyle"
 	// hdsWsCardsFolded is how many cards show before "N more".
@@ -48,7 +49,7 @@ var hdsWsCurve = ui.CubicBezier(.23, 1, .32, 1)
 type hdsWsChevronKey struct{}
 
 func hdsWsStyleOK(s string) bool {
-	return s == hdsWsChips || s == hdsWsCards || s == hdsWsDeck || s == hdsWsDropdown
+	return s == hdsWsChips || s == hdsWsCards || s == hdsWsDeck || s == hdsWsDropdown || s == hdsWsTree
 }
 
 // hdsWsStat is what a card says of its space.
@@ -155,6 +156,7 @@ func (a *App) hdsWsStyleItems(c *ui.Context, p *theme.Palette) {
 		{hdsWsCards, i18n.T("herdr.sidebar.wsStyleCards", "Cards")},
 		{hdsWsDeck, i18n.T("herdr.sidebar.wsStyleDeck", "Deck")},
 		{hdsWsDropdown, i18n.T("herdr.sidebar.wsStyleDropdown", "Dropdown")},
+		{hdsWsTree, i18n.T("herdr.sidebar.wsStyleTree", "Tree")},
 	} {
 		if hdsPopTick(c, p, "wsstyle-"+o.v, o.label, cur == o.v).Clicked() && s.moreMenu {
 			s.moreMenu = false
@@ -412,7 +414,11 @@ func (a *App) hdsWsMenu(sel hdsSel, b ui.Element, ws *herdr.Workspace) {
 	w := *ws
 	muted := sel.State.Muted != nil && sel.State.Muted[ws.ID]
 	pinned := sel.Host != nil && a.hdsIsWorkspacePinned(sel.Host.ID, *ws)
-	a.hdsOpenCtx(&hdsCtxMenu{ws: &w, x: bb.X + x, y: bb.Y + y, muted: muted, canMu: sel.State.Muted != nil, pinned: pinned})
+	host := ""
+	if sel.Host != nil {
+		host = sel.Host.ID
+	}
+	a.hdsOpenCtx(&hdsCtxMenu{host: host, ws: &w, x: bb.X + x, y: bb.Y + y, muted: muted, canMu: sel.State.Muted != nil, pinned: pinned})
 }
 
 // hdsWsPress is a card's press: a little smaller while held.

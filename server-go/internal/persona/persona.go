@@ -156,7 +156,8 @@ func Load(req Request) (*Context, error) {
 	}
 	cfg := filepath.Join(home, ".config", "alma")
 	c := &Context{}
-	owner, err := c.loadUser(cfg, req.WorkspacePath)
+	own := botUserPath(cfg, req.SoulPath)
+	owner, err := c.loadUser(cfg, req.WorkspacePath, own)
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +165,9 @@ func Load(req Request) (*Context, error) {
 	if n := owner["name"]; n != "" {
 		c.OwnerName = n
 	}
-	c.UserMdMissing = len(owner) == 0
+	// A bot's own file needs no name in it: the setup text would have the
+	// bot write the shared one.
+	c.UserMdMissing = len(owner) == 0 && own == ""
 	if err := c.loadSoul(cfg, req.SoulPath); err != nil {
 		return nil, err
 	}
@@ -191,10 +194,28 @@ var (
 	soulHomeRE  = lazyre.New(`我住在[` + jsS + `]*[^` + jsS + `]+[` + jsS + `]*的[` + jsS + `]*(?:Mac|电脑|Windows|Linux)[` + jsS + `]*里[。.]?`)
 )
 
-func (c *Context) loadUser(cfg, ws string) (map[string]string, error) {
+// botUserPath is the USER.md beside a bot's own SOUL.md, or "" when it has
+// none (then it reads the shared one). A bot that answers somebody else's
+// chat would otherwise take them for the owner (Discord: Grex).
+func botUserPath(cfg, soulPath string) string {
+	soulPath = strings.TrimSpace(soulPath)
+	if soulPath == "" || filepath.Dir(soulPath) == filepath.Clean(cfg) {
+		return ""
+	}
+	p := filepath.Join(filepath.Dir(soulPath), "USER.md")
+	raw, err := readText(p)
+	if err != nil || jsonx.TrimJS(raw) == "" {
+		return ""
+	}
+	return p
+}
+
+func (c *Context) loadUser(cfg, ws, own string) (map[string]string, error) {
 	owner := map[string]string{}
-	userPath := filepath.Join(cfg, "USER.md")
-	if ws != "" {
+	userPath, text := filepath.Join(cfg, "USER.md"), userText
+	if own != "" {
+		userPath, text = own, botUserText
+	} else if ws != "" {
 		if p := filepath.Join(ws, "USER.md"); exists(p) {
 			userPath = p
 		}
@@ -210,7 +231,7 @@ func (c *Context) loadUser(cfg, ws string) (map[string]string, error) {
 	if content == "" {
 		return owner, nil
 	}
-	c.UserContext = fill(userText, "${userContent}", content)
+	c.UserContext = fill(text, "${userContent}", content)
 	if m := frontRE.FindStringSubmatch(content); m != nil {
 		for _, line := range strings.Split(m[1], "\n") {
 			if lm := ownerLineRE.FindStringSubmatch(line); lm != nil && lm[1] != "__proto__" {

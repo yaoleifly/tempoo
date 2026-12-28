@@ -5,10 +5,13 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/webfiles"
 )
 
 // The Web UI of alma-server: this app compiled for browsers (GOOS=js
@@ -20,10 +23,11 @@ import (
 // PWA manifest and home-screen icons).
 const webAssets = "resources/web"
 
-// buildWeb builds the site into dir: index.html, Go's loader and the app's
-// WebAssembly, both named by their content so the server may let browsers
-// keep them (the page itself is never cached), the wasm only gzipped (the
-// server sends it as is), and the PWA files.
+// buildWeb builds the site into dir: index.html, Go's loader, the app's
+// WebAssembly and the big files it fetches when it needs them
+// (internal/webfiles), all named by their content so the server may let
+// browsers keep them (the page itself is never cached), the wasm only
+// gzipped (the server sends it as is), and the PWA files.
 func buildWeb(wt, dir, version string) error {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return err
@@ -59,22 +63,22 @@ func buildWeb(wt, dir, version string) error {
 	}
 	wasmName := "alma." + contentHash(wasm) + ".wasm"
 	loaderName := "wasm_exec." + contentHash(loader) + ".js"
-	var gz bytes.Buffer
-	zw, _ := gzip.NewWriterLevel(&gz, gzip.BestCompression)
-	if _, err := zw.Write(wasm); err != nil {
-		return err
-	}
-	if err := zw.Close(); err != nil {
+	gz, err := gzipped(wasm)
+	if err != nil {
 		return err
 	}
 	// The gzipped copy alone: the server sends it as is, or unzips it for
 	// a browser that takes no gzip. The plain one was another 42 MB in
 	// every update, the wasm changing with every release (Discord: tangcuyu).
 	files := map[string][]byte{
-		wasmName + ".gz": gz.Bytes(),
+		wasmName + ".gz": gz,
 		loaderName:       loader,
-		"index.html":     []byte(webPage(wasmName, loaderName)),
 	}
+	names, err := addWebFiles(wt, files)
+	if err != nil {
+		return err
+	}
+	files["index.html"] = []byte(webPage(wasmName, loaderName, names))
 	for name, b := range files {
 		if err := os.WriteFile(filepath.Join(stage, name), b, 0o644); err != nil {
 			return err
@@ -89,8 +93,42 @@ func buildWeb(wt, dir, version string) error {
 	if err := os.Rename(stage, dir); err != nil {
 		return err
 	}
-	logf("Web UI: %s (%.1f MB, %.1f MB gzipped)", dir, float64(len(wasm))/1e6, float64(gz.Len())/1e6)
+	logf("Web UI: %s (%.1f MB, %.1f MB gzipped)", dir, float64(len(wasm))/1e6, float64(len(gz))/1e6)
 	return nil
+}
+
+// addWebFiles adds the files of webfiles.Paths to files, the page's by
+// their names there, and returns those names by the app's. Fonts go gzipped
+// like the wasm; the others are compressed already.
+func addWebFiles(wt string, files map[string][]byte) (map[string]string, error) {
+	names := map[string]string{}
+	for name, path := range webfiles.Paths {
+		b, err := os.ReadFile(filepath.Join(wt, path))
+		if err != nil {
+			return nil, err
+		}
+		ext := filepath.Ext(name)
+		hashed := strings.TrimSuffix(name, ext) + "." + contentHash(b) + ext
+		names[name] = hashed
+		if ext == ".ttf" {
+			if b, err = gzipped(b); err != nil {
+				return nil, err
+			}
+			hashed += ".gz"
+		}
+		files[hashed] = b
+	}
+	return names, nil
+}
+
+func gzipped(b []byte) ([]byte, error) {
+	var gz bytes.Buffer
+	zw, _ := gzip.NewWriterLevel(&gz, gzip.BestCompression)
+	if _, err := zw.Write(b); err != nil {
+		return nil, err
+	}
+	err := zw.Close()
+	return gz.Bytes(), err
 }
 
 func contentHash(b []byte) string {
@@ -100,8 +138,17 @@ func contentHash(b []byte) string {
 
 // webPage is the shell: a spinner while the app loads, then the app's
 // window, which fills the page. The bar colours are the default themes'
-// window backgrounds (main.go).
-func webPage(wasm, loader string) string {
+// window backgrounds (main.go). The app's fetch starts before the loader's:
+// it is what the page waits for. files are the names of internal/webfiles.
+//
+// Safari keeps no answer over 10 MB, unzipped, and fetched the whole app at
+// every reload (#164): there the page keeps the gzipped file itself, in
+// IndexedDB, which plain http has too. Without a store, or with a broken
+// one, it loads as elsewhere. Other browsers keep the file, and what they
+// compiled it to along with it, which they would not for an answer made on
+// the page.
+func webPage(wasm, loader string, files map[string]string) string {
+	list, _ := json.Marshal(files) // sorted by name
 	return fmt.Sprintf(`<!doctype html>
 <html lang="en">
   <head>
@@ -132,10 +179,42 @@ func webPage(wasm, loader string) string {
     <svg class="spinner" viewBox="0 0 24 24" role="progressbar" aria-label="Loading">
       <g transform="translate(12 12)">%[3]s</g>
     </svg>
+    <script>
+      window.almaFiles = %[4]s
+      const wasm = "%[1]s"
+      const whole = () => fetch(wasm)
+      const asked = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
+      const orLate = (p) => Promise.race([p.catch(() => {}), new Promise((ok) => setTimeout(ok, 1000))])
+      const kept = async () => {
+        const open = indexedDB.open("alma-web", 1)
+        open.onupgradeneeded = () => open.result.createObjectStore("files")
+        const db = await orLate(asked(open))
+        if (db) db.onversionchange = () => db.close()
+        const store = (mode) => db.transaction("files", mode).objectStore("files")
+        const old = db && await orLate(asked(store("readonly").get(wasm)))
+        let zipped = old && old.stream()
+        if (!zipped) {
+          const r = await fetch(wasm + "?packed")
+          if (!r.ok) throw new Error(r.status)
+          zipped = r.body
+          if (db) {
+            const [now, copy] = zipped.tee()
+            zipped = now
+            new Response(copy).blob().then((b) => { const s = store("readwrite"); s.clear(); s.put(b, wasm) }).catch(() => {})
+          }
+        }
+        return new Response(zipped.pipeThrough(new DecompressionStream("gzip")), { headers: { "Content-Type": "application/wasm" } })
+      }
+      const safari = navigator.vendor.startsWith("Apple") && "DecompressionStream" in window
+      const app = safari ? kept() : whole()
+      app.catch(() => {})
+    </script>
     <script src="%[2]s"></script>
     <script>
       const go = new Go()
-      WebAssembly.instantiateStreaming(fetch("%[1]s"), go.importObject)
+      const start = (app) => WebAssembly.instantiateStreaming(app, go.importObject)
+      start(app)
+        .catch((e) => { if (!safari) throw e; try { indexedDB.deleteDatabase("alma-web") } catch {} return start(whole()) })
         .then((r) => go.run(r.instance))
         .catch((e) => {
           const p = document.createElement("p")
@@ -146,7 +225,7 @@ func webPage(wasm, loader string) string {
     </script>
   </body>
 </html>
-`, wasm, loader, spinnerLines())
+`, wasm, loader, spinnerLines(), list)
 }
 
 func spinnerLines() string {

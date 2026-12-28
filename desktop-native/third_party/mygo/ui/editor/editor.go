@@ -329,7 +329,13 @@ func (ed *editor) sync() {
 		}
 		for i := range ed.marked {
 			m := &ed.marked[i]
+			n := m.End - m.Start
 			m.Start, m.End = mapOffset(m.Start, cs, biasLeft), mapOffset(m.End, cs, biasRight)
+			if m.End-m.Start != n {
+				// An edit of the text composed ends the composition: the
+				// input method would replace what the edit put there.
+				ed.markedActive = false
+			}
 		}
 		// The view stays on the line it shows.
 		ed.anchorLine = mapLine(ed.anchorLine, cs)

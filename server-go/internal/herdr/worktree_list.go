@@ -36,6 +36,9 @@ type Worktree struct {
 	// Gone: its folder was deleted (git's "prunable").
 	Gone   bool
 	Locked bool
+	// Folder: a folder of worktrees, one of each repository in the main
+	// folder (worktree_folder.go).
+	Folder bool
 }
 
 // parseWorktreeList reads `git worktree list --porcelain`.
@@ -183,7 +186,7 @@ func gitWhere(cwd, machine string, ask MachineExec) (GitRun, error) {
 	}
 	if distro, posix, ok := wslGuestFolder(cwd); ok && runtime.GOOS == "windows" {
 		g.Dir = posix
-		g.ToHost = func(p string) string { return `\\wsl.localhost\` + distro + strings.ReplaceAll(p, "/", `\`) }
+		g.ToHost = wslHostPath(distro)
 		g.Run = local("wsl.exe", []string{"-d", distro, "-e", "env", "LC_ALL=C", "git"})
 		return g, nil
 	}
@@ -252,7 +255,13 @@ func (r *CallRouter) worktreesOf(workspace string) (GitRun, string, []Worktree, 
 	}
 	out, err := g.Run(g.Dir, worktreeGitTimeout, "worktree", "list", "--porcelain")
 	if err != nil {
-		return g, machine, nil, -1, err
+		// In no repository: a folder that holds a few?
+		list, here, toHost, no := folderWorktrees(cwd, machine, r.machineExec())
+		if no != nil {
+			return g, machine, nil, -1, err
+		}
+		g.ToHost = toHost
+		return g, machine, list, here, nil
 	}
 	top, err := g.Run(g.Dir, worktreeGitTimeout, "rev-parse", "--show-toplevel")
 	if err != nil {
@@ -411,21 +420,29 @@ func (r *CallRouter) RemoveWorktree(workspace string, also ...string) (Worktree,
 			}
 		}
 	}
-	dirty, err := g.Run(at, worktreeGitTimeout, "status", "--porcelain", "--untracked-files=normal")
-	if err != nil {
-		return t, err
+	remove := func() error {
+		// From the main folder: git may not remove the one it runs in.
+		_, err := g.Run(list[0].Path, 2*time.Minute, "worktree", "remove", at)
+		return err
 	}
-	if strings.TrimSpace(dirty) != "" {
-		return t, &WorktreeError{"dirty", "The worktree has changes that aren’t committed."}
-	}
-	if t.Branch == "" && t.Head != "" {
-		held, err := g.Run(at, worktreeGitTimeout, "for-each-ref", "--count=1", "--contains", t.Head)
+	if t.Folder {
+		sh, err := shWhere(host, machine, r.machineExec(), "", "", nil)
 		if err != nil {
 			return t, err
 		}
-		if strings.TrimSpace(held) == "" {
-			return t, &WorktreeError{"detached", "The worktree has commits that are on no branch."}
+		script := func(mode string, timeout time.Duration) error {
+			out, err := sh.Run(folderRemoveScript, []string{at, mode}, timeout)
+			if err != nil {
+				return err
+			}
+			return folderAnswer(out)
 		}
+		if err := script("check", worktreeGitTimeout); err != nil {
+			return t, err
+		}
+		remove = func() error { return script("remove", 2*time.Minute) }
+	} else if err := worktreeClean(g, t, at); err != nil {
+		return t, err
 	}
 	shut := func() error {
 		for _, id := range mine {
@@ -435,16 +452,12 @@ func (r *CallRouter) RemoveWorktree(workspace string, also ...string) (Worktree,
 		}
 		return nil
 	}
-	remove := func() error {
-		// From the main folder: git may not remove the one it runs in.
-		_, err := g.Run(list[0].Path, 2*time.Minute, "worktree", "remove", at)
-		return err
-	}
 	if machine == "" && runtime.GOOS == "windows" {
 		// Windows won't delete a folder a terminal is in.
 		if err := shut(); err != nil {
 			return t, err
 		}
+		var err error
 		for i := 0; ; i++ {
 			if err = remove(); err == nil || i == 5 {
 				break
@@ -464,4 +477,26 @@ func (r *CallRouter) RemoveWorktree(workspace string, also ...string) (Worktree,
 	}
 	r.logf("[herdr] removed worktree %s (%s)", host, t.Branch)
 	return t, nil
+}
+
+// worktreeClean says why the worktree at can't be removed: changes that
+// aren't committed, or commits on no branch.
+func worktreeClean(g GitRun, t Worktree, at string) error {
+	dirty, err := g.Run(at, worktreeGitTimeout, "status", "--porcelain", "--untracked-files=normal")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(dirty) != "" {
+		return &WorktreeError{"dirty", "The worktree has changes that aren’t committed."}
+	}
+	if t.Branch == "" && t.Head != "" {
+		held, err := g.Run(at, worktreeGitTimeout, "for-each-ref", "--count=1", "--contains", t.Head)
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(held) == "" {
+			return &WorktreeError{"detached", "The worktree has commits that are on no branch."}
+		}
+	}
+	return nil
 }

@@ -217,6 +217,37 @@ export function clearOldModelToolOutputs(messages: ModelMessage[], protectTokens
     return { messages: out, through: plan.through, originals, savedTokens: plan.savedTokens };
 }
 
+/** The marks already logged as missing. */
+const lostMarks = new Set<string>();
+
+/**
+ * The boundary in force: the newest mark the rows carry whose call is still in
+ * the messages (null without one). The newest one alone isn't enough: an edited
+ * thread, or a provider that names two calls alike, can leave it without its
+ * call, and then every output it cleared was sent whole again (GitHub #670).
+ * Mirrored in server-go/internal/compaction (ClearingMarks).
+ */
+export function clearingMark(messages: UIMessage[], metadata: Array<Record<string, unknown> | null | undefined>): string | null {
+    const marks: string[] = [];
+    let folded = false; // a compaction followed the newest mark, so it may have folded the call into its summary
+    for (const m of metadata) {
+        if (m?.isCompactionIndicator === true) folded = true;
+        const mark = m?.[TOOL_OUTPUTS_CLEARED_KEY];
+        if (typeof mark !== 'string' || !mark) continue;
+        marks.push(mark);
+        folded = false;
+    }
+    if (marks.length === 0) return null;
+    const here = new Set(messages.flatMap(m => (m.parts || []).map(p => (p as { toolCallId?: unknown } | null)?.toolCallId)));
+    const newest = marks[marks.length - 1];
+    const through = marks.reverse().find(m => here.has(m)) ?? null;
+    if (through !== newest && !folded && !lostMarks.has(newest)) {
+        lostMarks.add(newest);
+        console.warn(`[ToolOutputClearing] The boundary "${newest}" names no tool call of its thread; using "${through ?? ''}"`);
+    }
+    return through;
+}
+
 /**
  * Apply a persisted boundary to an effective message list: every clearable
  * output up to and including the part of `through`, in order, reads as the

@@ -38,12 +38,13 @@ internal fun BackgroundSessionsView(app: AppModel, listActions: RowActions) {
         RowActions(listActions.app, { t -> nav?.push(t.id) }, listActions.rename, listActions.copyReference)
     }
     val threads = app.threads
+    val gone = app.undoDelete.gone
     val favorites = app.pendingFavorites
     val workspaces = app.workspaces
-    val sessions = remember(threads, favorites, workspaces, query) {
+    val sessions = remember(threads, gone, favorites, workspaces, query) {
         val q = query.trim()
         // `app.threads` is kept newest first.
-        threads.filter { BackgroundSessions.tucked(it, app.isFavorited(it)) }.filter { t ->
+        threads.filter { BackgroundSessions.tucked(it, app.isFavorited(it)) && it.id !in gone }.filter { t ->
             q.isEmpty() || t.displayTitle.contains(q, ignoreCase = true) ||
                 (app.workspace(t)?.displayName?.contains(q, ignoreCase = true) ?: false)
         }
@@ -68,7 +69,7 @@ internal fun BackgroundSessionsView(app: AppModel, listActions: RowActions) {
             } else {
                 val firstId = sessions.first().id
                 items(sessions, key = { it.id }) { t ->
-                    ThreadListRow(t, app.workspace(t)?.displayName, inCard = false, first = t.id == firstId, actions)
+                    ThreadListRow(t, app.workspace(t)?.displayName, first = t.id == firstId, actions)
                 }
                 item(key = "footer") {
                     T(
@@ -79,6 +80,8 @@ internal fun BackgroundSessionsView(app: AppModel, listActions: RowActions) {
                 }
             }
         }
+        UndoDeleteToast(app, Modifier.align(Alignment.BottomCenter)
+            .windowInsetsPadding(WindowInsets.ime.union(iosBottomInsets)).padding(bottom = 60.dp))
         SearchField(
             query, { query = it }, hidesKeyboard = true,
             modifier = Modifier.align(Alignment.BottomCenter)

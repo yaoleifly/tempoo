@@ -1,76 +1,73 @@
-// Bots and Rooms on top of the chat list, as on the desktop's sidebar
-// (desktop-native/internal/app/bots_chat.go sbBotsGroups): every enabled
-// bot one tap from its 1:1 chat, Manage and New Room on the Bots header,
-// and the rooms under it once there is one. Each group folds on its own
-// and keeps it (the desktop's settings.ui.botsSidebarSections).
+// Which bots and rooms stand in the strip of faces over the chat list
+// (FaceStrip), as on the desktop's sidebar
+// (desktop-native/internal/app/bots_chat.go sbBotsGroups).
 
 import Foundation
 
 enum BotsSidebar {
-    /// The phone's {bots, rooms} → open, as "bots=1,rooms=0".
-    static let key = "botsSidebarSections"
-
-    enum Group: String, CaseIterable {
-        case bots, rooms
-    }
-
     /// The bots listed: the enabled ones, Alma (the main one) first; none
-    /// of her when her own card is already on top of the list.
+    /// of her when her own face already leads the strip.
     static func shownBots(_ bots: [BotProfile], hidingAlma: Bool = false) -> [BotProfile] {
         let on = bots.filter(\.enabled)
         return (hidingAlma ? [] : on.filter(\.isDefault)) + on.filter { !$0.isDefault }
     }
 
-    /// Chats the chat list leaves to the cards above it, so none is there
+    /// `bots` with the ones named put in that order, each into a place one of
+    /// them had: the others (the main one, those switched off) stay put.
+    static func inOrder(_ bots: [BotProfile], _ ids: [String]) -> [BotProfile] {
+        var moved: Set<String> = []
+        let named = ids.compactMap { id in bots.first { $0.id == id } }.filter { moved.insert($0.id).inserted }
+        var next = named.makeIterator()
+        return bots.map { moved.contains($0.id) ? next.next() ?? $0 : $0 }
+    }
+
+    /// The strip from its start: the main bot, then whoever spoke last. Bots
+    /// a person put in order (`arranged`) keep it, with the rooms after them.
+    static func faces(bots: [BotProfile], rooms: [BotRoom], arranged: Bool, spoke: [String: Date]) -> [BotFaceItem] {
+        let items = bots.map { BotFaceItem.bot($0) } + rooms.map { BotFaceItem.room($0) }
+        if spoke.isEmpty { return items }
+        // `sorted` keeps no order between equals; the computer's own is the tie.
+        let rank = items.enumerated().map { at, item in
+            (at, item, arranged && item.isBot || item.first ? Date.distantFuture : item.threadId.flatMap { spoke[$0] } ?? .distantPast)
+        }
+        return rank.sorted { $0.2 != $1.2 ? $0.2 > $1.2 : $0.0 < $1.0 }.map(\.1)
+    }
+
+    /// Chats the chat list leaves to the faces above it, so none is there
     /// twice: every room's, and each listed bot's 1:1 chat (Alma's is her
     /// conversation, which has a row of its own). A search finds them all.
     static func cardThreadIds(bots: [BotProfile], rooms: [BotRoom]) -> Set<String> {
         Set(rooms.map(\.threadId)).union(shownBots(bots).filter { !$0.isDefault }.compactMap(\.dmThreadId))
     }
 
-    /// The groups show once the Mac answers for bots and has one on.
+    /// They show once the Mac answers for bots and has one on.
     static func shows(supported: Bool, loaded: Bool, bots: [BotProfile]) -> Bool {
         supported && loaded && !shownBots(bots).isEmpty
     }
+}
 
-    static func decode(_ raw: String) -> [Group: Bool] {
-        var out: [Group: Bool] = [:]
-        for pair in raw.split(separator: ",") {
-            let kv = pair.split(separator: "=", maxSplits: 1).map(String.init)
-            guard kv.count == 2, let g = Group(rawValue: kv[0]) else { continue }
-            switch kv[1] {
-            case "1": out[g] = true
-            case "0": out[g] = false
-            default: continue
-            }
-        }
-        return out
-    }
+/// One face of the strip.
+enum BotFaceItem: Identifiable {
+    case bot(BotProfile), room(BotRoom)
 
-    static func encode(_ m: [Group: Bool]) -> String {
-        Group.allCases.compactMap { g in m[g].map { "\(g.rawValue)=\($0 ? 1 : 0)" } }.joined(separator: ",")
-    }
-
-    /// Whether group g is open: as last left, else open when it holds
-    /// something of the user's (a bot of their own, a proposal, a room).
-    /// Alma alone starts folded: a header, not a row repeating her card.
-    static func isOpen(_ g: Group, raw: String, bots: [BotProfile], rooms: [BotRoom], proposals: Int) -> Bool {
-        if let kept = decode(raw)[g] { return kept }
-        switch g {
-        case .rooms: return !rooms.isEmpty
-        case .bots: return !rooms.isEmpty || proposals > 0 || bots.contains { !$0.isDefault }
+    var id: String {
+        switch self {
+        case let .bot(b): "bot:" + b.id
+        case let .room(r): "room:" + r.threadId
         }
     }
-
-    /// raw with group g set open or folded, the other group as it was.
-    static func setting(_ g: Group, open: Bool, in raw: String) -> String {
-        var m = decode(raw)
-        m[g] = open
-        return encode(m)
+    /// The computer's main bot leads whatever was said last.
+    var first: Bool { if case let .bot(b) = self { b.isDefault } else { false } }
+    var isBot: Bool { if case .bot = self { true } else { false } }
+    var threadId: String? {
+        switch self {
+        case let .bot(b): b.dmThreadId
+        case let .room(r): r.threadId
+        }
     }
 }
 
-/// The New Room sheet, from a header's + (no bot) or a bot's "New Room
+/// The New Room sheet, from the strip's + (no bot) or a bot's "New Room
 /// with @slug".
 struct NewRoomRequest: Identifiable {
     let id = UUID()

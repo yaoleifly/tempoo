@@ -26,6 +26,21 @@ enum FirstUse {
         _ = await atRest(window, textView)
     }
 
+    /// As the process starts: what the list's rows ask Foundation for once
+    /// a launch ("2 hr. ago", the tables of what a text may carry, Alma's own
+    /// words), asked for off the main thread while the window is still being
+    /// made. Whoever comes first makes it, the other waits. Nothing of UIKit's
+    /// here: it is only just starting (postmortem/523).
+    nonisolated static func early() {
+        Task.detached(priority: .userInitiated) {
+            let ago = Date.now.addingTimeInterval(-7200).formatted(.relative(presentation: .named))
+            _ = NSAttributedString(AttributedString(ago))
+            _ = String(localized: "New Chat")
+        }
+        // Her picture, for the home that opens first.
+        Task.detached(priority: .userInitiated) { _ = MascotPicture.image }
+    }
+
     static var window: UIWindow? {
         UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
     }
@@ -59,6 +74,7 @@ enum FirstUse {
 
     /// Off the main thread: an image of a symbol may be made on any.
     private static func symbols() {
+        let face = TerminalFont.current
         Task.detached(priority: .utility) {
             let look = UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)
             for name in symbolNames {
@@ -66,6 +82,8 @@ enum FirstUse {
             }
             // What a composer says it takes when pasted, asked of UIKit once.
             _ = ClipboardImagePaste.textAndImageTypeIdentifiers
+            // The terminal's typeface, once the first screen is up.
+            face.load()
         }
     }
 

@@ -19,6 +19,7 @@ import (
 // tree once when it lags; anything else ('no-workspace', 'not-found') runs
 // fallback on the UI thread instead of the not-found toast.
 func (a *App) w4OpenFileRefLive(raw string, fallback func()) {
+	defer pathsPatient()() // slow_paths.go
 	s := a.artS()
 	if s.wsID == "" {
 		fallback()

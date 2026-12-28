@@ -4,12 +4,14 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { browseDirectory, browseScript, execOnHost, getHostStatus, sshTimeouts, testConnection, windowsProbe } from './remoteHostService';
 
-const hosts = vi.hoisted((): Record<string, { id: string; name: string; sshTarget: string; port: number | null; identityFile: string | null }> => ({
-    slow: { id: 'slow', name: 'box', sshTarget: 'u@h-slow', port: 2222, identityFile: null },
-    signin: { id: 'signin', name: 'box', sshTarget: 'u@h-signin', port: null, identityFile: null },
-    win: { id: 'win', name: 'pc', sshTarget: 'me@h-win', port: null, identityFile: null },
-    ok: { id: 'ok', name: 'mac', sshTarget: 'me@h-ok', port: null, identityFile: null },
-}));
+const hosts = vi.hoisted(
+    (): Record<string, { id: string; name: string; sshTarget: string; port: number | null; identityFile: string | null }> => ({
+        slow: { id: 'slow', name: 'box', sshTarget: 'u@h-slow', port: 2222, identityFile: null },
+        signin: { id: 'signin', name: 'box', sshTarget: 'u@h-signin', port: null, identityFile: null },
+        win: { id: 'win', name: 'pc', sshTarget: 'me@h-win', port: null, identityFile: null },
+        ok: { id: 'ok', name: 'mac', sshTarget: 'me@h-ok', port: null, identityFile: null },
+    })
+);
 vi.mock('../database-sqlite', () => ({ databaseService: { getRemoteHostById: (id: string) => hosts[id] } }));
 
 // A master is up while $FAKE_SSH_MASTER exists; *-slow never answers,
@@ -104,6 +106,28 @@ describe.skipIf(process.platform === 'win32')('remote host ssh timeouts', () => 
         const res = await browseDirectory('ok', path.join(dir, 'p'));
         expect(res.entries).toEqual([{ name: 'sub', isDirectory: true }]);
         await expect(browseDirectory('ok', path.join(dir, 'nope'))).rejects.toThrow(`Directory not found on remote host: ${path.join(dir, 'nope')}`);
-        expect(browseScript('~/a b')).toBe(`if cd "$HOME"/'a b' 2>/dev/null; then pwd; echo __ALMA_LS__; ls -1Ap 2>/dev/null; else echo __ALMA_NODIR__; exit 90; fi`);
+        expect(browseScript('~/a b')).toBe(
+            `if cd "$HOME"/'a b' 2>/dev/null; then pwd; echo __ALMA_LS__; ls -1Ap 2>/dev/null; else echo __ALMA_NODIR__; exit 90; fi`
+        );
+    });
+
+    it("a file helper's timeout leaves the shared connection open, and only its retry signs in alone", async () => {
+        fs.writeFileSync(master, '');
+        sshTimeouts.signInGraceMs = 0;
+        try {
+            for (const alone of [false, true]) {
+                fs.writeFileSync(log, '');
+                const err = await execOnHost('slow', 'true', { timeoutMs: 50, independent: true, alone }).catch(e => e as Error);
+                expect(String(err)).toContain('timed out');
+                expect(String(err)).not.toContain('reset the connection');
+                expect(fs.existsSync(master)).toBe(true);
+                const args = fs.readFileSync(log, 'utf8');
+                expect(args.includes('ControlMaster=no -o ControlPath=none -p 2222')).toBe(alone);
+                expect(args.includes('ControlMaster=auto')).toBe(!alone);
+                expect(args).not.toContain('-O exit');
+            }
+        } finally {
+            sshTimeouts.signInGraceMs = 1500;
+        }
     });
 });

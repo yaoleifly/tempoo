@@ -17,7 +17,19 @@ import (
 
 // hdsFold is s lowercased, its accents dropped: "Café" finds "cafe".
 func hdsFold(s string) string {
-	t := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
+	for _, r := range s {
+		if r >= unicode.MaxASCII+1 {
+			return hdsFoldWith(hdsFolder(), s)
+		}
+	}
+	return strings.ToLower(s)
+}
+
+func hdsFolder() transform.Transformer {
+	return transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
+}
+
+func hdsFoldWith(t transform.Transformer, s string) string {
 	if out, _, err := transform.String(t, s); err == nil {
 		s = out
 	}

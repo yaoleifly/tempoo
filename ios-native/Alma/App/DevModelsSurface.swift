@@ -5,6 +5,7 @@ import SwiftUI
 /// of models, the sheet open over an empty page.
 /// ALMA_DEV_MODELS_EFFORT=1: on the thinking-level page.
 /// ALMA_DEV_MODELS_PAGE=tool|translation: that setting's page instead.
+/// ALMA_DEV_MODELS_ULTRA=1: a Codex model with Ultrafast in use.
 /// ALMA_DEV_MODELS_MANY=1: three dozen more, so the list outgrows the sheet.
 struct DevModelsSurface: View {
     @AppEnvironment private var app
@@ -51,7 +52,14 @@ struct DevModelsSurface: View {
                         m.append(["providerId": "magpie", "providerName": "Magpie", "id": .string(id), "name": .string(name)])
                     }
                 }
-                app.devSeedModels(m.compactMap(ModelInfo.init), selected: "anthropic:claude-opus-5-5", effort: "medium")
+                var selected = "anthropic:claude-opus-5-5"
+                if ProcessInfo.processInfo.environment["ALMA_DEV_MODELS_ULTRA"] == "1" {
+                    m.append(["providerId": "codex", "providerName": "Codex", "providerType": "acp", "id": "gpt-6.2-sol", "name": "GPT-6.2 Sol",
+                              "capabilities": ["reasoning": true, "reasoningLevels": ["low", "medium", "high", "xhigh"], "acpFastMode": true, "acpUltrafast": true]])
+                    selected = "codex:gpt-6.2-sol"
+                    app.composerSpeed = .ultrafast
+                }
+                app.devSeedModels(m.compactMap(ModelInfo.init), selected: selected, effort: "medium")
                 open = true
             }
     }

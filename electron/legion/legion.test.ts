@@ -220,6 +220,29 @@ describe('LegionService', () => {
         expect(svc.roster().units).toHaveLength(0);
     });
 
+    it('a chat in another project does not get the only squad there is (X: @0x0000001b)', async () => {
+        const s = await svc.scaffold({ projectId: 'p1' });
+        const other = path.join(dir, 'blog');
+        const tree = path.join(dir, 'shop-fix');
+        const gitDir = path.join(proj, '.git', 'worktrees', 'shop-fix');
+        for (const d of [other, `${proj}-old`, path.join(tree, 'server'), gitDir]) fs.mkdirSync(d, { recursive: true });
+        fs.writeFileSync(path.join(tree, '.git'), `gitdir: ${gitDir}\n`);
+        for (const cwd of [other, `${proj}-old`, dir]) {
+            expect(() => svc.squad({ cwd })).toThrow(`no squad for ${cwd}`);
+            await expect(svc.deploy({ cwd, task: 'Write a post', lead: 'alma:t1' })).rejects.toThrow('shop squad');
+        }
+        expect(svc.ops().ops).toHaveLength(0);
+        fs.symlinkSync(proj, path.join(dir, 'link'));
+        // The folder, one in it, a link to it, a git worktree of it.
+        for (const cwd of [proj, path.join(proj, 'server'), path.join(dir, 'link', 'web'), tree, path.join(tree, 'server')]) expect(svc.squad({ cwd }).id).toBe(s.id);
+        // By name from anywhere, and the only one for a caller that is nowhere.
+        expect(svc.squad({ cwd: other, squad: 'shop squad' }).id).toBe(s.id);
+        expect(svc.squad({}).id).toBe(s.id);
+        const b = await svc.scaffold({ cwd: other });
+        expect(b.id).not.toBe(s.id);
+        expect(svc.squad({ cwd: other }).id).toBe(b.id);
+    });
+
     it('a second scaffold uses the first one’s units as veterans; undo keeps them', async () => {
         const a = await svc.scaffold({ cwd: proj, template: 'light' });
         svc.updateSquad({ squad: a.id, name: 'mine' });
@@ -264,6 +287,17 @@ describe('LegionService', () => {
         own.updateUnit({ unit: cmd.callsign, agent: 'claude', model: 'opus', effort: 'max' });
         await own.deploy({ squad: s.id, task: 'Effort B' });
         expect(herdr).toEqual([{ args: ['--model', 'opus'], reasoningEffort: 'max' }]);
+    });
+
+    it('takes a callsign in any language, not one a command would misread (X: KoKoQwQ46)', () => {
+        expect(svc.recruit({ role: 'eng', agent: 'claude', callsign: ' 小明 ' }).callsign).toBe('小明');
+        expect(svc.recruit({ role: 'eng', agent: 'claude', callsign: 'Éloïse-2' }).callsign).toBe('éloïse-2');
+        expect(svc.updateUnit({ unit: 'éloïse-2', callsign: 'たろう' }).callsign).toBe('たろう');
+        expect(() => svc.updateUnit({ unit: 'たろう', callsign: '小明' })).toThrow(/小明 is already on the roster/);
+        for (const bad of ['小 明', '小/明', '小:明', '-明', '1号', '"明"', '明\n明', '明'.repeat(25)]) {
+            expect(() => svc.recruit({ role: 'eng', agent: 'claude', callsign: bad })).toThrow(/a callsign is up to 24 letters/);
+            expect(() => svc.updateUnit({ unit: 'たろう', callsign: bad })).toThrow(/a callsign is up to 24 letters/);
+        }
     });
 
     it('deploys into a new commander chat and debriefs to a win with promotions', async () => {
@@ -619,5 +653,41 @@ describe('LegionService: the battle', () => {
         svc.plan({ op: d.op.id, plan: { rounds: [{ title: 'R1', tasks: [{ callsign: eng.callsign, what: 'probe' }] }] } });
         await svc.spawn({ op: d.op.id, callsign: eng.callsign, text: 'probe' });
         expect(spawned.at(-1)).toMatchObject({ agent: 'codex', model: 'gpt-5', effort: 'high' });
+    });
+
+    it('supports opencode across recruit, update, scaffold, brief, and spawn', async () => {
+        const s2 = new LegionService({
+            file: path.join(dir, 'opencode.json'),
+            host: { ...host(), installedAgents: async () => ['omp', 'opencode'] },
+            now: () => now,
+            tickMs: 60_000,
+        });
+        try {
+            const recruited = s2.recruit({ role: 'eng', agent: 'opencode', callsign: 'omega', model: 'anthropic/claude-sonnet-5-5' });
+            expect(recruited).toMatchObject({ agent: 'opencode', model: 'anthropic/claude-sonnet-5-5' });
+
+            s2.updateUnit({ unit: 'omega', agent: 'claude', effort: 'high' });
+            const updated = s2.updateUnit({ unit: 'omega', agent: 'opencode' });
+            expect(updated.agent).toBe('opencode');
+            expect(updated.effort).toBeUndefined();
+
+            const sq = await s2.scaffold({ projectId: 'p1', template: 'light' });
+            expect(sq.scaffold!.scan.agents).toEqual(['omp', 'opencode']);
+            const rev = sq.slots.find(sl => sl.unit?.role === 'rev')!.unit!;
+            expect(rev.agent).toBe('opencode');
+
+            s2.updateSquad({ squad: sq.id, orders: { confirmBrief: false } });
+            s2.updateUnit({ unit: rev.callsign, model: 'openai/gpt-5' });
+            const d = await s2.deploy({ squad: sq.id, task: 'Review patch', lead: 'herdr:hc:t1', self: true });
+            expect(d.brief).toContain('OpenCode · openai/gpt-5');
+
+            s2.plan({ op: d.op.id, plan: { rounds: [{ title: 'R1', tasks: [{ callsign: rev.callsign, what: 'review' }] }] } });
+            await s2.spawn({ op: d.op.id, callsign: rev.callsign, text: 'review' });
+            const body = spawned.at(-1)!;
+            expect(body).toMatchObject({ agent: 'opencode', model: 'openai/gpt-5' });
+            expect(body.effort).toBeUndefined();
+        } finally {
+            s2.stop();
+        }
     });
 });

@@ -62,6 +62,9 @@ type localRetryPlan struct {
 	kind        string
 	attempt     int
 	maxAttempts int
+	// switched: the next attempt is the first on another model
+	// (next.Model: fallback.go).
+	switched bool
 }
 
 // localAttemptCleanup is finalizeTurnError's head for the attempt's row.
@@ -130,6 +133,15 @@ func (t *turn) localDiscardAttempt(ctx context.Context, storageID string) bool {
 	return true
 }
 
+// localDiscardPartial discards an attempt's row that holds only an unfinished
+// reply: nothing a tool did, no finished step.
+func (t *turn) localDiscardPartial(ctx context.Context, storageID string) bool {
+	if storageID == "" || t.wroteStep.Load() || t.rowHasTool.Load() {
+		return false
+	}
+	return t.localDiscardAttempt(ctx, storageID)
+}
+
 // retryDiagSuffix formats concise diagnostic metadata appended to [RETRY] logs.
 func retryDiagSuffix(e *nodebridge.TurnError, progressed, discarded, includeDiscarded bool) string {
 	var b strings.Builder
@@ -172,6 +184,9 @@ func (t *turn) localShell(ctx context.Context, storageID string, e *nodebridge.T
 		log.Printf("[RETRY] LLM returned empty stream, retry attempt %d/%d", st.Empty, maxEmptyStreamRetries)
 		if st.Empty >= maxEmptyStreamRetries {
 			log.Printf("[RETRY] Max retries (%d) exceeded for empty stream", maxEmptyStreamRetries)
+			if t.localFallback(ctx, storageID, e, b.Kind) {
+				return true
+			}
 			t.localGiveUp(e, b.Kind, st.Attempt, resp)
 			return false
 		}
@@ -187,6 +202,11 @@ func (t *turn) localShell(ctx context.Context, storageID string, e *nodebridge.T
 	default:
 		canRetry := budgetFail(&st)
 		progressed := t.wroteStep.Load()
+		// Another model is waiting (chat.fallbackModels): it takes over
+		// after a few failures in a row, not after the whole budget.
+		if (!canRetry || st.Attempt >= fallbackAfter) && t.localFallback(ctx, storageID, e, b.Kind) {
+			return true
+		}
 		if !canRetry {
 			log.Printf("[RETRY] %s, retry attempt %d/%d (%d failure(s) this turn)%s",
 				b.ErrorType, st.Attempt, retryMax, st.Failures, retryDiagSuffix(e, progressed, false, true))
@@ -201,8 +221,8 @@ func (t *turn) localShell(ctx context.Context, storageID string, e *nodebridge.T
 		// execution began.
 		duringTool := e != nil && e.DuringTool != nil && *e.DuringTool
 		discarded := false
-		if storageID != "" && !progressed && !t.rowHasTool.Load() && !duringTool {
-			discarded = t.localDiscardAttempt(ctx, storageID)
+		if !duringTool {
+			discarded = t.localDiscardPartial(ctx, storageID)
 		}
 		log.Printf("[RETRY] %s, retry attempt %d/%d (%d failure(s) this turn)%s",
 			b.ErrorType, st.Attempt, retryMax, st.Failures, retryDiagSuffix(e, progressed, discarded, true))
@@ -277,9 +297,13 @@ func (r *Runner) continueLocal(t *turn) {
 				maxAttempts = retryMax
 			}
 		}
-		r.broadcastRetryStatus(threadID, retryStatusPayload(
+		status := retryStatusPayload(
 			threadID, attempt, maxAttempts, code, msg, plan.wait.Milliseconds(), time.Now(), retryLayerTurn,
-		))
+		)
+		if plan.switched {
+			status.Set("model", plan.next.Model)
+		}
+		r.broadcastRetryStatus(threadID, status)
 	}
 	timer := time.NewTimer(plan.wait)
 	select {
@@ -294,6 +318,9 @@ func (r *Runner) continueLocal(t *turn) {
 		return
 	}
 	np, why := r.LocalRetry(t.ctx, threadID, plan.next)
+	for np == nil && !t.isAborted() && !t.localTakenOver() && r.skipFallback(t.ctx, threadID, plan, why) {
+		np, why = r.LocalRetry(t.ctx, threadID, plan.next)
+	}
 	if np == nil {
 		if t.isAborted() || t.localTakenOver() {
 			log.Printf("[RETRY] Generation stopped or superseded during backoff — not retrying (thread: %s)", threadID)

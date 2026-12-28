@@ -66,6 +66,17 @@ func (s *Service) onStopHold(env envelope) {
 	}
 }
 
+// HasStopHold reports whether Node currently holds a stop-hold on threadID
+// (such as an active startup subagent resume).
+func (s *Service) HasStopHold(threadID string) bool {
+	if s == nil || threadID == "" {
+		return false
+	}
+	s.holdMu.Lock()
+	defer s.holdMu.Unlock()
+	return s.holds[threadID]
+}
+
 // forgetStopHolds: the bridge dropped; Node's next connect syncs them again.
 func (s *Service) forgetStopHolds() {
 	s.holdMu.Lock()

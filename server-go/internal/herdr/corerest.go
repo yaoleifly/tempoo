@@ -126,7 +126,7 @@ func (s *CoreSource) Rest(pane, script string) (bool, error) {
 	if s.opts.Windows || MachineOf(pane) != "" || script == "" {
 		return false, nil
 	}
-	t, err := s.terminal(pane)
+	t, err := s.shellNow(pane, false)
 	if err != nil {
 		return false, err
 	}

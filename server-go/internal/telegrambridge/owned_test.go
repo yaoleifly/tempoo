@@ -141,7 +141,9 @@ func TestG39OwnedBot(t *testing.T) {
 	// A bot's DM is refused but not passed on.
 	s.HandleUpdate(OwnedID, up(`{"update_id":4,"message":{"message_id":5,"chat":{"id":9,"type":"private"},"from":{"id":9,"is_bot":true,"first_name":"B"},"text":"spam"}}`))
 
-	// A group message is Go's too (group.go), not the headless bot's.
+	// A group message is Go's too (group.go), not the headless bot's: here
+	// in a group a listed user let the bot in to (groupgate.go).
+	b.openGroup(-100, true, "test")
 	s.HandleUpdate(OwnedID, up(`{"update_id":5,"message":{"message_id":6,"chat":{"id":-100,"type":"supergroup"},"from":{"id":8},"text":"hello group"}}`))
 	waitFor(t, "the group message in the history", func() bool {
 		return strings.Contains(jsonx.MarshalString(s.ledger().op(obj("call", "view", "chatId", float64(-100)))), "hello group")

@@ -57,7 +57,7 @@ Alma custom themes use the **NvChad Base46** structure (`base30` for UI surfaces
 - `name` (**required**, unique string): lowercase kebab-case internal slug (`^[a-z0-9-]+$`, e.g. `"kyoto-matcha-dark"`). Selection in settings references `"custom:<name>"` (NOT `id` or `displayName`).
 - `displayName` (**required**, string): human-readable name shown in `Settings → Color Scheme` (e.g. `"Kyoto Matcha Dark"`).
 - `type` (**required**, `"dark"` | `"light"`): controls how Alma maps `base30` tokens to UI surfaces and which mode grid displays the theme.
-- `base30` (**required**, object): all 30 standard UI color tokens (+ 2 optional inline code tokens).
+- `base30` (**required**, object): all 30 standard UI color tokens (+ 4 optional tokens: chat bubble and inline code).
 - `base16` (**required**, object): all 16 syntax & terminal tokens (`base00`–`base0F`).
 - `basedOn` (optional, string): built-in theme ID this theme was inspired by or cloned from (e.g. `"everforest"`, `"paper"`).
 
@@ -103,6 +103,7 @@ Pay close attention to Base46's naming — in **light** themes, `black` is the l
 - **Grays & hairlines:** `grey`, `grey_fg`, `grey_fg2`, `light_grey`, `line`
 - **Accents:** `red`, `baby_pink`, `pink`, `green`, `vibrant_green`, `blue`, `nord_blue`, `cyan`, `teal`, `yellow`, `sun`, `orange`, `purple`, `dark_purple`
 - **UI elements:** `pmenu_bg`, `folder_bg` (typically match `blue`)
+- **Optional chat bubble keys (omit unless customized):** `chat_bubble_bg`, `chat_bubble_fg` — the user's own messages only; unset, the bubble shares its color with inputs and small labels (`one_bg2` in dark, `darker_black` in light), so set these to change the bubble alone
 - **Optional inline code keys (omit unless customized):** `inline_code_bg`, `inline_code_fg`
 
 ### Exact `base16` → Code Syntax & Terminal Mapping (Populate All 16)

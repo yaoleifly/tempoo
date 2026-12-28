@@ -192,6 +192,7 @@ type LegionOp struct {
 	Asks      []LegionAsk      `json:"asks,omitempty"`
 	Feed      []LegionFeedItem `json:"feed,omitempty"`
 	Paused    bool             `json:"paused,omitempty"`
+	PausedWhy string           `json:"pausedWhy,omitempty"` // "stop": the user stopped everybody
 	Estimate  *LegionEstimate  `json:"estimate,omitempty"`
 	Cost      float64          `json:"cost,omitempty"`
 	Scouting  *LegionScouting  `json:"scouting,omitempty"`
@@ -283,8 +284,12 @@ type LegionAsk struct {
 	Answer     string   `json:"answer,omitempty"`
 	AnsweredAt int64    `json:"answeredAt,omitempty"`
 	Auto       bool     `json:"auto,omitempty"`
-	Kind       string   `json:"kind,omitempty"` // budget, rework
+	Kind       string   `json:"kind,omitempty"` // budget, rework, stall
 }
+
+// Open reports a question still waiting for the user. By when it was
+// closed, not by its answer: one that closed itself has none.
+func (q LegionAsk) Open() bool { return q.AnsweredAt == 0 }
 
 type LegionFeedItem struct {
 	At   int64          `json:"at"`
@@ -557,8 +562,12 @@ func (c *Client) LegionBases(ctx context.Context) (*LegionBases, error) {
 	return &out, nil
 }
 
+// Stopped: the user stopped the operation; nobody in it works until it is
+// resumed.
+func (o *LegionOp) Stopped() bool { return o.Paused && o.PausedWhy == "stop" }
+
 // LegionOpAction posts a user action on an operation (confirm, resolve,
-// answer, order, swap, reinforce, withdraw, pause, retry) and answers the
+// answer, order, swap, reinforce, withdraw, pause, stop, retry) and answers the
 // operation as it is after it.
 func (c *Client) LegionOpAction(ctx context.Context, action, op string, body map[string]any) (*LegionOpView, error) {
 	b := map[string]any{"op": op}
@@ -631,11 +640,16 @@ func (c *Client) LegionImportUnit(ctx context.Context, file map[string]any) (*Le
 	return &out, nil
 }
 
-// HerdrAgentModels is GET /api/herdr/models?agent=: the models a CLI agent
-// on this computer starts on and the thinking efforts each takes, raw, for
-// herdr.ParseAgentLaunch.
-func (c *Client) HerdrAgentModels(ctx context.Context, agent string) (any, error) {
+// HerdrAgentModels is GET /api/herdr/models?agent=&cwd=: the models a CLI
+// agent started in cwd ("": anywhere) starts on and the thinking efforts each
+// takes, raw, for herdr.ParseAgentLaunch. A folder inside WSL has the
+// distro's agents, not Windows'.
+func (c *Client) HerdrAgentModels(ctx context.Context, agent, cwd string) (any, error) {
+	path := "/api/herdr/models?agent=" + url.QueryEscape(agent)
+	if cwd != "" {
+		path += "&cwd=" + url.QueryEscape(cwd)
+	}
 	var raw any
-	err := c.do(ctx, "GET", "/api/herdr/models?agent="+url.QueryEscape(agent), nil, &raw)
+	err := c.do(ctx, "GET", path, nil, &raw)
 	return raw, err
 }

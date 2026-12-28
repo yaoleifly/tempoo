@@ -4,8 +4,8 @@ package herdr
 // each status change marks its pane used and goes to statusChanged; each
 // snapshot announces the migration, notes who uses which pane, names new
 // panes' turns, tells the phone alert gate which panes are there, updates
-// the Live Activity, names unnamed sessions, looks at held pi sessions and
-// hands agy its panes.
+// the Live Activity, names unnamed sessions, looks at held pi sessions,
+// hands agy its panes and brings chats back from Later and Done.
 //
 // Go's hub calls its listeners with its lock held, and much of this calls
 // back into the hub (currentSnapshot, redecorate, kick), so the messages
@@ -41,6 +41,8 @@ type HubListenerParts struct {
 	Sources *PaneSources
 	// Resume is the auto-resume scheduler; working panes cancel any armed send.
 	Resume *ResumeScheduler
+	// Tabs brings chats back from Later and Done (tabwatch.go).
+	Tabs func()
 	// OnHerdrState runs when the hub reports its online state.
 	OnHerdrState func(online bool)
 	// Now is Date.now (nil: the clock).
@@ -96,6 +98,9 @@ func (p HubListenerParts) Handle(msg *jsonx.Object) {
 		}
 		if p.Sources != nil {
 			p.Sources.Snapshot(snap)
+		}
+		if p.Tabs != nil {
+			p.Tabs()
 		}
 	}
 }

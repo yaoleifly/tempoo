@@ -139,7 +139,11 @@ object AppPresence {
     private val lock = Any()
     private var count = 0
     private var bg = false
+    private var leftAt = 0L
+    private var away = 0L
 
+    /** How long the app was away the last time it came back (ms). */
+    val lastAway: Long get() = synchronized(lock) { away }
     val backgroundings: Int get() = synchronized(lock) { count }
     val inBackground: Boolean get() = synchronized(lock) { bg }
 
@@ -153,11 +157,16 @@ object AppPresence {
             if (!bg) {
                 bg = true
                 count += 1
+                leftAt = System.currentTimeMillis()
             }
         }
     }
 
     fun becameActive() {
-        synchronized(lock) { bg = false }
+        synchronized(lock) {
+            // The wall clock: the others stop while the phone sleeps.
+            if (bg) away = (System.currentTimeMillis() - leftAt).coerceAtLeast(0)
+            bg = false
+        }
     }
 }

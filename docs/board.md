@@ -50,20 +50,20 @@ All bodies are JSON. Errors: `{ "error": { "code", "message" } }` (HTTP 400/404,
 
 ```
 GET    /api/boards                      → { boards: Board[] }          (each with counts)
-POST   /api/boards                      { name, workspace?, cwd?, agent?, parallel?, follow?, project?, issues?, projectSync? } → { board }
+POST   /api/boards                      { name, workspace?, workspaceFolder?, cwd?, agent?, parallel?, follow?, project?, issues?, projectSync? } → { board }
 GET    /api/boards/:boardId             → { board: Board, cards: Card[] }   (cards in column, then order; :boardId = id or name)
 GET    /api/boards/cards/:cardId        → { card, board }               (card with its history)
 GET    /api/boards/by-pane/:paneId      → { card, board }               (the card herdr pane :paneId works on; both null when none)
-PATCH  /api/boards/:boardId             { name?, workspace?, cwd?, agent?, parallel?, follow?, project?, issues?, projectSync? } → { board }
+PATCH  /api/boards/:boardId             { name?, workspace?, workspaceFolder?, cwd?, agent?, parallel?, follow?, project?, issues?, projectSync? } → { board }
 DELETE /api/boards/:boardId             → { ok: true }                 (its cards too; chats are left alone)
 
-POST   /api/boards/:boardId/cards       { title, body?, column?, workspace?, cwd?, agent?, attach?: [id] } → { card, error? }
-PATCH  /api/boards/cards/:cardId        { title?, body?, column?, index?, workspace?, cwd?, agent?, attach?: [id], detach?: [id] } → { card, error? }
+POST   /api/boards/:boardId/cards       { title, body?, column?, workspace?, workspaceFolder?, cwd?, agent?, attach?: [id] } → { card, error? }
+PATCH  /api/boards/cards/:cardId        { title?, body?, column?, index?, workspace?, workspaceFolder?, cwd?, agent?, attach?: [id], detach?: [id] } → { card, error? }
 DELETE /api/boards/cards/:cardId        → { ok: true }
 POST   /api/boards/cards/:cardId/run    { pane? } → { card, error? }   start now (a new chat, or continue free chat `pane`)
 POST   /api/boards/cards/:cardId/send   { text } → { card, error? }    send its chat a follow-up ("not yet: …"); card → doing
 POST   /api/boards/cards/:cardId/issue  → { card }                     open an issue from the card and link them (see Issues)
-POST   /api/boards/:boardId/gather    → { board, added, cards: [id], paneId?, error? }   every agent chat on the board, filled in by a chat (see From the agents)
+POST   /api/boards/:boardId/gather    → { board, added, cards: [id], paneId?, error? }   its project's agent chats on the board, filled in by a chat (see From the agents)
 POST   /api/boards/:boardId/issues/sync → { board }                    sync the board's issues now
 GET    /api/boards/:boardId/projects[?owner=O] → { projects }          the owner's projects (see Projects)
 POST   /api/boards/:boardId/project/sync → { board }                   sync the board with its project now
@@ -87,7 +87,7 @@ the column changes, unchanged otherwise. A PATCH that moves a card into
 ```json
 {
   "id": "b_k3x9q2", "name": "Alma 0.5",
-  "workspace": "alma", "cwd": "/Users/me/code/alma", "agent": "claude",
+  "workspace": "alma", "workspaceFolder": "/Users/me/code/alma", "cwd": null, "agent": "claude",
   "parallel": 2, "follow": false,
   "createdAt": "2026-11-24T10:00:00.000Z", "updatedAt": "…",
   "counts": { "todo": 3, "doing": 2, "review": 1, "done": 7, "needsYou": 1 }
@@ -95,7 +95,14 @@ the column changes, unchanged otherwise. A PATCH that moves a card into
 ```
 
 - `workspace` / `cwd`: where its cards' chats open (a herdr workspace id,
-  label or folder / a folder). Either may be absent; a card may override.
+  label or folder / a folder). Either may be absent; a card may override, and
+  then with its own place whole: never its workspace with the board's folder.
+- `workspaceFolder`: the folder that workspace has. Two workspaces can share a
+  name, and a closed one's id goes to the next, so this is what says which is
+  meant. Left out of a request, Alma fills it in from the one open workspace
+  of that name. When the workspace is closed, its chats open a new one in this
+  folder; they never go to another workspace that only has its name. With two
+  open ones of the name and no folder known, the card's `error` says to pick.
 - `agent`: `claude` | `codex` | `pi`, absent = the user's coding agent setting.
 - `follow`: the personal agent follows every chat the board starts (it is told
   each time one stops, answers it or moves the card on).
@@ -214,10 +221,11 @@ A board can be kept in its project, to share it through git: `project: true`
 
   (cards are written one key per line; shortened here.)
 - **What only this computer knows stays in Alma's own file**, keyed by the same
-  ids, and never goes in the project: the board's `workspace`, `cwd`,
-  `parallel` (auto-run: a pull never starts chats on a teammate's computer),
+  ids, and never goes in the project: the board's `workspace`,
+  `workspaceFolder`, `cwd`, `parallel` (auto-run: a pull never starts chats on a teammate's computer),
   `follow` and `projectDir`; a card's chat, `lastReply`, `error`, `history`,
-  attachments (paths on this disk), `workspace` and `cwd`. Alma's own file
+  attachments (paths on this disk), `workspace`, `workspaceFolder` and `cwd`.
+  Alma's own file
   still has every board and card in full, so an older Alma reads it as before.
 - **Changes are picked up**: the file is read again when its modified time or
   size changes, at the next request and on the board's tick (a few seconds),
@@ -349,10 +357,13 @@ project URL, or `{ owner, number, repo?, field?, map? }`; `false` unlinks),
 ## From the agents
 
 `POST /api/boards/:boardId/gather` (`alma board gather`, the apps' "Sync from
-agents") fills a board in from every coding-agent chat on this computer:
+agents") fills a board in from the coding-agent chats of its project on this computer:
 
 1. **Deterministic, by Alma:** each herdr pane with an agent that no card (on
-   any board) holds and that is no board's gather chat becomes a card here,
+   any board) holds and that is no board's gather chat becomes a card here
+   when it is in the board's place: its workspace, one whose folder is that
+   folder or inside it (or holds it), or a worktree of its repository. A
+   board without a place takes them all. They come
    in pane-id order: `doing` when it works or waits on the user, else
    `review`; titled by the pane's turn title (else terminal title, else
    "<agent> in <workspace>"), `chat` set to that pane, `tracked: true`. From
@@ -404,7 +415,7 @@ alma board set <board> [--parallel N] [--follow on|off] [--project on|off] [--wo
                          [--issues on|off] [--issue-label L|off] [--close-issues on|off]
                          [--sync-project <ref>|off] [--project-field F|off] [--project-map todo=X,…|off]
 alma board sync <board>                      sync its issues and project now
-alma board gather <board>                    every agent chat no card holds becomes a card; a chat fills them in
+alma board gather <board>                    each agent chat of its project (no place: of any) no card holds becomes a card; a chat fills them in
 alma board issue <card>                      open an issue from a card and link them
 alma board projects <board> [--owner O]      the GitHub / Gitea projects it can sync with
 alma board item <card>                       add a card to the board's project

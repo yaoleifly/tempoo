@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.percentOffset
 import androidx.compose.ui.test.performClick
@@ -39,6 +40,7 @@ class ModelSheetShotTest {
         ModelInfo("anthropic", "Anthropic", "claude-haiku-5-5", "Claude Haiku 5.5", false, true, emptyList()),
         ModelInfo("openai", "OpenAI", "gpt-5.5", "GPT-5.5", true, true, emptyList()),
         ModelInfo("openai", "OpenAI", "gpt-5.5-mini", "GPT-5.5 mini", true, false, emptyList()),
+        ModelInfo("codex", "Codex", "gpt-6.2-sol", "GPT-6.2 Sol", true, true, listOf("low", "medium", "high"), fast = true, ultrafast = true, agent = true),
         ModelInfo("google", "Google", "gemini-3-pro", "Gemini 3 Pro", true, true, emptyList()),
     )
 
@@ -49,11 +51,13 @@ class ModelSheetShotTest {
         var dark by mutableStateOf(false)
         var effort by mutableStateOf("medium")
         var round by mutableStateOf(0)
+        var current by mutableStateOf("anthropic:claude-opus-5-5")
+        var speed by mutableStateOf(ComposerSpeed.Fast)
         rule.setContent {
             CompositionLocalProvider(LocalDark provides dark) {
                 Box(Modifier.fillMaxSize().background(Theme.Personal.page))
                 key(round) {
-                    ModelSheet(models, emptyList(), "anthropic:claude-opus-5-5", effort, {}, { effort = it }, {}, fast = true)
+                    ModelSheet(models, emptyList(), current, effort, {}, { effort = it }, {}, speed = speed, onSpeed = { speed = it })
                 }
             }
         }
@@ -67,6 +71,8 @@ class ModelSheetShotTest {
         for (scheme in listOf("light", "dark")) {
             dark = scheme == "dark"
             effort = "medium"
+            current = "anthropic:claude-opus-5-5"
+            speed = ComposerSpeed.Fast
             round++
             save("models-1-sheet-$scheme")
             assertEquals("Medium", state("modelEffort"))
@@ -75,6 +81,18 @@ class ModelSheetShotTest {
             rule.onNodeWithTag("effortSlider").performTouchInput { click(percentOffset(0.95f, 0.5f)) }
             save("models-3-effort-max-$scheme")
             assertEquals("max", effort)
+            // Codex's three speeds (Discord: jimmy).
+            current = "codex:gpt-6.2-sol"
+            effort = "medium"
+            round++
+            rule.onNodeWithText("Ultrafast").performClick()
+            save("models-4-speeds-$scheme")
+            assertEquals(ComposerSpeed.Ultrafast, speed)
+            rule.onNodeWithTag("modelEffort").performClick()
+            save("models-5-speeds-effort-$scheme")
+            rule.onNodeWithText("Standard").performClick()
+            rule.waitForIdle()
+            assertEquals(ComposerSpeed.Standard, speed)
         }
     }
 }

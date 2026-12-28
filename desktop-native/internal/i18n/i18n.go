@@ -18,6 +18,7 @@ var (
 	mu     sync.RWMutex
 	lang   = "en"
 	tag    = "en"
+	cat    = "en" // CatalogOf(tag); T asks for it with every string
 	tables = map[string]map[string]string{}
 )
 
@@ -60,8 +61,26 @@ func Code(language string) string {
 		return "ja"
 	case strings.HasPrefix(l, "ru"):
 		return "ru"
+	case strings.HasPrefix(l, "ko"):
+		return "ko"
+	case strings.HasPrefix(l, "vi"):
+		return "vi"
+	case strings.HasPrefix(l, "tr"):
+		return "tr"
 	}
 	return "en"
+}
+
+// Traditional reports whether a language tag is Traditional Chinese: the
+// Hant script, or a region that writes it (Taiwan, Hong Kong, Macau).
+func Traditional(language string) bool {
+	l := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(language)), "_", "-")
+	for _, p := range []string{"zh-hant", "zh-tw", "zh-hk", "zh-mo"} {
+		if strings.HasPrefix(l, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // SetLanguage picks the locale T reads.
@@ -69,6 +88,7 @@ func SetLanguage(language string) {
 	mu.Lock()
 	lang = Code(language)
 	tag = strings.TrimSpace(language)
+	cat = CatalogOf(language)
 	mu.Unlock()
 	if OnSet != nil { // i18next's caches: ['localStorage']
 		OnSet(tag)
@@ -86,6 +106,24 @@ func Tag() string {
 	return tag
 }
 
+// CatalogOf is the locale file for a language setting: Code, but "zh-TW"
+// for Traditional Chinese, which Code calls "zh" like Simplified.
+func CatalogOf(language string) string {
+	if Traditional(language) {
+		return "zh-TW"
+	}
+	return Code(language)
+}
+
+// Catalog is the locale file T reads. Use it for what is worded (text,
+// caches of text), Language for what the two Chinese share (date order,
+// plurals).
+func Catalog() string {
+	mu.RLock()
+	defer mu.RUnlock()
+	return cat
+}
+
 // Language is the current locale code.
 func Language() string {
 	mu.RLock()
@@ -94,15 +132,20 @@ func Language() string {
 }
 
 // T translates key, falling back to English and then to fallback (or the
-// key). args are name, value pairs for {{name}}.
+// key); Traditional Chinese falls back to Simplified before English. args
+// are name, value pairs for {{name}}.
 func T(key string, fallback string, args ...any) string {
 	mu.Lock()
-	cur := load(lang)
+	cur := load(cat)
+	base := load(lang)
 	en := load("en")
 	code := lang
 	mu.Unlock()
 	key = pluralKey(cur, code, key, args)
 	s, ok := cur[key]
+	if !ok {
+		s, ok = base[key]
+	}
 	if !ok {
 		s, ok = en[key]
 	}
@@ -126,6 +169,15 @@ func T(key string, fallback string, args ...any) string {
 		s = strings.ReplaceAll(s, "{{ "+name+" }}", val)
 	}
 	return rebrandAlma(s)
+}
+
+// Counted joins a number and the word that counts it, "3 files". A Korean
+// counter stands against its number: "3개 파일".
+func Counted(n, word string) string {
+	if Language() == "ko" {
+		return n + word
+	}
+	return n + " " + word
 }
 
 // Has reports whether key exists in English.

@@ -2,8 +2,8 @@
 
 package app
 
-// Settings → Tool Card Default Expand reaches an agent's chat: Auto opens
-// its commands and edits, Always every tool, Never none.
+// Settings → Chat → Tool calls reaches an agent's chat: Expanded opens
+// every tool, Auto and Folded none.
 
 import (
 	"encoding/json"

@@ -185,9 +185,10 @@ struct SwarmSnapshot: Equatable, Sendable {
         func walk(_ m: Member, _ d: Int) {
             guard seen.insert(m.name).inserted else { return }
             out.append((m, d))
-            for k in kids[m.name] ?? [] { walk(k, d + 1) }
+            // The coordinator's own are the workers, in line with it.
+            for k in kids[m.name] ?? [] { walk(k, m.isCoordinator ? 0 : d + 1) }
         }
-        for m in roots { walk(m, !m.isCoordinator && m.parent == Swarm.coordinator ? 1 : 0) }
+        for m in roots { walk(m, 0) }
         // Helpers whose parent was killed still show.
         for (_, list) in kids { for k in list where !seen.contains(k.name) { walk(k, 1) } }
         for m in killed { out.append((m, 0)) }
@@ -267,11 +268,12 @@ enum Swarm {
         }
     }
 
-    /// A state's dot. Monochrome: the accent only for what waits on the person.
+    /// A state's dot. Monochrome, but for what waits on the person: the
+    /// accent is graphite, too near the working ones' ink to tell apart.
     static func stateColor(_ state: String) -> Color {
         switch state {
         case "working": Theme.Text.primary
-        case "blocked": Theme.accent
+        case "blocked": Theme.Status.waiting
         case "starting": Theme.Text.secondary
         case "stopped", "killed": Theme.Text.secondary.opacity(0.35)
         default: Theme.Text.secondary.opacity(0.55)
@@ -280,10 +282,64 @@ enum Swarm {
 
     static func stateLabelColor(_ state: String) -> Color {
         switch state {
-        case "blocked": Theme.accent
+        case "blocked": Theme.Status.waiting
         case "working": Theme.Text.primary.opacity(0.75)
         default: Theme.Text.secondary.opacity(0.8)
         }
+    }
+
+    /// The panel's greys: the text's own colour, thinned.
+    static let fill = Theme.Text.primary.opacity(0.06)
+    static let picked = Theme.Text.primary.opacity(0.09)
+    static let line = Theme.Text.primary.opacity(0.08)
+
+    /// Where a worker stands, in the order the progress bar lists them.
+    static let standings = ["done", "working", "blocked", "waiting", "stopped"]
+
+    static func standing(_ m: SwarmSnapshot.Member) -> String {
+        if m.done { return "done" }
+        switch m.state {
+        case "starting": return "working"
+        case "working", "blocked", "stopped": return m.state
+        default: return "waiting"
+        }
+    }
+
+    static func standingColor(_ standing: String) -> Color {
+        switch standing {
+        case "done": Theme.Text.primary
+        case "working": Theme.Text.primary.opacity(0.45)
+        case "blocked": Theme.Status.waiting
+        case "waiting": Theme.Text.primary.opacity(0.16)
+        default: Theme.Text.primary.opacity(0.07)
+        }
+    }
+
+    /// Whether a post goes under the one before it, without its author
+    /// again: the same one's, of the same kind (talk, or a round of briefs),
+    /// within two minutes.
+    static func grouped(_ prev: SwarmSnapshot.Post, _ post: SwarmSnapshot.Post) -> Bool {
+        guard prev.agent == post.agent, prev.channel == post.channel, prev.kind == post.kind,
+              post.kind.isEmpty || post.kind == "brief", let a = prev.time, let b = post.time else { return false }
+        return b.timeIntervalSince(a) < 120
+    }
+
+    /// How many lines a long post shows until it is opened.
+    static let clamp = 6
+
+    /// Whether a post is long: a few lines past the clamp, so More always
+    /// has more than a line or two to show. A wide character takes two
+    /// columns.
+    static func isLong(_ text: String, width: CGFloat, font: CGFloat) -> Bool {
+        let per = max(16, Int((width > 0 ? width : 300) / (font * 0.5)))
+        var lines = 0
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            var cols = 0
+            for u in line.unicodeScalars { cols += u.value >= 0x1100 ? 2 : 1 }
+            lines += max(1, (cols + per - 1) / per)
+            if lines > clamp + 3 { return true }
+        }
+        return false
     }
 
     /// A working member's breath: 0…1 over 1.6 s.

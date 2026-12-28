@@ -1,7 +1,6 @@
 package app
 
 import (
-	_ "embed"
 	"errors"
 	"fmt"
 	"math"
@@ -395,13 +394,7 @@ func whisperETA(sec float64) string {
 	return fmt.Sprintf("%dh %dm", int(sec/3600), int(math.Round(math.Mod(sec, 3600)/60)))
 }
 
-// speechTestClip is the clip Test Recognition transcribes: a few
-// seconds of Mandarin (speech_assets/NOTICE), 16 kHz mono WAV, as a
-// dictation is sent.
-//
-//go:embed speech_assets/test-zh.wav
-var speechTestClip []byte
-
+// speechTestLang is what speechTestClip (bigfiles.go) speaks.
 const speechTestLang = "zh"
 
 // speechInputTestRow is Test Recognition: a known clip through the
@@ -473,7 +466,7 @@ func (a *App) speechTestRun(s *settingsWindow, st *whisperState, sp speechProvid
 			}
 			text := ""
 			if err == nil {
-				text, err = tr.Transcribe(speechTestClip, speechTestLang)
+				text, err = tr.Transcribe(speechTestClip(), speechTestLang)
 			}
 			done(strings.TrimSpace(text), err)
 		}()
@@ -487,7 +480,7 @@ func (a *App) speechTestRun(s *settingsWindow, st *whisperState, sp speechProvid
 		}
 	}
 	go func() {
-		ok, text, msg, err := client.SpeechTest(a.ctx, sp.id, config, speechTestClip, speechTestLang)
+		ok, text, msg, err := client.SpeechTest(a.ctx, sp.id, config, speechTestClip(), speechTestLang)
 		if err == nil && !ok {
 			err = errors.New(msg)
 		}

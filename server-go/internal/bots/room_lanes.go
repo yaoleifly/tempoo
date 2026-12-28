@@ -102,6 +102,16 @@ var (
 	roomHumanActiveWindow = 10 * time.Minute
 	// roomRouteTimeout bounds the routing call for a message naming bots.
 	roomRouteTimeout = 8 * time.Second
+	// roomRestartWithin: a member the owner speaks to again this soon after
+	// it began starts over, reading both messages at once. Later than that
+	// its turn is worth more than the wait: it finishes, and what the owner
+	// added is read with the draft (HELD) or right after it. Starting over
+	// every time, a local model that needs two minutes never answered an
+	// owner who writes once a minute (#701).
+	roomRestartWithin = 15 * time.Second
+	// roomRoutedPoll: a finished draft waits for the owner's newest message
+	// to be routed, looking this often.
+	roomRoutedPoll = 50 * time.Millisecond
 	// roomPacerBase and roomPacerMax are the adaptive pacer's spacing.
 	roomPacerBase = 500 * time.Millisecond
 	roomPacerMax  = 8 * time.Second
@@ -288,6 +298,18 @@ type roomRunner struct {
 	// resumed: a restart cut this bot's turn off (ResumeMember); its next
 	// turn is told so, and needs no triage.
 	resumed bool
+	// pausedRoom: this active run called pause on its own room, so it may
+	// finish and post its closing reply before the room stays paused.
+	pausedRoom bool
+	// owed is when the owner's word this bot has yet to answer came in,
+	// zero when it answers to teammates only. A later word that is not for
+	// this bot neither stops it nor holds its draft. owedNext is a newer
+	// word for it that its turn at work was not stopped for.
+	owed, owedNext time.Time
+	// ranAt is when the run at work began; ownerHeld counts its replies
+	// HELD against the owner's own newer words.
+	ranAt     time.Time
+	ownerHeld int
 }
 
 // roomLaneState is a room's concurrent floor.
@@ -296,6 +318,9 @@ type roomLaneState struct {
 	// commit serializes the freshness check and the post, so two bots can
 	// never both pass the gate on the same view of the room.
 	commit sync.Mutex
+	// paused mirrors bot_rooms.paused for active lanes so commitLane can check
+	// it under o.mu without querying SQLite while holding commit.
+	paused bool
 	// botTurns counts bot replies since the human's last word.
 	botTurns int
 	// spoke counts each member's posts since the owner's newest message.
@@ -480,6 +505,22 @@ func (o *Orchestrator) syncRoomGenerating(roomID string) {
 	host.Broadcast(ctx, "thread_generating", data)
 }
 
+// GeneratingRooms is the rooms whose members are at work, as the clients
+// were last told. It takes only o.mu: the thread hub asks while it holds its
+// own lock, and syncRoomGenerating broadcasts through that hub with genMu held.
+func (o *Orchestrator) GeneratingRooms() []string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	var ids []string
+	for id, st := range o.rooms {
+		if st != nil && st.generating {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}
+
 type laneDone struct {
 	typ  string
 	data *jsonx.Object
@@ -659,17 +700,31 @@ func (o *Orchestrator) runRunner(roomID, botID string) {
 	for {
 		o.mu.Lock()
 		r.pending = false
+		r.pausedRoom = false
 		ctx, cancel := context.WithCancel(context.Background())
 		r.cancel = cancel
+		r.ranAt = time.Now()
+		r.ownerHeld = 0
 		o.mu.Unlock()
 
 		o.runLane(ctx, r)
-		cancel()
 
 		o.mu.Lock()
+		if ctx.Err() == nil {
+			// The turn ran to its end: the owner's word is answered, unless
+			// it is only put off (retry) or a newer one came meanwhile.
+			switch {
+			case !r.owedNext.IsZero():
+				r.owed, r.owedNext = r.owedNext, time.Time{}
+			case r.retry == nil:
+				r.owed = time.Time{}
+			}
+		}
+		cancel()
 		r.cancel = nil
 		r.held = 0
 		r.inCall = false
+		r.pausedRoom = false
 		cur := o.rooms[roomID]
 		again := r.pending && cur != nil && cur.runners[botID] == r
 		if again && cur.yieldLocked(r) {
@@ -694,27 +749,163 @@ func (o *Orchestrator) runRunner(roomID, botID string) {
 // cancelRoomLanes stops every bot of the room that is triaging, waiting or
 // thinking; whatever they were writing is dropped.
 func (o *Orchestrator) cancelRoomLanes(roomID string) int {
+	return o.cancelRoomLanesExcept(roomID, "", false)
+}
+
+// pauseRoomLanes marks roomID paused and stops every bot except keepBotID
+// when keepBotID is actively running a turn. Setting st.paused and
+// r.pausedRoom under one lock prevents the caller's own commitLane from
+// observing paused=true before its exemption is recorded.
+func (o *Orchestrator) pauseRoomLanes(roomID, keepBotID string) int {
+	return o.cancelRoomLanesExcept(roomID, keepBotID, true)
+}
+
+func (o *Orchestrator) cancelRoomLanesExcept(roomID, exceptBotID string, markPaused bool) int {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	st := o.rooms[roomID]
+	var st *roomLaneState
+	if markPaused {
+		st = o.roomStateLocked(roomID)
+		st.paused = true
+	} else {
+		st = o.rooms[roomID]
+	}
 	if st == nil {
 		return 0
 	}
 	n := 0
-	for _, r := range st.runners {
+	for id, r := range st.runners {
 		if r.timer != nil {
 			r.timer.Stop()
 			r.timer = nil
 		}
+		if r.retry != nil {
+			r.retry.Stop()
+			r.retry = nil
+		}
 		r.pending = false
 		r.yieldSince = time.Time{}
+		r.owed, r.owedNext = time.Time{}, time.Time{}
+		if exceptBotID != "" && id == exceptBotID && r.busy {
+			r.pausedRoom = true
+			continue
+		}
 		r.held = 0
+		r.pausedRoom = false
 		if r.cancel != nil {
 			r.cancel()
 			n++
 		}
 	}
 	return n
+}
+
+// ownerSpokeLocked settles the members at work for the owner's new word:
+// only is whom it is for (nil: all of members), stop whether it tells them
+// to stop. It returns how many were stopped and how many go on.
+//
+// Stopping them all, as this used to, lost answers: "@a …" then "@b …" and
+// a never answered, and a slow model spoken to once a minute began again
+// each time (#701). Cumora never stops a turn for a message. So:
+//
+//   - one it is for begins again when its turn is young or the word is
+//     "stop", else it finishes and reads the word next;
+//   - one it is not for that still owes the owner an answer goes on;
+//   - one that was only talking with teammates stops, unless it has been at
+//     it for long: that is work, and its draft is HELD against the word.
+//
+// The caller wakes those it is for. o.mu is held.
+func (o *Orchestrator) ownerSpokeLocked(roomID string, members []BotProfile, only []string, stop bool) (stopped, kept int) {
+	st := o.roomStateLocked(roomID)
+	now := time.Now()
+	mine := func(id string) bool { return only == nil || slices.Contains(only, id) }
+	for id, r := range st.runners {
+		r.held = 0
+		forIt, owes := mine(id), !r.owed.IsZero()
+		if !forIt && owes {
+			if r.cancel != nil {
+				kept++
+			}
+			continue
+		}
+		since := r.ranAt
+		if owes && r.owed.Before(since) {
+			since = r.owed
+		}
+		if r.cancel != nil && !(forIt && stop) && now.Sub(since) >= roomRestartWithin {
+			kept++
+			continue
+		}
+		if r.timer != nil {
+			r.timer.Stop()
+			r.timer = nil
+		}
+		if r.retry != nil {
+			r.retry.Stop()
+			r.retry = nil
+		}
+		r.pending = false
+		r.yieldSince = time.Time{}
+		r.pausedRoom = false
+		r.owedNext = time.Time{}
+		if stop {
+			r.owed = time.Time{}
+		}
+		if r.cancel != nil {
+			r.cancel()
+			r.cancel = nil
+			stopped++
+		}
+	}
+	for _, b := range members {
+		if !mine(b.ID) {
+			continue
+		}
+		r := o.runnerLocked(roomID, b.ID)
+		if r.owed.IsZero() {
+			r.owed = now
+		}
+		if r.cancel != nil {
+			r.owedNext = now
+		}
+	}
+	return stopped, kept
+}
+
+// roomAwaitRouted waits until the owner's newest message is routed. Until
+// then nobody knows whom it is for, and so whether a draft finished in the
+// meantime may go out as it is.
+func (o *Orchestrator) roomAwaitRouted(ctx context.Context, roomID string) {
+	for deadline := time.Now().Add(roomRouteTimeout + 2*time.Second); time.Now().Before(deadline); {
+		o.mu.Lock()
+		st := o.rooms[roomID]
+		routing := st != nil && st.routing > 0
+		o.mu.Unlock()
+		if !routing {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(roomRoutedPoll):
+		}
+	}
+}
+
+func (o *Orchestrator) setRoomPaused(roomID string, paused bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if paused {
+		st := o.roomStateLocked(roomID)
+		st.paused = true
+		return
+	}
+	if st := o.rooms[roomID]; st != nil {
+		st.paused = false
+		for _, r := range st.runners {
+			r.pausedRoom = false
+		}
+	}
 }
 
 // dropRoomLanes cancels a room's bots (botID, or all when "") and deletes
@@ -853,7 +1044,7 @@ func (o *Orchestrator) runLane(ctx context.Context, r *roomRunner) {
 		}
 		o.mu.Unlock()
 		if first {
-			o.clearRoomGenerating(context.WithoutCancel(ctx), host, r.room, "No model configured for this room or bot. Select a model or set a default model in Settings.")
+			o.roomError(context.WithoutCancel(ctx), host, r.room, "No model configured for this room or bot. Select a model or set a default model in Settings.")
 		}
 		return
 	}
@@ -888,7 +1079,7 @@ func (o *Orchestrator) runLane(ctx context.Context, r *roomRunner) {
 	// The room may have moved while this bot waited for a slot: show it the
 	// newest state.
 	log = host.RoomLog(ctx, r.room, roomLogWindow)
-	delta, newest := roomDelta(room, bot, log, seen, fresh)
+	delta, newest, files := roomDelta(room, bot, log, seen, fresh)
 	if delta == "" {
 		return
 	}
@@ -918,7 +1109,7 @@ func (o *Orchestrator) runLane(ctx context.Context, r *roomRunner) {
 	o.setInCall(r, true)
 	out := o.laneTurn(ctx, host, StartBotTurnOpts{
 		ThreadID: lane, Model: turnModel, BotID: bot.ID, RoomThreadID: r.room,
-		Source: "bot-room", EphemeralContext: eph, UserText: delta,
+		Source: "bot-room", EphemeralContext: eph, UserText: delta, FileParts: files,
 	})
 	o.setInCall(r, false)
 	// Every turn is paid for, posted or not (held, dropped, silent, failed),
@@ -952,7 +1143,7 @@ func (o *Orchestrator) runLane(ctx context.Context, r *roomRunner) {
 			stdlog.Printf("[Room] %s in %s: stopped", bot.Slug, r.room)
 			return
 		}
-		hold := o.commitLane(ctx, host, r, room, bot, out.text)
+		hold := o.commitLane(ctx, host, r, room, bot, out.text, out.model(turnModel))
 		if hold == nil {
 			return
 		}
@@ -974,11 +1165,11 @@ func (o *Orchestrator) runLane(ctx context.Context, r *roomRunner) {
 			return
 		}
 		log = host.RoomLog(ctx, r.room, roomLogWindow)
-		follow := o.roomHeldFollow(r, bot, hold, log)
+		follow, files := o.roomHeldFollow(r, bot, hold, log)
 		eph = o.buildRoomPromptContext(ctx, room, bot, note, log)
 		out = o.laneTurn(ctx, host, StartBotTurnOpts{
 			ThreadID: lane, Model: turnModel, BotID: bot.ID, RoomThreadID: r.room,
-			Source: "bot-room", EphemeralContext: eph, UserText: follow,
+			Source: "bot-room", EphemeralContext: eph, UserText: follow, FileParts: files,
 		})
 		o.setInCall(r, false)
 	}
@@ -1028,7 +1219,7 @@ func (o *Orchestrator) roomHeldWait(r *roomRunner, held int) time.Duration {
 // does.
 func (o *Orchestrator) roomDeferDraft(ctx context.Context, r *roomRunner, bot *BotProfile, text string, release func()) error {
 	text = strings.TrimSpace(text)
-	if text == "" || personal.IsQuietRunReply(text) {
+	if text == "" || personal.OpensQuiet(text) {
 		return nil
 	}
 	start := time.Now()
@@ -1036,7 +1227,7 @@ func (o *Orchestrator) roomDeferDraft(ctx context.Context, r *roomRunner, bot *B
 	for waited := false; ; waited = true {
 		o.mu.Lock()
 		st := o.rooms[r.room]
-		wait := st != nil && st.yieldLocked(r)
+		wait := !r.pausedRoom && st != nil && st.yieldLocked(r)
 		if st != nil && !waited {
 			posts = st.posts
 		}
@@ -1124,7 +1315,7 @@ func (o *Orchestrator) setInCall(r *roomRunner, v bool) {
 // roomHeldFollow is the HELD reply a bot thinks again with, built once it
 // has waited: what it was held for, anything posted while it waited, and
 // the numbered list of everything posted since the owner's newest message.
-func (o *Orchestrator) roomHeldFollow(r *roomRunner, bot *BotProfile, h *roomHold, log []RoomLine) string {
+func (o *Orchestrator) roomHeldFollow(r *roomRunner, bot *BotProfile, h *roomHold, log []RoomLine) (string, []any) {
 	o.mu.Lock()
 	seen := r.seen
 	o.mu.Unlock()
@@ -1146,9 +1337,10 @@ func (o *Orchestrator) roomHeldFollow(r *roomRunner, bot *BotProfile, h *roomHol
 		posted = []string{}
 	}
 	if h.peer != nil {
-		return roomHeldRepeat(*h.peer, later, posted, h.held)
+		return roomHeldRepeat(*h.peer, later, posted, h.held), roomFiles(roomHeldLines(later))
 	}
-	return roomHeldFresh(append(h.newer, later...), posted, h.held)
+	newer := append(h.newer, later...)
+	return roomHeldFresh(newer, posted, h.held), roomFiles(roomHeldLines(newer))
 }
 
 func cmpOr(a, b string) string {
@@ -1220,6 +1412,15 @@ type laneOutcome struct {
 	unsent bool
 	busy   bool
 	data   *jsonx.Object
+}
+
+// model is the "provider:model" the turn ended on: a backup model when one
+// had to step in, so not always the one it was asked with.
+func (out laneOutcome) model(asked string) string {
+	if m := turnModelOf(out.data); m != "" {
+		return m
+	}
+	return asked
 }
 
 // waitLane registers the wait for the next end of a turn in lane.
@@ -1413,18 +1614,28 @@ func (o *Orchestrator) recordLaneSpend(ctx context.Context, host RoomHost, room 
 	o.recordRoomSpend(context.WithoutCancel(ctx), room.ThreadID, cost)
 }
 
+// turnModelOf is the model a finished turn's generation_completed data names,
+// with its provider when the data has it apart.
+func turnModelOf(data *jsonx.Object) string {
+	if data == nil {
+		return ""
+	}
+	model, _ := data.Val("model").(string)
+	if provID, _ := data.Val("providerId").(string); model != "" && provID != "" && !strings.Contains(model, ":") {
+		model = provID + ":" + model
+	}
+	return model
+}
+
 // turnCost is a finished turn's price from its generation_completed data.
 func turnCost(ctx context.Context, host RoomHost, data *jsonx.Object) float64 {
-	modelStr, _ := data.Val("model").(string)
+	modelStr := turnModelOf(data)
 	if modelStr == "" {
 		return 0
 	}
 	usageObj, ok := jsonx.AsObject(data.Val("usage"))
 	if !ok || usageObj == nil {
 		return 0
-	}
-	if provID, _ := data.Val("providerId").(string); provID != "" && !strings.Contains(modelStr, ":") {
-		modelStr = provID + ":" + modelStr
 	}
 	uMap := map[string]any{}
 	for _, k := range usageObj.Keys() {
@@ -1535,13 +1746,14 @@ type roomHold struct {
 
 // commitLane passes a draft through the room's commit gate. It returns nil
 // when the run is over (posted, silent or dropped), else why it was HELD,
-// to think again.
-func (o *Orchestrator) commitLane(ctx context.Context, host RoomHost, r *roomRunner, room *BotRoomSummary, bot *BotProfile, text string) *roomHold {
+// to think again. model is what the draft was written with.
+func (o *Orchestrator) commitLane(ctx context.Context, host RoomHost, r *roomRunner, room *BotRoomSummary, bot *BotProfile, text, model string) *roomHold {
 	text = strings.TrimSpace(text)
-	if text == "" || personal.IsQuietRunReply(text) {
+	if text == "" || personal.OpensQuiet(text) {
 		stdlog.Printf("[Room] %s in %s: (no output)", bot.Slug, room.ThreadID)
 		return nil
 	}
+	o.roomAwaitRouted(ctx, room.ThreadID)
 	o.mu.Lock()
 	st := o.roomStateLocked(room.ThreadID)
 	o.mu.Unlock()
@@ -1554,20 +1766,49 @@ func (o *Orchestrator) commitLane(ctx context.Context, host RoomHost, r *roomRun
 	log := host.RoomLog(ctx, room.ThreadID, roomLogWindow)
 	o.mu.Lock()
 	seen := r.seen
+	roomPaused := st.paused
+	pausedSelf := r.pausedRoom
+	owes, ownerHeld := !r.owed.IsZero(), r.ownerHeld
+	directed := maps2Clone(st.directed)
 	o.mu.Unlock()
+	if roomPaused && !pausedSelf {
+		st.commit.Unlock()
+		stdlog.Printf("[Room] %s in %s: room paused, draft dropped", bot.Slug, room.ThreadID)
+		return nil
+	}
+	allowPausedPost := roomPaused && pausedSelf
 
 	// Freshness: anything a teammate or the owner posted that this draft
-	// was not written against. A bot never shown the room (seen 0) passes.
+	// was not written against. A bot never shown the room (seen 0) passes,
+	// and an answer the owner is waiting for is not held for what the owner
+	// then put to others (stale counts the lines that do hold it).
 	var newer []RoomLine
+	stale, fromOwner := 0, 0
 	newest := seen
 	for _, l := range log {
 		newest = max(newest, l.Seq)
 		if seen > 0 && l.Seq > seen && l.Kind != "system" && !(l.Kind == "bot" && l.BotID == bot.ID) {
 			newer = append(newer, l)
+			if owes && directedAway(l, bot.ID, directed) {
+				continue
+			}
+			stale++
+			if l.Kind == "human" {
+				fromOwner++
+			}
 		}
 	}
-	if len(newer) > 0 {
+	if ownerHeld > 0 && stale == fromOwner {
+		// It has thought again for the owner once. An owner who keeps
+		// writing would hold a slow bot for good: this goes out, and its
+		// next turn, already asked for, reads the rest.
+		stale = 0
+	}
+	if !allowPausedPost && stale > 0 {
 		o.mu.Lock()
+		if fromOwner > 0 {
+			r.ownerHeld++
+		}
 		r.held++
 		held := r.held
 		if held <= roomHeldCeiling {
@@ -1586,27 +1827,30 @@ func (o *Orchestrator) commitLane(ctx context.Context, host RoomHost, r *roomRun
 	}
 	// A verbatim repeat of a teammate can never pass, however often it is
 	// sent; a restatement of a post since the owner's word neither.
-	if peer, ok := roomRepeatOf(log, bot.ID, text); ok {
-		o.mu.Lock()
-		r.held++
-		held := r.held
-		o.mu.Unlock()
-		st.commit.Unlock()
-		if held > roomHeldCeiling {
-			stdlog.Printf("[Room] %s in %s: HELD %d times, draft dropped", bot.Slug, room.ThreadID, held-1)
+	if !allowPausedPost {
+		if peer, ok := roomRepeatOf(log, bot.ID, text); ok {
+			o.mu.Lock()
+			r.held++
+			held := r.held
+			o.mu.Unlock()
+			st.commit.Unlock()
+			if held > roomHeldCeiling {
+				stdlog.Printf("[Room] %s in %s: HELD %d times, draft dropped", bot.Slug, room.ThreadID, held-1)
+				return nil
+			}
+			stdlog.Printf("[Room] %s in %s: HELD #%d (repeats %s)", bot.Slug, room.ThreadID, held, peer.Slug)
+			return &roomHold{held: held, peer: &peer}
+		}
+		if since, _ := roomLoopState(log); since >= roomHardLoopCap {
+			// The hard loop cap holds at the gate too: a bot still thinking when
+			// the room reached it does not post past it.
+			st.commit.Unlock()
+			stdlog.Printf("[Room] %s in %s: loop cap (%d bot messages since the owner), draft dropped", bot.Slug, room.ThreadID, since)
 			return nil
 		}
-		stdlog.Printf("[Room] %s in %s: HELD #%d (repeats %s)", bot.Slug, room.ThreadID, held, peer.Slug)
-		return &roomHold{held: held, peer: &peer}
-	}
-	if since, _ := roomLoopState(log); since >= roomHardLoopCap {
-		// The hard loop cap holds at the gate too: a bot still thinking when
-		// the room reached it does not post past it.
-		st.commit.Unlock()
-		stdlog.Printf("[Room] %s in %s: loop cap (%d bot messages since the owner), draft dropped", bot.Slug, room.ThreadID, since)
-		return nil
 	}
 	author := o.Registry.AuthorOf(bot)
+	author.Model = model
 	msgID := host.PostRoomMessage(context.WithoutCancel(ctx), room.ThreadID, text, &author, nil, "bot-room")
 	o.mu.Lock()
 	r.held = 0
@@ -1707,7 +1951,7 @@ func roomHeldLine(l RoomLine, maxLen int) string {
 	if r := []rune(t); len(r) > maxLen {
 		t = string(r[:maxLen]) + "…"
 	}
-	return fmt.Sprintf("  [%s]: %s", roomLineLabel(l), t)
+	return fmt.Sprintf("  [%s]: %s", roomLineBrief(l, ""), t)
 }
 
 // roomHeldPostedWidth is how much of each post the HELD replies and the
@@ -1727,13 +1971,14 @@ func roomHeldPosted(posted []string) string {
 	return "\n\nPosted since the owner's newest message, in order:\n" + strings.Join(posted, "\n")
 }
 
+func roomHeldLines(lines []RoomLine) []RoomLine {
+	return lines[max(0, len(lines)-roomHeldShown):]
+}
+
 // roomHeldFresh is Cumora's freshness HELD envelope, with the numbered
 // list of what is posted since the owner's newest message.
 func roomHeldFresh(newer []RoomLine, posted []string, held int) string {
-	shown := newer
-	if len(shown) > roomHeldShown {
-		shown = shown[len(shown)-roomHeldShown:]
-	}
+	shown := roomHeldLines(newer)
 	lines := make([]string, 0, len(shown))
 	for _, l := range shown {
 		lines = append(lines, roomHeldLine(l, 200))
@@ -1756,9 +2001,7 @@ func roomHeldRepeat(peer RoomLine, later []RoomLine, posted []string, held int) 
 	out := fmt.Sprintf("[Room] HELD — your reply repeats a teammate's post:\n%s\n\nThey beat you to it, so it was not posted — and sent again, as is or reworded, it can never pass. Reply \"(no output)\": their post already covers it. Only if the owner's task still has an item nobody has posted (check the numbered list) post the item right after the LAST one instead.",
 		roomHeldLine(peer, 400))
 	if len(later) > 0 {
-		if len(later) > roomHeldShown {
-			later = later[len(later)-roomHeldShown:]
-		}
+		later = roomHeldLines(later)
 		lines := make([]string, 0, len(later))
 		for _, l := range later {
 			lines = append(lines, roomHeldLine(l, 200))
@@ -1794,11 +2037,19 @@ func roomUnreadSince(log []RoomLine, botID string, seen int64) []RoomLine {
 	return out
 }
 
+func roomFiles(lines []RoomLine) []any {
+	var files []any
+	for _, l := range lines {
+		files = append(files, l.FileParts...)
+	}
+	return files
+}
+
 // roomDelta is the lane's new user message: the room's messages since
 // seen (its own left out, they are already in the lane), or the recent
 // history for a fresh lane. It starts with "[" so the turn does not tag it
 // as the owner's. newest is the newest Seq it covers.
-func roomDelta(room *BotRoomSummary, bot *BotProfile, log []RoomLine, seen int64, fresh bool) (string, int64) {
+func roomDelta(room *BotRoomSummary, bot *BotProfile, log []RoomLine, seen int64, fresh bool) (string, int64, []any) {
 	var newest int64
 	for _, l := range log {
 		newest = max(newest, l.Seq)
@@ -1815,7 +2066,7 @@ func roomDelta(room *BotRoomSummary, bot *BotProfile, log []RoomLine, seen int64
 		lines = roomUnreadSince(log, bot.ID, seen)
 	}
 	if len(lines) == 0 {
-		return "", newest
+		return "", newest, nil
 	}
 	var b strings.Builder
 	b.WriteString(header)
@@ -1825,15 +2076,8 @@ func roomDelta(room *BotRoomSummary, bot *BotProfile, log []RoomLine, seen int64
 		lines = lines[len(lines)-roomDeltaMaxLines:]
 	}
 	for _, l := range lines {
-		label := roomLineLabel(l)
-		if l.Kind == "bot" && l.BotID == bot.ID {
-			label += " — you"
-		}
-		t := l.Text
-		if r := []rune(t); len(r) > 2000 {
-			t = string(r[:2000]) + "…"
-		}
-		fmt.Fprintf(&b, "[%s]: %s\n", label, t)
+		b.WriteString(roomLineFull(l, bot.ID, 2000))
+		b.WriteByte('\n')
 	}
 	if !fresh {
 		// The owner's message came in an earlier turn, and this shows only
@@ -1852,31 +2096,82 @@ func roomDelta(room *BotRoomSummary, bot *BotProfile, log []RoomLine, seen int64
 			}
 		}
 	}
-	return strings.TrimSpace(b.String()), newest
+	return strings.TrimSpace(b.String()), newest, roomFiles(lines)
 }
 
 // ── Routing ─────────────────────────────────────────────────────────────
 
 const roomRouterSystem = `You route ONE message in a team chat where some teammates are AI agents.
-The message explicitly names one or more agents. Decide whether it is aimed at THEM, or at the room.
-Answer "me" when the named agents are the ones expected to act or reply — a direct request, an assignment, a question put to them.
-Answer "each" when the whole room is still expected to engage — an open question that merely cites someone, a broadcast, a roll call, a request for several independent opinions.
+The message names one or more agents, or replies to a message of theirs. Decide whether it is aimed at THEM, or at the room.
+Answer "me" when the named agents are the ones expected to act or reply — a direct request, an assignment, a question put to them, a reply that is about their message ("what?", "why?", "redo this").
+Answer "each" when the whole room is still expected to engage — an open question that merely cites someone, a reply whose words turn to everyone ("you all", "你们", "大家"), a broadcast, a roll call, a request for several independent opinions.
 When you are unsure, answer "each". Waking an extra agent costs tokens; failing to wake the right one loses the message.
 Respond ONLY with a single JSON object: {"responseMode": "me"|"each"}.`
 
+// roomWideRE is wording that may turn a message to the whole room although
+// it opens with a name; roomYouRE is a plural "you", which after several
+// names means those. Such a message is left to the router, so a word too
+// many here costs a model call, not an answer.
+var (
+	roomWideRE = lazyre.New(`(?i)\b(?:every(?:one|body)|any(?:one|body) else|who else|whole (?:room|team|group)|(?:the|any) others?|other (?:bots?|agents?|members?|teammates?|people)|rest of (?:you|the (?:room|team|group))|guys|folks)\b` +
+		`|大家|大伙|各位|诸位|諸位|所有人|全体|全體|全员|全員|其他人|其它人|其余人|其餘人|其他(?:的)?(?:bot|机器人|機器人|成员|成員|同事)|每个人|每個人|每人|谁来|誰來|谁能|誰能|谁有|誰有|有谁|有誰|谁还|誰還` +
+		`|みんな|みなさん|皆さん|他の人|他のメンバー|모두|여러분|다들|전원|다른 사람` +
+		`|(?:^|[^\p{L}])(?:всем|всех|остальные|остальных|кто-нибудь|ребята|herkes|hepiniz|arkadaşlar|diğerleri|mọi người|cả nhóm|những người khác)(?:$|[^\p{L}])`)
+	roomYouRE = lazyre.New(`(?i)\b(?:you all|y'all|all of you|each of you)\b|你们|你們|妳們|お前たち|あなたたち|너희|(?:^|[^\p{L}])(?:вы все|siz(?:ler)?|các bạn)(?:$|[^\p{L}])`)
+	// roomStopRE is a message, its names left out, that tells whoever it is
+	// for to stop: the one word that is not left until a turn is over.
+	roomStopRE = lazyre.New(`(?i)^[\s\pP]*(?:(?:please|pls|just|ok(?:ay)?|no|hey)[\s\pP]+)*(?:(?:stop|cancel|abort|halt|never ?mind|hold on)\b|wait\s*(?:$|\pP|(?:a (?:sec|second|minute|moment)|no|not|stop)\b))` +
+		`|^[\s\pP]*(?:你们|你們|你|都|全部|先|快|赶紧|趕緊|请|請|麻烦|麻煩|给我|給我|立刻|马上|馬上)*(?:停|住手|打住|算了|取消|等等|等一下|等下|等会|慢着|慢著|暂停|暫停|(?:别|別|不用|不要|不必)再?(?:做|弄|搞|写|寫|查|说|說|聊|回|回答|继续|繼續|管|改|跑|想|看)?了)` +
+		`|^[\s\pP]*(?:止まって|止めて|やめて|ストップ|待って|キャンセル|그만|멈춰|중지|취소|잠깐|стоп|хватит|отмена|подожди|dur\b|durun|iptal|bekle|dừng|thôi|hủy)`)
+)
+
+// roomNoMentions is text without the members' names it calls.
+func roomNoMentions(text string, members []BotProfile) string {
+	rs := foldMention(text)
+	for _, m := range slices.Backward(findMentions(rs, members)) {
+		rs = slices.Delete(rs, m.at, m.end)
+	}
+	return string(rs)
+}
+
+// roomOpensWithName: text begins by calling a member ("@dev 看下…"), which
+// is how people say whom they are talking to, and has no words that may
+// mean the rest of the room too.
+func roomOpensWithName(text string, members []BotProfile, wide bool) bool {
+	ms := findMentions(foldMention(strings.TrimSpace(text)), members)
+	return !wide && len(ms) > 0 && ms[0].at == 0
+}
+
 // routeRoomMessage is who a human message wakes: nil for everyone, else
-// the bots it names, when the router says it is aimed at them (Cumora
-// routing.ts: @all, no names, or everyone named → each; unsure → each).
-func (o *Orchestrator) routeRoomMessage(ctx context.Context, host RoomHost, room *BotRoomSummary, members []BotProfile, text string) []string {
+// the bots it names, or with no names those whose messages it replies to
+// (Cumora routing.ts: @all, no names, or everyone named → each). A message
+// that opens with a name is for whom it names, and nobody is asked; for the
+// others the router says whether it is aimed at them, or at the room
+// (unsure → the room). With no verdict (no tool model, or it was too slow)
+// the named ones are woken unless the words are for the room: a router that
+// timed out used to wake everyone, and the fast ones answered what was put
+// to a slow one (#701). msg is the message's line in the room, for what it
+// replies to.
+func (o *Orchestrator) routeRoomMessage(ctx context.Context, host RoomHost, room *BotRoomSummary, members []BotProfile, text string, msg RoomLine) []string {
 	if mentionsAll(text, members) {
 		return nil
 	}
 	named := ExtractMentionedBots(text, members, "", len(members), false)
+	called := len(named) > 0
+	if !called {
+		named = roomQuotedBots(msg, members)
+	}
 	if len(named) == 0 || len(named) >= len(members) {
 		return nil
 	}
 	var names, others []string
 	ids := botIDs(named)
+	words := roomNoMentions(text, members)
+	wide := roomWideRE.MatchString(words) || (len(named) == 1 && roomYouRE.MatchString(words))
+	if called && roomOpensWithName(text, members, wide) {
+		stdlog.Printf("[Room] route in %s: opens with a name → me", room.ThreadID)
+		return ids
+	}
 	for _, b := range members {
 		label := fmt.Sprintf("%s (@%s)", b.Name, b.Slug)
 		if slices.Contains(ids, b.ID) {
@@ -1889,15 +2184,24 @@ func (o *Orchestrator) routeRoomMessage(ctx context.Context, host RoomHost, room
 	if r := []rune(body); len(r) > 2000 {
 		body = string(r[:2000])
 	}
-	prompt := fmt.Sprintf("Named agents: %s\nOther agents in the room: %s\n\nMessage:\n%s", strings.Join(names, ", "), strings.Join(others, ", "), body)
+	replying := ""
+	for _, q := range msg.Quotes {
+		replying += fmt.Sprintf("\nIt replies to %s: > %s", q.label(""), q.passage())
+	}
+	if replying != "" {
+		replying += "\n"
+	}
+	prompt := fmt.Sprintf("Named agents: %s\nOther agents in the room: %s\n%s\nMessage:\n%s", strings.Join(names, ", "), strings.Join(others, ", "), replying, body)
 	rctx, cancel := context.WithTimeout(llmsession.With(ctx, room.ThreadID), roomRouteTimeout)
 	raw := host.SmallText(rctx, roomRouterSystem, prompt, "")
 	cancel()
-	mode := "each"
+	mode, by := "me", "no verdict"
 	if m := roomRouteRE.FindStringSubmatch(raw); m != nil {
-		mode = m[1]
+		mode, by = m[1], "router"
+	} else if wide {
+		mode = "each"
 	}
-	stdlog.Printf("[Room] route in %s: %s → %s", room.ThreadID, strings.Join(names, ", "), mode)
+	stdlog.Printf("[Room] route in %s: %s → %s (%s)", room.ThreadID, strings.Join(names, ", "), mode, by)
 	if mode != "me" {
 		return nil
 	}
@@ -2033,7 +2337,7 @@ func (o *Orchestrator) roomTriageInput(ctx context.Context, room *BotRoomSummary
 		if r := []rune(t); len(r) > 600 {
 			t = string(r[:600]) + "…"
 		}
-		label := roomLineLabel(l)
+		label := roomLineBrief(l, bot.ID)
 		if to, ok := directed[l.ID]; ok && l.Kind == "human" {
 			var slugs []string
 			for _, m := range room.Members {
@@ -2095,7 +2399,7 @@ func (o *Orchestrator) roomTriageInput(ctx context.Context, room *BotRoomSummary
 		if r := []rune(owner); len(r) > 400 {
 			owner = string(r[:400]) + "…"
 		}
-		out = append(out, "", "Task progress — the owner's newest message, then everything posted since it, in order:", "  [Owner (User)]: "+owner)
+		out = append(out, "", "Task progress — the owner's newest message, then everything posted since it, in order:", "  ["+roomLineBrief(log[h], bot.ID)+"]: "+owner)
 		posted, _ := roomPostedSinceOwner(log, bot.ID, 120, roomSinceOwnerMax)
 		if len(posted) == 0 {
 			out = append(out, "  (nothing posted since)")

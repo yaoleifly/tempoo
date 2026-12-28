@@ -124,10 +124,13 @@ type EventsOptions struct {
 	Send func(raw []byte) bool
 	// Pins is pins.list() (nil: none); PinnedWorkspaces is
 	// pins.listWorkspaces() (nil: none); Groups is TabGroups() (nil: none);
+	// Later is LaterTabs() (nil: none); Done is DoneTabs() (nil: none);
 	// Archived is archivedCount() (nil: the runtime's ArchivedCount).
 	Pins             func() []any
 	PinnedWorkspaces func() []any
 	Groups           func() *jsonx.Object
+	Later            func() *jsonx.Object
+	Done             func() *jsonx.Object
 	Archived         func() int
 }
 
@@ -157,6 +160,14 @@ func (r *Runtime) JoinEvents(o EventsOptions) (leave func()) {
 	if o.Groups != nil {
 		groups = o.Groups()
 	}
+	var later *jsonx.Object
+	if o.Later != nil {
+		later = o.Later()
+	}
+	var done *jsonx.Object
+	if o.Done != nil {
+		done = o.Done()
+	}
 	var archived int
 	if o.Archived != nil {
 		archived = o.Archived()
@@ -181,6 +192,12 @@ func (r *Runtime) JoinEvents(o EventsOptions) (leave func()) {
 	out(obj("type", "pins", "tabs", tabs, "workspaces", workspaces))
 	if groups != nil {
 		out(obj("type", "groups", "groups", groups))
+	}
+	if later != nil {
+		out(obj("type", "later", "tabs", later))
+	}
+	if done != nil {
+		out(obj("type", "done", "tabs", done))
 	}
 	out(obj("type", "archived", "count", float64(archived)))
 	out(migrate)

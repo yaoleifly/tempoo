@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -25,10 +26,10 @@ var restartFlags = map[string]flagTable{
 		dropValue: []string{"--session-id"},
 	},
 	"codex": {
-		value:     []string{"-m", "--model", "-c", "--config", "-p", "--profile", "-s", "--sandbox", "-a", "--ask-for-approval", "-C", "--cd", "--local-provider"},
-		variadic:  []string{"--add-dir", "-i", "--image", "--enable", "--disable"},
-		boolean:   []string{"--yolo", "--dangerously-bypass-approvals-and-sandbox", "--full-auto", "--search", "--oss", "--no-alt-screen"},
-		dropBool:  []string{"--last", "--all"},
+		value:     []string{"-m", "--model", "-c", "--config", "-p", "--profile", "-s", "--sandbox", "-a", "--ask-for-approval", "-C", "--cd", "--local-provider", "--add-dir", "--enable", "--disable", "--env", "--remote", "--remote-auth-token-env"},
+		variadic:  []string{"-i", "--image"},
+		boolean:   []string{"--yolo", "--dangerously-bypass-approvals-and-sandbox", "--full-auto", "--search", "--oss", "--no-alt-screen", "--no-daemon", "--approve-for-me", "--dangerously-bypass-hook-trust", "--strict-config", "--cloud"},
+		dropBool:  []string{"--last", "--all", "--include-non-interactive", "--worktree"}, // resume refuses --worktree
 		dropValue: []string{},
 		dropSub:   []string{"resume", "fork"},
 	},
@@ -108,6 +109,35 @@ var extraRestartFlags = map[string]flagTable{
 // programNames are the names an agent's program goes by.
 var programNames = map[string][]string{"agy": {"agy", "antigravity", "antigravity-cli"}}
 
+// programAt is where argv names the agent's program, -1 for nowhere: by its
+// name, as a path of either kind and with Windows's or a script's extension
+// (`C:\Users\me\AppData\Local\agy\agy.exe`: read as the POSIX path it isn't,
+// it named nothing, and an agent woken on Windows came back without the flags
+// it was started with, GitHub: #242), else by the package its script is in
+// (`node …\@anthropic-ai\claude-code\cli.js`, which npm's launchers run on
+// Windows).
+func programAt(agent string, argv []string) int {
+	names, ok := programNames[agent]
+	if !ok {
+		names = []string{agent}
+	}
+	for i, a := range argv {
+		if slices.Contains(names, strings.ToLower(trimScriptExt(lastSegment(a)))) {
+			return i
+		}
+		if i >= 6 {
+			continue
+		}
+		if m := nodeModule.FindStringSubmatch(a); m != nil && corePackages[strings.ReplaceAll(m[1], `\`, "/")] == agent {
+			return i
+		}
+		if agent == "claude" && claudeNative.MatchString(a) {
+			return i
+		}
+	}
+	return -1
+}
+
 func isResumable(agent string) bool { _, ok := restartFlags[agent]; return ok }
 
 // keptFlags is the command line's flags but the session it opened and a
@@ -117,23 +147,20 @@ func keptFlags(agent string, argv []string) []string {
 	if !ok {
 		t = extraRestartFlags[agent]
 	}
-	self := -1
-	names, ok := programNames[agent]
-	if !ok {
-		names = []string{agent}
-	}
-	for i, a := range argv {
-		if slices.Contains(names, a[strings.LastIndexByte(a, '/')+1:]) {
-			self = i
-			break
-		}
-	}
+	self := programAt(agent, argv)
 	var words []string
 	if self >= 0 {
 		words = argv[self+1:]
 	}
 	out := []string{}
 	isFlag := func(w string) bool { return strings.HasPrefix(w, "-") && w != "-" }
+	// A word that can be a flag's value though the flag isn't known to take
+	// one (or how many): never the subcommand that opens a session. `codex
+	// --no-daemon resume <id>` kept "resume" as --no-daemon's value, and the
+	// next start ran `codex --no-daemon resume resume <id>` (X: @Xiao_mig).
+	value := func(i int) bool {
+		return i < len(words) && !isFlag(words[i]) && !slices.Contains(t.dropSub, words[i])
+	}
 	for i := 0; i < len(words); i++ {
 		w := words[i]
 		if w == "--" {
@@ -171,11 +198,11 @@ func keptFlags(agent string, argv []string) []string {
 			continue
 		}
 		if slices.Contains(t.variadic, name) {
-			for i+1 < len(words) && !isFlag(words[i+1]) {
+			for value(i + 1) {
 				i++
 				out = append(out, words[i])
 			}
-		} else if slices.Contains(t.value, name) || (i+1 < len(words) && !isFlag(words[i+1])) {
+		} else if slices.Contains(t.value, name) || value(i+1) {
 			if i+1 < len(words) {
 				i++
 				out = append(out, words[i])
@@ -185,11 +212,25 @@ func keptFlags(agent string, argv []string) []string {
 	return out
 }
 
+// resumeArgs is the arguments that open session again. The flags may have
+// been kept by an earlier Alma, with a "resume" in them (keptFlags), in the
+// record of an agent put to sleep or archived: they are read once more.
 func resumeArgs(agent string, flags []string, session string) []string {
+	if agent == "codex" {
+		// Codex brings back the chat's own folders, and refuses --add-dir on
+		// resume, so the chat would not open (openai/codex#69148).
+		kept := keptFlags(agent, append([]string{agent}, flags...))
+		out := make([]string, 0, len(kept)+2)
+		for i, arg := range kept {
+			if arg == "--add-dir" || strings.HasPrefix(arg, "--add-dir=") || (i > 0 && kept[i-1] == "--add-dir") {
+				continue
+			}
+			out = append(out, arg)
+		}
+		return append(out, "resume", session)
+	}
 	out := append([]string{}, flags...)
 	switch agent {
-	case "codex":
-		return append(out, "resume", session)
 	case "pi", "opencode":
 		return append(out, "--session", session)
 	case "amp":
@@ -423,10 +464,7 @@ func (h *hubSession) restartAgentWithOptions(paneID, thenPrompt, fallbackAgent, 
 			}
 			return "", rpcErr("unsupported_agent", name+" does not support per-pane permission modes")
 		}
-	} else if agentPtr == nil || !isResumable(*agentPtr) || *agentPtr == "agy" {
-		// agy's live conversation is read from its lock by AgySessions; normal
-		// restart keeps the existing non-agy guard while permission switching
-		// supports every agent in SupportsPermissionMode.
+	} else if agentPtr == nil || !isResumable(*agentPtr) {
 		name := "this agent"
 		if agentPtr != nil {
 			name = *agentPtr
@@ -436,7 +474,13 @@ func (h *hubSession) restartAgentWithOptions(paneID, thenPrompt, fallbackAgent, 
 	agent := *agentPtr
 	session := ""
 	if agent == "agy" && h.s.Runtime != nil {
-		session = h.s.Runtime.AgySessionOf(paneID)
+		if permissionMode != "" {
+			session = h.s.Runtime.AgySessionOf(paneID)
+		} else {
+			// Only the conversation agy itself holds open: one guessed from
+			// the folder could bring another chat back in this pane.
+			session = h.s.Runtime.heldAgySession(paneID)
+		}
 	}
 	if session == "" && pane.session != nil && *pane.session != "" {
 		session = *pane.session
@@ -477,7 +521,7 @@ func (h *hubSession) restartAgentWithOptions(paneID, thenPrompt, fallbackAgent, 
 			if settingsCwd == "" && pane.foregroundCwd != nil {
 				settingsCwd = *pane.foregroundCwd
 			}
-			if sm := h.s.Runtime.CoreSource.ClaudeSettingsPerm(settingsCwd); sm == PermissionModeAuto || sm == PermissionModeBypass {
+			if sm := h.s.Runtime.CoreSource.ClaudeSettingsPerm(settingsCwd, h.s.Runtime.CoreSource.PaneAccount(paneID)); sm == PermissionModeAuto || sm == PermissionModeBypass {
 				flags = append([]string{"--permission-mode", "default"}, flags...)
 			}
 		}
@@ -525,6 +569,13 @@ func (h *hubSession) restartAgentWithOptions(paneID, thenPrompt, fallbackAgent, 
 	if permissionMode != "" {
 		start.Set("permission_mode", permissionMode)
 	}
+	// A chat with a session comes back on the account that has it; one
+	// from before its first message only its terminal can tell.
+	if rt := h.s.Runtime; rt != nil && rt.CoreSource != nil && isCoreID(paneID) {
+		if x := rt.CoreSource.PaneAccount(paneID); x.Agent == agent {
+			start.Set("account", x.ID)
+		}
+	}
 	start.Set("timeout_ms", float64(startTimeoutMS))
 	for attempt := 1; ; attempt++ {
 		_, _, err := h.call("agent.start", start, startTimeoutMS+10_000)
@@ -544,6 +595,9 @@ func (h *hubSession) restartAgentWithOptions(paneID, thenPrompt, fallbackAgent, 
 	log.Printf("[herdr] restart %s: %s is back", paneID, agent)
 
 	if thenPrompt != "" {
+		if agent == "agy" && h.inputBox(paneID) {
+			return "", rpcErr("agent_asks_first", AgentAsksFirst)
+		}
 		for waited := 0; ; waited += 500 {
 			p := jsonx.NewObject()
 			p.Set("target", name)
@@ -574,6 +628,15 @@ func (h *hubSession) restartAgentWithOptions(paneID, thenPrompt, fallbackAgent, 
 		return *after.session, nil
 	}
 	return session, nil
+}
+
+// inputBox waits for agy's input box in the pane, as a new chat does
+// (waitInputBox); true when a question of agy's stands in its place.
+func (h *hubSession) inputBox(pane string) (asks bool) {
+	return waitInputBox(func() (any, bool) {
+		r, _, err := h.call("pane.read", paneRead(pane), 3000)
+		return r, err == nil
+	}, func(d time.Duration) { h.s.pause(int(d / time.Millisecond)) }, h.s.inputBoxWait())
 }
 
 // quit is Esc, then Ctrl-C twice (how Claude, Codex and pi all quit), and

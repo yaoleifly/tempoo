@@ -284,7 +284,7 @@ export class TeamHostListener implements TeamHostLike {
             const file = this.core.teamFilePath(req.params.name);
             if (!file) return res.status(404).json({ error: 'Not found' });
             res.setHeader('Cache-Control', 'private, max-age=86400');
-            res.sendFile(file, err => {
+            res.sendFile(file, { dotfiles: 'allow' }, err => {
                 if (err && !res.headersSent) res.status(404).json({ error: 'Not found' });
             });
         });

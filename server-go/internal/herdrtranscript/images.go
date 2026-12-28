@@ -28,7 +28,11 @@ type ImageStore struct {
 	Dir  string
 	mu   sync.Mutex
 	seen map[string]bool
+	// noted: nothing is written, a picture only gets a name (Words).
+	noted bool
 }
+
+var notedImages = &ImageStore{noted: true}
 
 // NewImageStore is `new HerdrImageStore(dir)`.
 func NewImageStore(dir string) *ImageStore { return &ImageStore{Dir: dir, seen: map[string]bool{}} }
@@ -69,6 +73,9 @@ func (s *ImageStore) Put(b64, mediaType string) string {
 	ext, ok := imageExt[mediaType]
 	if !ok {
 		return ""
+	}
+	if s.noted {
+		return "noted." + ext
 	}
 	sum := sha256.Sum256([]byte(b64))
 	name := hex.EncodeToString(sum[:])[:32] + "." + ext
@@ -132,6 +139,9 @@ func (s *ImageStore) PutRaw(raw []byte, mediaType string) string {
 	ext, ok := imageExt[mediaType]
 	if !ok || len(raw) == 0 || len(raw) > maxBlobImageBytes {
 		return ""
+	}
+	if s.noted {
+		return "noted." + ext
 	}
 	sum := sha256.Sum256(raw)
 	name := hex.EncodeToString(sum[:])[:32] + "." + ext

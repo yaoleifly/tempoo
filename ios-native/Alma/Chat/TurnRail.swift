@@ -14,7 +14,8 @@ struct TurnRailMark: Identifiable, Equatable {
 
     init(id: String, text: String) {
         self.id = id
-        let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        // A lead's report or an operation's words go by their title.
+        let line = RelayNote.shown(text).split(whereSeparator: \.isWhitespace).joined(separator: " ")
         self.text = line.isEmpty ? String(localized: "Attachment") : String(line.prefix(400))
     }
 }
@@ -1030,6 +1031,13 @@ extension View {
                 if shown {
                     TurnRail(marks: marks, reading: reading, hold: hold, grip: grip, jump: jump)
                         .coordinateSpace(.named("turnRail"))
+                        // Fingers reach the rail through its grip, never
+                        // through these views. iOS 17 hands a touch to the
+                        // host SwiftUI puts around a UIKit view even when
+                        // that view takes none: the anchor, as large as the
+                        // page, kept every drag from the conversation
+                        // under it (postmortem/619).
+                        .allowsHitTesting(false)
                         .transition(.opacity)
                 }
             }

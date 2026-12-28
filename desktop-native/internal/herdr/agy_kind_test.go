@@ -22,11 +22,18 @@ func TestAgyOpensAsAChat(t *testing.T) {
 	if !PaneHasChat(named) {
 		t.Error("an agy pane with its conversation has no chat")
 	}
-	if PaneCanRestart(named) {
-		t.Error("an agy pane offers a restart Alma can't do")
+	if !PaneCanRestart(named) {
+		t.Error("an agy pane with its conversation offers no restart (X: @KasakiNeo)")
+	}
+	if PaneCanRestart(Pane{Agent: "agy"}) {
+		t.Error("an agy with no conversation yet offers a restart that would lose it")
+	}
+	gone := Pane{Disconnected: &PaneDisconnected{Agent: "agy", SessionID: named.SessionID}}
+	if !PaneCanRestart(gone) {
+		t.Error("an agy that quit can't be opened again")
 	}
 	cp := ChatPane{Agent: "agy", SessionAgent: "agy", SessionKind: "id", SessionID: named.SessionID}
-	if !cp.HasChat() || !cp.OpensAsChat() || cp.CanRestart() {
+	if !cp.HasChat() || !cp.OpensAsChat() || !cp.CanRestart() {
 		t.Errorf("ChatPane: HasChat=%v OpensAsChat=%v CanRestart=%v", cp.HasChat(), cp.OpensAsChat(), cp.CanRestart())
 	}
 	if got := PaneAgentName(Pane{Agent: "agy"}); got != "Antigravity" {

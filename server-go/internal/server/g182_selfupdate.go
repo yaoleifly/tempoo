@@ -140,10 +140,6 @@ func (s *Server) selfUpdateMode() selfupdate.Mode {
 
 func (s *Server) selfUpdateOptions(current string) selfupdate.Options {
 	client := providers.GlobalClient(s.DB) // the fetch of GlobalProxyRoutingDispatcher
-	url := s.nodeGetenv("ALMA_SERVER_UPDATE_URL")
-	if url == "" {
-		url = selfupdate.DefaultReleasesURL
-	}
 	if s.su.relaunch == nil {
 		s.su.relaunch = make(chan struct{}, 1)
 	}
@@ -155,7 +151,7 @@ func (s *Server) selfUpdateOptions(current string) selfupdate.Options {
 		VersionsDir:   s.nodeGetenv("ALMA_SERVER_VERSIONS"),
 		Home:          s.nodeGetenv("ALMA_SERVER_HOME"),
 		Mode:          s.selfUpdateMode,
-		LatestRelease: selfupdate.ReleaseFetcher(url, client),
+		LatestRelease: selfupdate.LatestRelease(s.nodeGetenv("ALMA_SERVER_UPDATE_URL"), client),
 		Fetch:         selfupdate.Fetcher(client),
 		Busy:          s.selfUpdateBusy,
 		Relaunch: func() {

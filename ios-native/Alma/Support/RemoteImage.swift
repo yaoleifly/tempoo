@@ -19,6 +19,14 @@ final class ImageCache {
     nonisolated static let displayPixels = 1600
     /// The tallest a chat image is drawn, in points (RemoteImage's default).
     nonisolated static let displayHeight: CGFloat = 260
+    /// Width to height of the narrowest a chat image is drawn: a longer one
+    /// (a scrolled page) shows its top, not a thread of a few points.
+    nonisolated static let narrowest: CGFloat = 0.4
+    /// Pictures a computer said it doesn't have, asked for once a run.
+    private var missing: Set<String> = []
+
+    func isMissing(_ url: String, scope: String?) -> Bool { missing.contains(Self.cacheKey(for: url, scope: scope)) }
+    func noteMissing(_ url: String, scope: String?) { missing.insert(Self.cacheKey(for: url, scope: scope)) }
     private let images: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
         c.totalCostLimit = 96 << 20
@@ -79,7 +87,7 @@ final class ImageCache {
         let task = Task<LoadOutcome, Never> {
             let data: Data
             do {
-                data = try await api.imageData(url: url)
+                data = try await api.chatImageData(url: url, tall: screen.tall)
             } catch let e as APIError {
                 Log.app.info("image load HTTP \(e.status) for \(url): \(e.message)")
                 if e.status == 404 { return .notFound }
@@ -182,7 +190,10 @@ final class ImageCache {
     /// iPad is over 2000 px wide, and came out soft at 1600.
     nonisolated static func chatPixels(w: Int, h: Int, floor: Int, screen: (long: Int, tall: Int)) -> Int {
         guard w > 0, h > 0 else { return floor }
-        let drawn = w > h ? min(screen.long, screen.tall * w / h) : screen.tall
+        var drawn = w > h ? min(screen.long, screen.tall * w / h) : screen.tall
+        if CGFloat(w) < CGFloat(h) * narrowest { // drawn cropped, as wide as that
+            drawn = min(4096, Int(CGFloat(screen.tall) * narrowest * CGFloat(h) / CGFloat(w)))
+        }
         return min(max(floor, drawn), max(w, h))
     }
 
@@ -220,6 +231,10 @@ final class ImageCache {
 struct RemoteImage: View {
     let url: String
     var maxHeight: CGFloat = 260
+    /// What `url` was cut into, shown when the computer has no such picture
+    /// (MessagePicture).
+    var parts: [String] = []
+    @State private var missing = false
     /// Optional: a context menu's preview is drawn in its own host, which
     /// doesn't carry the app's environment. Reading it as required crashed
     /// the app on a long press of a message with an image in it; there the
@@ -250,6 +265,21 @@ struct RemoteImage: View {
     }
 
     var body: some View {
+        if !parts.isEmpty, missing || ImageCache.shared.isMissing(url, scope: resolvedScope) {
+            VStack(alignment: .trailing, spacing: 6) {
+                ForEach(parts, id: \.self) { RemoteImage(url: $0, maxHeight: maxHeight) }
+            }
+        } else {
+            picture
+        }
+    }
+
+    private func noteMissing(_ api: AlmaAPI) {
+        ImageCache.shared.noteMissing(url, scope: api.scope)
+        missing = true
+    }
+
+    @ViewBuilder private var picture: some View {
         let shown = image ?? ImageCache.shared.cached(url, scope: resolvedScope)
         Group {
             if let shown {
@@ -260,10 +290,18 @@ struct RemoteImage: View {
                         Image(uiImage: shown).resizable().aspectRatio(contentMode: .fit).frame(maxHeight: maxHeight)
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     } else {
-                        FitImageLayout(aspect: shown.size.height > 0 ? shown.size.width / shown.size.height : 1, maxHeight: maxHeight) {
-                            Image(uiImage: shown)
-                                .resizable()
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        let aspect = shown.size.height > 0 ? shown.size.width / shown.size.height : 1
+                        FitImageLayout(aspect: max(aspect, ImageCache.narrowest), maxHeight: maxHeight) {
+                            if aspect < ImageCache.narrowest {
+                                Color.clear
+                                    .overlay(alignment: .top) { Image(uiImage: shown).resizable().scaledToFill() }
+                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            } else {
+                                Image(uiImage: shown)
+                                    .resizable()
+                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            }
                         }
                     }
                 }
@@ -322,9 +360,11 @@ struct RemoteImage: View {
                     return
                 case .permanent:
                     guard !Task.isCancelled else { return }
+                    guard parts.isEmpty else { return noteMissing(api) }
                     failed = true
                     return
                 case .notFound:
+                    guard parts.isEmpty else { return Task.isCancelled ? () : noteMissing(api) }
                     guard attempt == 0 else {
                         guard !Task.isCancelled else { return }
                         failed = true

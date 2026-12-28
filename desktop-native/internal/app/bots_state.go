@@ -2,6 +2,8 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
+	"log"
 	"slices"
 	"strings"
 	"time"
@@ -26,6 +28,8 @@ type botsState struct {
 	loading  bool
 	dirty    bool
 	loadedAt time.Time
+	failure  string               // why the last read of the bots or rooms failed (server_problem.go)
+	picAsked map[string]time.Time // pictures asked for (bots_picture.go)
 	// changedAt is when something here was last changed from this app: a
 	// list asked for before that is thrown away, not shown.
 	changedAt time.Time
@@ -50,6 +54,9 @@ type botsState struct {
 	del botDeleteConfirm
 	// newRoom is the sidebar's "New room" popover (bots_newroom.go).
 	newRoom botsNewRoom
+	// roomCreate is a room's "Create Bot…" dialog (bots_room_create.go).
+	roomCreate botRoomCreate
+	order      botsOrder // bots_order.go
 }
 
 func (a *App) botsEnsureMaps() {
@@ -93,8 +100,17 @@ func (a *App) botsRefresh() {
 			}
 			a.bots.loaded = true
 			a.bots.loadedAt = time.Now()
+			if f := botsFailure(botsErr, roomsErr); f != a.bots.failure {
+				if a.bots.failure = f; f != "" {
+					log.Printf("bots: %v", errors.Join(botsErr, roomsErr))
+				}
+			}
 			if botsErr == nil && botsRes != nil {
-				a.bots.bots = botsRes.Bots
+				a.bots.bots = botsInOrder(botsRes.Bots, a.bots.order.saving)
+				if a.bots.order.saving == nil {
+					a.bots.order.arranged = botsRes.Arranged
+				}
+				a.botPicNeedAll(a.bots.bots)
 				a.bots.proposals = botsRes.Proposals
 				a.sbTouch()
 			}

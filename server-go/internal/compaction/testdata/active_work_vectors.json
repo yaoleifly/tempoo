@@ -1,4 +1,34 @@
 {
+  "words": [
+    {
+      "text": "[Context: <reminder>date</reminder>\n\nEMOTION SYSTEM — rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule ]\n\n[Message sent-at: 2026-12-28 03:00:00 Mon]\n把第三章改完\n再跑一遍测试",
+      "out": "把第三章改完\n再跑一遍测试"
+    },
+    {
+      "text": "[Context: <reminder>date</reminder>\n\nEMOTION SYSTEM — rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule ]\n\n[Message sent-at: 2026-12-28 03:00:00 Mon]\n",
+      "out": ""
+    },
+    {
+      "text": "[Context: x]\n\n[Message sent-at: x]",
+      "out": ""
+    },
+    {
+      "text": "plain ask",
+      "out": "plain ask"
+    },
+    {
+      "text": "I see \"[Message sent-at: x]\" in the log\nwhy?",
+      "out": "I see \"[Message sent-at: x]\" in the log\nwhy?"
+    },
+    {
+      "text": "[Message sent-at: a]\none\n[Message sent-at: b]\ntwo",
+      "out": "one\n[Message sent-at: b]\ntwo"
+    },
+    {
+      "text": "",
+      "out": ""
+    }
+  ],
   "ensure": [
     {
       "name": "no block, nothing known",
@@ -76,6 +106,17 @@
         ]
       },
       "out": "## Active work\n- **Original request:** \"修压缩后丢任务\" — make it a mechanism\n- **Done:**\n  1. Node side, commit 8cbf7f224\n     with details\n  2. tests green\n- **In progress:** porting to Go\n- **Not done (priority order):**\n  1. Go port\n  2. release\n  - [todo: pending] a\n  b\n- **Promised, not yet delivered:** None\n- **Waiting on:** CI run 19876543210\n- **First next action:** run tests\n- **Hard facts (verbatim):**\n  x\n  - `branch active-work`\n  - worktree ~/dev/wt/alma-active-work\n\n# End\nafter"
+    },
+    {
+      "name": "the request is what the user wrote, not the context in front of it",
+      "summary": "Just prose.",
+      "src": {
+        "previous": null,
+        "persisted": null,
+        "formatted": "USER:\n[Context: rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule rule ]\n\n[Message sent-at: x]\n把第三章改完",
+        "todos": []
+      },
+      "out": "## Active work\n- **Original request:**\n  (auto-filled: the summarizer left this out) The latest user message:\n  > 把第三章改完\n- **Done:** None recorded.\n- **In progress:** None recorded.\n- **Not done (priority order):** Not recorded by the summarizer: re-read the original request and the archive, and check what is still missing before acting.\n- **Promised, not yet delivered:** None recorded.\n- **Waiting on:** None recorded.\n- **First next action:** Re-read the original request, check what is already done, then continue with the first unfinished item. Do not start over.\n- **Hard facts (verbatim):** None recorded.\n\n## Conversation Summary\n\nJust prose."
     },
     {
       "name": "fixed point input",

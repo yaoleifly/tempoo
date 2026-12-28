@@ -17,6 +17,7 @@ import kotlinx.coroutines.test.runTest
 import me.yetone.alma.chat.ChatThread
 import me.yetone.alma.chat.ThreadLabel
 import me.yetone.alma.chat.Workspace
+import me.yetone.alma.design.ListHand
 import me.yetone.alma.networking.ProjectThreadSort
 import me.yetone.alma.support.JsonValue
 import org.junit.Assert.assertEquals
@@ -64,34 +65,99 @@ class ListShapeTest {
         assertEquals(4, ListShape.of(l, pick()).filtered.size)
     }
 
-    @Test fun theMainListLeavesOutWhatHasItsOwnPlace() {
+    /** Swiped away, Undo still on offer: nowhere on the page, in no count, found by no search. */
+    @Test fun aChatJustDeletedIsNowhere() {
+        val l = live(listOf(chat("a"), chat("b"), chat("old", status = "archived"), chat("new")), unseen = mapOf("new" to start))
+        val s = ListShape.of(l, pick().copy(gone = setOf("a", "old", "new")))
+        assertEquals(listOf("b"), ids(s.filtered))
+        assertEquals(0, s.archivedCount)
+        assertEquals(emptySet<String>(), s.unreadIds)
+        assertEquals(emptyList<String>(), ids(ListShape.of(l, pick(query = "Chat a").copy(gone = setOf("a"))).filtered))
+        assertEquals("Undo puts it back", listOf("a", "b", "new"), ids(ListShape.of(l, pick()).filtered))
+    }
+
+    @Test fun theListLeavesOutWhatHasItsOwnPlace() {
         val threads = listOf(
             chat("home"), chat("a", project = "w1"), chat("old", status = "archived"), chat("run", run = true),
             chat("kept", run = true, favorite = true), chat("asks"), chat("new"), chat("kid", lead = "a"), chat("pinned", pin = 1),
+            chat("again", generating = true),
         )
-        val seen = mapOf("new" to start, "kid" to start)
+        val seen = mapOf("new" to start, "kid" to start, "again" to start)
         val s = ListShape.of(live(threads, waiting = setOf("asks"), unseen = seen), pick(hidden = "home"))
-        assertEquals(listOf("asks"), ids(s.needsYou))
-        assertEquals("a Lead's chat stays out of New Replies", listOf("new"), ids(s.replies))
-        assertEquals(setOf("kid"), s.suppressedIds)
+        assertEquals("a Lead's chat is not unread, nor one at work again", setOf("new"), s.unreadIds)
         assertEquals(1, s.archivedCount)
         assertEquals("a kept run is on the list", 1, s.backgroundCount)
-        assertTrue("home, archived, run and what waits on top are off it",
-            ids(s.filtered).none { it in setOf("home", "old", "run", "new") })
-        assertTrue(ids(s.filtered).containsAll(listOf("a", "kept", "kid")))
+        assertEquals("what waits and what is new stay where they are", setOf("a", "kept", "asks", "new", "kid", "pinned", "again"), ids(s.filtered).toSet())
         assertEquals(listOf("pinned"), ids(s.pinned))
-        assertTrue(s.anyProjectChat)
         assertEquals("pinned leads what is read ahead", "pinned", s.warmIds.first())
-        assertEquals("asked for, it is a new reply too", setOf("new", "kid"),
-            ids(ListShape.of(live(threads, waiting = setOf("asks"), unseen = seen), pick(leadUnread = true)).replies).toSet())
+        assertEquals("asked for, it is unread too", setOf("new", "kid"),
+            ListShape.of(live(threads, waiting = setOf("asks"), unseen = seen), pick(leadUnread = true)).unreadIds)
+    }
+
+    /** A bot's chat is off the list, and its last message still orders its face. */
+    @Test fun aHubChatSaysWhenItSpoke() {
+        val l = live(listOf(chat("a"), chat("dm", age = 60), chat("room")))
+        assertEquals(mapOf("dm" to start.minusSeconds(60), "room" to start), ListShape.of(l, pick().copy(hubIds = setOf("dm", "room", "gone"))).spoke)
     }
 
     @Test fun aSearchFindsEverythingByNameOrProject() {
         val threads = listOf(chat("a", "Fix the parser", project = "w1"), chat("b", "Parser notes", status = "archived"), chat("c", "Else", run = true, project = "w2"))
         val byName = ListShape.of(live(threads, waiting = setOf("a"), unseen = mapOf("b" to start)), pick(query = " parser "))
         assertEquals(listOf("a", "b"), ids(byName.filtered))
-        assertEquals("nothing waits on top of a search", 0, byName.needsYou.size + byName.pinned.size + byName.backgroundCount + byName.archivedCount)
+        assertEquals("nothing stands on top of a search", 0, byName.pinned.size + byName.backgroundCount + byName.archivedCount)
         assertEquals(listOf("c"), ids(ListShape.of(live(threads), pick(query = "project 2")).filtered))
+    }
+
+    // Worked out ahead of the frame that needs it (postmortem/673).
+
+    private fun shown(l: ListShape.Live, p: ListShape.Pick) = ListShapes().also { it.show(ListShape.of(l, p)) }
+    private fun never(): ListShape.Live = throw AssertionError("worked out in the frame")
+
+    @Test fun aLayoutUnderAFingerIsThereForItsTap() {
+        val l = live(listOf(chat("a", project = "w1"), chat("b", status = "done")))
+        val s = shown(l, pick())
+        s.ready(ThreadsLayout.Projects)
+        val p = pick(layout = ThreadsLayout.Projects)
+        val made = s.start(p, ::never)
+        assertEquals(p, made.pick)
+        assertEquals(ListShape.of(l, p).groups.map { it.id to ids(it.threads) }, made.groups.map { it.id to ids(it.threads) })
+        s.show(made)
+        // The finger went elsewhere, or something else changed with it: in place.
+        s.ready(ThreadsLayout.Gtd)
+        var asked = 0
+        assertEquals(1, s.start(pick(layout = ThreadsLayout.Gtd, edits = 1)) { asked++; l }.pick.edits)
+        assertEquals(1, asked)
+    }
+
+    @Test fun aLayoutMadeReadyFromAnOlderListIsNotUsed() {
+        val s = shown(live(listOf(chat("a"))), pick())
+        s.ready(ThreadsLayout.Gtd)
+        val newer = live(listOf(chat("a"), chat("b")))
+        s.show(ListShape.of(newer, pick()))
+        assertEquals(listOf("a", "b"), ids(s.start(pick(layout = ThreadsLayout.Gtd)) { newer }.filtered))
+    }
+
+    @Test fun wordsTypedKeepTheRowsUntilTheirOwnAreFound() {
+        val l = live(listOf(chat("a"), chat("b")))
+        val s = shown(l, pick())
+        val was = s.last!!
+        assertTrue(was === s.start(pick(query = "a"), ::never))
+        // Taken away again: the other way round.
+        s.show(ListShape.of(l, pick(query = "a")))
+        assertEquals("a", s.start(pick(), ::never).pick.query)
+        // A chat deleted while words are there leaves in that frame.
+        assertEquals(1, s.start(pick(query = "a", edits = 1)) { l }.pick.edits)
+        // Another computer's chats are never shown for this one.
+        assertEquals("else", s.start(pick(query = "b").copy(pairingId = "else")) { l }.pick.pairingId)
+    }
+
+    @Test fun aPageOpensWithTheListItWasLeftWithButNoSearch() {
+        val l = live(listOf(chat("a")))
+        val s = shown(l, pick())
+        val was = s.last!!
+        assertTrue(was === s.open().start(pick(), ::never))
+        s.show(ListShape.of(l, pick(query = "zzz")))
+        assertEquals(listOf("a"), ids(s.open().start(pick()) { l }.filtered))
     }
 
     @Test fun projectsAndStatusesAreThoseOfTheGroupingItself() {
@@ -131,6 +197,7 @@ class ListShapeTest {
             s.backgroundScope.launch {
                 pace.follow({ live }, { shown }, { a, b -> (a < 0) != (b < 0) }, EmptyCoroutineContext, { it }) { shown = it; at += s.currentTime to it }
             }
+            s.backgroundScope.launch { pace.hand.watch() }
             s.runCurrent()
         }
 
@@ -179,25 +246,92 @@ class ListShapeTest {
         assertTrue(p.at.last().first - back <= ListPace.SLIDE_MS + 10)
     }
 
-    @Test fun noRowMovesUnderTheFinger() = runTest {
+    @Test fun noRowMovesWhileTheListScrolls() = runTest {
         val p = Page(this)
-        val list = Scrolled().also { p.pace.list = it }
+        val list = Scrolled().also { p.pace.hand.list = it }
+        p.after(1_000)
+        list.moving = true; p.settle()
+        for (i in 1..60) { p.after(100); p.set(i) }
+        assertEquals("nothing while it scrolls, however long", 0, p.at.size)
+        list.moving = false; p.settle()
+        p.after(ListHand.BEAT_MS - 50)
+        assertEquals("the reader aims now", 0, p.at.size)
+        p.after(60)
+        assertEquals("all of it once left alone", listOf(7_000L + ListHand.BEAT_MS to 60), p.at)
+
+        list.moving = true; p.settle()
+        p.set(-1)
+        assertEquals("another computer's list doesn't wait for it", -1, p.shown)
+    }
+
+    @Test fun noRowMovesUnderARestingFinger() = runTest {
+        val p = Page(this)
+        val hand = p.pace.hand
+        p.after(1_000)
+        hand.land(); p.settle()
+        p.set(1)
+        p.after(5_000)
+        assertEquals("nothing under the thumb", 0, p.at.size)
+        hand.lift(tap = true); p.settle()
+        assertEquals("at once after a tap", listOf(6_000L to 1), p.at)
+
+        p.after(1_000)
+        hand.land(); p.settle()
+        p.set(2)
+        hand.lift(tap = false); p.settle()
+        p.after(500)
+        assertEquals("a swipe, or a touch taken away", 1, p.at.size)
+        p.after(400)
+        assertEquals(2, p.shown)
+    }
+
+    /** Stops the list, then picks a row: two touches, one hold. */
+    @Test fun theTapThatStopsTheListPicksNothingYet() = runTest {
+        val p = Page(this)
+        val hand = p.pace.hand
+        val list = Scrolled().also { hand.list = it }
         p.after(1_000)
         list.moving = true; p.settle()
         p.set(1)
-        p.after(600); p.set(2)
-        assertEquals("nothing while it scrolls", 0, p.at.size)
+        hand.land(); p.settle()
         list.moving = false; p.settle()
-        assertEquals("all of it once it stops", listOf(1_600L to 2), p.at)
+        hand.lift(tap = true); p.settle()
+        p.after(400)
+        assertEquals("moved as the reader aimed", 0, p.at.size)
+        hand.land(); p.settle()
+        p.after(2_000)
+        assertEquals(0, p.at.size)
+        hand.lift(tap = true); p.settle()
+        assertEquals(1, p.shown)
+    }
 
-        list.moving = true; p.settle()
-        val from = testScheduler.currentTime
-        for (i in 3..60) { p.after(100); p.set(i) }
-        val gaps = p.at.drop(1).map { it.first }.let { t -> t.zipWithNext { a, b -> b - a } }
-        assertTrue("a long scroll is brought up to date now and then: $gaps", gaps.isNotEmpty() && gaps.all { it in ListPace.SCROLL_MS..ListPace.SCROLL_MS + 400 })
-        assertTrue(p.at[1].first - from in ListPace.SCROLL_MS..ListPace.SCROLL_MS + 400)
-        p.set(-1)
-        assertEquals("another computer's list doesn't wait for it", -1, p.shown)
+    /** A finger that comes down while the change is worked out. */
+    @Test fun aFingerLandingMeanwhileKeepsTheOldOrder() = runTest {
+        val pace = ListPace { currentTime }
+        var live by mutableStateOf(0)
+        var shown = 0
+        var lands = true
+        backgroundScope.launch {
+            pace.follow({ live }, { shown }, { _, _ -> false }, EmptyCoroutineContext, { if (lands) pace.hand.land(); it }) { shown = it }
+        }
+        fun settle() { Snapshot.sendApplyNotifications(); runCurrent() }
+        advanceTimeBy(1_000); settle()
+        live = 1; settle()
+        advanceTimeBy(1_000); settle()
+        assertEquals(0, shown)
+        lands = false
+        pace.hand.lift(tap = true); settle()
+        assertEquals(1, shown)
+    }
+
+    @Test fun aPageOverTheListLetsGoOfTheFinger() = runTest {
+        val p = Page(this)
+        p.after(1_000)
+        p.pace.hand.land(); p.settle()
+        p.set(1)
+        p.cover(true)
+        p.after(ListPace.SLIDE_MS + 10)
+        assertEquals("held by a finger on another page", 1, p.shown)
     }
 
     private class Scrolled : ScrollableState {

@@ -286,5 +286,5 @@ The Express API server (port 23001) provides the following key endpoints:
 - **Streaming Architecture**: Uses Vercel AI SDK's streamText with UIMessage format for real-time chat
 - **Generation Management**: Active generations tracked with AbortController for cancellation
 - **Multi-Window Support**: The native app's windows (`desktop-native/internal/app`)
-- **Internationalization**: EN/JA/ZH strings in `shared/locales/*.json`, synced into `desktop-native/internal/i18n`
+- **Internationalization**: EN/JA/ZH/KO strings in `shared/locales/*.json`, synced into `desktop-native/internal/i18n` (see `docs/translating.md`)
 Use 'bd' for task tracking

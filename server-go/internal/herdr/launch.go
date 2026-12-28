@@ -64,7 +64,7 @@ type launchState struct {
 }
 
 type launchReq struct {
-	id, workspace, cwd, agent, agentName, prompt string
+	id, workspace, cwd, agent, agentName, account, prompt string
 	worktree                                     bool
 	args                                         []string
 	permissionMode                               string
@@ -113,7 +113,7 @@ func (s *Service) launchSleep(d time.Duration) {
 }
 
 // launchRoute is POST /api/herdr/launch {id, workspace_id, cwd?,
-// worktree?, agent?, agent_name?, args?, prompt}.
+// worktree?, agent?, agent_name?, account?, args?, prompt}.
 func (s *Service) launchRoute(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	b, ok := b88Body(r, body, over)
 	if !ok {
@@ -126,6 +126,7 @@ func (s *Service) launchRoute(w http.ResponseWriter, r *http.Request, body []byt
 		cwd:       trimmedStr(b.Val("cwd")),
 		agent:     trimmedStr(b.Val("agent")),
 		agentName: trimmedStr(b.Val("agent_name")),
+		account:   trimmedStr(b.Val("account")),
 		worktree:  b.Val("worktree") == true,
 		args:      taskArgs(b.Val("args")),
 	}
@@ -254,7 +255,7 @@ func (s *Service) launchSteps(req launchReq) (pane, promptError string, typed bo
 		if req.agent == "pi" && req.permissionMode != "" {
 			WritePiPermissionMode("", pane, req.permissionMode)
 		}
-		name, err := s.launchStart(pane, req.agent, args, req.permissionMode)
+		name, err := s.launchStart(pane, req.agent, req.account, args, req.permissionMode)
 		if err != "" {
 			promptError = err
 		} else if name != "" {
@@ -276,7 +277,7 @@ func (s *Service) launchSteps(req launchReq) (pane, promptError string, typed bo
 // refuses agent.start while the new shell still reads its rc, so it is
 // asked again until the prompt is up. A herdr without agent.start gets the
 // command typed, and the message stays with the phone.
-func (s *Service) launchStart(pane, agent string, args []string, permMode string) (name, failed string) {
+func (s *Service) launchStart(pane, agent, account string, args []string, permMode string) (name, failed string) {
 	name = agent + "-" + s.randHex()
 	p := obj("name", name, "kind", agent, "pane_id", pane)
 	if len(args) > 0 {
@@ -284,6 +285,9 @@ func (s *Service) launchStart(pane, agent string, args []string, permMode string
 	}
 	if permMode != "" && SupportsPermissionMode(agent) {
 		p.Set("permission_mode", permMode)
+	}
+	if account != "" {
+		p.Set("account", account)
 	}
 	var last *RPCError
 	for attempt := 0; attempt < 60; attempt++ {
@@ -332,39 +336,46 @@ func launchLacksMethod(e *RPCError) bool {
 // blocked (permission)"), and typed in it would answer the question
 // (Discord: HuanCheng Bai).
 func (s *Service) launchInputBox(pane string) (asks bool) {
-	wait := 15 * time.Second
+	return waitInputBox(func() (any, bool) {
+		r, e := s.launchCall("pane.read", obj("pane_id", pane, "source", "visible", "format", "text"))
+		return r, e == nil
+	}, s.launchSleep, s.inputBoxWait())
+}
+
+func (s *Service) inputBoxWait() time.Duration {
 	if s.launches.launchBoxWait > 0 {
-		wait = s.launches.launchBoxWait
+		return s.launches.launchBoxWait
 	}
+	return 15 * time.Second
+}
+
+// waitInputBox is launchInputBox over any way to read the pane.
+func waitInputBox(read func() (any, bool), sleep func(time.Duration), wait time.Duration) (asks bool) {
 	const poll = 150 * time.Millisecond
 	seen := 0
 	for i := time.Duration(0); i < wait/poll; i++ {
-		r, e := s.launchCall("pane.read", obj("pane_id", pane, "source", "visible", "format", "text"))
-		if e == nil {
-			if o, ok := jsonx.AsObject(r); ok {
-				if read, ok := jsonx.AsObject(o.Val("read")); ok {
-					if text, ok := read.Val("text").(string); ok {
-						if InputBoxShows(text) {
-							return false
-						}
-						if DialogShows(text) {
-							if seen++; seen >= 2 {
-								return true
-							}
-						} else {
-							seen = 0
-						}
+		if r, ok := read(); ok {
+			if text, ok := paneReadText(r); ok {
+				if InputBoxShows(text) {
+					return false
+				}
+				if DialogShows(text) {
+					if seen++; seen >= 2 {
+						return true
 					}
+				} else {
+					seen = 0
 				}
 			}
 		}
-		s.launchSleep(poll)
+		sleep(poll)
 	}
 	return false
 }
 
-// AgentAsksFirst is the launch's prompt_error when the agent asks the
-// person something before it takes a message (launchInputBox).
+// AgentAsksFirst is the launch's prompt_error, and the restart's error, when
+// the agent asks the person something before it takes a message
+// (launchInputBox).
 const AgentAsksFirst = "Antigravity asks something before it starts. Answer it, then send your message."
 
 // launchPrompt is the phone's promptStarted: agent.prompt, asked again

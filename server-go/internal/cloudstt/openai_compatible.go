@@ -13,17 +13,22 @@ import (
 )
 
 // OpenAI Compatible is openai-compatible.ts: speech input through any
-// service answering OpenAI's POST /audio/transcriptions, with or without a
-// key (X: @Oxidane1).
+// service answering OpenAI's POST /audio/transcriptions, and reading aloud
+// through any answering its POST /audio/speech, with or without a key
+// (X: @Oxidane1; Discord: fan).
 const (
 	openaiCompatibleID    = "openai-compatible"
 	openaiCompatibleName  = "OpenAI Compatible"
 	openaiCompatibleModel = "whisper-1"
+
+	openaiCompatibleTTSModel = "tts-1"
+	openaiCompatibleTTSVoice = "alloy"
 )
 
 var (
 	httpURL           = lazyre.New(`(?i)^https?://[^/]`)
 	transcriptionPath = lazyre.New(`(?i)/audio/transcriptions$`)
+	speechPath        = lazyre.New(`(?i)/audio/(transcriptions|speech)$`)
 	languageCode      = lazyre.New(`(?i)^[a-z]{2,3}([-_][a-z0-9]+)*$`)
 )
 
@@ -160,4 +165,87 @@ func (c *client) openaiCompatible(ctx context.Context, cfg *Config, req *Request
 		lang = req.Language
 	}
 	return &Result{Text: jsonx.TrimJS(text), Language: lang}, nil
+}
+
+// openaiCompatibleSpeech is openai-compatible.ts openaiCompatibleSpeech: the
+// service that reads aloud, given the speech-input one (nil when it has no
+// Base URL). Reading aloud may have a service of its own; without one it
+// asks the speech-input service. The speech-input key only ever goes to the
+// speech-input service.
+func openaiCompatibleSpeech(stt *Config, base, key string) *Config {
+	switch {
+	case base != "":
+		return &Config{BaseURL: base, APIKey: key}
+	case stt == nil:
+		return nil
+	case key != "":
+		return &Config{BaseURL: stt.BaseURL, APIKey: key}
+	}
+	return stt
+}
+
+// openaiCompatibleSpeechEndpoint is openai-compatible.ts
+// openaiCompatibleSpeechEndpoint: "" when the base is not an http(s) URL.
+func openaiCompatibleSpeechEndpoint(base string) string {
+	base = jsonx.TrimJS(base)
+	if !httpURL.MatchString(base) {
+		return ""
+	}
+	base = strings.TrimRight(base, "/")
+	if at := speechPath.FindStringIndex(base); at != nil {
+		base = base[:at[0]]
+	}
+	return base + "/audio/speech"
+}
+
+// openaiCompatibleSpeak is openai-compatible.ts openaiCompatibleSynthesize.
+func (c *client) openaiCompatibleSpeak(ctx context.Context, cfg *ttsConfig, text string) ([]byte, error) {
+	url := openaiCompatibleSpeechEndpoint(cfg.BaseURL)
+	if url == "" {
+		return nil, &ProviderError{openaiCompatibleName, 0, "the Base URL must start with http:// or https://"}
+	}
+	for _, r := range url {
+		if r <= ' ' || r > '~' {
+			return nil, errDefer // a URL WHATWG's parser rewrites
+		}
+	}
+	model, voice := cfg.Model, cfg.Voice
+	if model == "" {
+		model = openaiCompatibleTTSModel
+	}
+	if voice == "" {
+		voice = openaiCompatibleTTSVoice
+	}
+	headers := hdr("Content-Type", "application/json")
+	if cfg.APIKey != "" {
+		headers = hdr("Authorization", "Bearer "+cfg.APIKey, "Content-Type", "application/json")
+	}
+	res, err := c.do(ctx, "POST", url, headers, jsonBody(dsObj("model", model, "input", text, "voice", voice, "response_format", "wav")))
+	if err != nil {
+		return nil, err
+	}
+	if !res.OK() {
+		return nil, openaiCompatibleError(res)
+	}
+	if kind := notWav(res.Body); kind != "" {
+		return nil, &ProviderError{openaiCompatibleName, 0, "asked for WAV audio, the service answered with " + kind}
+	}
+	return normalizeWav(res.Body)
+}
+
+// notWav names what body is when it is not a WAV; "" for a WAV.
+func notWav(body []byte) string {
+	switch {
+	case len(body) == 0:
+		return "nothing"
+	case len(body) >= 12 && asciiIs(body[:4], "RIFF") && asciiIs(body[8:12], "WAVE"):
+		return ""
+	case bytes.HasPrefix(body, []byte("ID3")), len(body) > 1 && body[0] == 0xff && body[1]&0xe0 == 0xe0:
+		return "MP3"
+	case bytes.HasPrefix(body, []byte("OggS")):
+		return "Ogg"
+	case bytes.HasPrefix(body, []byte("fLaC")):
+		return "FLAC"
+	}
+	return "something else"
 }

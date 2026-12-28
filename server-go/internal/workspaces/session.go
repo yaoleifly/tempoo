@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/fsanswer"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -115,6 +116,9 @@ func (s *Service) createSession(w http.ResponseWriter, r *http.Request, raw []by
 	return nil
 }
 
+// sessionWait is how long a new chat's folder may take to answer.
+const sessionWait = 5 * time.Second
+
 // CreateSession is createSessionWorkspace(nameHint, slugOverride) under
 // root: name is SessionHint's text ("" when none), slug the tool model's
 // ("" when none: chat-<id prefix>). It returns the row as drizzle does.
@@ -142,6 +146,16 @@ func CreateSession(ctx context.Context, db *sql.DB, root, name, slug string) (*j
 		if err := os.MkdirAll(filepath.Join(wsDir, sub), 0o755); err != nil {
 			return nil, err
 		}
+	}
+	// Documents of a locked Mac: folders can be made there, and no read of
+	// them returns (#585). The caller has another place for the chat.
+	if err := fsanswer.Check(wsDir, sessionWait); err != nil {
+		go func() { // only the empty folders just made; a removal may wait too
+			for _, sub := range []string{"outputs", "work", "tmp", ""} {
+				_ = os.Remove(filepath.Join(wsDir, sub))
+			}
+		}()
+		return nil, fmt.Errorf("%s: %w", wsDir, err)
 	}
 	display := name
 	if display == "" {

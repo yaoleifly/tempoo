@@ -17,6 +17,13 @@ func TestScreenLiveQualityAndDisplays(t *testing.T) {
 	if q["maxShort"] != 720 || q["fps"] != 24 || q["kbps"] != 1200 {
 		t.Fatalf("quality %v", q)
 	}
+	if _, held := q["hold"]; held {
+		t.Fatalf("a preset left to the link is held: %v", q)
+	}
+	k.quality = ScreenQuality{MaxShort: 1440, FPS: 60, Kbps: 16000, Hold: true}.msg()
+	if q, _ = k.startMsg()["quality"].(map[string]any); q["hold"] != true {
+		t.Fatalf("a held preset doesn't say so: %v", q)
+	}
 
 	l := &ScreenLive{rtc: &rtcLink{timers: map[*time.Timer]struct{}{}}}
 	l.receive(map[string]any{"type": "status", "bound": false, "displayId": 2.0, "displays": []any{

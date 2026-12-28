@@ -43,6 +43,8 @@ enum Theme {
         static let primary = Palette.foreground
         static let secondary = Palette.mutedForeground
         static let tertiary = Palette.mutedForeground.opacity(0.7)
+        /// A title that isn't the one picked (the chat list's layouts).
+        static let unpicked = dyn(0xb4b4bc, 0x5f5f68)
         static let destructive = Palette.destructive
     }
 
@@ -107,6 +109,9 @@ enum Theme {
         static let mutedOnPage = dyn(0x4b4b53, 0xb9b9c1)
         /// The flat disc the mascot sits in.
         static let mascotDisc = dyn(0xe9e9ee, 0x2d2d33)
+        /// The same on the iPad's grey sidebar, where that one is the page.
+        static let sidebarDisc = dyn(0xd8d8de, 0x3d3d44)
+        static let sidebarRing = dyn(0xcdcdd4, 0x4b4b53)
         /// A card, and the reader's own bubble (a pill a step down).
         static let glass = dyn(0xffffff, 0x232327) // --card
         static let glassLight = dyn(0xf1f1f4, 0x2d2d33) // --pill: the user's turn

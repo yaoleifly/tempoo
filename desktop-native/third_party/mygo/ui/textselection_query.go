@@ -147,6 +147,22 @@ func (c *Context) SelectText(fromID uint64, fromAt int, toID uint64, toAt int) b
 	return true
 }
 
+// TextSelectionEnds is where the window's text selection starts and ends,
+// as the Selectable container it is in and the elements holding its two
+// ends (Element.ID), whichever comes first; zeros without one. An empty
+// selection counts: a click leaves one, which Shift and the next click
+// extend. A container building only what is in view builds these too, and
+// what lies between them: a selection is dropped with the element an end
+// is in, and copying takes the text that is there (alma patch).
+func (c *Context) TextSelectionEnds() (scope, anchor, caret uint64) {
+	rt := c.runtime()
+	if rt == nil {
+		return 0, 0, 0
+	}
+	s := &rt.selection
+	return s.scope, s.anchor.id, s.caret.id
+}
+
 // ClearTextSelection drops the window's text selection.
 func (c *Context) ClearTextSelection() {
 	if rt := c.runtime(); rt != nil {

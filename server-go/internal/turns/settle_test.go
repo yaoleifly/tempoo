@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
+
 	"sync"
 	"testing"
 	"time"
@@ -94,6 +96,16 @@ func TestSettleLateSteerFollowUp(t *testing.T) {
 	if frame.Type != "generate_response" || frame.Data["threadId"] != "th1" || frame.Data["model"] != "p:m" ||
 		frame.Data["source"] != "steering-followup" || frame.Data["userMessage"] != nil || frame.Data["goSettle"] != true {
 		t.Fatalf("frame %s", f.starter.sent[0])
+	}
+	// The turn ran on a model standing in for the chat's own: its follow-up
+	// does too, and says so.
+	f = newSettleFixture(t, 0)
+	f.steers = []string{"s1"}
+	f.tr.p.GoEntered = &nodebridge.TurnEnteredFacts{Model: "p:other", StandIn: true}
+	s = f.tr.settle(context.Background())
+	f.tr.settled(s, &nodebridge.TurnEndStateResponse{OK: true, Settled: "go", FollowUpModel: "p:other"})
+	if len(f.starter.sent) != 1 || !strings.Contains(string(f.starter.sent[0]), `"model":"p:other","standInModel":true,`) {
+		t.Fatalf("stand-in follow-up %s", f.starter.sent)
 	}
 }
 

@@ -10,9 +10,12 @@ package activity
 import (
 	"context"
 	"database/sql"
+	"log"
 	"math"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
@@ -333,28 +336,75 @@ func (s *Service) deleteSession(w http.ResponseWriter, r *http.Request, _ []byte
 		return err
 	}
 	id := router.Param(r, "id")
-	if err := deleteRow(r.Context(), db, id); err != nil {
+	paths, err := deleteRow(r.Context(), db, id)
+	if err != nil {
 		return err
 	}
 	invalidatePerAppCache(db, id)
+	removeSessionSnapshotFiles(st.Recorder, paths)
 	out := jsonx.NewObject()
 	out.Set("ok", true)
 	httpx.JSON(w, r, http.StatusOK, out)
 	return nil
 }
 
-func deleteRow(ctx context.Context, db *sql.DB, id string) error {
+func removeSessionSnapshotFiles(rec *jsonx.Object, paths []string) {
+	if len(paths) == 0 {
+		return
+	}
+	var root string
+	if rec != nil {
+		if cfg, ok := jsonx.AsObject(rec.Val("config")); ok {
+			root, _ = cfg.Val("outputDir").(string)
+		}
+	}
+	if root == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			root = filepath.Join(home, ".alma", "activity-records")
+		}
+	}
+	if root == "" || !nodeAbs(root) {
+		return
+	}
+	cleanRoot := filepath.Clean(root)
+	for _, file := range paths {
+		if file == "" || !nodeAbs(file) {
+			continue
+		}
+		resolved, ok, err := realPathWithin(cleanRoot, file)
+		if err != nil {
+			log.Printf("[ActivityStore] session snapshot path check failed for %s: %v", file, err)
+			continue
+		}
+		if !ok || resolved == cleanRoot {
+			continue
+		}
+		if err := os.Remove(resolved); err != nil {
+			if !os.IsNotExist(err) {
+				log.Printf("[ActivityStore] snapshot delete error for %s: %v", resolved, err)
+			}
+			continue
+		}
+		if dir := filepath.Dir(resolved); dir != cleanRoot {
+			if entries, err := os.ReadDir(dir); err == nil && len(entries) == 0 {
+				_ = os.Remove(dir)
+			}
+		}
+	}
+}
+
+func deleteRow(ctx context.Context, db *sql.DB, id string) ([]string, error) {
 	conn, err := db.Conn(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer conn.Close()
 	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = ON`); err != nil {
-		return err
+		return nil, err
 	}
 	defer conn.ExecContext(context.Background(), `PRAGMA foreign_keys = OFF`) //nolint:errcheck
 	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
-		return err
+		return nil, err
 	}
 	committed := false
 	defer func() {
@@ -362,6 +412,24 @@ func deleteRow(ctx context.Context, db *sql.DB, id string) error {
 			_, _ = conn.ExecContext(context.Background(), `ROLLBACK`)
 		}
 	}()
+	var paths []string
+	if rows, err := conn.QueryContext(ctx, `SELECT file_path FROM activity_snapshots WHERE session_id = ?`, id); err == nil {
+		for rows.Next() {
+			var p sql.NullString
+			if err := rows.Scan(&p); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if p.Valid && p.String != "" {
+				paths = append(paths, p.String)
+			}
+		}
+		err := rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
 	var ready string
 	if conn.QueryRowContext(ctx, `SELECT value FROM fts_metadata WHERE key = 'ocr_fts_trigram'`).Scan(&ready) == nil && ready == "1" {
 		var hasFrame int
@@ -370,11 +438,11 @@ func deleteRow(ctx context.Context, db *sql.DB, id string) error {
 		}
 	}
 	if _, err = conn.ExecContext(ctx, `DELETE FROM activity_sessions WHERE id = ?`, id); err != nil {
-		return err
+		return nil, err
 	}
 	if _, err = conn.ExecContext(ctx, `COMMIT`); err != nil {
-		return err
+		return nil, err
 	}
 	committed = true
-	return nil
+	return paths, nil
 }

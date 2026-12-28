@@ -98,10 +98,39 @@ describe('codex model catalog', () => {
         expect(cat.effort.has('none')).toBe(false);
     });
 
+    // Discord: jimmy — no Ultrafast in the speed menu.
+    it('says which models have Ultrafast, and leaves a session that had none alone', () => {
+        const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'codex-ultra-')), 'models_cache.json');
+        fs.writeFileSync(
+            file,
+            JSON.stringify({
+                models: [
+                    { slug: 'sol', additional_speed_tiers: ['fast', 'ultrafast'] },
+                    { slug: 'tier', service_tiers: [{ id: 'priority' }, { id: 'ultrafast' }] },
+                    { slug: 'plain', additional_speed_tiers: ['fast'] },
+                ],
+            }),
+        );
+        const cat = readCodexCatalog(file);
+        expect([...cat.ultra].sort()).toEqual(['sol', 'tier']);
+        const next = withCodexCatalog(
+            [
+                { id: 'sol', capabilities: {} },
+                { id: 'tier', capabilities: { acpEffortLevels: ['low'], reasoningLevels: ['low'], reasoning: true, acpFastMode: true } },
+                { id: 'tier', capabilities: { acpEffortLevels: ['low'], reasoningLevels: ['low'], reasoning: true, acpFastMode: true, acpUltrafast: false } },
+                { id: 'plain', capabilities: {} },
+            ],
+            cat,
+        )!;
+        expect(next.map(m => (m.capabilities as { acpUltrafast?: boolean }).acpUltrafast)).toEqual([true, true, false, undefined]);
+        expect(withCodexCatalog(next, cat)).toBeNull();
+    });
+
     // X: @wzseng — gpt-6.2-sol had no Reasoning picker before its first turn.
     it('gives a model not run yet its thinking depths and Fast', () => {
         const cat = {
             fast: new Set(['gpt-6.2-sol', 'gpt-6-sol']),
+            ultra: new Set<string>(),
             effort: new Map([
                 ['gpt-6.2-sol', ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']],
                 ['gpt-6.1-sol', ['low', 'medium', 'high']],

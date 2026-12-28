@@ -87,13 +87,13 @@ func loadDrops() {
 			return true
 		}
 		applyProbe(p, d, targets)
-		taken := s.send(platform.SurfaceEvent{Kind: platform.DataDragOver, X: float64(x), Y: float64(y), Drag: d})
+		taken := s.dataDragOver(float64(x), float64(y), d)
 		gdkDragStatus(context, gtkOperations(d.Operation), time)
 		return taken
 	})
 	cbSurfaceDragLeave = purego.NewCallback(func(widget, context ptr, time uint32, data ptr) {
 		if s := b().surfaceOf(data); s != nil {
-			s.send(platform.SurfaceEvent{Kind: platform.DataDragLeave, Drag: &platform.DataDragEvent{}})
+			s.dataDragLeft()
 		}
 	})
 	cbSurfaceDragDrop = purego.NewCallback(func(widget, context ptr, x, y int32, time uint32, data ptr) bool {
@@ -103,7 +103,8 @@ func loadDrops() {
 		}
 		d, targets := gtkOffer(context)
 		applyProbe(dropProbeOf(widget, context), d, targets) // surface_drop_xds.go
-		if !s.send(platform.SurfaceEvent{Kind: platform.DataDragOver, X: float64(x), Y: float64(y), Drag: d}) {
+		if !s.dataDragOver(float64(x), float64(y), d) {
+			s.dataDragLeft()
 			return false
 		}
 		if len(d.Data.Formats()) > 0 {
@@ -112,6 +113,9 @@ func loadDrops() {
 			gtkDragFinish(context, taken, taken && d.Operation == transfer.Move, time)
 			return true
 		}
+		// The pointer holds nothing from here on, whether or not the data
+		// comes (alma patch).
+		s.dataDragLeft()
 		s.cancelPendingDrop()
 		drop := &gtkDataDrop{context: gObjectRef(context), event: d, x: float64(x), y: float64(y), time: time, pending: map[ptr][]transfer.Format{}}
 		for _, f := range d.Formats {
@@ -376,6 +380,24 @@ func (s *surface) StartDataDrag(r platform.DragRequest) {
 		}
 	}
 }
+
+// gtkDragOver is the surface last told of a drag over it, nil once told it
+// is gone (alma patch).
+var gtkDragOver *surface
+
+func (s *surface) dataDragOver(x, y float64, d *platform.DataDragEvent) bool {
+	dropEventsWatch() // surface_drop_xds.go
+	gtkDragOver = s
+	return s.send(platform.SurfaceEvent{Kind: platform.DataDragOver, X: x, Y: y, Drag: d})
+}
+
+func (s *surface) dataDragLeft() {
+	if gtkDragOver == s {
+		gtkDragOver = nil
+	}
+	s.send(platform.SurfaceEvent{Kind: platform.DataDragLeave, Drag: &platform.DataDragEvent{}})
+}
+
 func (s *surface) CancelDataDrag() {
 	if s.dragContext != 0 {
 		s.dragCanceled, s.dragEscaped = true, true

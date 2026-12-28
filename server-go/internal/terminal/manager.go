@@ -56,6 +56,8 @@ type Manager struct {
 	Idle      func() bool
 	Broadcast func(typ string, data any)
 	IdleSpec  func(ctx context.Context, kind string, workspaceID, threadID any) (o *jsonx.Object, why string)
+	pty       string // ptyKind, but in tests
+
 	// resync orders Resync's created ops before a replayed session's ended.
 	resync sync.RWMutex
 
@@ -69,13 +71,20 @@ type Manager struct {
 
 // NewManager returns an empty manager.
 func NewManager(node func(ctx context.Context, body any) (any, error)) *Manager {
-	return &Manager{Node: node, byID: map[string]*session{}, watchers: map[*execWatch]bool{}, phones: map[*wsClient]bool{}}
+	return &Manager{Node: node, pty: ptyKind, byID: map[string]*session{}, watchers: map[*execWatch]bool{}, phones: map[*wsClient]bool{}}
 }
 
 // create is createSession: the PTY runs spec at 80x24. broadcast is the
 // create route's terminal_created (exec's agent session has none).
 func (m *Manager) create(spec Spec, workspaceID, threadID, name any, remote, broadcast bool) (*session, error) {
-	p, err := startProc(spec, 80, 24)
+	return m.createAt(spec, workspaceID, threadID, name, remote, broadcast, defaultGrid)
+}
+
+// createAt is create with the PTY at g from its first byte. A client that
+// opens a terminal knows the size it will draw it at: a shell that starts
+// there prints its prompt once and is not resized under it (postmortem 670).
+func (m *Manager) createAt(spec Spec, workspaceID, threadID, name any, remote, broadcast bool, g grid) (*session, error) {
+	p, err := startProc(spec, toInt32(g.cols), toInt32(g.rows))
 	if err != nil {
 		return nil, err
 	}
@@ -90,13 +99,14 @@ func (m *Manager) create(spec Spec, workspaceID, threadID, name any, remote, bro
 		threadID:    threadID,
 		name:        stored,
 		createdAt:   time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
-		cols:        80,
-		rows:        24,
+		cols:        g.cols,
+		rows:        g.rows,
 		proc:        p,
 		shellName:   shellNameOf(spec, remote),
 		clients:     map[*wsClient]bool{},
 		sizes:       map[*wsClient]grid{},
 		created:     make(chan struct{}),
+		sb:          scrollback{marks: []sizeMark{{0, g}}},
 		writes:      newWriteQueue(p),
 	}
 	m.mu.Lock()
@@ -408,6 +418,28 @@ func normalizeGrid(cols, rows float64) (grid, bool) {
 	return grid{c, r}, true
 }
 
+// defaultGrid is a session's size until a client says its own.
+var defaultGrid = grid{80, 24}
+
+// maxFirstGrid bounds the size a create may ask for: past it the numbers
+// are not a window's, and Windows' COORD holds no more than an int16.
+const maxFirstGrid = 1000
+
+// firstGrid is the size a create asked for (cols, rows of its body), or
+// defaultGrid: a client that predates the fields sends none.
+func firstGrid(cols, rows any) grid {
+	c, okC := cols.(float64)
+	r, okR := rows.(float64)
+	if !okC || !okR {
+		return defaultGrid
+	}
+	g, ok := normalizeGrid(c, r)
+	if !ok || g.cols > maxFirstGrid || g.rows > maxFirstGrid {
+		return defaultGrid
+	}
+	return g
+}
+
 // resize is terminalManager.resize; ws is nil for internal callers.
 func (m *Manager) resize(id string, cols, rows float64, ws *wsClient) bool {
 	m.mu.Lock()
@@ -473,6 +505,7 @@ func (s *session) applyEffectiveSize(fallback *grid) bool {
 		return false
 	}
 	s.cols, s.rows = size.cols, size.rows
+	s.sb.sized(size)
 	frame := resizeFrame(size.cols, size.rows)
 	for c := range s.clients {
 		c.send(frame)
@@ -493,7 +526,9 @@ func toInt32(f float64) int32 {
 }
 
 // attach is addClient followed by the socket's opening frames (the grid,
-// then the scrollback), atomically with respect to output.
+// then the scrollback), atomically with respect to output. From ConPTY, a
+// scrollback written at other grids than today's goes out in stretches, each
+// with the grid it was written at, and the grid again after them.
 func (m *Manager) attach(id string, c *wsClient) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -502,12 +537,32 @@ func (m *Manager) attach(id string, c *wsClient) bool {
 		return false
 	}
 	s.clients[c] = true
-	c.send(resizeFrame(s.cols, s.rows))
-	if s.sb.s != "" {
+	first := jsonx.NewObject()
+	first.Set("type", "terminal_resize")
+	first.Set("cols", s.cols)
+	first.Set("rows", s.rows)
+	if m.pty != "" {
+		first.Set("pty", m.pty)
+	}
+	c.send(jsonx.Marshal(first))
+	now := grid{s.cols, s.rows}
+	parts := s.sb.parts()
+	replayed := m.pty == "conpty" && (len(parts) > 1 || len(parts) == 1 && parts[0].grid != now)
+	if !replayed && s.sb.s != "" {
+		parts = []sizedPart{{s.sb.s, now}}
+	}
+	for _, p := range parts {
 		o := jsonx.NewObject()
 		o.Set("type", "terminal_output")
-		o.Set("data", wtf8String(s.sb.s))
+		o.Set("data", wtf8String(p.s))
+		if replayed {
+			o.Set("cols", p.grid.cols)
+			o.Set("rows", p.grid.rows)
+		}
 		c.send(jsonx.Marshal(o))
+	}
+	if replayed {
+		c.send(resizeFrame(s.cols, s.rows))
 	}
 	return true
 }

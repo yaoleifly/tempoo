@@ -59,13 +59,13 @@ func TestBrowserGuideNeed(t *testing.T) {
 		{"still running", []api.Message{user, bgdMsg("a1", "assistant", bgdCall(t, "alma browser tabs", nil, ""))}, ""},
 		{"nothing", []api.Message{user}, ""},
 	} {
-		code, id := bgdNeed(tc.msgs)
+		code, id := bgdNeed(tc.msgs, nil)
 		if code != tc.code || (code != "" && id != "a1") {
 			t.Errorf("%s: %q in %q, want %q", tc.name, code, id, tc.code)
 		}
 	}
 	relay := narrowPart(t, map[string]any{"type": "tool-ChromeRelayListTabs", "toolCallId": "c9", "state": "output-error", "input": map[string]any{}, "errorText": "Chrome extension is not connected"})
-	if code, _ := bgdNeed([]api.Message{user, bgdMsg("a1", "assistant", relay)}); code != bgdInstall {
+	if code, _ := bgdNeed([]api.Message{user, bgdMsg("a1", "assistant", relay)}, nil); code != bgdInstall {
 		t.Errorf("the relay's own tool: %q", code)
 	}
 }
@@ -344,4 +344,23 @@ func TestBrowserExtensionSettings(t *testing.T) {
 		shot("ready")
 	}
 	delete(sAdvOpen, "chromeRelay")
+}
+
+// The card is asked for at every frame: a reply is read once, and again
+// when one of its calls has something new.
+func TestBgdNeedReadsAReplyOnce(t *testing.T) {
+	sh := func(out string) any { return map[string]any{"stdout": out, "stderr": ""} }
+	kept := map[string]bgdTurn{}
+	m := bgdMsg("a1", "assistant", bgdCall(t, "alma browser tabs", sh(""), ""))
+	msgs := []api.Message{bgdMsg("u1", "user"), m}
+	if code, _ := bgdNeed(msgs, kept); code != "" || len(kept) != 1 {
+		t.Fatalf("it worked: %q, kept %d", code, len(kept))
+	}
+	msgs[1].Message.Parts = append(msgs[1].Message.Parts, bgdCall(t, "alma browser tabs", sh(bgdInstall+": add it"), ""))
+	if code, id := bgdNeed(msgs, kept); code != bgdInstall || id != "a1" {
+		t.Fatalf("the next call failed: %q in %q", code, id)
+	}
+	if n := testing.AllocsPerRun(20, func() { bgdNeed(msgs, kept) }); n > 0 {
+		t.Errorf("a frame with nothing new allocates %v times", n)
+	}
 }

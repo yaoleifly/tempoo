@@ -11,12 +11,10 @@ package app
 // absolute path is taken as written, wherever it is.
 
 import (
-	"os"
 	pathpkg "path"
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
@@ -57,33 +55,7 @@ func fileLinkRooted(p string) bool {
 
 // fileLinkIsDir reports whether path is a folder here, asked as hdcIsFile
 // asks for a file (tests replace it).
-var fileLinkIsDir = func(path string) bool {
-	fileLinkDirMu.Lock()
-	defer fileLinkDirMu.Unlock()
-	if fileLinkDirs[path] {
-		return true
-	}
-	if at, ok := fileLinkDirMissed[path]; ok && time.Since(at) < 5*time.Second {
-		return false
-	}
-	fi, err := os.Stat(path)
-	if err == nil && fi.IsDir() {
-		fileLinkDirs[path] = true
-		delete(fileLinkDirMissed, path)
-		return true
-	}
-	if len(fileLinkDirMissed) > 1024 {
-		fileLinkDirMissed = map[string]time.Time{}
-	}
-	fileLinkDirMissed[path] = time.Now()
-	return false
-}
-
-var (
-	fileLinkDirMu     sync.Mutex
-	fileLinkDirs      = map[string]bool{}
-	fileLinkDirMissed = map[string]time.Time{}
-)
+var fileLinkIsDir = func(path string) bool { return pathIs(path, pathFolder) }
 
 // fileLinkFolder is the folder p, as a chat wrote it, is on this computer
 // when p is absolute or in the home folder (~ itself too) and names one;
@@ -125,6 +97,7 @@ func fileLinkPlaces(own string, more []string) []string {
 			return
 		}
 		seen[k] = true
+		pathKnow(d)
 		out = append(out, d)
 	}
 	add(own)
@@ -150,29 +123,31 @@ var fileLinkGitRoot = func(dir string) string {
 		return ""
 	}
 	fileLinkGitMu.Lock()
-	defer fileLinkGitMu.Unlock()
-	if r, ok := fileLinkGitRoots[dir]; ok {
+	r, ok := fileLinkGitRoots[dir]
+	if !ok {
+		if len(fileLinkGitRoots) > 256 {
+			fileLinkGitRoots = map[string]string{}
+		}
+		fileLinkGitRoots[dir] = "" // until the disk answers
+	}
+	fileLinkGitMu.Unlock()
+	if ok {
 		return r
 	}
-	root := ""
-	for d, i := filepath.Clean(dir), 0; i < 64; i++ {
-		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
-			if d != filepath.Clean(dir) {
-				root = d
-			}
-			break
+	late := false
+	pathAsk(dir, func() {
+		root := pathGitRoot(dir)
+		fileLinkGitMu.Lock()
+		defer fileLinkGitMu.Unlock()
+		fileLinkGitRoots[dir], r = root, root
+		if late && root != "" {
+			pathFoundLate()
 		}
-		up := filepath.Dir(d)
-		if up == d {
-			break
-		}
-		d = up
-	}
-	if len(fileLinkGitRoots) > 256 {
-		fileLinkGitRoots = map[string]string{}
-	}
-	fileLinkGitRoots[dir] = root
-	return root
+	})
+	fileLinkGitMu.Lock()
+	defer fileLinkGitMu.Unlock()
+	late = true
+	return r
 }
 
 // fileLinkFind is the file p, as a chat wrote it, is on this computer:

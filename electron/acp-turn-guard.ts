@@ -88,6 +88,8 @@ interface GuardState {
     pending: { signal: AbortSignal } | null;
     /** Where the doStream that is about to call prompt() wants its usage. */
     pendingUsage: UsageSlot | null;
+    /** Latest matching `usage_update.used` from the most recent doStream turn. */
+    turnContextUsed?: number;
 }
 
 interface UsageSlot {
@@ -310,14 +312,25 @@ function patchConnection(model: AcpModelLike, state: GuardState): void {
  * latest `usage_update.used` for its finish (acp-usage.ts withContextUsed).
  * Updates of another session (a subagent's) are not this prompt's context.
  */
-export function noteAcpSessionUpdate(model: unknown, params: { sessionId?: unknown; update?: unknown } | null | undefined): void {
-    const inflight = stateOf(model)?.inflight;
+export function noteAcpSessionUpdate(model: unknown, params: { sessionId?: unknown; update?: unknown } | null | undefined): number | undefined {
+    const state = stateOf(model);
+    const inflight = state?.inflight;
     if (!inflight || inflight.settled) return;
     if (typeof params?.sessionId === 'string' && inflight.sessionId && params.sessionId !== inflight.sessionId) return;
     if (inflight.endAtReply && !inflight.compacting && isReplyUsageUpdate(params?.update)) inflight.endAtReply();
     if (!inflight.usageSlot) return;
     const used = acpContextUsed(params?.update);
     if (used !== undefined) inflight.usageSlot.contextUsed = used;
+    // Only a matching prompt can drive the live gauge. Keep the finish fallback above.
+    if (inflight.sessionId && params?.sessionId === inflight.sessionId) {
+        if (used !== undefined && state) state.turnContextUsed = used;
+        return used;
+    }
+}
+
+/** Latest matching `usage_update.used` recorded during the model's most recent doStream turn. */
+export function getAcpTurnContextUsed(model: unknown): number | undefined {
+    return stateOf(model)?.turnContextUsed;
 }
 
 /**
@@ -368,6 +381,7 @@ export function guardAcpModel(model: unknown, hooks: AcpTurnHooks, options: AcpT
         state.pending = signal ? { signal } : null;
         const usageSlot: UsageSlot = {};
         state.pendingUsage = usageSlot;
+        state.turnContextUsed = undefined;
         let result: unknown;
         try {
             result = await originalDoStream(callOptions);

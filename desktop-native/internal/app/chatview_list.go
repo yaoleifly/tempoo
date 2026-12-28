@@ -233,7 +233,7 @@ func cvBuildTurns(msgs []api.Message, srv []api.ThreadTurn, turns []cvTurn, ids 
 		if role == "user" || cur < 0 {
 			t := cvTurn{msg: i, length: len(text)}
 			if role == "user" {
-				t.title = text
+				t.title = relayShown(text) // relay_note.go
 			} else {
 				t.body = text
 				lead = true
@@ -280,7 +280,7 @@ func cvBuildTurns(msgs []api.Message, srv []api.ThreadTurn, turns []cvTurn, ids 
 				continue
 			}
 			text := strings.TrimSpace(x.Text)
-			turns = append(turns, cvTurn{msg: -1, title: text, length: len(text)})
+			turns = append(turns, cvTurn{msg: -1, title: relayShown(text), length: len(text)})
 			ids = append(ids, x.ID)
 		}
 	}

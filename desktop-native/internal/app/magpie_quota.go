@@ -212,7 +212,16 @@ func gwQuotaCard(c *ui.Context, p *theme.Palette, i int, q *api.GatewayQuotaCard
 				}
 			})
 		})
-		for j, w := range q.Windows {
+		group := ""
+		for j, w := range quotaByGroup(q.Windows) {
+			// As in the sidebar's card (quotaRow): the group once, above.
+			if w.Group != group {
+				group = w.Group
+				if group != "" {
+					xs(group, p.Foreground.Alpha(0.8))
+				}
+			}
+			w.Group = ""
 			ui.Row(c.Key(fmt.Sprint("w", j))).AlignItems(ui.Center).Gap(sgCardListGap).Children(func() {
 				xs(gwQuotaWindowName(w), p.MutedForeground).Width(gwQuotaNameW).Shrink(0)
 				if w.Text != "" || w.Unlimited {

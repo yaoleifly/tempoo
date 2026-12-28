@@ -101,7 +101,7 @@ fun AlmaThreadMenu(
     val t = id?.let { tid -> app.threads.firstOrNull { it.id == tid } }
     val online = app.status.isOnline
     val gtd = ThreadsLayout.of(Defaults.string("threads.layout")) == ThreadsLayout.Gtd
-    val busy = t != null && (t.isGenerating || app.hasActiveSubagent(t.id))
+    val busy = t != null && app.archiveBlocked(t)
     val items = buildList {
         add(MenuItem("New Chat", "square.and.pencil", enabled = online) {
             Haptics.selection()

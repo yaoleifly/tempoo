@@ -219,6 +219,23 @@ class ComposerMarksField internal constructor(
 
     val onLayout: Density.(() -> TextLayoutResult?) -> Unit = { result = it }
 
+    /** The lines the words take that the text starts with (after nothing but
+     *  blanks), top and bottom, scrolled as the field is; null while it isn't
+     *  laid out with them. */
+    internal fun lines(words: String): Pair<Float, Float>? {
+        val text = state.text.toString()
+        val at = text.indexOf(words)
+        if (words.isEmpty() || at < 0 || text.substring(0, at).isNotBlank()) return null
+        val edits = shown(text).edits
+        // As the badges have it.
+        fun drawn(offset: Int) = offset + edits.sumOf { if (it.end <= offset) it.with.length - (it.end - it.start) else 0 }
+        val layout = result?.invoke() ?: return null
+        val end = drawn(at + words.length)
+        if (end > layout.layoutInput.text.length) return null
+        return layout.getLineTop(layout.getLineForOffset(drawn(at))) - scroll.value to
+            layout.getLineBottom(layout.getLineForOffset(end - 1)) - scroll.value
+    }
+
     internal fun DrawScope.draw(fill: Color, line: Color, icon: VectorPainter, tint: Color) {
         val s = shown(state.text.toString())
         if (s.marks.isEmpty()) return

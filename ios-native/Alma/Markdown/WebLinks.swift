@@ -248,6 +248,15 @@ final class Favicons: Sendable {
     /// A body line's cap height. Text stands an inline image on the baseline
     /// and takes no offset for one inside markdown, so a plate this tall is
     /// what centres on the text beside it, letters and CJK alike.
+    /// The icons there are none of yet, one after another; `came` after each.
+    @MainActor
+    func fetch(_ sites: [String], came: () -> Void) async {
+        for site in sites where cached(site) == nil {
+            _ = await glyph(for: site)
+            came()
+        }
+    }
+
     static let side: CGFloat = 13
     private static let gap: CGFloat = 4
     static let size = CGSize(width: side + gap, height: side)

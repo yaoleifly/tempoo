@@ -178,6 +178,14 @@ func decodeTextDataURL(url, mediaType, filename string) (string, bool) {
 	return jsurl.DecodeUTF8(b), true
 }
 
+// isModelNote is image-prompt.ts isModelNote: a note the chat view puts before
+// a user message for the main model (its sent-at line, the busy-turn note),
+// not the user's words.
+func isModelNote(text string) bool {
+	t := strings.TrimLeftFunc(text, jsonx.IsJSSpace)
+	return strings.HasPrefix(t, "[Message sent-at:") || strings.HasPrefix(t, "[This message arrived while you were busy")
+}
+
 // AnalysisInputText is buildAnalysisInputText(message) with the default
 // budget; a nil message gives an empty string.
 func AnalysisInputText(message *jsonx.Object) (string, bool) {
@@ -199,7 +207,9 @@ func AnalysisInputText(message *jsonx.Object) (string, bool) {
 		}
 		typ := part.Val("type")
 		if t, isStr := part.Val("text").(string); typ == "text" && isStr {
-			texts = append(texts, t)
+			if !isModelNote(t) {
+				texts = append(texts, t)
+			}
 			continue
 		}
 		if typ != "file" {

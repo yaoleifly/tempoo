@@ -1,3 +1,5 @@
+import { joinReplyParts, ReplyPart } from './silent-reply';
+
 export interface BridgeDeltaPart {
     type?: string;
     text?: string;
@@ -66,6 +68,8 @@ export function summarizeBridgeError(raw: string | undefined, max = 300): string
 export interface BridgeReplyText {
     accumulatedText: string;
     countedText?: Map<string, string>;
+    /** The part of `accumulatedText` being written. */
+    part?: ReplyPart;
 }
 
 function isReplyTextPartType(type: string | undefined): boolean {
@@ -85,17 +89,18 @@ export function bridgeDeltaText(delta: BridgeMessageDelta): string {
 export function addBridgeDeltaText(gen: BridgeReplyText, messageId: string | undefined, delta: BridgeMessageDelta): void {
     const text = bridgeDeltaText(delta);
     if (!text) return;
-    gen.accumulatedText += text;
+    gen.part ??= new ReplyPart();
+    gen.accumulatedText = gen.part.add(gen.accumulatedText, messageId, text, delta.type === 'part_add');
     if (messageId) {
         gen.countedText ??= new Map();
         gen.countedText.set(messageId, (gen.countedText.get(messageId) ?? '') + text);
     }
 }
 
-/** The text parts of a full message, joined as their deltas would have been. */
-export function bridgeFrameText(message: unknown): string {
-    if (!isBridgeRecord(message) || !Array.isArray(message.parts)) return '';
-    let text = '';
+/** The text parts of a full message. */
+function bridgeFrameTexts(message: unknown): string[] {
+    if (!isBridgeRecord(message) || !Array.isArray(message.parts)) return [];
+    const texts: string[] = [];
     for (const part of message.parts) {
         if (
             isBridgeRecord(part) &&
@@ -104,10 +109,15 @@ export function bridgeFrameText(message: unknown): string {
             isReplyTextPartType(part.type) &&
             typeof part.text === 'string'
         ) {
-            text += part.text;
+            texts.push(part.text);
         }
     }
-    return text;
+    return texts;
+}
+
+/** The text parts of a full message, joined as their deltas would have been. */
+export function bridgeFrameText(message: unknown): string {
+    return bridgeFrameTexts(message).join('');
 }
 
 /**
@@ -116,12 +126,19 @@ export function bridgeFrameText(message: unknown): string {
  */
 export function addBridgeFrameText(gen: BridgeReplyText, row: unknown): void {
     if (!isBridgeRecord(row) || row.parentToolCallId || typeof row.id !== 'string' || !isBridgeRecord(row.message) || row.message.role !== 'assistant') return;
-    const text = bridgeFrameText(row.message);
+    const texts = bridgeFrameTexts(row.message);
+    const text = texts.join('');
     gen.countedText ??= new Map();
     const counted = gen.countedText.get(row.id) ?? '';
     // A frame older than what the deltas already brought adds nothing.
     if (text.length <= counted.length || !text.startsWith(counted)) return;
-    gen.accumulatedText += text.slice(counted.length);
+    gen.part ??= new ReplyPart();
+    let at = 0;
+    for (const piece of texts) {
+        const from = Math.max(counted.length - at, 0);
+        if (from < piece.length) gen.accumulatedText = gen.part.add(gen.accumulatedText, row.id, piece.slice(from), from === 0);
+        at += piece.length;
+    }
     gen.countedText.set(row.id, text);
 }
 
@@ -176,7 +193,7 @@ export function extractTopLevelText(msg: unknown, includeOutputText = false): st
             else if (!includeOutputText) texts.push('');
         }
     }
-    return texts.join('\n').trim();
+    return joinReplyParts(texts);
 }
 
 /**

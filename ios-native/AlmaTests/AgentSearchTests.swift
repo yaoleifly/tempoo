@@ -16,6 +16,21 @@ final class AgentSearchTests: XCTestCase {
         XCTAssertTrue(AgentSearch.terms(" \n ").isEmpty)
     }
 
+    /// Whether a tab has a name of its own is read from its letters; it says
+    /// what the pattern it replaced said (postmortem 707).
+    func testATabNamedByItsNumberHasNoName() throws {
+        let was = try NSRegularExpression(pattern: #"^(\d+|tab \d+)$"#, options: [.caseInsensitive])
+        let labels = ["", " ", "3", " 12 ", "tab 3", "Tab 12", "TAB 7", " tab 4 ", "tab", "tab ", "tab x", "tab  3", "tabs 3", "table", "Tests", "3a", "a3", "3 4",
+                      "٣", "tab ٣", "½", "第三个", "修复 3", "éa", "[x]", "@me", "`x`", "zsh", "Fix the build", "tab 3 4", "Ⅳ"]
+        for label in labels {
+            let tab = try XCTUnwrap(HerdrTab(.object(["tab_id": "t", "workspace_id": "w", "number": 9, "label": .string(label)])))
+            let l = label.trimmingCharacters(in: .whitespaces)
+            let named = !l.isEmpty && was.firstMatch(in: l, range: NSRange(l.startIndex..., in: l)) == nil
+            XCTAssertEqual(tab.isNamed, named, "\"\(label)\"")
+            XCTAssertEqual(tab.displayName, named ? label : String(localized: "Tab \(9)"), "\"\(label)\"")
+        }
+    }
+
     func testFindsByNameWorkspaceAgentAndFolder() {
         let snap = HerdrSnapshot(.object([
             "workspaces": .array([.object(["workspace_id": "w1", "label": "alma"]), .object(["workspace_id": "w2", "label": "herdr"])]),

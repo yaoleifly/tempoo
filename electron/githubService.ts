@@ -298,9 +298,10 @@ export async function closePR(cwd: string, prNumber: number): Promise<{ success:
 }
 
 // Push current branch to remote (needed before creating PR)
-export async function pushBranch(cwd: string, branch: string, force: boolean = false): Promise<{ success: boolean; error?: string }> {
+export async function pushBranch(cwd: string, branch: string, force: boolean = false, remote = 'origin'): Promise<{ success: boolean; error?: string }> {
     try {
-        const args = ['push', 'origin', branch];
+        // Git reads a bare branch named "+x" as "force-push x", so name both sides.
+        const args = ['push', remote, force ? branch : `refs/heads/${branch}:refs/heads/${branch}`];
         if (force) {
             args.splice(1, 0, '--force');
         }
@@ -454,10 +455,10 @@ export async function getFailedCILogs(cwd: string, prNumber: number): Promise<{ 
 }
 
 // Check if branch has unpushed commits
-export async function hasUnpushedCommits(cwd: string, branch: string): Promise<boolean> {
+export async function hasUnpushedCommits(cwd: string, branch: string, remote = 'origin'): Promise<boolean> {
     try {
         const output = await new Promise<string>((resolve, reject) => {
-            const gitProcess = spawn('git', ['rev-list', '--count', `origin/${branch}..${branch}`], {
+            const gitProcess = spawn('git', ['rev-list', '--count', `${remote}/${branch}..${branch}`], {
                 cwd,
                 env: { ...process.env },
             });

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -216,13 +215,16 @@ fun BrowserLiveView(live: BrowserLiveModel, path: String, chrome: Boolean) {
         val density = LocalDensity.current
         val imeUp = WindowInsets.ime.getBottom(density) > 0
         var room by remember { mutableStateOf(IntSize.Zero) }
+        // The same with no keyboard up: a page keeps its size while one covers it.
+        var settledRoom by remember { mutableStateOf(IntSize.Zero) }
         LaunchedEffect(room, imeUp, chrome) {
-            if (!chrome || imeUp || room.width <= 0) return@LaunchedEffect
+            if (imeUp || room.width <= 0) return@LaunchedEffect
             delay(300)
-            with(density) { live.setViewSize(room.width.toDp().value.roundToInt(), room.height.toDp().value.roundToInt()) }
+            settledRoom = room
+            if (chrome) with(density) { live.setViewSize(room.width.toDp().value.roundToInt(), room.height.toDp().value.roundToInt()) }
         }
         Box(Modifier.weight(1f).fillMaxWidth().background(Theme.Surface.grouped).onSizeChanged { room = it }, contentAlignment = Alignment.TopCenter) {
-            BrowserContent(path, chrome, live, zoom) { zoom = it }
+            BrowserContent(path, chrome, live, if (settledRoom.width == room.width) settledRoom else room, zoom) { zoom = it }
             if (live.loading) LoadingHairline(Modifier.fillMaxWidth().height(2.dp))
             if (editingAddress) {
                 RecentPages(address, live.url) { u ->
@@ -303,7 +305,7 @@ private fun RecentPages(query: String, current: String, onOpen: (String) -> Unit
 }
 
 @Composable
-private fun BrowserContent(path: String, chrome: Boolean, live: BrowserLiveModel, zoom: PageZoom, onZoom: (PageZoom) -> Unit) {
+private fun BrowserContent(path: String, chrome: Boolean, live: BrowserLiveModel, room: IntSize, zoom: PageZoom, onZoom: (PageZoom) -> Unit) {
     val err = live.lastError
     when {
         !live.connected && err != null && live.frame == null -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {
@@ -325,7 +327,7 @@ private fun BrowserContent(path: String, chrome: Boolean, live: BrowserLiveModel
                 "Enter an address above to open it in Alma's browser on your computer, or wait for Alma to browse.",
             )
         }
-        live.hasFrame || live.videoTrack != null -> BrowserPage(live, zoom, onZoom)
+        live.hasFrame || live.videoTrack != null -> BrowserPage(live, room, zoom, onZoom)
         else -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) { Spinner() }
     }
 }
@@ -354,12 +356,23 @@ private fun DrawScope.drawFrame(live: BrowserLiveModel) {
  *  magnifies it in place, the way Safari does, so small type is readable
  *  without asking the Mac to change anything: the box keeps the page's
  *  aspect ratio, the layers inside grow with the zoom and slide under it,
- *  and the box clips them. */
+ *  and the box clips them.
+ *
+ *  The box fits `room`: a page shaped unlike it (the desktop's sidebar
+ *  browser, phone-shaped, on a tablet) is never taller than the room, which
+ *  cut its bottom off. A keyboard covers the page's lower part instead of
+ *  shrinking it. */
 @Composable
-private fun BrowserPage(live: BrowserLiveModel, zoom: PageZoom, onZoom: (PageZoom) -> Unit) {
+private fun BrowserPage(live: BrowserLiveModel, room: IntSize, zoom: PageZoom, onZoom: (PageZoom) -> Unit) {
     val aspect = if (live.frameSize.width > 0 && live.frameSize.height > 0) live.frameSize.width / live.frameSize.height else 4f / 3f
+    if (room.width <= 0 || room.height <= 0) return // not measured yet
+    val box = if (room.width.toFloat() / room.height > aspect) IntSize((room.height * aspect).roundToInt(), room.height)
+    else IntSize(room.width, (room.width / aspect).roundToInt())
     BoxWithConstraints(
-        Modifier.fillMaxWidth().aspectRatio(aspect).clipToBounds().background(Theme.Surface.background),
+        Modifier.clipToBounds().layout { page, constraints ->
+            val p = page.measure(Constraints.fixed(box.width, box.height))
+            layout(p.width, minOf(p.height, constraints.maxHeight)) { p.place(0, 0) }
+        }.background(Theme.Surface.background),
     ) {
         val w = maxWidth
         val h = maxHeight

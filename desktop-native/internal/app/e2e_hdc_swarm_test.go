@@ -4,6 +4,7 @@ package app
 
 import (
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -96,7 +97,9 @@ func TestE2EHdcSwarm(t *testing.T) {
 				t.Fatal(err)
 			}
 			// A question for the person opens the board first.
-			e.until(t, "the panel", func() bool { return tt.HasText("Overview") && tt.HasText("Should internal service keys (svc_*) skip the limit, or share it with everyone else?") })
+			e.until(t, "the panel", func() bool {
+				return tt.HasText("Overview") && tt.HasText("Should internal service keys (svc_*) skip the limit, or share it with everyone else?")
+			})
 			if err := tt.Click("Overview"); err != nil {
 				t.Fatal(err)
 			}
@@ -113,11 +116,55 @@ func TestE2EHdcSwarm(t *testing.T) {
 					mu.Lock()
 					posts = 8
 					mu.Unlock()
-					e.until(t, "the stall post", func() bool { return tt.HasText("docs has been waiting for 4 min with no post. ") || tt.HasText("Stalled") })
+					e.until(t, "the stall post", func() bool {
+						return tt.HasText("docs has been waiting for 4 min with no post. ") || tt.HasText("Stalled")
+					})
 					e.idle(500 * time.Millisecond)
 				}
 				shot(t, tt, "hdc-swarm-"+tab+"-"+name)
 			}
 		})
+	}
+}
+
+// A board longer than the panel opens at its end, where the news is; a long
+// brief is cut short with a way to read on.
+func TestE2EHdcSwarmLongBoard(t *testing.T) {
+	brief := strings.TrimSpace(strings.Repeat("Read docs/limits.md first, then take the upload limit from end to end: the bucket, the headers, the tests. ", 14))
+	hdcFakeSwarm = func(r *http.Request) any {
+		if r.URL.Query().Get("pane") != "p1" {
+			return map[string]any{"swarm": nil}
+		}
+		snap := hdcSwarmE2ESnap(4)
+		posts := snap["posts"].([]map[string]any)
+		for _, pp := range posts[:3] {
+			pp["text"] = "@" + pp["to"].([]string)[0] + " " + brief
+		}
+		return snap
+	}
+	t.Cleanup(func() { hdcFakeSwarm = nil })
+	e := hdcE2ESetup(t, true)
+	tt := e.tt
+	tt.Frame()
+	e.until(t, "the swarm strip", func() bool { return tt.HasText("Rate-limit uploads") })
+	if err := tt.Click("Rate-limit uploads"); err != nil {
+		t.Fatal(err)
+	}
+	e.until(t, "the panel", func() bool { return tt.HasText("Overview") })
+	if err := tt.Click("Board"); err != nil {
+		t.Fatal(err)
+	}
+	e.idle(500 * time.Millisecond)
+	shot(t, tt, "hdc-swarm-Board-long-dark")
+	field, ok1 := tt.Find("Post to the board — @name wakes them")
+	last, ok2 := tt.Find("#4")
+	if !ok1 || !ok2 {
+		t.Fatalf("the field %v, the last post %v: %q", ok1, ok2, tt.Texts())
+	}
+	if last.Y > field.Y || last.Y < field.Y-200 {
+		t.Errorf("the board opened with its last post at %.0f, the field at %.0f: not at its end", last.Y, field.Y)
+	}
+	if !tt.HasText("More") {
+		t.Error("a long brief has no More")
 	}
 }

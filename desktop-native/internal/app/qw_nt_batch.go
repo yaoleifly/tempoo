@@ -44,7 +44,7 @@ func (a *App) qwNtMailBatchEvent(data json.RawMessage) {
 	for _, m := range d.Mails {
 		mails = append(mails, [2]string{m.From, m.Subject})
 	}
-	title, msg, cta := qwNtMailCopy(i18n.Language(), d.AccountName, mails)
+	title, msg, cta := qwNtMailCopy(i18n.Catalog(), d.AccountName, mails)
 	a.qwNtNotify(qwNtNotification{
 		Title: title, Message: msg, CTA: cta,
 		OnClick: func() { a.openSettingsTab("channels", "email") },

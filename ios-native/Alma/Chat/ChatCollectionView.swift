@@ -43,6 +43,8 @@ struct ChatCellEnvironment {
     /// A bot room or a bot's own chat: its rows are plain messenger bubbles
     /// (BotIMStream), not the agent chat's work log. Nil for every other chat.
     let botIM: BotIMKind?
+    /// Where a passage's Ask in Side Chat opens one; nil: not offered here.
+    let sideChatDoor: SideChatDoor?
     /// The computer's whole screen, over the chat.
     let openScreen: () -> Void
 
@@ -50,7 +52,7 @@ struct ChatCellEnvironment {
     @MainActor
     func differs(from other: Self) -> Bool {
         model !== other.model || personalChat != other.personalChat || holdSettledActivity != other.holdSettledActivity
-            || herdrComputer != other.herdrComputer || botIM != other.botIM
+            || herdrComputer != other.herdrComputer || botIM != other.botIM || sideChatDoor !== other.sideChatDoor
     }
 }
 
@@ -155,6 +157,7 @@ private struct ChatMessageCellHost: View {
         .environment(\.openOnComputer, env.openOnComputer)
         .environment(\.herdrComputer, env.herdrComputer)
         .environment(\.citeJumper, env.citeJumper)
+        .environment(\.sideChatDoor, env.sideChatDoor)
         .environment(\.holdSettledActivity, env.holdSettledActivity)
         .environment(\.longReplyRows, payload.longTail)
         .environment(\.rowSlices, box.slices)
@@ -296,6 +299,9 @@ final class ChatListCollectionView: UICollectionView {
     var onWidthWillChange: ((CGFloat, CGFloat) -> Void)?
     private var lastLaidOutWidth: CGFloat = 0
     private(set) var isLayingOut = false
+    /// UIKit's own part of the pass: rows made and measured, the page fitted
+    /// to their heights.
+    private var measuresRows = false
 
     override func layoutSubviews() {
         let outer = isLayingOut
@@ -309,8 +315,20 @@ final class ChatListCollectionView: UICollectionView {
         } else if w > 0, lastLaidOutWidth == 0 {
             lastLaidOutWidth = w
         }
+        let within = measuresRows
+        measuresRows = true
         super.layoutSubviews()
+        measuresRows = within
         onLayoutPass?()
+    }
+
+    /// Rows lower than they were taken to be leave the page beyond its end.
+    /// UIKit has it glide back, for 0.3 s and over a distance the pass has
+    /// already made up for: the page came to rest a message above its end,
+    /// and the glide was taken for a reader scrolling up, so it was no longer
+    /// kept there as its pictures came in (postmortem/742).
+    override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
+        super.setContentOffset(contentOffset, animated: animated && !measuresRows)
     }
 
     /// Puts a page being opened at its end before any row is made: the layout

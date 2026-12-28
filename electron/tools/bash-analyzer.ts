@@ -54,6 +54,7 @@ const LANGUAGE_NAMES: Record<string, string> = {
     en: 'English',
     zh: 'Chinese (Simplified)',
     ja: 'Japanese',
+    ko: 'Korean',
 };
 
 // Quick local check for obviously safe commands to avoid AI calls

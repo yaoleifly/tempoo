@@ -9,6 +9,21 @@ final class ScreenKeysTests: XCTestCase {
         XCTAssertEqual(RemoteKeyMap.join("Enter", adding: []), "Enter")
     }
 
+    /// Super has to arrive by its own name: "cmd" is Ctrl on a Linux computer.
+    func testSuperGoesByItsOwnName() {
+        XCTAssertEqual(RemoteKeyMap.combo(forCharacter: "w", adding: [.sup]), "super+w")
+        XCTAssertEqual(RemoteKeyMap.join("a", adding: Set(ScreenModifier.on(.linux))), "super+ctrl+opt+shift+a")
+        XCTAssertEqual(RemoteKeyMap.join("super+tab", adding: [.shift]), "super+shift+tab")
+        XCTAssertEqual(RemoteKeyMap.join("win+escape", adding: [.sup]), "super+escape")
+        XCTAssertEqual(RemoteKeyMap.join("cmd+c", adding: [.sup]), "super+cmd+c")
+    }
+
+    func testSuperStandsForCommandOnLinuxOnly() {
+        XCTAssertEqual(ScreenModifier.on(.mac), [.cmd, .ctrl, .opt, .shift])
+        XCTAssertEqual(ScreenModifier.on(.windows), [.cmd, .ctrl, .opt, .shift])
+        XCTAssertEqual(ScreenModifier.on(.linux), [.sup, .ctrl, .opt, .shift])
+    }
+
     func testTypedCharactersBecomeKeys() {
         XCTAssertEqual(RemoteKeyMap.combo(forCharacter: "c", adding: [.ctrl]), "ctrl+c")
         XCTAssertEqual(RemoteKeyMap.combo(forCharacter: "Z", adding: [.cmd]), "cmd+shift+z")

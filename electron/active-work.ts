@@ -272,17 +272,29 @@ function clipChars(s: string, max: number): string {
     return chars.length > max ? `${chars.slice(0, max).join('')}…` : s;
 }
 
-/** The text of the transcript's last USER entry, without its sent-at line. */
+const SENT_AT = '[Message sent-at:';
+
+/**
+ * What the user wrote in a message the model was sent: the turn's context (date,
+ * mood, memories, rules) stands in front of it and ends at the sent-at line.
+ */
+export function userWords(text: string): string {
+    const at = `\n${text}`.indexOf(`\n${SENT_AT}`);
+    if (at < 0) return text;
+    const end = text.indexOf('\n', at);
+    return end < 0 ? '' : text.slice(end + 1);
+}
+
+/** What the user wrote in the transcript's last USER entry. */
 function latestUserText(formatted: string): string {
     const entries = formatted.split('\n\n---\n\n');
     for (let i = entries.length - 1; i >= 0; i--) {
         const entry = entries[i];
         if (!entry.startsWith('USER:\n')) continue;
         const body = trimJS(
-            entry
-                .slice('USER:\n'.length)
+            userWords(entry.slice('USER:\n'.length))
                 .split('\n')
-                .filter(line => !line.startsWith('[Message sent-at:'))
+                .filter(line => !line.startsWith(SENT_AT))
                 .join('\n')
         );
         // A resume hint or another injected reminder is not what the user said.

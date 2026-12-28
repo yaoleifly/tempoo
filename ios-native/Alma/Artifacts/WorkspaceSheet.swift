@@ -85,7 +85,7 @@ struct WorkspaceSheet: View {
                         Button {
                             Task { await ws.loadAll() }
                         } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                    } label: { Image(systemName: "ellipsis.circle") }
+                    } label: { Label("Options", systemImage: "ellipsis.circle") }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }.fontWeight(.semibold)

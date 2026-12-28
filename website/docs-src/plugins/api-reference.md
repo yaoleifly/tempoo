@@ -22,6 +22,7 @@ interface PluginContext {
     readonly events: EventsAPI;
     readonly ui: UIAPI;
     readonly chat: ChatAPI;
+    readonly channels: ChannelsAPI;
     readonly providers: ProvidersAPI;
     readonly workspace: WorkspaceAPI;
     readonly settings: SettingsAPI;
@@ -375,6 +376,280 @@ tools.register('readRepoFile', {
 ```
 
 Prefer the explicit `outputSafetyMode` field for new plugins.
+
+---
+
+## Channels API
+
+Carry the chats of a network Alma doesn't connect itself (QQ, IRC, your company's
+messenger…) to the user's bots. Needs the `channels:register` permission.
+
+The plugin moves plain text and files in both directions. Everything else is Alma's
+and the user's: which chats may write at all, which bot answers in each, whether a group is
+answered only when the bot is mentioned, one conversation per chat and bot, and answering
+a message once.
+
+```typescript
+interface ChannelsAPI {
+    register(definition: ChannelDefinition): PluginChannel;
+}
+
+interface ChannelDefinition {
+    id: string; // letters, digits, "-" and "_"; unique within the plugin
+    name: string; // what the user sees in Settings
+    maxLength?: number; // longest text of one message; 2000 by default
+    accepts?: Array<'image' | 'file' | 'voice' | 'video'>; // what send() can carry besides text; nothing by default
+    maxBytes?: number; // largest file send() takes; 25 MB by default
+    send(message: ChannelOutgoing): Promise<void> | void; // throw when it failed
+}
+
+interface ChannelOutgoing {
+    account?: string;
+    chatId: string;
+    kind: 'private' | 'group';
+    text: string; // plain text, already split to maxLength; '' when a file goes out alone
+    attachments?: ChannelOutgoingAttachment[]; // only of the kinds in `accepts`; `text` is their caption
+    replyTo?: string; // the message this answers, on the first part only
+}
+
+interface ChannelOutgoingAttachment {
+    kind: 'image' | 'file' | 'voice' | 'video';
+    name: string;
+    mime: string;
+    size: number;
+    path: string; // on this computer, until send() is done
+    read(): Promise<Uint8Array>;
+}
+
+interface PluginChannel extends Disposable {
+    receive(message: ChannelMessage): Promise<'queued' | 'waiting' | 'ignored' | 'duplicate' | 'busy'>;
+}
+
+interface ChannelMessage {
+    id: string | number; // the network's message id; the same id is answered once
+    account?: string | number; // which of your accounts got it, when there are several
+    chatId: string | number;
+    chatName?: string;
+    kind: 'private' | 'group';
+    sender: { id: string | number; name?: string };
+    text?: string; // may be left out when there are attachments
+    attachments?: ChannelAttachment[]; // up to 10, 25 MB each
+    mentioned?: boolean; // group messages: does it name the bot (@)?
+}
+
+// One of data, read, path and url says where the file is.
+interface ChannelAttachment {
+    kind: 'image' | 'file' | 'voice' | 'video'; // voice: a voice message; a song is a file
+    name?: string;
+    mime?: string;
+    size?: number;
+    data?: Uint8Array | string; // the bytes, or base64
+    read?: () => Promise<Uint8Array | string>; // the same, asked for only when needed
+    path?: string; // a file on this computer
+    url?: string; // a public http(s) address Alma downloads from
+}
+```
+
+`receive` tells what becomes of a message:
+
+| Result | Meaning |
+|--------|---------|
+| `queued` | It will be answered through `send` |
+| `waiting` | The user hasn't allowed this chat yet; it is listed in Settings |
+| `ignored` | A group message that doesn't name the bot |
+| `duplicate` | A message with this id was already taken |
+| `busy` | Too many messages of this chat wait already |
+
+### Files
+
+Hand over what a message carries in `attachments`, best with `read` or `url`: Alma asks
+for a file only once the message is going to be answered, never for a chat the user
+hasn't allowed. It keeps its own copy, so nothing has to stay on the plugin's side.
+
+- Pictures go to the bot's model as pictures.
+- Files go along with the message. A bot that answers other people has no tools, so
+  there it reads pictures, text, PDF and DOCX; of anything else it learns the name.
+- Voice messages are turned into words with the speech model set in Alma. Hand them over
+  as MP3, WAV, OGG or M4A.
+- A file that can't be fetched, or is too large, doesn't hold the message up: the bot is
+  told what is missing.
+
+What the bot makes for the chat, such as a picture, comes to `send` in `attachments`, one
+file a message, if `accepts` names its kind and it is within `maxBytes`. Otherwise the
+chat gets a line that says so. A channel without `accepts` only ever sees text.
+
+### What the user does
+
+A chat is never answered before the user allows it. After its first message it is
+listed under **Settings → Channels → Plugins**; there the user allows it, picks its
+bot and, for a group, whether the bot answers every message or only those that
+mention it. A message that arrived before that is not answered later: send it again.
+
+Bots answer other people without tools and without the user's memory. For their own
+private chat the user picks **This is me** instead, and the bot is there what it is in
+Alma. `/new` starts a chat's conversation over.
+
+Alma can also write first, to allowed chats only. A scheduled task's **Deliver results
+to** lists them beside Telegram and the others, and on the command line a chat goes by
+one address, `plugin:<plugin id>:<channel id>/<chat>`:
+
+```bash
+alma send chats   # the addresses
+alma send text --chat plugin:onebot-qq:qq/10001/42 "Good morning"
+alma send photo --chat plugin:onebot-qq:qq/10001/42 /path/to/chart.png "Today's numbers"
+alma cron add "Daily report" cron "0 9 * * *" --prompt "…" --deliver-to plugin:onebot-qq:qq/10001/42
+```
+
+Disposing the channel, or switching the plugin off, takes the network away; the
+allowed chats are kept for the next time.
+
+### Usage: QQ through OneBot
+
+A complete plugin that connects QQ groups through a program that speaks
+[OneBot 11](https://github.com/botuniverse/onebot-11), such as NapCat. There, switch on
+the forward WebSocket server and set the message format to *array*. It carries pictures,
+voice messages, videos and files too; for voice, OneBot programs usually need ffmpeg.
+Sending files other than pictures, voice and video isn't in the OneBot 11 standard but
+an addition of NapCat and others: take `'file'` out of `accepts` if yours has no such
+segment.
+
+`manifest.json`:
+
+```json
+{
+    "id": "onebot-qq",
+    "name": "QQ (OneBot)",
+    "version": "1.1.0",
+    "description": "Connects QQ chats to Alma's bots through OneBot 11",
+    "author": "You",
+    "main": "main.js",
+    "engines": { "alma": ">=0.4.3129" },
+    "type": "integration",
+    "permissions": ["channels:register"],
+    "activationEvents": ["onStartup"],
+    "contributes": {
+        "configuration": {
+            "title": "QQ (OneBot)",
+            "properties": {
+                "url": { "type": "string", "default": "ws://127.0.0.1:3001", "description": "OneBot WebSocket address" },
+                "token": { "type": "string", "default": "", "description": "Access token" }
+            }
+        }
+    }
+}
+```
+
+`main.js`:
+
+```javascript
+import { readFile } from 'node:fs/promises';
+
+export async function activate({ channels, settings, logger }) {
+    let socket;
+    let retry;
+    let stopped = false;
+    let echo = 0;
+    const calls = new Map(); // echo → the call that waits for its answer
+
+    const call = (action, params) =>
+        new Promise((resolve, reject) => {
+            if (socket?.readyState !== WebSocket.OPEN) return reject(new Error('OneBot is not connected'));
+            const id = String(++echo);
+            const timer = setTimeout(() => finish(new Error(`${action}: no answer`)), 60_000);
+            const finish = (error, data) => {
+                clearTimeout(timer);
+                calls.delete(id);
+                error ? reject(error) : resolve(data);
+            };
+            calls.set(id, finish);
+            socket.send(JSON.stringify({ action, params, echo: id }));
+        });
+
+    const qq = channels.register({
+        id: 'qq',
+        name: 'QQ',
+        maxLength: 3000,
+        accepts: ['image', 'voice', 'video', 'file'],
+        async send({ chatId, kind, text, attachments = [], replyTo }) {
+            const to = kind === 'group' ? { group_id: chatId } : { user_id: chatId };
+            const post = message => call('send_msg', { message_type: kind, ...to, message });
+            const message = text ? [{ type: 'text', data: { text } }] : [];
+            const alone = []; // QQ takes only pictures in one message with text
+            for (const f of attachments) {
+                const file = `base64://${Buffer.from(await f.read()).toString('base64')}`;
+                const type = f.kind === 'voice' ? 'record' : f.kind;
+                (type === 'image' ? message : alone).push({ type, data: { file, name: f.name } });
+            }
+            if (message.length && replyTo && kind === 'group') message.unshift({ type: 'reply', data: { id: replyTo } });
+            if (message.length) await post(message);
+            for (const segment of alone) await post([segment]);
+        },
+    });
+
+    // OneBot answers with the file itself or with where it lies on its computer.
+    async function fetchFile(action, params) {
+        const got = await call(action, params);
+        return got.base64 || readFile(got.file);
+    }
+
+    // The picture, voice message, video or file in a segment, if it is one.
+    function attachment({ type, data }) {
+        const about = { name: data.name || data.file, size: Number(data.file_size) || undefined };
+        if (type === 'record') return { kind: 'voice', read: () => fetchFile('get_record', { file: data.file, out_format: 'mp3' }) };
+        if (type === 'image' || type === 'video') return { kind: type, ...about, url: data.url };
+        if (type === 'file') return { kind: 'file', ...about, read: () => fetchFile('get_file', { file_id: data.file_id }) };
+    }
+
+    async function onEvent(e) {
+        if (e.post_type !== 'message' || !Array.isArray(e.message) || e.user_id === e.self_id) return;
+        const group = e.message_type === 'group';
+        const text = e.message.filter(s => s.type === 'text').map(s => s.data.text).join('').trim();
+        const attachments = e.message.map(attachment).filter(Boolean);
+        if (!text && !attachments.length) return;
+        await qq.receive({
+            id: e.message_id,
+            account: e.self_id,
+            chatId: group ? e.group_id : e.user_id,
+            chatName: group ? e.group_name : undefined,
+            kind: group ? 'group' : 'private',
+            sender: { id: e.user_id, name: e.sender?.card || e.sender?.nickname },
+            text,
+            attachments,
+            mentioned: e.message.some(s => s.type === 'at' && String(s.data.qq) === String(e.self_id)),
+        });
+    }
+
+    function connect() {
+        const url = new URL(settings.get('url', 'ws://127.0.0.1:3001'));
+        const token = settings.get('token', '');
+        if (token) url.searchParams.set('access_token', token);
+        socket = new WebSocket(url);
+        socket.onmessage = ({ data }) => {
+            const m = JSON.parse(data);
+            const finish = m.echo && calls.get(m.echo);
+            if (finish) finish(m.status === 'failed' ? new Error(m.wording || m.message || `retcode ${m.retcode}`) : null, m.data);
+            else onEvent(m).catch(error => logger.warn(`A message was not taken: ${error.message}`));
+        };
+        socket.onclose = () => {
+            for (const finish of [...calls.values()]) finish(new Error('OneBot went away'));
+            if (!stopped) retry = setTimeout(connect, 5_000);
+        };
+        socket.onerror = () => logger.warn('No connection to OneBot');
+    }
+    connect();
+
+    const watch = settings.onDidChange(() => socket.close()); // onclose connects again
+    return {
+        dispose() {
+            stopped = true;
+            clearTimeout(retry);
+            watch.dispose();
+            socket.close();
+            qq.dispose();
+        },
+    };
+}
+```
 
 ---
 

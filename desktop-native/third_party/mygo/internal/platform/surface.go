@@ -192,6 +192,10 @@ type TextInputState struct {
 	// composed, as winit's set_ime_allowed(false). Browsers cannot turn
 	// input methods off, and ignore it.
 	NoInputMethod bool
+	// Composing is whether the input holds an input method's composition.
+	// The content ends one itself as a click, a paste or an edit of its own
+	// comes, and the input method must then give it up.
+	Composing bool
 }
 
 // SurfaceNative holds the native objects of a Surface.

@@ -249,6 +249,8 @@
         "configDescription": "配置 AI 提供商访问信息。所有数据都安全存储在本地。"
     },
     "chat": {
+        "noModel": "没有可用的模型",
+        "openSettings": "打开设置",
         "goalStrip": {
             "goalActive": "进行中的目标",
             "goalPaused": "已暂停的目标",
@@ -380,6 +382,7 @@
             "cancelQuote": "移除引用",
             "notePlaceholder": "回复这一段…"
         },
+        "responseInterrupted": "回复已中断，以上内容可能不完整。可以继续提问。",
         "workedFor": "耗时 {{duration}}",
         "backgroundAgentsRunning": "后台 {{count}} 个 agent 运行中 · 完成后自动继续",
         "title": "聊天",
@@ -445,7 +448,8 @@
             "statusCountdown": "上游返回 {{code}}，{{seconds}} 秒后重试（第 {{attempt}}/{{max}} 次）…",
             "statusRetrying": "上游返回 {{code}}，正在第 {{attempt}}/{{max}} 次重试…",
             "reasonCountdown": "{{reason}}，{{seconds}} 秒后重试（第 {{attempt}}/{{max}} 次）…",
-            "reasonRetrying": "{{reason}}，正在第 {{attempt}}/{{max}} 次重试…"
+            "reasonRetrying": "{{reason}}，正在第 {{attempt}}/{{max}} 次重试…",
+            "switching": "{{reason}}，换用 {{model}}…"
         },
         "followBottom": "跟随底部",
         "followLiveReply": "跟随实时回复",
@@ -518,6 +522,7 @@
             "resumeHint": "会从当前中断点重新启动一轮新的运行。",
             "resumeFailed": "恢复中断任务失败",
             "noOutput": "无输出",
+            "noOutputYet": "还没有输出",
             "statusCompletedNoOutput": "任务已完成，无文本输出",
             "statusFailedNoDetail": "任务已失败，未提供错误详情",
             "statusNotFound": "未找到该任务，可能已被清理",
@@ -1020,6 +1025,10 @@
         "description": "调整支持扩展思考的模型的推理强度。",
         "fast": "Fast",
         "fastDesc": "约快 1.5 倍，额度消耗也更快。子 Agent 跟随。",
+        "speed": "速度",
+        "standard": "标准",
+        "ultrafast": "Ultrafast",
+        "ultrafastDesc": "最快的一档，适合等不得的活。",
         "effortDesc": {
             "off": "禁用扩展思考",
             "low": "快速响应，最少推理",
@@ -1206,6 +1215,7 @@
             "herdrNewWorkspaces": "所选的没在运行时，用另一个"
         },
         "language": "语言",
+        "languageSystem": "跟随系统",
         "theme": "主题",
         "save": "保存",
         "cancel": "取消",
@@ -1391,6 +1401,9 @@
             "embeddingMissingDesc": "记忆照常保存，按文字查找。选一个嵌入模型，或使用本地模型，就能按意思查找。",
             "embeddingFailed": "记忆的嵌入模型没有正常响应",
             "embeddingFailedDesc": "暂时按文字查找记忆。请换一个服务商提供的嵌入模型，或使用本地模型。",
+            "extractFailed": "记忆提取失败",
+            "extractStoodIn": "记忆工具模型用不了，这次改用了 {{model}}",
+            "extractFailedReason": "{{model}}：{{error}}",
             "setUp": "去设置",
             "localModels": "本地模型",
             "downloadingModel": "正在下载模型…",
@@ -1498,7 +1511,7 @@
                 },
                 "progressArchived": "已归档：{{exact}} 完全重复 · {{expired}} 过期 · {{similarity}} 近似 · {{llm}} LLM 合并",
                 "dedupAcrossUserIds": "跨用户命名空间去重",
-                "dedupAcrossUserIdsDesc": "启用时，来自不同 channel bridge（Slack、Discord 等）的完全相同的记忆会合并为一条。多用户共享场景中需要保留各 namespace 各自的副本时关闭此项。",
+                "dedupAcrossUserIdsDesc": "启用时，从聊天渠道（Telegram、Discord 等）记下的内容，如果你已经有一条完全相同的记忆，就不再重复保留；同一个人的多个账号也只留一条。不同的人始终各留各的。",
                 "exportSnapshot": "导出记忆快照",
                 "exporting": "正在导出…",
                 "exportFailed": "导出失败",
@@ -1572,6 +1585,23 @@
             "syncSidebarHost": "在 Alma 与 Herdr 之间同步切换电脑",
             "codingAgents": "编程智能体",
             "installAgent": "安装",
+            "updateAgent": "更新",
+            "updateAgents": "全部更新",
+            "agentQueued": "等待中",
+            "agentUpdating": "更新中",
+            "agentAccounts": "智能体账号",
+            "addAccount": "添加账号…",
+            "addAccountTitle": "添加账号",
+            "renameAccount": "重命名账号",
+            "removeAccount": "移除账号",
+            "removeAccountTitle": "移除「{{name}}」？",
+            "removeAccountDescription": "它的文件夹会留在电脑上，登录状态和对话都还在。",
+            "accountSignsIn": "首次对话时登录",
+            "accountNamePlaceholder": "工作",
+            "accountsFound": "这台电脑上已登录的",
+            "accountDir": "文件夹",
+            "accountTaken": "这个文件夹已经属于另一个账号。",
+            "accountFolder": "这个文件夹不能用。请填一个只给这个账号用的文件夹的完整路径。",
             "herdrEnabled": "使用 Herdr",
             "use": {
                 "title": "使用",
@@ -1615,6 +1645,7 @@
             "configureProviders": "配置提供商",
             "autoDetected": "自动",
             "autoDetectedDesc": "此模型根据您已配置的提供商自动选择。您可以手动选择其他模型。",
+            "automatic": "自动选择",
             "recommended": "推荐",
             "notConfigured": "工具模型未配置",
             "notConfiguredDesc": "配置工具模型以获得更好的对话标题和记忆管理。",
@@ -1809,7 +1840,22 @@
         },
         "channels": {
             "title": "渠道",
-            "showInChatList": "在会话列表中显示频道对话"
+            "showInChatList": "在会话列表中显示频道对话",
+            "plugin": {
+                "off": "连接它的插件没有在运行",
+                "empty": "给这个账号发条消息，会话就会出现在这里，等你允许",
+                "waiting": "等你允许",
+                "private": "私聊",
+                "group": "群聊",
+                "mine": "这是我",
+                "mineHint": "机器人在这里会用它的记忆和工作区。别人的私聊请不要打开",
+                "allow": "允许",
+                "onMention": "被 @ 时回复",
+                "always": "每条消息都回复",
+                "tools": "允许机器人在这里使用工具",
+                "toolsHint": "打开后，在这个会话里发言的人都能让它在这台电脑上运行命令、读取文件",
+                "noBot": "这个机器人已被删除，请重新选择"
+            }
         },
         "providers": {
             "title": "提供商",
@@ -1879,7 +1925,7 @@
             "infographicEnabledDesc": "开启时会在 system prompt 中注入信息图相关提示，引导 AI 生成可视化内容。关闭仅移除该提示，不影响已有信息图块的渲染。",
             "companionEnabled": "拟人陪伴",
             "sidebarAlmaCard": "侧边栏顶部的 Alma 卡片",
-            "autoCollapseReasoning": "默认折叠思考过程",
+            "autoCollapseReasoning": "折叠思考过程",
             "autoCollapseReasoningDesc": "启用后，在生成回复时将默认折叠 AI 的思考过程（如 DeepSeek-R1 的 <think> 标签内容），让聊天界面更整洁。",
             "historyRetentionDays": "历史记录保留天数",
             "historyRetentionDaysDesc": "超过指定天数的聊天记录将被自动删除 (1-365 天)",
@@ -1931,6 +1977,11 @@
                 "none": "禁用技能",
                 "noneDesc": "默认禁用技能（纯对话模式）"
             },
+            "agentFollowUpBehavior": {
+                "title": "智能体工作时按回车",
+                "agent": "交给智能体",
+                "stop": "先停下再发送"
+            },
             "followUpBehavior": {
                 "title": "跟进消息",
                 "queue": "排队",
@@ -1970,6 +2021,11 @@
                 "title": "等待自动选择工具和技能",
                 "desc": "超过这个时间，回复不等选择结果直接开始",
                 "seconds": "%s 秒"
+            },
+            "fallbackModels": {
+                "title": "备用模型",
+                "desc": "模型无法回答时，按顺序换下一个接着答",
+                "add": "添加模型"
             },
             "skillModel": {
                 "title": "技能模型",
@@ -2023,14 +2079,10 @@
             "largeWindowCorners": "大圆角窗口（26px）",
             "showEditDiffPreview": "显示编辑 Diff 预览",
             "showEditDiffPreviewDesc": "将 Edit/Write 工具调用渲染为完整语法高亮 diff。低配设备可关闭以减少卡顿，将改为显示轻量摘要。",
-            "toolCardDefaultExpand": "工具卡片默认展开",
-            "toolCardDefaultExpandDesc": "控制生成过程中工具卡片的默认展开行为。选“从不”时 SubAgent 卡片也保持折叠。",
+            "toolCardDefaultExpand": "工具调用",
             "toolCardExpandAuto": "自动",
-            "toolCardExpandAutoDesc": "Edit/Write/Bash 展开",
-            "toolCardExpandAlways": "总是",
-            "toolCardExpandAlwaysDesc": "所有工具都展开",
-            "toolCardExpandNever": "从不",
-            "toolCardExpandNeverDesc": "所有工具都折叠",
+            "toolCardExpandAlways": "展开",
+            "toolCardExpandNever": "折叠",
             "haptics": "触摸板触觉反馈",
             "hapticsDesc": "鼠标扫过右侧对话导航条时，每越过一格刻度触摸板就震动一下（仅限 Force Touch 触摸板）。",
             "hapticsEnabled": "启用触觉反馈",
@@ -2138,7 +2190,7 @@
             "caCertPathDesc": "用于 TLS 拦截代理（如 Zscaler）企业网络的 PEM 证书包。在系统根证书基础上追加，作用于所有出站连接。留空时回退读取 SSL_CERT_FILE / REQUESTS_CA_BUNDLE 环境变量。",
             "remoteRoutes": "远程电脑",
             "remoteRoutesLan": "局域网",
-            "remoteRoutesTailnet": "Tailscale",
+            "remoteRoutesTailnet": "Tailscale / 虚拟局域网",
             "remoteRoutesRelay": "加密中继"
         },
         "webSearch": {
@@ -2182,9 +2234,9 @@
             "relayConnection": "中继连接",
             "deviceName": "设备名称",
             "deviceNameHint": "手机和其他设备上显示的这台电脑的名称。留空则使用系统名称。",
-            "tailnetAddress": "Tailscale 地址",
+            "tailnetAddress": "虚拟局域网地址",
             "tailnetAddressPlaceholder": "例如 100.101.7.3",
-            "tailnetAddressHint": "只有 Tailscale 跑在 Loon、Surge 这类代理 App 里、Alma 找不到它时才需要填。",
+            "tailnetAddressHint": "这台电脑在 Tailscale、EasyTier、ZeroTier 或 WireGuard 里的地址。Alma 一般能自己找到，找不到时才需要填，比如 Tailscale 跑在 Loon、Surge 这类代理 App 里。",
             "deviceNameSave": "保存",
             "deviceNameSaved": "已保存",
             "officialRelayHint": "使用 Alma 官方中继（{{host}}）。",
@@ -2192,7 +2244,7 @@
             "selfHostedToggle": "使用自建中继",
             "useOfficialRelay": "切回 Alma 官方中继",
             "useThisRelay": "使用此中继",
-            "selfHostedHint": "自行部署一个中继（Docker 或 Cloudflare Workers），通过 HTTPS 提供服务，再填入它的地址。手机会跟随这台桌面端使用的中继；切换后需重新配对。如果你的中继设置了注册密钥，请在下方以令牌形式粘贴。",
+            "selfHostedHint": "自行部署一个中继（Docker 或 Cloudflare Workers），通过 HTTPS 提供服务，再填入它的地址。手机会跟随这台桌面端使用的中继；切换后需重新配对。如果你的中继设置了注册密钥，请填在下方。",
             "selfHostedGuide": "部署指南",
             "selfHostedTitle": "自建中继服务器",
             "selfHostedCardDesc": "自行部署中继服务器，获得更低延迟或完全自主控制。",
@@ -2282,8 +2334,16 @@
                 "hintSlowAnswer": "中继自己要 {{ms}} 才响应：看看服务器的 CPU、内存，或者前面挂的代理。",
                 "hintOld": "中继版本是 {{version}}。1.5 起电脑网络短暂断开时手机不会跟着断，建议升级中继。",
                 "hintSlowTunnel": "电脑发给中继再回来要 {{ms}}。如果比上面的连接时间长很多，说明中继那条线路被占满了，通常是带宽不够。",
-                "hintBandwidth": "各段都很快。如果看图、远程桌面还是慢，多半卡在中继的带宽上，换成按流量计费、峰值更高的带宽最有效。"
-            }
+                "hintBandwidth": "各段都很快。如果看图、远程桌面还是慢，多半卡在中继的带宽上，换成按流量计费、峰值更高的带宽最有效。",
+                "push": "手机通知",
+                "pushMissing": "这个中继没有推送密钥，无法向手机发送通知。官方版 Alma App 只能经 Alma 官方中继收到通知。",
+                "turn": "TURN（远程屏幕）",
+                "turnMissing": "这个中继没有配置 TURN。手机和电脑无法直连的网络下，远程屏幕可能连不上。",
+                "ready": "可用",
+                "notSetUp": "未配置",
+                "failed": "失败"
+            },
+            "removeKey": "移除"
         },
         "permissions": {
             "title": "权限",
@@ -2631,7 +2691,7 @@
             },
             "settleThread": {
                 "label": "标记完成并前往下一个对话",
-                "description": "将当前对话标记为完成并打开下一个；对已完成的对话再按一次则恢复"
+                "description": "将当前对话（包括 Agent 对话）标记为完成并打开下一个；对已完成的对话再按一次则恢复"
             },
             "archiveConversation": {
                 "label": "归档对话",
@@ -3017,6 +3077,7 @@
             "deliverAlma": "结果留在任务所在的对话里。",
             "chatId": "聊天 ID",
             "noChats": "还没有聊天：先给机器人发一条消息，或直接填聊天 ID。",
+            "noPluginChats": "还没有允许任何聊天：先到 设置 → 渠道 允许一个。",
             "weixin": "微信",
             "saved": "已保存",
             "new": "新建任务",
@@ -3677,7 +3738,7 @@
             "accessControl": "访问控制",
             "accessControlDescription": "限制 Alma 可交互的服务器和频道。留空表示全部允许。",
             "allowedServerIds": "允许的服务器 ID",
-            "allowedServerIdsDescription": "只在这些服务器响应。右键服务器 → 复制服务器 ID。",
+            "allowedServerIdsDescription": "只在这些服务器响应，私信也只回复这些服务器的成员。右键服务器 → 复制服务器 ID。",
             "serverIdPlaceholder": "服务器 ID（例如 123456789）",
             "add": "添加",
             "allowedChannelIds": "允许的频道 ID",
@@ -3722,7 +3783,7 @@
             "testing": "测试中...",
             "sendTestMessage": "发送测试消息",
             "allowedUserIds": "允许的用户 ID",
-            "allowedUserIdsDescription": "只有这些 Telegram 用户能与机器人交互。留空表示所有人可用。先给机器人发消息，再点检测自动发现用户 ID。",
+            "allowedUserIdsDescription": "只有这些 Telegram 用户能与机器人交互。留空表示所有人可用。群里要由其中一人邀请或 @ 过机器人，之后群里所有人都能和它说话。先给机器人发消息，再点检测自动发现用户 ID。",
             "userIdPlaceholder": "Telegram 用户 ID",
             "add": "添加",
             "detecting": "检测中...",
@@ -4024,6 +4085,19 @@
         "git": {
             "title": "Git",
             "commitMessageLanguage": "提交信息语言",
+            "defaultRemote": "默认 Git 远程仓库",
+            "defaultRemoteDesc": "留空或项目中没有这个远程仓库时，Alma 会自动选择。",
+            "defaultBaseBranch": "默认基础分支",
+            "defaultBaseBranchDesc": "项目单独设置的基础分支优先。填写 HEAD 可从项目当前检出的版本创建工作树。",
+            "branchPrefix": "分支前缀",
+            "branchPrefixDesc": "只用于 Alma 自动生成的分支名。",
+            "pushAfterCommit": "提交后自动推送",
+            "pushAfterCommitDesc": "在桌面版或网页版的 Git 面板提交后，自动推送当前分支，不会强制推送。",
+            "commitInstructions": "提交信息生成指令",
+            "commitInstructionsDesc": "AI 生成提交信息时遵循的额外要求，最多 4000 个字符。",
+            "instructionsTooLong": "未保存。请将指令缩短到 4000 个字符以内。",
+            "invalidName": "未保存。请输入有效的 Git 名称，最多 100 字节。",
+            "invalidPrefix": "未保存。请输入有效的分支前缀，最多 99 字节。",
             "poweredByAlma": "Powered by Alma 徽章",
             "poweredByAlmaDesc": "Alma 写的 PR 描述、Issue 和文档末尾带一个小徽章",
             "leadFixCI": "CI 失败时交回线程修",
@@ -4075,6 +4149,8 @@
             "heading": "个人机器人",
             "intro": "每个机器人都有独立的 SOUL.md 人格、隔离的记忆和 1 对 1 私聊，也可以加入协作房间或群聊。",
             "badgeDefault": "（默认）",
+            "unanswered": "Alma 的后台现在不回应机器人和房间的请求。请重启 Alma；还不行的话，重新安装最新版。",
+            "tryAgain": "重试",
             "badgeDisabled": "[已禁用]",
             "spentBudget": "已花费 {{spent}} / {{budget}}",
             "groupCount_one": "{{count}} 个群聊",
@@ -4116,6 +4192,8 @@
             "saveProfile": "保存配置",
             "soulPlaceholder": "定义这个机器人的人格、角色、专长和边界…",
             "saveSoul": "保存 SOUL.md",
+            "userTitle": "聊天对象（USER.md）",
+            "userPlaceholder": "对方的名字、怎么称呼…留空就用你自己的资料。",
             "groupMode": {
                 "on_mention": "被 @ 时回复",
                 "active": "活跃（响应所有消息）",
@@ -4152,6 +4230,7 @@
             "msgCreated": "已创建机器人 {{name}}",
             "msgSavedProfile": "已保存机器人配置",
             "msgSavedSoul": "已保存 SOUL.md",
+            "msgSavedUser": "已保存 USER.md",
             "msgDeleted": "已删除机器人",
             "msgProposalApproved": "已批准提案",
             "msgProposalDismissed": "已忽略提案",
@@ -4162,6 +4241,8 @@
             "avatar": "头像",
             "avatarFace": "几何",
             "avatarEmoji": "表情符号",
+            "avatarPicture": "图片",
+            "pictureUnreadable": "这张图片读不了，请用 PNG、JPEG、WebP 或 GIF。",
             "shape": "形状",
             "expression": "表情",
             "colorLabel": "颜色",
@@ -4193,6 +4274,7 @@
             },
             "channels": "渠道",
             "channelsHint": "这些会话里的消息接着 Alma 里和它的主对话，换渠道也是同一段上下文。",
+            "pluginChatsHint": "插件渠道的会话单独成一段对话，不接它的主对话。",
             "unbind": "解除绑定",
             "noChannels": "还没有会话——先在 Telegram、Discord、飞书或微信里给机器人发条消息。",
             "bindById": "按会话 ID 添加…",
@@ -4242,7 +4324,10 @@
             "connect": "连接",
             "moreProviders": "更多提供商",
             "failed": "连接失败：{{error}}",
-            "noModels": "这个提供商没有可用的模型。"
+            "noModels": "这个提供商没有可用的模型。",
+            "noEnabledTitle": "没有启用任何模型",
+            "noEnabledBody": "请先在设置中启用至少一个模型，然后开始聊天。",
+            "enableModels": "去设置启用模型"
         },
         "heroTitle": "今天聊点什么？",
         "heroSubtitle": "一个想法、半句话、一段粘贴——剩下交给 Alma。",
@@ -4462,6 +4547,11 @@
             "banner": "已归档",
             "unarchive": "取消归档",
             "shelf": "已归档"
+        },
+        "quota": {
+            "title": "剩余额度",
+            "pin": "在侧边栏显示",
+            "unpin": "不在侧边栏显示"
         },
         "background": {
             "shelf": "后台任务",
@@ -5184,6 +5274,7 @@
             "saving": "保存中…"
         },
         "autoWorktreeBaseBranch": "基础分支",
+        "autoWorktreeBaseBranchDescription": "填写分支名，或填写 HEAD 使用项目当前检出的版本。留空时优先使用“高级”里的默认基础分支，否则由 Alma 自动选择。",
         "refresh": "刷新"
     },
     "github": {
@@ -5316,6 +5407,8 @@
     },
     "commandPalette": {
         "openBeside": "在侧边分屏打开",
+        "on": "开",
+        "off": "关",
         "removeRecent": "从历史中移除",
         "placeholder": "搜索对话、文件、设置、操作...",
         "searching": "搜索中...",
@@ -5401,7 +5494,7 @@
             "uiWordWrap": "自动换行",
             "minimap": "显示缩略图",
             "systemCaret": "系统光标",
-            "toolCardExpand": "工具卡片默认展开",
+            "toolCardExpand": "工具调用默认展开或折叠",
             "terminalFont": "终端字体",
             "persistTerminals": "保持终端会话",
             "terminalCursorBlink": "终端光标闪烁",
@@ -5775,6 +5868,9 @@
         "tabTools": "工具",
         "moreTabs": "更多标签页",
         "preparingWorkspace": "正在准备工作区…",
+        "noWorkspaceTitle": "还没有工作区",
+        "noWorkspaceDetail": "这条对话还没有关联文件夹。选择一个文件夹即可浏览文件、查看更改和使用终端。",
+        "noWorkspaceAction": "选择文件夹…",
         "selectFileToPreview": "选择要预览的文件",
         "writing": "写入中...",
         "noFilesYet": "暂无文件。AI 会在这里创建文件。",
@@ -5829,6 +5925,11 @@
         "insertions": "{{n}} 行新增(+)",
         "deletions": "{{n}} 行删除(-)",
         "failedCreateCommit": "创建提交失败",
+        "commitPushFailed": "已在本地提交，但推送失败。",
+        "commitNotPushed": "已在本地提交。请先添加 Git 远程仓库，再推送。",
+        "commitBranchChanged": "已在本地提交。请在推送前确认当前分支。",
+        "commitReadFailed": "已在本地提交，但无法读取提交记录。请在推送前检查 Git 历史。",
+        "retryPush": "重试推送",
         "failedGenerateCommitMessage": "生成提交信息失败",
         "commitMessagePlaceholder": "提交信息...",
         "generateCommitMessage": "用 AI 生成提交信息",
@@ -6765,12 +6866,37 @@
         },
         "add": {
             "title": "添加电脑",
-            "description": "粘贴那台电脑上 Alma「设置 › 远程访问 › 高级」里的配对链接。",
-            "link": "配对链接",
+            "description": "粘贴那台电脑上 Alma「设置 › 远程访问 › 高级」里的配对链接，或输入能用 SSH 登录的电脑。",
+            "link": "配对链接或 SSH 主机",
             "name": "名称",
             "optional": "可选",
             "checking": "正在检查链接…",
-            "add": "添加"
+            "add": "添加",
+            "linkPlaceholder": "alma://connect?… 或 user@host",
+            "connecting": "正在连接 {{name}}…",
+            "installing": "正在 {{name}} 上安装 Herdr Core…",
+            "needsCore": "{{name}} 上还没有 Herdr Core，Alma 可以装上。",
+            "oldCore": "{{name}} 上的 Herdr Core 版本太旧，Alma 可以更新它。",
+            "installAdd": "安装并添加",
+            "updateAdd": "更新并添加",
+            "unreachable": "连不上 {{name}}：{{error}}。请在终端里确认“ssh {{name}}”能连上。",
+            "alreadyAdded": "这台电脑已经添加过了。",
+            "nameTaken": "已有另一台电脑使用这个名称。",
+            "badName": "名称只能用字母 a–z、数字和 - _ .。",
+            "noCore": "使用 SSH 需要这台电脑上运行着 Herdr Core。",
+            "installFailed": "无法在 {{name}} 上安装 Herdr Core：{{error}}",
+            "password": "密码",
+            "passwordOnce": "只用一次，用来把这台电脑的 SSH 密钥放到 {{name}} 上，Alma 不会保存。",
+            "newKey": "第一次连接 {{name}}，它的密钥是：",
+            "signInAdd": "登录并添加",
+            "trustAdd": "信任并添加",
+            "wrongPassword": "{{name}} 不接受这个密码。",
+            "keysOnly": "{{name}} 只接受 SSH 密钥登录。请先把这台电脑的 SSH 密钥放过去，再重新添加。",
+            "needsCode": "{{name}} 除了密码还要求别的验证。请先把这台电脑的 SSH 密钥放过去，再重新添加。",
+            "keyChanged": "{{name}} 的密钥和这台电脑记住的不一样。如果那台电脑重装过，请从 ~/.ssh/known_hosts 里删掉旧密钥，再重新添加。",
+            "keyLocked": "这台电脑的 SSH 密钥设有口令。请先把它加入 ssh-agent，再试一次。",
+            "keyFailed": "无法把这台电脑的 SSH 密钥放到 {{name}} 上：{{error}}",
+            "keyRefused": "这台电脑的 SSH 密钥已经放到 {{name}} 上，但对方仍不让登录。请检查那边的 SSH 设置。"
         },
         "manage": {
             "title": "电脑",
@@ -6780,6 +6906,7 @@
             "forget": "移除",
             "forgetTitle": "移除 {{name}}？",
             "forgetDescription": "之后需要它的配对链接才能再次添加。",
+            "forgetSSH": "那台电脑上运行的内容会继续运行。",
             "rename": "重命名…",
             "forgetMenu": "移除…",
             "done": "完成"
@@ -6804,6 +6931,7 @@
             "noFolders": "这里没有文件夹",
             "browseUpdate": "请更新那台电脑上的 Alma 以浏览其文件夹。",
             "browseFailed": "无法打开该文件夹。",
+            "computer": "电脑",
             "folder": "文件夹",
             "folderHint": "那台电脑上的文件夹。留空则使用主目录。",
             "browse": "选择…",
@@ -6830,6 +6958,7 @@
             "notConnected": "未连接",
             "direct": "局域网直连",
             "tailscale": "Tailscale 直连",
+            "vpn": "虚拟局域网直连",
             "relay": "经由 Relay",
             "connecting": "正在连接…",
             "relayReconnecting": "正在重连 · 经由 Relay",
@@ -6861,6 +6990,7 @@
             "allRead": "都看过了",
             "workingSection": "进行中",
             "settled": "已处理",
+            "newWorkspaceOn": "在 {{name}} 上新建工作区",
             "groupByWorkspace": "按工作区分组",
             "groupByStatus": "按状态分组",
             "wsStyle": "工作区样式",
@@ -6868,6 +6998,7 @@
             "wsStyleCards": "卡片",
             "wsStyleDeck": "牌堆",
             "wsStyleDropdown": "下拉框",
+            "wsStyleTree": "树状",
             "filterWorkspaces": "筛选工作区…",
             "noMatchingWorkspaces": "没有匹配的工作区",
             "useDropdownStyle": "切换为下拉框样式",
@@ -6882,6 +7013,7 @@
             "wsLess": "收起",
             "wsAll": "全部工作区",
             "pinned": "已置顶",
+            "later": "稍后",
             "queuePill": "{{blocked}} 个等你处理，{{done}} 个已完成",
             "mutedMark": "已静音",
             "asleep": "已休眠"
@@ -6937,7 +7069,16 @@
         "moveToTui": {
             "done": "已移到 herdr TUI",
             "failed": "无法移到 herdr TUI：{{error}}",
-            "stayed": "没有移动，仍在 Herdr Core：{{why}}"
+            "stayed": "没有移动，仍在 Herdr Core：{{why}}",
+            "menu": "全部移到 herdr TUI…",
+            "moving": "正在移到 herdr TUI… {{done}}/{{total}}",
+            "moved": "已把 {{count}} 个移到 herdr TUI",
+            "error": "无法移到 herdr TUI",
+            "left": "{{count}} 个留在 Herdr Core：",
+            "newOnes": "新工作区仍会打开在 Herdr Core，可以在 设置 → 通用 里改。",
+            "askWhy": "每个对话都带着原来的会话在那里重新打开。正在工作的留在 Herdr Core，分屏会变回单独的标签页。",
+            "askTitle_one": "把 {{count}} 个对话移到 herdr TUI？",
+            "askTitle_other": "把 {{count}} 个对话移到 herdr TUI？"
         },
         "menu": {
             "moveToTui": "移到 herdr TUI",
@@ -6971,17 +7112,19 @@
             "title": "Worktree",
             "on": "新对话使用独立的 Worktree",
             "base": "基准分支",
-            "basePlaceholder": "默认分支",
+            "basePlaceholder": "自动",
             "failed": "无法修改 Worktree 设置：{{error}}",
             "hint": "worktree",
             "creating": "正在创建 Worktree…",
             "fromBase": "基于 {{base}}",
             "fromDefault": "基于默认分支",
+            "fromSetting": "基于基础分支",
             "createFailed": "无法创建 Worktree",
             "retry": "重试",
             "without": "不用 Worktree 打开",
             "ready": "新建 Worktree 对话",
             "readyDefault": "发送第一条消息时，将基于默认分支创建新的 Worktree。",
+            "readySetting": "发送第一条消息时，将基于基础分支创建新的 Worktree。",
             "readyBase": "发送第一条消息时，将基于 {{base}} 创建新的 Worktree。",
             "opening": "正在打开对话…",
             "startingAgent": "正在启动 {{name}}…",
@@ -7018,9 +7161,20 @@
             "defaultModelOf": "默认 · {{model}}",
             "modelTitle": "启动时使用的模型",
             "effortTitle": "思考强度",
+            "accountTitle": "用哪个账号启动",
+            "defaultAccount": "默认账号",
+            "manageAccounts": "管理账号…",
+            "accountOf": "账号：{{name}}",
             "defaultEffort": "默认",
             "search": "搜索模型",
             "noModels": "没有找到模型",
+            "problem": {
+                "missing": "那边没有安装 {{name}}",
+                "timeout": "{{command}} 太久没有回应",
+                "empty": "{{command}} 没有列出任何模型",
+                "failed": "{{command}} 出错了",
+                "failedWith": "{{command}} 出错了：{{detail}}"
+            },
             "recent": "最近",
             "other": "其他",
             "custom": "自定义",
@@ -7098,22 +7252,30 @@
             }
         },
         "migrate": {
-            "prompt": "{{count}} 个对话还在旧版 herdr",
-            "why": "Herdr Core 的终端会撑满窗口，每个对话都带着原来的会话重新打开。迁过去的对话不再出现在 herdr TUI 里，在终端里运行 hc 连上它们。",
-            "start": "迁移到 Herdr Core",
-            "again": "迁移剩下的",
-            "moving": "正在迁移到 Herdr Core… {{done}}/{{total}}",
-            "done": "已迁移 {{count}} 个到 Herdr Core",
-            "error": "迁移到 Herdr Core 失败",
-            "left": "{{count}} 个留在原处，空闲后可再迁移：",
+            "why": "Herdr Core 的终端会撑满窗口，每个对话都带着原来的会话重新打开。移过去的对话不再出现在 herdr TUI 里，在终端里运行 hc 连上它们。",
+            "start": "移到 Herdr Core…",
+            "again": "移动剩下的",
+            "moving": "正在移到 Herdr Core… {{done}}/{{total}}",
+            "done": "已把 {{count}} 个移到 Herdr Core",
+            "error": "无法移到 Herdr Core",
+            "left": "{{count}} 个留在原处，空闲后可以再移：",
             "busy": "正在工作",
             "running": "正在运行程序",
             "unsupported": "无法重开会话",
-            "failed": "未能迁移",
+            "failed": "没有移动",
             "all": "所有对话都已在 Herdr Core",
             "waiting": "还有 {{count}} 个对话会移到 Herdr Core",
             "waitingWhy": "每个对话空闲几分钟后会自己移过去。",
-            "stuck": "{{count}} 个对话无法移到 Herdr Core"
+            "stuck": "{{count}} 个对话无法移到 Herdr Core",
+            "account": "在另一个账号上",
+            "menu": "全部移到 Herdr Core…",
+            "ok": "移动",
+            "back": "移回去…",
+            "askWhy": "它们会离开 herdr TUI，带着原来的会话在 Herdr Core 里重新打开。在终端里运行 hc 可以连上它们，之后随时能移回去。",
+            "prompt_one": "{{count}} 个对话在 herdr TUI 里",
+            "prompt_other": "{{count}} 个对话在 herdr TUI 里",
+            "askTitle_one": "把 {{count}} 个对话移到 Herdr Core？",
+            "askTitle_other": "把 {{count}} 个对话移到 Herdr Core？"
         },
         "empty": {
             "connecting": "正在连接…",
@@ -7122,8 +7284,8 @@
             "tooOld": "请更新那台电脑上的 Alma，才能在这里使用它的 Agent。",
             "offline": "herdr 没有运行",
             "offlineDetail": "在那台电脑上启动 herdr，它的 Agent 就会出现在这里。",
-            "noWorkspaces": "没有工作区",
-            "noWorkspacesDetail": "新建一个，在某个文件夹里运行 Agent。"
+            "noWorkspaces": "还没有工作区",
+            "noWorkspacesDetail": "先新建一个工作区（对应一个文件夹），再在其中启动 Agent。"
         },
         "status": {
             "blocked": "等待输入",
@@ -7167,7 +7329,7 @@
             "nothingWorking": "没有正在工作的 Agent",
             "nothingWorkingDetail": "正在执行任务的 Agent 会出现在这里。",
             "noAgents": "还没有 Agent",
-            "noAgentsDetail": "用侧边栏顶部的新建按钮开始一个。"
+            "noAgentsDetail": "用侧边栏顶部的新建按钮，在某个工作区里启动一个 Agent。"
         },
         "remoteBrowser": {
             "title": "远程浏览器",
@@ -7223,6 +7385,9 @@
             "forceQuit": "强制退出 (⌥⌘Esc)",
             "lockScreen": "锁定屏幕 (⌃⌘Q)",
             "stats": "显示统计",
+            "privacy": "隐私屏",
+            "privacyLifted": "已在电脑上关闭",
+            "privacyFailed": "这台电脑没能打开隐私屏",
             "openInBrowser": "在浏览器中打开",
             "substitutes": "⌥Tab 发送 ⌘Tab，⌃⌘空格发送 ⌘空格",
             "offline": "未连接",
@@ -7323,6 +7488,7 @@
             "sessionShared": "同一文件夹里另一个 {{name}} 标签页（{{panes}}）也可能开启了这个会话（{{thread}}），Alma 不会去猜它属于哪个窗格。在这个窗格里发条消息，或关掉另一个标签页，Alma 就会认出回应的那个会话。",
             "sessionNotStarted": "这个窗格打开之后，这个文件夹里还没有新的 {{name}} 会话。",
             "sessionUnknownAgent": "Alma 还无法确定这个窗格是哪个 {{name}} 会话。",
+            "sessionNotSaved": "这个 {{name}} 是用 --no-session 启动的，不保存对话，这里没有内容可显示，请使用屏幕视图。",
             "sessionPane": "窗格 {{pane}}",
             "sessionLookedIn": "查找位置：{{dirs}}",
             "commandOnTerminal": "已显示在终端里",
@@ -7335,6 +7501,7 @@
             "sentWhileWorking": "在工作中发送",
             "quote": "引用",
             "recap": "回顾",
+            "recapAsk": "原始需求：{{ask}}",
             "teammateMessage": "来自 @{{name}} 的消息",
             "thinking": "思考",
             "thought": "已思考",
@@ -7373,7 +7540,8 @@
             "suggestionHint": "点击发送，右键可先编辑。",
             "interruptHint": "{{keys}} 打断当前任务并发送",
             "blocked": "{{name}} 在等你确认一个操作，先在上面回答它",
-            "blockedScreen": "{{name}} 在终端里等你做一个选择，先在那里回答它"
+            "blockedScreen": "{{name}} 在终端里等你做一个选择，先在那里回答它",
+            "openElsewhere": "这个对话正在另一个应用里打开着（比如那台电脑上的 ChatGPT），Codex 在这里写不进去。先在那边关掉它，再发送。"
         },
         "annotate": {
             "action": "标注",
@@ -7541,6 +7709,19 @@
             "resumeFailed": "无法继续：{{error}}",
             "cancelFailed": "无法取消暂缓：{{error}}",
             "snoozeFailed": "无法暂缓：{{error}}"
+        },
+        "later": {
+            "menu": "稍后",
+            "backToList": "移回列表",
+            "moved": "已移到稍后 · {{when}}",
+            "changeFailed": "无法更新稍后状态：{{error}}"
+        },
+        "done": {
+            "menu": "完成",
+            "section": "已完成",
+            "back": "已移回列表",
+            "busy": "这个对话还没结束",
+            "changeFailed": "无法更新完成状态：{{error}}"
         },
         "widget": {
             "thisComputer": "这台电脑",
@@ -7744,6 +7925,7 @@
             "translation": "译文",
             "bilingual": "双语对照"
         },
+        "emphasis": "突出显示",
         "languages": "语言",
         "source": "源语言",
         "target": "目标语言",
@@ -7784,6 +7966,11 @@
         "downloadTable": "下载表格"
     },
     "lead": {
+        "note": {
+            "threads_one": "{{count}} 个线程有了结果",
+            "threads_other": "{{count}} 个线程有了结果",
+            "report": "线程回报"
+        },
         "title": "统筹",
         "openPanel": "打开统筹",
         "mode": "统筹模式",
@@ -7860,6 +8047,10 @@
         }
     },
     "legion": {
+        "note": {
+            "brief": "作战简报",
+            "update": "行动通知"
+        },
         "title": "军团",
         "unavailable": "军团需要更新版本的 Alma 服务端",
         "empty": {
@@ -7945,7 +8136,8 @@
             "last": "上一场战役",
             "mvp": "MVP {{name}}",
             "retreat": "撤退",
-            "paused": "已暂停"
+            "paused": "已暂停",
+            "stopped": "已停止"
         },
         "role": {
             "cmd": "指挥官",
@@ -8019,7 +8211,27 @@
             "pick": "去选",
             "title": "{{name}} 晋升{{rank}}",
             "desc": "选一项能力，以后每次出征都带上。",
-            "skip": "跳过"
+            "skip": "跳过",
+            "text": {
+                "tests-first": "交付前先跑自己那部分的测试，并说明通过了几项。",
+                "small-diffs": "每次提交只做一件事，不顺手改别的。",
+                "read-neighbours": "改接口之前，先读懂自己调用的那些接口。",
+                "ask-with-options": "卡住时带着两个方案问一次，而不是停下来。",
+                "steps": "把工作拆成可以逐个检查的小步骤。",
+                "notes": "留下三行说明：改了什么、为什么改。",
+                "migrations": "每次改表结构都附上迁移。",
+                "run-all": "每个目标都亲自跑一遍，不只跑改动过的。",
+                "one-list": "把所有问题列成一张清单一次退回，不一条一条地提。",
+                "diff-first": "先读完全部改动，再运行任何东西。",
+                "edge-cases": "每条改动过的路径都用空输入、超大输入和 Unicode 输入检查。",
+                "map-tests": "列出每个部分的测试命令和耗时。",
+                "hot-files": "指出会有几名成员同时改动的文件。",
+                "entry-points": "从程序入口开始画地图，而不是从文件夹开始。",
+                "contracts-first": "第一轮就定好共用接口，再让大家在上面开工。",
+                "fewer-asks": "把要问用户的问题合并成一次提出。",
+                "budget-check": "每一轮都核对花费，快超支时先精简计划。",
+                "parallel": "互不依赖的成员同时开工。"
+            }
         },
         "busyShort": "作战中",
         "unit": {
@@ -8101,12 +8313,18 @@
             "ignore": "不管"
         },
         "pause": "全队暂停",
+        "pauseTip": "各自做完手上这一步，然后等待。",
+        "stop": "全队停止",
+        "stopTip": "立刻结束所有人手上的工作，点「继续」之前谁都不会再动。",
         "resume": "继续",
         "ask": {
             "title": "请示",
             "raise": "追加预算",
             "end": "到此为止",
-            "onceMore": "再来一次"
+            "onceMore": "再来一次",
+            "own": "用你自己的话回答…",
+            "other": "其他…",
+            "close": "已在对话里回答过"
         },
         "feed": {
             "more": "更早的 {{n}} 条",
@@ -8123,6 +8341,7 @@
             "reinforce": "增援 {{name}}",
             "withdraw": "已撤下",
             "paused": "全队已暂停",
+            "stopped": "全队已停止",
             "resumed": "全队继续推进",
             "failed": "结算：{{of}} 项目标里 {{n}} 项失败",
             "debrief": "结算"
@@ -8161,6 +8380,7 @@
             "open": "打开战场",
             "round": "回合 {{n}}/{{of}}",
             "asks": "{{n}} 请示",
+            "member": "{{name}} 请示",
             "commander": "指挥官"
         },
         "dock": {
@@ -8179,6 +8399,13 @@
             "race": "同题并做，择优留下",
             "cover": "每一步都有人把关"
         }
+    },
+    "serverProblem": {
+        "staleTitle": "更新没有完成",
+        "stale": "后台程序还是 {{version}}。请退出 Alma，下载最新版覆盖安装。",
+        "missingTitle": "Alma 的后台程序不见了",
+        "missing": "可能被杀毒软件删掉了。请退出 Alma，下载最新版覆盖安装。",
+        "download": "去下载"
     },
     "bots": {
         "responding": "{{name}} 正在回复…",
@@ -8199,6 +8426,7 @@
             "botsWithNew": "机器人（{{count}} 个新提案）",
             "rooms": "房间",
             "newRoom": "新建房间",
+            "resetOrder": "恢复默认顺序",
             "newRoomWith": "和 @{{slug}} 新建房间",
             "viewBubbles": "私聊改用气泡视图",
             "viewChat": "私聊改用普通聊天视图"
@@ -8207,6 +8435,9 @@
             "roleLead": "主导",
             "roleReviewer": "审核",
             "addMember": "+ 成员",
+            "modelOwn": "{{model}} · 该机器人自己的模型",
+            "modelRoom": "{{model}} · 房间的模型",
+            "modelDefault": "{{model}} · 默认模型",
             "done": "完成",
             "resume": "继续",
             "pause": "暂停",

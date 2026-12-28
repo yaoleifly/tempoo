@@ -142,3 +142,26 @@ func TestAwaitLiveRowAndBubbleSwitch(t *testing.T) {
 		t.Fatal("AwaitLiveRow did not wake for bubble 2")
 	}
 }
+
+// StreamingTurn: only while a turn here streams the thread's reply and will
+// still save it.
+func TestStreamingTurn(t *testing.T) {
+	live := &turn{p: &nodebridge.TurnPrepareResponse{ThreadID: "th"}, storageID: "m1"}
+	r := &Runner{turns: map[string]*turn{"a": {p: &nodebridge.TurnPrepareResponse{ThreadID: "new"}}, "b": live}}
+	if !r.StreamingTurn("th") {
+		t.Fatal("a streaming turn")
+	}
+	if r.StreamingTurn("new") || r.StreamingTurn("none") || r.StreamingTurn("") || (*Runner)(nil).StreamingTurn("th") {
+		t.Fatal("no reply to save there")
+	}
+	for name, set := range map[string]func(*turn, bool){
+		"aborted":  func(t *turn, on bool) { t.aborted = on },
+		"stopping": func(t *turn, on bool) { t.stopClaimed = on },
+		"ended":    func(t *turn, on bool) { t.streamDone = on },
+	} {
+		if set(live, true); r.StreamingTurn("th") {
+			t.Errorf("%s: still taken for streaming", name)
+		}
+		set(live, false)
+	}
+}

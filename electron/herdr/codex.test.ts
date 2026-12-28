@@ -28,6 +28,23 @@ function rollout(...payloads: [string, Record<string, unknown>][]): HerdrTranscr
 const item = (p: Record<string, unknown>): [string, Record<string, unknown>] => ['response_item', p];
 
 describe('Codex rollouts', () => {
+    it('reads on when a page would start between a compaction and its summary', () => {
+        const said = (role: string, text: string) => item({ type: 'message', role, content: [{ type: 'output_text', text }] });
+        const summary = '## Handoff summary\n\nRenamed.';
+        const t = rollout(
+            said('user', 'rename the helper'),
+            said('assistant', summary),
+            ['event_msg', { type: 'token_count', pad: 'x'.repeat(100 << 10) }],
+            ['compacted', { message: `Another language model started to solve this problem:\n${summary}` }],
+            said('assistant', 'All done.')
+        );
+        expect(t.readBefore(-1, 1).items.map(i => [i.kind, i.text, i.summary])).toEqual([
+            ['user', 'rename the helper', undefined],
+            ['notice', 'Context compacted', summary],
+            ['assistant', 'All done.', undefined],
+        ]);
+    });
+
     it('reads messages, reasoning and tool calls with their outputs', () => {
         const t = rollout(
             ['session_meta', { id: 'abc' }],

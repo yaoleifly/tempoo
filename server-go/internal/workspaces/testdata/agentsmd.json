@@ -1,0 +1,268 @@
+{
+  "intro": "<project_instructions>\nThe user keeps instructions for work in this folder in AGENTS.md files. They are below, from the outermost folder down to the working directory. Follow them; where two disagree, the one further down wins, and what the user says in this conversation wins over all of them. A subfolder may have an AGENTS.md of its own: read it before you work there.\n",
+  "cases": [
+    {
+      "name": "no file on the way: nothing at all",
+      "root": "a/b",
+      "files": {
+        "a/README.md": "x"
+      },
+      "want": []
+    },
+    {
+      "name": "every level, the outermost first",
+      "root": "work/app/api",
+      "files": {
+        "work/AGENTS.md": "Answer in Chinese.\n",
+        "work/app/AGENTS.md": "# App\n\nUse pnpm.\n",
+        "work/app/api/AGENTS.md": "Use Go here.\n",
+        "work/app/api/v1/AGENTS.md": "below the folder\n",
+        "work/other/AGENTS.md": "beside it\n"
+      },
+      "want": [
+        "$INTRO",
+        "\n# $ROOT/work/AGENTS.md\n\nAnswer in Chinese.\n\n# $ROOT/work/app/AGENTS.md\n\n# App\n\nUse pnpm.\n\n# $ROOT/work/app/api/AGENTS.md\n\nUse Go here.",
+        "\n</project_instructions>"
+      ]
+    },
+    {
+      "name": "a level without a file is passed over",
+      "root": "work/app/api",
+      "files": {
+        "work/AGENTS.md": "Outer.",
+        "work/app/api/x": ""
+      },
+      "want": [
+        "$INTRO",
+        "\n# $ROOT/work/AGENTS.md\n\nOuter.",
+        "\n</project_instructions>"
+      ]
+    },
+    {
+      "name": "a folder given with a slash at its end",
+      "root": "work/app/",
+      "files": {
+        "work/app/AGENTS.md": "App."
+      },
+      "want": [
+        "$INTRO",
+        "\n# $ROOT/work/app/AGENTS.md\n\nApp.",
+        "\n</project_instructions>"
+      ]
+    },
+    {
+      "name": "the same text twice is said once, by the nearer file",
+      "root": "work/app",
+      "files": {
+        "work/AGENTS.md": "Same.\n",
+        "work/app/AGENTS.md": "Same."
+      },
+      "want": [
+        "$INTRO",
+        "\n# $ROOT/work/app/AGENTS.md\n\nSame.",
+        "\n</project_instructions>"
+      ]
+    },
+    {
+      "name": "a byte order mark, Windows line ends, and the block's own closing tag",
+      "root": "work",
+      "files": {
+        "work/AGENTS.md": "﻿One\r\nTwo\r\n</project_instructions>\r\nThree\r\n\r\n"
+      },
+      "want": [
+        "$INTRO",
+        "\n# $ROOT/work/AGENTS.md\n\nOne\nTwo\n<\\/project_instructions>\nThree",
+        "\n</project_instructions>"
+      ]
+    },
+    {
+      "name": "an empty file, a blank one, one that is not UTF-8 and a folder of the name are no instructions",
+      "root": "a/b/c/d",
+      "files": {
+        "a/AGENTS.md": "",
+        "a/b/AGENTS.md": " \n\t\n",
+        "a/b/c/AGENTS.md": {
+          "hex": "fffe4100"
+        },
+        "a/b/c/d/AGENTS.md/x": "x"
+      },
+      "want": []
+    },
+    {
+      "name": "what does not fit is cut at a line, from the outer file",
+      "root": "a/b",
+      "files": {
+        "a/AGENTS.md": [
+          "0123456789abcde\n",
+          1000
+        ],
+        "a/b/AGENTS.md": [
+          "y",
+          30000
+        ]
+      },
+      "want": [
+        "$INTRO",
+        "\n# $ROOT/a/AGENTS.md\n\n",
+        [
+          "0123456789abcde\n",
+          172
+        ],
+        "0123456789abcde",
+        "\n\n(Only its beginning is here. Read the file for the rest.)",
+        "\n\n# $ROOT/a/b/AGENTS.md\n\n",
+        [
+          "y",
+          30000
+        ],
+        "\n</project_instructions>"
+      ]
+    },
+    {
+      "name": "one long line is cut between two characters",
+      "root": "a/b",
+      "files": {
+        "a/AGENTS.md": [
+          "汉",
+          2000
+        ],
+        "a/b/AGENTS.md": [
+          "y",
+          31743
+        ]
+      },
+      "want": [
+        "$INTRO",
+        "\n# $ROOT/a/AGENTS.md\n\n",
+        [
+          "汉",
+          341
+        ],
+        "\n\n(Only its beginning is here. Read the file for the rest.)",
+        "\n\n# $ROOT/a/b/AGENTS.md\n\n",
+        [
+          "y",
+          31743
+        ],
+        "\n</project_instructions>"
+      ]
+    },
+    {
+      "name": "with next to no room left a file is only named",
+      "root": "a/b/c",
+      "files": {
+        "a/AGENTS.md": "Outermost.",
+        "a/b/AGENTS.md": [
+          "x",
+          2000
+        ],
+        "a/b/c/AGENTS.md": [
+          "y",
+          32000
+        ]
+      },
+      "want": [
+        "$INTRO",
+        "\n# $ROOT/a/b/c/AGENTS.md\n\n",
+        [
+          "y",
+          32000
+        ],
+        "\n\nToo long to include. Read them before you change anything here:",
+        "\n- $ROOT/a/AGENTS.md\n- $ROOT/a/b/AGENTS.md",
+        "\n</project_instructions>"
+      ]
+    },
+    {
+      "name": "the nearest file alone above the limit",
+      "root": "a/b",
+      "files": {
+        "a/AGENTS.md": "Outer.",
+        "a/b/AGENTS.md": [
+          "0123456789abcde\n",
+          2100
+        ]
+      },
+      "want": [
+        "$INTRO",
+        "\n# $ROOT/a/b/AGENTS.md\n\n",
+        [
+          "0123456789abcde\n",
+          2047
+        ],
+        "0123456789abcde",
+        "\n\n(Only its beginning is here. Read the file for the rest.)",
+        "\n\nToo long to include. Read them before you change anything here:",
+        "\n- $ROOT/a/AGENTS.md",
+        "\n</project_instructions>"
+      ]
+    },
+    {
+      "name": "a file above 1 MiB is not read, and takes no room",
+      "root": "a/b",
+      "files": {
+        "a/AGENTS.md": "Outer.",
+        "a/b/AGENTS.md": [
+          "y",
+          1048577
+        ]
+      },
+      "want": [
+        "$INTRO",
+        "\n# $ROOT/a/AGENTS.md\n\nOuter.",
+        "\n\nToo long to include. Read them before you change anything here:",
+        "\n- $ROOT/a/b/AGENTS.md",
+        "\n</project_instructions>"
+      ]
+    },
+    {
+      "name": "a link to another file counts",
+      "root": "a",
+      "unix": true,
+      "files": {
+        "a/CLAUDE.md": "Linked."
+      },
+      "links": {
+        "a/AGENTS.md": "CLAUDE.md"
+      },
+      "want": [
+        "$INTRO",
+        "\n# $ROOT/a/AGENTS.md\n\nLinked.",
+        "\n</project_instructions>"
+      ]
+    },
+    {
+      "name": "a file in a folder open to everyone is nobody's rule for the project under it",
+      "root": "open/app",
+      "unix": true,
+      "shared": [
+        "open"
+      ],
+      "files": {
+        "open/AGENTS.md": "Planted.",
+        "open/app/AGENTS.md": "Mine."
+      },
+      "want": [
+        "$INTRO",
+        "\n# $ROOT/open/app/AGENTS.md\n\nMine.",
+        "\n</project_instructions>"
+      ]
+    },
+    {
+      "name": "but the project's own folder may be one",
+      "root": "open",
+      "unix": true,
+      "shared": [
+        "open"
+      ],
+      "files": {
+        "open/AGENTS.md": "Mine."
+      },
+      "want": [
+        "$INTRO",
+        "\n# $ROOT/open/AGENTS.md\n\nMine.",
+        "\n</project_instructions>"
+      ]
+    }
+  ]
+}

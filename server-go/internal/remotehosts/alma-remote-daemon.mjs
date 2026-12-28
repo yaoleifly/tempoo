@@ -12,6 +12,7 @@ import fssync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
+import { gzipSync } from 'node:zlib';
 
 const PROTOCOL_VERSION = 1;
 const MAX_READ_BYTES = 48 * 1024 * 1024;
@@ -81,7 +82,12 @@ function globToRegExp(pattern) {
                 const alts = pat
                     .slice(i + 1, end)
                     .split(',')
-                    .map(a => a.replace(/[.+^$()|\\]/g, '\\$&').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]'));
+                    .map(a =>
+                        a
+                            .replace(/[.+^$()|\\]/g, '\\$&')
+                            .replace(/\*/g, '[^/]*')
+                            .replace(/\?/g, '[^/]')
+                    );
                 re += `(?:${alts.join('|')})`;
                 i = end + 1;
             }
@@ -139,40 +145,100 @@ async function walkGlob(cwd, pattern, { limit = 200, dot = true } = {}) {
 }
 
 // Mirrors electron/fileWatcher.ts ignore rules for the artifact sidebar tree.
-const TREE_IGNORED = new Set(['.git', 'node_modules', '.DS_Store', '__pycache__', '.venv', 'venv', '.cache', 'dist', 'build', '.next', '.turbo']);
+const TREE_IGNORED = new Set([
+    '.git',
+    '.alma-snapshots',
+    'node_modules',
+    '.DS_Store',
+    '__pycache__',
+    '.venv',
+    'venv',
+    '.cache',
+    'dist',
+    'build',
+    '.next',
+    '.turbo',
+]);
 
-async function buildTree(root, rel, { showHidden = false, depth = 0 } = {}) {
-    if (depth > 12) return [];
-    const abs = rel ? path.join(root, rel) : root;
-    let entries;
-    try {
-        entries = await fs.readdir(abs, { withFileTypes: true });
-    } catch {
-        return [];
-    }
-    const nodes = [];
-    for (const entry of entries) {
-        if (TREE_IGNORED.has(entry.name)) continue;
-        if (!showHidden && entry.name.startsWith('.')) continue;
-        const childRel = rel ? `${rel}/${entry.name}` : entry.name;
-        if (entry.isDirectory()) {
-            nodes.push({
-                name: entry.name,
-                path: childRel,
-                type: 'directory',
-                children: await buildTree(root, childRel, { showHidden, depth: depth + 1 }),
-            });
-        } else if (entry.isFile()) {
-            let size;
-            try {
-                size = (await fs.stat(path.join(root, childRel))).size;
-            } catch {
-                /* ignore */
-            }
-            nodes.push({ name: entry.name, path: childRel, type: 'file', size });
+async function buildTree(root, { showHidden = false, maxEntries = 20_000, maxDepth = 13, timeBudgetMs = 15_000, skipFileStat = true } = {}) {
+    // Match the local sidebar's bounded breadth-first walk: a large early
+    // folder must not hide its later top-level siblings. File sizes are optional
+    // in the tree contract; opening a file fetches its current metadata.
+    const cap = Number.isFinite(maxEntries) ? Math.max(0, Math.min(maxEntries, 20_000)) : 20_000;
+    const levels = Number.isFinite(maxDepth) ? Math.max(0, Math.min(maxDepth, 13)) : 13;
+    const budget = Number.isFinite(timeBudgetMs) && timeBudgetMs > 0 ? Math.min(timeBudgetMs, 15_000) : 15_000;
+    const deadline = Date.now() + budget;
+    const expired = Symbol('tree deadline');
+    const withinBudget = async operation => {
+        const left = deadline - Date.now();
+        if (left <= 0) throw expired;
+        let timer;
+        try {
+            return await Promise.race([
+                operation(),
+                new Promise((_, reject) => {
+                    timer = setTimeout(() => reject(expired), left);
+                }),
+            ]);
+        } finally {
+            clearTimeout(timer);
         }
+    };
+    const nodes = [];
+    const queue = [{ rel: '', nodes, depth: 0 }];
+    let left = cap;
+    let timedOut = false;
+    for (let i = 0; i < queue.length && left > 0; i++) {
+        const dir = queue[i];
+        if (dir.depth >= levels) continue;
+        if (Date.now() >= deadline) {
+            timedOut = true;
+            break;
+        }
+        let entries;
+        try {
+            entries = await withinBudget(() => fs.readdir(path.join(root, dir.rel), { withFileTypes: true }));
+        } catch (error) {
+            if (error === expired) {
+                timedOut = true;
+                break;
+            }
+            if (i === 0) throw error;
+            continue;
+        }
+        for (const entry of entries) {
+            if (left <= 0) break;
+            if (Date.now() >= deadline) {
+                timedOut = true;
+                break;
+            }
+            if (TREE_IGNORED.has(entry.name) || (!showHidden && entry.name.startsWith('.'))) continue;
+            const childRel = dir.rel ? `${dir.rel}/${entry.name}` : entry.name;
+            if (entry.isDirectory()) {
+                const children = [];
+                dir.nodes.push({ name: entry.name, path: childRel, type: 'directory', children });
+                queue.push({ rel: childRel, nodes: children, depth: dir.depth + 1 });
+                left--;
+            } else if (entry.isFile()) {
+                const node = { name: entry.name, path: childRel, type: 'file' };
+                dir.nodes.push(node);
+                left--;
+                if (!skipFileStat) {
+                    try {
+                        node.size = (await withinBudget(() => fs.stat(path.join(root, childRel)))).size;
+                    } catch (error) {
+                        if (error === expired) {
+                            timedOut = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        dir.nodes.sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'directory' ? -1 : 1));
+        if (timedOut) break;
     }
-    nodes.sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'directory' ? -1 : 1));
+    if (timedOut || left <= 0) console.error(`[Remote FileTree] ${root}: ${timedOut ? 'time budget reached' : 'entry limit reached'}, returning partial tree`);
     return nodes;
 }
 
@@ -244,8 +310,12 @@ const methods = {
     async glob({ cwd, pattern, limit, dot }) {
         return walkGlob(expandHome(cwd), pattern, { limit, dot });
     },
-    async tree({ path: p, showHidden }) {
-        return buildTree(expandHome(p), '', { showHidden });
+    async tree({ path: p, compression, ...options }) {
+        const nodes = await buildTree(expandHome(p), options);
+        // Opt-in keeps old clients compatible. A capped 20k-node tree can
+        // still be several MB; compress before the SSH stdio hop, without
+        // relying on the host's sshd allowing transport compression.
+        return compression === 'gzip' ? { encoding: 'gzip', b64: gzipSync(JSON.stringify(nodes)).toString('base64') } : nodes;
     },
     async exists({ path: p }) {
         return { exists: fssync.existsSync(expandHome(p)) };

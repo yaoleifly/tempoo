@@ -37,26 +37,12 @@ func rawCustomModel(db *sql.DB, providerID, modelID, name, apiKey, base, provide
 		return nil, err
 	}
 	headers := withMonkDefaultHeaders(withSessionHeaders(modelHeaders(entry, parseCustomHeaders(providerHeaders)), base, ""), base)
-	ua := ""
-	for _, e := range headers {
-		if s, ok := e.value.(string); ok && asciiLower(e.name) == "user-agent" && jsonx.TrimJS(s) != "" {
-			ua = s
-			break
-		}
-	}
 	sdkH, hErr := sdkHeaders(headers)
 	f := fetch
 	if hErr != nil {
 		f = func(*http.Request) (*http.Response, error) { return nil, hErr }
 	}
-	if ua != "" {
-		next := f
-		f = func(req *http.Request) (*http.Response, error) {
-			req.Header.Set("User-Agent", ua)
-			return next(req)
-		}
-	}
-	f = withModelExtraBody(entry, f)
+	f = withModelExtraBody(entry, withCustomUserAgent(headers, f))
 	if useMaxCompletion {
 		f = rawBodyRewrite(f, func(o *jsonx.Object) *jsonx.Object {
 			if !o.Has("max_tokens") {
@@ -70,8 +56,25 @@ func rawCustomModel(db *sql.DB, providerID, modelID, name, apiKey, base, provide
 	if base == "" {
 		f = func(*http.Request) (*http.Response, error) { return nil, providers.ErrInvalidURL }
 	}
-	f = rawStreamUsageFallback(CacheControlFallback(f))
+	f = rawStreamUsageFallback(CacheControlFallback(RefusedParams(modelID, f)))
 	return openaicompat.New(openaicompat.Settings{Name: name, BaseURL: base, APIKey: apiKey, Fetch: f, Headers: sdkH, IncludeUsage: true}).ChatModel(modelID), nil
+}
+
+// withCustomUserAgent is fetch with the User-Agent the user set in headers on
+// every request, as they wrote it: the SDK appends its own "ai-sdk/…" to it,
+// and some gateways refuse that (Discord: weeme). Without one, it is fetch.
+func withCustomUserAgent(headers []headerEntry, fetch providerutils.FetchFunc) providerutils.FetchFunc {
+	for _, e := range headers {
+		ua, ok := e.value.(string)
+		if !ok || asciiLower(e.name) != "user-agent" || jsonx.TrimJS(ua) == "" {
+			continue
+		}
+		return func(req *http.Request) (*http.Response, error) {
+			req.Header.Set("User-Agent", ua)
+			return fetch(req)
+		}
+	}
+	return fetch
 }
 
 // modelHeaders is a model's own customHeaders spread over its provider's.

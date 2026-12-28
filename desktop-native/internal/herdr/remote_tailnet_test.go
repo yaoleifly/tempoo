@@ -197,3 +197,46 @@ func TestRemoteTailnetOnlyDialsDirect(t *testing.T) {
 		t.Fatalf("logs: %s", joined)
 	}
 }
+
+// The candidates' tailnet list holds other virtual networks' addresses too;
+// only Tailscale's are called Tailscale.
+func TestRemoteIsTailscale(t *testing.T) {
+	for host, want := range map[string]bool{
+		"100.101.7.3":          true,
+		"100.64.0.1":           true,
+		"mac.tail12ab.ts.net":  true,
+		"Mac.Tail12ab.TS.net.": true,
+		"10.126.126.3":         false, // EasyTier
+		"100.128.0.1":          false,
+		"desk.lan":             false,
+		"":                     false,
+		"ts.net.example.com":   false,
+		"192.168.1.9":          false,
+		"fd7a:115c:a1e0::1":    false,
+	} {
+		if got := rmtIsTailscale(host); got != want {
+			t.Errorf("%q: %v", host, got)
+		}
+	}
+}
+
+func TestRemoteStatusOnVPN(t *testing.T) {
+	tun := NewRemoteTunnel(RemoteTunnelDeps{Network: func() RemoteNetwork { return RemoteNetwork{} }, Log: func(string) {}})
+	defer tun.Close()
+	at := func(tailnet, vpn bool) TunnelStatus {
+		tun.mu.Lock()
+		tun.onTailnet, tun.onVPN = tailnet, vpn
+		tun.mu.Unlock()
+		tun.setStatus(TunnelReady, "direct", "", false)
+		return tun.Status()
+	}
+	if s := at(true, true); !s.Tailnet || !s.VPN {
+		t.Fatalf("vpn: %+v", s)
+	}
+	if s := at(true, false); !s.Tailnet || s.VPN {
+		t.Fatalf("tailnet: %+v", s)
+	}
+	if s := at(false, false); s.Tailnet || s.VPN {
+		t.Fatalf("lan: %+v", s)
+	}
+}

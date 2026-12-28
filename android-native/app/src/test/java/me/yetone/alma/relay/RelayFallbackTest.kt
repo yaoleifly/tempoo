@@ -26,7 +26,17 @@ class RelayFallbackTest {
         assertEquals("Settings: skip Tailscale", RelayFallback.Plan(c.withoutTailnet(), lanOnly = false), RelayFallback.plan(wifi, c, allowsDirect = true, allowsTailnet = false))
     }
 
-    @Test fun thePublicRoadIsTriedFromBareCellular() {
+    @Test fun cellularWithoutAVpnTriesTheTailnetButNeverTheLan() {
+        // A transparent proxy can route the saved tailnet address on cellular.
+        val only = LanCandidates(c.port, emptyList(), c.tailnet)
+        assertEquals(only, cellular.probeCandidates(c, remoteAvailable = true))
+        assertEquals(only, cellular.probeCandidates(only, remoteAvailable = true))
+        assertNull(cellular.probeCandidates(c.withoutTailnet(), remoteAvailable = true))
+        assertNull(cellular.probeCandidates(c, remoteAvailable = false))
+        assertNull(RelayFallback.plan(NetworkSnapshot.offline, c, allowsDirect = true, allowsTailnet = true))
+    }
+
+    @Test fun cellularKeepsPublicAddressesWhenSkippingTailscale() {
         val pub = LanCandidates(23019, listOf("mac.local"), listOf("100.101.1.2"), listOf("2408:8207::5"))
         // No network object to probe on (a test snapshot): nothing.
         assertNull(RelayFallback.plan(cellular, pub, allowsDirect = true, allowsTailnet = true))
@@ -35,16 +45,17 @@ class RelayFallbackTest {
         // "Skip Tailscale" keeps the public address.
         val skipped = RelayFallback.plan(wifi, LanCandidates(23019, emptyList(), listOf("100.101.1.2"), listOf("203.0.113.9")), allowsDirect = true, allowsTailnet = false)
         assertEquals(listOf("203.0.113.9"), skipped?.candidates?.remote)
-        assertEquals(LanCandidates(23019, emptyList(), emptyList(), listOf("2408:8207::5")), pub.publicOnly())
+        assertEquals(pub.copy(hosts = emptyList()), cellular.probeCandidates(pub, remoteAvailable = true))
+        assertEquals(LanCandidates(23019, emptyList(), emptyList(), pub.publicHosts), cellular.probeCandidates(pub.withoutTailnet(), remoteAvailable = true))
     }
 
-    @Test fun aPublicLinkOnCellularOutlivesALinkFlap() {
+    @Test fun aRemoteLinkOnCellularOutlivesALinkFlap() {
         val cell = Any(); val wifiNet = Any()
-        assertTrue(RelayTunnel.directSurvives(cell, cell, null, local = false, publicRoad = true))
+        assertTrue(RelayTunnel.directSurvives(cell, cell, null, local = false, remoteRoad = true))
         // Onto Wi-Fi: the cellular-bound socket is left for a direct check on the new road.
-        assertFalse(RelayTunnel.directSurvives(cell, wifiNet, null, local = true, publicRoad = true))
+        assertFalse(RelayTunnel.directSurvives(cell, wifiNet, null, local = true, remoteRoad = true))
         assertFalse(RelayTunnel.directSurvives(cell, cell, null, local = false))
-        assertFalse(RelayTunnel.directSurvives(cell, Any(), null, local = false, publicRoad = true))
+        assertFalse(RelayTunnel.directSurvives(cell, Any(), null, local = false, remoteRoad = true))
     }
 
     @Test fun theInternetRoadAnswersFirstOfItsProbes() = runBlocking {
@@ -111,5 +122,6 @@ class RelayFallbackTest {
         )
         // Mac is NOT on the phone's hotspot subnet: do not leak stale private IPs onto cellular.
         assertNull(RelayFallback.plan(hs, c, allowsDirect = true, allowsTailnet = true))
+        assertEquals(c.tailnetAlone(), hs.probeCandidates(c, remoteAvailable = true))
     }
 }

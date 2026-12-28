@@ -84,6 +84,11 @@ type Service struct {
 	mcpWait time.Duration
 	// fill is fillVectors' state.
 	fill vectorFill
+
+	// Failing tells the clients once that extraction's model fails, and with
+	// nil that it works again (extracthealth.go).
+	Failing func(failure *jsonx.Object)
+	health  extractHealth
 }
 
 // memories table (database-schema.ts), Drizzle column order.
@@ -328,6 +333,9 @@ func (s *Service) stats(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 	out, err := Stats(db)
 	if err != nil {
 		return httpx.ErrDefer
+	}
+	if f := s.extractFailure(db); f != nil {
+		out.Set("extraction", f)
 	}
 	httpx.JSON(w, r, 200, out)
 	return nil

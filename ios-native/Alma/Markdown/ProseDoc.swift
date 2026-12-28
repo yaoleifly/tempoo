@@ -399,7 +399,7 @@ enum ProseLook {
         return a
     }
 
-    private static func font(size: CGFloat, bold: Bool, italic: Bool, code: Bool) -> UIFont {
+    nonisolated static func font(size: CGFloat, bold: Bool, italic: Bool, code: Bool) -> UIFont {
         let weight: UIFont.Weight = bold ? .semibold : .regular
         let base = code ? UIFont.monospacedSystemFont(ofSize: size, weight: weight) : UIFont.systemFont(ofSize: size, weight: weight)
         guard italic, let d = base.fontDescriptor.withSymbolicTraits(base.fontDescriptor.symbolicTraits.union(.traitItalic)) else { return base }

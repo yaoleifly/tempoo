@@ -223,3 +223,35 @@ export function capturePace(power: PowerState, deepIdle: boolean): CapturePace {
     if (power.onBattery) return { timed: true, visualStride: 3, ocrStride: 2 };
     return { timed: true, visualStride: 1, ocrStride: 1 };
 }
+
+/** How long an answer of "iPhone Mirroring isn't open" stands. */
+const MIRRORING_RECHECK_MS = 60_000;
+
+/**
+ * Whether iPhone Mirroring is open. A picture of the Mac's screen then counts
+ * as a screenshot on the iPhone too: with the recorder on, WeChat there
+ * offered to forward one every few seconds (X: @TTTTTTTcp). It does so with
+ * the window behind others as well, so it isn't only an app not to capture in
+ * front. `running` is asked once a minute, and at every capture from when the
+ * app was seen in front until it quits.
+ */
+export class IPhoneMirroringWatch {
+    private open = false;
+    private askedAt = -Infinity;
+
+    constructor(
+        private readonly running: () => Promise<boolean>,
+        private readonly now: () => number = Date.now
+    ) {}
+
+    front(bundleId: string | null | undefined): void {
+        if (bundleId === 'com.apple.ScreenContinuity') this.open = true;
+    }
+
+    async isOpen(): Promise<boolean> {
+        if (!this.open && this.now() - this.askedAt < MIRRORING_RECHECK_MS) return false;
+        this.askedAt = this.now();
+        this.open = await this.running();
+        return this.open;
+    }
+}

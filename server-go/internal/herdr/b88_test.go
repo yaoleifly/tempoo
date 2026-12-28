@@ -683,3 +683,27 @@ func TestTaskWslCodexNoDaemonAndCoreStartError(t *testing.T) {
 		t.Fatalf("workspace.create label = %q, want my-proj", createdLabel)
 	}
 }
+
+// TestCodexOpensItsSessionOnce: `codex --no-daemon resume <id>` woke as
+// `codex --no-daemon resume resume <id>`, which finds no session and leaves
+// a bare shell (X: @Xiao_mig). Flags an earlier Alma saved that way open
+// the session too.
+func TestCodexOpensItsSessionOnce(t *testing.T) {
+	argv := []string{"codex", "--no-daemon"}
+	for round := range 3 {
+		argv = append([]string{"codex"}, resumeArgs("codex", keptFlags("codex", argv), "s1")...)
+		if got := strings.Join(argv, " "); got != "codex --no-daemon resume s1" {
+			t.Fatalf("start %d: %s", round+2, got)
+		}
+	}
+	for _, c := range []struct{ saved, want string }{
+		{"--no-daemon resume", "--no-daemon resume s1"},
+		{"--approve-for-me --add-dir /a resume", "--approve-for-me resume s1"},
+		{"--brand-new fork", "--brand-new resume s1"},
+		{"", "resume s1"},
+	} {
+		if got := strings.Join(resumeArgs("codex", strings.Fields(c.saved), "s1"), " "); got != c.want {
+			t.Errorf("saved %q: %s, want %s", c.saved, got, c.want)
+		}
+	}
+}

@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as http from 'http';
+import { isDeepStrictEqual } from 'util';
 import { app, BrowserWindow, ipcMain, keychainSafeStorage, safeStorage as shimSafeStorage, shell } from '../headless/electron-shim';
 import type { SafeStorageLike } from '../headless/safe-storage';
 import { z } from 'zod';
@@ -10,6 +11,7 @@ import { pluginHooks, type HookName, type HookHandler } from './hooks';
 import { themeManager, type PluginTheme, type PluginThemeColors, type PluginThemeInfo } from './themeManager';
 import { type PluginPanel, type PluginPanelOptions, pluginPanelManager } from './panelManager';
 import { statusBarManager, type ToolbarButton, type ToolbarButtonOptions } from './statusBarManager';
+import { registerPluginChannel, type ChannelDefinition, type PluginChannel } from './channels';
 import { createFileStorage } from './fileStorage';
 import { providerRegistry } from './providerRegistry';
 import { isRemoteSignInHost, offerCallback, offerLink } from './remoteSignIn';
@@ -189,6 +191,7 @@ function instrumentLiveness(context: PluginContext, pluginId: string): void {
         };
     };
     wrap(context.tools, 'register', 'tools.register', true);
+    wrap(context.channels, 'register', 'channels.register', true);
     wrap(context.events, 'on', 'events.on', true);
     wrap(context.events, 'once', 'events.once', true);
     const alwaysLiveUI = ['createStatusBarItem', 'createToolbarButton', 'createPanel'];
@@ -1058,6 +1061,11 @@ export interface PluginContext {
         unregister(id: string): void;
     };
 
+    // Chats the plugin carries in from another network
+    readonly channels: {
+        register(definition: ChannelDefinition): PluginChannel;
+    };
+
     // Command registration
     readonly commands: {
         register(
@@ -1282,6 +1290,22 @@ export function createPluginSecretStorage(basePath: string, pluginId: string, sa
     };
 }
 
+const settingsListeners = new WeakMap<PluginContext, EventCallback<SettingsChangeEvent>[]>();
+
+/** Tells the plugin which of its settings the user changed (settings.onDidChange). */
+export function notifyPluginSettings(context: PluginContext, before: Record<string, unknown>, after: Record<string, unknown>): void {
+    for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+        if (isDeepStrictEqual(before[key], after[key])) continue;
+        for (const listener of [...(settingsListeners.get(context) ?? [])]) {
+            try {
+                listener({ key, oldValue: before[key], newValue: after[key] });
+            } catch (error) {
+                console.error('[Plugins] settings.onDidChange:', error);
+            }
+        }
+    }
+}
+
 export function createPluginContext(options: PluginContextOptions): PluginContext {
     const { plugin, checkPermission, getSettings, saveSettings } = options;
 
@@ -1370,6 +1394,15 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                 const fullId = `${plugin.id}.${id}`;
                 registeredTools.delete(fullId);
                 globalPluginToolRegistry.delete(fullId);
+            },
+        },
+
+        channels: {
+            register(definition: ChannelDefinition): PluginChannel {
+                if (!checkPermission('channels:register')) {
+                    throw new Error(`Plugin ${plugin.id} does not have permission to register channels`);
+                }
+                return registerPluginChannel(plugin.id, definition);
             },
         },
 
@@ -2119,6 +2152,7 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
         },
     };
 
+    settingsListeners.set(context, settingsChangeListeners);
     instrumentLiveness(context, plugin.id);
     return context;
 }

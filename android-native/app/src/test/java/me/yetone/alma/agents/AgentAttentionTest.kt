@@ -40,6 +40,19 @@ class AgentAttentionTest {
         assertEquals(listOf("t3", "t4"), settled.map { it.id })
     }
 
+    /** The one pass split makes says the same of every tab as asking for each. */
+    @Test fun splitAgreesWithIsWorking() {
+        val statuses = listOf("working", "blocked", "idle", "done")
+        val snap = snapshot((0 until 60).map { S("t$it", if (it % 2 == 0) "w1" else "w2", if (it % 5 == 0) null else "claude", statuses[it % 4]) })
+        val under = mapOf("t4" to "t2", "t8" to "t3", "t9" to "t3")
+        val leads = setOf("pt1", "pt6", "pt7") // one of them blocked
+        val (working, settled) = AgentAttention.split(snap, snap.workspaces, AgentSort.Herdr, emptyList(), null, emptySet(), under, leads)
+        assertEquals(snap.tabs.map { it.id }.toSet() - under.keys, (working + settled).map { it.id }.toSet())
+        for (t in working) assertEquals(t.id, true, AgentAttention.isWorking(t, snap, under, leads))
+        for (t in settled) assertEquals(t.id, false, AgentAttention.isWorking(t, snap, under, leads))
+        assertEquals(listOf("t2", "t3", "t6", "t7"), working.map { it.id }.filter { it in setOf("t2", "t3", "t6", "t7", "t1") }.sorted())
+    }
+
     @Test fun theOpenTabStaysWhereItWasOpened() {
         val snap = snapshot(listOf(S("t2", "w1", "codex", "done"), S("t3", "w1", "claude", "working")))
         val a = AgentAttention.split(snap, snap.workspaces, AgentSort.Herdr, emptyList(), "t2" to true)
@@ -138,6 +151,85 @@ class AgentAttentionTest {
         )
         assertEquals(listOf(AgentSwarmTeam("pc", listOf("p1", "p2"))), AgentSwarmTeam.leadTeams(leads))
         assertEquals(emptyList<AgentSwarmTeam>(), AgentSwarmTeam.leadTeams(null))
+    }
+
+    /** An Alma chat's soldiers go under a row that names it; it has none of
+     *  its own in the agents list (Discord: jym). */
+    @Test
+    fun anAlmaChatsAgentsStandTogether() {
+        fun lead(ref: String, title: String, vararg v: String) = JsonValue.of("ref" to ref, "title" to title, "children" to JsonValue.Arr(v.map { JsonValue.Str(it) }))
+        val leads = AgentAlmaLead.all(
+            JsonValue.Arr(
+                listOf(
+                    lead("alma:T2", "Second", "herdr:p3", "herdr:p4"),
+                    lead("alma:T1", " First ", "herdr:p1", "alma:T9", "herdr:m2/p3", "herdr:p3"),
+                    lead("alma:T3", "", "herdr:p5", "herdr:p6"),
+                    lead("alma:T4", "Only chats", "alma:T5"),
+                    lead("herdr:pc", "A herdr chat", "herdr:p1"),
+                ),
+            ),
+        )
+        assertEquals(listOf(AgentAlmaLead("T1", "First", listOf("p1", "p3")), AgentAlmaLead("T2", "Second", listOf("p3", "p4"))), leads)
+        assertEquals(emptyList<AgentAlmaLead>(), AgentAlmaLead.all(null))
+
+        val status = mapOf(1 to "working", 2 to "idle", 3 to "idle", 4 to "blocked")
+        val s = HerdrSnapshot.from(
+            JsonValue.of(
+                "workspaces" to JsonValue.Arr(listOf(JsonValue.of("workspace_id" to "w", "label" to "alma"))),
+                "tabs" to JsonValue.Arr(status.keys.map { JsonValue.of("tab_id" to "t$it", "workspace_id" to "w") }),
+                "panes" to JsonValue.Arr(status.map { (i, st) -> JsonValue.of("pane_id" to "p$i", "workspace_id" to "w", "tab_id" to "t$i", "agent" to "claude", "agent_status" to st) }),
+            ),
+        )
+        // p3 is the first lead's; the second is left with one chat, no row.
+        val over = AgentAlmaLead.over(s, leads, emptyMap())
+        assertEquals(mapOf("t1" to "T1", "t3" to "T1"), over.mapValues { it.value.id })
+        // A chat already under another's row stays there.
+        assertEquals(mapOf("t3" to "T2", "t4" to "T2"), AgentAlmaLead.over(s, leads, mapOf("t1" to "x")).mapValues { it.value.id })
+
+        val tabs = (1..4).mapNotNull { s.tab("t$it") }
+        fun rows(over: Map<String, AgentAlmaLead>, folded: Boolean, openTab: String? = null) = LeadRows(s, over, openTab) { folded }.lines(tabs, "").map {
+            when (it) {
+                is TreeLine.Lead -> "${it.lead.id} ${it.count} ${it.open} ${it.working}"
+                is TreeLine.Chat -> "${it.tab.id} ${it.depth}"
+                is TreeLine.Folder -> "folder"
+            }
+        }
+        assertEquals(listOf("t1 0", "t2 0", "t3 0", "t4 0"), rows(emptyMap(), folded = true))
+        assertEquals(listOf("T1 2 true false", "t1 1", "t3 1", "t2 0", "t4 0"), rows(over, folded = false))
+        assertEquals(listOf("T1 2 false true", "t2 0", "t4 0"), rows(over, folded = true))
+        // The open chat, and one waiting on you, stay in sight.
+        assertEquals(listOf("T1 2 false true", "t3 1", "t2 0", "t4 0"), rows(over, folded = true, openTab = "t3"))
+        val asking = AgentAlmaLead.over(s, listOf(AgentAlmaLead("T2", "Second", listOf("p3", "p4"))), emptyMap())
+        assertEquals(listOf("t1 0", "t2 0", "T2 2 false false", "t4 1"), rows(asking, folded = true))
+    }
+
+    /** One lead's chats in two sections or folders: a row in each, and no
+     *  two items of the list with one key, which ended the app. */
+    @Test
+    fun aLeadInTwoPlacesHasTwoRows() {
+        val s = HerdrSnapshot.from(
+            JsonValue.of(
+                "workspaces" to JsonValue.Arr(listOf(JsonValue.of("workspace_id" to "w", "label" to "alma"))),
+                "tabs" to JsonValue.Arr((1..4).map { JsonValue.of("tab_id" to "t$it", "workspace_id" to "w") }),
+                "panes" to JsonValue.Arr((1..4).map { JsonValue.of("pane_id" to "p$it", "workspace_id" to "w", "tab_id" to "t$it", "agent" to "claude") }),
+            ),
+        )
+        val leads = LeadRows(s, AgentAlmaLead.over(s, listOf(AgentAlmaLead("T", "Lead", listOf("p1", "p2", "p3", "p4"))), emptyMap()), null) { false }
+        val rows = listOf("t1" to "/code/alma", "t2" to "/code/magpie", "t3" to "/code/alma", "t4" to "/code/magpie").map { (id, at) -> FolderTree.Row(id, at, "") }
+        val lines = treeLines(FolderTree.of(rows, emptyList(), false), emptySet(), s, leads)
+        val keys = lines.filterIsInstance<TreeLine.Lead>().map { it.key }
+        assertEquals(2, keys.size)
+        assertEquals(2, keys.toSet().size)
+        val sections = listOf("today" to "t1", "yesterday" to "t2").flatMap { (at, id) -> leads.lines(listOfNotNull(s.tab(id)), at) }
+        assertEquals(2, sections.filterIsInstance<TreeLine.Lead>().map { it.key }.toSet().size)
+    }
+
+    @Test
+    fun aLeadFoldedByHandIsRemembered() {
+        val folds = mapOf("T1" to true, "studio/T2" to false)
+        assertEquals(folds, AgentAlmaLead.decodeFolds(AgentAlmaLead.encodeFolds(folds)))
+        assertEquals(emptyMap<String, Boolean>(), AgentAlmaLead.decodeFolds(null))
+        assertEquals(null, AgentAlmaLead.encodeFolds(emptyMap()))
     }
 
     @Test fun herdrLeadWithWorkingChildrenStaysWorking() {

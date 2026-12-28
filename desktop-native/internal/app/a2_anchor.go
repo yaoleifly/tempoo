@@ -24,7 +24,7 @@ var a2Anc struct {
 const a2AncFor = 2 * time.Second
 
 // a2ChannelAnchors are routeChannelAnchor's sub-tabs.
-var a2ChannelAnchors = map[string]bool{"telegram": true, "discord": true, "feishu": true, "lark": true, "weixin": true, "dingtalk": true, "email": true}
+var a2ChannelAnchors = map[string]bool{"telegram": true, "discord": true, "feishu": true, "lark": true, "weixin": true, "dingtalk": true, "email": true, chPluginTab: true}
 
 // a2TakeAnchor consumes a.settingsAnchor once the tab it belongs to draws.
 func (a *App) a2TakeAnchor(c *ui.Context, tab string) {
@@ -99,4 +99,5 @@ var a2ChatRadioID = map[string]string{
 	"chat.defaultToolSelection":  "settings-chat-tool-selection",
 	"chat.defaultSkillSelection": "settings-chat-skill-selection",
 	"chat.followUpBehavior":      "settings-chat-follow-up",
+	"chat.agentFollowUpBehavior": "settings-chat-agent-follow-up",
 }

@@ -17,7 +17,7 @@ var fa5TeamLang = map[*cvTeamState]string{}
 // fa5TeamLangCheck is TeamMessages' re-render on a language change: the
 // day rules, "Used N tools" and the search summary follow the new language.
 func (a *App) fa5TeamLangCheck(st *cvTeamState) {
-	lang := i18n.Language()
+	lang := i18n.Catalog()
 	prev, seen := fa5TeamLang[st]
 	fa5TeamLang[st] = lang
 	if !seen || prev == lang {

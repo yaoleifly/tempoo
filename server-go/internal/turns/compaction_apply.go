@@ -289,7 +289,8 @@ func (c *midTurnCompaction) plan(messages, tools []ai.ModelMessage, v gateVerdic
 	}
 
 	// The rows persistCompactionResult would mark (only used when the
-	// compaction is not live-only, but priced up front all the same).
+	// compaction is not live-only, but read up front all the same): those
+	// of the turns this split leaves out.
 	var ui []any
 	if len(a.uiMessages) > 0 {
 		uv, err := jsonx.Parse(a.uiMessages)
@@ -300,14 +301,7 @@ func (c *midTurnCompaction) plan(messages, tools []ai.ModelMessage, v gateVerdic
 			return nil, false
 		}
 	}
-	uiTokens := make([]int, len(ui))
-	for i, m := range ui {
-		if uiTokens[i], err = estimateUIMessageTokens(m); err != nil {
-			return nil, false
-		}
-	}
-	uiKeep, _, err := clearingAwareKeepIndex(ui, a.keepRecent, pl.target, uiTokens, estimateUIMessageTokens,
-		uiToolOutputClearer(a.archive.Enabled && a.threadID != "", pl.target))
+	uiKeep, err := rowsKeepIndex(ui, all, keepStart, a.turnHistoryModelCount)
 	if err != nil {
 		return nil, false
 	}
@@ -327,7 +321,9 @@ func (c *midTurnCompaction) plan(messages, tools []ai.ModelMessage, v gateVerdic
 // nothing was done and the caller goes on to Node's path.
 func (c *midTurnCompaction) applyInGo(ctx context.Context, o ai.PrepareStepOptions, in nodebridge.TurnCompactInput, messages, tools []ai.ModelMessage,
 	v gateVerdict, overhead float64, remember bool, heartbeat func()) ([]ai.ModelMessage, []string, bool) {
-	if c.apply == nil || c.summarize == nil || !v.known || !v.compact {
+	// A Node-less turn has no fallback when only the full projection
+	// (e.g. a tool handoff) established that the step needs compaction.
+	if c.apply == nil || c.summarize == nil || (!v.known && !c.nodeLess) || !v.compact {
 		return nil, nil, false
 	}
 	// A summary Go cannot request identically, or no request needed:
@@ -541,6 +537,10 @@ func (c *midTurnCompaction) applyInGo(ctx context.Context, o ai.PrepareStepOptio
 		// is persisted at the turn's end (persistLiveCompaction), while a
 		// non-live compaction of earlier turns is persisted here directly.
 		goThinkingLedger.invalidate(apply.StaleSignatures)
+		if apply.Persist != nil && len(apply.Persist.CompactedMessageIDs) == 0 {
+			log.Printf("[AutoCompact:prepareStep] go turn %s: step %d: gap: %d message(s) were summarised but no row stands for them; the next turn reads them again",
+				c.turnID, o.StepNumber, len(pl.toCompact))
+		}
 		if apply.Persist != nil && len(apply.Persist.CompactedMessageIDs) > 0 {
 			if a.persist != nil {
 				a.persist(ctx, apply.Persist)

@@ -24,6 +24,7 @@ type hdsConvEnt struct {
 	store       *herdr.Store
 	seq         uint64
 	times, seen map[string]int64
+	done        map[string]int64 // State.DoneTabs: replaced, never written, as well
 	base        int64
 	pid         string
 	list        []herdr.Conversation
@@ -55,14 +56,21 @@ func (m *hdsConvMemo) at(sel hdsSel, act *herdr.ActivityState, pid string) *hdsC
 	for i := range m.ent {
 		e := &m.ent[i]
 		if e.store == sel.Store && e.seq == sel.State.Seq && e.pid == pid && e.base == act.Baseline &&
-			sameMap(e.times, act.Times) && sameMap(e.seen, act.Seen) {
+			sameMap(e.times, act.Times) && sameMap(e.seen, act.Seen) && sameMap(e.done, sel.State.DoneTabs) {
 			return e
 		}
 	}
 	e := &m.ent[m.next]
 	m.next = (m.next + 1) % len(m.ent)
-	*e = hdsConvEnt{store: sel.Store, seq: sel.State.Seq, times: act.Times, seen: act.Seen, base: act.Baseline, pid: pid,
+	*e = hdsConvEnt{store: sel.Store, seq: sel.State.Seq, times: act.Times, seen: act.Seen, done: sel.State.DoneTabs, base: act.Baseline, pid: pid,
 		list: slices.Clip(herdr.Conversations(sel.State.Snapshot, act, pid))}
+	if len(e.done) > 0 {
+		for i := range e.list {
+			if e.done[e.list[i].Tab.ID] > 0 {
+				e.list[i].Unread = false // done with is no news (hds_done.go)
+			}
+		}
+	}
 	return e
 }
 
@@ -84,7 +92,9 @@ func (e *hdsConvEnt) underOf(under map[string]string) []herdr.Conversation {
 	if e.marked == nil || !maps.Equal(e.under, under) {
 		list := slices.Clip(slices.Clone(e.list))
 		for i := range list {
-			list[i].Under = under[list[i].Tab.ID]
+			if list[i].Under = under[list[i].Tab.ID]; e.done[list[i].Under] > 0 {
+				list[i].Unread = false
+			}
 		}
 		e.under, e.marked = under, list
 	}

@@ -92,5 +92,5 @@ object AgentKidFold {
 
     /** The fold row's words. Spelled out here rather than a "%lld finished"
      *  table entry, whose pattern would also take "Reply finished". */
-    fun label(n: Int, zh: Boolean = L10n.chinese): String = if (zh) "$n 个已完成" else "$n finished"
+    fun label(n: Int, lang: String = L10n.lang): String = when (lang) { "zh" -> L10n.zh("$n 个已完成"); "ko" -> "완료 ${n}개"; else -> "$n finished" }
 }

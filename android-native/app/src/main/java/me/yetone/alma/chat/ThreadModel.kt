@@ -10,20 +10,25 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import me.yetone.alma.agents.HerdrScope
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.artifacts.WorkspaceModel
+import me.yetone.alma.artifacts.resolveWorkspace
+import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.networking.ApiError
 import me.yetone.alma.networking.ThreadEvent
 import me.yetone.alma.networking.ThreadSocket
 import me.yetone.alma.relay.RelayError
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.L10n
 import me.yetone.alma.support.Log
 import java.io.IOException
 import java.time.Duration
@@ -88,7 +93,33 @@ class ThreadModel private constructor(
             // The pats the Mac keeps for it (PersonalPats), with each fetch.
             val ms = v?.raw?.get("metadata")?.get("pats")?.array?.mapNotNull { it.double }
             if (v != null && ms != null) me.yetone.alma.personal.PersonalPats.merge(v.id, ms)
+            takeSide()
         }
+    /** What this chat is beside, for a side chat (SideChat.kt): its turns are
+     *  limited by it wherever the chat is open. */
+    var side: SideChat?
+        get() = sideState
+        private set(v) {
+            sideState = v
+            if (app.isAside && v?.canRun == true) app.listenForAsks()
+        }
+    private var sideState by mutableStateOf<SideChat?>(null)
+    /** The "Can run commands" switch on its way to the computer. */
+    private var sideFlip: SideRecord? = null
+    /** When the computer last took one: a fetch asked for before is older. */
+    private var sideFlippedAt: Instant? = null
+    /** The session as a question last carried it. */
+    private var sideRead: String? = null
+    /** The read of the session a question is waiting for. */
+    private var sideReading: Deferred<String?>? = null
+    /** Questions not written to the computer yet: a stop pressed now goes
+     *  out behind them, or it would stop nothing. */
+    private var sideAsking = 0
+    private var sideStopped = false
+    /** What a side chat not made yet is set to; the chat keeps them after. */
+    private var draftModel by mutableStateOf<String?>(null)
+    private var draftEffort by mutableStateOf<String?>(null)
+    private var draftSpeed by mutableStateOf<ComposerSpeed?>(null)
     val workspace = WorkspaceModel(threadId, app, pairingId)
     private var messagesState by mutableStateOf<List<ChatMessage>>(emptyList())
     var messages: List<ChatMessage>
@@ -184,6 +215,9 @@ class ThreadModel private constructor(
             val next = ReplyTo.replyingTo(message, text) ?: return this
             return ReplySelection(replying = next, focusToken = focusToken + 1)
         }
+
+        fun begin(reply: ReplyTo, isEditing: Boolean): ReplySelection =
+            if (isEditing) this else ReplySelection(replying = reply, focusToken = focusToken + 1)
 
         fun restore(reply: ReplyTo?): ReplySelection =
             if (reply != null) copy(replying = reply) else this
@@ -329,7 +363,7 @@ class ThreadModel private constructor(
 
     private suspend fun createOnServer(): Boolean = try {
         val asked = draftWorkspaceId
-        val t = app.createThread(draftTitle, draftWorkspaceId, draftNoProject)
+        val t = side?.let { createSide(it) } ?: app.createThread(draftTitle, draftWorkspaceId, draftNoProject)
         thread = t
         val from = threadId
         threadId = t.id
@@ -379,9 +413,9 @@ class ThreadModel private constructor(
     val title: String get() = thread?.title ?: ""
 
     fun applyTitle(title: String) { thread = thread?.copy(title = title) }
-    fun applyModel(id: String) { thread = thread?.copy(model = id) }
-    fun applyEffort(effort: String) { thread = thread?.copy(reasoningEffort = effort) }
-    fun applyFast(on: Boolean) { thread = thread?.copy(fastMode = on) }
+    fun applyModel(id: String) { if (isSideDraft) draftModel = id else thread = thread?.copy(model = id) }
+    fun applyEffort(effort: String) { if (isSideDraft) draftEffort = effort else thread = thread?.copy(reasoningEffort = effort) }
+    fun applySpeed(speed: ComposerSpeed) { if (isSideDraft) draftSpeed = speed else thread = thread?.withSpeed(speed) }
     fun applyProject(id: String?) {
         draftWorkspaceId = id
         draftNoProject = id == null
@@ -391,6 +425,239 @@ class ThreadModel private constructor(
         thread = thread?.let { it.copy(raw = ScheduledSend.patched(it.raw, send)) }
     }
     fun report(message: String) { lastError = message }
+
+    /** The chat's own model, thinking level and speed; null: never chosen
+     *  here, and the composer's defaults go. */
+    val ownModel: String? get() = thread?.model ?: draftModel
+    val ownEffort: String? get() = thread?.reasoningEffort ?: draftEffort
+    val ownSpeed: ComposerSpeed? get() = thread?.speed ?: draftSpeed
+
+    /** The chat a model, level or speed picked here is kept with; null for a
+     *  new chat, which starts at the composer's defaults. */
+    val settingId: String? get() = thread?.id ?: if (isSideDraft) threadId else null
+
+    // Side chat
+
+    /** A side chat nothing has been asked in yet: its row is made with the
+     *  first question. */
+    val isSideDraft: Boolean get() = draftId != null && thread == null && side != null
+
+    /** Its question went in with the sheet: the words kept for a blank one
+     *  stay for the next. */
+    var sideAsksAtOnce = false; private set
+
+    /** Makes this draft a side chat, set as the chat it is beside is.
+     *  [asks]: its first question is on its way already. */
+    fun beginSide(s: SideChat, beside: ThreadModel? = null, asks: Boolean = false) {
+        if (draftId == null || thread != null) return
+        side = s
+        sideAsksAtOnce = asks
+        draftModel = beside?.ownModel
+        draftEffort = beside?.ownEffort
+        draftSpeed = beside?.ownSpeed
+    }
+
+    /** A side chat opened from its parent's list, known before its thread is
+     *  here: its copies never show, and its turns have their limits. */
+    fun expectSide(s: SideChat) {
+        if (side == null && thread == null) side = s
+    }
+
+    /** The thread's record of what it is beside. Never taken away: without
+     *  it the chat's turns would have no limits. */
+    private fun takeSide() {
+        var now = SideChat.of(threadState?.raw?.get("metadata")) ?: return
+        sideFlip?.let { now = now.copy(record = it) }
+        if (now != side) side = now
+    }
+
+    /** Whether its turns may run commands. Kept with the chat, so every
+     *  device says the same. */
+    suspend fun allowCommands(on: Boolean) {
+        val before = side ?: return
+        if (before.canRun == on || before.away) return
+        val record = before.record.copy(run = on)
+        side = before.copy(record = record)
+        // Goes with the first question.
+        if (thread == null) return
+        val api = liveApi
+        if (api == null) {
+            side = before
+            lastError = RelayError.NotConnected().message
+            return
+        }
+        sideFlip = record
+        try {
+            api.saveSide(threadId, record)
+            // Flipped again meanwhile: that one is still on its way.
+            if (sideFlip !== record) return
+            sideFlip = null
+            sideFlippedAt = Instant.now()
+            thread = thread?.withMetadata("side", record.json)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            if (sideFlip !== record) return
+            // Off stays off here ([sideFlip] goes on winning over what the
+            // computer says): no turn gets more than was asked for.
+            if (on) {
+                sideFlip = null
+                side = before
+            }
+            lastError = e.message
+        }
+    }
+
+    /** The row of a side chat, made with its first question: a branch of the
+     *  chat it is beside, or a thread of its own about an agent's session. */
+    private suspend fun createSide(s: SideChat): ChatThread {
+        val api = liveApi ?: throw RelayError.NotConnected()
+        val asked = messages.firstOrNull { it.role == MessageRole.User }?.plainText ?: ""
+        val title = SideChat.name(asked).ifEmpty { draftTitle }
+        val a = s.agent
+        var copied = 0
+        val last = if (a == null) lastSaid(s.record.parent, api) else null
+        var t = if (a != null) {
+            // Its project, so the chat reads that folder's files.
+            val folder = if (!a.away && a.cwd.isNotEmpty()) quietly { api.resolveWorkspace(a.cwd).id } else null
+            val made = api.createSideChat(a, title, draftModel ?: app.selectedModel, s.record.run, folder)
+            if (SideAgent.from(made.raw["metadata"]?.get("sideChat")) == null) {
+                // Made as a chat like any other, by an Alma that knows no
+                // side chats: it would stand in the list, and run anything.
+                quietly { api.deleteThread(made.id) }
+                throw ApiError(0, L10n.tr("Update Alma on your computer to use side chats here."))
+            }
+            made
+        } else if (last != null) {
+            val made = api.branchSideChat(s.record.parent, last, title, s.record.run)
+            copied = made.activePath.size
+            if (SideRecord.from(made.raw["metadata"]?.get("side")) == null && copied == 0) copied = api.threadPage(made.id, tail = 1).total ?: 0
+            made
+        } else {
+            // Nothing said there yet: a chat in the same project.
+            val folder = app.openThreadModel(s.record.parent)?.thread?.workspaceId
+            api.createThread(title, draftModel ?: app.selectedModel, draftEffort, folder, noProject = folder == null)
+        }
+        val fields = LinkedHashMap<String, JsonValue>()
+        val meta = LinkedHashMap<String, JsonValue>()
+        draftModel?.takeIf { it != t.model }?.let {
+            fields["model"] = JsonValue.Str(it)
+            t = t.copy(model = it)
+        }
+        draftEffort?.takeIf { it != t.reasoningEffort }?.let {
+            fields["reasoningEffort"] = JsonValue.Str(it)
+            t = t.copy(reasoningEffort = it)
+        }
+        draftSpeed?.takeIf { it != t.speed }?.let {
+            fields.putAll(it.fields.obj ?: emptyMap())
+            meta.putAll(it.fields["metadata"]?.obj ?: emptyMap())
+            t = t.withSpeed(it)
+        }
+        // The switch as it stands now: it may have been flipped meanwhile.
+        val kept = SideRecord.from(t.raw["metadata"]?.get("side"))
+        val record = SideRecord(s.record.parent, kept?.base ?: copied, (side ?: s).record.run)
+        if (kept != record) {
+            meta["side"] = record.json
+            t = t.withMetadata("side", record.json)
+        }
+        if (meta.isNotEmpty()) fields["metadata"] = JsonValue.Obj(meta)
+        if (fields.isNotEmpty()) {
+            fields["skipUpdatedAt"] = JsonValue.Bool(true)
+            // Not fatal: the row exists, and a retry would make a second one.
+            if (quietly { api.updateThread(t.id, JsonValue.Obj(fields)) } == null) Log.chat.error("side chat ${t.id} not set up")
+        }
+        app.takeCreated(t)
+        return t
+    }
+
+    /** [f]'s answer; null when it failed. */
+    private inline fun <R> quietly(f: () -> R): R? = try {
+        f()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        Log.chat.error("side chat: ${e.message}")
+        null
+    }
+
+    /** The last message of the chat it is beside, which a branch goes up to;
+     *  null when nothing has been said there. */
+    private suspend fun lastSaid(parent: String, api: AlmaApi): String? {
+        val m = app.openThreadModel(parent)
+        if (m != null && m.loaded) return m.messages.lastOrNull { it.id.isNotEmpty() && !it.isOptimistic }?.id
+        return api.threadPage(parent, tail = 1).messages.lastOrNull()?.id
+    }
+
+    /** What the next turn is limited to and told: nothing in any other chat.
+     *  About an agent's session, that session as it stands now. */
+    private suspend fun sideTurn(): SideTurn {
+        val asked = side ?: return SideTurn()
+        val a = asked.agent ?: return asked.turn()
+        val at = if (sideStopped) null else app.sidePane(a)
+        var text: String? = null
+        if (at != null) {
+            val reading = app.scope.async { SideContext.read(at.backend, HerdrScope.local(at.pane.id), files = !a.away) }
+            sideReading = reading
+            // Not `await`: a stop cancels the read, not the question.
+            reading.join()
+            text = if (reading.isCancelled) null else reading.await()
+            if (sideReading === reading) sideReading = null
+        }
+        if (text != null) sideRead = text
+        return (side ?: asked).turn(text ?: SideChat.unread(a, sideRead))
+    }
+
+    /** A question on its way out ([ask]), its session still to be read. A
+     *  stop pressed before it is written goes out behind it. */
+    private suspend fun asking(ask: suspend () -> Unit) {
+        if (side == null) return ask()
+        sideAsking += 1
+        try {
+            ask()
+        } finally {
+            sideAsking -= 1
+            if (sideAsking == 0 && sideStopped) {
+                sideStopped = false
+                if (isGenerating) app.scope.launch { stop() }
+            }
+        }
+    }
+
+    /** The copies at the head of a side chat: its branch's first messages.
+     *  Kept, as a reply streaming in asks many times a second. */
+    private fun sideCopies(base: Int): Set<String> {
+        if (activePath.size < base) return activePath.toSet()
+        sideCopied?.let { if (it.first == base && it.second == activePath[base - 1]) return it.third }
+        val ids = activePath.take(base).toSet()
+        sideCopied = Triple(base, activePath[base - 1], ids)
+        return ids
+    }
+    private var sideCopied: Triple<Int, String, Set<String>>? = null
+
+    /** What of [all] was said in the side chat itself. By id where the path
+     *  is known: a new branch holds none of its copies, and a kept page only
+     *  the last. */
+    fun sideOwn(all: List<ChatMessage>): List<ChatMessage> {
+        val s = side ?: return all
+        if (s.record.base <= 0) return all
+        if (!pathKnown) return all.drop(s.copies(earlierCount, all.size))
+        val copies = sideCopies(s.record.base)
+        return all.dropWhile { it.id in copies }
+    }
+
+    /** The messages of the side chat itself still on the computer. */
+    val sideEarlier: Int get() = maxOf(0, earlierCount - (side?.record?.base ?: 0))
+
+    /** Puts what a side chat brought back into the composer, before what is
+     *  written there. */
+    fun bringIn(text: String) {
+        refill = Refill(text, emptyList(), (refill?.token ?: 0) + 1)
+    }
+
+    /** Puts the cursor in the composer: a side chat's, which opens to be
+     *  written in. */
+    var composeToken by mutableIntStateOf(0); private set
+    fun focusComposer() { composeToken += 1 }
 
     /** How full the model's context window is (the composer's ring): asked
      *  for when the chat opens, the model changes or a reply ends, and kept
@@ -462,7 +729,7 @@ class ThreadModel private constructor(
         }
         updateCompaction(Compaction.Running)
         try {
-            val r = api.compactThread(threadId, thread?.model ?: app.selectedModel)
+            val r = api.compactThread(threadId, ownModel ?: app.selectedModel)
             when {
                 r.success -> updateCompaction(Compaction.Done(r.savedTokens))
                 r.code == "nothing_to_compact" -> updateCompaction(Compaction.Nothing)
@@ -736,7 +1003,10 @@ class ThreadModel private constructor(
                 Log.chat.info("fetch $threadId #${ticket.seq} dropped: a newer fetch already applied (${secs(requestedAt)})")
                 return
             }
-            thread = t
+            // Asked for before the computer had the switch as it stands.
+            val flipped = sideFlippedAt
+            val now = side
+            thread = if (now != null && flipped != null && requestedAt.isBefore(flipped)) t.withMetadata("side", now.record.json) else t
             isGenerating = t.isGenerating || threadId in app.generatingIds
             messages = r.messages
             earlierCount = earlier
@@ -902,6 +1172,9 @@ class ThreadModel private constructor(
 
     val hasPendingWork: Boolean get() = isGenerating || hasUnsent
 
+    /** The newest message didn't get away and waits to be sent again. */
+    val sendFailed: Boolean get() = pendingSend != null
+
     /** A message of the user's the computer has not said it has. */
     val hasUnsent: Boolean get() = unacked.isNotEmpty() || pendingSend != null
 
@@ -911,7 +1184,10 @@ class ThreadModel private constructor(
      *  bubble this sends again. A resend keeps it, so the Mac, which takes a
      *  send once per id, drops a copy it already has instead of running it
      *  again (Discord: pseudoyu). */
-    suspend fun send(text: String, files: List<FileAttachment>, attempt: Int = 0, replyTo: ReplyTo? = null, voice: VoiceSend? = null, resendOf: String? = null) {
+    suspend fun send(text: String, files: List<FileAttachment>, attempt: Int = 0, replyTo: ReplyTo? = null, voice: VoiceSend? = null, resendOf: String? = null) =
+        asking { sendNow(text, files, attempt, replyTo, voice, resendOf) }
+
+    private suspend fun sendNow(text: String, files: List<FileAttachment>, attempt: Int, replyTo: ReplyTo?, voice: VoiceSend?, resendOf: String?) {
         val t0 = Instant.now()
         val replacing = editing?.id
         // An edit changes the words only.
@@ -990,12 +1266,13 @@ class ThreadModel private constructor(
             fail(RelayError.NotConnected().message ?: "Not connected")
             return
         }
-        val model = thread?.model ?: app.selectedModel
+        val limits = sideTurn()
+        val model = ownModel ?: app.selectedModel
         val info = app.models.firstOrNull { it.id == model }
-        val effort = if (info?.reasoning == true) thread?.reasoningEffort ?: app.reasoningEffort else null
-        val fast = if (info?.fast == true) thread?.fastMode ?: app.fastMode else null
+        val effort = if (info?.reasoning == true) ownEffort ?: app.reasoningEffort else null
+        val fast = if (info?.fast == true) ownSpeed?.isFast ?: app.fastMode else null
         try {
-            val session = socket.generate(ThreadSocket.GenerateRequest(threadId, model, text, sent, optimisticId, null, replacing, effort, steer, replyTo, voice?.server, fastMode = fast))
+            val session = socket.generate(ThreadSocket.GenerateRequest(threadId, model, text, sent, optimisticId, null, replacing, effort, steer, replyTo, voice?.server, fastMode = fast, side = limits))
             Log.chat.info("send: ${if (steer) "steer_generation" else "generate_response"} sent after ${secs(t0)}${if (voice?.server != null) " with voice" else ""}")
             if (optimisticId != null) {
                 unacked[optimisticId] = PendingSend(optimisticId, text, sent, attempt, replyTo, voice, SentOn(socket, session, System.currentTimeMillis()))
@@ -1174,7 +1451,10 @@ class ThreadModel private constructor(
         stoppedUnprocessedSteerCount = 0
         isGenerating = true
         lastError = null
-        runCatching { socket.generate(ThreadSocket.GenerateRequest(threadId, thread?.model ?: app.selectedModel, null, retryOfMessageId = assistantMessageId)) }
+        asking {
+            val limits = sideTurn()
+            runCatching { socket.generate(ThreadSocket.GenerateRequest(threadId, ownModel ?: app.selectedModel, null, retryOfMessageId = assistantMessageId, side = limits)) }
+        }
     }
 
     /** A new chat from this one up to [messageId], opened over this one so
@@ -1273,7 +1553,10 @@ class ThreadModel private constructor(
         stoppedUnprocessedSteerCount = 0
         isGenerating = true
         lastError = null
-        runCatching { socket.generate(ThreadSocket.GenerateRequest(threadId, thread?.model ?: app.selectedModel, null, regenerate = true)) }
+        asking {
+            val limits = sideTurn()
+            runCatching { socket.generate(ThreadSocket.GenerateRequest(threadId, ownModel ?: app.selectedModel, null, regenerate = true, side = limits)) }
+        }
     }
 
     fun dismissStoppedSteerNotice() {
@@ -1295,6 +1578,9 @@ class ThreadModel private constructor(
     fun beginReply(m: ChatMessage, text: String) {
         replySelection = replySelection.begin(m, text, isEditing = editing != null)
     }
+
+    /** Quote a passage of another chat: what a side chat is asked about. */
+    fun beginQuote(from: ReplyTo) { replySelection = replySelection.begin(from, isEditing = editing != null) }
 
     fun cancelReply() { replySelection = replySelection.cancel() }
 
@@ -1447,6 +1733,11 @@ class ThreadModel private constructor(
         // A reply you stopped is not one to follow up on by itself: what
         // waits behind it stays until you send it.
         if (queued.isNotEmpty()) holdQueue = true
+        if (sideAsking > 0) {
+            sideStopped = true
+            sideReading?.cancel()
+            return
+        }
         runCatching { socket.stopGeneration(threadId) }
         // Liveness: if the stop frame was lost or the server was already idle,
         // reconcile after 4s so the Stop spinner can never wedge permanently.
@@ -1548,7 +1839,7 @@ class ThreadModel private constructor(
                 setGeneratingLive(on)
                 if (on) {
                     stoppedUnprocessedSteerCount = 0
-                    retryStatus = null
+                    if (retryStatus?.staysWhenStarting(e.data["model"]?.string) != true) retryStatus = null
                     noteStreamActivity()
                 }
                 if (!on && reason != "reset") {

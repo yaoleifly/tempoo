@@ -70,6 +70,8 @@ type TurnACP struct {
 	// option for the model (codex-acp's "fast-mode"); nil leaves the agent's
 	// own.
 	FastMode *bool `json:"fastMode,omitempty"`
+	// Ultrafast raises that Fast to Ultrafast where the model has it.
+	Ultrafast bool `json:"ultrafast,omitempty"`
 }
 
 // TurnACPContinueResponse is the continuation row Node saved: the next

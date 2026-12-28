@@ -119,19 +119,19 @@ func TestY1HerdrReportCarriesItsChatCard(t *testing.T) {
 		m.Message.Parts = parts
 		return m
 	}
-	got := n3aMessageChats(mk(`{"personal":{"type":"message","status":"done","runId":"r1","kind":"dispatch","herdrPaneId":"w2:p9","herdrWorkspaceId":"w2"}}`))
+	got := messageChats(mk(`{"personal":{"type":"message","status":"done","runId":"r1","kind":"dispatch","herdrPaneId":"w2:p9","herdrWorkspaceId":"w2"}}`))
 	if len(got) != 1 || got[0].paneID != "w2:p9" || got[0].workspaceID != "w2" || !got[0].shown || got[0].workspace != "" {
 		t.Fatalf("report %+v", got)
 	}
 	out, _ := json.Marshal("✅ Herdr chat: w2:p9 [claude] in \"alma\"\n✅ Herdr chat: w3:p1 [codex] in \"blog\"")
-	got = n3aMessageChats(mk(`{"personal":{"type":"message","herdrPaneId":"w2:p9"}}`, api.Part{Type: "tool-Bash", Output: out}))
+	got = messageChats(mk(`{"personal":{"type":"message","herdrPaneId":"w2:p9"}}`, api.Part{Type: "tool-Bash", Output: out}))
 	if len(got) != 2 || got[0].workspace != "alma" || got[1].paneID != "w3:p1" {
 		t.Fatalf("printed and reported once each %+v", got)
 	}
-	if got = n3aMessageChats(mk(`{"personal":{"type":"approval","herdrPaneId":"w2:p9"}}`)); len(got) != 0 {
+	if got = messageChats(mk(`{"personal":{"type":"approval","herdrPaneId":"w2:p9"}}`)); len(got) != 0 {
 		t.Fatalf("approval %+v", got)
 	}
-	if got = n3aMessageChats(mk(`{"personal":{"type":"message","runId":"r1"}}`)); len(got) != 0 {
+	if got = messageChats(mk(`{"personal":{"type":"message","runId":"r1"}}`)); len(got) != 0 {
 		t.Fatalf("no chat %+v", got)
 	}
 	// Matched to the live pane by workspace id, labelled from herdr.
@@ -141,5 +141,25 @@ func TestY1HerdrReportCarriesItsChatCard(t *testing.T) {
 	}
 	if n3aWorkspaceOf(snap, "w2").Label != "alma" {
 		t.Fatal("label")
+	}
+}
+
+func messageChats(m *api.Message) []n3aHerdrChat { return n3aMessageChats(m, n3aHerdrChats(m)) }
+
+// The cards are read from the outputs once, and again when one changes.
+func TestHerdrChatsAreReadAgainWhenAnOutputChanges(t *testing.T) {
+	m := benchMsgIn("t", "herdr-chats-kept", "assistant", "", 1)
+	line := func(s string) json.RawMessage { js, _ := json.Marshal(s); return js }
+	m.Message.Parts = []api.Part{{Type: "tool-Bash", ToolCallID: "c1", State: "output-available", Output: line("nothing yet")}}
+	if got := n3aChatsOf(&m); len(got) != 0 {
+		t.Fatalf("no card is printed: %+v", got)
+	}
+	m.Message.Parts[0].Output = line("✅ Herdr chat started: w2:p9 [codex] in \"site\"")
+	want := n3aHerdrChats(&m)
+	if got := n3aChatsOf(&m); len(want) != 1 || len(got) != 1 || got[0] != want[0] {
+		t.Fatalf("after the output came: %+v, want %+v", got, want)
+	}
+	if n := testing.AllocsPerRun(20, func() { n3aChatsOf(&m) }); n > 0 {
+		t.Errorf("a frame with nothing new allocates %v times", n)
 	}
 }

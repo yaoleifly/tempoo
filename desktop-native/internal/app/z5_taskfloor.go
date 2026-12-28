@@ -48,7 +48,7 @@ func (a *App) z5TaskFloor(key string, live bool, maxH float32, box ui.Element) u
 
 // z5TaskFloorContent is the content inside the scroll area: it moves the
 // floor.
-func (a *App) z5TaskFloorContent(key string, content ui.Element) ui.Element {
+func (a *App) z5TaskFloorContent(c *ui.Context, key string, content ui.Element) ui.Element {
 	f := z5TaskFloors[a][key]
 	if f == nil || !f.live || f.box == (ui.Element{}) {
 		return content
@@ -59,7 +59,7 @@ func (a *App) z5TaskFloorContent(key string, content ui.Element) ui.Element {
 	if h <= 0 {
 		return content
 	}
-	if h > f.floor {
+	if h > f.floor || a.w5FloorByHand(c) {
 		f.floor = h
 	} else if slack := w5FloorSlack * a.z5TaskVP(); f.floor-h > slack {
 		f.floor = h + slack

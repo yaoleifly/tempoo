@@ -21,6 +21,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/jsurl"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/searchlist"
 )
 
 // webMCPInGo: the "mcp" engine's calls run in Go when the turn's MCP
@@ -226,7 +227,9 @@ type mcpWebResult struct {
 var loneSurrogateEscapeRe = lazyre.New(`\\u[dD][89a-fA-F]`)
 
 // mcpWebParse is parseSearchResult: the tool's structured rows when it gives
-// them (structuredContent, or JSON text), else its text as one result.
+// them (structuredContent, or JSON text), else the pages its text lists,
+// and last, without an address, the words that are no page's (all of a text
+// with no list): what the search says, for the model, and no source to open.
 func mcpWebParse(result any, query string) ([]mcpWebResult, error) {
 	var structured any
 	if r, ok := result.(*jsjson.Object); ok {
@@ -266,7 +269,27 @@ func mcpWebParse(result any, query string) ([]mcpWebResult, error) {
 	if len(out) > 0 || text == "" {
 		return out, nil
 	}
-	return []mcpWebResult{{title: query, snippet: text}}, nil
+	pages, words := searchlist.Parse(text)
+	for _, p := range pages {
+		out = append(out, mcpWebResult{title: p.Title, url: p.URL, snippet: p.Text})
+	}
+	if words != "" {
+		out = append(out, mcpWebResult{title: query, snippet: words})
+	}
+	return out, nil
+}
+
+// mcpWebCap is capSearchResults: at most n pages, and the words beside them.
+func mcpWebCap(found []mcpWebResult, n int) []mcpWebResult {
+	var pages, words []mcpWebResult
+	for _, r := range found {
+		if r.url == "" {
+			words = append(words, r)
+		} else if len(pages) < n {
+			pages = append(pages, r)
+		}
+	}
+	return append(pages, words...)
 }
 
 // mcpWeb is the chosen server as one call sees it.
@@ -321,10 +344,7 @@ func (m *mcpWeb) search(ctx context.Context, query string, maxResults int) ([]mc
 	if err != nil {
 		return nil, false, err
 	}
-	if n := max(maxResults, 1); len(out) > n {
-		out = out[:n]
-	}
-	return out, true, nil
+	return mcpWebCap(out, max(maxResults, 1)), true, nil
 }
 
 // fetch is mcpWebFetch: ok=false when the server has no fetch tool.
@@ -334,11 +354,15 @@ func (m *mcpWeb) fetch(ctx context.Context, rawURL string) (string, bool, error)
 		return "", false, nil
 	}
 	log.Printf("[WebFetch] Using MCP server %s: %s", m.server, tool.name)
-	k, err := mcpWebArgKey(tool, []string{"url", "uri", "link"}, "url")
+	k, err := mcpWebArgKey(tool, []string{"url", "uri", "link", "urls"}, "url")
 	if err != nil {
 		return "", false, err
 	}
-	res, err := m.call(ctx, tool.name, jsjson.Obj(k, rawURL))
+	var value any = rawURL
+	if k == "urls" {
+		value = []string{rawURL}
+	}
+	res, err := m.call(ctx, tool.name, jsjson.Obj(k, value))
 	if err != nil {
 		return "", false, err
 	}
@@ -361,7 +385,16 @@ func (m *mcpWeb) searchResults(ctx context.Context, query string, allowed, block
 		if !ok {
 			return nil, false, errNativeFallback
 		}
-		log.Printf("[WebSearch] MCP server %s returned %d results, %d kept", m.server, len(found), len(kept))
+		pages := 0
+		for _, r := range found {
+			if r.url != "" {
+				pages++
+			}
+		}
+		log.Printf("[WebSearch] MCP server %s returned %d pages, %d results kept", m.server, pages, len(kept))
+		if len(found) > 0 && pages == 0 {
+			log.Printf("[WebSearch] MCP server %s answered with no list of pages: its text goes to the model, with no sources to show", m.server)
+		}
 		fetchedAt := jsISOTime(now())
 		out := make([]*jsjson.Object, len(kept))
 		for i, r := range kept {
@@ -398,15 +431,17 @@ func (m *mcpWeb) searchResults(ctx context.Context, query string, allowed, block
 
 // mcpWebKeep is the filter performSearch runs on the server's results: the
 // linked ones through filterSerpResults (each URL's last row standing for
-// it), or all of them when none is linked.
+// it) with the words written from them, or all of them when none is linked.
 func mcpWebKeep(found []mcpWebResult, allowed, blocked []string, maxResults int) ([]mcpWebResult, bool) {
 	if maxResults < 0 {
 		return nil, false
 	}
 	var linked []serpResult
+	var words []mcpWebResult
 	byURL := map[string]mcpWebResult{}
 	for _, r := range found {
 		if r.url == "" {
+			words = append(words, r)
 			continue
 		}
 		var snip *string
@@ -430,6 +465,9 @@ func mcpWebKeep(found []mcpWebResult, allowed, blocked []string, maxResults int)
 	out := make([]mcpWebResult, len(filtered))
 	for i, f := range filtered {
 		out[i] = byURL[f.url]
+	}
+	if len(out) > 0 {
+		out = append(out, words...)
 	}
 	return out, true
 }

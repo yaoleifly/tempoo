@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -234,4 +235,104 @@ func TestShownThread(t *testing.T) {
 	if res := <-ch; res.Action != "cancel" {
 		t.Fatalf("result %+v", res)
 	}
+}
+
+func readQuestionEvent(t *testing.T, ctx context.Context, ws *websocket.Conn) *jsonx.Object {
+	t.Helper()
+	_, b, err := ws.Read(ctx)
+	if err != nil {
+		t.Fatalf("read frame: %v", err)
+	}
+	v, err := jsonx.Parse(b)
+	if err != nil {
+		t.Fatalf("frame %q: %v", b, err)
+	}
+	o, ok := jsonx.AsObject(v)
+	if !ok {
+		t.Fatalf("frame not an object: %s", b)
+	}
+	return o
+}
+
+func questionEventID(o *jsonx.Object) string {
+	if o.Val("type") == "show" {
+		req, _ := jsonx.AsObject(o.Val("request"))
+		return jsonx.ToString(req.Val("requestId"))
+	}
+	dec, _ := jsonx.AsObject(o.Val("decision"))
+	return jsonx.ToString(dec.Val("requestId"))
+}
+
+// A client that (re)connects after missing a show frame sees the questions
+// still pending first, oldest first, then the live events: an answered one
+// is not replayed.
+func TestStreamReplaysPendingOnConnect(t *testing.T) {
+	d := &Dispatcher{}
+	rec := listen(d)
+	c1 := ask(d, context.Background(), twoQs, t)
+	id1 := <-rec.shown
+	c2 := ask(d, context.Background(), twoQs, t)
+	id2 := <-rec.shown
+
+	srv := httptest.NewServer(http.HandlerFunc(d.ServeWS))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer ws.CloseNow()
+
+	if o := readQuestionEvent(t, ctx, ws); o.Val("type") != "show" || questionEventID(o) != id1 {
+		t.Fatalf("first frame %s, want show %s", jsonx.MarshalString(o), id1)
+	}
+	if o := readQuestionEvent(t, ctx, ws); o.Val("type") != "show" || questionEventID(o) != id2 {
+		t.Fatalf("second frame %s, want show %s", jsonx.MarshalString(o), id2)
+	}
+
+	// Answering while connected still reaches the stream as resolved.
+	if !d.Respond(id2, obj(t, `{"action":"decline"}`)) {
+		t.Fatal("respond refused")
+	}
+	if res := <-c2; res.Action != "decline" {
+		t.Fatalf("result %+v", res)
+	}
+	if o := readQuestionEvent(t, ctx, ws); o.Val("type") != "resolved" || questionEventID(o) != id2 {
+		t.Fatalf("frame %s, want resolved %s", jsonx.MarshalString(o), id2)
+	}
+
+	// A question raised while connected shows up on the same stream.
+	c3 := ask(d, context.Background(), twoQs, t)
+	id3 := <-rec.shown
+	if o := readQuestionEvent(t, ctx, ws); o.Val("type") != "show" || questionEventID(o) != id3 {
+		t.Fatalf("frame %s, want show %s", jsonx.MarshalString(o), id3)
+	}
+
+	// A later connection gets only what is still pending: id1 and id3, not id2.
+	ws2, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatalf("dial 2: %v", err)
+	}
+	defer ws2.CloseNow()
+	if o := readQuestionEvent(t, ctx, ws2); o.Val("type") != "show" || questionEventID(o) != id1 {
+		t.Fatalf("reconnect first frame %s, want show %s", jsonx.MarshalString(o), id1)
+	}
+	if o := readQuestionEvent(t, ctx, ws2); o.Val("type") != "show" || questionEventID(o) != id3 {
+		t.Fatalf("reconnect second frame %s, want show %s", jsonx.MarshalString(o), id3)
+	}
+	// The next frame on the new connection is a live event, not id2 replayed.
+	if !d.Respond(id1, obj(t, `{"action":"decline"}`)) {
+		t.Fatal("respond refused")
+	}
+	if res := <-c1; res.Action != "decline" {
+		t.Fatalf("result %+v", res)
+	}
+	if o := readQuestionEvent(t, ctx, ws2); o.Val("type") != "resolved" || questionEventID(o) != id1 {
+		t.Fatalf("reconnect third frame %s, want resolved %s", jsonx.MarshalString(o), id1)
+	}
+	if !d.Respond(id3, obj(t, `{"action":"decline"}`)) {
+		t.Fatal("respond refused")
+	}
+	<-c3
 }

@@ -71,12 +71,17 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 				a.tdPage(c, p)
 				return
 			}
-			a.botRoomBanner(c, p, ts) // bots_chat.go: multi-bot room header & Goal Board
-			a.chatOrBotIM(c, p, ts)   // bots_im.go: a bot room's or a bot DM's bubble stream
+			a.botRoomBanner(c, p, ts)                                 // bots_chat.go: multi-bot room header & Goal Board
+			a.chatOrBotIM(c, p, ts)                                   // bots_im.go: a bot room's or a bot DM's bubble stream
 			col := ui.Column(c).Shrink(0).Padding(0, 9.1, 9.75, 9.75) // p1: pb-3 is 9.75 (was 9.8)
 			if !a.qwQuickChat() {
 				split := cvSplitTreeOf(a.cvs.trees, a.current) != nil
-				cmpInColumnW(col, a.t2ListPadR(col, ts, cgListPadR), a.ccwMaxW(), a.paneComposerW(col, split))
+				w := a.paneComposerW(col, split)
+				if ts != nil && a.botIMThread(ts.id) {
+					cmpInBotIMColumnW(col, a.ccwMaxW(), w)
+				} else {
+					cmpInColumnW(col, a.t2ListPadR(col, ts, cgListPadR), a.ccwMaxW(), w)
+				}
 			}
 			a.cgRevealFade(c, col, cgRevInput).Children(func() { // cg_reveal.go
 				a.a1GenErrorBanner(c, p, ts) // a1_main.go: first in the composer column, as in Chat.tsx
@@ -142,7 +147,7 @@ func (a *App) home(c *ui.Context, p *theme.Palette) {
 			})
 			a.a1HomeSuggestions(c, p) // a1_main.go
 		}
-		a.cvHomeCTA(c, p)         // chatview_home.go: no-provider CTA
+		a.cvNoModelCTA(c, p)      // chatview_home.go: no usable model guidance
 		if a.client == nil {
 			ui.Row(c).Gap(6.5).Margin(13, 0, 0, 0).AlignItems(ui.Center).Children(func() {
 				ui.Spinner(c).FontSize(textSm).LineHeight(lhSm)
@@ -187,7 +192,7 @@ func (a *App) chat(c *ui.Context, p *theme.Palette, ts *threadState) {
 	a.fa7RetroListGap(c, ts) // fa7_retro.go
 	// lead_ui.go: Led by, Continued from / in
 	a.leadBannersView(c, p, leadAlmaRef(ts.id), 9.75, 9.75)
-	pane := ui.Box(c.Key("cv-list-pane")).Grow(1)
+	pane := ui.Box(c.Key("cv-list-pane")).Grow(1).MinHeight(0)
 	a.cmpNoteFree(pane)            // composer_expand.go
 	a.mpThreadFade(c, pane, ts.id) // mp_messages.go: the 120ms content fade
 	pane.Children(func() {
@@ -256,7 +261,7 @@ func (a *App) chatList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []
 	split := cvSplitTreeOf(a.cvs.trees, a.current) != nil
 	dockChat := a.ux34DockBuilding()
 	ls := a.chatListState(ts)
-	atEnd := ls.AtEnd() && jumpRow < 0 // msg_toolcull.go: rows above stay above
+	atEnd := ls.AtEnd() && jumpRow < 0                                    // msg_toolcull.go: rows above stay above
 	lt, lrDef, lb, ll := a.qwQcListPad(8.25, cgListPadR, 6.5, cgListPadL) // cg_align.go
 	if dockChat {
 		lrDef, ll = 4, 4
@@ -862,4 +867,22 @@ func cmpInColumnW(col ui.Element, listR, maxW, w float32) {
 	lerp := func(a, b float32) float32 { return a + (b-a)*f }
 	el, er := ccwExtra(w, maxW, cgListPadL, listR)
 	col.Padding(0, lerp(9.1, listR+cmpColPadR)+er, lerp(9.75, cmpColPadB), lerp(9.75, cmpColPadL)+el)
+}
+
+// cmpInBotIMColumnW stands the composer on a bot room's or bot DM's IM
+// bubble column (bots_im.go): the stream has no timeline rail and no
+// extra row padding (its bubbles span [botIMPadX+el, w-botIMPadX-er]),
+// so the composer takes the same column instead of chatList's deeper
+// insets (which left it narrower than the bubbles). Below 560pt (where
+// ccwExtra is always 0) it eases back toward the 9.75/9.1 insets so the
+// toolbar keeps its room and the composer is never narrower than the
+// stream.
+func cmpInBotIMColumnW(col ui.Element, maxW, w float32) {
+	f := float32(1)
+	if w > 0 {
+		f = min(max((w-380)/180, 0), 1)
+	}
+	lerp := func(a, b float32) float32 { return a + (b-a)*f }
+	el, er := ccwExtra(w, maxW, botIMPadX, botIMPadX)
+	col.Padding(0, lerp(9.1, botIMPadX)+er, lerp(9.75, cmpColPadB), lerp(9.75, botIMPadX)+el)
 }

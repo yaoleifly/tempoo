@@ -9,6 +9,12 @@ import Observation
 @Observable
 final class BotsModel {
     private(set) var bots: [BotProfile] = []
+    /// Whether `bots` stand in an order a person gave them, on any device;
+    /// nil from a computer whose Alma predates that, which can't keep one.
+    private(set) var arranged: Bool?
+    /// An order on its way to the computer: a list read meanwhile may still
+    /// be the old one.
+    @ObservationIgnored private var ordering: [String]?
     private(set) var templates: [BotTemplate] = []
     private(set) var proposals: [BotProposal] = []
     private(set) var rooms: [BotRoom] = []
@@ -24,8 +30,26 @@ final class BotsModel {
     private(set) var supported = true
     private(set) var loaded = false
     private(set) var lastError: String?
+    /// Why the bots or the rooms themselves could not be read, for their page
+    /// to say: with nothing said, a read that fails looks like having none.
+    private(set) var listError: String?
 
-    private var reloadTask: Task<Void, Never>?
+    @ObservationIgnored private var reloadTask: Task<Void, Never>?
+    /// Asked for again while a read was under way: one more follows it.
+    @ObservationIgnored private var reloadAgain = false
+    /// `reloadTask` only waits to try a failed read again.
+    @ObservationIgnored private var reloadWaiting = false
+    @ObservationIgnored private var reloadAPI: AlmaAPI?
+    /// Grows as the phone turns to another Mac: a read begun before it
+    /// belongs to the last one.
+    @ObservationIgnored private var generation = 0
+
+    /// Where the bots and rooms are kept between launches.
+    @ObservationIgnored var cache: ThreadCache?
+    @ObservationIgnored private var saved: JSONValue?
+    /// The waits before a failed read is tried again; then the next event,
+    /// or coming back to the app, asks.
+    @ObservationIgnored var retryDelays: [Duration] = [.seconds(1), .seconds(3), .seconds(10), .seconds(30)]
 
     var pendingProposals: [BotProposal] {
         proposals.filter { $0.status == "pending" }
@@ -35,8 +59,9 @@ final class BotsModel {
     /// Bots with no Mac behind them (ALMA_DEV_SCREEN=bots); a delete
     /// drops the row here instead of asking the server.
     private(set) var devSeeded = false
-    func devSeed(_ bots: [BotProfile], rooms: [BotRoom] = []) {
+    func devSeed(_ bots: [BotProfile], rooms: [BotRoom] = [], arranged: Bool? = nil) {
         self.bots = bots
+        self.arranged = arranged
         self.rooms = rooms
         devSeeded = true
         loaded = true
@@ -64,9 +89,13 @@ final class BotsModel {
     /// Those read as a messenger (BotIMStream), not as an agent's work log.
     func imKind(for threadId: String) -> BotIMKind? {
         if rooms.contains(where: { $0.threadId == threadId }) { return .room }
-        // The default bot's chat is Alma's own conversation, not a bot DM.
-        if bots.contains(where: { !$0.isDefault && $0.dmThreadId == threadId }) { return .dm }
-        return nil
+        return dmBot(for: threadId) == nil ? nil : .dm
+    }
+
+    /// The bot whose own 1:1 chat this thread is. The default bot's is Alma's
+    /// own conversation, not a bot DM.
+    func dmBot(for threadId: String) -> BotProfile? {
+        bots.first { !$0.isDefault && $0.dmThreadId == threadId }
     }
 
     /// Who in a room is thinking now, longest first: what the newest
@@ -125,51 +154,192 @@ final class BotsModel {
         }
     }
 
-    func scheduleRefresh(_ api: AlmaAPI?) {
+    /// Reads the bots and rooms again. Asked for while a read is under way,
+    /// one more follows it: a room at work sends an event every few hundred
+    /// milliseconds, and starting over at each left a slow link without the
+    /// lists for as long as the room talked. `restart` is for a link that is
+    /// new, where the read under way may never be answered.
+    func scheduleRefresh(_ api: AlmaAPI?, restart: Bool = false) {
+        guard let api else { return }
+        if reloadTask != nil, !restart, !reloadWaiting, reloadAPI === api {
+            reloadAgain = true
+            return
+        }
         reloadTask?.cancel()
+        reloadAPI = api
+        reloadAgain = false
+        reloadWaiting = false
         reloadTask = Task { [weak self] in
-            await self?.refresh(api)
+            var failures = 0
+            while let self, !Task.isCancelled {
+                self.reloadAgain = false
+                let read = await self.refresh(api)
+                guard !Task.isCancelled else { return }
+                if read {
+                    failures = 0
+                    if self.reloadAgain { continue }
+                } else if failures < self.retryDelays.count {
+                    self.reloadWaiting = true
+                    try? await Task.sleep(for: self.retryDelays[failures])
+                    guard !Task.isCancelled else { return }
+                    self.reloadWaiting = false
+                    failures += 1
+                    continue
+                }
+                self.reloadTask = nil
+                self.reloadAPI = nil
+                return
+            }
         }
     }
 
-    func refresh(_ api: AlmaAPI?) async {
-        guard let api else { return }
-        let started = Date()
+    /// Whether everything was read. The bots, the rooms and the chat apps'
+    /// groups are three requests, and one that fails leaves the other two
+    /// standing: together, a failed list of groups kept every bot and room
+    /// off the chat list, and their chats fell into the projects under it
+    /// (Discord: Elon#24).
+    @discardableResult
+    func refresh(_ api: AlmaAPI?) async -> Bool {
+        guard let api else { return false }
+        let started = Date(), generation = generation
+        async let roomsReq = api.rooms()
+        async let groupsReq = api.groupTargets()
+        var failure: Error?, listFailure: Error?
         do {
-            guard let overview = try await api.botsOverview() else {
-                supported = false
-                loaded = true
-                return
+            let overview = try await api.botsOverview()
+            // Their page shows the bots at once; only the chat list waits
+            // for the rooms too (`loaded`), or a room's chat would be
+            // anybody's for that long.
+            if let overview, generation == self.generation, !Task.isCancelled {
+                supported = true
+                bots = ordering.map { BotsSidebar.inOrder(overview.bots, $0) } ?? overview.bots
+                if ordering == nil, arranged != overview.arranged { arranged = overview.arranged }
+                templates = overview.templates
+                proposals = overview.proposals
             }
-            supported = true
-            async let roomsReq = api.rooms()
-            async let groupsReq = api.groupTargets()
-            let (fetchedRooms, fetchedGroups) = try await (roomsReq, groupsReq)
-            bots = overview.bots
-            templates = overview.templates
-            proposals = overview.proposals
-            rooms = fetchedRooms
-            // The rooms as read are newer than an event they began after.
-            for (id, at) in thinkingAt where at < started {
-                thinkingAt.removeValue(forKey: id)
-                thinkingByRoom.removeValue(forKey: id)
+            let fetchedRooms: (rooms: [BotRoom], raw: JSONValue)?
+            do { fetchedRooms = try await roomsReq } catch { fetchedRooms = nil; failure = error; listFailure = error }
+            guard generation == self.generation, !Task.isCancelled else { return false }
+            guard let overview else {
+                lastError = nil
+                say(String(localized: "Alma on this computer doesn't answer for bots right now. Restart Alma there; if that doesn't help, install its latest version again."))
+                // An Alma from before bots, unless it had some before: then
+                // the part that answers for them isn't running, and what the
+                // phone has is all there is of whose chats are whose.
+                if bots.isEmpty {
+                    supported = false
+                    loaded = true
+                    keep(nil)
+                }
+                return true
             }
+            if let fetchedRooms {
+                rooms = fetchedRooms.rooms
+                // The rooms as read are newer than an event they began after.
+                for (id, at) in thinkingAt where at < started {
+                    thinkingAt.removeValue(forKey: id)
+                    thinkingByRoom.removeValue(forKey: id)
+                }
+                keep((overview.raw, fetchedRooms.raw, overview.arranged))
+            }
+            loaded = true
+        } catch {
+            failure = error
+            listFailure = error
+            // The rooms stand on their own too.
+            if let fetched = try? await roomsReq, generation == self.generation, !Task.isCancelled { rooms = fetched.rooms }
+        }
+        do {
+            let fetchedGroups = try await groupsReq
+            guard generation == self.generation, !Task.isCancelled else { return false }
             groupTargets = fetchedGroups.targets
             groupMemberships = fetchedGroups.memberships
             channelBindings = fetchedGroups.bindings
-            lastError = nil
-            loaded = true
-        } catch is CancellationError {
-            return
         } catch {
-            lastError = error.localizedDescription
+            failure = failure ?? error
+        }
+        guard generation == self.generation, !Task.isCancelled else { return false }
+        lastError = failure?.localizedDescription
+        say(listFailure?.localizedDescription)
+        return failure == nil
+    }
+
+    /// Puts the bots in the order given, on every device: here at once, and
+    /// as they were if the computer can't keep it, which `failed` hears of.
+    /// No ids: the order they were made in.
+    func order(_ ids: [String], _ api: AlmaAPI?, failed: @escaping (String) -> Void) {
+        let before = (bots, arranged), generation = generation
+        if !ids.isEmpty { bots = BotsSidebar.inOrder(bots, ids) }
+        arranged = !ids.isEmpty
+        guard let api else { return }
+        ordering = ids
+        Task {
+            var failure: Error?
+            do { try await api.orderBots(ids) } catch { failure = error }
+            // Another drag has its own order under way.
+            guard generation == self.generation, ordering == ids else { return }
+            ordering = nil
+            if let failure {
+                (bots, arranged) = before
+                failed(failure.localizedDescription)
+            }
+            scheduleRefresh(api)
         }
     }
 
+    /// Each reason once in the connection log: a read that fails is tried
+    /// again and again.
+    private func say(_ reason: String?) {
+        guard listError != reason else { return }
+        listError = reason
+        if let reason { Log.app.error("bots and rooms not read: \(reason)") }
+    }
+
+    // MARK: The phone's copy
+
+    /// The bots and rooms as they were last time, until the Mac answers:
+    /// the chat list has a copy of its own, and without this one the bots'
+    /// and rooms' chats were in it as anybody's, under their project, for
+    /// as long as the Mac took, or was away.
+    func restore(_ copy: JSONValue?) {
+        guard !loaded, let copy, let list = copy["bots"]?.array else { return }
+        saved = copy
+        bots = list.compactMap(BotProfile.init)
+        rooms = (copy["rooms"]?.array ?? []).compactMap(BotRoom.init)
+        arranged = copy["arranged"]?.bool
+        supported = true
+        loaded = true
+    }
+
+    private func keep(_ read: (bots: JSONValue, rooms: JSONValue, arranged: Bool?)?) {
+        let copy = read.map { read in
+            var o: [String: JSONValue] = ["bots": read.bots, "rooms": .array((read.rooms.array ?? []).map { room in
+                // Who was thinking then says nothing about later.
+                guard var o = room.object else { return room }
+                o["runtime"] = nil
+                return .object(o)
+            })]
+            if let arranged = read.arranged { o["arranged"] = .bool(arranged) }
+            return JSONValue.object(o)
+        }
+        guard copy != saved || copy == nil else { return }
+        saved = copy
+        cache?.save(bots: copy)
+    }
+
     func clear() {
+        generation += 1
         reloadTask?.cancel()
         reloadTask = nil
+        reloadAPI = nil
+        reloadAgain = false
+        reloadWaiting = false
+        cache = nil
+        saved = nil
+        supported = true
         bots = []
+        arranged = nil
+        ordering = nil
         templates = []
         proposals = []
         rooms = []
@@ -181,6 +351,7 @@ final class BotsModel {
         thinkingAt = [:]
         loaded = false
         lastError = nil
+        listError = nil
     }
 }
 

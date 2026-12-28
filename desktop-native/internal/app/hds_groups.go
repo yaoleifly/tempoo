@@ -640,6 +640,7 @@ func (a *App) hdsGroupHeader(c *ui.Context, p *theme.Palette, sel hdsSel, key st
 			wsCopy = &w
 		}
 		a.hdsOpenCtx(&hdsCtxMenu{
+			host:      hostID,
 			group:     &gCopy,
 			groupTabs: tabs,
 			groupWS:   wsCopy,
@@ -715,7 +716,7 @@ func (a *App) hdsGroupCtxMenuItems(c *ui.Context, p *theme.Palette, sel hdsSel, 
 	if m.groupWS != nil && sel.Store != nil {
 		if sbMenuItem(c, p, "grp-new", luFolderPlus, p.Foreground, i18n.T("herdr.groups.newChat", "New chat in group"), p.Foreground, nil).Clicked() && open {
 			s.ctxMenu = nil
-			a.hdsNewTabWithGroup(sel, *m.groupWS, a.hdsFallbackAgent(sel.State.Installed), &g)
+			a.hdncNewChatIn(sel, *m.groupWS, &g)
 		}
 	}
 	if sbMenuItem(c, p, "grp-rename", hdsIPencil, p.Foreground, i18n.T("herdr.groups.rename", "Rename group…"), p.Foreground, nil).Clicked() && open {

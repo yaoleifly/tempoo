@@ -301,6 +301,12 @@ type engine struct {
 	// value, which takes the press as it moves (dragMove), or 0.
 	pressDragger uint64
 	focused      uint64
+
+	// alma patch: buttonHeld is whether the primary button is down since a
+	// press in the window (PointerHeld), and pressLost, whether the frames
+	// since stopped building what it pressed.
+	buttonHeld, pressLost bool
+
 	// texts are selectable paragraphs in build order; selection spans those
 	// of one Selectable container (textselection.go).
 	texts        []*state
@@ -417,6 +423,10 @@ type engine struct {
 	ime struct {
 		state platform.TextInputState
 		base  int
+		// preedit is what an input method composes in the element in, which
+		// takes text without a client.
+		preedit string
+		in      uint64
 	}
 	// drag is the value being dragged within the window.
 	drag        *valueDrag
@@ -583,6 +593,7 @@ func (rt *engine) defaultTheme() *Theme {
 // desktop's preferences.
 func (rt *engine) themeChanged() {
 	rt.darkKnown, rt.prefsKnown = false, false
+	rt.follow.quiet = false // alma patch
 	rt.redraw, rt.repaintDue = false, time.Time{}
 	rt.host.requestFrame()
 }
@@ -684,6 +695,7 @@ func (rt *engine) runFrame() {
 			break
 		}
 	}
+	zoomed := false // alma patch
 	if rt.zoomChanged {
 		// Zoomed in the last pass: laid out at the new size, and built
 		// at it in the next frame.
@@ -693,6 +705,7 @@ func (rt *engine) runFrame() {
 		rt.c.titleBar = rt.titleBar()
 		rt.painted = [3]float32{w, h, scale}
 		rt.host.requestFrame()
+		zoomed = true // alma patch
 	}
 	if rt.stats != nil {
 		rt.stats.passes = rt.pass + 1
@@ -758,9 +771,13 @@ func (rt *engine) runFrame() {
 	}
 	rt.announcements = rt.announcements[:0]
 	rt.next()
+	if zoomed { // alma patch: the frame asked for above is built anew
+		rt.follow.quiet = false
+	}
 	if len(rt.retried) > 0 || len(rt.keys) > 0 {
 		// The keys retried, and those waiting for an element that took
 		// one (routeKeys), route in a frame built anew, at once.
+		rt.follow.quiet = false // alma patch
 		rt.redraw, rt.repaintDue = false, time.Time{}
 		rt.host.requestFrame()
 	}
@@ -1074,6 +1091,7 @@ func (rt *engine) prune() {
 		if s.seen != rt.frame || s.pass != rt.pass {
 			if rt.pressed == s {
 				rt.pressed = nil
+				rt.pressLost = true
 			}
 			if !rt.keptAlive(s) {
 				if s.textAdapter != nil {

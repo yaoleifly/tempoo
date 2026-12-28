@@ -281,6 +281,8 @@ func TestFile(t *testing.T) {
 
 func TestImage(t *testing.T) {
 	reg, s := setup(t)
+	// Linux keeps the data below a dot folder (Discord: yyyyyvcd).
+	s.DataDir = filepath.Join(t.TempDir(), ".local", "share", "alma")
 	name := strings.Repeat("ab", 16) + ".webp"
 	dir := filepath.Join(s.DataDir, "herdr", "images")
 	os.MkdirAll(dir, 0o755)

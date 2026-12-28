@@ -84,10 +84,18 @@ struct SourceMetrics: Equatable {
         case code
         /// A change: smaller, with some room around each line.
         case diff
+        /// An edit in an agent's chat, smaller still (EditDiff).
+        case edit
 
-        var font: Font { self == .code ? .code : .system(.footnote, design: .monospaced) }
+        var font: Font {
+            switch self {
+            case .code: .code
+            case .diff: .system(.footnote, design: .monospaced)
+            case .edit: .system(.caption, design: .monospaced)
+            }
+        }
         /// Above and below a line, together.
-        var pad: CGFloat { self == .code ? 0 : 3 }
+        var pad: CGFloat { self == .diff ? 3 : 0 }
     }
 
     @MainActor private static var known: [Key: SourceMetrics] = [:]

@@ -38,6 +38,7 @@ import {
     capturePace,
     DEEP_IDLE_MS,
     DEFAULT_SENSITIVE_APPS,
+    IPhoneMirroringWatch,
     NO_POWER_LIMITS,
     parsePmset,
     prebuiltSwiftHelper,
@@ -434,6 +435,9 @@ export class ActivityRecorderService {
     private power: PowerState = NO_POWER_LIMITS;
     private powerTimer: NodeJS.Timeout | null = null;
     private captureInFlight = false;
+    private readonly mirroring = new IPhoneMirroringWatch(
+        () => new Promise(resolve => execFile('/usr/bin/pgrep', ['-x', 'iPhone Mirroring'], { timeout: 5_000 }, err => resolve(!err)))
+    );
     // Native (ScreenCaptureKit-via-daemon) capture: null = not yet probed,
     // true = in use, false = unavailable this session (fell back to desktopCapturer).
     private useNativeCapture: boolean | null = null;
@@ -837,6 +841,7 @@ export class ActivityRecorderService {
                 bundleId: payload.bundleId || this.frontmost.bundleId,
                 appName: payload.appName || this.frontmost.appName,
             };
+            this.mirroring.front(this.frontmost.bundleId);
         }
 
         if (this.screenLocked) return;
@@ -1005,6 +1010,7 @@ export class ActivityRecorderService {
         };
 
         try {
+            if (process.platform === 'darwin' && (await this.mirroring.isOpen())) return;
             // Capture the primary display. On macOS this prefers the
             // ScreenCaptureKit daemon (capture + encode off the main process),
             // otherwise Electron's cross-platform desktopCapturer.

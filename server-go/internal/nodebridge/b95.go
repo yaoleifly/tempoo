@@ -21,6 +21,12 @@ func (c *Client) Weixin(ctx context.Context, body []byte) ([]byte, error) {
 	return c.b95(ctx, "weixin", body)
 }
 
+// PluginChannel posts one text to Node's /__alma_go/pluginchannel-rt: the
+// plugin that carries the chat sends it (#382).
+func (c *Client) PluginChannel(ctx context.Context, body []byte) ([]byte, error) {
+	return c.b95(ctx, "pluginchannel-rt", body)
+}
+
 func (c *Client) b95(ctx context.Context, path string, body []byte) ([]byte, error) {
 	addr := c.addrFor(ctx)
 	if addr == "" {

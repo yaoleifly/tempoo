@@ -67,6 +67,9 @@ var hdcFakeWsIcons string
 // hdcFakeWsIconPut is the last PUT /api/herdr/workspace-icons body.
 var hdcFakeWsIconPut atomic.Value
 
+// hdcE2EScreen, when set, changes what pane id's terminal shows.
+var hdcE2EScreen func(id, text string) string
+
 // hdcE2EFixture, when set, changes the fixture hdcE2ESetup serves.
 var hdcE2EFixture func(*hdcFixture)
 
@@ -189,6 +192,9 @@ func hdcFakeHerdr(t *testing.T, fx *hdcFixture, more ...func(*http.ServeMux)) *h
 		if req.Method == "pane.read" {
 			id, _ := req.Params["pane_id"].(string)
 			text := fx.Screens[id]
+			if hdcE2EScreen != nil {
+				text = hdcE2EScreen(id, text)
+			}
 			if req.Params["format"] != "ansi" {
 				text = herdr.PromptStripAnsi(text)
 			}
@@ -387,6 +393,18 @@ type hdcE2E struct {
 	cur string
 }
 
+// offers is whether the open chat's empty box shows s as its ghost text,
+// which no text on the screen has: it is the field's placeholder.
+func (e *hdcE2E) offers(s string) bool {
+	st := e.a.hdcSt()
+	for key, ps := range st.panes {
+		if ps.suggestion != "" && hdcGhost(st.draft(key), herdr.ReplyChips(ps.suggestion, nil)) == s {
+			return true
+		}
+	}
+	return false
+}
+
 // idle plays d of frames. It builds the window first: a test that calls
 // the app directly (findKey, hdsOpenSearch) stands in for the key or click
 // that would have, and the herdr faces no longer build it every frame.
@@ -461,6 +479,7 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 		}
 		cgDocRoot(ui.Box(c).Fill().Background(pl.Background)).Children(func() {
 			if hdcE2EDock {
+				a.hdsFollowRoute() // as hdsPage does: the dock is the routed chat's
 				ui.Row(c.Key("hdc-e2e-row")).Fill().AlignItems(ui.Stretch).Padding(0, 0, 0, 266).Children(func() {
 					if a.bpFocusActive() { // the dock fills, as main() steps aside
 						a.hdcFillFrame()
@@ -582,7 +601,7 @@ func testE2EHdc(t *testing.T, dark bool) {
 	// Idle with a suggestion.
 	e.cur = "p2"
 	tt.Frame()
-	e.until(t, "suggestion", func() bool { return tt.HasText("Run the tests") })
+	e.until(t, "suggestion", func() bool { return e.offers("Run the tests") })
 	tt.Move(640, 5)
 	e.idle(1200 * time.Millisecond)
 	shot(t, tt, "idle-"+scheme)

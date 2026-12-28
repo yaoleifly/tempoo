@@ -108,6 +108,66 @@ func TestInstallerScriptSilentUpdateHardening(t *testing.T) {
 	}
 }
 
+// An update leaves a Start menu shortcut the user changed alone; a first
+// install, and the installer opened by hand, write it.
+func TestInstallerKeepsTheStartMenuShortcut(t *testing.T) {
+	c := &Config{Name: "Alma", Slug: "alma", Identifier: "com.yetone.alma", Version: "0.4.2758"}
+	script, err := installerScript(c, `C:\stage\a.exe`, "Alma.exe", "  File \"C:\\stage\\Alma.exe\"\n", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := 0
+	for _, line := range []string{
+		"IfSilent 0 mygo_shortcut\n",
+		`ReadRegStr $R0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\com.yetone.alma" "InstallLocation"`,
+		`StrCmp $R0 "$INSTDIR" 0 mygo_shortcut`,
+		`IfFileExists "$SMPROGRAMS\Alma.lnk" mygo_shortcut_kept`,
+		"  mygo_shortcut:\n",
+		`CreateShortCut "$SMPROGRAMS\Alma.lnk" "$INSTDIR\Alma.exe"`,
+		"  mygo_shortcut_kept:\n",
+		`WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\com.yetone.alma" "InstallLocation"`,
+	} {
+		i := strings.Index(script[last:], line)
+		if i < 0 {
+			t.Fatalf("missing, or out of order: %s", line)
+		}
+		last += i
+	}
+}
+
+// The page of the folder turns down one the user can't write in: without
+// administrator rights that is Program Files, where NSIS's own answer is
+// "Abort, Retry or Ignore?" at the first file.
+func TestInstallerChecksTheFolder(t *testing.T) {
+	c := &Config{Name: "Alma", Slug: "alma", Identifier: "com.yetone.alma", Version: "0.4.3156"}
+	c.Windows.InstallDirName = "Alma Native"
+	script, err := installerScript(c, `C:\stage\a.exe`, "Alma.exe", "  File \"C:\\stage\\Alma.exe\"\n", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := 0
+	for _, line := range []string{
+		"!define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckInstallDir\n!insertmacro MUI_PAGE_DIRECTORY\n",
+		"Function CheckInstallDir\n",
+		`FileOpen $0 "$INSTDIR\mygo-write-test.tmp" w`,
+		"  IfErrors denied\n",
+		`StrCpy $INSTDIR "$LOCALAPPDATA\Programs\Alma Native"`,
+		`MessageBox MB_OK|MB_ICONEXCLAMATION "Alma can't write to this folder:`,
+		"  Abort\n",
+		"FunctionEnd\n",
+		"\nSection\n",
+	} {
+		i := strings.Index(script[last:], line)
+		if i < 0 {
+			t.Fatalf("missing, or out of order: %s", line)
+		}
+		last += i
+	}
+	if n := strings.Count(script, "Call CheckInstallDir"); n != 0 {
+		t.Fatalf("CheckInstallDir is called %d times outside its page: a silent update must not run it", n)
+	}
+}
+
 func TestCloseAppPS1Hardening(t *testing.T) {
 	for _, want := range []string{
 		"Get-CimInstance Win32_Process -ErrorAction Stop",

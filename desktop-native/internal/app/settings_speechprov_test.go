@@ -105,8 +105,8 @@ func TestSpeechProvidersOrder(t *testing.T) {
 		}
 		return strings.Join(out, ",")
 	}
-	const intl = "deepgram,soniox,dashscope,doubao,mimo,assemblyai,gladia,openai-compatible,murf"
-	const zh = "dashscope,doubao,mimo,deepgram,soniox,assemblyai,gladia,openai-compatible,murf"
+	const intl = "deepgram,soniox,dashscope,doubao,mimo,assemblyai,gladia,murf,openai-compatible"
+	const zh = "dashscope,doubao,mimo,deepgram,soniox,assemblyai,gladia,murf,openai-compatible"
 	for tag, want := range map[string]string{
 		"en": intl, "en-US": intl, "ja": intl, "": intl,
 		"zh": zh, "zh-CN": zh, "zh_CN": zh, "zh-Hans": zh, "zh-Hans-CN": zh, "ZH-cn": zh,
@@ -145,7 +145,7 @@ func TestSpeechProviderDirections(t *testing.T) {
 	if got := vals(speechProviderOpts(selOpt{"local", ""}, false)); got != "deepgram,soniox,dashscope,doubao,mimo,assemblyai,gladia,openai-compatible" {
 		t.Errorf("speech input picker: %s", got)
 	}
-	if got := vals(speechProviderOpts(selOpt{"", ""}, true)); got != "deepgram,soniox,dashscope,doubao,mimo,murf" {
+	if got := vals(speechProviderOpts(selOpt{"", ""}, true)); got != "deepgram,soniox,dashscope,doubao,mimo,murf,openai-compatible" {
 		t.Errorf("read aloud picker: %s", got)
 	}
 	keyed := func(id string) map[string]any {

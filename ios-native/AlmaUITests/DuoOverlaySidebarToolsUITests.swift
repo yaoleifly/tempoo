@@ -75,7 +75,15 @@ final class DuoOverlaySidebarToolsUITests: XCTestCase {
         XCTAssertNotNil(gear, "no Settings button with the list open")
         guard let gear else { return }
         XCTAssertLessThan(gear.frame.midX, 400, "Settings is not in the list: \(gear.frame)")
+        // At the top, over the list's first rows: pushed down it is the same
+        // fault as an empty panel, only by less (postmortem 552).
+        XCTAssertLessThan(gear.frame.midY, 110, "the list is pushed down: \(gear.frame)")
+        XCTAssertTrue(app.staticTexts["Recently Deleted"].firstMatch.isHittable || app.buttons["Recently Deleted"].firstMatch.isHittable,
+                      "the list's rows don't show")
         XCTAssertFalse(gears.contains { $0.frame.midX > 700 }, "Settings still on the dimmed page")
+        // Where it stands now: once the menu is open the same query finds the
+        // menu's own Settings row.
+        let gearFrame = gear.frame
         gear.tap()
         // A narrow list's gear is a menu: its Settings row lines up with
         // its Control Computer row.
@@ -84,12 +92,37 @@ final class DuoOverlaySidebarToolsUITests: XCTestCase {
         sleep(1)
         let cc = control.frame
         let all = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Settings'")).allElementsBoundByIndex
-        let row = all.filter { $0.exists && $0.frame != gear.frame && abs($0.frame.minX - cc.minX) < 40 && $0.frame.height > 0 }.first
-        XCTAssertNotNil(row, "no Settings row in the menu: control \(cc), gear \(gear.frame), candidates \(all.map { "\($0.elementType.rawValue) \($0.frame)" })")
+        let row = all.filter { $0.exists && $0.frame != gearFrame && abs($0.frame.minX - cc.minX) < 40 && $0.frame.height > 0 }.first
+        XCTAssertNotNil(row, "no Settings row in the menu: control \(cc), gear \(gearFrame), candidates \(all.map { "\($0.elementType.rawValue) \($0.frame)" })")
         guard let row else { return }
         if row.isHittable { row.tap() } else { row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
         sleep(1)
         shot("duo-overlay-settings")
         XCTAssertTrue(settingsShown(app), "Settings didn't open")
+    }
+
+    /// The slid-in list's side switch: herdr's page comes in over the chats
+    /// inside the column, and the chats come back (the two pages stand side
+    /// by side, SidePager).
+    func testTheSidesSwitchInsideTheOverlaidList() throws {
+        let app = launch()
+        app.buttons["Show Sidebar"].firstMatch.tap()
+        let empty = app.staticTexts["No chats yet"].firstMatch
+        XCTAssertTrue(empty.waitForExistence(timeout: 10), "the list doesn't show")
+        XCTAssertLessThan(empty.frame.maxX, 330, "the list is not in its column: \(empty.frame)")
+        sleep(2)
+        let agents = app.buttons.matching(identifier: "Agents").allElementsBoundByIndex.first { $0.isHittable && $0.frame.midX < 330 }
+        XCTAssertNotNil(agents, "no Agents button in the list: \(app.buttons.allElementsBoundByIndex.map { $0.label })")
+        agents?.tap()
+        sleep(1)
+        shot("duo-overlay-herdr")
+        XCTAssertFalse(empty.isHittable, "the chat list is still on show under herdr")
+        let chats = app.buttons.matching(NSPredicate(format: "label IN {'Chats', 'Alma'}")).allElementsBoundByIndex.first { $0.isHittable && $0.frame.midX < 330 }
+        XCTAssertNotNil(chats, "no way back to the chats: \(app.buttons.allElementsBoundByIndex.map { $0.label })")
+        chats?.tap()
+        XCTAssertTrue(empty.waitForExistence(timeout: 5), "the chat list didn't come back")
+        sleep(1)
+        XCTAssertTrue(empty.isHittable, "the chat list isn't back on show")
+        shot("duo-overlay-chats-again")
     }
 }

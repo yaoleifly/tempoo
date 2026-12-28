@@ -293,6 +293,9 @@ final class BotIMStreamTests: XCTestCase {
         // Alma's own conversation stays an Alma chat.
         XCTAssertNil(model.imKind(for: "th_main"))
         XCTAssertNil(model.imKind(for: "th_plain"))
+        // The bot whose face and name title the chat; a room and Alma's have none.
+        XCTAssertEqual(model.dmBot(for: "th_dm")?.name, "Writer")
+        for id in ["th_room", "th_main", "th_plain"] { XCTAssertNil(model.dmBot(for: id), id) }
     }
     /// The bot DM reply @MindfulReturn's screenshot showed as typed: bold
     /// runs against CJK punctuation, a pipe table, lists under bold labels
@@ -340,6 +343,63 @@ final class BotIMStreamTests: XCTestCase {
         let rows = BotIMLayout.rows(for: [m], kind: .dm)
         XCTAssertEqual(rows.count, 1)
         XCTAssertEqual(rows.first?.side, .theirs)
+    }
+
+    /// A room's reply says what it was written with, as the computer recorded
+    /// it (X: @ycyc0421); a bot whose model changed starts a new group, which
+    /// names the new one. A DM draws no name, so nothing splits there.
+    func testRoomRepliesSayWhatTheyRanOn() {
+        let msgs = ranMessages()
+        let rows = BotIMLayout.rows(for: msgs, kind: .room)
+        XCTAssertEqual(rows.map { $0.author?.ran }, [nil, "Claude Code · Opus 5.6", "Claude Code · Opus 5.6", nil, "Alma · Claude Opus 5.6",
+                                                     "An agent with quite a long name · Qwen3 Coder 480B A35B Instruct", "Claude Opus 5.6"])
+        XCTAssertEqual(rows.map(\.groupHead), [true, true, false, true, true, true, true])
+        XCTAssertEqual(BotIMLayout.rows(for: msgs, kind: .dm).map(\.groupHead), [true, true, false, true, false, true, true])
+    }
+
+    private func ranMessages() -> [ChatMessage] {
+        func said(_ id: String, _ at: Double, _ name: String, _ harness: String?, _ model: String?, _ text: String) -> ChatMessage {
+            var author: [String: JSONValue] = ["botId": .string(name), "slug": .string(name.lowercased()), "name": .string(name), "color": "#60a5fa"]
+            if let harness, let model { author["harness"] = .string(harness); author["modelName"] = .string(model) }
+            return message(id, at, text: text, extra: ["botAuthor": .object(author)])
+        }
+        return [
+            message("u1", 0, role: "user", text: "Can someone look at the login page?"),
+            said("b1", 5, "Developer", "Claude Code", "Opus 5.6", "On it."),
+            said("b2", 10, "Developer", "Claude Code", "Opus 5.6", "The button was behind the keyboard. Fixed."),
+            said("b3", 15, "Designer", nil, nil, "Ok."),
+            said("b4", 20, "Designer", "Alma", "Claude Opus 5.6", "The spacing is right now."),
+            said("b5", 25, "Researcher", "An agent with quite a long name", "Qwen3 Coder 480B A35B Instruct", "Yes."),
+            said("b6", 30, "Alma", "Alma", "Claude Opus 5.6", "I'll write it up."),
+        ]
+    }
+
+    /// The same room, for the eye: /tmp/bot-im-md/bot-ran-{light,dark}.png on
+    /// the simulator's host.
+    func testRoomRanShots() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let dir = "/tmp/bot-im-md"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let msgs = ranMessages()
+        let rows = BotIMLayout.rows(for: msgs, kind: .room)
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let window = UIWindow(windowScene: scene)
+            window.overrideUserInterfaceStyle = style
+            window.frame = CGRect(x: 0, y: 0, width: 402, height: 640)
+            window.rootViewController = UIHostingController(rootView: VStack(spacing: 0) {
+                ForEach(Array(zip(rows, msgs)), id: \.0.messageId) { row, m in BotIMRow(info: row, message: m) }
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.Personal.page))
+            window.makeKeyAndVisible()
+            RunLoop.main.run(until: Date().addingTimeInterval(1.0))
+            window.layoutIfNeeded()
+            let img = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+            try? img.pngData()?.write(to: URL(fileURLWithPath: "\(dir)/bot-ran-\(style == .dark ? "dark" : "light").png"))
+            window.isHidden = true
+        }
     }
 
     /// Screenshots of that reply in a bot DM bubble, light and dark, for the

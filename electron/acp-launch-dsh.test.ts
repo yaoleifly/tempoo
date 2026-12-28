@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync, chmodSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { BUILTIN_ACP_AGENTS, acpAgentKeyEnv, buildAcpEnv, clearAcpProbeCaches, isDshCommand, resolveAcpLaunch } from './acp-launch';
+import { BUILTIN_ACP_AGENTS, acpAgentKeyEnv, acpAgentModelId, buildAcpEnv, clearAcpProbeCaches, isDshCommand, resolveAcpLaunch } from './acp-launch';
 
 // DeepSeek Harness serves ACP itself: `dsh --profile acp` (Discord: ivan_lu).
 describe('DeepSeek Harness ACP launch', () => {
@@ -45,5 +45,15 @@ describe('DeepSeek Harness ACP launch', () => {
         expect(isDshCommand('/opt/homebrew/bin/dsh')).toBe(true);
         expect(isDshCommand('C:\\Users\\me\\AppData\\Roaming\\npm\\dsh.cmd')).toBe(true);
         expect(isDshCommand('claude-code-acp')).toBe(false);
+    });
+
+    it('asks each agent for a model by the name it goes by there', () => {
+        // Display names used as ids are cut to the id…
+        expect(acpAgentModelId('claude-code-acp', 'Default (recommended)')).toBe('default');
+        expect(acpAgentModelId('claude-code-acp', 'opus[1m]')).toBe('opus[1m]');
+        // …and the agents whose own ids look like one keep them.
+        expect(acpAgentModelId('/usr/local/bin/agy', 'Gemini 4 Neon (High)')).toBe('Gemini 4 Neon (High)');
+        expect(acpAgentModelId('dsh', '["deepseek","V4 (chat)"]')).toBe('["deepseek","V4 (chat)"]');
+        expect(acpAgentModelId('pi-acp', 'OpenRouter/x')).toBe('OpenRouter/x');
     });
 });

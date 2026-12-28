@@ -26,8 +26,8 @@ final class HerdrRecapTests: XCTestCase {
         let j: JSONValue = [
             "session_id": "s1", "made": false, "reason": "recent",
             "recaps": [
-                ["id": "r1", "text": "Fixed the build.", "time": "2026-12-09T08:00:00.123Z", "after": "m4"],
-                ["id": "r2", "text": "Shipped.", "time": "2026-12-09T09:00:00Z", "after": "m9"],
+                ["id": "r1", "text": "Fixed the build.", "ask": " Get the archive building \n", "time": "2026-12-09T08:00:00.123Z", "after": "m4"],
+                ["id": "r2", "text": "Shipped.", "ask": "", "time": "2026-12-09T09:00:00Z", "after": "m9"],
                 // Nothing to show, or nowhere to show it: left out.
                 ["id": "r3", "text": "", "after": "m9"],
                 ["id": "r4", "text": "No anchor."],
@@ -41,6 +41,11 @@ final class HerdrRecapTests: XCTestCase {
         XCTAssertEqual(a.recaps[0].after, "m4")
         XCTAssertEqual(a.recaps[0].text, "Fixed the build.")
         XCTAssertNotNil(a.recaps[0].time)
+        // What the user first asked; none found reads as an older computer's recap.
+        XCTAssertEqual(a.recaps[0].ask, "Get the archive building")
+        XCTAssertEqual(HerdrChatItem(recap: a.recaps[0]).ask, "Get the archive building")
+        XCTAssertNil(a.recaps[1].ask)
+        XCTAssertNil(recap("r9", after: "m1").ask)
         XCTAssertNotNil(a.recaps[1].time)
     }
 

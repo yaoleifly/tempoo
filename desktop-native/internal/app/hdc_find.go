@@ -24,6 +24,9 @@ func hdcFindKey(ps *hdcPaneSt) string { return "hdc:" + ps.key }
 func hdcFindText(it *herdr.ChatItem) string {
 	switch it.Kind {
 	case herdr.KindUser:
+		if relayNoteOf(it.Text) != nil { // relay_note.go: a folded pill
+			return ""
+		}
 		return hdcUserText(it.Text)
 	case herdr.KindAssistant:
 		return it.Text

@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ModelMessage, UIMessage } from 'ai';
 import { buildEffectiveMessages } from './compaction-view';
 import {
+    clearingMark,
     applyToolOutputsCleared,
     clearedToolOutputNote,
     clearOldModelToolOutputs,
@@ -131,5 +132,29 @@ describe('buildEffectiveMessages with a clearing boundary', () => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const tools = out.flatMap(m => m.parts as any[]).filter(p => p.toolCallId);
         expect(tools.map(p => p.output.startsWith('[Output cleared'))).toEqual([true, true, true, false, false, false]);
+
+        // A newer boundary whose call is gone leaves the older one in force (GitHub #670).
+        const gone = { id: 't--a2', message: { id: 'a2', role: 'assistant', parts: [{ type: 'text', text: 'on' }] } as UIMessage, metadata: { toolOutputsClearedThrough: 'c1_dup_4' } };
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const again = () =>
+            buildEffectiveMessages([...rows, gone])
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                .flatMap(m => m.parts as any[])
+                .filter(p => p.toolCallId)
+                .map(p => p.output.startsWith('[Output cleared'));
+        expect(again()).toEqual([true, true, true, false, false, false]);
+        expect(again()).toEqual([true, true, true, false, false, false]);
+        expect(warn).toHaveBeenCalledTimes(1);
+        warn.mockRestore();
+    });
+
+    it('says nothing when a later summary folded the call', () => {
+        const [u] = agentTurn(1, 10);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        expect(clearingMark([u], [{ toolOutputsClearedThrough: 'c2' }, { isCompactionIndicator: true, compactionSummary: 's' }])).toBeNull();
+        expect(warn).not.toHaveBeenCalled();
+        expect(clearingMark([u], [{ isCompactionIndicator: true, toolOutputsClearedThrough: 'c3' }])).toBeNull();
+        expect(warn).toHaveBeenCalledTimes(1);
+        warn.mockRestore();
     });
 });

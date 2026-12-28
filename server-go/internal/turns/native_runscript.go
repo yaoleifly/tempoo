@@ -166,6 +166,10 @@ func (t *turn) nativeRunScript(ctx context.Context, b PTCBridge, in *jsjson.Obje
 	// --- approval ---
 	md := jsonx.NewObject()
 	md.Set("toolCallId", toolCallID)
+	// A subagent's run_script skips the card like its Bash calls
+	// (bash_gate.go's isSubagent): Decide approves a subagent's request
+	// without asking, so no grant or pending approval is left behind.
+	md.Set("isSubagent", t.bashCtx != nil)
 	if src := t.p.NativeTools.RunScript.Source; src != nil {
 		md.Set("source", *src)
 	}

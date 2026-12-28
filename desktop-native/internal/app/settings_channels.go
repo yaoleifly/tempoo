@@ -62,6 +62,7 @@ type chState struct {
 	rf chRaftState
 	dt chDingtalkState
 	em chEmailState
+	pc chPluginState
 }
 
 func (st *chState) pick(key string) *chModelPick {
@@ -93,6 +94,8 @@ var chDefaults = map[string]map[string]any{
 	"weixin":   {"enabled": false, "defaultModel": ""},
 	"raft":     {"enabled": false, "credential": "", "defaultModel": ""},
 	"dingtalk": {"enabled": false, "clientId": "", "clientSecret": "", "defaultModel": "", "allowlistOnly": false, "allowedUserIds": []any{}, "allowedChatIds": []any{}},
+
+	"pluginChannels": {"chats": []any{}},
 }
 
 // chStrList is an ID list as the TSX normalises it: an array, or a JSON
@@ -163,9 +166,10 @@ func (a *App) settingsChannels(c *ui.Context, p *theme.Palette) {
 	if st.tab == "" {
 		st.tab = "telegram"
 	}
+	a.chPluginPoll(c, st)
 	a.w7ChFrame(st) // w7_reentry.go: a switched-to tab mounts afresh
 	sgStack(c, func() {
-		sgBlock(c, func() { chTabsList(c, p, st) })
+		sgBlock(c, func() { chTabsList(c, p, st, chTabsNow(&a.sw, st)) })
 		a.chShowInList(c, p)
 		sgStack(c.Key("ch-"+st.tab), func() {
 			switch st.tab {
@@ -183,12 +187,14 @@ func (a *App) settingsChannels(c *ui.Context, p *theme.Palette) {
 				a.chRaft(c, p, st)
 			case "email":
 				a.chEmail(c, p, st)
+			case chPluginTab:
+				a.chPlugins(c, p, st)
 			}
 		})
 	})
 }
 
-var chTabs = []struct{ id, label string }{
+var chTabs = []chTab{
 	{"telegram", "Telegram"}, {"discord", "Discord"}, {"feishu", "飞书"},
 	{"lark", "Lark"}, {"dingtalk", "钉钉"}, {"weixin", "WeChat"}, {"raft", "Raft"}, {"email", "Email"},
 }
@@ -198,12 +204,12 @@ type chTabBgKey struct{}
 // chTabsList is TabsList className="grid w-full grid-cols-6": bg-muted,
 // rounded-lg, p-[3px], h-9, its triggers rounded-md text-sm font-medium,
 // the active one bg-background shadow-sm (transition-all 150ms).
-func chTabsList(c *ui.Context, p *theme.Palette, st *chState) {
-	if z6rChTabs(c, st) { // z6: the retro tab strip (z6r_chrome.go)
+func chTabsList(c *ui.Context, p *theme.Palette, st *chState, tabs []chTab) {
+	if z6rChTabs(c, st, tabs) { // z6: the retro tab strip (z6r_chrome.go)
 		return
 	}
 	ui.Row(c).Height(32.5).Padding(sgTextY).Radius(7.375).Background(p.Muted).Children(func() {
-		for _, t := range chTabs {
+		for _, t := range tabs {
 			active := st.tab == t.id
 			b := ui.ButtonBase(c.Key("tab-" + t.id)).Grow(1).Basis(0).Height(26).Radius(radiusSm).
 				Justify(ui.Center).AlignItems(ui.Center).Label(t.label).Role(ui.RoleTab)
@@ -656,7 +662,7 @@ func (a *App) chCleanup(c *ui.Context, p *theme.Palette, st *chState) {
 					ui.RichText(c,
 						ui.Span{Text: T("settings.telegram.foundInactivePrefix", "Found") + " "},
 						ui.Span{Text: fmt.Sprint(st.scanCount), Weight: 500},
-						ui.Span{Text: " " + T("settings.telegram.foundInactiveSuffix", "inactive sessions")},
+						ui.Span{Text: i18n.Counted("", T("settings.telegram.foundInactiveSuffix", "inactive sessions"))},
 					).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
 					if chDangerButton(c, p, T("settings.telegram.delete", "Delete"), 26, false, false, nil).Clicked() {
 						a.chClearInactive(st, false)

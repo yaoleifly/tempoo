@@ -78,16 +78,16 @@ struct BoardsView: View {
             }
         }
         .onChange(of: shownID) { _, id in Task { await store.open(id, api: app.boardsAPI) } }
-        .sheet(isPresented: $adding) {
+        .apartSheet(isPresented: $adding, size: .half) {
             if let board { BoardCardSheet(board: board) { if !wide { column = .todo } } }
         }
-        .sheet(isPresented: $creatingBoard) {
+        .apartSheet(isPresented: $creatingBoard, size: .half) {
             BoardSettingsSheet(board: nil) { openID = $0 }
         }
-        .sheet(isPresented: $editingBoard) {
+        .apartSheet(isPresented: $editingBoard, size: .half) {
             if let board { BoardSettingsSheet(board: board) { _ in } }
         }
-        .sheet(item: $detail, onDismiss: {
+        .apartSheet(item: $detail, onDismiss: {
             // The card's chat opens once its sheet is gone, over this page.
             if let pane = pendingChat { pendingChat = nil; openChat(pane) }
         }) { ref in BoardCardDetail(cardID: ref.id) { pendingChat = $0 } }
@@ -120,11 +120,14 @@ struct BoardsView: View {
                     .listRowBackground(Theme.Surface.card)
                     .swipeActions(edge: .leading, allowsFullSwipe: true) { forwardSwipe(card) }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button("Delete", systemImage: "trash", role: .destructive) { deleting = card }
-                        Button("Move", systemImage: "arrow.right.square") { moving = card }
-                            .tint(Theme.Swipe.neutral)
+                        Deferred {
+                            Button("Delete", systemImage: "trash", role: .destructive) { deleting = card }
+                                .tint(Theme.Swipe.destructive)
+                            Button("Move", systemImage: "arrow.right.square") { moving = card }
+                                .tint(Theme.Swipe.neutral)
+                        }
                     }
-                    .contextMenu { cardMenu(card) }
+                    .contextMenu { Deferred { cardMenu(card) } }
             }
         }
         .listStyle(.insetGrouped)
@@ -510,7 +513,7 @@ private struct BoardColumnsView<CardMenu: View>: View {
                 .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.pressableRow)
-        .contextMenu { menu(card) }
+        .contextMenu { Deferred { menu(card) } }
         .draggable(card.id) {
             BoardCardRow(card: card)
                 .padding(.horizontal, 14)

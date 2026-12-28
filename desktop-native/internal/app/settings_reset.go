@@ -64,20 +64,20 @@ var settingsResetPaths = map[string][]string{
 	},
 	"ui": {
 		"general.theme", "ui.fontFamily", "ui.codeFontFamily", "ui.fontSize", "ui.density", "ui.sidebarMode", "ui.projectThreadSort", leadUnreadPath,
-		"ui.toolCardDefaultExpand", "ui.showLineNumbers", "ui.wordWrap", "ui.showEditDiffPreview",
+		"ui.showLineNumbers", "ui.wordWrap", "ui.showEditDiffPreview",
 		"ui.showMinimap", "ui.useSystemCaret", "ui.sidebarSwitcherTrack", hdsMergePath, leadFoldPath, botDMChatViewPath, "ui.largeWindowCorners", "ui.sidebarWidth", "ui.artifactPanelWidth", "ui.chatWidth", "ui.replyStyle", msgStrongPath,
 		"ui.haptics.enabled", "ui.haptics.style", "ui.haptics.strength",
 		"terminal.fontFamily", "terminal.fontSize", "terminal.persistTerminals", "terminal.cursorBlink",
 		"terminal.confirmClose",
 	},
 	"chat": {
-		"chat.streamResponse", "chat.enableMarkdown", "chat.showTokenUsage", "chat.autoCollapseReasoning",
+		"chat.streamResponse", "chat.enableMarkdown", "chat.showTokenUsage", "ui.toolCardDefaultExpand", "chat.autoCollapseReasoning",
 		"chat.autoSuggestions.enabled", "chat.showNewChatSuggestions", "chat.incognitoByDefault", "chat.openLinksInApp", "chat.defaultToolSelection", "chat.defaultSkillSelection",
 		"chat.soundEffects.enabled", "chat.soundEffects.synthPreset", "chat.soundEffects.volume",
 		"chat.autoCompact.enabled", "chat.autoCompact.threshold", "chat.autoCompact.keepRecentMessages",
 		"chat.autoCompact.summaryModel", "chat.autoSettleDays", "chat.autoArchiveInactiveDays",
 		"chat.singleDollarTextMath", "chat.infographicEnabled", "chat.companionEnabled", "chat.sidebarAlmaCard", "chat.browserAutoPip", "chat.browserPipAboveApps", "tools.hashlineEdit",
-		"chat.followUpBehavior", "chat.imageOffloadAt",
+		"chat.followUpBehavior", "chat.agentFollowUpBehavior", "chat.imageOffloadAt",
 		"chat.maxTurnMinutes", "chat.maxTurnCostUsd", "chat.acpIdleTimeoutMinutes", "chat.acpMaxIdleSessions",
 		"chat.listUnpickedSkills", "chat.autoSelectWaitSeconds",
 	},
@@ -156,6 +156,43 @@ func (s *settingsWindow) resetFor(path string) func() {
 	}
 	return func() { s.resetPath(path) }
 }
+
+// modelReset is the reset of a row that picks a model (X: @0x0000001b):
+// nil while none is set by hand, else a func that clears it, as the first
+// row of the model's list does.
+func (a *App) modelReset(path string) func() {
+	if a.sw.str(path) == "" {
+		return nil
+	}
+	return func() {
+		a.clearModel(path)
+		if a.sw.win != nil {
+			a.sw.win.Invalidate()
+		}
+	}
+}
+
+// clearModel takes the model set by hand off path. What was in effect as
+// the tool model goes with it: a.toolModel is the server's answer, which
+// still names the cleared model until the settings load that follows the
+// save, and would be shown as the detected one.
+func (a *App) clearModel(path string) {
+	if path == toolModelPath && a.toolModel == a.sw.str(path) {
+		a.toolModel, a.toolModelKnown = "", false
+	}
+	none := a2NoneValue(path)
+	if path == toolModelPath || path == visionModelPath {
+		none = a2NoneValue("") // these two are stored as null
+	}
+	a.sw.set(path, none)
+}
+
+// toolModelPath is Settings → General's Tool Model, the one the others
+// fall back to.
+const toolModelPath = "toolModel.model"
+
+// visionModelPath is the model that reads pictures for models that can't.
+const visionModelPath = "visionModel.model"
 
 // resetPath writes path's default, and applies what the app reflects at
 // once, as the control that sets it does.

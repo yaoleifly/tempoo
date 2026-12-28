@@ -3,6 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { gitPrefs } from '../gitPrefs';
 import { HerdrWorktreeSettings, makeWorktree, normalizeBase, parseWorktreeOutput, windowsPathOfMsys, WORKTREE_SCRIPT, worktreeNames } from './worktree';
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1' } }).trim();
@@ -147,6 +148,35 @@ describe.skipIf(process.platform === 'win32')('makeWorktree (sh + git)', () => {
         const next = await makeWorktree({ cwd: made.path, base: 'feature', names: ['quick-owl'] });
         expect(next.path).toBe(path.join(home, 'alma', 'worktrees', 'app', 'quick-owl'));
         expect(fs.readFileSync(path.join(next.path, 'src', 'a.txt'), 'utf8')).toBe('feature');
+    });
+
+    it('quotes preferences on a remote shell and keeps the prefix out of the folder name', async () => {
+        const fork = path.join(root, 'fork.git');
+        git(root, 'init', '--bare', '-b', 'main', fork);
+        git(repo, 'remote', 'add', 'fork', fork);
+        git(repo, 'push', '-q', 'fork', 'feature:release', 'main');
+        const prefs = gitPrefs({ git: { defaultRemote: 'fork', defaultBaseBranch: 'release', branchPrefix: "dev's/$USER/" } });
+        git(repo, 'branch', "dev's/$USER/taken");
+        const made = await makeWorktree({
+            cwd: repo,
+            base: null,
+            machine: 'box',
+            git: prefs,
+            names: ['taken', 'new'],
+            exec: async (_, line) => ({ code: 0, stdout: execFileSync('sh', ['-c', line]) }),
+        });
+        expect(git(made.path, 'branch', '--show-current')).toBe("dev's/$USER/new");
+        expect(path.basename(made.path)).toBe('new');
+        expect(git(made.path, 'rev-parse', 'HEAD')).toBe(git(repo, 'rev-parse', 'feature'));
+        const explicit = await makeWorktree({ cwd: repo, base: 'main', git: prefs, names: ['other'] });
+        expect(git(explicit.path, 'rev-parse', 'HEAD')).toBe(git(repo, 'rev-parse', 'main'));
+    });
+
+    it('falls back when a preferred remote, base and prefix folder are unavailable', async () => {
+        const prefs = gitPrefs({ git: { defaultRemote: 'gone', defaultBaseBranch: 'missing', branchPrefix: 'main/team/' } });
+        const made = await makeWorktree({ cwd: repo, base: null, git: prefs, names: ['fallback'] });
+        expect(made.branch).toBe('fallback');
+        expect(git(made.path, 'rev-parse', 'HEAD')).toBe(git(repo, 'rev-parse', 'main'));
     });
 
     it('a missing base and a folder outside git are errors', async () => {

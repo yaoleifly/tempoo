@@ -39,12 +39,13 @@ fun ThinkingOrb(size: Dp = 16.dp) {
     val reduceMotion = plainEffects
     var now by remember { mutableDoubleStateOf((System.nanoTime() - OrbSolving.start) / 1e9) }
     if (!reduceMotion) {
+        val shown = rememberOnScreen()
         LaunchedEffect(Unit) {
             // 60 fps, as on iOS (postmortem 371): 30 stepped beside text
             // scrolling at 120, and 120 redrew the window twice as often for
             // a 16dp dot. `now` is read only in the canvas's draw, so a frame
             // is a redraw, never a recomposition.
-            ambientFrames(Ambient.Move) { now = (System.nanoTime() - OrbSolving.start) / 1e9 }
+            ambientFrames(shown, Ambient.Move) { now = (System.nanoTime() - OrbSolving.start) / 1e9 }
         }
     }
     Canvas(Modifier.size(size).alpha(0.8f).clearAndSetSemantics {}) {

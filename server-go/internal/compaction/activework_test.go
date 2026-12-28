@@ -20,6 +20,10 @@ type awVectors struct {
 		} `json:"src"`
 		Out string `json:"out"`
 	} `json:"ensure"`
+	Words []struct {
+		Text string `json:"text"`
+		Out  string `json:"out"`
+	} `json:"words"`
 	Facts []struct {
 		Text string     `json:"text"`
 		Out  []HardFact `json:"out"`
@@ -58,13 +62,18 @@ func TestActiveWorkVectors(t *testing.T) {
 	if err := json.Unmarshal(b, &v); err != nil {
 		t.Fatal(err)
 	}
-	if len(v.Ensure) == 0 || len(v.Facts) == 0 {
+	if len(v.Ensure) == 0 || len(v.Facts) == 0 || len(v.Words) == 0 {
 		t.Fatal("empty vectors")
 	}
 	for _, c := range v.Ensure {
 		got := EnsureActiveWork(c.Summary, ActiveWorkSources{Previous: deref(c.Src.Previous), Persisted: deref(c.Src.Persisted), Formatted: c.Src.Formatted, Todos: c.Src.Todos})
 		if got != c.Out {
 			t.Errorf("ensure %q:\n--- got\n%s\n--- want\n%s", c.Name, got, c.Out)
+		}
+	}
+	for i, c := range v.Words {
+		if got := UserWords(c.Text); got != c.Out {
+			t.Errorf("words %d:\n got %q\nwant %q", i, got, c.Out)
 		}
 	}
 	for i, c := range v.Facts {

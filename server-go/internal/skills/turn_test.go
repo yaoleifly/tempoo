@@ -87,8 +87,8 @@ func TestTurnSkillsAuto(t *testing.T) {
 	req.ACP = true
 	r, _ = runTurn(t, e, req)
 	if strings.Join(r.SkillIDs, ",") != ids["alpha"]+","+ids["Presentations"]+","+ids["always"] ||
-		!strings.Contains(r.Prompt, `- "alpha": Does alpha (read: `+filepath.Join(e.personal(), "alpha", "SKILL.md")+")") || !strings.HasSuffix(r.Prompt, acpSkillsText) || r.Picked != "" {
-		t.Fatalf("%v %q", r.SkillIDs, r.Prompt)
+		!strings.Contains(r.Picked, `- "alpha": Does alpha (read: `+filepath.Join(e.personal(), "alpha", "SKILL.md")+")") || strings.Contains(strings.SplitN(r.Prompt, "<other_skills>", 2)[0], `"alpha"`) || !strings.HasSuffix(r.Prompt, acpSkillsText) {
+		t.Fatalf("%v %q, picked %q", r.SkillIDs, r.Prompt, r.Picked)
 	}
 
 	// Metadata Node's for…of would throw on.
@@ -309,7 +309,7 @@ func TestTurnSkillsAutoListsTheOthers(t *testing.T) {
 	// ACP has no Skill tool: it reads the listed path.
 	req.Auto, req.ThreadSkillIDs, req.ACP = true, nil, true
 	r, _ = runTurn(t, e, req)
-	if !strings.Contains(r.Prompt, otherSkillsIntroACP) || !strings.Contains(r.Prompt, `- "alpha": Does alpha (read: `) || !strings.HasSuffix(r.Prompt, acpSkillsText) {
+	if !strings.Contains(r.Prompt, otherSkillsIntroACP) || !strings.Contains(r.Picked, `"beta": Does beta (read: `) || !strings.HasSuffix(r.Prompt, acpSkillsText) {
 		t.Fatalf("acp: %q", r.Prompt)
 	}
 

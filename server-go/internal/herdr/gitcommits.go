@@ -348,9 +348,10 @@ func (b *baseMoves) touched(ctx context.Context, run gitRun, cwd, common, was, n
 			if out, err = run(ctx, args, cwd); err != nil {
 				return
 			}
-			for _, f := range strings.Split(out, "\x00") {
-				if f != "" {
-					p.paths[f] = true
+			// A file is named once per commit: its own copy, not the answer.
+			for f := range strings.SplitSeq(out, "\x00") {
+				if f != "" && !p.paths[f] {
+					p.paths[strings.Clone(f)] = true
 				}
 			}
 			if len(p.paths) > maxPushPaths {

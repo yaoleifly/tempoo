@@ -1,14 +1,6 @@
 package app
 
 import (
-	"crypto/sha1"
-	"encoding/hex"
-	"io"
-	"net/http"
-	"os"
-	"path"
-	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 
@@ -53,10 +45,11 @@ const (
 // cvOnboardingAuto is whether the first-launch gate may show the
 // cinematic: tests seed onboarding.dismissed, and must not have it cover
 // another file's shots if they don't. cvOnbMedia is whether it fetches
-// and plays the video and music (the shots compare the chrome alone).
+// and plays the video and music: not where nothing can play them, nor in
+// tests (the shots compare the chrome alone).
 var (
 	cvOnboardingAuto = func() bool { return !testing.Testing() }
-	cvOnbMedia       = func() bool { return !testing.Testing() }
+	cvOnbMedia       = func() bool { return cvMediaPlays && !testing.Testing() }
 )
 
 // cvOnboarding is the overlay's state.
@@ -212,44 +205,6 @@ func (o *cvOnboarding) stopMedia() {
 }
 
 // ---- media ----
-
-var cvMediaMu sync.Mutex
-
-// cvMediaFile fetches url once into the cache, and returns its path.
-func cvMediaFile(url string) (string, error) {
-	dir, err := os.UserCacheDir()
-	if err != nil {
-		return "", err
-	}
-	sum := sha1.Sum([]byte(url))
-	p := filepath.Join(dir, "alma", "media", hex.EncodeToString(sum[:8])+path.Ext(url))
-	cvMediaMu.Lock()
-	defer cvMediaMu.Unlock()
-	if fi, err := os.Stat(p); err == nil && fi.Size() > 0 {
-		return p, nil
-	}
-	resp, err := http.Get(url)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", os.ErrNotExist
-	}
-	_ = os.MkdirAll(filepath.Dir(p), 0o755)
-	tmp := p + ".part"
-	f, err := os.Create(tmp)
-	if err != nil {
-		return "", err
-	}
-	if _, err := io.Copy(f, resp.Body); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return "", err
-	}
-	f.Close()
-	return p, os.Rename(tmp, p)
-}
 
 // cvOnbLoadMedia fetches and opens the video (playbackRate 0.3, looping)
 // and the music (looping at volume 0.8, playing unless muted).

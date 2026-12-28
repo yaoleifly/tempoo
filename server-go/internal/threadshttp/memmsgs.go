@@ -7,6 +7,7 @@ package threadshttp
 import (
 	"context"
 	"database/sql"
+	"strings"
 
 	"github.com/yetone/alma/server-go/internal/contextimages"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -26,6 +27,36 @@ type EffectiveMessage struct {
 	// SentAt is metadata.sentAt (the row's createdAt), Zone its
 	// sentAtTimeZone ("" for none).
 	SentAt, Zone string
+	// Others: somebody else's words, not the owner's (othersWords). The
+	// last user message is Others too when it is the summary that a
+	// compaction put in the place of such a row.
+	Others bool
+}
+
+// othersWords reports a row that carries what somebody else sent: a turn
+// the personal agent routed here (a notification, an email, a webhook's
+// message), a webhook's own turn, or a notice about one. Such a turn is
+// stored as a user row, and memory took a chat group's messages for what the
+// owner said (X: @0x0000001b). A copy is in electron/personal/othersWords.ts.
+func othersWords(row effRow) bool {
+	if row.role != "user" {
+		p, ok := jsonx.AsObject(row.meta.Val("personal"))
+		return ok && p.Val("kind") == "inbound"
+	}
+	if jsonx.Truthy(row.meta.Val("webhook")) {
+		return true
+	}
+	if !jsonx.Truthy(row.meta.Val("personalRunId")) {
+		return false
+	}
+	// A task the owner handed out has a personalRunId as well.
+	for _, p := range row.parts {
+		if o, ok := jsonx.AsObject(p); ok && o.Val("type") == "text" {
+			text, _ := o.Val("text").(string)
+			return strings.HasPrefix(text, "[Incoming ")
+		}
+	}
+	return false
 }
 
 // EffectiveMessages reads the thread's rows and builds the effective list.
@@ -56,7 +87,19 @@ func EffectiveMessages(ctx context.Context, db *sql.DB, threadID, hostZone strin
 	}
 	out := make([]EffectiveMessage, len(built))
 	for i, m := range built {
-		out[i] = EffectiveMessage{Role: m.role, ID: m.id, Parts: m.parts, Summary: m.summary, SentAt: m.sentAt, Zone: m.zone}
+		out[i] = EffectiveMessage{Role: m.role, ID: m.id, Parts: m.parts, Summary: m.summary, SentAt: m.sentAt, Zone: m.zone, Others: m.others}
+	}
+	for i := len(eff) - 1; i >= 0; i-- {
+		if eff[i].role != "user" {
+			continue
+		}
+		for j := len(out) - 1; j >= 0 && othersWords(eff[i]); j-- {
+			if out[j].Role == "user" {
+				out[j].Others = true
+				break
+			}
+		}
+		break
 	}
 	return out, nil
 }

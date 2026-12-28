@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -19,6 +20,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -58,6 +61,16 @@ class TodayShotTest {
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    /** The proportions of one user's week, the names made up. */
+    private fun week(): TodayPage {
+        val end = java.time.LocalDate.now().minusDays(2).atTime(23, 40).atZone(java.time.ZoneId.systemDefault()).toInstant()
+        val names = listOf("Morning brief", "Release watch", "Mail sweep", "Backup check", "Weekly plan")
+        fun rows(n: Int, id: String, status: String, everyMinutes: Long) = (0 until n).map { i ->
+            TodayRow("$id$i", "routine", names[i % names.size], status, "Looked at ${i + 2} things and wrote the short of it down", end.minusSeconds(i * everyMinutes * 60))
+        }
+        return TodayPage(rows(5, "a", "failed", 900), rows(74, "i", "done", 130), rows(204, "q", "done", 47), running = 0)
+    }
+
     @Test fun states() {
         L10n.set(L10n.ZH)
         val app = AppModel()
@@ -69,7 +82,7 @@ class TodayShotTest {
                 val w = width
                 Box(Modifier.fillMaxSize()) {
                     Box((if (w == null) Modifier.fillMaxWidth() else Modifier.width(w)).fillMaxHeight().background(Theme.Personal.page).testTag("page")) {
-                        TodayContent(model, top = PersonalHeaderHeight) {}
+                        key(model) { TodayContent(model, top = PersonalHeaderHeight) {} }
                         PersonalHeader(app, PersonalTab.Today, null, onSearch = {}, onMemory = {}, runs = PersonalRunsModel(), onRuns = {}, setTab = {}, columnButton = false)
                     }
                 }
@@ -105,6 +118,21 @@ class TodayShotTest {
         model = TodayModel().also { it.seed(TodaySpan.Earlier, TodaySamples.earlier); it.span = TodaySpan.Earlier }
         rule.waitForIdle()
         save("today-earlier-device-light")
+        // A real week: 5 waiting, 74 with something to say, 204 with nothing.
+        for (scheme in listOf("light", "dark")) {
+            dark = scheme == "dark"
+            model = TodayModel().also { it.seed(TodaySpan.Earlier, week()); it.span = TodaySpan.Earlier }
+            rule.waitForIdle()
+            save("today-week-top-$scheme")
+            for (i in 1..14) rule.onNodeWithTag("page").performTouchInput { swipeUp(startY = height * 0.85f, endY = height * 0.35f, durationMillis = 600) }
+            save("today-week-end-$scheme")
+            rule.onNodeWithText("还有 204 条没有新内容").performClick()
+            rule.mainClock.advanceTimeBy(700)
+            save("today-week-open-$scheme")
+            for (i in 1..2) rule.onNodeWithTag("page").performTouchInput { swipeUp(startY = height * 0.85f, endY = height * 0.35f, durationMillis = 600) }
+            save("today-week-quiet-$scheme")
+        }
+        dark = false
         // English, once: the tab reads "Today", the span under it "Today" too.
         L10n.set(L10n.EN)
         model = TodayModel().also { it.seed(TodaySpan.Today, TodaySamples.page("attention")) }

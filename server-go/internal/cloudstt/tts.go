@@ -19,7 +19,7 @@ import (
 // derived by a small model (style.ts) stay Node's.
 
 // TTSProviders is index.ts TTS_PROVIDER_IDS.
-var TTSProviders = []string{"deepgram", "soniox", "dashscope", "doubao", "mimo", "murf"}
+var TTSProviders = []string{"deepgram", "soniox", "dashscope", "doubao", "mimo", "murf", openaiCompatibleID}
 
 // ttsMaxChars is index.ts MAX_CHARS: the longest piece each provider takes.
 var ttsMaxChars = map[string]int{
@@ -29,6 +29,8 @@ var ttsMaxChars = map[string]int{
 	"doubao":    300,
 	"mimo":      1000,
 	"murf":      3000,
+
+	openaiCompatibleID: 2000,
 }
 
 const (
@@ -68,13 +70,16 @@ func ttsProviderFrom(settings any) (string, *ttsConfig) {
 		return "", nil
 	}
 	raw := opt(opt(settings, "speechProviders"), id)
-	cfg := resolve(id, raw)
-	if cfg == nil {
-		return "", nil
-	}
 	str := func(k string) string {
 		s, _ := opt(raw, k).(string)
 		return jsonx.TrimJS(s)
+	}
+	cfg := resolve(id, raw)
+	if id == openaiCompatibleID {
+		cfg = openaiCompatibleSpeech(cfg, str("ttsBaseUrl"), str("ttsApiKey"))
+	}
+	if cfg == nil {
+		return "", nil
 	}
 	return id, &ttsConfig{Config: *cfg, Model: str("ttsModel"), Voice: str("ttsVoice"), Resource: str("ttsResource"),
 		Instructions: str("ttsInstructions"), Auto: opt(raw, "ttsAutoInstructions") == true}
@@ -280,6 +285,8 @@ func (c *client) synthesize(ctx context.Context, id string, cfg *ttsConfig, text
 			w, err = c.mimoSpeak(ctx, cfg, part)
 		case "murf":
 			w, err = c.murfSpeak(ctx, cfg, part)
+		case openaiCompatibleID:
+			w, err = c.openaiCompatibleSpeak(ctx, cfg, part)
 		default:
 			return nil, errDefer
 		}

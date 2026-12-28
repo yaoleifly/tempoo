@@ -317,6 +317,7 @@ func errObj(msg string) *jsonx.Object {
 type callErr struct {
 	msg      string
 	deferred bool
+	status   int // Discord's 4xx, 0 for anything else
 }
 
 func (e *callErr) Error() string { return e.msg }
@@ -420,7 +421,12 @@ func (c *routeCall) requestOnce(method, route, query string, b wireBody) (*restR
 		if res.status == http.StatusUnauthorized {
 			c.unauthorized = true
 		}
-		return nil, discordAPIError(res)
+		err := discordAPIError(res)
+		var ce *callErr
+		if errors.As(err, &ce) {
+			ce.status = res.status
+		}
+		return nil, err
 	}
 	return res, nil
 }

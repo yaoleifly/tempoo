@@ -21,11 +21,11 @@ export const TOOL_GROUP_SUMMARY_SYSTEM_PROMPT = `You summarize a sequence of age
 Rules:
 - Write like a clear status update for a human reader, naming the concrete topic, file, feature, or goal when visible.
 - NEVER use vague filler like "Ran tools", "Other steps", "Tool calls", "Executed commands", or "工具调用".
-- Concise single line: 4-10 words in English; 8-22 characters in Chinese/Japanese; 4-10 words in Russian.
+- Concise single line: 4-10 words in English; 8-22 characters in Chinese/Japanese; 10-30 characters in Korean; 4-10 words in Russian.
 - Plain text only: no markdown, no HTML, no surrounding quotes, no trailing period.
 - Stay strictly grounded in the provided tool calls, thinking excerpts, and context; never invent unrelated topics.
-Return ONLY a JSON object with four localized strings, no prose or code fences:
-{"en": "...", "zh": "...", "ja": "...", "ru": "..."}`;
+Return ONLY a JSON object with five localized strings, no prose or code fences:
+{"en": "...", "zh": "...", "ja": "...", "ru": "...", "ko": "..."}`;
 
 export interface ToolGroupCall {
     id?: string;
@@ -295,13 +295,15 @@ export function cleanToolGroupSummary(raw: string): ToolGroupSummaryText | null 
     let zh = cleanLine(obj.zh);
     let ja = cleanLine(obj.ja);
     let ru = cleanLine(obj.ru);
-    const fallback = en || zh || ja || ru;
+    let ko = cleanLine(obj.ko);
+    const fallback = en || zh || ja || ru || ko;
     if (!fallback) return null;
     if (!en) en = fallback;
     if (!zh) zh = en;
     if (!ja) ja = en;
     if (!ru) ru = en;
-    return { en, zh, ja, ru };
+    if (!ko) ko = en;
+    return { en, zh, ja, ru, ko };
 }
 
 function partToolName(part: Record<string, unknown>): string {

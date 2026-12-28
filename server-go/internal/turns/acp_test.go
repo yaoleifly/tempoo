@@ -34,7 +34,8 @@ type fakeACP struct {
 	turnCtx  [2]string
 	// fail, when set, is the prompt's error: the stream starts, then ends
 	// with it as the real model does (an error part, no finish).
-	fail error
+	fail          error
+	failAfterText bool
 	// compactionEnds counts the turns that asked to close the agent's
 	// own compaction.
 	compactionEnds int
@@ -63,7 +64,12 @@ func (m acpModel) DoStream(ctx context.Context, o provider.CallOptions) (*provid
 	fail := h.fail
 	seq := iter.Seq[provider.StreamPart](func(yield func(provider.StreamPart) bool) {
 		if fail != nil {
-			for _, p := range []provider.StreamPart{{Type: "stream-start"}, {Type: provider.StreamError, Error: fail}} {
+			parts := []provider.StreamPart{{Type: "stream-start"}}
+			if h.failAfterText {
+				parts = append(parts, provider.StreamPart{Type: "text-start", ID: "1"}, provider.StreamPart{Type: "text-delta", ID: "1", Delta: text})
+			}
+			parts = append(parts, provider.StreamPart{Type: provider.StreamError, Error: fail})
+			for _, p := range parts {
 				if !yield(p) {
 					return
 				}
@@ -241,5 +247,26 @@ func TestACPPromptErrorIsTheTurnsError(t *testing.T) {
 	}
 	if len(h.prompts) != 1 {
 		t.Fatalf("prompts=%d", len(h.prompts))
+	}
+}
+
+func TestACPPartialReplyCarriesDisconnectToFinalizer(t *testing.T) {
+	h := &fakeACP{script: []string{"partial answer"}, fail: &acp.RequestError{Code: -32603, Message: "ACP connection closed"}, failAfterText: true}
+	b, fin := runACPTurn(t, h)
+	if fin.Outcome == nil || fin.CapturedError == nil || fin.CapturedError.Message != "ACP connection closed" {
+		t.Fatalf("partial reply lost disconnect: %+v", fin)
+	}
+	b.mu.Lock()
+	rows, _ := json.Marshal(b.rows)
+	b.mu.Unlock()
+	frames := b.runner.Threads.(*fakeThreads)
+	frames.mu.Lock()
+	deltas, _ := json.Marshal(frames.deltas)
+	frames.mu.Unlock()
+	if !strings.Contains(string(rows)+string(deltas), "partial answer") {
+		t.Fatal("partial reply was not streamed")
+	}
+	if len(h.prompts) != 1 {
+		t.Fatal("disconnected ACP work was replayed")
 	}
 }

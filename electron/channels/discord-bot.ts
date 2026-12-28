@@ -11,6 +11,7 @@ import * as fs from 'fs';
 import { networkFetch, getProxyUndiciDispatcher } from '../network';
 import { wireDiscordClient } from './discord-wire';
 import { BoundedSeenSet } from './inbound-dedupe';
+import { senderTagName } from './memory-platform';
 import { splitDiscordMessage } from './discord-chunks';
 import { getOpenAIApiKey } from './tts-utils';
 
@@ -261,6 +262,7 @@ export class DiscordBot {
             }
             const channelId = interaction.channelId;
             const userId = interaction.user?.id || '';
+            if (!interaction.guildId && !(await this.dmAllowed(userId))) return;
             // For select menus, pass the selected value; for buttons, pass the customId
             const actionId = interaction.isStringSelectMenu?.() ? interaction.values?.[0] || interaction.customId : interaction.customId;
             try {
@@ -363,6 +365,31 @@ export class DiscordBot {
         }
     }
 
+    /**
+     * Whether a direct message is answered: always without a list of servers or channels, else for
+     * the members of those servers (a listed channel stands for its server). Anybody can add a bot to a server of
+     * their own and write to it from there. The twin of server-go's internal/discordbridge/dmgate.go.
+     */
+    private async dmAllowed(userId: string): Promise<boolean> {
+        if (this.allowedGuildIds.size === 0 && this.allowedChannelIds.size === 0) return true;
+        const guildIds = this.allowedGuildIds.size
+            ? this.allowedGuildIds
+            : new Set(
+                  [...this.allowedChannelIds].flatMap(id => {
+                      const channel = this.client.channels.cache.get(id);
+                      return channel && 'guildId' in channel && channel.guildId ? [channel.guildId] : [];
+                  })
+              );
+        for (const guildId of guildIds) {
+            const guild = this.client.guilds.cache.get(guildId);
+            if (!guild) continue;
+            const member = await guild.members.fetch(userId).catch(() => null);
+            if (member) return true;
+        }
+        console.log(`[DiscordBot] direct message of ${userId} refused: not in an allowed server`);
+        return false;
+    }
+
     private async handleMessage(msg: Message): Promise<void> {
         // Ignore own messages
         if (msg.author.id === this.botId) return;
@@ -373,7 +400,8 @@ export class DiscordBot {
         const isDM = !isGuild;
 
         // Access control for guild messages
-        // DMs are allowed through (private conversation with the bot)
+        // With servers or channels listed, a DM is for those servers' members only
+        if (isDM && !(await this.dmAllowed(userId))) return;
         if (isGuild) {
             if (this.allowedGuildIds.size > 0 && !this.allowedGuildIds.has(msg.guild!.id)) return;
             if (this.allowedChannelIds.size > 0 && !this.allowedChannelIds.has(channelId)) return;
@@ -615,7 +643,7 @@ export class DiscordBot {
                 const botTag = msg.author.bot ? ' [BOT]' : '';
                 const userIdTag = ` [id:${userId}]`;
                 const msgIdTag = ` [msg:${msg.id}]`;
-                processedText = `[From: ${senderName}${senderTag}${userIdTag}${msgIdTag}${botTag}] ${processedText}`;
+                processedText = `[From: ${senderTagName(senderName)}${senderTag}${userIdTag}${msgIdTag}${botTag}] ${processedText}`;
             } else {
                 processedText = `[msg:${msg.id}] ${processedText}`;
             }
@@ -727,7 +755,7 @@ export class DiscordBot {
                                 const m = b.msg;
                                 const tag = m.author.username ? ` (@${m.author.username})` : '';
                                 const botTag = m.author.bot ? ' [BOT]' : '';
-                                return `[From: ${b.senderName}${tag} [id:${m.author.id}] [msg:${m.id}]${botTag}] ${b.text}`;
+                                return `[From: ${senderTagName(b.senderName)}${tag} [id:${m.author.id}] [msg:${m.id}]${botTag}] ${b.text}`;
                             })
                             .join('\n');
 

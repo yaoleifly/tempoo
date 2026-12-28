@@ -32,8 +32,11 @@ const append = process.env.FAKE_APPEND === '1';
 const std = process.env.FAKE_STD === '1';
 const name = process.env.FAKE_NAME || 'fake';
 const failResume = process.env.FAKE_FAIL_RESUME === '1';
+const options = process.env.FAKE_OPTIONS === '1';
+const variants = process.env.FAKE_VARIANTS === '1';
 let buf = '';
 let n = 0;
+let failModeOnce = process.env.FAKE_FAIL_MODE_NEW === '1';
 const send = m => process.stdout.write(JSON.stringify(m) + '\n');
 process.stdin.on('data', d => {
     buf += d;
@@ -52,7 +55,7 @@ process.stdin.on('data', d => {
                     protocolVersion: 1,
                     agentCapabilities: {
                         loadSession: true,
-                        sessionCapabilities: { resume: {}, ...(std ? { systemPrompt: {} } : {}) },
+                        sessionCapabilities: { resume: {}, ...(std ? { systemPrompt: {} } : {}), ...(process.env.FAKE_CLOSE === '1' ? { close: {} } : {}) },
                         ...(append ? { _meta: { antigravity: { systemPrompt: { append: true } } } } : {}),
                     },
                     agentInfo: { name, version: '1.0.0' },
@@ -60,7 +63,14 @@ process.stdin.on('data', d => {
                 });
                 break;
             case 'session/new':
-                reply({ sessionId: 'sess-' + ++n });
+                ++n;
+                if (n > 1 && process.env.FAKE_INVALID_NEW === '1') { reply({}); break; }
+                const chosen = (m.params.configOptions || []).find(o => o.configId === 'model')?.value || 'default';
+                reply({ sessionId: 'sess-' + n, ...(options ? {
+                    models: { currentModelId: variants ? chosen + '[high]' : 'default', availableModels: [{ modelId: variants ? 'default[high]' : 'default', name: 'Default' }, { modelId: variants ? 'picked[high]' : 'picked', name: 'Picked' }] },
+                    modes: { currentModeId: 'workspace-write', availableModes: [{ id: 'workspace-write', name: 'Workspace' }, { id: 'read-only', name: 'Read only' }] },
+                    ...(variants ? { configOptions: [{ id: 'model', category: 'model', type: 'select', name: 'Model', currentValue: chosen, options: [{ value: 'default', name: 'Default' }, { value: 'picked', name: 'Picked' }] }] } : {}),
+                } : {}) });
                 break;
             case 'session/resume':
                 if (failResume) send({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: 'no' } });
@@ -68,6 +78,15 @@ process.stdin.on('data', d => {
                 break;
             case 'session/prompt':
                 reply({ stopReason: 'end_turn' });
+                break;
+            case 'session/set_config_option':
+                reply({ configOptions: [] });
+                break;
+            case 'session/set_mode':
+                if (failModeOnce && m.params.sessionId !== 'sess-1') {
+                    failModeOnce = false;
+                    send({ jsonrpc: '2.0', id: m.id, error: { code: -32602, message: 'mode unavailable' } });
+                } else reply({});
                 break;
             default:
                 reply({});
@@ -130,11 +149,7 @@ async function makeModel(env: Record<string, string>, opts: { now?: () => number
 
 async function turn(model: Awaited<ReturnType<typeof makeModel>>, system: string, user: string, history: unknown[] = []) {
     const { stream } = await model.doStream({
-        prompt: [
-            { role: 'system', content: system },
-            ...history,
-            { role: 'user', content: [{ type: 'text', text: user }] },
-        ],
+        prompt: [{ role: 'system', content: system }, ...history, { role: 'user', content: [{ type: 'text', text: user }] }],
     });
     const reader = stream.getReader();
     while (!(await reader.read()).done) {
@@ -177,7 +192,12 @@ describe('withSystemPromptAppend / agentTakesSystemPromptAppend', () => {
     });
 
     it('reads the channel from initialize', () => {
-        expect(systemPromptChannel({ agentCapabilities: { sessionCapabilities: { resume: {}, systemPrompt: {} } }, agentInfo: { name: '@agentclientprotocol/codex-acp' } })).toBe('acp');
+        expect(
+            systemPromptChannel({
+                agentCapabilities: { sessionCapabilities: { resume: {}, systemPrompt: {} } },
+                agentInfo: { name: '@agentclientprotocol/codex-acp' },
+            })
+        ).toBe('acp');
         expect(systemPromptChannel({ agentCapabilities: { _meta: { antigravity: { systemPrompt: { append: true } } } } })).toBe('agy');
         expect(systemPromptChannel({ agentCapabilities: { sessionCapabilities: { resume: {} } }, agentInfo: { name: 'acp-extension-claude' } })).toBe('claude');
         expect(systemPromptChannel({ agentCapabilities: { sessionCapabilities: { resume: {} } }, agentInfo: { name: 'gemini-cli' } })).toBeNull();
@@ -226,7 +246,7 @@ describe('installAcpSystemPrompt with the real provider', () => {
 
     it('sends a changed prompt again only after the resend interval', async () => {
         let now = 1_000_000;
-        const model = await makeModel({ FAKE_APPEND: '1' }, { now: () => now });
+        const model = await makeModel({ FAKE_STD: '1', FAKE_NAME: '@agentclientprotocol/codex-acp' }, { now: () => now });
         await turn(model, 'Date: Monday.', 'one');
         now += 60_000;
         await turn(model, 'Date: Tuesday.', 'two');
@@ -235,8 +255,19 @@ describe('installAcpSystemPrompt with the real provider', () => {
         await turn(model, 'Date: Tuesday.', 'three');
         const resumes = sent('session/resume');
         expect(resumes).toHaveLength(1);
-        expect(resumes[0].params._meta).toEqual({ antigravity: { systemPrompt: { append: 'Date: Tuesday.' } } });
+        expect(resumes[0].params.systemPrompt).toEqual({ mode: 'append', content: [{ type: 'text', text: 'Date: Tuesday.' }] });
         expect(promptTexts(2)).toEqual(['three']);
+    });
+
+    // agy reads the whole conversation again after one (GitHub #670, postmortem 727).
+    it('never sends an open agy session a changed prompt', async () => {
+        let now = 1_000_000;
+        const model = await makeModel({ FAKE_APPEND: '1' }, { now: () => now });
+        for (const day of ['Monday', 'Tuesday', 'Wednesday']) {
+            await turn(model, `Date: ${day}.`, 'go');
+            now += 2 * RESEND_INTERVAL_MS;
+        }
+        expect(sent('session/resume')).toHaveLength(0);
     });
 
     it('keeps the inline prompt for an agent without the capability', async () => {
@@ -257,7 +288,7 @@ describe('installAcpSystemPrompt with the real provider', () => {
         await turn(model, 'You are Alma.', 'again');
         expect(promptTexts(1)).toEqual(['again']);
     });
-    it('gives codex-acp the prompt as ACP systemPrompt, so the first message is the user\'s (X: @yuhaijun)', async () => {
+    it("gives codex-acp the prompt as ACP systemPrompt, so the first message is the user's (X: @yuhaijun)", async () => {
         const model = await makeModel({ FAKE_STD: '1', FAKE_NAME: '@agentclientprotocol/codex-acp' });
         await turn(model, 'You are running inside Alma.', 'fix the build');
         const [created] = sent('session/new');
@@ -270,8 +301,8 @@ describe('installAcpSystemPrompt with the real provider', () => {
         expect(promptTexts(1)).toEqual(['again']);
     });
 
-    it('gives a codex-acp session opened before the turn its prompt through session/resume', async () => {
-        const model = await makeModel({ FAKE_STD: '1' });
+    it('gives another ACP agent opened before the turn its prompt through session/resume', async () => {
+        const model = await makeModel({ FAKE_STD: '1', FAKE_NAME: '@agentclientprotocol/claude-agent-acp' });
         await model.initSession();
         expect(sent('session/new')[0].params.systemPrompt).toBeUndefined();
         await turn(model, 'You are Alma.', 'hi');
@@ -284,6 +315,110 @@ describe('installAcpSystemPrompt with the real provider', () => {
             systemPrompt: { mode: 'append', content: [{ type: 'text', text: 'You are Alma.' }] },
         });
         expect(promptTexts(0)).toEqual(['hi']);
+    });
+
+    it('replaces an unused Codex warmup session with developer instructions and retains its choices', async () => {
+        const model = await makeModel({
+            FAKE_STD: '1',
+            FAKE_NAME: '@agentclientprotocol/codex-acp',
+            FAKE_OPTIONS: '1',
+            FAKE_FAIL_RESUME: '1',
+            FAKE_CLOSE: '1',
+        });
+        await model.initSession();
+        const live = model as typeof model & {
+            getSessionId(): string | null;
+            setModel(id: string): Promise<void>;
+            setMode(id: string): Promise<void>;
+            currentModelId: string;
+            currentModeId: string;
+            connection: { setSessionConfigOption(params: Record<string, unknown>): Promise<unknown> };
+        };
+        await live.setModel('picked');
+        await live.setMode('read-only');
+        for (const [configId, value] of [
+            ['reasoning_effort', 'high'],
+            ['fast-mode', 'fast'],
+            ['collaboration_mode', 'plan'],
+            ['custom-boolean', false],
+        ]) {
+            await live.connection.setSessionConfigOption({ sessionId: 'sess-1', configId, value });
+        }
+        const system = 'Alma instruction. '.repeat(700);
+        for (const [i, question] of ['The actual user question', 'second', 'third'].entries()) {
+            await turn(model, system, question);
+            expect(promptTexts(i)).toEqual([question]);
+        }
+        const created = sent('session/new');
+        expect(created).toHaveLength(2);
+        expect(created[1].params.systemPrompt).toEqual({ mode: 'append', content: [{ type: 'text', text: system.trim() }] });
+        expect(created[1].params.cwd).toBe(dir);
+        expect(created[1].params.mcpServers).toEqual(created[0].params.mcpServers);
+        expect(created[1].params.configOptions).toEqual([
+            { configId: 'reasoning_effort', value: 'high' },
+            { configId: 'fast-mode', value: 'fast' },
+            { configId: 'collaboration_mode', value: 'plan' },
+            { configId: 'custom-boolean', value: false, type: 'boolean' },
+        ]);
+        expect(live.getSessionId()).toBe('sess-2');
+        expect(live.currentModelId).toBe('picked');
+        expect(live.currentModeId).toBe('read-only');
+        expect(sent('session/resume')).toHaveLength(0);
+        expect(sent('session/close').map(x => x.params.sessionId)).toEqual(['sess-1']);
+        expect(appliedSystemPrompt(model, 'sess-2')).toBe(system.trim());
+    });
+
+    it('keeps the unused original session and sends no inline prompt when replacement fails', async () => {
+        const model = await makeModel({ FAKE_STD: '1', FAKE_NAME: '@agentclientprotocol/codex-acp', FAKE_INVALID_NEW: '1' });
+        await model.initSession();
+        await expect(turn(model, 'Alma instructions', 'question')).rejects.toThrow();
+        expect((model as typeof model & { getSessionId(): string | null }).getSessionId()).toBe('sess-1');
+        expect(sent('session/prompt')).toHaveLength(0);
+    });
+
+    it('uses the model config id when the legacy model list contains only effort variants', async () => {
+        const model = await makeModel({ FAKE_STD: '1', FAKE_NAME: '@agentclientprotocol/codex-acp', FAKE_OPTIONS: '1', FAKE_VARIANTS: '1' });
+        await model.initSession();
+        const live = model as typeof model & {
+            currentModelId: string;
+            connection: { setSessionConfigOption(params: Record<string, unknown>): Promise<unknown> };
+        };
+        await live.connection.setSessionConfigOption({ sessionId: 'sess-1', configId: 'model', value: 'picked' });
+        live.currentModelId = 'picked';
+        await turn(model, 'Alma instructions', 'question');
+        expect(live.currentModelId).toBe('picked');
+        expect(sent('session/set_model')).toHaveLength(0);
+        expect(promptTexts(0)).toEqual(['question']);
+    });
+
+    it('keeps a Codex session with conversation history across later turns', async () => {
+        const model = await makeModel({ FAKE_STD: '1', FAKE_NAME: '@agentclientprotocol/codex-acp' });
+        for (const question of ['first', 'second', 'third']) await turn(model, 'Alma instructions', question);
+        expect(sent('session/new')).toHaveLength(1);
+        expect(sent('session/prompt').map(x => x.params.sessionId)).toEqual(['sess-1', 'sess-1', 'sess-1']);
+    });
+
+    it('restores the original mode after a failed replacement and preserves it on retry', async () => {
+        const model = await makeModel({
+            FAKE_STD: '1',
+            FAKE_NAME: '@agentclientprotocol/codex-acp',
+            FAKE_OPTIONS: '1',
+            FAKE_CLOSE: '1',
+            FAKE_FAIL_MODE_NEW: '1',
+        });
+        await model.initSession();
+        const live = model as typeof model & { setMode(id: string): Promise<void>; getSessionId(): string | null; currentModeId: string };
+        await live.setMode('read-only');
+        await expect(turn(model, 'Alma instructions', 'question')).rejects.toThrow('mode unavailable');
+        expect(live.getSessionId()).toBe('sess-1');
+        expect(live.currentModeId).toBe('read-only');
+        expect(sent('session/prompt')).toHaveLength(0);
+        expect(sent('session/close').map(x => x.params.sessionId)).toEqual(['sess-2']);
+        await turn(model, 'Alma instructions', 'question');
+        expect(live.getSessionId()).toBe('sess-3');
+        expect(live.currentModeId).toBe('read-only');
+        expect(promptTexts(0)).toEqual(['question']);
+        expect(sent('session/close').map(x => x.params.sessionId)).toEqual(['sess-2', 'sess-1']);
     });
 
     it('gives acp-extension-claude the prompt as _meta.systemPrompt.append', async () => {
@@ -308,7 +443,12 @@ describe('installAcpSystemPrompt with the real provider', () => {
         const msgs = [
             { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'start herdr' }] },
             { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: 'started' }] },
-            { id: 'pn-dup', role: 'assistant', parts: [{ type: 'text', text: 'dup' }], metadata: { personal: { kind: 'herdr-done' }, personalDuplicateOf: 'pn-1' } },
+            {
+                id: 'pn-dup',
+                role: 'assistant',
+                parts: [{ type: 'text', text: 'dup' }],
+                metadata: { personal: { kind: 'herdr-done' }, personalDuplicateOf: 'pn-1' },
+            },
             { id: 'pn-1', role: 'assistant', parts: [{ type: 'text', text: 'Herdr build succeeded' }], metadata: { personal: { kind: 'herdr-done' } } },
             { id: 'tn-skip', role: 'assistant', parts: [{ type: 'text', text: 'silent' }], metadata: { threadNotice: true, noContext: true } },
             { id: 'tn-1', role: 'assistant', parts: [{ type: 'text', text: 'Deploy finished' }], metadata: { threadNotice: true } },

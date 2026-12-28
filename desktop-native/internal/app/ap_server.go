@@ -9,7 +9,6 @@ package app
 import (
 	"crypto/rand"
 	"crypto/sha1"
-	"embed"
 	"encoding/hex"
 	"io"
 	"mime"
@@ -23,9 +22,6 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
-
-//go:embed ap_assets
-var apAssets embed.FS
 
 const (
 	apMaxPages = 64

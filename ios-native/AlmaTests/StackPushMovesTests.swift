@@ -153,4 +153,100 @@ final class StackPushMovesTests: XCTestCase {
         XCTAssertTrue(left(away.xs), "the list leaves to the left: \(away.xs)")
         XCTAssertEqual(stacks(window?.rootViewController).first?.viewControllers.count, 1)
     }
+
+    // MARK: The swipe to the right over the conversation (Discord: Kayphoon)
+
+    private func front() throws -> (nav: UINavigationController, front: LeadingPush.Front) {
+        let nav = try XCTUnwrap(stacks(window?.rootViewController).first)
+        return (nav, try XCTUnwrap(LeadingPush.Front.of(nav)))
+    }
+
+    /// The finger goes down and on to `way`; the list is on its way by then.
+    private func pull(to way: CGFloat) throws -> (nav: UINavigationController, front: LeadingPush.Front) {
+        let (nav, front) = try front()
+        front.pull(.began, by: 0.02, speed: 100)
+        for step in 1...5 {
+            wait(0.1)
+            front.pull(.changed, by: way * CGFloat(step) / 5, speed: 100)
+        }
+        wait(0.1)
+        return (nav, front)
+    }
+
+    func testASwipeToTheRightBringsTheListInUnderTheFinger() throws {
+        try start(personal: true)
+        let (nav, front) = try pull(to: 0.5)
+        let list = try XCTUnwrap(nav.transitionCoordinator?.viewController(forKey: .to))
+        let width = nav.view.bounds.width
+        XCTAssertEqual(x(list), -width * 0.5, accuracy: width * 0.06, "half in, where the finger is")
+        front.pull(.changed, by: 0.7, speed: 100)
+        wait(0.1)
+        XCTAssertEqual(x(list), -width * 0.3, accuracy: width * 0.06, "and on with it")
+        front.pull(.ended, by: 0.7, speed: 100)
+        wait(0.8)
+        XCTAssertTrue(nav.topViewController === list, "let go there, the list is open")
+        XCTAssertEqual(x(list), 0, accuracy: 0.5)
+        let chat = try opened("t1")
+        XCTAssertTrue(right(chat.xs), "a chat over it comes from the right: \(chat.xs)")
+    }
+
+    func testLetGoTooSoonAndTheConversationStays() throws {
+        try start(personal: true)
+        // Twice: the first must leave nothing behind that stops the next.
+        for _ in 0..<2 {
+            let (nav, front) = try pull(to: 0.15)
+            XCTAssertNotNil(nav.transitionCoordinator, "on its way")
+            front.pull(.ended, by: 0.15, speed: 0)
+            wait(0.8)
+            XCTAssertEqual(nav.viewControllers.count, 1, "home again")
+            XCTAssertNil(nav.transitionCoordinator)
+            XCTAssertTrue(front.list.mayCome(), "and the path says so")
+        }
+        // By its button it still comes, and so does a chat.
+        let list = try opened(PersonalRoute.threads)
+        XCTAssertTrue(left(list.xs), "from the left: \(list.xs)")
+        let chat = try opened("t1")
+        XCTAssertTrue(right(chat.xs), "from the right: \(chat.xs)")
+    }
+
+    /// Over before the list's page was made.
+    func testAFlickBringsTheListAndATwitchDoesNot() throws {
+        try start(personal: true)
+        let (nav, front) = try front()
+        front.pull(.began, by: 0.02, speed: 100)
+        front.pull(.ended, by: 0.03, speed: 0)
+        wait(1)
+        XCTAssertEqual(nav.viewControllers.count, 1, "a twitch")
+        XCTAssertTrue(front.list.mayCome())
+        front.pull(.began, by: 0.02, speed: 900)
+        front.pull(.ended, by: 0.1, speed: 900)
+        wait(1.5)
+        XCTAssertEqual(nav.viewControllers.count, 2, "a flick")
+        XCTAssertNil(nav.transitionCoordinator)
+        // Not over the list itself, nor where the list is home.
+        XCTAssertFalse(front.list.mayCome())
+        window?.isHidden = true
+        try start(personal: false)
+        XCTAssertFalse(try self.front().front.list.mayCome(), "the list is home already")
+    }
+
+    /// A wide table or code block keeps its own sideways scroll.
+    func testWhatScrollsSidewaysKeepsTheSwipe() {
+        let top = UIView(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+        let chat = UIScrollView(frame: top.bounds)
+        chat.contentSize = CGSize(width: 400, height: 4_000)
+        let code = UIScrollView(frame: CGRect(x: 0, y: 0, width: 360, height: 200))
+        code.contentSize = CGSize(width: 900, height: 200)
+        let line = UILabel()
+        top.addSubview(chat)
+        chat.addSubview(code)
+        code.addSubview(line)
+        XCTAssertTrue(LeadingPush.Front.ownsSideways(line, in: top), "wide code")
+        XCTAssertFalse(LeadingPush.Front.ownsSideways(chat, in: top), "the chat itself")
+        code.contentSize.width = 360
+        XCTAssertFalse(LeadingPush.Front.ownsSideways(line, in: top), "code that fits")
+        let slider = UISlider()
+        chat.addSubview(slider)
+        XCTAssertTrue(LeadingPush.Front.ownsSideways(slider, in: top))
+    }
 }

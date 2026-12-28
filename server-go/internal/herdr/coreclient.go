@@ -83,7 +83,7 @@ func DecodeFrames(buf []byte) (frames []CoreFrame, rest []byte) {
 // coreRPCError is rpcError: herdr-core's error as a HerdrRpcError, its
 // kind the code.
 func coreRPCError(e any) *RPCError {
-	code, msg := "error", "herdr-core error"
+	code, msg, hint := "error", "herdr-core error", ""
 	if o := objOf(e); o != nil {
 		if s, ok := o.Val("message").(string); ok {
 			msg = s
@@ -92,9 +92,10 @@ func coreRPCError(e any) *RPCError {
 			if s, ok := d.Val("kind").(string); ok {
 				code = s
 			}
+			hint, _ = strAt(d, "hint")
 		}
 	}
-	return &RPCError{Code: code, Message: msg}
+	return &RPCError{Code: code, Message: msg, Hint: hint}
 }
 
 func unavailable(msg string) *RPCError { return &RPCError{Code: "herdr_unavailable", Message: msg} }
@@ -198,6 +199,12 @@ func closedMsg(err error, msg string) *RPCError {
 // Call is call(method, params, timeoutMs): one request, one answer;
 // `timeout` bounds the whole exchange.
 func (c *CoreClient) Call(method string, params any, timeout time.Duration) (any, error) {
+	return c.callWith(method, params, timeout, jsonx.Parse)
+}
+
+// callWith is Call with its answer's line parsed by parse, which must not
+// keep the line.
+func (c *CoreClient) callWith(method string, params any, timeout time.Duration, parse func(line []byte) (any, error)) (any, error) {
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
 	type dialed struct {
@@ -238,7 +245,7 @@ func (c *CoreClient) Call(method string, params any, timeout time.Duration) (any
 			return nil, a.err
 		}
 		c.noteAnswerSize(method, len(a.line))
-		v, err := jsonx.Parse(a.line)
+		v, err := parse(a.line)
 		if err != nil {
 			return nil, err
 		}
@@ -280,14 +287,41 @@ type callAnswer struct {
 // callBufs are Call's read buffers. herdr-core's terminal list is a few
 // hundred KB at HQ's scale and was read in 64 KB chunks, each copied, then
 // appended to a growing buffer: three times its size allocated per read.
-var callBufs = sync.Pool{New: func() any { b := make([]byte, 0, 64*1024); return &b }}
+//
+// Two pools: in one, a terminal list drew a small call's 64 KB, put it back and
+// made a big buffer of its own, and a small call then held that. The big ones
+// piled up, ~20 of 340 KB with one in use (postmortem 680).
+var callBufs, callBigBufs sync.Pool
 
-// callBufKeep is the biggest buffer put back for the next call.
-const callBufKeep = 4 << 20
+const (
+	// callBufSmall is the buffer of a call whose answer isn't known to be bigger.
+	callBufSmall = 64 << 10
+	// callBufKeep is the biggest buffer put back for the next call.
+	callBufKeep = 4 << 20
+)
+
+// getCallBuf is an empty buffer with room for size, or a small one when size is
+// more than is kept: that answer grows its own.
+func getCallBuf(size int) *[]byte {
+	pool, room := &callBufs, callBufSmall
+	if size > callBufSmall && size <= callBufKeep {
+		pool, room = &callBigBufs, size
+	}
+	if bp, _ := pool.Get().(*[]byte); bp != nil && cap(*bp) >= room {
+		return bp
+	}
+	b := make([]byte, 0, room)
+	return &b
+}
 
 func putCallBuf(bp *[]byte) {
-	if cap(*bp) <= callBufKeep {
-		*bp = (*bp)[:0]
+	n := cap(*bp)
+	*bp = (*bp)[:0]
+	switch {
+	case n > callBufKeep:
+	case n > callBufSmall:
+		callBigBufs.Put(bp)
+	default:
 		callBufs.Put(bp)
 	}
 }
@@ -314,13 +348,8 @@ func (c *CoreClient) noteAnswerSize(method string, n int) {
 // answer grows past coreMaxLine or the connection ends, and says which on
 // out (room for one: it never blocks, and stops when Call closes conn).
 func readCallLine(conn io.Reader, out chan<- callAnswer, size int) {
-	bp := callBufs.Get().(*[]byte)
-	if size > cap(*bp) && size <= callBufKeep {
-		putCallBuf(bp)
-		b := make([]byte, 0, size)
-		bp = &b
-	}
-	b := (*bp)[:0]
+	bp := getCallBuf(size)
+	b := *bp
 	for {
 		if len(b) == cap(b) {
 			b = append(b, 0)[:len(b)]

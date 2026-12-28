@@ -50,6 +50,12 @@ type acpSteerCanceller interface {
 	CancelForSteer(threadID string) bool
 }
 
+// acpContextUsedReader is an optional capability on ACPHost (*acphost.Host) to
+// read the latest matching usage_update.used for the most recent ACP turn.
+type acpContextUsedReader interface {
+	TurnContextUsed(threadID, providerID string) int
+}
+
 // acpSteerPoll is how often an ACP turn polls for a queued steering message
 // while its prompt is in flight.
 var acpSteerPoll = 250 * time.Millisecond

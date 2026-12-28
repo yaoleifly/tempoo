@@ -43,6 +43,7 @@ const (
 
 // hdtSimState is one simulator while shown, docked or in its window.
 type hdtSimState struct {
+	pic      hdtPicture
 	seen     uint64
 	live     *herdr.SimulatorLive
 	backend  *herdr.Backend
@@ -101,7 +102,7 @@ func (a *App) hdtSimFor(b *herdr.Backend, udid string, windowed bool) *hdtSimSta
 			st.live.Close()
 		}
 		st = &hdtSimState{backend: b, udid: udid, windowed: windowed, android: herdr.IsAndroidSimulator(udid)}
-		st.live = herdr.NewSimulatorLive(b, udid, a.hdtRedraw)
+		st.live = herdr.NewSimulatorLive(b, udid, func() { a.hdtPictureCame(&st.pic, st.said) })
 		s.sims[key] = st
 	}
 	st.seen = s.gen
@@ -276,14 +277,31 @@ func hdtSimMods(k herdr.KeyPress) []int {
 
 // MARK: - The screen
 
-// hdtSimScreen is the device's screen fitted into the box it is given.
-func (a *App) hdtSimScreen(c *ui.Context, p *theme.Palette, st *hdtSimState, hostName, name string, onDark bool) ui.Element {
-	ls := st.live.State()
+// take takes the newest picture of ls.
+func (st *hdtSimState) take(ls herdr.SimulatorLiveState) {
 	hdtStill(&st.img, &st.imgSeq, &st.imgW, &st.imgH, ls.Still, ls.StillSeq)
 	if ls.Video {
 		frame, seq := st.live.VideoFrame()
 		hdtVideoFrame(&st.vid, &st.img, &st.imgW, &st.imgH, frame, seq)
 	}
+}
+
+// said is what a view of st is built with but for the picture.
+func (st *hdtSimState) said() any { return hdtSimSaid(st.live.State()) }
+
+func hdtSimSaid(ls herdr.SimulatorLiveState) any {
+	if ls.Still != nil {
+		ls.Still = hdtSomeStill
+	}
+	ls.StillSeq = 0
+	return ls
+}
+
+// hdtSimScreen is the device's screen fitted into the box it is given.
+func (a *App) hdtSimScreen(c *ui.Context, p *theme.Palette, st *hdtSimState, hostName, name string, onDark bool) ui.Element {
+	ls := st.live.State()
+	st.take(ls)
+	st.pic.built(c, st.img, hdtSimSaid(ls))
 	if st.pasteReq {
 		st.pasteReq = false
 		if t := c.ReadClipboard(); t != "" {
@@ -353,9 +371,11 @@ func (a *App) hdtSimSurface(c *ui.Context, p *theme.Palette, st *hdtSimState, fw
 		st.focusReq = false
 		sf.Focus()
 	}
-	st.focused = sf.Focused()
+	if focused := sf.Focused(); focused != st.focused {
+		st.focused = focused
+		c.Invalidate() // the ring, drawn before, says it
+	}
 	sf.TextCaret(ui.Rect{X: fw / 2, Y: fh / 2, W: 1, H: 16})
-	img := st.img
 	var cur *ui.Point
 	if st.cursor != nil {
 		cc := *st.cursor
@@ -363,9 +383,11 @@ func (a *App) hdtSimSurface(c *ui.Context, p *theme.Palette, st *hdtSimState, fw
 	}
 	pairCur := st.pairCur
 	sf.Draw(func(pt *ui.Painter, r ui.Rect) {
-		if img != nil {
-			pt.Clip(r, rad, func() { pt.Image(img, r, ui.FillBox) })
-		}
+		a.hdtPaintPicture(pt, r, rad, &st.img, func(*ui.Painter) bool {
+			w, h := st.imgW, st.imgH
+			st.take(st.live.State())
+			return st.imgW != w || st.imgH != h
+		})
 	}).DrawOver(func(pt *ui.Painter, r ui.Rect) {
 		if cur == nil {
 			return

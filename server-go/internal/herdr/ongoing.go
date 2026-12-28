@@ -124,7 +124,16 @@ func (r *Runtime) agyOngoing(paneID string, p *jsonx.Object, whole bool) *herdrt
 	if session == "" {
 		return nil
 	}
-	file := herdrtranscript.FindAgyTranscript(session, herdrtranscript.AgyDataDirs(r.o.Home, r.o.Getenv))
+	file := ""
+	if r.Router.remoteAddress(paneID) != "" {
+		// On another machine, a WSL distro: the copy of it.
+		r.Transcripts.Prepare(paneID)
+		if found := r.Transcripts.For(paneID); found.Code == "" {
+			file = found.Path
+		}
+	} else {
+		file = herdrtranscript.FindAgyTranscript(session, herdrtranscript.AgyDataDirs(r.o.Home, r.o.Getenv))
+	}
 	if file == "" {
 		return nil
 	}

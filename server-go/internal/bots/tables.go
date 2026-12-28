@@ -3,6 +3,7 @@ package bots
 import (
 	"context"
 	"database/sql"
+	"strings"
 )
 
 // EnsureTables creates the multi-bot personal agents, collaborative rooms,
@@ -109,6 +110,17 @@ func EnsureTables(ctx context.Context, db *sql.DB) error {
 	}
 	for _, q := range stmts {
 		if _, err := db.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	// The order a person arranged the bots in (OrderBots). Alma's own
+	// migrations add the same column; whoever comes first wins.
+	var has int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('bots') WHERE name = 'sort_order'`).Scan(&has); err != nil {
+		return err
+	}
+	if has == 0 {
+		if _, err := db.ExecContext(ctx, `ALTER TABLE bots ADD COLUMN sort_order INTEGER`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return err
 		}
 	}

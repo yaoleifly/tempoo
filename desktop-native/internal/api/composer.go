@@ -35,7 +35,9 @@ type CmpCaps struct {
 	AcpEffortLevels []string `json:"acpEffortLevels,omitempty"`
 	// AcpFastMode: the ACP agent offers a Fast switch for the model
 	// (codex-acp's "fast-mode"), stored once it advertised it.
-	AcpFastMode        bool     `json:"acpFastMode,omitempty"`
+	AcpFastMode bool `json:"acpFastMode,omitempty"`
+	// AcpUltrafast: it offers Ultrafast above Fast.
+	AcpUltrafast       bool     `json:"acpUltrafast,omitempty"`
 	ServiceTiers       []string `json:"serviceTiers,omitempty"`
 	DefaultServiceTier string   `json:"defaultServiceTier,omitempty"`
 	ContextWindow      int      `json:"contextWindow,omitempty"`

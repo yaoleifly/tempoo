@@ -316,12 +316,13 @@ func (b *Boundaries) WordAt(i int) (start, end int) {
 	return start, end
 }
 
-// lineBreaks reports, for each rune of text and for its end, whether a
-// line may break before it, in breaks, with seg; both are reused.
-func lineBreaks(seg *segmenter.Segmenter, breaks []bool, text []rune) []bool {
+// lineBreaks reports, for each rune of text, in the language lang, and for
+// its end, whether a line may break before it, in breaks, with seg; both
+// are reused.
+func lineBreaks(seg *segmenter.Segmenter, breaks []bool, text []rune, lang string) []bool {
 	breaks = slices.Grow(breaks[:0], len(text)+1)[:len(text)+1]
 	clear(breaks)
-	seg.Init(text)
+	seg.Init(keepHangulWords(text, lang))
 	it := seg.LineIterator()
 	for it.Next() {
 		l := it.Line()

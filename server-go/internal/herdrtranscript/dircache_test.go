@@ -3,6 +3,7 @@ package herdrtranscript
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -165,4 +166,44 @@ func TestOldCodexDaysAreLookedAtNowAndThen(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// DirNames is a folder's names from its kept listing, seen again as soon as
+// the folder's time moves.
+func TestDirNames(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "sessions")
+	if names, err := DirNames(dir); err == nil {
+		t.Fatalf("a missing folder: %v", names)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	put := func(name string, at time.Time) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(dir, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := func(names ...string) {
+		t.Helper()
+		got, err := DirNames(dir)
+		if err != nil || !slices.Equal(got, names) {
+			t.Fatalf("names = %v (%v), want %v", got, err, names)
+		}
+	}
+	put("20.json", old)
+	want("20.json")
+	want("20.json")
+	put("10.json", old.Add(time.Second))
+	want("10.json", "20.json")
+	// Changed just now: read again each time, whatever the time says.
+	now := time.Now()
+	put("30.json", now)
+	want("10.json", "20.json", "30.json")
+	put("40.json", now)
+	want("10.json", "20.json", "30.json", "40.json")
 }

@@ -129,6 +129,9 @@ func (t *Transcript) parseClaude(src *span, tools map[string]*Item, base int64) 
 					}
 				}
 				text, images := t.resultContent(get(b, "content"))
+				if text == "" && len(images) == 0 && item.Tool.name() == "Bash" {
+					text = scriptedOutput(blocks, get(e, "toolUseResult"))
+				}
 				setResult(item.Tool, text, images, orFalsy(get(b, "is_error")))
 			case typ == "user" && btype == "text":
 				userText = append(userText, nz(get(b, "text"), ""))
@@ -141,7 +144,7 @@ func (t *Transcript) parseClaude(src *span, tools map[string]*Item, base int64) 
 		if len(userText) > 0 || len(userImages) > 0 {
 			raw := join(userText, "\n")
 			items := userItems(uuid, time, raw, userImages)
-			if len(items) == 1 && items[0].Kind == "notice" && bytes.Contains([]byte(raw), []byte("<task-notification>")) {
+			if !t.words && len(items) == 1 && items[0].Kind == "notice" && bytes.Contains([]byte(raw), []byte("<task-notification>")) {
 				if job := t.backgroundJob(raw, lineOffset); job != nil {
 					items[0].Tool = job
 				}
@@ -211,6 +214,29 @@ func (t *Transcript) resultContent(raw any) (string, []Image) {
 		}
 	}
 	return join(texts, "\n"), images
+}
+
+// scriptedOutput is what a command printed whose tool_result is empty: Claude
+// Code leaves it so for a Bash call made from a script (Code Mode), and has
+// the output only in the line's toolUseResult. A line has one of those, so
+// with several results it is nobody's.
+func scriptedOutput(blocks []any, result any) string {
+	results := 0
+	for _, b := range blocks {
+		if get(b, "type") == "tool_result" {
+			results++
+		}
+	}
+	if results != 1 || get(result, "isImage") == true {
+		return ""
+	}
+	var out []string
+	for _, k := range []string{"stdout", "stderr"} {
+		if s, _ := get(result, k).(string); s != "" {
+			out = append(out, s)
+		}
+	}
+	return join(out, "\n")
 }
 
 func (t *Transcript) storeImage(b any) *Image {

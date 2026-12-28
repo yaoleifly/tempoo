@@ -268,3 +268,51 @@ func TestWithoutUnfinishedReplyTail(t *testing.T) {
 		t.Fatalf("stored DB row must not be mutated: %s", stored)
 	}
 }
+
+func TestTurnMessagesRawPromptExcludesEphemeralAndQuickChat(t *testing.T) {
+	db, _, _ := setupB26(t)
+	thread(t, db, "t-raw", "T", `{"activePath":["u1"],"_activePathRebuilt":true,"chronology":`+chron0+`}`)
+	message(t, db, "u1", "t-raw", "", "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z")
+	exec(t, db, `UPDATE chat_messages SET message = '{"id":"u1","role":"user","parts":[{"type":"text","text":"check my calendar"}]}' WHERE id = 'u1'`)
+
+	snip := "[Screen context] Finder"
+	got, err := TurnMessages(context.Background(), db, "t-raw", TurnHistoryInput{
+		HostZone:  "UTC",
+		Ephemeral: "[How to talk here] This is a chat on the user's phone",
+		QuickChat: true,
+		Snippet:   &snip,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	promptJSON := string(jsonx.Marshal(asAny(got.Prompt)))
+	rawJSON := string(jsonx.Marshal(asAny(got.RawPrompt)))
+
+	if !strings.Contains(promptJSON, "[How to talk here]") || !strings.Contains(promptJSON, "[Screen context]") {
+		t.Fatalf("Prompt should carry injected contexts, got %s", promptJSON)
+	}
+	if strings.Contains(rawJSON, "[How to talk here]") || strings.Contains(rawJSON, "[Screen context]") {
+		t.Fatalf("RawPrompt must exclude ephemeral/QuickChat boilerplate, got %s", rawJSON)
+	}
+	if !strings.Contains(rawJSON, "check my calendar") {
+		t.Fatalf("RawPrompt missing user text, got %s", rawJSON)
+	}
+
+	// Bot room perspective appends BotTurnCue to Prompt; RawPrompt must not include it.
+	roomGot, err := TurnMessages(context.Background(), db, "t-raw", TurnHistoryInput{
+		HostZone:         "UTC",
+		Ephemeral:        "<bot_room_context>",
+		PerspectiveBotID: "alma",
+		OwnerName:        "Owner",
+		TagUserSpeaker:   true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(roomGot.Prompt) != len(roomGot.RawPrompt)+1 {
+		t.Fatalf("expected Prompt to append BotTurnCue (len %d vs RawPrompt %d)", len(roomGot.Prompt), len(roomGot.RawPrompt))
+	}
+	if strings.Contains(string(jsonx.Marshal(asAny(roomGot.RawPrompt))), "<bot_room_context>") {
+		t.Fatalf("RawPrompt must not include bot turn cue")
+	}
+}

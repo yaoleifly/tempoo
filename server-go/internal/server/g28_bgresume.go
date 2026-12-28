@@ -489,7 +489,7 @@ func (s *Server) startBgResume(threadID string, items []bgCompletion) bool {
 	if thread == nil {
 		return true // deleted since: nothing to resume
 	}
-	model, why := s.automatedTurnModel(ctx, db, threadID, "BGResume", "", thread.model)
+	model, standIn, why := s.automatedTurnPick(ctx, db, threadID, "BGResume", "", thread.model)
 	if why != "" {
 		log.Printf("[BGResume] thread %s: model pick goes to Node (%s)", threadID, why)
 		return false
@@ -510,6 +510,7 @@ func (s *Server) startBgResume(threadID string, items []bgCompletion) bool {
 	data := jsonx.NewObject()
 	data.Set("threadId", threadID)
 	data.Set("model", model)
+	setStandIn(data, standIn)
 	data.Set("userMessage", user)
 	data.Set("source", "background-resume")
 	data.Set("userMessageMetadata", meta)

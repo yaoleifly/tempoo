@@ -268,6 +268,58 @@ class LiveTranslateShotTest {
     }
 
     /**
+     * Bilingual with the translation as the text to read (X: @Tinwung11): the
+     * original stays faded, but not in a list with an item already in Chinese,
+     * which has no translation. Needs no Alma.
+     */
+    @Test fun translationStandsOut() {
+        val zh = mapOf(
+            "The sidebar re-sorted the whole list whenever a thread stopped streaming." to "每当对话停止输出，侧边栏就会把整个列表重新排序。",
+            "- Only a real turn change re-sorts the list now." to "- 现在只有真正换了回合才会重新排序。",
+        )
+        val reply = zh.keys.joinToString("\n\n") + "\n- 这一条本来就是中文，不需要翻译。\n"
+        val server = HeldBackend(zh).apply { answer() }
+        val was = LiveTranslator.mode
+        val wasFirst = LiveTranslator.translationFirst
+        LiveTranslator.attach(server)
+        rule.runOnUiThread { LiveTranslator.mode = LiveMode.Bilingual; LiveTranslator.translationFirst = false }
+        var dark by mutableStateOf(false)
+        var settings by mutableStateOf(false)
+        rule.setContent {
+            CompositionLocalProvider(LocalDark provides dark) {
+                Column(
+                    Modifier.fillMaxSize().background(Theme.Surface.background).padding(top = 48.dp, bottom = 24.dp, start = 16.dp, end = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    if (settings) me.yetone.alma.settings.LiveTranslateSection {}
+                    else AgentChatGroup.grouping(listOf(
+                        HerdrChatItem("u1", HerdrChatItem.Kind.User, "Why does the sidebar jump?", emptyList(), null, false),
+                        HerdrChatItem("a1", HerdrChatItem.Kind.Assistant, reply, emptyList(), null, false),
+                    )).forEach { AgentChatGroupView(it) }
+                }
+            }
+        }
+        val dir = InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir("lt-shots")!!
+        fun save(name: String) {
+            rule.waitForIdle()
+            Thread.sleep(500)
+            val bmp = rule.onRoot().captureToImage().asAndroidBitmap()
+            File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        try {
+            rule.waitUntil(20_000) { zh.keys.all { LiveTranslator.got.containsKey(it) } }
+            for (first in listOf(false, true)) for (d in listOf(false, true)) {
+                rule.runOnUiThread { LiveTranslator.translationFirst = first; dark = d }
+                save("android-lt-emphasis-${if (first) "translation" else "original"}-${if (d) "dark" else "light"}")
+            }
+            rule.runOnUiThread { settings = true; dark = false }
+            save("android-lt-emphasis-settings")
+        } finally {
+            rule.runOnUiThread { LiveTranslator.mode = was; LiveTranslator.translationFirst = wasFirst; LiveTranslator.attach(null) }
+        }
+    }
+
+    /**
      * A reply in English and Chinese, auto → 简体中文, while its batch is out:
      * the English paragraph shimmers, the Chinese one beside it stays still
      * and undimmed (it is never asked for), then only the English one gets a

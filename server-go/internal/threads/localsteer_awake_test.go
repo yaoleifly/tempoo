@@ -2,10 +2,12 @@ package threads
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/routetest"
 )
 
 type nodeLessSteerRunner struct {
@@ -62,4 +64,29 @@ func TestSteerSendServesNodeLessTurnAfterNodeAwake(t *testing.T) {
 	if served || !live {
 		t.Fatalf("SteerSend on awake non-Node-less turn = (%v, %v), want (false, true)", served, live)
 	}
+}
+
+// A steer that missed the turn's end runs on the chat's own model, or on the
+// one standing in for it, and then says so: the chat is not moved to it.
+func TestLocalFollowUpFrameModel(t *testing.T) {
+	db := routetest.DB(t, `CREATE TABLE chat_threads (id TEXT PRIMARY KEY, model TEXT);
+		INSERT INTO chat_threads VALUES ('own', 'p:own'), ('dead', 'p:dead'), ('none', NULL);`)
+	s := &Service{ctl: &Controls{DB: func() *sql.DB { return db }}}
+	want := func(id, exp string) {
+		t.Helper()
+		if got := string(s.localFollowUpFrame(context.Background(), id)); got != exp {
+			t.Errorf("%s: frame %s, want %s", id, got, exp)
+		}
+	}
+	const tail = `"userMessage":null,"source":"steering-followup","goSettle":true}}`
+	want("dead", `{"type":"generate_response","data":{"threadId":"dead","model":"p:dead",`+tail)
+	s.ctl.TurnModel = func(_ context.Context, id string) (string, bool) {
+		if id == "dead" {
+			return "p:other", true
+		}
+		return "p:own", false
+	}
+	want("own", `{"type":"generate_response","data":{"threadId":"own","model":"p:own",`+tail)
+	want("dead", `{"type":"generate_response","data":{"threadId":"dead","model":"p:other","standInModel":true,`+tail)
+	want("none", "")
 }

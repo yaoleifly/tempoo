@@ -29,7 +29,7 @@ func TestG397ACPCommandsConfig(t *testing.T) {
 		}
 		return ""
 	}}
-	schema := strings.Replace(g279c2bSchema, `CREATE TABLE chat_threads (id TEXT PRIMARY KEY, fast_mode INTEGER);`,
+	schema := strings.Replace(g279c2bSchema, `CREATE TABLE chat_threads (id TEXT PRIMARY KEY, fast_mode INTEGER, metadata TEXT);`,
 		`CREATE TABLE chat_threads (id TEXT PRIMARY KEY, enable_artifacts INTEGER, artifact_workspace_id TEXT, workspace_id TEXT);`, 1)
 	db := routetest.DB(t, schema)
 	ctx := context.Background()

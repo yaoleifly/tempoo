@@ -1,6 +1,6 @@
 // New Replies (iOS AppModel "MARK: New Replies"): a reply that ends while
-// its chat is off screen puts the chat under New Replies on the list until
-// it is opened. Kept on the phone, per computer, as `threads.unseen.<pairing>`
+// its chat is off screen leaves the chat unread on the list (bold, a dot)
+// until it is opened. Kept on the phone, per computer, as `threads.unseen.<pairing>`
 // in the same `id\tseconds` lines iOS keeps its Later list in.
 
 package me.yetone.alma.threads
@@ -24,6 +24,8 @@ class NewReplies(
     private val onEndedInView: (String) -> Unit = {},
     /** Whether a chat's completed reply should be suppressed from Unread (e.g. Lead children). */
     private val shouldSuppress: (String) -> Boolean = { false },
+    /** Keeps nothing: the app of another computer's side chats. */
+    private val off: Boolean = false,
 ) {
     /** Chat id → when its reply ended. */
     var unseen by mutableStateOf<Map<String, Instant>>(emptyMap()); private set
@@ -35,6 +37,7 @@ class NewReplies(
     private val key get() = PairingScoped.key(KEY, pairingId())
 
     fun load() {
+        if (off) return
         val ids = known()
         val stored = decode(PairingScoped.store.get(key) ?: "")
         unseen = stored.filterKeys { (ids.isEmpty() || it in ids) && !shouldSuppress(it) }
@@ -45,6 +48,7 @@ class NewReplies(
 
     /** A reply ended; unless its chat is on screen, it waits under New Replies. */
     fun noteEnded(id: String, visibleId: String?) {
+        if (off) return
         if (visibleId == id) return onEndedInView(id)
         if (shouldSuppress(id)) return
         if (unseen.isEmpty()) load()
@@ -75,6 +79,7 @@ class NewReplies(
     }
 
     fun markSeen(id: String) {
+        if (off) return
         onRead(id)
         if (id !in unseen) return
         unseen = unseen - id
@@ -149,20 +154,5 @@ class NewReplies(
             if (searching || unseen.isEmpty()) return emptyList()
             return threads.filter { unseen[it.id] != null && !it.isGenerating && it.id !in workingIds && it.id !in excludeIds }.sortedByDescending { unseen[it.id] }
         }
-
-        /** Recents leaves a chat to New Replies until it's read or runs
-         *  again; a search still finds it. Grouped by project or GTD it
-         *  stays in its group too: leaving it read as the chat lost
-         *  (Discord: Been, as on iOS). */
-        fun onMainList(
-            t: ChatThread,
-            unseen: Map<String, Instant>,
-            searching: Boolean,
-            keepsReplies: Boolean = false,
-            workingIds: Set<String> = emptySet(),
-            needsYouIds: Set<String> = emptySet(),
-            suppressedIds: Set<String> = emptySet(),
-        ): Boolean =
-            searching || keepsReplies || (t.id !in needsYouIds && (unseen[t.id] == null || t.id in suppressedIds || t.isGenerating || t.id in workingIds))
     }
 }

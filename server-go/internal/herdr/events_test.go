@@ -249,7 +249,7 @@ func TestEventsMirrorNode(t *testing.T) {
 		"if (message.type === 'snapshot' && process.env.ALMA_NO_WS_SNAPSHOT_DEDUP !== '1') {",
 		"if (hash === lastSnapshotHash) return;",
 		"const send: (message: HerdrHubMessage) => void = deltas ? snapshotSender(sendJson) : sendDeduped;",
-		"const { initial, leave } = svc.hub.join(send);\n    initial.forEach(send);\n    send({ type: 'pins', tabs: svc.pins.list(), workspaces: svc.pins.listWorkspaces() });\n    send({ type: 'groups', groups: svc.groups.list() });\n    send({ type: 'archived', count: svc.archivedCount() });\n    send(svc.migrateMessage());\n    svc.hub.kick();",
+		"const { initial, leave } = svc.hub.join(send);\n    initial.forEach(send);\n    send({ type: 'pins', tabs: svc.pins.list(), workspaces: svc.pins.listWorkspaces() });\n    send({ type: 'groups', groups: svc.groups.list() });\n    send({ type: 'later', tabs: svc.later.list() });\n    send({ type: 'archived', count: svc.archivedCount() });\n    send(svc.migrateMessage());\n    svc.hub.kick();",
 	} {
 		if !strings.Contains(src, line) {
 			t.Errorf("index.ts no longer has %q", line)

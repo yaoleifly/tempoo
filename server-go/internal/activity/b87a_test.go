@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -308,6 +310,70 @@ CREATE VIRTUAL TABLE activity_ocr_fts USING fts5(frame_id UNINDEXED, text, token
 	}
 	if matched != 1 {
 		t.Fatalf("expected 1 match for kubernetes, got %d", matched)
+	}
+}
+
+func TestDeleteSessionRemovesSnapshotFiles(t *testing.T) {
+	b := setupB87(t)
+	root := t.TempDir()
+	b.st.Recorder = recorder(fmt.Sprintf(`{"outputDir":%q}`, root))
+	write := func(p string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("jpeg"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	day1 := filepath.Join(root, "snapshots", "2026-01-01")
+	s1a := filepath.Join(day1, "a.jpg")
+	s1b := filepath.Join(root, "snapshots", "2026-01-02", "b.jpg")
+	s2a := filepath.Join(day1, "keep.jpg")
+	write(s1a)
+	write(s1b)
+	write(s2a)
+
+	outside := filepath.Join(t.TempDir(), "outside.jpg")
+	write(outside)
+	link := filepath.Join(root, "snapshots", "2026-01-03", "link.jpg")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(root, "snapshots", "2026-01-03", "missing.jpg")
+
+	b.exec(t, `INSERT INTO activity_sessions (id, started_at, created_at, updated_at) VALUES ('s1', 1, 1, 1), ('s2', 1, 1, 1)`)
+	b.exec(t, `INSERT INTO activity_snapshots (id, session_id, timestamp, file_path, size_bytes, created_at) VALUES
+		('p1', 's1', 1, ?, 4, 1),
+		('p2', 's1', 2, ?, 4, 1),
+		('p3', 's2', 3, ?, 4, 1),
+		('p4', 's1', 4, ?, 0, 1),
+		('p5', 's1', 5, ?, 0, 1),
+		('p6', 's1', 6, ?, 4, 1),
+		('p7', 's1', 7, '../outside.jpg', 4, 1)`,
+		s1a, s1b, s2a, outside, link, missing)
+
+	if got := b.do(t, "DELETE", "/api/activity-recorder/sessions/s1", "", 200); got != `{"ok":true}` {
+		t.Fatal(got)
+	}
+	for _, gone := range []string{s1a, s1b} {
+		if _, err := os.Stat(gone); !os.IsNotExist(err) {
+			t.Fatalf("snapshot file still on disk: %s (%v)", gone, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Dir(s1b)); !os.IsNotExist(err) {
+		t.Fatalf("empty date dir still on disk: %v", err)
+	}
+	for _, kept := range []string{s2a, outside} {
+		if _, err := os.Stat(kept); err != nil {
+			t.Fatalf("file must survive session delete: %s (%v)", kept, err)
+		}
+	}
+	if got := b.do(t, "DELETE", "/api/activity-recorder/sessions/nope", "", 200); got != `{"ok":true}` {
+		t.Fatal(got)
 	}
 }
 

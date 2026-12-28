@@ -58,4 +58,25 @@ final class ListFetchesTests: XCTestCase {
         await f.run(.refresh) { await x.op($0) }
         XCTAssertEqual(x.ran, [.refresh, .refresh], "nothing is skipped once a fetch is done")
     }
+
+    @MainActor private final class Asked { var n = 0 }
+
+    func testAFailedFetchIsAskedAgainUntilItWorks() async {
+        let f = RetriedFetch(base: 0.05, cap: 0.1)
+        let asked = Asked()
+        let op: @MainActor () async -> Bool = { asked.n += 1; return asked.n == 4 }
+        await f.run(op)
+        // Another trigger, before the wait is over: no second wait beside it.
+        await f.run(op)
+        XCTAssertEqual(asked.n, 2)
+        let end = Date().addingTimeInterval(8)
+        while asked.n < 4, Date() < end { try? await Task.sleep(for: .milliseconds(10)) }
+        try? await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(asked.n, 4, "asked again after it worked, or by two waits at once")
+        asked.n = 0
+        await f.run(op)
+        f.stop()
+        try? await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(asked.n, 1, "asked again after the computer was left")
+    }
 }

@@ -90,13 +90,13 @@ export function normalizeWorkspaceDirs(input: unknown, mainFolder?: string | nul
 /**
  * An agent's arguments with the workspace's folders added the way it takes
  * them: Claude Code, Antigravity and Oh My Pi after the rest (Claude's
- * --add-dir takes every word after it), Codex before (its subcommands, as
- * in `codex resume <id>`, come first). A folder the arguments already name
- * (a restart keeps --add-dir) is not added again. Agents with no such
- * option get theirs unchanged.
+ * --add-dir takes every word after it), Codex before the rest on a fresh
+ * launch. Skip folders already named and agents without this option.
  */
 export function withAddDirs(kind: string, args: string[], dirs: string[]): string[] {
     if (!['claude', 'codex', 'agy', 'omp'].includes(kind)) return args;
+    // resumeArgs ends in `resume <id>`. Don't put back the folders it removed.
+    if (kind === 'codex' && args.at(-2) === 'resume') return args;
     const extra = dirs.filter(d => !args.includes(d)).flatMap(d => ['--add-dir', d]);
     if (!extra.length) return args;
     return kind === 'codex' ? [...extra, ...args] : [...args, ...extra];

@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/gitprefs"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
@@ -92,17 +93,54 @@ func needsEmbeddingRebuild(ctx context.Context, q querier, settings any) (bool, 
 	if !ok {
 		return false, errDefer
 	}
-	var stored sql.NullString
-	err := q.QueryRowContext(ctx, `SELECT value FROM memory_metadata WHERE key = 'embedding_model'`).Scan(&stored)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		// getStoredEmbeddingModel swallows errors as null.
-		return false, nil
+	if modelID == "" {
+		modelID = defaultEmbeddingModel
 	}
-	if !stored.Valid || stored.String == "" {
-		return false, nil
-	}
-	return stored.String != modelID, nil
+	stored := vectorModel(ctx, q)
+	return stored != "" && stored != modelID, nil
 }
+
+// vectorModel is getStoredEmbeddingModel: the model the memories' vectors
+// were made with, "" when that was never written down (or can't be read).
+func vectorModel(ctx context.Context, q querier) string {
+	var stored sql.NullString
+	_ = q.QueryRowContext(ctx, `SELECT value FROM memory_metadata WHERE key = 'embedding_model'`).Scan(&stored)
+	return stored.String
+}
+
+// noteVectorModel runs as the settings go from previous to next. Only a
+// rebuild writes down the vectors' model, so before the first one a switch
+// looked like no change: the old vectors stayed, compared with the new
+// model's. The model being left is theirs: it is written down now, and the
+// answer is whether they need a rebuild.
+func noteVectorModel(ctx context.Context, tx *sql.Tx, previous, next any) (bool, error) {
+	if vectorModel(ctx, tx) != "" {
+		return false, nil // needsEmbeddingRebuild compares it
+	}
+	from, ok1 := embeddingModelID(previous)
+	to, ok2 := embeddingModelID(next)
+	if !ok1 || !ok2 || from == to {
+		return false, nil
+	}
+	var one int
+	if tx.QueryRowContext(ctx, `SELECT 1 FROM memory_embeddings LIMIT 1`).Scan(&one) != nil {
+		return false, nil // no vectors
+	}
+	if from == "" {
+		from = defaultEmbeddingModel
+	}
+	if from == to {
+		return false, nil
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO memory_metadata (key, value) VALUES ('embedding_model', ?)`, from); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// defaultEmbeddingModel is what embeds when the settings name no model, and
+// what a rebuild then writes down.
+const defaultEmbeddingModel = "text-embedding-3-small"
 
 func (s *Service) db() (*sql.DB, error) {
 	if s.DB == nil || s.DB() == nil {
@@ -153,6 +191,10 @@ func (s *Service) Put(w http.ResponseWriter, r *http.Request, body []byte, over 
 		httpx.Error(w, r, 400, msg)
 		return nil
 	}
+	if msg := gitprefs.Violation(incoming); msg != "" {
+		httpx.Error(w, r, 400, msg)
+		return nil
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -182,6 +224,12 @@ func (s *Service) Put(w http.ResponseWriter, r *http.Request, body []byte, over 
 	}
 	previous := jsonx.DeepClone(existing).(*jsonx.Object)
 	merged := mergeForUpdate(existing, incoming)
+	switched, err := noteVectorModel(ctx, tx, previous, merged)
+	if err != nil {
+		httpx.Error(w, r, 500, "Failed to update settings: "+err.Error())
+		return nil
+	}
+	rebuild = rebuild || switched
 	text := jsonx.Marshal(merged)
 
 	now := Timestamp(time.Now())

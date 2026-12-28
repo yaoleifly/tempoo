@@ -78,8 +78,9 @@ class AgentKidFoldTest {
     }
 
     @Test fun label() {
-        assertEquals("3 finished", AgentKidFold.label(3, zh = false))
-        assertEquals("3 个已完成", AgentKidFold.label(3, zh = true))
+        assertEquals("3 finished", AgentKidFold.label(3, lang = "en"))
+        assertEquals("3 个已完成", AgentKidFold.label(3, lang = "zh"))
+        assertEquals("완료 3개", AgentKidFold.label(3, lang = "ko"))
     }
 
     @Test fun kidTreeRoleAssignment() {

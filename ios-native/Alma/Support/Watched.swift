@@ -36,13 +36,15 @@ enum Stored {
         return now
     }
 
-    static func refresh() {
+    /// nil: any key may have changed.
+    static func refresh(_ only: String?) {
         let changed = seen.withLock { seen in
-            seen.compactMap { key, was -> String? in
+            (only.map { [$0] } ?? Array(seen.keys)).filter { key in
+                guard let was = seen[key] else { return false }
                 let now = UserDefaults.standard.string(forKey: key)
-                guard now != was else { return nil }
+                guard now != was else { return false }
                 seen[key] = .some(now)
-                return key
+                return true
             }
         }
         for key in changed { Watched.changed("defaults." + key) }

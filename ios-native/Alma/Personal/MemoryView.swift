@@ -214,7 +214,8 @@ struct MemoryListView: View {
     private var shown: [Memory] {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return model.items }
-        return model.items.filter { $0.content.localizedCaseInsensitiveContains(q) || $0.tags.contains { $0.localizedCaseInsensitiveContains(q) } }
+        let words = SearchWords(q)
+        return model.items.filter { words.isIn($0.content) || $0.tags.contains(where: words.isIn) }
     }
 
     var body: some View {
@@ -235,6 +236,7 @@ struct MemoryListView: View {
                         Haptics.impact(.medium)
                         Task { await model.delete(m, api: app.api) }
                     } label: { Label("Forget", systemImage: "trash") }
+                    .tint(Theme.Swipe.destructive)
                 }
             }
             if model.items.count < model.total && query.isEmpty {

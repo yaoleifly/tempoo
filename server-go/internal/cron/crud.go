@@ -93,7 +93,7 @@ func (s *Service) addJob(t *task, opts any) (*jsonx.Object, error) {
 		return nil, err
 	}
 	if job.Val("enabled") == true {
-		s.scheduleJob(t, job)
+		s.scheduleJob(t, job, nil)
 	}
 	return job, nil
 }
@@ -248,7 +248,7 @@ func (s *Service) updateJob(t *task, id any, patch any) (*jsonx.Object, error) {
 	}
 	s.unscheduleJob(id)
 	if truthy(job.Val("enabled")) {
-		s.scheduleJob(t, job)
+		s.scheduleJob(t, job, nil)
 	}
 	return job, nil
 }
@@ -273,7 +273,7 @@ func (s *Service) toggleJob(t *task, id any, enabled bool) *jsonx.Object {
 		log.Printf("[CronService] save jobs: %v", err)
 	}
 	if enabled {
-		s.scheduleJob(t, job)
+		s.scheduleJob(t, job, nil)
 	} else {
 		s.unscheduleJob(id)
 	}
@@ -318,16 +318,16 @@ func jsSlice(a []any, limit float64) []any {
 
 // ── live interval phases (liveIntervalPhases in Node, read by references) ──
 
-func (s *Service) observePhase(k string, id any, schedule string, ms float64) {
+func (s *Service) observePhase(k string, id any, schedule string, ms, nextTickAt float64) {
 	o := jsonx.NewObject()
 	set(o, "id", id)
 	o.Set("schedule", schedule)
 	o.Set("intervalMs", ms)
-	o.Set("nextTickAt", float64(s.nowMS())+ms)
+	o.Set("nextTickAt", nextTickAt)
 	if s.live == nil {
 		s.live = map[string]livePhase{}
 	}
-	s.live[k] = livePhase{schedule: schedule, intervalMs: ms, nextTickAt: float64(s.nowMS()) + ms}
+	s.live[k] = livePhase{schedule: schedule, intervalMs: ms, nextTickAt: nextTickAt}
 	s.queuePhase(o)
 }
 

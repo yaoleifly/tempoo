@@ -5,6 +5,7 @@ package app
 // the WebSearch tool's result.
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -86,23 +87,34 @@ func (a *App) srcCites(m *api.Message) *srcMsgCites {
 		return mc
 	}
 	mc := &srcMsgCites{sig: sig}
+	var found []srcResult
 	for i := range m.Message.Parts {
 		pt := &m.Message.Parts[i]
-		if !(strings.HasPrefix(pt.Type, "tool-") || pt.Type == "dynamic-tool") || !srcIsWebSearch(pt) {
+		if !(strings.HasPrefix(pt.Type, "tool-") || pt.Type == "dynamic-tool") {
+			continue
+		}
+		if !srcIsWebSearch(pt) {
+			mc.pages = append(mc.pages, srcSearchPages(pt)...)
 			continue
 		}
 		if _, items, ok := srcParseOutput(pt.Output); ok {
-			mc.results = append(mc.results, items...)
+			found = append(found, items...)
 		}
 	}
+	mc.results = srcLinked(found)
 	if len(mc.results) > 0 {
 		mc.byIndex = make(map[int]*srcResult, len(mc.results))
-		for i := range mc.results {
+		at := 0
+		for i := range found {
+			if !found[i].linked() {
+				continue
+			}
 			n := i + 1
-			if ci := mc.results[i].CitationIndex; ci != nil {
+			if ci := found[i].CitationIndex; ci != nil {
 				n = *ci
 			}
-			mc.byIndex[n] = &mc.results[i]
+			mc.byIndex[n] = &mc.results[at]
+			at++
 		}
 	}
 	s.cites[m.ID] = mc
@@ -200,6 +212,7 @@ func (a *App) srcSourcesList(c *ui.Context, p *theme.Palette, key string, result
 			mcChevron(c, ch, st.open)
 		})
 		if trig.Clicked() {
+			a.w5FloorLetGo(c)
 			st.open = !st.open
 		}
 		a.msgCollapse(c, "src:"+key, st.open, func() {
@@ -242,15 +255,19 @@ func (a *App) srcMessageSources(c *ui.Context, p *theme.Palette, m *api.Message,
 		return
 	}
 	mc := a.srcCites(m)
-	if mc == nil || len(mc.results) == 0 {
+	if mc == nil || len(mc.results)+len(mc.pages) == 0 {
 		return
+	}
+	list := mc.results
+	if len(mc.pages) > 0 {
+		list = append(list[:len(list):len(list)], mc.pages...)
 	}
 	// mt-4 sits on the parts' space-y-2 in the DOM, which the row's gap
 	// and the prose's own trailing space already give here; mb-4 collapses
 	// with the end resources' margin there, so it is left to that.
 	ui.Column(c.Key("src-msg-sources")).FillWidth().Margin(6.5, 0, 0, 0).Padding(9.75, 0, 0, 0).
 		BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(.5)).Children(func() {
-		a.srcSourcesList(c, p, "m:"+m.ID, mc.results, 0)
+		a.srcSourcesList(c, p, "m:"+m.ID, list, 0)
 	})
 }
 
@@ -266,7 +283,15 @@ func (a *App) srcWebSearchResult(c *ui.Context, p *theme.Palette, pt *api.Part) 
 	tr := s.tools[key]
 	if tr == nil || tr.n != len(pt.Output) {
 		tr = &srcToolResult{n: len(pt.Output)}
-		tr.query, tr.items, tr.ok = srcParseOutput(pt.Output)
+		var items []srcResult
+		tr.query, items, tr.ok = srcParseOutput(pt.Output)
+		tr.items = srcLinked(items)
+		for _, it := range items {
+			if w := strings.TrimSpace(cmp.Or(it.Snippet, it.Summary)); !it.linked() && w != "" {
+				tr.words = w
+				break
+			}
+		}
 		s.tools[key] = tr
 	}
 	if !tr.ok {
@@ -279,6 +304,9 @@ func (a *App) srcWebSearchResult(c *ui.Context, p *theme.Palette, pt *api.Part) 
 		ui.Column(c).FillWidth().Radius(radiusMd).Border(1, p.Muted).Background(p.Muted.Alpha(.4)).
 			Padding(9.75, 13).Gap(6.5).Children(func() {
 			ui.Text(c, tr.query).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Selectable()
+			if tr.words != "" {
+				ui.Text(c, tr.words).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(12).Selectable()
+			}
 			a.srcSourcesList(c, p, "t:"+key, tr.items, 13)
 		})
 	})

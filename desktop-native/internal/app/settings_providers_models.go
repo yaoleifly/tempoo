@@ -728,6 +728,8 @@ type provOptsDlg struct {
 	err        string
 	caps       map[string]any // editingCapabilities
 	auto       map[string]any // autoDetectedCapabilities
+	base       map[string]any // caps as shown before any edit
+	reset      bool           // Reset to Default: Save drops the stored overrides
 	ctxText    string
 	maxText    string
 	priceText  map[string]string
@@ -888,6 +890,47 @@ func provCopyMap(m map[string]any) map[string]any {
 	return out
 }
 
+// overrides is stored (the model's capabilityOverrides) with the user's
+// edits applied. A value that wasn't edited is left as stored, never saved
+// for differing from the detected one: a limit the gateway reports would
+// become the user's (#198). One edited to nothing, or to the detected
+// value, drops its override.
+func (d *provOptsDlg) overrides(stored map[string]any) map[string]any {
+	over := provCopyMap(stored)
+	if d.reset {
+		over = map[string]any{}
+	}
+	apply := func(m map[string]any, k string, v, base, auto any) {
+		switch {
+		case provEq(v, base):
+		case v == nil || provEq(v, auto):
+			delete(m, k)
+		default:
+			m[k] = v
+		}
+	}
+	for _, k := range append(append([]string{}, provCapBoolKeys...), "contextWindow", "maxOutputTokens") {
+		apply(over, k, d.caps[k], d.base[k], d.auto[k])
+	}
+	pricing := provCopyMap(provMap(over["pricing"]))
+	for _, k := range provPricingKeys {
+		apply(pricing, k, d.price(d.caps, k), d.price(d.base, k), d.price(d.auto, k))
+	}
+	if len(pricing) > 0 {
+		over["pricing"] = pricing
+	} else {
+		delete(over, "pricing")
+	}
+	if !provEq(d.caps["reasoning"], d.base["reasoning"]) || !provSameLevels(provNormLevels(d.caps["reasoningLevels"]), provNormLevels(d.base["reasoningLevels"])) {
+		if provBool(d.caps["reasoning"]) && !provSameLevels(d.editLevels(), d.autoLevels()) {
+			over["reasoningLevels"] = d.editLevels()
+		} else {
+			delete(over, "reasoningLevels")
+		}
+	}
+	return over
+}
+
 // provOpenOptions is handleEditModelOptions.
 func (a *App) provOpenOptions(st *provState, id string, model provModel) {
 	d := &st.opts
@@ -924,6 +967,19 @@ func (a *App) provOpenOptions(st *provState, id string, model provModel) {
 	apply := func(mc provModel) {
 		d.auto = provCopyMap(provMap(mc["autoDetectedCapabilities"]))
 		d.caps = provCopyMap(provMap(mc["capabilities"]))
+		// A list seeded from the stored record, or fetched before an
+		// override was written elsewhere, doesn't have the overrides in it.
+		for k, v := range provCopyMap(provMap(am["capabilityOverrides"])) {
+			if pr := provMap(v); k == "pricing" && pr != nil {
+				all := provCopyMap(provMap(d.caps[k]))
+				for pk, pv := range pr {
+					all[pk] = pv
+				}
+				v = all
+			}
+			d.caps[k] = v
+		}
+		d.base, d.reset = provCopyMap(d.caps), false
 		d.syncTexts()
 	}
 	mc := st.provCapsFor(id, mid)
@@ -1027,28 +1083,6 @@ func (a *App) provSaveOptions(st *provState) {
 	if prov == nil {
 		return
 	}
-	over := map[string]any{}
-	for _, k := range append(append([]string{}, provCapBoolKeys...), "contextWindow", "maxOutputTokens") {
-		if v, ok := d.caps[k]; ok && v != nil && !provEq(v, d.auto[k]) {
-			over[k] = v
-		}
-	}
-	pricing := map[string]any{}
-	for _, k := range provPricingKeys {
-		if v := d.price(d.caps, k); v != nil && !provEq(v, d.price(d.auto, k)) {
-			pricing[k] = v
-		}
-	}
-	if len(pricing) > 0 {
-		over["pricing"] = pricing
-	}
-	if provBool(d.caps["reasoning"]) && !provSameLevels(d.editLevels(), d.autoLevels()) {
-		over["reasoningLevels"] = d.editLevels()
-	}
-	var newCaps any
-	if len(over) > 0 {
-		newCaps = over
-	}
 	mid := provMID(d.model)
 	var mode any
 	if d.imageMode != "inherit" {
@@ -1064,7 +1098,10 @@ func (a *App) provSaveOptions(st *provState) {
 		} else {
 			delete(nm, "providerOptions")
 		}
-		nm["capabilityOverrides"] = newCaps
+		nm["capabilityOverrides"] = nil
+		if over := d.overrides(provMap(m["capabilityOverrides"])); len(over) > 0 {
+			nm["capabilityOverrides"] = over
+		}
 		nm["customHeaders"] = headers
 		nm["extraBody"] = extra
 		nm["imageGenerationMode"] = mode
@@ -1265,6 +1302,7 @@ func (a *App) provOptsCaps(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 				})
 				if b.Clicked() {
 					d.caps = provCopyMap(d.auto)
+					d.base, d.reset = provCopyMap(d.auto), true
 					d.syncTexts()
 				}
 			}

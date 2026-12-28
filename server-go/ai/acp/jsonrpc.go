@@ -223,19 +223,22 @@ func (c *Connection) receive(r io.Reader) {
 		}
 		v, perr := jsjson.DecodeString(trimmed)
 		if perr != nil {
-			logf("Failed to parse JSON message: %s %v", trimmed, perr)
+			logf("Failed to parse a line from the agent as JSON (%d bytes)", len(trimmed))
 			continue
 		}
 		msg, ok := v.(*jsjson.Object)
 		if !ok || msg == nil {
-			logf("Invalid message %s", trimmed)
+			logf("Invalid message from the agent (%d bytes)", len(trimmed))
 			continue
 		}
-		c.process(msg)
+		c.process(msg, len(trimmed))
 	}
 }
 
-func (c *Connection) process(msg *jsjson.Object) {
+// process handles one message of size bytes. The log gets what kind of
+// message went wrong and how, never what it says: an agent's messages carry
+// prompts, commands and reports, and people send their log with a bug report.
+func (c *Connection) process(msg *jsjson.Object, size int) {
 	method, hasMethod := msg.Get("method")
 	id, hasID := msg.Get("id")
 	params, _ := msg.Get("params")
@@ -246,7 +249,7 @@ func (c *Connection) process(msg *jsjson.Object) {
 			resp := jsjson.Obj("jsonrpc", "2.0", "id", id)
 			result, err := c.callRequest(m, params)
 			if err != nil {
-				logf("Error handling request %s %s", jsjson.MarshalString(msg), jsjson.MarshalString(err.Object()))
+				logf("Error handling request %.80q (%d bytes): %d", m, size, err.Code)
 				resp.Set("error", err.Object())
 			} else {
 				resp.Set("result", result)
@@ -256,12 +259,12 @@ func (c *Connection) process(msg *jsjson.Object) {
 	case hasMethod:
 		m, _ := method.(string)
 		if err := c.callNotification(m, params); err != nil {
-			logf("Error handling notification %s %s", jsjson.MarshalString(msg), jsjson.MarshalString(err.Object()))
+			logf("Error handling notification %.80q (%d bytes): %d", m, size, err.Code)
 		}
 	case hasID:
 		c.handleResponse(msg, id)
 	default:
-		logf("Invalid message %s", jsjson.MarshalString(msg))
+		logf("Invalid message from the agent (%d bytes)", size)
 	}
 }
 
@@ -374,11 +377,11 @@ func (c *Connection) write(msg *jsjson.Object) error {
 func (c *Connection) SendRequest(ctx context.Context, method string, params any) (any, error) {
 	ch := make(chan rpcResult, 1)
 	c.mu.Lock()
-	select {
-	case <-c.done:
+	// receive cancels its context before detaching pending requests. Done
+	// closes only after draining them, too late to guard registration.
+	if c.ctx.Err() != nil {
 		c.mu.Unlock()
 		return nil, ErrConnectionClosed
-	default:
 	}
 	id := c.nextID
 	c.nextID++

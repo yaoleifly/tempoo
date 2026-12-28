@@ -94,6 +94,12 @@ class LeadTest {
         assertFalse(c.archived)
     }
 
+    /** The chats a lead has put away come beside the leads (Discord: jym). */
+    @Test fun decodesChildThreads() {
+        assertEquals(listOf("a", "b"), LeadJson.childThreads(JsonValue.parse("""{"leads":[],"childThreads":["a","b",3]}""")))
+        assertTrue(LeadJson.childThreads(JsonValue.parse("""{"leads":[]}""")).isEmpty())
+    }
+
     @Test fun decodesAllAndTargets() {
         val all = LeadJson.all(JsonValue.parse("""{"leads":[{"ref":"alma:t1","title":"Ship","goal":"g","active":true,"open":{"threadId":"t1"},
             "counts":{"total":4,"working":1,"needs_you":2,"done":1}}]}"""))

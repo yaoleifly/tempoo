@@ -371,6 +371,147 @@ func claudePlugins(config, project string) []claudePlugin {
 	return out
 }
 
+// agyPlugin is an Antigravity CLI plugin's folder, the name its skills are
+// typed under, and any manifest-declared skill paths.
+type agyPlugin struct {
+	dir, name string
+	skills    []string
+	hasSkills bool
+}
+
+// agyPlugins lists enabled Antigravity CLI plugins under <config>/plugins.
+// Enablement follows agy's precedence: config.json's plugins[dirName].enabled
+// overrides the plugin manifest's disabled flag (default enabled).
+func agyPlugins(config string) []agyPlugin {
+	pluginsDir := filepath.Join(config, "plugins")
+	entries := listCommandDir(pluginsDir)
+	if len(entries) == 0 {
+		return nil
+	}
+	var cfg struct {
+		Plugins map[string]json.RawMessage `json:"plugins"`
+	}
+	if cb, err := os.ReadFile(filepath.Join(config, "config.json")); err == nil {
+		_ = json.Unmarshal(cb, &cfg)
+	}
+	var out []agyPlugin
+	for _, e := range entries {
+		dirName := e.Name()
+		if strings.HasPrefix(dirName, ".") || !entryIsDir(pluginsDir, e) {
+			continue
+		}
+		dir := filepath.Join(pluginsDir, dirName)
+		var manifest struct {
+			Name     any             `json:"name"`
+			Disabled any             `json:"disabled"`
+			Skills   json.RawMessage `json:"skills"`
+		}
+		for _, mf := range []string{
+			filepath.Join(dir, "plugin.json"),
+			filepath.Join(dir, ".antigravity-plugin", "plugin.json"),
+			filepath.Join(dir, ".gemini-plugin", "plugin.json"),
+			filepath.Join(dir, ".claude-plugin", "plugin.json"),
+		} {
+			mb, err := os.ReadFile(mf)
+			if err != nil {
+				continue
+			}
+			_ = json.Unmarshal(mb, &manifest)
+			break
+		}
+		var enabledOverride *bool
+		if raw, ok := cfg.Plugins[dirName]; ok {
+			var state struct {
+				Enabled *bool `json:"enabled"`
+			}
+			if json.Unmarshal(raw, &state) == nil {
+				enabledOverride = state.Enabled
+			}
+		}
+		if enabledOverride != nil {
+			if !*enabledOverride {
+				continue
+			}
+		} else if disabled, _ := manifest.Disabled.(bool); disabled {
+			continue
+		}
+		name := dirName
+		if n, ok := manifest.Name.(string); ok && pluginName.MatchString(n) {
+			name = n
+		}
+		if !pluginName.MatchString(name) {
+			continue
+		}
+		var skillPaths []string
+		hasSkills := false
+		if raw := bytes.TrimSpace(manifest.Skills); len(raw) > 0 && string(raw) != "null" {
+			var one string
+			var many []any
+			switch {
+			case json.Unmarshal(raw, &one) == nil:
+				hasSkills = true
+				if one != "" {
+					skillPaths = []string{one}
+				}
+			case json.Unmarshal(raw, &many) == nil:
+				hasSkills = true
+				for _, v := range many {
+					if s, ok := v.(string); ok && s != "" {
+						skillPaths = append(skillPaths, s)
+					}
+				}
+			}
+		}
+		out = append(out, agyPlugin{dir: dir, name: name, skills: skillPaths, hasSkills: hasSkills})
+	}
+	return out
+}
+
+// agyPluginSkills discovers a plugin's skills from either its manifest-declared
+// paths (strictly within the plugin root) or the default <pluginDir>/skills.
+func agyPluginSkills(pl agyPlugin) ([]namedFile, bool) {
+	if !pl.hasSkills {
+		return skillDirs(filepath.Join(pl.dir, "skills"))
+	}
+	realRoot, err := filepath.EvalSymlinks(pl.dir)
+	if err != nil {
+		realRoot = pl.dir
+	}
+	var out []namedFile
+	for _, raw := range pl.skills {
+		if filepath.IsAbs(raw) || strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, `\`) {
+			continue
+		}
+		target := filepath.Join(pl.dir, filepath.FromSlash(raw))
+		if !pathWithin(target, pl.dir) {
+			continue
+		}
+		realTarget, err := filepath.EvalSymlinks(target)
+		if err != nil || !pathWithin(realTarget, realRoot) {
+			continue
+		}
+		st, err := os.Stat(realTarget)
+		if err != nil || !st.IsDir() {
+			continue
+		}
+		f := filepath.Join(target, "SKILL.md")
+		if fst, err := os.Stat(f); err == nil && !fst.IsDir() {
+			name := filepath.Base(target)
+			if !utf8.ValidString(name) {
+				return nil, false
+			}
+			out = append(out, namedFile{name, f})
+			continue
+		}
+		sub, ok := skillDirs(target)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, sub...)
+	}
+	return out, true
+}
+
 // commandRoots is CommandRoots.
 type commandRoots struct {
 	home, cwd, claudeConfigDir, codexHome string
@@ -523,6 +664,11 @@ func listAgentCommands(agent string, roots commandRoots) ([]agentCommand, bool) 
 		add(cmds, g, "command", nil)
 		sk, g := skillDirs(filepath.Join(roots.home, ".agents", "skills"))
 		add(sk, g, "skill", nil)
+		for _, pl := range agyPlugins(global) {
+			under := func(n string) string { return pl.name + ":" + n }
+			sk, g := agyPluginSkills(pl)
+			add(sk, g, "skill", under)
+		}
 	}
 	seen := map[string]bool{}
 	out := found[:0]

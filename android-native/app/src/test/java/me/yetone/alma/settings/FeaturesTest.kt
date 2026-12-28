@@ -16,13 +16,22 @@ class FeaturesTest {
     @Test fun everythingShowsUntilHidden() {
         val fresh = AppSettings.from(JsonValue.parse("{}"))
         assertTrue(Feature.entries.all(fresh::shows))
-        assertEquals("All", Feature.summary(fresh.hiddenFeatures, chinese = false))
+        assertEquals("All", Feature.summary(fresh.hiddenFeatures, lang = "en"))
         val s = settings("""["boards","gallery",true]""")
         assertFalse(s.shows(Feature.Boards))
         assertTrue(s.shows(Feature.Legion))
         // The desktop's own gallery is not one of the phone's.
-        assertEquals("1 hidden", Feature.summary(s.hiddenFeatures, chinese = false))
-        assertEquals("已隐藏 1 个", Feature.summary(s.hiddenFeatures, chinese = true))
+        assertEquals("1 hidden", Feature.summary(s.hiddenFeatures, lang = "en"))
+        assertEquals("已隐藏 1 个", Feature.summary(s.hiddenFeatures, lang = "zh"))
+        assertEquals("1개 숨김", Feature.summary(s.hiddenFeatures, lang = "ko"))
+    }
+
+    /** The phones' own check: the desktop keeps the id with the rest. */
+    @Test fun shipHidesByItself() {
+        val s = settings("""["ship"]""")
+        assertFalse(s.shows(Feature.Ship))
+        assertEquals(listOf(Feature.Ship), Feature.entries.filter { !s.shows(it) })
+        assertEquals(emptyList<String>(), Feature.setting(Feature.Ship, true, s.hiddenFeatures))
     }
 
     @Test fun settingKeepsTheOtherIds() {

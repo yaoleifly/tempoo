@@ -147,7 +147,7 @@ func TestB53Stats(t *testing.T) {
 		t.Fatalf("summary %s", got)
 	}
 	m1, _ := jsonx.AsObject(o.Val("byModel").([]any)[0])
-	if c := m1.Val("cost").(float64); c < 7.5599 || c > 7.5601 {
+	if c := m1.Val("cost").(float64); c < 6.9599 || c > 6.9601 {
 		t.Fatalf("cost %v", c)
 	}
 	act := o.Val("activityData").([]any)

@@ -23,7 +23,7 @@ CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT, type TEXT, models TEXT, 
 CREATE TABLE mcp_servers (id TEXT PRIMARY KEY, name TEXT NOT NULL, config TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE workspaces (id TEXT PRIMARY KEY, path TEXT, remote_host_id TEXT, additional_paths TEXT, is_worktree INTEGER NOT NULL DEFAULT 0,
  parent_workspace_id TEXT);
-CREATE TABLE chat_threads (id TEXT PRIMARY KEY, fast_mode INTEGER);
+CREATE TABLE chat_threads (id TEXT PRIMARY KEY, fast_mode INTEGER, metadata TEXT);
 `
 
 // TestG279c2bIdleACP: an ACP turn Go prepares — the agent's config (its
@@ -45,15 +45,16 @@ func TestG279c2bIdleACP(t *testing.T) {
 	ctx := context.Background()
 	for _, q := range []string{
 		`INSERT INTO providers (id, name, type, models, available_models, api_key, acp_command, acp_mcp_server_ids, enabled, created_at, updated_at)
-		 VALUES ('a', 'Agent', 'acp', '[]', '[{"id":"m1","capabilities":{"acpFastMode":true}},{"id":"m2","capabilities":{"acpEffortLevels":["low","high"]}},{"id":"m3"}]',
+		 VALUES ('a', 'Agent', 'acp', '[]', '[{"id":"m1","capabilities":{"acpFastMode":true}},{"id":"m2","capabilities":{"acpEffortLevels":["low","high"]}},{"id":"m3"},{"id":"m4","capabilities":{"acpFastMode":true,"acpUltrafast":true}}]',
 		 '', 'cursor-agent', '["s1","gone"]', 1, 'x', 'x')`,
 		`INSERT INTO providers (id, name, type, models, available_models, api_key, enabled, created_at, updated_at)
 		 VALUES ('o', 'O', 'openai', '[]', '[]', 'k-test', 1, 'x', 'x')`,
 		`INSERT INTO mcp_servers VALUES ('s1', 'fs', '{"command":"/opt/fs-mcp","args":["--x"]}', 1)`,
 		`INSERT INTO workspaces VALUES ('p1', '` + parentDir + `', NULL, '["/extra"]', 0, NULL)`,
 		`INSERT INTO workspaces VALUES ('w1', '` + wtDir + `', NULL, NULL, 1, 'p1')`,
-		`INSERT INTO chat_threads VALUES ('t1', 1)`,
-		`INSERT INTO chat_threads VALUES ('t2', NULL)`,
+		`INSERT INTO chat_threads VALUES ('t1', 1, '{}')`,
+		`INSERT INTO chat_threads VALUES ('t2', NULL, NULL)`,
+		`INSERT INTO chat_threads VALUES ('t3', 1, '{"ultrafast":true}')`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
@@ -94,6 +95,16 @@ func TestG279c2bIdleACP(t *testing.T) {
 	}
 	if a, _ = s.idleACP(ctx, db, "t2", send("a:m1", nil), req()); a.FastMode != nil {
 		t.Fatalf("no choice: %v", *a.FastMode)
+	}
+	// Ultrafast: the chat asks for it, the model offers it and Fast is on.
+	for _, u := range []struct {
+		thread, model string
+		fast          any
+		want          bool
+	}{{"t3", "a:m4", nil, true}, {"t3", "a:m4", true, true}, {"t3", "a:m4", false, false}, {"t3", "a:m1", nil, false}, {"t1", "a:m4", nil, false}, {"t2", "a:m4", true, false}} {
+		if a, why = s.idleACP(ctx, db, u.thread, send(u.model, u.fast), req()); why != "" || a.Ultrafast != u.want {
+			t.Fatalf("ultrafast %+v: %v %q", u, a.Ultrafast, why)
+		}
 	}
 	// m3 advertised neither.
 	if a, _ = s.idleACP(ctx, db, "t1", send("a:m3", true), req()); a.FastMode != nil || a.ReasoningEffort != "" {

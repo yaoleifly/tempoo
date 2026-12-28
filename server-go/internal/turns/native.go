@@ -17,6 +17,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -601,21 +602,23 @@ func (w *nativeWorkspace) read(in *jsjson.Object, vision *bool) (any, error) {
 	if !w.isRegularFile(resolved) {
 		return nil, fallbackBecause("read not a regular file")
 	}
-	data, err := w.readAll(resolved)
+	src, err := w.openRead(resolved)
 	if err != nil {
 		return nil, fallbackBecause("read failed")
 	}
-	// buffer.toString('utf8'): WHATWG's decoding, a U+FFFD for each ill-formed
-	// part (G466: a GBK or binary file went to Node).
-	text := jsonx.DecodeUTF8(data)
+	defer src.Close()
+	var format func(string, int) (string, bool)
 	if w.hashline {
-		content, ok := readTextPageFmt(text, offset, limit, hashLineTag)
-		if !ok {
-			return nil, fallbackBecause("read hashline code point")
-		}
-		return jsjson.Obj("content", content), nil
+		format = hashLineTag
 	}
-	return jsjson.Obj("content", readTextPage(text, offset, limit)), nil
+	content, ok, err := readTextPageFrom(src, offset, limit, format)
+	if err != nil {
+		return nil, fallbackBecause("read failed")
+	}
+	if !ok {
+		return nil, fallbackBecause("read hashline code point")
+	}
+	return jsjson.Obj("content", content), nil
 }
 
 // nodeExtname is path.extname: a leading dot of the base name starts no extension.
@@ -628,54 +631,125 @@ func nodeExtname(p string) string {
 	return base[i:]
 }
 
-// readTextPage is readTextPage.ts without formatLine.
-func readTextPage(text string, offset, limit int) string {
-	s, _ := readTextPageFmt(text, offset, limit, nil)
-	return s
-}
+// readPageBufs are the buffers a file is read through for Read.
+var readPageBufs = sync.Pool{New: func() any { return new([128 << 10]byte) }}
 
-// readTextPageFmt is readTextPage.ts; format is formatLine (ok=false: Node
-// formats it).
-func readTextPageFmt(text string, offset, limit int, format func(line string, n int) (string, bool)) (string, bool) {
-	lines := strings.Split(text, "\n")
-	for i := 0; i < len(lines)-1; i++ {
-		lines[i] = strings.TrimSuffix(lines[i], "\r")
-	}
-	start := max(0, min(offset-1, len(lines)))
-	end := min(len(lines), start+min(limit, maxTextReadLines))
-	var out []string
-	n := 0
-	for i := start; i < end; i++ {
-		line := lines[i]
+// readTextPageFrom is readTextPage.ts over a file it never holds whole: the
+// page's own lines are kept, the rest are only counted, so a page of a log
+// costs the same however long the log is (postmortem 750). format is
+// formatLine (ok=false: Node formats it). Bytes that aren't UTF-8 come out as
+// buffer.toString('utf8') has them, a U+FFFD for each ill-formed part (G466: a
+// GBK or binary file went to Node): a newline is never part of one, so a
+// line decoded on its own reads as it does in the whole.
+func readTextPageFrom(src io.Reader, offset, limit int, format func(line string, n int) (string, bool)) (content string, ok bool, err error) {
+	buf := readPageBufs.Get().(*[128 << 10]byte)
+	defer readPageBufs.Put(buf)
+	start := max(0, offset-1)
+	end := start + min(limit, maxTextReadLines)
+	line := 0 // the one being read, from 0
+	shown := 0
+	full := false // the page's bytes are used up
+	var page strings.Builder
+	var cur []byte // the start of a page line that goes on in the next chunk
+	const (
+		took = iota
+		tooLong
+		notOurs
+	)
+	take := func(raw []byte, newline bool) int {
+		if newline {
+			raw = bytes.TrimSuffix(raw, []byte{'\r'})
+		}
+		text := jsonx.DecodeUTF8(raw)
 		if format != nil {
-			var ok bool
-			if line, ok = format(line, i+1); !ok {
-				return "", false
+			if text, ok = format(text, line+1); !ok {
+				return notOurs
 			}
 		}
-		next := n + len(line)
-		if len(out) > 0 {
+		next := page.Len() + len(text)
+		if shown > 0 {
 			next++
 		}
 		if next > maxTextReadBytes {
-			if len(out) == 0 {
-				return "[Line " + strconv.Itoa(i+1) + " exceeds " + strconv.Itoa(maxTextReadBytes/1024) + "KB. No source content returned: line-based Read cannot paginate inside this line. Use bounded byte-range or structured extraction via Bash; this is NOT end of file.]", true
+			if shown == 0 {
+				return tooLong
 			}
-			break
+			full = true
+			return took
 		}
-		out = append(out, line)
-		n = next
+		if shown > 0 {
+			page.WriteByte('\n')
+		}
+		page.WriteString(text)
+		shown++
+		return took
 	}
-	shownEnd := start + len(out)
-	content := strings.Join(out, "\n")
-	if shownEnd < len(lines) {
+	lineTooLong := func() string {
+		return "[Line " + strconv.Itoa(line+1) + " exceeds " + strconv.Itoa(maxTextReadBytes/1024) + "KB. No source content returned: line-based Read cannot paginate inside this line. Use bounded byte-range or structured extraction via Bash; this is NOT end of file.]"
+	}
+	for more := true; more; {
+		n, err := src.Read(buf[:])
+		if err == io.EOF {
+			more = false
+		} else if err != nil {
+			return "", false, err
+		}
+		for b := buf[:n]; len(b) > 0; {
+			if line < start || line >= end || full {
+				if k := bytes.Count(b, []byte{'\n'}); line >= start || line+k < start {
+					line += k
+					break
+				}
+				b = b[bytes.IndexByte(b, '\n')+1:]
+				line++
+				continue
+			}
+			i := bytes.IndexByte(b, '\n')
+			if i < 0 {
+				cur = append(cur, b...)
+				if len(cur) > maxTextReadBytes+1 { // its \r aside; decoding never makes it shorter
+					if shown == 0 {
+						return lineTooLong(), true, nil
+					}
+					full = true
+				}
+				break
+			}
+			raw := b[:i]
+			if len(cur) > 0 {
+				cur = append(cur, raw...)
+				raw = cur
+			}
+			switch take(raw, true) {
+			case tooLong:
+				return lineTooLong(), true, nil
+			case notOurs:
+				return "", false, nil
+			}
+			cur = cur[:0]
+			line++
+			b = b[i+1:]
+		}
+	}
+	if line >= start && line < end && !full { // the last line has no newline
+		switch take(cur, false) {
+		case tooLong:
+			return lineTooLong(), true, nil
+		case notOurs:
+			return "", false, nil
+		}
+	}
+	total := line + 1
+	start = min(start, total)
+	shownEnd := start + shown
+	if shownEnd < total {
 		stopped := ""
-		if shownEnd < end {
+		if shownEnd < min(total, end) {
 			stopped = " (stopped before byte limit; no partial line returned)"
 		}
-		content += "\n\n[Showing lines " + strconv.Itoa(start+1) + "-" + strconv.Itoa(shownEnd) + " of " + strconv.Itoa(len(lines)) + "." + stopped + " Use offset=" + strconv.Itoa(shownEnd+1) + " to continue.]"
+		page.WriteString("\n\n[Showing lines " + strconv.Itoa(start+1) + "-" + strconv.Itoa(shownEnd) + " of " + strconv.Itoa(total) + "." + stopped + " Use offset=" + strconv.Itoa(shownEnd+1) + " to continue.]")
 	}
-	return content, true
+	return page.String(), true, nil
 }
 
 // ---- Write (write.ts) ----

@@ -33,7 +33,7 @@ import (
 
 var (
 	pdSegment  int64 = 4 << 20
-	pdWorkers        = 6
+	pdWorkers        = 12 // connections: a throttled link gives each its own share (pd_flows.go)
 	pdMinSize  int64 = 16 << 20
 	pdRetries        = 5
 	pdSegStall       = 30 * time.Second
@@ -59,6 +59,8 @@ func (u *Updater) pdRun(ctx context.Context, raw string, f io.WriterAt, jobs []p
 			mu.Unlock()
 		}
 	}
+	c, closeFlows := pdFlows(u.client())
+	defer closeFlows()
 	next := atomic.Int64{}
 	var wg sync.WaitGroup
 	workers := min(pdWorkers, len(jobs))
@@ -71,7 +73,7 @@ func (u *Updater) pdRun(ctx context.Context, raw string, f io.WriterAt, jobs []p
 				if i >= int64(len(jobs)) || ctx.Err() != nil {
 					return
 				}
-				if err := u.pdJob(ctx, raw, f, jobs[i], report); err != nil {
+				if err := u.pdJob(ctx, c, raw, f, jobs[i], report); err != nil {
 					cancel(err)
 					return
 				}
@@ -87,7 +89,7 @@ func (u *Updater) pdRun(ctx context.Context, raw string, f io.WriterAt, jobs []p
 
 // pdJob fetches one job, asking again from the byte it reached when the
 // connection breaks or goes quiet.
-func (u *Updater) pdJob(ctx context.Context, raw string, f io.WriterAt, j pdJob, report func(int64)) error {
+func (u *Updater) pdJob(ctx context.Context, c *http.Client, raw string, f io.WriterAt, j pdJob, report func(int64)) error {
 	var got int64
 	var lastErr error
 	for attempt := 0; attempt <= pdRetries; attempt++ {
@@ -99,7 +101,7 @@ func (u *Updater) pdJob(ctx context.Context, raw string, f io.WriterAt, j pdJob,
 			case <-time.After(pdBackoff << (attempt - 1)):
 			}
 		}
-		n, err := u.pdFetch(ctx, raw, j.from+got, j.end, f, j.at+got, report)
+		n, err := u.pdFetch(ctx, c, raw, j.from+got, j.end, f, j.at+got, report)
 		got += n
 		if err == nil {
 			return nil
@@ -117,7 +119,7 @@ func (u *Updater) pdJob(ctx context.Context, raw string, f io.WriterAt, j pdJob,
 
 // pdFetch writes bytes [from, end) of raw at offset at, until done, an
 // error, or pdSegStall without a byte.
-func (u *Updater) pdFetch(ctx context.Context, raw string, from, end int64, f io.WriterAt, at int64, report func(int64)) (int64, error) {
+func (u *Updater) pdFetch(ctx context.Context, c *http.Client, raw string, from, end int64, f io.WriterAt, at int64, report func(int64)) (int64, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	errQuiet := fmt.Errorf("no data for %v", pdSegStall)
@@ -128,7 +130,7 @@ func (u *Updater) pdFetch(ctx context.Context, raw string, from, end int64, f io
 		return 0, err
 	}
 	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", from, end-1))
-	resp, err := u.client().Do(req)
+	resp, err := c.Do(req)
 	if err != nil {
 		return 0, pdCause(ctx, err)
 	}

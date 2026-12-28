@@ -18,13 +18,13 @@ func Decode(data []byte) (image.Image, string, error) {
 		return nil, "", err
 	}
 	if o := Orientation(data); o > 1 && o <= 8 {
-		img = turn(img, o)
+		img = Turn(img, o)
 	}
 	return img, format, nil
 }
 
-// turn moves every pixel to where orientation o (2 to 8) says it shows.
-func turn(src image.Image, o int) image.Image {
+// Turn moves every pixel to where orientation o (2 to 8) says it shows.
+func Turn(src image.Image, o int) *image.RGBA {
 	b := src.Bounds()
 	w, h := b.Dx(), b.Dy()
 	from := image.NewRGBA(image.Rect(0, 0, w, h))

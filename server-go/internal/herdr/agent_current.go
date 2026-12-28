@@ -48,6 +48,10 @@ type AgentConfigRoots struct {
 	Home    string
 	Cwd     string
 	Managed *string
+
+	// Wsl is the WSL distro these are in, "" for this computer: the agent's
+	// own commands are run there.
+	Wsl string
 }
 
 func liveConfigRoots(cwd string) AgentConfigRoots {

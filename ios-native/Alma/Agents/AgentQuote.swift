@@ -127,7 +127,7 @@ enum HerdrQuote {
         switch item.kind {
         case .assistant: return raw
         case .user:
-            guard !item.queued else { return nil }
+            guard !item.queued, RelayNote.of(AgentQueuedStack.display(raw)) == nil else { return nil }
             let (said, _) = BoardContext.split(AgentQueuedStack.display(raw))
             let body = splitAll(said)?.rest ?? said
             return body.isEmpty ? nil : body

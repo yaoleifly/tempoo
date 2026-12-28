@@ -18,9 +18,9 @@ GET / -> 200 <html><head><title>b73</title><script>
 </script></head><body>home</body></html>
   Content-Type: text/html
   Cache-Control: no-cache
-  Access-Control-Allow-Origin: *
-  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
-  Access-Control-Allow-Headers: *
+  Access-Control-Allow-Origin: 
+  Access-Control-Allow-Methods: 
+  Access-Control-Allow-Headers: 
 GET /sub/a%20b.htm -> 200 <body class="x"><script>
 (function(){
     var keys={ArrowUp:1,ArrowDown:1,ArrowLeft:1,ArrowRight:1,' ':1};
@@ -36,21 +36,21 @@ GET /sub/a%20b.htm -> 200 <body class="x"><script>
 </script>sub page</body>
   Content-Type: text/html
   Cache-Control: no-cache
-  Access-Control-Allow-Origin: *
-  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
-  Access-Control-Allow-Headers: *
+  Access-Control-Allow-Origin: 
+  Access-Control-Allow-Methods: 
+  Access-Control-Allow-Headers: 
 GET /s.css -> 200 a{}
   Content-Type: text/css
   Cache-Control: no-cache
-  Access-Control-Allow-Origin: *
-  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
-  Access-Control-Allow-Headers: *
+  Access-Control-Allow-Origin: 
+  Access-Control-Allow-Methods: 
+  Access-Control-Allow-Headers: 
 GET /x.unknown -> 200 raw
   Content-Type: application/octet-stream
   Cache-Control: no-cache
-  Access-Control-Allow-Origin: *
-  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
-  Access-Control-Allow-Headers: *
+  Access-Control-Allow-Origin: 
+  Access-Control-Allow-Methods: 
+  Access-Control-Allow-Headers: 
 GET /deep/route -> 200 <html><head><title>b73</title><script>
 (function(){
     var keys={ArrowUp:1,ArrowDown:1,ArrowLeft:1,ArrowRight:1,' ':1};
@@ -66,9 +66,9 @@ GET /deep/route -> 200 <html><head><title>b73</title><script>
 </script></head><body>home</body></html>
   Content-Type: text/html; charset=utf-8
   Cache-Control: no-cache
-  Access-Control-Allow-Origin: *
-  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
-  Access-Control-Allow-Headers: *
+  Access-Control-Allow-Origin: 
+  Access-Control-Allow-Methods: 
+  Access-Control-Allow-Headers: 
 GET /s.css/ -> 200 <html><head><title>b73</title><script>
 (function(){
     var keys={ArrowUp:1,ArrowDown:1,ArrowLeft:1,ArrowRight:1,' ':1};
@@ -84,21 +84,21 @@ GET /s.css/ -> 200 <html><head><title>b73</title><script>
 </script></head><body>home</body></html>
   Content-Type: text/html; charset=utf-8
   Cache-Control: no-cache
-  Access-Control-Allow-Origin: *
-  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
-  Access-Control-Allow-Headers: *
+  Access-Control-Allow-Origin: 
+  Access-Control-Allow-Methods: 
+  Access-Control-Allow-Headers: 
 GET bad escape -> 400 Bad Request
   Content-Type: 
   Cache-Control: 
-  Access-Control-Allow-Origin: *
-  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
-  Access-Control-Allow-Headers: *
+  Access-Control-Allow-Origin: 
+  Access-Control-Allow-Methods: 
+  Access-Control-Allow-Headers: 
 OPTIONS -> 204 
   Content-Type: 
   Cache-Control: 
-  Access-Control-Allow-Origin: *
-  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
-  Access-Control-Allow-Headers: *
+  Access-Control-Allow-Origin: 
+  Access-Control-Allow-Methods: 
+  Access-Control-Allow-Headers: 
 status static -> 200 {"workspaceId":"<STATIC-ID>","workspacePath":"<STATIC>","port":<PORT>,"url":"http://localhost:<PORT>","projectType":"static","command":"built-in static server","pid":null,"status":"running"}
   ws late subscriber: {"command":"built-in static server","pid":null,"port":<PORT>,"projectType":"static","status":"running","type":"preview_status","url":"http://localhost:<PORT>","workspaceId":"<STATIC-ID>","workspacePath":"<STATIC>"}
 restart one file -> 200 {"workspaceId":"<STATIC-ID>","workspacePath":"<STATIC>","port":<PORT>,"url":"http://localhost:<PORT>/sub/a%20b.htm","projectType":"static","command":"built-in static server","pid":null,"status":"running"}

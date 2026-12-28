@@ -145,6 +145,8 @@ export interface ChatMessageUsageMetadata {
     inputTokens?: number;
     outputTokens?: number;
     totalTokens?: number;
+    /** Measured context size reported by an ACP agent (`usage_update.used`), excluding cumulative turn output. */
+    contextTokens?: number;
     reasoningTokens?: number;
     cachedInputTokens?: number; // Cache read tokens (from cache_read_input_tokens)
     cacheWriteInputTokens?: number; // Cache write tokens (from cache_creation_input_tokens)
@@ -719,6 +721,8 @@ export interface StoredModelCapabilities {
     acpEffortLevels?: string[];
     /** ACP: the agent offers a Fast switch for the model (codex-acp "fast-mode"); the chat's Fast goes to it */
     acpFastMode?: boolean;
+    /** ACP: it offers Ultrafast above Fast; false: a session had none, whatever Codex's catalog says */
+    acpUltrafast?: boolean;
     /** Service tiers a gateway lists for the model (magpie's service_tiers); 'priority' offers Fast */
     serviceTiers?: string[];
     /** Model is an embedding model (for generating vector embeddings) */
@@ -1088,6 +1092,7 @@ export interface ToolGroupSummaryText {
     zh: string;
     ja: string;
     ru?: string;
+    ko?: string;
 }
 
 // Persisted, model-generated summaries for tool-call groups. Keyed by a stable
@@ -1655,6 +1660,8 @@ export const bots = sqliteTable('bots', {
     enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
+    /** Place in the user's own order of bots; null = never arranged. */
+    sortOrder: integer('sort_order'),
 });
 
 export type BotRow = InferSelectModel<typeof bots>;

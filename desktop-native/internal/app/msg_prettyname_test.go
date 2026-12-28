@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -50,5 +51,21 @@ func TestMsgToolRowLongTitleFits(t *testing.T) {
 	}
 	if _, ok := tt.Find(verb); !ok {
 		t.Fatalf("row text not found; texts: %q", tt.Texts())
+	}
+}
+
+func TestMsgOneLineIsFieldsJoined(t *testing.T) {
+	for _, s := range []string{"", " ", "a", "a b", " a b ", "a  b", "a\tb", "a\n\n  b c\r\nd", "a \n", "é\u00a0\u3000ü  x", "scp -o  A b\n", "a b\tc d  e"} {
+		if got, want := msgOneLine(s), strings.Join(strings.Fields(s), " "); got != want {
+			t.Errorf("%q: %q, want %q", s, got, want)
+		}
+	}
+	one := "ssh -o ControlPath=none build ls"
+	if n := testing.AllocsPerRun(20, func() { msgOneLine(one) }); n > 0 {
+		t.Errorf("a title on one line allocates %v times", n)
+	}
+	long := strings.Repeat("é", 200) + " x"
+	if got := msgPrettyName(long); got != strings.Repeat("é", 150) {
+		t.Errorf("a long title is cut to %d bytes", len(got))
 	}
 }

@@ -350,16 +350,8 @@ func (a *App) srcCollectMessage(m *api.Message, ws string) *srcMsgRes {
 		mr.outputs = append(mr.outputs, srcOutput{Type: "file", Path: abs})
 	}
 	for i := range parts {
-		pt := &parts[i]
-		if !(strings.HasPrefix(pt.Type, "tool-") || pt.Type == "dynamic-tool") || !srcIsWebSearch(pt) {
-			continue
-		}
-		if _, items, ok := srcParseOutput(pt.Output); ok {
-			for _, it := range items {
-				if it.URL != "" {
-					mr.sources = append(mr.sources, srcSource{url: it.URL, title: it.Title, kind: "web"})
-				}
-			}
+		for _, it := range srcSearchPages(&parts[i]) {
+			mr.sources = append(mr.sources, srcSource{url: it.URL, title: it.Title, kind: "web"})
 		}
 	}
 	for i := range parts {

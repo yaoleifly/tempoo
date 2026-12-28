@@ -1,6 +1,6 @@
 import { ALMA_NOTIFICATION_CLOSE, ALMA_NOTIFICATION_OPEN } from '../alma-notification-channel';
 
-const SILENT_REPLY_RE = /^[\s"'`*_~([（【]*(?:NO_REPLY|SILENT_REPLY)[\s"'`*_~)\]）】。.]*$/i;
+const SILENT_REPLY_RE = /^[\s"'`*_~([（【]*(?:(?:NO_REPLY|SILENT_REPLY)[\s"'`*_~([（【)\]）】。.]*)+$/i;
 
 const CHANNEL_SOURCES: Record<string, true> = {
     feishu: true,
@@ -15,14 +15,63 @@ const CHANNEL_SOURCES: Record<string, true> = {
 
 /**
  * Whether `text` is an explicit intentional-silence sentinel (`NO_REPLY` or
- * `SILENT_REPLY`, optionally wrapped in quotes, brackets, or light markdown)
- * that channel bridges must suppress instead of posting.
+ * `SILENT_REPLY`, optionally wrapped in quotes, brackets, or light markdown,
+ * once or several times over) that channel bridges must suppress instead of
+ * posting.
  */
 export function isSilentReply(text: string | null | undefined): boolean {
     if (typeof text !== 'string') return false;
     const trimmed = text.trim();
     if (!trimmed) return false;
     return SILENT_REPLY_RE.test(trimmed);
+}
+
+/**
+ * The parts of a reply while a turn streams it. A bridge keeps the reply as one
+ * string, so a part that says nothing but the sentinel has to be known by where
+ * it starts: three of them went to a group as "NO_REPLYNO_REPLYNO_REPLY", and
+ * one in front of an answer went out with it (Discord: doraemon).
+ */
+export class ReplyPart {
+    /** The reply ahead of the part being written, and that part. */
+    private before = '';
+    private text = '';
+    private message: string | undefined;
+
+    /**
+     * `reply` with `piece`, more of the given message, at its end; `starts` says
+     * that it opens a new part. A part that is only the sentinel stays out of the
+     * reply, unless there is nothing else in it: then the reply is that sentinel,
+     * and `isSilentReply` knows it.
+     */
+    add(reply: string, message: string | undefined, piece: string, starts: boolean): string {
+        if (reply !== this.reply()) {
+            // The bridge has put another text in its place.
+            this.before = reply;
+            this.text = '';
+        }
+        if (starts || message !== this.message) {
+            this.before = this.reply();
+            this.text = '';
+            if (isSilentReply(this.before)) this.before = '';
+        }
+        this.message = message;
+        this.text += piece;
+        return this.reply();
+    }
+
+    private reply(): string {
+        return this.before.trim() && isSilentReply(this.text) ? this.before : this.before + this.text;
+    }
+}
+
+/**
+ * A stored reply's text: its parts joined by a newline and trimmed, without
+ * those that are only the sentinel. One that says nothing else is the sentinel.
+ */
+export function joinReplyParts(texts: readonly string[]): string {
+    const kept = texts.filter(text => !isSilentReply(text));
+    return kept.join('\n').trim() || (texts.find(isSilentReply) ?? '').trim();
 }
 
 /**

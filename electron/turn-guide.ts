@@ -53,7 +53,7 @@ export function turnGuideGoBody(req: TurnGuideRequest): Record<string, unknown> 
 export interface TurnGuide {
     /** For the system prompt. */
     prompt: string;
-    /** Today's time clues, for the dynamic context ('' when none). */
+    /** Today's time clues, a once block of the dynamic context ('' when none). */
     clues: string;
 }
 

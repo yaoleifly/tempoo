@@ -198,20 +198,38 @@ func backfillReferenceLinks(ctx context.Context, db *sql.DB, now time.Time) erro
 	return markMigrationComplete(ctx, db, name, now)
 }
 
+// unfinishedPartSQL: a message with a tool, reasoning or text part still
+// marked as being made (a text in the conversation has its quotes escaped).
+const unfinishedPartSQL = `(m.message LIKE '%"state":"input-available"%'
+                        OR m.message LIKE '%"state":"input-streaming"%'
+                        OR m.message LIKE '%"state":"streaming"%')`
+
+// staleRowsSQL picks the messages cleanupStaleToolStates looks at (one ?,
+// the cutoff, twice): recent ones, and those of a thread still marked
+// generating however old they are. A reply's row is created when its turn
+// starts, and a turn can run for hours: by age alone, a turn of 2 h 40 min
+// cut off by a crash kept its last text and tools "in progress" for good
+// (#652). They come first, so 100 recent rows can't push them out.
+// CROSS JOIN: SQLite goes through the few generating threads, not through
+// every message.
+const staleRowsSQL = `SELECT id, message, thread_id FROM (
+                     SELECT m.id, m.message, m.thread_id, m.created_at, 0 AS place FROM chat_threads t CROSS JOIN chat_messages m ON m.thread_id = t.id
+                        WHERE t.is_generating = 1 AND m.created_at <= ? AND ` + unfinishedPartSQL + `
+                     UNION ALL
+                     SELECT m.id, m.message, m.thread_id, m.created_at, 1 FROM chat_messages m
+                        WHERE m.created_at > ? AND ` + unfinishedPartSQL + `)
+                     ORDER BY place, created_at DESC LIMIT 100`
+
 // cleanupStaleToolStates mirrors Node's: the newest 100 recent messages
-// that may hold a stuck tool or reasoning part, fixed one by one. Go
+// that may hold a stuck part, and those of a turn that was cut off
+// (staleRowsSQL), fixed one by one. Go
 // stops (leaving that row and the rest to Node) at the first row Node's
 // write would do more with than Go does here (not an assistant message,
 // one that may produce gallery rows, text Go cannot index) or where
 // Node's loop throws.
 func cleanupStaleToolStates(ctx context.Context, db *sql.DB, now time.Time, opts Options) error {
 	cutoff := jsISO(now.Add(-30 * time.Minute))
-	rows, err := db.QueryContext(ctx, `SELECT id, message, thread_id FROM chat_messages
-                     WHERE (message LIKE '%"state":"input-available"%'
-                        OR message LIKE '%"state":"input-streaming"%'
-                        OR (message LIKE '%"type":"reasoning"%' AND message LIKE '%"state":"streaming"%'))
-                        AND created_at > ?
-                     ORDER BY created_at DESC LIMIT 100`, cutoff)
+	rows, err := db.QueryContext(ctx, staleRowsSQL, cutoff, cutoff)
 	if err != nil {
 		return err
 	}
@@ -299,7 +317,7 @@ func fixStaleParts(raw string) (*jsonx.Object, bool, error) {
 			updated = true
 			continue
 		}
-		if typ == "reasoning" && state == "streaming" {
+		if (typ == "reasoning" || typ == "text") && state == "streaming" {
 			p := part.Clone()
 			p.Set("state", "done")
 			out[i] = p

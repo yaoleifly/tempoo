@@ -378,7 +378,7 @@ func (a *App) bpTabMenu(c *ui.Context, p *theme.Palette, s *artState, w *bpWs) {
 				// Coyote time: hold the open submenu while the pointer glides
 				// diagonally through the safe triangle toward it.
 				if m.coyote.shouldHold(now, px, py, ptrOK) {
-					c.After(subCoyoteGrace)
+					m.coyote.again(c)
 				} else {
 					m.sub = false
 					m.coyote.reset()

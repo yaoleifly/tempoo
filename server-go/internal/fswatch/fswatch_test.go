@@ -383,7 +383,9 @@ func TestWatchTree(t *testing.T) {
 	write(filepath.Join(root, "sub", "inner.txt"), "inner")
 	write(filepath.Join(root, "gone.txt"), "bye")
 	write(filepath.Join(root, "node_modules", "dep.js"), "x")
-	m := &Manager{}
+	// The cap is set low: at Node's 500 the flood below needs 5000 files a
+	// second, and on a slower disk each file is rightly sent on its own.
+	m := &Manager{PendingCap: 50}
 	s := make(sink, 4096)
 	sub := m.Start("w", root, s.fn)
 	defer m.Remove("w", sub)

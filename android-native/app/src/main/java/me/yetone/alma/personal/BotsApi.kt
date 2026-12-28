@@ -20,9 +20,17 @@ data class BotAuthorMeta(
     val name: String,
     val avatar: String?,
     val color: String?,
+    /** What this message was written with, as the computer recorded it: the
+     *  harness that ran the bot ("Claude Code", or "Alma" for its own loop)
+     *  and the model. Null on a message from before it did. */
+    val harness: String? = null,
+    val modelName: String? = null,
 ) {
     val badgeText: String
         get() = avatar?.takeIf { it.isNotEmpty() } ?: name.take(1).uppercase().ifEmpty { "B" }
+
+    /** "Claude Code · Opus 5.6", beside the name. */
+    val ran: String? get() = BotRoomModels.ran(name, harness, modelName)
 
     companion object {
         fun from(j: JsonValue?): BotAuthorMeta? {
@@ -37,6 +45,8 @@ data class BotAuthorMeta(
                 name = name.ifEmpty { slug },
                 avatar = j["avatar"]?.string?.takeIf { it.isNotEmpty() },
                 color = j["color"]?.string?.takeIf { it.isNotEmpty() },
+                harness = j["harness"]?.string?.takeIf { it.isNotEmpty() },
+                modelName = j["modelName"]?.string?.takeIf { it.isNotEmpty() },
             )
         }
     }
@@ -395,11 +405,21 @@ data class BotsOverviewPayload(
     val bots: List<BotProfile>,
     val templates: List<BotTemplate>,
     val proposals: List<BotProposal>,
+    /** The bots as the computer sent them, for the phone's copy. */
+    val raw: JsonValue = JsonValue.Arr(emptyList()),
+    /** Whether the bots stand in an order a person gave them. Null from a
+     *  computer that can't be given one. */
+    val arranged: Boolean? = null,
 )
+
+data class RoomsPayload(val rooms: List<BotRoom>, val raw: JsonValue)
 
 data class BotDetailPayload(
     val bot: BotProfile,
     val soul: String,
+    /** The bot's own USER.md, "" when it reads the owner's; null when it
+     *  can't have one (the default bot, or an older server). */
+    val user: String?,
     val groups: List<BotGroupMembership>,
 )
 
@@ -416,7 +436,8 @@ suspend fun AlmaApi.botsOverview(): BotsOverviewPayload? {
     val r = backend.get("/api/bots?all=1")
     if (r.status == 404) return null
     val j = check(r).json
-    val bots = j?.get("bots")?.array.orEmpty().mapNotNull { BotProfile.from(it) }
+    val list = j?.get("bots")?.array ?: throw unreadableBots()
+    val bots = list.mapNotNull { BotProfile.from(it) }
     val proposals = j?.get("proposals")?.array.orEmpty().mapNotNull { BotProposal.from(it) }
     var templates = j?.get("templates")?.array.orEmpty().mapNotNull { BotTemplate.from(it) }
     if (templates.isEmpty()) {
@@ -425,15 +446,18 @@ suspend fun AlmaApi.botsOverview(): BotsOverviewPayload? {
             templates = tr.json?.get("templates")?.array.orEmpty().mapNotNull { BotTemplate.from(it) }
         }
     }
-    return BotsOverviewPayload(bots, templates, proposals)
+    return BotsOverviewPayload(bots, templates, proposals, JsonValue.Arr(list), j["arranged"]?.bool)
 }
+
+/** An answer without the list it was asked for is no empty list. */
+private fun unreadableBots() = ApiError(500, L10n.tr("The computer's answer couldn't be read."))
 
 suspend fun AlmaApi.botDetail(id: String): BotDetailPayload {
     val j = check(backend.get("/api/bots/${encodeSeg(id)}")).json
     val bot = (j?.get("bot") ?: j)?.let { BotProfile.from(it) } ?: throw ApiError(500, "Bad bot payload")
     val soul = j?.get("soul")?.string ?: ""
     val groups = j?.get("groups")?.array.orEmpty().mapNotNull { BotGroupMembership.from(it) }
-    return BotDetailPayload(bot, soul, groups)
+    return BotDetailPayload(bot, soul, j?.get("user")?.string, groups)
 }
 
 suspend fun AlmaApi.createBot(body: JsonValue): BotProfile {
@@ -455,8 +479,18 @@ suspend fun AlmaApi.deleteBot(id: String) {
     check(backend.delete("/api/bots/${encodeSeg(id)}"))
 }
 
+/** The order the bots stand in, for the computer and every phone; an empty
+ *  one goes back to the computer's own. */
+suspend fun AlmaApi.orderBots(ids: List<String>) {
+    check(backend.put("/api/bots/order", JsonValue.of("ids" to ids)))
+}
+
 suspend fun AlmaApi.updateBotSoul(id: String, content: String) {
     check(backend.put("/api/bots/${encodeSeg(id)}/soul", JsonValue.of("content" to content)))
+}
+
+suspend fun AlmaApi.updateBotUser(id: String, content: String) {
+    check(backend.put("/api/bots/${encodeSeg(id)}/user", JsonValue.of("content" to content)))
 }
 
 suspend fun AlmaApi.openBotDM(id: String): String {
@@ -505,10 +539,10 @@ suspend fun AlmaApi.leaveBotGroup(botId: String, targetOrMembershipId: String) {
     check(backend.delete("/api/bots/${encodeSeg(botId)}/groups/${encodeSeg(targetOrMembershipId)}"))
 }
 
-suspend fun AlmaApi.rooms(): List<BotRoom> {
+suspend fun AlmaApi.rooms(): RoomsPayload {
     val r = backend.get("/api/rooms")
-    if (r.status == 404) return emptyList()
-    return check(r).json?.get("rooms")?.array.orEmpty().mapNotNull { BotRoom.from(it) }
+    val list = if (r.status == 404) emptyList() else check(r).json?.get("rooms")?.array ?: throw unreadableBots()
+    return RoomsPayload(list.mapNotNull { BotRoom.from(it) }, JsonValue.Arr(list))
 }
 
 suspend fun AlmaApi.createRoom(body: JsonValue): BotRoom {
@@ -577,12 +611,13 @@ suspend fun AlmaApi.updateRoomGoalTask(threadId: String, taskId: String, body: J
  * desktop's New room and iOS name it the same way. Built here rather than
  * through [L10n.tr]: "%@ & %@" is all slots, which the table skips.
  */
-fun botGroupRoomTitle(names: List<String>, chinese: Boolean = L10n.chinese): String = when (names.size) {
-    0 -> ""
-    1 -> names[0]
-    2 -> if (chinese) "${names[0]} 和 ${names[1]}" else "${names[0]} & ${names[1]}"
-    3 -> if (chinese) "${names[0]}、${names[1]} 和 ${names[2]}" else "${names[0]}, ${names[1]} & ${names[2]}"
-    else -> if (chinese) "${names[0]}、${names[1]} 和另外 ${names.size - 2} 位"
+fun botGroupRoomTitle(names: List<String>, lang: String = L10n.lang): String = when {
+    names.isEmpty() -> ""
+    names.size == 1 -> names[0]
+    lang == "ko" -> if (names.size <= 3) names.joinToString(", ") else "${names[0]}, ${names[1]} 외 ${names.size - 2}명"
+    names.size == 2 -> if (lang == "zh") "${names[0]} 和 ${names[1]}" else "${names[0]} & ${names[1]}"
+    names.size == 3 -> if (lang == "zh") "${names[0]}、${names[1]} 和 ${names[2]}" else "${names[0]}, ${names[1]} & ${names[2]}"
+    else -> if (lang == "zh") "${names[0]}、${names[1]} 和另外 ${names.size - 2} 位"
     else "${names[0]}, ${names[1]} & ${names.size - 2} more"
 }
 

@@ -64,6 +64,7 @@ Required fields:
 Optional fields:
 - `permissions`: array of required permissions:
   - `"tools:register"` (**required** to call `context.tools.register`, otherwise activation throws!)
+  - `"channels:register"` (**required** to call `context.channels.register`)
   - `"notifications"`
   - `"network:fetch"`, `"network:localhost"`, `"network:domain:<host>"`
   - `"filesystem:read"`, `"filesystem:write"`, `"filesystem:delete"`, `"filesystem:path:<path>"`
@@ -108,6 +109,12 @@ Optional fields:
   - `await context.ui.startOAuthFlow({ authUrl, callbackPort, callbackPath?, timeout?, corsOrigins? })`
   - `context.ui.theme.register({ name, displayName, type: 'dark' | 'light', colors, description? })`
 - **Chat (read/create):** `context.chat.listThreads()`, `getThread(id)`, `getActiveThread()`, `createThread({ title?, model? })`, `getMessages(threadId)`
+- **Channels** (requires `"channels:register"`): carry the chats of a network Alma doesn't connect itself (QQ through OneBot, IRC, …) to the user's bots: text, pictures, files, voice and video.
+  - `const ch = context.channels.register({ id, name, maxLength?, async send({ account?, chatId, kind, text, replyTo? }) {…} })` → `ch.receive({ id, account?, chatId, chatName?, kind: 'private' | 'group', sender: { id, name? }, text, mentioned? })`, which resolves to `'queued' | 'waiting' | 'ignored' | 'duplicate' | 'busy'`, and `ch.dispose()`.
+  - Files: pass `attachments: [{ kind: 'image' | 'file' | 'voice' | 'video', name?, mime?, size?, and one of url, read(), data, path }]` to `receive` (`text` may then be left out); prefer `read` or `url`, they are used only when the message will be answered. To let Alma send files, declare `accepts: ['image', …]` and `maxBytes?` in `register`; `send` then gets `attachments: [{ kind, name, mime, size, path, read() }]`, and `text` is `''` for a file alone. Without `accepts` the channel stays text only.
+  - Alma may call `send` without a message before it (scheduled tasks, `alma send`), always to a chat the user allowed.
+  - Don't build allow lists, sessions, dedupe or bot choice into the plugin: the user allows each chat and picks its bot in Settings → Channels → Plugins. Nobody is answered before that, so tell the user to send a first message and allow the chat there.
+  - A complete OneBot 11 (QQ) plugin is in the docs: https://alma.now/docs/plugins/api-reference#channels-api
 - **Lifecycle Hooks** (`context.events.on(hookName, (input, output) => ...)`):
   - Chat: `'chat.message.willSend'`, `'chat.message.didReceive'`, `'chat.subagent.didComplete'`, `'chat.system.transform'`, `'chat.params.transform'`
     - `chat.system.transform`, before each reply: `input` is `{ threadId, systemPrompt, model, providerId }`; set `output.systemPrompt`. Append rather than replace, and keep the added text the same from one message to the next: a prompt that changes every time loses the provider's prompt cache.

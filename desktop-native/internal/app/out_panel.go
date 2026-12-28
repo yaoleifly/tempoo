@@ -798,7 +798,7 @@ func (a *App) outImage(abs string) ui.ImageSource {
 // outSig folds a value into a running FNV-1a signature.
 func outSig(h uint64, s string, n int) uint64 {
 	if h == 0 {
-		h = 14695981039346656037
+		h = 14695981039346656037 ^ pathLateFinds.Load() // slow_paths.go
 	}
 	for i := 0; i < len(s); i++ {
 		h = (h ^ uint64(s[i])) * 1099511628211
@@ -970,10 +970,6 @@ func hdcOutSubStop(ps *hdcPaneSt) {
 	ps.outSub = nil
 	ps.effect("out-sub", "", func(context.Context) {})
 }
-
-// hdcOutPref was the herdr chat's own Outputs panel, open or not; the
-// dock's Outputs tab took its place (hd_art.go reads it once).
-const hdcOutPref = "herdr.outputsPanel"
 
 // outMention puts @path at the end of text, a space apart.
 func outMention(text, path string) string {

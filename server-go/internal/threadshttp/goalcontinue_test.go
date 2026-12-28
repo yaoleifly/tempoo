@@ -1,7 +1,9 @@
 package threadshttp
 
 import (
+	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -17,7 +19,7 @@ func TestGoalContinueInGo(t *testing.T) {
 		}
 		return "c1", true, false
 	}}}
-	if !s.goalContinueInGo("th1", "openai:gpt-x", "keep going", "tests pass") {
+	if !s.goalContinueInGo(context.Background(), "th1", "openai:gpt-x", "keep going", "tests pass") {
 		t.Fatal("a prefixed model was not started from Go")
 	}
 	var f struct {
@@ -43,19 +45,29 @@ func TestGoalContinueInGo(t *testing.T) {
 		d.Meta["almaGoalTurn"] != true || d.Meta["goalCondition"] != "tests pass" || len(d.Meta) != 2 {
 		t.Fatalf("frame %s", frames[0])
 	}
+	// The chat's own model cannot answer: the next turn runs on the one that
+	// stands in for it, and says so.
+	s.Goals.TurnModel = func(_ context.Context, threadID string) (string, bool) { return "p:other", threadID == "th1" }
+	if !s.goalContinueInGo(context.Background(), "th1", "openai:gpt-x", "g", "c") {
+		t.Fatal("not started on the stand-in")
+	}
+	if got := string(frames[len(frames)-1]); !strings.Contains(got, `"model":"p:other","standInModel":true,`) {
+		t.Fatalf("frame %s", got)
+	}
+	s.Goals.TurnModel = nil
 	// Busy: handled (dropped, as continueGoal's threadBusy drops it).
 	reply.sent, reply.busy = false, true
-	if !s.goalContinueInGo("th1", "openai:gpt-x", "g", "c") {
+	if !s.goalContinueInGo(context.Background(), "th1", "openai:gpt-x", "g", "c") {
 		t.Fatal("a busy thread fell back to Node")
 	}
 	// Not sent: Node's op.
 	reply.busy = false
-	if s.goalContinueInGo("th1", "openai:gpt-x", "g", "c") {
+	if s.goalContinueInGo(context.Background(), "th1", "openai:gpt-x", "g", "c") {
 		t.Fatal("an unsent turn did not fall back to Node")
 	}
 	n := len(frames)
 	for _, m := range []any{nil, "", "gpt-x", 7.0} {
-		if s.goalContinueInGo("th1", m, "g", "c") {
+		if s.goalContinueInGo(context.Background(), "th1", m, "g", "c") {
 			t.Fatalf("model %v did not fall back to Node", m)
 		}
 	}
@@ -63,11 +75,11 @@ func TestGoalContinueInGo(t *testing.T) {
 		t.Fatal("a Node fallback sent a frame")
 	}
 	t.Setenv("ALMA_NODE_GOAL_CONTINUE", "1")
-	if s.goalContinueInGo("th1", "openai:gpt-x", "g", "c") || len(frames) != n {
+	if s.goalContinueInGo(context.Background(), "th1", "openai:gpt-x", "g", "c") || len(frames) != n {
 		t.Fatal("the kill switch did not keep the continuation in Node")
 	}
 	t.Setenv("ALMA_NODE_GOAL_CONTINUE", "")
-	if (&Service{Goals: &Goals{}}).goalContinueInGo("th1", "openai:gpt-x", "g", "c") {
+	if (&Service{Goals: &Goals{}}).goalContinueInGo(context.Background(), "th1", "openai:gpt-x", "g", "c") {
 		t.Fatal("without StartTurn (Go turns off) the continuation is not Node's")
 	}
 }

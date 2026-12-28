@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -381,5 +382,49 @@ func TestCheckpointsMirrorsNode(t *testing.T) {
 		if got := CheckpointTurnEdge(c.from, c.to); got != c.want {
 			t.Errorf("CheckpointTurnEdge(%s, %s) = %v", c.from, c.to, got)
 		}
+	}
+}
+
+// A git killed at work leaves its index lock behind, and git itself never
+// takes one away: from then on every snapshot of that folder failed.
+func TestCheckpointsOutliveAKilledGit(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	sandboxGit(t)
+	repo := filepath.Join(t.TempDir(), "repo")
+	os.MkdirAll(repo, 0o755)
+	testGit(t, repo, "init", "-q")
+	file := filepath.Join(repo, "a.txt")
+	os.WriteFile(file, []byte("a\n"), 0o644)
+	testGit(t, repo, "add", "-A")
+	testGit(t, repo, "commit", "-qm", "init")
+	dir, clock := filepath.Join(t.TempDir(), "cp"), 0.0
+	cps := NewCheckpoints(dir, nil, func() float64 { clock += 60_000; return clock })
+	first, err := cps.Snapshot(context.Background(), repo)
+	if err != nil || first == nil {
+		t.Fatalf("snapshot: %v %v", first, err)
+	}
+	shadows, _ := filepath.Glob(filepath.Join(dir, "*", "HEAD"))
+	if len(shadows) != 1 {
+		t.Fatalf("shadows: %v", shadows)
+	}
+	lock := filepath.Join(filepath.Dir(shadows[0]), "index.lock")
+	os.WriteFile(file, []byte("b\n"), 0o644)
+
+	// One just made may be a git at work: it stays.
+	os.WriteFile(lock, nil, 0o644)
+	if _, err := cps.Snapshot(context.Background(), repo); err == nil || !fileExists(lock) {
+		t.Fatalf("a fresh lock: %v, still there %v", err, fileExists(lock))
+	}
+
+	old := time.Now().Add(-checkpointStaleLock - time.Second)
+	os.Chtimes(lock, old, old)
+	second, err := cps.Snapshot(context.Background(), repo)
+	if err != nil || second == nil || second.Tree == first.Tree {
+		t.Fatalf("after a killed git: %+v %v (first %+v)", second, err, first)
+	}
+	if fileExists(lock) {
+		t.Error("the lock is still there")
 	}
 }

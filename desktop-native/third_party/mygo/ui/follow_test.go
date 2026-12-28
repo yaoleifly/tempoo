@@ -88,3 +88,22 @@ func TestFollowPointerStops(t *testing.T) {
 		t.Fatalf("painted %d more times after it stopped following the pointer", draws-d)
 	}
 }
+
+// The pointer coming over an element that looks different under it has the
+// view built, a drawing following the pointer in it or not.
+func TestFollowPointerKeepsHover(t *testing.T) {
+	hovered := false
+	tt := NewTester(func(c *Context) {
+		Box(c.Key("root")).Width(400).Height(300).Children(func() {
+			Box(c.Key("eyes")).Size(20, 20).PassThrough().Draw(func(p *Painter, r Rect) { p.FollowPointer() })
+			hovered = Box(c.Key("row")).Size(400, 100).Hovered()
+		})
+	}, 400, 300)
+	tt.Move(1, 1)
+	tt.Advance(100 * time.Millisecond)
+	move(tt, 50, 60)
+	tt.Advance(100 * time.Millisecond)
+	if !hovered {
+		t.Fatal("the row under the pointer does not hover")
+	}
+}

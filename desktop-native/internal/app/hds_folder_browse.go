@@ -21,6 +21,7 @@ import (
 // hdsBrowse is the browser's state while the dialog shows it.
 type hdsBrowse struct {
 	open    bool
+	machine string // the ssh computer whose folders these are; "" is st's own
 	path    string // the folder listed
 	parent  string // "" at the top of the disk
 	home    string
@@ -68,12 +69,16 @@ func hdsDirsError(r herdr.Response, j map[string]any, fallback string) error {
 }
 
 // hdsListFolders asks the computer behind st for dir's subfolders ("" is
-// its home folder).
-func hdsListFolders(ctx context.Context, st *herdr.Store, dir string) (hdsFolderListing, error) {
+// its home folder), or machine's, one of its ssh computers.
+func hdsListFolders(ctx context.Context, st *herdr.Store, machine, dir string) (hdsFolderListing, error) {
 	if hdsListFoldersHook != nil {
 		return hdsListFoldersHook(dir)
 	}
-	r, err := st.Backend.Get(ctx, "/api/herdr/dirs?path="+url.QueryEscape(dir))
+	at := "/api/herdr/dirs?path=" + url.QueryEscape(dir)
+	if machine != "" {
+		at = "/api/herdr/machine/dirs?machine=" + url.QueryEscape(machine) + "&path=" + url.QueryEscape(dir)
+	}
+	r, err := st.Backend.Get(ctx, at)
 	if err != nil {
 		return hdsFolderListing{}, err
 	}
@@ -100,12 +105,16 @@ func hdsListFolders(ctx context.Context, st *herdr.Store, dir string) (hdsFolder
 	return out, nil
 }
 
-// hdsMakeFolder makes name in dir on the computer behind st.
-func hdsMakeFolder(ctx context.Context, st *herdr.Store, dir, name string) error {
+// hdsMakeFolder makes name in dir on the computer behind st, or on machine.
+func hdsMakeFolder(ctx context.Context, st *herdr.Store, machine, dir, name string) error {
 	if hdsMakeFolderHook != nil {
 		return hdsMakeFolderHook(dir, name)
 	}
-	r, err := st.Backend.Post(ctx, "/api/herdr/dirs", map[string]any{"path": dir, "name": name})
+	at, body := "/api/herdr/dirs", map[string]any{"path": dir, "name": name}
+	if machine != "" {
+		at, body["machine"] = "/api/herdr/machine/dirs", machine
+	}
+	r, err := st.Backend.Post(ctx, at, body)
 	if err != nil {
 		return err
 	}
@@ -141,12 +150,13 @@ func (a *App) hdsBrowseLoad(st *herdr.Store, dir, sel string, orHome bool) {
 		return
 	}
 	b.loading, b.err = true, ""
+	machine := b.machine
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
 		defer cancel()
-		l, err := hdsListFolders(ctx, st, dir)
+		l, err := hdsListFolders(ctx, st, machine, dir)
 		if err != nil && orHome && dir != "" {
-			l, err = hdsListFolders(ctx, st, "")
+			l, err = hdsListFolders(ctx, st, machine, "")
 		}
 		a.update(func() {
 			if b.seq != seq {
@@ -169,7 +179,7 @@ func (a *App) hdsBrowseLoad(st *herdr.Store, dir, sel string, orHome bool) {
 // hdsOpenBrowse shows the browser at the folder typed so far, or home.
 func (a *App) hdsOpenBrowse(st *herdr.Store) {
 	b := &a.hds.browse
-	*b = hdsBrowse{open: true, seq: b.seq}
+	*b = hdsBrowse{open: true, seq: b.seq, machine: a.hds.newWsMachine}
 	a.hdsBrowseTo(st, strings.TrimSpace(a.hds.newWsFolder), "")
 }
 
@@ -277,11 +287,11 @@ func (a *App) hdsFinishNewFolder(st *herdr.Store) {
 		return
 	}
 	b.newBusy, b.newErr = true, ""
-	dir, seq := b.path, b.seq
+	dir, seq, machine := b.path, b.seq, b.machine
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
 		defer cancel()
-		err := hdsMakeFolder(ctx, st, dir, name)
+		err := hdsMakeFolder(ctx, st, machine, dir, name)
 		a.update(func() {
 			b.newBusy = false
 			if b.seq != seq || b.path != dir {

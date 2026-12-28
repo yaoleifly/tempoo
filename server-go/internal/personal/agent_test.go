@@ -42,6 +42,10 @@ type fakeHost struct {
 	noticeKeys []string // every PostNotice call's noticeID, retries included
 	postErr    error    // PostNotice fails (no answer from the host)
 	refuse     string   // PostNotice into this thread fails (it is gone)
+	reportOf   string   // ReportRepeatOf's answer
+	reportAsks []string // every ReportRepeatOf call
+	hidden     []string // every HideRepeat call
+	pushes     []string // every PushPhone call
 }
 
 func (h *fakeHost) StopGeneration(_ context.Context, threadID string) {
@@ -398,4 +402,23 @@ func TestIdleAgentPastAndRun(t *testing.T) {
 	if _, err := New(dir, nil).PastMainThreads(context.Background()); err == nil {
 		t.Fatal("past threads looked up without a host")
 	}
+}
+
+func (h *fakeHost) ReportRepeatOf(_ context.Context, threadID, messageID string) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.reportAsks = append(h.reportAsks, threadID+"|"+messageID)
+	return h.reportOf
+}
+
+func (h *fakeHost) HideRepeat(_ context.Context, messageID, ofID string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.hidden = append(h.hidden, messageID+"|"+ofID)
+}
+
+func (h *fakeHost) PushPhone(_ context.Context, threadID, _, _ string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.pushes = append(h.pushes, threadID)
 }

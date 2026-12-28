@@ -33,6 +33,7 @@ import { createSpeechRuntime, type SpeechRuntime } from '../mlx/runtime';
 import { speechStatus, type SpeechStatus } from '../speech-router';
 import type { SynthResult } from '../mlx/worker-client';
 import { cloudTtsReady, synthesizeCloudWav } from '../../speech';
+import { FailureCooldown } from './failure-cooldown';
 
 /** Build the sherpa OfflineTts config for a language (sent to the worker). */
 function configForLang(lang: SpeechLang): unknown {
@@ -96,6 +97,13 @@ ttsEvents.setMaxListeners(50);
 
 const ready = new Set<SpeechLang>();
 const loading = new Map<SpeechLang, Promise<void>>();
+/**
+ * A model download that failed isn't retried by Read Aloud itself for this
+ * long: each try fetches 100+ MB again, and a mirror that 403s or a checksum
+ * that no longer matches fails the same way every time. Asking for the model
+ * (`ensureModel`) or deleting it tries again at once.
+ */
+const downloadFailures = new FailureCooldown<SpeechLang>(10 * 60_000);
 
 function downloadProgress(lang: SpeechLang): DownloadProgress {
     return (fileName, downloaded, total, bytesPerSec) => {
@@ -104,7 +112,7 @@ function downloadProgress(lang: SpeechLang): DownloadProgress {
 }
 
 /** Ensure the model for `lang` is downloaded + extracted (serialized first load). */
-async function ensureReadyForLang(lang: SpeechLang, signal?: AbortSignal): Promise<void> {
+async function ensureReadyForLang(lang: SpeechLang, signal?: AbortSignal, opts: { retryNow?: boolean } = {}): Promise<void> {
     // Disk is the source of truth — re-check every time so deleting the model
     // files on disk reliably triggers a fresh download (don't trust an
     // in-memory "ready" flag, which would skip the download after the files are
@@ -119,6 +127,9 @@ async function ensureReadyForLang(lang: SpeechLang, signal?: AbortSignal): Promi
     if (inFlight) {
         return inFlight;
     }
+    if (opts.retryNow) downloadFailures.clear(lang);
+    const cooling = downloadFailures.active(lang);
+    if (cooling !== null) throw new Error(`${cooling} (not retrying the ${lang} voice model download for a few minutes)`);
 
     const task = (async () => {
         const progress = downloadProgress(lang);
@@ -138,6 +149,12 @@ async function ensureReadyForLang(lang: SpeechLang, signal?: AbortSignal): Promi
     loading.set(lang, task);
     try {
         await task;
+        downloadFailures.clear(lang);
+    } catch (err) {
+        // A connection that never opened cost nothing: the next try may go through.
+        const offline = err instanceof Error && /: fetch failed$/.test(err.message);
+        if (!signal?.aborted && !offline) downloadFailures.fail(lang, err);
+        throw err;
     } finally {
         loading.delete(lang);
     }
@@ -244,7 +261,7 @@ export function prewarm(text: string): void {
  */
 export async function ensureModel(lang: SpeechLang): Promise<void> {
     try {
-        await ensureReadyForLang(lang);
+        await ensureReadyForLang(lang, undefined, { retryNow: true });
     } catch (err) {
         ttsEvents.emit('model-error', { lang, message: err instanceof Error ? err.message : String(err) });
         throw err;
@@ -255,6 +272,7 @@ export async function ensureModel(lang: SpeechLang): Promise<void> {
 export function deleteModel(lang: SpeechLang): void {
     removeModelForLang(lang);
     ready.delete(lang);
+    downloadFailures.clear(lang);
 }
 
 export function getModelStatus(): TtsModelStatus {

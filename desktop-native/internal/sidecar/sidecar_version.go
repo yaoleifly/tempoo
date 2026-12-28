@@ -3,36 +3,33 @@ package sidecar
 import (
 	"context"
 	"log"
-	"os"
 	"strings"
-	"time"
 )
 
-// resolveLaunch is Resolve; tests override it to exercise bundled Go/Node
-// fallback without changing the test binary's location.
+// resolveLaunch is Resolve; tests override it to start a bundled server
+// without changing the test binary's location.
 var resolveLaunch = Resolve
 
-// fa6StopCurrent stops the running sidecar child without marking s as
-// permanently stopping, so verifyServerVersion can swap a stale Go binary
-// for its bundled Node fallback on the same port.
-func (s *Server) fa6StopCurrent() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.cmd == nil || s.cmd.Process == nil {
-		return
-	}
-	s.fa6Stop()
+// Problem is what an update left undone in the bundled server. The zero
+// value is a whole install.
+type Problem struct {
+	// Stale is the running Go server's version when the update left an
+	// older one behind (on Windows a server still running is a locked file).
+	Stale string
+	// Missing: the bundle has no Go server, so Node runs alone, without
+	// bots, rooms and the rest only the Go server has.
+	Missing bool
 }
 
-// verifyServerVersion checks the newly started server's /api/health metadata
+// checkServerVersion checks the newly started server's /api/health metadata
 // (and the bundle's VERSION / lib/server.mjs headers) against the expected app
-// version. If a partial update left an older stamped go/alma-server binary
-// behind (e.g. locked during a Windows NSIS silent update), it logs a clear
-// diagnostic error and falls back to the bundle's Node runtime so the app does
-// not silently run a stale Go binary.
-func (s *Server) verifyServerVersion(ctx context.Context, l *Launch, opts Options, exited <-chan struct{}) (*Launch, <-chan struct{}, error) {
+// version, and reports a partial update. The server stays as it is: a Go
+// server of an earlier version still answers for everything it knows, and
+// Node alone, which used to take its place, has no bots, no rooms and none of
+// the Go server's other routes (postmortem 562).
+func (s *Server) checkServerVersion(ctx context.Context, l *Launch, opts Options) Problem {
 	if l == nil {
-		return l, exited, nil
+		return Problem{}
 	}
 	expected := strings.TrimSpace(opts.AppVersion)
 	bundleVer := ""
@@ -53,39 +50,41 @@ func (s *Server) verifyServerVersion(ctx context.Context, l *Launch, opts Option
 		}
 	}
 
+	if l.GoMissing {
+		log.Printf("backend: ERROR: the bundle has no Go server (%q); Node runs alone, without bots, rooms and the rest of the Go server's routes", l.BundleDir)
+		return Problem{Missing: true}
+	}
+
 	h, ok := ProbeHealth(ctx, s.base())
 	if !ok {
-		return l, exited, nil
+		return Problem{}
 	}
 
 	goMismatch := h.VersionMismatch || (expected != "" && h.GoVersion != "" && h.GoVersion != expected)
+	if goMismatch && bundleVer != "" && h.GoVersion == bundleVer && (scriptVer == "" || scriptVer == bundleVer) {
+		// The install was replaced under the running app (a package manager,
+		// or an update waiting for the app to quit): the server is whole, it
+		// is the app that is older. Node alone has no bots or rooms.
+		log.Printf("backend: the installed server is %s, this app is still %s; it takes over at the next start", bundleVer, expected)
+		return Problem{}
+	}
 	if goMismatch {
 		log.Printf("backend: ERROR: Go server binary version %q does not match expected version %q (health version=%q, versionMismatch=%v, binary=%q); partial or stale install detected",
 			h.GoVersion, expected, h.Version, h.VersionMismatch, l.Name)
-		if l.GoServer && l.NodeFallback != nil && os.Getenv("ALMA_ALLOW_STALE_GO_SERVER") != "1" {
-			log.Printf("backend: stopping stale Go server (%q) and falling back to bundled Node server (%s)", h.GoVersion, l.NodeFallback.Source)
-			s.fa6StopCurrent()
-			fa6WaitFree(s.Port, 3*time.Second)
-			nextExited, err := s.fa6Spawn(l.NodeFallback, opts)
-			if err != nil {
-				return l, exited, err
-			}
-			if err := s.fa6WaitHealthy(ctx, nextExited); err != nil {
-				return l.NodeFallback, nextExited, err
-			}
-			return l.NodeFallback, nextExited, nil
+		if l.GoServer && h.GoVersion != "" {
+			return Problem{Stale: h.GoVersion}
 		}
-		return l, exited, nil
+		return Problem{}
 	}
 
 	if l.Bundled && l.GoServer && expected != "" && h.GoVersion == "" {
 		log.Printf("backend: WARNING: bundled Go server %q did not report goVersion in /api/health (expected %q, health version=%q); binary may be from an older release or an unstamped build",
 			l.Name, expected, h.Version)
-		return l, exited, nil
+		return Problem{}
 	}
 
 	if h.GoVersion != "" {
 		log.Printf("backend: alma-server ready on %s (version=%q, goVersion=%q)", s.base(), h.Version, h.GoVersion)
 	}
-	return l, exited, nil
+	return Problem{}
 }

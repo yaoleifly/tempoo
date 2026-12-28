@@ -198,4 +198,16 @@ final class ScreenDisplayModeTests: XCTestCase {
             [.text("a"), .enter, .text("b")]
         )
     }
+
+    // MARK: - Quality
+
+    /// HD and Native ask the Mac to stay sharp on a slow link, whichever
+    /// menu they were picked in; the others follow the link.
+    func testHDAndNativeAreHeld() {
+        for q in ScreenQuality.allCases {
+            let held = q == .hd || q == .native
+            XCTAssertEqual(q.json["hold"]?.bool ?? false, held, q.rawValue)
+            XCTAssertEqual(q.json["maxShort"]?.int, q.maxShort, q.rawValue)
+        }
+    }
 }

@@ -3,8 +3,6 @@ package app
 import (
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -548,15 +546,9 @@ func (a *App) teamFetchGravatar(st *teamState, hash string, px int) {
 	st.gvFetch[hash] = true
 	go func() {
 		var img ui.ImageSource
-		resp, err := http.Get(fmt.Sprintf("https://gravatar.com/avatar/%s?s=%d&d=404", hash, px))
-		if err == nil {
-			if resp.StatusCode == 200 {
-				if b, err := io.ReadAll(resp.Body); err == nil {
-					img, _ = ui.DecodeImage(b)
-					releaseBitmapPixels(img)
-				}
-			}
-			resp.Body.Close()
+		if b := avatarBytes(gravatarURL(hash, px), avatarTimeout); b != nil {
+			img, _ = ui.DecodeImage(b)
+			releaseBitmapPixels(img)
 		}
 		a.update(func() {
 			if img != nil {

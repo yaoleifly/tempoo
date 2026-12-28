@@ -17,7 +17,7 @@ import { channelMappingService, getWorkspaceIdForChannel } from './channel-mappi
 import { isAttachedThread, runContinueCommand, sourceIsPlatform } from './channel-continue';
 import { databaseService } from '../database-sqlite';
 import { squashWhitespace, stripSentPrefix } from './sent-text';
-import { isSilentReply } from './silent-reply';
+import { isSilentReply, joinReplyParts } from './silent-reply';
 import { addBridgeDeltaText, addBridgeFrameText, findTopLevelAssistantRow, isSubagentRow, subagentEventThreadId, toBridgeMessageDelta } from './bridgeEvents';
 import { goWeixinBrain } from './go-brain-wire';
 
@@ -1028,11 +1028,11 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
                 // The stored message is the whole answer; the stream may have
                 // missed parts (late deltas, other part types), so it is only
                 // the fallback.
-                const storedText = parts
-                    .filter((p: any) => !p.parentToolCallId && (p.type === 'text' || p.type === 'output_text') && typeof p.text === 'string')
-                    .map((p: any) => p.text)
-                    .join('\n')
-                    .trim();
+                const storedText = joinReplyParts(
+                    parts
+                        .filter((p: any) => !p.parentToolCallId && (p.type === 'text' || p.type === 'output_text') && typeof p.text === 'string')
+                        .map((p: any) => p.text)
+                );
                 // A turn that ends with AttemptCompletion carries its answer in the
                 // tool output, not in a text part — without this WeChat got nothing.
                 const completionPart = parts.find(

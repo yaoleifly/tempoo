@@ -16,6 +16,7 @@ import (
 
 	"github.com/yetone/alma/server-go/ai/acp"
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/store"
@@ -64,6 +65,7 @@ type fakeAgent struct {
 	// "fast-mode" option while that model is current.
 	fastModel string
 	fast      string
+	promptFn  func(context.Context, *acp.Connection) (any, error)
 }
 
 // configOptions is the agent's configOptions (a.mu held).
@@ -117,6 +119,10 @@ func (a *fakeAgent) spawn(command string, args []string, cwd string, env []strin
 				return jsjson.Obj("sessionId", "sess-1", "configOptions", opts), nil
 			}
 			return jsjson.Obj("sessionId", "sess-1"), nil
+		case acp.MethodSessionPrompt:
+			if a.promptFn != nil {
+				return a.promptFn(ctx, conn)
+			}
 		case acp.MethodSessionSetConfigOption:
 			b, _ := jsjson.Marshal(params)
 			var req struct{ ConfigID, Value string }
@@ -365,7 +371,7 @@ func TestModelAppliesTheAgentsEffortAfterTheModel(t *testing.T) {
 			reports = append(reports, c.body)
 		}
 	}
-	if len(reports) != 1 || reports[0] != `{"fast":false,"levels":["default","low","medium","high","xhigh","max"],"modelId":"opus","providerId":"claude"}` {
+	if len(reports) != 1 || reports[0] != `{"fast":false,"levels":["default","low","medium","high","xhigh","max"],"modelId":"opus","providerId":"claude","ultrafast":false}` {
 		t.Fatalf("reports %v", reports)
 	}
 }
@@ -405,7 +411,7 @@ func TestModelAppliesCodexFastAfterTheEffort(t *testing.T) {
 			reports = append(reports, c.body)
 		}
 	}
-	if len(reports) != 1 || reports[0] != `{"fast":true,"levels":["none","low","medium","high","xhigh"],"modelId":"opus","providerId":"codex"}` {
+	if len(reports) != 1 || reports[0] != `{"fast":true,"levels":["none","low","medium","high","xhigh"],"modelId":"opus","providerId":"codex","ultrafast":false}` {
 		t.Fatalf("reports %v", reports)
 	}
 }
@@ -490,7 +496,7 @@ func TestModelSyncsAndReportsEffortForAgyAcp(t *testing.T) {
 			reports = append(reports, c.body)
 		}
 	}
-	if len(reports) != 1 || reports[0] != `{"fast":false,"levels":["low","medium","high","xhigh"],"modelId":"opus","providerId":"agy"}` {
+	if len(reports) != 1 || reports[0] != `{"fast":false,"levels":["low","medium","high","xhigh"],"modelId":"opus","providerId":"agy","ultrafast":false}` {
 		t.Fatalf("agy-acp reports %v", reports)
 	}
 }
@@ -641,5 +647,143 @@ func TestHostForgetsSessionPinsOnDisposeAndCleanupAll(t *testing.T) {
 	h.mu.Unlock()
 	if left != 0 {
 		t.Fatalf("CleanupAll left %d host entries", left)
+	}
+}
+
+type liveUsageHub struct {
+	mu     sync.Mutex
+	events []string
+}
+
+func (g *liveUsageHub) Broadcast(_ context.Context, typ string, data any, _ []string) error {
+	if typ != "context_usage_update" {
+		return nil
+	}
+	b, _ := json.Marshal(data)
+	g.mu.Lock()
+	g.events = append(g.events, string(b))
+	g.mu.Unlock()
+	return nil
+}
+
+func (g *liveUsageHub) got() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]string{}, g.events...)
+}
+
+func TestLiveContextUsageUpdatesAcrossCompactionOnlyForActiveSession(t *testing.T) {
+	notify := func(conn *acp.Connection, sid string, used, size int) {
+		_ = conn.SendNotification(acp.MethodSessionUpdate, jsjson.Obj(
+			"sessionId", sid,
+			"update", jsjson.Obj("sessionUpdate", "usage_update", "used", used, "size", size),
+		))
+	}
+	var agentConn *acp.Connection
+	a := &fakeAgent{
+		promptFn: func(_ context.Context, conn *acp.Connection) (any, error) {
+			agentConn = conn
+			notify(conn, "sess-1", 244368, 258400)
+			notify(conn, "child", 12000, 258400)
+			notify(conn, "sess-1", 94125, 258400)
+			notify(conn, "sess-1", 0, 258400)
+			return jsjson.Obj("stopReason", "end_turn"), nil
+		},
+	}
+	db, err := store.Open(filepath.Join(t.TempDir(), store.DBFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if _, err := db.Exec(`CREATE TABLE chat_messages (id TEXT PRIMARY KEY, thread_id TEXT, metadata TEXT, created_at TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	h, _ := newHost(t, a, db)
+	hub := &liveUsageHub{}
+	h.d.Threads = hub
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+
+	c := cfg
+	c.Command = "codex-acp"
+	c.Cwd = t.TempDir()
+	pt := &nodebridge.TurnPrepareResponse{
+		ThreadID: "live", ProviderID: "codex-acp", ModelID: "gpt-6.3-astra",
+		ACP: &nodebridge.TurnACP{Config: c, AcpCommand: "codex-acp"},
+	}
+	m, err := h.Model(ctx, pt, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := m.DoStream(ctx, provider.CallOptions{
+		Prompt: provider.Prompt{{Role: provider.RoleUser, Content: []provider.Part{{Type: provider.PartText, Text: "probe"}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for p := range res.Stream {
+		if p.Type == provider.StreamError {
+			t.Fatalf("stream error: %v", p.Error)
+		}
+	}
+	// Late notification after the prompt has settled must be ignored.
+	notify(agentConn, "sess-1", 50000, 258400)
+	time.Sleep(50 * time.Millisecond)
+
+	want := []string{
+		`{"threadId":"live","totalTokens":244368,"contextWindow":258400,"usagePercent":94.6}`,
+		`{"threadId":"live","totalTokens":94125,"contextWindow":258400,"usagePercent":36.4}`,
+	}
+	if got := hub.got(); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("events:\ngot:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if used, inf, ok := h.LiveContextUsage("live", "codex-acp", "gpt-6.3-astra"); !ok || inf || used != 94125 {
+		t.Fatalf("LiveContextUsage after settle: used=%d inf=%v ok=%v, want 94125 false true", used, inf, ok)
+	}
+	if _, _, ok := h.LiveContextUsage("live", "codex-acp", "other-model"); ok {
+		t.Fatal("LiveContextUsage must ignore mismatched model")
+	}
+	if got := h.TurnContextUsed("live", "codex-acp"); got != 94125 {
+		t.Fatalf("TurnContextUsed = %d, want 94125", got)
+	}
+	if _, err := db.Exec(`INSERT INTO chat_messages VALUES ('ind-1','live','{"isCompactionIndicator":true}','2026-12-27T00:00:00.000Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := h.LiveContextUsage("live", "codex-acp", "gpt-6.3-astra"); ok {
+		t.Fatal("LiveContextUsage must drop after a newer compaction indicator")
+	}
+
+	// Configured CompactWindow overrides the agent's reported size.
+	hub2 := &liveUsageHub{}
+	h.d.Threads = hub2
+	c.CompactWindow = 200000
+	pt2 := &nodebridge.TurnPrepareResponse{
+		ThreadID: "live-cap", ProviderID: "codex-acp", ModelID: "gpt-6.3-astra",
+		ACP: &nodebridge.TurnACP{Config: c, AcpCommand: "codex-acp"},
+	}
+	a.promptFn = func(_ context.Context, conn *acp.Connection) (any, error) {
+		notify(conn, "sess-1", 100000, 258400)
+		return jsjson.Obj("stopReason", "end_turn"), nil
+	}
+	m2, err := h.Model(ctx, pt2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res2, err := m2.DoStream(ctx, provider.CallOptions{
+		Prompt: provider.Prompt{{Role: provider.RoleUser, Content: []provider.Part{{Type: provider.PartText, Text: "probe"}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for p := range res2.Stream {
+		if p.Type == provider.StreamError {
+			t.Fatalf("stream error: %v", p.Error)
+		}
+	}
+	want2 := []string{
+		`{"threadId":"live-cap","totalTokens":100000,"contextWindow":200000,"usagePercent":50}`,
+	}
+	if got := hub2.got(); strings.Join(got, "\n") != strings.Join(want2, "\n") {
+		t.Fatalf("compact-window events:\ngot:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want2, "\n"))
 	}
 }

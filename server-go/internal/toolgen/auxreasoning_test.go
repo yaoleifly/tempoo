@@ -48,7 +48,9 @@ func TestAuxReasoningOptions(t *testing.T) {
 		{"openai", "OpenAI", "gpt-5.5", nil, `{"openai":{"reasoningEffort":"low","reasoningSummary":null}}`},
 		{"openai", "OpenAI", "gpt-5.1-codex-mini", &modelEntry{reasoning: true, levels: []string{"medium", "high"}}, `{"openai":{"reasoningEffort":"medium","reasoningSummary":null}}`},
 		{"openai", "OpenAI", "gpt-4o-mini", nil, `null`},
-		{"custom", "relay.example", "qwen3-max", &modelEntry{reasoning: true}, `{"openai":{"reasoningEffort":"low","reasoningSummary":null},"relay":{"reasoningEffort":"low"}}`},
+		{"custom", "relay.example", "qwen3-max", &modelEntry{reasoning: true}, `{"openai":{"reasoningEffort":"none","reasoningSummary":null,"forceReasoning":true,"systemMessageMode":"system"},"relay":{"enable_thinking":false}}`},
+		{"custom", "relay", "kimi-k3", &modelEntry{reasoning: true}, `{"openai":{"reasoningEffort":"low","reasoningSummary":null},"relay":{"reasoningEffort":"low"}}`},
+		{"openai", "OpenAI", "deepseek-v4.1-flash", &modelEntry{reasoning: true}, `{"openai":{"reasoningEffort":"none","reasoningSummary":null,"forceReasoning":true,"systemMessageMode":"system"}}`},
 		{"custom", "relay", "qwen3-max", nil, `null`},
 		{"anthropic", "Anthropic", "claude-sonnet-4-5", &modelEntry{reasoning: true}, `null`},
 		{"moonshot", "Moonshot", "kimi-k2-thinking", &modelEntry{reasoning: true}, `null`},
@@ -144,6 +146,7 @@ func TestToolModelThinkingSetting(t *testing.T) {
 	for _, c := range []struct{ typ, model, thinking, want string }{
 		{"deepseek", "deepseek-reasoner", "medium", `null`},
 		{"google", "gemini-2.5-flash", "high", `null`},
+		{"custom", "deepseek-v4.1-flash", "medium", `{"custom":{"reasoningEffort":"medium"},"openai":{"reasoningEffort":"medium","reasoningSummary":null}}`},
 		{"deepseek", "deepseek-reasoner", "least", `{"deepseek":{"thinking":{"type":"disabled"}}}`},
 	} {
 		if got := optsJSON(t, auxReasoningOptions(c.typ, c.typ, c.model, &modelEntry{reasoning: true}, c.thinking)); got != c.want {

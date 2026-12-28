@@ -84,6 +84,30 @@ class LiveTranslateTest {
     /** A block is "translating" from want until its answer, a failure, or
      *  release; the original shimmers meanwhile (LiveProse). */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    /**
+     * The thinking is drawn a paragraph at a time: cut that way, a text asks
+     * for the same blocks as whole (the computer keeps translations by them).
+     */
+    @Test
+    fun paragraphsAskForTheSameBlocks() {
+        assertEquals(listOf("One.\nStill one.", " Two."), LiveChunks.paragraphs("One.\nStill one.\n\n\n Two.\n"))
+        assertEquals(
+            listOf("Look:\n```swift\na()\n\nb()\n```", "Done."),
+            LiveChunks.paragraphs("Look:\n```swift\na()\n\nb()\n```\n\nDone."),
+        )
+        assertEquals(emptyList<String>(), LiveChunks.paragraphs("  \n\n"))
+        val file = generateSequence(java.io.File("").absoluteFile) { it.parentFile }
+            .map { java.io.File(it, "shared/lib/__fixtures__/live-translate-chunks.json") }.first { it.exists() }
+        for (c in JsonValue.parse(file.readText())!!.array!!) {
+            val source = c["source"]?.string ?: ""
+            assertEquals(
+                c["name"]?.string,
+                LiveChunks.blocks(source, false).map { it.text },
+                LiveChunks.paragraphs(source).flatMap { p -> LiveChunks.blocks(p, false).map { it.text } },
+            )
+        }
+    }
+
     @Test
     fun translatingFromWantUntilAnswered() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))

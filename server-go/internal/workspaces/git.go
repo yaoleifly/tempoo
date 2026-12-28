@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/gitargs"
+	"github.com/yetone/alma/server-go/internal/gitprefs"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
 )
@@ -33,6 +34,11 @@ type git struct {
 	// rfs reads the remote workspace's files through its host daemon
 	// (G388); nil for a local one.
 	rfs *remoteFS
+	// prefs reads the Git workflow settings (git_workflow.go); nil for a
+	// runner that needs none.
+	prefs func() gitprefs.Prefs
+	// A push and its remote selection share one time budget.
+	deadline time.Time
 }
 
 // spawnENOENT is the message of Node's spawn error event for a cwd that does
@@ -77,27 +83,8 @@ func (g *git) runAllowed(allowed []int, timeout time.Duration, args ...string) (
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Start(); err != nil {
-		return "", spawnStartErr(file, err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	var timer <-chan time.Time
-	if timeout > 0 {
-		t := time.NewTimer(timeout)
-		defer t.Stop()
-		timer = t.C
-	}
-	timedOut := false
-	select {
-	case <-done:
-	case <-timer:
-		timedOut = true
-		cmd.Process.Kill() //nolint:errcheck
-		<-done
-	}
-	if timedOut {
-		return "", &gitError{"Git command timed out after " + strconv.FormatInt(timeout.Milliseconds(), 10) + "ms: git " + strings.Join(args, " ")}
+	if err := g.waitGit(cmd, file, timeout, args); err != nil {
+		return "", err
 	}
 	code := cmd.ProcessState.ExitCode()
 	for _, a := range allowed {
@@ -114,6 +101,42 @@ func (g *git) runAllowed(allowed []int, timeout time.Duration, args ...string) (
 		return "", &gitError{msg}
 	}
 	return "", &gitError{"Git command failed with code " + strconv.Itoa(code)}
+}
+
+// waitGit starts and waits for git. The caller interprets the exit code.
+func (g *git) waitGit(cmd *exec.Cmd, file string, timeout time.Duration, args []string) error {
+	if !g.deadline.IsZero() {
+		left := time.Until(g.deadline)
+		if left <= 0 {
+			return &gitError{"Git command timed out"}
+		}
+		if timeout == 0 || left < timeout {
+			timeout = left
+		}
+	}
+	if timeout > 0 {
+		// A hook or transport can outlive git and keep its output pipes open.
+		setProcessGroup(cmd)
+		cmd.WaitDelay = time.Second
+	}
+	if err := cmd.Start(); err != nil {
+		return spawnStartErr(file, err)
+	}
+	if timeout <= 0 {
+		_ = cmd.Wait()
+		return nil
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case <-done:
+		return nil
+	case <-time.After(timeout):
+		killGroup(cmd.Process.Pid)
+		_ = cmd.Process.Kill()
+		<-done
+		return &gitError{"Git command timed out after " + strconv.FormatInt(timeout.Milliseconds(), 10) + "ms: git " + strings.Join(args, " ")}
+	}
 }
 
 // spawnStartErr is Node's spawn error event for a program that is not
@@ -363,9 +386,15 @@ func (g *git) status() (*jsonx.Object, error) {
 	}
 	var branch, upstream any
 	var ahead, behind any = 0, 0
+	// Git names an upstream whose tracking ref is gone too, but has no counts
+	// for it: 0 ahead would read as pushed. A branch without commits has no
+	// counts either, and can still pull.
+	tracked := false
 	staged, unstaged, conflicted := []any{}, []any{}, []any{}
 	for _, line := range splitLines(out) {
 		switch {
+		case line == "# branch.oid (initial)":
+			tracked = true
 		case strings.HasPrefix(line, "# branch.head "):
 			b := line[len("# branch.head "):]
 			if b == "(detached)" {
@@ -375,6 +404,7 @@ func (g *git) status() (*jsonx.Object, error) {
 		case strings.HasPrefix(line, "# branch.upstream "):
 			upstream = line[len("# branch.upstream "):]
 		case strings.HasPrefix(line, "# branch.ab "):
+			tracked = true
 			if m := branchAB.FindStringSubmatch(line); m != nil {
 				a, _ := jsParseInt(m[1])
 				b, _ := jsParseInt(m[2])
@@ -400,11 +430,20 @@ func (g *git) status() (*jsonx.Object, error) {
 			}
 		}
 	}
+	if !tracked {
+		upstream = nil
+	}
 	var remoteRef any = upstream
 	if br, ok := branch.(string); ok {
-		remote, err := g.defaultRemote()
-		if err != nil {
+		// Compare with where Push takes the branch.
+		remote, err := g.branchRemote("refs/heads/" + br)
+		if errors.Is(err, errSpawn) {
 			return nil, err
+		}
+		if err != nil || remote == "" {
+			if remote, err = g.defaultRemote(); err != nil {
+				return nil, err
+			}
 		}
 		if remote != "" {
 			ref := remote + "/" + br
@@ -438,8 +477,9 @@ func (g *git) status() (*jsonx.Object, error) {
 
 // ---- log, diff ----------------------------------------------------------------
 
-func (g *git) log(limit, skip string) ([]any, error) {
-	out, err := g.run("log", "--format=%H%x00%h%x00%s%x00%an%x00%ae%x00%aI%x00%P", "-"+limit, "--skip="+skip)
+func (g *git) log(limit, skip string, refs ...string) ([]any, error) {
+	args := []string{"log", "--format=%H%x00%h%x00%s%x00%an%x00%ae%x00%aI%x00%P", "-" + limit, "--skip=" + skip}
+	out, err := g.run(appendIf(args, refs...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -616,7 +656,7 @@ func (g *git) branches() ([]any, error) {
 	return list, nil
 }
 
-var remoteRe = lazyre.New(`^(\S+)\s+(\S+)\s+\((fetch|push)\)$`)
+var remoteRe = lazyre.New(`^(\S+)\s+(.+?)\s+\((fetch|push)\)$`)
 
 func (g *git) remotes() ([]any, error) {
 	out, err := g.runTimeout(3*time.Second, "remote", "-v")
@@ -649,34 +689,48 @@ func (g *git) remotes() ([]any, error) {
 	return list, nil
 }
 
-// defaultRemote is getDefaultRemote: origin, else the first remote, else ""
-// (errors read as none).
+// defaultRemote is getDefaultRemote: the remote setting where the repository
+// has it, else origin, else the first remote, else "" (errors read as none).
 func (g *git) defaultRemote() (string, error) {
-	rs, err := g.remotes()
+	name, err := g.selectRemote()
 	if errors.Is(err, errSpawn) {
 		return "", err
 	}
-	if err != nil || len(rs) == 0 {
-		return "", nil
-	}
-	for _, r := range rs {
-		if n := r.(*jsonx.Object).Val("name"); n == "origin" {
-			return "origin", nil
-		}
-	}
-	return rs[0].(*jsonx.Object).Val("name").(string), nil
+	return name, nil
 }
 
-var remoteHeadRe = lazyre.New(`refs/remotes/[^/]+/(.+)$`)
+// Push must distinguish a failed lookup from a repository with no remotes.
+func (g *git) selectRemote() (string, error) {
+	rs, err := g.remotes()
+	if err != nil {
+		return "", err
+	}
+	var name string
+	want := g.settings().Remote
+	for _, r := range rs {
+		n := r.(*jsonx.Object).Val("name").(string)
+		if strings.HasPrefix(n, "-") {
+			continue
+		}
+		if n == want {
+			return want, nil
+		}
+		if name == "" || n == "origin" {
+			name = n
+		}
+	}
+	return name, nil
+}
 
 func (g *git) remoteDefaultBranch(remote string) (string, error) {
-	out, err := g.run("symbolic-ref", "refs/remotes/"+remote+"/HEAD")
+	prefix := "refs/remotes/" + remote + "/"
+	out, err := g.run("symbolic-ref", prefix+"HEAD")
 	if errors.Is(err, errSpawn) {
 		return "", err
 	}
 	if err == nil {
-		if m := remoteHeadRe.FindStringSubmatch(jsonx.TrimJS(out)); m != nil {
-			return m[1], nil
+		if branch, ok := strings.CutPrefix(jsonx.TrimJS(out), prefix); ok {
+			return branch, nil
 		}
 	}
 	bs, err := g.branches()

@@ -85,10 +85,10 @@ func (a *App) cvChatWindowPut(id, key string, n int, set bool) {
 	windows := a.cvChatWindowKeep(id, key, n, set)
 	w.busy = true
 	w.seq++
-	seq, cl := w.seq, a.client
+	seq, cl, update := w.seq, a.client, a.cvUpdate()
 	go func() {
 		_, err := cl.UpdateThread(a.ctx, id, map[string]any{"metadata": map[string]any{cvChatWindowsKey: windows}, "skipUpdatedAt": true})
-		a.update(func() {
+		update(func() {
 			if a.cv.win.seq == seq {
 				a.cv.win.busy = false
 				a.cv.win.stale = true // a read this write overtook is asked for again

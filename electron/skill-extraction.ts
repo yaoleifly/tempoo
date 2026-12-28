@@ -319,10 +319,11 @@ export async function saveExtractedSkill(
     try {
         let skillDir: string;
         let action: 'created' | 'updated';
+        let copied = false; // skillDir is a copy of a built-in skill made here
 
         if (existingSkillPath && fs.existsSync(existingSkillPath)) {
             // Update existing skill
-            skillDir = existingSkillPath;
+            ({ dir: skillDir, made: copied } = await skillsManager.writableSkillDir(existingSkillPath));
             action = 'updated';
         } else {
             // Create new skill directory
@@ -355,7 +356,7 @@ export async function saveExtractedSkill(
             // A skill that doesn't load isn't left behind to fail every
             // reload: a new one goes, an update gets its old file back.
             console.error('[SkillExtraction] Saved skill not found after refresh');
-            if (action === 'created') fs.rmSync(skillDir, { recursive: true, force: true });
+            if (action === 'created' || copied) fs.rmSync(skillDir, { recursive: true, force: true });
             else if (previous !== null) fs.writeFileSync(skillFilePath, previous, 'utf-8');
             await skillsManager.refresh(workspacePath || undefined);
             return null;

@@ -45,7 +45,7 @@ final class FeaturesUITests: XCTestCase {
     func testASwitchTurnedOffHidesItsRow() throws {
         guard let base = ProcessInfo.processInfo.environment["SHOTS_BASE"] else { throw XCTSkip("SHOTS_BASE not set") }
         var app = launch(base, "threads")
-        XCTAssertTrue(app.staticTexts["Bots"].firstMatch.waitForExistence(timeout: 30), "no Bots in the list to begin with")
+        XCTAssertTrue(app.buttons["threadsNewBot"].firstMatch.waitForExistence(timeout: 30), "no bots over the list to begin with")
         shot(app, "list-all")
         app.terminate()
 
@@ -66,14 +66,37 @@ final class FeaturesUITests: XCTestCase {
         app.terminate()
 
         app = launch(base, "threads")
-        XCTAssertTrue(app.staticTexts["Recently Deleted"].firstMatch.waitForExistence(timeout: 30), "the list never came up")
+        XCTAssertTrue(app.buttons["Recently Deleted"].firstMatch.waitForExistence(timeout: 30), "the list never came up")
         sleep(3)
-        XCTAssertFalse(app.staticTexts["Bots"].firstMatch.exists, "Bots is still in the list")
+        XCTAssertFalse(app.buttons["threadsNewBot"].firstMatch.exists, "the bots are still over the list")
         shot(app, "list-hidden")
         app.terminate()
 
         app = launch(base, "settings", zh: true)
         openFeatures(app)
         shot(app, "features-zh")
+    }
+
+    /// Ship over an agent chat's composer, on the stand-in Mac: there until
+    /// its check is off, and only it goes.
+    func testShipLeavesTheAgentChat() {
+        func chat(_ hidden: String?) -> XCUIApplication {
+            let app = XCUIApplication()
+            app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+            app.launchEnvironment = ["ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_HERDR_OPEN": "p3"]
+            if let hidden { app.launchEnvironment["ALMA_DEV_HERDR_HIDDEN"] = hidden }
+            app.launch()
+            XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "composerMore").firstMatch.waitForExistence(timeout: 30), "the chat's composer")
+            return app
+        }
+        var app = chat(nil)
+        XCTAssertTrue(app.buttons["More Ways to Ship"].firstMatch.waitForExistence(timeout: 10), "Ship shows to begin with")
+        shot(app, "ship-shown")
+        app.terminate()
+
+        app = chat("ship")
+        sleep(4)
+        XCTAssertFalse(app.buttons["More Ways to Ship"].firstMatch.exists, "Ship is still over the composer")
+        shot(app, "ship-hidden")
     }
 }

@@ -1,0 +1,8 @@
+/* 快捷指令、Siri 与操作按钮（AlmaIntents.swift）。 */
+"Talk to ${applicationName}" = "用 ${applicationName} 說話";
+"Start a voice chat with ${applicationName}" = "和 ${applicationName} 語音對話";
+"Start ${applicationName} voice chat" = "開始 ${applicationName} 語音對話";
+"New ${applicationName} chat" = "新增 ${applicationName} 對話";
+"Start a new chat in ${applicationName}" = "在 ${applicationName} 裡開個新對話";
+"Send a message to ${applicationName}" = "給 ${applicationName} 發訊息";
+"Message ${applicationName}" = "發訊息給 ${applicationName}";

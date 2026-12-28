@@ -97,6 +97,11 @@ type cvSplitPane struct {
 	// build entered its own thread every frame, closing the model menu
 	// and dropping a queued message's edit (Discord: wembyfmvp)
 	cmpLastKey string
+
+	// in is true while the pane's state is swapped in, and outer the pane
+	// that was then (App.cvPane)
+	in    bool
+	outer *cvSplitPane
 }
 
 // cvSplitBranchKey keys a child slot holding a nested branch by its first
@@ -1175,8 +1180,15 @@ func (a *App) cvSplitLeaf(c *ui.Context, p *theme.Palette, id string, underRail,
 }
 
 // cvSplitSwap exchanges the routed pane's per-thread chat view state with
-// the pane's, and sets the thread the builders treat as current.
+// the pane's, and sets the thread the builders treat as current. A second
+// call puts both back.
 func (a *App) cvSplitSwap(pc *cvSplitPane, current string) {
+	if pc.in {
+		a.cvPane, pc.outer = pc.outer, nil
+	} else {
+		pc.outer, a.cvPane = a.cvPane, pc
+	}
+	pc.in = !pc.in
 	a.current = current
 	a.cv, pc.cv = pc.cv, a.cv
 	a.ctxKey, pc.ctxKey = pc.ctxKey, a.ctxKey
@@ -1185,6 +1197,67 @@ func (a *App) cvSplitSwap(pc *cvSplitPane, current string) {
 	a.modelMenuH, pc.modelMenuH = pc.modelMenuH, a.modelMenuH
 	a.modelPres, pc.modelPres = pc.modelPres, a.modelPres
 	a.cmp.lastKey, pc.cmpLastKey = pc.cmpLastKey, a.cmp.lastKey
+}
+
+// cvHere remembers the chat view state in use now, a pane's while the pane is
+// built, and gives the way back to it: an answer that comes later is handled
+// between builds, where a.cv is the routed chat's. Compact now, pressed in a
+// split, put its end into the main chat, and the split's gauge pulsed with its
+// button dead until the pane was closed.
+func (a *App) cvHere() func(fn func()) {
+	pc, id := a.cvPane, a.current
+	if pc == nil {
+		return func(fn func()) { fn() }
+	}
+	return func(fn func()) {
+		if pc.in {
+			fn()
+			return
+		}
+		routed := a.current
+		a.cvSplitSwap(pc, id)
+		defer a.cvSplitSwap(pc, routed)
+		fn()
+	}
+}
+
+// cvUpdate is update with the state kept by cvHere.
+func (a *App) cvUpdate() func(fn func()) {
+	here := a.cvHere()
+	return func(fn func()) { a.update(func() { here(fn) }) }
+}
+
+// cvRouted is the routed chat's view state, also while a pane is built.
+func (a *App) cvRouted() *cvState {
+	cv := &a.cv
+	for pc := a.cvPane; pc != nil; pc = pc.outer {
+		cv = &pc.cv
+	}
+	return cv
+}
+
+// cvPanes calls fn with every pane there is: the splits', the side chats' and
+// a team chat's private one.
+func (a *App) cvPanes(fn func(id string, pc *cvSplitPane)) {
+	for id, pc := range a.cvs.panes {
+		fn(id, pc)
+	}
+	for id, pc := range a.ux34S().panes {
+		fn(id, pc)
+	}
+	if st := cvTeamStates[a]; st != nil && st.pane.thread != "" {
+		fn(st.pane.thread, &st.pane.pc)
+	}
+}
+
+// cvPanesAsk has the gauges of thread id's panes, every pane's for "", ask
+// for their numbers again.
+func (a *App) cvPanesAsk(id string) {
+	a.cvPanes(func(pane string, pc *cvSplitPane) {
+		if id == "" || pane == id {
+			pc.ctxKey = ""
+		}
+	})
 }
 
 // ---- the pane drop zone (Chat.tsx, useThreadSplitDropZone.ts) ----

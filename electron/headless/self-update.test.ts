@@ -10,6 +10,7 @@ import {
     compareVersions,
     cronDueSoon,
     isInstalledCopy,
+    latestRelease,
     parseVersion,
     pickServerAsset,
     SelfUpdater,
@@ -343,5 +344,46 @@ describe('SelfUpdater', () => {
         stagePackage(pkg, '0.4.1200');
         updater({ home: pkg }).u.markHealthy();
         expect(fs.existsSync(path.join(pkg, '.ok'))).toBe(false);
+    });
+});
+
+describe('latestRelease', () => {
+    const feed = 'updates.alma.now';
+    const github = 'api.github.com';
+    const none = new AbortController().signal;
+    const via = (answers: Record<string, () => Response>) => {
+        const asked: string[] = [];
+        const fetchImpl = (async (url: string) => {
+            const host = new URL(url).host;
+            asked.push(host);
+            if (!answers[host]) throw new TypeError('fetch failed');
+            return answers[host]();
+        }) as unknown as typeof fetch;
+        return { asked, fetchImpl };
+    };
+    const says = (tag: string) => () => Response.json({ tag_name: tag });
+
+    it('asks the feed first, and GitHub only while the feed can not say', async () => {
+        const a = via({ [feed]: says('v2.0.0'), [github]: says('v1.0.0') });
+        expect(await latestRelease('', a.fetchImpl)(none)).toEqual({ tag_name: 'v2.0.0' });
+        expect(a.asked).toEqual([feed]);
+        for (const answer of [() => new Response('not found', { status: 404 }), () => new Response('<html>')]) {
+            const b = via({ [feed]: answer, [github]: says('v1.0.0') });
+            expect(await latestRelease('', b.fetchImpl)(none)).toEqual({ tag_name: 'v1.0.0' });
+            expect(b.asked).toEqual([feed, github]);
+        }
+    });
+
+    it("names GitHub's hourly limit", async () => {
+        const limit = () => new Response('{}', { status: 403, headers: { 'X-RateLimit-Remaining': '0' } });
+        await expect(latestRelease('', via({ [github]: limit }).fetchImpl)(none)).rejects.toThrow('too many requests to GitHub from this network');
+        const plain = () => new Response('{}', { status: 403 });
+        await expect(latestRelease('', via({ [github]: plain }).fetchImpl)(none)).rejects.toThrow('Update check failed: HTTP 403');
+    });
+
+    it('asks only the address it was given', async () => {
+        const a = via({ 'mirror.invalid': says('v3.0.0') });
+        expect(await latestRelease('https://mirror.invalid/x', a.fetchImpl)(none)).toEqual({ tag_name: 'v3.0.0' });
+        expect(a.asked).toEqual(['mirror.invalid']);
     });
 });

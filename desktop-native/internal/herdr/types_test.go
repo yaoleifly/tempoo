@@ -15,6 +15,15 @@ import (
 
 func ids(l []string) []string { return l }
 
+func TestRestartQuitTimeout(t *testing.T) {
+	const want = "Timed out waiting for Codex to exit. Check the terminal before retrying."
+	for _, message := range []func(string, string, string) string{RestartErrorMessage, ChatRestartErrorMessage} {
+		if got := message("quit_timeout", "the agent didn't quit", "Codex"); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
 func TestMoving(t *testing.T) {
 	mv := func(id string, off int, items []string) []string {
 		return Moving(id, off, items, func(x string) string { return x }, func(string) bool { return true })

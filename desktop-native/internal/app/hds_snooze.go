@@ -143,6 +143,11 @@ func hdsFormatTarget(at, now time.Time) string {
 			return t.Format("15:04")
 		}
 		return t.Format("01-02 15:04")
+	case "ko":
+		if sameDay {
+			return hdsClock(t)
+		}
+		return sxFormatDay(t, false, false) + " " + hdsClock(t)
 	default:
 		if sameDay {
 			return t.Format("3:04 PM")
@@ -204,30 +209,6 @@ func (a *App) hdsCancelPaneSnooze(sel hdsSel, paneID string) {
 		if err := b.CancelScheduledResume(ctx, paneID); err != nil {
 			a.hdsFail("herdr.snooze.cancelFailed", "Couldn't cancel snooze: {{error}}", err)
 		}
-	}()
-}
-
-func (a *App) hdsSnoozePane(sel hdsSel, paneID string, at time.Time) {
-	if sel.Store == nil || paneID == "" {
-		return
-	}
-	b := herdr.ChatBackendOf(sel.Store.Backend)
-	if b == nil {
-		return
-	}
-	now := time.Now()
-	go func() {
-		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 10*time.Second)
-		defer cancel()
-		if err := b.ScheduleSnooze(ctx, paneID, at.UnixMilli(), "", "manual"); err != nil {
-			a.hdsFail("herdr.snooze.snoozeFailed", "Couldn't snooze: {{error}}", err)
-			return
-		}
-		a.update(func() {
-			it := a.pushToast(toastSuccess, i18n.T("sidebar.snooze.snoozed", "Snoozed until {{when}}", "when", ux28When(at, now)), "")
-			it.action = i18n.T("common.undo", "Undo")
-			it.onAction = func() { a.hdsCancelPaneSnooze(sel, paneID) }
-		})
 	}()
 }
 
@@ -374,7 +355,7 @@ func (a *App) hdsSnoozedRow(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUn
 		m := a.hdsTabCtxMenu(sel, cv, nil, bb.X+x, bb.Y+y, nowMs)
 		pn := *targetPane
 		m.snoozedPane = &pn
-		m.snoozePaneID = ""
+		m.laterTabID, m.laterUntil, m.doneTabID, m.isDone = "", 0, "", false
 		if m.handoff == "" && sel.Host != nil && pn.ID != "" && (pn.Agent != "" || pn.SessionAgent != "") && a.client != nil {
 			m.handoff, m.handoffHost, m.handoffRemote = pn.ID, sel.Host.ID, sel.Host.Remote
 		}
@@ -396,25 +377,3 @@ func joinMiddleDot(parts []string) string {
 	return out
 }
 
-// hdsSnoozeSubmenu renders the preset snooze submenu for a non-snoozed Herdr row.
-func (a *App) hdsSnoozeSubmenu(c *ui.Context, p *theme.Palette, sel hdsSel, paneID string, x, y float32, open bool) ui.Element {
-	s := &a.hds
-	now := time.Now()
-	sub := ctxMenuPanel(c, "hds-ctx-snooze", p, 200).Absolute().Left(x).Top(y)
-	sub.Children(func() {
-		for _, ps := range ux28Presets(now) {
-			when := ux28When(ps.at, now)
-			if ps.id == "tomorrow" {
-				when = ps.at.Format("15:04")
-			}
-			tr := func() {
-				ui.Text(c, when).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap().MarginStart(13)
-			}
-			if sbMenuItem(c, p, "hds-sz-"+ps.id, nil, p.Foreground, i18n.T(ps.key, ps.en), p.Foreground, tr).Clicked() && open {
-				s.ctxMenu, s.ctxSubOpen = nil, ""
-				a.hdsSnoozePane(sel, paneID, ps.at)
-			}
-		}
-	})
-	return sub
-}

@@ -165,11 +165,18 @@ type surface struct {
 
 	// input is the state of the text input with the keyboard; marked is
 	// the input method's composition and markedSel its selection in it.
+	// typed is the syllable the Korean input method composes without marked
+	// text, which ends at typedEnd.
 	input       platform.TextInputState
 	marked      string
 	markedSel   nsRange
-	keyDown     bool // in interpretKeyEvents: text typed with the key
-	keyDownCtrl bool // in interpretKeyEvents with ModCtrl held
+	typed       string
+	typedEnd    int
+	keyDown     bool // in interpretKeys: text typed with the key
+	keyDownCtrl bool // in interpretKeys with ModCtrl held
+	// withheld is the key keyDown: keeps from the content while the input
+	// method has it, for passKey.
+	withheld *platform.SurfaceEvent
 
 	// Accessibility: whether the content describes its frames, the last
 	// tree, the elements of its nodes and those at the top (an NSArray).
@@ -557,18 +564,13 @@ func (s *surface) SetCursor(c platform.Cursor) {
 }
 
 func (s *surface) SetTextInput(t platform.TextInputState) {
-	if s.input.Client != t.Client && s.input.Active {
-		s.marked = ""
-		send(send(s.view, "inputContext"), "discardMarkedText")
-	}
-	if s.input.Active && t.Active && t.NoInputMethod && !s.input.NoInputMethod {
-		// Input methods turned off give up what they composed.
-		s.marked = ""
-		send(send(s.view, "inputContext"), "discardMarkedText")
-	}
-	if s.input.Active && !t.Active && s.marked != "" {
-		s.marked = ""
-		send(send(s.view, "inputContext"), "discardMarkedText")
+	// The input method gives up what it composes in a text input that lost
+	// the keyboard, that turned input methods off, or whose content ended
+	// the composition itself, as for a click or a paste: it would insert
+	// the text once more with its next key.
+	if s.input.Active && (s.input.Client != t.Client || t.NoInputMethod && !s.input.NoInputMethod || s.marked != "" && !t.Composing || s.leftTyped()) {
+		s.marked, s.typed = "", ""
+		discardMarkedText(s.view)
 	}
 	moved := t.Active != s.input.Active || t.Caret != s.input.Caret
 	s.input = t
@@ -1068,35 +1070,58 @@ func registerSurfaceClass() {
 			}
 			mods := eventMods(ev)
 			text := s.input.Active && mods&(platform.ModSuper|platform.ModCtrl) == 0
-			// Forward Ctrl chords (without Cmd) to interpretKeyEvents: so IMEs
+			// acts: the key types nothing, as Enter and the arrows do. Dead
+			// keys have no characters.
+			chars := stringOf(send(ev, "characters"))
+			acts := mods&platform.ModCtrl == 0 && chars != "" && typedChars(chars) == ""
+			// Forward Ctrl chords (without Cmd) to the input method so IMEs
 			// like Squirrel/Rime (Ctrl+` / Ctrl+Shift+`) receive their hotkeys.
-			ime := s.input.Active && !s.input.NoInputMethod && mods&platform.ModSuper == 0
+			// Cmd with a letter is a shortcut, which the Chinese and Japanese
+			// ones would take while they compose.
+			ime := s.input.Active && !s.input.NoInputMethod && (mods&platform.ModSuper == 0 || acts)
 			// A key typed while the input method composes is the input
-			// method's alone, as Enter choosing a candidate or Escape
-			// giving the composition up, as GTK's and IMM32's filtering
-			// keeps them on Linux and Windows.
-			if !ime || !s.hasMarkedText() {
-				s.send(platform.SurfaceEvent{Kind: platform.KeyPressed, Key: eventKey(ev), PhysicalKey: physicalKey(ev), Mods: mods, Repeat: sendBool(ev, "isARepeat")})
+			// method's, as Enter choosing a candidate or Escape giving the
+			// composition up, as GTK's and IMM32's filtering keeps them on
+			// Linux and Windows, unless the input method passes it on
+			// (doCommandBySelector:). So is a key that types nothing, with
+			// Cmd too, while an input method is on: it moves in what the
+			// Chinese and Japanese ones compose, or has the Korean one
+			// commit the syllable, which must be in the text before the key
+			// acts on it. The Korean one also composes without marked text,
+			// replacing the syllable before the caret, and takes a jamo
+			// back with Backspace the same way (한 → 하). A key with Ctrl is
+			// a shortcut, which the content gets at once.
+			// (egoist/mygo#1404, egoist/mygo#2100)
+			key := platform.SurfaceEvent{Kind: platform.KeyPressed, Key: eventKey(ev), PhysicalKey: physicalKey(ev), Mods: mods, Repeat: sendBool(ev, "isARepeat")}
+			withheld := ime && (s.hasMarkedText() || acts)
+			if !withheld {
+				s.send(key)
 			}
 			// Input methods see the key while a text input has the focus;
 			// they answer with insertText: or setMarkedText:.
 			if ime {
 				s.keyDown = true
 				s.keyDownCtrl = mods&platform.ModCtrl != 0
-				send(self, "interpretKeyEvents:", uintptr(nsArray(ev)))
+				if withheld {
+					s.withheld = &key
+				}
+				if !interpretKeys(self, ev) {
+					s.passKey()
+				}
+				s.withheld = nil
 				s.keyDownCtrl = false
 				s.keyDown = false
 			} else if text {
 				// Input methods off: the key types the characters of the
 				// layout, as winit's keys do without them.
-				if t := typedChars(stringOf(send(ev, "characters"))); t != "" {
+				if t := typedChars(chars); t != "" {
 					s.insertText(t, nsRange{Location: nsNotFound})
 				}
 			} else if !s.input.Active && mods&(platform.ModSuper|platform.ModCtrl) == 0 {
 				// No text input has the focus: the key's characters still
 				// come as text, as WM_CHAR's do on Windows, for a view
 				// that sends them on (StrayText).
-				if t := typedChars(stringOf(send(ev, "characters"))); t != "" {
+				if t := typedChars(chars); t != "" {
 					s.send(platform.SurfaceEvent{Kind: platform.TextInput, Text: t})
 				}
 			}
@@ -1202,7 +1227,21 @@ func registerSurfaceClass() {
 			screen := msgRectToRect(s.w.win, sel("convertRectToScreen:"), inWindow)
 			return cgRect{X: screen.Origin.X, Y: screen.Origin.Y, W: screen.Size.Width, H: screen.Size.Height}
 		}),
-		method("doCommandBySelector:", func(self id, _ objc.SEL, cmd objc.SEL) {}),
+		// The input method passes on the key it was given (insertNewline:
+		// for Return, moveLeft: for the left arrow…), as the Korean one
+		// does once Return or an arrow committed the syllable it composed,
+		// and Backspace (deleteBackward:) once it has no jamo to take back:
+		// the content gets the key it held back, as a text view acts on
+		// the command. Input methods that keep the key, as Return choosing
+		// a candidate in Japanese or Chinese, do not ask for its command,
+		// or still compose; a key the content got already, or a command
+		// outside keyDown:, sends nothing.
+		method("doCommandBySelector:", func(self id, _ objc.SEL, cmd objc.SEL) {
+			if s := b().surfaceOf(self); s != nil {
+				s.typed = ""
+				s.passKey()
+			}
+		}),
 	}...))
 }
 

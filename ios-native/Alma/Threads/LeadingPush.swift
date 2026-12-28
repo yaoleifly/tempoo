@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import WebKit
 
 /// The chat list over Alma's conversation comes in from the left, the side
 /// its button is on, and leaves back to it (Discord: 顺子). A stack push
@@ -10,6 +11,10 @@ import UIKit
 /// following the finger; the stack's own swipes back (from the left, and
 /// iOS 26's anywhere-on-the-page one) stand down while the list is on top,
 /// as they would pull it the wrong way.
+///
+/// A swipe to the right anywhere on the conversation brings the list in,
+/// under the finger (Discord: Kayphoon; Android has had it): nothing else
+/// is a swipe to the right there, the stack having no page to go back to.
 ///
 /// SwiftUI owns the navigation controller's delegate and has to stay it.
 /// With another object there before the first page has been shown, however
@@ -28,16 +33,26 @@ struct LeadingPush: UIViewRepresentable {
     /// The page at the stack's first level comes from the leading edge;
     /// read at the push, as the path has it then.
     var firstIsLeading: () -> Bool
+    /// The list as the path has it: whether it may be swiped in now, and
+    /// the page put on the stack or taken off it again.
+    var list = List()
+
+    struct List {
+        var mayCome: () -> Bool = { false }
+        var set: (Bool) -> Void = { _ in }
+    }
 
     func makeUIView(context: Context) -> Probe { Probe() }
 
     func updateUIView(_ view: Probe, context: Context) {
         view.firstIsLeading = firstIsLeading
+        view.list = list
         view.install()
     }
 
     final class Probe: UIView {
         var firstIsLeading: () -> Bool = { false }
+        var list = List()
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -51,6 +66,7 @@ struct LeadingPush: UIViewRepresentable {
             guard let nav = next as? UINavigationController else { return }
             let front = Front.install(on: nav)
             front.firstIsLeading = firstIsLeading
+            front.list = list
             // A page on its way is seen to when it is there (didShow).
             if nav.transitionCoordinator == nil { front.settle(nav) }
         }
@@ -70,6 +86,8 @@ struct LeadingPush: UIViewRepresentable {
         weak var leadingPage: UIViewController?
         private var edge: UIScreenEdgePanGestureRecognizer?
         private var interaction: UIPercentDrivenInteractiveTransition?
+        var list = List()
+        private var pull: UIPanGestureRecognizer?
 
         static func of(_ nav: UINavigationController) -> Front? {
             objc_getAssociatedObject(nav, &key) as? Front
@@ -88,6 +106,11 @@ struct LeadingPush: UIViewRepresentable {
                 edge.delegate = front
                 nav.view.addGestureRecognizer(edge)
                 front.edge = edge
+                let pull = UIPanGestureRecognizer(target: front, action: #selector(pulled(_:)))
+                pull.maximumNumberOfTouches = 1
+                pull.delegate = front
+                nav.view.addGestureRecognizer(pull)
+                front.pull = pull
             }
             Taught.teach(nav)
             return front
@@ -117,7 +140,11 @@ struct LeadingPush: UIViewRepresentable {
         func slide(_ nav: UINavigationController, _ op: UINavigationController.Operation,
                    from: UIViewController, to: UIViewController) -> Slide? {
             note(nav)
-            if op == .push, to === leadingPage, nav.viewControllers.count == 2 { return Slide(presenting: true) }
+            if op == .push, to === leadingPage, nav.viewControllers.count == 2 {
+                let slide = Slide(presenting: true)
+                slide.ended = { [weak self] there in if !there { self?.wentBack() } }
+                return slide
+            }
             if op == .pop, from === leadingPage, nav.viewControllers.count == 1 { return Slide(presenting: false) }
             return nil
         }
@@ -143,6 +170,10 @@ struct LeadingPush: UIViewRepresentable {
         // MARK: The swipe from the right edge
 
         func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            if let g = g as? UIPanGestureRecognizer, g === pull {
+                let v = g.velocity(in: g.view)
+                return mayPull && v.x > 0 && v.x > 1.35 * abs(v.y)
+            }
             guard let nav, let page = leadingPage else { return false }
             return nav.topViewController === page && nav.transitionCoordinator == nil
         }
@@ -168,6 +199,98 @@ struct LeadingPush: UIViewRepresentable {
             default:
                 break
             }
+        }
+
+        // MARK: The swipe to the right over the conversation
+
+        private var mayPull: Bool {
+            guard let nav else { return false }
+            return nav.viewControllers.count == 1 && nav.transitionCoordinator == nil && nav.presentedViewController == nil && list.mayCome()
+        }
+
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard g === pull else { return true }
+            return mayPull && !Self.ownsSideways(touch.view, in: g.view)
+        }
+
+        /// The conversation scrolls once it is clear the finger isn't going
+        /// to the right.
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            g === pull && other is UIPanGestureRecognizer && other.view is UIScrollView
+        }
+
+        /// Something under the finger that a swipe to the side is for: a
+        /// wide table or code block, a page, a slider, words being picked.
+        static func ownsSideways(_ touched: UIView?, in top: UIView?) -> Bool {
+            var next = touched
+            while let v = next, v !== top {
+                if v is WKWebView || v is UISlider || v is UISwitch { return true }
+                if let s = v as? UIScrollView, s.isScrollEnabled, !(v is UITextView),
+                   s.contentSize.width + s.adjustedContentInset.left + s.adjustedContentInset.right > s.bounds.width + 1 { return true }
+                if let t = v as? UITextInput, let r = t.selectedTextRange, !r.isEmpty { return true }
+                let name = String(describing: type(of: v))
+                if name.contains("SelectionGrabber") || name.contains("SelectionHandle") { return true }
+                next = v.superview
+            }
+            return false
+        }
+
+        @objc private func pulled(_ g: UIPanGestureRecognizer) {
+            guard let view = g.view else { return }
+            pull(g.state, by: g.translation(in: view).x / max(view.bounds.width, 1), speed: g.velocity(in: view).x)
+        }
+
+        /// The finger's way so far, as a share of the page's width.
+        func pull(_ state: UIGestureRecognizer.State, by way: CGFloat, speed: CGFloat) {
+            let progress = min(max(way, 0), 1)
+            switch state {
+            case .began:
+                guard mayPull else { return }
+                let hold = Hold()
+                interaction = hold
+                list.set(true)
+            case .changed:
+                (interaction as? Hold)?.follow(progress)
+            case .ended, .cancelled, .failed:
+                guard let hold = interaction as? Hold else { return }
+                interaction = nil
+                // From the middle of the page a finger has only half of it
+                // to go: a third of the way is enough.
+                let there = state == .ended && (speed > 400 || progress > 0.33 && speed > -200)
+                // Let go before the list was on its way: it comes by
+                // itself, or not at all.
+                guard hold.begun else { return there ? () : list.set(false) }
+                there ? hold.finish() : hold.cancel()
+            default:
+                break
+            }
+        }
+
+        /// Let go too soon, and the list is out of sight again: the path
+        /// still has it, and SwiftUI isn't told of a push that came to
+        /// nothing.
+        private func wentBack() {
+            guard let nav else { return }
+            list.set(false)
+            didShow(nav)
+        }
+    }
+
+    /// The finger's hold on the list as it comes in. The page is made in
+    /// the push itself, while the finger goes on: it starts where that is.
+    @MainActor final class Hold: UIPercentDrivenInteractiveTransition {
+        private(set) var begun = false
+        private var way: CGFloat = 0
+
+        func follow(_ to: CGFloat) {
+            way = to
+            if begun { update(to) }
+        }
+
+        override func startInteractiveTransition(_ ctx: UIViewControllerContextTransitioning) {
+            super.startInteractiveTransition(ctx)
+            begun = true
+            update(way)
         }
     }
 
@@ -263,6 +386,8 @@ struct LeadingPush: UIViewRepresentable {
     /// In from the left over the page under it, or back out to the left.
     @MainActor final class Slide: NSObject, UIViewControllerAnimatedTransitioning {
         let presenting: Bool
+        /// Whether the move was gone through with, or taken back.
+        var ended: ((Bool) -> Void)?
         private var running: UIViewImplicitlyAnimating?
 
         init(presenting: Bool) { self.presenting = presenting }
@@ -319,6 +444,10 @@ struct LeadingPush: UIViewRepresentable {
             return animator
         }
 
-        func animationEnded(_ transitionCompleted: Bool) { running = nil }
+        func animationEnded(_ transitionCompleted: Bool) {
+            running = nil
+            ended?(transitionCompleted)
+            ended = nil
+        }
     }
 }

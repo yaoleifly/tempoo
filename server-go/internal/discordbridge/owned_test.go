@@ -60,6 +60,17 @@ func newOwnFake(t *testing.T) *ownFake {
 		switch {
 		case route == "/gateway/bot":
 			fmt.Fprint(w, `{"url":"wss://gateway.invalid","shards":1,"session_start_limit":{"total":1000,"remaining":999,"reset_after":0,"max_concurrency":1}}`)
+		case strings.HasPrefix(route, "/guilds/800/members/"):
+			switch strings.TrimPrefix(route, "/guilds/800/members/") {
+			case "901":
+				fmt.Fprint(w, `{"user":{"id":"901","username":"owner"},"roles":[]}`)
+			case "903":
+				w.WriteHeader(http.StatusInternalServerError)
+				fmt.Fprint(w, `{"message":"down","code":0}`)
+			default:
+				w.WriteHeader(http.StatusNotFound)
+				fmt.Fprint(w, `{"message":"Unknown Member","code":10007}`)
+			}
 		case r.Method == http.MethodGet && strings.Contains(route, "/messages/"):
 			p := strings.Split(route, "/")
 			fmt.Fprintf(w, `{"id":%q,"channel_id":%q,"guild_id":"800","content":"x","author":{"id":"901","username":"owner"},"attachments":[],"embeds":[],"mentions":[]}`, p[4], p[2])

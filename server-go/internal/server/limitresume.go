@@ -298,6 +298,16 @@ func (s *Server) limitResumeSnooze(ctx context.Context, threadID string, at time
 // limitResumeUnset deletes the thread's scheduled send if it is still the
 // resume set for at; a send the user set or changed stays.
 func (s *Server) limitResumeUnset(threadID string, at time.Time) {
+	s.limitResumeDelete(threadID, func(ms int64) bool { return ms == at.UnixMilli() }, "went through")
+}
+
+// limitResumeDrop deletes the thread's resume whenever it is set for: the
+// user stopped the thread's work.
+func (s *Server) limitResumeDrop(threadID string) {
+	s.limitResumeDelete(threadID, func(int64) bool { return true }, "stopped")
+}
+
+func (s *Server) limitResumeDelete(threadID string, at func(ms int64) bool, why string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	path := "/api/threads/" + url.PathEscape(threadID) + "/scheduled-send"
@@ -315,11 +325,11 @@ func (s *Server) limitResumeUnset(threadID string, at time.Time) {
 	}
 	text, _ := ss.Val("text").(string)
 	ms, _ := ss.Val("at").(float64)
-	if text != limitResumeText || int64(ms) != at.UnixMilli() {
+	if text != limitResumeText || !at(int64(ms)) {
 		return
 	}
 	if code, _ := s.selfCall(ctx, http.MethodDelete, path, nil); code == http.StatusOK {
-		log.Printf("[LimitResume] thread %s: went through, resume dropped", threadID)
+		log.Printf("[LimitResume] thread %s: %s, resume dropped", threadID, why)
 	}
 	s.limitResumeClearSnooze(ctx, threadID)
 }

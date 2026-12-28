@@ -144,6 +144,64 @@ func TestHdcNoticeEventCard(t *testing.T) {
 	hdcNoticeShot(t, ttLight, "light-mixed")
 }
 
+// A summary Codex wrote down when it compacted the context on the computer is
+// closed under the marker until asked for (X: elespitter).
+func TestHdcCompactedSummaryFolds(t *testing.T) {
+	a := New()
+	ps := &hdcPaneSt{open: map[string]bool{}}
+	items := []herdr.ChatItem{
+		{ID: "a1", Kind: herdr.KindNotice, Text: "Context compacted"},
+		{ID: "a2", Kind: herdr.KindNotice, Text: "Context compacted", Summary: "## Handoff summary\n\n- Goal: rename the helper in `util.go`.\n- Done: the callers are changed.\n- Next: run the tests.\n\nThe user wants no other change."},
+	}
+	for _, dark := range []bool{true, false} {
+		p, name := theme.Light(), "compacted-light"
+		if dark {
+			p, name = theme.Dark(), "compacted-dark"
+		}
+		clear(ps.open)
+		tt := ui.NewTester(func(c *ui.Context) {
+			ui.Column(c).Fill().Background(p.Background).Padding(24).Gap(18).Children(func() {
+				for i := range items {
+					ui.Column(c.Key(items[i].ID)).FillWidth().Children(func() { a.hdcNotice(c, p, ps, &items[i]) })
+				}
+			})
+		}, 760, 320)
+		settle := func() {
+			for range 40 {
+				tt.Advance(16 * time.Millisecond)
+				tt.Frame()
+			}
+		}
+		settle()
+		if tt.HasText("Next: run the tests.") {
+			t.Fatalf("the summary is open before anybody asked: %q", tt.Texts())
+		}
+		marks := tt.FindAll("Context compacted")
+		if len(marks) < 2 {
+			t.Fatalf("want both markers, got %q", tt.Texts())
+		}
+		hdcNoticeShot(t, tt, name+"-closed")
+		last := marks[len(marks)-1]
+		tt.ClickAt(last.X+last.W/2, last.Y+last.H/2)
+		settle()
+		if !tt.HasText("Next: run the tests.") {
+			t.Fatalf("a click did not open the summary: %q", tt.Texts())
+		}
+		hdcNoticeShot(t, tt, name+"-open")
+		// The marker without a summary has nothing to open.
+		tt.ClickAt(marks[0].X+marks[0].W/2, marks[0].Y+marks[0].H/2)
+		settle()
+		if len(ps.open) != 1 {
+			t.Fatalf("the plain marker opened something: %v", ps.open)
+		}
+		tt.ClickAt(last.X+last.W/2, last.Y+last.H/2)
+		settle()
+		if tt.HasText("Next: run the tests.") {
+			t.Fatalf("a second click did not close it: %q", tt.Texts())
+		}
+	}
+}
+
 func hdcNoticeShot(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
 	dir := os.Getenv("ALMA_HDC_NOTICE_SHOTS")

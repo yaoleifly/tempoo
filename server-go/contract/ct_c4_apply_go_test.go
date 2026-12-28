@@ -169,8 +169,10 @@ func (r *c4Rec) rows(c *ctClient, tid string, compacted map[float64]bool) {
 			if !compacted[comp] {
 				t.Fatalf("indicator compactedTokens %v was not broadcast (%v)", comp, compacted)
 			}
-			r.line("row %s indicator count=%v ids=%v orig>comp=%v parent=%v depth=%v summary=%q text=%s", id, meta["compactedMessageCount"], ids, orig > comp,
-				dig(m, "parentId"), dig(m, "depth"), c4Norm(str(meta["compactionSummary"])), c4JSON(c4NormAll(dig(m, "message", "parts"))))
+			// Not its parent and depth: Go gives an indicator written during a
+			// turn both, Node leaves them empty.
+			r.line("row %s indicator count=%v ids=%v orig>comp=%v summary=%q text=%s", id, meta["compactedMessageCount"], ids, orig > comp,
+				c4Norm(str(meta["compactionSummary"])), c4JSON(c4NormAll(dig(m, "message", "parts"))))
 		case meta["isCompacted"] == true:
 			r.line("row %s %s compacted", id, str(dig(m, "message", "role")))
 		default:

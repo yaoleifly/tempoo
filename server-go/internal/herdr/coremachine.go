@@ -22,6 +22,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -107,7 +108,7 @@ func lookPids(pids []float64) []string {
 //	S <mtime s> <size> <path>                         a recent pi/omp session file
 //	A <pid> <command line and environment>            an agy process
 //	K <pid> <mtime s> <path>                          a presence lock an agy process holds
-//	G <mtime s> <size> <path>                         a recent Grok Build chat_history.jsonl
+//	G <mtime s> <size> <path>                         a recent Grok Build session's chat
 func LookScript(claudePids, piPids []float64, agy bool) string {
 	return LookScriptWithGrok(claudePids, piPids, agy, false)
 }
@@ -151,6 +152,14 @@ if [ -d "$gd" ]; then
     find "$gd" -name 'chat_history.jsonl' -mtime -` + days + ` -exec stat -f 'G %m %z %N' {} + 2>/dev/null
   else
     find "$gd" -name 'chat_history.jsonl' -mtime -` + days + ` -exec stat -c 'G %Y %s %n' {} + 2>/dev/null
+  fi
+fi
+gt="${GROK_HOME:-$HOME/.grok}/agent-host/projects"
+if [ -d "$gt" ]; then
+  if [ "$os" = Darwin ]; then
+    find "$gt" -path '*/agent-transcripts/*/*.jsonl' ! -path '*/subagents/*' -mtime -` + days + ` -exec stat -f 'G %m %z %N' {} + 2>/dev/null
+  else
+    find "$gt" -path '*/agent-transcripts/*/*.jsonl' ! -path '*/subagents/*' -mtime -` + days + ` -exec stat -c 'G %Y %s %n' {} + 2>/dev/null
   fi
 fi
 `)
@@ -968,19 +977,23 @@ func (r *RemoteMachine) GrokSession(cwd string, sinceLocal float64) string {
 		if !reGrokUUID.MatchString(id) {
 			return
 		}
-		projEnc := posixBase(posixDir(sessDir))
-		dir, ok := jsurl.DecodeURIComponent(projEnc)
-		if !ok || dir == "" {
-			return
-		}
-		matched := false
-		for _, cand := range cwds {
-			if herdrtranscript.GrokSameDir(dir, cand, false) {
-				matched = true
-				break
+		project := posixDir(sessDir)
+		var ranIn func(cwd string) bool
+		if posixBase(project) == "agent-transcripts" {
+			// The new place (herdrtranscript/groktranscripts.go).
+			if posixBase(file) != id+".jsonl" {
+				return
 			}
+			name := posixBase(posixDir(project))
+			ranIn = func(cwd string) bool { return herdrtranscript.GrokProjectOf(name, cwd, false) }
+		} else {
+			dir, ok := jsurl.DecodeURIComponent(posixBase(project))
+			if !ok || dir == "" {
+				return
+			}
+			ranIn = func(cwd string) bool { return herdrtranscript.GrokSameDir(dir, cwd, false) }
 		}
-		if !matched {
+		if !slices.ContainsFunc(cwds, ranIn) {
 			return
 		}
 		if st.MtimeMs >= since && (!found || st.MtimeMs > bestT) {
@@ -1557,7 +1570,7 @@ func (r *RemoteMachine) TranscriptPath(agent, sessionID, claudeDir string) (stri
 		// In the app data folder its process holds the lock in, or any ~/.gemini/<name>.
 		line = `for r in ` + strings.Join(roots, " ") + ` "$HOME"/.gemini/*; do ls "$r/brain/` + strings.ToLower(sessionID) + `/.system_generated/logs/transcript.jsonl" 2>/dev/null; done`
 	case "grok":
-		line = `for g in "${GROK_HOME:-}" "$HOME/.grok"; do [ -n "$g" ] && ls "$g"/sessions/*/` + sessionID + `/chat_history.jsonl 2>/dev/null; done`
+		line = `for g in "${GROK_HOME:-}" "$HOME/.grok"; do [ -n "$g" ] && ls "$g"/sessions/*/` + sessionID + `/chat_history.jsonl "$g"/agent-host/projects/*/agent-transcripts/` + sessionID + `/` + sessionID + `.jsonl 2>/dev/null; done`
 	default:
 		return "", nil
 	}
@@ -1661,7 +1674,7 @@ func (r *RemoteMachine) mirrorAgy(remoteTranscript string) (string, error) {
 func (r *RemoteMachine) mirrorGrok(sessionID, remoteChat string) (string, error) {
 	remoteDir := posixDir(remoteChat)
 	localDir := MirrorPath(r.mirrorDir, r.Name, remoteDir)
-	localChat := filepath.Join(localDir, "chat_history.jsonl")
+	localChat := filepath.Join(localDir, posixBase(remoteChat))
 	localRewind := filepath.Join(localDir, "rewind_points.jsonl")
 	remoteRewind := posixJoin(remoteDir, "rewind_points.jsonl")
 	r.mu.Lock()
@@ -1676,7 +1689,9 @@ func (r *RemoteMachine) mirrorGrok(sessionID, remoteChat string) (string, error)
 		s.run = f
 		go func() {
 			_ = SyncCopy(r.exec, r.Name, remoteChat, localChat)
-			_ = SyncCopy(r.exec, r.Name, remoteRewind, localRewind)
+			if posixBase(remoteChat) == "chat_history.jsonl" {
+				_ = SyncCopy(r.exec, r.Name, remoteRewind, localRewind)
+			}
 			r.mu.Lock()
 			s.run = nil
 			r.mu.Unlock()

@@ -17,7 +17,7 @@ Legend: `[x]` done and verified on mac1 · `[~]` partial · `[ ]` not started.
 - [x] E2E harness: headless alma-server + fake streaming LLM + headless UI (scripts/e2e.sh, 70+ isolated tests)
 - [x] Settings socket /ws/settings (settings_updated, labels_updated, plugin_updates_available, plugin_settings_updated reload; theme_preview is in-process natively), providers socket /ws/providers → models + providers list (app/sync_ws.go, TestE2ESync)
 - [x] Text wraps at Unicode line breaks as Chrome does (incl. after a word-initial hyphen), patched into mygo's Core Text engine
-- [x] i18n EN/ZH/JA/RU from shared/locales/*.json (i18n/, language switch live from Settings → General)
+- [x] i18n EN/ZH/ZH-TW/JA/RU/KO/VI/TR from shared/locales/*.json (i18n/, language switch live from Settings → General)
 - [x] Packaging: `cmd/almapack` + `scripts/package.sh` — .app/.zip (mac), zip (win), deb/tar.gz/zip (linux) with bundled alma-server + node + native modules + whisper.node; codesign/notarize hooks (env-driven); native updater `internal/nupdate` on a separate `native-*.yml` channel; `--self-test` passes on all three OSes (see PACKAGING.md) — real Developer ID signing untested
 
 ## Server patches (on main since 57fd8091, 2026-11-08)

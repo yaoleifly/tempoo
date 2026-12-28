@@ -11,6 +11,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/chanbind"
 	"github.com/yetone/alma/server-go/internal/channelcontinue"
+	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
 )
@@ -23,12 +24,14 @@ type gen struct {
 	reqID          string // the message whose reply WeixinBot awaits ("" when adopted)
 	// accumulatedText and countedText are bridgeEvents' BridgeReplyText.
 	accumulatedText string
-	countedText     map[string]string
-	earlySentText   string
-	hadToolCalls    bool
-	isVoiceInput    bool
-	startedAt       int64
-	lastActivity    int64
+	// part is the part of accumulatedText being written (chanops.ReplyPart).
+	part          chanops.ReplyPart
+	countedText   map[string]string
+	earlySentText string
+	hadToolCalls  bool
+	isVoiceInput  bool
+	startedAt     int64
+	lastActivity  int64
 	// detached: the handler stopped waiting (idle too long) and the user was
 	// told the answer follows; the reply then goes out on its own.
 	detached     bool

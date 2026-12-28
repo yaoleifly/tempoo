@@ -24,7 +24,10 @@ type TunnelStatus struct {
 	Route Route  `json:"route"`
 	// Tailnet: the direct road runs to the computer's Tailscale address,
 	// not across the local network.
-	Tailnet   bool   `json:"tailnet,omitempty"`
+	Tailnet bool `json:"tailnet,omitempty"`
+	// VPN: that address is on another virtual network of the user's
+	// (EasyTier, ZeroTier, WireGuard); Tailnet is set too.
+	VPN       bool   `json:"vpn,omitempty"`
 	Error     string `json:"error,omitempty"`
 	Switching bool   `json:"switching"`
 	// Repair: the computer replaced this pairing code; pair again.

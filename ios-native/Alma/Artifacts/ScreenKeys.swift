@@ -12,12 +12,29 @@ import UIKit
 // MARK: - Modifiers
 
 enum ScreenModifier: String, CaseIterable, Identifiable {
+    /// A Linux desktop's own key (the Windows key): its window manager's
+    /// shortcuts hang on it, and ⌘ there stands for Ctrl.
+    case sup = "super"
     case cmd, ctrl, opt, shift
 
     var id: String { rawValue }
 
+    /// The ones a computer's keyboard has, in the order they are shown.
+    static func on(_ platform: ScreenShortcutPlatform) -> [ScreenModifier] {
+        [main(platform), .ctrl, .opt, .shift]
+    }
+
+    /// The one most of the desktop's shortcuts start with.
+    static func main(_ platform: ScreenShortcutPlatform) -> ScreenModifier {
+        platform == .linux ? .sup : .cmd
+    }
+
+    /// Written out: there is no sign for it every keyboard shares.
+    var isWord: Bool { self == .sup }
+
     var glyph: String {
         switch self {
+        case .sup: "Super"
         case .cmd: "⌘"
         case .ctrl: "⌃"
         case .opt: "⌥"
@@ -27,6 +44,7 @@ enum ScreenModifier: String, CaseIterable, Identifiable {
 
     var name: String {
         switch self {
+        case .sup: "Super"
         case .cmd: "Command"
         case .ctrl: "Control"
         case .opt: "Option"
@@ -69,27 +87,20 @@ struct ScreenModifiers: Equatable {
 /// `RemoteControl.key` on the Mac and `xdotoolKey` on Linux parse.
 enum RemoteKeyMap {
     /// Modifiers in a fixed order so the same combo is spelled one way.
-    static let order: [ScreenModifier] = [.cmd, .ctrl, .opt, .shift]
+    static let order: [ScreenModifier] = [.sup, .cmd, .ctrl, .opt, .shift]
 
     static func join(_ name: String, adding mods: Set<ScreenModifier>) -> String {
         guard !mods.isEmpty else { return name }
         let parts = name.split(separator: "+").map(String.init)
         guard let key = parts.last else { return name }
-        let existing = parts.dropLast().map { $0.lowercased() }
-        let hasSuper = existing.contains { $0 == "super" || $0 == "win" || $0 == "logo" }
-        var all = Set(existing.compactMap(modifier(named:)))
-        all.formUnion(mods)
-        if hasSuper && !mods.contains(.cmd) { all.remove(.cmd) }
-        var out: [String] = []
-        if hasSuper { out.append("super") }
-        out.append(contentsOf: order.filter(all.contains).map(\.rawValue))
-        out.append(key)
-        return out.joined(separator: "+")
+        let all = mods.union(parts.dropLast().compactMap(modifier(named:)))
+        return (order.filter(all.contains).map(\.rawValue) + [key]).joined(separator: "+")
     }
 
     private static func modifier(named s: String) -> ScreenModifier? {
         switch s.lowercased() {
-        case "cmd", "command", "meta", "super": .cmd
+        case "super", "win", "logo": .sup
+        case "cmd", "command", "meta": .cmd
         case "ctrl", "control": .ctrl
         case "opt", "option", "alt": .opt
         case "shift": .shift
@@ -645,7 +656,7 @@ struct ScreenMoreKeys: View {
     }
 }
 
-/// ⌘ ⌃ ⌥ ⇧ on the bar. Tinted while held for the next key; filled while
+/// ⌘ (Super on Linux) ⌃ ⌥ ⇧ on the bar. Tinted while held for the next key; filled while
 /// locked.
 struct ScreenModifierKey: View {
     let live: ScreenLiveModel
@@ -660,7 +671,7 @@ struct ScreenModifierKey: View {
         } label: {
             Text(modifier.glyph)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(hold == .locked ? Color.white : hold == .once ? Theme.accent : Theme.Text.primary)
+                .foregroundStyle(hold == .locked ? Theme.Deck.onLocked : hold == .once ? Theme.accent : Theme.Text.primary)
                 .frame(minWidth: 34)
                 .frame(height: 30)
                 .padding(.horizontal, 4)

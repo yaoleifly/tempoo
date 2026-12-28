@@ -197,13 +197,15 @@ class BotsApiTest {
 
     @Test
     fun groupRoomTitleNamesTheRoomAfterItsBots() {
-        assertEquals("", botGroupRoomTitle(emptyList(), chinese = false))
-        assertEquals("Ada", botGroupRoomTitle(listOf("Ada"), chinese = false))
-        assertEquals("Ada & Bo", botGroupRoomTitle(listOf("Ada", "Bo"), chinese = false))
-        assertEquals("Ada, Bo & Cy", botGroupRoomTitle(listOf("Ada", "Bo", "Cy"), chinese = false))
-        assertEquals("Ada, Bo & 3 more", botGroupRoomTitle(listOf("Ada", "Bo", "Cy", "Di", "Ed"), chinese = false))
-        assertEquals("Ada 和 Bo", botGroupRoomTitle(listOf("Ada", "Bo"), chinese = true))
-        assertEquals("Ada、Bo 和另外 3 位", botGroupRoomTitle(listOf("Ada", "Bo", "Cy", "Di", "Ed"), chinese = true))
+        assertEquals("", botGroupRoomTitle(emptyList(), lang = "en"))
+        assertEquals("Ada", botGroupRoomTitle(listOf("Ada"), lang = "en"))
+        assertEquals("Ada & Bo", botGroupRoomTitle(listOf("Ada", "Bo"), lang = "en"))
+        assertEquals("Ada, Bo & Cy", botGroupRoomTitle(listOf("Ada", "Bo", "Cy"), lang = "en"))
+        assertEquals("Ada, Bo & 3 more", botGroupRoomTitle(listOf("Ada", "Bo", "Cy", "Di", "Ed"), lang = "en"))
+        assertEquals("Ada 和 Bo", botGroupRoomTitle(listOf("Ada", "Bo"), lang = "zh"))
+        assertEquals("Ada、Bo 和另外 3 位", botGroupRoomTitle(listOf("Ada", "Bo", "Cy", "Di", "Ed"), lang = "zh"))
+        assertEquals("Ada, Bo", botGroupRoomTitle(listOf("Ada", "Bo"), lang = "ko"))
+        assertEquals("Ada, Bo 외 3명", botGroupRoomTitle(listOf("Ada", "Bo", "Cy", "Di", "Ed"), lang = "ko"))
     }
 
     // MARK: - A bot's routines and memory
@@ -398,10 +400,12 @@ class BotsApiTest {
         assertEquals("Ships on Fridays · Ada prefers short PRs", memoryPreview("# Memory\n\n- Ships on Fridays\n* Ada prefers short PRs\n- Third"))
         assertNull(memoryPreview("# Memory\n\n---\n"))
         val today = LocalDate.parse("2026-12-20")
-        assertEquals("Fri, Dec 18", noteDateLabel("2026-12-18", today, chinese = false, locale = Locale.US))
-        assertEquals("Dec 18, 2025", noteDateLabel("2025-12-18", today, chinese = false, locale = Locale.US))
-        assertEquals("not-a-date", noteDateLabel("not-a-date", today, chinese = false, locale = Locale.US))
-        assertEquals("12月18日 周五", noteDateLabel("2026-12-18", today, chinese = true, locale = Locale.US))
+        assertEquals("Fri, Dec 18", noteDateLabel("2026-12-18", today, lang = "en", locale = Locale.US))
+        assertEquals("Dec 18, 2025", noteDateLabel("2025-12-18", today, lang = "en", locale = Locale.US))
+        assertEquals("not-a-date", noteDateLabel("not-a-date", today, lang = "en", locale = Locale.US))
+        assertEquals("12月18日 周五", noteDateLabel("2026-12-18", today, lang = "zh", locale = Locale.US, chineseLocale = Locale.SIMPLIFIED_CHINESE))
+        assertEquals("12月18日 週五", noteDateLabel("2026-12-18", today, lang = "zh", locale = Locale.US, chineseLocale = Locale.TRADITIONAL_CHINESE))
+        assertEquals("12월 18일 (금)", noteDateLabel("2026-12-18", today, lang = "ko", locale = Locale.US))
         assertEquals("1.8 KB", byteSize(1830))
         assertEquals("512 B", byteSize(512))
     }

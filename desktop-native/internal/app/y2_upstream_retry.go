@@ -28,6 +28,7 @@ type y2UpstreamRetry struct {
 	statusCode  int
 	message     string
 	retryAt     time.Time
+	model       string // set when the turn moves on to another model (chat.fallbackModels)
 }
 
 var y2RetryNow = time.Now
@@ -108,6 +109,7 @@ func (a *App) y2UpstreamRetryOnEvent(ev api.Event) {
 			Message     string `json:"message"`
 			RetryInMs   int64  `json:"retryInMs"`
 			RetryAtMs   int64  `json:"retryAtMs"`
+			Model       string `json:"model"`
 		}
 		if json.Unmarshal(ev.Data, &d) != nil || d.ThreadID == "" {
 			return
@@ -135,18 +137,24 @@ func (a *App) y2UpstreamRetryOnEvent(ev api.Event) {
 			statusCode:  d.StatusCode,
 			message:     strings.TrimSpace(d.Message),
 			retryAt:     retryAt,
+			model:       strings.TrimSpace(d.Model),
 		}
 		a.y2RetrySeq++
 		a.y2ScheduleRetryTick(a.y2RetrySeq)
 
 	case "message_delta":
+		if len(a.y2Retries) == 0 {
+			return
+		}
 		if tid := ev.ThreadID(); tid != "" {
 			a.y2ClearUpstreamRetry(tid)
 		}
 
 	case "message_added":
-		var m api.Message
-		if json.Unmarshal(ev.Data, &m) == nil && m.ThreadID != "" && m.Role() == "assistant" && y2HasAssistantOutput(m.Message.Parts) {
+		if len(a.y2Retries) == 0 {
+			return
+		}
+		if m, err := ev.Message(); err == nil && m.ThreadID != "" && m.Role() == "assistant" && y2HasAssistantOutput(m.Message.Parts) {
 			a.y2ClearUpstreamRetry(m.ThreadID)
 		}
 
@@ -180,8 +188,13 @@ func (a *App) y2UpstreamRetryOnEvent(ev api.Event) {
 			ID           string `json:"id"`
 			IsGenerating bool   `json:"isGenerating"`
 			Reason       string `json:"reason"`
+			Model        string `json:"model"`
 		}
 		if json.Unmarshal(ev.Data, &d) != nil || d.ID == "" {
+			return
+		}
+		if r := a.y2RetryFor(d.ID); d.IsGenerating && r != nil && r.model != "" && r.model == d.Model {
+			// The backup model has started: say so until its first words.
 			return
 		}
 		if d.IsGenerating || d.Reason != "reset" {
@@ -249,6 +262,16 @@ func (r *y2UpstreamRetry) remainingSeconds(now time.Time) int {
 func (r *y2UpstreamRetry) label(now time.Time) string {
 	if r == nil {
 		return ""
+	}
+	if r.model != "" {
+		reason := y2RetryDetail(r.statusCode, r.message)
+		if reason == "" && r.statusCode > 0 {
+			reason = "HTTP " + strconv.Itoa(r.statusCode)
+		} else if reason == "" {
+			reason = i18n.T("chat.retry.upstreamError", "Upstream error")
+		}
+		return i18n.T("chat.retry.switching", "{{reason}} · switching to {{model}}…",
+			"reason", reason, "model", r.model[strings.Index(r.model, ":")+1:])
 	}
 	sec := r.remainingSeconds(now)
 	att := r.attempt

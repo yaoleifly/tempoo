@@ -19,12 +19,14 @@ import (
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/plugins"
 	"github.com/yetone/alma/server-go/internal/pluginspath"
+	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/settings"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
 	"github.com/yetone/alma/server-go/internal/turnprep"
 	"github.com/yetone/alma/server-go/internal/turnprompt"
 	"github.com/yetone/alma/server-go/internal/turnrefs"
+	"github.com/yetone/alma/server-go/internal/turns"
 	"github.com/yetone/alma/server-go/internal/winshell"
 	"github.com/yetone/alma/server-go/internal/workspaces"
 )
@@ -60,20 +62,21 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 	}
 	var f struct {
 		Data struct {
-			Model      string          `json:"model"`
-			Effort     json.RawMessage `json:"reasoningEffort"`
-			Tools      json.RawMessage `json:"tools"`
-			EnabledMCP json.RawMessage `json:"enabledMCPServerIds"`
-			User       json.RawMessage `json:"userMessage"`
-			Source     json.RawMessage `json:"source"`
-			UserMeta   json.RawMessage `json:"userMessageMetadata"`
-			RetryOf    json.RawMessage `json:"retryOfMessageId"`
-			Replace    json.RawMessage `json:"replaceMessageId"`
-			Regenerate json.RawMessage `json:"regenerate"`
+			Model        string          `json:"model"`
+			Effort       json.RawMessage `json:"reasoningEffort"`
+			Tools        json.RawMessage `json:"tools"`
+			EnabledMCP   json.RawMessage `json:"enabledMCPServerIds"`
+			User         json.RawMessage `json:"userMessage"`
+			Source       json.RawMessage `json:"source"`
+			UserMeta     json.RawMessage `json:"userMessageMetadata"`
+			RetryOf      json.RawMessage `json:"retryOfMessageId"`
+			Replace      json.RawMessage `json:"replaceMessageId"`
+			Regenerate   json.RawMessage `json:"regenerate"`
 			Ephemeral    json.RawMessage `json:"ephemeralContext"`
 			FastMode     json.RawMessage `json:"fastMode"`
 			BotID        json.RawMessage `json:"botId"`
 			RoomThreadID json.RawMessage `json:"roomThreadId"`
+			StandIn      json.RawMessage `json:"standInModel"`
 		} `json:"data"`
 	}
 	if json.Unmarshal(frame, &f) != nil {
@@ -105,6 +108,7 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 	// G7 (c): opts.source and opts.userMessageMetadata?.cronRunId /
 	// cronAttemptId, as the finish answer reads them.
 	var facts nodebridge.TurnEnteredFacts
+	facts.StandIn = raw(f.Data.StandIn) == true
 	if len(f.Data.Source) > 0 {
 		facts.Source, facts.HasSource = raw(f.Data.Source), true
 	}
@@ -320,6 +324,9 @@ func (s *Server) buildPromptBodies(ctx context.Context, db *sql.DB, threadID, pr
 			s.entered.recordKnown(threadID, res.Prompt)
 		}
 		bi.Messages = res.Prompt
+		if bi.PlainChat = s.turnPlainChat(ctx, db, threadID, e, bi, res); bi.PlainChat {
+			bi.CrewCatalog = nil
+		}
 	}
 	bodies := turnprep.PromptBodies(e, bi)
 	// Group 2: the skills body.
@@ -348,6 +355,7 @@ func (s *Server) buildPromptBodies(ctx context.Context, db *sql.DB, threadID, pr
 		tf, why := s.turnToolsFrameInputs(ctx, db, threadID, e, res)
 		if tf != nil { // group 4: the guide the frame carries
 			tf.ACP = turnModelIsACP(ctx, db, e.Model) // G279c
+			tf.ForceNoTools = tf.ForceNoTools || bi.PlainChat
 			tf.Guide = &turnprep.GuideInputs{On: s.nodeGetenv("ALMA_GO_TURN_GUIDE_URL") != "", NowMs: bi.NowMs,
 				SentAtZone: e.SentAtZone, HostZone: s.hostZone(), Workspace: bi.Workspace, ACP: tf.ACP, Isolated: bi.Isolated}
 			if res.Thread != nil {
@@ -357,6 +365,50 @@ func (s *Server) buildPromptBodies(ctx context.Context, db *sql.DB, threadID, pr
 		s.prepReqs.Update(prepareID, func(q *turnprep.Request) { q.ToolsFrame, q.ToolsFrameWhy = tf, why })
 	}
 	return promptBuild{bodies: bodies}
+}
+
+// turnPlainChat reads turnprep.PlainChat's facts of the turn. One it cannot
+// read counts as not a plain chat.
+func (s *Server) turnPlainChat(ctx context.Context, db *sql.DB, threadID string, e turnprep.EnteredSend, bi turnprep.BodyInputs,
+	res *threadshttp.TurnMessagesResult) bool {
+	in := turnprep.PlainChatInputs{ToolKeys: e.ToolKeys, EnabledMCP: e.EnabledMCP, HasSource: jsonx.Truthy(e.SourceValue()),
+		ACP: bi.ACP, Headless: bi.Headless, Isolated: bi.Isolated, Messages: res.Prompt,
+		Lead: s.leads != nil && s.leads.IsLeadThread(threadID)}
+	if !turnprep.PlainChat(in) { // before the reads below: most turns stop here
+		return false
+	}
+	if t := res.Thread; t != nil {
+		in.Artifacts = jsonx.Truthy(t.Val("enableArtifacts"))
+		ids, err := s.turnSkillIDs(ctx, threadID, e, t)
+		if err != nil {
+			return false
+		}
+		in.ThreadSkillIDs = ids
+		if in.Cron, err = threadshttp.IsCronThread(t); err != nil {
+			return false
+		}
+	}
+	providerID, modelID, ok := turnprep.SplitModel(e.Model)
+	if !ok {
+		return false
+	}
+	row, err := providers.ByID(ctx, db, providerID)
+	if err != nil || row == nil {
+		return false
+	}
+	typ, _ := row.Val("type").(string)
+	format := ""
+	switch typ {
+	case "custom":
+		stored, _ := row.Val("apiFormat").(string)
+		format = providers.CustomAPIFormat(stored, jsonx.Truthy(row.Val("isResponseAPI")), row.Val("availableModels"), modelID)
+	case "opencode-go":
+		typ, format = "custom", turns.OpenCodeGoFormat(modelID, string(jsonx.Marshal(row.Val("availableModels"))))
+	case "kimi-coding-plan":
+		typ = "anthropic"
+	}
+	in.Claude = turnprep.ClaudeModel(typ, format, modelID)
+	return turnprep.PlainChat(in)
 }
 
 // driveBorrowed is turnBorrowed with no Node frame: Go's clock, the recorder's
@@ -414,8 +466,12 @@ func (s *Server) turnToolsFrameInputs(ctx context.Context, db *sql.DB, threadID 
 	for _, m := range res.Prompt {
 		tf.Messages = append(tf.Messages, m)
 	}
-	for i := len(res.Prompt) - 1; i >= 0; i-- {
-		if m := res.Prompt[i]; m.Val("role") == "user" {
+	rawMsgs := res.RawPrompt
+	if len(rawMsgs) == 0 {
+		rawMsgs = res.Prompt
+	}
+	for i := len(rawMsgs) - 1; i >= 0; i-- {
+		if m := rawMsgs[i]; m.Val("role") == "user" {
 			tf.RawUserText = uiMessageText(m)
 			break
 		}
@@ -443,7 +499,7 @@ func (s *Server) turnSkillsBody(ctx context.Context, db *sql.DB, threadID, prepa
 	if !ok {
 		return turnprep.Body{Why: "not a database provider's model"}
 	}
-	in := turnprep.SkillsBodyInputs{ThreadID: threadID, HasThread: res.Thread != nil, ForceNoTools: settings.IsImageOnlyModelName(modelID),
+	in := turnprep.SkillsBodyInputs{ThreadID: threadID, HasThread: res.Thread != nil, ForceNoTools: settings.IsImageOnlyModelName(modelID) || bi.PlainChat,
 		ACP: turnModelIsACP(ctx, db, e.Model)} // G279c
 	if bi.Workspace.Path != nil {
 		in.WorkspacePath = *bi.Workspace.Path
@@ -477,8 +533,12 @@ func (s *Server) turnSkillsBody(ctx context.Context, db *sql.DB, threadID, prepa
 	if in.Allow, ok = turnprep.AllowList(list); !ok {
 		return turnprep.Body{Why: "a non-ASCII skill in the project boundary"}
 	}
-	for i := len(res.Prompt) - 1; i >= 0; i-- {
-		if m := res.Prompt[i]; m.Val("role") == "user" {
+	rawMsgs := res.RawPrompt
+	if len(rawMsgs) == 0 {
+		rawMsgs = res.Prompt
+	}
+	for i := len(rawMsgs) - 1; i >= 0; i-- {
+		if m := rawMsgs[i]; m.Val("role") == "user" {
 			in.RawUserText, in.Parts = uiMessageText(m), m.Val("parts")
 			break
 		}

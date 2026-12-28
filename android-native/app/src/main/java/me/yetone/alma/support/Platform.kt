@@ -37,7 +37,7 @@ object Defaults {
 
     fun string(key: String): String? = prefs.getString(key, null)
     fun set(key: String, value: String?) = prefs.edit().apply { if (value == null) remove(key) else putString(key, value) }.apply()
-    fun bool(key: String): Boolean = prefs.getBoolean(key, false)
+    fun bool(key: String, unset: Boolean = false): Boolean = prefs.getBoolean(key, unset)
     fun set(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
     fun double(key: String): Double? = if (prefs.contains(key)) Double.fromBits(prefs.getLong(key, 0)) else null
     fun set(key: String, value: Double?) = prefs.edit().apply { if (value == null) remove(key) else putLong(key, value.toRawBits()) }.apply()

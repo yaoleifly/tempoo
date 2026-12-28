@@ -16,12 +16,16 @@ import (
 
 // PaneTranscript is transcriptFor's answer: the file, its format and the
 // session, or Code, the lookup's error (pane_not_found, no_agent_session,
-// transcript_not_found, remote_unavailable, unsupported_agent), with what
-// was looked at for a Codex pane without a session.
+// session_not_saved, transcript_not_found, remote_unavailable,
+// unsupported_agent), with what was looked at for a Codex pane without a
+// session.
 type PaneTranscript struct {
 	Path, Format, SessionID string
 	Code                    string
 	Detail                  *herdrtranscript.CodexSessionMiss
+	// Packed: Path is a rollout Codex has packed. It is read with
+	// PackedLines, or Unpacked first.
+	Packed bool
 }
 
 // Reader is the transcript to read, nil for an error. The OpenCode and
@@ -65,6 +69,8 @@ type PaneTranscriptsOptions struct {
 	ClaudeDirs func() []string
 	// CodexHomes overrides CodexHomes(home, ...) when set.
 	CodexHomes func() []string
+	// CodexUnpackedDir overrides herdrtranscript.CodexUnpackedDir() when set.
+	CodexUnpackedDir string
 	// Remote copies: RemoteTranscript is core.remoteTranscript (nil: Core's).
 	RemoteTranscript func(address, agent, sessionID string) (file, home string, err error)
 }
@@ -189,6 +195,15 @@ func (t *PaneTranscripts) HomeFor(paneID string) string {
 	return t.o.Home
 }
 
+// unsaved says a pane's pi keeps its conversation in memory only, so looking
+// on for its file is no use. Older clients say for the code what they say
+// for an agent without transcripts.
+func (t *PaneTranscripts) unsaved(paneID string, p *jsonx.Object) bool {
+	agent, _ := p.Val("agent").(string)
+	return herdrtranscript.IsPiAgent(agent) && t.o.Core != nil && isCoreID(paneID) &&
+		t.o.Core.Sessions != nil && t.o.Core.Sessions.Unsaved(fromCoreID(paneID))
+}
+
 // For is transcriptFor.
 func (t *PaneTranscripts) For(paneID string) PaneTranscript {
 	p := t.pane(paneID)
@@ -200,6 +215,9 @@ func (t *PaneTranscripts) For(paneID string) PaneTranscript {
 		return t.remoteFor(paneID, remote, s)
 	}
 	if s.value == "" || s.kind == "" {
+		if t.unsaved(paneID, p) {
+			return PaneTranscript{Code: "session_not_saved"}
+		}
 		// What was looked at, so the empty chat can say more than "not yet".
 		var detail *herdrtranscript.CodexSessionMiss
 		if agent, _ := p.Val("agent").(string); agent == "codex" {
@@ -221,7 +239,11 @@ func (t *PaneTranscripts) For(paneID string) PaneTranscript {
 	}
 	home := t.o.Home
 	if herdrtranscript.IsPiAgent(s.agent) {
-		return found(herdrtranscript.FindPiTranscript(s.kind, s.value, home), herdrtranscript.Pi)
+		file := herdrtranscript.FindPiTranscript(s.kind, s.value, home)
+		if file == "" && t.unsaved(paneID, p) {
+			return PaneTranscript{Code: "session_not_saved"}
+		}
+		return found(file, herdrtranscript.Pi)
 	}
 	if s.kind != "id" {
 		return PaneTranscript{Code: "no_agent_session"}
@@ -298,7 +320,10 @@ func (t *PaneTranscripts) ForSession(agent, session, cwd string) PaneTranscript 
 		} else {
 			homes = herdrtranscript.CodexHomes(home, home, t.o.Getenv("CODEX_HOME"), herdrtranscript.SeenCodexHomes())
 		}
-		return found(herdrtranscript.FindCodexTranscript(session, homes), herdrtranscript.Codex)
+		file, packed := herdrtranscript.FindCodexRecord(session, homes)
+		f := found(file, herdrtranscript.Codex)
+		f.Packed = packed
+		return f
 	case "claude":
 		envDir := t.o.Getenv("CLAUDE_CONFIG_DIR")
 		file := herdrtranscript.FindClaudeTranscript(session, cwd, home, nil, envDir)
@@ -309,6 +334,20 @@ func (t *PaneTranscripts) ForSession(agent, session, cwd string) PaneTranscript 
 	default:
 		return PaneTranscript{Code: "unsupported_agent"}
 	}
+}
+
+// Unpacked is f with a file that can be read from any place in it.
+func (t *PaneTranscripts) Unpacked(f PaneTranscript) (PaneTranscript, error) {
+	if !f.Packed {
+		return f, nil
+	}
+	dir := t.o.CodexUnpackedDir
+	if dir == "" {
+		dir = herdrtranscript.CodexUnpackedDir()
+	}
+	file, err := herdrtranscript.UnpackCodex(f.Path, dir)
+	f.Path, f.Packed = file, false
+	return f, err
 }
 
 // remoteFor is remoteTranscriptFor: the copy Prepare made.

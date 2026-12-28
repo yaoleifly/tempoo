@@ -27,8 +27,8 @@ struct LegionBar: View {
                 Text(Legion.phase(view))
                     .contentTransition(.numericText())
             }
-            .font(.footnote)
-            .foregroundStyle(Theme.Text.secondary)
+            .font(view.awaitsGo ? .footnote.weight(.semibold) : .footnote)
+            .foregroundStyle(view.awaitsGo ? Theme.Text.primary : Theme.Text.secondary)
             .lineLimit(1)
             .fixedSize()
             Spacer(minLength: 4)
@@ -253,6 +253,15 @@ struct LegionSheet: View {
                         .padding(.horizontal, 20)
                         .padding(.top, 8)
                 }
+                // What waits on the person comes before the board and the
+                // members: below them it was looked for and not found.
+                ForEach(v.openAsks) { ask in
+                    let from = v.members.first { $0.callsign == ask.from }
+                    LegionAskBlock(ask: ask, model: model, name: Legion.asker(ask, in: v), openConversation: from?.ref == nil ? nil : { if let from { open(from) } })
+                        .padding(.horizontal, 20)
+                        .padding(.top, 12)
+                        .transition(.opacity)
+                }
                 if !v.regions.isEmpty {
                     LegionBoard(view: v)
                         .frame(height: 164)
@@ -260,18 +269,13 @@ struct LegionSheet: View {
                         .padding(.horizontal, 20)
                         .padding(.vertical, 14)
                 }
-                ForEach(v.commandAsks) { ask in
-                    LegionAskBlock(ask: ask, model: model, openConversation: nil)
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 12)
-                }
                 if v.isBriefing {
                     briefing(v)
                     hairline
                 }
                 ForEach(v.members) { m in
                     if m.id != v.members.first?.id || v.isBriefing { hairline }
-                    LegionMemberRow(member: m, progress: v.progress[m.callsign] ?? 0, ask: v.openAsk(for: m.callsign), model: model) {
+                    LegionMemberRow(member: m, progress: v.progress[m.callsign] ?? 0) {
                         open(m)
                     }
                 }
@@ -279,6 +283,7 @@ struct LegionSheet: View {
             .padding(.bottom, 24)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private var hairline: some View {
@@ -363,8 +368,6 @@ struct LegionSheet: View {
 struct LegionMemberRow: View {
     let member: LegionMember
     let progress: Double
-    let ask: LegionAsk?
-    let model: LegionModel
     let open: () -> Void
 
     var body: some View {
@@ -379,12 +382,6 @@ struct LegionMemberRow: View {
             .disabled(member.ref == nil)
             progressLine
                 .padding(.leading, 24)
-            if let ask {
-                LegionAskBlock(ask: ask, model: model, openConversation: member.ref == nil ? nil : open)
-                    .padding(.leading, 24)
-                    .padding(.top, 2)
-                    .transition(.opacity)
-            }
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
@@ -440,36 +437,62 @@ struct LegionMemberRow: View {
     }
 }
 
-/// An open question: its words, and its answers as buttons, or the
-/// member's conversation when it has none to pick.
+/// An open question: its words, and its answers as buttons, or a field for
+/// the person's own. An approval a member waits for is given in its
+/// conversation, so that one opens it.
 struct LegionAskBlock: View {
     let ask: LegionAsk
     let model: LegionModel
+    /// Who asks.
+    let name: String
     /// Opens the asker's conversation; nil: there is none to open.
     let openConversation: (() -> Void)?
+    @State private var words = ""
+    @State private var writing = false
+    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            Text(name)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.Text.primary)
+                .padding(.bottom, -6)
             Text(ask.text.isEmpty ? Lead.stateLabel(.needsYou) : ask.text)
                 .font(.footnote)
                 .foregroundStyle(Theme.Text.primary)
                 .fixedSize(horizontal: false, vertical: true)
-            if ask.options.isEmpty {
-                if let openConversation {
-                    pill(Legion.openConversation, symbol: "arrow.up.right", action: openConversation)
-                }
-            } else {
+            if !ask.options.isEmpty {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { options }
                     VStack(alignment: .leading, spacing: 8) { options }
                 }
                 .disabled(model.sending != nil)
                 .opacity(model.sending == ask.id ? 0.5 : 1)
+            } else if !ask.inWords, let openConversation {
+                pill(Legion.openConversation, symbol: "arrow.up.right", action: openConversation)
+            }
+            if ask.inWords {
+                if ask.options.isEmpty || writing { ownWords }
+                Button {
+                    Haptics.selection()
+                    Task { await model.close(ask) }
+                } label: {
+                    Text(String(localized: "legion.ask.close", defaultValue: "Already answered in the chat"))
+                        .font(.footnote)
+                        .foregroundStyle(Theme.Text.secondary)
+                        .frame(minHeight: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressable)
+                .disabled(model.sending != nil)
+                .padding(.vertical, -4)
+                .accessibilityIdentifier("legionAskClose")
             }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.Surface.separator, lineWidth: 0.5))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("legionAsk-\(ask.id)")
     }
 
@@ -480,6 +503,53 @@ struct LegionAskBlock: View {
                 Task { await model.answer(ask, o) }
             }
         }
+        if ask.inWords, !writing {
+            pill(String(localized: "legion.ask.other", defaultValue: "Other…"), symbol: nil) {
+                Haptics.selection()
+                writing = true
+            }
+        }
+    }
+
+    private var said: String { words.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var ownWords: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            TextField(String(localized: "legion.ask.own", defaultValue: "Answer in your own words…"), text: $words, axis: .vertical)
+                .lineLimit(1...6)
+                .font(.subheadline)
+                .foregroundStyle(Theme.Text.primary)
+                .focused($focused)
+                .answersOnReturn(secret: false) { send() }
+                .padding(.vertical, 10)
+                .onAppear { if writing { focused = true } }
+                .accessibilityIdentifier("legionAskOwn")
+            Button {
+                Haptics.selection()
+                send()
+            } label: {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(Theme.Text.primary)
+                    .frame(width: 32, height: 39)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressable)
+            .disabled(said.isEmpty || model.sending != nil)
+            .opacity(said.isEmpty || model.sending != nil ? 0.3 : 1)
+            .accessibilityLabel(String(localized: "Send"))
+            .accessibilityIdentifier("legionAskSend")
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 4)
+        .background(Theme.Text.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func send() {
+        guard !said.isEmpty, model.sending == nil else { return }
+        let said = said
+        focused = false
+        Task { await model.answer(ask, said) }
     }
 
     private func pill(_ title: String, symbol: String?, action: @escaping () -> Void) -> some View {

@@ -19,11 +19,15 @@ func TestIsSilentReply(t *testing.T) {
 		{"NO_REPLY.", true},
 		{"NO_REPLY。", true},
 		{"SILENT_REPLY", true},
+		{"NO_REPLYNO_REPLYNO_REPLY", true},
+		{"NO_REPLY\n\n**NO_REPLY**", true},
 		{"", false},
 		{"   ", false},
 		{"I returned NO_REPLY", false},
 		{"NO_REPLY — actually wait", false},
 		{"NO_REPLY_EXTRA", false},
+		{"NO_REPLYNO_REPLY_EXTRA", false},
+		{"NO_REPLYHello", false},
 		{"好", false},
 	}
 	for _, tc := range cases {

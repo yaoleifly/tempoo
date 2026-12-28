@@ -1140,6 +1140,53 @@
      }
     }
    ]
+  },
+  {
+   "name": "OpenCode 2 model switches",
+   "steps": [
+    {
+     "sql": {
+      "db": "oc.db",
+      "exec": "CREATE TABLE session_v2 (id text PRIMARY KEY, parent_id text, directory text NOT NULL, model text, time_created integer NOT NULL, time_updated integer NOT NULL, time_archived integer);\nCREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, seq integer NOT NULL, time_created integer NOT NULL, time_updated integer NOT NULL, data);\nINSERT INTO session_v2 VALUES ('ses_New', NULL, '/work/m', '{\"id\": \"fake-a\", \"providerID\": \"fake\", \"variant\": \"low\"}', 1766000000000, 1766000000500, NULL);\nINSERT INTO session_v2 VALUES ('ses_Plain', NULL, '/work/m', NULL, 1766000000000, 1766000000500, NULL);\nINSERT INTO session_v2 VALUES ('ses_Bad', NULL, '/work/m', '{not json', 1766000000000, 1766000000500, NULL);\nINSERT INTO session_v2 VALUES ('ses_Half', NULL, '/work/m', '{\"id\": \"fake-a\"}', 1766000000000, 1766000000500, NULL);\nINSERT INTO session_v2 VALUES ('ses_Sw', NULL, '/work/m', '{\"id\": \"fake-a\", \"providerID\": \"fake\", \"variant\": \"default\"}', 1766000000000, 1766000000500, NULL);\nINSERT INTO session_message VALUES ('msg_1', 'ses_Sw', 'user', 10, 1766000000000, 1766000000000, '{\"text\": \"hi\", \"time\": {\"created\": 1766000000001}}');\nINSERT INTO session_message VALUES ('msg_2', 'ses_Sw', 'assistant', 20, 1766000000000, 1766000000000, '{\"model\": {\"id\": \"fake-a\", \"providerID\": \"fake\", \"variant\": \"default\"}, \"time\": {\"created\": 1766000000002}, \"content\": [{\"type\": \"text\", \"text\": \"one\"}]}');\nINSERT INTO session_message VALUES ('msg_3', 'ses_Sw', 'model-switched', 30, 1766000000000, 1766000000000, '{\"time\": {\"created\": 1766000000003}, \"model\": {\"id\": \"team/fake-b\", \"providerID\": \"fake\", \"variant\": \"high-fast\"}, \"previous\": {\"id\": \"fake-a\", \"providerID\": \"fake\", \"variant\": \"default\"}}');\nINSERT INTO session_message VALUES ('msg_4', 'ses_Sw', 'assistant', 40, 1766000000000, 1766000000000, '{\"model\": {\"id\": \"team/fake-b\", \"providerID\": \"fake\", \"variant\": \"high-fast\"}, \"time\": {\"created\": 1766000000004}, \"content\": [{\"type\": \"reasoning\", \"text\": \"hm\"}, {\"type\": \"tool\", \"id\": \"c1\", \"name\": \"bash\", \"state\": {\"status\": \"completed\", \"input\": {\"command\": \"ls\"}, \"output\": \"x\"}}, {\"type\": \"text\", \"text\": \"two\"}]}');\nINSERT INTO session_message VALUES ('msg_5', 'ses_Sw', 'model-switched', 50, 1766000000000, 1766000000000, '{\"time\": {\"created\": 1766000000005}, \"model\": {\"id\": \"no-provider\"}, \"previous\": {\"id\": \"team/fake-b\", \"providerID\": \"fake\", \"variant\": \"high-fast\"}}');\nINSERT INTO session_message VALUES ('msg_6', 'ses_Sw', 'model-switched', 60, 1766000000000, 1766000000000, '{\"time\": {\"created\": 1766000000006}, \"model\": {\"id\": \"fake-a\", \"providerID\": \"fake\", \"variant\": \"default\"}, \"previous\": {\"id\": \"team/fake-b\", \"providerID\": \"fake\", \"variant\": \"high-fast\"}}');\nINSERT INTO session_v2 VALUES ('ses_NoPrev', NULL, '/work/m', '{\"id\": \"team/fake-b\", \"providerID\": \"fake\", \"variant\": \"high-fast\"}', 1766000000000, 1766000000500, NULL);\nINSERT INTO session_message VALUES ('msg_7', 'ses_NoPrev', 'model-switched', 70, 1766000000000, 1766000000000, '{\"model\": {\"id\": \"team/fake-b\", \"providerID\": \"fake\", \"variant\": \"high-fast\"}}');\n"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/oc.db",
+      "id": "ses_New"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/oc.db",
+      "id": "ses_Plain"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/oc.db",
+      "id": "ses_Bad"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/oc.db",
+      "id": "ses_Half"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/oc.db",
+      "id": "ses_Sw"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/oc.db",
+      "id": "ses_NoPrev"
+     }
+    }
+   ]
   }
  ]
 }

@@ -304,10 +304,12 @@ func (a *App) hdcWorkingBar(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, acti
 			if a.hds.reg != nil {
 				a.hds.reg.Activity(sel.HostID).Stopped(sel.Pane.ID)
 			}
+			stopSquad := a.lgStopWithLead(sel)
 			go func() {
 				ctx, cancel := context.WithTimeout(a.ctxOrBg(), 10*time.Second)
 				defer cancel()
 				err := sel.Backend.StopTurn(ctx, sel.Pane.ID)
+				stopSquad(err == nil)
 				if err != nil {
 					a.update(func() {
 						ps.stoppingAt = time.Time{}

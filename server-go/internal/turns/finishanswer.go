@@ -250,6 +250,11 @@ func (t *turn) buildFinishAnswer(o *nodebridge.TurnOutcome, captured bool, facts
 			cache = *u.cacheRead
 		}
 		tokens := computeTotalContextTokens(*u.in, out, cache)
+		ovIn, ovOut, ovCache := *u.in, out, cache
+		if o.ACPContextTokens > 0 {
+			tokens = float64(o.ACPContextTokens)
+			ovIn, ovOut, ovCache = tokens, 0, 0
+		}
 		a.usageUpdate = contextUsageUpdate(p.ThreadID, tokens, w)
 		enabled := false
 		if v, err := jsonx.Parse(p.AutoCompactSettings); err == nil {
@@ -257,7 +262,7 @@ func (t *turn) buildFinishAnswer(o *nodebridge.TurnOutcome, captured bool, facts
 				enabled = jsonx.Truthy(so.Val("enabled"))
 			}
 		}
-		if enabled && isOverflowJS(*u.in, out, cache, w, facts.MaxOut) {
+		if enabled && isOverflowJS(ovIn, ovOut, ovCache, w, facts.MaxOut) {
 			ov := jsonx.NewObject()
 			ov.Set("threadId", p.ThreadID)
 			ov.Set("totalTokens", tokens)

@@ -9,6 +9,7 @@ import UIKit
 struct DevAppearanceSurface: View {
     @State private var showSettings = ProcessInfo.processInfo.environment["ALMA_DEV_APPEARANCE_SHEET"] != "0"
     @State private var text = ""
+    @State private var stage = SheetStage()
 
     var body: some View {
         NavigationStack {
@@ -20,7 +21,7 @@ struct DevAppearanceSurface: View {
             .navigationTitle("Appearance")
         }
         .overlay(alignment: .bottomLeading) { AppearanceProbe(name: "root").frame(width: 4, height: 4) }
-        .sheet(isPresented: $showSettings) {
+        .apartSheet(isPresented: $showSettings, stage: stage) {
             SettingsView()
                 .overlay(alignment: .bottomLeading) { AppearanceProbe(name: "sheet").frame(width: 4, height: 4) }
         }

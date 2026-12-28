@@ -60,7 +60,7 @@ func TestG387RemoteCommitMessage(t *testing.T) {
  cached_input_tokens INTEGER NOT NULL DEFAULT 0, cache_write_input_tokens INTEGER NOT NULL DEFAULT 0,
  reasoning_tokens INTEGER NOT NULL DEFAULT 0, total_tokens INTEGER NOT NULL DEFAULT 0, timestamp TEXT NOT NULL,
  created_at TEXT NOT NULL)`,
-		`INSERT INTO app_settings (id, settings_data) VALUES ('default', '{"toolModel":{"model":"p1:m1"}}')`,
+		`INSERT INTO app_settings (id, settings_data) VALUES ('default', '{"toolModel":{"model":"p1:m1"},"git":{"commitInstructions":"Name the issue."}}')`,
 		`INSERT INTO workspaces (id, path, name, remote_host_id, show_in_list, is_worktree, created_at, updated_at) VALUES ('r', '/srv/proj', 'p', 'h1', 1, 0, 'c', 'u')`,
 	} {
 		if _, err := db.Exec(q); err != nil {
@@ -87,7 +87,7 @@ func TestG387RemoteCommitMessage(t *testing.T) {
 		t.Errorf("message %s", got)
 	}
 	reqs := llm.RequestsOf(mockllm.KindChat)
-	if len(reqs) != 1 || !strings.Contains(string(reqs[0].Body), "+remote change") {
+	if len(reqs) != 1 || !strings.Contains(string(reqs[0].Body), "+remote change") || !strings.Contains(string(reqs[0].Body), "Name the issue.") {
 		t.Errorf("model requests %d", len(reqs))
 	}
 	if b, _ := os.ReadFile(logPath); !strings.Contains(string(b), "cd /srv/proj && git diff --cached") {

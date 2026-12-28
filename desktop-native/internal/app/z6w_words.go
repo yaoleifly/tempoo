@@ -3,7 +3,6 @@ package app
 import (
 	"bytes"
 	"compress/gzip"
-	_ "embed"
 	"io"
 	"log"
 	"runtime"
@@ -38,9 +37,6 @@ import (
 //   - Windows adds the white space after the word, unless the word is
 //     white space or the line break.
 
-//go:embed z6w_cjdict.bin
-var z6wCJDictGz []byte
-
 // z6wDict is cjdict decoded: words sorted by UTF-8 bytes, back to back
 // in text, word k at text[off[k]:off[k+1]] with its cost.
 type z6wDict struct {
@@ -54,9 +50,15 @@ var (
 	z6wDictData *z6wDict
 )
 
+// z6wLoadDict returns the dictionary, decoded on first use; nil while the
+// web's is on its way (bigfiles_js.go).
 func z6wLoadDict() *z6wDict {
+	gz := z6wCJDictGz()
+	if gz == nil {
+		return nil
+	}
 	z6wDictOnce.Do(func() {
-		zr, err := gzip.NewReader(bytes.NewReader(z6wCJDictGz))
+		zr, err := gzip.NewReader(bytes.NewReader(gz))
 		if err != nil {
 			log.Printf("[z6w] cjdict: %v", err)
 			return

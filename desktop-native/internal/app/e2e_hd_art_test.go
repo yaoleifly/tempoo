@@ -292,8 +292,21 @@ func TestE2EHdArtifacts(t *testing.T) {
 			}
 
 			// p1, in the worktree: its own workspace, files, changes, terminal.
+			// Nobody opened its dock, so it is closed beside it (PM-745).
 			e.cur = "p1"
 			tt.Frame()
+			e.until(t, "p1 on screen", func() bool {
+				return tt.HasText("Make the greeting friendlier") && s.lastCurrent == "hd:local:p1"
+			})
+			if s.open {
+				t.Fatal("p1 came up with p2's dock")
+			}
+			tt.Move(640, 5)
+			e.idle(800 * time.Millisecond)
+			shot(t, tt, name("switch-p1-closed"))
+			if err := tt.Click("Files"); err != nil {
+				t.Fatalf("%v; texts: %s", err, strings.Join(tt.Texts(), " | "))
+			}
 			e.until(t, "p1's workspace", func() bool {
 				return tt.HasText("Make the greeting friendlier") && !s.binding && s.threadID == "hd:local:p1" && s.wsPath == wtB
 			})
@@ -330,7 +343,7 @@ func TestE2EHdArtifacts(t *testing.T) {
 			e.cur = "p2"
 			tt.Frame()
 			e.until(t, "p2 again", func() bool {
-				return tt.HasText("Say bye in main as well.") && !s.binding && s.threadID == "hd:local:p2" && s.wsID == wsA
+				return s.open && tt.HasText("Say bye in main as well.") && !s.binding && s.threadID == "hd:local:p2" && s.wsID == wsA
 			})
 			e.until(t, "p2's terminal back", func() bool {
 				ss := s.term.activeSession()

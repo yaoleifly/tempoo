@@ -554,6 +554,7 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 		maxSteps = 1
 	}
 	const maxSubagentReactiveCompactions = 2
+	cutReasks := 0
 	lastCompaction := -1 << 30
 	var compactThrash subagentCompactThrash
 	live, endLive := beginSubagentLive(in.RunID, in.ThreadID, cancel) // alma subagent send/stop
@@ -608,7 +609,7 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 				compacted := false
 				if in.Compaction && globalStep > 0 {
 					gate := in.CompactGate.toCompactGate()
-					usage, stepTools := subagentStepUsage(oGlobal)
+					usage, stepTools, handoff := subagentStepUsage(oGlobal)
 					verifiedNow := false
 					suspendedNow := false
 					if compactThrash.verifyAfterCompaction {
@@ -621,7 +622,7 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 					calledCompact := false
 					if !suspendedNow && globalStep-lastCompaction >= minStepsBetweenCompactions {
 						allowed := true
-						if gate != nil && compactThrash.suspended {
+						if gate != nil && compactThrash.suspended && !handoff {
 							v, ok := gate.decideFull(usage, stepTools, oGlobal.Messages, in.CompactGate.Overhead)
 							allowed = compactThrash.allow(in.RunID, gate, globalStep, v.current, ok)
 						}
@@ -652,7 +653,7 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 				}
 				lastPreparedMsgs = append([]ai.ModelMessage(nil), stepMessages...)
 				lastPreparedStep = globalStep
-				lastStepUsage, lastStepTools = subagentStepUsage(oGlobal)
+				lastStepUsage, lastStepTools, _ = subagentStepUsage(oGlobal)
 				if msgs, ok := finalReportStep(globalStep, maxSteps, stepMessages); ok {
 					lastPreparedMsgs = append([]ai.ModelMessage(nil), msgs...)
 					return &ai.PrepareStepResult{ToolChoice: &ai.ToolChoice{Type: "none"}, Messages: msgs}, nil
@@ -806,6 +807,18 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 			return
 		}
 		finalText, _ = result.Text()
+		if cutReasks < maxBrokenOffReasks && len(allSteps) < maxSteps && len(lastPreparedMsgs) > 0 && stepBrokeOff(attemptSteps, finalText) {
+			// Nothing of it can be kept, so the step is asked again with what
+			// it was asked with (the provider has all of that cached).
+			cutReasks++
+			curMessages = lastPreparedMsgs
+			if last != nil {
+				committedParts = append([]ai.UIMessagePart(nil), last.Parts...)
+			}
+			log.Printf("[Subagent %s] the model's reply broke off before an answer or a tool call; asking step %d again (%d/%d)",
+				in.RunID, lastPreparedStep, cutReasks, maxBrokenOffReasks)
+			continue
+		}
 		break
 	}
 
@@ -843,6 +856,22 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 		end.Set("finalMessage", *last)
 	}
 	run.emit(end)
+}
+
+// maxBrokenOffReasks is how often one turn, or one sub-agent's run, asks again
+// for a reply that broke off.
+const maxBrokenOffReasks = 3
+
+// stepBrokeOff: the last reply stopped in the middle of its thinking.
+// The stream closed without saying why it ended ("other": no finish reason
+// came) and brought neither text nor a tool call. A reply with text is left
+// alone: some relays never send a finish reason, and theirs is whole.
+func stepBrokeOff(steps []*ai.StepResult, finalText string) bool {
+	if len(steps) == 0 || strings.TrimSpace(finalText) != "" {
+		return false
+	}
+	last := steps[len(steps)-1]
+	return last.FinishReason == provider.FinishOther && last.RawFinishReason == "" && len(last.ToolCalls()) == 0
 }
 
 func isSubagentTokenLimitFailure(failure any) bool {

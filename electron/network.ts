@@ -9,13 +9,7 @@ import type * as tlsTypes from 'node:tls';
 import { resolveCaCertPath, loadCaBundle } from './services/customCa';
 import { createProxyNodeAgent } from './nodeProxyAgent';
 import { createProxyDispatcher } from './proxy-dispatcher';
-import {
-    buildChildNoProxy,
-    describeProxyServer,
-    isLoopbackHost,
-    resolveEnvProxy,
-    shouldBypassProxy,
-} from './proxy-bypass';
+import { buildChildNoProxy, describeProxyServer, isLoopbackHost, resolveEnvProxy, shouldBypassProxy } from './proxy-bypass';
 import { magpieAgentUserAgent } from './magpie-agent';
 import { ALMA_ACTIVITY_KEY_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, ALMA_TIMEOUT_HEADER, applyServiceTierHint } from './network-hints';
 export { ALMA_ACTIVITY_KEY_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, ALMA_TIMEOUT_HEADER } from './network-hints';
@@ -64,6 +58,8 @@ export interface ProxySettings {
 
 export interface NetworkSettings {
     proxy: ProxySettings;
+    /** Internal: true when `proxy.enabled` was explicitly configured in stored settings. */
+    proxyExplicit?: boolean;
     timeout: number;
     retryAttempts: number;
     /**
@@ -139,6 +135,7 @@ const defaultNetworkSettings: NetworkSettings = {
         host: '',
         port: 8080,
     },
+    proxyExplicit: false,
     timeout: 30_000,
     retryAttempts: 3,
     llmTimeout: DEFAULT_LLM_TIMEOUT_MS,
@@ -223,15 +220,35 @@ export function normalizeProxySettings(proxy: unknown): ProxySettings {
     };
 }
 
+function hasExplicitProxyEnabled(proxy: unknown): boolean {
+    if (!proxy || typeof proxy !== 'object' || Array.isArray(proxy)) return false;
+    const raw = proxy as Record<string, unknown>;
+    return Object.prototype.hasOwnProperty.call(raw, 'enabled') && raw.enabled !== undefined && raw.enabled !== null;
+}
+
+function hasEnvProxy(env: Record<string, string | undefined> = process.env): boolean {
+    return Boolean(
+        env.all_proxy ||
+            env.ALL_PROXY ||
+            env.https_proxy ||
+            env.HTTPS_PROXY ||
+            env.http_proxy ||
+            env.HTTP_PROXY ||
+            env.SOCKS_SERVER,
+    );
+}
+
 function normalizeNetworkSettings(raw: unknown): NetworkSettings {
     if (!raw || typeof raw !== 'object') {
         return { ...defaultNetworkSettings };
     }
 
     const source = raw as Partial<NetworkSettings>;
+    const rawProxy = (source as Record<string, unknown>).proxy;
 
     return {
-        proxy: normalizeProxySettings((source as Record<string, unknown>).proxy),
+        proxy: normalizeProxySettings(rawProxy),
+        proxyExplicit: hasExplicitProxyEnabled(rawProxy),
         timeout: normalizeRequestTimeout(source.timeout),
         retryAttempts: clamp(typeof source.retryAttempts === 'number' ? source.retryAttempts : Number(source.retryAttempts), 0, 10) || 0,
         llmTimeout: normalizeLlmTimer(source.llmTimeout, defaultNetworkSettings.llmTimeout),
@@ -593,9 +610,93 @@ function getSystemProxyDispatcher(settings: NetworkSettings): Dispatcher {
     return cachedSystemDispatcher;
 }
 
+const envProxyDispatchers = new Map<string, Dispatcher>();
+let cachedEnvDispatcher: EnvProxyDispatcher | undefined;
+let cachedEnvDispatcherKey: string | null = null;
+
+/**
+ * Fallback dispatcher when `network.proxy.enabled` is not explicitly set:
+ * reads `all_proxy` / `https_proxy` / `http_proxy` / `SOCKS_SERVER` dynamically
+ * via `resolveEnvProxy` while honoring `NO_PROXY`, private/LAN bypass rules,
+ * and any configured `network.proxy.bypass` list.
+ */
+class EnvProxyDispatcher extends Dispatcher {
+    private readonly direct: Dispatcher;
+    private readonly ca: string[] | undefined;
+    private readonly caKey: string | null;
+
+    constructor(direct: Dispatcher, ca: string[] | undefined, caKey: string | null) {
+        super();
+        this.direct = direct;
+        this.ca = ca;
+        this.caKey = caKey;
+    }
+
+    private forUri(uri: string | null): Dispatcher {
+        if (!uri) return this.direct;
+        const key = `${this.caKey ?? ''}\0${uri}`;
+        const existing = envProxyDispatchers.get(key);
+        if (existing) return existing;
+        const proxy = proxySettingsFromUri(uri);
+        if (!proxy) return this.direct;
+        const created = createProxyDispatcher(proxy, this.ca);
+        envProxyDispatchers.set(key, created);
+        return created;
+    }
+
+    dispatch(options: Dispatcher.DispatchOptions, handler: Dispatcher.DispatchHandler): boolean {
+        const origin = typeof options.origin === 'string' ? options.origin : options.origin?.origin;
+        if (!origin) {
+            return this.direct.dispatch(options, handler);
+        }
+        // A name without a dot (http://ollama:11434 beside Alma in Docker,
+        // http://nas) is on the user's own network: direct.
+        const host = new URL(origin).hostname;
+        if (!host.includes('.') && !host.startsWith('[')) return this.direct.dispatch(options, handler);
+        const uri = resolveEnvProxy(origin, process.env, getNetworkSettings().proxy.bypass);
+        return this.forUri(uri).dispatch(options, handler);
+    }
+
+    close(): Promise<void>;
+    close(callback: () => void): void;
+    close(callback?: () => void): Promise<void> | void {
+        return callback ? this.direct.close(callback) : this.direct.close();
+    }
+
+    destroy(): Promise<void>;
+    destroy(err: Error | null): Promise<void>;
+    destroy(callback: () => void): void;
+    destroy(err: Error | null, callback: () => void): void;
+    destroy(errOrCallback?: Error | null | (() => void), callback?: () => void): Promise<void> | void {
+        if (typeof errOrCallback === 'function') {
+            return this.direct.destroy(errOrCallback);
+        }
+        if (callback) {
+            return this.direct.destroy(errOrCallback ?? null, callback);
+        }
+        return this.direct.destroy(errOrCallback ?? null);
+    }
+}
+
+function getEnvProxyDispatcher(settings: NetworkSettings): Dispatcher {
+    const ca = getCustomCa(settings);
+    const caKey = cachedCa?.path ?? null;
+    const key = JSON.stringify([settings.preferIpv4, caKey]);
+    if (cachedEnvDispatcher && cachedEnvDispatcherKey === key) {
+        return cachedEnvDispatcher;
+    }
+    cachedEnvDispatcherKey = key;
+    const direct = settings.preferIpv4 ? getIpv4Agent(ca, caKey) : ca && caKey ? getCaAgent(ca, caKey) : new Agent();
+    cachedEnvDispatcher = new EnvProxyDispatcher(direct, ca, caKey);
+    return cachedEnvDispatcher;
+}
+
 function getProxyDispatcher(settings: NetworkSettings): Dispatcher | undefined {
     const proxy = settings.proxy;
     if (!proxy.enabled) {
+        if (!settings.proxyExplicit && hasEnvProxy()) {
+            return getEnvProxyDispatcher(settings);
+        }
         return undefined;
     }
     if (proxy.type === 'system') {
@@ -736,6 +837,13 @@ type InternalRequestInit = RequestInit & { dispatcher?: Dispatcher };
 
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+/**
+ * Takes a caller's abort listener off again once nobody can read the body it
+ * was kept for. By collection, as undici does for its own: watching the body
+ * for its end would put a step in the way of every streamed chunk.
+ */
+const bodyFollowers = new FinalizationRegistry<() => void>(stopFollowing => stopFollowing());
+
 function createAbortController(signal: AbortSignal | null | undefined, timeoutMs: number, timeoutSource: string) {
     const controller = new AbortController();
     let timedOut = false;
@@ -766,15 +874,28 @@ function createAbortController(signal: AbortSignal | null | undefined, timeoutMs
         }
     }
 
+    const stopFollowing = () => signal?.removeEventListener('abort', onAbort);
+    let bodyHandedOver = false;
+
     return {
         signal: controller.signal,
         timedOut: () => timedOut,
         abortedExternally: () => abortedExternally,
+        /**
+         * The caller gets this response: its abort goes on ending the request
+         * while the body is read. Without it a Stop in the middle of an answer
+         * left the request open, and the model wrote (and billed) to the end.
+         */
+        handOver: (response: Response): Response => {
+            if (signal && response.body) {
+                bodyHandedOver = true;
+                bodyFollowers.register(response.body, stopFollowing);
+            }
+            return response;
+        },
         cleanup: () => {
             if (timeoutId) clearTimeout(timeoutId);
-            if (signal) {
-                signal.removeEventListener('abort', onAbort);
-            }
+            if (!bodyHandedOver) stopFollowing();
         },
     };
 }
@@ -1104,11 +1225,11 @@ const networkFetchOnce: typeof fetch = async (input, init = {}) => {
                 );
 
             if (!shouldRetryResponse(response) || attempt === retries) {
-                return response;
+                return abortController.handOver(response);
             }
             const after = retryDelayMs(attempt, response.status, response.headers);
             if (after === null) {
-                return response;
+                return abortController.handOver(response);
             }
             wait = after;
 
@@ -1632,17 +1753,308 @@ export function emitDebugPartsSnapshot(label: string, parts: Array<{ type?: stri
 // OpenAI Stream Fix Utilities
 // ============================================================================
 
-export function fixSSELine(line: string): string {
-    if (!line.startsWith('data: ')) return line;
-    const dataStr = line.slice(6).trim();
-    if (dataStr === '[DONE]') return line;
-    try {
-        const data = JSON.parse(dataStr);
-        if (data && typeof data === 'object' && data.object === 'chat.completion.chunk' && !data.choices) {
-            data.choices = [];
-            return `data: ${JSON.stringify(data)}`;
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+    return typeof value === 'string' && value.length > 0;
+}
+
+function asNonNegIndex(value: unknown): number | undefined {
+    return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
+}
+
+function fixStatelessSSEObject(data: Record<string, unknown>): boolean {
+    let modified = false;
+    if (data.object === 'chat.completion.chunk' && !data.choices) {
+        data.choices = [];
+        modified = true;
+    }
+    if (data.type === 'response.created' && isPlainRecord(data.response) && isNonEmptyString(data.response.id)) {
+        if (typeof data.response.created_at !== 'number' || !Number.isFinite(data.response.created_at)) {
+            data.response.created_at = Math.floor(Date.now() / 1000);
+            modified = true;
         }
-    } catch (e) {
+        if (typeof data.response.model !== 'string') {
+            data.response.model = '';
+            modified = true;
+        }
+    }
+    return modified;
+}
+
+const RESPONSES_CHUNK_EXPECTED_ITEM_TYPE: Record<string, string> = {
+    'response.output_text.delta': 'message',
+    'response.reasoning_summary_part.added': 'reasoning',
+    'response.reasoning_summary_text.delta': 'reasoning',
+    'response.reasoning_summary_part.done': 'reasoning',
+    'response.function_call_arguments.delta': 'function_call',
+    'response.function_call_arguments.done': 'function_call',
+    'response.custom_tool_call_input.delta': 'custom_tool_call',
+    'response.image_generation_call.partial_image': 'image_generation_call',
+    'response.code_interpreter_call_code.delta': 'code_interpreter_call',
+    'response.code_interpreter_call_code.done': 'code_interpreter_call',
+    'response.apply_patch_call_operation_diff.delta': 'apply_patch_call',
+    'response.apply_patch_call_operation_diff.done': 'apply_patch_call',
+};
+
+interface OpenResponsesItem {
+    outputIndex: number | undefined;
+    id: string;
+    type: string;
+    textDeltaParts: Set<number>;
+    sawUnindexedDelta: boolean;
+}
+
+function createResponsesSSEFixer() {
+    const openItems: OpenResponsesItem[] = [];
+    const emittedTextItemIds = new Set<string>();
+
+    const resolveOpenItem = (outputIndex: unknown, expectedType?: string): OpenResponsesItem | undefined => {
+        const idx = asNonNegIndex(outputIndex);
+        if (idx !== undefined) {
+            for (let i = openItems.length - 1; i >= 0; i--) {
+                if (openItems[i].outputIndex === idx && (!expectedType || openItems[i].type === expectedType)) return openItems[i];
+            }
+        }
+        if (expectedType) {
+            for (let i = openItems.length - 1; i >= 0; i--) {
+                if (openItems[i].type === expectedType) return openItems[i];
+            }
+        }
+        return undefined;
+    };
+
+    const findOpenItem = (itemId: unknown, outputIndex: unknown, expectedType?: string): OpenResponsesItem | undefined => {
+        if (isNonEmptyString(itemId)) {
+            for (let i = openItems.length - 1; i >= 0; i--) {
+                if (openItems[i].id === itemId && (!expectedType || openItems[i].type === expectedType)) return openItems[i];
+            }
+            return undefined;
+        }
+        return resolveOpenItem(outputIndex, expectedType);
+    };
+
+    const removeOpenItem = (target: OpenResponsesItem): void => {
+        const pos = openItems.lastIndexOf(target);
+        if (pos >= 0) openItems.splice(pos, 1);
+    };
+
+    return (data: Record<string, unknown>): { modified: boolean; prepend: Array<Record<string, unknown>> } => {
+        let modified = fixStatelessSSEObject(data);
+        const prepend: Array<Record<string, unknown>> = [];
+        const type = typeof data.type === 'string' ? data.type : '';
+        if (!type) return { modified, prepend };
+
+        if (type === 'response.created') {
+            openItems.length = 0;
+            emittedTextItemIds.clear();
+            return { modified, prepend };
+        }
+
+        if (type === 'response.output_item.added') {
+            if (isPlainRecord(data.item) && isNonEmptyString(data.item.id) && isNonEmptyString(data.item.type)) {
+                const idx = asNonNegIndex(data.output_index);
+                let prevParts: Set<number> | undefined;
+                let prevSawUnindexed = false;
+                for (let i = openItems.length - 1; i >= 0; i--) {
+                    if (openItems[i].id === data.item.id && !prevParts) {
+                        prevParts = openItems[i].textDeltaParts;
+                        prevSawUnindexed = openItems[i].sawUnindexedDelta;
+                    }
+                    if ((idx !== undefined && openItems[i].outputIndex === idx) || openItems[i].id === data.item.id) {
+                        openItems.splice(i, 1);
+                    }
+                }
+                openItems.push({
+                    outputIndex: idx,
+                    id: data.item.id,
+                    type: data.item.type,
+                    textDeltaParts: prevParts ?? new Set(),
+                    sawUnindexedDelta: prevSawUnindexed,
+                });
+            }
+            return { modified, prepend };
+        }
+
+        const expectedItemType = RESPONSES_CHUNK_EXPECTED_ITEM_TYPE[type];
+        if (expectedItemType) {
+            const entry = findOpenItem(data.item_id, data.output_index, expectedItemType);
+            if (entry) {
+                if (!isNonEmptyString(data.item_id)) {
+                    data.item_id = entry.id;
+                    modified = true;
+                }
+                if (type.startsWith('response.reasoning_summary_')) {
+                    if (asNonNegIndex(data.summary_index) === undefined) {
+                        data.summary_index = 0;
+                        modified = true;
+                    }
+                    if (entry.outputIndex !== undefined && data.output_index !== undefined && asNonNegIndex(data.output_index) !== entry.outputIndex) {
+                        data.output_index = entry.outputIndex;
+                        modified = true;
+                    }
+                } else if (entry.outputIndex !== undefined && asNonNegIndex(data.output_index) !== entry.outputIndex) {
+                    data.output_index = entry.outputIndex;
+                    modified = true;
+                }
+            }
+            if (type === 'response.output_text.delta' && isNonEmptyString(data.delta)) {
+                const rawCIdx = asNonNegIndex(data.content_index);
+                if (entry) {
+                    if (rawCIdx === undefined) {
+                        entry.sawUnindexedDelta = true;
+                        entry.textDeltaParts.add(0);
+                    } else {
+                        entry.textDeltaParts.add(rawCIdx);
+                    }
+                    emittedTextItemIds.add(entry.id);
+                } else if (isNonEmptyString(data.item_id)) {
+                    emittedTextItemIds.add(data.item_id);
+                    // Copilot gives every event another id: the text still belongs to
+                    // the open message, whose done events must not repeat it.
+                    const open = resolveOpenItem(data.output_index, 'message');
+                    if (open) {
+                        open.textDeltaParts.add(rawCIdx ?? 0);
+                        if (rawCIdx === undefined) open.sawUnindexedDelta = true;
+                    }
+                }
+            }
+            return { modified, prepend };
+        }
+
+        if (type === 'response.output_text.done') {
+            const entry = findOpenItem(data.item_id, data.output_index, 'message');
+            const cIdx = asNonNegIndex(data.content_index) ?? 0;
+            if (entry) {
+                if (!isNonEmptyString(data.item_id)) {
+                    data.item_id = entry.id;
+                    modified = true;
+                }
+                if (entry.outputIndex !== undefined && asNonNegIndex(data.output_index) !== entry.outputIndex) {
+                    data.output_index = entry.outputIndex;
+                    modified = true;
+                }
+                if (!entry.sawUnindexedDelta && !entry.textDeltaParts.has(cIdx) && isNonEmptyString(data.text)) {
+                    entry.textDeltaParts.add(cIdx);
+                    emittedTextItemIds.add(entry.id);
+                    const outIdx = entry.outputIndex ?? asNonNegIndex(data.output_index);
+                    prepend.push({
+                        type: 'response.output_text.delta',
+                        item_id: entry.id,
+                        ...(outIdx !== undefined ? { output_index: outIdx } : {}),
+                        content_index: cIdx,
+                        delta: data.text,
+                    });
+                }
+            }
+            return { modified, prepend };
+        }
+
+        if (type === 'response.output_item.done') {
+            const idx = asNonNegIndex(data.output_index);
+            const item = isPlainRecord(data.item) ? data.item : undefined;
+            const itemId = item && isNonEmptyString(item.id) ? item.id : undefined;
+            const itemType = item && isNonEmptyString(item.type) ? item.type : undefined;
+            const entry = findOpenItem(itemId, idx, itemType);
+            if (entry) {
+                if (item && !isNonEmptyString(item.id)) {
+                    item.id = entry.id;
+                    modified = true;
+                }
+                if (entry.outputIndex !== undefined && idx !== entry.outputIndex) {
+                    data.output_index = entry.outputIndex;
+                    modified = true;
+                }
+                if (entry.type === 'message' && !entry.sawUnindexedDelta && item && Array.isArray(item.content)) {
+                    const outIdx = entry.outputIndex ?? idx;
+                    for (let cIdx = 0; cIdx < item.content.length; cIdx++) {
+                        const part = item.content[cIdx];
+                        if (isPlainRecord(part) && part.type === 'output_text' && isNonEmptyString(part.text) && !entry.textDeltaParts.has(cIdx)) {
+                            entry.textDeltaParts.add(cIdx);
+                            emittedTextItemIds.add(entry.id);
+                            prepend.push({
+                                type: 'response.output_text.delta',
+                                item_id: entry.id,
+                                ...(outIdx !== undefined ? { output_index: outIdx } : {}),
+                                content_index: cIdx,
+                                delta: part.text,
+                            });
+                        }
+                    }
+                }
+                removeOpenItem(entry);
+            }
+            return { modified, prepend };
+        }
+
+        if ((type === 'response.completed' || type === 'response.incomplete') && isPlainRecord(data.response) && Array.isArray(data.response.output)) {
+            // Text went out under an id the final output does not have: ids are not
+            // stable here (Copilot), and nothing says which item was shown.
+            const finalIds = new Set(data.response.output.map(it => (isPlainRecord(it) ? it.id : undefined)));
+            if ([...emittedTextItemIds].some(id => !finalIds.has(id))) return { modified, prepend };
+            for (let outIdx = 0; outIdx < data.response.output.length; outIdx++) {
+                const item = data.response.output[outIdx];
+                if (!isPlainRecord(item) || item.type !== 'message' || !Array.isArray(item.content)) continue;
+                const parts: Array<{ cIdx: number; text: string }> = [];
+                for (let cIdx = 0; cIdx < item.content.length; cIdx++) {
+                    const part = item.content[cIdx];
+                    if (isPlainRecord(part) && part.type === 'output_text' && isNonEmptyString(part.text)) {
+                        parts.push({ cIdx, text: part.text });
+                    }
+                }
+                if (parts.length === 0) continue;
+                const openEntry = findOpenItem(item.id, outIdx, 'message');
+                const msgId = openEntry ? openEntry.id : isNonEmptyString(item.id) ? item.id : `msg_${outIdx}`;
+                if (emittedTextItemIds.has(msgId)) {
+                    if (openEntry) removeOpenItem(openEntry);
+                    continue;
+                }
+                const synthIdx = openEntry?.outputIndex ?? outIdx;
+                const phase = item.phase === 'commentary' || item.phase === 'final_answer' ? item.phase : undefined;
+                if (!openEntry) {
+                    prepend.push({
+                        type: 'response.output_item.added',
+                        output_index: synthIdx,
+                        item: { type: 'message', id: msgId, ...(phase ? { phase } : {}) },
+                    });
+                }
+                for (const { cIdx, text } of parts) {
+                    prepend.push({
+                        type: 'response.output_text.delta',
+                        item_id: msgId,
+                        output_index: synthIdx,
+                        content_index: cIdx,
+                        delta: text,
+                    });
+                }
+                prepend.push({
+                    type: 'response.output_item.done',
+                    output_index: synthIdx,
+                    item: { type: 'message', id: msgId, ...(phase ? { phase } : {}) },
+                });
+                if (openEntry) removeOpenItem(openEntry);
+                emittedTextItemIds.add(msgId);
+            }
+        }
+
+        return { modified, prepend };
+    };
+}
+
+export function fixSSELine(line: string): string {
+    const hasCR = line.endsWith('\r');
+    const clean = hasCR ? line.slice(0, -1) : line;
+    if (!clean.startsWith('data:')) return line;
+    const dataStr = clean.slice(5).trim();
+    if (!dataStr || dataStr === '[DONE]') return line;
+    try {
+        const data: unknown = JSON.parse(dataStr);
+        if (isPlainRecord(data) && fixStatelessSSEObject(data)) {
+            return `data: ${JSON.stringify(data)}${hasCR ? '\r' : ''}`;
+        }
+    } catch {
         // ignore JSON parse errors
     }
     return line;
@@ -1699,9 +2111,11 @@ export function isKeepaliveSSELine(line: string): boolean {
 
 export function createOpenAIStreamFixTransform(activityKey?: string): TransformStream<Uint8Array, Uint8Array> {
     let buffer = '';
+    let pendingEventLine = '';
     let inProgressDataSeen = 0;
     const decoder = new TextDecoder();
     const encoder = new TextEncoder();
+    const fixResponses = createResponsesSSEFixer();
 
     const classifySSELine = (line: string): 'data' | 'keepalive' | 'lifecycle' => {
         const trimmed = line.replace(/\r$/, '');
@@ -1723,6 +2137,72 @@ export function createOpenAIStreamFixTransform(activityKey?: string): TransformS
         return 'lifecycle';
     };
 
+    const transformLine = (line: string, hasLF: boolean): string => {
+        const hasCR = line.endsWith('\r');
+        const clean = hasCR ? line.slice(0, -1) : line;
+        const ending = `${hasCR ? '\r' : ''}${hasLF ? '\n' : ''}`;
+
+        if (clean.startsWith('event:')) {
+            const flushed = pendingEventLine;
+            pendingEventLine = clean + ending;
+            return flushed;
+        }
+
+        const evHeader = pendingEventLine;
+        pendingEventLine = '';
+
+        if (isNonObjectDataLine(clean)) {
+            // Some relay gateways interleave `data: null` (or other bare JSON
+            // values) into the stream. The SDK's chunk schema rejects them and
+            // the whole reply fails, so drop the event: a comment line keeps
+            // the SSE framing and the parser never dispatches an empty event.
+            return `: dropped non-object data${ending}`;
+        }
+
+        if (!clean.startsWith('data:')) {
+            return evHeader + clean + ending;
+        }
+
+        const dataStr = clean.slice(5).trim();
+        if (!dataStr || dataStr === '[DONE]') {
+            return evHeader + clean + ending;
+        }
+
+        try {
+            const data: unknown = JSON.parse(dataStr);
+            if (isPlainRecord(data)) {
+                const { modified, prepend } = fixResponses(data);
+
+                // Notify when function_call_arguments are done (tool call complete)
+                if (data.type === 'response.function_call_arguments.done' && isNonEmptyString(data.item_id) && _onFunctionCallDone) {
+                    try {
+                        _onFunctionCallDone(data.item_id);
+                    } catch {
+                        // ignore
+                    }
+                }
+
+                if (prepend.length > 0 || modified) {
+                    const lineSep = hasCR ? '\r\n' : '\n';
+                    const eventSep = hasCR ? '\r\n\r\n' : '\n\n';
+                    let prefix = '';
+                    for (const ev of prepend) {
+                        if (evHeader && isNonEmptyString(ev.type)) {
+                            prefix += `event: ${ev.type}${lineSep}`;
+                        }
+                        prefix += `data: ${JSON.stringify(ev)}${eventSep}`;
+                    }
+                    const current = modified ? `data: ${JSON.stringify(data)}${ending}` : clean + ending;
+                    return prefix + evHeader + current;
+                }
+            }
+        } catch {
+            // Ignore JSON parse errors
+        }
+
+        return evHeader + clean + ending;
+    };
+
     return new TransformStream({
         transform(chunk, controller) {
             buffer += decoder.decode(chunk, { stream: true });
@@ -1741,65 +2221,18 @@ export function createOpenAIStreamFixTransform(activityKey?: string): TransformS
                         else if (kind === 'keepalive') notifySSEKeepalive(activityKey);
                     }
                 }
-
-                if (isNonObjectDataLine(line)) {
-                    // Some relay gateways interleave `data: null` (or other bare JSON
-                    // values) into the stream. The SDK's chunk schema rejects them and
-                    // the whole reply fails, so drop the event: a comment line keeps
-                    // the SSE framing and the parser never dispatches an empty event.
-                    controller.enqueue(encoder.encode(': dropped non-object data\n'));
-                    continue;
-                }
-
-                if (!line.startsWith('data: ')) {
-                    controller.enqueue(encoder.encode(line + '\n'));
-                    continue;
-                }
-
-                const dataStr = line.slice(6).trim();
-                if (dataStr === '[DONE]') {
-                    controller.enqueue(encoder.encode(line + '\n'));
-                    continue;
-                }
-
-                let modified = false;
-                try {
-                    const data = JSON.parse(dataStr);
-
-                    // Fix missing choices for standard chat completions
-                    if (data && typeof data === 'object' && data.object === 'chat.completion.chunk') {
-                        if (!data.choices) {
-                            data.choices = [];
-                            modified = true;
-                        }
-                    }
-
-                    // Notify when function_call_arguments are done (tool call complete)
-                    if (data && data.type === 'response.function_call_arguments.done' && data.item_id && _onFunctionCallDone) {
-                        try {
-                            _onFunctionCallDone(data.item_id);
-                        } catch {
-                            // ignore
-                        }
-                    }
-
-                    if (modified) {
-                        controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n`));
-                        continue;
-                    }
-                } catch (e) {
-                    // Ignore JSON parse errors
-                }
-
-                // If not handled by custom logic above, process with standard fixSSELine
-                if (!modified) {
-                    controller.enqueue(encoder.encode(fixSSELine(line) + '\n'));
-                }
+                const out = transformLine(line, true);
+                if (out) controller.enqueue(encoder.encode(out));
             }
         },
         flush(controller) {
             if (buffer) {
-                controller.enqueue(encoder.encode(fixSSELine(buffer)));
+                const out = transformLine(buffer, false);
+                if (out) controller.enqueue(encoder.encode(out));
+            }
+            if (pendingEventLine) {
+                controller.enqueue(encoder.encode(pendingEventLine));
+                pendingEventLine = '';
             }
         },
     });

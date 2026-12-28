@@ -10,6 +10,9 @@ import Foundation
 struct HerdrRecap: Identifiable, Hashable, Sendable {
     var id: String
     var text: String
+    /// What the user first asked of the session; nil from an older computer,
+    /// or when none was found.
+    var ask: String?
     var time: Date?
     /// The chat item it was made after; it shows under that item.
     var after: String
@@ -20,6 +23,8 @@ struct HerdrRecap: Identifiable, Hashable, Sendable {
         self.id = id
         self.text = text
         self.after = after
+        let ask = j["ask"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.ask = ask.isEmpty ? nil : ask
         time = j["time"]?.string.flatMap {
             (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0)) ?? (try? Date.ISO8601FormatStyle().parse($0))
         }
@@ -87,6 +92,7 @@ extension HerdrChatItem {
         id = "recap:" + recap.id
         kind = .recap
         text = recap.text
+        ask = recap.ask
         images = []
         tool = nil
         queued = false

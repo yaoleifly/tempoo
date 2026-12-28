@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/mobilepush"
@@ -16,6 +17,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/nodechild"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/routetest"
+	"github.com/yetone/alma/server-go/internal/threads"
 )
 
 const g37bSchema = `
@@ -129,6 +131,36 @@ func TestG37bReplyNotifyGo(t *testing.T) {
 	}
 	if err := run("t2", "m1", ""); !errors.Is(err, errReplyNotifyNode) {
 		t.Fatalf("personal state: %v", err)
+	}
+}
+
+// A cron reply's notice (CronPost) goes the way a turn's does: with Node
+// idle Go sends it, and Node stays down.
+func TestCronReplyNotifyLeavesNodeIdle(t *testing.T) {
+	s, db, _ := pushServer(t)
+	t.Setenv("ALMA_MOBILE_PUSH_IGNORE_IDLE", "1")
+	s.Threads = &threads.Service{}
+	out := make(chan *jsonx.Object, 4)
+	s.Push.Send = func(f *jsonx.Object) bool { out <- f; return true }
+	if _, err := db.Exec(`INSERT INTO chat_threads (id, title) VALUES ('t1', 'Alma')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO chat_messages (id, message) VALUES ('m1', '{"role":"assistant","parts":[{"type":"text","text":"Take a break."}]}')`); err != nil {
+		t.Fatal(err)
+	}
+	s.replyNotify("t1", "m1", "")
+	select {
+	case <-out:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no push")
+	}
+	if !s.nodeIdle() {
+		t.Fatal("Node was woken")
+	}
+	select {
+	case <-out:
+		t.Fatal("pushed twice")
+	case <-time.After(50 * time.Millisecond):
 	}
 }
 

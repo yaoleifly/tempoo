@@ -19,6 +19,8 @@ type g343Host struct {
 	err   error
 	block bool
 	calls []string
+
+	noProject string // the answer to a call that names a project ("" the same)
 }
 
 func (h *g343Host) Call(ctx context.Context, server, tool string, args *jsonx.Object) (any, error) {
@@ -30,7 +32,11 @@ func (h *g343Host) Call(ctx context.Context, server, tool string, args *jsonx.Ob
 	if h.err != nil {
 		return nil, h.err
 	}
-	v, err := jsonx.Parse([]byte(h.res))
+	res := h.res
+	if h.noProject != "" && args.Has("project") {
+		res = h.noProject
+	}
+	v, err := jsonx.Parse([]byte(res))
 	if err != nil {
 		panic(err)
 	}
@@ -112,6 +118,56 @@ func TestG343MCPMemoryRows(t *testing.T) {
 	}
 	if len(e.rewrites) != 0 || len(e.f.calls) != 0 {
 		t.Fatalf("built-in memory asked: %v %v", e.rewrites, e.f.calls)
+	}
+}
+
+// The search names the chat's project folder when the tool takes one, so
+// memories kept for that project are found (Discord: jym).
+func TestG343MCPMemoryProject(t *testing.T) {
+	const byFolder = `{"name":"memory_search","inputSchema":{"properties":{"query":{},"project":{"type":"string","description":"Another project than the one you work in: its folder on this computer"}}}}`
+	const byName = `{"name":"memory_search","inputSchema":{"properties":{"query":{},"project":{"type":"string","description":"Project name"}}}}`
+	const byPath = `{"name":"memory_search","inputSchema":{"properties":{"query":{},"project_path":{"type":"string"}}}}`
+	const found = `{"structuredContent":{"memories":["kept"]}}`
+	const refused = `{"isError":true,"content":[{"type":"text","text":"project isn't a folder on this computer"}]}`
+	plain := `magpie memory_search {"query":"hi"}`
+	in := func(key, dir string) string {
+		return `magpie memory_search {"query":"hi","` + key + `":"` + dir + `"}`
+	}
+	for _, c := range []struct {
+		name, tool, thread, noProject string
+		calls                         []string
+	}{
+		{"project", byFolder, "ta", "", []string{in("project", "/code/a")}},
+		{"worktree is its project", byFolder, "tw", "", []string{in("project", "/code/a")}},
+		{"path argument", byPath, "ta", "", []string{in("project_path", "/code/a")}},
+		{"a name is not a folder", byName, "ta", "", []string{plain}},
+		{"folder of a chat of its own", byFolder, "ts", "", []string{plain}},
+		{"another computer", byFolder, "tr", "", []string{plain}},
+		{"no project", byFolder, "tn", "", []string{plain}},
+		{"refused", byFolder, "ta", refused, []string{in("project", "/code/a"), plain}},
+	} {
+		h := &g343Host{tools: []string{c.tool}, res: found, noProject: c.noProject}
+		e := g343Setup(t, h)
+		for _, q := range []string{
+			`ALTER TABLE chat_threads ADD COLUMN workspace_id TEXT`,
+			`CREATE TABLE workspaces (id TEXT PRIMARY KEY, path TEXT NOT NULL DEFAULT '', name TEXT NOT NULL, is_temporary INTEGER NOT NULL DEFAULT 0, is_session INTEGER NOT NULL DEFAULT 0, is_worktree INTEGER NOT NULL DEFAULT 0, parent_workspace_id TEXT, remote_host_id TEXT)`,
+			`INSERT INTO workspaces (id, name, path) VALUES ('wa', 'a', '/code/a')`,
+			`INSERT INTO workspaces (id, name, path, is_worktree, parent_workspace_id) VALUES ('wt', 'a-fix', '/code/a-fix', 1, 'wa')`,
+			`INSERT INTO workspaces (id, name, path, is_session) VALUES ('ws', 'session', '/chats/1', 1)`,
+			`INSERT INTO workspaces (id, name, path, remote_host_id) VALUES ('wr', 'r', '/srv/r', 'h1')`,
+			`INSERT INTO chat_threads (id, workspace_id) VALUES ('ta', 'wa'), ('tw', 'wt'), ('ts', 'ws'), ('tr', 'wr'), ('tn', NULL)`,
+		} {
+			if _, err := e.db.Exec(q); err != nil {
+				t.Fatal(q, err)
+			}
+		}
+		ev := g343Events(t, e.run(t, `{"message":"hi","threadId":"`+c.thread+`"}`))
+		if len(ev) != 3 || ev[1].Error != "" || !g343Same(ev[2].Result.UsedMemories, []Memory{{"mcp-0", "kept"}}) {
+			t.Fatalf("%s: %+v", c.name, ev)
+		}
+		if strings.Join(h.calls, "\n") != strings.Join(c.calls, "\n") {
+			t.Fatalf("%s: calls %v, want %v", c.name, h.calls, c.calls)
+		}
 	}
 }
 

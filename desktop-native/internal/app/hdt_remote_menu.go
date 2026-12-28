@@ -19,7 +19,8 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// hdtRemoteQualities are the phone's presets (ScreenQuality.swift).
+// hdtRemoteQualities are the phone's presets (ScreenQuality.swift); HD and
+// Native are held, as there.
 var hdtRemoteQualities = []struct {
 	id, key, title string
 	q              herdr.ScreenQuality
@@ -27,8 +28,8 @@ var hdtRemoteQualities = []struct {
 	{"saver", "qSaver", "Data Saver", herdr.ScreenQuality{MaxShort: 720, FPS: 24, Kbps: 1200}},
 	{"balanced", "qBalanced", "Balanced", herdr.ScreenQuality{MaxShort: 1080, FPS: 30, Kbps: 4000}},
 	{"smooth", "qSmooth", "Smooth", herdr.ScreenQuality{MaxShort: 1080, FPS: 60, Kbps: 8000}},
-	{"hd", "qHD", "HD", herdr.ScreenQuality{MaxShort: 1440, FPS: 60, Kbps: 16000}},
-	{"native", "qNative", "Native", herdr.ScreenQuality{MaxShort: 0, FPS: 60, Kbps: 30000}},
+	{"hd", "qHD", "HD", herdr.ScreenQuality{MaxShort: 1440, FPS: 60, Kbps: 16000, Hold: true}},
+	{"native", "qNative", "Native", herdr.ScreenQuality{MaxShort: 0, FPS: 60, Kbps: 30000, Hold: true}},
 }
 
 const hdtRemoteQualityPref = "herdr-remote-screen-quality"
@@ -239,6 +240,25 @@ func (a *App) hdtRemoteMenuButton(c *ui.Context, p *theme.Palette, pane *hdtPane
 			}
 		})
 		m.Separator()
+		// That computer's own monitors black while this one looks, as on the
+		// phones (Discord: rgg). Only where the computer knows how.
+		if !st.self && ls.Privacy != "" {
+			// Checked while it is asked for, also where it couldn't be put
+			// up, or that choice could never be turned off; unchecked once
+			// someone there lifted it.
+			want := artPrefBool(hdtRemotePrivacyPref+pane.HostID, false)
+			shown := want && ls.Privacy != "dismissed"
+			if m.Item(i18n.T("herdr.remoteScreen.privacy", "Privacy Screen")).Checked(shown).Chosen() {
+				artPrefSet(hdtRemotePrivacyPref+pane.HostID, !shown)
+				st.live.SetPrivacy(!shown)
+			}
+			switch {
+			case want && ls.Privacy == "dismissed":
+				m.Item(i18n.T("herdr.remoteScreen.privacyLifted", "Turned off at the computer")).Disabled(true)
+			case want && ls.Privacy == "unsupported":
+				m.Item(i18n.T("herdr.remoteScreen.privacyFailed", "This computer couldn’t turn on the privacy screen")).Disabled(true)
+			}
+		}
 		if !st.self {
 			// The same screen in a browser here, for an agent that drives
 			// one (Discord: Alex).
@@ -258,6 +278,10 @@ func (a *App) hdtRemoteMenuButton(c *ui.Context, p *theme.Palette, pane *hdtPane
 }
 
 const hdtRemoteStatsPref = "herdr-remote-screen-stats"
+
+// hdtRemotePrivacyPref + a computer's id keeps the last choice for it: black
+// monitors asked for at one computer are no wish for another's.
+const hdtRemotePrivacyPref = "herdr-remote-screen-privacy:"
 
 // hdtRemoteWorkspaces is the shown monitor's workspaces (Hyprland, Sway) as
 // a row of buttons, like the bar on that desk: the one on screen marked, a

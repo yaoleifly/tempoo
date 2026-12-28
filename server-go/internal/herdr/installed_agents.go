@@ -27,6 +27,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/winpath"
 	"github.com/yetone/alma/server-go/internal/workspaces"
 )
 
@@ -114,9 +115,13 @@ func WslProbeScript() string {
 
 // WslProbeArgs is wslProbeArgs: wsl.exe's arguments, the probe in the
 // distro user's own login shell.
-func WslProbeArgs(distro string) []string {
+func WslProbeArgs(distro string) []string { return wslLogin(distro, WslProbeScript()) }
+
+// wslLogin is wsl.exe's arguments for a script in the distro user's own
+// login shell, whose rc files set its PATH and proxy.
+func wslLogin(distro, script string) []string {
 	login := `s=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7); exec "${s:-${SHELL:-/bin/sh}}" -ilc "$0"`
-	return []string{"-d", distro, "-e", "sh", "-c", login, WslProbeScript()}
+	return []string{"-d", distro, "-e", "sh", "-c", login, script}
 }
 
 var posixRoot = lazyre.New(`^/[^\\/]|^/$`)
@@ -171,6 +176,10 @@ type InstalledAgentsOptions struct {
 	Environ func() []string
 	// OnPath is agentsOnPath() (nil: the augmented PATH and agy's folder).
 	OnPath func() map[string]bool
+
+	// FreshPath is Windows' PATH as it is now (nil: this computer's).
+	FreshPath func() string
+
 	// Run runs a probe and answers its stdout, partial on a timeout (nil:
 	// exec with windowsHide).
 	Run func(ctx context.Context, name string, args []string, dir string, env []string) string
@@ -216,8 +225,11 @@ func NewInstalledAgents(o InstalledAgentsOptions) *InstalledAgents {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
+	if o.FreshPath == nil {
+		o.FreshPath = winpath.Now
+	}
 	if o.OnPath == nil {
-		host := acpsession.Host{GOOS: o.GOOS, Home: o.Home, Getenv: o.Getenv, Environ: o.Environ}
+		host := acpsession.Host{GOOS: o.GOOS, Home: o.Home, Getenv: o.Getenv, Environ: o.Environ, FreshPath: o.FreshPath}
 		o.OnPath = func() map[string]bool {
 			_, p := host.AugmentedAcpPath()
 			return AgentsOnPath(p, o.GOOS, host.DefaultAgyBinaryPath())
@@ -317,27 +329,79 @@ func (a *InstalledAgents) InWsl(distro string) []string {
 	if !wslDistroName.MatchString(distro) {
 		return nil
 	}
+	return a.elsewhere(distro, func() string {
+		ctx, cancel := context.WithTimeout(context.Background(), wslProbeTimeout)
+		defer cancel()
+		return a.o.Run(ctx, "wsl.exe", WslProbeArgs(distro), "", nil)
+	})
+}
+
+// probedMark ends the answer of a shell that went through the probe.
+const probedMark = "@@alma-probed"
+
+// MachineProbeScript looks for the agents on another of hc's machines, in
+// the user's own login shell there: a tab types the agent's name into that
+// shell, so a command its PATH hasn't can't be started, wherever it lies.
+// Only when that shell can't say (fish reads no sh, or it broke off) are the
+// usual install folders looked in.
+func MachineProbeScript() string {
+	probe := strings.TrimSuffix(ShellProbeScript(), "exit 0") + "echo " + probedMark
+	return `s=${SHELL:-$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7)}` + "\n" +
+		`o=$(TERM=dumb "${s:-/bin/sh}" -ilc ` + machineShq(probe) + ` </dev/null 2>/dev/null)` + "\n" +
+		`case "$o" in *` + probedMark + `*) printf '%s\n' "$o"; exit 0 ;; esac` + "\n" +
+		`PATH="$PATH:$HOME/.local/bin:$HOME/.bun/bin:$HOME/.npm-global/bin:/opt/homebrew/bin:/usr/local/bin"; ` + ShellProbeScript()
+}
+
+// OnMachine is the kinds a tab on machine can start; nil when the machine
+// won't answer, or has none.
+func (a *InstalledAgents) OnMachine(exec MachineExec, machine string) []string {
+	if exec == nil {
+		return nil
+	}
+	return a.elsewhere("ssh\x00"+machine, func() string {
+		res, err := exec(machine, MachineProbeScript(), int(wslProbeTimeout/time.Second))
+		if err != nil {
+			return ""
+		}
+		return string(res.Stdout)
+	})
+}
+
+// elsewhere is Kinds for another system, looked at with probe and kept a
+// minute under key.
+func (a *InstalledAgents) elsewhere(key string, probe func() string) []string {
 	now := a.o.Now()
 	a.mu.Lock()
-	if seen := a.wsl[distro]; seen != nil && now.Sub(seen.at) < installedTTL {
+	if seen := a.wsl[key]; seen != nil && now.Sub(seen.at) < installedTTL {
 		a.mu.Unlock()
 		<-seen.done
 		return seen.kinds
 	}
 	run := &wslRun{at: now, installedRun: installedRun{done: make(chan struct{})}}
-	a.wsl[distro] = run
+	a.wsl[key] = run
 	a.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), wslProbeTimeout)
-	defer cancel()
-	run.kinds = orderedKinds(ParseShellProbe(a.o.Run(ctx, "wsl.exe", WslProbeArgs(distro), "", nil)))
+	run.kinds = orderedKinds(ParseShellProbe(probe()))
 	close(run.done)
 	return run.kinds
 }
 
+// machineOfWorkspace is the machine a workspace is on, "" for this one.
+func machineOfWorkspace(snapshot any, workspaceID string) string {
+	list, _ := val(objOf(snapshot), "workspaces").([]any)
+	for _, v := range list {
+		if w := objOf(v); w != nil && val(w, "workspace_id") == workspaceID {
+			machine, _ := strAt(w, "machine")
+			return machine
+		}
+	}
+	return ""
+}
+
 // installedAgentsRoute is GET /api/herdr/agents: the agents a new tab can
 // start here, for the New Tab menus; null when it can't tell. With
-// ?workspace=, a workspace inside WSL lists the distro's agents; with
-// ?folder= (a board's place), a folder inside WSL does.
+// ?workspace=, a workspace inside WSL lists the distro's agents, and one
+// on another machine that machine's; with ?folder= (a board's place), a
+// folder inside WSL does; ?machine= asks about a machine itself.
 func (s *Service) installedAgentsRoute(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	rt := s.Runtime
 	if rt == nil || rt.Installed == nil {
@@ -346,6 +410,18 @@ func (s *Service) installedAgentsRoute(w http.ResponseWriter, r *http.Request, _
 	q, ok := paneQuery(r)
 	if !ok {
 		return httpx.ErrDefer
+	}
+	machine := q["machine"]
+	if ws := q["workspace"]; ws != "" && machine == "" {
+		machine = machineOfWorkspace(rt.snapshot(), ws)
+	}
+	if machine != "" {
+		var installed any
+		if in := rt.Installed.OnMachine(rt.Router.machineExec(), machine); in != nil {
+			installed = stringsAny(in)
+		}
+		httpx.JSON(w, r, http.StatusOK, obj("installed", installed, "machine", machine))
+		return nil
 	}
 	distro := ""
 	if rt.Installed.o.GOOS == "windows" {
@@ -371,6 +447,9 @@ func (s *Service) installedAgentsRoute(w http.ResponseWriter, r *http.Request, _
 	out := obj("installed", installed)
 	if rt.AgentSetup != nil {
 		out.Set("installable", stringsAny(rt.AgentSetup.Installable()))
+	}
+	if list := rt.Accounts.List(); rt.CoreSource != nil && len(list) > 0 {
+		out.Set("accounts", accountsJSON(list))
 	}
 	httpx.JSON(w, r, http.StatusOK, out)
 	return nil

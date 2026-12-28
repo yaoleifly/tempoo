@@ -151,14 +151,14 @@ func TestSbRowEndButtonsPinned(t *testing.T) {
 			// Mid-drag: the armed Delete stays out while the handle moves
 			// (armed without the pointer on it: it only leaves when the
 			// pointer has been on it and goes).
-			a.armedDelete, a.armedAt, a.armedHovered = "t2", time.Now(), false
+			a.armedDelete, a.armedAt, a.armedHovered = "t2", tt.Now(), false
 			frames(tt, 5)
 			for _, w := range []float32{300, sbMinW()} {
 				drag(w, func() {
 					check(fmt.Sprintf("mid-drag→%.0f", w), "Click again to confirm")
 					shot(tt, fmt.Sprintf("%s-middrag-%03.0f", name, w))
 				})
-				a.armedDelete, a.armedAt, a.armedHovered = "t2", time.Now(), false
+				a.armedDelete, a.armedAt, a.armedHovered = "t2", tt.Now(), false
 				frames(tt, 3)
 			}
 		}

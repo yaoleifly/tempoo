@@ -64,8 +64,15 @@ func TestD1PlanImageSlices(t *testing.T) {
 	// whole: its two slices were nearly the same picture (Discord: humorce).
 	eq(d1PlanImageSlices(1600, 200), d1ImageSlice{SW: 1600, SH: 200, Width: 1600, Height: 200})
 	eq(d1PlanImageSlices(400, 2000), d1ImageSlice{SW: 400, SH: 2000, Width: 400, Height: 2000})
-	if s := d1PlanImageSlices(2880, 300); len(s) != 2 {
-		t.Fatalf("a full-width strip on a 2x screen: %+v", s)
+	// So does a strip of a window on a 2x screen: cut, its left and right
+	// halves went out as two pictures (Discord: xiaoyumuxi).
+	eq(d1PlanImageSlices(2880, 300), d1ImageSlice{SW: 2880, SH: 300, Width: 2000, Height: 208})
+	eq(d1PlanImageSlices(4000, 1000), d1ImageSlice{SW: 4000, SH: 1000, Width: 2000, Height: 500})
+	// Whole, these would keep less than half their size: still cut.
+	for _, size := range [][2]int{{4001, 1000}, {5120, 1440}, {300, 4000}, {1170, 3000}} {
+		if s := d1PlanImageSlices(size[0], size[1]); len(s) < 2 {
+			t.Fatalf("%v goes whole: %+v", size, s)
+		}
 	}
 	if d1SliceName("shot.png", 1, 3, "image/jpeg") != "shot (2 of 3).jpg" || d1SliceName(".png", 0, 2, "") != "image (1 of 2).jpg" || d1SliceName("logo.png", 0, 2, "image/png") != "logo (1 of 2).png" {
 		t.Fatal("slice names")

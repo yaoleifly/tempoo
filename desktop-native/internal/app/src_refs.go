@@ -493,6 +493,11 @@ func srcMix(a, b ui.Color, t float32) ui.Color { return a.Mix(b, t) }
 // reference's card-variant ReferenceChip, else AlmaLink's card, else the
 // struck-through invalid link.
 func (a *App) srcAlmaObject(dest, text string, size float32) (markdown.InlineObject, bool) {
+	o, ok := a.srcAlmaBox(dest, text, size)
+	return srcChipRoom(o, mzOccTouch(dest)), ok
+}
+
+func (a *App) srcAlmaBox(dest, text string, size float32) (markdown.InlineObject, bool) {
 	key, dest := mzOccSplit(dest) // mz_src.go: one hover per occurrence
 	text = mzOccStrip(text)
 	s := a.srcS()

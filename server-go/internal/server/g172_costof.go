@@ -58,7 +58,7 @@ func (s *Server) costOfGo(ctx context.Context, model string, usage any) (float64
 	if !ok {
 		return 0, false
 	}
-	return legion.Cost(u, p), true
+	return legion.CostOfTotals(u, p), true
 }
 
 // costNum is a number field read as `x ?? 0`; ok false for one that is

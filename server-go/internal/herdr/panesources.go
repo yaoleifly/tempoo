@@ -66,6 +66,8 @@ type PaneSourcesOptions struct {
 	ScheduledSend func(paneID string) *ScheduledSend
 	// PermissionMode reports a pane's permission tier ("ask" | "bypass"), "" for none.
 	PermissionMode func(paneID string, p *jsonx.Object) string
+	// Account is the further login a pane's agent is on.
+	Account func(paneID string, p *jsonx.Object) (AgentAccount, bool)
 	// RemoteGrokSession finds a remote Grok Build pane's session (nil for none).
 	RemoteGrokSession func(paneID, cwd string, since float64) string
 }
@@ -212,6 +214,7 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 		ObserveUsageLimit: o.ObserveUsageLimit,
 		ScheduledResume:   o.ScheduledResume,
 		PermissionMode:    o.PermissionMode,
+		Account:           o.Account,
 		ScheduledSend:     o.ScheduledSend,
 	}
 	return s

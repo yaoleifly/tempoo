@@ -24,6 +24,7 @@ type g179Start struct {
 	busyFor int
 	sleeps  int
 	picked  string
+	standIn bool
 	pickOK  bool
 }
 
@@ -34,11 +35,11 @@ func newG179Start(t *testing.T) *g179Start {
 	g.p = personalStart{
 		controls: func() bool { return true },
 		db:       func() *sql.DB { return db },
-		pick: func(_ context.Context, _ *sql.DB, _, preferred string) (string, bool) {
+		pick: func(_ context.Context, _ *sql.DB, _, preferred string) (string, bool, bool) {
 			if g.picked != "" {
-				return g.picked, g.pickOK
+				return g.picked, g.standIn, g.pickOK
 			}
-			return preferred, g.pickOK
+			return preferred, false, g.pickOK
 		},
 		startTurn: func(_ string, frame []byte) (string, bool, bool) {
 			g.frames = append(g.frames, string(frame))
@@ -97,6 +98,16 @@ func TestG179PersonalStartTurn(t *testing.T) {
 		t.Fatal("not started")
 	}
 	if want := `{"type":"generate_response","data":{"threadId":"t1","model":"anthropic:claude","userMessage":{"role":"user","parts":[{"type":"text","text":"x"}]}}}`; g.frames[0] != want {
+		t.Errorf("frame %s", g.frames[0])
+	}
+
+	// A model that stands in for the chat's own says so.
+	g = newG179Start(t)
+	g.picked, g.standIn = "anthropic:claude", true
+	if ok, _ := g.p.start(ctx, "t1", "gone:model", "x", "", nil, ""); !ok {
+		t.Fatal("not started")
+	}
+	if want := `{"type":"generate_response","data":{"threadId":"t1","model":"anthropic:claude","standInModel":true,"userMessage":{"role":"user","parts":[{"type":"text","text":"x"}]}}}`; g.frames[0] != want {
 		t.Errorf("frame %s", g.frames[0])
 	}
 

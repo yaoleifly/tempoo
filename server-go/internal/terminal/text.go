@@ -88,13 +88,76 @@ const scrollbackMax = 100_000
 type scrollback struct {
 	s     string
 	units int // s.length in JavaScript
+
+	marks []sizeMark // the grids it was written at, oldest first
+}
+
+// sizeMark says that the output from at (in UTF-16 units) on was written on
+// a screen of that grid. A program that addresses rows by number, as ConPTY
+// does for everything, can only be replayed on the screen it wrote to.
+type sizeMark struct {
+	at   int
+	grid grid
+}
+
+// maxSizeMarks bounds the marks: dragging a window's edge makes one a step.
+const maxSizeMarks = 64
+
+// sized notes that what is appended from here on is written at g.
+func (b *scrollback) sized(g grid) {
+	if n := len(b.marks); n > 0 && b.marks[n-1].at == b.units {
+		b.marks = b.marks[:n-1]
+	}
+	if n := len(b.marks); n > 0 && b.marks[n-1].grid == g {
+		return
+	}
+	b.marks = append(b.marks, sizeMark{b.units, g})
+	if n := len(b.marks) - maxSizeMarks; n > 0 {
+		at := b.marks[0].at
+		b.marks = append(b.marks[:0:0], b.marks[n:]...)
+		b.marks[0].at = at
+	}
+}
+
+// sizedPart is a stretch of the scrollback written at one grid.
+type sizedPart struct {
+	s    string
+	grid grid
+}
+
+// parts cuts the scrollback where its grid changed. The stretches joined
+// are b.s.
+func (b *scrollback) parts() []sizedPart {
+	var out []sizedPart
+	rest, at := b.s, 0
+	for i, m := range b.marks {
+		cut := ""
+		if i+1 < len(b.marks) {
+			cut = sliceUnits(rest, b.marks[i+1].at-at)
+			at = b.marks[i+1].at
+		}
+		if p := rest[:len(rest)-len(cut)]; p != "" {
+			out = append(out, sizedPart{p, m.grid})
+		}
+		rest = cut
+	}
+	return out
 }
 
 func (b *scrollback) append(data string) {
 	b.s += data
 	b.units += utf16Len(data)
 	if b.units > scrollbackMax {
-		b.s, b.units = sliceUnits(b.s, b.units-scrollbackMax), scrollbackMax
+		drop := b.units - scrollbackMax
+		b.s, b.units = sliceUnits(b.s, drop), scrollbackMax
+		first := 0
+		for i := range b.marks {
+			b.marks[i].at = max(b.marks[i].at-drop, 0)
+			if b.marks[i].at == 0 {
+				first = i
+			}
+		}
+		b.marks = b.marks[first:]
 	}
 }
 

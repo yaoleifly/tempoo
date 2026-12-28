@@ -82,6 +82,7 @@ import {
     type MemberState,
     type Service,
 } from './battle';
+import { noSquadHere, squadAt } from './place';
 
 export class LegionError extends Error {
     constructor(
@@ -303,18 +304,28 @@ export class LegionService {
         return u;
     }
 
-    /** A squad by id or name; with none given, the only one, or the one for `cwd`. */
+    /**
+     * A squad by id or name; with none given, the one for `cwd`. The only
+     * squad there is stands in for a caller that says nothing of where it is,
+     * never for one in another project: a chat in B that ran `alma legion
+     * deploy` became the commander of A's squad, its members at work in A's
+     * folder and their reports in B's chat (X: @0x0000001b).
+     */
     private findSquad(v: unknown, cwd?: string): Squad {
         const k = str(v);
         const all = this.store.squads;
-        let s: Squad | undefined;
-        if (k) s = all.find(x => x.id === k) ?? all.find(x => x.name.toLowerCase() === k.toLowerCase());
-        else {
-            if (cwd) s = all.filter(x => cwd === x.cwd || cwd.startsWith(x.cwd + path.sep)).sort((a, b) => b.cwd.length - a.cwd.length)[0];
-            if (!s && all.length === 1) s = all[0];
+        if (k) {
+            const s = all.find(x => x.id === k) ?? all.find(x => x.name.toLowerCase() === k.toLowerCase());
+            if (!s) throw new LegionError(404, `no squad ${k}`);
+            return s;
         }
-        if (!s) throw new LegionError(404, k ? `no squad ${k}` : 'which squad? (pass --squad)');
-        return s;
+        if (cwd) {
+            const s = squadAt(all, cwd);
+            if (!s) throw new LegionError(404, noSquadHere(all, cwd));
+            return s;
+        }
+        if (all.length === 1) return all[0];
+        throw new LegionError(404, 'which squad? (pass --squad)');
     }
 
     private findOp(v: unknown, lead?: string): Op {
@@ -549,7 +560,7 @@ export class LegionService {
         const agent = rawAgent && isAgent(rawAgent) ? rawAgent : role === 'cmd' ? 'alma' : 'claude';
         const taken = this.store.units.map(u => u.callsign);
         let callsign = str(b.callsign)?.toLowerCase() ?? nextCallsign(taken);
-        if (!CALLSIGN_RE.test(callsign)) throw new LegionError(400, 'a callsign is lowercase letters, digits and dashes');
+        if (!CALLSIGN_RE.test(callsign)) throw new LegionError(400, 'a callsign is up to 24 letters, digits and dashes, starting with a letter');
         if (taken.includes(callsign)) throw new LegionError(409, `${titleCase(callsign)} is already on the roster`);
         const u = this.newUnit(role, agent, callsign);
         if (str(b.model)) u.model = str(b.model);
@@ -602,7 +613,7 @@ export class LegionService {
         if (Array.isArray(b.skills)) u.skills = (b.skills as unknown[]).map(str).filter((x): x is string => !!x).slice(0, 12);
         if (str(b.callsign)) {
             const c = str(b.callsign)!.toLowerCase();
-            if (!CALLSIGN_RE.test(c)) throw new LegionError(400, 'a callsign is lowercase letters, digits and dashes');
+            if (!CALLSIGN_RE.test(c)) throw new LegionError(400, 'a callsign is up to 24 letters, digits and dashes, starting with a letter');
             if (this.store.units.some(x => x.id !== u.id && x.callsign === c)) throw new LegionError(409, `${titleCase(c)} is already on the roster`);
             u.callsign = c;
         }
@@ -1199,7 +1210,7 @@ export class LegionService {
         if (op.paused) throw new LegionError(409, 'the user paused the squad; wait for resume');
         if (op.phase === 'briefing' && m.role !== 'sco') throw new LegionError(409, 'the briefing is not confirmed yet: file the plan (alma legion plan) and wait for the user’s go');
         if (m.ref && ['starting', 'working', 'needs_you'].includes(m.state))
-            throw new LegionError(409, `${titleCase(m.callsign)} is already at work as #${m.n}; send it more with alma lead send #${m.n}`);
+            throw new LegionError(409, `${titleCase(m.callsign)} is already at work as #${m.n}; send it more with alma lead send ${m.n}`);
         const s = this.store.squads.find(x => x.id === op.squadId);
         const u = this.unit(m.unitId);
         const what = (str(b.title) ?? text.split('\n')[0]).slice(0, 120);

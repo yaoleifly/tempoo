@@ -52,12 +52,13 @@ struct ConnectionLogView: View {
             } else {
                 ScrollViewReader { proxy in
                     List {
+                        // Found by its ForEach id: an .id() on a row has the
+                        // List build every row (AgentLine).
                         ForEach(entries) { e in
                             Row(entry: e)
                                 .listRowInsets(EdgeInsets(top: SettingsGrid.plainRowPadY, leading: SettingsGrid.pageMarginX, bottom: SettingsGrid.plainRowPadY, trailing: SettingsGrid.pageMarginX))
                                 .listRowSeparator(.hidden)
                                 .listRowBackground(Color.clear)
-                                .id(e.id)
                         }
                     }
                     .listStyle(.plain)
@@ -87,7 +88,7 @@ struct ConnectionLogView: View {
                         Label("Share as File", systemImage: "square.and.arrow.up")
                     }
                 } label: {
-                    Image(systemName: copied ? "checkmark" : "square.and.arrow.up")
+                    Label("Export log", systemImage: copied ? "checkmark" : "square.and.arrow.up")
                 }
                 .accessibilityLabel("Export log")
                 .disabled(entries.isEmpty)

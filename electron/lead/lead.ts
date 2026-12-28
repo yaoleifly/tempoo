@@ -708,6 +708,7 @@ export class LeadService {
             children: string[];
             childItems: { ref: string; n: number; agent: LeadAgent; kind: 'alma' | 'herdr'; title: string; state: ChildState; open: LeadOpen }[];
         })[];
+        childThreads: string[];
     } {
         const leads = Object.values(this.store.leads)
             .filter(l => l.active || l.children.some(c => !c.archived))
@@ -741,7 +742,17 @@ export class LeadService {
                     }),
                 };
             });
-        return { leads };
+        // Every Alma chat some lead has as a thread, archived ones and those of
+        // a lead not listed above included: a client keeps them out of its
+        // unread list (postmortem 627).
+        const childThreads = new Set<string>();
+        for (const l of Object.values(this.store.leads)) {
+            for (const c of l.children) {
+                const p = parseRef(c.ref);
+                if (p?.kind === 'alma' && p.threadId && c.ref !== l.ref) childThreads.add(p.threadId);
+            }
+        }
+        return { leads, childThreads: [...childThreads] };
     }
 
     // ── Children ─────────────────────────────────────────────────────

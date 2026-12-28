@@ -3,6 +3,7 @@ import {
     busyReasons,
     lastReplyOnPath,
     parseThreadSend,
+    stoppedReplyMetadata,
     threadRunStatus,
     threadSendContext,
     ThreadSendError,
@@ -78,6 +79,24 @@ describe('lastReplyOnPath', () => {
         u2: { id: 'u2', message: { role: 'user', parts: [{ type: 'text', text: 'next' }] } },
     };
     const at = (id: string) => rows[id];
+    it('a stopped assistant still reports stopped after losing the in-memory outcome', () => {
+        const row: ReplyRow = { id: 'partial', message: { role: 'assistant', parts: [] }, metadata: stoppedReplyMetadata() };
+        const stored = lastReplyOnPath(['u1', 'partial', 'sub'], id => (id === row.id ? row : at(id)));
+        expect(row.metadata).toEqual({ stopped: true, turnEndReason: 'abort' });
+        expect(threadRunStatus({ id: 't', activity: quiet, ...stored, includeReply: false }).state).toBe('stopped');
+    });
+    it('preserves an existing finish reason, including the normal model finish "stop"', () => {
+        for (const [reason, state] of [
+            ['stop', 'done'],
+            ['error', 'error'],
+            ['abort', 'stopped'],
+        ]) {
+            const meta = { turnEndReason: reason };
+            const row = { ...rows.a1, metadata: { ...meta, ...stoppedReplyMetadata(meta) } };
+            const stored = lastReplyOnPath(['a1'], () => row);
+            expect(threadRunStatus({ id: 't', activity: quiet, ...stored, includeReply: false }).state).toBe(state);
+        }
+    });
     it('returns the final text of the last assistant reply, skipping notices and subagent rows', () => {
         const { reply, unanswered } = lastReplyOnPath(['u1', 'a1', 'sub', 'n1'], at);
         expect(unanswered).toBe(false);

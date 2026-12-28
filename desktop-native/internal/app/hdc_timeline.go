@@ -168,7 +168,7 @@ func hdcTlBuild(t *hdcTlSt, all []herdr.ChatItem, srv []herdr.ChatTurn, sending 
 		if hdcTlStarts(it) || len(loc) == 0 {
 			tn := cvTurn{msg: i, length: len(text)}
 			if it.Kind == herdr.KindUser {
-				tn.title = text
+				tn.title = relayShown(text) // relay_note.go
 			} else {
 				tn.body = text
 				lead = true
@@ -251,7 +251,7 @@ func hdcTlBuild(t *hdcTlSt, all []herdr.ChatItem, srv []herdr.ChatTurn, sending 
 					w = hdcTlNewer
 				}
 				text := strings.TrimSpace(srv[j].Text)
-				add(cvTurn{msg: -1, title: text, length: len(text)}, srv[j].ID, w)
+				add(cvTurn{msg: -1, title: relayShown(text), length: len(text)}, srv[j].ID, w)
 			}
 			for _, k := range after[j] {
 				add(loc[k], locID[k], hdcTlRead)
@@ -263,7 +263,7 @@ func hdcTlBuild(t *hdcTlSt, all []herdr.ChatItem, srv []herdr.ChatTurn, sending 
 	}
 	for i := range sending {
 		text := strings.TrimSpace(sending[i].Text)
-		add(cvTurn{msg: -1, title: text, length: len(text)}, "sending:"+sending[i].ID, hdcTlSending)
+		add(cvTurn{msg: -1, title: relayShown(text), length: len(text)}, "sending:"+sending[i].ID, hdcTlSending)
 	}
 	t.bottom = len(t.turns) - 1
 	for t.bottom > 0 && t.where[t.bottom] == hdcTlNewer {

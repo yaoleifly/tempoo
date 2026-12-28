@@ -5,6 +5,8 @@ import me.yetone.alma.networking.LeadOpen
 import me.yetone.alma.networking.LegionJson
 import me.yetone.alma.networking.LegionView
 import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.KeyValue
+import me.yetone.alma.support.PairingScoped
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,7 +45,10 @@ class LegionTest {
           {"id": "a1", "from": "grey-heron", "text": "Refunds too?", "options": ["Yes", "Next round"], "at": 1765190000000},
           {"id": "a0", "from": "grey-heron", "text": "Old one", "options": [], "at": 1765180000000, "answer": "ok", "answeredAt": 1765181000000},
           {"id": "a2", "from": "quiet-fox", "text": "Rework?", "options": ["once_more", "withdraw"], "kind": "rework", "at": 1765190001000},
-          {"id": "a3", "from": "commander", "text": "Over budget", "options": ["raise", "end"], "kind": "budget", "at": 1765190002000}
+          {"id": "a3", "from": "commander", "text": "Over budget", "options": ["raise", "end"], "kind": "budget", "at": 1765190002000},
+          {"id": "a4", "from": "commander", "text": "Which database?", "options": [], "at": 1765190003000},
+          {"id": "a5", "from": "quiet-fox", "text": "Run go test?", "options": [], "auto": true, "at": 1765190004000},
+          {"id": "a6", "from": "red-owl", "text": "Closed by itself", "options": [], "auto": true, "at": 1765190004000, "answeredAt": 1765190005000}
         ],
         "board": {"regions": [
           {"dir": "server/ledger", "kind": "dir", "churn": 4, "cells": [{"q": 0, "r": 0}, {"q": 1, "r": -1}, {"q": "x"}], "scouted": true, "owner": "iron-wolf", "state": "taken", "progress": 1},
@@ -79,8 +84,8 @@ class LegionTest {
         assertNull(op.members[1].model)
         assertEquals("rev", op.members[2].role)
         assertEquals(0.47, op.members[1].cost, 1e-9)
-        assertEquals(4, op.asks.size)
-        assertEquals(listOf("a1", "a2", "a3"), op.openAsks.map { it.id })
+        assertEquals(7, op.asks.size)
+        assertEquals(listOf("a1", "a2", "a3", "a4", "a5"), op.openAsks.map { it.id })
         assertEquals("rework", op.asks[2].kind)
         assertEquals(2, op.regions.size)
         assertEquals(2, op.regions[0].cells.size) // a cell with no r is dropped
@@ -123,6 +128,9 @@ class LegionTest {
         val briefing = Legion.summary(withOp(""""phase": "briefing", "round": 0"""))
         assertEquals(LegionSummary.Stage.Briefing, briefing.stage)
         assertEquals("Briefing", Legion.stage(briefing))
+        // The plan is filed: it waits for the user.
+        val filed = Legion.summary(withOp(""""phase": "briefing", "round": 0, "rounds": [{"title": "One", "tasks": [{"callsign": "a", "what": "b"}]}]"""))
+        assertEquals("To confirm", Legion.stage(filed))
         // Paused wins over the phase.
         val paused = Legion.summary(withOp(""""phase": "briefing", "paused": true"""))
         assertEquals("Paused", Legion.stage(paused))
@@ -150,11 +158,12 @@ class LegionTest {
         assertEquals("", Legion.titleCase(""))
     }
 
-    @Test fun asksByMember() {
+    @Test fun whoAsksAndHowItIsAnswered() {
         val v = view()
-        assertEquals("a1", Legion.openAsk(v.op.asks, "grey-heron")?.id)
-        assertNull(Legion.openAsk(v.op.asks, "iron-wolf"))
-        assertEquals(listOf("a3"), Legion.looseAsks(v).map { it.id })
+        // On top of the sheet, with who asks; one that closed itself is over.
+        assertEquals(listOf("Grey-Heron", "Quiet-Fox", "Commander", "Commander", "Quiet-Fox"), v.op.openAsks.map { Legion.asker(v, it) })
+        // Any words answer it, but not the budget, a rework or an approval.
+        assertEquals(listOf("a1", "a4"), v.op.openAsks.filter { Legion.inWords(it) }.map { it.id })
         val rework = v.op.asks.first { it.id == "a2" }
         assertEquals(listOf("Once more", "Withdraw"), rework.options.map { Legion.option(rework, it) })
         val budget = v.op.asks.first { it.id == "a3" }
@@ -183,6 +192,28 @@ class LegionTest {
         val v = LegionJson.view(JsonValue.parse(DevLegion.json))
         assertNotNull(v)
         assertEquals(5, v!!.op.regions.size)
+    }
+
+    // A task typed for a squad and not sent is kept, each squad its own, and
+    // an empty box keeps nothing (as LegionTests.testDraftPerSquad on iOS).
+    @Test fun draftPerSquad() {
+        val map = HashMap<String, String>()
+        val saved = PairingScoped.store
+        PairingScoped.store = object : KeyValue {
+            override fun get(key: String) = map[key]
+            override fun set(key: String, value: String?) { if (value == null) map.remove(key) else map[key] = value }
+            override fun contains(key: String) = map.containsKey(key)
+        }
+        try {
+            assertEquals("", LegionDraft.text("a"))
+            LegionDraft.keep("Ship offline\nmode ", "a")
+            assertEquals("Ship offline\nmode ", LegionDraft.text("a"))
+            assertEquals("", LegionDraft.text("b"))
+            LegionDraft.keep(" \n", "a")
+            assertTrue(map.isEmpty())
+        } finally {
+            PairingScoped.store = saved
+        }
     }
 
     @Test fun openRequestGoesStale() {

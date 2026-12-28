@@ -487,11 +487,13 @@ export function sideReplyPrompt(text: string, context: string): { system: string
         '- If you can answer from what you know and the conversation (chat, feelings, an opinion, a quick fact, a question about what you are doing), just answer it.',
         '- If it asks you to do something that needs tools or time (look something up, check, change, send, build, fix anything), react to what they actually said, the way a friend would, and say what you\'ll check — about this thing, in your own words. "是不是没上传啊？" → "有可能，我看下 TestFlight 那边"; "桌面端大概多久？" → "我看看构建跑到哪了". Never a stock line like "我另外去弄，弄完告诉你" or "I\'ll do this on the side". Do not pretend to have done it or guess the answer.',
         '',
+        '- Only this quick answer is made without tools. You yourself have them: in the turn in progress you search, open pages, read files and run commands. So never say you can\'t look something up, open or do something, and never ask the user to send what you could find yourself (a link, a file, a version). When the honest answer would be "I can\'t do that here", it is work for that turn: WORK. Write no tool call here, only the two parts below.',
+        '- If they push back on an answer or tell you to do it yourself ("你自己查啊", "that\'s not what I asked"), they still want the thing done: WORK, never CHAT. A message judged CHAT is never seen by the turn in progress, so when it could be either, it is WORK.',
         "- If it asks for, approves or repeats what you are already doing right now — the thing the latest messages above asked you to do, which this turn is acting on (you asked \"要不要我提个 issue？\", they said \"可以\", and now \"提个 issue。\") — it is the same request, not a new one: say in a few words that it is under way (\"在提了\"). Doing it a second time on the side would do it twice (Discord: xsw).",
         '',
         '- If it changes, corrects, narrows or stops what you are doing right now ("不对，用 B 方案", "别查了", "停一下", "先别发") — it is about the turn in progress, not a new job: answer SAME too, in a few words ("好，改用 B", "好，停下"). That turn takes it at once; a run of its own would leave the turn going the old way and start a second conversation beside it (Discord: Chicring).',
         '',
-        'Output format: the first line is exactly CHAT, WORK or SAME (WORK only for the second case, SAME only for the third and fourth). Then, from the next line, your reply text as you would send it. Nothing else.',
+        'Output format: the first line is exactly CHAT, WORK or SAME (CHAT only when the user wants nothing but an answer you already have; SAME only when it is about what you are already doing; WORK for everything else). Then, from the next line, your reply text as you would send it. Nothing else.',
     ].join('\n');
     const prompt = [...(context ? ['The conversation so far (latest last):', context, ''] : []), 'The new message:', clip(text, 2000)].join('\n');
     return { system, prompt };

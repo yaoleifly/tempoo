@@ -357,6 +357,12 @@ func (h *windowHost) event(ev platform.SurfaceEvent) bool {
 			r.Invalidate()
 		}
 	}
+	if ev.Kind == platform.SurfaceFocus { // alma patch
+		if r, ok := h.gpu.(refresher); ok {
+			r.Refresh()
+			h.requestFrame()
+		}
+	}
 	if ev.Kind == platform.SurfaceFrame {
 		if ev.Paced && h.waitDisplay(time.Now()) {
 			return true
@@ -421,6 +427,11 @@ type gpuRenderer interface {
 // size, as a GtkGLArea makes its buffers anew as GTK allocates it:
 // Invalidate has the next frame draw whole.
 type invalidator interface{ Invalidate() }
+
+// refresher is a GPU renderer whose window another program may have drawn
+// over while it was behind: Refresh has the next frames draw whole. (alma
+// patch)
+type refresher interface{ Refresh() }
 
 // wideRenderer is a GPU renderer that can draw the colors of scenes outside
 // the sRGB gamut (Metal's).

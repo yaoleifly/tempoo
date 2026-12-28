@@ -123,6 +123,8 @@ export interface GenerateChatResponseOptions {
     /** A side question (readOnlyTurn.ts): only the reading tools. */
     readOnly?: boolean;
     ephemeralModel?: boolean;
+    /** The model stands in for the chat's own on this turn: the chat keeps its own. */
+    standInModel?: boolean;
     userMessageMetadata?: Record<string, unknown>;
     // Ephemeral context from channel bridges (platformHint, groupChatContext, etc.)
     // Injected only into the current AI request, NOT stored in DB, to prevent
@@ -185,6 +187,8 @@ export interface TurnContext {
     /** G7 4.3 step 3 part 3: the send carried a user message (Go's savedUserMessageId is null without one). */
     withUserMessage?: boolean;
     messages: UIMessage[];
+    /** Messages before ephemeralContext / QuickChat screen context injection, used for pre-turn tool/skill/memory analysis. */
+    analysisMessages?: UIMessage[];
     abortController: AbortController;
     workspacePath: string | null;
     workspaceHostId: string | null;
@@ -220,6 +224,8 @@ export interface TurnAttempt {
     /** The turn's model is not confirmed to see images (vision undefined), so any it was sent went on trust. */
     imagesUnconfirmed?: boolean;
     messageStorageId: string | undefined;
+    /** The rows this attempt wrote before steering messages moved it on to `messageStorageId`, oldest first. */
+    earlierBubbleIds?: string[];
     retryReplacementStorageId: string | null;
     activeProviderId: string | undefined;
     /**

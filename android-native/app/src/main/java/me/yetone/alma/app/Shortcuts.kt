@@ -74,13 +74,12 @@ object AlmaWidgetRoute {
     }
 }
 
-/** What a shortcut says when it can't do its part, in Chinese when the
- *  phone is (as HoldToTalk.Words). */
+/** What a shortcut says when it can't do its part, in Chinese or Korean when
+ *  the phone is (as HoldToTalk.Words). */
 object ShortcutWords {
-    private val zh: Boolean get() = me.yetone.alma.support.L10n.chinese
-    val connectFirst: String get() = if (zh) "先连上你的 Mac" else "Connect to your Mac first"
+    private fun p(en: String, zh: String, ko: String) = when (me.yetone.alma.support.L10n.lang) { "zh" -> me.yetone.alma.support.L10n.zh(zh); "ko" -> ko; else -> en }
+    val connectFirst: String get() = p("Connect to your Mac first", "先连上你的 Mac", "먼저 Mac에 연결하세요")
     val connectFirstDetail: String
-        get() = if (zh) "在电脑上打开 Alma → 设置 → 远程访问，扫描配对二维码。"
-        else "On your computer, open Alma → Settings → Remote Access and scan the pairing code."
-    val offline: String get() = if (zh) "Mac 未连接，连上后会发出" else "Your Mac is offline; it sends once connected"
+        get() = p("On your computer, open Alma → Settings → Remote Access and scan the pairing code.", "在电脑上打开 Alma → 设置 → 远程访问，扫描配对二维码。", "컴퓨터에서 Alma → 설정 → 원격 접속을 열고 페어링 코드를 스캔하세요.")
+    val offline: String get() = p("Your Mac is offline; it sends once connected", "Mac 未连接，连上后会发出", "Mac이 오프라인이에요. 연결되면 보내요")
 }

@@ -125,8 +125,8 @@ func (s *Service) localFollowUp(threadID string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), controlTimeout)
 	defer cancel()
-	var model *string
-	if err := s.ctl.DB().QueryRowContext(ctx, `SELECT model FROM chat_threads WHERE id = ?`, threadID).Scan(&model); err != nil || model == nil || *model == "" {
+	frame := s.localFollowUpFrame(ctx, threadID)
+	if frame == nil {
 		return // `if (model)`
 	}
 	claim, ok := s.ClaimIdle(threadID)
@@ -134,18 +134,38 @@ func (s *Service) localFollowUp(threadID string) {
 		log.Printf("[Steering] thread %s: busy at the follow-up turn; the generation holding it has the steers in its history", threadID)
 		return
 	}
+	if !s.SendClaimed(threadID, claim, "go-turn-end", frame) {
+		log.Printf("[Steering] thread %s: follow-up turn not sent from Go", threadID)
+	}
+}
+
+// localFollowUpFrame is that turn's generate_response (nil: the chat has no
+// model), on the chat's own model or, when that one cannot answer, on the one
+// standing in for it, as the turn before it ran.
+func (s *Service) localFollowUpFrame(ctx context.Context, threadID string) []byte {
+	var model *string
+	if err := s.ctl.DB().QueryRowContext(ctx, `SELECT model FROM chat_threads WHERE id = ?`, threadID).Scan(&model); err != nil || model == nil || *model == "" {
+		return nil
+	}
+	standIn := false
+	if s.ctl.TurnModel != nil {
+		if m, in := s.ctl.TurnModel(ctx, threadID); m != "" {
+			*model, standIn = m, in
+		}
+	}
 	data := jsonx.NewObject()
 	data.Set("threadId", threadID)
 	data.Set("model", *model)
+	if standIn {
+		data.Set("standInModel", true)
+	}
 	data.Set("userMessage", nil)
 	data.Set("source", "steering-followup")
 	data.Set("goSettle", true)
 	frame := jsonx.NewObject()
 	frame.Set("type", "generate_response")
 	frame.Set("data", data)
-	if !s.SendClaimed(threadID, claim, "go-turn-end", jsonx.Marshal(frame)) {
-		log.Printf("[Steering] thread %s: follow-up turn not sent from Go", threadID)
-	}
+	return jsonx.Marshal(frame)
 }
 
 // SteerSend (G27 slice 5) is steerActiveGeneration for a steer Go builds

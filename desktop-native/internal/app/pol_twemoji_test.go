@@ -72,7 +72,7 @@ func TestPolTwFind(t *testing.T) {
 
 // Every file's first code point gets past the scan's cheap reject.
 func TestPolTwStartsCovered(t *testing.T) {
-	polTwOnce.Do(polTwLoad)
+	polTwOnce.Do(func() { polTwLoad(polTwArchive()) })
 	if len(polTwIndex) < 4000 {
 		t.Fatalf("index holds %d files", len(polTwIndex))
 	}

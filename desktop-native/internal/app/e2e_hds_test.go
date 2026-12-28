@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -61,6 +62,54 @@ func hdsFixture(p4 string) map[string]any {
 	}
 }
 
+// hdsFakeDone, set by a test, makes the fake a computer that keeps what is
+// Done; without one it answers as an older Alma.
+var hdsFakeDone *hdsDoneFake
+
+type hdsDoneFake struct {
+	mu          sync.Mutex
+	tabs, later map[string]int64
+}
+
+func (f *hdsDoneFake) serve(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	mine, other := f.tabs, f.later
+	if strings.HasSuffix(r.URL.Path, "/later") {
+		mine, other = f.later, f.tabs
+	}
+	if r.Method == http.MethodPut {
+		var in struct {
+			Tab         string `json:"tab"`
+			Done, Until any
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		delete(mine, in.Tab)
+		if v, ok := in.Until.(float64); ok && v > 0 {
+			mine[in.Tab] = int64(v)
+		}
+		switch v := in.Done.(type) {
+		case float64:
+			mine[in.Tab] = int64(v)
+		case bool:
+			if v {
+				mine[in.Tab] = time.Now().UnixMilli()
+			}
+		}
+		if mine[in.Tab] > 0 {
+			delete(other, in.Tab)
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"tabs": mine})
+}
+
+func (f *hdsDoneFake) at(tab string) int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.tabs[tab]
+}
+
 // hdsFakeMutedTabs, set by a test, are the tabs the fake says are muted.
 var hdsFakeMutedTabs []string
 
@@ -85,6 +134,8 @@ func hdsFakeHerdr(t *testing.T) string {
 			js(w, map[string]any{"workspaces": []any{}, "tabs": tabs})
 		case strings.HasSuffix(r.URL.Path, "/rpc"):
 			js(w, map[string]any{"result": map[string]any{}})
+		case hdsFakeDone != nil && (strings.HasSuffix(r.URL.Path, "/done") || strings.HasSuffix(r.URL.Path, "/later")):
+			hdsFakeDone.serve(w, r)
 		case strings.HasSuffix(r.URL.Path, "/chat"):
 			id := r.URL.Query().Get("pane")
 			js(w, map[string]any{"page": map[string]any{"start": 0, "end": 1, "items": []any{map[string]any{

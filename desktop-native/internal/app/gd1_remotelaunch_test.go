@@ -86,6 +86,8 @@ func TestGd1SettingsRoundTrip(t *testing.T) {
 			"remoteLaunch": map[string]any{"openOnLaunch": "ask", "clientOnly": false, "lastWindow": "remote", "lastHostId": "mac"},
 		})
 		gd1Eq(t, gd1LanguageFromJSON(js), "zh")
+		gd1Eq(t, gd1LanguageFromJSON(`{"general":{"language":"system"}}`), "")
+		gd1Eq(t, gd1LanguageFromJSON(`{"general":{"language":"auto"}}`), "")
 	})
 	t.Run("a renderer save cannot roll back the host the user was last in", func(t *testing.T) {
 		stored := map[string]any{"remoteLaunch": map[string]any{"openOnLaunch": "lastRemote", "clientOnly": false, "lastWindow": "remote", "lastHostId": "pc"}}

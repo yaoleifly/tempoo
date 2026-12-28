@@ -53,7 +53,8 @@ class AgyPaneTest {
         assertTrue(pane(""","agent":"agy"""").opensInChat)
         val named = pane(""","agent":"agy","agent_session":{"agent":"agy","kind":"id","value":"7b4b53b1-0bb4-4391-b86e-680cea68e587"}""")
         assertTrue(named.hasChat)
-        assertFalse(named.canRestart)
+        assertTrue(named.canRestart)
+        assertFalse(pane(""","agent":"agy"""").canRestart)
         assertEquals("Antigravity", named.agentName)
         assertTrue(named.commandShowsOnScreen("/model"))
     }

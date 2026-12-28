@@ -189,7 +189,7 @@ func (a *App) artRailButtonIn(c *ui.Context, p *theme.Palette, s *artState, t ar
 		size = tbToolIcon
 	}
 	b := a.artRailIconKeys(c.Key("art-rail-"+t.id), p, t.icon, size, p.MutedForeground, label, a.kbTipKeys(artTabBinding[t.id]), strip, func() {
-		running := t.id == artTabPreview && s.preview != nil && s.preview.Status == "running"
+		running := t.id == artTabPreview && !(s.hd && s.threadID != s.lastCurrent) && s.preview != nil && s.preview.Status == "running"
 		if running {
 			ui.Box(c).Absolute().Top(3.25).Right(3.25).Size(6.5, 6.5).Radius(3.25).
 				Background(ui.RGB(0x10, 0xb9, 0x81)).Shadow(0, 0, 6, 0, ui.RGBA(123, 167, 145, 0.6))

@@ -237,6 +237,9 @@ func (s *Session) endLocked(gone bool) {
 	relock := s.unlockedByPhone || h.owedRelock
 	h.owedRelock = relock && !lastSocket
 	relock = relock && lastSocket
+	if lastSocket {
+		h.letSleepLocked(s.leaving)
+	}
 	h.mu.Unlock()
 	// A key or mouse button still held as the link dropped would stay stuck
 	// down on the Mac and swallow subsequent clicks.

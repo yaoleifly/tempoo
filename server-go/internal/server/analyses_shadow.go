@@ -78,17 +78,14 @@ func (s *Server) analysesInputs(ctx context.Context, db *sql.DB, threadID string
 	if s.Settings == nil || s.Skills == nil || s.Workspaces == nil {
 		return a, "no settings, skills or workspaces service"
 	}
-	// turn.messages carries the ephemeral context (the personal agent's
-	// main-conversation text, the harness notice) by the analyses frame.
-	eph, ephWhy := s.goEphemeral(ctx, db, threadID, e.HasText, e.Source(), e.Ephemeral)
-	if ephWhy != "" {
-		return a, "ephemeral context: " + ephWhy
-	}
-	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{RetryOf: e.RetryOf, Source: e.Source(), Ephemeral: eph, HostZone: s.hostZone()})
+	// Pre-turn analyses inspect the clean pre-ephemeral user message (RawPrompt),
+	// matching Node's turn.analysisMessages so injected personal/room/QuickChat
+	// boilerplate does not pollute tool, skill, or memory selection.
+	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{RetryOf: e.RetryOf, Source: e.Source(), HostZone: s.hostZone()})
 	if err != nil {
 		return a, "messages: " + err.Error()
 	}
-	a.Messages = res.Prompt
+	a.Messages = res.RawPrompt
 	if t := res.Thread; t != nil {
 		a.HasThread = true
 		v, err := s.turnSkillIDs(ctx, threadID, e, t)

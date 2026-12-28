@@ -161,6 +161,8 @@ type Pane struct {
 	// PermissionMode is the per-pane permission tier ("ask" or "bypass") for
 	// supported coding agent panes; "" for other panes or older servers.
 	PermissionMode string
+	// Account is the login its agent runs on; empty on the default one.
+	Account AgentAccount
 }
 
 // PaneUsageLimit mirrors the server's usage_limit pane field.
@@ -382,6 +384,7 @@ func ParseSnapshot(v any) Snapshot {
 			BlockedKind: jstr(p, "blocked_kind"), UsageLimit: usageLimit, Disconnected: disc, ScheduledResume: schedResume,
 			ScheduledSend:  ParseScheduledSend(p["scheduled_send"]),
 			PermissionMode: jstr(p, "permission_mode"),
+			Account:        parseAccount(p["account"]),
 		})
 	}
 	return s
@@ -466,14 +469,14 @@ func AgentHasChat(agent string) bool {
 	return agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy" || agent == "opencode" || agent == "grok"
 }
 
-// PaneCanRestart is whether the computer can quit the agent and reopen it
-// (agy has no resume Alma can run).
+// PaneCanRestart is whether the computer can quit the agent and reopen its
+// session (OpenCode and Grok Build can't yet).
 func PaneCanRestart(p Pane) bool {
 	if p.Disconnected != nil && p.Disconnected.SessionID != "" {
 		a := p.Disconnected.Agent
-		return a == "claude" || a == "codex" || a == "pi" || a == "omp"
+		return a == "claude" || a == "codex" || a == "pi" || a == "omp" || a == "agy"
 	}
-	return PaneHasChat(p) && p.Agent != "" && p.Agent != "agy" && p.Agent != "opencode" && p.Agent != "grok"
+	return PaneHasChat(p) && p.Agent != "" && p.Agent != "opencode" && p.Agent != "grok"
 }
 
 // Per-pane permission tiers for interactive coding agents.
@@ -1119,7 +1122,7 @@ func InstalledKinds(installed []AgentKind) []AgentKindInfo {
 func RestartErrorMessage(code, detail, name string) string {
 	switch code {
 	case "quit_timeout":
-		return name + " wouldn't quit, even when it was killed."
+		return "Timed out waiting for " + name + " to exit. Check the terminal before retrying."
 	case "start_failed":
 		if detail != "" {
 			return name + " quit but didn't open again: " + detail

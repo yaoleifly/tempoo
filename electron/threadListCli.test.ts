@@ -39,7 +39,7 @@ describe('real thread list CLI bounded metadata contract', () => {
     it('limits after actual project filtering, including the workspace alias', async () => {
         for (const flag of ['--project', '--workspace']) {
             const { stdout } = await cli('threads', '1', flag, 'project /一', '--json');
-            expect(JSON.parse(stdout)).toEqual([{ id: 't10', title: 'Title 10', workspaceId: 'project /一' }]);
+            expect(JSON.parse(stdout)).toEqual([{ id: 't10', title: 'Title 10', workspaceId: 'project /一', archived: false }]);
         }
     });
     it('all returns the visible set, while a bounded list explicitly discloses omitted metadata', async () => {

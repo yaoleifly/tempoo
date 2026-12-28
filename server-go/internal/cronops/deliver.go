@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 	"unicode/utf16"
 
@@ -39,6 +40,9 @@ func (o *Ops) deliver(b *jsonx.Object) (*jsonx.Object, error) {
 		// Never the Telegram send below: a Feishu/Lark chat id is not a
 		// Telegram chat.
 		return o.deliverFeishu(b)
+	}
+	if p, _ := b.Val("platform").(string); strings.HasPrefix(p, "plugin:") {
+		return o.deliverPlugin(b, p)
 	}
 	if o.Telegram == nil {
 		return nil, errDefer // the telegram group is Node's
@@ -144,6 +148,24 @@ func (o *Ops) deliverFeishu(b *jsonx.Object) (*jsonx.Object, error) {
 		return nil, errDefer
 	}
 	if err != nil {
+		return nil, err
+	}
+	return jsonx.NewObject(), nil
+}
+
+// deliverPlugin sends a job's result to a chat of a plugin's channel.
+func (o *Ops) deliverPlugin(b *jsonx.Object, channel string) (*jsonx.Object, error) {
+	target, _ := b.Val("target").(string)
+	text, ok := b.Val("text").(string)
+	if target == "" || !ok {
+		return nil, errors.New("Delivery to " + channel + " needs a chat")
+	}
+	if o.Plugin == nil {
+		return nil, errors.New("Channels of plugins are not available here")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	if err := o.Plugin(ctx, channel, target, text); err != nil {
 		return nil, err
 	}
 	return jsonx.NewObject(), nil

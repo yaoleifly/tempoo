@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,10 +47,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.style.TextAlign
 import me.yetone.alma.design.*
 import me.yetone.alma.app.LocalApp
+import me.yetone.alma.chat.LiveThinking
+import me.yetone.alma.chat.LocalSideChatDoor
 import me.yetone.alma.chat.MacVoice
 import me.yetone.alma.chat.MessageContextMenu
 import me.yetone.alma.chat.MessageMenu
 import me.yetone.alma.chat.MessagePreview
+import me.yetone.alma.chat.MessageRole
 import me.yetone.alma.chat.SelectTextSheet
 import me.yetone.alma.chat.SpeechText
 import kotlinx.coroutines.launch
@@ -67,7 +71,11 @@ import me.yetone.alma.support.RemoteImage
 @Composable
 fun AgentChatItemView(item: HerdrChatItem, run: Int = 1) {
     when (item.kind) {
-        HerdrChatItem.Kind.User -> UserBubble(item)
+        HerdrChatItem.Kind.User -> {
+            // A lead's report or an operation's words: Alma's, not the user's (RelayNote.kt).
+            val note = remember(item.text) { me.yetone.alma.chat.RelayNote.of(AgentQueued.display(item.text ?: "")) }
+            if (note != null) me.yetone.alma.chat.RelayNoteRow(note) else UserBubble(item)
+        }
         HerdrChatItem.Kind.Assistant -> AssistantText(item.text ?: "", item.id)
         HerdrChatItem.Kind.Thinking -> ThinkingView(item.text ?: "")
         HerdrChatItem.Kind.Tool -> item.tool?.let { tool ->
@@ -75,7 +83,7 @@ fun AgentChatItemView(item: HerdrChatItem, run: Int = 1) {
             if (ask != null) me.yetone.alma.chat.AnsweredQuestionCard(ask) else AgentToolCard(tool)
         }
         HerdrChatItem.Kind.Notice -> NoticeView(item, run)
-        HerdrChatItem.Kind.Recap -> RecapView(item.text ?: "")
+        HerdrChatItem.Kind.Recap -> RecapView(item.text ?: "", item.ask)
         HerdrChatItem.Kind.Teammate -> TeammateView(item)
     }
 }
@@ -247,8 +255,12 @@ private fun AgentStepsGroup(
     held: Boolean = false,
     liveThought: Boolean = false,
 ) {
-    var open by remember { mutableStateOf(false) }
-    var collapsedThoughts by remember { mutableStateOf(emptySet<String>()) }
+    // The reader's fold, null until one is made; kept while the row is
+    // scrolled away, or a run folded as it went on would be open again.
+    var choice by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    // Each thought's own, by id.
+    var thoughts by remember { mutableStateOf(emptyMap<String, Boolean>()) }
+    val defaults = me.yetone.alma.chat.foldDefaults()
     val tools = items.mapNotNull { it.tool }
     if (tools.isEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -261,6 +273,7 @@ private fun AgentStepsGroup(
     // Live: the steps stay in view while they run, the last few under the
     // count so far, and fold to the line once the turn is done.
     val live = running != null || held
+    val shown = StepsShown.of(choice, live, defaults.tools)
     val aiSummary = if (live) null else me.yetone.alma.chat.ToolGroupSummaryStore.summary(me.yetone.alma.chat.ToolGroupSummaries.herdrKey(items))
     val hasThinking = items.any { it.kind == HerdrChatItem.Kind.Thinking }
     val headerText = when {
@@ -271,7 +284,7 @@ private fun AgentStepsGroup(
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
-            Modifier.clickable(remember { MutableInteractionSource() }, null) { open = !open },
+            Modifier.clickable(remember { MutableInteractionSource() }, null) { choice = shown.tapped },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -289,9 +302,9 @@ private fun AgentStepsGroup(
                 T(AgentTurnEnd.duration(span), IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.tertiary, maxLines = 1)
             }
             if (running == null && tools.any { it.isError }) Sym("exclamationmark.circle", IosFont.caption, Theme.Text.secondary)
-            Chevron(open, Theme.Text.secondary)
+            Chevron(shown != StepsShown.Line, Theme.Text.secondary)
         }
-        AnimatedVisibility(open, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
+        AnimatedVisibility(shown == StepsShown.All, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
             val rule = Theme.Text.primary.copy(alpha = 0.1f)
             Column(
                 Modifier.padding(bottom = 4.dp)
@@ -304,14 +317,13 @@ private fun AgentStepsGroup(
                         if (it.kind == HerdrChatItem.Kind.Thinking) {
                             val itemPrevTime = if (index > 0) items[index - 1].time else prevTime
                             val isLiveThought = liveThought && index == items.lastIndex
-                            val thinkOpen = it.id !in collapsedThoughts
+                            val thinkOpen = thoughts[it.id] ?: !defaults.foldThinking
                             InlineStepThinkingView(
                                 text = it.text ?: "",
                                 label = StepsSummary.thoughtLabel(it, itemPrevTime, isLiveThought),
+                                live = isLiveThought,
                                 open = thinkOpen,
-                                onToggle = {
-                                    collapsedThoughts = if (thinkOpen) collapsedThoughts + it.id else collapsedThoughts - it.id
-                                },
+                                onToggle = { thoughts = thoughts + (it.id to !thinkOpen) },
                             )
                         } else {
                             AgentChatItemView(it)
@@ -320,7 +332,7 @@ private fun AgentStepsGroup(
                 }
             }
         }
-        AnimatedVisibility(!open && live, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
+        AnimatedVisibility(shown == StepsShown.Tail, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
             val rule = Theme.Text.primary.copy(alpha = 0.1f)
             Column(
                 Modifier.padding(bottom = 4.dp)
@@ -334,14 +346,13 @@ private fun AgentStepsGroup(
                     key(it.id) {
                         if (it.kind == HerdrChatItem.Kind.Thinking && liveThought && index == items.lastIndex) {
                             val itemPrevTime = if (index > 0) items[index - 1].time else prevTime
-                            val thinkOpen = it.id !in collapsedThoughts
+                            val thinkOpen = thoughts[it.id] ?: !defaults.foldThinking
                             InlineStepThinkingView(
                                 text = it.text ?: "",
                                 label = StepsSummary.thoughtLabel(it, itemPrevTime, true),
+                                live = true,
                                 open = thinkOpen,
-                                onToggle = {
-                                    collapsedThoughts = if (thinkOpen) collapsedThoughts + it.id else collapsedThoughts - it.id
-                                },
+                                onToggle = { thoughts = thoughts + (it.id to !thinkOpen) },
                             )
                         } else {
                             AgentChatItemView(it)
@@ -350,7 +361,7 @@ private fun AgentStepsGroup(
                 }
             }
         }
-        if (!open && !live && images.isNotEmpty()) {
+        if (shown == StepsShown.Line && !live && images.isNotEmpty()) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 images.forEach { key(it.url) { RemoteImage(HerdrMedia.url(it.url), 200.dp) } }
             }
@@ -362,6 +373,7 @@ private fun AgentStepsGroup(
 private fun InlineStepThinkingView(
     text: String,
     label: String,
+    live: Boolean,
     open: Boolean,
     onToggle: () -> Unit,
 ) {
@@ -381,7 +393,7 @@ private fun InlineStepThinkingView(
             }
             AnimatedVisibility(open, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
                 SelectionContainer {
-                    T(trimmed, IosFont.footnote.italic, Theme.Text.secondary)
+                    LiveThinking(trimmed, live, IosFont.footnote.italic, Theme.Text.secondary)
                 }
             }
         }
@@ -607,12 +619,13 @@ private fun AssistantText(text: String, id: String = "") {
                 }
             }
         },
+        onAskSide = if (id.isEmpty()) null else LocalSideChatDoor.current?.asks(id, paneID ?: "", MessageRole.Assistant),
     ) { selecting = false }
 }
 
 @Composable
 private fun UserBubble(item: HerdrChatItem) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+    Row(Modifier.fillMaxWidth().goesOut(LocalAgentRowKey.current ?: item.id, on = item.id.startsWith("sending-")), horizontalArrangement = Arrangement.End) {
         // At most the width left after 48pt (a weighted Spacer is measured
         // last and would get nothing).
         Spacer(Modifier.width(48.dp))
@@ -643,7 +656,10 @@ private fun UserBubble(item: HerdrChatItem) {
                 val bodyText = rest.ifEmpty { text }
                 // Measured before its fill and padding: the flight lands on
                 // the whole pill (design/SendFlight.kt).
-                val bubble = Modifier.sendFlightTarget(item.id).contextMenuAnchor(anchor).longPressMenu { menu = true }
+                val row = LocalAgentRowKey.current ?: item.id
+                val bubble = Modifier.sendFlightTarget(row)
+                    .bubbleSpot(BubbleHandover.Place.Chat, row, leaves = item.id.startsWith("sending-"))
+                    .contextMenuAnchor(anchor).longPressMenu { menu = true }
                     .background(Theme.Bubble.user, RoundedCornerShape(Theme.Radius.bubble))
                     .padding(horizontal = 14.dp, vertical = 10.dp)
                 if (cites.isEmpty()) {
@@ -716,6 +732,7 @@ private fun UserBubble(item: HerdrChatItem) {
                             }
                         }
                     },
+                    onAskSide = if (item.id.startsWith("sending-")) null else LocalSideChatDoor.current?.asks(item.id, paneID ?: "", MessageRole.User),
                 ) { selecting = false }
             }
             if (boardContext != null) BoardContextFold(boardContext)
@@ -775,87 +792,16 @@ internal fun BoardContextFold(context: String, initiallyOpen: Boolean = false) {
     }
 }
 
-/** Messages waiting for the agent to finish its turn, stacked above the
- *  composer the way Claude Code shows them under its prompt. */
-@Composable
-fun AgentQueuedStack(
-    queued: List<HerdrQueuedMessage>,
-    /** Claude Code's send-now key: what waits goes in at the agent's next
-     *  step rather than after its turn (Discord: xy). null for other agents. */
-    sendNow: (suspend () -> Unit)? = null,
-) {
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var sending by remember { mutableStateOf(false) }
-    // A removed message stays on screen while it scales away.
-    var shown by remember { mutableStateOf(queued) }
-    val live = queued.map { it.id }.toSet()
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    LaunchedEffect(queued) {
-        val gone = shown.filter { it.id !in live }
-        val merged = ArrayList(queued)
-        gone.forEach { g -> merged.add(minOf(shown.indexOf(g), merged.size), g) }
-        shown = merged
-    }
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter).padding(start = 48.dp).animateContentSize(Motion.settleSize),
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Sym("clock", IosFont.caption.medium, Theme.Text.secondary)
-            T(if (queued.size == 1) "Queued" else "${queued.size} queued", IosFont.caption.medium, Theme.Text.secondary)
-            if (sendNow != null) {
-                androidx.compose.material3.Text("·", style = IosFont.caption.medium, color = Theme.Text.tertiary)
-                T(
-                    "Send now",
-                    IosFont.caption.medium,
-                    if (sending) Theme.Text.tertiary else Theme.Text.primary,
-                    Modifier.clickable(remember { MutableInteractionSource() }, null, enabled = !sending) {
-                        sending = true
-                        Haptics.selection()
-                        scope.launch {
-                            sendNow()
-                            // A second press doesn't go out while the first is
-                            // on its way; the stack goes once taken in.
-                            kotlinx.coroutines.delay(3000)
-                            sending = false
-                        }
-                    }.padding(vertical = 6.dp),
-                )
-            }
-        }
-        shown.forEach { q ->
-            key(q.id) {
-                val state = remember { MutableTransitionState(false) }
-                state.targetState = q.id in live
-                if (state.currentState || state.targetState || !state.isIdle) {
-                    AnimatedVisibility(
-                        state,
-                        enter = slideInVertically(Motion.snappyOffset) { with(density) { 10.dp.roundToPx() } } + fadeIn(Motion.snappy()),
-                        exit = scaleOut(Motion.snappy(), 0.9f, TransformOrigin(1f, 1f)) + fadeOut(Motion.snappy()),
-                    ) {
-                        T(
-                            AgentQueued.display(q.text),
-                            IosFont.subheadline,
-                            Theme.Text.secondary,
-                            Modifier.floatingChrome(RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (state.isIdle && !state.currentState && q.id !in live) {
-                    LaunchedEffect(Unit) { shown = shown.filter { it.id != q.id } }
-                }
-            }
-        }
-    }
-}
-
 object AgentQueued {
     /** Claude Code's send-now key (ctrl+x ctrl+s): the queued messages go in
      *  at the agent's next step instead of after its turn. Not a stop. */
-    val sendNowKeys = listOf("ctrl+x", "ctrl+s")
+    val claudeKeys = listOf("ctrl+x", "ctrl+s")
+
+    /** The keys that have the agent take the queued messages now, null when it
+     *  has none (Discord: xiaoyumuxi, for agy). */
+    fun sendNowKeys(agent: String?, queued: List<HerdrQueuedMessage>): List<String>? =
+        if (agent == "claude") claudeKeys else queued.firstOrNull { it.sendKeys.isNotEmpty() }?.sendKeys
+
     private val pasted = Regex("</?pasted_content[^>]*>")
 
     /** Bracketed-paste prompts come back from Claude Code wrapped in
@@ -879,14 +825,11 @@ private fun ThinkingView(text: String) {
         if (open) {
             val bar = Theme.Surface.separator
             SelectionContainer {
-                T(
-                    text,
-                    IosFont.footnote.italic,
-                    Theme.Text.secondary,
+                Box(
                     Modifier.drawBehind { drawRect(bar, Offset.Zero, androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height)) }
                         .padding(start = 10.dp)
                         .onShortTap { open = false },
-                )
+                ) { LiveThinking(text, live = false, IosFont.footnote.italic, Theme.Text.secondary) }
             }
         }
     }
@@ -913,6 +856,9 @@ private fun Modifier.onShortTap(action: () -> Unit): Modifier = pointerInput(Uni
 @Composable
 private fun NoticeView(item: HerdrChatItem, run: Int) {
     val text = (item.text ?: "").trim()
+    // Codex wrote pages for itself when it compacted the context
+    // (X: elespitter): shown when asked for, as in Alma's own chats.
+    item.summary?.trim()?.takeIf { it.isNotEmpty() }?.let { me.yetone.alma.chat.CompactionMark(it); return }
     val command = SlashCommand.parse(text)
     if (command != null) {
         if (run > 1) CommandRerunLine(command, run, item.time) else CommandCard(command, item.time)
@@ -1341,9 +1287,10 @@ private fun CommandRerunLine(command: SlashCommand, run: Int, time: java.time.In
     }
 }
 
-/** Claude Code's recap of an idle session: where things stand and what's next. */
+/** A recap of an idle session: what the user first asked (when Alma made it;
+ *  someone back after days may not remember), where things stand and what's next. */
 @Composable
-private fun RecapView(text: String) {
+private fun RecapView(text: String, ask: String?) {
     Column(
         Modifier.fillMaxWidth()
             .background(Theme.Surface.code, RoundedCornerShape(14.dp))
@@ -1354,6 +1301,7 @@ private fun RecapView(text: String) {
             Sym("clock.arrow.circlepath", IosFont.caption.medium, Theme.Text.secondary)
             T("Recap", IosFont.caption.medium, Theme.Text.secondary)
         }
+        if (ask != null) T("Original request: $ask", IosFont.subheadline, Theme.Text.secondary, Modifier.padding(bottom = 2.dp))
         MarkdownText(text.trim())
     }
 }
@@ -1507,49 +1455,6 @@ private fun ToolDetail(tool: HerdrToolCall, modifier: Modifier = Modifier) {
                 }
             }
         }
-    }
-}
-
-/** Removed lines in red, added lines in green, trimmed to what changed. */
-@Composable
-internal fun EditDiff(old: String, new: String) {
-    val lines = remember(old, new) { EditDiffLines.diff(old, new) }
-    val minus = Color.Red.copy(alpha = 0.08f)
-    val plus = Color.Green.copy(alpha = 0.09f)
-    Box(Modifier.fillMaxWidth().background(Theme.Surface.code, RoundedCornerShape(8.dp))) {
-        Column(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp).width(IntrinsicSize.Max)) {
-            lines.forEach { line ->
-                T(
-                    line.prefix + line.text,
-                    IosFont.caption.monospaced,
-                    if (line.prefix == " ") Theme.Text.secondary else Theme.Text.primary,
-                    Modifier.fillMaxWidth()
-                        .background(if (line.prefix == "-") minus else if (line.prefix == "+") plus else Color.Transparent)
-                        .padding(horizontal = 8.dp),
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
-private object EditDiffLines {
-    class Line(val prefix: String, val text: String)
-
-    /** A line diff with the common head and tail kept as context. */
-    fun diff(old: String, new: String): List<Line> {
-        val a = old.split("\n")
-        val b = new.split("\n")
-        var head = 0
-        while (head < a.size && head < b.size && a[head] == b[head]) head += 1
-        var tail = 0
-        while (tail < a.size - head && tail < b.size - head && a[a.size - 1 - tail] == b[b.size - 1 - tail]) tail += 1
-        val out = ArrayList<Line>()
-        out += a.subList(maxOf(0, head - 2), head).map { Line(" ", it) }
-        out += a.subList(head, a.size - tail).map { Line("-", it) }
-        out += b.subList(head, b.size - tail).map { Line("+", it) }
-        out += a.subList(a.size - tail, minOf(a.size, a.size - tail + 2)).map { Line(" ", it) }
-        return out
     }
 }
 

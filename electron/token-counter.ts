@@ -349,6 +349,19 @@ export interface TokenUsage {
 }
 
 /**
+ * Magpie's agy-tui hands off additional tool calls from an already billed
+ * generation with one cached token (tool_handoff). The normalized SDK usage
+ * can lose that label. Require the entire signature and a tool response.
+ * Keep the original usage for accounting, never for context verification.
+ */
+export function isToolHandoffUsage(
+    usage: { inputTokens?: number; outputTokens?: number; inputTokenDetails?: { cacheReadTokens?: number } } | undefined,
+    toolMessages: readonly unknown[]
+): boolean {
+    return toolMessages.length > 0 && usage?.inputTokens === 1 && usage.outputTokens === 0 && usage.inputTokenDetails?.cacheReadTokens === 1;
+}
+
+/**
  * Maximum tokens to reserve for output generation
  * Same as opencode's SessionPrompt.OUTPUT_TOKEN_MAX
  */

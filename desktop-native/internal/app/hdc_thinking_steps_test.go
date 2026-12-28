@@ -234,7 +234,9 @@ func TestHdcStepsGroupPerThoughtCollapse(t *testing.T) {
 				t.Fatalf("collapsing middle thought hid %q; texts: %v", still, tt.Texts())
 			}
 		}
-		if !ps.open["steps:k1"] || !ps.open["think:k1"] || ps.open["think:k2"] {
+		// Only what was clicked is kept as chosen: k1 shows by default.
+		_, k1 := ps.open["think:k1"]
+		if k2, chosen := ps.open["think:k2"]; !ps.open["steps:k1"] || k1 || !chosen || k2 {
 			t.Fatalf("unexpected open state after collapsing k2: %v", ps.open)
 		}
 		rfSave(t, tt, "herdr-steps-middle-thought-collapsed-dark")

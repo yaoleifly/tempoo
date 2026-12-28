@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -20,18 +21,19 @@ import (
 
 var (
 	roles        = []string{"cmd", "eng", "rev", "sco"}
-	agents       = []string{"alma", "claude", "codex", "pi", "omp", "agy"}
-	codingAgents = []string{"claude", "codex", "pi", "omp", "agy"}
+	agents       = []string{"alma", "claude", "codex", "pi", "omp", "agy", "opencode"}
+	codingAgents = []string{"claude", "codex", "pi", "omp", "agy", "opencode"}
 	formations   = []string{"relay", "pincer", "race", "cover"}
 	templates    = []string{"standard", "light", "assault"}
 )
 
-var agentLabels = map[string]string{"alma": "Alma", "claude": "Claude Code", "codex": "Codex", "pi": "pi", "omp": "omp", "agy": "agy"}
+var agentLabels = map[string]string{"alma": "Alma", "claude": "Claude Code", "codex": "Codex", "pi": "pi", "omp": "omp", "agy": "agy", "opencode": "OpenCode"}
 
 func isLocalBase(s string) bool {
 	t := jsonx.TrimJS(s)
 	return strings.EqualFold(t, "local") || strings.EqualFold(t, "this") || strings.EqualFold(t, "here")
 }
+
 var roleLabels = map[string]string{"cmd": "commander", "eng": "engineer", "rev": "reviewer", "sco": "scout"}
 var formationOf = map[string]string{"standard": "pincer", "light": "cover", "assault": "race"}
 
@@ -187,7 +189,7 @@ type Orders struct {
 }
 
 var defaultOrders = Orders{
-	Budget: 5, TimeLimit: 60, AskOnlyForPermissions: true, Worktrees: true, NoPushMain: true,
+	Budget: 20, TimeLimit: 60, AskOnlyForPermissions: true, Worktrees: true, NoPushMain: true,
 	Base: "auto", MaxRework: 3, OverBudget: "pause", Reports: "rounds", OnFail: "continue", ConfirmBrief: true,
 }
 
@@ -295,6 +297,12 @@ type Op struct {
 	SignedOff   bool        `json:"signedOff,omitempty"`
 	BudgetAsked bool        `json:"budgetAsked,omitempty"`
 	LeadCost    float64     `json:"leadCost,omitempty"`
+	// PausedWhy is what paused it: budget, halt, the user's stop (whyStop),
+	// or the user ("").
+	PausedWhy string `json:"pausedWhy,omitempty"`
+	// Halted are those stopped in the middle of their work (stop.go).
+	Halted []*Halt `json:"halted,omitempty"`
+	Stall  *Stall  `json:"stall,omitempty"`
 }
 
 // Ask is a question for the user.
@@ -376,13 +384,16 @@ func nextCallsign(taken []string) string {
 	}
 }
 
-var callsignRE = lazyre.New(`^[a-z][a-z0-9-]{0,23}$`)
+// callsignRE: letters of any language (a callsign is the user's to choose),
+// but no space, slash or colon: it goes into commands, folder and branch
+// names, and conflict choices (choiceRE).
+var callsignRE = lazyre.New(`^\p{L}[\p{L}\p{M}\p{N}-]{0,23}$`)
 
 func titleCase(s string) string {
-	b := []byte(s)
+	b := []rune(s)
 	for i, c := range b {
-		if c >= 'a' && c <= 'z' && (i == 0 || b[i-1] == '-') {
-			b[i] = c - 32
+		if i == 0 || b[i-1] == '-' {
+			b[i] = unicode.ToUpper(c)
 		}
 	}
 	return string(b)
@@ -789,8 +800,67 @@ func objectiveLine(cmd, dir string) string {
 
 func fmtNum(f float64) string { return jsonx.FormatNumber(f) }
 
+// almaLed is whether an Alma chat commands. Its shell runs no git, so a
+// member lands the work there.
+func almaLed(ref string) bool { return strings.HasPrefix(ref, "alma:") }
+
+func bullets(list []string) string { return "- " + strings.Join(list, "\n- ") }
+
+// standingOrders are a squad's orders as its commander reads them.
+func standingOrders(o Orders, almaLed bool) []string {
+	land, merge := "you land", "you merge"
+	if almaLed {
+		land, merge = "you have one of them land", "you have a member merge"
+	}
+	var rules []string
+	if o.Worktrees {
+		rules = append(rules, "Every engineer works in a git worktree of its own (`git worktree add ../<repo>-<callsign> -b legion/<callsign>`), never in the shared checkout; "+land+" the branches.")
+	}
+	if o.NoPushMain {
+		rules = append(rules, "Nobody pushes to main; "+merge+" when the objectives are green.")
+	}
+	if o.AskOnlyForPermissions {
+		rules = append(rules, "Ask the user only for permissions and decisions only they can make; decide everything else yourself.")
+	}
+	over := ""
+	switch o.OverBudget {
+	case "pause":
+		over = " Going over budget pauses the squad and asks the user."
+	case "ask":
+		over = " Ask the user before going over budget."
+	}
+	rules = append(rules, "Budget about $"+fmtNum(o.Budget)+"; time limit "+fmtNum(o.TimeLimit)+" minutes."+over)
+	rules = append(rules, "The reviewer sends one member's work back at most "+fmtNum(o.MaxRework)+" times; after that, ask the user.")
+	if o.OnFail == "halt" {
+		rules = append(rules, "If one member fails, halt everyone and tell the user.")
+	} else {
+		rules = append(rules, "If one member fails, the others carry on.")
+	}
+	if o.Reports == "rounds" {
+		rules = append(rules, "Tell the user only when a round ends and when you need them; the battle panel shows the rest.")
+	} else {
+		rules = append(rules, "Tell the user about every step.")
+	}
+	return rules
+}
+
+// memberOrders are the orders that bind a member itself.
+func memberOrders(o Orders, m *Member) []string {
+	var rules []string
+	if o.Worktrees && m.Role == "eng" {
+		rules = append(rules, "Work in a git worktree of your own (if you are not in one yet: `git worktree add ../<repo>-"+m.Callsign+" -b legion/"+m.Callsign+"`), never in the shared checkout.")
+	}
+	if o.NoPushMain {
+		rules = append(rules, "Never push to main or merge into it unless your piece says to land the work.")
+	}
+	if o.AskOnlyForPermissions {
+		rules = append(rules, "Ask only for permissions and decisions only the user can make; decide everything else yourself, and carry your piece through to the end.")
+	}
+	return rules
+}
+
 // commanderBrief is the commander's orders for one operation.
-func commanderBrief(op *Op, squad *Squad, members []commandUnit) string {
+func commanderBrief(op *Op, squad *Squad, members []commandUnit, almaLed bool) string {
 	o := squad.Orders
 	var others []commandUnit
 	for _, m := range members {
@@ -846,35 +916,7 @@ func commanderBrief(op *Op, squad *Squad, members []commandUnit) string {
 	if roster == "" {
 		roster = "- (no members: do the task with lead threads of your own choosing)"
 	}
-	var rules []string
-	if o.Worktrees {
-		rules = append(rules, "Every engineer works in a git worktree of its own (`git worktree add ../<repo>-<callsign> -b legion/<callsign>`), never in the shared checkout; you land the branches.")
-	}
-	if o.NoPushMain {
-		rules = append(rules, "Nobody pushes to main; you merge when the objectives are green.")
-	}
-	if o.AskOnlyForPermissions {
-		rules = append(rules, "Ask the user only for permissions and decisions only they can make; decide everything else yourself.")
-	}
-	over := ""
-	switch o.OverBudget {
-	case "pause":
-		over = " Going over budget pauses the squad and asks the user."
-	case "ask":
-		over = " Ask the user before going over budget."
-	}
-	rules = append(rules, "Budget about $"+fmtNum(o.Budget)+"; time limit "+fmtNum(o.TimeLimit)+" minutes."+over)
-	rules = append(rules, "The reviewer sends one member's work back at most "+fmtNum(o.MaxRework)+" times; after that, ask the user.")
-	if o.OnFail == "halt" {
-		rules = append(rules, "If one member fails, halt everyone and tell the user.")
-	} else {
-		rules = append(rules, "If one member fails, the others carry on.")
-	}
-	if o.Reports == "rounds" {
-		rules = append(rules, "Tell the user only when a round ends and when you need them; the battle panel shows the rest.")
-	} else {
-		rules = append(rules, "Tell the user about every step.")
-	}
+	rules := standingOrders(o, almaLed)
 	var objectives []string
 	for _, x := range squad.Objectives {
 		objectives = append(objectives, "- `"+objectiveLine(x.Cmd, x.Dir)+"`")
@@ -888,7 +930,7 @@ func commanderBrief(op *Op, squad *Squad, members []commandUnit) string {
 	}
 	plan := "Plan. File the rounds as JSON: `alma legion plan --file - <<'EOF'` {\"rounds\":[{\"title\":\"Define the interfaces\",\"tasks\":[{\"callsign\":\"<callsign>\",\"what\":\"<its piece>\",\"area\":\"<folder>\",\"est\":<minutes>}]}, …], \"conflicts\":[{\"path\":\"<file or glob>\",\"callsigns\":[\"<a>\",\"<b>\"]}]} `EOF`. Name every file that several members will touch as a conflict."
 	if o.ConfirmBrief {
-		plan += " The user sees the briefing and confirms it: wait for the message that says go (it carries their choice for each conflict)."
+		plan += " The user sees the briefing and confirms it: wait for the message that says go (it carries their choice for each conflict). That go is asked for once: when the plan changes later, file it again and carry on without waiting."
 	}
 	if op.ScoutOnly {
 		plan += " This operation is scouting only: once the plan is filed, stop; nobody else starts."
@@ -900,8 +942,8 @@ func commanderBrief(op *Op, squad *Squad, members []commandUnit) string {
 			"As work lands: `alma legion take <callsign> <folder> --tests 38/38` when an area is changed and its tests pass; `alma legion report <callsign> \"<one line>\" [--dir <folder> --progress 0.5]` for progress worth telling.")
 	}
 	steps = append(steps,
-		"When only the user can decide: `alma legion ask <callsign> \"<question>\" --option \"<a>\" --option \"<b>\"`. The answer comes back to you as a message; keep the rest moving meanwhile.",
-		"A rework: send it back (`alma lead send #n`) and record it with `alma legion lesson <callsign> \"<what to do differently>\"`; the lesson goes with that unit into every later operation.")
+		"When only the user can decide: `alma legion ask <callsign> \"<question>\" --option \"<a>\" --option \"<b>\"`. The answer comes back to you as a message; keep the rest moving meanwhile. If the user answers in this conversation instead, close the question with `alma legion answered <id> \"<their answer>\"`.",
+		"A rework: send it back (`alma lead send <n>`) and record it with `alma legion lesson <callsign> \"<what to do differently>\"`; the lesson goes with that unit into every later operation.")
 	if !op.ScoutOnly {
 		steps = append(steps, "Debrief. When the work is in, `alma legion debrief`. It runs the objectives and prints what failed. Send failures back to their owners, then debrief again. If the task cannot be done, `alma legion debrief --end \"<why>\" --lost` ends it as lost; if the user calls it off, `--end \"<why>\"` alone stops it, neither won nor lost. Then tell the user the result in two or three lines.")
 	}
@@ -918,13 +960,7 @@ func commanderBrief(op *Op, squad *Squad, members []commandUnit) string {
 		}
 		b.WriteString(strconv.Itoa(i+1) + ". " + s)
 	}
-	b.WriteString("\n\nStanding orders:\n")
-	for i, r := range rules {
-		if i > 0 {
-			b.WriteByte('\n')
-		}
-		b.WriteString("- " + r)
-	}
+	b.WriteString("\n\nStanding orders:\n" + bullets(rules))
 	b.WriteString("\n\nObjectives — the operation is won only when these pass:\n")
 	if len(objectives) > 0 {
 		b.WriteString(strings.Join(objectives, "\n"))

@@ -2,15 +2,17 @@ import SwiftUI
 
 // A sheet that is a page of its own: on a phone the usual sheet, on an
 // iPad the whole screen. A regular-width .sheet is a small form card in
-// the middle, which shrinks a remote desktop to a postage stamp.
+// the middle, which shrinks a remote desktop to a postage stamp. A plain
+// phone's comes from a window of its own (Design/ApartSheet.swift), so it
+// takes `size` here for the detents the page itself says.
 
 extension View {
-    func pageSheet<Item: Identifiable, Content: View>(item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> Content) -> some View {
-        modifier(PageSheetItem(item: item, page: content))
+    func pageSheet<Item: Identifiable, Content: View>(item: Binding<Item?>, size: SheetSize = .full, @ViewBuilder content: @escaping (Item) -> Content) -> some View {
+        modifier(PageSheetItem(item: item, size: size, page: content))
     }
 
-    func pageSheet<Content: View>(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) -> some View {
-        modifier(PageSheetFlag(isPresented: isPresented, onDismiss: onDismiss, page: content))
+    func pageSheet<Content: View>(isPresented: Binding<Bool>, size: SheetSize = .full, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) -> some View {
+        modifier(PageSheetFlag(isPresented: isPresented, size: size, onDismiss: onDismiss, page: content))
     }
 }
 
@@ -29,6 +31,7 @@ extension View {
 // the moment it opened. Each new page takes the width as it is then.
 private struct PageSheetItem<Item: Identifiable, Page: View>: ViewModifier {
     @Binding var item: Item?
+    let size: SheetSize
     let page: (Item) -> Page
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// The presentation the page on show came up in.
@@ -44,7 +47,7 @@ private struct PageSheetItem<Item: Identifiable, Page: View>: ViewModifier {
     func body(content: Content) -> some View {
         content
             .fullScreenCover(item: shown(true)) { page($0).environment(\.pageSheetFillsScreen, true) }
-            .sheet(item: shown(false), content: page)
+            .apartSheet(item: shown(false), size: size, content: page)
             .onChange(of: item == nil, initial: true) { _, gone in
                 heldWide = gone ? nil : (heldWide ?? (sizeClass == .regular))
             }
@@ -53,6 +56,7 @@ private struct PageSheetItem<Item: Identifiable, Page: View>: ViewModifier {
 
 private struct PageSheetFlag<Page: View>: ViewModifier {
     @Binding var isPresented: Bool
+    let size: SheetSize
     let onDismiss: (() -> Void)?
     let page: () -> Page
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -71,7 +75,7 @@ private struct PageSheetFlag<Page: View>: ViewModifier {
             .fullScreenCover(isPresented: shown(true), onDismiss: { onDismiss?() }) {
                 page().environment(\.pageSheetFillsScreen, true)
             }
-            .sheet(isPresented: shown(false), onDismiss: { onDismiss?() }, content: page)
+            .apartSheet(isPresented: shown(false), size: size, onDismiss: { onDismiss?() }, content: page)
             .onChange(of: isPresented, initial: true) { _, on in
                 heldWide = on ? (heldWide ?? (sizeClass == .regular)) : nil
             }

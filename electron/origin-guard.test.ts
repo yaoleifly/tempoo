@@ -44,6 +44,8 @@ describe('on a server', () => {
         const app = express();
         app.use(originGuard);
         app.post('/api/terminal/exec', (_req, res) => void res.json({ ran: ++ran }));
+        app.get('/api/file', (_req, res) => void res.type('html').send('<script>1</script>'));
+        app.get(['/page', '/api/mobile-relay/oauth-callback'], (_req, res) => void res.type('html').send('<p>hi</p>'));
         server = createServer(app);
         const wss = new WebSocketServer({ server, verifyClient: ({ req }, done) => done(checkRequest(req).ok, 403, ORIGIN_REFUSED) });
         wss.on('connection', ws => ws.send('hello'));
@@ -74,6 +76,16 @@ describe('on a server', () => {
         expect(await dial('https://evil.example')).toBe('403');
         expect(await dial()).toBe('hello');
         expect(await dial(`http://${base}`)).toBe('hello');
+    });
+
+    it("marks the API's answers as data, and no page", async () => {
+        const seal = async (path: string) => {
+            const { headers } = await fetch(`http://${base}${path}`);
+            return [headers.get('x-content-type-options'), headers.get('content-security-policy')];
+        };
+        expect(await seal('/api/file')).toEqual(['nosniff', "default-src 'none'; style-src 'unsafe-inline'; sandbox"]);
+        expect(await seal('/page')).toEqual([null, null]);
+        expect(await seal('/api/mobile-relay/oauth-callback')).toEqual([null, null]);
     });
 
     it('answers OPTIONS as cors() did', async () => {

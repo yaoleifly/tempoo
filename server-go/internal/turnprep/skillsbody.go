@@ -13,6 +13,27 @@ import (
 // AutoSkillSelection is AUTO_SKILL_SELECTION.
 const AutoSkillSelection = "__auto_skill__"
 
+// AutoSkills is autoSkills (electron/turn-skill-gate.ts): whether the turn's
+// skills are picked for it, from the thread's skillIds and settings.chat.
+// defaultSkillSelection (nil: unset, which is auto).
+func AutoSkills(threadSkillIDs, defaultSelection any) bool {
+	def, isStr := "auto", true
+	if defaultSelection != nil {
+		def, isStr = defaultSelection.(string)
+	}
+	switch threadSkillIDs {
+	case AutoSkillSelection:
+		return true
+	case nil:
+		return isStr && def == "auto"
+	case AutoToolSelection:
+		// The desktop wrote the tools' marker here until 0.4.3084, both for
+		// Auto and for the "all" default (postmortem 576).
+		return !isStr || def != "all"
+	}
+	return false
+}
+
 // SkillsAnalysis is the skills answer Go gave the turn's turn_analyses.
 type SkillsAnalysis struct {
 	// Asked: the frame had a skills section (Go ran it, or fell back).
@@ -66,7 +87,7 @@ func SkillsBody(in SkillsBodyInputs) Body {
 	if in.DefaultSelection != nil {
 		def, isStr = in.DefaultSelection.(string)
 	}
-	auto := in.ThreadSkillIDs == AutoSkillSelection || (in.ThreadSkillIDs == nil && isStr && def == "auto")
+	auto := AutoSkills(in.ThreadSkillIDs, in.DefaultSelection)
 	if in.Cron {
 		auto = false
 	}

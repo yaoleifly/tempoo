@@ -41,6 +41,7 @@ type lgxState struct {
 	skillNew string
 	modelBuf string
 	modelFor string
+	nameBuf  string // its callsign, being written
 	// CLI agents' models and efforts (lg_models.go)
 	launches    map[string]herdr.AgentLaunch
 	launchAsked map[string]bool
@@ -295,7 +296,7 @@ func (a *App) lgSlots(c *ui.Context, p *theme.Palette, s *api.LegionSquad) {
 	grid.Children(func() {
 		for i, sl := range s.Slots {
 			ui.Box(c.Key("cell-" + strconv.Itoa(i))).FillWidth().FillHeight().MinWidth(0).Children(func() {
-				if lgSlotCard(c, p, i, sl) && sl.Unit != nil {
+				if a.lgSlotCard(c, p, i, sl) && sl.Unit != nil {
 					x.unit = sl.Unit.ID
 				}
 				if i > 0 && i%cols != 0 && slices.Contains(s.Links, i-1) {
@@ -627,10 +628,7 @@ func (a *App) lgUnitRow(c *ui.Context, p *theme.Palette, u api.LegionUnit) bool 
 				ui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(p.Primary).Tooltip(i18n.T("legion.perk.waiting", "a new ability to pick"))
 			}
 		})
-		who := lgRole(u.Role) + " · " + lgAgent(u.Agent)
-		if u.Model != "" {
-			who += " · " + u.Model
-		}
+		who := lgRole(u.Role) + " · " + a.lgAgentModel(u.Agent, u.Model)
 		if u.Computer != nil && u.Computer.Label != "" {
 			who += " · " + u.Computer.Label
 		}
@@ -664,15 +662,12 @@ func (a *App) lgUnitDialog(c *ui.Context, p *theme.Palette) {
 	title, desc := "", ""
 	if u != nil {
 		title = lgCallsign(u.Callsign)
-		desc = lgRole(u.Role) + " · " + lgAgent(u.Agent)
-		if u.Model != "" {
-			desc += " · " + u.Model
-		}
+		desc = lgRole(u.Role) + " · " + a.lgAgentModel(u.Agent, u.Model)
 		if u.Computer != nil && u.Computer.Label != "" {
 			desc += " · " + i18n.T("legion.unit.base", "on {{name}}", "name", u.Computer.Label)
 		}
 		if x.modelFor != u.ID {
-			x.modelFor, x.modelBuf, x.skillNew = u.ID, u.Model, ""
+			x.modelFor, x.modelBuf, x.skillNew, x.nameBuf = u.ID, u.Model, "", title
 		}
 	}
 	set := func(body map[string]any) {
@@ -730,7 +725,7 @@ func (a *App) lgUnitDialog(c *ui.Context, p *theme.Palette) {
 					lgSection(c, p, "abil", i18n.T("legion.abilities", "Abilities"), func() {
 						for i, ab := range u.Abilities {
 							ui.Row(c.Key("ab-" + strconv.Itoa(i))).FillWidth().Gap(10).AlignItems(ui.Start).Children(func() {
-								ui.Text(c, ab.Text).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(3)
+								ui.Text(c, lgPerkText(ab.ID, ab.Text)).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(3)
 								ui.Text(c, lgRank(ab.Rank, "")).Shrink(0).FontSize(textXs).LineHeight(lhSm).TextColor(p.MutedForeground)
 							})
 						}
@@ -789,19 +784,49 @@ func (a *App) lgUnitDialog(c *ui.Context, p *theme.Palette) {
 						}
 					})
 				}
+				// Its callsign, in any language; the one an operation started
+				// with stays to its end.
+				lgSection(c, p, "name", i18n.T("legion.unit.callsign", "Callsign"), func() {
+					in := g3Input(c.Key("name-in"), p, &x.nameBuf, title).FillWidth()
+					if u.Busy {
+						in.Disabled(true)
+						return
+					}
+					if !in.Submitted() && !lgBlurred("lg-unit-name", in.Focused()) || st.busy != "" {
+						return
+					}
+					cs := strings.ToLower(strings.TrimSpace(x.nameBuf))
+					if cs == "" || cs == u.Callsign {
+						x.nameBuf = title
+						return
+					}
+					id, was := u.ID, title
+					a.lgDo("unit", func(ctx context.Context, cl *api.Client) error {
+						_, err := cl.LegionUpdateUnit(ctx, id, map[string]any{"callsign": cs})
+						return err
+					}, func(err error) {
+						if x.modelFor != id {
+							return
+						}
+						if x.nameBuf = lgCallsign(cs); err != nil {
+							x.nameBuf = was
+						}
+					})
+				})
 				// The agent can change on a unit that has served: its record,
 				// kit and lessons stay, the next operation starts it on the
 				// new one (Discord: Asty — alma to pi took a new recruit).
 				lgSection(c, p, "agent", i18n.T("legion.unit.agent", "Agent"), func() {
-					if v, ok := netSNativeSelect(c, p, "agent-sel", u.Agent, lgAgentOpts()); ok && v != u.Agent && st.busy == "" {
-						body := map[string]any{"agent": v, "effort": ""} // efforts are each agent's own words
-						if (v == "alma") != (u.Agent == "alma") {
-							body["model"] = "" // an Alma provider:model means nothing to a CLI agent, and back
-							x.modelBuf = ""
+					if agent, model, changed := a.lgAgentSelect(c, p, "agent-sel", u.Agent, u.Model); changed && st.busy == "" {
+						body := map[string]any{"agent": agent, "effort": ""}
+						if model != u.Model {
+							body["model"] = model
+							x.modelBuf = model
 						}
 						set(body)
 					}
 				})
+				cwd := st.lgUnitCwd(u.ID)
 				lgSection(c, p, "model", i18n.T("legion.unit.model", "Model"), func() {
 					if u.Agent == "alma" {
 						if v, ok := netSNativeSelect(c, p, "model-sel", u.Model, a.lgAlmaModels(u.Model)); ok && v != u.Model && st.busy == "" {
@@ -814,24 +839,25 @@ func (a *App) lgUnitDialog(c *ui.Context, p *theme.Palette) {
 						if v != u.Model && st.busy == "" {
 							x.modelBuf = v
 							body := map[string]any{"model": v}
-							if !a.lgEffortOK(x, u.Agent, v, u.Effort) {
+							if !a.lgEffortOK(x, cwd, u.Agent, v, u.Effort) {
 								body["effort"] = ""
 							}
 							set(body)
 						}
 					}
-					if a.lgModelPicker(c, p, x, "lg-unit-model-pick", u.Agent, u.Model, pick) {
+					if a.lgModelPicker(c, p, x, "lg-unit-model-pick", cwd, u.Agent, u.Model, pick) {
 						return
 					}
 					in := g3Input(c.Key("model-in"), p, &x.modelBuf, lgAgent(u.Agent)).FillWidth()
 					if (in.Submitted() || lgBlurred("lg-unit-model", in.Focused())) && strings.TrimSpace(x.modelBuf) != u.Model && st.busy == "" {
 						set(map[string]any{"model": strings.TrimSpace(x.modelBuf)})
 					}
+					a.lgModelProblem(c, p, x, cwd, u.Agent)
 				})
 				// A commander starts on its effort too, as its chat is opened (Discord: jym).
-				if a.lgEfforts(x, u.Agent, u.Model, u.Effort) != nil {
+				if a.lgEfforts(x, cwd, u.Agent, u.Model, u.Effort) != nil {
 					lgSection(c, p, "effort", i18n.T("board.reasoningEffort", "Thinking effort"), func() {
-						a.lgEffortRow(c, p, x, u.Agent, u.Model, u.Effort, func(v string) {
+						a.lgEffortRow(c, p, x, cwd, u.Agent, u.Model, u.Effort, func(v string) {
 							if v != u.Effort && st.busy == "" {
 								set(map[string]any{"effort": v})
 							}
@@ -1001,10 +1027,7 @@ func (a *App) lgPickDialog(c *ui.Context, p *theme.Palette) {
 					}
 					b.Transition(colorFade(hoverDuration)).Children(func() {
 						ui.Text(c, lgCallsign(u.Callsign)).FontSize(textSm).FontWeight(600).LineHeight(lhSm).TextColor(p.Foreground).Shrink(0)
-						who := lgAgent(u.Agent)
-						if u.Model != "" {
-							who += " · " + u.Model
-						}
+						who := a.lgAgentModel(u.Agent, u.Model)
 						ui.Text(c, who).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 						ui.Spacer(c).Grow(1)
 						lgPips(c, p, u.Rank)
@@ -1051,6 +1074,7 @@ func (a *App) lgRecruitDialog(c *ui.Context, p *theme.Palette) {
 	st := a.lg()
 	x := a.lgx()
 	f := &x.recruit
+	cwd := st.lgUnitCwd("")
 	close := func() { f.open = false }
 	bdDialog(c, p, "lg-recruit-dlg", &f.pres, f.open, close, 460, func() {
 		g4DlgHeader(c, p, i18n.T("legion.recruit", "Recruit"), "")
@@ -1065,14 +1089,8 @@ func (a *App) lgRecruitDialog(c *ui.Context, p *theme.Palette) {
 				})
 			}
 			row("rc-agent", i18n.T("legion.unit.agent", "Agent"), func() {
-				if v, ok := netSNativeSelect(c, p, "rc-agent-sel", f.agent, lgAgentOpts()); ok {
-					if (v == "alma") != (f.agent == "alma") {
-						f.model = "" // an Alma provider:model means nothing to a CLI agent, and back
-					}
-					if v != f.agent {
-						f.effort = "" // efforts are each agent's own words
-					}
-					f.agent = v
+				if agent, model, changed := a.lgAgentSelect(c, p, "rc-agent-sel", f.agent, f.model); changed {
+					f.agent, f.model, f.effort = agent, model, ""
 				}
 			})
 			row("rc-model", i18n.T("legion.unit.model", "Model"), func() {
@@ -1084,22 +1102,25 @@ func (a *App) lgRecruitDialog(c *ui.Context, p *theme.Palette) {
 				}
 				pick := func(v string) {
 					f.model = v
-					if !a.lgEffortOK(x, f.agent, v, f.effort) {
+					if !a.lgEffortOK(x, cwd, f.agent, v, f.effort) {
 						f.effort = ""
 					}
 				}
-				if l, ok := a.lgLaunch(x, f.agent); ok && len(l.Models) > 0 {
+				if l, ok := a.lgLaunch(x, cwd, f.agent); ok && len(l.Models) > 0 {
 					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-						a.lgModelPicker(c, p, x, "lg-rc-model-pick", f.agent, f.model, pick)
+						a.lgModelPicker(c, p, x, "lg-rc-model-pick", cwd, f.agent, f.model, pick)
 					})
 				} else {
 					g3Input(c.Key("rc-model-in"), p, &f.model, i18n.T("legion.unit.modelDefault", "The agent's default")).Grow(1)
 				}
 			})
-			if a.lgEfforts(x, f.agent, strings.TrimSpace(f.model), f.effort) != nil {
+			if l, _ := a.lgLaunch(x, cwd, f.agent); f.agent != "alma" && l.Problem != nil {
+				ui.Row(c.Key("rc-model-why")).Margin(-6, 0, 0, 94).Children(func() { a.lgModelProblem(c, p, x, cwd, f.agent) })
+			}
+			if a.lgEfforts(x, cwd, f.agent, strings.TrimSpace(f.model), f.effort) != nil {
 				row("rc-effort", i18n.T("board.reasoningEffort", "Thinking effort"), func() {
 					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-						a.lgEffortRow(c, p, x, f.agent, strings.TrimSpace(f.model), f.effort, func(v string) { f.effort = v })
+						a.lgEffortRow(c, p, x, cwd, f.agent, strings.TrimSpace(f.model), f.effort, func(v string) { f.effort = v })
 					})
 				})
 			}
@@ -1375,8 +1396,41 @@ func (a *App) lgBaseOpRow(c *ui.Context, p *theme.Palette, b *api.LegionBases, o
 // lgAgentOpts are the agents a unit can run on.
 func lgAgentOpts() []selOpt {
 	opts := []selOpt{}
-	for _, ag := range []string{"claude", "codex", "pi", "omp", "agy", "alma"} {
+	for _, ag := range []string{"claude", "codex", "pi", "omp", "agy", "opencode", "alma"} {
 		opts = append(opts, selOpt{ag, lgAgent(ag)})
 	}
 	return opts
+}
+
+// Each ACP choice carries its first enabled model. The model picker can
+// then change it without changing the selected provider.
+func (a *App) lgAgentMenu(agent, model string) (string, []selOpt) {
+	selected := agent
+	if first, ok := a.lgACP(agent, model); ok {
+		selected = first.Key()
+	}
+	opts := lgAgentOpts()
+	seen := map[string]bool{}
+	for _, m := range a.lgModels() {
+		if m.ProviderType == "acp" && !seen[m.ProviderID] {
+			opts = append(opts, selOpt{m.Key(), lgACPName(m)})
+			seen[m.ProviderID] = true
+		}
+	}
+	return selected, opts
+}
+
+func (a *App) lgAgentSelect(c *ui.Context, p *theme.Palette, key, agent, model string) (string, string, bool) {
+	selected, opts := a.lgAgentMenu(agent, model)
+	v, ok := netSNativeSelect(c, p, key, selected, opts)
+	if !ok || v == selected {
+		return agent, model, false
+	}
+	if strings.Contains(v, ":") {
+		return "alma", v, true
+	}
+	if v == "alma" || agent == "alma" {
+		model = "" // An Alma provider:model means nothing to a CLI agent, and back.
+	}
+	return v, model, true
 }

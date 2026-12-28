@@ -2052,6 +2052,7 @@ func (l *mLayout) array(n *mNode, st int) *mBox {
 type mathRender struct {
 	box  *mBox
 	ok   bool
+	gen  uint64 // the fonts it was measured with (ui.TextGeneration)
 	used uint64
 }
 
@@ -2072,17 +2073,18 @@ type mathKey struct {
 // mathLayout lays out tex at text size size (display style when
 // display), keeping it in a bounded LRU cache.
 func mathLayout(tex string, size float32, display bool) (*mBox, bool) {
+	mathRegisterFonts()
 	k := mathKey{tex, size, display}
+	gen := ui.TextGeneration()
 	mathCacheMu.Lock()
-	if r := mathCache[k]; r != nil {
+	if r := mathCache[k]; r != nil && r.gen == gen {
 		mathCacheSeq++
 		r.used = mathCacheSeq
 		mathCacheMu.Unlock()
 		return r.box, r.ok
 	}
 	mathCacheMu.Unlock()
-	mathRegisterFonts()
-	r := &mathRender{}
+	r := &mathRender{gen: gen}
 	if n, ok := mathParse(strings.TrimSpace(tex)); ok {
 		l := &mLayout{base: size * mKaTeXScale}
 		st := 1

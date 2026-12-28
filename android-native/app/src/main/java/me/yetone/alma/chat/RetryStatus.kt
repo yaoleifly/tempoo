@@ -16,11 +16,19 @@ data class RetryStatus(
     val statusCode: Int?,
     val message: String?,
     val retryAtMs: Long,
+    /** The model the turn moves on to (`provider:model`), when its own failed for good. */
+    val model: String? = null,
 ) {
     sealed interface Parsed {
         data class Set(val status: RetryStatus) : Parsed
         data object Clear : Parsed
     }
+
+    /**
+     * Whether the notice stays when the turn starts again with [started]: the backup model it names
+     * is at work now, and nothing else says so before its first words.
+     */
+    fun staysWhenStarting(started: String?): Boolean = model != null && model == started
 
     fun remainingSeconds(nowMs: Long = System.currentTimeMillis()): Int {
         val diffMs = retryAtMs - nowMs
@@ -32,6 +40,12 @@ data class RetryStatus(
         nowMs: Long = System.currentTimeMillis(),
         translate: (String) -> String = L10n::tr,
     ): String {
+        if (model != null) {
+            val reason = conciseDetail(statusCode, message)
+                ?: statusCode?.let { "HTTP $it" }
+                ?: translate("Upstream error")
+            return translate("$reason · switching to ${model.substringAfter(':')}…")
+        }
         val sec = remainingSeconds(nowMs)
         val att = maxOf(1, attempt)
         val maxAtt = maxOf(att, maxAttempts)
@@ -88,6 +102,7 @@ data class RetryStatus(
                     statusCode = code,
                     message = msg,
                     retryAtMs = retryAtMs,
+                    model = data["model"]?.string?.takeIf { it.isNotEmpty() },
                 ),
             )
         }

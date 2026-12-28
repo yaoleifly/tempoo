@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/originguard"
 )
 
 // LiveMessageHeader carries a Node-less Go turn's live assistant message
@@ -58,9 +59,13 @@ func New(target func() string, waitReady func(ctx context.Context) error) *Proxy
 		FlushInterval: -1, // flush every write: SSE, chunked streams, long polls
 		Transport:     NewTransport(),
 		// originguard set the CORS header already; twice is no header at all
-		// to a browser.
+		// to a browser. It sealed the API's answers too.
 		ModifyResponse: func(res *http.Response) error {
 			res.Header.Del("Access-Control-Allow-Origin")
+			if originguard.Sealed(res.Request.URL.Path) {
+				res.Header.Del("X-Content-Type-Options")
+				res.Header.Del("Content-Security-Policy")
+			}
 			return nil
 		},
 		ErrorHandler: p.errorHandler,

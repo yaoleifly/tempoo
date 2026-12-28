@@ -68,4 +68,31 @@ describe('memory original-date provenance', () => {
         expect(metadata.originAnchors).toEqual([one, two]);
         expect(memoryTemporalContext({ createdAt: '2026-09-13T02:00:00Z', metadata })).toContain('America/New_York');
     });
+    // Discord: LagunAPaTa. The model read every source's id and time, and a
+    // memory merged night after night held hundreds.
+    const at = (i: number, timeZone = 'Asia/Shanghai') => ({ messageId: `msg-${i}`, sentAt: new Date(Date.UTC(2026, 0, 1 + i)).toISOString(), timeZone });
+    const line = (...originAnchors: object[]) => memoryTemporalContext({ createdAt: '2026-09-13T02:00:00Z', metadata: { originAnchors } });
+    it('tells the model when the sources were sent, in one short line, never their ids', () => {
+        expect(line(at(0))).toBe(
+            '[Memory saved-at: 2026-09-13T02:00:00.000Z; source message sent-at: 2026-01-01T00:00:00.000Z, timezone: Asia/Shanghai; saved-at is NOT event/due/completion time.]'
+        );
+        expect(line(at(4), at(0), at(2))).toContain('; 3 source messages sent-at: 2026-01-01T00:00:00.000Z to 2026-01-05T00:00:00.000Z, timezone: Asia/Shanghai; ');
+        expect(line(at(0), { ...at(0), messageId: 'other' })).toContain('; 2 source messages sent-at: 2026-01-01T00:00:00.000Z, timezone: Asia/Shanghai; ');
+        expect(line(at(0, 'Asia/Tokyo'), at(1, 'Asia/Shanghai'), at(2, 'Europe/Paris'), at(3, 'America/New_York'), at(4, 'America/Chicago'))).toContain(
+            'timezone: Asia/Tokyo, Asia/Shanghai, Europe/Paris and 2 more; '
+        );
+        const old = line(...Array.from({ length: 400 }, (_, i) => at(i)));
+        expect(old).not.toContain('msg-');
+        expect(old.length).toBeLessThan(260);
+    });
+    it('keeps the earliest and the latest sources of a memory merged from many', () => {
+        const base = { id: 'm', content: 'c', createdAt: '2026-09-13T02:00:00Z', updatedAt: '2026-09-13T02:00:00Z', threadId: null, messageId: null, userId: null };
+        const all = Array.from({ length: 100 }, (_, i) => at(i));
+        const merge = (n: number) =>
+            buildSynthesisMetadata([{ ...base, metadata: { originAnchors: all.slice(1, n).reverse() } }, { ...base, id: 'n', metadata: { originAnchors: [all[0]] } }] as Memory[], { ...base, metadata: {} } as Memory, 'temporary')
+                .originAnchors as Array<{ messageId: string }>;
+        expect(merge(24)).toHaveLength(24);
+        expect(merge(24)[0].messageId).toBe('msg-23');
+        expect(merge(100).map(a => a.messageId)).toEqual([...all.slice(0, 12), ...all.slice(88)].map(a => a.messageId));
+    });
 });

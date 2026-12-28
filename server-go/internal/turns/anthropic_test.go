@@ -104,11 +104,18 @@ func runStaleThinkingTurn(t *testing.T, providerType string) (nodebridge.TurnFin
 	b.mu.Lock()
 	b.runner = r
 	b.mu.Unlock()
+	// effectiveProviderType is the SDK family that speaks the wire, as Node's
+	// goTurnSdkTypes computes it: kimi-coding-plan's is "anthropic", not its
+	// own provider type.
+	effectiveType := providerType
+	if providerType == "kimi-coding-plan" {
+		effectiveType = "anthropic"
+	}
 	p := map[string]any{
 		"kind": "go", "turnId": "turn1", "threadId": "t1", "messageStorageId": "t1--ui1", "uiMessageId": "ui1",
 		"providerId": "p1", "modelId": "claude-x", "systemPrompt": "be brief",
 		"provider":              map[string]any{"id": "p1", "type": providerType, "enabled": true},
-		"effectiveProviderType": providerType,
+		"effectiveProviderType": effectiveType,
 		"providerOptions":       map[string]any{"anthropic": map[string]any{"thinking": map[string]any{"type": "enabled", "budgetTokens": 1024}}},
 		"modelMessages": []any{
 			map[string]any{"role": "user", "content": "hi"},

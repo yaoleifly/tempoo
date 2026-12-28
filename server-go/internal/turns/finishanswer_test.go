@@ -75,3 +75,31 @@ func TestUsagePercentRoundsLikeJS(t *testing.T) {
 		}
 	}
 }
+
+func TestFinishAnswerUsesACPContextTokens(t *testing.T) {
+	reason := "stop"
+	p := &nodebridge.TurnPrepareResponse{
+		ThreadID:            "th1",
+		ProviderID:          "codex-acp",
+		ModelID:             "gpt-6.3-astra",
+		AutoCompactSettings: json.RawMessage(`{"enabled":true,"threshold":80}`),
+		GoEntered:           &nodebridge.TurnEnteredFacts{Source: "chat", HasSource: true},
+	}
+	tr := &turn{r: &Runner{}, p: p, finIngredients: &nodebridge.TurnFinalizeResponse{PerfOffsetMs: fptr(0), GenerationRequestedAt: fptr(0)}}
+	// Cumulative outputTokens (68,108) on top of inputTokens (159,870) would falsely overflow 258,400 - 32,000 = 226,400.
+	o := &nodebridge.TurnOutcome{
+		MessageStorageID: "a1",
+		TraceByGo:        true,
+		TurnEndReason:    &reason,
+		TotalUsage:       json.RawMessage(`{"inputTokens":159870,"outputTokens":68108,"totalTokens":227978,"inputTokenDetails":{"cacheReadTokens":157280},"outputTokenDetails":{"reasoningTokens":7656}}`),
+		ACPContextTokens: 159870,
+		LastStreamAtMs:   fptr(1000),
+	}
+	a := tr.buildFinishAnswer(o, false, &FinishFacts{Window: 258400, MaxOut: fptr(32000)})
+	if got := string(jsonx.Marshal(a.usageUpdate)); got != `{"threadId":"th1","usagePercent":61.9,"totalTokens":159870,"contextWindow":258400}` {
+		t.Fatalf("usageUpdate = %s, want 159870 (61.9%%)", got)
+	}
+	if a.usageOverflow != nil {
+		t.Fatalf("unexpected overflow with ACPContextTokens=159870: %s", jsonx.Marshal(a.usageOverflow))
+	}
+}

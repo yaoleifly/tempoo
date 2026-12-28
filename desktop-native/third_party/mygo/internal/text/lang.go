@@ -1,6 +1,7 @@
 package text
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -27,6 +28,26 @@ func writesHan(lang string) bool {
 	}
 	return false
 }
+
+// keepHangulWords returns what to find the line breaks of a text by.
+// Unicode allows a break between any two Hangul syllables, while Korean,
+// written with spaces, breaks between its words, as CSS's word-break:
+// keep-all has it: in a Korean text a syllable stands as a Latin letter,
+// which nothing breaks from the letters beside it.
+func keepHangulWords(text []rune, lang string) []rune {
+	if base, _, _ := strings.Cut(lang, "-"); !strings.EqualFold(base, "ko") || !slices.ContainsFunc(text, isHangulSyllable) {
+		return text
+	}
+	out := slices.Clone(text)
+	for i, r := range out {
+		if isHangulSyllable(r) {
+			out[i] = 'a'
+		}
+	}
+	return out
+}
+
+func isHangulSyllable(r rune) bool { return 0xAC00 <= r && r <= 0xD7A3 }
 
 // hanLocale returns the locale Han characters without a language of
 // their own are drawn in: the first of the user's locales, in the order

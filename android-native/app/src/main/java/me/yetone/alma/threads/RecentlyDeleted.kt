@@ -219,8 +219,8 @@ private fun TrashedRow(
     val fill = LocalSectionFill.current ?: Theme.Surface.cell
     Box(Modifier.contextMenuAnchor(anchor)) {
         SwipeRow(
-            leading = listOf(SwipeAction("Restore", "arrow.uturn.backward", Theme.accent, restore)),
-            trailing = listOf(SwipeAction("Delete Now", "trash", Sys.red, deleteNow)),
+            leading = listOf(SwipeAction("Restore", "arrow.uturn.backward", Theme.Swipe.neutral, restore)),
+            trailing = listOf(SwipeAction("Delete Now", "trash", Theme.Swipe.destructive, deleteNow)),
             fullSwipe = false,
         ) {
             Box(Modifier.background(fill)) {

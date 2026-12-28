@@ -41,7 +41,7 @@ func TestLeadRequests(t *testing.T) {
 				"handoffFrom":{"ref":"herdr:w2:p7","agent":"codex","kind":"herdr","computer":null,"title":"Old","at":5,"open":{"pane":"w2:p7"}},
 				"handoffTo":[]}`))
 		case "/api/lead/all":
-			_, _ = w.Write([]byte(`{"leads":[{"ref":"alma:t1","title":"Ship","goal":"g","active":true,"open":{"threadId":"t1"},"counts":{"total":3,"working":1,"needs_you":1,"done":1}}]}`))
+			_, _ = w.Write([]byte(`{"leads":[{"ref":"alma:t1","title":"Ship","goal":"g","active":true,"open":{"threadId":"t1"},"counts":{"total":3,"working":1,"needs_you":1,"done":1}}],"childThreads":["t2","old"]}`))
 		case "/api/lead/start", "/api/lead/stop", "/api/lead/goal":
 			_, _ = w.Write([]byte(`{"ref":"alma:t1","title":"Ship","goal":"G","active":true,"createdAt":1,"open":{"threadId":"t1"}}`))
 		case "/api/lead/spawn":
@@ -99,7 +99,10 @@ func TestLeadRequests(t *testing.T) {
 		t.Fatalf("links query %q", q)
 	}
 
-	all, err := c.LeadAll(ctx)
+	all, kids, err := c.LeadAll(ctx)
+	if len(kids) != 2 || kids[0] != "t2" || kids[1] != "old" {
+		t.Fatalf("child threads: %v", kids)
+	}
 	if err != nil || len(all) != 1 || all[0].Counts.NeedsYou != 1 || all[0].Counts.Total != 3 {
 		t.Fatalf("all: %+v %v", all, err)
 	}

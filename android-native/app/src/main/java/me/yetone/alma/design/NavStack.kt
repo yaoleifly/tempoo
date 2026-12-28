@@ -8,6 +8,7 @@ package me.yetone.alma.design
 
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -54,9 +55,48 @@ open class NavPath(initial: List<String> = emptyList()) {
         change()
         if (ids == before) cut = false
     }
+    /** The page that gives its place to another now, both of them drawn. */
+    open var handOver: HandOver? by mutableStateOf(null)
+    /** Puts the page [to] in the place of [from], on top, as a cut; but the
+     *  two are one page to the reader (a new chat's, and the chat it became):
+     *  what stands in both stays as it is, and only the rest goes over from
+     *  one to the other. */
+    fun handOver(from: String, to: String) {
+        handOver = HandOver(from, to)
+        cut { set(ids.dropLast(1) + to) }
+    }
     val isEmpty get() = ids.isEmpty()
     /** A page here has somewhere to go back to (its bar shows Back). */
     open val canPop: Boolean get() = ids.isNotEmpty()
+}
+
+/** [from] gives its place to [to]: the page that comes is drawn over the one
+ *  that goes, and shows more and more, [shown] of it by now. What is the same
+ *  in both doesn't change at all that way. */
+class HandOver(val from: String, val to: String) {
+    internal val shown = Animatable(0f)
+
+    /** Draws the one over the other, then lets go of [path]'s hand-over. */
+    internal suspend fun run(path: NavPath) {
+        try {
+            // Its first frames are the page's composition and what its
+            // effects bring; the clock starts after them.
+            repeat(2) { withFrameNanos {} }
+            shown.animateTo(1f, tween(MS, easing = Motion.enter))
+        } finally {
+            if (path.handOver === this) path.handOver = null
+        }
+    }
+
+    companion object {
+        const val MS = 220
+
+        /** The pages [pages] with the one that goes still under the top one,
+         *  once that has its place. */
+        internal fun layers(pages: List<String>, handOver: HandOver?): List<String> =
+            if (handOver == null || pages.lastOrNull() != handOver.to || handOver.from in pages) pages
+            else pages.dropLast(1) + handOver.from + handOver.to
+    }
 }
 
 /** The pages after the first `keep` on `parent`: a split view's page
@@ -75,6 +115,10 @@ class SidebarPath(private val parent: NavPath, private val prefix: List<String>,
         set(v) { if (v.isNotEmpty()) parent.ids = prefix + v }
     override fun push(id: String) { parent.ids = prefix + id }
     override fun pop() = leave()
+    /** The page beside the list, for whoever draws it. */
+    override var handOver: HandOver?
+        get() = parent.handOver
+        set(v) { parent.handOver = v }
     override fun set(list: List<String>) { parent.ids = prefix + list }
     override val canPop: Boolean get() = true
     /** The page open beside the list, picked from it. */
@@ -138,6 +182,8 @@ fun NavStack(
 
     LaunchedEffect(path.ids) {
         val target = path.ids
+        // Left again before it was all there.
+        if (path.handOver.let { it != null && it.to != target.lastOrNull() }) path.handOver = null
         if (path.cut) {
             path.cut = false
             waiting = false
@@ -210,6 +256,7 @@ fun NavStack(
 
     PredictiveBackHandler(enabled = path.ids.isNotEmpty()) { events ->
         val mine = backOwner.incrementAndGet()
+        path.handOver = null
         val from = path.ids
         var lastP = 1f
         var lastT = 0L
@@ -244,6 +291,9 @@ fun NavStack(
         }
     }
 
+    val handing = path.handOver
+    LaunchedEffect(handing) { handing?.run(path) }
+
     val outerHaze = LocalHaze.current
     val outerLayerActive = LocalLayerActive.current
     val transitioning by remember { derivedStateOf { waiting || progress.value < 0.999f } }
@@ -260,7 +310,12 @@ fun NavStack(
             val width = with(LocalDensity.current) { maxWidth.toPx() }
             val dark = LocalDark.current
             val edge = Theme.Palette.border
-            val layers = listOf<String?>(null) + shown
+            val pages = shown
+            // A page on its way out stays drawn, just under the one that
+            // takes its place, until that shows in full.
+            val drawn = HandOver.layers(pages, handing)
+            val over = handing?.takeIf { drawn.size > pages.size }
+            val layers = listOf<String?>(null) + drawn
             val top = layers.size - 1
             // The top page's side: +1 in from the trailing edge, -1 from the leading.
             val side = if (top > 0 && layers[top]?.let(leading) == true) -1f else 1f
@@ -280,7 +335,7 @@ fun NavStack(
                             // 许浩然). Back, or the system's edge swipe, takes it
                             // away, as iOS's list leaves only by an edge swipe.
                             .then(
-                                if (i == top && top > 0 && side > 0f) Modifier.contentPopGesture(width, side, progress, scope, backOwner) {
+                                if (i == top && top > 0 && side > 0f && over == null) Modifier.contentPopGesture(width, side, progress, scope, backOwner) {
                                     popping = true
                                     val target = path.ids.dropLast(1)
                                     // In place before the frame that draws the
@@ -295,7 +350,17 @@ fun NavStack(
                             // drawWithContent so NavStack never recomposes pages during
                             // pushes, pops, or 1:1 swipe-back drags.
                             .graphicsLayer {
-                                val p = if (waiting) 0f else progress.value
+                                if (over != null) {
+                                    alpha = if (i == top) over.shown.value else if (i == top - 1) 1f else 0f
+                                    return@graphicsLayer
+                                }
+                                // A page handed over leaves the stack a
+                                // composition before the one that takes its
+                                // place is laid over it. slide() has a page no
+                                // longer in the stack off screen: for that
+                                // frame there was nothing to see.
+                                val leaving = path.handOver?.from
+                                val p = if (leaving != null && leaving == drawn.lastOrNull()) 1f else slide(drawn, shown, waiting, progress.value)
                                 // The page under the top one shows only while
                                 // the top one slides: at rest the opaque top
                                 // covers it, and drawing it anyway (its list,
@@ -310,9 +375,10 @@ fun NavStack(
                             }
                             .then(
                                 when {
+                                    over != null -> Modifier
                                     i == top && top > 0 && !dark -> Modifier.drawWithContent {
                                         drawContent()
-                                        if (waiting || progress.value < 1f) {
+                                        if (slide(drawn, shown, waiting, progress.value) < 1f) {
                                             drawRect(
                                                 edge,
                                                 topLeft = androidx.compose.ui.geometry.Offset(if (side < 0f) size.width - 1f else 0f, 0f),
@@ -322,7 +388,7 @@ fun NavStack(
                                     }
                                     i == top - 1 -> Modifier.drawWithContent {
                                         drawContent()
-                                        val p = if (waiting) 0f else progress.value
+                                        val p = slide(drawn, shown, waiting, progress.value)
                                         if (p > 0f) drawRect(Color.Black.copy(alpha = 0.1f * p))
                                     }
                                     else -> Modifier
@@ -362,6 +428,25 @@ internal fun pushed(shown: List<String>, asked: List<String>): List<String>? = w
     asked.size > shown.size && asked.take(shown.size) == shown -> asked
     asked.isNotEmpty() && asked.size == shown.size && asked.dropLast(1) == shown.dropLast(1) && asked.last() !in shown -> shown + asked.last()
     else -> null
+}
+
+/**
+ * How far in the top one of the layers [drawn] is, 1 in place and 0 off
+ * screen. The end of a pop puts [progress] back to 1 for the page now on
+ * top, and takes the page that slid away out of [shown] with it; a layer
+ * takes a new value at once, but goes with the next composition only. Drawn
+ * in between, the page just left would stand over the whole list for a frame,
+ * the flash alma-releases #1106 (yuukana1) shows. So a page no longer in the
+ * stack stays off screen, and one about to be covered stays in place, whatever
+ * [progress] says by then.
+ */
+internal fun slide(drawn: List<String>, shown: List<String>, waiting: Boolean, progress: Float): Float {
+    val top = drawn.lastOrNull()
+    return when {
+        top == shown.lastOrNull() -> if (waiting) 0f else progress
+        top != null && top !in shown -> 0f
+        else -> 1f
+    }
 }
 
 /**

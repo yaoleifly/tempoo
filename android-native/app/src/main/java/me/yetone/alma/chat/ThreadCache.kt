@@ -167,6 +167,15 @@ class ThreadCache(val dir: File) {
         io.execute { Memory.remove(f); f.delete() }
     }
 
+    /** The computer's bots and rooms as it sent them ({bots, rooms}): which
+     *  of the list's chats are theirs (BotsModel.restore). */
+    fun bots(): JsonValue? = read(BOTS_FILE)
+
+    /** null forgets them: a computer that has none. */
+    fun saveBots(bots: JsonValue?) {
+        if (bots != null) write(BOTS_FILE) { bots } else io.execute { File(dir, BOTS_FILE).delete() }
+    }
+
     /** A forgotten computer's folder goes with it. */
     fun clear() {
         Memory.removeUnder(dir)
@@ -257,6 +266,7 @@ class ThreadCache(val dir: File) {
         /** Conversations kept; the least recently written go first. */
         const val THREAD_LIMIT = 40
         private const val LIST_FILE = "list.json"
+        private const val BOTS_FILE = "bots.json"
         /** What changed since [LIST_FILE] was written, a line each: the
          *  server's own difference, about 1 KB a chat, instead of the
          *  whole list again. Past the limit the list is written anew. */

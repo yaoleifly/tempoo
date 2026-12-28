@@ -134,6 +134,11 @@ final class BeforeTapTests: XCTestCase {
     private var app: AppModel!
 
     private func start() -> FakeBackend {
+        // A simulator the UI tests ran on still knows their computer: the app
+        // would connect to it and read its open chats once more.
+        let known = UserDefaults.standard.data(forKey: "pairings.v2")
+        UserDefaults.standard.removeObject(forKey: "pairings.v2")
+        defer { UserDefaults.standard.set(known, forKey: "pairings.v2") }
         app = AppModel()
         let backend = FakeBackend()
         app.useBackendForTesting(backend)

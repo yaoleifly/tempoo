@@ -125,6 +125,35 @@ final class AgentChatSendingTests: XCTestCase {
         XCTAssertTrue(model.sending.isEmpty, "the page has the message: its sent bubble goes at once, not after the hold")
     }
 
+    /// Claude Code writes a paste down in `<pasted_content>` tags: compared
+    /// with them in, the page never had a new chat's first message, and the
+    /// sent bubble stayed under the real one until the hold was over.
+    func testAPastedFirstMessageIsShownOnce() async {
+        AgentChatModel.sentHold = .seconds(60)
+        let said = "帮忙合并一波哈\n\nhttps://github.com/a/b/pull/42\nhttps://github.com/a/b/pull/46"
+        let backend = NewChatBackend(code: "transcript_not_found")
+        backend.written = "<pasted_content id=\"cb24\">\n\(said)\n</pasted_content id=\"cb24\">"
+        let model = AgentChatModel(paneID: "p1")
+        model.sent(model.send(said))
+        runs.append(Task { await model.run(backend) })
+        await wait { model.phase == .ready }
+        XCTAssertEqual(model.items.map(\.id), ["u1"])
+        XCTAssertTrue(model.sending.isEmpty, "the page has the message, tags or not")
+    }
+
+    /// A picture goes out as its path and comes back as `[Image #1]`.
+    func testAPictureNamedByTheAgentIsTheOneSent() {
+        let path = #""/Users/y/Library/Application Support/alma/herdr/uploads/20261219-122725-bb5f939c.png""#
+        let sends = [user("sending-1", path + " 看看这个"), user("sending-2", path + " /home/y/alma/herdr/uploads/1/b.JPG")]
+        XCTAssertEqual(AgentChatModel.unmatched(sends, in: [user("u1", "[Image #1] 看看这个")], after: [:]).map(\.id), ["sending-2"])
+        XCTAssertEqual(AgentChatModel.unmatched(sends, in: [user("u1", "[Image #1] 看看这个"), user("u2", "[Image #2] [Image #3]")], after: [:]).map(\.id), [])
+        XCTAssertEqual(AgentChatModel.unmatched([sends[1]], in: [user("u1", "[Image #1]")], after: [:]).map(\.id), ["sending-2"], "one picture isn't two")
+        // The path kept as it was; other words, or another file, are told apart.
+        XCTAssertEqual(AgentChatModel.unmatched([sends[0]], in: [user("u1", path + " 看看这个")], after: [:]).map(\.id), [])
+        XCTAssertEqual(AgentChatModel.unmatched([sends[0]], in: [user("u1", "[Image #1] 别的")], after: [:]).map(\.id), ["sending-1"])
+        XCTAssertEqual(AgentChatModel.unmatched([user("sending-3", "/tmp/a.png")], in: [user("u1", "/tmp/b.png")], after: [:]).map(\.id), ["sending-3"])
+    }
+
     private func user(_ id: String, _ text: String) -> HerdrChatItem {
         HerdrChatItem(sending: text, id: id)
     }
@@ -146,6 +175,26 @@ final class AgentChatSendingTests: XCTestCase {
         XCTAssertEqual(AgentChatModel.unmatched(sends, in: page, after: [:]).map(\.id), ["sending-2"])
         let both = page + [user("u2", "go on")]
         XCTAssertEqual(AgentChatModel.unmatched(sends, in: both, after: [:]).map(\.id), [])
+    }
+
+    /// A slash command is a notice in the transcript, and a plugin's skill
+    /// typed by its own name is recorded under its full one: the sent
+    /// bubble stayed beside it for the length of the hold.
+    func testARecordedCommandStandsForTheOneSent() {
+        func row(_ text: String, _ command: String = "input") -> HerdrChatItem {
+            HerdrChatItem(.object(["id": .string("n1"), "kind": .string("notice"), "text": .string(text), "command": .string(command)]))!
+        }
+        let left = { (sent: String, item: HerdrChatItem) in
+            AgentChatModel.unmatched([self.user("sending-1", sent)], in: [item], after: [:]).count
+        }
+        XCTAssertEqual(left("/hello Ann", row("/demo:hello Ann")), 0)
+        XCTAssertEqual(left("/demo:hello  Ann", row("/demo:hello Ann")), 0)
+        XCTAssertEqual(left("/compact", row("/compact")), 0)
+        XCTAssertEqual(left("/hello Ann", row("/demo:hello Bob")), 1)
+        XCTAssertEqual(left("/other:hello Ann", row("/demo:hello Ann")), 1)
+        XCTAssertEqual(left("/hello a:b", row("/greet a:b")), 1)
+        XCTAssertEqual(left("/compact", row("/compact", "output")), 1)
+        XCTAssertEqual(left("hello Ann", row("/demo:hello Ann")), 1)
     }
 
     func testAPaneThatNeverHasATranscriptLetsTheMessageGo() async {

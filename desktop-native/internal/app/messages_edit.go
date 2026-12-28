@@ -248,7 +248,7 @@ func (a *App) msgResendEdit(text string) bool {
 				if ts := a.states[threadID]; ts != nil && ts.data != nil && indexOf(ts.data.Messages, id) >= 0 {
 					a.writeLive(ts, orig)
 				}
-				a.showToast("Couldn't send: " + err.Error())
+				a.sendFailedToast(err)
 			})
 		}
 	}()
@@ -295,7 +295,7 @@ func (a *App) msgSuggestionList(ts *threadState) []string {
 }
 
 // msgSuggestions is the chip row over the composer (`mb-2` > Suggestions
-// `py-1`, chips gap-2), hidden in edit mode or when
+// `py-1`, chips gap-2) without the one the box shows, hidden in edit mode or when
 // chat.autoSuggestions.enabled is off. A chip sends its text.
 func (a *App) msgSuggestions(c *ui.Context, p *theme.Palette, ts *threadState) {
 	if a.msgEditing(ts.id) != "" {
@@ -305,6 +305,9 @@ func (a *App) msgSuggestions(c *ui.Context, p *theme.Palette, ts *threadState) {
 		return
 	}
 	list := a.msgSuggestionList(ts)
+	if a.sgFirst(ts.id) != "" {
+		list = list[1:] // the empty box shows it (ux_sg_ghost.go)
+	}
 	if len(list) == 0 {
 		return
 	}

@@ -169,14 +169,21 @@ export function decideTurnStartCompactionInNode(input: TurnCompactDecideInput): 
             continue;
         }
         if (msg.role === 'assistant') {
-            const usage = msg.metadata?.usage as { inputTokens?: number; outputTokens?: number; cachedInputTokens?: number } | undefined;
+            const usage = msg.metadata?.usage as
+                | { inputTokens?: number; outputTokens?: number; cachedInputTokens?: number; contextTokens?: number }
+                | undefined;
             const generatedOnCurrentContext = lastCompactionIndex === -1 || i > lastCompactionIndex || msg.id === liveTurnMessageId;
             if (usage?.inputTokens && generatedOnCurrentContext) {
-                lastAssistantUsage = {
-                    inputTokens: usage.inputTokens,
-                    outputTokens: usage.outputTokens ?? 0,
-                    cacheReadTokens: usage.cachedInputTokens ?? 0,
-                };
+                // An agent says how full its context is; its output count is
+                // the whole turn's and is not in it.
+                lastAssistantUsage =
+                    (usage.contextTokens ?? 0) > 0
+                        ? { inputTokens: usage.contextTokens!, outputTokens: 0, cacheReadTokens: 0 }
+                        : {
+                              inputTokens: usage.inputTokens,
+                              outputTokens: usage.outputTokens ?? 0,
+                              cacheReadTokens: usage.cachedInputTokens ?? 0,
+                          };
                 lastAssistantUsageMessageId = msg.uiId;
             }
             break;

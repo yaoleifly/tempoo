@@ -592,13 +592,15 @@ struct PageTouchSurface: UIViewRepresentable {
         private var anchorLastTime: CFTimeInterval = 0
         private var anchorSpeed: CGFloat = 0
 
-        /// What a two-finger gesture on the trackpad turned out to be: it
+        /// What a two-finger gesture turned out to be: it
         /// either zooms the picture or scrolls the page, never both, so a
         /// scroll does not wobble the zoom and a pinch does not scroll.
         private enum TwoFinger { case undecided, zoom, scroll }
         private var twoFinger = TwoFinger.undecided
         private var twoPanning = false
         private var lastTwoPan: CGPoint = .zero
+        /// Where two fingers scroll in touch mode, in page points.
+        private var glideAt: CGPoint = .zero
         /// A two-finger scroll let go mid-flick keeps going and slows (a
         /// trackpad's momentum): the velocity left, page points a second.
         private var glide: CGVector = .zero
@@ -713,7 +715,6 @@ struct PageTouchSurface: UIViewRepresentable {
             holdRecognizer?.minimumPressDuration = trackpad ? 0.35 : 0.45
             holdRecognizer?.allowableMovement = trackpad ? 10 : 8
             twoTapRecognizer?.isEnabled = trackpad
-            twoPanRecognizer?.isEnabled = trackpad
             anchorRecognizer?.isEnabled = anchorDrag
             if !anchorDrag, anchorActive || anchorPressed {
                 resetGestures(clearTapMemory: false)
@@ -869,7 +870,7 @@ struct PageTouchSurface: UIViewRepresentable {
                 lastPan = t
             case .changed:
                 // While two fingers are down the pinch owns the movement.
-                guard !pinching else { lastPan = t; return }
+                guard !pinching, !twoPanning else { lastPan = t; return }
                 let d = CGSize(width: t.x - lastPan.x, height: t.y - lastPan.y)
                 lastPan = t
                 if holding { holdScrolled = true }
@@ -878,7 +879,7 @@ struct PageTouchSurface: UIViewRepresentable {
                 // Let go mid-flick, the page keeps going and slows, as a
                 // page under a finger does on the phone itself: without it
                 // a long page took drag after drag to get anywhere.
-                if g.state == .ended, momentum, !pinching, !holding {
+                if g.state == .ended, momentum, !pinching, !twoPanning, !holding {
                     let v = g.velocity(in: g.view)
                     startTouchGlide(CGVector(dx: v.x, dy: v.y), at: spot(g))
                 }
@@ -939,18 +940,19 @@ struct PageTouchSurface: UIViewRepresentable {
             zoom.wrappedValue = z
         }
 
+        /// Two fingers coming apart or together zoom; sliding side by side
+        /// they scroll the page (`twoPan`), also where the picture is zoomed
+        /// in and one finger only moves it (X: @sun76790508).
         @objc func pinch(_ g: UIPinchGestureRecognizer) {
             if let pointer { return trackpadPinch(g, pointer: pointer) }
             let mid = spot(g)
             switch g.state {
             case .began:
                 pinching = true
-                let z = zoom.wrappedValue
-                pinchStartScale = z.scale
-                pinchAnchor = CGPoint(x: (mid.x - z.offset.width) / z.scale, y: (mid.y - z.offset.height) / z.scale)
                 pinchLeftover = .zero
             case .changed:
-                let scale = min(max(pinchStartScale * g.scale, 1), maxPinchScale)
+                guard zooms(g, about: mid) else { return }
+                let scale = min(max(pinchStartScale * g.scale / pinchBase, 1), maxPinchScale)
                 // Keep the anchor under the midpoint: offset = mid − anchor·scale.
                 let wanted = CGSize(width: mid.x - pinchAnchor.x * scale, height: mid.y - pinchAnchor.y * scale)
                 let taken = clamp(wanted, scale: scale)
@@ -965,7 +967,10 @@ struct PageTouchSurface: UIViewRepresentable {
                     onEvent(.scroll(at: pagePoint(mid), by: CGVector(dx: -d.width / scale * pageScale, dy: -d.height / scale * pageScale)))
                 }
             default:
+                let zoomed = twoFinger == .zoom
                 pinching = false
+                if !twoPanning { twoFinger = .undecided }
+                guard zoomed else { return }
                 var z = zoom.wrappedValue
                 if z.scale < 1.03 {
                     z = hasOverflow ? PageZoom(scale: 1, offset: clamp(z.offset, scale: 1)) : PageZoom()
@@ -973,6 +978,19 @@ struct PageTouchSurface: UIViewRepresentable {
                 }
                 if z.scale > 1 { Haptics.selection() }
             }
+        }
+
+        /// Whether the two fingers zoom, decided once they are 8% closer or
+        /// further apart; from there on `mid` holds what is under it.
+        private func zooms(_ g: UIPinchGestureRecognizer, about mid: CGPoint) -> Bool {
+            if twoFinger == .undecided, abs(g.scale - 1) > 0.08 {
+                twoFinger = .zoom
+                let z = zoom.wrappedValue
+                pinchStartScale = z.scale
+                pinchBase = g.scale
+                pinchAnchor = CGPoint(x: (mid.x - z.offset.width) / z.scale, y: (mid.y - z.offset.height) / z.scale)
+            }
+            return twoFinger == .zoom
         }
 
         // MARK: Held finger, dragging finger
@@ -1106,10 +1124,9 @@ struct PageTouchSurface: UIViewRepresentable {
             }
         }
 
-        /// Two fingers sliding together scroll at the pointer, the content
-        /// following them as it does in touch mode.
+        /// Two fingers sliding together scroll, the content following them:
+        /// at the pointer on the trackpad, under the fingers in touch mode.
         @objc func twoPan(_ g: UIPanGestureRecognizer) {
-            guard let pointer else { return }
             let t = g.translation(in: g.view)
             switch g.state {
             case .began:
@@ -1119,12 +1136,14 @@ struct PageTouchSurface: UIViewRepresentable {
             case .changed:
                 if twoFinger == .undecided, hypot(t.x, t.y) > 10 { twoFinger = .scroll }
                 guard twoFinger == .scroll else { lastTwoPan = t; return }
+                if holding { holdScrolled = true }
+                glideAt = pagePoint(spot(g))
                 let d = CGPoint(x: t.x - lastTwoPan.x, y: t.y - lastTwoPan.y)
                 lastTwoPan = t
                 let k = pageScale / zoom.wrappedValue.scale
-                onEvent(.scroll(at: pointer(), by: CGVector(dx: -d.x * k, dy: -d.y * k)))
+                onEvent(.scroll(at: pointer?() ?? glideAt, by: CGVector(dx: -d.x * k, dy: -d.y * k)))
             default:
-                if g.state == .ended, twoFinger == .scroll, !pinching {
+                if g.state == .ended, twoFinger == .scroll, momentum || pointer != nil {
                     let v = g.velocity(in: g.view)
                     let k = pageScale / zoom.wrappedValue.scale
                     startGlide(CGVector(dx: -v.x * k, dy: -v.y * k))
@@ -1162,11 +1181,10 @@ struct PageTouchSurface: UIViewRepresentable {
                 guard hypot(glide.dx, glide.dy) > 20 else { return stopGlide() }
                 return slide(by: CGSize(width: glide.dx * dt, height: glide.dy * dt), at: at)
             }
-            guard let pointer else { return stopGlide() }
             let decay = pow(0.93, dt * 60)
             glide = CGVector(dx: glide.dx * decay, dy: glide.dy * decay)
             guard hypot(glide.dx, glide.dy) > 30 else { return stopGlide() }
-            onEvent(.scroll(at: pointer(), by: CGVector(dx: glide.dx * dt, dy: glide.dy * dt)))
+            onEvent(.scroll(at: pointer?() ?? glideAt, by: CGVector(dx: glide.dx * dt, dy: glide.dy * dt)))
         }
 
         /// The pinch zooms about its midpoint as in touch mode, but never
@@ -1177,14 +1195,7 @@ struct PageTouchSurface: UIViewRepresentable {
             case .began:
                 pinching = true
             case .changed:
-                if twoFinger == .undecided, abs(g.scale - 1) > 0.08 {
-                    twoFinger = .zoom
-                    let z = zoom.wrappedValue
-                    pinchStartScale = z.scale
-                    pinchBase = g.scale
-                    pinchAnchor = CGPoint(x: (mid.x - z.offset.width) / z.scale, y: (mid.y - z.offset.height) / z.scale)
-                }
-                guard twoFinger == .zoom else { return }
+                guard zooms(g, about: mid) else { return }
                 let scale = min(max(pinchStartScale * g.scale / pinchBase, 1), maxPinchScale)
                 let wanted = CGSize(width: mid.x - pinchAnchor.x * scale, height: mid.y - pinchAnchor.y * scale)
                 zoom.wrappedValue = PageZoom(scale: scale, offset: clamp(wanted, scale: scale))

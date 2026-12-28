@@ -152,6 +152,10 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, raw []byte, ove
 		httpx.Error(w, r, http.StatusBadRequest, "sshTarget is required (an ~/.ssh/config alias or user@host)")
 		return nil
 	}
+	if isSSHFlag(target) {
+		httpx.Error(w, r, http.StatusBadRequest, badSSHTarget)
+		return nil
+	}
 
 	tx, err := db.BeginTx(r.Context(), nil) // BEGIN IMMEDIATE (store.Open)
 	if err != nil {

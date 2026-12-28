@@ -56,6 +56,11 @@ export interface CodexProcess {
      * is no pane's Codex; paneId is the pane its hooks speak for.
      */
     daemon?: boolean;
+    /**
+     * A Codex outside herdr (Codex Desktop's app-server) with `rollout` open,
+     * one of these for each it has open. paneId is ''.
+     */
+    external?: boolean;
 }
 
 /** How long after a pane was noted leaving its thread a write to that thread's rollout still counts as the leaving's own. */
@@ -728,6 +733,12 @@ export class CodexSessionFinder {
         const claimed = new Set([...panes.map(p => p.agent_session?.value).filter((v): v is string => !!v), ...leftClaimed, ...held]);
         const registry = this.threadsAt(t);
         const registered = registry && new Set(registry.map(r => r.id));
+        // A thread a Codex outside herdr has open is that one's: Codex Desktop
+        // at work in the folder took the pane's chat over until the pane's own
+        // rollout was next written (#170).
+        const external = this.processList(t)
+            .map(p => (p.external && p.rollout ? this.meta(p.rollout)?.id : undefined))
+            .filter((v): v is string => !!v);
         const out: { paneId: string; sessionId: string }[] = [];
         for (const p of named) {
             const proc = own.get(p.pane_id);
@@ -745,7 +756,8 @@ export class CodexSessionFinder {
             // open rollout and a newer unclaimed rollout in the same folder
             // (Discord: 阿肥).
             if (!open || open.side) {
-                open = this.newestAfter(p, proc, panes, claimed, registry, t) ?? this.lastWritten(p, proc, panes, claimed, registry, t);
+                const taken = new Set([...claimed, ...external]);
+                open = this.newestAfter(p, proc, panes, taken, registry, t) ?? this.lastWritten(p, proc, panes, taken, registry, t);
             }
             if (!open || open.side || open.id === p.agent_session?.value || claimed.has(open.id)) continue;
             // A leftover the registry never knew, older than the process, is not where it is now.
@@ -888,7 +900,7 @@ export class CodexSessionFinder {
     private processesOf(ids: Set<string>, t: number): Map<string, CodexProcess> {
         const out = new Map<string, CodexProcess>();
         for (const p of this.processList(t)) {
-            if (p.daemon || !ids.has(p.paneId)) continue;
+            if (p.daemon || p.external || !ids.has(p.paneId)) continue;
             // npm's codex is a node wrapper around the binary: the one with the rollout open wins.
             const had = out.get(p.paneId);
             if (!had || (!!p.rollout === !!had.rollout ? p.started > had.started : !!p.rollout)) out.set(p.paneId, p);
@@ -1270,7 +1282,7 @@ export function codexProcesses(): CodexProcess[] {
     return out;
 }
 
-/** codexProcesses without blocking: pgrep, lsof, ps (macOS) and /proc (Linux). */
+/** codexProcesses without blocking: pgrep, lsof, ps (macOS) and /proc (Linux). Those outside herdr with a rollout open come last. */
 export async function codexProcessesAsync(): Promise<CodexProcess[]> {
     if (process.platform !== 'darwin' && process.platform !== 'linux') return [];
     // ps and lsof exit non-zero when one PID is gone or has nothing to list, yet print the rest.
@@ -1287,7 +1299,7 @@ export async function codexProcessesAsync(): Promise<CodexProcess[]> {
         ]);
         const procs = parseCodexPs(ps, parseLsofRollouts(lsof));
         noteCodexHomes(procs);
-        return procs;
+        return [...procs, ...parseExternalCodexPs(ps, parseLsofOpenRollouts(lsof))];
     }
     const fsp = fs.promises;
     let boot = NaN;
@@ -1301,13 +1313,17 @@ export async function codexProcessesAsync(): Promise<CodexProcess[]> {
     const tick = 100; // USER_HZ on every Linux that matters
     const rollouts = new Map<string, string>();
     const out: CodexProcess[] = [];
+    const external: CodexProcess[] = [];
     await Promise.all(
         pids.map(async pid => {
             try {
+                const open: string[] = [];
                 const fds = await fsp.readdir(`/proc/${pid}/fd`).catch(() => [] as string[]);
                 for (const fd of fds) {
                     const target = await fsp.readlink(`/proc/${pid}/fd/${fd}`).catch(() => '');
-                    if (target && isRollout(target)) setNewer(rollouts, pid, target);
+                    if (!target || !isRollout(target)) continue;
+                    setNewer(rollouts, pid, target);
+                    open.push(target);
                 }
                 const [envRaw, cmdRaw, stat] = await Promise.all([
                     fsp.readFile(`/proc/${pid}/environ`, 'utf8'),
@@ -1320,14 +1336,16 @@ export async function codexProcessesAsync(): Promise<CodexProcess[]> {
                 const started = boot + (Number(fields[19]) / tick) * 1000;
                 const command = [...argv, ...env].join(' ');
                 const parsed = parseCodexCommand(command) ?? parseCodexDaemon(command);
-                if (Number.isFinite(started) && parsed) out.push(withRollout({ ...parsed, started }, rollouts.get(pid)));
+                if (!Number.isFinite(started)) return;
+                if (parsed) out.push(withRollout({ ...parsed, started }, rollouts.get(pid)));
+                else external.push(...externalCodex(command, started, open));
             } catch {
                 /* gone, or not ours */
             }
         })
     );
     noteCodexHomes(out);
-    return out;
+    return [...out, ...external];
 }
 
 let sharedProcs: { at: number; list: CodexProcess[]; refreshing: boolean } | null = null;
@@ -1379,6 +1397,29 @@ export function parseCodexPs(text: string, rollouts: Map<string, string>): Codex
     return out;
 }
 
+/** The same `ps` lines → the Codexes outside herdr, by every rollout each has open (by PID). */
+export function parseExternalCodexPs(text: string, open: Map<string, string[]>): CodexProcess[] {
+    const out: CodexProcess[] = [];
+    for (const line of text.split('\n')) {
+        const m = /^\s*(\d+) (.{24})\s+(.*)$/.exec(line);
+        const files = m && open.get(m[1]);
+        if (!m || !files) continue;
+        const started = Date.parse(m[2]);
+        if (Number.isFinite(started)) out.push(...externalCodex(m[3], started, files));
+    }
+    return out;
+}
+
+/**
+ * A Codex outside herdr, once for each rollout it has open; none for a pane's
+ * Codex. Nor for a managed daemon, whatever its environment: it runs the
+ * threads of panes' TUIs too.
+ */
+function externalCodex(command: string, started: number, open: string[]): CodexProcess[] {
+    if (parseCodexCommand(command) || reDaemon.test(command)) return [];
+    return open.map(rollout => ({ paneId: '', started, rollout, external: true }));
+}
+
 function withRollout(p: CodexProcess, rollout: string | undefined): CodexProcess {
     return rollout ? { ...p, rollout } : p;
 }
@@ -1407,6 +1448,17 @@ export function openRollouts(pids: string[]): Map<string, string> {
         text = String((err as { stdout?: unknown }).stdout ?? '');
     }
     return parseLsofRollouts(text);
+}
+
+/** `lsof -Fpn` output → PID → every rollout it has open. */
+export function parseLsofOpenRollouts(text: string): Map<string, string[]> {
+    const out = new Map<string, string[]>();
+    let pid = '';
+    for (const line of text.split('\n')) {
+        if (line.startsWith('p')) pid = line.slice(1);
+        else if (line.startsWith('n') && pid && isRollout(line.slice(1))) out.set(pid, [...(out.get(pid) ?? []), line.slice(1)]);
+    }
+    return out;
 }
 
 /** `lsof -Fpn` output → PID → the rollout it has open. */
@@ -1458,13 +1510,15 @@ export function parseCodexCommand(command: string): Omit<CodexProcess, 'started'
     return withHome(/(?:^|\s)resume(?:\s|$)/.test(command) ? { paneId: pane, resumed: true } : { paneId: pane });
 }
 
+const reDaemon = /^\s*\S*codex\s+app-server\s(?:.*\s)?--managed-daemon(?:\s|$)/;
+
 /**
  * Codex 0.165+'s app-server daemon (`codex app-server --managed-daemon`),
  * with the pane whose environment it kept: the pane herdr's hook names for
  * every thread it runs. Its `pid-update-loop` helper is left out.
  */
 export function parseCodexDaemon(command: string): { paneId: string; daemon: true } | null {
-    if (!/^\s*\S*codex\s+app-server\s(?:.*\s)?--managed-daemon(?:\s|$)/.test(command)) return null;
+    if (!reDaemon.test(command)) return null;
     const pane = /(?:^|\s)(?:HERDR_PANE_ID|HC_TERMINAL_ID)=(\S+)/.exec(command)?.[1];
     return pane ? { paneId: pane, daemon: true } : null;
 }

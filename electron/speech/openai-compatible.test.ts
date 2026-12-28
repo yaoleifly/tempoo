@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { sttProviderFrom, testSpeechInput, transcribeCloud } from './index';
+import { sttProviderFrom, synthesizeCloudWav, testSpeechInput, transcribeCloud } from './index';
 import { openaiCompatibleEndpoint, openaiCompatibleTranscribe } from './openai-compatible';
-import { jsonReply, mockFetch } from './testutil';
+import { bodyJson, jsonReply, mockFetch, wavFixture } from './testutil';
+import { parseWav } from './wav';
 
 // X: @Oxidane1 — speech input through any OpenAI-compatible
 // /audio/transcriptions endpoint, cloud or self-hosted, with or without a key.
@@ -91,5 +92,38 @@ describe('openai-compatible', () => {
         expect(await testSpeechInput('openai-compatible', { baseUrl: 'http://h/v1' }, deps, { audio, language: 'zh' })).toEqual({ ok: true, text: '测试' });
         expect(f.calls[0].headers.authorization).toBeUndefined();
         expect(await testSpeechInput('openai-compatible', { apiKey: 'k' }, deps)).toEqual({ ok: false, error: 'No Base URL' });
+    });
+});
+
+// Discord: fan — reading aloud through any OpenAI-compatible /audio/speech.
+describe('openai-compatible reads aloud', () => {
+    const wav = () => new Response(new Uint8Array(wavFixture(4)));
+    const speak = (cfg: object, f: ReturnType<typeof mockFetch>) =>
+        synthesizeCloudWav('你好', { settings: () => ({ tts: { provider: 'openai-compatible' }, speechProviders: { 'openai-compatible': cfg } }), fetch: f });
+
+    it('asks its own service, else the speech-input one, whose key it never sends elsewhere', async () => {
+        const cases: Array<[object, string, string | undefined, object]> = [
+            [{ ttsBaseUrl: ' http://localhost:8880/v1/ ', ttsModel: 'kokoro', ttsVoice: 'zf_xiaoxiao' }, 'http://localhost:8880/v1/audio/speech', undefined, { model: 'kokoro', voice: 'zf_xiaoxiao' }],
+            [{ ttsBaseUrl: 'https://tts.example.invalid/v1/audio/speech', ttsApiKey: ' tk ' }, 'https://tts.example.invalid/v1/audio/speech', 'Bearer tk', { model: 'tts-1', voice: 'alloy' }],
+            [{ baseUrl: 'https://api.example.invalid/v1/audio/transcriptions', apiKey: 'sk' }, 'https://api.example.invalid/v1/audio/speech', 'Bearer sk', {}],
+            [{ baseUrl: 'https://api.example.invalid/v1', apiKey: 'sk', ttsApiKey: 'tk' }, 'https://api.example.invalid/v1/audio/speech', 'Bearer tk', {}],
+            [{ baseUrl: 'https://api.example.invalid/v1', apiKey: 'sk', ttsBaseUrl: 'http://localhost:8880/v1' }, 'http://localhost:8880/v1/audio/speech', undefined, {}],
+        ];
+        for (const [cfg, url, auth, body] of cases) {
+            const f = mockFetch([wav()]);
+            expect(parseWav((await speak(cfg, f))!).data.length).toBe(8);
+            expect(f.calls[0].url).toBe(url);
+            expect(f.calls[0].headers.authorization).toBe(auth);
+            expect(bodyJson(f.calls[0])).toMatchObject({ input: '你好', response_format: 'wav', ...body });
+        }
+        expect(await speak({ ttsApiKey: 'tk' }, mockFetch([]))).toBeNull();
+    });
+
+    it('says what went wrong', async () => {
+        const base = { ttsBaseUrl: 'http://localhost:8880/v1' };
+        await expect(speak(base, mockFetch([jsonReply({ error: { message: 'Voice alloy not found' } }, 400)]))).rejects.toThrow('OpenAI Compatible: HTTP 400 Voice alloy not found');
+        await expect(speak(base, mockFetch([new Response('ID3rest')]))).rejects.toThrow('OpenAI Compatible: asked for WAV audio, the service answered with MP3');
+        await expect(speak(base, mockFetch([new Response('<html>')]))).rejects.toThrow('the service answered with something else');
+        await expect(speak({ ttsBaseUrl: 'localhost:8880' }, mockFetch([]))).rejects.toThrow('the Base URL must start with http:// or https://');
     });
 });

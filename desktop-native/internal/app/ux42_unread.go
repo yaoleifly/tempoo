@@ -25,7 +25,7 @@ func init() {
 func (a *App) ux42Unread() map[string]bool {
 	out := map[string]bool{}
 	for id, on := range a.unread {
-		if !on || a.threadByID(id) == nil || a.suppressLeadChildUnread(id) {
+		if !on || !a.threadSets().listed[id] || a.suppressLeadChildUnread(id) {
 			continue
 		}
 		if ws := a.threadProjectWS(id); ws != nil {

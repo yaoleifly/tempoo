@@ -26,6 +26,10 @@ type Client struct {
 	// big reads are revalidated (revalidate.go).
 	Remote bool
 
+	// repo is the repository inside a workspace its git calls are for
+	// (InRepo), "" for the workspace folder.
+	repo string
+
 	reval *revalidateCache // shared by copies of the Client (y1.go)
 }
 
@@ -87,6 +91,7 @@ func (c *Client) doReq(ctx context.Context, method, path string, body, out any, 
 	if c == nil {
 		return fmt.Errorf("alma api: not connected (%s %s)", method, path)
 	}
+	path = c.inRepoPath(path)
 	var rd io.Reader
 	ctype := "application/json"
 	if rb, ok := body.(rawBody); ok {
@@ -292,11 +297,47 @@ func (c *Client) BranchThread(ctx context.Context, sourceID, targetMessageID str
 // BranchThreadTitled is BranchThread with the new thread's title ("" lets
 // the server name it).
 func (c *Client) BranchThreadTitled(ctx context.Context, sourceID, targetMessageID, title string) (*ThreadWithMessages, error) {
-	var out ThreadWithMessages
 	body := map[string]any{"targetMessageId": targetMessageID}
 	if title != "" {
 		body["title"] = title
 	}
+	return c.branchThread(ctx, sourceID, body)
+}
+
+// BranchSideChat branches a thread into a side chat beside it: a branch
+// marked with what it is beside, how much of it is copied, and run, whether
+// it may run commands (metadata.side; an older server leaves the mark out).
+func (c *Client) BranchSideChat(ctx context.Context, sourceID, targetMessageID, title string, run bool) (*ThreadWithMessages, error) {
+	return c.branchThread(ctx, sourceID, map[string]any{"targetMessageId": targetMessageID, "title": title, "side": map[string]any{"run": run}})
+}
+
+// SideChat is a row of GET /api/side-chats.
+type SideChat struct {
+	ID        string          `json:"id"`
+	Title     string          `json:"title"`
+	Parent    string          `json:"parent"`
+	Base      int             `json:"base"`
+	Run       bool            `json:"run"`
+	UpdatedAt string          `json:"updatedAt"`
+	SideChat  json.RawMessage `json:"sideChat"`
+}
+
+// SideChats is the side chats beside parent: a thread's ID, or
+// "agent:<host>:<session>". An older server has no such route (404).
+func (c *Client) SideChats(ctx context.Context, parent string) ([]SideChat, error) {
+	var out []SideChat
+	return out, c.do(ctx, http.MethodGet, "/api/side-chats?parent="+url.QueryEscape(parent), nil, &out)
+}
+
+// ThreadsByID is GET /api/threads?ids=…: those of ids that are there, the
+// ones no list shows too.
+func (c *Client) ThreadsByID(ctx context.Context, ids []string) ([]Thread, error) {
+	var out []Thread
+	return out, c.do(ctx, http.MethodGet, "/api/threads?ids="+url.QueryEscape(strings.Join(ids, ",")), nil, &out)
+}
+
+func (c *Client) branchThread(ctx context.Context, sourceID string, body map[string]any) (*ThreadWithMessages, error) {
+	var out ThreadWithMessages
 	if err := c.do(ctx, http.MethodPost, "/api/threads/"+url.PathEscape(sourceID)+"/branch", body, &out); err != nil {
 		return nil, err
 	}
@@ -509,6 +550,16 @@ type ThreadSearchResult struct {
 	Thread
 	MatchCount int       `json:"matchCount"`
 	Messages   []Message `json:"messages"`
+
+	// Hits are up to five of the matched messages, best first; empty for a
+	// thread found by its title alone.
+	Hits []ThreadSearchHit `json:"hits"`
+}
+
+// ThreadSearchHit is one matched message and the words around the match.
+type ThreadSearchHit struct {
+	MessageID string `json:"messageId"`
+	Snippet   string `json:"snippet"`
 }
 
 // SearchThreads is chatApiClient.searchThreads: the threads whose
@@ -519,7 +570,7 @@ func (c *Client) SearchThreads(ctx context.Context, q string) ([]ThreadSearchRes
 		return nil, nil
 	}
 	var out []ThreadSearchResult
-	return out, c.do(ctx, http.MethodGet, "/api/search/threads?q="+url.QueryEscape(q), nil, &out)
+	return out, c.do(ctx, http.MethodGet, "/api/search/threads?hits=5&q="+url.QueryEscape(q), nil, &out)
 }
 
 // FsEntry is a folder GET /api/fs/browse lists.

@@ -26,7 +26,7 @@ struct ShareTargetSheet: View {
             .filter { !$0.isBackgroundRun && $0.id != personalId && $0.gtdStatus != "archived" }
             .sorted { $0.updatedAt > $1.updatedAt }
         if q.isEmpty { return Array(all.prefix(40)) }
-        return all.filter { $0.displayTitle.localizedCaseInsensitiveContains(q) }
+        return all.filter(ChatSearch(q).finds)
     }
 
     var body: some View {

@@ -17,6 +17,7 @@ import {
     syncAcpSessionEffort,
     syncAcpSessionFast,
     syncAcpSessionModel,
+    syncAcpSubagentSession,
     type AcpConfigOption,
     type AcpLanguageModelLike,
 } from './acp-session-model';
@@ -281,6 +282,46 @@ describe('acp-session-model', () => {
             expect(sameAcpEffortLevels(['low'], ['low', 'high'])).toBe(false);
         });
 
+        it("sets a sub-agent's session up with its model and the effort its Task asked for", async () => {
+            const { model, setSessionConfigOption, state } = fakeClaudeEffortModel();
+            await model.startSession!();
+            expect(await syncAcpSubagentSession(model, { modelId: 'opus[1m]', effort: 'xhigh' })).toEqual({ effort: 'xhigh', notes: [] });
+            expect(setSessionConfigOption.mock.calls.map(([c]) => [c.configId, c.value])).toEqual([
+                ['model', 'opus[1m]'],
+                ['effort', 'xhigh'],
+            ]);
+            // Attaching Alma's tools opens a fresh session: both are set there again.
+            await model.startSession!('tools-added');
+            expect(model.sessionId).toBe('s2');
+            expect(state).toEqual({ model: 'opus[1m]', effort: 'xhigh' });
+        });
+
+        it("leaves a sub-agent on the agent's own effort when none was asked for", async () => {
+            const { model, state } = fakeClaudeEffortModel();
+            await model.startSession!();
+            expect(await syncAcpSubagentSession(model, { modelId: 'default', effort: undefined })).toEqual({ notes: [] });
+            expect(state).toEqual({ model: 'default', effort: 'default' });
+        });
+
+        it("says what a sub-agent's agent did not take, and goes on", async () => {
+            const { model, setSessionConfigOption } = fakeClaudeEffortModel();
+            await model.startSession!();
+            const none = await syncAcpSubagentSession(model, { modelId: 'haiku', effort: 'high' });
+            expect(none.effort).toBeUndefined();
+            expect(none.notes).toEqual(['This agent has no reasoning effort "high" for this model']);
+
+            setSessionConfigOption.mockRejectedValueOnce(new Error('unknown model'));
+            const refused = await syncAcpSubagentSession(model, { modelId: 'gone' });
+            expect(refused.notes).toEqual(['Could not set model "gone": unknown model']);
+        });
+
+        it("keeps a sub-agent's choice for a session that opens later", async () => {
+            const { model, state } = fakeClaudeEffortModel();
+            expect(await syncAcpSubagentSession(model, { modelId: 'opus[1m]', effort: 'low' })).toEqual({ notes: [] });
+            await model.startSession!();
+            expect(state).toEqual({ model: 'opus[1m]', effort: 'low' });
+        });
+
         it('applies the effort after the model and skips a reused session already on it', async () => {
             const { model, setSessionConfigOption } = fakeClaudeEffortModel();
             await model.startSession!();
@@ -409,6 +450,27 @@ describe('acp-session-model', () => {
             expect(state.fast).toBe('off');
         });
 
+        // codex-acp 2.16 renamed the option's values: off, fast and, for some models, ultrafast.
+        it('knows the off/fast/ultrafast select too', async () => {
+            const speeds = (currentValue: string): AcpConfigOption[] => [
+                { id: 'fast-mode', name: 'Speed', category: 'speed', type: 'select', currentValue, options: [{ value: 'off' }, { value: 'fast' }, { value: 'ultrafast' }] },
+            ];
+            const setSessionConfigOption = vi.fn(async ({ value }: { sessionId: string; configId: string; value: string }) => ({ configOptions: speeds(value) }));
+            const model: AcpLanguageModelLike = {
+                sessionId: 's1',
+                sessionResponse: { sessionId: 's1', configOptions: speeds('off') },
+                currentModelId: null,
+                connection: { setSessionConfigOption },
+            };
+            expect(acpSupportsFast(model.sessionResponse)).toBe(true);
+            await applyAcpSessionFast(model, true);
+            expect(setSessionConfigOption).toHaveBeenLastCalledWith({ sessionId: 's1', configId: 'fast-mode', value: 'fast' });
+            await applyAcpSessionFast(model, false);
+            expect(setSessionConfigOption).toHaveBeenLastCalledWith({ sessionId: 's1', configId: 'fast-mode', value: 'off' });
+            await syncAcpSessionFast(model, true, true);
+            expect(setSessionConfigOption).toHaveBeenLastCalledWith({ sessionId: 's1', configId: 'fast-mode', value: 'ultrafast' });
+        });
+
         it('re-applies the model, the effort, then Fast to a session the provider opens later', async () => {
             const { model, setSessionConfigOption } = fakeCodexModel();
             await model.startSession!();
@@ -474,10 +536,10 @@ describe('acp-session-model', () => {
 
             const caps = await probeAcpModelCapabilities(model);
             expect(setSessionConfigOption).toHaveBeenCalledTimes(3);
-            expect(caps.get('gemini-4-neon')).toEqual({ effortValues: ['low', 'medium', 'high', 'xhigh'], fast: false });
-            expect(caps.get('gemini-4-hydrogen')).toEqual({ effortValues: ['low', 'medium', 'high', 'xhigh'], fast: true });
-            expect(caps.get('gemini-4-carbon')).toEqual({ effortValues: ['low', 'medium', 'high'], fast: false });
-            expect(caps.get('gemini-pro-orchestrator')).toEqual({ effortValues: [], fast: false });
+            expect(caps.get('gemini-4-neon')).toEqual({ effortValues: ['low', 'medium', 'high', 'xhigh'], fast: false, ultrafast: false });
+            expect(caps.get('gemini-4-hydrogen')).toEqual({ effortValues: ['low', 'medium', 'high', 'xhigh'], fast: true, ultrafast: false });
+            expect(caps.get('gemini-4-carbon')).toEqual({ effortValues: ['low', 'medium', 'high'], fast: false, ultrafast: false });
+            expect(caps.get('gemini-pro-orchestrator')).toEqual({ effortValues: [], fast: false, ultrafast: false });
         });
 
         it('stops probing cleanly on method-not-found (-32601) without failing discovery', async () => {
@@ -497,7 +559,7 @@ describe('acp-session-model', () => {
             };
             const caps = await probeAcpModelCapabilities(model);
             expect(setSessionConfigOption).toHaveBeenCalledTimes(1);
-            expect(caps.get('a')).toEqual({ effortValues: ['low', 'high'], fast: false });
+            expect(caps.get('a')).toEqual({ effortValues: ['low', 'high'], fast: false, ultrafast: false });
             expect(caps.has('b')).toBe(false);
         });
     });

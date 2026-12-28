@@ -13,7 +13,7 @@ import WebSocket from 'ws';
 import { getProxyNodeAgent } from './network';
 import { relayLog } from './mobile-relay-log';
 import { deriveRoutingToken } from '../shared/lib/relayE2E/crypto';
-import { RelayE2EResponder } from './relay-e2e-responder';
+import { RelayE2EResponder, mustBeLocalPath } from './relay-e2e-responder';
 import type { MobilePushFrame, MobilePushResultFrame } from './mobile-push';
 import { relayErrorMessage } from './relay-error-chain';
 
@@ -1080,6 +1080,7 @@ export class MobileRelayClient {
         const streamed = req.stream && hasBody ? this.openStreamedBody(id) : null;
 
         try {
+            mustBeLocalPath(req.path);
             const headers: Record<string, string> = {};
             for (const [key, value] of Object.entries(req.headers || {})) {
                 const k = key.toLowerCase();
@@ -1149,6 +1150,7 @@ export class MobileRelayClient {
     private handleSocketOpen(id: string, path: string): void {
         let socket: WebSocket;
         try {
+            mustBeLocalPath(path);
             socket = new WebSocket(`ws://127.0.0.1:${this.config.localPort}${path}`);
         } catch (error) {
             this.send({ t: 'werr', id, message: error instanceof Error ? error.message : String(error) });

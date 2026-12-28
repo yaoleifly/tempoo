@@ -14,6 +14,7 @@
 import type { JSONObject } from '@ai-sdk/provider';
 import { buildDeepSeekProviderOptions, isOpenCodeGoDeepSeek } from './deepseek-language-model';
 import type { ReasoningEffort } from './database-schema';
+import { thinkingOffFields } from './thinking-off';
 
 export const REASONING_EFFORT_VALUES: readonly ReasoningEffort[] = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
 
@@ -217,6 +218,15 @@ export function getForcedResponsesReasoningOptions(modelId: string): JSONObject 
 }
 
 /**
+ * thinkingOffFields over the Responses API (`openai` options), whose word for
+ * it is effort "none". A null summary: there is nothing to sum up.
+ */
+export function thinkingOffResponses(modelId: string): JSONObject | undefined {
+    if (!thinkingOffFields(modelId)) return undefined;
+    return { reasoningEffort: 'none', reasoningSummary: null, ...getForcedResponsesReasoningOptions(modelId) };
+}
+
+/**
  * Whether the `openai` options may carry `promptCacheKey` (sent as
  * `prompt_cache_key`). OpenAI only reuses a cached prefix on the machine the
  * request lands on; the key keeps a thread's turns together, and relays that
@@ -261,7 +271,7 @@ export type ReasoningProviderContext = {
  * Pure mapping: given the resolved provider context and an effort, return the
  * providerOptions fragment(s) that make the model think at that level, or
  * undefined when nothing needs to be sent (model has no reasoning, effort is
- * `off` on a provider with no explicit disable, unknown provider).
+ * `off` on a model with no off switch of its own, unknown provider).
  */
 export function buildReasoningProviderOptions(ctx: ReasoningProviderContext, effort: ReasoningEffort): Record<string, JSONObject> | undefined {
     if (!ctx.modelSupportsReasoning) return undefined;
@@ -316,6 +326,22 @@ export function buildReasoningProviderOptions(ctx: ReasoningProviderContext, eff
 
     if (isPlugin && ctx.pluginSdkType === 'openai-compatible' && openaiEffort) {
         options[`plugin-${ctx.providerId}`] = { reasoningEffort: openaiEffort };
+    }
+
+    // Off has to be said to a model that thinks unless told not to.
+    if (!enabled) {
+        if (ctx.providerType === 'openai' || (isCustomOpenAI && ctx.customApiFormat === 'openai-responses')) {
+            const off = thinkingOffResponses(ctx.modelId);
+            if (off) options.openai = off;
+        }
+        const chatKey =
+            isCustomOpenAI && ctx.customApiFormat === 'openai-chat'
+                ? ctx.customOptionsKey
+                : isPlugin && ctx.pluginSdkType === 'openai-compatible'
+                  ? `plugin-${ctx.providerId}`
+                  : undefined;
+        const off = chatKey ? thinkingOffFields(ctx.modelId) : undefined;
+        if (chatKey && off) options[chatKey] = off;
     }
 
     if (ctx.providerType === 'opencode-go' && openaiEffort) {

@@ -88,6 +88,8 @@ internal object SymIcons {
     val Wifi: ImageVector by lazy { icon("wifi") { s("M12 20L12.01 20M2 8.82A15 15 0 0 1 22 8.82M5 12.859A10 10 0 0 1 19 12.859M8.5 16.429A5 5 0 0 1 15.5 16.429") } }
     val WifiOff: ImageVector by lazy { icon("wifi-off") { s("M12 20L12.01 20M8.5 16.429A5 5 0 0 1 15.5 16.429M5 12.859A10 10 0 0 1 10.17 10.169M19 12.859A10 10 0 0 0 16.993 11.336M2 8.82A15 15 0 0 1 6.177 6.177M22 8.82A15 15 0 0 0 10.712 5.056M2 2L22 22") } }
     val Plus: ImageVector by lazy { icon("plus") { s("M5 12L19 12M12 5L12 19") } }
+    val Hash: ImageVector by lazy { icon("hash") { s("M4 9L20 9M4 15L20 15M10 3L8 21M16 3L14 21") } }
+    val Smile: ImageVector by lazy { icon("smile") { s("M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12ZM8 14C8 14 9.5 16 12 16C14.5 16 16 14 16 14M9 9L9.01 9M15 9L15.01 9") } }
     val SquarePlus: ImageVector by lazy { icon("square-plus") { s("M5 3L19 3A2 2 0 0 1 21 5L21 19A2 2 0 0 1 19 21L5 21A2 2 0 0 1 3 19L3 5A2 2 0 0 1 5 3ZM8 12L16 12M12 8L12 16") } }
     val Minus: ImageVector by lazy { icon("minus") { s("M5 12L19 12") } }
     /** SF `character.cursor.ibeam`: a capital A, a text cursor beside it. */
@@ -344,6 +346,8 @@ internal object SymIcons {
     /** SF `bubble.left.and.text.bubble.right.fill`: the front bubble filled. */
     val MessagesSquareFill: ImageVector by lazy { icon("MessagesSquareFill") { f("M16.775 4L16.735 3.536L16.575 2.966L16.35 2.524L16.09 2.175L15.779 1.871L15.287 1.542L14.828 1.352L14.404 1.255L14 1.225L3.813 1.232L3.382 1.295L3.114 1.371L2.713 1.542L2.394 1.738L2.017 2.06L1.619 2.576L1.352 3.172L1.232 3.813L1.225 14.286L1.281 14.682L1.475 15.107L1.803 15.459L2.213 15.683L2.687 15.769L3.003 15.74L3.305 15.644L3.58 15.487L3.76 15.336L6.033 13.069L6.272 12.909L6.542 12.809L6.843 12.775L14.187 12.768L14.464 12.735L14.886 12.629L15.287 12.458L15.606 12.262L15.983 11.94L16.381 11.424L16.629 10.886L16.745 10.404L16.775 10Z"); s("M20 9A2 2 0 0 1 22 11L22 21.286A0.71 0.71 0 0 1 20.788 21.788L18.586 19.586A2 2 0 0 0 17.172 19L10 19A2 2 0 0 1 8 17L8 16") } }
     val MessageSquareCheck: ImageVector by lazy { icon("message-square-check") { s("M22 17A2 2 0 0 1 20 19L6.828 19A2 2 0 0 0 5.414 19.586L3.212 21.788A0.7 0.7 0 0 1 2 21.286L2 5A2 2 0 0 1 4 3L20 3A2 2 0 0 1 22 5ZM9 11L11 13L15 9") } }
+    val MessageSquarePlus: ImageVector by lazy { icon("message-square-plus") { s("M22 17A2 2 0 0 1 20 19L6.828 19A2 2 0 0 0 5.414 19.586L3.212 21.788A0.7 0.7 0 0 1 2 21.286L2 5A2 2 0 0 1 4 3L20 3A2 2 0 0 1 22 5ZM12 8L12 14M9 11L15 11") } }
+    val CornerUpLeft: ImageVector by lazy { icon("corner-up-left") { s("M20 20L20 13A4 4 0 0 0 16 9L4 9M9 14L4 9L9 4") } }
     val MessageCircleMore: ImageVector by lazy { icon("message-circle-more") { s("M2.992 16.342A2 2 0 0 1 3.086 17.509L2.021 20.799A1 1 0 0 0 3.257 21.967L6.67 20.969A2 2 0 0 1 7.769 21.061A10 10 0 1 0 2.992 16.342M8 12L8.01 12M12 12L12.01 12M16 12L16.01 12") } }
     val ShieldCheck: ImageVector by lazy { icon("shield-check") { s("M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1zM9 12l2 2 4-4") } }
     val ShieldHalf: ImageVector by lazy { icon("shield-half") { s("M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1zM12 22V2") } }

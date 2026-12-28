@@ -349,6 +349,9 @@ func dialError(resp *http.Response, err error) string {
 // (refused, a 401, a bad upgrade) reaches its 'error' handler in CLOSING,
 // so the phone hears only the 'close' that follows: wclose 1006 "".
 func wsURLError(path string) string {
+	if !localPath(path) {
+		return badPath
+	}
 	if i := strings.IndexByte(path, '#'); i >= 0 && i < len(path)-1 {
 		return "The URL contains a fragment identifier"
 	}
@@ -364,6 +367,13 @@ func closeOf(err error) (int, string) {
 	}
 	return 1006, ""
 }
+
+// badPath answers a request or a socket whose path is none.
+const badPath = "Bad path"
+
+// localPath reports a path that stays on the local server: joined to its
+// address, anything that does not begin with a slash can name another one.
+func localPath(path string) bool { return strings.HasPrefix(path, "/") }
 
 // ---- local fetch --------------------------------------------------------------
 

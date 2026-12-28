@@ -70,7 +70,7 @@ type cvChristmas struct {
 	nflakes        int
 	fw, fh         float32
 	dark           bool
-	t              float32
+	t, fps         float32
 	last           time.Time
 	stops          [3]ui.GradientStop
 	drawSnow       func(*ui.Painter, ui.Rect)
@@ -231,17 +231,26 @@ func cvNewFlake(f *cvFlake, w, h float32, randomY bool) {
 	}
 }
 
+// The snowfall's frames a second: as many as its steps, and half of them
+// behind another app.
+const (
+	cvSnowFPS           = 60
+	cvSnowFPSBackground = 30
+)
+
 // cvSnowfall is Snowfall: a fixed, click-through canvas over the window
 // (z-[200]) of falling flakes, stepped at 60 steps a second whatever the
-// frame rate. Its flakes are in CSS pixels, as the canvas's.
+// frame rate. Its flakes are in CSS pixels, as the canvas's. They move as
+// they are painted (paintSnow), so a frame of snow paints the flakes alone:
+// moved here, with After(0) for the next, each one built the whole window
+// anew, 60 or 120 times a second for as long as it snowed.
 func (a *App) cvSnowfall(c *ui.Context, p *theme.Palette) {
 	x := a.cvXmas()
 	if !a.cvIsSnowing() {
 		x.nflakes, x.last = 0, time.Time{}
 		return
 	}
-	ww, wh := c.Size()
-	w, h := ww, wh
+	w, h := c.Size()
 	n := cvFlakesLight
 	if p.Dark {
 		n = cvFlakesDark
@@ -252,18 +261,26 @@ func (a *App) cvSnowfall(c *ui.Context, p *theme.Palette) {
 			cvNewFlake(&x.flakes[i], w, h, true)
 		}
 	}
-	x.fw, x.fh = w, h
-	now := c.Now()
-	steps := float32(1)
-	if !x.last.IsZero() {
-		steps = min(float32(now.Sub(x.last).Seconds())*60, 6)
+	x.fps = cvSnowFPS
+	if !c.WindowFocused() {
+		x.fps = cvSnowFPSBackground
 	}
-	x.last = now
-	x.step(steps)
-	c.After(0)
 	ui.Overlay(c, func() {
 		ui.Box(c.Key("cv-snowfall")).Absolute().Left(0).Top(0).Right(0).Bottom(0).PassThrough().Draw(x.drawSnow)
 	})
+}
+
+// advance steps the flakes to now, in a canvas of w by h.
+func (x *cvChristmas) advance(now time.Time, w, h float32) {
+	x.fw, x.fh = w, h
+	steps := float32(1)
+	if !x.last.IsZero() {
+		steps = max(0, min(float32(now.Sub(x.last).Seconds())*60, 6))
+	}
+	x.last = now
+	if steps > 0 {
+		x.step(steps)
+	}
 }
 
 func (x *cvChristmas) step(steps float32) {
@@ -290,6 +307,8 @@ func (x *cvChristmas) step(steps float32) {
 // paintSnow draws the flakes: radial gradients, white in the dark, and
 // gray-blue under a soft shadow in the light.
 func (x *cvChristmas) paintSnow(pt *ui.Painter, r ui.Rect) {
+	x.advance(pt.Now(), r.W, r.H)
+	pt.AnimationFrameRate(x.fps)
 	for i := 0; i < x.nflakes; i++ {
 		f := &x.flakes[i]
 		cx, cy, rad := r.X+f.x, r.Y+f.y, f.radius

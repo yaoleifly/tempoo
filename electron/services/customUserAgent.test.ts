@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { pickCustomUserAgent, forceCustomUserAgent } from './customUserAgent';
+import { pickCustomUserAgent, forceCustomUserAgent, withCustomUserAgent } from './customUserAgent';
 
 describe('custom provider User-Agent authority (alma-releases#62)', () => {
     it('picks an explicitly configured User-Agent case-insensitively', () => {
@@ -33,5 +33,21 @@ describe('custom provider User-Agent authority (alma-releases#62)', () => {
     it('sets the header even when the init had none', () => {
         const out = forceCustomUserAgent({}, 'MyClient/2.0');
         expect(new Headers(out!.headers as HeadersInit).get('user-agent')).toBe('MyClient/2.0');
+    });
+
+    it('wraps a fetch so what is sent carries only the configured value, and leaves fetch alone without one', async () => {
+        const sent: Headers[] = [];
+        const next = (async (_input: unknown, init?: RequestInit) => {
+            sent.push(new Headers(init?.headers as HeadersInit));
+            return new Response('ok');
+        }) as typeof fetch;
+        const wrapped = withCustomUserAgent({ 'user-AGENT': 'my-client/1.2.3 (external, cli)' }, next);
+        await wrapped('https://relay.example.com/v1/responses', {
+            headers: { 'user-agent': 'my-client/1.2.3 (external, cli) ai-sdk/openai/3.0.11', authorization: 'Bearer k' },
+        });
+        expect(sent[0].get('user-agent')).toBe('my-client/1.2.3 (external, cli)');
+        expect(sent[0].get('authorization')).toBe('Bearer k');
+        expect(withCustomUserAgent({ 'X-A': '1' }, next)).toBe(next);
+        expect(withCustomUserAgent(undefined, next)).toBe(next);
     });
 });

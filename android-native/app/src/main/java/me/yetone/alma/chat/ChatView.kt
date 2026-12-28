@@ -86,6 +86,7 @@ import me.yetone.alma.lead.leadOpen
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.ErrorDisclosure
 import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.ImageCache
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.Log
 import me.yetone.alma.threads.RenameDraft
@@ -96,14 +97,23 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** How close to the end still counts as "at the bottom" (points). */
-private val bottomSlack = 48.dp
+internal val bottomSlack = 48.dp
 
-private const val FOOTER_KEY = "footer"
-private const val BOTTOM_KEY = "bottom"
+internal const val FOOTER_KEY = "footer"
+internal const val BOTTOM_KEY = "bottom"
 
 internal object ChatListMath {
     fun bottomIndex(messageCount: Int, hasFooter: Boolean): Int =
         messageCount + if (hasFooter) 1 else 0
+
+    /** Room between two rows of the list. A messenger bubble carries its own
+     *  room above it (4dp inside a run, 16dp between), so there it adds none. */
+    fun rowGap(imChat: Boolean): Dp = if (imChat) 0.dp else Theme.Spacing.messageGap
+
+    /** What the cards under the last message (a send that failed, the browser
+     *  guide) add above themselves: they carry no room of their own, and in a
+     *  messenger chat the failed send's card sat right against the bubble. */
+    fun footerGap(imChat: Boolean): Dp = Theme.Spacing.messageGap - rowGap(imChat)
 
     fun pinIndex(
         messageCount: Int,
@@ -130,6 +140,12 @@ internal object ChatListMath {
         val area = if (readingArea > 0f) min(viewport.takeIf { !imeVisible && it > 0f } ?: readingArea, readingArea) else viewport
         return max(0f, area - exchangeHeight - chromeAllowance)
     }
+
+    /** Whether a send's scroll still waits for the room under its message
+     *  to be sized, [frames] in. A message that leaves no room never gets
+     *  any, so the wait is short. */
+    fun awaitsHold(toBubble: Boolean, holdHeight: Float, frames: Int): Boolean =
+        toBubble && holdHeight <= 0f && frames < 4
 }
 
 /**
@@ -209,7 +225,7 @@ class ScrollMemo {
 
 /** `onChange(of:)`: runs [action] when [value] changes after the first composition. */
 @Composable
-private fun <T> OnChange(value: T, action: suspend CoroutineScope.(old: T, new: T) -> Unit) {
+internal fun <T> OnChange(value: T, action: suspend CoroutineScope.(old: T, new: T) -> Unit) {
     val holder = remember { arrayOf<Any?>(value) }
     LaunchedEffect(value) {
         @Suppress("UNCHECKED_CAST") val old = holder[0] as T
@@ -225,7 +241,7 @@ private fun <T> OnChange(value: T, action: suspend CoroutineScope.(old: T, new: 
  * composed the whole page and its composer again (X: @Orz_C).
  */
 @Composable
-private fun <T> OnChangeOf(read: () -> T, action: suspend CoroutineScope.(old: T, new: T) -> Unit) {
+internal fun <T> OnChangeOf(read: () -> T, action: suspend CoroutineScope.(old: T, new: T) -> Unit) {
     val get by rememberUpdatedState(read)
     val act by rememberUpdatedState(action)
     LaunchedEffect(Unit) {
@@ -241,7 +257,7 @@ private fun <T> OnChangeOf(read: () -> T, action: suspend CoroutineScope.(old: T
 
 /** Its own recompose scope: what [content] reads recomposes only it. */
 @Composable
-private fun Scoped(content: @Composable () -> Unit) = content()
+internal fun Scoped(content: @Composable () -> Unit) = content()
 
 /** Bodies run, for tests that count what a tap redoes (ChatTapCostTest). */
 internal object ChatStats { @JvmField var chat = 0; @JvmField var rows = 0; @JvmField var composer = 0 }
@@ -283,11 +299,18 @@ fun ChatView(
     LaunchedEffect(lead?.links) { lead?.links?.let { model.leading = it.lead?.active == true } }
     var handOff by remember { mutableStateOf(false) }
     var scheduleShown by remember { mutableStateOf(false) }
+    // The side chat over this one (SideChatPage.kt): a quick question beside
+    // the chat. Not from Alma's own conversation, a bot's, or a chat that is
+    // a side chat itself.
+    val sideDoor = rememberSideChatDoor { quote, question -> SideChatAsk.beside(app, model, quote, question) }
+    val offersSide = !LocalPersonalChat.current && app.bots.room(model.threadId) == null &&
+        app.bots.dmBot(model.threadId) == null && model.side == null && app.settings.shows(Feature.SideChat)
     var roomBannerHeight by remember { mutableFloatStateOf(0f) }
     // The chat's own actions: held on the title, and in the composer's More
     // (which has the model beside it, so not Change Model).
     fun chatMenu(showsModel: Boolean): List<MenuItem> = buildList {
-        add(MenuItem("Rename", "pencil", enabled = app.status.isOnline && model.thread != null) {
+        // A bot's chat goes by the bot's name, changed on the bot's page.
+        if (app.bots.dmBot(model.threadId)?.isDefault != false) add(MenuItem("Rename", "pencil", enabled = app.status.isOnline && model.thread != null) {
             rename = RenameDraft.begin(model.threadId, model.title)
         })
         if (showsModel) add(MenuItem("Change Model", "cpu") { showModelPicker = true })
@@ -314,6 +337,17 @@ fun ChatView(
             ))
         }
         if (app.settings.shows(Feature.ScheduledSend)) add(MenuItem("Schedule a Send…", "clock", enabled = app.status.isOnline && model.thread != null) { scheduleShown = true })
+        val side = model.side
+        if (offersSide) {
+            add(MenuItem("Side Chat", "plus.bubble", enabled = app.status.isOnline && model.thread != null && model.messages.isNotEmpty()) { sideDoor.open() })
+        } else if (side != null && !side.away) {
+            // Open here from the chat list, a side chat keeps its limits,
+            // and this is where they are lifted.
+            add(MenuItem("Can run commands", "terminal", checked = side.canRun) {
+                Haptics.selection()
+                scope.launch { model.allowCommands(!side.canRun) }
+            })
+        }
         add(MenuItem.Divider)
         // The chat directs threads instead of doing the work.
         add(MenuItem(LeadL.leadMode, "arrow.triangle.branch", checked = model.leading, enabled = app.status.isOnline && lead != null && leadBackend != null) {
@@ -433,11 +467,14 @@ fun ChatView(
     // speaking capsule over the composer is its one status line.
     val botRoom = app.bots.room(model.threadId)
     val imChat = !personalChat && (botRoom != null || app.bots.dmBot(model.threadId) != null)
+    // The bot whose own chat this is: its face and name are the title.
+    // The default bot's is Alma's conversation.
+    val titleBot = if (personalChat) null else app.bots.dmBot(model.threadId)?.takeIf { !it.isDefault }
     // A messenger's bubbles and her stamps are made from the words; elsewhere
     // the page only follows which rows there are, and the last row reads its
     // own words (postmortem 436).
     val messages = if (imChat || personalChat) model.messages else model.shape.messages
-    val imRows = remember(messages, imChat) { if (imChat) BotIMChat.rows(messages) else emptyList() }
+    val imRows = remember(messages, imChat, botRoom != null) { if (imChat) BotIMChat.rows(messages, room = botRoom != null) else emptyList() }
     // The composer's More menu asks for these when it opens. One lambda for
     // the page's life, reading the latest chatMenu: a list or a fresh lambda
     // passed each time the chat redid itself redid the whole composer too
@@ -609,6 +646,12 @@ fun ChatView(
         if (memo.pinJob?.isActive == true) { memo.pinAgain = true; return }
         memo.pinAgain = false
         memo.pinJob = scope.launch {
+            // Just sent: the room under the message is sized a frame or two
+            // after the row lays out. Aimed before that, the list ran for its
+            // end, the room grew under way, and the message shot past the top
+            // and out of sight, stopped there, then came back.
+            var frames = 0
+            while (animated && ChatListMath.awaitsHold(holdTail && pinToBubble, memo.holdHeight, frames++)) withFrameNanos { }
             while (true) {
                 val index = pinIndex()
                 if (animated) listState.animateScrollToItem(index) else listState.scrollToItem(index)
@@ -1002,9 +1045,9 @@ fun ChatView(
     }
     LaunchedEffect(model) {
         lightbox.gallery = {
-            model.messages.flatMap { it.parts }
-                .filter { it.kind == PartKind.File && (it.mediaType ?: "").startsWith("image/") }
-                .mapNotNull { it.url }
+            model.messages.flatMap { m -> messagePictures(m.parts.filter { it.kind == PartKind.File }) }
+                .flatMap { if (ImageCache.isMissing(it.url, app.api)) it.parts else listOf(it.url) }
+                .filter { it.isNotEmpty() }
         }
         delay(400)
         logLayout("settled")
@@ -1026,6 +1069,14 @@ fun ChatView(
         onDispose { lifecycle.removeObserver(observer) }
     }
 
+    // A picture takes its real size when it arrives, and the end is held in
+    // that very frame (postmortem/742).
+    val holdEnd = rememberUpdatedState {
+        val gliding = memo.pinJob?.isActive == true
+        if (gliding) memo.pinAgain = true
+        if (follow && !memo.dragging && !gliding && !listState.isScrollInProgress) listState.requestScrollToItem(pinIndex())
+    }
+
     // MARK: layout
 
     val systemUris = LocalUriHandler.current
@@ -1035,12 +1086,14 @@ fun ChatView(
         LocalThread provides model,
         me.yetone.alma.design.LocalSendFlight provides model.flight,
         LocalLightbox provides lightbox,
+        me.yetone.alma.support.LocalKeepsEnd provides remember { { holdEnd.value() } },
         me.yetone.alma.design.LocalChatCanvas provides true,
         LocalAnswerAnchors provides answerAnchors,
         LocalUriHandler provides remember(ws, systemUris) { WorkspaceUriHandler(ws, systemUris) },
         LocalListScrolling provides remember(listState) { { listState.isScrollInProgress } },
         LocalHasTurnRail provides remember(hasTurnRailRef) { { hasTurnRailRef[0] } },
         LocalOpenSubagentPart provides remember { { id: String -> openSubagentPartId = id } },
+        LocalSideChatDoor provides sideDoor.takeIf { offersSide },
     ) {
         Box(
             Modifier.fillMaxSize().background(Theme.Personal.page)
@@ -1108,9 +1161,7 @@ fun ChatView(
                     .arrivesFromEnd(),
                 state = listState,
                 contentPadding = remember(topPad, bottomPad) { me.yetone.alma.agents.InsetPadding(0.dp, topPad + 8.dp) { bottomPad() + 8.dp } },
-                // A messenger bubble carries its own room above it (4dp
-                // inside a run, 16dp between), so the list adds none.
-                verticalArrangement = Arrangement.spacedBy(if (imChat) 0.dp else Theme.Spacing.messageGap),
+                verticalArrangement = Arrangement.spacedBy(ChatListMath.rowGap(imChat)),
             ) {
                 // The page's first frame is its bars; the rows come with the slide.
                 if (!arrival.begun) return@LazyColumn
@@ -1164,7 +1215,9 @@ fun ChatView(
                 if (hasFooter) {
                     item(FOOTER_KEY) {
                         Column(
-                            Modifier.fillMaxWidth().then(if (liveStepCloses) Modifier.closesUp(Theme.Spacing.messageGap) else Modifier),
+                            Modifier.fillMaxWidth()
+                                .then(if (liveStepCloses) Modifier.closesUp(Theme.Spacing.messageGap) else Modifier)
+                                .padding(top = ChatListMath.footerGap(imChat)),
                             verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap),
                         ) {
                             // A pat with no message after it yet.
@@ -1441,9 +1494,9 @@ fun ChatView(
                             me.yetone.alma.personal.BotSpeakingCapsule(speakers, turnStartedAt(messages))
                         }
                     }
-                    // A background run of Alma's waiting on Allow / Deny (Discord: fan).
-                    if (personalChat) me.yetone.alma.personal.PersonalRunApprovals(model.threadId, Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp))
-                    ComposerView(model, composerMore)
+                    // What this chat waits on, to Allow or Deny (Discord: fan).
+                    ComposerApprovals(model.threadId, personalChat, Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp))
+                    ComposerView(model, more = composerMore)
                 }
             }
 
@@ -1451,9 +1504,11 @@ fun ChatView(
             // over the composer too, which they leave from.
             me.yetone.alma.design.SendFlightLayer(
                 model.flight,
-                me.yetone.alma.design.SendFlightBubble(15.dp, 10.dp, 20.dp, Theme.Personal.glassLight),
-            ) { words ->
-                MentionBody(listOf(MessageText.Segment.Text(words)), IosFont.message, Theme.Personal.ink)
+                // A bot chat's bubbles are its own (BotIMChat).
+                if (imChat) imFlight else me.yetone.alma.design.SendFlightBubble(15.dp, 10.dp, 20.dp, Theme.Personal.glassLight),
+            ) { words, lineHeight ->
+                if (imChat) IMFlyingWords(words, lineHeight)
+                else MentionBody(listOf(MessageText.Segment.Text(words)), IosFont.message, Theme.Personal.ink)
             }
 
             if (header != null) {
@@ -1482,7 +1537,7 @@ fun ChatView(
                         // lives, what answers, and whether it is pinned.
                         val maxW = if (paneWidth > 0) max(140f, paneWidth - 176f).dp else 240.dp
                         TitleCapsule(
-                            ChatThread.displayTitle(model.title), maxW,
+                            titleBot?.name ?: ChatThread.displayTitle(model.title), maxW,
                             Modifier.pointerInput(Unit) {
                                 detectTapGestures(onLongPress = {
                                     Haptics.impact(Haptics.Impact.Medium)
@@ -1490,6 +1545,17 @@ fun ChatView(
                                 })
                             },
                             marquee = true,
+                            face = titleBot?.let { bot ->
+                                {
+                                    // At rest whatever the bot is doing: the capsule over
+                                    // the composer says that, and dots pulsing here would
+                                    // redraw the glass for a whole turn.
+                                    me.yetone.alma.personal.BotAvatarCircle(
+                                        avatar = bot.avatar, colorHex = bot.color, size = me.yetone.alma.design.TITLE_FACE, seed = bot.slug,
+                                        mood = if (bot.enabled) me.yetone.alma.personal.BotMood.IDLE else me.yetone.alma.personal.BotMood.SLEEP,
+                                    )
+                                }
+                            },
                         ) {
                             val thread = model.thread
                             val project = thread?.let { me.yetone.alma.threads.ThreadGrouping.project(it, app.workspaces) }
@@ -1553,7 +1619,7 @@ fun ChatView(
         }
 
         if (showModelPicker) {
-            ModelPickerView(model.thread?.id, model.thread?.model, model.thread?.reasoningEffort, model.thread?.fastMode) { showModelPicker = false }
+            ModelPickerView(model.thread?.id, model.thread?.model, model.thread?.reasoningEffort, model.thread?.speed) { showModelPicker = false }
         }
         RenameThreadSheet(app, rename) { rename = it }
         if (handOff && leadRef != null && leadBackend != null) {
@@ -1571,6 +1637,7 @@ fun ChatView(
                 cancel = { scope.launch { app.setScheduledSend(model.threadId, null) } },
             )
         }
+        sideDoor.ask?.let { SideChatSheet(it) { sideDoor.ask = null } }
         if (showSubagents) {
             SubagentListSheet(
                 model.threadId,
@@ -1621,7 +1688,7 @@ fun ChatView(
  * that waits on a tunnel still being dialled must not look hung.
  */
 @Composable
-private fun LoadingHint(status: ConnectionStatus) {
+internal fun LoadingHint(status: ConnectionStatus) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Spinner()
         when (status) {
@@ -1871,7 +1938,7 @@ object ReadMarks {
 
 /** The row a reply quote jumped to: an accent wash that holds a moment, then fades. */
 @Composable
-private fun Modifier.replyFlash(token: Int?): Modifier {
+internal fun Modifier.replyFlash(token: Int?): Modifier {
     val a = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(token) {
         if (token == null) { a.snapTo(0f); return@LaunchedEffect }
@@ -1894,7 +1961,7 @@ private fun Modifier.replyFlash(token: Int?): Modifier {
  * just generated) opens it in the panel, rendered; anything else goes to
  * the system as before. A relative link handed to the system went nowhere.
  */
-private class WorkspaceUriHandler(
+internal class WorkspaceUriHandler(
     private val ws: me.yetone.alma.artifacts.WorkspaceModel,
     private val system: androidx.compose.ui.platform.UriHandler,
 ) : androidx.compose.ui.platform.UriHandler {

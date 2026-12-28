@@ -861,17 +861,31 @@ struct CodeBlockView: View {
     @State private var copiedAt: Date?
     @State private var copyTask: Task<Void, Never>?
 
-    private var parsed: (lang: String, code: String) {
-        var lines = source.split(separator: "\n", omittingEmptySubsequences: false)
-        guard let first = lines.first else { return ("", "") }
-        let lang = first.drop(while: { $0 == "`" || $0 == "~" || $0 == " " }).trimmingCharacters(in: .whitespaces)
-        lines.removeFirst()
-        if let last = lines.last, last.trimmingCharacters(in: .whitespaces).allSatisfy({ $0 == "`" || $0 == "~" }), !last.isEmpty { lines.removeLast() }
-        return (String(lang), lines.joined(separator: "\n"))
+    /// The language after the fence, and the code between the fences. Read
+    /// off the bytes: it runs on every pass of a reply that is being written.
+    nonisolated static func parse(_ source: String) -> (lang: String, code: String) {
+        let bytes = source.utf8
+        guard let first = bytes.firstIndex(of: 0x0A) else {
+            return (language(source[...]), "")
+        }
+        let start = bytes.index(after: first)
+        var end = bytes.endIndex
+        let last = bytes.lastIndex(of: 0x0A).map { bytes.index(after: $0) } ?? start
+        let foot = source[last...]
+        if !foot.isEmpty, foot.trimmingCharacters(in: .whitespaces).allSatisfy({ $0 == "`" || $0 == "~" }) {
+            end = last == start ? start : bytes.index(before: last)
+            // A line that ended in CR LF leaves neither.
+            if end > start, bytes[bytes.index(before: end)] == 0x0D { end = bytes.index(before: end) }
+        }
+        return (language(source[..<first]), String(source[start..<end]))
+    }
+
+    private nonisolated static func language(_ fence: Substring) -> String {
+        fence.drop { $0 == "`" || $0 == "~" || $0 == " " }.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var body: some View {
-        let p = parsed
+        let p = Self.parse(source)
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(p.lang.isEmpty ? "code" : p.lang)
@@ -910,24 +924,28 @@ struct CodeBlockView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             Theme.Surface.codeEdge.frame(height: 0.5)
-            Group {
-                if Self.wraps(p.code, language: p.lang) {
-                    HighlightedCode(code: p.code, language: p.lang, streaming: streaming)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    ScrollsIfWide(least: WideBound.code(p.code, typeSize: typeSize)) {
-                        // Its full height: in a horizontal ScrollView the text was
-                        // proposed too little and lost its last line to "…".
+            if LongCode.takes(p.code) {
+                LongCode(code: p.code, language: p.lang, wraps: Self.wraps(p.code, language: p.lang), streaming: streaming, copiedAt: copiedAt)
+            } else {
+                Group {
+                    if Self.wraps(p.code, language: p.lang) {
                         HighlightedCode(code: p.code, language: p.lang, streaming: streaming)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        ScrollsIfWide(least: WideBound.code(p.code, typeSize: typeSize)) {
+                            // Its full height: in a horizontal ScrollView the text was
+                            // proposed too little and lost its last line to "…".
+                            HighlightedCode(code: p.code, language: p.lang, streaming: streaming)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(12)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .copySweep(triggeredAt: copiedAt)
             }
-            .copySweep(triggeredAt: copiedAt)
         }
         .background(Theme.Surface.codeBlock)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
@@ -1000,7 +1018,10 @@ struct ScrollsIfWide<Content: View>: View {
     /// widest cell's text and the 12 pt padding either side. A cell with a
     /// link, an image, math or HTML counts as empty; a table with an escape
     /// (`\|` splits no cell) is not measured.
-    nonisolated static func table(_ markdown: String, typeSize: DynamicTypeSize) -> CGFloat {
+    ///
+    /// A column wraps from `narrowest` on (PlainTableLayout).
+    nonisolated static func table(_ markdown: String, typeSize: DynamicTypeSize,
+                                  narrowest: CGFloat = PlainTableLayout.narrowest) -> CGFloat {
         guard !markdown.contains("\\") else { return 0 }
         let size = round(typeSize.markdownBody * 15 / 17)
         let body = UIFont.systemFont(ofSize: size)
@@ -1026,7 +1047,7 @@ struct ScrollsIfWide<Content: View>: View {
                         w += (text as NSString).size(withAttributes: [.font: j % 2 == 1 ? code : body]).width
                     }
                 }
-                let col = max(72, w.isFinite ? w * 0.95 + 24 : 0)
+                let col = min(narrowest, max(72, w.isFinite ? w * 0.95 + 24 : 0))
                 if i < widths.count { widths[i] = max(widths[i], col) } else { widths.append(col) }
             }
         }

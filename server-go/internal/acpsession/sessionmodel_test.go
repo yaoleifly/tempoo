@@ -334,22 +334,22 @@ func TestPinSyncFast(t *testing.T) {
 	m := &fastModel{fakeModel{sid: "s1", resp: &SessionResponse{SessionID: "s1", ConfigOptions: codexFastOptions("off")}}}
 	pin := &ModelPin{}
 	on, off := true, false
-	if res, err := pin.SyncFast(context.Background(), m, &on); err != nil || res != EffortApplied {
+	if res, err := pin.SyncFast(context.Background(), m, &on, false); err != nil || res != EffortApplied {
 		t.Fatalf("on: %v %v", res, err)
 	}
 	m.lastSet(t, setCall{"s1", "fast-mode", "on"})
-	if res, _ := pin.SyncFast(context.Background(), m, &on); res != EffortUnchanged || len(m.sets) != 1 {
+	if res, _ := pin.SyncFast(context.Background(), m, &on, false); res != EffortUnchanged || len(m.sets) != 1 {
 		t.Fatalf("repeat on: %v %v", res, m.sets)
 	}
-	if res, _ := pin.SyncFast(context.Background(), m, nil); res != EffortUnsupported || len(m.sets) != 1 {
+	if res, _ := pin.SyncFast(context.Background(), m, nil, false); res != EffortUnsupported || len(m.sets) != 1 {
 		t.Fatalf("nil: %v %v", res, m.sets)
 	}
-	if _, err := pin.SyncFast(context.Background(), m, &off); err != nil {
+	if _, err := pin.SyncFast(context.Background(), m, &off, false); err != nil {
 		t.Fatal(err)
 	}
 	m.lastSet(t, setCall{"s1", "fast-mode", "off"})
 	// A new session gets the pinned choice before its first prompt.
-	if _, err := pin.SyncFast(context.Background(), m, &on); err != nil {
+	if _, err := pin.SyncFast(context.Background(), m, &on, false); err != nil {
 		t.Fatal(err)
 	}
 	m.sid = "s2"
@@ -358,8 +358,51 @@ func TestPinSyncFast(t *testing.T) {
 	m.lastSet(t, setCall{"s2", "fast-mode", "on"})
 	// A model without a fast tier has no option: nothing is sent.
 	none := &fakeModel{sid: "s3", resp: &SessionResponse{SessionID: "s3", ConfigOptions: claudeOptions("default")}}
-	if res, err := ApplySessionFast(context.Background(), none, true); err != nil || res != EffortUnsupported || len(none.sets) != 0 {
+	if res, err := ApplySessionFast(context.Background(), none, true, false); err != nil || res != EffortUnsupported || len(none.sets) != 0 {
 		t.Fatalf("no option: %v %v %v", res, err, none.sets)
+	}
+}
+
+// codex-acp 2.16 renamed the option's values: off, fast and, for some models,
+// ultrafast. An option Alma didn't know lost the chat its Fast switch.
+func TestSyncFastWithSpeedValues(t *testing.T) {
+	speeds := func(cur string) []ConfigOption {
+		return []ConfigOption{{ID: "fast-mode", Name: "Speed", Category: "speed", Type: "select", CurrentValue: cur,
+			Options: []SelectValue{{Value: "off"}, {Value: "fast"}, {Value: "ultrafast"}}}}
+	}
+	m := &fakeModel{sid: "s1", resp: &SessionResponse{SessionID: "s1", ConfigOptions: speeds("off")}}
+	if !SupportsFast(m.resp) {
+		t.Fatal("the off/fast/ultrafast select is not taken for Fast")
+	}
+	if !SupportsUltrafast(m.resp) {
+		t.Fatal("ultrafast is not seen among the speeds")
+	}
+	for _, step := range []struct {
+		fast, ultra bool
+		want        string
+	}{{true, false, "fast"}, {true, true, "ultrafast"}, {true, false, "fast"}, {true, true, "ultrafast"}, {false, true, "off"}} {
+		if res, err := ApplySessionFast(context.Background(), m, step.fast, step.ultra); err != nil || res != EffortApplied {
+			t.Fatalf("fast %v ultra %v: %v %v", step.fast, step.ultra, res, err)
+		}
+		m.lastSet(t, setCall{"s1", "fast-mode", step.want})
+		m.resp.ConfigOptions = speeds(step.want)
+	}
+}
+
+// Without the ultrafast speed (another model, an older codex-acp, a plan
+// that lacks it) the chat's Ultrafast is Fast.
+func TestUltrafastFallsBackToFast(t *testing.T) {
+	m := &fakeModel{sid: "s1", resp: &SessionResponse{SessionID: "s1", ConfigOptions: []ConfigOption{{ID: "fast-mode",
+		Name: "Speed", Category: "speed", Type: "select", CurrentValue: "off", Options: []SelectValue{{Value: "off"}, {Value: "fast"}}}}}}
+	if SupportsUltrafast(m.resp) {
+		t.Fatal("Ultrafast without the value")
+	}
+	if res, err := ApplySessionFast(context.Background(), m, true, true); err != nil || res != EffortApplied {
+		t.Fatalf("%v %v", res, err)
+	}
+	m.lastSet(t, setCall{"s1", "fast-mode", "fast"})
+	if SupportsUltrafast(nil) {
+		t.Fatal("no session offers nothing")
 	}
 }
 

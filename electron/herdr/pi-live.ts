@@ -124,7 +124,8 @@ export default function (pi) {
   const sessionFileOf = (ctx) => {
     try {
       const sf = ctx?.sessionManager?.getSessionFile?.();
-      return typeof sf === "string" && (path.posix.isAbsolute(sf) || path.win32.isAbsolute(sf)) ? sf : "";
+      if (typeof sf !== "string" || !sf) return "";
+      return path.posix.isAbsolute(sf) || path.win32.isAbsolute(sf) ? sf : path.resolve(sf);
     } catch {
       return "";
     }

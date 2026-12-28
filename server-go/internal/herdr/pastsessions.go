@@ -303,8 +303,27 @@ func pastSQLNum(v any) float64 {
 	return 0
 }
 
+// Codex can store a Windows cwd with an extended path prefix. Query both
+// spellings and group them under the workspace's own path.
+func codexFoldersByCwd(folders []string) map[string]string {
+	byCwd := make(map[string]string, len(folders))
+	for _, folder := range folders {
+		switch {
+		case winDriveRe.MatchString(folder) && strings.HasPrefix(folder[2:], `\`):
+			byCwd[`\\?\`+folder] = folder
+		case strings.HasPrefix(folder, `\\`) && !strings.HasPrefix(folder, `\\?\`) && !strings.HasPrefix(folder, `\\.\`):
+			byCwd[`\\?\UNC\`+folder[2:]] = folder
+		}
+	}
+	// An exact match wins if both spellings are workspaces.
+	for _, folder := range folders {
+		byCwd[folder] = folder
+	}
+	return byCwd
+}
+
 // codexPastRows is one home's threads of these folders, newest first.
-func codexPastRows(file string, folders []string, now float64) ([]codexPastRow, error) {
+func codexPastRows(file string, byCwd map[string]string, now float64) ([]codexPastRow, error) {
 	db, err := store.OpenReadOnly(file)
 	if err != nil {
 		return nil, err
@@ -348,13 +367,13 @@ func codexPastRows(file string, folders []string, now float64) ([]codexPastRow, 
 	if has["source"] {
 		own = side + " AND (source IS NULL OR (source NOT LIKE '{%' AND source <> 'exec'))"
 	}
-	marks := strings.TrimSuffix(strings.Repeat("?,", len(folders)), ",")
+	marks := strings.TrimSuffix(strings.Repeat("?,", len(byCwd)), ",")
 	q := `SELECT id, cwd, ` + col("name") + ` AS name, ` + col("title") + ` AS title, ` + col("first_user_message") + ` AS ask, ` + updated + ` AS updated
                      FROM threads WHERE archived = 0 ` + own + ` AND cwd IN (` + marks + `) AND ` + updated + ` >= ?
                      ORDER BY ` + updated + ` DESC`
-	args := make([]any, 0, len(folders)+1)
-	for _, f := range folders {
-		args = append(args, f)
+	args := make([]any, 0, len(byCwd)+1)
+	for cwd := range byCwd {
+		args = append(args, cwd)
 	}
 	args = append(args, now-PastMaxAgeMs)
 	rows, err := db.Query(q, args...)
@@ -380,13 +399,14 @@ func CodexPastSessions(homes, folders []string, now float64, limit int) map[stri
 	if len(folders) == 0 {
 		return out
 	}
+	byCwd := codexFoldersByCwd(folders)
 	seen := map[string]bool{}
 	for _, home := range homes {
 		file := codexStateDB(home)
 		if file == "" {
 			continue
 		}
-		rows, err := codexPastRows(file, folders, now)
+		rows, err := codexPastRows(file, byCwd, now)
 		if err != nil {
 			continue // this home can't be read
 		}
@@ -395,7 +415,8 @@ func CodexPastSessions(homes, folders []string, now float64, limit int) map[stri
 				continue
 			}
 			seen[r.id] = true
-			list := out[r.cwd]
+			folder := byCwd[r.cwd]
+			list := out[folder]
 			if len(list) >= limit {
 				continue
 			}
@@ -410,7 +431,7 @@ func CodexPastSessions(homes, folders []string, now float64, limit int) map[stri
 			if title == "" {
 				continue
 			}
-			out[r.cwd] = append(list, PastSession{Agent: "codex", Session: r.id, Title: title, Updated: jsRound(r.updated)})
+			out[folder] = append(list, PastSession{Agent: "codex", Session: r.id, Title: title, Updated: jsRound(r.updated)})
 		}
 	}
 	return out

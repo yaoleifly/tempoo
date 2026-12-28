@@ -26,7 +26,12 @@ struct AgentRowPayload: Equatable, Identifiable {
     static let loadEarlierID = "\u{0}load-earlier"
     static let failureID = "\u{0}failure"
 
+    /// What the row has been since it came: a message sent from here keeps
+    /// the id it was shown as sent under (AgentChatModel.sentAs), so its cell
+    /// and all in it stay when the transcript has it.
     let id: String
+    /// The transcript's own id for it: what a jump, a mark and the rail name.
+    var messageID: String
     var kind: Kind
     var citeMark: CiteMark?
     var findMark: AgentFindMark?
@@ -66,6 +71,8 @@ struct AgentListContent: Equatable {
     /// The agent is at work: the last of the live rows is still written.
     var working = false
     var sending: [HerdrChatItem] = []
+    /// What a message was shown as when it was sent from here, by its id.
+    var sentAs: [String: String] = [:]
     var hasOlder = false
     var loadingOlder = false
     var failure: ScreenFailure?
@@ -90,12 +97,14 @@ struct AgentListContent: Equatable {
         var out: [AgentRowPayload] = []
         out.reserveCapacity(older.count + live.count + sending.count + 2)
         if hasOlder {
-            out.append(AgentRowPayload(id: AgentRowPayload.loadEarlierID, kind: .loadEarlier(loading: loadingOlder)))
+            out.append(AgentRowPayload(id: AgentRowPayload.loadEarlierID, messageID: AgentRowPayload.loadEarlierID, kind: .loadEarlier(loading: loadingOlder)))
         }
         func add(_ id: String, _ kind: AgentRowPayload.Kind) {
-            guard seen.insert(id).inserted else { return }
+            let row = sentAs[id] ?? id
+            guard seen.insert(row).inserted else { return }
             out.append(AgentRowPayload(
-                id: id,
+                id: row,
+                messageID: id,
                 kind: kind,
                 citeMark: markedRow == id ? citeMark : nil,
                 findMark: findRow == id ? findCurrent : find,
@@ -115,7 +124,7 @@ struct AgentListContent: Equatable {
         }
         for item in sending { add(item.id, .sending(item)) }
         if let failure {
-            out.append(AgentRowPayload(id: AgentRowPayload.failureID, kind: .failure(failure)))
+            out.append(AgentRowPayload(id: AgentRowPayload.failureID, messageID: AgentRowPayload.failureID, kind: .failure(failure)))
         }
         return out
     }
@@ -127,6 +136,7 @@ struct AgentRowEnvironment {
     var app: AppModel
     var lightbox: Lightbox?
     var flight: SendFlight
+    var handover = BubbleHandover()
     var arrivals: HerdrArrivals
     var paneID: String
     var computer: String?
@@ -144,6 +154,8 @@ struct AgentRowEnvironment {
     var jumper: CiteJumper
     var openSubagent: (HerdrToolCall) -> Void
     var sendPrompt: (String) -> Void
+    /// Ask in Side Chat; nil where there are none.
+    var sideChatDoor: SideChatDoor?
 
     /// Whether the rows would draw differently. The callbacks call the
     /// page's latest (TranscriptActions), so only their being there counts.
@@ -152,6 +164,7 @@ struct AgentRowEnvironment {
             || app !== other.app
             || lightbox !== other.lightbox
             || flight !== other.flight
+            || handover !== other.handover
             || arrivals !== other.arrivals
             || computer != other.computer
             || openOnComputer != other.openOnComputer
@@ -163,6 +176,7 @@ struct AgentRowEnvironment {
             || (retry == nil) != (other.retry == nil)
             || (branch == nil) != (other.branch == nil)
             || branching != other.branching
+            || sideChatDoor !== other.sideChatDoor
     }
 }
 
@@ -210,6 +224,7 @@ private struct AgentRowHost: View {
             .environment(\.agentFindMark, payload.findMark)
             .environment(\.rowFolds, folds)
             .environment(\.rowSlices, box.slices)
+            .environment(\.agentRowID, payload.id)
             .modifier(AgentRowEnvironmentReader(env: env))
             .hoverEffectDisabled()
             .modifier(CellTopAnchored())
@@ -239,13 +254,16 @@ private struct AgentRowEnvironmentReader: ViewModifier {
             .environment(\.herdrBranching, env.branching)
             .environment(\.citeJumper, env.jumper)
             .environment(\.herdrPaneID, env.paneID)
+            .environment(\.activityFolding, env.app.folding)
             .environment(\.herdrArrivals, env.arrivals)
             .environment(\.openHerdrSubagent, env.openSubagent)
             .environment(\.herdrSendPrompt, env.sendPrompt)
+            .environment(\.sideChatDoor, env.sideChatDoor)
             .environment(\.herdrComputer, env.computer)
             .environment(\.openOnComputer, env.openOnComputer)
             .environment(\.openURL, env.openURL)
             .environment(env.flight)
+            .environment(env.handover)
             .environment(env.lightbox)
             .environment(env.app)
     }
@@ -257,25 +275,49 @@ private struct AgentRowContent: View {
 
     var body: some View {
         switch payload.kind {
+        // One branch for the two: a sent message the transcript has now is
+        // the same view, with its bubble as it was.
+        case .group, .sending:
+            message
         case .loadEarlier(let loading):
             Button(action: loadEarlier) {
                 if loading { ProgressView() } else { Text("Load earlier messages").font(.footnote) }
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
+        case .failure(let failure):
+            AgentFailureRow(failure: failure)
+        }
+    }
+
+    private struct Message {
+        var group: AgentChatGroup
+        var held = false
+        var liveThought = false
+        var end: AgentTurnEnd?
+        var restarted: Date?
+    }
+
+    private var parts: Message? {
+        switch payload.kind {
         case .group(let group, let held, let liveThought, let end, let restarted):
+            Message(group: group, held: held, liveThought: liveThought, end: end, restarted: restarted)
+        case .sending(let item): Message(group: AgentChatGroup(items: [item]))
+        case .loadEarlier, .failure: nil
+        }
+    }
+
+    @ViewBuilder
+    private var message: some View {
+        if let row = parts {
             VStack(alignment: .leading, spacing: AgentChatListController.rowSpacing) {
-                AgentChatGroupView(group: group, held: held, liveThought: liveThought)
+                AgentChatGroupView(group: row.group, held: row.held, liveThought: row.liveThought)
                     .equatable()
                     .background { impact }
                 if payload.stocking { ChristmasStocking() }
-                if let end { BuiltLast { AgentTurnFooter(end: end) } }
-                if let restarted { AgentRestartLine(at: restarted) }
+                if let end = row.end { BuiltLast { AgentTurnFooter(end: end) } }
+                if let restarted = row.restarted { AgentRestartLine(at: restarted) }
             }
-        case .sending(let item):
-            AgentChatItemView(item: item).equatable().background { impact }
-        case .failure(let failure):
-            AgentFailureRow(failure: failure)
         }
     }
 
@@ -340,7 +382,9 @@ final class AgentListHandle {
 
     func stopFollowing() { list?.setFollow(false) }
     func scrollToEnd() { list?.scrollToEnd(animated: true) }
-    func has(_ id: String) -> Bool { list?.ids.contains(id) ?? false }
+    func has(_ id: String) -> Bool { list?.rowID(of: id) != nil }
+    /// How far the page still glides to its end; 0 at rest.
+    var toCome: CGFloat { list?.toCome ?? 0 }
     /// Brings a row to `fraction` of the way down the reading area, the same
     /// fraction of the row's own height there. False when it isn't listed.
     @discardableResult
@@ -443,6 +487,8 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
     private var isAdjustingLayout = false
     /// Other rows are being put in.
     private var isTakingRows = false
+    /// The last row went away, and the page is yet to come down to its end.
+    private var endLeft = false
     private var interactionGen = 0
     private var lastOffsetY: CGFloat = 0
     private var lastContentHeight: CGFloat = 0
@@ -463,6 +509,9 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
     private var glideLink: CADisplayLink?
     private var glideLastTime: CFTimeInterval = 0
     private var glideVelocity: CGFloat = 0
+    /// Where the glide has the page: UIKit puts an offset past the end back
+    /// at it, in the pass that moved the end.
+    private var glideY: CGFloat = 0
 
     private var tapToHideKeyboard: UITapGestureRecognizer?
     private var lastHeal = Date.distantPast
@@ -636,6 +685,7 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
         if sent, !switched, !old.isEmpty {
             for item in next.sending where payloads[item.id] == nil { entering.insert(item.id) }
         }
+        let renamed = old == nextIDs && rows.contains { payloads[$0.id].map(\.messageID) != $0.messageID }
         payloads = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         entering.formIntersection(nextIDs)
 
@@ -659,6 +709,7 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
         }
         guard old != nextIDs else {
             updateVisibleCells()
+            if renamed { reportRail() }
             return
         }
         // Everything new, or everything gone: the page starts over at its end.
@@ -666,6 +717,9 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
         let place = fresh || follow ? nil : readingPlace(keptIn: payloads)
         let grewAbove = !fresh && Self.grewAbove(old: old, new: nextIDs)
         ids = nextIDs
+        // One gone from the end (into the queue, never sent): the page comes
+        // down to its new end as it went up to the old one.
+        if !fresh, let last = old.last, !Set(nextIDs).contains(last) { endLeft = true }
         if fresh { hasPositioned = false }
         applySnapshot(reload: fresh)
         if fresh {
@@ -937,9 +991,9 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
         let contentHeight = collectionView.contentSize.height
         let boundsHeight = collectionView.bounds.height
         let inset = collectionView.adjustedContentInset
-        let frameChanged = abs(boundsHeight - lastBoundsHeight) > 0.5
-            || abs(inset.top - lastTop) > 0.5
-            || abs(inset.bottom - lastBottom) > 0.5
+        let sameWindow = abs(boundsHeight - lastBoundsHeight) <= 0.5 && abs(inset.top - lastTop) <= 0.5
+        let bottomWas = lastBottom
+        let frameChanged = !sameWindow || abs(inset.bottom - bottomWas) > 0.5
         let grew = contentHeight > lastContentHeight + 0.5
         let changed = frameChanged || abs(contentHeight - lastContentHeight) > 0.5
         noteGeometry()
@@ -948,11 +1002,20 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
         if !isMoving, hasPositioned, landing == nil {
             if follow {
                 let y = collectionView.contentOffset.y
-                let glides = !frameChanged && hasAppeared && ChatCollectionViewController.shouldGlide(
-                    from: y, to: maxOffsetY, viewport: boundsHeight, reduceMotion: UIAccessibility.isReduceMotionEnabled)
+                // What stands over the composer came or went (the working
+                // bar, what waits in the queue): the page moves with it. The
+                // keyboard carries the page itself.
+                let bandMoved = abs(inset.bottom - bottomWas) > 0.5 && UIView.inheritedAnimationDuration == 0
+                let steady = abs(inset.bottom - bottomWas) <= 0.5 || bandMoved
+                let from = glideLink != nil ? glideY : bandMoved || endLeft ? shownY : y
+                let glides = sameWindow && steady && hasAppeared && Self.shouldGlide(
+                    from: from, to: maxOffsetY, viewport: boundsHeight, reduceMotion: UIAccessibility.isReduceMotionEnabled)
+                endLeft = false
                 if glides, glideLink != nil {
                     // Under way: it reads where the end is at every frame.
-                } else if glides, grew {
+                    place(from)
+                } else if glides, grew || bandMoved || from != y {
+                    place(from)
                     startGlide()
                 } else if changed || abs(maxOffsetY - y) > 0.5 {
                     pinToEnd()
@@ -1003,6 +1066,7 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         glideLastTime = CACurrentMediaTime()
         glideVelocity = 0
+        glideY = collectionView.contentOffset.y
         link.add(to: .main, forMode: .common)
         glideLink = link
     }
@@ -1017,17 +1081,42 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
         let now = link.targetTimestamp
         let dt = min(0.05, now - glideLastTime)
         glideLastTime = now
-        let y = collectionView.contentOffset.y
         let target = maxOffsetY
-        guard target > y else { return stopGlide() }
-        let step = ChatCollectionViewController.glideStep(from: y, velocity: glideVelocity, to: target, dt: dt)
+        let step = Self.glideStep(from: glideY, velocity: glideVelocity, to: target, dt: dt)
         glideVelocity = step.v
-        let next = min(maxOffsetY, max(minOffsetY, step.y))
+        glideY = max(minOffsetY, step.y)
+        place(glideY)
+        if step.y == target { stopGlide() }
+    }
+
+    /// The offset as given, past the end too: a page coming down to its new
+    /// end is past it all the way.
+    private func place(_ y: CGFloat) {
+        guard collectionView.contentOffset.y != y else { return }
         isProgrammaticScroll = true
-        collectionView.contentOffset.y = next
-        lastOffsetY = next
+        collectionView.contentOffset.y = y
+        lastOffsetY = y
         isProgrammaticScroll = false
-        if next >= target { stopGlide() }
+    }
+
+    /// Where the page was drawn last, whatever has been set since.
+    private var shownY: CGFloat {
+        collectionView.layer.presentation()?.bounds.minY ?? collectionView.contentOffset.y
+    }
+
+    /// How far the glide still carries the rows up (down, below 0).
+    var toCome: CGFloat { glideLink == nil ? 0 : maxOffsetY - collectionView.contentOffset.y }
+
+    /// As Alma's own chats glide (ChatCollectionViewController), and down as
+    /// well as up: here things come and go under the page all the time.
+    nonisolated static func shouldGlide(from y: CGFloat, to target: CGFloat, viewport: CGFloat, reduceMotion: Bool) -> Bool {
+        ChatCollectionViewController.shouldGlide(from: min(y, target), to: max(y, target), viewport: viewport, reduceMotion: reduceMotion)
+    }
+
+    nonisolated static func glideStep(from y: CGFloat, velocity v: CGFloat, to target: CGFloat, dt: CFTimeInterval) -> (y: CGFloat, v: CGFloat) {
+        guard y > target else { return ChatCollectionViewController.glideStep(from: y, velocity: v, to: target, dt: dt) }
+        let step = ChatCollectionViewController.glideStep(from: 2 * target - y, velocity: -v, to: target, dt: dt)
+        return (2 * target - step.y, -step.v)
     }
 
     // MARK: Moves the page asks for
@@ -1062,9 +1151,16 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
         }
     }
 
+    /// The row message `id` is.
+    func rowID(of id: String) -> String? {
+        if payloads[id]?.messageID == id { return id }
+        let row = content.sentAs[id] ?? id
+        return payloads[row] == nil ? nil : row
+    }
+
     @discardableResult
-    func scroll(to id: String, fraction: CGFloat, animated: Bool) -> Bool {
-        guard let ip = indexPath(of: id) else { return false }
+    func scroll(to message: String, fraction: CGFloat, animated: Bool) -> Bool {
+        guard let id = rowID(of: message), let ip = indexPath(of: id) else { return false }
         stopGlide()
         interactionGen &+= 1
         landing = nil
@@ -1287,8 +1383,8 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
             onScreen.append(row.id)
             guard payload.isUserMessage else { continue }
             let y = (row.frame.minY - top).rounded()
-            tops[row.id] = y
-            if reportedTops[row.id] != y { updates.append((row.id, y)) }
+            tops[payload.messageID] = y
+            if reportedTops[payload.messageID] != y { updates.append((payload.messageID, y)) }
         }
         for id in reportedTops.keys where tops[id] == nil { updates.append((id, .nan)) }
         reportedTops = tops

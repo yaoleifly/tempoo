@@ -275,6 +275,14 @@ extension View {
     func desktopUpdateDot() -> some View { modifier(DesktopUpdateDot()) }
 }
 
+/// Settings in a bar: the gear, with its name for the "…" the system folds
+/// a full bar into. That menu leaves out a button that has only a glyph.
+struct SettingsBarLabel: View {
+    var body: some View {
+        Label { Text("Settings") } icon: { Image(systemName: "gearshape").desktopUpdateDot() }
+    }
+}
+
 /// Drops in under the status bar once per version when an update is ready on
 /// the computer, wherever the phone is (herdr included), and leaves on its
 /// own. Restart from it, or later from Settings.

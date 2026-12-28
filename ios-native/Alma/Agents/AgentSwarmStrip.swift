@@ -86,7 +86,7 @@ struct AgentSwarmStrip: View {
                     SwarmDot(state: "blocked", size: 5.5)
                     Text(String(localized: "swarm.needsYou", defaultValue: "Needs you"))
                         .font(.footnote.weight(.medium))
-                        .foregroundStyle(Theme.accent)
+                        .foregroundStyle(Theme.Status.waiting)
                         .lineLimit(1)
                 }
                 .fixedSize()

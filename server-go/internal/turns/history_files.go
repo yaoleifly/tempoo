@@ -192,6 +192,20 @@ func savedAttachmentNote(filename, mediaType string, n int, path string) string 
 		label, mediaType, attachmentSize(float64(n)), path)
 }
 
+// sentFileNote is attachmentFiles.ts's: a file the assistant sent, in its own
+// message. path "" is one that could not be saved.
+func sentFileNote(filename, mediaType string, n int, path string) string {
+	label := "file"
+	if filename != "" {
+		label = `"` + filename + `"`
+	}
+	note := fmt.Sprintf("[File sent to the user: %s (%s, %s).", label, mediaType, attachmentSize(float64(n)))
+	if path != "" {
+		note += " A copy is at: " + path
+	}
+	return note + "]"
+}
+
 // omittedAttachmentNote is unsupportedPlaceholder's text for a part with
 // no inline bytes (no size).
 func omittedAttachmentNote(filename, mediaType string) string {
@@ -246,15 +260,34 @@ func processFilePartsInGo(msgs []ai.ModelMessage, galleryDir, attachmentsDir str
 		case "assistant":
 			parts := make([]ai.ModelPart, 0, len(m.Parts))
 			for _, p := range m.Parts {
-				if p.Type == "file" || p.Type == "reasoning-file" {
-					if u := fileDataURL(p.Data); u != "" && !strings.HasPrefix(u, "data:") {
-						b, ok := galleryBytes(galleryDir, u)
-						if !ok {
-							return nil, "an assistant file not in the gallery cache"
-						}
-						p.MediaType, p.Data = inlineGallery(b, p.MediaType)
-					}
+				if p.Type != "file" && p.Type != "reasoning-file" {
+					parts = append(parts, p)
+					continue
 				}
+				u := fileDataURL(p.Data)
+				if u == "" || strings.HasPrefix(u, "data:") {
+					parts = append(parts, p)
+					continue
+				}
+				b, ok := galleryBytes(galleryDir, u)
+				if !ok {
+					return nil, "an assistant file not in the gallery cache"
+				}
+				// A model turn takes pictures only: a video the agent sent
+				// goes as its path, not as 60 MB of base64 in every request.
+				if p.MediaType != "" && !strings.HasPrefix(p.MediaType, "image/") && len(b) > 0 {
+					saved, ok, err := attachments.Materialize(attachmentsDir, b, p.Filename, p.MediaType)
+					switch {
+					case !ok:
+						return nil, "an attachment's file name"
+					case err != nil:
+						log.Printf("[processFilePartsToText] Failed to save the assistant's file for tools: %v", err)
+						saved = ""
+					}
+					parts = append(parts, ai.ModelPart{Type: "text", Text: sentFileNote(p.Filename, p.MediaType, len(b), saved)})
+					continue
+				}
+				p.MediaType, p.Data = inlineGallery(b, p.MediaType)
 				parts = append(parts, p)
 			}
 			out[i].Parts = parts

@@ -161,7 +161,13 @@ func (a *App) msgSubApplySnapshot(subagentThreads []string) {
 // delta for a run this client never saw start asks for the live snapshot.
 func (a *App) msgSubOnEvent(typ string, data json.RawMessage) {
 	var ev msgSubEvent
-	if json.Unmarshal(data, &ev) != nil || ev.Context.SubagentMessageID == "" {
+	if json.Unmarshal(data, &ev) == nil {
+		a.msgSubApply(typ, ev)
+	}
+}
+
+func (a *App) msgSubApply(typ string, ev msgSubEvent) {
+	if ev.Context.SubagentMessageID == "" {
 		return
 	}
 	s := a.msgTools()
@@ -586,6 +592,7 @@ func (a *App) msgTaskError(c *ui.Context, p *theme.Palette, e string) {
 // prose, tool groups as activity segments. The last run's trailing text
 // is dropped when it is the result shown below.
 func (a *App) msgSubTranscript(c *ui.Context, p *theme.Palette, m *api.Message, live, lastRun bool, result string, md *msgUIState) {
+	defer a.msgPassFor(m)() // msg_pass.go
 	d := a.msgDerive(m, live)
 	for gi := range d.groups {
 		g := &d.groups[gi]

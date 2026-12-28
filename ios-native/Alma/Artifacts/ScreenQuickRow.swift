@@ -251,7 +251,7 @@ struct ScreenQuickRow<Field: View>: View {
 
             HStack(spacing: 0) {
                 key(ScreenQuickKey(key: "Tab", symbol: "arrow.right.to.line", label: String(localized: "Tab")))
-                ScreenQuickModifier(live: live, modifier: .cmd)
+                ScreenQuickModifier(live: live, modifier: .main(live.resolvedShortcutPlatform))
                 localInputButton
                 keyboardButton
             }
@@ -478,7 +478,7 @@ struct ScreenQuickStyle: ButtonStyle {
     }
 }
 
-/// ⌘ ⌃ ⌥ ⇧ in the row: lit while held for the next key, filled while locked.
+/// ⌘ (Super on Linux) ⌃ ⌥ ⇧ in the row: lit while held for the next key, filled while locked.
 struct ScreenQuickModifier: View {
     let live: ScreenLiveModel
     let modifier: ScreenModifier
@@ -490,11 +490,14 @@ struct ScreenQuickModifier: View {
             live.modifiers.tap(modifier)
         } label: {
             Text(modifier.glyph)
-                .font(.subheadline.weight(.semibold))
+                .font(modifier.isWord ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
+                .fixedSize()
                 .foregroundStyle(hold == .locked ? Color.black : hold == .once ? Color.white : Theme.Text.primary)
-                .frame(width: 28, height: 28)
+                .padding(.horizontal, modifier.isWord ? 7 : 0)
+                .frame(minWidth: 28)
+                .frame(height: 28)
                 .background {
-                    Circle()
+                    Capsule()
                         .fill(hold == .locked ? Color.white : hold == .once ? Color.white.opacity(0.24) : .clear)
                 }
                 .animation(Motion.snappy, value: hold)

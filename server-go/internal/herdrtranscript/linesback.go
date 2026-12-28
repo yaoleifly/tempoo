@@ -8,6 +8,8 @@ import (
 
 const (
 	linesBackChunk = 2 * mb
+	// linesSinceChunk is the least LinesSince reads at a time.
+	linesSinceChunk = 64 * 1024
 	// linesBackLine is the most LinesBack holds for one line: a longer one
 	// is pictures or a huge result, and is passed over.
 	linesBackLine = 32 * mb
@@ -19,10 +21,31 @@ const (
 // stretch of the file is in memory at a time: a session can be larger than
 // the computer's memory. line is only good until fn returns.
 func (t *Transcript) LinesBack(ctx context.Context, most int64, fn func(line []byte) bool) (cut bool, err error) {
+	return t.linesBack(ctx, most, linesBackChunk, linesBackLine, func(line []byte, _ int64) bool { return fn(line) })
+}
+
+// LinesBackAt is LinesBack that also tells fn where each line ends in the
+// file: just after its newline, as ReadBefore takes it.
+func (t *Transcript) LinesBackAt(ctx context.Context, most int64, fn func(line []byte, end int64) bool) (cut bool, err error) {
 	return t.linesBack(ctx, most, linesBackChunk, linesBackLine, fn)
 }
 
-func (t *Transcript) linesBack(ctx context.Context, most, stretch, longest int64, fn func(line []byte) bool) (cut bool, err error) {
+// LinesSince gives fn the complete lines that end past from, the last one
+// first, until it answers false: what was written to a file that had from
+// bytes. It reads little more than that.
+func (t *Transcript) LinesSince(ctx context.Context, from int64, fn func(line []byte) bool) error {
+	st, err := os.Stat(t.Path)
+	if err != nil {
+		return err
+	}
+	stretch := min(linesBackChunk, max(linesSinceChunk, st.Size()-from+1))
+	_, err = t.linesBack(ctx, st.Size(), stretch, linesBackLine, func(line []byte, end int64) bool {
+		return end > from && fn(line)
+	})
+	return err
+}
+
+func (t *Transcript) linesBack(ctx context.Context, most, stretch, longest int64, fn func(line []byte, end int64) bool) (cut bool, err error) {
 	f, err := os.Open(t.Path)
 	if err != nil {
 		return false, err
@@ -71,7 +94,7 @@ func (t *Transcript) linesBack(ctx context.Context, most, stretch, longest int64
 		}
 		for hi := len(b) - 1; hi >= first; {
 			from := max(first, bytes.LastIndexByte(b[:hi], '\n')+1)
-			if from < hi && !fn(b[from:hi]) {
+			if from < hi && !fn(b[from:hi], lo+int64(hi)+1) {
 				return false, nil
 			}
 			hi = from - 1

@@ -18,11 +18,11 @@ struct ModelPickerView: View {
     var threadModel: String? = nil
     /// The open chat's own thinking level; picking one switches that chat.
     var threadEffort: String? = nil
-    /// The open chat's own Fast choice (nil: never chosen).
-    var threadFast: Bool? = nil
+    /// The open chat's own speed (nil: never chosen).
+    var threadSpeed: ComposerSpeed? = nil
     @State private var query = ""
     @State private var effortOverride: String?
-    @State private var fastOverride: Bool?
+    @State private var speedOverride: ComposerSpeed?
     /// The model picked while the sheet is open (it then shows its level).
     @State private var picked: String?
     @State private var path: [EffortRoute] = []
@@ -53,16 +53,18 @@ struct ModelPickerView: View {
     private var selected: ModelInfo? { app.models.first { $0.id == currentId } }
     private var effort: String { effortOverride ?? threadEffort ?? app.reasoningEffort ?? "medium" }
 
-    /// Fast as the next turn sends it: the chat's choice, else the last one
+    /// The speed as the next turn runs: the chat's choice, else the last one
     /// made, else the model's own default tier.
-    private var fastOn: Bool { fastOverride ?? threadFast ?? app.fastMode ?? (selected?.fastByDefault ?? false) }
+    private var speed: ComposerSpeed {
+        speedOverride ?? threadSpeed ?? app.composerSpeed ?? (selected?.fastByDefault == true ? .fast : .standard)
+    }
 
-    private func setFast(_ on: Bool) {
-        guard on != fastOn else { return }
+    private func setSpeed(_ to: ComposerSpeed) {
+        guard to != speed else { return }
         Haptics.selection()
-        fastOverride = on
-        app.fastMode = on
-        if let threadId { Task { await app.setThreadFast(threadId, to: on) } }
+        speedOverride = to
+        app.composerSpeed = to
+        if let threadId { Task { await app.setThreadSpeed(threadId, to: to) } }
     }
 
     private func setEffort(_ level: String) {
@@ -111,7 +113,7 @@ struct ModelPickerView: View {
             .navigationDestination(for: EffortRoute.self) { _ in
                 if let s = selected {
                     EffortPage(model: s.name, levels: Self.levels(s), selection: effort, onSelect: setEffort,
-                               fast: s.fast ? Binding(get: { fastOn }, set: setFast) : nil, done: { dismiss() })
+                               speed: s.fast ? Binding(get: { speed }, set: setSpeed) : nil, ultrafast: s.ultrafast, done: { dismiss() })
                 }
             }
         }
@@ -209,14 +211,8 @@ struct ModelPickerView: View {
     }
 
     private var fastRow: some View {
-        Toggle(isOn: Binding(get: { fastOn }, set: setFast)) {
-            Text("Fast")
-                .font(.body)
-                .foregroundStyle(Theme.Text.primary)
-        }
-        .toggleStyle(.almaSwitch)
-        .padding(.horizontal, 14)
-        .frame(minHeight: 44)
+        SpeedRow(speed: Binding(get: { speed }, set: setSpeed), ultrafast: selected?.ultrafast == true)
+            .padding(.horizontal, 14)
         .listRowInsets(EdgeInsets(top: 1, leading: 8, bottom: 1, trailing: 8))
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
@@ -248,6 +244,19 @@ struct ModelPickerView: View {
         var seen = Set<String>(), shared = Set<String>()
         for m in models where !seen.insert(sharedKey(m)).inserted { shared.insert(sharedKey(m)) }
         return shared
+    }
+
+    /// What the composer's button calls a model: its name, and under it only
+    /// what tells it from another of that name.
+    struct ButtonName: Equatable { let title: String; let detail: String? }
+
+    static func buttonNames(_ models: [ModelInfo]) -> [String: ButtonName] {
+        let shared = sharedNames(models)
+        let rows = models.map { rowText($0, shared: shared) }
+        let count = Dictionary(rows.map { ($0.title, 1) }, uniquingKeysWith: +)
+        return Dictionary(zip(models, rows).map { m, row in
+            (m.id, ButtonName(title: row.title, detail: count[row.title, default: 0] > 1 ? row.detail : nil))
+        }, uniquingKeysWith: { first, _ in first })
     }
 
     private static func sharedKey(_ m: ModelInfo) -> String { m.providerId + "\u{1}" + m.name }
@@ -301,15 +310,17 @@ private struct EffortPage: View {
     /// Fast, for a model that has it: picking a model that thinks lands
     /// here, so its Fast switch is here too, as in the Mac's thinking
     /// popover (Discord: tangcuyu).
-    let fast: Binding<Bool>?
+    let speed: Binding<ComposerSpeed>?
+    let ultrafast: Bool
     let done: () -> Void
     @State private var current: String
 
-    init(model: String, levels: [String], selection: String, onSelect: @escaping (String) -> Void, fast: Binding<Bool>? = nil, done: @escaping () -> Void) {
+    init(model: String, levels: [String], selection: String, onSelect: @escaping (String) -> Void, speed: Binding<ComposerSpeed>? = nil, ultrafast: Bool = false, done: @escaping () -> Void) {
         self.model = model
         self.levels = levels
         self.onSelect = onSelect
-        self.fast = fast
+        self.speed = speed
+        self.ultrafast = ultrafast
         self.done = done
         _current = State(initialValue: levels.contains(selection) ? selection : (levels.first ?? selection))
     }
@@ -335,15 +346,9 @@ private struct EffortPage: View {
                 .foregroundStyle(Theme.Text.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 12)
-            if let fast {
-                Toggle(isOn: fast) {
-                    Text("Fast")
-                        .font(.body)
-                        .foregroundStyle(Theme.Text.primary)
-                }
-                .toggleStyle(.almaSwitch)
-                .frame(minHeight: 44)
-                .padding(.top, 8)
+            if let speed {
+                SpeedRow(speed: speed, ultrafast: ultrafast)
+                    .padding(.top, 8)
                 .accessibilityIdentifier("effortFast")
             }
             Spacer()

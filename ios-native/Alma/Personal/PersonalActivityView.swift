@@ -67,7 +67,7 @@ struct PersonalActivitySection: View {
                 summary(o)
                 if !model.runs.isEmpty { runsCard }
             }
-            .sheet(isPresented: $showRules) {
+            .apartSheet(isPresented: $showRules, background: Theme.Personal.page) {
                 PersonalRulesView(model: model)
                     .presentationDetents([.large])
                     .presentationBackground(Theme.Personal.page)

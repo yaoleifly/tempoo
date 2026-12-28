@@ -251,11 +251,14 @@ async function smokeTest() {
                 const health = await fetch(`http://127.0.0.1:${port}/api/health`);
                 const page = await fetch(`http://127.0.0.1:${port}/`);
                 // The web UI is the native app built for browsers (almapack
-                // -web-only): a loader page that fetches one .wasm. Both must
-                // be served — the React page's <div id="root"> is gone since
-                // 72d57377b, and looking for it failed every Linux build.
-                const wasm = health.ok && page.ok ? /fetch\("([^"]+\.wasm)"\)/.exec(await page.text())?.[1] : undefined;
-                if (wasm && (await fetch(new URL(wasm, `http://127.0.0.1:${port}/`))).ok) break;
+                // -web-only): a loader page that names one .wasm and asks for
+                // it whole or packed. All must be served. Only the name in
+                // quotes is looked for (almapack's TestWebPageListsItsFiles
+                // holds the page to it): a check for the words around it
+                // failed every Linux build at 72d57377b and in 0.4.3108.
+                const wasm = health.ok && page.ok ? /"([^"]+\.wasm)"/.exec(await page.text())?.[1] : undefined;
+                const served = async (file: string) => (await fetch(new URL(file, `http://127.0.0.1:${port}/`))).ok;
+                if (wasm && (await served(wasm)) && (await served(`${wasm}?packed`))) break;
             } catch {
                 // Not listening yet.
             }

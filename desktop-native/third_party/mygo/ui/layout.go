@@ -124,7 +124,7 @@ func (rt *engine) lateInput() {
 // coordinates, moving the content of scroll containers by their offset.
 func place(e *node, x, y float32) {
 	e.x += x
-	e.y += y
+	e.y += y + e.tailLag // alma patch
 	if e.sticky {
 		e.y += e.stickyShift()
 	}
@@ -157,7 +157,8 @@ func place(e *node, x, y float32) {
 			e.c.rt.animating = true
 		}
 		cx -= float32(e.scrollLeft())
-		cy -= float32(s.scrollY - e.scrollBase)
+		e.lag = float32(e.followEnd()) // alma patch
+		cy -= float32(s.scrollY-e.scrollBase) - e.lag
 	}
 	for ch := e.first; ch != nil; ch = ch.next {
 		// A copy of an element leaving the flow stays where the flow was.
@@ -1355,7 +1356,8 @@ func alongTarget(t0, tsize, at, self, size, off, limit float32) float32 {
 // less the offsets of the scroll containers among them.
 func laidOutOrigin(e *node) (x, y float32) {
 	x, y = e.x, e.y
-	for ch, p := e, e.parent; p != nil; ch, p = p, p.parent {
+	var row *node // the one of ch's children on the way
+	for ch, p := e, e.parent; p != nil; row, ch, p = ch, p, p.parent {
 		if ch.flags&flagAbsolute == 0 || ch.leaving == 1 {
 			if f := p.followX; f != nil {
 				x -= float32(f.followShift())
@@ -1363,6 +1365,9 @@ func laidOutOrigin(e *node) (x, y float32) {
 			if p.scrolls() {
 				x -= float32(p.scrollLeft())
 				y -= float32(p.st.scrollY - p.scrollBase)
+				if p.track != nil {
+					y += p.track.rowLag(row) // alma patch
+				}
 			}
 		}
 		x += p.x

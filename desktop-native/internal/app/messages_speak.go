@@ -22,7 +22,7 @@ type msgSpinKey struct{}
 // sentence synthesizes, text-primary while it plays, the tooltip Read
 // aloud or Stop reading.
 func (a *App) msgReadAloud(c *ui.Context, p *theme.Palette, btn ghostIcon, m *api.Message) {
-	if strings.TrimSpace(n3aPlainText(m)) == "" {
+	if !n3aHasText(m) {
 		return // w4: canReadAloud needs text (canCopy)
 	}
 	st := a.ttsPlayer()
@@ -54,11 +54,10 @@ func (a *App) msgReadAloud(c *ui.Context, p *theme.Palette, btn ghostIcon, m *ap
 	} else {
 		e = b.build(c, p, luVolume2, label)
 	}
-	text := strings.TrimSpace(n3aPlainText(m)) // w4: + AttemptCompletion text
 	// No prewarm on hover: /api/tts/speech/prewarm starts the Python TTS
 	// worker and loads the voice models (hundreds of MB) — far too much for
 	// a pointer passing over the icon. The click loads them when asked to.
-	if e.Clicked() && text != "" && a.client != nil {
-		a.ttsToggleSpeak(st, m.ID, text)
+	if e.Clicked() && a.client != nil {
+		a.ttsToggleSpeak(st, m.ID, strings.TrimSpace(n3aPlainText(m))) // w4: + AttemptCompletion text
 	}
 }

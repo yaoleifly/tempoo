@@ -114,7 +114,7 @@ func (h boardHost) Online() bool { return h.rt.Hub.Online() }
 func (h boardHost) Workspaces() []board.Workspace {
 	var out []board.Workspace
 	for _, w := range herdr.WorkspaceFolders(h.rt.Hub.CurrentSnapshot()) {
-		out = append(out, board.Workspace{ID: w.ID, Label: w.Label, Folder: w.Folder})
+		out = append(out, board.Workspace{ID: w.ID, Label: w.Label, Folder: w.Folder, Repo: w.Repo})
 	}
 	return out
 }

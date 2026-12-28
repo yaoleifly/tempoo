@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"sort"
 	"unicode/utf8"
@@ -354,6 +355,10 @@ func (a *Accumulator) apply(d Delta) {
 		if p == nil || !p.IsToolPrefixed() {
 			return
 		}
+		if in, ok := appendToInput(p.Input, d.InputKey, d.Text); ok {
+			p.Input = in
+			return
+		}
 		in := map[string]any{}
 		if len(p.Input) > 0 {
 			_ = json.Unmarshal(p.Input, &in)
@@ -364,6 +369,9 @@ func (a *Accumulator) apply(d Delta) {
 	case "tool_output_set":
 		p := a.part(a.resolveIndex(d))
 		if p == nil || !p.IsToolPrefixed() {
+			return
+		}
+		if toolOutputSame(p, d) {
 			return
 		}
 		up := map[string]json.RawMessage{}
@@ -389,11 +397,7 @@ func (a *Accumulator) apply(d Delta) {
 			up["errorText"], _ = json.Marshal(d.ErrorText)
 		}
 		if d.ParentToolCallID != "" {
-			var existing struct {
-				ParentToolCallID string `json:"parentToolCallId"`
-			}
-			_ = json.Unmarshal(p.Raw, &existing)
-			if existing.ParentToolCallID == "" {
+			if !hasParentToolCall(p) {
 				up["parentToolCallId"], _ = json.Marshal(d.ParentToolCallID)
 			}
 		}
@@ -440,6 +444,32 @@ func (a *Accumulator) apply(d Delta) {
 	}
 }
 
+// toolOutputSame reports a tool_output_set that says what the part already
+// says. A server that takes every string output for a new one sends all of a
+// bubble's outputs again with each word (#581).
+func toolOutputSame(p *Part, d Delta) bool {
+	if len(d.Output) == 0 || d.State != p.State || !bytes.Equal(d.Output, p.Output) ||
+		d.ErrorText != "" && d.ErrorText != p.ErrorText || len(d.Input) > 0 && !bytes.Equal(d.Input, p.Input) {
+		return false
+	}
+	if d.ParentToolCallID != "" && !hasParentToolCall(p) {
+		return false
+	}
+	if d.AsyncAgentLaunched {
+		if v, ok := rawMember(p.Raw, "asyncAgentLaunched"); !ok || string(v) != "true" {
+			return false
+		}
+	}
+	return true
+}
+
+func hasParentToolCall(p *Part) bool {
+	v, _ := rawMember(p.Raw, "parentToolCallId")
+	var id string
+	_ = json.Unmarshal(v, &id)
+	return id != ""
+}
+
 func textLen(m *Message) int {
 	n := 0
 	for _, p := range m.Message.Parts {
@@ -454,11 +484,7 @@ func partExtraRaw(p *Part, key string) (json.RawMessage, bool) {
 	if p == nil || len(p.Raw) == 0 || p.Raw[0] != '{' {
 		return nil, false
 	}
-	var m map[string]json.RawMessage
-	if json.Unmarshal(p.Raw, &m) != nil {
-		return nil, false
-	}
-	v, ok := m[key]
+	v, ok := rawMember(p.Raw, key)
 	if !ok || len(v) == 0 || string(v) == "null" || string(v) == `""` || string(v) == "false" {
 		return nil, false
 	}
@@ -505,7 +531,7 @@ func mergeMetadataAndTools(acc, snap *Message) {
 				}
 			}
 			var si map[string]any
-			if len(sp.Input) > 0 && json.Unmarshal(sp.Input, &si) == nil && si != nil {
+			if len(sp.Input) > 0 && !bytes.Equal(sp.Input, ap.Input) && json.Unmarshal(sp.Input, &si) == nil && si != nil {
 				old := map[string]any{}
 				if len(ap.Input) > 0 {
 					_ = json.Unmarshal(ap.Input, &old)

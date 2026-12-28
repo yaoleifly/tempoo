@@ -7,6 +7,7 @@ package herdr
 
 import (
 	"errors"
+	"strconv"
 	"sync"
 	"time"
 
@@ -95,6 +96,13 @@ type ScreenStream struct {
 	stopped    bool
 	started    bool
 	stop       chan struct{}
+
+	// patches: the view takes a screen as the rows that changed.
+	patches bool
+	open    func(changed func()) screenWatch // screenwatch.go; nil: none
+	watch   screenWatch                      // the one read over now
+	pace    screenPace
+	next    *time.Timer // the next read over watch
 }
 
 // NewScreenStream is new HerdrScreenStream(client, pane, send, onEnd,
@@ -115,19 +123,11 @@ func (s *ScreenStream) Start() {
 	}
 	s.started = true
 	s.mu.Unlock()
-	go func() {
-		s.Poll()
-		t := time.NewTicker(s.interval)
-		defer t.Stop()
-		for {
-			select {
-			case <-s.stop:
-				return
-			case <-t.C:
-				s.Poll()
-			}
-		}
-	}()
+	if s.open != nil {
+		go s.follow()
+		return
+	}
+	go s.pollFor(0, false)
 }
 
 // Stop ends the reads and the nudges.
@@ -139,6 +139,9 @@ func (s *ScreenStream) Stop() {
 	}
 	s.stopped = true
 	close(s.stop)
+	if s.watch != nil {
+		s.watch.Close()
+	}
 	for _, t := range s.nudges {
 		t.Stop()
 	}
@@ -152,15 +155,26 @@ func (s *ScreenStream) Stop() {
 // one putting the read off again the screen moved only with the ticks,
 // under 4 times a second (Discord: xiaoyumuxi).
 func (s *ScreenStream) Nudge(delays []int) {
-	if delays == nil {
-		delays = NudgeDelaysMS
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stopped || len(delays) == 0 {
+	if s.stopped || delays != nil && len(delays) == 0 {
 		return
 	}
 	now := time.Now()
+	if s.watch != nil {
+		// The screen is read when the program answers, not at a guess.
+		if delays == nil {
+			s.pace.key = now
+		}
+		for _, ms := range delays {
+			s.pace.forced = append(s.pace.forced, now.Add(time.Duration(ms)*time.Millisecond))
+		}
+		s.hurry(now)
+		return
+	}
+	if delays == nil {
+		s.pace.key, delays = now, NudgeDelaysMS
+	}
 	var kept []*time.Timer
 	var after time.Duration // the new reads come no sooner
 	for i, t := range s.nudges {
@@ -250,7 +264,9 @@ func (s *ScreenStream) read() {
 		s.sizeDue = false
 	}
 	s.mu.Unlock()
-	sizeChanged := doSize && s.readSize()
+	if doSize {
+		s.readSize()
+	}
 	// cursor: a herdr that knows it says where the cursor is; others pass it by.
 	result, err := s.call("pane.read", obj("pane_id", s.pane, "source", "visible", "format", "ansi", "cursor", true), 5*time.Second)
 	if err != nil {
@@ -267,11 +283,17 @@ func (s *ScreenStream) read() {
 	if s.stopped {
 		return
 	}
-	rd := ccGet(result, "read")
+	s.take(ccGet(result, "read"))
+}
+
+// take sends what a read found when it is new: whether it was, whether it
+// was sent, and about how many bytes of it. Holding mu.
+func (s *ScreenStream) take(rd any) (changed, sent bool, bytes int) {
 	text, _ := ccGet(rd, "text").(string)
 	cursor := screenCursor(ccGet(rd, "cursor"))
 	mouse := ccGet(rd, "mouse")
-	// The app turning the mouse on or off is a change too, with the text the same.
+	// The app turning the mouse on or off is a change too, with the text
+	// the same, and so is the size.
 	key := ""
 	if cursor != nil {
 		key = jsonx.ToString(cursor.Val("row")) + "," + jsonx.ToString(cursor.Val("col")) + "," + jsonx.ToString(cursor.Val("visible"))
@@ -284,10 +306,24 @@ func (s *ScreenStream) read() {
 	if ccGet(rd, "alt") == true {
 		key += "alt"
 	}
-	if s.lastText != nil && text == *s.lastText && key == s.lastCursor && !sizeChanged {
-		return
+	key += "|" + strconv.FormatFloat(s.cols, 'f', -1, 64) + "x" + strconv.FormatFloat(s.rows, 'f', -1, 64)
+	if s.lastText != nil && text == *s.lastText && key == s.lastCursor {
+		return false, false, 0
 	}
-	msg := obj("type", "screen", "seq", float64(s.seq+1), "read", rd)
+	msg := obj("type", "screen", "seq", float64(s.seq+1))
+	bytes = len(text)
+	if was, ok := rd.(*jsonx.Object); ok && s.patches && s.lastText != nil {
+		// The rows that changed, on the last screen that was taken.
+		var rows []any
+		rows, bytes = screenPatch(*s.lastText, text)
+		rest := jsonx.Assign(was, jsonx.NewObject())
+		rest.Delete("text")
+		msg.Set("base", float64(s.seq))
+		msg.Set("patch", rows)
+		msg.Set("read", rest)
+	} else {
+		msg.Set("read", rd)
+	}
 	if s.cols != 0 {
 		msg.Set("cols", s.cols)
 		msg.Set("rows", s.rows)
@@ -297,17 +333,18 @@ func (s *ScreenStream) read() {
 	}
 	// A frame the socket could not take is sent again next tick.
 	if !s.send(msg) {
-		return
+		return true, false, 0
 	}
 	s.seq++
 	s.lastText = &text
 	s.lastCursor = key
+	return true, true, bytes
 }
 
-func (s *ScreenStream) readSize() bool {
+func (s *ScreenStream) readSize() {
 	res, err := s.call("pane.layout", obj("pane_id", s.pane), 3*time.Second)
 	if err != nil {
-		return false
+		return
 	}
 	var rect any
 	for _, p := range asAnyList(ccGet(ccGet(res, "layout"), "panes")) {
@@ -319,11 +356,9 @@ func (s *ScreenStream) readSize() bool {
 	w, _ := ccGet(rect, "width").(float64)
 	h, _ := ccGet(rect, "height").(float64)
 	if w == 0 || h == 0 {
-		return false
+		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	changed := w != s.cols || h != s.rows
 	s.cols, s.rows = w, h
-	return changed
 }

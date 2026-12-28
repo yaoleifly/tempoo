@@ -153,6 +153,15 @@ export async function startRecoveryTurn(
     return 'started';
 }
 
+/**
+ * Whether the thread's cut-off run goes on after its recovery. A turn that was
+ * started counts at once: it is prepared for a while before the thread reads
+ * as busy, and asking only that marked the run it had just resumed as failed.
+ */
+export function recoveryHolds(outcome: 'started' | 'busy' | 'no-model' | undefined, busyNow: boolean): boolean {
+    return outcome === 'started' || busyNow;
+}
+
 export interface SubagentRecoveryDeps {
     /** The thread has subagents the restart cut off that can be resumed from their transcripts. */
     hasInterruptedSubagents(threadId: string): boolean;

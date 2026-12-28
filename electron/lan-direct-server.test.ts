@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { E2ESession } from '../shared/lib/relayE2E/session';
 import {
+    farHosts,
     LanDirectServer,
     lanHosts,
     manualTailnetHosts,
@@ -241,6 +242,54 @@ describe('tailnetHosts', () => {
         expect(tailnetHosts(ifs)).toEqual(['100.101.7.3', '100.64.0.1']);
         expect(lanHosts('mac', ifs)).toEqual(['mac.local', '192.168.1.9']);
         expect(tailnetHosts({ en0: [v4('192.168.1.9')] })).toEqual([]);
+    });
+});
+
+// The cases of server-go/internal/mobilerelay TestMeshHostsMatchesNode.
+describe('farHosts', () => {
+    const net4 = (bits: number, ...addresses: string[]) =>
+        addresses.map(address => ({
+            address,
+            netmask: '',
+            family: 'IPv4' as const,
+            mac: '00:00:00:00:00:00',
+            internal: false,
+            cidr: `${address}/${bits}`,
+        }));
+    const WLAN = net4(24, '192.168.0.108');
+
+    it("lists the user's own virtual networks apart from the LAN (X: databottle)", () => {
+        expect(farHosts({ WLAN, et_1: net4(24, '10.126.126.3') })).toEqual(['10.126.126.3']);
+        expect(lanHosts('pc', { WLAN, et_1: net4(24, '10.126.126.3') })).toEqual(['pc.local', '192.168.0.108']);
+        expect(farHosts({ en0: net4(24, '192.168.1.9'), utun6: net4(24, '10.126.126.3') })).toEqual(['10.126.126.3']);
+        expect(farHosts({ eth0: net4(24, '192.168.1.9'), tun0: net4(16, '10.144.0.2') })).toEqual(['10.144.0.2']);
+        expect(farHosts({ WLAN, 'ZeroTier One [8056c2e21c000001]': net4(16, '10.147.17.5') })).toEqual(['10.147.17.5']);
+        expect(farHosts({ WLAN, ztabcdefgh: net4(24, '10.147.17.5'), feth4823: net4(24, '10.147.18.5') })).toEqual(['10.147.17.5', '10.147.18.5']);
+        expect(farHosts({ WLAN, nebula1: net4(32, '10.42.0.7') })).toEqual(['10.42.0.7']);
+        expect(farHosts({ WLAN, wg0: net4(24, '10.8.0.2') })).toEqual(['10.8.0.2']);
+        expect(farHosts({ WLAN, utun6: net4(24, '10.126.126.3'), utun4: net4(32, '100.101.7.3') })).toEqual(['100.101.7.3', '10.126.126.3']);
+    });
+
+    it("leaves out a proxy's TUN, a VPN to the internet, VMs and containers", () => {
+        expect(
+            farHosts({
+                WLAN,
+                tun0: net4(30, '172.19.0.1'),
+                utun5: net4(28, '172.18.0.1'),
+                utun7: net4(32, '10.2.0.2'),
+                Mihomo: net4(16, '198.18.0.1'),
+                clash: net4(16, '172.20.0.1'),
+                docker0: net4(16, '172.17.0.1'),
+                'vEthernet (WSL)': net4(20, '172.20.32.1'),
+                bridge100: net4(24, '192.168.64.1'),
+            })
+        ).toEqual([]);
+    });
+
+    it('adds nothing the LAN list already has', () => {
+        const alone = { et_1: net4(24, '10.126.126.3') };
+        expect(lanHosts('pc', alone)).toEqual(['pc.local', '10.126.126.3']);
+        expect(farHosts(alone)).toEqual([]);
     });
 });
 

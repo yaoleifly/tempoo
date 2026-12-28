@@ -9,13 +9,25 @@ import (
 
 // The first quick reply suggestion is also the empty composer's
 // placeholder, and Tab puts it in the field to send or change, as Codex
-// shows its next step in the message box (Discord: JoeyBase). The chips
-// over the composer stay; this is the same first one, where the caret is.
+// shows its next step in the message box (Discord: JoeyBase). The others
+// are chips over the composer. The first was one of them too, the same
+// words twice an inch apart (X: @eiyuuzaki2333); it is one now only while
+// the box can't show it.
 
 // sgGhost is the suggestion an empty composer on key offers, or "".
 func (a *App) sgGhost(key, text string) string {
-	if key == "" || key != a.current || strings.TrimSpace(text) != "" || a.cmp.submitting {
+	if strings.TrimSpace(text) != "" || a.cmp.submitting {
 		return ""
+	}
+	return a.sgFirst(key)
+}
+
+// sgFirst is the suggestion that is the box's rather than a chip, typed
+// over or not: a chip that came with the first letter would push the chat
+// up as one types.
+func (a *App) sgFirst(key string) string {
+	if key == "" || key != a.current || a.ux34DockBuilding() || a.ux64CanEnterContinue(key, "") {
+		return "" // the side chat's box and a failed turn's say something else
 	}
 	if v, ok := a.settingAt("chat.autoSuggestions.enabled").(bool); ok && !v {
 		return ""

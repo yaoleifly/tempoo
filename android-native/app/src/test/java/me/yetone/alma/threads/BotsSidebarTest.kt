@@ -3,7 +3,6 @@ package me.yetone.alma.threads
 import me.yetone.alma.personal.BotProfile
 import me.yetone.alma.personal.BotRoom
 import me.yetone.alma.support.JsonValue
-import me.yetone.alma.threads.BotsSidebar.Group
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -42,19 +41,35 @@ class BotsSidebarTest {
         assertFalse(BotsSidebar.shows(supported = true, loaded = true, bots = listOf(bot("off", enabled = false))))
     }
 
-    @Test fun startsOpenOnlyWithSomethingOfTheUsers() {
-        val alma = listOf(bot("alma", main = true))
-        assertFalse(BotsSidebar.isOpen(Group.Bots, "", alma, emptyList(), 0))
-        assertTrue(BotsSidebar.isOpen(Group.Bots, "", alma, emptyList(), 1))
-        assertTrue(BotsSidebar.isOpen(Group.Bots, "", alma + bot("pm"), emptyList(), 0))
-        assertTrue(BotsSidebar.isOpen(Group.Rooms, "", alma, listOf(room("r1", "alma")), 0))
+    /** Alma first, then whoever spoke last; the silent keep the computer's order. */
+    @Test fun facesStandByWhoSpokeLast() {
+        val at = java.time.Instant.ofEpochSecond(1_800_000_000)
+        val bots = listOf(bot("alma", main = true, dm = "t-alma"), bot("quiet", dm = "t-q"), bot("designer", dm = "t-d"), bot("new"))
+        val rooms = listOf(room("r1", "designer"), room("r2", "designer"))
+        val spoke = mapOf("t-d" to at, "r2" to at.plusSeconds(60), "r1" to at.minusSeconds(60))
+        assertEquals(listOf("bot-alma", "room-r2", "bot-designer", "room-r1", "bot-quiet", "bot-new"),
+            BotsSidebar.faces(bots, rooms, spoke).map { it.key })
+        assertEquals(listOf("bot-alma", "bot-quiet", "bot-designer", "bot-new", "room-r1", "room-r2"),
+            BotsSidebar.faces(bots, rooms, emptyMap()).map { it.key })
     }
 
-    @Test fun keepsEachFoldOnItsOwn() {
-        val raw = BotsSidebar.setting(Group.Rooms, false, BotsSidebar.setting(Group.Bots, true, ""))
-        assertEquals("bots=1,rooms=0", raw)
-        assertFalse(BotsSidebar.isOpen(Group.Rooms, raw, emptyList(), listOf(room("r1", "a")), 0))
-        assertEquals("bots=0,rooms=0", BotsSidebar.setting(Group.Bots, false, raw))
-        assertEquals(mapOf(Group.Bots to true), BotsSidebar.decode("junk,bots=1,rooms=x,other=0"))
+    /** Put in order by a person, the bots stand still whoever speaks; the
+     *  rooms after them go by who spoke last. */
+    @Test fun arrangedBotsStandAsPut() {
+        val at = java.time.Instant.ofEpochSecond(1_800_000_000)
+        val bots = listOf(bot("quiet", dm = "t-q"), bot("alma", main = true), bot("designer", dm = "t-d"))
+        val rooms = listOf(room("r1", "designer"), room("r2", "designer"))
+        assertEquals(listOf("bot-alma", "bot-quiet", "bot-designer", "room-r2", "room-r1"),
+            BotsSidebar.faces(bots, rooms, mapOf("t-d" to at, "r2" to at), arranged = true).map { it.key })
+    }
+
+    /** The bots named change places among themselves; one switched off, or
+     *  made since, stays where it is. */
+    @Test fun anOrderMovesOnlyWhomItNames() {
+        val bots = listOf(bot("alma", main = true), bot("a"), bot("off", enabled = false), bot("b"), bot("c"))
+        fun order(vararg ids: String) = BotsSidebar.inOrder(bots, ids.toList()).map { it.id }
+        assertEquals(listOf("alma", "c", "off", "a", "b"), order("c", "a", "b"))
+        assertEquals(listOf("alma", "b", "off", "a", "c"), order("b", "a", "b", "gone"))
+        assertEquals(bots.map { it.id }, order())
     }
 }

@@ -74,7 +74,7 @@ func TestG57HerdrSocketIdle(t *testing.T) {
 		t.Fatal(err)
 	}
 	var types []string
-	for range 5 {
+	for range 6 {
 		_, b, err := c.Read(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -96,9 +96,13 @@ func TestG57HerdrSocketIdle(t *testing.T) {
 			if string(b) != `{"type":"groups","groups":{}}` {
 				t.Fatalf("groups %s", b)
 			}
+		case "later":
+			if string(b) != `{"type":"later","tabs":{}}` {
+				t.Fatalf("later %s", b)
+			}
 		}
 	}
-	if got := strings.Join(types, " "); got != "herdr pins groups archived migrate" {
+	if got := strings.Join(types, " "); got != "herdr pins groups later archived migrate" {
 		t.Fatalf("frames %s", got)
 	}
 	if _, err := os.Stat(filepath.Join(data, "herdr", "phone-seen")); err == nil {

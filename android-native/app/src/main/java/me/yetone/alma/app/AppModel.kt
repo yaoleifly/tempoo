@@ -5,10 +5,12 @@
 package me.yetone.alma.app
 
 import me.yetone.alma.personal.markRead
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -20,9 +22,13 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import me.yetone.alma.agents.AgentsModel
 import me.yetone.alma.artifacts.TerminalScheme
+import me.yetone.alma.chat.keepsSideChats
 import me.yetone.alma.chat.ChatThread
 import me.yetone.alma.chat.CompactionHeal
 import me.yetone.alma.chat.ContextUsage
+import me.yetone.alma.chat.ComposerSpeed
+import me.yetone.alma.chat.composerSpeed
+import me.yetone.alma.chat.withSpeed
 import me.yetone.alma.chat.ModelInfo
 import me.yetone.alma.chat.scheduledSend
 import me.yetone.alma.chat.ThreadModel
@@ -69,8 +75,25 @@ sealed class ConnectionStatus {
     val isOnline: Boolean get() = this == Online
 }
 
-class AppModel {
-    private companion object {
+class AppModel private constructor(
+    /** Set in one that only runs the side chats of another paired computer:
+     *  the app whose computer is on screen. See [aside]. */
+    internal val root: AppModel?,
+) {
+    constructor() : this(null)
+
+    val isAside: Boolean get() = root != null
+
+    internal companion object {
+        /** How long an aside listens on after its last side chat closed. */
+        var ASIDE_RESTS_MS = 30_000L
+        /** An Alma without side chats is asked again after this: it updates. */
+        const val SIDE_ANSWER_STAYS_MS = 300_000L
+        /** What a computer says about chats an aside does not show. */
+        val ASIDE_SKIPS = setOf(
+            "lead_changed", "personal_state_changed", "bot_state_changed", "room_state_changed", "thread_read", "pats_updated",
+            "legion_changed", "board_changed", "workspace_created", "workspace_updated", "workspace_deleted",
+        )
         /** A drop this soon after coming to the foreground is expected. */
         const val RESUME_DROP_WINDOW_MS = 10_000L
         /** How long a chat made ready by a touch waits for its page. */
@@ -88,6 +111,7 @@ class AppModel {
     /** One thread-list fetch at a time (ListFetches); replaced with each
      *  connection, so a fetch stuck on the old link is never waited on. */
     private var listFetches = ListFetches<ListFetch>(scope)
+    private var leadFetches = RetriedFetch(scope)
 
     var pairing by mutableStateOf<Pairing?>(null); private set
     var pairings by mutableStateOf<List<Pairing>>(emptyList()); private set
@@ -109,6 +133,15 @@ class AppModel {
     var peerAgents by mutableStateOf<Map<String, AgentsModel>>(emptyMap()); private set
     private val peerBackends = HashMap<String, Backend>()
     private val peerApis = HashMap<String, AlmaApi>()
+    /** The other computers' side chats, by pairing: see [aside]. */
+    private val asides = HashMap<String, AppModel>()
+    private var asideReading: Job? = null
+    private var asideRest: Job? = null
+    private var asideRoute: UUID? = null
+    /** Whether each other computer's Alma runs side chats, as it last said,
+     *  and when that was. */
+    private val sideAnswers = HashMap<String, Pair<Boolean, Long>>()
+    private val sideAsking = HashMap<String, kotlinx.coroutines.Deferred<Boolean?>>()
     /** Stand-in computers beside the one on screen (ALMA_DEV_HERDR_PEERS). */
     private var devPeers: List<Pairing> = emptyList()
     var pendingQuestions by mutableStateOf<List<PendingQuestion>>(emptyList()); private set
@@ -169,6 +202,14 @@ class AppModel {
     var activeLeadIds by mutableStateOf<Set<String>>(emptySet()); private set
     /** Alma thread IDs that are Leads with at least one actively working child. */
     var workingLeadIds by mutableStateOf<Set<String>>(emptySet()); private set
+    private var liveLeadParents by mutableStateOf<Map<String, String>>(emptyMap())
+    /** One result for the whole selection, refreshed even when only the socket has seen a turn. */
+    private val archiveHolds by derivedStateOf(structuralEqualityPolicy()) {
+        withLeadsAbove(threads, workingLeadIds + generatingIds + subagentWorkingIds, liveLeadParents, leadsKnown)
+    }
+    /** False until this computer has said which Leads work, and again once that
+     *  may be out of date: until then a chat that leads others can't be archived. */
+    private var leadsKnown by mutableStateOf(false)
     /** Local Herdr pane IDs that are Leads with at least one actively working child. */
     var workingHerdrLeadPaneIds by mutableStateOf<Set<String>>(emptySet()); private set
     /** Alma thread IDs currently linked as children of any Lead session. */
@@ -202,7 +243,11 @@ class AppModel {
     /** The conversation on screen; its notifications stay silent, and
      *  opening it reads its new reply. */
     var visibleThread: ThreadModel? = null
-        set(v) { field = v; v?.threadId?.let { newReplies.markSeen(it); failedReplies = failedReplies - it } }
+        set(v) {
+            field = v
+            // A side chat may be on another computer ([aside]).
+            if (v != null && v.pairingId == pairing?.id) { newReplies.markSeen(v.threadId); failedReplies = failedReplies - v.threadId }
+        }
     /** Chats whose last reply failed while they were not on screen; a bot's
      *  avatar shows it until the chat is read or its next turn starts. */
     var failedReplies by mutableStateOf<Set<String>>(emptySet()); private set
@@ -212,6 +257,7 @@ class AppModel {
         onRead = { PushCenter.removeReply(it); postReadIfNew(it) },
         onEndedInView = { postRead(it) },
         shouldSuppress = { shouldSuppressLeadChildUnread(it) },
+        off = isAside,
     )
 
     /** Read here, read on the computer and the other phones too (Discord:
@@ -288,6 +334,14 @@ class AppModel {
     var composeLink by mutableStateOf<me.yetone.alma.support.ComposeLink?>(null)
     var landOnAnswerThreadId by mutableStateOf<String?>(null)
 
+    /** The chat whose composer takes the keyboard as soon as it is there: a
+     *  notification's "Reply" that couldn't take the words itself. */
+    var writeIn by mutableStateOf<WriteIn?>(null)
+
+    class WriteIn(val threadId: String, private val at: Long = android.os.SystemClock.elapsedRealtime()) {
+        val expired: Boolean get() = android.os.SystemClock.elapsedRealtime() - at > 30_000
+    }
+
     /** The model and effort picked for the computer on screen: each
      *  computer has its own providers, so each keeps its own pick. */
     var selectedModel by mutableStateOf<String?>(null); private set
@@ -296,11 +350,19 @@ class AppModel {
     fun updateReasoningEffort(v: String?) { reasoningEffort = v; PairingScoped.set(PairingScoped.EFFORT, pairing?.id, v) }
     /** Fast for new chats, the last one chosen (null: never chosen). */
     var fastMode by mutableStateOf<Boolean?>(null); private set
-    fun updateFastMode(v: Boolean?) { fastMode = v; PairingScoped.set(PairingScoped.FAST, pairing?.id, v?.let { if (it) "on" else "off" }) }
+    /** That Fast was Ultrafast (Codex offers it for some models). */
+    var ultrafast by mutableStateOf(false); private set
+    fun updateSpeed(v: ComposerSpeed) {
+        fastMode = v.isFast
+        ultrafast = v == ComposerSpeed.Ultrafast
+        PairingScoped.set(PairingScoped.FAST, pairing?.id, if (v.isFast) "on" else "off")
+        PairingScoped.set(PairingScoped.ULTRAFAST, pairing?.id, if (ultrafast) "on" else null)
+    }
     private fun loadComposerPicks() {
         selectedModel = PairingScoped.get(PairingScoped.MODEL, pairing?.id)
         reasoningEffort = PairingScoped.get(PairingScoped.EFFORT, pairing?.id)
         fastMode = PairingScoped.get(PairingScoped.FAST, pairing?.id)?.let { it == "on" }
+        ultrafast = PairingScoped.get(PairingScoped.ULTRAFAST, pairing?.id) == "on"
         // Both project orders from the first frame, before the computer
         // answers (Discord: Been): the list opened in the computer's order
         // and then jumped to the phone's own.
@@ -323,6 +385,9 @@ class AppModel {
      * raised locally from the live sockets while the process lives.
      */
     var pushCapable by mutableStateOf<Boolean?>(null); private set
+    /** Why a push can't travel when it isn't Remote Access being off:
+     *  "relay" is a self-hosted relay without push keys. */
+    var pushBlocked by mutableStateOf<String?>(null); private set
 
     /** The computer's own Alma update, as its updater reports it (null until asked). */
     var desktopUpdate by mutableStateOf<DesktopUpdate?>(null); private set
@@ -365,7 +430,7 @@ class AppModel {
      */
     private fun notifyBody(): JsonValue {
         val snapshots = listOfNotNull(agents?.snapshot) + peerAgents.values.map { it.snapshot }
-        val lang = if (me.yetone.alma.support.L10n.chinese) "zh" else "en"
+        val lang = me.yetone.alma.support.L10n.lang.takeIf { it == "zh" || it == "ko" } ?: "en"
         return NotifySettings.prefs.body(NotifyPrefs.mirrors(snapshots), lang)
     }
 
@@ -411,6 +476,7 @@ class AppModel {
                 val r = api.backend.post("/api/mobile/push-devices", body)
                 if (r.isOK) {
                     pushCapable = r.json?.get("pushCapable")?.bool ?: false
+                    pushBlocked = r.json?.get("pushBlocked")?.string
                     Log.app.info("push device registered ($environment, capable=${pushCapable == true})")
                 } else {
                     // A Mac that predates Android push answers 400 "Unsupported
@@ -469,6 +535,11 @@ class AppModel {
     val settingsKnown: Boolean get() = settingsFresh
 
     init {
+        // Nothing of this launch is an aside's to take.
+        if (root == null) launched()
+    }
+
+    private fun launched() {
         Log.app.info("launch ${Log.deviceLine}")
         NotifySettings.onChange = { notifyStateMayChange() }
         pairings = PairingStore.loadAll()
@@ -510,6 +581,7 @@ class AppModel {
         if (!force && p.id == pairing?.id) return
         Log.app.info("switch to Mac ${p.id}")
         landOnChatList = chatListOpen
+        undoDelete.settle()
         PairingStore.activeId = p.id
         disconnect()
         resetMacState()
@@ -561,6 +633,8 @@ class AppModel {
         subagentWorkingIds = emptySet()
         activeLeadIds = emptySet()
         workingLeadIds = emptySet()
+        liveLeadParents = emptyMap()
+        leadsKnown = false
         workingHerdrLeadPaneIds = emptySet()
         leadChildIds = emptySet()
         subagentSnapshotIds = emptySet()
@@ -575,6 +649,7 @@ class AppModel {
         landOnAnswerThreadId = null
         visibleThread = null
         pushCapable = null
+        pushBlocked = null
         desktopUpdate = null
         desktopRestarting = null
         desktopUpdatePoll?.cancel()
@@ -589,8 +664,9 @@ class AppModel {
 
     /** Tests: talk to [b] as the paired computer, with no pairing or socket. */
     @androidx.annotation.VisibleForTesting
-    internal fun useBackendForTesting(b: Backend, asBackend: Boolean = false) {
+    internal fun useBackendForTesting(b: Backend, asBackend: Boolean = false, live: ThreadSocket? = null) {
         api = AlmaApi(b)
+        if (live != null) socket = live
         // [asBackend]: also as [backend], for what reads the computer
         // through it (an agent's Files).
         if (asBackend) backend = b
@@ -618,16 +694,48 @@ class AppModel {
         }
         val api = AlmaApi(b, pairing.id)
         this.api = api
-        val socket = ThreadSocket(b)
-        this.socket = socket
         status = ConnectionStatus.Connecting
         listFetches = ListFetches(scope)
+        leadFetches = RetriedFetch(scope)
+        listen(b)
+        // Whose chats the bots' and rooms' are, as last time: before the list
+        // below, not after the computer has answered.
+        bots.cache = threadCache
+        if (!bots.loaded) bots.restore(bots.cache?.bots())
+        // The list as it was last time, until the computer's own answer.
+        if (!threadsLoaded && threads.isEmpty()) {
+            threadCache?.list()?.let { cached ->
+                api.listing = cached.listing
+                threads = listed(cached.threads)
+                if (workspaces.isEmpty()) workspaces = cached.workspaces
+            }
+        }
+        val agents = AgentsModel(b, scope, me.yetone.alma.agents.AgentCache.forPairing(pairing.id), pairing.id)
+        this.agents = agents
+        agents.start()
+        syncPeerAgents()
+        scope.launch { bootstrap() }
+    }
+
+    /** The sockets a computer's news comes over. */
+    private fun listen(b: Backend) {
+        val socket = ThreadSocket(b)
+        this.socket = socket
         connectionGeneration += 1
         eventJob = scope.launch {
             val events = socket.events()
             launch { socket.start() }
             events.collect { if (isActive) handle(it) }
         }
+        if (!isAside) listenForAsks()
+    }
+
+    /** What a turn there waits on the user for. An aside listens only once
+     *  one of its side chats may run commands: the computer takes a phone
+     *  that listens for one that shows what every chat of it asks. */
+    fun listenForAsks() {
+        val b = backend ?: return
+        if (questionSocket != null) return
         val qs = HandoffSocket(b, "/ws/handoff/user-questions")
         questionSocket = qs
         questionJob = scope.launch {
@@ -644,19 +752,197 @@ class AppModel {
             launch { aps.start() }
             events.collect { if (isActive) handleApproval(it) }
         }
-        // The list as it was last time, until the computer's own answer.
-        if (!threadsLoaded && threads.isEmpty()) {
-            threadCache?.list()?.let { cached ->
-                api.listing = cached.listing
-                threads = listed(cached.threads)
-                if (workspaces.isEmpty()) workspaces = cached.workspaces
-            }
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal val isListening: Boolean get() = socket != null
+
+    /** Hangs up what [listen] opened. */
+    private fun stopListening(): Job {
+        eventJob?.cancel(); eventJob = null
+        questionJob?.cancel(); questionJob = null
+        approvalJob?.cancel(); approvalJob = null
+        val s = socket
+        val q = questionSocket
+        val ap = approvalSocket
+        socket = null
+        questionSocket = null
+        approvalSocket = null
+        pendingQuestions = emptyList()
+        pendingApprovals = emptyList()
+        return CoroutineScope(Dispatchers.IO).launch {
+            runCatching { s?.stop() }
+            runCatching { q?.stop() }
+            runCatching { ap?.stop() }
         }
-        val agents = AgentsModel(b, scope, me.yetone.alma.agents.AgentCache.forPairing(pairing.id), pairing.id)
+    }
+
+    // Side chats on another computer
+
+    /** Whether [computer]'s Alma runs side chats; null until it has said. */
+    fun runsSideChats(computer: String): Boolean? {
+        val (yes, at) = sideAnswers[computer] ?: return null
+        return if (yes || android.os.SystemClock.elapsedRealtime() - at < SIDE_ANSWER_STAYS_MS) yes else null
+    }
+
+    suspend fun askRunsSideChats(computer: String): Boolean? {
+        runsSideChats(computer)?.let { return it }
+        val asking = sideAsking[computer] ?: run {
+            val api = api(computer) ?: return null
+            scope.async(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                try {
+                    // Not to be reached now says nothing about it.
+                    val yes = runCatching { api.keepsSideChats() }.getOrNull() ?: return@async null
+                    sideAnswers[computer] = yes to android.os.SystemClock.elapsedRealtime()
+                    yes
+                } finally {
+                    sideAsking.remove(computer)
+                }
+            }.also { sideAsking[computer] = it }
+        }
+        return asking.await()
+    }
+
+    /** Waits for that answer, a moment at the most. */
+    suspend fun settleRunsSideChats(computer: String, withinMs: Long = 4_000) {
+        val asking = scope.launch { askRunsSideChats(computer) }
+        kotlinx.coroutines.withTimeoutOrNull(withinMs) { asking.join() }
+    }
+
+    /**
+     * A side chat about an agent on a paired computer that is not on screen
+     * runs in that computer's own Alma: the session, its folder and the
+     * models are there, and its desktop shows the same side chats. This is
+     * the app those pages have, listening to [computer] from here on, over
+     * the link the agents list keeps to it. It knows the side chats open on
+     * it and nothing else: no chat list, notifications, bots or boards.
+     */
+    fun aside(computer: String): AppModel? {
+        if (isAside) return null
+        val agents = peerAgents[computer] ?: return null
+        val api = api(computer) ?: return null
+        val pairing = peerPairings.firstOrNull { it.id == computer } ?: return null
+        val there = asides.getOrPut(computer) { AppModel(this) }
+        if (there.backend !== api.backend) {
+            there.closeAside()
+            there.openAside(pairing, api, agents)
+        }
+        there.wakeAside()
+        // The ask may open one kept on the computer on screen instead.
+        there.restAside()
+        return there
+    }
+
+    private fun openAside(p: Pairing, api: AlmaApi, agents: AgentsModel) {
+        val b = api.backend
+        pairing = p
+        pairings = listOf(p)
+        backend = b
+        this.api = api
         this.agents = agents
-        agents.start()
-        syncPeerAgents()
-        scope.launch { bootstrap() }
+        status = ConnectionStatus.Connecting
+        loadComposerPicks()
+        if (b is RelayBackend) scope.launch {
+            // Back, or moved between the relay and the LAN: dial now.
+            val id = b.tunnel.observeRoute { r, _ ->
+                if (r != null) scope.launch {
+                    if (backend !== b) return@launch
+                    socket?.redialNow()
+                    questionSocket?.redialNow()
+                    approvalSocket?.redialNow()
+                }
+            }
+            if (backend === b) asideRoute = id else b.tunnel.removeRouteObserver(id)
+        }
+    }
+
+    private fun wakeAside() {
+        asideRest?.cancel()
+        asideRest = null
+        val b = backend ?: return
+        if (socket != null) return
+        listen(b)
+        if (threadModels.values.any { it.side?.canRun == true }) listenForAsks()
+        scope.launch { readAside() }
+    }
+
+    /** Its models and settings, until they are here. */
+    private suspend fun readAside() {
+        val reading = asideReading?.takeIf { it.isActive } ?: scope.launch {
+            var pause = 1_000L
+            while (true) {
+                val api = api ?: return@launch
+                if (socket == null) return@launch
+                val s = scope.async { runCatching { api.settings() }.getOrNull() }
+                val m = scope.async { runCatching { api.models() }.getOrNull() }
+                val settings = s.await()
+                val list = m.await()
+                if (settings != null && list != null && this@AppModel.api === api) {
+                    adoptSettings(settings)
+                    if (list.isNotEmpty()) models = list
+                    if (selectedModel == null || list.none { it.id == selectedModel }) selectedModel = settings.defaultModel ?: list.firstOrNull()?.id
+                    status = ConnectionStatus.Online
+                    return@launch
+                }
+                delay(pause)
+                pause = (pause * 2).coerceAtMost(10_000)
+            }
+        }.also { asideReading = it }
+        reading.join()
+    }
+
+    /** A question asked as the page opens waits for the computer's models: a
+     *  side chat made without one would not have the one picked there. */
+    suspend fun asideReady() {
+        if (!isAside || models.isNotEmpty()) return
+        val reading = scope.launch { readAside() }
+        kotlinx.coroutines.withTimeoutOrNull(8_000) { reading.join() }
+    }
+
+    /** The last side chat on it was closed: it stops listening, unless one
+     *  opens again soon. */
+    private fun restAside() {
+        if (!isAside || socket == null || threadModels.isNotEmpty() || asideRest != null) return
+        asideRest = scope.launch {
+            delay(ASIDE_RESTS_MS)
+            asideRest = null
+            if (threadModels.isEmpty()) stopListening()
+        }
+    }
+
+    /** The computer is on screen now, or no longer paired. */
+    private fun closeAside() {
+        val b = backend ?: return
+        asideRest?.cancel()
+        asideRest = null
+        asideReading?.cancel()
+        asideReading = null
+        val quiet = stopListening()
+        asideRoute?.let { id ->
+            if (b is RelayBackend) CoroutineScope(Dispatchers.IO).launch { quiet.join(); runCatching { b.tunnel.removeRouteObserver(id) } }
+        }
+        asideRoute = null
+        leaveChats()
+        // What it has open reaches nothing from here on.
+        pairing = null
+        pairings = emptyList()
+        agents = null
+        api = null
+        backend = null
+        models = emptyList()
+        threads = emptyList()
+        status = ConnectionStatus.Unpaired
+    }
+
+    /** The conversations stay with their computer: what was still on its way
+     *  there is held in its outbox and goes out when it is back on screen
+     *  (ThreadModel.detach), never to the computer switched to. */
+    private fun leaveChats() {
+        for (m in threadModels.values.distinct()) m.detach()
+        threadModels.clear()
+        lastSideChats.clear()
+        modelHolds.clear()
+        warm.clear()
     }
 
     // Every computer's agents
@@ -750,6 +1036,8 @@ class AppModel {
         for ((id, model) in peerAgents) {
             if (id in want) continue
             model.stop()
+            asides[id]?.closeAside()
+            sideAnswers.remove(id)
             next.remove(id)
             peerApis.remove(id)
             val b = peerBackends.remove(id)
@@ -779,6 +1067,7 @@ class AppModel {
 
     /** Foreground: each other computer's link is proved, or redialled. */
     private fun resumePeers() {
+        for (a in asides.values) if (a.socket != null) a.resume()
         for ((id, model) in peerAgents) {
             val b = peerBackends[id]
             if (b is RelayBackend) {
@@ -805,17 +1094,10 @@ class AppModel {
     }
 
     fun disconnect() {
-        eventJob?.cancel(); eventJob = null
-        questionJob?.cancel(); questionJob = null
-        approvalJob?.cancel(); approvalJob = null
-        val s = socket
-        val q = questionSocket
-        val ap = approvalSocket
         val b = backend
+        val quiet = stopListening()
         CoroutineScope(Dispatchers.IO).launch {
-            runCatching { s?.stop() }
-            runCatching { q?.stop() }
-            runCatching { ap?.stop() }
+            quiet.join()
             runCatching { b?.shutdown() }
         }
         agents?.stop()
@@ -824,24 +1106,14 @@ class AppModel {
         bootstrapRetry?.cancel()
         bootstrapRetry = null
         bootstrapRetryDelayMs = 2_000L
+        leadFetches.stop()
         linkDownAt = null
-        socket = null
-        questionSocket = null
-        pendingQuestions = emptyList()
-        approvalSocket = null
-        pendingApprovals = emptyList()
         backend = null
         me.yetone.alma.chat.LiveTranslator.attach(null)
         route = null
         road = null
         api = null
-        // The conversations stay with their computer: what was still on its
-        // way there is held in its outbox and goes out when it is back on
-        // screen (ThreadModel.detach), never to the computer switched to.
-        for (m in threadModels.values.distinct()) m.detach()
-        threadModels.clear()
-        modelHolds.clear()
-        warm.clear()
+        leaveChats()
         bots.clear()
     }
 
@@ -855,6 +1127,7 @@ class AppModel {
         if (backend == null) { connect(); return }
         resumedAt = android.os.SystemClock.elapsedRealtime()
         resumePeers()
+        refreshPending()
         if (backend is RelayBackend) {
             // `checkAlive` below proves the tunnel or tears it down, and a
             // teardown ends the agents' socket so it redials on its own.
@@ -908,6 +1181,7 @@ class AppModel {
         if (backend == null) { connect(); return }
         resumedAt = android.os.SystemClock.elapsedRealtime()
         resumePeers()
+        refreshPending()
         if (backend is RelayBackend) {
             agents?.recheckIfUnavailable()
             agents?.redialNow()
@@ -940,6 +1214,7 @@ class AppModel {
     private fun openThreadModels(): List<ThreadModel> = threadModels.values.distinct()
 
     private suspend fun bootstrap() {
+        if (isAside) return readAside()
         listFetches.run(ListFetch.Bootstrap) { fetchList(it) }
         scope.launch { refreshActiveLeads() }
     }
@@ -982,7 +1257,7 @@ class AppModel {
             // them (ThreadModel.restoreOutbox).
             for (id in SendOutbox.heldThreadIds(pairing?.id)) if (threadModels[id] == null) threadModel(id)
             learnMacName(api)
-            bots.scheduleRefresh(api)
+            bots.scheduleRefresh(api, restart = true)
             scope.launch { refreshDesktopUpdate() }
             // This Mac is reachable: tell it where to push.
             registerPushDevice()
@@ -1363,8 +1638,6 @@ class AppModel {
     fun isThreadWorking(thread: ChatThread): Boolean =
         thread.isGenerating || thread.id in generatingIds || thread.id in subagentWorkingIds || thread.id in workingLeadIds
 
-    fun hasActiveSubagent(id: String): Boolean = id in subagentWorkingIds
-
     private fun syncSubagentWorkingIds() {
         val next = buildSet {
             addAll(subagentSnapshotIds)
@@ -1400,20 +1673,34 @@ class AppModel {
         return rest
     }
 
-    suspend fun refreshActiveLeads() {
-        val api = api ?: return
-        val summaries = runCatching { me.yetone.alma.networking.LeadApi(api.backend).all() }.getOrNull() ?: return
-        if (this.api !== api) return
+    suspend fun refreshActiveLeads() = leadFetches.run { refreshActiveLeadsNow() }
+
+    /** False: to be asked again in a while. */
+    private suspend fun refreshActiveLeadsNow(): Boolean {
+        val api = api ?: return true
+        val (summaries, childThreads) = runCatching { me.yetone.alma.networking.LeadApi(api.backend).all() }.getOrElse { err ->
+            if (this.api !== api) return true
+            if (!noLeadsHere(err)) {
+                leadsKnown = false
+                // With the link down, the reconnect asks.
+                return !status.isOnline
+            }
+            emptyList<me.yetone.alma.networking.LeadSummary>() to emptyList()
+        }
+        if (this.api !== api) return true
         val ids = HashSet<String>()
+        val parents = HashMap<String, String>()
         val workingAlma = HashSet<String>()
         val workingHerdr = HashSet<String>()
-        val kids = HashSet<String>()
+        // The ones a lead has put away or handed over are on no lead's list.
+        val kids = HashSet(childThreads)
         for (l in summaries) {
             kids.addAll(l.childThreadIds)
             val active = l.active || l.working > 0 || l.needsYou > 0
             if (l.ref.startsWith("alma:")) {
                 val tid = l.ref.removePrefix("alma:")
                 if (tid.isNotEmpty()) {
+                    for (child in l.childThreadIds) parents[child] = tid
                     if (active) ids.add(tid)
                     if (l.working > 0) workingAlma.add(tid)
                 }
@@ -1423,11 +1710,14 @@ class AppModel {
         }
         if (activeLeadIds != ids) activeLeadIds = ids
         if (workingLeadIds != workingAlma) workingLeadIds = workingAlma
+        liveLeadParents = parents
+        leadsKnown = true
         if (workingHerdrLeadPaneIds != workingHerdr) workingHerdrLeadPaneIds = workingHerdr
         if (leadChildIds != kids) {
             leadChildIds = kids
             newReplies.pruneSuppressed()
         }
+        return true
     }
 
     // Linearizability: monotonic fetch sequences + API-instance identity checks
@@ -1501,8 +1791,12 @@ class AppModel {
 
     /** Tests and screenshots: a loaded chat list with no computer behind it
      *  (iOS devSeedThreads / devSeedUnseen). */
-    fun devSeedThreads(threads: List<ChatThread>, workspaces: List<Workspace>, unseen: Map<String, java.time.Instant> = emptyMap()) {
+    fun devSeedThreads(
+        threads: List<ChatThread>, workspaces: List<Workspace>, unseen: Map<String, java.time.Instant> = emptyMap(),
+        approvals: List<PendingApproval> = emptyList(),
+    ) {
         this.threads = listed(threads)
+        if (approvals.isNotEmpty()) pendingApprovals = approvals
         this.workspaces = workspaces
         threadsLoaded = true
         status = ConnectionStatus.Online
@@ -1650,6 +1944,25 @@ class AppModel {
     private var backgroundModelEdits = 0
     private var backgroundModelSave: kotlinx.coroutines.Job? = null
 
+    /** Settings → Tool calls and Fold thinking (settings/FoldSettings.kt). */
+    fun setFold(change: me.yetone.alma.chat.FoldChange) {
+        settingsFresh = true
+        settingsFetchSeq++ // an answer asked for before this change would show the old value
+        val computer = pairing?.id
+        val saver = foldSaver?.takeIf { it.first == computer }?.second ?: me.yetone.alma.settings.FoldSettingsSaver(
+            scope, { settings }, { settings = it },
+            save = { c -> (api ?: throw me.yetone.alma.networking.ApiError(0, me.yetone.alma.support.L10n.tr("Not connected"))).setFold(c) },
+            current = { pairing?.id == computer },
+            adopt = { adoptSettings(it) },
+            failed = { e -> foldSettingsError = me.yetone.alma.support.ErrorText.of(e, me.yetone.alma.support.L10n.tr("Not connected")) },
+            refresh = { refreshSettings() },
+        ).also { foldSaver = computer to it }
+        saver.set(change)
+    }
+    private var foldSaver: Pair<String?, me.yetone.alma.settings.FoldSettingsSaver>? = null
+    /** Why the last of those changes wasn't saved, until it was read. */
+    var foldSettingsError by mutableStateOf<String?>(null)
+
     private fun saveUISwitch(key: String, on: Boolean) {
         settingsFresh = true
         val api = api ?: return
@@ -1744,6 +2057,7 @@ class AppModel {
         if (m === readied) { takeReadied(); return }
         modelHolds[m] = (modelHolds[m] ?: 0) + 1
         attach(m)
+        if (isAside) wakeAside()
         if (warm.remove(m) && m.stale) m.load()
     }
 
@@ -1760,8 +2074,9 @@ class AppModel {
         // Still replying or sending: it goes once that is over (releaseSettled).
         if (m.hasPendingWork) { settling.add(m); return }
         settling.remove(m)
-        // A loaded chat stays warm; the oldest warm one goes instead.
-        if (m.loaded && m.loadError == null && (m.draftId == null || m.thread != null)) {
+        // A loaded chat stays warm; the oldest warm one goes instead. An
+        // aside keeps none: it stops listening once nothing is open on it.
+        if (!isAside && m.loaded && m.loadError == null && (m.draftId == null || m.thread != null)) {
             for (old in warm.add(m)) forgetThreadModel(old)
             return
         }
@@ -1774,6 +2089,7 @@ class AppModel {
         m.abandon()
         val d = m.draftId
         if (d != null && threadModels[d] === m) threadModels.remove(d)
+        restAside()
     }
 
     /** Models whose pages closed while they were still at work. Each used
@@ -1803,12 +2119,51 @@ class AppModel {
         if (noProject && workspaceId == null && t.workspaceId != null &&
             runCatching { api.updateThread(t.id, JsonValue.Obj(mapOf("workspaceId" to JsonValue.Null, "skipUpdatedAt" to JsonValue.Bool(true)))) }.isSuccess
         ) t = t.copy(workspaceId = null)
+        // The send says Fast; Ultrafast is the chat's own mark.
+        if (pairingId == pairing?.id && composerSpeed == ComposerSpeed.Ultrafast && models.any { it.id == selectedModel && it.ultrafast } &&
+            runCatching { api.updateThread(t.id, ComposerSpeed.Ultrafast.fields) }.isSuccess
+        ) t = t.withSpeed(ComposerSpeed.Ultrafast)
         if (pairingId == pairing?.id) { upsert(t); listEdits++ }
         return t
     }
 
-    suspend fun deleteThread(id: String) {
-        val api = api ?: return
+    /** A row a side chat made with its first question. */
+    fun takeCreated(t: ChatThread) { upsert(t); listEdits++ }
+
+    /** The side chat last looked at, by what it is beside: its thread, and
+     *  its record for one whose thread is not here yet. */
+    internal val lastSideChats = HashMap<String, Pair<String, me.yetone.alma.chat.SideChat>>()
+
+    /** Where a session runs now: the computer (null: the one on screen), the
+     *  pane, and that computer's connection. */
+    class SidePane(val computer: String?, val pane: me.yetone.alma.agents.HerdrPane, val backend: Backend)
+
+    /** Where an agent session a side chat is about runs now, on whichever
+     *  computer has it: the pane it was started in, else any other one with
+     *  that session. Null once no pane has it open. */
+    internal fun sidePane(a: me.yetone.alma.chat.SideAgent): SidePane? {
+        val named = a.host.takeIf { it != me.yetone.alma.chat.SideAgent.LOCAL_HOST }
+        // A name the desktop gave another computer says nothing here: the
+        // session's id does.
+        for (computer in listOf(named, null) + peerAgents.keys.sorted()) {
+            val on = agents(computer) ?: continue
+            val panes = on.snapshot.panes.filter { it.hasChat && it.sessionID == a.session }
+            val p = panes.firstOrNull { it.id == a.pane } ?: panes.firstOrNull() ?: continue
+            return SidePane(computer, p, on.backend)
+        }
+        return null
+    }
+
+    /** Chats a list just let go of, for as long as Undo is on offer. */
+    val undoDelete = me.yetone.alma.threads.UndoDelete(scope) { ids ->
+        val from = api
+        for (id in ids) deleteThread(id, from)
+    }
+
+    /** [from]: the computer the chat is on, when that may have been left since. */
+    suspend fun deleteThread(id: String, from: AlmaApi? = api) {
+        val api = from ?: return
+        if (this.api !== api) { runCatching { api.deleteThread(id) }; return }
         val previous = threads.firstOrNull { it.id == id }
         val previousModel = threadModels[id]
         threadsFetchSeq++
@@ -1816,6 +2171,7 @@ class AppModel {
         listEdits++
         threadModels.remove(id)
         warm.removeIf { it.threadId == id }
+        restAside()
         runCatching { api.deleteThread(id) }
             .onSuccess { deletedTick++ }
             .onFailure { err ->
@@ -1909,7 +2265,7 @@ class AppModel {
         val before = threads.firstOrNull { it.id == id } ?: return
         val prev = before.gtdStatus
         if (prev == status) return
-        if (status == "archived" && (before.isGenerating || id in subagentWorkingIds)) return
+        if (status == "archived" && archiveBlocked(before)) return
         val snapshots = buildList {
             add(id to before.raw)
             leadDescendantIds(id).forEach { cid ->
@@ -1938,6 +2294,20 @@ class AppModel {
 
     /** Archive a chat (same `gtdStatus = "archived"` + `archivedFrom` as desktop). */
     suspend fun archiveThread(id: String) = setThreadStatus(id, "archived")
+
+    fun canArchive(t: ChatThread): Boolean = archivable(t, archiveBlocked(t))
+
+    fun archiveBlocked(t: ChatThread): Boolean =
+        isThreadWorking(t) || t.id in archiveHolds
+
+    /** Archives picked chats Leads-first so cascade and Unarchive preserve original statuses. */
+    suspend fun archiveThreads(ids: Set<String>) {
+        val can = threads.filter { it.id in ids && canArchive(it) }.mapTo(HashSet()) { it.id }
+        for (id in leadsFirst(threads, can)) {
+            val t = threads.firstOrNull { it.id == id } ?: continue
+            if (canArchive(t)) archiveThread(id)
+        }
+    }
 
     /** Back out of Archived, under the GTD status it had before
      *  (`metadata.archivedFrom`, Inbox when unknown), as the desktop's
@@ -2030,6 +2400,8 @@ class AppModel {
         val api = api ?: return
         patchThread(id) { it.copy(model = model) }
         threadModels[id]?.applyModel(model)
+        // A side chat not made yet: its row takes it along.
+        if (id.startsWith("draft-")) return
         runCatching { api.updateThread(id, JsonValue.of("model" to model, "skipUpdatedAt" to true)) }
             .onFailure { Log.app.error("setThreadModel failed: ${it.message}") }
     }
@@ -2038,6 +2410,7 @@ class AppModel {
         val api = api ?: return
         patchThread(id) { it.copy(reasoningEffort = effort) }
         threadModels[id]?.applyEffort(effort)
+        if (id.startsWith("draft-")) return
         runCatching { api.updateThread(id, JsonValue.of("reasoningEffort" to effort, "skipUpdatedAt" to true)) }
             .onFailure { Log.app.error("setThreadEffort failed: ${it.message}") }
     }
@@ -2072,12 +2445,13 @@ class AppModel {
 
     /** Switch an existing chat's Fast mode, kept on the chat like its
      *  thinking level so the computer shows the same (Discord: Blues). */
-    suspend fun setThreadFast(id: String, on: Boolean) {
+    suspend fun setThreadSpeed(id: String, speed: ComposerSpeed) {
         val api = api ?: return
-        patchThread(id) { it.copy(fastMode = on) }
-        threadModels[id]?.applyFast(on)
-        runCatching { api.updateThread(id, JsonValue.of("fastMode" to on, "skipUpdatedAt" to true)) }
-            .onFailure { Log.app.error("setThreadFast failed: ${it.message}") }
+        patchThread(id) { it.withSpeed(speed) }
+        threadModels[id]?.applySpeed(speed)
+        if (id.startsWith("draft-")) return
+        runCatching { api.updateThread(id, speed.fields) }
+            .onFailure { Log.app.error("setThreadSpeed failed: ${it.message}") }
     }
 
     /** Favorite changes still on their way to the Mac, by thread id. The
@@ -2199,7 +2573,12 @@ class AppModel {
     private fun latestActivity(t: ChatThread): Instant = heldActivity[t.id]?.takeIf { it.isAfter(t.updatedAt) } ?: t.updatedAt
 
     /** A tapped notification: show this conversation next. */
-    fun open(threadId: String, mac: String? = null, push: Boolean = false) {
+    fun open(threadId: String, mac: String? = null, push: Boolean = false, write: Boolean = false) {
+        if (root != null) {
+            pairing?.let { if (mac == null || mac == it.pushKey) root.switchTo(it.id) }
+            root.open(threadId, push = push, write = write)
+            return
+        }
         var threadId = threadId
         val other = if (mac != null && pairing?.pushKey != mac) pairings.firstOrNull { it.pushKey == mac } else null
         if (other != null) {
@@ -2215,6 +2594,8 @@ class AppModel {
         requestedPush = push
         requestedThreadId = threadId
         landOnAnswerThreadId = threadId
+        writeIn = if (write) WriteIn(threadId) else null
+        refreshPending()
     }
 
     /** A finger rests on the row that opens [route] (`design/BeforeTap.kt`):
@@ -2325,6 +2706,15 @@ class AppModel {
         }
     }
 
+    /** What waits for an answer, asked again: a card that came while the
+     *  phone slept or its socket was down is there when the chat opens. */
+    private fun refreshPending() {
+        scope.launch {
+            refreshPendingApprovals()
+            refreshPendingQuestions()
+        }
+    }
+
     private suspend fun refreshPendingQuestions() {
         val api = api ?: return
         runCatching { api.pendingQuestions() }.getOrNull()?.let { if (this.api === api) pendingQuestions = it }
@@ -2353,16 +2743,17 @@ class AppModel {
     fun pendingApproval(toolCallIds: Collection<String>): PendingApproval? =
         pendingApprovals.firstOrNull { a -> a.toolCallId != null && a.toolCallId in toolCallIds }
 
-    /** Tool calls a background run of Alma's waits on, for the personal
-     *  chat [mainId] to show over its composer: the run's own chat is one
-     *  tap away, and nothing said it was waiting (Discord: fan). */
-    fun personalRunApprovals(mainId: String): List<PendingApproval> {
+    @androidx.annotation.VisibleForTesting
+    internal fun seedApprovalsForTesting(list: List<PendingApproval>) { pendingApprovals = list }
+
+    /** What the chat [threadId] shows over its composer to Allow or Deny:
+     *  all it waits on, and in the [personal] chat what Alma's background
+     *  runs wait on too (Discord: fan). */
+    fun composerApprovals(threadId: String, personal: Boolean): List<PendingApproval> {
         if (pendingApprovals.isEmpty()) return emptyList()
+        if (!personal) return me.yetone.alma.chat.composerApprovals(pendingApprovals, threadId)
         val runThreads = personalRuns.byThread.keys
-        return pendingApprovals.filter { a ->
-            val t = a.threadId
-            t != null && t != mainId && (t in runThreads || threads.any { it.id == t && it.isBackgroundRun })
-        }
+        return me.yetone.alma.chat.composerApprovals(pendingApprovals, threadId) { t -> t in runThreads || threads.any { it.id == t && it.isBackgroundRun } }
     }
 
     private fun handleApproval(e: HandoffEvent) {
@@ -2375,7 +2766,10 @@ class AppModel {
                 if (i >= 0) list[i] = a else { list.add(a); PushCenter.noteApproval(this, a) }
                 pendingApprovals = list
             }
-            is HandoffEvent.Resolved -> pendingApprovals = pendingApprovals.filter { it.requestId != e.requestId }
+            is HandoffEvent.Resolved -> {
+                PushCenter.removeApproval(e.requestId)
+                pendingApprovals = pendingApprovals.filter { it.requestId != e.requestId }
+            }
         }
     }
 
@@ -2449,7 +2843,7 @@ class AppModel {
 
     private fun handle(e: ThreadEvent) {
         compactingIds = CompactionHeal.compactingAfter(compactingIds, e.type, e.data)
-        when (e.type) {
+        if (!isAside || e.type !in ASIDE_SKIPS) when (e.type) {
             "sync_connected" -> {
                 syncConnectedGen += 1
                 linkDownAt?.let {
@@ -2458,16 +2852,20 @@ class AppModel {
                 }
                 Log.app.info("sync_connected; resyncing ${threadModels.size} open threads")
                 status = ConnectionStatus.Online
+                // The Leads may have moved on while the link was down.
+                leadsKnown = false
                 scope.launch { if (threadsLoaded) refreshThreads() else bootstrap() }
                 // The computer may have restarted (into an update, or not)
                 // while the link was down: its version and updater are asked
                 // again, not kept from before.
                 if (threadsLoaded) scope.launch { refreshDesktopUpdate() }
-                // Runs may have moved on while the link was down.
-                personalRuns.changed(api)
-                if (boards.computer == null) boards.refresh(api)
-                bots.scheduleRefresh(api)
-                legionTick++
+                if (!isAside) {
+                    // Runs may have moved on while the link was down.
+                    personalRuns.changed(api)
+                    if (boards.computer == null) boards.refresh(api)
+                    bots.scheduleRefresh(api, restart = true)
+                    legionTick++
+                }
             }
             "sync_disconnected" -> {
                 Log.app.info("sync_disconnected")
@@ -2586,7 +2984,8 @@ class AppModel {
             "thread_created", "thread_updated" -> {
                 val t = ChatThread.from(e.data)
                 // A herdr follow-up posts back to the main conversation: not listed (X: @khoilv).
-                if (t != null && !isHerdrFollowUp(e.data)) upsert(t)
+                // An aside lists only what was opened on it.
+                if (t != null && !isHerdrFollowUp(e.data) && (!isAside || threads.any { it.id == t.id })) upsert(t)
                 // Restored on another device: out of Recently Deleted.
                 if (t != null && e.type == "thread_created" && trash?.any { it.id == t.id } == true) trash = trash?.filter { it.id != t.id }
             }
@@ -2603,6 +3002,7 @@ class AppModel {
             "thread_deleted" -> e.data["id"]?.string?.let { id ->
                 threads = threads.filter { it.id != id }; threadModels.remove(id); warm.removeIf { it.threadId == id }
                 deletedTick++
+                restAside()
             }
             "title_generated" -> {
                 val id = e.data["id"]?.string
@@ -2665,6 +3065,46 @@ internal fun isHerdrFollowUp(thread: JsonValue): Boolean {
  *  difference applies to (`api.listing`) keeps every row. */
 internal fun listed(list: List<ChatThread>): List<ChatThread> =
     list.filter { !it.isHidden }.sortedByDescending { it.updatedAt }
+
+internal fun archivable(t: ChatThread, working: Boolean): Boolean = !t.isArchived && !t.isGenerating && !working
+
+/** An older Alma has no leads: an empty answer. */
+internal fun noLeadsHere(err: Throwable): Boolean = (err as? me.yetone.alma.networking.ApiError)?.status == 404
+
+/** The server follows both persisted and live links. Visit each busy chat and ancestor once. */
+internal fun withLeadsAbove(
+    threads: List<ChatThread>, ids: Set<String>, liveParents: Map<String, String> = emptyMap(), known: Boolean = true,
+): Set<String> {
+    val parents = HashMap<String, String>()
+    val held = ids.toHashSet()
+    if (!known) held.addAll(liveParents.values)
+    for (t in threads) {
+        if (t.isGenerating) held.add(t.id)
+        val parent = t.leadParentId ?: continue
+        parents[t.id] = parent
+        if (!known) held.add(parent)
+    }
+    val pending = ArrayDeque(held)
+    while (pending.isNotEmpty()) {
+        val id = pending.removeLast()
+        parents[id]?.let { if (held.add(it)) pending.add(it) }
+        liveParents[id]?.let { if (held.add(it)) pending.add(it) }
+    }
+    return held
+}
+
+internal fun leadsFirst(threads: List<ChatThread>, ids: Set<String>): List<String> {
+    val parents = threads.associate { it.id to it.leadParentId }
+    fun above(id: String): Int {
+        var n = 0; val seen = hashSetOf(id); var up = parents[id]
+        while (up != null && seen.add(up)) {
+            if (up in ids) n++
+            up = parents[up]
+        }
+        return n
+    }
+    return threads.filter { it.id in ids }.map { it.id }.sortedBy(::above)
+}
 
 /** [AppModel.threads] after a thread_created or thread_updated of [t]. A bot
  *  room member's own thread, or a team channel, is never listed, and one that

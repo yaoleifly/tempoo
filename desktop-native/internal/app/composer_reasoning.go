@@ -146,6 +146,7 @@ func (a *App) cmpReasoning(c *ui.Context, p *theme.Palette, key string, m *api.C
 	effort := a.cmpEffort(key, m)
 	showFast := a.cmpSupportsFast(m)
 	fastOn := showFast && a.cmpFast(key, m)
+	ultraOn := fastOn && a.cmpUltra(key, m)
 	active := effort != "off"
 	fg := p.MutedForeground
 	if active || fastOn {
@@ -162,7 +163,13 @@ func (a *App) cmpReasoning(c *ui.Context, p *theme.Palette, key string, m *api.C
 		if active {
 			ui.Text(c, cmpEffortShort[effort]).FontSize(11).FontWeight(500).LineHeight(1).TextColor(fg)
 		}
-		if fastOn {
+		switch {
+		case ultraOn: // twice the mark of Fast
+			ui.Row(c).Children(func() {
+				ui.Icon(c, cmpZapFill).Size(9.75, 9.75).TextColor(fg).Label(i18n.T("reasoning.ultrafast", "Ultrafast"))
+				ui.Icon(c, cmpZapFill).Size(9.75, 9.75).TextColor(fg).Margin(0, 0, 0, -1)
+			})
+		case fastOn:
 			ui.Icon(c, cmpZapFill).Size(9.75, 9.75).TextColor(fg).Label(i18n.T("reasoning.fast", "Fast"))
 		}
 	})
@@ -172,7 +179,11 @@ func (a *App) cmpReasoning(c *ui.Context, p *theme.Palette, key string, m *api.C
 	}
 	in := (b.Hovered() && !disabled) || (h.open && a.cmp.effortIn)
 	h.track(a, c, b, in, b.Clicked() && !disabled)
-	panel := a.cmpCard(c, p, b, h, 208, 10, func(panel ui.Element) {
+	width := float32(208)
+	if showFast && cmpSupportsUltra(m) {
+		width = 224 // the three speeds on one line
+	}
+	panel := a.cmpCard(c, p, b, h, width, 10, func(panel ui.Element) {
 		panel.Children(func() {
 			ui.Column(c).Padding(9.75, 13).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(1.25).TextColor(p.Foreground)
@@ -187,7 +198,10 @@ func (a *App) cmpReasoning(c *ui.Context, p *theme.Palette, key string, m *api.C
 					}
 				})
 			})
-			if showFast {
+			switch {
+			case showFast && cmpSupportsUltra(m):
+				a.cmpSpeedRow(c, p, key, m, disabled)
+			case showFast:
 				ui.Column(c).Padding(6.5, 13).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
 					ui.Row(c).Margin(0, -6.5).Padding(4.875, 6.5).Gap(9.75).AlignItems(ui.Start).Children(func() {
 						lb := ui.ButtonBase(c).Grow(1).Shrink(1).Label(i18n.T("reasoning.fast", "Fast")).Disabled(disabled).Children(func() {

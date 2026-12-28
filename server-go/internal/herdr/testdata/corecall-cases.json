@@ -1338,6 +1338,84 @@
      ]
     }
    ]
+  },
+  {
+   "name": "renaming a workspace of another computer",
+   "layout": {
+    "value": {
+     "spaces": [
+      {
+       "id": "sp1",
+       "folder": "/w",
+       "name": "one",
+       "tabs": []
+      }
+     ]
+    },
+    "version": 4
+   },
+   "terminals": [
+    {
+     "address": "box/t2",
+     "state": "live",
+     "labels": {
+      "herdr.space": "sps"
+     },
+     "cwd": "/srv/app"
+    },
+    {
+     "address": "t1",
+     "state": "live",
+     "labels": {
+      "herdr.space": "sp1"
+     },
+     "cwd": "/w"
+    }
+   ],
+   "machines": [
+    {
+     "name": "box",
+     "target": "ssh box"
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "workspace.rename",
+      {
+       "workspace_id": "hc:sps",
+       "label": "Site"
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.rename",
+      {
+       "workspace_id": "hc:sps",
+       "label": "Site two"
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.rename",
+      {
+       "workspace_id": "hc:sp1",
+       "label": "uno"
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.rename",
+      {
+       "workspace_id": "hc:gone",
+       "label": "x"
+      }
+     ]
+    }
+   ]
   }
  ]
 }

@@ -16,6 +16,29 @@ const TESTDATA = path.join(__dirname, '..', '..', 'server-go', 'internal', 'herd
 const GOLDEN = path.join(TESTDATA, 'corescreen-golden.jsonl');
 const FIXTURES = path.join(__dirname, '__fixtures__');
 
+/**
+ * The golden's widths and Go's screenWidths are Unicode 16's. These are the
+ * characters Unicode 17 (Node 22.23) adds to them, by range.
+ */
+const UNICODE_17: [number, number, number][] = [
+    [0x1acf, 0x1add, 0],
+    [0x1ae0, 0x1aeb, 0],
+    [0x10efa, 0x10efb, 0],
+    [0x11b60, 0x11b67, 0],
+    [0x1e6e3, 0x1e6e3, 0],
+    [0x1e6e6, 0x1e6e6, 0],
+    [0x1e6ee, 0x1e6ef, 0],
+    [0x1e6f5, 0x1e6f5, 0],
+    [0x1f6d8, 0x1f6d8, 2],
+    [0x1fa8a, 0x1fa8a, 2],
+    [0x1fa8e, 0x1fa8e, 2],
+    [0x1fac8, 0x1fac8, 2],
+    [0x1facd, 0x1facd, 2],
+    [0x1faea, 0x1faea, 2],
+    [0x1faef, 0x1faef, 2],
+];
+const newer = Number(process.versions.unicode) >= 17 ? UNICODE_17 : [];
+
 type Case = { name: string; steps: Record<string, any>[] };
 
 function render(data: string, cols: number, rows?: number, height?: number) {
@@ -48,7 +71,7 @@ function run(c: Case): unknown[] {
                 const ranges: [number, number, number][] = [];
                 for (let cp = 0; cp <= 0x10ffff; cp++) {
                     const w = cellWidth(cp);
-                    if (w === 1) continue;
+                    if (w === 1 || newer.some(([from, to, now]) => cp >= from && cp <= to && w === now)) continue;
                     const last = ranges[ranges.length - 1];
                     if (last && last[1] === cp - 1 && last[2] === w) last[1] = cp;
                     else ranges.push([cp, cp, w]);

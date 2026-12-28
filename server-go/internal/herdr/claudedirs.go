@@ -31,6 +31,23 @@ type ClaudeDirs struct {
 	cached bool
 	at     float64
 	dirs   []string
+	// extra and gen: the running Claudes' folders dirs was made with, and
+	// the person's further logins it knew (an account added counts at once).
+	extra []string
+	gen   uint64
+}
+
+// keep holds a list just made, with mu held.
+func (c *ClaudeDirs) keep(extra []string, gen uint64) []string {
+	c.cached, c.at, c.extra, c.gen, c.dirs = true, c.now(), extra, gen, c.with(extra)
+	return c.dirs
+}
+
+// current takes in an account added or removed since, with mu held.
+func (c *ClaudeDirs) current() {
+	if gen := herdrtranscript.AccountDirsGen(); c.cached && gen != c.gen {
+		c.gen, c.dirs = gen, c.with(c.extra)
+	}
 }
 
 func (c *ClaudeDirs) now() float64 {
@@ -55,17 +72,18 @@ func (c *ClaudeDirs) with(extra []string) []string {
 // Claudes are looked up before answering.
 func (c *ClaudeDirs) Dirs(ctx context.Context) []string {
 	c.mu.Lock()
+	c.current()
 	fresh := c.cached && c.now()-c.at <= claudeDirsTTL
 	dirs := c.dirs
 	c.mu.Unlock()
 	if fresh {
 		return dirs
 	}
-	dirs = c.with(c.processes(ctx))
+	gen := herdrtranscript.AccountDirsGen()
+	extra := c.processes(ctx)
 	c.mu.Lock()
-	c.cached, c.at, c.dirs = true, c.now(), dirs
-	c.mu.Unlock()
-	return dirs
+	defer c.mu.Unlock()
+	return c.keep(extra, gen)
 }
 
 // DirsNow is claudeConfigDirsNow(): never waits on `ps`. Before anything is
@@ -73,9 +91,10 @@ func (c *ClaudeDirs) Dirs(ctx context.Context) []string {
 // has and refreshes in the background, one refresh at a time.
 func (c *ClaudeDirs) DirsNow() []string {
 	c.mu.Lock()
+	c.current()
 	switch {
 	case !c.cached:
-		c.cached, c.at, c.dirs = true, c.now(), c.with(nil)
+		c.keep(nil, herdrtranscript.AccountDirsGen())
 	case c.now()-c.at > claudeDirsTTL:
 		c.at = c.now()
 	default:
@@ -85,9 +104,10 @@ func (c *ClaudeDirs) DirsNow() []string {
 	dirs := c.dirs
 	c.mu.Unlock()
 	c.spawn(func() {
-		dirs := c.with(c.processes(context.Background()))
+		gen := herdrtranscript.AccountDirsGen()
+		extra := c.processes(context.Background())
 		c.mu.Lock()
-		c.cached, c.at, c.dirs = true, c.now(), dirs
+		c.keep(extra, gen)
 		c.mu.Unlock()
 	})
 	return dirs

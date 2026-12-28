@@ -54,6 +54,7 @@ describe('tool-group-summary', () => {
             zh: '排查折叠行逻辑',
             ja: '折りたたみ処理を確認',
             ru: 'Inspect step folding',
+            ko: 'Inspect step folding',
         });
         expect(cleanToolGroupSummary('{"en":"1 other step","zh":"工具调用"}')).toBeNull();
     });
@@ -61,7 +62,7 @@ describe('tool-group-summary', () => {
     it('persists once and reuses without calling the tool model again', async () => {
         const store = makeMemoryStore();
         const generate = vi.fn(async () => ({
-            text: '{"en":"Inspect git history","zh":"检查提交历史","ja":"履歴を確認","ru":"Проверить историю"}',
+            text: '{"en":"Inspect git history","zh":"检查提交历史","ja":"履歴を確認","ru":"Проверить историю","ko":"커밋 기록 확인"}',
             model: 'openai:mini',
         }));
         const events: Array<{ segmentKey: string; zh: string }> = [];

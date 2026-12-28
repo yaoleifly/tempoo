@@ -16,14 +16,18 @@ import (
 
 type x1ArtCache struct {
 	full     string
-	stream   bool
 	arts     []msgArtifact
 	text     string
 	streamID string
 	first    int
 }
 
-var x1ArtCaches = map[*App]map[string]*x1ArtCache{}
+type x1ArtKey struct {
+	id     string
+	stream bool
+}
+
+var x1ArtCaches = map[*App]map[x1ArtKey]*x1ArtCache{}
 
 var (
 	x1ArtHrBefore = lazyre.New(`\n---\n+(<!--artifact:[a-zA-Z0-9-]+-->)`)
@@ -36,8 +40,39 @@ var (
 // draw is false for every text part but the first, which draws text with
 // arts (stream: the message's text still streams).
 func (a *App) x1ArtWhole(m *api.Message, idx int, live bool) (arts []msgArtifact, text string, draw, stream, ok bool) {
+	e, streaming := a.x1ArtRead(m, live)
+	if e == nil || len(e.arts) == 0 {
+		return nil, "", false, false, false
+	}
+	if idx != e.first {
+		return nil, "", false, false, true
+	}
+	a.apAddArtifacts(e.arts, e.streamID, m.ID)
+	return e.arts, e.text, true, streaming, true
+}
+
+// x1ArtRead is x1ArtWhole's reading of m, the same for every text part: a
+// reply being drawn asks it once (msg_pass.go), not once a part.
+func (a *App) x1ArtRead(m *api.Message, live bool) (e *x1ArtCache, streaming bool) {
+	if a.msgPass.m != m {
+		return a.x1ArtParse(m, live)
+	}
+	k := &a.msgPass.art[0]
+	if live {
+		k = &a.msgPass.art[1]
+	}
+	if !k.read {
+		k.e, k.streaming = a.x1ArtParse(m, live)
+		k.read = true
+	}
+	return k.e, k.streaming
+}
+
+// x1ArtParse is m's artifacts, nil when it has none to look for, and
+// whether its text still streams.
+func (a *App) x1ArtParse(m *api.Message, live bool) (_ *x1ArtCache, streaming bool) {
 	parts := m.Message.Parts
-	first, n, streaming := -1, 0, false
+	first, n := -1, 0
 	for i := range parts {
 		if parts[i].Type != "text" {
 			continue
@@ -51,7 +86,7 @@ func (a *App) x1ArtWhole(m *api.Message, idx int, live bool) (arts []msgArtifact
 		}
 	}
 	if first < 0 {
-		return nil, "", false, false, false
+		return nil, false
 	}
 	var full string
 	if n == 1 {
@@ -73,20 +108,24 @@ func (a *App) x1ArtWhole(m *api.Message, idx int, live bool) (arts []msgArtifact
 		full = b.String()
 	}
 	if !(strings.Contains(full, msgFence3) || strings.Contains(full, "<artifact")) {
-		return nil, "", false, false, false
+		return nil, false
 	}
 	cs := x1ArtCaches[a]
 	if cs == nil {
-		cs = map[string]*x1ArtCache{}
+		cs = map[x1ArtKey]*x1ArtCache{}
 		x1ArtCaches[a] = cs
 	}
-	e := cs[m.ID]
-	if e == nil || e.full != full || e.stream != streaming {
+	// The part being written asks for the message as it streams, those
+	// above it as it stands: each has its own entry, or one would throw
+	// the other's away on every frame.
+	key := x1ArtKey{m.ID, streaming}
+	e := cs[key]
+	if e == nil || e.full != full {
 		// Streaming incremental fast path: when appending plain tokens that cannot
 		// open or close an artifact fence/XML tag (including across the boundary),
 		// update the cached entry in O(len(delta)) instead of re-running 5+ global
 		// regexes across the entire message on every token.
-		if e != nil && streaming && e.stream && e.first == first && len(full) > len(e.full) && strings.HasPrefix(full, e.full) {
+		if e != nil && streaming && e.first == first && len(full) > len(e.full) && strings.HasPrefix(full, e.full) {
 			delta := full[len(e.full):]
 			prevTailSafe := !strings.HasSuffix(e.full, "`") && !strings.HasSuffix(e.full, "<") && !strings.HasSuffix(e.full, "-") && !strings.HasSuffix(e.full, "\n")
 			if prevTailSafe && !strings.Contains(delta, "``") && !strings.Contains(delta, "<") && !strings.Contains(delta, "\n---") && !strings.Contains(delta, "\n\n\n") {
@@ -111,7 +150,7 @@ func (a *App) x1ArtWhole(m *api.Message, idx int, live bool) (arts []msgArtifact
 		if len(cs) > 256 {
 			clear(cs)
 		}
-		e = &x1ArtCache{full: full, stream: streaming, first: first}
+		e = &x1ArtCache{full: full, first: first}
 		e.arts, e.text = msgParseArtifacts(full, m.ID)
 		if streaming {
 			t, rest, ok := apStreamTail(e.text, m.ID, len(e.arts))
@@ -125,15 +164,8 @@ func (a *App) x1ArtWhole(m *api.Message, idx int, live bool) (arts []msgArtifact
 			e.text = x1ArtBlank3.ReplaceAllString(x1ArtHrAfter.ReplaceAllString(x1ArtHrBefore.ReplaceAllString(e.text, "\n$1"), "$1\n"), "\n\n")
 			e.text = strings.TrimSpace(e.text)
 		}
-		cs[m.ID] = e
+		cs[key] = e
 	}
 cached:
-	if len(e.arts) == 0 {
-		return nil, "", false, false, false
-	}
-	if idx != e.first {
-		return nil, "", false, false, true
-	}
-	a.apAddArtifacts(e.arts, e.streamID, m.ID)
-	return e.arts, e.text, true, streaming, true
+	return e, streaming
 }

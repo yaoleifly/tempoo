@@ -16,6 +16,9 @@ struct PendingApproval: Sendable, Equatable, Identifiable {
     let command: String?
     let description: String?
     let danger: Bool
+    /// What it asks, in the server's words: all there is to read for a
+    /// request without a `command` (an ACP agent's, a script's).
+    let message: String?
 
     init?(_ json: JSONValue) {
         guard let rid = json["requestId"]?.string else { return nil }
@@ -27,13 +30,15 @@ struct PendingApproval: Sendable, Equatable, Identifiable {
         command = meta?["command"]?.string
         description = meta?["description"]?.string
         danger = json["type"]?.string == "danger"
+        message = json["message"]?.string
     }
 }
 
 extension AlmaAPI {
+    /// Throws when the Mac did not answer OK, so a refresh can tell a failed
+    /// read from "nothing is waiting" and keep the list it had.
     func pendingApprovals() async throws -> [PendingApproval] {
-        let r = try await backend.get("/api/handoff/tool-approvals")
-        guard r.isOK else { return [] }
+        let r = try check(await backend.get("/api/handoff/tool-approvals"))
         return (r.json?.array ?? []).compactMap(PendingApproval.init)
     }
 

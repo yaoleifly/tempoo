@@ -26,6 +26,8 @@ type hdncState struct {
 	// asked is the workspace whose agents were last asked for: one inside
 	// WSL lists the distro's (Discord: jym).
 	asked string
+	// group is the sidebar group the chat goes in (New chat in group).
+	group *herdr.ThreadGroup
 	// The pointer selects a row only once it moves: a still pointer under
 	// the panel as it opens is not a choice.
 	ptrX, ptrY float32
@@ -66,13 +68,22 @@ func (a *App) hdncNewChat() bool {
 		return true
 	}
 	s.newTabMenu, s.moreMenu, s.hostMenu = false, false, false
-	if defKind, hasDef := r.hdsDefaultAgent(); hasDef && hdsAgentUsable(sel.State.Installed, defKind) {
-		if ws := r.hdncWorkspace(sel); ws.ID != "" {
-			r.hdsNewTab(sel, ws, defKind)
-			return true
-		}
+	r.hdncNewChatIn(sel, r.hdncWorkspace(sel), nil)
+	return true
+}
+
+// hdncNewChatIn starts a chat in ws, and in group unless it is nil: with
+// the default agent when one is set and installed there, else the picker
+// asks. Whatever starts a chat without listing the agents itself goes
+// through here, so "Ask every time" means every time (Discord: Felix).
+func (a *App) hdncNewChatIn(sel hdsSel, ws herdr.Workspace, group *herdr.ThreadGroup) {
+	s := &a.hds
+	if kind, ok := a.hdsDefaultAgent(); ok && ws.ID != "" && hdsAgentUsable(sel.State.Installed, kind) {
+		a.hdsNewTabWithGroup(sel, ws, kind, group)
+		return
 	}
-	s.nc = hdncState{open: true, ws: r.hdncWorkspace(sel).ID}
+	s.newTabMenu = false
+	s.nc = hdncState{open: true, ws: ws.ID, group: group}
 	rows := hdncRows(sel.State.Installed)
 	var last string
 	artPrefGet(hdncPrefKind, &last)
@@ -81,7 +92,6 @@ func (a *App) hdncNewChat() bool {
 			s.nc.sel = i
 		}
 	}
-	return true
 }
 
 // hdncWorkspace is the workspace in view: the sidebar's project, else the
@@ -142,7 +152,7 @@ func (a *App) hdncStart(sel hdsSel, kind herdr.AgentKind) {
 		name = hdncTerminal
 	}
 	artPrefSet(hdncPrefKind, name)
-	a.hdsNewTab(sel, *ws, kind)
+	a.hdsNewTabWithGroup(sel, *ws, kind, s.nc.group)
 }
 
 // hdncPicker draws the picker while it is open, and while it leaves.
@@ -303,6 +313,9 @@ func (a *App) hdncHeader(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.
 	s := &a.hds
 	ui.Row(c.Key("head")).Height(42).Padding(0, 8.125, 0, 13).Gap(6.5).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, i18n.T("herdr.newTab.title", "New chat")).Shrink(0).FontSize(textSm).FontWeight(600).LineHeight(lhSm).TextColor(p.Foreground).NoWrap()
+		if g := s.nc.group; g != nil {
+			ui.Text(c, g.Name).Shrink(1).MinWidth(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+		}
 		ui.Box(c).Grow(1)
 		if ws == nil {
 			return

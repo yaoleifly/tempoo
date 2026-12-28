@@ -72,8 +72,7 @@ func (a *App) botIMRegenItem(c *ui.Context, p *theme.Palette, ts *threadState, m
 // botIMCopy is the toolbar's Copy (w4CopyButton), without the blank lines
 // a reply may end in; no button when there is no text.
 func (a *App) botIMCopy(c *ui.Context, p *theme.Palette, btn ghostIcon, m *api.Message) {
-	txt := strings.TrimSpace(n3aPlainText(m))
-	if txt == "" {
+	if !n3aHasText(m) {
 		return
 	}
 	copied := a.copiedMsg == m.ID && c.Now().Before(a.copiedUntil)
@@ -89,7 +88,7 @@ func (a *App) botIMCopy(c *ui.Context, p *theme.Palette, btn ghostIcon, m *api.M
 		}
 	}
 	if cb.build(c, p, icon, i18n.T("chat.messageMenu.copy", "Copy")).Clicked() {
-		c.WriteClipboard(txt)
+		c.WriteClipboard(strings.TrimSpace(n3aPlainText(m)))
 		a.copiedMsg, a.copiedUntil = m.ID, c.Now().Add(1500*time.Millisecond)
 	}
 }

@@ -89,7 +89,8 @@ import kotlin.math.roundToInt
 data class TurnRailMark(val id: String, val text: String) {
     companion object {
         fun of(id: String, text: String): TurnRailMark {
-            val line = firstLine(text, 400)
+            // A lead's report or an operation's words go by their title.
+            val line = firstLine(RelayNote.shown(text), 400)
             return TurnRailMark(id, line.ifEmpty { L10n.tr("Attachment") })
         }
 

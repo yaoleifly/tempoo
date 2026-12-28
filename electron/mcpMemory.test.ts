@@ -3,15 +3,25 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 let settings: unknown = null;
 const tools = new Map<string, Array<{ name: string; inputSchema?: { properties?: Record<string, unknown> } }>>();
 const callTool = vi.fn();
+const workspaces: Record<string, Record<string, unknown>> = {
+    wa: { path: '/code/a' },
+    wt: { path: '/code/a-fix', isWorktree: true, parentWorkspaceId: 'wa' },
+    ws: { path: '/chats/1', isSession: true },
+    wr: { path: '/srv/r', remoteHostId: 'h1' },
+};
 
 vi.mock('./database-sqlite', () => ({
-    databaseService: { getSettings: () => (settings ? { settingsData: JSON.stringify(settings) } : null) },
+    databaseService: {
+        getSettings: () => (settings ? { settingsData: JSON.stringify(settings) } : null),
+        getThreadById: (id: string) => ({ workspaceId: id.replace(/^t/, 'w') }),
+        getWorkspaceById: (id: string) => workspaces[id],
+    },
 }));
 vi.mock('./mcp-client', () => ({
     mcpClientManager: { getServerTools: (s: string) => tools.get(s) ?? [], callTool: (...a: unknown[]) => callTool(...a) },
 }));
 
-const { mcpMemoryServer, pickMemorySearchTool, parseMemoryResult, formatMcpMemories, mcpMemorySearch } = await import('./mcpMemory');
+const { mcpMemoryServer, pickMemorySearchTool, parseMemoryResult, formatMcpMemories, mcpMemorySearch, projectFolderKey, threadProjectFolder } = await import('./mcpMemory');
 
 const text = (t: string, isError = false) => ({ content: [{ type: 'text', text: t }], isError });
 
@@ -80,6 +90,32 @@ describe('mcpMemorySearch', () => {
             { id: 'b', content: 'B' },
         ]);
         expect(callTool).toHaveBeenCalledWith('magpie', 'memory_search', { query: 'tea?', limit: 2 });
+    });
+
+    it("names the project's folder when the tool takes one, and asks without it when refused", async () => {
+        const project = { type: 'string', description: 'Another project: its folder on this computer' };
+        tools.set('magpie', [{ name: 'memory_search', inputSchema: { properties: { query: {}, project } } }]);
+        callTool.mockResolvedValue(text('kept'));
+        expect(await mcpMemorySearch('magpie', 'x', 5, undefined, '/code/a')).toEqual([{ id: 'mcp-0', content: 'kept' }]);
+        expect(callTool.mock.calls.map(c => c[2])).toEqual([{ query: 'x', project: '/code/a' }]);
+
+        callTool.mockReset();
+        callTool.mockResolvedValueOnce(text("isn't a folder on this computer", true)).mockResolvedValueOnce(text('global'));
+        expect(await mcpMemorySearch('magpie', 'x', 5, undefined, '/code/a')).toEqual([{ id: 'mcp-0', content: 'global' }]);
+        expect(callTool.mock.calls.map(c => c[2])).toEqual([{ query: 'x', project: '/code/a' }, { query: 'x' }]);
+    });
+
+    it('takes a bare project for a folder only when it says so', () => {
+        expect(projectFolderKey({ project: { description: 'Project name' } })).toBeUndefined();
+        expect(projectFolderKey({ project: { description: 'its folder' } })).toBe('project');
+        expect(projectFolderKey({ query: {}, projectPath: {} })).toBe('projectPath');
+        expect(projectFolderKey({ project: null })).toBeUndefined();
+    });
+
+    it("finds a chat's project folder", () => {
+        expect(threadProjectFolder('ta')).toBe('/code/a');
+        expect(threadProjectFolder('tt')).toBe('/code/a');
+        for (const t of ['ts', 'tr', 'tnone', 'default']) expect(threadProjectFolder(t)).toBeUndefined();
     });
 
     it('answers null without a memory search tool', async () => {

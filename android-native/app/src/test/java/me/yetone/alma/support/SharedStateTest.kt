@@ -83,7 +83,7 @@ class SharedStateTest {
     fun `the objects a read-ahead builds are readable by the chat on screen`() {
         for ((name, getters) in listOf(
             "me.yetone.alma.chat.Christmas" to listOf("getSnow"),
-            "me.yetone.alma.chat.LiveTranslator" to listOf("getMode", "getSource", "getTarget", "getModel"),
+            "me.yetone.alma.chat.LiveTranslator" to listOf("getMode", "getTranslationFirst", "getSource", "getTarget", "getModel"),
         )) {
             readEarlier({ Class.forName(name, true, Fresh()) }) { c ->
                 val it = c.getField("INSTANCE").get(null)

@@ -66,6 +66,40 @@ func AgentSkillDirs(home string, env func(string) string) []string {
 	return dirs
 }
 
+// AgySkillDirs is agySkillDirs(home): the skills folders Antigravity (agy)
+// has of its own, those that exist. It finds Alma's skills in
+// ~/.agents/skills, so nothing is written here; but a folder linked to
+// Claude Code's, or a copy agy's own migration made, brought Alma's swarm in
+// beside agy's.
+func AgySkillDirs(home string) []string {
+	var dirs []string
+	for _, sub := range [][]string{{"skills"}, {"config", "skills"}, {"antigravity-cli", "skills"}} {
+		dir := filepath.Join(append([]string{home, ".gemini"}, sub...)...)
+		if _, err := os.Stat(dir); err == nil {
+			dirs = append(dirs, dir)
+		}
+	}
+	return dirs
+}
+
+// BootSkillDirs is every folder Alma keeps in order: the agents'
+// (AgentSkillDirs), and agy's own, for what must not be there.
+func BootSkillDirs(home string, env func(string) string) []string {
+	return append(AgentSkillDirs(home, env), AgySkillDirs(home)...)
+}
+
+// isAgyDir: dir is one of AgySkillDirs.
+func isAgyDir(dir string) bool {
+	if filepath.Base(dir) != "skills" {
+		return false
+	}
+	up := filepath.Dir(dir)
+	if b := filepath.Base(up); b == "config" || b == "antigravity-cli" {
+		up = filepath.Dir(up)
+	}
+	return filepath.Base(up) == ".gemini"
+}
+
 // skillWrite: the file installManagedSkill writes for name in dir, ok=false
 // when it is current, the user's own, or unreadable (a folder, say).
 func skillWrite(dir, name, text string) (string, bool) {
@@ -87,9 +121,10 @@ func skillWrite(dir, name, text string) (string, bool) {
 // SkillStaysOut is send-skill.ts skillStaysOut: Alma's swarm stays out of
 // ~/.agents/skills. Antigravity (agy) reads that folder and has a /swarm of
 // its own, so with Alma's there too a /swarm ran one or the other (X:
-// @blankrezzz). Claude Code, Codex, pi and omp have it in their own folders.
+// @blankrezzz). The same goes for agy's own folders (AgySkillDirs). Claude
+// Code, Codex, pi and omp have it in their own folders.
 func SkillStaysOut(name, dir string) bool {
-	return name == SwarmSkillName && filepath.Base(dir) == "skills" && filepath.Base(filepath.Dir(dir)) == ".agents"
+	return name == SwarmSkillName && (isAgyDir(dir) || filepath.Base(dir) == "skills" && filepath.Base(filepath.Dir(dir)) == ".agents")
 }
 
 // RealPlace is send-skill.ts realPlace: where a path really is, its links
@@ -194,7 +229,13 @@ func InstallManagedSkill(name, text string, dirs []string) []string {
 	for _, dir := range skills.AgentsDirFirst(dirs) {
 		if SkillStaysOut(name, dir) {
 			RemoveManagedSkill(name, []string{dir})
+			if isAgyDir(dir) {
+				RemoveManagedSkill("swarm", []string{dir}) // copied in under its own name
+			}
 			continue
+		}
+		if isAgyDir(dir) {
+			continue // agy has it from ~/.agents/skills
 		}
 		if len(out) == 0 && skills.InAgentsDir(name, dirs) != "" && skills.HasInAgentsDir(name, dir, dirs) {
 			RemoveManagedSkill(name, []string{dir})
@@ -266,7 +307,7 @@ func skillOff(name string, off []string) bool {
 
 // InstallBootSkills installs the skills not in off into AgentSkillDirs(home, env).
 func InstallBootSkills(home string, env func(string) string, off []string) []string {
-	dirs := AgentSkillDirs(home, env)
+	dirs := BootSkillDirs(home, env)
 	var out []string
 	for _, s := range bootSkills() {
 		if !skillOff(s[0], off) {
@@ -279,8 +320,11 @@ func InstallBootSkills(home string, env func(string) string, off []string) []str
 // BootSkillsPending lists the files InstallBootSkills would write.
 func BootSkillsPending(home string, env func(string) string, off []string) []string {
 	var out []string
-	dirs := AgentSkillDirs(home, env)
+	dirs := BootSkillDirs(home, env)
 	for _, dir := range dirs {
+		if isAgyDir(dir) {
+			continue
+		}
 		for _, s := range bootSkills() {
 			if SkillStaysOut(s[0], dir) || skillOff(s[0], off) {
 				continue
@@ -439,6 +483,8 @@ const SendSkill = "---\n" +
 	"- Write a fragment: no `<!DOCTYPE>`, `<html>`, `<head>` or `<body>`.\n" +
 	"  Put styles in a `<style>` and code in a `<script>`. Leave the outer\n" +
 	"  background transparent.\n" +
+	"- Let the content set the height, or give it in pixels. Never use `vh` or\n" +
+	"  `dvh` (`height: 100vh`): inline, the page is as tall as what it holds.\n" +
 	"- Take colours from the app so it fits light and dark: `var(--foreground)`,\n" +
 	"  `var(--muted-foreground)`, `var(--background)`, `var(--card)`,\n" +
 	"  `var(--border)`, `var(--primary)`, `var(--chart-1)` to\n" +
@@ -637,11 +683,11 @@ const LeadSkill = "---\n" +
 	"|---|---|\n" +
 	"| `alma lead start [--goal \"…\"]` | This conversation leads. |\n" +
 	"| `alma lead spawn [--agent alma\\|claude\\|codex\\|pi\\|omp\\|amp\\|opencode\\|devin\\|hermes\\|agy\\|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] \"<title>\" --file -` | Start a thread; the brief comes on stdin. Prints `#n` and its ref. |\n" +
-	"| `alma lead wait [#n …] [--any] [--timeout 9m]` | Block until the threads stop; prints their last replies. |\n" +
-	"| `alma lead send #n [--effort E] \"<text>\"` | A follow-up or a correction (`--effort` applies to idle Alma threads). |\n" +
-	"| `alma lead read #n [--limit 40]` | The thread's conversation, when its last reply is not enough. |\n" +
+	"| `alma lead wait [<n> …] [--any] [--timeout 9m]` | Block until the threads stop; prints their last replies. |\n" +
+	"| `alma lead send <n> [--effort E] \"<text>\"` | A follow-up or a correction (`--effort` applies to idle Alma threads). |\n" +
+	"| `alma lead read <n> [--limit 40]` | The thread's conversation, when its last reply is not enough. |\n" +
 	"| `alma lead status` | Every thread and its state. |\n" +
-	"| `alma lead archive #n` | Hide a thread that is finished with. |\n" +
+	"| `alma lead archive <n>` | Hide a thread that is finished with. |\n" +
 	"| `alma lead attach <ref>` | An existing conversation (`alma:<id>`, `herdr:<pane>`) joins this lead. |\n" +
 	"| `alma lead handoff --to claude [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] \"<what to do next>\"` | Continue this conversation in another agent: it starts with a summary of this one. |\n" +
 	"| `alma herdr computers --workspaces` | Every computer, this one too: online or not, and its workspaces — for `--computer` (or `--computer auto`). |\n" +
@@ -696,8 +742,8 @@ const LeadSkill = "---\n" +
 	"   give Bash `timeout: 600000` for `alma lead wait`; or end your turn —\n" +
 	"   threads that stop are reported to you in a `<lead-report>` message.\n" +
 	"4. **Check, don't trust.** A report says what the thread ran and what that\n" +
-	"   showed. Read it against the brief (`alma lead read #n` when it is thin);\n" +
-	"   send the thread back (`alma lead send #n`) when the evidence is missing,\n" +
+	"   showed. Read it against the brief (`alma lead read <n>` when it is thin);\n" +
+	"   send the thread back (`alma lead send <n>`) when the evidence is missing,\n" +
 	"   does not cover the brief, or does not hold up.\n" +
 	"5. **Tell the user in one digest** of all the threads, complete on its own,\n" +
 	"   in place of your last one — not a message per thread. Group it by who has\n" +
@@ -758,29 +804,34 @@ const LegionSkill = "---\n" +
 	"| `alma legion deploy [--squad S] \"<task>\"` | This conversation commands the squad on the task; prints the orders. |\n" +
 	"| `alma legion spawn <callsign> \"<its piece>\"` | Start a member with its own agent, model and computer, linked to the operation. |\n" +
 	"| `alma legion scout --files N --dir DIR …` | Record what the scout read. |\n" +
-	"| `alma legion plan --file -` | File the rounds and conflicts (JSON). |\n" +
+	"| `alma legion plan --file -` | File the rounds and conflicts (JSON). After the go, file a changed plan the same way: started rounds stay, and it needs no second go. |\n" +
 	"| `alma legion round` | Start the next round. |\n" +
 	"| `alma legion go [--plan -]` | One call: file the plan (if given), start the next round and spawn all its members; a plan task's `\"brief\"` is its member's full piece. |\n" +
 	"| `alma legion take <callsign> DIR --tests 38/38` | An area changed and its tests pass. |\n" +
 	"| `alma legion report <callsign> \"<line>\" [--dir DIR --progress 0.5]` | Progress worth telling. |\n" +
 	"| `alma legion ask <callsign\\|me> \"<question>\" --option \"<a>\" …` | A question only the user can answer; the answer comes back as a message. |\n" +
+	"| `alma legion answered <id> \"<their answer>\"` | The user answered that question in the conversation: close it, or it goes on asking them. |\n" +
 	"| `alma legion lesson <callsign> \"<text>\"` | A rework, and what the unit should do differently from now on. |\n" +
 	"| `alma legion watch` | The operation as it stands. |\n" +
+	"| `alma legion stop` / `alma legion resume` | Stop everybody, yourself too, when the user wants the operation stopped: nobody works, also after a restart, until `resume`. |\n" +
 	"| `alma legion debrief [--rework CALLSIGN --why \"<lesson>\"] [--signoff] [--end \"<why>\" [--lost]]` | Run the objectives. All green ends it as won and updates ranks. `--end` stops it by hand (neither won nor lost); `--end … --lost` records a defeat. |\n" +
 	"\n" +
 	"## Commanding an operation\n" +
 	"\n" +
-	"1. `alma legion deploy \"<task>\"` (in the squad's project; `--squad` when there\n" +
-	"   are several) and follow the orders it prints, step by step: scout, plan,\n" +
-	"   rounds, debrief. Messages wrapped in `<legion-op>` come from the battle\n" +
-	"   panel: the user's go, their answers, swaps, reinforcements, pauses.\n" +
+	"1. `alma legion deploy \"<task>\"` in the folder of the project the task is for: its\n" +
+	"   squad is the one sent. If that project has none, make one there with\n" +
+	"   `alma legion init`; name another project's with `--squad` only when the\n" +
+	"   user asks for it. Then follow the orders it prints, step by step: scout,\n" +
+	"   plan, rounds, debrief. Messages wrapped in `<legion-op>` come from the\n" +
+	"   battle panel: the user's go, their answers, swaps, reinforcements, pauses.\n" +
 	"2. Start members only with `alma legion spawn`, never `alma lead spawn`, so\n" +
 	"   each runs with exactly its unit's agent, model and computer. Give each a\n" +
 	"   complete brief. Do not do a member's work yourself.\n" +
 	"3. If a command answers that the squad is paused or the briefing is not\n" +
 	"   confirmed, wait for the message that lifts it; start nobody meanwhile.\n" +
+	"   When it was stopped and the user asks you to go on, `alma legion resume`.\n" +
 	"4. When the work is in, `alma legion debrief`. Send each failure back to its\n" +
-	"   owner with `alma lead send #n` and record it (`alma legion lesson`), then\n" +
+	"   owner with `alma lead send <n>` and record it (`alma legion lesson`), then\n" +
 	"   debrief again. If the task cannot be done, `--end \"<why>\" --lost`; if the user\n" +
 	"   calls it off or the plan changed, `--end \"<why>\"` alone.\n" +
 	"5. Tell the user the result in two or three lines: won or lost, who did what,\n" +

@@ -223,3 +223,37 @@ func (c *Client) GatewayQuotas(ctx context.Context, provider string, refresh boo
 	err = c.do(ctx, method, path, nil, &out)
 	return out.Cards, out.Reason, err
 }
+
+// QuotaAccount is one account's allowance, wherever its agents run: an own
+// login of this computer, or one in Magpie. Provider and Icon say whose.
+type QuotaAccount struct {
+	ID       string `json:"id"`
+	Provider string `json:"provider"`
+	Icon     string `json:"icon,omitempty"`
+	// Label is what the person calls a further login of an agent.
+	Label string `json:"label,omitempty"`
+	GatewayQuotaCard
+}
+
+// QuotaReply is the answer to GET /api/quotas. Pending is that some are
+// still being read.
+type QuotaReply struct {
+	Accounts []QuotaAccount `json:"accounts"`
+	Pending  bool           `json:"pending"`
+}
+
+// QuotaPath is the route of the accounts' allowances; refresh asks the
+// vendors again first.
+func QuotaPath(refresh bool) (method, path string) {
+	if refresh {
+		return http.MethodPost, "/api/quotas/refresh"
+	}
+	return http.MethodGet, "/api/quotas"
+}
+
+// Quotas reads what is left on every account.
+func (c *Client) Quotas(ctx context.Context, refresh bool) (out QuotaReply, err error) {
+	method, path := QuotaPath(refresh)
+	err = c.do(ctx, method, path, nil, &out)
+	return out, err
+}

@@ -2,6 +2,7 @@
 // Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import time)
 import { gateTurnToolSet, turnCatalogForChosen, turnChosenToolKeys } from './turn-tool-set';
 import { afterActive, userWaitState } from './user-wait';
+import { messagesSinceAgentCompaction } from './agent-compaction';
 import { eventLoopBlockedMsSince, startEventLoopLagMonitor } from './eventLoopLag';
 import {
     DEFAULT_TOOL_EXECUTION_TIMEOUT_MS,
@@ -26,10 +27,12 @@ import './ws-proxy-patch';
 import { wrapFetchWithStreamUsageFallback } from './streamUsageOption';
 import { withModelExtraBody, withModelHeaders } from './model-overrides';
 import { wrapFetchWithCacheControlFallback } from './cacheControlFallback';
+import { wrapFetchWithRefusedParams } from './refusedParamsFallback';
 import { titleLanguageHint } from './title-language';
 import { unquoteTitle } from './title-quotes';
 import { wellFormedJsonStringify } from './well-formed-json';
 import { stripAlmaNotificationFromParts } from './alma-notification-channel';
+import { buildReplyNotificationPreview } from './reply-notification-preview';
 import { isChannelSource, isSilentNotificationOnlyTurn } from './channels/silent-reply';
 import { withResponsesMessageType } from './responses-message-type';
 import { isStreamTerminationError } from './stream-termination';
@@ -44,7 +47,7 @@ import {
     ThreadFileDeliveryError,
 } from './threadFileDelivery';
 import { noticesForModel, parseThreadNotice, threadNoticeMessage, threadNoticeNoContext, ThreadNoticeError } from './threadNotice';
-import { lastReplyOnPath, parseThreadSend, threadRunStatus, threadSendContext, ThreadSendError, TurnOutcomeLog, type ThreadActivity, type ThreadSendEffort } from './threadFanout';
+import { lastReplyOnPath, parseThreadSend, stoppedReplyMetadata, threadRunStatus, threadSendContext, ThreadSendError, TurnOutcomeLog, type ThreadActivity, type ThreadSendEffort } from './threadFanout';
 import { isUserParticipation, messageOriginMetadata } from '../shared/lib/conversationTime';
 import { isRecoveryInjected } from '../shared/lib/recoveryMessage';
 import { isSilentReply, isWholeNoOutputSentinel } from '../shared/lib/noOutputReply';
@@ -52,7 +55,7 @@ import { normalizeReplyTo, replyOrCitesContextText, withNormalizedReplyTo } from
 import { normalizeVoiceNote, voiceOf, voiceReplyPolicy, withNormalizedVoice, type VoiceNote } from './personal/voiceNote';
 import { prepareVoiceAudio } from './personal/voiceAudio';
 import { isHerdrFollowUpThread } from './personal/herdrFollowUp';
-import { isAgentSideChat } from './agent-side-chat';
+import { askedSideChat, isAgentSideChat } from './agent-side-chat';
 import { isBotLaneThread, notBotLaneSql } from './bot-lane';
 import { stripMarkdownForSpeech } from './tts/sherpa/text-clean';
 import { forgetAllTeamClues, forgetTeamMessageClues, indexTeamMentionClues, teamPostCluesCurrent, type TeamPostForClues } from './references/teamTimeClues';
@@ -61,7 +64,7 @@ import express from 'express';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { webWasmHandler } from './web-wasm';
+import { WEB_PACKED, webFileHeaders, webWasmHandler } from './web-wasm';
 import crypto from 'crypto';
 import { autoDeviceName, macDisplayName, mobilePairingKey, setCustomDeviceName, stableDeviceId } from './mobile-identity';
 import imageSize from 'image-size';
@@ -89,6 +92,7 @@ import { generateImageAsynchronously } from './async-image-generation';
 import { createAzure } from '@ai-sdk/azure';
 import type { createACPProvider } from '@mcpc-tech/acp-ai-provider';
 import { loadAcpSdk } from './acp-sdk';
+import { acpOwnTools } from './acp-turn-tools';
 import {
     streamText,
     generateText,
@@ -167,6 +171,7 @@ import {
     withoutExcludedContextImages,
 } from './contextImages';
 import { MobileRelayClient, generateConnectCode, importedRelay } from './mobile-relay-client';
+import { relayKeysForMove } from './mobile-relay-keys';
 import { LanDirectServer, manualTailnetHosts } from './lan-direct-server';
 import { MobileClientPresence, RECENT_WINDOW_MS as MOBILE_PRESENCE_RECENT_WINDOW_MS, isPhoneRequest } from './mobile-client-presence';
 import { MOBILE_DEVICE_HEADER, MobileDeviceRevokedError, MobilePushService, registerMobilePushGoBridge } from './mobile-push';
@@ -208,11 +213,11 @@ import { HERDR_REMOTE_PREFIX, handleHerdrRemoteSocket, registerHerdrRemoteRoutes
 import { agentInstalled, defaultHerdrAgent } from './herdr/default-agent';
 import { installedAgentKinds } from './herdr/installed-agents';
 import type { TaskAgent } from './herdr/task';
-import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } from './mobile-relay-oauth';
+import { MobileRelayOAuthFlow, escapeHtml, looksLikeRelayToken, renderRelayCallbackPage } from './mobile-relay-oauth';
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, ReasoningEffort, ChatMessageMetadata } from './database-schema';
 import { shouldSendVoiceSmart, textToSpeech } from './channels/tts-utils';
 import { channelReasoningEffort } from './channels/channel-effort';
-import { memoryPlatformForId } from './channels/memory-platform';
+import { isMemoryGuest, linkedUserIds, memoryPlatformForId, ownerUserIds } from './channels/memory-platform';
 import * as sherpaTts from './tts/sherpa/engine';
 import { testSpeechInput, transcribeCloud, type SpeechProviderSettings } from './speech';
 import { initSpeechStyleClerk } from './speech/style';
@@ -364,7 +369,7 @@ import { runWithWorkspaceAsync, runWithWorkspace, enterWorkspace, setHashlineEna
 import { presentationIconOrderIsCodeUnitOrder } from './presentations/iconCatalog';
 import * as remoteHostService from './remote/remoteHostService';
 import { browseLocalDirectory, createLocalDirectory, LocalBrowseError, THIS_PC } from './localDirectoryBrowse';
-import { listSshConfigHosts } from './remote/sshConfig';
+import { BAD_SSH_TARGET, isSshFlag, listSshConfigHosts } from './remote/sshConfig';
 import { getRemoteDaemon, disposeRemoteDaemon } from './remote/daemonManager';
 import { getSnapshotService, setSnapshotIgnoreModeReader, snapshotIgnoreModeFromSettingsJson } from './snapshotService';
 import { resolveAcpSpawn } from './acp-utils';
@@ -374,6 +379,7 @@ import {
     syncAcpSessionFast,
     usesModelConfigOption,
     acpSupportsFast,
+    acpSupportsUltrafast,
     getAcpCurrentModel,
     getAcpEffortValues,
     acpEffortCapabilities,
@@ -388,7 +394,8 @@ import { acpReplayBudgetBytes, acpReplayBudgetTokens, boundAcpReplayMessages } f
 import { extractTrailingAcpNotices, setAcpPendingNotices } from './acp-system-prompt';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
 import { acpSummaryLanguageModelV3 } from './acp-summary-model';
-import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId, isAgyCommand, isDshCommand, acpAgentKeyEnv, acpAuthMethodFor, withAcpUserEnv } from './acp-launch';
+import { handoffGoTurn } from './go-turn-handoff';
+import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId, isAgyCommand, acpAgentModelId, acpAgentKeyEnv, acpAuthMethodFor, withAcpUserEnv } from './acp-launch';
 import { AcpAgentSpawnError, acpErrorMessage, acpStartupFailureText, acpStreamError, watchAcpAgentExit } from './acp-startup-error';
 import { claudeCodeExecutableOverrides } from './acp-claude-executable';
 import { disposeAcpProvider } from './acp-dispose';
@@ -472,6 +479,7 @@ const isOpenAIImageModelId = (modelId: string): boolean => /^(?:chatgpt-image|gp
 import { parseStoredSettings } from './services/storedSettings';
 import { ThreadAutoArchiver, AUTO_ARCHIVE_CANDIDATES_SQL, autoArchiveDays, revivePatch, type AutoArchiveCandidate } from './thread-auto-archive';
 import { withSessionHeaders } from './custom-session-headers';
+import { withCustomUserAgent } from './services/customUserAgent';
 import { applyLeadStatusCascade, leadArchivePatch, normalizedGtdStatus, wouldCreateLeadCycle, type LeadCascadeStore } from './lead-status-cascade';
 import { botTurnCue, endsOnUser, isBotPerspectiveTurn, projectBotPerspective } from './bot-perspective';
 import { resolveWorktreesDir, setWorktreesDirSettingSource, worktreesDirOverride, worktreesDirSetting } from './worktrees-dir';
@@ -486,6 +494,7 @@ import {
     initializeCapabilitiesCache,
     isCapabilitiesCacheReady,
     calculateCost,
+    calculateCostOfTotals,
     findUserCapabilities,
     acpCatalogCapabilities,
     type ModelCapabilities,
@@ -550,6 +559,7 @@ import {
     buildTranscript,
     createGoal,
     decideAfterTurn,
+    goalMessageText,
     isGoalActive,
     isGoalRunning,
     parseVerdict,
@@ -568,6 +578,7 @@ import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from 
 import { withUsageTracking } from './usage-tracking';
 import { goCallSession, runInLlmSession } from './llm-session';
 import { setHerdrCallRelay } from './herdr/client';
+import { embedderOf, fetchMagpieEmbedders, storedEmbeds } from './magpie-embedders';
 import { applyGatewayModelHints, firstOfEachId, gatewayListHeaders, gatewayModelApiFormat, gatewayModelName, isMagpieProvider, resolveCustomApiFormat } from './gateway-model-hints';
 import { modelDisplayName } from './model-display-name';
 import { imagePromptOf } from './image-prompt';
@@ -604,15 +615,17 @@ import { goToolAnalysisOn, useGoToolAnalysis } from './go-tool-analysis';
 import { goTitleOn, scheduleTitleInGo, useGoTitle } from './go-title';
 import { generateSlugInGo, useGoSlug } from './go-slug';
 import { createSnapshotInGo, useGoSnapshot } from './go-snapshot';
+import { folderAnswers, silentFolderText } from './folder-answers';
 import { goBridgeFetch, useGoCallFrame } from './go-call-frame';
 import { NotifyingMap, logPluginGate, pluginsInTurn } from './go-turn-entry';
 import { compareGoHead, type GoPrepareHead, type GoPreparePiece } from './go-prepare';
 import { createAutoWorktreeInGo, useGoWorktree } from './go-worktree';
 import { generateImageInGo, useGoImageGen, type GoImageBranch } from './go-image-gen';
-import { gateSkillTool, searchableBuiltins } from './turn-skill-gate';
+import { autoSkills, gateSkillTool, searchableBuiltins } from './turn-skill-gate';
+import { isClaudeModel, isPlainChat } from './plainChat';
 import { goSkillAnalysisOn, useGoSkillAnalysis } from './go-skill-analysis';
 import { goMemoryRetrievalOn, retrieveMemoriesInGo, useGoMemoryRetrieval, type MemoryRetrievalProgress } from './go-memory-retrieval';
-import { formatMcpMemories, mcpMemorySearch, mcpMemoryServer } from './mcpMemory';
+import { formatMcpMemories, mcpMemorySearch, mcpMemoryServer, threadProjectFolder } from './mcpMemory';
 import { analyzeToolsForMessage, toolPicksOrFallback, type ToolAnalysisProgress, type ToolAnalysisResult, type ContextMessage, type AnalyzableToolKey } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, type SkillAnalysisResult, skillsToSkillInfo } from './skill-analysis';
 import { shouldEnablePresentationSkill } from './presentation-routing';
@@ -683,6 +696,7 @@ import {
     goTurnCatalog,
     goTurnToolsFrame,
     goTurnToolsFrameOn,
+    laterToolsBlock,
     turnToolKeys,
     turnToolKeysFromFrame,
     useGoTurnToolKeys,
@@ -728,7 +742,8 @@ import {
     thinkingSignatureOf,
 } from './thinkingBinding';
 import { dropHollowAssistantModelMessages, dropHollowAssistantUIMessages } from './assistant-content';
-import { steeredPrompt } from './steerFold';
+import { liveTailStart, rowsBeforeTail } from './liveTurnTail';
+import { continuationBase, steeredPrompt, type SentStep } from './steerFold';
 import {
     IMAGE_INPUT_REJECTED,
     ImageRejectionMemory,
@@ -762,6 +777,7 @@ import { MessageBridge, GO_OWNED_TELEGRAM_ID } from './channels/message-bridge';
 import { DiscordBridge, GO_OWNED_DISCORD_ID } from './channels/discord-bridge';
 import { getDiscordJs } from './channels/discord-bot';
 import { FeishuBridge } from './channels/feishu-bridge';
+import { transcribeVoiceFile } from './channels/voice-file';
 import { getLarkCliManager, type FeishuBrand } from './channels/lark-cli-manager';
 import { WeixinBridge } from './channels/weixin-bridge';
 import { RaftBridge } from './channels/raft-bridge';
@@ -776,6 +792,7 @@ import {
     materializeAttachment,
     missingAttachmentNote,
     savedAttachmentNote,
+    sentFileNote,
 } from './services/attachmentFiles';
 import {
     addAttachmentPathNotes,
@@ -816,6 +833,7 @@ import {
 import { ackReactions } from '../shared/lib/messageReactions';
 import { registerPersonalRoutes } from './personal/routes';
 import { todayMessageOf } from './personal/today';
+import { answersOthers, OTHERS_HINT, othersMessageIds } from './personal/othersWords';
 import { latestUserText, pickReplyTarget, repeatedReply } from './personal/replyTarget';
 import { builtinCoderChosen, codingGoesToHerdr, endedOnCompletion, finalReplyText, withoutPersonalVoice } from './personal/policy';
 import { mobileRelayLogFile, relayLog, setMobileRelayLogDir } from './mobile-relay-log';
@@ -859,9 +877,10 @@ import {
     setPluginRegistryListener,
 } from './plugins/context';
 import { recordRouteTable, writeRouteTable } from './route-table';
+import { sendToPluginChannel, setChannelBridge } from './plugins/channels';
 import { attachPluginUIHostSocket, cancelPluginUIProgress, PLUGIN_UI_HOST_PATH, PLUGIN_UI_HOST_VERSION } from './plugins/uiHost';
 import { providerRegistry } from './plugins/providerRegistry';
-import { noTeamModelNotice, pickAutomatedTurnModel } from './automated-turn-model';
+import { modelMightStillAnswer, noTeamModelNotice, pickAutomatedTurnModel } from './automated-turn-model';
 import { cancelPrompt as cancelSignInPrompt, completeCallback as completeSignInCallback, listPrompts as listSignInPrompts } from './plugins/remoteSignIn';
 import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
@@ -887,6 +906,7 @@ import {
     keepGeneratingAcrossShutdown,
     shouldResumeAfterRestart,
     resumeSubagentsVisibly,
+    recoveryHolds,
     startRecoveryTurn,
 } from './startupRecovery';
 import { captureInteractiveTurnSettings, inheritTurnSettings, type InheritableTurnSettings } from './turnSettingsInheritance';
@@ -950,6 +970,7 @@ import { StepPeakSpeedTracker, toolBusyMs, turnPeakTokensPerSecond, turnTokensPe
 import { buildAnalysisInputText } from './analysis-input';
 import { repairUIMessageChunks } from './uiMessageChunkRepair';
 import { bunUnsupportedReason, resolveBunPath } from './bunPath';
+import { gitPrefs, gitSettingsError } from './gitPrefs';
 import * as gitService from './gitService';
 import * as worktrunkService from './worktrunkService';
 import * as githubService from './githubService';
@@ -961,6 +982,7 @@ import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
 import {
     estimateTotalContextTokens,
     isOverflow,
+    isToolHandoffUsage,
     gaugeOutputReserve,
     computeTotalContextTokens,
     estimateMessagesTokens,
@@ -976,7 +998,7 @@ import {
     generateSummaryText,
     estimateModelMessagesTokens,
     getKeepIndexByTurns,
-    getClearingAwareKeepIndex,
+    getRowsKeepIndex,
     compactionTargetTokenLimit,
     wireToEstimateRatio,
     firstToolCallIdOfKeptTail,
@@ -1003,6 +1025,7 @@ import { siteIcon } from './site-icon';
 import { getSideChannelSeq, getSideChannelToolResult, NO_TOOL_RESULT_RECORDED, recordSideChannelToolResult, settleUnfinishedToolPart } from './toolPartSettlement';
 import { uniqueNamesGenerator, adjectives, animals } from 'unique-names-generator';
 import { providerIconOf } from './provider-icon';
+import { normalizeProviderCustomHeaders } from './providerCustomHeaders';
 import { magpieConnectTarget } from './magpie-provider';
 
 /**
@@ -1064,7 +1087,6 @@ function unknownBrowserEnvError(env: string | undefined): string | null {
 }
 
 const AUTO_TOOL_SELECTION = '__auto__';
-const AUTO_SKILL_SELECTION = '__auto_skill__';
 
 // Official mobile relay + the community web app that signs users in and mints
 // relay tokens (see relay-server/README.md, "Community-account gate").
@@ -1442,39 +1464,15 @@ function fireBackgroundReplyNotification(threadId: string, messageStorageId: str
         const laneMeta = databaseService.getThreadById(threadId)?.metadata as Record<string, unknown> | null | undefined;
         if (laneMeta && typeof laneMeta === 'object' && laneMeta.botLane) return;
 
-        const PREVIEW_MAX = 110;
-        const clamp = (s: string) => (s.length > PREVIEW_MAX ? s.slice(0, PREVIEW_MAX).trimEnd() + '…' : s);
-
         // A reply that says only "(no output)": every client hides it
         // (isSilentReply), so it notifies nobody either.
         const finalMessage = databaseService.getMessageById(messageStorageId);
         if (finalMessage && isSilentReply(finalMessage.message, finalMessage.metadata as Record<string, unknown> | null | undefined)) return;
 
-        let preview = '';
-        const overviewText = overview?.replace(/\s+/g, ' ').trim();
-        if (overviewText) {
-            // Model-authored overview: already a whole-task summary. Use as-is.
-            preview = clamp(overviewText);
-        } else {
-            // Fallback: first paragraph of the reply. Assistant replies usually
-            // open with a pithy summary line, then code blocks / lists / tables
-            // that read terribly packed into a 2-line preview. Take the first
-            // chunk up to a blank line, collapse whitespace, clamp to ~110 chars.
-            const parts = finalMessage?.message?.parts;
-            const assistantText = Array.isArray(parts)
-                ? parts
-                      .filter(
-                          (p): p is { type: 'text'; text: string } =>
-                              (p as { type?: string }).type === 'text' && typeof (p as { text?: unknown }).text === 'string'
-                      )
-                      .map(p => p.text)
-                      .join('\n')
-                      .trim()
-                : '';
-            if (!assistantText) return; // tool-calls-only turn; nothing meaningful to preview
-            const firstParagraph = (assistantText.split(/\n\s*\n/, 1)[0] ?? '').replace(/\s+/g, ' ').trim();
-            preview = clamp(firstParagraph);
-        }
+        // Prefer model-authored overview (`<alma_notification>`); otherwise
+        // fall back to the first paragraph of the final reply phase (after any
+        // tool calls, without inline think blocks), clamped to 110 UTF-16 units.
+        const preview = buildReplyNotificationPreview(finalMessage?.message?.parts, overview);
         if (!preview || isWholeNoOutputSentinel(preview)) return;
         // Alma restating the reply she just sent (personal main chat): the
         // clients hide it, so nobody is buzzed for it either.
@@ -2465,6 +2463,23 @@ async function* processACPFullStream(
         }
     };
 
+    // End the open segment where it stands. A part keeps the place it was first
+    // shown at (clients add words by that place), so a segment may not stay open
+    // while another kind begins: the two would end up with each other's words.
+    // More of a closed segment opens a new part. A segment counts from its first
+    // word: one still empty is not shown and closes nothing. Twin of closeText
+    // and closeReasoning in server-go/internal/acpsession/fullstream.go.
+    const closeCurrentText = () => {
+        flushCurrentText();
+        currentTextId = null;
+        currentTextContent = '';
+    };
+    const closeCurrentReasoning = () => {
+        flushCurrentReasoning();
+        currentReasoningId = null;
+        currentReasoningContent = '';
+    };
+
     // A result the agent reported only through tool_call_update (see
     // toolPartSettlement.ts). Taken into the stream's own state, because every
     // yield rewrites the stored row from that state.
@@ -2499,7 +2514,7 @@ async function* processACPFullStream(
         // Add current streaming text if any
         if (currentTextId && textInPlace !== null) {
             messageParts[textInPlace] = { type: 'text', text: currentTextContent, state: 'streaming' } as UIPart;
-        } else if (currentTextId) {
+        } else if (currentTextId && currentTextContent) {
             messageParts.push({
                 type: 'text',
                 text: currentTextContent,
@@ -2508,7 +2523,7 @@ async function* processACPFullStream(
         }
 
         // Add current streaming reasoning if any
-        if (currentReasoningId) {
+        if (currentReasoningId && currentReasoningContent) {
             messageParts.push({
                 type: 'reasoning',
                 text: currentReasoningContent,
@@ -2668,6 +2683,7 @@ async function* processACPFullStream(
                     // ACP SDK sends 'delta' property, AI SDK expects 'text' property
                     // Handle both for compatibility
                     const textDelta = part.text ?? (part as unknown as { delta?: string }).delta ?? '';
+                    if (textDelta) closeCurrentReasoning();
                     currentTextContent += textDelta;
                     yield buildUIMessage();
                     break;
@@ -2699,10 +2715,15 @@ async function* processACPFullStream(
                     break;
 
                 case 'reasoning-delta': {
+                    // ACP SDK sends 'delta' property, AI SDK expects 'text' property
+                    // Handle both for compatibility
+                    const reasoningDelta = part.text ?? (part as unknown as { delta?: string }).delta ?? '';
+                    if (currentReasoningId === null && reasoningDelta) {
+                        currentReasoningId = part.id;
+                        currentReasoningContent = '';
+                    }
                     if (currentReasoningId === part.id) {
-                        // ACP SDK sends 'delta' property, AI SDK expects 'text' property
-                        // Handle both for compatibility
-                        const reasoningDelta = part.text ?? (part as unknown as { delta?: string }).delta ?? '';
+                        if (reasoningDelta) closeCurrentText();
                         currentReasoningContent += reasoningDelta;
                         yield buildUIMessage();
                     }
@@ -2725,8 +2746,9 @@ async function* processACPFullStream(
                     break;
 
                 case 'tool-input-start': {
-                    // Flush current text before tool - this ensures text before tool is finalized
-                    flushCurrentText();
+                    // Close what is open before the tool, so it keeps its place before it
+                    closeCurrentText();
+                    closeCurrentReasoning();
 
                     // Generate unique toolCallId to avoid duplicate id errors from Anthropic API
                     // Some providers (e.g., ACP) may return multiple tool_use blocks with the same id
@@ -2912,6 +2934,8 @@ async function* processACPFullStream(
                 case 'file': {
                     // File parts need url property - construct from base64 if available
                     const fileData = part.file as any;
+                    closeCurrentText();
+                    closeCurrentReasoning();
                     parts.push({
                         type: 'file',
                         url: fileData.url || (fileData.base64 ? `data:${fileData.mediaType};base64,${fileData.base64}` : ''),
@@ -3020,6 +3044,7 @@ import type {
     ToolInputAppendDelta,
     ToolOutputSetDelta,
 } from './streaming-delta-types';
+import { type OutputMark, OutputIdentity } from './output-identity';
 
 /**
  * Lightweight snapshot of a part — stores only LENGTHS and IDs for delta comparison.
@@ -3031,7 +3056,7 @@ interface PartSnapshot {
     textLen: number; // length of text — NOT the text itself
     state?: string;
     inputLens: Record<string, number>; // key → string length (NOT the string values)
-    outputId: number; // identity-based tracking — NOT the output object
+    output: OutputMark; // tells the output last sent; never keeps an output object alive
     toolCallId?: string;
     parentToolCallId?: string;
     asyncAgentLaunched?: boolean;
@@ -3071,35 +3096,15 @@ class StreamingDeltaTracker {
     private nextEpoch = 0;
     private syncInterval: number;
 
-    /** WeakMap-based output identity tracking — avoids retaining large output objects */
-    private outputIds = new WeakMap<object, number>();
-    private nextOutputId = 1;
+    /** Tells an unchanged output without retaining large output objects */
+    private outputs = new OutputIdentity();
 
     /** Reusable containers for fallback comparison — avoids allocation per iteration */
-    private _prevToolStates = new Map<string, { state?: string; outputId: number; index: number }>();
+    private _prevToolStates = new Map<string, { state?: string; output: OutputMark; index: number }>();
     private _handledToolCallIds = new Set<string>();
 
     constructor(syncInterval = 20) {
         this.syncInterval = syncInterval;
-    }
-
-    /**
-     * Get a stable numeric ID for an output object (for identity comparison).
-     * Uses WeakMap so the output can be GC'd when the stream moves on.
-     */
-    private getOutputId(output: unknown): number {
-        if (output == null) return 0;
-        if (typeof output !== 'object') {
-            // Primitive output — use a negative hash-like ID so it always triggers a delta.
-            // Primitives are rare for tool output; this conservative approach avoids missed changes.
-            return -this.nextOutputId++;
-        }
-        let id = this.outputIds.get(output as object);
-        if (id === undefined) {
-            id = this.nextOutputId++;
-            this.outputIds.set(output as object, id);
-        }
-        return id;
     }
 
     /**
@@ -3308,9 +3313,7 @@ class StreamingDeltaTracker {
                     } as PartUpdateDelta);
                 }
 
-                // Tool output/state: compare by identity (outputId) instead of reference
-                const currOutputId = this.getOutputId(c.output);
-                if (p.state !== c.state || p.outputId !== currOutputId) {
+                if (p.state !== c.state || !this.outputs.same(p.output, c.output)) {
                     state.lastSeq++;
                     deltas.push({
                         type: 'tool_output_set',
@@ -3378,7 +3381,7 @@ class StreamingDeltaTracker {
 
             for (let i = 0; i < prev.length; i++) {
                 if (prev[i].toolCallId) {
-                    prevToolStates.set(prev[i].toolCallId!, { state: prev[i].state, outputId: prev[i].outputId, index: i });
+                    prevToolStates.set(prev[i].toolCallId!, { state: prev[i].state, output: prev[i].output, index: i });
                 }
             }
             for (let i = 0; i < minLen; i++) {
@@ -3392,8 +3395,7 @@ class StreamingDeltaTracker {
                 if (!c.toolCallId || handledToolCallIds.has(c.toolCallId)) continue;
                 const prevTool = prevToolStates.get(c.toolCallId);
                 if (!prevTool) continue; // new tool, already handled by part_add
-                const currOutputId = this.getOutputId(c.output);
-                if (prevTool.state !== c.state || prevTool.outputId !== currOutputId) {
+                if (prevTool.state !== c.state || !this.outputs.same(prevTool.output, c.output)) {
                     state.lastSeq++;
                     deltas.push({
                         type: 'tool_output_set',
@@ -3450,7 +3452,7 @@ class StreamingDeltaTracker {
             textLen: (p.text ?? '').length,
             state: p.state,
             inputLens: this.captureInputLens(p.input),
-            outputId: this.getOutputId(p.output),
+            output: this.outputs.mark(p.output),
             toolCallId: p.toolCallId,
             parentToolCallId: p.parentToolCallId,
             asyncAgentLaunched: p.asyncAgentLaunched === true,
@@ -3476,7 +3478,7 @@ class StreamingDeltaTracker {
             snap.toolCallId = c.toolCallId;
             snap.parentToolCallId = c.parentToolCallId;
             snap.asyncAgentLaunched = c.asyncAgentLaunched === true;
-            snap.outputId = this.getOutputId(c.output);
+            if (!this.outputs.same(snap.output, c.output)) snap.output = this.outputs.mark(c.output);
             // Update input lengths — reuse object if possible
             this.updateInputLens(snap.inputLens, c.input);
         }
@@ -3490,7 +3492,7 @@ class StreamingDeltaTracker {
                     textLen: (c.text ?? '').length,
                     state: c.state,
                     inputLens: this.captureInputLens(c.input),
-                    outputId: this.getOutputId(c.output),
+                    output: this.outputs.mark(c.output),
                     toolCallId: c.toolCallId,
                     parentToolCallId: c.parentToolCallId,
                     asyncAgentLaunched: c.asyncAgentLaunched === true,
@@ -3617,6 +3619,8 @@ const reportPluginLiveness = (): void => {
     }, 300);
 };
 setPluginRegistryListener(reportPluginLiveness);
+// #382: chats that plugins carry in are the Go server's to answer.
+if (GO_PLUGIN_SET_URL) setChannelBridge(body => goBridgePost(GO_PLUGIN_SET_URL, '/__alma_go/pluginchannel-brain', body));
 // herdr's one-shot socket calls go through the Go server, which writes the
 // request before herdr's first read; herdr's 100ms poll otherwise delayed a
 // third to half of them (electron/herdr/client.ts setHerdrCallRelay).
@@ -4135,7 +4139,7 @@ async function goBridgePost(base: string, path: string, body: unknown): Promise<
         headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': GO_BRIDGE_SECRET },
         body: JSON.stringify(body),
     });
-    if (!res.ok) throw new Error(`Go bridge ${path}: HTTP ${res.status}`);
+    if (!res.ok) throw Object.assign(new Error(`Go bridge ${path}: HTTP ${res.status}`), { status: res.status });
     return res.json();
 }
 
@@ -4333,6 +4337,14 @@ async function ctFinishHold(turn: { messages: unknown[]; turnId?: unknown }): Pr
 // User turns between two checks of whether a thread's title still fits (followThreadTitle).
 const THREAD_TITLE_FOLLOW_TURNS = 4;
 
+function storedGitPrefs(row?: { settingsData: string }) {
+    try {
+        return gitPrefs(parseStoredSettings(row ?? databaseService.getSettings()));
+    } catch {
+        return gitPrefs(null);
+    }
+}
+
 export class APIServer {
     private app: express.Application;
     private server: import('http').Server | null = null;
@@ -4483,6 +4495,8 @@ export class APIServer {
     // controller and the generating_snapshot lists them (resumeSubagentsVisibly).
     // G6a: each change reaches Go's /ws/threads (stop_hold), which leaves the thread's stops to Node meanwhile.
     private startupSubagentResumes: Map<string, AbortController> = new NotifyingMap<string, AbortController>(threadId => this.sendStopHoldToGo(threadId));
+    private pendingStartupRecoveries: Map<string, number> = new Map();
+    private activeStartupRecoveries: Set<string> = new Set();
     private cronGenerationOwners = new WeakMap<AbortController, CronGenerationIdentity>();
     // Title generation is tied to a completed turn, never to rendering/opening
     // history. Dedupe concurrent completion paths and cap retries per process.
@@ -5244,6 +5258,10 @@ export class APIServer {
      * This is needed for ACP providers where tool execution happens internally.
      */
     private setupACPToolCallUpdateHandler(): void {
+        acpSessionManager.onContextUsage = (threadId, totalTokens, contextWindow) => {
+            const usagePercent = Math.round((totalTokens / contextWindow) * 1000) / 10;
+            this.broadcastThreadSync('context_usage_update', { threadId, totalTokens, contextWindow, usagePercent });
+        };
         acpSessionManager.setToolExecutionResultCallback((result: ACPToolExecutionResult) => {
             this.handleACPToolExecutionResult(result);
         });
@@ -6563,12 +6581,20 @@ export class APIServer {
                 }
                 const e2eEncryption = typeof req.body?.e2eEncryption === 'boolean' ? req.body.e2eEncryption : undefined;
                 const relayToken = typeof req.body?.relayToken === 'string' ? req.body.relayToken.trim() : undefined;
-                await this.mutateMobileRelaySettings(current => ({
+                await this.mutateMobileRelaySettings((current, stored) => ({
                     enabled: true,
                     serverUrl,
                     connectCode: current.connectCode || generateConnectCode(),
                     e2eEncryption: e2eEncryption ?? current.e2eEncryption,
-                    registrationKey: relayToken !== undefined ? relayToken || undefined : current.registrationKey,
+                    ...relayKeysForMove({
+                        from: current.serverUrl,
+                        to: serverUrl,
+                        current: current.registrationKey,
+                        given: relayToken,
+                        stored: stored?.registrationKeys,
+                        defaultUrl: DEFAULT_MOBILE_RELAY_URL,
+                        legacyUrl: LEGACY_MOBILE_RELAY_URL,
+                    }),
                 }));
                 res.json(this.getMobileRelayPublicStatus());
             } catch (error) {
@@ -9687,6 +9713,7 @@ export class APIServer {
             autoResumeOn: () => autoResumeUsageLimitOn(parseStoredSettings(databaseService.getSettings())),
             recapsOn: () => herdrRecapsOn(parseStoredSettings(databaseService.getSettings())),
             newWorkspacesOnTui: () => herdrNewWorkspacesOnTui(parseStoredSettings(databaseService.getSettings())),
+            gitPrefs: storedGitPrefs,
             worktreesDir: () => {
                 let setting = '';
                 try {
@@ -9758,6 +9785,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         // G158: with ALMA_GO_SWARMS=1 the Go server keeps them (server-go/internal/swarm).
         if (process.env.ALMA_GO_SWARMS !== '1') {
             const swarms = new SwarmService({
+                branch: (cwd, name) => gitService.generatedBranch(cwd, name, storedGitPrefs().branchPrefix),
                 dir: path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'swarms'),
                 herdr: boardHerdrHost,
                 changed: swarmId => this.broadcastThreadSync('swarm_changed', { swarmId }),
@@ -9788,6 +9816,13 @@ Write it in the same language as the user's message (or the agent's reply if the
             return 'started';
         };
         this.leadTurnForGo = leadTurn;
+        const installedCodingAgents = async () => {
+            const found = new Set<string>((await installedAgentKinds().catch(() => null)) ?? []);
+            for (const a of LEAD_CODING_AGENTS) {
+                if (agentInstalled(a as TaskAgent)) found.add(a);
+            }
+            return LEAD_CODING_AGENTS.filter(a => found.has(a));
+        };
         // G159: with ALMA_GO_LEADS=1 the Go server keeps them (server-go/internal/lead).
         const goLeads =
             process.env.ALMA_GO_LEADS === '1' && GO_PLUGIN_SET_URL
@@ -9893,13 +9928,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                         return { status: 503, body: { error: { message: "other computers are reached through the Alma desktop app, which isn't connected" } } };
                     return iabNativeHost.request('herdr-remote', { host: computerId, method, path: `/api/herdr/${p}`, body });
                 },
-                installedAgents: async () => {
-                    const found = new Set<string>((await installedAgentKinds().catch(() => null)) ?? []);
-                    for (const a of LEAD_CODING_AGENTS) {
-                        if (agentInstalled(a as TaskAgent)) found.add(a);
-                    }
-                    return LEAD_CODING_AGENTS.filter(a => found.has(a));
-                },
+                installedAgents: installedCodingAgents,
                 defaultAgent: () =>
                     defaultHerdrAgent(
                         parseStoredSettings(databaseService.getSettings()).chat?.coderAgentProviderId,
@@ -9946,7 +9975,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             host: {
                 project: id => legionProject(databaseService.getWorkspaceById(id)),
                 projectAt: cwd => legionProject(databaseService.getWorkspaceByPath(cwd, null)),
-                installedAgents: async () => (['claude', 'codex', 'pi', 'agy'] as const).filter(a => agentInstalled(a)),
+                installedAgents: installedCodingAgents,
                 computers: async () => {
                     if (!iabNativeHost.isConnected()) return [];
                     const r = await iabNativeHost.request('herdr-computers', {});
@@ -9991,7 +10020,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                         return rows.reduce(
                             (n, r) =>
                                 n +
-                                calculateCost(
+                                calculateCostOfTotals(
                                     { inputTokens: r.inputTokens, outputTokens: r.outputTokens, cachedInputTokens: r.cachedTokens, cacheWriteInputTokens: r.cacheWriteTokens },
                                     r.model ? this.resolveModelPricing(r.model) : undefined
                                 ).totalCost,
@@ -10619,7 +10648,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     return res.status(403).json({ error: 'forbidden path' });
                 }
                 if (!fs.existsSync(resolved)) return res.status(404).json({ error: 'not found' });
-                res.sendFile(resolved);
+                res.sendFile(resolved, { dotfiles: 'allow' });
             } catch (err: unknown) {
                 res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
             }
@@ -10789,21 +10818,18 @@ Write it in the same language as the user's message (or the agent's reply if the
         // own; everything else is the page and its files.
         const webDir = process.env.ALMA_HEADLESS === '1' ? process.env.ALMA_WEB_DIR : undefined;
         if (webDir && fs.existsSync(path.join(webDir, 'index.html'))) {
-            // The app's WebAssembly (desktop-native, almapack -web-only) is
-            // named by its content and comes gzipped beside it: a third of
-            // the bytes, kept for good.
+            // The app's WebAssembly and fonts (desktop-native, almapack
+            // -web-only) are named by their content and come gzipped: a
+            // third of the bytes, kept for good.
             // Sent from root, like express.static: a web dir under a dot
             // folder (~/.something/web) is not refused as a dotfile, and a
             // failure falls through to the plain file without these headers.
-            this.app.get(/^\/[\w.-]+\.wasm$/, webWasmHandler(webDir));
+            this.app.get(WEB_PACKED, webWasmHandler(webDir));
             this.app.use(
                 express.static(webDir, {
                     index: 'index.html',
                     maxAge: '7d',
-                    // Hashed assets can be cached; the shell must pick up an upgrade.
-                    setHeaders: (res, filePath) => {
-                        if (filePath.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
-                    },
+                    setHeaders: webFileHeaders,
                 })
             );
             console.log(`[Routes] Web UI served from ${webDir}`);
@@ -11282,6 +11308,17 @@ Write it in the same language as the user's message (or the agent's reply if the
                 return res.status(400).json({ error: 'Missing required fields' });
             }
 
+            // Validate before inserting, so a bad customHeaders shape is a
+            // 400 and does not leave a half-created provider behind.
+            let normalizedCustomHeaders: string | null | undefined;
+            if (customHeaders !== undefined) {
+                try {
+                    normalizedCustomHeaders = normalizeProviderCustomHeaders(customHeaders);
+                } catch (error) {
+                    return res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
+                }
+            }
+
             // Normalize common provider type aliases
             const TYPE_ALIASES: Record<string, string> = { gemini: 'google', 'google-gemini': 'google', gpt: 'openai', claude: 'anthropic', llama: 'ollama' };
             const normalizedType = TYPE_ALIASES[type.toLowerCase()] || type;
@@ -11314,7 +11351,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             if (apiFormat !== undefined) additionalUpdates.apiFormat = apiFormat;
             if (isResponseAPI !== undefined) additionalUpdates.isResponseAPI = isResponseAPI;
             if (useMaxCompletionTokens !== undefined) additionalUpdates.useMaxCompletionTokens = useMaxCompletionTokens;
-            if (customHeaders !== undefined) additionalUpdates.customHeaders = customHeaders;
+            if (customHeaders !== undefined) additionalUpdates.customHeaders = normalizedCustomHeaders;
             if (imageGenerationMode !== undefined) additionalUpdates.imageGenerationMode = imageGenerationMode;
             if (icon !== undefined) additionalUpdates.icon = icon;
             if (keyRoutes !== undefined) additionalUpdates.keyRoutes = sealKeyRoutes(keyRoutes, null);
@@ -11361,6 +11398,13 @@ Write it in the same language as the user's message (or the agent's reply if the
             if ('keyRoutes' in updates) updates.keyRoutes = sealKeyRoutes(updates.keyRoutes, oldProvider?.keyRoutes);
             // Several keys (one per line or comma-separated) are stored as `a,b`: a header cannot carry a new line.
             if (typeof updates.apiKey === 'string' && hasMultipleApiKeys(updates.apiKey)) updates.apiKey = splitApiKeys(updates.apiKey).join(',');
+            if ('customHeaders' in updates) {
+                try {
+                    updates.customHeaders = normalizeProviderCustomHeaders(updates.customHeaders);
+                } catch (error) {
+                    return res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
+                }
+            }
 
             const updatedProvider = databaseService.updateProvider(id, updates);
 
@@ -12201,13 +12245,12 @@ Write it in the same language as the user's message (or the agent's reply if the
                     const baseURL = provider.baseURL || 'https://api.openai.com/v1';
                     const isCustomBaseURL = !!provider.baseURL;
                     try {
-                        const response = await networkFetch(`${baseURL}/models`, {
-                            headers: {
-                                Authorization: `Bearer ${provider.apiKey}`,
-                                'Content-Type': 'application/json',
-                                ...gatewayListHeaders(provider),
-                            },
-                        });
+                        const listHeaders = {
+                            Authorization: `Bearer ${provider.apiKey}`,
+                            'Content-Type': 'application/json',
+                            ...gatewayListHeaders(provider),
+                        };
+                        const response = await networkFetch(`${baseURL}/models`, { headers: listHeaders });
 
                         if (response.ok) {
                             const data = await response.json();
@@ -12224,6 +12267,11 @@ Write it in the same language as the user's message (or the agent's reply if the
                                             magpie: isMagpieProvider(provider),
                                         }),
                                     }))
+                            );
+                            modelsWithCapabilities.push(
+                                ...(await fetchMagpieEmbedders(provider, items, `${baseURL}/models`, listHeaders, id =>
+                                    getModelCapabilitiesForApi(id, 'openai')
+                                ))
                             );
                         } else {
                             const errorText = await response.text().catch(() => response.statusText);
@@ -12796,16 +12844,17 @@ Write it in the same language as the user's message (or the agent's reply if the
                                 ? { 'x-api-key': provider.apiKey, 'anthropic-version': '2023-06-01' }
                                 : { Authorization: `Bearer ${provider.apiKey}` };
 
+                        const listHeaders = {
+                            ...authHeaders,
+                            'Content-Type': 'application/json',
+                            ...gatewayListHeaders(provider),
+                            ...customHeadersObj,
+                        };
                         let response: Awaited<ReturnType<typeof networkFetch>> | undefined;
+                        let listUrl = '';
                         for (const url of candidateUrls) {
-                            response = await networkFetch(url, {
-                                headers: {
-                                    ...authHeaders,
-                                    'Content-Type': 'application/json',
-                                    ...gatewayListHeaders(provider),
-                                    ...customHeadersObj,
-                                },
-                            });
+                            listUrl = url;
+                            response = await networkFetch(url, { headers: listHeaders });
                             if (response.ok) break;
                             console.warn(`[Models] Custom provider ${url} returned ${response.status} ${response.statusText}.`);
                         }
@@ -12833,6 +12882,11 @@ Write it in the same language as the user's message (or the agent's reply if the
                                         };
                                     })
                             );
+                            modelsWithCapabilities.push(
+                                ...(await fetchMagpieEmbedders(provider, items, listUrl, listHeaders, id =>
+                                    getModelCapabilitiesForApi(id, provider.apiFormat === 'anthropic' ? 'anthropic' : 'custom')
+                                ))
+                            );
                         } else {
                             // Fall through to stored models fallback below
                             throw new Error(response ? `HTTP ${response.status}: ${response.statusText}` : 'no response');
@@ -12853,7 +12907,10 @@ Write it in the same language as the user's message (or the agent's reply if the
                                 stored.map(async m => ({
                                     id: m.id,
                                     name: m.name || m.id,
-                                    capabilities: await getModelCapabilitiesForApi(m.id, 'custom'),
+                                    capabilities: {
+                                        ...(await getModelCapabilitiesForApi(m.id, 'custom')),
+                                        ...(storedEmbeds(m) ? { embedding: true } : {}), // only the gateway could say so
+                                    },
                                 }))
                             );
                         }
@@ -13336,6 +13393,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                             const currentAcpEffortCaps = {
                                 ...acpEffortCapabilities(getAcpEffortValues(sessionAny as AcpSessionResponseLike)),
                                 ...(acpSupportsFast(sessionAny as AcpSessionResponseLike) ? { acpFastMode: true } : {}),
+                                ...(acpSupportsUltrafast(sessionAny as AcpSessionResponseLike) ? { acpUltrafast: true } : {}),
                             };
                             // Flatten both flat options ({value, name}) and grouped SessionConfigSelectGroup
                             // entries ({group, name, options}) used by DeepSeek Harness (`dsh --profile acp`) (X: @CNSA0422).
@@ -13420,6 +13478,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                                     ? {
                                           ...acpEffortCapabilities(probed.effortValues),
                                           ...(probed.fast ? { acpFastMode: true } : {}),
+                                          ...(probed.ultrafast ? { acpUltrafast: true } : {}),
                                       }
                                     : modelId === currentAcpModel
                                       ? currentAcpEffortCaps
@@ -13537,6 +13596,9 @@ Write it in the same language as the user's message (or the agent's reply if the
                                 };
                             }
                             if (existing?.capabilities?.acpFastMode && !caps?.acpFastMode) caps = { ...caps, acpFastMode: true };
+                            if (existing?.capabilities?.acpUltrafast !== undefined && caps?.acpUltrafast === undefined) {
+                                caps = { ...caps, acpUltrafast: existing.capabilities.acpUltrafast };
+                            }
                             return caps;
                         })(),
                         apiFormat: m.apiFormat,
@@ -13964,7 +14026,7 @@ Write it in the same language as the user's message (or the agent's reply if the
      * gives the composer the agent's levels (and only then shows the Reasoning picker for it).
      * Writes and broadcasts only when they changed.
      */
-    recordAcpEffortLevels(providerId: string, modelId: string, values: string[], fast?: boolean): void {
+    recordAcpEffortLevels(providerId: string, modelId: string, values: string[], fast?: boolean, ultrafast = false): void {
         try {
             const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
             const models = (provider?.availableModels || []) as StoredProviderModel[];
@@ -13973,7 +14035,9 @@ Write it in the same language as the user's message (or the agent's reply if the
             const stored = models[index];
             const next = acpEffortCapabilities(values);
             // fast undefined: the reporter did not look (an older Go server), keep what is stored.
-            const fastSame = fast === undefined || !!stored.capabilities?.acpFastMode === fast;
+            const fastSame =
+                fast === undefined ||
+                (!!stored.capabilities?.acpFastMode === fast && !!stored.capabilities?.acpUltrafast === ultrafast);
             const hasNext = (next.acpEffortLevels?.length ?? 0) > 0;
             const effortSame =
                 sameAcpEffortLevels(stored.capabilities?.acpEffortLevels, next.acpEffortLevels ?? []) &&
@@ -13987,6 +14051,8 @@ Write it in the same language as the user's message (or the agent's reply if the
             }
             if (fast === true) capabilities.acpFastMode = true;
             else if (fast === false) delete capabilities.acpFastMode;
+            // A no is kept, so the catalog's word doesn't bring it back.
+            if (fast !== undefined && (ultrafast || capabilities.acpUltrafast !== undefined)) capabilities.acpUltrafast = ultrafast;
             const updated = models.map((m, i) => (i === index ? { ...m, capabilities } : m));
             const updatedProvider = databaseService.updateProviderAvailableModels(providerId, updated);
             if (updatedProvider) this.broadcastProviderSync('provider_updated', updatedProvider);
@@ -14026,8 +14092,17 @@ Write it in the same language as the user's message (or the agent's reply if the
     private acpSummaryModel(provider: Provider, modelId: string, threadId: string, workspacePath?: string): LanguageModel {
         return acpSummaryLanguageModelV3(
             { provider: 'acp', modelId, threadId },
-            async sessionKey => (await this.getAIModel(provider, modelId, { threadId: sessionKey, workspacePath })) as unknown as LanguageModelV3,
-            sessionKey => acpSessionManager.cleanupLocalSessions(sessionKey)
+            async (sessionKey, requestThreadId) => {
+                const thread = databaseService.getThreadById(requestThreadId);
+                const workspaceId = thread?.enableArtifacts && thread.artifactWorkspaceId ? thread.artifactWorkspaceId : thread?.workspaceId;
+                const workspace = workspaceId ? databaseService.getWorkspaceById(workspaceId) : undefined;
+                const cwd = workspacePath || workspace?.path;
+                const build = () => this.getAIModel(provider, modelId, { threadId: sessionKey, requestThreadId, workspacePath: cwd });
+                // The session key is temporary; host and per-chat settings belong to the original chat.
+                return (await (cwd ? remoteHostService.runWithWorkspaceHost(cwd, workspace?.remoteHostId, build) : build())) as unknown as LanguageModelV3;
+            },
+            sessionKey => acpSessionManager.cleanupLocalSessions(sessionKey),
+            { abortSignal: this.activeGenerations.get(threadId)?.signal }
         ) as unknown as LanguageModel;
     }
 
@@ -14039,11 +14114,14 @@ Write it in the same language as the user's message (or the agent's reply if the
             withTools?: boolean;
             // ACP-specific options
             threadId?: string;
+            /** Original chat when an isolated ACP helper session owns the model. */
+            requestThreadId?: string;
             workspacePath?: string;
             /** Alma's reasoning level to push to an agent that advertises a thinking-depth option (undefined: leave the agent's own). */
             reasoningEffort?: string;
             /** The chat's Fast choice for an agent that advertises a Fast switch (undefined: leave the agent's own). */
             fastMode?: boolean;
+            ultrafast?: boolean;
         }
     ): Promise<LanguageModel> {
         let model: any;
@@ -14057,7 +14135,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 const openai = createOpenAI({
                     apiKey: provider.apiKey,
                     baseURL: provider.baseURL || undefined,
-                    fetch: withResponsesMessageType(openaiNetworkFetch),
+                    fetch: withResponsesMessageType(wrapFetchWithRefusedParams(modelId, openaiNetworkFetch)),
                 });
                 // Use Responses API for gpt-5* models, Chat Completions API for others
                 if (openaiRequiresResponsesApi) {
@@ -14377,9 +14455,11 @@ Write it in the same language as the user's message (or the agent's reply if the
                 // promises (Discord: 小布haly).
                 const modelEntry = provider.availableModels?.find(m => m.id === modelId);
                 customHeadersObj = withModelHeaders(modelEntry?.customHeaders, customHeadersObj);
-                const modelFetch = withModelExtraBody(modelEntry?.extraBody, openaiNetworkFetch);
                 // The chat's id where Command Code (or a {{sessionId}} header) asks for one (Discord: cgyy).
                 customHeadersObj = withSessionHeaders(customHeadersObj, provider.baseURL, options?.threadId);
+                // A User-Agent the user set goes out as written: the SDK appends
+                // "ai-sdk/…" to it, and some gateways refuse that (Discord: weeme).
+                const modelFetch = withModelExtraBody(modelEntry?.extraBody, withCustomUserAgent(customHeadersObj, openaiNetworkFetch));
                 // Determine API format: use apiFormat if set, fallback to isResponseAPI for backwards compatibility;
                 // a model its gateway passes Responses through for goes on Responses (Magpie's Codex/Grok/Copilot GPT).
                 const format = resolveCustomApiFormat(provider, modelId);
@@ -14398,7 +14478,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     const openai = createOpenAI({
                         apiKey: provider.apiKey,
                         baseURL: provider.baseURL!,
-                        fetch: withResponsesMessageType(modelFetch),
+                        fetch: withResponsesMessageType(wrapFetchWithRefusedParams(modelId, modelFetch)),
                         headers: customHeadersObj,
                     });
                     model = openai.responses(modelId);
@@ -14436,7 +14516,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                         name: provider.name,
                         apiKey: provider.apiKey,
                         baseURL: provider.baseURL!,
-                        fetch: wrapFetchWithStreamUsageFallback(wrapFetchWithCacheControlFallback(customFetch)),
+                        fetch: wrapFetchWithStreamUsageFallback(wrapFetchWithCacheControlFallback(wrapFetchWithRefusedParams(modelId, customFetch))),
                         headers: customHeadersObj,
                         includeUsage: true,
                     });
@@ -14449,7 +14529,8 @@ Write it in the same language as the user's message (or the agent's reply if the
                 if (!options?.threadId) {
                     throw new Error('Thread ID is required for ACP provider');
                 }
-                const acpConfig = await this.buildAcpSessionConfig(provider, modelId, options.workspacePath, options.threadId);
+                const acpConfig = await this.buildAcpSessionConfig(provider, modelId, options.workspacePath, options.requestThreadId || options.threadId);
+                if (options.requestThreadId) acpConfig.requestThreadId = options.requestThreadId;
 
                 const acpProvider = await acpSessionManager.getOrCreateSession(options.threadId, provider.id, acpConfig);
                 // Key the agent's reported context window (usage_update.size) to the model the
@@ -14494,21 +14575,9 @@ Write it in the same language as the user's message (or the agent's reply if the
                     }
                 }
 
-                // Normalize model ID - handle cases where display name was used instead of actual ID
-                // e.g., "Default (recommended)" -> "default", "Opus" -> "opus"
-                // agy-acp is exempt: its model option *values* are display names ("Gemini 3 Pro"),
-                // and that exact string is what session/set_config_option expects back.
                 const isAgyAcp = provider.acpCommand === 'agy-acp';
-                // The CLI's own `agy acp` too: its ids are what it listed, and the first word
-                // of one is another model or none (Discord: 思维怪怪). Same for `dsh` whose
-                // option values are opaque JSON tuples `["provider","model"]` (X: @CNSA0422).
-                const keepsModelId = isAgyCommand(provider.acpCommand) || isDshCommand(provider.acpCommand) || modelId.startsWith('[');
-                let normalizedModelId = modelId;
-                if (!keepsModelId && (modelId.includes('(') || /^[A-Z]/.test(modelId))) {
-                    // Extract the first word and lowercase it
-                    normalizedModelId = modelId.split(/[\s(]/)[0].toLowerCase();
-                    console.log(`[ACP] Normalized model ID: "${modelId}" -> "${normalizedModelId}"`);
-                }
+                const normalizedModelId = acpAgentModelId(provider.acpCommand, modelId);
+                if (normalizedModelId !== modelId) console.log(`[ACP] Normalized model ID: "${modelId}" -> "${normalizedModelId}"`);
 
                 const acpModel = acpProvider.languageModel();
                 const rawModel = acpModel as unknown as AcpLanguageModelLike;
@@ -14558,7 +14627,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                         console.warn(`[ACP] Could not set session effort "${options.reasoningEffort}":`, effortError);
                     }
                     try {
-                        const applied = await syncAcpSessionFast(rawModel, options?.fastMode);
+                        const applied = await syncAcpSessionFast(rawModel, options?.fastMode, options?.ultrafast);
                         if (applied === 'config_option') console.log(`[ACP] Session Fast: applied ${options?.fastMode}`);
                     } catch (fastError) {
                         console.warn(`[ACP] Could not set session Fast ${options?.fastMode}:`, fastError);
@@ -14568,7 +14637,8 @@ Write it in the same language as the user's message (or the agent's reply if the
                             provider.id,
                             modelId,
                             getAcpEffortValues(rawModel.sessionResponse),
-                            acpSupportsFast(rawModel.sessionResponse)
+                            acpSupportsFast(rawModel.sessionResponse),
+                            acpSupportsUltrafast(rawModel.sessionResponse)
                         );
                     }
                 }
@@ -14661,7 +14731,11 @@ Write it in the same language as the user's message (or the agent's reply if the
     /** Provider (SDK) types whose APIs accept raw PDF file parts. */
     private static readonly PDF_CAPABLE_PROVIDER_TYPES = new Set(['anthropic', 'google', 'openai', 'copilot']);
 
-    private async processFilePartsToText(modelMessages: ModelMessage[], opts?: { pdfCapable?: boolean }): Promise<ModelMessage[]> {
+    private async processFilePartsToText(
+        modelMessages: ModelMessage[],
+        /** noPaths: whoever wrote has no tools and is not the user (#512) — no file is kept for tools, no path of this computer goes into the prompt. */
+        opts?: { pdfCapable?: boolean; noPaths?: boolean }
+    ): Promise<ModelMessage[]> {
         const decodeDataUrl = (dataUrl: string): { data: Buffer; isBase64: boolean } | undefined => {
             try {
                 if (!dataUrl.startsWith('data:')) return undefined;
@@ -14730,6 +14804,21 @@ Write it in the same language as the user's message (or the agent's reply if the
                         if (fileUrl && !fileUrl.startsWith('data:')) {
                             const inlined = await this.inlineLocalFileUrl(fileUrl, part.mediaType);
                             if (inlined) {
+                                // A model turn takes pictures only: a video the
+                                // agent sent goes as its path, not as 60 MB of
+                                // base64 in every request (postmortem 604).
+                                const sent = part.mediaType && !part.mediaType.startsWith('image/') ? decodeDataUrl(inlined)?.data : undefined;
+                                if (sent?.length) {
+                                    const filename = (part as { filename?: string }).filename;
+                                    let saved: string | undefined;
+                                    try {
+                                        saved = await materializeAttachment(this.attachmentsDir, sent, filename, part.mediaType);
+                                    } catch (e) {
+                                        console.error("[processFilePartsToText] Failed to save the assistant's file for tools:", e);
+                                    }
+                                    content.push({ type: 'text', text: sentFileNote(filename, part.mediaType, sent.length, saved) });
+                                    continue;
+                                }
                                 const semi = inlined.indexOf(';');
                                 const inlinedType = semi > 5 ? inlined.slice(5, semi) : part.mediaType;
                                 content.push({ ...part, mediaType: inlinedType, data: inlined } as typeof part);
@@ -14771,7 +14860,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 // does for local files — instead of an "omitted" placeholder.
                 // Byte-only clients (iOS, relay, chat bridges) had no path.
                 const saveForTools = async (mediaType: string, data: string | undefined): Promise<TextPart | undefined> => {
-                    if (!data) return undefined;
+                    if (!data || opts?.noPaths) return undefined;
                     try {
                         let bytes: Buffer | undefined;
                         if (data.startsWith('data:')) {
@@ -14976,7 +15065,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 newContent.push(trailingPlaceholder ?? part);
             }
 
-            processedMessages.push({ ...mm, content: await this.withAttachmentPathNotes(newContent) });
+            processedMessages.push({ ...mm, content: opts?.noPaths ? newContent : await this.withAttachmentPathNotes(newContent) });
         }
 
         return processedMessages;
@@ -17128,6 +17217,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         try {
             const { id: sourceThreadId } = req.params;
             const { targetMessageId, title } = req.body as { targetMessageId: string; title?: string };
+            const side = askedSideChat((req.body as { side?: unknown }).side);
 
             if (!targetMessageId) {
                 return res.status(400).json({ error: 'targetMessageId is required' });
@@ -17185,6 +17275,17 @@ Write it in the same language as the user's message (or the agent's reply if the
                 {
                     metadata: {
                         branchOf: sourceThreadId,
+                        // How many copies the clients leave out: those with parts,
+                        // as the loop below makes them.
+                        ...(side
+                            ? {
+                                  side: {
+                                      parent: sourceThreadId,
+                                      base: sourceThread.messages.slice(0, targetIndex + 1).filter(m => m.message.parts?.length).length,
+                                      run: side.run,
+                                  },
+                              }
+                            : {}),
                         ...(srcGroup ? { threadGroup: srcGroup } : {}),
                         ...(srcBot ? { botChat: { botId: srcBot } } : {}),
                         // A context window set for the chat is this one's too.
@@ -17593,11 +17694,13 @@ Write it in the same language as the user's message (or the agent's reply if the
      * created, whose summaries the final summary already merged) is compacted,
      * and the bubble is partially compacted up to the step that made the anchor
      * call. The new indicator records the bubble's id so the context gauge keeps
-     * trusting the bubble's real usage.
+     * trusting the bubble's real usage. A steered turn has several bubbles: the
+     * tail may start in an earlier one (liveTurnTail.ts).
      */
     private persistLiveCompactionAtTurnEnd(
         threadId: string,
         bubbleDbId: string,
+        earlierBubbleIds: string[],
         live: LiveTurnCompaction,
         historyUiIds: string[],
         turnStartedAtMs: number
@@ -17609,13 +17712,14 @@ Write it in the same language as the user's message (or the agent's reply if the
         // after, and the next send must find the indicator — so it is not
         // Go's (server-go/PLAN.md, compaction).
         databaseService.writeTransaction(() =>
-            this.persistLiveCompactionRows(threadId, bubbleDbId, live, historyUiIds, turnStartedAtMs)
+            this.persistLiveCompactionRows(threadId, bubbleDbId, earlierBubbleIds, live, historyUiIds, turnStartedAtMs)
         );
     }
 
     private persistLiveCompactionRows(
         threadId: string,
         bubbleDbId: string,
+        earlierBubbleIds: string[],
         live: LiveTurnCompaction,
         historyUiIds: string[],
         turnStartedAtMs: number
@@ -17625,59 +17729,46 @@ Write it in the same language as the user's message (or the agent's reply if the
             console.warn(`[AutoCompact] Live compaction not persisted: bubble ${bubbleDbId} not found`);
             return;
         }
-        const parts = (bubble.message as UIMessage).parts || [];
-        const stepStarts = parts.map((part, index) => (part.type === 'step-start' ? index : -1)).filter(index => index >= 0);
-        const stepBoundary = live.keepFromStep < stepStarts.length ? stepStarts[live.keepFromStep] : -1;
-        // The tool-call anchor is the FIRST tool call in the kept tail, which is
-        // at or after the tail's first step: a tail that opens with text-only
-        // steps (a long answer cut at the output limit, then auto-continued)
-        // starts earlier than its first tool call. The step index locates that
-        // first step directly. Keep from whichever is earlier — keeping a step
-        // the summary also covers costs a few redundant tokens, dropping a step
-        // the summary never saw loses it for good.
-        let toolAnchorPart = -1;
-        if (live.anchorToolCallId) {
-            const anchorIndex = parts.findIndex(part => (part as { toolCallId?: unknown }).toolCallId === live.anchorToolCallId);
-            if (anchorIndex >= 0) {
-                toolAnchorPart = anchorIndex;
-                while (toolAnchorPart > 0 && parts[toolAnchorPart].type !== 'step-start') toolAnchorPart--;
-            }
-        }
-        let keepFromPart = -1;
-        if (toolAnchorPart >= 0 && stepBoundary >= 0) {
-            keepFromPart = Math.min(toolAnchorPart, stepBoundary);
-            if (toolAnchorPart !== stepBoundary) {
-                console.log(
-                    `[AutoCompact] Live compaction kept tail on bubble ${bubbleDbId} starts at step ${live.keepFromStep} (part ${stepBoundary}); its first tool call ${live.anchorToolCallId} is at part ${toolAnchorPart}; keeping from part ${keepFromPart}`
-                );
-            }
-        } else {
-            keepFromPart = toolAnchorPart >= 0 ? toolAnchorPart : stepBoundary;
-        }
-        if (keepFromPart < 0) {
+        // A bubble steered away from before it had anything to keep has no row.
+        const turnBubbles = [...earlierBubbleIds.filter(id => id !== bubbleDbId), bubbleDbId].flatMap(id => {
+            const row = id === bubbleDbId ? bubble : databaseService.getMessageById(id);
+            return row ? [{ id, parts: (row.message as UIMessage).parts || [] }] : [];
+        });
+        const tail = liveTailStart(turnBubbles, live);
+        if (!tail) {
+            const steps = turnBubbles.reduce((sum, { parts }) => sum + parts.filter(part => part.type === 'step-start').length, 0);
             console.warn(
-                `[AutoCompact] Live compaction not persisted: kept-tail anchor ${live.anchorToolCallId ?? '(none)'} is not in bubble ${bubbleDbId} and step ${live.keepFromStep} is past its ${stepStarts.length} steps`
+                `[AutoCompact] Live compaction not persisted: kept-tail anchor ${live.anchorToolCallId ?? '(none)'} is not in bubble ${bubbleDbId} and step ${live.keepFromStep} is past its ${steps} steps`
             );
             return;
         }
+        const { id: keptDbId, parts } = turnBubbles[tail.bubble];
+        const keepFromPart = tail.part;
+        if (tail.toolCallPart !== undefined) {
+            console.log(
+                `[AutoCompact] Live compaction kept tail on bubble ${keptDbId} starts at step ${live.keepFromStep}; its first tool call ${live.anchorToolCallId} is at part ${tail.toolCallPart}; keeping from part ${keepFromPart}`
+            );
+        }
 
         const thread = databaseService.getThreadById(threadId);
-        const activePath = Array.isArray(thread?.metadata?.activePath) ? new Set(thread!.metadata!.activePath as string[]) : null;
+        const pathIds = Array.isArray(thread?.metadata?.activePath) ? (thread!.metadata!.activePath as string[]) : null;
+        const activePath = pathIds ? new Set(pathIds) : null;
         const historyIdSet = new Set(historyUiIds);
+        const foldedIds = new Set(rowsBeforeTail(pathIds ?? [], turnBubbles[0].id, keptDbId));
         const compactedDbIds: string[] = [];
         for (const row of databaseService.getMessagesByThreadId(threadId)) {
-            if (row.id === bubbleDbId || row.metadata?.isCompacted) continue;
+            if (row.id === keptDbId || row.metadata?.isCompacted) continue;
             if (activePath && !activePath.has(row.id)) continue;
             const uiId = row.id.replace(`${threadId}--`, '');
             const createdMs = Date.parse(row.createdAt || row.timestamp || '');
             const isThisTurnIndicator = row.metadata?.isCompactionIndicator === true && Number.isFinite(createdMs) && createdMs >= turnStartedAtMs;
-            if (!historyIdSet.has(uiId) && !isThisTurnIndicator) continue;
+            if (!historyIdSet.has(uiId) && !isThisTurnIndicator && !foldedIds.has(row.id)) continue;
             databaseService.updateMessageMetadata(row.id, { isCompacted: true });
             compactedDbIds.push(row.id);
         }
         if (keepFromPart > 0) {
-            databaseService.updateMessageMetadata(bubbleDbId, { compactedPartsBefore: keepFromPart });
-            compactedDbIds.push(bubbleDbId);
+            databaseService.updateMessageMetadata(keptDbId, { compactedPartsBefore: keepFromPart });
+            compactedDbIds.push(keptDbId);
         }
         for (const dbId of compactedDbIds) {
             const updated = databaseService.getMessageById(dbId);
@@ -17715,7 +17806,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         );
         this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(indicatorDbMsg));
         console.log(
-            `[AutoCompact] Persisted live compaction at turn end: ${compactedDbIds.length - (keepFromPart > 0 ? 1 : 0)} rows marked, bubble ${bubbleDbId} keeps parts from ${keepFromPart}/${parts.length}. ` +
+            `[AutoCompact] Persisted live compaction at turn end: ${compactedDbIds.length - (keepFromPart > 0 ? 1 : 0)} rows marked, bubble ${keptDbId} keeps parts from ${keepFromPart}/${parts.length}. ` +
                 `Tokens: ${live.originalTokens} -> ${live.compactedTokens}`
         );
     }
@@ -18921,10 +19012,21 @@ Write it in the same language as the user's message (or the agent's reply if the
                     // (meaning it was generated with the post-compact context)
                     if (lastCompactionIndex === -1 || i > lastCompactionIndex || msg.id === liveTurnMessageId) {
                         usageMessageId = msg.id;
-                        totalTokens = computeTotalContextTokens(usage.inputTokens, usage.outputTokens ?? 0, usage.cachedInputTokens ?? 0);
+                        totalTokens =
+                            typeof usage.contextTokens === 'number' && usage.contextTokens > 0
+                                ? usage.contextTokens
+                                : computeTotalContextTokens(usage.inputTokens, usage.outputTokens ?? 0, usage.cachedInputTokens ?? 0);
                     }
                     break;
                 }
+            }
+
+            const acpLive = acpSessionManager.getLiveContextUsage(threadId, parsed.providerId, parsed.modelId);
+            if (acpLive?.inflight) {
+                totalTokens = acpLive.used;
+                usageMessageId = undefined;
+            } else if (totalTokens === undefined && acpLive) {
+                totalTokens = acpLive.used;
             }
 
             if (totalTokens !== undefined && usageMessageId) {
@@ -18943,7 +19045,10 @@ Write it in the same language as the user's message (or the agent's reply if the
             if (totalTokens === undefined) {
                 // Scaled by this thread's measured wire/estimate ratio, or a fresh
                 // summary reads 45% and the next real request lands at 90%.
-                totalTokens = Math.round((estimateTotalContextTokens('', effectiveMessages) + this.fixedOverheadFor(threadId)) * this.wireRatioFor(threadId));
+                // An agent keeps its own context: what it compacted away is gone.
+                const counted =
+                    databaseService.getProviderByIdFromDatabaseOnly(parsed.providerId)?.type === 'acp' ? messagesSinceAgentCompaction(effectiveMessages) : effectiveMessages;
+                totalTokens = Math.round((estimateTotalContextTokens('', counted) + this.fixedOverheadFor(threadId)) * this.wireRatioFor(threadId));
             }
 
             const usagePercent = contextWindow > 0 ? (totalTokens / contextWindow) * 100 : 0;
@@ -19200,7 +19305,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             if (stats.total > 0) {
                 const configuredEmbeddingModel = settingsData.memory?.embeddingModel;
                 // Extract model ID, or use empty string if not configured (default model)
-                const configuredModelId = configuredEmbeddingModel ? extractModelId(configuredEmbeddingModel) : '';
+                const configuredModelId = configuredEmbeddingModel ? extractModelId(configuredEmbeddingModel) : 'text-embedding-3-small'; // what embeds when none is named
                 const storedModelId = memoryService.getStoredEmbeddingModel();
 
                 // Need rebuild if: stored model exists AND it differs from configured model
@@ -19615,7 +19720,8 @@ Write it in the same language as the user's message (or the agent's reply if the
                         b.providerId,
                         b.modelId,
                         b.levels.filter((v: unknown): v is string => typeof v === 'string'),
-                        typeof b.fast === 'boolean' ? b.fast : undefined
+                        typeof b.fast === 'boolean' ? b.fast : undefined,
+                        b.ultrafast === true
                     );
                 }
                 return true;
@@ -20378,7 +20484,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                         ...insertOptions,
                         skipFtsIndex: true,
                     });
-                    const persisted = inserted ? (databaseService.updateMessageMetadata(inserted.id, { stopped: true }) ?? inserted) : inserted;
+                    const persisted = inserted ? (databaseService.updateMessageMetadata(inserted.id, stoppedReplyMetadata(inserted.metadata)) ?? inserted) : inserted;
                     if (persisted) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(this.extractAndPersistImages(persisted)));
                 } catch (err) {
                     console.warn('[GoTurn] failed to persist the stopped turn snapshot:', err);
@@ -20438,6 +20544,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         turn.messages.push(...steers);
         if (attempt.messageStorageId) {
             this.settleSteeredBubble(attempt.messageStorageId);
+            (attempt.earlierBubbleIds ??= []).push(attempt.messageStorageId);
             this.pendingMessagePartInjections.delete(attempt.messageStorageId);
         }
         const uiMessageId = databaseService.generateId();
@@ -20517,6 +20624,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         turn.messages.push(...steers);
         if (attempt.messageStorageId) {
             if (fold.settle) this.settleSteeredBubble(attempt.messageStorageId);
+            (attempt.earlierBubbleIds ??= []).push(attempt.messageStorageId);
             this.pendingMessagePartInjections.delete(attempt.messageStorageId);
         }
         attempt.messageStorageId = fold.messageStorageId;
@@ -21328,6 +21436,18 @@ Write it in the same language as the user's message (or the agent's reply if the
             }
         });
         // end go-bridge(weixin brain)
+        // #382: a message the plugin that carries the chat is to send, or a
+        // voice message that came through one (whisper.cpp lives here).
+        this.app.post('/__alma_go/pluginchannel-rt', async (req, res) => {
+            if (!authorized(req)) return res.status(403).end();
+            const body = asRecord(req.body);
+            if (body.op !== 'transcribe') return res.json(await sendToPluginChannel(body));
+            try {
+                res.json({ text: await transcribeVoiceFile(String(body.path ?? ''), body.skipCloud === true) });
+            } catch (error) {
+                res.json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        });
         // go-bridge(threads, B22): the Go server serves GET /api/threads/:id,
         // branch, activate, message rollback and PUT /api/thread-briefs/config.
         // What they need from this process: the active generations, the
@@ -21609,6 +21729,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                         const modelId = typeof b.modelId === 'string' ? b.modelId : '';
                         const capabilities = await resolveModelCapabilities(providerId, modelId, { forApiResponse: false, threadId });
                         const contextWindow = effectiveContextWindow(contextLimitKey(providerId, modelId), capabilities.contextWindow);
+                        const acpLive = acpSessionManager.getLiveContextUsage(threadId, providerId, modelId);
                         return res.json({
                             contextWindow,
                             compactWindow: this.acpCompactWindowFor(providerId, modelId, contextWindow, threadId),
@@ -21617,6 +21738,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                             wireRatio: this.wireRatioFor(threadId),
                             hostZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
                             outputReserve: gaugeOutputReserve(capabilities.maxOutputTokens),
+                            ...(acpLive ? { acpContextUsed: acpLive.used, acpContextInflight: acpLive.inflight } : {}),
                         });
                     }
                 }
@@ -21840,6 +21962,9 @@ Write it in the same language as the user's message (or the agent's reply if the
                 return res.status(400).json({ error: 'Invalid settings data' });
             }
 
+            const gitError = gitSettingsError(settingsData);
+            if (gitError) return res.status(400).json({ error: gitError });
+
             // Validate defaultModel — reject image-only models
             const modelPaths = [
                 { key: 'chat.defaultModel', val: settingsData?.chat?.defaultModel },
@@ -21859,7 +21984,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             if (stats.total > 0) {
                 const newEmbeddingModel = settingsData.memory?.embeddingModel;
                 // Extract model ID, or use empty string if not configured (default model)
-                const newModelId = newEmbeddingModel ? extractModelId(newEmbeddingModel) : '';
+                const newModelId = newEmbeddingModel ? extractModelId(newEmbeddingModel) : 'text-embedding-3-small'; // what embeds when none is named
                 const storedModelId = memoryService.getStoredEmbeddingModel();
 
                 // Need rebuild if: stored model exists AND it differs from new model
@@ -21935,6 +22060,14 @@ Write it in the same language as the user's message (or the agent's reply if the
             // the effective value rather than an out-of-range one.
             if (mergedSettings.network && typeof mergedSettings.network === 'object' && !Array.isArray(mergedSettings.network)) {
                 normalizeStoredNetworkTimeouts(mergedSettings.network as Record<string, unknown>);
+            }
+
+            const embeddingModelOf = (settings: Record<string, any>): string => {
+                const model = settings.memory?.embeddingModel;
+                return typeof model === 'string' && model ? extractModelId(model) : '';
+            };
+            if (memoryService.noteEmbeddingModelSwitch(embeddingModelOf(existingData), embeddingModelOf(mergedSettings))) {
+                needsEmbeddingRebuild = true;
             }
 
             // Save settings as JSON string
@@ -22573,6 +22706,9 @@ Write it in the same language as the user's message (or the agent's reply if the
                     source,
                     noTools,
                     ephemeralModel,
+                    // Go picked a model for this turn because the chat's own cannot answer:
+                    // the chat keeps its own.
+                    standInModel,
                     ephemeralContext,
                     fromQuickChat,
                     hummingbirdContext,
@@ -22733,6 +22869,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     noTools,
                     ...(readOnly === true ? { readOnly: true } : {}),
                     ephemeralModel,
+                    standInModel: standInModel === true,
                     userMessageMetadata,
                     ephemeralContext,
                     fromQuickChat,
@@ -22760,21 +22897,17 @@ Write it in the same language as the user's message (or the agent's reply if the
                 // (not adopted) falls through to the normal turn.
                 if (this.goTurnBridge && process.env.ALMA_GO_TURNS === '1' && this.goBridgeSockets.has(sourceClient)) {
                     const sendToGo = (msg: Record<string, unknown>) => {
-                        if (sourceClient.readyState !== WebSocket.OPEN) return;
+                        const socket = sourceClient.readyState === WebSocket.OPEN ? sourceClient : this.goPathSocket(threadId);
                         // B28: turn_run moves Go's registry (the owner): numbered.
                         // B29: with the generation id of prepareTurn's set, which Go
                         // has applied before it (same socket, in order) and checks.
                         if (msg.op === 'turn_run') {
-                            const gid = generationId(this.activeGenerations.get(threadId));
-                            // B31: on the generation whose set Go acked in begin.
-                            const ackedGid = this.genSetAckedGid.get(threadId);
-                            this.genSetAckedGid.delete(threadId);
-                            if (gid > 0 && ackedGid === gid) console.log(`[GenSet] thread ${threadId}: turn_run on acked gid ${gid}`);
-                            else if (gid > 0) console.warn(`[GenSet] WARN thread ${threadId}: turn_run on gid ${gid}, acked ${ackedGid ?? 'none'}`);
-                            else console.log(`[GenSet] thread ${threadId}: turn_run with no generation (stopped during prepare)`);
-                            return this.sendGoRegFrame(sourceClient, { ...msg, gid }, threadId);
+                            void this.handoffPreparedGoTurn(threadId, msg.turn as Record<string, unknown>, sourceClient).catch(error =>
+                                console.error('[GoTurn] Handoff cleanup failed:', error)
+                            );
+                            return;
                         }
-                        sourceClient.send(JSON.stringify({ type: '__alma_go', ...msg }));
+                        if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: '__alma_go', ...msg }));
                     };
                     if (process.env.ALMA_CT_ROW_HOLD_MS && JSON.stringify(userMessage?.parts ?? []).includes('ct-hold-gen-set')) this.ctHoldGenSet.add(threadId);
                     const begun = await this.goTurnBridge.begin(threadId, model, userMessage ?? null, { ...turnOpts, goRowWrites: true }, {
@@ -22904,8 +23037,8 @@ Write it in the same language as the user's message (or the agent's reply if the
      * `threadId` (the frame's own when omitted) records which thread the frame
      * moves; a frame without one (a sync) moves every thread.
      */
-    private sendGoRegFrame(ws: WebSocket, msg: Record<string, unknown>, threadId?: string): void {
-        if (ws.readyState !== WebSocket.OPEN) return;
+    private sendGoRegFrame(ws: WebSocket, msg: Record<string, unknown>, threadId?: string): boolean {
+        if (ws.readyState !== WebSocket.OPEN) return false;
         const link = this.goRegLinks.get(ws);
         try {
             const tid = threadId ?? (typeof msg.threadId === 'string' ? msg.threadId : undefined);
@@ -22913,9 +23046,37 @@ Write it in the same language as the user's message (or the agent's reply if the
             // B31: a set Go has not acked yet is prepareTurn's placeholder window.
             if (link && seq && tid && msg.op === 'gen' && (msg.action === 'set' || msg.action === 'create') && typeof msg.gid === 'number') link.pendingSets.record(tid, msg.gid, seq);
             ws.send(JSON.stringify({ type: '__alma_go', ...msg, ...(seq ? { seq } : {}) }));
+            return true;
         } catch (err) {
             console.error(`[GoBridge] ${String(msg.op)} send failed:`, err);
+            return false;
         }
+    }
+
+    /** Prepare/compaction may outlive its bridge socket; never silently drop the runnable turn. */
+    private async handoffPreparedGoTurn(threadId: string, turn: Record<string, unknown>, source: WebSocket): Promise<void> {
+        const turnId = typeof turn.turnId === 'string' ? turn.turnId : '';
+        const bridge = this.goTurnBridge;
+        if (!bridge || !turnId) return;
+        await handoffGoTurn({
+            source,
+            current: () => this.goPathSocket(threadId),
+            ownsTurn: () => bridge.liveTurnId(threadId) === turnId,
+            send: socket => {
+                const gid = generationId(this.activeGenerations.get(threadId));
+                const ackedGid = this.genSetAckedGid.get(threadId);
+                this.genSetAckedGid.delete(threadId);
+                if (gid <= 0) return false;
+                if (ackedGid === gid) console.log(`[GenSet] thread ${threadId}: turn_run on acked gid ${gid}`);
+                else console.warn(`[GenSet] WARN thread ${threadId}: turn_run on gid ${gid}, acked ${ackedGid ?? 'none'}`);
+                return this.sendGoRegFrame(socket, { op: 'turn_run', turn, gid }, threadId);
+            },
+            fail: async error => {
+                if (bridge.liveTurnId(threadId) !== turnId) return;
+                console.warn(`[GoTurn] thread ${threadId}: prepared turn could not start: ${error.message}`);
+                await bridge.finish({ turnId, error: { name: 'GoTurnHandoffError', message: error.message } });
+            },
+        });
     }
 
     /**
@@ -24891,7 +25052,7 @@ Write it in the same language as the user's message (or the agent's reply if the
      * Every enabled `providerId:modelId` on this computer, in the order
      * GET /api/models lists them (DB providers, then plugin providers).
      */
-    private async listEnabledModelStrings(): Promise<string[]> {
+    private async listEnabledModelStrings(onPluginsUnread?: () => void): Promise<string[]> {
         const out: string[] = [];
         try {
             for (const provider of databaseService.getAllProviders()) {
@@ -24911,6 +25072,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             }
         } catch (err) {
             console.warn('[Models] listing plugin provider models failed:', err);
+            onPluginsUnread?.();
         }
         return out;
     }
@@ -24928,15 +25090,28 @@ Write it in the same language as the user's message (or the agent's reply if the
         } catch {
             /* ignore */
         }
+        let pluginsUnread = false;
         const pick = await pickAutomatedTurnModel({
             threadModel: preferred || databaseService.getThreadById(threadId)?.model,
             defaultModel,
             recentThreadModels: () => databaseService.getRecentThreadModels(threadId),
-            enabledModels: () => this.listEnabledModelStrings(),
+            enabledModels: () =>
+                this.listEnabledModelStrings(() => {
+                    pluginsUnread = true;
+                }),
             resolveUnprefixed: id => this.resolveUnprefixedModel(id),
             isAllowed: m => checkModelAgainstBoundary(threadId, m) === null,
+            mightStillAnswer: m => {
+                if (m.startsWith('plugin:')) return pluginsUnread;
+                const at = m.indexOf(':');
+                return modelMightStillAnswer(
+                    databaseService.getAllProviders().find(p => p.id === m.slice(0, at)),
+                    m.slice(at + 1)
+                );
+            },
         });
-        if (pick && pick.source !== 'thread') console.log(`[${logTag}] thread ${threadId} has no usable model; using ${pick.model} (${pick.source})`);
+        if (pick?.source === 'thread-unlisted') console.log(`[${logTag}] thread ${threadId}: ${pick.model} is in no model list right now; kept`);
+        else if (pick && pick.source !== 'thread') console.log(`[${logTag}] thread ${threadId} has no usable model; using ${pick.model} (${pick.source})`);
         return pick?.model;
     }
 
@@ -25760,11 +25935,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         const transcript = buildTranscript(
             rows.slice(-12).map((m: any) => {
                 const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                const text = (msg?.parts ?? [])
-                    .filter((part: any) => part?.type === 'text' || part?.type === 'tool-result')
-                    .map((part: any) => (typeof part.text === 'string' ? part.text : JSON.stringify(part.output ?? '').slice(0, 500)))
-                    .join('\n');
-                return { role: String(msg?.role ?? 'assistant'), text };
+                return { role: String(msg?.role ?? 'assistant'), text: goalMessageText(msg?.parts) };
             })
         );
 
@@ -25975,7 +26146,12 @@ Write it in the same language as the user's message (or the agent's reply if the
             // unfinished trailing thinking for the answer (trailingReasoningAnswer.ts).
             const needsStoppedMark = source.role === 'assistant' && target.metadata?.stopped !== true;
             if (!stoppedParts && !needsStoppedMark) continue;
-            if (needsStoppedMark) databaseService.updateMessageMetadata(target.id, { stopped: true });
+            if (needsStoppedMark) {
+                // Only the current assistant owns the turn. Child rows and
+                // the fallback last row may belong to already finished work.
+                const patch = target.id === inflight?.messageStorageId ? stoppedReplyMetadata(target.metadata) : { stopped: true };
+                databaseService.updateMessageMetadata(target.id, patch);
+            }
             const result = stoppedParts
                 ? databaseService.updateMessageContent(target.id, { ...source, parts: stoppedParts } as any)
                 : databaseService.getMessageById(target.id);
@@ -26133,18 +26309,25 @@ Write it in the same language as the user's message (or the agent's reply if the
             const sqlite = databaseService.getSqlite();
             if (!sqlite) return;
 
-            // Find messages with stuck tool or reasoning states (only recent — within last 30 minutes)
+            // Find messages with stuck tool, reasoning or text states: recent ones (within the last
+            // 30 minutes), and those of a thread still marked generating however old they are — a
+            // reply's row is created when its turn starts, and a turn can run for hours (#652).
+            // Same as the Go server's staleRowsSQL (server-go/internal/startup).
             const cutoffTime = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+            const unfinishedPart = `(m.message LIKE '%"state":"input-available"%'
+                        OR m.message LIKE '%"state":"input-streaming"%'
+                        OR m.message LIKE '%"state":"streaming"%')`;
             const rows = sqlite
                 .prepare(
-                    `SELECT id, message FROM chat_messages
-                     WHERE (message LIKE '%"state":"input-available"%'
-                        OR message LIKE '%"state":"input-streaming"%'
-                        OR (message LIKE '%"type":"reasoning"%' AND message LIKE '%"state":"streaming"%'))
-                        AND created_at > ?
-                     ORDER BY created_at DESC LIMIT 100`
+                    `SELECT id, message FROM (
+                     SELECT m.id, m.message, m.created_at, 0 AS place FROM chat_threads t CROSS JOIN chat_messages m ON m.thread_id = t.id
+                        WHERE t.is_generating = 1 AND m.created_at <= ? AND ${unfinishedPart}
+                     UNION ALL
+                     SELECT m.id, m.message, m.created_at, 1 FROM chat_messages m
+                        WHERE m.created_at > ? AND ${unfinishedPart})
+                     ORDER BY place, created_at DESC LIMIT 100`
                 )
-                .all(cutoffTime) as Array<{ id: string; message: string }>;
+                .all(cutoffTime, cutoffTime) as Array<{ id: string; message: string }>;
 
             let fixed = 0;
             for (const row of rows) {
@@ -26160,7 +26343,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                         updated = true;
                         return { ...part, state: 'output-error', errorText: 'Interrupted (app restarted)' };
                     }
-                    if (part.type === 'reasoning' && part.state === 'streaming') {
+                    if ((part.type === 'reasoning' || part.type === 'text') && part.state === 'streaming') {
                         updated = true;
                         return { ...part, state: 'done' };
                     }
@@ -26366,38 +26549,15 @@ Output ONLY the folder name, nothing else.`,
         }
     }
 
-    // Get memory settings from app settings
-    /**
-     * Resolve all platform:userId aliases for the same person by scanning people profiles.
-     * E.g. if someone.md has telegram_id:12345 and discord_id:67890,
-     * given "telegram:12345" returns ["telegram:12345", "discord:67890"].
-     */
-    private resolveLinkedUserIds(primaryUserId: string): string[] {
+    private telegramOwnerId(): string | number | undefined {
         try {
-            const peopleDir = path.join(os.homedir(), '.config', 'alma', 'people');
-            if (!fs.existsSync(peopleDir)) return [primaryUserId];
-            const files = fs.readdirSync(peopleDir).filter(f => f.endsWith('.md'));
-            for (const file of files) {
-                const content = fs.readFileSync(path.join(peopleDir, file), 'utf-8');
-                // Parse YAML frontmatter
-                const fmMatch = content.match(/^---\n([\s\S]*?)\n---/);
-                if (!fmMatch) continue;
-                const fm = fmMatch[1];
-                const telegramMatch = fm.match(/telegram_id:\s*"?(\d+)"?/);
-                const discordMatch = fm.match(/discord_id:\s*"?(\d+)"?/);
-                const ids: string[] = [];
-                if (telegramMatch) ids.push(`telegram:${telegramMatch[1]}`);
-                if (discordMatch) ids.push(`discord:${discordMatch[1]}`);
-                if (ids.includes(primaryUserId) && ids.length > 1) {
-                    return ids;
-                }
-            }
+            return JSON.parse(databaseService.getSettings()?.settingsData ?? '{}')?.telegram?.ownerId;
         } catch {
-            /* ignore */
+            return undefined;
         }
-        return [primaryUserId];
     }
 
+    // Get memory settings from app settings
     private getMemorySettings(): {
         enabled: boolean;
         autoSummarize: boolean;
@@ -26472,29 +26632,31 @@ Output ONLY the folder name, nothing else.`,
 
             const result = await generateText({
                 model: aiModel,
-                instructions: `You are a query optimizer for semantic memory search. Transform the user's message into English search terms.
+                instructions: `You are a query optimizer for semantic memory search. Turn the user's message into the words the wanted memory would be written in.
 
 ## Key Rules
-1. ALWAYS output in English, regardless of input language
+1. Write in the language of the user's message. Memories are kept in the language they were said in, so never translate
 2. Think: what stored facts would answer this question?
-3. Memories are stored like: "User's name is John", "User works as engineer", "User likes Python"
-4. For broad queries about the user, list multiple specific attributes
+3. Memories are stored like: "User's name is John", "用户在用 Go 重写支付服务", "The team chose PostgreSQL over MongoDB on 2026-03-02"
+4. Keep names, project names, file names, code identifiers, versions, error messages, numbers and dates exactly as written
+5. Keep a time range as it was said: "最近一周" stays "最近一周", it is not "this week". Never add a time the message doesn't have
+6. Only a broad question about the user as a person lists several attributes. Any other message keeps its own subject, with nothing narrowed and nothing added
 
 ## Examples
 
-"我叫什么" → "User's name is"
+"我叫什么" → "用户的名字是"
 "What's my job?" → "User works as occupation job"
-"我喜欢吃什么" → "User likes food eat"
-"介绍一下我" → "User's name is, User works as, User likes, User lives in"
-"Help me with React" → "User React programming frontend"
-"我住在哪里" → "User lives in location city"
-"Remember my favorite color?" → "User's favorite color is"
-"你还记得我的爱好吗" → "User's hobbies are, User likes"
-"Tell me about myself" → "User's name is, User works as, User lives in, User likes"
+"介绍一下我" → "用户的名字是，用户的工作是，用户喜欢，用户住在"
 "What do you know about me?" → "User's name, User works, User lives, User likes, User prefers"
+"最近一周我在做什么研发项目" → "用户最近一周在做的研发项目，研发进展"
+"2026年3月2日至6日 支付服务进展" → "2026年3月2日至6日 支付服务进展"
+"Why did we drop MongoDB?" → "decision to drop MongoDB, reason, what replaced it"
+"上次那个 ERR_CONN_RESET 是怎么解决的" → "ERR_CONN_RESET 的原因和解决办法"
+"What's left on parser-v2 since last month?" → "parser-v2 remaining work since last month"
+"Help me with React" → "User React programming frontend"
 
 ## Output
-English only. Match the storage format. No quotes around output.`,
+One line, in the language of the user's message. Match the storage format. No quotes around output.`,
                 messages: [
                     {
                         role: 'user',
@@ -26567,7 +26729,7 @@ English only. Match the storage format. No quotes around output.`,
         onProgress?.({ stage: 'retrieving', message: 'Retrieving memories...' });
         const beside = this.activityBeside(server, userMessage);
         try {
-            const found = await mcpMemorySearch(server, userMessage, memorySettings.maxRetrievedMemories);
+            const found = await mcpMemorySearch(server, userMessage, memorySettings.maxRetrievedMemories, undefined, threadProjectFolder(threadId));
             if (found === null) throw new Error(`${server} is not connected or has no memory search tool`);
             const activity = await beside;
             const usedMemories = [...found.map(m => ({ id: m.id, content: m.content })), ...activity.usedMemories];
@@ -26644,7 +26806,7 @@ English only. Match the storage format. No quotes around output.`,
             }
 
             const queryEmbedding = await memoryService.generateEmbedding(searchQuery, embeddingProvider);
-            const linkedIds = userId ? this.resolveLinkedUserIds(userId) : undefined;
+            const linkedIds = userId ? linkedUserIds(userId) : undefined;
             const relevantMemories = await memoryService.searchMemories(queryEmbedding, {
                 limit: memorySettings.maxRetrievedMemories,
                 threshold: memorySettings.similarityThreshold,
@@ -27317,6 +27479,14 @@ Do NOT include any explanation, just output the title directly.${
             }
         }
 
+        // A group's notification is not what the user said (X: @0x0000001b).
+        const threadRows = databaseService.getMessagesByThreadId(threadId);
+        if (answersOthers(threadRows)) {
+            console.log("[Memory] Skipping - the turn answered somebody else's message, not the user's");
+            return emptyResult;
+        }
+        const othersIds = othersMessageIds(threadRows);
+
         const embeddingProvider = this.getEmbeddingProvider();
         if (!embeddingProvider) {
             console.log('[Memory] No embedding provider available for memory storage');
@@ -27353,16 +27523,18 @@ Do NOT include any explanation, just output the title directly.${
         // Format: "platform:userId" (e.g. "telegram:12345") to avoid cross-platform ID collisions
         let memoryUserId: string | undefined;
         let memoryPlatform: string | undefined;
+        let memoryChatId = '';
         // Get platform + userId from channel mapping
         try {
             const sqlite = databaseService.getSqlite();
             if (sqlite) {
                 // An attached (/continue) chat follows a desktop thread: its memories stay the app's.
                 const row = sqlite
-                    .prepare('SELECT platform, external_user_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 AND COALESCE(attached, 0) = 0 LIMIT 1')
-                    .get(threadId) as { platform: string; external_user_id: string } | undefined;
+                    .prepare('SELECT platform, external_user_id, external_chat_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 AND COALESCE(attached, 0) = 0 LIMIT 1')
+                    .get(threadId) as { platform: string; external_user_id: string; external_chat_id: string } | undefined;
                 if (row) {
                     memoryPlatform = row.platform;
+                    memoryChatId = row.external_chat_id;
                     memoryUserId = `${row.platform}:${row.external_user_id}`;
                 }
             }
@@ -27378,8 +27550,20 @@ Do NOT include any explanation, just output the title directly.${
                 memoryUserId = `${memoryPlatformForId(memoryPlatform, idMatch[1])}:${idMatch[1]}`;
             }
         }
-        const memoryLinkedIds = memoryUserId ? this.resolveLinkedUserIds(memoryUserId) : undefined;
+        const memoryLinkedIds = memoryUserId ? linkedUserIds(memoryUserId) : undefined;
+        // Whether someone else than the owner speaks in these turns: the owner's memories are not theirs to delete.
+        let memoryGuest = false;
         if (memoryUserId) {
+            const said = messages
+                .slice(-4)
+                .filter(m => m.role === 'user' && !othersIds.has(m.id))
+                .map(m => this.extractTextFromUIMessage(m));
+            const users = said.flatMap(t => [...t.matchAll(/\[id:(\d+)\]/g)].map(m => `${memoryPlatformForId(memoryPlatform, m[1])}:${m[1]}`));
+            memoryGuest = isMemoryGuest(
+                [memoryUserId, ...users],
+                ownerUserIds(this.telegramOwnerId()),
+                memoryChatId.startsWith('-') || said.some(t => t.startsWith('[From: '))
+            );
             console.log(
                 `[Memory] Using userId namespace: ${memoryUserId}${memoryLinkedIds && memoryLinkedIds.length > 1 ? ` (linked: ${memoryLinkedIds.join(', ')})` : ''}`
             );
@@ -27401,9 +27585,10 @@ Do NOT include any explanation, just output the title directly.${
             const conversationText = recentMessages
                 .map(m => {
                     const text = this.extractTextFromUIMessage(m);
-                    return `${m.role}: ${text}`;
+                    return `${othersIds.has(m.id) ? 'others' : m.role}: ${text}`;
                 })
                 .join('\n\n');
+            const othersHint = recentMessages.some(m => othersIds.has(m.id)) ? OTHERS_HINT : '';
 
             // Detect if this is a group chat thread — if so, only memorize the owner's info
             const { channelMappingService } = await import('./channels/channel-mapping');
@@ -27415,7 +27600,7 @@ Do NOT include any explanation, just output the title directly.${
 
             const userWordsOf = (ms: typeof messages) =>
                 ms
-                    .filter(m => m.role === 'user')
+                    .filter(m => m.role === 'user' && !othersIds.has(m.id))
                     .map(m => this.extractTextFromUIMessage(m))
                     .join('\n');
             const result = await generateText({
@@ -27423,6 +27608,7 @@ Do NOT include any explanation, just output the title directly.${
                 instructions:
                     MEMORY_SUMMARIZATION_PROMPT +
                     ownerHint +
+                    othersHint +
                     memoryLanguageLine(
                         // The last turns' words, else the whole conversation's,
                         // else the language most memories are in (Discord: Lifesign).
@@ -27508,6 +27694,7 @@ Do NOT include any explanation, just output the title directly.${
                         limit: 10,
                         threshold: 0, // Get top candidates regardless of score
                         userIds: memoryLinkedIds,
+                        ownOnly: memoryGuest,
                     });
 
                     if (candidates.length === 0) {
@@ -27644,7 +27831,7 @@ Be precise - only select memories that truly match what the user wants to delete
             }
 
             // Cleanup outdated temporary memories based on conversation context
-            await this.cleanupTemporaryMemories(conversationText, aiModel, embeddingProvider, deletedMemories, memoryLinkedIds);
+            await this.cleanupTemporaryMemories(conversationText, aiModel, embeddingProvider, deletedMemories, memoryLinkedIds, memoryGuest);
         } catch (error) {
             console.error('[Memory] Error summarizing and storing memories:', error);
         }
@@ -27660,7 +27847,8 @@ Be precise - only select memories that truly match what the user wants to delete
         aiModel: LanguageModel,
         embeddingProvider: EmbeddingProvider,
         deletedMemories: Array<{ id: string; content: string }>,
-        memoryLinkedIds?: string[]
+        memoryLinkedIds?: string[],
+        memoryGuest = false
     ): Promise<void> {
         try {
             // Generate embedding for the conversation to find related temporary memories
@@ -27671,6 +27859,7 @@ Be precise - only select memories that truly match what the user wants to delete
                 limit: 20,
                 threshold: 0.3, // Lower threshold to catch potentially related memories
                 userIds: memoryLinkedIds,
+                ownOnly: memoryGuest,
             });
 
             // Filter to only temporary memories
@@ -28357,6 +28546,11 @@ ${memoryList}`;
             messages.splice(0, messages.length, ...projectBotPerspective(messages, opts?.botId));
         }
 
+        // Snapshot the clean messages before ephemeralContext / QuickChat
+        // screen context injection so pre-turn tool/skill/memory analysis
+        // inspects the user's actual prompt rather than injected boilerplate.
+        const analysisMessages: UIMessage[] = [...messages];
+
         // Inject ephemeral context (platformHint, groupChatContext, etc.) into the last user message.
         // This context is NOT stored in DB — it's only included in the current AI request.
         // This prevents the "snowball" effect where each stored message carries its own copy
@@ -28516,8 +28710,9 @@ ${memoryList}`;
         // The model is persisted in the same write: a switch-back during that window
         // re-reads the thread and must not resurrect the previous model in the picker
         // (the next send would then silently use it). Ephemeral switches (image gen) excepted.
-        databaseService.updateThread(threadId, { isGenerating: true, ...(opts?.ephemeralModel ? {} : { model }) });
-        this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: true, model, ...(opts?.ephemeralModel ? { ephemeralModel: true } : {}) });
+        const once = opts?.ephemeralModel || opts?.standInModel;
+        databaseService.updateThread(threadId, { isGenerating: true, ...(once ? {} : { model }) });
+        this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: true, model, ...(once ? { ephemeralModel: true } : {}) });
 
         // Get the thread's workspace for tool execution context
         const thread = databaseService.getThreadById(threadId);
@@ -28595,12 +28790,14 @@ ${memoryList}`;
                         fs.mkdirSync(path.dirname(targetPath), { recursive: true });
 
                         // Fetch latest from remote and get the ref to base the new branch on
-                        const startPoint = await gitService.fetchAndGetLatestRef(workspace.path, workspace.autoWorktreeBaseBranch);
+                        const prefs = storedGitPrefs();
+                        const startPoint = await gitService.fetchAndGetLatestRef(workspace.path, workspace.autoWorktreeBaseBranch, prefs);
+                        const branch = await gitService.generatedBranch(workspace.path, worktreeName, prefs.branchPrefix);
 
                         console.log(`[AutoWorktree] Creating worktree at: ${targetPath}${startPoint ? ` (based on ${startPoint})` : ''}`);
 
                         // Create worktree using native git with custom path, based on latest upstream
-                        const worktreeResult = await gitService.createWorktree(workspace.path, worktreeName, targetPath, true, startPoint || undefined);
+                        const worktreeResult = await gitService.createWorktree(workspace.path, branch, targetPath, true, startPoint || undefined);
 
                         // Run dependency setup in background (copies node_modules, .env, etc.)
                         worktrunkService.runDependencySetup(worktreeResult.path).catch(err => {
@@ -28609,7 +28806,7 @@ ${memoryList}`;
 
                         // Create a linked workspace entry for this worktree
                         const now = new Date().toISOString();
-                        const displayName = `${workspace.name} (${worktreeName})`;
+                        const displayName = `${workspace.name} (${branch})`;
                         const newWorkspace = databaseService.createWorkspace({
                             path: worktreeResult.path,
                             name: displayName,
@@ -28617,7 +28814,7 @@ ${memoryList}`;
                             showInList: true,
                             isWorktree: true,
                             parentWorkspaceId: workspace.id,
-                            worktreeBranch: worktreeName,
+                            worktreeBranch: branch,
                             createdAt: now,
                             updatedAt: now,
                         });
@@ -28636,7 +28833,7 @@ ${memoryList}`;
                             this.broadcastThreadSync('thread_updated', updatedThread);
                         }
 
-                        console.log(`[AutoWorktree] Created worktree for thread ${threadId}: ${worktreeResult.path} (branch: ${worktreeName})`);
+                        console.log(`[AutoWorktree] Created worktree for thread ${threadId}: ${worktreeResult.path} (branch: ${branch})`);
 
                         // Auto-rename worktree branch based on user's request message (in background)
                         if (userMessage) {
@@ -28648,10 +28845,11 @@ ${memoryList}`;
                             const userText = this.extractTextFromUIMessage(uiMsg);
                             if (userText) {
                                 const capturedWorkspacePath = worktreeResult.path;
-                                const capturedWorktreeName = worktreeName;
+                                const capturedWorktreeName = branch;
                                 const capturedNewWorkspaceId = newWorkspace.id;
                                 const capturedParentWorkspaceName = workspace.name;
                                 this.generateBranchNameFromUserMessage(userText)
+                                    .then(name => name && gitService.generatedBranch(capturedWorkspacePath, name, storedGitPrefs().branchPrefix))
                                     .then(newBranchName => {
                                         if (newBranchName && newBranchName !== capturedWorktreeName) {
                                             console.log(`[AutoWorktree] Renaming branch: ${capturedWorktreeName} -> ${newBranchName}`);
@@ -28692,6 +28890,24 @@ ${memoryList}`;
             }
         }
 
+        // Ends the turn before it starts, with the reason: the thread is already
+        // marked generating and would stay "thinking" for good.
+        const endWithoutFolder = (text: string) => {
+            if (this.activeGenerations.get(threadId) === abortController) this.activeGenerations.delete(threadId);
+            databaseService.updateThread(threadId, { isGenerating: false });
+            this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+            this.broadcastThreadSync('generation_error', { threadId, source: opts?.source, model, error: text });
+        };
+
+        // The chat's folder may be one macOS holds back until somebody answers its
+        // question on the Mac: every read there would wait for good, and with four
+        // of them so would every other chat's (postmortem 691, #585).
+        if (workspacePath && !workspaceHostId && !(await folderAnswers(workspacePath, 12_000))) {
+            console.error(`[Workspace] ${workspacePath} does not answer; ending the turn of thread ${threadId}`);
+            endWithoutFolder(silentFolderText(workspacePath));
+            throw new Error(silentFolderText(workspacePath));
+        }
+
         // If the thread still has no workspace, assign a temporary one. This must
         // happen regardless of message count: a tool-running turn without a real
         // workspace would otherwise fall back to the app's own directory (DEFAULT).
@@ -28730,6 +28946,11 @@ ${memoryList}`;
                         () => databaseService.createSessionWorkspace(hint, slugOverride),
                         () => databaseService.createTemporaryWorkspace()
                     );
+                    if (!(await folderAnswers(provisioned.path, 5000))) {
+                        const silent = provisioned;
+                        provisioned = databaseService.createTemporaryWorkspace();
+                        databaseService.deleteWorkspace(silent.id);
+                    }
                 }
                 console.log(`[Workspace] Provisioned session workspace: id=${provisioned.id}, path=${provisioned.path}`);
                 const updateResult = databaseService.updateThread(threadId, { workspaceId: provisioned.id });
@@ -28746,19 +28967,10 @@ ${memoryList}`;
                 console.log(`[Workspace] Session workspace ready for thread ${threadId}: ${workspacePath}`);
             } catch (error) {
                 // No folder could be made for the chat (Windows Defender's Controlled
-                // Folder Access refusing Documents, a full or read-only disk). The
-                // thread is already marked generating: end the turn with the reason
-                // instead of leaving it "thinking" for good (Discord: bang).
+                // Folder Access refusing Documents, a full or read-only disk): end the
+                // turn with the reason (Discord: bang).
                 console.error(`[Workspace] Could not create a workspace for thread ${threadId}:`, error);
-                if (this.activeGenerations.get(threadId) === abortController) this.activeGenerations.delete(threadId);
-                databaseService.updateThread(threadId, { isGenerating: false });
-                this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
-                this.broadcastThreadSync('generation_error', {
-                    threadId,
-                    source: opts?.source,
-                    model,
-                    error: workspaceFailureText(error),
-                });
+                endWithoutFolder(workspaceFailureText(error));
                 throw error;
             }
         }
@@ -28828,6 +29040,7 @@ ${memoryList}`;
             savedUserMessageId,
             withUserMessage: !!userMessage,
             messages,
+            analysisMessages,
             abortController,
             workspacePath,
             workspaceHostId,
@@ -28898,8 +29111,8 @@ ${memoryList}`;
 
         // Force disable all tools and skills for image generation models (e.g., nano-banana)
         // These models generate images and should not have access to tools or skills
-        const forceNoTools = isImageOnlyModelName(modelId);
-        if (forceNoTools) {
+        const imageOnlyModel = isImageOnlyModelName(modelId);
+        if (imageOnlyModel) {
             console.log(`[Tools] Force-disabling all tools and skills for image generation model: ${modelId}`);
         }
 
@@ -28940,9 +29153,12 @@ ${memoryList}`;
         const effectiveProviderType = pluginSdkType || databaseProviderModelType;
 
         // === PARALLEL ANALYSIS SETUP: Extract common data for tool/memory/skill analysis ===
-        // Get user message text for analysis (shared by all three operations)
-        const analysisLastUserMsgIndex = [...turn.messages].reverse().findIndex(m => m.role === 'user');
-        const lastUserMessageForAnalysis = analysisLastUserMsgIndex >= 0 ? turn.messages[turn.messages.length - 1 - analysisLastUserMsgIndex] : undefined;
+        // Get user message text for analysis (shared by all three operations).
+        // Read from pre-ephemeral analysisMessages so injected [How to talk here] /
+        // [Main conversation] / QuickChat boilerplate does not pollute routing or retrieval.
+        const analysisSource = turn.analysisMessages ?? turn.messages;
+        const analysisLastUserMsgIndex = [...analysisSource].reverse().findIndex(m => m.role === 'user');
+        const lastUserMessageForAnalysis = analysisLastUserMsgIndex >= 0 ? analysisSource[analysisSource.length - 1 - analysisLastUserMsgIndex] : undefined;
         // The typed text, as written (used for exact matches such as `[id:N]`).
         const rawUserTextForAnalysis = lastUserMessageForAnalysis ? this.extractTextFromUIMessage(lastUserMessageForAnalysis) : '';
         // The routing view: typed text plus excerpts of pasted/attached text,
@@ -28955,10 +29171,10 @@ ${memoryList}`;
         // Build context from up to 2 messages before the current user message (shared by tool and skill analysis)
         const contextMessagesForAnalysis: ContextMessage[] = [];
         if (userTextForAnalysis.trim()) {
-            const currentUserIndex = turn.messages.length - 1 - analysisLastUserMsgIndex;
+            const currentUserIndex = analysisSource.length - 1 - analysisLastUserMsgIndex;
             if (currentUserIndex >= 2) {
                 for (let i = currentUserIndex - 2; i < currentUserIndex; i++) {
-                    const msg = turn.messages[i];
+                    const msg = analysisSource[i];
                     if (msg.role === 'user' || msg.role === 'assistant') {
                         const text = this.extractTextFromUIMessage(msg);
                         if (text.trim()) {
@@ -29016,8 +29232,7 @@ ${memoryList}`;
                 // Use default if parsing fails
             }
         }
-        let useAutoSkillSelection =
-            threadSkillIds === AUTO_SKILL_SELECTION || ((threadSkillIds === undefined || threadSkillIds === null) && defaultSkillSelection === 'auto');
+        let useAutoSkillSelection = autoSkills(threadSkillIds, defaultSkillSelection);
 
         // Disable auto tool/skill analysis for cron threads to prevent token explosion
         if (threadForAnalysis && isCronThread(threadForAnalysis)) {
@@ -29031,6 +29246,22 @@ ${memoryList}`;
         // enabledMCPServerIds) start active, whole: no analysis picks them
         // (Discord: dcca233 — a cron run could not use MCP).
         const cronMcpTools = threadForAnalysis && isCronThread(threadForAnalysis) ? mcpToolsForAnalysis.map(t => t.id) : [];
+        // Everything is switched off for this turn: no tools and the short prompt (plainChat.ts).
+        const plainChat = isPlainChat({
+            toolKeys: opts?.toolKeys,
+            enabledMCPServerIds: opts?.enabledMCPServerIds,
+            source: opts?.source,
+            acp: provider?.type === 'acp',
+            headless: headlessRun,
+            isolated: isolatedRun,
+            cron: !!threadForAnalysis && isCronThread(threadForAnalysis),
+            lead: isLeadThread(threadId),
+            artifacts: !!threadForAnalysis?.enableArtifacts,
+            threadSkillIds,
+            messages: turn.messages,
+            claude: isClaudeModel(effectiveProviderType, provider?.type === 'custom' ? resolveCustomApiFormat(provider, modelId) : '', modelId),
+        });
+        const forceNoTools = imageOnlyModel || plainChat;
 
         _perfPhase('pre-analysis setup');
 
@@ -29391,7 +29622,7 @@ ${memoryList}`;
             console.log('[Tools] noTools flag set, skipping all tools');
             selectedTools = undefined;
         } else if (provider?.type === 'acp') {
-            const acpSession = acpSessionManager.getSession(threadId, provider.id);
+            const goRunsAgent = !!GO_ACP_URL && attempt.goDriven === true;
 
             // Extract MCP tool keys from effectiveToolKeys (format: serverName__toolName)
             const mcpToolKeys = effectiveToolKeys.filter(key => key.includes('__'));
@@ -29416,11 +29647,11 @@ ${memoryList}`;
                     console.log('[ACP] Using acpTools() for MCP tools:', Object.keys(selectedMcpTools));
                 } else {
                     // No valid MCP tools found, use ACP provider's built-in tools
-                    selectedTools = acpSession?.provider.tools;
+                    selectedTools = await acpOwnTools(goRunsAgent);
                 }
             } else {
                 // No MCP tools selected, use ACP provider's built-in tools
-                selectedTools = acpSession?.provider.tools;
+                selectedTools = await acpOwnTools(goRunsAgent);
             }
         } else if (!toolsInGoFrame) {
             // Load ALL available tools (built-in + MCP) to enable ToolSearch dynamic
@@ -29444,11 +29675,12 @@ ${memoryList}`;
             workspacePath: turn.workspacePath,
             workspaceHostId: turn.workspaceHostId,
             now,
-            crewCatalog: !isolatedRun && subagentsEnabled() ? getManagedAgentCatalogPrompt(undefined, { requireDelegationEnabled: false }) : null,
+            crewCatalog: !isolatedRun && !plainChat && subagentsEnabled() ? getManagedAgentCatalogPrompt(undefined, { requireDelegationEnabled: false }) : null,
             headless: headlessRun,
             // An ACP agent brings its own tools and persona: a short head (turn-prompt.ts).
             acp: provider?.type === 'acp',
             ...(isolatedRun ? { isolated: true } : {}),
+            ...(plainChat ? { plainChat: true } : {}),
         };
         const sentAtTimeZone = opts?.userMessageMetadata?.sentAtTimeZone;
         const guideRequest = () => ({
@@ -29463,7 +29695,7 @@ ${memoryList}`;
         // The thread's earlier picks, this turn's analysis, the group-chat and
         // presentation skills, the project boundary and always-inject skills,
         // and the <available_skills> text (see turn-skills.ts).
-        const latestUserMessage = [...turn.messages].reverse().find(message => message.role === 'user');
+        const latestUserMessage = lastUserMessageForAnalysis ?? [...turn.messages].reverse().find(message => message.role === 'user');
         const turnSkillsRequest = {
             threadId,
             workspacePath: turn.workspacePath,
@@ -29499,7 +29731,7 @@ ${memoryList}`;
             promptSection(sections, 'skills', () => turnSkillsGoBody(turnSkillsRequest));
             if (!toolsInGoFrame) promptSection(sections, 'guide', () => turnGuideGoBody(guideRequest()));
             promptSection(sections, 'channel', () => turnChannelGoBody(opts?.source));
-            promptSection(sections, 'project', () => projectContextGoBody(threadId));
+            promptSection(sections, 'project', () => projectContextGoBody(threadId, provider?.type === 'acp'));
             promptSection(sections, 'refs', () => turnRefsGoBody(threadId, turn.messages));
             // G7a: Go composes the head from these answers (and turn_tools' guide).
             if (Object.keys(sections).length > 0) {
@@ -29532,8 +29764,9 @@ ${memoryList}`;
         // What grows as the thread goes on (the picked skills, the cards of the
         // objects mentioned) stays out of the system prompt, which is in front
         // of the whole history: once blocks of the dynamic context (turnContext.ts).
-        const onceContext: string[] = [];
-        // Today's time clues: dynamic context, after the channel's (turn-guide.ts).
+        // The mood's rules come first (mood-once.ts).
+        const onceContext: string[] = [...(basePrompt.once ?? [])];
+        // Today's time clues (turn-guide.ts): a once block, before the references.
         let turnClues = '';
         const turnGuide = async (framed?: { result?: { prompt: string; clues?: string }; fallback?: string }) => {
             const guide = await buildTurnGuide(guideRequest(), framed);
@@ -29623,6 +29856,8 @@ ${memoryList}`;
         selectedTools = toolSet.selectedTools;
         const skillAllow = toolSet.skillAllow;
         if (toolSet.keys) ({ effectiveToolKeys, initialActiveTools } = toolSet.keys);
+        // New picks a long thread names instead of loading (GitHub #670); a gated turn's tools are the gate's.
+        const laterTools = opts?.readOnly || isLeadThread(threadId) ? '' : laterToolsBlock(toolSet.keys?.laterTools);
         // Lead mode (docs/lead.md): the lead directs; whatever the gates above let in, it holds no tool that does the work.
         if (toolSet.keys) ({ tools: selectedTools, effectiveToolKeys, initialActiveTools } = leadToolGate(threadId, selectedTools, { effectiveToolKeys, initialActiveTools }));
         // A side question (readOnlyTurn.ts): it reads to answer, and does nothing else.
@@ -29637,7 +29872,11 @@ ${memoryList}`;
         // the on-demand group/channel directories in the dynamic context.
         const channelParts = await buildTurnChannel(opts?.source, goPrompt?.channel);
         systemPrompt += channelParts.system;
-        dynamicContext += channelParts.dynamic + turnClues;
+        dynamicContext += channelParts.dynamic;
+        // Said once, until they change: in the dynamic context every message of
+        // the user carried them again (postmortem 613; Go's ComposeHead).
+        turnClues = turnClues.trim();
+        if (turnClues) onceContext.push(`<time_clues>\n${turnClues}\n</time_clues>`);
 
         // References (双链): compact cards for every @-mentioned object on the
         // active path, plus the project's pinned references (workspace-level
@@ -29647,7 +29886,7 @@ ${memoryList}`;
         // collaborators (delegation preference), defaults and boundary — every
         // thread of the project carries it. Empty for cardless projects.
         try {
-            const projectContext = await buildProjectContext(threadId, goPrompt?.project);
+            const projectContext = await buildProjectContext(threadId, goPrompt?.project, provider?.type === 'acp');
             if (projectContext) systemPrompt = `${systemPrompt}\n\n${projectContext}`;
         } catch (cardErr) {
             console.warn('[ProjectCard] context render failed:', cardErr instanceof Error ? cardErr.message : cardErr);
@@ -29667,8 +29906,7 @@ ${memoryList}`;
             };
             const referencedObjects = await buildTurnReferencedObjectsContext(threadId, turn.messages, pinnedRefs, goPrompt?.refs);
             if (referencedObjects) {
-                if (provider?.type === 'acp') systemPrompt = `${systemPrompt}\n\n${referencedObjects}`;
-                else onceContext.push(...referenceContextBlocks(referencedObjects));
+                onceContext.push(...referenceContextBlocks(referencedObjects));
                 rearview.visit(`turn:${threadId}`, 'reference');
             }
         } catch (refErr) {
@@ -29677,6 +29915,7 @@ ${memoryList}`;
 
         // G7a (shadow): Go's head of the system prompt against this one.
         compareGoHead(threadId, goPrompt?.head ?? goTools?.head, { systemPrompt, dynamicContext, once: onceContext });
+        if (laterTools) onceContext.push(laterTools); // after the head, which Go composes before it knows the tools
 
         // Keep messages as-is (no longer injecting system messages into the array),
         // except `alma thread notify` notices: the model reads each as a
@@ -29931,6 +30170,15 @@ ${memoryList}`;
                                 messageCount: messagesWithMemory.length,
                             });
 
+                            const cancelledCompaction = () => {
+                                if (!turn.abortController.signal.aborted) return false;
+                                const current = this.activeGenerations.get(threadId);
+                                if (!current || current === turn.abortController) {
+                                    this.broadcastThreadSync('context_compacted', { threadId, applied: false, reason: 'cancelled' });
+                                }
+                                return true;
+                            };
+
                             const targetTokenLimit = compactionTargetTokenLimit(
                                 contextWindow,
                                 fixedOverheadTokens,
@@ -29952,6 +30200,7 @@ ${memoryList}`;
                                     summaryAiModel
                                 );
                                 if (goResult !== undefined) {
+                                    if (cancelledCompaction()) return;
                                     compactionResult = goResult;
                                     if (compactionResult && compactionResult.success && compactionResult.compactedMessageCount > 0) {
                                         messagesWithMemory = compactionResult.compactedMessages;
@@ -29970,6 +30219,8 @@ ${memoryList}`;
                                         },
                                         archiveThreadId: threadId,
                                     });
+
+                                    if (cancelledCompaction()) return;
 
                                     if (compactionResult.success && compactionResult.compactedMessageCount > 0) {
                                         const savedTokens = compactionResult.originalTokenCount - compactionResult.compactedTokenCount;
@@ -30010,6 +30261,7 @@ ${memoryList}`;
                                     }
                                 }
                             } catch (compactError) {
+                                if (cancelledCompaction()) return;
                                 console.error('[AutoCompact] Compaction failed, using fallback:', compactError);
                                 // Use fallback: simple message truncation. Keep the configured recent
                                 // turns when they fit the target (a summary-model hiccup should not cut
@@ -30042,11 +30294,10 @@ ${memoryList}`;
                                 if (dbMessages[i].message.role === 'assistant' && usage?.inputTokens) {
                                     // Use accurate API value instead of estimate
                                     // Must include cached tokens to get the true total context size
-                                    const accuratePreviousTokenCount = computeTotalContextTokens(
-                                        usage.inputTokens,
-                                        usage.outputTokens ?? 0,
-                                        usage.cachedInputTokens ?? 0
-                                    );
+                                    const accuratePreviousTokenCount =
+                                        typeof usage.contextTokens === 'number' && usage.contextTokens > 0
+                                            ? usage.contextTokens
+                                            : computeTotalContextTokens(usage.inputTokens, usage.outputTokens ?? 0, usage.cachedInputTokens ?? 0);
                                     compactionResult.originalTokenCount = Math.max(compactionResult.originalTokenCount, accuratePreviousTokenCount);
                                     break;
                                 }
@@ -30076,7 +30327,9 @@ ${memoryList}`;
                                 if (dbMessages[i].message.role === 'assistant' && usage?.inputTokens) {
                                     failedBaseline = Math.max(
                                         failedBaseline,
-                                        computeTotalContextTokens(usage.inputTokens, usage.outputTokens ?? 0, usage.cachedInputTokens ?? 0)
+                                        typeof usage.contextTokens === 'number' && usage.contextTokens > 0
+                                            ? usage.contextTokens
+                                            : computeTotalContextTokens(usage.inputTokens, usage.outputTokens ?? 0, usage.cachedInputTokens ?? 0)
                                     );
                                     break;
                                 }
@@ -30145,6 +30398,8 @@ ${memoryList}`;
         // normalizeMessagesForConversion drops only role- or parts-less
         // messages and hollow assistants, so these are its user messages' ids.
         let normalizedUserIds = messagesWithMemory.filter(m => m.role === 'user' && m.parts).map(m => m.id);
+        // A chat of other people that a plugin carries: see processFilePartsToText.
+        const noPaths = opts?.source === 'plugin-channel' && !!(opts?.noTools || forceNoTools);
         const turnHistoryRequest = { messages: messagesWithMemory, tools: selectedTools, visionInput: turnVisionInput, galleryCacheDir: this.galleryCacheDir };
         // The history conversion and what follows it (the user's files, the
         // vision relay, the image strip), as one step.
@@ -30169,17 +30424,18 @@ ${memoryList}`;
             });
             // The user's files are saved and their paths recorded, whatever
             // this model can read (turnAttachments.ts).
-            if (turnUserMessages(messagesWithMemory.map(m => ({ id: m.id, message: m }))).some(r => filePartsOf(r.message).length)) {
+            if (!noPaths && turnUserMessages(messagesWithMemory.map(m => ({ id: m.id, message: m }))).some(r => filePartsOf(r.message).length)) {
                 await this.recordTurnAttachments(threadId).catch(e => console.warn('[attachments] record failed:', e));
             }
             modelMessages = await this.processFilePartsToText(modelMessages, {
                 pdfCapable: APIServer.PDF_CAPABLE_PROVIDER_TYPES.has(effectiveProviderType || ''),
+                noPaths,
             });
             // A long thread's oldest images go out as paths, half the threshold at
             // a time; Settings → Chat → Advanced sets the threshold (imageOffload.ts).
             modelMessages = await offloadOldImages(
                 modelMessages,
-                (bytes, mediaType, filename) => materializeAttachment(this.attachmentsDir, bytes, filename, mediaType),
+                async (bytes, mediaType, filename) => (noPaths ? undefined : materializeAttachment(this.attachmentsDir, bytes, filename, mediaType)),
                 imageOffloadAt(parsedSettings?.chat?.imageOffloadAt)
             );
 
@@ -30222,7 +30478,7 @@ ${memoryList}`;
         // G247: with no remote workspace (withRemoteCopy), Go's runner also
         // runs the steps after a history with gallery-cache file parts.
         const historyImages = () =>
-            GO_TURN_HISTORY_IMAGES
+            GO_TURN_HISTORY_IMAGES && !noPaths
                 ? {
                       imageOffloadAt: imageOffloadAt(parsedSettings?.chat?.imageOffloadAt),
                       attachmentsDir: this.attachmentsDir,
@@ -30326,12 +30582,13 @@ ${memoryList}`;
                 console.log(`[Generation] thread ${threadId}: turn stopped or superseded during prepare; not marking it generating with ${model}`);
                 return;
             }
-            databaseService.updateThread(threadId, { isGenerating: true, ...(opts?.ephemeralModel ? {} : { model }) });
+            const once = opts?.ephemeralModel || opts?.standInModel;
+            databaseService.updateThread(threadId, { isGenerating: true, ...(once ? {} : { model }) });
             this.broadcastThreadSync('thread_generating', {
                 id: threadId,
                 isGenerating: true,
                 model,
-                ...(opts?.ephemeralModel ? { ephemeralModel: true } : {}),
+                ...(once ? { ephemeralModel: true } : {}),
             });
         };
         if (!presendInGo) markGenerating();
@@ -30810,6 +31067,10 @@ ${memoryList}`;
             const chosen = turn.opts?.fastMode ?? databaseService.getThreadById(threadId)?.fastMode;
             acpFastMode = typeof chosen === 'boolean' ? chosen : undefined;
         }
+        // Raised to Ultrafast by the chat's metadata (a client that doesn't know it still shows Fast).
+        const acpUltrafast =
+            acpFastMode === true &&
+            (databaseService.getThreadById(threadId)?.metadata as { ultrafast?: unknown } | null | undefined)?.ultrafast === true;
         if (!isPluginProvider && provider?.type === 'acp' && GO_ACP_URL && attempt.goDriven) {
             const config = await this.buildAcpSessionConfig(provider, modelId, turn.workspacePath || undefined, threadId);
             acpSessionManager.recordLinkedProviderModels(config);
@@ -30830,6 +31091,7 @@ ${memoryList}`;
                 source: turn.opts?.source,
                 reasoningEffort: acpReasoningEffort,
                 ...(acpFastMode !== undefined ? { fastMode: acpFastMode } : {}),
+                ...(acpUltrafast ? { ultrafast: true } : {}),
             };
             aiModel = undefined as unknown as LanguageModel;
         } else if (isPluginProvider) {
@@ -30863,6 +31125,7 @@ ${memoryList}`;
                     workspacePath: turn.workspacePath || undefined,
                     reasoningEffort: acpReasoningEffort,
                     fastMode: acpFastMode,
+                    ultrafast: acpUltrafast,
                 });
             // go-bridge(turnaimodel): a Go-driven attempt on a provider type Go
             // streams leaves the model to Go (the runner builds its own anyway).
@@ -31277,6 +31540,7 @@ ${memoryList}`;
             typeof totalUsage?.inputTokenDetails.cacheReadTokens === 'number' ||
             typeof cacheWriteInputTokens === 'number';
 
+        const acpContextTokens = provider?.type === 'acp' ? acpSessionManager.getTurnContextUsed(threadId, providerId) : undefined;
         if (
             hasUsageNumbers ||
             typeof timeToFirstTokenMs === 'number' ||
@@ -31288,6 +31552,7 @@ ${memoryList}`;
                 inputTokens: totalUsage?.inputTokens,
                 outputTokens: totalUsage?.outputTokens,
                 totalTokens: totalUsage?.totalTokens,
+                ...(acpContextTokens && acpContextTokens > 0 ? { contextTokens: acpContextTokens } : {}),
                 reasoningTokens: totalUsage?.outputTokenDetails.reasoningTokens,
                 cachedInputTokens: totalUsage?.inputTokenDetails.cacheReadTokens,
                 cacheWriteInputTokens,
@@ -31386,6 +31651,7 @@ ${memoryList}`;
                 this.persistLiveCompactionAtTurnEnd(
                     threadId,
                     messageStorageId,
+                    attempt.earlierBubbleIds ?? [],
                     liveCompaction,
                     uiMessagesForCompaction.map(m => m.id),
                     turnStartedAtMs
@@ -31643,7 +31909,11 @@ ${memoryList}`;
                 // It's always accurate regardless of whether compaction has happened.
                 let contextTokens: number;
 
-                if (totalUsage?.inputTokens != null) {
+                if (acpContextTokens && acpContextTokens > 0) {
+                    // An ACP turn's outputTokens can sum every request in the turn while
+                    // usage_update.used already measures the agent's current context.
+                    contextTokens = acpContextTokens;
+                } else if (totalUsage?.inputTokens != null) {
                     // Use API value - always accurate for the current generation response
                     contextTokens = computeTotalContextTokens(
                         totalUsage.inputTokens,
@@ -31670,11 +31940,14 @@ ${memoryList}`;
                 // Check if context has overflowed using actual API token usage
                 // This notifies frontend that next request will trigger compaction
                 if (totalUsage?.inputTokens != null && autoCompactSettings?.enabled) {
-                    const usage: TokenUsage = {
-                        inputTokens: totalUsage.inputTokens,
-                        outputTokens: totalUsage.outputTokens ?? 0,
-                        cacheReadTokens: totalUsage.inputTokenDetails.cacheReadTokens ?? 0,
-                    };
+                    const usage: TokenUsage =
+                        acpContextTokens && acpContextTokens > 0
+                            ? { inputTokens: acpContextTokens, outputTokens: 0, cacheReadTokens: 0 }
+                            : {
+                                  inputTokens: totalUsage.inputTokens,
+                                  outputTokens: totalUsage.outputTokens ?? 0,
+                                  cacheReadTokens: totalUsage.inputTokenDetails.cacheReadTokens ?? 0,
+                              };
                     const outputLimit = caps.maxOutputTokens;
 
                     if (isOverflow(usage, contextWindow, outputLimit, true)) {
@@ -32098,7 +32371,8 @@ ${memoryList}`;
         // Read images can overflow the very next step before
         // usage is reported again.
         const stepUsage = input.usage;
-        const tokenUsage: TokenUsage | undefined = stepUsage?.inputTokens
+        const handoff = isToolHandoffUsage(stepUsage, input.lastStepToolMessages);
+        const tokenUsage: TokenUsage | undefined = !handoff && stepUsage?.inputTokens
             ? {
                   inputTokens: stepUsage.inputTokens,
                   outputTokens: stepUsage.outputTokens || 0,
@@ -32213,7 +32487,9 @@ ${memoryList}`;
         // under-counts dense JSON), so the trigger tracks the wire.
         const lastStepToolTokens = estimateModelMessagesTokens(input.lastStepToolMessages, useWireSafeBinaryCompactionEstimate);
         const estimatedCurrentTokens = tokenUsage ? actualPreviousTokens + lastStepToolTokens + 50 : rawEstimate(input.messages!);
-        if (state.suspended && !tryReArmSuspended(estimatedCurrentTokens)) {
+        // A short local projection cannot confirm a drop in the parked context.
+        // Still check the full projection against the normal threshold below.
+        if (state.suspended && !handoff && !tryReArmSuspended(estimatedCurrentTokens)) {
             return none;
         }
         const outputReserve = Math.min(outputLimit ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX);
@@ -32362,11 +32638,15 @@ ${memoryList}`;
                         );
                         return { kind: 'compacted', messages: sanitizeStatelessResponseMessages(compactionResult.messages), staleSignatures };
                     }
-                    // Compute which UIMessages were compacted with the SAME
-                    // budget-aware algorithm the live compaction used — the
-                    // turn-based split marked a different set of rows than what
-                    // was actually summarized.
-                    const keepStartIndex = getClearingAwareKeepIndex(uiMessagesForCompaction, keepRecentMessages, stepTargetTokenLimit, threadId).index;
+                    // The rows of the turns this compaction summarized, read off
+                    // its own split. A second split priced over the rows alone
+                    // kept more of them than the request did.
+                    const keepStartIndex = getRowsKeepIndex(
+                        uiMessagesForCompaction,
+                        messagesForCompaction,
+                        compactionResult.compactedCount,
+                        turnHistoryModelCount
+                    );
                     const compactedUiMessages = uiMessagesForCompaction.slice(0, keepStartIndex);
                     const compactedMessageIds = compactedUiMessages.map(m => m.id);
 
@@ -32525,10 +32805,10 @@ ${memoryList}`;
         let lastPrepareStepCompactionStep = -Infinity;
         let allowOneExtraStepAfterCompaction = false;
         // The messages the most recent step was actually sent with — i.e. the
-        // compacted set when prepareStep compacted mid-turn. Auto-continue must
-        // resume from THIS, not from the full uncompacted history, or a >100-step
+        // compacted set when prepareStep compacted mid-turn. A continuation must
+        // resume from THIS (continuationBase), not from the full uncompacted history, or a >100-step
         // agent loop re-sends every tool result the compaction had just folded.
-        let latestStepInputMessages: ModelMessage[] | undefined;
+        let latestStepInput: SentStep | undefined;
         // The rows a mid-turn compaction can truthfully mark are the ones that
         // existed when the turn began (uiMessagesForCompaction); everything the
         // turn produces lives in ONE in-flight assistant row. A kept tail that
@@ -32637,7 +32917,7 @@ ${memoryList}`;
             // and silently disabled mid-turn compaction for the whole continuation.
             lastPrepareStepCompactionStep = -Infinity;
             allowOneExtraStepAfterCompaction = false;
-            latestStepInputMessages = undefined;
+            latestStepInput = undefined;
             streamCallIndex++;
             turnStepsBeforeThisCall += stepsInPreviousCall;
             stepsInPreviousCall = 0;
@@ -32996,9 +33276,14 @@ ${memoryList}`;
                     // Replayed thinking whose prefix changed would 400 the whole request.
                     // G4a: blocks a Go turn produced are bound in Go's ledger.
                     if (stepArgs.stepNumber === 0) await pullGoThinkingLedger(signaturesInModelMessages(stepResult.messages ?? stepArgs.messages));
+                    // The provider's own type decides whether thinking is bound to
+                    // the prefix: effectiveProviderType is only the SDK family
+                    // speaking the wire, and kimi-coding-plan's is "anthropic"
+                    // (goTurnSdkTypes), which made this guard always true for a
+                    // Kimi coding plan.
                     const bound = dropUnboundThinking(
                         stepResult.messages ?? stepArgs.messages,
-                        signature => bindsThinking(effectiveProviderType) && thinkingBindingLedger.isStale(signature, turnSystemHash)
+                        signature => bindsThinking(provider?.type) && thinkingBindingLedger.isStale(signature, turnSystemHash)
                     );
                     if (bound.dropped) {
                         stepResult.messages = bound.messages;
@@ -33008,8 +33293,8 @@ ${memoryList}`;
                         );
                     }
                     if (bound.disableThinking) turn.thinkingDisabledForGeneration = true;
-                    latestStepInputMessages = stepResult.messages ?? stepArgs.messages;
-                    turn.lastSentModelMessages = latestStepInputMessages;
+                    latestStepInput = { step: stepArgs.stepNumber, messages: stepResult.messages ?? stepArgs.messages };
+                    turn.lastSentModelMessages = latestStepInput.messages;
                     const nextFastMode = modelServiceTiers?.includes('priority') ? resolveCurrentFastMode() : activeFastMode;
                     const stepModelOverride =
                         nextFastMode !== activeFastMode ? { model: observeRetryModel(withServiceTierOverride(aiModel, modelServiceTiers, nextFastMode)) } : {};
@@ -33787,7 +34072,7 @@ ${memoryList}`;
                     });
                     // Same stop mark as stopGeneration's settle: this row's
                     // trailing reasoning is cut-off thinking, not an answer.
-                    const persisted = inserted ? (databaseService.updateMessageMetadata(inserted.id, { stopped: true }) ?? inserted) : inserted;
+                    const persisted = inserted ? (databaseService.updateMessageMetadata(inserted.id, stoppedReplyMetadata(inserted.metadata)) ?? inserted) : inserted;
                     if (persisted) {
                         this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(this.extractAndPersistImages(persisted)));
                     }
@@ -33911,6 +34196,7 @@ ${memoryList}`;
                         // retarget away from this one. Settle it now, or its
                         // trailing reasoning keeps the "thinking" animation on
                         // forever above the user's interjection.
+                        (attempt.earlierBubbleIds ??= []).push(attempt.messageStorageId);
                         this.settleSteeredBubble(attempt.messageStorageId);
                         // Finalize stream-tracking for the current assistant bubble and
                         // start a new one (mirrors the ACP denial continuation above).
@@ -33929,7 +34215,12 @@ ${memoryList}`;
                             depth: steerActivePath.length,
                             appendToActivePath: true,
                         };
-                        currentModelMessages = steeredPrompt(currentModelMessages, responseMsgs, steerModelMessages, isAcpProvider);
+                        currentModelMessages = steeredPrompt(
+                            currentModelMessages,
+                            continuationBase(currentModelMessages, responseMsgs, latestStepInput, allSteps),
+                            steerModelMessages,
+                            isAcpProvider
+                        );
                         turn.capturedStreamError = null;
                         this.markSteeringRowsState(threadId, steers.map(s => s.id), 'delivered');
                         console.log(`[Steering] folded ${steers.length} steering message(s) into thread ${threadId}; continuing turn`);
@@ -33973,7 +34264,7 @@ ${memoryList}`;
                     try {
                         const responseMessages = await withTimeout(turnResponseMessages(result), USAGE_METRICS_TIMEOUT_MS);
                         if (responseMessages?.messages) {
-                            // Build updated messages: original + response + reminder
+                            // Build updated messages: what the last step was sent + its answer + reminder
                             const reminderMessage: ModelMessage = {
                                 role: 'user',
                                 content: [
@@ -33985,7 +34276,10 @@ ${memoryList}`;
                             };
 
                             // Update currentModelMessages for next iteration
-                            currentModelMessages = [...currentModelMessages, ...responseMessages.messages, reminderMessage];
+                            currentModelMessages = [
+                                ...continuationBase(currentModelMessages, responseMessages.messages, latestStepInput, allSteps),
+                                reminderMessage,
+                            ];
 
                             console.log(
                                 `[AttemptCompletion] Retrying with ${currentModelMessages.length} messages (added ${responseMessages.messages.length} response messages + 1 reminder)`
@@ -34151,13 +34445,8 @@ ${memoryList}`;
                             // Resume from what the last step was actually sent (the
                             // mid-turn-compacted set, when compaction ran) plus that
                             // step's own output — not from the full uncompacted history.
-                            const lastStepResponseMessages = lastStep?.response?.messages;
-                            const continuationBase =
-                                latestStepInputMessages && lastStepResponseMessages
-                                    ? [...latestStepInputMessages, ...lastStepResponseMessages]
-                                    : [...currentModelMessages, ...responseMessages.messages];
                             currentModelMessages = [
-                                ...continuationBase,
+                                ...continuationBase(currentModelMessages, responseMessages.messages, latestStepInput, allSteps),
                                 { role: 'user', content: [{ type: 'text', text: `<system-reminder>${nudge}</system-reminder>` }] },
                             ];
                             turn.capturedStreamError = null;
@@ -36020,7 +36309,7 @@ ${memoryList}`;
                     type: getEmbeddingSdkType(configuredProvider.type),
                     apiKey: configuredProvider.apiKey || undefined,
                     baseURL,
-                    model: embeddingModel,
+                    model: embedderOf(configuredProvider.availableModels, embeddingModel),
                 };
             }
         }
@@ -36034,7 +36323,7 @@ ${memoryList}`;
                 type: 'openai',
                 apiKey: openaiProvider.apiKey,
                 baseURL,
-                model: embeddingModel,
+                model: embedderOf(openaiProvider.availableModels, embeddingModel),
             };
         }
 
@@ -37360,6 +37649,8 @@ ${memoryList}`;
 
             // Schedule task resumption after server is fully ready (delay to let WS connect)
             if (threadsToResume.length > 0) {
+                const claimDeadline = Date.now() + 3 * 60_000;
+                for (const t of threadsToResume) this.pendingStartupRecoveries.set(t.id, claimDeadline);
                 setTimeout(() => void this.resumeInterruptedTasks(threadsToResume), 10_000);
             }
         } catch (error) {
@@ -37376,6 +37667,8 @@ ${memoryList}`;
     private async resumeInterruptedTask(thread: { id: string; title: string; model?: string }): Promise<void> {
         // Set while the subagent phase shows the thread as working and no turn has taken it over.
         const state = { working: false };
+        let outcome: Awaited<ReturnType<typeof startRecoveryTurn>> | undefined;
+        this.activeStartupRecoveries.add(thread.id);
         try {
             // First, transparently resume any subagents that were mid-run when the
             // app died: replay their saved transcript and write the real result back
@@ -37429,7 +37722,7 @@ ${memoryList}`;
                     ? `[System: The app was restarted mid-task. ${resumedSubagents.length} interrupted subagent(s) were automatically resumed from their saved transcripts and have finished — their results are now filled into the corresponding Task tool call(s) above. Continue the overall task using those results, and only redo the minimum still required.]`
                     : `[System: The app was restarted while you were in the middle of a task. Your previous generation was interrupted.\n${taskContext}\nPlease review what you were doing and continue where you left off. Check the results of any interrupted tool calls — they may have partially completed. If the task is no longer relevant, just acknowledge the interruption.]`;
 
-            const outcome = await startRecoveryTurn(thread, recoveryMessage, {
+            outcome = await startRecoveryTurn(thread, recoveryMessage, {
                 isBusy: id => this.threadBusy(id, 'recovery'),
                 resolveModel: (id, preferred) => this.resolveAutomatedTurnModel(id, 'StartupRecovery', preferred),
                 startTurn: (id, model, message) =>
@@ -37446,9 +37739,17 @@ ${memoryList}`;
         } catch (err) {
             console.error(`[StartupRecovery] Failed to resume thread ${thread.id}:`, err);
         } finally {
+            this.activeStartupRecoveries.delete(thread.id);
+            this.pendingStartupRecoveries.delete(thread.id);
+            const busyNow = this.threadBusy(thread.id, 'recovery settle');
+            if (!recoveryHolds(outcome, busyNow)) {
+                this.personalAgent?.onRecoveryAborted?.(thread.id);
+            } else {
+                this.personalAgent?.onRecoverySettled?.(thread.id);
+            }
             // The subagent phase marked the thread working and no turn took it
             // over: settle it (unless a turn the user started holds it now).
-            if (state.working && !this.threadBusy(thread.id, 'recovery settle')) {
+            if (state.working && !busyNow) {
                 databaseService.updateThread(thread.id, { isGenerating: false });
                 this.broadcastThreadSync('thread_generating', { id: thread.id, isGenerating: false, reason: 'reset' });
             }
@@ -39410,6 +39711,9 @@ ${memoryList}`;
             if (!sshTarget || !sshTarget.trim()) {
                 return res.status(400).json({ error: 'sshTarget is required (an ~/.ssh/config alias or user@host)' });
             }
+            if (isSshFlag(sshTarget)) {
+                return res.status(400).json({ error: BAD_SSH_TARGET });
+            }
             const existing = databaseService.getRemoteHostByTarget(sshTarget.trim());
             if (existing) {
                 return res.status(409).json({ error: 'Remote host with this target already exists', host: existing });
@@ -40635,7 +40939,7 @@ ${memoryList}`;
                 }
             }
 
-            const status = await gitService.getStatus(workspace.path);
+            const status = await gitService.getStatus(workspace.path, storedGitPrefs().defaultRemote);
             console.log('[Server] getGitStatus: returning status, ahead=', status.ahead, 'behind=', status.behind);
             res.json(status);
         } catch (error) {
@@ -40833,7 +41137,7 @@ ${memoryList}`;
                 return res.status(404).json({ error: 'Workspace not found' });
             }
 
-            const commit = await gitService.commit(workspace.path, message);
+            const commit = await gitService.commit(workspace.path, message, storedGitPrefs(), req.body.usePushAfterCommitSetting);
             res.json(commit);
         } catch (error: any) {
             console.error('Error creating git commit:', error);
@@ -40991,11 +41295,11 @@ ${memoryList}`;
                 return res.status(404).json({ error: 'Workspace not found' });
             }
 
-            await gitService.push(workspace.path, remote, branch, setUpstream);
+            await gitService.push(workspace.path, remote, branch, setUpstream, storedGitPrefs());
             res.json({ success: true });
         } catch (error: any) {
             console.error('Error pushing:', error);
-            res.status(500).json({ error: error.message || 'Failed to push' });
+            res.status(500).json({ error: gitService.withoutCredentials(error.message || 'Failed to push') });
         }
     }
 
@@ -41259,10 +41563,11 @@ ${memoryList}`;
             const maxDiffLength = 8000;
             const truncatedDiff = diff.length > maxDiffLength ? diff.substring(0, maxDiffLength) + '\n\n... (diff truncated)' : diff;
 
-            const settingsJson = databaseService.getSettings()?.settingsData;
+            const row = databaseService.getSettings();
+            const settingsJson = row?.settingsData;
             const result = await generateText({
                 model: aiModel,
-                instructions: buildCommitMessageInstructions(commitMessageLanguageFromSettingsJson(settingsJson)),
+                instructions: buildCommitMessageInstructions(commitMessageLanguageFromSettingsJson(settingsJson), storedGitPrefs(row).commitInstructions),
                 messages: [
                     {
                         role: 'user',
@@ -41712,10 +42017,11 @@ ${memoryList}`;
             }
 
             // Check if there are unpushed commits
-            const hasUnpushed = await githubService.hasUnpushedCommits(workspace.path, workspace.worktreeBranch);
+            const remote = (await gitService.branchRemote(workspace.path, workspace.worktreeBranch, storedGitPrefs().defaultRemote)) ?? 'origin';
+            const hasUnpushed = await githubService.hasUnpushedCommits(workspace.path, workspace.worktreeBranch, remote);
             if (hasUnpushed) {
                 // Push the branch first
-                const pushResult = await githubService.pushBranch(workspace.path, workspace.worktreeBranch);
+                const pushResult = await githubService.pushBranch(workspace.path, workspace.worktreeBranch, false, remote);
                 if (!pushResult.success) {
                     return res.status(400).json({ error: `Failed to push branch: ${pushResult.error}` });
                 }
@@ -41740,7 +42046,7 @@ ${memoryList}`;
             res.json(prInfo);
         } catch (error: any) {
             console.error('Error creating workspace PR:', error);
-            res.status(500).json({ error: error.message || 'Failed to create PR' });
+            res.status(500).json({ error: gitService.withoutCredentials(error.message || 'Failed to create PR') });
         }
     }
 
@@ -41920,13 +42226,19 @@ ${result.logs}
             // Default to rebasing onto origin/main or origin/master
             let rebaseOnto = onto;
             if (!rebaseOnto) {
-                const remote = await gitService.getDefaultRemote(workspace.path);
+                const prefs = storedGitPrefs();
+                const remote = await gitService.getDefaultRemote(workspace.path, prefs.defaultRemote);
                 const defaultBranch = remote ? await gitService.getRemoteDefaultBranch(workspace.path, remote) : null;
                 rebaseOnto = remote && defaultBranch ? `${remote}/${defaultBranch}` : 'origin/main';
 
                 // Fetch first to get latest
                 if (remote) {
                     await gitService.fetch(workspace.path, remote);
+                }
+                if (prefs.defaultBaseBranch) {
+                    const parent = workspace.parentWorkspaceId && databaseService.getWorkspaceById(workspace.parentWorkspaceId);
+                    const base = (parent || workspace).autoWorktreeBaseBranch?.trim() || prefs.defaultBaseBranch;
+                    rebaseOnto = (await gitService.baseRef(workspace.path, remote, base)) ?? rebaseOnto;
                 }
             }
 
@@ -42747,7 +43059,7 @@ ${result.logs}
     <div class="container">
         <div class="icon">${success ? successIcon : errorIcon}</div>
         <h1>${success ? 'Authorization Successful' : 'Authorization Failed'}</h1>
-        <p>${message}</p>
+        <p>${escapeHtml(message)}</p>
         <div class="brand">
             <span class="brand-name">Alma</span>
         </div>
@@ -43692,11 +44004,15 @@ ${result.logs}
     }
 
     private async mutateMobileRelaySettings(
-        mutate: (current: { enabled: boolean; serverUrl: string; connectCode: string; registrationKey?: string; e2eEncryption: boolean }) => {
+        mutate: (
+            current: { enabled: boolean; serverUrl: string; connectCode: string; registrationKey?: string; e2eEncryption: boolean },
+            stored: { registrationKeys?: unknown } | undefined
+        ) => {
             enabled: boolean;
             serverUrl: string;
             connectCode: string;
             registrationKey?: string;
+            registrationKeys?: Record<string, string>;
             e2eEncryption?: boolean;
             retiredCodes?: RetiredRelayCode[];
         }
@@ -43705,7 +44021,7 @@ ${result.logs}
         try {
             const settingsRow = databaseService.getSettings();
             const settings = settingsRow?.settingsData ? JSON.parse(settingsRow.settingsData) : {};
-            const next = mutate(this.readMobileRelaySettings());
+            const next = mutate(this.readMobileRelaySettings(), settings.mobileRelay);
             settings.mobileRelay = { ...settings.mobileRelay, ...next };
             const saved = databaseService.saveSettings(JSON.stringify(settings));
             this.broadcastSettingsSync('settings_updated', JSON.parse(saved.settingsData));
@@ -44131,7 +44447,9 @@ ${result.logs}
     private teamRelayConfig(cfg: TeamHostSettings): { serverUrl: string; registrationKey?: string; shouldRun: boolean } {
         const relay = this.readMobileRelaySettings();
         const serverUrl = relay.serverUrl || DEFAULT_MOBILE_RELAY_URL;
-        const shouldRun = cfg.enabled && cfg.relay && !!cfg.relayCode && !!relay.registrationKey && this.teamCore?.isHosting === true;
+        // relay.alma.now wants the Alma account; a self-hosted relay may be open, and answers for itself.
+        const ready = !!relay.registrationKey || serverUrl !== DEFAULT_MOBILE_RELAY_URL;
+        const shouldRun = cfg.enabled && cfg.relay && !!cfg.relayCode && ready && this.teamCore?.isHosting === true;
         return { serverUrl, registrationKey: relay.registrationKey, shouldRun };
     }
 
@@ -44288,7 +44606,7 @@ ${result.logs}
         const status = this.goTeam ? this.goTeam.relayStatus() : (this.teamRelay?.getStatus() ?? { state: 'stopped' as const, lastError: null });
         return {
             enabled: cfg.relay,
-            signedIn: !!registrationKey,
+            signedIn: !!registrationKey || serverUrl !== DEFAULT_MOBILE_RELAY_URL,
             accountEmail: this.getMobileRelayPublicStatus().accountEmail,
             url: (this.teamRelay || goRunning) && status.state === 'connected' ? `${serverUrl}/c/${cfg.relayCode}` : null,
             state: status.state,
@@ -44589,6 +44907,16 @@ ${result.logs}
             threadModel: id => databaseService.getThreadById(id)?.model || null,
             defaultModel,
             isGenerating: id => this.threadBusy(id, 'channel'),
+            isRecovering: id => {
+                if (this.activeStartupRecoveries.has(id) || this.startupSubagentResumes.has(id)) return true;
+                const exp = this.pendingStartupRecoveries.get(id);
+                if (exp === undefined) return false;
+                if (Date.now() >= exp) {
+                    this.pendingStartupRecoveries.delete(id);
+                    return false;
+                }
+                return true;
+            },
             postNotice: (threadId, text, meta, replyTo, noticeId) =>
                 postPersonalNotice(
                     {
@@ -44677,7 +45005,7 @@ ${result.logs}
                 }
                 const pricing = this.resolveModelPricing(model);
                 if (!pricing) return 0;
-                return calculateCost(
+                return calculateCostOfTotals(
                     {
                         inputTokens: usage.inputTokens ?? 0,
                         outputTokens: usage.outputTokens ?? 0,
@@ -44778,7 +45106,12 @@ ${result.logs}
         let agent: PersonalAgentApi;
         if (GO_PERSONAL_URL) {
             // Go owns state.json; this process only answers its host ops.
-            agent = new GoPersonalAgent(body => goBridgePost(GO_PERSONAL_URL, '/__alma_go/personal-node', body), host, dir);
+            agent = new GoPersonalAgent(
+                body => goBridgePost(GO_PERSONAL_URL, '/__alma_go/personal-node', body),
+                host,
+                dir,
+                [...this.pendingStartupRecoveries.keys()]
+            );
         } else {
             const local = new PersonalAgent(dir);
             local.attach(host);
@@ -46918,7 +47251,7 @@ Return a JSON array of 4-5 suggestion strings.`;
                     cachedInputTokens: row.cachedTokens,
                     cacheWriteInputTokens: row.cacheWriteTokens,
                 };
-                const costResult = calculateCost(tokenUsage, pricing);
+                const costResult = calculateCostOfTotals(tokenUsage, pricing);
                 const cost = costResult.totalCost;
                 const pricingStatus = pricingCacheReady ? pricingStatusOf(pricing) : 'unknown';
 

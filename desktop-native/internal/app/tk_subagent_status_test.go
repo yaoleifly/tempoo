@@ -97,6 +97,11 @@ func TestTkTaskBlockNoPrematureCompletedFlash(t *testing.T) {
 	if hasText(texts, "Completed") || !hasText(texts, "Running") {
 		t.Fatalf("streaming ACP async task flashed wrong badge: %v", texts)
 	}
+	// Open with nothing to draw, it says so (Discord: manyu).
+	const nothing = "Nothing written yet"
+	if !hasText(texts, nothing) {
+		t.Fatalf("an open card with no steps yet is blank: %v", texts)
+	}
 
 	// 2. Right after parent turn stops streaming, while TkSubagentRun poll is in-flight
 	// (sr.run == nil, polling == true) and fresh/just-live, must stay Running (never Completed).
@@ -115,6 +120,9 @@ func TestTkTaskBlockNoPrematureCompletedFlash(t *testing.T) {
 	if hasText(texts, "Completed") || !hasText(texts, "Running") {
 		t.Fatalf("empty unfinished subagent run flashed Completed: %v", texts)
 	}
+	if !hasText(texts, nothing) {
+		t.Fatalf("a run with no parts yet is blank: %v", texts)
+	}
 
 	// 4. Poll returns Parts while unfinished -> Streaming.
 	a.tk.subRuns["call-async-1"].run = &api.TkSubagentRun{
@@ -125,6 +133,9 @@ func TestTkTaskBlockNoPrematureCompletedFlash(t *testing.T) {
 	texts = renderBadge(a, &ts.data.Messages[0], &ts.data.Messages[0].Message.Parts[0])
 	if hasText(texts, "Completed") || !hasText(texts, "Streaming") {
 		t.Fatalf("active subagent run with parts should show Streaming: %v", texts)
+	}
+	if hasText(texts, nothing) {
+		t.Fatalf("a run with parts says it has none: %v", texts)
 	}
 
 	// 5. Poll returns Finished=true -> Completed.

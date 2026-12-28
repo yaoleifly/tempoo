@@ -104,12 +104,7 @@ func (a *App) ltStitch(ts *threadState, snap *api.ThreadWithMessages) *api.Threa
 // ltLoadEarlier asks for the page before the first message held once the
 // top of the list is in view.
 func (a *App) ltLoadEarlier(c *ui.Context, ts *threadState, msgs []api.Message) {
-	if ts.lt.earlier <= 0 || ts.lt.loading || len(msgs) == 0 || a.client == nil {
-		return
-	}
-	// Side chats carry the parent thread's history silently before side.Base:
-	// never auto-load earlier pages that belong only to the parent history.
-	if side := ux34Of(ts.id); side != nil && side.Base > 0 && ts.lt.earlier <= side.Base {
+	if ts.lt.loading || len(msgs) == 0 || !a.ltMayPage(ts) {
 		return
 	}
 	if first, last := ts.list.Visible(); last < first || first > 3 {
@@ -122,9 +117,20 @@ func (a *App) ltLoadEarlier(c *ui.Context, ts *threadState, msgs []api.Message) 
 	a.ltFetchEarlier(ts, msgs[0].ID)
 }
 
+// ltMayPage says there are earlier messages to ask for. Side chats carry
+// the parent thread's history silently before side.Base: never load
+// earlier pages that belong only to the parent history.
+func (a *App) ltMayPage(ts *threadState) bool {
+	if ts.lt.earlier <= 0 || a.client == nil {
+		return false
+	}
+	side := ux34Of(ts.id)
+	return side == nil || side.Base <= 0 || ts.lt.earlier > side.Base
+}
+
 // ltFetchEarlier asks for the page before anchor (the first message held):
 // the top of the list reached, or a jump to a message further back
-// (td_today.go).
+// (td_today.go, ux12_find.go).
 func (a *App) ltFetchEarlier(ts *threadState, anchor string) {
 	id, cl := ts.id, a.client
 	ts.lt.loading = true

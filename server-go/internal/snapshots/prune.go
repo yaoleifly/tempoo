@@ -1,6 +1,8 @@
 package snapshots
 
 import (
+	"bytes"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -8,12 +10,12 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
-	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // Retention. Every snapshot keeps a full index of the workspace, so the
 // folder grew without end (21 GB, 5 GB a week; Discord: kenton). Now, at
-// most once a day per workspace, after a snapshot is taken: snapshots
+// most once a day per workspace (kept in the file "pruned", so a restart
+// does not start over: postmortem/607), after a snapshot is taken: snapshots
 // older than retentionDays go, then the oldest go while the folder is over
 // maxSizeMB, and the objects no snapshot (nor the current index) still
 // uses are deleted. The newest snapshot always stays. config.json's
@@ -27,7 +29,6 @@ var (
 	pruneEvery = 24 * time.Hour
 	// An object written this recently may belong to a snapshot being taken.
 	pruneObjectGrace = time.Hour
-	hashRE           = lazyre.New(`"([0-9a-f]{64})"`)
 )
 
 type pruneState struct {
@@ -35,15 +36,33 @@ type pruneState struct {
 	last    atomic.Int64 // unix nanos of the last prune started
 }
 
+// prunedFile's modification time is when the last prune started.
+func (s *Service) prunedFile() string { return filepath.Join(s.dir, "pruned") }
+
+// pruneDue: a day has passed since the last prune, of this run or of one
+// before it.
+func (s *Service) pruneDue(now time.Time) bool {
+	last := s.prune.last.Load()
+	if last == 0 {
+		if st, err := os.Stat(s.prunedFile()); err == nil && !st.ModTime().After(now) {
+			last = st.ModTime().UnixNano()
+			s.prune.last.Store(last)
+		}
+	}
+	return now.Sub(time.Unix(0, last)) >= pruneEvery
+}
+
 // maybePrune starts a prune in the background when one is due.
 func (s *Service) maybePrune() {
-	if time.Since(time.Unix(0, s.prune.last.Load())) < pruneEvery {
+	if !s.pruneDue(time.Now()) {
 		return
 	}
 	if !s.prune.running.CompareAndSwap(false, true) {
 		return
 	}
 	s.prune.last.Store(time.Now().UnixNano())
+	// Noted here, not when it ends: the workspace may be gone by then.
+	_ = os.WriteFile(s.prunedFile(), nil, 0o644)
 	go func() {
 		defer s.prune.running.Store(false)
 		if n, freed, err := s.Prune(time.Now()); err != nil {
@@ -101,18 +120,77 @@ func (s *Service) historyEntries() []histEntry {
 
 func (s *Service) manifestPath(id string) string { return filepath.Join(s.snaps, id+".json") }
 
-// manifestHashes: the object hashes a snapshot (or index.json) refers to.
-func manifestHashes(p string) []string {
-	b, err := os.ReadFile(p)
+// hashReader reads the object hashes that snapshots (or index.json) refer
+// to, one file after another in the same buffer: a workspace of ten thousand
+// files has a manifest of over a megabyte, a thousand times over.
+type hashReader struct{ buf []byte }
+
+// each calls f with every hash in the file p, in quotes as JSON has them;
+// f must not keep the slice.
+func (r *hashReader) each(p string, f func(hash []byte)) {
+	file, err := os.Open(p)
 	if err != nil {
-		return nil
+		return
 	}
-	m := hashRE.FindAllSubmatch(b, -1)
-	out := make([]string, len(m))
-	for i, x := range m {
-		out[i] = string(x[1])
+	defer file.Close()
+	st, err := file.Stat()
+	if err != nil {
+		return
 	}
-	return out
+	if n := int(st.Size()); n > cap(r.buf) {
+		r.buf = make([]byte, n+n/8)
+	}
+	b := r.buf[:st.Size()]
+	n, err := io.ReadFull(file, b)
+	if err != nil && err != io.ErrUnexpectedEOF {
+		return
+	}
+	eachHash(b[:n], f)
+}
+
+// eachHash finds "[0-9a-f]{64}" with its quotes, from the left and without
+// overlaps, as a regular expression would.
+func eachHash(b []byte, f func(hash []byte)) {
+	const size = 64
+	for {
+		i := bytes.IndexByte(b, '"')
+		if i < 0 || len(b) < i+size+2 {
+			return
+		}
+		b = b[i+1:]
+		if b[size] != '"' || !isHex(b[:size]) {
+			continue
+		}
+		f(b[:size])
+		b = b[size+1:]
+	}
+}
+
+func isHex(b []byte) bool {
+	for _, c := range b {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// refCount counts who uses each object.
+type refCount map[string]*int
+
+func (r refCount) add(hash []byte, d int) int {
+	p := r[string(hash)]
+	if p == nil {
+		p = new(int)
+		r[string(hash)] = p
+	}
+	*p += d
+	return *p
+}
+
+func (r refCount) used(hash string) bool {
+	p := r[hash]
+	return p != nil && *p > 0
 }
 
 func fileSize(p string) int64 {
@@ -184,36 +262,33 @@ func (s *Service) Prune(now time.Time) (int, int64, error) {
 	}
 
 	// What the kept snapshots and the current index use.
-	refs := map[string]int{}
-	add := func(p string, d int) {
-		for _, h := range manifestHashes(p) {
-			refs[h] += d
-		}
+	refs := refCount{}
+	var files hashReader
+	add := func(p string) {
+		files.each(p, func(h []byte) { refs.add(h, 1) })
 	}
-	add(s.indexPath, 1)
+	add(s.indexPath)
 	for _, h := range hist[first:] {
 		if h.id != "" {
-			add(s.manifestPath(h.id), 1)
+			add(s.manifestPath(h.id))
 		}
 	}
 	var total int64
 	for i := first; i < len(hist); i++ {
 		total += sizes[i]
 	}
-	for h, n := range refs {
-		if n > 0 {
-			total += objs[h].size
-		}
+	for h := range refs {
+		total += objs[h].size
 	}
 	// By size: the oldest go first.
 	for maxBytes > 0 && total > maxBytes && first < len(hist)-1 {
 		h := hist[first]
 		if h.id != "" {
-			for _, x := range manifestHashes(s.manifestPath(h.id)) {
-				if refs[x]--; refs[x] == 0 {
-					total -= objs[x].size
+			files.each(s.manifestPath(h.id), func(x []byte) {
+				if refs.add(x, -1) == 0 {
+					total -= objs[string(x)].size
 				}
-			}
+			})
 		}
 		total -= sizes[first]
 		first++
@@ -243,22 +318,22 @@ func (s *Service) Prune(now time.Time) (int, int64, error) {
 		}
 		if h.id != "" && !known[h.id] {
 			// Taken while this prune counted: it uses what it refers to.
-			add(s.manifestPath(h.id), 1)
+			add(s.manifestPath(h.id))
 		}
 		keep = append(keep, h.v)
 	}
 	if s.current != nil {
 		for _, k := range s.current.Keys() {
 			if h, ok := s.current.Val(k).(string); ok {
-				refs[h]++
+				refs.add([]byte(h), 1)
 			}
 		}
 	}
-	add(s.indexPath, 1)
+	add(s.indexPath)
 	if keep == nil {
 		keep = []any{}
 	}
-	if err := os.WriteFile(s.history, jsonx.MarshalIndent(keep, "  "), 0o644); err != nil {
+	if err := s.writeHistory(keep); err != nil {
 		return 0, 0, err
 	}
 	var freed int64
@@ -272,7 +347,7 @@ func (s *Service) Prune(now time.Time) (int, int64, error) {
 		}
 	}
 	for h, o := range objs {
-		if refs[h] > 0 || now.Sub(o.mod) < pruneObjectGrace {
+		if refs.used(h) || now.Sub(o.mod) < pruneObjectGrace {
 			continue
 		}
 		if os.Remove(s.objectPath(h)) == nil {

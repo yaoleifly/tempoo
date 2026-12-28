@@ -28,6 +28,13 @@ import path from 'path';
  *
  * Grok writes a line once it is whole, and the copy only grows, so the
  * byte offsets the chat holds stay good.
+ *
+ * A Grok whose sessions its agent host runs (from 1.0.97, switched on by xAI
+ * for some people first) writes no session folder. Its chat is one file,
+ * `~/.grok/agent-host/projects/<the folder it ran in>/agent-transcripts/
+ * <session id>/<session id>.jsonl`, in the shape Cursor's CLI writes: a line
+ * per message, its content in Claude Code's blocks, without ids, times or
+ * titles. A call may have no id and its result may never be written.
  */
 
 export interface GrokLine {
@@ -90,6 +97,31 @@ export function grokTool(name: string, a: Record<string, unknown>): { name: stri
             return { name: 'AskUserQuestion', input: a };
         case 'spawn_subagent':
             return { name: 'Agent', input: a };
+        // The names in the sessions its agent host writes.
+        case 'Shell':
+            return { name: 'Bash', input: { command: a.command, description: a.description } };
+        case 'Read':
+            return { name: 'Read', input: { file_path: a.file_path ?? a.path, offset: a.offset, limit: a.limit } };
+        case 'Write':
+            return { name: 'Write', input: { file_path: a.file_path ?? a.path, content: a.content ?? a.contents } };
+        case 'StrReplace':
+            return { name: 'Edit', input: { file_path: a.file_path ?? a.path, old_string: a.old_string ?? '', new_string: a.new_string ?? '', replace_all: a.replace_all } };
+        case 'List':
+        case 'LS':
+            return { name: 'Bash', input: { command: `ls ${str(a.path ?? a.target_directory)}`.trim() } };
+        case 'Delete':
+            return { name: 'Bash', input: { command: `rm ${str(a.path)}`.trim() } };
+        case 'Glob':
+            return { name: 'Glob', input: { pattern: a.pattern ?? a.glob_pattern, path: a.path ?? a.target_directory } };
+        case 'WebSearch':
+            return { name: 'WebSearch', input: { query: a.query ?? a.search_term } };
+        case 'Task':
+            return { name: 'Agent', input: { description: a.description, prompt: a.prompt } };
+        case 'AskQuestion':
+            return {
+                name: 'AskUserQuestion',
+                input: { questions: (Array.isArray(a.questions) ? a.questions : []).map(obj).map(q => ({ question: q.question ?? q.prompt, options: q.options })) },
+            };
         default:
             return { name, input: a };
     }
@@ -158,7 +190,7 @@ export function grokLines(dir: string): GrokLine[] | null {
     try {
         buf = fs.readFileSync(path.join(dir, 'chat_history.jsonl'), 'utf8');
     } catch {
-        return null;
+        return transcriptLines(dir);
     }
     const summary = summaryOf(dir);
     const session = str(obj(summary.info).id) || path.basename(dir);
@@ -255,17 +287,143 @@ export function grokSameDir(a: string, b: string, platform: NodeJS.Platform = pr
 /** The folder of a session, found among all of Grok's; null when there is none. */
 export function grokSessionDir(id: string, sessions = grokSessionsDir()): string | null {
     if (!SESSION_ID.test(id)) return null;
-    let projects: string[];
+    const old = names(sessions)
+        .map(p => path.join(sessions, p, id))
+        .find(dir => fs.existsSync(path.join(dir, 'chat_history.jsonl')));
+    const root = projectsDir(sessions);
+    const transcript = names(root)
+        .map(p => path.join(root, p, 'agent-transcripts', id))
+        .find(dir => fs.existsSync(transcriptFile(dir)));
+    if (!old || !transcript) return old ?? transcript ?? null;
+    // In both: the one written to last.
+    return (writtenAt(transcriptFile(transcript)) ?? 0) > (writtenAt(path.join(old, 'chat_history.jsonl')) ?? 0) ? transcript : old;
+}
+
+/** What a folder holds; nothing when it can't be read. */
+function names(dir: string): string[] {
     try {
-        projects = fs.readdirSync(sessions);
+        return fs.readdirSync(dir);
+    } catch {
+        return [];
+    }
+}
+
+function writtenAt(file: string): number | null {
+    try {
+        return fs.statSync(file).mtimeMs;
     } catch {
         return null;
     }
-    for (const p of projects) {
-        const dir = path.join(sessions, p, id);
-        if (fs.existsSync(path.join(dir, 'chat_history.jsonl'))) return dir;
+}
+
+/** The new place, beside the old one. */
+function projectsDir(sessions: string): string {
+    return path.join(path.dirname(sessions), 'agent-host', 'projects');
+}
+
+/** The session a folder is for: a copy of another computer's folder has more before the id. */
+function idOf(dir: string): string {
+    const base = path.basename(dir);
+    return SESSION_ID.test(base.slice(-36)) ? base.slice(-36) : base;
+}
+
+/** The chat of a session folder in the new place. */
+function transcriptFile(dir: string): string {
+    return path.join(dir, `${idOf(dir)}.jsonl`);
+}
+
+/**
+ * Whether a folder in agent-host/projects, by its name, is the one for `cwd`:
+ * every run of other signs in the path is one "-", and a name over 60 letters
+ * is cut and ends in a hash.
+ */
+export function grokProjectOf(name: string, cwd: string, platform: NodeJS.Platform = process.platform): boolean {
+    let slug = cwd.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '');
+    if (!slug || !name) return false;
+    if (platform === 'win32') {
+        name = name.toLowerCase();
+        slug = slug.toLowerCase();
     }
-    return null;
+    if (name === slug) return true;
+    if (slug.length <= 60 || name.length > 60) return false;
+    const cut = /^(.{40,})-[0-9a-f]{7}$/.exec(name);
+    return !!cut && slug.startsWith(cut[1]);
+}
+
+/** grokLines for a session folder in the new place. */
+function transcriptLines(dir: string): GrokLine[] | null {
+    let buf: string;
+    try {
+        buf = fs.readFileSync(transcriptFile(dir), 'utf8');
+    } catch {
+        return null;
+    }
+    const session = idOf(dir);
+    const out: GrokLine[] = [];
+    const seen = new Map<string, number>();
+    // Calls whose result hasn't been written.
+    let open: string[] = [];
+    const add = (type: 'user' | 'assistant', key: string, content: unknown) => out.push({ key, line: { type, uuid: key, sessionId: session, message: { role: type, content } } });
+    // What comes after a call says it is over, whether or not its result was
+    // written; one that comes later still takes this one's place.
+    const settle = () => {
+        for (const id of open) add('user', `${session}:${id}:end`, [{ type: 'tool_result', tool_use_id: id, content: '' }]);
+        open = [];
+    };
+    const end = buf.lastIndexOf('\n');
+    for (const raw of end < 0 ? [] : buf.slice(0, end).split('\n')) {
+        if (!raw.trim()) continue;
+        let o: Record<string, unknown>;
+        try {
+            o = obj(JSON.parse(raw));
+        } catch {
+            continue;
+        }
+        const role = str(o.role);
+        if (!role) {
+            if (o.type === 'turn_ended') settle();
+            continue;
+        }
+        const h = crypto.createHash('sha1').update(raw).digest('hex').slice(0, 16);
+        const n = seen.get(h) ?? 0;
+        seen.set(h, n + 1);
+        const key = `${session}:${h}:${n}`;
+        const message = obj(o.message);
+        let blocks: unknown[] = Array.isArray(message.content) ? message.content : [];
+        blocks.map(obj).forEach((c, i) => {
+            const id = str(c.tool_use_id);
+            if (c.type !== 'tool_result' || !id) return;
+            const at = open.indexOf(id);
+            if (at >= 0) open.splice(at, 1);
+            const block: Record<string, unknown> = { type: 'tool_result', tool_use_id: id, content: textOf(c.content) };
+            if (c.is_error === true) block.is_error = true;
+            add('user', `${key}:${i}`, [block]);
+        });
+        if (role === 'user') {
+            const text = grokUserText(message);
+            if (text === null) continue;
+            settle();
+            add('user', key, text);
+        } else if (role === 'assistant') {
+            if (typeof message.content === 'string') blocks = [{ type: 'text', text: message.content }];
+            settle();
+            blocks.map(obj).forEach((c, i) => {
+                const k = `${key}:${i}`;
+                if (c.type === 'text') {
+                    // "[REDACTED]" stands in for reasoning that isn't shown.
+                    const text = str(c.text).replace(/(?:^|\n+)\[REDACTED\]\s*$/, '');
+                    if (text.trim()) add('assistant', k, [{ type: 'text', text }]);
+                } else if (c.type === 'thinking') {
+                    if (str(c.thinking).trim()) add('assistant', k, [{ type: 'thinking', thinking: str(c.thinking) }]);
+                } else if (c.type === 'tool_use') {
+                    const id = str(c.id) || `call:${h}:${n}:${i}`;
+                    add('assistant', k, [{ type: 'tool_use', id, ...grokTool(str(c.name), args(c.input)) }]);
+                    open.push(id);
+                }
+            });
+        }
+    }
+    return out;
 }
 
 /**
@@ -281,12 +439,6 @@ export function grokSessionIn(cwd: string, since = 0, sessions = grokSessionsDir
 /** Grok's sessions in `cwd`, the most recently written first. */
 export function grokSessionsIn(cwd: string, sessions = grokSessionsDir(), platform: NodeJS.Platform = process.platform): { id: string; written: number }[] {
     if (!cwd) return [];
-    let projects: string[];
-    try {
-        projects = fs.readdirSync(sessions);
-    } catch {
-        return [];
-    }
     let realCwd = '';
     try {
         realCwd = fs.realpathSync(cwd);
@@ -294,7 +446,7 @@ export function grokSessionsIn(cwd: string, sessions = grokSessionsDir(), platfo
         /* missing or remote path */
     }
     const out: { id: string; written: number }[] = [];
-    for (const p of projects) {
+    for (const p of names(sessions)) {
         const dir = decodeDir(p);
         if (!dir || (!grokSameDir(dir, cwd, platform) && (!realCwd || !grokSameDir(dir, realCwd, platform)))) continue;
         let ids: string[];
@@ -312,6 +464,19 @@ export function grokSessionsIn(cwd: string, sessions = grokSessionsDir(), platfo
                 continue;
             }
             out.push({ id, written: t });
+        }
+    }
+    const root = projectsDir(sessions);
+    for (const p of names(root)) {
+        if (!grokProjectOf(p, cwd, platform) && (!realCwd || !grokProjectOf(p, realCwd, platform))) continue;
+        for (const id of names(path.join(root, p, 'agent-transcripts'))) {
+            if (!SESSION_ID.test(id)) continue;
+            const t = writtenAt(transcriptFile(path.join(root, p, 'agent-transcripts', id)));
+            if (t === null) continue;
+            // A session in both places counts once, by its later write.
+            const known = out.find(c => c.id === id);
+            if (known) known.written = Math.max(known.written, t);
+            else out.push({ id, written: t });
         }
     }
     return out.sort((a, b) => b.written - a.written);
@@ -342,7 +507,8 @@ function stampOf(dir: string): string | null {
             return '-';
         }
     };
-    const chat = st('chat_history.jsonl');
+    let chat = st('chat_history.jsonl');
+    if (chat === '-') chat = st(`${idOf(dir)}.jsonl`);
     return chat === '-' ? null : `${chat}/${st('rewind_points.jsonl')}`;
 }
 
@@ -388,6 +554,8 @@ export function grokHistoryCopy(id: string, sessions = grokSessionsDir(), dir = 
 /** Converts a Grok Build session directory (local or mirrored from a remote machine) into a Claude-format transcript copy in `dir`. */
 export function grokHistoryCopyDir(id: string, src: string, dir = grokCopiesDir()): string | null {
     if (!id || !src || !dir) return null;
+    // A session in both places has a copy of each.
+    if (!fs.existsSync(path.join(src, 'chat_history.jsonl'))) dir = path.join(dir, 'agent-host');
     const file = path.join(dir, `${id}.jsonl`);
     const stamp = stampOf(src);
     if (stamp === null) return null;

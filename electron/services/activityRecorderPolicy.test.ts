@@ -9,6 +9,7 @@ import {
     activityContextOn,
     DEFAULT_SENSITIVE_APPS,
     hasActivityRecords,
+    IPhoneMirroringWatch,
     isWaylandSession,
     legacyActivityRecorderOptIn,
     mergeActivityRecorderSettings,
@@ -235,5 +236,43 @@ describe('power pacing (Discord: Xmegz)', () => {
         expect(capturePace({ ...NO_POWER_LIMITS, hot: true }, false).timed).toBe(false);
         expect(capturePace(NO_POWER_LIMITS, true).timed).toBe(false);
         expect(DEEP_IDLE_MS).toBe(300_000);
+    });
+});
+
+describe('iPhone Mirroring (X: @TTTTTTTcp)', () => {
+    it('is asked for once a minute, and at every capture while it is open', async () => {
+        let running = false;
+        let asked = 0;
+        let now = 0;
+        const w = new IPhoneMirroringWatch(
+            async () => (asked++, running),
+            () => now
+        );
+        expect(await w.isOpen()).toBe(false);
+        now = 30_000;
+        expect(await w.isOpen()).toBe(false);
+        expect(asked).toBe(1);
+
+        // Seen in front: known at once, and still with another app in front.
+        running = true;
+        w.front('com.apple.ScreenContinuity');
+        expect(await w.isOpen()).toBe(true);
+        w.front('com.apple.Safari');
+        now = 38_000;
+        expect(await w.isOpen()).toBe(true);
+        expect(asked).toBe(3);
+
+        // It quit: the next capture goes ahead.
+        running = false;
+        now = 46_000;
+        expect(await w.isOpen()).toBe(false);
+        now = 54_000;
+        expect(await w.isOpen()).toBe(false);
+        expect(asked).toBe(4);
+
+        // Opened without the input monitor seeing it: found within a minute.
+        running = true;
+        now = 106_001;
+        expect(await w.isOpen()).toBe(true);
     });
 });

@@ -1,6 +1,7 @@
 // The Swarm panel's Graph tab: who @mentions whom. The coordinator in the
-// middle, workers on a ring, helpers just outside next to their parent, and
-// the person on top once they take part. Edges curve, thicker for more posts,
+// middle, workers on an oval that takes the page, helpers just outside next
+// to their parent, the person on top once they take part, and each name where
+// the fewest lines run through it. Edges curve, thicker for more posts,
 // fainter for older ones; each new post flies along its edge as a dot.
 // Replay plays the board back one post every 260 ms. Port of the desktop's
 // hdc_swarm.go graph.
@@ -13,9 +14,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,28 +28,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import me.yetone.alma.design.Ambient
-import me.yetone.alma.design.IosFont
-import me.yetone.alma.design.LocalDark
-import me.yetone.alma.design.LocalReduceMotion
-import me.yetone.alma.design.T
-import me.yetone.alma.design.Theme
-import me.yetone.alma.design.ambientFrames
-import me.yetone.alma.design.pressable
-import me.yetone.alma.design.sysFont
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -56,6 +52,13 @@ import kotlin.math.ln
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
+import me.yetone.alma.design.Ambient
+import me.yetone.alma.design.IosFont
+import me.yetone.alma.design.T
+import me.yetone.alma.design.Theme
+import me.yetone.alma.design.ambientFrames
+import me.yetone.alma.design.pressable
+import me.yetone.alma.design.sysFont
 
 internal const val SWARM_REPLAY_STEP = 260L
 
@@ -64,45 +67,107 @@ internal data class SwarmNode(val name: String, val x: Float, val y: Float, val 
 
 /** Where each member sits, for a canvas `w` × `h` dp. */
 internal fun swarmLayout(s: SwarmSnap, w: Float, h: Float): List<SwarmNode> {
-    val short = min(w, h)
-    val cx = w / 2
-    val cy = h / 2 + 8
-    val r1 = short * 0.30f
-    val r2 = short * 0.45f
-    val out = ArrayList<SwarmNode>()
     val live = s.members.filter { !it.killed }
     val coord = live.firstOrNull { it.isCoordinator }
-    coord?.let { out += SwarmNode(it.name, cx, cy, 21f, it, 0f) }
     val names = live.map { it.name }.toSet()
     // A helper hangs off a non-coordinator member who is still there.
     fun isHelper(m: SwarmMember) = m.parent != null && m.parent != coord?.name && m.parent in names && m.parent != m.name
     val ring = live.filter { !it.isCoordinator && !isHelper(it) }
-    val n = ring.size
-    ring.forEachIndexed { i, m ->
-        val a = (-PI / 2 + 2 * PI * i / n + (if (n > 1) PI / n else 0.0)).toFloat()
-        out += SwarmNode(m.name, cx + r1 * cos(a), cy + r1 * sin(a), 17f, m, a)
+    fun kids(name: String) = live.filter { !it.isCoordinator && isHelper(it) && it.parent == name }
+    fun rings(name: String, d: Int): Int = if (d >= 6) d - 1 else kids(name).maxOfOrNull { rings(it.name, d + 1) } ?: (d - 1)
+    val deepest = ring.maxOfOrNull { rings(it.name, 2) } ?: 1
+    val withYou = s.posts.any { it.agent == Swarm.YOU || it.names(Swarm.YOU) }
+
+    // An oval of the page's own shape, though never a thin one: on a phone it
+    // stands, on a tablet it lies. The person's row is on top, and there is
+    // room for a name under the lowest circle.
+    val top = 26f
+    val foot = 44f
+    var rx = (w / 2 - 52).coerceIn(60f, 250f)
+    var ry = ((h - top - foot) / 2 - 18).coerceIn(60f, 250f)
+    rx = min(rx, ry * 1.5f)
+    ry = min(ry, rx * 1.35f)
+    if (deepest == 1) { rx *= 0.92f; ry *= 0.88f }
+    val lift = if (withYou) 54f else 0f
+    val cx = w / 2
+    val cy = maxOf(top + lift + ry, min(h - foot - ry, (h + lift) / 2))
+    // The outermost ring keeps the room there is; the ones inside share what
+    // is left.
+    fun at(d: Int, a: Float): Offset {
+        val f = if (deepest > 1) 0.62f + 0.38f * (d - 1) / (deepest - 1) else 1f
+        return Offset(cx + rx * f * cos(a), cy + ry * f * sin(a))
     }
-    // Helpers, ring by ring outwards, spread around their parent's angle.
-    var parents = out.filter { it.member?.isCoordinator == false }
-    var d = 2
-    val placed = out.map { it.name }.toMutableSet()
-    while (parents.isNotEmpty() && d < 6) {
-        val next = ArrayList<SwarmNode>()
-        for (p in parents) {
-            val kids = live.filter { it.parent == p.name && it.name !in placed }
-            val k = kids.size
-            kids.forEachIndexed { i, m ->
-                val a = p.angle + (0.42f / d) * (i - (k - 1) / 2f)
-                val rad = r2 + (d - 2) * short * 0.1f
-                val node = SwarmNode(m.name, cx + rad * cos(a), cy + rad * sin(a), 13f, m, a)
-                out += node; next += node; placed += m.name
-            }
+
+    val out = ArrayList<SwarmNode>()
+    val placed = HashSet<String>()
+    fun put(name: String, p: Offset, r: Float, m: SwarmMember?, a: Float) { if (placed.add(name)) out += SwarmNode(name, p.x, p.y, r, m, a) }
+    coord?.let { put(it.name, Offset(cx, cy), 22f, it, 0f) }
+    fun place(parent: String, base: Float, d: Int) {
+        if (d >= 6) return
+        val ks = kids(parent)
+        ks.forEachIndexed { i, m ->
+            val a = base + (0.42f / d) * (i - (ks.size - 1) / 2f)
+            put(m.name, at(d, a), 14f, m, a)
+            place(m.name, a, d + 1)
         }
-        parents = next
-        d++
     }
-    if (s.posts.any { it.agent == Swarm.YOU || it.names(Swarm.YOU) }) {
-        out += SwarmNode(Swarm.YOU, cx, maxOf(30f, cy - r2 - 36), 14f, null, (-PI / 2).toFloat())
+    ring.forEachIndexed { i, m ->
+        // Half a step on: the top is the person's.
+        val a = (-PI / 2 + 2 * PI * (i + 0.5) / ring.size).toFloat()
+        put(m.name, at(1, a), 18f, m, a)
+        place(m.name, a, 2)
+    }
+    if (withYou) put(Swarm.YOU, Offset(cx, maxOf(top, cy - ry - lift)), 16f, null, (-PI / 2).toFloat())
+    return out
+}
+
+/** Where a member's name goes in the graph (dp), and whether a line runs
+ *  through it there all the same. */
+internal data class SwarmGraphLabel(val at: Rect, val crossed: Boolean)
+
+/** Finds where each member's name goes: beside its circle, on the side away
+ *  from the middle, or where the fewest lines run through it. Under every
+ *  circle, as they were, the names sat on the lines and hid their arrowheads. */
+internal fun swarmLabels(nodes: List<SwarmNode>, edges: List<SwarmEdge>, w: Float, h: Float, measure: (String) -> Size): Map<String, SwarmGraphLabel> {
+    val by = nodes.associateBy { it.name }
+    val line = ArrayList<Offset>()
+    for (e in edges) {
+        val a = by[e.from] ?: continue
+        val b = by[e.to] ?: continue
+        if (a == b) continue
+        val c = curve(a, b, 1f)
+        for (i in 0..20) line += c.at(i / 20f)
+    }
+    val mid = nodes.firstOrNull { it.member?.isCoordinator == true }?.let { Offset(it.x, it.y) } ?: Offset(w / 2, h / 2)
+    val out = HashMap<String, SwarmGraphLabel>()
+    for (n in nodes.sortedBy { it.name }) {
+        val s = measure(n.name)
+        val away = Offset(n.x - mid.x, n.y - mid.y)
+        val l = maxOf(1f, away.getDistance())
+        val sides = listOf(
+            Offset(0f, 1f) to Offset(n.x - s.width / 2, n.y + n.r + 5),
+            Offset(1f, 0f) to Offset(n.x + n.r + 7, n.y - s.height / 2),
+            Offset(-1f, 0f) to Offset(n.x - n.r - 7 - s.width, n.y - s.height / 2),
+            Offset(0f, -1f) to Offset(n.x - s.width / 2, n.y - n.r - 4 - s.height),
+        )
+        var best = Float.MAX_VALUE
+        for ((u, origin) in sides) {
+            val at = Rect(origin, s)
+            var cost = 3 * (1 - (away.x * u.x + away.y * u.y) / l)
+            var crossed = false
+            if (at.left < 6 || at.top < 4 || at.right > w - 6 || at.bottom > h - 4) cost += 1000
+            val near = Rect(at.left - 3, at.top - 1, at.right + 3, at.bottom + 1)
+            for (q in line) if (near.contains(q)) { cost += 4; crossed = true }
+            for (o in nodes) {
+                if (o.name == n.name) continue
+                // The nearest the name comes to the other's circle.
+                val ex = maxOf(at.left - o.x, 0f, o.x - at.right)
+                val ey = maxOf(at.top - o.y, 0f, o.y - at.bottom)
+                if (hypot(ex, ey) < o.r + 4) cost += 200
+                out[o.name]?.let { if (Rect(at.left - 4, at.top, at.right + 4, at.bottom).overlaps(it.at)) cost += 100 }
+            }
+            if (cost < best) { best = cost; out[n.name] = SwarmGraphLabel(at, crossed) }
+        }
     }
     return out
 }
@@ -152,9 +217,10 @@ fun AgentSwarmGraph(model: AgentSwarmModel, snap: SwarmSnap, modifier: Modifier 
     // A frame only while something moves (iOS: `animating`): it ran every
     // frame for as long as the panel was open, a still swarm included.
     val animating = model.replayFrom > 0 || (!reduce && (model.arrived.values.any { now - it < 1_000 } || snap.members.any { it.state == "working" }))
+    val shown = me.yetone.alma.design.rememberOnScreen()
     LaunchedEffect(animating) {
         now = System.currentTimeMillis()
-        if (animating) ambientFrames(Ambient.Move) { now = System.currentTimeMillis() }
+        if (animating) ambientFrames(shown, Ambient.Move) { now = System.currentTimeMillis() }
     }
     val replayLen = (snap.posts.size + 4) * SWARM_REPLAY_STEP
     val replaying = model.replayFrom > 0 && now - model.replayFrom < replayLen
@@ -168,19 +234,30 @@ fun AgentSwarmGraph(model: AgentSwarmModel, snap: SwarmSnap, modifier: Modifier 
     val mutedBg = Theme.Palette.muted
     val primary = Theme.Palette.primary
     val primaryFg = Theme.Palette.primaryForeground
-    val nodeBg = if (LocalDark.current) Color(0xFF333333) else Color.White
     val stateColors = mapOf(
         "working" to swarmStateColor("working"), "blocked" to swarmStateColor("blocked"),
         "starting" to swarmStateColor("starting"), "stopped" to swarmStateColor("stopped"),
         "waiting" to swarmStateColor("waiting"), "killed" to swarmStateColor("killed"),
     )
     val measurer = rememberTextMeasurer()
-    val labelStyle = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, color = fg, textAlign = TextAlign.Center)
+    val density = LocalDensity.current.density
+    val labelStyle = sysFont(12, FontWeight.Medium).copy(color = fg.copy(alpha = 0.85f))
 
     BoxWithConstraints(modifier) {
         val w = maxWidth.value
         val h = maxHeight.value
-        val nodes = remember(snap, w, h) { swarmLayout(snap, w, h - 28) }
+        val nodes = remember(snap, w, h) { swarmLayout(snap, w, h) }
+        // By all of the lines, in a replay too, so no name moves in it.
+        val names = remember(nodes, labelStyle) {
+            nodes.associate { n ->
+                val gone = n.member?.state == "stopped"
+                n.name to measurer.measure(if (n.name == Swarm.YOU) SwarmL.you else n.name, if (gone) labelStyle.copy(color = muted) else labelStyle,
+                    overflow = TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = (150 * density).toInt()))
+            }
+        }
+        val labels = remember(names, w, h) {
+            swarmLabels(nodes, swarmEdges(snap, null), w, h) { k -> names[k]!!.size.let { Size(it.width / density, it.height / density) } }
+        }
         if (nodes.size <= 1) {
             T(SwarmL.noGraph, IosFont.subheadline, muted, modifier = Modifier.align(Alignment.Center).padding(32.dp), align = TextAlign.Center)
             return@BoxWithConstraints
@@ -205,8 +282,6 @@ fun AgentSwarmGraph(model: AgentSwarmModel, snap: SwarmSnap, modifier: Modifier 
                 }
             }
         }
-        val pulse = (0.5f - 0.5f * cos(2 * PI * (now % 1600) / 1600.0)).toFloat()
-
         Canvas(Modifier.fillMaxSize()) {
             val px = density
             // Edges
@@ -234,61 +309,59 @@ fun AgentSwarmGraph(model: AgentSwarmModel, snap: SwarmSnap, modifier: Modifier 
                 drawCircle(col.copy(alpha = 0.18f * fade), 7f * px, p)
                 drawCircle(col.copy(alpha = fade), 3.25f * px, p)
             }
-            // Nodes
-            for (n in nodes) {
+            // The members, each with its state on its shoulder.
+            for ((i, n) in nodes.withIndex()) {
                 val m = n.member
                 val center = Offset(n.x * px, n.y * px)
-                val r = n.r * px
-                val state = m?.state ?: "waiting"
-                if (state == "working" && !reduce) {
-                    drawCircle(fg.copy(alpha = 0.14f * (1 - pulse)), r + (3 + 6 * pulse) * px, center)
-                }
-                val coord = m?.isCoordinator == true
+                val done = if (m?.isCoordinator == true) snap.swarm.done != null else m?.done == true
                 val (fill, ink) = when {
-                    n.name == Swarm.YOU -> primary to primaryFg
-                    coord -> fg to bg
-                    m?.done == true -> mutedBg to muted
-                    else -> nodeBg to fg
+                    m == null -> primary to primaryFg
+                    m.isCoordinator -> fg to bg
+                    else -> mutedBg to if (done) muted else fg.copy(alpha = 0.85f)
                 }
-                drawCircle(fill, r, center)
-                val ring = if (n.name == Swarm.YOU) primary else stateColors[state] ?: muted
-                drawCircle(ring, r, center, style = Stroke(1.5f * px))
+                drawCircle(fill, n.r * px, center)
                 val initial = measurer.measure(
                     Swarm.initial(n.name),
                     TextStyle(fontSize = (n.r * 0.82f).sp, fontWeight = FontWeight.SemiBold, color = ink),
                 )
                 drawText(initial, topLeft = Offset(center.x - initial.size.width / 2f, center.y - initial.size.height / 2f))
-                // The name under it, on a plate so edges don't run through it.
-                val label = measurer.measure(if (n.name == Swarm.YOU) SwarmL.you else n.name, labelStyle)
-                val lx = center.x - label.size.width / 2f
-                val ly = center.y + r + 4 * px
-                drawRoundRect(bg.copy(alpha = 0.85f), Offset(lx - 4 * px, ly - 1 * px), Size(label.size.width + 8 * px, label.size.height + 2 * px), CornerRadius(4 * px))
-                drawText(label, topLeft = Offset(lx, ly))
-                if (m?.done == true) {
-                    val cc = Offset(center.x + r * 0.72f, center.y - r * 0.72f)
-                    drawCircle(fg, 6.5f * px, cc)
-                    val check = Path().apply {
-                        moveTo(cc.x - 3f * px, cc.y)
-                        lineTo(cc.x - 0.8f * px, cc.y + 2.2f * px)
-                        lineTo(cc.x + 3f * px, cc.y - 2.2f * px)
-                    }
-                    drawPath(check, bg, style = Stroke(1.5f * px, cap = StrokeCap.Round))
+                if (m == null) continue
+                val at = Offset((n.x + n.r * 0.7f) * px, (n.y + n.r * 0.7f) * px)
+                if (done) {
+                    drawCircle(bg, 8f * px, at)
+                    swarmTick(at, 6f * px, fg, bg)
+                    continue
                 }
+                val col = stateColors[m.state] ?: muted
+                drawCircle(bg, 5.75f * px, at)
+                if (m.state == "working" && !reduce) {
+                    val v = (0.5f - 0.5f * cos(2 * PI * ((now + i * 340) % 1600) / 1600.0)).toFloat()
+                    drawCircle(col.copy(alpha = 0.22f * (1 - v)), (4 + 3.5f * v) * px, at)
+                }
+                drawCircle(col, 3.75f * px, at)
+            }
+            // Their names, over the lines: one that a line runs through all
+            // the same is set on the page's own colour.
+            for ((k, l) in labels) {
+                val name = names[k] ?: continue
+                if (l.crossed) drawRoundRect(bg.copy(alpha = 0.9f), Offset((l.at.left - 3) * px, (l.at.top - 1) * px), Size((l.at.width + 6) * px, (l.at.height + 2) * px), CornerRadius(4 * px))
+                drawText(name, topLeft = Offset(l.at.left * px, l.at.top * px))
             }
         }
         // The replay's caption, and its button.
         if (replaying) {
             snap.posts.getOrNull(idx.coerceAtMost(snap.posts.size - 1))?.let { p ->
-                T("#${p.seq} ${p.agent}: ${p.text}", IosFont.footnote, muted, maxLines = 2,
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp))
+                T("#${p.seq}  ${p.agent}: ${p.text.replace('\n', ' ')}", IosFont.footnote, muted, maxLines = 1, align = TextAlign.Center,
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(bg.copy(alpha = 0.9f)).padding(horizontal = 20.dp, vertical = 12.dp))
             }
         }
         if (snap.posts.isNotEmpty()) {
             Box(
-                Modifier.align(Alignment.TopEnd).padding(end = 16.dp, top = 4.dp)
+                Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = 4.dp)
                     .clip(CircleShape).background(mutedBg)
                     .pressable { model.replayFrom = if (replaying) 0 else System.currentTimeMillis() }
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .height(30.dp).padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 T(if (replaying) SwarmL.stopReplay else SwarmL.replay, sysFont(13, FontWeight.Medium), fg)
             }

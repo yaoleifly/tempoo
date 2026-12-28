@@ -85,7 +85,10 @@ type window struct {
 	// the system's window color, which a layer cannot follow: it is
 	// resolved again when the appearance changes (fillSystemBacking).
 	systemBacking bool
-	parent        *window
+	// systemRound tells that AppKit cuts the window to radius, which stays
+	// opaque then (roundBySystem). // alma patch
+	systemRound bool
+	parent      *window
 	// hiddenWithParent tells that a child window was ordered out as its
 	// parent hid or miniaturized (hideChildren), at hiddenRank among its
 	// siblings, front to back, to show again with it; orderPending that
@@ -344,13 +347,25 @@ func (w *window) roundContent(radius int) {
 		return
 	}
 	w.radius = radius
+	// alma patch: an opaque window's corners are AppKit's to cut.
+	if w.systemRound = w.roundBySystem(radius); w.systemRound {
+		return
+	}
+	w.cutContent()
+}
+
+// cutContent cuts the content view to w.radius in a clear window.
+func (w *window) cutContent() {
+	w.systemRound = false
+	radius := w.radius
 	send(w.view, "setWantsLayer:", 1)
 	layer := send(w.view, "layer")
 	msgSetFloat(layer, sel("setCornerRadius:"), float64(radius))
 	send(layer, "setCornerCurve:", uintptr(nsString("continuous")))
 	send(layer, "setMasksToBounds:", 1)
 	if sendBool(w.win, "isOpaque") {
-		if w.opts.BackgroundColor == nil {
+		own := send(class("NSColor"), "windowBackgroundColor")
+		if w.opts.BackgroundColor == nil && sendBool(send(w.win, "backgroundColor"), "isEqual:", uintptr(own)) {
 			w.systemBacking = true
 			w.fillSystemBacking()
 		} else {
@@ -361,6 +376,35 @@ func (w *window) roundContent(radius int) {
 	}
 	w.roundEffect()
 	send(w.win, "invalidateShadow")
+}
+
+// roundBySystem has AppKit cut a titled, opaque window to corners of
+// radius, and reports whether it does. A window that cuts its own content
+// (roundContent) can't be opaque, and the window server makes the shadow
+// of a window that isn't anew from its pixels each time they change: a
+// window drawing at 120 frames a second took 1.5 to 2.9 W of an M5 Pro's
+// GPU that way, 0.8 W opaque (4K display, 240 Hz), and on macOS 27 one
+// drawing nothing 1.6 W while it was in front, 0.2 W opaque. AppKit's
+// corners are the same continuous ones, and go in full screen.
+//
+// -[NSWindow _setCornerRadius:] is AppKit's own, private one (macOS 26 and
+// 27 have it); a window it doesn't take the radius of cuts its content as
+// before. Up to macOS 15 every titled window has corners of 10. // alma patch
+func (w *window) roundBySystem(radius int) bool {
+	if w.opts.Flyout != nil || w.effect != 0 || !w.hasStyle(styleTitled) || !sendBool(w.win, "isOpaque") {
+		return false
+	}
+	return w.setSystemRadius(radius) || radius == 10 && !hasClass("NSGlassEffectView")
+}
+
+// setSystemRadius gives the window AppKit's corners of radius, 0 for
+// square ones, and reports whether AppKit took it. // alma patch
+func (w *window) setSystemRadius(radius int) bool {
+	if !respondsTo(w.win, "_setCornerRadius:") || !respondsTo(w.win, "_cornerRadius") {
+		return false
+	}
+	msgSetFloat(w.win, sel("_setCornerRadius:"), float64(radius))
+	return msgFloat(w.win, sel("_cornerRadius")) == float64(radius)
 }
 
 // fillSystemBacking gives the content view of a rounded window without a
@@ -1188,7 +1232,7 @@ func (w *window) SetBackgroundColor(c platform.Color) {
 		case w.host != nil:
 			// A web view's window is its host's.
 			w.clipBackground(c)
-		case w.radius > 0:
+		case w.radius > 0 && !w.systemRound:
 			// The window stays clear, its corners cut off (roundContent).
 			w.systemBacking = false
 			send(send(w.view, "layer"), "setBackgroundColor:", uintptr(send(nsColor(c), "CGColor")))
@@ -1306,6 +1350,10 @@ func (w *window) SetVibrancy(material string) {
 			w.removeEffect()
 		}
 		if w.effect == 0 {
+			if w.systemRound {
+				// The material shows what is behind the window. // alma patch
+				w.cutContent()
+			}
 			cls := "NSVisualEffectView"
 			if glass {
 				cls = "NSGlassEffectView"
@@ -1392,7 +1440,11 @@ func (w *window) SetSquareCorners(on bool) {
 		if on {
 			r = 0
 		}
-		if w.radius > 0 {
+		if w.systemRound {
+			// Borderless, the window would keep the corners it was given;
+			// titled again, it has the system's. // alma patch
+			w.setSystemRadius(int(r))
+		} else if w.radius > 0 {
 			msgSetFloat(send(w.view, "layer"), sel("setCornerRadius:"), r)
 			if w.effect != 0 && !w.region.set {
 				if w.glass {
@@ -1427,6 +1479,13 @@ func (w *window) SetCornerRadius(radius int) {
 		return
 	}
 	withPool(func() {
+		if w.systemRound { // alma patch
+			if !w.roundBySystem(radius) {
+				w.cutContent()
+			}
+			send(w.win, "invalidateShadow")
+			return
+		}
 		msgSetFloat(send(w.view, "layer"), sel("setCornerRadius:"), float64(radius))
 		w.roundEffect()
 		send(w.win, "invalidateShadow")

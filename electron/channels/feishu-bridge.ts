@@ -18,8 +18,6 @@ import {
     type FeishuBlocked,
     feishuMappingUserId,
     feishuNewTopicMappingUserId,
-    transcribeFeishuAudioCloud,
-    transcribeFeishuAudioLocal,
     type FeishuSendOutcome,
     type FeishuSettings,
 } from './feishu-bot';
@@ -37,6 +35,7 @@ import {
     toBridgeMessageDelta,
 } from './bridgeEvents';
 import { stripSentPrefix } from './sent-text';
+import { transcribeVoiceFile } from './voice-file';
 import { isEmptyStreamError, isSilentReply } from './silent-reply';
 import { databaseService } from '../database-sqlite';
 import { goFeishuBrain } from './go-brain-wire';
@@ -318,17 +317,9 @@ export class FeishuBridge {
                     str(a.assistantMessageId)
                 );
                 return null;
-            case 'transcribe-local': {
-                // G21a: the Go FeishuBot's local whisper step (whisper.cpp lives here),
-                // after the cloud speech provider when one is picked (skipCloud: Go
-                // already asked it).
-                const cloud = a.skipCloud === true ? null : await transcribeFeishuAudioCloud(str(a.path) ?? '');
-                if (cloud) return { text: cloud };
-                const settingsRow = databaseService.getSettings();
-                const settings = settingsRow ? (JSON.parse(settingsRow.settingsData) as { whisper?: { model?: string; language?: string } }) : {};
-                const text = await transcribeFeishuAudioLocal(str(a.path) ?? '', settings?.whisper?.model || 'base', settings?.whisper?.language || 'auto');
-                return { text: text ?? '' };
-            }
+            case 'transcribe-local':
+                // G21a: the Go FeishuBot's local whisper step.
+                return { text: await transcribeVoiceFile(str(a.path) ?? '', a.skipCloud === true) };
         }
         throw new Error(`unknown call ${call}`);
     }

@@ -3,6 +3,7 @@ package herdr
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -28,6 +29,57 @@ func TestParseMigration(t *testing.T) {
 	}
 	if (Migration{Known: true, Legacy: 2, Core: "unsupported"}).CanStart() || (Migration{Known: true, Core: "running"}).CanStart() {
 		t.Fatal("nothing to move, or no Herdr Core here: no button")
+	}
+}
+
+// The way back, and an Alma that doesn't know it.
+func TestParseMoveBack(t *testing.T) {
+	m := parseMigration(map[string]any{"type": "migrate", "legacy": 2.0, "core": "running"})
+	if m.OnCore != 0 || m.Stay || m.Back.Started || m.CanReturn() {
+		t.Fatalf("%+v", m)
+	}
+	m = parseMigration(map[string]any{"legacy": 0.0, "core": "running", "on_core": 5.0, "stay": true, "back": map[string]any{
+		"running": true, "total": 6.0, "done": 1.0, "moved": 1.0, "current": "fix", "skipped": []any{},
+	}})
+	if m.OnCore != 5 || !m.Stay || !m.Back.Running || m.Back.Finished || m.Back.Total != 6 || m.Back.Current != "fix" || !m.Busy() || m.CanReturn() {
+		t.Fatalf("%+v", m)
+	}
+	m = parseMigration(map[string]any{"legacy": 5.0, "core": "running", "on_core": 1.0, "stay": true, "back": map[string]any{
+		"running": false, "total": 6.0, "done": 6.0, "moved": 5.0, "finished_at": 1.0,
+		"skipped": []any{map[string]any{"pane_id": "hc:p2", "title": "fix", "reason": "account"}},
+	}})
+	if !m.Back.Finished || m.Back.Moved != 5 || len(m.Back.Skipped) != 1 || m.Back.Skipped[0].Reason != "account" || !m.CanReturn() || !m.CanStart() {
+		t.Fatalf("%+v", m)
+	}
+}
+
+func TestAllToTui(t *testing.T) {
+	status, answer, asked := http.StatusOK, `{"type":"migrate","legacy":0,"core":"running","on_core":4,"stay":true,"back":{"running":true,"total":4,"done":0,"moved":0,"skipped":[]}}`, ""
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/herdr/move-to-tui", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		asked = string(b)
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(answer))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	s := NewStore(BackendFor(LocalHostID, srv.URL, ""))
+	before := Migration{Known: true, Core: "running", OnCore: 4, Started: true, Finished: true, Auto: true}
+	s.update(func(st *State) { st.Migration = before })
+	if err := s.AllToTui(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if m := s.State().Migration; asked != `{"all":true}` || !m.Back.Running || m.Started || m.Auto || !m.Stay || m.Back.Total != 4 {
+		t.Fatalf("%q %+v", asked, m)
+	}
+	status, answer = http.StatusBadGateway, `{"error":{"code":"herdr_unavailable","message":"herdr is not running"}}`
+	s.update(func(st *State) { st.Migration = before })
+	if err := s.AllToTui(context.Background()); err == nil || err.Error() != "herdr is not running" {
+		t.Fatal(err)
+	}
+	if m := s.State().Migration; m.Busy() || !m.Back.Finished || m.Back.Error != "herdr is not running" {
+		t.Fatalf("%+v", m)
 	}
 }
 

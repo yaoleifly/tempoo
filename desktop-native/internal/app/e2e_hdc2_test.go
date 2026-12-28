@@ -142,10 +142,12 @@ func testE2EHdc2(t *testing.T, dark bool) {
 	tt := e.tt
 
 	// The restart bar: Claude wouldn't quit.
-	e.until(t, "idle transcript", func() bool { return tt.HasText("Run the tests") })
+	e.until(t, "idle transcript", func() bool { return e.offers("Run the tests") })
 	sel := sels["p2"]
 	sel.Store.RestartAgent(sel.Raw, "")
-	e.until(t, "restart failed", func() bool { return tt.HasText("Claude wouldn't quit, even when it was killed.") })
+	e.until(t, "restart failed", func() bool {
+		return tt.HasText("Timed out waiting for Claude to exit. Check the terminal before retrying.")
+	})
 	tt.Move(640, 5)
 	e.idle(900 * time.Millisecond)
 	shot(t, tt, "restart-"+scheme)

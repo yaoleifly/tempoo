@@ -27,6 +27,7 @@ func TestVoiceProviderPickerOrderZh(t *testing.T) {
 	sh := newSettingsHarness(t, "whisper", 1400)
 	i18n.SetLanguage("zh-CN")
 	s := &sh.a.sw
+	s.seed("general.language", "zh-CN") // unset, a save would follow the system's language
 	s.set("whisper.enabled", true)
 	sh.frames(20)
 	sh.click(t, i18n.T("settings.speechProviders.whisperLocal", ""))

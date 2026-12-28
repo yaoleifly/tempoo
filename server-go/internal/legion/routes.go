@@ -66,6 +66,7 @@ func (s *Service) Register(r *router.Registry, group string) {
 	post("/api/legion/take", ok, plain(s.Take))
 	post("/api/legion/report", ok, plain(s.Report))
 	post("/api/legion/ask", made, plain(s.Ask))
+	post("/api/legion/answered", ok, plain(s.Answered))
 	post("/api/legion/lesson", ok, plain(s.Lesson))
 	// The battle: the user's, from the panel and the phone.
 	get("/api/legion/op", plain(s.OpOf))
@@ -79,6 +80,7 @@ func (s *Service) Register(r *router.Registry, group string) {
 	post("/api/legion/reinforce", ok, plain(s.Reinforce))
 	post("/api/legion/withdraw", ok, withCtx(s.Withdraw))
 	post("/api/legion/pause", ok, plain(s.Pause))
+	post("/api/legion/stop", ok, withCtx(s.StopOp))
 	post("/api/legion/retry", ok, plain(s.Retry))
 	post("/api/legion/followup", ok, plain(s.Followup))
 	post("/api/legion/perk", ok, plain(s.Perk))

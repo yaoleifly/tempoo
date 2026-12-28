@@ -457,6 +457,12 @@ type node struct {
 	// scrollBase is the offset of a List's content that its rows were
 	// placed at: placing moves them by how far the offset moved since.
 	scrollBase float64
+	// lag is how far below their place a scroll container placed its rows
+	// (ScrollState.FollowAnimation; alma patch).
+	lag float32
+	// tailLag is how much further below its place than the rows above it
+	// a last row is (ScrollState.FollowTail; alma patch).
+	tailLag float32
 	// list is the List the element is, while it builds and lays out, and
 	// listRow is set on the elements holding its rows, rowIndex their row.
 	// rowsOf is the list whose rows the element holds for assistive

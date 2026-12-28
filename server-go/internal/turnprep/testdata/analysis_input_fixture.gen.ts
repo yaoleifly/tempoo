@@ -39,6 +39,10 @@ const cases: Array<{ name: string; message: unknown }> = [
     { name: 'long attachment', message: { parts: [{ type: 'text', text: 'summarize' }, { type: 'file', mediaType: 'text/plain', filename: 'big.log', url: `data:text/plain;base64,${b64(long(5000, 'line of log\n'))}` }] } },
     { name: 'many attachments', message: { parts: [{ type: 'text', text: long(5000) }, ...Array.from({ length: 4 }, (_, i) => ({ type: 'file', mediaType: 'text/csv', filename: `t${i}.csv`, url: `data:text/csv;base64,${b64(long(2000, `${i},x\n`))}` }))] } },
     { name: 'attachment only blank typed', message: { parts: [{ type: 'text', text: '   \n' }, { type: 'file', mediaType: 'image/jpeg', url: 'https://img' }] } },
+    { name: 'sent-at note', message: { parts: [{ type: 'text', text: '[Message sent-at: 2026-12-27 23:37:05 Sun (Asia/Shanghai, UTC+08:00) (= 2026-12-27T15:37:05.000Z); message time is not event/due/completion time.]' }, { type: 'text', text: '最近一周我在做什么研发项目' }] } },
+    { name: 'sent-at and busy notes', message: { parts: [{ type: 'text', text: ' \n[Message sent-at: x]' }, { type: 'text', text: '[This message arrived while you were busy with another turn.]' }, { type: 'text', text: '[Replying to: a]' }, { type: 'text', text: 'see [Message sent-at: y]' }] } },
+    { name: 'sent-at note and a picture', message: { parts: [{ type: 'text', text: '[Message sent-at: x]' }, { type: 'file', mediaType: 'image/png', filename: 'a.png', url: 'https://x/a.png' }] } },
+    { name: 'sent-at note alone', message: { parts: [{ type: 'text', text: '[Message sent-at: x]' }] } },
     { name: 'emoji long', message: { parts: [{ type: 'text', text: long(6400, 'ab😀') }] } },
 ];
 

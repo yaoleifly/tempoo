@@ -58,7 +58,7 @@ internal fun worktreeItem(agents: AgentFleet?, ws: HerdrWorkspace, open: (HerdrW
 }
 
 /** The Worktree sheet of a herdr workspace, titled with its name. [save]
- *  sends the choice and the base branch ("" for the default branch). */
+ *  sends the choice and the base branch ("": the computer picks one). */
 @Composable
 internal fun WorktreeSheet(
     name: String,
@@ -123,7 +123,7 @@ internal fun WorktreeSheet(
                         keyboardActions = KeyboardActions(onDone = { if (changed) submit() }),
                         decorationBox = { inner ->
                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                                if (base.isEmpty()) T("Default branch", mono, Sys.tertiaryLabel, maxLines = 1)
+                                if (base.isEmpty()) T("Automatic", mono, Sys.tertiaryLabel, maxLines = 1)
                                 inner()
                             }
                         },

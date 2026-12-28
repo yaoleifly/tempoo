@@ -20,6 +20,13 @@ class AgentResendTest {
         suspend fun sleep(ms: Long) { sleeps += ms; now += ms }
     }
 
+    @Test fun sendNowPressesTheAgentsOwnKey() {
+        val q = HerdrQueuedMessage.list(JsonValue.parse("""[{"id":"a","text":"one"},{"id":"b","text":"two","send_keys":["alt+m"]}]"""))
+        assertEquals(listOf("alt+m"), AgentQueued.sendNowKeys("agy", q))
+        assertEquals("on its way already", null, AgentQueued.sendNowKeys("agy", q.take(1)))
+        assertEquals(listOf("ctrl+x", "ctrl+s"), AgentQueued.sendNowKeys("claude", q.take(1)))
+    }
+
     @Test fun rewindErrorKeepsItsCode() {
         val busy = HerdrRewind.parseResult(409, JsonValue.parse("""{"error":{"code":"agent_busy","message":"agent is working"}}""")).exceptionOrNull()
         assertTrue(HerdrResend.busy(busy!!))

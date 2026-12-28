@@ -1,13 +1,14 @@
 // The swarm's Graph tab: who talks to whom. The coordinator in the middle,
-// its workers on a ring, their helpers outside beside them, the person on
-// top when they took part; an edge per direction, wider for more posts and
+// its workers on an oval that takes the page, their helpers outside beside
+// them, the person on top when they took part, each name where the fewest
+// lines run through it; an edge per direction, wider for more posts and
 // darker for recent ones. A new post travels its edge as a dot; Replay
 // runs the board again, a post every 260 ms. The desktop's is
 // hdcSwarmDrawGraph in desktop-native/internal/app/hdc_swarm.go.
 
 import SwiftUI
 
-private struct SwarmNode {
+struct SwarmNode {
     var name: String
     var p: CGPoint
     var r: CGFloat
@@ -15,36 +16,60 @@ private struct SwarmNode {
     var done: Bool
 }
 
-private enum SwarmGraphMath {
+/// Where a member's name goes in the graph, and whether a line runs through
+/// it there all the same.
+struct SwarmGraphLabel {
+    var at: CGRect
+    var crossed: Bool
+}
+
+enum SwarmGraphMath {
     static let replayStep = 0.26
     static let flight = 0.9
 
     static func layout(_ s: SwarmSnapshot, _ size: CGSize) -> [String: SwarmNode] {
         var nodes: [String: SwarmNode] = [:]
-        let short = min(size.width, size.height)
-        let r1 = short * 0.30, r2 = short * 0.45
-        // On a tall phone the middle of the page would leave the person far
-        // above the ring: the drawing keeps together, centred as a whole.
-        let cy = min(size.height / 2 + 10, 110 + r2)
-        let dy = max(0, (size.height - (cy + r2 + 40) - 20) / 2)
-        let c = CGPoint(x: size.width / 2, y: cy + dy)
+        // The person's row on top, and a name under the lowest circle.
+        let top: CGFloat = 26, foot: CGFloat = 44
+        let withYou = s.posts.contains { $0.agent == Swarm.you || $0.names(Swarm.you) }
         var ring: [SwarmSnapshot.Member] = []
         var kids: [String: [SwarmSnapshot.Member]] = [:]
-        for m in s.members where !m.isKilled {
-            if m.isCoordinator {
-                nodes[m.name] = SwarmNode(name: m.name, p: c, r: 21, state: m.state, done: s.info.done != nil)
-            } else if m.parent.isEmpty || m.parent == Swarm.coordinator || s.member(m.parent).map({ $0.isKilled || $0.isCoordinator }) ?? true {
+        for m in s.members where !m.isKilled && !m.isCoordinator {
+            if m.parent.isEmpty || m.parent == Swarm.coordinator || s.member(m.parent).map({ $0.isKilled || $0.isCoordinator }) ?? true {
                 ring.append(m)
             } else {
                 kids[m.parent, default: []].append(m)
             }
         }
+        func rings(_ parent: String, _ d: Int) -> Int {
+            guard d < 6, let ks = kids[parent] else { return d - 1 }
+            return ks.map { rings($0.name, d + 1) }.max() ?? d
+        }
+        let deepest = ring.map { rings($0.name, 2) }.max() ?? 1
+        // An oval of the page's own shape, though never a thin one: on a
+        // phone it stands, on an iPad it lies.
+        let room = CGSize(width: size.width / 2 - 52, height: (size.height - top - foot) / 2 - 18)
+        var rx = max(60, min(room.width, 250)), ry = max(60, min(room.height, 250))
+        rx = min(rx, ry * 1.5)
+        ry = min(ry, rx * 1.35)
+        if deepest == 1 { (rx, ry) = (rx * 0.92, ry * 0.88) }
+        let lift: CGFloat = withYou ? 54 : 0
+        let c = CGPoint(x: size.width / 2, y: max(top + lift + ry, min(size.height - foot - ry, (size.height + lift) / 2)))
+        func at(_ d: Int, _ t: Double) -> CGPoint {
+            // The outermost ring keeps the room there is; the ones inside
+            // share what is left.
+            let f = deepest > 1 ? 0.62 + 0.38 * CGFloat(d - 1) / CGFloat(deepest - 1) : 1
+            return CGPoint(x: c.x + rx * f * cos(t), y: c.y + ry * f * sin(t))
+        }
+        if let m = s.members.first(where: { $0.isCoordinator && !$0.isKilled }) {
+            nodes[m.name] = SwarmNode(name: m.name, p: c, r: 22, state: m.state, done: s.info.done != nil)
+        }
         var angle: [String: Double] = [:]
         for (i, m) in ring.enumerated() {
-            var t = -Double.pi / 2 + 2 * .pi * Double(i) / Double(max(1, ring.count))
-            if ring.count > 1 { t += .pi / Double(ring.count) } // the top is the person's
+            // Half a step on: the top is the person's.
+            let t = -Double.pi / 2 + 2 * .pi * (Double(i) + 0.5) / Double(ring.count)
             angle[m.name] = t
-            nodes[m.name] = SwarmNode(name: m.name, p: CGPoint(x: c.x + r1 * cos(t), y: c.y + r1 * sin(t)), r: 17, state: m.state, done: m.done)
+            nodes[m.name] = SwarmNode(name: m.name, p: at(1, t), r: 18, state: m.state, done: m.done)
         }
         func place(_ parent: String, _ d: Int) {
             guard d < 6, let ks = kids[parent] else { return }
@@ -53,16 +78,67 @@ private enum SwarmGraphMath {
             for (i, k) in ks.enumerated() {
                 let t = base + spread * (Double(i) - Double(ks.count - 1) / 2)
                 angle[k.name] = t
-                let rad = r2 + CGFloat(d - 2) * short * 0.1
-                nodes[k.name] = SwarmNode(name: k.name, p: CGPoint(x: c.x + rad * cos(t), y: c.y + rad * sin(t)), r: 13, state: k.state, done: k.done)
+                nodes[k.name] = SwarmNode(name: k.name, p: at(d, t), r: 14, state: k.state, done: k.done)
                 place(k.name, d + 1)
             }
         }
         for m in ring { place(m.name, 2) }
-        if s.posts.contains(where: { $0.agent == Swarm.you || $0.names(Swarm.you) }) {
-            nodes[Swarm.you] = SwarmNode(name: Swarm.you, p: CGPoint(x: c.x, y: 34 + dy), r: 14, state: "you", done: false)
+        if withYou {
+            nodes[Swarm.you] = SwarmNode(name: Swarm.you, p: CGPoint(x: c.x, y: max(top, c.y - ry - lift)), r: 16, state: "you", done: false)
         }
         return nodes
+    }
+
+    /// Finds where each member's name goes: beside its circle, on the side
+    /// away from the middle, or where the fewest lines run through it.
+    /// Under every circle, as they were, the names sat on the lines and hid
+    /// their arrowheads.
+    static func labels(_ nodes: [String: SwarmNode], _ edges: [SwarmSnapshot.Edge], _ size: CGSize, measure: (String) -> CGSize) -> [String: SwarmGraphLabel] {
+        let names = nodes.keys.sorted()
+        var line: [CGPoint] = []
+        for e in edges {
+            guard let a = nodes[e.from], let b = nodes[e.to], a.name != b.name else { continue }
+            let (p0, q, p1) = curve(a, b)
+            for i in 0...20 { line.append(quad(p0, q, p1, CGFloat(i) / 20)) }
+        }
+        let c = nodes[Swarm.coordinator]?.p ?? CGPoint(x: size.width / 2, y: size.height / 2)
+        var out: [String: SwarmGraphLabel] = [:]
+        for k in names {
+            guard let n = nodes[k] else { continue }
+            let s = measure(k)
+            let away = CGPoint(x: n.p.x - c.x, y: n.p.y - c.y)
+            let l = max(1, hypot(away.x, away.y))
+            let sides: [(CGFloat, CGFloat, CGPoint)] = [
+                (0, 1, CGPoint(x: n.p.x - s.width / 2, y: n.p.y + n.r + 5)),
+                (1, 0, CGPoint(x: n.p.x + n.r + 7, y: n.p.y - s.height / 2)),
+                (-1, 0, CGPoint(x: n.p.x - n.r - 7 - s.width, y: n.p.y - s.height / 2)),
+                (0, -1, CGPoint(x: n.p.x - s.width / 2, y: n.p.y - n.r - 4 - s.height)),
+            ]
+            var best = CGFloat.greatestFiniteMagnitude
+            for (ux, uy, origin) in sides {
+                let at = CGRect(origin: origin, size: s)
+                var cost = 3 * (1 - (away.x * ux + away.y * uy) / l), crossed = false
+                if at.minX < 6 || at.minY < 4 || at.maxX > size.width - 6 || at.maxY > size.height - 4 { cost += 1000 }
+                let near = at.insetBy(dx: -3, dy: -1)
+                for q in line where near.contains(q) {
+                    cost += 4
+                    crossed = true
+                }
+                for o in names {
+                    if o != k, let m = nodes[o] {
+                        // The nearest the name comes to the other's circle.
+                        let ex = max(at.minX - m.p.x, 0, m.p.x - at.maxX), ey = max(at.minY - m.p.y, 0, m.p.y - at.maxY)
+                        if hypot(ex, ey) < m.r + 4 { cost += 200 }
+                    }
+                    if let other = out[o]?.at, at.insetBy(dx: -4, dy: 0).intersects(other) { cost += 100 }
+                }
+                if cost < best {
+                    best = cost
+                    out[k] = SwarmGraphLabel(at: at, crossed: crossed)
+                }
+            }
+        }
+        return out
     }
 
     /// The bend an edge takes from a to b: to its left, so the two
@@ -85,15 +161,27 @@ private enum SwarmGraphMath {
     }
 }
 
+/// The names' places, found once for a snapshot: the graph is drawn thirty
+/// times a second while someone works.
+private final class SwarmGraphSpots {
+    private var key = ""
+    private var labels: [String: SwarmGraphLabel] = [:]
+
+    func at(_ key: String, find: () -> [String: SwarmGraphLabel]) -> [String: SwarmGraphLabel] {
+        if key != self.key { (self.key, labels) = (key, find()) }
+        return labels
+    }
+}
+
 struct SwarmGraph: View {
     let model: SwarmModel
     let snap: SwarmSnapshot
     let open: (SwarmSnapshot.Member) -> Void
     @State private var replay: Date?
     @State private var size: CGSize = .zero
+    @State private var spots = SwarmGraphSpots()
     /// Visual effects off (or Reduce Motion): no pulse, no posts in flight.
     @PlainEffects private var reduceMotion
-    @Environment(\.colorScheme) private var scheme
 
     private var replayEnd: Double { Double(snap.posts.count + 4) * SwarmGraphMath.replayStep }
 
@@ -114,7 +202,9 @@ struct SwarmGraph: View {
                             .foregroundStyle(Theme.Text.secondary)
                             .lineLimit(1)
                             .padding(.horizontal, 20)
-                            .padding(.bottom, 18)
+                            .padding(.vertical, 10)
+                            .frame(maxWidth: .infinity)
+                            .background(Theme.Surface.background.opacity(0.9))
                             .allowsHitTesting(false)
                     }
                 }
@@ -150,8 +240,8 @@ struct SwarmGraph: View {
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(Theme.Text.primary)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .overlay { Capsule().strokeBorder(Theme.Surface.separator, lineWidth: 1) }
+                .frame(height: 30)
+                .background(Theme.Palette.muted, in: Capsule())
                 .contentShape(Capsule())
         }
         .buttonStyle(.pressable)
@@ -239,47 +329,58 @@ struct SwarmGraph: View {
             circle(&ctx, at, 3.25, col.opacity(fade))
         }
 
-        // The members.
-        let disc = scheme == .dark ? Color(white: 0.2) : Color.white
+        // The members, each with its state on its shoulder.
         for (i, n) in nodes.values.sorted(by: { $0.name < $1.name }).enumerated() {
-            var ring = Swarm.stateColor(n.state)
-            var fill = disc, ink = fg
-            if n.name == Swarm.you {
-                fill = accent; ink = Theme.Palette.primaryForeground; ring = accent
-            } else if n.name == Swarm.coordinator || snap.member(n.name)?.isCoordinator == true {
-                fill = fg; ink = Theme.Surface.background
-            } else if n.done {
-                fill = Theme.Palette.muted; ink = Theme.Text.secondary
-            }
-            if n.state == "working" && !reduceMotion {
-                let v = Swarm.pulse(now, Double(i) * 0.21)
-                circle(&ctx, n.p, n.r + 3 + 5 * v, ring.opacity(0.16 * (1 - v)))
-            }
-            circle(&ctx, n.p, n.r + 1.75, ring)
+            let you = n.name == Swarm.you, lead = snap.member(n.name)?.isCoordinator == true
+            let fill = you ? accent : lead ? fg : Theme.Palette.muted
+            let ink = you ? Theme.Palette.primaryForeground : lead ? Theme.Surface.background : n.done ? Theme.Text.secondary : fg.opacity(0.85)
             circle(&ctx, n.p, n.r, fill)
             ctx.draw(Text(Swarm.initial(n.name)).font(.system(size: n.r * 0.82, weight: .semibold)).foregroundColor(ink), at: n.p)
-            let label = ctx.resolve(Text(Swarm.displayName(n.name)).font(.system(size: 11.5, weight: .medium))
-                .foregroundColor(n.state == "stopped" ? Theme.Text.secondary : fg.opacity(0.8)))
-            let ls = label.measure(in: CGSize(width: 160, height: 20))
-            let lp = CGPoint(x: n.p.x, y: n.p.y + n.r + 5 + ls.height / 2)
-            ctx.fill(Path(roundedRect: CGRect(x: lp.x - ls.width / 2 - 4, y: lp.y - ls.height / 2 - 1, width: ls.width + 8, height: ls.height + 2), cornerRadius: 5),
-                     with: .color(Theme.Surface.background.opacity(0.92)))
-            ctx.draw(label, at: lp)
-            if n.done, n.name != Swarm.you, snap.member(n.name)?.isCoordinator != true {
-                // A tick on its shoulder.
-                let b = CGPoint(x: n.p.x + n.r * 0.72, y: n.p.y - n.r * 0.72)
-                circle(&ctx, b, 6.5, fg)
-                var tick = Path()
-                tick.move(to: CGPoint(x: b.x - 2.6, y: b.y + 0.2))
-                tick.addLine(to: CGPoint(x: b.x - 0.6, y: b.y + 2.2))
-                tick.addLine(to: CGPoint(x: b.x + 2.8, y: b.y - 1.8))
-                ctx.stroke(tick, with: .color(Theme.Surface.background), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+            if !you { mark(&ctx, n, now: now, phase: Double(i) * 0.21) }
+        }
+        // Their names, over the lines: one that a line runs through all the
+        // same is set on the page's own colour.
+        func name(_ k: String) -> GraphicsContext.ResolvedText {
+            ctx.resolve(Text(Swarm.displayName(k)).font(.system(size: 12, weight: .medium))
+                .foregroundColor(nodes[k]?.state == "stopped" ? Theme.Text.secondary : fg.opacity(0.85)))
+        }
+        // By all of its lines, in a replay too, so no name moves in it.
+        let labels = spots.at("\(s.info.id) \(s.etag) \(size) \(nodes.count)") {
+            SwarmGraphMath.labels(nodes, s.edges, size) { name($0).measure(in: CGSize(width: 150, height: 20)) }
+        }
+        for (k, l) in labels {
+            if l.crossed {
+                ctx.fill(Path(roundedRect: l.at.insetBy(dx: -3, dy: -1), cornerRadius: 4), with: .color(Theme.Surface.background.opacity(0.9)))
             }
+            ctx.draw(name(k), in: l.at)
         }
         if nodes.count <= 1 {
             ctx.draw(Text(String(localized: "swarm.noGraph", defaultValue: "Mentions between members show up here"))
                 .font(.subheadline).foregroundColor(Theme.Text.secondary), at: CGPoint(x: size.width / 2, y: size.height - 40))
         }
+    }
+
+    /// A member's state, cut out of the page: a dot that breathes while it
+    /// works, a tick once it is done (SwarmMark in the Members tab).
+    private func mark(_ ctx: inout GraphicsContext, _ n: SwarmNode, now: Date, phase: Double) {
+        let at = CGPoint(x: n.p.x + n.r * 0.7, y: n.p.y + n.r * 0.7)
+        if n.done {
+            circle(&ctx, at, 8, Theme.Surface.background)
+            circle(&ctx, at, 6, Theme.Text.primary)
+            var tick = Path()
+            tick.move(to: CGPoint(x: at.x - 2.5, y: at.y + 0.2))
+            tick.addLine(to: CGPoint(x: at.x - 0.6, y: at.y + 2.1))
+            tick.addLine(to: CGPoint(x: at.x + 2.6, y: at.y - 1.7))
+            ctx.stroke(tick, with: .color(Theme.Surface.background), style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+            return
+        }
+        let col = Swarm.stateColor(n.state)
+        circle(&ctx, at, 5.75, Theme.Surface.background)
+        if n.state == "working" && !reduceMotion {
+            let v = Swarm.pulse(now, phase)
+            circle(&ctx, at, 4 + 3.5 * v, col.opacity(0.22 * (1 - v)))
+        }
+        circle(&ctx, at, 3.75, col)
     }
 
     private func circle(_ ctx: inout GraphicsContext, _ c: CGPoint, _ r: CGFloat, _ color: Color) {

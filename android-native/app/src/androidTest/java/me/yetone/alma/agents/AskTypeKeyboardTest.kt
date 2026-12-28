@@ -85,6 +85,9 @@ class AskTypeKeyboardTest {
 
     private fun count(matcher: androidx.compose.ui.test.SemanticsMatcher) = rule.onAllNodes(matcher).fetchSemanticsNodes().size
 
+    /** The button: the step row up top has a Submit of its own. */
+    private val submit = hasText("Submit") and hasTestTag("promptTab.1").not()
+
     @Test fun keyboardLetsGo() {
         val agents = AgentsModel(FakeMac(), CoroutineScope(SupervisorJob() + Dispatchers.Main))
         rule.setContent {
@@ -95,21 +98,22 @@ class AskTypeKeyboardTest {
             } }
         }
         rule.waitUntil(10_000) { count(hasText("Type something")) > 0 }
-        assertTrue(count(hasText("Submit")) > 0)
+        assertTrue(count(submit) > 0)
 
         rule.onNodeWithText("Type something").performClick()
         rule.waitUntil(5_000) { count(hasTestTag("promptDraft")) > 0 }
         assertEquals("the other choices stayed under the keyboard", 0, count(hasText("Home")))
-        assertEquals("Submit stayed under the keyboard", 0, count(hasText("Submit")))
+        assertEquals("Submit stayed under the keyboard", 0, count(submit))
         rule.onNodeWithTag("promptDraft").performTextInput("Footer")
 
         rule.onNodeWithContentDescription("Hide Keyboard").performClick()
         rule.waitUntil(5_000) { count(hasText("Home")) > 0 }
-        assertTrue("Submit didn't come back", count(hasText("Submit")) > 0)
+        assertTrue("Submit didn't come back", count(submit) > 0)
         assertEquals(0, count(hasTestTag("promptDraft")))
         assertEquals(0, count(hasContentDescription("Hide Keyboard")))
 
-        // Back in: what was written is still there.
+        // Back in, with the keyboard still on its way out: what was written
+        // is still there.
         rule.onNodeWithText("Type something").performClick()
         rule.waitUntil(5_000) { count(hasTestTag("promptDraft")) > 0 }
         assertTrue("the words were lost", count(hasTestTag("promptDraft") and hasText("Footer")) > 0)

@@ -87,25 +87,74 @@ export function formatMcpMemories(server: string, memories: McpMemory[]): string
 }
 
 /**
+ * The argument that names the project searched for as a folder. A bare
+ * "project" counts only when its description speaks of a folder: elsewhere it
+ * is a project's name, and a path there finds nothing.
+ */
+export function projectFolderKey(props: Record<string, unknown>): string | undefined {
+    const description = (props.project as { description?: unknown } | null | undefined)?.description;
+    if (typeof description === 'string' && /folder|director|path/i.test(description)) return 'project';
+    return ['project_path', 'projectPath', 'project_dir', 'projectDir', 'workspace_path', 'workspacePath', 'cwd'].find(n => n in props);
+}
+
+/**
+ * The folder of the project a chat belongs to, for a memory server that keeps
+ * memories by folder: a worktree stands for its project; none for a chat with
+ * no project, and for a folder on another computer.
+ */
+export function threadProjectFolder(threadId: string): string | undefined {
+    try {
+        let ws = databaseService.getThreadById(threadId)?.workspaceId ?? '';
+        for (let i = 0; ws && ws !== 'default' && i < 8; i++) {
+            const w = databaseService.getWorkspaceById(ws);
+            if (!w || w.isTemporary || w.isSession) return undefined;
+            if (!w.isWorktree || !w.parentWorkspaceId || w.parentWorkspaceId === ws) return w.remoteHostId ? undefined : w.path || undefined;
+            ws = w.parentWorkspaceId;
+        }
+    } catch {}
+    return undefined;
+}
+
+/**
  * Search the chosen server's memory; null when it has no memory search tool.
  * The reply waits for this, so a server slower than timeoutMs answers nothing.
+ * projectFolder is passed on when the tool takes a project's folder, so that
+ * project's own memories are found too (Discord: jym).
  */
-export async function mcpMemorySearch(server: string, query: string, limit: number, timeoutMs = 8000): Promise<McpMemory[] | null> {
+export async function mcpMemorySearch(server: string, query: string, limit: number, timeoutMs = 8000, projectFolder?: string): Promise<McpMemory[] | null> {
     const tool = pickMemorySearchTool(mcpClientManager.getServerTools(server) as ToolLike[]);
     if (!tool) return null;
     const props = tool.inputSchema?.properties ?? {};
     const args: Record<string, unknown> = { [['query', 'q', 'text', 'search'].find(n => n in props) ?? 'query']: query };
     const limitKey = ['limit', 'max_results', 'maxResults', 'top_k', 'topK', 'count'].find(n => n in props);
     if (limitKey) args[limitKey] = limit;
+    const projectKey = projectFolder ? projectFolderKey(props) : undefined;
+    if (projectKey) args[projectKey] = projectFolder;
     console.log(`[Memory] Using MCP server ${server}: ${tool.name}`);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`${server} did not answer within ${Math.round(timeoutMs / 1000)}s`)), timeoutMs);
-    });
+    let isLate = false;
+    const ask = async () => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const late = new Promise<never>((_, reject) => {
+            timer = setTimeout(() => {
+                isLate = true;
+                reject(new Error(`${server} did not answer within ${Math.round(timeoutMs / 1000)}s`));
+            }, timeoutMs);
+        });
+        try {
+            const result = await Promise.race([mcpClientManager.callTool(server, tool.name, { ...args }), late]);
+            return parseMemoryResult(result).slice(0, Math.max(limit, 1));
+        } finally {
+            clearTimeout(timer);
+        }
+    };
     try {
-        const result = await Promise.race([mcpClientManager.callTool(server, tool.name, args), late]);
-        return parseMemoryResult(result).slice(0, Math.max(limit, 1));
-    } finally {
-        clearTimeout(timer);
+        return await ask();
+    } catch (error) {
+        // A server that can't take the folder (one on another computer)
+        // still has the memories that belong to no project.
+        if (!projectKey || isLate) throw error;
+        console.warn(`[Memory] ${server} didn't take the project folder, asking without it:`, error);
+        delete args[projectKey];
+        return await ask();
     }
 }

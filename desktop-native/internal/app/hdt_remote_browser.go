@@ -132,6 +132,7 @@ func (a *App) hdtRemoteOpening(c *ui.Context, p *theme.Palette, pane *hdtPane, l
 
 // hdtBrowserState is one computer's Remote Browser tab while shown.
 type hdtBrowserState struct {
+	pic hdtPicture
 	// composing: an input method has marked text on the surface, so keys
 	// are its, not the remote's (read in the handler, where the element's
 	// Composing can't be).
@@ -165,7 +166,7 @@ func (a *App) hdtBrowserFor(pane *hdtPane, tab int) *hdtBrowserState {
 			st.live.Close()
 		}
 		st = &hdtBrowserState{backend: pane.Backend, tab: tab}
-		st.live = herdr.NewBrowserLive(pane.Backend, tab, a.hdtRedraw)
+		st.live = herdr.NewBrowserLive(pane.Backend, tab, func() { a.hdtPictureCame(&st.pic, st.said) })
 		s.browsers[pane.HostID] = st
 	}
 	st.seen = s.gen
@@ -205,15 +206,32 @@ func hdtBrowserKey(e herdr.KeyPress) string {
 	return strings.Join(append(mods, key), "+")
 }
 
+// take takes the newest picture of ls.
+func (st *hdtBrowserState) take(ls herdr.BrowserLiveState) {
+	hdtStill(&st.img, &st.imgSeq, &st.imgW, &st.imgH, ls.Still, ls.StillSeq)
+	if ls.Still == nil {
+		st.img, st.imgSeq = nil, 0
+	}
+}
+
+// said is what a view of st is built with but for the picture.
+func (st *hdtBrowserState) said() any { return hdtBrowserSaid(st.live.State()) }
+
+func hdtBrowserSaid(ls herdr.BrowserLiveState) any {
+	if ls.Still != nil {
+		ls.Still = hdtSomeStill
+	}
+	ls.StillSeq = 0
+	return ls
+}
+
 // hdtRemoteBrowser is the Remote Browser page: the header, a browser's
 // toolbar and tabs, and the page fitted below.
 func (a *App) hdtRemoteBrowser(c *ui.Context, p *theme.Palette, pane *hdtPane, tab int, onBack func()) {
 	st := a.hdtBrowserFor(pane, tab)
 	ls := st.live.State()
-	hdtStill(&st.img, &st.imgSeq, &st.imgW, &st.imgH, ls.Still, ls.StillSeq)
-	if ls.Still == nil {
-		st.img, st.imgSeq = nil, 0
-	}
+	st.take(ls)
+	st.pic.built(c, st.img, hdtBrowserSaid(ls))
 	if st.pasteReq {
 		st.pasteReq = false
 		if t := c.ReadClipboard(); t != "" {
@@ -385,12 +403,16 @@ func (a *App) hdtRemoteBrowserSurface(c *ui.Context, p *theme.Palette, st *hdtBr
 		st.focusReq = false
 		sf.Focus()
 	}
-	st.focused = sf.Focused()
-	img := st.img
+	if focused := sf.Focused(); focused != st.focused {
+		st.focused = focused
+		c.Invalidate() // the ring, drawn before, says it
+	}
 	sf.Draw(func(pt *ui.Painter, r ui.Rect) {
-		if img != nil {
-			pt.Clip(r, 6, func() { pt.Image(img, r, ui.FillBox) })
-		}
+		a.hdtPaintPicture(pt, r, 6, &st.img, func(*ui.Painter) bool {
+			w, h := st.imgW, st.imgH
+			st.take(st.live.State())
+			return st.imgW != w || st.imgH != h
+		})
 	})
 	live := st.live
 	hdtClaimEscape(sf, st.composing, live.Key, "Escape") // the window's Escape shortcut would take it first

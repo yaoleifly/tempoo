@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -158,7 +159,7 @@ func qwPaHistCard(c *ui.Context, p *theme.Palette, a *App, h *qwPaHist, ex api.Q
 				if ex.AttachmentCount > 0 {
 					ui.Row(c).Gap(3.25).AlignItems(ui.Center).Margin(3.25, 0, 0, 0).Children(func() {
 						ui.Icon(c, qwPaPaperclip).Size(12, 12).TextColor(p.MutedForeground)
-						ui.Text(c, fmt.Sprintf("%d %s", ex.AttachmentCount, T("promptApps.history.attachments", "attachments"))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+						ui.Text(c, i18n.Counted(strconv.Itoa(ex.AttachmentCount), T("promptApps.history.attachments", "attachments"))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 					})
 				}
 			})

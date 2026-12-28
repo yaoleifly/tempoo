@@ -12,10 +12,9 @@ package me.yetone.alma.personal
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -232,32 +231,86 @@ fun PersonalRunsSheet(app: AppModel, model: PersonalRunsModel, onDismiss: () -> 
             },
             modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
         ) {
-            Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(horizontal = Theme.Spacing.gutter).padding(bottom = 24.dp).iosBottomSafeArea(),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-            ) {
+            val tasks = if (model.loaded && !model.needsMacUpdate) model.tasks(app.agents) else emptyList()
+            val lines = remember(tasks) { RunLine.lines(tasks) }
+            val paint = rememberCardPaint(22.dp)
+            // Lazy, and each row an item of its own: thirty of them were
+            // built in the frame that brings the sheet in (postmortem/729).
+            LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = Theme.Spacing.gutter)) {
                 if (!model.loaded) {
-                    Box(Modifier.fillMaxWidth().padding(top = 60.dp, bottom = 60.dp), contentAlignment = Alignment.Center) {
-                        Spinner(20.dp, Theme.Personal.muted)
+                    item("loading", "loading") {
+                        Box(Modifier.fillMaxWidth().padding(top = 60.dp, bottom = 60.dp), contentAlignment = Alignment.Center) {
+                            Spinner(20.dp, Theme.Personal.muted)
+                        }
                     }
                 } else if (model.needsMacUpdate) {
-                    Empty(
-                        "arrow.down.circle.fill", "Update Alma on your computer",
-                        "Background runs show here with Alma v0.4.408 or later on your computer.",
-                    )
-                } else {
-                    val tasks = model.tasks(app.agents)
-                    val active = tasks.filter { it.isActive }
-                    val recent = tasks.filter { !it.isActive }
-                    if (active.isEmpty()) {
-                        Empty("checkmark.circle", "Nothing running", "Routines, work you hand to Alma and its herdr chats show here while they run.")
-                    } else {
-                        Section(app, "In progress", active, onDismiss)
+                    item("old", "empty") {
+                        Empty(
+                            "arrow.down.circle.fill", "Update Alma on your computer",
+                            "Background runs show here with Alma v0.4.408 or later on your computer.",
+                        )
                     }
-                    if (recent.isNotEmpty()) Section(app, "Recent", recent.take(30), onDismiss)
+                } else {
+                    items(lines, { it.key }, { it.kind }) { Line(app, it, paint, onDismiss) }
+                }
+                item("foot", "foot") { Spacer(Modifier.padding(bottom = 24.dp).iosBottomSafeArea()) }
+            }
+        }
+    }
+}
+
+/** The list as it is drawn, one line an item: a section's name, a task (a strip of its card), nothing running. */
+internal data class RunLine(
+    val key: String,
+    val kind: Kind,
+    val title: String = "",
+    val task: PersonalTask? = null,
+    /** A card's first and last strip have its corners; the list's first name has nothing above it to stand off from. */
+    val first: Boolean = false,
+    val last: Boolean = false,
+) {
+    enum class Kind { Empty, Title, Task }
+
+    companion object {
+        /** How many of the finished ones show. */
+        private const val RECENT = 30
+
+        fun lines(tasks: List<PersonalTask>): List<RunLine> {
+            val (active, over) = tasks.partition { it.isActive }
+            val out = ArrayList<RunLine>(active.size + RECENT + 2)
+            // A list takes a key only once, and a chat can be followed twice.
+            val seen = HashSet<String>()
+            fun section(title: String, list: List<PersonalTask>) {
+                out += RunLine(title, Kind.Title, title = title, first = out.isEmpty())
+                list.forEachIndexed { i, task ->
+                    var key = task.id
+                    var n = 2
+                    while (!seen.add(key)) key = "${task.id}#${n++}"
+                    out += RunLine(key, Kind.Task, task = task, first = i == 0, last = i == list.size - 1)
                 }
             }
+            if (active.isEmpty()) out += RunLine("nothing", Kind.Empty) else section("In progress", active)
+            if (over.isNotEmpty()) section("Recent", over.take(RECENT))
+            return out
+        }
+    }
+}
+
+@Composable
+private fun Line(app: AppModel, line: RunLine, paint: CardPaint, dismiss: () -> Unit) {
+    when (line.kind) {
+        RunLine.Kind.Empty -> Empty("checkmark.circle", "Nothing running", "Routines, work you hand to Alma and its herdr chats show here while they run.")
+        RunLine.Kind.Title -> T(
+            line.title, sysFont(13, FontWeight.Medium), Theme.Personal.mutedOnPage,
+            Modifier.padding(start = 4.dp, top = if (line.first) 0.dp else 18.dp, bottom = 8.dp),
+        )
+        RunLine.Kind.Task -> CardStrip(paint, first = line.first, last = line.last) {
+            when (val task = line.task) {
+                is PersonalTask.Run -> RunRow(app, task.run, dismiss)
+                is PersonalTask.Herdr -> ChatRow(app, task.chat, dismiss)
+                null -> {}
+            }
+            if (!line.last) Hairline0()
         }
     }
 }
@@ -272,24 +325,6 @@ private fun Empty(symbol: String, title: String, text: String) {
         Sym(symbol, 28.dp, Theme.Personal.muted)
         T(title, sysFont(16, FontWeight.SemiBold), Theme.Personal.ink)
         T(text, sysFont(13), Theme.Personal.muted, align = TextAlign.Center)
-    }
-}
-
-@Composable
-private fun Section(app: AppModel, title: String, tasks: List<PersonalTask>, dismiss: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        T(title, sysFont(13, FontWeight.Medium), Theme.Personal.mutedOnPage, Modifier.padding(start = 4.dp))
-        Column(Modifier.fillMaxWidth().personalGlass(RoundedCornerShape(22.dp)).padding(horizontal = 14.dp)) {
-            tasks.forEachIndexed { i, task ->
-                key(task.id) {
-                    when (task) {
-                        is PersonalTask.Run -> RunRow(app, task.run, dismiss)
-                        is PersonalTask.Herdr -> ChatRow(app, task.chat, dismiss)
-                    }
-                }
-                if (i < tasks.size - 1) Hairline0()
-            }
-        }
     }
 }
 

@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Alma
 
@@ -22,6 +23,76 @@ final class LiveTranslateTests: XCTestCase {
                 XCTAssertEqual(g.translate, w["translate"]?.bool, name)
             }
         }
+    }
+
+    /// The thinking is drawn a paragraph at a time: cut that way, a text asks
+    /// for the same blocks as whole (the Mac keeps translations by them).
+    func testParagraphsAskForTheSameBlocks() throws {
+        XCTAssertEqual(LiveChunks.paragraphs("One.\nStill one.\n\n\n Two.\n"), ["One.\nStill one.", " Two."])
+        XCTAssertEqual(LiveChunks.paragraphs("Look:\n```swift\na()\n\nb()\n```\n\nDone."), ["Look:\n```swift\na()\n\nb()\n```", "Done."])
+        XCTAssertEqual(LiveChunks.paragraphs("  \n\n"), [])
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("shared/lib/__fixtures__/live-translate-chunks.json")
+        for c in try XCTUnwrap(JSONValue.parse(String(contentsOf: url, encoding: .utf8))?.array) {
+            let source = c["source"]?.string ?? ""
+            XCTAssertEqual(LiveChunks.paragraphs(source).flatMap { LiveChunks.blocks($0, streaming: false).map(\.text) },
+                           LiveChunks.blocks(source, streaming: false).map(\.text), c["name"]?.string ?? "?")
+        }
+    }
+
+    /// Thinking that is open is translated like the reply (Discord: jujuxia):
+    /// each paragraph is asked for once it is whole, and nothing is with
+    /// live translation off.
+    @MainActor
+    func testThinkingAsksForItsParagraphs() async throws {
+        let lt = LiveTranslator.shared
+        let (mode, source, target) = (lt.mode, lt.source, lt.target)
+        defer { lt.attach(nil); lt.mode = mode; lt.setLanguages(source: source, target: target) }
+        lt.setLanguages(source: "auto", target: "zh-Hans")
+        let first = "The tap lands before the menu has opened, so nothing answers it."
+        let second = "Waiting for the button itself should be enough to settle the test."
+        let text = first + "\n\n" + second
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        func shown(_ view: some View) -> UIWindow {
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = UIHostingController(rootView: view.padding(24).frame(maxHeight: .infinity, alignment: .top))
+            window.isHidden = false
+            return window
+        }
+
+        let off = HeldBackend(status: 200, hold: 30)
+        lt.attach(off)
+        lt.mode = .original
+        var window = shown(LiveThinking(text: text))
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertEqual(off.asked, 0)
+        window.isHidden = true
+
+        let backend = HeldBackend(status: 200, hold: 30)
+        lt.attach(backend)
+        lt.mode = .bilingual
+        window = shown(LiveThinking(text: text, live: true))
+        try await until("the finished paragraph went out") { backend.asked >= 1 }
+        XCTAssertEqual(backend.segments, [first], "the one being written waits")
+        window.isHidden = true
+
+        window = shown(LiveThinking(text: text, look: .init(font: .footnote, italic: true)))
+        try await until("the last one went out too") { backend.segments.contains(second) }
+        lt.take([first, second], translations: ["点按发生在菜单打开之前，所以没有东西响应它。", "只要等按钮本身出现，测试应该就稳定了。"], skipped: [false, false])
+        for (name, m) in [("bilingual", LiveMode.bilingual), ("translation", .translation)] {
+            lt.mode = m
+            try await Task.sleep(for: .milliseconds(700))
+            let image = UIGraphicsImageRenderer(bounds: CGRect(x: 0, y: 0, width: window.bounds.width, height: 360)).image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            let shot = XCTAttachment(image: image)
+            shot.name = "thinking-\(name)"
+            shot.lifetime = .keepAlways
+            add(shot)
+            try? image.pngData()?.write(to: URL(fileURLWithPath: "/tmp/thinking-\(name).png"))
+        }
+        window.isHidden = true
     }
 
     func testTranslationTakesEachBlocksPlace() {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/memplatform"
 )
 
 // The group metadata (G13f): TelegramBot's groupMeta (title, type, the
@@ -253,9 +254,9 @@ func (g *groupMeta) writeReadme() {
 				uid = " [id:" + jsonx.ToString(mb.userID) + "]"
 			}
 			if tag != "" {
-				members = append(members, mb.name+" ("+tag+uid+bot+")")
+				members = append(members, memplatform.SenderName(mb.name)+" ("+tag+uid+bot+")")
 			} else {
-				members = append(members, mb.name+uid+bot)
+				members = append(members, memplatform.SenderName(mb.name)+uid+bot)
 			}
 		}
 		iso, ok := isoUTC(m.lastActive)

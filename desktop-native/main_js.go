@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/app"
+	"github.com/yetone/alma/desktop-native/internal/webfiles"
 )
 
 // version is the release this page was built from (almapack -web-only).
@@ -22,6 +23,7 @@ func main() {
 		mygo.App.SetVersion(version)
 	}
 	a := app.New()
+	webfiles.Arrived = a.WebFileArrived
 	mygo.App.WhenReady(func() {
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:           "Alma",

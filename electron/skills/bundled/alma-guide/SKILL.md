@@ -24,6 +24,9 @@ Order of trust when answering:
 4. Only then search the app's files. Don't guess a menu path: if none of the
    above names it, say you're not sure where it is.
 
+Most of these questions need one or two lookups. When they are answered, stop:
+don't go on to read Alma's own program files or change other settings.
+
 ## Desktop app
 
 ### Window layout
@@ -41,6 +44,11 @@ Order of trust when answering:
   - Threads have a **Status** and **Labels** ("Tagged by Alma" when Alma
     labelled it). Cmd/Ctrl+Shift+S marks the open thread Done and opens the
     next one.
+  - Herdr side: agent chats, those that need you first. Hover a chat for
+    **Later** (put off until a time) and **Done** (Cmd/Ctrl+Shift+S for
+    the open one); both fold away at the bottom of the list. Later ends at its
+    time or when the agent asks something; Done ends when there is new work, a
+    question or a message to it, or with "Back to list" in its menu.
 - **Chat** (middle): the conversation. Cmd/Ctrl+Alt+↑/↓ jumps between your
   prompts; Cmd/Ctrl+Alt+S opens a **Side Chat** — a side question with this
   chat's context, in the workspace panel beside it. Several can be open at
@@ -48,6 +56,8 @@ Order of trust when answering:
   It works beside a Herdr coding agent too (also `/side` in its composer, or
   select words and "Ask in side chat"): the agent is not asked and not
   interrupted, until **Bring back** quotes the side chat in its composer.
+  Beside an agent on another paired computer it runs in that computer's own
+  Alma, where the session and its files are.
 - **Composer** (bottom of the chat). Placeholder "Ask anything — @ for files,
   / for commands".
   - `@` mentions files, `/` lists commands, prompts and skills (prompts are
@@ -182,7 +192,10 @@ Sections, top to bottom, with what each holds:
 - **Permissions** — the operating system permissions Alma needs
   (Accessibility, Screen Recording). Tool approval is under General ›
   Permission Request.
-- **Usage** — tokens and cost (Cmd/Ctrl+U opens it).
+- **Usage** — tokens and cost (Cmd/Ctrl+U opens it). In Bash,
+  `alma usage --since 1d --by model` (or `--by day`) prints the same numbers;
+  that one command answers "how much did this use", no need to open the
+  database or the app's files.
 - **About** — version and updates (Check for Updates).
 
 The search field at the top of Settings filters sections by name.
@@ -248,8 +261,9 @@ and agents all live on the computer.
   Reference, Later, Delete. The project menu has New Chat, Reorder
   Projects…, New Project…; "Filter Chats" narrows a project's list.
 - **herdr**: the coding agents running on the computer — their terminals,
-  replies, files they changed, and a composer to answer them. "Open at
-  Launch" in settings can make herdr the first page.
+  replies, files they changed, and a composer to answer them. Swipe a chat
+  (or long-press it) for Later and Done. "Open at Launch" in settings can
+  make herdr the first page.
 - **Control Computer**: the remote screen of the computer, with mouse and
   keyboard modes; the terminal lives here too.
 - **Settings** (gear on the chat list):

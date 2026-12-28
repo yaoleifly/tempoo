@@ -71,24 +71,38 @@ type Spawned struct {
 
 // Host is LegionHost. A nil func is a method the host lacks.
 type Host struct {
-	Project         func(id string) *Project
-	ProjectAt       func(cwd string) *Project
-	InstalledAgents func(ctx context.Context) ([]string, error)
-	Computers       func(ctx context.Context) ([]HostComputer, error)
-	CreateThread    func(ctx context.Context, title, projectID, model, effort string) (string, error)
-	SendAlma        func(ctx context.Context, threadID, text, model, effort string) (int, any)
-	StartHerdr      func(ctx context.Context, b HerdrStart) (string, error)
-	StartLead       func(ctx context.Context, ref, goal, title string, self bool) error
-	Changed         func()
-	LeadStatus      func(ctx context.Context, ref string) ([]LeadChild, bool)
-	LeadSpawn       func(ctx context.Context, b *jsonx.Object) (Spawned, error)
-	LeadSend        func(ctx context.Context, lead, child, text string) error
-	Tell            func(ctx context.Context, ref, text string) (bool, error)
-	Notify          func(ref, title, body string, data *jsonx.Object)
-	CostOf          func(ctx context.Context, ref string, since int64) (*float64, error)
-	LocalBase       func(ctx context.Context) (*jsonx.Object, error)
-	RemoteBase      func(ctx context.Context, computerID string) (*jsonx.Object, error)
-	Changes         func(ctx context.Context, cwd string) (*Changes, error)
+	Project   func(id string) *Project
+	ProjectAt func(cwd string) *Project
+	// ProjectForFolder is the project an Alma chat about a folder goes in,
+	// made when the folder has none; "" for none.
+	ProjectForFolder func(ctx context.Context, folder string) string
+	InstalledAgents  func(ctx context.Context) ([]string, error)
+	Computers        func(ctx context.Context) ([]HostComputer, error)
+	CreateThread     func(ctx context.Context, title, projectID, model, effort string) (string, error)
+	SendAlma         func(ctx context.Context, threadID, text, model, effort string) (int, any)
+	StartHerdr       func(ctx context.Context, b HerdrStart) (string, error)
+	StartLead        func(ctx context.Context, ref, goal, title string, self bool) error
+	Changed          func()
+	LeadStatus       func(ctx context.Context, ref string) ([]LeadChild, bool)
+	LeadSpawn        func(ctx context.Context, b *jsonx.Object) (Spawned, error)
+	LeadSend         func(ctx context.Context, lead, child, text string) error
+	Tell             func(ctx context.Context, ref, text string) (bool, error)
+	// LeadState is what the commander's conversation is doing now, as a
+	// thread state ("working", "idle", "needs_you", …); ok false when that is
+	// not known (a computer that is away). Nil: commanders are not watched.
+	LeadState func(ctx context.Context, ref string) (state string, ok bool)
+	// StopTurn ends the turn a conversation is in, as its Stop button does;
+	// nothing for one at rest. HoldLead keeps a commander from being woken
+	// (lead.Hold) until LetLeadGo; known names the threads whose stop it
+	// needn't hear of. All three may be nil.
+	StopTurn   func(ctx context.Context, ref string) error
+	HoldLead   func(ref string)
+	LetLeadGo  func(ref string, known func(childRef string) bool)
+	Notify     func(ref, title, body string, data *jsonx.Object)
+	CostOf     func(ctx context.Context, ref string, since int64) (*float64, error)
+	LocalBase  func(ctx context.Context) (*jsonx.Object, error)
+	RemoteBase func(ctx context.Context, computerID string) (*jsonx.Object, error)
+	Changes    func(ctx context.Context, cwd string) (*Changes, error)
 }
 
 // Options is LegionServiceOptions.
@@ -121,9 +135,22 @@ type store struct {
 	Units   []*Unit  `json:"units"`
 	Squads  []*Squad `json:"squads"`
 	Ops     []*Op    `json:"ops"`
+	// Tells wait for their commanders; on disk, so a restart keeps them.
+	Tells []queuedTell `json:"tells,omitempty"`
 }
 
-type tellQueue struct{ msgs []string }
+// queuedTell is a message waiting for a commander whose conversation is
+// busy. It is kept in legion.json: a restart must not lose the briefing or
+// the user's answer (postmortem 609).
+type queuedTell struct {
+	Op   string `json:"op,omitempty"`
+	Ref  string `json:"ref"`
+	Text string `json:"text"`
+	At   int64  `json:"at"`
+	// User: the user's own words to the commander. They reach one the user
+	// stopped too; the rest waits until the operation goes on.
+	User bool `json:"user,omitempty"`
+}
 
 // Service is LegionService.
 type Service struct {
@@ -135,14 +162,21 @@ type Service struct {
 	broken   bool
 	ticking  bool
 	lastCost int64
-	tells    map[string]*tellQueue
-	tellKeys []string
 	timer    chan struct{}
 	tellTick chan struct{}
-	closed   bool
-	bg       sync.WaitGroup
+	// tellsDirty is whether st.Tells differs from the file's.
+	tellsDirty bool
+	closed     bool
+	bg         sync.WaitGroup
 
 	flushMu sync.Mutex
+
+	// watched and debriefing are by operation, under mu: what the watch
+	// saw, and whose objectives are running.
+	watched    map[string]*watching
+	debriefing map[string]bool
+
+	stopAgain time.Duration // stop.go; a test makes it short
 }
 
 // New loads the store; Start watches active operations.
@@ -159,7 +193,7 @@ func New(o Options) *Service {
 	if o.Git == nil {
 		o.Git = runGit
 	}
-	s := &Service{opts: o, host: o.Host, tells: map[string]*tellQueue{}}
+	s := &Service{opts: o, host: o.Host, watched: map[string]*watching{}, debriefing: map[string]bool{}, stopAgain: stopAgain}
 	s.st = store{Version: 1, Units: []*Unit{}, Squads: []*Squad{}, Ops: []*Op{}}
 	s.load()
 	return s
@@ -245,6 +279,12 @@ func (s *Service) load() {
 			return
 		}
 	}
+	if m := raw["tells"]; isArray(m) {
+		if err := json.Unmarshal(m, &st.Tells); err != nil {
+			fail("tells", err)
+			return
+		}
+	}
 	st.Units = slices.DeleteFunc(st.Units, func(u *Unit) bool { return u == nil })
 	st.Squads = slices.DeleteFunc(st.Squads, func(x *Squad) bool { return x == nil })
 	st.Ops = slices.DeleteFunc(st.Ops, func(o *Op) bool { return o == nil })
@@ -298,7 +338,11 @@ func (s *Service) write() error {
 	if err := os.WriteFile(tmp, bytes.TrimRight(b.Bytes(), "\n"), 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, s.opts.File)
+	if err := os.Rename(tmp, s.opts.File); err != nil {
+		return err
+	}
+	s.tellsDirty = false
+	return nil
 }
 
 // ── Views ────────────────────────────────────────────────────────────
@@ -357,6 +401,8 @@ type OpView struct {
 	Op       *Op     `json:"op"`
 	Squad    opSquad `json:"squad"`
 	Progress Obj     `json:"progress"`
+	// Say is for the commander that ran the command (Pause).
+	Say string `json:"say,omitempty"`
 }
 
 func (s *Service) unitView(u *Unit) *UnitView {
@@ -499,46 +545,37 @@ func (s *Service) findUnit(v any) (*Unit, error) {
 	return nil, lerr(404, strings.TrimSpace("no unit "+k))
 }
 
-// findSquad is a squad by id or name; with none given, the one for cwd or
-// the only one.
+// findSquad is a squad by id or name; with none given, the one for cwd. The
+// only squad there is stands in for a caller that says nothing of where it
+// is, never for one in another project: a chat in B that ran `alma legion
+// deploy` became the commander of A's squad, its members at work in A's
+// folder and their reports in B's chat (X: @0x0000001b).
 func (s *Service) findSquad(v any, cwd string) (*Squad, error) {
 	k := str(v)
 	all := s.st.Squads
-	var found *Squad
 	if k != "" {
 		for _, x := range all {
 			if x.ID == k {
-				found = x
-				break
+				return x, nil
 			}
 		}
-		if found == nil {
-			for _, x := range all {
-				if strings.EqualFold(x.Name, k) {
-					found = x
-					break
-				}
+		for _, x := range all {
+			if strings.EqualFold(x.Name, k) {
+				return x, nil
 			}
 		}
-	} else {
-		if cwd != "" {
-			for _, x := range all {
-				if (cwd == x.Cwd || strings.HasPrefix(cwd, x.Cwd+string(filepath.Separator))) && (found == nil || len(x.Cwd) > len(found.Cwd)) {
-					found = x
-				}
-			}
-		}
-		if found == nil && len(all) == 1 {
-			found = all[0]
-		}
+		return nil, lerr(404, "no squad "+k)
 	}
-	if found == nil {
-		if k != "" {
-			return nil, lerr(404, "no squad "+k)
+	if cwd != "" {
+		if x := squadAt(all, cwd); x != nil {
+			return x, nil
 		}
-		return nil, lerr(404, "which squad? (pass --squad)")
+		return nil, lerr(404, noSquadHere(all, cwd))
 	}
-	return found, nil
+	if len(all) == 1 {
+		return all[0], nil
+	}
+	return nil, lerr(404, "which squad? (pass --squad)")
 }
 
 func (s *Service) findOp(v any, lead string) (*Op, error) {
@@ -981,7 +1018,9 @@ func (s *Service) UpdateSquad(b *jsonx.Object) (any, error) {
 		x.Formation = b.Val("formation").(string)
 	}
 	if o, ok := jsonx.AsObject(b.Val("orders")); ok {
+		was := x.Orders
 		x.Orders = ordersOf(mergeOrders(x.Orders, o))
+		s.ordersChanged(x, was)
 	} else if _, ok := b.Val("orders").([]any); ok {
 		x.Orders = ordersOf(mergeOrders(x.Orders, jsonx.NewObject()))
 	}
@@ -1093,7 +1132,7 @@ func (s *Service) Recruit(b *jsonx.Object) (any, error) {
 		callsign = nextCallsign(taken)
 	}
 	if !callsignRE.MatchString(callsign) {
-		return nil, lerr(400, "a callsign is lowercase letters, digits and dashes")
+		return nil, lerr(400, "a callsign is up to 24 letters, digits and dashes, starting with a letter")
 	}
 	if slices.Contains(taken, callsign) {
 		return nil, lerr(409, titleCase(callsign)+" is already on the roster")
@@ -1186,7 +1225,7 @@ func (s *Service) UpdateUnit(b *jsonx.Object) (any, error) {
 	}
 	if c := strings.ToLower(str(b.Val("callsign"))); c != "" {
 		if !callsignRE.MatchString(c) {
-			return nil, lerr(400, "a callsign is lowercase letters, digits and dashes")
+			return nil, lerr(400, "a callsign is up to 24 letters, digits and dashes, starting with a letter")
 		}
 		for _, x := range s.st.Units {
 			if x.ID != u.ID && x.Callsign == c {

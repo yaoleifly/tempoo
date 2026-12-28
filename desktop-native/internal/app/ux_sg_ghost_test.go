@@ -31,6 +31,25 @@ func TestSuggestionGhostTabFillsComposer(t *testing.T) {
 	if g := a.sgGhost(id, "typed"); g != "" {
 		t.Fatalf("typed text has no ghost, got %q", g)
 	}
+	// The box's is no chip as well, before a letter is typed and after;
+	// with a file attached the box offers nothing and the chip is back.
+	chips := func(when string, first bool) {
+		t.Helper()
+		for i := 0; i < 3; i++ {
+			tt.Frame()
+		}
+		if got := tt.HasText("Run the tests"); got != first || !tt.HasText("Push it") {
+			t.Fatalf("%s: first chip %v, want %v, in %q", when, got, first, tt.Texts())
+		}
+	}
+	chips("empty box", false)
+	a.draft[id] = "x"
+	chips("typed", false)
+	a.draft[id] = ""
+	a.cmp.atts = map[string][]*cmpAtt{id: {{}}}
+	chips("a file attached", true)
+	a.cmp.atts = nil
+	chips("empty again", false)
 	tt.Key(0, ui.KeyTab)
 	tt.Frame()
 	if got := a.draft[id]; got != "Run the tests" {

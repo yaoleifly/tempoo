@@ -636,16 +636,25 @@ private struct TerminalHost: UIViewRepresentable {
         /// Output not yet fed: a busy program (a build, `yes`, a TUI
         /// redrawing) sends many small chunks, and feeding and re-laying the
         /// view for each one kept the main thread too busy to take a touch.
-        /// They go in together, once per frame.
+        /// They go in together, at most once per frame.
         private var pendingOutput = ""
         private var outputFlush: DispatchWorkItem?
+        private var lastFlush: CFTimeInterval = 0
+
+        /// How long a chunk waits for the ones that belong with it. After a
+        /// quiet moment (a key's echo) that is only long enough for the rest
+        /// of the same redraw to arrive; while output streams, a frame.
+        nonisolated static func outputWait(sinceLast: CFTimeInterval) -> CFTimeInterval {
+            max(0.004, 1.0 / 60 - sinceLast)
+        }
 
         private func queueOutput(_ data: String) {
             pendingOutput += data
             guard outputFlush == nil else { return }
             let work = DispatchWorkItem { [weak self] in self?.flushOutput() }
             outputFlush = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(16), execute: work)
+            let wait = Self.outputWait(sinceLast: CACurrentMediaTime() - lastFlush)
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
         }
 
         private func flushOutput() {
@@ -654,6 +663,7 @@ private struct TerminalHost: UIViewRepresentable {
             guard !pendingOutput.isEmpty else { return }
             let data = pendingOutput
             pendingOutput = ""
+            lastFlush = CACurrentMediaTime()
             terminal?.mirrorFeed(data)
         }
 
@@ -721,6 +731,8 @@ private struct TerminalHost: UIViewRepresentable {
         // MARK: TerminalViewDelegate
 
         nonisolated func send(source: TerminalView, data: ArraySlice<UInt8>) {
+            // Nothing typed: mirrorFeed asking for the screen at once.
+            guard !data.isEmpty else { return }
             let text = String(decoding: data, as: UTF8.self)
             Task { @MainActor in self.sendInput(text) }
         }
@@ -750,7 +762,9 @@ private struct TerminalHost: UIViewRepresentable {
 
         nonisolated func clipboardRead(source: TerminalView) -> Data? { nil }
         nonisolated func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
-        nonisolated func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+        nonisolated func rangeChanged(source: TerminalView, startY: Int, endY: Int) {
+            MainActor.assumeIsolated { (source as? MirrorTerminalView)?.outputWillShow() }
+        }
     }
 }
 
@@ -957,6 +971,190 @@ final class MirrorTerminalView: TerminalView {
     }
     var onWantsKeys: (() -> Void)?
 
+    // MARK: Rows
+
+    /// The rows' pictures. Nothing is drawn into this view itself.
+    private(set) var text: TerminalRows?
+    /// Output was fed and hasn't been shown.
+    private var fed = false
+    /// The next redraw SwiftTerm asks for is for that output.
+    private var showsOutput = false
+    /// Output has been taken in since the rows were last placed.
+    private var wrote = false
+    private var placing = false
+    /// The row being drawn: for that long the view says it shows no other.
+    private var strip: Int?
+    /// A program used double-width or double-height lines (DECDWL, DECDHL).
+    private(set) var hasDoubledRows = false
+    /// Hebrew, Arabic or a mark that turns the text around has been written.
+    private(set) var holdsRightToLeft = false
+    /// The start of a control sequence the last chunk ended in.
+    private var openEnd = ""
+    private var pointerSeen: CFTimeInterval = 0
+    /// One pixel to read the page's colour from.
+    private lazy var probe = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                       space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+
+    /// Pictures that hang over the rows under theirs: the screen is drawn whole.
+    var drawsWhole: Bool { getTerminal().buffer.hasAnyImages }
+
+    var cellSize: CGSize {
+        let t = getTerminal(), all = getOptimalFrameSize()
+        return CGSize(width: all.width / CGFloat(max(1, t.cols)), height: all.height / CGFloat(max(1, t.rows)))
+    }
+
+    /// SwiftTerm is about to redraw. For new output, each line knows whether
+    /// it changed; anything else (a link under the pointer, blinking text, a
+    /// colour) shows in no line, and then every row is drawn again.
+    func outputWillShow() {
+        defer { fed = false }
+        guard getTerminal().getUpdateRange() != nil else { return }
+        showsOutput = fed && !selectionActive && CACurrentMediaTime() - pointerSeen > 0.5
+    }
+
+    override func setNeedsDisplay(_ rect: CGRect) {
+        // Scrolled or resized: the layout under way places the rows.
+        guard !placing else { return }
+        if showsOutput {
+            showsOutput = false
+            wrote = true
+        } else {
+            text?.lookChanged()
+        }
+        setNeedsLayout()
+    }
+
+    /// The view's own layer: it stays empty.
+    override func display(_ layer: CALayer) {}
+
+    override func layoutSubviews() {
+        placing = true
+        super.layoutSubviews()
+        enforceGrid()
+        placing = false
+        text?.place(in: self, wrote: wrote)
+        wrote = false
+    }
+
+    override var contentOffset: CGPoint {
+        get {
+            guard let strip else { return super.contentOffset }
+            return CGPoint(x: 0, y: (CGFloat(strip) + 0.25) * cellSize.height)
+        }
+        set { super.contentOffset = newValue }
+    }
+
+    override var bounds: CGRect {
+        get {
+            guard strip != nil else { return super.bounds }
+            return CGRect(origin: contentOffset, size: CGSize(width: super.bounds.width, height: 0))
+        }
+        set { super.bounds = newValue }
+    }
+
+    /// Draws one row with its top at `margin`. SwiftTerm's drawing takes the
+    /// rows from where the view is scrolled to and how tall it is.
+    func drawRow(_ row: Int, in context: CGContext, at margin: CGFloat, filled: Bool) {
+        let height = cellSize.height, width = bounds.width
+        let top = CGFloat(row) * height
+        UIGraphicsPushContext(context)
+        defer { UIGraphicsPopContext() }
+        context.translateBy(x: 0, y: margin - top)
+        strip = row
+        defer { strip = nil }
+        // The rectangle is what gets the page's colour; a row that reaches
+        // over its cells leaves its neighbours' alone.
+        draw(CGRect(x: 0, y: top, width: width, height: filled ? height : 0))
+    }
+
+    func drawScreen(in context: CGContext) {
+        UIGraphicsPushContext(context)
+        defer { UIGraphicsPopContext() }
+        context.translateBy(x: -bounds.minX, y: -bounds.minY)
+        draw(bounds)
+    }
+
+    /// The page's colour as drawn (reverse video swaps it with the text's)
+    /// and the text's.
+    func drawnColours() -> TerminalRows.Colours {
+        var colour = nativeBackgroundColor.cgColor
+        if let probe, let pixel = probe.data?.assumingMemoryBound(to: UInt8.self) {
+            func read(_ paint: () -> Void) -> [Int] {
+                probe.saveGState()
+                paint()
+                probe.restoreGState()
+                return (0..<3).map { Int(pixel[$0]) }
+            }
+            func filled(_ colour: UIColor) -> [Int] {
+                read {
+                    probe.setFillColor(colour.cgColor)
+                    probe.fill([CGRect(x: 0, y: 0, width: 1, height: 1)])
+                }
+            }
+            // No such row: only the page's colour is laid down.
+            let page = read { drawRow(-2, in: probe, at: 0, filled: true) }
+            if page != filled(nativeBackgroundColor), page == filled(nativeForegroundColor) { colour = nativeForegroundColor.cgColor }
+        }
+        return .init(background: colour, text: nativeForegroundColor)
+    }
+
+    /// What a chunk of output does besides writing: new palette colours show
+    /// in no line, and a doubled line is drawn wider than its cells.
+    struct ChunkMarks: Equatable {
+        var recolours = false
+        var doubles = false
+        var rightToLeft = false
+        /// The chunk ended in the middle of one of these: what there was of it.
+        var openEnd = ""
+
+        init(_ text: String) {
+            var text = text
+            text.withUTF8 { b in
+                rightToLeft = Self.turns(b)
+                var i = 0
+                while i < b.count, let at = memchr(b.baseAddress! + i, 0x1b, b.count - i) {
+                    let start = UnsafeRawPointer(at) - UnsafeRawPointer(b.baseAddress!)
+                    i = start + 1
+                    let next = b[i...].prefix(4)
+                    // ESC # is a line's size, ESC c a reset, OSC 4 sets a
+                    // palette colour and 104 puts it back.
+                    if next.starts(with: "#".utf8) {
+                        doubles = true
+                    } else if next.starts(with: "c".utf8) || next.starts(with: "]4".utf8) || next.starts(with: "]104".utf8) {
+                        recolours = true
+                    } else if next.isEmpty || (next.count < 4 && "]104".utf8.starts(with: next)) {
+                        openEnd = String(decoding: b[start...], as: UTF8.self)
+                    }
+                }
+            }
+        }
+
+        /// Whether there is a character SwiftTerm lays out from right to left
+        /// (its `isRTLTrigger`, or a neighbour of one), going by first bytes.
+        private static func turns(_ b: UnsafeBufferPointer<UInt8>) -> Bool {
+            for i in b.indices where b[i] >= 0xd6 {
+                let second = i + 1 < b.count ? b[i + 1] : 0, third = i + 2 < b.count ? b[i + 2] : 0
+                switch b[i] {
+                case 0xd6 where second >= 0x90: return true
+                case 0xd7...0xdf: return true
+                case 0xe0 where (0xa0...0xa3).contains(second): return true
+                case 0xe2 where second == 0x80 && [0x8f, 0xab, 0xae].contains(third) || second == 0x81 && third == 0xa7: return true
+                case 0xef where (0xac...0xb7).contains(second) || (0xb9...0xbb).contains(second): return true
+                case 0xf0 where (second == 0x90 || second == 0x9e) && third >= 0xa0: return true
+                default: break
+                }
+            }
+            return false
+        }
+    }
+
+    /// The pointer moves over the text (iPad): links light up under it.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if event?.type == .hover { pointerSeen = CACurrentMediaTime() }
+        return super.hitTest(point, with: event)
+    }
+
     init(cols: Int, rows: Int) {
         wantedCols = cols
         wantedRows = rows
@@ -968,6 +1166,8 @@ final class MirrorTerminalView: TerminalView {
         smartInsertDeleteType = .no
         addGestureRecognizer(wheelPan)
         addGestureRecognizer(indirectWheelPan)
+        notifyUpdateChanges = true
+        text = TerminalRows(under: self)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -986,6 +1186,17 @@ final class MirrorTerminalView: TerminalView {
     /// and re-pins the offset (it is what SwiftTerm itself calls after a
     /// real scroll, so following/frozen state is preserved).
     func mirrorFeed(_ text: String) {
+        // SwiftTerm holds a repaint back for a frame so that chunks go
+        // together, except right after a key. They were gathered on the way
+        // here already (queueOutput). Not while the scrollback is being
+        // read: this also brings the caret into view.
+        if contentOffset.y >= contentSize.height - bounds.height - 1 { send(data: []) }
+        let marks = ChunkMarks(openEnd.isEmpty ? text : openEnd + text)
+        openEnd = marks.openEnd
+        if marks.recolours { self.text?.lookChanged() }
+        if marks.doubles { hasDoubledRows = true }
+        if marks.rightToLeft { holdsRightToLeft = true }
+        fed = true
         feed(text: text)
         let t = getTerminal()
         scrolled(source: t, yDisp: t.buffer.yDisp)
@@ -1017,6 +1228,8 @@ final class MirrorTerminalView: TerminalView {
             SwiftTerm.Color(red8: UInt16((hex >> 16) & 0xff), green8: UInt16((hex >> 8) & 0xff), blue8: UInt16(hex & 0xff))
         })
         keyboardAppearance = scheme.isDark ? .dark : .light
+        text?.lookChanged()
+        setNeedsLayout()
     }
 
     /// Selection highlight colours that remain unmistakably visible on both
@@ -1055,11 +1268,6 @@ final class MirrorTerminalView: TerminalView {
         return 0.2126 * linear((hex >> 16) & 0xff)
             + 0.7152 * linear((hex >> 8) & 0xff)
             + 0.0722 * linear(hex & 0xff)
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        enforceGrid()
     }
 
     override func becomeFirstResponder() -> Bool {

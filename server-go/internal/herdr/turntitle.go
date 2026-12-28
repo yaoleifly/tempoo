@@ -351,10 +351,7 @@ func ReadLatestTurn(t TurnTailReader) (*LatestTurn, error) {
 // read's (Node's throw).
 func ReadLatestTurnPages(t TurnTailReader, firstWant, stepWant, maxPages int) (*LatestTurn, error) {
 	end := int64(-1)
-	tailReply := ""
-	replyOwnerID := ""
-	replyAfterFollowUp := false
-	reachedStart := false
+	var tail turnTail
 	for pageNo := 0; pageNo < maxPages; pageNo++ {
 		want := stepWant
 		if pageNo == 0 {
@@ -364,103 +361,128 @@ func ReadLatestTurnPages(t TurnTailReader, firstWant, stepWant, maxPages int) (*
 		if err != nil {
 			return nil, err
 		}
-		items := page.Items
-		u := -1
-		for i := len(items) - 1; i >= 0; i-- {
-			it := items[i]
-			if isAsk(it) {
-				if IsAlmaNote(it.Text) {
-					// Replies directly after an Alma lead-mode note belong to that note.
-					if !replyAfterFollowUp {
-						tailReply = ""
-						replyOwnerID = ""
-					}
-					continue
-				}
-				if IsFollowUpAsk(it.Text) {
-					if tailReply != "" {
-						replyAfterFollowUp = true
-						replyOwnerID = it.ID
-					}
-					continue
-				}
-				u = i
-				break
-			}
-			if tailReply == "" && it.Kind == "assistant" && hasText(it) {
-				tailReply = jsonx.TrimJS(it.Text)
-			}
-		}
-		if u >= 0 {
-			first := u
-			for first > 0 && isSubstantiveAsk(items[first-1]) {
-				first--
-			}
-			type ask struct{ id, text string }
-			var asks []ask
-			for _, it := range items[first : u+1] {
-				asks = append(asks, ask{it.ID, StripUploadPaths(jsonx.TrimJS(it.Text))})
-			}
-			curStart := page.Start
-			for extra := pageNo + 1; first == 0 && curStart > 0 && extra < maxPages; extra++ {
-				prev, err := t.ReadBefore(curStart, stepWant)
-				if err != nil {
-					return nil, err
-				}
-				if prev.Start >= curStart {
-					break
-				}
-				pi := prev.Items
-				k := len(pi)
-				for k > 0 && isSubstantiveAsk(pi[k-1]) {
-					k--
-				}
-				if k < len(pi) {
-					var more []ask
-					for _, it := range pi[k:] {
-						more = append(more, ask{it.ID, StripUploadPaths(jsonx.TrimJS(it.Text))})
-					}
-					asks = append(more, asks...)
-				}
-				first = k
-				curStart = prev.Start
-				if k > 0 || len(pi) == 0 {
-					break
-				}
-			}
-			var texts []string
-			for _, a := range asks {
-				if a.text != "" {
-					texts = append(texts, a.text)
-				}
-			}
-			asked := strings.Join(texts, "\n\n")
-			return &LatestTurn{ID: asks[0].id, Text: turnText(asked, tailReply), Asked: asked}, nil
+		if u := tailAsk(&tail, page.Items); u >= 0 {
+			return turnAsked(t, page, u, tail.reply, stepWant, maxPages-pageNo-1)
 		}
 		if page.Start == 0 {
-			reachedStart = true
-			break
+			return replyTurn(&tail), nil
 		}
 		if end >= 0 && page.Start >= end {
 			break
 		}
 		end = page.Start
 	}
-	if !reachedStart {
-		if hr, ok := t.(TurnHeadReader); ok {
-			head, err := hr.ReadHead(firstWant)
-			if err != nil {
-				return nil, err
+	return headTurn(t, &tail, firstWant)
+}
+
+// turnTail is what was told so far by reading back from the end: the
+// agent's last reply, and the short nudge it answers, if it answers one.
+type turnTail struct {
+	reply, ownerID string
+	afterFollowUp  bool
+}
+
+// tailAsk goes back over items, which come right before those seen, to the
+// ask of the latest turn: its place in items, or -1 when it is further back.
+func tailAsk(tail *turnTail, items []*herdrtranscript.Item) int {
+	for i := len(items) - 1; i >= 0; i-- {
+		it := items[i]
+		if isAsk(it) {
+			if IsAlmaNote(it.Text) {
+				// Replies directly after an Alma lead-mode note belong to that note.
+				if !tail.afterFollowUp {
+					tail.reply = ""
+					tail.ownerID = ""
+				}
+				continue
 			}
-			if original := firstSubstantiveTurn(head, tailReply); original != nil {
-				return original, nil
+			if IsFollowUpAsk(it.Text) {
+				if tail.reply != "" {
+					tail.afterFollowUp = true
+					tail.ownerID = it.ID
+				}
+				continue
 			}
+			return i
+		}
+		if tail.reply == "" && it.Kind == "assistant" && hasText(it) {
+			tail.reply = jsonx.TrimJS(it.Text)
 		}
 	}
-	if tailReply != "" && replyOwnerID != "" {
-		return &LatestTurn{ID: replyOwnerID, Text: "Agent: " + clipUTF16(tailReply, turnReplyChars), Asked: ""}, nil
+	return -1
+}
+
+// turnAsked is the turn whose ask is page's item u, with those sent in a
+// row before it, for which up to pages more pages are read.
+func turnAsked(t TurnTailReader, page *herdrtranscript.Page, u int, reply string, stepWant, pages int) (*LatestTurn, error) {
+	items := page.Items
+	first := u
+	for first > 0 && isSubstantiveAsk(items[first-1]) {
+		first--
 	}
-	return nil, nil
+	type ask struct{ id, text string }
+	var asks []ask
+	for _, it := range items[first : u+1] {
+		asks = append(asks, ask{it.ID, StripUploadPaths(jsonx.TrimJS(it.Text))})
+	}
+	curStart := page.Start
+	for ; first == 0 && curStart > 0 && pages > 0; pages-- {
+		prev, err := t.ReadBefore(curStart, stepWant)
+		if err != nil {
+			return nil, err
+		}
+		if prev.Start >= curStart {
+			break
+		}
+		pi := prev.Items
+		k := len(pi)
+		for k > 0 && isSubstantiveAsk(pi[k-1]) {
+			k--
+		}
+		if k < len(pi) {
+			var more []ask
+			for _, it := range pi[k:] {
+				more = append(more, ask{it.ID, StripUploadPaths(jsonx.TrimJS(it.Text))})
+			}
+			asks = append(more, asks...)
+		}
+		first = k
+		curStart = prev.Start
+		if k > 0 || len(pi) == 0 {
+			break
+		}
+	}
+	var texts []string
+	for _, a := range asks {
+		if a.text != "" {
+			texts = append(texts, a.text)
+		}
+	}
+	asked := strings.Join(texts, "\n\n")
+	return &LatestTurn{ID: asks[0].id, Text: turnText(asked, reply), Asked: asked}, nil
+}
+
+// headTurn is the turn of a session whose latest ask is further back than
+// is read: the one it began with.
+func headTurn(t TurnTailReader, tail *turnTail, want int) (*LatestTurn, error) {
+	if hr, ok := t.(TurnHeadReader); ok {
+		head, err := hr.ReadHead(want)
+		if err != nil {
+			return nil, err
+		}
+		if original := firstSubstantiveTurn(head, tail.reply); original != nil {
+			return original, nil
+		}
+	}
+	return replyTurn(tail), nil
+}
+
+// replyTurn is the turn of a session that has only nudges: the reply.
+func replyTurn(tail *turnTail) *LatestTurn {
+	if tail.reply == "" || tail.ownerID == "" {
+		return nil
+	}
+	return &LatestTurn{ID: tail.ownerID, Text: "Agent: " + clipUTF16(tail.reply, turnReplyChars), Asked: ""}
 }
 
 // pastePlaceholder is PASTE_PLACEHOLDER: what stands in for pasted text

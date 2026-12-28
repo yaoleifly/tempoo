@@ -59,6 +59,41 @@ class HerdrNeedsYouTest {
         assertEquals(listOf("a"), AgentsModel.waitingOnYou(snap, handled).map { it.id })
     }
 
+    @Test fun aChatMarkedDoneIsNoNews() {
+        val snap = snapshot(asking, finished, quit)
+        val away = setOf("t2", "t3")
+        assertEquals(listOf("a"), AgentsModel.waitingOnYou(snap, emptySet(), away).map { it.id })
+        assertEquals(listOf("b"), AgentsModel.doneUnread(snap, emptySet()).map { it.id })
+        assertEquals(emptyList<String>(), AgentsModel.doneUnread(snap, emptySet(), away).map { it.id })
+    }
+
+    @Test fun doneTakesTheChatsListedUnderItAlong() {
+        val at = Instant.ofEpochSecond(1_700_000_000)
+        val under = mapOf("worker" to "lead", "other" to "busy")
+        assertEquals(emptySet<String>(), AgentAttention.away(emptyMap(), under))
+        assertEquals(setOf("lead", "worker", "alone"), AgentAttention.away(mapOf("lead" to at, "alone" to at), under))
+        // A worker goes where its lead is, whatever its own mark.
+        assertEquals(emptySet<String>(), AgentAttention.away(mapOf("other" to at), under))
+        assertEquals(listOf("b", "a", "c"), AgentAttention.newestFirst(mapOf("c" to at, "a" to at, "b" to at.plusSeconds(1))))
+    }
+
+    @Test fun onlyAChatThatHasStoppedCanBeMarkedDone() {
+        fun pane(id: String, tab: String, status: String, vararg more: Pair<String, Any?>) = JsonValue.of(
+            "pane_id" to id, "workspace_id" to "w1", "tab_id" to tab, "agent" to "claude", "agent_status" to status, *more,
+        )
+        fun can(tab: String, vararg panes: JsonValue, under: Map<String, String> = emptyMap(), leads: Set<String> = emptySet()) =
+            AgentAttention.canSettle(tab, snapshot(*panes), under, leads)
+        assertTrue(can("t1", pane("a", "t1", "idle")))
+        assertTrue(can("t1", pane("a", "t1", "done")))
+        assertFalse(can("t1", pane("a", "t1", "working")))
+        assertFalse(can("t1", pane("a", "t1", "blocked")))
+        assertFalse("another agent of the tab works", can("t1", pane("a", "t1", "idle"), pane("b", "t1", "working")))
+        assertFalse("one listed under it works", can("t1", pane("a", "t1", "idle"), pane("b", "t2", "working"), under = mapOf("t2" to "t1")))
+        assertFalse("it goes with its lead", can("t2", pane("a", "t1", "idle"), pane("b", "t2", "idle"), under = mapOf("t2" to "t1")))
+        assertFalse("its lead chat is running", can("t1", pane("a", "t1", "idle"), leads = setOf("a")))
+        assertTrue("out of quota, it has stopped", can("t1", pane("a", "t1", "blocked", "usage_limit" to JsonValue.of("message" to "Limit reached"))))
+    }
+
     @Test fun laterOffersAnHourTonightAndTomorrowMorning() {
         val zone = ZoneId.of("Asia/Shanghai")
         val morning = ZonedDateTime.of(2026, 11, 15, 10, 0, 0, 0, zone).toInstant()

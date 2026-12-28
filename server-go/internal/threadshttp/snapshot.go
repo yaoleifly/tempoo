@@ -18,7 +18,9 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"time"
 
+	"github.com/yetone/alma/server-go/internal/fsanswer"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/snapshots"
@@ -59,7 +61,13 @@ func ServeSnapshot(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, r, 200, o)
 		return
 	}
-	snap, err := snapshots.Get(root).Create(message)
+	// A folder whose reads never return held this answer until Node gave up
+	// on it 120 s later and walked the same folder itself (#585).
+	err = fsanswer.Check(root, 5*time.Second)
+	var snap *snapshots.Snapshot
+	if err == nil {
+		snap, err = snapshots.Get(root).Create(message)
+	}
 	if err != nil {
 		o.Set("error", err.Error())
 		log.Printf("[Snapshot] create failed in Go: %v", err)

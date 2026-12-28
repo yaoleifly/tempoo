@@ -247,17 +247,20 @@ func TestArtCommitDetailNoCrash(t *testing.T) {
 func artCrashLoadDiff(t *testing.T, tt *ui.Tester, s *artState, frames func(int)) {
 	t.Helper()
 	const last = "line 2999 中文 x"
-	if tt.HasText(last) {
-		t.Fatalf("big.txt's 3000 lines rendered without Load diff")
-	}
+	// Only the files near the view are built, so each is scrolled to.
+	s.gitp.detailJump = "min.js"
+	frames(3)
 	if tt.HasText(strings.Repeat("a=1;", artGLineMax)) {
 		t.Fatalf("min.js's long line rendered whole")
+	}
+	s.gitp.detailJump = "big.txt"
+	frames(3)
+	if tt.HasText(last) {
+		t.Fatalf("big.txt's 3000 lines rendered without Load diff")
 	}
 	if !tt.HasText("Large diffs are not rendered by default.") {
 		t.Fatalf("no Large diff notice: %v", tt.Texts())
 	}
-	s.gitp.detailJump = "big.txt"
-	frames(3)
 	if err := tt.Click("Load diff"); err != nil {
 		t.Fatalf("Load diff: %v", err)
 	}

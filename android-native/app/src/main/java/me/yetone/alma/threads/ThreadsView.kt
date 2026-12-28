@@ -14,15 +14,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -43,6 +42,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
@@ -50,7 +51,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -66,22 +66,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.graphics.compositeOver
 import me.yetone.alma.app.RouteBadge
 import me.yetone.alma.artifacts.ScreenLiveModel
 import me.yetone.alma.artifacts.ScreenLiveView
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import me.yetone.alma.app.recentChats
 import me.yetone.alma.chat.ChatThread
 import me.yetone.alma.chat.ChatView
 import me.yetone.alma.chat.ComposerReferences
 import me.yetone.alma.design.*
 import me.yetone.alma.settings.Feature
-import me.yetone.alma.settings.SettingsView
 import me.yetone.alma.settings.shows
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.Haptics
@@ -95,9 +91,6 @@ enum class ThreadsLayout(val label: String, val key: String) {
 private val gutter = Theme.Spacing.gutter
 /** Kept across launches: the split view's list as the reader left it. */
 private const val SIDEBAR_PUT_AWAY = "threads.sidebarPutAway"
-private val iconColumn = 24.dp
-private val iconSpacing = 12.dp
-private val cardGap = 12.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -178,6 +171,7 @@ fun ThreadsView(app: AppModel) {
         Defaults.set(SIDEBAR_PUT_AWAY, away)
     }
     var reordering by remember { mutableStateOf(false) }
+    var orderingBots by remember { mutableStateOf(false) }
     var creatingProject by remember { mutableStateOf(false) }
     /** The project whose More Folders sheet is open. */
     var foldersOf by remember { mutableStateOf<String?>(null) }
@@ -226,6 +220,7 @@ fun ThreadsView(app: AppModel) {
         when (DevFlags.env("ALMA_DEV_SCREEN")) {
             "settings", "features", "addmac", "appicon", "voiceinput", "termfont", "scheme", "connlog" -> app.settingsOpen = true
             "projectorder" -> reordering = true
+            "botorder" -> orderingBots = true
             "newproject" -> creatingProject = true
             // ALMA_DEV_PROJECT_FOLDERS=<project id>: its More Folders sheet, for a headless run.
             "projectfolders" -> foldersOf = DevFlags.env("ALMA_DEV_PROJECT_FOLDERS") ?: "*"
@@ -251,8 +246,7 @@ fun ThreadsView(app: AppModel) {
     // footer filter (Discord: EC); empty shows them all.
     /** Where Projects was scrolled to (first item, its offset), and the
      *  layout the list was last placed for (Discord: Been). */
-    var projectsPlace by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var placedLayout by remember { mutableStateOf(layout) }
+    val places = remember { ListPlaces() }
     var projectScope by remember { mutableStateOf(Defaults.string("threads.projectScope").orEmpty().split(',').filter { it.isNotEmpty() }.toSet()) }
     var scopeMenu by remember { mutableStateOf(false) }
     // The Mac sidebar's workspace the Projects layout keeps to ("" for
@@ -510,6 +504,9 @@ fun ThreadsView(app: AppModel) {
     // change ran the whole page again, under an open chat too
     // (postmortem/414).
     val pace = remember { ListPace() }
+    val turn = remember { ListTurn() }
+    val view = androidx.compose.ui.platform.LocalView.current
+    turn.Steps()
     SideEffect { pace.cover(listCovered || (!wide && phoneSide == SidebarSide.Herdr && !draggingSide)) }
     val shape = rememberListShape(
         app,
@@ -528,6 +525,7 @@ fun ThreadsView(app: AppModel) {
             projectsSort = ChatSortPrefs.projects(app),
             gtdSort = ChatSortPrefs.gtd,
             hubIds = if (botsListed) hubIds.orEmpty() else emptySet(),
+            gone = app.undoDelete.gone,
         ),
         pace,
     )
@@ -538,33 +536,20 @@ fun ThreadsView(app: AppModel) {
         kotlinx.coroutines.delay(800)
         me.yetone.alma.chat.ThreadCache.forPairing(pairingId)?.prewarm(shape.warmIds)
     }
-    // Replies that ended while their chat was closed are newest on top.
-    val needsYou = shape.needsYou
-    val replies = shape.replies
-    val filtered = shape.filtered
-    val groups = shape.groups
-    val gtd = shape.gtd
-    val pinned = shape.pinned
-    val backgroundCount = shape.backgroundCount
-    val archivedCount = shape.archivedCount
-    val showsGroups = layout == ThreadsLayout.Gtd || (layout == ThreadsLayout.Projects && (shape.anyProjectChat || scopeNow.isNotEmpty()))
     // A Lead's chats folded under it, as the desktop sidebar's: the
     // computer's switch is the default, a Lead's chevron flips that one
     // (Discord: jym). A search lists every match.
     val leadFold = remember(app) { LeadFold(app) }
-    val leadFlips = leadFold.flips
-    val foldLeadDefault = app.foldLeadThreads
     // The open chat is kept in its fold and filter only beside the list
     // (wide): on a phone the chat covers the list, and reading the path
     // here (or in the LazyColumn's content, which Compose runs inside a
     // derived state) rebuilt every row on each push and pop (postmortem/384).
     val openIdNow = if (wide) path.ids.firstOrNull() else null
-    fun foldLeads(items: List<ThreadGrouping.NestedThread>) =
-        if (searching) items.map { if (it.kids > 0) it.copy(kids = 0) else it } else ThreadGrouping.foldLeads(items, leadFold::folded, openIdNow)
-    val nestedFiltered = remember(shape, leadFlips, foldLeadDefault, openIdNow) { foldLeads(shape.nested) }
-    val nestedGroups = remember(shape, leadFlips, foldLeadDefault, openIdNow) { shape.nestedGroups.mapValues { foldLeads(it.value) } }
-    val nestedGtd = remember(shape, leadFlips, foldLeadDefault, openIdNow) { shape.nestedGtd.mapValues { foldLeads(it.value) } }
-    fun isFolded(g: ThreadGrouping.Group) = collapsed.contains(g.id) && !searching
+    val clock = rememberListClock()
+    val online = app.status.isOnline
+    val lines = remember(shape, collapsed, revealed, projectFilters, leadFold.flips, app.foldLeadThreads, openIdNow, online, clock.today, clock.zone) {
+        ChatLines.of(shape, ChatLines.Look(collapsed, revealed, projectFilters, openIdNow, online, clock.today, clock.zone), leadFold::folded)
+    }
 
     fun setProjectFilter(id: String, f: Int) {
         Haptics.selection()
@@ -579,13 +564,6 @@ fun ThreadsView(app: AppModel) {
         // Reopened, the card starts again from the recent five.
         if (on) revealed = revealed - id
         Defaults.setStringList("threads.collapsedProjects", collapsed.sorted())
-    }
-
-    /** [nested] (gathered) as rows with the computer's thread groups,
-     *  cut to [shown] (a card's recent ones) when given (Discord: Daniel). */
-    fun groupedRows(nested: List<ThreadGrouping.NestedThread>, shown: List<ChatThread>?): List<GroupedRow> {
-        val items = if (shown == null) nested else shown.mapTo(HashSet()) { it.id }.let { ids -> nested.filter { it.thread.id in ids } }
-        return threadGroupRows(items, threadGroupCounts(nested), { collapsed.contains(threadGroupKey(it)) && !searching }, openIdNow)
     }
 
     fun setAllCollapsed(ids: List<String>, on: Boolean) {
@@ -680,6 +658,7 @@ fun ThreadsView(app: AppModel) {
     // Kept across recompositions: a new RowActions each time the list
     // recomposed (every thread event) recomposed every visible row with it.
     val gtdLayout = layout == ThreadsLayout.Gtd
+    val pickActions = remember(app) { PickActions(app) { picking = null } }
     val actions = remember(app, wide, gtdLayout, picking) {
         RowActions(
             app = app,
@@ -689,6 +668,7 @@ fun ThreadsView(app: AppModel) {
             copyReference = ::copyReference,
             gtdLayout = gtdLayout,
             picking = picking,
+            picked = pickActions,
             leadFold = leadFold,
             pick = { id ->
                 Haptics.selection()
@@ -697,7 +677,6 @@ fun ThreadsView(app: AppModel) {
         )
     }
     // Bots and Rooms on top of the list.
-    var botsRaw by remember { mutableStateOf(Defaults.string(BotsSidebar.KEY) ?: "") }
     var botsSheet by remember { mutableStateOf<BotsSheet?>(null) }
     var botsError by remember { mutableStateOf<String?>(null) }
     val hubScope = rememberCoroutineScope()
@@ -726,13 +705,10 @@ fun ThreadsView(app: AppModel) {
             },
             openThread = { id -> Haptics.selection(); open(id) },
             newChat = { bot -> attempt { me.yetone.alma.personal.BotNewChat.start(app, bot) } },
+            newBot = { botsSheet = BotsSheet(newBot = true) },
             newRoom = { bot -> botsSheet = BotsSheet(newRoom = true, withBot = bot?.id) },
-            manage = { botsSheet = BotsSheet(newRoom = false) },
-            setOpen = { g, on ->
-                Haptics.selection()
-                botsRaw = BotsSidebar.setting(g, on, botsRaw)
-                Defaults.set(BotsSidebar.KEY, botsRaw)
-            },
+            manage = { botsSheet = BotsSheet() },
+            arrange = { orderingBots = true },
         )
     }
     androidx.activity.compose.BackHandler(enabled = picking != null) { picking = null }
@@ -759,9 +735,16 @@ fun ThreadsView(app: AppModel) {
         }
     }
 
-    /** The Projects layout's menu of projects to show. */
+    /** Which projects show, and the order: at the end of the titles' line. */
+    fun sorts(): List<MenuItem> {
+        val sort = ChatSortPrefs.current(app, layout)
+        return ChatSort.options(layout, paired = app.pairing != null).map { o ->
+            MenuItem(o.label, o.symbol, checked = o == sort) { Haptics.selection(); ChatSortPrefs.set(app, layout, o) }
+        }
+    }
+
     @Composable
-    fun projectScopeMenu() {
+    fun ArrangeMenu() {
         val known = projects.map { it.id }.toSet() + ThreadGrouping.UNCATEGORIZED
         val toggle = { id: String ->
             Haptics.selection()
@@ -772,22 +755,132 @@ fun ThreadsView(app: AppModel) {
             projectScope = n
             Defaults.set("threads.projectScope", n.sorted().joinToString(","))
         }
-        IosMenu(scopeMenu, { scopeMenu = false },
-            listOf(MenuItem("All Projects", checked = projectScope.isEmpty() && currentSpace == null) {
-                projectScope = emptySet(); Defaults.set("threads.projectScope", "")
-                spaceId = ""; Defaults.set("threads.space", "")
-            }, MenuItem.Divider) +
-                // Several projects ticked in one go: the menu stays open (Discord: jym).
-                projects.map { ws -> MenuItem(ws.displayName, checked = ws.id in projectScope, keepOpen = true) { toggle(ws.id) } } +
-                MenuItem("No project", checked = ThreadGrouping.UNCATEGORIZED in projectScope, keepOpen = true) { toggle(ThreadGrouping.UNCATEGORIZED) },
-            offset = DpOffset(0.dp, 24.dp), alignment = Alignment.TopEnd)
+        val byProject = layout == ThreadsLayout.Projects
+        val scoped = byProject && projectScope.isNotEmpty()
+        Box {
+            Box(Modifier.size(44.dp, 32.dp).pressable { Haptics.selection(); scopeMenu = true }
+                .testTag("threadsProjectScope")
+                .semantics { contentDescription = me.yetone.alma.support.L10n.tr(if (byProject) "Show Projects" else "Sort Chats") }, contentAlignment = Alignment.CenterEnd) {
+                Sym(if (scoped) "line.3.horizontal.decrease.circle.fill" else "line.3.horizontal.decrease",
+                    size = 16.dp, tint = if (scoped) Theme.Text.primary else Theme.Text.secondary)
+            }
+            val sorts = sorts()
+            // Several projects ticked in one go: the menu stays open (Discord: jym).
+            val which = if (!byProject || projects.size < 2) emptyList() else
+                listOf(MenuItem("All Projects", checked = projectScope.isEmpty() && currentSpace == null) {
+                    projectScope = emptySet(); Defaults.set("threads.projectScope", "")
+                    spaceId = ""; Defaults.set("threads.space", "")
+                }, MenuItem.Divider) +
+                    projects.map { ws -> MenuItem(ws.displayName, checked = ws.id in projectScope, keepOpen = true) { toggle(ws.id) } } +
+                    MenuItem("No project", checked = ThreadGrouping.UNCATEGORIZED in projectScope, keepOpen = true) { toggle(ThreadGrouping.UNCATEGORIZED) }
+            IosMenu(scopeMenu, { scopeMenu = false }, which + (if (which.isEmpty() || sorts.isEmpty()) emptyList() else listOf(MenuItem.Divider)) + sorts,
+                offset = DpOffset(0.dp, 34.dp), alignment = Alignment.TopEnd)
+        }
     }
+
+    /** A project's or a GTD section's own menu, held open. */
+    fun groupMenu(g: ChatLine.Group): List<MenuItem> = buildList {
+        val ids = lines.mapNotNull { (it as? ChatLine.Group)?.id }
+        val expand = if (g.allFolded) "chevron.down" else "chevron.up"
+        if (layout == ThreadsLayout.Gtd) {
+            add(MenuItem(if (g.allFolded) "Expand All" else "Collapse All", expand) { setAllCollapsed(ids, !g.allFolded) })
+            add(MenuItem("Sort Chats", "arrow.up.arrow.down", children = sorts()))
+            return@buildList
+        }
+        if (online) add(MenuItem("New Chat", "square.and.pencil") { if (g.project) newChat(g.id) else newChat(null, noProject = true) })
+        // A tap folds one already; the menu folds them all, as the desktop's (Discord: Been).
+        add(MenuItem(if (g.allFolded) "Expand All Projects" else "Collapse All Projects", expand) { setAllCollapsed(ids, !g.allFolded) })
+        if (!g.project) {
+            add(MenuItem("Sort Chats", "arrow.up.arrow.down", children = sorts()))
+            return@buildList
+        }
+        fun bit(title: String, symbol: String, b: Int) =
+            MenuItem(title, symbol, checked = g.filter and b != 0) { setProjectFilter(g.id, g.filter xor b) }
+        add(MenuItem("Filter Chats", "line.3.horizontal.decrease.circle", children = buildList {
+            add(bit("Not Renamed", "pencil.slash", ProjectChatFilter.UNRENAMED))
+            add(bit("Waiting for Me", "clock", ProjectChatFilter.WAITING))
+            add(bit("Unread Replies", "envelope.badge", ProjectChatFilter.UNREAD))
+            if (g.filter != 0) add(MenuItem("Show All Chats", "line.3.horizontal.decrease.circle") { setProjectFilter(g.id, 0) })
+        }))
+        add(MenuItem("Sort Chats", "arrow.up.arrow.down", children = sorts()))
+        if (online) add(MenuItem("More Folders…", "folder") { foldersOf = g.id })
+        if (projects.size > 1) add(MenuItem("Reorder Projects…", "arrow.up.arrow.down") { reordering = true })
+        if (online) add(MenuItem("New Project…", "folder.badge.plus") { creatingProject = true })
+    }
+
+    // Kept, as [actions]: made anew, it recomposed every row each time this
+    // page ran again (going back from a chat, for one). The menu is asked for
+    // while it is open, and then by the latest list.
+    val menuNow = rememberUpdatedState<(ChatLine.Group) -> List<MenuItem>> { groupMenu(it) }
+    val lineActions = remember(app, wide) {
+        LineActions(
+            collapse = ::setCollapsed,
+            reveal = ::toggleRevealed,
+            showAll = { setProjectFilter(it, 0) },
+            groupMenu = { menuNow.value(it) },
+            foot = { what ->
+                val route = what.route
+                when {
+                    route == null -> creatingProject = true
+                    wide -> path.set(listOf(route))
+                    else -> path.push(route)
+                }
+            },
+        )
+    }
+
+    /** Alma, the bots and the rooms. */
+    @Composable
+    fun Faces() {
+        val alma = if (personalEntryShown) remember(personalId) {
+            AlmaFace(personalId, open = { path.set(listOf(me.yetone.alma.personal.PersonalRoute.HOME)) }, newChat = { id -> app.requestedThreadId = id })
+        } else null
+        val bots = app.bots.bots
+        val rooms = app.bots.rooms
+        val arranged = app.bots.arranged == true
+        val faces = remember(botsShown, bots, rooms, shape.spoke, personalEntryShown, arranged) {
+            if (botsShown) BotsSidebar.faces(BotsSidebar.shownBots(bots, hidingAlma = personalEntryShown), rooms, shape.spoke, arranged) else emptyList()
+        }
+        BotFaces(app, alma, faces, bots = botsShown, hubActions)
+    }
+
+    /** Recents, Projects and GTD, over the chats. */
+    @Composable
+    fun Titles(listState: androidx.compose.foundation.lazy.LazyListState, modifier: Modifier = Modifier) {
+        Column(modifier) {
+            LayoutTitles(layout, { new ->
+                if (new != layout) {
+                    Haptics.selection()
+                    places.switch(layout, new, listState, above = if (wide) 0 else 1)
+                    turn.begin(view.display?.refreshRate ?: 60f)
+                    layout = new
+                    Defaults.set("threads.layout", new.key)
+                }
+            }, { next -> scope.launch(Dispatchers.Default) { ListShapes.of(app).ready(next) } }, Modifier.padding(horizontal = ChatHome.margin, vertical = 4.dp)) {
+                if (layout != ThreadsLayout.Recents && shape.hasChats) ArrangeMenu()
+            }
+            if (layout == ThreadsLayout.Projects && spacesNow.isNotEmpty() && !searching && shape.hasChats) {
+                SpaceStrip(spacesNow, currentSpace?.id ?: "", ChatHome.margin, pickSpace)
+            }
+        }
+    }
+
+    // The list's first two lines read these where they are drawn: taken by
+    // the list's content, whatever the titles use (the projects, the spaces)
+    // would make every row again with them.
+    val facesNow = rememberUpdatedState<@Composable () -> Unit> { Faces() }
+    val titlesNow = rememberUpdatedState<@Composable (androidx.compose.foundation.lazy.LazyListState, Modifier) -> Unit> { list, m -> Titles(list, m) }
 
     val listColumn: @Composable () -> Unit = {
             // In a sidebar the panel behind is the background (iOS's sidebar glass).
             val sidebar = LocalInSidebar.current
             val onHerdrSide = !sidebar && phoneSide == SidebarSide.Herdr
-            Box(Modifier.fillMaxSize().then(if (sidebar) Modifier else Modifier.background(if (onHerdrSide) Theme.Surface.background else if (personalHome) Theme.Personal.page else Theme.Surface.background))) {
+            val look = when {
+                sidebar -> ChatHome.Look(Theme.Surface.grouped, Theme.Personal.sidebarDisc, Theme.Personal.sidebarRing)
+                else -> ChatHome.Look(Theme.Surface.background, Theme.Personal.mascotDisc, Theme.Personal.hairline)
+            }
+            CompositionLocalProvider(LocalChatHomeLook provides look) {
+            Box(Modifier.fillMaxSize().then(if (sidebar) Modifier else Modifier.background(Theme.Surface.background))) {
                 val pull = rememberPullToRefreshState()
                 val listState = rememberLazyListState()
                 Column(Modifier.fillMaxSize()) {
@@ -801,7 +894,7 @@ fun ThreadsView(app: AppModel) {
                     if (!sidebar) {
                         // A phone, as the desktop sidebar (Discord: Alex): Alma | herdr |
                         // Remote Desktop; the layout went to the foot.
-                        Row(Modifier.padding(horizontal = gutter).padding(top = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.padding(horizontal = gutter).padding(top = 2.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             SideSwitch(
                                 phoneSide,
                                 Modifier.weight(1f),
@@ -818,14 +911,6 @@ fun ThreadsView(app: AppModel) {
                                     }
                                 },
                             ) { pickSide(it) }
-                            if (phoneSide == SidebarSide.Alma && layout == ThreadsLayout.Projects && projects.size > 1 && shape.hasChats) Box {
-                                Box(Modifier.padding(start = 8.dp).size(31.dp).clip(CircleShape).pressable { Haptics.selection(); scopeMenu = true }
-                                    .semantics { contentDescription = "Show Projects" }, contentAlignment = Alignment.Center) {
-                                    Sym(if (projectScope.isEmpty()) "line.3.horizontal.decrease" else "line.3.horizontal.decrease.circle.fill",
-                                        size = 17.dp, tint = if (projectScope.isEmpty()) Theme.Text.secondary else Theme.accent)
-                                }
-                                projectScopeMenu()
-                            }
                         }
                         val requester = remember { androidx.compose.ui.focus.FocusRequester() }
                         var hadFocus by remember { mutableStateOf(false) }
@@ -857,34 +942,11 @@ fun ThreadsView(app: AppModel) {
                                 modifier = Modifier.padding(horizontal = gutter).padding(bottom = 6.dp), focusRequester = requester)
                         }
                     }
-                    if (sidebar && shape.hasChats) {
-                        val scoping = projects.size > 1
-                        Row(Modifier.padding(horizontal = gutter).padding(top = 2.dp, bottom = 4.5.dp), verticalAlignment = Alignment.CenterVertically) {
-                            SegmentedPicker(
-                                ThreadsLayout.entries, layout, { it.label },
-                                {
-                                    // Projects is put back where it was left; the others start at the top (Discord: Been).
-                                    if (layout == ThreadsLayout.Projects) projectsPlace = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
-                                    layout = it; Haptics.selection(); Defaults.set("threads.layout", it.key)
-                                },
-                                Modifier.weight(1f),
-                                // The projects menu sits in the Projects segment while it is picked (Discord: Been).
-                                accessory = { o ->
-                                    if (o == ThreadsLayout.Projects && scoping) Box {
-                                        Box(Modifier.padding(end = 9.dp).size(16.dp), contentAlignment = Alignment.Center) {
-                                            Sym(if (projectScope.isEmpty()) "line.3.horizontal.decrease" else "line.3.horizontal.decrease.circle.fill",
-                                                size = 13.dp, tint = if (projectScope.isEmpty()) Theme.Text.secondary else Theme.accent,
-                                                contentDescription = "Show Projects")
-                                        }
-                                    projectScopeMenu()
-                                    }
-                                },
-                                onReselect = { if (it == ThreadsLayout.Projects && scoping) scopeMenu = true },
-                            )
-                        }
-                        AnimatedVisibility(layout == ThreadsLayout.Projects && spacesNow.isNotEmpty() && !searching, enter = fadeIn(), exit = fadeOut()) {
-                            SpaceStrip(spacesNow, currentSpace?.id ?: "", gutter, pickSpace)
-                        }
+                    if (sidebar) {
+                        // Above the list, not in it: Alma's figure is a WebView,
+                        // which the list's glass source can't record.
+                        if ((personalEntryShown || botsShown) && !searching) Faces()
+                        Titles(listState)
                     }
                     AnimatedVisibility(refreshing && phoneSide == SidebarSide.Alma, enter = fadeIn(), exit = fadeOut()) {
                         Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
@@ -892,6 +954,9 @@ fun ThreadsView(app: AppModel) {
                         }
                     }
                     Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                    // The half not picked stays built beside this one: its marks rest.
+                    val chatsShown = sidebar || phoneSide == SidebarSide.Alma || draggingSide
+                    androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.design.LocalHalfShown provides chatsShown) {
                     PullToRefreshBox(
                         isRefreshing = false,
                         onRefresh = {
@@ -921,19 +986,14 @@ fun ThreadsView(app: AppModel) {
                             } else Modifier
                         ),
                     ) {
-                        LaunchedEffect(layout) {
-                            if (placedLayout != layout) {
-                                placedLayout = layout
-                                val p = if (layout == ThreadsLayout.Projects) projectsPlace else null
-                                listState.scrollToItem(p?.first ?: 0, p?.second ?: 0)
-                            }
-                        }
-                        // Back from a chat by its New Replies dots: the list
-                        // opens at them, on top (Discord: Been).
+                        // Back from a chat by the dots at its back button: the
+                        // list opens at the first chat they counted (Discord: Been).
                         LaunchedEffect(app.revealReplies) {
                             if (app.revealReplies) {
                                 app.revealReplies = false
-                                listState.animateScrollToItem(0)
+                                val at = lines.indexOfFirst { it is ChatLine.Chat && (it.waiting || it.unread) }
+                                // Above it on a phone: the faces and the titles.
+                                if (at >= 0) listState.animateScrollToItem(at + if (sidebar) 0 else 2, -listState.layoutInfo.viewportSize.height / 3)
                             }
                         }
                         // Scrolling the list lets go of the search field's keyboard.
@@ -941,194 +1001,46 @@ fun ThreadsView(app: AppModel) {
                         // Watched, not read here: read by the page it built the
                         // whole list again in the frame a finger started it moving.
                         LaunchedEffect(listState) {
-                            snapshotFlow { listState.isScrollInProgress }.collect { if (it && searchFocused) focusManager.clearFocus() }
+                            snapshotFlow { listState.isScrollInProgress }.collect {
+                                if (!it) return@collect
+                                places.scrolled()
+                                if (searchFocused) focusManager.clearFocus()
+                            }
                         }
                         DisposableEffect(listState) {
-                            pace.list = listState
-                            onDispose { pace.list = null }
+                            pace.hand.list = listState
+                            onDispose { pace.hand.list = null }
                         }
-                        // Where Alma's row keeps her figure, in window pixels (null: scrolled away).
-                        val almaSlot = remember { AlmaSlot() }
                         LazyColumn(
-                            Modifier.fillMaxSize().glassSource(),
+                            Modifier.fillMaxSize().watchHand(pace.hand).glassSource().testTag("threadsList").arrivesFromStart(turn),
                             state = listState,
-                            contentPadding = PaddingValues(top = if (showsGroups) 6.dp else 0.dp, bottom = 24.dp + 60.dp + iosBottomInset),
+                            contentPadding = PaddingValues(bottom = 24.dp + 60.dp + iosBottomInset),
                         ) {
-                            if (personalEntryShown && !searching) {
-                                personalEntry(app, showsGroups, almaSlot, personalId) { route -> path.set(listOf(route)) }
-                            }
-                            if (botsShown) {
-                                val hubBots = BotsSidebar.shownBots(app.bots.bots, hidingAlma = personalEntryShown)
-                                botsHub(app, hubBots, app.bots.rooms, botsRaw, app.bots.pendingProposals.size, hubActions)
-                                if (!showsGroups && needsYou.isEmpty() && replies.isEmpty() && filtered.isNotEmpty()) hubChatsTitle()
-                            }
-                            if (shape.loaded && needsYou.isNotEmpty()) needsYouSection(needsYou, showsGroups, actions, hasEarlier = replies.isEmpty() && filtered.isNotEmpty())
-                            if (shape.loaded && replies.isNotEmpty()) newRepliesSection(replies, showsGroups, actions)
-                            when {
-                                !shape.loaded && !shape.hasChats -> items(6) { ThreadRowSkeleton() }
-                                filtered.isEmpty() && needsYou.isEmpty() && replies.isEmpty() -> item {
-                                    // Vacuously true guard: distinguish truly empty workspace
-                                    // ("No chats yet") from an active filter hiding chats.
-                                    val filteredEmpty = query.isEmpty() && shape.hasChats
-                                    ContentUnavailable(
-                                        when {
-                                            query.isNotEmpty() -> "No results"
-                                            filteredEmpty -> "No chats here"
-                                            else -> "No chats yet"
-                                        },
-                                        when {
-                                            query.isNotEmpty() -> "magnifyingglass"
-                                            filteredEmpty -> "line.3.horizontal.decrease.circle"
-                                            else -> "bubble.left.and.text.bubble.right"
-                                        },
-                                        when {
-                                            query.isNotEmpty() -> "Try another search."
-                                            filteredEmpty -> "Clear or switch the filter to see other chats."
-                                            else -> "Start one below."
-                                        },
-                                        Modifier.padding(top = 120.dp),
-                                    )
+                            if (!sidebar) {
+                                item(key = "#top", contentType = "top") {
+                                    if (personalEntryShown || botsShown) facesNow.value() else Spacer(Modifier.height(1.dp))
                                 }
-                                layout == ThreadsLayout.Gtd -> {
-                                    gtd.forEach { sec ->
-                                        // Kept with the projects' folds, apart by the prefix;
-                                        // open until folded (the desktop's start closed).
-                                        val key = "gtd:${sec.id}"
-                                        val folded = collapsed.contains(key) && !searching
-                                        card(key) {
-                                            val tint = when (val k = sec.kind) {
-                                                ThreadGrouping.GtdKind.Favorites -> Theme.Status.star
-                                                ThreadGrouping.GtdKind.Status -> Theme.Text.secondary
-                                                is ThreadGrouping.GtdKind.Label -> labelColor(k.color) ?: Theme.Text.secondary
-                                            }
-                                            Box(Modifier.pressableRow { setCollapsed(key, !folded) }) {
-                                                GroupHeader(sec.title, sec.symbol, tint, sec.threads.size, folded)
-                                            }
-                                        }
-                                        if (!folded) {
-                                            val nested = gatherThreadGroups(nestedGtd[sec.id] ?: foldLeads(ThreadGrouping.nested(sec.threads)))
-                                            val (shown, hidden) = ThreadGrouping.folded(nested.map { it.thread }, searching || key in revealed, openIdNow, ThreadGrouping.GTD_LIMIT)
-                                            cardGroupedRows(key, groupedRows(nested, shown), true, actions, nested.kidsById(), ::setCollapsed)
-                                            if (hidden != null && !searching) moreRow(key, hidden, key in revealed) { toggleRevealed(key) }
-                                        }
-                                        cardEnd(key)
-                                    }
-                                }
-                                showsGroups -> {
-                                    if (pinned.isNotEmpty()) {
-                                        card("pinned") {
-                                            GroupHeader("Pinned", "star.fill", Theme.Status.star, null, null)
-                                        }
-                                        cardRows("pinned", pinned, true, actions)
-                                        cardEnd("pinned")
-                                    }
-                                    groups.forEach { g ->
-                                        val folded = isFolded(g)
-                                        // The open chat stays, so reading it does not pull it away.
-                                        val filter = if (g.isProject) projectFilters[g.id] ?: 0 else 0
-                                        val threads = if (filter == 0) g.threads else g.threads.filter {
-                                            it.id == openIdNow || ProjectChatFilter.matches(filter, it, it.id in shape.live.waitingIds, it.id in shape.live.unseen && it.id !in shape.suppressedIds)
-                                        }
-                                        val headerSymbol = if (filter != 0) "line.3.horizontal.decrease.circle.fill" else if (g.isProject) "folder.fill" else "tray.fill"
-                                        card(g.id) {
-                                            var menu by remember { mutableStateOf(false) }
-                                            val anchor = rememberContextMenuAnchor()
-                                            Box(Modifier.contextMenuAnchor(anchor)) {
-                                                Box(Modifier.pressableRow(onLongClick = { Haptics.impact(Haptics.Impact.Medium); menu = true }) { setCollapsed(g.id, !folded) }) {
-                                                    GroupHeader(
-                                                        g.title, headerSymbol,
-                                                        if (g.isProject) Theme.accent else Theme.Text.secondary,
-                                                        threads.size, folded,
-                                                    )
-                                                }
-                                                // Just "New Chat": the lifted header names the project, and a
-                                                // long name in the item would wrap it onto two lines.
-                                                IosContextMenu(menu, { menu = false }, buildList {
-                                                    if (app.status.isOnline) add(MenuItem("New Chat", "square.and.pencil") { if (g.isProject) newChat(g.id) else newChat(null, noProject = true) })
-                                                    // A tap folds one card already; the menu folds them all, as the desktop's (Discord: Been).
-                                                    val allFolded = groups.all { collapsed.contains(it.id) }
-                                                    add(MenuItem(if (allFolded) "Expand All Projects" else "Collapse All Projects", if (allFolded) "chevron.down" else "chevron.up") { setAllCollapsed(groups.map { it.id }, !allFolded) })
-                                                    if (g.isProject) {
-                                                        fun bit(title: String, symbol: String, b: Int) =
-                                                            MenuItem(title, symbol, checked = filter and b != 0) { setProjectFilter(g.id, filter xor b) }
-                                                        add(MenuItem("Filter Chats", "line.3.horizontal.decrease.circle", children = buildList {
-                                                            add(bit("Not Renamed", "pencil.slash", ProjectChatFilter.UNRENAMED))
-                                                            add(bit("Waiting for Me", "clock", ProjectChatFilter.WAITING))
-                                                            add(bit("Unread Replies", "envelope.badge", ProjectChatFilter.UNREAD))
-                                                            if (filter != 0) add(MenuItem("Show All Chats", "line.3.horizontal.decrease.circle") { setProjectFilter(g.id, 0) })
-                                                        }))
-                                                    }
-                                                    if (g.isProject && app.status.isOnline) add(MenuItem("More Folders…", "folder") { foldersOf = g.id })
-                                                    if (g.isProject && projects.size > 1) add(MenuItem("Reorder Projects…", "arrow.up.arrow.down") { reordering = true })
-                                                    if (g.isProject && app.status.isOnline) add(MenuItem("New Project…", "folder.badge.plus") { creatingProject = true })
-                                                }, anchor, expand = gutter, previewShape = CircleShape, menuCentered = true) {
-                                                    // The header button lifts out alone, as a capsule the card's width.
-                                                    GroupHeader(
-                                                        g.title, headerSymbol,
-                                                        if (g.isProject) Theme.accent else Theme.Text.secondary,
-                                                        threads.size, folded,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        if (!folded) {
-                                            // The recent five, then "Show all", as on the desktop.
-                                            // A search lists every match.
-                                            val nested = gatherThreadGroups((if (filter == 0) nestedGroups[g.id] else null) ?: foldLeads(ThreadGrouping.nested(threads)))
-                                            val (shown, hidden) = ThreadGrouping.folded(nested.map { it.thread }, searching || g.id in revealed, openIdNow)
-                                            cardGroupedRows(g.id, groupedRows(nested, shown), false, actions, nested.kidsById(), ::setCollapsed)
-                                            if (hidden != null && !searching) moreRow(g.id, hidden, g.id in revealed) { toggleRevealed(g.id) }
-                                            if (threads.isEmpty() && filter != 0) filterEmptyRow(g.id) { setProjectFilter(g.id, 0) }
-                                        }
-                                        cardEnd(g.id)
-                                    }
-                                    // The last card: make a folder on the computer a project.
-                                    if (!searching && app.status.isOnline) {
-                                        card("new-project") {
-                                            Box(Modifier.pressableRow { creatingProject = true }) {
-                                                GroupHeader("New Project…", "folder.badge.plus", Theme.Text.secondary, null, null)
-                                            }
-                                        }
-                                        cardEnd("new-project")
-                                    }
-                                }
-                                else -> {
-                                    val rows = groupedRows(gatherThreadGroups(nestedFiltered), null)
-                                    val firstKey = rows.firstOrNull()?.key
-                                    items(rows, key = { it.key }, contentType = { if (it is GroupedRow.Header) "group" else "row" }) { r ->
-                                        Box(Modifier.animateItem()) {
-                                            when (r) {
-                                                is GroupedRow.Header -> ThreadGroupRow(r, inCard = false, first = r.key == firstKey) { setCollapsed(r.key, !r.collapsed) }
-                                                is GroupedRow.Thread -> {
-                                                    val item = r.item
-                                                    ThreadListRow(item.thread, app.workspace(item.thread)?.displayName, inCard = false, first = r.key == firstKey, actions, depth = item.depth + r.indent, kids = item.kids)
-                                                }
-                                            }
-                                        }
-                                    }
+                                stickyHeader(key = "#titles", contentType = "titles") {
+                                    // Stuck at the top, the rows go out under it over a
+                                    // few points rather than being cut through.
+                                    val page = LocalChatHomeLook.current?.page ?: Theme.Surface.background
+                                    titlesNow.value(listState, Modifier.drawBehind {
+                                        drawRect(page)
+                                        val h = ChatHome.fade.toPx()
+                                        drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(page, page.copy(alpha = 0f)), size.height, size.height + h),
+                                            topLeft = Offset(0f, size.height), size = androidx.compose.ui.geometry.Size(size.width, h))
+                                    })
                                 }
                             }
-                            if (shape.loaded && backgroundCount > 0) {
-                                sessionsEntry(showsGroups, backgroundCount) {
-                                    if (wide) path.set(listOf(BackgroundSessions.ROUTE)) else path.push(BackgroundSessions.ROUTE)
-                                }
-                            }
-                            if (shape.loaded && archivedCount > 0) {
-                                footEntry("archived-entry", ArchivedThreads.ROUTE, "Archived", "archivebox", showsGroups, archivedCount, gapAbove = backgroundCount > 0) {
-                                    if (wide) path.set(listOf(ArchivedThreads.ROUTE)) else path.push(ArchivedThreads.ROUTE)
-                                }
-                            }
-                            if (shape.loaded && !searching) {
-                                trashEntry(showsGroups, gapAbove = backgroundCount > 0 || archivedCount > 0) {
-                                    if (wide) path.set(listOf(RecentlyDeleted.ROUTE)) else path.push(RecentlyDeleted.ROUTE)
+                            items(lines, key = { it.key }, contentType = { it::class }) { line ->
+                                // Only an order that changes moves rows: those of
+                                // another layout are other rows.
+                                Box(if (layout == ThreadsLayout.Recents) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier) {
+                                    ChatLineView(line, clock, actions, lineActions)
                                 }
                             }
                         }
-                        if (personalEntryShown && !searching) {
-                            AlmaFigure(almaSlot, personalId?.let { app.threadModel(it) }) {
-                                path.set(listOf(me.yetone.alma.personal.PersonalRoute.HOME))
-                            }
-                        }
+                    }
                     }
                     val herdrActive = !sidebar && (phoneSide == SidebarSide.Herdr || draggingSide)
                     if (!sidebar && (herdrWarmed || herdrActive)) {
@@ -1143,6 +1055,7 @@ fun ThreadsView(app: AppModel) {
                                 me.yetone.alma.app.LocalApp provides app,
                                 me.yetone.alma.agents.LocalHerdrComputer provides null,
                                 LocalSidePick provides { s -> pickSide(s) },
+                                me.yetone.alma.design.LocalHalfShown provides herdrActive,
                             ) {
                                 me.yetone.alma.agents.AgentsHomeView(
                                     embeddedInPhoneHost = true,
@@ -1175,26 +1088,26 @@ fun ThreadsView(app: AppModel) {
                 val picked = picking
                 if (picked != null) {
                     val ts = app.threads.filter { it.id in picked }
-                    val allFav = ts.isNotEmpty() && ts.all { app.isFavorited(it) }
                     ThreadPickBar(
-                        picked.size, allFav,
+                        picked.size, pickActions.allFavorited(ts), pickActions.canArchive(ts),
                         Modifier.align(Alignment.BottomCenter).windowInsetsPadding(iosBottomInsets).padding(bottom = 8.dp),
-                        favorite = {
-                            Haptics.selection(); picking = null
-                            app.scope.launch { for (t in ts) if (app.isFavorited(t) == allFav) app.toggleFavorite(t) }
-                        },
-                        delete = {
-                            Haptics.impact(Haptics.Impact.Medium); picking = null
-                            app.scope.launch { for (t in ts) app.deleteThread(t.id) }
-                        },
+                        favorite = { pickActions.favorite(ts) },
+                        archive = { pickActions.archive(ts) },
+                        delete = { pickActions.delete(ts) },
                         done = { Haptics.selection(); picking = null },
                     )
                 } else if (sidebar) {
                     ListSearchBar(query, { query = it }, path.ids.lastOrNull(), { searchFocused = it }, Modifier.align(Alignment.BottomCenter),
                         focusPending = searchFocusPending, onFocusTaken = { searchFocusPending = false })
                 } else if (phoneSide == SidebarSide.Alma) {
+                    // The rows go out under the buttons, rather than run on
+                    // behind them down to the edge of the phone.
+                    val page = Theme.Surface.background
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(iosBottomInset + 76.dp).drawBehind {
+                        drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(0f to page.copy(alpha = 0f), 0.5f to page.copy(alpha = 0.8f), 1f to page))
+                    })
                     // A phone's foot, as the desktop sidebar's (Discord: Alex):
-                    // Settings and the layout on the left, a new chat on the right.
+                    // Settings on the left, a new chat on the right.
                     Row(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                             .windowInsetsPadding(iosBottomInsets)
@@ -1202,15 +1115,7 @@ fun ThreadsView(app: AppModel) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         androidx.compose.runtime.CompositionLocalProvider(LocalToolbarGlass provides true) {
-                            SidebarFootTools(
-                                layout, updateDot, settings = { app.settingsOpen = true },
-                                sort = ChatSortPrefs.current(app, layout),
-                                sorts = ChatSort.options(layout, paired = app.pairing != null),
-                                pickSort = { Haptics.selection(); ChatSortPrefs.set(app, layout, it) },
-                            ) {
-                                if (layout == ThreadsLayout.Projects) projectsPlace = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
-                                layout = it; Haptics.selection(); Defaults.set("threads.layout", it.key)
-                            }
+                            SidebarFootTools(updateDot) { app.settingsOpen = true }
                             Spacer(Modifier.weight(1f))
                             Box {
                                 NavCircleButton("square.and.pencil", "New Chat", enabled = app.status.isOnline,
@@ -1220,6 +1125,10 @@ fun ThreadsView(app: AppModel) {
                         }
                     }
                 }
+                // Over whichever foot the list has: the search field, the
+                // phone's buttons or the picked chats' bar, all 60dp tall.
+                if (sidebar || phoneSide == SidebarSide.Alma) UndoDeleteToast(app, Modifier.align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.ime.union(iosBottomInsets)).padding(bottom = 60.dp))
                 // The navigation bar: settings, the title with its route glyph, agents and new chat.
                 // A sidebar narrower than its two glass groups side by side (a
                 // foldable's inner screen: the list is 40% of ~650dp) packs the
@@ -1229,7 +1138,8 @@ fun ThreadsView(app: AppModel) {
                 NavBar(
                     // A sidebar's bar has no room for the title beside its buttons.
                     // A phone names the computer whose chats these are (Discord: Alex).
-                    title = if (sidebar) null else ({ ComputerTitle(app, if (onHerdrSide) "herdr" else if (personalHome) "Chats" else "Alma", device = true, agents = onHerdrSide) }),
+                    title = if (sidebar) null else ({ ComputerTitle(app, if (onHerdrSide) "herdr" else if (personalHome) "Chats" else "Alma", device = true, agents = onHerdrSide, quiet = true) }),
+                    titleLeads = true,
                     // Clear: nothing scrolls under it (search is pinned below), and a
                     // page fill cut the search field's shadow off in a hard line.
                     // A phone: one circle a side of the title, so it sits in the
@@ -1287,6 +1197,7 @@ fun ThreadsView(app: AppModel) {
                 )
                 }
             }
+            }
     }
     val page: @Composable (String) -> Unit = { id ->
         if (id == me.yetone.alma.personal.PersonalRoute.THREADS) listColumn()
@@ -1337,6 +1248,7 @@ fun ThreadsView(app: AppModel) {
     // Settings is shown by RootView, above this view's per-computer key:
     // another computer picked in it leaves Settings open (Discord: Been).
     if (reordering) ProjectOrderView(app) { reordering = false }
+    if (orderingBots) BotsOrderView(app) { orderingBots = false }
     if (creatingProject) {
         // The new project opens as a new chat in it, and shows in the list.
         NewProjectSheet(app, onDismiss = { creatingProject = false }) { ws -> newChat(ws.id) }
@@ -1346,7 +1258,7 @@ fun ThreadsView(app: AppModel) {
     }
     desktop?.let { d -> ComputerSheet(d) { desktop = null } }
     botsSheet?.let { s ->
-        me.yetone.alma.personal.BotsDirectorySheet(app, newRoom = s.newRoom, withBot = s.withBot) { botsSheet = null }
+        me.yetone.alma.personal.BotsDirectorySheet(app, newRoom = s.newRoom, withBot = s.withBot, newBot = s.newBot) { botsSheet = null }
     }
     botsError?.let { msg ->
         IosAlert("Couldn't open the chat", msg, listOf(AlertButton("OK", AlertButton.Role.Cancel)), onDismiss = { botsError = null })
@@ -1422,11 +1334,39 @@ internal class RowActions(
     val gtdLayout: Boolean = false,
     /** Select mode: the chats picked, null when it is off (ThreadPickBar). */
     val picking: Set<String>? = null,
+    val picked: PickActions? = null,
     /** Starts select mode with a chat, or flips a chat in it. */
     val pick: ((String) -> Unit)? = null,
     /** Which Leads have their chats folded under them; null where rows do not nest. */
     val leadFold: LeadFold? = null,
 )
+
+@Stable
+internal class PickActions(private val app: AppModel, private val leave: () -> Unit) {
+    fun allFavorited(ts: List<ChatThread>) = ts.isNotEmpty() && ts.all { app.isFavorited(it) }
+    fun canArchive(ts: List<ChatThread>) = app.status.isOnline && ts.any { app.canArchive(it) }
+    fun favorite(ts: List<ChatThread>) {
+        Haptics.selection(); leave()
+        val all = allFavorited(ts)
+        app.scope.launch { for (t in ts) if (app.isFavorited(t) == all) app.toggleFavorite(t) }
+    }
+    fun archive(ts: List<ChatThread>) {
+        Haptics.selection(); leave()
+        app.scope.launch { app.archiveThreads(ts.mapTo(HashSet()) { it.id }) }
+    }
+    fun delete(ts: List<ChatThread>) {
+        Haptics.impact(Haptics.Impact.Medium); leave()
+        app.undoDelete.delete(ts.mapTo(LinkedHashSet()) { it.id })
+    }
+    fun menu(ts: List<ChatThread>): List<MenuItem> {
+        val all = allFavorited(ts)
+        return listOf(
+            MenuItem(if (all) "Unfavorite" else "Favorite", if (all) "star.slash" else "star") { favorite(ts) },
+            MenuItem("Archive", "archivebox", enabled = canArchive(ts)) { archive(ts) },
+            MenuItem("Delete", "trash", destructive = true) { delete(ts) },
+        )
+    }
+}
 
 /** A Lead's chats folded under it in the list: the computer's
  *  ui.foldLeadThreads by default, a tap on a Lead's chevron flips that
@@ -1438,179 +1378,6 @@ internal class LeadFold(private val app: AppModel) {
     fun flip(id: String) { flips = flips + (id to !folded(id)) }
 }
 
-private fun List<ThreadGrouping.NestedThread>.kidsById(): Map<String, Int> =
-    buildMap { for (n in this@kidsById) if (n.kids > 0) put(n.thread.id, n.kids) }
-
-private val cardShapeTop = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
-private val cardShapeBottom = RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)
-
-/** Alma's card on the chat list: white on the white list, a lighter step
- *  on the dark one; its edge and its lift. */
-private object EntryCard {
-    val fill = dyn(hex(0xFFFFFF, 1f), hex(0xFFFFFF, 0.06f))
-    val edge = dyn(hex(0xe3e3e8, 1f), hex(0xFFFFFF, 0.09f)) // --line
-    val shadow = dyn(hex(0x1F2D46, 0.14f), hex(0x000000, 0.45f))
-    val shape = RoundedCornerShape(20.dp)
-}
-
-/**
- * Alma's card on top of the list beside a page: her conversation, with her
- * face rather than a chat glyph. A raised card of its own above the chats
- * in either layout; it draws its own picked state. Her page draws its own
- * Chat | Routines.
- */
-private fun LazyListScope.personalEntry(app: AppModel, inCard: Boolean, slot: AlmaSlot, personalId: String?, open: (String) -> Unit) {
-    val home = me.yetone.alma.personal.PersonalRoute.HOME
-    item(key = "alma-entry-$home") {
-        val picked = LocalSidebarSelection.current == home
-        val model = personalId?.let { app.threadModel(it) }
-        val thread by remember(app, personalId) { derivedStateOf { if (personalId != null) app.threads.firstOrNull { it.id == personalId } else null } }
-        // Its edges are the column's edges. Among the Projects cards they
-        // are the group cards': drawn as one of them (same edges, same
-        // corner). On Recents they are the line the chats' text starts and
-        // ends on. Kept inside the row's room (6 over, 12 under): the lift's
-        // shadow must not be cut by the next row.
-        val workingOverride = personalId != null && (personalId in app.subagentWorkingIds || personalId in app.workingLeadIds)
-        if (inCard) {
-            Box(Modifier.padding(start = gutter, end = gutter, bottom = cardGap)) {
-                PersonalEntryRow(slot, model, thread, picked, inCards = true, workingOverride = workingOverride, menu = { shown, dismiss ->
-                    me.yetone.alma.personal.AlmaThreadMenu(app, shown, dismiss, personalId, onNewChat = { open(home) }, offset = DpOffset(0.dp, 76.dp), alignment = Alignment.TopCenter)
-                }) { open(home) }
-            }
-        } else {
-            Box(Modifier.padding(start = gutter, end = gutter, top = 6.dp, bottom = 12.dp)) {
-                PersonalEntryRow(slot, model, thread, picked, workingOverride = workingOverride, menu = { shown, dismiss ->
-                    me.yetone.alma.personal.AlmaThreadMenu(app, shown, dismiss, personalId, onNewChat = { open(home) }, offset = DpOffset(0.dp, 76.dp), alignment = Alignment.TopCenter)
-                }) { open(home) }
-            }
-        }
-    }
-}
-
-/**
- * Alma's card: her face, her name, and one quiet line on what she is doing
- * or when you last talked. A solid card with a crisp hairline and a soft
- * lift, so she reads as the way in, not one chat among many.
- */
-@Composable
-private fun PersonalEntryRow(
-    slot: AlmaSlot,
-    model: me.yetone.alma.chat.ThreadModel?,
-    thread: ChatThread?,
-    picked: Boolean,
-    /** Among the Projects layout's group cards: one of them, their card
-     *  behind it (picked the way a row in them is), no lift of its own. */
-    inCards: Boolean = false,
-    workingOverride: Boolean = false,
-    /** Her conversation's long-press menu (AlmaThreadMenu): shown, dismiss. */
-    menu: (@Composable (Boolean, () -> Unit) -> Unit)? = null,
-    onClick: () -> Unit,
-) {
-    var menuShown by remember { mutableStateOf(false) }
-    val working = workingOverride || (model?.isGenerating ?: thread?.isGenerating ?: false)
-    val chrome = if (inCards) {
-        val shape = RoundedCornerShape(26.dp)
-        Modifier.clip(shape).background(if (picked) Theme.Surface.cardPicked else Theme.Surface.card)
-    } else {
-        val shape = EntryCard.shape
-        Modifier.lift(3.dp, shape, ambientColor = EntryCard.shadow.value, spotColor = EntryCard.shadow.value, edge = false)
-            // Picked, the card sits solid with an ink edge, as a raised chip does.
-            .background(if (picked) Theme.Personal.chip else EntryCard.fill.value, shape)
-            .border(if (picked) 1.dp else 0.5.dp, if (picked) Theme.Personal.ink.copy(alpha = 0.22f) else EntryCard.edge.value, shape)
-            .clip(shape)
-    }
-    Row(
-        Modifier.fillMaxWidth()
-            .then(chrome)
-            .pressableRow(
-                onLongClick = if (menu != null) { { Haptics.impact(Haptics.Impact.Medium); menuShown = true } } else null,
-                onClick = onClick,
-            )
-            // In a group card her face starts where a group's glyph does.
-            .padding(horizontal = if (inCards) gutter else 14.dp, vertical = 12.dp)
-            .clearAndSetSemantics { contentDescription = "Alma, your conversation" },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        // Her place in the card; [AlmaFigure] draws her over it. The place
-        // itself, not its bounds: those are cut to the list, so past the
-        // list's top edge they stayed there while the card went on.
-        Box(Modifier.size(52.dp).onGloballyPositioned { c -> slot.at = c.positionInWindow() })
-        DisposableEffect(slot) { onDispose { slot.at = null } }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            T("Alma", IosFont.title3.semibold.copy(letterSpacing = (-0.3).sp), Theme.Personal.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                val line = when {
-                    working -> "Working…"
-                    thread != null && thread.updatedAt.isBefore(java.time.Instant.now().minusSeconds(1)) ->
-                        "Your assistant · ${relative(thread.updatedAt.toEpochMilli())}"
-                    else -> "Your assistant"
-                }
-                if (working) GeneratingDot()
-                T(line, IosFont.footnote, Theme.Personal.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        Spacer(Modifier.width(8.dp))
-        Sym("chevron.right", IosFont.footnote.semibold, Theme.Personal.muted.copy(alpha = 0.7f))
-    }
-    menu?.invoke(menuShown) { menuShown = false }
-}
-
-/** The background sessions, one tap away. */
-private fun LazyListScope.sessionsEntry(inCard: Boolean, count: Int, open: () -> Unit) =
-    footEntry("sessions-entry", BackgroundSessions.ROUTE, "Background sessions", "clock.arrow.circlepath", inCard, count, gapAbove = false, open)
-
-/** Under everything: deleted chats, kept on the computer for 30 days. */
-private fun LazyListScope.trashEntry(inCard: Boolean, gapAbove: Boolean, open: () -> Unit) =
-    footEntry("trash-entry", RecentlyDeleted.ROUTE, "Recently Deleted", "trash", inCard, null, gapAbove, open)
-
-/**
- * A row at the foot of the list that opens a page of chats kept apart.
- * Quiet on purpose: secondary text, a count when there is one, a chevron.
- */
-private fun LazyListScope.footEntry(key: String, route: String, title: String, symbol: String, inCard: Boolean, count: Int?, gapAbove: Boolean, open: () -> Unit) {
-    item(key = key) {
-        val sidebar = LocalInSidebar.current
-        val selected = LocalSidebarSelection.current == route
-        val label = me.yetone.alma.support.L10n.tr(title)
-        val a11y = if (count == null) label else label + ", " + me.yetone.alma.support.L10n.tr("$count chats")
-        val row: @Composable (Modifier) -> Unit = { m ->
-            Row(
-                m.fillMaxWidth().semantics { contentDescription = a11y },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(Modifier.width(iconColumn), contentAlignment = Alignment.Center) {
-                    Sym(symbol, IosFont.subheadline.medium, Theme.Text.secondary)
-                }
-                Box(Modifier.weight(1f)) {
-                    T(title, IosFont.subheadline.medium, Theme.Text.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Spacer(Modifier.width(8.dp))
-                if (count != null) T(java.text.NumberFormat.getIntegerInstance().format(count), IosFont.subheadline.copy(fontFeatureSettings = "tnum"), Theme.Text.tertiary)
-                Sym("chevron.right", IosFont.caption.semibold, Theme.Text.tertiary)
-            }
-        }
-        if (inCard) {
-            // A card of its own under the projects, like a Section of one row.
-            Box(
-                Modifier.padding(top = if (gapAbove) cardGap else 0.dp).padding(horizontal = gutter).fillMaxWidth().clip(RoundedCornerShape(26.dp))
-                    .background(if (selected) Theme.Surface.cardPicked else Theme.Surface.card)
-                    .pressableRow(onClick = open).padding(horizontal = gutter),
-            ) { row(Modifier.padding(vertical = 12.dp)) }
-        } else {
-            Box {
-                Box(
-                    (if (sidebar && selected) Modifier.padding(horizontal = 10.dp).clip(RoundedCornerShape(12.dp)).background(Sys.fill) else Modifier)
-                        .pressableRow(onClick = open)
-                        .padding(horizontal = if (sidebar && selected) gutter - 10.dp else gutter),
-                ) { row(Modifier.padding(vertical = 10.dp)) }
-                if (!sidebar) ListSeparator(Modifier.padding(horizontal = gutter).align(Alignment.TopStart))
-            }
-        }
-    }
-}
-
 /** A label's "#rrggbb" (as the desktop stores it), or null. */
 internal fun labelColor(hex: String): Color? {
     val h = hex.trim().removePrefix("#")
@@ -1619,181 +1386,10 @@ internal fun labelColor(hex: String): Color? {
     return Color(0xFF000000 or v)
 }
 
-/** A group card's first item (its title row), rounded on top. */
-private fun LazyListScope.card(id: String, content: @Composable () -> Unit) {
-    item(key = "card-head-$id") {
-        Box(
-            Modifier.padding(horizontal = gutter).fillMaxWidth().clip(cardShapeTop).background(Theme.Surface.card)
-                .padding(horizontal = gutter),
-        ) { content() }
-    }
-}
-
-private fun LazyListScope.cardRows(
-    id: String,
-    threads: List<ChatThread>,
-    showProject: Boolean,
-    actions: RowActions,
-    unread: Boolean = false,
-    depthById: Map<String, Int> = emptyMap(),
-    kidsById: Map<String, Int> = emptyMap(),
-) {
-    items(threads, key = { "card-$id-${it.id}" }, contentType = { "card-row" }) { t ->
-        Box(Modifier.then(if (unread) Modifier.animateItem() else Modifier).padding(horizontal = gutter).background(Theme.Surface.card)) {
-            ThreadListRow(t, if (showProject) actions.app.workspace(t)?.displayName else null, inCard = true, first = false, actions, unread, depth = depthById[t.id] ?: 0, kids = kidsById[t.id] ?: 0)
-        }
-    }
-}
-
-/** A card's chats with the computer's thread groups among them: a group's
- *  heading, then its chats one step in (Discord: Daniel). */
-private fun LazyListScope.cardGroupedRows(
-    id: String,
-    rows: List<GroupedRow>,
-    showProject: Boolean,
-    actions: RowActions,
-    kidsById: Map<String, Int>,
-    setCollapsed: (String, Boolean) -> Unit,
-) {
-    items(rows, key = { "card-$id-${it.key}" }, contentType = { if (it is GroupedRow.Header) "card-group" else "card-row" }) { r ->
-        Box(Modifier.padding(horizontal = gutter).background(Theme.Surface.card)) {
-            when (r) {
-                is GroupedRow.Header -> ThreadGroupRow(r, inCard = true, first = false) { setCollapsed(r.key, !r.collapsed) }
-                is GroupedRow.Thread -> {
-                    val t = r.item.thread
-                    ThreadListRow(t, if (showProject) actions.app.workspace(t)?.displayName else null, inCard = true, first = false, actions, depth = r.item.depth + r.indent, kids = kidsById[t.id] ?: 0)
-                }
-            }
-        }
-    }
-}
-
-/** A thread group's heading in a list: its name and count, tapped to fold
- *  its chats (the desktop sidebar's group row). */
-@Composable
-private fun ThreadGroupRow(r: GroupedRow.Header, inCard: Boolean, first: Boolean, toggle: () -> Unit) {
-    val start: Dp = if (inCard) gutter + iconColumn + iconSpacing else gutter
-    val sidebar = LocalInSidebar.current && !inCard
-    val angle by animateFloatAsState(if (r.collapsed) 0f else 90f, Motion.snappy(), label = "disclosure")
-    Box(if (sidebar) Modifier else Modifier.background(if (inCard) Theme.Surface.card else Theme.Surface.background)) {
-        Row(
-            Modifier.fillMaxWidth().pressableRow(onClick = toggle)
-                .semantics { heading(); stateDescription = if (r.collapsed) "Collapsed" else "Expanded" }
-                .padding(start = start, end = gutter, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) {
-                Sym(if (r.collapsed) "folder" else "folder.fill", IosFont.subheadline, Theme.Text.secondary)
-            }
-            Box(Modifier.weight(1f)) { T(r.group.name, IosFont.subheadline.medium, Theme.Text.primary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            T(java.text.NumberFormat.getIntegerInstance().format(r.count), IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.tertiary)
-            Box(Modifier.width(14.dp).rotate(angle), contentAlignment = Alignment.Center) {
-                Sym("chevron.right", IosFont.caption.semibold, Theme.Text.tertiary)
-            }
-        }
-        if (!first && !sidebar) ListSeparator(Modifier.padding(start = start, end = gutter).align(Alignment.TopStart))
-    }
-}
-
-/** Over New Replies: chats waiting on tool approval or a user question
- *  (always surfaces Lead child sessions even when completed children are hidden). */
-private fun LazyListScope.needsYouSection(needs: List<ChatThread>, inCards: Boolean, actions: RowActions, hasEarlier: Boolean) {
-    if (inCards) {
-        card("needs-you") { GroupHeader("Needs You", "hand.raised.fill", Theme.Status.waiting, needs.size, null) }
-        items(needs, key = { "card-needs-${it.id}" }, contentType = { "card-row" }) { t ->
-            Box(Modifier.animateItem().padding(horizontal = gutter).background(Theme.Surface.card)) {
-                ThreadListRow(t, actions.app.workspace(t)?.displayName, inCard = true, first = false, actions, unread = false, waiting = actions.app.waitingKind(t.id))
-            }
-        }
-        cardEnd("needs-you")
-        return
-    }
-    item(key = "needs-you-title") { ListSectionTitle("Needs You", top = 4.dp, color = Theme.Status.waiting) }
-    val firstId = needs.first().id
-    items(needs, key = { "needs-${it.id}" }, contentType = { "row" }) { t ->
-        Box(Modifier.animateItem()) {
-            ThreadListRow(t, actions.app.workspace(t)?.displayName, inCard = false, first = t.id == firstId, actions, unread = false, waiting = actions.app.waitingKind(t.id))
-        }
-    }
-    if (hasEarlier) item(key = "needs-you-earlier") { ListSectionTitle("Earlier", top = 14.dp) }
-}
-
-/** Over the list: the chats whose reply ended while they were closed. A
- *  card of their own among the groups; on the plain list a title over them
- *  and "Earlier" over the rest. */
-private fun LazyListScope.newRepliesSection(replies: List<ChatThread>, inCards: Boolean, actions: RowActions) {
-    if (inCards) {
-        card("new-replies") { GroupHeader("New Replies", "bubble.left.and.text.bubble.right.fill", Theme.accent, replies.size, null) }
-        cardRows("new-replies", replies, true, actions, unread = true)
-        cardEnd("new-replies")
-        return
-    }
-    item(key = "new-replies-title") { ListSectionTitle("New Replies", top = 4.dp) }
-    val firstId = replies.first().id
-    items(replies, key = { "new-${it.id}" }, contentType = { "row" }) { t ->
-        Box(Modifier.animateItem()) {
-            ThreadListRow(t, actions.app.workspace(t)?.displayName, inCard = false, first = t.id == firstId, actions, unread = true)
-        }
-    }
-    item(key = "new-replies-earlier") { ListSectionTitle("Earlier", top = 14.dp) }
-}
-
-/** A plain list's section title: the chat rows' insets (9 over, 9 under)
- *  around the line, at least a row's 44pt. */
-@Composable
-private fun ListSectionTitle(title: String, top: Dp, color: Color = Theme.Text.secondary) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = gutter, end = gutter, top = 9.dp + top, bottom = 9.dp), contentAlignment = Alignment.CenterStart) {
-        T(title, IosFont.subheadline.semibold, color, maxLines = 1)
-    }
-}
-
-/** A filtered project with no chat left: says so, and how back. */
-private fun LazyListScope.filterEmptyRow(id: String, clear: () -> Unit) {
-    item(key = "card-filter-empty-$id") {
-        Box(Modifier.padding(horizontal = gutter).background(Theme.Surface.card)) {
-            Row(
-                Modifier.fillMaxWidth().pressableRow(onClick = clear)
-                    .padding(start = gutter + iconColumn + iconSpacing, end = gutter, top = 11.dp, bottom = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                T("No matching chats", IosFont.subheadline, Theme.Text.secondary, modifier = Modifier.weight(1f))
-                T("Show All Chats", IosFont.subheadline, Theme.accent)
-            }
-        }
-    }
-}
-
-/** Under a group's chats: unfold the rest, or fold back to the recent five. */
-private fun LazyListScope.moreRow(id: String, hidden: Int, revealed: Boolean, toggle: () -> Unit) {
-    item(key = "card-more-$id") {
-        Box(Modifier.padding(horizontal = gutter).background(Theme.Surface.card)) {
-            Row(
-                Modifier.fillMaxWidth().pressableRow(onClick = toggle)
-                    .padding(start = gutter + iconColumn + iconSpacing, end = gutter, top = 11.dp, bottom = 11.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Sym(if (revealed) "chevron.up" else "chevron.down", IosFont.caption.semibold, Theme.Text.secondary)
-                T(if (revealed) "Show recent only" else "Show all · ${java.text.NumberFormat.getIntegerInstance().format(hidden)} more", IosFont.subheadline, Theme.Text.secondary)
-            }
-        }
-    }
-}
-
-/** Closes a card: rounded bottom, then the gap to the next. */
-private fun LazyListScope.cardEnd(id: String) {
-    item(key = "card-end-$id") {
-        Column {
-            Box(Modifier.padding(horizontal = gutter).fillMaxWidth().height(0.dp).clip(cardShapeBottom))
-            Box(Modifier.padding(horizontal = gutter).fillMaxWidth().height(14.dp).clip(cardShapeBottom).background(Theme.Surface.card))
-            Spacer(Modifier.height(cardGap))
-        }
-    }
-}
-
 /** On a Lead's row: how many chats it holds, and a chevron that folds them
  *  under it or lets them out. Down while folded, up while open. */
 @Composable
-private fun LeadFoldToggle(kids: Int, folded: Boolean, onClick: () -> Unit) {
+internal fun LeadFoldToggle(kids: Int, folded: Boolean, onClick: () -> Unit) {
     val angle by animateFloatAsState(if (folded) 0f else 180f, Motion.snappy(), label = "lead-fold")
     Row(
         Modifier.clip(RoundedCornerShape(50)).background(Sys.fill)
@@ -1807,134 +1403,106 @@ private fun LeadFoldToggle(kids: Int, folded: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** A chat on a page of its own (Archived, Background sessions). */
 @Composable
-internal fun ThreadListRow(
-    t: ChatThread,
-    project: String?,
-    inCard: Boolean,
-    first: Boolean,
-    a: RowActions,
-    unread: Boolean = false,
-    depth: Int = 0,
-    waiting: me.yetone.alma.app.ThreadWaitingKind? = null,
-    /** How many chats nest right under this one (a Lead): its fold chevron. */
-    kids: Int = 0,
-) {
-    var menu by remember { mutableStateOf(false) }
+internal fun ThreadListRow(t: ChatThread, project: String?, first: Boolean, a: RowActions) {
     val app = a.app
-    val rowWaiting = waiting ?: app.waitingKind(t.id)
-    val start: Dp = (if (inCard) gutter + iconColumn + iconSpacing else gutter) + (depth.coerceAtMost(3) * 16).dp
-    val anchor = rememberContextMenuAnchor()
-    Box(Modifier.contextMenuAnchor(anchor)) {
-        SwipeRow(
-            leading = listOfNotNull(
-                if (unread) SwipeAction("Mark as Read", "checkmark.message", Theme.accent) { Haptics.selection(); app.markReadHere(t.id) } else null,
-                SwipeAction(if (app.isFavorited(t)) "Unfavorite" else "Favorite", if (app.isFavorited(t)) "star.slash" else "star", Sys.orange) {
-                    Haptics.selection(); app.scope.launch { app.toggleFavorite(t) }
-                },
-            ),
-            trailing = listOf(SwipeAction("Delete", "trash", Sys.red) {
-                Haptics.impact(Haptics.Impact.Medium); app.scope.launch { app.deleteThread(t.id) }
-            }),
-            // A chat is deleted by tapping Delete, never by the swipe alone.
-            fullSwipe = false,
-        ) {
-            // A sidebar row: no disclosure, no rule, and the open page's row filled.
-            val sidebar = LocalInSidebar.current && !inCard
-            val selected = LocalSidebarSelection.current == t.id
-            Box(
-                when {
-                    sidebar && selected -> Modifier.padding(horizontal = 10.dp).clip(RoundedCornerShape(12.dp)).background(Sys.fill)
-                    sidebar -> Modifier
-                    else -> Modifier.background(if (inCard) Theme.Surface.card else Theme.Surface.background)
-                },
-            ) {
-                val picked = a.picking?.contains(t.id)
-                IosRow(
-                    if (picked == null) Modifier.beforeTap { app.ready(t.id) } else Modifier,
-                    onClick = { if (picked != null) a.pick?.invoke(t.id) else a.open(t) },
-                    onLongClick = { Haptics.impact(Haptics.Impact.Medium); menu = true },
-                    separator = false,
-                    contentPadding = PaddingValues(start = start, end = gutter, top = 9.dp, bottom = 9.dp),
-                ) {
-                    // In select mode a row is a check, not a way in.
-                    if (picked != null) {
-                        Sym(if (picked) "checkmark.circle.fill" else "circle", IosFont.title3, if (picked) Theme.accent else Theme.Text.tertiary)
-                        Spacer(Modifier.width(12.dp))
-                    }
-                    Box(Modifier.weight(1f)) {
-                        ThreadRow(t, project, app.pendingFavorites[t.id], unread, me.yetone.alma.chat.ComposerDrafts.hasDraft(app.pairing?.id, t.id), working = app.isThreadWorking(t), waiting = rowWaiting)
-                    }
-                    val fold = a.leadFold
-                    if (kids > 0 && fold != null && picked == null) {
-                        Spacer(Modifier.width(8.dp))
-                        LeadFoldToggle(kids, fold.folded(t.id)) { fold.flip(t.id) }
-                    }
-                    if (!sidebar && picked == null) {
-                        Spacer(Modifier.width(12.dp))
-                        DisclosureChevron()
-                    }
-                }
-                if (!first && !sidebar) ListSeparator(Modifier.padding(start = start, end = gutter).align(Alignment.TopStart))
-            }
+    val text = @Composable {
+        ThreadRow(t, project, app.pendingFavorites[t.id], false, me.yetone.alma.chat.ComposerDrafts.hasDraft(app.pairing?.id, t.id), working = app.isThreadWorking(t), waiting = app.waitingKind(t.id))
+    }
+    ChatRowFrame(t, unread = false, a, Theme.Surface.background, preview = {
+        // The row itself, drawn again on its own background.
+        Row(Modifier.fillMaxSize().padding(horizontal = gutter), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { text() }
+            Spacer(Modifier.width(12.dp))
+            DisclosureChevron()
         }
-        IosContextMenu(menu, { menu = false }, listOfNotNull(
-            MenuItem("Rename", "pencil", enabled = app.status.isOnline) { a.rename(t) },
-            if (unread) MenuItem("Mark as Read", "checkmark.message") { app.markReadHere(t.id) } else null,
-            MenuItem("Copy Reference", "at") { a.copyReference(t) },
-            if (a.gtdLayout) MenuItem(
-                "Set Status",
-                "checklist",
-                enabled = app.status.isOnline,
-                children = ThreadGrouping.GTD_STATUSES.map { st ->
-                    MenuItem(
-                        st.title,
-                        st.symbol,
-                        checked = t.gtdStatus == st.id,
-                        enabled = app.status.isOnline && !(st.id == "archived" && (t.isGenerating || app.hasActiveSubagent(t.id))),
-                    ) {
-                        Haptics.selection()
-                        app.scope.launch { app.setThreadStatus(t.id, st.id) }
-                    }
-                },
-            ) else null,
-            if (!a.gtdLayout && t.isArchived) MenuItem("Unarchive", "tray", enabled = app.status.isOnline) { app.scope.launch { app.unarchiveThread(t.id) } } else null,
-            if (!a.gtdLayout && !t.isArchived && !t.isGenerating && !app.hasActiveSubagent(t.id)) MenuItem("Archive", "archivebox", enabled = app.status.isOnline) { app.scope.launch { app.archiveThread(t.id) } } else null,
-            MenuItem(if (app.isFavorited(t)) "Unfavorite" else "Favorite", if (app.isFavorited(t)) "star.slash" else "star") { app.scope.launch { app.toggleFavorite(t) } },
-            if (a.picking == null && a.pick != null) MenuItem("Select", "checkmark.circle") { a.pick.invoke(t.id) } else null,
-            MenuItem("Delete", "trash", destructive = true) { app.scope.launch { app.deleteThread(t.id) } },
-        ), anchor, previewBackground = if (inCard) Theme.Surface.card else Theme.Surface.background) {
-            // The row itself, drawn again on its own background.
-            Row(Modifier.fillMaxSize().padding(start = start, end = gutter), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    ThreadRow(t, project, app.pendingFavorites[t.id], unread, me.yetone.alma.chat.ComposerDrafts.hasDraft(app.pairing?.id, t.id), working = app.isThreadWorking(t), waiting = rowWaiting)
-                }
+    }) { menu ->
+        Box(Modifier.background(Theme.Surface.background)) {
+            IosRow(
+                Modifier.beforeTap { app.ready(t.id) },
+                onClick = { a.open(t) },
+                onLongClick = menu,
+                separator = false,
+                contentPadding = PaddingValues(horizontal = gutter, vertical = 9.dp),
+            ) {
+                Box(Modifier.weight(1f)) { text() }
                 Spacer(Modifier.width(12.dp))
                 DisclosureChevron()
             }
+            if (!first) ListSeparator(Modifier.padding(horizontal = gutter).align(Alignment.TopStart))
         }
     }
 }
 
-/** A group card's title row: a glyph, the name, how many chats it holds, and a disclosure. */
-/** The bots' pages over the list: the directory, or New Room alone. */
-private data class BotsSheet(val newRoom: Boolean, val withBot: String? = null)
+/** The bots' pages over the list: the directory, New Bot over it, or New
+ *  Room alone. */
+private data class BotsSheet(val newRoom: Boolean = false, val withBot: String? = null, val newBot: Boolean = false)
 
+/** The day, kept while the list is up: midnight and a change of the phone's
+ *  zone or language are told by the system. */
 @Composable
-fun GroupHeader(title: String, symbol: String, tint: Color, count: Int?, collapsed: Boolean?) {
-    val angle by animateFloatAsState(if (collapsed == true) 0f else 90f, Motion.snappy(), label = "disclosure")
-    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(iconSpacing)) {
-        Box(Modifier.width(iconColumn), contentAlignment = Alignment.Center) { ThreadSym(symbol, IosFont.body, tint) }
-        // `Spacer(minLength: 8)`: the title takes the free width (and truncates);
-        // two weighted children would split it and strand the count mid-row.
-        Box(Modifier.weight(1f)) { T(title, IosFont.body.semibold, Theme.Text.primary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        Spacer(Modifier.width(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (count != null) T(java.text.NumberFormat.getIntegerInstance().format(count), IosFont.subheadline.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary)
-            if (collapsed != null) Box(Modifier.width(14.dp).rotate(angle), contentAlignment = Alignment.Center) {
-                Sym("chevron.right", IosFont.footnote.semibold, Theme.Text.tertiary)
-            }
+private fun rememberListClock(): ListClock {
+    val context = LocalContext.current
+    val lang = me.yetone.alma.support.L10n.lang
+    fun now(): ListClock {
+        val system = java.util.Locale.getDefault()
+        // The UI's language can be another than the phone's.
+        val locale = when {
+            lang == system.language && (lang != "zh" || me.yetone.alma.support.L10n.isTraditional(system) == me.yetone.alma.support.L10n.traditional) -> system
+            lang == "zh" -> me.yetone.alma.support.L10n.chineseLocale
+            lang == "ko" -> java.util.Locale.KOREA
+            else -> if (system.language == "zh" || system.language == "ko") java.util.Locale.ENGLISH else system
         }
+        val zone = java.time.ZoneId.systemDefault()
+        return ListClock(java.time.LocalDate.now(zone), zone, locale, android.text.format.DateFormat.is24HourFormat(context))
+    }
+    var clock by remember(me.yetone.alma.support.L10n.choice) { mutableStateOf(now()) }
+    DisposableEffect(context, lang) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: android.content.Intent) { clock = now() }
+        }
+        val filter = android.content.IntentFilter().apply {
+            // The minute tick reaches the app only while it is on screen;
+            // an equal clock redraws nothing.
+            addAction(android.content.Intent.ACTION_TIME_TICK)
+            addAction(android.content.Intent.ACTION_TIME_CHANGED)
+            addAction(android.content.Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        androidx.core.content.ContextCompat.registerReceiver(context, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+    androidx.lifecycle.compose.LifecycleResumeEffect(lang) { clock = now(); onPauseOrDispose { } }
+    return clock
+}
+
+/** Where each layout was left, for the one list they share. The faces above
+ *  the titles stay put on a switch; a list scrolled past them comes back to
+ *  the chat it was left at (Discord: Been), never above its own titles. */
+internal class ListPlaces {
+    private val left = HashMap<ThreadsLayout, Pair<Int, Int>>()
+    /** The last switch put the list where it is, and nobody has scrolled
+     *  since: up to the faces least of all, however short the list is. */
+    private var rested = false
+
+    fun scrolled() { rested = false }
+
+    /** [above]: how many items stand before the titles in the list. */
+    fun switch(from: ThreadsLayout, to: ThreadsLayout, list: androidx.compose.foundation.lazy.LazyListState, above: Int) {
+        val at = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
+        val next = next(from, to, at, above)
+        // Asked for by its number: the list would follow the row it had on
+        // top, and find it nowhere.
+        list.requestScrollToItem(next.first, next.second)
+    }
+
+    /** The place to go to: an item and how far it is scrolled off. */
+    fun next(from: ThreadsLayout, to: ThreadsLayout, at: Pair<Int, Int>, above: Int): Pair<Int, Int> {
+        if (!rested) left[from] = at
+        if (above > 0 && at.first < above && !rested) return at
+        rested = true
+        val top = above to 0
+        return left[to]?.takeIf { it.first >= above } ?: top
     }
 }
 
@@ -2084,20 +1652,11 @@ private fun relativeFormatter(locale: java.util.Locale): android.icu.text.Relati
         ?: android.icu.text.RelativeDateTimeFormatter.getInstance(locale).also { relativeFmt = locale to it }
 
 @Composable
-fun ThreadRowSkeleton() {
-    Column(Modifier.padding(horizontal = gutter, vertical = 15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.size(200.dp, 14.dp).clip(RoundedCornerShape(4.dp)).background(Theme.Surface.code))
-        Box(Modifier.size(90.dp, 11.dp).clip(RoundedCornerShape(4.dp)).background(Theme.Surface.code))
-    }
-}
-
-@Composable
 fun GeneratingDot() {
     // Breathes in the layer, not in composition: a row "Working…" for an
     // hour must not re-run the row every frame.
     BreathingDot(Theme.accent, 7.dp, breathing = true)
 }
-
 
 /** A NavGroupIcon whose glyph is drawn by the caller (a badge over it, or an image). */
 @Composable
@@ -2172,11 +1731,23 @@ private fun SplitHome(
             Spacer(Modifier.width(edge + (crease?.second ?: 0.dp)))
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 if (open != null) {
-                    key(open) {
-                        val detail = remember(path, keep) { SubPath(path, keep) }
-                        // The page's own bar draws the way back to a put-away list.
-                        CompositionLocalProvider(LocalSplitSidebar provides SplitSidebar(hidden) { onPutAway(!putAway) }) {
-                            NavStack(detail, root = { page(open) }, page = page)
+                    // A new chat's page gives its place to the chat: both are
+                    // drawn meanwhile (NavPath.handOver).
+                    val handing = path.handOver?.takeIf { path.ids.size == keep }
+                    LaunchedEffect(handing) { handing?.run(path) }
+                    HandOver.layers(listOf(open), handing).forEach { id ->
+                        key(id) {
+                            val detail = remember(path, keep) { SubPath(path, keep) }
+                            val leaving = id != open
+                            // The page's own bar draws the way back to a put-away list.
+                            CompositionLocalProvider(
+                                LocalSplitSidebar provides SplitSidebar(hidden) { onPutAway(!putAway) },
+                                LocalLayerActive provides (LocalLayerActive.current && !leaving),
+                            ) {
+                                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (leaving || handing?.to != id) 1f else handing.shown.value }) {
+                                    NavStack(detail, root = { page(id) }, page = page)
+                                }
+                            }
                         }
                     }
                 } else if (inAgents) {
@@ -2258,37 +1829,11 @@ private fun NothingOpen(title: String, symbol: String?, description: String) {
 }
 
 
-/** Where the list's Alma row keeps her figure. */
-private class AlmaSlot {
-    var at by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
-}
-
-/**
- * Alma's live figure for the list's Alma row, drawn over the list rather
- * than in it: the list is the glass bars' blur source, recorded off screen,
- * and a WebView's GL drawing has no surface there (it takes the app down).
- * She follows her row's slot as the list scrolls, clipped to the list.
- */
-@Composable
-private fun androidx.compose.foundation.layout.BoxScope.AlmaFigure(slot: AlmaSlot, model: me.yetone.alma.chat.ThreadModel?, open: () -> Unit) {
-    var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    Box(Modifier.matchParentSize().clipToBounds().onGloballyPositioned { origin = it.positionInWindow() }) {
-        val at = slot.at ?: return@Box
-        Box(
-            Modifier.offset { androidx.compose.ui.unit.IntOffset((at.x - origin.x).toInt(), (at.y - origin.y).toInt()) }
-                .clickable(interactionSource = null, indication = null, onClick = open),
-        ) {
-            me.yetone.alma.personal.MascotBadge(model, size = 52.dp)
-        }
-    }
-}
-
 /**
  * The search field floats along the bottom of the list, in reach of the
- * thumb and out of the way of the list's buttons up top. Under the gesture
- * bar's band it sinks part way into it (not while typing, when the keyboard
- * stands there), and it lets go of the keyboard when the list scrolls, on
- * search, Esc, its button, or when a chat is picked. Port of iOS ListSearch.
+ * thumb and out of the way of the list's buttons up top. It lets go of the
+ * keyboard when the list scrolls, on search, Esc, its button, or when a chat
+ * is picked. Port of iOS ListSearch.
  */
 @Composable
 private fun ListSearchBar(
@@ -2308,15 +1853,12 @@ private fun ListSearchBar(
         onFocusTaken()
     }
     LaunchedEffect(openPage) { if (focused) focus.clearFocus() }
-    val inset = iosBottomInset
-    val sink by androidx.compose.animation.core.animateDpAsState(
-        if (focused) 0.dp else minOf(18.dp, maxOf(0.dp, inset - 8.dp)), label = "sink",
-    )
     Row(
+        // The panel already stands clear of the system's bar: as far from its
+        // foot as from its sides.
         modifier.fillMaxWidth()
-            .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.ime.union(iosBottomInsets))
-            .offset(y = sink)
-            .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 8.dp),
+            .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.ime)
+            .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SearchField(query, onChange, hidesKeyboard = true, onFocus = { focused = it; onFocus(it) }, modifier = Modifier.weight(1f), focusRequester = requester)

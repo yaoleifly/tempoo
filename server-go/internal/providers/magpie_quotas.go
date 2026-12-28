@@ -80,6 +80,44 @@ func (s *Service) GatewayQuotas(w http.ResponseWriter, r *http.Request, _ []byte
 	return nil
 }
 
+// MagpieQuotaCards are the cards of every gateway a switched-on Magpie
+// provider points at, each gateway asked once; ok is false when one of them
+// gave no answer.
+func (s *Service) MagpieQuotaCards(ctx context.Context, refresh bool) (cards []any, ok bool) {
+	db, err := s.db()
+	if err != nil {
+		return nil, false
+	}
+	rows, err := allProviders(ctx, db)
+	if err != nil {
+		return nil, false
+	}
+	ok = true
+	asked := map[string]bool{}
+	for _, row := range rows {
+		if row.Val("enabled") == false || !IsMagpieProviderRow(row) {
+			continue
+		}
+		base, _ := row.Val("baseURL").(string)
+		url := magpieQuotasURL(base, "cards")
+		if asked[url] {
+			continue
+		}
+		list, reason := s.magpieQuotas(ctx, row, refresh)
+		switch reason {
+		case "":
+			asked[url] = true
+			cards = append(cards, list...)
+		case quotasRefused: // another provider may hold a key it takes
+		case quotasTooOld:
+			asked[url] = true
+		default:
+			asked[url], ok = true, false
+		}
+	}
+	return cards, ok
+}
+
 func (s *Service) magpieQuotas(ctx context.Context, row *jsonx.Object, refresh bool) ([]any, string) {
 	base, _ := row.Val("baseURL").(string)
 	key, _ := row.Val("apiKey").(string)
@@ -148,6 +186,8 @@ func magpieQuotaCards(items []any) []any {
 		}
 		c := jsonx.NewObject()
 		c.Set("name", name)
+		setStr(c, "provider", str(q, "provider"))
+		setStr(c, "icon", str(q, "icon"))
 		account := str(q, "alias")
 		if account == "" {
 			account = str(q, "user")

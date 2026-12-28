@@ -55,12 +55,24 @@ func TestBuildSnippet(t *testing.T) {
 	}
 	long := "0123456789012345678901234567890123456789012345678901234567890123456789 needle 0123456789012345678901234567890123456789012345678901234567890123456789"
 	r := &api.ThreadSearchResult{Messages: []api.Message{msg("nothing here"), msg(long)}}
-	got := []rune(buildSnippet(r, "NEEDLE"))
+	r.Messages[1].ID = "m1"
+	snippet, id, said := palFound(r, "NEEDLE")
+	if id != "m1" || !said {
+		t.Errorf("found in %q, said %v", id, said)
+	}
+	got := []rune(snippet)
 	if got[0] != '…' || got[len(got)-1] != '…' || len(got) != 2+40+6+40 {
 		t.Errorf("snippet %q", string(got))
 	}
 	r = &api.ThreadSearchResult{Messages: []api.Message{msg("first message")}}
-	if s := buildSnippet(r, "zzz"); s != "first message" {
-		t.Errorf("fallback snippet %q", s)
+	if s, id, _ := palFound(r, "zzz"); s != "first message" || id != "" {
+		t.Errorf("a title match shows %q from %q", s, id)
+	}
+	// The words stand apart in the message: the server's best match.
+	r = &api.ThreadSearchResult{Messages: []api.Message{msg("before"), msg("the deploy of last night")},
+		Hits: []api.ThreadSearchHit{{MessageID: "gone", Snippet: "x"}, {MessageID: "u7", Snippet: "the deploy of last night"}}}
+	r.Messages[0].ID, r.Messages[1].ID, r.Messages[1].Message.ID = "t1--u6", "t1--u7", "u7"
+	if s, id, said := palFound(r, "night deploy"); s != "the deploy of last night" || id != "t1--u7" || said {
+		t.Errorf("a match of words apart shows %q from %q, said %v", s, id, said)
 	}
 }

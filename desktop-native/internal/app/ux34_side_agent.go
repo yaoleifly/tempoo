@@ -52,6 +52,11 @@ type ux34Agent struct {
 	Title   string `json:"title,omitempty"`
 	// Away: it runs on another computer, whose files are not here.
 	Away bool `json:"away,omitempty"`
+
+	// remote: on a remembered computer, reached through its own Alma;
+	// machine: on one Herdr reaches (hc), which has none. Known of a pane on
+	// screen, not of a saved side chat (ux34_side_home.go).
+	remote, machine bool
 }
 
 func (r *ux34Agent) parent() string { return ux34AgentPrefix + r.Host + ":" + r.Session }
@@ -87,7 +92,11 @@ func (a *App) ux34AgentOf(sel *hdcSel) *ux34Agent {
 		return nil
 	}
 	ref := &ux34Agent{Host: sel.HostID, Pane: sel.Pane.ID, Session: session, Agent: agent,
-		Cwd: sel.Pane.Cwd, Title: sel.Pane.ConversationTitle(), Away: sel.Remote || sel.Machine != ""}
+		Cwd: sel.Pane.Cwd, Title: sel.Pane.ConversationTitle(), Away: sel.Remote || sel.Machine != "",
+		remote: sel.Remote, machine: sel.Machine != ""}
+	if a.rc.dock { // the session is on this App's own computer
+		ref.Host, ref.Away, ref.remote = herdr.LocalHostID, ref.machine, false
+	}
 	if old := st.last[at]; old != nil && *old == *ref {
 		return old
 	}
@@ -181,13 +190,20 @@ func (a *App) ux34AgentPane(ref *ux34Agent) (cb *herdr.ChatBackend, pane string,
 	if ref == nil {
 		return nil, "", false
 	}
-	if sel := a.hdcSelection(); sel != nil && sel.HostID == ref.Host && ux34SessionOf(&sel.Pane) == ref.Session {
+	host := ref.Host
+	if a.rcRemote() { // another computer's chat: its sessions are in this window's herdr
+		if host != herdr.LocalHostID {
+			return nil, "", false
+		}
+		host, a = a.rc.host, a.rc.parent
+	}
+	if sel := a.hdcSelection(); sel != nil && sel.HostID == host && ux34SessionOf(&sel.Pane) == ref.Session {
 		return sel.Backend, sel.Pane.ID, true
 	}
 	if a.hds.reg == nil {
 		return nil, "", false
 	}
-	store := a.hds.reg.Running(ref.Host)
+	store := a.hds.reg.Running(host)
 	if store == nil {
 		return nil, "", false
 	}
@@ -222,9 +238,17 @@ type ux34Ticket struct {
 // overtakes its question. Call it on the UI thread and run what it returns
 // off it.
 func (a *App) ux34Sender(key string, sock *api.Socket, typ string, payload map[string]any) func() error {
+	write := func() error { return sock.Send(a.ctx, typ, payload) }
+	if typ != "stop_generation" {
+		back, sent := a.held.hold(key) // send_hold.go
+		write = func() error {
+			defer sent()
+			return sock.SendWait(a.ctx, back, typ, payload)
+		}
+	}
 	ref := a.ux34RefOf(key)
 	if ref == nil {
-		return func() error { return sock.Send(a.ctx, typ, payload) }
+		return write
 	}
 	st := a.ux34S()
 	if st.line == nil {
@@ -259,7 +283,7 @@ func (a *App) ux34Sender(key string, sock *api.Socket, typ string, payload map[s
 			}
 			payload["ephemeralContext"] = text
 		}
-		return sock.Send(a.ctx, typ, payload)
+		return write()
 	}
 }
 
@@ -336,14 +360,25 @@ func ux34Away(ref *ux34Agent) bool { return ref != nil && ref.Away }
 // chat opens as a page of its own.
 func (a *App) ux34OpenAgentSide(sideID string, side *ux34Side) bool {
 	ref := a.ux34RefOf(sideID)
+	if a.rcRemote() && !a.rc.dock { // found in another computer's chat: it opens in the dock
+		if h := a.rc.parent.ux34S().homes[a.rc.host]; h == nil || !h.yes {
+			return false
+		}
+		d := a.ux34Dock(a.rc.host)
+		return d != nil && d.ux34OpenAgentSide(sideID, side)
+	}
 	_, pane, ok := a.ux34AgentPane(ref)
 	if !ok {
 		return false
 	}
 	st := a.ux34S()
 	st.opening, st.openingAt = sideID, time.Now()
-	if sel := a.hdcSelection(); !a.artHdMode() || sel == nil || sel.HostID != ref.Host || sel.Pane.ID != pane {
-		a.hdsOpenPane(ref.Host, pane)
+	h, host := a.artHost(), ref.Host
+	if h != a {
+		host = a.rc.host
+	}
+	if sel := h.hdcSelection(); !h.artHdMode() || sel == nil || sel.HostID != host || sel.Pane.ID != pane {
+		h.hdsOpenPane(host, pane)
 	}
 	if a.win != nil {
 		a.win.Invalidate()
@@ -370,6 +405,11 @@ func (a *App) ux34OpeningFrame() {
 	st.opening = ""
 	a.artOpen(artTabSideChat)
 	a.ux34SetActiveSide(side.Parent, id)
+	a.ux34ShowOlder(side.Parent, false)
+	a.ux34NoteShown(side.Parent)
+	if d, parent, _ := a.ux34HomeOf(side.Parent); d != a {
+		d.ux34ShowOlder(parent, true) // one from before its computer kept them
+	}
 	a.rsRead(id)
 	a.ux34Ask(id, "")
 }
@@ -391,9 +431,18 @@ func (a *App) ux34AgentTurn(ps *hdcPaneSt, d *hdcDraft) bool {
 	cites := d.cites
 	d.text, d.cites, d.caret, d.interrupt = "", nil, 0, false
 	artPrefDel(hdcDraftKey(ps.key))
+	ask := func(a *App, parent string) { a.ux34AskCited(parent, q, cites) }
+	if !a.ux34Routed(parent, ask) {
+		ask(a, parent)
+	}
+	return true
+}
+
+// ux34AskCited opens parent's side chat with q, asked with what cites quote.
+func (a *App) ux34AskCited(parent, q string, cites []*hdcCite) {
 	if len(cites) == 0 {
 		a.ux34Open(parent, q)
-		return true
+		return
 	}
 	a.ux34Open(parent, "")
 	if q != "" || !a.ux34Untouched(a.ux34ActiveKey(parent)) {
@@ -410,7 +459,6 @@ func (a *App) ux34AgentTurn(ps *hdcPaneSt, d *hdcDraft) bool {
 	if q != "" {
 		a.ux34SubmitBlank(parent, key, q)
 	}
-	return true
 }
 
 // ---- bringing back ----
@@ -426,7 +474,11 @@ func (a *App) ux34BringBackAgent(sideID string, side *ux34Side) {
 	if t, cut := clipChars(text, ux34BackMax); cut {
 		text = t + "…"
 	}
-	a.hdcSt().draft(ref.Host + ":" + pane).addCite(&hdcCite{ct: msgCite{
+	h, host := a.artHost(), ref.Host
+	if h != a {
+		host = a.rc.host
+	}
+	h.hdcSt().draft(host + ":" + pane).addCite(&hdcCite{ct: msgCite{
 		MessageID: lastID, ThreadID: side.Parent, Role: "assistant",
 		Text: "From a side chat about this session:\n\n" + text,
 	}})
@@ -449,7 +501,8 @@ func (a *App) ux34CanBringBack(sideID string) bool {
 func (a *App) ux34Brought(parentID, sideID string) {
 	a.cvSplitClose(sideID)
 	a.ux34CloseTab(parentID, sideID)
-	if slices.ContainsFunc(a.ux34OpenTabs(parentID), func(k string) bool { return !a.ux34Untouched(k) }) {
+	if slices.ContainsFunc(a.ux34OpenTabs(parentID), func(k string) bool { return !a.ux34Untouched(k) }) ||
+		len(a.ux34OlderTabs(parentID)) > 0 {
 		return
 	}
 	if ds := a.artS(); ds.open && ds.tab == artTabSideChat && a.ux34Parent() == parentID {
@@ -463,6 +516,9 @@ func (a *App) ux34SessionMoved(host, from, to string) {
 	if from == "" || to == "" || from == to {
 		return
 	}
+	if d := a.rc.docks[host]; d != nil {
+		d.ux34SessionMoved(herdr.LocalHostID, from, to)
+	}
 	old, next := (&ux34Agent{Host: host, Session: from}).parent(), (&ux34Agent{Host: host, Session: to}).parent()
 	tabs, active := a.ux34OpenTabs(old), a.ux34ActiveKey(old)
 	st := a.ux34S()
@@ -473,11 +529,12 @@ func (a *App) ux34SessionMoved(host, from, to string) {
 		}
 	}
 	moved := false
-	for _, sd := range ux34Load() {
+	for id, sd := range ux34Load() {
 		if sd == nil || sd.Parent != old {
 			continue
 		}
 		moved = true
+		defer a.ux34Put(id) // once it says the session it is with now
 		sd.Parent = next
 		if sd.Agent != nil {
 			ref := *sd.Agent

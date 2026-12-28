@@ -187,3 +187,129 @@ func TestHdcSwarmApplyMarksArrivals(t *testing.T) {
 		t.Fatalf("arrived %v", st.arrived)
 	}
 }
+
+// A post reads from the top: its author's avatar stands beside the name
+// however long the post is, not halfway down it (the row centred its
+// children, so a long brief had its avatar in the middle of the text).
+func TestHdcSwarmPostAvatarAtTheTop(t *testing.T) {
+	p := canvasPalette(theme.Dark())
+	ps := &hdcPaneSt{}
+	ps.swarm.postW = 700
+	long := strings.TrimSpace(strings.Repeat("Read the brief first, then take the upload limit from end to end. ", 40))
+	s := &hdcSwarmSnap{Me: "coordinator"}
+	posts := []*hdcSwarmPost{
+		{Seq: 1, Agent: "coordinator", Kind: "brief", Text: long, Time: "2026-11-25T08:00:01.000Z"},
+		{Seq: 2, Agent: "tester", Text: "short", Time: "2026-11-25T08:09:01.000Z"},
+	}
+	var a *App
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c.Key("col")).FillWidth().Children(func() {
+			for _, pp := range posts {
+				ui.Column(c.Key("p" + pp.Agent)).FillWidth().Children(func() { a.hdcSwarmPostRow(c, p, ps, s, pp, false) })
+			}
+		})
+	}, 700, 1400)
+	tt.Frame()
+	level := func(initial, name string) {
+		t.Helper()
+		av, ok1 := tt.Find(initial)
+		n, ok2 := tt.Find(name)
+		if !ok1 || !ok2 {
+			t.Fatalf("%s: avatar %v, name %v; texts %q", name, ok1, ok2, tt.Texts())
+		}
+		if d := (av.Y + av.H/2) - (n.Y + n.H/2); d < -6 || d > 6 {
+			t.Errorf("%s: the avatar's letter is %.1f below its name, want it level", name, d)
+		}
+	}
+	level("C", "coordinator")
+	level("T", "tester")
+	// The long one is cut short, and opens and closes in place.
+	before, _ := tt.Find("tester")
+	if err := tt.Click("More"); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := tt.Find("tester")
+	if after.Y <= before.Y+20 {
+		t.Errorf("More moved the next post from %.1f to %.1f, want it well down", before.Y, after.Y)
+	}
+	level("C", "coordinator")
+	if err := tt.Click("Show less"); err != nil {
+		t.Fatal(err)
+	}
+	if back, _ := tt.Find("tester"); back.Y != before.Y {
+		t.Errorf("Show less left the next post at %.1f, want %.1f", back.Y, before.Y)
+	}
+}
+
+func TestHdcSwarmGrouped(t *testing.T) {
+	at := func(agent, kind, tm string) *hdcSwarmPost {
+		return &hdcSwarmPost{Agent: agent, Kind: kind, Time: "2026-11-25T08:" + tm + ".000Z"}
+	}
+	first := at("coordinator", "brief", "00:00")
+	for _, c := range []struct {
+		name string
+		prev *hdcSwarmPost
+		pp   *hdcSwarmPost
+		want bool
+	}{
+		{"the first post", nil, first, false},
+		{"a round of briefs", first, at("coordinator", "brief", "01:00"), true},
+		{"later", first, at("coordinator", "brief", "02:30"), false},
+		{"someone else", first, at("api", "brief", "00:10"), false},
+		{"a brief, then talk", first, at("coordinator", "", "00:10"), false},
+		{"talk", at("api", "", "00:00"), at("api", "", "00:10"), true},
+		{"two done posts", at("api", "done", "00:00"), at("api", "done", "00:10"), false},
+	} {
+		if got := hdcSwarmGrouped(c.prev, c.pp); got != c.want {
+			t.Errorf("%s: grouped = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// The names in the graph keep off the other members and each other, and off
+// the lines wherever there is a side without one.
+func TestHdcSwarmLabelSpots(t *testing.T) {
+	s := hdcSwarmTestSnap(t)
+	r := ui.Rect{W: 860, H: 560}
+	nodes := hdcSwarmLayout(s, r)
+	width := func(name string) float32 { return float32(len(name)) * 7 }
+	spots := hdcSwarmLabelSpots(nodes, s.Edges, r, width)
+	if len(spots) != len(nodes) {
+		t.Fatalf("%d names for %d members", len(spots), len(nodes))
+	}
+	for k, at := range spots {
+		if at.crossed {
+			t.Errorf("a line runs through %s at %+v", k, at.Rect)
+		}
+		if at.X < r.X || at.Y < r.Y || at.X+at.W > r.X+r.W || at.Y+at.H > r.Y+r.H {
+			t.Errorf("%s is out of the panel: %+v", k, at.Rect)
+		}
+		for o, n := range nodes {
+			ex, ey := max(at.X-n.x, 0, n.x-at.X-at.W), max(at.Y-n.y, 0, n.y-at.Y-at.H)
+			if ex*ex+ey*ey < n.r*n.r {
+				t.Errorf("%s's name is on %s's circle", k, o)
+			}
+			if b := spots[o]; o != k && at.X < b.X+b.W && b.X < at.X+at.W && at.Y < b.Y+b.H && b.Y < at.Y+at.H {
+				t.Errorf("the names %s and %s overlap", k, o)
+			}
+		}
+	}
+}
+
+// The members' dots and the graph's breathe, and hold still for someone who
+// asked for less motion.
+func TestHdcSwarmStillUnderReduceMotion(t *testing.T) {
+	p := canvasPalette(theme.Dark())
+	s := hdcSwarmTestSnap(t)
+	for _, still := range []bool{false, true} {
+		st := &hdcSwarmSt{}
+		tt := ui.NewTester(func(c *ui.Context) {
+			ui.Column(c).Fill().Children(func() { hdcSwarmGraph(c, p, st, s) })
+		}, 860, 560)
+		tt.SetPreferences(ui.Preferences{ReduceMotion: still})
+		tt.Frame()
+		if tt.FramePending() == still {
+			t.Errorf("reduce motion %v: frame pending %v", still, !still)
+		}
+	}
+}

@@ -287,6 +287,7 @@ struct SubagentDetailView: View {
         .chatScrollAnchor(following: following)
         .onScrollNearEnd { nearEnd = $0 }
         .onScrollDrag { dragging in following = dragging ? false : nearEnd }
+        .clearOnGlass()
         .navigationTitle(call.agentType ?? String(localized: "Subagent"))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: runToken) {
@@ -472,6 +473,7 @@ struct SubagentListSheet: View {
                 }
             }
             .task(id: toPoll) { await pollTasks() }
+            .clearOnGlass()
             .navigationTitle("Subagents")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: String.self) { id in

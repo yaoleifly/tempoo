@@ -60,11 +60,13 @@ func botSpeakingDot(c *ui.Context, threadID, botID string, col, ring ui.Color) {
 
 // botSpeakingClock is the speaking capsule's timer, counting from when this
 // window saw the turn start (ux50Since, as the hover card's "Working for …"
-// does) and ticking each second.
+// does) and ticking each second. A turn this window first heard of from a
+// snapshot has no start noted; it counts from now.
 func botSpeakingClock(c *ui.Context, p *theme.Palette, threadID string) {
 	since, ok := ux50Since[threadID]
 	if !ok {
-		return
+		since = time.Now()
+		ux50Since[threadID] = since
 	}
 	sinceMs := since.UnixMilli()
 	now := max(nowMs(), sinceMs)

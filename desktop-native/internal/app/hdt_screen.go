@@ -11,6 +11,7 @@ import (
 	"context"
 	"math"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -69,9 +70,21 @@ func hdtMetricsFor(family string, size, dpr float32) hdtMetrics {
 // hdtCell is one cell's width per point of size in family (the probe).
 var hdtCellCache sync.Map
 
+// hdtCellOf is a cell's width by the fonts of a generation of them: a page
+// fetches the terminal's after its first rows were measured with another.
+type hdtCellOf struct {
+	gen  uint64
+	cell float32
+}
+
+// hdtFontGen is the generation of the fonts, for keys of what was measured
+// or shaped with them.
+func hdtFontGen() string { return strconv.FormatUint(ui.TextGeneration(), 36) }
+
 func hdtCell(family string) float32 {
-	if v, ok := hdtCellCache.Load(family); ok {
-		return v.(float32)
+	gen := ui.TextGeneration()
+	if v, ok := hdtCellCache.Load(family); ok && v.(hdtCellOf).gen == gen {
+		return v.(hdtCellOf).cell
 	}
 	g := ui.Shape(strings.Repeat("0", hdtCellProbe), ui.Font{Family: family, Size: 12})
 	w := float32(0)
@@ -82,8 +95,175 @@ func hdtCell(family string) float32 {
 	if w > 0 {
 		cell = w / hdtCellProbe / 12
 	}
-	hdtCellCache.Store(family, cell)
+	hdtCellCache.Store(family, hdtCellOf{gen, cell})
 	return cell
+}
+
+// layRows makes st.rows of the screen (or the history) shown and gives the
+// lines they are of. Only lines that weren't there a moment ago are read and
+// shaped: a program's spinner redraws one row many times a second
+// (postmortem 649).
+func (st *hdtScreenState) layRows(shown string, fs herdr.ScreenState, mode string, columns, windowColumns int, family string, size float32) []string {
+	st.paintOK, st.paintOwn = false, false
+	st.rows = st.rows[:0]
+	if shown == "" {
+		return []string{}
+	}
+	if face := family + "|" + itoa(int(size*1000)) + "|" + hdtFontGen(); face != st.rowFace {
+		st.screen, st.rowFace = herdr.AnsiScreen{}, face
+	}
+	lines := strings.Split(shown, "\n")
+	rows, byLine := st.screen.Rows(lines)
+	st.spans = st.spans[:0]
+	if byLine {
+		for _, r := range rows {
+			st.spans = append(st.spans, r.Spans)
+		}
+	} else {
+		st.spans = append(st.spans, herdr.AnsiLines(shown)...)
+	}
+	// A full-screen app's painted background, carried to the view's edges.
+	st.paintBg, st.paintFg, st.paintOK = herdr.ScreenBackground(st.spans)
+	if st.paintOK {
+		st.paintOwn = herdr.ScreenOwnsDarkText(st.spans, st.paintBg)
+	}
+	clear(st.spans)
+
+	live := st.history == nil // n3b: the cursor, on the live screen
+	reflows := mode == "reflow" && windowColumns < columns
+	if !reflows {
+		st.reflow = herdr.Reflower{}
+	}
+	switch {
+	case reflows:
+		if at, col, ok := n3bCursorAt(shown, live, fs); ok {
+			for len(lines) <= at {
+				lines = append(lines, "")
+			}
+			lines[at] = herdr.WithCursor(lines[at], 0, col)
+		}
+		lines = st.reflow.Lines(lines, columns, windowColumns)
+	case !byLine:
+		lines = strings.Split(herdr.FittingRules(n3bMarked(shown, live, fs), columns), "\n")
+	default:
+		at, col, ok := n3bCursorAt(shown, live, fs)
+		if ok {
+			for len(lines) <= at {
+				lines = append(lines, "")
+			}
+			lines[at] = herdr.FittingRules(herdr.WithCursor(lines[at], 0, col), columns)
+		}
+		for k, r := range rows {
+			if r.Width > columns && !(ok && k == at) {
+				lines[k] = herdr.FittingRule(lines[k], r.Width, columns)
+			}
+		}
+	}
+	if rows, byLine = st.screen.Rows(lines); !byLine {
+		st.rows = hdtRows(st.cache, strings.Join(lines, "\n"), family, size, st.frame, st.rows)
+		if len(st.cache) > 4*len(st.rows)+64 {
+			for k, r := range st.cache {
+				if r.seen != st.frame {
+					delete(st.cache, k)
+				}
+			}
+		}
+		return lines
+	}
+	clear(st.cache)
+	for _, r := range rows {
+		rw, _ := r.Look.(*hdtRow)
+		if rw == nil {
+			rw = hdtShapeRow(r.Spans, family, size)
+			r.Look = rw
+		}
+		st.rows = append(st.rows, rw)
+	}
+	return lines
+}
+
+// hdtLay is what a screen's rows are laid out for.
+type hdtLay struct {
+	mode                   string
+	columns, windowColumns int
+	family                 string
+	size, dpr              float32
+}
+
+// lay lays the screen (or the history) shown out, unless it is already.
+func (st *hdtScreenState) lay(l hdtLay, shown string, fs herdr.ScreenState) {
+	key := itoa(int(l.dpr*1000)) + "|" + l.mode + "|" + itoa(l.columns) + "|" + itoa(l.windowColumns) + "|" + itoa(int(l.size*1000)) + "|" + itoa(int(fs.Version)) + "|" + l.family + "|" + hdtFontGen()
+	if st.history != nil {
+		key += "|h" + itoa(len(*st.history))
+	}
+	if key == st.layKey {
+		return
+	}
+	st.layKey = key
+	st.rawLines = 0
+	if fs.Text != "" {
+		st.rawLines = strings.Count(fs.Text, "\n") + 1
+	}
+	st.frame++
+	st.metrics = hdtMetricsFor(l.family, l.size, l.dpr)
+	lines := st.layRows(shown, fs, l.mode, l.columns, l.windowColumns, l.family, l.size)
+	st.n3bCursorRow()
+	st.ga1Drawn(lines, st.metrics.lh) // ga1
+	st.contentW = 0
+	for _, r := range st.rows {
+		st.contentW = max(st.contentW, r.w)
+	}
+}
+
+// hdtBuilt is what the view's last build took of the screen: while a new
+// one keeps all of it, only the rows' text changed, and the view needs no
+// building to show it (paintNew).
+type hdtBuilt struct {
+	services       ui.Services
+	lay            hdtLay
+	fs             herdr.ScreenState
+	rows, rawLines int
+	contentW       float32
+	caret          ui.Rect // cursorCaret's
+	atCursor       bool
+}
+
+// hdtScreenCame is what st's feed calls when its screen changed: the rows
+// are painted again, and the window is built anew only when more than their
+// text changed. A program's spinner turns ten times a second and more
+// (postmortem 649).
+func (a *App) hdtScreenCame(st *hdtScreenState) {
+	if a.win == nil {
+		a.hdtRedraw()
+		return
+	}
+	a.win.Post(func() {
+		if !st.paintNew() {
+			a.win.Invalidate()
+		}
+	})
+}
+
+// paintNew has the feed's new screen painted in the view as it was last
+// built, and says whether it could.
+func (st *hdtScreenState) paintNew() bool {
+	was, fs := &st.built, st.feed.State()
+	if st.history != nil || was.fs.Text == "" || fs.Text == "" || !was.fs.Arrived ||
+		fs.Cols != was.fs.Cols || fs.Rows != was.fs.Rows || fs.Cols <= 0 && fs.Widest != was.fs.Widest || fs.Alt != was.fs.Alt ||
+		(fs.Mouse == nil) != (was.fs.Mouse == nil) || fs.Mouse != nil && *fs.Mouse != *was.fs.Mouse {
+		return false
+	}
+	st.lay(was.lay, fs.Text, fs)
+	if len(st.rows) != was.rows || st.rawLines != was.rawLines || st.ga1.follow ||
+		was.lay.mode == "original" && st.contentW != was.contentW {
+		return false
+	}
+	// The input method follows the cursor of a screen that has the keys.
+	if cur, at := st.cursorCaret(st.viewH); st.focused && (cur != was.caret || at != was.atCursor) {
+		return false
+	}
+	was.services.Repaint()
+	return true
 }
 
 // hdtRows shapes text's lines at size from cache, keyed by each line's
@@ -355,9 +535,14 @@ type hdtScreenState struct {
 
 	// Layout.
 	layKey   string
+	built    hdtBuilt // what the last build laid out
 	rawLines int
 	rows     []*hdtRow
-	cache    map[string]*hdtRow
+	screen   herdr.AnsiScreen   // the lines read, with their shaped rows
+	reflow   herdr.Reflower     // the paragraphs laid out at the page's width
+	spans    [][]herdr.AnsiSpan // layRows' own
+	rowFace  string             // the face and size screen's rows are shaped in
+	cache    map[string]*hdtRow // rows of a screen that can't be read line by line
 	frame    uint64
 	metrics  hdtMetrics
 	contentW float32
@@ -428,7 +613,7 @@ func (a *App) hdtScreenFor(pane *hdtPane) *hdtScreenState {
 		_ = ctx
 		st.cancelHistories = cancel
 		w := &st.working
-		st.feed = herdr.NewScreenFeed(pane.Backend, pane.ID, w.Load, a.hdtRedraw)
+		st.feed = herdr.NewScreenFeed(pane.Backend, pane.ID, w.Load, func() { a.hdtScreenCame(st) })
 		s.screens[key] = st
 	}
 	st.seen = s.gen
@@ -632,50 +817,8 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 		if st.history != nil {
 			shown = *st.history
 		}
-		dpr := c.DeviceScale() // ga1
-		key := itoa(int(dpr*1000)) + "|" + s.mode + "|" + itoa(columns) + "|" + itoa(windowColumns) + "|" + itoa(int(shownSize*1000)) + "|" + itoa(int(fs.Version)) + "|" + face.family
-		if st.history != nil {
-			key += "|h" + itoa(len(*st.history))
-		}
-		if key != st.layKey {
-			st.layKey = key
-			st.rawLines = 0
-			if fs.Text != "" {
-				st.rawLines = strings.Count(fs.Text, "\n") + 1
-			}
-			raw := ""
-			st.paintOK, st.paintOwn = false, false
-			if shown != "" {
-				// A full-screen app's painted background, carried to the view's edges.
-				lines := herdr.AnsiLines(shown)
-				st.paintBg, st.paintFg, st.paintOK = herdr.ScreenBackground(lines)
-				if st.paintOK {
-					st.paintOwn = herdr.ScreenOwnsDarkText(lines, st.paintBg)
-				}
-				marked := n3bMarked(shown, st.history == nil, fs) // n3b: the cursor, on the live screen
-				if s.mode == "reflow" && windowColumns < columns {
-					raw = herdr.Reflow(marked, columns, windowColumns)
-				} else {
-					raw = herdr.FittingRules(marked, columns)
-				}
-			}
-			st.frame++
-			st.metrics = hdtMetricsFor(face.family, shownSize, dpr)
-			st.rows = hdtRows(st.cache, raw, face.family, shownSize, st.frame, st.rows)
-			st.n3bCursorRow()
-			st.ga1Drawn(raw, st.metrics.lh) // ga1
-			st.contentW = 0
-			for _, r := range st.rows {
-				st.contentW = max(st.contentW, r.w)
-			}
-			if len(st.cache) > 4*len(st.rows)+64 {
-				for k, r := range st.cache {
-					if r.seen != st.frame {
-						delete(st.cache, k)
-					}
-				}
-			}
-		}
+		lay := hdtLay{mode: s.mode, columns: columns, windowColumns: windowColumns, family: face.family, size: shownSize, dpr: c.DeviceScale()} // ga1
+		st.lay(lay, shown, fs)
 		m := st.metrics
 		st.contentH = hdtPadTop + float32(len(st.rows))*m.lh + hdtPadBottom
 		st.top = hdtPadTop
@@ -752,6 +895,7 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 			caret = ui.Rect{X: st.clickAt.X, Y: st.clickAt.Y - m.lh/2, W: 1, H: m.lh}
 		}
 		g.TextCaret(caret)
+		st.built = hdtBuilt{services: c.Services(), lay: lay, fs: fs, rows: len(st.rows), rawLines: st.rawLines, contentW: st.contentW, caret: cur, atCursor: atCursor}
 		// Escape is the program's. The window handles a bare Escape as a
 		// Shortcut (view.go closes the palette, a menu, a mode with it),
 		// and a key the window claims goes to the shortcut before
@@ -796,20 +940,20 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 				artPrefSet(hdtPrefRight, s.rightToApp)
 			}
 		})
-		rows, sel := st.rows, st.sel
 		look := a.n3bLookOf(st, face)
 		a.n3bDrop(g, st)
-		paintBg, paintFg, painted := st.paintColors(p)
 		services := c.Services()
 		g.Draw(func(pt *ui.Painter, r ui.Rect) {
 			if !animating && r.W > 0 && r.H > 0 && (math.Abs(float64(r.W-b.W)) > 0.5 || math.Abs(float64(r.H-b.H)) > 0.5) {
 				services.Invalidate()
 			}
+			pt.Live() // a new screen is painted as it comes (paintNew)
+			paintBg, paintFg, painted := st.paintColors(p)
 			if painted {
 				pt.Fill(r, paintBg, 0) // the scroller's own background: under its padding and gutter too
 			}
 			pt.Clip(ui.Rect{X: r.X, Y: r.Y, W: r.W - z6cbGutterW(), H: r.H}, 0, func() { // z6: not under the gutter
-				hdtPaintOn(pt, p, paintFg, rows, m, r.X+hdtPadX-st.scrollX, r.Y+st.top-st.scrollY, r, sel, look.at(pt))
+				hdtPaintOn(pt, p, paintFg, st.rows, st.metrics, r.X+hdtPadX-st.scrollX, r.Y+st.top-st.scrollY, r, st.sel, look.at(pt))
 			})
 			hdtPaintBar(pt, p, st, r)
 		})
@@ -853,7 +997,9 @@ func (a *App) hdtScreenControls(c *ui.Context, p *theme.Palette, s *hdtState, sh
 		if hdtGhost(c, hdtIconMinus, 19.5, 9.75, 999, p.Foreground, p.Foreground, p.Muted, i18n.T("herdr.screen.smaller", "Smaller text"), fit).Clicked() {
 			a.hdtSetSize(shownSize - 1)
 		}
-		ui.Text(c, itoa(int(math.Round(float64(shownSize))))+" pt").Width(29.25).TextAlign(ui.Center).FontSize(11).LineHeight(16.0 / 11).
+		// The size as Settings → Terminal gives it, in pixels, on one line: in a
+		// wider face "16 pt" broke between its number and its unit.
+		ui.Text(c, itoa(int(math.Round(float64(shownSize))))+"px").MinWidth(29.25).Shrink(0).NoWrap().TextAlign(ui.Center).FontSize(11).LineHeight(16.0 / 11).
 			FontFeatures("tnum").TextColor(p.MutedForeground)
 		if hdtGhost(c, hdtIconPlus, 19.5, 9.75, 999, p.Foreground, p.Foreground, p.Muted, i18n.T("herdr.screen.larger", "Larger text"), fit).Clicked() {
 			a.hdtSetSize(shownSize + 1)

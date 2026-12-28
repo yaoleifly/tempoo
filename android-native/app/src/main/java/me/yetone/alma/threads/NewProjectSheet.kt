@@ -9,9 +9,9 @@ package me.yetone.alma.threads
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -249,49 +249,19 @@ private fun FolderPage(app: AppModel, path: String?, isRoot: Boolean, o: FolderO
 
     Box(Modifier.fillMaxSize().background(Theme.Surface.grouped)) {
         Column(Modifier.fillMaxSize()) {
-            Column(
-                Modifier.weight(1f).fillMaxWidth().glassSource().verticalScroll(rememberScrollState())
-                    .padding(top = 11.dp + 54.dp + 8.dp, bottom = 16.dp),
-            ) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().glassSource(), contentPadding = PaddingValues(top = 11.dp + 54.dp + 8.dp, bottom = 16.dp)) {
                 when {
-                    l != null -> {
-                        // `.font(.footnote.monospaced())`, truncating at the head. iOS allows
-                        // two lines; Compose only head-truncates a single line.
-                        T(
-                            // A section header's colour (measured (219,222,227) dark), its
-                            // glyphs 18.6pt above the card.
-                            display(l.path, l.home), IosFont.footnote.copy(fontFamily = FontFamily.Monospace), Theme.Text.primary,
-                            Modifier.padding(start = 32.dp, end = 32.dp, top = 6.5.dp, bottom = 10.dp), maxLines = 1, overflow = TextOverflow.StartEllipsis,
-                        )
-                        IosSection(footer = if (l.truncated) "Only the first ${l.entries.size} folders are shown." else null) {
-                            if (l.entries.isEmpty()) {
-                                IosRow(separator = false) {
-                                    T(if (o.showHidden) "No folders inside." else "No folders inside. Hidden folders aren't shown.",
-                                        IosFont.subheadline, Theme.Text.secondary)
-                                }
-                            }
-                            l.entries.forEachIndexed { i, e ->
-                                IosRow(
-                                    onClick = { nav?.push(e.path) },
-                                    separator = i < l.entries.lastIndex,
-                                    separatorInset = 16.dp + 22.dp + 12.dp,
-                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
-                                ) {
-                                    FolderRow(e.name, o.mark(e.path))
-                                    Spacer(Modifier.width(12.dp))
-                                    DisclosureChevron()
-                                }
-                            }
+                    l != null -> folderItems(l, o.showHidden, o.mark) { nav?.push(it) }
+                    error != null -> item {
+                        ContentUnavailable(
+                            "Can't open this folder", "exclamationmark.triangle", error,
+                            Modifier.padding(top = 67.dp),
+                        ) {
+                            // A plain `Button` in the Form's row: label-coloured text.
+                            T("Try Again", IosFont.body, Theme.Text.primary, Modifier.pressable { reload++ }.padding(horizontal = 12.dp, vertical = 6.dp))
                         }
                     }
-                    error != null -> ContentUnavailable(
-                        "Can't open this folder", "exclamationmark.triangle", error,
-                        Modifier.padding(top = 67.dp),
-                    ) {
-                        // A plain `Button` in the Form's row: label-coloured text.
-                        T("Try Again", IosFont.body, Theme.Text.primary, Modifier.pressable { reload++ }.padding(horizontal = 12.dp, vertical = 6.dp))
-                    }
-                    else -> Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) { Spinner() }
+                    else -> item { Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) { Spinner() } }
                 }
             }
             // A Windows computer's drive list is a place to pass through, not a folder.
@@ -353,6 +323,39 @@ private fun FolderPage(app: AppModel, path: String?, isRoot: Boolean, o: FolderO
             buttons = listOf(AlertButton("OK", AlertButton.Role.Cancel)),
             onDismiss = { makeError = null },
         )
+    }
+}
+
+/** A folder's path and its subfolders. A computer sends up to 2,000 of them; those near the screen are made. */
+internal fun LazyListScope.folderItems(l: FolderListing, showHidden: Boolean, mark: (String) -> String?, onOpen: (String) -> Unit) {
+    item(key = "path") {
+        // `.font(.footnote.monospaced())`, truncating at the head. iOS allows
+        // two lines; Compose only head-truncates a single line.
+        T(
+            // A section header's colour (measured (219,222,227) dark), its
+            // glyphs 18.6pt above the card.
+            display(l.path, l.home), IosFont.footnote.copy(fontFamily = FontFamily.Monospace), Theme.Text.primary,
+            Modifier.padding(start = 32.dp, end = 32.dp, top = 6.5.dp, bottom = 10.dp), maxLines = 1, overflow = TextOverflow.StartEllipsis,
+        )
+    }
+    if (l.entries.isEmpty()) item(key = "none") {
+        IosSection {
+            IosRow(separator = false) {
+                T(if (showHidden) "No folders inside." else "No folders inside. Hidden folders aren't shown.",
+                    IosFont.subheadline, Theme.Text.secondary)
+            }
+        }
+    } else iosSection(l.entries, { "/" + it.path }, if (l.truncated) "Only the first ${l.entries.size} folders are shown." else null) { i, e ->
+        IosRow(
+            onClick = { onOpen(e.path) },
+            separator = i < l.entries.lastIndex,
+            separatorInset = 16.dp + 22.dp + 12.dp,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
+        ) {
+            FolderRow(e.name, mark(e.path))
+            Spacer(Modifier.width(12.dp))
+            DisclosureChevron()
+        }
     }
 }
 

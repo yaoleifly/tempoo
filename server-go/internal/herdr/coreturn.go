@@ -398,7 +398,35 @@ var (
 // screen asks the person to allow something, numbered or not.
 func WaitsOnPerson(screen string) bool {
 	own := strings.Join(BlankHcNotes(crlf.Split(screen, -1)), "\n")
-	return numberedApproval(own) || ShowsChoice(own)
+	return numberedApproval(own) || ShowsChoice(own) || signingIn(own)
+}
+
+// The steps of Claude Code's sign-in that name no key to press or draw no
+// choice: "Select login method:" over numbered rows, the page's code asked
+// for, and what is only read ("Press Enter to continue…").
+var (
+	signInMenu = lazyre.New(`(?i)^[ \t]*select login method:[ \t]*$`)
+	signInCode = lazyre.New(`(?i)^[ \t]*paste code here if prompted\b`)
+	pressEnter = lazyre.New(`(?i)^[ \t]*(?:login successful\. )?press (?:enter|return) to continue(?:…|\.{3})?[ \t]*$`)
+)
+
+// signingIn is whether the bottom of a screen is a step of a sign-in: a
+// message sent then answers it, and is lost.
+func signingIn(screen string) bool {
+	rows := crlf.Split(screen, -1)
+	for i, seen := len(rows)-1, 0; i >= 0 && seen < 10; i-- {
+		if jsonx.TrimJS(rows[i]) == "" {
+			continue
+		}
+		seen++
+		if pressEnter.MatchString(rows[i]) && seen == 1 {
+			return true
+		}
+		if signInMenu.MatchString(rows[i]) || signInCode.MatchString(rows[i]) {
+			return !InputBoxBelow(rows, i)
+		}
+	}
+	return false
 }
 
 // limitMenuRow is a choice of Claude Code's usage-limit menu: "1. Stop and

@@ -24,6 +24,7 @@ import {
     loadActiveWorkState,
     persistedActiveWorkPrompt,
     resumeHint,
+    userWords,
     writeActiveWorkFile,
     type ActiveWorkTodo,
 } from './active-work';
@@ -190,16 +191,18 @@ function extractTextFromModelContent(content: ModelMessage['content']): string {
     return parts.join('\n').trim();
 }
 
-function extractLatestUserObjective(messages: ModelMessage[]): string | null {
+export function extractLatestUserObjective(messages: ModelMessage[]): string | null {
     for (let i = messages.length - 1; i >= 0; i--) {
         const msg = messages[i];
         if (!msg || msg.role !== 'user') continue;
         const text = extractTextFromModelContent(msg.content);
         if (!text) continue;
-        if (text.length > MAX_CONTINUATION_OBJECTIVE_LENGTH) {
-            return `${text.slice(0, MAX_CONTINUATION_OBJECTIVE_LENGTH)}...`;
+        const words = userWords(text);
+        if (words.length > MAX_CONTINUATION_OBJECTIVE_LENGTH) {
+            return `${words.slice(0, MAX_CONTINUATION_OBJECTIVE_LENGTH)}...`;
         }
-        return text;
+        // A message of pictures alone has no words, and an older one is not the task.
+        return words || null;
     }
     return null;
 }
@@ -256,6 +259,27 @@ export function getKeepIndexByTurns(messages: Array<{ role: string }>, keepTurns
 
     // Fewer turns than requested — keep everything
     return 0;
+}
+
+/**
+ * Where the rows (UI messages) of the turns a request still carries begin, when
+ * the request was split at the turn start `sent[keepStart]`. The two lists hold
+ * the same turns and nothing else in common: a request is heavier than its rows
+ * (contexts and tool pictures are put back in, the running turn's steps are in
+ * it), so rows split by their own weight are not the rows the summary covers:
+ * the next turn began with what had been summarised and was compacted again,
+ * every turn (Discord: krin). Turns are counted from both ends and the smaller
+ * answer wins: a row is never marked that may not have been summarised.
+ * `history` is how many of `sent` came from the rows.
+ */
+export function getRowsKeepIndex(rows: Array<{ role: string }>, sent: Array<{ role: string }>, keepStart: number, history: number): number {
+    const turns = (messages: Array<{ role: string }>) => messages.filter(message => isTurnStart(message)).length;
+    let dropped = turns(sent.slice(0, keepStart));
+    const fromEnd = getKeepIndexByTurns(rows, turns(sent.slice(keepStart, Math.max(history, keepStart))));
+    for (let i = 0; i < fromEnd; i++) {
+        if (isTurnStart(rows[i]) && dropped-- === 0) return i;
+    }
+    return fromEnd;
 }
 
 /**

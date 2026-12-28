@@ -7,6 +7,7 @@ package macproc
 import (
 	"bytes"
 	"encoding/binary"
+	"hash/maphash"
 	"os"
 	"regexp"
 	"runtime"
@@ -55,15 +56,53 @@ func loaded() bool {
 	return sysctlFn != 0
 }
 
-// room is what a look reads into: the list is some 650 bytes a process.
-// Looks a few seconds apart use one again, and it goes when they stop.
+// room is what the kernel answers into.
 type room struct {
 	mib    [4]int32
 	length uintptr
 	buf    []byte
 }
 
-var rooms = sync.Pool{New: func() any { return new(room) }}
+// listRoom is the one the list of processes is read into: some 650 bytes a
+// process, 1 MB on a busy Mac. A pool kept one for every core
+// (postmortem/546), so there is one, held for the read alone: what a look
+// needs of a process is a tenth of that, and is taken out of it.
+var listRoom struct {
+	sync.Mutex
+	room
+}
+
+// proc is what is needed of a process.
+type proc struct {
+	start     unix.Timeval
+	pid, ppid int32
+	flag      int32
+	stat      int8
+	comm      [17]byte
+}
+
+// lists are the processes of looks a few seconds apart; they go when the
+// looks stop.
+var lists = sync.Pool{New: func() any { return new([]proc) }}
+
+// processes fills l with every process; false when they can't be read.
+func processes(l *[]proc) bool {
+	listRoom.Lock()
+	defer listRoom.Unlock()
+	all := listRoom.processes()
+	if all == nil {
+		return false
+	}
+	*l = (*l)[:0]
+	if cap(*l) < len(all) {
+		*l = make([]proc, 0, len(all)+64)
+	}
+	for i := range all {
+		k := &all[i]
+		*l = append(*l, proc{k.Proc.P_starttime, k.Proc.P_pid, k.Eproc.Ppid, k.Proc.P_flag, k.Proc.P_stat, k.Proc.P_comm})
+	}
+	return true
+}
 
 func (r *room) sysctl(words int, buf []byte) bool {
 	var at unsafe.Pointer
@@ -136,23 +175,21 @@ func Each(f func(Proc)) bool {
 	if !loaded() {
 		return false
 	}
-	r := rooms.Get().(*room)
-	defer rooms.Put(r)
-	list := r.processes()
-	if list == nil {
+	list := lists.Get().(*[]proc)
+	defer lists.Put(list)
+	if !processes(list) {
 		return false
 	}
-	for i := range list {
-		k := &list[i]
-		if k.Proc.P_pid > 0 {
-			f(Proc{int(k.Proc.P_pid), int(k.Eproc.Ppid), startOf(k), k.Proc.P_stat == zombie})
+	for i := range *list {
+		if k := &(*list)[i]; k.pid > 0 {
+			f(Proc{int(k.pid), int(k.ppid), startOf(k), k.stat == zombie})
 		}
 	}
 	return true
 }
 
-func startOf(k *unix.KinfoProc) float64 {
-	return float64(k.Proc.P_starttime.Sec)*1000 + float64(k.Proc.P_starttime.Usec/1000)
+func startOf(k *proc) float64 {
+	return float64(k.start.Sec)*1000 + float64(k.start.Usec/1000)
 }
 
 // Command is process pid's command line as ps prints it: its words with a
@@ -345,12 +382,25 @@ type grep struct {
 	reads int
 }
 
+// seen is a process a look went by: one of these for every process and
+// pattern, so what tells it from another is kept as a number.
 type seen struct {
-	start unix.Timeval
-	comm  [17]byte
+	id    uint64
 	until int64 // unix ms
 	turn  uint32
 	match bool
+}
+
+var idSeed = maphash.MakeSeed()
+
+// id tells a process from the next one of its pid, and from itself after an
+// exec: when it started, and the kernel's name for it.
+func (k *proc) id() uint64 {
+	type both struct {
+		start unix.Timeval
+		comm  [17]byte
+	}
+	return maphash.Comparable(idSeed, both{k.start, k.comm})
 }
 
 var greps struct {
@@ -383,12 +433,12 @@ func grepOf(pattern string, full bool) *grep {
 }
 
 func (g *grep) look(now time.Time) (string, bool) {
-	r := rooms.Get().(*room)
-	defer rooms.Put(r)
-	list := r.processes()
-	if list == nil {
+	kept := lists.Get().(*[]proc)
+	defer lists.Put(kept)
+	if !processes(kept) {
 		return "", false
 	}
+	list := *kept
 	mine := ancestry(list)
 	a := argRooms.Get().(*room)
 	defer argRooms.Put(a)
@@ -397,13 +447,13 @@ func (g *grep) look(now time.Time) (string, bool) {
 	pids := make([]int32, 0, 8)
 	for i := range list {
 		k := &list[i]
-		pid := k.Proc.P_pid
-		if k.Proc.P_flag&flagSystem != 0 || slices.Contains(mine, pid) {
+		pid := k.pid
+		if k.flag&flagSystem != 0 || slices.Contains(mine, pid) {
 			continue
 		}
 		s, ok := g.seen[pid]
-		if !ok || s.start != k.Proc.P_starttime || s.comm != k.Proc.P_comm || nowMS >= s.until {
-			s = seen{start: k.Proc.P_starttime, comm: k.Proc.P_comm, match: g.matches(a, k)}
+		if id := k.id(); !ok || s.id != id || nowMS >= s.until {
+			s = seen{id: id, match: g.matches(a, k)}
 			if nowMS-int64(startOf(k)) >= settled.Milliseconds() {
 				s.until = nowMS + readAgain.Milliseconds() + int64(pid)*7919%(readAgain.Milliseconds()/2)
 			}
@@ -427,9 +477,9 @@ func (g *grep) look(now time.Time) (string, bool) {
 	return string(b), true
 }
 
-func (g *grep) matches(r *room, k *unix.KinfoProc) bool {
+func (g *grep) matches(r *room, k *proc) bool {
 	g.reads++
-	pid := k.Proc.P_pid
+	pid := k.pid
 	w := words(r.args(pid))
 	if g.full {
 		if w != nil {
@@ -445,32 +495,32 @@ func (g *grep) matches(r *room, k *unix.KinfoProc) bool {
 // nameOf is the name pgrep goes by: the last part of the first word, which
 // a program may have been given or have given itself, or the kernel's 16
 // bytes of the program's file name when there is none.
-func nameOf(words []byte, k *unix.KinfoProc) []byte {
+func nameOf(words []byte, k *proc) []byte {
 	name, _, _ := bytes.Cut(words, []byte{0})
 	if name = name[bytes.LastIndexByte(name, '/')+1:]; len(name) > 0 {
 		return name
 	}
-	name, _, _ = bytes.Cut(k.Proc.P_comm[:], []byte{0})
+	name, _, _ = bytes.Cut(k.comm[:], []byte{0})
 	return name
 }
 
 // ancestry is this process and those it came from.
-func ancestry(list []unix.KinfoProc) []int32 {
+func ancestry(list []proc) []int32 {
 	mine := make([]int32, 0, 8)
 	for pid := int32(os.Getpid()); pid != 0 && !slices.Contains(mine, pid); {
 		i := indexOf(list, pid)
-		if i < 0 || list[i].Proc.P_flag&flagSystem != 0 {
+		if i < 0 || list[i].flag&flagSystem != 0 {
 			break
 		}
 		mine = append(mine, pid)
-		pid = list[i].Eproc.Ppid
+		pid = list[i].ppid
 	}
 	return mine
 }
 
-func indexOf(list []unix.KinfoProc, pid int32) int {
+func indexOf(list []proc, pid int32) int {
 	for i := range list {
-		if list[i].Proc.P_pid == pid {
+		if list[i].pid == pid {
 			return i
 		}
 	}

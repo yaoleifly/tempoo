@@ -17,7 +17,7 @@ func TestAgentModelSwitchUnified(t *testing.T) {
 		{"pi", true, "anthropic/claude-opus-5-5", "/model anthropic/claude-opus-5-5", "high", "/thinking high"},
 		{"omp", true, "anthropic/claude-opus-5-5", "/switch anthropic/claude-opus-5-5", "xhigh", "/effort xhigh"},
 		{"grok", true, "grok-4.7", "/model grok-4.7", "high", "/effort high"},
-		{"opencode", false, "", "", "", ""},
+		{"opencode", true, "anthropic/claude-opus-5-5", "/model anthropic/claude-opus-5-5", "high", "/effort high"},
 		{"amp", false, "", "", "", ""},
 	}
 	for _, tc := range cases {
@@ -50,6 +50,10 @@ func TestCommandOpensScreenInChatModelSwitches(t *testing.T) {
 		{"grok", "/model grok-4.7", false},
 		{"grok", "/effort high", false},
 		{"grok", "/help", true},
+		{"opencode", "/model anthropic/claude-opus-5-5", false},
+		{"opencode", "/effort default", false},
+		{"opencode", "/model", true},
+		{"opencode", "/models", true},
 	} {
 		p := ChatPane{Agent: tc.agent}
 		if got := p.CommandOpensScreen(tc.cmd); got != tc.want {

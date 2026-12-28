@@ -88,28 +88,30 @@ func (a *App) artA3TermSSH(target string) {
 	st.counter++
 	name := "Terminal " + itoa(st.counter)
 	ws, th, seq := s.wsID, s.threadID, st.loadSeq
-	go func() {
-		id, err := c.ArtTerminalCreate(a.ctx, ws, th, name)
-		a.update(func() {
-			if err != nil {
-				a.showError(err.Error())
+	a.artTermSized(st, func(cols, rows int) {
+		go func() {
+			id, err := c.ArtTerminalCreateAt(a.ctx, ws, th, name, "", cols, rows)
+			a.update(func() {
+				if err != nil {
+					a.showError(err.Error())
+					return
+				}
+				if st.loadSeq != seq {
+					return
+				}
+				if st.find(id) == nil {
+					st.add(a, id, name)
+				}
+				st.active = id
+				st.focusReq = true
+			})
+			if err != nil || target == "" {
 				return
 			}
-			if st.loadSeq != seq {
-				return
-			}
-			if st.find(id) == nil {
-				st.add(a, id, name)
-			}
-			st.active = id
-			st.focusReq = true
-		})
-		if err != nil || target == "" {
-			return
-		}
-		time.Sleep(600 * time.Millisecond)
-		_ = c.ArtTerminalInput(a.ctx, id, "ssh "+target+"\n")
-	}()
+			time.Sleep(600 * time.Millisecond)
+			_ = c.ArtTerminalInput(a.ctx, id, "ssh "+target+"\n")
+		}()
+	})
 }
 
 // artA3BindRetry is ArtifactSidebar's 1500ms ensureWorkspaceBound retry:

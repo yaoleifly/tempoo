@@ -1,155 +1,191 @@
-{"name":"claude code box","out":{"question":"Do you want to proceed?","screen":"╭──────────────────────────────────────────╮\n│ Bash command                             │\n│                                          │\n│   rm -rf build                           │\n│   Remove the build folder                │\n│                                          │\n│ Do you want to proceed?                  │\n│ ❯ 1. Yes                                 │\n│   2. Yes, and don't ask again for rm     │\n│   3. No, and tell Claude what to do      │\n╰──────────────────────────────────────────╯"}}
-{"name":"crlf","out":{"question":"Do you want to proceed?","screen":"╭──────────────────────────────────────────╮\n│ Bash command                             │\n│                                          │\n│   rm -rf build                           │\n│   Remove the build folder                │\n│                                          │\n│ Do you want to proceed?                  │\n│ ❯ 1. Yes                                 │\n│   2. Yes, and don't ask again for rm     │\n│   3. No, and tell Claude what to do      │\n╰──────────────────────────────────────────╯"}}
-{"name":"trailing blank lines","out":{"question":"Do you want to proceed?","screen":"╭──────────────────────────────────────────╮\n│ Bash command                             │\n│                                          │\n│   rm -rf build                           │\n│   Remove the build folder                │\n│                                          │\n│ Do you want to proceed?                  │\n│ ❯ 1. Yes                                 │\n│   2. Yes, and don't ask again for rm     │\n│   3. No, and tell Claude what to do      │\n╰──────────────────────────────────────────╯"}}
-{"name":"plain","out":{"question":"Edit file?","screen":"Edit file?\n❯ 1. Yes\n  2. No"}}
-{"name":"no marker","out":{"question":"Edit file?","screen":"Edit file?\n1. Yes\n2. No"}}
-{"name":"marker spaces","out":{"question":"Q?","screen":"Q?\n❯    1.   Yes please\n2.\tNo"}}
-{"name":"yes first row","out":null}
-{"name":"no no","out":null}
-{"name":"no after break","out":null}
-{"name":"yesterday","out":null}
-{"name":"yes comma","out":null}
-{"name":"no comma","out":{"question":"Q?","screen":"Q?\n❯ 1. Yes, allow\n  2. No, deny"}}
-{"name":"No_x","out":null}
-{"name":"two yes","out":{"question":"Q?","screen":"Q?\n❯ 1. Yes\n  1. Yes\n  2. No"}}
-{"name":"10 yes","out":null}
-{"name":"question blank","out":null}
-{"name":"question box blank","out":null}
-{"name":"side panel","out":{"question":"Proceed?","screen":"│ Proceed?   │ tokens 3k\n│ ❯ 1. Yes   │ panel\n│   2. No    │ x"}}
-{"name":"empty","out":null}
-{"name":"only spaces","out":null}
-{"name":"nbsp","out":{"question":"Proceed?","screen":"Proceed?\n ❯ 1. Yes\n　 2. No"}}
-{"name":"u2028 in option","out":null}
-{"name":"cr inside","out":null}
-{"name":"fullwidth digits","out":null}
-{"name":"long above","out":{"question":"Proceed?","screen":"line 29 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 30 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 31 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 32 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 33 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 34 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 35 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 36 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 37 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 38 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 39 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nProceed?\n❯ 1. Yes\n  2. No"}}
-{"name":"long multibyte above","out":{"question":"Proceed?","screen":"中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文\n中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文\n中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文\n中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文\nProceed?\n❯ 1. Yes\n  2. No"}}
-{"name":"question too long","out":null}
-{"name":"near limit","out":{"question":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","screen":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n❯ 1. Yes\n  2. No"}}
-{"name":"emoji","out":{"question":"🙂 Run it? 🙂","screen":"🙂 Run it? 🙂\n❯ 1. Yes 🚀\n  2. No 🛑"}}
-{"name":"indent tab","out":{"question":"Run?","screen":"\tRun?\n\t❯ 1. Yes\n\t  2. No"}}
-{"name":"no then more options","out":{"question":"Q?","screen":"Q?\n❯ 1. Yes\n  2. No\n  3. Other\n  4. No again"}}
-{"name":"box with left only","out":{"question":"Q?","screen":"│ Q?\n│ ❯ 1. Yes\n│ 2. No"}}
-{"name":"random 0","out":null}
-{"name":"random 1","out":{"question":"Do you want to proceed?","screen":"\t2. No\nDo you want to proceed?\n❯ 1. Yes\n│   2. No   │"}}
-{"name":"random 2","out":null}
-{"name":"random 3","out":null}
-{"name":"random 4","out":null}
-{"name":"random 5","out":null}
-{"name":"random 6","out":null}
-{"name":"random 7","out":null}
-{"name":"random 8","out":null}
-{"name":"random 9","out":{"question":"Allow?","screen":"中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\nNo\n│ Allow? │\n1. Yes\n3. No\nNo\n❯ 1. Yes"}}
-{"name":"random 10","out":{"question":"Do you want to proceed?","screen":"Do you want to proceed?\n1. Yes\n│   2. No   │\n\t2. No\n│   2. No   │"}}
-{"name":"random 11","out":null}
-{"name":"random 12","out":null}
-{"name":"random 13","out":{"question":"2. No","screen":"│ Allow? │\n│                    │\n╭────────────────────╮\n│   2. No   │\n1. Yes\n  2. No"}}
-{"name":"random 14","out":null}
-{"name":"random 15","out":null}
-{"name":"random 16","out":null}
-{"name":"random 17","out":null}
-{"name":"random 18","out":null}
-{"name":"random 19","out":null}
-{"name":"random 20","out":null}
-{"name":"random 21","out":null}
-{"name":"random 22","out":null}
-{"name":"random 23","out":null}
-{"name":"random 24","out":null}
-{"name":"random 25","out":null}
-{"name":"random 26","out":null}
-{"name":"random 27","out":null}
-{"name":"random 28","out":null}
-{"name":"random 29","out":null}
-{"name":"random 30","out":null}
-{"name":"random 31","out":null}
-{"name":"random 32","out":null}
-{"name":"random 33","out":null}
-{"name":"random 34","out":null}
-{"name":"random 35","out":null}
-{"name":"random 36","out":null}
-{"name":"random 37","out":{"question":"中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中","screen":"中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\n│ ❯ 1. Yes │\n│   2. No   │\n  2. No\n  2. No\n1.Yes\nYes\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n──────────────────────────────\n❯ 2. Yes\n──────────────────────────────\n2. No, and tell Claude"}}
-{"name":"random 38","out":null}
-{"name":"random 39","out":null}
-{"name":"random 40","out":null}
-{"name":"random 41","out":null}
-{"name":"random 42","out":null}
-{"name":"random 43","out":null}
-{"name":"random 44","out":null}
-{"name":"random 45","out":null}
-{"name":"random 46","out":null}
-{"name":"random 47","out":{"question":"中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中","screen":"╭────────────────────╮\n中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\n1. Yes\n3. No\n  2. No\n  2. No\n中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\n│                    │\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n1. Yes"}}
-{"name":"random 48","out":null}
-{"name":"random 49","out":null}
-{"name":"random 50","out":null}
-{"name":"random 51","out":null}
-{"name":"random 52","out":null}
-{"name":"random 53","out":null}
-{"name":"random 54","out":null}
-{"name":"random 55","out":null}
-{"name":"random 56","out":null}
-{"name":"random 57","out":null}
-{"name":"random 58","out":{"question":"2. No","screen":"\t2. No\n1. Yes\n3. No\n1.Yes\n1. Yes\n3. No"}}
-{"name":"random 59","out":null}
-{"name":"random 60","out":null}
-{"name":"random 61","out":null}
-{"name":"random 62","out":null}
-{"name":"random 63","out":null}
-{"name":"random 64","out":null}
-{"name":"random 65","out":null}
-{"name":"random 66","out":null}
-{"name":"random 67","out":null}
-{"name":"random 68","out":null}
-{"name":"random 69","out":null}
-{"name":"random 70","out":null}
-{"name":"random 71","out":null}
-{"name":"random 72","out":null}
-{"name":"random 73","out":null}
-{"name":"random 74","out":null}
-{"name":"random 75","out":null}
-{"name":"random 76","out":{"question":"No","screen":"Do you want to proceed?\nNo\n│ ❯ 1. Yes │\n│ ❯ 1. Yes │\n\t2. No\n│   2. No   │\n│                    │\n1. Yes\n  2. No\n❯ 2. Yes\n──────────────────────────────\n\n│ Allow? │\n│   2. No   │"}}
-{"name":"random 77","out":null}
-{"name":"random 78","out":null}
-{"name":"random 79","out":null}
-{"name":"random 80","out":null}
-{"name":"random 81","out":null}
-{"name":"random 82","out":null}
-{"name":"random 83","out":null}
-{"name":"random 84","out":null}
-{"name":"random 85","out":null}
-{"name":"random 86","out":null}
-{"name":"random 87","out":null}
-{"name":"random 88","out":null}
-{"name":"random 89","out":null}
-{"name":"random 90","out":null}
-{"name":"random 91","out":null}
-{"name":"random 92","out":null}
-{"name":"random 93","out":null}
-{"name":"random 94","out":null}
-{"name":"random 95","out":{"question":"No","screen":"\nNo\n1. Yes\n│   2. No   │\n中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\n2. No, and tell Claude\n\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n│   2. No   │\n3. No\n──────────────────────────────"}}
-{"name":"random 96","out":null}
-{"name":"random 97","out":null}
-{"name":"random 98","out":null}
-{"name":"random 99","out":null}
-{"name":"random 100","out":null}
-{"name":"random 101","out":null}
-{"name":"random 102","out":null}
-{"name":"random 103","out":null}
-{"name":"random 104","out":null}
-{"name":"random 105","out":null}
-{"name":"random 106","out":{"question":"2. No","screen":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n  2. No\n1. Yes\n3. No\n  2. No\n3. No\n1.Yes\n\n╭────────────────────╮"}}
-{"name":"random 107","out":null}
-{"name":"random 108","out":null}
-{"name":"random 109","out":null}
-{"name":"random 110","out":null}
-{"name":"random 111","out":null}
-{"name":"random 112","out":null}
-{"name":"random 113","out":null}
-{"name":"random 114","out":null}
-{"name":"random 115","out":null}
-{"name":"random 116","out":{"question":"No","screen":"中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\nYes\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n╭────────────────────╮\nNo\n1. Yes\n\t2. No\n\t2. No"}}
-{"name":"random 117","out":{"question":"3. No","screen":"3. No\n│ ❯ 1. Yes │\n\t2. No\n中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n│   2. No   │\n3. No\nDo you want to proceed?\n❯ 2. Yes"}}
-{"name":"random 118","out":null}
-{"name":"random 119","out":null}
-{"name":"omp approval bash","out":{"question":"Allow tool: bash","screen":"⟳ Checking recent git commits and repo directories\n  SHADOW: Fix background shadow black flas\n╭─ Allow tool: bash ─────────────────────────────────────────────────────────────────────╮\n│ Command: git log -n 15 --oneline; echo \"---\"; ls -la                                   │\n│ ❯ Approve                                                                              │\n│   Approve bash for this session                                                        │\n│   Deny                                                                                 │\n├────────────────────────────────────────────────────────────────────────────────────────┤\n│ ↑/↓ choose · ⏎ select · ⌃⏎/⌃Q approve · ⎋ deny · ⌃O details · type to deny and steer   │\n╰────────────────────────────────────────────────────────────────────────────────────────╯"}}
-{"name":"omp approval stray yes above","out":{"question":"Allow tool: bash","screen":"⟳ Checking recent git commits and repo directories\n  SHADOW: Fix background shadow black flas\n╭─ Allow tool: bash ─────────────────────────────────────────────────────────────────────╮\n│ Command: git log -n 15 --oneline; echo \"---\"; ls -la                                   │\n│ ❯ Approve                                                                              │\n│   Approve bash for this session                                                        │\n│   Deny                                                                                 │\n├────────────────────────────────────────────────────────────────────────────────────────┤\n│ ↑/↓ choose · ⏎ select · ⌃⏎/⌃Q approve · ⎋ deny · ⌃O details · type to deny and steer   │\n╰────────────────────────────────────────────────────────────────────────────────────────╯"}}
-{"name":"omp approval hc quoted","out":null}
+{"name":"claude code box","out":{"question":"Do you want to proceed?","screen":"╭──────────────────────────────────────────╮\n│ Bash command                             │\n│                                          │\n│   rm -rf build                           │\n│   Remove the build folder                │\n│                                          │\n│ Do you want to proceed?                  │\n│ ❯ 1. Yes                                 │\n│   2. Yes, and don't ask again for rm     │\n│   3. No, and tell Claude what to do      │\n╰──────────────────────────────────────────╯"},"ask":"Run: rm -rf build (Remove the build folder)"}
+{"name":"crlf","out":{"question":"Do you want to proceed?","screen":"╭──────────────────────────────────────────╮\n│ Bash command                             │\n│                                          │\n│   rm -rf build                           │\n│   Remove the build folder                │\n│                                          │\n│ Do you want to proceed?                  │\n│ ❯ 1. Yes                                 │\n│   2. Yes, and don't ask again for rm     │\n│   3. No, and tell Claude what to do      │\n╰──────────────────────────────────────────╯"},"ask":"Run: rm -rf build (Remove the build folder)"}
+{"name":"trailing blank lines","out":{"question":"Do you want to proceed?","screen":"╭──────────────────────────────────────────╮\n│ Bash command                             │\n│                                          │\n│   rm -rf build                           │\n│   Remove the build folder                │\n│                                          │\n│ Do you want to proceed?                  │\n│ ❯ 1. Yes                                 │\n│   2. Yes, and don't ask again for rm     │\n│   3. No, and tell Claude what to do      │\n╰──────────────────────────────────────────╯"},"ask":"Run: rm -rf build (Remove the build folder)"}
+{"name":"plain","out":{"question":"Edit file?","screen":"Edit file?\n❯ 1. Yes\n  2. No"},"ask":"Edit file?"}
+{"name":"no marker","out":{"question":"Edit file?","screen":"Edit file?\n1. Yes\n2. No"},"ask":"Edit file?"}
+{"name":"marker spaces","out":{"question":"Q?","screen":"Q?\n❯    1.   Yes please\n2.\tNo"},"ask":"Q?"}
+{"name":"yes first row","out":null,"ask":null}
+{"name":"no no","out":null,"ask":"Q? Yes / Maybe"}
+{"name":"no after break","out":{"question":"Q?","screen":"Q?\n❯ 1. Yes\n  something\n  2. No"},"ask":"Q?"}
+{"name":"yesterday","out":null,"ask":"Q? Yesterday / No"}
+{"name":"yes comma","out":null,"ask":"Q? Yes, allow / Nope"}
+{"name":"no comma","out":{"question":"Q?","screen":"Q?\n❯ 1. Yes, allow\n  2. No, deny"},"ask":"Q?"}
+{"name":"No_x","out":null,"ask":"Q? Yes / No_x"}
+{"name":"two yes","out":{"question":"Q?","screen":"Q?\n❯ 1. Yes\n  1. Yes\n  2. No"},"ask":"❯ 1. Yes"}
+{"name":"10 yes","out":null,"ask":null}
+{"name":"question blank","out":null,"ask":null}
+{"name":"question box blank","out":null,"ask":null}
+{"name":"side panel","out":{"question":"Proceed?","screen":"│ Proceed?   │ tokens 3k\n│ ❯ 1. Yes   │ panel\n│   2. No    │ x"},"ask":"Proceed? │ tokens 3k"}
+{"name":"empty","out":null,"ask":null}
+{"name":"only spaces","out":null,"ask":null}
+{"name":"nbsp","out":{"question":"Proceed?","screen":"Proceed?\n ❯ 1. Yes\n　 2. No"},"ask":"Proceed?"}
+{"name":"u2028 in option","out":null,"ask":null}
+{"name":"cr inside","out":null,"ask":null}
+{"name":"fullwidth digits","out":null,"ask":null}
+{"name":"long above","out":{"question":"Proceed?","screen":"line 29 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 30 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 31 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 32 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 33 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 34 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 35 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 36 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 37 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 38 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 39 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nProceed?\n❯ 1. Yes\n  2. No"},"ask":"Proceed?"}
+{"name":"long multibyte above","out":{"question":"Proceed?","screen":"中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文\n中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文\n中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文\n中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文\nProceed?\n❯ 1. Yes\n  2. No"},"ask":"Proceed?"}
+{"name":"question too long","out":null,"ask":"QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ…"}
+{"name":"near limit","out":{"question":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","screen":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n❯ 1. Yes\n  2. No"},"ask":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…"}
+{"name":"emoji","out":{"question":"🙂 Run it? 🙂","screen":"🙂 Run it? 🙂\n❯ 1. Yes 🚀\n  2. No 🛑"},"ask":"🙂 Run it? 🙂"}
+{"name":"indent tab","out":{"question":"Run?","screen":"\tRun?\n\t❯ 1. Yes\n\t  2. No"},"ask":"Run?"}
+{"name":"no then more options","out":{"question":"Q?","screen":"Q?\n❯ 1. Yes\n  2. No\n  3. Other\n  4. No again"},"ask":"Q?"}
+{"name":"box with left only","out":{"question":"Q?","screen":"│ Q?\n│ ❯ 1. Yes\n│ 2. No"},"ask":"Q?"}
+{"name":"random 0","out":null,"ask":null}
+{"name":"random 1","out":{"question":"Do you want to proceed?","screen":"\t2. No\nDo you want to proceed?\n❯ 1. Yes\n│   2. No   │"},"ask":"Do you want to proceed?"}
+{"name":"random 2","out":null,"ask":null}
+{"name":"random 3","out":null,"ask":null}
+{"name":"random 4","out":null,"ask":"2. No Yes / Yes"}
+{"name":"random 5","out":null,"ask":null}
+{"name":"random 6","out":null,"ask":null}
+{"name":"random 7","out":null,"ask":null}
+{"name":"random 8","out":null,"ask":"Do you want to proceed? Yes / Yes"}
+{"name":"random 9","out":{"question":"Allow?","screen":"中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\nNo\n│ Allow? │\n1. Yes\n3. No\nNo\n❯ 1. Yes"},"ask":null}
+{"name":"random 10","out":{"question":"Do you want to proceed?","screen":"Do you want to proceed?\n1. Yes\n│   2. No   │\n\t2. No\n│   2. No   │"},"ask":null}
+{"name":"random 11","out":null,"ask":null}
+{"name":"random 12","out":null,"ask":"1. Yes"}
+{"name":"random 13","out":{"question":"2. No","screen":"│ Allow? │\n│                    │\n╭────────────────────╮\n│   2. No   │\n1. Yes\n  2. No"},"ask":"2. No"}
+{"name":"random 14","out":null,"ask":null}
+{"name":"random 15","out":null,"ask":null}
+{"name":"random 16","out":null,"ask":null}
+{"name":"random 17","out":null,"ask":null}
+{"name":"random 18","out":null,"ask":null}
+{"name":"random 19","out":null,"ask":"1. Yes"}
+{"name":"random 20","out":null,"ask":null}
+{"name":"random 21","out":null,"ask":null}
+{"name":"random 22","out":{"question":"❯ 2. Yes","screen":"❯ 2. Yes\n\n│ ❯ 1. Yes │\nYes\n│                    │\n╭────────────────────╮\n\t2. No\n1.Yes\nNo\n\t2. No\n│   2. No   │\n\n  2. No"},"ask":"❯ 2. Yes"}
+{"name":"random 23","out":null,"ask":"中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中 Yes / Yes"}
+{"name":"random 24","out":null,"ask":"中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中"}
+{"name":"random 25","out":null,"ask":null}
+{"name":"random 26","out":null,"ask":null}
+{"name":"random 27","out":{"question":"Allow?","screen":"\nNo\n1. Yes\n╭────────────────────╮\n│ Allow? │\n❯ 1. Yes\n2. No, and tell Claude\n❯ 2. Yes\n3. No"},"ask":"Allow?"}
+{"name":"random 28","out":null,"ask":null}
+{"name":"random 29","out":null,"ask":null}
+{"name":"random 30","out":null,"ask":null}
+{"name":"random 31","out":null,"ask":null}
+{"name":"random 32","out":{"question":"2. No","screen":"\n\t2. No\n│ ❯ 1. Yes │\n│                    │\n\t2. No\nNo\n\n1. Yes\n3. No\n\nYes\n│   2. No   │"},"ask":"2. No"}
+{"name":"random 33","out":null,"ask":null}
+{"name":"random 34","out":null,"ask":null}
+{"name":"random 35","out":{"question":"Do you want to proceed?","screen":"❯ 2. Yes\n\t2. No\n1. Yes\n\n1. Yes\n│ ❯ 1. Yes │\n❯ 1. Yes\n  2. No\nDo you want to proceed?\n\n1. Yes\n│   2. No   │\n中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中"},"ask":"Run: …❯ 1. Yes │ (❯ 2. Yes)"}
+{"name":"random 36","out":null,"ask":null}
+{"name":"random 37","out":{"question":"中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中","screen":"中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\n│ ❯ 1. Yes │\n│   2. No   │\n  2. No\n  2. No\n1.Yes\nYes\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n──────────────────────────────\n❯ 2. Yes\n──────────────────────────────\n2. No, and tell Claude"},"ask":"中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中"}
+{"name":"random 38","out":null,"ask":null}
+{"name":"random 39","out":null,"ask":null}
+{"name":"random 40","out":null,"ask":null}
+{"name":"random 41","out":null,"ask":null}
+{"name":"random 42","out":null,"ask":null}
+{"name":"random 43","out":null,"ask":null}
+{"name":"random 44","out":{"question":"1. Yes","screen":"──────────────────────────────\n3. No\n1. Yes\n│ ❯ 1. Yes │\n中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\n2. No, and tell Claude\n│   2. No   │\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nNo"},"ask":"1. Yes"}
+{"name":"random 45","out":null,"ask":null}
+{"name":"random 46","out":null,"ask":null}
+{"name":"random 47","out":{"question":"中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中","screen":"╭────────────────────╮\n中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\n1. Yes\n3. No\n  2. No\n  2. No\n中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\n│                    │\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n1. Yes"},"ask":null}
+{"name":"random 48","out":null,"ask":null}
+{"name":"random 49","out":null,"ask":null}
+{"name":"random 50","out":null,"ask":null}
+{"name":"random 51","out":null,"ask":null}
+{"name":"random 52","out":null,"ask":null}
+{"name":"random 53","out":null,"ask":null}
+{"name":"random 54","out":null,"ask":"1.Yes Yes / Yes"}
+{"name":"random 55","out":null,"ask":null}
+{"name":"random 56","out":null,"ask":null}
+{"name":"random 57","out":null,"ask":null}
+{"name":"random 58","out":{"question":"2. No","screen":"\t2. No\n1. Yes\n3. No\n1.Yes\n1. Yes\n3. No"},"ask":null}
+{"name":"random 59","out":null,"ask":null}
+{"name":"random 60","out":{"question":"Do you want to proceed?","screen":"\t2. No\nDo you want to proceed?\n❯ 1. Yes\n\n2. No, and tell Claude\n│                    │\n│                    │\n1.Yes\n1. Yes"},"ask":"Do you want to proceed?"}
+{"name":"random 61","out":null,"ask":null}
+{"name":"random 62","out":null,"ask":null}
+{"name":"random 63","out":{"question":"2. No","screen":"│ Allow? │\n1. Yes\n中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\n│ ❯ 1. Yes │\n  2. No\n╭────────────────────╮\n│ ❯ 1. Yes │\n2. No, and tell Claude"},"ask":"2. No"}
+{"name":"random 64","out":null,"ask":null}
+{"name":"random 65","out":null,"ask":null}
+{"name":"random 66","out":null,"ask":null}
+{"name":"random 67","out":null,"ask":null}
+{"name":"random 68","out":null,"ask":null}
+{"name":"random 69","out":null,"ask":null}
+{"name":"random 70","out":{"question":"2. No, and tell Claude","screen":"──────────────────────────────\n1. Yes\n1. Yes\n╭────────────────────╮\n1. Yes\nNo\n──────────────────────────────\n│ ❯ 1. Yes │\n\n❯ 1. Yes\n│                    │\n2. No, and tell Claude\n│ ❯ 1. Yes │\n\t2. No"},"ask":"2. No, and tell Claude"}
+{"name":"random 71","out":null,"ask":null}
+{"name":"random 72","out":null,"ask":null}
+{"name":"random 73","out":null,"ask":null}
+{"name":"random 74","out":null,"ask":null}
+{"name":"random 75","out":{"question":"Do you want to proceed?","screen":"No\n2. No, and tell Claude\n❯ 1. Yes\n│                    │\nDo you want to proceed?\n1. Yes\n\n│                    │\n│                    │\nDo you want to proceed?\n❯ 1. Yes\n│   2. No   │\n│   2. No   │"},"ask":"Run: …│ (No)"}
+{"name":"random 76","out":{"question":"No","screen":"Do you want to proceed?\nNo\n│ ❯ 1. Yes │\n│ ❯ 1. Yes │\n\t2. No\n│   2. No   │\n│                    │\n1. Yes\n  2. No\n❯ 2. Yes\n──────────────────────────────\n\n│ Allow? │\n│   2. No   │"},"ask":null}
+{"name":"random 77","out":{"question":"❯ 2. Yes","screen":"Do you want to proceed?\n1. Yes\nYes\nDo you want to proceed?\n1. Yes\n❯ 2. Yes\n│                    │\n❯ 1. Yes\n──────────────────────────────\n\t2. No"},"ask":"❯ 2. Yes"}
+{"name":"random 78","out":null,"ask":null}
+{"name":"random 79","out":null,"ask":null}
+{"name":"random 80","out":null,"ask":null}
+{"name":"random 81","out":null,"ask":null}
+{"name":"random 82","out":null,"ask":null}
+{"name":"random 83","out":null,"ask":null}
+{"name":"random 84","out":null,"ask":null}
+{"name":"random 85","out":null,"ask":null}
+{"name":"random 86","out":null,"ask":null}
+{"name":"random 87","out":null,"ask":null}
+{"name":"random 88","out":null,"ask":null}
+{"name":"random 89","out":null,"ask":null}
+{"name":"random 90","out":null,"ask":null}
+{"name":"random 91","out":{"question":"❯ 1. Yes","screen":"2. No, and tell Claude\n❯ 1. Yes\n1. Yes\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nYes\n  2. No\n  2. No\n❯ 1. Yes\n❯ 1. Yes\n\t2. No\n2. No, and tell Claude\n│                    │\n1. Yes"},"ask":"❯ 1. Yes"}
+{"name":"random 92","out":null,"ask":null}
+{"name":"random 93","out":null,"ask":null}
+{"name":"random 94","out":{"question":"Allow?","screen":"Do you want to proceed?\n│ ❯ 1. Yes │\nNo\n  2. No\n│ Allow? │\n1. Yes\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n  2. No\nNo"},"ask":"Allow?"}
+{"name":"random 95","out":{"question":"No","screen":"\nNo\n1. Yes\n│   2. No   │\n中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\n2. No, and tell Claude\n\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n│   2. No   │\n3. No\n──────────────────────────────"},"ask":null}
+{"name":"random 96","out":null,"ask":null}
+{"name":"random 97","out":null,"ask":null}
+{"name":"random 98","out":null,"ask":null}
+{"name":"random 99","out":null,"ask":null}
+{"name":"random 100","out":null,"ask":null}
+{"name":"random 101","out":null,"ask":null}
+{"name":"random 102","out":null,"ask":null}
+{"name":"random 103","out":null,"ask":null}
+{"name":"random 104","out":null,"ask":null}
+{"name":"random 105","out":null,"ask":null}
+{"name":"random 106","out":{"question":"2. No","screen":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n  2. No\n1. Yes\n3. No\n  2. No\n3. No\n1.Yes\n\n╭────────────────────╮"},"ask":null}
+{"name":"random 107","out":null,"ask":null}
+{"name":"random 108","out":null,"ask":null}
+{"name":"random 109","out":null,"ask":null}
+{"name":"random 110","out":null,"ask":null}
+{"name":"random 111","out":null,"ask":null}
+{"name":"random 112","out":null,"ask":null}
+{"name":"random 113","out":null,"ask":"❯ 2. Yes Yes / Yes Yes"}
+{"name":"random 114","out":null,"ask":null}
+{"name":"random 115","out":null,"ask":null}
+{"name":"random 116","out":{"question":"No","screen":"中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\nYes\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n╭────────────────────╮\nNo\n1. Yes\n\t2. No\n\t2. No"},"ask":null}
+{"name":"random 117","out":{"question":"3. No","screen":"3. No\n│ ❯ 1. Yes │\n\t2. No\n中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n│   2. No   │\n3. No\nDo you want to proceed?\n❯ 2. Yes"},"ask":"3. No"}
+{"name":"random 118","out":{"question":"Allow?","screen":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n  2. No\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nNo\n❯ 2. Yes\n│ Allow? │\n│ ❯ 1. Yes │\n│                    │\n2. No, and tell Claude"},"ask":"Allow?"}
+{"name":"random 119","out":null,"ask":null}
+{"name":"omp approval bash","out":{"question":"Allow tool: bash","screen":"⟳ Checking recent git commits and repo directories\n  SHADOW: Fix background shadow black flas\n╭─ Allow tool: bash ─────────────────────────────────────────────────────────────────────╮\n│ Command: git log -n 15 --oneline; echo \"---\"; ls -la                                   │\n│ ❯ Approve                                                                              │\n│   Approve bash for this session                                                        │\n│   Deny                                                                                 │\n├────────────────────────────────────────────────────────────────────────────────────────┤\n│ ↑/↓ choose · ⏎ select · ⌃⏎/⌃Q approve · ⎋ deny · ⌃O details · type to deny and steer   │\n╰────────────────────────────────────────────────────────────────────────────────────────╯"},"ask":"Run: git log -n 15 --oneline; echo \"---\"; ls -la"}
+{"name":"omp approval stray yes above","out":{"question":"Allow tool: bash","screen":"⟳ Checking recent git commits and repo directories\n  SHADOW: Fix background shadow black flas\n╭─ Allow tool: bash ─────────────────────────────────────────────────────────────────────╮\n│ Command: git log -n 15 --oneline; echo \"---\"; ls -la                                   │\n│ ❯ Approve                                                                              │\n│   Approve bash for this session                                                        │\n│   Deny                                                                                 │\n├────────────────────────────────────────────────────────────────────────────────────────┤\n│ ↑/↓ choose · ⏎ select · ⌃⏎/⌃Q approve · ⎋ deny · ⌃O details · type to deny and steer   │\n╰────────────────────────────────────────────────────────────────────────────────────────╯"},"ask":"Run: git log -n 15 --oneline; echo \"---\"; ls -la"}
+{"name":"omp approval hc quoted","out":null,"ask":null}
+{"name":"ask: a bearer token","out":{"question":"Do you want to proceed?","screen":"────────────────────────────────────────────────────────────\n Bash command\n\n   curl -H \"Authorization: Bearer abcdefgh12345678\" https://api.example.com\n   Ask the API who I am\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel"},"ask":"Run: curl -H \"Authorization: Bearer •••\" https://api.example.com (Ask the API who I am)"}
+{"name":"ask: a key in the environment","out":{"question":"Do you want to proceed?","screen":"────────────────────────────────────────────────────────────\n Bash command\n\n   OPENAI_API_KEY=sk-proj-0123456789abcdef0123 node run.mjs\n   Run it with password hunting\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel"},"ask":"Run: OPENAI_API_KEY=••• node run.mjs (Run it with password hunting)"}
+{"name":"ask: a key by name","out":{"question":"Do you want to proceed?","screen":"────────────────────────────────────────────────────────────\n Bash command\n\n   deploy --api-token \"s3cr3t-value-9\" --password $DEPLOY_PASS --region eu\n   Deploy\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel"},"ask":"Run: deploy --api-token \"•••\" --password $DEPLOY_PASS --region eu (Deploy)"}
+{"name":"ask: a login in an address","out":{"question":"Do you want to proceed?","screen":"────────────────────────────────────────────────────────────\n Bash command\n\n   git clone https://me:pa55word@git.example.com/me/app.git\n   Clone the token counting library\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel"},"ask":"Run: git clone https://•••@git.example.com/me/app.git (Clone the token counting library)"}
+{"name":"ask: not a key","out":{"question":"Do you want to proceed?","screen":"────────────────────────────────────────────────────────────\n Bash command\n\n   pkg-config --cflags skeleton-component-library-one\n   Read the flags\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel"},"ask":"Run: pkg-config --cflags skeleton-component-library-one (Read the flags)"}
+{"name":"ask: a plain question","out":null,"ask":"Which one? Search / Sync"}
+{"name":"ask: codex, permissions","out":{"question":"Reason: Read the shared folder","screen":"  Would you like to grant these permissions?\n\n  Reason: Read the shared folder\n\n› 1. Yes, grant these permissions for this turn (y)\n  2. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel"},"ask":"Would you like to grant these permissions? (Read the shared folder)"}
+{"name":"ask: codex, five files","out":{"question":"/Users/me/dev/app/e.go","screen":"  Would you like to make the following edits?\n\n  Destination:\n  /Users/me/dev/app/a.go\n  Destination:\n  /Users/me/dev/app/b.go\n  Destination:\n  /Users/me/dev/app/c.go\n  Destination:\n  /Users/me/dev/app/d.go\n  Destination:\n  /Users/me/dev/app/e.go\n\n\n› 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel"},"ask":"Edit: a.go, b.go, c.go and 2 more"}
+{"name":"ask: codex, taller than the pane","out":{"question":"long/path.go | wc -l","screen":"  sed -n 1,200p internal/app/very/\n  long/path.go | wc -l\n\n\n› 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel"},"ask":"Run: …sed -n 1,200p internal/app/very/long/path.go | wc -l"}
+{"name":"ask: permission-screens/cjk-narrow-56x30.txt","out":{"question":"Do you want to proceed?","screen":"     python3 -c \"import sys; print(len(open(\\\"/tmp/claud\n     e-501/narrow-out.txt\\\").read()))\"\n\n────────────────────────────────────────────────────────\n Bash command\n Tip: auto mode handles these prompts for you — choose\n \"switch to auto mode\" below\n Run the narrow.txt command verbatim\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n │ printf \"%s\\t%s\\n\" \"名字\"\n │ \"一个很长很长的中文说明，用来测试窄面板里自动换行之\n │ 后的命令是否还能完整地解析出来\" | awk -F\"\\t\" '{\n │ print $2 \"\\t\" $1 }' | sed -e \"s/说明/描述/g\" -e\n │ \"s/测试/验证/g\" > /tmp/claude-501/narrow-out.txt;\n │ python3 -c \"import sys; print(len(open(\\\"/tmp/claude\n │ -501/narrow-out.txt\\\").read()))\"\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n This command requires approval\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don’t ask again for: printf *\n   3. Yes, and switch to auto mode · auto mode handles\n      these prompts for you\n   4. No\n\n Esc to cancel · Tab to amend"},"ask":"Run: printf \"%s\\t%s\\n\" \"名字\" \"一个很长很长的中文说明，用来测试窄面板里自动换行之后的命令是否还能完整地解析出来\" | awk -F\"\\t\" '{ print $… (Run the narrow.txt command verbatim)"}
+{"name":"ask: permission-screens/heredoc-full-120x75.txt","out":{"question":"Do you want to proceed?","screen":" │ function tagFor(ref, listed) {\n │   const tags = modelLoads[\"@tags\"] || {}, k = (ref || \"\").toLowerCase(), at = k.lastIndexOf(\"@\");\n │   return tags[k] ?? (at > k.indexOf(\"/\") + 1 ? tags[k.slice(0, at)] : null) ?? listed;\n │ }\n │ ''')\n │ # picker\n │ sub('''    if (pick.modelPicker && o.tag) words.append(modelTag(o.tag));''','''    const mt = pick.modelPicker &&\n │ modelTag(tagFor(o.ref, o.tag));\n │     if (mt) words.append(mt);''')\n │ # editor chips\n │ sub('''      if (m.tag) c.append(modelTag(m.tag));''','''      const mt = modelTag(tagFor(p.id + \"/\" + m.id,\n │ m.tag));\n │       if (mt) c.append(mt);''')\n │ open(p,\"w\").write(s)\n │ EOF\n │ grep -n \"^  const draw = () => {\" internal/gui/assets/app.js | awk -F: '$1>11700'\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n This command requires approval\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don't ask again for python3 - and awk -F: '$1>11700' commands in /Volumes/My External Disk 2TB\n      Media/dev/wt/prompt-repro\n   3. Yes, and switch to auto mode · auto mode handles these prompts for you\n   4. No\n\n Esc to cancel · Tab to amend"},"ask":"Run: python3 - <<'EOF' import re p = \"internal/gui/assets/app.js\" s = open(p).read() def sub(a… (Run the cmd.txt script verbatim)"}
+{"name":"ask: permission-screens/heredoc-overflow-112x33.txt","out":{"question":"Do you want to proceed?","screen":" │ function tagFor(ref, listed) {\n │   const tags = modelLoads[\"@tags\"] || {}, k = (ref || \"\").toLowerCase(), at = k.lastIndexOf(\"@\");\n │   return tags[k] ?? (at > k.indexOf(\"/\") + 1 ? tags[k.slice(0, at)] : null) ?? listed;\n │ }\n │ ''')\n │ # picker\n │ sub('''    if (pick.modelPicker && o.tag) words.append(modelTag(o.tag));''','''    const mt =\n │ pick.modelPicker && modelTag(tagFor(o.ref, o.tag));\n │     if (mt) words.append(mt);''')\n │ # editor chips\n │ sub('''      if (m.tag) c.append(modelTag(m.tag));''','''      const mt = modelTag(tagFor(p.id + \"/\" + m.id,\n │ m.tag));\n │       if (mt) c.append(mt);''')\n │ open(p,\"w\").write(s)\n │ EOF\n │ grep -n \"^  const draw = () => {\" internal/gui/assets/app.js | awk -F: '$1>11700'\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n This command requires approval\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don't ask again for python3 - and awk -F: '$1>11700' commands in /Volumes/My External Disk 2TB\n      Media/dev/wt/prompt-repro\n   3. Yes, and switch to auto mode · auto mode handles these prompts for you\n   4. No\n\n Esc to cancel · Tab to amend"},"ask":"Run: …e(s) EOF grep -n \"^ const draw = () => {\" internal/gui/assets/app.js | awk -F: '$1>11700'"}
+{"name":"ask: permission-screens/long-narrow-50x30.txt","out":{"question":"Do you want to proceed?","screen":" │ name/with/many/nested/levels/and/a/file-name-t\n │ hat-goes-on.txt\n │ EOF\n │ awk -F' ' '{ printf \"%-20s|%s\\n\", $1, $2 }'\n │ /tmp/claude-501/long-out.tsv | sed -e\n │ 's/说明/描述/g' -e 's#/Users/someone#~#g' |\n │ tee /tmp/claude-501/long-out.txt | wc -c; test\n │ -s /tmp/claude-501/long-out.txt && test -s\n │ /tmp/claude-501/long-out.txt && test -s\n │ /tmp/claude-501/long-out.txt && test -s\n │ /tmp/claude-501/long-out.txt && test -s\n │ /tmp/claude-501/long-out.txt && test -s\n │ /tmp/claude-501/long-out.txt && rm -f\n │ /tmp/claude-501/long-out.tsv\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n │ sed command contains operations that require\n │ explicit approval (e.g., write commands,\n │ execute commands)\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and always allow access to\n      \"/tmp/claude-501\" and \"//tmp/claude-501/**\"\n      from this project\n   3. Yes, and switch to auto mode · auto mode\n      handles these prompts for you\n   4. No\n\n Esc to cancel · Tab to amend"},"ask":"Run: …ong-out.txt && test -s /tmp/claude-501/long-out.txt && rm -f /tmp/claude-501/long-out.tsv"}
+{"name":"ask: permission-screens/rm-note-100x40.txt","out":{"question":"Do you want to proceed?","screen":"     x ${HOME%/*} $(echo '\"';)\n     EOF\n     rm -rf \"$d\"/${X:-a}.txt \"$d\"\n\n────────────────────────────────────────────────────────────────────────────────────────────────────\n Bash command\n Run the rm.txt command verbatim\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n │ d=$(mktemp -d /tmp/claude-501/prx.XXXX); cat > \"$d/a.txt\" <<EOF\n │ x ${HOME%/*} $(echo '\"';)\n │ EOF\n │ rm -rf \"$d\"/${X:-a}.txt \"$d\"\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n │ Dangerous rm operation on possibly-empty variable path: \"$d\"/${X:-a}.txt in `rm -rf\n │ \"$d\"/${X:-a}.txt \"$d\"` (use a literal path: this check cannot verify part of this target)\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel · Tab to amend"},"ask":"Run: d=$(mktemp -d /tmp/claude-501/prx.XXXX); cat > \"$d/a.txt\" <<EOF x ${HOME%/*} $(echo '\"';)… (Dangerous rm operation on possibly-empty variable path: \"$d…)"}
+{"name":"ask: permission-screens/screenshot-2026-11-30-112x33.txt","out":{"question":"Do you want to proceed?","screen":" │   const tags = modelLoads[\"@tags\"] || {}, k = (ref || \"\").toLowerCase(), at = k.lastIndexOf(\"@\");\n │   return tags[k] ?? (at > k.indexOf(\"/\") + 1 ? tags[k.slice(0, at)] : null) ?? listed;\n │ }\n │ ''')\n │ # picker\n │ sub('''    if (pick.modelPicker && o.tag) words.append(modelTag(o.tag));''','''    const mt =\n │ pick.modelPicker && modelTag(tagFor(o.ref, o.tag));\n │     if (mt) words.append(mt);''')\n │ # editor chips\n │ sub('''      if (m.tag) c.append(modelTag(m.tag));''','''      const mt = modelTag(tagFor(p.id + \"/\" + m.id,\n │ m.tag));\n │       if (mt) c.append(mt);''')\n │ open(p,\"w\").write(s)\n │ EOF\n │ grep -n \"^  const draw = () => {\" internal/gui/assets/app.js | awk -F: '$1>11700'\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n │ Claude Code can't be sure it read this command the way the shell will, so it can't rule out a dangerous\n │ removal. Read the command, and don't go ahead if you can't tell what it does.\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"},"ask":"Run: …e(s) EOF grep -n \"^ const draw = () => {\" internal/gui/assets/app.js | awk -F: '$1>11700'"}
+{"name":"ask: codex-screens/approve-edit-narrow.txt","out":{"question":"ew.txt","screen":"  Would you like to make the following edits?\n\n  Description: Apply proposed file edits\n  Destination:\n  /Users/me/dev/a-project-with-a-long-name/packages/\n  desktop/internal/screens/fixtures/and-more/a.txt\n  Destination:\n  /Users/me/dev/a-project-with-a-long-name/packages/\n  desktop/internal/screens/fixtures/and-more/notes/n\n  ew.txt\n\n\n› 1. Yes, proceed (y)\n  2. Yes, and don't ask again for these files (a)\n  3. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel"},"ask":"Edit: a.txt, new.txt"}
+{"name":"ask: codex-screens/approve-edit.txt","out":{"question":"tures/and-more/notes/new.txt","screen":"  Would you like to make the following edits?\n\n  Description: Apply proposed file edits\n  Destination:\n  /Users/me/dev/a-project-with-a-long-name/packages/desktop/internal/screens/fix\n  tures/and-more/a.txt\n  Destination:\n  /Users/me/dev/a-project-with-a-long-name/packages/desktop/internal/screens/fix\n  tures/and-more/notes/new.txt\n\n\n› 1. Yes, proceed (y)\n  2. Yes, and don't ask again for these files (a)\n  3. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel"},"ask":"Edit: a.txt, new.txt"}
+{"name":"ask: codex-screens/approve-heredoc.txt","out":{"question":"PY","screen":"  Would you like to run the following command?\n\n  Environment: local\n\n  Reason: Print a small JSON value to check that Python works outside the sandbox\n\n  $ python3 - <<'PY'\n  import json\n  print(json.dumps({'a':1}))\n  PY\n\n\n› 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel"},"ask":"Run: python3 - <<'PY' import json print(json.dumps({'a':1})) PY (Print a small JSON value to check that Python works outside…)"}
+{"name":"ask: codex-screens/approve-long-narrow.txt","out":{"question":"/usr/local --with-everything","screen":"  Would you like to run the following command?\n\n  Environment: local\n\n  Reason: Install the helper script this project\n  needs, since the sandbox has no network access and\n  cannot write to /usr/local\n\n  $ curl -s\n  https://example.com/install/a/very/long/path/that/\n  goes/on/and/on/script.sh -o /tmp/script.sh &&\n  chmod +x /tmp/script.sh && /tmp/script.sh --prefix\n  /usr/local --with-everything\n\n\n› 1. Yes, proceed (y)\n  2. Yes, and don't ask again for commands that start\n     with `curl -s https://example.com/install/a/very/\n     long/path/that/goes/on/and/on/script.sh -o /tmp/\n     script.sh` (p)\n  3. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel"},"ask":"Run: curl -s https://example.com/install/a/very/long/path/that/goes/on/and/on/script.sh -o /tm… (Install the helper script this project needs, since the san…)"}
+{"name":"ask: codex-screens/approve-long.txt","out":{"question":"chmod +x /tmp/script.sh && /tmp/script.sh --prefix /usr/local --with-everything","screen":"  Would you like to run the following command?\n\n  Environment: local\n\n  Reason: Install the helper script this project needs, since the sandbox has no network access and cannot\n  write to /usr/local\n\n  $ curl -s https://example.com/install/a/very/long/path/that/goes/on/and/on/script.sh -o /tmp/script.sh &&\n  chmod +x /tmp/script.sh && /tmp/script.sh --prefix /usr/local --with-everything\n\n\n› 1. Yes, proceed (y)\n  2. Yes, and don't ask again for commands that start with `curl -s https://example.com/install/a/very/long/\n     path/that/goes/on/and/on/script.sh -o /tmp/script.sh` (p)\n  3. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel"},"ask":"Run: curl -s https://example.com/install/a/very/long/path/that/goes/on/and/on/script.sh -o /tm… (Install the helper script this project needs, since the san…)"}
+{"name":"ask: codex-screens/approve-narrow.txt","out":{"question":"-20","screen":"  Would you like to run the following command?\n\n  Environment: local\n\n  Reason: Do you want to rebuild the server from a\n  clean folder?\n\n  $ rm -rf build && pnpm build:server 2>&1 | tail\n  -20\n\n\n› 1. Yes, proceed (y)\n  2. Yes, and don't ask again for commands that start\n     with `rm -rf build && pnpm build:server 2>&1 |\n     tail -20` (p)\n  3. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel"},"ask":"Run: rm -rf build && pnpm build:server 2>&1 | tail -20 (Do you want to rebuild the server from a clean folder?)"}
+{"name":"ask: codex-screens/approve-run.txt","out":{"question":"$ rm -rf build && pnpm build:server 2>&1 | tail -20","screen":"  Would you like to run the following command?\n\n  Environment: local\n\n  Reason: Do you want to rebuild the server from a clean folder?\n\n  $ rm -rf build && pnpm build:server 2>&1 | tail -20\n\n\n› 1. Yes, proceed (y)\n  2. Yes, and don't ask again for commands that start with `rm -rf build && pnpm build:server 2>&1 | tail -20`\n     (p)\n  3. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel"},"ask":"Run: rm -rf build && pnpm build:server 2>&1 | tail -20 (Do you want to rebuild the server from a clean folder?)"}
+{"name":"ask: agy-screens/approval.txt","out":null,"ask":"Run: date +%s > stamp.txt"}
+{"name":"ask: agy-screens/file-permission.txt","out":null,"ask":"Allow creation of this file? (/Users/me/dev/agyperm-out.txt +1)"}
+{"name":"ask: agy-screens/subagent-approval.txt","out":null,"ask":"Allow: Bash(touch s5.txt)"}
+{"name":"ask: omp-approval-screens/ascii.txt","out":{"question":"Allow tool: bash","screen":"+- Allow tool: bash ---------------------------------------------------+\n| Command: ls -la                                                      |\n| > Approve                                                            |\n|   Approve bash for this session                                      |\n|   Deny                                                               |\n+----------------------------------------------------------------------+\n| Up/Down choose · Enter select · Ctrl+Enter/Ctrl+Q approve · Esc deny |\n+----------------------------------------------------------------------+"},"ask":"Run: ls -la"}
+{"name":"ask: omp-approval-screens/bash-screenshot.txt","out":{"question":"Allow tool: bash","screen":"⟳ Checking recent git commits and repo directories\n  SHADOW: Fix background shadow black flas\n╭─ Allow tool: bash ─────────────────────────────────────────────────────────────────────╮\n│ Command: git log -n 15 --oneline; echo \"---\"; ls -la                                   │\n│ ❯ Approve                                                                              │\n│   Approve bash for this session                                                        │\n│   Deny                                                                                 │\n├────────────────────────────────────────────────────────────────────────────────────────┤\n│ ↑/↓ choose · ⏎ select · ⌃⏎/⌃Q approve · ⎋ deny · ⌃O details · type to deny and steer   │\n╰────────────────────────────────────────────────────────────────────────────────────────╯"},"ask":"Run: git log -n 15 --oneline; echo \"---\"; ls -la"}
+{"name":"ask: omp-approval-screens/drafting.txt","out":{"question":"Allow tool: bash","screen":"╭─ Allow tool: bash ───────────────────────────────────────────────────╮\n│ Command: git push --force                                            │\n│   Approve                                                            │\n│ ❯ Deny and send message                                              │\n├──────────────────────────────────────────────────────────────────────┤\n│ ⏎ deny and send · ⌃⏎/⌃Q approve · ⎋ deny                             │\n╰──────────────────────────────────────────────────────────────────────╯"},"ask":"Run: git push --force"}
+{"name":"ask: omp-approval-screens/grants.txt","out":null,"ask":"Allow tool: write (Path: ~/src/app.ts · Content: const x = 1; …)"}
+{"name":"ask: omp-approval-screens/narrow-bash.txt","out":{"question":"Allow tool: bash","screen":"╭─ Allow tool: bash ─────────────────────────────────╮\n│ Command: git log -n 15 --oneline; echo \"---\"; ls … │\n│ ❯ Approve                                          │\n│   Approve bash for this session                    │\n│   Deny                                             │\n├────────────────────────────────────────────────────┤\n│ ↑/↓ choose · ⏎ select · ⌃⏎/⌃Q approve · ⎋ deny · … │\n╰────────────────────────────────────────────────────╯"},"ask":"Run: git log -n 15 --oneline; echo \"---\"; ls …"}
+{"name":"ask: omp-approval-screens/nerd.txt","out":{"question":"Allow tool: bash","screen":"╭─ Allow tool: bash ───────────────────────────────────────────────────╮\n│ Command: ls -la                                                      │\n│  Approve                                                            │\n│   Approve bash for this session                                      │\n│   Deny                                                               │\n├──────────────────────────────────────────────────────────────────────┤\n│ ↑/↓ choose · 󰌑 select · 󰘴 󰌑/󰘴 Q approve · 󱊷 deny                     │\n╰──────────────────────────────────────────────────────────────────────╯"},"ask":"Run: ls -la"}
+{"name":"ask: omp-approval-screens/scrollbar.txt","out":{"question":"Allow tool: bash","screen":"╭─ Allow tool: bash ─────────────────────────────────────────────╮\n│ Command:                                                     █ │\n│   ✓ step 1 (allowed: rule)                                   █ │\n│   ✓ step 2 (allowed: rule)                                   █ │\n│   ✓ step 3 (allowed: rule)                                   █ │\n│   ✓ step 4 (allowed: rule)                                   │ │\n│   ✓ step 5 (allowed: rule)                                   │ │\n│   ✓ step 6 (allowed: rule)                                   │ │\n│   ✓ step 7 (allowed: rule)                                   │ │\n│ ❯ Approve                                                      │\n│   Approve bash for this session                                │\n│   Deny                                                         │\n├────────────────────────────────────────────────────────────────┤\n│ ↑/↓ choose · ⏎ select · ⌃⏎/⌃Q approve · ⎋ deny · PgUp/PgDn sc… │\n╰────────────────────────────────────────────────────────────────╯"},"ask":"Allow tool: bash (✓ step 1 (allowed: rule))"}
+{"name":"ask: omp-approval-screens/strict.txt","out":{"question":"Allow tool: bash","screen":"╭─ Allow tool: bash ───────────────────────────────────────────────────╮\n│ Reason: Critical command pattern matched                             │\n│ Command: rm -rf /tmp/test-dir                                        │\n│ ❯ Approve                                                            │\n│   Approve bash for this session                                      │\n│   Deny                                                               │\n├──────────────────────────────────────────────────────────────────────┤\n│ ⌃⏎/⌃Q approve · ⎋ deny                                               │\n╰──────────────────────────────────────────────────────────────────────╯"},"ask":"Run: rm -rf /tmp/test-dir (Critical command pattern matched)"}
+{"name":"ask: windows-screens/claude-ask.text","out":null,"ask":"Which color do you like? Red / Blue"}
+{"name":"ask: windows-screens/claude-bash.text","out":{"question":"Do you want to proceed?","screen":"● User answered Claude's questions:\n  ⎿  · Which color do you like? → Red\n\n● Got the answer, thanks.\n\n✻ Worked for 0s · done 8:17\n\n❯ RUNBASH now\n\n● Writing a greeting\n  ⎿  $ echo hello-from-bash > hello.txt\n\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n Bash command\n Tip: auto mode handles these prompts for you — choose \"switch to auto mode\" below\n\n   echo hello-from-bash > hello.txt\n   Write a greeting\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and always allow access to C:\\Users\\me\\hc-e2e\\work from this project\n   3. Yes, and switch to auto mode · auto mode handles these prompts for you\n   4. No\n\n Esc to cancel · Tab to amend"},"ask":"Run: echo hello-from-bash > hello.txt (Write a greeting)"}
+{"name":"ask: windows-screens/codex-approve.text","out":{"question":"$ echo hello-from-codex > hello-codex.txt","screen":"\n\n\n\n\n\n\n\n\n\n\n  Would you like to run the following command?\n\n  Environment: local\n\n  Reason: Write a greeting file?\n\n  $ echo hello-from-codex > hello-codex.txt\n\n\n› 1. Yes, proceed (y)\n  2. Yes, and don't ask again for commands that start with `echo hello-from-codex > hello-codex.txt` (p)\n  3. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel"},"ask":"Run: echo hello-from-codex > hello-codex.txt (Write a greeting file?)"}

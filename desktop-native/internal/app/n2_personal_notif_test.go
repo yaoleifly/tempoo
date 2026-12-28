@@ -148,7 +148,7 @@ func TestN2PersonalNotifLocalesComplete(t *testing.T) {
 		"settings.personal.routeLinuxNotificationsHint",
 		"settings.personal.notificationsDBusUnavailable",
 	}
-	for _, lang := range []string{"en", "zh", "ja", "ru"} {
+	for _, lang := range []string{"en", "zh", "ja", "ru", "ko"} {
 		i18n.SetLanguage(lang)
 		for _, k := range keys {
 			if got := i18n.T(k, ""); got == "" || got == k {

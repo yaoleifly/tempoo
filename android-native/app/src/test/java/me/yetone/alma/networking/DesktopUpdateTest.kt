@@ -73,9 +73,10 @@ class DesktopUpdateTest {
     }
 
     @Test fun theNoteNamesTheComputer() {
-        assertEquals("On HQ", me.yetone.alma.settings.desktopUpdateWhere("HQ", zh = false))
-        assertEquals("在 HQ 上", me.yetone.alma.settings.desktopUpdateWhere("HQ", zh = true))
-        assertEquals("On your computer", me.yetone.alma.settings.desktopUpdateWhere(null, zh = false))
-        assertEquals("On your computer", me.yetone.alma.settings.desktopUpdateWhere(" ", zh = true))
+        assertEquals("On HQ", me.yetone.alma.settings.desktopUpdateWhere("HQ", lang = "en"))
+        assertEquals("在 HQ 上", me.yetone.alma.settings.desktopUpdateWhere("HQ", lang = "zh"))
+        assertEquals("HQ에서", me.yetone.alma.settings.desktopUpdateWhere("HQ", lang = "ko"))
+        assertEquals("On your computer", me.yetone.alma.settings.desktopUpdateWhere(null, lang = "en"))
+        assertEquals("On your computer", me.yetone.alma.settings.desktopUpdateWhere(" ", lang = "zh"))
     }
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // findJob is this.jobs.find(j => j.id === id) (undefined → nil).
@@ -440,6 +441,10 @@ func (s *Service) setRunThread(runID, threadID string) {
 func (s *Service) recordRun(t *task, jobID any, result any, errText any, runID string) string {
 	now := s.nowISO()
 	closed := ""
+	kept := errText
+	if e, ok := errText.(string); ok {
+		kept = keptError(e)
+	}
 	var open *jsonx.Object
 	if runID != "" {
 		for _, r := range s.runs {
@@ -460,7 +465,7 @@ func (s *Service) recordRun(t *task, jobID any, result any, errText any, runID s
 	if open != nil {
 		open.Set("completedAt", now)
 		open.Set("result", result)
-		open.Set("error", errText)
+		open.Set("error", kept)
 		open.Delete("snoozedUntil")
 		open.Delete("snoozeReason")
 		closed = toStr(open.Val("id"))
@@ -474,7 +479,7 @@ func (s *Service) recordRun(t *task, jobID any, result any, errText any, runID s
 		r.Set("startedAt", now)
 		r.Set("completedAt", now)
 		r.Set("result", result)
-		r.Set("error", errText)
+		r.Set("error", kept)
 		s.runs = append(s.runs, r)
 	}
 	if job, ok := jsonx.AsObject(s.findJob(jobID)); ok {
@@ -626,6 +631,18 @@ const (
 
 var cronLimitBackoffMS = []int64{5 * 60_000, 15 * 60_000, 45 * 60_000}
 
+// cronUsageLimitRE mirrors retry-classify.ts / turns/retryshell.go's
+// usageLimitRE. Captured stream errors (e.g. an ACP adapter's JSON-RPC
+// -32603 "Internal error: Your workspace is out of credits…") arrive as
+// formatted text only, with no details/statusCode, so the structured check
+// below cannot see them; without this wording check cron would burn its
+// three rapid retries instead of snoozing the run on a usage limit.
+var cronUsageLimitRE = lazyre.New(`(?i)usage limit|usage_limit|hit your (?:(?:weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit|\d+-hour limit\b|weekly limit\b|insufficient_quota|exceeded your current quota|quota (?:has been )?exceeded|out of credits|credit balance is too low|insufficient (?:balance|credits?)|billing hard limit|余额不足|额度已用完|用量已达上限`)
+
+// cronBillingRE is the part of it that is about money: such a limit has no
+// reset to wait for, so it counts as quota, like insufficient_quota.
+var cronBillingRE = lazyre.New(`(?i)insufficient_quota|exceeded your current quota|out of credits|credit balance is too low|insufficient (?:balance|credits?)|billing hard limit|余额不足|额度已用完`)
+
 func cronAutoResumeOn(settings any) bool {
 	g := get(settings, "general")
 	return get(g, "autoResumeUsageLimit") != false
@@ -654,6 +671,26 @@ func cronLimitInfo(data any) (limit bool, resetAtMS int64, quota bool) {
 	for _, tok := range []string{"rate_limit", "ratelimit", "usage_limit", "insufficient_quota", "quota_exceeded", "resource_exhausted", "too_many_requests"} {
 		limit = limit || strings.Contains(k, tok)
 	}
+	textQuota := false
+	if !limit {
+		// Text-only errors (captured stream errors, ACP JSON-RPC failures)
+		// carry the provider's wording in error/message, not in structured
+		// details. Use the same wording retry-classify.ts treats as a usage
+		// limit so cron snoozes instead of failing after three retries.
+		var text strings.Builder
+		addText := func(v any) {
+			if s, ok := v.(string); ok && s != "" {
+				text.WriteString(s)
+				text.WriteByte('\n')
+			}
+		}
+		addText(get(data, "error"))
+		addText(get(data, "message"))
+		addText(get(d, "message"))
+		addText(get(d, "responseBody"))
+		limit = cronUsageLimitRE.MatchString(text.String())
+		textQuota = limit && cronBillingRE.MatchString(text.String())
+	}
 	if !limit {
 		return false, 0, false
 	}
@@ -662,7 +699,7 @@ func cronLimitInfo(data any) (limit bool, resetAtMS int64, quota bool) {
 			resetAtMS = t.UnixMilli()
 		}
 	}
-	quota = strings.Contains(k, "insufficient_quota") || strings.Contains(k, "quota_exceeded")
+	quota = textQuota || strings.Contains(k, "insufficient_quota") || strings.Contains(k, "quota_exceeded")
 	return true, resetAtMS, quota
 }
 

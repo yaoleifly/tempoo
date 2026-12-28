@@ -16,7 +16,8 @@ import type { JSONObject } from '@ai-sdk/provider';
 import { wrapLanguageModel } from 'ai';
 import { snapReasoningLevel } from '../shared/lib/reasoningLevelSnap';
 import { buildDeepSeekProviderOptions, isOpenCodeGoDeepSeek } from './deepseek-language-model';
-import { getForcedResponsesReasoningOptions, parseGeminiVersion, type ReasoningProviderContext } from './reasoning-provider-options';
+import { getForcedResponsesReasoningOptions, parseGeminiVersion, thinkingOffResponses, type ReasoningProviderContext } from './reasoning-provider-options';
+import { thinkingOffFields } from './thinking-off';
 import { inferReasoningLevels } from './reasoning-levels';
 
 /** o1/o3/o4-mini/gpt-5* (not gpt-5-chat), and gpt-5.6+/gpt-6+ whatever the catalog says. */
@@ -58,7 +59,8 @@ function auxOpenAIOptions(modelId: string, effort: string, responses: boolean): 
  * (the default) the minimum the provider can be asked for, `medium` / `high`
  * that effort where the provider takes one, `model` the model's own default.
  * A provider that only turns thinking on or off (Gemini 2.5, DeepSeek) keeps
- * it off at `least` only (Discord: tangcuyu).
+ * it off at `least` only (Discord: tangcuyu), and so does a model with an off
+ * switch (thinking-off.ts) behind a gateway.
  */
 export type AuxThinking = 'least' | 'medium' | 'high' | 'model';
 
@@ -73,6 +75,7 @@ export function buildAuxReasoningProviderOptions(ctx: ReasoningProviderContext, 
     if (!ctx.modelSupportsReasoning && !openAIId) return undefined;
     const least = thinking === 'least';
     const effort = least ? auxOpenAIEffort(ctx.reasoningLevels) : snapReasoningLevel(thinking, ctx.reasoningLevels ?? []);
+    const off = least && ctx.modelSupportsReasoning ? thinkingOffFields(ctx.modelId) : undefined;
     const options: Record<string, JSONObject> = {};
     const isPlugin = ctx.pluginSdkType !== null;
 
@@ -102,11 +105,12 @@ export function buildAuxReasoningProviderOptions(ctx: ReasoningProviderContext, 
         const responses = ctx.providerType === 'openai' || ctx.pluginSdkType === 'openai' || (isCustomOpenAI && ctx.customApiFormat === 'openai-responses');
         options.openai = auxOpenAIOptions(ctx.modelId, effort, responses);
         if (ctx.providerType === 'copilot') options.copilot = { reasoningEffort: effort };
-        if (isCustomOpenAI && ctx.customOptionsKey) options[ctx.customOptionsKey] = { reasoningEffort: effort };
+        if (off && (ctx.providerType === 'openai' || isCustomOpenAI)) options.openai = thinkingOffResponses(ctx.modelId) ?? options.openai;
+        if (isCustomOpenAI && ctx.customOptionsKey) options[ctx.customOptionsKey] = off ?? { reasoningEffort: effort };
     }
 
     if (isPlugin && ctx.pluginSdkType === 'openai-compatible') {
-        options[`plugin-${ctx.providerId}`] = { reasoningEffort: effort };
+        options[`plugin-${ctx.providerId}`] = off ?? { reasoningEffort: effort };
     }
 
     if (ctx.providerType === 'opencode-go') {

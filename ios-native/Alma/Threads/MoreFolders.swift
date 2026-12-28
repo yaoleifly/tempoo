@@ -141,6 +141,7 @@ struct MoreFoldersSheet: View {
                     Section { Text(error).foregroundStyle(Theme.Text.destructive) }
                 }
             }
+            .clearOnGlass()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -178,6 +179,7 @@ struct MoreFoldersSheet: View {
             if !empty { detent = .large }
         }
         .presentationDetents([.medium, .large], selection: $detent)
+        .raisesSheet(!browse.isEmpty)
     }
 
     private func commit(_ next: [String], clearsField: Bool = false, thenDismiss: Bool = false) {

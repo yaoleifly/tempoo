@@ -22,6 +22,13 @@ func TestModelChoicesThirdPartyProvider(t *testing.T) {
 	}
 }
 
+// OpenCode's transcript names the provider beside the model.
+func TestParseAgentSettingsProvider(t *testing.T) {
+	if s := ParseAgentSettings(map[string]any{"model": "fake-a", "modelProvider": "fake"}); s.Model != "fake-a" || s.ModelProvider != "fake" {
+		t.Errorf("%+v", s)
+	}
+}
+
 func TestModelChoicesClaudeFamily(t *testing.T) {
 	s := &AgentSettings{Model: "claude-opus-5-5"}
 	got := s.ModelChoices()

@@ -116,6 +116,8 @@ func mxLocaleTimeLayout() string {
 	switch i18n.Language() {
 	case "zh", "ja":
 		return "2006/1/2 15:04:05"
+	case "ko":
+		return "2006. 1. 2. 15:04:05"
 	}
 	return "1/2/2006, 3:04:05 PM"
 }

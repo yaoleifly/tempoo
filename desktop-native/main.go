@@ -140,6 +140,7 @@ func main() {
 			server.Store(s)
 			a.Connect(s.BaseURL)
 			a.Gd1Launch()
+			a.ServerProblem(s.Problem) // server_problem.go: an update left the old server, or none
 		}()
 	})
 	mygo.App.OnQuit(func() {

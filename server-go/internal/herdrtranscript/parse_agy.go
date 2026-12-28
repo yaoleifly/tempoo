@@ -261,7 +261,7 @@ func agyApplyGenericResult(item *Item, e any) {
 	if item.Tool.name() == agyAsk && !isError {
 		result = AgyAnswers(result, item.Tool.vals["input"])
 	}
-	item.Tool.set("result", orUndef(truncate(result, 6000)))
+	item.Tool.set("result", orUndef(truncateResult(result, 6000)))
 	if isError {
 		item.Tool.set("is_error", true)
 	} else {

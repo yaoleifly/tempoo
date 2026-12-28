@@ -475,6 +475,9 @@ func presendOriginalTokens(orig float64, rows []any) float64 {
 			f, _ := usage.Val(k).(float64)
 			return f
 		}
+		if ct := num("contextTokens"); ct > 0 {
+			return math.Max(orig, ct)
+		}
 		return math.Max(orig, computeTotalContextTokens(num("inputTokens"), num("outputTokens"), num("cachedInputTokens")))
 	}
 	return orig
@@ -625,13 +628,23 @@ func (t *turn) presendGenerating(ctx context.Context, model string) error {
 	if t.isAborted() {
 		return nil // the stop wrote the thread idle (see presend)
 	}
-	if _, err := t.r.DB().ExecContext(ctx, `UPDATE chat_threads SET is_generating = 1, model = ?, updated_at = ? WHERE id = ?`, model, jsISO(time.Now()), threadID); err != nil {
+	// A backup model (fallback.go) or a stand-in answers this turn only: the
+	// thread keeps the model it was given, and its next turn tries that first.
+	once := t.backupModel() != "" || t.p.GoEntered != nil && t.p.GoEntered.StandIn
+	set, args := "model = ?, ", []any{model, jsISO(time.Now()), threadID}
+	if once {
+		set, args = "", args[1:]
+	}
+	if _, err := t.r.DB().ExecContext(ctx, `UPDATE chat_threads SET is_generating = 1, `+set+`updated_at = ? WHERE id = ?`, args...); err != nil {
 		return errors.New("presend: generating: " + err.Error())
 	}
 	ev := jsonx.NewObject()
 	ev.Set("id", threadID)
 	ev.Set("isGenerating", true)
 	ev.Set("model", model)
+	if once {
+		ev.Set("ephemeralModel", true)
+	}
 	if err := t.r.Threads.Broadcast(ctx, "thread_generating", broadcastData(ev), nil); err != nil {
 		return err
 	}
@@ -813,7 +826,7 @@ func isTruncationSummary(summary string) bool {
 func compactionIndicatorText(count int, orig, comp float64, truncated bool) string {
 	what := strconv.Itoa(count) + " earlier messages were summarized to save context space."
 	if truncated {
-		what = strconv.Itoa(count) + " earlier messages were removed without an AI summary (the summary model failed) to save context space."
+		what = strconv.Itoa(count) + " earlier messages were removed without an AI summary to save context space."
 	}
 	return "---\n\n🗜️ **Context Compacted**\n\n" + what + "\nTokens: " + localeNumber(orig) + " → " + localeNumber(comp) +
 		" (saved ~" + localeNumber(orig-comp) + ")\n\n---"

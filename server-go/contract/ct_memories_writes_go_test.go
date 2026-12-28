@@ -109,7 +109,7 @@ func TestMemoriesRestoreExact(t *testing.T) {
 	r := c.post("/api/memories/archive/"+esc(aid)+"/restore", map[string]any{}).Want(200)
 	mid := str(dig(r.Obj(), "memory", "id"))
 	t.Cleanup(func() { c.del("/api/memories/" + esc(mid)) })
-	want := `{"success":true,"memory":{"id":"ID","content":"` + dup + `","metadata":{"source":"manual","tags":["k"],"importance":0.7,"accessCount":0},"threadId":null,"messageId":"m-2","userId":null,"createdAt":"T","updatedAt":"T"},"mergedTarget":null}`
+	want := `{"success":true,"memory":{"id":"ID","content":"` + dup + `","metadata":{"source":"manual","tags":["k"],"importance":0.7,"accessCount":0,"restoredAt":"T"},"threadId":null,"messageId":"m-2","userId":null,"createdAt":"T","updatedAt":"T"},"mergedTarget":null}`
 	if got := ctMemRaw(r.Body, mid); got != want {
 		t.Fatalf("restore:\n got %s\nwant %s", got, want)
 	}

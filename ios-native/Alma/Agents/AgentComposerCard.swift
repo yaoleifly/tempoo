@@ -74,11 +74,13 @@ struct AgentMoreButton: View {
 /// the model's name is cut.
 struct AgentEffortButton: View {
     let state: AgentPickerState
-    var onEffort: (_ level: String) -> Void
+    /// nil: the Default row.
+    var onEffort: (_ level: String?) -> Void
     @State private var open = false
 
     var body: some View {
-        ComposerEffortButton(levels: state.efforts, selection: state.effort, unset: state.effortName, open: $open, onSelect: onEffort)
+        ComposerEffortButton(levels: state.efforts, selection: state.effort, unset: state.effortName, open: $open,
+                             onDefault: state.offersDefaultEffort ? { onEffort(nil) } : nil, onSelect: onEffort)
             .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
             .layoutValue(key: ComposerBarLayout.Yields.self, value: true)
     }

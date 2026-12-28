@@ -107,6 +107,7 @@ func (a *App) palette(c *ui.Context) *theme.Palette {
 
 // View builds the main window.
 func (a *App) View(c *ui.Context) {
+	a.looksBuilt(c) // idle_looks.go
 	// The portrait theme.AlmaIcon draws follows Settings → App Icon however
 	// the setting arrived: this window, another, or another device.
 	if k, _ := a.settingAt("general.appIcon").(string); k != "" && k != theme.AppIconKey() {
@@ -117,8 +118,9 @@ func (a *App) View(c *ui.Context) {
 	if a.rc.parent == nil {
 		a.updRestoreFrame() // upd_restore.go: post-update view/route restore
 	}
-	a.hdcLeaveAway() // hdc_state.go: an agent's chat is read only on its page
-	if a.rcView(c) { // another computer's chat shows (rc_host.go)
+	a.hdcLeaveAway()    // hdc_state.go: an agent's chat is read only on its page
+	a.ux34DocksFrame(c) // ux34_side_home.go
+	if a.rcView(c) {    // another computer's chat shows (rc_host.go)
 		return
 	}
 	a.picFrame.Add(1)
@@ -199,7 +201,8 @@ func (a *App) View(c *ui.Context) {
 	a.qwPlOverlays(c, p) // plugin input box, quick pick, confirm (qw_pl_dialogs.go)
 	a.qwPaOverlays(c, p) // prompt apps manager, editor, history (qw_pa_hooks.go)
 	a.rcSideOverlays(c, p)
-	a.rcOverlays(c, p) // this computer's dialogs over the Alma side (rc_host.go)
+	a.ux34DockOverlays(c, p) // ux34_side_home.go
+	a.rcOverlays(c, p)       // this computer's dialogs over the Alma side (rc_host.go)
 	if !a.gwcHideChrome() {
 		// Sonner toasts paint last, above every modal dialog (Crystal, Settings, Capture, etc.).
 		a.toaster(c, p)
@@ -238,9 +241,10 @@ func (a *App) shortcuts(c *ui.Context) {
 		case a.menu != nil:
 			a.menu = nil
 		case a.selectMode:
-			a.selectMode, a.selected = false, map[string]bool{}
+			a.sbLeaveSelect()
 		case a.c1ArtPptEscape(c): // pptx design mode (c1_art_ppt.go)
 		case a.cmpExpandEscape(): // the focused composer's opened box (composer_expand.go)
+		case a.ux34DockEscape(): // the side chat's composer (ux34_side_home.go)
 		case a.hdcEditEscape(): // the focused herdr composer's edit (hdc_resend.go)
 		case a.bpFocusActive(): // bp_focus.go
 			a.bpFocusEsc()
@@ -249,6 +253,7 @@ func (a *App) shortcuts(c *ui.Context) {
 		}
 	}
 	a.cmp.expand.focus, a.cmp.hdcEdit = "", nil // the composer built next says so again
+	a.ux34DocksComposer()
 }
 
 // ghostIcon is Button variant="ghost" size="icon-*": a fixed square (or

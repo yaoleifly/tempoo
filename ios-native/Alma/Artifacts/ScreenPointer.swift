@@ -210,8 +210,8 @@ struct ScreenMouseHint: View {
         ("hand.tap", "Click", "Tap"),
         ("hand.draw", "Drag, select", "Tap, then touch again and slide"),
         ("contextualmenu.and.cursorarrow", "Right-click", "Hold, then lift"),
-        ("arrow.up.and.down", "Scroll", "Slide one finger"),
-        ("plus.magnifyingglass", "Zoom", "Pinch, then slide two fingers"),
+        ("arrow.up.and.down", "Scroll", "Slide one finger, or two when zoomed in"),
+        ("plus.magnifyingglass", "Zoom", "Pinch, then slide one finger to look around"),
     ]
 
     var body: some View {

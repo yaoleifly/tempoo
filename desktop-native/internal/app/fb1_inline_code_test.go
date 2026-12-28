@@ -46,12 +46,12 @@ func TestFb1InlineCodeFromTheme(t *testing.T) {
 func TestTcEditorInlineCodeDefault(t *testing.T) {
 	e := &tcEditor{typ: "light", base30: tcDefaultBase30()}
 	e.base30["one_bg"], e.base30["white"] = "#f7f5f0", "#23211e"
-	bg := e.inlineCodeDefault("inline_code_bg")
+	bg := e.optionalDefault("inline_code_bg")
 	if bg == "#f7f5f0" || bg == "#000000" {
 		t.Fatalf("default fill %s", bg)
 	}
 	e.base30["inline_code_bg"] = "#fbeee0"
-	if got := e.inlineCodeDefault("inline_code_bg"); got != bg {
+	if got := e.optionalDefault("inline_code_bg"); got != bg {
 		t.Fatalf("the default moved with the set value: %s vs %s", got, bg)
 	}
 	// Simple mode regenerates the table from four colors; the inline code

@@ -39,8 +39,8 @@ struct AppSettings: Sendable, Equatable {
     /// "Still notify when a child needs me" (settings.ui.notifyLeadChildNeedsYou, on unless set false).
     var notifyLeadChildNeedsYou: Bool
     var favoriteModels: [String]
-    /// Settings → Chat "Auto-collapse reasoning": live thinking stays folded until opened.
-    var autoCollapseReasoning: Bool
+    /// Settings → Chat "Tool calls" and "Fold thinking" (Chat/ActivityFolding.swift).
+    var folding: ActivityFolding
     /// The Mac sidebar's workspaces: named groups of its projects.
     var spaces: [SidebarSpace]
     /// Settings → Chat → Companion persona (chat.companionEnabled, on unless
@@ -80,7 +80,7 @@ struct AppSettings: Sendable, Equatable {
         muteLeadChildNotifications = json?["ui"]?["muteLeadChildNotifications"]?.bool ?? true
         notifyLeadChildNeedsYou = json?["ui"]?["notifyLeadChildNeedsYou"]?.bool ?? true
         favoriteModels = json?["favoriteModels"]?.array?.compactMap(\.string) ?? []
-        autoCollapseReasoning = json?["chat"]?["autoCollapseReasoning"]?.bool ?? false
+        folding = ActivityFolding(json)
         spaces = SidebarSpace.decode(json?["ui"]?["sidebarSpaces"])
         companion = json?["chat"]?["companionEnabled"]?.bool ?? true
         herdrEnabled = json?["general"]?["herdrEnabled"]?.bool ?? true
@@ -151,7 +151,8 @@ final class AlmaAPI: Sendable {
     /// path, such as a file on the Mac an agent may write again, is fetched
     /// every time.
     static func isImmutable(_ path: String) -> Bool {
-        (path.hasPrefix("/api/gallery/cache/") || path.hasPrefix("/api/herdr/image/")) && !path.contains("?")
+        (path.hasPrefix("/api/gallery/cache/") || path.hasPrefix("/api/herdr/image/")
+            || path.hasPrefix("/api/bots/pictures/")) && !path.contains("?")
     }
 
     func check(_ r: HTTPResponse) throws -> HTTPResponse {
@@ -236,6 +237,10 @@ final class AlmaAPI: Sendable {
     func setUISwitch(_ key: String, _ on: Bool) async throws -> AppSettings {
         let r = try check(await backend.put("/api/settings", json: .object(["ui": .object([key: .bool(on)])])))
         return AppSettings(r.json)
+    }
+
+    func setFolding(_ change: ActivityFolding.Change) async throws -> AppSettings {
+        AppSettings(try check(await backend.put("/api/settings", json: change.body)).json)
     }
 
     func setBackgroundModel(_ m: BackgroundModel, _ id: String?) async throws -> AppSettings {
@@ -739,6 +744,37 @@ final class AlmaAPI: Sendable {
     func forgetImage(url: String) {
         guard let disk, let scope, let path = Self.backendImagePath(for: url), Self.isImmutable(path) else { return }
         disk.remove(DiskCache.key(scope, path, ""))
+        disk.remove(DiskCache.key(scope, path, Self.smallCopy))
+    }
+
+    /// The disk cache's version of a picture's small copy, beside "" for the
+    /// picture itself.
+    static let smallCopy = "small"
+
+    /// Whether the computer makes a small copy of the picture at `path`.
+    static func hasSmallCopy(_ path: String) -> Bool {
+        path.hasPrefix("/api/gallery/cache/") || path.hasPrefix("/api/files-abs-binary?")
+            || path.hasPrefix("/api/herdr/image/") || path.hasPrefix("/api/herdr/sent?") || path.hasPrefix("/api/herdr/file?")
+    }
+
+    /// The picture as a chat needs it to draw it `tall` pixels high. A
+    /// computer's screenshot is a megabyte and more, of which a phone shows
+    /// a third, and over the relay all of it was waited for (#707). Opening,
+    /// saving and sharing ask for the picture itself, `imageData`; once that
+    /// is here the chat uses it too. An older computer sends the picture
+    /// whichever is asked for, and it is kept as what it is.
+    func chatImageData(url: String, tall: Int) async throws -> Data {
+        guard tall > 0, !url.hasPrefix("data:"), let path = Self.backendImagePath(for: url), Self.hasSmallCopy(path) else {
+            return try await imageData(url: url)
+        }
+        let ask = path + (path.contains("?") ? "&" : "?") + "preview=\(tall)"
+        guard let scope, let disk, Self.isImmutable(path) else { return try check(await backend.get(ask)).body }
+        let whole = DiskCache.key(scope, path, ""), small = DiskCache.key(scope, path, Self.smallCopy)
+        if let hit = disk.data(for: whole) ?? disk.data(for: small) { return hit }
+        let answer = try check(await backend.get(ask))
+        let isSmall = answer.headers.contains { $0.key.caseInsensitiveCompare("x-alma-preview") == .orderedSame }
+        disk.store(answer.body, for: isSmall ? small : whole)
+        return answer.body
     }
 
     /// Fetch bytes for an image URL the server handed us. Host-local gallery

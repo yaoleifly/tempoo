@@ -290,18 +290,6 @@ func setAgentsFlag(sk *jsonx.Object, on bool) {
 	}
 }
 
-// dropAlmaCopies is l without the skills whose SKILL.md Alma wrote.
-func dropAlmaCopies(l []*jsonx.Object) []*jsonx.Object {
-	out := l[:0:0]
-	for _, sk := range l {
-		if full, _ := sk.Val("fullContent").(string); strings.Contains(full, AgentMarker) {
-			continue
-		}
-		out = append(out, sk)
-	}
-	return out
-}
-
 // updateAgents is PUT /api/skills/:id {agents}: the built-in skill copied
 // into the coding agents' skill folders, or Alma's copies taken back.
 func (s *Service) updateAgents(w http.ResponseWriter, r *http.Request, db *sql.DB, v any) error {
@@ -339,7 +327,7 @@ func (s *Service) updateAgents(w http.ResponseWriter, r *http.Request, db *sql.D
 		return nil
 	}
 	setAgentsFlag(sk, agentCopyOn(name, dirs))
-	snap := sk.Clone()
+	snap := withText(sk)
 	s.mu.Unlock()
 	if s.Broadcast != nil {
 		s.Broadcast("skill_updated", snap)

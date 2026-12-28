@@ -35,7 +35,7 @@ func TestI957PhoneHoldOutlivesItsSocket(t *testing.T) {
 	}
 	s := &Service{Runtime: r}
 	open := func() *ScreenView {
-		v, closed := s.OpenScreen(pane, &scrConn{})
+		v, closed := s.OpenScreen(pane, false, &scrConn{})
 		if closed != nil {
 			t.Fatal(closed)
 		}

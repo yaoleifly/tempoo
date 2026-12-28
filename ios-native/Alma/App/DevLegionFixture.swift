@@ -32,6 +32,10 @@ enum DevLegionFixture {
                 return (200, ["ops": []])
             case ("POST", "/api/legion/answer"):
                 if let ask = input?["ask"]?.string { answered.insert(ask) }
+                if let log = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_PROMPT_LOG"], let body, let line = String(data: body, encoding: .utf8) {
+                    let old = (try? String(contentsOfFile: log, encoding: .utf8)) ?? ""
+                    try? (old + line + "\n").write(toFile: log, atomically: true, encoding: .utf8)
+                }
                 return (200, ["ok": true])
             case ("POST", "/api/legion/pause"):
                 paused = input?["paused"]?.bool ?? !paused
@@ -78,6 +82,9 @@ enum DevLegionFixture {
                          "options": ["once_more", "withdraw"]])
             asks.append(["id": "ask-2", "from": "charlie", "at": now(60),
                          "text": "Should the v1 webhook route stay, or can it go?", "options": []])
+            asks.append(["id": "ask-3", "from": "bravo", "at": now(30), "text": "Run the leap-year test now?", "options": ["Yes", "After the merge"]])
+            // One bravo's own agent waits with: answered in its conversation.
+            asks.append(["id": "ask-4", "from": "bravo", "at": now(10), "auto": true, "text": "Allow go test ./billing/...?", "options": []])
         }
         let rounds: [JSONValue] = [
             ["title": "Take the payments core", "tasks": [

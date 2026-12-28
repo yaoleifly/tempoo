@@ -1,7 +1,8 @@
 // A tool call waiting on the user's OK (a Bash command, say), answered
-// from the phone: Deny, Allow in Chat, Allow. Shown under the step that
-// asked, while the server still holds the request; afterwards the step's
-// own row says what happened.
+// from the phone: Deny, Allow in Chat, Allow. Shown over the chat's composer
+// (ComposerApprovals), on a subagent's page under the step that asked, while
+// the server still holds the request; afterwards the step's own row says
+// what happened.
 
 import SwiftUI
 
@@ -23,6 +24,12 @@ struct ApprovalCard: View {
     @State private var sending = false
     @State private var chosenAction: String?
 
+    private var asked: String? {
+        if let c = request.command, !c.isEmpty { return c }
+        guard request.description?.isEmpty ?? true, let m = request.message, !m.isEmpty else { return nil }
+        return m
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
@@ -31,7 +38,7 @@ struct ApprovalCard: View {
                 Text(LocalizedStringKey(request.title.isEmpty ? "Allow Bash Command?" : request.title))
                     .font(.subheadline.weight(.semibold))
             }
-            if let c = request.command, !c.isEmpty {
+            if let c = asked {
                 Text(c)
                     .font(.system(.footnote, design: .monospaced))
                     .lineLimit(6)

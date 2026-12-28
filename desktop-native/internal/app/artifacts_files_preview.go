@@ -614,7 +614,7 @@ func (a *App) artImageView(c *ui.Context, p *theme.Palette, s *artState) {
 		v.panY += dy
 	}
 	area.Children(func() {
-		ui.Image(c, v.img).Size(v.imgW*z, v.imgH*z).Shrink(0).Translate(v.panX, v.panY)
+		movingImage(c, v.img, v.imgPlay).Size(v.imgW*z, v.imgH*z).Shrink(0).Translate(v.panX, v.panY)
 	})
 }
 

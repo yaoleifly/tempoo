@@ -19,21 +19,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { HerdrCoreIds } from './core-ids';
 import { HerdrService } from './index';
 
-const stub = vi.hoisted(() => ({
-    oc: (_cwd: string, _since: number): string | null => null,
-    grok: (_cwd: string, _since: number): string | null => null,
-}));
-
-vi.mock('./opencode-history', async importOriginal => ({
-    ...(await importOriginal<typeof import('./opencode-history')>()),
-    opencodeSessionFor: (cwd: string, since: number) => stub.oc(cwd, since),
-}));
-
-vi.mock('./grok-history', async importOriginal => ({
-    ...(await importOriginal<typeof import('./grok-history')>()),
-    grokSessionFor: (cwd: string, since: number) => stub.grok(cwd, since),
-}));
-
 const TESTDATA = path.join(__dirname, '..', '..', 'server-go', 'internal', 'herdr', 'testdata');
 const GOLDEN = path.join(TESTDATA, 'paneextras-golden.jsonl');
 
@@ -144,11 +129,11 @@ async function runCase(c: Json, dir: string): Promise<unknown> {
         rec(['grokSince', id, agent ?? null]);
         return env.grokSince?.[id] ?? 0;
     };
-    stub.oc = (cwd, since) => {
+    s.resolveOpencodeSession = (_id: string, cwd: string, _title: string, since: number) => {
         rec(['ocSession', cwd, since]);
         return env.oc?.[cwd] ?? null;
     };
-    stub.grok = (cwd, since) => {
+    s.resolveGrokSession = (_id: string, cwd: string, since: number) => {
         rec(['grokSession', cwd, since]);
         return env.grok?.[cwd] ?? null;
     };
@@ -169,6 +154,8 @@ async function runCase(c: Json, dir: string): Promise<unknown> {
         return has('piRuns', id);
     };
     s.piGoalGoesOn = (id: string) => has('piGoal', id);
+    s.panePermissionMode = (id: string) => env.perm?.[id];
+    s.paneHealthOf = () => ({ limit: null, disc: null, bareShell: false });
     s.subagentsRunning = (id: string) => has('subagents', id);
     s.sessionTitle = () => null;
     s.paneTurns.get = (id: string, session: string | null | undefined) => {

@@ -159,8 +159,9 @@ object AgentFind {
         return when (item.kind) {
             // A quote on top shows as its card; the bubble is the rest.
             // Board context folds away under the bubble: not searched.
+            // A note shows its chip alone until it is opened.
             HerdrChatItem.Kind.User -> BoardContext.split(AgentQueued.display(text)).first.let { said ->
-                if (cites[item.id] == null) said else HerdrQuote.splitAll(said)?.second ?: said
+                me.yetone.alma.chat.RelayNote.of(said)?.title ?: if (cites[item.id] == null) said else HerdrQuote.splitAll(said)?.second ?: said
             }
             HerdrChatItem.Kind.Assistant -> HerdrQuote.shown(text)
             else -> null

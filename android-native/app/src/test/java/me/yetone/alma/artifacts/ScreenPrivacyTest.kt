@@ -48,13 +48,27 @@ class ScreenPrivacyTest {
         assertEquals("off" to false, p.status("off", choice = true))
         p.reconnected()
         assertEquals("unsupported" to false, p.status("unsupported", choice = true))
-        assertEquals("unsupported", p.flipped("unsupported", on = true))
         assertNull(p.flipped(null, on = true))
+    }
+
+    /** The computer couldn't put it up (Windows, for three weeks): the row
+     *  stays, says so, and turns off (Discord: SayaGoodBye). */
+    @Test fun failedSaysSoAndTurnsOff() {
+        val p = ScreenPrivacy()
+        assertEquals("off" to true, p.status("off", choice = true))
+        assertFalse(ScreenPrivacy.failed(true, "off"))
+        val (state, _) = p.status("unsupported", choice = true)
+        assertTrue(ScreenPrivacy.offered(state))
+        assertTrue(ScreenPrivacy.shownOn(true, state))
+        assertTrue(ScreenPrivacy.failed(true, state))
+        assertEquals("off", p.flipped(state, on = false))
+        assertFalse(ScreenPrivacy.failed(false, "off"))
+        assertEquals("on", p.flipped("off", on = true))
     }
 
     @Test fun theSwitchShowsOnlyWhenOfferedAndReadsOffWhileLifted() {
         assertFalse(ScreenPrivacy.offered(null))
-        assertFalse(ScreenPrivacy.offered("unsupported"))
+        assertTrue(ScreenPrivacy.offered("unsupported"))
         assertTrue(ScreenPrivacy.offered("off"))
         assertTrue(ScreenPrivacy.offered("dismissed"))
         assertTrue(ScreenPrivacy.shownOn(true, "on"))

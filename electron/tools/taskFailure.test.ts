@@ -114,6 +114,17 @@ describe('describeFailure', () => {
         expect(providerErrorWins(real, new Error('429'))).toBe(real);
     });
 
+    it('an explicit stop during retry wins over a stale stream failure, unlike a timeout', () => {
+        const socket = new Error('connection closed');
+        const stopped = new AbortController();
+        stopped.abort(new DOMException('Stopped by request', 'AbortError'));
+        expect(describeFailure(providerErrorWins(socket, socket, stopped.signal)).message).toBe('Generation stopped');
+        const timeout = new AbortController();
+        timeout.abort(new DOMException('time limit', 'TimeoutError'));
+        expect(providerErrorWins(socket, socket, timeout.signal)).toBe(socket);
+        expect(providerErrorWins(socket, socket, new AbortController().signal)).toBe(socket);
+    });
+
     it('streamErrorOf reads a plain object, a string, and anything else', () => {
         expect(streamErrorOf('boom').message).toBe('boom');
         expect(streamErrorOf({ code: 1 }).message).toBe('{"code":1}');

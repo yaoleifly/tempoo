@@ -352,6 +352,9 @@ export function createPtcExecutorTool(siblingTools: Record<string, unknown>, opt
 
             // --- approval (single review point; auto-approved when the setting is on) ---
             const codePreview = code.length > 4000 ? `${code.slice(0, 4000)}\n…(truncated)` : code;
+            // Like Bash (bash.ts), a subagent's run_script skips the card:
+            // Decide approves metadata.isSubagent without asking.
+            const isSubagent = ctx?.sessionId?.startsWith('subagent:') === true;
             const approval = await requestToolApproval({
                 source: 'ptc',
                 title: 'Allow run_script (programmatic tool calling)?',
@@ -360,7 +363,7 @@ export function createPtcExecutorTool(siblingTools: Record<string, unknown>, opt
                 cancelLabel: 'Deny',
                 type: 'warning',
                 threadId: ctx?.threadId,
-                metadata: { toolCallId, source: ctx?.source },
+                metadata: { toolCallId, source: ctx?.source, isSubagent },
                 abortSignal,
             });
             if (!approval.approved) {

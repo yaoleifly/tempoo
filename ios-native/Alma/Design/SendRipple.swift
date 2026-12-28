@@ -45,6 +45,8 @@ extension View {
     /// effect draws a UIKit view (a scroller, a web view, a field) blank or
     /// as a "no entry" sign even while it is off, so the effect sits on the
     /// paragraphs and bubbles, never on a row that holds a table or code.
+    /// A flight's or a handover's mark is such a view too: `sendFlightTarget`
+    /// and `bubbleSpot` go after this, outside the effect.
     ///
     /// Text under the water is never selectable: selectable text inside a
     /// layer effect (even one switched off) keeps a long press for itself

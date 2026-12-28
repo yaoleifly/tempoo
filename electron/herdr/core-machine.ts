@@ -13,7 +13,7 @@ import {
 import { AGY_COMMAND, presenceConversation } from './agy-session';
 import { isPiAgent, ompSessionDirName, piArgvResumeId, piResumes, piSessionDirName, piSessionFileName } from './pi-session';
 import { parsePiPidSession, piExtLabel } from './pi-live';
-import { grokHistoryCopyDir, grokSameDir } from './grok-history';
+import { grokHistoryCopyDir, grokProjectOf, grokSameDir } from './grok-history';
 
 /**
  * herdr-core's other machines, as Alma reads them.
@@ -76,7 +76,7 @@ const SYNC_MS = 800;
  *   S <mtime s> <size> <path>                         a recent pi/omp session file
  *   A <pid> <command line and environment>            an agy process
  *   K <pid> <mtime s> <path>                          a presence lock an agy process holds
- *   G <mtime s> <size> <path>                         a recent Grok Build chat_history.jsonl
+ *   G <mtime s> <size> <path>                         a recent Grok Build session's chat
  */
 export function lookScript(claudePids: number[], piPids: number[] = [], agy = false, grok = false): string {
     const ok = (pids: number[]) => pids.filter(p => Number.isInteger(p) && p > 0);
@@ -119,6 +119,14 @@ if [ -d "$gd" ]; then
     find "$gd" -name 'chat_history.jsonl' -mtime -${PI_LOOK_DAYS} -exec stat -f 'G %m %z %N' {} + 2>/dev/null
   else
     find "$gd" -name 'chat_history.jsonl' -mtime -${PI_LOOK_DAYS} -exec stat -c 'G %Y %s %n' {} + 2>/dev/null
+  fi
+fi
+gt="\${GROK_HOME:-$HOME/.grok}/agent-host/projects"
+if [ -d "$gt" ]; then
+  if [ "$os" = Darwin ]; then
+    find "$gt" -path '*/agent-transcripts/*/*.jsonl' ! -path '*/subagents/*' -mtime -${PI_LOOK_DAYS} -exec stat -f 'G %m %z %N' {} + 2>/dev/null
+  else
+    find "$gt" -path '*/agent-transcripts/*/*.jsonl' ! -path '*/subagents/*' -mtime -${PI_LOOK_DAYS} -exec stat -c 'G %Y %s %n' {} + 2>/dev/null
   fi
 fi
 `
@@ -495,14 +503,20 @@ export class RemoteMachine {
             const sessDir = path.posix.dirname(file);
             const id = path.posix.basename(sessDir);
             if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) continue;
-            const projEnc = path.posix.basename(path.posix.dirname(sessDir));
-            let dir = '';
-            try {
-                dir = decodeURIComponent(projEnc);
-            } catch {
-                continue;
+            const project = path.posix.dirname(sessDir);
+            if (path.posix.basename(project) === 'agent-transcripts') {
+                // The new place (grok-history.ts, grokProjectOf).
+                const name = path.posix.basename(path.posix.dirname(project));
+                if (path.posix.basename(file) !== `${id}.jsonl` || !cwds.some(cand => grokProjectOf(name, cand, 'linux'))) continue;
+            } else {
+                let dir = '';
+                try {
+                    dir = decodeURIComponent(path.posix.basename(project));
+                } catch {
+                    continue;
+                }
+                if (!dir || !cwds.some(cand => grokSameDir(dir, cand, 'linux'))) continue;
             }
-            if (!dir || !cwds.some(cand => grokSameDir(dir, cand, 'linux'))) continue;
             if (st.mtimeMs >= since && (!best || st.mtimeMs > best.t)) best = { id, t: st.mtimeMs };
         }
         return best?.id ?? null;
@@ -725,7 +739,7 @@ export class RemoteMachine {
             const roots = [...new Set([...(this.look?.agy.values() ?? [])].map(a => a.root))].map(shq).join(' ');
             line = `for r in ${roots} "$HOME"/.gemini/*; do ls "$r/brain/${sessionId.toLowerCase()}/.system_generated/logs/transcript.jsonl" 2>/dev/null; done`;
         } else if (agent === 'grok') {
-            line = `for g in "\${GROK_HOME:-}" "$HOME/.grok"; do [ -n "$g" ] && ls "$g"/sessions/*/${sessionId}/chat_history.jsonl 2>/dev/null; done`;
+            line = `for g in "\${GROK_HOME:-}" "$HOME/.grok"; do [ -n "$g" ] && ls "$g"/sessions/*/${sessionId}/chat_history.jsonl "$g"/agent-host/projects/*/agent-transcripts/${sessionId}/${sessionId}.jsonl 2>/dev/null; done`;
         } else return null;
         // The one written last.
         const r = await this.exec(this.name, `set -- $(${line}); [ $# -gt 0 ] && ls -t "$@" 2>/dev/null | head -n 1 | sed 's/^/N /'`, 20);
@@ -781,7 +795,7 @@ export class RemoteMachine {
     private async mirrorGrok(sessionId: string, remoteChat: string): Promise<string | null> {
         const remoteDir = path.posix.dirname(remoteChat);
         const localDir = mirrorPath(this.mirrorDir, this.name, remoteDir);
-        const localChat = path.join(localDir, 'chat_history.jsonl');
+        const localChat = path.join(localDir, path.posix.basename(remoteChat));
         const localRewind = path.join(localDir, 'rewind_points.jsonl');
         const remoteRewind = path.posix.join(remoteDir, 'rewind_points.jsonl');
         const s = this.syncs.get(localChat) ?? { at: 0, run: null };
@@ -790,7 +804,7 @@ export class RemoteMachine {
             s.at = this.now();
             s.run = (async () => {
                 await syncCopy(this.exec, this.name, remoteChat, localChat).catch(() => {});
-                await syncCopy(this.exec, this.name, remoteRewind, localRewind).catch(() => {});
+                if (path.posix.basename(remoteChat) === 'chat_history.jsonl') await syncCopy(this.exec, this.name, remoteRewind, localRewind).catch(() => {});
             })().finally(() => (s.run = null));
         }
         if (s.run) await s.run;

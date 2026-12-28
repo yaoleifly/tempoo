@@ -37,7 +37,7 @@ func TestE2EHdcTurnJump(t *testing.T) {
 	tt.Frame()
 	e.until(t, "p2 transcript", func() bool { return tt.HasText("Question number 4") })
 	// The suggestion bar shortens the view; jump once it is there.
-	e.until(t, "suggestion", func() bool { return tt.HasText("Run the tests") })
+	e.until(t, "suggestion", func() bool { return e.offers("Run the tests") })
 	e.idle(300 * 1e6)
 	y := func(s string) float32 {
 		r, ok := tt.Find(s)

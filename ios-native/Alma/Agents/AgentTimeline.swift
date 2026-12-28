@@ -21,12 +21,43 @@ enum AgentTimeSection: Int, CaseIterable, Identifiable {
 
     /// A chat with no time (a shell, or no session file) is in Earlier.
     static func of(_ date: Date?, now: Date = .now, calendar: Calendar = .current) -> AgentTimeSection {
-        guard let date else { return .earlier }
-        let today = calendar.startOfDay(for: now)
-        if date >= today { return .today }
-        if let y = calendar.date(byAdding: .day, value: -1, to: today), date >= y { return .yesterday }
-        if let w = calendar.date(byAdding: .day, value: -6, to: today), date >= w { return .week }
-        return .earlier
+        Days(now: now, calendar: calendar).section(date)
+    }
+
+    /// Where the sections begin, asked of the calendar once for a whole list.
+    struct Days {
+        private let today: Date, yesterday: Date?, week: Date?
+
+        init(now: Date = .now, calendar: Calendar = .current) {
+            today = calendar.startOfDay(for: now)
+            yesterday = calendar.date(byAdding: .day, value: -1, to: today)
+            week = calendar.date(byAdding: .day, value: -6, to: today)
+        }
+
+        func section(_ date: Date?) -> AgentTimeSection {
+            guard let date else { return .earlier }
+            if date >= today { return .today }
+            if let yesterday, date >= yesterday { return .yesterday }
+            if let week, date >= week { return .week }
+            return .earlier
+        }
+    }
+
+    /// `tabs` by section, each newest first unless `inOrder`. Sorts places,
+    /// not the tabs: moving those about was most of the work (postmortem/688).
+    static func group(_ tabs: [HerdrTab], inOrder: Bool, now: Date = .now, calendar: Calendar = .current, at: (HerdrTab) -> Date?) -> [AgentTimeSection: [HerdrTab]] {
+        let dates = tabs.map(at)
+        var order = Array(tabs.indices)
+        if !inOrder {
+            order.sort { a, b in
+                let x = dates[a] ?? .distantPast, y = dates[b] ?? .distantPast
+                return x == y ? a < b : x > y
+            }
+        }
+        let days = Days(now: now, calendar: calendar)
+        var out: [AgentTimeSection: [HerdrTab]] = [:]
+        for i in order { out[days.section(dates[i]), default: []].append(tabs[i]) }
+        return out
     }
 
     /// The list row's time: the clock today, then "Yesterday", the weekday

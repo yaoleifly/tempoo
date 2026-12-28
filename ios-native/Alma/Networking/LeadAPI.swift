@@ -496,9 +496,14 @@ struct LeadAPI: Sendable {
         return links
     }
 
-    func all() async throws -> [LeadSummary] {
-        let j = try Self.check(try await backend.get("/api/lead/all"))
-        return (j["leads"]?.array ?? []).compactMap(LeadSummary.init)
+    /// Every lead, and the id of every Alma chat a lead has started, put away
+    /// ones too (none from an older Alma).
+    func all() async throws -> (leads: [LeadSummary], childThreads: [String]) {
+        Self.all(try Self.check(try await backend.get("/api/lead/all")))
+    }
+
+    static func all(_ j: JSONValue) -> (leads: [LeadSummary], childThreads: [String]) {
+        ((j["leads"]?.array ?? []).compactMap(LeadSummary.init), (j["childThreads"]?.array ?? []).compactMap(\.string))
     }
 
     @discardableResult

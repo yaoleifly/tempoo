@@ -152,15 +152,19 @@ func TestZ5ActWheel(t *testing.T) {
 func TestZ5TaskFloor(t *testing.T) {
 	a := New()
 	defer a.Close()
-	live, n := true, 8
+	live, n, letGo := true, 8, false
 	a.w5().winH = 800 // the window, as the main view records it
 	var boxH float32
 	tt := ui.NewTester(func(c *ui.Context) {
+		if letGo {
+			letGo = false
+			a.w5FloorLetGo(c)
+		}
 		ui.Column(c).Fill().Children(func() {
 			box := a.z5TaskFloor("k", live, 300, ui.Scroll(c.Key("sc")).FillWidth().MaxHeight(300))
 			boxH = box.Bounds().H
 			box.Children(func() {
-				a.z5TaskFloorContent("k", ui.Column(c).FillWidth()).Children(func() {
+				a.z5TaskFloorContent(c, "k", ui.Column(c).FillWidth()).Children(func() {
 					for i := range n {
 						ui.Box(c.Key(fmt.Sprint(i))).FillWidth().Height(20)
 					}
@@ -182,6 +186,19 @@ func TestZ5TaskFloor(t *testing.T) {
 	settle()
 	if h := boxH; h < 159 {
 		t.Errorf("shrank while live: %.1f", h)
+	}
+	letGo = true // the user folded a tool's steps
+	settle()
+	if h := boxH; h > 60.5 {
+		t.Errorf("a fold by hand left %.1f, want 60", h)
+	}
+	tt.Advance(w5FloorHand)
+	n = 8
+	settle()
+	n = 3 // by itself again: held
+	settle()
+	if h := boxH; h < 159 {
+		t.Errorf("shrank by itself after a fold by hand: %.1f", h)
 	}
 	n = 40 // taller than the cap
 	settle()

@@ -99,6 +99,7 @@ func (a *App) ux18CloseSearch() {
 
 // ux18SearchRoot is the folder of the open chat's workspace.
 func (a *App) ux18SearchRoot() (root, name, why string) {
+	defer pathsPatient()() // slow_paths.go
 	id, _ := a.palWorkspace()
 	if id == "" {
 		return "", "", i18n.T("projectSearch.noWorkspace", "This chat has no workspace to search")

@@ -154,6 +154,7 @@ func (rt *engine) dragMove(x, y float32) {
 			done := options.Done
 			options.Done = func(result transfer.Result) {
 				rt.drag = nil
+				rt.buttonHeld = false // alma patch: the system took the release
 				if p := rt.pressed; p != nil {
 					p.pressed = false
 					rt.pressed = nil

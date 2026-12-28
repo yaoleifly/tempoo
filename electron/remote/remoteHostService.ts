@@ -1,11 +1,12 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { databaseService } from '../database-sqlite';
 import type { RemoteHost } from '../database-schema';
-import { shq, remoteCdExpr, splitSshTarget } from './sshConfig';
+import { BAD_SSH_TARGET, isSshFlag, shq, remoteCdExpr, splitSshTarget } from './sshConfig';
 
 export type { RemoteHost };
 
@@ -126,10 +127,20 @@ function windowsSshProbe(): WindowsSshProbe {
     } catch (e) {
         version = String((e as { stdout?: string }).stdout ?? '');
     }
-    const roots = [process.env.ProgramW6432, process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs')];
-    const gitSsh = roots.filter((r): r is string => !!r).map(r => path.join(r, 'Git', 'usr', 'bin', 'ssh.exe')).find(f => fs.existsSync(f));
+    const roots = [
+        process.env.ProgramW6432,
+        process.env.ProgramFiles,
+        process.env['ProgramFiles(x86)'],
+        process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs'),
+    ];
+    const gitSsh = roots
+        .filter((r): r is string => !!r)
+        .map(r => path.join(r, 'Git', 'usr', 'bin', 'ssh.exe'))
+        .find(f => fs.existsSync(f));
     const probe: WindowsSshProbe = { version: version.trim(), agentHasKeys: gitSsh ? run('ssh-add', ['-l']).code === 0 : false, gitSsh };
-    console.log(`[Remote] ssh on Windows: ${probe.version || 'none'}${gitSsh ? `, Git's at ${gitSsh}` : ''}${probe.agentHasKeys ? ', keys in ssh-agent' : ''} → ${windowsSsh(probe)}`);
+    console.log(
+        `[Remote] ssh on Windows: ${probe.version || 'none'}${gitSsh ? `, Git's at ${gitSsh}` : ''}${probe.agentHasKeys ? ', keys in ssh-agent' : ''} → ${windowsSsh(probe)}`
+    );
     return probe;
 }
 
@@ -138,14 +149,39 @@ function sshMux(): boolean {
     return process.platform !== 'win32';
 }
 
-export function buildSshArgs(host: RemoteHost, opts?: { forTty?: boolean }): string[] {
+/**
+ * A file helper's runs. They share the signed-in connection like any other run
+ * (a security key is touched once per host, not once per run), and on a
+ * timeout leave it open: it may carry live chats.
+ */
+export interface SshShare {
+    /** Never reset the shared connection. */
+    independent?: boolean;
+    /** Sign in on a connection of its own (the retry of a start). */
+    alone?: boolean;
+}
+
+export function buildSshArgs(host: RemoteHost, opts?: { forTty?: boolean } & SshShare): string[] {
+    if (isSshFlag(host.sshTarget)) throw new Error(BAD_SSH_TARGET);
     const args: string[] = ['-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4', '-o', 'StrictHostKeyChecking=accept-new'];
     if (!opts?.forTty) {
         args.push('-o', 'BatchMode=yes');
     }
     // ControlMaster multiplexing: unsupported by Windows OpenSSH — skip there.
     if (sshMux()) {
-        args.push('-o', 'ControlMaster=auto', '-o', `ControlPath=${path.join(controlSocketDir(), '%C')}`, '-o', `ControlPersist=${CONTROL_PERSIST_SECONDS}`);
+        if (opts?.alone) {
+            // Said out loud, so ~/.ssh/config cannot share it either.
+            args.push('-o', 'ControlMaster=no', '-o', 'ControlPath=none');
+        } else {
+            args.push(
+                '-o',
+                'ControlMaster=auto',
+                '-o',
+                `ControlPath=${path.join(controlSocketDir(), '%C')}`,
+                '-o',
+                `ControlPersist=${CONTROL_PERSIST_SECONDS}`
+            );
+        }
     }
     if (host.port) args.push('-p', String(host.port));
     if (host.identityFile) args.push('-i', host.identityFile);
@@ -267,7 +303,11 @@ export function sshTimeout(host: RemoteHost, secs: number, phase: 'sign-in' | 'c
  * Run a POSIX shell script on the host and wait for it. The script is wrapped
  * in `sh -c '...'` so the user's login shell (fish, csh, …) never parses it.
  */
-export function execOnHost(hostId: string, script: string, opts?: { stdin?: Buffer | string; timeoutMs?: number }): Promise<HostExecResult> {
+export function execOnHost(
+    hostId: string,
+    script: string,
+    opts?: { stdin?: Buffer | string; timeoutMs?: number } & SshShare
+): Promise<HostExecResult> {
     return runOnHost(hostId, `sh -c ${shq(script)}`, opts);
 }
 
@@ -275,10 +315,14 @@ export function execOnHost(hostId: string, script: string, opts?: { stdin?: Buff
  * Run `remote` as the host's own shell reads it. A run with no signed-in
  * connection to share gets sshTimeouts.signInGraceMs more.
  */
-async function runOnHost(hostId: string, remote: string, opts?: { stdin?: Buffer | string; timeoutMs?: number; quiet?: boolean }): Promise<HostExecResult> {
+async function runOnHost(
+    hostId: string,
+    remote: string,
+    opts?: { stdin?: Buffer | string; timeoutMs?: number; quiet?: boolean } & SshShare
+): Promise<HostExecResult> {
     const host = getRemoteHost(hostId);
-    const args = [...buildSshArgs(host), host.sshTarget, remote];
-    const signingIn = !(await masterUp(host));
+    const args = [...buildSshArgs(host, opts), host.sshTarget, remote];
+    const signingIn = opts?.alone || !(await masterUp(host));
     const timeoutMs = (opts?.timeoutMs ?? 30_000) + (signingIn ? sshTimeouts.signInGraceMs : 0);
     // A probe's failure is not the host's status.
     const mark = (partial: Omit<RemoteHostStatus, 'checkedAt'>) => {
@@ -294,13 +338,16 @@ async function runOnHost(hostId: string, remote: string, opts?: { stdin?: Buffer
             if (settled) return;
             settled = true;
             let phase: 'sign-in' | 'command' | '' = '';
-            if (sshMux()) phase = signingIn && !(await masterUp(host)) ? 'sign-in' : 'command';
+            if (sshMux() && !opts?.alone) {
+                if (signingIn && !(await masterUp(host))) phase = 'sign-in';
+                else if (!opts?.independent) phase = 'command'; // says the connection was reset
+            }
             child.kill('SIGKILL');
             const { mark: short, message } = sshTimeout(host, Math.round(timeoutMs / 1000), phase);
             mark({ state: 'error', error: short });
             // A master that is up and still didn't run the command may ride a
             // dead connection: nuke the socket so the next attempt handshakes fresh.
-            void resetControlMaster(hostId);
+            if (!opts?.independent) void resetControlMaster(hostId);
             reject(new Error(message));
         }, timeoutMs);
 
@@ -438,7 +485,9 @@ export async function testConnection(hostId: string): Promise<{ ok: boolean; lat
         const lines = result.stdout.split('\n');
         const okIndex = lines.indexOf('__alma_ok__');
         if (okIndex === -1) {
-            const error = (await isWindowsHost(hostId)) ? windowsHostError(getRemoteHost(hostId)).message : result.stderr.trim() || 'Unexpected response from remote shell';
+            const error = (await isWindowsHost(hostId))
+                ? windowsHostError(getRemoteHost(hostId)).message
+                : result.stderr.trim() || 'Unexpected response from remote shell';
             markStatus(hostId, { state: 'error', error });
             return { ok: false, latencyMs, error };
         }
@@ -539,6 +588,51 @@ export function resolveHostIdForPath(workspacePath: string): string | null {
     } catch {
         return null;
     }
+}
+
+/**
+ * What tells a folder on a machine from every other one: the machine's boot id
+ * and the folder's device and inode. A container shares its host's boot id, so
+ * only a folder mounted into it is the same there.
+ */
+export function folderIdentityScript(folder: string): string {
+    return `cd ${shq(folder)} || exit 1; cat /proc/sys/kernel/random/boot_id 2>/dev/null || sysctl -n kern.bootsessionuuid; stat -c %d:%i . 2>/dev/null || stat -f %d:%i .`;
+}
+
+/** Whether both answers of folderIdentityScript are whole, and the same. */
+export function sameFolderIdentity(here: string, there: string): boolean {
+    const [boot, inode, ...rest] = here.trim().split('\n');
+    return rest.length === 0 && /^[0-9a-f-]{36}$/i.test(boot) && /^\d+:\d+$/.test(inode ?? '') && here.trim() === there.trim();
+}
+
+const foldersHere = new Set<string>();
+
+/**
+ * Whether a remote workspace's folder is the one at the same path on this
+ * machine: its SSH host is the machine Alma runs on (Discord: ajian). False
+ * when that can't be told.
+ */
+export async function remoteFolderIsHere(hostId: string, folder: string): Promise<boolean> {
+    if (process.platform === 'win32' || !path.isAbsolute(folder)) return false;
+    try {
+        if (!fs.statSync(folder).isDirectory()) return false; // most remote folders end here, without a word to the host
+    } catch {
+        return false;
+    }
+    const key = `${hostId}\n${folder}`;
+    if (foldersHere.has(key)) return true;
+    const script = folderIdentityScript(folder);
+    try {
+        const [here, there] = await Promise.all([
+            promisify(execFile)('sh', ['-c', script], { timeout: 10_000 }),
+            execOnHost(hostId, script, { timeoutMs: 15_000 }),
+        ]);
+        if (!sameFolderIdentity(here.stdout, there.stdout)) return false;
+    } catch {
+        return false;
+    }
+    foldersHere.add(key);
+    return true;
 }
 
 /** Build the argv for running `git <args>` on the host inside cwd. */

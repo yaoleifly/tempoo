@@ -22,6 +22,10 @@ func (a *App) navigate(id string) {
 		a.rc.parent.navigate(id)
 		return
 	}
+	if a.rc.dock {
+		ux34DockNavHook(a, id) // ux34_side_home.go
+		return
+	}
 	a.rcSideLeave() // rc_side.go
 	if ux34NavHook != nil && ux34NavHook(a, id) {
 		return

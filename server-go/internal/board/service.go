@@ -636,7 +636,7 @@ func (s *Service) UpdateBoard(idOrName string, in *jsonx.Object) (*jsonx.Object,
 	dir := b.ProjectDir
 	if project != nil && !*project {
 		dir = ""
-	} else if (project != nil && *project) || (dir != "" && (b.Cwd != before.Cwd || b.Workspace != before.Workspace)) {
+	} else if (project != nil && *project) || (dir != "" && (b.Cwd != before.Cwd || b.Workspace != before.Workspace || b.WorkspaceFolder != before.WorkspaceFolder)) {
 		if found, err := s.projectDirOf(b); err == nil {
 			dir = found
 		} else if project != nil {
@@ -675,6 +675,10 @@ func (s *Service) UpdateBoard(idOrName string, in *jsonx.Object) (*jsonx.Object,
 }
 
 func (s *Service) applyBoard(b *Board, in *jsonx.Object) error {
+	workspace := b.Workspace
+	if b.WorkspaceFolder == "" && b.Cwd == "" && FolderPath(b.Workspace) == "" {
+		b.WorkspaceFolder = b.ProjectDir // the folder its workspace had when it was put there
+	}
 	for _, f := range []struct {
 		get func(*jsonx.Object) (opt, error)
 		p   *string
@@ -689,6 +693,9 @@ func (s *Service) applyBoard(b *Board, in *jsonx.Object) error {
 			return err
 		}
 		o.apply(f.p)
+	}
+	if err := s.keepFolder(in, b.Workspace, workspace, b.Cwd, &b.WorkspaceFolder); err != nil {
+		return err
 	}
 	if in.Has("parallel") {
 		n := jsonx.ToNumber(in.Val("parallel"))
@@ -858,6 +865,7 @@ func (s *Service) AddCard(ctx context.Context, boardIDOrName string, in *jsonx.O
 }
 
 func (s *Service) setPlace(c *Card, in *jsonx.Object) error {
+	workspace := c.Workspace
 	for _, f := range []struct {
 		get func(*jsonx.Object) (opt, error)
 		p   *string
@@ -874,7 +882,7 @@ func (s *Service) setPlace(c *Card, in *jsonx.Object) error {
 		}
 		o.apply(f.p)
 	}
-	return nil
+	return s.keepFolder(in, c.Workspace, workspace, c.Cwd, &c.WorkspaceFolder)
 }
 
 // nameCard is a title for a card given only details: the tool model's,
@@ -1208,26 +1216,11 @@ func (s *Service) prepStart(c *Card, pane string) (Host, bool, string) {
 		return nil, false, s.fail(c, "herdr is not set up on this computer")
 	}
 	b := s.boardOf(c)
-	if pane == "" && pick(nil, c.Workspace, boardField(b, "workspace")) == "" && pick(nil, c.Cwd, boardField(b, "cwd")) == "" {
+	if pane == "" && placeOf(c, b, nil).empty() {
 		return nil, false, s.fail(c, "Say where it runs: set the board’s workspace or folder (or the card’s).")
 	}
 	s.starting[c.ID] = true
 	return h, true, ""
-}
-
-func boardField(b *Board, f string) string {
-	if b == nil {
-		return ""
-	}
-	switch f {
-	case "workspace":
-		return b.Workspace
-	case "cwd":
-		return b.Cwd
-	case "agent":
-		return b.Agent
-	}
-	return ""
 }
 
 // runStart is the rest of startCard (the lock held on entry and return).
@@ -1240,9 +1233,18 @@ func (s *Service) runStart(c *Card, pane string, from From, h Host) (msg string)
 		return s.fail(c, "herdr is not running")
 	}
 	b := s.boardOf(c)
-	workspace := pick(nil, c.Workspace, boardField(b, "workspace"))
-	cwd := pick(nil, c.Cwd, boardField(b, "cwd"))
-	agent := pick(nil, c.Agent, boardField(b, "agent"))
+	var to target
+	if pane == "" {
+		all := s.workspaces()
+		var err error
+		if to, err = placeOf(c, b, all).target(all); err != nil {
+			return s.fail(c, err.Error())
+		}
+	}
+	agent := c.Agent
+	if agent == "" && b != nil {
+		agent = b.Agent
+	}
 	task := TaskText(c)
 	// A chat that is already open (--pane) keeps the model it runs on.
 	model := ""
@@ -1253,7 +1255,7 @@ func (s *Service) runStart(c *Card, pane string, from From, h Host) (msg string)
 	}
 	prompt := task
 	if b != nil {
-		run := Run{Workspace: &workspace, Cwd: &cwd, Agent: &agent, Model: &model}
+		run := Run{Workspace: &to.name, Cwd: &to.cwd, Agent: &agent, Model: &model}
 		if pane != "" {
 			empty := ""
 			run = Run{Model: &empty}
@@ -1265,11 +1267,11 @@ func (s *Service) runStart(c *Card, pane string, from From, h Host) (msg string)
 	if pane != "" {
 		body.Set("pane", pane)
 	} else {
-		if workspace != "" {
-			body.Set("workspace", workspace)
+		if to.workspace != "" {
+			body.Set("workspace", to.workspace)
 		}
-		if cwd != "" {
-			body.Set("cwd", cwd)
+		if to.cwd != "" {
+			body.Set("cwd", to.cwd)
 		}
 		body.Set("new_workspace", true)
 	}

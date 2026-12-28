@@ -21,13 +21,15 @@ final class TerminalTextSizeUITests: XCTestCase {
 
     static let probe = "termfont-probe"
 
-    /// A short first line to measure, then lines as wide as a Mac's pane.
+    /// Lines as wide as a Mac's pane, then a short one to measure. It is
+    /// the last: the page opens at its end, and only the rows near the
+    /// screen exist (postmortem/557).
     static var wideScreen: String {
-        var lines = ["\(probe) ~/alma ❯ ls"]
+        var lines: [String] = []
         for i in 0..<24 {
             lines.append(String(format: "%02d ", i) + String(repeating: "wide-pane-text ", count: 11))
         }
-        return lines.joined(separator: "\n")
+        return (lines + ["", "\(probe) ~/alma ❯ ls"]).joined(separator: "\n")
     }
 
     /// A pane narrow enough that Shrink to Fit draws it larger than 9 pt.

@@ -8,6 +8,8 @@ package turnprep
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
+	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
@@ -114,7 +116,27 @@ func buildContexts(q *Request, p *nodebridge.TurnPrepareResponse) (*nodebridge.T
 	if q.Tail.Activity {
 		dynamic += q.ActivityExtra // G212: dynamicContext += the activity part
 	}
-	return &nodebridge.TurnContextsWire{UserIDs: ids, Memory: q.MemoryContext, Dynamic: dynamic, FileMemory: q.FileMemory, Once: q.Head.Once}, ""
+	once := q.Head.Once
+	if b := LaterToolsBlock(q.LaterTools); b != "" {
+		once = append(slices.Clone(once), b)
+	}
+	return &nodebridge.TurnContextsWire{UserIDs: ids, Memory: q.MemoryContext, Dynamic: dynamic, FileMemory: q.FileMemory, Once: once}, ""
+}
+
+// laterToolsNamed is how many held-back picks the message names.
+const laterToolsNamed = 12
+
+// LaterToolsBlock is laterToolsBlock: the turn context's `once` block that
+// names the held-back picks ("" without any).
+func LaterToolsBlock(tools []string) string {
+	if len(tools) == 0 {
+		return ""
+	}
+	if len(tools) > laterToolsNamed {
+		tools = tools[:laterToolsNamed]
+	}
+	return "<tools_to_load>\nThese tools may fit this message and are not loaded yet: " + strings.Join(tools, ", ") +
+		".\nIf you need one, load it with ToolSearch.\n</tools_to_load>"
 }
 
 func checkContexts(q *Request, p *nodebridge.TurnPrepareResponse) Outcome {

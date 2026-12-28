@@ -69,4 +69,57 @@ describe('real alma CLI original message retrieval', () => {
         await expect(cli(...args)).rejects.toMatchObject({ code: 1 });
         expect(paths).toHaveLength(count);
     });
+
+    it('renders AttemptCompletion results when assistant replies have no text parts or only narration', async () => {
+        const acServer = createServer((_req, res) => {
+            res.setHeader('Content-Type', 'application/json');
+            res.end(
+                JSON.stringify({
+                    messages: [
+                        {
+                            id: 'a1',
+                            createdAt: '2026-09-12T16:01:00Z',
+                            message: {
+                                role: 'assistant',
+                                parts: [
+                                    { type: 'reasoning', text: 'internal thought' },
+                                    { type: 'tool-AttemptCompletion', input: { result: 'Completion-only final answer.' } },
+                                ],
+                            },
+                        },
+                        {
+                            id: 'a2',
+                            createdAt: '2026-09-12T16:02:00Z',
+                            message: {
+                                role: 'assistant',
+                                parts: [
+                                    { type: 'text', text: 'Checking files now.' },
+                                    { type: 'tool-AttemptCompletion', output: { success: true, result: 'Done with full report.' } },
+                                ],
+                            },
+                        },
+                    ],
+                    scope: 'active-path',
+                    total: 2,
+                    offset: 0,
+                    limit: 20,
+                    nextOffset: null,
+                    hasMore: false,
+                    missingMessageIds: [],
+                })
+            );
+        });
+        await new Promise<void>(resolve => acServer.listen(0, '127.0.0.1', resolve));
+        const acBase = `http://127.0.0.1:${(acServer.address() as { port: number }).port}`;
+        try {
+            const { stdout } = await run(process.execPath, [resolve('bin/alma'), 'thread', 'messages', 'test-thread', '20', '--full'], {
+                env: { ...process.env, ALMA_API_URL: acBase },
+            });
+            expect(stdout).toContain('Completion-only final answer.');
+            expect(stdout).not.toContain('(empty)');
+            expect(stdout).toContain('Checking files now.\n\nDone with full report.');
+        } finally {
+            await new Promise<void>(resolve => acServer.close(() => resolve()));
+        }
+    });
 });

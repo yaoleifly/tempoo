@@ -19,6 +19,18 @@ alma-server --version
 
 Node.js, the native modules, bun and uv are included; there is nothing else to install.
 
+### With Homebrew
+
+On Linux, x64 or arm64, with [Homebrew](https://brew.sh):
+
+```bash
+brew tap yetone/alma https://github.com/yetone/alma-releases
+brew install yetone/alma/alma-server
+brew services start alma-server
+```
+
+The last line runs it in the background and starts it again when you log in. On a server nobody stays logged in to, also run `sudo loginctl enable-linger "$USER"`. The server [updates itself](#updates), so `brew upgrade` is optional; after one, run `brew services restart alma-server`.
+
 ### With Docker
 
 ```bash
@@ -26,7 +38,7 @@ curl -fsSLO https://raw.githubusercontent.com/yetone/alma-releases/main/docker/c
 docker compose up -d
 ```
 
-The image is `ghcr.io/yetone/alma-server` (amd64 and arm64). Everything it keeps lives in the `alma` volume. It uses the host's network, so a phone on the same Wi-Fi or Tailscale network can reach it directly.
+The image is `ghcr.io/yetone/alma-server` (amd64 and arm64). Everything it keeps lives in the `alma` volume. It uses the host's network, so a phone on the same Wi-Fi, Tailscale or other virtual network (EasyTier, ZeroTier, WireGuard) can reach it directly.
 
 ## Run
 

@@ -31,6 +31,16 @@ class ArrivalTest {
         assertEquals(2001, arrivedHeight(1f, 2001))
     }
 
+    /** Another layout of a list: in halves only where a frame is short (postmortem/673). */
+    @Test fun aListTurnsOverInHalvesOnAFastScreen() {
+        val t = ListTurn()
+        assertEquals(1f, t.arrival.share, 0f)
+        t.begin(60f)
+        assertEquals(1f, t.arrival.share, 0f)
+        t.begin(120f)
+        assertEquals(0.5f, t.arrival.share, 0f)
+    }
+
     @Test fun whatSlidesIn() {
         assertEquals(listOf("a"), pushed(emptyList(), listOf("a")))
         assertEquals(listOf("a", "b"), pushed(listOf("a"), listOf("a", "b")))

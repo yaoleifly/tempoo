@@ -219,3 +219,103 @@ func TestPluginThemePolarityGuard(t *testing.T) {
 		}
 	})
 }
+
+// A built-in or custom light theme saved in darkTheme (e.g. via `alma theme set`)
+// must fall back to the built-in dark palette instead of painting light colors
+// over dark mode, and vice versa (GitHub: #160).
+func TestBuiltinAndCustomThemePolarityGuard(t *testing.T) {
+	fxWithLang(t, "en")
+	newApp := func(themeSetting, slot, value string) *App {
+		a := New()
+		a.themeSetting = themeSetting
+		a.settingsTree = map[string]any{
+			"general":     map[string]any{"theme": themeSetting},
+			"themeConfig": map[string]any{slot: value},
+		}
+		return a
+	}
+
+	t.Run("its_style_is_not_worn_either", func(t *testing.T) {
+		a := newApp("dark", "darkTheme", "win98")
+		if got := a.retroName(true); got != "" {
+			t.Fatalf("dark mode wears the %s chrome over the built-in dark colours", got)
+		}
+		if got := newApp("light", "lightTheme", "win98").retroName(false); got != "win98" {
+			t.Fatalf("win98 in its own slot: chrome %q", got)
+		}
+	})
+
+	t.Run("light_builtin_in_dark_slot_falls_back", func(t *testing.T) {
+		a := newApp("dark", "darkTheme", "ayu_light")
+		if p, n := a.tcModeTheme(a.tcConfig(), true); p != "" || n != "" {
+			t.Fatalf("dark mode resolved to plugin=%q name=%q, want built-in dark", p, n)
+		}
+		if pal, _ := a.tcPalette(true); pal != nil {
+			t.Fatalf("dark slot with light builtin should return nil (built-in dark), got bg=%v", pal.Background)
+		}
+	})
+
+	t.Run("dark_builtin_in_light_slot_falls_back", func(t *testing.T) {
+		a := newApp("light", "lightTheme", "chadracula")
+		if p, n := a.tcModeTheme(a.tcConfig(), false); p != "" || n != "" {
+			t.Fatalf("light mode resolved to plugin=%q name=%q, want built-in light", p, n)
+		}
+		if pal, _ := a.tcPalette(false); pal != nil {
+			t.Fatalf("light slot with dark builtin should return nil (built-in light), got bg=%v", pal.Background)
+		}
+	})
+
+	t.Run("light_custom_in_dark_slot_falls_back", func(t *testing.T) {
+		a := newApp("dark", "darkTheme", "custom:MyLight")
+		d := a.tcStore()
+		d.customs = []api.CustomTheme{{
+			Name: "MyLight", Type: "light",
+			Base30: map[string]string{"black": "#faf4ed", "white": "#333333", "blue": "#2266cc"},
+		}}
+		d.customsState = 2
+		if pal, _ := a.tcPalette(true); pal != nil {
+			t.Fatalf("dark slot with light custom should return nil (built-in dark), got bg=%v", pal.Background)
+		}
+	})
+
+	t.Run("dark_custom_in_light_slot_falls_back", func(t *testing.T) {
+		a := newApp("light", "lightTheme", "custom:MyDark")
+		d := a.tcStore()
+		d.customs = []api.CustomTheme{{
+			Name: "MyDark", Type: "dark",
+			Base30: map[string]string{"one_bg": "#101820", "white": "#e0e6f0", "blue": "#5aa0ff"},
+		}}
+		d.customsState = 2
+		if pal, _ := a.tcPalette(false); pal != nil {
+			t.Fatalf("light slot with dark custom should return nil (built-in light), got bg=%v", pal.Background)
+		}
+	})
+
+	t.Run("matching_builtin_and_custom_still_render", func(t *testing.T) {
+		darkApp := newApp("dark", "darkTheme", "onedark")
+		if p, n := darkApp.tcModeTheme(darkApp.tcConfig(), true); p != "" || n != "onedark" {
+			t.Fatalf("dark mode resolved to plugin=%q name=%q, want onedark", p, n)
+		}
+		pal, _ := darkApp.tcPalette(true)
+		if pal == nil || pal.Background != tcC(tcThemes["onedark"].Base30["one_bg"]) {
+			t.Fatalf("dark mode lost matching onedark palette: %+v", pal)
+		}
+
+		lightApp := newApp("light", "lightTheme", "ayu_light")
+		pal, _ = lightApp.tcPalette(false)
+		if pal == nil || pal.Background != tcC(tcThemes["ayu_light"].Base30["black"]) {
+			t.Fatalf("light mode lost matching ayu_light palette: %+v", pal)
+		}
+
+		customApp := newApp("dark", "darkTheme", "custom:MyDark")
+		d := customApp.tcStore()
+		d.customs = []api.CustomTheme{{
+			Name: "MyDark", Type: "dark",
+			Base30: map[string]string{"one_bg": "#101820", "white": "#e0e6f0", "blue": "#5aa0ff"},
+		}}
+		d.customsState = 2
+		if pal, _ := customApp.tcPalette(true); pal == nil || pal.Background != tcC("#101820") || pal.Primary != tcC("#5aa0ff") {
+			t.Fatalf("dark mode lost matching custom palette: %+v", pal)
+		}
+	})
+}

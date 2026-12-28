@@ -1,0 +1,17 @@
+  Would you like to make the following edits?
+
+  Description: Apply proposed file edits
+  Destination:
+  /Users/me/dev/a-project-with-a-long-name/packages/
+  desktop/internal/screens/fixtures/and-more/a.txt
+  Destination:
+  /Users/me/dev/a-project-with-a-long-name/packages/
+  desktop/internal/screens/fixtures/and-more/notes/n
+  ew.txt
+
+
+› 1. Yes, proceed (y)
+  2. Yes, and don't ask again for these files (a)
+  3. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel

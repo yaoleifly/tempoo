@@ -945,6 +945,7 @@ var (
 	// model let slip inside it ("(no output京)"): still silence. Only the
 	// whole reply, so "… (no output from the linter)" is never taken for one.
 	noOutputBracketStray = lazyre.New("(?i)^[\\s\"'`*_“”「」『』]*[(（]\\s*" + noOutputWords + "[^()（）\\n]{0,16}[)）][\\s\"'`*_“”「」『』。.]*$")
+	noOutputHead         = lazyre.New("(?i)^[\\s\"'`*_“”「」『』]*[(（]\\s*" + noOutputWords + "\\s*[)）]")
 	hbHead               = lazyre.New(`(?i)^HEARTBEAT_OK`)
 	hbTail               = lazyre.New(`(?i)HEARTBEAT_OK\s*$`)
 )
@@ -957,6 +958,13 @@ func IsQuietRunReply(text string) bool {
 	}
 	h := jsonx.TrimJS(collapseJSSpace(t))
 	return hbHead.MatchString(h) || hbTail.MatchString(h)
+}
+
+// OpensQuiet is IsQuietRunReply for a room, where a bot that stays quiet
+// sometimes goes on to say why ("(no output)\nThis one is for @dev."): the
+// sentinel it opens with is its answer, the rest is not for the room.
+func OpensQuiet(text string) bool {
+	return IsQuietRunReply(text) || noOutputHead.MatchString(text)
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────

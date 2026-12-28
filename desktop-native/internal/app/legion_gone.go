@@ -108,7 +108,7 @@ func (a *App) lgBriefMenuItems(c *ui.Context, p *theme.Palette, t *api.Thread, i
 		a.sessionLinkCopy(t.ID)
 		close()
 	}
-	if !sbIsCron(t) && !a.generating[t.ID] {
+	if a.ux38CanArchive(t) {
 		if item("archive", sbIArchive, p.Foreground, i18n.T("sidebar.contextMenu.archive", "Archive"), p.Foreground) {
 			a.ux38Archive(t.ID)
 			close()

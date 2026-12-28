@@ -117,12 +117,14 @@ export function codexCatalogPath(
  */
 export interface CodexCatalog {
     fast: Set<string>;
+    /** Ultrafast above Fast */
+    ultra: Set<string>;
     effort: Map<string, string[]>;
 }
 
 /** The catalog, empty when there is no readable one. */
 export function readCodexCatalog(file?: string): CodexCatalog {
-    const out: CodexCatalog = { fast: new Set(), effort: new Map() };
+    const out: CodexCatalog = { fast: new Set(), ultra: new Set(), effort: new Map() };
     const candidates = file !== undefined ? [file] : codexCatalogCandidates();
     let data: unknown;
     let parsed = false;
@@ -146,7 +148,14 @@ export function readCodexCatalog(file?: string): CodexCatalog {
         const tiers =
             Array.isArray(o.service_tiers) &&
             o.service_tiers.some(t => t && typeof t === 'object' && (t as { id?: unknown }).id === 'priority');
-        if (speed || tiers) out.fast.add(o.slug);
+        if (speed || tiers) {
+            out.fast.add(o.slug);
+            const ultra =
+                (Array.isArray(o.additional_speed_tiers) && o.additional_speed_tiers.includes('ultrafast')) ||
+                (Array.isArray(o.service_tiers) &&
+                    o.service_tiers.some(t => t && typeof t === 'object' && (t as { id?: unknown }).id === 'ultrafast'));
+            if (ultra) out.ultra.add(o.slug);
+        }
         if (Array.isArray(o.supported_reasoning_levels)) {
             const values = o.supported_reasoning_levels
                 .map(l => (typeof l === 'string' ? l : l && typeof l === 'object' ? (l as { effort?: unknown }).effort : undefined))
@@ -182,8 +191,15 @@ export function withCodexCatalog<T extends StoredModel>(models: readonly T[], ca
     let changed = false;
     const next = models.map(m => {
         if (!m || typeof m.id !== 'string') return m;
-        const caps = m.capabilities ?? {};
+        let caps = m.capabilities ?? {};
         if (caps.acpEffortLevels) {
+            // A model that ran before Alma knew Ultrafast has no word on it yet: the
+            // catalog's stands until its next session answers.
+            if (catalog.ultra.has(m.id) && caps.acpFastMode && caps.acpUltrafast === undefined) {
+                changed = true;
+                caps = { ...caps, acpUltrafast: true };
+                m = { ...m, capabilities: caps };
+            }
             // Re-derive reasoningLevels when an already-recorded raw list holds a newly supported level (e.g. persistent).
             if (catalog.effort.size > 0 && Array.isArray(caps.acpEffortLevels) && Array.isArray(caps.reasoningLevels)) {
                 const rawLevels = caps.acpEffortLevels.filter((v): v is string => typeof v === 'string');
@@ -197,6 +213,7 @@ export function withCodexCatalog<T extends StoredModel>(models: readonly T[], ca
         }
         const add: Record<string, unknown> = {};
         if (catalog.fast.has(m.id) && !caps.acpFastMode) add.acpFastMode = true;
+        if (catalog.ultra.has(m.id) && caps.acpUltrafast === undefined) add.acpUltrafast = true;
         const values = catalog.effort.get(m.id);
         if (values) Object.assign(add, acpEffortCapabilities(values));
         if (Object.keys(add).length === 0) return m;
@@ -208,5 +225,5 @@ export function withCodexCatalog<T extends StoredModel>(models: readonly T[], ca
 
 /** Fast only (see withCodexCatalog). */
 export function withCodexCatalogFast<T extends StoredModel>(models: readonly T[], fastIds: ReadonlySet<string>): T[] | null {
-    return withCodexCatalog(models, { fast: new Set(fastIds), effort: new Map() });
+    return withCodexCatalog(models, { fast: new Set(fastIds), ultra: new Set(), effort: new Map() });
 }

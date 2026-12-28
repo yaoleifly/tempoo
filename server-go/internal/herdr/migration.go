@@ -36,9 +36,10 @@ type MigrationOptions struct {
 	Check    func() bool
 	Notify   func(msg *jsonx.Object)
 	Kick     func()
-	// AutoFile keeps "move what settles" across restarts; "" under a
-	// test's session.
-	AutoFile string
+	// AutoFile keeps "move what settles" across restarts, StayFile that
+	// the user moved everything back into the herdr TUI; "" under a test's
+	// session.
+	AutoFile, StayFile string
 	// Deps is directDeps (call, kill, sleep, sessionOf); Log is its log.
 	Deps func() AgentDeps
 	Log  func(msg string)
@@ -89,8 +90,12 @@ type Migration struct {
 
 	mu        sync.Mutex
 	migration *MigrateState // the move under way or last done
+	back      *MigrateState // the move of everything back, likewise
 	run       *migrationRun
 	auto      bool
+	// stay: the user moved everything back into the herdr TUI, so nothing
+	// asks to move it into Herdr Core again (X: @darkodeve).
+	stay bool
 	// gaveUp is the chats that couldn't move, by pane, in the order a JS
 	// Map keeps them: not tried again by themselves.
 	gaveUp     map[string]MigrateSkipped
@@ -110,6 +115,10 @@ func NewMigration(o MigrationOptions) *Migration {
 	if o.AutoFile != "" {
 		_, err := os.Stat(o.AutoFile)
 		m.auto = err == nil
+	}
+	if o.StayFile != "" {
+		_, err := os.Stat(o.StayFile)
+		m.stay = err == nil
 	}
 	return m
 }
@@ -138,11 +147,15 @@ func (m *Migration) warn(format string, args ...any) {
 }
 
 func (m *Migration) coreUp() bool {
-	if m.o.Backends == nil {
-		return false
-	}
-	_, core := m.o.Backends()
+	_, core := m.backends()
 	return core
+}
+
+func (m *Migration) backends() (herdr, core bool) {
+	if m.o.Backends == nil {
+		return false, false
+	}
+	return m.o.Backends()
 }
 
 func (m *Migration) online() bool { return m.o.Online != nil && m.o.Online() }
@@ -166,7 +179,10 @@ func (m *Migration) CoreStatus() string {
 	return m.o.Setup.State().Phase
 }
 
-// Message is migrateMessage.
+// Message is migrateMessage. on_core, stay and back are for moving
+// everything back (AllToTui), and only there when they say something:
+// on_core is how many chats would move while the herdr TUI runs, even when
+// it holds no workspace a client could see it by.
 func (m *Migration) Message() *jsonx.Object {
 	var snap any
 	if m.online() {
@@ -183,8 +199,20 @@ func (m *Migration) Message() *jsonx.Object {
 		legacy = LegacyCount(snap)
 	}
 	msg := obj("type", "migrate", "legacy", float64(legacy), "core", m.CoreStatus())
+	if tui, _ := m.backends(); tui {
+		if n := BackCount(snap); n > 0 {
+			msg.Set("on_core", float64(n))
+		}
+	}
+	tuiFirst := m.o.TuiFirst != nil && m.o.TuiFirst()
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.stay || tuiFirst {
+		msg.Set("stay", true)
+	}
+	if m.back != nil {
+		msg.Set("back", m.back.JS())
+	}
 	if m.migration != nil {
 		msg.Set("state", m.migration.JS())
 	}
@@ -236,18 +264,36 @@ func (m *Migration) setAuto(on bool) {
 	}
 	m.auto = on
 	m.mu.Unlock()
-	if f := m.o.AutoFile; f != "" {
-		var err error
-		if on {
-			err = os.WriteFile(f, nil, 0o644)
-		} else if err = os.Remove(f); errors.Is(err, os.ErrNotExist) {
-			err = nil
-		}
-		if err != nil {
-			m.warn("[herdr] %s: %s", f, fsErrText(err))
-		}
-	}
+	m.mark(m.o.AutoFile, on)
 	m.Announce()
+}
+
+// setStay notes that the user moved everything back into the herdr TUI, or
+// asked for Herdr Core again. The caller announces it.
+func (m *Migration) setStay(on bool) {
+	m.mu.Lock()
+	same := m.stay == on
+	m.stay = on
+	m.mu.Unlock()
+	if !same {
+		m.mark(m.o.StayFile, on)
+	}
+}
+
+// mark makes the empty file f, or removes it.
+func (m *Migration) mark(f string, on bool) {
+	if f == "" {
+		return
+	}
+	var err error
+	if on {
+		err = os.WriteFile(f, nil, 0o644)
+	} else if err = os.Remove(f); errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	if err != nil {
+		m.warn("[herdr] %s: %s", f, fsErrText(err))
+	}
 }
 
 // fsErrText is a Node fs error's message part Go has: the cause, without
@@ -378,9 +424,11 @@ func (m *Migration) beginRun(only []MoveWorkspace) *migrationRun {
 	if only == nil {
 		m.gaveUp = map[string]MigrateSkipped{}
 		m.gaveUpKeys = nil
+		m.back = nil
 	}
 	m.mu.Unlock()
 	if only == nil {
+		m.setStay(false)
 		m.setAuto(true)
 	}
 	return r
@@ -466,34 +514,12 @@ func (m *Migration) move(plan []MoveWorkspace) (MigrateState, error) {
 			return MigrateState{}, &RPCError{Code: "herdr_unavailable", Message: why}
 		}
 	}
-	var deps AgentDeps
-	if m.o.Deps != nil {
-		deps = m.o.Deps()
+	d := m.migrateDeps()
+	d.Progress = func(s MigrateState) {
+		m.setState(s)
+		m.Announce()
 	}
-	done := Migrate(MigrateDeps{
-		AgentDeps:    deps,
-		Log:          m.o.Log,
-		RandHex:      m.o.RandHex,
-		Now:          m.o.Now,
-		Snapshot:     m.snapshot,
-		Kick:         m.kick,
-		Asleep:       m.o.Asleep,
-		ForgetAsleep: m.o.ForgetAsleep,
-		Background:   m.o.Background,
-		Holding:      m.o.Holding,
-		Moved: func(mv MigrateMoved) {
-			if m.o.Moved != nil {
-				m.o.Moved(mv)
-			}
-			if m.o.Notify != nil {
-				m.o.Notify(obj("type", "moved", "moved", mv.JS()))
-			}
-		},
-		Progress: func(s MigrateState) {
-			m.setState(s)
-			m.Announce()
-		},
-	}, plan)
+	done := Migrate(d, plan)
 	m.mu.Lock()
 	for _, sk := range done.Skipped {
 		if sk.Reason != "unsupported" && sk.Reason != "failed" {
@@ -515,32 +541,70 @@ func (m *Migration) move(plan []MoveWorkspace) (MigrateState, error) {
 // agent opening its session again there (Discord: xy). The automatic move
 // into Herdr Core stops, or it would take them straight back.
 func (m *Migration) MoveToTui(paneIDs []string) (MigrateState, error) {
-	m.mu.Lock()
-	if m.run != nil {
-		m.mu.Unlock()
-		return MigrateState{}, &RPCError{Code: "busy", Message: "a move is already running"}
-	}
-	herdrUp := false
-	if m.o.Backends != nil {
-		herdrUp, _ = m.o.Backends()
-	}
-	if !herdrUp {
-		m.mu.Unlock()
-		return MigrateState{}, &RPCError{Code: "herdr_unavailable", Message: "the herdr TUI is not running"}
-	}
 	only := map[string]bool{}
 	for _, id := range paneIDs {
 		only[id] = true
 	}
-	plan := MigrationPlanOf(m.snapshot(), true, only)
-	if len(plan) == 0 {
+	r, plan, err := m.beginBack(only)
+	if err != nil {
+		return MigrateState{}, err
+	}
+	m.setAuto(false)
+	m.runBack(r, plan, nil)
+	return r.state, nil
+}
+
+// AllToTui moves every chat on this computer's Herdr Core back into the
+// herdr TUI (X: @darkodeve): moving them out was one click, so moving them
+// back is too. It returns once the move has begun; `back` in the migrate
+// message says how it goes, and from then on the clients no longer ask to
+// move them into Herdr Core.
+func (m *Migration) AllToTui() error {
+	r, plan, err := m.beginBack(nil)
+	if err != nil {
+		return err
+	}
+	begin := MigrateState{Running: true, Skipped: []MigrateSkipped{}}
+	for _, w := range plan {
+		begin.Total += len(w.Panes)
+	}
+	m.mu.Lock()
+	m.migration, m.back = nil, &begin
+	m.mu.Unlock()
+	m.setStay(true)
+	m.setAuto(false)
+	m.Announce()
+	go m.runBack(r, plan, func(s MigrateState) {
+		m.mu.Lock()
+		m.back = &s
 		m.mu.Unlock()
-		return MigrateState{}, &RPCError{Code: "not_found", Message: "no Herdr Core chat to move"}
+		m.Announce()
+	})
+	return nil
+}
+
+// beginBack makes the run of a move into the herdr TUI, of the panes in
+// only, or with nil of all that can go (BackPlan).
+func (m *Migration) beginBack(only map[string]bool) (*migrationRun, []MoveWorkspace, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.run != nil {
+		return nil, nil, &RPCError{Code: "busy", Message: "a move is already running"}
+	}
+	if up, _ := m.backends(); !up {
+		return nil, nil, &RPCError{Code: "herdr_unavailable", Message: "the herdr TUI is not running"}
+	}
+	plan := BackPlan(m.snapshot(), only)
+	if len(plan) == 0 {
+		return nil, nil, &RPCError{Code: "not_found", Message: "no Herdr Core chat to move"}
 	}
 	r := &migrationRun{done: make(chan struct{}), began: make(chan struct{})}
 	m.run = r
-	m.mu.Unlock()
-	m.setAuto(false)
+	return r, plan, nil
+}
+
+// runBack moves the plan into the herdr TUI; progress hears how it goes.
+func (m *Migration) runBack(r *migrationRun, plan []MoveWorkspace, progress func(MigrateState)) {
 	defer func() {
 		m.mu.Lock()
 		m.run = nil
@@ -549,11 +613,18 @@ func (m *Migration) MoveToTui(paneIDs []string) (MigrateState, error) {
 		close(r.done)
 		m.kick()
 	}()
+	d := m.migrateDeps()
+	d.Progress = progress
+	r.state = MigrateTo(d, plan, "herdr")
+}
+
+// migrateDeps is what Migrate and MigrateTo work with, but for Progress.
+func (m *Migration) migrateDeps() MigrateDeps {
 	var deps AgentDeps
 	if m.o.Deps != nil {
 		deps = m.o.Deps()
 	}
-	r.state = MigrateTo(MigrateDeps{
+	return MigrateDeps{
 		AgentDeps:    deps,
 		Log:          m.o.Log,
 		RandHex:      m.o.RandHex,
@@ -572,8 +643,7 @@ func (m *Migration) MoveToTui(paneIDs []string) (MigrateState, error) {
 				m.o.Notify(obj("type", "moved", "moved", mv.JS()))
 			}
 		},
-	}, plan, "herdr")
-	return r.state, nil
+	}
 }
 
 func (m *Migration) kick() {

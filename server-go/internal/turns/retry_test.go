@@ -3,6 +3,7 @@ package turns
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -82,7 +83,7 @@ func TestRetryBudgetMatchesNode(t *testing.T) {
 	}
 	// A retry attempt whose failed attempt progressed starts a new streak.
 	got := retryStateFrom(&nodebridge.TurnPrepareResponse{Retry: &nodebridge.TurnRetryState{Empty: 1, Attempt: 3, Failures: 4, Progressed: true}})
-	if got != (nodebridge.TurnRetryState{Empty: 1, Attempt: 0, Failures: 4}) {
+	if !reflect.DeepEqual(got, nodebridge.TurnRetryState{Empty: 1, Attempt: 0, Failures: 4}) {
 		t.Fatalf("retryStateFrom %+v", got)
 	}
 }

@@ -201,6 +201,9 @@ type Runner struct {
 	RollbackReplacement func(ctx context.Context, threadID, targetID, replacementID string) *jsonx.Object
 	LocalRetry          func(ctx context.Context, threadID string, st nodebridge.TurnRetryState) (*nodebridge.TurnPrepareResponse, string)
 	RetakeGen           func(threadID, oldTurn, newTurn string) bool
+	// NextModel (fallback.go) is the model a generation of threadID goes on
+	// with when the last of tried failed for good; "" none.
+	NextModel func(ctx context.Context, threadID string, tried []string) string
 	// PushCall (lifecycle endgame F4, finishpush.go): a turn's finish or end
 	// state as a push on the bridge socket (threads.Service.PushTurnCall).
 	PushCall func(ctx context.Context, call string, body, out any) error
@@ -372,6 +375,8 @@ var maxGenerationTime = 4 * time.Hour
 const (
 	maxSteps            = 100
 	rowWriteInterval    = time.Second
+	rowWriteIntervalMax = 5 * time.Second
+	rowBytesPerSecond   = 512 << 10
 	activePathRefresh   = 2 * time.Second
 	stepsTimeout        = 5 * time.Second
 	fenceTimeout        = 5 * time.Second
@@ -484,7 +489,7 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 		entry, _ := rawModelEntry(p.ModelID, availableModels.String)
 		headers := withMonkDefaultHeaders(withSessionHeaders(modelHeaders(entry, parseCustomHeaders(customHeaders.String)), base, p.ThreadID), base)
 		sdkH, hErr := sdkHeaders(headers)
-		fetch := withModelExtraBody(entry, fetch)
+		fetch := withModelExtraBody(entry, withCustomUserAgent(headers, fetch))
 		if hErr != nil {
 			// #7: the SDK's getHeaders throws Headers' TypeError inside
 			// doStream, before any fetch (ALMA_NODE_CUSTOM_HEADERS=1 keeps
@@ -531,7 +536,7 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 				// keeps this turn in Node).
 				f = func(*http.Request) (*http.Response, error) { return nil, providers.ErrInvalidURL }
 			}
-			f = rawStreamUsageFallback(CacheControlFallback(f))
+			f = rawStreamUsageFallback(CacheControlFallback(RefusedParams(p.ModelID, f)))
 			m = openaicompat.New(openaicompat.Settings{Name: name.String, BaseURL: base, APIKey: key.String, Fetch: f, Headers: sdkH, IncludeUsage: true}).ChatModel(p.ModelID)
 		}
 	case "openai":
@@ -772,7 +777,7 @@ func (r *Runner) startWith(pp *nodebridge.TurnPrepareResponse, err error, claim 
 	if len(p.InsertOptions) > 0 && string(p.InsertOptions) != "null" {
 		t.insertOpts = append([]byte(nil), p.InsertOptions...) // rowlocal.go's shadow
 	}
-	if p.Retry != nil && (p.Retry.Attempt > 0 || p.Retry.Empty > 0) {
+	if p.Retry != nil && (p.Retry.Attempt > 0 || p.Retry.Empty > 0 || p.Retry.Model != "") {
 		// An outer retry broadcast `generation_retry` before starting this
 		// attempt; clear it as soon as the retry streams real output.
 		t.retryShown.Store(true)
@@ -1009,6 +1014,9 @@ type turn struct {
 	// tool part past input-streaming (started executing, reached approval, or
 	// finished). Reset when setBubbleID opens a new bubble.
 	rowHasTool atomic.Bool
+	// rowKeepsTools: the reply has a row, so keepLoadedTools has a place to
+	// write to.
+	rowKeepsTools atomic.Bool
 	// retryShown: true while an active `generation_retry` notice has been
 	// broadcast for this turn and not yet cleared by streaming output.
 	retryShown atomic.Bool
@@ -1072,6 +1080,9 @@ type turn struct {
 	// activated: tools ToolSearch (or an overflow-archive pointer) turned on,
 	// in order; kept across auto-continue iterations like streamTurn's set.
 	activated []string
+	// toolsKept: what keepLoadedTools wrote last, the row's id and how many
+	// tools were turned on by then.
+	toolsKept string
 	// rearview: direct MCP calls' rearview visits not yet sent to Node (B7).
 	rearview []nodebridge.RearviewVisit
 	// bashCtx: a subagent run's tool context for native Bash (nil on a main
@@ -1100,6 +1111,7 @@ type turn struct {
 	// throttled row writes
 	rowMu               sync.Mutex
 	lastWrite           time.Time
+	lastRowBytes        int           // the last saved row's size (rowInterval)
 	pending             *ai.UIMessage // serialized only when written
 	pendingTimer        *time.Timer
 	latestSnap          *ai.UIMessage // newest snapshot handed to writeStream for latestSnapStorageID
@@ -1582,6 +1594,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		notification  string
 		autoContinues int
 		maxAutoCont   = maxAutoContinue()
+		brokenOff     = 0 // replies asked for again because they broke off
 		announced     int
 		brokenLeaks   int
 		cutStreak     int
@@ -1607,7 +1620,15 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 	// G4a: what Go's own turns recorded is in Go's ledger, not Node's.
 	traceInGo := TraceInGoEnabled()
 	turnHash := t.systemHash()
-	thinkingBound := bindsThinking(p.EffectiveProviderType)
+	// The provider's own type decides whether thinking is bound to the prefix:
+	// effectiveProviderType is only the SDK family speaking the wire, and
+	// kimi-coding-plan's is "anthropic" (goTurnSdkTypes), which made
+	// bindsThinking(effectiveProviderType) always true for a Kimi plan.
+	providerType := p.EffectiveProviderType
+	if p.Provider != nil && p.Provider.Type != "" {
+		providerType = p.Provider.Type
+	}
+	thinkingBound := bindsThinking(providerType)
 	isStaleThinking := func(sig string) bool {
 		if !thinkingBound {
 			return false
@@ -1737,6 +1758,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 					res.Messages = sanitized
 				}
 				at, loaded := t.widenActiveTools(o)
+				t.keepLoadedTools()
 				if len(loaded) > 0 {
 					base := o.Messages
 					if res != nil && res.Messages != nil {
@@ -1863,9 +1885,23 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				} else {
 					t.recordTraceStep(s)
 				}
-				if cu, ok := stepContextUsage(p.ThreadID, s.Usage, p.ContextWindow); ok && !emptyStep(s) {
-					if err := t.r.Threads.Broadcast(t.ctx, "context_usage_update", cu, nil); err != nil {
-						log.Printf("[turns] go turn %s: step context_usage_update: %v", p.TurnID, err)
+				if !emptyStep(s) {
+					var cu any
+					var ok bool
+					if acpHost != nil {
+						if r, isReader := acpHost.(acpContextUsedReader); isReader && p.ContextWindow != nil && *p.ContextWindow > 0 {
+							if used := r.TurnContextUsed(p.ThreadID, p.ProviderID); used > 0 {
+								cu, ok = contextUsageUpdate(p.ThreadID, float64(used), *p.ContextWindow), true
+							}
+						}
+					}
+					if !ok {
+						cu, ok = stepContextUsage(p.ThreadID, s.Usage, p.ContextWindow)
+					}
+					if ok {
+						if err := t.r.Threads.Broadcast(t.ctx, "context_usage_update", cu, nil); err != nil {
+							log.Printf("[turns] go turn %s: step context_usage_update: %v", p.TurnID, err)
+						}
 					}
 				}
 				if p.IsGeminiTextModel && slices.ContainsFunc(s.ToolCalls(), func(tc ai.StreamPart) bool { return tc.ToolName == attemptCompletionTool }) {
@@ -1979,6 +2015,8 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				t.abort()
 				return true, nil
 			}
+			t.rowKeepsTools.Store(true)
+			t.keepLoadedTools()
 			var stored []ai.UIMessagePart
 			if len(resp.Parts) > 0 {
 				if err := json.Unmarshal(resp.Parts, &stored); err != nil {
@@ -2290,6 +2328,13 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				iterCancel()
 				continue
 			}
+			// No Node to take what Go refused: end the turn as after a model
+			// switch, so the follow-up turn runs the steer. Continuing would
+			// skip every tool call for a message the model never gets.
+			if t.nodeLess() && sr != nil && sr.Pending > 0 {
+				log.Printf("[Steering] turn %s: ending the turn so its follow-up runs the steer Go could not fold", p.TurnID)
+				steerSwitch = true
+			}
 		}
 
 		if msg := limits.message(); msg != "" {
@@ -2388,7 +2433,15 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		}
 		announces := tools != nil && len(tools.Tools) > 0 && announced < maxAnnouncedContinues && announcedNextStep(last)
 		rewrite := brokenLeak.Load() && brokenLeaks < maxBrokenLeakContinues
-		if acpHost == nil && !geminiCompletion && last != nil && autoContinues < maxAutoCont && !steerSwitch && (shouldAutoContinue(last, cut) || announces || rewrite) {
+		// Tools ran, and then the reply stopped in the middle of its thinking:
+		// the turn looked finished and nothing said it wasn't. (With nothing
+		// done yet the turn is retried whole, as LLM_EMPTY_STREAM below.)
+		brokeOff := last != nil && brokenOff < maxBrokenOffReasks && stepBrokeOff(steps, last.Text()) &&
+			latest != nil && hasExecutedToolWork(latest.Parts)
+		if brokeOff {
+			brokenOff++
+		}
+		if acpHost == nil && !geminiCompletion && last != nil && autoContinues < maxAutoCont && !steerSwitch && (shouldAutoContinue(last, cut) || announces || rewrite || brokeOff) {
 			autoContinues++
 			nudge := "Your turn ended before the task was finished. Continue working from where you left off until it is fully complete."
 			switch {
@@ -2451,6 +2504,11 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		t.mu.Unlock()
 		if t.p.StickyTools && t.p.InitialActiveTools != nil {
 			out.LoadedTools = turnLoadedTools(*t.p.InitialActiveTools, activated, t.p.Tools)
+		}
+		if acpHost != nil {
+			if r, isReader := acpHost.(acpContextUsedReader); isReader {
+				out.ACPContextTokens = r.TurnContextUsed(p.ThreadID, p.ProviderID)
+			}
 		}
 		if notification != "" {
 			n := notification
@@ -2826,13 +2884,22 @@ func (t *turn) dirtySnapshotFor(storageID string) *ai.UIMessage {
 	return t.latestSnap
 }
 
+// rowInterval is how long a streaming reply waits before it is saved again. A
+// save writes the whole reply, so a long one is saved less often: about 512 KB
+// a second at most, up to five seconds apart. Until then it is read from the
+// turn itself (OverlayLiveMessages), and a stop or the turn's end saves it at
+// once.
+func rowInterval(lastBytes int) time.Duration {
+	return min(max(rowWriteInterval, time.Duration(lastBytes)*time.Second/rowBytesPerSecond), rowWriteIntervalMax)
+}
+
 func (t *turn) writeStream(msg *ai.UIMessage, ended bool) {
 	t.rowMu.Lock()
 	defer t.rowMu.Unlock()
 	t.latestSnap = msg
 	t.latestSnapStorageID = t.p.ThreadID + "--" + msg.ID
 	t.rowDirty = true
-	if ended || time.Since(t.lastWrite) >= rowWriteInterval {
+	if ended || time.Since(t.lastWrite) >= rowInterval(t.lastRowBytes) {
 		if t.pendingTimer != nil {
 			t.pendingTimer.Stop()
 			t.pendingTimer = nil
@@ -2843,7 +2910,7 @@ func (t *turn) writeStream(msg *ai.UIMessage, ended bool) {
 	}
 	t.pending = msg
 	if t.pendingTimer == nil {
-		remaining := rowWriteInterval - time.Since(t.lastWrite)
+		remaining := rowInterval(t.lastRowBytes) - time.Since(t.lastWrite)
 		t.pendingTimer = time.AfterFunc(remaining, func() {
 			t.rowMu.Lock()
 			defer t.rowMu.Unlock()
@@ -2878,7 +2945,7 @@ func (t *turn) writeLocked(msg *ai.UIMessage, ended bool) bool {
 			wrote = true
 		}
 	}
-	t.lastWrite = time.Now()
+	t.lastWrite, t.lastRowBytes = time.Now(), len(body)
 	if wrote && t.latestSnap == msg {
 		t.rowDirty = false
 	}
@@ -3176,7 +3243,7 @@ func (t *turn) execInNode(name string, input any, opts ai.ToolExecutionOptions) 
 	if err != nil || jsjson.IsUndefined(input) || input == nil {
 		in = json.RawMessage("{}")
 	}
-	msgs, _ := json.Marshal(opts.Messages)
+	msgs := nodeToolMessages(opts.Messages)
 	resp, err := t.bridge().TurnTool(ctx, nodebridge.TurnToolRequest{TurnID: t.p.TurnID, ToolCallID: opts.ToolCallID, ToolName: name, Input: in, Messages: msgs, Validated: true, Rearview: t.takeRearview(), Gated: gated, BashEnv: t.nodeBashEnv(name)})
 	if err != nil {
 		return nil, err
@@ -3529,6 +3596,43 @@ func turnLoadedTools(initial, activated []string, tools []nodebridge.TurnTool) [
 		}
 	}
 	return out
+}
+
+// keepLoadedTools writes the tools the turn has active on its row: when the
+// row is new, and again once a ToolSearch loaded more. finalizeTurn writes
+// the same list, but a turn that is stopped, fails or dies with the app never
+// gets there, and the next turn, starting without those tools, would send a
+// shorter tool list: the provider reads the whole conversation again (GitHub
+// #670, postmortem 719).
+func (t *turn) keepLoadedTools() {
+	if !t.p.StickyTools || t.p.InitialActiveTools == nil || !t.rowKeepsTools.Load() {
+		return
+	}
+	rows := t.localRows()
+	if rows == nil {
+		return
+	}
+	t.mu.Lock()
+	activated := append([]string{}, t.activated...)
+	key := t.storageID + " " + strconv.Itoa(len(activated))
+	kept := t.toolsKept == key
+	t.toolsKept = key
+	t.mu.Unlock()
+	if kept {
+		return
+	}
+	tools := turnLoadedTools(*t.p.InitialActiveTools, activated, t.p.Tools)
+	if len(tools) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
+	defer cancel()
+	if !rows.MarkLoadedTools(ctx, t.storageID, tools) {
+		// The next step tries again.
+		t.mu.Lock()
+		t.toolsKept = ""
+		t.mu.Unlock()
+	}
 }
 
 // widenActiveTools is the activeTools half of streamTurn's prepareStep: an

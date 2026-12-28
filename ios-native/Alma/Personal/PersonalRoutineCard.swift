@@ -113,7 +113,7 @@ struct PersonalRoutineCard: View {
         .accessibilityElement(children: .combine)
         .accessibilityHint(routine == nil ? "" : "Opens the routine")
         .task(id: app.connectionGeneration) { await model.load(app.api) }
-        .sheet(item: $open) { r in
+        .apartSheet(item: $open, size: .half, background: Theme.Personal.page) { r in
             RoutineDetailView(routine: r, model: model)
                 .presentationDetents([.medium, .large])
                 .presentationBackground(Theme.Personal.page)

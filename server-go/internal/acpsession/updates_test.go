@@ -80,15 +80,12 @@ func TestObserveParentageAndResults(t *testing.T) {
 		t.Fatal("async launches not tracked")
 	}
 	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"sub-1","update":{"sessionUpdate":"tool_call_update","toolCallId":"child","title":"Read","status":"failed","rawOutput":{"error":"nope"}}}`))
-	if len(r.results) != 2 {
+	// Only a finished call is a result: task-2's update, with no status, is an
+	// in_progress one (Discord: tangcuyu), and the turn's stream carries it.
+	if len(r.results) != 1 {
 		t.Fatalf("results %+v", r.results)
 	}
-	// ACP tool_call_update without status is an incremental in_progress update,
-	// never a premature completion (Discord: tangcuyu).
-	if x := r.results[0]; x.ToolName != "task-2" || x.Status != "in_progress" || x.IsError || x.Output != nil || !x.AsyncAgentLaunched {
-		t.Fatalf("defaulted result %+v", x)
-	}
-	x := r.results[1]
+	x := r.results[0]
 	if x.ToolName != "Read" || !x.IsError || x.ParentToolCallID != "task-1" || x.ThreadID != "req-th" || x.ProviderID != "prov" || x.AsyncAgentLaunched {
 		t.Fatalf("result %+v", x)
 	}
@@ -101,7 +98,7 @@ func TestObserveParentageAndResults(t *testing.T) {
 	if !r.m.IsAsyncLaunch("task-3") {
 		t.Fatal("status=async_launched not tracked")
 	}
-	if got := r.results[2]; got.Status != "completed" || !got.AsyncAgentLaunched {
+	if got := r.results[1]; got.Status != "completed" || !got.AsyncAgentLaunched {
 		t.Fatalf("async_launched result %+v", got)
 	}
 }
@@ -122,6 +119,80 @@ func TestObserveCommandsAndWindow(t *testing.T) {
 	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"s1","update":{"sessionUpdate":"usage_update","size":1000000,"used":5,"cost":{"amount":1}}}`))
 	if r.windows["prov:opus"] != 1000000 {
 		t.Fatalf("windows %v", r.windows)
+	}
+}
+
+func TestObserveLiveContextUsageGuards(t *testing.T) {
+	r := newUpdRig(t)
+	r.s.ThreadID = "live"
+	r.s.AlmaThreadID = "live"
+	r.s.Config = SessionConfig{Command: "codex-acp"}
+	r.s.Guard = NewTurnGuard(TurnHooks{}, -1)
+	r.m.mu.Lock()
+	r.m.sessions[r.s.Key] = r.s
+	r.m.mu.Unlock()
+
+	var calls [][3]any
+	r.h.OnContextUsage = func(threadID string, used, win int) {
+		calls = append(calls, [3]any{threadID, used, win})
+	}
+	done := make(chan struct{})
+	released := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = r.s.Guard.Prompt(context.Background(), "s1", nil, func() (any, error) {
+			<-released
+			return nil, nil
+		})
+	}()
+	// Wait until the prompt is registered in-flight.
+	for !r.s.Guard.HasInflight() {
+	}
+
+	// Matching active session works, including drops.
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"s1","update":{"sessionUpdate":"usage_update","used":200000,"size":258400}}`))
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"s1","update":{"sessionUpdate":"usage_update","used":80000,"size":258400}}`))
+	// Missing sessionId, child sessionId, and zero used are ignored.
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"update":{"sessionUpdate":"usage_update","used":50000,"size":258400}}`))
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"child","update":{"sessionUpdate":"usage_update","used":12000,"size":258400}}`))
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"s1","update":{"sessionUpdate":"usage_update","used":0,"size":258400}}`))
+	// Non-primary thread (AlmaThreadID != ThreadID) is ignored.
+	r.s.AlmaThreadID = "parent"
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"s1","update":{"sessionUpdate":"usage_update","used":70000,"size":258400}}`))
+	r.s.AlmaThreadID = "live"
+	// Replaced session is ignored.
+	r.m.mu.Lock()
+	r.m.sessions[r.s.Key] = &Session{Key: r.s.Key}
+	r.m.mu.Unlock()
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"s1","update":{"sessionUpdate":"usage_update","used":60000,"size":258400}}`))
+	r.m.mu.Lock()
+	r.m.sessions[r.s.Key] = r.s
+	r.m.mu.Unlock()
+	// Claude Code mid-stream update without cost is ignored for broadcast,
+	// while still recording liveCtxUsed / turnContextUsed.
+	r.s.Config.Command = "claude-code-acp"
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"s1","update":{"sessionUpdate":"usage_update","used":55000,"size":200000}}`))
+	if got := r.s.LiveContextUsed(); got != 55000 {
+		t.Fatalf("LiveContextUsed = %d, want 55000", got)
+	}
+	if got := r.s.Guard.TurnContextUsed(); got != 55000 {
+		t.Fatalf("TurnContextUsed = %d, want 55000", got)
+	}
+
+	close(released)
+	<-done
+
+	want := [][3]any{
+		{"live", 200000, 258400},
+		{"live", 80000, 258400},
+	}
+	if len(calls) != len(want) || calls[0] != want[0] || calls[1] != want[1] {
+		t.Fatalf("calls = %v, want %v", calls, want)
+	}
+	// A new prompt clears TurnContextUsed.
+	_, _ = r.s.Guard.Prompt(context.Background(), "s1", nil, func() (any, error) { return nil, nil })
+	if got := r.s.Guard.TurnContextUsed(); got != 0 {
+		t.Fatalf("TurnContextUsed after next prompt = %d, want 0", got)
 	}
 }
 

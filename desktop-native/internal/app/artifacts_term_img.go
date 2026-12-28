@@ -27,6 +27,12 @@ type vtImage struct {
 	dispW, dispH float32
 	cw, ch       float32
 	bytes        int
+
+	// offX and offY are where the picture starts in its cells: a virtual
+	// placement fits it in the middle of a box (artifacts_term_place.go).
+	offX, offY float32
+	// kitty is the id its program gave it, 0 for none.
+	kitty int
 }
 
 const (
@@ -95,6 +101,9 @@ func (t *vtTerm) dropImage(id uint32) {
 func (t *vtTerm) sweepImages(keep uint32) {
 	used := map[uint32]bool{keep: true}
 	for _, id := range t.kittyIDs {
+		used[id] = true
+	}
+	for _, id := range t.kittyVirt {
 		used[id] = true
 	}
 	mark := func(ls []*vtLine) {
@@ -661,9 +670,14 @@ func (t *vtTerm) kitty(k *vtKittyCmd) {
 				t.kittyIDs = map[int]uint32{}
 			}
 			t.kittyIDs[id] = im.id
+			im.kitty = id
 		}
 		if k.str("a", "t") == "T" {
-			t.placeImage(im, k.str("C", "0") != "1", true)
+			if k.keys["U"] == "1" {
+				t.kittyVirtual(k.num("i"), im, k.num("c"), k.num("r"))
+			} else {
+				t.placeImage(im, k.str("C", "0") != "1", true)
+			}
 		}
 		t.kittyReply(k, "OK")
 	case "p":
@@ -672,10 +686,16 @@ func (t *vtTerm) kitty(k *vtKittyCmd) {
 			t.kittyReply(k, "ENOENT:no such image")
 			return
 		}
+		if k.keys["U"] == "1" {
+			t.kittyVirtual(k.num("i"), im, k.num("c"), k.num("r"))
+			t.kittyReply(k, "OK")
+			return
+		}
 		if c, r := k.num("c"), k.num("r"); c > 0 || r > 0 {
 			b := im.img.Bounds()
 			w, h := kittyBox(float32(b.Dx()), float32(b.Dy()), c, r, im.cw, im.ch)
 			im = t.addImage(im.img, w, h, im.cw, im.ch)
+			im.kitty = k.num("i")
 		}
 		t.placeImage(im, k.str("C", "0") != "1", true)
 		t.kittyReply(k, "OK")
@@ -745,20 +765,26 @@ func (k *vtKittyCmd) decode() (image.Image, string) {
 }
 
 // kittyDelete takes all of the screen's images away (d=a, A, the default)
-// or those of an id (d=i, I).
+// or those of an id (d=i, I). Only the second takes a virtual placement:
+// its placeholders are text, which goes as text does.
 func (t *vtTerm) kittyDelete(k *vtKittyCmd) {
 	var match func(uint32) bool
 	switch d := k.str("d", "a"); d {
 	case "a", "A":
 		match = func(uint32) bool { return true }
 	case "i", "I":
-		id := t.kittyIDs[k.num("i")]
-		if id == 0 {
+		n := k.num("i")
+		if n == 0 {
 			return
 		}
-		match = func(c uint32) bool { return c == id }
+		match = func(c uint32) bool { im := t.imgs[c]; return im != nil && im.kitty == n }
+		if v := t.kittyVirt[n]; v != 0 {
+			t.dropImage(v)
+			delete(t.kittyVirt, n)
+			t.touchPlaceholders()
+		}
 		if d == "I" {
-			delete(t.kittyIDs, k.num("i"))
+			delete(t.kittyIDs, n)
 		}
 	default:
 		return

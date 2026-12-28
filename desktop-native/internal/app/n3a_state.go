@@ -254,26 +254,46 @@ func n3aMsgReplyTo(m *api.Message) *n3aReplyTo {
 func n3aPlainText(m *api.Message) string {
 	var out []string
 	for i := range m.Message.Parts {
-		pt := &m.Message.Parts[i]
-		s := ""
-		if pt.Type == "text" {
-			s = pt.Text
-			if m.Role() == "assistant" {
-				s = cvXmasPlain(s)
-			}
-		} else if (pt.Type == "dynamic-tool" || strings.HasPrefix(pt.Type, "tool-")) && msgIsCompletion(msgToolName(pt)) {
-			s = n3aCompletionResult(pt)
-		}
-		if s != "" {
+		if s := n3aPartText(m, i); s != "" {
 			out = append(out, s)
 		}
 	}
 	return strings.Join(out, "\n\n")
 }
 
+// n3aPartText is what part i adds to n3aPlainText.
+func n3aPartText(m *api.Message, i int) string {
+	pt := &m.Message.Parts[i]
+	if pt.Type == "text" {
+		if m.Role() == "assistant" {
+			return cvXmasPlain(pt.Text)
+		}
+		return pt.Text
+	}
+	if (pt.Type == "dynamic-tool" || strings.HasPrefix(pt.Type, "tool-")) && msgIsCompletion(msgToolName(pt)) {
+		return n3aCompletionResult(pt)
+	}
+	return ""
+}
+
+// n3aHasText: n3aPlainText is not blank. The buttons under a reply ask it in
+// every frame; putting the words together is for their click. The answer
+// stands last, so it looks from the end.
+func n3aHasText(m *api.Message) bool {
+	for i := len(m.Message.Parts) - 1; i >= 0; i-- {
+		if strings.TrimSpace(n3aPartText(m, i)) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // n3aCompletionResult is getCompletionResult: input.result, else
 // output.result.
 func n3aCompletionResult(pt *api.Part) string {
+	if s, _ := msgInput(pt)["result"].(string); s != "" {
+		return s // read once, not in every frame
+	}
 	for _, raw := range []json.RawMessage{pt.Input, pt.Output} {
 		var v map[string]any
 		if json.Unmarshal(raw, &v) == nil {

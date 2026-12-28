@@ -243,23 +243,11 @@ func (a *App) ux17OpenEditor() {
 	}
 }
 
-var (
-	edLocalMu sync.Mutex
-	edLocal   = map[string]bool{}
-)
-
-// edIsLocal reports whether path is a folder on this computer, asked
-// once per path.
+// edIsLocal reports whether path, a workspace's folder, is one this computer
+// can open; a server it lies on is the user's own (pathKnow).
 func edIsLocal(path string) bool {
-	edLocalMu.Lock()
-	defer edLocalMu.Unlock()
-	ok, seen := edLocal[path]
-	if !seen {
-		fi, err := os.Stat(path)
-		ok = err == nil && fi.IsDir()
-		edLocal[path] = ok
-	}
-	return ok
+	pathKnow(path)
+	return pathIs(path, pathFolder)
 }
 
 // ux17EditorCrumb is the code icon beside the title's workspace, when an

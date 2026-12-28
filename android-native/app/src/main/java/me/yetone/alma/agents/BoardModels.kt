@@ -204,6 +204,8 @@ data class Board(
     val projectSync: BoardProjectSync? = null,
     /** Why the last project sync failed, with the command that fixes it. */
     val projectSyncError: String? = null,
+    /** The folder [workspace] had when it was picked: two can share a name. */
+    val workspaceFolder: String? = null,
 ) {
     /** "Sync with Project" shows where "Sync issues" does, and wherever a
      *  board is linked already (to unlink it). */
@@ -226,6 +228,7 @@ data class Board(
                 j["issuesError"]?.string?.trim()?.takeIf { it.isNotEmpty() },
                 BoardProjectSync.from(j["projectSync"]),
                 j["projectSyncError"]?.string?.trim()?.takeIf { it.isNotEmpty() },
+                j["workspaceFolder"]?.string?.takeIf { it.isNotBlank() },
             )
         }
     }
@@ -317,6 +320,7 @@ data class BoardCard(
     val tracked: Boolean = false,
     /** The thinking level its agent starts on; null = the agent's or model's own. */
     val reasoningEffort: String? = null,
+    val workspaceFolder: String? = null,
 ) {
     /** The pane to open, unless it was closed. */
     val openPane: String? get() = chat?.takeIf { it.status != BoardChatStatus.Gone }?.paneId
@@ -339,6 +343,7 @@ data class BoardCard(
                 CardIssue.from(j["issue"]), CardItem.from(j["item"]),
                 j["tracked"]?.bool ?: false,
                 j["reasoningEffort"]?.string?.trim()?.takeIf { it.isNotEmpty() },
+                j["workspaceFolder"]?.string?.takeIf { it.isNotBlank() },
             )
         }
     }
@@ -396,6 +401,60 @@ object BoardModelRules {
      *  model while the card runs the board's agent, else null. */
     fun inheritedModel(cardAgent: AgentKind?, board: Board?): String? =
         if (board != null && inheritsBoard(cardAgent, board.agent)) board.model else null
+
+    /** The folder a form's agent would start in: the place it names, else its
+     *  board's. "" when that isn't known. One inside WSL has the distro's
+     *  agents and models, not Windows' (Discord: jym, krin). */
+    fun folder(workspace: String, cwd: String, board: Board?, snapshot: HerdrSnapshot): String {
+        val place = normalize(workspace) ?: normalize(cwd)
+            ?: board?.let { normalize(place(it.workspace, it.workspaceFolder)) } ?: board?.cwd?.let(::normalize) ?: return ""
+        val (name, kept) = split(placeNow(place, snapshot))
+        val ws = snapshot.workspaces.firstOrNull { (it.label == name || it.id == name) && (kept.isEmpty() || it.folder == kept) }
+        val folder = if (ws != null) snapshot.workspaceFolder(ws).orEmpty() else kept.ifEmpty { name }
+        return folder.takeIf { absolute.containsMatchIn(it) }.orEmpty()
+    }
+
+    // Two workspaces can share a name, so a form keeps the one picked as its
+    // name with the folder it has, on a second line.
+
+    fun place(workspace: String?, folder: String?): String = when {
+        workspace.isNullOrBlank() -> ""
+        folder.isNullOrBlank() -> workspace.trim()
+        else -> workspace.trim() + "\n" + folder.trim()
+    }
+
+    fun split(place: String): Pair<String, String> = place.substringBefore('\n').trim() to place.substringAfter('\n', "").trim()
+
+    /** The place as the list has it: a workspace set by its name alone, or
+     *  its id, is the open one it names. */
+    fun placeNow(place: String, snapshot: HerdrSnapshot): String {
+        if (place.isBlank() || '\n' in place) return place
+        snapshot.workspaces.firstOrNull { it.id == place }?.let { return place(it.label, it.folder) }
+        val named = snapshot.workspaces.filter { it.label == place }.map { place(it.label, it.folder) }.distinct()
+        return named.singleOrNull() ?: place // more: which one isn't known
+    }
+
+    /** The computer's workspaces to pick from, place to title; those that
+     *  share a name say their folder too. */
+    fun places(snapshot: HerdrSnapshot): List<Pair<String, String>> {
+        val all = snapshot.workspaces.filter { it.label.isNotBlank() }.distinctBy { place(it.label, it.folder) }
+        return all.map { w ->
+            val short = w.shortFolder?.takeIf { all.count { it.label == w.label } > 1 }
+            place(w.label, w.folder) to (if (short != null) "${w.label} · $short" else w.label)
+        }
+    }
+
+    /** What a request says for a place; a null clears it. */
+    fun fields(place: String): Map<String, Any?> {
+        val (name, folder) = split(place)
+        return buildMap {
+            put("workspace", name.ifEmpty { null })
+            if (folder.isNotEmpty()) put("workspaceFolder", folder)
+        }
+    }
+
+    /** As its computer names it: `/…`, a Windows drive, a WSL share. */
+    private val absolute = Regex("""^(/|\\\\|[A-Za-z]:[\\/])""")
 
     /** Summary shown on the form's Model row. */
     fun displayName(model: String, inheritedModel: String?, inheritLabel: String, catalog: AgentLaunchCatalog?): String {
@@ -509,7 +568,7 @@ suspend fun AlmaApi.board(id: String): BoardDetail {
     return BoardDetail(board, j["cards"]?.array?.mapNotNull { BoardCard.from(it) } ?: emptyList())
 }
 
-/** Fields of a board to save: name, workspace, cwd, agent, parallel, follow,
+/** Fields of a board to save: name, workspace, workspaceFolder, cwd, agent, parallel, follow,
  *  project (true = keep it in its project's `.alma/boards.json`). A null
  *  clears it. */
 suspend fun AlmaApi.createBoard(fields: Map<String, Any?>): Board =
@@ -523,14 +582,15 @@ suspend fun AlmaApi.deleteBoard(id: String) { boardCheck(backend.delete("/api/bo
 suspend fun AlmaApi.addCard(boardId: String, fields: Map<String, Any?>): CardResult =
     cardResult(boardCheck(json("POST", "/api/boards/${enc(boardId)}/cards", JsonValue.wrap(fields))))
 
-/** title, body, column, index, workspace, cwd, agent, model. */
+/** title, body, column, index, workspace, workspaceFolder, cwd, agent, model. */
 suspend fun AlmaApi.updateCard(id: String, fields: Map<String, Any?>): CardResult =
     cardResult(boardCheck(json("PATCH", "/api/boards/cards/${enc(id)}", JsonValue.wrap(fields))))
 
 /** The models [agent] (empty = computer's default coding agent) can start on
- *  here (`GET /api/herdr/models?agent=`); null when unreachable or unsupported. */
-suspend fun AlmaApi.boardModels(agent: String): AgentLaunchCatalog? {
-    val path = "/api/herdr/models?agent=" + enc(agent)
+ *  here, in [cwd] where it is known (`GET /api/herdr/models?agent=`); null when
+ *  unreachable or unsupported. */
+suspend fun AlmaApi.boardModels(agent: String, cwd: String = ""): AgentLaunchCatalog? {
+    val path = "/api/herdr/models?agent=" + enc(agent) + if (cwd.isEmpty()) "" else "&cwd=" + enc(cwd)
     val r = try { backend.get(path) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { null }
     if (r == null || !r.isOK) return null
     return AgentLaunchCatalog.decode(r.json)
@@ -621,8 +681,10 @@ class BoardStore(private val scope: CoroutineScope, private val memory: KeyValue
      *  looked up (a pane known not to be a card's is absent). */
     val panes = mutableStateMapOf<String, PaneBoard>()
     /** Cached `GET /api/herdr/models?agent=` catalogs for the current computer,
-     *  keyed by agent raw value (`""` = the computer's default coding agent). */
-    val models = mutableStateMapOf<String, AgentLaunchCatalog>()
+     *  by agent raw value (`""` = the computer's default coding agent) and folder. */
+    val models = mutableStateMapOf<Pair<String, String>, AgentLaunchCatalog>()
+    /** What [agent] can start on in [cwd] ("" = no folder known), once asked. */
+    fun launch(agent: String, cwd: String = ""): AgentLaunchCatalog? = models[agent to cwd]
     /** Bumped on every `board_changed`, so an open chat looks its card up again. */
     var revision by mutableIntStateOf(0); private set
     private var listJob: Job? = null
@@ -739,15 +801,15 @@ class BoardStore(private val scope: CoroutineScope, private val memory: KeyValue
     }
 
     /** Fetches and caches `GET /api/herdr/models?agent=` for the current computer
-     *  (`""` = its default coding agent). Failures and still-loading responses
+     *  (`""` = its default coding agent) in [cwd]. Failures and still-loading responses
      *  are not cached so the next open retries. */
-    suspend fun loadModels(agent: String, api: AlmaApi?): AgentLaunchCatalog? {
-        models[agent]?.let { return it }
+    suspend fun loadModels(agent: String, api: AlmaApi?, cwd: String = ""): AgentLaunchCatalog? {
+        launch(agent, cwd)?.let { return it }
         api ?: return null
         val asked = computer to pairing
-        val catalog = api.boardModels(agent) ?: return null
+        val catalog = api.boardModels(agent, cwd) ?: return null
         if (asked != computer to pairing) return null
-        if (!catalog.loading) models[agent] = catalog
+        if (!catalog.loading) models[agent to cwd] = catalog
         return catalog
     }
 

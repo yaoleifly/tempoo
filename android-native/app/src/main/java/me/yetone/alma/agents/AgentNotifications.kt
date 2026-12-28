@@ -28,6 +28,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
@@ -151,7 +152,7 @@ object AgentNotifications {
                     val screen = try { model.screen(pane, ansi = false) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
                     if (model.snapshot.pane(pane.id)?.agentStatus != AgentStatus.Blocked) return@launch
                     val prompt = screen?.let { PendingPrompt.parse(it) }
-                    val what = prompt?.question?.trim()?.takeIf { it.isNotEmpty() } ?: "Needs your input"
+                    val what = screen?.let { AlertAsk.of(it) } ?: prompt?.question?.trim()?.takeIf { it.isNotEmpty() } ?: "Needs your input"
                     val canAct = prompt != null && notificationKeys(true, prompt, prompt) != null && notificationKeys(false, prompt, prompt) != null
                     post(model, pane, what, screen.takeIf { canAct }, ring)
                 }
@@ -244,7 +245,8 @@ object AgentNotifications {
         } else if (actions == "done") {
             // A text reply has to be filled in by the system: mutable.
             val input = RemoteInput.Builder(REPLY_KEY).setLabel("Message").build()
-            val pi = PendingIntent.getBroadcast(context, nid + 3, action(ACTION_REPLY, 3), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+            val mutable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+            val pi = PendingIntent.getBroadcast(context, nid + 3, action(ACTION_REPLY, 3), PendingIntent.FLAG_UPDATE_CURRENT or mutable)
             b.addAction(NotificationCompat.Action.Builder(0, "Reply", pi).addRemoteInput(input).setAllowGeneratedReplies(false).build())
         }
         // With the app open, a pane that finished is already on the agents
@@ -282,7 +284,9 @@ object AgentNotifications {
     private suspend fun answer(agents: AgentsModel, paneID: String, allow: Boolean, screen: String): Boolean {
         val seen = PendingPrompt.parse(screen) ?: return false
         val res = agents.rpc("pane.read", mapOf("pane_id" to paneID, "source" to "visible", "format" to "text"))
-        val now = PendingPrompt.parse(res["read"]?.get("text")?.string ?: "") ?: return false
+        val text = res["read"]?.get("text")?.string ?: ""
+        val now = PendingPrompt.parse(text) ?: return false
+        if (!PendingPrompt.sameAsk(seen, screen, now, text)) return false
         val keys = notificationKeys(allow, seen, now) ?: return false
         agents.rpc("pane.send_keys", mapOf("pane_id" to paneID, "keys" to keys))
         return true

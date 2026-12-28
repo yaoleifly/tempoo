@@ -170,6 +170,9 @@ func manualOriginal(est float64, rows []any) float64 {
 		if in == 0 {
 			continue
 		}
+		if held, _ := usage.Val("contextTokens").(float64); held > 0 {
+			return held
+		}
 		out, _ := usage.Val("outputTokens").(float64)
 		return in + out
 	}

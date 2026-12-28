@@ -1,6 +1,7 @@
 import java.net.URI
 import java.security.MessageDigest
 import java.util.Properties
+import java.util.zip.GZIPInputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -39,8 +40,8 @@ android {
         minSdk = 28
         targetSdk = 36
         // Kept in step with the iOS app's MARKETING_VERSION.
-        versionCode = 675
-        versionName = "10.20"
+        versionCode = 761
+        versionName = "11.06"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -68,6 +69,9 @@ android {
 
     buildTypes {
         release {
+            // baseline-prof.txt names the libraries' code itself; their own rules
+            // would mark all of it as in everyday use (postmortem/545).
+            optimization { baselineProfile { ignoreFromAllExternalDependencies = true } }
             isMinifyEnabled = true
             isShrinkResources = true
             // Phones are arm64; the x86 and 32-bit speech libraries tripled the APK.
@@ -152,7 +156,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     // WebViewCompat.addDocumentStartJavaScript (agents/FirewoodWeb.kt holds the kept page's sound).
-    implementation("androidx.webkit:webkit:1.12.1")
+    implementation("androidx.webkit:webkit:1.18.0")
     implementation("androidx.window:window:1.4.0")
     // Video re-encoding (chat/VideoExport.kt), AVAssetExportSession's stand-in.
     implementation("androidx.media3:media3-transformer:1.5.1")
@@ -207,4 +211,24 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     // Compose's own emoji font, held in its loading state (ReadAheadStateTest).
     androidTestImplementation("androidx.emoji2:emoji2:1.4.0")
+}
+
+// What a start and the main pages run, for R8 to put first in the dex
+// (postmortem/545). R8 takes no wildcards here, so it is 4.5 MB of names:
+// kept packed, out of the way of every search.
+abstract class UnpackStartupProfile : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val packed: RegularFileProperty
+    @get:OutputDirectory abstract val out: DirectoryProperty
+
+    @TaskAction fun unpack() {
+        GZIPInputStream(packed.get().asFile.inputStream()).use { from ->
+            out.get().file("startup-prof.txt").asFile.outputStream().use { from.copyTo(it) }
+        }
+    }
+}
+val unpackStartupProfile = tasks.register<UnpackStartupProfile>("unpackStartupProfile") {
+    packed = layout.projectDirectory.file("profile/startup-prof.txt.gz")
+}
+androidComponents.onVariants(androidComponents.selector().withBuildType("release")) {
+    it.sources.baselineProfiles?.addGeneratedSourceDirectory(unpackStartupProfile, UnpackStartupProfile::out)
 }

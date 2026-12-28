@@ -110,3 +110,60 @@ func TestBotRoomSendsWhileItsMembersThink(t *testing.T) {
 		a.Close()
 	}
 }
+
+// A reconnect's generating_snapshot takes the place of all the window knew
+// about who is working, and a server from before postmortem 539 names no
+// bot room in it. The capsule and its clock stay while members think, and
+// go when the round is over (Discord: LagunAPaTa).
+func TestBotRoomCapsuleOutlivesASnapshot(t *testing.T) {
+	const thread = "th_room_snapshot"
+	a := New()
+	t.Cleanup(a.Close)
+	a.botsEnsureMaps()
+	a.bots.rooms = []api.BotRoom{{
+		ThreadID: thread,
+		Title:    "Two",
+		Mode:     "group",
+		Members: []api.BotRoomMember{
+			{BotID: "alma", Slug: "alma", Name: "Alma", Color: "#d97757", Enabled: true},
+			{BotID: "designer", Slug: "designer", Name: "Designer", Color: "#c084fc", Enabled: true},
+		},
+	}}
+	t.Cleanup(func() { delete(ux50Since, thread) })
+	delete(ux50Since, thread)
+	event := func(typ, data string) { a.handleEvent(api.Event{Type: typ, Data: json.RawMessage(data)}) }
+
+	p := theme.Light()
+	ts := &threadState{id: thread}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Grow(1).Background(p.Background).Children(func() {
+			a.botTypingBanner(c, p, ts)
+		})
+	}, 760, 120)
+	thinking := i18n.T("bots.thinking", "", "name", "Designer")
+	shows := func(want bool, when string) {
+		t.Helper()
+		tt.Invalidate()
+		tt.Frame()
+		if got := tt.HasText(thinking); got != want {
+			t.Fatalf("%s: capsule shown = %v, want %v: %q", when, got, want, tt.Texts())
+		}
+		if got := tt.HasText(botRoomClock(0)) || tt.HasText(botRoomClock(1)); got != want {
+			t.Fatalf("%s: clock shown = %v, want %v: %q", when, got, want, tt.Texts())
+		}
+	}
+
+	shows(false, "idle")
+	event("thread_generating", `{"id":"`+thread+`","isGenerating":true}`)
+	event("room_state_changed", `{"threadId":"`+thread+`","thinkingBotIds":["designer"]}`)
+	shows(true, "a member thinks")
+	event("generating_snapshot", `{"ids":[],"compacting":[]}`)
+	shows(true, "after a snapshot without the room")
+
+	// A window opened in the middle of the round never saw it start.
+	delete(ux50Since, thread)
+	shows(true, "without a start")
+
+	event("thread_generating", `{"id":"`+thread+`","isGenerating":false,"reason":"reset"}`)
+	shows(false, "after the round")
+}

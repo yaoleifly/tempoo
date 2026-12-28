@@ -73,10 +73,25 @@ import me.yetone.alma.support.Haptics
 // MARK: - Modifiers
 
 enum class ScreenModifier(val spelling: String, val glyph: String, val title: String) {
+    /** The logo key, by its own name: a Linux desktop's shortcuts are bound
+     *  to it, while "cmd" sent there arrives as Ctrl. */
+    Super("super", "Super", "Super"),
     Cmd("cmd", "⌘", "Command"),
     Ctrl("ctrl", "⌃", "Control"),
     Opt("opt", "⌥", "Option"),
-    Shift("shift", "⇧", "Shift"),
+    Shift("shift", "⇧", "Shift");
+
+    /** Drawn as a word, no symbol: a wider key, a smaller size. */
+    val isWord: Boolean get() = this == Super
+
+    companion object {
+        /** The first of the modifiers: ⌘, or Super on Linux. */
+        fun main(platform: ScreenShortcutPlatform): ScreenModifier =
+            if (platform == ScreenShortcutPlatform.Linux) Super else Cmd
+
+        /** The modifiers offered for a computer, in the order of the keys. */
+        fun on(platform: ScreenShortcutPlatform): List<ScreenModifier> = listOf(main(platform), Ctrl, Opt, Shift)
+    }
 }
 
 /** Modifiers held from the keyboard bar. One tap holds a modifier for the
@@ -112,20 +127,13 @@ object RemoteKeyMap {
         if (adding.isEmpty()) return name
         val parts = name.split("+")
         val key = parts.last()
-        val existing = parts.dropLast(1).map { it.lowercase() }
-        val hasSuper = existing.any { it == "super" || it == "win" || it == "logo" }
-        val all = existing.mapNotNull(::modifierNamed).toMutableSet()
-        all += adding
-        if (hasSuper && ScreenModifier.Cmd !in adding) all.remove(ScreenModifier.Cmd)
-        val out = ArrayList<String>(all.size + 2)
-        if (hasSuper) out.add("super")
-        for (m in order) if (m in all) out.add(m.spelling)
-        out.add(key)
-        return out.joinToString("+")
+        val all = adding + parts.dropLast(1).mapNotNull(::modifierNamed)
+        return (order.filter { it in all }.map { it.spelling } + key).joinToString("+")
     }
 
     private fun modifierNamed(s: String): ScreenModifier? = when (s.lowercase()) {
-        "cmd", "command", "meta", "super" -> ScreenModifier.Cmd
+        "super", "win", "logo" -> ScreenModifier.Super
+        "cmd", "command", "meta" -> ScreenModifier.Cmd
         "ctrl", "control" -> ScreenModifier.Ctrl
         "opt", "option", "alt" -> ScreenModifier.Opt
         "shift" -> ScreenModifier.Shift

@@ -39,7 +39,7 @@ type w5ActState struct {
 
 type w5ActSeg struct {
 	dismissed bool // the reader ended the hold by hand
-	opened    bool // the reader opened it by hand (Auto-collapse reasoning)
+	opened    bool // the reader opened it by hand (Fold thinking, in Settings)
 	wasHeld   bool
 	shown     bool      // the rail showed open last frame, held or not
 	pinned    bool      // a call in it waits for approval: it can't fold
@@ -111,6 +111,7 @@ func (a *App) w5ActToggle(c *ui.Context, key string, held, live bool) {
 // w5ActAnchorStart pins the segment's top where it is and stops the list
 // following its end, in this frame, before the toggle lays out.
 func (a *App) w5ActAnchorStart(c *ui.Context, key string) {
+	a.w5FloorLetGo(c)
 	s := a.w5ActSeg(key)
 	st := &a.w5().act
 	st.anchor = w5ActAnchor{key: key, target: s.top, at: c.Now()}

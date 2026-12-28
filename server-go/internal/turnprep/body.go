@@ -150,6 +150,8 @@ type BodyInputs struct {
 	Isolated bool
 	// ACP: the send's model is an ACP agent's (turn-prompt.ts acp).
 	ACP bool
+	// PlainChat: the user switched every tool off for this chat (PlainChat).
+	PlainChat bool
 	// PromptWhy: why the prompt body's inputs were not read ("" = read).
 	PromptWhy string
 	// Windows: the host is Windows; its prompt body carries WinShell,
@@ -230,6 +232,9 @@ func PromptBodies(e EnteredSend, in BodyInputs) map[string]Body {
 		b.Set("acp", in.ACP)
 		if in.Isolated {
 			b.Set("isolated", true)
+		}
+		if in.PlainChat {
+			b.Set("plainChat", true)
 		}
 		if in.SoulPath != "" {
 			b.Set("soulPath", in.SoulPath)

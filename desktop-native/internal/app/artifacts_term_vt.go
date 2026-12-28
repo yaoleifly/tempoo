@@ -79,7 +79,7 @@ func (l *vtLine) text(from, to int) string {
 		if c.W == 0 {
 			continue
 		}
-		if c.R == 0 {
+		if c.R == 0 || c.R == vtPlaceholder {
 			b = append(b, ' ')
 			continue
 		}
@@ -196,6 +196,8 @@ type vtTerm struct {
 	changed uint32
 	// bell rang since the view last looked.
 	bell bool
+	// conpty: what draws here is Windows' console (see reflowMain).
+	conpty bool
 
 	// images (artifacts_term_img.go): the cell's size the view gives, in
 	// points, and the screen's pixels to a point; the images the cells
@@ -206,6 +208,7 @@ type vtTerm struct {
 	imgOrder              []uint32
 	imgBytes              int
 	kittyIDs              map[int]uint32
+	kittyVirt             map[int]uint32 // virtual placements, by Kitty id
 	kittyPend             *vtKittyCmd
 	six                   *vtSixel
 	itermPart             *vtITermFile
@@ -1542,7 +1545,7 @@ func (t *vtTerm) reflowMain(oldCols int) {
 	all = all[:last+1]
 
 	var out []*vtLine
-	newCur, newX := 0, 0
+	newCur, newX, newTop := 0, 0, 0
 	for i := 0; i < len(all); {
 		// One logical line: rows joined by Wrapped.
 		j := i
@@ -1550,10 +1553,13 @@ func (t *vtTerm) reflowMain(oldCols int) {
 			j++
 		}
 		var cells []vtCell
-		curOff := -1
+		curOff, topOff := -1, -1
 		for k := i; k <= j; k++ {
 			if k == curAbs {
 				curOff = len(cells) + curX
+			}
+			if k == len(t.sb) {
+				topOff = len(cells)
 			}
 			cs := all[k].Cells
 			if k < j {
@@ -1600,10 +1606,21 @@ func (t *vtTerm) reflowMain(oldCols int) {
 			newCur = start + row
 			newX = curOff - row*t.cols
 		}
+		if topOff >= 0 {
+			newTop = start + min(topOff/t.cols, len(out)-start-1)
+		}
 		i = j + 1
 	}
 	for len(out) <= newCur {
 		out = append(out, t.blankLine())
+	}
+	// ConPTY keeps its screen's first row where it is and adds rows at the
+	// bottom, and then writes by row number: a row taken back out of the
+	// scrollback would put all it writes one row off.
+	if t.conpty {
+		for len(out) < min(newTop, newCur)+t.rows {
+			out = append(out, t.blankLine())
+		}
 	}
 	wrapAfter := newX == t.cols
 	newX = min(newX, t.cols-1)

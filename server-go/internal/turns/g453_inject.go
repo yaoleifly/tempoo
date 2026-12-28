@@ -39,6 +39,28 @@ func (r *Runner) nodeLessTurnOf(threadID string) (*turn, string) {
 	return nil, ""
 }
 
+// StreamingTurn: a turn run here is streaming threadID's reply, and saves the
+// row itself. A turn that is stopping, has ended or was handed to Node isn't.
+func (r *Runner) StreamingTurn(threadID string) bool {
+	if r == nil || threadID == "" {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, t := range r.turns {
+		if t.p == nil || t.p.ThreadID != threadID {
+			continue
+		}
+		t.mu.Lock()
+		streaming := !t.aborted && !t.stopClaimed && !t.streamDone && t.finWin == nil && t.retakenBy == "" && t.storageID != ""
+		t.mu.Unlock()
+		if streaming {
+			return true
+		}
+	}
+	return false
+}
+
 // AwaitLiveRow waits until the active Go turn streaming storageID in threadID
 // has committed its first assistant row to SQLite (or the stream ended / ctx
 // cancelled). Works for both Node-less and Node-prepared Go turns.

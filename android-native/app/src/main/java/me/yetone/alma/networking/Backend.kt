@@ -231,10 +231,10 @@ class DirectBackend(base: URI) : Backend {
 
     private fun headersOf(r: Response) = r.headers.toMultimap().mapKeys { it.key.lowercase() }.mapValues { it.value.joinToString(", ") }
 
-    override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
+    override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse = OwnTraffic.on {
         enter()
         val r = execute(makeRequest(method, path, headers, body))
-        return r.use { withContext(Dispatchers.IO) { HttpResponse(it.code, headersOf(it), it.body?.bytes() ?: ByteArray(0)) } }
+        r.use { withContext(Dispatchers.IO) { HttpResponse(it.code, headersOf(it), it.body?.bytes() ?: ByteArray(0)) } }
     }
 
     override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?): Pair<RelayResponseHead, TunnelBody> {
@@ -349,15 +349,17 @@ class RelayBackend(origin: URI, code: String) : Backend {
                 if (cached != null) put("If-None-Match", cached.etag)
             }
         }
-        val response = deliverAcrossDrops(
-            keyed = headers.containsKey(Idempotency.HEADER),
-            windowMs = RESEND_WINDOW_MS,
-            alive = { !closed },
-            safe = upper == "GET" || upper == "HEAD",
-            connect = { tunnel.connect() },
-        ) {
-            val (head, stream) = tunnel.request(method, path, reqHeaders, body)
-            unpacked(HttpResponse(head.status, head.headers, stream.readAll()))
+        val response = OwnTraffic.on {
+            deliverAcrossDrops(
+                keyed = headers.containsKey(Idempotency.HEADER),
+                windowMs = RESEND_WINDOW_MS,
+                alive = { !closed },
+                safe = upper == "GET" || upper == "HEAD",
+                connect = { tunnel.connect() },
+            ) {
+                val (head, stream) = tunnel.request(method, path, reqHeaders, body)
+                unpacked(HttpResponse(head.status, head.headers, stream.readAll()))
+            }
         }
         if (useETag && response.status == 304 && cached != null) {
             val merged = cached.headers.toMutableMap()

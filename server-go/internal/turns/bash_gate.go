@@ -96,7 +96,7 @@ func bashLocalAnalysis(command, root string, extra []string) (bashAnalysis, bool
 }
 
 // bashLanguageNames is LANGUAGE_NAMES.
-var bashLanguageNames = map[string]string{"en": "English", "zh": "Chinese (Simplified)", "ja": "Japanese"}
+var bashLanguageNames = map[string]string{"en": "English", "zh": "Chinese (Simplified)", "ja": "Japanese", "ko": "Korean"}
 
 // bashAnalysisLanguageName is LANGUAGE_NAMES[getUserLanguage()] || 'English'
 // for the settings' general.language.

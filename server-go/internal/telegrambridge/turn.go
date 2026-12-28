@@ -24,6 +24,8 @@ type gen struct {
 	userMessageID   int64
 	topicID         int64
 	accumulatedText string
+	// part is the part of accumulatedText being written (chanops.ReplyPart).
+	part chanops.ReplyPart
 	// countedText is, per assistant message, the text already counted into
 	// accumulatedText (see addFrameText).
 	countedText        map[string]string

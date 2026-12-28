@@ -2,10 +2,10 @@ package app
 
 import "github.com/yetone/alma/desktop-native/internal/api"
 
-// Settings → User Interface → Tool Card Default Expand, which the native
+// Settings → Chat → Tool calls, which the native
 // rail never read: whatever was chosen, every tool row started closed.
 // Auto opens Edit, Write and Bash (their diff and output are what one reads
-// a turn for), Always opens every row, Never none. The choice is taken as
+// a turn for), Expanded opens every row, Folded none. The choice is taken as
 // a row is first shown; a click on the row overrides it as before.
 
 // ux25ToolOpen is whether the rail row rowKey for pt is open, its default
@@ -38,7 +38,7 @@ func ux25ToolDefaultOpen(mode, name string) bool {
 }
 
 // hdcOpenAs is ps.open[id], first set to def: a herdr agent's chat takes
-// the same setting as Alma's own (hdcToolCard, hdcSteps).
+// the same setting as Alma's own (hdcToolCard; hdcStepsShows has a run's).
 func hdcOpenAs(ps *hdcPaneSt, id string, def func() bool) bool {
 	if v, ok := ps.open[id]; ok {
 		return v
@@ -50,7 +50,7 @@ func hdcOpenAs(ps *hdcPaneSt, id string, def func() bool) bool {
 
 // hdcToolDefaultOpen is the setting for an agent's tool. Its row already
 // says what the call did (the command, the file, the URL), so Auto keeps
-// the details folded ("默认应该是折叠的"); only Always opens them.
+// the details folded ("默认应该是折叠的"); only Expanded opens them.
 func hdcToolDefaultOpen(mode, name string) bool {
 	return mode == "always"
 }

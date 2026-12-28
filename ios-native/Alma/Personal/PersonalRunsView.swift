@@ -151,6 +151,40 @@ enum PersonalRunsGlyph {
     static let pointSize: CGFloat = 22
 }
 
+/// The list as it is drawn, one line an item: a section's name, a task (a
+/// strip of its card), nothing running.
+struct RunLine: Identifiable {
+    enum Kind { case empty, active, recent, task(PersonalTask) }
+
+    let id: String
+    let kind: Kind
+    /// A card's first and last strip have its corners; the list's first name
+    /// has nothing above it to stand off from.
+    var first = false
+    var last = false
+
+    /// How many of the finished ones show.
+    private static let recent = 30
+
+    static func lines(_ tasks: [PersonalTask]) -> [RunLine] {
+        var out: [RunLine] = []
+        // A list takes an id only once, and a chat can be followed twice.
+        var seen = Set<String>()
+        func section(_ id: String, _ kind: Kind, _ tasks: [PersonalTask]) {
+            out.append(RunLine(id: id, kind: kind, first: out.isEmpty))
+            for (i, task) in tasks.enumerated() {
+                var key = task.id, n = 2
+                while !seen.insert(key).inserted { key = "\(task.id)#\(n)"; n += 1 }
+                out.append(RunLine(id: key, kind: .task(task), first: i == 0, last: i == tasks.count - 1))
+            }
+        }
+        let active = tasks.filter(\.isActive), over = tasks.filter { !$0.isActive }
+        if active.isEmpty { out.append(RunLine(id: "nothing", kind: .empty)) } else { section("active", .active, active) }
+        if !over.isEmpty { section("recent", .recent, Array(over.prefix(recent))) }
+        return out
+    }
+}
+
 struct PersonalRunsSheet: View {
     @AppEnvironment private var app
     @Environment(\.dismiss) private var dismiss
@@ -159,22 +193,16 @@ struct PersonalRunsSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                // Only the rows near the screen: thirty of them were built in
+                // the pass that brings the sheet in (postmortem/729).
+                LazyVStack(alignment: .leading, spacing: 0) {
                     if !model.loaded {
                         ProgressView().tint(Theme.Personal.muted).frame(maxWidth: .infinity).padding(.top, 60)
                     } else if model.needsMacUpdate {
                         empty("arrow.down.circle", "Update Alma on your Mac",
                               "Background runs show here with Alma v0.4.408 or later on your Mac.")
                     } else {
-                        let tasks = model.tasks(live: app.agents)
-                        let active = tasks.filter(\.isActive)
-                        let recent = tasks.filter { !$0.isActive }
-                        if active.isEmpty {
-                            empty("checkmark.circle", "Nothing running", "Routines, work you hand to Alma and its herdr chats show here while they run.")
-                        } else {
-                            section("In progress", active)
-                        }
-                        if !recent.isEmpty { section("Recent", Array(recent.prefix(30))) }
+                        ForEach(RunLine.lines(model.tasks(live: app.agents))) { line($0) }
                     }
                 }
                 .padding(.horizontal, Theme.Spacing.gutter)
@@ -203,26 +231,32 @@ struct PersonalRunsSheet: View {
         .padding(.horizontal, 16)
     }
 
-    private func section(_ title: LocalizedStringKey, _ tasks: [PersonalTask]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.Personal.mutedOnPage)
-                .padding(.leading, 4)
-            VStack(spacing: 0) {
-                ForEach(Array(tasks.enumerated()), id: \.element.id) { i, task in
-                    SwiftUI.Group {
-                        switch task {
-                        case .run(let run): row(run)
-                        case .herdr(let chat): row(chat)
-                        }
-                    }
-                    .overlay(alignment: .bottom) {
-                        if i < tasks.count - 1 { Rectangle().fill(Theme.Personal.hairline).frame(height: 0.5) }
-                    }
+    @ViewBuilder
+    private func line(_ line: RunLine) -> some View {
+        switch line.kind {
+        case .empty:
+            empty("checkmark.circle", "Nothing running", "Routines, work you hand to Alma and its herdr chats show here while they run.")
+        case .active: name("In progress", line)
+        case .recent: name("Recent", line)
+        case .task(let task):
+            SwiftUI.Group {
+                switch task {
+                case .run(let run): row(run)
+                case .herdr(let chat): row(chat)
                 }
             }
-            .padding(.horizontal, 14)
-            .personalGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(alignment: .bottom) {
+                if !line.last { Rectangle().fill(Theme.Personal.hairline).frame(height: 0.5) }
+            }
+            .modifier(CardSlice(radius: 22, first: line.first, last: line.last))
         }
+    }
+
+    private func name(_ title: LocalizedStringKey, _ line: RunLine) -> some View {
+        Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.Personal.mutedOnPage)
+            .padding(.leading, 4)
+            .padding(.top, line.first ? 0 : 18)
+            .padding(.bottom, 8)
     }
 
     private func row(_ run: BackgroundRun) -> some View {

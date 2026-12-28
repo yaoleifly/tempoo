@@ -20,6 +20,7 @@ export interface B94PluginHost {
     isInitialized(): boolean;
     getAllPlugins(): PluginInfo[];
     getPluginById(id: string): PluginInfo | undefined;
+    setPluginSettings(plugin: PluginInfo, settings: Record<string, unknown>): void;
     getKnownUpdates(): PluginUpdateInfo[];
     setKnownUpdates(updates: PluginUpdateInfo[]): void;
     forgetPlugin(id: string): void;
@@ -100,7 +101,7 @@ export function registerB94GoBridge(
         settings: a => {
             const p = host.getPluginById(String(a.id));
             if (!p) throw new Error(`Plugin not found: ${String(a.id)}`);
-            p.settings = a.settings as Record<string, unknown>;
+            host.setPluginSettings(p, a.settings as Record<string, unknown>);
             p.updatedAt = String(a.updatedAt);
             send.plugins('plugin_settings_updated', { id: p.id, settings: p.settings });
             return { plugin: pluginEntry(p), echo: p.settings };

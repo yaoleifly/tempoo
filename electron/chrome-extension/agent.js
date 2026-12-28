@@ -290,6 +290,42 @@ async function look(t, el) {
   return { url: tab && tab.url, scroll, reqs: t.reqs, doc: doc.map((d) => (d ? d[0] : null)) };
 }
 
+// raceWithDialog runs a browser action while polling for a JS dialog that
+// would block CDP. Once either side settles, the polling loop and its pending
+// timer are torn down so normal actions never leak timers.
+export async function raceWithDialog(t, fn, pollMs = 100) {
+  let done = false;
+  let timer = null;
+  let wake = null;
+  const p = fn();
+  p.catch(() => {});
+  try {
+    return await Promise.race([
+      p,
+      (async () => {
+        while (!done && !t.dialog) {
+          await new Promise((resolve) => {
+            wake = resolve;
+            timer = setTimeout(resolve, pollMs);
+          });
+        }
+        return "";
+      })(),
+    ]);
+  } finally {
+    done = true;
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (wake) {
+      const resolve = wake;
+      wake = null;
+      resolve();
+    }
+  }
+}
+
 // act runs an action, waits for the page to settle and answers with what
 // happened and the page after it. A dialog the action opens stops the
 // page; it is reported rather than waited on.
@@ -320,12 +356,7 @@ async function act(t, what, fn, el = null, press = false) {
   chrome.tabs.onCreated.addListener(onCreated);
   let said;
   try {
-    const p = fn();
-    p.catch(() => {});
-    said = await Promise.race([
-      p,
-      (async () => { while (!t.dialog) await sleep(100); return ""; })(),
-    ]);
+    said = await raceWithDialog(t, fn);
   } catch (e) {
     // the page went away under an action already under way: what it did
     // isn't known

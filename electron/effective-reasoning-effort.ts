@@ -24,3 +24,18 @@ export function resolveReasoningEffort(input: {
     if (effort === 'off' || !input.levels?.length) return effort;
     return snapReasoningLevel(effort, input.levels) as ReasoningEffort;
 }
+
+/**
+ * Whether thinking was turned off for this turn. A model not marked as a
+ * reasoning one counts only when off was really picked: a gateway often
+ * doesn't say which of its models think, and nobody having picked anything is
+ * no wish to stop them.
+ */
+export function saidOff(
+    supportsReasoning: boolean,
+    effort: ReasoningEffort,
+    ...picks: (ReasoningEffort | null | undefined)[]
+): boolean {
+    if (supportsReasoning) return effort === 'off';
+    return picks.find(p => p != null) === 'off';
+}

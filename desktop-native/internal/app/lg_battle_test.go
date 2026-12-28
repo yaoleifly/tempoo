@@ -166,7 +166,12 @@ func (f *lgOpServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.battle()
 		_ = enc.Encode(f.view)
 	case "/api/legion/answer":
-		f.view.Op.Asks[0].Answer = body["answer"].(string)
+		for i := range f.view.Op.Asks {
+			if q := &f.view.Op.Asks[i]; q.ID == body["ask"] {
+				q.Answer, _ = body["answer"].(string)
+				q.AnsweredAt = time.Now().UnixMilli()
+			}
+		}
 		_ = enc.Encode(f.view)
 	case "/api/legion/squad/update":
 		if v, ok := body["formation"].(string); ok {
@@ -405,5 +410,191 @@ func TestLegionSquadBarAndCommander(t *testing.T) {
 	}
 	if !a.lgToCommander() || a.cvRoute() != "t9" {
 		t.Fatalf("⌘0 went to %q", a.cvRoute())
+	}
+}
+
+// What waits on the user is found at once: on top of the battle and of
+// the briefing, with a field when there are no options, and the squad
+// bar's button leads there. A member's approval given in its chat closes
+// its question without an answer, and that one is gone (X: @GoodMan_Lee).
+func TestLegionAsksAreFound(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	fs := &lgOpServer{view: lgOpFixture(time.Now()), bodies: map[string]map[string]any{}}
+	_ = json.Unmarshal([]byte(lgFakeSquad), &fs.squad)
+	at := time.Now().Add(-time.Minute).UnixMilli()
+	free := api.LegionAsk{ID: "a2", From: "ada", Text: "Which database should it use?", At: at}
+	fs.view.Op.Asks = []api.LegionAsk{free}
+	srv := httptest.NewServer(fs)
+	defer srv.Close()
+	a := New()
+	defer a.cancel()
+	posted := make(chan func(), 256)
+	a.post = func(fn func()) { posted <- fn }
+	a.client = api.NewClient(srv.URL)
+	a.current = "t9" // the commander's chat
+	p, ref := theme.Light(), "alma:t9"
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(760).Height(700).Background(p.Background).Children(func() {
+			a.lgSquadBar(c, p, ref, 0)
+			ui.Scroll(c.Key("battle")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+				ui.Column(c.Key("battle-in")).FillWidth().Padding(12, 14).Children(func() {
+					if v := a.lgOpWant("ref:" + ref); v != nil {
+						a.lgBattle(c, p, v)
+					}
+				})
+			})
+		})
+	}, 760, 700)
+	tt.SetScale(2)
+	shot := func(name string) {
+		if dir := os.Getenv("ALMA_SHOTS"); dir != "" {
+			var b bytes.Buffer
+			_ = png.Encode(&b, tt.Image())
+			_ = os.WriteFile(filepath.Join(dir, name), b.Bytes(), 0o644)
+		}
+	}
+	body := func() map[string]any {
+		fs.mu.Lock()
+		defer fs.mu.Unlock()
+		return fs.bodies["/api/legion/answer"]
+	}
+	set := func(battle bool, asks ...api.LegionAsk) {
+		t.Helper()
+		fs.mu.Lock()
+		if battle && fs.view.Op.Phase == "briefing" {
+			fs.battle()
+		}
+		fs.view.Op.Asks = asks
+		delete(fs.bodies, "/api/legion/answer")
+		fs.mu.Unlock()
+		a.lgOnEvent(api.Event{Type: "legion_changed"})
+		lgRunUntil(t, tt, posted, "the change", func() bool {
+			v := a.lgOpWant("ref:" + ref)
+			if v == nil || battle == (v.Op.Phase == "briefing") || len(v.Op.Asks) != len(asks) {
+				return false
+			}
+			for i, q := range v.Op.Asks {
+				if q.ID != asks[i].ID || q.AnsweredAt != asks[i].AnsweredAt {
+					return false
+				}
+			}
+			return true
+		})
+	}
+	click := func(s string) {
+		t.Helper()
+		if err := tt.Click(s); err != nil {
+			t.Fatalf("%v in\n%s", err, strings.Join(tt.Texts(), "\n"))
+		}
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+	}
+	above := func(first, then string) {
+		t.Helper()
+		x, ok := tt.Find(first)
+		y, ok2 := tt.Find(then)
+		if !ok || !ok2 || x.Y >= y.Y {
+			t.Fatalf("%q %v is not above %q %v", first, x, then, y)
+		}
+	}
+
+	// The briefing: the commander's question, answered in one's own words.
+	tt.Frame()
+	lgRunUntil(t, tt, posted, "the briefing's question", func() bool { return tt.HasText(free.Text) && tt.HasText("1 asking") })
+	above(free.Text, "Fix the interface")
+	if tt.HasText("Open chat") {
+		t.Fatal("the commander's question has nothing to confirm in a chat")
+	}
+	shot("legion-ask-brief.png")
+	click("Answer in your own words…")
+	tt.Type("SQLite, one file")
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	lgRunUntil(t, tt, posted, "the answer", func() bool { return body() != nil && !tt.HasText(free.Text) })
+	if b := body(); b["ask"] != "a2" || b["answer"] != "SQLite, one file" {
+		t.Fatalf("answer body = %v", b)
+	}
+	// Then the plan is what waits.
+	if !tt.HasText("To confirm") || tt.HasText("1 asking") {
+		t.Fatal("the bar does not say the plan is to be confirmed", tt.Texts())
+	}
+
+	// The battle: options, and words of one's own on request.
+	pick := api.LegionAsk{ID: "a3", From: "bolt", Text: "Keep the old endpoint?", Options: []string{"Yes", "No"}, At: at}
+	set(true, pick)
+	above(pick.Text, "Open commander")
+	if tt.HasText("Answer in your own words…") {
+		t.Fatal("options first")
+	}
+	click("Other…")
+	tt.Type("Until 0.5")
+	tt.Frame()
+	shot("legion-ask-other.png")
+	click("Send")
+	lgRunUntil(t, tt, posted, "the own answer", func() bool { return body() != nil })
+	if b := body(); b["answer"] != "Until 0.5" {
+		t.Fatalf("answer body = %v", b)
+	}
+
+	// Answered in the conversation: closed here.
+	set(true, api.LegionAsk{ID: "a4", From: "ada", Text: "Ship it today?", At: at})
+	click("Already answered in the chat")
+	lgRunUntil(t, tt, posted, "the closing", func() bool { return body() != nil && !tt.HasText("Ship it today?") })
+	if b := body(); b["dismiss"] != true || b["answer"] != nil {
+		t.Fatalf("close body = %v", b)
+	}
+
+	// The budget is raised or ended, never put in words.
+	set(true, api.LegionAsk{ID: "a5", From: "ada", Kind: "budget", Text: "Over the budget", Options: []string{"raise", "end"}, At: at})
+	if tt.HasText("Other…") || tt.HasText("Already answered in the chat") || !tt.HasText("Raise the budget") {
+		t.Fatal("the budget's answers", tt.Texts())
+	}
+
+	// A member that waits for an approval: the button opens its chat.
+	wait := api.LegionAsk{ID: "a6", From: "cleo", Auto: true, Text: "Run go test ./...?", At: at}
+	set(true, wait)
+	if tt.HasText("Answer in your own words…") || !tt.HasText("Open chat") {
+		t.Fatal("an approval is given in the member's chat", tt.Texts())
+	}
+	shot("legion-ask-member.png")
+	click("Cleo asks")
+	if a.cvRoute() != "t11" {
+		t.Fatalf("Cleo's question opened %q", a.cvRoute())
+	}
+	ref = "alma:t11"
+	lgRunUntil(t, tt, posted, "Cleo's chat", func() bool { return tt.HasText("Commander") || tt.HasText(wait.Text) })
+	if tt.HasText("Cleo asks") {
+		t.Fatal("the approval is on screen already")
+	}
+	ref = "alma:t9"
+	// Given there: the question closed itself, without an answer.
+	wait.AnsweredAt = time.Now().UnixMilli()
+	set(true, wait)
+	if tt.HasText("Cleo asks") || tt.HasText("1 asking") || tt.HasText(wait.Text) {
+		t.Fatal("a question that is over still asks", tt.Texts())
+	}
+
+	// Two at once: the battle opens at them.
+	wait.AnsweredAt = 0
+	set(true, wait, pick)
+	click("2 asking")
+	if a.artS().tab != artTabLegion || !a.artS().open {
+		t.Fatal("the battle did not open")
+	}
+}
+
+// A plan filed again numbers its conflicts anew: a pick stays with its
+// files, and one that is no choice there any more isn't sent.
+func TestLgConflictPickStaysWithItsFiles(t *testing.T) {
+	old := api.LegionConflict{ID: "c1", Path: "web/theme.css", Callsigns: []string{"bravo", "charlie"}}
+	u := &lgOpUI{choices: map[string]string{lgConflictKey(old): "owner:bravo"}}
+	if got := lgConflictPick(u, old); got != "owner:bravo" {
+		t.Error("the pick is gone:", got)
+	}
+	if got := lgConflictPick(u, api.LegionConflict{ID: "c1", Path: "go.mod", Callsigns: old.Callsigns, Choice: "ignore"}); got != "ignore" {
+		t.Error("the pick for other files counts here:", got)
+	}
+	if got := lgConflictPick(u, api.LegionConflict{ID: "c1", Path: old.Path, Callsigns: []string{"charlie", "delta"}}); got == "owner:bravo" {
+		t.Error("bravo has no part in it any more:", got)
 	}
 }

@@ -103,6 +103,8 @@ func n3bRowKeyPrefix(kb *strings.Builder, family string, size float32) {
 	kb.WriteByte(0)
 	kb.WriteString(itoa(int(math.Round(float64(size * 1000)))))
 	kb.WriteByte(0)
+	kb.WriteString(hdtFontGen())
+	kb.WriteByte(0)
 }
 
 // n3bTerminalText is TerminalText with no size or family given: in
@@ -122,18 +124,24 @@ func (a *App) n3bTerminalText(c *ui.Context, p *theme.Palette, text string) {
 // its bottom looked like the live screen with the cursor gone (Discord:
 // smithereens).
 func n3bMarked(shown string, live bool, fs herdr.ScreenState) string {
+	if row, col, ok := n3bCursorAt(shown, live, fs); ok {
+		return herdr.WithCursor(shown, row, col)
+	}
+	return shown
+}
+
+// n3bCursorAt is the line of shown and the cell the cursor is on; ok is
+// false when it isn't drawn.
+func n3bCursorAt(shown string, live bool, fs herdr.ScreenState) (row, col int, ok bool) {
 	cur := fs.Cursor
 	if cur == nil || !cur.Visible || (fs.Rows > 0 && cur.Row >= fs.Rows) {
-		return shown
+		return 0, 0, false
 	}
 	if live {
-		return herdr.WithCursor(shown, cur.Row, cur.Col)
+		return cur.Row, cur.Col, true
 	}
 	off, ok := n3bScreenAt(shown, fs.Text)
-	if !ok {
-		return shown
-	}
-	return herdr.WithCursor(shown, off+cur.Row, cur.Col)
+	return off + cur.Row, cur.Col, ok
 }
 
 // n3bScreenAt is the line of history the screen's first line is on, when

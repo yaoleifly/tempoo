@@ -68,11 +68,22 @@ type (
 
 // hdcReveal is Reveal: height 0 <-> auto on SPRING, opacity on ENTER /
 // LEAVE, the content kept built so its height is known.
-func hdcReveal(c *ui.Context, key string, open bool, fn func()) {
-	outer := ui.Column(c.Key(key)).Shrink(0).Clip()
+func hdcReveal(c *ui.Context, key string, open bool, fn func()) { hdcRevealGap(c, key, open, 0, fn) }
+
+// hdcRevealGap is hdcReveal in a column with gap between its children: the
+// one after it comes with it, so that closed it takes no room at all. At
+// rest it cuts nothing off: a card's shadow, a focus ring.
+func hdcRevealGap(c *ui.Context, key string, open bool, gap float32, fn func()) {
+	outer := ui.Column(c.Key(key)).Shrink(0)
+	if gap > 0 {
+		outer.Margin(0, 0, -gap, 0)
+	}
 	st := ui.Local(outer, hdcRevealKey{}, func() hdcRevealSt { return hdcRevealSt{open: open} })
 	if st.open != open {
 		st.open, st.moving = open, true
+	}
+	if gap == 0 || !open || st.moving {
+		outer.Clip()
 	}
 	if !open && !st.moving {
 		outer.Height(0).Opacity(0)
@@ -83,9 +94,12 @@ func hdcReveal(c *ui.Context, key string, open bool, fn func()) {
 	var inner ui.Element
 	outer.Children(func() {
 		inner = ui.Column(c).Shrink(0)
+		if gap > 0 {
+			inner.Padding(0, 0, gap, 0)
+		}
 		inner.Children(fn)
 	})
-	if h := inner.LayoutBounds().H; h > 0 {
+	if h := inner.LayoutBounds().H; h > gap {
 		st.h = h
 	}
 	if !st.moving {

@@ -3,7 +3,7 @@
 // that sent them, as on the desktop (desktop-native/internal/app/hdc_filecards.go):
 // a picture for an image, a widget's page drawn as Alma's chat draws
 // widgetRenderer, otherwise a card that opens the file. The Mac
-// serves only what a finished call in the pane's own transcript sent
+// serves only what a call in the pane's own transcript sent
 // (GET /api/herdr/sent, server-go/internal/herdr/sent.go).
 
 import SwiftUI
@@ -17,15 +17,62 @@ enum HerdrSent {
         var title = ""
     }
 
-    /// The files a finished, successful shell call sent, in order.
+    /// The files a call sent, in order.
     static func files(_ tool: HerdrToolCall) -> [String] {
-        sends(tool).map(\.path)
+        tool.sent.map(\.path)
     }
 
-    /// What a finished, successful shell call sent, in order.
+    /// What a call sent, in order (`HerdrToolCall.sent`), read as
+    /// hdcSentCalls on the desktop does: what `alma send` printed says it,
+    /// whatever the command line looks like (`"$A" send file …`, `"$F"`, a
+    /// script), and even when a later step failed. Without that, as with an
+    /// older CLI, the command line of a finished, successful shell call does.
     static func sends(_ tool: HerdrToolCall) -> [Sent] {
-        guard tool.done, !tool.isError, tool.name == "Bash", let cmd = tool.string("command") else { return [] }
-        return sends(command: cmd)
+        guard tool.done else { return [] }
+        let command = tool.name == "Bash" ? tool.string("command") : nil
+        var said = sends(output: tool.result ?? "")
+        if said.isEmpty {
+            return tool.isError ? [] : command.map { sends(command: $0) } ?? []
+        }
+        guard said.contains(where: \.widget) else { return said }
+        // A widget's page runs, and can write to the agent. Words in a file
+        // the agent only read must not draw one: it stays a card.
+        let named = command.map { sends(command: $0) } ?? []
+        let asked = command?.contains("send widget") ?? false
+        for i in said.indices where said[i].widget {
+            said[i].widget = asked
+            if let n = named.first(where: { $0.widget && $0.path == said[i].path }) { said[i].title = n.title }
+        }
+        return said
+    }
+
+    /// What the lines `alma send` prints in a herdr pane (bin/alma) say was
+    /// sent, in order. An older CLI's bare file name says too little.
+    static func sends(output: String) -> [Sent] {
+        guard holds(output, "their Alma chat") else { return [] }
+        let kinds = [(" to the user: it shows in their Alma chat as a file they can open.", false),
+                     (" to the user: their Alma chat draws it as a live widget.", true)]
+        var out: [Sent] = []
+        // CRLF is one Character, and a newline.
+        for line in output.split(whereSeparator: \.isNewline) where line.hasPrefix("✅ Sent ") {
+            var said = line.dropFirst("✅ Sent ".count)
+            while let c = said.last, c.isWhitespace { said.removeLast() }
+            for (end, widget) in kinds where said.hasSuffix(end) {
+                let path = String(said.dropLast(end.count))
+                if isAbsolute(path) { out.append(Sent(path: path, widget: widget)) }
+            }
+        }
+        return out
+    }
+
+    /// Whether `text` has `word` in it, by bytes: every call of a chat is
+    /// asked as it is read, and `contains` goes Character by Character.
+    private static func holds(_ text: String, _ word: StaticString) -> Bool {
+        var text = text
+        return text.withUTF8 { t in
+            guard let base = t.baseAddress else { return false }
+            return memmem(base, t.count, word.utf8Start, word.utf8CodeUnitCount) != nil
+        }
     }
 
     static func files(command cmd: String) -> [String] {
@@ -39,7 +86,7 @@ enum HerdrSent {
     static func sends(command cmd: String) -> [Sent] {
         guard cmd.contains("send") else { return [] }
         let words = shellWords(cmd)
-        let ops: Set<String> = ["&&", "||", ";", "|"]
+        let ops: Set<String> = ["&&", "||", ";", "|", "&"]
         var out: [Sent] = []
         var i = 0
         while i + 2 < words.count {
@@ -102,16 +149,23 @@ enum HerdrSent {
     }
 
     /// Splits a command line as a shell would its words: quotes and
-    /// backslashes, with && || ; | and newlines words of their own.
+    /// backslashes, with && || ; | & and newlines words of their own, and
+    /// redirections left out.
     static func shellWords(_ s: String) -> [String] {
         var words: [String] = []
         var b = String.UnicodeScalarView()
         var inWord = false
+        // Part of the word was quoted, so its digits are no descriptor.
+        var quoted = false
+        // The next word is where a redirection goes.
+        var target = false
         func flush() {
             if inWord {
-                words.append(String(b))
+                if !target { words.append(String(b)) }
                 b = String.UnicodeScalarView()
                 inWord = false
+                quoted = false
+                target = false
             }
         }
         let rs = Array(s.unicodeScalars)
@@ -122,6 +176,7 @@ enum HerdrSent {
             switch r {
             case "'":
                 inWord = true
+                quoted = true
                 i += 1
                 while i < rs.count, rs[i] != "'" {
                     b.append(rs[i])
@@ -129,6 +184,7 @@ enum HerdrSent {
                 }
             case "\"":
                 inWord = true
+                quoted = true
                 i += 1
                 while i < rs.count, rs[i] != "\"" {
                     if rs[i] == "\\", i + 1 < rs.count, escapable.contains(rs[i + 1]) { i += 1 }
@@ -139,15 +195,29 @@ enum HerdrSent {
                 i += 1
                 if rs[i] != "\n" {
                     inWord = true
+                    quoted = true
                     b.append(rs[i])
                 }
             case " ", "\t":
                 flush()
             case "\n", ";":
                 flush()
+                target = false
                 words.append(";")
+            case "<", ">":
+                // 2>&1, >/dev/null, &>log: the digits right before it are its own.
+                if inWord, !quoted, b.allSatisfy({ ("0"..."9").contains($0) }) {
+                    b = String.UnicodeScalarView()
+                    inWord = false
+                }
+                flush()
+                while i + 1 < rs.count, ["<", ">", "&", "|"].contains(rs[i + 1]) { i += 1 }
+                target = true
+            case "&" where i + 1 < rs.count && rs[i + 1] == ">":
+                flush()
             case "&", "|":
                 flush()
+                target = false
                 var op = String(r)
                 if i + 1 < rs.count, rs[i + 1] == r {
                     op += String(r)
@@ -203,7 +273,7 @@ struct AgentSentFiles: View {
 
     var body: some View {
         var seen = Set<String>()
-        let files = tools.flatMap(HerdrSent.sends).filter { seen.insert($0.path).inserted }
+        let files = tools.flatMap(\.sent).filter { seen.insert($0.path).inserted }
         if let paneID, !files.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(files, id: \.path) { sent in

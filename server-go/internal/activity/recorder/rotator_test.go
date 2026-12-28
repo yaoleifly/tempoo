@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/schema"
 	appstore "github.com/yetone/alma/server-go/internal/store"
 )
@@ -396,5 +398,53 @@ func TestRotatorStopsReencodingOnTimeout(t *testing.T) {
 	}
 	if n := h.count(`SELECT COUNT(*) FROM activity_snapshots WHERE storage_tier='warm'`); n != 3 {
 		t.Fatalf("warm after a failing pass: %d, want 3", n)
+	}
+}
+
+// Past maxStorageBytes the oldest snapshots go until 75% of the cap is left,
+// and never more than 7.5 GB: a cap below that used to delete nothing.
+func TestRotatorQuotaFollowsStorageCap(t *testing.T) {
+	const mb = 1024 * 1024
+	for _, tc := range []struct {
+		name         string
+		limit, size  float64
+		stored, want int
+	}{
+		{"over a small cap", 100 * mb, 10 * mb, 12, 7},
+		{"under a small cap", 100 * mb, 10 * mb, 9, 9},
+		{"over the default cap", 10 * 1024 * mb, 1024 * mb, 11, 7},
+		{"no positive cap", 0, 10 * mb, 12, 12},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, func(c *jsonx.Object) { c.Set("maxStorageBytes", tc.limit) }, nil)
+			now := h.clock.Now().UnixMilli()
+			if _, err := h.db.Exec(`INSERT INTO activity_sessions (id, started_at, created_at, updated_at) VALUES ('s1', ?, ?, ?)`, now, now, now); err != nil {
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			file := func(i int) string { return filepath.Join(dir, fmt.Sprintf("%02d.jpg", i)) }
+			for i := 0; i < tc.stored; i++ {
+				if err := os.WriteFile(file(i), []byte("jpeg"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				at := now - int64(tc.stored-i)*60_000
+				if _, err := h.db.Exec(`INSERT INTO activity_snapshots (id, session_id, timestamp, file_path, size_bytes, created_at) VALUES (?, 's1', ?, ?, ?, ?)`,
+					fmt.Sprintf("p%02d", i), at, file(i), tc.size, at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := h.r.rot.runOnce(); err != nil {
+				t.Fatal(err)
+			}
+			if n := h.count(`SELECT COUNT(*) FROM activity_snapshots`); n != tc.want {
+				t.Fatalf("snapshots left: %d, want %d", n, tc.want)
+			}
+			for i := 0; i < tc.stored; i++ {
+				_, err := os.Stat(file(i))
+				if kept := i >= tc.stored-tc.want; kept != (err == nil) {
+					t.Fatalf("snapshot %d of %d: file kept = %v, want %v", i, tc.stored, err == nil, kept)
+				}
+			}
+		})
 	}
 }

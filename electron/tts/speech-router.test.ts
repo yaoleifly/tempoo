@@ -74,6 +74,7 @@ describe('SpeechRouter fallback', () => {
         });
         const { router, sherpa, onFallback } = setup('cosyvoice2', { cosyvoice2: backend({ start }) }, { now: () => t });
         expect((await router.synth('一。')).engine).toBe('sherpa');
+        expect(onFallback).toHaveBeenCalledOnce();
         expect(onFallback).toHaveBeenCalledWith('cosyvoice2', expect.stringContaining('mlx'));
         expect((await router.synth('二。')).engine).toBe('sherpa');
         expect(start).toHaveBeenCalledOnce();
@@ -127,6 +128,23 @@ describe('SpeechRouter fallback', () => {
         router.prewarm();
         await router.synth('一。');
         expect(start).toHaveBeenCalledOnce();
+    });
+
+    it('reports prewarm load failure once even when synth joins the same load', async () => {
+        let rejectLoad!: (err: Error) => void;
+        const start = vi.fn(
+            () =>
+                new Promise<void>((_resolve, reject) => {
+                    rejectLoad = reject;
+                })
+        );
+        const { router, onFallback } = setup('cosyvoice2', { cosyvoice2: backend({ start, running: () => false }) });
+        router.prewarm();
+        const pending = router.synth('一。');
+        rejectLoad(new Error('mlx failed'));
+        expect((await pending).engine).toBe('sherpa');
+        expect(onFallback).toHaveBeenCalledOnce();
+        expect(onFallback).toHaveBeenCalledWith('cosyvoice2', 'mlx failed');
     });
 
     it('reset clears a cooldown', async () => {

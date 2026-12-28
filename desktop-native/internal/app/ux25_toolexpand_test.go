@@ -6,7 +6,7 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
-// Tool Card Default Expand sets how a rail row starts; a click then wins.
+// Settings → Chat → Tool calls sets how a rail row starts; a click then wins.
 func TestUx25ToolExpand(t *testing.T) {
 	a := New()
 	edit := &api.Part{Type: "tool-Edit"}

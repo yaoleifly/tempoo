@@ -6,6 +6,7 @@
 // cascade attached to a system font does not survive that, so every
 // bold prompt segment would box out.
 
+import CoreText
 import UIKit
 
 enum TerminalFont: String, CaseIterable, Identifiable, Sendable {
@@ -47,6 +48,32 @@ enum TerminalFont: String, CaseIterable, Identifiable, Sendable {
     }
 
     func uiFont(size: CGFloat) -> UIFont {
-        UIFont(name: postScriptName, size: size) ?? UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
+        load()
+        return UIFont(name: postScriptName, size: size) ?? UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
+    }
+
+    /// Registers the face's two files the first time it is asked for. In
+    /// Info.plist, iOS opened all six (16 MB) at every launch, before the
+    /// app's first line ran, for people who never open a terminal too (PM-523).
+    /// From any thread; FirstUse asks once the first screen is up.
+    func load() {
+        switch self {
+        case .jetbrains: Files.jetbrains
+        case .hack: Files.hack
+        case .cascadia: Files.cascadia
+        }
+    }
+
+    private enum Files {
+        static let jetbrains: Void = register("JetBrainsMonoNerdFontMono")
+        static let hack: Void = register("HackNerdFontMono")
+        static let cascadia: Void = register("CaskaydiaCoveNerdFontMono")
+
+        private static func register(_ family: String) {
+            for weight in ["Regular", "Bold"] {
+                guard let url = Bundle.main.url(forResource: "\(family)-\(weight)", withExtension: "ttf") else { continue }
+                CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+            }
+        }
     }
 }

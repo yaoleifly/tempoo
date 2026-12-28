@@ -48,6 +48,12 @@ type rcState struct {
 	parent *App
 	host   string
 	side   rcSideRoute // rc_side.go
+	// dock: it only runs the side chats of that computer's agents, in
+	// this window's dock (ux34_side_home.go). docks is the parent's, by
+	// computer.
+	dock      bool
+	dockReady bool
+	docks     map[string]*App
 
 	// On this computer's App: the computer the Alma side shows ("" =
 	// this one), and the remote chats made so far.
@@ -313,6 +319,17 @@ func (a *App) rcKid(id string) *App {
 		log.Printf("remote chat %s: %v", id, err)
 		return nil
 	}
+	k := r.rcMake(id)
+	if r.rc.kids == nil {
+		r.rc.kids = map[string]*App{}
+	}
+	r.rc.kids[id] = k
+	k.rcConnect(hdmRemote().Base() + herdr.ChatPrefix + token + "/" + id)
+	return k
+}
+
+// rcMake is a new App for the computer id in r's window, not connected yet.
+func (r *App) rcMake(id string) *App {
 	k := New()
 	k.rc.parent = r
 	k.rc.host = id
@@ -325,11 +342,6 @@ func (a *App) rcKid(id string) *App {
 	k.sidebarShown = r.sidebarShown
 	k.sidebarWidth = r.sidebarWidth
 	k.sb.width = r.sb.width
-	if r.rc.kids == nil {
-		r.rc.kids = map[string]*App{}
-	}
-	r.rc.kids[id] = k
-	k.rcConnect(hdmRemote().Base() + herdr.ChatPrefix + token + "/" + id)
 	return k
 }
 
@@ -344,6 +356,11 @@ func (a *App) rcForget(id string) {
 		}
 		k.Close()
 	}
+	if d := r.rc.docks[id]; d != nil {
+		delete(r.rc.docks, id)
+		d.Close()
+	}
+	delete(r.ux34S().homes, id)
 	if r.rc.sel == id {
 		r.rc.sel = ""
 		artPrefSet(rcSelectedKey, herdr.LocalHostID)
@@ -386,7 +403,7 @@ func (a *App) rcSync() {
 			a.rcAlign(st)
 		}
 	}
-	if len(a.rc.kids) == 0 && a.rc.sel == "" {
+	if len(a.rc.kids) == 0 && len(a.rc.docks) == 0 && a.rc.sel == "" {
 		return
 	}
 	st := a.rcHosts()
@@ -394,6 +411,11 @@ func (a *App) rcSync() {
 		return
 	}
 	for id := range a.rc.kids {
+		if a.rcHost(id) == nil {
+			a.rcForget(id)
+		}
+	}
+	for id := range a.rc.docks {
 		if a.rcHost(id) == nil {
 			a.rcForget(id)
 		}
@@ -436,10 +458,14 @@ func (a *App) rcConnect(base string) {
 	client := api.NewClient(base)
 	client.Remote = true
 	sock := &api.Socket{URL: client.WSURL("/ws/threads")}
-	sock.OnEvent = func(ev api.Event) { a.update(func() { a.handleEvent(ev) }) }
+	sock.OnEvent = a.onSocketEvent
 	sock.OnConnect = func() {
 		a.update(func() {
 			a.connected = true
+			if a.rc.dock {
+				a.ux34DockConnected() // ux34_side_home.go
+				return
+			}
 			a.refreshAll()
 			a.lgOnConnected()
 			a.rcRoot().updRestoreStep()
@@ -622,6 +648,7 @@ func (a *App) rcHostBar(c *ui.Context, p *theme.Palette, top float32) {
 			r.rc.menu = !r.rc.menu
 			if r.rc.menu {
 				r.rcPreload()
+				r.hdsLoadMachines(r.hdsLocal())
 			}
 		}
 		a.rcHostMenu(c, p, b, st)
@@ -689,16 +716,12 @@ func (a *App) rcHostMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, st 
 				r.hds.reg.Reconnect(id)
 			}
 		}
-		add := hdsPopItem(c, p, "rc-add", hdsIPlus, i18n.T("herdr.host.add", "Add computer…"), p.Foreground, !st.CanRemember)
-		if !st.CanRemember {
-			szTitleTip(c, p, add, i18n.T("herdr.host.noKeychain", "This computer can't store keys safely, so it can't remember other computers."))
-		}
-		if add.Clicked() && r.rc.menu && st.CanRemember {
+		if hdsPopItem(c, p, "rc-add", hdsIPlus, i18n.T("herdr.host.add", "Add computer…"), p.Foreground, false).Clicked() && r.rc.menu {
 			r.rc.menu = false
 			r.rc.forChat = true
 			r.hdmOpenAdd()
 		}
-		if remote && hdsPopItem(c, p, "rc-manage", hdsISettings2, i18n.T("herdr.host.manage", "Manage computers…"), p.Foreground, false).Clicked() && r.rc.menu {
+		if (remote || len(r.hdsMachinesOf(r.hdsLocal())) > 0) && hdsPopItem(c, p, "rc-manage", hdsISettings2, i18n.T("herdr.host.manage", "Manage computers…"), p.Foreground, false).Clicked() && r.rc.menu {
 			r.rc.menu = false
 			r.hds.hdm.managing, r.hds.hdm.manageFrom = true, "rc"
 		}

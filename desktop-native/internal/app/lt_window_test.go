@@ -48,11 +48,9 @@ func TestLtTailKeepsHeldEarlier(t *testing.T) {
 	}
 }
 
-// A 1,000-message thread opens with its last page and the header counts
-// all of it; reaching the top brings the page before in, the list staying
-// on the message it showed.
-func TestLtOpensTailAndPagesBack(t *testing.T) {
-	all := ltMsgs(0, 1000)
+// ltServer serves a thread of these messages the way GET /api/threads/:id
+// does: its tail, or the page before a message.
+func ltServer(t *testing.T, all []api.Message) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		start, end := 0, len(all)
@@ -78,7 +76,15 @@ func TestLtOpensTailAndPagesBack(t *testing.T) {
 			Messages: all[start:end], MessagesOffset: &start, MessagesTotal: &total,
 		})
 	}))
-	defer srv.Close()
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// A 1,000-message thread opens with its last page and the header counts
+// all of it; reaching the top brings the page before in, the list staying
+// on the message it showed.
+func TestLtOpensTailAndPagesBack(t *testing.T) {
+	srv := ltServer(t, ltMsgs(0, 1000))
 
 	a, ts := liveApp()
 	ts.data = nil

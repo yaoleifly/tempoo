@@ -10,6 +10,7 @@ import {
     missingAttachmentNote,
     safeAttachmentFilename,
     savedAttachmentNote,
+    sentFileNote,
 } from './attachmentFiles';
 
 describe('byte-only attachments (Discord: iOS uploads the agent could not read)', () => {
@@ -64,5 +65,11 @@ describe('history attachments whose file is gone (Discord: Margma)', () => {
         const note = missingAttachmentNote('shot.png', 'image/png');
         expect(note).toContain('"shot.png"');
         expect(note).toContain('no longer available');
+    });
+
+    // Go's sentFileNote (turns/history_files.go) says the same.
+    it("tells of a file the assistant sent by its path", () => {
+        expect(sentFileNote('cut.mp4', 'video/mp4', 3000, '/tmp/x-cut.mp4')).toBe('[File sent to the user: "cut.mp4" (video/mp4, 3 KB). A copy is at: /tmp/x-cut.mp4]');
+        expect(sentFileNote(undefined, 'video/mp4', 46_267_427, undefined)).toBe('[File sent to the user: file (video/mp4, 44.1 MB).]');
     });
 });

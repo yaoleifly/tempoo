@@ -153,10 +153,10 @@ func (a *App) cvWinLoad(key string) {
 	if !ok {
 		return
 	}
-	seq, cl := w.seq, a.client
+	seq, cl, update := w.seq, a.client, a.cvUpdate()
 	go func() {
 		list, err := cl.ProvList(a.ctx)
-		a.update(func() {
+		update(func() {
 			if a.cv.win.seq != seq || err != nil {
 				return
 			}
@@ -186,6 +186,7 @@ func (a *App) cvWinSave(n int) {
 	w.busy, w.override = true, n
 	w.seq++
 	seq, key, cl, thread := w.seq, w.key, a.client, a.current
+	update := a.cvUpdate()
 	go func() {
 		err := func() error {
 			list, err := cl.ProvList(a.ctx)
@@ -199,7 +200,7 @@ func (a *App) cvWinSave(n int) {
 			_, err = cl.ProvUpdateModels(a.ctx, pid, prov.Models, cvWithOverride(prov.AvailableModels, mid, n))
 			return err
 		}()
-		a.update(func() {
+		update(func() {
 			if a.cv.win.seq == seq {
 				a.cv.win.busy = false
 				if err != nil {

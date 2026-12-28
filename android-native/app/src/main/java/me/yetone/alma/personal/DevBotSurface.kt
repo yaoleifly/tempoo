@@ -1,6 +1,7 @@
 // Screenshots of a bot's page with its routines and memory, no computer
 // needed: ALMA_DEV_SCREEN=botdetail opens Writer's page in Bots & Rooms;
-// ALMA_DEV_BOT picks another bot ("alma"), ALMA_DEV_BOT_PAGE pushes one of
+// ALMA_DEV_BOT picks another bot ("alma"; "dev", which runs on Claude Code;
+// "list", the bots themselves), ALMA_DEV_BOT_PAGE pushes one of
 // its pages on top ("routine:r2", "routine:new", "memory", "note:2026-12-19").
 
 package me.yetone.alma.personal
@@ -31,12 +32,13 @@ internal fun DevBotSurface(app: AppModel) {
         val models = listOfNotNull(
             JsonValue.parse("""{"providerId":"anthropic","providerName":"Anthropic","id":"claude-opus-5-5","name":"Claude Opus 5.5","capabilities":{"reasoning":true,"vision":true,"reasoningLevels":["low","medium","high","xhigh","max"]}}"""),
             JsonValue.parse("""{"providerId":"openai","providerName":"OpenAI","id":"gpt-5.5","name":"GPT-5.5","capabilities":{"reasoning":true,"vision":true}}"""),
+            JsonValue.parse("""{"providerId":"cc","providerType":"acp","providerName":"Claude Code (ACP)","id":"opus","name":"Opus 5.6"}"""),
         ).mapNotNull { me.yetone.alma.chat.ModelInfo.from(it) }
         app.devSeedModels(models, models.first().id, "high")
-        app.devUseBackend(DevBotBackend())
+        app.devUseBackend(DevBotBackend(more = listOf(mapOf("id" to "dev", "slug" to "dev", "name" to "Developer", "description" to "Fixes what breaks.", "model" to "cc:opus", "enabled" to true))))
         val bot = DevFlags.env("ALMA_DEV_BOT") ?: "writer"
         val page = DevFlags.env("ALMA_DEV_BOT_PAGE")
-        listOfNotNull(
+        if (bot == "list") emptyList() else listOfNotNull(
             "bot:$bot",
             when {
                 page == null -> null
@@ -53,7 +55,7 @@ internal fun DevBotSurface(app: AppModel) {
 }
 
 /** A computer that knows two bots, their routines and their memory. */
-internal class DevBotBackend(private val rooms: List<Any> = emptyList()) : Backend {
+internal class DevBotBackend(private val rooms: List<Any> = emptyList(), private val more: List<Any> = emptyList()) : Backend {
     override val displayName = "Studio"
     override val isEncrypted = false
 
@@ -61,7 +63,7 @@ internal class DevBotBackend(private val rooms: List<Any> = emptyList()) : Backe
     private fun day(n: Long) = today.minusDays(n).toString()
 
     private val channel = mapOf("platform" to "feishu", "chatId" to "oc_design", "name" to "Design review", "botId" to "writer")
-    private fun bot(id: String) = when (id) {
+    private fun bot(id: String) = more.firstNotNullOfOrNull { b -> (b as? Map<*, *>)?.takeIf { it["id"] == id }?.entries?.associate { "${it.key}" to it.value } } ?: when (id) {
         "alma" -> mapOf(
             "id" to "alma", "slug" to "alma", "name" to "Alma", "description" to "Your everyday assistant.",
             "isDefault" to true, "enabled" to true, "dmThreadId" to "t-alma",
@@ -118,7 +120,7 @@ internal class DevBotBackend(private val rooms: List<Any> = emptyList()) : Backe
         val p = path.substringBefore('?')
         val sent = body?.let { JsonValue.parse(it.toString(Charsets.UTF_8)) }
         return when {
-            p == "/api/bots" -> ok(mapOf("bots" to listOf(bot("alma"), bot("writer")), "proposals" to emptyList<Any>(), "templates" to emptyList<Any>()))
+            p == "/api/bots" -> ok(mapOf("bots" to listOf(bot("alma"), bot("writer")) + more, "proposals" to emptyList<Any>(), "templates" to emptyList<Any>()))
             p == "/api/rooms" -> ok(mapOf("rooms" to rooms))
             p == "/api/groups/targets" -> ok(mapOf("targets" to emptyList<Any>(), "memberships" to emptyList<Any>()))
             p.startsWith("/api/bots/") -> {
@@ -126,7 +128,7 @@ internal class DevBotBackend(private val rooms: List<Any> = emptyList()) : Backe
                 val id = rest[0]
                 when (rest.getOrNull(1)) {
                     null -> if (method == "PUT") ok(bot(id) + (sent?.get("proactive")?.bool?.let { mapOf("proactive" to it) } ?: emptyMap()))
-                    else ok(mapOf("bot" to bot(id), "soul" to "You are ${if (id == "alma") "Alma" else "Writer"}. Plain words, short sentences.", "groups" to emptyList<Any>()))
+                    else ok(mapOf("bot" to bot(id), "soul" to "You are ${if (id == "alma") "Alma" else "Writer"}. Plain words, short sentences.", "groups" to emptyList<Any>()) + (if (id == "alma") emptyMap() else mapOf("user" to "Ada, who leads the design team. Prefers short answers.")))
                     "routines" -> ok(mapOf("routines" to routines(id)))
                     "memory" -> when (rest.getOrNull(2)) {
                         null -> ok(memoryJson(id, sent?.get("content")?.string ?: memory))

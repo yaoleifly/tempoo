@@ -17,6 +17,10 @@ enum TurnFold {
         var units: Int = 1
         /// The turn still streams: the segment shows open until folded.
         var openByDefault: Bool = false
+        /// No tool call in it.
+        var thinkingOnly: Bool = false
+        /// A room bot's: folded until opened (ActivitySegment.foldedWhileLive).
+        var bot: Bool = false
     }
 
     struct Control {
@@ -33,6 +37,16 @@ enum TurnFold {
     /// A reply of text alone has nothing to fold.
     static func shows(_ segments: [Segment]) -> Bool {
         segments.contains { $0.units > 0 }
+    }
+
+    /// The segments as Settings → Tool calls and Fold thinking start them
+    /// (ActivityFolding), so the button says what is on screen.
+    static func under(_ folding: ActivityFolding, _ segments: [Segment]) -> [Segment] {
+        segments.map { s in
+            var s = s
+            s.openByDefault = !s.bot && folding.opensRun(running: s.openByDefault, thinkingOnly: s.thinkingOnly)
+            return s
+        }
     }
 
     /// What ActivitySegment shows: the reader's choice, else its default

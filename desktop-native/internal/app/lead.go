@@ -95,6 +95,11 @@ type leadHub struct {
 	allBusy   bool
 	allDirty  bool                 // lead_changed arrived while a LeadAll fetch was in flight
 	goneAsked map[string]time.Time // chats the server was asked about, zero once it has them (legion_gone.go)
+
+	// childThreads: every Alma chat a lead has started, the ones put away or
+	// handed over too, which all leaves out (lead_unread.go).
+	childThreads []string
+
 	// unsupported: the server has no /api/lead (an older Alma); asked
 	// again after a while.
 	unsupportedAt time.Time
@@ -488,7 +493,7 @@ func (a *App) leadFetchAll() {
 	h.allBusy = true
 	c := a.client
 	go func() {
-		leads, err := c.LeadAll(a.ctx)
+		leads, kids, err := c.LeadAll(a.ctx)
 		var ops []api.LegionOp
 		var opsOK bool
 		if err == nil {
@@ -515,6 +520,7 @@ func (a *App) leadFetchAll() {
 				for _, l := range leads {
 					h.all[l.Ref] = l
 				}
+				h.childThreads = kids
 				if opsOK {
 					h.legionOps = lgIndexOpsByLead(ops)
 				}

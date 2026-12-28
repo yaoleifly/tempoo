@@ -2,6 +2,7 @@ package threadshttp
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -301,6 +302,15 @@ func TestB49ToolOutputsCleared(t *testing.T) {
 		{id: "a", role: "assistant", createdAt: at, meta: meta(`{}`), parts: parts, hasParts: true},
 		{id: "i", role: "assistant", createdAt: at, meta: meta(`{"isCompactionIndicator":true,"compactionSummary":"earlier","toolOutputsClearedThrough":"c2"}`), parts: text("Compacted"), hasParts: true},
 	}
+	// A newer boundary whose call is gone leaves the older one in force.
+	gone := effRow{id: "g", role: "assistant", createdAt: at, meta: meta(`{"toolOutputsClearedThrough":"c1_dup_4"}`), parts: text("on"), hasParts: true}
+	for _, rows := range [][]effRow{rows, append(slices.Clone(rows), gone)} {
+		b49ToolOutputsCleared(t, rows, parts)
+	}
+}
+
+func b49ToolOutputsCleared(t *testing.T, rows []effRow, parts []any) {
+	t.Helper()
 	msgs, err := buildEffective(rows, "UTC")
 	if err != nil {
 		t.Fatal(err)
@@ -355,6 +365,47 @@ func TestB49ContextUsageTimingsOnly(t *testing.T) {
 	exec(t, db, `UPDATE chat_messages SET metadata = '{"usage":{"durationMs":1200}}' WHERE id = 'a2'`)
 	if got := total(); got != estimate {
 		t.Fatalf("a2 with timings only: %v, want the estimate %v", got, estimate)
+	}
+}
+
+// A long agent reply cut off before it recorded its usage is estimated, and
+// only from what followed the agent's own last compaction: the rest has left
+// its context (GitHub #652: 503%). A plain model is sent the whole reply.
+func TestB49ContextUsageAfterAgentCompaction(t *testing.T) {
+	db, reg, svc := setupB26(t)
+	node := &b29Node{resp: func(*jsonx.Object) *jsonx.Object {
+		o := jsonx.NewObject()
+		o.Set("contextWindow", 100000.0)
+		o.Set("fixedOverhead", 0.0)
+		o.Set("wireRatio", 1.0)
+		o.Set("hostZone", "UTC")
+		return o
+	}}
+	svc.Node = node.call
+	settled(t, db)
+	exec(t, db, `CREATE TABLE IF NOT EXISTS providers (id TEXT PRIMARY KEY, type TEXT)`)
+	exec(t, db, `INSERT INTO providers (id, type) VALUES ('agent', 'acp'), ('plain', 'openai')`)
+	big := `{"type":"text","text":"` + strings.Repeat("word ", 40_000) + `"}`
+	compact := func(more string) string {
+		return `{"type":"tool-Compact conversation","toolCallId":"c","state":"output-available","input":{},"output":""` + more + `}`
+	}
+	total := func(provider string, parts ...string) float64 {
+		t.Helper()
+		exec(t, db, `UPDATE chat_messages SET message = ? WHERE id = 'a'`, `{"id":"a","role":"assistant","parts":[`+strings.Join(parts, ",")+`]}`)
+		return routetest.Obj(t, reg, "GET", "/api/threads/t/context-usage?model="+provider+":m", "", 200).Val("totalTokens").(float64)
+	}
+	tail := `{"type":"text","text":"after"}`
+	if got := total("agent", big, compact(""), big, compact(""), tail); got > 200 {
+		t.Fatalf("an agent's compacted reply counts %v tokens", got)
+	}
+	if got := total("agent", big, compact(""), big); got < 30_000 || got > 60_000 {
+		t.Fatalf("what followed the compaction counts %v tokens", got)
+	}
+	if got := total("agent", big, compact(`,"parentToolCallId":"task"`), tail); got < 30_000 {
+		t.Fatalf("a subagent's compaction dropped the main context: %v", got)
+	}
+	if got := total("plain", big, compact(""), tail); got < 30_000 {
+		t.Fatalf("a plain model gets the whole reply, counted %v", got)
 	}
 }
 
@@ -451,5 +502,55 @@ func TestB49ContextUsageImagesAndExclusions(t *testing.T) {
 	exec(t, db, `UPDATE chat_messages SET metadata = '{"usage":{"inputTokens":180000,"outputTokens":200}}' WHERE id = 'a2'`)
 	if got, _ := readUsage(); got != 180200 {
 		t.Fatalf("new turn usage must ignore stale a baseline: got %v, want 180200", got)
+	}
+}
+
+func TestB49ACPContextUsageOverridesEstimateAndCumulativeOutput(t *testing.T) {
+	db, reg, svc := setupB26(t)
+	gaugeObj := `{"contextWindow":258400,"fixedOverhead":5359,"wireRatio":1.35,"hostZone":"UTC","outputReserve":32000}`
+	node := &b29Node{resp: func(*jsonx.Object) *jsonx.Object {
+		v, err := jsonx.Parse([]byte(gaugeObj))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.(*jsonx.Object)
+	}}
+	svc.Node = node.call
+	settled(t, db)
+	big := strings.Repeat("x", 400_000)
+	exec(t, db, `UPDATE chat_messages SET message = ? WHERE id = 'a'`, `{"id":"a","role":"assistant","parts":[{"type":"text","text":"`+big+`"}]}`)
+
+	var liveUsed int
+	var liveInflight, liveOK bool
+	svc.ACPLiveContext = func(_, _, _ string) (int, bool, bool) {
+		return liveUsed, liveInflight, liveOK
+	}
+	read := func() (float64, float64) {
+		t.Helper()
+		o := routetest.Obj(t, reg, "GET", "/api/threads/t/context-usage?model=codex-acp:gpt-6.3-astra", "", 200)
+		return o.Val("totalTokens").(float64), o.Val("usagePercent").(float64)
+	}
+
+	// Mid-turn without saved usage: live ACP measurement beats the inflated estimate.
+	liveUsed, liveInflight, liveOK = 139282, true, true
+	if got, pct := read(); got != 139282 || pct != 53.9 {
+		t.Fatalf("inflight Go ACP: got %v (%v%%), want 139282 (53.9%%)", got, pct)
+	}
+	// Node-hosted ACP fallback via context-gauge response.
+	liveOK = false
+	gaugeObj = `{"contextWindow":258400,"fixedOverhead":5359,"wireRatio":1.35,"hostZone":"UTC","outputReserve":32000,"acpContextUsed":144542,"acpContextInflight":true}`
+	if got, pct := read(); got != 144542 || pct != 55.9 {
+		t.Fatalf("inflight Node ACP: got %v (%v%%), want 144542 (55.9%%)", got, pct)
+	}
+	// Finished turn with contextTokens: ignores cumulative outputTokens (68,108).
+	gaugeObj = `{"contextWindow":258400,"fixedOverhead":5359,"wireRatio":1.35,"hostZone":"UTC","outputReserve":32000}`
+	exec(t, db, `UPDATE chat_messages SET metadata = '{"usage":{"inputTokens":159870,"outputTokens":68108,"contextTokens":159870}}' WHERE id = 'a'`)
+	if got, pct := read(); got != 159870 || pct != 61.9 {
+		t.Fatalf("stored contextTokens: got %v (%v%%), want 159870 (61.9%%)", got, pct)
+	}
+	// While a new turn is in flight, live inflight reading overrides older stored usage.
+	liveUsed, liveInflight, liveOK = 65261, true, true
+	if got, pct := read(); got != 65261 || pct != 25.3 {
+		t.Fatalf("inflight post-compact overrides stale stored: got %v (%v%%), want 65261 (25.3%%)", got, pct)
 	}
 }

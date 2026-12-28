@@ -51,12 +51,12 @@ func (c *scrConn) closedWith() string {
 
 func TestScreenServeRefused(t *testing.T) {
 	conn := &scrConn{}
-	(&Service{}).ServeScreen(context.Background(), "w1:p1", conn, nil)
+	(&Service{}).ServeScreen(context.Background(), "w1:p1", false, conn, nil)
 	if conn.closedWith() != "1011 herdr is not available" {
 		t.Fatal(conn.closedWith())
 	}
 	conn = &scrConn{}
-	(&Service{Runtime: &Runtime{Use: &PaneUse{}}}).ServeScreen(context.Background(), "", conn, nil)
+	(&Service{Runtime: &Runtime{Use: &PaneUse{}}}).ServeScreen(context.Background(), "", false, conn, nil)
 	if conn.closedWith() != "4400 pane required" {
 		t.Fatal(conn.closedWith())
 	}
@@ -97,7 +97,7 @@ func TestScreenServe(t *testing.T) {
 	msgs := make(chan string)
 	done := make(chan struct{})
 	go func() {
-		s.ServeScreen(ctx, pane, conn, msgs)
+		s.ServeScreen(ctx, pane, false, conn, msgs)
 		close(done)
 	}()
 	scrUntil(t, "the first frame", func() bool { n, _ := conn.got(); return n == 1 })
@@ -137,7 +137,7 @@ func TestScreenServe(t *testing.T) {
 
 	// A phone typing takes the parked hold, and gives it back at its size.
 	conn = &scrConn{}
-	v, closed := s.OpenScreen(pane, conn)
+	v, closed := s.OpenScreen(pane, false, conn)
 	if closed != nil {
 		t.Fatal(closed)
 	}

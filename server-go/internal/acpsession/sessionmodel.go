@@ -324,18 +324,34 @@ func ApplySessionEffort(ctx context.Context, m ModelTarget, effort string) (Effo
 // ---- Fast (acp-session-model.ts: syncAcpSessionFast) ----
 //
 // codex-acp (@agentclientprotocol/codex-acp, FastModeConfig.ts) advertises
-// Codex's fast service tier as a select with id "fast-mode", category
-// "speed" and values "off"/"on", only while the current model has a fast
-// speed tier; each prompt then runs with serviceTier "fast". Like the
+// Codex's fast service tier as a select with id "fast-mode" and category
+// "speed", only while the current model has a fast speed tier; each prompt
+// then runs with serviceTier "fast". Its values are "off"/"on" up to 2.15,
+// and "off"/"fast", with "ultrafast" for some models, since 2.16. Like the
 // effort, it belongs to the model and is applied after it.
 
 const (
-	fastOn  = "on"
-	fastOff = "off"
+	fastOff       = "off"
+	fastUltrafast = "ultrafast"
 )
 
+// fastOnValue is what turns o on: "fast" (codex-acp 2.16 and newer) or "on",
+// "" for an option that is no Fast switch.
+func fastOnValue(o *ConfigOption) string {
+	vs := optionValues(o)
+	if !contains(vs, fastOff) {
+		return ""
+	}
+	for _, v := range []string{"fast", "on"} {
+		if contains(vs, v) {
+			return v
+		}
+	}
+	return ""
+}
+
 // FindFastConfigOption is findFastConfigOption: a select with category
-// "speed" or id "fast-mode" that offers on and off.
+// "speed" or id "fast-mode" that offers off and fast (or on).
 func FindFastConfigOption(r *SessionResponse) *ConfigOption {
 	if r == nil {
 		return nil
@@ -345,7 +361,7 @@ func FindFastConfigOption(r *SessionResponse) *ConfigOption {
 		if !isSelect(o) || (o.Category != "speed" && o.ID != "fast-mode") {
 			continue
 		}
-		if vs := optionValues(o); contains(vs, fastOn) && contains(vs, fastOff) {
+		if fastOnValue(o) != "" {
 			return o
 		}
 	}
@@ -356,9 +372,17 @@ func FindFastConfigOption(r *SessionResponse) *ConfigOption {
 // current model.
 func SupportsFast(r *SessionResponse) bool { return FindFastConfigOption(r) != nil }
 
+// SupportsUltrafast is acpSupportsUltrafast: the agent's Fast option has the
+// faster step above it for the session's current model.
+func SupportsUltrafast(r *SessionResponse) bool {
+	o := FindFastConfigOption(r)
+	return o != nil && contains(optionValues(o), fastUltrafast)
+}
+
 // ApplySessionFast is applyAcpSessionFast: turn the agent's fast option on
-// or off, unless it has none or the session already runs that value.
-func ApplySessionFast(ctx context.Context, m ModelTarget, fast bool) (EffortResult, error) {
+// or off, unless it has none or the session already runs that value. ultra
+// asks for Ultrafast; a model without it runs Fast.
+func ApplySessionFast(ctx context.Context, m ModelTarget, fast, ultra bool) (EffortResult, error) {
 	r := m.SessionResponse()
 	o := FindFastConfigOption(r)
 	if o == nil {
@@ -366,7 +390,10 @@ func ApplySessionFast(ctx context.Context, m ModelTarget, fast bool) (EffortResu
 	}
 	value := fastOff
 	if fast {
-		value = fastOn
+		value = fastOnValue(o)
+		if ultra && contains(optionValues(o), fastUltrafast) {
+			value = fastUltrafast
+		}
 	}
 	if o.CurrentValue == value {
 		return EffortUnchanged, nil
@@ -394,6 +421,7 @@ type ModelPin struct {
 	modelID   string
 	effort    string
 	fast      *bool
+	ultra     bool
 	appliedID string
 }
 
@@ -425,15 +453,16 @@ func (p *ModelPin) SyncEffort(ctx context.Context, m ModelTarget, effort string)
 }
 
 // SyncFast is syncAcpSessionFast: pin the chat's Fast choice (nil leaves
-// the agent's own) and apply it now. Call after SyncEffort.
-func (p *ModelPin) SyncFast(ctx context.Context, m ModelTarget, fast *bool) (EffortResult, error) {
+// the agent's own; ultra: Ultrafast where the model has it) and apply it
+// now. Call after SyncEffort.
+func (p *ModelPin) SyncFast(ctx context.Context, m ModelTarget, fast *bool, ultra bool) (EffortResult, error) {
 	p.mu.Lock()
-	p.fast = fast
+	p.fast, p.ultra = fast, ultra
 	p.mu.Unlock()
 	if fast == nil || m.SessionID() == "" {
 		return EffortUnsupported, nil
 	}
-	return ApplySessionFast(ctx, m, *fast)
+	return ApplySessionFast(ctx, m, *fast, ultra)
 }
 
 // AfterStartSession is the startSession hook: a session opened since the
@@ -441,7 +470,7 @@ func (p *ModelPin) SyncFast(ctx context.Context, m ModelTarget, fast *bool) (Eff
 // its first prompt.
 func (p *ModelPin) AfterStartSession(ctx context.Context, m ModelTarget) {
 	p.mu.Lock()
-	pinned, effort, fast, applied := p.modelID, p.effort, p.fast, p.appliedID
+	pinned, effort, fast, ultra, applied := p.modelID, p.effort, p.fast, p.ultra, p.appliedID
 	p.mu.Unlock()
 	sid := m.SessionID()
 	if (pinned == "" && effort == "" && fast == nil) || sid == "" || sid == applied {
@@ -459,7 +488,7 @@ func (p *ModelPin) AfterStartSession(ctx context.Context, m ModelTarget) {
 		}
 	}
 	if fast != nil {
-		if _, err := ApplySessionFast(ctx, m, *fast); err != nil {
+		if _, err := ApplySessionFast(ctx, m, *fast, ultra); err != nil {
 			log.Printf("[ACP] Could not re-apply Fast %v to new session %s: %v", *fast, sid, err)
 		}
 	}

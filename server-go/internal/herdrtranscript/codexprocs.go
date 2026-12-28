@@ -99,8 +99,9 @@ func (c *capBuffer) Write(p []byte) (int, error) {
 
 // ScanCodexProcesses is codexProcessesAsync: the Codex processes running in
 // herdr panes, from their environment (`ps -E` on macOS, /proc on Linux),
-// each with the rollout it has open. Elsewhere none are known. The homes
-// they use are noted (NoteCodexHomes).
+// each with the rollout it has open, then those outside herdr with a rollout
+// open (External). Elsewhere none are known. The homes the panes' use are
+// noted (NoteCodexHomes).
 func ScanCodexProcesses(s CodexScan) []CodexProcess {
 	s = s.withDefaults()
 	if s.GOOS != "darwin" && s.GOOS != "linux" {
@@ -125,7 +126,7 @@ func ScanCodexProcesses(s CodexScan) []CodexProcess {
 		wg.Wait()
 		procs := ParseCodexPs(ps, ParseLsofRollouts(lsof, nil), s.Zone)
 		NoteCodexHomes(procs)
-		return procs
+		return append(procs, ParseExternalCodexPs(ps, ParseLsofOpenRollouts(lsof), s.Zone)...)
 	}
 	boot, ok := linuxBootTime(s.Proc)
 	if !ok {
@@ -133,13 +134,15 @@ func ScanCodexProcesses(s CodexScan) []CodexProcess {
 	}
 	const tick = 100 // USER_HZ on every Linux that matters
 	rollouts := map[string]string{}
-	var out []CodexProcess
+	var out, external []CodexProcess
 	for _, pid := range pids {
 		dir := filepath.Join(s.Proc, pid)
+		var open []string
 		if fds, err := os.ReadDir(filepath.Join(dir, "fd")); err == nil {
 			for _, fd := range fds {
 				if target, err := os.Readlink(filepath.Join(dir, "fd", fd.Name())); err == nil && target != "" && isRollout(target) {
 					setNewer(rollouts, pid, target, IsSideRollout)
+					open = append(open, target)
 				}
 			}
 		}
@@ -162,7 +165,11 @@ func ScanCodexProcesses(s CodexScan) []CodexProcess {
 		if !found {
 			p, found = ParseCodexDaemon(command)
 		}
-		if !found || !isFinite(started) {
+		if !isFinite(started) {
+			continue
+		}
+		if !found {
+			external = append(external, externalCodex(command, started, open)...)
 			continue
 		}
 		p.Started = started
@@ -170,7 +177,7 @@ func ScanCodexProcesses(s CodexScan) []CodexProcess {
 		out = append(out, p)
 	}
 	NoteCodexHomes(out)
-	return out
+	return append(out, external...)
 }
 
 // procStatFields is /proc/PID/stat's fields after the command name, which

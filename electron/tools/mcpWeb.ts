@@ -8,6 +8,7 @@
  */
 import { databaseService } from '../database-sqlite';
 import { mcpClientManager } from '../mcp-client';
+import { parseSearchList } from './searchList';
 
 type ToolLike = { name: string; inputSchema?: { properties?: Record<string, unknown> } };
 
@@ -82,7 +83,9 @@ function str(o: Record<string, unknown>, keys: string[]): string {
 
 /**
  * A search tool's answer as results: its structured rows when it gives them
- * (structuredContent, or JSON text), else its text as one result.
+ * (structuredContent, or JSON text), else the pages its text lists, and last,
+ * without an address, the words that are no page's (all of a text with no
+ * list): what the search says, for the model, and no source to open.
  */
 export function parseSearchResult(result: unknown, query: string): McpWebResult[] {
     const structured = (result as { structuredContent?: unknown } | null)?.structuredContent;
@@ -108,7 +111,15 @@ export function parseSearchResult(result: unknown, query: string): McpWebResult[
         });
     }
     if (out.length > 0 || !text) return out;
-    return [{ title: query, url: '', snippet: text }];
+    const { pages, words } = parseSearchList(text);
+    for (const p of pages) out.push({ title: p.title, url: p.url, snippet: p.text || undefined, markdown: undefined });
+    if (words) out.push({ title: query, url: '', snippet: words });
+    return out;
+}
+
+/** At most max pages, and the words beside them. */
+export function capSearchResults(results: McpWebResult[], max: number): McpWebResult[] {
+    return [...results.filter(r => r.url).slice(0, max), ...results.filter(r => !r.url)];
 }
 
 async function call(server: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
@@ -129,7 +140,7 @@ export async function mcpWebSearch(server: string, query: string, maxResults: nu
     const countKey = argKey(tool, ['max_results', 'maxResults', 'count', 'limit', 'num_results', 'numResults']);
     if (countKey) args[countKey] = maxResults;
     console.log(`[WebSearch] Using MCP server ${server}: ${tool.name}`);
-    return parseSearchResult(await call(server, tool.name, args, signal), query).slice(0, Math.max(maxResults, 1));
+    return capSearchResults(parseSearchResult(await call(server, tool.name, args, signal), query), Math.max(maxResults, 1));
 }
 
 /** Fetch through the chosen server; null when it has no fetch tool. */
@@ -137,7 +148,8 @@ export async function mcpWebFetch(server: string, url: string, signal?: AbortSig
     const tool = pickFetchTool(mcpClientManager.getServerTools(server) as ToolLike[]);
     if (!tool) return null;
     console.log(`[WebFetch] Using MCP server ${server}: ${tool.name}`);
-    const text = mcpText(await call(server, tool.name, { [argKey(tool, ['url', 'uri', 'link'], 'url')!]: url }, signal));
+    const key = argKey(tool, ['url', 'uri', 'link', 'urls'], 'url')!;
+    const text = mcpText(await call(server, tool.name, { [key]: key === 'urls' ? [url] : url }, signal));
     if (!text) throw new Error(`${server} returned nothing for ${url}.`);
     return text;
 }

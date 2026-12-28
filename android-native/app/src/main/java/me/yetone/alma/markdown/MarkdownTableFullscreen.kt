@@ -45,13 +45,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -60,19 +60,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -91,7 +93,6 @@ import me.yetone.alma.design.Theme
 import me.yetone.alma.design.medium
 import me.yetone.alma.design.pressable
 import me.yetone.alma.design.semibold
-import me.yetone.alma.design.sysFont
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.L10n
 import me.yetone.alma.support.OrientationLock
@@ -113,6 +114,29 @@ import org.commonmark.node.Text
 import java.util.UUID
 
 // MARK: - Table Extraction & Export Helpers
+
+/**
+ * Columns whose words need more than there is [room] for: the widest give way
+ * first, down to one width they share, until the table fits. None gets
+ * narrower than [least]; a table that needs more even then scrolls sideways.
+ * Cells had one line each before, so a sentence in a cell made the table many
+ * screens wide (Discord: 许浩然).
+ */
+internal fun fitTableColumns(widths: IntArray, room: Int, least: Int) {
+    if (room <= 0 || widths.sum() <= room) return
+    val sorted = widths.sorted()
+    var left = room
+    var cap = least
+    for (i in sorted.indices) {
+        val share = left / (sorted.size - i)
+        if (sorted[i] > share) {
+            cap = maxOf(least, share)
+            break
+        }
+        left -= sorted[i]
+    }
+    for (c in widths.indices) widths[c] = minOf(widths[c], cap)
+}
 
 internal fun extractTableRows(table: TableBlock): List<List<TableCell>> {
     val rows = mutableListOf<List<TableCell>>()
@@ -319,6 +343,9 @@ object MarkdownTablePresenter {
         val columnCount: Int,
         val herdrComputer: String? = null,
         val openOnComputer: ((String) -> Unit)? = null,
+        /** Opens its links, where that isn't as everywhere else: a side chat
+         *  on another computer. */
+        val links: androidx.compose.ui.platform.UriHandler? = null,
     ) {
         val totalRowCount: Int get() = rows.size
     }
@@ -332,6 +359,7 @@ object MarkdownTablePresenter {
         table: TableBlock,
         herdrComputer: String? = null,
         openOnComputer: ((String) -> Unit)? = null,
+        links: androidx.compose.ui.platform.UriHandler? = null,
     ) {
         val rows = extractTableRows(table)
         val cols = rows.maxOfOrNull { it.size } ?: 0
@@ -342,6 +370,7 @@ object MarkdownTablePresenter {
             columnCount = cols,
             herdrComputer = herdrComputer,
             openOnComputer = openOnComputer,
+            links = links,
         )
     }
 
@@ -362,6 +391,10 @@ internal fun MarkdownTableCard(table: TableBlock) {
     val shape = RoundedCornerShape(Theme.Radius.code)
     val herdrComputer = LocalHerdrComputer.current
     val openOnComputer = LocalOpenOnComputer.current
+    // A side chat on another computer opens links there.
+    val app = me.yetone.alma.app.LocalApp.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val links = remember(app) { if (app?.isAside == true) me.yetone.alma.app.appLinks(context, app) else null }
     val expandDesc = L10n.tr("Expand table")
 
     Column(
@@ -392,7 +425,7 @@ internal fun MarkdownTableCard(table: TableBlock) {
                         }
                         .pressable(scale = 0.92f, dim = 0.75f) {
                             Haptics.selection()
-                            MarkdownTablePresenter.present(table, herdrComputer, openOnComputer)
+                            MarkdownTablePresenter.present(table, herdrComputer, openOnComputer, links)
                         },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -402,30 +435,24 @@ internal fun MarkdownTableCard(table: TableBlock) {
         }
         Hairline()
         val rowEdges = remember(rows.size) { IntArray(rows.size) }
+        val table = tableWords(table, rows, cols)
+        val words = table?.rows
+        val globe = globe(table?.needGlobe == true)
+        val moved = remember { mutableIntStateOf(0) }
+        val color = LocalContentColor.current
+        val padX = with(LocalDensity.current) { PAD_X.roundToPx() }
+        val padY = with(LocalDensity.current) { PAD_Y.roundToPx() }
+        // Which cell each text of its own is (row * cols + column).
+        val own = remember(words, rows) {
+            buildList { for (r in rows.indices) for (c in 0 until cols) if (rows[r].getOrNull(c) != null && words?.get(r)?.cells?.get(c) == null) add(r * cols + c) }
+        }
         Layout(
             content = {
-                rows.forEachIndexed { r, row ->
-                    for (c in 0 until cols) {
-                        val cell = row.getOrNull(c)
-                        Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                            if (cell != null) {
-                                val align = when (cell.alignment) {
-                                    TableCell.Alignment.CENTER -> TextAlign.Center
-                                    TableCell.Alignment.RIGHT -> TextAlign.End
-                                    else -> TextAlign.Start
-                                }
-                                MdInlineText(
-                                    cell,
-                                    sysFont(17).copy(
-                                        fontSize = 15.sp,
-                                        lineHeight = 20.sp,
-                                        fontWeight = if (r == 0) FontWeight.SemiBold else FontWeight.Normal,
-                                    ),
-                                    Modifier.fillMaxWidth(),
-                                    align,
-                                )
-                            }
-                        }
+                words?.forEach { RowWordsView(it, color, globe, padY, moved) }
+                for (i in own) {
+                    val cell = rows[i / cols][i % cols]
+                    Box(Modifier.padding(horizontal = PAD_X, vertical = PAD_Y)) {
+                        MdInlineText(cell, tableCellStyle(header = i < cols), Modifier.fillMaxWidth(), cell.textAlign)
                     }
                 }
             },
@@ -442,29 +469,29 @@ internal fun MarkdownTableCard(table: TableBlock) {
             // A BoxWithConstraints read it before, a composition of its own for
             // every table in every row laid out (postmortem/422).
             val minTotalW = constraints.minWidth
-            val minW = 72.dp.roundToPx()
-            val widths = IntArray(cols) { minW }
-            measurables.forEachIndexed { i, m ->
-                val c = i % cols
-                widths[c] = maxOf(widths[c], m.maxIntrinsicWidth(Constraints.Infinity))
+            if (minTotalW > 0) TableWords.room = minTotalW
+            val widths = IntArray(cols) { MIN_COLUMN.roundToPx() }
+            val drawn = words?.size ?: 0
+            words?.forEach { row -> row.cells.forEachIndexed { c, w -> if (w != null) widths[c] = maxOf(widths[c], w.natural + 2 * padX) } }
+            own.forEachIndexed { i, at ->
+                val c = at % cols
+                widths[c] = maxOf(widths[c], measurables[drawn + i].maxIntrinsicWidth(Constraints.Infinity))
             }
-            val naturalW = widths.sum()
-            if (naturalW in 1 until minTotalW) {
-                val extra = minTotalW - naturalW
-                val perCol = extra / cols
-                val rem = extra % cols
-                for (c in 0 until cols) {
-                    widths[c] += perCol + if (c < rem) 1 else 0
+            tableColumns(widths, minTotalW, LEAST_WRAPPED.roundToPx())
+            val heights = IntArray(rows.size)
+            val texts = own.mapIndexed { i, at ->
+                measurables[drawn + i].measure(Constraints.fixedWidth(widths[at % cols])).also { heights[at / cols] = maxOf(heights[at / cols], it.height) }
+            }
+            var shifted = false
+            words?.forEachIndexed { r, row ->
+                var x = padX
+                row.cells.forEachIndexed { c, w ->
+                    if (row.start(c, x)) shifted = true
+                    x += widths[c]
+                    if (w != null) heights[r] = maxOf(heights[r], w.fit(widths[c] - 2 * padX) + 2 * padY)
                 }
             }
-            val placeables = measurables.mapIndexed { i, m ->
-                m.measure(Constraints.fixedWidth(widths[i % cols]))
-            }
-            val heights = IntArray(rows.size)
-            placeables.forEachIndexed { i, p ->
-                val r = i / cols
-                heights[r] = maxOf(heights[r], p.height)
-            }
+            if (shifted) moved.intValue = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { moved.intValue } + 1
             val totalW = maxOf(minTotalW, widths.sum())
             val totalH = heights.sum()
             var acc = 0
@@ -472,19 +499,35 @@ internal fun MarkdownTableCard(table: TableBlock) {
                 acc += h
                 rowEdges[r] = acc
             }
+            val backs = List(drawn) { measurables[it].measure(Constraints.fixed(totalW, heights[it])) }
             layout(totalW, totalH) {
-                var y = 0
-                for (r in rows.indices) {
+                backs.forEachIndexed { r, p -> p.placeRelative(0, if (r == 0) 0 else rowEdges[r - 1]) }
+                own.forEachIndexed { i, at ->
                     var x = 0
-                    for (c in 0 until cols) {
-                        placeables[r * cols + c].placeRelative(x, y)
-                        x += widths[c]
-                    }
-                    y += heights[r]
+                    for (c in 0 until at % cols) x += widths[c]
+                    texts[i].placeRelative(x, if (at < cols) 0 else rowEdges[at / cols - 1])
                 }
             }
         }
     }
+}
+
+/** The table's plain cells, or null where each cell has to be a text: words that
+ *  can be selected in place, are marked by a search, or are still coming up. */
+@Composable
+private fun tableWords(table: TableBlock, rows: List<List<TableCell>>, cols: Int): TableWords? {
+    if (LocalMarkdownSelectable.current || LocalTextMarker.current != null || LocalWritingClock.current != null) return null
+    if (LocalLayoutDirection.current != LayoutDirection.Ltr) return null
+    val density = LocalDensity.current
+    val fonts = LocalFontFamilyResolver.current
+    val look = TableWords.Look(Theme.accent, Theme.Surface.inlineCode)
+    val held = remember(rows, density, fonts, look) { arrayOf(TableWords.take(table, rows, cols, density, fonts, look)) }
+    DisposableEffect(held) { onDispose { TableWords.keep(table, held[0]) } }
+    // Only a table that waits for a site's icon hears of the ones that come.
+    val come = if (held[0].waits.isEmpty()) 0 else Favicons.version.intValue
+    val words = remember(held, come) { held[0].arrived(rows).also { held[0] = it } }
+    LoadFavicons(words.waits)
+    return words
 }
 
 // MARK: - Fullscreen Host & Viewer
@@ -502,7 +545,9 @@ fun MarkdownTableFullscreenHost() {
             CompositionLocalProvider(
                 LocalHerdrComputer provides item.herdrComputer,
                 LocalOpenOnComputer provides item.openOnComputer,
+                LocalUriHandler provides (item.links ?: LocalUriHandler.current),
             ) {
+                me.yetone.alma.design.HidesWhatItCovers()
                 MarkdownTableFullscreenView(item) {
                     Haptics.selection()
                     MarkdownTablePresenter.dismiss()
@@ -645,7 +690,8 @@ private fun MarkdownTableFullscreenView(
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
         ) {
-            val viewportW = constraints.maxWidth
+            val room = constraints.maxWidth
+            val high = constraints.maxHeight
             val hScroll = rememberScrollState()
             val vScroll = rememberScrollState()
             Box(
@@ -654,151 +700,7 @@ private fun MarkdownTableFullscreenView(
                     .verticalScroll(vScroll)
                     .horizontalScroll(hScroll),
             ) {
-                SelectionContainer {
-                    FullscreenTableGrid(
-                        rows = item.rows,
-                        cols = item.columnCount,
-                        minTotalWidthPx = viewportW,
-                        headerOffsetY = { vScroll.value.toFloat().coerceAtLeast(0f) },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FullscreenTableGrid(
-    rows: List<List<TableCell>>,
-    cols: Int,
-    minTotalWidthPx: Int,
-    headerOffsetY: () -> Float,
-) {
-    val sep = Theme.Surface.separator
-    val headerBg = Theme.Surface.codeBlock
-    val altBg = Theme.Surface.codeBlock.copy(alpha = 0.45f)
-    val bodyBg = Theme.Surface.background
-    val stride = cols + 1
-    val measuredColWidths = remember(cols) { IntArray(cols) }
-
-    Layout(
-        content = {
-            rows.forEachIndexed { r, row ->
-                val isHeader = r == 0
-                val stickyMod = if (isHeader) Modifier.graphicsLayer { translationY = headerOffsetY() } else Modifier
-                // Child 0 of each row group: full-width row background, vertical cell hairlines, and bottom rule.
-                Column(
-                    stickyMod.drawWithContent {
-                        drawContent()
-                        val lineW = 0.5.dp.toPx()
-                        val lineColor = sep.copy(alpha = 0.35f)
-                        var x = 0f
-                        for (c in 0 until cols - 1) {
-                            x += measuredColWidths[c].toFloat()
-                            drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), lineW)
-                        }
-                    },
-                ) {
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .background(if (isHeader) headerBg else if (r % 2 == 0) altBg else bodyBg),
-                    )
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(if (isHeader) 1.dp else 0.5.dp)
-                            .background(sep.copy(alpha = if (isHeader) 1f else 0.7f)),
-                    )
-                }
-                // Children 1..cols of each row group: cells measured once at their column width.
-                for (c in 0 until cols) {
-                    val cell = row.getOrNull(c)
-                    val align = when (cell?.alignment) {
-                        TableCell.Alignment.CENTER -> TextAlign.Center
-                        TableCell.Alignment.RIGHT -> TextAlign.End
-                        else -> TextAlign.Start
-                    }
-                    Box(stickyMod.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        if (cell != null) {
-                            MdInlineText(
-                                cell,
-                                sysFont(17).copy(
-                                    fontSize = 15.sp,
-                                    lineHeight = 21.sp,
-                                    fontWeight = if (isHeader) FontWeight.SemiBold else FontWeight.Normal,
-                                ),
-                                Modifier.fillMaxWidth(),
-                                align,
-                            )
-                        }
-                    }
-                }
-            }
-        },
-    ) { measurables, _ ->
-        val minColW = 88.dp.roundToPx()
-        val maxColW = 360.dp.roundToPx()
-        val colWidths = IntArray(cols) { minColW }
-
-        for (r in rows.indices) {
-            val base = r * stride
-            for (c in 0 until cols) {
-                val m = measurables[base + 1 + c]
-                val ideal = m.maxIntrinsicWidth(Constraints.Infinity).coerceIn(minColW, maxColW)
-                if (ideal > colWidths[c]) colWidths[c] = ideal
-            }
-        }
-
-        val naturalW = colWidths.sum()
-        if (naturalW in 1 until minTotalWidthPx) {
-            val extra = minTotalWidthPx - naturalW
-            val perCol = extra / cols
-            val rem = extra % cols
-            for (c in 0 until cols) {
-                colWidths[c] += perCol + if (c < rem) 1 else 0
-            }
-        }
-        colWidths.copyInto(measuredColWidths)
-
-        val totalW = maxOf(minTotalWidthPx, colWidths.sum())
-        val minHeaderH = 40.dp.roundToPx()
-        val minBodyH = 38.dp.roundToPx()
-        val rowHeights = IntArray(rows.size)
-        val cellPlaceables = Array(rows.size * cols) { idx ->
-            val r = idx / cols
-            val c = idx % cols
-            measurables[r * stride + 1 + c].measure(Constraints.fixedWidth(colWidths[c]))
-        }
-
-        for (r in rows.indices) {
-            var h = if (r == 0) minHeaderH else minBodyH
-            for (c in 0 until cols) {
-                h = maxOf(h, cellPlaceables[r * cols + c].height)
-            }
-            rowHeights[r] = h
-        }
-
-        val bgPlaceables = Array(rows.size) { r ->
-            measurables[r * stride].measure(Constraints.fixed(totalW, rowHeights[r]))
-        }
-
-        val totalH = rowHeights.sum()
-        layout(totalW, totalH) {
-            var y = 0
-            for (r in rows.indices) {
-                val isHeader = r == 0
-                val rowH = rowHeights[r]
-                bgPlaceables[r].placeRelative(0, y, zIndex = if (isHeader) 10f else 0f)
-                var x = 0
-                for (c in 0 until cols) {
-                    val p = cellPlaceables[r * cols + c]
-                    val dy = (rowH - p.height) / 2
-                    p.placeRelative(x, y + dy, zIndex = if (isHeader) 11f else 1f)
-                    x += colWidths[c]
-                }
-                y += rowH
+                FullTableGrid(item.rows, item.columnCount, room, high, down = vScroll, across = hScroll)
             }
         }
     }

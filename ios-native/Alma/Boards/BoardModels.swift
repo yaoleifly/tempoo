@@ -55,6 +55,8 @@ struct Board: Identifiable, Hashable, Sendable {
     /// Where its cards' chats open: a herdr workspace (id, label or
     /// folder) or a folder. Either may be absent.
     var workspace: String?
+    /// The folder that workspace had when it was picked: two can share a name.
+    var workspaceFolder: String?
     var cwd: String?
     /// claude, codex or pi; nil = the user's coding agent setting.
     var agent: String?
@@ -88,6 +90,7 @@ struct Board: Identifiable, Hashable, Sendable {
         self.id = id
         name = j["name"]?.string ?? ""
         workspace = j["workspace"]?.string.trimmedNonEmpty
+        workspaceFolder = j["workspaceFolder"]?.string.trimmedNonEmpty
         cwd = j["cwd"]?.string.trimmedNonEmpty
         agent = j["agent"]?.string.trimmedNonEmpty
         model = j["model"]?.string.trimmedNonEmpty
@@ -342,6 +345,7 @@ struct BoardCard: Identifiable, Hashable, Sendable {
     var column: BoardColumn
     var order: Int
     var workspace: String?
+    var workspaceFolder: String?
     var cwd: String?
     var agent: String?
     var model: String?
@@ -367,6 +371,7 @@ struct BoardCard: Identifiable, Hashable, Sendable {
         column = j["column"]?.string.flatMap(BoardColumn.init(rawValue:)) ?? .todo
         order = j["order"]?.int ?? 0
         workspace = j["workspace"]?.string.trimmedNonEmpty
+        workspaceFolder = j["workspaceFolder"]?.string.trimmedNonEmpty
         cwd = j["cwd"]?.string.trimmedNonEmpty
         agent = j["agent"]?.string.trimmedNonEmpty
         model = j["model"]?.string.trimmedNonEmpty
@@ -446,6 +451,68 @@ enum BoardModelRules {
     static func inheritedModel(cardAgent: String?, board: Board?) -> String? {
         guard let board, inheritsBoard(cardAgent: cardAgent, boardAgent: board.agent) else { return nil }
         return board.model
+    }
+
+    /// The folder a form's agent would start in: the place it names, else its
+    /// board's. "" when that isn't known. One inside WSL has the distro's
+    /// agents and models, not Windows' (Discord: jym, krin).
+    static func folder(workspace: String, folder: String, board: Board?, in snapshot: HerdrSnapshot?) -> String {
+        var place = Optional(workspace).trimmedNonEmpty ?? Optional(folder).trimmedNonEmpty
+        if place == nil, let board { place = Optional(Self.place(board.workspace, board.workspaceFolder)).trimmedNonEmpty ?? board.cwd.trimmedNonEmpty }
+        guard let place else { return "" }
+        let (name, kept) = split(placeNow(place, in: snapshot))
+        if let snapshot, let ws = snapshot.workspaces.first(where: { ($0.label == name || $0.id == name) && (kept.isEmpty || $0.folder == kept) }) {
+            return AgentsModel.modelsFolder(snapshot.workspaceFolder(for: ws)) ?? ""
+        }
+        return AgentsModel.modelsFolder(kept.isEmpty ? name : kept) ?? ""
+    }
+
+    // Two workspaces can share a name, so a form keeps the one picked as its
+    // name with the folder it has, on a second line.
+
+    static func place(_ workspace: String?, _ folder: String?) -> String {
+        guard let workspace = workspace.trimmedNonEmpty else { return "" }
+        guard let folder = folder.trimmedNonEmpty else { return workspace }
+        return workspace + "\n" + folder
+    }
+
+    static func split(_ place: String) -> (workspace: String, folder: String) {
+        guard let cut = place.firstIndex(of: "\n") else { return (place, "") }
+        return (String(place[..<cut]), String(place[place.index(after: cut)...]))
+    }
+
+    /// The place as the list has it: a workspace set by its name alone, or
+    /// its id, is the open one it names.
+    static func placeNow(_ place: String, in snapshot: HerdrSnapshot?) -> String {
+        guard let snapshot, !place.isEmpty, !place.contains("\n") else { return place }
+        if let at = snapshot.workspaces.first(where: { $0.id == place }) { return Self.place(at.label, at.folder) }
+        let named = Set(snapshot.workspaces.filter { $0.label == place }.map { Self.place($0.label, $0.folder) })
+        return named.count == 1 ? named.first! : place // more: which one isn't known
+    }
+
+    struct PlaceChoice: Hashable, Identifiable {
+        var title: String
+        var id: String
+    }
+
+    /// The computer's workspaces to pick from; those that share a name say
+    /// their folder too.
+    static func places(in snapshot: HerdrSnapshot?) -> [PlaceChoice] {
+        var seen = Set<String>()
+        let all = (snapshot?.workspaces ?? []).filter { !$0.label.isEmpty && seen.insert(place($0.label, $0.folder)).inserted }
+        let names = Dictionary(grouping: all, by: \.label)
+        return all.map { ws in
+            let short = names[ws.label]!.count > 1 ? ws.shortFolder : nil
+            return PlaceChoice(title: short.map { "\(ws.label) · \($0)" } ?? ws.label, id: place(ws.label, ws.folder))
+        }
+    }
+
+    /// What a request says for a place: "" clears it.
+    static func fields(_ place: String) -> [String: JSONValue] {
+        let (name, folder) = split(place)
+        var f: [String: JSONValue] = ["workspace": .string(name)]
+        if !folder.isEmpty { f["workspaceFolder"] = .string(folder) }
+        return f
     }
 
     /// Summary shown on the form's Model row.
@@ -608,11 +675,13 @@ struct BoardAPI: Sendable {
 
     // Board project sync (X: @JonahFu)
     /// The models `agent` (empty = the computer's default coding agent) can
-    /// start on here (`GET /api/herdr/models?agent=`).
-    func models(agent: String) async throws -> AgentLaunch {
+    /// start on here, in `cwd` where it is known (`GET /api/herdr/models?agent=`).
+    func models(agent: String, cwd: String = "") async throws -> AgentLaunch {
         var c = URLComponents()
         c.path = "/api/herdr/models"
-        c.queryItems = [URLQueryItem(name: "agent", value: agent)]
+        c.queryItems = [URLQueryItem(name: "agent", value: agent)] + (cwd.isEmpty ? [] : [URLQueryItem(name: "cwd", value: cwd)])
+        // A "+" in a folder's name would read as a space.
+        c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         let j = try await call("GET", c.string ?? "/api/herdr/models")
         return AgentLaunch(j)
     }

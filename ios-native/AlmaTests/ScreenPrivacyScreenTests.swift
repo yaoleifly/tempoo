@@ -10,7 +10,7 @@ final class ScreenPrivacyScreenTests: XCTestCase {
         XCTAssertFalse(p.offered)
         _ = p.status("unsupported", choice: true)
         XCTAssertEqual(p.state, .unsupported)
-        XCTAssertFalse(p.offered)
+        XCTAssertTrue(p.offered, "a choice left on can still be seen and turned off")
         _ = p.status("on", choice: true)
         XCTAssertEqual(p.state, .on)
         XCTAssertTrue(p.offered)
@@ -34,6 +34,23 @@ final class ScreenPrivacyScreenTests: XCTestCase {
         XCTAssertFalse(p.status("off", choice: false))
         p.reconnected()
         XCTAssertFalse(p.status("unsupported", choice: true))
+    }
+
+    /// The computer couldn't put it up (Windows, for three weeks): the row
+    /// stays, says so, and turns off (Discord: SayaGoodBye).
+    func testFailedSaysSoAndTurnsOff() {
+        var p = ScreenPrivacyScreen()
+        XCTAssertTrue(p.status("off", choice: true))
+        XCTAssertFalse(p.failed(choice: true))
+        _ = p.status("unsupported", choice: true)
+        XCTAssertTrue(p.offered)
+        XCTAssertTrue(p.shown(choice: true))
+        XCTAssertTrue(p.failed(choice: true))
+        p.flipped(false)
+        XCTAssertEqual(p.state, .off)
+        XCTAssertFalse(p.failed(choice: false))
+        p.flipped(true)
+        XCTAssertEqual(p.state, .on, "on again tries again")
     }
 
     func testLiftedAtTheComputerReadsOff() {

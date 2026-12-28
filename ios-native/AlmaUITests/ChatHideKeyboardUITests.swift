@@ -61,4 +61,39 @@ final class ChatHideKeyboardUITests: XCTestCase {
         if send.exists { XCTAssertFalse(mic.frame.intersects(send.frame), "the mic overlaps Send") }
         shot("mic beside hide keyboard")
     }
+
+    /// The empty field has a mic of its own: one tap dictates into it, no
+    /// word typed first (Discord: watsonldac).
+    func testEmptyFieldMicDictates() {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_DICTATION_SAMPLE": "1"]
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let compose = app.buttons.matching(identifier: "threadsNewChat").firstMatch
+        XCTAssertTrue(compose.waitForExistence(timeout: 30), "no New Chat button")
+        compose.tap()
+
+        let field = app.descendants(matching: .any).matching(identifier: "composerField").firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 15), "no composer")
+        let mic = app.descendants(matching: .any).matching(identifier: "composerFieldMic").firstMatch
+        XCTAssertTrue(mic.waitForExistence(timeout: 3), "no mic in the empty field")
+        let send = app.buttons.matching(identifier: "composerSend").firstMatch
+        if send.exists { XCTAssertFalse(mic.frame.intersects(send.frame), "the mic overlaps Send") }
+        shot("mic in the empty field")
+
+        // Words typed: the field's end is theirs, the mic goes above.
+        field.tap()
+        field.typeText("h")
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: mic)
+        waitForExpectations(timeout: 3)
+        field.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertTrue(mic.waitForExistence(timeout: 3), "no mic once the field is empty again")
+
+        // One tap: it listens, and nothing is sent.
+        mic.tap()
+        expectation(for: gone, evaluatedWith: field)
+        waitForExpectations(timeout: 5)
+        shot("dictating")
+    }
 }

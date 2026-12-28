@@ -367,3 +367,45 @@ func TestDecideTurnStartCrossModelFamilySwitch(t *testing.T) {
 		t.Fatalf("expected wireRatio reset to 1 without remembering old ratio, got ratio=%v remember=%v", d.WireRatio, d.RememberWireRatio)
 	}
 }
+
+func cachedToolHandoffStep() *ai.StepResult {
+	one, zero := 1, 0
+	handoff := &ai.StepResult{Usage: ai.Usage{InputTokens: &one, OutputTokens: &zero,
+		InputTokenDetails: ai.InputTokenDetails{CacheReadTokens: &one}}}
+	handoff.Response.Messages = []ai.ModelMessage{{Role: "tool", Parts: []ai.ModelPart{{Type: "tool-result", ToolCallID: "call"}}}}
+	return handoff
+}
+
+func TestToolHandoffDoesNotConsumeCompactionVerification(t *testing.T) {
+	handoff := cachedToolHandoffStep()
+	high, one := 180_000, 1
+	overhead := 100.0
+	cw, last := 272_000.0, 1.0
+	c := &midTurnCompaction{
+		enabled:            true,
+		gate:               newCompactGate(json.RawMessage(`{"enabled":true,"threshold":65}`), &cw, nil, false),
+		overhead:           &overheadModel{systemTokens: overhead},
+		rememberedOverhead: &overhead,
+		state:              nodebridge.TurnCompactState{LastCompactionStep: &last, VerifyAfterCompaction: true},
+	}
+	msgs := []ai.ModelMessage{ai.UserMessage("short local history")}
+	step := func(n int, result *ai.StepResult) {
+		c.step(context.Background(), ai.PrepareStepOptions{StepNumber: n, Steps: []*ai.StepResult{result}}, msgs, nil, func() {})
+	}
+	step(2, handoff)
+	if !c.state.VerifyAfterCompaction {
+		t.Fatal("handoff consumed pending verification")
+	}
+	step(3, &ai.StepResult{Usage: ai.Usage{InputTokens: &high}})
+	step(4, handoff)
+	if !c.state.Suspended || c.state.SuspendedAtTokens != float64(high) {
+		t.Fatal("handoff cleared suspension")
+	}
+	if *handoff.Usage.InputTokens != 1 {
+		t.Fatal("changed accounting")
+	}
+	step(5, &ai.StepResult{Usage: ai.Usage{InputTokens: &one}})
+	if c.state.Suspended {
+		t.Fatal("ordinary small measurement did not re-arm")
+	}
+}

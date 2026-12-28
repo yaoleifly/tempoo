@@ -59,3 +59,17 @@ func TestGoalRealVerdictClearsFailures(t *testing.T) {
 		t.Fatalf("met: %+v", d)
 	}
 }
+
+func TestGoalVerdictReasonWithBraces(t *testing.T) {
+	for _, c := range []struct {
+		raw, reason string
+		met         bool
+	}{
+		{`{"met": true, "reason": "config is {} as asked"}`, "config is {} as asked", true},
+		{`{"met": false, "reason": "missing } in a.ts"} Hope {this} helps`, "missing } in a.ts", false},
+	} {
+		if met, reason, ok := goalParseVerdict(c.raw); !ok || met != c.met || reason != c.reason {
+			t.Errorf("%s: met=%v reason=%q ok=%v", c.raw, met, reason, ok)
+		}
+	}
+}

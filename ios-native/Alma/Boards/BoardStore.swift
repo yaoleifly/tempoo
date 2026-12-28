@@ -35,8 +35,14 @@ final class BoardStore {
     /// looked up (a pane known not to be a card's is absent).
     private(set) var panes: [String: PaneBoard] = [:]
     /// Cached `GET /api/herdr/models?agent=` catalogs for the current computer,
-    /// keyed by agent raw value (`""` = the computer's default coding agent).
+    /// by agent raw value (`""` = the computer's default coding agent) and folder.
     private(set) var models: [String: AgentLaunch] = [:]
+
+    /// What `agent` can start on in `cwd` ("" = no folder known), once asked.
+    func launch(_ agent: String, cwd: String = "") -> AgentLaunch? { models[Self.modelsKey(agent, cwd)] }
+
+    private static func modelsKey(_ agent: String, _ cwd: String) -> String { agent + "\u{0}" + cwd }
+
     /// Bumped on every `board_changed`, so an open chat looks its card up again.
     private(set) var revision = 0
 
@@ -102,16 +108,16 @@ final class BoardStore {
     func card(_ id: String) -> BoardCard? { cards.first { $0.id == id } }
 
     /// Fetches and caches `GET /api/herdr/models?agent=` for the current computer
-    /// (`""` = its default coding agent). Failures and still-loading responses
+    /// (`""` = its default coding agent) in `cwd`. Failures and still-loading responses
     /// are not cached so the next open retries.
     @discardableResult
-    func loadModels(agent: String, api: AlmaAPI?) async -> AgentLaunch? {
-        if let hit = models[agent] { return hit }
+    func loadModels(agent: String, cwd: String = "", api: AlmaAPI?) async -> AgentLaunch? {
+        if let hit = launch(agent, cwd: cwd) { return hit }
         guard let api else { return nil }
         let asked = (computer, pairing)
-        guard let launch = try? await BoardAPI(backend: api.backend).models(agent: agent),
+        guard let launch = try? await BoardAPI(backend: api.backend).models(agent: agent, cwd: cwd),
               asked == (computer, pairing) else { return nil }
-        if !launch.loading { models[agent] = launch }
+        if !launch.loading { models[Self.modelsKey(agent, cwd)] = launch }
         return launch
     }
 

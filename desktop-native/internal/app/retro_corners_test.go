@@ -5,7 +5,7 @@ import "testing"
 // TestRetroSquareCorners: a retro Windows theme squares every corner
 // (win98.css's family-wide border-radius:0); others keep their radii.
 func TestRetroSquareCorners(t *testing.T) {
-	for name, want := range map[string]bool{"win98": true, "winxp": true, "nord": false} {
+	for name, want := range map[string]bool{"win98": true, "winxp": true, "paper": false} {
 		if tcThemes[name] == nil {
 			t.Fatalf("no %s theme", name)
 		}
@@ -23,7 +23,7 @@ func TestRetroSquareCorners(t *testing.T) {
 // TestThemePreviewOverride: another client's theme_preview wins over the
 // saved theme until cleared; null previews the default theme.
 func TestThemePreviewOverride(t *testing.T) {
-	a := &App{settingsTree: map[string]any{"themeConfig": map[string]any{"lightTheme": "nord"}}}
+	a := &App{settingsTree: map[string]any{"themeConfig": map[string]any{"lightTheme": "paper"}}}
 	d := a.tcStore()
 	w98 := "win98"
 	d.preview, d.gen = &w98, d.gen+1
@@ -37,7 +37,7 @@ func TestThemePreviewOverride(t *testing.T) {
 	}
 	d.preview, d.gen = nil, d.gen+1
 	if _, u := a.tcPalette(false); u == nil || u.SquareCorners {
-		t.Fatal("saved nord theme not restored")
+		t.Fatal("saved paper theme not restored")
 	}
 }
 
@@ -46,8 +46,8 @@ func TestThemePreviewOverride(t *testing.T) {
 // tinted from its own palette; a square-only style squares the corners
 // and a font replaces the family.
 func TestThemeStyleWearsRetroChrome(t *testing.T) {
-	a := &App{settingsTree: map[string]any{"themeConfig": map[string]any{"lightTheme": "nord",
-		"styles": map[string]any{"nord": map[string]any{"chrome": "win98"}}}}}
+	a := &App{settingsTree: map[string]any{"themeConfig": map[string]any{"lightTheme": "paper",
+		"styles": map[string]any{"paper": map[string]any{"chrome": "win98"}}}}}
 	if got := a.retroName(false); got != "win98" || !a.retroCustom(false) || !a.palRetro(false) {
 		t.Fatalf("retroName=%q custom=%v", got, a.retroCustom(false))
 	}
@@ -63,8 +63,8 @@ func TestThemeStyleWearsRetroChrome(t *testing.T) {
 		t.Errorf("menu highlight kept navy")
 	}
 
-	b := &App{settingsTree: map[string]any{"themeConfig": map[string]any{"lightTheme": "nord",
-		"styles": map[string]any{"nord": map[string]any{"square": true, "font": "Menlo"}}}}}
+	b := &App{settingsTree: map[string]any{"themeConfig": map[string]any{"lightTheme": "paper",
+		"styles": map[string]any{"paper": map[string]any{"square": true, "font": "Menlo"}}}}}
 	if b.retroName(false) != "" {
 		t.Fatal("square-only style is not retro")
 	}

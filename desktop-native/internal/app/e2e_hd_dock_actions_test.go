@@ -281,7 +281,8 @@ func TestE2EHdDockActions(t *testing.T) {
 	_ = tt.Click("Code")
 	e.idle(200 * time.Millisecond)
 	pr.check("Preview", "Preview / Code switch", s.files.mdCode != md, fmt.Sprintf("mdCode %v → %v", md, s.files.mdCode))
-	if err := tt.Click("Edit"); err == nil {
+	if ed := dockFind(t, e, "Edit"); ed.W > 0 { // a message has an Edit too
+		tt.ClickAt(ed.X+ed.W/2, ed.Y+ed.H/2)
 		e.idle(200 * time.Millisecond)
 		s.files.draft = "# Edited from the herdr dock\n"
 		_ = tt.Click("Save")

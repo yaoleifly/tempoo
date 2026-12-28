@@ -21,7 +21,7 @@ Always search in this order:
    ```bash
    alma skill list
    ```
-   A skill you need may already be installed but not selected for this conversation.
+   A skill you need may already be installed but not selected for this conversation. The last line names the skills the user turned off: don't load them, read their files, or install them again. If only one of those fits, tell the user it is off.
 
 3. **Remote last** — search the skills.sh ecosystem for new skills:
    ```bash

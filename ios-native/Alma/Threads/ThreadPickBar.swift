@@ -6,7 +6,9 @@ import SwiftUI
 struct ThreadPickBar: View {
     let count: Int
     let allFavorited: Bool
+    let canArchive: Bool
     let favorite: () -> Void
+    let archive: () -> Void
     let delete: () -> Void
     let done: () -> Void
 
@@ -21,6 +23,8 @@ struct ThreadPickBar: View {
                 .padding(.trailing, 10)
             icon(allFavorited ? "star.slash" : "star", allFavorited ? "Unfavorite" : "Favorite", tint: Theme.Text.primary, action: favorite)
                 .disabled(count == 0)
+            icon("archivebox", "Archive", tint: Theme.Text.primary, action: archive)
+                .disabled(!canArchive)
             icon("trash", "Delete", tint: Theme.Text.destructive, action: delete)
                 .disabled(count == 0)
             icon("xmark", "Done", tint: Theme.Text.primary, action: done)

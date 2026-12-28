@@ -37,6 +37,7 @@ func tsFileRefLink(url string) (string, bool) {
 // tsFileRefMenu is the link menu's items for a file reference, false for
 // any other link.
 func (a *App) tsFileRefMenu(url string) ([]ui.LinkMenuItem, bool) {
+	defer pathsPatient()() // slow_paths.go
 	raw, ok := tsFileRefLink(url)
 	if !ok {
 		return nil, false
@@ -87,6 +88,7 @@ func (a *App) tsFileRefAbs(raw string) string {
 // tsOpenFileRefApp opens the file raw names with its own app: a remote
 // chat's as its fetched copy (sideOpenPath).
 func (a *App) tsOpenFileRefApp(raw string) {
+	defer pathsPatient()() // slow_paths.go
 	s := a.artS()
 	p := a.tsFileRefAbs(raw)
 	if tsFileRefOpenHook != nil {
@@ -112,6 +114,7 @@ func (a *App) tsOpenFileRefApp(raw string) {
 // tsRevealFileRef shows the file raw names in Finder / File Explorer: a
 // remote chat's or remote herdr pane's as its fetched copy (artSide).
 func (a *App) tsRevealFileRef(raw string) {
+	defer pathsPatient()() // slow_paths.go
 	s := a.artS()
 	p := a.tsFileRefAbs(raw)
 	if tsFileRefRevealHook != nil {

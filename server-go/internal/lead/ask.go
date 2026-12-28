@@ -307,6 +307,9 @@ func answersOf(a *Ask, v any) ([]AskAnswer, error) {
 func (s *Service) Answer(ctx context.Context, b *jsonx.Object) (*jsonx.Object, error) {
 	s.lock()
 	l, err := s.leadFor(b, "child")
+	if err == nil {
+		err = l.refuseHeld(b)
+	}
 	if err != nil {
 		s.mu.Unlock()
 		return nil, err

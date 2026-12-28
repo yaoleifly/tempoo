@@ -4,6 +4,7 @@ package app
 // and GitHistorySection (with GitCommitItem).
 
 import (
+	"errors"
 	"strings"
 	"time"
 
@@ -21,21 +22,38 @@ import (
 func (a *App) artGCommitBox(c *ui.Context, p *theme.Palette, s *artState) {
 	st := &s.gitp
 	hasStaged := len(st.status.Staged) > 0
-	canCommit := strings.TrimSpace(st.msg) != "" && hasStaged && !st.committing
+	canCommit := func() bool {
+		return strings.TrimSpace(st.msg) != "" && hasStaged && !st.branchBusy() && !st.generating
+	}
 	commit := func() {
-		if !(strings.TrimSpace(st.msg) != "" && hasStaged && !st.committing) {
+		if !canCommit() {
 			return
 		}
 		st.committing = true
 		st.commitErr = ""
 		msg := strings.TrimSpace(st.msg)
+		branch := artGStr(st.status.Branch)
 		a.artGGo(s, func(cl *api.Client, ws string) func() {
-			_, err := cl.ArtGitCommit(a.ctx, ws, msg)
+			result, err := cl.ArtGitCommit(a.ctx, ws, msg)
 			return func() {
 				st.committing = false
-				if err != nil {
+				failure, _ := errors.AsType[*api.Error](err)
+				switch {
+				case failure != nil && failure.Message == "The commit was saved locally, but Git could not read it back.":
+					st.unpushed = nil
+					st.commitErr = artGCheckHistory()
+				case err != nil:
 					st.commitErr = errText(err, i18n.T("artifactsUi.failedCreateCommit", "Failed to create commit"))
 					return
+				case result.PushError != "" || (result.Pushed != nil && !*result.Pushed):
+					// A post-commit hook can switch branches before the next status poll.
+					if branch == "" || branch == "HEAD (detached)" || branch != artGStr(st.status.Branch) || result.PushError == artGBranchChanged {
+						st.pushBranchChanged()
+					} else {
+						st.unpushed = &artGUnpushed{branch: branch, reason: result.PushError}
+					}
+				case result.Pushed != nil:
+					st.unpushed = nil
 				}
 				st.msg = ""
 				a.artGChanged(s)
@@ -105,7 +123,7 @@ func (a *App) artGCommitBox(c *ui.Context, p *theme.Palette, s *artState) {
 		if st.committing {
 			label = i18n.T("artifactsUi.committing", "Committing...")
 		}
-		b, fg := mgBtnShell(c.Key("art-git-commit-btn"), p, btnPrimary, true, !canCommit, label) // mgBtn plus the ⌘↵ chip
+		b, fg := mgBtnShell(c.Key("art-git-commit-btn"), p, btnPrimary, true, !canCommit(), label) // mgBtn plus the ⌘↵ chip
 		b.FillWidth()
 		b.Children(func() {
 			if st.committing {
@@ -154,28 +172,29 @@ func (a *App) artGChanges(c *ui.Context, p *theme.Palette, s *artState) {
 	}
 	ui.Column(c.Key("art-git-changes")).FillWidth().Gap(9.75).MinWidth(0).Children(func() {
 		if len(g.Conflicted) > 0 {
-			a.artGSection(c.Key("conflicts"), p, s, i18n.T("artifactsUi.conflicts", "Conflicts"), len(g.Conflicted), &st.conflictClosed, nil, "", func() {
-				for _, f := range g.Conflicted {
-					ui.Row(c.Key(f.Path)).FillWidth().Padding(3.25, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).
+			a.artGSection(c.Key("conflicts"), p, s, i18n.T("artifactsUi.conflicts", "Conflicts"), len(g.Conflicted), &st.conflictClosed, nil, "", func(col ui.Element) {
+				a.artGRows(c, s, col, len(g.Conflicted), func(i int) {
+					f := g.Conflicted[i]
+					ui.Row(c.Key(f.Path)).FillWidth().Height(artGRowH).Shrink(0).Padding(3.25, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).
 						Background(artGOrange500.Alpha(0.1)).Children(func() {
 						ui.Icon(c, artGITriangleAlert).Size(11.375, 11.375).TextColor(artGOrange500).Shrink(0)
 						ui.Text(c, f.Path).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Shrink(1).MinWidth(0)
 					})
-				}
+				})
 			})
 		}
 		if len(g.Staged) > 0 {
-			a.artGSection(c.Key("staged"), p, s, i18n.T("artifactsUi.stagedChanges", "Staged Changes"), len(g.Staged), &st.stagedClosed, g.Staged, "staged", func() {
-				for _, f := range g.Staged {
-					a.artGFileItem(c.Key("s:"+f.Path), p, s, f)
-				}
+			a.artGSection(c.Key("staged"), p, s, i18n.T("artifactsUi.stagedChanges", "Staged Changes"), len(g.Staged), &st.stagedClosed, g.Staged, "staged", func(col ui.Element) {
+				a.artGRows(c, s, col, len(g.Staged), func(i int) {
+					a.artGFileItem(c.Key("s:"+g.Staged[i].Path), p, s, g.Staged[i])
+				})
 			})
 		}
 		if len(g.Unstaged) > 0 {
-			a.artGSection(c.Key("unstaged"), p, s, i18n.T("artifactsUi.changes", "Changes"), len(g.Unstaged), &st.changesClosed, g.Unstaged, "unstaged", func() {
-				for _, f := range g.Unstaged {
-					a.artGFileItem(c.Key("u:"+f.Path), p, s, f)
-				}
+			a.artGSection(c.Key("unstaged"), p, s, i18n.T("artifactsUi.changes", "Changes"), len(g.Unstaged), &st.changesClosed, g.Unstaged, "unstaged", func(col ui.Element) {
+				a.artGRows(c, s, col, len(g.Unstaged), func(i int) {
+					a.artGFileItem(c.Key("u:"+g.Unstaged[i].Path), p, s, g.Unstaged[i])
+				})
 			})
 		}
 	})
@@ -250,7 +269,7 @@ func artGSectionHeader(c *ui.Context, p *theme.Palette, title, count string, ico
 // files, the header leads with their select-all checkbox, in the rows'
 // checkbox column: checked when every file is, a minus when some are.
 // Without, the same space keeps the section titles in one column.
-func (a *App) artGSection(c *ui.Context, p *theme.Palette, s *artState, title string, n int, closed *bool, files []api.ArtGitChange, key string, rows func()) {
+func (a *App) artGSection(c *ui.Context, p *theme.Palette, s *artState, title string, n int, closed *bool, files []api.ArtGitChange, key string, rows func(col ui.Element)) {
 	ui.Column(c).FillWidth().Gap(3.25).MinWidth(0).Children(func() {
 		// pl = the rows' ml-1 + px-2, gap-2 as theirs.
 		ui.Row(c).FillWidth().Padding(0, 0, 0, 9.75).Gap(6.5).AlignItems(ui.Center).MinWidth(0).Children(func() {
@@ -280,9 +299,59 @@ func (a *App) artGSection(c *ui.Context, p *theme.Palette, s *artState, title st
 			}
 		})
 		if !*closed {
-			ui.Column(c).FillWidth().Margin(0, 0, 0, 3.25).MinWidth(0).Children(rows)
+			col := ui.Column(c.Key("rows")).FillWidth().Margin(0, 0, 0, 3.25).MinWidth(0)
+			col.Children(func() { rows(col) })
 		}
 	})
+}
+
+// artGRowH is the height of a file's row in the Commit tab: every row has
+// it, its words' 17.5 and 3.25 above and below them.
+const artGRowH = 24
+
+// artGWindowMin is how many rows a section builds in full; past it, only
+// those near the view.
+var artGWindowMin = 60 // a variable for the tests, which compare with a list built whole
+
+// artGRows builds a section's n rows in col, those near the view only, and
+// empty boxes of the others' height above and below them. A repository with
+// a build folder that isn't ignored lists tens of thousands of files, and
+// every frame built and laid out all of them (#349: 7 s for the first one,
+// 0.4 s for each one after).
+//
+// Where the rows start is known from the last frame. Should something above
+// them have changed so much since that an empty box comes into view,
+// painting it asks for the next frame.
+func (a *App) artGRows(c *ui.Context, s *artState, col ui.Element, n int, row func(i int)) {
+	lo, hi := 0, n
+	st := &s.gitp
+	if n > artGWindowMin {
+		view := st.sc.Bounds(c).H
+		if view <= 0 {
+			view = 1200
+		}
+		top := min(st.sc.Y, st.sc.MaxY)
+		if b := col.LayoutBounds(); b.H > 0 {
+			top -= b.Y - st.contentY
+		}
+		per := int(view/artGRowH) + 1
+		lo = min(max(0, int(top/artGRowH)-per), n)
+		hi = min(n, max(int(top/artGRowH), 0)+2*per)
+	}
+	if st.rowsSeen == nil {
+		services := c.Services()
+		st.rowsSeen = func(*ui.Painter, ui.Rect) { services.Invalidate() }
+	}
+	if lo > 0 {
+		ui.Box(c.Key("art-git-above")).Height(float32(lo) * artGRowH).FillWidth().Shrink(0).Draw(st.rowsSeen)
+	}
+	for i := lo; i < hi; i++ {
+		row(i)
+	}
+	if hi < n {
+		ui.Box(c.Key("art-git-below")).Height(float32(n-hi) * artGRowH).FillWidth().Shrink(0).Draw(st.rowsSeen)
+	}
+	st.rowsBuilt += hi - lo
 }
 
 // artGFileItem is GitFileItem: the checkbox, the status letter, the name
@@ -291,7 +360,7 @@ func (a *App) artGSection(c *ui.Context, p *theme.Palette, s *artState, title st
 func (a *App) artGFileItem(c *ui.Context, p *theme.Palette, s *artState, f api.ArtGitChange) {
 	st := &s.gitp
 	busy := st.fileBusy[f.Path]
-	row := ui.Row(c).FillWidth().Padding(3.25, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).MinWidth(0)
+	row := ui.Row(c).FillWidth().Height(artGRowH).Shrink(0).Padding(3.25, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).MinWidth(0)
 	hov := row.Hovered()
 	if hov {
 		row.Background(rowHover(p))

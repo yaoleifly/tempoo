@@ -9,8 +9,13 @@ package app
 
 import (
 	"encoding/json"
+	"strings"
 
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 // memNoEmbeddingPref remembers that the no-model notice was shown: it is
@@ -82,3 +87,51 @@ func (a *App) memNoticeText() (title, detail string) {
 // memNoticeClear: a new embedding model is picked, so the old reason no
 // longer holds; the next search reports afresh.
 func (a *App) memNoticeClear() { a.memNote = memNotice{} }
+
+// memExtractOnEvent: the model that extracts memories fails, or works again
+// (Discord: Freedom: days of failures that only the log knew of). The server
+// tells once a streak.
+func (a *App) memExtractOnEvent(ev api.Event) {
+	if ev.Type != "memory_extraction" {
+		return
+	}
+	var d struct {
+		Failing    bool                  `json:"failing"`
+		Extraction *api.MemoryExtraction `json:"extraction"`
+	}
+	if json.Unmarshal(ev.Data, &d) != nil {
+		return
+	}
+	a.memExtract = d.Extraction
+	if d.Failing && d.Extraction != nil {
+		a.memNoticeToast(memExtractText(d.Extraction))
+	}
+}
+
+func memExtractText(e *api.MemoryExtraction) (title, detail string) {
+	name := func(model string) string {
+		if _, m, ok := strings.Cut(model, ":"); ok {
+			return m
+		}
+		return model
+	}
+	detail = i18n.T("settings.memory.extractFailedReason", "{{model}}: {{error}}", "model", name(e.Model), "error", e.Error)
+	if e.StoodIn != "" {
+		return i18n.T("settings.memory.extractStoodIn", "Memory's model failed, so {{model}} was used", "model", name(e.StoodIn)), detail
+	}
+	return i18n.T("settings.memory.extractFailed", "Memories could not be extracted"), detail
+}
+
+// memExtractPanel is the same under the memory tool model's picker, until an
+// extraction works or another model is picked.
+func (a *App) memExtractPanel(c *ui.Context, p *theme.Palette) {
+	e := a.memExtract
+	if e == nil {
+		return
+	}
+	if picked := a.sw.str("memory.toolModel"); picked != "" && picked != e.Model {
+		return
+	}
+	title, detail := memExtractText(e)
+	memFailPanel(c, p, title, detail, nil)
+}

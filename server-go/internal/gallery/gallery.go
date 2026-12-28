@@ -26,6 +26,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/chatpic"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/router"
@@ -57,6 +58,12 @@ func RegisterCache(r *router.Registry, dataDir string) {
 		rel, ok := cacheRel(r)
 		if !ok {
 			return httpx.ErrDefer
+		}
+		if whole := Joined(root, rel); whole != "" {
+			rel = whole
+		}
+		if root != "" && chatpic.Serve(w, r, filepath.Join(root, filepath.FromSlash(rel)), "public, max-age=86400") {
+			return nil
 		}
 		return team.SendStatic(w, r, root, rel, httpx.Common, "public, max-age=86400")
 	})

@@ -1,9 +1,10 @@
-import { spawn } from 'child_process';
+import { execFile, spawn, type ChildProcess } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { resolveHostIdForPath, buildRemoteGitArgs } from './remote/remoteHostService';
 import { realPathWithin } from './pathContainment';
 import { wslGitEnv } from './workspaceResolvePath';
+import type { GitPrefs } from './gitPrefs';
 
 // Types
 export type GitFileStatus = 'modified' | 'added' | 'deleted' | 'renamed' | 'copied' | 'untracked' | 'ignored' | 'conflicted';
@@ -71,6 +72,21 @@ export interface GitDiffHunk {
     content: string;
 }
 
+// Ends git with the hooks and transports it started.
+function killGit(git: ChildProcess): void {
+    if (process.platform === 'win32') {
+        // taskkill finds the others through git, so git must still be there.
+        execFile('taskkill', ['/pid', String(git.pid), '/f', '/t'], { windowsHide: true }, () => git.kill('SIGKILL'));
+        return;
+    }
+    try {
+        process.kill(-git.pid!, 'SIGTERM');
+    } catch {
+        /* already gone */
+    }
+    git.kill('SIGKILL');
+}
+
 // Helper to run git commands with optional allowed exit codes.
 // Some commands (e.g. `git diff --no-index`) return exit code 1 when differences exist.
 async function runGitWithAllowedExitCodes(cwd: string, args: string[], allowedExitCodes: number[] = [0], timeoutMs?: number): Promise<string> {
@@ -79,7 +95,10 @@ async function runGitWithAllowedExitCodes(cwd: string, args: string[], allowedEx
     const remoteHostId = resolveHostIdForPath(cwd);
     return new Promise((resolve, reject) => {
         const spawnPlan = remoteHostId ? buildRemoteGitArgs(remoteHostId, cwd, args) : { file: 'git', args };
+        const hasTimeout = typeof timeoutMs === 'number' && timeoutMs > 0;
         const gitProcess = spawn(spawnPlan.file, spawnPlan.args, {
+            // A process group of its own, which killGit ends as a whole.
+            detached: hasTimeout && process.platform !== 'win32',
             cwd: remoteHostId ? undefined : cwd,
             env: remoteHostId ? { ...process.env, GIT_TERMINAL_PROMPT: '0' } : wslGitEnv(cwd, { ...process.env, GIT_TERMINAL_PROMPT: '0' }),
         });
@@ -95,22 +114,23 @@ async function runGitWithAllowedExitCodes(cwd: string, args: string[], allowedEx
             stderr += data.toString();
         });
 
-        let timedOut = false;
         let timeoutHandle: NodeJS.Timeout | null = null;
-        if (typeof timeoutMs === 'number' && timeoutMs > 0) {
+        if (hasTimeout) {
             timeoutHandle = setTimeout(() => {
-                timedOut = true;
-                gitProcess.kill('SIGKILL');
+                // A process that git's hook left behind can hold these open, and
+                // 'close' waits for them. If git itself has ended, it comes now
+                // with git's own exit code.
+                gitProcess.stdout.destroy();
+                gitProcess.stderr.destroy();
+                if (gitProcess.exitCode !== null) return;
+                killGit(gitProcess);
+                reject(new Error(`Git command timed out after ${timeoutMs}ms: git ${args.join(' ')}`));
             }, timeoutMs);
         }
 
         gitProcess.on('close', code => {
             if (timeoutHandle) {
                 clearTimeout(timeoutHandle);
-            }
-            if (timedOut) {
-                reject(new Error(`Git command timed out after ${timeoutMs}ms: git ${args.join(' ')}`));
-                return;
             }
 
             const exitCode = code ?? -1;
@@ -398,7 +418,7 @@ function parseStatusChar(char: string): GitFileStatus {
 }
 
 // Get git status
-export async function getStatus(workspacePath: string): Promise<GitStatus> {
+export async function getStatus(workspacePath: string, remoteSetting?: string): Promise<GitStatus> {
     const isRepo = await isGitRepo(workspacePath);
     if (!isRepo) {
         return {
@@ -421,12 +441,18 @@ export async function getStatus(workspacePath: string): Promise<GitStatus> {
         let upstream: string | null = null;
         let ahead = 0;
         let behind = 0;
+        // Git names an upstream whose tracking ref is gone too, but has no counts
+        // for it: 0 ahead would read as pushed. A branch without commits has no
+        // counts either, and can still pull.
+        let tracked = false;
         const staged: GitFileChange[] = [];
         const unstaged: GitFileChange[] = [];
         const conflicted: GitFileChange[] = [];
 
         for (const line of lines) {
-            if (line.startsWith('# branch.head ')) {
+            if (line === '# branch.oid (initial)') {
+                tracked = true;
+            } else if (line.startsWith('# branch.head ')) {
                 branch = line.substring('# branch.head '.length);
                 if (branch === '(detached)') {
                     branch = 'HEAD (detached)';
@@ -434,6 +460,7 @@ export async function getStatus(workspacePath: string): Promise<GitStatus> {
             } else if (line.startsWith('# branch.upstream ')) {
                 upstream = line.substring('# branch.upstream '.length);
             } else if (line.startsWith('# branch.ab ')) {
+                tracked = true;
                 const match = line.match(/# branch\.ab \+(\d+) -(\d+)/);
                 if (match) {
                     ahead = parseInt(match[1], 10);
@@ -458,13 +485,18 @@ export async function getStatus(workspacePath: string): Promise<GitStatus> {
             }
         }
 
+        if (!tracked) upstream = null;
+
         // Recalculate ahead/behind using rev-list for accuracy
         // For PR workflows, we want to track commits not yet pushed to the PR branch (origin/<branch>)
         // Not the distance from the base branch (upstream, which might be origin/main)
         // Priority: 1) origin/<branch> if it exists (for PR push status)
         //           2) upstream as fallback (for non-pushed branches)
         let remoteRef: string | null = null;
-        const defaultRemote = branch ? await getDefaultRemote(workspacePath) : null;
+        // With the remote setting on, compare with where push takes the branch.
+        const defaultRemote = branch
+            ? ((await branchRemote(workspacePath, branch, remoteSetting).catch(() => null)) ?? (await getDefaultRemote(workspacePath, remoteSetting)))
+            : null;
 
         // First, try to use origin/<branch> - this is what we care about for push status
         if (branch && defaultRemote) {
@@ -571,18 +603,46 @@ export async function discardAll(workspacePath: string): Promise<void> {
 }
 
 // Commit changes
-export async function commit(workspacePath: string, message: string): Promise<GitCommit> {
+export async function commit(
+    workspacePath: string,
+    message: string,
+    prefs?: GitPrefs,
+    usePushAfterCommitSetting?: unknown
+): Promise<GitCommit & { pushed?: boolean; pushError?: string }> {
+    // Older clients cannot display a push failure and only asked for a commit.
+    const shouldPush = usePushAfterCommitSetting === true && prefs?.pushAfterCommit === true;
+    const deadline = Date.now() + 45_000;
+    // null: the branch could not be read, which is not a detached HEAD.
+    const ref = shouldPush ? await currentBranchRef(workspacePath).catch(() => null) : '';
     await runGit(workspacePath, ['commit', '-m', message]);
 
-    // Get the commit info
-    const log = await getLog(workspacePath, 1);
-    return log[0];
+    // A post-commit hook (or another checkout) can move HEAD. Read the original
+    // branch and never let a failed push turn this into a retry of the commit.
+    const [result] = await getLog(workspacePath, 1, 0, ref ?? '').catch(() => []);
+    if (!result) throw new Error('The commit was saved locally, but Git could not read it back.');
+    if (!shouldPush) return result;
+    try {
+        if (ref === null) throw new Error('Could not read the current branch');
+        if (!ref || ref !== (await currentBranchRef(workspacePath))) {
+            return { ...result, pushed: false, pushError: 'No branch is checked out or the branch changed during the commit.' };
+        }
+        const args = await pushArgs(workspacePath, ref, prefs.defaultRemote);
+        if (args) {
+            const remaining = deadline - Date.now();
+            if (remaining <= 0) throw new Error('Push timed out');
+            await runGit(workspacePath, args, remaining);
+        }
+        return { ...result, pushed: !!args };
+    } catch {
+        // Git's stderr can include credentials in the remote URL.
+        return { ...result, pushed: false, pushError: 'The commit was saved locally. Push failed.' };
+    }
 }
 
 // Get commit log
-export async function getLog(workspacePath: string, limit: number = 50, skip: number = 0): Promise<GitCommit[]> {
+export async function getLog(workspacePath: string, limit: number = 50, skip: number = 0, ref?: string): Promise<GitCommit[]> {
     const format = '%H%x00%h%x00%s%x00%an%x00%ae%x00%aI%x00%P';
-    const output = await runGit(workspacePath, ['log', `--format=${format}`, `-${limit}`, `--skip=${skip}`]);
+    const output = await runGit(workspacePath, ['log', `--format=${format}`, `-${limit}`, `--skip=${skip}`, ...(ref ? [ref] : [])]);
 
     const lines = output.split('\n').filter(line => line.length > 0);
     const commits: GitCommit[] = [];
@@ -734,6 +794,7 @@ export async function deleteBranch(workspacePath: string, name: string, force: b
 
 // Rename a branch
 export async function renameBranch(workspacePath: string, oldName: string, newName: string): Promise<void> {
+    checkGitArgs(oldName, newName);
     await runGit(workspacePath, ['branch', '-m', oldName, newName]);
 }
 
@@ -744,7 +805,7 @@ export async function getRemotes(workspacePath: string): Promise<GitRemote[]> {
     const remoteMap = new Map<string, GitRemote>();
 
     for (const line of lines) {
-        const match = line.match(/^(\S+)\s+(\S+)\s+\((fetch|push)\)$/);
+        const match = line.match(/^(\S+)\s+(.+?)\s+\((fetch|push)\)$/);
         if (match) {
             const [, name, url, type] = match;
             if (!remoteMap.has(name)) {
@@ -762,8 +823,74 @@ export async function getRemotes(workspacePath: string): Promise<GitRemote[]> {
     return Array.from(remoteMap.values());
 }
 
+// Git's messages can quote a remote URL with the password or token in it.
+export function withoutCredentials(message: string): string {
+    return message.replace(/(:\/\/)[^\s/]+@/g, '$1');
+}
+
+function checkGitArgs(...values: (string | undefined)[]): void {
+    for (const value of values) {
+        if (value != null && (typeof value !== 'string' || value.startsWith('-'))) throw new Error('Invalid git argument');
+    }
+}
+
+// '' on a detached HEAD (exit 1). A lookup that failed throws: the branch may
+// well be there.
+async function currentBranchRef(cwd: string): Promise<string> {
+    const ref = await runGitWithAllowedExitCodes(cwd, ['symbolic-ref', '--quiet', 'HEAD'], [0, 1], 3000);
+    return ref.startsWith('refs/heads/') ? ref.replace(/\r?\n$/, '') : '';
+}
+
+// The branch's own remote; '' without one. One git process reads all of it: the
+// Git panel asks for the status every few seconds. Git prints the keys in
+// lowercase except for the branch name, and of several values the last one
+// counts.
+async function pushRemote(cwd: string, ref: string): Promise<string> {
+    const branch = `branch.${ref.slice('refs/heads/'.length)}`;
+    const pattern = `^(remote\\.pushdefault|${branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.(pushremote|merge|remote))$`;
+    const output = await runGitWithAllowedExitCodes(cwd, ['config', '-z', '--get-regexp', pattern], [0, 1], 3000);
+    const config = new Map<string, string>();
+    for (const entry of output.split('\0')) {
+        const [key, ...value] = entry.split('\n');
+        config.set(key, value.join('\n').trim());
+    }
+    const remote = config.get(`${branch}.pushremote`) || config.get('remote.pushdefault');
+    if (remote || config.get(`${branch}.merge`) !== ref) return remote || '';
+    const upstream = config.get(`${branch}.remote`) ?? '';
+    return upstream === '.' ? '' : upstream;
+}
+
+// Where push takes the branch with the remote setting on: the branch's own
+// remote, else the setting's. null is the setting off, or a repository
+// without that remote.
+export async function branchRemote(cwd: string, branch: string, preferred?: string): Promise<string | null> {
+    const remote = await preferredRemote(cwd, preferred);
+    return remote && ((await pushRemote(cwd, `refs/heads/${branch}`)) || remote);
+}
+
+// A worktree can track origin/main. Even with push.default=upstream, push
+// its own branch, never the base. Explicit repository settings take priority.
+// A branch without a remote of its own always gets its upstream set.
+async function pushArgs(cwd: string, ref: string, preferred?: string, setUpstream = false): Promise<string[] | null> {
+    if (!ref) throw new Error('No branch is checked out, so there is nothing to push.');
+    const remote = await pushRemote(cwd, ref);
+    const target = remote || (await selectRemote(cwd, preferred));
+    if (!target) return null;
+    checkGitArgs(target);
+    return ['push', ...(remote && !setUpstream ? [] : ['-u']), '--', target, `${ref}:${ref}`];
+}
+
 // Push to remote
-export async function push(workspacePath: string, remote?: string, branch?: string, setUpstream: boolean = false): Promise<void> {
+export async function push(workspacePath: string, remote?: string, branch?: string, setUpstream: boolean = false, prefs?: GitPrefs): Promise<void> {
+    checkGitArgs(remote, branch);
+    if (branch?.startsWith('+')) throw new Error('Force push is not supported.');
+    if (!remote && !branch && (prefs?.pushAfterCommit || (await preferredRemote(workspacePath, prefs?.defaultRemote)))) {
+        const args = await pushArgs(workspacePath, await currentBranchRef(workspacePath), prefs?.defaultRemote, setUpstream);
+        if (args) {
+            await runGit(workspacePath, args);
+            return;
+        }
+    }
     const args = ['push'];
     if (setUpstream) {
         args.push('-u');
@@ -779,6 +906,7 @@ export async function push(workspacePath: string, remote?: string, branch?: stri
 
 // Pull from remote
 export async function pull(workspacePath: string, remote?: string, branch?: string): Promise<void> {
+    checkGitArgs(remote, branch);
     const args = ['pull'];
     if (remote) {
         args.push(remote);
@@ -791,6 +919,7 @@ export async function pull(workspacePath: string, remote?: string, branch?: stri
 
 // Fetch from remote
 export async function fetch(workspacePath: string, remote?: string, prune: boolean = false): Promise<void> {
+    checkGitArgs(remote);
     const args = ['fetch'];
     if (prune) {
         args.push('--prune');
@@ -1052,6 +1181,7 @@ export async function createWorktree(
     // Default target path is sibling directory named after the branch
     const finalPath = targetPath || path.join(path.dirname(workspacePath), branch.replace(/\//g, '-'));
 
+    checkGitArgs(branch, finalPath, startPoint);
     const args = ['worktree', 'add'];
 
     if (createBranch) {
@@ -1153,19 +1283,19 @@ export async function unlockWorktree(workspacePath: string, worktreePath: string
     await runGit(workspacePath, ['worktree', 'unlock', worktreePath]);
 }
 
-// Get the default remote (usually "origin", or the first available remote)
-export async function getDefaultRemote(workspacePath: string): Promise<string | null> {
-    try {
-        const remotes = await getRemotes(workspacePath);
-        if (remotes.length === 0) {
-            return null;
-        }
-        // Prefer "origin" if it exists
-        const origin = remotes.find(r => r.name === 'origin');
-        return origin ? origin.name : remotes[0].name;
-    } catch {
-        return null;
-    }
+// A failed lookup must not look like a repository without remotes during a push.
+async function selectRemote(workspacePath: string, preferred?: string): Promise<string | null> {
+    const remotes = (await getRemotes(workspacePath)).filter(r => !r.name.startsWith('-'));
+    return remotes.find(r => r.name === preferred)?.name ?? remotes.find(r => r.name === 'origin')?.name ?? remotes[0]?.name ?? null;
+}
+
+export async function getDefaultRemote(workspacePath: string, preferred?: string): Promise<string | null> {
+    return selectRemote(workspacePath, preferred).catch(() => null);
+}
+
+// A missing preference must not change the caller's fallback (e.g. PRs use origin).
+export async function preferredRemote(workspacePath: string, preferred?: string): Promise<string | null> {
+    return preferred && (await getDefaultRemote(workspacePath, preferred)) === preferred ? preferred : null;
 }
 
 // Get the default branch for a remote (main, master, etc.)
@@ -1175,10 +1305,8 @@ export async function getRemoteDefaultBranch(workspacePath: string, remote: stri
         const output = await runGit(workspacePath, ['symbolic-ref', `refs/remotes/${remote}/HEAD`]);
         // Output is like: refs/remotes/origin/main
         const ref = output.trim();
-        const match = ref.match(/refs\/remotes\/[^/]+\/(.+)$/);
-        if (match) {
-            return match[1];
-        }
+        const prefix = `refs/remotes/${remote}/`;
+        if (ref.startsWith(prefix)) return ref.slice(prefix.length);
     } catch {
         // symbolic-ref might fail if remote HEAD is not set
     }
@@ -1217,19 +1345,36 @@ async function refExists(workspacePath: string, ref: string): Promise<boolean> {
     }
 }
 
+// A missing global base leaves the repository's automatic choice in effect.
+export async function baseRef(workspacePath: string, remote: string | null, base?: string): Promise<string | null> {
+    if (!base || base.toUpperCase() === 'HEAD' || base.startsWith('-')) return null;
+    if (remote && (await refExists(workspacePath, `refs/remotes/${remote}/${base}`))) return `${remote}/${base}`;
+    return (await refExists(workspacePath, base)) ? base : null;
+}
+
+// Only for names Alma generates. A branch named "team" blocks "team/topic".
+export async function generatedBranch(workspacePath: string, name: string, prefix: string): Promise<string> {
+    if (!prefix || name.startsWith(prefix)) return name;
+    for (let i = prefix.indexOf('/'); i !== -1; i = prefix.indexOf('/', i + 1)) {
+        if (await refExists(workspacePath, 'refs/heads/' + prefix.slice(0, i))) return name;
+    }
+    return prefix + name;
+}
+
 // Fetch and get the latest ref for creating a worktree
 // Returns the ref to use as the starting point (e.g., "origin/main")
 // A custom base branch may also be "HEAD" (the project's current checkout,
 // committed work included, no fetch) or a branch, tag or commit that exists
 // only on this computer (Discord: humorce).
-export async function fetchAndGetLatestRef(workspacePath: string, baseBranch?: string | null): Promise<string | null> {
+export async function fetchAndGetLatestRef(workspacePath: string, baseBranch?: string | null, prefs?: GitPrefs): Promise<string | null> {
     baseBranch = baseBranch?.trim() || null;
-    if (baseBranch && baseBranch.toUpperCase() === 'HEAD') {
+    if (baseBranch?.startsWith('-')) throw new Error('Invalid base branch');
+    if ((baseBranch || prefs?.defaultBaseBranch)?.toUpperCase() === 'HEAD') {
         console.log('[Git] Base branch is HEAD, will create worktree from current HEAD');
         return null;
     }
     try {
-        const remote = await getDefaultRemote(workspacePath);
+        const remote = await getDefaultRemote(workspacePath, prefs?.defaultRemote);
         if (!remote) {
             console.log('[Git] No remote found, will create worktree from current HEAD');
             // If a baseBranch is specified but there's no remote, return the local branch name
@@ -1237,7 +1382,7 @@ export async function fetchAndGetLatestRef(workspacePath: string, baseBranch?: s
                 console.log(`[Git] Using local base branch: ${baseBranch}`);
                 return baseBranch;
             }
-            return null;
+            return baseRef(workspacePath, remote, prefs?.defaultBaseBranch);
         }
 
         // Fetch latest from remote
@@ -1254,6 +1399,9 @@ export async function fetchAndGetLatestRef(workspacePath: string, baseBranch?: s
             console.log(`[Git] Will create worktree based on custom base branch: ${ref}`);
             return ref;
         }
+
+        const preferred = await baseRef(workspacePath, remote, prefs?.defaultBaseBranch);
+        if (preferred) return preferred;
 
         // Update remote HEAD reference (this ensures refs/remotes/origin/HEAD is set correctly)
         // git fetch doesn't update this ref, but git remote set-head --auto does
@@ -1295,6 +1443,7 @@ export interface ConflictedFile {
 // Start a rebase operation
 export async function rebase(workspacePath: string, onto: string): Promise<{ success: boolean; hasConflicts: boolean; error?: string }> {
     try {
+        checkGitArgs(onto);
         await runGit(workspacePath, ['rebase', onto]);
         return { success: true, hasConflicts: false };
     } catch (error) {

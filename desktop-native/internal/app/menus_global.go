@@ -173,7 +173,7 @@ func (a *App) menusDeliverLink(raw string) {
 	case "new", "chat/new":
 		a.menusNewChatLink(u.Query().Get("prompt"))
 	case "open":
-		a.openPathRequest(u.Query().Get("path"))
+		a.openPathLink(u.Query().Get("path"))
 	}
 }
 

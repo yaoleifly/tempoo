@@ -13,9 +13,11 @@ package turns
 // its own daemon and reports its own error.
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -177,6 +179,18 @@ func (w *nativeWorkspace) readAll(p string) ([]byte, error) {
 		return nil, errNativeFallback
 	}
 	return data, nil
+}
+
+// openRead is a file to read from its start; another computer's comes whole.
+func (w *nativeWorkspace) openRead(p string) (io.ReadCloser, error) {
+	if w.remote == nil {
+		return os.Open(p)
+	}
+	data, err := w.readAll(p)
+	if err != nil {
+		return nil, err
+	}
+	return io.NopCloser(bytes.NewReader(data)), nil
 }
 
 // writeAll is wfsWriteFile(p, data, {mkdirp}).

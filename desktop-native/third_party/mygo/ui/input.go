@@ -69,8 +69,10 @@ func (rt *engine) event(ev platform.SurfaceEvent) (taken bool) {
 			rt.requestFrame()
 		}
 	case platform.PointerMove:
+		rt.endStrayDataDrag() // alma patch
 		rt.pointerMove(x, y)
 	case platform.PointerDown:
+		rt.endStrayDataDrag() // alma patch
 		rt.pointerMove(x, y)
 		rt.pointerDown(x, y, ev.Button, Modifiers(ev.Mods), ev.Clicks)
 	case platform.PointerUp:
@@ -124,6 +126,10 @@ func (rt *engine) event(ev platform.SurfaceEvent) (taken bool) {
 		rt.focusChanged()
 	case platform.SurfaceBlur:
 		rt.windowFocused = false
+		if rt.buttonHeld { // alma patch
+			rt.buttonHeld = false
+			rt.requestFrame()
+		}
 		rt.selection.dragging = false
 		rt.endAutoscroll() // alma patch
 		// Keys let go of elsewhere never come back up here.
@@ -294,6 +300,7 @@ func (rt *engine) rehover() {
 	}
 	rt.chain = old[:0]
 	if rt.watchHover(chain) {
+		rt.follow.quiet = false // alma patch
 		rt.redraw, rt.repaintDue = false, time.Time{}
 		rt.host.requestFrame()
 	}
@@ -395,7 +402,9 @@ func (rt *engine) pointerDown(x, y float32, button int, mods Modifiers, clicks i
 	} else {
 		rt.downs = append(rt.downs, 0)
 	}
+	rt.pressLost = false
 	if button == 0 {
+		rt.buttonHeld = true
 		rt.keyAt = 0
 		if len(chain) > 0 {
 			rt.keyAt = chain[0]
@@ -523,6 +532,15 @@ func (rt *engine) pointerUp(button, clicks int) {
 	if rt.downing > 0 {
 		rt.ups = append(rt.ups, [2]int{button, clicks})
 		return
+	}
+	if button == 0 {
+		rt.buttonHeld = false
+	}
+	if rt.pressLost && rt.pressed == nil {
+		// alma patch: nothing below asks for the frame that tells
+		// PointerHeld's callers.
+		rt.pressLost = false
+		rt.requestFrame()
 	}
 	if button == 2 && rt.auto.id != 0 {
 		rt.autoscrollRelease() // alma patch
@@ -1295,6 +1313,14 @@ func (rt *engine) editEvent(ev editEvent) {
 	}
 	if h := rt.focusHandler(); h != nil && h.editor == nil {
 		kind := map[editKind]InputKind{editInsert: InputText, editCompose: InputCompose, editCommand: InputCommand}[ev.kind]
+		switch kind {
+		case InputText:
+			rt.ime.preedit = ""
+		case InputCompose:
+			rt.ime.preedit, rt.ime.in = ev.text, h.id
+		case InputCommand:
+			rt.endCompose()
+		}
 		handled := kind != 0 && rt.deliver(h, InputEvent{Kind: kind, Text: ev.text, Caret: ev.caret})
 		if !handled && kind == InputCommand && ev.text == "pasteAndMatchStyle" {
 			// A handler of text without styles pastes it as Paste does.
@@ -1329,6 +1355,16 @@ func (rt *engine) editEvent(ev editEvent) {
 	s.editor.queue = append(s.editor.queue, ev)
 	rt.blinkStart = rt.now()
 	rt.requestFrame()
+}
+
+// endCompose types what an input method composes in an element without a
+// client, as a composition in a text input is committed: before a command,
+// and as the element loses the keyboard.
+func (rt *engine) endCompose() {
+	if text := rt.ime.preedit; text != "" {
+		rt.ime.preedit = ""
+		rt.deliver(rt.states[rt.ime.in], InputEvent{Kind: InputText, Text: text})
+	}
 }
 
 // commandKeys are the keys of the Edit menu's commands.
@@ -1389,10 +1425,14 @@ const imeContext = 512
 // updateTextInput tells the host where text input goes, and the text
 // around the caret.
 func (rt *engine) updateTextInput() {
+	if rt.ime.in != rt.focused || !rt.windowFocused {
+		rt.endCompose()
+	}
 	var t platform.TextInputState
 	base := 0
 	if s := rt.states[rt.focused]; s != nil && s.textClient != nil && rt.windowFocus() && s.flags&flagDisabled == 0 && (s.editor == nil || !s.editor.readOnly) {
 		t.Active, t.Client, t.NoInputMethod = true, s.textAdapter, s.noIME
+		_, t.Composing = s.textAdapter.MarkedRange()
 		sel := s.textAdapter.Selection()
 		caret := sel.Caret()
 		if bounds, _, ok := s.textAdapter.BoundsForRange(TextInputRange{Start: caret, End: caret}); ok {
@@ -1403,7 +1443,7 @@ func (rt *engine) updateTextInput() {
 		}
 	} else if s != nil && s.editor == nil && s.input != nil && s.takesText && rt.windowFocus() {
 		// An element taking text itself: no text around the caret.
-		t.Active, t.NoInputMethod = true, s.noIME
+		t.Active, t.NoInputMethod, t.Composing = true, s.noIME, rt.ime.preedit != ""
 		r := transformRect(s.world, Rect{s.x + s.caret.X, s.y + s.caret.Y, s.caret.W, s.caret.H})
 		t.Caret = rt.toWindow(platform.RectF{X: float64(r.X), Y: float64(r.Y), W: float64(r.W), H: float64(r.H)})
 	}

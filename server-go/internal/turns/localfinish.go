@@ -241,6 +241,9 @@ func (t *turn) localErrorEnd(ctx context.Context, e, captured *nodebridge.TurnEr
 			t.thinkingRejectedRetry(ctx, t.storageID, resp)
 			return resp
 		}
+		if t.localFallback(ctx, t.storageID, check, "") {
+			return resp
+		}
 	}
 	resp.EndState = t.localEndStateID()
 	if e == nil || e.Name == "AbortError" {
@@ -496,6 +499,13 @@ func (t *turn) localSuccess(ctx context.Context, o *nodebridge.TurnOutcome, capt
 				return resp
 			}
 			localGap(t, "the captured error ends the turn without the retry shell")
+		}
+		if to := t.fallbackTo(ctx, cand, ""); to != "" {
+			t.localAttemptCleanup(ctx, o.MessageStorageID, cand)
+			t.localUsageNow(ctx, resp)
+			resp.Completed = nil
+			t.fallBack(ctx, o.MessageStorageID, cand, "", to)
+			return resp
 		}
 		// finalizeTurn's captured branch, before its takeover check: the
 		// formatted error (no providerId, no details), then the notice.

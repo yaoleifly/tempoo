@@ -78,7 +78,7 @@ func (a *App) hdcCullBegin(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, rows 
 		return
 	}
 	top := min(sc.Y, sc.MaxY)
-	m := max(view.H, hdcCullMargin)
+	m := max(view.H, hdcCullMargin) + float32(math.Abs(float64(sc.Lag()))) // on its way to the end (FollowAnimation)
 	cu.rowsY, cu.lo, cu.hi = rb.Y, top-m, top+view.H+m
 	ts, ok := c.TextSelection()
 	cu.sel, cu.hasSel = ts.Rect, ok

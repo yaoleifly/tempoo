@@ -91,7 +91,7 @@ func (a *App) provPredefCard(c *ui.Context, p *theme.Palette, st *provState, d *
 					// the gateway is Magpie's: someone without it gets it from here
 					ui.Row(c.Key("get")).Margin(sgTextY, 0, 0, 0).Children(func() {
 						if provTextLink(c.Key("link"), p, provT("settings.providersUi.getMagpie"), true).Clicked() {
-							openExternal(magpieDownloadURL)
+							provOpenExternal(magpieDownloadURL)
 						}
 					})
 				}

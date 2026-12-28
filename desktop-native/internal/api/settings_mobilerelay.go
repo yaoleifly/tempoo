@@ -99,12 +99,22 @@ type MobileRelayProbe struct {
 		RTTMs *float64 `json:"rttMs"`
 		Error string   `json:"error"`
 	} `json:"tunnel"`
+	// Push and Turn: what the relay can do. OK false without an Error means
+	// its owner hasn't set it up.
+	Push  *MobileRelayAbility `json:"push"`
+	Turn  *MobileRelayAbility `json:"turn"`
 	Phone *struct {
 		ActiveTunnels  *float64 `json:"activeTunnels"`
 		ConnectedNow   *bool    `json:"connectedNow"`
 		LastActivityAt *float64 `json:"lastActivityAt"`
 	} `json:"phone"`
 	CheckedAt float64 `json:"checkedAt"`
+}
+
+// MobileRelayAbility is one thing the relay can or can't do.
+type MobileRelayAbility struct {
+	OK    bool   `json:"ok"`
+	Error string `json:"error"`
 }
 
 // MobileRelayProbe runs the probe (it takes up to ~10s).

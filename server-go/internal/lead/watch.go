@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -540,6 +541,7 @@ func (s *Service) Sweep(ctx context.Context) {
 func (s *Service) judge(l *leadRec, c *childRec, state string) {
 	if !isStopped(state) {
 		c.ReportedState = ""
+		c.Owed = false
 		c.backToWork()
 		return
 	}
@@ -553,6 +555,7 @@ func (s *Service) judge(l *leadRec, c *childRec, state string) {
 		return
 	}
 	c.ReportedState = state
+	c.Owed = true
 	pend := s.pending[l.Ref]
 	if pend == nil {
 		pend = &pendRec{since: s.now()}
@@ -566,8 +569,16 @@ func (s *Service) judge(l *leadRec, c *childRec, state string) {
 
 // dropPending forgets a lead's queued reports; s.mu held.
 func (s *Service) dropPending(leadRef string) {
-	if _, ok := s.pending[leadRef]; !ok {
+	pend, ok := s.pending[leadRef]
+	if !ok {
 		return
+	}
+	if l := s.leads[leadRef]; l != nil {
+		for _, c := range l.Children {
+			if pend.has(c.Ref) {
+				c.Owed = false
+			}
+		}
 	}
 	delete(s.pending, leadRef)
 	for i, r := range s.pendOrder {
@@ -603,6 +614,10 @@ func (s *Service) deliverReports(ctx context.Context) {
 		l := s.leads[leadRef]
 		if l == nil {
 			s.dropPending(leadRef)
+			s.mu.Unlock()
+			continue
+		}
+		if l.Held { // waits until the user lets it go on
 			s.mu.Unlock()
 			continue
 		}
@@ -653,6 +668,12 @@ func (s *Service) deliverReports(ctx context.Context) {
 		}
 		text := reportText(items, remaining)
 		s.mu.Unlock()
+		if strings.HasPrefix(leadRef, "herdr:") {
+			// An Alma chat has them in its context at every turn.
+			if o := s.ordersFor(leadRef); o != "" {
+				text = strings.TrimSuffix(text, "</lead-report>") + o + "\n</lead-report>"
+			}
+		}
 		if s.tellLead(ctx, leadRef, text) {
 			s.lock()
 			if l := s.leads[leadRef]; l != nil {
@@ -668,6 +689,82 @@ func (s *Service) deliverReports(ctx context.Context) {
 		s.save()
 		s.mu.Unlock()
 	}
+}
+
+// failRec is a conversation whose turn would not start.
+type failRec struct{ since, last int64 }
+
+const (
+	failRetryMs = 30_000
+	failGiveMs  = 10 * 60_000
+)
+
+// heldBack is whether the last failed try is too fresh for another.
+func (s *Service) heldBack(ref string) bool {
+	s.lock()
+	defer s.mu.Unlock()
+	f := s.failed[ref]
+	return f != nil && s.now()-f.last < failRetryMs
+}
+
+// gaveUp notes a turn that would not start; true once it has not for so
+// long that the message is dropped. One failed try dropped it before, and
+// a lead never heard of a thread that was done.
+func (s *Service) gaveUp(ref string) bool {
+	s.lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	f := s.failed[ref]
+	if f == nil {
+		f = &failRec{since: now}
+		s.failed[ref] = f
+	}
+	f.last = now
+	if now-f.since < failGiveMs {
+		return false
+	}
+	log.Printf("[lead] tell %s: no turn started for %d minutes, message dropped", ref, (now-f.since)/60_000)
+	delete(s.failed, ref)
+	return true
+}
+
+// StateOf is where a conversation stands, in the states of a lead's
+// threads; ok false when that cannot be told now (herdr offline, another
+// computer's chat).
+func (s *Service) StateOf(ctx context.Context, ref string) (state string, ok bool) {
+	p := ParseRef(ref)
+	if p == nil {
+		return "", false
+	}
+	if p.Kind == "alma" {
+		h := s.host()
+		var st *AlmaStatus
+		if q, quick := h.(AlmaStatusOpt); quick {
+			st = q.AlmaStatusOpt(ctx, p.ThreadID, false)
+		} else {
+			st = h.AlmaStatus(ctx, p.ThreadID)
+		}
+		if st == nil {
+			return "missing", true
+		}
+		waits, err := h.WaitsOnUser(ctx, p.ThreadID)
+		if err != nil {
+			return "", false
+		}
+		return almaState(st.State, waits, st.Answered, false), true
+	}
+	if p.ComputerID != "" {
+		return "", false
+	}
+	panes := s.snapPanes()
+	if panes == nil {
+		return "", false
+	}
+	pane := panes[p.Pane]
+	if pane == nil {
+		return "missing", true
+	}
+	return herdrState(&herdrPane{agent: pane.Agent, status: pane.threadStatus()}, true, false), true
 }
 
 // TellRef is a message for any conversation as a lead would get one;
@@ -686,10 +783,20 @@ func (s *Service) tellLead(ctx context.Context, ref, text string) bool {
 		if h.Thread(ctx, p.ThreadID) == nil {
 			return true
 		}
+		if s.heldBack(ref) {
+			return false
+		}
 		r, err := h.LeadTurn(ctx, p.ThreadID, text)
 		if err != nil {
+			log.Printf("[lead] tell %s: %v", ref, err)
 			r = "failed"
 		}
+		if r == "failed" {
+			return s.gaveUp(ref)
+		}
+		s.lock()
+		delete(s.failed, ref)
+		s.mu.Unlock()
 		return r != "busy"
 	}
 	if p.ComputerID != "" {
@@ -849,6 +956,7 @@ func (s *Service) Wait(ctx context.Context, b *jsonx.Object) (*jsonx.Object, err
 			}
 			s.lastPolled[c.Ref] = nowMs
 			if pend != nil && pend.has(c.Ref) {
+				c.Owed = false
 				pend.drop(c.Ref)
 				dirty = true
 			}

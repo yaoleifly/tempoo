@@ -484,7 +484,7 @@ func TestChatStreamAgyRewound(t *testing.T) {
 	if c.Tick() != nil {
 		t.Fatal("closed")
 	}
-	if got := g.take(); len(got) != 3 || got[0] != `{"type":"items","items":`+itemsFrom(t, file, "agy", 0)+`,"end":`+end+`}` {
+	if got := g.take(); len(got) != 2 || got[0] != `{"type":"items","items":`+itemsFrom(t, file, "agy", 0)+`,"end":`+end+`}` {
 		t.Fatal(got)
 	}
 	for range agyIndexTicks {

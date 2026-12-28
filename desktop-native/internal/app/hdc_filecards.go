@@ -77,6 +77,7 @@ func hdcDeliverable(abs, cwd string) bool {
 type hdcCardsE struct {
 	files []string
 	at    time.Time
+	finds uint64 // pathLateFinds when it was made
 }
 
 type hdcReplyFilesKey struct {
@@ -111,7 +112,8 @@ func hdcReplyFiles(text, cwd, home string) []string {
 		}
 	}
 	hdcCardsMu.Unlock()
-	if ok && (len(e.files) > 0 || time.Since(e.at) < 5*time.Second) {
+	finds := pathLateFinds.Load()
+	if ok && e.finds == finds && (len(e.files) > 0 || time.Since(e.at) < 5*time.Second) {
 		return e.files
 	}
 	var files []string
@@ -125,7 +127,7 @@ func hdcReplyFiles(text, cwd, home string) []string {
 		hdcCardsPrev = hdcCardsM
 		hdcCardsM = make(map[hdcReplyFilesKey]hdcCardsE, 64)
 	}
-	hdcCardsM[key] = hdcCardsE{files, time.Now()}
+	hdcCardsM[key] = hdcCardsE{files, time.Now(), finds}
 	hdcCardsMu.Unlock()
 	return files
 }
@@ -234,6 +236,12 @@ type hdcSent struct {
 	call   string // the tool call that sent it: a file sent twice is two widgets
 }
 
+// A POSIX path sent to a Windows client belongs to the pane's host.
+// Only a widget fetched from that host may use it, never a local file open.
+func (s hdcSent) usableIn(sel *hdcSel) bool {
+	return filepath.IsAbs(s.path) || (s.widget && strings.HasPrefix(s.path, "/") && hdcWidgetSrcOf(sel, s.path).far)
+}
+
 // hdcSentCalls is what a finished shell call sent, in order: the lines
 // `alma send` printed when it has them, the command line otherwise.
 //
@@ -278,11 +286,13 @@ func hdcSentOutput(out string) []hdcSent {
 	}
 	var sent []hdcSent
 	for _, m := range hdcSentLine.FindAllStringSubmatch(out, -1) {
-		p := strings.TrimSpace(m[1])
-		if !filepath.IsAbs(p) { // an older CLI's bare file name
+		// No cwd or home: accept absolute paths only, including a remote
+		// pane's POSIX paths even when the client runs on Windows.
+		p := hdcResolvePath(strings.TrimSpace(m[1]), "", "")
+		if p == "" { // an older CLI's bare file name
 			continue
 		}
-		sent = append(sent, hdcSent{path: filepath.Clean(p), widget: strings.HasSuffix(m[2], "live widget")})
+		sent = append(sent, hdcSent{path: p, widget: strings.HasSuffix(m[2], "live widget")})
 	}
 	return sent
 }
@@ -305,7 +315,7 @@ func hdcSentCmd(t *herdr.ToolCall) []hdcSent {
 		}
 		if i > 0 { // a command, not a word of another's
 			switch words[i-1] {
-			case "&&", "||", ";", "|":
+			case "&&", "||", ";", "|", "&":
 			default:
 				continue
 			}
@@ -318,7 +328,7 @@ func hdcSentCmd(t *herdr.ToolCall) []hdcSent {
 		widget := words[i+2] == "widget"
 		for j := i + 3; j < len(words); j++ {
 			a := words[j]
-			if a == "&&" || a == "||" || a == ";" || a == "|" {
+			if hdcShellOp(a) {
 				break
 			}
 			if a == "--chat" || a == "--thread" || a == "--text" {
@@ -330,8 +340,8 @@ func hdcSentCmd(t *herdr.ToolCall) []hdcSent {
 					a = filepath.Join(h, a[2:])
 				}
 			}
-			if filepath.IsAbs(a) {
-				s := hdcSent{path: filepath.Clean(a), widget: widget}
+			if p := hdcResolvePath(a, "", ""); p != "" {
+				s := hdcSent{path: p, widget: widget}
 				if widget {
 					var title []string
 					for k := j + 1; k < len(words) && !hdcShellOp(words[k]); k++ {
@@ -347,19 +357,26 @@ func hdcSentCmd(t *herdr.ToolCall) []hdcSent {
 	return out
 }
 
-func hdcShellOp(w string) bool { return w == "&&" || w == "||" || w == ";" || w == "|" }
+func hdcShellOp(w string) bool {
+	return w == "&&" || w == "||" || w == ";" || w == "|" || w == "&"
+}
 
 // hdcShellWords splits a command line as a shell would its words: quotes
-// and backslashes, with && || ; | and newlines words of their own.
+// and backslashes, with && || ; | & and newlines words of their own, and
+// redirections left out.
 func hdcShellWords(s string) []string {
 	var words []string
 	var b strings.Builder
-	in := false
+	// quoted: part of the word was quoted, so its digits are no descriptor.
+	// target: the next word is where a redirection goes.
+	in, quoted, target := false, false, false
 	flush := func() {
 		if in {
-			words = append(words, b.String())
+			if !target {
+				words = append(words, b.String())
+			}
 			b.Reset()
-			in = false
+			in, quoted, target = false, false, false
 		}
 	}
 	rs := []rune(s)
@@ -367,12 +384,12 @@ func hdcShellWords(s string) []string {
 		r := rs[i]
 		switch {
 		case r == '\'':
-			in = true
+			in, quoted = true, true
 			for i++; i < len(rs) && rs[i] != '\''; i++ {
 				b.WriteRune(rs[i])
 			}
 		case r == '"':
-			in = true
+			in, quoted = true, true
 			for i++; i < len(rs) && rs[i] != '"'; i++ {
 				if rs[i] == '\\' && i+1 < len(rs) && strings.ContainsRune("\"\\$`", rs[i+1]) {
 					i++
@@ -382,16 +399,31 @@ func hdcShellWords(s string) []string {
 		case r == '\\' && i+1 < len(rs):
 			i++
 			if rs[i] != '\n' {
-				in = true
+				in, quoted = true, true
 				b.WriteRune(rs[i])
 			}
 		case r == ' ' || r == '\t':
 			flush()
 		case r == '\n' || r == ';':
 			flush()
+			target = false
 			words = append(words, ";")
+		case r == '<' || r == '>':
+			// 2>&1, >/dev/null, &>log: the digits right before it are its own.
+			if in && !quoted && strings.Trim(b.String(), "0123456789") == "" {
+				b.Reset()
+				in = false
+			}
+			flush()
+			for i+1 < len(rs) && strings.ContainsRune("<>&|", rs[i+1]) {
+				i++
+			}
+			target = true
+		case r == '&' && i+1 < len(rs) && rs[i+1] == '>':
+			flush()
 		case r == '&' || r == '|':
 			flush()
+			target = false
 			op := string(r)
 			if i+1 < len(rs) && rs[i+1] == r {
 				op += string(r)
@@ -413,7 +445,11 @@ func (a *App) hdcSentCards(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, g []h
 	var files []hdcSent
 	for i := range g {
 		if g[i].Kind == herdr.KindTool {
-			files = append(files, hdcSentCalls(g[i].Tool)...)
+			for _, s := range hdcSentCalls(g[i].Tool) {
+				if s.usableIn(ps.sel) {
+					files = append(files, s)
+				}
+			}
 		}
 	}
 	if len(files) == 0 || ps.sel == nil {

@@ -32,6 +32,22 @@ describe('alma room history', () => {
     add('m134', 'assistant', 'Designer joined', { source: 'room-system' });
     add('m135', 'assistant', '旧版无作者', {});
 
+    // Replies: a room of its own, so the counts above stay as they are.
+    const replies = 'mxroom000002';
+    const reply = (messageId: string, excerpt: string) => ({ replyTo: { messageId, threadId: replies, role: 'assistant', excerpt } });
+    const replyRows = (
+        [
+            ['d1', 'assistant', '我收回刚才那句', des],
+            ['p1', 'assistant', '(no output)', { botAuthor: { botId: 'b_pm', slug: 'product-manager', name: 'Product Manager' } }],
+            ['u1', 'user', '啥', reply(`${replies}--d1`, '我收回\n刚才那句')],
+            ['u2', 'user', 'by the message id', reply('d1', '我收回刚才那句')],
+            ['u3', 'user', 'hidden', reply(`${replies}--p1`, '')],
+            ['u4', 'user', 'gone', reply(`${replies}--deleted`, 'x'.repeat(130))],
+            ['u5', 'user', 'two', { ...reply(`${replies}--d1`, '收回'), cites: [{ messageId: `${replies}--d1`, text: '收回' }, { messageId: `${replies}--u1`, role: 'user', text: '啥' }] }],
+            ['u6', 'user', 'plain', {}],
+        ] as Array<[string, string, string, Record<string, unknown>]>
+    ).map(([id, role, text, metadata]) => ({ id: `${replies}--${id}`, message: { id, role, parts: [{ type: 'text', text }] }, metadata, createdAt: '2026-12-13T02:00:00.000Z' }));
+
     beforeAll(async () => {
         server = createServer((req, res) => {
             const url = new URL(req.url || '/', 'http://x');
@@ -39,7 +55,8 @@ describe('alma room history', () => {
                 res.writeHead(200, { 'Content-Type': 'application/json' });
                 res.end(JSON.stringify(data));
             };
-            if (url.pathname === '/api/rooms') return json({ rooms: [{ threadId: room, title: 'all', members: [] }] });
+            if (url.pathname === '/api/rooms') return json({ rooms: [room, replies].map(threadId => ({ threadId, title: 'all', members: [] })) });
+            if (url.pathname === `/api/threads/${replies}/messages`) return json({ messages: replyRows, hasMore: false });
             if (url.pathname === `/api/threads/${room}/messages`) {
                 const limit = Number(url.searchParams.get('limit'));
                 const offset = Number(url.searchParams.get('offset'));
@@ -104,5 +121,17 @@ describe('alma room history', () => {
         expect(back).not.toContain('Earlier');
         const many = await alma('room', 'history', room, '--limit', '400');
         expect(many).toContain('messages 1–134 of 134');
+    });
+
+    it('says whose message each line replies to', async () => {
+        const out = await alma('room', 'history', replies);
+        const said = (id: string) => (out.split('\n').find(l => l.startsWith(`[${replies}--${id}]`)) ?? '').replace(/^\S+ \S+ \S+ /, '');
+        expect(said('d1')).toBe('Designer (@designer): 我收回刚才那句');
+        expect(said('u1')).toBe('Owner, replying to Designer (@designer) "我收回 刚才那句": 啥');
+        expect(said('u2')).toBe('Owner, replying to Designer (@designer) "我收回刚才那句": by the message id');
+        expect(said('u3')).toBe('Owner, replying to Product Manager (@product-manager) "(no text)": hidden');
+        expect(said('u4')).toBe(`Owner, replying to an earlier message "${'x'.repeat(120)}…": gone`);
+        expect(said('u5')).toBe('Owner, replying to Designer (@designer) "收回" and Owner "啥": two');
+        expect(said('u6')).toBe('Owner: plain');
     });
 });

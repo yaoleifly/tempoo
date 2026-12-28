@@ -675,7 +675,7 @@ func TestRemoteProxyPaths(t *testing.T) {
 	m := NewRemoteHosts(RemoteHostsConfig{})
 	pre := RemotePrefix + m.token + "/0123456789abcdef"
 	allowed := []string{
-		"/api/herdr/info", "/api/herdr/panes?x=1", "/ws/herdr", "/ws/herdr/events", "/ws/screen",
+		"/api/herdr/info", "/api/herdr/panes?x=1", "/ws/herdr", "/ws/herdr/events", "/api/health", "/ws/screen", "/ws/chrome", "/ws/chrome?ack=1&audio=1&tab=12",
 		"/api/simulators", "/api/simulators/0A1B2C3D-0000-1111-2222-333344445555/boot", "/api/simulators/android:Pixel_8/shutdown",
 		"/ws/simulator/0A1B2C3D-0000-1111-2222-333344445555", "/ws/simulator/android:emulator-5554",
 	}
@@ -685,7 +685,7 @@ func TestRemoteProxyPaths(t *testing.T) {
 		}
 	}
 	denied := []string{
-		"/api/herdr/", "/api/threads", "/ws/herdr/Events", "/ws/screen/x", "/api/simulators/x/boot", "/api/herdr/%2e%2e/threads",
+		"/api/herdr/", "/api/threads", "/api/healthy", "/api/health/x", "/ws/herdr/Events", "/ws/screen/x", "/ws/chromex", "/ws/chrome/x", "/api/simulators/x/boot", "/api/herdr/%2e%2e/threads",
 		"/api/herdr/a%5cb", "/ws/simulator/android:" + strings.Repeat("a", 129),
 	}
 	for _, p := range denied {

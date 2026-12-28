@@ -40,6 +40,7 @@ const mcpMemoryWaitDefault = 8 * time.Second
 var (
 	mcpMemoryToolRe   = lazyre.New(`(?i)memor(y|ies)[_-]?search|search[_-]?memor`)
 	mcpMemoryRecallRe = lazyre.New(`(?i)^(recall|recall_memories|retrieve_memories)$`)
+	mcpMemoryFolderRe = lazyre.New(`(?i)folder|director|path`)
 	// errMCPMemoryProps: a primitive inputSchema.properties makes Node's
 	// `in` throw; Node keeps that case.
 	errMCPMemoryProps = errors.New("mcp memory: primitive inputSchema.properties")
@@ -88,6 +89,43 @@ func mcpMemoryArgKey(tool *jsonx.Object, names []string, fallback string) (strin
 		return "", errMCPMemoryProps
 	}
 	return fallback, nil
+}
+
+// mcpMemoryProjectKey is the argument that names the project searched for
+// as a folder, "" when the tool has none. A bare "project" counts only
+// when its description speaks of a folder: elsewhere it is a project's
+// name, and a path there finds nothing.
+func mcpMemoryProjectKey(tool *jsonx.Object) string {
+	is, _ := tool.Val("inputSchema").(*jsonx.Object)
+	if is == nil {
+		return ""
+	}
+	props, _ := is.Val("properties").(*jsonx.Object)
+	if props == nil {
+		return ""
+	}
+	if p, _ := props.Val("project").(*jsonx.Object); p != nil {
+		if d, _ := p.Val("description").(string); mcpMemoryFolderRe.MatchString(d) {
+			return "project"
+		}
+	}
+	for _, n := range []string{"project_path", "projectPath", "project_dir", "projectDir", "workspace_path", "workspacePath", "cwd"} {
+		if props.Has(n) {
+			return n
+		}
+	}
+	return ""
+}
+
+// mcpMemoryLate is the error of a server slower than the wait; it isn't
+// asked twice.
+type mcpMemoryLate string
+
+func (e mcpMemoryLate) Error() string { return string(e) }
+
+func isMCPMemoryLate(err error) bool {
+	var l mcpMemoryLate
+	return errors.As(err, &l)
 }
 
 // mcpMemoryText is mcpText: the result's text parts; an error result fails
@@ -240,7 +278,7 @@ func (s *Service) retrieveMCP(ctx context.Context, db *sql.DB, req retrieveReque
 		}
 	}
 	var args *jsonx.Object
-	toolName := ""
+	toolName, projectKey := "", ""
 	if tool != nil {
 		toolName, _ = tool.Val("name").(string)
 		qk, err := mcpMemoryArgKey(tool, []string{"query", "q", "text", "search"}, "query")
@@ -255,6 +293,13 @@ func (s *Service) retrieveMCP(ctx context.Context, db *sql.DB, req retrieveReque
 		if lk != "" {
 			args.Set(lk, limit)
 		}
+		if projectKey = mcpMemoryProjectKey(tool); projectKey != "" {
+			if dir := threadProjectFolder(db, req.ThreadID); dir != "" {
+				args.Set(projectKey, dir)
+			} else {
+				projectKey = ""
+			}
+		}
 	}
 	progress("retrieving", "Retrieving memories...", nil)
 	beside := s.activityBeside(ctx, db, req, server)
@@ -263,11 +308,21 @@ func (s *Service) retrieveMCP(ctx context.Context, db *sql.DB, req retrieveReque
 			return nil, fmt.Errorf("%s is not connected or has no memory search tool", server)
 		}
 		log.Printf("[Memory] Using MCP server %s: %s", server, toolName)
-		res, err := s.mcpMemoryCall(ctx, host, server, toolName, args)
-		if err != nil {
-			return nil, err
+		ask := func() ([]Memory, error) {
+			res, err := s.mcpMemoryCall(ctx, host, server, toolName, args)
+			if err != nil {
+				return nil, err
+			}
+			return parseMCPMemories(res)
 		}
-		ms, err := parseMCPMemories(res)
+		ms, err := ask()
+		// A server that can't take the folder (one on another computer)
+		// still has the memories that belong to no project.
+		if err != nil && projectKey != "" && ctx.Err() == nil && !errors.Is(err, errDefer) && !isMCPMemoryLate(err) {
+			log.Printf("[Memory] %s didn't take the project folder, asking without it: %v", server, err)
+			args.Delete(projectKey)
+			ms, err = ask()
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -325,6 +380,6 @@ func (s *Service) mcpMemoryCall(ctx context.Context, host MCPMemoryHost, server,
 	case a := <-ch:
 		return a.v, a.err
 	case <-timer.C:
-		return nil, fmt.Errorf("%s did not answer within %ds", server, int(math.Floor(wait.Seconds()+0.5)))
+		return nil, mcpMemoryLate(fmt.Sprintf("%s did not answer within %ds", server, int(math.Floor(wait.Seconds()+0.5))))
 	}
 }

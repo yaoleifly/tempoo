@@ -1,5 +1,6 @@
 import { spawn, ChildProcess } from 'node:child_process';
-import { isPathWithin } from './pathContainment';
+import { isPathWithin, realPathWithin } from './pathContainment';
+import { previewRequest } from './origin-guard';
 import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
@@ -279,10 +280,19 @@ export class PreviewServerManager {
             };
 
             const server = http.createServer((req, res) => {
-                // Add CORS headers for iframe embedding
-                res.setHeader('Access-Control-Allow-Origin', '*');
-                res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
-                res.setHeader('Access-Control-Allow-Headers', '*');
+                // Only a page on this computer may read the folder
+                const { ok, cors } = previewRequest(req.headers);
+                if (!ok) {
+                    res.writeHead(403);
+                    res.end('Forbidden');
+                    return;
+                }
+                res.setHeader('Vary', 'Origin');
+                if (cors) {
+                    res.setHeader('Access-Control-Allow-Origin', cors);
+                    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+                    res.setHeader('Access-Control-Allow-Headers', '*');
+                }
 
                 // Handle preflight
                 if (req.method === 'OPTIONS') {
@@ -320,7 +330,11 @@ export class PreviewServerManager {
                     // Ensure the file is within the workspace
                     const resolvedWorkspace = path.resolve(workspacePath);
                     const resolvedFile = path.resolve(filePath);
-                    if (!isPathWithin(resolvedWorkspace, resolvedFile)) {
+                    // ...and that no link in it leads out
+                    if (
+                        !isPathWithin(resolvedWorkspace, resolvedFile) ||
+                        (!filePath.includes('\0') && !realPathWithin(resolvedWorkspace, resolvedFile))
+                    ) {
                         res.writeHead(403);
                         res.end('Forbidden');
                         return;
@@ -331,6 +345,11 @@ export class PreviewServerManager {
                             // Try entry file or index.html for SPA support
                             const fallbackFile = entryFile || 'index.html';
                             const indexPath = path.join(workspacePath, fallbackFile);
+                            if (!realPathWithin(resolvedWorkspace, path.resolve(indexPath))) {
+                                res.writeHead(403);
+                                res.end('Forbidden');
+                                return;
+                            }
                             fs.readFile(indexPath, 'utf-8', (indexErr, data) => {
                                 if (indexErr) {
                                     res.writeHead(404, { 'Content-Type': 'text/plain' });

@@ -39,8 +39,9 @@ sealed interface RowNote {
     data class Snoozed(val until: Instant, val autoResume: Boolean) : RowNote
 }
 
-/** What a swipe just did, and how to take it back. */
-class UndoNote(val text: String, val undo: () -> Unit) {
+/** What a swipe just did, and how to take it back; no way back when it says
+ *  why it didn't happen. */
+class UndoNote(val text: String, val undo: (() -> Unit)?) {
     val id: String = UUID.randomUUID().toString()
 }
 
@@ -88,12 +89,13 @@ object LaterChoice {
 /** What a swipe just did, with a way back, as a glass capsule over the
  *  bottom of the list for a few seconds. */
 @Composable
-fun UndoToast(text: String, modifier: Modifier = Modifier, undo: () -> Unit) {
+fun UndoToast(text: String, modifier: Modifier = Modifier, undo: (() -> Unit)?) {
     Row(
-        modifier.height(44.dp).floatingChrome(CircleShape).padding(start = 18.dp, end = 16.dp),
+        modifier.height(44.dp).floatingChrome(CircleShape).padding(start = 18.dp, end = if (undo == null) 18.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         T(text, IosFont.subheadline, Theme.Text.primary, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+        if (undo == null) return@Row
         Spacer(Modifier.width(12.dp))
         T("Undo", IosFont.subheadline.copy(fontWeight = FontWeight.SemiBold), Theme.accent, maxLines = 1,
             modifier = Modifier.pressable(onClick = undo))

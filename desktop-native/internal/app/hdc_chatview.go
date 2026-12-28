@@ -140,7 +140,8 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			break
 		}
 	}
-	turnStart := lastUser
+	ps.send.note(&st, showsWorking, c.Now()) // hdc_sendmotion.go
+	turnStart := ps.send.asked(&st, lastUser)
 	if ps.statusLine != nil && ps.statusLine.ElapsedMs >= 0 && !ps.elapsedFrom.IsZero() {
 		turnStart = ps.elapsedFrom
 	}
@@ -192,13 +193,19 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	now := time.Now()
 	for i, g := range groups {
 		id := g[0].ID
-		if hadKnown && i > lastKnown && !ps.known[id] {
+		if sent := st.ShownAs(id); sent != id && ps.known[sent] && !ps.send.fromQueue(g[0].Text) {
+			// Sent from here: it has been in its row since.
+		} else if hadKnown && i > lastKnown && !ps.known[id] {
 			ps.arrivedAt[id] = now
 			if !ps.atBottom && g[0].Kind != herdr.KindUser {
 				ps.unseenBelow++
 			}
 		}
 		ps.known[id] = true
+	}
+	for i := range st.Sending {
+		// A new chat's first answer comes to a chat with a message in it.
+		ps.known[st.Sending[i].ID] = true
 	}
 
 	agent := pane.AgentName()
@@ -243,6 +250,8 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			}
 		case phase.Code == "no_agent_session" && pane.OpensAsChat():
 			unavailable = i18n.T("herdr.chat.noTranscriptYet", "The agent hasn't written anything in this session yet.")
+		case phase.Code == "session_not_saved":
+			unavailable = i18n.T("herdr.chat.sessionNotSaved", "This {{name}} was started with --no-session, so it saves no conversation to show here. Use the screen view instead.", "name", agent)
 		case phase.Code == "unsupported_agent":
 			unavailable = i18n.T("herdr.chat.unsupportedAgent", "Update Alma on your computer to read {{name}}'s chats here. Use the screen view until then.", "name", agent)
 		default:
@@ -326,6 +335,14 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	atEnd := wasFollowing && !sc.Scrolling() && !sc.Wheeling(c) && sc.Y >= sc.MaxY-0.5 && time.Since(ps.openedAt) > hdcInPlaceHold
 	if ps.following && ps.anchor == nil && !sc.Wheeling(c) && (viewH != ps.d2PinMaxY || !ps.d2Pinned || sig != ps.m2Sig || atEnd) {
 		sc.Y = math.MaxFloat32
+	}
+	// What is below the messages on screen moves them up in one glide, not
+	// at once: a message sent, a reply coming in, a turn's footer
+	// (ui.ScrollState.FollowAnimation). Not as the chat opens and settles,
+	// nor while an older page goes in above.
+	sc.FollowAnimation, sc.FollowFrameRate, sc.FollowTail = nil, 0, false
+	if ps.following && ps.anchor == nil && hold == 0 && cut == 0 && ps.oldHold == 0 && !olderShifted && time.Since(ps.openedAt) > hdcInPlaceHold {
+		sc.FollowAnimation, sc.FollowFrameRate = &hdcFollow, sfStreamFPS
 	}
 	ps.d2PinMaxY, ps.d2Pinned = viewH, ps.following && ps.anchor == nil // p2: the viewport height
 	ps.m2Sig = sig
@@ -412,27 +429,44 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	for from > 0 && from < len(all) && (all[from].Kind != herdr.KindUser || all[from].Queued) {
 		from--
 	}
-	ends := ux58Ends(all[from:wEnd], showsWorking && wEnd == len(all))
+	// The agent is on the last turn, unless a message just sent waits to
+	// open the next one (hdc_sendmotion.go).
+	onLast := showsWorking && !ps.send.held && wEnd == len(all)
+	ends := ux58Ends(all[from:wEnd], onLast)
 	a.hdcTurnKeys(c, ps) // hdc_turnjump.go
 	inScroll := false    // the held older page is measured out of sight
 	trailingGroupID := ""
-	if showsWorking && wEnd == len(all) && len(groups) > 0 {
+	if onLast && len(groups) > 0 {
 		trailingGroupID = groups[len(groups)-1][0].ID
 	}
 	turnHov := false // ux58TurnHover: the turn being built is under the pointer
 	renderGroupEl := func(g []herdr.ChatItem) (el ui.Element) {
 		id := g[0].ID
 		_, arrived := ps.arrivedAt[id]
-		if inScroll && g[0].Kind == herdr.KindUser {
+		user := g[0].Kind == herdr.KindUser
+		_, out := ps.send.rest[id] // shown as sent, not in the transcript yet
+		if out {
+			arrived = id != s.handedSending[ps.key]
+		}
+		if inScroll && user && !out {
 			defer func() { hdcTurnSeen(ps, id, el) }()
 		}
-		e := ui.Column(c.Key("g-" + id)).Shrink(0)
+		// The row of a message sent from here is the one it came up in.
+		e := ui.Column(c.Key("g-" + st.ShownAs(id))).Shrink(0)
 		if inScroll {
 			if hdcCullStub(ps, g, e) { // hdc_cull.go: far out of sight
 				return e
 			}
 			from := len(ps.imgNow)
 			defer hdcCullBuilt(ps, id, from)
+		}
+		if user && arrived && ps.send.fromQueue(g[0].Text) {
+			// The agent took it in: it goes up from the queue's place.
+			lift := ps.send.lift(e)
+			if v := hdcHandover(e, true); v < 1 {
+				e.Translate(0, lift*(1-v))
+			}
+			arrived = false
 		}
 		return hdcRiseIn(e, 10, 320*time.Millisecond, arrived, func() {
 			// ux58_hdc_turn_footer.go: a turn is one message, its footer
@@ -453,7 +487,9 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 					} else {
 						a.hdcItemView(c.Key("item"), p, ps, &g[0], showScreen)
 					}
-					if e, ok := ends[id]; ok {
+					// A turn's foot opens as the turn ends (hdc_sendmotion.go),
+					// the rows below it going down with it.
+					foot := func(e ux58End) {
 						var reply func()
 						if it := &g[0]; it.Kind == herdr.KindAssistant {
 							reply = func() { a.hdcCiteReply(s, ps, it) } // hdc_cite.go
@@ -461,6 +497,11 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						// ux58_hdc_turn_footer.go, its "+N −M" and the files it shows from hdc_changed.go
 						a.ux58Footer(c, p, ps, id, e, hov, reply, func() { a.hdcChangedStat(c, p, ps, id, e.files) })
 						a.hdcChangedCard(c, p, ps, id, e.files)
+					}
+					if e, ok := ends[id]; ok || id == trailingGroupID {
+						hdcRevealGap(c, "foot", ok, 13, func() {
+							ui.Column(c).FillWidth().Gap(13).Children(func() { foot(e) })
+						})
 					}
 					if anchored != nil {
 						for _, it := range g {
@@ -587,17 +628,19 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 					if wEnd == len(all) {
 						a.hdcFailureRow(c, p, ps, ps.failure) // hdc_failure.go
 						// What's sent from here and not in the transcript
-						// yet, dimmed (herdr/chat_sending.go).
-						for i := range st.Sending {
-							it := &st.Sending[i]
-							animate := it.ID != s.handedSending[ps.key]
-							hdcRise(c, "sending:"+it.ID, 10, 320*time.Millisecond, animate, func() {
-								ui.Column(c.Key("dim")).FillWidth().Opacity(.6).Children(func() {
-									a.hdcUserBubble(c, p, ps, it)
-								})
-							})
+						// yet (herdr/chat_sending.go), in the row it stays
+						// in once it is.
+						queued := ps.hdcWaiting(c, &st)
+						for _, k := range ps.send.out(c, &st) {
+							el := renderGroupEl([]herdr.ChatItem{k.V})
+							if !k.Leaving {
+								ps.send.row(k.Key, el, c.Now())
+							}
+							// Leaving, it failed: its words are back in the box.
+							hdcExit(el, k.Leaving, 1, hdcLeaveD, hdcEaseOut)
 						}
-						a.hdcQueuedStack(c, p, ps, st.Queued)
+						a.hdcHandedCard(c, p, s, ps)
+						a.hdcQueuedStack(c, p, ps, &st, queued)
 					}
 				})
 				a.hdcCiteTick(c, ps) // hdc_cite.go

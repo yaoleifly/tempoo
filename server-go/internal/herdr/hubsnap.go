@@ -44,6 +44,7 @@ var coreAliases = map[string]string{
 	"antigravity":     "agy",
 	"antigravity-cli": "agy",
 	"qoder":           "qodercli",
+	"qoderclicn":      "qodercli",
 	"kilo-code":       "kilo",
 	"kilocode":        "kilo",
 	"open-code":       "opencode",
@@ -555,7 +556,12 @@ func resolveSpaceFolder(space *jsonx.Object, terms []*jsonx.Object, home string)
 	return moved, firstCwd
 }
 
-// placeName is core-snapshot.ts placeName (path.basename, posix).
+// winPlace is a folder of a Windows computer: a drive's or a share's.
+var winPlace = lazyre.New(`^(?:[A-Za-z]:[\\/]|\\\\)`)
+
+// placeName is core-snapshot.ts placeName: path.basename, by the folder's
+// own kind of path. A Windows computer's workspace went by its whole path
+// (Discord: kars).
 func placeName(dir any, home string) string {
 	d, _ := dir.(string)
 	if d == "" {
@@ -564,8 +570,12 @@ func placeName(dir any, home string) string {
 	if d == home {
 		return "~"
 	}
-	d = strings.TrimRight(d, "/")
-	if i := strings.LastIndexByte(d, '/'); i >= 0 {
+	seps := "/"
+	if winPlace.MatchString(d) {
+		seps = `\/`
+	}
+	d = strings.TrimRight(d, seps)
+	if i := strings.LastIndexAny(d, seps); i >= 0 {
 		return d[i+1:]
 	}
 	return d

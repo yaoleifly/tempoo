@@ -19,6 +19,9 @@ func TestPickerLabelsFollowLang(t *testing.T) {
 	if w := crystalLabels["en"]; w.formal != "Formal" || w.dormant != "Dormant" || w.types["concept"] != "Concept" {
 		t.Fatalf("en crystal words = %+v", w)
 	}
+	if w := crystalLabels[pickerLang("ko-KR")]; w.formal != "정식" || w.types["concept"] != "개념" {
+		t.Fatalf("ko crystal words = %+v", w)
+	}
 	if w := crystalLabels[""]; w.formal != "正式" || w.types != nil {
 		t.Fatalf("default crystal words = %+v", w)
 	}

@@ -69,6 +69,8 @@ struct DevBoardSurface: View {
             let env = ProcessInfo.processInfo.environment
             UserDefaults.standard.removeObject(forKey: MacScope.active("boards.open"))
             UserDefaults.standard.removeObject(forKey: "boards.column")
+            // Every space, whichever the last run picked.
+            UserDefaults.standard.removeObject(forKey: MacScope.active("agents.workspace"))
             let backend = FakeBoardBackend(
                 empty: env["ALMA_DEV_BOARD_EMPTY"] == "1",
                 old: env["ALMA_DEV_BOARD_OLD"] == "1",

@@ -14,6 +14,10 @@ import (
 // decoders (WAV, MP3, Ogg Vorbis): the FLAC, M4A and MP4 do not play, and
 // the overlay shows its black backdrop and gradient alone.
 
+// cvMediaPlays is whether the film and the music can be played here; what
+// can't be played isn't downloaded either (41 MB, postmortem 741).
+const cvMediaPlays = false
+
 func cvOpenAudio(path string) (audio.Decoder, error) {
 	f, err := os.Open(path)
 	if err != nil {

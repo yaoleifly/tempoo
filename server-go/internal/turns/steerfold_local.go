@@ -15,17 +15,47 @@ package turns
 // A bubble Go would not write as Node's update does (images, a part Go's
 // stream write transforms, a row that does not parse as Node's does)
 // leaves the fold undone: the steers stay queued and the turn's end starts
-// the follow-up turn with them.
+// the follow-up turn with them. The runner ends the turn there: while a
+// steer is queued every tool call is skipped for it, so going on would only
+// tell the model to read a message it cannot see.
 
 import (
 	"context"
 	"database/sql"
 	"errors"
 	"log"
+	"path/filepath"
 
+	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
+
+// steerFilesLocal is steeringModelMessages' steps after the conversion for
+// steers with files: processFilePartsToText, then the strip for a model that
+// does not see. why names a file Go does not process (a PDF, one not in the
+// gallery cache, a remote workspace's copy).
+func (t *turn) steerFilesLocal(steers []ai.ModelMessage) (out []ai.ModelMessage, why string) {
+	switch {
+	case t.r.DataDir == "":
+		return nil, "file part: no data dir"
+	case t.p.WorkspaceHostID != nil && *t.p.WorkspaceHostID != "":
+		return nil, "file part: a remote workspace"
+	}
+	out, why = processFilePartsInGo(steers, filepath.Join(t.r.DataDir, "gallery_cache"), filepath.Join(t.r.DataDir, "attachments"))
+	if why != "" {
+		return nil, "file part: " + why
+	}
+	return stripImagesForNonVisionModel(out, t.p.TurnVisionInput), ""
+}
+
+// recordSteerFiles is steeringModelMessages' recordAttachments: a record that
+// fails does not drop the steer.
+func (t *turn) recordSteerFiles(ctx context.Context) {
+	if !(presendCarrier{t: t}).RecordTurnFiles(ctx, t.p.ThreadID) {
+		log.Printf("[turns] turn %s: the steering files were not recorded", t.p.TurnID)
+	}
+}
 
 // settleSteeredLocal settles the bubble id, or answers why the fold must not
 // run (nothing was written then).

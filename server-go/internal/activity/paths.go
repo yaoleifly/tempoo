@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/realpath"
 )
 
 // within is isPathWithin for two clean absolute POSIX paths
@@ -59,7 +60,7 @@ func realLenient(target string) (string, error) {
 	existing := filepath.Clean(target)
 	var rest []string
 	for {
-		real, err := realNative(existing)
+		real, err := realpath.Native(existing)
 		if err == nil {
 			for i := len(rest) - 1; i >= 0; i-- {
 				real = filepath.Join(real, rest[i])

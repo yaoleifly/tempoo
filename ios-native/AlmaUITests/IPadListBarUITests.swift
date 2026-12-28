@@ -26,7 +26,9 @@ final class IPadListBarUITests: XCTestCase {
             "ALMA_DEV_SCREEN": "board", "ALMA_DEV_BOARD_REAL": "1", "ALMA_DEV_BOARD_HOME": "chats",
             "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_HERDR_MANY": "1",
         ]
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-threadListWidth", "<real>\(width)</real>"]
+        // Alma's face over the list is the row the last test opens, and another
+        // test's screen leaves it off in the simulator's settings.
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-home.personal", "YES", "-threadListWidth", "<real>\(width)</real>"]
         app.launch()
         XCTAssertTrue(app.buttons["threadsNewChat"].firstMatch.waitForExistence(timeout: 30), "\(width): no New Chat")
         return app

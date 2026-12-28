@@ -72,7 +72,7 @@ enum ScreenLaptopKeys {
     private static func letters(_ s: String) -> [ScreenLaptopKey] { s.map { char(String($0)) } }
 
     private static func mod(_ m: ScreenModifier, _ id: String, width: CGFloat = 1) -> ScreenLaptopKey {
-        ScreenLaptopKey(id: id, label: m.glyph, action: .modifier(m), width: width)
+        ScreenLaptopKey(id: id, label: m.isWord ? m.glyph.lowercased() : m.glyph, action: .modifier(m), width: width, word: m.isWord)
     }
 
     static let numbers: [ScreenLaptopKey] = {
@@ -142,6 +142,14 @@ enum ScreenLaptopKeys {
         mod(.cmd, "cmd.r", width: 1.25), mod(.opt, "opt.r"),
     ]
 
+    /// A Linux computer's: Super between Ctrl and Alt, as on a PC.
+    static let spaceLinux: [ScreenLaptopKey] = [
+        ScreenLaptopKey(id: "fn", label: "fn", action: .fn, word: true),
+        mod(.ctrl, "ctrl"), mod(.sup, "super", width: 1.25), mod(.opt, "opt"),
+        ScreenLaptopKey(id: "space", label: "", action: .send("space"), width: 5, repeats: true),
+        mod(.opt, "opt.r"), mod(.sup, "super.r", width: 1.25),
+    ]
+
     static func arrow(_ key: String, _ symbol: String, fn: String, fnLabel: String) -> ScreenLaptopKey {
         ScreenLaptopKey(id: key, label: key, action: .send(key), symbol: symbol, fnKey: fn, fnLabel: fnLabel, repeats: true)
     }
@@ -155,13 +163,15 @@ enum ScreenLaptopKeys {
     static let rows: [[ScreenLaptopKey]] = [numbers, top, home, bottom, space]
 
     /// The rows the deck shows: under a function row when it has one.
-    static func rows(function: Bool, mac: Bool) -> [[ScreenLaptopKey]] {
-        function ? [mac ? functionMac : functionPlain, numbers, top, homeCaps, bottom, space] : rows
+    static func rows(function: Bool, mac: Bool, linux: Bool = false) -> [[ScreenLaptopKey]] {
+        let last = linux ? spaceLinux : space
+        return function ? [mac ? functionMac : functionPlain, numbers, top, homeCaps, bottom, last]
+            : [numbers, top, home, bottom, last]
     }
 
     /// The row's width in key widths (the arrows counted on the last).
     static func units(_ row: [ScreenLaptopKey]) -> CGFloat {
-        row.reduce(0) { $0 + $1.width } + (row == space ? arrowsWidth : 0)
+        row.reduce(0) { $0 + $1.width } + (row == space || row == spaceLinux ? arrowsWidth : 0)
     }
 }
 
@@ -240,7 +250,8 @@ struct ScreenLaptopKeyboard: View {
 
     var body: some View {
         let m = metrics
-        let rows = ScreenLaptopKeys.rows(function: m.function, mac: live.mediaKeysOffered)
+        let rows = ScreenLaptopKeys.rows(function: m.function, mac: live.mediaKeysOffered,
+                                         linux: live.resolvedShortcutPlatform == .linux)
         VStack(spacing: m.spacing) {
             ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
                 HStack(spacing: m.spacing) {

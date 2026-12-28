@@ -443,7 +443,7 @@ func (a *App) pmWidth(c *ui.Context, retro bool) float32 {
 	m := &a.menus
 	apps := pmEnabledApps(m.apps)
 	var key strings.Builder
-	key.WriteString(i18n.Language())
+	key.WriteString(i18n.Catalog())
 	if m.external {
 		key.WriteString("\x00e")
 	}

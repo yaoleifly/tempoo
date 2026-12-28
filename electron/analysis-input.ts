@@ -1,4 +1,5 @@
 import type { UIMessage } from 'ai';
+import { isModelNote } from './image-prompt';
 import { isTextLikeAttachment, isTextMediaType, looksLikeText } from './services/attachmentFiles';
 
 /**
@@ -19,6 +20,11 @@ import { isTextLikeAttachment, isTextMediaType, looksLikeText } from './services
  * bounded. Long content keeps its head and tail with an explicit omission
  * marker, so the router knows the content exists without paying for all of it.
  * The main model still receives the full message; this is only the routing view.
+ *
+ * The notes the chat view puts before a message for the main model (its
+ * sent-at line, the busy-turn note) are left out: a short question was searched
+ * in memory together with a longer English line about time, and the memory it
+ * asked for fell from 2nd to 22nd place (Discord: T_KMO).
  */
 
 /** Total budget for the analysis view of one message. */
@@ -61,7 +67,7 @@ export function buildAnalysisInputText(message: Pick<UIMessage, 'parts'> | null 
     for (const raw of message.parts) {
         const part = raw as unknown as Record<string, unknown>;
         if (part.type === 'text' && typeof part.text === 'string') {
-            texts.push(part.text);
+            if (!isModelNote(part.text)) texts.push(part.text);
             continue;
         }
         if (part.type !== 'file') continue;

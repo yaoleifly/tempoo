@@ -81,6 +81,20 @@ describe('buildAnalysisInputText', () => {
         expect(out).toContain('attached body');
     });
 
+    it("leaves out the chat view's own notes, and keeps the times the user wrote", () => {
+        const sentAt = '[Message sent-at: 2026-12-27 23:37:05 Sun (Asia/Shanghai, UTC+08:00) (= 2026-12-27T15:37:05.000Z); message time is not event/due/completion time.]';
+        const busy = '[This message arrived while you were busy with another turn. It was not part of that turn and is handled on its own.]';
+        const asked = '最近一周（12 月 20 日到 27 日）我在做什么研发项目';
+        const text = (t: string) => ({ type: 'text' as const, text: t });
+        expect(buildAnalysisInputText({ parts: [text(sentAt), text(asked)] })).toBe(asked);
+        expect(buildAnalysisInputText({ parts: [text(sentAt), text(busy), text('[Replying to: 上周的计划]'), text(asked)] })).toBe(`[Replying to: 上周的计划]\n${asked}`);
+        // Only the note itself: a message that quotes it further in is the user's.
+        expect(buildAnalysisInputText({ parts: [text(sentAt), text(`这行是什么：${sentAt}`)] })).toBe(`这行是什么：${sentAt}`);
+        // A picture alone still counts as something to look at.
+        expect(buildAnalysisInputText({ parts: [text(sentAt), { type: 'file', mediaType: 'image/png', filename: 'a.png', url: 'https://x/a.png' }] })).toBe('[Attached "a.png" (image/png)]');
+        expect(buildAnalysisInputText({ parts: [text(sentAt)] })).toBe('');
+    });
+
     it('handles missing messages', () => {
         expect(buildAnalysisInputText(undefined)).toBe('');
         expect(buildAnalysisInputText({ parts: [] })).toBe('');

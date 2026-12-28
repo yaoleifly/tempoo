@@ -123,11 +123,11 @@ func TestRoomRoutesChineseName(t *testing.T) {
 	g.host.smallFn = func(string, string) string { return `{"responseMode":"me"}` }
 	g.host.mu.Unlock()
 	for _, text := range []string{"@磐石 🪨 看下", "@磐石 看下", "@磐石你看下", "请@磐石看一下"} {
-		if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, text); !slices.Equal(only, []string{g.dev.ID}) {
+		if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, text, RoomLine{}); !slices.Equal(only, []string{g.dev.ID}) {
 			t.Errorf("%q wakes %v, want %s alone", text, only, g.dev.ID)
 		}
 	}
-	if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, "@all你们和@磐石看下"); only != nil {
+	if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, "@all你们和@磐石看下", RoomLine{}); only != nil {
 		t.Errorf("@all narrowed to %v", only)
 	}
 }

@@ -270,7 +270,7 @@ export function parsePlan(raw: unknown, callsigns: string[]): { rounds: Round[];
 
 export function isConflictChoice(v: unknown, c: Conflict): v is string {
     if (v === 'ignore') return true;
-    const m = typeof v === 'string' ? /^(owner|first):([a-z0-9-]+)$/.exec(v) : null;
+    const m = typeof v === 'string' ? /^(owner|first):([\p{L}\p{M}\p{N}-]+)$/u.exec(v) : null;
     return !!m && c.callsigns.includes(m[2]);
 }
 

@@ -235,7 +235,7 @@ func BenchmarkD4_X1ArtWholeStreaming(b *testing.B) {
 		// Keep size bounded so benchmark stays steady-state around 20 KB
 		if len(cur) > len(base)+4096 {
 			cur = base
-			delete(x1ArtCaches[a], m.ID)
+			delete(x1ArtCaches[a], x1ArtKey{m.ID, true})
 			m.Message.Parts[0].Text = cur
 			a.x1ArtWhole(m, 0, true)
 		}

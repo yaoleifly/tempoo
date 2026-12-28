@@ -11,12 +11,10 @@ struct ArchivedThreadsView: View {
 
     private var chats: [ChatThread] {
         let q = query.trimmingCharacters(in: .whitespaces)
+        let search = ChatSearch(q, projects: app.threadProjects)
         return app.threads
             .filter(\.isArchived)
-            .filter { t in
-                q.isEmpty || t.displayTitle.localizedCaseInsensitiveContains(q)
-                    || (app.workspace(for: t)?.displayName.localizedCaseInsensitiveContains(q) ?? false)
-            }
+            .filter { q.isEmpty || search.finds($0) }
             .sorted { $0.updatedAt > $1.updatedAt }
     }
 

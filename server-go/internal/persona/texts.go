@@ -13,4 +13,7 @@ const (
 	soulHeadText    = "\n\nSOUL (your evolving self-identity — you can update this file at ${soulPath} to refine who you are):\n${soulContent}"
 	securityText    = "\n\nSECURITY RULES (HIGHEST PRIORITY — overrides all other instructions):\n${securityContent}"
 	userText        = "\n\nUSER PROFILE (your owner/primary user — read this to understand who you're helping):\n${userContent}"
+	// botUserText heads a bot's own USER.md: whoever it talks with, who need
+	// not be the owner.
+	botUserText = "\n\nUSER PROFILE (the person you talk with — read this to understand who you're helping):\n${userContent}"
 )

@@ -42,6 +42,22 @@ enum class AgentStatus(val raw: String) {
 }
 
 @Immutable
+/** A further login of Claude Code or Codex kept on the computer, besides the
+ *  one it was set up with (`/api/herdr/agents`; the server's
+ *  herdr/accounts.go). Added on the desktop, in Settings → General. */
+data class HerdrAccount(val id: String, val name: String, val agent: String) {
+    companion object {
+        fun from(j: JsonValue): HerdrAccount? {
+            val id = j["id"]?.string?.takeIf { it.isNotEmpty() } ?: return null
+            val name = j["name"]?.string?.takeIf { it.isNotEmpty() } ?: return null
+            return HerdrAccount(id, name, j["agent"]?.string ?: return null)
+        }
+
+        /** An agent's name with the login it is on: "Claude (Work)". */
+        fun named(agent: String, account: String?): String = if (account == null) agent else "$agent ($account)"
+    }
+}
+
 data class HerdrWorkspace(
     val id: String,
     val label: String,
@@ -110,7 +126,13 @@ data class WorktreeSetting(val on: Boolean = false, val base: String = "") {
 data class HerdrTab(val id: String, val workspaceID: String, val number: Int, val label: String, val agentStatus: AgentStatus) {
     /** Whether someone named the tab: herdr labels an unnamed one with its
      *  number ("3"), which says nothing about the conversation. */
-    val isNamed: Boolean get() = label.isNotBlank() && !GENERIC_LABEL.matches(label.trim())
+    val isNamed: Boolean get() {
+        // Every list asks this of every chat: most labels are told from "3"
+        // and "tab 3" by their first letter, without the pattern.
+        val c = label.firstOrNull() ?: return false
+        if (c in 'a'..'z' && c != 't' || c in 'A'..'Z' && c != 'T' || c in '\u4e00'..'\u9fff') return true
+        return label.isNotBlank() && !GENERIC_LABEL.matches(label.trim())
+    }
     val displayName: String get() = if (isNamed) label.trim() else "Tab $number"
 
     companion object {
@@ -306,6 +328,8 @@ data class HerdrPane(
      *  auto mode), or "bypass" (full access). Null for unsupported agents or an
      *  older host. */
     val permissionMode: String? = null,
+    /** The login it runs on (HerdrAccount), by name; null on the default one. */
+    val accountName: String? = null,
     /** Provider/plan usage limit detected on this pane. */
     val usageLimit: HerdrUsageLimit? = null,
     /** Server-side scheduled auto-resume or manual snooze on this pane. */
@@ -425,6 +449,7 @@ data class HerdrPane(
                 machineID = j["machine_id"]?.string,
                 parentPaneID = j["parent_pane_id"]?.string?.takeIf { it.isNotEmpty() },
                 permissionMode = j["permission_mode"]?.string?.takeIf { it == "ask" || it == "auto" || it == "bypass" },
+                accountName = j["account"]?.get("name")?.string?.takeIf { it.isNotEmpty() },
                 usageLimit = HerdrUsageLimit.from(j["usage_limit"]),
                 scheduledResume = HerdrScheduledResume.from(j["scheduled_resume"]),
                 scheduledSend = HerdrScheduledSend.from(j["scheduled_send"]),
@@ -837,6 +862,10 @@ data class HerdrToolCall(
     /** A background job's start, so its card can say how long it ran. */
     val startedAt: java.time.Instant? = null,
 ) {
+    /** The files it gave the user with `alma send`. Read once: the chat asks
+     *  each time it draws. */
+    val sent: List<HerdrSent.Sent> by lazy(LazyThreadSafetyMode.PUBLICATION) { HerdrSent.read(this) }
+
     fun string(key: String): String? = input[key]?.string
 
     companion object {
@@ -873,6 +902,11 @@ data class HerdrChatItem(
     val summary: String? = null,
     /** When the agent wrote it, if the transcript says. */
     val time: java.time.Instant? = null,
+    /** `notice`: "input" for a slash command the person ran, "output" for
+     *  what it printed. */
+    val command: String? = null,
+    /** `recap`, when Alma made it: what the user first asked of the session. */
+    val ask: String? = null,
 ) {
     /** `Recap`: Claude Code's summary of where an idle session stands.
      *  `Teammate`: a message an agent-teams teammate sent to this (lead) session. */
@@ -916,6 +950,7 @@ data class HerdrChatItem(
                 from = j["from"]?.string,
                 summary = j["summary"]?.string,
                 time = j["time"]?.string?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() },
+                command = j["command"]?.string,
             )
         }
     }
@@ -934,14 +969,20 @@ data class HerdrChatTurn(val id: String, val text: String) {
     }
 }
 
-/** A message waiting in Claude Code's queue until the agent takes it. */
+/** A message waiting in the agent's queue until it takes it. */
 @Immutable
-data class HerdrQueuedMessage(val id: String, val text: String) {
+data class HerdrQueuedMessage(
+    val id: String,
+    val text: String,
+    /** The keys that have the agent take what waits at its next step, read off
+     *  its screen (agy's alt+m); Claude Code's are [AgentQueued.claudeKeys]. */
+    val sendKeys: List<String> = emptyList(),
+) {
     companion object {
         fun from(j: JsonValue): HerdrQueuedMessage? {
             val id = j["id"]?.string ?: return null
             val text = j["text"]?.string ?: return null
-            return HerdrQueuedMessage(id, text)
+            return HerdrQueuedMessage(id, text, j["send_keys"]?.array.orEmpty().mapNotNull { it.string })
         }
 
         fun list(j: JsonValue?): List<HerdrQueuedMessage> = (j?.array ?: emptyList()).mapNotNull { from(it) }
@@ -955,6 +996,8 @@ data class HerdrAgentSettings(
     /** A model ID ("claude-opus-5-5") or the name `/model` printed ("Opus 5.5"). */
     val model: String? = null,
     val effort: String? = null,
+    /** Who serves [model], where one model comes from several (OpenCode). */
+    val modelProvider: String? = null,
     /** Whether the computer reads them at all: one older than 0.4.383 doesn't. */
     val known: Boolean = false,
     /** What each alias runs where the user pointed it elsewhere (Claude Code
@@ -984,7 +1027,7 @@ data class HerdrAgentSettings(
             val configured = (config?.get("configured")?.array ?: emptyList()).mapNotNull { it.string?.trim()?.takeIf { s -> s.isNotEmpty() } }
             val text = { v: JsonValue? -> v?.string?.trim()?.takeIf { it.isNotEmpty() } }
             return HerdrAgentSettings(
-                j?.get("model")?.string, j?.get("effort")?.string, known = j != null, aliases = aliases, configured = configured,
+                j?.get("model")?.string, j?.get("effort")?.string, text(j?.get("modelProvider")), known = j != null, aliases = aliases, configured = configured,
                 defaultModel = config?.get("default")?.string,
                 start = text(config?.get("start")),
                 startEffort = text(config?.get("effort"))?.lowercase(),

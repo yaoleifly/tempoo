@@ -53,6 +53,9 @@ func (ed *editor) retry(fn func() bool) bool {
 
 func (ed *editor) dispatch(ev ui.InputEvent) bool {
 	ed.frameNow = ev.Time
+	if ed.markedActive && (ev.Kind == ui.InputKeyDown || ev.Kind == ui.InputCommand || ev.Kind == ui.InputPointerDown) {
+		ed.UnmarkText()
+	}
 	switch ev.Kind {
 	case ui.InputKeyDown:
 		return ed.key(ev)

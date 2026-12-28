@@ -191,7 +191,7 @@ fun SimulatorPickerSheet(onDismiss: () -> Unit, onPick: (SimulatorDevice) -> Uni
                     ContentUnavailable(
                         "No Simulators",
                         symbol = "iphone.slash",
-                        description = error ?: "Install an iOS runtime in Xcode or an Android emulator on the computer.",
+                        description = error ?: "Install an iOS runtime in Xcode, or create an emulator in Android Studio on the computer. Other Android emulators don't show here yet.",
                     )
                 }
                 else -> Box(Modifier.fillMaxSize().padding(bottom = 80.dp), contentAlignment = Alignment.Center) { Spinner() }
@@ -519,6 +519,7 @@ private fun Panel(
     val routeWord = when (app.route) {
         TunnelRoute.Direct -> when (app.road) {
             DirectRoad.Tailscale -> "Tailscale"
+            DirectRoad.Vpn -> "Direct over VPN"
             DirectRoad.Internet -> "Direct over the internet"
             else -> "Local network"
         }

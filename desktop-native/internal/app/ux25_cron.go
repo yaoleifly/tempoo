@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,6 +39,7 @@ type cronState struct {
 	deliverID      string
 	dPlat, dTo     string                          // the dialog's pick: "" = Alma
 	known          map[string][]api.CHKnownChannel // chats each bot has seen
+	plugs          []api.PluginChannel             // networks plugins connect, with their allowed chats
 	edit           g4Dlg                           // New task / Edit task (ux25_cron_edit.go)
 	editID         string                          // "" = a new task
 	form           cronForm
@@ -71,6 +73,9 @@ func (a *App) cronLoad(st *cronState) {
 			jobs, err = client.BotRoutines(ctx, scope.id)
 		} else {
 			jobs, err = client.CronJobs(ctx)
+		}
+		if slices.ContainsFunc(jobs, func(j api.CronJob) bool { return cronPluginPlat(j.Payload.DeliveryPlatform) }) {
+			a.cronLoadPlugs(st)
 		}
 		a.update(func() {
 			st.loading = false
@@ -325,7 +330,7 @@ func (a *App) cronJobs(c *ui.Context, p *theme.Palette, st *cronState, now time.
 					} else {
 						meta += " · " + T("settings.cron.neverRun", "Not run yet")
 					}
-					if d := cronDelivery(j); d != "" {
+					if d := cronDelivery(st.plugs, j); d != "" {
 						meta += " · → " + d
 					}
 					g4Xs(c, meta, p.MutedForeground).MaxLines(1).Ellipsis("…")
@@ -629,11 +634,62 @@ func cronPlatformName(plat string) string {
 	return "Telegram"
 }
 
+// cronPluginPlat says a platform is a plugin's network (plugin:<id>:<channel>).
+func cronPluginPlat(plat string) bool { return strings.HasPrefix(plat, "plugin:") }
+
+// cronPlug finds a plugin's network by its platform; one whose plugin is off
+// is named by its channel id.
+func cronPlug(plugs []api.PluginChannel, plat string) api.PluginChannel {
+	for _, pc := range plugs {
+		if pc.Key == plat {
+			return pc
+		}
+	}
+	return api.PluginChannel{Key: plat, Name: plat[strings.LastIndexByte(plat, ':')+1:]}
+}
+
+// cronPlugOpts are the networks to offer: those plugins connect now, and the
+// one a job already uses.
+func cronPlugOpts(plugs []api.PluginChannel, cur string) []selOpt {
+	var opts []selOpt
+	seen := !cronPluginPlat(cur)
+	for _, pc := range plugs {
+		opts = append(opts, selOpt{pc.Key, pc.Name})
+		seen = seen || pc.Key == cur
+	}
+	if !seen {
+		opts = append(opts, selOpt{cur, cronPlug(nil, cur).Name})
+	}
+	return opts
+}
+
+// cronPlugChats are a network's allowed chats, as the dialog lists them.
+func cronPlugChats(pc api.PluginChannel) []api.CHKnownChannel {
+	out := []api.CHKnownChannel{}
+	for _, ch := range pc.Chats {
+		label := ch.Name
+		if label == "" {
+			label = ch.Chat
+		}
+		out = append(out, api.CHKnownChannel{ExternalChatID: ch.Chat, Label: label})
+	}
+	return out
+}
+
 // cronDelivery names the external chat a job's results are sent to, or ""
 // when they stay in Alma.
-func cronDelivery(j api.CronJob) string {
+func cronDelivery(plugs []api.PluginChannel, j api.CronJob) string {
 	if j.Payload.DeliverTo == "" {
 		return ""
+	}
+	if plat := j.Payload.DeliveryPlatform; cronPluginPlat(plat) {
+		pc := cronPlug(plugs, plat)
+		for _, ch := range cronPlugChats(pc) {
+			if ch.ExternalChatID == j.Payload.DeliverTo {
+				return pc.Name + " " + ch.Label
+			}
+		}
+		return pc.Name + " " + j.Payload.DeliverTo
 	}
 	return cronPlatformName(j.Payload.DeliveryPlatform) + " " + j.Payload.DeliverTo
 }
@@ -647,11 +703,26 @@ func (a *App) cronDeliverOpen(st *cronState, j api.CronJob) {
 		}
 		a.cronLoadKnown(st, st.dPlat)
 	}
+	a.cronLoadPlugs(st)
 	st.deliver.open = true
 }
 
+func (a *App) cronLoadPlugs(st *cronState) {
+	client, ctx := a.client, a.ctx
+	if client == nil {
+		return
+	}
+	go func() {
+		list, err := client.PluginChannels(ctx)
+		if err != nil {
+			return
+		}
+		a.update(func() { st.plugs = list })
+	}()
+}
+
 func (a *App) cronLoadKnown(st *cronState, plat string) {
-	if a.client == nil {
+	if a.client == nil || cronPluginPlat(plat) {
 		return
 	}
 	client, ctx := a.client, a.ctx
@@ -707,7 +778,8 @@ func (a *App) cronDeliverSave(st *cronState) {
 
 // cronDeliverDialog picks where a job's results go: Alma (its
 // conversation), or a Telegram, Discord or WeChat chat — one its bot has
-// seen, or any chat id typed in (Discord: Chicring).
+// seen, or any chat id typed in (Discord: Chicring) — or a chat allowed on
+// a plugin's network (yetone/alma#512).
 func (a *App) cronDeliverDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 	T := g4T
 	st.deliver.maxH = .8
@@ -718,11 +790,13 @@ func (a *App) cronDeliverDialog(c *ui.Context, p *theme.Palette, st *cronState) 
 		for _, pl := range cronPlatforms {
 			opts = append(opts, selOpt{pl, cronPlatformName(pl)})
 		}
+		opts = append(opts, cronPlugOpts(st.plugs, st.dPlat)...)
+		plug := cronPluginPlat(st.dPlat)
 		cur := st.dPlat
 		if cur == "" {
 			cur = "alma"
 		}
-		if v, ok := sSegmented(c, p, "cron-deliver-plat", cur, opts); ok && open && v != cur {
+		if v, ok := a.sw.sSelect(c, p, "cron-deliver-plat", cur, opts); ok && open && v != cur {
 			st.dPlat, st.dTo = v, ""
 			if v == "alma" {
 				st.dPlat = ""
@@ -733,10 +807,16 @@ func (a *App) cronDeliverDialog(c *ui.Context, p *theme.Palette, st *cronState) 
 		if st.dPlat == "" {
 			g4Sm(c, T("settings.cron.deliverAlma", "Results stay in the task's conversation."), p.MutedForeground)
 		} else {
-			g4Input(c.Key("cron-deliver-to"), p, &st.dTo, T("settings.cron.chatId", "Chat ID"))
 			chats, loaded := st.known[st.dPlat]
+			if plug { // only an allowed chat gets anything, so none is typed in
+				chats, loaded = cronPlugChats(cronPlug(st.plugs, st.dPlat)), st.plugs != nil
+			} else {
+				g4Input(c.Key("cron-deliver-to"), p, &st.dTo, T("settings.cron.chatId", "Chat ID"))
+			}
 			switch {
 			case !loaded:
+			case len(chats) == 0 && plug:
+				g4Xs(c, T("settings.cron.noPluginChats", "No chat is allowed yet: allow one in Settings → Channels."), p.MutedForeground)
 			case len(chats) == 0:
 				g4Xs(c, T("settings.cron.noChats", "No chats yet: message the bot once, or type a chat ID."), p.MutedForeground)
 			default:

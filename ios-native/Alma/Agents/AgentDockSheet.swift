@@ -90,7 +90,7 @@ struct AgentDockSheet: View {
                         Button {
                             Task { await refresh() }
                         } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                    } label: { Image(systemName: "ellipsis.circle") }
+                    } label: { Label("Options", systemImage: "ellipsis.circle") }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }.fontWeight(.semibold)
@@ -279,7 +279,7 @@ private struct AgentDockFileChanges: View {
             if AgentDockPaths.isInside(path, model.cwd) {
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink(value: AgentDockPath.workspace(.file(AgentDockPaths.relative(path, to: model.cwd)))) {
-                        Image(systemName: "doc.text")
+                        Label("Open File", systemImage: "doc.text")
                     }
                     .accessibilityLabel("Open File")
                 }
@@ -436,6 +436,7 @@ private struct AgentDockGit: View {
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         if !f.staged {
                             Button("Discard", systemImage: "arrow.uturn.backward", role: .destructive) { discarding = f }
+                                .tint(Theme.Swipe.destructive)
                         }
                     }
                     .contextMenu {

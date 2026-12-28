@@ -161,9 +161,9 @@ class HerdrFileQuoteTest {
     /** Files → NOTES.md → the passage page, with [select] held. */
     private fun pick(name: String, select: String) {
         DevFlags.load(Intent().putExtra("ALMA_DEV_FILE_QUOTE_SELECT", select))
-        rule.onNode(hasContentDescription("More")).performClick()
-        waitText("Browse Files", 5_000)
-        rule.onNode(hasText("Browse Files")).performClick()
+        rule.onNode(hasContentDescription("Apps")).performClick()
+        waitText("Files", 5_000)
+        rule.onNode(hasText("Files")).performClick()
         waitText("NOTES.md")
         rule.onNode(hasText("NOTES.md")).performClick()
         rule.waitUntil(15_000) { rule.onAllNodes(hasContentDescription("Quote selection")).fetchSemanticsNodes().isNotEmpty() }

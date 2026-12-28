@@ -40,9 +40,11 @@ func ParseSessionFile(text string) *jsonx.Object {
 	return o
 }
 
-// ClaudeConfigDirs is claudeConfigDirs(home, extra, envDir).
+// ClaudeConfigDirs is claudeConfigDirs(home, extra, envDir), and the folders
+// of the person's further logins.
 func ClaudeConfigDirs(home string, extra []string, envDir string) []string {
-	return uniqNonEmpty(append([]string{envDir, filepath.Join(home, ".claude")}, extra...))
+	dirs := append([]string{envDir, filepath.Join(home, ".claude")}, extra...)
+	return uniqNonEmpty(append(dirs, accountClaudeDirs()...))
 }
 
 func uniqNonEmpty(list []string) []string {
@@ -620,6 +622,25 @@ func FindClaudeTranscript(id, cwd, home string, extra []string, envDir string) s
 	return ""
 }
 
+// ClaudeTranscriptIn is the session's file in one config folder, whatever
+// project it is of; "" for none.
+func ClaudeTranscriptIn(dir, id string) string {
+	if !ValidSessionID(id) {
+		return ""
+	}
+	root := filepath.Join(dir, "projects")
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return ""
+	}
+	for _, e := range entries {
+		if p := filepath.Join(root, e.Name(), id+".jsonl"); exists(p) {
+			return p
+		}
+	}
+	return ""
+}
+
 // realpath is fs.realpathSync (resolved against the working folder).
 func realpath(p string) (string, bool) {
 	if p == "" {
@@ -697,8 +718,18 @@ func mtimeMs(fi os.FileInfo) float64 {
 // FindCodexTranscript is findCodexTranscript(id) over the Codex homes
 // codexHomes gives (CodexHomes): the newest rollout of the session.
 func FindCodexTranscript(id string, homes []string) string {
-	if !ValidSessionID(id) {
+	file, packed := FindCodexRecord(id, homes)
+	if packed {
 		return ""
+	}
+	return file
+}
+
+// FindCodexRecord is FindCodexTranscript that also gives a rollout Codex
+// has packed (codexpacked.go), when the session has no other.
+func FindCodexRecord(id string, homes []string) (file string, packed bool) {
+	if !ValidSessionID(id) {
+		return "", false
 	}
 	// Folders listed once and kept while unchanged (dircache.go). Codex
 	// starts a rollout in today's folder: the newest year, month and two
@@ -711,6 +742,7 @@ func FindCodexTranscript(id string, homes []string) string {
 	}
 	dashed, under, underEnd := "-"+id+".jsonl", "-"+id+"_", "_"+id+".jsonl"
 	mine := func(f string) bool {
+		f = strings.TrimSuffix(f, codexPacked)
 		return strings.HasPrefix(f, "rollout-") && strings.HasSuffix(f, ".jsonl") &&
 			(strings.HasSuffix(f, dashed) || strings.Contains(f, under) || strings.HasSuffix(f, underEnd))
 	}
@@ -732,21 +764,26 @@ func FindCodexTranscript(id string, homes []string) string {
 					dir := filepath.Join(root, y, m, d)
 					lately := thisMonth && di >= newestDay-1
 					for _, f := range list(dir, lately).matches(key, mine) {
-						file := filepath.Join(dir, f)
+						// Codex packs and unpacks in place, and a kept
+						// listing may hold the name from before it did.
+						file, zst := filepath.Join(dir, strings.TrimSuffix(f, codexPacked)), false
 						fi, err := os.Stat(file)
 						if err != nil {
-							continue
+							file, zst = file+codexPacked, true
+							if fi, err = os.Stat(file); err != nil {
+								continue
+							}
 						}
 						at := mtimeMs(fi)
-						if !found || at > bestAt || (at == bestAt && file > best) {
-							best, bestAt, found = file, at, true
+						if !found || (packed && !zst) || (packed == zst && (at > bestAt || (at == bestAt && file > best))) {
+							best, bestAt, packed, found = file, at, zst, true
 						}
 					}
 				}
 			}
 		}
 	}
-	return best
+	return best, packed
 }
 
 // CodexHomes is codex-session.ts codexHomes(home, env) with seen as its

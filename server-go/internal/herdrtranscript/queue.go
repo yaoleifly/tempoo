@@ -8,8 +8,13 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
-// QueuedMessage is HerdrQueuedMessage.
-type QueuedMessage struct{ ID, Text string }
+// QueuedMessage is HerdrQueuedMessage. SendKeys are the keys that have the
+// agent take what waits at its next step, when its screen names them; the
+// apps know Claude Code's by themselves.
+type QueuedMessage struct {
+	ID, Text string
+	SendKeys []string
+}
 
 // QueueJS is the queue as res.json writes it.
 func QueueJS(q []QueuedMessage) []any {
@@ -18,6 +23,13 @@ func QueueJS(q []QueuedMessage) []any {
 		o := jsonx.NewObject()
 		o.Set("id", m.ID)
 		o.Set("text", m.Text)
+		if len(m.SendKeys) > 0 {
+			keys := make([]any, len(m.SendKeys))
+			for j, k := range m.SendKeys {
+				keys[j] = k
+			}
+			o.Set("send_keys", keys)
+		}
 		out[i] = o
 	}
 	return out

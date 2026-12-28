@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { noTeamModelNotice, pickAutomatedTurnModel, type AutomatedTurnModelInputs } from './automated-turn-model';
+import { modelMightStillAnswer, noTeamModelNotice, pickAutomatedTurnModel, type AutomatedTurnModelInputs } from './automated-turn-model';
 
 const ENABLED = ['openai:gpt-5', 'openai:dall-e-3', 'anthropic:claude-opus-4-6'];
 
@@ -77,6 +77,28 @@ describe('pickAutomatedTurnModel', () => {
     it('keeps an unverifiable thread model as a last resort instead of reporting no model', async () => {
         const pick = await pickAutomatedTurnModel(inputs({ threadModel: 'exotic:model', enabledModels: () => [] }));
         expect(pick).toEqual({ model: 'exotic:model', source: 'unverified' });
+    });
+
+    it('keeps the thread model, then the default, when only the list lacks it', async () => {
+        const mightStillAnswer = (m: string) => m === 'openai:late';
+        const both = { threadModel: 'openai:late', defaultModel: 'openai:gpt-5', mightStillAnswer };
+        expect(await pickAutomatedTurnModel(inputs(both))).toEqual({ model: 'openai:late', source: 'thread-unlisted' });
+        expect(await pickAutomatedTurnModel(inputs({ ...both, threadModel: 'openai:off' }))).toEqual({ model: 'openai:gpt-5', source: 'default' });
+        expect(await pickAutomatedTurnModel(inputs({ ...both, threadModel: 'openai:off', defaultModel: 'openai:late' }))).toEqual({
+            model: 'openai:late',
+            source: 'default-unlisted',
+        });
+        expect(await pickAutomatedTurnModel(inputs({ ...both, isAllowed: m => m !== 'openai:late' }))).toEqual({ model: 'openai:gpt-5', source: 'default' });
+    });
+
+    it('tells a model switched off from one the provider did not list', () => {
+        const provider = { enabled: true, availableModels: ['a', { id: 'b' }] };
+        expect(modelMightStillAnswer(provider, 'late')).toBe(true);
+        expect(modelMightStillAnswer({ enabled: true }, 'late')).toBe(true);
+        expect(modelMightStillAnswer(provider, 'a')).toBe(false);
+        expect(modelMightStillAnswer(provider, 'b')).toBe(false);
+        expect(modelMightStillAnswer({ ...provider, enabled: false }, 'late')).toBe(false);
+        expect(modelMightStillAnswer(undefined, 'late')).toBe(false);
     });
 
     it('returns null when this computer has no model at all', async () => {

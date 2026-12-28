@@ -1,6 +1,7 @@
 package herdrtranscript
 
 import (
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -27,6 +28,9 @@ type CodexPane struct {
 	Agent   string
 	Session *CodexPaneSession
 	Status  string
+	// Title is its terminal's, where Codex names the thread it shows
+	// (codextitle.go); Node has none.
+	Title string
 }
 
 // CodexPaneSession is a pane's agent_session.
@@ -664,7 +668,7 @@ func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) boo
 		return t
 	}
 	couldBegin := func(q CodexPane, r Rollout) bool {
-		if given[q.PaneID] || q.Cwd != r.Cwd {
+		if given[q.PaneID] || !sameFolder(q.Cwd, r.Cwd) {
 			return false
 		}
 		l, hasLeft := f.leftOf(q.PaneID)
@@ -755,7 +759,7 @@ func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) boo
 		}
 		var hits []Rollout
 		for _, r := range rollouts {
-			if r.Cwd == p.Cwd && !claimed[r.ID] && r.Started >= t0.at-codexToldLeadMs {
+			if sameFolder(r.Cwd, p.Cwd) && !claimed[r.ID] && r.Started >= t0.at-codexToldLeadMs {
 				if a, ok := f.firstAsk(r); sameAsk(a, ok, t0.ask) {
 					hits = append(hits, r)
 				}
@@ -795,7 +799,7 @@ func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) boo
 		seen := firstSeenOr(p.PaneID)
 		var list []Rollout
 		for _, r := range rollouts {
-			if r.Cwd == p.Cwd && r.Started >= seen-codexLeadMs && !claimed[r.ID] {
+			if sameFolder(r.Cwd, p.Cwd) && r.Started >= seen-codexLeadMs && !claimed[r.ID] {
 				list = append(list, r)
 			}
 		}
@@ -808,6 +812,15 @@ func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) boo
 		give(ft.paneID, ft.list[0].ID)
 	}
 	f.matchWorking(waiting, own, claimed, given, startOf, give, t)
+	// A thread opened from Codex's own list of sessions, of whatever folder.
+	for _, p := range waiting {
+		if given[p.PaneID] {
+			continue
+		}
+		if th := f.titled(p, startOf(p), registry, t); th != nil && !claimed[th.ID] {
+			give(p.PaneID, th.ID)
+		}
+	}
 
 	for _, p := range waiting {
 		if given[p.PaneID] || p.Cwd == "" {
@@ -816,7 +829,7 @@ func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) boo
 		}
 		var mine []Rollout
 		for _, r := range rollouts {
-			if r.Cwd == p.Cwd && r.Started >= startOf(p)-codexLeadMs {
+			if sameFolder(r.Cwd, p.Cwd) && r.Started >= startOf(p)-codexLeadMs {
 				mine = append(mine, r)
 			}
 		}
@@ -867,7 +880,7 @@ func (f *CodexSessionFinder) matchWorking(
 		}
 		rival := false
 		for _, q := range waiting {
-			if q.PaneID != p.PaneID && !given[q.PaneID] && q.Cwd == p.Cwd {
+			if q.PaneID != p.PaneID && !given[q.PaneID] && sameFolder(q.Cwd, p.Cwd) {
 				rival = true
 				break
 			}
@@ -882,7 +895,7 @@ func (f *CodexSessionFinder) matchWorking(
 		var list []Rollout
 		fresh := false
 		for _, r := range f.written(s, t) {
-			if !r.TUI || r.Cwd != p.Cwd || claimed[r.ID] {
+			if !r.TUI || !sameFolder(r.Cwd, p.Cwd) || claimed[r.ID] {
 				continue
 			}
 			if r.Started >= s-codexLeadMs {
@@ -984,7 +997,7 @@ func (f *CodexSessionFinder) matchProcesses(
 		}
 		var first *Rollout
 		for i, r := range rollouts {
-			if r.TUI && has && r.Cwd == cwd && r.Started >= minStart && !claimed[r.ID] {
+			if r.TUI && has && sameFolder(r.Cwd, cwd) && r.Started >= minStart && !claimed[r.ID] {
 				if first == nil || r.Started < first.Started {
 					first = &rollouts[i]
 				}
@@ -1027,7 +1040,7 @@ func (f *CodexSessionFinder) matchProcesses(
 		cwd, has := cwdOf(p.PaneID)
 		var list []Rollout
 		for _, r := range written {
-			if has && r.Cwd == cwd && r.Started < p.Started && r.Written >= p.Started-codexProcessSlackMs && !claimed[r.ID] {
+			if has && sameFolder(r.Cwd, cwd) && r.Started < p.Started && r.Written >= p.Started-codexProcessSlackMs && !claimed[r.ID] {
 				list = append(list, r)
 			}
 		}
@@ -1125,7 +1138,7 @@ func (f *CodexSessionFinder) foreign(p CodexPane, r Rollout, panes []CodexPane, 
 	}
 	own := f.processesOf(ids, t)
 	for _, q := range others {
-		if q.Cwd != r.Cwd || q.session() != "" {
+		if !sameFolder(q.Cwd, r.Cwd) || q.session() != "" {
 			continue
 		}
 		if proc, ok := own.get(q.PaneID); ok {
@@ -1160,7 +1173,7 @@ func (f *CodexSessionFinder) foreign(p CodexPane, r Rollout, panes []CodexPane, 
 				continue
 			}
 		}
-		if !(p.Cwd == r.Cwd && p.Status == "working" && q.Status != "working") {
+		if !(sameFolder(p.Cwd, r.Cwd) && p.Status == "working" && q.Status != "working") {
 			return true
 		}
 	}
@@ -1215,6 +1228,17 @@ func (f *CodexSessionFinder) switched(panes []CodexPane, mayRename func(string) 
 	}
 	registry := f.threadsAt(t)
 	registered := registrySet(registry)
+	// A thread a Codex outside herdr has open is that one's: Codex Desktop at
+	// work in the folder took the pane's chat over until the pane's own
+	// rollout was next written (#170).
+	external := map[string]bool{}
+	for _, p := range f.processList(t) {
+		if p.External {
+			if r := f.meta(p.Rollout); r != nil {
+				external[r.ID] = true
+			}
+		}
+	}
 	var out []Named
 	for _, p := range named {
 		proc, hasProc := own.get(p.PaneID)
@@ -1236,12 +1260,25 @@ func (f *CodexSessionFinder) switched(panes []CodexPane, mayRename func(string) 
 		// and switched B -> A (Discord: 阿肥).
 		if open == nil || open.Side {
 			var pp *CodexProcess
+			start, _ := f.watching.get(p.PaneID)
 			if hasProc {
-				pp = &proc
+				pp, start = &proc, proc.Started
 			}
-			open = f.newestAfter(p, pp, panes, claimed, registry, t)
+			// Its title names the thread it shows, one of another folder too:
+			// the folder's newest is only a guess beside that.
+			if th := f.titled(p, start, registry, t); th != nil {
+				if was, ok := f.renamed.get(p.PaneID); th.ID != p.session() && !claimed[th.ID] && !(ok && was == th.ID) {
+					f.renamed.set(p.PaneID, th.ID)
+					claimed[th.ID] = true
+					out = append(out, Named{PaneID: p.PaneID, SessionID: th.ID})
+				}
+				continue
+			}
+			taken := maps.Clone(claimed)
+			maps.Copy(taken, external)
+			open = f.newestAfter(p, pp, panes, taken, registry, t)
 			if open == nil {
-				open = f.lastWritten(p, pp, panes, claimed, registry, t)
+				open = f.lastWritten(p, pp, panes, taken, registry, t)
 			}
 		}
 		if open == nil || open.Side || open.ID == p.session() || claimed[open.ID] {
@@ -1332,7 +1369,7 @@ func (f *CodexSessionFinder) lastWritten(p CodexPane, proc *CodexProcess, panes 
 	var best *Rollout
 	for i, r := range list {
 		k, isKnown := known[r.ID]
-		if r.TUI && r.Cwd == p.Cwd && r.ID != current && !claimed[r.ID] && !(isKnown && k.Archived) && !(isKnown && k.Side) && r.Written > last+codexMoveMs && !(r.Started >= since && last > 0 && last > r.Started+codexFollowMs) {
+		if r.TUI && sameFolder(r.Cwd, p.Cwd) && r.ID != current && !claimed[r.ID] && !(isKnown && k.Archived) && !(isKnown && k.Side) && r.Written > last+codexMoveMs && !(r.Started >= since && last > 0 && last > r.Started+codexFollowMs) {
 			if best == nil || r.Written > best.Written {
 				best = &list[i]
 			}
@@ -1344,7 +1381,7 @@ func (f *CodexSessionFinder) lastWritten(p CodexPane, proc *CodexProcess, panes 
 	at := best.Written
 	var could []CodexPane
 	for _, o := range panes {
-		if o.PaneID != p.PaneID && o.Agent == "codex" && o.Cwd == p.Cwd && writtenAt(o.session())+codexFollowMs < at {
+		if o.PaneID != p.PaneID && o.Agent == "codex" && sameFolder(o.Cwd, p.Cwd) && writtenAt(o.session())+codexFollowMs < at {
 			could = append(could, o)
 		}
 	}
@@ -1367,7 +1404,7 @@ func (f *CodexSessionFinder) newestAfter(p CodexPane, proc *CodexProcess, panes 
 		return nil
 	}
 	for _, o := range panes {
-		if o.PaneID != p.PaneID && o.Agent == "codex" && o.Cwd == p.Cwd {
+		if o.PaneID != p.PaneID && o.Agent == "codex" && sameFolder(o.Cwd, p.Cwd) {
 			return nil
 		}
 	}
@@ -1382,7 +1419,7 @@ func (f *CodexSessionFinder) newestAfter(p CodexPane, proc *CodexProcess, panes 
 	}
 	var all, list []Rollout
 	for _, r := range f.recentAll(since) {
-		if r.Cwd == p.Cwd {
+		if sameFolder(r.Cwd, p.Cwd) {
 			all = append(all, r)
 			if !r.Side {
 				list = append(list, r)
@@ -1457,7 +1494,7 @@ func (f *CodexSessionFinder) processList(t float64) []CodexProcess {
 func (f *CodexSessionFinder) processesOf(ids map[string]bool, t float64) *omap[CodexProcess] {
 	out := newOmap[CodexProcess]()
 	for _, p := range f.processList(t) {
-		if p.Daemon || !ids[p.PaneID] {
+		if p.Daemon || p.External || !ids[p.PaneID] {
 			continue
 		}
 		had, ok := out.get(p.PaneID)

@@ -11,6 +11,7 @@ import (
 	"context"
 	"math"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -74,7 +75,10 @@ type CoreSessionsDeps struct {
 	Label func(address string, labels *jsonx.Object)
 	// PidAlive is process.kill(pid, 0), for pruning pi-sessions/<pid>.json.
 	PidAlive func(pid float64) bool
-	Now      func() float64
+	// ProcessEnv is what the environment variables names were set to when
+	// process pid started (macproc.Env); nil reads none.
+	ProcessEnv func(pid int, names ...string) map[string]string
+	Now        func() float64
 }
 
 type optNum struct {
@@ -116,6 +120,8 @@ type CoreSessions struct {
 	pi        map[string]float64
 	piScreens map[string]*piScreen
 	piLeft    map[string]piLeftAt
+	// piUnsaved are the panes whose pi keeps its conversation in memory only.
+	piUnsaved map[string]bool
 	// piStarts is when pi processes began, by pid; not ok while asking or
 	// when ps can't say.
 	piStarts        map[float64]optNum
@@ -125,6 +131,7 @@ type CoreSessions struct {
 	piLaunched      map[string]*piLaunch
 	piWatchFrom     optNum
 	piHolders       map[string]string
+	piEnvs          map[float64]piEnvAt
 	// piRead is what each pi process reported, while a snapshot is read
 	// (BeginRead); nil outside one.
 	piRead map[piReadKey]*herdrtranscript.PiPidSession
@@ -239,14 +246,15 @@ func fgArgv(t *jsonx.Object) []string {
 	return strsOf(v)
 }
 
-// piPidOf is piPidOf: a pi's own pid, under the shell on Windows.
+// piPidOf is piPidOf: a pi's own pid, under the shell on Windows and when the
+// shell runs a command.
 func (s *CoreSessions) piPidOf(t *jsonx.Object, agent string) (float64, []string, bool) {
 	pid, _ := numAt(objOf(t.Val("foreground")), "pid")
 	argv, under := fgArgv(t), false
 	if !herdrtranscript.IsPiAgent(agent) {
 		return pid, argv, false
 	}
-	if s.d.Windows && IsShellTerminal(t) {
+	if shellMayHoldAgent(s.d.Windows, t) {
 		if p, a, ok := s.d.Claude.AgentUnderShell(t); ok {
 			pid, argv, under = float64(p), a, true
 		}
@@ -369,6 +377,14 @@ func (s *CoreSessions) piPidSession(t *jsonx.Object, pid float64) *herdrtranscri
 		s.piRead[key] = session
 	}
 	return session
+}
+
+// Unsaved says the pi in a terminal keeps its conversation in memory only
+// (`pi --no-session`): there is no file of it to read.
+func (s *CoreSessions) Unsaved(address string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.piUnsaved[address]
 }
 
 // piExtSession is piExtSession: the session alma-live.ts reported for a pi/omp
@@ -530,12 +546,18 @@ type sessPane struct {
 	pid      float64
 	argv     []string
 	cwd      string
+	// codexCwd is the folder its Codex files its thread under (codexFolder).
+	codexCwd string
 	agent    string
 	session  *jsonx.Object
 	status   string
 	launched string
 	ext      string
-	t        *jsonx.Object
+	// folder is where its pi keeps its sessions; unsaved says it was told to
+	// keep none (`--no-session`).
+	folder  herdrtranscript.PiFolder
+	unsaved bool
+	t       *jsonx.Object
 }
 
 func (p *sessPane) value() string {
@@ -551,7 +573,8 @@ func (p *sessPane) kind() string {
 }
 
 func (p *sessPane) codex() herdrtranscript.CodexPane {
-	c := herdrtranscript.CodexPane{PaneID: p.id, Cwd: p.cwd, Agent: p.agent, Status: p.status}
+	c := herdrtranscript.CodexPane{PaneID: p.id, Cwd: p.codexCwd, Agent: p.agent, Status: p.status}
+	c.Title, _ = p.t.Val("title").(string)
 	if p.session != nil {
 		a, _ := strAt(p.session, "agent")
 		c.Session = &herdrtranscript.CodexPaneSession{Agent: a, Value: p.value()}
@@ -568,7 +591,7 @@ func (s *CoreSessions) paneOf(t *jsonx.Object) *sessPane {
 	// On Windows the foreground is the shell whatever runs in it: a pi's
 	// pid and command line are its own process's, under it.
 	pid, argv, _ := s.piPidOf(t, agent)
-	p := &sessPane{id: addressOf(t), pid: pid, argv: argv, cwd: cwdOf(t), agent: agent, t: t}
+	p := &sessPane{id: addressOf(t), pid: pid, argv: argv, cwd: cwdOf(t), codexCwd: cwdOf(t), agent: agent, t: t}
 	by, _ := labelOf(t, FoundByLabel)
 	if !(agent == "codex" && by != FoundBy) {
 		p.session = s.sessionOf(t, agent)
@@ -578,6 +601,9 @@ func (s *CoreSessions) paneOf(t *jsonx.Object) *sessPane {
 		p.launched = s.piLaunchedAs(p.id, pid, p.value())
 	}
 	p.ext = s.piExtSession(t, agent, pid)
+	if agent == "codex" {
+		p.codexCwd = s.codexFolder(t)
+	}
 	return p
 }
 
@@ -727,9 +753,25 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 	// A pi's label is only Alma's guess unless alma-live.ts reported it for
 	// the foreground pid, so unverified labels are looked at again.
 	var piPanes []*sessPane
+	unsaved := map[string]bool{}
 	for _, p := range panes {
 		if herdrtranscript.IsPiAgent(p.agent) && p.cwd != "" {
+			p.folder, p.unsaved = s.piPlace(p)
+			if !p.unsaved {
+				// A pi that saves names its file from the start.
+				said := s.piPidSession(p.t, p.pid)
+				p.unsaved = said != nil && said.SessionID != "" && said.SessionFile == ""
+			}
+			if p.unsaved {
+				unsaved[p.id] = true
+			}
 			piPanes = append(piPanes, p)
+		}
+	}
+	s.piUnsaved = unsaved
+	for pid := range s.piEnvs {
+		if !slices.ContainsFunc(piPanes, func(p *sessPane) bool { return p.pid == pid }) {
+			delete(s.piEnvs, pid)
 		}
 	}
 	if !s.piWatchFrom.ok {
@@ -826,19 +868,6 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 			authByPane[p.id] = p.launched
 		}
 	}
-	termArgv := func(t *jsonx.Object) []string {
-		raw, ok := t.Val("argv").([]any)
-		if !ok || len(raw) == 0 {
-			return nil
-		}
-		out := make([]string, 0, len(raw))
-		for _, v := range raw {
-			if s, ok := v.(string); ok {
-				out = append(out, s)
-			}
-		}
-		return out
-	}
 	promptByPane := map[string]string{}
 	asksByPane := map[string]string{}
 	for _, p := range piPanes {
@@ -847,7 +876,7 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 		}
 		ask := herdrtranscript.PiArgvPrompt(p.argv)
 		if ask == "" {
-			ask = herdrtranscript.PiArgvPrompt(termArgv(p.t))
+			ask = piLaunchPrompt(p.t, home)
 		}
 		if ask != "" {
 			asksByPane[p.id] = ask
@@ -868,11 +897,11 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 			began = s.pi[p.id]
 		}
 		var hits []herdrtranscript.PiSessionFile
-		for _, f := range herdrtranscript.PiSessionsIn(home, p.cwd, kind) {
+		for _, f := range p.folder.Sessions() {
 			if f.At < began-60_000 || authClaimed[f.ID] {
 				continue
 			}
-			first := herdrtranscript.PiFirstAsk(home, p.cwd, f.ID, kind)
+			first := p.folder.FirstAsk(f.ID)
 			if first != "" && herdrtranscript.SamePiAsk(first, ask) {
 				hits = append(hits, f)
 			}
@@ -881,10 +910,10 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 			continue
 		}
 		hit := hits[0]
-		firstAsk := herdrtranscript.PiFirstAsk(home, p.cwd, hit.ID, kind)
+		firstAsk := p.folder.FirstAsk(hit.ID)
 		contested := false
 		for _, q := range piPanes {
-			if q.id == p.id || q.cwd != p.cwd || q.kind() != kind {
+			if q.id == p.id || q.folder != p.folder {
 				continue
 			}
 			if _, ok := authByPane[q.id]; ok {
@@ -911,7 +940,7 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 	// that one's: the other, seen first, took it, so one chat showed the
 	// other's talk and the other's stayed empty (X: Anthony25794594).
 	// When several start within piStartSlackMs of each other, start time is tied.
-	ownerOf := func(cwd, kind string, at float64, sessionID string) string {
+	ownerOf := func(folder herdrtranscript.PiFolder, at float64, sessionID string) string {
 		type cand struct {
 			id    string
 			start float64
@@ -919,7 +948,7 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 		var cands []cand
 		for _, q := range piPanes {
 			start, ok := startOf(q)
-			if q.cwd != cwd || q.kind() != kind || !ok {
+			if q.folder != folder || !ok {
 				continue
 			}
 			if auth := authByPane[q.id]; sessionID != "" && auth != "" && auth != sessionID {
@@ -986,11 +1015,11 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 			stolen[p.id] = true
 			continue
 		}
-		hadBegan, ok := herdrtranscript.PiSessionBeganAt(home, p.cwd, had, kind)
+		hadBegan, ok := p.folder.BeganAt(had)
 		if !ok {
 			continue
 		}
-		owner := ownerOf(p.cwd, kind, hadBegan, had)
+		owner := ownerOf(p.folder, hadBegan, had)
 		if owner == "" || owner == p.id {
 			continue
 		}
@@ -1024,7 +1053,7 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 		}
 		var peers []*sessPane
 		for _, q := range piPanes {
-			if q.cwd == p.cwd && q.kind() == kind {
+			if q.folder == p.folder {
 				peers = append(peers, q)
 			}
 		}
@@ -1080,7 +1109,7 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 		named := herdrtranscript.PiArgvSession(p.argv)
 		if named == nil {
 			if argvResume := herdrtranscript.PiArgvResumeID(kind, p.argv); argvResume != "" {
-				at, ok := herdrtranscript.PiSessionBeganAt(home, p.cwd, argvResume, kind)
+				at, ok := p.folder.BeganAt(argvResume)
 				if !ok {
 					at = math.Inf(1)
 				}
@@ -1088,7 +1117,7 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 			}
 		}
 		if named == nil && launched != "" {
-			at, ok := herdrtranscript.PiSessionBeganAt(home, p.cwd, launched, kind)
+			at, ok := p.folder.BeganAt(launched)
 			if !ok {
 				at = math.Inf(1)
 			}
@@ -1099,7 +1128,7 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 			var hadBegan float64
 			hasBegan := false
 			if had != "" {
-				hadBegan, hasBegan = herdrtranscript.PiSessionBeganAt(home, p.cwd, had, kind)
+				hadBegan, hasBegan = p.folder.BeganAt(had)
 			}
 			claimed[named.ID] = true
 			cond := !hasBegan || hadBegan < named.At
@@ -1116,7 +1145,7 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 		drop := false
 		if stolen[p.id] {
 			if prev, ok := s.piPrev[p.id]; ok && prev.pid == p.pid && prev.id != had && !claimed[prev.id] {
-				if _, ok := herdrtranscript.PiSessionBeganAt(home, p.cwd, prev.id, kind); ok {
+				if _, ok := p.folder.BeganAt(prev.id); ok {
 					claimed[prev.id] = true
 					found = append(found, foundLabel{address: p.id, value: kind + ":id:" + prev.id})
 					delete(s.piPrev, p.id)
@@ -1159,7 +1188,7 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 		if hasKnown && known != 0 && !herdrtranscript.PiResumes(p.argv) && launched == "" {
 			ownSince, hasOwnSince = known-piStartSlackMs, true
 		}
-		if had != "" && hasOwnSince && !herdrtranscript.PiSessionTouchedSince(home, p.cwd, had, ownSince, kind) {
+		if had != "" && hasOwnSince && !p.folder.TouchedSince(had, ownSince) {
 			had = ""
 			drop = true
 		}
@@ -1175,7 +1204,7 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 			s.readPiScreen(p.id)
 		}
 		if screen := s.piScreens[p.id]; had != "" && screen != nil && screen.fresh && screen.since.ok && !(hasLeft && had == left.id) {
-			written, ok := herdrtranscript.PiSessionWrittenAt(home, p.cwd, had, kind)
+			written, ok := p.folder.WrittenAt(had)
 			if !ok || written < screen.since.v-piStartSlackMs {
 				from := written
 				if !ok {
@@ -1195,7 +1224,7 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 		var hadBegan float64
 		hasBegan := false
 		if had != "" {
-			hadBegan, hasBegan = herdrtranscript.PiSessionBeganAt(home, p.cwd, had, kind)
+			hadBegan, hasBegan = p.folder.BeganAt(had)
 		}
 		aloneForSwitch := alone && !(had != "" && !hasLeft && hasUnknownFinishedChild)
 		// An omp that took up a session (`/resume`, `--resume`) is in it,
@@ -1207,12 +1236,12 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 				others[k] = true
 			}
 			delete(others, had)
-			for _, f := range herdrtranscript.PiSessionsIn(home, p.cwd, kind) {
+			for _, f := range p.folder.Sessions() {
 				if holder, ok := heldBy("", kind, f.ID); (ok && holder != p.id) || childSession(f.At) {
 					others[f.ID] = true
 				}
 			}
-			tookID, tookAt, took := herdrtranscript.OmpActivatedIn(home, p.cwd, began-piStartSlackMs, others)
+			tookID, tookAt, took := p.folder.OmpActivated(began-piStartSlackMs, others)
 			if took && tookID != had && (!hasBegan || tookAt > hadBegan) {
 				claimed[tookID] = true
 				found = append(found, foundLabel{address: p.id, value: kind + ":id:" + tookID})
@@ -1236,8 +1265,8 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 			notOwn[k] = true
 		}
 		if !aloneForSwitch {
-			for _, f := range herdrtranscript.PiSessionsIn(home, p.cwd, kind) {
-				owner := ownerOf(p.cwd, kind, f.At, f.ID)
+			for _, f := range p.folder.Sessions() {
+				owner := ownerOf(p.folder, f.At, f.ID)
 				if (owner != "" && owner != p.id) || (had != "" && owner != p.id) {
 					notOwn[f.ID] = true
 				} else if owner == "" && had == "" && !hasLeft {
@@ -1259,23 +1288,23 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 			var hadWritten float64
 			hasWritten := false
 			if had != "" && !hasLeft {
-				hadWritten, hasWritten = herdrtranscript.PiSessionWrittenAt(home, p.cwd, had, kind)
+				hadWritten, hasWritten = p.folder.WrittenAt(had)
 			}
-			for _, f := range herdrtranscript.PiSessionsIn(home, p.cwd, kind) {
+			for _, f := range p.folder.Sessions() {
 				if holder, ok := heldBy("", kind, f.ID); ok && holder != p.id {
 					notOwn[f.ID] = true
 				} else if childSession(f.At) {
 					notOwn[f.ID] = true
 				} else if hasWritten && f.At < hadWritten-1_000 {
 					notOwn[f.ID] = true
-				} else if ownerOf(p.cwd, kind, f.At, f.ID) != p.id && !herdrtranscript.PiSessionTouchedSince(home, p.cwd, f.ID, watched, kind) {
+				} else if ownerOf(p.folder, f.At, f.ID) != p.id && !p.folder.TouchedSince(f.ID, watched) {
 					notOwn[f.ID] = true
 				}
 			}
 		}
 		var id string
 		if hasLeft && had == "" {
-			id = herdrtranscript.PiSessionIn(home, p.cwd, math.Max(began-60_000, left.from+1), notOwn, alone, left.from+1, kind)
+			id = p.folder.SessionIn(math.Max(began-60_000, left.from+1), notOwn, alone, left.from+1)
 		} else {
 			since := math.Inf(-1)
 			if hasBegan {
@@ -1285,7 +1314,7 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 			if hasOwnSince {
 				writtenSince = ownSince
 			}
-			id = herdrtranscript.PiSessionIn(home, p.cwd, math.Max(began-60_000, since), notOwn, alone && had == "", writtenSince, kind)
+			id = p.folder.SessionIn(math.Max(began-60_000, since), notOwn, alone && had == "", writtenSince)
 		}
 		if id != "" {
 			if originalHad != "" && originalHad != id && !hasLeft && !drop {
@@ -1297,6 +1326,20 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 			found = append(found, foundLabel{address: p.id, value: kind + ":id:" + id})
 		} else if drop {
 			found = append(found, foundLabel{address: p.id})
+		}
+	}
+
+	// A session in a folder of the pi's own is found again by its id alone,
+	// which is all its label says.
+	for _, p := range piPanes {
+		id := p.value()
+		for _, f := range found {
+			if f.address == p.id {
+				_, id, _ = strings.Cut(f.value, ":id:")
+			}
+		}
+		if id != "" {
+			p.folder.Remember(id)
 		}
 	}
 

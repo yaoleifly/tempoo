@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -365,5 +367,199 @@ func TestThreadLoadEmptyShellSurfacesErrorAndRetry(t *testing.T) {
 	ts.err = "transient error"
 	if a.chatShowsLoadState(ts) {
 		t.Fatal("thread with loaded messages must not be replaced by load error UI")
+	}
+}
+
+// A failed DELETE must lift the optimistic tombstone so the authoritative
+// fetch restores the row: both when the failure arrives before the 750ms
+// smoke finishes (so the smoke timer must not drop it a second later) and
+// when the failure arrives after the smoke already dropped it.
+func TestDeleteFailureRestoresMessage(t *testing.T) {
+	for _, slow := range []bool{false, true} {
+		name := "before-smoke-finishes"
+		if slow {
+			name = "after-smoke-finished"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+			gate := make(chan struct{})
+			var gateOnce sync.Once
+			openGate := func() { gateOnce.Do(func() { close(gate) }) }
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("content-type", "application/json")
+				switch {
+				case r.Method == http.MethodDelete && r.URL.Path == "/api/messages/m1":
+					if slow {
+						<-gate
+					}
+					w.WriteHeader(http.StatusInternalServerError)
+					_, _ = w.Write([]byte(`{"error":"delete refused"}`))
+				case r.Method == http.MethodGet && r.URL.Path == "/api/threads/T":
+					_ = json.NewEncoder(w).Encode(api.ThreadWithMessages{
+						Thread: api.Thread{ID: "T", Title: "t"},
+						Messages: []api.Message{
+							{ID: "m1", ThreadID: "T", Message: api.UIMessage{ID: "m1", Role: "user", Parts: []api.Part{{Type: "text", Text: "keep me"}}}},
+							{ID: "m2", ThreadID: "T", Message: api.UIMessage{ID: "m2", Role: "assistant", Parts: []api.Part{{Type: "text", Text: "reply"}}}},
+						},
+					})
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer srv.Close()
+			defer openGate()
+
+			a, posted := watchApp(t, srv)
+			ts := a.state("T")
+			a.openThread("T")
+			drain(posted, 2*time.Second, func() bool { return ts.data != nil && len(ts.data.Messages) == 2 })
+			if ts.data == nil || len(ts.data.Messages) != 2 {
+				t.Fatalf("initial load: %+v", ts.data)
+			}
+
+			a.deleteMessage("T", "m1")
+			if !ts.ledger.IsTombstoned("m1") || !a.mpSmoking("m1") {
+				t.Fatal("optimistic delete did not start tombstone and smoke")
+			}
+
+			hasM1 := func() bool {
+				if ts.data == nil {
+					return false
+				}
+				for _, m := range ts.data.Messages {
+					if m.ID == "m1" {
+						return true
+					}
+				}
+				return false
+			}
+
+			if slow {
+				// Let the 750ms smoke timer fire and drop m1 while DELETE is still pending.
+				drain(posted, 850*time.Millisecond, nil)
+				openGate()
+				if hasM1() || !ts.ledger.IsTombstoned("m1") {
+					t.Fatalf("expected m1 dropped and still tombstoned before slow DELETE failed: present=%v tombstoned=%v", hasM1(), ts.ledger.IsTombstoned("m1"))
+				}
+			}
+
+			drain(posted, 2*time.Second, func() bool { return hasM1() && !ts.ledger.IsTombstoned("m1") })
+			if !hasM1() || ts.ledger.IsTombstoned("m1") {
+				t.Fatalf("failed DELETE did not restore m1: present=%v tombstoned=%v", hasM1(), ts.ledger.IsTombstoned("m1"))
+			}
+			if a.mpSmoking("m1") {
+				t.Fatal("failed DELETE left m1 smoking")
+			}
+
+			// Past the old smoke deadline, the cancelled smoke must not drop m1 again.
+			drain(posted, 900*time.Millisecond, nil)
+			if !hasM1() || ts.ledger.IsTombstoned("m1") {
+				t.Fatalf("m1 vanished again after smoke window: present=%v tombstoned=%v", hasM1(), ts.ledger.IsTombstoned("m1"))
+			}
+		})
+	}
+}
+
+// halfReplyServer answers a thread's read with its whole reply, after failing
+// the first failures of them.
+func halfReplyServer(t *testing.T, failures int32) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("content-type", "application/json")
+		if !strings.HasPrefix(r.URL.Path, "/api/threads/") {
+			w.Write([]byte(`[]`))
+			return
+		}
+		if hits.Add(1) <= failures {
+			w.WriteHeader(http.StatusBadGateway)
+			w.Write([]byte(`{"error":"the other computer didn't answer"}`))
+			return
+		}
+		json.NewEncoder(w).Encode(api.ThreadWithMessages{
+			Thread:   api.Thread{ID: "T", Title: "T"},
+			Messages: []api.Message{replyRow("the whole reply")},
+		})
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &hits
+}
+
+func replyRow(text string) api.Message {
+	return api.Message{ID: "m1", ThreadID: "T", Message: api.UIMessage{ID: "m1", Role: "assistant", Parts: []api.Part{{Type: "text", Text: text}}}}
+}
+
+func quickReadAgain(t *testing.T) {
+	t.Helper()
+	first, longest := readAgainFirst, readAgainMax
+	readAgainFirst, readAgainMax = 5*time.Millisecond, 20*time.Millisecond
+	t.Cleanup(func() { readAgainFirst, readAgainMax = first, longest })
+}
+
+func shownReply(ts *threadState) string {
+	if ts.data == nil || len(ts.data.Messages) == 0 {
+		return ""
+	}
+	return ts.data.Messages[0].Message.Parts[0].Text
+}
+
+// The rest of a reply came while the connection to the other computer was down,
+// and the read that follows the reconnect fails too: it is asked for again, and
+// the half on screen becomes the whole (Discord: watsonldac).
+func TestReplyMissedWhileAwayIsReadUntilItComes(t *testing.T) {
+	quickReadAgain(t)
+	srv, hits := halfReplyServer(t, 3)
+	a, posted := watchApp(t, srv)
+	a.current = "T"
+	ts := a.state("T")
+	ts.data = &api.ThreadWithMessages{Thread: api.Thread{ID: "T"}, Messages: []api.Message{replyRow("the whole")}}
+
+	a.refreshAll() // the socket is back
+	drain(posted, 3*time.Second, func() bool { return shownReply(ts) == "the whole reply" })
+	if got := shownReply(ts); got != "the whole reply" {
+		t.Fatalf("on screen %q after %d reads, want the whole reply", got, hits.Load())
+	}
+	if ts.err != "" || ts.readTries != 0 {
+		t.Fatalf("err %q, tries %d after the read came", ts.err, ts.readTries)
+	}
+	n := hits.Load()
+	drain(posted, 100*time.Millisecond, nil)
+	if hits.Load() != n {
+		t.Fatalf("read again after it came: %d reads, then %d", n, hits.Load())
+	}
+}
+
+// One off screen waits until it is drawn, as for any other change.
+func TestReplyMissedOffScreenIsReadWhenDrawn(t *testing.T) {
+	quickReadAgain(t)
+	srv, hits := halfReplyServer(t, 1)
+	a, posted := watchApp(t, srv)
+	a.current = "other"
+	ts := a.state("T")
+	ts.data = &api.ThreadWithMessages{Thread: api.Thread{ID: "T"}, Messages: []api.Message{replyRow("the whole")}}
+
+	a.fetchThread("T")
+	drain(posted, time.Second, func() bool { return ts.stale })
+	if !ts.stale || hits.Load() != 1 {
+		t.Fatalf("stale %v after %d reads, want it marked and not read off screen", ts.stale, hits.Load())
+	}
+}
+
+// A computer that keeps failing isn't asked forever.
+func TestReadAgainStops(t *testing.T) {
+	quickReadAgain(t)
+	srv, hits := halfReplyServer(t, 1<<30)
+	a, posted := watchApp(t, srv)
+	a.current = "T"
+	ts := a.state("T")
+	ts.data = &api.ThreadWithMessages{Thread: api.Thread{ID: "T"}, Messages: []api.Message{replyRow("the whole")}}
+
+	a.fetchThread("T")
+	drain(posted, 1500*time.Millisecond, nil)
+	if n := int(hits.Load()); n != readAgainTries+1 {
+		t.Fatalf("%d reads, want %d", n, readAgainTries+1)
+	}
+	if got := shownReply(ts); got != "the whole" {
+		t.Fatalf("on screen %q, want what was there", got)
 	}
 }

@@ -134,6 +134,7 @@ func (a *App) msgPtcRow(c *ui.Context, p *theme.Palette, key string, k *msgPtcCa
 		b.Background(rowHover(p))
 	}
 	if has && b.Clicked() {
+		a.w5FloorLetGo(c)
 		s.open[key] = !open
 	}
 	b.Children(func() {
@@ -259,6 +260,7 @@ func (a *App) msgScriptResult(c *ui.Context, p *theme.Palette, pt *api.Part, r *
 					fgc = p.Foreground
 				}
 				if b.Clicked() {
+					a.w5FloorLetGo(c)
 					s.open[key] = !show
 				}
 				b.Children(func() {

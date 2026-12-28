@@ -8,9 +8,12 @@ import (
 	"context"
 	"os"
 	"runtime"
+	"time"
 
+	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/providers"
+	"github.com/yetone/alma/server-go/internal/winpath"
 )
 
 // herdrAgentInstaller runs the vendors' installers (nil: the real one;
@@ -34,6 +37,19 @@ func (s *Server) herdrAgentSetup(rt *herdr.Runtime) {
 		},
 		OnInstalled: func(string) { rt.Installed.Forget() },
 		OnChange:    rt.Hub.Announce,
+	})
+	host := acpsession.Host{GOOS: runtime.GOOS, Home: s.nodeHome(), Getenv: os.Getenv, Environ: os.Environ, FreshPath: winpath.Now}
+	env := herdr.LoginEnv(runtime.GOOS, s.nodeHome(), func() []string {
+		return herdr.CoreEnv(os.Environ(), runtime.GOOS, exe)
+	}, func() string { _, p := host.AugmentedAcpPath(); return p }, 5*time.Minute)
+	herdr.SetAgentLoginEnv(env)
+	rt.AgentUpdates = herdr.NewAgentUpdates(herdr.AgentUpdatesOptions{
+		GOOS: runtime.GOOS, Arch: runtime.GOARCH,
+		Installed: rt.Installed.Kinds,
+		Forget:    rt.Installed.Forget,
+		Env:       env,
+		AgyPath:   host.DefaultAgyBinaryPath(),
+		Setup:     rt.AgentSetup,
 	})
 }
 

@@ -20,6 +20,8 @@ enum MacScope {
         "agent.composer.drafts",
         "agents.workspace",
         "agents.pinned",
+        "agents.pinnedWorkspaces",
+        "agents.later",
         "launch.lastAgentPage",
         "launch.shown",
         "threads.collapsedProjects",

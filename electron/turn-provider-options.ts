@@ -12,7 +12,7 @@
  */
 import type { ReasoningEffort } from './database-schema';
 import { buildDeepSeekProviderOptions, isOpenCodeGoDeepSeek, supportsDeepSeekResponsesApi } from './deepseek-language-model';
-import { resolveReasoningEffort } from './effective-reasoning-effort';
+import { resolveReasoningEffort, saidOff } from './effective-reasoning-effort';
 import { resolveNativeContextManagement } from './native-context-management';
 import { getOpenCodeGoModelApiFormat } from './opencode-go-provider';
 import {
@@ -23,7 +23,9 @@ import {
     getOpenAIReasoningEffort,
     getThinkingBudget,
     shouldSendOpenAIPromptCacheKey,
+    thinkingOffResponses,
 } from './reasoning-provider-options';
+import { thinkingOffFields } from './thinking-off';
 
 export interface TurnProviderOptionsRequest {
     threadId: string;
@@ -212,6 +214,13 @@ export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): Tur
         levels: req.reasoning.levels,
     });
     const reasoningEnabled = effectiveReasoningEffort !== 'off';
+    const thinkingOff = saidOff(
+        modelSupportsReasoning,
+        effectiveReasoningEffort,
+        req.reasoning.requested as ReasoningEffort | null,
+        req.reasoning.threadEffort as ReasoningEffort | null,
+        req.reasoning.projectDefault as ReasoningEffort | null
+    );
 
     // Build provider options based on provider type
     const providerOptions: Record<string, any> = {};
@@ -390,7 +399,7 @@ export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): Tur
     // OpenAI-compatible plugin providers (e.g. cursor-auth): the SDK instance is
     // created with name `plugin-${providerId}`, and @ai-sdk/openai-compatible only
     // reads providerOptions under that exact key.
-    if (isPluginProvider && pluginSdkType === 'openai-compatible' && modelSupportsReasoning) {
+    if (isPluginProvider && pluginSdkType === 'openai-compatible' && (modelSupportsReasoning || thinkingOff)) {
         const compatibleReasoningEffort = getOpenAIReasoningEffort(effectiveReasoningEffort);
         if (compatibleReasoningEffort) {
             const pluginOptionsKey = `plugin-${providerId}`;
@@ -398,6 +407,10 @@ export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): Tur
                 ...(providerOptions[pluginOptionsKey] || {}),
                 reasoningEffort: compatibleReasoningEffort,
             };
+        } else if (thinkingOff) {
+            const off = thinkingOffFields(modelId);
+            const pluginOptionsKey = `plugin-${providerId}`;
+            if (off) providerOptions[pluginOptionsKey] = { ...(providerOptions[pluginOptionsKey] || {}), ...off };
         }
     }
 
@@ -413,6 +426,10 @@ export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): Tur
                 ...(providerOptions[customOptionsKey] || {}),
                 reasoningEffort: compatibleReasoningEffort,
             };
+        } else if (customOptionsKey && thinkingOff && customProviderFormat === 'openai-chat') {
+            // Off has to be said: these models think unless told not to.
+            const off = thinkingOffFields(modelId);
+            if (off) providerOptions[customOptionsKey] = { ...(providerOptions[customOptionsKey] || {}), ...off };
         }
     }
 
@@ -477,6 +494,12 @@ export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): Tur
     // gateway serving deepseek/qwen/… under it hit the same SDK gate.
     if (provider?.type === 'openai' && modelSupportsReasoning && getOpenAIReasoningEffort(effectiveReasoningEffort)) {
         providerOptions.openai = { ...(providerOptions.openai || {}), ...getForcedResponsesReasoningOptions(modelId) };
+    }
+
+    // Off over the Responses API is effort "none" (thinking-off.ts).
+    if (thinkingOff && (provider?.type === 'openai' || customProviderFormat === 'openai-responses')) {
+        const off = thinkingOffResponses(modelId);
+        if (off) providerOptions.openai = { ...(providerOptions.openai || {}), ...off };
     }
 
     // Merge user-configured providerOptions from model settings

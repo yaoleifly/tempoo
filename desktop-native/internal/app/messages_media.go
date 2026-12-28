@@ -327,7 +327,7 @@ type msgImgSet struct {
 
 // msgFileImgSet is the set of a message's image parts that part idx is
 // one of.
-func msgFileImgSet(ts *threadState, m *api.Message, idx int) msgImgSet {
+func (a *App) msgFileImgSet(ts *threadState, m *api.Message, idx int) msgImgSet {
 	tid := ""
 	if ts != nil {
 		tid = ts.id
@@ -339,10 +339,14 @@ func msgFileImgSet(ts *threadState, m *api.Message, idx int) msgImgSet {
 		if pt.Type != "file" || !strings.Contains(pt.MediaType, "image") || pt.URL == "" {
 			continue
 		}
+		u, name, draw := a.msgShown(m.Message.Parts, k) // msg_joined.go
+		if !draw {
+			continue
+		}
 		if k == idx {
 			at = len(imgs)
 		}
-		imgs = append(imgs, api.GwImage{ID: pt.URL, URL: pt.URL, Filename: msgImageName(pt.URL, pt.Filename), MediaType: pt.MediaType, ThreadID: tid, MessageID: m.ID})
+		imgs = append(imgs, api.GwImage{ID: u, URL: u, Filename: msgImageName(u, name), MediaType: pt.MediaType, ThreadID: tid, MessageID: m.ID})
 	}
 	if len(imgs) < 2 || at < 0 {
 		return msgImgSet{}
@@ -499,6 +503,10 @@ func (a *App) msgFilePart(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 			a.cvInlineVideo(c, p, m.ID+":file:"+itoa(idx), pt.URL, maxW, maxH)
 		})
 	case strings.Contains(pt.MediaType, "image"):
+		u, name, draw := a.msgShown(m.Message.Parts, idx) // msg_joined.go
+		if !draw {
+			return
+		}
 		// relative inline-block my-2 group/img, with the Annotate & Edit
 		// button that shows on hover at top-2 right-2.
 		box := ui.Box(key).Margin(6.5, 0).AlignSelf(ui.Start).MaxWidthPercent(100) // w5: inline-block, so the button sits on the image
@@ -508,8 +516,8 @@ func (a *App) msgFilePart(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 			if m.Role() == "user" {
 				maxW, maxH = msgUserImgMaxW, min(maxH, msgUserImgMaxH)
 			}
-			if a.msgImageFit(c, p, ts, pt.URL, pt.Filename, maxW, maxH, radiusXl, true, msgFileImgSet(ts, m, idx)).src != nil {
-				a.msgAnnotateButton(c, ts, pt.URL, msgImageName(pt.URL, pt.Filename), hov)
+			if a.msgImageFit(c, p, ts, u, name, maxW, maxH, radiusXl, true, a.msgFileImgSet(ts, m, idx)).src != nil {
+				a.msgAnnotateButton(c, ts, u, msgImageName(u, name), hov)
 			}
 		})
 	case strings.HasPrefix(pt.MediaType, "text/") || pt.MediaType == "application/json" && strings.HasPrefix(pt.URL, "data:"):

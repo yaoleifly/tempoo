@@ -22,6 +22,15 @@ class LanRoadsTest {
         assertEquals(emptyList<String>(), LanProbe.lanRoads<String>(null, null))
     }
 
+    @Test fun aTailnetCanBeRoutedWithoutAnAndroidVpn() {
+        val cell = "rmnet0"
+        assertEquals(cell, LanProbe.remoteRoad(cell, null, null))
+        assertEquals(wifi, LanProbe.remoteRoad(wifi, null, null))
+        assertEquals(vpn, LanProbe.remoteRoad(wifi, vpn, null))
+        assertEquals(cell, LanProbe.remoteRoad(null, null, cell))
+        assertNull(LanProbe.remoteRoad<String>(null, null, null))
+    }
+
     @Test fun aVpnThatKeepsAppsOffTheWifiStillReachesTheLanThroughItself() = runBlocking {
         // FlClash with "bypass private addresses": binding to the Wi-Fi fails
         // (EPERM), while the tunnel sends 192.168.1.12 straight onto the LAN.

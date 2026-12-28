@@ -172,7 +172,9 @@ type ScreenView struct {
 
 // OpenScreen is serveScreenStream up to its messages: nil with the close
 // for a socket that named no pane (4400).
-func (s *Service) OpenScreen(pane string, conn ScreenConn) (*ScreenView, *ChatClose) {
+//
+// patches is whether the view takes a screen as the rows that changed.
+func (s *Service) OpenScreen(pane string, patches bool, conn ScreenConn) (*ScreenView, *ChatClose) {
 	if s.Runtime == nil {
 		return nil, &ChatClose{1011, "herdr is not available"}
 	}
@@ -192,6 +194,10 @@ func (s *Service) OpenScreen(pane string, conn ScreenConn) (*ScreenView, *ChatCl
 		conn.Send(jsonx.Marshal(obj("type", "closed", "reason", reason)))
 		conn.Close(4404, reason)
 	}, 0)
+	v.stream.patches = patches
+	if r.coreWatch != nil && isCoreID(pane) {
+		v.stream.Watch(func(changed func()) screenWatch { return r.coreWatch(fromCoreID(pane), changed) })
+	}
 	v.stream.Start()
 	v.viewing = r.Use.Viewing(pane)
 	// A desktop's terminal view sends the grid it has room for: a
@@ -240,9 +246,9 @@ func (v *ScreenView) Close() {
 
 // ServeScreen is serveScreenStream on conn until ctx ends (the socket
 // closed); msgs carries the socket's text messages, in order. The
-// socket's pings are the caller's (keepAlive).
-func (s *Service) ServeScreen(ctx context.Context, pane string, conn ScreenConn, msgs <-chan string) {
-	v, closed := s.OpenScreen(pane, conn)
+// socket's pings are the caller's (keepAlive). patches is OpenScreen's.
+func (s *Service) ServeScreen(ctx context.Context, pane string, patches bool, conn ScreenConn, msgs <-chan string) {
+	v, closed := s.OpenScreen(pane, patches, conn)
 	if closed != nil {
 		conn.Close(closed.Code, closed.Reason)
 		return

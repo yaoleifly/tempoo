@@ -17,7 +17,7 @@ func TestMsgShellCmdNamesTheShell(t *testing.T) {
 			Input:  []byte(`{"command":"sleep 99"}`),
 			Output: []byte(`{"bash_id":"sh-2","background":true}`)},
 	}
-	msgNoteShells(m)
+	new(App).msgNoteShells(m)
 	read := func(id string) msgRowLabel {
 		return msgRowFor(&api.Part{Type: "tool-BashOutput", State: "output-available", Input: []byte(`{"bash_id":"` + id + `"}`)})
 	}

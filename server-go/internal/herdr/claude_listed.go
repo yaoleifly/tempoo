@@ -131,18 +131,19 @@ func claudeBuiltIns(listed []AgentModel) []AgentModel {
 
 // claudeListed is Claude Code's list, kept claudeListTTL and refreshed
 // behind the last one, as listedModels; loading while there is none yet. A
-// Claude Code that can't answer isn't asked again for piModelsTTL.
-func (s *Service) claudeListed(fast bool) ([]AgentModel, bool) {
-	m := &s.models
+// Claude Code that can't answer isn't asked again for piModelsTTL. wsl is the
+// distro whose Claude Code it is, "" for this computer's.
+func (s *Service) claudeListed(wsl string, fast bool) ([]AgentModel, bool) {
+	m, key := &s.models, wslListKey(wsl, claudeListKey)
 	m.mu.Lock()
 	s.loadModelsDiskCacheLocked()
-	entry, now := m.cached[claudeListKey], s.clock()
-	failed, hasFailed := m.failed[claudeListKey]
+	entry, now := m.cached[key], s.clock()
+	failed, hasFailed := m.failed[key]
 	if len(entry.models) > 0 && now.Sub(entry.at) < claudeListTTL || hasFailed && now.Sub(failed) < piModelsTTL {
 		m.mu.Unlock()
 		return entry.models, false
 	}
-	run := s.startModelsRefreshLocked(claudeListKey, ClaudeListedModels, "claude", claudeListArgs)
+	run := s.startModelsRefreshLocked(wsl, claudeListKey, ClaudeListedModels, "claude", claudeListArgs)
 	m.mu.Unlock()
 	if len(entry.models) > 0 {
 		return entry.models, false

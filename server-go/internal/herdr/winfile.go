@@ -106,6 +106,9 @@ func winImage(p string, d winFileDeps) winFileAnswer {
 	if strings.ContainsRune(p, 0) {
 		return notFound // realpathSync throws on a NUL
 	}
+	if winOtherServer(p, d) {
+		return notFound
+	}
 	rp, ok := winRealpath(p, d)
 	if !ok {
 		return notFound
@@ -114,6 +117,32 @@ func winImage(p string, d winFileDeps) winFileAnswer {
 		return winFileAnswer{status: http.StatusForbidden, msg: "not a place agents keep images"}
 	}
 	return winFileAnswer{file: rp, typ: typ}
+}
+
+// winOtherServer is whether p is on another computer (\\server\share\…) that
+// none of the places agents keep images is on. Its images are not
+// served, and only looking at one signs in to that computer with the user's
+// account: the path is whatever a reply names.
+func winOtherServer(p string, d winFileDeps) bool {
+	server := func(p string) string {
+		rest, ok := strings.CutPrefix(strings.ReplaceAll(p, "/", `\`), `\\`)
+		if !ok {
+			return ""
+		}
+		host, _, _ := strings.Cut(rest, `\`)
+		return strings.ToLower(host)
+	}
+	host := server(p)
+	switch host {
+	case "", "wsl$", "wsl.localhost": // this computer
+		return false
+	}
+	for _, dir := range []string{d.uploads, d.home, nodepath.Tmpdir("windows", d.getenv)} {
+		if server(dir) == host {
+			return false
+		}
+	}
+	return true
 }
 
 var errWinLink = errors.New("a link or reparse point")

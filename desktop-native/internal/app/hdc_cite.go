@@ -234,7 +234,7 @@ func hdcCiteItemText(it *herdr.ChatItem) string {
 	case herdr.KindAssistant:
 		return it.Text
 	case herdr.KindUser:
-		if it.Queued {
+		if it.Queued || relayNoteOf(it.Text) != nil {
 			return ""
 		}
 		shown, _ := bdSplitContext(hdcDisplayQueued(hdcUserText(it.Text)))

@@ -6,6 +6,8 @@ package app
 // what the built-in Win98 family wears (pseudoyu: "主要只能改配色").
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/theme"
@@ -37,13 +39,23 @@ func (s tcStyle) value() map[string]any {
 }
 
 // tcSchemeName is the scheme picked for the mode (themeConfig.darkTheme
-// in dark mode, else lightTheme).
+// in dark mode, else lightTheme), or "" when it is one of the other mode.
 func (a *App) tcSchemeName(dark bool) string {
 	path := "themeConfig.lightTheme"
 	if dark {
 		path = "themeConfig.darkTheme"
 	}
 	name, _ := a.settingAt(path).(string)
+	if t := tcThemes[name]; t != nil && !tcTypeMatchesMode(t.Type, dark) {
+		return "" // its colours are not worn, so its style is not either
+	}
+	if id, ok := strings.CutPrefix(name, "custom:"); ok {
+		for _, t := range a.tcStore().customs {
+			if t.Name == id && !tcTypeMatchesMode(t.Type, dark) {
+				return ""
+			}
+		}
+	}
 	return name
 }
 

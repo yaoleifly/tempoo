@@ -68,14 +68,20 @@ object ThreadGrouping {
     /**
      * A project's chats in the order they were dragged to on the computer
      * (desktop z9_threadorder.go; Discord: zyd147_79408): chats the order
-     * doesn't know (newer ones) lead in their usual order, the rest follow
-     * in the dragged order.
+     * doesn't know (newer ones) lead, the starred ones first, then the last
+     * created; the rest follow in the dragged order. A project never dragged
+     * has no order, so all of its chats go by when they were created: never
+     * by last use, or a reply would still move them (Discord: 毛丁).
      */
-    fun dragOrdered(threads: List<ChatThread>, order: List<String>?): List<ChatThread> {
-        if (order.isNullOrEmpty() || threads.size < 2) return threads
+    fun dragOrdered(
+        threads: List<ChatThread>, order: List<String>?,
+        isFavorited: (ChatThread) -> Boolean = { it.isFavorited },
+    ): List<ChatThread> {
+        if (threads.size < 2) return threads
         val rank = HashMap<String, Int>()
-        order.forEachIndexed { i, id -> rank.putIfAbsent(id, i) }
-        val (known, fresh) = threads.partition { rank.containsKey(it.id) }
+        order?.forEachIndexed { i, id -> rank.putIfAbsent(id, i) }
+        val (known, unknown) = threads.partition { rank.containsKey(it.id) }
+        val fresh = unknown.sortedWith(compareByDescending<ChatThread> { isFavorited(it) }.thenByDescending { it.createdAt })
         return fresh + known.sortedBy { rank.getValue(it.id) }
     }
 
@@ -103,7 +109,7 @@ object ThreadGrouping {
         }
         var out = buckets.filterKeys { it != UNCATEGORIZED }.map { (k, ts) ->
             val ordered = if (pinnedFirst) projectOrdered(ts, isFavorited) else ts.sortedByDescending { it.updatedAt }
-            val finalThreads = if (threadSort == ProjectThreadSort.Manual) dragOrdered(ordered, threadOrder[k]) else ordered
+            val finalThreads = if (threadSort == ProjectThreadSort.Manual) dragOrdered(ordered, threadOrder[k]) { pinnedFirst && isFavorited(it) } else ordered
             Group(k, map[k], finalThreads)
         }
         out = ordered(out, order, { it.id }, { it.workspace?.name ?: "" })
@@ -130,14 +136,22 @@ object ThreadGrouping {
     /** The chats a group card lists, and how many "Show all" would add.
      *  Folded, the first [RECENT_LIMIT] show, plus the open chat when it sits
      *  further down, so the page beside the list keeps its row. `hidden` is
-     *  null when the group is too short to fold at all. */
-    fun folded(threads: List<ChatThread>, revealed: Boolean, openId: String?, limit: Int = RECENT_LIMIT): Pair<List<ChatThread>, Int?> {
+     *  null when the group is too short to fold at all. Those in [keep]
+     *  (they wait for you) stay out of the fold too. */
+    fun folded(
+        threads: List<ChatThread>,
+        revealed: Boolean,
+        openId: String?,
+        limit: Int = RECENT_LIMIT,
+        keep: Set<String> = emptySet(),
+    ): Pair<List<ChatThread>, Int?> {
         if (threads.size <= limit) return threads to null
         if (revealed) return threads to threads.size - limit
         val shown = threads.take(limit).toMutableList()
-        val i = if (openId == null) -1 else threads.indexOfFirst { it.id == openId }
-        if (i >= limit) shown.add(threads[i])
-        return shown to threads.size - shown.size
+        if (openId != null || keep.isNotEmpty()) {
+            threads.subList(limit, threads.size).filterTo(shown) { it.id == openId || it.id in keep }
+        }
+        return shown to (threads.size - shown.size).takeIf { it > 0 }
     }
 
     /** One row in a Lead-nested list (depth 0 = top-level, 1..MAX_NEST_DEPTH = child);
@@ -177,8 +191,9 @@ object ThreadGrouping {
 
     /** [items] with the chats under each folded Lead left out, as the desktop
      *  sidebar's fold (lead_nest.go): the open chat and the Leads above it
-     *  stay, so the page beside the list keeps its row. */
-    fun foldLeads(items: List<NestedThread>, isFolded: (String) -> Boolean, openId: String?): List<NestedThread> {
+     *  stay, so the page beside the list keeps its row; so do those in
+     *  [kept], which wait for you. */
+    fun foldLeads(items: List<NestedThread>, isFolded: (String) -> Boolean, openId: String?, kept: Set<String> = emptySet()): List<NestedThread> {
         if (items.none { it.kids > 0 }) return items
         val keep = HashSet<String>()
         if (openId != null) {
@@ -186,6 +201,7 @@ object ThreadGrouping {
             var id: String? = openId
             while (id != null && byId.containsKey(id) && keep.add(id)) id = byId[id]?.thread?.leadParentId
         }
+        keep += kept
         val out = ArrayList<NestedThread>(items.size)
         var foldedAt = -1
         for (it in items) {

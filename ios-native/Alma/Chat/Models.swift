@@ -3,20 +3,11 @@
 
 import Foundation
 
-struct ChatThread: Identifiable, Sendable, Equatable {
-    /// The server only auto-names threads whose title is exactly this
-    /// sentinel (see scheduleThreadTitleGeneration in electron/server.ts),
-    /// so the phone must create threads with it verbatim.
-    static let untitled = "New Chat"
-
+/// What a `ChatThread` holds. A field added here gets its line in
+/// `ChatThread` below.
+private struct ChatThreadFields: Sendable, Equatable {
     let id: String
     var title: String
-    /// What to show for a thread that has not been named yet.
-    var displayTitle: String { Self.displayTitle(title) }
-    static func displayTitle(_ title: String) -> String {
-        let t = title.trimmingCharacters(in: .whitespaces)
-        return t.isEmpty || t == untitled ? String(localized: "New chat") : t
-    }
     var model: String?
     /// The chat's own thinking level, as the Mac composer last set it.
     var reasoningEffort: String?
@@ -44,38 +35,33 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     /// herdr follow-up): `metadata.personalRun` on the server. The list
     /// keeps these off the main page, one row away.
     /// Read once from `raw`: the list asks for every chat on each render.
-    private(set) var isBackgroundRun: Bool
+    var isBackgroundRun: Bool
     /// No conversation of the person's, so in no list, search or count: the
     /// hidden thread a bot room's member thinks in (`metadata.botLane`,
-    /// "Room lane · …"), or a team channel. `AppModel.threads` never holds
-    /// one (postmortem/450).
-    private(set) var isHidden: Bool
+    /// "Room lane · …"), a team channel, or a side chat about a coding
+    /// agent's session (`metadata.sideChat`, SideChat.swift). `AppModel.threads`
+    /// never holds one (postmortem/450).
+    var isHidden: Bool
     /// The bot this is (or was) the 1:1 chat of (metadata.botDm).
-    private(set) var botDmId: String?
+    var botDmId: String?
     /// The desktop GTD sidebar's status (`metadata.gtdStatus`): inbox,
     /// todo, in_progress, done or archived. Inbox when unset.
-    private(set) var gtdStatus: String
-    /// Archived on the computer: off Chats and Projects, under Archived.
-    var isArchived: Bool { gtdStatus == "archived" }
+    var gtdStatus: String
     /// Thread labels it carries (`metadata.labelIds`).
-    private(set) var labelIds: [String]
+    var labelIds: [String]
     /// Pinned among the favorites (the GTD sidebar's top), and its order there.
-    private(set) var isFavoritePinned: Bool
-    private(set) var favoritePinnedOrder: Double
+    var isFavoritePinned: Bool
+    var favoritePinnedOrder: Double
     /// Renamed by the person, not named by Alma (`metadata.titleByUser`).
-    private(set) var titleByUser: Bool
+    var titleByUser: Bool
     /// Last read on any device (`metadata.readAt`): a reply that ended
     /// before it is not new here either.
-    private(set) var readAt: Date?
+    var readAt: Date?
     /// Sidebar thread group (`metadata.threadGroup = {id, name}`).
-    private(set) var threadGroup: ThreadGroup?
+    var threadGroup: ThreadGroup?
     /// Persisted parent Lead thread (`metadata.leadParentId`), used to nest
     /// Lead child threads under their main conversation and cascade done/archived.
-    private(set) var leadParentId: String?
-
-    /// The row's switches that are off when they are missing. Not
-    /// `fastMode`: its false is the person's choice, its null is none.
-    static let flags: Set<String> = ["isGenerating", "isFavorited", "isFavoritePinned", "isIncognito", "enableArtifacts"]
+    var leadParentId: String?
 
     init?(_ json: JSONValue) {
         guard let id = json["id"]?.string else { return nil }
@@ -94,9 +80,10 @@ struct ChatThread: Identifiable, Sendable, Equatable {
         activePath = json["metadata"]?["activePath"]?.array?.compactMap(\.string) ?? []
         createdAt = Date.fromISO(json["createdAt"]?.string) ?? Date()
         updatedAt = Date.fromISO(json["updatedAt"]?.string) ?? createdAt
-        raw = json.saying(flags: Self.flags)
+        raw = json.saying(flags: ChatThread.flags)
         isBackgroundRun = !(json["metadata"]?["personalRun"]?.isNull ?? true)
         isHidden = !(json["metadata"]?["botLane"]?.isNull ?? true) || json["metadata"]?["teamChannel"]?.truthy == true
+            || json["metadata"]?["sideChat"]?.object != nil
         botDmId = json["metadata"]?["botDm"]?["botId"]?.string
         let status = json["metadata"]?["gtdStatus"]?.string ?? ""
         gtdStatus = status.isEmpty ? "inbox" : status
@@ -119,10 +106,92 @@ struct ChatThread: Identifiable, Sendable, Equatable {
             leadParentId = nil
         }
     }
+}
+
+/// A chat. One reference to its fields, copied when a shared one is written:
+/// the list sorts, sections and compares every chat it has, and handing 300
+/// bytes and 20 references from hand to hand for each was most of that work
+/// (postmortem 677).
+struct ChatThread: Identifiable, Sendable, Equatable {
+    private final class Box: @unchecked Sendable {
+        var fields: ChatThreadFields
+        init(_ fields: ChatThreadFields) { self.fields = fields }
+    }
+
+    private var box: Box
+    private var own: ChatThreadFields {
+        _read { yield box.fields }
+        _modify {
+            if !isKnownUniquelyReferenced(&box) { box = Box(box.fields) }
+            yield &box.fields
+        }
+    }
+
+    /// The server only auto-names threads whose title is exactly this
+    /// sentinel (see scheduleThreadTitleGeneration in electron/server.ts),
+    /// so the phone must create threads with it verbatim.
+    static let untitled = "New Chat"
+
+    /// The row's switches that are off when they are missing. Not
+    /// `fastMode`: its false is the person's choice, its null is none.
+    static let flags: Set<String> = ["isGenerating", "isFavorited", "isFavoritePinned", "isIncognito", "enableArtifacts"]
+
+    init?(_ json: JSONValue) {
+        guard let fields = ChatThreadFields(json) else { return nil }
+        box = Box(fields)
+    }
 
     mutating func apply(_ json: JSONValue) {
         guard let next = ChatThread(json) else { return }
         self = next
+    }
+
+    static func == (a: ChatThread, b: ChatThread) -> Bool { a.box === b.box || a.box.fields == b.box.fields }
+
+    /// What to show for a thread that has not been named yet.
+    var displayTitle: String { Self.displayTitle(title) }
+    static func displayTitle(_ title: String) -> String {
+        let t = title.trimmingCharacters(in: .whitespaces)
+        return t.isEmpty || t == untitled ? String(localized: "New chat") : t
+    }
+    /// Archived on the computer: off Chats and Projects, under Archived.
+    var isArchived: Bool { gtdStatus == "archived" }
+
+    var id: String { _read { yield box.fields.id } }
+    var isBackgroundRun: Bool { _read { yield box.fields.isBackgroundRun } }
+    var isHidden: Bool { _read { yield box.fields.isHidden } }
+    var botDmId: String? { _read { yield box.fields.botDmId } }
+    var gtdStatus: String { _read { yield box.fields.gtdStatus } }
+    var labelIds: [String] { _read { yield box.fields.labelIds } }
+    var isFavoritePinned: Bool { _read { yield box.fields.isFavoritePinned } }
+    var favoritePinnedOrder: Double { _read { yield box.fields.favoritePinnedOrder } }
+    var titleByUser: Bool { _read { yield box.fields.titleByUser } }
+    var readAt: Date? { _read { yield box.fields.readAt } }
+    var threadGroup: ThreadGroup? { _read { yield box.fields.threadGroup } }
+    var leadParentId: String? { _read { yield box.fields.leadParentId } }
+    var title: String { _read { yield box.fields.title } _modify { yield &own.title } }
+    var model: String? { _read { yield box.fields.model } _modify { yield &own.model } }
+    var reasoningEffort: String? { _read { yield box.fields.reasoningEffort } _modify { yield &own.reasoningEffort } }
+    var fastMode: Bool? { _read { yield box.fields.fastMode } _modify { yield &own.fastMode } }
+    var isGenerating: Bool { _read { yield box.fields.isGenerating } _modify { yield &own.isGenerating } }
+    var isFavorited: Bool { _read { yield box.fields.isFavorited } _modify { yield &own.isFavorited } }
+    var workspaceId: String? { _read { yield box.fields.workspaceId } _modify { yield &own.workspaceId } }
+    var sidebarPinSlot: Int? { _read { yield box.fields.sidebarPinSlot } _modify { yield &own.sidebarPinSlot } }
+    var artifactWorkspaceId: String? { _read { yield box.fields.artifactWorkspaceId } _modify { yield &own.artifactWorkspaceId } }
+    var enableArtifacts: Bool { _read { yield box.fields.enableArtifacts } _modify { yield &own.enableArtifacts } }
+    var skillIds: [String] { _read { yield box.fields.skillIds } _modify { yield &own.skillIds } }
+    var activePath: [String] { _read { yield box.fields.activePath } _modify { yield &own.activePath } }
+    var createdAt: Date { _read { yield box.fields.createdAt } _modify { yield &own.createdAt } }
+    var updatedAt: Date { _read { yield box.fields.updatedAt } _modify { yield &own.updatedAt } }
+    var raw: JSONValue { _read { yield box.fields.raw } _modify { yield &own.raw } }
+
+    /// One of its metadata set here, as the computer will send it back.
+    mutating func setMetadata(_ key: String, _ value: JSONValue) {
+        var o = raw.object ?? [:]
+        var meta = o["metadata"]?.object ?? [:]
+        meta[key] = value
+        o["metadata"] = .object(meta)
+        raw = .object(o)
     }
 }
 
@@ -308,11 +377,11 @@ struct Part: Sendable, Equatable, Identifiable {
         case "step-start": kind = .stepStart
         case "dynamic-tool":
             kind = .tool
-            toolName = json["toolName"]?.string ?? "tool"
+            toolName = Self.cutName(json["toolName"]?.string ?? "tool")
         default:
             if type.hasPrefix("tool-") {
                 kind = .tool
-                toolName = String(type.dropFirst(5))
+                toolName = Self.cutName(type.dropFirst(5))
             } else {
                 kind = .other(type)
             }
@@ -331,6 +400,15 @@ struct Part: Sendable, Equatable, Identifiable {
         if let so = json["streamingOutput"] {
             streamingOutput = StreamingOutput(stdout: so["stdout"]?.string ?? "", stderr: so["stderr"]?.string ?? "")
         }
+    }
+
+    /// An ACP agent's title for a shell call is the whole script, up to
+    /// 100 KB of it, and a name is read at every step of a scroll (#814).
+    /// One line is all that ever shows; `input` and `raw` keep the script.
+    static let nameMax = 1000
+
+    static func cutName(_ s: some StringProtocol) -> String {
+        s.utf8.count <= nameMax ? String(s) : String(s.prefix(nameMax)) + "…"
     }
 
     /// Set by the row that renders the part; parts don't carry their thread.
@@ -385,9 +463,13 @@ struct ReplyTo: Sendable, Equatable {
     /// the Mac has not stored yet (its id is about to change).
     init?(replyingTo message: ChatMessage, text: String) {
         guard !message.isOptimistic, message.role != .system else { return nil }
+        self.init(messageId: message.id, threadId: message.threadId, role: message.role, excerpt: Self.excerpt(of: text))
+    }
+
+    /// `text` on one line, as much of it as is kept.
+    static func excerpt(of text: String) -> String {
         let oneLine = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        self.init(messageId: message.id, threadId: message.threadId, role: message.role,
-                  excerpt: oneLine.count > Self.excerptMax ? String(oneLine.prefix(Self.excerptMax - 1)) + "…" : oneLine)
+        return oneLine.count > excerptMax ? String(oneLine.prefix(excerptMax - 1)) + "…" : oneLine
     }
 
     var json: JSONValue {
@@ -515,6 +597,8 @@ struct ModelInfo: Identifiable, Sendable, Hashable {
     /// It has a Fast mode: a priority service tier, or an ACP agent's own
     /// Fast switch (the desktop composer's cmpSupportsFast).
     let fast: Bool
+    /// Codex offers Ultrafast above Fast (Discord: jimmy).
+    let ultrafast: Bool
     /// Fast is on when the chat never chose (defaultServiceTier priority).
     let fastByDefault: Bool
     /// An ACP agent rather than a provider's model.
@@ -534,6 +618,7 @@ struct ModelInfo: Identifiable, Sendable, Hashable {
         let tiers = caps?["serviceTiers"]?.array?.compactMap(\.string) ?? []
         agent = json["providerType"]?.string == "acp"
         fast = tiers.contains("priority") || (agent && caps?["acpFastMode"]?.bool == true)
+        ultrafast = agent && caps?["acpFastMode"]?.bool == true && caps?["acpUltrafast"]?.bool == true
         fastByDefault = caps?["defaultServiceTier"]?.string == "priority"
     }
 

@@ -50,9 +50,9 @@ type Launch struct {
 	BundleDir string
 	// GoServer is true when Name is the bundled go/alma-server binary.
 	GoServer bool
-	// NodeFallback launches the bundle's runtime/node + lib/server.mjs directly
-	// if the bundled Go server binary is detected to be stale/mismatched.
-	NodeFallback *Launch
+	// GoMissing is true when the bundle should have a Go server and has none
+	// (an antivirus took it, an update was cut short): Name is Node alone.
+	GoMissing bool
 	// Source says where Launch came from, for logs and --self-test.
 	Source string
 }
@@ -139,14 +139,15 @@ func resolveBundle(dir string) *Launch {
 			// caltool/CalTool.app (calendarDateSources.ts) and dev fallbacks.
 			"ALMA_APP_PATH=" + dir,
 		}
-		nodeLaunch := &Launch{Name: node, Args: []string{server}, Env: env, Bundled: true, BundleDir: dir, Source: "bundle: " + dir}
 		// The Go server (server-go's alma-server) answers in front of Node
 		// and runs it as its child; ALMA_GO_SERVER=0 starts Node alone.
-		if goServer := GoServerPath(dir); goServer != "" && os.Getenv("ALMA_GO_SERVER") != "0" {
-			goEnv := append(append([]string(nil), env...), "ALMA_NODE_BIN="+node, "ALMA_NODE_SERVER="+server)
-			return &Launch{Name: goServer, Env: goEnv, Bundled: true, BundleDir: dir, GoServer: true, NodeFallback: nodeLaunch, Source: "bundle (Go): " + dir}
+		goServer := GoServerPath(dir)
+		goOff := os.Getenv("ALMA_GO_SERVER") == "0"
+		if goServer == "" || goOff {
+			return &Launch{Name: node, Args: []string{server}, Env: env, Bundled: true, BundleDir: dir, GoMissing: !goOff, Source: "bundle: " + dir}
 		}
-		return nodeLaunch
+		goEnv := append(append([]string(nil), env...), "ALMA_NODE_BIN="+node, "ALMA_NODE_SERVER="+server)
+		return &Launch{Name: goServer, Env: goEnv, Bundled: true, BundleDir: dir, GoServer: true, Source: "bundle (Go): " + dir}
 	}
 	for _, name := range []string{"alma-server", "alma-server.cmd"} {
 		if p := filepath.Join(dir, "bin", name); isFile(p) {

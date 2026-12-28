@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { hexDist, layoutBoard, mvpFrom, parsePlan, PlanError, pickBase, regionFor, slotsFor, stepMember, minutesIn, type Base, type Member } from './battle';
+import { hexDist, isConflictChoice, layoutBoard, mvpFrom, parsePlan, PlanError, pickBase, regionFor, slotsFor, stepMember, minutesIn, type Base, type Member } from './battle';
 
 const member = (callsign: string, extra: Partial<Member> = {}): Member => ({ callsign, unitId: `u_${callsign}`, role: 'eng', agent: 'claude', state: 'pending', segments: [], cost: 0, ...extra });
+
+describe('conflict choices', () => {
+    it('name a member in any language', () => {
+        const c = { id: 'c1', path: 'a.ts', callsigns: ['小明', 'たろう'] };
+        expect(['owner:小明', 'first:たろう', 'ignore', 'owner:小红', 'owner:小明:x'].map(v => isConflictChoice(v, c as never))).toEqual([true, true, true, false, false]);
+    });
+});
 
 describe('the board', () => {
     const regions = [

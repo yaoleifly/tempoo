@@ -10,7 +10,11 @@ object AgentSearch {
     private val space = Regex("\\s+")
 
     /** Lowercased, accents taken off ("Café" → "cafe"). */
-    fun fold(s: String): String = marks.replace(Normalizer.normalize(s, Normalizer.Form.NFD), "").lowercase()
+    fun fold(s: String): String {
+        // Plain letters have no accents to take off.
+        if (s.all { it.code < 0x80 }) return s.lowercase()
+        return marks.replace(Normalizer.normalize(s, Normalizer.Form.NFD), "").lowercase()
+    }
 
     /** The query's words, folded; none for a blank query. */
     fun terms(query: String): List<String> = query.trim().split(space).filter { it.isNotEmpty() }.map(::fold)
@@ -18,8 +22,24 @@ object AgentSearch {
     /** Whether every term is somewhere in the fields. */
     fun matches(terms: List<String>, fields: List<String?>): Boolean {
         if (terms.isEmpty()) return true
-        val hay = fold(fields.filterNotNull().joinToString("\n"))
+        val hay = hay(fields)
         return terms.all { hay.contains(it) }
+    }
+
+    /** The fields as one folded text, for words to be looked for in. */
+    fun hay(fields: List<String?>): String = fold(fields.filterNotNull().joinToString("\n"))
+
+    /** What each chat can be found by, folded once while a search is open:
+     *  the next letter only looks through it. */
+    class Words {
+        private val kept = HashMap<String, Pair<List<String?>, String>>()
+
+        fun matches(terms: List<String>, id: String, fields: List<String?>): Boolean {
+            if (terms.isEmpty()) return true
+            val had = kept[id]
+            val hay = if (had != null && had.first == fields) had.second else hay(fields).also { kept[id] = fields to it }
+            return terms.all { hay.contains(it) }
+        }
     }
 
     /** What a tab's row and its workspace say about it; the branch of its

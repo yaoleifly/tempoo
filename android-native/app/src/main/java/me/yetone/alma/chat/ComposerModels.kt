@@ -21,7 +21,25 @@ data class PromptInfo(val id: String, val name: String, val content: String) {
             val name = j["name"]?.string ?: return null
             return PromptInfo(id, name, j["content"]?.string ?: "")
         }
+
+        /** The saved prompts a `/` menu lists for what is typed after it. */
+        fun matching(query: String, all: List<PromptInfo>): List<PromptInfo> {
+            val q = query.lowercase()
+            return all.map { it to slashScore(q, it.name, it.content) }.filter { it.second < 3 }.sortedBy { it.second }.map { it.first }
+        }
     }
+}
+
+/** 0 = name prefix, 1 = name substring, 2 = body only, 3 = no match — the
+ *  desktop's ranking, so "desi" puts `design` above a skill that merely
+ *  mentions designing. [q] is lowercase. */
+internal fun slashScore(q: String, name: String, body: String): Int {
+    if (q.isEmpty()) return 0
+    val n = name.lowercase()
+    if (n.startsWith(q)) return 0
+    if (n.contains(q)) return 1
+    if (body.lowercase().contains(q)) return 2
+    return 3
 }
 
 /** A command one of the computer's plugins registered. It runs there. */

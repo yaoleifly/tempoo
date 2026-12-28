@@ -57,10 +57,23 @@ func sendNoDupSetup(t *testing.T) (*App, *api.Socket, *sendServer) {
 	t.Cleanup(hs.Close)
 	a := New()
 	var mu sync.Mutex
-	a.post = func(f func()) { mu.Lock(); defer mu.Unlock(); f() }
+	over := false
+	a.post = func(f func()) {
+		mu.Lock()
+		defer mu.Unlock()
+		if !over {
+			f()
+		}
+	}
 	sock := &api.Socket{URL: "ws" + strings.TrimPrefix(hs.URL, "http")}
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
+	a.ctx = ctx
+	t.Cleanup(func() { // a send still watched ends with its test
+		cancel()
+		mu.Lock()
+		over = true
+		mu.Unlock()
+	})
 	go sock.Run(ctx)
 	deadline := time.Now().Add(5 * time.Second)
 	for sock.Session() == 0 {

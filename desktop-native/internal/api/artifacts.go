@@ -86,6 +86,8 @@ type ArtGitCommit struct {
 	AuthorEmail  string   `json:"authorEmail"`
 	Date         string   `json:"date"`
 	ParentHashes []string `json:"parentHashes"`
+	Pushed       *bool    `json:"pushed,omitempty"` // absent when auto-push is off or unsupported
+	PushError    string   `json:"pushError,omitempty"`
 }
 
 // ArtGitCommitDetail is GitCommitDetail.
@@ -423,7 +425,17 @@ func (c *Client) ArtTerminalCreate(ctx context.Context, workspaceID, threadID, n
 // the workspace ("": the workspace's own); a server that predates the field
 // starts in the workspace's.
 func (c *Client) ArtTerminalCreateIn(ctx context.Context, workspaceID, threadID, name, cwd string) (string, error) {
+	return c.ArtTerminalCreateAt(ctx, workspaceID, threadID, name, cwd, 0, 0)
+}
+
+// ArtTerminalCreateAt is ArtTerminalCreateIn with the grid the terminal is
+// drawn at, so its shell starts at that size (0: not known, the server's
+// 80x24; a server that predates the fields starts there too).
+func (c *Client) ArtTerminalCreateAt(ctx context.Context, workspaceID, threadID, name, cwd string, cols, rows int) (string, error) {
 	body := map[string]any{"workspaceId": workspaceID, "threadId": nil}
+	if cols > 0 && rows > 0 {
+		body["cols"], body["rows"] = cols, rows
+	}
 	if cwd != "" {
 		body["cwd"] = cwd
 	}
@@ -496,6 +508,48 @@ func (c *Client) ArtFileWrites(ctx context.Context, threadID string) ([]json.Raw
 }
 
 // ---- git ----
+
+// ArtGitRepo is a repository in a workspace: its path from the workspace
+// folder, "" for the folder itself.
+type ArtGitRepo struct {
+	Path    string `json:"path"`
+	Changes int    `json:"changes"`
+}
+
+// ArtGitRepos lists the repositories in the workspace folder, with how many
+// files each has changed. An older server has no such route.
+func (c *Client) ArtGitRepos(ctx context.Context, id string) ([]ArtGitRepo, error) {
+	var out struct {
+		Repos []ArtGitRepo `json:"repos"`
+	}
+	err := c.do(ctx, http.MethodGet, artWS(id)+"/git/repos?changes=true", nil, &out)
+	return out.Repos, err
+}
+
+// InRepo is the client whose git calls are for the repository repo inside
+// the workspace; c itself with "", the workspace folder.
+func (c *Client) InRepo(repo string) *Client {
+	if c == nil || repo == "" {
+		return c
+	}
+	d := *c
+	d.repo = repo
+	return &d
+}
+
+// inRepoPath is path with the client's repository, on a workspace's git
+// routes.
+func (c *Client) inRepoPath(path string) string {
+	route, _, _ := strings.Cut(path, "?")
+	if c.repo == "" || !strings.HasPrefix(route, "/api/workspaces/") || !strings.Contains(route, "/git/") {
+		return path
+	}
+	sep := "?"
+	if route != path {
+		sep = "&"
+	}
+	return path + sep + "repo=" + url.QueryEscape(c.repo)
+}
 
 // ArtGitStatus reports the working tree (fetch=true fetches first).
 func (c *Client) ArtGitStatus(ctx context.Context, id string, fetch bool) (*ArtGitStatus, error) {
@@ -570,7 +624,10 @@ func (c *Client) ArtGitDiffStats(ctx context.Context, id string) (add, del, file
 // ArtGitCommit commits the index.
 func (c *Client) ArtGitCommit(ctx context.Context, id, message string) (*ArtGitCommit, error) {
 	var out ArtGitCommit
-	return &out, c.do(ctx, http.MethodPost, artWS(id)+"/git/commit", map[string]any{"message": message}, &out)
+	return &out, c.do(ctx, http.MethodPost, artWS(id)+"/git/commit", map[string]any{
+		"message":                   message,
+		"usePushAfterCommitSetting": true,
+	}, &out)
 }
 
 // ArtGitLog lists commits.

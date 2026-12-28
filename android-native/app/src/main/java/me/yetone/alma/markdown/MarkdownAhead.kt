@@ -17,9 +17,10 @@ import me.yetone.alma.chat.MessageRole
 import me.yetone.alma.chat.PartKind
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.LocalDark
+import me.yetone.alma.design.Theme
 import me.yetone.alma.support.Lru
 import me.yetone.alma.support.readableEverywhere
-import org.commonmark.ext.gfm.tables.TableCell
+import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.Heading
 import org.commonmark.node.Node
@@ -93,7 +94,8 @@ object MarkdownAhead {
     private fun piece(text: String, look: Look?) {
         val onDemand = !LiveTranslator.active && !LiveTranslator.same
         for (block in MdCache.blocks(text)) when (block.kind) {
-            MdKind.Code -> code(block.text, look)
+            // Laid out a few rows at a time as they are drawn: only the colours are made here.
+            MdKind.Code -> if (look != null) parseFence(block.text).let { (language, code) -> CodePaint.ahead(code, language, look.dark) }
             MdKind.Prose -> {
                 if (onDemand) LiveProseMemo.foreign(block.text, LiveTranslator.source, LiveTranslator.target)
                 val doc = MdCache.doc(block.text)
@@ -113,7 +115,8 @@ object MarkdownAhead {
         var n = parent.firstChild
         while (n != null) {
             when (n) {
-                is Paragraph, is TableCell -> look.measure(measuredText(n), paragraphStyle)
+                is Paragraph -> look.measure(measuredText(n), paragraphStyle)
+                is TableBlock -> look.table(n)
                 is Heading -> look.measure(measuredText(n), headingStyle(n.level))
                 is FencedCodeBlock -> code(fenceText(n), look)
                 else -> measure(n, look)
@@ -121,6 +124,9 @@ object MarkdownAhead {
             n = n.next
         }
     }
+
+    private fun Look.table(table: TableBlock) =
+        readableEverywhere { TableWords.ahead(table, density, fonts, TableWords.Look(Theme.accent(dark), Theme.Surface.inlineCode(dark))) }
 
     private fun Look.measure(text: AnnotatedString, style: TextStyle) {
         if (text.isEmpty() || text.length > 4_000) return

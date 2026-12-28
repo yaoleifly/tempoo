@@ -56,6 +56,8 @@ type cvState struct {
 	provChecked bool
 	provModels  int
 	provNone    bool
+	provKnown   bool      // the provider list has been fetched
+	provDirty   bool      // providers changed; refetch on the next frame
 	qs          frQsState // fr_quicksetup.go
 
 	date cvDate

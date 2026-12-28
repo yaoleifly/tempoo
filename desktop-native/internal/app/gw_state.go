@@ -59,6 +59,7 @@ const (
 // copy / save / annotate.
 type gwPic struct {
 	src    ui.ImageSource
+	play   *ui.VideoPlayer // src playing, for a GIF that moves; only gwFull's
 	data   []byte
 	w, h   float32
 	failed bool
@@ -154,11 +155,34 @@ func (a *App) gwURLMissing(img *api.GwImage) bool {
 }
 
 func gwFetchBytes(a *App, client *api.Client, u string) ([]byte, error) {
-	if strings.HasPrefix(u, "data:") {
+	if strings.HasPrefix(u, "data:") && strings.Contains(u, ",") {
 		return cvTeamFetch(a, client, u)
 	}
 	b, _, err := client.GwFetch(a.ctx, u)
 	return b, err
+}
+
+// gwImageClient resolves the originating pane before the fetch leaves the UI
+// thread. A client-only window has no local client, even with a live pane.
+func (a *App) gwImageClient(u string) *api.Client {
+	if key := hdcLbChats[u]; key != "" {
+		if ps := a.hdcSt().panes[key]; ps != nil && ps.sel != nil && ps.sel.Remote {
+			b := ps.sel.Backend
+			if b == nil {
+				return nil
+			}
+			c := api.NewClient(b.Base)
+			c.Remote = true
+			if b.HTTP != nil {
+				c.HTTP = b.HTTP
+			}
+			return c
+		}
+	}
+	if a.client == nil {
+		return a.rcFront().client
+	}
+	return a.client
 }
 
 // gwFull is the picture at u at its own size.
@@ -169,14 +193,16 @@ func (a *App) gwFull(u string) *gwPic {
 	}
 	pic := &gwPic{}
 	s.full[u] = pic
-	client := a.client
+	client := a.gwImageClient(u)
 	go func() {
 		b, err := gwFetchBytes(a, client, u)
 		var src ui.ImageSource
+		var play *ui.VideoPlayer
 		if err == nil {
 			src, err = ui.DecodeImage(b)
 			if err == nil {
 				releaseBitmapPixels(src)
+				play = gifPlayer(b)
 			}
 		}
 		a.update(func() {
@@ -184,7 +210,7 @@ func (a *App) gwFull(u string) *gwPic {
 				pic.failed = true
 				return
 			}
-			pic.src, pic.data = src, b
+			pic.src, pic.play, pic.data = src, play, b
 			pic.w, pic.h = ui.ImageSize(src)
 		})
 	}()

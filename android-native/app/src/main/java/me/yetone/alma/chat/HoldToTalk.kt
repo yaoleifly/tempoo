@@ -178,20 +178,20 @@ object HoldToTalk {
     }
 
     object Words {
-        private val zh: Boolean get() = me.yetone.alma.support.L10n.chinese
-        val placeholder: String get() = if (zh) "按住 说话" else "Hold to talk"
-        val release: String get() = if (zh) "松开 发送" else "Release to send"
-        val releaseToCancel: String get() = if (zh) "松开 取消" else "Release to cancel"
-        val releaseToEdit: String get() = if (zh) "松开 编辑" else "Release to edit"
-        val releaseToPolish: String get() = if (zh) "松开 润色" else "Release to polish"
-        val polish: String get() = if (zh) "润色" else "Polish"
-        val polishing: String get() = if (zh) "正在润色…" else "Polishing…"
-        val polishFailed: String get() = if (zh) "没能润色，放入的是原话" else "Couldn't polish; these are your own words"
-        val cancel: String get() = if (zh) "取消" else "Cancel"
-        val edit: String get() = if (zh) "编辑" else "Edit"
-        val starting: String get() = if (zh) "正在准备…" else "Starting…"
-        val listening: String get() = if (zh) "正在听…" else "Listening…"
-        val sending: String get() = if (zh) "正在识别…" else "Finishing…"
+        private fun p(en: String, zh: String, ko: String) = when (me.yetone.alma.support.L10n.lang) { "zh" -> me.yetone.alma.support.L10n.zh(zh); "ko" -> ko; else -> en }
+        val placeholder: String get() = p("Hold to talk", "按住 说话", "길게 눌러 말하기")
+        val release: String get() = p("Release to send", "松开 发送", "손을 떼면 보내기")
+        val releaseToCancel: String get() = p("Release to cancel", "松开 取消", "손을 떼면 취소")
+        val releaseToEdit: String get() = p("Release to edit", "松开 编辑", "손을 떼면 편집")
+        val releaseToPolish: String get() = p("Release to polish", "松开 润色", "손을 떼면 다듬기")
+        val polish: String get() = p("Polish", "润色", "다듬기")
+        val polishing: String get() = p("Polishing…", "正在润色…", "다듬는 중…")
+        val polishFailed: String get() = p("Couldn't polish; these are your own words", "没能润色，放入的是原话", "다듬지 못해 원래 말을 그대로 넣었어요")
+        val cancel: String get() = p("Cancel", "取消", "취소")
+        val edit: String get() = p("Edit", "编辑", "편집")
+        val starting: String get() = p("Starting…", "正在准备…", "시작하는 중…")
+        val listening: String get() = p("Listening…", "正在听…", "듣는 중…")
+        val sending: String get() = p("Finishing…", "正在识别…", "마무리하는 중…")
     }
 }
 

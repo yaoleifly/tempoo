@@ -1,6 +1,7 @@
 package herdr
 
-// Moving the old herdr's chats into Herdr Core (electron/herdr/migrate.ts).
+// Moving chats between the herdr TUI and Herdr Core, all at once or one by
+// one (server-go/internal/herdr/migration.go).
 // The host's Alma does the moving and says how it goes on /ws/herdr:
 // {"type":"migrate"} for where it stands, {"type":"moved"} for each chat
 // that moved, with its old ids and new ones. Here the pins and mutes move
@@ -13,10 +14,11 @@ import (
 	"time"
 )
 
-// MigrateSkipped is a chat that stayed in the old herdr, and why:
-// "busy" (at work, waiting on the user, or running background work),
-// "running" (a shell running a program), "unsupported" (an agent that
-// can't open its session again) or "failed".
+// MigrateSkipped is a chat that stayed where it was, and why: "busy" (at
+// work, waiting on the user, or running background work), "running" (a
+// shell running a program), "unsupported" (an agent that can't open its
+// session again), "account" (on a login only Herdr Core can open) or
+// "failed".
 type MigrateSkipped struct {
 	PaneID  string
 	Title   string
@@ -46,11 +48,38 @@ type Migration struct {
 	Auto bool
 	// Stuck: chats that won't move by themselves, and why.
 	Stuck []MigrateSkipped
+	// OnCore is how many Herdr Core chats can go back into the herdr TUI; 0
+	// while the TUI is closed, and from an Alma that can't move them all.
+	OnCore int
+	// Stay: the user keeps chats in the herdr TUI, so nothing offers to
+	// move them.
+	Stay bool
+	// Back is the last move of everything back into the herdr TUI.
+	Back MoveBack
 }
+
+// MoveBack is how a move back into the herdr TUI goes.
+type MoveBack struct {
+	Started  bool // one ran or runs since the host's Alma started
+	Running  bool
+	Total    int
+	Done     int
+	Moved    int
+	Current  string
+	Skipped  []MigrateSkipped
+	Error    string
+	Finished bool
+}
+
+// Busy: chats are on their way, either way.
+func (m Migration) Busy() bool { return m.Running || m.Back.Running }
+
+// CanReturn: there are chats that can move back into the herdr TUI.
+func (m Migration) CanReturn() bool { return m.Known && !m.Busy() && m.OnCore > 0 }
 
 // CanStart: there is something to move and Herdr Core can run here.
 func (m Migration) CanStart() bool {
-	return m.Known && !m.Running && m.Legacy > 0 && m.Core != "" && m.Core != string(SetupUnsupported)
+	return m.Known && !m.Busy() && m.Legacy > 0 && m.Core != "" && m.Core != string(SetupUnsupported)
 }
 
 // Waiting is how many chats will still move by themselves.
@@ -68,6 +97,19 @@ func parseMigration(j map[string]any) Migration {
 	m.Core, _ = j["core"].(string)
 	m.Auto = j["auto"] == true
 	m.Stuck = parseSkipped(j["stuck"])
+	m.OnCore, _ = jnum(j, "on_core")
+	m.Stay = j["stay"] == true
+	if b, ok := j["back"].(map[string]any); ok {
+		m.Back.Started = true
+		m.Back.Running = b["running"] == true
+		m.Back.Total, _ = jnum(b, "total")
+		m.Back.Done, _ = jnum(b, "done")
+		m.Back.Moved, _ = jnum(b, "moved")
+		m.Back.Current, _ = b["current"].(string)
+		m.Back.Error, _ = b["error"].(string)
+		_, m.Back.Finished = b["finished_at"].(float64)
+		m.Back.Skipped = parseSkipped(b["skipped"])
+	}
 	if st, ok := j["state"].(map[string]any); ok {
 		m.Started = true
 		m.Running = st["running"] == true
@@ -139,6 +181,7 @@ func (s *Store) takeMoved(m Moved) {
 	var pins, wsPins []string
 	repin, repinWs := false, false
 	var movedGroup *ThreadGroup
+	var movedLater, movedDone int64
 	muteTab, muteWs := false, false
 	s.update(func(st *State) {
 		next := make(map[string]string, len(st.Moves)+1)
@@ -182,10 +225,24 @@ func (s *Store) takeMoved(m Moved) {
 			ng[m.ToTab] = g
 			st.Groups = ng
 		}
+		if u, ok := st.Later[m.FromTab]; ok && u > 0 && m.FromTab != m.ToTab {
+			movedLater = u
+			nl := cloneLaterMap(st.Later)
+			delete(nl, m.FromTab)
+			nl[m.ToTab] = u
+			st.Later = nl
+		}
+		if at := st.DoneTabs[m.FromTab]; at > 0 && m.FromTab != m.ToTab {
+			movedDone = at
+			nd := cloneLaterMap(st.DoneTabs)
+			delete(nd, m.FromTab)
+			nd[m.ToTab] = at
+			st.DoneTabs = nd
+		}
 		muteTab = st.MutedTabs[m.FromTab] && !st.MutedTabs[m.ToTab]
 		muteWs = m.ToWorkspace != "" && st.Muted[m.FromWorkspace] && !st.Muted[m.ToWorkspace]
 	})
-	if !repin && !repinWs && movedGroup == nil && !muteTab && !muteWs {
+	if !repin && !repinWs && movedGroup == nil && movedLater == 0 && movedDone == 0 && !muteTab && !muteWs {
 		return
 	}
 	go func() {
@@ -200,6 +257,14 @@ func (s *Store) takeMoved(m Moved) {
 		if movedGroup != nil {
 			_ = s.SetTabGroup(ctx, m.ToTab, movedGroup)
 			_ = s.SetTabGroup(ctx, m.FromTab, nil)
+		}
+		if movedLater > 0 {
+			_ = s.SetLater(ctx, m.ToTab, movedLater)
+			_ = s.SetLater(ctx, m.FromTab, 0)
+		}
+		if movedDone > 0 {
+			_ = s.SetDone(ctx, m.ToTab, movedDone, true)
+			_ = s.SetDone(ctx, m.FromTab, 0, false)
 		}
 		if muteTab {
 			_ = s.setMuted(ctx, map[string]any{"tab": m.ToTab, "muted": true})
@@ -226,6 +291,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 	s.update(func(st *State) {
 		m := st.Migration
 		m.Started, m.Running, m.Done, m.Moved, m.Total, m.Skipped, m.Error, m.Finished = true, true, 0, 0, m.Legacy, nil, "", false
+		m.Back, m.Stay = MoveBack{}, false
 		st.Migration = m
 	})
 	r, err := s.Backend.Post(ctx, "/api/herdr/migrate", map[string]any{})
@@ -235,6 +301,17 @@ func (s *Store) Migrate(ctx context.Context) error {
 		}
 		return nil
 	}
+	msg := moveErr(r, err)
+	s.update(func(st *State) {
+		m := st.Migration
+		m.Running, m.Error, m.Finished = false, msg, true
+		st.Migration = m
+	})
+	return &AgentError{msg}
+}
+
+// moveErr is why the host's Alma didn't start a move, in its words.
+func moveErr(r Response, err error) string {
 	msg := ""
 	if err != nil {
 		msg = err.Error()
@@ -244,9 +321,30 @@ func (s *Store) Migrate(ctx context.Context) error {
 	if msg == "" {
 		msg = fmt.Sprintf("The computer answered with HTTP %d.", r.Status)
 	}
+	return msg
+}
+
+// AllToTui has the host's Alma move every chat on Herdr Core back into the
+// herdr TUI, and leave them there. It returns once the move has begun;
+// /ws/herdr says how it goes.
+func (s *Store) AllToTui(ctx context.Context) error {
 	s.update(func(st *State) {
 		m := st.Migration
-		m.Running, m.Error, m.Finished = false, msg, true
+		m.Started, m.Finished, m.Auto, m.Stuck, m.Stay = false, false, false, nil, true
+		m.Back = MoveBack{Started: true, Running: true, Total: m.OnCore}
+		st.Migration = m
+	})
+	r, err := s.Backend.Post(ctx, "/api/herdr/move-to-tui", map[string]any{"all": true})
+	if err == nil && r.OK {
+		if j := jobj(r.JSON); j["type"] == "migrate" {
+			s.update(func(st *State) { st.Migration = parseMigration(j) })
+		}
+		return nil
+	}
+	msg := moveErr(r, err)
+	s.update(func(st *State) {
+		m := st.Migration
+		m.Back.Running, m.Back.Error, m.Back.Finished = false, msg, true
 		st.Migration = m
 	})
 	return &AgentError{msg}
@@ -274,13 +372,17 @@ func (s *Store) MoveToTui(ctx context.Context, paneIDs []string) (int, []Migrate
 }
 
 // CanMoveToTui is whether a chat in pane can move back into the herdr TUI:
-// it is on Herdr Core and the herdr TUI runs beside it (its workspaces are
-// in the snapshot).
-func CanMoveToTui(snap Snapshot, pane string) bool {
+// it is on Herdr Core and the herdr TUI runs beside it. The host's Alma
+// says so with OnCore; an older one is taken at the TUI's workspaces in the
+// snapshot, of which it has none once every chat has left it.
+func CanMoveToTui(st State, pane string) bool {
 	if !strings.HasPrefix(pane, "hc:") {
 		return false
 	}
-	for _, w := range snap.Workspaces {
+	if st.Migration.OnCore > 0 {
+		return true
+	}
+	for _, w := range st.Snapshot.Workspaces {
 		if !strings.HasPrefix(w.ID, "hc:") {
 			return true
 		}

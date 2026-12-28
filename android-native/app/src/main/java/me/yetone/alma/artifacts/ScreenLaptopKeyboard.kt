@@ -122,7 +122,7 @@ object ScreenLaptopKeys {
     private fun letters(s: String) = s.map { char(it.toString()) }
 
     private fun mod(m: ScreenModifier, id: String, width: Float = 1f) =
-        ScreenLaptopKey(id, m.glyph, ScreenLaptopKey.Action.Mod(m), width)
+        ScreenLaptopKey(id, if (m.isWord) m.glyph.lowercase() else m.glyph, ScreenLaptopKey.Action.Mod(m), width, word = m.isWord)
 
     val numbers: List<ScreenLaptopKey> = buildList {
         val shifts = "!@#$%^&*()"
@@ -189,6 +189,14 @@ object ScreenLaptopKeys {
         mod(ScreenModifier.Cmd, "cmd.r", 1.25f), mod(ScreenModifier.Opt, "opt.r"),
     )
 
+    /** The same row on Linux, as a PC has it: Super between Ctrl and Alt. */
+    val spaceLinux: List<ScreenLaptopKey> = listOf(
+        ScreenLaptopKey("fn", "fn", ScreenLaptopKey.Action.Fn, word = true),
+        mod(ScreenModifier.Ctrl, "ctrl"), mod(ScreenModifier.Super, "super", 1.25f), mod(ScreenModifier.Opt, "opt"),
+        ScreenLaptopKey("space", "", ScreenLaptopKey.Action.Send("space"), 5f, repeats = true),
+        mod(ScreenModifier.Opt, "opt.r"), mod(ScreenModifier.Super, "super.r", 1.25f),
+    )
+
     private fun arrow(key: String, symbol: String, fn: String, fnLabel: String) =
         ScreenLaptopKey(key, key, ScreenLaptopKey.Action.Send(key), symbol = symbol, fnKey = fn, fnLabel = fnLabel, repeats = true)
 
@@ -201,11 +209,14 @@ object ScreenLaptopKeys {
     val rows: List<List<ScreenLaptopKey>> = listOf(numbers, top, home, bottom, space)
 
     /** The rows the deck shows: under a function row when it has one. */
-    fun rows(function: Boolean, mac: Boolean): List<List<ScreenLaptopKey>> =
-        if (function) listOf(if (mac) functionMac else functionPlain, numbers, top, homeCaps, bottom, space) else rows
+    fun rows(function: Boolean, mac: Boolean, linux: Boolean = false): List<List<ScreenLaptopKey>> {
+        val last = if (linux) spaceLinux else space
+        return if (function) listOf(if (mac) functionMac else functionPlain, numbers, top, homeCaps, bottom, last)
+        else rows.dropLast(1) + listOf(last)
+    }
 
     /** The row's width in key widths (the arrows counted on the last). */
-    fun units(row: List<ScreenLaptopKey>): Float = row.sumOf { it.width.toDouble() }.toFloat() + if (row === space) ARROWS_WIDTH else 0f
+    fun units(row: List<ScreenLaptopKey>): Float = row.sumOf { it.width.toDouble() }.toFloat() + if (row === space || row === spaceLinux) ARROWS_WIDTH else 0f
 }
 
 // MARK: - Metrics
@@ -308,7 +319,7 @@ internal fun ScreenLaptopKeyboard(
     /** The combo each repeating key sent when it went down: a held key
      *  repeats exactly that, though its one-shot modifiers let go. */
     val pending = remember { HashMap<String, String>() }
-    val rows = ScreenLaptopKeys.rows(m.function, live.mediaKeysOffered)
+    val rows = ScreenLaptopKeys.rows(m.function, live.mediaKeysOffered, linux = live.resolvedShortcutPlatform == ScreenShortcutPlatform.Linux)
 
     fun press(k: ScreenLaptopKey) {
         Haptics.impact(Haptics.Impact.Light)

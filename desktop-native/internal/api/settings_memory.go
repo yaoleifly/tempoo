@@ -50,6 +50,18 @@ type MemoryStats struct {
 	// Activity counts the memories from screen activity; a server that
 	// can't tell them apart sends none.
 	Activity float64 `json:"activity"`
+
+	// Extraction is there while the model memories are extracted with fails.
+	Extraction *MemoryExtraction `json:"extraction"`
+}
+
+// MemoryExtraction is why no memories were extracted last time.
+type MemoryExtraction struct {
+	Model   string `json:"model"` // providerId:modelId
+	Error   string `json:"error"`
+	At      string `json:"at"`
+	InARow  int    `json:"inARow"`
+	StoodIn string `json:"stoodIn"` // the chat's model, when it did it instead
 }
 
 // MemoryThread is the id and title of a thread a memory came from.

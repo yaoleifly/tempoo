@@ -42,7 +42,7 @@ func TestTurnProjectRender(t *testing.T) {
 	addWS(t, db, "w5", "Null", "/p/n", 0, `null`, `null`)
 	db.Exec(`INSERT INTO chat_threads (id, workspace_id) VALUES ('t1','w1'), ('t2','w2'), ('t3','w3'), ('t4','w4'), ('t5','w5'), ('t6',NULL), ('t7','gone')`)
 
-	got, err := RenderProjectContext(ctx, db, "t1")
+	got, err := RenderProjectContext(ctx, db, "t1", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,12 +65,12 @@ func TestTurnProjectRender(t *testing.T) {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
 	}
 	// A config alone ({}), named by its path.
-	got, _ = RenderProjectContext(ctx, db, "t2")
+	got, _ = RenderProjectContext(ctx, db, "t2", false)
 	if got != `<project_card project="/p/two" uri="alma://project/w2">`+"\n"+strings.ReplaceAll(tpUpdates, "%ID%", "w2")+"\n</project_card>" {
 		t.Fatalf("config only: %q", got)
 	}
 	for _, id := range []string{"t3", "t4", "t5", "t6", "t7", "nope"} {
-		if got, err := RenderProjectContext(ctx, db, id); err != nil || got != "" {
+		if got, err := RenderProjectContext(ctx, db, id, false); err != nil || got != "" {
 			t.Errorf("%s: %q %v", id, got, err)
 		}
 	}
@@ -78,7 +78,7 @@ func TestTurnProjectRender(t *testing.T) {
 	// What Node reads differently is Node's.
 	addWS(t, db, "w8", "S", "/p/s", 0, `{"brief":"\ud800"}`, nil)
 	db.Exec(`INSERT INTO chat_threads (id, workspace_id) VALUES ('t8','w8')`)
-	if _, err := RenderProjectContext(ctx, db, "t8"); err == nil {
+	if _, err := RenderProjectContext(ctx, db, "t8", false); err == nil {
 		t.Fatal("lone surrogate rendered in Go")
 	}
 
@@ -86,7 +86,7 @@ func TestTurnProjectRender(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO chat_threads (id, workspace_id, metadata) VALUES ('t_iso', 'w1', '{"isolated":true}')`); err != nil {
 		t.Fatal(err)
 	}
-	if isoGot, err := RenderProjectContext(ctx, db, "t_iso"); err != nil || isoGot != "" {
+	if isoGot, err := RenderProjectContext(ctx, db, "t_iso", false); err != nil || isoGot != "" {
 		t.Fatalf("isolated thread should suppress project context, got %q (err=%v)", isoGot, err)
 	}
 }

@@ -62,7 +62,7 @@ type Item struct {
 	Kind    string
 	Time    string // "" is undefined (`e.timestamp || undefined`)
 	From    string // teammate; "" is undefined
-	Summary string // teammate; "" is undefined
+	Summary string // teammate, or what a compaction's notice kept; "" is undefined
 	Text    string
 	Images  []Image // nil is undefined
 	Tool    *Tool

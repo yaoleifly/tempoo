@@ -293,21 +293,44 @@ func (a *App) palAgentRowView(c *ui.Context, p *theme.Palette, t *palAgentHit, s
 	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 		ui.Text(c, t.title).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
 		if t.sub != "" {
-			palSnippet(c, p, t.sub, a.pal.query)
+			a.palSnippet(c, p, t.sub, a.pal.query)
 		}
 	})
 	palFrom(c, p, t.from)
 	palAgo(c, p, t.at)
 }
 
-// palSnippet is a row's second line, the query's words picked out.
-func palSnippet(c *ui.Context, p *theme.Palette, text, query string) {
+// Cache only text runs. Theme colors still come from the current frame.
+type palSnippetCache struct {
+	query string
+	rows  map[string][]hdsMark
+}
+
+func (s *palSnippetCache) marks(text, query string) []hdsMark {
+	if s.query != query || s.rows == nil {
+		s.query = query
+		s.rows = make(map[string][]hdsMark)
+	}
+	if marks, ok := s.rows[text]; ok {
+		return marks
+	}
 	marks := hdsSnippetSpans(oneLine(text), query)
 	if len(marks) > 1 && !marks[0].On {
 		if lead := []rune(marks[0].Text); len(lead) > palSnippetLead {
 			marks[0].Text = "…" + strings.TrimLeft(string(lead[len(lead)-palSnippetLead:]), " …")
 		}
 	}
+	// Bound retention even when results change under the same query.
+	if len(s.rows) >= 256 {
+		clear(s.rows)
+	}
+	s.rows[text] = marks
+	return marks
+}
+
+// palSnippet is a row's second line, the query's words picked out.
+func (a *App) palSnippet(c *ui.Context, p *theme.Palette, text, query string) {
+	marks := a.pal.snippets.marks(text, query)
 	spans := make([]ui.Span, 0, len(marks))
 	for _, m := range marks {
 		sp := ui.Span{Text: m.Text, Size: textXs, Color: p.MutedForeground}

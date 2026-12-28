@@ -106,198 +106,264 @@ private struct SwarmOverview: View {
     let model: SwarmModel
     let snap: SwarmSnapshot
     let open: (SwarmSnapshot.Member) -> Void
-    @State private var armedAt: Date?
+    /// End was tapped once: a second tap within three seconds ends it.
+    @State private var armed = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 24) {
                 goal
-                if let done = snap.info.done { doneCard(done) }
-                progress
-                ForEach(snap.sections()) { sec in
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(sec.title)
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(Theme.Text.secondary)
-                            if !sec.goal.isEmpty {
-                                Text(sec.goal)
-                                    .font(.footnote)
-                                    .foregroundStyle(Theme.Text.tertiary)
-                                    .lineLimit(1)
-                            }
-                        }
-                        .padding(.bottom, 4)
-                        ForEach(sec.members) { m in taskRow(m) }
+                if let done = snap.info.done { finished(done) }
+                if !snap.workers.isEmpty { SwarmProgress(snap: snap) }
+                VStack(alignment: .leading, spacing: 0) {
+                    let sections = snap.sections()
+                    ForEach(sections) { sec in
+                        section(sec, first: sec.id == sections.first?.id)
                     }
                 }
                 if snap.info.done == nil { endButton }
             }
             .padding(.horizontal, 20)
-            .padding(.top, 12)
+            .padding(.top, 14)
             .padding(.bottom, 28)
             .readableColumn()
         }
     }
 
-    private var goal: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(snap.plan.map { $0.goalTitle.isEmpty ? snap.title : $0.goalTitle } ?? snap.title)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(Theme.Text.primary)
-            if let line = snap.plan?.goalLine, !line.isEmpty {
-                Text(line)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.Text.secondary)
+    /// What it is for. The bar says its name: only a goal by another name
+    /// is said again.
+    @ViewBuilder private var goal: some View {
+        let title = snap.plan?.goalTitle ?? "", line = snap.plan?.goalLine ?? ""
+        let named = !title.isEmpty && title != snap.title
+        if named || !line.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                if named {
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(Theme.Text.primary)
+                }
+                if !line.isEmpty {
+                    Text(line)
+                        .font(.subheadline)
+                        .foregroundStyle(named ? Theme.Text.secondary : Theme.Text.primary.opacity(0.88))
+                        .lineSpacing(2)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func doneCard(_ done: SwarmSnapshot.Done) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: "checkmark.circle")
-                .font(.subheadline)
-                .foregroundStyle(Theme.Text.primary)
-            VStack(alignment: .leading, spacing: 2) {
+    private func finished(_ done: SwarmSnapshot.Done) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            SwarmTick(size: 16)
+                .frame(height: 20)
+            VStack(alignment: .leading, spacing: 3) {
                 Text(String(localized: "swarm.finished", defaultValue: "Finished"))
                     .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.Text.primary)
                 if !done.summary.isEmpty {
                     Text(done.summary)
                         .font(.subheadline)
                         .foregroundStyle(Theme.Text.secondary)
+                        .lineSpacing(2)
                 }
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(Theme.Palette.muted.opacity(0.7), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Swarm.fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
-    private var progress: some View {
-        let ws = snap.workers.count
-        let fraction = ws == 0 ? 0 : Double(snap.doneCount) / Double(ws)
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(String(localized: "swarm.progress", defaultValue: "Progress"))
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.Text.secondary)
-                Spacer()
-                Text(String(localized: "swarm.ofDone", defaultValue: "\(snap.doneCount) of \(ws) done"))
-                    .font(.footnote.monospacedDigit())
-                    .foregroundStyle(Theme.Text.secondary)
+    private func section(_ sec: SwarmSnapshot.Section, first: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !first {
+                Rectangle()
+                    .fill(Swarm.line)
+                    .frame(height: 1)
+                    .padding(.top, 10)
+                    .padding(.bottom, 16)
             }
-            GeometryReader { g in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Theme.Palette.muted)
-                    Capsule()
-                        .fill(Theme.Text.primary)
-                        .frame(width: fraction > 0 ? max(5, g.size.width * fraction) : 0)
-                }
-            }
-            .frame(height: 5)
-            .animation(Swarm.morph, value: fraction)
-            HStack(spacing: 8) {
-                ForEach(["working", "waiting", "blocked", "stopped"], id: \.self) { k in tile(k) }
-            }
-        }
-    }
-
-    private func tile(_ k: String) -> some View {
-        let n = snap.count(k)
-        let you = k == "blocked" && n > 0
-        return VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 2) {
-                SwarmDot(state: n == 0 ? "waiting" : k, size: 5.5)
-                Text(Swarm.stateLabel(k))
-                    .font(.caption2)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(sec.title)
+                    .font(.footnote.weight(.medium))
                     .foregroundStyle(Theme.Text.secondary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .layoutPriority(1)
+                if !sec.goal.isEmpty {
+                    Text(sec.goal)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.Text.tertiary)
+                        .lineLimit(1)
+                }
             }
-            Text("\(n)")
-                .font(.title3.weight(.semibold).monospacedDigit())
-                .foregroundStyle(you ? Theme.accent : n == 0 ? Theme.Text.tertiary : Theme.Text.primary)
-                .contentTransition(.numericText())
-                .padding(.leading, 3)
+            .padding(.bottom, 4)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            ForEach(sec.members) { m in taskRow(m) }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 9)
-        .background(you ? Theme.accent.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(you ? Theme.accent.opacity(0.3) : Theme.Surface.separator, lineWidth: 1)
-        }
-        .animation(Swarm.morph, value: n)
     }
 
+    /// A worker and what it has to do; while it works, what it does now.
     private func taskRow(_ m: SwarmSnapshot.Member) -> some View {
-        Button { open(m) } label: {
-            HStack(spacing: 10) {
+        let task = m.state == "working" && !m.activity.isEmpty ? m.activity : snap.task(for: m)
+        return Button { open(m) } label: {
+            HStack(alignment: .top, spacing: 12) {
                 Group {
                     if m.done {
-                        Image(systemName: "checkmark.circle")
-                            .font(.footnote)
-                            .foregroundStyle(Theme.Text.primary)
+                        SwarmTick(size: 14)
                     } else {
                         SwarmDot(state: m.state, size: 7, phase: Double(m.name.count) * 0.13)
                     }
                 }
-                .frame(width: 14)
-                Text(m.name)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.Text.primary)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                Text(m.state == "working" && !m.activity.isEmpty ? m.activity : snap.task(for: m))
-                    .font(.subheadline)
-                    .foregroundStyle(m.done ? Theme.Text.tertiary : Theme.Text.secondary)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text(Swarm.stateLabel(m.state))
-                    .font(.caption)
-                    .foregroundStyle(Swarm.stateLabelColor(m.state))
-                    .lineLimit(1)
-                    .fixedSize()
+                .frame(width: 14, height: 20)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(m.name)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.Text.primary)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        SwarmStateNote(member: m)
+                    }
+                    if !task.isEmpty {
+                        Text(task)
+                            .font(.footnote)
+                            .foregroundStyle(m.done ? Theme.Text.tertiary : Theme.Text.secondary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
+                }
             }
             .padding(.vertical, 9)
-            .padding(.horizontal, 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressableRow)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(m.done ? String(localized: "swarm.done", defaultValue: "Done") : Swarm.stateLabel(m.state))
         .accessibilityHint(String(localized: "swarm.openChat", defaultValue: "Open \(m.name)'s chat"))
     }
 
     private var endButton: some View {
-        TimelineView(.periodic(from: .now, by: 0.5)) { tl in
-            let armed = armedAt.map { tl.date.timeIntervalSince($0) < 3 } ?? false
-            HStack {
-                Spacer()
-                Button {
-                    if armed {
-                        armedAt = nil
-                        Haptics.impact(.medium)
-                        Task { await model.end() }
-                    } else {
-                        Haptics.selection()
-                        withAnimation(Swarm.enter) { armedAt = .now }
-                    }
-                } label: {
-                    Text(armed ? String(localized: "swarm.endConfirm", defaultValue: "Tap again to end") : String(localized: "swarm.end", defaultValue: "End swarm"))
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(armed ? Theme.Text.destructive : Theme.Text.primary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .overlay { Capsule().strokeBorder(armed ? Theme.Text.destructive : Theme.Surface.separator, lineWidth: 1) }
-                        .contentShape(Capsule())
+        Button {
+            if armed {
+                armed = false
+                Haptics.impact(.medium)
+                Task { await model.end() }
+            } else {
+                Haptics.selection()
+                armed = true
+            }
+        } label: {
+            Text(armed ? String(localized: "swarm.endConfirm", defaultValue: "Tap again to end") : String(localized: "swarm.end", defaultValue: "End swarm"))
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(armed ? Theme.Text.destructive : Theme.Text.primary)
+                .padding(.horizontal, 16)
+                .frame(height: 34)
+                .background(armed ? Theme.Text.destructive.opacity(0.1) : Swarm.fill, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.pressable)
+        .disabled(model.sending)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .animation(Swarm.enter, value: armed)
+        .task(id: armed) {
+            guard armed else { return }
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled { armed = false }
+        }
+    }
+}
+
+/// How far the swarm is: a bar with a piece for every worker, and beneath it
+/// how many stand where. Nobody waiting on the person or stopped is not said.
+private struct SwarmProgress: View {
+    let snap: SwarmSnapshot
+
+    var body: some View {
+        let ws = snap.workers
+        let pieces = Swarm.standings.flatMap { k in ws.filter { Swarm.standing($0) == k }.map { _ in k } }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: ws.count > 24 ? 1 : 3) {
+                ForEach(Array(pieces.enumerated()), id: \.offset) { _, k in
+                    Capsule().fill(Swarm.standingColor(k))
                 }
-                .buttonStyle(.pressable)
-                .disabled(model.sending)
+            }
+            .frame(height: 4)
+            .animation(Swarm.morph, value: pieces)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) {
+                    key(pieces)
+                    Spacer(minLength: 0)
+                    ofDone(ws.count)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    ofDone(ws.count)
+                    HStack(spacing: 14) { key(pieces) }
+                }
             }
         }
-        .padding(.top, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(String(localized: "swarm.progress", defaultValue: "Progress"))
+        .accessibilityValue(String(localized: "swarm.ofDone", defaultValue: "\(snap.doneCount) of \(ws.count) done"))
+    }
+
+    private func key(_ pieces: [String]) -> some View {
+        ForEach(Swarm.standings.dropFirst().filter(pieces.contains), id: \.self) { k in
+            HStack(spacing: 6) {
+                Circle().fill(Swarm.standingColor(k)).frame(width: 6, height: 6)
+                Text(Swarm.stateLabel(k))
+                    .foregroundStyle(Theme.Text.secondary)
+                Text("\(pieces.filter { $0 == k }.count)")
+                    .fontWeight(.medium)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Text.primary)
+                    .contentTransition(.numericText())
+            }
+            .font(.footnote)
+            .lineLimit(1)
+            .fixedSize()
+        }
+    }
+
+    private func ofDone(_ total: Int) -> some View {
+        Text(String(localized: "swarm.ofDone", defaultValue: "\(snap.doneCount) of \(total) done"))
+            .font(.footnote.monospacedDigit())
+            .foregroundStyle(Theme.Text.secondary)
+            .lineLimit(1)
+            .fixedSize()
+    }
+}
+
+/// A member's state in a word, when it is news: one at work shows its
+/// breathing dot and what it does, one done its tick.
+private struct SwarmStateNote: View {
+    let member: SwarmSnapshot.Member
+
+    var body: some View {
+        if !member.done, member.state != "working" {
+            Text(Swarm.stateLabel(member.state))
+                .font(.caption)
+                .foregroundStyle(Swarm.stateLabelColor(member.state))
+                .lineLimit(1)
+                .fixedSize()
+        }
+    }
+}
+
+/// Done: a tick cut out of a solid disc.
+private struct SwarmTick: View {
+    var size: CGFloat = 13
+
+    var body: some View {
+        ZStack {
+            Circle().fill(Theme.Text.primary)
+            Image(systemName: "checkmark")
+                .font(.system(size: size * 0.5, weight: .bold))
+                .foregroundStyle(Theme.Surface.background)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }
 
@@ -310,6 +376,8 @@ private struct SwarmBoard: View {
     @State private var draft = ""
     @State private var atBottom = true
     @State private var expanded: Set<Int> = []
+    /// The width a post's text has, to tell a long one by.
+    @State private var textWidth: CGFloat = 0
     @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -326,7 +394,7 @@ private struct SwarmBoard: View {
             if !extraChannels.isEmpty { chips }
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
                         if posts.isEmpty {
                             Text(String(localized: "swarm.noPosts", defaultValue: "Nothing on the board yet"))
                                 .font(.subheadline)
@@ -343,8 +411,8 @@ private struct SwarmBoard: View {
                                 .padding(.vertical, 6)
                         }
                         ForEach(Array(posts.enumerated()), id: \.element.seq) { i, p in
-                            SwarmPostRow(snap: snap, post: p, grouped: grouped(posts, i), expanded: expanded.contains(p.seq)) {
-                                withAnimation(Swarm.enter) { _ = expanded.insert(p.seq) }
+                            SwarmPostRow(post: p, grouped: i > 0 && Swarm.grouped(posts[i - 1], p), width: textWidth, expanded: expanded.contains(p.seq)) {
+                                withAnimation(Swarm.enter) { expanded.formSymmetricDifference([p.seq]) }
                             }
                             .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity))
                         }
@@ -354,9 +422,10 @@ private struct SwarmBoard: View {
                             .onAppear { atBottom = true }
                             .onDisappear { atBottom = false }
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.top, 6)
-                    .padding(.bottom, 10)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { textWidth = $0 - SwarmPostRow.inset }
+                    .padding(.horizontal, 8)
+                    .padding(.top, 2)
+                    .padding(.bottom, 14)
                     .animation(Swarm.enter, value: posts.last?.seq)
                     .readableColumn()
                 }
@@ -368,20 +437,21 @@ private struct SwarmBoard: View {
                 }
                 .onChange(of: channel) { proxy.scrollTo("end", anchor: .bottom) }
             }
+            .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
+                if HideKeyboardButton.shows {
+                    HideKeyboardButton(identifier: "swarmHideKeyboard")
+                        .padding(.trailing, 12)
+                        .padding(.bottom, 8)
+                }
+            }
+            .animation(Motion.snappy, value: HideKeyboardButton.shows)
             composer
         }
     }
 
-    private func grouped(_ posts: [SwarmSnapshot.Post], _ i: Int) -> Bool {
-        guard i > 0 else { return false }
-        let a = posts[i - 1], b = posts[i]
-        guard a.agent == b.agent, a.kind.isEmpty, b.kind.isEmpty, let ta = a.time, let tb = b.time else { return false }
-        return tb.timeIntervalSince(ta) < 120
-    }
-
     private var chips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+            HStack(spacing: 2) {
                 ForEach([""] + ["main"] + extraChannels, id: \.self) { ch in
                     let on = channel == ch
                     Button {
@@ -390,16 +460,17 @@ private struct SwarmBoard: View {
                     } label: {
                         Text(ch.isEmpty ? String(localized: "swarm.allChannels", defaultValue: "All") : "#\(ch)")
                             .font(.footnote.weight(.medium))
-                            .foregroundStyle(on ? Theme.Surface.background : Theme.Text.secondary)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 5)
-                            .background(on ? Theme.Text.primary : Theme.Palette.muted, in: Capsule())
+                            .foregroundStyle(on ? Theme.Text.primary : Theme.Text.secondary)
+                            .padding(.horizontal, 12)
+                            .frame(height: 28)
+                            .background(on ? Swarm.picked : .clear, in: Capsule())
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(.pressable)
                 }
             }
-            .padding(.horizontal, Theme.Spacing.gutter)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
         }
         .animation(.easeOut(duration: 0.15), value: channel)
     }
@@ -425,7 +496,7 @@ private struct SwarmBoard: View {
                     .padding(.leading, 14)
                 Button(action: send) {
                     ZStack {
-                        Circle().fill(canSend ? Theme.Text.primary : Theme.Palette.muted)
+                        Circle().fill(canSend ? Theme.Text.primary : Swarm.fill)
                         if model.sending {
                             ProgressView().controlSize(.mini)
                         } else {
@@ -444,11 +515,11 @@ private struct SwarmBoard: View {
             }
             .background(Theme.Surface.composer, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 8)
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
         .padding(.bottom, 10)
         .readableColumn()
-        .background(alignment: .top) { Rectangle().fill(Theme.Surface.separator.opacity(0.6)).frame(height: 0.5) }
+        .background(alignment: .top) { Rectangle().fill(Swarm.line).frame(height: 1) }
     }
 
     private func send() {
@@ -464,91 +535,123 @@ private struct SwarmBoard: View {
 }
 
 /// A member's monogram: the coordinator solid, the person in the accent,
-/// the monitor an hourglass, every worker the same quiet disc with its
-/// state on the rim.
+/// the monitor an hourglass, every worker the same quiet disc.
 struct SwarmAvatar: View {
-    let snap: SwarmSnapshot
     let name: String
     var size: CGFloat = 26
+    /// Its state, on the disc's shoulder (the Members tab).
+    var member: SwarmSnapshot.Member?
+    /// On a filled row, whose fill is the plain disc's own colour: the disc
+    /// takes the page's instead.
+    var onFill = false
 
     var body: some View {
         let (bg, fg): (Color, Color) = switch name {
         case Swarm.coordinator: (Theme.Text.primary, Theme.Surface.background)
         case Swarm.you: (Theme.accent, Theme.Palette.primaryForeground)
-        default: (Theme.Palette.muted, Theme.Text.primary)
+        default: (onFill ? Theme.Surface.background : Theme.Palette.muted, Theme.Text.primary.opacity(0.85))
         }
         ZStack {
             Circle().fill(bg)
             if name == Swarm.monitor {
                 Image(systemName: "hourglass")
-                    .font(.system(size: size * 0.42, weight: .medium))
+                    .font(.system(size: size * 0.4, weight: .medium))
                     .foregroundStyle(Theme.Text.secondary)
             } else {
                 Text(Swarm.initial(name))
-                    .font(.system(size: size * 0.44, weight: .semibold))
+                    .font(.system(size: size * 0.42, weight: .semibold))
                     .foregroundStyle(fg)
             }
         }
         .frame(width: size, height: size)
         .overlay {
-            if let m = snap.member(name), name != Swarm.coordinator, m.state == "working" || m.state == "blocked" {
-                Circle().strokeBorder(Swarm.stateColor(m.state), lineWidth: 1.5)
+            if let member, !member.isKilled {
+                SwarmMark(member: member)
+                    .position(x: size * 0.85, y: size * 0.85)
             }
         }
         .accessibilityHidden(true)
     }
 }
 
+/// A member's state on the shoulder of its disc, cut out of the page: a dot
+/// that breathes while it works, a tick once it is done.
+private struct SwarmMark: View {
+    let member: SwarmSnapshot.Member
+
+    var body: some View {
+        if member.done {
+            SwarmTick(size: 13)
+                .background(Circle().fill(Theme.Surface.background).padding(-2))
+        } else {
+            SwarmDot(state: member.state, size: 8, phase: Double(member.name.count) * 0.11)
+                .background(Circle().fill(Theme.Surface.background).frame(width: 12, height: 12))
+        }
+    }
+}
+
 private struct SwarmPostRow: View {
-    let snap: SwarmSnapshot
     let post: SwarmSnapshot.Post
+    /// Under the same author's last one: headed once, its number in the
+    /// avatar's place.
     let grouped: Bool
+    let width: CGFloat
     let expanded: Bool
-    let expand: () -> Void
+    let toggle: () -> Void
+
+    private static let avatar: CGFloat = 28
+    /// What the row takes beside its text.
+    static let inset: CGFloat = avatar + 10 + 16
 
     private var mine: Bool { post.names(Swarm.you) }
     private var quiet: Bool { ["stall", "nudge", "system"].contains(post.kind) }
-    private var long: Bool { post.text.filter { $0 == "\n" }.count > 8 || post.text.count > 900 }
 
     var body: some View {
+        let text = post.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let long = Swarm.isLong(text, width: width, font: UIFont.preferredFont(forTextStyle: .subheadline).pointSize)
         HStack(alignment: .top, spacing: 10) {
-            Group {
-                if grouped { Color.clear } else { SwarmAvatar(snap: snap, name: post.agent) }
+            if grouped {
+                number
+                    .frame(width: Self.avatar, height: 20)
+            } else {
+                SwarmAvatar(name: post.agent, size: Self.avatar, onFill: mine)
             }
-            .frame(width: 26, height: 26)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 if !grouped { head }
-                if let badge {
-                    badgeView(badge)
-                }
-                Text(SwarmRichText.make(post.text.trimmingCharacters(in: .whitespacesAndNewlines)))
+                Text(SwarmRichText.make(text))
                     .font(.subheadline)
-                    .foregroundStyle(quiet ? Theme.Text.secondary : Theme.Text.primary.opacity(0.92))
-                    .lineLimit(long && !expanded ? 8 : nil)
+                    .lineSpacing(2)
+                    .foregroundStyle(quiet ? Theme.Text.secondary : Theme.Text.primary.opacity(0.9))
+                    .lineLimit(long && !expanded ? Swarm.clamp : nil)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if long && !expanded {
-                    Button(String(localized: "swarm.more", defaultValue: "More"), action: expand)
-                        .font(.footnote)
-                        .foregroundStyle(Theme.Text.secondary)
-                        .buttonStyle(.plain)
+                if long {
+                    Button(action: toggle) {
+                        Text(expanded ? String(localized: "Show less") : String(localized: "swarm.more", defaultValue: "More"))
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Theme.Text.secondary)
+                            .padding(.vertical, 5)
+                            .padding(.trailing, 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressable)
                 }
             }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        .background(mine ? Theme.accent.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .opacity(quiet ? 0.85 : 1)
-        .padding(.top, grouped ? 0 : 6)
+        .background(mine ? Swarm.fill : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.top, grouped ? 2 : 12)
         .accessibilityElement(children: .combine)
     }
 
     private var head: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
             Text(Swarm.displayName(post.agent))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.Text.primary)
                 .lineLimit(1)
+            if let badge { badgeView(badge) }
             if !post.channel.isEmpty, post.channel != "main" {
                 Text("#\(post.channel)")
                     .font(.caption)
@@ -559,12 +662,20 @@ private struct SwarmPostRow: View {
                 Text(Swarm.clock.string(from: t))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(Theme.Text.tertiary)
+                    .fixedSize()
             }
             Spacer(minLength: 0)
-            Text("#\(post.seq)")
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(Theme.Text.secondary.opacity(0.55))
+            number
         }
+    }
+
+    /// What a #ref in another post means.
+    private var number: some View {
+        Text("#\(post.seq)")
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(Theme.Text.secondary.opacity(0.6))
+            .lineLimit(1)
+            .fixedSize()
     }
 
     private var badge: String? {
@@ -577,22 +688,23 @@ private struct SwarmPostRow: View {
     }
 
     private func badgeView(_ text: String) -> some View {
-        HStack(spacing: 3) {
-            if post.kind == "done" {
-                Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
+        let done = post.kind == "done"
+        return HStack(spacing: 3) {
+            if done {
+                Image(systemName: "checkmark").font(.system(size: 8, weight: .bold))
             }
-            Text(text).font(.caption2.weight(.semibold))
+            Text(text).font(.caption2.weight(.medium))
         }
-        .foregroundStyle(Theme.Text.primary)
+        .foregroundStyle(done ? Theme.Text.primary : Theme.Text.secondary)
         .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-        .background(Theme.Palette.muted, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .padding(.vertical, 2)
+        .padding(.vertical, 1.5)
+        .background(Swarm.fill, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .fixedSize()
     }
 }
 
 /// A post's text with its mentions and refs set apart: @names bold, @you
-/// in the accent on a tint, #refs muted; [done]/[stall] become the badge.
+/// in the accent, #refs muted; [done]/[stall] become the badge.
 enum SwarmRichText {
     private static let token = try! NSRegularExpression(pattern: #"@#?[a-z0-9][a-z0-9_-]*|#\d+\b|\[done\] ?|\[stall\] ?"#, options: [.caseInsensitive])
 
@@ -609,12 +721,7 @@ enum SwarmRichText {
             } else if low.hasPrefix("@") {
                 var s = AttributedString(tok)
                 s.font = .subheadline.weight(.semibold)
-                if low == "@you" {
-                    s.foregroundColor = Theme.accent
-                    s.backgroundColor = Theme.accent.opacity(0.14)
-                } else {
-                    s.foregroundColor = Theme.Text.primary
-                }
+                s.foregroundColor = low == "@you" ? Theme.accent : Theme.Text.primary
                 out += s
             } else {
                 var s = AttributedString(tok)
@@ -643,13 +750,15 @@ private struct SwarmMembers: View {
                 let m = row.member
                 let canKill = !m.isKilled && !m.isCoordinator && snap.info.done == nil
                 Button { open(m) } label: {
-                    SwarmMemberRow(snap: snap, member: m)
-                        .padding(.leading, CGFloat(row.depth) * 22)
+                    SwarmMemberRow(member: m)
+                        // A helper's disc under its worker's name.
+                        .padding(.leading, CGFloat(min(row.depth, 3)) * SwarmMemberRow.step)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressableRow)
                 .disabled(m.isKilled)
                 .listRowInsets(EdgeInsets(top: 9, leading: Theme.Spacing.gutter, bottom: 9, trailing: Theme.Spacing.gutter))
+                .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
                 .swipeActions(edge: .trailing) {
                     if canKill {
@@ -683,75 +792,69 @@ private struct SwarmMembers: View {
 }
 
 private struct SwarmMemberRow: View {
-    let snap: SwarmSnapshot
     let member: SwarmSnapshot.Member
+
+    private static let avatar: CGFloat = 34
+    static let step: CGFloat = avatar + 12
 
     var body: some View {
         let m = member
-        HStack(alignment: .top, spacing: 11) {
-            SwarmAvatar(snap: snap, name: m.name, size: 30)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
+        let line = m.state == "working" && !m.activity.isEmpty ? m.activity : m.brief
+        let runs = [m.agent, m.model].filter { !$0.isEmpty }.joined(separator: " · ")
+        HStack(spacing: 12) {
+            SwarmAvatar(name: m.name, size: Self.avatar, member: m)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
                     Text(m.name)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.Text.primary)
                         .strikethrough(m.isKilled)
                         .lineLimit(1)
+                        .layoutPriority(1)
                     if m.isCoordinator && m.name != Swarm.coordinator {
                         Text(String(localized: "swarm.coordinator", defaultValue: "coordinator"))
                             .font(.caption)
                             .foregroundStyle(Theme.Text.secondary)
-                    }
-                    if m.done {
-                        Image(systemName: "checkmark.circle")
-                            .font(.caption)
-                            .foregroundStyle(Theme.Text.primary)
-                    }
-                    Spacer(minLength: 4)
-                    HStack(spacing: 1) {
-                        SwarmDot(state: m.state, size: 6, phase: Double(m.name.count) * 0.11)
-                        Text(Swarm.stateLabel(m.state))
-                            .font(.caption)
-                            .foregroundStyle(Swarm.stateLabelColor(m.state))
-                    }
-                    .fixedSize()
-                }
-                if m.state == "working" && !m.activity.isEmpty {
-                    Text(m.activity)
-                        .font(.footnote)
-                        .foregroundStyle(Theme.Text.secondary)
-                        .lineLimit(1)
-                    // Still: the state dot says it works; a sweep on every member was noise.
-                } else if !m.brief.isEmpty {
-                    Text(m.brief)
-                        .font(.footnote)
-                        .foregroundStyle(Theme.Text.secondary)
-                        .lineLimit(1)
-                }
-                HStack(spacing: 8) {
-                    let meta = [m.agent, m.model].filter { !$0.isEmpty }.joined(separator: " · ")
-                    if !meta.isEmpty {
-                        Text(meta)
-                            .font(.caption)
-                            .foregroundStyle(Theme.Text.tertiary)
                             .lineLimit(1)
                     }
-                    Label("\(m.posts)", systemImage: "bubble.left")
-                        .labelStyle(SwarmCountLabel())
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(Theme.Text.tertiary)
+                    SwarmStateNote(member: m)
                     if m.unread > 0 && !m.isKilled {
                         Text("\(m.unread)")
                             .font(.caption2.weight(.semibold).monospacedDigit())
                             .foregroundStyle(Theme.Text.primary)
-                            .padding(.horizontal, 6)
-                            .frame(minHeight: 17)
-                            .background(Theme.Palette.muted, in: Capsule())
+                            .padding(.horizontal, 5)
+                            .frame(minWidth: 17, minHeight: 17)
+                            .background(Swarm.picked, in: Capsule())
+                            .fixedSize()
+                    }
+                    Spacer(minLength: 0)
+                    if !runs.isEmpty {
+                        Text(runs)
+                            .font(.caption)
+                            .foregroundStyle(Theme.Text.tertiary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(line)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.Text.secondary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if m.posts > 0 {
+                        Label("\(m.posts)", systemImage: "bubble.left")
+                            .labelStyle(SwarmCountLabel())
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(Theme.Text.tertiary)
+                            .fixedSize()
                     }
                 }
             }
         }
         .opacity(m.isKilled ? 0.45 : 1)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(m.done ? String(localized: "swarm.done", defaultValue: "Done") : Swarm.stateLabel(m.state))
     }
 }
 

@@ -783,6 +783,107 @@ func TestAttachEndsRunsARestartCutOff(t *testing.T) {
 	}
 }
 
+type recoveringHost struct {
+	textHost
+	recovering map[string]bool
+}
+
+func (h recoveringHost) IsRecovering(_ context.Context, threadID string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.recovering[threadID]
+}
+
+func TestAttachPreservesRecoveringRunUntilCompletionOrAbort(t *testing.T) {
+	dir := t.TempDir()
+	st := `{"settings":{"threadId":"main","reportResults":true},"runs":[` +
+		`{"id":"rrec0001","kind":"dispatch","status":"running","threadId":"bg1","startedAt":"` + fixedNow.Add(-time.Minute).UTC().Format(time.RFC3339) + `","title":"Recoverable"},` +
+		`{"id":"rabort01","kind":"dispatch","status":"running","threadId":"bg2","roomThreadId":"room1","goalTaskId":"gt1","startedAt":"` + fixedNow.Add(-time.Minute).UTC().Format(time.RFC3339) + `","title":"Abortable"},` +
+		`{"id":"rdead002","kind":"dispatch","status":"running","threadId":"bg3","roomThreadId":"room1","goalTaskId":"gt2","startedAt":"` + fixedNow.Add(-2*time.Hour).UTC().Format(time.RFC3339) + `","title":"DeadGoal"}]}`
+	if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte(st), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fh := &fakeHost{threads: map[string]bool{"main": true, "bg1": true, "bg2": true, "bg3": true}}
+	rh := recoveringHost{textHost: textHost{fh}, recovering: map[string]bool{"bg1": true, "bg2": true}}
+	a := New(dir, rh)
+	a.now = func() time.Time { return fixedNow }
+	a.sleep = func(time.Duration) {}
+
+	var finMu sync.Mutex
+	finished := map[string]int{}
+	a.OnRunFinished = func(_ context.Context, run *jsonx.Object) {
+		finMu.Lock()
+		finished[sv(run, "id")+":"+sv(run, "status")]++
+		finMu.Unlock()
+	}
+
+	ctx := context.Background()
+	a.Attach(ctx)
+
+	if got := a.GetRun("rrec0001").Val("status"); got != "running" {
+		t.Fatalf("recoverable run failed during Attach: %v", got)
+	}
+	if got := a.GetRun("rabort01").Val("status"); got != "running" {
+		t.Fatalf("abortable recoverable run failed during Attach: %v", got)
+	}
+	if got := a.GetRun("rdead002").Val("status"); got != "failed" {
+		t.Fatalf("non-recoverable dead run should fail at Attach: %v", got)
+	}
+
+	// Recovered thread finishes and still delivers its completion report.
+	a.ThreadEvent(ctx, "generation_completed", obj("threadId", "bg1", "source", "recovery", "assistantMessageId", "a1"))
+	if got := a.GetRun("rrec0001"); got.Val("status") != "done" || sv(got, "reportMessageId") == "" {
+		t.Fatalf("recovered run did not deliver completion report: %s", jsonx.MarshalString(got))
+	}
+
+	// Unrecovered thread aborts cleanly and fires OnRunFinished exactly once even if called twice.
+	fh.mu.Lock()
+	delete(rh.recovering, "bg2")
+	fh.mu.Unlock()
+	if !a.FailUnrecoveredRun(ctx, "bg2") {
+		t.Fatal("expected FailUnrecoveredRun to fail bg2")
+	}
+	if a.FailUnrecoveredRun(ctx, "bg2") {
+		t.Fatal("expected second FailUnrecoveredRun to be idempotent no-op")
+	}
+	if got := a.GetRun("rabort01"); got.Val("status") != "failed" || got.Val("error") != "Interrupted (Alma quit while it ran)" {
+		t.Fatalf("aborted run state: %s", jsonx.MarshalString(got))
+	}
+
+	waitFor(t, fh, func() bool {
+		finMu.Lock()
+		defer finMu.Unlock()
+		return finished["rdead002:failed"] == 1 && finished["rabort01:failed"] == 1 && finished["rrec0001:done"] == 1
+	})
+}
+
+func TestFailStaleRunsNotifiesOnRunFinishedOnce(t *testing.T) {
+	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main"},"runs":[`+
+		`{"id":"rstale01","kind":"dispatch","status":"running","threadId":"bg1","roomThreadId":"room1","goalTaskId":"gt1","startedAt":"`+fixedNow.Add(-7*time.Hour).UTC().Format(time.RFC3339)+`","title":"StaleGoal"}]}`)
+	var finMu sync.Mutex
+	var got []*jsonx.Object
+	a.OnRunFinished = func(_ context.Context, run *jsonx.Object) {
+		finMu.Lock()
+		got = append(got, run)
+		finMu.Unlock()
+	}
+	a.failStaleRuns(context.Background())
+	a.failStaleRuns(context.Background())
+	if st := a.GetRun("rstale01").Val("status"); st != "failed" {
+		t.Fatalf("expected failed, got %v", st)
+	}
+	waitFor(t, h, func() bool {
+		finMu.Lock()
+		defer finMu.Unlock()
+		return len(got) == 1
+	})
+	finMu.Lock()
+	defer finMu.Unlock()
+	if sv(got[0], "goalTaskId") != "gt1" || sv(got[0], "status") != "failed" || sv(got[0], "error") != "Timed out" {
+		t.Fatalf("unexpected callback payload: %s", jsonx.MarshalString(got[0]))
+	}
+}
+
 // A herdr follow-up run always reports its result to the main conversation even
 // when reportResults is off, records reportStatus/reportSkipReason so delivery
 // state is visible, and flushes queued reports as soon as main finishes a turn

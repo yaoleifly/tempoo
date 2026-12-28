@@ -35,6 +35,22 @@ final class HerdrSentTests: XCTestCase {
         XCTAssertEqual(HerdrSent.files(command: "alma send widget '/tmp/w/chart.html'"), ["/tmp/w/chart.html"])
     }
 
+    /// Where the command's output goes is no part of the widget's title.
+    func testTitleWithoutRedirections() {
+        for (cmd, title) in [
+            (#"alma send widget "/tmp/demo.html" "交互预览标题" 2>&1"#, "交互预览标题"),
+            (#"alma send widget /tmp/demo.html Q3 sales >/dev/null 2>&1"#, "Q3 sales"),
+            (#"alma send widget /tmp/demo.html Q3 sales > /tmp/out.log"#, "Q3 sales"),
+            (#"alma send widget /tmp/demo.html Q3 sales &>>/tmp/out.log && echo ok"#, "Q3 sales"),
+            (#"alma send widget /tmp/demo.html Q3 sales 2>&1 | tail -1"#, "Q3 sales"),
+            (#"alma send widget /tmp/demo.html Q3 sales &"#, "Q3 sales"),
+            (#"2>/dev/null alma send widget /tmp/demo.html Top 10 </dev/null"#, "Top 10"),
+            (#"alma send widget /tmp/demo.html "A > B & C < D" "2">&1"#, "A > B & C < D 2"),
+        ] {
+            XCTAssertEqual(HerdrSent.sends(command: cmd), [HerdrSent.Sent(path: "/tmp/demo.html", widget: true, title: title)], cmd)
+        }
+    }
+
     func testShellWords() {
         XCTAssertEqual(HerdrSent.shellWords(#"a "b \"c\" \$d \e" 'f\g'"#), ["a", #"b "c" $d \e"#, #"f\g"#])
         XCTAssertEqual(HerdrSent.shellWords("a&&b||c;d|e&f\ng"), ["a", "&&", "b", "||", "c", ";", "d", "|", "e", "&", "f", ";", "g"])
@@ -50,6 +66,40 @@ final class HerdrSentTests: XCTestCase {
         XCTAssertEqual(HerdrSent.files(tool(done: false)), [])
         XCTAssertEqual(HerdrSent.files(tool(isError: true)), [])
         XCTAssertEqual(HerdrSent.files(tool(name: "Read")), [])
+    }
+
+    private func ran(_ command: String, _ result: String, name: String = "Bash", done: Bool = true, isError: Bool = false) -> [HerdrSent.Sent] {
+        HerdrToolCall(["id": "t1", "name": .string(name), "done": .bool(done), "is_error": .bool(isError),
+                       "input": ["command": .string(command)], "result": .string(result)])!.sent
+    }
+
+    /// The line `alma send` prints says what was sent, whatever the command
+    /// line looks like: a PDF sent with `"$A" send file` had no card, and
+    /// was not under Artifacts.
+    func testWhatTheSendPrinted() {
+        let file = " to the user: it shows in their Alma chat as a file they can open."
+        let widget = " to the user: their Alma chat draws it as a live widget."
+        let pdf = "/Users/me/out/赞助方案（12 月版）.pdf"
+        let sent = [HerdrSent.Sent(path: pdf)]
+        XCTAssertEqual(ran("A=$(command -v alma || echo ~/.local/bin/alma); \"$A\" send file \"\(pdf)\" \"方案\"; echo \"exit $?\"",
+                           "✅ Sent \(pdf)\(file)\nexit 0"), sent)
+        XCTAssertEqual(ran("bash deliver.sh", "made it\r\n✅ Sent \(pdf)\(file)\r\n"), sent)
+        XCTAssertEqual(ran("bash deliver.sh", "✅ Sent \(pdf)\(file)", name: "exec"), sent)
+        // Sent, then a later step failed.
+        XCTAssertEqual(ran("alma send file \"$F\" && false", "✅ Sent \(pdf)\(file)", isError: true), sent)
+        XCTAssertEqual(ran("bash deliver.sh", "✅ Sent \(pdf)\(file)", done: false), [])
+        // Not a line of its own, not a path, not sent.
+        XCTAssertEqual(ran("grep -rn Sent .", "a.txt:3:✅ Sent \(pdf)\(file)"), [])
+        XCTAssertEqual(ran("bash deliver.sh", "✅ Sent r.pdf\(file)"), [])
+        XCTAssertEqual(ran("bash deliver.sh", "✅ Sent text to their Alma chat"), [])
+        // An older CLI's words leave it to the command line.
+        XCTAssertEqual(ran("alma send file /tmp/r.pdf", "✅ Sent r.pdf\(file)"), [HerdrSent.Sent(path: "/tmp/r.pdf")])
+        // A widget has its title from the command, and is drawn only when
+        // the command sent one.
+        let page = "✅ Sent /tmp/w.html\(widget)"
+        XCTAssertEqual(ran("alma send widget /tmp/w.html Q3 sales", page), [HerdrSent.Sent(path: "/tmp/w.html", widget: true, title: "Q3 sales")])
+        XCTAssertEqual(ran("\"$A\" send widget \"$W\"", page), [HerdrSent.Sent(path: "/tmp/w.html", widget: true)])
+        XCTAssertEqual(ran("cat notes.txt", page), [HerdrSent.Sent(path: "/tmp/w.html")])
     }
 
     func testRouteKeepsTheWholePath() throws {

@@ -37,7 +37,7 @@ func hdcRcShots(t *testing.T, dark bool) {
 		shot(t, tt, "rc-working-"+scheme)
 		e.cur = "p2"
 		tt.Frame()
-		e.until(t, "suggestion", func() bool { return tt.HasText("Run the tests") })
+		e.until(t, "suggestion", func() bool { return e.offers("Run the tests") })
 		tt.Move(900, 5)
 		e.idle(1200 * time.Millisecond)
 		shot(t, tt, "rc-idle-"+scheme)

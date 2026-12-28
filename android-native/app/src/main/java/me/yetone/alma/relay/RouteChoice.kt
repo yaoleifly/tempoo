@@ -22,6 +22,16 @@ object RouteChoice {
         directRttMs > relayRttMs * SWITCH_BACK_MARGIN
 }
 
+/** Shared by the ready relay's direct check and its fallback on failure.
+ *  Keep stale LAN names and private IPs off cellular. When tethering,
+ *  only hosts on the phone's own hotspot subnet are local. */
+fun NetworkSnapshot.probeCandidates(c: LanCandidates, remoteAvailable: Boolean): LanCandidates? {
+    if (local && !hotspotOnly) return c
+    val hosts = hotspotCandidates(c)
+    if (hosts.isEmpty() && (!remoteAvailable || c.remote.isEmpty())) return null
+    return c.copy(hosts = hosts)
+}
+
 /**
  * The relay failed on a connect that raced no direct dial. The memories
  * that kept the direct road out of the race (the relay was the road last
@@ -38,17 +48,8 @@ object RelayFallback {
         if (!allowsDirect || net == null || c == null) return null
         // "Skip Tailscale" drops the tailnet; the Mac's public addresses stay.
         val allowed = if (allowsTailnet) c else c.withoutTailnet()
-        // Hotspot with no upstream Wi-Fi/VPN: only probe hosts on the hotspot
-        // subnet (plus public hosts over the cellular upstream if present).
-        if (net.hotspotOnly) {
-            val matched = net.hotspotCandidates(allowed)
-            if (matched.isNotEmpty()) return Plan(allowed.copy(hosts = matched), lanOnly = false)
-            return if ((net.network ?: net.upstream) != null && allowed.publicHosts.isNotEmpty()) Plan(allowed.publicOnly(), lanOnly = false) else null
-        }
-        // Off Wi-Fi with no VPN the phone reaches neither the LAN nor the
-        // tailnet (Tailscale on Android is a VPN): only the public road, over cellular.
-        if (!net.local) return if (net.network != null && allowed.publicHosts.isNotEmpty()) Plan(allowed.publicOnly(), lanOnly = false) else null
         if (allowed.hosts.isEmpty() && allowed.remote.isEmpty()) return null
-        return Plan(allowed, lanOnly = false)
+        val candidates = net.probeCandidates(allowed, remoteAvailable = net.remoteNetwork != null) ?: return null
+        return Plan(candidates, lanOnly = false)
     }
 }

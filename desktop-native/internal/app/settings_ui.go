@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"runtime"
 	"strconv"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -255,6 +254,13 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 				{z9SortRecent, T("settings.ui.projectThreadSortRecent", "Recent activity")},
 				{z9SortManual, T("settings.ui.projectThreadSortManual", "Manual order")},
 			}, sbIClock, luGripVertical)
+			// Manual order keeps the lists as they are now; the sidebar shows
+			// another computer's when a remote chat is open.
+			if sortMode != z9SortManual && z9NormalizeSort(s.str("ui.projectThreadSort")) == z9SortManual && !a.rcRemote() {
+				if all := a.z9Frozen(); all != nil {
+					s.set("ui."+z9OrderKey, all)
+				}
+			}
 			switchRow("settings-ui-show-lead-unread", leadUnreadPath,
 				T("settings.ui.showLeadChildrenInUnread", "Show Lead child chats in Unread"),
 				T("settings.ui.showLeadChildrenInUnreadDesc", "Include completed Lead child sessions in unread lists and badges; approval and question alerts always show"))
@@ -266,16 +272,6 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 		})
 
 		sGroup(c.Key("editor"), p, T("settings.groups.editor", "Editor"), func() {
-			exp := s.str("ui.toolCardDefaultExpand")
-			if exp == "" {
-				exp = "auto"
-			}
-			seg("settings-ui-tool-card-expand", "ui.toolCardDefaultExpand", T("settings.ui.toolCardDefaultExpand", "Tool Card Default Expand"),
-				T("settings.ui.toolCardExpand"+strings.ToUpper(exp[:1])+exp[1:]+"Desc", ""), []selOpt{
-					{"auto", T("settings.ui.toolCardExpandAuto", "Auto")},
-					{"always", T("settings.ui.toolCardExpandAlways", "Always")},
-					{"never", T("settings.ui.toolCardExpandNever", "Never")},
-				})
 			switchRow("settings-ui-line-numbers", "ui.showLineNumbers", T("settings.ui.showLineNumbers", "Show Line Numbers"),
 				T("settings.ui.showLineNumbersDesc", ""))
 			switchRow("settings-ui-word-wrap", "ui.wordWrap", T("settings.ui.wordWrap", "Word Wrap"), T("settings.ui.wordWrapDesc", ""))

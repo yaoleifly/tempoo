@@ -80,13 +80,15 @@ struct LegionAsk: Equatable, Sendable, Identifiable {
     /// A callsign.
     let from: String
     let text: String
-    /// Answers to pick; none: the person opens the conversation.
+    /// Answers to pick; none: the person's own words.
     let options: [String]
     let at: Date
     let answer: String?
     let answeredAt: Date?
-    /// budget (raise / end), rework (once_more / withdraw), or none.
+    /// budget (raise / end), rework (once_more / withdraw), stall, or none.
     let kind: String?
+    /// A member's agent waits for an approval: given in its conversation.
+    let auto: Bool
 
     init?(_ j: JSONValue) {
         guard let id = j["id"]?.string, !id.isEmpty else { return nil }
@@ -98,9 +100,12 @@ struct LegionAsk: Equatable, Sendable, Identifiable {
         answer = j["answer"]?.string
         answeredAt = j["answeredAt"]?.double.map { Date(timeIntervalSince1970: $0 / 1000) }
         kind = j["kind"]?.string
+        auto = j["auto"]?.bool ?? false
     }
 
     var isOpen: Bool { answeredAt == nil }
+    /// Whether the person's own words answer it, beside its options.
+    var inWords: Bool { !auto && ((kind ?? "").isEmpty || kind == "stall") }
 }
 
 struct LegionTask: Equatable, Sendable {
@@ -182,16 +187,8 @@ struct LegionOpView: Equatable, Sendable {
     var isBriefing: Bool { phase == "briefing" }
     var openAsks: [LegionAsk] { asks.filter(\.isOpen) }
 
-    /// The member's open question, the newest.
-    func openAsk(for callsign: String) -> LegionAsk? {
-        asks.last { $0.isOpen && $0.from == callsign }
-    }
-
-    /// Open questions from no member of the list (the commander's: the budget).
-    var commandAsks: [LegionAsk] {
-        let known = Set(members.map(\.callsign))
-        return openAsks.filter { !known.contains($0.from) }
-    }
+    /// The plan is filed and waits for the person's go.
+    var awaitsGo: Bool { isBriefing && !paused && !rounds.isEmpty }
 
     /// Who waits on the person: a member waiting, or one with an open
     /// question (the commander's too), each once.
@@ -218,6 +215,11 @@ struct LegionAPI: Sendable {
 
     func answer(op: String, ask: String, answer: String) async throws {
         _ = try LeadAPI.check(try await backend.post("/api/legion/answer", json: ["op": .string(op), "ask": .string(ask), "answer": .string(answer)]))
+    }
+
+    /// Closes a question answered in the conversation already.
+    func closeAsk(op: String, ask: String) async throws {
+        _ = try LeadAPI.check(try await backend.post("/api/legion/answer", json: ["op": .string(op), "ask": .string(ask), "dismiss": true]))
     }
 
     func pause(op: String, paused: Bool) async throws {

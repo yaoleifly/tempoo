@@ -58,7 +58,7 @@ const readline = require('readline');
 const Module = require('module');
 const out = o => process.stdout.write('@@alma-whisper ' + JSON.stringify(o) + '\n');
 const logErr = msg => process.stderr.write(msg + '\n');
-let mod = null, modReq = null, ctx = null, loaded = '';
+let mod = null, modReq = null, ctx = null, loaded = '', onGpu = false;
 function platformPkg(variant) {
 	const platform = process.env.ALMA_WHISPER_PLATFORM || process.platform;
 	const arch = process.env.ALMA_WHISPER_ARCH || process.arch;
@@ -81,6 +81,7 @@ async function initContext(filePath) {
 	const platform = process.env.ALMA_WHISPER_PLATFORM || process.platform;
 	const cpuForced = process.env.ALMA_WHISPER_CPU === '1' || process.env.ALMA_WHISPER_NO_GPU === '1';
 	const wantGpu = !cpuForced;
+	onGpu = false;
 	const override = (process.env.ALMA_WHISPER_VARIANT || '').trim().toLowerCase();
 	const tryVulkan = wantGpu && (override === 'vulkan' || (!override && platform === 'win32'));
 	let triedVulkan = false;
@@ -90,13 +91,17 @@ async function initContext(filePath) {
 		try {
 			const vk = resolveBinding(vkPkg);
 			if (vk && vk.WhisperContext) {
-				const c = await new vk.WhisperContext({ filePath, useGpu: true });
+				const c = await new vk.WhisperContext({ filePath, useGpu: true, useFlashAttn: true });
+				onGpu = true;
 				logErr('initialized with variant=vulkan useGpu=true');
 				return c;
 			}
 			logErr(vkPkg + ' not installed, falling back to CPU');
 		} catch (err) {
 			logErr(vkPkg + ' failed (' + ((err && err.message) || err) + '), falling back to CPU');
+			// On the card Alma chose: the Go side starts another helper with
+			// the engine's own choice (spNodeWhisper.stepDown).
+			if (process.env.ALMA_WHISPER_PICKED === '1') process.exit(3);
 		}
 	}
 	const defaultUseGpu = wantGpu && !(platform === 'win32' && triedVulkan);
@@ -105,7 +110,9 @@ async function initContext(filePath) {
 		const def = resolveBinding(platformPkg('default'));
 		if (def && def.WhisperContext) {
 			try {
-				const c = await new def.WhisperContext({ filePath, useGpu: defaultUseGpu });
+				// Flash attention: the same text in 15-30% less time on a card.
+				const useFlashAttn = defaultUseGpu && platform === 'darwin' && (process.env.ALMA_WHISPER_ARCH || process.arch) === 'arm64';
+				const c = await new def.WhisperContext({ filePath, useGpu: defaultUseGpu, useFlashAttn });
 				logErr('initialized with variant=default useGpu=' + defaultUseGpu);
 				return c;
 			} catch (err) {
@@ -133,6 +140,13 @@ async function initContext(filePath) {
 		return await initWhisper({ filePath, useGpu: false }, 'default');
 	}
 }
+// The first run on a card compiles its shaders, which takes longer than
+// the transcription itself (seconds the first time ever): a second of
+// silence does that while the user is still speaking.
+async function warm() {
+	if (!ctx || !onGpu) return;
+	try { await ctx.transcribeData(new ArrayBuffer(2 * 16000 * 1.1), { maxThreads: 1, language: 'en' }).promise; } catch {}
+}
 async function handle(r) {
 	if (r.type === 'init') {
 		if (ctx && loaded === r.filePath) return null;
@@ -140,6 +154,7 @@ async function handle(r) {
 		ctx = null; loaded = '';
 		ctx = await initContext(r.filePath);
 		loaded = r.filePath;
+		cold = true;
 		return null;
 	}
 	if (r.type === 'transcribe') {
@@ -166,13 +181,14 @@ async function handle(r) {
 	}
 	return null;
 }
-let chain = Promise.resolve();
+let chain = Promise.resolve(), cold = false;
 readline.createInterface({ input: process.stdin }).on('line', line => {
 	let r;
 	try { r = JSON.parse(line); } catch { return; }
 	chain = chain.then(() => handle(r)).then(
 		value => out({ id: r.id, ok: true, value }),
-		err => out({ id: r.id, ok: false, error: String((err && err.message) || err) }));
+		err => out({ id: r.id, ok: false, error: String((err && err.message) || err) }))
+		.then(() => { if (cold) { cold = false; return warm(); } });
 }).on('close', () => {
 	chain.then(async () => { if (ctx) await ctx.release().catch(() => {}); process.exit(0); });
 });
@@ -192,6 +208,29 @@ type spNodeWhisper struct {
 	nextID     int
 	disableGPU bool
 	lastModel  string
+	// The card the helper is held to (speech_whisper_card.go), "" for the
+	// engine's own choice.
+	card      string
+	cardAsked bool
+}
+
+// stepDown answers a helper that died on the graphics card: first the card
+// Alma chose gives way to the engine's own choice, then the GPU to the
+// processor. It is false when neither is left.
+func (w *spNodeWhisper) stepDown(during string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	switch {
+	case w.disableGPU || os.Getenv("ALMA_WHISPER_CPU") == "1" || os.Getenv("ALMA_WHISPER_NO_GPU") == "1":
+		return false
+	case w.card != "":
+		log.Printf("whisper: helper exited during GPU %s on card %s; retrying with the engine's choice", during, w.card)
+		w.card = ""
+	default:
+		log.Printf("whisper: helper exited during GPU %s; retrying with CPU", during)
+		w.disableGPU = true
+	}
+	return true
 }
 
 // spThreads is whisper's thread count: whisper.cpp's encoder scales with
@@ -260,6 +299,14 @@ func (w *spNodeWhisper) start() error {
 	cmd.Env = append(os.Environ(), "ALMA_WHISPER_MODULE="+module)
 	if w.disableGPU {
 		cmd.Env = append(cmd.Env, "ALMA_WHISPER_CPU=1")
+	} else if os.Getenv("ALMA_WHISPER_CPU") != "1" && os.Getenv("ALMA_WHISPER_NO_GPU") != "1" {
+		if !w.cardAsked {
+			w.cardAsked = true
+			w.card = spPickCard(w.ctx, node, module)
+		}
+		if w.card != "" {
+			cmd.Env = append(cmd.Env, spCardEnv+"="+w.card, "ALMA_WHISPER_PICKED=1")
+		}
 	}
 	gd1HideConsole(cmd) // the bundled Node is a console program: no window for it
 	cmd.Stderr = &spLogWriter{}
@@ -351,17 +398,13 @@ func (w *spNodeWhisper) call(req map[string]any, timeout time.Duration) (json.Ra
 func (w *spNodeWhisper) Init(path string) error {
 	w.mu.Lock()
 	w.lastModel = path
-	alreadyCPU := w.disableGPU || os.Getenv("ALMA_WHISPER_CPU") == "1" || os.Getenv("ALMA_WHISPER_NO_GPU") == "1"
 	w.mu.Unlock()
-	_, err := w.call(map[string]any{"type": "init", "filePath": path}, 0)
-	if errors.Is(err, spErrWorkerExited) && !alreadyCPU {
-		log.Printf("whisper: helper exited during GPU init; retrying with CPU")
-		w.mu.Lock()
-		w.disableGPU = true
-		w.mu.Unlock()
-		_, err = w.call(map[string]any{"type": "init", "filePath": path}, 0)
+	for {
+		_, err := w.call(map[string]any{"type": "init", "filePath": path}, 0)
+		if !errors.Is(err, spErrWorkerExited) || !w.stepDown("init") {
+			return err
+		}
 	}
-	return err
 }
 
 func (w *spNodeWhisper) Transcribe(wav []byte, language string) (string, error) {
@@ -370,26 +413,23 @@ func (w *spNodeWhisper) Transcribe(wav []byte, language string) (string, error) 
 	threads := spThreads()
 	timeout := spTranscribeTimeout(wav)
 	w.mu.Lock()
-	alreadyCPU := w.disableGPU || os.Getenv("ALMA_WHISPER_CPU") == "1" || os.Getenv("ALMA_WHISPER_NO_GPU") == "1"
 	model := w.lastModel
 	w.mu.Unlock()
-	v, err := w.call(map[string]any{"type": "transcribe", "wav": encoded, "language": language, "threads": threads}, timeout)
-	if errors.Is(err, spErrWorkerExited) && !alreadyCPU && model != "" {
-		log.Printf("whisper: helper exited during GPU transcription; retrying with CPU")
-		w.mu.Lock()
-		w.disableGPU = true
-		w.mu.Unlock()
-		if _, initErr := w.call(map[string]any{"type": "init", "filePath": model}, 0); initErr != nil {
-			return "", initErr
+	for {
+		v, err := w.call(map[string]any{"type": "transcribe", "wav": encoded, "language": language, "threads": threads}, timeout)
+		if errors.Is(err, spErrWorkerExited) && model != "" && w.stepDown("transcription") {
+			if err := w.Init(model); err != nil {
+				return "", err
+			}
+			continue
 		}
-		v, err = w.call(map[string]any{"type": "transcribe", "wav": encoded, "language": language, "threads": threads}, timeout)
+		if err != nil {
+			return "", err
+		}
+		var s string
+		_ = json.Unmarshal(v, &s)
+		return s, nil
 	}
-	if err != nil {
-		return "", err
-	}
-	var s string
-	_ = json.Unmarshal(v, &s)
-	return s, nil
 }
 
 func (w *spNodeWhisper) Close() {

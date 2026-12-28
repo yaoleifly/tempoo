@@ -27,6 +27,11 @@ func TestHdsMigrateShown(t *testing.T) {
 		{herdr.Migration{Known: true, Core: "running", Started: true, Running: true}, true, false},
 		{herdr.Migration{Known: true, Legacy: 4, Core: "running", Auto: true}, false, true},
 		{herdr.Migration{Known: true, Core: "running", Started: true, Finished: true}, false, true},
+		{herdr.Migration{Known: true, Legacy: 3, Core: "running", Stay: true}, false, false},
+		{herdr.Migration{Known: true, Core: "running", OnCore: 3}, false, false},
+		{herdr.Migration{Known: true, Core: "running", OnCore: 3, Stay: true, Back: herdr.MoveBack{Started: true, Running: true}}, false, true},
+		{herdr.Migration{Known: true, Legacy: 3, Core: "running", Stay: true, Back: herdr.MoveBack{Started: true, Finished: true}}, false, true},
+		{herdr.Migration{Known: true, Legacy: 3, Core: "running", Stay: true, Back: herdr.MoveBack{Started: true, Finished: true}}, true, false},
 	} {
 		if got := hdsMigrateShown(c.m, c.closed); got != c.want {
 			t.Errorf("%+v closed=%v: %v", c.m, c.closed, got)

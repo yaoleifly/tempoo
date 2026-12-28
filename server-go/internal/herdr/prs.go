@@ -221,8 +221,12 @@ type prRun func(ctx context.Context, cmd string, args []string, cwd string) (str
 // prMaxBuffer is defaultRun's maxBuffer, per stream.
 const prMaxBuffer = 4 * 1024 * 1024
 
+// cappedBuf keeps a stream's first max bytes and stops the command when more
+// comes. Its buffer has a name on purpose: embedded, its ReadFrom would show,
+// and os/exec copies with that and never calls Write (postmortem 750).
 type cappedBuf struct {
-	bytes.Buffer
+	buf    bytes.Buffer
+	max    int
 	over   bool
 	cancel context.CancelFunc
 }
@@ -231,36 +235,50 @@ func (b *cappedBuf) Write(p []byte) (int, error) {
 	if b.over {
 		return len(p), nil
 	}
-	if b.Len()+len(p) > prMaxBuffer {
-		b.Buffer.Write(p[:prMaxBuffer-b.Len()])
+	if b.buf.Len()+len(p) > b.max {
+		b.buf.Write(p[:b.max-b.buf.Len()])
 		b.over = true
 		b.cancel()
 		return len(p), nil
 	}
-	return b.Buffer.Write(p)
+	return b.buf.Write(p)
+}
+
+// execTimeout is how long a command may take.
+const execTimeout = 15 * time.Second
+
+// execCommand is a command in a folder with gh's and git's prompts off.
+func execCommand(ctx context.Context, cmd string, args []string, cwd string) *exec.Cmd {
+	c := exec.CommandContext(ctx, cmd, args...)
+	c.Dir = cwd
+	c.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1", "GIT_TERMINAL_PROMPT=0")
+	return c
 }
 
 // execRun is defaultRun: execFile with a 15 s timeout, a 4 MB maxBuffer and
 // gh's and git's prompts off, with execFile's error messages.
 func execRun(ctx context.Context, cmd string, args []string, cwd string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	return execRunMax(ctx, cmd, args, cwd, prMaxBuffer)
+}
+
+// execRunMax is execRun with a maxBuffer of its own.
+func execRunMax(ctx context.Context, cmd string, args []string, cwd string, most int) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, execTimeout)
 	defer cancel()
-	c := exec.CommandContext(ctx, cmd, args...)
-	c.Dir = cwd
-	c.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1", "GIT_TERMINAL_PROMPT=0")
-	stdout := &cappedBuf{cancel: cancel}
-	stderr := &cappedBuf{cancel: cancel}
+	c := execCommand(ctx, cmd, args, cwd)
+	stdout := &cappedBuf{max: most, cancel: cancel}
+	stderr := &cappedBuf{max: most, cancel: cancel}
 	c.Stdout, c.Stderr = stdout, stderr
 	err := c.Run()
 	if err == nil && !stdout.over && !stderr.over {
-		return jsonx.DecodeUTF8(stdout.Bytes()), nil
+		return jsonx.DecodeUTF8(stdout.buf.Bytes()), nil
 	}
 	var pe *fs.PathError
 	if errors.Is(err, exec.ErrNotFound) || (errors.As(err, &pe) && pe.Op == "chdir") {
 		// spawn fails with ENOENT for a missing program and a missing cwd alike
 		return "", &runError{enoent: true, message: "spawn " + cmd + " ENOENT"}
 	}
-	e := &runError{stderr: jsonx.DecodeUTF8(stderr.Bytes())}
+	e := &runError{stderr: jsonx.DecodeUTF8(stderr.buf.Bytes())}
 	var ee *exec.ExitError
 	if errors.As(err, &ee) && ee.ExitCode() > 0 {
 		e.exit = ee.ExitCode()

@@ -136,6 +136,21 @@ final class WorktreeCreationsTests: XCTestCase {
         XCTAssertFalse(AgentKind.amp.hasChat)
     }
 
+    /// The computer may have a base branch of its own for a blank one, so the
+    /// page does not call it the default branch.
+    func testABlankBaseIsTheBaseBranchInBothLanguages() throws {
+        let s = WorktreeCreations(), id = begin(s, Log(), lazy: true)
+        let c = try XCTUnwrap(s.items[id]), page = WorktreeCreatingView(id: id)
+        let from = "From the base branch"
+        let ready = "A fresh worktree from the base branch will be created when you send your first message."
+        // In the simulator's language, whichever it is.
+        XCTAssertEqual(page.fromText(c), Bundle.main.localizedString(forKey: from, value: nil, table: nil))
+        XCTAssertEqual(page.readyDetail(c), Bundle.main.localizedString(forKey: ready, value: nil, table: nil))
+        let zh = try XCTUnwrap(Bundle.main.path(forResource: "zh-Hans", ofType: "lproj").flatMap(Bundle.init(path:)))
+        XCTAssertEqual(zh.localizedString(forKey: from, value: nil, table: nil), "基于基础分支")
+        XCTAssertEqual(zh.localizedString(forKey: ready, value: nil, table: nil), "发送第一条消息时，将基于基础分支创建新的 Worktree。")
+    }
+
     func testNewAgentTabAndPromptStreamsStepsRetriesAndPreservesPaneOnBlocked() async throws {
         AgentsModel.startRetry = .milliseconds(5)
         AgentsModel.promptRetry = .milliseconds(5)

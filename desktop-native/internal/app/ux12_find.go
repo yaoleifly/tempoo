@@ -60,6 +60,11 @@ type findState struct {
 	// fromTop starts the next query at the thread's first match, not the
 	// first one in view (ux48: a palette pick of a message match).
 	fromTop bool
+
+	// The message a search result showed (palGoTo): find starts at it, once
+	// the pages before the held messages are in.
+	seek    string
+	seekEnd time.Time
 	// hdcNow is the agent chat built this frame, hdcLast the one built
 	// last frame, which ⌘F finds in (hdc_find.go).
 	hdcNow, hdcLast *hdcPaneSt
@@ -145,6 +150,9 @@ func (a *App) findUpdate(ts *threadState, msgs []api.Message) {
 		return
 	}
 	queryChanged := q != f.lastQ
+	if queryChanged && f.lastQ != "\x00" && f.seek != "" {
+		f.seek, f.fromTop = "", false // other words were typed
+	}
 	f.sig, f.lastQ = sig, q
 	f.bases, f.next = map[string]int{}, map[string]int{}
 	var prev findHit
@@ -155,6 +163,10 @@ func (a *App) findUpdate(ts *threadState, msgs []api.Message) {
 	if q == "" {
 		f.idx = 0
 		return
+	}
+	if f.seek != "" && indexOf(msgs, f.seek) < 0 {
+		f.idx = 0
+		return // findSeek is fetching it
 	}
 	for i := range msgs {
 		for k := range findRanges(findText(&msgs[i]), q) {
@@ -178,6 +190,13 @@ func (a *App) findUpdate(ts *threadState, msgs []api.Message) {
 		if len(f.hits) > 0 {
 			f.fromTop = false
 		}
+		for i, h := range f.hits {
+			if h.id == f.seek {
+				f.idx = i
+				break
+			}
+		}
+		f.seek = ""
 	} else if last >= first {
 		for i, h := range f.hits {
 			if h.row >= first {
@@ -229,7 +248,7 @@ func (a *App) findOpen() {
 
 func (a *App) findClose() {
 	f := &a.find
-	f.open, f.reveal, f.sig, f.fromTop = false, false, "", false
+	f.open, f.reveal, f.sig, f.fromTop, f.seek = false, false, "", false, ""
 	f.hits, f.popKey = f.hits[:0], ""
 	f.bases, f.next = nil, nil
 }
@@ -387,6 +406,7 @@ func (a *App) findBar(c *ui.Context, p *theme.Palette, ts *threadState, msgs []a
 	}
 	f.dark = p.Dark
 	a.findUpdate(ts, msgs)
+	a.findSeek(c, ts, msgs)
 	f.notePop()
 	a.findBarView(c, p, 52 /* clear of the artifacts rail */, i18n.T("chat.find.placeholder", "Find in chat"), func(d int) { a.findStep(ts, d) })
 }
@@ -424,7 +444,7 @@ func (a *App) findBarView(c *ui.Context, p *theme.Palette, right float32, placeh
 			return true
 		})
 		q := strings.TrimSpace(f.query)
-		if q != "" {
+		if q != "" && f.seek == "" { // while it looks further back, ltSpinner turns
 			n := len(f.hits)
 			label, fg := "0/0", p.Destructive
 			if n > 0 {
@@ -461,4 +481,48 @@ func (a *App) ux48FindOn(id, q string) {
 	}
 	f.thread, f.query, f.idx, f.fromTop = id, q, 0, true
 	a.findOpen()
+}
+
+// palGoTo brings the message a search result showed into view. Its words
+// as typed open find on them; words that stand apart in it are nothing find
+// could mark, so the thread scrolls to the message itself. A title match
+// only opens the thread.
+func (a *App) palGoTo(id, q string, r *palThreadResult) {
+	if r.msg == "" || q == "" || strings.HasPrefix(q, ">") {
+		return
+	}
+	if a.tdShowing(id) {
+		a.td.on = false // Today covers Alma's conversation
+	}
+	until := time.Now().Add(20 * time.Second)
+	if !r.said {
+		a.td.jump = &tdJump{thread: id, msg: r.msg, deadline: until}
+		return
+	}
+	a.ux48FindOn(id, q)
+	a.find.seek, a.find.seekEnd = r.msg, until
+}
+
+// findSeek fetches earlier pages until the message a search result showed
+// is held: a long thread opens with its last ltTail messages. When it
+// cannot be had, find goes on with the held messages.
+func (a *App) findSeek(c *ui.Context, ts *threadState, msgs []api.Message) {
+	f := &a.find
+	if f.seek == "" || indexOf(msgs, f.seek) >= 0 {
+		return
+	}
+	switch {
+	case ts.lt.loading && time.Now().Before(f.seekEnd):
+	case a.ltMayPage(ts) && len(ts.data.Messages) > 0 && time.Now().Before(f.seekEnd):
+		if wait := time.Until(ts.lt.retryAt); wait > 0 {
+			c.After(wait)
+			return
+		}
+		a.ltFetchEarlier(ts, ts.data.Messages[0].ID)
+	default:
+		f.seek, f.sig = "", ""
+		a.findUpdate(ts, msgs)
+		return
+	}
+	c.After(50 * time.Millisecond)
 }

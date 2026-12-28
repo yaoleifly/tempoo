@@ -16,6 +16,9 @@ func ResponsesModel(s openai.Settings, modelID string) provider.LanguageModel {
 	if s.APIKey != nil {
 		key = *s.APIKey
 	}
+	if s.Fetch != nil {
+		s.Fetch = RefusedParams(modelID, s.Fetch)
+	}
 	if !providers.OllamaAt(s.BaseURL, key) {
 		return openai.New(s).Responses(modelID)
 	}

@@ -460,12 +460,39 @@ func (t theme) SetSource(source string) {
 		lightTheme = true
 		gObjectSetStr(settings, cs("gtk-theme-name"), cs(name[:len(name)-5]), 0)
 	}
-	dark := source == "dark"
-	if source == "system" {
+	switch source {
+	case "dark":
+		gObjectSetBool(settings, cs("gtk-application-prefer-dark-theme"), true, 0)
+	case "light":
+		gObjectSetBool(settings, cs("gtk-application-prefer-dark-theme"), false, 0)
+	default: // system
+		// Mirror the desktop's color scheme for GTK widgets and
+		// WebKitGTK's prefers-color-scheme. IsDark reads this property
+		// before the portal, so portalSignal sets the source again when
+		// the desktop changes the scheme: a stale true would keep the app
+		// dark after the desktop turns light. When the portal names no
+		// scheme, reset it so GTK's own preference (a dark theme name,
+		// settings.ini) decides.
 		scheme, _ := portalColorScheme()
-		dark = scheme == 1
+		if dark, ok := preferDarkFor(scheme); ok {
+			gObjectSetBool(settings, cs("gtk-application-prefer-dark-theme"), dark, 0)
+		} else {
+			gtkSettingsResetProperty(settings, cs("gtk-application-prefer-dark-theme"))
+		}
 	}
-	gObjectSetBool(settings, cs("gtk-application-prefer-dark-theme"), dark, 0)
+}
+
+// preferDarkFor reports what the desktop's color-scheme says for
+// gtk-application-prefer-dark-theme: 1 dark, 2 light. ok is false where
+// the portal names no scheme, and GTK's own settings decide.
+func preferDarkFor(scheme uint32) (dark, ok bool) {
+	switch scheme {
+	case 1:
+		return true, true
+	case 2:
+		return false, true
+	}
+	return false, false
 }
 
 // gtkThemeName returns the name of GTK's theme.

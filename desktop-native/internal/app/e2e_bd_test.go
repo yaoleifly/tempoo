@@ -397,9 +397,10 @@ func bdE2E(t *testing.T, dark bool) {
 	shot(t, tt, name("2-new-board"))
 	// The place is a Select of the computer's workspaces and folders.
 	// It starts at the workspace the sidebar is in.
-	ws := a.hdsSelected().State.Snapshot.Workspaces[0].Label
-	if got := a.bdSt().form.place; got != ws {
-		t.Fatalf("New board starts at %q, want the selected workspace %q", got, ws)
+	space := a.hdsSelected().State.Snapshot.Workspaces[0]
+	ws, place := space.Label, bdSpacePlace(space.Label, space.Folder)
+	if got := a.bdSt().form.place; got != place {
+		t.Fatalf("New board starts at %q, want the selected workspace %q", got, place)
 	}
 	var trig ui.Rect // the dialog's trigger: rightmost, past the sidebar's chips
 	for _, r := range tt.FindAll(ws) {
@@ -430,8 +431,8 @@ func bdE2E(t *testing.T, dark bool) {
 	}
 	tt.ClickAt(item.X+item.W/2, item.Y+item.H/2)
 	e.idle(350 * time.Millisecond)
-	if got := a.bdSt().form.place; got != ws {
-		t.Fatalf("place = %q, want %q", got, ws)
+	if got := a.bdSt().form.place; got != place {
+		t.Fatalf("place = %q, want %q", got, place)
 	}
 	click("Create board")
 	fetched("board created", func() bool {

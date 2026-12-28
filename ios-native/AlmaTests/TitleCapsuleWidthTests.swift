@@ -89,6 +89,27 @@ final class TitleCapsuleWidthTests: XCTestCase {
         }
     }
 
+    /// A bot's chat: its face stands before its name inside the same glass,
+    /// at full height and in the short strip an iPhone Duo leaves, and a long
+    /// name still gives way at `maxWidth`.
+    func testBotFaceStandsInTheCapsule() throws {
+        let saved = SlotRoom.last
+        defer { SlotRoom.last = saved }
+        let bot = try XCTUnwrap(BotProfile(["id": "b", "slug": "eee", "name": "eee", "enabled": true]))
+        func size(_ title: String, bot: BotProfile?, maxWidth: CGFloat = 240) -> CGSize {
+            UIHostingController(rootView: TitleCapsule(title: title, maxWidth: maxWidth, marquee: true, bot: bot) { EmptyView() })
+                .sizeThatFits(in: CGSize(width: 1000, height: 100))
+        }
+        for slot in [SlotRoom(kind: .free), SlotRoom(kind: .clipped(33))] {
+            SlotRoom.last = slot
+            let plain = size("eee", bot: nil), faced = size("eee", bot: bot)
+            XCTAssertEqual(faced.height, plain.height, accuracy: 0.5)
+            XCTAssertGreaterThan(faced.width, plain.width + 14)
+            XCTAssertLessThan(faced.width, plain.width + 34)
+            XCTAssertLessThanOrEqual(size("A bot with a name far too long for any bar", bot: bot).width, 240.5)
+        }
+    }
+
     /// Laying `CapsuleMenuButton.Button` out at a narrow width (69pt) must not
     /// poison `intrinsicContentSize` down to 69pt, and `sizeThatFits(_:)` must
     /// measure the hosted label rather than falling back to UIButton's 30x34.

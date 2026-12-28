@@ -161,8 +161,26 @@ class Emitter {
         this.out.push({ key, line: { type: 'user', ...this.base(key, time), message: { role: 'user', content: text } } });
     }
 
-    assistant(key: string, time: string | undefined, model: string | undefined, block: Record<string, unknown>): void {
-        this.out.push({ key, line: { type: 'assistant', ...this.base(key, time), message: { role: 'assistant', model, content: [block] } } });
+    assistant(key: string, time: string | undefined, model: Model, block: Record<string, unknown>): void {
+        this.out.push({
+            key,
+            line: {
+                type: 'assistant',
+                ...this.base(key, time),
+                message: { role: 'assistant', model: model.id, content: [block] },
+                ...(model.provider ? { provider: model.provider } : {}),
+                ...(model.variant ? { effort: model.variant } : {}),
+            },
+        });
+    }
+
+    /** The session put on a model: a line for the settings (readAgentSettings), not shown in the chat. */
+    switched(key: string, time: string | undefined, model: Model): void {
+        if (!model.id || !model.provider) return;
+        this.out.push({
+            key,
+            line: { type: 'system', subtype: 'model_switched', ...this.base(key, time), model: model.id, provider: model.provider, effort: model.variant },
+        });
     }
 
     result(key: string, time: string | undefined, id: string, text: string, error: boolean): void {
@@ -177,7 +195,7 @@ class Emitter {
     }
 
     /** One tool call: its use as soon as its input is whole, its result once it finished. */
-    tool(key: string, time: string | undefined, model: string | undefined, id: string, name: string, state: Record<string, unknown>, doneAt?: string): void {
+    tool(key: string, time: string | undefined, model: Model, id: string, name: string, state: Record<string, unknown>, doneAt?: string): void {
         const status = str(state.status);
         if (!id || status === 'pending' || status === 'streaming' || !status) return;
         const t = opencodeTool(name, obj(state.input));
@@ -187,6 +205,36 @@ class Emitter {
         const failed = status === 'error' || (typeof exit === 'number' && exit !== 0);
         if (status === 'completed' || status === 'error') this.result(`${key}:result`, doneAt ?? time, id, toolOutput(state), failed);
     }
+}
+
+/** The model a message ran on: `variant` is "" when none was chosen. */
+type Model = { id: string | undefined; provider: string; variant: string };
+
+/** OpenCode 2's `{id, providerID, variant}`. */
+function modelOf(v: unknown): Model {
+    const o = obj(v);
+    const variant = str(o.variant);
+    return { id: str(o.id) || undefined, provider: str(o.providerID), variant: variant === 'default' ? '' : variant };
+}
+
+/** The model a session began on: what its first switch left, else the one it is on (none in databases without the column). */
+function startModel(conn: Database.Database, id: string, rows: Row[]): { model: Model; at: string | undefined } {
+    const parse = (v: unknown): Record<string, unknown> => {
+        try {
+            return obj(JSON.parse(String(v)));
+        } catch {
+            return {};
+        }
+    };
+    const first = rows.find(r => r.type === 'model-switched');
+    if (first) {
+        const d = parse(first.data);
+        return { model: modelOf(d.previous), at: iso(obj(d.time).created) };
+    }
+    const cols = conn.prepare("SELECT name FROM pragma_table_info('session_v2') WHERE name IN ('model', 'time_created')").all();
+    if (cols.length < 2) return { model: modelOf(null), at: undefined };
+    const s = conn.prepare('SELECT model, time_created FROM session_v2 WHERE id = ?').get(id) as { model?: unknown; time_created?: unknown } | undefined;
+    return { model: modelOf(parse(s?.model)), at: iso(s?.time_created) };
 }
 
 function errorText(e: unknown): string {
@@ -223,6 +271,9 @@ function v2Lines(conn: Database.Database, id: string, emit: Emitter): void {
             partsByMsg.set(pr.message_id, list);
         }
     }
+    // What the session began on: a chat started on a model says so before its first message.
+    const begun = startModel(conn, id, rows);
+    emit.switched(`${id}:model`, begun.at, begun.model);
     for (const r of rows) {
         let d: Record<string, unknown>;
         try {
@@ -237,8 +288,12 @@ function v2Lines(conn: Database.Database, id: string, emit: Emitter): void {
             emit.user(r.id, at, [str(d.text), ...files.map(f => `[${f}]`)].filter(Boolean).join('\n'));
             continue;
         }
+        if (r.type === 'model-switched') {
+            emit.switched(r.id, at, modelOf(d.model));
+            continue;
+        }
         if (r.type !== 'assistant') continue;
-        const model = str(obj(d.model).id) || undefined;
+        const model = modelOf(d.model);
         const inline = Array.isArray(d.content) ? d.content.map(c => obj(c)) : [];
         const partList = partsByMsg.get(r.id);
         const content = partList ? [...partList, ...inline] : inline;
@@ -296,7 +351,7 @@ function v1Lines(conn: Database.Database, id: string, emit: Emitter): void {
             continue;
         }
         if (d.role !== 'assistant') continue;
-        const model = str(d.modelID) || undefined;
+        const model: Model = { id: str(d.modelID) || undefined, provider: str(d.providerID), variant: '' };
         const ended = typeof time.completed === 'number' || !!d.error;
         list.forEach((p, i) => {
             const key = String(p.__id);

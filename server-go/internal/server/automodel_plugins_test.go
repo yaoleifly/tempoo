@@ -25,17 +25,17 @@ func TestPluginModelStrings(t *testing.T) {
 	}))
 	defer srv.Close()
 	s := &Server{Bridge: nodebridge.New(func() string { return strings.TrimPrefix(srv.URL, "http://") }, "s")}
-	got := s.pluginModelStrings(context.Background())
-	if strings.Join(got, ",") != "plugin:openai-codex-auth:openai-codex:gpt-5.5,p3:m" {
+	got, read := s.pluginModelList(context.Background())
+	if !read || strings.Join(got, ",") != "plugin:openai-codex-auth:openai-codex:gpt-5.5,p3:m" {
 		t.Fatalf("plugin models %q", got)
 	}
 
 	// Node unreachable: none, as Node only warns.
 	down := &Server{Bridge: nodebridge.New(func() string { return "127.0.0.1:1" }, "s")}
-	if got := down.pluginModelStrings(context.Background()); len(got) != 0 {
+	if got, read := down.pluginModelList(context.Background()); len(got) != 0 || read {
 		t.Fatalf("a failed read listed %q", got)
 	}
-	if got := (&Server{}).pluginModelStrings(context.Background()); got != nil {
+	if got, read := (&Server{}).pluginModelList(context.Background()); got != nil || read {
 		t.Fatalf("no bridge listed %q", got)
 	}
 }

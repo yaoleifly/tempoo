@@ -56,6 +56,9 @@ func TestHdsRouteLookTailnet(t *testing.T) {
 	if l := look(herdr.TunnelStatus{State: herdr.TunnelReady, Route: "direct", Tailnet: true}); l.icon != hdsRNetwork || l.text != "Direct over Tailscale" {
 		t.Fatalf("tailnet: %+v", l)
 	}
+	if l := look(herdr.TunnelStatus{State: herdr.TunnelReady, Route: "direct", Tailnet: true, VPN: true}); l.icon != hdsRNetwork || l.text != "Direct over VPN" {
+		t.Fatalf("vpn: %+v", l)
+	}
 	if l := look(herdr.TunnelStatus{State: herdr.TunnelReady, Route: "relay", Tailnet: true}); l.icon != hdsRCloud {
 		t.Fatalf("relay: %+v", l)
 	}

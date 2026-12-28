@@ -111,6 +111,12 @@ func TestCleanSummary(t *testing.T) {
 	if got.Ru != got.En {
 		t.Fatalf("ru fallback = %q, want %q", got.Ru, got.En)
 	}
+	if got.Ko != got.En {
+		t.Fatalf("ko fallback = %q, want %q", got.Ko, got.En)
+	}
+	if ko := CleanSummary(`{"en":"Inspect git history","ko":"커밋 기록 확인."}`); ko == nil || ko.Object().Val("ko") != "커밋 기록 확인" {
+		t.Fatalf("ko = %+v", ko)
+	}
 
 	// Generic filler must be rejected.
 	if filler := CleanSummary(`{"en": "1 other step", "zh": "工具调用"}`); filler != nil {

@@ -136,7 +136,7 @@ func mobileRelayHost(raw string) string {
 }
 
 // mobileRelayLastSeen is formatLastSeen: Intl.RelativeTimeFormat with
-// numeric "auto" for en, zh and ja.
+// numeric "auto" for en, zh, ja and ko.
 func mobileRelayLastSeen(at int64, justNow string) string {
 	ms := time.Now().UnixMilli() - at
 	if ms < 60_000 {
@@ -158,6 +158,9 @@ func mobileRelayLastSeen(at int64, justNow string) string {
 		if unit == "day" && n == 2 {
 			return "前天"
 		}
+		if i18n.Traditional(i18n.Tag()) {
+			return fmt.Sprintf("%d %s前", n, map[string]string{"minute": "分鐘", "hour": "小時", "day": "天"}[unit])
+		}
 		return fmt.Sprintf("%d%s前", n, map[string]string{"minute": "分钟", "hour": "小时", "day": "天"}[unit])
 	case strings.HasPrefix(lang, "ja"):
 		if unit == "day" && n == 1 {
@@ -167,6 +170,14 @@ func mobileRelayLastSeen(at int64, justNow string) string {
 			return "一昨日"
 		}
 		return fmt.Sprintf("%d %s前", n, map[string]string{"minute": "分", "hour": "時間", "day": "日"}[unit])
+	case strings.HasPrefix(lang, "ko"):
+		if unit == "day" && n == 1 {
+			return "어제"
+		}
+		if unit == "day" && n == 2 {
+			return "그저께"
+		}
+		return fmt.Sprintf("%d%s 전", n, map[string]string{"minute": "분", "hour": "시간", "day": "일"}[unit])
 	}
 	if unit == "day" && n == 1 {
 		return "yesterday"
@@ -491,6 +502,41 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 			}
 		})
 	}
+	// registrationKeyRow sets or removes the key of the self-hosted relay in
+	// use.
+	registrationKeyRow := func(k string) {
+		ui.Row(c.Key(k)).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
+			ph := T("settings.mobileRelay.registrationKeyPlaceholder", "Registration key (optional)")
+			if status.HasToken {
+				ph = "••••••••••••••••"
+			}
+			in := g5Input(c.Key("mr-custom-key"), p, &st.customKeyInput, ph).Grow(1).Font(theme.FontMono).FontSize(textXs).Password().Disabled(st.busy)
+			key := strings.TrimSpace(st.customKeyInput)
+			save := func() {
+				if key == "" || st.busy {
+					return
+				}
+				a.mobileRelayPost(st, "token", map[string]any{"relayToken": key}, func(ok bool) {
+					if ok {
+						st.customKeyInput = ""
+					}
+				})
+			}
+			if in.Submitted() {
+				save()
+			}
+			if status.HasToken && key == "" {
+				if g5TextLink(c.Key("mr-custom-key-remove"), p, T("settings.mobileRelay.removeKey", "Remove")).AlignSelf(ui.Center).Clicked() && !st.busy {
+					a.mobileRelayPost(st, "token", map[string]any{"relayToken": ""}, nil)
+				}
+				return
+			}
+			if g5Button(c.Key("mr-custom-key-save"), p, g5Btn{v: g5Outline, sm: true, disabled: st.busy || key == ""},
+				T("settings.mobileRelay.saveToken", "Save")).Clicked() {
+				save()
+			}
+		})
+	}
 	// relayServer: the Alma relay or a self-hosted one.
 	relayServer := func() {
 		ui.Column(c).Children(func() {
@@ -520,7 +566,7 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 				}
 			})
 			if status.Enabled {
-				a.mobileRelayProbeBlock(c, p, st) // mr_probe.go
+				a.mobileRelayProbeBlock(c, p, st, usingCustom) // mr_probe.go
 			}
 		})
 		if !st.showCustomRelay {
@@ -545,7 +591,7 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 			// continues the paragraph, its external-link icon (gap-0.5,
 			// size 11) an inline object after the label.
 			ui.RichText(c, ui.Span{Text: T("settings.mobileRelay.selfHostedHint",
-				"Deploy your own relay (Docker or Cloudflare Workers) behind HTTPS, then enter its address. Paired phones follow this desktop's relay; re-pair after switching. If your relay sets a registration key, paste it as the token below.") + " "}).
+				"Deploy your own relay (Docker or Cloudflare Workers) behind HTTPS, then enter its address. Paired phones follow this desktop's relay; re-pair after switching. If your relay sets a registration key, enter it below.") + " "}).
 				FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
 				DrawObjects(func(pp *ui.Painter, _ int, r ui.Rect) {
 					pp.Icon(siMobileRelayExternalLink, ui.Rect{X: r.X + 1.625, Y: r.Y + (r.H-11)/2, W: 11, H: 11}, p.Foreground)
@@ -560,43 +606,18 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 						ui.RichText(c.Key("icon"), ui.Span{Text: "￼", ObjectWidth: 12.625, ObjectHeight: 9.5, ObjectDescent: 1.5})
 					})
 				})
-			// The registration key the hint asks for. The account box, the
-			// other place a token goes, is not shown for a self-hosted relay
-			// with no token yet, so without this row there was nowhere to
-			// paste it (Discord: _hyvex_a).
-			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
-				ph := T("settings.mobileRelay.registrationKeyPlaceholder", "Registration key (optional)")
-				if usingCustom && status.HasToken {
-					ph = "••••••••••••••••"
-				}
-				in := g5Input(c.Key("mr-custom-key"), p, &st.customKeyInput, ph).Grow(1).Font(theme.FontMono).FontSize(textXs).Password().Disabled(st.busy)
-				key := strings.TrimSpace(st.customKeyInput)
-				// With a new address, Use this relay takes the key along;
-				// on the relay already in use, Save sets it alone.
-				if customURL != "" || !usingCustom {
-					if in.Submitted() {
-						useCustom()
-					}
-					return
-				}
-				save := func() {
-					if key == "" || st.busy {
-						return
-					}
-					a.mobileRelayPost(st, "token", map[string]any{"relayToken": key}, func(ok bool) {
-						if ok {
-							st.customKeyInput = ""
-						}
-					})
-				}
-				if in.Submitted() {
-					save()
-				}
-				if g5Button(c.Key("mr-custom-key-save"), p, g5Btn{v: g5Outline, sm: true, disabled: st.busy || key == ""},
-					T("settings.mobileRelay.saveToken", "Save")).Clicked() {
-					save()
-				}
-			})
+			// The registration key the hint asks for (Discord: _hyvex_a).
+			// With a new address, Use this relay takes the key along; on the
+			// relay already in use it is saved alone.
+			if usingCustom && customURL == "" {
+				registrationKeyRow("mr-key")
+				return
+			}
+			in := g5Input(c.Key("mr-new-key"), p, &st.customKeyInput, T("settings.mobileRelay.registrationKeyPlaceholder", "Registration key (optional)")).
+				Font(theme.FontMono).FontSize(textXs).Password().Disabled(st.busy)
+			if in.Submitted() {
+				useCustom()
+			}
 		})
 	}
 	// pairingLink: the connect link with Copy and Regenerate.
@@ -642,6 +663,16 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 		})
 	}
 
+	// relayAccount is what the relay in use asks for: the Alma relay an Alma
+	// account, a self-hosted one its key, once it has refused.
+	relayAccount := func() {
+		if !usingCustom {
+			accountBox()
+		} else if looksUnauthorized && !st.showCustomRelay {
+			registrationKeyRow("mr-refused-key")
+		}
+	}
+
 	link := mobileRelayStr(status.PairingLink)
 	if !status.Enabled || link == "" {
 		st.qrLink, st.qrImg = "", nil
@@ -657,10 +688,10 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 				sgIconHead(c, p, siMobileRelaySmartphone, T("settings.mobileRelay.title", "Remote Access"),
 					T("settings.mobileRelay.description",
 						"Control this Alma from your phone. The desktop keeps an outbound connection to a relay server, so no port forwarding is needed."))
-				accountBox()
+				relayAccount()
 				if status.Enabled {
 					statusRow()
-				} else if status.HasToken || strings.TrimSpace(st.tokenInput) != "" {
+				} else if usingCustom || status.HasToken || strings.TrimSpace(st.tokenInput) != "" {
 					ui.Row(c).Children(func() {
 						icon, spin := busyIcon(siMobileRelayPower)
 						if g5Button(c.Key("mr-enable"), p, g5Btn{v: g5Primary, icon: icon, iconGap: 4.875, spin: spin, disabled: st.busy},
@@ -691,9 +722,7 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 			sCard(c.Key("mr-relay"), p, func() {
 				statusRow()
 				errLine(false)
-				if status.HasToken || looksUnauthorized || !usingCustom {
-					accountBox()
-				}
+				relayAccount()
 				e2eRow()
 				a.ws1UnlockRow(c, p) // ws1_unlock_windows.go: the lock screen from the phone
 				selfHostRow()

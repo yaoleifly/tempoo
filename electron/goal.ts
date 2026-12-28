@@ -148,17 +148,19 @@ export function buildEvaluatorPrompt(condition: string, transcript: string): str
  */
 export function parseVerdict(raw: string): EvaluatorVerdict {
     const text = (raw ?? '').trim();
-    const json = text.match(/\{[\s\S]*?\}/);
-    if (json) {
+    const start = text.indexOf('{');
+    // The answer ends at the first "}" that closes it: a reason may hold one too.
+    for (let end = start < 0 ? -1 : text.indexOf('}', start); end >= 0; end = text.indexOf('}', end + 1)) {
         try {
-            const parsed = JSON.parse(json[0]) as { met?: unknown; reason?: unknown };
+            const parsed = JSON.parse(text.slice(start, end + 1)) as { met?: unknown; reason?: unknown };
             if (typeof parsed.met === 'boolean') {
                 const reason =
                     typeof parsed.reason === 'string' && parsed.reason.trim() ? parsed.reason.trim() : parsed.met ? 'Condition met.' : 'Not met yet.';
                 return { met: parsed.met, reason: reason.slice(0, 200) };
             }
+            break;
         } catch {
-            // Fall through to the conservative default below.
+            // Not closed yet: try the next "}", else the conservative default below.
         }
     }
     return { met: false, unavailable: true, reason: `Evaluator gave no usable verdict (${text.slice(0, 80) || 'empty'}).` };
@@ -233,6 +235,46 @@ export function applyDecision(goal: GoalState, decision: GoalDecision, tokensThi
     return next;
 }
 
+/** text's first `head` and last `tail` UTF-16 units when it is longer than both, never half a surrogate pair. */
+function clipEnds(text: string, head: number, tail: number): string {
+    if (text.length <= head + tail) return text;
+    const start = text.slice(0, head).replace(/[\uD800-\uDBFF]$/, '');
+    const end = text.slice(text.length - tail).replace(/^[\uDC00-\uDFFF]/, '');
+    return `${start}…${end}`;
+}
+
+/**
+ * A message as the evaluator reads it: its text, and each finished tool call
+ * with what it ran and what came back.
+ *
+ * A stored tool call's part is `tool-<Name>` (or `dynamic-tool`), never
+ * `tool-result`. Reading only the latter hid every tool output, so "npm test
+ * exits 0" was judged on the worker's word for it. An output keeps its two
+ * ends: the exit code and a test run's summary are at the end.
+ *
+ * Mirrored by server-go/internal/threadshttp/goal.go goalPartText; both run
+ * server-go/internal/threadshttp/testdata/goal_transcript_cases.json.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function goalMessageText(parts: any[] | null | undefined): string {
+    const out: string[] = [];
+    for (const part of parts ?? []) {
+        const type = part?.type;
+        if (type === 'text' || type === 'tool-result') {
+            out.push(typeof part.text === 'string' ? part.text : JSON.stringify(part.output ?? '').slice(0, 500));
+            continue;
+        }
+        if (typeof type !== 'string' || (type !== 'dynamic-tool' && !type.startsWith('tool-'))) continue;
+        const failed = part.state === 'output-error';
+        if (!failed && part.state !== 'output-available') continue;
+        const name = type === 'dynamic-tool' ? (typeof part.toolName === 'string' ? part.toolName : 'tool') : type.slice('tool-'.length);
+        const input = part.input == null ? '' : ` ${clipEnds(JSON.stringify(part.input), 200, 100)}`;
+        const result = failed ? (typeof part.errorText === 'string' ? part.errorText : '') : JSON.stringify(part.output ?? '');
+        out.push(`[${name}${input}] ${failed ? 'failed' : 'returned'}: ${clipEnds(result, 150, 350)}`);
+    }
+    return out.join('\n');
+}
+
 /**
  * The transcript the evaluator sees.
  *
@@ -247,6 +289,10 @@ export function buildTranscript(messages: Array<{ role: string; text: string }>,
         const m = messages[i];
         const line = `${m.role}: ${m.text}`;
         if (used + line.length > budget) {
+            // The newest message alone can pass the budget (a long turn is one
+            // message with all its tool calls): keep its end, or the evaluator
+            // would read nothing at all.
+            if (lines.length === 0) lines.unshift(`${m.role}: ${clipEnds(m.text, 0, budget)}`);
             lines.unshift('[earlier turns omitted]');
             break;
         }

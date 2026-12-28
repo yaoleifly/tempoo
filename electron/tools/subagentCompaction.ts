@@ -15,7 +15,7 @@
  */
 import type { LanguageModel, ModelMessage, StepResult, ToolSet } from 'ai';
 import { compactModelMessages, compactionTargetTokenLimit, estimateModelMessagesTokens, wireToEstimateRatio } from '../context-compactor';
-import { OUTPUT_TOKEN_MAX, computeTotalContextTokens, estimateTokensFromText, isOverflow, type TokenUsage } from '../token-counter';
+import { OUTPUT_TOKEN_MAX, computeTotalContextTokens, estimateTokensFromText, isToolHandoffUsage, isOverflow, type TokenUsage } from '../token-counter';
 import { thrashReArmThresholdTokens } from '../turn-compact-decide';
 
 /** Same anti-thrash spacing as the parent loop. */
@@ -63,11 +63,13 @@ export interface SubagentCompactionStepArgs {
 export function estimateSubagentContextTokens(
     args: SubagentCompactionStepArgs,
     config: Pick<SubagentCompactionConfig, 'systemPrompt' | 'toolDefinitionTokens'>
-): { current: number; heuristic: number; previous: number; lastStepToolTokens: number; usage: TokenUsage | undefined } {
+): { current: number; heuristic: number; previous: number; lastStepToolTokens: number; handoff: boolean; usage: TokenUsage | undefined } {
     const heuristic = estimateModelMessagesTokens(args.messages, true) + estimateTokensFromText(config.systemPrompt) + config.toolDefinitionTokens + 50;
     const lastStep = args.steps[args.steps.length - 1];
     const stepUsage = lastStep?.usage;
-    const usage: TokenUsage | undefined = stepUsage?.inputTokens
+    const lastStepToolMessages = (lastStep?.response?.messages ?? []).filter(message => message.role === 'tool');
+    const handoff = isToolHandoffUsage(stepUsage, lastStepToolMessages);
+    const usage: TokenUsage | undefined = !handoff && stepUsage?.inputTokens
         ? {
               inputTokens: stepUsage.inputTokens,
               outputTokens: stepUsage.outputTokens || 0,
@@ -75,10 +77,9 @@ export function estimateSubagentContextTokens(
           }
         : undefined;
     const previous = usage ? computeTotalContextTokens(usage.inputTokens, usage.outputTokens, usage.cacheReadTokens) : 0;
-    const lastStepToolMessages = (lastStep?.response?.messages ?? []).filter(message => message.role === 'tool');
     const lastStepToolTokens = estimateModelMessagesTokens(lastStepToolMessages, true);
     const current = usage ? previous + lastStepToolTokens + 50 : heuristic;
-    return { current, heuristic, previous, lastStepToolTokens, usage };
+    return { current, heuristic, previous, lastStepToolTokens, handoff, usage };
 }
 
 /** Token count at which a step compacts before it is sent. */
@@ -116,7 +117,7 @@ export function createSubagentCompactionStep(config: SubagentCompactionConfig) {
         const inCooldown = args.stepNumber - lastCompactionStep < MIN_STEPS_BETWEEN_COMPACTIONS;
         if (!force && inCooldown && !verifyAfterCompaction) return undefined;
 
-        const { current, heuristic, previous, lastStepToolTokens, usage } = estimateSubagentContextTokens(args, config);
+        const { current, heuristic, previous, lastStepToolTokens, handoff, usage } = estimateSubagentContextTokens(args, config);
         if (!force) {
             // Post-compaction convergence breaker (mirrors server-go subagentCompactThrash,
             // Discord: xiaoyumuxi): inspect the first real provider usage after compaction
@@ -134,7 +135,7 @@ export function createSubagentCompactionStep(config: SubagentCompactionConfig) {
                 }
             }
             if (inCooldown) return undefined;
-            if (suspended) {
+            if (suspended && !handoff) {
                 const cw = config.contextWindow;
                 const usagePct = cw > 0 ? (current / cw) * 100 : 0;
                 const reArmAt = thrashReArmThresholdTokens(cw, suspendedAtTokens);

@@ -20,6 +20,7 @@ func (a *App) onUI(fn func()) {
 // redrawAll redraws what update redraws after its fn: the main window,
 // the Settings window and the secondary windows (UI thread).
 func (a *App) redrawAll() {
+	a.looks.updates.Add(1)
 	if a.win != nil {
 		a.win.Invalidate()
 	}

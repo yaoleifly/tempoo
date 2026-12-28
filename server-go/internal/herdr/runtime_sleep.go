@@ -8,6 +8,7 @@ package herdr
 import (
 	"log"
 	"maps"
+	"math"
 	"path/filepath"
 	"runtime"
 	"time"
@@ -33,7 +34,8 @@ func (r *Runtime) newSleepSweep() *SleepSweep {
 		Online:     r.Hub.Online,
 		MaySweep:   r.maySweep,
 		Follow:     r.followState,
-		LastActive: r.paneLastActive,
+		LastActive: r.sweepLastActive,
+		UsedWithin: r.usedWithin,
 		Viewed:     r.Use.Viewed,
 		Closing:    r.Use.Closing,
 		Restarting: r.Restarting,
@@ -56,6 +58,59 @@ func (r *Runtime) newSleepSweep() *SleepSweep {
 		w.Lost, w.Reopen = r.CoreSource.LostTerminals, r.CoreSource.ReopenTerminal
 	}
 	return w
+}
+
+// sweepLastActive is paneLastActive for the sweep. What is known of a WSL
+// chat is the copy of its transcript, which only moves on when somebody
+// looks: before the chat counts as idle the copy is brought up to date, so
+// one that went on is seen to have (and a question it asked, or its loop,
+// is read from what it holds now). A copy just made is as old as this look:
+// the wait begins with it.
+func (r *Runtime) sweepLastActive(p *jsonx.Object) (float64, bool) {
+	at, ok := r.paneLastActive(p)
+	id, _ := p.Val("pane_id").(string)
+	if r.Router.remoteAddress(id) == "" {
+		return at, ok
+	}
+	st := r.Archive.Settings()
+	wait := math.Inf(1)
+	if st.SleepEnabled {
+		wait = st.SleepMinutes
+	}
+	if st.ReapEnabled {
+		wait = min(wait, st.ReapMinutes)
+	}
+	if ok && r.o.Now()-at < wait*60_000 {
+		return at, true
+	}
+	r.Transcripts.Prepare(id)
+	return r.paneLastActive(p)
+}
+
+// usedWithin is whether a pane's chat was used, or its transcript written,
+// less than idle ms ago: what sweepLastActive would say, without the look
+// at every file its subagents and tools left beside it. A chat in use is
+// asked about each minute and has thousands of them (postmortem 680). A WSL
+// chat always goes the long way, which brings its copy up to date.
+func (r *Runtime) usedWithin(p *jsonx.Object, idle float64) bool {
+	id, _ := p.Val("pane_id").(string)
+	if r.Router.remoteAddress(id) != "" {
+		return false
+	}
+	at, _, ok := r.paneWritten(id)
+	return ok && r.o.Now()-at < idle
+}
+
+// machinePs is `ps` on one of hc's machines ("" when it can't be asked).
+func (r *Runtime) machinePs(machine string) string {
+	if r.CoreSource == nil || r.CoreSource.MachineExec() == nil {
+		return ""
+	}
+	res, err := r.CoreSource.MachineExec()(machine, "ps -axo pid=,ppid=,etime=,command=", 15)
+	if err != nil || res.Code != 0 {
+		return ""
+	}
+	return string(res.Stdout)
 }
 
 // pruneSleepMS is how often the sleeping list is checked for closed tabs: a
@@ -81,15 +136,32 @@ func (r *Runtime) pruneSleep(ids map[string]bool) {
 	}
 	old, core := r.Hub.Backends()
 	here := maps.Clone(ids)
+	unseen := r.unseenMachine(ids)
 	for _, e := range r.Sleep.List() {
 		id, _ := e.Val("pane_id").(string)
 		if ids[id] {
 			r.sleepSeen[id] = true
 		} else if isCoreID(id) && !core || !isCoreID(id) && !old {
 			here[id] = true
+		} else if unseen(id) {
+			here[id] = true
 		}
 	}
 	r.Calls.PruneSleep(here)
+}
+
+// unseenMachine is whether a pane is on one of hc's machines none of whose
+// panes is in ids: a WSL distro that isn't up. Its chats are not closed,
+// they are out of sight.
+func (r *Runtime) unseenMachine(ids map[string]bool) func(paneID string) bool {
+	shown := map[string]bool{}
+	for id := range ids {
+		shown[MachineOf(r.Router.remoteAddress(id))] = true
+	}
+	return func(paneID string) bool {
+		m := MachineOf(r.Router.remoteAddress(paneID))
+		return m != "" && !shown[m]
+	}
 }
 
 // keepLost archives a sleeping chat taken off the list whose tab this Alma
@@ -232,9 +304,9 @@ const sleepNoticeText = " true '[Alma] Asleep: this chat sat idle, so Alma quit 
 // to sleep: without it the pane fell back to a bare shell, and an agent
 // watching it took the sleep for a crash and resumed the session by hand
 // (Discord: ylorn). CallDirect: typing through Call would wake it again.
-// Not on Windows, whose shells have no `true`.
+// Not on Windows, whose shells have no `true` (a WSL distro's do).
 func (r *Runtime) sleepNotice(paneID string) {
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == "windows" && r.Router.remoteAddress(paneID) == "" {
 		return
 	}
 	if _, err := r.Router.CallDirect("pane.send_text", obj("pane_id", paneID, "text", sleepNoticeText), 3*time.Second); err != nil {

@@ -8,6 +8,8 @@ package herdr
 // still since is checked on (checkIdle).
 
 import (
+	"errors"
+	"io/fs"
 	"log"
 	"math"
 	"os"
@@ -173,11 +175,28 @@ func (f *TaskFollow) workspaceGone(pane string) bool {
 			cwd = jsonx.ToString(v)
 		}
 	}
-	if cwd == "" || fileExists(cwd) {
+	if !folderGone(pane, cwd) {
 		return false
 	}
+	f.log("[HerdrFollow] %s: its folder is gone, no longer followed", pane)
 	f.o.Watches.Unwatch(pane)
 	return true
+}
+
+// folderGone: the folder a chat works in was deleted, as far as this
+// computer can say. It can't for a chat on another machine: /home/u/app in
+// a WSL distro or over ssh is no folder here, and that is no sign that it
+// was deleted. Nor when a look fails for another reason than "not there".
+func folderGone(pane, cwd string) bool {
+	if MachineOf(fromCoreID(pane)) != "" || !filepath.IsAbs(cwd) {
+		return false
+	}
+	// A WSL folder by its Windows name: its distro may only be stopped.
+	if _, _, ok := wslGuestFolder(cwd); ok {
+		return false
+	}
+	_, err := os.Stat(cwd)
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 // paneStatus is the pane's agent_status in the current snapshot ("unknown"
@@ -379,7 +398,8 @@ func (f *TaskFollow) CheckIdle() {
 		pane, _ := w.Val("paneId").(string)
 		status, ok := f.paneStatus(pane)
 		if !ok {
-			f.o.Watches.Unwatch(pane) // the chat closed
+			f.log("[HerdrFollow] %s: closed, no longer followed", pane)
+			f.o.Watches.Unwatch(pane)
 			continue
 		}
 		if status == "working" {

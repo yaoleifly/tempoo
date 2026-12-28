@@ -36,6 +36,15 @@ describe('keptFlags', () => {
 });
 
 describe('resumeArgs', () => {
+    // `codex --no-daemon resume <id>` woke as `resume resume <id>` (X: @Xiao_mig).
+    it('opens a codex session once, also with the flags an earlier Alma saved', () => {
+        const kept = keptFlags('codex', ['codex', '--no-daemon', 'resume', 'abc']);
+        expect(kept).toEqual(['--no-daemon']);
+        expect(resumeArgs('codex', kept, 's1')).toEqual(['--no-daemon', 'resume', 's1']);
+        expect(resumeArgs('codex', ['--no-daemon', 'resume'], 's1')).toEqual(['--no-daemon', 'resume', 's1']);
+        expect(resumeArgs('codex', ['--brand-new', 'fork'], 's1')).toEqual(['--brand-new', 'resume', 's1']);
+    });
+
     it('opens the session the way each agent does', () => {
         expect(resumeArgs('claude', ['--verbose'], 'id1')).toEqual(['--verbose', '--resume', 'id1']);
         expect(resumeArgs('codex', [], 'id2')).toEqual(['resume', 'id2']);

@@ -35,6 +35,15 @@ func (s *Server) personalNoticesGo(h *personal.NodeHost, ths *threadshttp.Servic
 	if os.Getenv(personalNoticesNodeKey) != "1" {
 		h.GoConversationFile = s.herdrContextFileGo // G176: g141_herdrfollow.go
 	}
+	// A dispatch report posted after the main conversation already gave
+	// the same answer is marked a repeat of it (yetone/alma#9).
+	h.GoReportRepeatOf = func(ctx context.Context, threadID, messageID string) (string, bool) {
+		path, ok := s.personalActivePath(ctx, threadID)
+		if !ok {
+			return "", false
+		}
+		return cronops.ReportRepeatsEarlier(path, messageID)
+	}
 	if ths == nil || ths.Reindex == nil || s.Threads == nil || os.Getenv(personalNoticesNodeKey) == "1" {
 		return
 	}

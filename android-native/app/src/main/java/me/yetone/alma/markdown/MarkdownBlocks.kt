@@ -537,7 +537,7 @@ val LocalMarkdownSelectable = androidx.compose.runtime.staticCompositionLocalOf 
  */
 val LocalMarkdownHead = androidx.compose.runtime.staticCompositionLocalOf<Dp?> { null }
 
-/** The most lines of code and list items a head can show: each is over 13 dp
+/** The most list items a head can show: each is over 13 dp
  *  tall at the smallest text size. */
 private const val HEAD_LINES = 60
 
@@ -589,7 +589,7 @@ fun MarkdownText(text: String, streaming: Boolean = false) {
 @Composable
 private fun TopBlock(block: MarkdownBlock, streaming: Boolean, live: Boolean, selectable: Boolean, head: Dp?) {
     when (val kind = block.kind) {
-        MdKind.Code -> CodeBlockView(block.text, live, head = head != null)
+        MdKind.Code -> CodeBlockView(block.text, live)
         MdKind.Math -> MathBlockView(block.text)
         is MdKind.Alert -> AlertBlockView(kind.kind, block.text, live)
         is MdKind.Details -> DetailsBlockView(kind.summary, block.text, live)
@@ -903,8 +903,8 @@ private fun MdBlock(node: Node, ctx: MdCtx) {
         }
         is BulletList -> MdList(node, ordered = false, start = 1, ctx)
         is OrderedList -> MdList(node, ordered = true, start = node.markerStartNumber ?: 1, ctx)
-        is FencedCodeBlock -> CodeBlockView(fenceText(node), head = ctx.head)
-        is IndentedCodeBlock -> CodeBlockView("```\n${node.literal.removeSuffix("\n")}\n```")
+        is FencedCodeBlock -> CodeBlockView(fenceText(node), selectable = LocalMarkdownSelectable.current)
+        is IndentedCodeBlock -> CodeBlockView("```\n${node.literal.removeSuffix("\n")}\n```", selectable = LocalMarkdownSelectable.current)
         is ThematicBreak -> Hairline(Modifier.padding(vertical = 6.dp))
         is HtmlBlock -> MdHtmlBlock(node, ctx)
         is TableBlock -> MdTable(node)
@@ -975,20 +975,22 @@ internal fun measuredText(node: Node): AnnotatedString =
 /** What `inlines` found that needs inline content: favicons and math. */
 private class InlineNeeds {
     val hosts = mutableSetOf<String>()
+    /** The ones whose icon is not in the text yet. */
+    val waits = mutableSetOf<String>()
     val math = mutableSetOf<String>()
 }
 
 @Composable
-internal fun MdInlineText(node: Node, style: TextStyle, modifier: Modifier = Modifier, align: TextAlign? = null, fit: FitText? = null) {
+internal fun MdInlineText(node: Node, style: TextStyle, modifier: Modifier = Modifier, align: TextAlign? = null, fit: FitText? = null, end: String = "") {
     val accent = Theme.accent
     val code = Theme.Surface.inlineCode
     // Each web link gets its site's favicon in front (WebLinks), once fetched.
     val version = Favicons.version.intValue
     val needs = remember(node, version) { InlineNeeds() }
-    val s = remember(node, accent, code, version) {
+    val s = remember(node, accent, code, version, end) {
         needs.hosts.clear()
         needs.math.clear()
-        buildAnnotatedString { inlines(node, accent, code, needs) }.untrackedCjk()
+        buildAnnotatedString { inlines(node, accent, code, needs) }.endedBy(end).untrackedCjk()
     }
     LoadFavicons(needs.hosts)
     val density = LocalDensity.current
@@ -1014,6 +1016,27 @@ internal fun MdInlineText(node: Node, style: TextStyle, modifier: Modifier = Mod
             layout.value = it
         },
     )
+}
+
+/** What a table draws of a cell: its [text], and the sites whose icon was not there yet ([waits]). */
+internal class InlineWords(val text: AnnotatedString, val waits: Set<String>) {
+    /** Each link, and each site's icon, where it is in the text. */
+    val links = text.getLinkAnnotations(0, text.length)
+    val icons = with(WebLinks) { text.favicons() }
+}
+
+/** [node]'s words for a table to draw. Null when it holds a formula, which
+ *  needs a text of its own ([MdInlineText]). */
+internal fun inlineWords(node: Node, accent: Color, code: Color): InlineWords? {
+    val needs = InlineNeeds()
+    val s = buildAnnotatedString { inlines(node, accent, code, needs) }
+    if (needs.math.isNotEmpty()) return null
+    val links = s.getLinkAnnotations(0, s.length)
+    // A Text gives its links their look as it is composed; drawn words need it in them.
+    val said = if (links.isEmpty()) s else AnnotatedString.Builder(s).apply {
+        for (l in links) l.item.styles?.style?.let { addStyle(it, l.start, l.end) }
+    }.toAnnotatedString()
+    return InlineWords(said.untrackedCjk(), needs.waits)
 }
 
 /** A link's site, for its favicon: web links only, and not one wrapped
@@ -1081,7 +1104,7 @@ private fun AnnotatedString.Builder.inlines(parent: Node, accent: Color, codeBg:
             is Link -> {
                 n.faviconHost()?.let { host ->
                     needs?.hosts?.add(host)
-                    with(WebLinks) { appendFavicon(host) }
+                    if (!with(WebLinks) { appendFavicon(host) }) needs?.waits?.add(host)
                 }
                 withLink(LinkAnnotation.Url(n.destination ?: "", TextLinkStyles(SpanStyle(color = accent)))) { inlines(n, accent, codeBg, needs) }
             }
@@ -1176,7 +1199,7 @@ private fun MdTable(table: TableBlock) = MarkdownTableCard(table)
 // MARK: - Code
 
 @Composable
-fun CodeBlockView(source: String, streaming: Boolean = false, diagram: Boolean = true, head: Boolean = false) {
+fun CodeBlockView(source: String, streaming: Boolean = false, diagram: Boolean = true, selectable: Boolean = false) {
     // A finished mermaid fence is drawn as its diagram (MermaidBlock.kt).
     if (diagram && !streaming && isMermaidFence(source)) {
         MermaidBlockView(source, remember(source) { parseFence(source) }.second)
@@ -1241,37 +1264,25 @@ fun CodeBlockView(source: String, streaming: Boolean = false, diagram: Boolean =
         }
         Hairline()
         Box(Modifier.fillMaxWidth().copySweep(copySeq, dark).horizontalScroll(rememberScrollState())) {
-            Box(Modifier.padding(12.dp)) { HighlightedCode(p.second, p.first, streaming, head) }
+            // A selection needs the whole text.
+            if (selectable) Box(Modifier.padding(12.dp)) { HighlightedCode(p.second, p.first, streaming) }
+            else CodeSheet(p.second, p.first, streaming, Modifier.padding(12.dp))
         }
     }
 }
 
+/** The language and the code of a fenced block. */
 internal fun parseFence(source: String): Pair<String, String> {
-    val lines = source.split("\n").toMutableList()
-    val first = lines.firstOrNull() ?: return "" to ""
-    val lang = first.dropWhile { it == '`' || it == '~' || it == ' ' }.trim { it == ' ' || it == '\t' }
-    lines.removeAt(0)
-    val last = lines.lastOrNull()
-    if (last != null && last.trim { it == ' ' || it == '\t' }.all { it == '`' || it == '~' } && last.isNotEmpty()) lines.removeAt(lines.size - 1)
-    return lang to lines.joinToString("\n")
+    val head = source.indexOf('\n')
+    val lang = (if (head < 0) source else source.substring(0, head)).dropWhile { it == '`' || it == '~' || it == ' ' }.trim { it == ' ' || it == '\t' }
+    if (head < 0) return lang to ""
+    val last = source.lastIndexOf('\n') + 1
+    val closed = last < source.length && source.substring(last).trim { it == ' ' || it == '\t' }.all { it == '`' || it == '~' }
+    return lang to if (!closed) source.substring(head + 1) else if (last == head + 1) "" else source.substring(head + 1, last - 1)
 }
 
 @Composable
-fun HighlightedCode(code: String, language: String, streaming: Boolean, head: Boolean = false) {
-    // Only its top shows: lay out no more lines than that can hold, coloured
-    // as in the chat (all of it at once there, so mostly in the cache).
-    val end = if (head) remember(code) { headEnd(code) } else code.length
-    if (end < code.length) {
-        val dark = LocalDark.current
-        val shown = remember(code, language, dark) {
-            if (code.length > 20_000) androidx.compose.ui.text.AnnotatedString(expandTabs(code.substring(0, end)))
-            else MdCache.peekHighlighted(code, language, dark)?.let { it.subSequence(0, headEnd(it.text)) }
-                ?: MdCache.highlighted(code.substring(0, end), language, dark)
-        }
-        val lines = remember { FitText() }
-        Text(shown, Modifier.fitLines(IosFont.code.lineHeight, text = lines), style = IosFont.code, color = LocalContentColor.current, softWrap = false, onTextLayout = { lines.layout = it })
-        return
-    }
+fun HighlightedCode(code: String, language: String, streaming: Boolean) {
     val lines = remember { FitText() }
     val fit = Modifier.fitLines(IosFont.code.lineHeight, text = lines)
     val laidOut = { l: androidx.compose.ui.text.TextLayoutResult -> lines.layout = l }
@@ -1301,13 +1312,6 @@ fun HighlightedCode(code: String, language: String, streaming: Boolean, head: Bo
             }
         }
     }
-}
-
-/** Where the first [HEAD_LINES] lines of [code] end. */
-private fun headEnd(code: String): Int {
-    var at = -1
-    repeat(HEAD_LINES) { at = code.indexOf('\n', at + 1); if (at < 0) return code.length }
-    return at
 }
 
 /**
@@ -1342,7 +1346,7 @@ fun expandTabs(text: String): String {
  */
 object Highlighter {
     private val cache = me.yetone.alma.support.Lru<Triple<String, String, Boolean>, AnnotatedString>(256)
-    private val genericRegexCache = HashMap<Pair<Family, String>, Regex>()
+    private val genericRegexCache = java.util.concurrent.ConcurrentHashMap<Pair<Family, String>, Regex>()
 
     private fun nextNonSpaceChar(s: String, from: Int): Char? {
         var i = from
@@ -1411,23 +1415,23 @@ object Highlighter {
         ),
     )
 
-    @Synchronized
-    fun attributed(code: String, language: String, dark: Boolean): AnnotatedString {
-        val key = Triple(code, language, dark)
-        return cache.getOrPut(key) {
-            val pal = if (dark) atomOneDark else xcode
-            val lang = language.lowercase().substringBefore(' ').trim()
-            val spans = tokenize(code, lang)
-            buildAnnotatedString {
-                withStyle(SpanStyle(color = pal.base)) {
-                    append(code)
-                }
-                for ((range, scope) in spans) {
-                    // A quote in a markdown sample is body text, not a comment (the Swift `liftQuotes`).
-                    if (scope == Scope.Quote && isMarkdown(lang)) continue
-                    val st = pal.styles[scope] ?: continue
-                    addStyle(st, range.first, range.last + 1)
-                }
+    fun attributed(code: String, language: String, dark: Boolean): AnnotatedString =
+        cache.getOrPut(Triple(code, language, dark)) { styled(code, language, dark) }
+
+    /** [attributed], not kept here. Off the main thread for anything long. */
+    fun styled(code: String, language: String, dark: Boolean): AnnotatedString {
+        val pal = if (dark) atomOneDark else xcode
+        val lang = language.lowercase().substringBefore(' ').trim()
+        val spans = tokenize(code, lang)
+        return buildAnnotatedString {
+            withStyle(SpanStyle(color = pal.base)) {
+                append(code)
+            }
+            for ((range, scope) in spans) {
+                // A quote in a markdown sample is body text, not a comment (the Swift `liftQuotes`).
+                if (scope == Scope.Quote && isMarkdown(lang)) continue
+                val st = pal.styles[scope] ?: continue
+                addStyle(st, range.first, range.last + 1)
             }
         }
     }

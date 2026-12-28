@@ -31,7 +31,7 @@ func TestSteerFailureSaysWhy(t *testing.T) {
 	if len(a.toasts) != 1 {
 		t.Fatalf("toasts %d", len(a.toasts))
 	}
-	if it := a.toasts[0]; it.kind != toastError || it.desc != api.ErrNotConnected.Error() {
+	if it := a.toasts[0]; it.kind != toastError || it.desc != sendWhy(api.ErrNotConnected) {
 		t.Fatalf("toast %q / %q", it.title, it.desc)
 	}
 	if q := a.cmp.queue[id]; len(q) != 1 || q[0].id != "q1" {

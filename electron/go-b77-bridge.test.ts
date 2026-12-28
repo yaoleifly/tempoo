@@ -3,7 +3,7 @@ import express from 'express';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const { herdrMutesForGo } = vi.hoisted(() => ({ herdrMutesForGo: vi.fn(() => true) }));
-vi.mock('./herdr', () => ({ herdrMutesForGo, herdrPinsForGo: vi.fn(), herdrGroupsForGo: vi.fn(), herdrPaneCwdForGo: vi.fn(), herdrPhoneRpcForGo: vi.fn() }));
+vi.mock('./herdr', () => ({ herdrMutesForGo, herdrPinsForGo: vi.fn(), herdrGroupsForGo: vi.fn(), herdrLaterForGo: vi.fn(), herdrPaneCwdForGo: vi.fn(), herdrPhoneRpcForGo: vi.fn() }));
 vi.mock('./hooks/hooksManager', () => ({ hooksManager: {} }));
 vi.mock('./bunPath', () => ({ resolveBunPath: vi.fn() }));
 

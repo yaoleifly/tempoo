@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../channels/channel-mapping', () => ({
-    channelMappingService: { getMappingByThreadId: () => ({ chatId: 'wx-1' }), getAnyMappingByThreadId: () => ({ chatId: 'wx-1' }) },
+    channelMappingService: {
+        getMappingByThreadId: () => ({ platform: 'weixin', chatId: 'wx-1' }),
+        getAnyMappingByThreadId: () => ({ platform: 'weixin', chatId: 'wx-1' }),
+    },
 }));
 
 import { bashTool } from './bash';

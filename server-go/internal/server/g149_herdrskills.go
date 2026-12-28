@@ -18,7 +18,7 @@ import (
 // herdrSyncSkills is syncAgentSkills(on): the skills in every agent's
 // folder, then pi and omp's live extension. The files written or removed.
 func herdrSyncSkills(on bool, off []string, home string, getenv func(string) string) []string {
-	out := herdr.SyncAgentSkills(on, off, herdr.AgentSkillDirs(home, getenv))
+	out := herdr.SyncAgentSkills(on, off, herdr.BootSkillDirs(home, getenv))
 	out = append(out, herdrtranscript.SyncPiLiveExtensions(on, home)...)
 	return out
 }

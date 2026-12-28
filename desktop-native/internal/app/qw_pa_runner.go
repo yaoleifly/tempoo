@@ -424,8 +424,8 @@ func (r *qwPaRunner) send(payload map[string]any) {
 		return
 	}
 	go func() {
-		if err := sock.Send(ch.ctx, "generate_response", payload); err != nil {
-			ch.update(func() { r.busy, r.err = false, err.Error() })
+		if err := sock.SendWait(ch.ctx, nil, "generate_response", payload); err != nil {
+			ch.update(func() { r.busy, r.err = false, sendWhy(err) })
 		}
 	}()
 }

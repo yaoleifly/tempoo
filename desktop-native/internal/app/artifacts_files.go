@@ -121,6 +121,7 @@ type artFileView struct {
 	codeW     float32 // the widest line, in DIPs
 
 	img        ui.ImageSource
+	imgPlay    *ui.VideoPlayer // img playing, for a GIF that moves
 	imgW, imgH float32
 	zoom       float32 // 0 until fitted
 	panX, panY float32
@@ -373,10 +374,12 @@ func (a *App) artLoadFile(s *artState, path string, unlimited bool) {
 			defer cancel()
 			b, err := c.ArtFetchBytes(ctx, c.ArtBinaryURL(id, path), 64<<20)
 			var src ui.ImageSource
+			var play *ui.VideoPlayer
 			if err == nil {
 				src, err = ui.DecodeImage(b)
 				if err == nil {
 					releaseBitmapPixels(src)
+					play = gifPlayer(b)
 				}
 			}
 			a.update(func() {
@@ -395,7 +398,7 @@ func (a *App) artLoadFile(s *artState, path string, unlimited bool) {
 					}
 					return
 				}
-				v.img = src
+				v.img, v.imgPlay = src, play
 				v.imgW, v.imgH = ui.ImageSize(src)
 				v.zoom = 0
 			})

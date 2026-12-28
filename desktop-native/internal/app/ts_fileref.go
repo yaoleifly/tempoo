@@ -203,6 +203,7 @@ func (a *App) tsMdOptions(p *theme.Palette, s *msgUIState) {
 		}
 	}
 	s.prose.CodeLink, s.think.CodeLink = codeLink, codeLink
+	s.prose.CodeLinkRev, s.think.CodeLinkRev = pathLateFinds.Load, pathLateFinds.Load
 	s.prose.LinkElement, s.think.LinkElement = wrap(s.prose.LinkElement), wrap(s.think.LinkElement)
 	a.tsCodeLinkOptions(p, &s.prose) // ts_codelink.go
 	a.tsCodeLinkOptions(p, &s.think)
@@ -252,6 +253,7 @@ func (a *App) tsEffectiveWS(s *artState, triggerBind bool) (wsID, wsPath string,
 }
 
 func (a *App) tsOpenFileRef(raw string) {
+	defer pathsPatient()() // slow_paths.go
 	s := a.artS()
 	name := raw
 	if abs, dir := a.tsLocalPath(s, raw); dir { // a folder: Finder / File Explorer (a .app bundle reveals rather than launches)

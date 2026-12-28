@@ -65,7 +65,7 @@ func TestG172CostOf(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	want := 1000000.0/1_000_000*1 + 200000.0/1_000_000*5 + 1000000.0/1_000_000*0.1
+	want := 200000.0/1_000_000*5 + 1000000.0/1_000_000*0.1 // the whole input came from the cache
 	if f := h.CostOf(ctx, "p1:zz-listed", u); f != want || asked != 0 {
 		t.Fatal(f, want, asked)
 	}

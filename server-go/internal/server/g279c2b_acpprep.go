@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/remotehosts"
+	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/turnprep"
 	"github.com/yetone/alma/server-go/internal/turns"
 	"github.com/yetone/alma/server-go/internal/workspaces"
@@ -196,6 +197,9 @@ func (s *Server) idleACP(ctx context.Context, db *sql.DB, threadID string, e tur
 		}
 		if b, ok := chosen.(bool); ok {
 			acp.FastMode = &b
+			if b && jsonx.Truthy(caps.Val("acpUltrafast")) {
+				acp.Ultrafast = threadUltrafast(ctx, db, threadID)
+			}
 		}
 	}
 	cfg, why := s.acpSessionConfig(ctx, db, row, modelID, wsPath)
@@ -251,4 +255,13 @@ func acpTurnEffort(q *turnprep.Request) (string, string) {
 		}
 	}
 	return "off", ""
+}
+
+// threadUltrafast is whether the chat's Fast is raised to Ultrafast
+// (metadata.ultrafast).
+func threadUltrafast(ctx context.Context, db *sql.DB, threadID string) bool {
+	var on sql.NullInt64
+	err := db.QueryRowContext(ctx, `SELECT json_extract("metadata", '$.`+threadshttp.UltrafastKey+`') = 1 FROM "chat_threads"
+		WHERE "id" = ? AND json_valid("metadata")`, threadID).Scan(&on)
+	return err == nil && on.Valid && on.Int64 == 1
 }

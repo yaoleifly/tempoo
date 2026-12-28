@@ -55,6 +55,8 @@ describe('bundled theme-creator skill', () => {
             'green',
             'red',
             'purple',
+            'chat_bubble_bg',
+            'chat_bubble_fg',
             'inline_code_bg',
             'inline_code_fg',
             'base00',

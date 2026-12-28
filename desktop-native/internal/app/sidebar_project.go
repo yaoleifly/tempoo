@@ -237,6 +237,17 @@ var sbDistLocale = map[string]map[string][2]string{
 		"overXYears":       {"超过 1 年", "超过 N 年"},
 		"almostXYears":     {"将近 1 年", "将近 N 年"},
 	},
+	"zh-TW": {
+		"lessThanXMinutes": {"不到 1 分鐘", "不到 N 分鐘"},
+		"xMinutes":         {"1 分鐘", "N 分鐘"},
+		"aboutXHours":      {"大約 1 小時", "大約 N 小時"},
+		"xDays":            {"1 天", "N 天"},
+		"aboutXMonths":     {"大約 1 個月", "大約 N 個月"},
+		"xMonths":          {"1 個月", "N 個月"},
+		"aboutXYears":      {"大約 1 年", "大約 N 年"},
+		"overXYears":       {"超過 1 年", "超過 N 年"},
+		"almostXYears":     {"將近 1 年", "將近 N 年"},
+	},
 	"ja": {
 		"lessThanXMinutes": {"1分未満", "N分未満"},
 		"xMinutes":         {"1分", "N分"},
@@ -247,6 +258,17 @@ var sbDistLocale = map[string]map[string][2]string{
 		"aboutXYears":      {"約1年", "約N年"},
 		"overXYears":       {"1年以上", "N年以上"},
 		"almostXYears":     {"1年近く", "N年近く"},
+	},
+	"ko": {
+		"lessThanXMinutes": {"1분 미만", "N분 미만"},
+		"xMinutes":         {"1분", "N분"},
+		"aboutXHours":      {"약 1시간", "약 N시간"},
+		"xDays":            {"1일", "N일"},
+		"aboutXMonths":     {"약 1개월", "약 N개월"},
+		"xMonths":          {"1개월", "N개월"},
+		"aboutXYears":      {"약 1년", "약 N년"},
+		"overXYears":       {"1년 이상", "N년 이상"},
+		"almostXYears":     {"거의 1년", "거의 N년"},
 	},
 }
 
@@ -273,7 +295,7 @@ func sbShortAgo(from, now time.Time) string {
 }
 
 func sbDistTok(tok string, n int) string {
-	l, ok := sbDistLocale[i18n.Language()]
+	l, ok := sbDistLocale[i18n.Catalog()]
 	if !ok {
 		l = sbDistLocale["en"]
 	}
@@ -807,6 +829,9 @@ func (a *App) sbProjBuild() {
 	updated := make([]int64, len(a.threads)+len(s.mo.ghosts))
 	for _, ti := range src {
 		t := a.sbThread(ti)
+		if t == nil {
+			continue
+		}
 		updated[ti] = sbParseTime(t.UpdatedAt).UnixMilli()
 		wsIDPtr := t.WorkspaceID
 		if len(inSrc) > 0 {
@@ -892,6 +917,7 @@ func (a *App) sbProjBuild() {
 	idleN := a.ux25IdleGroups(groups, now) // ux25_idleproj.go: the empty ones go last
 	idleFrom := len(groups) - idleN
 	revealing := s.revealID != "" && a.sbRevealPrep(groups, idleFrom) // sb_reveal.go
+	a.sbRevealProjPrep(groups, idleFrom)
 
 	merged := map[string]bool{}
 	for i := range s.workspaces {
@@ -996,6 +1022,7 @@ func (a *App) sbProjBuild() {
 	if revealing {
 		a.sbRevealScroll()
 	}
+	a.sbRevealProjScroll()
 }
 
 // sbProjEmitOneGroup builds the flattened sidebar rows for one project group.
@@ -1195,12 +1222,10 @@ func (a *App) sbAddProject() {
 			a.update(func() { a.showError(err.Error()) })
 			return
 		}
-		a.update(func() {
-			if err == nil && ws != nil {
-				a.ux72Joined(ws.ID) // ux72_spaces.go: into the workspace in view
-			}
-			a.sbFetchWorkspaces()
-		})
+		if err != nil {
+			ws = nil
+		}
+		a.update(func() { a.sbProjectAdded(path, ws) })
 	}, nil)
 }
 
@@ -1265,6 +1290,7 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 								a.sbBotsGroups(c, p) // bots_chat.go: scrolls with the list
 							}
 							a.sbStatusSection(c, p) // sb_status.go: Needs you, Running
+							a.hdsMergeSection(c, p)
 							a.sbPinnedSection(c, p)
 							if w3On() { // the Explorer tree's root; elsewhere Add Project ends the list
 								a.sbProjHeader(c, p)
@@ -1284,7 +1310,8 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 				g.end(list)
 				sbScrollFades(c, p, &s.mo.projScroll, sbProjFadeH, 0.8, sbProjFadeDur)
 				a.sbmoProjSticky(c, p) // the pinned project header
-				a.w3TreeStatus(c, p)   // w3_tree.go: the Explorer status bar
+				a.sbFlushFreshGone(c)
+				a.w3TreeStatus(c, p) // w3_tree.go: the Explorer status bar
 			})
 			// px-2.5 py-2.5 border-t, with the 1.625 more at the top: the ···
 			// button sits where Simple's and GTD's p-2 footers put it, so the
@@ -1449,10 +1476,12 @@ func (a *App) sbPinnedRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		a.sbDraftPen(c, p, id, 12)
 		if a.sbBusy(id) {
 			p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).Shrink(0)
+		} else if hovered {
+			a.sbArchiveButton(c, p, t) // ux38_archive.go
 		}
 	})
 	slid := a.ux21Shifted(c, row, nil, "pin:"+id) // ux21_shift.go
-	if row.Clicked() && !active && !slid {
+	if row.Clicked() && !slid && !a.sbClickSelects(c, row, id, id) && !active {
 		a.ux21OpenRow(id)
 	}
 	if row.RightClicked() {
@@ -1495,6 +1524,8 @@ func (a *App) sbPinnedNavRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		lit.lightAll(a.sbDraftPen(c, p, id, 12))
 		if a.sbBusy(id) {
 			p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).Shrink(0)
+		} else if hovered && a.ux38CanArchive(t) {
+			a.sbArchiveButton(c, p, t) // ux38_archive.go
 		} else {
 			a.gwcRedact(ui.Text(c, a.sbWsDisplayName(t.WorkspaceID)).MaxLines(1).Ellipsis("…").Shrink(2).MinWidth(0).MaxWidth(90).
 				FontSize(mgTextLabel).LineHeight(1.43).TextColor(p.MutedForeground), p.MutedForeground, gwcBar)
@@ -1505,7 +1536,7 @@ func (a *App) sbPinnedNavRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		return
 	}
 	slid := a.ux21Shifted(c, row, nil, "pin:"+id) // ux21_shift.go
-	if row.Clicked() && !active && !slid {
+	if row.Clicked() && !slid && !a.sbClickSelects(c, row, id, id) && !active {
 		a.ux21OpenRow(id)
 	}
 	if row.RightClicked() {
@@ -1607,7 +1638,7 @@ func (a *App) sbProjHeader(c *ui.Context, p *theme.Palette) {
 // until the pointer comes (Discord: Lifesign). Dropping a folder on the
 // sidebar adds one too (w8_dnd.go).
 func (a *App) sbProjHasTop() bool {
-	if a.persCardShown() || a.sbBotsShown() || w3On() {
+	if a.persCardShown() || a.sbBotsShown() || w3On() || a.hdsMergeShows() {
 		return true
 	}
 	if len(a.sbStatusRows()) > 0 || len(a.sb.proj.statusLast) > 0 {
@@ -1684,7 +1715,7 @@ func (a *App) sbProjSelectBand(c *ui.Context, p *theme.Palette) {
 		ui.Spacer(c)
 		x := ghostIcon{w: 19.5, radius: radiusMd, icon: 14, fg: p.Foreground}.build(c, p, sbIX, i18n.T("common.cancel", "Cancel"))
 		if x.Clicked() {
-			a.selectMode, a.selected = false, map[string]bool{}
+			a.sbLeaveSelect()
 		}
 	})
 }
@@ -1881,7 +1912,11 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 	unread, failed, working := false, false, false
 	if closed {
 		for _, ti := range g.threads {
-			id := a.sbThread(ti).ID
+			t := a.sbThread(ti)
+			if t == nil {
+				continue
+			}
+			id := t.ID
 			if id == a.current && !a.selectMode {
 				// The open chat stays visible under its shut project and draws
 				// its own working / unread mark there; counting it again on the
@@ -1902,7 +1937,9 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 		// Magpie's side-nav row: no edge and no ground, --pill under the
 		// pointer, open or shut alike.
 		h.Border(1, ui.Color{})
-		if hov {
+		if a.sb.mo.hlProj == g.id && g.id != "" {
+			h.Background(p.Foreground.Alpha(.09)) // just added: sb_reveal.go
+		} else if hov {
 			h.Background(sbHoverFill(p))
 		}
 		a.sbmoStickyStyle(h, p)
@@ -2266,7 +2303,9 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 			// × (22) and the armed Delete would make the row taller under
 			// the pointer and push the rows below down.
 			ui.Row(c).Shrink(0).Height(16.25).MarginStart(4.875).AlignItems(ui.Center).Children(func() {
-				delClicked = a.sbArchiveButton(c, p, t) // ux38_archive.go
+				if a.armedDelete != id { // armed, Delete holds the row's end alone (threadRow)
+					delClicked = a.sbArchiveButton(c, p, t) // ux38_archive.go
+				}
 				delClicked = a.deleteButton(c, p, id) || delClicked
 			})
 		case a.threadUnread(id):
@@ -2284,7 +2323,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 		a.sbOpenMenu(id, b.X+x, b.Y+y)
 	}
 	slid := a.ux21Shifted(c, row, &a.sb.projList, id) // ux21_shift.go
-	if row.Clicked() && !active && !slid {
+	if row.Clicked() && !slid && !a.sbClickSelects(c, row, id, id) && !active {
 		a.ux21OpenRow(id)
 	}
 	if row.DoubleClicked() && !slid {
@@ -2327,7 +2366,13 @@ func (a *App) sbProjSelectRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	})
 	a.mvSelRowMenu(row, id) // sidebar_move.go
 	if row.Clicked() {
-		a.selected[id] = !on
+		a.sbPick(c, row, id, id, func(yield func(any, string) bool) {
+			for _, it := range a.sb.projItems {
+				if it.kind == sbPKRow && it.ti < len(a.threads) && !yield(a.threads[it.ti].ID, a.threads[it.ti].ID) {
+					return
+				}
+			}
+		})
 	}
 }
 

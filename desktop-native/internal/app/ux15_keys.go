@@ -123,8 +123,12 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	if !a.pal.open && a.palKey(c, "workspacePicker") {
 		a.ux17ToggleWorkspace()
 	}
-	if !a.pal.open && a.current != "" && a.palKey(c, "settleThread") {
-		a.ux17Settle() // ux17_settle.go
+	if !a.pal.open && a.palKey(c, "settleThread") {
+		if a.current != "" {
+			a.ux17Settle() // ux17_settle.go
+		} else {
+			a.hdsSettleOpen() // hds_done.go
+		}
 	}
 	if !a.pal.open && a.palKey(c, "archiveConversation") {
 		a.convArchiveKey() // ux_convkeys.go

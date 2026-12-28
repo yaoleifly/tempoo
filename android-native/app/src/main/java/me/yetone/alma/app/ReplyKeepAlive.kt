@@ -35,6 +35,7 @@ import android.os.Looper
 import androidx.compose.runtime.snapshotFlow
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
 import androidx.core.app.ServiceCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -42,6 +43,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import me.yetone.alma.R
+import me.yetone.alma.chat.SendOutbox
+import me.yetone.alma.networking.PendingApproval
 import me.yetone.alma.support.L10n
 import me.yetone.alma.support.Log
 
@@ -49,6 +52,13 @@ import me.yetone.alma.support.Log
 internal data class ReplyLive(
     val threadId: String?, val title: String, val waiting: Waiting?, val mac: String?,
     val done: Boolean = false, val step: ReplyStep? = null,
+    /** What it asks to be allowed, answered from the notification itself. */
+    val ask: PendingApproval? = null,
+    /** Not while a message of the chat is being rewritten: what is sent then
+     *  replaces that message. */
+    val canReply: Boolean = false,
+    /** The chat's newest message didn't get away. */
+    val unsent: Boolean = false,
 ) {
     enum class Waiting { Approval, Question }
 
@@ -67,8 +77,10 @@ internal data class ReplyLive(
             val asked = (approval?.threadId ?: question?.threadId)?.takeIf { id -> app.threads.any { it.id == id } }
             val id = asked ?: ids.firstOrNull { id -> app.threads.any { it.id == id } } ?: ids.first()
             val title = app.threads.firstOrNull { it.id == id }?.title?.trim()?.takeIf { it.isNotEmpty() } ?: "Alma"
-            val step = if (waiting == null) app.openThreadModel(id)?.let { ReplyStep.of(it.messages) } else null
-            return ReplyLive(id, title, waiting, app.pairing?.pushKey, step = step)
+            val model = app.openThreadModel(id)
+            val step = if (waiting == null) model?.let { ReplyStep.of(it.messages) } else null
+            return ReplyLive(id, title, waiting, app.pairing?.pushKey, step = step, ask = approval,
+                canReply = model?.editing == null, unsent = model?.sendFailed == true)
         }
     }
 }
@@ -87,6 +99,14 @@ class ReplyKeepAlive : Service() {
                 Log.app.info("keep-alive: stop reply $id")
                 app.scope.launch { runCatching { app.socket?.stopGeneration(id) } }
             }
+            if (!running) stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_REPLY) {
+            val id = intent.getStringExtra(EXTRA_THREAD)
+            val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(REPLY_KEY)?.toString()?.trim().orEmpty()
+            val app = runCatching { AlmaApplication.app }.getOrNull()
+            if (id != null && app != null) app.scope.launch { reply(app, this@ReplyKeepAlive.applicationContext, id, text) }
             if (!running) stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -110,6 +130,8 @@ class ReplyKeepAlive : Service() {
         private const val OLD_CHANNEL = "reply-keepalive"
         private const val NOTIFICATION_ID = 7301
         private const val ACTION_STOP_REPLY = "me.yetone.alma.STOP_REPLY"
+        private const val ACTION_REPLY = "me.yetone.alma.REPLY"
+        private const val REPLY_KEY = "text"
         private const val EXTRA_THREAD = "threadId"
         /** No turn is worth holding the phone awake longer than this. */
         private const val MAX_MS = 30L * 60 * 1000
@@ -126,6 +148,8 @@ class ReplyKeepAlive : Service() {
         /** A turn is under way; started once the app is in front if not yet. */
         private var wanted = false
         private var current: ReplyLive? = null
+        /** Written on the notification during the turn under way, with its chat. */
+        private var said: Pair<String, String>? = null
         private val main = Handler(Looper.getMainLooper())
         private var finishing: Runnable? = null
 
@@ -134,6 +158,7 @@ class ReplyKeepAlive : Service() {
             if (watching) return
             watching = true
             val c = context.applicationContext
+            XiaomiFocus.ask(c, app.scope)
             app.scope.launch {
                 // ALMA_DEV_KEEPALIVE=1 holds it on, to test without a real turn.
                 val pinned = me.yetone.alma.support.DevFlags.env("ALMA_DEV_KEEPALIVE") == "1"
@@ -149,6 +174,7 @@ class ReplyKeepAlive : Service() {
                     saidAt = android.os.SystemClock.elapsedRealtime()
                     current = s
                     wanted = s != null
+                    if (s?.threadId != said?.first) said = null
                     finishing?.let { main.removeCallbacks(it) }
                     finishing = null
                     if (s == null) {
@@ -193,7 +219,8 @@ class ReplyKeepAlive : Service() {
                 .onFailure { Log.app.error("keep-alive refused: ${it.message}") }
         }
 
-        private fun notification(c: Context, s: ReplyLive): Notification {
+        /** [fields]: this phone shows a button that takes words in the shade. */
+        internal fun notification(c: Context, s: ReplyLive, fields: Boolean = !LiveUpdate.hidesFields() && !XiaomiFocus.on): Notification {
             val nm = c.getSystemService(NotificationManager::class.java)
             if (nm != null && nm.getNotificationChannel(CHANNEL) == null) {
                 nm.createNotificationChannel(
@@ -207,8 +234,10 @@ class ReplyKeepAlive : Service() {
             val tap = Intent(c, AlmaActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .let { i -> s.threadId?.let { PushInfo(it, "reply", s.mac).into(i.setAction(PushInfo.ACTION_OPEN)) } ?: i }
-            val text = if (s.done) L10n.tr("Done") else when (s.waiting) {
-                ReplyLive.Waiting.Approval -> L10n.tr("Waiting for approval")
+            val said = said?.takeIf { it.first == s.threadId }?.second
+            val text = if (s.done) L10n.tr("Done") else if (s.unsent && s.waiting == null) L10n.tr("Couldn't send") else when (s.waiting) {
+                ReplyLive.Waiting.Approval ->
+                    listOfNotNull(L10n.tr("Waiting for approval"), s.ask?.asked?.replace(Regex("\\s+"), " ")?.trim()?.take(200)).joinToString(" — ")
                 ReplyLive.Waiting.Question -> L10n.tr("Needs your input")
                 null -> s.step?.line() ?: L10n.tr("Replying…")
             }
@@ -222,13 +251,28 @@ class ReplyKeepAlive : Service() {
                 .setOnlyAlertOnce(true)
                 .setSilent(true)
                 .setShowWhen(false)
-                .apply { if (s.waiting != null) setColor(0xFFFF9500.toInt()) else if (!s.done) setProgress(0, 0, true) }
+                .apply { if (said != null) setRemoteInputHistory(arrayOf(said)) }
+                .setColor(if (s.waiting != null) LiveUpdate.WAITING else LiveUpdate.ink(c))
+                .apply { if (s.waiting == null && !s.done) setProgress(0, 0, true) }
                 .setContentIntent(PendingIntent.getActivity(c, NOTIFICATION_ID, tap, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
                 .apply {
+                    if (s.waiting == ReplyLive.Waiting.Approval && s.ask != null) ApprovalActions.add(this, c, s.ask, s.mac)
                     val id = s.threadId
                     if (id != null && s.waiting == null && !s.done) {
                         val stop = Intent(c, ReplyKeepAlive::class.java).setAction(ACTION_STOP_REPLY).putExtra(EXTRA_THREAD, id)
                         addAction(0, L10n.tr("Stop"), PendingIntent.getService(c, NOTIFICATION_ID + 1, stop, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+                        if (s.canReply && !fields) {
+                            val write = Intent(c, AlmaActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).setAction(PushInfo.ACTION_OPEN)
+                            PushInfo(id, "reply", s.mac, write = true).into(write)
+                            addAction(0, L10n.tr("Reply"), PendingIntent.getActivity(c, NOTIFICATION_ID + 3, write, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+                        } else if (s.canReply) {
+                            val answer = Intent(c, ReplyKeepAlive::class.java).setAction(ACTION_REPLY).putExtra(EXTRA_THREAD, id)
+                            val pi = PendingIntent.getService(c, NOTIFICATION_ID + 2, answer, PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0))
+                            addAction(NotificationCompat.Action.Builder(0, L10n.tr("Reply"), pi)
+                                .addRemoteInput(RemoteInput.Builder(REPLY_KEY).setLabel(L10n.tr("Message")).build())
+                                .setAllowGeneratedReplies(false).build())
+                        }
                     }
                 }
             val chip = when {
@@ -236,7 +280,28 @@ class ReplyKeepAlive : Service() {
                 s.waiting != null -> L10n.tr("Needs you")
                 else -> s.step?.chip() ?: L10n.tr("Replying")
             }
-            return LiveUpdate.request(b, chip).build()
+            return XiaomiFocus.paint(c, LiveUpdate.request(b, chip).build(), chip, waiting = s.waiting != null)
+        }
+
+        /** Sends [text] into chat [id] as its composer would: into the turn
+         *  under way, kept if it doesn't get away. The notification is posted
+         *  again either way: the system shows the field as busy until it is. */
+        internal suspend fun reply(app: AppModel, c: Context, id: String, text: String) {
+            val model = app.openThreadModel(id)
+            if (text.isNotEmpty() && model?.editing == null) {
+                said = id to text
+                if (model != null) model.send(text, emptyList())
+                else {
+                    // A chat left a while ago is no longer held here. Loading
+                    // it sends what is kept for it, and tells whether a turn
+                    // is under way to join.
+                    SendOutbox.hold(app.pairing?.id, id, "optimistic-${System.currentTimeMillis()}", text)
+                    app.threadModel(id).ensureLoaded()
+                }
+                Log.app.info("keep-alive: reply to $id, ${if (model == null) "chat not held here" else if (model.sendFailed) "not sent" else "sent"}")
+            }
+            val s = current ?: return
+            if (running) runCatching { NotificationManagerCompat.from(c).notify(NOTIFICATION_ID, notification(c, s)) }
         }
 
         private fun stop(c: Context) {

@@ -33,6 +33,8 @@ const (
 	sbEnterDur      = 220 * time.Millisecond
 	sbExitDur       = 160 * time.Millisecond
 	sbHighlightDur  = time.Second
+	// A project just added: long enough to be found after the folder dialog.
+	sbProjHighlightDur = 1800 * time.Millisecond
 	sbSimpleFadeH   = 32.5 // h-10
 	sbProjFadeH     = 26   // h-8
 	sbSimpleFadeDur = 200 * time.Millisecond
@@ -75,6 +77,10 @@ type sbMotion struct {
 
 	hl   string // the highlighted thread
 	hlAt time.Time
+	// hlProj is the project whose header is lit since hlProjAt, just added
+	// (sb_reveal.go).
+	hlProj   string
+	hlProjAt time.Time
 
 	openID  string // the project just expanded
 	openAt  time.Time
@@ -106,6 +112,7 @@ func (a *App) sbMotionTick(c *ui.Context) {
 			a.sbDeleteRowNow(id)
 		}
 	}
+	a.sbFlushFreshGone(c)
 	var wake time.Duration
 	soon := func(d time.Duration) {
 		if d > 0 && (wake == 0 || d < wake) {
@@ -145,6 +152,16 @@ func (a *App) sbMotionTick(c *ui.Context) {
 			soon(left)
 		} else {
 			mo.hl = ""
+		}
+	}
+	if mo.hlProj != "" {
+		if mo.hlProjAt.IsZero() {
+			mo.hlProjAt = now
+		}
+		if left := sbProjHighlightDur - now.Sub(mo.hlProjAt); left > 0 {
+			soon(left)
+		} else {
+			mo.hlProj = ""
 		}
 	}
 	if mo.openID != "" {

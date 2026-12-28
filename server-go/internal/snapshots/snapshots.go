@@ -473,7 +473,24 @@ func (s *Service) appendHistory(meta *jsonx.Object) error {
 		}
 	}
 	history = append(history, meta)
-	return os.WriteFile(s.history, jsonx.MarshalIndent(history, "  "), 0o644)
+	return s.writeHistory(history)
+}
+
+// writeHistory replaces history.json whole: a history cut short by a quit
+// in the middle of a write reads as none, and the next snapshot would start
+// a new one without every snapshot before it.
+func (s *Service) writeHistory(history []any) error {
+	b := jsonx.MarshalIndent(history, "  ")
+	tmp := s.history + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, s.history); err != nil {
+		// Windows: someone has it open.
+		_ = os.Remove(tmp)
+		return os.WriteFile(s.history, b, 0o644)
+	}
+	return nil
 }
 
 func (s *Service) objectPath(hash string) string {

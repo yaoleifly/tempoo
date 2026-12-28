@@ -110,6 +110,7 @@ type outLinkMemo struct {
 
 type outLinkE struct {
 	n     int
+	finds uint64 // pathLateFinds when it was made
 	links []string
 }
 
@@ -118,11 +119,12 @@ func (o *outLinkMemo) links(key, text, cwd, home string) []string {
 		o.m, o.seen = map[string]outLinkE{}, map[string]bool{}
 	}
 	o.seen[key] = true
-	if e, ok := o.m[key]; ok && e.n == len(text) {
+	finds := pathLateFinds.Load()
+	if e, ok := o.m[key]; ok && e.n == len(text) && e.finds == finds {
 		return e.links
 	}
 	l := outReplyLinks(text, cwd, home)
-	o.m[key] = outLinkE{len(text), l}
+	o.m[key] = outLinkE{len(text), finds, l}
 	return l
 }
 

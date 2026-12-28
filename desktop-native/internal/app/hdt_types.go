@@ -35,6 +35,8 @@ func (p *hdtPane) working() bool { return p.AgentStatus == "working" }
 type hdtState struct {
 	gen     uint64
 	sweep   bool
+	asked   uint64 // the window's builds as the last sweep asked for one (hdtLook)
+	settled uint64 // and as what a sweep found built was all that shows
 	screens map[string]*hdtScreenState
 	remotes map[string]*hdtRemoteState
 	// selfShield: Alma's window is kept out of captures (hdtShieldSelf).
@@ -155,8 +157,8 @@ func (a *App) hdt() *hdtState {
 	return s
 }
 
-// hdtStartSweep closes, every few seconds, what was not built since the
-// last sweep.
+// hdtStartSweep closes, every few seconds, what the window no longer
+// shows (hdtLook).
 func (a *App) hdtStartSweep() {
 	s := a.hdt()
 	if s.sweep || (a.win == nil && a.post == nil) {
@@ -166,12 +168,16 @@ func (a *App) hdtStartSweep() {
 	go func() {
 		t := time.NewTicker(5 * time.Second)
 		defer t.Stop()
+		remotes := true
 		for range t.C {
 			// Asked here, off the UI's turn: the window answers on the
-			// main thread.
-			hidden := a.win != nil && a.win.IsMinimized()
+			// main thread. Only another computer's screen wants to know.
+			hidden := remotes && a.win != nil && a.win.IsMinimized()
 			done := make(chan bool, 1)
-			a.update(func() { done <- a.hdtSweep(hidden) })
+			a.onUI(func() {
+				remotes = len(s.remotes) > 0
+				done <- a.hdtLook(hidden)
+			})
 			if !<-done {
 				return
 			}
@@ -179,16 +185,53 @@ func (a *App) hdtStartSweep() {
 	}()
 }
 
-// hdtSweep closes the unbuilt; false when nothing is left to watch.
+// hdtLook is one turn of the sweep; false when nothing is left to watch.
+//
+// What shows is what the window's latest build built. A terminal and a
+// live picture draw what comes without a build, so a window can go
+// without one for long: a sweep asks for one, closes at the next what that
+// one left out, and then has nothing to ask until the window builds again
+// of itself. It used to ask at every turn, a whole window built every five
+// seconds for a terminal that stood still (postmortem 660). A window no
+// one can see builds nothing when asked, and what it showed closes.
+func (a *App) hdtLook(hidden bool) bool {
+	s := a.hdt()
+	w := &a.rcRoot().looks
+	built := w.builds.Load()
+	if !w.services.Occluded() {
+		switch built {
+		case s.settled:
+			return a.hdtClose(0, hidden)
+		case s.asked + 1: // the one asked for, so it built all that shows
+			s.settled = built
+			return a.hdtClose(s.gen, hidden)
+		}
+	}
+	s.asked = built
+	if !a.hdtSweep(hidden) {
+		return false
+	}
+	a.redrawAll()
+	return true
+}
+
+// hdtSweep closes what was not built since the last sweep, and starts the
+// next; false when nothing is left to watch.
+func (a *App) hdtSweep(hidden bool) bool {
+	s := a.hdt()
+	s.gen++
+	return a.hdtClose(s.gen-1, hidden)
+}
+
+// hdtClose closes what was last built before gen; false when nothing is
+// left to watch.
 // hidden: the window is minimized. Windows and Linux go on drawing a
 // minimized window, so another computer's screen stays built there; its
 // video drops to the background rate until the window comes back, as on
 // the phone (starryard: an unwatched remote desktop kept using the
 // network).
-func (a *App) hdtSweep(hidden bool) bool {
+func (a *App) hdtClose(gen uint64, hidden bool) bool {
 	s := a.hdt()
-	gen := s.gen
-	s.gen++
 	for k, v := range s.screens {
 		if v.seen < gen {
 			v.close()

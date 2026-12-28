@@ -191,15 +191,13 @@ class NewRepliesTest {
         val list = listOf(t("lead"), t("kid1"))
         assertEquals(listOf("lead", "kid1"), NewReplies.section(list, r.unseen, searching = false).map { it.id })
 
-        // Threads waiting on approval/question are excluded from New Replies (shown in Needs You) and off Recents main list.
+        // Threads waiting on approval/question are excluded from New Replies.
         assertEquals(listOf("lead"), NewReplies.section(list, r.unseen, searching = false, excludeIds = setOf("kid1")).map { it.id })
-        assertFalse(NewReplies.onMainList(t("kid1"), r.unseen, searching = false, keepsReplies = false, needsYouIds = setOf("kid1")))
 
-        // Turning the toggle off prunes suppressed Lead children immediately and leaves them on main list.
+        // Turning the toggle off prunes suppressed Lead children immediately.
         showLeadChildren = false
         r.pruneSuppressed()
         assertEquals(setOf("lead"), r.unseen.keys)
-        assertTrue(NewReplies.onMainList(t("kid1"), r.unseen, searching = false, keepsReplies = false, suppressedIds = setOf("kid1")))
     }
 
     @Test fun anotherComputerStartsEmpty() {
@@ -209,13 +207,11 @@ class NewRepliesTest {
         assertTrue(r.unseen.isEmpty())
     }
 
-    @Test fun theSectionIsNewestFirstAndTheListLeavesItsChats() {
+    @Test fun theSectionIsNewestFirst() {
         val a = t("a"); val b = t("b"); val c = t("c"); val running = t("r", generating = true)
         val unseen = mapOf("a" to Instant.ofEpochSecond(10), "b" to Instant.ofEpochSecond(20), "r" to Instant.ofEpochSecond(30))
         val all = listOf(a, b, c, running)
         assertEquals(listOf("b", "a"), NewReplies.section(all, unseen, searching = false).map { it.id })
         assertTrue("a search lists everything as one", NewReplies.section(all, unseen, searching = true).isEmpty())
-        assertEquals(listOf("c", "r"), all.filter { NewReplies.onMainList(it, unseen, searching = false) }.map { it.id })
-        assertEquals(listOf("a", "b", "c", "r"), all.filter { NewReplies.onMainList(it, unseen, searching = true) }.map { it.id })
     }
 }

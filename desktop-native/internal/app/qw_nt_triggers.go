@@ -132,16 +132,213 @@ func qwNtDeref(s *string) string {
 var (
 	qwNtBlankLine = lazyre.New(`\n\s*\n`)
 	qwNtSpaces    = lazyre.New(`\s+`)
+	qwNtThinkTags = [][2]string{{"<thinking>", "</thinking>"}, {"<think>", "</think>"}, {"<thought>", "</thought>"}}
 )
 
-// qwNtReplyPreview is the first paragraph of the reply's text parts,
-// whitespace collapsed, clamped to 110 characters; "" for a tool-only turn.
-func qwNtReplyPreview(parts []api.Part) string {
-	var texts []string
-	for _, p := range parts {
-		if p.Type == "text" {
-			texts = append(texts, p.Text)
+func qwNtHasASCIIFoldPrefixAt(s string, idx int, lowerPrefix string) bool {
+	if idx+len(lowerPrefix) > len(s) {
+		return false
+	}
+	for k := 0; k < len(lowerPrefix); k++ {
+		c := s[idx+k]
+		if c >= 'A' && c <= 'Z' {
+			c += 32
 		}
+		if c != lowerPrefix[k] {
+			return false
+		}
+	}
+	return true
+}
+
+func qwNtIndexOfASCIIFold(s, lowerNeedle string, from int) int {
+	limit := len(s) - len(lowerNeedle)
+	if limit < from {
+		return -1
+	}
+	first := lowerNeedle[0]
+	for i := from; i <= limit; i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 32
+		}
+		if c == first && qwNtHasASCIIFoldPrefixAt(s, i, lowerNeedle) {
+			return i
+		}
+	}
+	return -1
+}
+
+func qwNtMatchFenceOpen(line string) (byte, int) {
+	i := 0
+	for i < len(line) && i < 3 && line[i] == ' ' {
+		i++
+	}
+	if i >= len(line) || (line[i] != '`' && line[i] != '~') {
+		return 0, 0
+	}
+	ch := line[i]
+	j := i
+	for j < len(line) && line[j] == ch {
+		j++
+	}
+	n := j - i
+	if n < 3 || (ch == '`' && strings.IndexByte(line[j:], '`') >= 0) {
+		return 0, 0
+	}
+	return ch, n
+}
+
+func qwNtMatchFenceClose(line string, fenceChar byte, fenceLen int) bool {
+	i := 0
+	for i < len(line) && i < 3 && line[i] == ' ' {
+		i++
+	}
+	if i >= len(line) || line[i] != fenceChar {
+		return false
+	}
+	j := i
+	for j < len(line) && line[j] == fenceChar {
+		j++
+	}
+	if j-i < fenceLen {
+		return false
+	}
+	for k := j; k < len(line); k++ {
+		if line[k] != ' ' && line[k] != '\t' {
+			return false
+		}
+	}
+	return true
+}
+
+func qwNtStripInlineThinkTags(s string) string {
+	if s == "" {
+		return ""
+	}
+	if qwNtIndexOfASCIIFold(s, "<think", 0) < 0 && qwNtIndexOfASCIIFold(s, "<thought", 0) < 0 {
+		return s
+	}
+	var out strings.Builder
+	i, n := 0, len(s)
+	var fenceChar byte
+	fenceLen := 0
+	for i < n {
+		nl := strings.IndexByte(s[i:], '\n')
+		lineEnd, lineNoNlEnd := n, n
+		if nl >= 0 {
+			lineEnd, lineNoNlEnd = i+nl+1, i+nl
+		}
+		if lineNoNlEnd > i && s[lineNoNlEnd-1] == '\r' {
+			lineNoNlEnd--
+		}
+		lineNoNl := s[i:lineNoNlEnd]
+		if fenceChar == 0 {
+			if ch, fl := qwNtMatchFenceOpen(lineNoNl); ch != 0 {
+				fenceChar, fenceLen = ch, fl
+				out.WriteString(s[i:lineEnd])
+				i = lineEnd
+				continue
+			}
+		} else {
+			if qwNtMatchFenceClose(lineNoNl, fenceChar, fenceLen) {
+				fenceChar, fenceLen = 0, 0
+			}
+			out.WriteString(s[i:lineEnd])
+			i = lineEnd
+			continue
+		}
+		p := i
+		for p < lineNoNlEnd && (s[p] == ' ' || s[p] == '\t') {
+			p++
+		}
+		matched := false
+		for _, pair := range qwNtThinkTags {
+			if !qwNtHasASCIIFoldPrefixAt(s, p, pair[0]) {
+				continue
+			}
+			matched = true
+			closeIdx := qwNtIndexOfASCIIFold(s, pair[1], p+len(pair[0]))
+			if closeIdx < 0 {
+				return out.String()
+			}
+			after := closeIdx + len(pair[1])
+			ws := after
+			for ws < n && (s[ws] == ' ' || s[ws] == '\t') {
+				ws++
+			}
+			if ws < n && (s[ws] == '\r' || s[ws] == '\n') {
+				after = ws
+				for after < n && (s[after] == '\r' || s[after] == '\n') {
+					after++
+				}
+			}
+			i = after
+			break
+		}
+		if matched {
+			continue
+		}
+		out.WriteString(s[i:lineEnd])
+		i = lineEnd
+	}
+	return out.String()
+}
+
+func qwNtCleanReplySegment(raw string) string {
+	if strings.Contains(raw, "hristmas") || strings.Contains(raw, "HRISTMAS") {
+		raw = cvXmasMarkerRe.ReplaceAllString(raw, "")
+	}
+	return qwNtStripInlineThinkTags(raw)
+}
+
+func qwNtAttemptCompletionResult(p api.Part) string {
+	for _, raw := range []json.RawMessage{p.Output, p.Input} {
+		if len(raw) == 0 {
+			continue
+		}
+		var body struct {
+			Result string `json:"result"`
+		}
+		if json.Unmarshal(raw, &body) == nil && strings.TrimSpace(body.Result) != "" {
+			return body.Result
+		}
+	}
+	return ""
+}
+
+// qwNtReplyPreview is the first paragraph of the final reply phase (after the
+// last tool call, or the tool-AttemptCompletion result), whitespace collapsed,
+// clamped to 110 characters. A turn that ends on a tool call (a card drawn, a
+// file sent) gives the last text before it; one without text gives "".
+func qwNtReplyPreview(parts []api.Part) string {
+	var texts, last []string
+	next := func(t []string) {
+		if len(texts) > 0 {
+			last = texts
+		}
+		texts = t
+	}
+	for _, p := range parts {
+		switch {
+		case p.Type == "text":
+			if cleaned := qwNtCleanReplySegment(p.Text); strings.TrimSpace(cleaned) != "" {
+				texts = append(texts, cleaned)
+			}
+		case p.Type == "tool-AttemptCompletion":
+			if res := qwNtAttemptCompletionResult(p); res != "" {
+				if cleaned := qwNtCleanReplySegment(res); strings.TrimSpace(cleaned) != "" {
+					next([]string{cleaned})
+					continue
+				}
+			}
+			next(nil)
+		case p.Type == "dynamic-tool" || strings.HasPrefix(p.Type, "tool-"):
+			next(nil)
+		}
+	}
+	if len(texts) == 0 {
+		texts = last
 	}
 	text := strings.TrimSpace(strings.Join(texts, "\n"))
 	if text == "" {
@@ -256,7 +453,7 @@ func (a *App) qwNtQueueMail(accountID, accountName, from, subject string) {
 			if !notify {
 				return
 			}
-			title, msg, cta := qwNtMailCopy(i18n.Language(), b.name, b.mails)
+			title, msg, cta := qwNtMailCopy(i18n.Catalog(), b.name, b.mails)
 			a.qwNtNotify(qwNtNotification{
 				Title: title, Message: msg, CTA: cta,
 				OnClick: func() { a.openSettingsTab("channels", "email") },
@@ -284,14 +481,18 @@ func qwNtSenderName(from string) string {
 func qwNtMailCopy(locale, accountName string, mails [][2]string) (title, message, cta string) {
 	lang := "en"
 	switch l := strings.ToLower(locale); {
+	case i18n.Traditional(l):
+		lang = "zh-TW"
 	case strings.HasPrefix(l, "zh"):
 		lang = "zh"
 	case strings.HasPrefix(l, "ja"):
 		lang = "ja"
+	case strings.HasPrefix(l, "ko"):
+		lang = "ko"
 	}
-	cta = map[string]string{"zh": "在设置中查看", "ja": "設定で表示", "en": "View in Settings"}[lang]
+	cta = map[string]string{"zh": "在设置中查看", "zh-TW": "在設定中檢視", "ja": "設定で表示", "ko": "설정에서 보기", "en": "View in Settings"}[lang]
 	if len(mails) == 1 {
-		noSubject := map[string]string{"zh": "(无主题)", "ja": "(件名なし)", "en": "(no subject)"}[lang]
+		noSubject := map[string]string{"zh": "(无主题)", "zh-TW": "（無主旨）", "ja": "(件名なし)", "ko": "(제목 없음)", "en": "(no subject)"}[lang]
 		subj := mails[0][1]
 		if subj == "" {
 			subj = noSubject
@@ -309,10 +510,20 @@ func qwNtMailCopy(locale, accountName string, mails [][2]string) (title, message
 		if latest != "" {
 			message += "，最新来自 " + latest
 		}
+	case "zh-TW":
+		message = fmt.Sprintf("%d 封新郵件", n)
+		if latest != "" {
+			message += "，最新來自 " + latest
+		}
 	case "ja":
 		message = fmt.Sprintf("新着メール %d 件", n)
 		if latest != "" {
 			message += "(最新: " + latest + ")"
+		}
+	case "ko":
+		message = fmt.Sprintf("새 메일 %d개", n)
+		if latest != "" {
+			message += ", 최근 발신자: " + latest
 		}
 	default:
 		message = fmt.Sprintf("%d new emails", n)

@@ -72,6 +72,21 @@ func threadProject(q rowQuerier, thread string) (memProject, error) {
 	return workspaceProject(q, ws.String)
 }
 
+// threadProjectFolder is the folder of the project thread belongs to, for
+// a memory server that keeps memories by folder; "" for a chat with no
+// project, and for one whose folder is on another computer.
+func threadProjectFolder(q rowQuerier, thread string) string {
+	p, err := threadProject(q, thread)
+	if err != nil || p.id == "" {
+		return ""
+	}
+	var path, remote sql.NullString
+	if q.QueryRow(`SELECT path, remote_host_id FROM workspaces WHERE id = ?`, p.id).Scan(&path, &remote) != nil || remote.String != "" {
+		return ""
+	}
+	return path.String
+}
+
 // projectRanker finds each memory's project, one lookup per thread.
 type projectRanker struct {
 	q       rowQuerier

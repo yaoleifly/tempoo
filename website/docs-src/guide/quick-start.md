@@ -89,6 +89,7 @@ Workspaces connect chats to project directories for coding assistance.
 
 ## Next Steps
 
+- [Three examples to follow](/guide/examples) - From one code change to a summary every morning
 - [Learn about the Chat Interface](/guide/chat)
 - [Explore all Features](/features/)
 - [Configure more Providers](/providers/)

@@ -15,6 +15,8 @@ import (
 // project's board (Discord: Sloan).
 type bdHereAt struct {
 	ws, cwd string
+	// dir: that workspace's own folder, when it has one.
+	dir string
 	// host: the other computer a herdr chat in the dock is on ("" for this
 	// one), so the dock keeps its board apart (bdDockScope).
 	host string
@@ -28,7 +30,7 @@ func (a *App) bdHere(st *bdState) bdHereAt {
 			if s := a.hds.reg.Store(st.host); s != nil {
 				for _, w := range s.State().Snapshot.Workspaces {
 					if w.ID == pn.WorkspaceID || slices.Contains(w.Also, pn.WorkspaceID) {
-						h.ws = w.Label
+						h.ws, h.dir = w.Label, w.Folder
 						break
 					}
 				}
@@ -48,17 +50,28 @@ func (a *App) bdHere(st *bdState) bdHereAt {
 // place is New board's place: the workspace's name, else the folder.
 func (h bdHereAt) place() string {
 	if h.ws != "" {
-		return h.ws
+		return bdSpacePlace(h.ws, h.dir)
 	}
 	return h.cwd
 }
 
-// bdBoardHere is the board whose place is h: by workspace name, else by
-// folder. "" when none is.
+// bdBoardHere is the board whose place is h: by its workspace's folder, by
+// the workspace's name, else by folder. "" when none is.
 func bdBoardHere(boards []bdBoard, h bdHereAt) string {
+	dir := bdCleanDir(h.dir)
+	if dir == "" && h.ws == "" {
+		dir = bdCleanDir(h.cwd)
+	}
+	if dir != "" {
+		for _, bd := range boards {
+			if bd.Workspace != "" && bdCleanDir(bd.SpaceDir) == dir {
+				return bd.ID
+			}
+		}
+	}
 	if h.ws != "" {
 		for _, bd := range boards {
-			if bd.Workspace == h.ws {
+			if bd.Workspace == h.ws && !bdOther(bd, h) {
 				return bd.ID
 			}
 		}
@@ -71,6 +84,13 @@ func bdBoardHere(boards []bdBoard, h bdHereAt) string {
 		}
 	}
 	return ""
+}
+
+// bdOther: bd is of another project that only shares h's name: both folders
+// are known and neither holds the other.
+func bdOther(bd bdBoard, h bdHereAt) bool {
+	at, dir := bdCleanDir(bd.SpaceDir), bdCleanDir(h.dir)
+	return bd.Workspace == h.ws && at != "" && dir != "" && !lgUnder(at, dir) && !lgUnder(dir, at)
 }
 
 func bdCleanDir(s string) string {

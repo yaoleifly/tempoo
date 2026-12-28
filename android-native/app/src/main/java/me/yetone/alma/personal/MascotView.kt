@@ -13,6 +13,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -30,8 +31,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.background
@@ -42,8 +49,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewOutcomeReceiver
+import androidx.webkit.WebViewStartUpConfig
+import androidx.webkit.WebViewStartUpResult
+import androidx.webkit.WebViewStartupException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.yetone.alma.chat.MessageRole
@@ -220,6 +233,9 @@ private class MascotClient(
     }
 }
 
+/** How long her page outlives the last look at her. */
+internal var mascotPatienceMs = 60_000L
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun MascotView(
@@ -249,14 +265,46 @@ fun MascotView(
     }
     val paused = !layerActive || !resumed
 
+    // Her page waits for the first frame of the screen she is on: making a
+    // WebView starts the whole web engine on the main thread, a third of the
+    // app's first frame. Until the page has drawn her, her picture stands
+    // there. Under another page she waits until she is uncovered (a
+    // notification opens straight into a chat), and then for the slide.
+    //
+    // A page nobody sees still has a web process behind it. A minute under
+    // another page and hers goes, the process with the last of them; her
+    // picture is there on the way back (postmortem/534). Not with the app in
+    // the background: nothing is composed there, so the page would only be
+    // thrown away and made again the moment you return.
+    var wanted by remember { mutableStateOf(false) }
+    var covered by remember { mutableStateOf(!layerActive) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(layerActive, resumed) {
+        if (!resumed) return@LaunchedEffect
+        if (!layerActive) {
+            if (!wanted) return@LaunchedEffect
+            delay(mascotPatienceMs)
+            covered = true
+            wanted = false
+        } else if (!wanted) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (covered) delay(500)
+            WebEngine.start(context)
+            wanted = true
+        }
+    }
+
     // What the page was last told, so a recomposition sends only changes.
     // Bumped when the renderer dies: a fresh WebView replaces the dead one.
     var generation by remember { mutableIntStateOf(0) }
     key(generation) {
+    var drawn by remember(wanted) { mutableStateOf(false) }
+    Box(modifier) {
+    if (!drawn) MascotStill(clip, Modifier.matchParentSize())
     // [0]=mood, [1]=pulse, [2]=still, [3]=paused, [4]=lastPulseMs
     val sent = remember { arrayOf<Any?>(null, pulse, still, paused, 0L) }
-    AndroidView(
-        modifier = modifier,
+    if (wanted && WebEngine.ready) AndroidView(
+        modifier = Modifier.matchParentSize(),
         factory = { ctx ->
             WebView(ctx).apply {
                 setBackgroundColor(AColor.TRANSPARENT)
@@ -270,6 +318,16 @@ fun MascotView(
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
                 webViewClient = MascotClient(ctx, { sent[0] as? MascotMood }, { sent[2] == true }, { sent[3] == true }, { generation++ })
+                // The page names itself "drawn" once she is on its canvas;
+                // the picture goes when that frame is the one on screen.
+                webChromeClient = object : android.webkit.WebChromeClient() {
+                    override fun onReceivedTitle(view: WebView, title: String?) {
+                        if (title != "drawn") return
+                        view.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
+                            override fun onComplete(requestId: Long) { drawn = true }
+                        })
+                    }
+                }
                 // Each time she is put back on screen (a list row reused, a
                 // page popped back to), make sure her frame loop runs: the
                 // WebView can leave requestAnimationFrame stopped after it
@@ -316,6 +374,67 @@ fun MascotView(
         },
         onRelease = { it.destroy() },
     )
+    }
+    }
+}
+
+/** Her page's first frame as a picture (`still.mjs` renders it from the page itself). */
+@Composable
+private fun MascotStill(clip: Triple<Float, Float, Float>?, modifier: Modifier) {
+    val resources = androidx.compose.ui.platform.LocalContext.current.resources
+    val image = remember { MascotPicture.get(resources) }
+    Spacer(
+        modifier.testTag("mascot-picture").drawWithCache {
+            // Cut by the disc the way the page cuts itself: radius, centre x, centre y.
+            val shader = ImageShader(image)
+            shader.setLocalMatrix(android.graphics.Matrix().apply { setScale(size.width / image.width, size.height / image.height) })
+            val brush = ShaderBrush(shader)
+            onDrawBehind {
+                if (clip == null) drawRect(brush)
+                else drawCircle(brush, clip.first.dp.toPx(), Offset(clip.second.dp.toPx(), clip.third.dp.toPx()))
+            }
+        },
+    )
+}
+
+/** Her picture, read off the main thread at launch when the home that shows her opens first. */
+object MascotPicture {
+    private var kept: java.lang.ref.SoftReference<ImageBitmap>? = null
+
+    @Synchronized
+    fun get(resources: android.content.res.Resources): ImageBitmap = kept?.get()
+        ?: android.graphics.BitmapFactory.decodeResource(resources, me.yetone.alma.R.drawable.mascot_still).asImageBitmap()
+            .also { kept = java.lang.ref.SoftReference(it) }
+}
+
+/**
+ * The web engine's start, off the main thread where the phone's WebView can
+ * (the rest comes in pieces between frames). The first WebView made without
+ * it does all of it at once, on the main thread.
+ */
+internal object WebEngine {
+    /** A WebView can be made now without starting the engine under it. */
+    var ready by me.yetone.alma.support.sharedStateOf(false)
+        private set
+    private var asked = false
+
+    fun start(context: Context) {
+        if (asked) return
+        asked = true
+        try {
+            val worker = java.util.concurrent.Executor { Thread(it, "web-engine").start() }
+            WebViewCompat.startUpWebView(
+                context.applicationContext,
+                WebViewStartUpConfig.Builder(worker).build(),
+                object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
+                    override fun onResult(result: WebViewStartUpResult) { ready = true }
+                    // Then the WebView starts it, as it did before.
+                    override fun onError(error: WebViewStartupException) { ready = true }
+                },
+            )
+        } catch (_: Throwable) {
+            ready = true
+        }
     }
 }
 

@@ -213,6 +213,7 @@ private fun VideoPage(v: FileViewer.Video) {
 
 @Composable
 private fun ReaderPage(s: FileViewer.Shown) {
+    me.yetone.alma.design.HidesWhatItCovers()
     Column(Modifier.fillMaxSize().background(Theme.Surface.background).testTag("fileviewer.reader")) {
         Row(
             Modifier.statusBarsPadding().fillMaxWidth().height(56.dp).padding(horizontal = 8.dp),

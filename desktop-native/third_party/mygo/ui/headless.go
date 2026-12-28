@@ -849,6 +849,10 @@ func (t *Tester) SetFocused(focused bool) {
 	t.send(platform.SurfaceEvent{Kind: kind})
 }
 
+// SetOccluded has nothing of the window show on screen, as when others
+// cover it, or some of it again (alma patch).
+func (t *Tester) SetOccluded(occluded bool) { t.h.hidden = occluded }
+
 // SetAccessibility tells the window assistive technology started or
 // stopped reading it, as the desktop does (alma patch).
 func (t *Tester) SetAccessibility(on bool) {

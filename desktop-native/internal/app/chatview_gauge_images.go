@@ -35,11 +35,12 @@ func (a *App) cvImgsFetch() {
 	if a.cv.imgsThread != id {
 		a.cv.imgs, a.cv.imgsThread = nil, id
 	}
+	update := a.cvUpdate()
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 15*time.Second)
 		defer cancel()
 		res, err := cl.ContextImages(ctx, id)
-		a.update(func() {
+		update(func() {
 			if a.client != cl || seq != a.cv.imgsSeq || a.cv.imgsThread != id || err != nil {
 				return
 			}
@@ -77,11 +78,12 @@ func (a *App) cvImgsPut(excluded []string, keep int) {
 	a.cv.imgsSeq++
 	seq := a.cv.imgsSeq
 	a.cv.gaugeErr = ""
+	update := a.cvUpdate()
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 15*time.Second)
 		defer cancel()
 		res, err := cl.SetContextImages(ctx, id, excluded, keep)
-		a.update(func() {
+		update(func() {
 			if a.client != cl || seq != a.cv.imgsSeq || a.cv.imgsThread != id {
 				return
 			}

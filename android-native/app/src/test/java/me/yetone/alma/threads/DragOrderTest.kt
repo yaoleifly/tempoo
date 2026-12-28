@@ -22,9 +22,31 @@ class DragOrderTest {
 
     @Test fun followsTheComputersOrder() {
         val ids = listOf("n", "a", "b", "c")
-        val threads = ids.map { id -> ChatThread.from(JsonValue.of("id" to id))!! }
+        val threads = ids.map { id -> ChatThread.from(JsonValue.of("id" to id, "createdAt" to "2026-01-01T00:00:00Z"))!! }
         assertEquals(listOf("n", "c", "a", "b"), ThreadGrouping.dragOrdered(threads, listOf("c", "a", "b")).map { it.id })
         assertEquals(ids, ThreadGrouping.dragOrdered(threads, null).map { it.id })
+    }
+
+    /** Manual order holds still: chats the order doesn't know, all of them in a
+     *  project never dragged, go by when they were created, starred first, and
+     *  a reply moves nothing (Discord: 毛丁). */
+    @Test fun aReplyMovesNothingInManualOrder() {
+        val ws = Workspace.from(JsonValue.of("id" to "p", "name" to "Proj"))!!
+        fun chat(id: String, made: Int, used: Int, star: Boolean = false) = ChatThread.from(
+            JsonValue.of(
+                "id" to id, "workspaceId" to "p", "isFavorited" to star,
+                "createdAt" to String.format("2026-01-%02dT00:00:00Z", made),
+                "updatedAt" to String.format("2026-02-%02dT00:00:00Z", used),
+            ),
+        )!!
+        fun shown(threads: List<ChatThread>, order: Map<String, List<String>>) = ThreadGrouping
+            .groups(threads, listOf(ws), threadOrder = order, threadSort = ProjectThreadSort.Manual)[0].threads.map { it.id }
+        val before = listOf(chat("a", 1, 9), chat("b", 2, 3), chat("c", 3, 5), chat("s", 1, 1, star = true))
+        val after = listOf(chat("a", 1, 9), chat("b", 2, 20), chat("c", 3, 5), chat("s", 1, 1, star = true))
+        for (threads in listOf(before, after)) {
+            assertEquals(listOf("s", "c", "b", "a"), shown(threads, emptyMap()))
+            assertEquals(listOf("s", "c", "b", "a"), shown(threads, mapOf("p" to listOf("a"))))
+        }
     }
 
     @Test fun defaultsToRecentActivityAndHonorsManualSort() {

@@ -22,6 +22,12 @@ final class ChatImagePixelsTests: XCTestCase {
         XCTAssertEqual(ImageCache.chatPixels(w: 1290, h: 2796, floor: 1600, screen: iPhone), 1600)
     }
 
+    func testAScrolledPageIsSharpAtTheWidthItIsCroppedTo() {
+        // 780 * 0.4 = 312 px wide, eight times as long.
+        XCTAssertEqual(ImageCache.chatPixels(w: 1000, h: 8000, floor: 1600, screen: iPhone), 2496)
+        XCTAssertEqual(ImageCache.chatPixels(w: 1000, h: 40000, floor: 1600, screen: iPhone), 4096)
+    }
+
     func testNeverMoreThanTheOriginal() {
         XCTAssertEqual(ImageCache.chatPixels(w: 1200, h: 200, floor: 1600, screen: iPad), 1200)
     }

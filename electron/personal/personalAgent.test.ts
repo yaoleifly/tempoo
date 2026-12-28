@@ -1326,6 +1326,34 @@ describe('PersonalAgent', () => {
         expect(runs.get(live.id)?.status).toBe('running');
     });
 
+    it('preserves a run claimed by startup recovery until completion or recovery abort', async () => {
+        const { agent } = setup();
+        const rec = await agent.dispatch({ task: 'recover me' });
+        const aborted = await agent.dispatch({ task: 'abort me' });
+        const dead = await agent.dispatch({ task: 'dead' });
+        const recovering = new Set([rec.threadId!, aborted.threadId!]);
+        const again = new PersonalAgent(dir);
+        const { host, posted } = makeHost({
+            isGenerating: () => false,
+            isRecovering: id => recovering.has(id),
+            threadMetadata: id => (id === rec.threadId || id === aborted.threadId ? { personalRun: {} } : null),
+            messageText: () => 'Recovered result ready.',
+        });
+        again.attach(host);
+        expect(again.getRun(rec.id)?.status).toBe('running');
+        expect(again.getRun(aborted.id)?.status).toBe('running');
+        expect(again.getRun(dead.id)?.status).toBe('failed');
+
+        again.onThreadEvent('generation_completed', { threadId: rec.threadId!, source: 'recovery', assistantMessageId: 'a1' });
+        expect(again.getRun(rec.id)?.status).toBe('done');
+        expect(posted.some(p => p.text.includes('Recovered result ready.'))).toBe(true);
+
+        recovering.delete(aborted.threadId!);
+        again.onRecoveryAborted(aborted.threadId!);
+        expect(again.getRun(aborted.id)?.status).toBe('failed');
+        expect(again.getRun(aborted.id)?.error).toBe('Interrupted (Alma quit while it ran)');
+    });
+
     it('keeps its state across restarts', async () => {
         const { agent } = setup();
         await agent.dispatch({ task: 'x' });

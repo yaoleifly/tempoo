@@ -2,12 +2,10 @@ import UIKit
 import XCTest
 
 /// An opened Duo held upright stands the list's bar down the rail at the
-/// right edge, and the chats' cards (Projects, GTD) end short of it. Their
-/// right ends came out cut off flat at the rail, the rounded corners gone,
-/// and the rows' separators ran on past the card into the rail (Discord:
-/// yetone, "被裁了"). Each card's right end must sit a gutter inside the
-/// rail's edge and nothing of the list may draw in the rail beside the
-/// cards. Run on an iPhone Duo simulator; shots go to DESIGN_SHOTS_DIR.
+/// right edge, and every row of the list ends short of it, on all three
+/// layouts at the same place. What stood here before came out cut off at
+/// the rail (Discord: yetone, "被裁了"). Run on an iPhone Duo simulator;
+/// shots go to DESIGN_SHOTS_DIR.
 final class DuoListCardEdgeUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
@@ -21,8 +19,9 @@ final class DuoListCardEdgeUITests: XCTestCase {
         try? image.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
     }
 
-    func testCardsEndInsideTheRail() throws {
+    @MainActor func testRowsEndInsideTheRail() throws {
         XCUIDevice.shared.orientation = .portrait
+        var ends: [String: CGFloat] = [:]
         for layout in ["gtd", "projects", "recents"] {
             let app = XCUIApplication()
             app.launchEnvironment = [
@@ -48,18 +47,21 @@ final class DuoListCardEdgeUITests: XCTestCase {
                 $0.exists && $0.frame.minX >= window.maxX - 90 && $0.frame.minY > 100 && $0.frame.width > 10 && $0.frame.maxX <= window.maxX + 1
             }
             let railEdge = try XCTUnwrap(railButtons.map { $0.frame.minX }.min(), "\(layout): no buttons down the rail")
-            let cells = app.cells.allElementsBoundByIndex.filter {
-                $0.exists && $0.frame.width > 40 && $0.frame.minY > 0 && $0.frame.minX < window.midX
+            // What a row says, not the row: rows, buttons and all, go on
+            // under the glass.
+            let titles = app.buttons["threadsLayout.gtd"].firstMatch.frame
+            func said(_ e: any XCUIElementSnapshot) -> [CGRect] {
+                let own = !e.label.isEmpty && e.children.isEmpty && e.frame.width > 0 && e.frame.minY >= titles.minY && e.frame.maxY < window.maxY ? [e.frame] : []
+                return own + e.children.flatMap(said)
             }
-            print("DUOLIST \(layout) window=\(window) rail=\(railEdge) cells=\(cells.prefix(12).map { "\($0.frame)" })")
-            // Recents is a plain list: its cells span the column and the
-            // rows inside keep to the safe area. The card layouts' cells
-            // are the cards themselves.
-            guard layout != "recents" else { continue }
-            XCTAssertFalse(cells.isEmpty, "\(layout): no rows")
-            for c in cells {
-                XCTAssertLessThanOrEqual(c.frame.maxX, railEdge - 8, "\(layout): a row runs under the rail: \(c.frame)")
+            let says = said(try app.collectionViews.firstMatch.snapshot()).filter { $0.width < window.width }
+            print("DUOLIST \(layout) window=\(window) rail=\(railEdge) says=\(says.map { "\($0)" })")
+            XCTAssertGreaterThan(says.count, 8, "\(layout): no rows")
+            for r in says {
+                XCTAssertLessThanOrEqual(r.maxX, railEdge - 8, "\(layout): a row runs under the rail: \(r)")
             }
+            ends[layout] = says.map(\.maxX).max()
         }
+        XCTAssertEqual(Set(ends.values.map { $0.rounded() }).count, 1, "the rows end at another place on another layout: \(ends)")
     }
 }

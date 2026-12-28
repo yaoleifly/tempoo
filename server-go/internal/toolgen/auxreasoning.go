@@ -104,6 +104,9 @@ func auxReasoningOptions(typ, providerName, modelID string, entry *modelEntry, t
 	effort := auxEffort(thinking, levels)
 	switch typ {
 	case "openai":
+		if off := turns.ThinkingOffResponses(modelID); least && stored && off != nil {
+			return provider.ProviderOptions{"openai": off}
+		}
 		o := jsjson.Obj("reasoningEffort", effort, "reasoningSummary", nil)
 		forced := turns.ForcedResponsesReasoningOptions(modelID)
 		for _, k := range forced.Keys() {
@@ -128,8 +131,12 @@ func auxReasoningOptions(typ, providerName, modelID string, entry *modelEntry, t
 		}
 	case "custom":
 		po := provider.ProviderOptions{"openai": jsjson.Obj("reasoningEffort", effort, "reasoningSummary", nil)}
+		own := jsjson.Obj("reasoningEffort", effort)
+		if off := turns.ThinkingOffFields(modelID); least && stored && off != nil {
+			po["openai"], own = turns.ThinkingOffResponses(modelID), off
+		}
 		if key := strings.TrimSpace(strings.Split(providerName, ".")[0]); key != "" {
-			po[key] = jsjson.Obj("reasoningEffort", effort)
+			po[key] = own
 		}
 		return po
 	}

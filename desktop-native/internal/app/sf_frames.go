@@ -1,7 +1,6 @@
 package app
 
 import (
-	"encoding/json"
 	"sync/atomic"
 	"time"
 
@@ -60,10 +59,7 @@ func (a *App) sfOnScreen(id string) bool {
 // sfDelta applies a message_delta, from the socket's goroutine, and asks
 // for a frame only when its chat is on screen.
 func (a *App) sfDelta(ev api.Event) {
-	var d struct {
-		ThreadID string `json:"threadId"`
-	}
-	_ = json.Unmarshal(ev.Data, &d)
+	d, _ := ev.Delta()
 	win := a.win
 	win.Post(func() {
 		a.handleEvent(ev)

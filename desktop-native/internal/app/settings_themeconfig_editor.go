@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -101,10 +102,12 @@ func (e *tcEditor) regen() {
 	if e.mode == "simple" {
 		prev := e.base30
 		e.base30, e.base16 = tcGenerate(e.simple, e.typ)
-		// Inline code's own colors aren't derived from the four: keep them.
-		for _, k := range tcInlineCodeKeys {
-			if v := prev[k]; v != "" {
-				e.base30[k] = v
+		// The optional colors aren't derived from the four: keep them.
+		for _, g := range tcBase30Groups {
+			for _, k := range g.keys {
+				if v := prev[k]; g.optional && v != "" {
+					e.base30[k] = v
+				}
 			}
 		}
 	}
@@ -573,7 +576,7 @@ func (a *App) tcColorGroup(c *ui.Context, p *theme.Palette, e *tcEditor, g tcCol
 			return v
 		}
 		if g.optional {
-			return e.inlineCodeDefault(k)
+			return e.optionalDefault(k)
 		}
 		return "#000000"
 	}
@@ -613,7 +616,7 @@ func (a *App) tcColorGroup(c *ui.Context, p *theme.Palette, e *tcEditor, g tcCol
 			}
 		})
 		if h.Clicked() {
-			e.collapsed[g.title] = expanded
+			e.collapsed[g.title] = !e.collapsed[g.title]
 		}
 		if !expanded {
 			return
@@ -643,10 +646,18 @@ func (a *App) tcColorGroup(c *ui.Context, p *theme.Palette, e *tcEditor, g tcCol
 	})
 }
 
-// inlineCodeDefault is the color an unset inline_code_bg / inline_code_fg
-// follows in the theme being edited, as #rrggbb (fb1InlineCode).
-func (e *tcEditor) inlineCodeDefault(k string) string {
+// optionalDefault is the color an unset optional key follows in the theme
+// being edited, as #rrggbb.
+func (e *tcEditor) optionalDefault(k string) string {
 	b30 := tcCopyMap(e.base30)
+	if slices.Contains(tcBubbleKeys, k) {
+		delete(b30, k)
+		v := tcMap(e.typ, b30)
+		if k == "chat_bubble_fg" {
+			return apCSSHex(v.chatUserFg)
+		}
+		return apCSSHex(v.chatUserBg)
+	}
 	for _, key := range tcInlineCodeKeys {
 		delete(b30, key)
 	}
@@ -731,7 +742,7 @@ func tcThemePreview(c *ui.Context, name, typ string, b30, b16 map[string]string)
 			})
 			ui.Text(c, name).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(v.sidebarFg).Margin(0, 0, 0, sgStep6).MaxLines(1).Ellipsis("…")
 		})
-		ui.Row(c).Height(169).AlignItems(ui.Stretch).Children(func() {
+		ui.Row(c).Height(204).AlignItems(ui.Stretch).Children(func() {
 			ui.Column(c).Width(78).Shrink(0).Background(v.sidebar).BorderWidth(0, 1, 0, 0).BorderColor(v.sidebarBorder).
 				Padding(sgStep6).Gap(sgStep4).Children(func() {
 				ui.Text(c, "Selected Item").FontSize(textXs).LineHeight(lhXs).Padding(sgStep4, sgStep6).Radius(3.25).
@@ -740,6 +751,8 @@ func tcThemePreview(c *ui.Context, name, typ string, b30, b16 map[string]string)
 				ui.Text(c, "Menu Item 2").FontSize(textXs).LineHeight(lhXs).Padding(sgStep4, sgStep6).TextColor(v.sidebarFg)
 			})
 			ui.Column(c).Grow(1).Shrink(1).Width(0).Padding(sgStep10, sgStep10, sgStep12, sgStep10).Background(v.background).Clip().Children(func() {
+				ui.Text(c, "Message").FontSize(textXs).LineHeight(lhXs).Padding(sgStep4, sgStep10).Margin(0, 0, sgStep10, 0).
+					Radius(10, 2, 10, 10).AlignSelf(ui.End).Background(v.chatUserBg).TextColor(v.chatUserFg)
 				ui.Column(c).Radius(radiusMd).Border(1, v.border).Padding(sgStep10).Margin(0, 0, sgStep10, 0).Background(v.card).Children(func() {
 					ui.Text(c, "Card Title").FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(v.cardFg).Margin(0, 0, sgStep4, 0)
 					ui.Text(c, "This is muted text content.").FontSize(textXs).LineHeight(lhXs).TextColor(v.mutedFg)

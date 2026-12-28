@@ -35,8 +35,8 @@ func TestWorkspaceFolders(t *testing.T) {
 	}
 	got := WorkspaceFolders(snap)
 	want := []WorkspaceFolder{
-		{ID: "w1", Label: "App", Folder: "/code/app-wt"},
-		{ID: "w2", Label: "w2", Folder: "/code/lib"},
+		{ID: "w1", Label: "App", Folder: "/code/app-wt", Repo: "/code/app"},
+		{ID: "w2", Label: "w2", Folder: "/code/lib", Repo: "/code/lib"},
 		{ID: "w3", Label: "Panes", Folder: "/tmp/b"},
 		{ID: "w4", Label: "Empty", Folder: ""},
 		{ID: "hc:sp1", Label: "project", Folder: "/code/project"},

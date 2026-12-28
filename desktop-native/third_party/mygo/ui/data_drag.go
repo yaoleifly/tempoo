@@ -122,6 +122,18 @@ func (rt *engine) clearDataOver() {
 	}
 }
 
+// endStrayDataDrag forgets a drag from outside whose end was never told
+// (alma patch): while one goes on the system keeps the pointer's moves to
+// itself, so a move of the plain pointer means it is over. Left behind, it
+// scrolled whatever the pointer came near the edge of, until the app was
+// restarted (dragScroll). The moves during a drag of this window's own
+// (drag.native) are its source's.
+func (rt *engine) endStrayDataDrag() {
+	if rt.incoming != nil && (rt.drag == nil || !rt.drag.native) {
+		rt.clearDataOver()
+	}
+}
+
 func (rt *engine) dataDrop(x, y float32, d *platform.DataDragEvent) bool {
 	rt.clearDataOver()
 	if d == nil {

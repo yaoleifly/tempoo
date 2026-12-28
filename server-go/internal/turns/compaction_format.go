@@ -245,14 +245,16 @@ func latestUserObjective(msgs []any) (string, error) {
 		if text == "" {
 			continue
 		}
-		if jsLength(text) > maxContinuationObjectiveLength {
-			p, ok := jsPrefix(text, maxContinuationObjectiveLength)
+		// Empty for a message of pictures alone: an older one is not the task.
+		words := compaction.UserWords(text)
+		if jsLength(words) > maxContinuationObjectiveLength {
+			p, ok := jsPrefix(words, maxContinuationObjectiveLength)
 			if !ok {
 				return "", errEstimate{}
 			}
 			return p + "...", nil
 		}
-		return text, nil
+		return words, nil
 	}
 	return "", nil
 }
@@ -322,6 +324,56 @@ func isTurnStart(m any) (bool, error) {
 	}
 	t := strings.TrimLeftFunc(text, jsonx.IsJSSpace)
 	return !strings.HasPrefix(t, "<context_summary>") && !strings.HasPrefix(t, "<context_from_earlier_conversation>"), nil
+}
+
+// rowsKeepIndex is getRowsKeepIndex: where the rows (UI messages) of the
+// turns a request still carries begin, when the request was split at the turn
+// start sent[keepStart]. The two lists hold the same turns and nothing else in
+// common: a request is heavier than its rows (contexts and tool pictures are
+// put back in, the running turn's steps are in it), so rows split by their
+// own weight are not the rows the summary covers. Turns are counted from both
+// ends and the smaller answer wins: a row is never marked that may not have
+// been summarised. history is how many of sent came from the rows.
+func rowsKeepIndex(rows, sent []any, keepStart, history int) (int, error) {
+	history = min(max(history, keepStart), len(sent))
+	count := func(msgs []any) (int, error) {
+		n := 0
+		for _, m := range msgs {
+			start, err := isTurnStart(m)
+			if err != nil {
+				return 0, err
+			}
+			if start {
+				n++
+			}
+		}
+		return n, nil
+	}
+	dropped, err := count(sent[:keepStart])
+	if err != nil {
+		return 0, err
+	}
+	kept, err := count(sent[keepStart:history])
+	if err != nil {
+		return 0, err
+	}
+	fromEnd, err := keepIndexByTurns(rows, float64(kept))
+	if err != nil {
+		return 0, err
+	}
+	for i, m := range rows[:fromEnd] {
+		start, err := isTurnStart(m)
+		if err != nil {
+			return 0, err
+		}
+		if start {
+			if dropped == 0 {
+				return i, nil
+			}
+			dropped--
+		}
+	}
+	return fromEnd, nil
 }
 
 // keepIndexByTurns is getKeepIndexByTurns.

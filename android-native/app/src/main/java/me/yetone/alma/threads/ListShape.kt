@@ -1,5 +1,5 @@
 // What the chat list shows, worked out from every chat: which are in it,
-// how they group and nest, what waits on top. One piece of work for each
+// how they group and nest, which are unread. One piece of work for each
 // change of the list, and with agents at work the list changes several
 // times a second, so it is done off the main thread, and the page is given
 // a new one at most a few times a second (postmortem/414).
@@ -7,10 +7,10 @@
 package me.yetone.alma.threads
 
 import android.os.SystemClock
-import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,7 +18,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -26,30 +25,31 @@ import me.yetone.alma.app.AppModel
 import me.yetone.alma.chat.ChatThread
 import me.yetone.alma.chat.ThreadLabel
 import me.yetone.alma.chat.Workspace
+import me.yetone.alma.design.ListHand
 import me.yetone.alma.networking.ProjectThreadSort
 import java.time.Instant
+import java.util.WeakHashMap
 import kotlin.coroutines.CoroutineContext
 
 @Immutable
 internal class ListShape private constructor(
     val live: Live,
     val pick: Pick,
-    val needsYou: List<ChatThread>,
-    val replies: List<ChatThread>,
-    /** Chats whose unread reply isn't shown (a Lead's, unless asked for). */
-    val suppressedIds: Set<String>,
+    /** Chats with a reply not read yet, but a Lead's (unless asked for) and
+     *  those at work again. */
+    val unreadIds: Set<String>,
     val filtered: List<ChatThread>,
     val groups: List<ThreadGrouping.Group>,
     val gtd: List<ThreadGrouping.GtdSection>,
     val pinned: List<ChatThread>,
-    /** Whether any chat is in a project, searched for or not. */
-    val anyProjectChat: Boolean,
     /** The lists above with a Lead's chats under it, before any fold. */
     val nested: List<ThreadGrouping.NestedThread>,
     val nestedGroups: Map<String, List<ThreadGrouping.NestedThread>>,
     val nestedGtd: Map<String, List<ThreadGrouping.NestedThread>>,
     val backgroundCount: Int,
     val archivedCount: Int,
+    /** When each chat of [Pick.hubIds] last had a message. */
+    val spoke: Map<String, Instant>,
     /** The chats most likely opened next: pinned, then the newest. */
     val warmIds: List<String>,
 ) {
@@ -93,6 +93,8 @@ internal class ListShape private constructor(
         val gtdSort: ChatSort,
         /** The bots' and rooms' chats, when they stand on top (BotsSidebar.kt). */
         val hubIds: Set<String> = emptySet(),
+        /** Just deleted here, Undo still on offer ([UndoDelete]). */
+        val gone: Set<String> = emptySet(),
     )
 
     companion object {
@@ -114,35 +116,28 @@ internal class ListShape private constructor(
 
         /** Reads nothing but its arguments: any thread may run it. */
         fun of(live: Live, pick: Pick): ListShape {
-            val threads = live.threads
+            val threads = if (pick.gone.isEmpty()) live.threads else live.threads.filter { it.id !in pick.gone }
             val q = pick.query.trim()
             val searching = q.isNotEmpty()
             val gtdLayout = pick.layout == ThreadsLayout.Gtd
             fun favorited(t: ChatThread) = pick.favorites[t.id] ?: t.isFavorited
 
-            val needsYou = if (searching || live.waitingIds.isEmpty()) emptyList() else threads.filter { it.id in live.waitingIds }
-            val needsYouIds = needsYou.mapTo(HashSet()) { it.id }
-            val suppressed = if (pick.showLeadUnread) emptySet() else threads.mapNotNullTo(HashSet()) { t ->
-                if (t.id in live.leadChildIds || t.leadParentId != null) t.id else null
+            val unread = if (live.unseen.isEmpty()) emptySet() else threads.mapNotNullTo(HashSet()) { t ->
+                val quiet = !pick.showLeadUnread && (t.id in live.leadChildIds || t.leadParentId != null)
+                val working = t.isGenerating || t.id in live.subagentWorkingIds || t.id in live.workingLeadIds
+                t.id.takeIf { it in live.unseen && !quiet && !working }
             }
-            val working = live.subagentWorkingIds + live.workingLeadIds
             val byWorkspace = live.workspaces.associateBy { it.id }
 
             // Beside the list the personal conversation has its own row on top.
-            // A chat under New Replies is there, until it's read or runs again.
+            // A chat that waits for you or has a new reply keeps its place: the
+            // end of its row says so.
             // An archived chat is off Chats and Projects, as on the desktop: GTD
             // lists it under Archived, the Archived row at the foot opens the
             // rest, and a search still finds it (Discord: Shrimp).
             val keepsArchived = gtdLayout || searching
             val filtered = threads.filter { t ->
                 t.id != pick.hiddenId && t.id !in pick.hubIds && (keepsArchived || !t.isArchived) &&
-                    NewReplies.onMainList(
-                        t, live.unseen, searching,
-                        keepsReplies = pick.layout != ThreadsLayout.Recents,
-                        workingIds = working,
-                        needsYouIds = needsYouIds,
-                        suppressedIds = suppressed,
-                    ) &&
                     // Chats Alma started in the background sit one row away (the
                     // "Background sessions" row), unless the reader kept one; a
                     // search finds them.
@@ -162,24 +157,18 @@ internal class ListShape private constructor(
 
             return ListShape(
                 live, pick,
-                needsYou = needsYou,
-                replies = NewReplies.section(threads, live.unseen, searching, working, excludeIds = needsYouIds + suppressed),
-                suppressedIds = suppressed,
+                unreadIds = unread,
                 filtered = filtered,
                 groups = groups,
                 gtd = gtd,
                 pinned = if (searching) emptyList() else ThreadGrouping.pinned(threads),
-                // Decided from every chat, not the search results: a search that
-                // narrowed to none would switch the list's style under the typing
-                // (iOS 86d34421; there it rebuilt the search field and dropped a
-                // pinyin composition).
-                anyProjectChat = threads.any { t -> t.workspaceId?.let { it in byWorkspace } ?: false },
                 nested = ThreadGrouping.nested(filtered),
                 nestedGroups = groups.associate { it.id to ThreadGrouping.nested(it.threads) },
                 nestedGtd = gtd.associate { it.id to ThreadGrouping.nested(it.threads) },
                 // What the rows at the foot of the list open.
                 backgroundCount = if (searching) 0 else threads.count { BackgroundSessions.tucked(it, favorited(it)) },
                 archivedCount = if (searching || gtdLayout) 0 else threads.count { it.isArchived },
+                spoke = if (pick.hubIds.isEmpty()) emptyMap() else buildMap { for (t in threads) if (t.id in pick.hubIds) put(t.id, t.updatedAt) },
                 warmIds = (threads.filter { it.sidebarPinSlot != null }.take(4) + threads.take(8)).map { it.id }.distinct(),
             )
         }
@@ -190,14 +179,12 @@ internal class ListShape private constructor(
  * When the page is given what changed. The first change after a quiet
  * moment is shown at once; those that follow gather, for [ON_SCREEN_MS]
  * while the list is on screen, for [COVERED_MS] while a page covers it. A
- * page's slide over the list, or off it, gets its frames to itself, and so
- * does the list while it scrolls (up to [SCROLL_MS]): no row changes place
- * under the finger.
+ * page's slide over the list, or off it, gets its frames to itself, and
+ * while a [hand] is on the list no row changes place.
  */
 internal class ListPace(private val now: () -> Long = SystemClock::uptimeMillis) {
     var covered by mutableStateOf(false); private set
-    /** The list on screen. */
-    var list by mutableStateOf<ScrollableState?>(null)
+    val hand = ListHand(now)
     private var turnedAt = Long.MIN_VALUE / 2
 
     fun cover(on: Boolean) {
@@ -222,10 +209,17 @@ internal class ListPace(private val now: () -> Long = SystemClock::uptimeMillis)
         fun cantWait() = urgent(shown(), live())
         snapshotFlow(live).collect { first ->
             if (first == shown()) return@collect
-            if (!cantWait()) calm(::cantWait)
-            // Read again: more may have come meanwhile.
-            val latest = live()
-            if (latest != shown()) show(withContext(on) { work(latest) })
+            while (true) {
+                calm(::cantWait)
+                // Read again: more may have come meanwhile.
+                val latest = live()
+                if (latest == shown()) break
+                val next = withContext(on) { work(latest) }
+                // A finger may have come down while it was worked out.
+                if (!covered && hand.on && !cantWait()) continue
+                show(next)
+                break
+            }
             val wasCovered = covered
             withTimeoutOrNull(if (wasCovered) COVERED_MS else ON_SCREEN_MS) {
                 snapshotFlow { cantWait() || (wasCovered && !covered) }.first { it }
@@ -233,47 +227,111 @@ internal class ListPace(private val now: () -> Long = SystemClock::uptimeMillis)
         }
     }
 
-    /** Waits for a slide or a scroll under way to end. */
+    /** Waits for a slide under way to end, and for the hand to be off. */
     private suspend fun calm(cantWait: () -> Boolean) {
-        val since = now()
-        while (true) {
+        while (!cantWait()) {
             val slide = turnedAt + SLIDE_MS - now()
-            val moving = !covered && list?.isScrollInProgress == true
-            val left = maxOf(slide, if (moving) since + SCROLL_MS - now() else 0)
-            if (left <= 0) return
             val turned = covered
-            val woken = withTimeoutOrNull(left) {
-                snapshotFlow { cantWait() || covered != turned || (slide <= 0 && list?.isScrollInProgress != true) }.first { it }
+            if (slide > 0) {
+                withTimeoutOrNull(slide) { snapshotFlow { cantWait() || covered != turned }.first { it } }
+            } else if (!covered && hand.held) {
+                hand.settled { cantWait() || covered != turned }
+            } else {
+                return
             }
-            if (woken != null && cantWait()) return
         }
     }
 
     companion object {
         const val ON_SCREEN_MS = 250L
         const val COVERED_MS = 2_000L
-        const val SCROLL_MS = 1_500L
         /** A page's slide (NavStack: a 0.35 s spring) and a little more. */
         const val SLIDE_MS = 450L
     }
 }
 
+/**
+ * The list the page shows, and the one a finger is about to ask for. Working
+ * one out walks every chat, which with thousands of them is a good part of a
+ * frame, so as little as possible of it is done while a frame waits:
+ *
+ *  - another layout ([ThreadsLayout]) is worked out while the finger is
+ *    still on its title ([ready]);
+ *  - a search is worked out beside the keyboard: the letters show at once,
+ *    the rows they find a moment later;
+ *  - a page opened again starts from the list it was left with.
+ *
+ * Any other choice is worked out in place, so the page never shows a frame
+ * of the old one: a chat swiped away would snap back.
+ */
+internal class ListShapes {
+    /** What the page shows, or showed last. */
+    var last: ListShape? = null; private set
+    @Volatile private var ahead: ListShape? = null
+
+    fun show(shape: ListShape) { last = shape }
+
+    /** A page begins with these: what a search had found is not its list. */
+    fun open(): ListShapes {
+        if (last?.pick?.query?.isNotBlank() == true) last = null
+        ahead = null
+        return this
+    }
+
+    /** The list of [layout], with all else as it is now. */
+    fun ready(layout: ThreadsLayout) {
+        val from = last ?: return
+        val pick = from.pick.copy(layout = layout)
+        if (layout == from.pick.layout || ahead?.let { it.live === from.live && it.pick == pick } == true) return
+        ahead = ListShape.of(from.live, pick)
+    }
+
+    /** What to begin with for [pick]: its list, or the last one while words
+     *  typed since are looked for. [live] tells what the computer has sent. */
+    fun start(pick: ListShape.Pick, live: () -> ListShape.Live): ListShape {
+        val was = last
+        val made = ahead
+        ahead = null
+        return when {
+            was == null -> ListShape.of(live(), pick)
+            was.pick == pick -> was
+            // Same computer, other words: [ListPace.follow] brings them.
+            was.pick.query != pick.query && was.pick.pairingId == pick.pairingId -> was
+            made != null && made.live === was.live && made.pick == pick -> made
+            else -> ListShape.of(live(), pick)
+        }
+    }
+
+    companion object {
+        private val kept = WeakHashMap<AppModel, ListShapes>()
+
+        /** Kept with the app, so the page finds them when it opens again. */
+        fun of(app: AppModel): ListShapes = synchronized(kept) { kept.getOrPut(app) { ListShapes() } }
+    }
+}
+
 @Composable
 internal fun rememberListShape(app: AppModel, pick: ListShape.Pick, pace: ListPace): ListShape {
-    // A choice made here is worked out in place, so the page never shows a
-    // frame of the old one: a chat swiped away would snap back.
+    val shapes = remember(app) { ListShapes.of(app).open() }
+    // Opened again after something came in: shown as it was left for the
+    // frame it opens in, and brought up to date before it has slid in.
+    val behind = remember(app) { Snapshot.withoutReadObservation { shapes.last?.takeIf { it.live != ListShape.live(app) } } }
     val shape = remember(app, pick) {
-        mutableStateOf(Snapshot.withoutReadObservation { ListShape.of(ListShape.live(app), pick) })
+        mutableStateOf(Snapshot.withoutReadObservation { shapes.start(pick) { ListShape.live(app) } })
     }
+    val now = shape.value
+    SideEffect { shapes.show(now) }
+    LaunchedEffect(pace) { pace.hand.watch() }
     LaunchedEffect(shape, pace) {
         pace.follow(
             live = { ListShape.live(app) },
-            shown = { shape.value.live },
-            urgent = { old, new -> old.loaded != new.loaded || old.threads.isEmpty() != new.threads.isEmpty() },
+            // None of this choice yet: what is shown is for other words.
+            shown = { shape.value.takeIf { it.pick == pick }?.live },
+            urgent = { old, new -> old == null || new == null || shape.value === behind || old.loaded != new.loaded || old.threads.isEmpty() != new.threads.isEmpty() },
             on = Dispatchers.Default,
-            work = { ListShape.of(it, pick) },
+            work = { ListShape.of(it!!, pick) },
             show = { shape.value = it },
         )
     }
-    return shape.value
+    return now
 }

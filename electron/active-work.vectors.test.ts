@@ -9,7 +9,7 @@ import * as path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { activeWorkBlockOf, ensureActiveWork, extractHardFacts, persistedActiveWorkPrompt, resumeHint, type ActiveWorkSources } from './active-work';
+import { activeWorkBlockOf, ensureActiveWork, extractHardFacts, persistedActiveWorkPrompt, resumeHint, userWords, type ActiveWorkSources } from './active-work';
 
 const FILE = path.join(__dirname, '..', 'server-go', 'internal', 'compaction', 'testdata', 'active_work_vectors.json');
 
@@ -72,6 +72,11 @@ const cases: Case[] = [
         name: 'previous block, CJK labels, CR, kelvin',
         summary: '### ACTIVE   WORK\n * **用户诉求：** 继续\r\n- **下一步**: run tests\n- **K\u212Aelvin fact:** x\n# End\nafter',
         src: { previous: ownBlock, persisted: null, formatted: 'USER:\n' + 'é'.repeat(700), todos: [{ content: 'a\nb', status: 'pending' }] },
+    },
+    {
+        name: 'the request is what the user wrote, not the context in front of it',
+        summary: 'Just prose.',
+        src: { previous: null, persisted: null, formatted: `USER:\n[Context: ${'rule '.repeat(300)}]\n\n[Message sent-at: x]\n把第三章改完`, todos: [] },
     },
     {
         name: 'fixed point input',
@@ -183,8 +188,23 @@ const factTexts = [
     '202613011200 202611301260 202611302400 2026113012599',
 ];
 
+/** What the model was sent for one message: the turn's context, then the user's own words. */
+const withContext = (words: string) =>
+    `[Context: <reminder>date</reminder>\n\nEMOTION SYSTEM — ${'rule '.repeat(300)}]\n\n[Message sent-at: 2026-12-28 03:00:00 Mon]\n${words}`;
+
+const messageTexts = [
+    withContext('把第三章改完\n再跑一遍测试'),
+    withContext(''),
+    '[Context: x]\n\n[Message sent-at: x]',
+    'plain ask',
+    'I see "[Message sent-at: x]" in the log\nwhy?',
+    '[Message sent-at: a]\none\n[Message sent-at: b]\ntwo',
+    '',
+];
+
 function build() {
     return {
+        words: messageTexts.map(text => ({ text, out: userWords(text) })),
         ensure: cases.map(c => ({ ...c, out: ensureActiveWork(c.summary, c.src) })),
         facts: factTexts.map(text => ({ text, out: extractHardFacts(text) })),
         blocks: [

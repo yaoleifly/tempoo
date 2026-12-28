@@ -55,6 +55,7 @@ import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.pressable
 import me.yetone.alma.networking.AlmaApi
+import me.yetone.alma.networking.OwnTraffic
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
 import java.io.File
@@ -133,7 +134,7 @@ object ChatFileParts {
         val tmp = File(dir, ".${file.name}.part")
         if (path != null) {
             val backend = app?.backend(computer) ?: throw Failure("Not connected to your computer.")
-            val (head, body) = backend.stream("GET", path)
+            val (head, body) = OwnTraffic.on { backend.stream("GET", path) }
             if (head.status !in 200..299) {
                 runCatching { body.cancel() }
                 throw Failure(if (head.status == 404) "This file is no longer on your computer." else "Couldn't open")
@@ -141,7 +142,7 @@ object ChatFileParts {
             try {
                 withContext(Dispatchers.IO) {
                     dir.mkdirs()
-                    tmp.outputStream().use { out -> for (chunk in body.chunks) out.write(chunk) }
+                    tmp.outputStream().use { out -> for (chunk in body.chunks) { OwnTraffic.heard(); out.write(chunk) } }
                 }
             } catch (e: Throwable) {
                 runCatching { body.cancel() }

@@ -14,6 +14,30 @@ final class SendFlightUITests: XCTestCase {
         send(["ALMA_DEV_SCREEN": "design", "ALMA_DEV_DESIGN_IDLE": "1"],
              words: "Flight check: look at why the archive fails again and tell me which step breaks first")
     }
+    /// Alma's own conversation: the message lands at the foot, just above the
+    /// composer, and the keyboard goes away as it is sent.
+    func testPersonalChat() { send(Self.personal) }
+    func testPersonalChatTwoLines() {
+        send(Self.personal, words: "Flight check: look at why the archive fails again and tell me which step breaks first")
+    }
+    /// The first message of all, on an empty page.
+    func testPersonalChatFirstMessage() { send(Self.personal.merging(["ALMA_DEV_DESIGN_NEW": "1"]) { $1 }) }
+    private static let personal = ["ALMA_DEV_SCREEN": "design", "ALMA_DEV_DESIGN_IDLE": "1", "ALMA_DEV_DESIGN_TURN": "1",
+                                   "ALMA_DEV_DESIGN_PERSONAL": "1", "ALMA_DEV_DESIGN_LONG": "6"]
+    /// A bot's own chat and a room, whose bubbles are drawn by BotIMStream:
+    /// the words flew off and vanished in mid-air, their bubble long there.
+    func testBotChat() { send(Self.bot("dm")) }
+    func testBotChatTwoLines() {
+        send(Self.bot("dm"), words: "Flight check: look at why the archive fails again and tell me which step breaks first")
+    }
+    func testBotChatFirstMessage() { send(Self.bot("dm").merging(["ALMA_DEV_DESIGN_NEW": "1"]) { $1 }) }
+    /// Under a quote the bubble shows at once and the words fly into it.
+    func testBotChatReply() { send(Self.bot("dm").merging(["ALMA_DEV_DESIGN_REPLY": "1"]) { $1 }) }
+    func testBotRoom() { send(Self.bot("room")) }
+    private static func bot(_ kind: String) -> [String: String] {
+        ["ALMA_DEV_SCREEN": "design", "ALMA_DEV_DESIGN_IDLE": "1", "ALMA_DEV_DESIGN_TURN": "1",
+         "ALMA_DEV_DESIGN_BOT": kind, "ALMA_DEV_DESIGN_LONG": "6"]
+    }
     func testHerdrChat() { send(["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_HERDR_OPEN": "p1"]) }
 
     private func send(_ env: [String: String], words: String = "Flight check") {

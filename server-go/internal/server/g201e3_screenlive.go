@@ -28,6 +28,9 @@ func (s *Server) screenLiveMore(d *screenlive.Deps) {
 	d.ClipboardTransient = func() bool { return false }
 	d.ScreenLockSetting = func(ctx context.Context) string { return screenlive.ReadScreenLockSetting(ctx, "", nil) }
 	d.SinceComputerUseAction = s.screenSinceAction
+	if !d.DryRun {
+		d.KeepDisplayOn = screenlive.KeepDisplayOn
+	}
 	if s.Capture != nil && (runtime.GOOS == "darwin" || runtime.GOOS == "windows") {
 		d.Privacy = screenlive.NewPrivacyScreen(s.screenPrivacyPost, 0, 0, nil, log.Printf)
 	}

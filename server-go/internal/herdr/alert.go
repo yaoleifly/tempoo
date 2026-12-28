@@ -91,12 +91,12 @@ func ParsePermissionPrompt(screen string) *PermissionPrompt {
 		return &PermissionPrompt{Question: question, Screen: strings.Join(lines[from:], "\n")}
 	}
 	h := OmpApprovalRow(lines)
-	if h < 0 {
-		return nil
-	}
 	p := parsePrompt(strings.Join(lines, "\n"))
 	if p == nil || p.question == nil || *p.question == "" {
 		return nil
+	}
+	if h < 0 {
+		return numberedPrompt(lines, p)
 	}
 	end := min(len(lines), h+2)
 	fits := func(k int) bool { return len(strings.Join(lines[k:end], "\n")) <= permissionScreenMax }
@@ -409,16 +409,20 @@ func (a *AgentStatus) Alert(change *jsonx.Object, send func(AgentAlert)) {
 	}
 	// A yes/no question can be answered from the lock screen.
 	var prompt *PermissionPrompt
+	what := ""
 	if text, err := a.readScreen(id); err == nil {
 		if a.o.ObserveUsageLimitScreen != nil && a.o.ObserveUsageLimitScreen(id, text) {
 			return
 		}
 		prompt = ParsePermissionPrompt(text)
+		what = AlertAsk(text)
 	}
 	title := <-titleCh
-	what := "Needs your input"
-	if prompt != nil {
-		what = prompt.Question
+	if what == "" {
+		what = "Needs your input"
+		if prompt != nil {
+			what = prompt.Question
+		}
 	}
 	t, b := AlertText(alertFactsOf(change), a.snapshot(), what, title)
 	alert := AgentAlert{PaneID: id, Title: t, Body: b}

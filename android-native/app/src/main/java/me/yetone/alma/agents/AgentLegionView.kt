@@ -18,17 +18,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.design.*
 import me.yetone.alma.design.rememberSheetState
 import me.yetone.alma.legion.Legion
+import me.yetone.alma.legion.LegionDraft
 import me.yetone.alma.legion.LegionL
 import me.yetone.alma.legion.LegionOpenRequest
 import me.yetone.alma.networking.LegionApi
@@ -108,7 +111,7 @@ fun LegionHomeView() {
     }
 
     deploying?.let { s ->
-        LegionDeploySheet(app, s, onDismiss = { deploying = null }) { lead, op -> deploying = null; open(lead, op) }
+        LegionDeploySheet({ app.backend(null)?.let(::LegionApi) }, s, onDismiss = { deploying = null }) { lead, op -> deploying = null; open(lead, op) }
     }
     failure?.let { f ->
         IosAlert(f, null, listOf(AlertButton("OK", AlertButton.Role.Cancel)), onDismiss = { failure = null })
@@ -155,23 +158,24 @@ private fun RowScope.SquadLines(s: LegionSquadRow) {
 
 /** A new operation for a squad: the task, then go. */
 @Composable
-private fun LegionDeploySheet(app: AppModel, squad: LegionSquadRow, onDismiss: () -> Unit, started: (String, String?) -> Unit) {
+internal fun LegionDeploySheet(api: () -> LegionApi?, squad: LegionSquadRow, onDismiss: () -> Unit, started: (String, String?) -> Unit) {
     val scope = rememberCoroutineScope()
-    var task by remember { mutableStateOf("") }
+    var task by remember(squad.id) { mutableStateOf(LegionDraft.text(squad.id).let { TextFieldValue(it, TextRange(it.length)) }) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
     fun go() {
-        val text = task.trim()
-        val b = app.backend(null) ?: return
+        val text = task.text.trim()
+        val api = api() ?: return
         if (text.isEmpty() || busy) return
         busy = true
         error = null
         scope.launch {
             try {
-                val (lead, op) = LegionApi(b).deploy(squad.id, text)
+                val (lead, op) = api.deploy(squad.id, text)
+                LegionDraft.keep("", squad.id)
                 Haptics.notify(Haptics.Notify.Success)
                 if (lead.isNotEmpty()) started(lead, op) else onDismiss()
             } catch (e: CancellationException) {
@@ -191,7 +195,7 @@ private fun LegionDeploySheet(app: AppModel, squad: LegionSquadRow, onDismiss: (
             leading = { NavTextButton("Cancel", enabled = !busy) { onDismiss() } },
             trailing = {
                 if (busy) Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Spinner() }
-                else NavTextButton(LegionL.go, enabled = task.isNotBlank(), weight = FontWeight.SemiBold) { go() }
+                else NavTextButton(LegionL.go, enabled = task.text.isNotBlank(), weight = FontWeight.SemiBold) { go() }
             },
         )
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp).iosBottomSafeArea().imePadding()) {
@@ -199,13 +203,16 @@ private fun LegionDeploySheet(app: AppModel, squad: LegionSquadRow, onDismiss: (
                 IosRow(separator = false) {
                     val style = IosFont.body.copy(color = Theme.Text.primary)
                     BasicTextField(
-                        task, { task = it }, Modifier.weight(1f).heightIn(min = 96.dp).focusRequester(focus),
+                        task, { task = it; LegionDraft.keep(it.text, squad.id) },
+                        Modifier.weight(1f).focusRequester(focus).testTag("legionDeployTask"),
                         textStyle = style,
+                        minLines = 8,
+                        maxLines = 14,
                         cursorBrush = SolidColor(Theme.accent),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         decorationBox = { inner ->
                             Box {
-                                if (task.isEmpty()) T(LegionL.taskPrompt, style, Sys.tertiaryLabel)
+                                if (task.text.isEmpty()) T(LegionL.taskPrompt, style, Sys.tertiaryLabel)
                                 inner()
                             }
                         },

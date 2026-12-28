@@ -57,6 +57,7 @@ type effMsg struct {
 	src    *jsonx.Object
 	before float64
 	notes  bool // pushRow put a dispatch or reply note first
+	others bool // othersWords (memmsgs.go)
 }
 
 // effRow is the part of a stored row buildEffectiveMessages reads.
@@ -172,19 +173,16 @@ func buildEffective(rows []effRow, hostZone string) ([]*effMsg, error) {
 			}
 		}
 	}
-	// Old tool outputs a compaction cleared (compaction/toolclear.go): the
-	// last row that carries a boundary has the one in force.
-	through := ""
+	// Old tool outputs a compaction cleared (compaction/toolclear.go).
+	var marks compaction.ClearingMarks
 	for _, row := range rows {
-		if s, ok := row.meta.Val(compaction.ToolOutputsClearedKey).(string); ok && s != "" {
-			through = s
-		}
+		marks.Row(row.meta)
 	}
-	if through != "" {
-		parts := make([][]any, len(messages))
-		for i, m := range messages {
-			parts[i] = m.parts
-		}
+	parts := make([][]any, len(messages))
+	for i, m := range messages {
+		parts[i] = m.parts
+	}
+	if through := marks.In(parts); through != "" {
 		cleared := compaction.ApplyToolOutputsCleared(parts, through)
 		for i, m := range messages {
 			if len(cleared[i]) > 0 && len(parts[i]) > 0 && &cleared[i][0] != &parts[i][0] {
@@ -419,14 +417,14 @@ func pushRow(row effRow, parts []any, hasParts bool, hostZone string) (*effMsg, 
 	}
 	zone, _ := row.meta.Val("sentAtTimeZone").(string)
 	if row.role != "user" {
-		return &effMsg{parts: parts, hasParts: hasParts, role: row.role, id: row.msgID, meta: row.msgMeta, sentAt: row.createdAt, zone: zone, src: row.msg}, nil
+		return &effMsg{parts: parts, hasParts: hasParts, role: row.role, id: row.msgID, meta: row.msgMeta, sentAt: row.createdAt, zone: zone, src: row.msg, others: othersWords(row)}, nil
 	}
 	local, err := sentAtLocal(row.createdAt, zone, hostZone)
 	if err != nil {
 		return nil, err
 	}
 	line := "[Message sent-at: " + local + " (= " + row.createdAt + "); message time is not event/due/completion time.]"
-	return &effMsg{parts: append([]any{textPart(line)}, parts...), hasParts: true, role: row.role, id: row.msgID, meta: row.msgMeta, sentAt: row.createdAt, zone: zone, src: row.msg, notes: len(notes) > 0}, nil
+	return &effMsg{parts: append([]any{textPart(line)}, parts...), hasParts: true, role: row.role, id: row.msgID, meta: row.msgMeta, sentAt: row.createdAt, zone: zone, src: row.msg, others: othersWords(row), notes: len(notes) > 0}, nil
 }
 
 var zoneName = lazyre.New(`^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}$`)
@@ -672,6 +670,15 @@ func storedUsage(rows []effRow, msgs []any) (float64, string, bool, error) {
 		id := msgs[i].(*jsonx.Object).Val("id")
 		idStr, _ := id.(string)
 		if lastIndicator == -1 || i > lastIndicator || (liveTurn != nil && id == liveTurn) {
+			if rawCtx, hasCtx := usage.Get("contextTokens"); hasCtx && rawCtx != nil {
+				ctxTok, ok := rawCtx.(float64)
+				if !ok {
+					return 0, "", false, deferWhy("context tokens not a number")
+				}
+				if ctxTok > 0 {
+					return ctxTok, idStr, true, nil
+				}
+			}
 			if cached > 0 && cached > inN {
 				return inN + cached + out, idStr, true, nil
 			}
@@ -977,6 +984,21 @@ func (s *Service) contextUsage(w http.ResponseWriter, r *http.Request, _ []byte,
 	if err != nil {
 		return err
 	}
+	var acpUsed float64
+	var acpInflight, hasACPLive bool
+	if s.ACPLiveContext != nil {
+		if u, inf, ok := s.ACPLiveContext(id, providerID, modelID); ok && u > 0 {
+			acpUsed, acpInflight, hasACPLive = float64(u), inf, true
+		}
+	}
+	if !hasACPLive {
+		if u, ok := gauge.Val("acpContextUsed").(float64); ok && u > 0 {
+			acpUsed, acpInflight, hasACPLive = u, jsonx.Truthy(gauge.Val("acpContextInflight")), true
+		}
+	}
+	if hasACPLive && (acpInflight || !found) {
+		total, usageMsgID, found = acpUsed, "", true
+	}
 	if found && usageMsgID != "" {
 		if baseID, baseEx, ok := contextimages.UsageBaseline(t.Val("metadata")); ok && baseID == usageMsgID {
 			if delta := contextimages.Delta(effAsContextImageMsgs(rawEffective), baseEx, excluded); delta != 0 {
@@ -991,6 +1013,12 @@ func (s *Service) contextUsage(w http.ResponseWriter, r *http.Request, _ []byte,
 		return err
 	}
 	if !found {
+		// An agent keeps its own context: what it compacted away is gone.
+		if rest, ok := sinceAgentCompaction(effective); ok && agentProvider(r.Context(), db, providerID) {
+			if est, err = estimate(rest); err != nil {
+				return err
+			}
+		}
 		total = jsRound((float64(est) + overhead) * ratio)
 	}
 	percent := 0.0

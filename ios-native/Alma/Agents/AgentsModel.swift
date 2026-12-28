@@ -37,7 +37,10 @@ struct AgentError: LocalizedError {
         self.message = message
         self.code = code
     }
-    var errorDescription: String? { message }
+    var errorDescription: String? {
+        // The server's words are English (X: @elespitter).
+        code == "open_elsewhere" ? String(localized: "This conversation is open in another app, such as ChatGPT on that computer, so Codex can't write to it here. Close it there, then send again.") : message
+    }
     /// The message was refused because the agent waits on the person
     /// (`agent_blocked`; herdr-core's own "t13 is blocked (permission)").
     /// Those words are herdr-core's, never the user's to read (X: @_Orion0o).
@@ -110,10 +113,21 @@ final class AgentsModel {
     /// User- or agent-defined tab groups kept by the host (/api/herdr/groups);
     /// nil when the host is an older Alma without groups.
     private(set) var groups: [String: ThreadGroup]?
+    /// Chats put off until later kept by the host (/api/herdr/later);
+    /// nil when the host is an older Alma without synced Later.
+    private(set) var later: [String: Date]?
+    /// The chats marked Done and when, kept by the host (/api/herdr/done),
+    /// which brings each back once something happens in it; nil when the
+    /// host is an older Alma without Done. Only a person marks a chat: an
+    /// agent that finished is `AgentStatus.done`, another thing.
+    private(set) var doneTabs: [String: Date]?
     /// The agents a new tab can start on the computer (its
     /// /api/herdr/agents); nil when it can't tell, or is an older Alma,
     /// and the menus list every kind.
     private(set) var installed: Set<String>?
+    /// The further logins its Claude Code and Codex can start on, from the
+    /// same answer; empty on an older Alma.
+    private(set) var accounts: [HerdrAccount] = []
 
     /// Why the agent a new tab asked for didn't start (pane → the
     /// computer's words, e.g. it isn't installed on the machine the tab is
@@ -173,6 +187,8 @@ final class AgentsModel {
     @ObservationIgnored private var agentsSeq = 0
     @ObservationIgnored private var pinsSeq = 0
     @ObservationIgnored private var groupsSeq = 0
+    @ObservationIgnored private var laterSeq = 0
+    @ObservationIgnored private var doneSeq = 0
     @ObservationIgnored private var archiveSeq = 0
 
     func chatModel(for paneID: String) -> AgentChatModel {
@@ -263,9 +279,14 @@ final class AgentsModel {
     /// handled. A finished agent is news, not a request: it stays in
     /// Settled with its dot (T3's quiet Completed), so scheduled checks
     /// finishing every few minutes don't bury Working.
-    var needsYou: [HerdrPane] {
-        snapshot.needsYou.filter { pane in
+    var needsYou: [HerdrPane] { needsYou(in: snapshot) }
+
+    func needsYou(in snapshot: HerdrSnapshot) -> [HerdrPane] {
+        let away = putAwayDone(in: snapshot)
+        return snapshot.needsYou.filter { pane in
             if pane.agent != nil, pane.agentStatus == .done { return false }
+            // The host takes a chat out of Done as soon as it asks.
+            if away.contains(pane.tabID) { return false }
             return pane.attentionKey.map { !handled.contains($0) } ?? true
         }
     }
@@ -273,9 +294,16 @@ final class AgentsModel {
     /// Finished chats not opened since, newest first: news, not requests,
     /// so they stay out of Needs You, but the queue walks them after it.
     var doneUnread: [HerdrPane] {
-        snapshot.panes
-            .filter { $0.agent != nil && $0.agentStatus == .done && !readDone.contains($0.id) }
+        let away = putAwayDone(in: snapshot)
+        return snapshot.panes
+            .filter { $0.agent != nil && $0.agentStatus == .done && !readDone.contains($0.id) && !away.contains($0.tabID) }
             .sorted { ($0.lastActive ?? .distantPast) > ($1.lastActive ?? .distantPast) }
+    }
+
+    /// The tabs of the chats marked Done, with those listed under them.
+    private func putAwayDone(in snapshot: HerdrSnapshot) -> Set<String> {
+        guard let doneTabs, !doneTabs.isEmpty else { return [] }
+        return AgentAttention.away(done: doneTabs, under: AgentSwarmTeam.under(snapshot, swarms))
     }
 
     /// What to go through next, one chat each: what waits on you, then
@@ -431,6 +459,8 @@ final class AgentsModel {
         await loadMutes()
         await loadPins()
         await loadGroups()
+        await loadLater()
+        await loadDone()
         await loadAgents()
         var delay: Double = 1
         // A socket that just closed redials once straight away before the
@@ -537,8 +567,14 @@ final class AgentsModel {
             }
         case "pins":
             takePins(j)
+        case "accounts":
+            Task { await loadAgents() }
         case "groups":
             takeGroups(j)
+        case "later":
+            takeLater(j)
+        case "done":
+            takeDone(j)
         case "migrate":
             let m = HerdrMigration(j)
             if m != migration { migration = m }
@@ -685,7 +721,8 @@ final class AgentsModel {
         let r = keyed
             ? try await backend.post("/api/herdr/rpc", json: body, idempotencyKey: Idempotency.newKey())
             : try await backend.post("/api/herdr/rpc", json: body)
-        let json = r.json
+        // A pane's 20,000 lines are megabytes: read off the main thread.
+        let json = r.body.count > 1 << 16 ? await Task.detached(priority: .userInitiated) { r.json }.value : r.json
         if let e = json?["error"] { throw AgentError(message: e["message"]?.string ?? "herdr error", code: e["code"]?.string) }
         guard r.isOK else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
         return (json?["result"] ?? .null, r.interrupted)
@@ -816,6 +853,12 @@ final class AgentsModel {
         c.queryItems = items
         guard let r = try? await backend.get(c.string ?? c.path), r.isOK else { return [] }
         return (r.json?["commands"]?.array ?? []).compactMap(AgentCommand.init)
+    }
+
+    /// The prompts saved on this computer, for the "/" list; nil when it
+    /// doesn't answer.
+    func prompts() async -> [PromptInfo]? {
+        try? await AlmaAPI(backend: backend).prompts()
     }
 
     /// What the pane's agent takes after "@" or "$" (Claude Code's
@@ -1180,10 +1223,10 @@ final class AgentsModel {
     /// open that tab instead of creating a second worktree.
     /// `args` follow the agent's command (AgentLaunch.args: the model and
     /// level picked on the new chat's page).
-    func newAgentTabAndPrompt(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String] = [], permissionMode: String? = nil, macScope: String? = MacScope.current, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> (paneID: String, promptError: String?)? {
+    func newAgentTabAndPrompt(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String] = [], permissionMode: String? = nil, account: String? = nil, macScope: String? = MacScope.current, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> (paneID: String, promptError: String?)? {
         // The computer runs it all when it can: a phone that goes to its
         // Home Screen while the agent starts no longer leaves half a chat.
-        if let launched = try await launchOnComputer(in: workspace, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, args: args, permissionMode: permissionMode, onStep: onStep) {
+        if let launched = try await launchOnComputer(in: workspace, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, args: args, permissionMode: permissionMode, account: account, onStep: onStep) {
             guard let paneID = launched.paneID else { return nil }
             if let promptError = launched.promptError {
                 startFailures[paneID] = promptError
@@ -1206,7 +1249,7 @@ final class AgentsModel {
             onStep?(WorktreeStep(step: "agent", detail: agent.shortName))
             do {
                 let startArgs = AgentLaunch.applyPermissionMode(permissionMode, to: args, agent: agent)
-                if let name = try await startAndWait(agent, in: paneID, args: startArgs, permissionMode: permissionMode, fallbackOnTimeout: false) {
+                if let name = try await startAndWait(agent, in: paneID, args: startArgs, permissionMode: permissionMode, account: account, fallbackOnTimeout: false) {
                     target = name
                 }
             } catch let e as CancellationError {
@@ -1253,7 +1296,7 @@ final class AgentsModel {
     /// to its Home Screen, or lost its link, picks up where it left off and
     /// never makes a second tab. nil: an older Alma without it (the phone
     /// runs the steps itself). A nil `paneID`: no tab was made.
-    private func launchOnComputer(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String], permissionMode: String? = nil, onStep: (@MainActor (WorktreeStep) -> Void)?) async throws -> (paneID: String?, promptError: String?, typed: Bool)? {
+    private func launchOnComputer(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String], permissionMode: String? = nil, account: String? = nil, onStep: (@MainActor (WorktreeStep) -> Void)?) async throws -> (paneID: String?, promptError: String?, typed: Bool)? {
         let id = "launch-" + UUID().uuidString.lowercased()
         var body: [String: JSONValue] = ["id": .string(id), "workspace_id": .string(workspace.id), "worktree": .bool(worktree), "prompt": .string(prompt)]
         if let cwd { body["cwd"] = .string(cwd) }
@@ -1263,6 +1306,7 @@ final class AgentsModel {
         }
         if !args.isEmpty { body["args"] = .array(args.map(JSONValue.string)) }
         if let permissionMode, !permissionMode.isEmpty { body["permission_mode"] = .string(permissionMode) }
+        if let account { body["account"] = .string(account) }
         if let onStep { worktreeSteps[id] = onStep }
         defer { worktreeSteps[id] = nil }
         var answered = false
@@ -1388,13 +1432,14 @@ final class AgentsModel {
     /// available shell"), which in a big repo takes seconds, so it's asked
     /// again until the prompt is up; the page opens meanwhile. A herdr or
     /// Mac without it, or a shell that never settles, gets the command typed.
-    private func startAndWait(_ agent: AgentKind, in paneID: String, args: [String] = [], permissionMode: String? = nil, fallbackOnTimeout: Bool) async throws -> String? {
+    private func startAndWait(_ agent: AgentKind, in paneID: String, args: [String] = [], permissionMode: String? = nil, account: String? = nil, fallbackOnTimeout: Bool) async throws -> String? {
         let name = "\(agent.rawValue)-\(UUID().uuidString.prefix(8).lowercased())"
         var params: [String: JSONValue] = ["name": .string(name), "kind": .string(agent.rawValue), "pane_id": .string(paneID)]
         if !args.isEmpty { params["args"] = .array(args.map(JSONValue.string)) }
         if let permissionMode, permissionMode == "ask" || permissionMode == "bypass" {
             params["permission_mode"] = .string(permissionMode)
         }
+        if let account { params["account"] = .string(account) }
         var lastError: AgentError?
         for attempt in 0..<60 {
             do {
@@ -1409,7 +1454,8 @@ final class AgentsModel {
                 break
             }
         }
-        if !fallbackOnTimeout, let lastError, !Self.lacksMethod(lastError) {
+        // The bare command would start on the default login.
+        if let lastError, account != nil || (!fallbackOnTimeout && !Self.lacksMethod(lastError)) {
             throw lastError
         }
         try await rpc("pane.send_text", ["pane_id": .string(paneID), "text": .string(Self.typedCommand(agent, args: args))])
@@ -1481,7 +1527,7 @@ final class AgentsModel {
     /// project's settings count); kept a few minutes per agent and folder:
     /// pi lists hundreds of models. Nil when the computer can't say.
     func launchOptions(_ agent: AgentKind, cwd: String? = nil, fast: Bool = false) async -> AgentLaunch? {
-        let cwd = cwd.flatMap { $0.hasPrefix("/") ? $0 : nil }
+        let cwd = Self.modelsFolder(cwd)
         let key = Self.launchKey(agent, cwd: cwd)
         if let hit = launchCache[key], hit.at.timeIntervalSinceNow > -300 { return hit.launch }
         var c = URLComponents()
@@ -1504,7 +1550,18 @@ final class AgentsModel {
     func heldLaunch(_ agent: AgentKind, cwd: String?) -> AgentLaunch? { launchCache[Self.launchKey(agent, cwd: cwd)]?.launch }
 
     private static func launchKey(_ agent: AgentKind, cwd: String?) -> String {
-        agent.rawValue + "\u{0}" + (cwd.flatMap { $0.hasPrefix("/") ? $0 : nil } ?? "")
+        agent.rawValue + "\u{0}" + (modelsFolder(cwd) ?? "")
+    }
+
+    /// `cwd` when a computer can be asked for its models: absolute, a Windows
+    /// drive or a WSL share included. A folder inside WSL has the distro's
+    /// agents and models, not Windows' (Discord: jym, krin).
+    nonisolated static func modelsFolder(_ cwd: String?) -> String? {
+        guard let cwd else { return nil }
+        if cwd.hasPrefix("/") || cwd.hasPrefix(#"\\"#) { return cwd }
+        let b = Array(cwd.utf8.prefix(3))
+        guard b.count == 3, (97...122).contains(b[0] | 0x20), b[1] == 58, b[2] == 47 || b[2] == 92 else { return nil }
+        return cwd
     }
 
     @ObservationIgnored private var launchCache: [String: (at: Date, launch: AgentLaunch)] = [:]
@@ -1771,6 +1828,8 @@ final class AgentsModel {
     /// list shows under its coordinator's row, not again beside it
     /// (X: Miaouqb5l).
     private(set) var swarms: [AgentSwarmTeam] = []
+    /// The Alma chats whose agents are herdr chats here, by GET /api/lead/all.
+    private(set) var almaLeads: [AgentAlmaLead] = []
     @ObservationIgnored private var swarmLoop: Task<Void, Never>?
     /// False once the computer's Alma turned GET /api/herdr/swarms away.
     @ObservationIgnored private var swarmsSupported = true
@@ -1813,6 +1872,8 @@ final class AgentsModel {
         // A legion commander's members, under its row too.
         if let l = try? await backend.get("/api/lead/all"), l.isOK {
             next += AgentSwarmTeam.leadTeams(l.json?["leads"])
+            let leads = AgentAlmaLead.all(l.json?["leads"])
+            if seq == swarmsSeq, leads != almaLeads { almaLeads = leads }
         }
         guard seq == swarmsSeq else { return }
         if next != swarms { swarms = next }
@@ -1879,6 +1940,8 @@ final class AgentsModel {
               let list = r.json?["installed"]?.array else { return }
         let kinds = Set(list.compactMap(\.string))
         installed = kinds.isEmpty ? nil : kinds
+        let logins = (r.json?["accounts"]?.array ?? []).compactMap(HerdrAccount.init)
+        if logins != accounts { accounts = logins }
     }
 
     private func loadPins() async {
@@ -1952,15 +2015,20 @@ final class AgentsModel {
             }
         }
         let movedGroup: ThreadGroup? = (!m.toTab.isEmpty && m.fromTab != m.toTab) ? groups?[m.fromTab] : nil
+        let movedLater: Date? = (!m.toTab.isEmpty && m.fromTab != m.toTab) ? later?[m.fromTab] : nil
         let muteTab = !m.toTab.isEmpty && mutedTabs?.contains(m.fromTab) == true && mutedTabs?.contains(m.toTab) != true
         let muteSpace = !m.toWorkspace.isEmpty && muted?.contains(m.fromWorkspace) == true && muted?.contains(m.toWorkspace) != true
-        guard repin || repinWs || movedGroup != nil || muteTab || muteSpace else { return }
+        guard repin || repinWs || movedGroup != nil || movedLater != nil || muteTab || muteSpace else { return }
         Task {
             if repin { try? await setPins(pins) }
             if repinWs { try? await setWorkspacePins(wsPins) }
             if let movedGroup {
                 try? await setTabGroup(m.toTab, movedGroup)
                 try? await setTabGroup(m.fromTab, nil)
+            }
+            if let movedLater {
+                try? await setLater(m.toTab, until: movedLater)
+                try? await setLater(m.fromTab, until: nil)
             }
             if muteTab, let r = try? await backend.put("/api/herdr/mutes", json: ["tab": .string(m.toTab), "muted": .bool(true)]), r.isOK { takeMutes(r.json) }
             if muteSpace, let r = try? await backend.put("/api/herdr/mutes", json: ["workspace": .string(m.toWorkspace), "muted": .bool(true)]), r.isOK { takeMutes(r.json) }
@@ -2066,6 +2134,129 @@ final class AgentsModel {
         } catch {
             groups = prev
             await loadGroups()
+            throw error
+        }
+    }
+
+    private func loadLater() async {
+        laterSeq += 1
+        let seq = laterSeq
+        guard let r = try? await backend.get("/api/herdr/later"), r.isOK else { return }
+        guard seq == laterSeq else { return }
+        takeLater(r.json)
+    }
+
+    @discardableResult
+    private func takeLater(_ json: JSONValue?) -> Bool {
+        guard let next = Self.tabDates(json) else { return false }
+        later = next
+        return true
+    }
+
+    /// The host's map of tabs to unix ms.
+    private static func tabDates(_ json: JSONValue?) -> [String: Date]? {
+        guard let raw = json?["tabs"]?.object else { return nil }
+        var next: [String: Date] = [:]
+        for (tabID, val) in raw {
+            let tid = tabID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !tid.isEmpty, let ms = val.double, ms.isFinite, ms > 0 else { continue }
+            next[tid] = Date(timeIntervalSince1970: ms / 1000)
+        }
+        return next
+    }
+
+    /// Sets a tab's Later expiry on the computer, or cancels it when `until == nil`.
+    /// Optimistically updates local state and rolls back on failure.
+    func setLater(_ tabID: String, until: Date?) async throws {
+        let prev = later
+        var next = later ?? [:]
+        let body: JSONValue
+        if let until {
+            let ms = (until.timeIntervalSince1970 * 1000).rounded()
+            next[tabID] = Date(timeIntervalSince1970: ms / 1000)
+            body = ["tab": .string(tabID), "until": .number(ms)]
+        } else {
+            next.removeValue(forKey: tabID)
+            body = ["tab": .string(tabID), "until": .null]
+        }
+        laterSeq += 1
+        later = next
+        // Put off, it is Done no longer: the host does the same.
+        let marked = until == nil ? nil : doneTabs?[tabID]
+        if marked != nil { doneSeq += 1; doneTabs?[tabID] = nil }
+        do {
+            try await putLater(body, rollback: prev)
+        } catch {
+            if marked != nil { await loadDone() }
+            throw error
+        }
+    }
+
+    /// Replaces the entire Later map (used once when migrating legacy local entries).
+    func setAllLater(_ map: [String: Date]) async throws {
+        let prev = later
+        var obj: [String: JSONValue] = [:]
+        var next: [String: Date] = [:]
+        for (tabID, date) in map {
+            let tid = tabID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !tid.isEmpty else { continue }
+            let ms = (date.timeIntervalSince1970 * 1000).rounded()
+            guard ms.isFinite, ms > 0 else { continue }
+            obj[tid] = .number(ms)
+            next[tid] = Date(timeIntervalSince1970: ms / 1000)
+        }
+        laterSeq += 1
+        later = next
+        try await putLater(["tabs": .object(obj)], rollback: prev)
+    }
+
+    private func putLater(_ body: JSONValue, rollback prev: [String: Date]?) async throws {
+        do {
+            let r = try await backend.put("/api/herdr/later", json: body)
+            guard r.isOK, takeLater(r.json) else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
+        } catch {
+            later = prev
+            await loadLater()
+            throw error
+        }
+    }
+
+    private func loadDone() async {
+        doneSeq += 1
+        let seq = doneSeq
+        guard let r = try? await backend.get("/api/herdr/done"), r.isOK else { return }
+        guard seq == doneSeq else { return }
+        takeDone(r.json)
+    }
+
+    @discardableResult
+    private func takeDone(_ json: JSONValue?) -> Bool {
+        guard let next = Self.tabDates(json) else { return false }
+        doneTabs = next
+        return true
+    }
+
+    /// Marks a chat Done on the computer, or puts it back in the list. `at`
+    /// gives back a mark it had before (an undo). A chat marked Done is put
+    /// off no longer. The computer won't take one that works or asks.
+    func setDone(_ tabID: String, _ done: Bool, at: Date? = nil) async throws {
+        let prev = doneTabs, put = later?[tabID]
+        doneTabs = doneTabs ?? [:]
+        doneTabs?[tabID] = done ? at ?? .now : nil
+        doneSeq += 1
+        if done, put != nil { laterSeq += 1; later?[tabID] = nil }
+        let mark: JSONValue = done ? at.map { .number(($0.timeIntervalSince1970 * 1000).rounded()) } ?? true : false
+        do {
+            let r = try await backend.put("/api/herdr/done", json: ["tab": .string(tabID), "done": mark])
+            guard r.isOK, takeDone(r.json) else {
+                if r.json?["error"]?["code"]?.string == "busy" { throw AgentError(message: String(localized: "This chat isn't finished yet"), code: "busy") }
+                throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status)."))
+            }
+        } catch {
+            doneTabs = prev
+            if done, let put { later?[tabID] = put }
+            await loadDone()
+            if done, put != nil { await loadLater() }
             throw error
         }
     }
@@ -2379,7 +2570,13 @@ final class AgentChatModel {
     private(set) var settings = HerdrAgentSettings()
     /// Sent from the phone and shown at once, before the transcript or the
     /// queue has it: a slow tunnel must not make a sent message look lost.
-    private(set) var sending: [HerdrChatItem] = []
+    private(set) var sending: [HerdrChatItem] = [] {
+        didSet { if !asChip.isEmpty { asChip.formIntersection(sending.map(\.id)) } }
+    }
+    /// Those of `sending` that went out while others waited in the agent's
+    /// queue: each is the last of these from the press of Send on, not a
+    /// message of the chat that moves there a second later.
+    private(set) var asChip: Set<String> = []
     /// The last row the chat held when each shown message was sent (by
     /// its id): a fresh page has the message only after that row.
     @ObservationIgnored private var sentAfter: [String: String] = [:]
@@ -2388,6 +2585,35 @@ final class AgentChatModel {
     private(set) var sendSeq = 0
     /// The sent words flying from the composer to their bubble.
     let flight = SendFlight()
+    /// The same bubble going on: into the queue, and out of it.
+    let handover = BubbleHandover()
+    /// What a message of the transcript or the queue was shown as when it
+    /// went out from here, by its id there: one message is one row from the
+    /// press of Send on (postmortem/629).
+    private(set) var sentAs: [String: String] = [:]
+    /// The queue as the Mac last said it. `queued` is less those the
+    /// transcript has already: it says the one before the other.
+    @ObservationIgnored private var saidQueued: [HerdrQueuedMessage] = []
+    /// Queued messages the transcript took in, which the queue may still have.
+    @ObservationIgnored private var takenIn: [TakenIn] = []
+    static let takenHold: Duration = .seconds(1)
+    /// Those of `queued` the queue has let go of and the transcript doesn't
+    /// have yet, by their ids there, till when they are kept: the agent
+    /// writes that down first, and the message itself a moment later (Claude
+    /// Code: 15 ms as a rule, a second at the worst).
+    @ObservationIgnored private var letGo: [String: ContinuousClock.Instant] = [:]
+    @ObservationIgnored private var letSeq = 0
+    @ObservationIgnored private var settling: Task<Void, Never>?
+    static let letHold: Duration = .milliseconds(600)
+
+    /// By its words: agy counts its queue's ids from the front, so they are
+    /// others once one has left.
+    struct TakenIn {
+        let words: String
+        /// How many with these words the queue had, this one among them.
+        let had: Int
+        let until: ContinuousClock.Instant
+    }
     /// How many items at the front came from "Load earlier". The view lays
     /// those out lazily; the boundary never moves as new items arrive.
     private(set) var olderCount = 0
@@ -2869,7 +3095,7 @@ final class AgentChatModel {
                 end = max(end, page.end)
             }
             shownSession = session
-            setQueued(decoded.queued)
+            setQueued(decoded.queued, fresh: replaced)
             hasServerTodos = decoded.hasServerTodos
             if decoded.hasServerTodos {
                 todos = decoded.todos
@@ -3080,24 +3306,191 @@ final class AgentChatModel {
         return has(id)
     }
 
-    private func setQueued(_ list: [HerdrQueuedMessage]) {
-        guard list != queued else { return }
-        let known = Set(queued.map(\.id))
-        queued = list
-        for q in list where !known.contains(q.id) { arrived(AgentQueuedStack.display(q.text)) }
+    /// What waits over the composer: the agent's queue, and after it what was
+    /// just sent to join it.
+    var waiting: [HerdrQueuedMessage] {
+        guard !asChip.isEmpty else { return queued }
+        return queued + sending.filter { asChip.contains($0.id) }.map { HerdrQueuedMessage(id: $0.id, text: $0.text ?? "") }
+    }
+
+    /// What is shown as sent among the messages.
+    var chatSending: [HerdrChatItem] { asChip.isEmpty ? sending : sending.filter { !asChip.contains($0.id) } }
+
+    /// The one bubble a waiting message is, whatever the agent calls it.
+    func chipKey(_ id: String) -> String { sentAs[id] ?? id }
+
+    /// `waiting` as the stack shows it.
+    var chips: [AgentQueuedStack.Chip] { waiting.map { .init(id: chipKey($0.id), text: $0.text) } }
+
+    /// The Mac says `list` is what waits. `fresh`: the conversation was read
+    /// anew with it, so it has what the queue let go of.
+    private func setQueued(_ list: [HerdrQueuedMessage], fresh: Bool = false) {
+        saidQueued = list
+        let now = ContinuousClock.now
+        let (told, taken) = Self.untaken(list, takenIn, now: now)
+        takenIn = taken
+        let was = queued, keys = was.map { chipKey($0.id) }
+        let pairs = Self.paired(was, told, sent: sending.map { Self.normalized($0.text ?? "") })
+        var next = told, names = sentAs, still: [String: ContinuousClock.Instant] = [:]
+        for q in was { names[q.id] = nil }
+        // Said by its id, one message can have the id another had before it.
+        for (j, q) in told.enumerated() { if let i = pairs[j] { names[q.id] = keys[i] == q.id ? nil : keys[i] } }
+        var used = Set(names.values).union(pairs.values.map { keys[$0] })
+        let stays = Set(pairs.values)
+        for i in was.indices where !fresh && !stays.contains(i) {
+            let until = letGo[was[i].id] ?? now + Self.letHold
+            guard until > now else { continue }
+            var old = was[i]
+            if letGo[old.id] == nil {
+                old = HerdrQueuedMessage(id: "left-\(letSeq)", text: old.text, sendKeys: old.sendKeys)
+                letSeq += 1
+            }
+            next.insert(old, at: min(i, next.count))
+            still[old.id] = until
+            names[old.id] = keys[i]
+            used.insert(keys[i])
+        }
+        let new = told.indices.filter { pairs[$0] == nil }.map { told[$0] }
+        for q in new {
+            names[q.id] = nil
+            if used.contains(q.id) {
+                names[q.id] = "\(q.id)#\(letSeq)"
+                letSeq += 1
+            }
+        }
+        letGo = still
+        if next != queued { queued = next }
+        let here = Set(next.map(\.id))
+        names = names.filter { here.contains($0.key) || index[$0.key] != nil }
+        if names != sentAs { sentAs = names }
+        for q in new {
+            let chips = asChip
+            guard let id = arrived(q.id, AgentQueuedStack.display(q.text)), !chips.contains(id) else { continue }
+            handover.move(from: .init(place: .chat, key: id), to: .init(place: .queue, key: id), text: q.text, flight: flight)
+        }
+        settle()
+    }
+
+    /// Looks at the queue again once what was kept from showing, or kept
+    /// showing, no longer is.
+    private func settle() {
+        settling?.cancel()
+        settling = nil
+        guard let at = (takenIn.map(\.until) + letGo.values).min() else { return }
+        settling = Task { [weak self] in
+            try? await Task.sleep(until: at, clock: .continuous)
+            guard !Task.isCancelled, let self else { return }
+            self.setQueued(self.saidQueued)
+        }
+    }
+
+    /// Which of `was` each of `list` is, by their places there. By its words
+    /// before its id: agy's ids count from the front, so one message has the
+    /// id another had a moment ago. `sent`: the words on their way there.
+    static func paired(_ was: [HerdrQueuedMessage], _ list: [HerdrQueuedMessage], sent: [String] = []) -> [Int: Int] {
+        guard !was.isEmpty, !list.isEmpty else { return [:] }
+        let had = was.map { normalized($0.text) }, words = list.map { normalized($0.text) }
+        var free = Array(was.indices), out: [Int: Int] = [:]
+        func pass(_ same: (Int, Int) -> Bool) {
+            for j in list.indices where out[j] == nil {
+                guard let at = free.firstIndex(where: { same($0, j) }) else { continue }
+                out[j] = free.remove(at: at)
+            }
+        }
+        pass { was[$0].id == list[$1].id && had[$0] == words[$1] }
+        pass { had[$0] == words[$1] }
+        // Said another way: agy cuts a line short.
+        pass { was[$0].id == list[$1].id && !sent.contains(words[$1]) }
+        return out
+    }
+
+    /// `list` less those the transcript has already, and which of these the
+    /// queue may go on having.
+    static func untaken(_ list: [HerdrQueuedMessage], _ taken: [TakenIn], now: ContinuousClock.Instant) -> (shown: [HerdrQueuedMessage], taken: [TakenIn]) {
+        guard !taken.isEmpty else { return (list, []) }
+        let words = list.map { normalized($0.text) }
+        let still = taken.filter { t in t.until > now && words.count { $0 == t.words } >= t.had }
+        var out = Set<Int>()
+        for t in still {
+            if let i = words.indices.first(where: { words[$0] == t.words && !out.contains($0) }) { out.insert(i) }
+        }
+        return (list.indices.filter { !out.contains($0) }.map { list[$0] }, still)
+    }
+
+    /// The transcript has one of the queued messages: it is out of the queue
+    /// now, whatever the Mac still says of it for a moment, and its bubble
+    /// comes from where it waited. False: it wasn't one of these.
+    private func tookIn(_ item: HerdrChatItem) -> Bool {
+        guard !queued.isEmpty else { return false }
+        let words = Self.normalized(item.text ?? "")
+        let exact = queued.firstIndex { Self.normalized($0.text) == words }
+        var at = exact
+        // Reworded, it is the one the queue has just let go of.
+        if at == nil, !letGo.isEmpty, !sending.contains(where: { Self.normalized($0.text ?? "") == words }) {
+            at = queued.firstIndex { letGo[$0.id] != nil }
+        }
+        guard let at else { return false }
+        let q = queued[at], key = chipKey(q.id)
+        var gone: Set<String> = [q.id]
+        // Several that waited are taken in as one message.
+        if exact == nil { gone.formUnion(queued.filter { letGo[$0.id] != nil && words.contains(Self.normalized($0.text)) }.map(\.id)) }
+        queued.removeAll { gone.contains($0.id) }
+        var names = sentAs.filter { !gone.contains($0.key) }
+        names[item.id] = key
+        sentAs = names
+        if letGo[q.id] == nil {
+            let had = saidQueued.count { Self.normalized($0.text) == words } - takenIn.count { $0.words == words && $0.until > .now }
+            takenIn.append(TakenIn(words: words, had: had, until: .now + Self.takenHold))
+        }
+        letGo = letGo.filter { !gone.contains($0.key) }
+        settle()
+        leftQueue(key, item)
+        return true
+    }
+
+    private func leftQueue(_ key: String, _ item: HerdrChatItem) {
+        handover.move(from: .init(place: .queue, key: key), to: .init(place: .chat, key: key), text: item.text ?? "", flight: flight)
+    }
+
+    private func pruneSentAs() {
+        guard !sentAs.isEmpty else { return }
+        let here = Set(queued.map(\.id))
+        let kept = sentAs.filter { index[$0.key] != nil || here.contains($0.key) }
+        if kept.count != sentAs.count { sentAs = kept }
     }
 
     /// What a `/model` or `/effort` just sent will make it, until the
     /// transcript says so itself.
-    func assume(model: String? = nil, effort: String? = nil) {
-        if let model { settings.model = model }
+    func assume(model: String? = nil, provider: String? = nil, effort: String? = nil) {
+        if let model {
+            settings.model = model
+            settings.modelProvider = provider
+        }
         if let effort { settings.effort = effort }
+    }
+
+    /// `assume` for a listed model just picked, by its id.
+    func assume(picked id: String, agent: String?) {
+        if agent == "opencode" { // the session says its two parts apart
+            let (provider, model) = AgentLaunch.opencodeSplit(id)
+            assume(model: model, provider: provider)
+        } else {
+            assume(model: AgentPickerState.assumed(id, aliases: settings.aliases))
+        }
+    }
+
+    /// `assume` for a level just picked; nil: the agent's default.
+    func assume(level: String?, agent: String?) {
+        if level == nil, agent == "opencode" { settings.effort = nil } else { assume(effort: level ?? "auto") }
     }
 
     /// The agent never took it: what was assumed for it goes back to how
     /// it was, unless something newer has been read since.
     func takeBack(_ assumed: HerdrAgentSettings, to before: HerdrAgentSettings) {
-        if settings.model == assumed.model { settings.model = before.model }
+        if settings.model == assumed.model, settings.modelProvider == assumed.modelProvider {
+            settings.model = before.model
+            settings.modelProvider = before.modelProvider
+        }
         if settings.effort == assumed.effort { settings.effort = before.effort }
     }
 
@@ -3105,7 +3498,11 @@ final class AgentChatModel {
     func send(_ text: String) -> String {
         let item = HerdrChatItem(sending: text)
         sentAfter[item.id] = items.last?.id
+        if !working { asked = item.time }
+        // A picture, a quote or a command isn't one of the queue's lines.
+        let joins = !waiting.isEmpty && !text.hasPrefix("/") && BubbleHandover.words(text) != nil
         sending.append(item)
+        if joins { asChip.insert(item.id) }
         sendSeq += 1
         appendCount += 1
         return item.id
@@ -3144,26 +3541,77 @@ final class AgentChatModel {
         }
     }
 
-    /// The Mac didn't take it.
-    func unsend(_ id: String) {
+    /// When a message last went to the agent at rest.
+    @ObservationIgnored private var asked: Date?
+
+    /// When the turn now at work was asked for. The agent is at work a
+    /// moment before the transcript has the message that set it to work, and
+    /// the last one there started the turn before: its age stood in the bar
+    /// for that moment (5:10, then 0:01).
+    var turnAsked: Date? {
+        [items.last { $0.kind == .user && !$0.queued }?.time, asked].compactMap { $0 }.max()
+    }
+
+    /// The Mac didn't take it. `back`: its words are about to be the
+    /// field's again.
+    func unsend(_ id: String, back: Bool = false) {
+        guard let item = sending.first(where: { $0.id == id }) else { return }
+        handover.leave(.init(place: asChip.contains(id) ? .queue : .chat, key: id), text: item.text ?? "", back: back, flight: flight)
         sending.removeAll { $0.id == id }
     }
 
-    /// The real message is here: the one shown for it goes. The transcript
-    /// may have reworded it (a paste, a path), so failing a match the
-    /// oldest one goes.
-    private func arrived(_ text: String?) {
-        guard !sending.isEmpty else { return }
+    /// The real message is here, as `id`: the one shown for it goes, and
+    /// `sentAs` says it is the same. The transcript may have reworded it (a
+    /// paste, a path), so failing a match the oldest one goes, unless it is
+    /// one the agent had queued: that one is taken in, and what was sent
+    /// since is still on its way. Returns what it was shown as.
+    @discardableResult
+    private func arrived(_ id: String, _ text: String?) -> String? {
+        guard !sending.isEmpty else { return nil }
         let key = Self.normalized(text ?? "")
-        if let i = sending.firstIndex(where: { Self.normalized($0.text ?? "") == key }) {
-            sending.remove(at: i)
-        } else if text != nil {
-            sending.removeFirst()
-        }
+        var at = sending.firstIndex { Self.normalized($0.text ?? "") == key }
+        if at == nil, text != nil, !queued.contains(where: { $0.id != id && Self.normalized($0.text) == key }) { at = 0 }
+        guard let at else { return nil }
+        let was = sending.remove(at: at).id
+        sentAs[id] = was
+        return was
     }
 
-    private static func normalized(_ s: String) -> String {
-        s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    /// A message as compared, however the agent wrote it down: Claude Code
+    /// puts a paste (Alma sends anything of several lines as one) in
+    /// `<pasted_content id="…">` tags, and a message of only pictures has
+    /// `[Image #1]` where each path stood. Compared with those in, a page
+    /// never had a new chat's pasted first message, and its sent bubble
+    /// stayed under the real one for 20s — the message twice.
+    static func normalized(_ s: String) -> String {
+        var s = AgentQueuedStack.display(s)
+        if s.contains("uploads") {
+            s = s.replacing(/(?i)"[^"\n]*[\\\/]herdr[\\\/]uploads[\\\/][^"\n]*\.(?:png|jpe?g|gif|webp|heic)"|[^\s"]*[\\\/]herdr[\\\/]uploads[\\\/][^\s"]*\.(?:png|jpe?g|gif|webp|heic)/, with: " [Image] ")
+        }
+        if s.contains("[Image #") { s = s.replacing(/\[Image #\d+\]/, with: " [Image] ") }
+        return s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// Whether [item] is the transcript's own row of what the phone sent: a
+    /// user message of the same words, or the slash command it was. A
+    /// command is a notice there, so nothing took its sent bubble away and
+    /// it showed twice until the hold ended; and a plugin's skill typed by
+    /// its own name alone is recorded with its plugin's before it: "/hello"
+    /// is "/demo:hello" (X: @JingDi21).
+    static func stands(_ item: HerdrChatItem, for sent: String) -> Bool {
+        let has = normalized(item.text ?? ""), sent = normalized(sent)
+        if item.kind == .user { return has == sent }
+        guard item.kind == .notice, item.command == "input", sent.hasPrefix("/") else { return false }
+        if has == sent { return true }
+        guard let colon = has.firstIndex(of: ":"), has.hasPrefix("/"),
+              !has[..<colon].contains(" ") else { return false }
+        return "/" + has[has.index(after: colon)...] == sent
+    }
+
+    /// A slash command's row is here. Only the bubble of that command goes:
+    /// one typed on the computer says nothing of a message on its way.
+    private func ran(_ item: HerdrChatItem) {
+        if let i = sending.firstIndex(where: { Self.stands(item, for: $0.text ?? "") }) { sending.remove(at: i) }
     }
 
     private func replace(with list: [HerdrChatItem]) {
@@ -3172,9 +3620,14 @@ final class AgentChatModel {
         items = list
         arrivals.at = [:]
         index = Dictionary(uniqueKeysWithValues: list.enumerated().map { ($1.id, $0) })
-        let kept = Self.unmatched(sending, in: list, after: sentAfter)
-        if kept.count != sending.count { sending = kept }
-        sentAfter = sentAfter.filter { id, _ in kept.contains { $0.id == id } }
+        pruneSentAs()
+        let had = Self.matched(sending, in: list, after: sentAfter, taken: Set(sentAs.keys))
+        if !had.isEmpty {
+            // A command is a notice there, drawn another way.
+            for (sent, i) in had where list[i].kind == .user { sentAs[list[i].id] = sent }
+            sending.removeAll { had[$0.id] != nil }
+        }
+        sentAfter = sentAfter.filter { id, _ in sending.contains { $0.id == id } }
     }
 
     /// The shown messages a fresh page doesn't have yet. A shown message is
@@ -3186,18 +3639,25 @@ final class AgentChatModel {
     /// opened on minutes later, so its sent bubble stayed at the bottom
     /// under the agent's work — the message twice.
     static func unmatched(_ sending: [HerdrChatItem], in list: [HerdrChatItem], after: [String: String]) -> [HerdrChatItem] {
-        guard !sending.isEmpty else { return sending }
+        let had = matched(sending, in: list, after: after)
+        return sending.filter { had[$0.id] == nil }
+    }
+
+    /// Which of `list` each shown message is, by its id. `taken`: rows that
+    /// stand for a message sent before.
+    static func matched(_ sending: [HerdrChatItem], in list: [HerdrChatItem], after: [String: String], taken: Set<String> = []) -> [String: Int] {
         var used = Set<Int>()
-        return sending.filter { s in
+        var out: [String: Int] = [:]
+        for s in sending {
             var from = 0
             if let anchor = after[s.id], let i = list.firstIndex(where: { $0.id == anchor }) { from = i + 1 }
-            let key = normalized(s.text ?? "")
             guard from < list.count,
-                  let hit = list[from...].indices.first(where: { !used.contains($0) && list[$0].kind == .user && normalized(list[$0].text ?? "") == key })
-            else { return true }
+                  let hit = list[from...].indices.first(where: { !used.contains($0) && !taken.contains(list[$0].id) && stands(list[$0], for: s.text ?? "") })
+            else { continue }
             used.insert(hit)
-            return false
+            out[s.id] = hit
         }
+        return out
     }
 
     private func upsert(_ item: HerdrChatItem) {
@@ -3206,7 +3666,12 @@ final class AgentChatModel {
         } else {
             index[item.id] = items.count
             items.append(item)
-            if item.kind == .user { arrived(item.text) }
+            if item.kind == .user {
+                // The queue's first: of the same words said twice, the one
+                // that waited is the one taken in.
+                let chips = asChip
+                if !tookIn(item), let was = arrived(item.id, item.text), chips.contains(was) { leftQueue(was, item) }
+            } else if item.command == "input" { ran(item) }
         }
     }
 }
@@ -3255,6 +3720,8 @@ enum HerdrSendOutcome: Equatable {
 
     static func of(_ error: Error) -> Self {
         if error is DeliveryUnknown { return .maybeSent }
+        // Why OpenCode's model stays, in the computer's words: what to do instead.
+        if let e = error as? AgentError, e.code == "opencode_model" { return .notSent(e.message) }
         return .notSent(String(localized: "Not sent; it's back in the field: \(error.localizedDescription)"))
     }
 

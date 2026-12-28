@@ -32,11 +32,12 @@
  *     session/new carries them;
  *   - before each session/prompt, a session that holds another prompt (or
  *     none) gets the current one through session/resume with the same cwd and
- *     mcpServers. agy keeps every append it was given in the conversation, and
- *     Codex reloads the thread for new instructions, so a changed prompt goes
- *     again only after RESEND_INTERVAL_MS (Alma's system prompt is the
- *     cache-stable part: per-turn context rides on the user message, which the
- *     agent gets every turn).
+ *     mcpServers. Codex reloads the thread for new instructions, so a changed
+ *     prompt goes again only after RESEND_INTERVAL_MS (Alma's system prompt is
+ *     the cache-stable part: per-turn context rides on the user message, which
+ *     the agent gets every turn). agy reads the whole conversation again after
+ *     one, so an open agy session keeps the prompt it has (GitHub #670,
+ *     postmortem 727).
  *
  * An agent that takes none keeps the provider's inline "System:" text; so
  * does a session that holds none and could not be given one.
@@ -61,6 +62,8 @@ interface AcpConnectionLike {
     initialize?: (params: unknown) => Promise<unknown>;
     newSession?: (params: Rec) => Promise<unknown>;
     unstable_resumeSession?: (params: Rec) => Promise<unknown>;
+    setSessionConfigOption?: (params: Rec) => Promise<unknown>;
+    extMethod?: (method: string, params: Rec) => Promise<unknown>;
     prompt?: (params: { sessionId?: string | null; prompt?: unknown[]; [key: string]: unknown }) => Promise<unknown>;
 }
 
@@ -69,12 +72,21 @@ interface AcpModelLike {
     connectClient?: () => Promise<void>;
     connection?: AcpConnectionLike | null;
     config?: { session?: Rec };
+    sessionId?: string | null;
+    sessionResponse?: unknown;
+    isFreshSession?: boolean;
+    currentModelId?: string | null;
+    currentModeId?: string | null;
+    modelId?: string;
+    modeId?: string;
+    startSession?: () => Promise<void>;
 }
 
 interface SessionState {
     /** session/new's cwd, mcpServers, additionalDirectories, _meta and systemPrompt: a resume names them again. */
     params: Rec;
     applied?: { text: string; at: number };
+    overrides: Map<string, Rec>;
 }
 
 export interface AcpPendingNotice {
@@ -90,6 +102,8 @@ interface State {
     /** How initialize said the agent takes it (null: none, or not seen). */
     channel: SystemPromptChannel | null;
     canResume: boolean;
+    canClose: boolean;
+    codexAgent: boolean;
     /** The system prompt of the doStream about to call prompt(). */
     pending: string | null;
     /** Out-of-band notices (e.g. pn-* completion reports) to inject on reused sessions only. */
@@ -171,7 +185,8 @@ function systemPromptOf(params: Rec | undefined, channel: SystemPromptChannel | 
         return texts?.length ? texts.join('\n\n') : undefined;
     }
     const meta = params._meta;
-    const sp = channel === 'agy' ? (isRec(meta) && isRec(meta.antigravity) ? meta.antigravity.systemPrompt : undefined) : isRec(meta) ? meta.systemPrompt : undefined;
+    const sp =
+        channel === 'agy' ? (isRec(meta) && isRec(meta.antigravity) ? meta.antigravity.systemPrompt : undefined) : isRec(meta) ? meta.systemPrompt : undefined;
     return isRec(sp) && typeof sp.append === 'string' ? sp.append : undefined;
 }
 
@@ -204,6 +219,11 @@ function patchConnection(connection: AcpConnectionLike, state: State): void {
             const result = await initialize(params);
             state.channel = systemPromptChannel(result);
             state.canResume = agentCanResume(result);
+            const caps = isRec(result) && isRec(result.agentCapabilities) ? result.agentCapabilities : undefined;
+            const sc = isRec(caps?.sessionCapabilities) ? caps.sessionCapabilities : undefined;
+            state.canClose = isRec(sc?.close);
+            const name = isRec(result) && isRec(result.agentInfo) ? result.agentInfo.name : undefined;
+            state.codexAgent = typeof name === 'string' && ['@agentclientprotocol/codex-acp', '@zed-industries/codex-acp', 'codex-acp'].includes(name);
             return result;
         };
     }
@@ -216,6 +236,7 @@ function patchConnection(connection: AcpConnectionLike, state: State): void {
                 const { cwd, mcpServers, additionalDirectories, _meta, systemPrompt } = params ?? {};
                 const text = systemPromptOf(params, state.channel);
                 state.sessions.set(sessionId, {
+                    overrides: new Map(),
                     params: {
                         cwd,
                         mcpServers,
@@ -224,6 +245,30 @@ function patchConnection(connection: AcpConnectionLike, state: State): void {
                         ...(systemPrompt ? { systemPrompt } : {}),
                     },
                     ...(text ? { applied: { text, at: state.now() } } : {}),
+                });
+            }
+            // Codex's legacy models use "model[effort]" ids; Alma's model
+            // config option uses the base id. Keep the provider's bookkeeping
+            // aligned with that option, avoiding an invalid legacy set_model.
+            if (state.codexAgent && isRec(result) && isRec(result.models) && Array.isArray(result.configOptions)) {
+                const model = result.configOptions.find(o => isRec(o) && (o.category === 'model' || o.id === 'model'));
+                if (isRec(model) && typeof model.currentValue === 'string') {
+                    return { ...result, models: { ...result.models, currentModelId: model.currentValue } };
+                }
+            }
+            return result;
+        };
+    }
+    if (typeof c.setSessionConfigOption === 'function') {
+        const set = c.setSessionConfigOption.bind(c);
+        c.setSessionConfigOption = async params => {
+            const result = await set(params);
+            const session = typeof params.sessionId === 'string' ? state.sessions.get(params.sessionId) : undefined;
+            if (session && typeof params.configId === 'string' && 'value' in params) {
+                session.overrides.set(params.configId, {
+                    configId: params.configId,
+                    value: params.value,
+                    ...(typeof params.value === 'boolean' ? { type: 'boolean' } : {}),
                 });
             }
             return result;
@@ -270,6 +315,87 @@ function patchConnection(connection: AcpConnectionLike, state: State): void {
     }
 }
 
+/** A warm Codex session has no rollout yet, so resume cannot add its first
+ * developer instructions. Replace only an unused, locally created session,
+ * retaining its explicit options and the provider's normal model-pin hook. */
+async function replaceUnpromptedCodexSession(model: AcpModelLike, state: State, text: string): Promise<void> {
+    const id = model.sessionId;
+    const session = id ? state.sessions.get(id) : undefined;
+    if (
+        !state.codexAgent ||
+        state.channel !== 'acp' ||
+        !id ||
+        !session ||
+        !model.isFreshSession ||
+        state.prompted.has(id) ||
+        !model.startSession ||
+        !model.config
+    )
+        return;
+    if (session.applied?.text === text) return;
+    const old = {
+        response: model.sessionResponse,
+        currentModel: model.currentModelId,
+        currentMode: model.currentModeId,
+        modelId: model.modelId,
+        modeId: model.modeId,
+    };
+    const initial = Array.isArray(model.config.session?.configOptions) ? model.config.session.configOptions : [];
+    if (session.overrides.size) {
+        const options = new Map(
+            initial
+                .filter(isRec)
+                .filter(o => typeof o.configId === 'string')
+                .map(o => [o.configId, o])
+        );
+        for (const [key, option] of session.overrides) options.set(key, option);
+        model.config.session = { ...model.config.session, configOptions: [...options.values()] };
+    }
+    model.sessionId = null;
+    model.sessionResponse = null;
+    model.modelId = old.modelId || old.currentModel || undefined;
+    model.modeId = old.modeId || old.currentMode || undefined;
+    try {
+        await model.startSession();
+        if (!model.sessionId || model.sessionId === id) throw new Error('Codex did not create a new session for the system prompt');
+    } catch (error) {
+        const failed = model.sessionId;
+        model.sessionId = id;
+        model.sessionResponse = old.response;
+        model.currentModelId = old.currentModel;
+        model.currentModeId = old.currentMode;
+        model.isFreshSession = true;
+        if (failed && failed !== id) {
+            state.sessions.delete(failed);
+            await closeUnusedCodexSession(model.connection, state, failed);
+        }
+        throw error;
+    } finally {
+        model.modelId = old.modelId;
+        model.modeId = old.modeId;
+    }
+    state.sessions.delete(id);
+    await closeUnusedCodexSession(model.connection, state, id);
+}
+
+async function closeUnusedCodexSession(connection: AcpConnectionLike | null | undefined, state: State, id: string): Promise<void> {
+    if (state.canClose && connection?.extMethod) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+            await Promise.race([
+                connection.extMethod('session/close', { sessionId: id }),
+                new Promise((_, reject) => {
+                    timer = setTimeout(() => reject(new Error('Closing unused session timed out')), 3000);
+                }),
+            ]);
+        } catch (error) {
+            state.log(`[ACP] Could not close unused Codex session: ${error instanceof Error ? error.message : String(error)}`);
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+}
+
 /** The session holds a system prompt (true), sending the current one when it should. */
 async function ensureApplied(connection: AcpConnectionLike, state: State, sessionId: string, text: string): Promise<boolean> {
     const session = state.sessions.get(sessionId);
@@ -277,8 +403,8 @@ async function ensureApplied(connection: AcpConnectionLike, state: State, sessio
     if (!session || !channel) return false;
     const applied = session.applied;
     if (applied?.text === text) return true;
-    // A change waits out the interval (see above).
-    if (applied && state.now() - applied.at < state.resendIntervalMs) return true;
+    // A change waits out the interval, or for agy's next session (see above).
+    if (applied && (channel === 'agy' || state.now() - applied.at < state.resendIntervalMs)) return true;
     // acp-extension-claude keeps a session it holds open as it is.
     if (channel === 'claude' || !state.canResume || typeof connection.unstable_resumeSession !== 'function') return !!applied;
     const params = withSystemPrompt(session.params, channel, text);
@@ -305,6 +431,8 @@ export function installAcpSystemPrompt(model: unknown, options: AcpSystemPromptO
     const state: State = {
         channel: null,
         canResume: false,
+        canClose: false,
+        codexAgent: false,
         pending: null,
         pendingNotices: [],
         deliveredNotices: new Map(),
@@ -328,6 +456,8 @@ export function installAcpSystemPrompt(model: unknown, options: AcpSystemPromptO
             if (value !== connection) {
                 state.channel = null;
                 state.canResume = false;
+                state.canClose = false;
+                state.codexAgent = false;
                 state.sessions.clear();
                 state.prompted.clear();
                 state.deliveredNotices.clear();
@@ -348,6 +478,7 @@ export function installAcpSystemPrompt(model: unknown, options: AcpSystemPromptO
         if (m.config) m.config.session = withSystemPrompt(m.config.session, channel, system);
         state.pending = system;
         try {
+            await replaceUnpromptedCodexSession(m, state, system);
             return await doStream({ ...options, prompt: rest });
         } finally {
             state.pending = null;

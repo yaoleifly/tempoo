@@ -1028,7 +1028,7 @@ func (e *coreText) shape(text []rune, style Style, spans []Span, width float32, 
 				metrics.release()
 				return nil
 			}
-			kept = &tsEntry{t: t, metrics: metrics, breaks: slices.Clone(e.lineBreaks(text))}
+			kept = &tsEntry{t: t, metrics: metrics, breaks: slices.Clone(e.lineBreaks(text, style.Lang))}
 			e.ts.put(tk, kept)
 		}
 		return e.breakShape(kept.t, kept.breaks, u16, index, style, width, wholeWords)
@@ -1041,7 +1041,7 @@ func (e *coreText) shape(text []rune, style Style, spans []Span, width float32, 
 	defer ct.release(typesetter)
 	var breaks []bool
 	if width > 0 {
-		breaks = e.lineBreaks(text)
+		breaks = e.lineBreaks(text, style.Lang)
 	}
 	return e.breakShape(typesetter, breaks, u16, index, style, width, wholeWords)
 }
@@ -1104,8 +1104,8 @@ func (e *coreText) typesetter(u16 []uint16, font uintptr, style Style, spans []S
 }
 
 // lineBreaks is where a text may break, in e.breaks.
-func (e *coreText) lineBreaks(text []rune) []bool {
-	e.breaks = lineBreaks(&e.seg, e.breaks, text)
+func (e *coreText) lineBreaks(text []rune, lang string) []bool {
+	e.breaks = lineBreaks(&e.seg, e.breaks, text, lang)
 	breaks := e.breaks
 	// Chrome breaks after a hyphen-minus that starts a word, as the
 	// "-" of " -> ", which Unicode 15.1's rule LB20a forbids.

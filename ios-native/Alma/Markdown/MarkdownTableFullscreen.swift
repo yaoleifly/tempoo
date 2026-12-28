@@ -652,7 +652,7 @@ private struct TableFullscreenHostView: View {
         }
         .environment(\.herdrComputer, item.context.herdrComputer)
         .environment(\.openOnComputer, item.context.openOnComputer)
-        .environment(\.openURL, OpenURLAction { ThreadLink.open($0) })
+        .environment(\.openURL, OpenURLAction { [weak app = item.context.app] in ThreadLink.open($0, in: app) })
         .modifier(LoopbackOpensOnComputer())
         .modifier(TextSizeOverride())
     }
@@ -670,6 +670,7 @@ private struct TableFullscreenView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var copied = false
     @State private var copyTask: Task<Void, Never>?
+    @State private var read = FullTable.Read()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -755,11 +756,15 @@ private struct TableFullscreenView: View {
         if let parsed = item.parsed, parsed.columnCount > 0 {
             GeometryReader { geo in
                 ScrollView([.horizontal, .vertical], showsIndicators: true) {
-                    FullscreenStickyTableView(
-                        table: parsed,
-                        typeSize: typeSize,
-                        minViewportWidth: geo.size.width
-                    )
+                    if let grid = grid(parsed) {
+                        FullTableGrid(table: grid, room: geo.size.width)
+                    } else {
+                        FullscreenStickyTableView(
+                            table: parsed,
+                            typeSize: typeSize,
+                            minViewportWidth: geo.size.width
+                        )
+                    }
                 }
                 .coordinateSpace(name: "tableFullScroll")
             }
@@ -773,6 +778,12 @@ private struct TableFullscreenView: View {
                     .padding(16)
             }
         }
+    }
+
+    /// The table read ahead; nil when a cell holds more than words.
+    private func grid(_ parsed: MarkdownTableModel) -> FullTable? {
+        let table = read.value(for: typeSize) { FullTable(parsed, typeSize: typeSize) }
+        return table.plain ? table : nil
     }
 
     private func copyToClipboard(_ text: String) {
@@ -790,7 +801,7 @@ private struct TableFullscreenView: View {
 
 // MARK: - Sticky Header Fullscreen Table Grid
 
-private struct FullscreenStickyTableView: View {
+struct FullscreenStickyTableView: View {
     let table: MarkdownTableModel
     let typeSize: DynamicTypeSize
     let minViewportWidth: CGFloat

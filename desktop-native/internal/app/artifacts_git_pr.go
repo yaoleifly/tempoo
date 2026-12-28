@@ -392,8 +392,9 @@ func (a *App) artGPRActions(c *ui.Context, p *theme.Palette, s *artState, pr *ap
 			if artGBtn(c.Key("upd"), p, artGOutline, 26, 8.45, true, icon(upd, artGIRefreshCw), upd,
 				i18n.T("common.update", "Update"), upd || mrg).Grow(1).Clicked() && !upd && !mrg {
 				st.prAction, st.prErr = "update", ""
+				current := *pr
 				a.artGGo(s, func(cl *api.Client, ws string) func() {
-					res, err := cl.ArtGitRebase(a.ctx, ws, "")
+					res, err := cl.ArtUpdatePR(a.ctx, ws, current)
 					return func() {
 						st.prAction = ""
 						if err != nil {

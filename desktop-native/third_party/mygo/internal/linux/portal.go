@@ -50,6 +50,12 @@ func portalSignal(conn, sender, path, iface, signal, params, data ptr) {
 		name := goStr(gVariantGetString(ns, nil))
 		gVariantUnref(ns)
 		if name == appearanceSettings || name == gnomeInterfaceSettings {
+			// SetSource mirrored the color scheme into
+			// gtk-application-prefer-dark-theme when it was called; mirror
+			// it again before IsDark reads that property first.
+			if themeSource == "system" {
+				theBackend.Theme().SetSource("system")
+			}
 			theBackend.h.ThemeChanged()
 		}
 	}

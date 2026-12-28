@@ -29,3 +29,14 @@ export function forceCustomUserAgent(init: RequestInit | undefined, customUserAg
     headers.set('user-agent', customUserAgent);
     return { ...init, headers };
 }
+
+/**
+ * next with the User-Agent from customHeaders forced onto every request; next
+ * itself when none is configured. Every model a custom provider builds sends
+ * through this (weeme on Discord: the chat's own models didn't).
+ */
+export function withCustomUserAgent(customHeaders: Record<string, string> | undefined, next: typeof fetch): typeof fetch {
+    const userAgent = pickCustomUserAgent(customHeaders);
+    if (!userAgent) return next;
+    return (input, init) => next(input, forceCustomUserAgent(init, userAgent));
+}

@@ -18,10 +18,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -67,6 +65,10 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.platform.LocalConfiguration
+import kotlinx.coroutines.delay
 
 /**
  * The page, loaded as it shows, on the computer coming back, on each
@@ -114,47 +116,121 @@ private object TodayMetrics {
     val iconGap = 12.dp
     val rowPad = 12.dp
     val sectionGap = 22.dp
+    /** How long the quiet ones take to open. */
+    const val QUIET_MS = 240
 }
-
-private val cardShape = RoundedCornerShape(TodayMetrics.radius)
 
 @Composable
 fun TodayContent(model: TodayModel, top: Dp, open: (TodayRow) -> Unit) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = Theme.Spacing.gutter)
-            .padding(top = top + 14.dp, bottom = 40.dp)
-            .navigationBarsPadding(),
-        verticalArrangement = Arrangement.spacedBy(TodayMetrics.sectionGap),
+    val page = model.page
+    val quiet = page?.quiet?.size ?: 0
+    var quietOpen by rememberSaveable(model.span, quiet) { mutableStateOf(false) }
+    // The rows that fill the screen under the fold open with it; the rest
+    // of a week's worth joins once it stands open, out of sight.
+    val fold = LocalConfiguration.current.screenHeightDp / 60 + 2
+    var rest by remember(model.span, quiet) { mutableStateOf(quietOpen) }
+    LaunchedEffect(model.span, quiet, quietOpen) {
+        if (quietOpen) delay(TodayMetrics.QUIET_MS + 40L)
+        rest = quietOpen
+    }
+    val lines = remember(page, model.span, fold, rest && quietOpen) {
+        page?.let { TodayLine.lines(it, model.span, if (rest && quietOpen) fold else null) }.orEmpty()
+    }
+    val paint = rememberCardPaint(TodayMetrics.radius)
+    // Lazy, and each row an item of its own: Earlier is a week of runs, all
+    // of them built before the page could answer the tap (postmortem/703).
+    LazyColumn(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)),
+        contentPadding = PaddingValues(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = top + 14.dp, bottom = 40.dp),
     ) {
-        Head(model)
-        val page = model.page
+        item("head", "head") { Head(model) }
         when {
-            model.needsMacUpdate -> Empty("arrow.down.circle.fill", "Update Alma on your computer")
-            page != null -> PageBody(model.span, page, open)
-            model.error != null -> Empty("wifi.exclamationmark", model.error ?: "Couldn't load")
-            else -> Skeleton()
+            model.needsMacUpdate -> item("old", "empty") { Empty("arrow.down.circle.fill", "Update Alma on your computer", paint) }
+            page != null -> items(lines, { it.key }, { it.kind::class }) { line ->
+                Line(line, page, model.span, fold, quietOpen, { quietOpen = !quietOpen }, paint, open)
+            }
+            model.error != null -> item("error", "empty") { Empty("wifi.exclamationmark", model.error ?: "Couldn't load", paint) }
+            else -> item("loading", "loading") { Skeleton(paint) }
+        }
+        item("foot", "foot") { Spacer(Modifier.navigationBarsPadding()) }
+    }
+}
+
+/**
+ * The page as the list draws it, one line an item: a section's name, a run
+ * (a strip of its card), the fold of the quiet ones, nothing at all.
+ */
+internal data class TodayLine(
+    val key: String,
+    val kind: Kind,
+    /** The card's first and last strip have its corners. */
+    val first: Boolean = false,
+    val last: Boolean = false,
+) {
+    sealed interface Kind {
+        data class NeedsYou(val count: Int) : Kind
+        data class Day(val day: LocalDate?) : Kind
+        data class Part(val part: PartOfDay) : Kind
+        data class Row(val row: TodayRow, val dim: Boolean) : Kind
+        data object Quiet : Kind
+        data object Empty : Kind
+    }
+
+    companion object {
+        /** [quietFrom]: the quiet rows from there on are lines too; before it they belong to the fold. */
+        fun lines(page: TodayPage, span: TodaySpan, quietFrom: Int?, zone: ZoneId = ZoneId.systemDefault()): List<TodayLine> {
+            val out = ArrayList<TodayLine>(page.attention.size + page.items.size + (if (quietFrom != null) page.quiet.size else 0) + 10)
+            // The place is in the key too: a run that waits on the user may
+            // be among the day's as well. A list takes a key only once.
+            val seen = HashSet<String>()
+            fun rows(rows: List<TodayRow>, place: String, dim: Boolean = false, under: Boolean = false) {
+                rows.forEachIndexed { i, r ->
+                    var key = place + r.id
+                    var n = 2
+                    while (!seen.add(key)) key = "$place${r.id}#${n++}"
+                    out += TodayLine(key, Kind.Row(r, dim), first = i == 0 && !under, last = i == rows.size - 1)
+                }
+            }
+            if (page.attention.isNotEmpty()) {
+                out += TodayLine("needs", Kind.NeedsYou(page.attention.size))
+                rows(page.attention, "needs/")
+            }
+            if (page.isEmpty) {
+                out += TodayLine("empty", Kind.Empty, first = true, last = true)
+            } else if (span == TodaySpan.Earlier) {
+                for ((day, list) in TodayModel.byDay(page.items, zone)) {
+                    out += TodayLine("day $day", Kind.Day(day))
+                    rows(list, "$day/")
+                }
+            } else {
+                for ((part, list) in PartOfDay.group(page.items, zone)) {
+                    out += TodayLine("part $part", Kind.Part(part))
+                    rows(list, "$part/")
+                }
+            }
+            if (page.quiet.isNotEmpty()) {
+                val more = if (quietFrom == null) emptyList() else page.quiet.drop(quietFrom)
+                out += TodayLine("quiet", Kind.Quiet, first = true, last = more.isEmpty())
+                rows(more, "quiet/", dim = true, under = true)
+            }
+            return out
         }
     }
 }
 
 @Composable
-private fun PageBody(span: TodaySpan, page: TodayPage, open: (TodayRow) -> Unit) {
-    if (page.attention.isNotEmpty()) {
-        Section(if (L10n.chinese) L10n.tr("Needs you (Today)") else "Needs you", count = page.attention.size) { Rows(page.attention, open) }
-    }
-    if (page.isEmpty) {
-        Empty("tray", span.emptyText)
-    } else if (span == TodaySpan.Earlier) {
-        for ((day, rows) in TodayModel.byDay(page.items)) {
-            key(day?.toString() ?: "-") { Section(dayTitle(day)) { Rows(rows, open) } }
+private fun Line(line: TodayLine, page: TodayPage, span: TodaySpan, fold: Int, quietOpen: Boolean, toggle: () -> Unit, paint: CardPaint, open: (TodayRow) -> Unit) {
+    when (val k = line.kind) {
+        is TodayLine.Kind.NeedsYou -> SectionTitle(if (L10n.chinese) L10n.tr("Needs you (Today)") else "Needs you", k.count)
+        is TodayLine.Kind.Day -> SectionTitle(dayTitle(k.day))
+        is TodayLine.Kind.Part -> SectionTitle(k.part.title)
+        is TodayLine.Kind.Row -> CardStrip(paint, first = line.first, last = line.last) {
+            RowView(k.row, k.dim, open)
+            if (!line.last) Hairline()
         }
-    } else {
-        for ((part, rows) in PartOfDay.group(page.items)) {
-            key(part) { Section(part.title) { Rows(rows, open) } }
-        }
+        TodayLine.Kind.Quiet -> Quiet(page.quiet.size, page.quiet.take(fold), line.last, quietOpen, toggle, paint, open)
+        TodayLine.Kind.Empty -> Empty("tray", span.emptyText, paint)
     }
-    if (page.quiet.isNotEmpty()) Quiet(page.quiet, open)
 }
 
 /** The parts of a day the output is grouped by, newest first as the rows come. */
@@ -180,40 +256,24 @@ enum class PartOfDay(val title: String) {
     }
 }
 
-@Composable
-private fun Rows(rows: List<TodayRow>, open: (TodayRow) -> Unit, dim: Boolean = false) {
-    rows.forEachIndexed { i, r ->
-        key(r.id) { RowView(r, dim, open) }
-        if (i < rows.size - 1) Hairline()
-    }
-}
-
 /** A section's name over its card, set in from the card's edge like the rows under it; Needs you carries its count. */
 @Composable
-private fun Section(title: String, count: Int? = null, content: @Composable ColumnScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            Modifier.padding(start = TodayMetrics.inset).semantics(mergeDescendants = true) { heading() },
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            T(title, sysFont(13, FontWeight.SemiBold).copy(letterSpacing = 0.2.sp), if (count == null) Theme.Personal.mutedOnPage else Theme.Personal.ink, maxLines = 1)
-            if (count != null) {
-                Box(
-                    Modifier.defaultMinSize(18.dp, 18.dp).clip(CircleShape).background(Theme.Personal.ochre).padding(horizontal = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    T("$count", sysFont(11, FontWeight.Bold), Theme.Personal.onPrimary, maxLines = 1)
-                }
+private fun SectionTitle(title: String, count: Int? = null) {
+    Row(
+        Modifier.padding(start = TodayMetrics.inset, top = TodayMetrics.sectionGap, bottom = 8.dp).semantics(mergeDescendants = true) { heading() },
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        T(title, sysFont(13, FontWeight.SemiBold).copy(letterSpacing = 0.2.sp), if (count == null) Theme.Personal.mutedOnPage else Theme.Personal.ink, maxLines = 1)
+        if (count != null) {
+            Box(
+                Modifier.defaultMinSize(18.dp, 18.dp).clip(CircleShape).background(Theme.Personal.ochre).padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                T("$count", sysFont(11, FontWeight.Bold), Theme.Personal.onPrimary, maxLines = 1)
             }
         }
-        Card(content = content)
     }
-}
-
-@Composable
-private fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth().personalGlass(cardShape).padding(horizontal = TodayMetrics.inset), content = content)
 }
 
 /** A rule between rows: from under the text to the card's inset. */
@@ -363,16 +423,15 @@ private fun FileChip(f: TodayFile, modifier: Modifier) {
 
 /** "2 more with nothing to report": its own card, the rows opening inside it under a hairline, dimmed. */
 @Composable
-private fun Quiet(rows: List<TodayRow>, open: (TodayRow) -> Unit) {
-    var shown by rememberSaveable(rows.size) { mutableStateOf(false) }
+private fun Quiet(count: Int, rows: List<TodayRow>, last: Boolean, shown: Boolean, toggle: () -> Unit, paint: CardPaint, open: (TodayRow) -> Unit) {
     val reduce = LocalReduceMotion.current
     val turn by animateFloatAsState(if (shown) 180f else 0f, tween(if (reduce) 0 else 200, easing = Motion.move), label = "quiet-chevron")
-    Card {
+    CardStrip(paint, Modifier.padding(top = TodayMetrics.sectionGap), last = last) {
         Row(
             Modifier.fillMaxWidth()
                 .pressableRow {
                     Haptics.selection()
-                    shown = !shown
+                    toggle()
                 }
                 .semantics { selected = shown }
                 .padding(vertical = TodayMetrics.rowPad),
@@ -380,17 +439,20 @@ private fun Quiet(rows: List<TodayRow>, open: (TodayRow) -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Tile("moon", null)
-            T("${rows.size} more with nothing to report", sysFont(15, FontWeight.Medium), Theme.Personal.muted, Modifier.weight(1f), maxLines = 1)
+            T("$count more with nothing to report", sysFont(15, FontWeight.Medium), Theme.Personal.muted, Modifier.weight(1f), maxLines = 1)
             Box(Modifier.graphicsLayer { rotationZ = turn }) { Sym("chevron.down", 12.dp, Theme.Personal.muted) }
         }
         AnimatedVisibility(
             shown,
-            enter = if (reduce) fadeIn(tween(150)) else fadeIn(tween(220, easing = Motion.enter)) + expandVertically(tween(240, easing = Motion.enter)),
+            enter = if (reduce) fadeIn(tween(150)) else fadeIn(tween(220, easing = Motion.enter)) + expandVertically(tween(TodayMetrics.QUIET_MS, easing = Motion.enter)),
             exit = if (reduce) fadeOut(tween(120)) else fadeOut(tween(150, easing = Motion.enter)) + shrinkVertically(tween(180, easing = Motion.enter)),
         ) {
             Column {
                 Hairline()
-                Rows(rows, open, dim = true)
+                rows.forEachIndexed { i, r ->
+                    key(r.id) { RowView(r, dim = true, open) }
+                    if (i < rows.size - 1 || !last) Hairline()
+                }
             }
         }
     }
@@ -398,8 +460,8 @@ private fun Quiet(rows: List<TodayRow>, open: (TodayRow) -> Unit) {
 
 /** Empty, loading failed, or the computer too old: still a card, never bare text. */
 @Composable
-private fun Empty(symbol: String, text: String) {
-    Card {
+private fun Empty(symbol: String, text: String, paint: CardPaint) {
+    CardStrip(paint, Modifier.padding(top = TodayMetrics.sectionGap)) {
         Column(
             Modifier.fillMaxWidth().padding(vertical = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -413,10 +475,10 @@ private fun Empty(symbol: String, text: String) {
 
 /** Loading: a header and a card of three rows, in the page's own measures. */
 @Composable
-private fun Skeleton() {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun Skeleton(paint: CardPaint) {
+    Column(Modifier.padding(top = TodayMetrics.sectionGap), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.padding(start = TodayMetrics.inset).size(64.dp, 10.dp).clip(RoundedCornerShape(4.dp)).background(Theme.Personal.glassLight))
-        Card {
+        CardStrip(paint) {
             repeat(3) { i ->
                 Row(Modifier.padding(vertical = TodayMetrics.rowPad), horizontalArrangement = Arrangement.spacedBy(TodayMetrics.iconGap), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(TodayMetrics.icon).clip(RoundedCornerShape(9.dp)).background(Theme.Personal.well))
@@ -431,22 +493,23 @@ private fun Skeleton() {
     }
 }
 
-/** "Mon, Nov 23" / "11月23日 周一". */
+/** "Mon, Nov 23" / "11月23日 周一" / "11월 23일 (월)". */
 private fun dayTitle(day: LocalDate?): String {
     day ?: return ""
-    return if (L10n.chinese) day.format(DateTimeFormatter.ofPattern("M月d日 EEE", Locale.SIMPLIFIED_CHINESE))
-    else day.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US))
+    return day.format(when (L10n.lang) {
+        "zh" -> DateTimeFormatter.ofPattern("M月d日 EEE", L10n.chineseLocale)
+        "ko" -> DateTimeFormatter.ofPattern("M월 d일 (EEE)", Locale.KOREA)
+        else -> DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
+    })
 }
 
 /** The date the page is about ("Thu, Nov 26"; under Earlier, its week "Nov 17 – 23"). */
 private fun headTitle(span: TodaySpan, today: LocalDate = LocalDate.now()): String {
     val (date, days) = span.window(today)
-    if (span != TodaySpan.Earlier) {
-        return if (L10n.chinese) date.format(DateTimeFormatter.ofPattern("M月d日 EEE", Locale.SIMPLIFIED_CHINESE))
-        else date.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US))
-    }
+    if (span != TodaySpan.Earlier) return dayTitle(date)
     val from = date.minusDays(days - 1L)
     val same = from.month == date.month
+    if (L10n.korean) return "${from.monthValue}월 ${from.dayOfMonth}일 – " + (if (same) "${date.dayOfMonth}일" else "${date.monthValue}월 ${date.dayOfMonth}일")
     return if (L10n.chinese) "${from.monthValue}月${from.dayOfMonth}日 – " + (if (same) "${date.dayOfMonth}日" else "${date.monthValue}月${date.dayOfMonth}日")
     else from.format(DateTimeFormatter.ofPattern("MMM d", Locale.US)) + " – " + (if (same) "${date.dayOfMonth}" else date.format(DateTimeFormatter.ofPattern("MMM d", Locale.US)))
 }

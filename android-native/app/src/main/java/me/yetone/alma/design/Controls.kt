@@ -47,8 +47,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.Haptics
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import me.yetone.alma.support.sharedStateOf
@@ -166,11 +168,22 @@ fun SearchField(
     }
 }
 
-class SwipeAction(val title: String, val symbol: String, val color: Color, val action: () -> Unit)
+class SwipeAction(
+    val title: String,
+    val symbol: String,
+    val color: Color,
+    /** The row is still there afterwards (marked read, starred): swiped all
+     *  the way it comes back to its place, where one that goes slides out. */
+    val stays: Boolean,
+    val action: () -> Unit,
+) {
+    constructor(title: String, symbol: String, color: Color, action: () -> Unit) : this(title, symbol, color, false, action)
+}
 
 /**
- * `.swipeActions`: drag a row sideways to reveal buttons; a long trailing
- * drag (allowsFullSwipe) fires the first trailing action.
+ * `.swipeActions`: drag a row sideways to reveal buttons. Past the middle
+ * (allowsFullSwipe, [SwipeRule]) the phone ticks, the first button takes the
+ * whole width, and letting go runs it; sliding back before that calls it off.
  *
  * The row only takes a drag that is plainly sideways: 24dp across and twice
  * as far across as down. Anything steeper, or anything the list starts
@@ -219,25 +232,62 @@ fun SwipeRow(
     val layoutDirection = LocalLayoutDirection.current
     val view = LocalView.current
     val minEdge = with(density) { 24.dp.toPx() }
-    val maxLead = button * leading.size
-    val maxTrail = button * trailing.size
+    val rule = with(density) { remember(this) { SwipeRule(button, flingSpeed, far = 240.dp.toPx(), past = 40.dp.toPx()) } }
+    // 1 once the row is far enough to run its first action, 0 before: how
+    // much of the width that button has taken.
+    val spread = remember { Animatable(0f) }
+    // The side that runs if let go now (SwipeRule.armed), and whether one is
+    // running. Plain refs: only the gesture reads them.
+    val armed = remember { IntArray(1) }
+    val running = remember { BooleanArray(1) }
+    // The gesture outlives a recomposition: a chat marked read has one
+    // action less on that side than when its row was first drawn.
+    val leads by rememberUpdatedState(leading)
+    val trails by rememberUpdatedState(trailing)
+    val full by rememberUpdatedState(fullSwipe)
     if (!always && !SwipeActions.on) {
         LaunchedEffect(Unit) { offset.snapTo(0f) }
         Box(modifier.fillMaxWidth()) { content() }
         return
     }
-    fun settle(v: Float) = scope.launch {
-        val o = offset.value
-        val w = rowWidth[0]
-        val target = when {
-            o < 0 && fullSwipe && trailing.isNotEmpty() && -o > w * 0.6f -> {
-                offset.animateTo(-w.toFloat(), Motion.snappy()); trailing.first().action(); 0f
-            }
-            o < -maxTrail / 2 || (o < -button / 4 && v < -flingSpeed) -> -maxTrail
-            o > maxLead / 2 || (o > button / 4 && v > flingSpeed) -> maxLead
-            else -> 0f
+    /** Crossing the point where letting go runs the action, either way. */
+    fun arm(side: Int) {
+        if (armed[0] == side) return
+        armed[0] = side
+        if (side != 0) Haptics.impact(Haptics.Impact.Medium) else Haptics.selection()
+        scope.launch { spread.animateTo(if (side != 0) 1f else 0f, Motion.easeOut(150)) }
+    }
+    /** Runs a side's first action: a decision once the finger is up, so a row
+     *  that leaves the screen on the way out still does it. */
+    suspend fun run(a: SwipeAction, side: Int) {
+        running[0] = true
+        try {
+            if (!a.stays) offset.animateTo(side * rowWidth[0].toFloat(), Motion.snappy())
+        } finally {
+            a.action()
         }
-        offset.animateTo(target, Motion.snappy())
+        // The list closes over a row that went. Only one still there after
+        // that (the computer said no) comes back.
+        if (!a.stays) delay(600)
+        offset.animateTo(0f, Motion.snappy())
+        spread.snapTo(0f)
+        running[0] = false
+    }
+    fun settle(v: Float) = scope.launch {
+        val end = rule.end(offset.value, v, rowWidth[0].toFloat(), leads.size, trails.size, full)
+        armed[0] = 0
+        when (end) {
+            SwipeEnd.RunLeading -> run(leads.first(), 1)
+            SwipeEnd.RunTrailing -> run(trails.first(), -1)
+            else -> {
+                if (spread.value != 0f) launch { spread.animateTo(0f, Motion.easeOut(150)) }
+                offset.animateTo(when (end) {
+                    SwipeEnd.Leading -> button * leads.size
+                    SwipeEnd.Trailing -> -button * trails.size
+                    else -> 0f
+                }, Motion.snappy())
+            }
+        }
     }
     val showLead by remember { derivedStateOf { offset.value > 0f } }
     val showTrail by remember { derivedStateOf { offset.value < 0f } }
@@ -245,18 +295,18 @@ fun SwipeRow(
         // The buttons' widths follow the finger in the layout pass: read
         // here, the offset recomposed the row on every frame of a drag.
         if (showLead) Row(Modifier.matchParentSize()) {
-            leading.forEach { a ->
-                Box(Modifier.swipeShare(offset, leading.size, 1f).background(a.color)
+            leading.forEachIndexed { i, a ->
+                Box(Modifier.swipeShare(offset, spread, leading.size, i, 1f).background(a.color)
                     .clickable { scope.launch { offset.animateTo(0f, Motion.snappy()) }; a.action() }, contentAlignment = Alignment.Center) {
-                    SwipeLabel(a)
+                    SwipeLabel(a, if (i == 0) Modifier.besideRow(offset, spread, button) else Modifier)
                 }
             }
         }
         if (showTrail) Row(Modifier.matchParentSize(), horizontalArrangement = Arrangement.End) {
-            trailing.forEach { a ->
-                Box(Modifier.swipeShare(offset, trailing.size, -1f).background(a.color)
+            trailing.forEachIndexed { i, a ->
+                Box(Modifier.swipeShare(offset, spread, trailing.size, i, -1f).background(a.color)
                     .clickable { scope.launch { offset.animateTo(0f, Motion.snappy()) }; a.action() }, contentAlignment = Alignment.Center) {
-                    SwipeLabel(a)
+                    SwipeLabel(a, if (i == 0) Modifier.besideRow(offset, spread, button) else Modifier)
                 }
             }
         }
@@ -268,6 +318,8 @@ fun SwipeRow(
                     val slop = viewConfiguration.touchSlop
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        // On its way out, or back: not to be caught halfway.
+                        if (running[0]) return@awaitEachGesture
                         // A closed row leaves edge drags to the system's back gesture.
                         if (offset.value == 0f && startsInBackEdge(
                                 x = rowLeft[0] + offset.value + down.position.x,
@@ -290,14 +342,17 @@ fun SwipeRow(
                             if (abs(dx) > lockDistance && abs(dx) > 2 * abs(dy)) { c.consume(); break }
                         }
                         val w = rowWidth[0]
-                        val low = if (!hasTrail) 0f else if (fullSwipe) -w.toFloat() else -maxTrail * 1.4f
-                        val high = if (!hasLead) 0f else maxLead * 1.4f
                         var cur = offset.value
+                        // An open row swiped back closes, and stops there: the
+                        // other side's buttons take a swipe of their own.
+                        val low = if (!hasTrail || cur > 0f) 0f else if (fullSwipe) -w.toFloat() else -button * trails.size * 1.4f
+                        val high = if (!hasLead || cur < 0f) 0f else if (fullSwipe) w.toFloat() else button * leads.size * 1.4f
                         drag(down.id) { c ->
                             tracker.addPosition(c.uptimeMillis, c.position)
                             cur = (cur + c.positionChange().x).coerceIn(low, high)
                             c.consume()
                             scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { offset.snapTo(cur) }
+                            arm(rule.armed(cur, w.toFloat(), leads.size, trails.size, full))
                         }
                         settle(tracker.calculateVelocity().x)
                     }
@@ -306,25 +361,45 @@ fun SwipeRow(
     }
 }
 
+private typealias SwipeValue = Animatable<Float, androidx.compose.animation.core.AnimationVector1D>
+
 /** One action's share of the swiped-open width, the row's full height. */
-private fun Modifier.swipeShare(offset: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>, count: Int, sign: Float): Modifier =
+private fun Modifier.swipeShare(offset: SwipeValue, spread: SwipeValue, count: Int, index: Int, sign: Float): Modifier =
     layout { m, c ->
-        val wanted = (sign * offset.value / count).roundToInt().coerceAtLeast(0)
+        val wanted = swipeShareOf(sign * offset.value, count, index, spread.value).roundToInt().coerceAtLeast(0)
         val w = if (c.hasBoundedWidth) wanted.coerceAtMost(c.maxWidth) else wanted
         val h = if (c.hasBoundedHeight) c.maxHeight else c.minHeight
         val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(w, h))
         layout(p.width, p.height) { p.place(0, 0) }
     }
 
+/** As its button takes the whole width, the label goes to the row's own edge
+ *  and rides along with it, rather than stay behind in the middle. */
+private fun Modifier.besideRow(offset: SwipeValue, spread: SwipeValue, button: Float): Modifier =
+    graphicsLayer { translationX = spread.value * (offset.value - (if (offset.value < 0) -button else button)) / 2 }
+
 /** Whether a touch at window x lands in the left or right back-gesture strip. */
 internal fun startsInBackEdge(x: Float, windowWidth: Float, leftEdge: Float, rightEdge: Float): Boolean =
     x < leftEdge || (windowWidth > 0f && x > windowWidth - rightEdge)
 
 @Composable
-private fun SwipeLabel(a: SwipeAction) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+private fun SwipeLabel(a: SwipeAction, modifier: Modifier = Modifier) {
+    androidx.compose.ui.layout.Layout({
         Sym(a.symbol, 17.dp, Color.White)
         T(a.title, IosFont.caption.semibold, Color.White, maxLines = 1)
+    }, modifier) { ms, c ->
+        val loose = c.copy(minWidth = 0, minHeight = 0)
+        val sym = ms[0].measure(loose)
+        val name = ms[1].measure(loose)
+        val gap = 3.dp.roundToPx()
+        val both = sym.height + gap + name.height
+        // A one-line row has room for the symbol alone.
+        val named = !c.hasBoundedHeight || both + 12.dp.roundToPx() <= c.maxHeight
+        val w = if (named) maxOf(sym.width, name.width) else sym.width
+        layout(w, if (named) both else sym.height) {
+            sym.place((w - sym.width) / 2, 0)
+            if (named) name.place((w - name.width) / 2, sym.height + gap)
+        }
     }
 }
 

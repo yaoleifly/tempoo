@@ -63,7 +63,7 @@ alma board set "<board>" --parallel 3 --follow on
 When the user wants the board to show what every coding agent is doing ("put all my agents on the board", "整理到看板"):
 
 ```bash
-alma board gather "<board>"     # each agent chat no card holds becomes a card (In progress / Review by its state); a chat then writes each card's title and body
+alma board gather "<board>"     # each agent chat of the board's project no card holds becomes a card (In progress / Review by its state); a chat then writes each card's title and body
 ```
 
 Run it again any time: chats already on a card are not added twice. Don't make those cards by hand with `alma board add`.

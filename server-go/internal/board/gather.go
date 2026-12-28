@@ -81,8 +81,9 @@ func (s *Service) Gather(idOrName string, from From) (*jsonx.Object, error) {
 		}
 	}
 	added := 0
+	here, wrong := boardPlace(b).spaces(s.workspaces())
 	for _, p := range panes {
-		if held[p.PaneID] {
+		if held[p.PaneID] || wrong != nil || here != nil && !here[p.WorkspaceID] {
 			continue
 		}
 		status := p.AgentStatus
@@ -155,6 +156,9 @@ func (s *Service) Gather(idOrName string, from From) (*jsonx.Object, error) {
 		return o
 	}
 	if len(cards) == 0 {
+		if wrong != nil {
+			return done("", wrong.Error()), nil
+		}
 		return done("", ""), nil
 	}
 	// The chat sent before, still open: busy, it is left to finish; else it
@@ -168,7 +172,7 @@ func (s *Service) Gather(idOrName string, from From) (*jsonx.Object, error) {
 	if before != nil && (before.AgentStatus == "working" || before.AgentStatus == "blocked") {
 		return done(before.PaneID, ""), nil
 	}
-	if before == nil && b.Workspace == "" && b.Cwd == "" {
+	if before == nil && boardPlace(b).empty() {
 		return done("", "Say where it runs: set the board’s workspace or folder."), nil
 	}
 	body := jsonx.NewObject()
@@ -176,11 +180,18 @@ func (s *Service) Gather(idOrName string, from From) (*jsonx.Object, error) {
 	if before != nil {
 		body.Set("pane", before.PaneID)
 	} else {
-		if b.Workspace != "" {
-			body.Set("workspace", b.Workspace)
+		to, err := boardPlace(b).target(s.workspaces())
+		if err != nil {
+			return done("", err.Error()), nil
 		}
-		if b.Cwd != "" {
-			body.Set("cwd", b.Cwd)
+		if to.workspace != "" {
+			body.Set("workspace", to.workspace)
+		}
+		if to.cwd != "" {
+			body.Set("cwd", to.cwd)
+		}
+		if to.fresh {
+			body.Set("new_workspace", true)
 		}
 		if b.Agent != "" {
 			body.Set("agent", b.Agent)

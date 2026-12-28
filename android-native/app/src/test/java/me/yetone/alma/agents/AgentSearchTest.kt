@@ -43,4 +43,35 @@ class AgentSearchTest {
         assertEquals(listOf("t2"), ids("site notes"))
         assertEquals(emptyList<String>(), ids("nothing"))
     }
+
+    @Test
+    fun wordsKeptBetweenLettersFollowTheChat() {
+        val words = AgentSearch.Words()
+        val t = AgentSearch.terms("cafe")
+        assertTrue(words.matches(t, "t1", listOf("Café", null)))
+        assertTrue(words.matches(AgentSearch.terms("caf"), "t1", listOf("Café", null)))
+        // Renamed while the search is open: found by the new name only.
+        assertFalse(words.matches(t, "t1", listOf("Tea room", null)))
+        assertTrue(words.matches(AgentSearch.terms("TEA"), "t1", listOf("Tea room", null)))
+        // Two chats never answer for each other.
+        assertFalse(words.matches(AgentSearch.terms("tea"), "t2", listOf("Café")))
+        assertTrue(words.matches(emptyList(), "t3", listOf(null)))
+    }
+
+    @Test
+    fun plainAndAccentedWordsFoldTheSame() {
+        assertEquals("login fix #12", AgentSearch.fold("LOGIN Fix #12"))
+        assertEquals("cafe creme", AgentSearch.fold("Café CRÈME"))
+    }
+
+    /** Whether a tab has a name of its own is mostly told by its first letter;
+     *  it says what the whole pattern says (postmortem 707). */
+    @Test
+    fun aTabNamedByItsNumberHasNoName() {
+        val generic = Regex("(?i)^(\\d+|tab \\d+)$")
+        for (label in listOf("", " ", "3", " 12 ", "tab 3", "Tab 12", "TAB 7", " tab 4 ", "tab", "tab x", "tab  3", "table", "Tests", "3a", "a3", "第三个", "修复 3", "éa", "[x]", "@me", "zsh", "Fix the build")) {
+            val tab = HerdrTab("t", "w", 9, label, AgentStatus.Idle)
+            assertEquals(label, label.isNotBlank() && !generic.matches(label.trim()), tab.isNamed)
+        }
+    }
 }

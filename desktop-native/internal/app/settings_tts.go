@@ -75,7 +75,7 @@ func (a *App) ttsSections(c *ui.Context, p *theme.Palette) {
 		a.ttsRefresh(st)
 	}
 	lang := "en"
-	if strings.HasPrefix(s.str("general.language"), "zh") {
+	if i18n.Language() == "zh" {
 		lang = "zh"
 	}
 	// settings_speechprov.go: a cloud provider (with its key) reads aloud
@@ -95,11 +95,15 @@ func (a *App) ttsSections(c *ui.Context, p *theme.Palette) {
 					}
 				}}))
 			if cloud != "" {
-				s.speechKeyRows(c, p, sp, "settings-tts-key")
+				if cloud == speechOpenAICompat {
+					s.ttsOpenAICompatRows(c, p, sp, "settings-tts-key")
+				} else {
+					s.speechKeyRows(c, p, sp, "settings-tts-key")
+				}
 				if speechHasVoiceList(cloud) {
 					s.speechVoiceRow(c, p, cloud)
 				}
-				if s.speechKeyReady(cloud) {
+				if s.ttsKeyReady(cloud) {
 					a.ttsCloudTestRow(c, p, lang)
 				}
 			} else {
@@ -143,7 +147,9 @@ func (a *App) ttsSections(c *ui.Context, p *theme.Palette) {
 			}
 		})
 		if cloud != "" {
-			s.speechAdvanced(c, p, "tts", sp, true)
+			if cloud != speechOpenAICompat {
+				s.speechAdvanced(c, p, "tts", sp, true)
+			}
 			return
 		}
 		a2Mark(c, p, "settings-tts-voices", sGroup(c.Key("voices"), p, T("settings.readAloud.voices", "Voices"), func() {

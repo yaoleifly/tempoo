@@ -99,7 +99,7 @@ func (a *App) bdOpenSettings() {
 	if bd == nil {
 		return
 	}
-	st.form = bdForm{name: bd.Name, place: bdPlaceOf(bd.Workspace, bd.Cwd), agent: bd.Agent, model: bd.Model, parallel: bd.Parallel, pause: bd.Pause, follow: bd.Follow, archiveDone: bd.ArchiveDone, project: bd.ProjectDir != ""}
+	st.form = bdForm{name: bd.Name, place: bdPlaceOf(bd.Workspace, bd.SpaceDir, bd.Cwd), agent: bd.Agent, model: bd.Model, parallel: bd.Parallel, pause: bd.Pause, follow: bd.Follow, archiveDone: bd.ArchiveDone, project: bd.ProjectDir != ""}
 	bdIssuesForm(&st.form, bd.Issues)
 	bdProjectForm(&st.form, bd.ProjectSync)
 	st.settings, st.newBoard = true, false
@@ -109,21 +109,14 @@ func (a *App) bdOpenSettings() {
 // project goes only when on for a new board and only when changed for an
 // existing one, and never as true without a place to find the project by.
 func bdBoardBody(f *bdForm, name string, creating, wasProject bool) map[string]any {
-	ws, cwd := bdPlace(f.place)
 	model := strings.TrimSpace(f.model)
-	body := map[string]any{"name": name, "workspace": ws, "cwd": cwd, "agent": f.agent, "model": model, "parallel": f.parallel, "pause": strings.TrimSpace(f.pause), "follow": f.follow, "archiveDone": f.archiveDone}
-	hasPlace := ws != "" || cwd != ""
+	body := map[string]any{"name": name, "workspace": "", "cwd": "", "agent": f.agent, "model": model, "parallel": f.parallel, "pause": strings.TrimSpace(f.pause), "follow": f.follow, "archiveDone": f.archiveDone}
+	hasPlace := strings.TrimSpace(f.place) != ""
 	if creating {
 		delete(body, "workspace")
 		delete(body, "cwd")
 		delete(body, "agent")
 		delete(body, "model")
-		if ws != "" {
-			body["workspace"] = ws
-		}
-		if cwd != "" {
-			body["cwd"] = cwd
-		}
 		if f.agent != "" {
 			body["agent"] = f.agent
 		}
@@ -136,6 +129,7 @@ func bdBoardBody(f *bdForm, name string, creating, wasProject bool) map[string]a
 	} else if f.project != wasProject && (hasPlace || !f.project) {
 		body["project"] = f.project
 	}
+	bdPutPlace(body, f.place)
 	return body
 }
 
@@ -394,7 +388,7 @@ func (a *App) bdOpenCard(id string) {
 		return
 	}
 	st.detail, st.detFor = id, id
-	st.detForm = bdForm{name: cd.Title, body: cd.Body, place: bdPlaceOf(cd.Workspace, cd.Cwd), agent: cd.Agent, model: cd.Model, effort: cd.ReasoningEffort}
+	st.detForm = bdForm{name: cd.Title, body: cd.Body, place: bdPlaceOf(cd.Workspace, cd.SpaceDir, cd.Cwd), agent: cd.Agent, model: cd.Model, effort: cd.ReasoningEffort}
 	st.note, st.noteOn = "", false
 	st.detEdit, st.detFocus, st.detFocused = false, false, false // bd_text.go: it opens rendered
 }
@@ -409,9 +403,9 @@ func (st *bdState) cardEdits(cd *bdCard) map[string]any {
 	if f.body != cd.Body {
 		m["body"] = f.body
 	}
-	if f.place != bdPlaceOf(cd.Workspace, cd.Cwd) {
-		ws, cwd := bdPlace(f.place)
-		m["workspace"], m["cwd"] = ws, cwd
+	if f.place != bdPlaceOf(cd.Workspace, cd.SpaceDir, cd.Cwd) {
+		m["workspace"], m["cwd"] = "", ""
+		bdPutPlace(m, f.place)
 	}
 	if f.agent != cd.Agent {
 		m["agent"] = f.agent

@@ -593,9 +593,6 @@ func (a *App) hdcSwarmStripBody(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, 
 }
 
 type hdcSwarmRingKey struct{}
-type hdcSwarmBarKey struct{}
-type hdcSwarmTabXKey struct{}
-type hdcSwarmTabWKey struct{}
 
 // ---- The panel ----
 
@@ -668,8 +665,8 @@ func (a *App) hdcSwarmPanel(c *ui.Context, p *theme.Palette, ps *hdcPaneSt) {
 
 func (a *App) hdcSwarmHead(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s *hdcSwarmSnap) {
 	st := &ps.swarm
-	ui.Row(c.Key("head")).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(13).Padding(16.25, 16.25, 13, 19.5).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(.6)).Children(func() {
+	ui.Row(c.Key("head")).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(13).Padding(16.25, hdcSwarmPadX, 14.625, hdcSwarmPadX).
+		BorderWidth(0, 0, 1, 0).BorderColor(hdcSwarmLine(p)).Children(func() {
 		ui.Column(c.Key("tt")).Grow(1).MinWidth(0).Gap(1.625).Children(func() {
 			ui.Text(c, hdcSwarmTitle(s)).FontSize(15).FontWeight(600).LineHeight(1.35).SingleLine().Ellipsis("…").TextAlign(ui.Start)
 			var meta []string
@@ -679,38 +676,39 @@ func (a *App) hdcSwarmHead(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s *hd
 			if t := hdcSwarmTime(s.Swarm.CreatedAt); !t.IsZero() {
 				meta = append(meta, i18n.T("herdr.swarm.since", "since {{time}}", "time", t.Local().Format("15:04")))
 			}
-			ui.Text(c, strings.Join(meta, " · ")).FontSize(12).TextColor(p.MutedForeground).SingleLine().TextAlign(ui.Start)
+			ui.Text(c, strings.Join(meta, " · ")).FontSize(12).LineHeight(1.4).FontFeatures("tnum").TextColor(p.MutedForeground).SingleLine().TextAlign(ui.Start)
 		})
 		// The tabs, a segmented control whose thumb slides between them.
-		seg := ui.Row(c.Key("seg")).Shrink(0).Radius(9.75).Background(p.Muted.Alpha(.7)).Padding(2.4375)
-		sel := 0
-		for i, t := range hdcSwarmTabs {
-			if t.id == st.tab || (st.tab == "" && i == 0) {
-				sel = i
-			}
+		seg := ui.Row(c.Key("seg")).Shrink(0).Radius(8.125).Background(hdcSwarmFill(p)).Padding(2)
+		thumbBg := hdcSwarmPanelBg(p)
+		if p.Dark {
+			thumbBg = thumbBg.Mix(p.Foreground, .17)
 		}
-		var tabs []ui.Element
+		pill := mcBeginPill(seg, 6.125, thumbBg, true)
 		seg.Children(func() {
-			thumb := ui.Box(c.Key("thumb")).Absolute().Top(2.4375).Bottom(2.4375).Radius(7.3125).Background(bg2(p)).
-				Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .08)).IgnoreInput(true)
 			for i, t := range hdcSwarmTabs {
 				label := i18n.T(t.key, t.en)
-				b := ui.ButtonBase(c.Key("tab-"+t.id)).Padding(3.25, 11.375).Radius(7.3125).Label(label)
+				on := t.id == st.tab || (st.tab == "" && i == 0)
+				b := ui.ButtonBase(c.Key("tab-"+t.id)).Height(24).Padding(0, 11.375).Radius(6.125).AlignItems(ui.Center).Gap(4.875).
+					Label(label).Selected(on)
+				under := pill.item(b, on)
 				fg := p.MutedForeground
-				if i == sel {
+				if on || b.Hovered() {
 					fg = p.Foreground
-				} else if b.Hovered() {
-					fg = p.Foreground.Alpha(.8)
+				}
+				if on && !under {
+					b.Background(thumbBg)
+				} else {
+					b.Background(ui.Color{}) // the pill beneath is the fill
 				}
 				fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 				b.Children(func() {
-					txt := label
+					ui.Text(c, label).FontSize(12.5).FontWeight(500).LineHeight(1.4).TextColor(fg).SingleLine()
 					if t.id == "board" {
 						if m, _ := s.needsYou(); m > 0 {
-							txt = label + " · " + strconv.Itoa(m)
+							ui.Text(c.Key("n"), strconv.Itoa(m)).FontSize(12.5).FontWeight(600).LineHeight(1.4).FontFeatures("tnum").TextColor(p.Primary).SingleLine()
 						}
 					}
-					ui.Text(c, txt).FontSize(12.5).FontWeight(500).TextColor(fg).SingleLine()
 				})
 				if b.Clicked() {
 					st.tab = t.id
@@ -718,19 +716,9 @@ func (a *App) hdcSwarmHead(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s *hd
 						st.jump = true
 					}
 				}
-				tabs = append(tabs, b)
-			}
-			if sel < len(tabs) {
-				r := tabs[sel].LayoutBounds()
-				ease := ui.CubicBezier(.77, 0, .175, 1)
-				x := thumb.AnimateWith(hdcSwarmTabXKey{}, r.X, 220*time.Millisecond, ease)
-				w := thumb.AnimateWith(hdcSwarmTabWKey{}, r.W, 220*time.Millisecond, ease)
-				thumb.Left(x).Width(w)
-				if r.W == 0 {
-					thumb.Opacity(0)
-				}
 			}
 		})
+		pill.end(c, seg)
 	})
 }
 
@@ -742,128 +730,145 @@ func hdcSwarmPanelBg(p *theme.Palette) ui.Color {
 	return ui.Hex("#ffffff")
 }
 
-// bg2 is the raised surface inside the panel: the thumb, a card.
-func bg2(p *theme.Palette) ui.Color {
+// hdcSwarmPadX is the panel's margin: the head, what the tabs show and the
+// board's field all start and end on it. A row that lights up under the
+// pointer reaches hdcSwarmBleed past it, so its text stays on the line.
+const (
+	hdcSwarmPadX  = float32(22.75)
+	hdcSwarmBleed = float32(9.75)
+)
+
+// hdcSwarmFill is the one quiet fill of the panel (the tabs' track, a badge,
+// the field), and hdcSwarmLine its hairline. Both are the text's colour,
+// thinned: the palette's own muted is tinted, and shows on the grey panel.
+func hdcSwarmFill(p *theme.Palette) ui.Color {
 	if p.Dark {
-		return ui.Hex("#333333")
+		return p.Foreground.Alpha(.07)
 	}
-	return ui.Hex("#ffffff")
+	return p.Foreground.Alpha(.05)
+}
+
+func hdcSwarmLine(p *theme.Palette) ui.Color { return p.Foreground.Alpha(.08) }
+
+// hdcSwarmBtn is the small button in the panel's own grey: on it the theme's
+// pill reads blue.
+func hdcSwarmBtn(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) ui.Element {
+	q := *p
+	q.Muted = hdcSwarmPanelBg(p).Mix(p.Foreground, .08)
+	q.Accent = hdcSwarmPanelBg(p).Mix(p.Foreground, .14)
+	return hdcOutlineBtn(c, &q, icon, label)
+}
+
+// hdcSwarmDisc is a member's disc: opaque, since the graph's lines run
+// under it.
+func hdcSwarmDisc(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return hdcSwarmPanelBg(p).Mix(p.Foreground, .13)
+	}
+	return hdcSwarmPanelBg(p).Mix(p.Foreground, .075)
 }
 
 // ---- Overview ----
 
 func (a *App) hdcSwarmOverview(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s *hdcSwarmSnap) {
 	st := &ps.swarm
+	ww, _ := c.Size()
+	wide := ww >= 720
 	ui.Scroll(c.Key("sc")).FillWidth().Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c.Key("col")).FillWidth().Gap(19.5).Padding(19.5, 22.75, 22.75, 22.75).Children(func() {
-			// The goal.
-			ui.Column(c.Key("goal")).FillWidth().Gap(4.875).Children(func() {
-				title, line := hdcSwarmTitle(s), ""
-				if s.Plan != nil && s.Plan.Goal != nil {
-					if s.Plan.Goal.Title != "" {
-						title = s.Plan.Goal.Title
+		ui.Column(c.Key("col")).FillWidth().Gap(19.5).Padding(19.5, hdcSwarmPadX-hdcSwarmBleed, hdcSwarmPadX, hdcSwarmPadX-hdcSwarmBleed).Children(func() {
+			// The goal, in its own words; its title only when the head
+			// doesn't say it already.
+			title, line := "", ""
+			if s.Plan != nil && s.Plan.Goal != nil {
+				line = s.Plan.Goal.Line
+				if s.Plan.Goal.Title != hdcSwarmTitle(s) {
+					title = s.Plan.Goal.Title
+				}
+			}
+			if title != "" || line != "" {
+				ui.Column(c.Key("goal")).FillWidth().Gap(3.25).Padding(0, hdcSwarmBleed).Children(func() {
+					if title != "" {
+						ui.Text(c.Key("t"), title).FontSize(15).FontWeight(600).LineHeight(1.4).TextAlign(ui.Start).FillWidth()
 					}
-					line = s.Plan.Goal.Line
-				}
-				ui.Text(c, title).FontSize(19.5).FontWeight(600).LineHeight(1.3).TextAlign(ui.Start).FillWidth()
-				if line != "" {
-					ui.Text(c, line).FontSize(13).LineHeight(1.55).TextColor(p.MutedForeground).TextAlign(ui.Start).FillWidth()
-				}
-			})
+					if line != "" {
+						ui.Text(c.Key("l"), line).FontSize(13.5).LineHeight(1.6).TextColor(p.Foreground.Alpha(.78)).TextAlign(ui.Start).FillWidth()
+					}
+				})
+			}
 			if d := s.Swarm.Done; d != nil {
-				ui.Row(c.Key("done")).FillWidth().Gap(9.75).Padding(11.375, 13).Radius(13).Background(p.Muted.Alpha(.55)).Children(func() {
-					ui.Icon(c, hdciCircleCheck).Size(14.625, 14.625).TextColor(p.Foreground).Shrink(0).Margin(1.625, 0, 0, 0)
-					ui.Column(c.Key("t")).Grow(1).MinWidth(0).Gap(1.625).Children(func() {
-						ui.Text(c, i18n.T("herdr.swarm.finished", "Finished")).FontSize(13).FontWeight(600).TextAlign(ui.Start)
-						if d.Summary != "" {
-							ui.Text(c, d.Summary).FontSize(13).LineHeight(1.55).TextColor(p.MutedForeground).TextAlign(ui.Start).FillWidth()
-						}
+				ui.Row(c.Key("done")).FillWidth().Padding(0, hdcSwarmBleed).Children(func() {
+					ui.Row(c.Key("card")).Grow(1).MinWidth(0).AlignItems(ui.Start).Gap(9.75).Padding(13, 14.625).Radius(11.375).Background(hdcSwarmFill(p)).Children(func() {
+						ui.Icon(c, hdciCircleCheck).Size(14.625, 14.625).TextColor(p.Foreground).Shrink(0).Margin(1.625, 0, 0, 0)
+						ui.Column(c.Key("t")).Grow(1).MinWidth(0).Gap(1.625).Children(func() {
+							ui.Text(c, i18n.T("herdr.swarm.finished", "Finished")).FontSize(13).FontWeight(600).LineHeight(1.4).TextAlign(ui.Start)
+							if d.Summary != "" {
+								ui.Text(c, d.Summary).FontSize(13).LineHeight(1.55).TextColor(p.MutedForeground).TextAlign(ui.Start).FillWidth()
+							}
+						})
 					})
 				})
 			}
-			// How far: the bar, and where each member stands.
-			ws := s.workers()
-			done := 0
-			for _, m := range ws {
-				if m.Done {
-					done++
-				}
-			}
-			ui.Column(c.Key("prog")).FillWidth().Gap(9.75).Children(func() {
-				ui.Row(c.Key("lbl")).FillWidth().AlignItems(ui.Center).Children(func() {
-					ui.Text(c, i18n.T("herdr.swarm.progress", "Progress")).FontSize(12.5).FontWeight(600).TextColor(p.MutedForeground)
-					ui.Box(c).Grow(1)
-					ui.Text(c, i18n.T("herdr.swarm.ofDone", "{{done}} of {{total}} done", "done", strconv.Itoa(done), "total", strconv.Itoa(len(ws)))).
-						FontSize(12.5).FontFeatures("tnum").TextColor(p.MutedForeground)
-				})
-				frac := float32(0)
-				if len(ws) > 0 {
-					frac = float32(done) / float32(len(ws))
-				}
-				bar := ui.Box(c.Key("bar")).FillWidth().Height(5).Radius(9999).Background(p.Muted)
-				v := bar.AnimateWith(hdcSwarmBarKey{}, frac, 280*time.Millisecond, ui.CubicBezier(.77, 0, .175, 1))
-				bar.Draw(func(pt *ui.Painter, r ui.Rect) {
-					if v > 0 {
-						pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: max(r.H, r.W*v), H: r.H}, p.Foreground, r.H/2)
-					}
-				})
-				ui.Row(c.Key("stats")).FillWidth().Gap(8.125).Children(func() {
-					for _, k := range []string{"working", "waiting", "blocked", "stopped"} {
-						n := s.Swarm.Counts[k]
-						if k == "working" {
-							n += s.Swarm.Counts["starting"]
-						}
-						tile := ui.Column(c.Key("st-"+k)).Grow(1).Basis(0).MinWidth(0).Gap(1.625).Padding(9.75, 11.375).Radius(11.375).
-							Border(1, p.Border.Alpha(.6))
-						fg := p.Foreground
-						if k == "blocked" && n > 0 {
-							tile.Background(p.Primary.Alpha(.08)).Border(1, p.Primary.Alpha(.3))
-							fg = p.Primary
-						}
-						if n == 0 {
-							fg = p.MutedForeground.Alpha(.6)
-						}
-						tile.Children(func() {
-							ui.Row(c.Key("h")).AlignItems(ui.Center).Gap(3.25).Children(func() {
-								dot := k
-								if n == 0 {
-									dot = "waiting"
-								}
-								hdcSwarmDot(c.Key("d"), p, dot, 6, 0)
-								ui.Text(c, hdcSwarmStateLabel(k)).FontSize(11.5).TextColor(p.MutedForeground).SingleLine()
-							})
-							ui.Text(c, strconv.Itoa(n)).FontSize(19.5).FontWeight(600).FontFeatures("tnum").TextColor(fg).TextAlign(ui.Start)
+			hdcSwarmProgress(c.Key("prog"), p, s)
+			// The plan as a table: a thread at the left, its members beside
+			// it, a hairline between threads.
+			secs := hdcSwarmSections(s)
+			bare := len(secs) == 1 && secs[0].id == "rest"
+			nameW := hdcSwarmNameW(c, s)
+			ui.Column(c.Key("plan")).FillWidth().Children(func() {
+				for i, sec := range secs {
+					if i > 0 {
+						ui.Row(c.Key("hr-"+sec.id)).FillWidth().Padding(0, hdcSwarmBleed).Children(func() {
+							ui.Box(c.Key("l")).Grow(1).Height(1).Background(hdcSwarmLine(p))
 						})
 					}
-				})
-			})
-			// The threads of the plan, each with its tasks.
-			for _, sec := range hdcSwarmSections(s) {
-				ui.Column(c.Key("th-" + sec.id)).FillWidth().Gap(3.25).Children(func() {
-					ui.Row(c.Key("h")).FillWidth().AlignItems(ui.Center).Gap(6.5).Padding(0, 0, 3.25, 0).Children(func() {
-						ui.Text(c, sec.title).FontSize(12.5).FontWeight(600).TextColor(p.MutedForeground).SingleLine()
-						if sec.goal != "" {
-							ui.Text(c, sec.goal).FontSize(12.5).TextColor(p.MutedForeground.Alpha(.7)).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-						}
-					})
-					for _, m := range sec.members {
-						task := m.Brief
-						if s.Plan != nil && s.Plan.Tasks[m.Name] != "" {
-							task = s.Plan.Tasks[m.Name]
-						}
-						a.hdcSwarmTaskRow(c.Key("t-"+m.Name), p, ps, m, task)
+					members := func() {
+						ui.Column(c.Key("ms")).Grow(1).MinWidth(0).Children(func() {
+							for _, m := range sec.members {
+								task := m.Brief
+								if s.Plan != nil && s.Plan.Tasks[m.Name] != "" {
+									task = s.Plan.Tasks[m.Name]
+								}
+								a.hdcSwarmTaskRow(c.Key("t-"+m.Name), p, ps, m, task, nameW)
+							}
+						})
 					}
-				})
-			}
+					if bare {
+						members()
+						continue
+					}
+					var th ui.Element
+					if wide {
+						th = ui.Row(c.Key("th-" + sec.id)).AlignItems(ui.Start).Gap(6.5)
+					} else {
+						th = ui.Column(c.Key("th-" + sec.id))
+					}
+					th.FillWidth().Padding(6.5, 0)
+					th.Children(func() {
+						h := ui.Column(c.Key("h")).Shrink(0).Gap(1.625).Padding(6.5, hdcSwarmBleed)
+						if wide {
+							h.Width(146.25)
+						} else {
+							h.FillWidth()
+						}
+						h.Children(func() {
+							ui.Text(c.Key("t"), sec.title).FontSize(12.5).FontWeight(500).LineHeight(1.456).TextColor(p.MutedForeground).TextAlign(ui.Start).FillWidth()
+							if sec.goal != "" {
+								ui.Text(c.Key("g"), sec.goal).FontSize(11.5).LineHeight(1.45).TextColor(p.MutedForeground.Alpha(.7)).TextAlign(ui.Start).MaxLines(2).Ellipsis("…").FillWidth()
+							}
+						})
+						members()
+					})
+				}
+			})
 			if s.Swarm.Done == nil {
-				ui.Row(c.Key("foot")).FillWidth().Justify(ui.End).Padding(6.5, 0, 0, 0).Children(func() {
+				ui.Row(c.Key("foot")).FillWidth().Justify(ui.End).Padding(0, hdcSwarmBleed).Children(func() {
 					armed := st.armed == "end" && time.Since(st.armedAt) < 3*time.Second
 					label := i18n.T("herdr.swarm.end", "End swarm")
 					if armed {
 						label = i18n.T("herdr.swarm.endConfirm", "Click again to end")
 						c.After(3*time.Second - time.Since(st.armedAt))
 					}
-					b := hdcOutlineBtn(c.Key("end"), p, nil, label)
+					b := hdcSwarmBtn(c.Key("end"), p, nil, label)
 					if armed {
 						b.Border(1, p.Destructive)
 					}
@@ -879,6 +884,94 @@ func (a *App) hdcSwarmOverview(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s
 			}
 		})
 	})
+}
+
+// hdcSwarmStandings are where a worker can stand, in the order the progress
+// bar shows them.
+var hdcSwarmStandings = []string{"done", "working", "blocked", "waiting", "stopped"}
+
+func hdcSwarmStanding(m *hdcSwarmMember) string {
+	switch {
+	case m.Done:
+		return "done"
+	case m.State == "starting":
+		return "working"
+	case m.State == "working", m.State == "blocked", m.State == "stopped":
+		return m.State
+	}
+	return "waiting"
+}
+
+func hdcSwarmStandingColor(p *theme.Palette, k string) ui.Color {
+	switch k {
+	case "done":
+		return p.Foreground
+	case "working":
+		return p.Foreground.Alpha(.45)
+	case "blocked":
+		return p.Primary
+	case "waiting":
+		return p.Foreground.Alpha(.16)
+	}
+	return p.Foreground.Alpha(.07)
+}
+
+// hdcSwarmProgress is how far the swarm is: a bar with a piece for every
+// worker, and beneath it how many stand where. Nobody blocked or stopped is
+// not said.
+func hdcSwarmProgress(c *ui.Context, p *theme.Palette, s *hdcSwarmSnap) {
+	ws := s.workers()
+	if len(ws) == 0 {
+		return
+	}
+	n := map[string]int{}
+	for _, m := range ws {
+		n[hdcSwarmStanding(m)]++
+	}
+	gap := float32(3.25)
+	if len(ws) > 24 {
+		gap = 1
+	}
+	ui.Column(c).FillWidth().Gap(9.75).Padding(0, hdcSwarmBleed).Children(func() {
+		ui.Row(c.Key("bar")).FillWidth().Gap(gap).Children(func() {
+			i := 0
+			for _, k := range hdcSwarmStandings {
+				for range n[k] {
+					ui.Box(c.Key("s" + strconv.Itoa(i))).Grow(1).Basis(0).Height(4).Radius(2).
+						Background(hdcSwarmStandingColor(p, k)).Transition(colorFade(280 * time.Millisecond))
+					i++
+				}
+			}
+		})
+		ui.Row(c.Key("key")).FillWidth().AlignItems(ui.Center).Gap(16.25).Children(func() {
+			for _, k := range hdcSwarmStandings[1:] {
+				if n[k] == 0 {
+					continue
+				}
+				ui.Row(c.Key("k-" + k)).Shrink(0).AlignItems(ui.Center).Gap(6.5).Children(func() {
+					ui.Box(c.Key("d")).Size(6, 6).Shrink(0).Radius(9999).Background(hdcSwarmStandingColor(p, k))
+					ui.Text(c.Key("l"), hdcSwarmStateLabel(k)).FontSize(12.5).LineHeight(1.4).TextColor(p.MutedForeground).SingleLine()
+					ui.Text(c.Key("n"), strconv.Itoa(n[k])).FontSize(12.5).FontWeight(500).LineHeight(1.4).FontFeatures("tnum").TextColor(p.Foreground).SingleLine()
+				})
+			}
+			ui.Box(c.Key("sp")).Grow(1)
+			ui.Text(c.Key("of"), i18n.T("herdr.swarm.ofDone", "{{done}} of {{total}} done", "done", strconv.Itoa(n["done"]), "total", strconv.Itoa(len(ws)))).
+				FontSize(12.5).LineHeight(1.4).FontFeatures("tnum").TextColor(p.MutedForeground).SingleLine().Shrink(0)
+		})
+	})
+}
+
+// hdcSwarmNameW is the names' column in the overview: the widest name's
+// width, within reason, so every task starts on one line.
+func hdcSwarmNameW(c *ui.Context, s *hdcSwarmSnap) float32 {
+	w := float32(0)
+	for i := range s.Members {
+		if m := &s.Members[i]; m.Role != hdcSwarmCoord && m.State != "killed" {
+			nw, _ := c.MeasureText(0, ui.Span{Text: m.Name, Size: 13, Weight: 600})
+			w = max(w, nw)
+		}
+	}
+	return min(max(w+6.5, 58.5), 162.5)
 }
 
 type hdcSwarmSection struct {
@@ -936,8 +1029,8 @@ func hdcSwarmSections(s *hdcSwarmSnap) []hdcSwarmSection {
 	return out
 }
 
-func (a *App) hdcSwarmTaskRow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, m *hdcSwarmMember, task string) {
-	b := ui.ButtonBase(c).FillWidth().AlignItems(ui.Center).Gap(9.75).Padding(7.3125, 9.75).Radius(11.375).Label(m.Name)
+func (a *App) hdcSwarmTaskRow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, m *hdcSwarmMember, task string, nameW float32) {
+	b := ui.ButtonBase(c).FillWidth().AlignItems(ui.Center).Gap(9.75).Padding(6.5, hdcSwarmBleed).Radius(8.125).Label(m.Name)
 	szTitleTip(c, p, b, i18n.T("herdr.swarm.openChat", "Open {{name}}'s chat", "name", m.Name))
 	if b.Hovered() {
 		b.Background(rowHover(p))
@@ -947,32 +1040,39 @@ func (a *App) hdcSwarmTaskRow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, m 
 		if m.Done {
 			ui.Icon(c, hdciCircleCheck).Size(13, 13).TextColor(p.Foreground).Shrink(0)
 		} else {
-			ui.Box(c.Key("dw")).Size(13, 13).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				hdcSwarmDot(c.Key("d"), p, m.State, 7, float64(len(m.Name))*.13)
+			ui.Row(c.Key("dw")).Size(13, 13).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+				hdcSwarmDot(c.Key("d"), p, m.State, 6.5, float64(len(m.Name))*.13)
 			})
 		}
-		ui.Text(c.Key("n"), m.Name).FontSize(13).FontWeight(600).TextColor(p.Foreground).SingleLine().Shrink(0)
+		ui.Text(c.Key("n"), m.Name).FontSize(13).FontWeight(600).LineHeight(1.4).TextColor(p.Foreground).SingleLine().Ellipsis("…").
+			Width(nameW).Shrink(0).TextAlign(ui.Start)
 		line := task
 		if m.State == "working" && m.Activity != "" {
 			line = m.Activity
 		}
-		t := ui.Text(c.Key("task"), line).FontSize(13).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Grow(1).Shrink(1).TextAlign(ui.Start)
+		t := ui.Text(c.Key("task"), line).FontSize(13).LineHeight(1.4).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Grow(1).Shrink(1).TextAlign(ui.Start)
 		if m.Done {
 			t.TextColor(p.MutedForeground.Alpha(.7))
 		}
-		ui.Text(c.Key("s"), hdcSwarmStateLabel(m.State)).FontSize(12).TextColor(hdcSwarmStateLabelColor(p, m.State)).SingleLine().Shrink(0)
+		hdcSwarmStateNote(c.Key("s"), p, m)
 	})
 	if b.Clicked() {
 		a.hdcSwarmOpenChat(ps, m)
 	}
 }
 
+// hdcSwarmStateNote is a member's state in a word, when it is news: one at
+// work shows its breathing dot and what it does, one done its tick.
+func hdcSwarmStateNote(c *ui.Context, p *theme.Palette, m *hdcSwarmMember) {
+	if m.Done || m.State == "working" {
+		return
+	}
+	ui.Text(c, hdcSwarmStateLabel(m.State)).FontSize(12).LineHeight(1.4).TextColor(hdcSwarmStateLabelColor(p, m.State)).SingleLine().Shrink(0)
+}
+
 func hdcSwarmStateLabelColor(p *theme.Palette, state string) ui.Color {
-	switch state {
-	case "blocked":
+	if state == "blocked" {
 		return p.Primary
-	case "working":
-		return p.Foreground.Alpha(.75)
 	}
 	return p.MutedForeground.Alpha(.75)
 }
@@ -1059,7 +1159,7 @@ func hdcSwarmSpans(p *theme.Palette, text, me string) []ui.Span {
 		case strings.HasPrefix(low, "@"):
 			sp := ui.Span{Text: tok, Weight: 600, Color: p.Foreground}
 			if low == "@you" {
-				sp.Color, sp.Background, sp.Radius = p.Primary, p.Primary.Alpha(.12), 4
+				sp.Color = p.Primary // the whole post is lit already
 			}
 			out = append(out, sp)
 		default:
@@ -1086,7 +1186,7 @@ func (a *App) hdcSwarmBoard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s *h
 		st.channel = ""
 	}
 	if len(chans) > 0 {
-		ui.Row(c.Key("chans")).FillWidth().Shrink(0).Gap(4.875).Padding(9.75, 19.5, 0, 19.5).Children(func() {
+		ui.Row(c.Key("chans")).FillWidth().Shrink(0).Gap(4.875).Padding(11.375, hdcSwarmPadX, 0, hdcSwarmPadX-hdcSwarmBleed).Children(func() {
 			all := append([]string{"", "main"}, chans...)
 			for _, ch := range all {
 				label := "#" + ch
@@ -1097,9 +1197,9 @@ func (a *App) hdcSwarmBoard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s *h
 				on := st.channel == ch
 				bg, fg := ui.Color{}, p.MutedForeground
 				if on {
-					bg, fg = p.Foreground, p.Background
+					bg, fg = hdcSwarmDisc(p), p.Foreground
 				} else if b.Hovered() {
-					bg = p.Muted
+					bg = hdcSwarmFill(p)
 				}
 				b.Background(bg).Transition(colorFade(hoverDuration)).Children(func() {
 					ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(fg).SingleLine()
@@ -1132,8 +1232,9 @@ func (a *App) hdcSwarmBoard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s *h
 		newest = posts[len(posts)-1].Seq
 	}
 	if st.jump {
-		st.jump = false
-		sc.ScrollTo(0, math.MaxFloat32, ui.Animation{})
+		// Set, not ScrollTo: a list that isn't measured yet has no end to
+		// scroll to.
+		sc.Y = math.MaxFloat32
 	} else if _, fresh := st.arrived[newest]; fresh && st.follow {
 		sc.ScrollTo(0, math.MaxFloat32, ui.Animation{Duration: 240 * time.Millisecond, Ease: hdcEaseOut})
 	}
@@ -1141,6 +1242,13 @@ func (a *App) hdcSwarmBoard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s *h
 	sb := scEl.Bounds()
 	viewH := sb.H
 	scrollTop := sc.Y
+	if st.jump {
+		// Once more when the list has its width: which posts are cut short
+		// depends on it.
+		if st.jump = sb.W <= 0; st.jump {
+			c.AnimationFrame()
+		}
+	}
 	cullOn := viewH > 0 && len(posts) > 24
 	if st.postH == nil || (sb.W > 0 && math.Abs(float64(sb.W-st.postW)) > 1) {
 		st.postH = map[int]float32{}
@@ -1148,8 +1256,9 @@ func (a *App) hdcSwarmBoard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s *h
 	}
 	const swarmOverscan = float32(420)
 	const swarmGap = float32(1.625)
+	const swarmTop = float32(6.5)
 	scEl.Children(func() {
-		ui.Column(c.Key("posts")).FillWidth().Gap(swarmGap).Padding(9.75, 13, 13, 13).Children(func() {
+		ui.Column(c.Key("posts")).FillWidth().Gap(swarmGap).Padding(swarmTop, hdcSwarmPadX-hdcSwarmBleed, 16.25, hdcSwarmPadX-hdcSwarmBleed).Children(func() {
 			if len(posts) == 0 {
 				ui.Text(c.Key("empty"), i18n.T("herdr.swarm.noPosts", "Nothing on the board yet")).FontSize(13).TextColor(p.MutedForeground).
 					FillWidth().TextAlign(ui.Center).Padding(52, 0)
@@ -1159,12 +1268,11 @@ func (a *App) hdcSwarmBoard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s *h
 					FontSize(12).TextColor(p.MutedForeground.Alpha(.7)).FillWidth().TextAlign(ui.Center).Padding(6.5, 0)
 			}
 			var prev *hdcSwarmPost
-			y := float32(9.75)
+			y := swarmTop
 			for i, pp := range posts {
 				at, fresh := st.arrived[pp.Seq]
 				animating := fresh && time.Since(at) < hdcEnterD
-				grouped := prev != nil && prev.Agent == pp.Agent && pp.Kind == "" && prev.Kind == "" &&
-					hdcSwarmTime(pp.Time).Sub(hdcSwarmTime(prev.Time)) < 2*time.Minute
+				grouped := hdcSwarmGrouped(prev, pp)
 				post := pp
 				h, known := st.postH[pp.Seq]
 				// Keep the last 8 posts and animating posts unculled so tail scroll stays crisp.
@@ -1207,104 +1315,176 @@ func hdcContains(xs []string, x string) bool {
 func (a *App) hdcSwarmPostRow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s *hdcSwarmSnap, pp *hdcSwarmPost, grouped bool) {
 	st := &ps.swarm
 	mine := hdcSwarmNames(pp, hdcSwarmYou)
-	row := ui.Row(c.Key("row")).FillWidth().Gap(9.75).Padding(4.875, 9.75).Radius(11.375)
+	// From the top: the avatar beside the name, however long the post.
+	row := ui.Row(c.Key("row")).FillWidth().AlignItems(ui.Start).Gap(11.375).Padding(4.875, hdcSwarmBleed).Radius(9.75)
 	if !grouped {
-		row.Margin(6.5, 0, 0, 0)
+		row.Margin(9.75, 0, 0, 0)
 	}
 	if mine {
-		row.Background(p.Primary.Alpha(.1))
+		row.Background(p.Primary.Alpha(.08))
 	}
 	if pp.Kind == "stall" || pp.Kind == "nudge" || pp.Kind == "system" {
 		row.Opacity(.8)
 	}
 	row.Children(func() {
-		ui.Box(c.Key("av")).Size(24, 24).Shrink(0).Children(func() {
+		ui.Box(c.Key("av")).Width(hdcSwarmPostAv).Shrink(0).Children(func() {
 			if !grouped {
-				hdcSwarmAvatar(c, p, s, pp.Agent, 24)
+				hdcSwarmAvatar(c, p, pp.Agent, hdcSwarmPostAv)
 			}
 		})
 		ui.Column(c.Key("main")).Grow(1).MinWidth(0).Gap(1.625).Children(func() {
 			if !grouped {
-				ui.Row(c.Key("h")).FillWidth().AlignItems(ui.Center).Gap(6.5).Children(func() {
+				ui.Row(c.Key("h")).FillWidth().AlignItems(ui.Baseline).Gap(6.5).Children(func() {
 					name := pp.Agent
 					if name == hdcSwarmYou {
 						name = i18n.T("herdr.swarm.you", "You")
 					}
-					ui.Text(c, name).FontSize(13).FontWeight(600).TextColor(p.Foreground).SingleLine().Shrink(0)
+					ui.Text(c.Key("name"), name).FontSize(13).FontWeight(600).LineHeight(1.4).TextColor(p.Foreground).SingleLine().Shrink(0)
+					hdcSwarmBadge(c.Key("badge"), p, pp.Kind)
 					if pp.Channel != "" && pp.Channel != "main" {
-						ui.Text(c.Key("ch"), "#"+pp.Channel).FontSize(12).TextColor(p.MutedForeground).SingleLine().Shrink(0)
+						ui.Text(c.Key("ch"), "#"+pp.Channel).FontSize(12).LineHeight(1.4).TextColor(p.MutedForeground).SingleLine().Shrink(0)
 					}
 					if t := hdcSwarmTime(pp.Time); !t.IsZero() {
-						ui.Text(c.Key("tm"), t.Local().Format("15:04")).FontSize(11.5).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(.75)).Shrink(0)
+						ui.Text(c.Key("tm"), t.Local().Format("15:04")).FontSize(11.5).LineHeight(1.4).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(.75)).Shrink(0)
 					}
-					ui.Box(c).Grow(1)
-					ui.Text(c.Key("seq"), "#"+strconv.Itoa(pp.Seq)).FontSize(11.5).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(.55)).Shrink(0)
 				})
 			}
-			ui.Row(c.Key("b")).FillWidth().Gap(6.5).AlignItems(ui.Start).Children(func() {
-				badge := ""
-				switch {
-				case pp.Kind == "done":
-					badge = i18n.T("herdr.swarm.badge.done", "Done")
-				case pp.Kind == "brief":
-					badge = i18n.T("herdr.swarm.badge.brief", "Brief")
-				case pp.Kind == "stall":
-					badge = i18n.T("herdr.swarm.badge.stall", "Stalled")
+			t := ui.RichText(c.Key("txt"), hdcSwarmSpans(p, strings.TrimSpace(pp.Text), s.Me)...).FontSize(13).LineHeight(1.6).
+				TextColor(p.Foreground.Alpha(.88)).FillWidth().TextAlign(ui.Start).Selectable()
+			if pp.Kind == "stall" || pp.Kind == "nudge" {
+				t.TextColor(p.MutedForeground)
+			}
+			if hdcSwarmLong(pp.Text, st.postW-120) {
+				open := st.expanded[pp.Seq]
+				label := i18n.T("herdr.prompt.showLess", "Show less")
+				if !open {
+					t.MaxLines(hdcSwarmClamp).Ellipsis("…")
+					label = i18n.T("herdr.swarm.more", "More")
 				}
-				if badge != "" {
-					ui.Row(c.Key("badge")).Shrink(0).AlignItems(ui.Center).Gap(3.25).Padding(.8125, 6.5).Radius(6.5).Margin(1.625, 0, 0, 0).
-						Background(p.Muted).Children(func() {
-						if pp.Kind == "done" {
-							ui.Icon(c, hdciCheck).Size(9.75, 9.75).TextColor(p.Foreground)
-						}
-						ui.Text(c, badge).FontSize(11).FontWeight(600).TextColor(p.Foreground).SingleLine()
-					})
+				more := ui.ButtonBase(c.Key("more")).AlignSelf(ui.Start).Shrink(0).Padding(1.625, 0, 3.25, 0).Label(label)
+				fg := p.MutedForeground
+				if more.Hovered() {
+					fg = p.Foreground
 				}
-				t := ui.RichText(c.Key("txt"), hdcSwarmSpans(p, strings.TrimSpace(pp.Text), s.Me)...).FontSize(13).LineHeight(1.55).
-					TextColor(p.Foreground.Alpha(.92)).Grow(1).MinWidth(0).TextAlign(ui.Start).Selectable()
-				if pp.Kind == "stall" || pp.Kind == "nudge" {
-					t.TextColor(p.MutedForeground)
-				}
-				if !st.expanded[pp.Seq] && (strings.Count(pp.Text, "\n") > 8 || len(pp.Text) > 900) {
-					t.MaxLines(8).Ellipsis("…")
-					more := ui.ButtonBase(c.Key("more")).Shrink(0).Label(i18n.T("herdr.swarm.more", "More"))
-					more.Children(func() {
-						ui.Text(c, i18n.T("herdr.swarm.more", "More")).FontSize(12).TextColor(p.MutedForeground)
-					})
-					if more.Clicked() {
-						if st.expanded == nil {
-							st.expanded = map[int]bool{}
-						}
-						st.expanded[pp.Seq] = true
+				fg = fadeColor(more, fgKey{}, fg, hoverDuration)
+				more.Children(func() {
+					ui.Text(c, label).FontSize(12).FontWeight(500).LineHeight(1.4).TextColor(fg).SingleLine()
+				})
+				if more.Clicked() {
+					if st.expanded == nil {
+						st.expanded = map[int]bool{}
 					}
+					st.expanded[pp.Seq] = !open
 				}
-			})
+			}
 		})
+		// Its number, what a #ref in another post means: a column of its
+		// own, so it never moves the text.
+		ui.Text(c.Key("seq"), "#"+strconv.Itoa(pp.Seq)).FontSize(11.5).LineHeight(1.6).FontFeatures("tnum").
+			TextColor(p.MutedForeground.Alpha(.5)).SingleLine().MinWidth(26).Shrink(0).TextAlign(ui.End)
 	})
+}
+
+// hdcSwarmPostAv is the avatar beside a post.
+const hdcSwarmPostAv = float32(26)
+
+// hdcSwarmClamp is how many lines a long post shows until it is opened, and
+// hdcSwarmLong whether one is long: a few lines past the clamp, so More
+// always has more than a line or two to show.
+const hdcSwarmClamp = 5
+
+func hdcSwarmLong(text string, w float32) bool {
+	if w <= 0 {
+		w = 640 // not measured yet
+	}
+	per := max(20, int(w/6.6)) // columns of 13px text; a wide character takes two
+	n := 0
+	for line := range strings.SplitSeq(strings.TrimSpace(text), "\n") {
+		cols := 0
+		for _, r := range line {
+			cols++
+			if r >= 0x1100 {
+				cols++
+			}
+		}
+		if n += max(1, (cols+per-1)/per); n > hdcSwarmClamp+3 {
+			return true
+		}
+	}
+	return false
+}
+
+// hdcSwarmBadge says what kind of post it is, beside its author.
+func hdcSwarmBadge(c *ui.Context, p *theme.Palette, kind string) {
+	label := ""
+	switch kind {
+	case "done":
+		label = i18n.T("herdr.swarm.badge.done", "Done")
+	case "brief":
+		label = i18n.T("herdr.swarm.badge.brief", "Brief")
+	case "stall":
+		label = i18n.T("herdr.swarm.badge.stall", "Stalled")
+	default:
+		return
+	}
+	ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(3.25).Padding(0, 5.6875).Height(16.25).Radius(5).Background(hdcSwarmFill(p)).Children(func() {
+		fg := p.MutedForeground
+		if kind == "done" {
+			fg = p.Foreground
+			ui.Icon(c, hdciCheck).Size(9.75, 9.75).TextColor(fg)
+		}
+		ui.Text(c, label).FontSize(11).FontWeight(500).LineHeight(1.4).TextColor(fg).SingleLine()
+	})
+}
+
+// hdcSwarmGrouped is whether a post goes under the one before it, without
+// its author again: the same one's, of the same kind (talk, or a round of
+// briefs), within two minutes.
+func hdcSwarmGrouped(prev, pp *hdcSwarmPost) bool {
+	return prev != nil && prev.Agent == pp.Agent && prev.Channel == pp.Channel && prev.Kind == pp.Kind &&
+		(pp.Kind == "" || pp.Kind == "brief") &&
+		hdcSwarmTime(pp.Time).Sub(hdcSwarmTime(prev.Time)) < 2*time.Minute
 }
 
 // hdcSwarmAvatar is a member's monogram: the coordinator solid, the person
 // in the primary color, the monitor an hourglass, every worker the same
-// quiet disc with its state on the rim.
-func hdcSwarmAvatar(c *ui.Context, p *theme.Palette, s *hdcSwarmSnap, name string, size float32) {
-	bg, fg := p.Muted, p.Foreground
+// quiet disc.
+func hdcSwarmAvatar(c *ui.Context, p *theme.Palette, name string, size float32) {
+	bg, fg := hdcSwarmDisc(p), p.Foreground.Alpha(.85)
 	switch name {
 	case hdcSwarmCoord:
-		bg, fg = p.Foreground, p.Background
+		bg, fg = p.Foreground, hdcSwarmPanelBg(p)
 	case hdcSwarmYou:
 		bg, fg = p.Primary, p.PrimaryForeground
 	}
-	box := ui.Box(c.Key("a-"+name)).Size(size, size).Radius(9999).Background(bg).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
-	box.Children(func() {
+	ui.Row(c.Key("a-"+name)).Size(size, size).Radius(9999).Background(bg).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Children(func() {
 		if name == hdcSwarmMonitor {
-			ui.Icon(c, hdciHourglass).Size(size*.5, size*.5).TextColor(p.MutedForeground)
+			ui.Icon(c, hdciHourglass).Size(size*.46, size*.46).TextColor(p.MutedForeground)
 			return
 		}
-		ui.Text(c, hdcSwarmInitial(name)).FontSize(size * .46).FontWeight(600).TextColor(fg)
+		ui.Text(c, hdcSwarmInitial(name)).FontSize(size * .43).FontWeight(600).LineHeight(1.2).TextColor(fg)
 	})
-	if m := s.member(name); m != nil && name != hdcSwarmCoord && (m.State == "working" || m.State == "blocked") {
-		box.Border(1.5, hdcSwarmStateColor(p, m.State))
+}
+
+// hdcSwarmMark is a member's state on the shoulder of its disc: a dot that
+// breathes while it works, a tick once it is done. on is what the disc sits
+// on, which the mark is cut out of. Whether it moves is said back, for the
+// caller to ask for the next frame.
+func hdcSwarmMark(pt *ui.Painter, p *theme.Palette, x, y float32, state string, done bool, on ui.Color, now time.Time, phase float64, still bool) bool {
+	if done {
+		hdcSwarmCircle(pt, x, y, 7.25, on)
+		hdcSwarmCircle(pt, x, y, 5.5, p.Foreground)
+		pt.StrokePath(new(ui.Path).MoveTo(x-2.3, y+.2).LineTo(x-.6, y+1.9).LineTo(x+2.4, y-1.6), 1.35, hdcSwarmPanelBg(p))
+		return false
 	}
+	moves := state == "working" && !still
+	hdcSwarmCircle(pt, x, y, 5.25, on)
+	if moves {
+		v := hdcSwarmPulse(now, phase)
+		hdcSwarmCircle(pt, x, y, 3.5+3*v, p.Foreground.Alpha(.2*(1-v)))
+	}
+	hdcSwarmCircle(pt, x, y, 3.5, hdcSwarmStateColor(p, state))
+	return moves
 }
 
 func hdcSwarmInitial(name string) string {
@@ -1316,12 +1496,17 @@ func hdcSwarmInitial(name string) string {
 
 func (a *App) hdcSwarmComposer(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s *hdcSwarmSnap) {
 	st := &ps.swarm
-	ui.Column(c).FillWidth().Shrink(0).Gap(4.875).Padding(9.75, 13, 13, 13).BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(.6)).Children(func() {
+	ui.Column(c).FillWidth().Shrink(0).Gap(4.875).Padding(13, hdcSwarmPadX, 16.25, hdcSwarmPadX).BorderWidth(1, 0, 0, 0).BorderColor(hdcSwarmLine(p)).Children(func() {
 		if st.err != "" {
 			ui.Text(c.Key("err"), st.err).FontSize(12).TextColor(p.Destructive).TextAlign(ui.Start).FillWidth()
 		}
-		ui.Row(c.Key("row")).FillWidth().AlignItems(ui.Center).Gap(6.5).Padding(3.25, 3.25, 3.25, 13).Radius(9999).
-			Border(1, p.Border).Background(p.Background).Children(func() {
+		field := ui.Row(c.Key("row")).FillWidth().AlignItems(ui.Center).Gap(6.5).Padding(3.25, 3.25, 3.25, 14.625).Radius(9999).
+			Background(p.Foreground.Alpha(.03)).Transition(colorFade(hoverDuration))
+		edge := p.Foreground.Alpha(.12)
+		if field.FocusWithin() {
+			edge = p.Foreground.Alpha(.26)
+		}
+		field.Border(1, edge).Children(func() {
 			ph := i18n.T("herdr.swarm.placeholder", "Post to the board — @name wakes them")
 			if st.channel != "" && st.channel != "main" {
 				ph = i18n.T("herdr.swarm.placeholderIn", "Post to #{{channel}}", "channel", st.channel)
@@ -1357,7 +1542,7 @@ func (a *App) hdcSwarmComposer(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s
 				Label(i18n.T("herdr.swarm.send", "Post")).Disabled(!ok)
 			bg := p.Foreground
 			if !ok {
-				bg = p.Muted
+				bg = hdcSwarmFill(p)
 			}
 			b.Background(bg).Transition(colorFade(hoverDuration))
 			if ok && b.Pressed() {
@@ -1368,7 +1553,7 @@ func (a *App) hdcSwarmComposer(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s
 					hdcSpin(c, 13, p.MutedForeground)
 					return
 				}
-				fg := p.Background
+				fg := hdcSwarmPanelBg(p)
 				if !ok {
 					fg = p.MutedForeground
 				}
@@ -1386,7 +1571,7 @@ func (a *App) hdcSwarmComposer(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s
 func (a *App) hdcSwarmMembers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s *hdcSwarmSnap) {
 	rows, depth := hdcSwarmTree(s)
 	ui.Scroll(c.Key("sc")).FillWidth().Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c.Key("rows")).FillWidth().Gap(1.625).Padding(9.75, 13, 16.25, 13).Children(func() {
+		ui.Column(c.Key("rows")).FillWidth().Gap(1.625).Padding(11.375, hdcSwarmPadX-hdcSwarmBleed, hdcSwarmPadX, hdcSwarmPadX-hdcSwarmBleed).Children(func() {
 			for _, m := range rows {
 				ui.Column(c.Key("m-" + m.Name)).FillWidth().Children(func() {
 					a.hdcSwarmMemberRow(c, p, ps, s, m, depth[m.Name])
@@ -1399,46 +1584,69 @@ func (a *App) hdcSwarmMembers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s 
 func (a *App) hdcSwarmMemberRow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s *hdcSwarmSnap, m *hdcSwarmMember, depth int) {
 	st := &ps.swarm
 	killed := m.State == "killed"
-	row := ui.Row(c.Key("row")).FillWidth().AlignItems(ui.Center).Gap(9.75).Padding(8.125, 9.75, 8.125, 9.75+float32(depth)*19.5).Radius(13)
+	const av, gap = float32(30), float32(11.375)
+	// Everyone the coordinator started stands level with it; a helper goes
+	// in under its worker, its avatar below the worker's name.
+	in := float32(max(0, depth-1)) * (av + gap)
+	row := ui.Row(c.Key("row")).FillWidth().AlignItems(ui.Center).Gap(gap).MinHeight(48.75).Padding(6.5, hdcSwarmBleed, 6.5, hdcSwarmBleed+in).Radius(9.75)
 	if killed {
 		row.Opacity(.45)
 	}
 	hover := row.Hovered()
+	on := hdcSwarmPanelBg(p)
 	if hover && !killed {
 		row.Background(rowHover(p))
+		on = on.Mix(p.Foreground, float32(rowHover(p).A)/255)
 	}
 	row.Transition(colorFade(hoverDuration))
+	still := c.Preferences().ReduceMotion
+	fps := float32(30)
+	if !d1Active(c) {
+		fps = d1ClockInactiveFPS
+	}
 	row.Children(func() {
-		hdcSwarmAvatar(c, p, s, m.Name, 28)
+		ui.Box(c.Key("av")).Size(av, av).Shrink(0).DrawOver(func(pt *ui.Painter, r ui.Rect) {
+			if killed {
+				return
+			}
+			if hdcSwarmMark(pt, p, r.X+r.W-3.5, r.Y+r.H-3.5, m.State, m.Done, on, pt.Now(), float64(len(m.Name))*.11, still) {
+				pt.AnimationFrameRate(fps)
+			}
+		}).Children(func() {
+			hdcSwarmAvatar(c, p, m.Name, av)
+		})
 		open := ui.ButtonBase(c.Key("open")).Grow(1).MinWidth(0).Label(m.Name)
 		if !killed {
 			szTitleTip(c, p, open, i18n.T("herdr.swarm.openChat", "Open {{name}}'s chat", "name", m.Name))
 		}
 		open.Children(func() {
-			ui.Column(c.Key("txt")).Grow(1).MinWidth(0).Gap(1.625).Children(func() {
+			ui.Column(c.Key("txt")).Grow(1).MinWidth(0).Gap(.8125).Children(func() {
 				ui.Row(c.Key("l1")).FillWidth().AlignItems(ui.Center).Gap(6.5).Children(func() {
-					n := ui.Text(c, m.Name).FontSize(13).FontWeight(600).TextColor(p.Foreground).SingleLine().Shrink(0)
+					n := ui.Text(c, m.Name).FontSize(13).FontWeight(600).LineHeight(1.4).TextColor(p.Foreground).SingleLine().Shrink(0)
 					if killed {
 						n.Strikethrough()
 					}
 					if m.Role == hdcSwarmCoord && m.Name != hdcSwarmCoord {
-						ui.Text(c.Key("role"), i18n.T("herdr.swarm.coordinator", "coordinator")).FontSize(11.5).TextColor(p.MutedForeground).SingleLine().Shrink(0)
+						ui.Text(c.Key("role"), i18n.T("herdr.swarm.coordinator", "coordinator")).FontSize(12).LineHeight(1.4).TextColor(p.MutedForeground).SingleLine().Shrink(0)
 					}
-					if m.Done {
-						ui.Icon(c.Key("done"), hdciCircleCheck).Size(11.375, 11.375).TextColor(p.Foreground).Shrink(0)
+					hdcSwarmStateNote(c.Key("state"), p, m)
+					if m.Unread > 0 && !killed {
+						// Beside the name, so the columns at the right keep
+						// their places.
+						ui.Row(c.Key("unread")).Shrink(0).Padding(0, 4.875).MinWidth(16.25).Height(16.25).Radius(9999).Background(hdcSwarmDisc(p)).
+							Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, strconv.Itoa(m.Unread)).FontSize(11).FontWeight(600).LineHeight(1.4).FontFeatures("tnum").TextColor(p.Foreground)
+						})
 					}
-					ui.Row(c.Key("state")).Shrink(0).AlignItems(ui.Center).Gap(1.625).Children(func() {
-						hdcSwarmDot(c.Key("d"), p, m.State, 6, float64(len(m.Name))*.11)
-						ui.Text(c, hdcSwarmStateLabel(m.State)).FontSize(12).TextColor(hdcSwarmStateLabelColor(p, m.State)).SingleLine()
-					})
 				})
 				line := m.Brief
 				if m.State == "working" && m.Activity != "" {
 					// Still text: its state dot says it works; a sweep on every
 					// member at once was noise.
-					ui.Text(c.Key("act"), m.Activity).FontSize(12.5).LineHeight(1.4).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).FillWidth().TextAlign(ui.Start)
-				} else if line != "" {
-					ui.Text(c.Key("brief"), line).FontSize(12.5).LineHeight(1.4).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).FillWidth().TextAlign(ui.Start)
+					line = m.Activity
+				}
+				if line != "" {
+					ui.Text(c.Key("line"), line).FontSize(12.5).LineHeight(1.4).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).FillWidth().TextAlign(ui.Start)
 				}
 			})
 		})
@@ -1453,25 +1661,21 @@ func (a *App) hdcSwarmMemberRow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, 
 			meta = append(meta, herdr.ModelDisplayName(m.Model))
 		}
 		if len(meta) > 0 {
-			ui.Text(c.Key("meta"), strings.Join(meta, " · ")).FontSize(12).TextColor(p.MutedForeground).SingleLine().Shrink(0)
+			ui.Text(c.Key("meta"), strings.Join(meta, " · ")).FontSize(12).LineHeight(1.4).TextColor(p.MutedForeground).SingleLine().Shrink(0)
 		}
-		ui.Row(c.Key("posts")).Shrink(0).AlignItems(ui.Center).Gap(3.25).MinWidth(32.5).Justify(ui.End).Children(func() {
-			ui.Icon(c, hdciMessageSquare).Size(11.375, 11.375).TextColor(p.MutedForeground.Alpha(.75))
-			ui.Text(c, strconv.Itoa(m.Posts)).FontSize(12).FontFeatures("tnum").TextColor(p.MutedForeground)
-		})
-		if m.Unread > 0 && !killed {
-			ui.Box(c.Key("unread")).Shrink(0).Padding(0, 5.6875).MinWidth(17.875).Height(17.875).Radius(9999).Background(p.Muted).
-				Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, strconv.Itoa(m.Unread)).FontSize(11).FontWeight(600).FontFeatures("tnum").TextColor(p.Foreground)
-			})
-		}
-		// Kill: twice, the second click within three seconds.
-		ui.Box(c.Key("kill-slot")).Shrink(0).MinWidth(26).Children(func() {
-			if killed || m.Role == hdcSwarmCoord || s.Swarm.Done != nil {
-				return
-			}
-			armed := st.armed == m.Name && time.Since(st.armedAt) < 3*time.Second
-			if !hover && !armed {
+		// The last column: how much it posted, and under the pointer the way
+		// to kill it, in the same place. Killing takes two clicks, the
+		// second within three seconds.
+		armed := st.armed == m.Name && time.Since(st.armedAt) < 3*time.Second
+		canKill := !killed && m.Role != hdcSwarmCoord && s.Swarm.Done == nil
+		ui.Row(c.Key("end")).Shrink(0).MinWidth(39).Height(26).AlignItems(ui.Center).Justify(ui.End).Children(func() {
+			if !canKill || (!hover && !armed) {
+				if m.Posts > 0 {
+					ui.Row(c.Key("posts")).Shrink(0).AlignItems(ui.Center).Gap(4.0625).Children(func() {
+						ui.Icon(c, hdciMessageSquare).Size(11.375, 11.375).TextColor(p.MutedForeground.Alpha(.75))
+						ui.Text(c, strconv.Itoa(m.Posts)).FontSize(12).LineHeight(1.4).FontFeatures("tnum").TextColor(p.MutedForeground)
+					})
+				}
 				return
 			}
 			label := i18n.T("herdr.swarm.kill", "Kill {{name}}", "name", m.Name)
@@ -1481,10 +1685,10 @@ func (a *App) hdcSwarmMemberRow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, 
 				k = mgBtn(c.Key("kill"), p, btnOpt{V: btnDanger, Sm: true, Label: i18n.T("herdr.swarm.killConfirm", "Kill")}).Label(label)
 				c.After(3*time.Second - time.Since(st.armedAt))
 			} else {
-				k = ui.ButtonBase(c.Key("kill")).Height(26).MinWidth(26).Radius(radiusSm).Justify(ui.Center).AlignItems(ui.Center).Label(label)
+				k = ui.ButtonBase(c.Key("kill")).Height(26).MinWidth(26).Radius(radiusSm).Margin(0, -7.3125, 0, 0).Justify(ui.Center).AlignItems(ui.Center).Label(label)
 				fg := p.MutedForeground
 				if k.Hovered() {
-					k.Background(p.Muted)
+					k.Background(hdcSwarmFill(p))
 					fg = p.Foreground
 				}
 				k.Children(func() { ui.Icon(c, hdciXBold).Size(11.375, 11.375).TextColor(fg) })
@@ -1514,38 +1718,50 @@ type hdcSwarmNode struct {
 }
 
 // hdcSwarmLayout places the members: the coordinator in the middle, its
-// workers on a ring around it, each one's helpers on an outer ring beside
-// it, and the person above, when they took part.
+// workers on a ring around it as wide as the panel lets it be, each one's
+// helpers on the rings outside, and the person above, when they took part.
 func hdcSwarmLayout(s *hdcSwarmSnap, r ui.Rect) map[string]*hdcSwarmNode {
 	nodes := map[string]*hdcSwarmNode{}
 	cx, cy := r.X+r.W/2, r.Y+r.H/2+8
-	short := min(r.W, r.H)
-	r1 := short * .30
-	r2 := short * .45
 	rows, depth := hdcSwarmTree(s)
 	var ring1 []*hdcSwarmMember
 	kids := map[string][]*hdcSwarmMember{}
+	rings := 1
 	for _, m := range rows {
 		if m.State == "killed" {
 			continue
 		}
 		switch {
 		case m.Role == hdcSwarmCoord:
-			nodes[m.Name] = &hdcSwarmNode{name: m.Name, x: cx, y: cy, r: 21, state: m.State, done: s.Swarm.Done != nil}
+			nodes[m.Name] = &hdcSwarmNode{name: m.Name, x: cx, y: cy, r: 22, state: m.State, done: s.Swarm.Done != nil}
 		case depth[m.Name] <= 1:
 			ring1 = append(ring1, m)
 		default:
 			kids[m.Parent] = append(kids[m.Parent], m)
+			rings = max(rings, depth[m.Name])
 		}
+	}
+	// The outermost ring leaves room for the names beside it; the ones
+	// inside share what is left.
+	ry := r.H * .345
+	if rings > 1 {
+		ry = r.H * .4
+	}
+	rx := max(ry*.8, min(ry*1.55, r.W/2-91))
+	at := func(d int, t float64) (x, y float32) {
+		f := float32(1)
+		if rings > 1 {
+			f = .62 + .38*float32(d-1)/float32(rings-1)
+		}
+		return cx + rx*f*float32(math.Cos(t)), cy + ry*f*float32(math.Sin(t))
 	}
 	angle := map[string]float64{}
 	for i, m := range ring1 {
-		t := -math.Pi/2 + 2*math.Pi*float64(i)/float64(max(1, len(ring1)))
-		if len(ring1) > 1 {
-			t += math.Pi / float64(len(ring1)) // keep the top for the person
-		}
+		// Half a step on: the top is the person's.
+		t := -math.Pi/2 + 2*math.Pi*(float64(i)+.5)/float64(len(ring1))
 		angle[m.Name] = t
-		nodes[m.Name] = &hdcSwarmNode{name: m.Name, x: cx + r1*float32(math.Cos(t)), y: cy + r1*float32(math.Sin(t)), r: 17, state: m.State, done: m.Done, parent: m.Parent}
+		x, y := at(1, t)
+		nodes[m.Name] = &hdcSwarmNode{name: m.Name, x: x, y: y, r: 18, state: m.State, done: m.Done, parent: m.Parent}
 	}
 	var place func(parent string, d int)
 	place = func(parent string, d int) {
@@ -1555,8 +1771,8 @@ func hdcSwarmLayout(s *hdcSwarmSnap, r ui.Rect) map[string]*hdcSwarmNode {
 		for i, k := range ks {
 			t := base + spread*(float64(i)-float64(len(ks)-1)/2)
 			angle[k.Name] = t
-			rad := r2 + float32(d-2)*short*.1
-			nodes[k.Name] = &hdcSwarmNode{name: k.Name, x: cx + rad*float32(math.Cos(t)), y: cy + rad*float32(math.Sin(t)), r: 13, state: k.State, done: k.Done, parent: parent}
+			x, y := at(d, t)
+			nodes[k.Name] = &hdcSwarmNode{name: k.Name, x: x, y: y, r: 14, state: k.State, done: k.Done, parent: parent}
 			place(k.Name, d+1)
 		}
 	}
@@ -1566,11 +1782,99 @@ func hdcSwarmLayout(s *hdcSwarmSnap, r ui.Rect) map[string]*hdcSwarmNode {
 	for i := range s.Posts {
 		pp := &s.Posts[i]
 		if pp.Agent == hdcSwarmYou || hdcSwarmNames(pp, hdcSwarmYou) {
-			nodes[hdcSwarmYou] = &hdcSwarmNode{name: hdcSwarmYou, x: cx, y: r.Y + 30, r: 14, state: "you"}
+			nodes[hdcSwarmYou] = &hdcSwarmNode{name: hdcSwarmYou, x: cx, y: r.Y + 30, r: 16, state: "you"}
 			break
 		}
 	}
 	return nodes
+}
+
+const hdcSwarmLabelH = float32(17)
+
+// hdcSwarmLabel is where a member's name goes in the graph, and whether a
+// line runs through it there all the same.
+type hdcSwarmLabel struct {
+	ui.Rect
+	crossed bool
+}
+
+// hdcSwarmLabelSpots finds where each member's name goes: beside its circle,
+// on the side away from the middle, or where the fewest lines run through
+// it. Under every circle, as they were, the names sat on the lines and hid
+// their arrowheads.
+func hdcSwarmLabelSpots(nodes map[string]*hdcSwarmNode, edges []hdcSwarmEdge, r ui.Rect, width func(name string) float32) map[string]hdcSwarmLabel {
+	names := make([]string, 0, len(nodes))
+	for k := range nodes {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	const steps = 20
+	var line []ui.Point
+	for _, e := range edges {
+		a, b := nodes[e.From], nodes[e.To]
+		if a == nil || b == nil || a == b {
+			continue
+		}
+		x0, y0, qx, qy, x1, y1 := hdcSwarmCurve(a, b)
+		for i := range steps + 1 {
+			x, y := hdcSwarmQuad(x0, y0, qx, qy, x1, y1, float32(i)/steps)
+			line = append(line, ui.Point{X: x, Y: y})
+		}
+	}
+	cx, cy := r.X+r.W/2, r.Y+r.H/2+8
+	out := map[string]hdcSwarmLabel{}
+	for _, k := range names {
+		n := nodes[k]
+		w := width(k)
+		const off = 7
+		dx, dy := n.x-cx, n.y-cy
+		if l := float32(math.Hypot(float64(dx), float64(dy))); l > 1 {
+			dx, dy = dx/l, dy/l
+		} else {
+			dx, dy = 0, 0
+		}
+		best := float32(math.MaxFloat32)
+		for _, c := range []struct {
+			ux, uy float32
+			at     ui.Rect
+		}{
+			{0, 1, ui.Rect{X: n.x - w/2, Y: n.y + n.r + 4}},
+			{1, 0, ui.Rect{X: n.x + n.r + off, Y: n.y - hdcSwarmLabelH/2}},
+			{-1, 0, ui.Rect{X: n.x - n.r - off - w, Y: n.y - hdcSwarmLabelH/2}},
+			{0, -1, ui.Rect{X: n.x - w/2, Y: n.y - n.r - 4 - hdcSwarmLabelH}},
+		} {
+			at := c.at
+			at.W, at.H = w, hdcSwarmLabelH
+			cost, crossed := 3*(1-(dx*c.ux+dy*c.uy)), false
+			if at.X < r.X+4 || at.Y < r.Y+4 || at.X+w > r.X+r.W-4 || at.Y+at.H > r.Y+r.H-4 {
+				cost += 1000
+			}
+			for _, q := range line {
+				if q.X > at.X-3 && q.X < at.X+w+3 && q.Y > at.Y-1 && q.Y < at.Y+at.H+1 {
+					cost += 4
+					crossed = true
+				}
+			}
+			for _, o := range names {
+				m := nodes[o]
+				if o != k {
+					// The nearest the label comes to the other's circle.
+					ex := max(at.X-m.x, 0, m.x-at.X-w)
+					ey := max(at.Y-m.y, 0, m.y-at.Y-at.H)
+					if ex*ex+ey*ey < (m.r+4)*(m.r+4) {
+						cost += 200
+					}
+				}
+				if l, ok := out[o]; ok && at.X < l.X+l.W+4 && l.X < at.X+w+4 && at.Y < l.Y+l.H && l.Y < at.Y+at.H {
+					cost += 100
+				}
+			}
+			if cost < best {
+				best, out[k] = cost, hdcSwarmLabel{at, crossed}
+			}
+		}
+	}
+	return out
 }
 
 // hdcSwarmCurve is the bend an edge takes from a to b: to its left, so
@@ -1602,16 +1906,21 @@ func hdcSwarmGraph(c *ui.Context, p *theme.Palette, st *hdcSwarmSt, s *hdcSwarmS
 	if !replaying {
 		st.replay = time.Time{}
 	}
+	still := c.Preferences().ReduceMotion
+	fps := float32(30) // a slow breath looks the same at 30
+	if !d1Active(c) {
+		fps = d1ClockInactiveFPS
+	}
 	ui.Box(c.Key("g")).FillWidth().Grow(1).MinHeight(0).Children(func() {
 		ui.Box(c.Key("canvas")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Draw(func(pt *ui.Painter, r ui.Rect) {
-			hdcSwarmDrawGraph(pt, p, st, s, r)
+			hdcSwarmDrawGraph(pt, p, st, s, r, still, fps)
 		})
-		ui.Row(c.Key("tools")).Absolute().Right(16.25).Top(13).Gap(6.5).Children(func() {
+		ui.Row(c.Key("tools")).Absolute().Right(hdcSwarmPadX).Top(14.625).Gap(6.5).Children(func() {
 			label := i18n.T("herdr.swarm.replay", "Replay")
 			if replaying {
 				label = i18n.T("herdr.swarm.stopReplay", "Stop")
 			}
-			if hdcOutlineBtn(c.Key("replay"), p, hdciHistory, label).Clicked() {
+			if hdcSwarmBtn(c.Key("replay"), p, hdciHistory, label).Clicked() {
 				if replaying {
 					st.replay = time.Time{}
 				} else {
@@ -1633,10 +1942,10 @@ func hdcSwarmGraph(c *ui.Context, p *theme.Palette, st *hdcSwarmSt, s *hdcSwarmS
 	})
 }
 
-func hdcSwarmDrawGraph(pt *ui.Painter, p *theme.Palette, st *hdcSwarmSt, s *hdcSwarmSnap, r ui.Rect) {
+func hdcSwarmDrawGraph(pt *ui.Painter, p *theme.Palette, st *hdcSwarmSt, s *hdcSwarmSnap, r ui.Rect, still bool, fps float32) {
 	now := pt.Now()
 	nodes := hdcSwarmLayout(s, r)
-	anim := false
+	anim, breathe := false, false
 
 	// Which edges to draw, and which posts are in flight.
 	type flight struct {
@@ -1715,7 +2024,7 @@ func hdcSwarmDrawGraph(pt *ui.Painter, p *theme.Palette, st *hdcSwarmSt, s *hdcS
 		if e.To == hdcSwarmYou || e.From == hdcSwarmYou {
 			col = p.Primary.Alpha(.18 + .4*rec)
 		}
-		w := 1 + float32(math.Min(2.5, math.Log2(float64(e.Count))*.8))
+		w := 1 + float32(math.Min(1.75, math.Log2(float64(e.Count))*.6))
 		x0, y0, qx, qy, x1, y1 := hdcSwarmCurve(a, b)
 		pt.StrokePath(new(ui.Path).MoveTo(x0, y0).QuadTo(qx, qy, x1, y1), w, col)
 		// The arrowhead.
@@ -1753,53 +2062,61 @@ func hdcSwarmDrawGraph(pt *ui.Painter, p *theme.Palette, st *hdcSwarmSt, s *hdcS
 		names = append(names, k)
 	}
 	sort.Strings(names)
+	label := func(name string) string {
+		if name == hdcSwarmYou {
+			return i18n.T("herdr.swarm.you", "You")
+		}
+		return name
+	}
+	// The names go by every line there is, also while a replay has drawn
+	// only some: a name that moved with each post would hop about.
+	spots := hdcSwarmLabelSpots(nodes, s.Edges, r, func(name string) float32 {
+		w, _ := pt.MeasureText(0, ui.Span{Text: label(name), Size: 12, Weight: 500})
+		return w
+	})
+	panel := hdcSwarmPanelBg(p)
 	for i, k := range names {
 		n := nodes[k]
-		ring := hdcSwarmStateColor(p, n.state)
-		fill, fg := bg2(p), p.Foreground
-		switch {
-		case n.name == hdcSwarmYou:
-			fill, fg, ring = p.Primary, p.PrimaryForeground, p.Primary
-		case n.name == hdcSwarmCoord:
-			fill, fg = p.Foreground, p.Background
-		case n.done:
-			fill, fg = p.Muted, p.MutedForeground
+		fill, fg := hdcSwarmDisc(p), p.Foreground.Alpha(.85)
+		switch n.name {
+		case hdcSwarmYou:
+			fill, fg = p.Primary, p.PrimaryForeground
+		case hdcSwarmCoord:
+			fill, fg = p.Foreground, panel
 		}
-		if n.state == "working" {
-			v := hdcSwarmPulse(now, float64(i)*.21)
-			hdcSwarmCircle(pt, n.x, n.y, n.r+3+5*v, ring.Alpha(.16*(1-v)))
-			anim = true
-		}
-		hdcSwarmCircle(pt, n.x, n.y, n.r+1.75, ring)
 		hdcSwarmCircle(pt, n.x, n.y, n.r, fill)
 		ini := hdcSwarmInitial(n.name)
-		size := n.r * .82
+		size := n.r * .8
 		w, h := pt.MeasureText(0, ui.Span{Text: ini, Size: size, Weight: 600})
 		pt.RichText(n.x-w/2, n.y-h/2, 0, ui.Span{Text: ini, Size: size, Weight: 600, Color: fg})
-		label := n.name
-		if n.name == hdcSwarmYou {
-			label = i18n.T("herdr.swarm.you", "You")
+		if n.name != hdcSwarmYou {
+			if hdcSwarmMark(pt, p, n.x+n.r*.74, n.y+n.r*.74, n.state, n.done, panel, now, float64(i)*.21, still) {
+				breathe = true
+			}
 		}
-		lw, _ := pt.MeasureText(0, ui.Span{Text: label, Size: 11.5, Weight: 500})
 		lc := p.Foreground.Alpha(.8)
 		if n.state == "stopped" {
 			lc = p.MutedForeground
 		}
-		pt.Fill(ui.Rect{X: n.x - lw/2 - 4, Y: n.y + n.r + 4, W: lw + 8, H: 17}, hdcSwarmPanelBg(p).Alpha(.92), 5)
-		pt.RichText(n.x-lw/2, n.y+n.r+5, 0, ui.Span{Text: label, Size: 11.5, Weight: 500, Color: lc})
-		if n.done && n.name != hdcSwarmCoord && n.name != hdcSwarmYou {
-			// A tick on its shoulder.
-			bx, by := n.x+n.r*.72, n.y-n.r*.72
-			hdcSwarmCircle(pt, bx, by, 6.5, p.Foreground)
-			pt.StrokePath(new(ui.Path).MoveTo(bx-2.6, by+.2).LineTo(bx-.6, by+2.2).LineTo(bx+2.8, by-1.8), 1.5, p.Background)
+		at := spots[k]
+		if at.crossed {
+			// The line stops short of the letters, as on a map.
+			for a := range 8 {
+				sin, cos := math.Sincos(float64(a) * math.Pi / 4)
+				pt.RichText(at.X+2*float32(cos), at.Y+1+2*float32(sin), 0, ui.Span{Text: label(k), Size: 12, Weight: 500, Color: panel})
+			}
 		}
+		pt.RichText(at.X, at.Y+1, 0, ui.Span{Text: label(k), Size: 12, Weight: 500, Color: lc})
 	}
 	if len(nodes) <= 1 {
 		msg := i18n.T("herdr.swarm.noGraph", "Mentions between members show up here")
 		w, _ := pt.MeasureText(0, ui.Span{Text: msg, Size: 13})
 		pt.RichText(r.X+r.W/2-w/2, r.Y+r.H-40, 0, ui.Span{Text: msg, Size: 13, Color: p.MutedForeground})
 	}
-	if anim {
+	switch {
+	case anim:
 		pt.AnimationFrame()
+	case breathe:
+		pt.AnimationFrameRate(fps)
 	}
 }

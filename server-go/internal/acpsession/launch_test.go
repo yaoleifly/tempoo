@@ -318,3 +318,41 @@ func TestResolveAcpLaunchNativeAgy(t *testing.T) {
 		t.Fatal(AcpInstallHint("agy"))
 	}
 }
+
+// Codex's installer adds its folder to the user's PATH in the registry only:
+// a running Alma has to find it there (alma-releases #1086: Hubery0228).
+func TestAFolderAddedToWindowsPathIsFound(t *testing.T) {
+	root := t.TempDir()
+	old, codex := filepath.Join(root, "Old"), filepath.Join(root, "OpenAI", "Codex", "bin")
+	writeExe(t, filepath.Join(old, "git.exe"), nil)
+	writeExe(t, filepath.Join(codex, "codex.EXE"), nil)
+	env := map[string]string{"PATH": old, "Path": old}
+	fresh := old
+	h := Host{GOOS: "windows", Home: t.TempDir(), Getenv: func(k string) string { return env[k] },
+		Environ: func() []string { return []string{"Path=" + old} }, FreshPath: func() string { return fresh }}
+	if key, p := h.AugmentedAcpPath(); key != "Path" || !strings.HasSuffix(";"+p, ";"+old) {
+		t.Fatal(key, p)
+	}
+	if got := h.commandCandidatesOnPath("codex"); len(got) != 0 {
+		t.Fatal(got)
+	}
+
+	// Installed: Windows' PATH has one more folder, in front, and spells the
+	// old one its own way.
+	fresh = codex + ";" + strings.ToUpper(old) + `\;` + codex + ";"
+	if _, p := h.AugmentedAcpPath(); !strings.HasSuffix(";"+p, ";"+old+";"+codex) || strings.Count(p, codex) != 1 {
+		t.Fatal("the folders Alma started with stay first, the new one follows once:", p)
+	}
+	if got := h.commandCandidatesOnPath("codex"); len(got) != 1 || got[0] != filepath.Join(codex, "codex.EXE") {
+		t.Fatal(got)
+	}
+
+	// Without a PATH of its own there is no empty folder in front.
+	env = map[string]string{}
+	if _, p := h.AugmentedAcpPath(); strings.Contains(";"+p, ";;") || !strings.Contains(p, codex) {
+		t.Fatal(p)
+	}
+	// Off Windows nobody asks.
+	h.GOOS, h.FreshPath = "linux", func() string { t.Fatal("asked"); return "" }
+	h.AugmentedAcpPath()
+}

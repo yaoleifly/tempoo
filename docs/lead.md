@@ -116,7 +116,7 @@ State mapping:
 
 ### Needs you
 
-A thread that waits for the user says for what in `ask`: an Alma chat's
+A thread that waits for the user says what it waits for in `ask`: an Alma chat's
 AskUserQuestion or tool approval, or the choice on a coding agent's screen,
 all in one shape, so a client draws one card for the three and the user
 answers from the lead's panel without leaving it. The report to the lead and

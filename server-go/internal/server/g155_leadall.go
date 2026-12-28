@@ -3,8 +3,9 @@ package server
 // G155: GET /api/lead/all while the Node child is idle, for a store in
 // which nothing leads. The desktop asks it at launch for the sidebar's
 // lead marks, and each ask woke Node, whose LeadService.all() then
-// answered { leads: [] }: a lead shows only while it is active or has a
-// thread not archived. Go answers that from leads.json as load() reads it;
+// answered no leads: a lead shows only while it is active or has a thread
+// not archived. Go answers that from leads.json as load() reads it, with
+// the chats leads at rest had as threads (childThreads);
 // a lead that would show is Node's (its threads' live states and the
 // sweep that keeps them are Node's).
 
@@ -16,6 +17,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lead"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -27,34 +29,47 @@ func (s *Server) leadAllIdle(w http.ResponseWriter, r *http.Request, _ []byte, _
 	if !s.idleFor("LEADS") {
 		return httpx.ErrDefer
 	}
-	if !noLeadShownIdle(s.leadsFile()) {
+	kids, ok := noLeadShownIdle(s.leadsFile())
+	if !ok {
 		return httpx.ErrDefer
 	}
-	o := jsonx.NewRecord(1)
+	o := jsonx.NewRecord(2)
 	o.Set("leads", []any{})
+	o.Set("childThreads", kids)
 	httpx.JSON(w, r, http.StatusOK, o)
 	return nil
 }
 
-// noLeadShownIdle: all() lists no lead from this store. false where one
-// would show or where Node reads the store otherwise (or throws).
-func noLeadShownIdle(file string) bool {
+// noLeadShownIdle: all() lists no lead from this store; kids is its
+// childThreads. ok false where a lead would show or where Node reads the
+// store otherwise (or throws).
+func noLeadShownIdle(file string) (kids []any, ok bool) {
 	st, ok := leadStoreIdle(file)
 	if !ok {
-		return false
+		return nil, false
 	}
+	kids = []any{}
+	seen := map[string]bool{}
 	for i, l := range st.leads {
 		if st.active[i] {
-			return false
+			return nil, false
 		}
 		children, _ := l.Val("children").([]any)
 		for _, c := range children {
-			if !jsonx.Truthy(c.(*jsonx.Object).Val("archived")) {
-				return false
+			co, _ := jsonx.AsObject(c)
+			if !jsonx.Truthy(co.Val("archived")) {
+				return nil, false
 			}
+			ref := co.Val("ref")
+			p := lead.ParseRef(ref) // nil for one that is no string
+			if p == nil || p.Kind != "alma" || p.ThreadID == "" || ref == l.Val("ref") || seen[p.ThreadID] {
+				continue
+			}
+			seen[p.ThreadID] = true
+			kids = append(kids, p.ThreadID)
 		}
 	}
-	return true
+	return kids, true
 }
 
 // leadStoreG155 is LeadService's store as load() leaves it.

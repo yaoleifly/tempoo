@@ -106,7 +106,7 @@ func TestG7dCompose(t *testing.T) {
 	q.RetryKnown = true
 	q.Entered = &nodebridge.TurnEnteredFacts{}
 	q.Retry = &nodebridge.TurnRetryState{Empty: 1, Attempt: 2, Failures: 3, Progressed: true}
-	if c := Compose(q); !c.Owned["retry"] || c.P.Retry == nil || *c.P.Retry != (nodebridge.TurnRetryState{Empty: 1, Attempt: 2, Failures: 3, Progressed: true}) {
+	if c := Compose(q); !c.Owned["retry"] || !reflect.DeepEqual(c.P.Retry, &nodebridge.TurnRetryState{Empty: 1, Attempt: 2, Failures: 3, Progressed: true}) {
 		t.Fatalf("retry: owned %v %+v", c.Owned["retry"], c.P.Retry)
 	}
 	q.Retry = nil

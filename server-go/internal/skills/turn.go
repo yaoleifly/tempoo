@@ -80,8 +80,8 @@ type TurnResult struct {
 	Prompt string `json:"prompt"`
 	// Picked is auto mode's <available_skills> of the picks, for the turn's
 	// context: a thread's picks grow, and in the system prompt each new one
-	// had the whole history billed again (Discord: xinmm). "" for none, and
-	// for an ACP agent, whose prompt lists them.
+	// had the whole history billed again (Discord: xinmm). An ACP agent's
+	// come here too, each with its path (postmortem 727). "" for none.
 	Picked string `json:"picked"`
 	// Names are the injected skills, for the log.
 	Names []string `json:"names"`
@@ -384,7 +384,7 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 		return "<available_skills>\n" + strings.Join(lines, "\n") + "\n</available_skills>"
 	}
 	inPrompt := ids
-	if req.Auto && !req.ACP {
+	if req.Auto {
 		inPrompt = always
 		var picks []string
 		for _, id := range ids {
@@ -450,7 +450,7 @@ func skillLine(sk *jsonx.Object, acp bool) string {
 
 const (
 	otherSkillsIntro    = "Also installed and enabled: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), load it with the Skill tool by name."
-	otherSkillsIntroACP = "Also installed and enabled, not picked for this message: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), read the SKILL.md at the path listed for it."
+	otherSkillsIntroACP = "Also installed and enabled: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), read the SKILL.md at the path listed for it."
 )
 
 // otherSkillsText is turn-skills.ts's: under auto selection the enabled

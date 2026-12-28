@@ -51,6 +51,7 @@ type view struct {
 	lines   lineCache
 	shaped  shapeCache
 	widths  charWidths
+	fontGen uint64  // the text system's as they were filled. alma patch
 	maxLine float32 // the widest line laid out, for scrolling sideways
 	wrapAt  int     // the next line to measure the wraps of
 	// approx tells that a frame showed tokens from states the
@@ -333,8 +334,14 @@ func (v *view) setStyle(f ui.Font, lineHeight, scale float32, tabSize int) {
 	}
 	lh := float32(math.Round(float64(f.Size*lineHeight*scale))) / scale
 	tabSize = max(1, min(tabSize, 16))
-	if v.style == style && v.lineHeight == lh && v.tabSize == tabSize && v.scale == scale {
+	// Fonts the system let go of, or others it has since: what was laid out
+	// with them goes too. alma patch
+	gen := text.Shared().Generation()
+	if v.style == style && v.lineHeight == lh && v.tabSize == tabSize && v.scale == scale && v.fontGen == gen {
 		return
+	}
+	if v.fontGen != gen {
+		v.fontGen, v.shaped, v.widths = gen, shapeCache{}, charWidths{}
 	}
 	fontChanged := v.style != style || v.scale != scale
 	v.font, v.style, v.lineHeight, v.tabSize, v.scale = f, style, lh, tabSize, scale

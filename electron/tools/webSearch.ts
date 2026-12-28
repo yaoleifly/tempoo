@@ -5,13 +5,14 @@ import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { databaseService } from '../database-sqlite';
 import { tagNativeTool } from './nativeTool';
-import { applyProxyToSession, networkFetch, setupProxyAuth, TOOL_BROWSER_PARTITION, TOOL_BROWSER_USER_AGENT } from '../network';
+import { applyProxyToSession, setupProxyAuth, TOOL_BROWSER_PARTITION, TOOL_BROWSER_USER_AGENT } from '../network';
 import { toolCookieJar } from '../toolCookieJar';
 import { toolHooksContext } from './toolHooks';
 import { iabNativeHost } from '../iab-native-host';
 import { usesNativeIabBrowser } from './nativeIabBrowser';
 import { deepSeekSearch, deepSeekWebConfig, type DeepSeekWebConfig } from './deepseekWeb';
 import { mcpWebSearch, mcpWebServer } from './mcpWeb';
+import { webToolFetch } from './webGuard';
 
 type SearchEngine = 'google' | 'xiaohongshu' | 'deepseek' | 'mcp';
 
@@ -1085,7 +1086,7 @@ const serpLooksRelevant = (query: string, results: BaseResult[]): boolean => {
 const httpGet = async (url: string, timeoutMs: number, abortSignal?: AbortSignal): Promise<{ html: string; contentType: string; finalUrl: string }> => {
     const timeout = AbortSignal.timeout(timeoutMs);
     const cookie = toolCookieJar.headerFor(url);
-    const response = await networkFetch(url, {
+    const response = await webToolFetch(url, {
         headers: {
             'User-Agent': USER_AGENT,
             Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
@@ -1134,7 +1135,7 @@ const isGoogleHost = (url: string): boolean => {
 const googleRedirectTargetHttp = async (url: string, abortSignal?: AbortSignal): Promise<string | null> => {
     const timeout = AbortSignal.timeout(5000);
     try {
-        const response = await networkFetch(url, {
+        const response = await webToolFetch(url, {
             headers: { 'User-Agent': USER_AGENT, Referer: 'https://www.google.com/' },
             redirect: 'manual',
             signal: abortSignal ? AbortSignal.any([abortSignal, timeout]) : timeout,
@@ -1790,13 +1791,18 @@ const performSearch = async (
             if (found) {
                 const linked = found.filter(r => r.url);
                 const byUrl = new Map(linked.map(r => [r.url, r]));
-                const kept =
-                    linked.length > 0
-                        ? filterSerpResults(linked, normalizedAllowed, normalizedBlocked)
-                              .slice(0, maxResults)
-                              .map(r => byUrl.get(r.url) ?? r)
-                        : found;
-                console.log(`[WebSearch] MCP server ${mcpServer} returned ${found.length} results, ${kept.length} kept`);
+                let kept = found;
+                if (linked.length > 0) {
+                    kept = filterSerpResults(linked, normalizedAllowed, normalizedBlocked)
+                        .slice(0, maxResults)
+                        .map(r => byUrl.get(r.url) ?? r);
+                    // The words written from the pages go along with them.
+                    if (kept.length > 0) kept = [...kept, ...found.filter(r => !r.url)];
+                }
+                console.log(`[WebSearch] MCP server ${mcpServer} returned ${linked.length} pages, ${kept.length} results kept`);
+                if (found.length > 0 && linked.length === 0) {
+                    console.warn(`[WebSearch] MCP server ${mcpServer} answered with no list of pages: its text goes to the model, with no sources to show`);
+                }
                 const fetchedAt = new Date().toISOString();
                 return kept.map(r => ({ ...r, summary: r.snippet, fetchedAt }));
             }

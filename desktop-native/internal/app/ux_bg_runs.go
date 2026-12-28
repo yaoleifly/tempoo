@@ -167,7 +167,7 @@ func (a *App) bgRunRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	id := t.ID
 	title := sbTitle(t)
 	// Fixed height with zero vertical padding so mounting 22px Archive/Delete
-	// icons or the 26px armed confirm pill on hover never grows the row.
+	// icons or the armed Delete on hover never grows the row.
 	r := ui.ButtonBase(c.Key("bg-"+id)).Height(30).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(title)
 	hov := r.Hovered()
 	if hov || r.FocusVisible() {

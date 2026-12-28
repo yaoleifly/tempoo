@@ -85,6 +85,13 @@ func (a *App) hdg() *hdGlue {
 // hdcSelection is the pane the main area shows, as the chat sees it; nil
 // when none.
 func (a *App) hdcSelection() *hdcSel {
+	if a.rc.dock { // ux34_side_home.go
+		sel := a.rc.parent.hdcSelection()
+		if sel == nil || sel.HostID != a.rc.host || sel.Machine != "" {
+			return nil
+		}
+		return sel
+	}
 	if g := a.hdg(); g.over != nil {
 		return g.over
 	}

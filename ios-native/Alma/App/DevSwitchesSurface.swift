@@ -26,7 +26,7 @@ struct DevSwitchesSurface: View {
                     Menu {
                         Toggle("Show Hidden Files", isOn: $hidden)
                         Button("Refresh") {}
-                    } label: { Image(systemName: "ellipsis.circle") }
+                    } label: { Label("Options", systemImage: "ellipsis.circle") }
                     .accessibilityIdentifier("switches.menu")
                 }
             }

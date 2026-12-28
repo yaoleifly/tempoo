@@ -51,6 +51,8 @@ private class DevSettingsComputer(private val mode: String) : Backend {
         val answer: Any = when ("$method ${path.substringBefore('?')}") {
             "GET /api/settings" -> settings
             "PUT /api/settings" -> {
+                // ALMA_DEV_SETTINGS_FAIL: a computer that takes no change.
+                if (DevFlags.env("ALMA_DEV_SETTINGS_FAIL") == "1") throw me.yetone.alma.networking.ApiError(500, "The disk is full")
                 JsonValue.parse(body!!.decodeToString())!!.obj.orEmpty().forEach { (group, v) ->
                     settings[group] = v.obj?.let { (settings[group] as? Map<*, *>).orEmpty() + it } ?: v
                 }

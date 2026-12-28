@@ -254,6 +254,19 @@ class MarkdownTableFullscreenTest {
         assertNull(MarkdownTablePresenter.active)
     }
 
+    /** Who gives way when a table needs more than there is (Discord: 许浩然). */
+    @Test
+    fun theWidestColumnsGiveWayFirst() {
+        fun fit(room: Int, vararg widths: Int) = widths.also { fitTableColumns(it, room, 180) }.toList()
+        assertEquals("it fits", listOf(80, 200), fit(360, 80, 200))
+        assertEquals("all that is left", listOf(80, 280), fit(360, 80, 2000))
+        assertEquals("the wide ones share", listOf(310, 80, 310), fit(700, 2000, 80, 900))
+        assertEquals("one that fits its share keeps its own", listOf(100, 200, 400), fit(700, 100, 200, 5000))
+        assertEquals("no narrower than words can be read in", listOf(180, 80, 180), fit(360, 2000, 80, 900))
+        assertEquals("narrow enough: it scrolls", listOf(170, 170, 170), fit(360, 170, 170, 170))
+        assertEquals("no room known", listOf(80, 2000), fit(0, 80, 2000))
+    }
+
     @Test
     fun presenterIgnoresEmptyTableBlock() {
         MarkdownTablePresenter.present(TableBlock())

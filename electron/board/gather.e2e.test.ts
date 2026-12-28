@@ -34,8 +34,9 @@ describe('alma board gather', () => {
         panes = [
             { pane_id: 'w1:p1', workspace_id: 'w1', agent: 'claude', agent_status: 'working', turn_title: 'Port the server to Go' },
             { pane_id: 'w1:p2', workspace_id: 'w1', agent: 'codex', agent_status: 'idle', turn_title: 'Fix the login timeout' },
-            { pane_id: 'w2:p1', workspace_id: 'w2', agent: 'claude', agent_status: 'blocked' },
-            { pane_id: 'w2:p2', workspace_id: 'w2', agent: null, agent_status: 'unknown' }, // a shell
+            { pane_id: 'w1:p3', workspace_id: 'w1', agent: 'claude', agent_status: 'blocked' },
+            { pane_id: 'w1:p4', workspace_id: 'w1', agent: null, agent_status: 'unknown' }, // a shell
+            { pane_id: 'w2:p1', workspace_id: 'w2', agent: 'claude', agent_status: 'working', turn_title: 'Redraw the logo' }, // another project's
         ];
         started = [];
         let n = 0;
@@ -93,15 +94,15 @@ describe('alma board gather', () => {
         expect(first.code, first.stderr).toBe(0);
         expect(first.stdout).toContain('3 new cards from agent chats; 3 to fill in, by chat w1:p91');
         const got = (await cards()).map(c => `${c.chat.paneId} ${c.column} ${c.title}`).sort();
-        expect(got).toEqual(['w1:p1 doing Port the server to Go', 'w1:p2 review Fix the login timeout', 'w2:p1 doing claude in site']);
+        expect(got).toEqual(['w1:p1 doing Port the server to Go', 'w1:p2 review Fix the login timeout', 'w1:p3 doing claude in alma']);
         // The chat sent to fill them in: a new one in the board's workspace, told every card and how.
         expect(started).toHaveLength(1);
-        expect(started[0]).toMatchObject({ workspace: 'alma', title: 'Sync “Agents” from agents' });
+        expect(started[0]).toMatchObject({ workspace: 'w1', title: 'Sync “Agents” from agents' });
         const text = started[0].text as string;
         for (const c of await cards()) expect(text).toContain(`${c.id}  chat ${c.chat.paneId}`);
 
         // What that chat then runs, for one card.
-        const blocked = (await cards()).find(c => c.chat.paneId === 'w2:p1');
+        const blocked = (await cards()).find(c => c.chat.paneId === 'w1:p3');
         const edit = await alma('board', 'edit', blocked.id, '--title', 'Redesign the pricing page', '--body', 'Waiting on you: which plan goes first.');
         expect(edit.code, edit.stderr).toBe(0);
 
@@ -112,7 +113,7 @@ describe('alma board gather', () => {
 
         // Once it is done, a new agent chat comes in and the same chat is sent the board again.
         panes.find(p => p.pane_id === 'w1:p91')!.agent_status = 'idle';
-        panes.push({ pane_id: 'w2:p3', workspace_id: 'w2', agent: 'gemini', agent_status: 'working', turn_title: 'Write the 0.5 notes' });
+        panes.push({ pane_id: 'w1:p5', workspace_id: 'w1', agent: 'gemini', agent_status: 'working', turn_title: 'Write the 0.5 notes' });
         const third = await alma('board', 'gather', 'Agents');
         expect(third.stdout).toContain('1 new card from agent chats; 4 to fill in, by chat w1:p91');
         expect(started).toHaveLength(2);
@@ -132,7 +133,7 @@ describe('alma board gather', () => {
         svc.createBoard({ name: 'Agents' });
         const r = await alma('board', 'gather', 'Agents');
         expect(r.code, JSON.stringify(r)).toBe(1);
-        expect(r.stdout, JSON.stringify(r)).toContain('3 new cards from agent chats');
+        expect(r.stdout, JSON.stringify(r)).toContain('4 new cards from agent chats'); // every project's
         expect(r.stderr).toContain('set the board’s workspace or folder');
         expect(started).toHaveLength(0);
     });

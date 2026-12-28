@@ -182,10 +182,26 @@ function codexStateDb(home: string): string | null {
     }
 }
 
+/** Codex can store a Windows cwd with an extended path prefix. Query both spellings and group them under the workspace's own path. */
+function codexFoldersByCwd(folders: string[]): Map<string, string> {
+    const byCwd = new Map<string, string>();
+    for (const folder of folders) {
+        if (/^[A-Za-z]:\\/.test(folder)) byCwd.set('\\\\?\\' + folder, folder);
+        else if (folder.startsWith('\\\\') && !folder.startsWith('\\\\?\\') && !folder.startsWith('\\\\.\\')) {
+            byCwd.set('\\\\?\\UNC\\' + folder.slice(2), folder);
+        }
+    }
+    // An exact match wins if both spellings are workspaces.
+    for (const folder of folders) byCwd.set(folder, folder);
+    return byCwd;
+}
+
 /** The Codex threads of these folders, newest first, by folder. */
 export function codexPastSessions(homes: string[], folders: string[], now = Date.now(), limit = PAST_PER_FOLDER): Map<string, PastSession[]> {
     const out = new Map<string, PastSession[]>();
     if (!folders.length) return out;
+    const byCwd = codexFoldersByCwd(folders);
+    const cwds = [...byCwd.keys()];
     const seen = new Set<string>();
     for (const home of homes) {
         const file = codexStateDb(home);
@@ -203,19 +219,27 @@ export function codexPastSessions(homes: string[], folders: string[], now = Date
             const rows = db
                 .prepare(
                     `SELECT id, cwd, ${col('name')} AS name, ${col('title')} AS title, ${col('first_user_message')} AS ask, ${updated} AS updated
-                     FROM threads WHERE archived = 0 ${own} AND cwd IN (${folders.map(() => '?').join(',')}) AND ${updated} >= ?
+                     FROM threads WHERE archived = 0 ${own} AND cwd IN (${cwds.map(() => '?').join(',')}) AND ${updated} >= ?
                      ORDER BY ${updated} DESC`
                 )
-                .all(...folders, now - PAST_MAX_AGE_MS) as { id: string; cwd: string; name: string | null; title: string | null; ask: string | null; updated: number }[];
+                .all(...cwds, now - PAST_MAX_AGE_MS) as {
+                id: string;
+                cwd: string;
+                name: string | null;
+                title: string | null;
+                ask: string | null;
+                updated: number;
+            }[];
             for (const r of rows) {
                 if (seen.has(r.id)) continue;
                 seen.add(r.id);
-                const list = out.get(r.cwd) ?? [];
+                const folder = byCwd.get(r.cwd) ?? r.cwd;
+                const list = out.get(folder) ?? [];
                 if (list.length >= limit) continue;
                 const title = oneLine(r.name || r.title || r.ask || '');
                 if (!title) continue;
                 list.push({ agent: 'codex', session: r.id, title, updated: Math.round(r.updated) });
-                out.set(r.cwd, list);
+                out.set(folder, list);
             }
         } catch {
             /* this home can't be read */

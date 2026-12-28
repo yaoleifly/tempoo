@@ -410,6 +410,9 @@ func TestIntervalsAndDurations(t *testing.T) {
 	if _, err := getDeliveryPlatform(mustParse(t, `{"deliveryPlatform":null}`)); err == nil {
 		t.Errorf("null platform accepted")
 	}
+	if p, err := getDeliveryPlatform(mustParse(t, `{"deliveryPlatform":"plugin:onebot:qq"}`)); err != nil || p != "plugin:onebot:qq" {
+		t.Errorf("a plugin's channel: %q %v", p, err)
+	}
 }
 
 func TestRunsNewestFirstAndSlice(t *testing.T) {

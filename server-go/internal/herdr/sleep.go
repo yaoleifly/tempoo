@@ -657,6 +657,11 @@ type SleepPolicy struct {
 	PerSweep int
 	// LastActive: ok false when unknown.
 	LastActive func(p *jsonx.Object) (ms float64, ok bool)
+	// UsedWithin is whether what is cheap to look at already shows a pane
+	// in use less than idle ms ago, so LastActive (which reads the
+	// session's folder and every subagent's file in it) can't make it
+	// older than that. Nil: always LastActive.
+	UsedWithin func(p *jsonx.Object, idle float64) bool
 	// Keep: panes that stay awake (someone has them open, a task follows
 	// them, another computer's).
 	Keep func(p *jsonx.Object) bool
@@ -709,6 +714,9 @@ func PickSleepable(snapshot any, policy SleepPolicy) []Sleepable {
 				continue
 			}
 			idle = ms
+		}
+		if policy.UsedWithin != nil && policy.UsedWithin(p, idle) {
+			continue
 		}
 		last, ok := policy.LastActive(p)
 		if !ok || policy.Now-last < idle {

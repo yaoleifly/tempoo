@@ -1,5 +1,6 @@
-# Alma's own code, compiled at install and laid out for start.
-HSPLme/yetone/alma/**;->**(**)**
+# Alma's own code, all of it compiled at install. What everyday use runs is
+# marked in baselineProfiles/everyday-prof.txt, and is laid out together.
+HLme/yetone/alma/**;->**(**)**
 Lme/yetone/alma/**;
 # What draws it and feeds it. Left out, a phone interpreted these until it
 # had seen them run hot, days in: the first chats opened after every update

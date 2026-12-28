@@ -86,6 +86,8 @@ export interface AppSettings {
         defaultSkillSelection: 'auto' | 'all' | 'none'; // Default skill selection for new conversations
         listUnpickedSkills?: boolean; // false: auto skill selection lists only its picks (no <other_skills>)
         skillModel?: string; // Model that picks skills in auto mode (format: providerId:modelId); empty = tool model
+        fallbackModels?: string[]; // Models a reply moves on to, in order, when its own fails for good (providerId:modelId; server-go turns/fallback.go)
+        agentFollowUpBehavior?: 'agent' | 'stop'; // Enter while a coding agent works: hand it the message (default) or stop its turn first; Cmd+Enter does the other (native desktop)
         followUpBehavior?: 'queue' | 'steer'; // Enter while a reply runs: queue (default) or steer; Cmd+Enter does the other (native desktop)
         coderAgentProviderId?: string; // '__auto__' | '__claude_code__' | '__builtin__' | ACP provider ID
         soundEffects: {
@@ -266,8 +268,8 @@ export interface AppSettings {
             llmMergeLow: number; // Layer 3 lower cosine bound (0-1)
             llmEnabled: boolean; // run Layer 3 LLM merge
             llmBatchSize: number; // max cluster size sent to LLM per call
-            // Cross userId namespaces when collapsing exact-content duplicates.
-            // Default true; turn off in shared multi-user setups.
+            // Collapse exact-content duplicates across userId namespaces: into the
+            // owner's copy, or one person's accounts. Default true.
             dedupAcrossUserIds: boolean;
         };
     };
@@ -292,6 +294,7 @@ export interface AppSettings {
     // mode 'original' (default) is off: no requests at all.
     liveTranslation?: {
         mode?: 'original' | 'translation' | 'bilingual';
+        emphasis?: 'original' | 'translation'; // bilingual: the one that stands out (default 'original'); the other is faded
         source?: string; // 'auto' (default) or a language code: only blocks detected in it are translated
         target?: string; // 'zh-Hans' (default), 'zh-Hant', 'ja', 'ko', 'en', …
         model?: string; // providerId:modelId; empty = the tool model

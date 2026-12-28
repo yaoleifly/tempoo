@@ -26,6 +26,14 @@ import { handleHandoffQuestionRequest } from './handoffQuestionEndpoint';
 import { goUserQuestionBase, subscribeUserQuestions } from './user-question';
 
 /**
+ * Refuses a tunneled path that does not begin with a slash: joined to the
+ * local server's address, it can name another one.
+ */
+export function mustBeLocalPath(path: unknown): void {
+    if (typeof path !== 'string' || !path.startsWith('/')) throw new Error('Bad path');
+}
+
+/**
  * The server that holds what a handoff path lists and answers, when it is not
  * this process: with ALMA_GO_TOOL_APPROVAL_URL / ALMA_GO_QUESTIONS_URL the Go
  * server owns those cards and serves the routes and sockets itself, and this
@@ -477,6 +485,7 @@ export class RelayE2EResponder {
         // Opened before anything awaits: the body frames follow `hreq` at once.
         const streamed = req.stream && hasBody ? this.openStreamedBody(id) : null;
         try {
+            mustBeLocalPath(req.path);
             const headers: Record<string, string> = {};
             let wantsGzip = false;
             let wantsETagHeader = false;
@@ -604,6 +613,7 @@ export class RelayE2EResponder {
         }
         let socket: WebSocket;
         try {
+            mustBeLocalPath(path);
             socket = new WebSocket(owner ? `${owner.replace(/^http/, 'ws')}${path}` : `ws://127.0.0.1:${this.localPort}${path}`);
         } catch (error) {
             this.send({ t: 'werr', id, message: error instanceof Error ? error.message : String(error) });

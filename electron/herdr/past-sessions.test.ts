@@ -78,6 +78,30 @@ describe('claudePastSessions', () => {
 });
 
 describe('codexPastSessions', () => {
+    it('groups extended Windows drive and UNC paths under the workspace folder before applying the limit', () => {
+        const drive = 'C:\\work\\app';
+        const extended = '\\\\?\\C:\\work\\app';
+        const share = '\\\\server\\share\\app';
+        const db = new Database(path.join(tmp, 'state_5.sqlite'));
+        db.exec('CREATE TABLE threads (id TEXT, cwd TEXT, title TEXT, updated_at INTEGER, archived INTEGER)');
+        const add = db.prepare('INSERT INTO threads VALUES (?, ?, ?, ?, 0)');
+        add.run('older', drive, 'Older', 100);
+        add.run('plain', drive, 'Plain', 101);
+        add.run('extended', extended, 'Extended', 102);
+        add.run('network', '\\\\?\\UNC\\server\\share\\app', 'Network', 103);
+        add.run('other', '\\\\?\\C:\\work\\app2', 'Other', 104);
+        db.close();
+
+        const got = codexPastSessions([tmp], [drive, share], 105_000, 2);
+        expect(got.get(drive)?.map(s => s.session)).toEqual(['extended', 'plain']);
+        expect(got.get(share)?.map(s => s.session)).toEqual(['network']);
+        expect(got.size).toBe(2);
+
+        const exact = codexPastSessions([tmp], [extended, drive], 105_000, 1);
+        expect(exact.get(extended)?.map(s => s.session)).toEqual(['extended']);
+        expect(exact.get(drive)?.map(s => s.session)).toEqual(['plain']);
+    });
+
     it("lists a folder's own threads, not side threads, exec runs, archived or empty ones", () => {
         const db = new Database(path.join(tmp, 'state_5.sqlite'));
         db.exec(

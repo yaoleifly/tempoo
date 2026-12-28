@@ -284,9 +284,9 @@ func (a *App) tcPluginType(id string) string {
 }
 
 // tcModeTheme is the theme cfg holds for the mode: a plugin theme's id,
-// else the scheme name ("" the built-in one). A plugin theme whose
-// declared type belongs to the opposite mode is ignored so dark mode
-// never renders a light plugin theme or vice versa.
+// else the scheme name ("" the built-in one). A plugin or built-in theme
+// whose declared type belongs to the opposite mode is ignored so dark mode
+// never renders a light theme or vice versa.
 func (a *App) tcModeTheme(cfg map[string]any, dark bool) (plugin, name string) {
 	if cfg == nil {
 		return "", ""
@@ -302,6 +302,9 @@ func (a *App) tcModeTheme(cfg map[string]any, dark bool) (plugin, name string) {
 		if tcTypeMatchesMode(a.tcPluginType(legacy), dark) {
 			return legacy, ""
 		}
+	}
+	if b := tcThemes[name]; b != nil && !tcTypeMatchesMode(b.Type, dark) {
+		return "", ""
 	}
 	return "", name
 }
@@ -384,13 +387,13 @@ func (a *App) tcPalette(dark bool) (*theme.Palette, *ui.Theme) {
 			return nil, nil
 		}
 		for _, t := range d.customs {
-			if t.Name == strings.TrimPrefix(name, "custom:") {
+			if t.Name == strings.TrimPrefix(name, "custom:") && tcTypeMatchesMode(t.Type, dark) {
 				pal = tcPaletteFrom(dark, tcMap(t.Type, t.Base30))
 				tcLayInlineCode(pal, t.Base30)
 			}
 		}
 	default:
-		if b := tcThemes[name]; b != nil {
+		if b := tcThemes[name]; b != nil && tcTypeMatchesMode(b.Type, dark) {
 			pal = tcPaletteFrom(dark, tcMap(b.Type, b.Base30))
 			if c := poiColors[name]; c != nil {
 				tcLayColors(pal, c) // poi_theme.go: the scheme's own table

@@ -66,6 +66,18 @@ class AgentLaunchOnComputerTest {
         AgentsModel.launchRelinkMs = 300_000L
     }
 
+    /** The login picked goes along with the launch; none does on the default one. */
+    @Test fun theAccountGoesAlong() = runBlocking {
+        val mac = Mac()
+        val m = AgentsModel(mac, CoroutineScope(Dispatchers.Unconfined)).apply { devShow(snap, live = false) }
+        val done = 200 to JsonValue.of("state" to "done", "pane_id" to "p9")
+        mac.answers.addAll(listOf(done, done))
+        val ws = m.snapshot.workspace("w1")!!
+        m.newAgentTabAndPrompt(ws, null, AgentKind.Codex, worktree = false, prompt = "Hi", account = "acc1")
+        m.newAgentTabAndPrompt(ws, null, AgentKind.Codex, worktree = false, prompt = "Hi")
+        assertEquals(listOf("acc1", null), mac.bodies.map { it["account"]?.string })
+    }
+
     @Test fun aLostLinkAsksAgainUnderTheSameIdUntilTheComputerIsDone() = runBlocking {
         val mac = Mac()
         val m = AgentsModel(mac, CoroutineScope(Dispatchers.Unconfined)).apply { devShow(snap, live = false) }

@@ -65,6 +65,7 @@ func (a *App) hdcFileLinkTarget(dest string, l ui.Element) {
 // hdcFileLinkMenu is the link menu's items for a file link of an agent's
 // chat, false for any other link.
 func (a *App) hdcFileLinkMenu(link string) ([]ui.LinkMenuItem, bool) {
+	defer pathsPatient()() // slow_paths.go
 	if raw, ok := strings.CutPrefix(link, hdcFileScheme); ok {
 		if sel := a.hdcFileSelection(); sel != nil && !sel.Remote {
 			if d := hdcFolderLinkPath(link, hdcHome()); d != "" {

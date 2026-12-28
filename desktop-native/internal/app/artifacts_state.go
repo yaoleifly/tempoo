@@ -108,6 +108,7 @@ type artState struct {
 
 	// badges
 	git        *api.ArtGitStatus
+	gitRepos   map[string]string // a workspace's chosen repository (artifacts_git_repos.go)
 	fileWrites []json.RawMessage // /api/threads/:id/file-writes rows
 	preview    *api.ArtPreviewInfo
 	pollAt     time.Time
@@ -185,14 +186,18 @@ type artState struct {
 	// The folder the chat's agent works in now (hd_workdir.go), for
 	// hdWantOwner; hdBad the ones that could not be opened, hdTrees the
 	// project's worktrees.
-	hdWant       string
-	hdWantOwner  string
-	hdWantSig    uint64
-	hdBad        map[string]bool
-	hdTrees      []string
-	hdTerms      map[string]artHdTerm // chats with terminals, by owner (artHdReap)
-	hdReapAt     time.Time
-	hdNoAutoTerm string // fresh lazy chat owner: never auto-open a saved Terminal tab on bind
+	hdWant      string
+	hdWantOwner string
+	hdWantSig   uint64
+	hdBad       map[string]bool
+	hdTrees     []string
+	hdTerms     map[string]artHdTerm // chats with terminals, by owner (artHdReap)
+	hdReapAt    time.Time
+
+	// hd_dock_keep.go. hdTab: tab is the chat's own, picked in it or its
+	// project's last when the dock opened. hdPick: picked before the project
+	// was known. hdSnap: the dock is another chat's now, and does not slide.
+	hdTab, hdPick, hdSnap bool
 }
 
 var (
@@ -207,6 +212,9 @@ func (a *App) artS() *artState {
 
 // artSFor returns either the herdr or Alma dock state, creating it on first use.
 func (a *App) artSFor(hd bool) *artState {
+	if hd && a.rc.dock {
+		return a.rc.parent.artSFor(true) // ux34_side_home.go
+	}
 	artStatesMu.Lock()
 	defer artStatesMu.Unlock()
 	if hd {
@@ -407,6 +415,7 @@ func artSaveTab(wsID, tab string) {
 // artOpen opens the dock on tab ("" keeps the current one), as
 // ArtifactWorkspaceContext's setActiveTab + setIsOpen(true).
 func (a *App) artOpen(tab string) {
+	a = a.artHost()
 	s := a.artS()
 	if tab != "" {
 		a.artSetTab(tab)
@@ -417,22 +426,42 @@ func (a *App) artOpen(tab string) {
 
 // artSetTab is setActiveTab: it also remembers the tab per workspace.
 func (a *App) artSetTab(tab string) {
+	a = a.artHost()
 	s := a.artS()
+	if s.hd {
+		a.artHdSetTab(s, tab) // hd_dock_keep.go
+		return
+	}
 	s.tab = tab
 	s.tabMenuOpen = false
-	s.hdNoAutoTerm = ""
 	artSaveTab(s.wsID, tab)
 }
 
 // artSetOpen is setIsOpen.
 func (a *App) artSetOpen(open bool) {
+	a = a.artHost()
 	s := a.artS()
+	if s.hd {
+		if o := a.artHdAhead(); o != "" {
+			d := artHdDocks()[o]
+			d.Open = open
+			a.artHdDockKeep(o, d)
+			if open {
+				a.c1ArtOpenChanged(true)
+			}
+			return
+		}
+		a.artHdSwitch()
+		if s.lastCurrent == "" {
+			return // the new-chat page has no dock to open
+		}
+	}
 	if s.open == open {
 		return
 	}
 	s.open = open
 	if s.hd {
-		artPrefSet(artHdOpenPref, open)
+		a.artHdKeep(s)
 	}
 	a.c1ArtOpenChanged(open) // c1_art_session.go
 	// Content mounts 50ms after opening and unmounts 300ms after closing,
@@ -466,7 +495,7 @@ func (a *App) artToggle() {
 func (a *App) artThreadSwitch() {
 	s := a.artS()
 	if s.hd {
-		a.artHdSwitch() // hd_art.go
+		a.artHdSwitch() // hd_dock_keep.go
 		return
 	}
 	if a.current == s.lastCurrent {
@@ -506,6 +535,7 @@ func artTargetWorkspace(t *api.Thread) string {
 // artBind is initWorkspace for thread id: it resolves the thread's
 // workspace, loads its path and starts watching it.
 func (a *App) artBind(id string) {
+	a = a.artHost()
 	if artIsHd(id) {
 		a.artHdBind(id) // hd_art.go
 		return
@@ -635,9 +665,16 @@ func (a *App) artPoll() {
 	}
 	s.polling = true
 	s.pollAt = time.Now().Add(artPollInterval)
-	ws, th := s.wsID, s.threadID
+	ws, th, repo := s.wsID, s.threadID, s.gitRepo(s.wsID)
+	// The Commit tab, while it shows, asks for the status twice as often and
+	// sets the badge too: the same git status need not run a third time.
+	fresh := s.gitp.ws == ws && s.gitp.status != nil && time.Now().Before(s.gitp.statusAt.Add(time.Second))
 	go func() {
-		g, gerr := c.ArtGitStatus(a.ctx, ws, false)
+		var g *api.ArtGitStatus
+		var gerr error
+		if !fresh {
+			g, gerr = c.InRepo(repo).ArtGitStatus(a.ctx, ws, false)
+		}
 		var fw []json.RawMessage
 		var ferr error
 		if artIsHd(th) {
@@ -651,7 +688,7 @@ func (a *App) artPoll() {
 			if s.wsID != ws {
 				return
 			}
-			if gerr == nil {
+			if g != nil && gerr == nil && s.gitRepo(ws) == repo {
 				s.git = g
 			}
 			if ferr == nil {

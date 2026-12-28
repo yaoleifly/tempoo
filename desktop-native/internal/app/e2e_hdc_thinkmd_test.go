@@ -39,10 +39,8 @@ func hdcThinkMDCase(t *testing.T, dark bool) {
 		tt.Frame()
 		e.until(t, "p2 transcript", func() bool { return tt.HasText("Done.") })
 		for _, ps := range e.a.hdcSt().panes {
-			for k := range ps.open {
-				if strings.HasPrefix(k, "steps:") {
-					ps.open[k] = true
-				}
+			for _, k := range hdcStepRunKeys(ps) {
+				ps.open[k] = true
 			}
 			ps.open["think:k1"] = true
 		}

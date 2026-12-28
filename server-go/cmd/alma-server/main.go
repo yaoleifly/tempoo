@@ -40,6 +40,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/nodechild"
 	"github.com/yetone/alma/server-go/internal/secrets"
 	"github.com/yetone/alma/server-go/internal/server"
+	"github.com/yetone/alma/server-go/internal/sshlogin"
 	"github.com/yetone/alma/server-go/internal/store"
 )
 
@@ -320,6 +321,9 @@ func resolvedExecPath() string {
 }
 
 func main() {
+	if sshlogin.Askpass() { // started by ssh, for a password
+		return
+	}
 	argv := os.Args[1:]
 	o := parseArgs(argv)
 	if !o.err && o.command == "build-version" {

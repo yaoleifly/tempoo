@@ -281,6 +281,10 @@ type Builder struct {
 	// NoFold draws the ops that only translate under their transforms (see
 	// scene.TranslationFolder), for tests that compare the two.
 	NoFold bool
+	// NoGlyphRuns prepares the instance of every glyph by itself, as the
+	// general path does, whatever the glyph before it (see addGlyphs).
+	// alma patch
+	NoGlyphRuns bool
 	// OpStart holds, for each op of the scene built, the index of its
 	// first instance in Instances, and then their number: the instances of
 	// op i are those from OpStart[i] to OpStart[i+1].
@@ -552,39 +556,7 @@ func (b *Builder) Build(s *scene.Scene, image func(*scene.Image) uintptr) *scene
 					c2 = b.addStops(s, op)
 				}
 			}
-			for _, g := range s.Glyphs[op.Start:op.End] {
-				a, kind, contrast := s.MaskAtlas, float32(2), s.Text.Contrast
-				switch {
-				case g.Colored:
-					a, kind = s.ColorAtlas, 3
-				case g.Subpixel:
-					a, kind, contrast = s.ColorAtlas, 5, s.Text.SubpixelContrast
-				}
-				if a == nil {
-					continue
-				}
-				boost := float32(0)
-				if g.Thin {
-					boost = scene.ThinBoost
-				}
-				aw, ah := float32(a.W), float32(a.H)
-				in := Instance{
-					Rect:   [4]float32{float32(math.Round(float64(g.X))), float32(math.Round(float64(g.Y))), float32(g.UW), float32(g.VH)},
-					Radii:  s.Text.GammaRatios,
-					Inner:  [4]float32{contrast, boost},
-					UV:     [4]float32{float32(g.U) / aw, float32(g.V) / ah, float32(g.U+g.UW) / aw, float32(g.V+g.VH) / ah},
-					Color:  straight(g.Color),
-					Params: [4]float32{kind, 0, 0, 1},
-				}
-				if w := b.wideOf(s, g.Wide); w != nil {
-					in.Color = w.Color
-				}
-				if grad && !g.Colored {
-					in.Color, in.Color2, in.Grad = c1, c2, op.Gradient
-					in.Params[2], in.Params[3] = float32(op.Paint), opacity(op.Opacity)
-				}
-				b.add(in, 0, op.Transform.Mul(g.Transform))
-			}
+			b.addGlyphs(s, op, grad, c1, c2)
 		case scene.OpEffect:
 			if !op.Rect.Empty() && int(op.Start) < len(s.Effects) && s.Effects[op.Start].Effect != nil {
 				b.addEffect(s, op)
@@ -734,6 +706,87 @@ func (b *Builder) StopsSize() (w, h int) {
 	return StopsWidth, (n + StopsWidth - 1) / StopsWidth
 }
 
+// addGlyphs appends the instances of a run of glyphs. A window's text is
+// thousands of them, and what a glyph draws with that isn't its own (the
+// clip, the transform, the kind, the text's gamma) is the same for one as
+// for the one before it, nearly always: such a glyph is the instance before
+// it with its own place, texels and color, in the same batch.
+// alma patch
+func (b *Builder) addGlyphs(s *scene.Scene, op *scene.Op, grad bool, c1, c2 [4]float32) {
+	if b.stack[len(b.stack)-1].scissor.Empty() {
+		return
+	}
+	glyphs := s.Glyphs[op.Start:op.End]
+	b.Instances = slices.Grow(b.Instances, len(glyphs))
+	var last *scene.Glyph // whose instance is the last of b.Instances
+	var aw, ah float32
+	for i := range glyphs {
+		g := &glyphs[i]
+		if last != nil && !b.NoGlyphRuns && !g.Transform.Set && g.Colored == last.Colored && g.Subpixel == last.Subpixel && g.Thin == last.Thin {
+			if g.UW == 0 || g.VH == 0 {
+				continue
+			}
+			n := len(b.Instances)
+			b.Instances = append(b.Instances, b.Instances[n-1])
+			in := &b.Instances[n]
+			in.Rect = glyphRect(g)
+			in.UV = [4]float32{float32(g.U) / aw, float32(g.V) / ah, float32(g.U+g.UW) / aw, float32(g.V+g.VH) / ah}
+			if (g.Color != last.Color || g.Wide != last.Wide) && !(grad && !g.Colored) {
+				in.Color = b.glyphColor(s, g)
+			}
+			b.Batches[len(b.Batches)-1].Count++
+			last = g
+			continue
+		}
+		last = nil
+		a, kind, contrast := s.MaskAtlas, float32(2), s.Text.Contrast
+		switch {
+		case g.Colored:
+			a, kind = s.ColorAtlas, 3
+		case g.Subpixel:
+			a, kind, contrast = s.ColorAtlas, 5, s.Text.SubpixelContrast
+		}
+		if a == nil {
+			continue
+		}
+		boost := float32(0)
+		if g.Thin {
+			boost = scene.ThinBoost
+		}
+		aw, ah = float32(a.W), float32(a.H)
+		in := Instance{
+			Rect:   glyphRect(g),
+			Radii:  s.Text.GammaRatios,
+			Inner:  [4]float32{contrast, boost},
+			UV:     [4]float32{float32(g.U) / aw, float32(g.V) / ah, float32(g.U+g.UW) / aw, float32(g.V+g.VH) / ah},
+			Color:  b.glyphColor(s, g),
+			Params: [4]float32{kind, 0, 0, 1},
+		}
+		if grad && !g.Colored {
+			in.Color, in.Color2, in.Grad = c1, c2, op.Gradient
+			in.Params[2], in.Params[3] = float32(op.Paint), opacity(op.Opacity)
+		}
+		n := len(b.Instances)
+		b.add(in, 0, op.Transform.Mul(g.Transform))
+		if len(b.Instances) > n && !g.Transform.Set {
+			last = g
+		}
+	}
+}
+
+// glyphRect is the quad of a glyph, on whole pixels. alma patch
+func glyphRect(g *scene.Glyph) [4]float32 {
+	return [4]float32{float32(math.Round(float64(g.X))), float32(math.Round(float64(g.Y))), float32(g.UW), float32(g.VH)}
+}
+
+// glyphColor is the color a glyph of s is tinted with. alma patch
+func (b *Builder) glyphColor(s *scene.Scene, g *scene.Glyph) [4]float32 {
+	if w := b.wideOf(s, g.Wide); w != nil {
+		return w.Color
+	}
+	return straight(g.Color)
+}
+
 // markEnclosing sets b.encloses for the ops of s.
 func (b *Builder) markEnclosing(s *scene.Scene) {
 	b.encloses = slices.Grow(b.encloses[:0], len(s.Ops))[:len(s.Ops)]
@@ -754,8 +807,9 @@ func (b *Builder) markEnclosing(s *scene.Scene) {
 			transformed = m.Set
 		}
 		if op.Kind == scene.OpGlyphs {
-			for _, g := range s.Glyphs[op.Start:op.End] {
-				transformed = transformed || g.Transform.Set
+			glyphs := s.Glyphs[op.Start:op.End] // alma patch: by index, not copied
+			for k := 0; k < len(glyphs) && !transformed; k++ {
+				transformed = glyphs[k].Transform.Set
 			}
 		}
 		// Every clip open around it encloses it, from the innermost out to

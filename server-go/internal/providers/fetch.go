@@ -517,13 +517,20 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 	}
 	switch typ {
 	case "openai":
-		list, er, err := s.standard(ctx, custom, or("https://api.openai.com/v1")+"/models", append(bearer(apiKey), gatewayListHeaders(row, apiKey, baseURL)...),
+		u := or("https://api.openai.com/v1") + "/models"
+		h := append(bearer(apiKey), gatewayListHeaders(row, apiKey, baseURL)...)
+		list, er, err := s.standard(ctx, custom, u, h,
 			func(data any) ([]fetched, error) {
 				items, err := itemsWithID(data)
 				if err != nil {
 					return nil, err
 				}
-				return s.gatewayModels(ctx, items, "openai", IsMagpieProvider(row.Val("id"), apiKey, baseURL))
+				magpie := IsMagpieProvider(row.Val("id"), apiKey, baseURL)
+				list, err := s.gatewayModels(ctx, items, "openai", magpie)
+				if err != nil {
+					return nil, err
+				}
+				return s.withEmbedders(ctx, row, list, items, u, h, "openai", magpie)
 			},
 			static([]string{"gpt-4o-mini", "gpt-4o", "gpt-4-turbo", "gpt-3.5-turbo"}, nil, "openai"))
 		return list, "", er, err
@@ -876,8 +883,9 @@ func (s *Service) fetchCustom(ctx context.Context, row *jsonx.Object, apiKey, ba
 
 	var res *fetchResult
 	var err error
-	for _, u := range urls {
-		if res, err = s.get(ctx, u, h); err != nil || res.ok() {
+	var from string
+	for _, from = range urls {
+		if res, err = s.get(ctx, from, h); err != nil || res.ok() {
 			break
 		}
 	}
@@ -891,7 +899,11 @@ func (s *Service) fetchCustom(ctx context.Context, row *jsonx.Object, apiKey, ba
 			if err != nil {
 				return nil, "", nil, fetchDefer(err, "model list shape")
 			}
-			list, err := s.gatewayModels(ctx, items, capType, IsMagpieProvider(row.Val("id"), apiKey, baseURL))
+			magpie := IsMagpieProvider(row.Val("id"), apiKey, baseURL)
+			list, err := s.gatewayModels(ctx, items, capType, magpie)
+			if err == nil {
+				list, err = s.withEmbedders(ctx, row, list, items, from, h, capType, magpie)
+			}
 			return list, "", nil, err
 		}
 		err = httpThrown(res)
@@ -904,6 +916,7 @@ func (s *Service) fetchCustom(ctx context.Context, row *jsonx.Object, apiKey, ba
 	stored, _ := row.Val("availableModels").([]any)
 	var ids []string
 	var names []any
+	embedders := map[string]bool{}
 	for _, e := range stored {
 		m, ok := jsonx.AsObject(e)
 		if !ok {
@@ -914,6 +927,7 @@ func (s *Service) fetchCustom(ctx context.Context, row *jsonx.Object, apiKey, ba
 			continue
 		}
 		ids = append(ids, mid)
+		embedders[mid] = storedEmbeds(m)
 		var name any = mid
 		if n := m.Val("name"); jsonx.Truthy(n) {
 			name = n
@@ -924,6 +938,12 @@ func (s *Service) fetchCustom(ctx context.Context, row *jsonx.Object, apiKey, ba
 		return nil, warning, nil, nil
 	}
 	list, err := s.withCaps(ctx, ids, names, "custom")
+	for i := range list {
+		if embedders[list[i].id] { // only the gateway could say so
+			list[i].caps = list[i].caps.Clone()
+			list[i].caps.Set("embedding", true)
+		}
+	}
 	return list, warning, nil, err
 }
 

@@ -247,6 +247,8 @@ export interface PersonalHost {
     threadModel(threadId: string): string | null;
     defaultModel(): string | null;
     isGenerating(threadId: string): boolean;
+    /** Whether startup recovery has claimed this thread and will resume it after boot delay. */
+    isRecovering?(threadId: string): boolean;
     /**
      * Append an assistant notice; null when the thread is mid-turn (try later).
      * noticeId (Go's queued-notice key, the same on every retry): a notice
@@ -429,10 +431,11 @@ export class PersonalAgent implements PersonalAgentApi {
         // restart (Discord: SongRenShuo).
         let changed = false;
         for (const r of this.state.runs) {
-            if (r.status === 'running' && !(r.threadId && host.isGenerating(r.threadId))) {
+            if (r.status === 'running' && !(r.threadId && (host.isGenerating(r.threadId) || host.isRecovering?.(r.threadId)))) {
                 r.status = 'failed';
                 r.error = 'Interrupted (Alma quit while it ran)';
                 r.completedAt = new Date().toISOString();
+                r.resumed = false;
                 changed = true;
             }
         }
@@ -446,16 +449,35 @@ export class PersonalAgent implements PersonalAgentApi {
         }
     }
 
+    onRecoveryAborted(threadId: string): void {
+        if (!threadId || this.host?.isGenerating(threadId)) return;
+        let changed = false;
+        for (const r of this.state.runs) {
+            if (r.status === 'running' && r.threadId === threadId) {
+                r.status = 'failed';
+                r.error = 'Interrupted (Alma quit while it ran)';
+                r.completedAt = new Date().toISOString();
+                r.resumed = false;
+                changed = true;
+            }
+        }
+        if (changed) {
+            this.save();
+            this.changed();
+        }
+    }
+
     private staleSweep: ReturnType<typeof setInterval> | null = null;
 
     private failStaleRuns(): void {
         let changed = false;
         for (const r of this.state.runs) {
-            if (r.status === 'running' && r.threadId && this.host?.isGenerating(r.threadId)) continue;
+            if (r.status === 'running' && r.threadId && (this.host?.isGenerating(r.threadId) || this.host?.isRecovering?.(r.threadId))) continue;
             if (r.status === 'running' && Date.now() - Date.parse(r.startedAt) > 6 * 3600_000) {
                 r.status = 'failed';
                 r.error = 'Timed out';
                 r.completedAt = new Date().toISOString();
+                r.resumed = false;
                 changed = true;
             }
         }

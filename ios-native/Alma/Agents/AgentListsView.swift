@@ -235,7 +235,12 @@ struct PermissionMark: View {
 /// nothing for agents without a mark.
 struct AgentGlyph: View {
     let agent: String?
-    @ScaledMetric(relativeTo: .footnote) private var size: CGFloat = 11
+    @ScaledMetric private var size: CGFloat
+
+    init(agent: String?, base: CGFloat = 11) {
+        self.agent = agent
+        _size = ScaledMetric(wrappedValue: base, relativeTo: .footnote)
+    }
 
     var body: some View {
         switch agent {

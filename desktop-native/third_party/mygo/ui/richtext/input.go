@@ -15,6 +15,9 @@ const scrollbarWidth = 10
 func (v *view) input(ev ui.InputEvent) bool {
 	v.sync()
 	defer v.publish()
+	if ev.Kind == ui.InputKeyDown || ev.Kind == ui.InputCommand || ev.Kind == ui.InputSelect {
+		v.commitCompose()
+	}
 	switch ev.Kind {
 	case ui.InputKeyDown:
 		if v.key(ev.Key, ev.Mods) {

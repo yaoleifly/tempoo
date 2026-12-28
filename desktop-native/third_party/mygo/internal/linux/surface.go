@@ -44,6 +44,8 @@ var (
 	gtkWidgetQueueDraw          func(w ptr)
 	gtkWidgetQueueDrawArea      func(w ptr, x, y, width, height int32)
 	gtkWidgetGetHasWindow       func(w ptr) bool
+	gtkWidgetTranslateCoords    func(w, to ptr, x, y int32, toX, toY *int32) bool
+	gtkContainerPropagateDraw   func(c, child, cr ptr)
 	gtkWidgetAddTickCallback    func(w, callback, data, notify ptr) uint32
 	cairoClipExtents            func(cr ptr, x1, y1, x2, y2 *float64)
 	gtkWidgetGetAllocatedWidth  func(w ptr) int32
@@ -82,7 +84,7 @@ var (
 	cbSurfaceFocusIn, cbSurfaceFocusOut, cbSurfaceScale, cbIMCommit ptr
 	cbIMPreedit, cbIMPreeditEnd, cbSurfaceRender, cbAreaContext     ptr
 	cbSurfaceUnrealize, cbSurfaceTick, cbSurfaceGesture             ptr
-	cbRenderTick, cbDrawHidden                                      ptr
+	cbRenderTick, cbDrawHidden, cbWindowDraw                        ptr
 	surfaceCursors                                                  = map[platform.Cursor]ptr{}
 )
 
@@ -95,6 +97,8 @@ func loadSurface() {
 		mustBind(t, &gtkWidgetQueueDraw, "gtk_widget_queue_draw")
 		mustBind(t, &gtkWidgetQueueDrawArea, "gtk_widget_queue_draw_area")
 		mustBind(t, &gtkWidgetGetHasWindow, "gtk_widget_get_has_window")
+		mustBind(t, &gtkWidgetTranslateCoords, "gtk_widget_translate_coordinates")
+		mustBind(t, &gtkContainerPropagateDraw, "gtk_container_propagate_draw")
 		mustBind(t, &gtkWidgetAddTickCallback, "gtk_widget_add_tick_callback")
 		mustBind(c, &cairoClipExtents, "cairo_clip_extents")
 		mustBind(t, &gtkWidgetGetAllocatedWidth, "gtk_widget_get_allocated_width")
@@ -222,6 +226,9 @@ func (w *window) createSurface() {
 	connect(s.im, "preedit-end", cbIMPreeditEnd, data)
 	s.connectSystem(data)
 	w.surface = s
+	if !w.opts.Transparent { // GTK paints a transparent one no background
+		connect(w.win, "draw", cbWindowDraw, data)
+	}
 }
 
 // newArea creates the surface's widget, a GtkGLArea or a GtkDrawingArea
@@ -448,6 +455,23 @@ func (s *surface) drawing() bool { return s.ticking || s.cr != 0 || s.rendering 
 // drawsGL tells that the area draws its frames with OpenGL, in its render
 // signal: a GtkGLArea with a context.
 func (s *surface) drawsGL() bool { return s.gl && gtkGLAreaGetError(s.area) == 0 }
+
+// covers tells that the area, drawn with OpenGL, paints everything GTK
+// repaints of the window with cr.
+func (s *surface) covers(cr ptr) bool {
+	// Over web views the area has holes.
+	if s.layers != 0 || !gtkWidgetGetMapped(s.area) || !s.drawsGL() {
+		return false
+	}
+	var x, y int32
+	if !gtkWidgetTranslateCoords(s.area, s.w.win, 0, 0, &x, &y) {
+		return false
+	}
+	var x0, y0, x1, y1 float64
+	cairoClipExtents(cr, &x0, &y0, &x1, &y1)
+	return x0 >= float64(x) && y0 >= float64(y) &&
+		x1 <= float64(x+gtkWidgetGetAllocatedWidth(s.area)) && y1 <= float64(y+gtkWidgetGetAllocatedHeight(s.area))
+}
 
 // PresentDamage shows a frame drawn in memory that changed the last one
 // only within damage. Drawn by the tick callback, it is painted where GTK
@@ -820,6 +844,18 @@ func initSurfaceCallbacks() {
 		}
 		st.pix = nil
 		s.cr = 0
+		return true
+	})
+	// GTK fills the window's background, on the CPU, under its content in
+	// every frame: 16 MB of it in a window of 2560x1600, which took a third
+	// of the main thread on a display of 240 Hz. Content that covers all of
+	// it is drawn without.
+	cbWindowDraw = purego.NewCallback(func(win, cr, data ptr) bool {
+		s := b().surfaceOf(data)
+		if s == nil || !s.covers(cr) {
+			return false
+		}
+		gtkContainerPropagateDraw(win, s.w.box, cr)
 		return true
 	})
 	// The tick callback draws the frames asked for in memory, before GTK

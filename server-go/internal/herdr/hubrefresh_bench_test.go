@@ -668,6 +668,7 @@ func TestHubRefreshHQGolden(t *testing.T) {
 	if testing.Short() {
 		t.Skip("writes ~20k files")
 	}
+	kept := checkKept(t)
 	var frames []string
 	rg := newHQRig(t, func(client string, raw []byte) { frames = append(frames, client+" "+string(raw)) })
 	for k := 0; k < 12; k++ {
@@ -679,6 +680,9 @@ func TestHubRefreshHQGolden(t *testing.T) {
 	rg.mu.Unlock()
 	if len(all) < 10 {
 		t.Fatalf("only %d frames sent", len(all))
+	}
+	if kept.Load() == 0 {
+		t.Fatal("no answer was kept between polls")
 	}
 	var last []string
 	for _, v := range asAnyList(rg.r.Hub.CurrentSnapshot().Val("panes")) {

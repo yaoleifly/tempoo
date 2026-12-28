@@ -80,6 +80,8 @@ enum AgentFind {
         case .user:
             // Board context folds away under the bubble: not searched.
             let text = BoardContext.split(AgentQueuedStack.display(text)).text
+            // A note shows its chip alone until it is opened.
+            if let note = RelayNote.of(text) { return note.title }
             // A quote on top shows as its card; the bubble is the rest.
             return cites[item.id] == nil ? text : HerdrQuote.splitAll(text)?.rest ?? text
         case .assistant:

@@ -5,7 +5,8 @@
  *   - Snapshots age from hot → warm → cold based on session start time.
  *   - Cold snapshots are deleted from disk (row + file).
  *   - If total bytes exceeds `maxTotalBytes`, oldest snapshots are deleted
- *     regardless of age until we drop under `targetTotalBytes`.
+ *     regardless of age until we drop under `targetTotalBytes`, or 75% of
+ *     the cap when that is lower.
  *   - Sessions with zero remaining snapshots AND analysis_status in
  *     ('analyzed','not_worth','skipped') older than cold threshold are purged entirely.
  *   - Raw input events (click / keypress) older than `inputEventRetentionMs`
@@ -143,6 +144,12 @@ export const DEFAULT_ROTATOR_CONFIG: RotatorConfig = {
     autoVacuumMigrateMinFreeBytes: 64 * 1024 * 1024,
 };
 
+/** What a pass over the cap cleans down to: `targetTotalBytes`, or 75% of the cap when that is lower. */
+function quotaTarget({ maxTotalBytes, targetTotalBytes }: RotatorConfig): number {
+    if (maxTotalBytes <= 0) return targetTotalBytes;
+    return Math.min(targetTotalBytes, maxTotalBytes * 0.75);
+}
+
 export interface EventMaintenance {
     eventsPruned: number;
     ocrFramesPruned: number;
@@ -252,6 +259,7 @@ export class ActivityRotator {
             // Quota enforcement — delete oldest snapshots until under target
             const total = this.store.totalStorageBytes();
             if (total > this.config.maxTotalBytes) {
+                const target = quotaTarget(this.config);
                 // Delete oldest snapshots (any tier) until we're under target
                 let runningTotal = total;
                 // Grab a large page of oldest snapshots across all tiers
@@ -262,7 +270,7 @@ export class ActivityRotator {
                 ].sort((a, b) => a.timestamp - b.timestamp);
 
                 for (const snap of oldest) {
-                    if (runningTotal <= this.config.targetTotalBytes) break;
+                    if (runningTotal <= target) break;
                     const freed = await this.deleteSnapshotFile(snap.filePath);
                     this.store.deleteSnapshot(snap.id);
                     deleted++;

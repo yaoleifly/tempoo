@@ -463,13 +463,14 @@ final class BuiltRowView: UIView, UIContentView {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     /// As high as its row. The list may ask while the row waits for the
-    /// page, and it stays there.
+    /// page, and it stays there. What it is laid out in counts only once it
+    /// was measured there: until then it is as high as the page, and one in
+    /// another cell as high as the list took it to be. The list moved the
+    /// page by the difference, under the finger (PM-645).
     override func systemLayoutSizeFitting(_ target: CGSize, withHorizontalFittingPriority h: UILayoutPriority, verticalFittingPriority v: UILayoutPriority) -> CGSize {
-        let content = shown.row.content
-        if content.superview !== self {
-            if content.bounds.width == target.width, content.bounds.height > 0 { return content.bounds.size }
-            take()
-        }
+        let row = shown.row, content = row.content
+        if content.superview is RowRoom, row.isMeasured, content.bounds.width == target.width, content.bounds.height > 0 { return content.bounds.size }
+        if content.superview == nil { take() }
         return content.systemLayoutSizeFitting(target, withHorizontalFittingPriority: h, verticalFittingPriority: v)
     }
 
@@ -484,6 +485,7 @@ final class BuiltRowView: UIView, UIContentView {
             content.topAnchor.constraint(equalTo: topAnchor),
             content.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
+        CodeSheet.landed()
     }
 
     /// Another cell may have the row by now.

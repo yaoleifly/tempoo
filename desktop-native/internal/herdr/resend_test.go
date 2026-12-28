@@ -150,3 +150,71 @@ func TestStopTurnPressesEscAgainWhileItWorks(t *testing.T) {
 		}
 	}
 }
+
+// ⌘Enter's stop returns when the turn has ended, not a moment after Esc:
+// the message went into the turn still winding down (yetone/alma#393).
+func TestStopForSendWaitsForTheTurnToEnd(t *testing.T) {
+	ow, ol, oa := StopSendWait, StopSendLook, StopSendAgain
+	StopSendWait, StopSendLook, StopSendAgain = 400*time.Millisecond, 5*time.Millisecond, 60*time.Millisecond
+	defer func() { StopSendWait, StopSendLook, StopSendAgain = ow, ol, oa }()
+	const working = "✻ Onioning… (22s · ↓ 767 tokens)\n\n────\n❯ \n────"
+	const idle = "✻ Sautéed for 2s · done 11:01 PM\n\n────\n❯ \n────"
+	const unread = "some agent's own screen"
+	for name, c := range map[string]struct {
+		during, after string // the screen before the turn ends, and after
+		status        string // what the host says after it ("" = it can't tell)
+		stopsAt       int    // the Esc that stops it
+		winds         time.Duration
+		escs          int
+		atLeast       time.Duration
+	}{
+		"it winds down":                 {during: working, after: idle, status: "idle", stopsAt: 1, winds: 40 * time.Millisecond, escs: 1, atLeast: 40 * time.Millisecond},
+		"the host never hears of it":    {during: working, after: idle, status: "working", stopsAt: 1, winds: 40 * time.Millisecond, escs: 1, atLeast: 40 * time.Millisecond},
+		"a menu took the first Esc":     {during: working, after: idle, status: "idle", stopsAt: 2, escs: 2, atLeast: 60 * time.Millisecond},
+		"a screen that can't be read":   {during: unread, after: unread, status: "idle", stopsAt: 1, winds: 40 * time.Millisecond, escs: 1, atLeast: 40 * time.Millisecond},
+		"it never stops: sent in time":  {during: working, after: idle, status: "working", stopsAt: 99, escs: 3, atLeast: 400 * time.Millisecond},
+		"a host that can't tell either": {during: unread, after: unread, stopsAt: 1, escs: 1, atLeast: 400 * time.Millisecond},
+	} {
+		escs, stopped := 0, time.Time{}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			ended := !stopped.IsZero() && time.Now().After(stopped)
+			result := map[string]any{}
+			switch body["method"] {
+			case "pane.send_keys":
+				if escs++; escs == c.stopsAt {
+					stopped = time.Now().Add(c.winds)
+				}
+			case "pane.read":
+				screen := c.during
+				if ended {
+					screen = c.after
+				}
+				result["read"] = map[string]any{"text": screen}
+			case "pane.get":
+				status := "working"
+				if ended || c.status == "" {
+					status = c.status
+				}
+				result["pane"] = map[string]any{"agent_status": status}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"result": result})
+		}))
+		start := time.Now()
+		err := NewChatBackend("local", srv.URL).StopForSend(context.Background(), "p1")
+		took := time.Since(start)
+		srv.Close()
+		if err != nil || escs != c.escs || took < c.atLeast {
+			t.Errorf("%s: %d Escs (want %d) in %v (at least %v); err %v", name, escs, c.escs, took, c.atLeast, err)
+		}
+	}
+	// An Esc that never reached the agent keeps the message in the box.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"message": "no such pane"}})
+	}))
+	defer srv.Close()
+	if err := NewChatBackend("local", srv.URL).StopForSend(context.Background(), "p1"); err == nil {
+		t.Error("a refused Esc was no error")
+	}
+}

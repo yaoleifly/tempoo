@@ -26,6 +26,8 @@ export type HerdrHubMessage =
     | { type: 'pins'; tabs: string[]; workspaces: string[] }
     /** Thread groups (tabId -> {id, name}): on connect and whenever they change. */
     | { type: 'groups'; groups: Record<string, { id: string; name: string }> }
+    /** Chats put off until later (tabId -> unix ms): on connect and whenever they change. */
+    | { type: 'later'; tabs: Record<string, number> }
     /** How many chats are archived (archive.ts): on connect and whenever it changes. */
     | { type: 'archived'; count: number }
     /**

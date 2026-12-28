@@ -125,6 +125,12 @@
 {"name":"flags/codex/0","out":{"kept":["-m","gpt-5","--full-auto"],"resume":["-m","gpt-5","--full-auto","resume","sess-1"]}}
 {"name":"flags/codex/1","out":{"kept":["-c","k=v","--sandbox","danger-full-access"],"resume":["-c","k=v","--sandbox","danger-full-access","resume","sess-1"]}}
 {"name":"flags/codex/2","out":{"kept":["--yolo"],"resume":["--yolo","resume","sess-1"]}}
+{"name":"flags/codex/3","out":{"kept":["--no-daemon"],"resume":["--no-daemon","resume","sess-1"]}}
+{"name":"flags/codex/4","out":{"kept":["--no-daemon"],"resume":["--no-daemon","resume","sess-1"]}}
+{"name":"flags/codex/5","out":{"kept":["--approve-for-me","--add-dir","/a"],"resume":["--approve-for-me","resume","sess-1"]}}
+{"name":"flags/codex/6","out":{"kept":["--enable","web","--brand-new"],"resume":["--enable","web","--brand-new","resume","sess-1"]}}
+{"name":"flags/codex/7","out":{"kept":["--strict-config","-i","a.png","b.png"],"resume":["--strict-config","-i","a.png","b.png","resume","sess-1"]}}
+{"name":"flags/codex/extra folders on restart","out":{"kept":["--add-dir","/side project","--add-dir=/lib","--no-daemon"],"resume":["--no-daemon","resume","sess-1"]}}
 {"name":"flags/pi/0","out":{"kept":["--model","x"],"resume":["--model","x","--session","sess-1"]}}
 {"name":"flags/pi/1","out":{"kept":["--provider","anthropic"],"resume":["--provider","anthropic","--session","sess-1"]}}
 {"name":"pr/open","out":{"number":12,"url":"https://github.com/o/r/pull/12","title":"Fix it","state":"OPEN","draft":false,"branch":"fix-it","base":"main","checks":"success","mergeable":"MERGEABLE","review":null}}

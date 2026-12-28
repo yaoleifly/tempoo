@@ -9,6 +9,7 @@
 package me.yetone.alma.agents
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
@@ -17,16 +18,22 @@ import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -51,10 +59,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,14 +90,18 @@ import androidx.compose.ui.layout.layoutId
 import me.yetone.alma.chat.ComposerBarLayout
 import me.yetone.alma.chat.ComposerMarks
 import me.yetone.alma.chat.ComposerMoreButton
+import me.yetone.alma.chat.FieldSelection
+import me.yetone.alma.chat.PromptInfo
 import me.yetone.alma.chat.aboveTools
 import me.yetone.alma.design.Ambient
 import me.yetone.alma.design.ambientLoop
 import me.yetone.alma.design.ambientSwing
 import me.yetone.alma.design.rememberAmbient
+import me.yetone.alma.markdown.LinkedText
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
 import kotlin.math.abs
 import me.yetone.alma.support.sharedStateMapOf
 import me.yetone.alma.support.sharedStateOf
@@ -121,7 +141,7 @@ internal class PendingTab(
     val title: String,
     /** Short name of the chat agent when known ("Claude", "Codex", …). */
     val agentName: String?,
-    /** The branch the worktree starts from; empty for the default. */
+    /** The branch the worktree starts from; empty for the one the computer picks. */
     val base: String,
     /** True for chat-capable agents: wait for the first message before creating. */
     val lazy: Boolean,
@@ -135,29 +155,55 @@ internal class PendingTab(
     /** The stack the page was pushed on. */
     val launchedFrom: NavPath?,
     private val create: suspend (worktree: Boolean, prompt: String?, onStep: (WorktreeStep) -> Unit) -> CreatedTab?,
-    private val onFollowUpDraft: (paneID: String, draft: String) -> Unit = { _, _ -> },
+    private val onFollowUpDraft: (paneID: String, draft: String, blank: FieldSelection?) -> Unit = { _, _, _ -> },
     val uploadData: (suspend (data: ByteArray, mimeType: String, name: String?) -> String)? = null,
     val uploadFile: (suspend (file: java.io.File, mimeType: String, name: String) -> String)? = null,
     val loadCommands: (suspend () -> List<AgentCommand>)? = null,
     val loadMentions: (suspend () -> List<AgentCommand>)? = null,
+    val loadPrompts: (suspend () -> List<PromptInfo>?)? = null,
 ) {
     var ownCommands by mutableStateOf<List<AgentCommand>?>(null)
     var mentions by mutableStateOf<List<AgentCommand>?>(null)
+    /** The computer's saved prompts, read once "/" is typed. */
+    var prompts by mutableStateOf<List<PromptInfo>?>(null)
     val route: String get() = AgentRoute.NEW_PREFIX + id
     var worktree by mutableStateOf(true)
         private set
-    /** Full wire prompt (quoted attachment paths + trimmed text) queued on a lazy page. */
-    var pendingPrompt by mutableStateOf<String?>(null)
+    /** The first message as sent from a lazy page. */
+    data class First(
+        /** Its bubble's key: another one, sent after a try that failed, is another bubble. */
+        val key: String,
+        /** The full wire prompt (quoted attachment paths + trimmed text). */
+        val prompt: String,
+        /** What it shows as: the thumbnails and names in place of raw paths. */
+        val text: String,
+        val images: List<ImageBitmap> = emptyList(),
+        val fileNames: List<String> = emptyList(),
+    )
+    var first by mutableStateOf<First?>(null)
         private set
-    /** Display-only parts of the queued first message so thumbnails show instead of raw paths. */
-    var pendingText by mutableStateOf("")
-        private set
-    var pendingImages by mutableStateOf<List<ImageBitmap>>(emptyList())
-        private set
-    var pendingFileNames by mutableStateOf<List<String>>(emptyList())
-        private set
+    private var sends = 0
+    val pendingPrompt: String? get() = first?.prompt
+    /** Its words on their way from the composer to their bubble. */
+    val flight = SendFlight()
     /** Live draft in the composer (first message before submit, or follow-up while preparing). */
     var draft by mutableStateOf("")
+    /** The blank of a prompt just picked, for the field to select. */
+    var blankSelection by mutableStateOf<FieldSelection?>(null)
+        private set
+    /** What is selected in the page's field; null while no keyboard is up. */
+    var selected: TextRange? = null
+
+    fun pickPrompt(prompt: PromptInfo) {
+        draft = prompt.content
+        blankSelection = FieldSelection.ofBlank(prompt.content, prompt.content)
+    }
+
+    /** The picked blank as it is in [followUp], if it is still selected: the
+     *  outer whitespace is gone there, and attachment paths may come first. */
+    private fun blankIn(followUp: String): FieldSelection? =
+        blankSelection?.takeIf { shown > 0 && it.range == selected }?.let { FieldSelection.ofBlank(it.text, followUp) }
+
     /** Attachments staged in the lazy composer. */
     val attachments = mutableStateListOf<ComposerAttachment>()
     /** Last attachment upload error shown above the composer. */
@@ -169,6 +215,10 @@ internal class PendingTab(
     /** Steps streamed for the active (or just-failed) attempt, oldest first. */
     var steps by mutableStateOf<List<WorktreeLogLine>>(emptyList())
         private set
+    /** The last try, for the card under the first message: what it shows of a
+     *  try goes on showing it while the next one's takes its place. */
+    data class Try(val number: Int, val worktree: Boolean, val steps: List<WorktreeLogLine>, val startedAtMs: Long, val failed: String?)
+    val lastTry: Try get() = Try(attempt, worktree, steps, startedAtMs, failed)
     /** The steps alone, oldest first. */
     val log: List<WorktreeStep> get() = steps.map { it.step }
     var startedAtMs by mutableStateOf(0L)
@@ -188,9 +238,15 @@ internal class PendingTab(
     var swapped = false
     /** The stack the page sits in, as the page last saw it. */
     var nav: NavPath? = null
-    private var attempt = 0
+    private var attempt by mutableIntStateOf(0)
     private var job: Job? = null
     val busy: Boolean get() = job?.isActive == true
+    /** The first message is out and its chat on the way. */
+    val starting: Boolean get() = first != null && failed == null
+    /** The cursor is in the page's composer. */
+    var focused = false
+    /** What is typed goes there: the keyboard is up for it. */
+    var typing: () -> Boolean = { false }
 
     /** Uploads raw attachment bytes to the workspace's computer. */
     suspend fun uploadBytes(thumbnail: ImageBitmap?, data: ByteArray, mimeType: String, name: String? = null) {
@@ -216,10 +272,14 @@ internal class PendingTab(
         val trimmed = (text ?: draft).trim()
         val message = PendingTabs.composeMessage(attachments.mapNotNull { it.path }, trimmed)
         if (message.isEmpty()) return false
-        pendingPrompt = message
-        pendingText = trimmed
-        pendingImages = attachments.mapNotNull { it.thumbnail }
-        pendingFileNames = attachments.mapNotNull { if (it.thumbnail == null) (it.name ?: "File") else null }
+        sends += 1
+        first = First(
+            key = "first-$sends",
+            prompt = message,
+            text = trimmed,
+            images = attachments.mapNotNull { it.thumbnail },
+            fileNames = attachments.mapNotNull { if (it.thumbnail == null) (it.name ?: "File") else null },
+        )
         draft = ""
         attachments.clear()
         uploadError = null
@@ -248,9 +308,12 @@ internal class PendingTab(
                 if (out != null) {
                     if (out.promptError == null) {
                         val followUp = PendingTabs.composeMessage(attachments.mapNotNull { it.path }, draft)
-                        if (followUp.isNotEmpty()) onFollowUpDraft(out.paneID, followUp)
+                        if (followUp.isNotEmpty()) onFollowUpDraft(out.paneID, followUp, blankIn(followUp))
                     }
                     awayError = out.promptError
+                    // A tab made faster than the words come down waits for them:
+                    // its page has them in their place, and they were seen twice.
+                    flight.down()
                     pane = AgentRoute.pane(out.paneID)
                     null
                 } else "That computer isn't answering."
@@ -284,11 +347,12 @@ internal object PendingTabs {
         worktree: Boolean = true,
         agent: AgentKind? = null,
         launch: AgentLaunchChoice? = null,
-        onFollowUpDraft: (paneID: String, draft: String) -> Unit = { _, _ -> },
+        onFollowUpDraft: (paneID: String, draft: String, blank: FieldSelection?) -> Unit = { _, _, _ -> },
         uploadData: (suspend (data: ByteArray, mimeType: String, name: String?) -> String)? = null,
         uploadFile: (suspend (file: java.io.File, mimeType: String, name: String) -> String)? = null,
         loadCommands: (suspend () -> List<AgentCommand>)? = null,
         loadMentions: (suspend () -> List<AgentCommand>)? = null,
+        loadPrompts: (suspend () -> List<PromptInfo>?)? = null,
         create: suspend (worktree: Boolean, prompt: String?, onStep: (WorktreeStep) -> Unit) -> CreatedTab?,
     ): PendingTab {
         val t = PendingTab(
@@ -307,6 +371,7 @@ internal object PendingTabs {
             uploadFile = uploadFile,
             loadCommands = loadCommands,
             loadMentions = loadMentions,
+            loadPrompts = loadPrompts,
         )
         all[t.id] = t
         return t
@@ -326,6 +391,7 @@ internal object PendingTabs {
         if (pane != null) {
             if (swapPage(t.nav, t.route, pane) || swapPage(t.launchedFrom, t.route, pane)) {
                 t.swapped = true
+                if (t.typing()) ComposerFocus.give(pane.removePrefix(AgentRoute.PANE_PREFIX))
                 return
             }
             if (t.shown == 0) {
@@ -350,18 +416,40 @@ internal object PendingTabs {
     internal fun clear() { all.clear(); lost = null }
 }
 
+/** The cursor and the keyboard, from a new chat's composer to that of the chat
+ *  it became: whoever typed on goes on typing. */
+internal object ComposerFocus {
+    private var given: Pair<String, Long>? = null
+
+    fun give(paneID: String) { given = HerdrScope.local(paneID) to System.nanoTime() }
+
+    /** Whether [paneID]'s composer is the one to type in: said once. */
+    fun take(paneID: String): Boolean {
+        if (given?.first != HerdrScope.local(paneID)) return false
+        return isFor(paneID).also { given = null }
+    }
+
+    /** The same, asked by the page around that composer. It leaves the focus
+     *  where it is: taken for itself first, the keyboard went down and came
+     *  up again with every new chat. */
+    fun isFor(paneID: String): Boolean {
+        val (pane, at) = given ?: return false
+        return pane == HerdrScope.local(paneID) && System.nanoTime() - at < 2_000_000_000L
+    }
+}
+
 /** Puts page [to] where [from] is on top of [nav], without a slide (the
  *  same page, ready): false when [from] isn't the page shown there. */
 internal fun swapPage(nav: NavPath?, from: String, to: String): Boolean {
     if (nav == null) return false
     if (nav is SidebarPath) {
         if (nav.shown != from) return false
-        nav.push(to)
+        nav.handOver(from, to)
         return true
     }
     val ids = nav.ids
     if (ids.lastOrNull() != from) return false
-    nav.cut { set(ids.dropLast(1) + to) }
+    nav.handOver(from, to)
     return true
 }
 
@@ -386,12 +474,9 @@ fun AgentPendingTabView(route: String) {
         }
     }
     val pane = t.pane
-    if (pane != null && t.swapped) {
-        // On its way out: the tab's page is already in its place.
-        Box(Modifier.fillMaxSize().background(Theme.Surface.background))
-        return
-    }
-    if (pane != null) {
+    // With the tab's page in its place, this one stays as it is till that
+    // shows in full (NavPath.handOver).
+    if (pane != null && !t.swapped) {
         // Not swapped (another page went on top meanwhile): the tab's page, here.
         CompositionLocalProvider(LocalHerdrComputer provides AgentRoute.computer(pane)) {
             val local = HerdrScope.local(pane.removePrefix(AgentRoute.PANE_PREFIX))
@@ -483,114 +568,156 @@ private fun CenteredPendingTabBody(t: PendingTab, failed: String?, scope: Corout
 private fun LazyPendingTabBody(t: PendingTab, scope: CoroutineScope) {
     var focusRequest by remember { mutableIntStateOf(0) }
     LaunchedEffect(t.id) {
-        if (t.pendingPrompt == null) focusRequest += 1
+        if (t.first == null) focusRequest += 1
     }
     val topInset = LocalSheetToolbarInset.current + 54.dp
-    Column(
-        Modifier.fillMaxSize()
-            .statusBarsPadding()
-            .padding(top = topInset)
-            .imePadding()
-            .navigationBarsPadding(),
-    ) {
-        val prompt = t.pendingPrompt
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (prompt == null) {
-                Column(
-                    Modifier.fillMaxSize()
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { focusRequest += 1 }
-                        .padding(horizontal = 24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    if (t.wantsWorktree) {
-                        Sym("arrow.triangle.branch", IosFont.title3, Theme.Text.secondary.copy(alpha = 0.7f))
-                        Spacer(Modifier.height(8.dp))
-                        T("New worktree chat", IosFont.headline, Theme.Text.primary, align = TextAlign.Center)
-                        Spacer(Modifier.height(6.dp))
-                        val detail = if (t.base.isEmpty()) {
-                            "A fresh worktree from the default branch will be created when you send your first message."
-                        } else {
-                            "A fresh worktree from ${t.base} will be created when you send your first message."
-                        }
-                        T(detail, IosFont.subheadline, Theme.Text.secondary, Modifier.widthIn(max = 320.dp), align = TextAlign.Center)
-                    } else {
-                        // A plain new chat: the agent's mark and name, nothing to explain.
-                        AgentGlyph(t.agent?.raw, Theme.Text.secondary.copy(alpha = 0.7f), 26.dp)
-                        Spacer(Modifier.height(10.dp))
-                        T(t.agent?.title ?: t.agentName ?: "", IosFont.headline, Theme.Text.primary, align = TextAlign.Center)
-                    }
-                }
+    CompositionLocalProvider(LocalSendFlight provides t.flight) {
+        Column(
+            // The insets the chat's own composer has: it takes this one's place.
+            Modifier.fillMaxSize()
+                .statusBarsPadding()
+                .padding(top = topInset)
+                .iosBottomSafeArea()
+                .imePadding(),
+        ) {
+            // The message that stood here when the page came, if any: it
+            // was sent before.
+            val stood = remember(t.id) { t.first?.key }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                NewChatHint(t) { focusRequest += 1 }
+                t.first?.let { FirstMessage(t, it, stood, scope) }
+            }
+            LazyComposerBar(t, scope, focusRequest) { focusRequest += 1 }
+        }
+    }
+    // The first message's words, on their way from the field to their
+    // bubble: over the composer too, which they leave from.
+    SendFlightLayer(t.flight, SendFlightBubble(14.dp, 10.dp, Theme.Radius.bubble, Theme.Bubble.user)) { words, _ ->
+        LinkedText(words, IosFont.message, Theme.Bubble.userText)
+    }
+}
+
+/** What the page says until the first message goes. */
+@Composable
+private fun NewChatHint(t: PendingTab, onTap: () -> Unit) {
+    AnimatedVisibility(t.first == null, enter = EnterTransition.None, exit = fadeOut(tween(160, easing = Motion.enter))) {
+        Column(
+            Modifier.fillMaxSize()
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onTap)
+                .padding(horizontal = 24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (t.wantsWorktree) {
+                Sym("arrow.triangle.branch", IosFont.title3, Theme.Text.secondary.copy(alpha = 0.7f))
+                Spacer(Modifier.height(8.dp))
+                T("New worktree chat", IosFont.headline, Theme.Text.primary, align = TextAlign.Center)
+                Spacer(Modifier.height(6.dp))
+                T(readyDetail(t), IosFont.subheadline, Theme.Text.secondary, Modifier.widthIn(max = 320.dp), align = TextAlign.Center)
             } else {
-                val scroll = rememberScrollState()
-                LaunchedEffect(t.steps.size, t.failed) {
-                    scroll.animateScrollTo(scroll.maxValue)
-                }
-                var entered by remember(t.id) { mutableStateOf(false) }
-                LaunchedEffect(prompt) { entered = true }
-                val enter by animateFloatAsState(if (entered) 1f else 0f, tween(280, easing = WtStepEase), label = "wtEnter")
-                Column(
-                    Modifier.fillMaxSize()
-                        .verticalScroll(scroll)
-                        .padding(horizontal = 16.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().graphicsLayer {
-                            alpha = enter * 0.6f
-                            translationY = (1f - enter) * 10.dp.toPx()
-                        },
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        Spacer(Modifier.width(48.dp))
-                        Column(
-                            Modifier.weight(1f, fill = false),
-                            horizontalAlignment = Alignment.End,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            t.pendingImages.forEach { img ->
-                                Image(
-                                    bitmap = img,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.sizeIn(maxWidth = 220.dp, maxHeight = 220.dp)
-                                        .clip(RoundedCornerShape(Theme.Radius.bubble)),
-                                )
-                            }
-                            t.pendingFileNames.forEach { name ->
-                                Row(
-                                    Modifier.clip(RoundedCornerShape(10.dp))
-                                        .background(Theme.Text.primary.copy(alpha = 0.06f))
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
-                                    Sym("doc", IosFont.caption, Theme.Text.secondary)
-                                    Text(name, color = Theme.Text.primary, style = IosFont.footnote, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                                }
-                            }
-                            if (t.pendingText.isNotEmpty()) {
-                                Box(
-                                    Modifier.background(Theme.Bubble.user, RoundedCornerShape(Theme.Radius.bubble))
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                ) {
-                                    Text(t.pendingText, color = Theme.Bubble.userText, style = IosFont.message)
-                                }
-                            }
-                        }
-                    }
-                    InlineWorktreeCard(
-                        t = t,
-                        scope = scope,
-                        modifier = Modifier.graphicsLayer {
-                            alpha = enter
-                            translationY = (1f - enter) * 8.dp.toPx()
-                        },
-                    )
-                }
+                // A plain new chat: the agent's mark and name, nothing to explain.
+                AgentGlyph(t.agent?.raw, Theme.Text.secondary.copy(alpha = 0.7f), 26.dp)
+                Spacer(Modifier.height(10.dp))
+                T(t.agent?.title ?: t.agentName ?: "", IosFont.headline, Theme.Text.primary, align = TextAlign.Center)
             }
         }
-        LazyComposerBar(t, scope, focusRequest) { focusRequest += 1 }
+    }
+}
+
+/** The first message where the chat it starts will have it, and under it how
+ *  that start goes. */
+@Composable
+private fun FirstMessage(t: PendingTab, first: PendingTab.First, stood: String?, scope: CoroutineScope) {
+    val reduce = LocalReduceMotion.current
+    val scroll = rememberScrollState()
+    LaunchedEffect(t.steps.size, t.failed) {
+        scroll.animateScrollTo(scroll.maxValue)
+    }
+    // The steps come in once the words are on their way.
+    val card = remember { Animatable(if (first.key == stood) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (card.value < 1f) card.animateTo(1f, tween(240, delayMillis = if (t.flight.hides(first.key)) 140 else 40, easing = WtStepEase))
+    }
+    Column(
+        // The paddings of the chat's own list: its first message stands here too.
+        Modifier.fillMaxSize()
+            .verticalScroll(scroll)
+            .padding(horizontal = Theme.Spacing.gutter, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        // Another one, after a try that failed: the old one goes as it comes.
+        AnimatedContent(
+            first,
+            Modifier.fillMaxWidth(),
+            transitionSpec = {
+                EnterTransition.None togetherWith fadeOut(tween(160, easing = Motion.enter)) using
+                    SizeTransform(clip = false) { _, _ -> if (reduce) snap() else tween(240, easing = Motion.move) }
+            },
+            contentAlignment = Alignment.TopEnd,
+            contentKey = { it.key },
+            label = "first-message",
+        ) { FirstMessageBubble(it, sent = it.key != stood) }
+        InlineWorktreeCard(
+            t = t,
+            scope = scope,
+            modifier = Modifier.graphicsLayer {
+                alpha = card.value
+                translationY = if (reduce) 0f else (1f - card.value) * 8.dp.toPx()
+            },
+        )
+    }
+}
+
+@Composable
+private fun FirstMessageBubble(first: PendingTab.First, /** Just now, on this page. */ sent: Boolean) {
+    val flight = LocalSendFlight.current
+    val reduce = LocalReduceMotion.current
+    // Words that flew in are here with the frame they land in.
+    val enter = remember { Animatable(if (sent && flight?.hides(first.key) != true) 0f else 1f) }
+    LaunchedEffect(Unit) { if (enter.value < 1f) enter.animateTo(1f, tween(240, easing = WtStepEase)) }
+    Row(
+        Modifier.fillMaxWidth().graphicsLayer {
+            alpha = enter.value
+            translationY = if (reduce) 0f else (1f - enter.value) * 10.dp.toPx()
+        },
+        horizontalArrangement = Arrangement.End,
+    ) {
+        Spacer(Modifier.width(48.dp))
+        Column(
+            Modifier.weight(1f, fill = false),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            first.images.forEach { img ->
+                Image(
+                    bitmap = img,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.sizeIn(maxWidth = 220.dp, maxHeight = 220.dp)
+                        .clip(RoundedCornerShape(Theme.Radius.bubble)),
+                )
+            }
+            first.fileNames.forEach { name ->
+                Row(
+                    Modifier.clip(RoundedCornerShape(10.dp))
+                        .background(Theme.Text.primary.copy(alpha = 0.06f))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Sym("doc", IosFont.caption, Theme.Text.secondary)
+                    Text(name, color = Theme.Text.primary, style = IosFont.footnote, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                }
+            }
+            if (first.text.isNotEmpty()) {
+                LinkedText(
+                    first.text, IosFont.message, Theme.Bubble.userText,
+                    Modifier.sendFlightTarget(first.key)
+                        .background(Theme.Bubble.user, RoundedCornerShape(Theme.Radius.bubble))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+        }
     }
 }
 
@@ -599,34 +726,51 @@ private fun LazyPendingTabBody(t: PendingTab, scope: CoroutineScope) {
  *  done one keeping how long it took (desktop: hdsLazyCard, iOS: inlineCard). */
 @Composable
 private fun InlineWorktreeCard(t: PendingTab, scope: CoroutineScope, modifier: Modifier = Modifier) {
-    val error = t.failed
+    // A new try starts its steps over: the last one's go as they come.
+    AnimatedContent(
+        t.lastTry,
+        modifier.widthIn(max = 420.dp).fillMaxWidth(),
+        transitionSpec = {
+            fadeIn(tween(200, easing = Motion.enter)) togetherWith fadeOut(tween(140, easing = Motion.enter)) using SizeTransform(clip = false) { _, _ -> snap() }
+        },
+        contentKey = { it.number },
+        label = "try",
+    ) { TryCard(t, it, scope) }
+}
+
+@Composable
+private fun TryCard(t: PendingTab, now: PendingTab.Try, scope: CoroutineScope) {
+    val error = now.failed
     val failed = error != null
-    Column(modifier.widthIn(max = 420.dp).fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            T(
-                if (failed) (if (t.worktree) "Couldn't create the worktree" else "Couldn't open the chat") else cardTitle(t),
-                IosFont.subheadline.medium,
-                Theme.Text.primary,
-                maxLines = 1,
-            )
+            AnimatedContent(
+                if (failed) (if (now.worktree) "Couldn't create the worktree" else "Couldn't open the chat") else cardTitle(t, now),
+                transitionSpec = {
+                    fadeIn(tween(180, easing = Motion.enter)) togetherWith fadeOut(tween(120, easing = Motion.enter)) using SizeTransform(clip = false) { _, _ -> snap() }
+                },
+                label = "title",
+            ) { T(it, IosFont.subheadline.medium, Theme.Text.primary, maxLines = 1) }
             // The rest of the row: the time so far sits at its end.
             Box(Modifier.weight(1f)) {
-                if (t.worktree) T(fromText(t), IosFont.caption, Theme.Text.secondary.copy(alpha = 0.7f), maxLines = 1)
+                if (now.worktree) T(fromText(t), IosFont.caption, Theme.Text.secondary.copy(alpha = 0.7f), maxLines = 1)
             }
-            if (!failed && t.startedAtMs > 0L) {
-                ElapsedText(t.startedAtMs)
+            if (!failed && now.startedAtMs > 0L) {
+                ElapsedText(now.startedAtMs)
             }
         }
-        if (t.steps.isNotEmpty()) {
+        if (now.steps.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
-            WorktreeTimeline(t.steps, failed = failed, modifier = Modifier.fillMaxWidth())
+            WorktreeTimeline(now.steps, failed = failed, modifier = Modifier.fillMaxWidth())
         }
         if (error != null) {
-            Column(Modifier.padding(start = WtTextInset)) {
+            val shown = remember { Animatable(0f) }
+            LaunchedEffect(Unit) { shown.animateTo(1f, tween(200, easing = Motion.enter)) }
+            Column(Modifier.padding(start = WtTextInset).graphicsLayer { alpha = shown.value }) {
                 if (error.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
                     SelectionContainer {
@@ -742,7 +886,7 @@ private suspend fun attachPendingPhoto(context: Context, t: PendingTab, uri: Uri
     val resolver = context.contentResolver
     val data = withContext(Dispatchers.IO) { runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() } ?: return
     val image = withContext(Dispatchers.Default) {
-        runCatching { ImageDecoder.decodeBitmap(ImageDecoder.createSource(data)) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE } }.getOrNull()
+        runCatching { ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(data))) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE } }.getOrNull()
     } ?: return
     val thumb = pendingThumbnail(image)
     if (resolver.getType(uri) == "image/png") {
@@ -826,14 +970,29 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
             scope.launch { attachPendingFile(context, t, uri) }
         }
     }
-    val busy = t.busy
+    val busy = t.starting
     val canSend = t.canSend
-    val placeholder = if (!t.agentName.isNullOrEmpty()) "Message ${t.agentName}" else "Message"
+    val placeholder = if (!t.agentName.isNullOrEmpty()) "Message ${HerdrAccount.named(t.agentName, t.launch?.account?.name)}" else "Message"
+    // Where the field's words are, for the first message's flight to leave from.
+    val wordsOrigin = remember { SendFlightOrigin() }
+    val reduceMotion = LocalReduceMotion.current
     val submit = {
         if (t.canSend) {
             Haptics.impact(Haptics.Impact.Light)
-            t.submit(scope)
+            val words = t.draft.trim()
+            if (!reduceMotion && t.attachments.isEmpty() && herdrSendFlies(words)) t.flight.start(words, wordsOrigin)
+            if (t.submit(scope)) t.first?.let { t.flight.claim(it.key, words) }
         }
+    }
+    // Whether the cursor is here and typing goes to it, for the chat's own
+    // composer to go on with.
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val hardware = LocalConfiguration.current.let { it.keyboard == Configuration.KEYBOARD_QWERTY && it.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO }
+    DisposableEffect(t, ime, density, hardware) {
+        val typing = { t.focused && (hardware || ime.getBottom(density) > 0) }
+        t.typing = typing
+        onDispose { if (t.typing === typing) t.typing = { false } }
     }
     var slashClosed by remember(t.id) { mutableStateOf(false) }
     val agentRaw = t.agent?.raw
@@ -852,6 +1011,10 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
         }
     }
     val slash = if (slashClosed) null else AgentCommand.slashQuery(t.draft)
+    // Asked again at the next "/" when the computer didn't answer.
+    LaunchedEffect(t.id, slash != null) {
+        if (slash != null && t.prompts == null && t.loadPrompts != null) t.prompts = t.loadPrompts.invoke()
+    }
     val mention = if (slashClosed || slash != null || mentionSigil == null) null else AgentCommand.mentionQuery(t.draft, mentionSigil)
     val matchedSlash = if (slash != null) {
         val own = t.ownCommands.orEmpty()
@@ -861,15 +1024,27 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
     } else {
         emptyList()
     }
+    val matchedPrompts = if (slash != null) PromptInfo.matching(slash, t.prompts.orEmpty()) else emptyList()
     val matchedMentions = if (mention != null && mentionSigil != null) {
         AgentCommand.matchingMentions(mention.first, t.mentions.orEmpty(), mentionSigil)
     } else {
         emptyList()
     }
-    val listShown = matchedSlash.isNotEmpty() || matchedMentions.isNotEmpty()
+    val listShown = matchedSlash.isNotEmpty() || matchedPrompts.isNotEmpty() || matchedMentions.isNotEmpty()
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        AnimatedVisibility(matchedSlash.isNotEmpty(), enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
-            SlashCommandList(matchedSlash) { cmd ->
+        AnimatedVisibility(matchedSlash.isNotEmpty() || matchedPrompts.isNotEmpty(), enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
+            SlashCommandList(
+                matchedSlash,
+                prompts = matchedPrompts,
+                // It fills the field, its first {{blank}} selected; Send sends it.
+                pickPrompt = { prompt ->
+                    Haptics.selection()
+                    t.pickPrompt(prompt)
+                    // One that is itself a "/name" would hold the list open.
+                    slashClosed = true
+                    onRequestFocus()
+                },
+            ) { cmd ->
                 Haptics.selection()
                 t.draft = "/${cmd.name} "
             }
@@ -918,8 +1093,13 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
                     text = t.draft,
                     onTextChange = { t.draft = it },
                     placeholder = placeholder,
-                    modifier = Modifier.fillMaxWidth().agentCardField(),
+                    modifier = Modifier.fillMaxWidth().agentCardField()
+                        // Inside the padding: the words' own box.
+                        .onGloballyPositioned { wordsOrigin.rect = it.windowRect() }
+                        .onFocusChanged { t.focused = it.hasFocus },
                     focusRequest = focusRequest,
+                    select = t.blankSelection,
+                    onSelected = { t.selected = it },
                     pieces = { ComposerMarks.agentPieces(it, AgentCommand.builtIn(t.agent?.raw) + t.ownCommands.orEmpty(), mentionSigil, t.mentions.orEmpty()) },
                     onReturn = submit,
                     onEscape = {
@@ -968,9 +1148,11 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
                     }
                 }
             }
-            // What the agent starts on, until the first message goes: the
-            // same row a running chat has.
-            val launch = t.launch?.takeIf { t.pendingPrompt == null && it.available }
+            // What the agent starts on: the same row a running chat has. With
+            // the first message gone it stands as it is, dimmed, until the
+            // chat's own takes its place, or the start fails and it can be
+            // changed again.
+            val launch = t.launch?.takeIf { it.available }
             if (launch != null) {
                 if (launch.supportsPermissionMode) {
                     ComposerMoreButton(
@@ -986,17 +1168,39 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
                                     Haptics.selection()
                                     launch.choosePermissionMode("bypass")
                                 },
-                            )
+                            ) + accountItems(launch)
                         },
-                        Modifier.layoutId(ComposerBarLayout.LEADING),
+                        Modifier.layoutId(ComposerBarLayout.LEADING).held(busy),
                     )
                 }
-                AgentEffortButton(launch, Modifier.layoutId(ComposerBarLayout.YIELDS))
-                AgentModelButton(launch, Modifier.layoutId(ComposerBarLayout.FLEXIBLE))
+                AgentEffortButton(launch, Modifier.layoutId(ComposerBarLayout.YIELDS).held(busy))
+                AgentModelButton(launch, Modifier.layoutId(ComposerBarLayout.FLEXIBLE).held(busy))
             }
             AgentSendButton(canSend, busy, submit)
         }
     }
+}
+
+/** Not to be used for now: dimmed, and a touch does nothing. */
+private fun Modifier.held(held: Boolean): Modifier = composed {
+    val shown by animateFloatAsState(if (held) 0.4f else 1f, tween(160, easing = Motion.enter), label = "held")
+    graphicsLayer { alpha = shown }.then(
+        if (!held) Modifier else Modifier.semantics { disabled() }.pointerInput(Unit) {
+            awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
+        },
+    )
+}
+
+/** The logins to start on, while the computer has more than the default. */
+private fun accountItems(launch: AgentLaunchChoice): List<MenuItem> {
+    val accounts = launch.accounts
+    if (accounts.isEmpty()) return emptyList()
+    val cur = launch.account
+    fun row(title: String, account: HerdrAccount?) = MenuItem(title, checked = cur == account) {
+        Haptics.selection()
+        launch.chooseAccount(account)
+    }
+    return listOf(MenuItem.Divider, MenuItem.Header("Account"), row("Default account", null)) + accounts.map { row(it.name, it) }
 }
 
 @Composable
@@ -1069,15 +1273,19 @@ private fun BreathingDot() {
     Box(Modifier.size(4.5.dp).drawBehind { drawCircle(ink.copy(alpha = if (reduce) 0.6f else 0.35f + 0.35f * ambientSwing(at.longValue, 700))) })
 }
 
-private fun fromText(t: PendingTab): String =
-    if (t.base.isEmpty()) "From the default branch" else "From ${t.base}"
+internal fun fromText(t: PendingTab): String =
+    if (t.base.isEmpty()) "From the base branch" else "From ${t.base}"
 
-private fun cardTitle(t: PendingTab): String {
-    when (t.steps.lastOrNull()?.step?.step) {
+internal fun readyDetail(t: PendingTab): String =
+    if (t.base.isEmpty()) "A fresh worktree from the base branch will be created when you send your first message."
+    else "A fresh worktree from ${t.base} will be created when you send your first message."
+
+private fun cardTitle(t: PendingTab, now: PendingTab.Try): String {
+    when (now.steps.lastOrNull()?.step?.step) {
         "send" -> return "Sending message…"
         "agent" -> if (!t.agentName.isNullOrEmpty()) return "Starting ${t.agentName}…"
     }
-    return if (t.worktree) "Creating worktree…" else "Opening chat…"
+    return if (now.worktree) "Creating worktree…" else "Opening chat…"
 }
 
 /** An indeterminate bar: a third of it sweeps across, steadily. */

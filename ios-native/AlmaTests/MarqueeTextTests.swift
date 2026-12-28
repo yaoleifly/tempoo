@@ -77,6 +77,43 @@ final class MarqueeTextTests: XCTestCase {
         XCTAssertFalse(run.isRunning)
     }
 
+    /// Two laps to read it by, then nothing moves; a layout doesn't set it
+    /// off again, another title and coming back to the app do (postmortem 535).
+    func testRestsAfterItsLaps() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 200, height: 100)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let run = RunView(frame: CGRect(x: 0, y: 40, width: 60, height: 20))
+        XCTAssertEqual(run.laps, 2)
+        run.laps = 0.25
+        window.addSubview(run)
+        func settle(_ what: String) {
+            let end = Date().addingTimeInterval(20)
+            while run.isRunning, Date() < end {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+                // A run that has ended is taken off its layer when the layer
+                // is next looked at.
+                _ = run.subviews.first?.layer.presentation()
+            }
+            XCTAssertFalse(run.isRunning, what)
+        }
+        run.set(text: "a title that is too long", font: .preferredFont(forTextStyle: .subheadline), color: .black)
+        run.layoutIfNeeded()
+        XCTAssertTrue(run.isRunning)
+        settle("still running after its laps")
+        run.setNeedsLayout()
+        run.layoutIfNeeded()
+        XCTAssertFalse(run.isRunning, "a layout set it off again")
+        run.set(text: "another that is too long", font: .preferredFont(forTextStyle: .subheadline), color: .black)
+        run.layoutIfNeeded()
+        XCTAssertTrue(run.isRunning, "another title runs")
+        settle("the second title never rests")
+        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        XCTAssertTrue(run.isRunning, "back in the app it runs again")
+    }
+
     /// The still line and the running one are the same font, so the swap
     /// between them never shifts a glyph.
     func testOneFontForBothLines() {

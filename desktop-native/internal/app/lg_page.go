@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -53,6 +55,7 @@ type lgState struct {
 	prefRead          bool
 
 	place      string // the project a new squad is assembled for
+	toPlace    bool   // just opened: show the place's squad once the squads are in
 	assembling bool   // the assemble panel over existing squads (New squad)
 	busy       string // the action in flight: scaffold, blank, template, undo, delete, debrief
 
@@ -72,6 +75,30 @@ type lgDeployForm struct {
 	err  string
 	// scoutOnly: send only the scout, for a briefing to read first.
 	scoutOnly bool
+	kept      string // the task as last kept for this squad (lgDraftKey)
+}
+
+// lgDraftKey is where a squad's unsent task is kept: closing the dialog,
+// or Alma, does not lose what was written in it (X: @KoKoQwQ46).
+func lgDraftKey(host, squad string) string { return "legion-draft:" + host + ":" + squad }
+
+// lgOpenDeploy opens the deploy dialog with the squad's unsent task.
+func (st *lgState) lgOpenDeploy(squad string) {
+	if st.deploy.busy { // still on its way: show it, don't start another
+		st.deploy.open = true
+		return
+	}
+	task, _ := cvLocalGet(lgDraftKey(st.host, squad))
+	st.deploy = lgDeployForm{open: true, pres: st.deploy.pres, task: task, kept: task}
+}
+
+// lgKeepDraft keeps task as the squad's unsent one; an empty one is dropped.
+func lgKeepDraft(host, squad, task string) {
+	if strings.TrimSpace(task) == "" {
+		cvLocalDel(lgDraftKey(host, squad))
+		return
+	}
+	cvLocalSet(lgDraftKey(host, squad), task)
 }
 
 type lgKey struct {
@@ -285,16 +312,11 @@ func (a *App) lgPickOf(st *lgState) {
 			artPrefGet(lgLastPrefKey(st.host), &st.squadID)
 		}
 	}
+	a.lgToPlace(st)
 	if st.squad() != nil {
 		return
 	}
-	st.squadID = ""
-	for _, s := range st.squads {
-		if s.ProjectID != nil && *s.ProjectID == st.place && st.place != "" {
-			st.squadID = s.ID
-			break
-		}
-	}
+	st.squadID = a.lgSquadForPlace(st)
 	if st.squadID == "" && len(st.squads) > 0 {
 		st.squadID = st.squads[0].ID
 	}
@@ -314,7 +336,7 @@ func (a *App) lgSelect(id string) {
 }
 
 func (a *App) lgSelectOf(st *lgState, id string) {
-	st.squadID, st.debrief, st.assembling = id, nil, false
+	st.squadID, st.debrief, st.assembling, st.toPlace = id, nil, false, false
 	artPrefSet(lgLastPrefKey(st.host), id)
 }
 
@@ -435,53 +457,98 @@ func (a *App) lgAddProject() {
 		}
 		a.update(func() {
 			if err == nil && ws != nil {
-				target.ux72Joined(ws.ID) // ux72_spaces.go: into the workspace in view
-				st.place = ws.ID
+				lgAdded(st, target, ws)
+				return
 			}
+			st.place = lgFolderID + path // it is one already: the page finds it by its folder
 			target.sbFetchWorkspaces()
 		})
 	}, nil)
 }
 
-// lgOpen opens the page, with the project the person was in on that
-// computer as the place a new squad is for.
+// lgOpen opens the page at the project the person was in on that computer:
+// its squad when it has one, and the place a new squad is for. The squad
+// last looked at is only for coming from nowhere in particular: opened from
+// project B, the page showed A's, and a task sent there went to A (X:
+// @0x0000001b).
 func (a *App) lgOpen() {
 	st := a.lg()
-	if target := a.lgApp(); target != nil {
-		if id := target.ux53OpenProject(); id != "" {
-			st.place = id
-		} else if id := target.ux39Active(); id != "" {
-			st.place = id
-		}
-	}
-	if s := st.squadForPlace(); s != "" && !st.prefRead {
-		st.squadID = s
+	if id, seen := a.lgPlaceNow(); id != "" {
+		st.place, st.toPlace = id, seen && a.cvRoute() != lgRoute
+		a.lgToPlace(st)
 	}
 	a.navigate(lgRoute)
 }
 
-func (st *lgState) squadForPlace() string {
+// lgPlaceNow is the project the person is in: the shown agent's folder's
+// (its workspace's folder when that is no project yet), else the open
+// chat's, else the one the list keeps to; "" for none. seen is false for a
+// chat left behind on Alma's side while herdr's is shown.
+func (a *App) lgPlaceNow() (id string, seen bool) {
+	target := a.lgApp()
+	if target == nil {
+		return "", false
+	}
+	if h, pane, ok := herdr.AgentsRoute(a.cvRoute()); ok && pane != "" {
+		dir, best := a.hdsPaneCwd(h, pane), ""
+		for _, w := range a.lgProjects() {
+			if lgUnder(dir, w.Path) && len(w.Path) > len(best) {
+				best, id = w.Path, w.ID
+			}
+		}
+		if id == "" {
+			id = a.lgPaneFolder(h, pane)
+		}
+		return id, true
+	}
+	seen = !herdr.IsAgentsPath(a.cvRoute())
+	if id = target.ux53OpenProject(); id != "" {
+		return id, seen
+	}
+	return target.ux39Active(), seen
+}
+
+// lgUnder reports whether dir is root or in it.
+func lgUnder(dir, root string) bool {
+	rest, ok := strings.CutPrefix(dir, strings.TrimRight(root, `/\`))
+	return ok && root != "" && (rest == "" || rest[0] == '/' || rest[0] == '\\')
+}
+
+// lgToPlace shows the place's squad, once, after the page is opened there.
+func (a *App) lgToPlace(st *lgState) {
+	if !st.toPlace || len(st.squads) == 0 {
+		return
+	}
+	st.toPlace = false
+	if id := a.lgSquadForPlace(st); id != "" && id != st.squadID {
+		st.squadID, st.debrief, st.assembling = id, nil, false
+	}
+}
+
+// lgSquadForPlace is the squad of the place, by its project or its folder.
+func (a *App) lgSquadForPlace(st *lgState) string {
+	if st.place == "" {
+		return ""
+	}
 	for _, s := range st.squads {
-		if s.ProjectID != nil && *s.ProjectID == st.place && st.place != "" {
+		if s.ProjectID != nil && *s.ProjectID == st.place {
+			return s.ID
+		}
+	}
+	dir, ok := lgFolderOf(st.place)
+	if !ok {
+		for _, w := range a.lgProjects() {
+			if w.ID == st.place {
+				dir = w.Path
+			}
+		}
+	}
+	for _, s := range st.squads {
+		if dir != "" && s.Cwd == dir {
 			return s.ID
 		}
 	}
 	return ""
-}
-
-func (a *App) lgPlace() *api.Workspace {
-	st := a.lg()
-	ps := a.lgProjects()
-	for i := range ps {
-		if ps[i].ID == st.place {
-			return &ps[i]
-		}
-	}
-	if len(ps) > 0 {
-		st.place = ps[0].ID
-		return &ps[0]
-	}
-	return nil
 }
 
 // ---- labels ----
@@ -514,6 +581,8 @@ func lgAgent(ag string) string {
 		return "omp"
 	case "agy":
 		return "agy"
+	case "opencode":
+		return "OpenCode"
 	}
 	return ag
 }
@@ -559,7 +628,8 @@ func lgCallsign(s string) string {
 	if s == "" {
 		return s
 	}
-	return strings.ToUpper(s[:1]) + s[1:]
+	r, n := utf8.DecodeRuneInString(s) // a callsign may be in any language
+	return string(unicode.ToUpper(r)) + s[n:]
 }
 
 func lgTemplates() []selOpt {
@@ -682,9 +752,9 @@ func (a *App) lgPage(c *ui.Context, p *theme.Palette) {
 	a.lgPickDialog(c, p)
 	a.lgDeployDialog(c, p)
 	a.lgDeleteDialog(c, p)
-	// Add Project on another computer opens its remote folder browser here
-	// (rcOverlays only runs rcBrowseDialog on the Alma side).
-	if target := a.lgApp(); target != nil && (target.rcRemote() || webBuild) {
+	// The window overlays draw the front App's folder browser and the remote
+	// sidebar's. Legion draws it for a remote App shown in neither place.
+	if target := a.lgApp(); target != nil && target.rcRemote() && target != a && target != a.rcSideKid() {
 		target.rcBrowseDialog(c, p)
 	}
 }
@@ -729,19 +799,7 @@ func (a *App) lgAssemble(c *ui.Context, p *theme.Palette) {
 			st.placeOpen = !st.placeOpen
 		}
 		hdsPopover(c, p, pb, &st.placeOpen, &st.placePres, 240, false, func() {
-			for _, w := range a.lgProjects() {
-				w := w
-				it := hdsPopItem(c, p, "lg-pl:"+w.ID, nil, sbWsName(&w), p.Foreground, false)
-				it.Children(func() {
-					if w.ID == st.place {
-						ui.Icon(c, bdICheck).Size(13, 13).Shrink(0).TextColor(p.Foreground)
-					}
-				})
-				if it.Clicked() {
-					st.placeOpen = false
-					st.place = w.ID
-				}
-			}
+			a.lgPlaceMenu(c, p)
 		})
 		ui.Row(c.Key("lg-asm-btns")).Gap(6.5).AlignItems(ui.Center).Margin(6.5, 0, 0, 0).Children(func() {
 			if st.assembling && len(st.squads) > 0 {
@@ -750,27 +808,13 @@ func (a *App) lgAssemble(c *ui.Context, p *theme.Palette) {
 				}
 			}
 			if g4Btn(c.Key("lg-blank"), p, g4B{v: g4Outline, label: i18n.T("legion.blank", "Start blank"), spin: st.busy == "blank", disabled: st.busy != ""}).Clicked() {
-				pid := place.ID
-				var made *api.LegionSquad
-				a.lgDo("blank", func(ctx context.Context, cl *api.Client) (err error) {
-					made, err = cl.LegionCreateSquad(ctx, pid, "")
-					return err
-				}, func(err error) {
-					if err == nil {
-						a.lgPutOf(st, made)
-					}
+				a.lgMake("blank", *place, func(ctx context.Context, cl *api.Client, project, cwd string) (*api.LegionSquad, error) {
+					return cl.LegionCreateSquad(ctx, project, cwd)
 				})
 			}
 			if g4Btn(c.Key("lg-scaffold"), p, g4B{v: g4Primary, icon: lgIFlag, iconSize: 13, label: i18n.T("legion.assemble", "Assemble"), spin: st.busy == "scaffold", disabled: st.busy != ""}).Clicked() {
-				pid := place.ID
-				var made *api.LegionSquad
-				a.lgDo("scaffold", func(ctx context.Context, cl *api.Client) (err error) {
-					made, err = cl.LegionScaffold(ctx, pid, "", "", "standard")
-					return err
-				}, func(err error) {
-					if err == nil {
-						a.lgPutOf(st, made)
-					}
+				a.lgMake("scaffold", *place, func(ctx context.Context, cl *api.Client, project, cwd string) (*api.LegionSquad, error) {
+					return cl.LegionScaffold(ctx, project, cwd, "", "standard")
 				})
 			}
 		})
@@ -827,9 +871,15 @@ func (a *App) lgHeader(c *ui.Context, p *theme.Palette) {
 				st.assembling = true
 			}
 		})
+		// In sight too, not only in the menu under the squad's name
+		// (X: KoKoQwQ46 looked for it all over).
+		g := ghostIcon{w: 26, radius: radiusMd, icon: 14, fg: p.MutedForeground, hoverFg: p.Foreground}
+		if g.build(c.Key("lg-new"), p, bdIPlus, i18n.T("legion.newSquad", "New squad")).Clicked() {
+			st.switcher = false
+			st.assembling = true
+		}
 		ui.Spacer(c).Grow(1)
 		a.lgViewSwitch(c, p)
-		g := ghostIcon{w: 26, radius: radiusMd, icon: 14, fg: p.MutedForeground, hoverFg: p.Foreground}
 		more := g.build(c.Key("lg-more"), p, lgIMore, i18n.T("legion.more", "More"))
 		if more.Clicked() {
 			st.moreOpen = !st.moreOpen
@@ -853,7 +903,7 @@ func (a *App) lgHeader(c *ui.Context, p *theme.Palette) {
 			}
 			ui.Box(c.Key("lg-deploy-tip")).Shrink(0).Tooltip(tip).Children(func() {
 				if g4Btn(c.Key("lg-deploy"), p, g4B{v: g4Primary, sm: true, icon: lgIPlay, iconSize: 10, label: i18n.T("legion.deploy", "Deploy"), disabled: len(s.Slots) == 0}).Clicked() {
-					st.deploy = lgDeployForm{open: true, pres: st.deploy.pres}
+					st.lgOpenDeploy(s.ID)
 				}
 			})
 		}
@@ -964,7 +1014,7 @@ func (a *App) lgScaffoldBar(c *ui.Context, p *theme.Palette, s *api.LegionSquad)
 }
 
 // lgSlotCard is one member: callsign, role, agent and model, rank, area.
-func lgSlotCard(c *ui.Context, p *theme.Palette, i int, sl api.LegionSlot) bool {
+func (a *App) lgSlotCard(c *ui.Context, p *theme.Palette, i int, sl api.LegionSlot) bool {
 	u := sl.Unit
 	name := "—"
 	if u != nil {
@@ -991,10 +1041,7 @@ func lgSlotCard(c *ui.Context, p *theme.Palette, i int, sl api.LegionSlot) bool 
 		if u == nil {
 			return
 		}
-		who := lgAgent(u.Agent)
-		if u.Model != "" {
-			who += " · " + u.Model
-		}
+		who := a.lgAgentModel(u.Agent, u.Model)
 		if u.Computer != nil && u.Computer.Label != "" {
 			who += " · " + u.Computer.Label
 		}
@@ -1141,6 +1188,16 @@ func lgSince(ms int64) string {
 
 // ---- dialogs ----
 
+// lgPerkText is an ability in the user's language. The server keeps the
+// English words, which go into the unit's brief; one it doesn't know (an
+// older or a newer server's) is shown as sent.
+func lgPerkText(id, text string) string {
+	if id == "" {
+		return text
+	}
+	return i18n.T("legion.perk.text."+id, text)
+}
+
 // lgDeployDialog is Deploy: the task, then a new commander chat briefed
 // with the squad.
 func (a *App) lgDeployDialog(c *ui.Context, p *theme.Palette) {
@@ -1166,7 +1223,8 @@ func (a *App) lgDeployDialog(c *ui.Context, p *theme.Palette) {
 					return
 				}
 				close()
-				f.task = ""
+				lgKeepDraft(host, id, "")
+				f.task, f.kept = "", ""
 				a.lgFetchOf(st)
 				ref := out.Lead
 				if out.ThreadID != "" {
@@ -1176,14 +1234,22 @@ func (a *App) lgDeployDialog(c *ui.Context, p *theme.Palette) {
 			})
 		}()
 	}
-	name := ""
+	name, folder := "", ""
 	if s != nil {
-		name = s.Name
+		name, folder = s.Name, c1ArtShowPath(s.Cwd)
 	}
-	bdDialog(c, p, "lg-deploy-dlg", &f.pres, f.open, close, 480, func() {
-		g4DlgHeader(c, p, i18n.T("legion.deployTitle", "Deploy {{name}}", "name", name), "")
+	if s != nil && f.open && !f.busy && f.task != f.kept {
+		f.kept = f.task
+		lgKeepDraft(st.host, s.ID, f.task)
+	}
+	// Room for a long task: eight lines from the start, more as it grows,
+	// as far as the window goes.
+	_, wh := c.Size()
+	most := min(24, max(8, int((wh-300)/20)))
+	bdDialog(c, p, "lg-deploy-dlg", &f.pres, f.open, close, 640, func() {
+		g4DlgHeader(c, p, i18n.T("legion.deployTitle", "Deploy {{name}}", "name", name), folder)
 		ui.Column(c).Gap(10).Padding(6.5, 19.5).Children(func() {
-			in := g3Textarea(c.Key("lg-task"), p, &f.task, i18n.T("legion.taskPlaceholder", "What is the operation? e.g. Ship offline mode for the iOS app"), 8)
+			in := g3Textarea(c.Key("lg-task"), p, &f.task, i18n.T("legion.taskPlaceholder", "What is the operation? e.g. Ship offline mode for the iOS app"), most).Lines(8, most)
 			if f.pres.entering {
 				in.Focus()
 			}
@@ -1261,28 +1327,65 @@ func lgHasScout(s *api.LegionSquad) bool {
 	return false
 }
 
-// lgAlmaModels is the model menu for an Alma unit: its chats run on one of
-// the models enabled in that computer's Alma (provider:model), so they are
-// offered by name instead of a box to type the id into (Discord: Asty). A
-// model set before, no longer enabled, stays listed so the menu still shows it.
-func (a *App) lgAlmaModels(cur string) []selOpt {
-	opts := []selOpt{{"", i18n.T("legion.unit.modelDefault", "The agent's default")}}
-	have := false
+// Use the Legion host's enabled chat models, including on a paired computer.
+func (a *App) lgModels() []api.Model {
 	if target := a.lgApp(); target != nil {
-		for _, m := range target.models {
-			if m.ProviderType == "acp" {
-				continue
+		return target.models
+	}
+	return nil
+}
+
+// ACP units run as Alma chats. Keep the existing provider:model wire format
+// so older clients and units recruited with --agent alma work too.
+func (a *App) lgACP(agent, model string) (api.Model, bool) {
+	if provider, _, ok := strings.Cut(model, ":"); agent == "alma" && ok {
+		for _, m := range a.lgModels() {
+			if m.ProviderType == "acp" && m.ProviderID == provider {
+				return m, true
 			}
-			name := m.Name
-			if name == "" {
-				name = m.ID
-			}
-			if m.ProviderName != "" {
-				name = m.ProviderName + " · " + name
-			}
-			opts = append(opts, selOpt{m.Key(), name})
-			have = have || m.Key() == cur
 		}
+	}
+	return api.Model{}, false
+}
+
+func lgACPName(m api.Model) string {
+	name := m.ProviderName
+	if name == "" {
+		name = m.ProviderID
+	}
+	return name + " (ACP)"
+}
+
+func (a *App) lgAgentModel(agent, model string) string {
+	if m, ok := a.lgACP(agent, model); ok {
+		return lgACPName(m) + " · " + strings.TrimPrefix(model, m.ProviderID+":")
+	}
+	if model != "" {
+		return lgAgent(agent) + " · " + model
+	}
+	return lgAgent(agent)
+}
+
+// An ACP selection stays on that provider. The empty Alma default would
+// silently switch to another provider. Keep a previously saved model visible
+// even if it is no longer enabled (Discord: Asty).
+func (a *App) lgAlmaModels(cur string) []selOpt {
+	provider, acp := a.lgACP("alma", cur)
+	var opts []selOpt
+	if !acp {
+		opts = append(opts, selOpt{"", i18n.T("legion.unit.modelDefault", "The agent's default")})
+	}
+	have := false
+	for _, m := range a.lgModels() {
+		if (m.ProviderType == "acp") != acp || (acp && m.ProviderID != provider.ProviderID) {
+			continue
+		}
+		name := m.DisplayName()
+		if !acp && m.ProviderName != "" {
+			name = m.ProviderName + " · " + name
+		}
+		opts = append(opts, selOpt{m.Key(), name})
+		have = have || m.Key() == cur
 	}
 	if cur != "" && !have {
 		opts = append(opts, selOpt{cur, cur})

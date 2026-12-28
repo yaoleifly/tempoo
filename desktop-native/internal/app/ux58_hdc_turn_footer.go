@@ -71,7 +71,7 @@ func ux58Ends(items []herdr.ChatItem, working bool) map[string]ux58End {
 			turnUser = ux58TurnUserItem(it)
 			continue
 		}
-		if !it.Time.IsZero() {
+		if it.Kind != herdr.KindRecap && !it.Time.IsZero() {
 			last = it.Time
 		}
 		if it.Kind == herdr.KindTool {

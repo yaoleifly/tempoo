@@ -65,7 +65,7 @@ private fun allComputersItem(app: AppModel, checked: Boolean): List<MenuItem> =
 
 /** The bar's title. With more than one computer it names the one on screen. */
 @Composable
-fun ComputerTitle(app: AppModel, title: String, device: Boolean = false, agents: Boolean = false) {
+fun ComputerTitle(app: AppModel, title: String, device: Boolean = false, agents: Boolean = false, quiet: Boolean = false) {
     var open by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     val several = app.pairings.size > 1
@@ -75,22 +75,24 @@ fun ComputerTitle(app: AppModel, title: String, device: Boolean = false, agents:
     } else null
     Box {
         RouteTitle(
-            app, listed ?: if (several || device) app.pairing?.title ?: title else title, chevron = app.pairing != null,
+            app, listed ?: if (several || device) app.pairing?.title ?: title else title, chevron = app.pairing != null, quiet = quiet,
             modifier = Modifier.clickable(remember { MutableInteractionSource() }, null, enabled = app.pairing != null) {
                 Haptics.selection()
                 open = true
             },
         )
-        IosMenu(open, { open = false }, computerMenuItems(app, agents) { adding = true }, offset = DpOffset(0.dp, 30.dp), alignment = Alignment.TopCenter)
+        IosMenu(open, { open = false }, computerMenuItems(app, agents) { adding = true }, offset = DpOffset(0.dp, 30.dp), alignment = if (quiet) Alignment.TopStart else Alignment.TopCenter)
     }
     if (adding) AddDeviceSheet(app) { adding = false }
 }
 
 /** A sidebar's bar has no room for a title: the computer gets a row of its
- *  own above the list, only once there is more than one to pick from. */
+ *  own above the list. With one computer too, since the dot after the name is
+ *  the only place the page tells whether the phone reaches it (Discord:
+ *  CHENTUOYAN), and iOS's sidebar names it as well. */
 @Composable
 fun ComputerRow(app: AppModel, modifier: Modifier = Modifier) {
-    if (app.pairings.size < 2) return
+    if (app.pairing == null) return
     var open by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     Box(modifier) {

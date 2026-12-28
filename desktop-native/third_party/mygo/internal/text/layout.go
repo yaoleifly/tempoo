@@ -396,8 +396,14 @@ type System struct {
 	typeset time.Duration
 	slowest SlowLayout
 
-	glyphs map[glyphKey]*atlasEntry
-	places map[placeKey]placement
+	// strikes holds the glyphs drawn, strike the one drawn from last, at
+	// strikeAt, and near the glyphs found last. alma patch
+	strikes  map[strikeKey]*strike
+	strike   *strike
+	strikeAt strikeKey
+	salt     uint32
+	near     [256]nearGlyph
+	places   map[placeKey]placement
 	// runs holds joined glyphs (GlyphRun).
 	runs  map[runKey]*atlasEntry
 	masks map[uint64]*atlasEntry
@@ -462,7 +468,6 @@ func newSystem() *System {
 		layouts:   map[Params]*cached{},
 		now:       time.Now().UnixNano(),
 		marks:     map[markKey]float32{},
-		glyphs:    map[glyphKey]*atlasEntry{},
 		places:    map[placeKey]placement{},
 		runs:      map[runKey]*atlasEntry{},
 		masks:     map[uint64]*atlasEntry{},
@@ -534,8 +539,7 @@ func (s *System) SetFontRendering(antialias, hinting, subpixels string) {
 		clear(s.fonts)
 		s.clearLayouts()
 		clear(s.marks)
-		clear(s.glyphs)
-		clear(s.places)
+		s.clearGlyphs()
 		clear(s.runs)
 	}
 }
@@ -681,6 +685,19 @@ func (s *System) Preload() {
 	s.font(Style{})
 }
 
+// forgetFonts lets all the fonts go, with what refers to them. The atlas
+// takes back the room of their glyphs as it makes room; the next frame lays
+// out and draws its text anew.
+func (s *System) forgetFonts(f fontForgetter) {
+	s.gen++
+	s.clearLayouts()
+	clear(s.marks)
+	clear(s.fonts)
+	s.clearGlyphs()
+	clear(s.runs)
+	f.forgetFonts()
+}
+
 // EndFrame forgets layouts no frame used for a while. The ui package calls
 // it after each frame.
 func (s *System) EndFrame() {
@@ -696,18 +713,8 @@ func (s *System) EndFrame() {
 	}
 	s.frame++
 	if f, ok := s.eng.(fontForgetter); ok && f.fontCount() > maxFonts {
-		// Fonts pile up with sizes, as with animated ones: let them all go,
-		// with what refers to them. The atlas takes back the room of their
-		// glyphs as it makes room; the next frame lays out and draws its
-		// text anew.
-		s.gen++
-		s.clearLayouts()
-		clear(s.marks)
-		clear(s.fonts)
-		clear(s.glyphs)
-		clear(s.places)
-		clear(s.runs)
-		f.forgetFonts()
+		// Fonts pile up with sizes, as with animated ones.
+		s.forgetFonts(f)
 		return
 	}
 	for s.oldest != nil && s.overLayoutBudget(0) {

@@ -39,6 +39,16 @@ type uxDraftStore struct {
 	timer  *time.Timer
 }
 
+// uxDraftsPref is where a's drafts are kept. A dock App (ux34_side_home.go)
+// has its own place: each App writes all it knows of, and would put back what
+// another has sent.
+func (a *App) uxDraftsPref() string {
+	if a.rc.dock {
+		return uxDraftsKey + ":" + a.rc.host
+	}
+	return uxDraftsKey
+}
+
 func (a *App) uxDrafts() *uxDraftStore {
 	d := &a.ux2.drafts
 	if !d.loaded {
@@ -46,7 +56,7 @@ func (a *App) uxDrafts() *uxDraftStore {
 		d.all = map[string]uxDraft{}
 		d.seen = map[string]bool{}
 		if uxDraftPersist {
-			_ = artPrefGet(uxDraftsKey, &d.all)
+			_ = artPrefGet(a.uxDraftsPref(), &d.all)
 		}
 		if d.all == nil {
 			d.all = map[string]uxDraft{}
@@ -95,7 +105,8 @@ func (a *App) uxDraftSave(key, text string) {
 		d.timer.Stop()
 	}
 	snap := uxDraftTrim(d.all)
-	d.timer = time.AfterFunc(uxDraftDebounce, func() { artPrefSet(uxDraftsKey, snap) })
+	pref := a.uxDraftsPref()
+	d.timer = time.AfterFunc(uxDraftDebounce, func() { artPrefSet(pref, snap) })
 }
 
 // uxDraftForget drops a deleted thread's unsent text, kept and saved
@@ -110,6 +121,16 @@ func (a *App) uxDraftForget(key string) {
 	sub, edit := a.cmp.submitting, a.cmp.editID
 	a.cmp.submitting, a.cmp.editID = false, ""
 	a.uxDraftSave(key, "")
+	a.cmp.submitting, a.cmp.editID = sub, edit
+}
+
+// uxDraftTake puts text in key's composer, as if it had been typed there.
+func (a *App) uxDraftTake(key, text string) {
+	d := a.uxDrafts()
+	a.draft[key], d.seen[key] = text, true
+	sub, edit := a.cmp.submitting, a.cmp.editID
+	a.cmp.submitting, a.cmp.editID = false, ""
+	a.uxDraftSave(key, text)
 	a.cmp.submitting, a.cmp.editID = sub, edit
 }
 

@@ -16,13 +16,17 @@ func isPlatformUnsupportedWatchErr(err error) bool {
 	return errors.Is(err, windows.ERROR_INVALID_FUNCTION) || errors.Is(err, windows.ERROR_NOT_SUPPORTED)
 }
 
-// libuv's fs.watch on Windows: ReadDirectoryChangesW over the subtree with
+// Node's fs.watch on Windows: ReadDirectoryChangesW over the subtree with
 // this filter; ADDED, REMOVED and both RENAMED halves are a rename,
 // MODIFIED a change. A buffer overflow (no entries) reports no name, which
 // Node's watchTree drops.
+//
+// FILE_NOTIFY_CHANGE_LAST_ACCESS is left out: NTFS stamps the access time on
+// every read, so a reader that goes over a whole tree (a snapshot scan, an
+// indexer, an antivirus) became a change event for every file it read.
 const winFilter = windows.FILE_NOTIFY_CHANGE_FILE_NAME | windows.FILE_NOTIFY_CHANGE_DIR_NAME |
 	windows.FILE_NOTIFY_CHANGE_ATTRIBUTES | windows.FILE_NOTIFY_CHANGE_SIZE |
-	windows.FILE_NOTIFY_CHANGE_LAST_WRITE | windows.FILE_NOTIFY_CHANGE_LAST_ACCESS |
+	windows.FILE_NOTIFY_CHANGE_LAST_WRITE |
 	windows.FILE_NOTIFY_CHANGE_CREATION | windows.FILE_NOTIFY_CHANGE_SECURITY
 
 type winTree struct {

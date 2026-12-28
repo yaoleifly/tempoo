@@ -154,7 +154,7 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) 
 		httpx.Error(w, r, 404, "Skill not found")
 		return nil
 	}
-	httpx.JSON(w, r, 200, sk)
+	httpx.JSON(w, r, 200, withText(sk))
 	return nil
 }
 
@@ -220,7 +220,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, raw []byte, ove
 		sk.Set("sortOrder", sortOrder)
 		sk.Set("updatedAt", now)
 	}
-	snap := sk.Clone()
+	snap := withText(sk)
 	s.mu.Unlock()
 
 	patch := jsonx.NewObject()
@@ -357,7 +357,7 @@ func (s *Service) idleIndex(ctx context.Context, e *jsonx.Object) {
 	bodies := make([]string, 0, len(list))
 	for _, sk := range list {
 		name, ok := sk.Val("name").(string)
-		c := sk.Val("content")
+		c := withText(sk).Val("content")
 		body, isStr := c.(string)
 		if !ok || !isStr && jsonx.Truthy(c) {
 			return
@@ -480,9 +480,6 @@ func (s *Service) load(ctx context.Context, db *sql.DB, ws wsKey, force bool) ([
 			agents = append(agents, scanDir(d, "agents")...)
 		}
 	}
-	// Alma's copies of its built-in skills (agentcopy.go) are not skills of
-	// their own: the built-in skill stands for them.
-	claudeCode, codex, agents = dropAlmaCopies(claudeCode), dropAlmaCopies(codex), dropAlmaCopies(agents)
 	if !off["claudePlugins"] {
 		marketplace = scanMarketplace(filepath.Join(home, ".claude", "plugins"))
 	}
@@ -546,6 +543,11 @@ func (s *Service) load(ctx context.Context, db *sql.DB, ws wsKey, force bool) ([
 	add(codex, isPinned)
 	add(claudeCode, isBundled)
 	add(personal, isBundled)
+	for _, sk := range personal {
+		if k := lowerName(sk); bundledNames[k] && !pinned[k] && replacesBuiltIn(sk) {
+			byName.set(k, sk) // the user's version of it (owncopy.go)
+		}
+	}
 	for _, sk := range bundled {
 		if k := lowerName(sk); !byName.has(k) {
 			byName.set(k, sk)

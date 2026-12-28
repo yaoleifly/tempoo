@@ -69,6 +69,10 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		}
 	}
 	a.tkRemoteDialog(c, p) // RemoteFolderPicker (tk_remote.go)
+	// Home has the setup card (chatview_home.go), a second pane has none.
+	if noModel && (!home || a.routed != "") {
+		a.cmpNoModelHint(c, p)
+	}
 	form := ui.Column(c).Border(1, p.Border)
 	// Concentric with the window's corner (n1_wincorners.go); the hero
 	// sits mid-page and keeps the chat composer's radius.
@@ -179,7 +183,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		a.cmpAttachments(c, p, key)
 		// pk_stage.go: staged element picks
 		a.pkChips(c, p, key)
-		w4Grip := !expanded && a.w4ComposerGrip(c, p, key) // w4_grip.go: the h-1.5 resize handle
+		w4Grip := !expanded && a.w4ComposerGrip(c, p, key, form, formR) // w4_grip.go: the h-1.5 resize handle
 		var ta ui.Element
 		cmpSvc := c.Services() // the paste's clipboard (z5)
 		taBox := ui.Box(c.Key("cmp-ta")).FillWidth()
@@ -405,8 +409,10 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 					a.cmpImageAspect(c, p, key, m, busy)
 				}
 				a.cmpModelChip(c, p, key, cur, showLabel)
+				if !home && !qc {
+					a.contextGauge(c, p) // a side chat has it too (Discord: Kayphoon)
+				}
 				if !home && !qc && !sideDock {
-					a.contextGauge(c, p)
 					a.qwPlStatusBar(c, p) // PluginStatusBarInline (qw_pl_statusbar.go)
 				}
 			})
@@ -627,6 +633,42 @@ func (a *App) cmpSubmitButton(c *ui.Context, p *theme.Palette, status string, di
 	}
 }
 
+// cmpNoModelHint is the line beside a composer disabled for lack of a
+// usable model: why it is disabled and the way to fix it.
+func (a *App) cmpNoModelHint(c *ui.Context, p *theme.Palette) {
+	if a.client == nil || !a.cvNoModel() {
+		return
+	}
+	a.cvProvCheck()
+	reason := i18n.T("chat.noModel", "No model is available")
+	action := i18n.T("chat.openSettings", "Open Settings")
+	if a.cv.provKnown {
+		if a.cv.provNone {
+			reason = i18n.T("main.quickSetup.title", "Connect a model to start chatting")
+		} else {
+			reason = i18n.T("main.quickSetup.noEnabledTitle", "No models are enabled")
+			action = i18n.T("main.quickSetup.enableModels", "Enable models in Settings")
+		}
+	}
+	ui.Row(c.Key("cmp-no-model")).Margin(0, 0, 6.5, 0).Gap(6.5).AlignItems(ui.Center).Wrap().Children(func() {
+		ui.Text(c, reason).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+		b := ui.ButtonBase(c.Key("cmp-no-model-action")).Label(action).Shrink(0)
+		col := p.Primary
+		if b.Hovered() {
+			col = p.Primary.Alpha(0.8)
+		}
+		b.Children(func() {
+			t := ui.Text(c, action).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(col)
+			if b.Hovered() {
+				t.Underline()
+			}
+		})
+		if b.Clicked() {
+			a.showSettings("providers", "")
+		}
+	})
+}
+
 // cmpToolbarLabelMin is Tailwind's @xl container size (36rem at the
 // compact 13px root): the narrowest toolbar that shows the model's label.
 const cmpToolbarLabelMin = 36 * 13
@@ -812,12 +854,21 @@ func (a *App) fetchContextUsage(threadID, model string) {
 	if cl == nil {
 		return
 	}
+	if a.ctxSeq == nil {
+		a.ctxSeq = map[string]uint64{}
+	}
+	a.ctxSeq[threadID]++
+	seq := a.ctxSeq[threadID]
 	go func() {
 		u, err := cl.ContextUsage(a.ctx, threadID, model)
 		if err != nil {
 			return
 		}
 		a.update(func() {
+			// A newer fetch or live context_usage_update landed while this request was in flight.
+			if a.ctxSeq[threadID] != seq {
+				return
+			}
 			if a.ctxUsage == nil {
 				a.ctxUsage = map[string]*api.ContextUsage{}
 			}

@@ -63,6 +63,37 @@ final class ModelNameTests: XCTestCase {
         XCTAssertNil(ModelPickerView.rowText(lone, shared: shared).detail)
     }
 
+    // The composer's button (postmortem/605): the names worked out once for a
+    // whole list are what each model said when they were worked out alone.
+    func testTheButtonsNamesOfAWholeList() throws {
+        let list = [
+            try model("openai/gpt-5", "GPT-5"), try model("azure/gpt-5", "GPT-5"),
+            try model("gpt-5", "GPT-5", provider: "openai"),
+            try model("a/fast", "Fast · Router A"), try model("b/fast", "Fast · Router B"),
+            try model("c/slow", "Slow · Router C"), try model("anthropic/claude-sonnet-4.5", "Claude Sonnet 4.5"),
+        ]
+        let names = ModelPickerView.buttonNames(list)
+        XCTAssertEqual(names.count, list.count)
+        let shared = ModelPickerView.sharedNames(list)
+        for m in list {
+            let row = ModelPickerView.rowText(m, shared: shared)
+            let twin = list.filter { ModelPickerView.rowText($0, shared: shared).title == row.title }.count > 1
+            XCTAssertEqual(names[m.id], .init(title: row.title, detail: twin ? row.detail : nil), m.id)
+        }
+        XCTAssertEqual(names[list[3].id], .init(title: "Fast", detail: "Router A"))
+        XCTAssertEqual(names[list[5].id], .init(title: "Slow", detail: nil))
+    }
+
+    @MainActor func testANewListOfModelsGetsNewNames() throws {
+        let app = AppModel()
+        let alone = try model("a/fast", "Fast · Router A")
+        app.devSeedModels([alone], selected: alone.id, effort: "")
+        XCTAssertEqual(app.modelName(alone.id), .init(title: "Fast", detail: nil))
+        XCTAssertNil(app.modelName("b/fast"))
+        app.devSeedModels([alone, try model("b/fast", "Fast · Router B")], selected: alone.id, effort: "")
+        XCTAssertEqual(app.modelName(alone.id), .init(title: "Fast", detail: "Router A"))
+    }
+
     // Discord (jjb): every row of a Fireworks provider read
     // "accounts/fireworks/routers/deep…", so its models could not be told apart.
     func testAResourcePathIsDropped() {

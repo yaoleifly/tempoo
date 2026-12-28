@@ -1,6 +1,7 @@
 package jsonx
 
 import (
+	"errors"
 	"math"
 	"math/rand"
 	"strings"
@@ -80,10 +81,26 @@ func TestParseMatchesEncodingJSON(t *testing.T) {
 	for _, s := range parseSeeds {
 		checkSame(t, []byte(s))
 	}
-	// Deep nesting (Decoder.Token has no depth limit).
-	for _, n := range []int{10000, 10001, 50000} {
-		checkSame(t, []byte(strings.Repeat("[", n)+strings.Repeat("]", n)))
-		checkSame(t, []byte(strings.Repeat(`{"a":`, n)+"1"+strings.Repeat("}", n)))
+	// Deep nesting is bounded at maxDepth, matching encoding/json's own
+	// scanner limit. Assert directly rather than against refParse's
+	// Decoder.Token, whose depth limit depends on the Go toolchain version.
+	for _, n := range []int{1000, maxDepth} {
+		for _, s := range []string{strings.Repeat("[", n) + strings.Repeat("]", n), strings.Repeat(`{"a":`, n) + "1" + strings.Repeat("}", n)} {
+			v, err := Parse([]byte(s))
+			if err != nil {
+				t.Fatalf("depth %d rejected: %v", n, err)
+			}
+			if _, err := Parse(Marshal(v)); err != nil {
+				t.Fatalf("depth %d round-trip rejected: %v", n, err)
+			}
+		}
+	}
+	for _, n := range []int{maxDepth + 1, 50000, 500000} {
+		for _, s := range []string{strings.Repeat("[", n) + strings.Repeat("]", n), strings.Repeat(`{"a":`, n) + "1" + strings.Repeat("}", n)} {
+			if _, err := Parse([]byte(s)); !errors.Is(err, ErrMaxDepth) {
+				t.Fatalf("depth %d error = %v, want ErrMaxDepth", n, err)
+			}
+		}
 	}
 	// Mutations of the seeds: inserted, deleted and replaced bytes.
 	alphabet := []byte("{}[]\":,\\/ \t\n0123456789-+.eEtruefalsnulxXaAdDuU\x00\x1f\x7f\xc3\xa9\xed\xa0\x80\xff")

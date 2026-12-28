@@ -47,10 +47,11 @@ type spState struct {
 	tip     cvTip // the Radix tooltip over the mic
 	tipShut bool  // closed by a press, until the pointer leaves (Radix)
 
-	mu   sync.Mutex // the recording, written by the source's goroutine
-	pcm  []float32
-	tail [spLevelWindow]float32 // the latest samples, a ring at tailAt
-	at   int
+	mu         sync.Mutex // the recording, written by the source's goroutine
+	captureGen int        // only this start may append samples, zero after release
+	pcm        []float32
+	tail       [spLevelWindow]float32 // the latest samples, a ring at tailAt
+	at         int
 }
 
 func init() {
@@ -183,6 +184,11 @@ func (a *App) spStart(key string) {
 	st.pending = true
 	st.key = key
 	gen := st.gen
+	st.mu.Lock()
+	st.captureGen = gen
+	st.pcm, st.at = st.pcm[:0], 0
+	clear(st.tail[:])
+	st.mu.Unlock()
 	client := a.client
 	model, _ := a.spSettings()
 	cloud := a.spCloud()
@@ -228,19 +234,17 @@ func (a *App) spStart(key string) {
 				return
 			}
 		}
-		// getUserMedia + MediaRecorder.
-		st.mu.Lock()
-		st.pcm, st.at = st.pcm[:0], 0
-		clear(st.tail[:])
-		st.mu.Unlock()
 		src, err := spOpenSource(func(s []float32) {
 			st.mu.Lock()
+			defer st.mu.Unlock()
+			if st.captureGen != gen {
+				return // a late input from a stopped or canceled recording
+			}
 			st.pcm = append(st.pcm, s...)
 			for _, v := range s {
 				st.tail[st.at] = v
 				st.at = (st.at + 1) % spLevelWindow
 			}
-			st.mu.Unlock()
 		})
 		if err != nil {
 			msg := err.Error()
@@ -252,7 +256,7 @@ func (a *App) spStart(key string) {
 		}
 		a.update(func() {
 			if a.sp.gen != gen {
-				src.Close()
+				spCloseSource(src)
 				return
 			}
 			a.sp.phase, a.sp.pending, a.sp.src = spRecording, false, src
@@ -261,18 +265,29 @@ func (a *App) spStart(key string) {
 	}()
 }
 
-// spRelease stops the recorder and returns what it recorded.
+// Close waits for a switch to a plain input. In a browser that switch
+// can be waiting for a promise that needs this UI callback to return.
+func spCloseSource(src spSource) {
+	if webBuild {
+		go src.Close()
+		return
+	}
+	src.Close()
+}
+
+// spRelease detaches the recording before the device can deliver more
+// frames, even if the next recording starts while Close is still running.
 func (a *App) spRelease() []float32 {
 	st := &a.sp
-	if st.src != nil {
-		st.src.Close()
-		st.stopCtx()
-		st.src, st.stopCtx = nil, nil
-	}
 	st.mu.Lock()
 	pcm := st.pcm
-	st.pcm = nil
+	st.pcm, st.captureGen = nil, 0
 	st.mu.Unlock()
+	if st.src != nil {
+		st.stopCtx()
+		spCloseSource(st.src)
+		st.src, st.stopCtx = nil, nil
+	}
 	return pcm
 }
 

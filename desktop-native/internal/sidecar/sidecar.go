@@ -34,6 +34,10 @@ type Server struct {
 	// Daemon is true when attached to a managed background daemon (ALMA_DAEMON=1).
 	Daemon bool
 
+	// Problem is what an update left undone (sidecar_version.go), set by the
+	// time StartWith returns.
+	Problem Problem
+
 	mu       sync.Mutex
 	cmd      *exec.Cmd
 	stopping bool
@@ -142,10 +146,7 @@ func StartWith(ctx context.Context, opts Options) (*Server, error) {
 	if err := s.fa6WaitHealthy(ctx, exited); err != nil {
 		return nil, err
 	}
-	l, exited, err = s.verifyServerVersion(ctx, l, opts, exited)
-	if err != nil {
-		return nil, err
-	}
+	s.Problem = s.checkServerVersion(ctx, l, opts) // sidecar_version.go
 	s.mu.Lock()
 	s.settled = true
 	s.mu.Unlock()

@@ -48,7 +48,7 @@ final class TerminalFollowTests: XCTestCase {
         XCTAssertFalse(feed.following)
         feed.apply("out 2\nout 3", cursor: nil)
         XCTAssertEqual(feed.shownText, "out 1\nout 2", "the reader's page doesn't slide under them")
-        let drawn = feed.styled(paneColumns: 80, phoneColumns: nil, font: .monospacedSystemFont(ofSize: 12, weight: .regular), scheme: TerminalScheme.resolved(dark: true)).map { String($0.characters) }
+        let drawn = feed.page(.init(paneColumns: 80, phoneColumns: nil)).rows.map(\.text)
         XCTAssertTrue(drawn.first?.hasPrefix("out 1") == true, "drawn: \(drawn)")
         feed.resume()
         XCTAssertTrue(feed.following)

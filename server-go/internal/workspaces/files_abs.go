@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/yetone/alma/server-go/internal/chatpic"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/router"
 )
@@ -81,6 +82,9 @@ func absBinary(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	}
 	if !abs {
 		httpx.Error(w, r, 400, "Absolute file path is required")
+		return nil
+	}
+	if dl := q.Get("download"); (dl == "" || dl == "0") && chatpic.Serve(w, r, p, "") {
 		return nil
 	}
 	return serveBytes(w, r, p, p)

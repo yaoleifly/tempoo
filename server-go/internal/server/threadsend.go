@@ -254,7 +254,7 @@ func (s *Server) threadSendIdle(w http.ResponseWriter, r *http.Request, b []byte
 		return httpx.ErrDefer
 	}
 
-	model, why := s.automatedTurnModel(ctx, db, threadID, "ThreadSend", in.model, thread.model)
+	model, standIn, why := s.automatedTurnPick(ctx, db, threadID, "ThreadSend", in.model, thread.model)
 	if why != "" {
 		log.Printf("[ThreadSend] thread %s: model pick goes to Node (%s)", threadID, why)
 		return httpx.ErrDefer
@@ -280,6 +280,7 @@ func (s *Server) threadSendIdle(w http.ResponseWriter, r *http.Request, b []byte
 	}
 
 	data := threadSendFrameData(threadID, model, userTurn, meta, settings, in.effort, ephemeral)
+	setStandIn(data, standIn)
 	frame := jsonx.NewObject()
 	frame.Set("type", "generate_response")
 	frame.Set("data", data)

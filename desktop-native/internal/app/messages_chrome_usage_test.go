@@ -165,24 +165,25 @@ func TestMsgUsageFormatDurationLocales(t *testing.T) {
 		zh string
 		ja string
 		ru string
+		ko string
 	}{
-		{850, "850 ms", "850 ms", "850 ms", "850 мс"},
-		{999.4, "999 ms", "999 ms", "999 ms", "999 мс"},
-		{999.6, "1.0 s", "1.0 秒", "1.0 秒", "1.0 с"},
-		{3200, "3.2 s", "3.2 秒", "3.2 秒", "3.2 с"},
-		{9950, "10 s", "10 秒", "10 秒", "10 с"},
-		{16000, "16 s", "16 秒", "16 秒", "16 с"},
-		{59600, "1m", "1 分", "1 分", "1 мин"},
-		{60000, "1m", "1 分", "1 分", "1 мин"},
-		{72000, "1m 12s", "1 分 12 秒", "1 分 12 秒", "1 мин 12 с"},
-		{3600000, "1h", "1 小时", "1 時間", "1 ч"},
-		{3660000, "1h 1m", "1 小时 1 分", "1 時間 1 分", "1 ч 1 мин"},
+		{850, "850 ms", "850 ms", "850 ms", "850 мс", "850ms"},
+		{999.4, "999 ms", "999 ms", "999 ms", "999 мс", "999ms"},
+		{999.6, "1.0 s", "1.0 秒", "1.0 秒", "1.0 с", "1.0초"},
+		{3200, "3.2 s", "3.2 秒", "3.2 秒", "3.2 с", "3.2초"},
+		{9950, "10 s", "10 秒", "10 秒", "10 с", "10초"},
+		{16000, "16 s", "16 秒", "16 秒", "16 с", "16초"},
+		{59600, "1m", "1 分", "1 分", "1 мин", "1분"},
+		{60000, "1m", "1 分", "1 分", "1 мин", "1분"},
+		{72000, "1m 12s", "1 分 12 秒", "1 分 12 秒", "1 мин 12 с", "1분 12초"},
+		{3600000, "1h", "1 小时", "1 時間", "1 ч", "1시간"},
+		{3660000, "1h 1m", "1 小时 1 分", "1 時間 1 分", "1 ч 1 мин", "1시간 1분"},
 	}
 
-	for _, lang := range []string{"en", "zh", "ja", "ru"} {
+	for _, lang := range []string{"en", "zh", "ja", "ru", "ko"} {
 		i18n.SetLanguage(lang)
 		for _, tc := range cases {
-			want := map[string]string{"en": tc.en, "zh": tc.zh, "ja": tc.ja, "ru": tc.ru}[lang]
+			want := map[string]string{"en": tc.en, "zh": tc.zh, "ja": tc.ja, "ru": tc.ru, "ko": tc.ko}[lang]
 			if got := msgFormatDuration(tc.ms); got != want {
 				t.Errorf("lang=%s ms=%v: got %q, want %q", lang, tc.ms, got, want)
 			}
@@ -219,6 +220,7 @@ func TestMsgUsageSummaryLocales(t *testing.T) {
 		"zh": {"16 秒 · 129.9 tok/s", "3.2 秒 · 8.42 tok/s", "1 分 12 秒", "42.5 tok/s", "1,234 tokens", "1,234 tokens"},
 		"ja": {"16 秒 · 129.9 tok/s", "3.2 秒 · 8.42 tok/s", "1 分 12 秒", "42.5 tok/s", "1,234 トークン", "1,234 トークン"},
 		"ru": {"16 с · 129.9 tok/s", "3.2 с · 8.42 tok/s", "1 мин 12 с", "42.5 tok/s", "1,234 токенов", "1,234 токенов"},
+		"ko": {"16초 · 129.9 tok/s", "3.2초 · 8.42 tok/s", "1분 12초", "42.5 tok/s", "토큰 1,234개", "토큰 1,234개"},
 	}
 
 	for lang, w := range wants {
@@ -315,6 +317,7 @@ func TestMsgUsagePeakLocalesAndRows(t *testing.T) {
 		"zh": {"16 秒 · 129.9 tok/s · 峰值 185.2", "峰值 94.6 tok/s"},
 		"ja": {"16 秒 · 129.9 tok/s · ピーク 185.2", "ピーク 94.6 tok/s"},
 		"ru": {"16 с · 129.9 tok/s · пик 185.2", "пик 94.6 tok/s"},
+		"ko": {"16초 · 129.9 tok/s · 최대 185.2", "최대 94.6 tok/s"},
 	}
 	for lang, w := range wants {
 		i18n.SetLanguage(lang)
@@ -815,5 +818,24 @@ func TestMsgUsageInlineListScrollDismiss(t *testing.T) {
 	ctFrames(tt, 4)
 	if tt.HasText("总耗时") || a.msgChrome().inlineUsage.msgID != "" {
 		t.Fatalf("scrolling chat list should dismiss inline usage popover; state=%+v", a.msgChrome().inlineUsage)
+	}
+}
+
+// A reply a backup model wrote (chat.fallbackModels) names it in its footer.
+func TestMsgUsageSummaryNamesTheBackupModel(t *testing.T) {
+	msg := func(meta string) *api.Message {
+		m := &api.Message{ID: "a"}
+		m.Message.Role = "assistant"
+		m.Message.Metadata = json.RawMessage(meta)
+		return m
+	}
+	for meta, want := range map[string]string{
+		`{"usage":{"tokensPerSecond":42.5},"fallbackModel":"p1:claude:thinking"}`: "claude:thinking · 42.5 tok/s",
+		`{"usage":{"tokensPerSecond":42.5}}`:                                      "42.5 tok/s",
+		`{"fallbackModel":"p1:claude"}`:                                           "",
+	} {
+		if got := msgUsageSummary(msg(meta)); got != want {
+			t.Errorf("%s: %q, want %q", meta, got, want)
+		}
 	}
 }

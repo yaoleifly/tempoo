@@ -23,6 +23,7 @@ import me.yetone.alma.networking.LegionMember
 import me.yetone.alma.networking.LegionView
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.L10n
+import me.yetone.alma.support.PairingScoped
 import java.util.Locale
 
 /** A tapped Legion push with a question: its battle sheet opens once the
@@ -93,7 +94,17 @@ data class LegionSummary(
     /** Members at work (starting or working), not waiting on the user. */
     val working: Int,
 ) {
-    enum class Stage { Briefing, Round, Paused }
+    /** ToConfirm: the plan is filed and waits for the user's Go. */
+    enum class Stage { Briefing, ToConfirm, Round, Paused }
+}
+
+/** A squad's unsent task: closing the sheet, or Alma, does not lose it. */
+object LegionDraft {
+    fun key(squad: String) = "legion.draft.$squad"
+
+    fun text(squad: String): String = PairingScoped.store.get(key(squad)).orEmpty()
+
+    fun keep(text: String, squad: String) = PairingScoped.store.set(key(squad), text.takeIf { it.isNotBlank() })
 }
 
 object Legion {
@@ -104,7 +115,7 @@ object Legion {
         val working = op.members.count { (it.state == "working" || it.state == "starting") && it.callsign !in waiting }
         val stage = when {
             op.paused -> LegionSummary.Stage.Paused
-            op.briefing -> LegionSummary.Stage.Briefing
+            op.briefing -> if (op.rounds.isEmpty()) LegionSummary.Stage.Briefing else LegionSummary.Stage.ToConfirm
             else -> LegionSummary.Stage.Round
         }
         return LegionSummary(
@@ -140,18 +151,18 @@ object Legion {
     /** The stage word on the bar. */
     fun stage(s: LegionSummary): String = when (s.stage) {
         LegionSummary.Stage.Paused -> LegionL.paused
+        LegionSummary.Stage.ToConfirm -> LegionL.toConfirm
         LegionSummary.Stage.Briefing -> LegionL.briefing
         LegionSummary.Stage.Round -> LegionL.round(s.round)
     }
 
-    /** The open question from [callsign], newest first. */
-    fun openAsk(asks: List<LegionAsk>, callsign: String): LegionAsk? = asks.lastOrNull { it.open && it.from == callsign }
+    /** Who asks: the member, or the commander. */
+    fun asker(v: LegionView, ask: LegionAsk): String =
+        v.op.members.firstOrNull { it.callsign == ask.from }?.let { titleCase(it.callsign) } ?: LegionL.commander
 
-    /** Open questions from no member (the commander's: over budget, say). */
-    fun looseAsks(v: LegionView): List<LegionAsk> {
-        val names = v.op.members.map { it.callsign }.toSet()
-        return v.op.openAsks.filter { it.from !in names }
-    }
+    /** A question that takes any answer: not the agent's own, and not one
+     *  with set answers (over budget, sent back too often). */
+    fun inWords(ask: LegionAsk): Boolean = !ask.auto && (ask.kind.isNullOrEmpty() || ask.kind == "stall")
 
     /** `Claude Code · opus`. */
     fun meta(m: LegionMember): String = listOfNotNull(LeadL.agent(m.agent), m.model).joinToString(" · ")
@@ -183,52 +194,58 @@ object Legion {
     }
 }
 
-// ---- Words (en, zh, ja) ----
+// ---- Words (en, zh, ja, ko) ----
 
 object LegionL {
     private val lang: Int get() = when {
         L10n.chinese -> 1
         L10n.choice == L10n.SYSTEM && Locale.getDefault().language == "ja" -> 2
+        L10n.korean -> 3
         else -> 0
     }
-    private fun p(en: String, zh: String, ja: String) = when (lang) { 1 -> zh; 2 -> ja; else -> en }
+    private fun p(en: String, zh: String, ja: String, ko: String) = when (lang) { 1 -> L10n.zh(zh); 2 -> ja; 3 -> ko; else -> en }
 
-    val briefing get() = p("Briefing", "简报", "ブリーフィング")
-    val paused get() = p("Paused", "已暂停", "一時停止中")
-    fun round(n: Int) = p("Round $n", "第 $n 轮", "ラウンド $n")
-    val pause get() = p("Pause", "暂停", "一時停止")
-    val resume get() = p("Resume", "继续", "再開")
-    val go get() = p("Go", "出发", "開始")
-    val openConversation get() = p("Open conversation", "打开对话", "会話を開く")
-    val raiseBudget get() = p("Raise budget", "提高预算", "予算を上げる")
-    val end get() = p("End", "结束", "終了")
-    val onceMore get() = p("Once more", "再来一次", "もう一度")
-    val withdraw get() = p("Withdraw", "撤下", "撤退")
-    val commander get() = p("Commander", "指挥官", "指揮官")
-    val openSquad get() = p("Open the battle", "打开战况", "戦況を開く")
-    val failed get() = p("Couldn't reach the squad", "没能联系上小队", "部隊に届きませんでした")
-    fun needsYou(n: Int) = p("$n needs you", "$n 个等你", "$n 件あなた待ち")
-    fun working(n: Int) = p("$n working", "$n 个进行中", "$n 件作業中")
-    val title get() = p("Legion", "军团", "軍団")
-    val inOperation get() = p("In operation", "作战中", "作戦中")
-    val squads get() = p("Squads", "小队", "部隊")
-    fun members(n: Int) = p(if (n == 1) "1 member" else "$n members", "$n 名成员", "$n 人")
-    val loadFailed get() = p("Couldn't load the legion", "没能载入军团", "軍団を読み込めませんでした")
-    val empty get() = p("No squads yet", "还没有小队", "部隊はまだありません")
-    val emptyHint get() = p("Build a squad in Legion on your computer; it shows up here.", "在电脑上的军团里组建小队，这里就会出现。", "コンピュータの軍団で部隊を作ると、ここに表示されます。")
-    val taskPrompt get() = p("What should the squad do?", "要小队做什么？", "部隊に何をさせますか？")
+    val briefing get() = p("Briefing", "简报", "ブリーフィング", "브리핑")
+    val paused get() = p("Paused", "已暂停", "一時停止中", "일시 중지됨")
+    val toConfirm get() = p("To confirm", "待确认", "確認待ち", "확인 필요")
+    val ownWords get() = p("Answer in your own words…", "用你自己的话回答…", "自分の言葉で答える…", "직접 답변 입력…")
+    val other get() = p("Other…", "其他…", "その他…", "기타…")
+    val answeredInChat get() = p("Already answered in the chat", "已在对话里回答过", "チャットで回答済み", "채팅에서 이미 답변함")
+    val send get() = p("Send", "发送", "送信", "보내기")
+    fun round(n: Int) = p("Round $n", "第 $n 轮", "ラウンド $n", "라운드 $n")
+    val pause get() = p("Pause", "暂停", "一時停止", "일시 중지")
+    val resume get() = p("Resume", "继续", "再開", "재개")
+    val go get() = p("Go", "出发", "開始", "투입")
+    val openConversation get() = p("Open conversation", "打开对话", "会話を開く", "대화 열기")
+    val raiseBudget get() = p("Raise budget", "提高预算", "予算を上げる", "예산 늘리기")
+    val end get() = p("End", "结束", "終了", "종료")
+    val onceMore get() = p("Once more", "再来一次", "もう一度", "한 번 더")
+    val withdraw get() = p("Withdraw", "撤下", "撤退", "철수")
+    val commander get() = p("Commander", "指挥官", "指揮官", "커맨더")
+    val openSquad get() = p("Open the battle", "打开战况", "戦況を開く", "전투 열기")
+    val failed get() = p("Couldn't reach the squad", "没能联系上小队", "部隊に届きませんでした", "스쿼드에 연결하지 못했어요")
+    fun needsYou(n: Int) = p("$n needs you", "$n 个等你", "$n 件あなた待ち", "입력 필요 ${n}개")
+    fun working(n: Int) = p("$n working", "$n 个进行中", "$n 件作業中", "${n}개 작업 중")
+    val title get() = p("Legion", "军团", "軍団", "Legion")
+    val inOperation get() = p("In operation", "作战中", "作戦中", "작전 중")
+    val squads get() = p("Squads", "小队", "部隊", "스쿼드")
+    fun members(n: Int) = p(if (n == 1) "1 member" else "$n members", "$n 名成员", "$n 人", "멤버 ${n}명")
+    val loadFailed get() = p("Couldn't load the legion", "没能载入军团", "軍団を読み込めませんでした", "Legion을 불러오지 못했어요")
+    val empty get() = p("No squads yet", "还没有小队", "部隊はまだありません", "아직 스쿼드가 없어요")
+    val emptyHint get() = p("Build a squad in Legion on your computer; it shows up here.", "在电脑上的军团里组建小队，这里就会出现。", "コンピュータの軍団で部隊を作ると、ここに表示されます。", "컴퓨터의 Legion에서 스쿼드를 만들면 여기에 표시돼요.")
+    val taskPrompt get() = p("What should the squad do?", "要小队做什么？", "部隊に何をさせますか？", "스쿼드가 무엇을 할까요?")
 
     fun role(r: String) = when (r) {
         "cmd" -> commander
-        "eng" -> p("Engineer", "工程师", "エンジニア")
-        "rev" -> p("Reviewer", "审查员", "レビュアー")
-        "sco" -> p("Scout", "侦察兵", "スカウト")
+        "eng" -> p("Engineer", "工程师", "エンジニア", "엔지니어")
+        "rev" -> p("Reviewer", "审查员", "レビュアー", "리뷰어")
+        "sco" -> p("Scout", "侦察兵", "スカウト", "스카우트")
         else -> r
     }
 
     fun state(s: String) = when (s) {
-        "pending" -> p("Pending", "待命", "待機")
-        "withdrawn" -> p("Withdrawn", "已撤下", "撤退済み")
+        "pending" -> p("Pending", "待命", "待機", "대기 중")
+        "withdrawn" -> p("Withdrawn", "已撤下", "撤退済み", "철수함")
         else -> LeadL.state(s)
     }
 }

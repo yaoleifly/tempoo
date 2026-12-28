@@ -16,18 +16,20 @@ import (
 // maxBuffer is execFile's default maxBuffer (1024 * 1024 bytes per stream).
 const maxBuffer = 1024 * 1024
 
-// capBuffer keeps at most maxBuffer bytes and remembers an overflow.
+// capBuffer keeps at most maxBuffer bytes and remembers an overflow. Its
+// buffer has a name on purpose: embedded, its ReadFrom would show, and
+// os/exec copies with that and never calls Write (postmortem 750).
 type capBuffer struct {
-	bytes.Buffer
+	buf  bytes.Buffer
 	over bool
 }
 
 func (b *capBuffer) Write(p []byte) (int, error) {
-	if b.Len()+len(p) > maxBuffer {
+	if b.buf.Len()+len(p) > maxBuffer {
 		b.over = true
 		return len(p), nil
 	}
-	return b.Buffer.Write(p)
+	return b.buf.Write(p)
 }
 
 // probe is promisify(execFile)(name, args, { encoding: 'utf-8', timeout }):
@@ -57,10 +59,10 @@ func probe(ctx context.Context, name string, args []string, timeout time.Duratio
 	if err != nil {
 		return nil, false, true
 	}
-	if !utf8.Valid(out.Bytes()) {
+	if !utf8.Valid(out.buf.Bytes()) {
 		return nil, false, false
 	}
-	return out.Bytes(), true, true
+	return out.buf.Bytes(), true, true
 }
 
 // winSpawnTarget is the file execFile(p) starts on Windows (G305): a .bat

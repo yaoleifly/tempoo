@@ -4,7 +4,7 @@ import SwiftUI
 /// always had, a two-column grid of cards, or a deck of one card at a time.
 /// The same choice exists on desktop and Android ("agents.workspaceStyle").
 enum WorkspaceStyle: String, CaseIterable, Identifiable {
-    case chips, cards, deck
+    case chips, cards, deck, tree
 
     var id: String { rawValue }
 
@@ -13,6 +13,7 @@ enum WorkspaceStyle: String, CaseIterable, Identifiable {
         case .chips: String(localized: "Chips")
         case .cards: String(localized: "Cards")
         case .deck: String(localized: "Deck")
+        case .tree: String(localized: "Tree")
         }
     }
 
@@ -21,6 +22,7 @@ enum WorkspaceStyle: String, CaseIterable, Identifiable {
         case .chips: "capsule"
         case .cards: "square.grid.2x2"
         case .deck: "rectangle.stack"
+        case .tree: "list.bullet.indent"
         }
     }
 }

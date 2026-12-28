@@ -123,10 +123,10 @@ func TestAgentModels(t *testing.T) {
 		"":                `{"models":[{"id":"opus","label":"Opus"},{"id":"sonnet","label":"Sonnet"},{"id":"haiku","label":"Haiku"},{"id":"fable","label":"Fable"},{"id":"opusplan","label":"Opus Plan Mode"},{"id":"opus[1m]","label":"Opus (1M context)"},{"id":"sonnet[1m]","label":"Sonnet (1M context)"}],"efforts":["low","medium","high","xhigh","max"],"launch":{"model":["--model","{model}"],"effort":["--effort","{effort}"]}}`,
 		"?agent=codex":    `{"models":[{"id":"gpt-6.2-sol","label":"GPT-6.2-Sol","description":"Fast.","efforts":["low","high"],"defaultEffort":"low"},{"id":"gpt-6-luna"},{"id":"gpt-old"}],"efforts":["low","medium","high","xhigh"],"launch":{"model":["-m","{model}"],"effort":["-c","model_reasoning_effort={effort}"]}}`,
 		"?agent=grok":     `{"models":[],"efforts":["low","medium","high","xhigh"],"launch":{"model":["-m","{model}"],"effort":["--reasoning-effort","{effort}"]}}`,
-		"?agent=pi":       `{"models":[],"efforts":["off","minimal","low","medium","high","xhigh","max"],"launch":{"model":["--model","{model}"],"effort":["--thinking","{effort}"]}}`,
+		"?agent=pi":       `{"models":[],"efforts":["off","minimal","low","medium","high","xhigh","max"],"launch":{"model":["--model","{model}"],"effort":["--thinking","{effort}"]},"problem":{"code":"failed","command":"pi --list-models","detail":"spawn pi ENOENT"}}`,
 		"?agent=agy":      `{"models":[{"id":"gemini-4-neon-high","label":"Gemini 4 Neon (High)"}],"efforts":["low","medium","high","xhigh","max"],"launch":{"model":["--model","{model}"],"effort":["--effort","{effort}"]}}`,
-		"?agent=omp":      `{"models":[],"efforts":["off","minimal","low","medium","high","xhigh","max"],"launch":{"model":["--model","{model}"],"effort":["--thinking","{effort}"]}}`,
-		"?agent=opencode": `{"models":[],"efforts":[]}`,
+		"?agent=omp":      `{"models":[],"efforts":["off","minimal","low","medium","high","xhigh","max"],"launch":{"model":["--model","{model}"],"effort":["--thinking","{effort}"]},"problem":{"code":"failed","command":"omp models --json","detail":"spawn omp ENOENT"}}`,
+		"?agent=opencode": `{"models":[],"efforts":[],"problem":{"code":"failed","command":"opencode models","detail":"spawn opencode ENOENT"}}`,
 	} {
 		if got := get(q); got != want {
 			t.Errorf("%q: %s", q, got)
@@ -210,7 +210,7 @@ func TestAgentModels(t *testing.T) {
 	}
 	os.MkdirAll(filepath.Join(dir, "home", ".omp", "agent"), 0o755)
 	os.WriteFile(filepath.Join(dir, "home", ".omp", "agent", "config.yml"), []byte("modelRoles:\n  default: magpie/auto/gemini-4-neon\n"), 0o644)
-	if got := get("?agent=omp"); !strings.HasSuffix(got, `"current":{"model":"magpie/auto/gemini-4-neon","effort":"high"}}`) {
+	if got := get("?agent=omp"); !strings.Contains(got, `"current":{"model":"magpie/auto/gemini-4-neon","effort":"high"},"problem":{`) {
 		t.Error(got)
 	}
 	os.MkdirAll(filepath.Join(dir, "home", ".gemini", "antigravity-cli"), 0o755)
@@ -220,7 +220,7 @@ func TestAgentModels(t *testing.T) {
 	}
 	os.MkdirAll(filepath.Join(dir, "home", ".config", "opencode"), 0o755)
 	os.WriteFile(filepath.Join(dir, "home", ".config", "opencode", "opencode.json"), []byte(`{"model":"magpie/auto/deepseek-v4.1-flash"}`), 0o644)
-	if got := get("?agent=opencode"); !strings.HasSuffix(got, `"current":{"model":"magpie/auto/deepseek-v4.1-flash"}}`) {
+	if got := get("?agent=opencode"); !strings.HasSuffix(got, `"current":{"model":"magpie/auto/deepseek-v4.1-flash"},"problem":{"code":"failed","command":"opencode models","detail":"spawn opencode ENOENT"}}`) {
 		t.Error(got)
 	}
 	for _, line := range []string{
@@ -489,5 +489,38 @@ func TestEnrichPiModelEffortsFromModelsJSON(t *testing.T) {
 	}
 	if g4 := byID["openai/gpt-4.1"]; !g4.HasEfforts || len(g4.Efforts) != 0 {
 		t.Fatalf("openai/gpt-4.1 efforts = %v (has=%v), want empty", g4.Efforts, g4.HasEfforts)
+	}
+}
+
+func TestAgentModelsCodexAccount(t *testing.T) {
+	home := t.TempDir()
+	s := &Service{Runtime: &Runtime{Accounts: NewAgentAccounts("", home, nil)}}
+	env := map[string]string{"CODEX_HOME": home}
+	s.models.roots = func(cwd string) AgentConfigRoots { return AgentConfigRoots{Home: home, Cwd: cwd, Env: env} }
+	for _, level := range []string{"low", "ultra"} {
+		dir := t.TempDir()
+		s.Runtime.Accounts.list = append(s.Runtime.Accounts.list, AgentAccount{ID: level, Agent: "codex", Dir: dir})
+		catalog := `{"models":[{"slug":"demo","visibility":"list","supported_reasoning_levels":[{"effort":"` + level + `"}]}]}`
+		if err := os.WriteFile(filepath.Join(dir, "models_cache.json"), []byte(catalog), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	get := func(id string) string {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/api/herdr/models?agent=codex&fast=1&account="+url.QueryEscape(id), nil)
+		if err := s.agentModelsRoute(w, req, nil, false); err != nil {
+			t.Fatal(err)
+		}
+		return w.Body.String()
+	}
+	for _, id := range []string{"low", "ultra", "low"} {
+		if got := get(id); !strings.Contains(got, `"efforts":["`+id+`"]`) || !strings.Contains(got, `"current":{"model":"demo"`) {
+			t.Fatalf("%s: %s", id, got)
+		}
+	}
+	for _, id := range []string{"", s.Runtime.Accounts.list[0].Dir, "unknown"} {
+		if got := get(id); !strings.Contains(got, `"models":[]`) {
+			t.Fatalf("unexpected catalog for %q: %s", id, got)
+		}
 	}
 }

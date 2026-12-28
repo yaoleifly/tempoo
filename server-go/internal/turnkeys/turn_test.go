@@ -354,3 +354,88 @@ func TestKeysLargeServerPicksOnly(t *testing.T) {
 		t.Fatalf("%d big tools active: %v", n, res.InitialActiveTools)
 	}
 }
+
+// A long thread names this turn's new picks instead of loading them: one more
+// tool definition makes the provider read the whole conversation again
+// (GitHub #670). turn-tool-keys.test.ts has the same cases.
+func TestKeysLongThreadHoldsNewPicks(t *testing.T) {
+	bigTool := func(n int) string { return mcpclient.ToolID("big", "t"+string(rune('a'+n))) }
+	catalog := []string{"Bash", "BashOutput", "KillShell", "Skill", "Read", "Grep", "Glob", "WebFetch", "BrowserOpen", "ToolSearch", "small__a", "small__b"}
+	var big []*jsonx.Object
+	for i := range 20 {
+		big = append(big, tool("t"+string(rune('a'+i))))
+		catalog = append(catalog, bigTool(i))
+	}
+	long := `"usage":{"inputTokens":40000},"loadedTools":["Bash","ToolSearch","Glob","` + bigTool(3) + `"],"autoSelectedTools":["Grep","` + bigTool(4) + `"]`
+	keys := func(change func(*KeysRequest), rows ...string) *KeysResult {
+		t.Helper()
+		e := newTurnEnv(t)
+		e.snap = &mcpclient.Snapshot{Seq: 3, Servers: []mcpclient.ServerState{
+			{Name: "big", Tools: big},
+			{Name: "small", Tools: []*jsonx.Object{tool("a"), tool("b")}},
+		}}
+		e.exec(t, `INSERT INTO chat_threads VALUES ('t1', 0, '{}')`)
+		for i, r := range rows {
+			e.exec(t, `INSERT INTO chat_messages VALUES (?,'t1',?,?)`, "m"+string(rune('a'+i)), i, r)
+		}
+		req := KeysRequest{ThreadID: "t1", ToolKeys: anys("__auto__"), Auto: true, Catalog: catalog,
+			AnalysisTools: anys("Glob", "BrowserOpen", "Grep", "Bash"), AnalysisMcpTools: anys(bigTool(3), bigTool(5), "small__a", bigTool(4)),
+			EnabledMCPServerIDs: anys("big", "small"), MCPSeq: 3}
+		if change != nil {
+			change(&req)
+		}
+		res, err := e.svc.Keys(context.Background(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	quiet := func(r *KeysRequest) { r.AnalysisTools, r.AnalysisMcpTools = anys(), anys() }
+
+	res := keys(nil, `{`+long+`}`)
+	if want := []string{"BrowserOpen", bigTool(5), "small__a"}; !reflect.DeepEqual(res.LaterTools, want) {
+		t.Fatalf("later = %v, want %v", res.LaterTools, want)
+	}
+	// The tool list is what a turn without any pick has.
+	had := map[string]bool{}
+	for _, n := range keys(quiet, `{`+long+`}`).InitialActiveTools {
+		had[n] = true
+	}
+	for _, n := range res.InitialActiveTools {
+		if !had[n] {
+			t.Errorf("%s joined the tools of a long thread", n)
+		}
+	}
+	if len(res.InitialActiveTools) != len(had) {
+		t.Errorf("%d tools, want %d", len(res.InitialActiveTools), len(had))
+	}
+
+	for name, c := range map[string]struct {
+		rows   []string
+		change func(*KeysRequest)
+	}{
+		"a short thread":          {[]string{strings.Replace(`{`+long+`}`, "40000", "31999", 1)}, nil},
+		"a new thread":            {nil, nil},
+		"compacted since":         {[]string{`{` + long + `,"isCompacted":true}`}, nil},
+		"last ran on an agent":    {[]string{`{` + long + `}`, `{"usage":{"inputTokens":90000}}`}, nil},
+		"no ToolSearch to use":    {[]string{`{` + long + `}`}, func(r *KeysRequest) { r.Catalog = append(append([]string{}, catalog[:9]...), catalog[10:]...) }},
+		"nothing new was guessed": {[]string{`{` + long + `}`}, quiet},
+	} {
+		if res := keys(c.change, c.rows...); len(res.LaterTools) > 0 {
+			t.Errorf("%s: later = %v", name, res.LaterTools)
+		} else if active := strings.Join(res.InitialActiveTools, " "); c.change == nil && !strings.Contains(active, "BrowserOpen") {
+			t.Errorf("%s: the pick isn't loaded: %s", name, active)
+		}
+	}
+	// A row without usage (the user's own message) changes nothing.
+	if res := keys(nil, `{`+long+`}`, `{}`); len(res.LaterTools) != 3 {
+		t.Errorf("after a message: later = %v", res.LaterTools)
+	}
+	// A stopped reply has no usage either, but says which tools it ran with:
+	// they stay, and the thread is still a long one.
+	res = keys(nil, `{`+long+`}`, `{"stopped":true,"turnEndReason":"abort","loadedTools":["ToolSearch","small__b","small__a"]}`)
+	if active := strings.Join(res.InitialActiveTools, " "); !strings.Contains(active, "small__a") || !strings.Contains(active, "small__b") ||
+		!reflect.DeepEqual(res.LaterTools, []string{"BrowserOpen", bigTool(5)}) {
+		t.Errorf("after a stopped reply: later = %v, active = %s", res.LaterTools, active)
+	}
+}

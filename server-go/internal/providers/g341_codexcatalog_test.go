@@ -206,3 +206,30 @@ func TestG341BackfillCodexCatalog(t *testing.T) {
 		t.Fatal("no catalog wrote")
 	}
 }
+
+// Ultrafast comes from the catalog too, also for a model that has already run
+// (its levels are recorded, Ultrafast is not), but never over a session's no.
+func TestG341CatalogUltrafast(t *testing.T) {
+	cat := readCodexCatalog(g341Catalog(t, `{"models":[
+		{"slug":"sol","additional_speed_tiers":["fast","ultrafast"],"supported_reasoning_levels":["low"]},
+		{"slug":"tier","additional_speed_tiers":["fast"],"service_tiers":[{"id":"priority"},{"id":"ultrafast"}],"supported_reasoning_levels":["low"]},
+		{"slug":"ran","additional_speed_tiers":["fast","ultrafast"],"supported_reasoning_levels":["low"]},
+		{"slug":"no","additional_speed_tiers":["fast","ultrafast"],"supported_reasoning_levels":["low"]},
+		{"slug":"plain","additional_speed_tiers":["fast"],"supported_reasoning_levels":["low"]}]}`))
+	next := withCodexCatalog(g341Models(t, `[{"id":"sol"},{"id":"tier"},
+		{"id":"ran","capabilities":{"reasoningLevels":["low"],"acpEffortLevels":["low"],"acpFastMode":true}},
+		{"id":"no","capabilities":{"reasoningLevels":["low"],"acpEffortLevels":["low"],"acpFastMode":true,"acpUltrafast":false}},
+		{"id":"plain"}]`), cat)
+	want := map[string]any{"sol": true, "tier": true, "ran": true, "no": false, "plain": nil}
+	for _, m := range next {
+		o, _ := jsonx.AsObject(m)
+		caps, _ := jsonx.AsObject(o.Val("capabilities"))
+		id := o.Val("id").(string)
+		if got := caps.Val("acpUltrafast"); got != want[id] {
+			t.Errorf("%s: acpUltrafast %v, want %v (%s)", id, got, want[id], jsonx.MarshalString(o))
+		}
+	}
+	if withCodexCatalog(next, cat) != nil {
+		t.Error("second pass changed something")
+	}
+}

@@ -23,7 +23,7 @@
  *   summary, the rest is still live. The effective message carries the offset
  *   in its metadata so a later compaction can extend the boundary.
  * - A row marked `toolOutputsClearedThrough: <tool call id>` (the last such
- *   row wins) clears old tool outputs: each clearable output up to that call
+ *   row whose call is still there wins) clears old tool outputs: each clearable output up to that call
  *   reads as a short note (tool-output-clearing.ts).
  */
 
@@ -31,7 +31,7 @@ import type { UIMessage } from 'ai';
 
 import { activeWorkBlockOf, resumeHint } from './active-work';
 import { hasAssistantContentParts } from './assistant-content';
-import { applyToolOutputsCleared, TOOL_OUTPUTS_CLEARED_KEY } from './tool-output-clearing';
+import { applyToolOutputsCleared, clearingMark } from './tool-output-clearing';
 import { replyOrCitesContextText } from '../shared/lib/messageReply';
 
 export interface CompactionViewRow {
@@ -142,14 +142,14 @@ export function buildEffectiveMessages(rows: CompactionViewRow[]): UIMessage[] {
         if (index >= 0) messages[index] = withResumeHint(resume.message, resume.summary);
     }
 
-    // Old tool outputs a compaction cleared (tool-output-clearing.ts): the
-    // last row that carries a boundary has the one in force.
-    let clearedThrough: string | null = null;
-    for (const row of rows) {
-        const through = row.metadata?.[TOOL_OUTPUTS_CLEARED_KEY];
-        if (typeof through === 'string' && through) clearedThrough = through;
-    }
-    return applyToolOutputsCleared(messages, clearedThrough);
+    // Old tool outputs a compaction cleared (tool-output-clearing.ts).
+    return applyToolOutputsCleared(
+        messages,
+        clearingMark(
+            messages,
+            rows.map(row => row.metadata)
+        )
+    );
 }
 
 /**

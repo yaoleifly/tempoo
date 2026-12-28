@@ -25,6 +25,7 @@ func TestBotMemoryAndRoutineRoutes(t *testing.T) {
 	mira, _ := reg.CreateBot(ctx, CreateBotInput{Name: "Mira", Slug: "mira"})
 	nova, _ := reg.CreateBot(ctx, CreateBotInput{Name: "Nova", Slug: "nova"})
 	deleted := ""
+	var edited []string
 	chatLimit := 0
 	r := router.New("")
 	Register(r, RoutesDeps{
@@ -43,6 +44,9 @@ func TestBotMemoryAndRoutineRoutes(t *testing.T) {
 			return []MemoryHit{{Source: "chat", Text: "said " + q, ThreadID: "dm_" + b.ID, MessageID: "u1", Author: "user"}}
 		},
 		OnBotDeleted: func(_ context.Context, b *BotProfile) { deleted = b.ID },
+		OnBotEdited: func(_ context.Context, before, after *BotProfile) {
+			edited = append(edited, before.Name+" > "+after.Name)
+		},
 	})
 	do := func(method, path string, body any, headers map[string]string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -90,6 +94,10 @@ func TestBotMemoryAndRoutineRoutes(t *testing.T) {
 	}
 	if raw, _ := os.ReadFile(filepath.Join(dir, "MEMORY.md")); strings.Contains(string(raw), "tea") {
 		t.Fatal("a bot's memory landed in the default agent's MEMORY.md")
+	}
+	// Who is told of an edit hears what it was before.
+	if rec := do("PUT", "/api/bots/mira", map[string]any{"name": "Mira B"}, nil); rec.Code != 200 || len(edited) != 1 || edited[0] != mira.Name+" > Mira B" {
+		t.Fatalf("edit: %d %v", rec.Code, edited)
 	}
 	// Notes.
 	_ = os.MkdirAll(filepath.Join(dir, "bots", mira.ID, "memory"), 0o755)

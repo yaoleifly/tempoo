@@ -222,6 +222,10 @@ class LegionApi(val backend: Backend) {
     suspend fun answer(op: String, ask: String, answer: String): LegionView? =
         LegionJson.view(check(backend.post("/api/legion/answer", JsonValue.of("op" to op, "ask" to ask, "answer" to answer))))
 
+    /** Closes a question without an answer here: it was given in the chat. */
+    suspend fun closeAsk(op: String, ask: String): LegionView? =
+        LegionJson.view(check(backend.post("/api/legion/answer", JsonValue.of("op" to op, "ask" to ask, "dismiss" to true))))
+
     suspend fun pause(op: String, paused: Boolean): LegionView? =
         LegionJson.view(check(backend.post("/api/legion/pause", JsonValue.of("op" to op, "paused" to paused))))
 

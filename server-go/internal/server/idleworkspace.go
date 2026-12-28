@@ -149,16 +149,23 @@ func (s *Server) idleProvision(ctx context.Context, db *sql.DB, threadID string,
 
 // idleGenerating is prepareTurn's early updateThread({isGenerating: true,
 // model}) and its thread_generating {id, isGenerating: true, model} (an
-// idle send never has an ephemeral model: idleFrameWhy).
-func (s *Server) idleGenerating(ctx context.Context, db *sql.DB, threadID, model string) {
-	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
-	if _, err := db.ExecContext(ctx, `UPDATE "chat_threads" SET "is_generating" = 1, "model" = ?, "updated_at" = ? WHERE "id" = ?`, model, now, threadID); err != nil {
+// idle send never has an ephemeral model: idleFrameWhy). A stand-in's model
+// is this turn's only: the row keeps its own, and the event says so.
+func (s *Server) idleGenerating(ctx context.Context, db *sql.DB, threadID, model string, standIn bool) {
+	set, args := `"model" = ?, `, []any{model, time.Now().UTC().Format("2006-01-02T15:04:05.000Z"), threadID}
+	if standIn {
+		set, args = "", args[1:]
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE "chat_threads" SET "is_generating" = 1, `+set+`"updated_at" = ? WHERE "id" = ?`, args...); err != nil {
 		log.Printf("[GoIdle] thread %s: early isGenerating: %v", threadID, err)
 		return
 	}
 	// A map: Broadcast's envelope hands it to encoding/json, keys sorted
 	// (id, isGenerating, model: Node's order).
 	data := map[string]any{"id": threadID, "isGenerating": true, "model": model}
+	if standIn {
+		data["ephemeralModel"] = true
+	}
 	if ba := s.botAuthorMapForGenerating(ctx, threadID); ba != nil {
 		data["botAuthor"] = ba
 	}

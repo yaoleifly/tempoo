@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_voice_chat">開始語音對話</string>
+    <string name="shortcut_new_chat">新對話</string>
+    <string name="widget_quick_chat_name">快速對話</string>
+    <string name="widget_quick_chat_description">一鍵開啟新對話、開啟 Alma 主對話、開始語音對話或檢視 Agents。</string>
+    <string name="widget_brand">Alma</string>
+    <string name="widget_ask_placeholder">向 Alma 提問…</string>
+    <string name="widget_action_new_chat">新對話</string>
+    <string name="widget_action_alma">Alma</string>
+    <string name="widget_action_voice">語音</string>
+    <string name="widget_action_agents">Agents</string>
+</resources>

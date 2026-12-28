@@ -37,6 +37,9 @@ type SleepSweep struct {
 	Follow func(paneID string) *FollowState
 	// LastActive is when a pane's chat was last used (ok false: unknown).
 	LastActive func(p *jsonx.Object) (ms float64, ok bool)
+	// UsedWithin is whether a pane is known to have been used less than
+	// idle ms ago without LastActive's look at its files (nil: never).
+	UsedWithin func(p *jsonx.Object, idle float64) bool
 	// Viewed: someone has the chat open; Closing: its tab is closing;
 	// Restarting: its agent restarts; AtTerminal: the person is at its
 	// terminal, so a quit there is theirs.
@@ -264,10 +267,11 @@ func (w *SleepSweep) Sweep() int {
 			}
 			return w.LastActive(p)
 		},
+		UsedWithin: w.UsedWithin,
 		Keep: func(p *jsonx.Object) bool {
 			id, _ := p.Val("pane_id").(string)
 			return FollowKeepsAwake(w.follow(id), now) ||
-				c.Router.remoteAddress(id) != "" ||
+				c.Router.elsewhere(id) != "" ||
 				has(w.Viewed, id) ||
 				has(w.Closing, id) ||
 				c.Waking(id) ||
@@ -370,14 +374,6 @@ func (w *SleepSweep) rest(snapshot any, now, idle float64) {
 			has(w.AtTerminal, id) || c.Waking(id) || c.SleepOp(id) {
 			continue
 		}
-		// Last in use: when it went to sleep or was last active, else when
-		// this sweep first found it asleep.
-		last, known := e.Val("slept_at").(float64)
-		if w.LastActive != nil {
-			if at, ok := w.LastActive(p); ok {
-				last, known = math.Max(last, at), true
-			}
-		}
 		w.mu.Lock()
 		if w.restFound == nil {
 			w.restFound = map[string]float64{}
@@ -385,17 +381,36 @@ func (w *SleepSweep) rest(snapshot any, now, idle float64) {
 		if _, ok := w.restFound[id]; !ok {
 			w.restFound[id] = now
 		}
-		if !known {
-			last = w.restFound[id]
-		}
+		found := w.restFound[id]
 		at, seen := w.restChecked[id]
 		w.mu.Unlock()
-		if now-last < idle {
-			continue
-		}
+		// What the maps know comes before the files: last active reads the
+		// session's folder and every subagent's file in it, and this runs
+		// each minute over every sleeping chat.
 		if seen && now-at < RestRecheckMS {
 			continue
 		}
+		// Last in use: when it went to sleep or was last active, else when
+		// this sweep first found it asleep.
+		last, known := e.Val("slept_at").(float64)
+		if known && now-last < idle {
+			continue // last active only makes it later
+		}
+		if w.LastActive != nil && w.UsedWithin != nil && w.UsedWithin(p, idle) {
+			continue // so was it active less than that ago
+		}
+		if w.LastActive != nil {
+			if at, ok := w.LastActive(p); ok {
+				last, known = math.Max(last, at), true
+			}
+		}
+		if !known {
+			last = found
+		}
+		if now-last < idle {
+			continue
+		}
+
 		did, err := w.Rest(id)
 		w.mu.Lock()
 		if w.restChecked == nil {

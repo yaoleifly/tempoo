@@ -178,7 +178,7 @@ func (w *SleepSweep) FreePtys(need int, why string) int {
 		freed++
 	}
 	if freed > 0 {
-		c.logf("[herdr] %s: archived %d sleeping chats to free their terminals (Archive opens them again)", why, freed)
+		c.logf("[herdr] %s: archived %d sleeping chats to free their terminals (find them under Archive; opening one resumes it)", why, freed)
 		c.kick()
 	} else if len(picks) == 0 {
 		w.warnf("[herdr] %s: no sleeping chat can be archived to free a terminal", why)

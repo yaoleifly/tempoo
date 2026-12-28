@@ -49,6 +49,13 @@ export const INSTALL_TICK_MS = 15_000;
 export const CRON_MARGIN_MS = 2 * 60_000;
 export const HEALTHY_AFTER_MS = 30_000;
 export const DEFAULT_RELEASES_URL = 'https://api.github.com/repos/yetone/alma-releases/releases/latest';
+/**
+ * The same object from where the packages themselves are. GitHub answers 60
+ * requests an hour from one address, and servers behind a shared one were
+ * told HTTP 403 (Discord: Zhu_Low_Key).
+ */
+export const RELEASE_FEED_URL = 'https://updates.alma.now/latest-server.json';
+const FEED_WAIT_MS = 10_000;
 
 export type AutoMode = 'install' | 'download' | 'off';
 
@@ -541,14 +548,28 @@ export class SelfUpdater {
     }
 }
 
-/** GitHub's latest release (or ALMA_SERVER_UPDATE_URL's object of the same shape). */
-export function releaseFetcher(url = process.env.ALMA_SERVER_UPDATE_URL || DEFAULT_RELEASES_URL, fetchImpl: typeof fetch = fetch) {
+/** url's release when the server was given one, else the feed's, and GitHub's while the feed has none to say. */
+export function latestRelease(url = process.env.ALMA_SERVER_UPDATE_URL, fetchImpl: typeof fetch = fetch) {
+    if (url) return releaseFetcher(url, fetchImpl);
+    const feed = releaseFetcher(RELEASE_FEED_URL, fetchImpl);
+    const github = releaseFetcher(DEFAULT_RELEASES_URL, fetchImpl);
+    return async (signal: AbortSignal): Promise<unknown> => {
+        const release = await feed(AbortSignal.any([signal, AbortSignal.timeout(FEED_WAIT_MS)])).catch(() => null);
+        return release ?? github(signal);
+    };
+}
+
+/** GitHub's latest release (or url's object of the same shape). */
+export function releaseFetcher(url = DEFAULT_RELEASES_URL, fetchImpl: typeof fetch = fetch) {
     return async (signal: AbortSignal): Promise<unknown> => {
         const res = await fetchImpl(url, {
             headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'alma-server' },
             signal,
         });
         if (res.status === 404) return null; // no release yet
+        if (!res.ok && res.headers?.get('x-ratelimit-remaining') === '0') {
+            throw new Error(`Update check failed: too many requests to GitHub from this network, try again in an hour (HTTP ${res.status})`);
+        }
         if (!res.ok) throw new Error(`Update check failed: HTTP ${res.status}`);
         return res.json();
     };
@@ -602,7 +623,7 @@ export function startSelfUpdater(options: {
         versionsDir: launch.versionsDir,
         home: launch.home,
         mode: () => autoModeOf(process.env.ALMA_AUTO_UPDATE, options.general()),
-        latestRelease: releaseFetcher(),
+        latestRelease: latestRelease(),
         busy: options.busy,
         paused: options.paused,
         relaunch: relaunchProcess,

@@ -768,12 +768,12 @@ export class OngoingScan {
      * still being read it waits for it, so a loop not yet read is never
      * taken for none.
      */
-    async ofWhole(agent: string, file: string, sessionId: string): Promise<OngoingWork> {
-        const work = this.of(agent, file, sessionId);
+    async ofWhole(agent: string, file: string, sessionId: string, now?: number): Promise<OngoingWork> {
+        const work = this.of(agent, file, sessionId, now);
         const reading = (this.claude.get(file) ?? this.codex.get(file) ?? this.pi.get(file))?.reading;
         if (!reading) return work;
         await reading;
-        return this.of(agent, file, sessionId);
+        return this.of(agent, file, sessionId, now);
     }
 
     private readClaude(file: string): Scan<ClaudeState> | null {

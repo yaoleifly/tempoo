@@ -279,6 +279,44 @@ func TestBotRoomIMStream(t *testing.T) {
 	}
 }
 
+func TestBotDMRoutineChips(t *testing.T) {
+	at := time.Date(2026, 6, 1, 8, 0, 0, 0, time.UTC)
+	msg := func(id, role, text, personal string) api.Message {
+		t.Helper()
+		m := botIMMsgAt(t, id, role, at, map[string]any{"type": "text", "text": text})
+		m.Metadata = api.Meta{Extra: map[string]json.RawMessage{"personal": json.RawMessage(personal)}}
+		return m
+	}
+	a, ts := botIMDMFixture(t,
+		msg("u1", "user", "Check the forecast and trail conditions every morning.",
+			`{"type":"routine","title":"Request","threadId":"th_request"}`),
+		msg("b1", "assistant", "Sunny this morning with a light breeze.",
+			`{"type":"routine","title":"Morning forecast","jobId":"j1","threadId":"th_forecast"}`),
+		msg("b2", "assistant", "I couldn't finish “Trail conditions”: the request timed out.",
+			`{"type":"message","kind":"routine","status":"failed","title":"Trail conditions","runId":"r2","jobId":"j2","threadId":"th_trail"}`),
+	)
+	tt := botIMTester(t, a, ts, false, false, 310)
+	a.generating[ts.id] = true
+	botIMPump(tt)
+	if !tt.HasText("Cron: Morning forecast") || tt.HasText("Cron: Trail conditions") || tt.HasText("Cron: Request") {
+		t.Errorf("only the earlier reply should have a chip while streaming: %q", tt.Texts())
+	}
+
+	delete(a.generating, ts.id)
+	botIMPump(tt)
+	botIMShot(t, tt, "bot-dm-routine-chips.png")
+	if tt.HasText("Cron: Request") {
+		t.Error("the user's bubble has a run chip")
+	}
+	if err := tt.Click("Cron: Trail conditions"); err != nil {
+		t.Fatal(err)
+	}
+	botIMPump(tt)
+	if got := a.cvRoute(); got != "th_trail" {
+		t.Errorf("opened %q, want th_trail", got)
+	}
+}
+
 // TestBotDMIMStream: a bot DM is the same stream without avatars or names —
 // the thread already says who is talking — and the capsule still speaks.
 func TestBotDMIMStream(t *testing.T) {
@@ -297,7 +335,7 @@ func TestBotDMIMStream(t *testing.T) {
 			delete(a.generating, dm)
 			a.Close()
 		})
-		base := time.Date(2026, 12, 20, 15, 41, 0, 0, time.UTC)
+		base := time.Date(2026, 12, 20, 15, 41, 0, 0, time.Local)
 		ts := a.state(dm)
 		ts.data = &api.ThreadWithMessages{Thread: api.Thread{ID: dm, Title: "Designer"}}
 		ts.data.Messages = []api.Message{
@@ -343,8 +381,8 @@ func TestBotDMIMStream(t *testing.T) {
 		if clocks != 1 {
 			t.Errorf("dark=%v: %d timers on screen, want 1 (%q)", dark, clocks, texts)
 		}
-		// The thirty-minute silence draws one separator, and no bubble does.
-		if n := len(tt.FindAll(czTimeHM(base.Add(20 * time.Minute).Local()))); n != 1 {
+		// The same-day pause draws one separator, and no bubble does.
+		if n := len(tt.FindAll(czTimeHM(base.Add(20 * time.Minute)))); n != 1 {
 			t.Errorf("dark=%v: %d separators for the pause, want 1 (%q)", dark, n, texts)
 		}
 	}
@@ -446,6 +484,32 @@ func TestBotIMRows(t *testing.T) {
 	}
 	if rows[5].sep == rows[3].sep {
 		t.Errorf("both separators read %q", rows[5].sep)
+	}
+}
+
+func TestBotIMDMDaySeparator(t *testing.T) {
+	midnight := time.Date(2027, 1, 1, 0, 0, 0, 0, time.Local)
+	nextDay := midnight.AddDate(0, 0, 1)
+	reply := func(id string, at time.Time) api.Message {
+		return botIMMsgAt(t, id, "assistant", at, map[string]any{"type": "text", "text": id})
+	}
+	a, ts := botIMDMFixture(t,
+		reply("before", midnight.Add(-time.Minute)),
+		reply("midnight", midnight),
+		reply("after", midnight.Add(time.Minute)),
+		reply("tomorrow", nextDay),
+	)
+	rows := a.botIMRows(ts, ts.data.Messages)
+	if len(rows) != 4 {
+		t.Fatalf("%d rows, want 4", len(rows))
+	}
+	for i, want := range []string{"", czDayHM(midnight, true), "", czDayHM(nextDay, true)} {
+		if rows[i].sep != want {
+			t.Errorf("row %d separator = %q, want %q", i, rows[i].sep, want)
+		}
+	}
+	if !rows[0].tail || !rows[1].head || rows[1].gap != botIMGroupGap || rows[1].tail || rows[2].head {
+		t.Errorf("only midnight should split the three replies a minute apart: %+v", rows[:3])
 	}
 }
 
@@ -836,5 +900,79 @@ func TestBotTypingStep(t *testing.T) {
 	ts.data.Messages = ts.data.Messages[:1]
 	if got := a.botTypingStep(ts); got != "" {
 		t.Fatalf("no reply yet: %q", got)
+	}
+}
+
+// TestBotIMAttemptCompletion verifies that bot DM / personal main thread
+// bubbles render Gemini tool-AttemptCompletion results (plain text, markdown
+// and wide tables), matching Android/iOS Bot IM and n3aPlainText, while still
+// hiding "(no output)" sentinels.
+func TestBotIMAttemptCompletion(t *testing.T) {
+	a := New()
+	t.Cleanup(a.Close)
+	a.botsEnsureMaps()
+	const thread = "th_dm_ac"
+	a.bots.bots = []api.BotProfile{{ID: "alma", Slug: "alma", Name: "Alma", Color: "#d97757", DmThreadID: ptr(thread)}}
+
+	base := time.Date(2026, 12, 26, 11, 41, 0, 0, time.UTC)
+	onlyAC := botIMMsgAt(t, "a1", "assistant", base.Add(10*time.Second),
+		map[string]any{"type": "reasoning", "text": "INTERNAL_THOUGHT_HIDDEN"},
+		map[string]any{"type": "tool-Bash", "toolCallId": "t1", "state": "output-available",
+			"input": map[string]any{"command": "echo hi"}, "output": "hi"},
+		map[string]any{"type": "tool-AttemptCompletion", "toolCallId": "t2", "state": "output-available",
+			"input": map[string]any{"result": "Final answer inside AttemptCompletion."}})
+	withNarration := botIMMsgAt(t, "a2", "assistant", base.Add(20*time.Second),
+		map[string]any{"type": "text", "text": "Checked the logs."},
+		map[string]any{"type": "tool-AttemptCompletion", "toolCallId": "t3", "state": "output-available",
+			"input": map[string]any{}, "output": map[string]any{"success": true, "result": "All checks passed."}})
+	withTable := botIMMsgAt(t, "a3", "assistant", base.Add(30*time.Second),
+		map[string]any{"type": "tool-AttemptCompletion", "toolCallId": "t4", "state": "output-available",
+			"input": map[string]any{"result": "| ColA | ColB |\n|---|---|\n| 1 | 2 |"}})
+	silentAC := botIMMsgAt(t, "a4", "assistant", base.Add(40*time.Second),
+		map[string]any{"type": "tool-AttemptCompletion", "toolCallId": "t5", "state": "output-available",
+			"input": map[string]any{"result": "(no output)"}})
+	dupAC := botIMMsgAt(t, "a5", "assistant", base.Add(50*time.Second),
+		map[string]any{"type": "text", "text": "Already said once."},
+		map[string]any{"type": "tool-AttemptCompletion", "toolCallId": "t6", "state": "output-available",
+			"input": map[string]any{"result": "Already said once."}})
+
+	if !botIMVisible(&onlyAC) {
+		t.Fatalf("AttemptCompletion-only reply was dropped by botIMVisible")
+	}
+	if botIMVisible(&silentAC) {
+		t.Fatalf("silent AttemptCompletion reply should remain hidden")
+	}
+	if pct := botIMBodyPct(&botIMRow{msg: &withTable}); pct != 100 {
+		t.Fatalf("table inside AttemptCompletion got body pct %v, want 100", pct)
+	}
+
+	ts := a.state(thread)
+	ts.data = &api.ThreadWithMessages{Thread: api.Thread{ID: thread, Title: "Alma"}}
+	ts.data.Messages = []api.Message{
+		botIMMsgAt(t, "u1", "user", base, map[string]any{"type": "text", "text": "status?"}),
+		onlyAC,
+		withNarration,
+		silentAC,
+		dupAC,
+	}
+
+	tt := botIMTester(t, a, ts, false, false, 760)
+	botIMPump(tt)
+	texts := tt.Texts()
+	joined := strings.Join(texts, "\n")
+
+	for _, want := range []string{"Final answer inside AttemptCompletion.", "Checked the logs.", "All checks passed.", "Already said once."} {
+		if !tt.HasText(want) {
+			t.Errorf("expected %q in rendered Bot IM stream, got: %q", want, texts)
+		}
+	}
+	if n := strings.Count(joined, "Already said once."); n != 1 {
+		t.Errorf("duplicate AttemptCompletion rendered %d times, want 1: %q", n, texts)
+	}
+	if strings.Contains(joined, "INTERNAL_THOUGHT_HIDDEN") {
+		t.Errorf("reasoning text leaked into Bot IM stream: %q", texts)
+	}
+	if strings.Contains(joined, "(no output)") {
+		t.Errorf("silent sentinel leaked into Bot IM stream: %q", texts)
 	}
 }

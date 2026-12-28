@@ -29,7 +29,7 @@ import { deepgramSynthesize, deepgramTranscribe, DEEPGRAM_TTS_MAX_CHARS } from '
 import { doubaoSynthesize, doubaoTranscribe, DOUBAO_TTS_MAX_CHARS } from './doubao';
 import { mimoSynthesize, mimoTranscribe, MIMO_TTS_MAX_CHARS } from './mimo';
 import { gladiaTranscribe } from './gladia';
-import { openaiCompatibleTranscribe } from './openai-compatible';
+import { OPENAI_COMPATIBLE_TTS_MAX_CHARS, openaiCompatibleSynthesize, openaiCompatibleTranscribe } from './openai-compatible';
 import { murfSynthesize, MURF_TTS_MAX_CHARS } from './murf';
 import { deriveSpeechStyle, type SpeechStyleSmallText } from './style';
 import type { DashscopeSocketOpener } from './dashscope-ws';
@@ -47,7 +47,7 @@ export type SpeechProviderId = (typeof SPEECH_PROVIDER_IDS)[number];
 export const STT_PROVIDER_IDS = ['deepgram', 'soniox', 'dashscope', 'doubao', 'mimo', 'assemblyai', 'gladia', 'openai-compatible'] as const satisfies readonly SpeechProviderId[];
 export type SttProviderId = (typeof STT_PROVIDER_IDS)[number];
 /** The providers that speak (read aloud). */
-export const TTS_PROVIDER_IDS = ['deepgram', 'soniox', 'dashscope', 'doubao', 'mimo', 'murf'] as const satisfies readonly SpeechProviderId[];
+export const TTS_PROVIDER_IDS = ['deepgram', 'soniox', 'dashscope', 'doubao', 'mimo', 'murf', 'openai-compatible'] as const satisfies readonly SpeechProviderId[];
 export type TtsProviderId = (typeof TTS_PROVIDER_IDS)[number];
 
 export function isSpeechProviderId(v: unknown): v is SpeechProviderId {
@@ -74,6 +74,9 @@ export interface SpeechProviderSettings {
     ttsResource?: string;
     ttsInstructions?: string;
     ttsAutoInstructions?: boolean;
+    /** openai-compatible: the read-aloud service's own API root and key, when it is not the speech-input one. */
+    ttsBaseUrl?: string;
+    ttsApiKey?: string;
 }
 
 export interface ResolvedProvider<Id extends SpeechProviderId = SpeechProviderId> {
@@ -120,10 +123,25 @@ export function sttProviderFrom(settings: SettingsLike): ResolvedProvider<SttPro
     return isSttProviderId(id) ? resolve(settings, id) : null;
 }
 
+/**
+ * The settings with OpenAI Compatible as the service that reads aloud: its
+ * own, else the speech-input one. The speech-input key only ever goes to the
+ * speech-input service.
+ */
+function openaiCompatibleSpeech(settings: SettingsLike): SettingsLike {
+    const raw = settings?.speechProviders?.['openai-compatible'];
+    const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+    const base = str(raw?.ttsBaseUrl);
+    const key = str(raw?.ttsApiKey);
+    const own = { ...raw, baseUrl: base || raw?.baseUrl, apiKey: base ? key : key || raw?.apiKey };
+    return { ...settings, speechProviders: { ...settings?.speechProviders, 'openai-compatible': own } };
+}
+
 /** The read-aloud provider picked and keyed, or null for the on-device voice. */
 export function ttsProviderFrom(settings: SettingsLike): ResolvedProvider<TtsProviderId> | null {
     const id = settings?.tts?.provider;
-    return isTtsProviderId(id) ? resolve(settings, id) : null;
+    if (!isTtsProviderId(id)) return null;
+    return resolve(id === 'openai-compatible' ? openaiCompatibleSpeech(settings) : settings, id);
 }
 
 export interface SpeechDeps {
@@ -323,6 +341,7 @@ const MAX_CHARS: Record<TtsProviderId, number> = {
     doubao: DOUBAO_TTS_MAX_CHARS,
     mimo: MIMO_TTS_MAX_CHARS,
     murf: MURF_TTS_MAX_CHARS,
+    'openai-compatible': OPENAI_COMPATIBLE_TTS_MAX_CHARS,
 };
 
 /** Whether the provider's read-aloud model takes a style instruction. */
@@ -381,6 +400,9 @@ export async function synthesizeCloudWav(text: string, deps: SpeechDeps = {}, op
                 break;
             case 'murf':
                 wavs.push(await murfSynthesize(p.config, part, fetch));
+                break;
+            case 'openai-compatible':
+                wavs.push(await openaiCompatibleSynthesize(p.config, part, fetch));
                 break;
         }
     }

@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasSetTextAction
@@ -36,8 +37,8 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.time.Instant
 
-/** The chat list with New Replies over the rest, as a list and as project
- *  cards, light and dark; then Ctrl+K's palette and Ctrl+F's search. */
+/** The chat list with replies not read yet, by day and by project, light and
+ *  dark; then Ctrl+K's palette and Ctrl+F's search. */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class NewRepliesShotTest {
@@ -94,7 +95,11 @@ class NewRepliesShotTest {
                 dark = scheme == "dark"
                 round++
                 save("replies-$layout-$scheme")
-                rule.onAllNodesWithText("New Replies")[0].assertIsDisplayed()
+                // A chat stands in its place, once: a dot says its reply is new.
+                rule.onAllNodesWithText("New Replies").assertCountEquals(0)
+                rule.onAllNodesWithText("Plan the Tokyo trip").assertCountEquals(1)
+                rule.onNodeWithText("Plan the Tokyo trip").assertIsDisplayed()
+                if (layout == "projects") rule.onNodeWithText("research").assertIsDisplayed()
             }
         }
 

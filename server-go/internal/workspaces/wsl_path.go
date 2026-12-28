@@ -28,6 +28,7 @@ var (
 	longUNCRe   = lazyre.New(`(?i)^\\\\\?\\UNC\\`)
 	longDriveRe = lazyre.New(`^\\\\\?\\[A-Za-z]:`)
 	wslUNCRe    = lazyre.New(`(?i)^[\\/]{2}(wsl\.localhost|wsl\$)[\\/]`)
+	wslCutRe    = lazyre.New(`(?i)^[\\/](wsl\.localhost|wsl\$)[\\/]`)
 )
 
 // winLongPath drops Windows' extended-length prefix: a process's folder can
@@ -41,6 +42,17 @@ func winLongPath(p string) string {
 		return p[4:]
 	}
 	return p
+}
+
+// wholeWslShare gives a WSL share that lost one of its two leading
+// backslashes to a script's or JSON's escaping its own back: Windows takes
+// \wsl.localhost\Ubuntu\… as a folder of the current drive,
+// C:\wsl.localhost\… (alma-releases #1087: krin).
+func wholeWslShare(p string) string {
+	if !wslCutRe.MatchString(p) {
+		return p
+	}
+	return `\\` + strings.ReplaceAll(p[1:], "/", `\`)
 }
 
 // posixFolder is raw as a POSIX folder ("/home/u/proj"), "" when it is not

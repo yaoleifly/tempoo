@@ -79,3 +79,54 @@ func TestCronLimitSnoozeAndWatchdogGrace(t *testing.T) {
 		t.Fatalf("expected cronAutoResumeOn false when disabled")
 	}
 }
+
+func TestCronLimitSnoozeOnTextOnlyACPUsageLimit(t *testing.T) {
+	h := newHarness(t)
+	defer h.s.Stop()
+
+	// A captured stream error from an ACP adapter (Codex's -32603 Internal
+	// error) reaches cron as formatted text only: no details, no statusCode,
+	// no code. It must still count as a usage limit.
+	acpErr := "Error: Internal error: You have hit your usage limit.\n" +
+		"Error: Internal error: You have hit your usage limit."
+	lim, resetMS, quota := cronLimitInfo(mkObj("threadId", "th1", "error", acpErr))
+	if !lim || resetMS != 0 || quota {
+		t.Fatalf("text-only usage limit = (%v, %d, %v), want (true, 0, false)", lim, resetMS, quota)
+	}
+	// Used-up credit has no reset to wait for: it is said at once.
+	if lim, resetMS, quota := cronLimitInfo(mkObj("error", "Error: Internal error: Your workspace is out of credits. Add credits to continue.")); !lim || resetMS != 0 || !quota {
+		t.Fatalf("text-only out of credits = (%v, %d, %v), want (true, 0, true)", lim, resetMS, quota)
+	}
+	if lim, _, _ := cronLimitInfo(mkObj("error", "Error: boom")); lim {
+		t.Fatal("a plain error is not a usage limit")
+	}
+
+	job := mkObj("id", "j1", "name", "Check in", "enabled", true, "executionMode", "main", "prompt", "check")
+	h.s.jobs = []any{job}
+	runID := h.s.startRun("j1")
+	nowMS := h.clock.Load()
+	info := &activeGen{
+		jobID:          "j1",
+		threadID:       "th1",
+		runID:          runID,
+		startedAt:      nowMS,
+		lastActivityAt: nowMS,
+	}
+	jk := mapKey("j1")
+	h.s.active[jk] = info
+
+	h.s.onGenerationError(info, mkObj("threadId", "th1", "error", acpErr))
+
+	if info.limitRetries != 1 || info.snoozedUntil != nowMS+cronLimitBackoffMS[0] || h.s.retry[jk] == nil {
+		t.Fatalf("text-only usage limit did not snooze: limitRetries=%d snoozedUntil=%d timer=%v",
+			info.limitRetries, info.snoozedUntil, h.s.retry[jk] != nil)
+	}
+	for _, r := range h.s.runs {
+		if get(r, "id") == runID {
+			rec, _ := jsonx.AsObject(r)
+			if rec == nil || rec.Val("completedAt") != nil || rec.Val("snoozeReason") != "usage_limit" {
+				t.Fatalf("expected open snoozed run record, got %v", rec)
+			}
+		}
+	}
+}

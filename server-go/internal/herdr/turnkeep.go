@@ -51,6 +51,9 @@ type keptTurn struct {
 	Text string `json:"text,omitempty"`
 	// Unnamed is the day the model answered with nothing usable.
 	Unnamed int64 `json:"unnamed,omitempty"`
+	// Mark is turnMark at Size: what is still there once the transcript
+	// only grew. "" for a turn told by no ask of the user's.
+	Mark string `json:"mark,omitempty"`
 }
 
 // turnSource is the file a turn was read from, as it was then.
@@ -141,6 +144,16 @@ func (k *TurnKeep) get(s turnSource) (t keptTurn, ok bool) {
 	return *had, true
 }
 
+// last is the turn read from file the last time, whatever it holds now.
+func (k *TurnKeep) last(file string) keptTurn {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if had := k.turns[file]; had != nil {
+		return *had
+	}
+	return keptTurn{}
+}
+
 // put notes t as s's latest turn, and gives it back with the name it has:
 // a chat that went on with "continue" is still in the turn it was in.
 func (k *TurnKeep) put(s turnSource, t keptTurn) keptTurn {
@@ -163,7 +176,12 @@ func (k *TurnKeep) named(s turnSource, id, title string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	t := k.turns[s.path]
-	if t == nil || t.ID != id || t.Size != s.size || t.Mod != s.mod {
+	if t == nil || t.ID != id {
+		return
+	}
+	// The name is the turn's however far its file went on since; that there
+	// is none was said of what the turn held then.
+	if title == "" && (t.Size != s.size || t.Mod != s.mod) {
 		return
 	}
 	n := *t

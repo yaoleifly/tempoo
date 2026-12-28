@@ -91,6 +91,53 @@ func truncate(s string, n int) string {
 	return s
 }
 
+// truncateResult is the TS truncateResult: truncate for what a call
+// answered, keeping the lines `alma send` printed past the cut (bin/alma's
+// "✅ Sent <path> to the user: …"). The chats show a sent file from its line,
+// and one sent at the end of a long build log was never shown.
+func truncateResult(s string, n int) string {
+	out := truncate(s, n)
+	if out == s {
+		return s
+	}
+	cut := len(out) - len("\n…")
+	rest := s[cut:]
+	if rest[0] != '\n' { // half a line says nothing: from its start
+		rest = s[strings.LastIndexByte(s[:cut], '\n')+1:]
+	}
+	if !strings.Contains(rest, sentMark) {
+		return out
+	}
+	for _, line := range strings.Split(rest, "\n") {
+		if SentLine(line) != "" {
+			out += "\n" + strings.TrimRight(line, " \t\r")
+		}
+	}
+	return out
+}
+
+const (
+	sentMark   = "✅ Sent "
+	sentFile   = " to the user: it shows in their Alma chat as a file they can open."
+	sentWidget = " to the user: their Alma chat draws it as a live widget."
+)
+
+// SentLine is the path in a line `alma send file|photo|widget …` prints in a
+// herdr pane once the file is sent, "" for any other line.
+func SentLine(line string) string {
+	p, ok := strings.CutPrefix(strings.TrimRight(line, " \t\r"), sentMark)
+	if !ok {
+		return ""
+	}
+	if f, ok := strings.CutSuffix(p, sentFile); ok {
+		return f
+	}
+	if f, ok := strings.CutSuffix(p, sentWidget); ok {
+		return f
+	}
+	return ""
+}
+
 func utf16Len(s string) int {
 	n := 0
 	for _, r := range s {

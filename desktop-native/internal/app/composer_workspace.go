@@ -263,6 +263,7 @@ func (a *App) cmpWsHomeDefaults(id string) {
 			if fast {
 				on := true
 				a.cmp.fast[""] = &on
+				delete(a.cmp.ultra, "")
 			}
 		})
 	}()

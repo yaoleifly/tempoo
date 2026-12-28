@@ -149,6 +149,10 @@ func runPaneExtrasCase(t *testing.T, c *jsonx.Object, dir string) any {
 			return has("piRuns", id)
 		},
 		PiGoalGoesOn: func(id string, _ *jsonx.Object) bool { return has("piGoal", id) },
+		PermissionMode: func(id string, _ *jsonx.Object) string {
+			s, _ := at("perm", id).(string)
+			return s
+		},
 		TurnTitle: func(id string, session any) string {
 			rec("turn", id, session)
 			tt := objOf(at("turns", id))

@@ -3,6 +3,7 @@ package herdr
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unsafe"
 )
 
 // plainAhead is landedAhead asked of git in full, as it was before answers
@@ -30,7 +32,7 @@ func plainAhead(t *testing.T, cwd, base, head string) int {
 	if err != nil {
 		return n
 	}
-	if landsByContent(ctx, landedGit, cwd, base, head, strings.TrimSpace(mb)) {
+	if landsByContent(ctx, landedGitLines, cwd, base, head, strings.TrimSpace(mb)) {
 		return 0
 	}
 	return n
@@ -322,5 +324,61 @@ func TestLandedAheadRandom(t *testing.T) {
 			}
 			t.Logf("%d of %d answers without a merge", kept, steps)
 		})
+	}
+}
+
+// What is kept of a branch is a few names. None may be a piece of git's
+// answer: it would keep all of that, megabytes when the branch is old.
+func TestLandedAheadKeepsNoAnswer(t *testing.T) {
+	a := newAheadCase(t, 40)
+	for i := range 6 {
+		a.write(a.dir, fmt.Sprintf("d%d/f%d.txt", i%3, i), a.body(i, " here"))
+	}
+	a.commit(a.dir, "work")
+	for i := range 40 {
+		a.write(a.main, fmt.Sprintf("d%d/f%d.txt", i%3, i), a.body(i, " there"))
+	}
+	a.commit(a.main, "two")
+	var answers []string
+	run := a.c.run
+	a.c.run = func(ctx context.Context, args []string, cwd string) (string, error) {
+		out, err := run(ctx, args, cwd)
+		answers = append(answers, out)
+		return out, err
+	}
+	check := func(what, kept string) {
+		t.Helper()
+		at := uintptr(unsafe.Pointer(unsafe.StringData(kept)))
+		for _, out := range answers {
+			if from := uintptr(unsafe.Pointer(unsafe.StringData(out))); kept != "" && at >= from && at < from+uintptr(len(out)) {
+				t.Errorf("%s %q keeps an answer of %d bytes", what, kept, len(out))
+			}
+		}
+	}
+	if n, _ := a.ask("conflicts"); n != 1 {
+		t.Fatalf("ahead %d, want 1", n)
+	}
+	a.write(a.main, "new.txt", "new\n")
+	a.commit(a.main, "three")
+	a.ask("a push elsewhere")
+	kept := slices.Collect(maps.Values(a.c.aheads.m))
+	if len(kept) != 1 || len(kept[0].Conflicts) != landedConflictsMax || len(kept[0].Paths) != 6 {
+		t.Fatalf("kept %+v", kept)
+	}
+	for _, p := range slices.Concat(kept[0].Conflicts, kept[0].Paths) {
+		check("branch", p)
+	}
+	pushed := 0
+	for _, e := range a.c.bases.m {
+		if e.push == nil {
+			continue
+		}
+		for p := range e.push.paths {
+			pushed++
+			check("push", p)
+		}
+	}
+	if pushed == 0 {
+		t.Error("no push was held against the branch")
 	}
 }

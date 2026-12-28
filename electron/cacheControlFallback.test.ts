@@ -30,6 +30,43 @@ function strict() {
 describe('cache_control fallback (Discord: dalek, Mistral through Magpie)', () => {
     beforeEach(() => resetCacheControlRefusals());
 
+    it.each(['gpt-6.3-astra', 'openai/gpt-5.4'])('keeps the %s Chat prefix unchanged across tool steps', async model => {
+        const sent: string[] = [];
+        const send = wrapFetchWithCacheControlFallback(async (_input, init) => {
+            sent.push(String(init?.body));
+            return new Response('{}');
+        });
+        const marker = { cache_control: { type: 'ephemeral' } };
+        const tools = [{ type: 'function', function: { name: 'echo' } }];
+        const user = { role: 'user', content: [{ type: 'text', text: 'hi' }] };
+        const pair = (id: string, marked = false) => {
+            const fn = { name: 'echo', arguments: '{"cache_control":1}' };
+            return [
+                { role: 'assistant', tool_calls: [{ id, type: 'function', function: fn, ...(marked && marker) }] },
+                { role: 'tool', tool_call_id: id, content: '{"cache_control":"data"}', ...(marked && marker) },
+            ];
+        };
+        await send(URL_, { body: JSON.stringify({ ...JSON.parse(body(model)), tools }) });
+        const system = { role: 'system', content: 'You are Alma.' };
+        for (const tail of [pair('a', true), [...pair('a'), ...pair('b', true)]]) {
+            await send(URL_, { body: JSON.stringify({ model, tools, messages: [{ ...system, ...marker }, user, ...tail] }) });
+        }
+        expect(sent.map(raw => JSON.parse(raw).messages)).toEqual([
+            [system, user],
+            [system, user, ...pair('a')],
+            [system, user, ...pair('a'), ...pair('b')],
+        ]);
+    });
+
+    it('leaves markers on other models and on GPT requests without tools', async () => {
+        const send = wrapFetchWithCacheControlFallback(async (_input, init) => new Response(init?.body));
+        for (const model of ['claude-sonnet', 'gpt-oss-120b', 'gpt-5.4']) {
+            const tools = model === 'gpt-5.4' ? [] : [{ type: 'function', function: { name: 'echo' } }];
+            const raw = JSON.stringify({ ...JSON.parse(body(model)), tools });
+            expect(await (await send(URL_, { body: raw })).text()).toBe(raw);
+        }
+    });
+
     it('resends without the marker when the error names it, and sends none to that endpoint after', async () => {
         const { f, sent } = strict();
         const wrapped = wrapFetchWithCacheControlFallback(f);

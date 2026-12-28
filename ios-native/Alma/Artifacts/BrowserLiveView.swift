@@ -40,6 +40,8 @@ struct BrowserLiveView: View {
     @State private var zoom = PageZoom()
     /// The room the page has below the bars, in points.
     @State private var pageRoom: CGSize = .zero
+    /// The same with no keyboard up: a page keeps its size while one covers it.
+    @State private var settledRoom: CGSize = .zero
     @State private var roomReport: Task<Void, Never>?
 
     var body: some View {
@@ -103,12 +105,13 @@ struct BrowserLiveView: View {
     /// A size settles before it is sent: a sheet growing or the phone
     /// turning passes through sizes no page should be laid out at.
     private func reportPageRoom() {
-        guard chrome, !typingFocused, !addressFocused, pageRoom.width > 0 else { return }
+        guard !typingFocused, !addressFocused, pageRoom.width > 0 else { return }
         roomReport?.cancel()
         roomReport = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled, !typingFocused, !addressFocused else { return }
-            live.setViewSize(pageRoom)
+            settledRoom = pageRoom
+            if chrome { live.setViewSize(pageRoom) }
         }
     }
 
@@ -219,6 +222,7 @@ struct BrowserLiveView: View {
                         Button(role: .destructive) { BrowserHistory.shared.forget(v.url) } label: {
                             Label("Remove", systemImage: "trash")
                         }
+                        .tint(Theme.Swipe.destructive)
                     }
                 }
             }
@@ -259,10 +263,7 @@ struct BrowserLiveView: View {
                 Text("Enter an address above to open it in Alma's browser on your computer, or wait for Alma to browse.")
             }
         } else if live.hasFrame || live.videoTrack != nil {
-            ScrollView([.vertical], showsIndicators: false) {
-                page
-            }
-            .scrollDisabled(true)
+            page
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -274,37 +275,52 @@ struct BrowserLiveView: View {
     /// readable without asking the Mac to change anything: the box keeps
     /// the page's aspect ratio, the layers inside grow with the zoom and
     /// slide under it, and the box clips them.
+    ///
+    /// The box fits the room it has: a page shaped unlike the room (the
+    /// Mac's sidebar browser, phone-shaped, on a wide iPad) is letterboxed,
+    /// never taller than the room. It used to be as wide as the room and as
+    /// tall as that made it, inside a ScrollView that could not scroll, so
+    /// the bottom of a long page was cut off. A keyboard covers its lower
+    /// part instead of shrinking it.
     @ViewBuilder private var page: some View {
         let aspect = live.frameSize.width > 0 && live.frameSize.height > 0
             ? live.frameSize.width / live.frameSize.height
             : 4 / 3
-        Color.clear
-            .aspectRatio(aspect, contentMode: .fit)
-            .frame(maxWidth: .infinity)
-            .overlay {
-                GeometryReader { geo in
-                    ZStack(alignment: .topLeading) {
-                        pageLayers
-                            .frame(width: geo.size.width * zoom.scale, height: geo.size.height * zoom.scale)
-                            .offset(x: zoom.offset.width, y: zoom.offset.height)
-                        PageTouchSurface(size: geo.size, pageSize: live.frameSize, zoom: $zoom, momentum: true) { event in
-                            switch event {
-                            case .tap(let p):
-                                Haptics.impact(.light)
-                                live.tap(at: p)
-                            case .scroll(let at, let by):
-                                live.scroll(at: at, by: by)
-                            default:
-                                break
-                            }
-                        }
+        GeometryReader { room in
+            let box = Self.fit(aspect: aspect, in: settledRoom.width == room.size.width ? settledRoom : room.size)
+            ZStack(alignment: .topLeading) {
+                pageLayers
+                    .frame(width: box.width * zoom.scale, height: box.height * zoom.scale)
+                    .offset(x: zoom.offset.width, y: zoom.offset.height)
+                PageTouchSurface(size: box, pageSize: live.frameSize, zoom: $zoom, momentum: true) { event in
+                    switch event {
+                    case .tap(let p):
+                        Haptics.impact(.light)
+                        live.tap(at: p)
+                    case .scroll(let at, let by):
+                        live.scroll(at: at, by: by)
+                    default:
+                        break
                     }
-                    .onAppear { [size = geo.size] in seedZoom(size) }
                 }
             }
+            .frame(width: box.width, height: box.height, alignment: .topLeading)
             .clipped()
-            .background(Theme.Surface.background)
-            .transaction { $0.animation = nil }
+            .frame(width: room.size.width, height: room.size.height, alignment: .top)
+            .clipped()
+            .onAppear { seedZoom(box) }
+        }
+        .background(Theme.Surface.background)
+        .transaction { $0.animation = nil }
+    }
+
+    /// The page's box in a room: its aspect at the largest size that fits.
+    private static func fit(aspect: CGFloat, in room: CGSize) -> CGSize {
+        guard room.width > 0, room.height > 0, aspect > 0 else { return .zero }
+        if room.width / room.height > aspect {
+            return CGSize(width: room.height * aspect, height: room.height)
+        }
+        return CGSize(width: room.width, height: room.width / aspect)
     }
 
     /// The layers a zoom scales: the JPEG and the video, both filling the

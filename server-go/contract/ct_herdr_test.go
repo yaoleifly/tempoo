@@ -193,6 +193,53 @@ func TestCtHerdrPins(t *testing.T) {
 	}
 }
 
+func TestCtHerdrLater(t *testing.T) {
+	c := newClient(t)
+	// route: GET /api/herdr/later
+	before := c.get("/api/herdr/later").Want(200).Obj()
+	if _, ok := before["tabs"].(map[string]any); !ok {
+		t.Fatalf("later tabs not object: %v", before)
+	}
+	t.Cleanup(func() { c.put("/api/herdr/later", map[string]any{"tabs": before["tabs"]}) })
+
+	// route: PUT /api/herdr/later
+	for _, bad := range []any{map[string]any{}, map[string]any{"tab": ""}, map[string]any{"tabs": []any{}}, map[string]any{"tab": "t1", "until": "bad"}} {
+		c.put("/api/herdr/later", bad).Want(400)
+	}
+	a, b := uniq("tab"), uniq("tab")
+	u1 := time.Now().Add(2 * time.Hour).UnixMilli()
+	u2 := time.Now().Add(4 * time.Hour).UnixMilli()
+
+	w := wsDial(t, "/ws/herdr?client=desktop")
+	w.waitFor(0, 5*time.Second, "later on connect", isType("later"))
+	mark := w.mark()
+	c.put("/api/herdr/later", map[string]any{"tab": a, "until": u1}).Want(200)
+	c.put("/api/herdr/later", map[string]any{"tab": b, "until": u2}).Want(200)
+	w.waitFor(mark, 5*time.Second, "later broadcast", func(m map[string]any) bool {
+		tabs, _ := m["tabs"].(map[string]any)
+		return m["type"] == "later" && tabs[a] == float64(u1) && tabs[b] == float64(u2)
+	})
+	got := c.get("/api/herdr/later").Want(200).Obj()
+	tabs, _ := got["tabs"].(map[string]any)
+	if tabs[a] != float64(u1) || tabs[b] != float64(u2) {
+		t.Fatalf("GET after PUT: %v", got)
+	}
+	// Cancel a.
+	c.put("/api/herdr/later", map[string]any{"tab": a, "until": nil}).Want(200)
+	got = c.get("/api/herdr/later").Want(200).Obj()
+	tabs, _ = got["tabs"].(map[string]any)
+	if _, hasA := tabs[a]; hasA || tabs[b] != float64(u2) {
+		t.Fatalf("after cancel: %v", got)
+	}
+	// Replace whole map.
+	c.put("/api/herdr/later", map[string]any{"tabs": map[string]any{}}).Want(200)
+	got = c.get("/api/herdr/later").Want(200).Obj()
+	tabs, _ = got["tabs"].(map[string]any)
+	if len(tabs) != 0 {
+		t.Fatalf("after clear: %v", got)
+	}
+}
+
 func TestCtHerdrLiveActivity(t *testing.T) {
 	c := newClient(t)
 	// route: PUT /api/herdr/live-activity

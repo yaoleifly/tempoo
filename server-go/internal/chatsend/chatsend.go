@@ -32,6 +32,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/pluginchannels"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -65,6 +66,9 @@ type Service struct {
 	// Dingtalk sends to DingTalk (yetone/alma-releases#960): the robot is
 	// Go's alone, so its answer is final.
 	Dingtalk func(ctx context.Context, req *jsonx.Object) (out *jsonx.Object, ok bool)
+	// Plugin sends to an allowed chat of a plugin's channel (#512,
+	// pluginchannels.Service.Push).
+	Plugin func(ctx context.Context, channel, chat, text string, files []pluginchannels.File) error
 }
 
 // kinds are the routes.
@@ -101,11 +105,13 @@ var platforms = map[string]bool{"telegram": true, "discord": true, "feishu": tru
 // the channel; left out, the chat's mapping decides, and a WeChat user id
 // (…@im.wechat) that has none is still WeChat's, not Telegram's.
 func (s *Service) text(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
-	if s.Send == nil || s.DB == nil {
-		return httpx.ErrDefer
-	}
 	in, ok := body(r, raw, over)
-	if !ok {
+	if ok {
+		if channel, chat, is := pluginChat(r, in); is {
+			return s.plugin(w, r, in, channel, chat, "text")
+		}
+	}
+	if !ok || s.Send == nil || s.DB == nil {
 		return httpx.ErrDefer
 	}
 	text, _ := in.Val("text").(string)
@@ -120,7 +126,7 @@ func (s *Service) text(w http.ResponseWriter, r *http.Request, raw []byte, over 
 		platform = "weixin"
 	}
 	if platform != "" && !platforms[platform] {
-		httpx.Error(w, r, http.StatusBadRequest, "Unknown platform: use telegram, discord, feishu, lark, weixin or dingtalk")
+		httpx.Error(w, r, http.StatusBadRequest, "Unknown platform: use telegram, discord, feishu, lark, weixin, dingtalk or a plugin's channel (plugin:<plugin>:<channel>)")
 		return nil
 	}
 	if platform == "" {
@@ -217,11 +223,13 @@ func telegramChat(raw string) (n float64, ok, deferIt bool) {
 }
 
 func (s *Service) platformSend(w http.ResponseWriter, r *http.Request, raw []byte, over bool, kind string) error {
-	if s.Send == nil || s.DB == nil {
-		return httpx.ErrDefer
-	}
 	in, ok := body(r, raw, over)
-	if !ok {
+	if ok {
+		if channel, chat, is := pluginChat(r, in); is {
+			return s.plugin(w, r, in, channel, chat, kind)
+		}
+	}
+	if !ok || s.Send == nil || s.DB == nil {
 		return httpx.ErrDefer
 	}
 	rawChat := router.Param(r, "chatId")
@@ -264,11 +272,13 @@ func (s *Service) platformSend(w http.ResponseWriter, r *http.Request, raw []byt
 // before the body; Node converts the file to OGG/Opus (ffmpeg) and sends it
 // as a voice bubble.
 func (s *Service) audio(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
-	if s.Send == nil {
-		return httpx.ErrDefer
-	}
 	in, ok := body(r, raw, over)
-	if !ok {
+	if ok {
+		if channel, chat, is := pluginChat(r, in); is {
+			return s.plugin(w, r, in, channel, chat, "audio")
+		}
+	}
+	if !ok || s.Send == nil {
 		return httpx.ErrDefer
 	}
 	n, ok, deferIt := telegramChat(router.Param(r, "chatId"))

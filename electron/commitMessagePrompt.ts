@@ -53,13 +53,13 @@ export function withPoweredBy(message: string, on: boolean): string {
     return `${message}\n\n${POWERED_BY_TRAILER}`;
 }
 
-export function buildCommitMessageInstructions(language: unknown): string {
+export function buildCommitMessageInstructions(language: unknown, own = ''): string {
     const name = commitMessageLanguageName(language);
     const languageRule =
         name === 'English'
             ? '- Write the description in English'
             : `- Write the description in ${name}; keep the type and scope as the English keywords (e.g. "fix(auth): …" followed by ${name} text)`;
-    return `You are a helpful assistant that generates concise git commit messages following the Conventional Commits specification.
+    const instructions = `You are a helpful assistant that generates concise git commit messages following the Conventional Commits specification.
 
 Format: <type>(<optional scope>): <description>
 
@@ -73,4 +73,6 @@ ${languageRule}
 - Do NOT include quotes around the message
 - Do NOT include any explanation, just output the commit message directly
 - If changes span multiple areas, focus on the most significant change`;
+    if (!own) return instructions;
+    return `${instructions}\n\nThe user's own instructions; where they disagree with the rules above, follow these, and still output only the commit message:\n${own}`;
 }

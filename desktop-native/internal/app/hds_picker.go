@@ -55,6 +55,9 @@ type hdsPickerView struct {
 	checked string
 	levels  []string
 	busy    bool
+	// defaultLevel: a running chat's levels start with Default too, checked
+	// when the agent is on none ("").
+	defaultLevel bool
 	// modelTitle is the model chip's tooltip; fallback its name when no
 	// model is known.
 	modelTitle, fallback string
@@ -67,6 +70,7 @@ type hdsLaunchPref struct {
 	Model          string   `json:"model,omitempty"`
 	Effort         string   `json:"effort,omitempty"`
 	PermissionMode string   `json:"permissionMode,omitempty"`
+	Account        string   `json:"account,omitempty"`
 	Recent         []string `json:"recent,omitempty"`
 }
 
@@ -410,9 +414,12 @@ func (a *App) hdsPickerModelList(c *ui.Context, p *theme.Palette, s *hdsPicker, 
 			return true
 		})
 	})
+	why := hdsLaunchProblem(v.opts)
 	if len(sel) == 0 {
-		ui.Text(c.Key("empty"), T("herdr.launch.noModels", "No models found")).Padding(16.25, 0).TextAlign(ui.Center).
-			FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+		if why == "" {
+			ui.Text(c.Key("empty"), T("herdr.launch.noModels", "No models found")).Padding(16.25, 0).TextAlign(ui.Center).
+				FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+		}
 	} else {
 		ui.Scroll(c.Key("list")).MaxHeight(340).Padding(4).Children(func() {
 			si := 0
@@ -465,6 +472,9 @@ func (a *App) hdsPickerModelList(c *ui.Context, p *theme.Palette, s *hdsPicker, 
 			}
 		})
 	}
+	if why != "" {
+		ui.Text(c.Key("problem"), why).Padding(8, 12, 10, 12).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+	}
 	if len(v.actions) == 0 {
 		return
 	}
@@ -498,7 +508,9 @@ func (a *App) hdsPickerEffortList(c *ui.Context, p *theme.Palette, s *hdsPicker,
 			it.Children(func() {
 				shown := level
 				if level == "" {
-					shown = v.defaultEffort()
+					if v.launch {
+						shown = v.defaultEffort()
+					}
 					fg = p.MutedForeground
 				}
 				hdsEffortMeter(c, p, hdsEffortBars(v.levels, shown), fg)
@@ -519,9 +531,9 @@ func (a *App) hdsPickerEffortList(c *ui.Context, p *theme.Palette, s *hdsPicker,
 				}
 			}
 		}
-		if v.launch {
+		if v.launch || v.defaultLevel {
 			hint := ""
-			if d := v.defaultEffort(); d != "" {
+			if d := v.defaultEffort(); v.launch && d != "" {
 				hint = hdsEffortName(d)
 			}
 			row("default", "", T("herdr.launch.defaultEffort", "Default"), hint)

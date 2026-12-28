@@ -166,6 +166,31 @@ func TestCodexPastSessions(t *testing.T) {
 	}
 }
 
+func TestCodexPastSessionsWindowsPaths(t *testing.T) {
+	const drive = `C:\work\app`
+	const extended = `\\?\C:\work\app`
+	const share = `\\server\share\app`
+	home := t.TempDir()
+	codexStateFile(t, filepath.Join(home, "state_5.sqlite"), `CREATE TABLE threads (id TEXT, cwd TEXT, title TEXT, updated_at INTEGER, archived INTEGER)`,
+		[]any{"older", drive, "Older", 100, 0},
+		[]any{"plain", drive, "Plain", 101, 0},
+		[]any{"extended", extended, "Extended", 102, 0},
+		[]any{"network", `\\?\UNC\server\share\app`, "Network", 103, 0},
+		[]any{"other", `\\?\C:\work\app2`, "Other", 104, 0},
+	)
+	got := CodexPastSessions([]string{home}, []string{drive, share}, 105_000, 2)
+	if list := got[drive]; len(list) != 2 || list[0].Session != "extended" || list[1].Session != "plain" {
+		t.Errorf("drive sessions (shared limit): %+v", list)
+	}
+	if list := got[share]; len(list) != 1 || list[0].Session != "network" || len(got) != 2 {
+		t.Errorf("sessions by workspace: %+v", got)
+	}
+	exact := CodexPastSessions([]string{home}, []string{extended, drive}, 105_000, 1)
+	if len(exact[extended]) != 1 || exact[extended][0].Session != "extended" || len(exact[drive]) != 1 || exact[drive][0].Session != "plain" {
+		t.Errorf("exact workspace matches: %+v", exact)
+	}
+}
+
 func TestPastChats(t *testing.T) {
 	var asked []string
 	chats := PastChats(
@@ -216,11 +241,15 @@ func TestRuntimeArchivedCount(t *testing.T) {
 	now := float64(1_800_000_000_000)
 	writeSession(t, filepath.Join(proj, rtSession+".jsonl"), "held by a tab", time.UnixMilli(int64(now-1000)))
 	writeSession(t, filepath.Join(proj, "s-past.jsonl"), "past", time.UnixMilli(int64(now-2000)))
+	codexCwd := folder
+	if winDriveRe.MatchString(folder) {
+		codexCwd = `\\?\` + folder
+	}
 	codexStateFile(t, filepath.Join(codex, "state_1.sqlite"), `CREATE TABLE threads (id TEXT, cwd TEXT, title TEXT, updated_at INTEGER, archived INTEGER)`,
-		[]any{"x1", folder, "codex past", int64(now/1000) - 3, 0})
+		[]any{"x1", codexCwd, "codex past", int64(now/1000) - 3, 0})
 	snap := jobj(t, `{"workspaces":[{"workspace_id":"w1","label":"w"},{"workspace_id":"w2","label":"gone"}],
 		"tabs":[{"tab_id":"w1:t1","workspace_id":"w1"},{"tab_id":"w2:t1","workspace_id":"w2"}],
-		"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"claude","cwd":"`+folder+`","agent_session":{"agent":"claude","kind":"id","value":"`+rtSession+`"}},
+		"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"claude","cwd":`+jsonx.MarshalString(folder)+`,"agent_session":{"agent":"claude","kind":"id","value":"`+rtSession+`"}},
 		{"pane_id":"w2:p1","tab_id":"w2:t1","workspace_id":"w2","cwd":"/no/such/folder"}]}`)
 	clock := newFakeClock()
 	timers := &runtimeTimers{}
@@ -308,7 +337,7 @@ func TestPastSessionsMirrorNode(t *testing.T) {
 		"const updated = cols.has('updated_at_ms') ? 'COALESCE(updated_at_ms, updated_at * 1000)' : 'updated_at * 1000';",
 		"const side = cols.has('thread_source') ? \"AND (thread_source IS NULL OR thread_source NOT IN ('subagent', 'guardian_review', 'memory_consolidation'))\" : '';",
 		"const own = cols.has('source') ? `${side} AND (source IS NULL OR (source NOT LIKE '{%' AND source <> 'exec'))` : side;",
-		"FROM threads WHERE archived = 0 ${own} AND cwd IN (${folders.map(() => '?').join(',')}) AND ${updated} >= ?",
+		"FROM threads WHERE archived = 0 ${own} AND cwd IN (${cwds.map(() => '?').join(',')}) AND ${updated} >= ?",
 		"const title = oneLine(r.name || r.title || r.ask || '');",
 		"for (const w of workspaces) if (w.folder && !byFolder.has(w.folder)) byFolder.set(w.folder, w);",
 		"if (skip.has(`${s.agent}\\n${s.session}`)) continue;",

@@ -127,7 +127,7 @@ struct RoutinesView: View {
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "routine" { open = model.routines.first }
             #endif
         }
-        .sheet(item: $open) { r in
+        .apartSheet(item: $open, size: .half, background: Theme.Personal.page) { r in
             RoutineDetailView(routine: r, model: model)
                 .presentationDetents([.medium, .large])
                 .presentationBackground(Theme.Personal.page)

@@ -1,48 +1,26 @@
 package me.yetone.alma.threads
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.design.*
+import me.yetone.alma.personal.AlmaThreadMenu
 import me.yetone.alma.personal.BotAvatarCircle
+import me.yetone.alma.personal.BotMood
 import me.yetone.alma.personal.BotNewChat
 import me.yetone.alma.personal.BotProfile
 import me.yetone.alma.personal.BotRoom
+import me.yetone.alma.personal.MascotBadge
+import me.yetone.alma.personal.PersonalRoute
 import me.yetone.alma.personal.botMood
 import me.yetone.alma.personal.personalPast
-import me.yetone.alma.support.Haptics
-import me.yetone.alma.support.L10n
+import java.time.Instant
 
 /**
- * Bots and Rooms on top of the chat list, as on iOS (BotsSidebar.swift) and
- * the desktop's sidebar: every enabled bot one tap from its 1:1 chat, New
- * Room and Manage on the headers, and the rooms once there is one. Each
- * group folds on its own and keeps it.
+ * Alma, the bots and the rooms on top of the chat list, as on iOS
+ * (ThreadsView.faces): every enabled bot one tap from its 1:1 chat, whoever
+ * spoke last first.
  */
 object BotsSidebar {
-    /** The phone's {bots, rooms} → open, as "bots=1,rooms=0". */
-    const val KEY = "botsSidebarSections"
-
-    enum class Group(val id: String) { Bots("bots"), Rooms("rooms") }
-
     /** The bots listed: the enabled ones, Alma (the main one) first; none
      *  of her when her own card is already on top of the list. */
     fun shownBots(bots: List<BotProfile>, hidingAlma: Boolean = false): List<BotProfile> {
@@ -62,186 +40,133 @@ object BotsSidebar {
     fun shows(supported: Boolean, loaded: Boolean, bots: List<BotProfile>): Boolean =
         supported && loaded && shownBots(bots).isNotEmpty()
 
-    fun decode(raw: String): Map<Group, Boolean> = buildMap {
-        for (pair in raw.split(",")) {
-            val (k, v) = pair.split("=", limit = 2).takeIf { it.size == 2 } ?: continue
-            val g = Group.entries.firstOrNull { it.id == k } ?: continue
-            when (v) { "1" -> put(g, true); "0" -> put(g, false) }
+    /** A face of the strip, and the chat it opens. */
+    internal sealed interface Face {
+        val key: String
+        val threadId: String?
+
+        data class Bot(val bot: BotProfile) : Face {
+            override val key get() = "bot-${bot.id}"
+            override val threadId get() = bot.dmThreadId
+        }
+
+        data class Room(val room: BotRoom) : Face {
+            override val key get() = "room-${room.threadId}"
+            override val threadId get() = room.threadId
         }
     }
 
-    fun encode(m: Map<Group, Boolean>): String =
-        Group.entries.mapNotNull { g -> m[g]?.let { "${g.id}=${if (it) 1 else 0}" } }.joinToString(",")
+    /**
+     * The default bot first, then whoever spoke last; those that never did
+     * keep the computer's order, after the others. [arranged] by a person,
+     * the bots stand as they were put, whoever speaks, with the rooms after
+     * them.
+     */
+    internal fun faces(bots: List<BotProfile>, rooms: List<BotRoom>, spoke: Map<String, Instant>, arranged: Boolean = false): List<Face> {
+        val (first, others) = bots.partition { it.isDefault }
+        fun lastSpoke(list: List<Face>) = list.sortedByDescending { f -> f.threadId?.let { spoke[it] } ?: Instant.MIN }
+        val own = others.map { Face.Bot(it) }
+        val shared = rooms.map { Face.Room(it) }
+        return first.map { Face.Bot(it) } + if (arranged) own + lastSpoke(shared) else lastSpoke(own + shared)
+    }
 
-    /** Whether group g is open: as last left, else open when it holds
-     *  something of the user's (a bot of their own, a proposal, a room).
-     *  Alma alone starts folded. */
-    fun isOpen(g: Group, raw: String, bots: List<BotProfile>, rooms: List<BotRoom>, proposals: Int): Boolean =
-        decode(raw)[g] ?: when (g) {
-            Group.Rooms -> rooms.isNotEmpty()
-            Group.Bots -> rooms.isNotEmpty() || proposals > 0 || bots.any { !it.isDefault }
-        }
-
-    /** raw with group g set open or folded, the other group as it was. */
-    fun setting(g: Group, open: Boolean, raw: String): String = encode(decode(raw) + (g to open))
+    /** [bots] with the ones [ids] names in that order, in the places they
+     *  had between them; the others stay where they are. */
+    fun inOrder(bots: List<BotProfile>, ids: List<String>): List<BotProfile> {
+        val byId = bots.associateBy { it.id }
+        val named = ids.distinct().mapNotNull { byId[it] }
+        val moved = named.mapTo(HashSet()) { it.id }
+        val next = named.iterator()
+        return bots.map { if (it.id in moved) next.next() else it }
+    }
 }
 
-/** What the rows on top of the list do. */
+/** What the faces on top of the list do. */
 @Stable
 internal class BotsHubActions(
     val openBot: (BotProfile) -> Unit,
     val openThread: (String) -> Unit,
     val newChat: (BotProfile) -> Unit,
+    val newBot: () -> Unit,
     /** New Room, with the bot already in it when one is given. */
     val newRoom: (BotProfile?) -> Unit,
     val manage: () -> Unit,
-    val setOpen: (BotsSidebar.Group, Boolean) -> Unit,
+    /** The order the bots stand in. */
+    val arrange: () -> Unit,
 )
 
-// On the page itself, with the chats' own edges: no fill, edge or corner
-// behind the group, which looked stuck on (iOS's TopHubStyle).
-private val hubGutter = Theme.Spacing.gutter
-private val hubReach = 8.dp
-private val hubIcon = 26.dp
+/** Whether there are bots to put in order, and a computer to keep it. */
+internal val AppModel.canOrderBots: Boolean
+    get() = status.isOnline && bots.arranged != null && BotsSidebar.shownBots(bots.bots).count { !it.isDefault } > 1
 
-internal fun LazyListScope.botsHub(
-    app: AppModel,
-    bots: List<BotProfile>,
-    rooms: List<BotRoom>,
-    raw: String,
-    proposals: Int,
-    a: BotsHubActions,
-) {
-    val botsOpen = bots.isNotEmpty() && BotsSidebar.isOpen(BotsSidebar.Group.Bots, raw, app.bots.bots, rooms, proposals)
-    val roomsOpen = rooms.isNotEmpty() && BotsSidebar.isOpen(BotsSidebar.Group.Rooms, raw, app.bots.bots, rooms, proposals)
-    item(key = "hub-bots", contentType = "hub-header") {
-        HubHeader(
-            if (proposals > 0) "Bots ($proposals new)" else "Bots",
-            bots.size,
-            dot = proposals > 0,
-            open = if (bots.isEmpty()) null else botsOpen,
-            toggle = { a.setOpen(BotsSidebar.Group.Bots, !botsOpen) },
-            // On Rooms once there is one; until then here, so the first
-            // room is one tap away too.
-            newRoom = if (rooms.isEmpty() && app.status.isOnline) ({ a.newRoom(null) }) else null,
-            manage = a.manage,
-        )
-    }
-    if (botsOpen) items(bots, key = { "hub-bot-${it.id}" }, contentType = { "hub-row" }) { bot ->
-        Box(Modifier.animateItem()) { HubBotRow(app, bot, a) }
-    }
-    if (rooms.isNotEmpty()) {
-        item(key = "hub-rooms", contentType = "hub-header") {
-            HubHeader(
-                "Rooms", rooms.size,
-                open = roomsOpen,
-                toggle = { a.setOpen(BotsSidebar.Group.Rooms, !roomsOpen) },
-                newRoom = if (app.status.isOnline) ({ a.newRoom(null) }) else null,
-            )
-        }
-        if (roomsOpen) items(rooms, key = { "hub-room-${it.threadId}" }, contentType = { "hub-row" }) { room ->
-            Box(Modifier.animateItem()) { HubRoomRow(app, room, a) }
-        }
-    }
-    item(key = "hub-end") { Spacer(Modifier.height(10.dp)) }
-}
+/** Alma's own face, before the others: her conversation beside the list. */
+@Immutable
+internal class AlmaFace(val threadId: String?, val open: () -> Unit, val newChat: (String) -> Unit)
 
-/** The plain list's own title under the hub: which rows are chats. */
-internal fun LazyListScope.hubChatsTitle() {
-    item(key = "hub-chats") {
-        Box(Modifier.padding(start = hubGutter, end = hubGutter, top = 4.dp, bottom = 2.dp).semantics { heading() }) {
-            T("Chats", IosFont.footnote.semibold, Theme.Text.tertiary, maxLines = 1)
-        }
-    }
-}
-
+/** The strip on top of the list. [bots] is off where the computer has none. */
 @Composable
-private fun HubHeader(
-    title: String,
-    count: Int,
-    dot: Boolean = false,
-    /** null: nothing to fold. */
-    open: Boolean?,
-    toggle: () -> Unit,
-    newRoom: (() -> Unit)? = null,
-    manage: (() -> Unit)? = null,
-) {
-    val angle by animateFloatAsState(if (open == true) 90f else 0f, Motion.snappy(), label = "hub-fold")
-    val state = when (open) { true -> L10n.tr("Expanded"); false -> L10n.tr("Collapsed"); null -> "" }
-    Row(
-        Modifier.fillMaxWidth().padding(start = hubGutter, end = hubGutter, top = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            Modifier.weight(1f).pressableRow(enabled = open != null, onClick = toggle)
-                .semantics { heading(); if (state.isNotEmpty()) stateDescription = state }
-                .heightIn(min = 36.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            T(title, IosFont.footnote.semibold, Theme.Text.tertiary, maxLines = 1)
-            if (count > 0) T("$count", IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.tertiary, maxLines = 1)
-            if (dot) Box(Modifier.size(6.dp).background(Theme.Personal.ochre, CircleShape))
-            if (open != null) Box(Modifier.width(12.dp).rotate(angle), contentAlignment = Alignment.Center) {
-                Sym("chevron.right", 9.5.dp, Theme.Text.tertiary)
+internal fun BotFaces(app: AppModel, alma: AlmaFace?, faces: List<BotsSidebar.Face>, bots: Boolean, a: BotsHubActions) {
+    val online = app.status.isOnline
+    FaceStrip(remember(alma != null, faces) { listOfNotNull(if (alma != null) "alma" else null) + faces.map { it.key } }) {
+        if (alma != null) item(key = "alma", contentType = "alma") { AlmaFaceButton(app, alma) }
+        for (f in faces) item(key = f.key, contentType = if (f is BotsSidebar.Face.Bot) "bot" else "room") {
+            when (f) {
+                is BotsSidebar.Face.Bot -> BotFaceButton(app, f.bot, a)
+                is BotsSidebar.Face.Room -> RoomFaceButton(app, f.room, a)
             }
         }
-        if (newRoom != null) {
-            val label = L10n.tr("New Room")
-            Box(
-                Modifier.pressableRow(onClick = newRoom).size(width = 44.dp, height = 36.dp).semantics { contentDescription = label },
-                contentAlignment = Alignment.CenterEnd,
-            ) { Sym("plus", 15.dp, Theme.Text.secondary) }
-        }
-        if (manage != null) {
-            Box(
-                Modifier.pressableRow(onClick = manage).widthIn(min = 44.dp).heightIn(min = 36.dp).padding(start = 8.dp),
-                contentAlignment = Alignment.CenterEnd,
-            ) { T("Manage", IosFont.footnote, Theme.Text.secondary, maxLines = 1) }
+        if (bots && online) item(key = "new", contentType = "new") {
+            FaceAdd(app.bots.pendingProposals.size, listOf(
+                MenuItem("New Bot", "face.smiling") { a.newBot() },
+                MenuItem("New Room", "number") { a.newRoom(null) },
+                MenuItem.Divider,
+                MenuItem("Manage Bots", "person.2") { a.manage() },
+            ))
         }
     }
 }
 
-/** One line, sized as a chat's; the open chat's mark reaches past the text. */
-@Composable
-private fun HubRow(picked: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, ready: (() -> Unit)? = null, content: @Composable RowScope.() -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = hubGutter - hubReach)
-            .clip(RoundedCornerShape(10.dp))
-            .then(if (picked) Modifier.background(Sys.fill) else Modifier)
-            .then(if (ready != null) Modifier.beforeTap(ready) else Modifier)
-            .pressableRow(onLongClick = onLongClick, onClick = onClick)
-            .padding(horizontal = hubReach, vertical = 6.dp)
-            .heightIn(min = 32.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        content = content,
-    )
+/** What a face says at its corner; a bot at work shows it on its face. */
+private fun AppModel.faceMark(id: String?, room: Boolean = false): FaceMark? = when {
+    id == null -> null
+    waitingKind(id) != null -> FaceMark.Waiting
+    id in generatingIds || room && bots.thinkingBots(id).isNotEmpty() -> if (room) FaceMark.Working else null
+    id in newReplies.unseen && !shouldSuppressLeadChildUnread(id) && visibleThread?.threadId != id -> FaceMark.Unread
+    else -> null
 }
 
 @Composable
-private fun RowScope.HubTitle(name: String, tag: String? = null) {
-    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        T(name, IosFont.callout.copy(fontWeight = FontWeight.Medium), Theme.Text.primary, Modifier.weight(1f, fill = false), maxLines = 1)
-        if (tag != null) T(tag, IosFont.caption, Theme.Text.tertiary, maxLines = 1)
-    }
+private fun AlmaFaceButton(app: AppModel, alma: AlmaFace) {
+    KeepInStrip()
+    val id = alma.threadId
+    FaceButton(
+        "Alma", app.faceMark(id), picked = LocalSidebarSelection.current == PersonalRoute.HOME, onClick = alma.open,
+        ready = { if (id != null) app.ready(id) }, spoken = "Alma, your conversation",
+        menu = { open, dismiss -> AlmaThreadMenu(app, open, dismiss, id, alma.newChat, faceMenuOffset) },
+    ) { MascotBadge(id?.let { app.threadModel(it) }, size = ChatHome.face) }
 }
 
-/** Quiet teal pulse: this bot or room is at work. */
 @Composable
-private fun HubActivityDot() = BreathingDot(Theme.Personal.teal, 6.5.dp, breathing = !LocalReduceMotion.current)
-
-@Composable
-private fun HubBotRow(app: AppModel, bot: BotProfile, a: BotsHubActions) {
+private fun BotFaceButton(app: AppModel, bot: BotProfile, a: BotsHubActions) {
     val dm = bot.dmThreadId
-    val working = dm != null && (app.bots.speakingBot(dm) != null || dm in app.generatingIds)
     val selected = LocalSidebarSelection.current
-    val picked = selected != null && selected == dm
-    var menu by remember { mutableStateOf(false) }
+    FaceButton(
+        bot.name, app.faceMark(dm), picked = dm != null && selected == dm, onClick = { a.openBot(bot) },
+        ready = { if (dm != null) app.ready(dm) },
+        menu = { open, dismiss -> BotFaceMenu(app, bot, open, dismiss, a) },
+    ) {
+        // The dot at the corner says what is unread: one sign for it.
+        val mood = app.botMood(bot).let { if (it == BotMood.NOTIFY) BotMood.IDLE else it }
+        BotAvatarCircle(avatar = bot.avatar, colorHex = bot.color, size = ChatHome.face, seed = bot.slug, mood = mood)
+    }
+}
+
+@Composable
+private fun BotFaceMenu(app: AppModel, bot: BotProfile, open: Boolean, dismiss: () -> Unit, a: BotsHubActions) {
     // Looked up as the menu opens. Alma's are her own past conversations.
     var past by remember(bot.id) { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
-    LaunchedEffect(menu) {
-        if (!menu) return@LaunchedEffect
+    LaunchedEffect(open) {
+        if (!open) return@LaunchedEffect
         past = if (bot.isDefault) {
             runCatching { app.api?.personalPast() }.getOrNull()?.take(BotNewChat.PAST_MAX)
                 ?.map { it.threadId to it.title.ifEmpty { "New Chat" } } ?: past
@@ -249,52 +174,24 @@ private fun HubBotRow(app: AppModel, bot: BotProfile, a: BotsHubActions) {
             BotNewChat.past(bot, app.threads).map { it.id to BotNewChat.title(it.title, bot) }
         }
     }
-    val row: @Composable (Boolean, (() -> Unit)?) -> Unit = { marked, onLong ->
-        HubRow(marked, { a.openBot(bot) }, onLong, ready = bot.dmThreadId?.let { id -> { app.ready(id) } }) {
-            BotAvatarCircle(avatar = bot.avatar, colorHex = bot.color, size = hubIcon, seed = bot.slug, mood = app.botMood(bot))
-            HubTitle(bot.name, if (bot.isDefault) "Default" else null)
-            if (working) HubActivityDot()
-        }
-    }
-    val anchor = rememberContextMenuAnchor()
-    Box(Modifier.contextMenuAnchor(anchor)) {
-        row(picked) { Haptics.impact(Haptics.Impact.Medium); menu = true }
-        val online = app.status.isOnline
-        IosContextMenu(menu, { menu = false }, listOfNotNull(
-            if (online) MenuItem("New Chat", "square.and.pencil") { a.newChat(bot) } else null,
-            if (past.isNotEmpty()) MenuItem("Past Chats", "clock.arrow.circlepath", children = past.map { (id, title) ->
-                MenuItem(title, "bubble.left") { a.openThread(id) }
-            }) else null,
-            if (online) MenuItem("New Room with @${bot.slug}", "plus") { a.newRoom(bot) } else null,
-            MenuItem("Manage Bots", "person.2") { a.manage() },
-        ), anchor, previewBackground = Theme.Surface.background) { row(false, null) }
-    }
+    val online = app.status.isOnline
+    IosMenu(open, dismiss, listOfNotNull(
+        if (online) MenuItem("New Chat", "square.and.pencil") { a.newChat(bot) } else null,
+        if (past.isNotEmpty()) MenuItem("Past Chats", "clock.arrow.circlepath", children = past.map { (id, title) ->
+            MenuItem(title, "bubble.left") { a.openThread(id) }
+        }) else null,
+        if (online) MenuItem("New Room with @${bot.slug}", "plus") { a.newRoom(bot) } else null,
+        if (app.canOrderBots) MenuItem("Arrange Bots", "arrow.up.arrow.down") { a.arrange() } else null,
+        MenuItem("Manage Bots", "person.2") { a.manage() },
+    ), offset = faceMenuOffset)
 }
 
 @Composable
-private fun HubRoomRow(app: AppModel, room: BotRoom, a: BotsHubActions) {
-    val selected = LocalSidebarSelection.current
-    HubRow(selected != null && selected == room.threadId, { a.openThread(room.threadId) }, ready = { app.ready(room.threadId) }) {
-        Box(Modifier.size(hubIcon), contentAlignment = Alignment.Center) {
-            T("#", IosFont.callout.copy(fontWeight = FontWeight.Medium, fontSize = 17.sp), Theme.Text.tertiary, maxLines = 1)
-        }
-        HubTitle(room.title)
-        if (room.threadId in app.generatingIds || app.bots.thinkingBots(room.threadId).isNotEmpty()) HubActivityDot()
-        HubFaces(room)
-    }
-}
-
-/** A room's members, the first three faces side by side, then +n. */
-@Composable
-private fun HubFaces(room: BotRoom, size: Dp = 18.dp) {
-    val n = room.members.size
-    val label = L10n.tr(if (n == 1) "1 bot" else "$n bots")
-    Row(
-        Modifier.semantics { contentDescription = label },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        room.members.take(3).forEach { m -> BotAvatarCircle(avatar = m.avatar, colorHex = m.color, size = size, seed = m.slug) }
-        if (n > 3) T("+${n - 3}", IosFont.caption2.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"), Theme.Text.tertiary, maxLines = 1)
-    }
+private fun RoomFaceButton(app: AppModel, room: BotRoom, a: BotsHubActions) {
+    val id = room.threadId
+    FaceButton(
+        room.title, app.faceMark(id, room = true), picked = LocalSidebarSelection.current == id, onClick = { a.openThread(id) },
+        ready = { app.ready(id) },
+        menu = { open, dismiss -> IosMenu(open, dismiss, listOf(MenuItem("Manage Bots", "person.2") { a.manage() }), offset = faceMenuOffset) },
+    ) { RoomFace(room) }
 }

@@ -140,7 +140,8 @@ struct DiffPage: @unchecked Sendable {
 
     private static let goesOn = Array(" …".utf16)
 
-    private static func breaks(_ unit: UInt16) -> Bool {
+    /// A text begins another line at these.
+    static func breaks(_ unit: UInt16) -> Bool {
         (0x0A...0x0D).contains(unit) || unit == 0x85 || unit == 0x2028 || unit == 0x2029
     }
 

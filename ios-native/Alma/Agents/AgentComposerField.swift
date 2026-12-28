@@ -14,6 +14,11 @@ struct AgentComposerField: UIViewRepresentable {
     var maxLines = 8
     /// Raised to put the cursor in the field.
     var focusRequest = 0
+    /// The agent this field writes to: it takes the keyboard over from the
+    /// page its chat was started on (ChatHandOver).
+    var paneID: String? = nil
+    /// Selected once `text` is the text it is for.
+    var selection: FieldSelection? = nil
     /// Return on a hardware keyboard; Shift-Return still breaks the line.
     var onReturn: (() -> Void)? = nil
     /// Esc on a hardware keyboard; true when it was used.
@@ -23,6 +28,8 @@ struct AgentComposerField: UIViewRepresentable {
     /// The commands and mentions in the text, drawn as badges.
     var pieces: (String) -> [ComposerMarks.Mark] = { _ in [] }
     var onPasteImages: ([UIImage]) -> Void
+    /// Words the agent never got, on their way back here.
+    @Environment(BubbleHandover.self) private var handover: BubbleHandover?
 
     func makeUIView(context: Context) -> PastingTextView {
         let view = PastingTextView()
@@ -47,6 +54,7 @@ struct AgentComposerField: UIViewRepresentable {
         view.inlinePredictionType = .no
         view.onPasteImages = onPasteImages
         view.onEscape = onEscape
+        view.paneID = paneID
         view.placeholder.text = placeholder
         view.marks.pieces = pieces
         view.text = text
@@ -67,8 +75,13 @@ struct AgentComposerField: UIViewRepresentable {
         view.placeholder.text = placeholder
         view.updatePlaceholder()
         view.marks.pieces = pieces
+        let had = view.text
         context.coordinator.update(text)
         view.marks.refresh()
+        let returning = handover?.returning
+        if let returning { handover?.mark(returning.to, view) }
+        view.returning = returning?.text
+        if returning == nil, context.transaction.bringsWordsBack, view.text != had { view.fadeIn() }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView view: PastingTextView, context: Context) -> CGSize? {
@@ -91,14 +104,18 @@ struct AgentComposerField: UIViewRepresentable {
         private var lastBoundText: String
         private var boundTextChanged = false
         private var typedText: TypedText?
+        private let selector: FieldSelector
+        private weak var view: PastingTextView?
 
         init(parent: AgentComposerField) {
             self.parent = parent
             focusRequest = parent.focusRequest
             lastBoundText = parent.text
+            selector = FieldSelector(parent.selection)
         }
 
         func attach(_ view: PastingTextView) {
+            self.view = view
             typedText = TypedText(
                 binding: { [weak self] in self?.parent.$text },
                 shown: { [weak view] in view?.text },
@@ -113,6 +130,8 @@ struct AgentComposerField: UIViewRepresentable {
                     view.updatePlaceholder()
                     view.invalidateIntrinsicContentSize()
                     view.marks.refresh()
+                    view.selectHandedBlank()
+                    selector.apply(parent.selection, to: view)
                 })
         }
 
@@ -120,6 +139,8 @@ struct AgentComposerField: UIViewRepresentable {
             boundTextChanged = text != lastBoundText
             lastBoundText = text
             typedText?.update(text)
+            // The text may be in the field already, with nothing to write.
+            if let view { selector.apply(parent.selection, to: view) }
         }
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
@@ -136,6 +157,8 @@ struct AgentComposerField: UIViewRepresentable {
         }
 
         func textViewDidChange(_ view: UITextView) {
+            self.view?.handedBlank = nil
+            selector.drop(parent.selection)
             typedText?.type(view.text ?? "")
             (view as? PastingTextView)?.updatePlaceholder()
             (view as? PastingTextView)?.marks.refresh()
@@ -146,6 +169,11 @@ struct AgentComposerField: UIViewRepresentable {
             (view as? PastingTextView)?.marks.caretMoved()
         }
     }
+}
+
+extension Transaction {
+    /// Words come back to the field they were sent from.
+    @Entry var bringsWordsBack = false
 }
 
 final class PastingTextView: UITextView, UITextPasteDelegate {
@@ -159,6 +187,7 @@ final class PastingTextView: UITextView, UITextPasteDelegate {
         didSet { updatePasteConfiguration() }
     }
     var onEscape: (() -> Bool)?
+    var paneID: String?
     let placeholder = UILabel()
     /// A bare Return is down on a hardware keyboard, with no word being
     /// composed: the newline it is about to type is a send instead. While
@@ -174,6 +203,25 @@ final class PastingTextView: UITextView, UITextPasteDelegate {
     nonisolated(unsafe) private var edits: (any NSObjectProtocol)?
 
     private var acceptsImages: Bool { onPastePayloads != nil || onPasteImages != nil }
+
+    fileprivate var handedBlank: FieldSelection?
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil, let paneID, let focus = ComposerFocus.take(paneID) else { return }
+        becomeFirstResponder()
+        handedBlank = focus.blank
+        selectHandedBlank()
+    }
+
+    // The draft can arrive after the field takes the keyboard.
+    fileprivate func selectHandedBlank() {
+        guard let blank = handedBlank, !text.isEmpty else { return }
+        handedBlank = nil
+        guard text == blank.text, NSMaxRange(blank.range) <= textStorage.length else { return }
+        selectedRange = blank.range
+        scrollRangeToVisible(blank.range)
+    }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         if markedTextRange == nil, presses.contains(where: { $0.key?.keyCode == .keyboardEscape }), onEscape?() == true { return }
@@ -232,6 +280,63 @@ final class PastingTextView: UITextView, UITextPasteDelegate {
         return height
     }
 
+    // MARK: Words on their way back (BubbleHandover)
+
+    /// These are in the text already, in front, and drawn elsewhere until
+    /// they are here: nothing shows of the field but what is under them.
+    var returning: String? {
+        // The same words again too: the text may only have got them now.
+        didSet { if returning != nil || oldValue != nil { hideReturning() } }
+    }
+
+    private func hideReturning() {
+        guard let words = returning, let lines = lines(of: words) else {
+            if layer.mask != nil { layer.mask = nil }
+            return
+        }
+        let mask = layer.mask ?? {
+            let mask = CALayer()
+            mask.backgroundColor = UIColor.black.cgColor
+            mask.actions = ["position": NSNull(), "bounds": NSNull()]
+            return mask
+        }()
+        // The caret reaches a little under its line. With nothing under the
+        // words there is nothing to show.
+        let all = textStorage.mutableString
+        let after = NSMaxRange(all.range(of: words))
+        let alone = all.substring(from: min(after, all.length)).allSatisfy(\.isWhitespace)
+        mask.frame = CGRect(x: -100, y: alone ? 100_000 : lines.maxY + 2, width: bounds.width + 200, height: 100_000)
+        if layer.mask !== mask { layer.mask = mask }
+    }
+
+    /// The words at the front of the text, as laid out.
+    private func lines(of words: String) -> CGRect? {
+        let all = textStorage.mutableString
+        let at = all.range(of: words)
+        guard at.location != NSNotFound, bounds.width > 1,
+              all.substring(to: at.location).allSatisfy(\.isWhitespace) else { return nil }
+        let lines = marks.frames(of: at)
+        guard let first = lines.first else { return nil }
+        return lines.dropFirst().reduce(first) { $0.union($1) }.offsetBy(dx: textContainerInset.left, dy: textContainerInset.top)
+    }
+
+    /// Where `words` are drawn, in the window: as much of them as shows.
+    func shown(_ words: String) -> BubbleHandover.End? {
+        guard let field = drawnFrame, let lines = lines(of: words) else { return nil }
+        let top = lines.minY - contentOffset.y, foot = min(lines.maxY - contentOffset.y, bounds.height)
+        return .init(box: CGRect(x: field.minX, y: field.minY + max(top, 0), width: bounds.width, height: max(foot - max(top, 0), 1)),
+                     laid: bounds.width, scrolled: max(-top, 0))
+    }
+
+    /// Words that came back from nowhere to be seen.
+    func fadeIn() {
+        let fade = CATransition()
+        fade.type = .fade
+        fade.duration = BubbleHandoverClock.out
+        fade.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
+        layer.add(fade, forKey: "wordsBack")
+    }
+
     func updatePlaceholder() {
         placeholder.isHidden = !text.isEmpty || (placeholder.text?.isEmpty ?? true)
     }
@@ -259,7 +364,10 @@ final class PastingTextView: UITextView, UITextPasteDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0 else { return }
-        defer { marks.draw() }
+        defer {
+            marks.draw()
+            if returning != nil { hideReturning() }
+        }
         let needed = fit(width: bounds.width)
         let scrolls = needed > bounds.height + 0.5
         guard isScrollEnabled != scrolls else { return }

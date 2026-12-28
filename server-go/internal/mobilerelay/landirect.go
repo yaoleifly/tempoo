@@ -67,6 +67,8 @@ type lanAdapter struct {
 	Internal bool
 	IPv4     []string
 	IPv6     []string
+	// Bits is each IPv4 address's prefix length, 0 where the system gave none.
+	Bits []int
 }
 
 // lanAdapters reads the machine's adapters (tests swap it).
@@ -89,6 +91,11 @@ var lanAdapters = func() []lanAdapter {
 			}
 			if v4 := ipn.IP.To4(); v4 != nil {
 				a.IPv4 = append(a.IPv4, v4.String())
+				bits, size := ipn.Mask.Size()
+				if size == 8*net.IPv6len {
+					bits -= 8 * (net.IPv6len - net.IPv4len)
+				}
+				a.Bits = append(a.Bits, max(bits, 0))
 			} else if len(ipn.IP) == net.IPv6len {
 				a.IPv6 = append(a.IPv6, ipn.IP.String())
 			}
@@ -136,7 +143,22 @@ func isTailnetIPv4(address string) bool {
 
 // virtualAdapter is VIRTUAL_ADAPTER: adapters a phone on the same Wi-Fi can
 // never reach (VM networks, container bridges, VPN and proxy TUNs).
-var virtualAdapter = lazyre.New(`(?i)vmware|vmnet|virtualbox|vboxnet|vethernet|hyper-v|wsl|docker|^br-|^veth|virbr|^lxc|^lxd|podman|cni|flannel|tailscale|zerotier|wireguard|^wg\d|mihomo|clash|^tun|^tap|^utun|bridge\d|parallels|vnic|npcap|loopback`)
+var virtualAdapter = lazyre.New(`(?i)vmware|vmnet|virtualbox|vboxnet|vethernet|hyper-v|wsl|docker|^br-|^veth|virbr|^lxc|^lxd|podman|cni|flannel|tailscale|zerotier|wireguard|^wg\d|mihomo|clash|^tun|^tap|^utun|easytier|^et_|^zt|^feth\d|netbird|^wt\d|nebula|bridge\d|parallels|vnic|npcap|loopback`)
+
+// meshAdapter is MESH_ADAPTER: the adapter of a network someone built to
+// reach their own computers from anywhere (EasyTier names its own et_1 on
+// Windows, ZeroTier ztxxxx on Linux and feth1234 on macOS).
+var meshAdapter = lazyre.New(`(?i)tailscale|easytier|^et_|zerotier|^zt|^feth\d|netbird|^wt\d|nebula`)
+
+// tunnelAdapter is TUNNEL_ADAPTER: adapters whose name says tunnel and not
+// whose. EasyTier is tun0 on Linux and utun4 on macOS, and so are WireGuard,
+// company VPNs and the TUN of a proxy app.
+var tunnelAdapter = lazyre.New(`(?i)wireguard|^wg\d|^tun|^tap|^utun`)
+
+// meshPrefix is MESH_PREFIX: a tunnel that carries a whole network, /24 or
+// wider, has other computers on it. A proxy's TUN is a /30 or /28
+// (sing-box's 172.19.0.1/30), a VPN to the internet a /32.
+const meshPrefix = 24
 
 var localHostSuffix = lazyre.New(`(?i)\.local\.?$`)
 
@@ -185,6 +207,42 @@ func tailnetHostsOf(adapters []lanAdapter) []string {
 			if a.Internal || !isTailnetIPv4(addr) || containsStr(hosts, addr) {
 				continue
 			}
+			hosts = append(hosts, addr)
+		}
+	}
+	return hosts
+}
+
+// meshHostsOf is meshHosts(interfaces): this computer's private addresses on
+// the user's own virtual network (EasyTier, ZeroTier, WireGuard). They are
+// offered beside the tailnet ones, for a phone on the same network through
+// its VPN: tried only when nothing on the LAN answers (X: databottle).
+func meshHostsOf(adapters []lanAdapter) []string {
+	hosts := []string{}
+	for _, a := range adapters {
+		mesh := meshAdapter.MatchString(a.Name)
+		if a.Internal || !mesh && !tunnelAdapter.MatchString(a.Name) {
+			continue
+		}
+		for i, addr := range a.IPv4 {
+			if !isPrivateIPv4(addr) || containsStr(hosts, addr) {
+				continue
+			}
+			if !mesh && (i >= len(a.Bits) || a.Bits[i] < 1 || a.Bits[i] > meshPrefix) {
+				continue
+			}
+			hosts = append(hosts, addr)
+		}
+	}
+	return hosts
+}
+
+// farHostsOf is farHosts(interfaces, lan): the tailnet addresses, then the
+// other virtual networks' that aren't already among the LAN ones.
+func farHostsOf(adapters []lanAdapter, lan []string) []string {
+	hosts := tailnetHostsOf(adapters)
+	for _, addr := range meshHostsOf(adapters) {
+		if !containsStr(lan, addr) {
 			hosts = append(hosts, addr)
 		}
 	}
@@ -410,12 +468,13 @@ func (l *LanDirect) Candidates() *jsonx.Object {
 	adapters := lanAdapters()
 	o := jsonx.NewRecord(4)
 	o.Set("port", float64(port))
-	o.Set("hosts", strSlice(lanHostsOf(lanHostname(), adapters)))
+	lan := lanHostsOf(lanHostname(), adapters)
+	o.Set("hosts", strSlice(lan))
 	var manual []string
 	if l.cfg.Tailnet != nil {
 		manual = l.cfg.Tailnet()
 	}
-	if tn := mergeHosts(manual, tailnetHostsOf(adapters)); len(tn) > 0 {
+	if tn := mergeHosts(manual, farHostsOf(adapters, lan)); len(tn) > 0 {
 		o.Set("tailnet", strSlice(tn))
 	}
 	l.mu.Lock()
@@ -487,7 +546,8 @@ func (l *LanDirect) Start() error {
 	l.mu.Unlock()
 	go func() { _ = srv.Serve(ln) }()
 	adapters := lanAdapters()
-	hosts := append(lanHostsOf(lanHostname(), adapters), tailnetHostsOf(adapters)...)
+	hosts := lanHostsOf(lanHostname(), adapters)
+	hosts = append(hosts, farHostsOf(adapters, hosts)...)
 	where := strings.Join(hosts, ", ")
 	if where == "" {
 		where = "no LAN address"

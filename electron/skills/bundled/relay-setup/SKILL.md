@@ -103,6 +103,8 @@ Proxy your HTTPS domain to `127.0.0.1:8787` with WebSocket upgrade enabled and r
 - **nginx:**
   ```nginx
   location / {
+      # Request paths carry the pairing's routing token: keep them out of the log.
+      access_log off;
       proxy_pass http://127.0.0.1:8787;
       proxy_http_version 1.1;
       proxy_set_header Upgrade $http_upgrade;

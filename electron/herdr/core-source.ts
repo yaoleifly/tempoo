@@ -2386,12 +2386,27 @@ export class HerdrCoreSource {
         return this.openShell(spaceId, cwd);
     }
 
+    /** `~/app` on another machine as an absolute path there: Herdr Core starts a shell in the folder as it is given. */
+    private async farFolder(machine: string, dir: string): Promise<string> {
+        const line = `cd -- "$HOME"/'${dir.slice(2).replace(/'/g, `'\\''`)}' 2>/dev/null || exit 3\npwd\n`;
+        const r = await this.execOn(machine, line, 20);
+        const out = r.stdout.toString('utf8').replace(/\n$/, '');
+        if (r.code !== 0 || !out.startsWith('/')) throw new HerdrRpcError('no_such_folder', `no folder ${dir} on ${machine}`);
+        return out;
+    }
+
     /** A shell in a new tab of `spaceId`, put in the window the way Herdr.app would; on `machine` when given. */
     private async openShell(spaceId: string, cwd: string, machine: string | null = null, more: Record<string, unknown> = {}): Promise<string> {
         const labels = { [SPACE_LABEL]: spaceId };
         if (machine) {
             // That machine's shell, as its user has it set there.
-            const far = (await this.client.call('terminal.run', { argv: [], cwd, keep: true, labels, on: machine }, 30_000)) as CoreTerminal;
+            const at = cwd.startsWith('~/') ? await this.farFolder(machine, cwd) : cwd;
+            const far = (await this.client.call(
+                'terminal.run',
+                // In its home when no folder is given: Herdr Core takes `~` as a folder's name.
+                { argv: [], keep: true, labels, on: machine, ...(at && at !== '~' ? { cwd: at } : {}) },
+                30_000
+            )) as CoreTerminal;
             return far.address;
         }
         const guest = this.shellHidesChildren ? wslGuestFolder(cwd) : null;
@@ -2819,12 +2834,20 @@ export class HerdrCoreSource {
                     return { ok: true };
                 });
 
-            case 'workspace.rename':
-                await this.findSpace(String(params.workspace_id ?? ''));
+            case 'workspace.rename': {
+                const space = await this.findSpace(String(params.workspace_id ?? ''));
                 return this.editLayout(spaces => {
-                    for (const s of spaces) if (s.id === fromCoreId(String(params.workspace_id))) s.name = String(params.label ?? '');
+                    const name = String(params.label ?? '');
+                    const inWindow = spaces.filter(s => s.id === fromCoreId(String(params.workspace_id)));
+                    for (const s of inWindow) s.name = name;
+                    // One only its terminals name: a workspace of another
+                    // computer. The window has no place for its name, so it is
+                    // given one; the rename had said ok and changed nothing
+                    // (Discord: kars).
+                    if (!inWindow.length) spaces.push({ ...space, name });
                     return { ok: true };
                 });
+            }
 
             case 'tab.move': {
                 const { space } = await this.findTab(String(params.tab_id ?? ''));

@@ -51,6 +51,8 @@ struct ComposerEffortButton: View {
     let selection: String?
     var unset = String(localized: "Default")
     @Binding var open: Bool
+    /// The Default row's pick, first in the menu; nil: no such row.
+    var onDefault: (() -> Void)?
     let onSelect: (String) -> Void
     @State private var pressed = false
 
@@ -73,15 +75,26 @@ struct ComposerEffortButton: View {
         .overlay {
             AttachMenuButton(label: String(localized: "Reasoning effort, \(level)"),
                              identifier: "composerEffort",
-                             items: { [levels, selection, onSelect] in
-                                 levels.reversed().map { level in
-                                     AttachMenuItem(title: ModelPickerView.label(level), image: nil, checked: level == selection) {
-                                         Haptics.selection()
-                                         onSelect(level)
-                                     }
-                                 }
+                             items: { [levels, selection, onDefault, onSelect] in
+                                 Self.rows(levels: levels, selection: selection, onDefault: onDefault, onSelect: onSelect)
                              },
                              open: $open, pressed: $pressed)
+        }
+    }
+
+    static func rows(levels: [String], selection: String?, onDefault: (() -> Void)?, onSelect: @escaping (String) -> Void) -> [AttachMenuItem] {
+        var rows: [AttachMenuItem] = []
+        if let onDefault {
+            rows.append(AttachMenuItem(title: String(localized: "Default"), image: nil, checked: selection == nil) {
+                Haptics.selection()
+                onDefault()
+            })
+        }
+        return rows + levels.reversed().map { level in
+            AttachMenuItem(title: ModelPickerView.label(level), image: nil, checked: level == selection) {
+                Haptics.selection()
+                onSelect(level)
+            }
         }
     }
 }

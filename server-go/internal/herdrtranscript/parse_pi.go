@@ -180,7 +180,7 @@ func (t *Transcript) parsePi(src *span, tools map[string]*Item) []*Item {
 			p.push(&Item{ID: uuid(), Kind: "tool", Time: time(), Tool: newTool(
 				"id", uuid(), "name", "Bash", "summary", orUndef(ToolSummary("Bash", obj("command", cmd))),
 				"input", obj("command", cmd),
-				"result", orUndef(truncate(stripANSI(output), 6000)),
+				"result", orUndef(truncateResult(stripANSI(output), 6000)),
 				"is_error", isError, "done", true)})
 		case "custom":
 			if truthy(get(m, "display")) {

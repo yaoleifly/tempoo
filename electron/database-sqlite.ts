@@ -4,6 +4,7 @@ import { windowActivePath, type ThreadWindowRequest } from './threadWindow';
 import { threadTurns, type ThreadTurn } from './threadTurns';
 import { dedupeDuplicateRepliesInDb, findRecentDuplicateNoticeInDb, type DedupeRepliesResult } from './dedupeReplies';
 import { normalizeEnabledModelIds } from './enabledModelIds';
+import { normalizeProviderCustomHeaders } from './providerCustomHeaders';
 import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
@@ -2341,6 +2342,10 @@ export class DatabaseService {
         // Migration: a chat that /continue attached to a desktop thread (channel-continue.ts)
         try {
             this.sqlite.exec('ALTER TABLE channel_mappings ADD COLUMN attached INTEGER NOT NULL DEFAULT 0');
+        } catch {} // column already exists
+        // Migration: the order the user arranged the bots in (null = never arranged)
+        try {
+            this.sqlite.exec('ALTER TABLE bots ADD COLUMN sort_order INTEGER');
         } catch {} // column already exists
     }
 
@@ -7377,6 +7382,9 @@ export class DatabaseService {
         const updateData: Partial<NewProvider> = {
             ...updates,
             ...(updates.models !== undefined ? { models: normalizeEnabledModelIds(updates.models) } : {}),
+            ...(updates.customHeaders !== undefined
+                ? { customHeaders: normalizeProviderCustomHeaders(updates.customHeaders) }
+                : {}),
             updatedAt: now,
         };
 
@@ -9404,11 +9412,26 @@ export class DatabaseService {
         return result.length;
     }
 
-    /** The project's threads as its row counts them: not a bot room's hidden ones (bot-lane.ts). */
+    /**
+     * The project's API-visible threads: its own and every worktree's, but not
+     * a bot room's hidden ones (bot-lane.ts). The sidebar walks a thread's
+     * workspace up to its project; this keeps workspace threadCount in step.
+     */
     getShownThreadCountByWorkspaceId(workspaceId: string): number {
         if (!this.sqlite) throw new Error('Database not initialized');
         const row = this.sqlite
-            .prepare(`SELECT count(*) AS n FROM chat_threads WHERE workspace_id = ? AND ${notBotLaneSql()}`)
+            .prepare(
+                `WITH RECURSIVE project_tree(id, path) AS (
+                    SELECT id, ',' || id || ',' FROM workspaces WHERE id = ?
+                    UNION ALL
+                    SELECT w.id, project_tree.path || w.id || ','
+                    FROM workspaces w JOIN project_tree ON w.parent_workspace_id = project_tree.id
+                    WHERE instr(project_tree.path, ',' || w.id || ',') = 0
+                )
+                SELECT count(*) AS n
+                FROM chat_threads t JOIN project_tree ON t.workspace_id = project_tree.id
+                WHERE ${notBotLaneSql('t.')}`
+            )
             .get(workspaceId) as { n: number };
         return row.n;
     }

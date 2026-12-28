@@ -296,6 +296,15 @@ func (a *App) qwQcKeys(c *ui.Context) {
 	}
 }
 
+// qwQcRootRadius is the Quick Chat root container's corner radius: matches
+// the native window's CornerRadius on macOS (n1MacWindowRadius), 0 elsewhere.
+func qwQcRootRadius() float32 {
+	if runtime.GOOS == "darwin" {
+		return float32(n1MacWindowRadius())
+	}
+	return 0
+}
+
 // qwQcView is the Quick Chat window's root.
 func (a *App) qwQcView(c *ui.Context) {
 	p := canvasPalette(a.palette(c)) // the conversation pane's white, as in the main window
@@ -303,16 +312,13 @@ func (a *App) qwQcView(c *ui.Context) {
 	a.qwQcKeys(c)
 	q := a.qwQcSelf()
 	click := q != nil && q.click
-	radius := float32(0)
-	if runtime.GOOS == "darwin" {
-		radius = 26
-	}
+	radius := qwQcRootRadius()
 	a.qwQcEnsureDefaults() // qw_qc_compact.go
 	// The root's absolute bg-background/80 layer, under the header,
 	// messages and input areas, each bg-background/80 again; the window
 	// itself is transparent on macOS. (backdrop-filter: blur(18px) blurs
 	// nothing behind a transparent Electron window either.)
-	ui.Box(c).Fill().Background(p.Background.Alpha(0.8)).Radius(radius).Border(1, p.Border).Clip().Children(func() {
+	cgKoreanRoot(ui.Box(c).Fill().Background(p.Background.Alpha(0.8)).Radius(radius).Border(1, p.Border).Clip()).Children(func() {
 		ui.Column(c).Fill().Background(p.Background.Alpha(0.8)).Children(func() {
 			a.qwQcHeader(c, p, click)
 			a.qwQcBody(c, p)

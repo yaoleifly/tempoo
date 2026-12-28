@@ -85,9 +85,9 @@ class HerdrGoalLoopTest {
         val g = HerdrGoal("x", "active", since = 0, at = 0, checks = 3)
         assertEquals(listOf("Working", "32m"), GoalLoopText.goalState(g, 32 * min))
         assertEquals(listOf("Met", "took 47m"), GoalLoopText.goalState(g.copy(status = "met", since = min, at = 48 * min), 0))
-        assertEquals(listOf("Set @0", "3 checks"), GoalLoopText.goalSet(g, clock, zh = false))
-        assertEquals(listOf("Set @0", "1 check"), GoalLoopText.goalSet(g.copy(checks = 1), clock, zh = false))
-        assertEquals(listOf("Set @0"), GoalLoopText.goalSet(g.copy(checks = 0), clock, zh = false))
+        assertEquals(listOf("Set @0", "3 checks"), GoalLoopText.goalSet(g, clock, lang = "en"))
+        assertEquals(listOf("Set @0", "1 check"), GoalLoopText.goalSet(g.copy(checks = 1), clock, lang = "en"))
+        assertEquals(listOf("Set @0"), GoalLoopText.goalSet(g.copy(checks = 0), clock, lang = "en"))
         assertEquals("182k of 500k tokens", GoalLoopText.tokens(182_000, 500_000))
         assertEquals("1.2M tokens", GoalLoopText.tokens(1_200_000, null))
 
@@ -96,8 +96,8 @@ class HerdrGoalLoopTest {
         assertEquals(listOf("Every 30m", "next soon"), GoalLoopText.loopRhythm(loop, 39 * min + 30_000))
         assertEquals(listOf("0 */2 * * *"), GoalLoopText.loopRhythm(HerdrLoop("x", cron = "0 */2 * * *"), 0))
         assertEquals(listOf("Self-paced"), GoalLoopText.loopRhythm(HerdrLoop("x"), 0))
-        assertEquals(listOf("Run 4", "since @10"), GoalLoopText.loopRuns(loop, clock, zh = false))
-        assertEquals(listOf("Since @10"), GoalLoopText.loopRuns(loop.copy(runs = 0), clock, zh = false))
+        assertEquals(listOf("Run 4", "since @10"), GoalLoopText.loopRuns(loop, clock, lang = "en"))
+        assertEquals(listOf("Since @10"), GoalLoopText.loopRuns(loop.copy(runs = 0), clock, lang = "en"))
     }
 
     @Test fun commands() {

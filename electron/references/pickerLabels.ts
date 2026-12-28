@@ -8,7 +8,7 @@
  * Mirrored by server-go/internal/refs/picker_labels.go.
  */
 
-export type PickerLang = 'en' | 'zh' | 'ja' | '';
+export type PickerLang = 'en' | 'zh' | 'ja' | 'ko' | '';
 
 export function pickerLang(tag: unknown): PickerLang {
     if (typeof tag !== 'string') return '';
@@ -16,6 +16,7 @@ export function pickerLang(tag: unknown): PickerLang {
     if (l === 'en' || l.startsWith('en-')) return 'en';
     if (l === 'zh' || l.startsWith('zh-')) return 'zh';
     if (l === 'ja' || l.startsWith('ja-')) return 'ja';
+    if (l === 'ko' || l.startsWith('ko-')) return 'ko';
     return '';
 }
 
@@ -26,6 +27,7 @@ const DATE_NAMES: Record<Exclude<PickerLang, ''>, readonly [string, string, stri
     en: ['Today', 'This week', 'Next Monday'],
     zh: ['今天', '本周', '下周一'],
     ja: ['今日', '今週', '来週の月曜日'],
+    ko: ['오늘', '이번 주', '다음 주 월요일'],
 };
 
 export function defaultDateName(lang: PickerLang, i: number): string {
@@ -39,6 +41,8 @@ export function exclusiveNote(lang: PickerLang): string {
             return '（不含）';
         case 'ja':
             return '（含まず）';
+        case 'ko':
+            return ' (미포함)';
         default:
             return ' (exclusive)';
     }
@@ -65,6 +69,13 @@ const CRYSTAL: Record<Exclude<PickerLang, ''>, { formal: string; seed: string; n
         nucleus: '晶核',
         dormant: '休眠',
         types: { entity: '実体／イベント', concept: '概念', claim: '主張', process: 'プロセス', rule: 'ルール', project: 'プロジェクト' },
+    },
+    ko: {
+        formal: '정식',
+        seed: '시드',
+        nucleus: '핵',
+        dormant: '휴면',
+        types: { entity: '대상/사건', concept: '개념', claim: '주장', process: '절차', rule: '규칙', project: '프로젝트' },
     },
 };
 

@@ -107,15 +107,15 @@ func addFrameText(g *gen, row *jsonx.Object) {
 	if !isStr || !ok || m.Val("role") != "assistant" {
 		return
 	}
-	var text strings.Builder
+	var texts []string
 	for _, p := range parts(m) {
 		if !jsonx.Truthy(get(p, "parentToolCallId")) && isReplyTextType(strField(p, "type")) {
 			if s, ok := get(p, "text").(string); ok {
-				text.WriteString(s)
+				texts = append(texts, s)
 			}
 		}
 	}
-	t := text.String()
+	t := strings.Join(texts, "")
 	if g.countedText == nil {
 		g.countedText = map[string]string{}
 	}
@@ -123,7 +123,7 @@ func addFrameText(g *gen, row *jsonx.Object) {
 	if len(t) <= len(counted) || !strings.HasPrefix(t, counted) {
 		return
 	}
-	g.accumulatedText += t[len(counted):]
+	g.accumulatedText = g.part.AddFrame(g.accumulatedText, id, texts, len(counted))
 	g.countedText[id] = t
 }
 
@@ -147,7 +147,7 @@ func (b *Bot) handleMessageDelta(threadID, messageID string, deltas []any) {
 			continue
 		}
 		if t := deltaText(d); t != "" {
-			g.accumulatedText += t
+			g.accumulatedText = g.part.Add(g.accumulatedText, messageID, t, strField(d, "type") == "part_add")
 			if messageID != "" {
 				if g.countedText == nil {
 					g.countedText = map[string]string{}
@@ -296,7 +296,7 @@ func (b *Bot) complete(g *gen, threadID, assistantID string) {
 					}
 				}
 			}
-			stored := jsonx.TrimJS(strings.Join(texts, "\n"))
+			stored := chanops.JoinParts(texts)
 			completion := ""
 			for _, p := range ps {
 				if !jsonx.Truthy(get(p, "parentToolCallId")) && strField(p, "type") == "tool-AttemptCompletion" {

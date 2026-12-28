@@ -7,9 +7,18 @@ import SwiftUI
 /// Turns terminal output with SGR escapes into styled text. Other escape
 /// sequences (cursor moves, OSC titles) are dropped.
 enum ANSIText {
-    private struct Style: Hashable {
-        var fg: Color?
-        var bg: Color?
+    /// A colour as the terminal names it: which one it is on the page is the
+    /// scheme's to say, when it is drawn.
+    enum Ink: Hashable, Sendable {
+        /// One of the 256: the 16 ANSI colours, the cube, the greys.
+        case indexed(Int16)
+        case rgb(UInt8, UInt8, UInt8)
+    }
+
+    /// What the escapes read so far say of the text after them.
+    struct Style: Hashable, Sendable {
+        var fg: Ink?
+        var bg: Ink?
         var bold = false
         var dim = false
         var italic = false
@@ -19,38 +28,90 @@ enum ANSIText {
         var cursor = false
     }
 
-    /// `kern`, when given, returns the extra advance a character needs so it
-    /// takes exactly its terminal cells (see `TerminalCells`).
     /// `scheme`, when given, paints the 16 ANSI colours and the default
     /// foreground and background (the Terminal colour scheme in Settings);
     /// without one they follow the app's own theme.
-    static func parse(_ input: String, kern: ((Character) -> CGFloat)? = nil, scheme: TerminalScheme? = nil) -> AttributedString {
+    static func parse(_ input: String, scheme: TerminalScheme? = nil) -> AttributedString {
         let utf8 = input.utf8
         guard !utf8.isEmpty else { return AttributedString() }
         let hasEscOrCR = utf8.withContiguousStorageIfAvailable { buf -> Bool in
             for b in buf where b == 0x1B || b == 0x0D { return true }
             return false
         } ?? (utf8.contains(0x1B) || utf8.contains(0x0D))
-        if !hasEscOrCR {
-            return kern.map { cellAligned(input, kern: $0) } ?? AttributedString(input)
-        }
+        if !hasEscOrCR { return AttributedString(input) }
 
-        let defaultFg = scheme.map { Color(uiColor: $0.foregroundColor) } ?? Theme.Text.primary
-        let defaultBg = scheme.map { Color(uiColor: $0.backgroundColor) } ?? Theme.Surface.background
-        let defaultDimFg = scheme.map { Color(uiColor: $0.foregroundColor).opacity(0.6) } ?? Theme.Text.secondary
-
-        // Pass 1: strip escapes into one contiguous String while recording
-        // styled Unicode-scalar ranges and deduplicated AttributeContainers.
+        // Escapes out into one string, the styled stretches beside it.
         // Avoids hundreds of AttributedString allocations & run-table merges
         // (uses `unicodeScalars` rather than iOS 26-only `AttributedString.utf8`).
+        let scan = Self.scan(input)
+        let styleAttrs = scan.styles.map { attributes($0, scheme) }
+
+        var out = AttributedString(scan.text)
+        if !scan.runs.isEmpty {
+            var curIdx = out.unicodeScalars.startIndex
+            var curScalar = 0
+            for r in scan.runs {
+                let sIdx = out.unicodeScalars.index(curIdx, offsetBy: r.lo - curScalar)
+                let eIdx = out.unicodeScalars.index(sIdx, offsetBy: r.hi - r.lo)
+                out[sIdx..<eIdx].setAttributes(styleAttrs[r.style])
+                curIdx = eIdx
+                curScalar = r.hi
+            }
+        }
+        return out
+    }
+
+    /// What a style shows: its colours, the block of the cursor and the
+    /// swap of an inverted cell worked in. nil is the page's own.
+    static func colors(_ style: Style, _ scheme: TerminalScheme?) -> (fg: Color?, bg: Color?) {
+        let defaultFg = scheme.map { Color(uiColor: $0.foregroundColor) } ?? Theme.Text.primary
+        let defaultBg = scheme.map { Color(uiColor: $0.backgroundColor) } ?? Theme.Surface.background
+        var fg = style.fg.map { color($0, scheme) }
+        var bg = style.bg.map { color($0, scheme) }
+        if style.inverse {
+            (fg, bg) = (bg ?? defaultBg, fg ?? defaultFg)
+        }
+        if style.cursor {
+            // A block in the text's colour, the character in the
+            // screen's, as a terminal draws it.
+            (fg, bg) = (defaultBg, defaultFg)
+        }
+        if style.dim {
+            fg = fg?.opacity(0.6) ?? scheme.map { Color(uiColor: $0.foregroundColor).opacity(0.6) } ?? Theme.Text.secondary
+        }
+        return (fg, bg)
+    }
+
+    private static func attributes(_ style: Style, _ scheme: TerminalScheme?) -> AttributeContainer {
+        var a = AttributeContainer()
+        if style == Style() { return a }
+        let (fg, bg) = colors(style, scheme)
+        if let fg { a.foregroundColor = fg }
+        if let bg { a.backgroundColor = bg }
+        if style.bold { a.inlinePresentationIntent = .stronglyEmphasized }
+        if style.italic { a.inlinePresentationIntent = (a.inlinePresentationIntent ?? []).union(.emphasized) }
+        if style.underline { a.underlineStyle = .single }
+        return a
+    }
+
+    /// Terminal text without its escapes.
+    struct Scan {
+        /// A stretch in one style, by its Unicode scalars. What is in no
+        /// stretch is plain.
+        struct Run { var lo: Int; var hi: Int; var style: Int }
+        var text = ""
+        var runs: [Run] = []
+        var styles: [Style] = [Style()]
+    }
+
+    static func scan(_ input: String, from start: Style = Style()) -> Scan {
+        let utf8 = input.utf8
         var stripped = ""
         stripped.reserveCapacity(utf8.count)
-        struct StyledRun { let lo: Int; let hi: Int; let styleId: Int }
-        var runs: [StyledRun] = []
-        runs.reserveCapacity(64)
-        var styleAttrs: [AttributeContainer] = [AttributeContainer()]
+        var runs: [Scan.Run] = []
+        var styles = [Style()]
         var styleMap: [Style: Int] = [Style(): 0]
-        var style = Style()
+        var style = start
         var curStyleId = 0
         var codes: [Int] = []
         codes.reserveCapacity(8)
@@ -68,28 +129,11 @@ enum ANSIText {
                 curStyleId = existing
                 return
             }
-            var a = AttributeContainer()
-            var fg = style.fg
-            var bg = style.bg
-            if style.inverse {
-                (fg, bg) = (bg ?? defaultBg, fg ?? defaultFg)
-            }
-            if style.cursor {
-                // A block in the text's colour, the character in the
-                // screen's, as a terminal draws it.
-                (fg, bg) = (defaultBg, defaultFg)
-            }
-            if let fg { a.foregroundColor = style.dim ? fg.opacity(0.6) : fg }
-            else if style.dim { a.foregroundColor = defaultDimFg }
-            if let bg { a.backgroundColor = bg }
-            if style.bold { a.inlinePresentationIntent = .stronglyEmphasized }
-            if style.italic { a.inlinePresentationIntent = (a.inlinePresentationIntent ?? []).union(.emphasized) }
-            if style.underline { a.underlineStyle = .single }
-            let id = styleAttrs.count
-            styleAttrs.append(a)
-            styleMap[style] = id
-            curStyleId = id
+            curStyleId = styles.count
+            styles.append(style)
+            styleMap[style] = curStyleId
         }
+        syncStyleId()
 
         func flushSlice(_ lo: String.UTF8View.Index, _ hi: String.UTF8View.Index) {
             guard lo < hi else { return }
@@ -98,10 +142,10 @@ enum ANSIText {
             var sLen = 0
             for b in utf8[lo..<hi] where (b & 0xC0) != 0x80 { sLen += 1 }
             if curStyleId != 0 {
-                if let last = runs.last, last.styleId == curStyleId && last.hi == scalarPos {
-                    runs[runs.count - 1] = StyledRun(lo: last.lo, hi: scalarPos + sLen, styleId: curStyleId)
+                if let last = runs.last, last.style == curStyleId && last.hi == scalarPos {
+                    runs[runs.count - 1].hi = scalarPos + sLen
                 } else {
-                    runs.append(StyledRun(lo: scalarPos, hi: scalarPos + sLen, styleId: curStyleId))
+                    runs.append(Scan.Run(lo: scalarPos, hi: scalarPos + sLen, style: curStyleId))
                 }
             }
             scalarPos += sLen
@@ -122,7 +166,7 @@ enum ANSIText {
                         flushSlice(runStart, i)
                         if j < end && utf8[j] == 0x6D { // 'm' SGR
                             parseSGRCodes(utf8[paramStart..<j], into: &codes)
-                            applyCodes(codes, to: &style, scheme: scheme)
+                            applyCodes(codes, to: &style)
                             syncStyleId()
                         }
                         i = j < end ? utf8.index(after: j) : end
@@ -214,33 +258,10 @@ enum ANSIText {
         }
         flushSlice(runStart, end)
 
-        // Pass 2: build one AttributedString and paint style runs in place.
-        var out = kern.map { cellAligned(stripped, kern: $0) } ?? AttributedString(stripped)
-        if !runs.isEmpty {
-            var curIdx = out.unicodeScalars.startIndex
-            var curScalar = 0
-            if kern != nil {
-                for r in runs {
-                    let sIdx = out.unicodeScalars.index(curIdx, offsetBy: r.lo - curScalar)
-                    let eIdx = out.unicodeScalars.index(sIdx, offsetBy: r.hi - r.lo)
-                    out[sIdx..<eIdx].mergeAttributes(styleAttrs[r.styleId], mergePolicy: .keepNew)
-                    curIdx = eIdx
-                    curScalar = r.hi
-                }
-            } else {
-                for r in runs {
-                    let sIdx = out.unicodeScalars.index(curIdx, offsetBy: r.lo - curScalar)
-                    let eIdx = out.unicodeScalars.index(sIdx, offsetBy: r.hi - r.lo)
-                    out[sIdx..<eIdx].setAttributes(styleAttrs[r.styleId])
-                    curIdx = eIdx
-                    curScalar = r.hi
-                }
-            }
-        }
-        return out
+        return Scan(text: stripped, runs: runs, styles: styles)
     }
 
-    private static func parseSGRCodes(_ slice: Substring.UTF8View, into codes: inout [Int]) {
+    private static func parseSGRCodes(_ slice: some Collection<UInt8>, into codes: inout [Int]) {
         codes.removeAll(keepingCapacity: true)
         if slice.isEmpty {
             codes.append(0)
@@ -322,41 +343,36 @@ enum ANSIText {
         return String(out)
     }
 
-    /// A run split so each character that is wider or narrower in the font
-    /// than its cells carries the kerning that makes up the difference.
-    private static func cellAligned(_ run: String, kern: (Character) -> CGFloat) -> AttributedString {
-        let utf8 = run.utf8
-        let allASCII = utf8.withContiguousStorageIfAvailable { buf -> Bool in
-            for b in buf where b >= 0x80 { return false }
-            return true
-        } ?? utf8.allSatisfy { $0 < 0x80 }
-        var out = AttributedString(run)
-        if allASCII { return out }
-        var i = run.startIndex
-        var curOut = out.unicodeScalars.startIndex
-        var curScalar = 0
-        var scalarOff = 0
-        while i < run.endIndex {
-            let next = run.index(after: i)
-            var sLen = 0
-            for b in utf8[i..<next] where (b & 0xC0) != 0x80 { sLen += 1 }
-            if utf8[i] >= 0x80 {
-                let k = kern(run[i])
-                if abs(k) >= 0.01 {
-                    let sIdx = out.unicodeScalars.index(curOut, offsetBy: scalarOff - curScalar)
-                    let eIdx = out.unicodeScalars.index(sIdx, offsetBy: sLen)
-                    out[sIdx..<eIdx].swiftUI.kern = k
-                    curOut = eIdx
-                    curScalar = scalarOff + sLen
+    /// Reads past `row`: `style` is what it began in, and becomes what the row
+    /// after it begins in, so a row can be drawn without those above it.
+    static func carry(_ row: String, _ style: inout Style) {
+        var row = row
+        row.withUTF8 { b in
+            var i = 0
+            var codes: [Int] = []
+            while i < b.count {
+                guard b[i] == 0x1B, i + 1 < b.count else { i += 1; continue }
+                switch b[i + 1] {
+                case 0x5B: // '[' CSI
+                    var j = i + 2
+                    while j < b.count, !(0x40...0x7E).contains(b[j]) { j += 1 }
+                    if j < b.count, b[j] == 0x6D {
+                        parseSGRCodes(b[(i + 2)..<j], into: &codes)
+                        applyCodes(codes, to: &style)
+                    }
+                    i = j + 1
+                case 0x5D, 0x50, 0x5F, 0x5E, 0x58: // OSC, DCS, APC, PM, SOS
+                    var j = i + 2
+                    while j < b.count, b[j] != 0x07, !(b[j] == 0x1B && j + 1 < b.count && b[j + 1] == 0x5C) { j += 1 }
+                    i = j < b.count && b[j] == 0x07 ? j + 1 : j + 2
+                default:
+                    i += 2
                 }
             }
-            scalarOff += sLen
-            i = next
         }
-        return out
     }
 
-    private static func applyCodes(_ codes: [Int], to s: inout Style, scheme: TerminalScheme?) {
+    private static func applyCodes(_ codes: [Int], to s: inout Style) {
         var k = 0
         while k < codes.count {
             let c = codes[k]
@@ -371,22 +387,22 @@ enum ANSIText {
             case 23: s.italic = false
             case 24: s.underline = false
             case 27: s.inverse = false
-            case 30...37: s.fg = basic(c - 30, bright: false, scheme)
-            case 90...97: s.fg = basic(c - 90, bright: true, scheme)
+            case 30...37: s.fg = .indexed(Int16(c - 30))
+            case 90...97: s.fg = .indexed(Int16(c - 90 + 8))
             case 39: s.fg = nil
-            case 40...47: s.bg = basic(c - 40, bright: false, scheme)
-            case 100...107: s.bg = basic(c - 100, bright: true, scheme)
+            case 40...47: s.bg = .indexed(Int16(c - 40))
+            case 100...107: s.bg = .indexed(Int16(c - 100 + 8))
             case 49: s.bg = nil
             case 38, 48:
-                var color: Color?
+                var ink: Ink?
                 if k + 2 < codes.count, codes[k + 1] == 5 {
-                    color = indexed(codes[k + 2], scheme)
+                    ink = .indexed(Int16(clamping: codes[k + 2]))
                     k += 2
                 } else if k + 4 < codes.count, codes[k + 1] == 2 {
-                    color = Color(red: Double(codes[k + 2]) / 255, green: Double(codes[k + 3]) / 255, blue: Double(codes[k + 4]) / 255)
+                    ink = .rgb(UInt8(clamping: codes[k + 2]), UInt8(clamping: codes[k + 3]), UInt8(clamping: codes[k + 4]))
                     k += 4
                 }
-                if c == 38 { s.fg = color } else { s.bg = color }
+                if c == 38 { s.fg = ink } else { s.bg = ink }
             default: break
             }
             k += 1
@@ -411,6 +427,13 @@ enum ANSIText {
         return Color(red: r, green: g, blue: b)
     }
 
+    private static func color(_ ink: Ink, _ scheme: TerminalScheme?) -> Color {
+        switch ink {
+        case .indexed(let n): indexed(Int(n), scheme)
+        case .rgb(let r, let g, let b): Color(red: Double(r) / 255, green: Double(g) / 255, blue: Double(b) / 255)
+        }
+    }
+
     private static func indexed(_ n: Int, _ scheme: TerminalScheme?) -> Color {
         switch n {
         case 0..<8: return basic(n, bright: false, scheme)
@@ -427,10 +450,18 @@ enum ANSIText {
 }
 
 extension String {
+    var lineBreaks: Int { utf8.reduce(0) { $1 == 0x0A ? $0 + 1 : $0 } }
+
+    /// Only the end is looked at: a history read back has 20,000 lines.
     func trimmingTrailingBlankLines() -> String {
-        var lines = components(separatedBy: "\n")
-        while let last = lines.last, ANSIText.strip(last).trimmingCharacters(in: .whitespaces).isEmpty { lines.removeLast() }
-        return lines.joined(separator: "\n")
+        var end = utf8.endIndex
+        while true {
+            let start = utf8[..<end].lastIndex(of: 0x0A).map { utf8.index(after: $0) } ?? utf8.startIndex
+            guard ANSIText.strip(String(self[start..<end])).trimmingCharacters(in: .whitespaces).isEmpty else { break }
+            guard start > utf8.startIndex else { return "" }
+            end = utf8.index(before: start)
+        }
+        return end == utf8.endIndex ? self : String(self[..<end])
     }
 
     /// Shortens runs of rule characters (───) so no line is wider than
@@ -772,6 +803,33 @@ struct PendingPrompt: Equatable, Sendable {
     /// box carries a bar on every line.
     private static func unspaced(_ s: String) -> String {
         String(s.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) && !"│┃║".unicodeScalars.contains($0) })
+    }
+
+    /// What a screen shows above its choices, without spaces and frames;
+    /// from Codex's question on, which its transcript is above.
+    private static func aboveChoices(_ p: PendingPrompt, _ screen: String) -> String {
+        let lines = screen.components(separatedBy: "\n")
+        guard let first = p.options.first?.label else { return "" }
+        let cursors = CharacterSet(charactersIn: "❯›>").union(frame)
+        let at = lines.lastIndex { $0.range(of: #"^[\s│┃║]*(?:[❯›>]\s*)?1[.)]\s"#, options: .regularExpression) != nil }
+            ?? lines.lastIndex { String($0.unicodeScalars.drop { cursors.contains($0) }).hasPrefix(first) }
+        guard let at else { return "" }
+        let above = String(unspaced(lines[..<at].joined()).filter { !"─━═╌╭╮╰╯".contains($0) })
+        guard let codex = above.range(of: "Wouldyouliketo", options: .backwards) else { return above }
+        return String(above[codex.lowerBound...])
+    }
+
+    /// Whether two screens ask the same about the same command or change.
+    /// Claude Code asks "Do you want to proceed?" of every command, with
+    /// the same choices, so an answer from a notification also holds what
+    /// stood above them against what stands there now. One screen may show
+    /// less of it than the other.
+    static func sameAsk(_ seen: PendingPrompt, on seenScreen: String, _ now: PendingPrompt, on nowScreen: String) -> Bool {
+        guard now.isSameQuestion(as: seen) else { return false }
+        if seen.context?.command.trimmedNonEmpty != nil, now.context?.command.trimmedNonEmpty != nil { return now.isSameSubject(as: seen) }
+        let a = aboveChoices(seen, seenScreen), b = aboveChoices(now, nowScreen)
+        let (short, long) = a.count <= b.count ? (a, b) : (b, a)
+        return !short.isEmpty && long.hasSuffix(short.suffix(300))
     }
 
     /// Whether a label read off the screen starts as the transcript's does.
@@ -1770,22 +1828,38 @@ enum TerminalCells {
     nonisolated static func width(of line: String) -> Int { line.reduce(0) { $0 + width(of: $1) } }
 
     /// Advances at 100 pt, per font, measured once. They scale linearly.
-    private static var advances: [String: [Character: CGFloat]] = [:]
+    private static var advances: [String: CGFloat] = [:]
 
-    private static func advance(_ ch: Character, in font: UIFont) -> CGFloat {
-        if let w = advances[font.fontName]?[ch] { return w * font.pointSize / 100 }
-        let w = (String(ch) as NSString).size(withAttributes: [.font: font.withSize(100)]).width
-        advances[font.fontName, default: [:]][ch] = w
+    /// The width of one cell.
+    static func cell(_ font: UIFont) -> CGFloat {
+        if let w = advances[font.fontName] { return w * font.pointSize / 100 }
+        let w = ("0" as NSString).size(withAttributes: [.font: font.withSize(100)]).width
+        advances[font.fontName] = w
         return w * font.pointSize / 100
     }
 
-    /// The width of one cell.
-    static func cell(_ font: UIFont) -> CGFloat { advance("0", in: font) }
+    /// How a character that isn't ASCII is made to span its cells.
+    struct Fit {
+        /// Another font than the text's own.
+        var font: UIFont?
+        /// The room it needs beside its own width.
+        var kern: CGFloat
+    }
 
-    /// Styled terminal text in which every character spans exactly its cells.
-    static func aligned(_ raw: String, font: UIFont, scheme: TerminalScheme? = nil) -> AttributedString {
-        let cell = cell(font)
-        return ANSIText.parse(raw, kern: { ch in CGFloat(width(of: ch)) * cell - advance(ch, in: font) }, scheme: scheme)
+    /// Measured at the size it is drawn at: emoji are a third wider than
+    /// their size at 13 pt and exactly as wide at 30, and what followed one
+    /// stood half a cell too far right.
+    static func fit(_ ch: Character, in font: UIFont) -> Fit {
+        let cells = width(of: ch)
+        var other: UIFont?
+        // One cell in the pane, so a plain mark there (Claude Code's ⏺), and
+        // not the coloured picture iOS would draw across two.
+        if cells == 1, let first = ch.unicodeScalars.first, first.properties.isEmoji {
+            let plain = "\(ch)\u{FE0E}" as CFString
+            other = CTFontCreateForString(font, plain, CFRange(location: 0, length: CFStringGetLength(plain))) as UIFont
+        }
+        let own = (String(ch) as NSString).size(withAttributes: [.font: other ?? font]).width
+        return Fit(font: other, kern: CGFloat(cells) * cell(font) - own)
     }
 }
 
@@ -1883,98 +1957,6 @@ struct AgentScreenMenu: View {
     }
 }
 
-/// Terminal output on a fixed grid: lines never wrap, and every character
-/// keeps its column, so boxes and TUIs look as they do on the Mac.
-struct TerminalGrid: View {
-    /// The screen's lines, each already cell-aligned.
-    let lines: [AttributedString]
-    let fontSize: CGFloat
-    let columns: Int
-    /// While typing, a long press is the arrow keys' (AgentScreenView), not a copy's.
-    var selectable = true
-
-    var body: some View {
-        let font = TerminalFont.current.uiFont(size: fontSize)
-        // A Text per line, not one for the screen: a frame usually changes a
-        // line or two, and only those are laid out again. One Text for 50
-        // lines of a Claude Code screen took ~300 ms to lay out on every
-        // frame (pushed every 280 ms), so the phone stopped answering.
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(lines.indices, id: \.self) { i in
-                Text(lines[i])
-                    .font(Font(font))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: true)
-                    .background(alignment: .topLeading) { Self.cellBackgrounds(lines[i], cell: TerminalCells.cell(font)) }
-            }
-        }
-        .frame(minWidth: CGFloat(columns) * TerminalCells.cell(font), alignment: .leading)
-        .modifier(Selectable(on: selectable))
-    }
-
-    private struct Selectable: ViewModifier {
-        let on: Bool
-        func body(content: Content) -> some View {
-            if on { content.textSelection(.enabled) } else { content.textSelection(.disabled) }
-        }
-    }
-
-    /// A line's cell backgrounds, painted the full height of the row. Text
-    /// fills a run's background only behind its glyphs, so a TUI that paints
-    /// the whole screen (Grok Build, opencode) showed a seam between rows.
-    /// Fast path: skip building a Canvas entirely on lines with no background runs.
-    @ViewBuilder
-    static func cellBackgrounds(_ line: AttributedString, cell: CGFloat) -> some View {
-        let spans = backgroundSpans(line, cell: cell)
-        if !spans.isEmpty {
-            Canvas { context, size in
-                for s in spans {
-                    context.fill(Path(CGRect(x: s.x, y: 0, width: s.width, height: size.height)), with: .color(s.color))
-                }
-            }
-            .allowsHitTesting(false)
-        }
-    }
-
-    private static func backgroundSpans(_ line: AttributedString, cell: CGFloat) -> [(x: CGFloat, width: CGFloat, color: Color)] {
-        var hasBg = false
-        for run in line.runs where run.backgroundColor != nil {
-            hasBg = true
-            break
-        }
-        guard hasBg else { return [] }
-        var spans: [(x: CGFloat, width: CGFloat, color: Color)] = []
-        var col = 0
-        for run in line.runs {
-            let cells = TerminalCells.width(of: String(line[run.range].characters))
-            if let bg = run.backgroundColor, cells > 0 {
-                spans.append((CGFloat(col) * cell, CGFloat(cells) * cell, bg))
-            }
-            col += cells
-        }
-        return spans
-    }
-
-    /// Splits styled text at its line breaks; an empty line keeps a space so
-    /// it still takes a line's height.
-    static func lines(_ text: AttributedString) -> [AttributedString] {
-        var out: [AttributedString] = []
-        var start = text.startIndex
-        var i = text.startIndex
-        let chars = text.characters
-        while i < text.endIndex {
-            let next = chars.index(after: i)
-            if chars[i] == "\n" {
-                out.append(AttributedString(text[start..<i]))
-                start = next
-            }
-            i = next
-        }
-        out.append(AttributedString(text[start..<text.endIndex]))
-        return out.map { $0.characters.isEmpty ? AttributedString(" ") : $0 }
-    }
-}
-
 /// A pane's screen as the Mac pushes it over /ws/herdr/screen, or, from an
 /// Alma that has no such socket, read every second or so.
 @MainActor
@@ -2010,7 +1992,7 @@ final class AgentScreenFeed {
     /// scroll can't be moved then, so lines read meanwhile wait
     /// (`pendingHistory`) for it to come to rest.
     @ObservationIgnored private var held = false
-    @ObservationIgnored private var pendingHistory: (text: String, lines: Int, full: Bool)?
+    @ObservationIgnored private var pendingHistory: Read?
     /// The scroll moves, under the reader's finger or from their fling.
     var scrolling: Bool { held }
 
@@ -2125,13 +2107,18 @@ final class AgentScreenFeed {
         defer { loadingHistory = false }
         let epoch = historyEpoch
         let shown = lineCount
-        func read(_ format: String) async -> String? {
+        /// The text without its blank end, and how many lines that is.
+        func read(_ format: String) async -> (text: String, count: Int)? {
             let res = try? await agents.rpc("pane.read", ["pane_id": .string(paneID), "source": "recent", "format": .string(format), "lines": .number(Double(lines))])
-            return res?["read"]?["text"]?.string?.trimmingTrailingBlankLines()
+            guard let raw = res?["read"]?["text"]?.string else { return nil }
+            return await Task.detached(priority: .userInitiated) {
+                let text = raw.trimmingTrailingBlankLines()
+                return (text, text.lineBreaks + 1)
+            }.value
         }
         // In color first; an app's own history (pi's) comes only as text.
         guard var t = await read("ansi") else { return }
-        if t.components(separatedBy: "\n").count <= shown {
+        if t.count <= shown {
             guard let plain = await read("text") else { return }
             t = plain
         }
@@ -2140,19 +2127,36 @@ final class AgentScreenFeed {
         // read its history, the scroll to the end landed first, and the
         // history then covered the live screen: nothing typed showed until
         // the screen was opened again).
-        guard epoch == historyEpoch else { return }
-        let n = t.components(separatedBy: "\n").count
-        guard n > shown else { return }
-        if let had = history, t.count <= had.count { historyFull = false; return }
-        let read = (text: t, lines: lines, full: n >= lines)
+        guard epoch == historyEpoch, t.count > shown else { return }
+        if let had = history, t.text.utf8.count <= had.utf8.count { historyFull = false; return }
+        var read = Read(text: t.text, lines: lines, full: t.count >= lines)
+        // Laid out before it is shown, off the main thread.
+        if let layout {
+            let text = t.text
+            read.layout = layout
+            read.page = await Task.detached(priority: .userInitiated) { layout.page(text) }.value
+            guard epoch == historyEpoch else { return }
+        }
         if held { pendingHistory = read } else { land(read) }
     }
 
-    private func land(_ read: (text: String, lines: Int, full: Bool)) {
+    /// Lines read back, and the page of them.
+    private struct Read {
+        let text: String
+        let lines: Int
+        let full: Bool
+        var layout: Layout?
+        var page: TerminalPage?
+    }
+
+    private func land(_ read: Read) {
+        if let layout = read.layout, let page = read.page { made = Made(text: read.text, layout: layout, page: page.numbered(after: made.page)) }
         historyLanded += 1
         history = read.text
         historyLines = read.lines
         historyFull = read.full
+        // The page turned, or was pinched, while they were on their way.
+        if let layout, layout != read.layout { Task { await layOut(layout) } }
     }
 
     /// The scroll started moving, or came to rest.
@@ -2286,7 +2290,7 @@ final class AgentScreenFeed {
     private func follow(_ backend: any Backend, paneID: String) async -> FollowEnd {
         var c = URLComponents()
         c.path = "/ws/herdr/screen"
-        c.queryItems = [URLQueryItem(name: "pane", value: paneID)]
+        c.queryItems = [URLQueryItem(name: "patch", value: "1"), URLQueryItem(name: "pane", value: paneID)]
         guard let s = try? await backend.socket(path: c.string ?? c.path) else { return .unsupported }
         // The Mac sends the screen as soon as the socket opens. An Alma that
         // doesn't know the path may leave it open and silent.
@@ -2304,6 +2308,7 @@ final class AgentScreenFeed {
         // A socket that dropped gave the size back: ask again.
         if let asked { try? await s.send(text: Self.sizeMessage(asked)) }
         var seq = 0.0
+        var whole = ""
         for await m in s.messages {
             if Task.isCancelled { break }
             guard case .text(let t) = m, let j = JSONValue.parse(t) else { continue }
@@ -2312,9 +2317,17 @@ final class AgentScreenFeed {
                 heard.value = true
                 let n = j["seq"]?.double ?? seq + 1
                 guard n > seq else { continue }
+                // The rows that changed, on top of the screen before it; one
+                // that doesn't fit starts over.
+                if let patch = j["patch"]?.array {
+                    guard j["base"]?.double == seq, let t = ScreenPatch.text(patch, on: whole) else { return .dropped }
+                    whole = t
+                } else {
+                    whole = j["read"]?["text"]?.string ?? ""
+                }
                 seq = n
                 apply(cols: j["cols"]?.double, rows: j["rows"]?.double)
-                apply(j["read"]?["text"]?.string ?? "", cursor: TerminalCursor.from(j["cursor"] ?? j["read"]?["cursor"]))
+                apply(whole, cursor: TerminalCursor.from(j["cursor"] ?? j["read"]?["cursor"]))
                 applyModes(j["read"])
             case "closed":
                 return .gone
@@ -2330,33 +2343,77 @@ final class AgentScreenFeed {
         if let rows, Int(rows) != self.rows { self.rows = Int(rows) }
     }
 
-    /// The screen as drawn: reflowed to the phone (when `phoneColumns` is
-    /// given) and cell-aligned. Built once per frame and size, not on every
-    /// redraw of the page: typing in the command field or a pinch redrew it
-    /// all for each key, and on a long, wide screen that held up the phone.
-    func styled(paneColumns: Int, phoneColumns: Int?, font: UIFont, scheme: TerminalScheme) -> [AttributedString] {
-        // The cursor on the live screen only: history has scrolled it out
-        // of place.
-        let text = history ?? paused.map { p in p.cursor.map { $0.marking(p.text) } ?? p.text }
-            ?? cursor.map { $0.marking(self.text) } ?? self.text
-        let key = RenderKey(text: text, paneColumns: paneColumns, phoneColumns: phoneColumns, font: font.fontName, size: font.pointSize, scheme: scheme.id)
-        if key == renderKey { return rendered }
-        let raw = phoneColumns.map { TerminalReflow.reflow(text, paneColumns: paneColumns, to: $0) } ?? text
-        rendered = TerminalGrid.lines(TerminalCells.aligned(raw, font: font, scheme: scheme))
-        renderKey = key
-        return rendered
+    /// How the text is laid out: as the pane drew it at its own columns, and
+    /// again at the phone's when those are given.
+    struct Layout: Equatable, Sendable {
+        var paneColumns: Int
+        var phoneColumns: Int?
+
+        func page(_ text: String) -> TerminalPage { TerminalPage(text, paneColumns: paneColumns, phoneColumns: phoneColumns) }
+
+        func page(_ text: String, kept: TerminalReflow.Reflower) -> TerminalPage {
+            TerminalPage(text, paneColumns: paneColumns, phoneColumns: phoneColumns, kept: kept)
+        }
     }
 
-    private struct RenderKey: Equatable {
-        let text: String
-        let paneColumns: Int
-        let phoneColumns: Int?
-        let font: String
-        let size: CGFloat
-        let scheme: String
+    private struct Made {
+        var text = ""
+        var layout: Layout?
+        var page = TerminalPage()
     }
-    @ObservationIgnored private var renderKey: RenderKey?
-    @ObservationIgnored private var rendered: [AttributedString] = []
+
+    /// The page last made, up until the next one is. `page` writes it while
+    /// the view is being drawn, so nobody is told; `layOut` says so itself.
+    @ObservationIgnored private var made = Made()
+    private var laidOut = 0
+    /// How the page is laid out now, for a history on its way.
+    @ObservationIgnored private var layout: Layout?
+    /// The live screen's rows, so that one that changed is all a frame costs.
+    @ObservationIgnored private let kept = TerminalReflow.Reflower()
+
+    /// The text on the page with the cursor marked, on the live screen only:
+    /// history has scrolled it out of place.
+    private var marked: String {
+        history ?? paused.map { p in p.cursor.map { $0.marking(p.text) } ?? p.text }
+            ?? cursor.map { $0.marking(self.text) } ?? self.text
+    }
+
+    /// The page of what is shown, made once per frame and size, not on every
+    /// redraw: typing in the command field or a pinch redrew it all for each
+    /// key. A screen is made here and now; a history long enough to hold the
+    /// page up is made by `layOut`, and the last page stays up meanwhile.
+    func page(_ layout: Layout) -> TerminalPage {
+        self.layout = layout
+        _ = laidOut
+        let text = marked
+        if made.layout == layout, made.text == text { return made.page }
+        guard !long(text) || made.page.rows.isEmpty else { return made.page }
+        return make(text, layout, history == nil ? layout.page(text, kept: kept) : layout.page(text))
+    }
+
+    /// Lines read back, too many to lay out while the page waits. A screen
+    /// never is, however many colours it is painted with.
+    private func long(_ text: String) -> Bool { history != nil && text.utf8.count > 60000 }
+
+    @discardableResult
+    private func make(_ text: String, _ layout: Layout, _ page: TerminalPage) -> TerminalPage {
+        let page = page.numbered(after: made.page)
+        made = Made(text: text, layout: layout, page: page)
+        return page
+    }
+
+    /// Lays a long history out again at another width, off the main thread.
+    func layOut(_ layout: Layout) async {
+        let text = marked
+        guard long(text), made.layout != layout || made.text != text else { return }
+        // A pinch asks for a width after another: the last one counts.
+        try? await Task.sleep(for: .milliseconds(40))
+        guard !Task.isCancelled else { return }
+        let page = await Task.detached(priority: .userInitiated) { layout.page(text) }.value
+        guard !Task.isCancelled, self.layout == layout, marked == text else { return }
+        make(text, layout, page)
+        laidOut += 1
+    }
 
     func apply(_ raw: String, cursor: TerminalCursor?) {
         // Trimming only the end keeps the rows the cursor counts from.
@@ -2364,10 +2421,11 @@ final class AgentScreenFeed {
         guard trimmed != text || cursor != self.cursor else { return }
         if cursor != self.cursor { self.cursor = cursor }
         if trimmed != text { text = trimmed }
-        let lines = ANSIText.strip(trimmed).components(separatedBy: "\n")
         // The cursor may sit on a blank row past the last written one.
-        lineCount = max(lines.count, cursor.map { $0.row + 1 } ?? 0)
-        widest = max(lines.map(TerminalCells.width(of:)).max() ?? 0, cursor.map { $0.col + 1 } ?? 0)
+        let lines = max(trimmed.lineBreaks + 1, cursor.map { $0.row + 1 } ?? 0)
+        if lines != lineCount { lineCount = lines }
+        let wide = max(kept.widest(trimmed), cursor.map { $0.col + 1 } ?? 0)
+        if wide != widest { widest = wide }
     }
 }
 
@@ -2398,6 +2456,7 @@ struct AgentScreenView: View {
     @AppStorage(TerminalScheme.defaultsKey) private var schemeRaw = "mac"
     @State private var schemeTick = 0
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
     @State private var feed = AgentScreenFeed()
     @State private var pinchBase: Double?
     /// The scroll view's axes while a pinch goes on: the ones it began on.
@@ -2485,17 +2544,15 @@ struct AgentScreenView: View {
         ScrollViewReader { proxy in
             ScrollView(pinchAxes ?? (pansSideways ? [.horizontal, .vertical] : .vertical)) {
                 VStack(alignment: .leading, spacing: 0) {
-                    let font = TerminalFont.current.uiFont(size: shownSize)
-                    if widthMode == .reflow {
-                        TerminalGrid(lines: feed.styled(paneColumns: columns, phoneColumns: phoneColumns, font: font, scheme: scheme), fontSize: shownSize, columns: phoneColumns, selectable: !stripShown)
-                    } else {
-                        TerminalGrid(lines: feed.styled(paneColumns: columns, phoneColumns: nil, font: font, scheme: scheme), fontSize: shownSize, columns: columns, selectable: !stripShown)
-                    }
+                    let layout = AgentScreenFeed.Layout(paneColumns: columns, phoneColumns: widthMode == .reflow ? phoneColumns : nil)
+                    TerminalGrid(page: feed.page(layout), fontSize: shownSize, columns: layout.phoneColumns ?? columns,
+                                 scheme: scheme, selectable: !stripShown)
+                        .task(id: layout) { await feed.layOut(layout) }
                     Color.clear.frame(width: 1, height: 1).id("end")
                         .background {
                             AgentScreenIndirectWheel(
                                 active: feed.wheel && !arrowing,
-                                step: max(1, font.lineHeight * 1.5)
+                                step: max(1, rowHeight * 1.5)
                             ) { up, turns in
                                 feed.sendWheel(agents, paneID: pane.id, up: up, turns: turns)
                             }
@@ -2623,7 +2680,7 @@ struct AgentScreenView: View {
                 guard abs(v.translation.height) >= abs(v.translation.width) || wheelSent != 0 else { return }
                 // A turn per line and a half: what a notch moves Claude
                 // Code's transcript, so the text keeps up with the finger.
-                let step = TerminalFont.current.uiFont(size: shownSize).lineHeight * 1.5
+                let step = rowHeight * 1.5
                 let turns = Int((v.translation.height - wheelSent) / step)
                 guard turns != 0 else { return }
                 wheelSent += CGFloat(turns) * step
@@ -2773,6 +2830,11 @@ struct AgentScreenView: View {
         }
     }
 
+    /// What a row of the page takes.
+    private var rowHeight: CGFloat {
+        TerminalRowFace.height(TerminalFont.current.uiFont(size: shownSize), scale: displayScale)
+    }
+
     /// The strip is up with the phone's keyboard; a hardware keyboard has
     /// its keys.
     private var stripShown: Bool { keyboardUp && (!hardwareKeyboard || softKeyboard) }
@@ -2783,7 +2845,7 @@ struct AgentScreenView: View {
     /// itself rather than wrapped. Nil for anything else, or another mode.
     private var phoneGrid: (cols: Int, rows: Int)? {
         guard widthMode == .reflow, feed.alt, viewport.height > 0 else { return nil }
-        let line = TerminalFont.current.uiFont(size: shownSize).lineHeight
+        let line = rowHeight
         guard line > 0 else { return nil }
         return (phoneColumns, max(2, Int((viewport.height - Self.inset * 2) / line)))
     }
@@ -2791,7 +2853,7 @@ struct AgentScreenView: View {
     /// The screen's rows above the phone's keyboard while it is up; nil with it away.
     private var rowsAbove: Int? {
         guard stripShown, viewport.height > 0 else { return nil }
-        let line = TerminalFont.current.uiFont(size: shownSize).lineHeight
+        let line = rowHeight
         guard line > 0 else { return nil }
         return max(2, Int((viewport.height - Self.inset * 2) / line))
     }

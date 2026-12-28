@@ -32,7 +32,9 @@ export function gatewayListHeaders(p: { id?: string | null; baseURL?: string | n
 }
 
 /** An item from Magpie's /v1/models, wherever it runs: every one carries Magpie's own label fields. */
-function isMagpieItem(m: Record<string, unknown>): boolean {
+export function isMagpieItem(item: unknown): boolean {
+    if (!item || typeof item !== 'object') return false;
+    const m = item as Record<string, unknown>;
     return typeof m.magpie_by === 'string' || typeof m.magpie_label === 'string';
 }
 
@@ -85,6 +87,11 @@ function drawsImages(m: Record<string, unknown>): boolean {
     return Array.isArray(out) && out.includes('image');
 }
 
+/** A gateway item that embeds, for /embeddings and not chat: Magpie's `kind: "embedding"`. */
+export function embeds(m: object): boolean {
+    return (m as { kind?: unknown }).kind === 'embedding';
+}
+
 /** The levels the composer knows, low → high; anything else a gateway lists is dropped. */
 const KNOWN_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max', 'persistent'];
 
@@ -128,7 +135,7 @@ export function tiersOf(raw: unknown): string[] {
  * the middleware. Vision follows the item's own input modalities.
  */
 function magpieToolAndVisionHints(base: ModelCapabilities, m: Record<string, unknown>): ModelCapabilities {
-    if (drawsImages(m) || base.imageOutput === true) return base;
+    if (drawsImages(m) || embeds(m) || base.imageOutput === true) return base;
     let next = base;
     const toolsSaid = saysTakesTools(m);
     if (toolsSaid || (m.tool_call !== false && base.functionCalling === undefined)) {
@@ -159,6 +166,8 @@ export function applyGatewayModelHints(base: ModelCapabilities, item: unknown, o
         ...(maxOutputTokens ? { maxOutputTokens } : {}),
         ...(serviceTiers.length > 0 ? { serviceTiers } : {}),
         ...(imageOutput ? { imageOutput: true } : {}),
+        // One that embeds is sent to /embeddings: memory picks from these.
+        ...(embeds(m) ? { embedding: true } : {}),
     };
 }
 

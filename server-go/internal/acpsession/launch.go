@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/winpath"
 )
 
 // Host is what launch resolution reads from the machine; tests fake it.
@@ -25,12 +26,16 @@ type Host struct {
 	Getenv        func(string) string
 	Environ       func() []string
 	ResourcesPath string
+
+	// FreshPath is the PATH as Windows has it now (winpath.Now); nil or ""
+	// leaves the one this process was started with.
+	FreshPath func() string
 }
 
 // DefaultHost is this process's host.
 func DefaultHost() Host {
 	home, _ := os.UserHomeDir()
-	return Host{GOOS: runtime.GOOS, Home: home, Getenv: os.Getenv, Environ: os.Environ, ResourcesPath: os.Getenv("ALMA_RESOURCES_PATH")}
+	return Host{GOOS: runtime.GOOS, Home: home, Getenv: os.Getenv, Environ: os.Environ, ResourcesPath: os.Getenv("ALMA_RESOURCES_PATH"), FreshPath: winpath.Now}
 }
 
 func (h Host) win() bool { return h.GOOS == "windows" }
@@ -79,7 +84,7 @@ func (h Host) pathExts(command string) []string {
 
 // commandCandidatesOnPath is commandCandidatesOnPath.
 func (h Host) commandCandidatesOnPath(command string) []string {
-	return h.commandCandidatesIn(command, h.getenv("PATH"))
+	return h.commandCandidatesIn(command, h.widened(h.getenv("PATH")))
 }
 
 func (h Host) commandCandidatesIn(command, pathValue string) []string {
@@ -106,6 +111,16 @@ func ClearAcpProbeCaches() {
 	defer probeMu.Unlock()
 	acpCommandCache = map[string]string{}
 	commandOnPathMap = map[string]bool{}
+}
+
+// FindCommand is where command is on the PATH agents run under, "" when it
+// isn't there.
+func (h Host) FindCommand(command string) string {
+	_, p := h.AugmentedAcpPath()
+	if c := h.commandCandidatesIn(command, p); len(c) > 0 {
+		return c[0]
+	}
+	return ""
 }
 
 // isAbsPath is path.isAbsolute on the host's OS.
@@ -410,6 +425,15 @@ func (h Host) acpExtraPathDirs() []string {
 	}
 }
 
+// widened is cur, a PATH, with the folders added to Windows' PATH since Alma
+// started behind it.
+func (h Host) widened(cur string) string {
+	if !h.win() || h.FreshPath == nil {
+		return cur
+	}
+	return winpath.Widen(cur, h.FreshPath())
+}
+
 // pathEnvKey is the case-correct PATH key (Windows uses Path).
 func (h Host) pathEnvKey() string {
 	if !h.win() {
@@ -614,10 +638,11 @@ func (h Host) npxExecutable() string {
 }
 
 // AugmentedAcpPath is augmentedAcpPath: the inherited PATH with the extra
-// login-shell dirs that exist prepended.
+// login-shell dirs that exist prepended, and on Windows the folders added to
+// PATH since Alma started behind it.
 func (h Host) AugmentedAcpPath() (key, value string) {
 	key = h.pathEnvKey()
-	cur := h.getenv(key)
+	cur := h.widened(h.getenv(key))
 	parts := strings.Split(cur, h.delim())
 	var add []string
 	for _, d := range h.acpExtraPathDirs() {

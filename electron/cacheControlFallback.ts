@@ -1,5 +1,5 @@
 /**
- * Drop prompt-cache markers for OpenAI-compatible endpoints that refuse them.
+ * Drop prompt-cache markers for GPT Chat tool loops and endpoints that refuse them.
  *
  * Alma marks the system prompt and the last messages with `cache_control`
  * (PROMPT_CACHE_PROVIDER_OPTIONS.openaiCompatible), which Anthropic-backed
@@ -11,8 +11,7 @@
  *
  * So when a request that carried the marker fails with a 4xx whose body names
  * it, the same request is sent once more without it, and that endpoint and
- * model are sent none from then on (until the server restarts). Endpoints that
- * take it keep their caching.
+ * model are sent none from then on (until the server restarts).
  */
 
 const refused = new Set<string>();
@@ -33,12 +32,14 @@ export function stripCacheControl(body: Record<string, unknown>): boolean {
             delete (m as Record<string, unknown>).cache_control;
             found = true;
         }
-        const content = (m as Record<string, unknown>).content;
-        if (!Array.isArray(content)) continue;
-        for (const part of content) {
-            if (part && typeof part === 'object' && 'cache_control' in part) {
-                delete (part as Record<string, unknown>).cache_control;
-                found = true;
+        for (const field of ['content', 'tool_calls']) {
+            const parts = (m as Record<string, unknown>)[field];
+            if (!Array.isArray(parts)) continue;
+            for (const part of parts) {
+                if (part && typeof part === 'object' && 'cache_control' in part) {
+                    delete (part as Record<string, unknown>).cache_control;
+                    found = true;
+                }
             }
         }
     }
@@ -115,7 +116,12 @@ export function wrapFetchWithCacheControlFallback(baseFetch: typeof fetch): type
         }
         if (!bodyObj || typeof bodyObj !== 'object' || !Array.isArray(bodyObj.messages)) return baseFetch(input, init);
         const key = endpointKey(input, bodyObj.model);
-        if (refused.has(key)) {
+        // GPT Chat caches prefixes automatically. Moving Anthropic's markers
+        // from one tool call/result to the next rewrites the previous messages
+        // even on relays that accept the field. Omit them from step one.
+        const gptTools =
+            Array.isArray(bodyObj.tools) && bodyObj.tools.length > 0 && typeof bodyObj.model === 'string' && /^(?:openai\/)?gpt-[0-9]/i.test(bodyObj.model);
+        if (gptTools || refused.has(key)) {
             return stripCacheControl(bodyObj) ? baseFetch(input, { ...init, body: JSON.stringify(bodyObj) }) : baseFetch(input, init);
         }
         const res = await baseFetch(input, init);

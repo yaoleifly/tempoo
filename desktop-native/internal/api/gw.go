@@ -87,6 +87,9 @@ func (c *Client) GwUploadImage(ctx context.Context, data []byte, mediaType strin
 
 // GwFetch downloads an image URL (absolute, or a server path).
 func (c *Client) GwFetch(ctx context.Context, u string) ([]byte, string, error) {
+	if c == nil || c.HTTP == nil {
+		return nil, "", fmt.Errorf("image server unavailable")
+	}
 	if strings.HasPrefix(u, "/") {
 		u = c.Base + u
 	}

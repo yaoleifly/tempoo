@@ -919,6 +919,40 @@
    "max": 2000
   },
   {
+   "name": "codex-compacted/follow",
+   "op": "follow",
+   "file": "codex-compacted.jsonl",
+   "format": "codex",
+   "cuts": [
+    759,
+    2140
+   ]
+  },
+  {
+   "name": "codex-compacted/before",
+   "op": "before",
+   "file": "codex-compacted.jsonl",
+   "format": "codex",
+   "end": -1,
+   "want": 400
+  },
+  {
+   "name": "codex-compacted/since-between",
+   "op": "since",
+   "file": "codex-compacted.jsonl",
+   "format": "codex",
+   "since": "line:4",
+   "max": 2000
+  },
+  {
+   "name": "codex-compacted/since-second",
+   "op": "since",
+   "file": "codex-compacted.jsonl",
+   "format": "codex",
+   "since": "line:10",
+   "max": 2000
+  },
+  {
    "name": "codex-settings-compact/settings",
    "op": "settings",
    "file": "codex-settings-compact.jsonl",
@@ -1689,6 +1723,28 @@
    "format": "pi",
    "end": -1,
    "want": 60
+  },
+  {
+   "name": "claude-codemode/before",
+   "op": "before",
+   "file": "claude-codemode.jsonl",
+   "end": -1,
+   "want": 400
+  },
+  {
+   "name": "claude-codemode/follow",
+   "op": "follow",
+   "file": "claude-codemode.jsonl",
+   "cuts": [
+    357
+   ]
+  },
+  {
+   "name": "claude-sent/before",
+   "op": "before",
+   "file": "claude-sent.jsonl",
+   "end": -1,
+   "want": 400
   }
  ]
 }

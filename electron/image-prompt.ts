@@ -8,11 +8,16 @@
  */
 const MODEL_NOTE = /^\[(?:Message sent-at:|This message arrived while you were busy)/;
 
+/** Whether a user message's text part is one of those notes, not the user's words. */
+export function isModelNote(text: string): boolean {
+    return MODEL_NOTE.test(text.trimStart());
+}
+
 export function imagePromptOf(parts: ReadonlyArray<{ type: string; text?: unknown }> | undefined): string {
     return (parts ?? [])
         .filter((p): p is { type: 'text'; text: string } => p.type === 'text' && typeof p.text === 'string')
         .map(p => p.text)
-        .filter(text => !MODEL_NOTE.test(text.trimStart()))
+        .filter(text => !isModelNote(text))
         .join('\n')
         .trim();
 }

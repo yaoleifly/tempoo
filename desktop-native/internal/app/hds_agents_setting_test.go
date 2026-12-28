@@ -140,6 +140,8 @@ type hdsAgentsFake struct {
 	mu       sync.Mutex
 	installs []string
 	asked    int
+
+	second bool // a second workspace, "docs"
 }
 
 func (f *hdsAgentsFake) serve(w http.ResponseWriter, r *http.Request) bool {
@@ -175,6 +177,12 @@ func (f *hdsAgentsFake) serve(w http.ResponseWriter, r *http.Request) bool {
 			"tabs":       []any{map[string]any{"tab_id": "t1", "workspace_id": "w1", "number": 1, "label": ""}},
 			"panes": []any{map[string]any{"pane_id": "p1", "tab_id": "t1", "workspace_id": "w1", "cwd": "/Users/me/code/alma",
 				"agent": "claude", "agent_status": "idle", "terminal_title_stripped": "Refactor the hosts list"}},
+		}
+		if f.second {
+			snap["workspaces"] = append(snap["workspaces"].([]any), map[string]any{"workspace_id": "w2", "label": "docs", "tab_count": 1})
+			snap["tabs"] = append(snap["tabs"].([]any), map[string]any{"tab_id": "t2", "workspace_id": "w2", "number": 1, "label": ""})
+			snap["panes"] = append(snap["panes"].([]any), map[string]any{"pane_id": "p2", "tab_id": "t2", "workspace_id": "w2", "cwd": "/Users/me/code/docs",
+				"agent": "claude", "agent_status": "idle", "terminal_title_stripped": "Write the guide"})
 		}
 		for _, m := range []any{map[string]any{"type": "herdr", "online": true}, map[string]any{"type": "snapshot", "snapshot": snap}} {
 			b, _ := json.Marshal(m)

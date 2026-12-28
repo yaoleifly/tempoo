@@ -15,14 +15,14 @@ import (
 // The turn-end extractor of electron/crystal/extractor.ts (B21).
 
 // extractorSystem is SYSTEM_PROMPT.
-const extractorSystem = "你是一个称呼抽取器。从用户消息中提取用户用来指称具体事物的\"称呼\"：人名、项目名、产品名、代号、绰号、概念名、模块名等。\n" +
-	"规则：\n" +
-	"- 只提取用户自己使用的指称词，按原文形式输出（保留大小写与语言）。\n" +
-	"- 不要提取通用词（这个、那个、东西、问题、功能、方案、代码、文件等）。\n" +
-	"- 不要提取整句、动词短语或描述性从句。\n" +
-	"- 每个称呼 2-24 个字符。\n" +
-	"- 输出严格的 JSON 字符串数组，例如 [\"倒后镜\",\"Alma\",\"结晶\"]。没有可提取的就输出 []。\n" +
-	"- 只输出 JSON，不要任何解释。"
+const extractorSystem = "You extract names. From the user's message, pick out the words the user uses to refer to specific things: people, projects, products, code names, nicknames, concepts, modules and so on.\n" +
+	"Rules:\n" +
+	"- Only take words the user wrote, exactly as they wrote them (same language, same case). Never translate them.\n" +
+	"- Leave out general words in any language (this, that, thing, problem, feature, plan, code, file and the like).\n" +
+	"- Leave out whole sentences, verb phrases and descriptive clauses.\n" +
+	"- Each name is 2-24 characters long.\n" +
+	"- Answer with a strict JSON array of strings, e.g. [\"Alma\",\"Project Atlas\",\"rear-view mirror\"]. If there is nothing to extract, answer [].\n" +
+	"- Answer with JSON only, no explanation."
 
 // maxTurnsPerRun is MAX_TURNS_PER_RUN.
 const maxTurnsPerRun = 3

@@ -32,7 +32,7 @@ struct WorktreeSheet: View {
                     .toggleStyle(.almaSwitch)
                 }
                 Section("Base branch") {
-                    TextField("Default branch", text: $base)
+                    TextField("Automatic", text: $base)
                         .font(.body.monospaced())
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -44,6 +44,7 @@ struct WorktreeSheet: View {
                     Section { Text(error).foregroundStyle(Theme.Text.destructive) }
                 }
             }
+            .clearOnGlass()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

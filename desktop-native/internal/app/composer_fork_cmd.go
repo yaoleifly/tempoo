@@ -113,7 +113,7 @@ func (a *App) cmpSkillCommandSend(key, text string, sel cmpSel) {
 	a.cmp.skills[key] = &sel
 	cl := a.client
 	go func() {
-		_, err := cl.UpdateThread(a.ctx, key, map[string]any{"skillIds": cmpSelJSON(sel)})
+		_, err := cl.UpdateThread(a.ctx, key, map[string]any{"skillIds": cmpSkillSelJSON(sel)})
 		a.update(func() {
 			if err != nil {
 				a.showError(err.Error())

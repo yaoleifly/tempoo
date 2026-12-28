@@ -124,14 +124,20 @@ actor HandoffSocket {
         await socket?.close()
     }
 
+    /// A session that lasted this long ended because the link dropped (a
+    /// tunnel teardown, a resume, a kick), not because the Mac refuses it:
+    /// the next dial goes at once (ThreadSocket's rule). One that keeps
+    /// ending sooner backs off.
+    static let healthySession: Duration = .seconds(5)
+
     private func run() async {
         var delay: Double = 1
         while !stopped && !Task.isCancelled {
             do {
                 let s = try await backend.socket(path: path)
                 socket = s
-                delay = 1
                 publish(.connected)
+                let opened = ContinuousClock.now
                 for await m in s.messages {
                     guard case .text(let text) = m, let json = JSONValue.parse(text) else { continue }
                     switch json["type"]?.string {
@@ -144,29 +150,35 @@ actor HandoffSocket {
                     }
                 }
                 socket = nil
+                // A dropped link used to cost a flat second before the
+                // redial even began, on top of the dial itself.
+                if ContinuousClock.now - opened >= Self.healthySession { delay = 0 }
             } catch {
                 socket = nil
             }
             guard !stopped else { return }
             if AppPresence.inBackground {
                 await AppPresence.waitUntilActive()
-                delay = 1
+                delay = 0
                 continue
             }
-            let seconds = delay
-            let wait = Task { _ = try? await Task.sleep(for: .seconds(seconds)) }
-            backoff = wait
-            await wait.value
-            backoff = nil
-            delay = min(delay * 2, 8)
+            if delay > 0 {
+                let seconds = delay
+                let wait = Task { _ = try? await Task.sleep(for: .seconds(seconds)) }
+                backoff = wait
+                await wait.value
+                backoff = nil
+            }
+            delay = delay == 0 ? 1 : min(delay * 2, 8)
         }
     }
 }
 
 extension AlmaAPI {
+    /// Throws when the Mac did not answer OK, so a refresh can tell a failed
+    /// read from "nothing is waiting" and keep the list it had.
     func pendingQuestions() async throws -> [PendingQuestion] {
-        let r = try await backend.get("/api/handoff/user-questions")
-        guard r.isOK else { return [] }
+        let r = try check(await backend.get("/api/handoff/user-questions"))
         return (r.json?.array ?? []).compactMap(PendingQuestion.init)
     }
 

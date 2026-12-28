@@ -1,7 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { gateSkillTool, searchableBuiltins, skillsChosenOff, turnSkillAllow } from './turn-skill-gate';
+import { autoSkills, gateSkillTool, searchableBuiltins, skillsChosenOff, turnSkillAllow } from './turn-skill-gate';
 
 const catalog = { Skill: 's', ToolSearch: 't', Bash: 'b', AskUserQuestion: 'a' };
+
+describe('autoSkills', () => {
+    it('picks for a chat on auto, and for one that never chose under the auto default', () => {
+        for (const def of ['auto', 'all', 'none']) expect(autoSkills('__auto_skill__', def)).toBe(true);
+        expect(autoSkills(null, 'auto')).toBe(true);
+        expect(autoSkills(undefined, 'auto')).toBe(true);
+        expect(autoSkills(null, 'none')).toBe(false);
+        expect(autoSkills(null, 'all')).toBe(false);
+        expect(autoSkills([], 'auto')).toBe(false);
+        expect(autoSkills(['pdf'], 'auto')).toBe(false);
+    });
+    it("reads the tools' marker, which the desktop wrote into skillIds, as auto", () => {
+        expect(autoSkills('__auto__', 'auto')).toBe(true);
+        expect(autoSkills('__auto__', 'none')).toBe(true);
+        expect(autoSkills('__auto__', 'all')).toBe(false); // written for the "all" default too
+    });
+});
 
 describe('skillsChosenOff', () => {
     it('reads a cleared selection and the "none" default as off', () => {

@@ -41,6 +41,19 @@ Render markdown formatting in messages:
 - Links
 - Tables
 
+### Tool Calls
+How a run of tool calls starts, in Alma's own chats and in your agents' chats:
+- **Auto**: folded to one line; while an agent works, its last few steps stay visible
+- **Expanded**: every step is shown
+- **Folded**: only the line, also while an agent works
+
+Click the line to open or fold one run; that choice wins over the setting.
+
+### Fold Thinking
+Start the model's thinking folded.
+
+On iPhone and Android both are in the app's **Settings**.
+
 ### Single Dollar LaTeX
 When markdown is enabled, you can also enable single dollar sign LaTeX rendering:
 - `$x = y$` renders as inline math

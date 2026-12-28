@@ -42,6 +42,7 @@ type bdBoard struct {
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
 	Workspace   string   `json:"workspace"`
+	SpaceDir    string   `json:"workspaceFolder,omitempty"` // the folder that workspace had when it was picked, which tells it from others of its name
 	Cwd         string   `json:"cwd"`
 	Agent       string   `json:"agent"`
 	Model       string   `json:"model"`
@@ -80,6 +81,7 @@ type bdCard struct {
 	Column          string  `json:"column"`
 	Order           int     `json:"order"`
 	Workspace       string  `json:"workspace"`
+	SpaceDir        string  `json:"workspaceFolder,omitempty"` // bdBoard.SpaceDir
 	Cwd             string  `json:"cwd"`
 	Agent           string  `json:"agent"`
 	Model           string  `json:"model"`
@@ -662,21 +664,46 @@ func (a *App) bdMove(id, col string, index int) {
 	})
 }
 
-// bdPlace splits a "workspace or folder" field: a path is a folder, a
-// name a herdr workspace.
-func bdPlace(s string) (workspace, cwd string) {
+// bdPlace reads the place field: a folder, or a workspace's name with the
+// folder it has (bdSpacePlace), since two workspaces can share a name.
+func bdPlace(s string) (workspace, folder, cwd string) {
 	s = strings.TrimSpace(s)
+	if name, dir, ok := strings.Cut(s, "\n"); ok {
+		return name, dir, ""
+	}
 	if strings.HasPrefix(s, "/") || strings.HasPrefix(s, "~") || strings.HasPrefix(s, ".") ||
 		(len(s) > 2 && s[1] == ':' && (s[2] == '\\' || s[2] == '/')) {
-		return "", s
+		return "", "", s
 	}
-	return s, ""
+	return s, "", ""
 }
 
-// bdPlaceOf is the field's value for a workspace and folder.
-func bdPlaceOf(workspace, cwd string) string {
+// bdSpacePlace is a workspace as the place field's value.
+func bdSpacePlace(name, folder string) string {
+	if folder == "" {
+		return name
+	}
+	return name + "\n" + folder
+}
+
+// bdPlaceOf is the field's value for a workspace, its folder, and a folder.
+func bdPlaceOf(workspace, folder, cwd string) string {
 	if workspace != "" {
-		return workspace
+		return bdSpacePlace(workspace, folder)
 	}
 	return cwd
+}
+
+// bdPutPlace writes place into a request, and nothing when it is empty.
+func bdPutPlace(body map[string]any, place string) {
+	ws, folder, cwd := bdPlace(place)
+	if ws != "" {
+		body["workspace"] = ws
+	}
+	if folder != "" {
+		body["workspaceFolder"] = folder
+	}
+	if cwd != "" {
+		body["cwd"] = cwd
+	}
 }

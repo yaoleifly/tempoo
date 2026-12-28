@@ -83,6 +83,9 @@ actor RelayTunnel {
     private var heartbeat: Task<Void, Never>?
     /// The dials in progress (the connect races two), cancelled by a teardown.
     private var dialing: [UUID: Task<Link, Error>] = [:]
+    /// A relay dial begun on resume beside a link that hadn't answered yet
+    /// (see `ResumeRace`); when that link fails, the next connect takes it.
+    private var resumeDial: (id: UUID, task: Task<Link, Error>)?
     private var epoch = 0
     /// When the last big frame was handed to the socket.
     private var lastBulkSend: ContinuousClock.Instant?
@@ -136,11 +139,11 @@ actor RelayTunnel {
     static let dialRetryDelays: [Duration] = [.milliseconds(500), .milliseconds(700), .seconds(1), .seconds(1), .seconds(2), .seconds(3)]
     static let relayHandshakeTimeout: Duration = .seconds(20)
     /// A relay handshake still pending after this gets a second connection
-    /// alongside it, and the first to finish wins. On cellular (worse
-    /// through a proxy app) one stalled flow otherwise held the first
-    /// connect for the whole `relayHandshakeTimeout`.
+    /// alongside it, then a third, and the first to finish wins. On
+    /// cellular (worse through a proxy app) one stalled flow otherwise held
+    /// the first connect for the whole `relayHandshakeTimeout`.
     static let relayHedgeDelay: Duration = .seconds(2)
-    static let relayDialAttempts = 2
+    static let relayDialAttempts = 3
     /// How far past its own timeout a dial may run before it is settled
     /// without the handshake: a URLSessionWebSocketTask told to cancel
     /// doesn't always end its pending receive, and a dial waiting on it
@@ -189,6 +192,8 @@ actor RelayTunnel {
     static let rtcHandshakeTimeout: Duration = .seconds(8)
     /// How long a direct link gets to answer a ping when the app comes back.
     static let directResumePingTimeout: Duration = .milliseconds(1500)
+    /// Frames this far apart are still one answer coming in (`stillBusy`).
+    static let stillComing: Duration = .seconds(1)
     /// A relay round trip older than this no longer speaks for the relay.
     static let relayRTTMaxAge: Duration = .seconds(900)
     /// On the tailnet road, when to time the relay against it.
@@ -270,6 +275,8 @@ actor RelayTunnel {
     private var relayRTTs: [String: (rtt: Duration, at: ContinuousClock.Instant)] = [:]
     /// Network key → when its tailnet road was last found slower than the relay.
     private var tailnetSlow: [String: ContinuousClock.Instant] = [:]
+    /// The last direct check's reasons put in the log.
+    private var lastProbeFailure = ""
     /// Network key → the tailnet's failures there (see `TailnetBench`).
     private var tailnetBench: [String: TailnetBench] = [:]
     /// Set once in `watchNetwork`, read only in `deinit`.
@@ -580,7 +587,7 @@ actor RelayTunnel {
     }
 
     /// Why a "Tailscale only" connect found no road.
-    static let tailnetOnlyFailure = String(localized: "Tailscale only: the Mac didn't answer on its Tailscale address. Check that Tailscale is on, on the phone and on the Mac.")
+    static let tailnetOnlyFailure = String(localized: "Tailscale / VPN only: the computer didn't answer on its Tailscale or VPN address. Check that the VPN is on, on the phone and on the computer.")
 
     private static func relayIsDown(_ error: Error) -> Bool {
         if case .down? = error as? RelayDialFailure { return true }
@@ -657,6 +664,10 @@ actor RelayTunnel {
         var attempt = 0
         while true {
             do {
+                if let begun = resumeDial {
+                    resumeDial = nil
+                    return try await awaitDial(begun.task)
+                }
                 return try await dial(url, route: .relay, timeout: Self.relayHandshakeTimeout)
             } catch DialError.unreachable(let status, let error) {
                 guard epoch == myEpoch, !Task.isCancelled else { throw RelayDialFailure.cancelled }
@@ -927,7 +938,15 @@ actor RelayTunnel {
             Log.relay.info("route: WebRTC hole failed on this network; left out for \(Self.rtcFailureMemory)")
             rtcFailures[net.key] = .now
         }
+        // A new relay link already on its way serves the connect that
+        // follows: what it has waited so far isn't waited again.
+        var begun: (id: UUID, task: Task<Link, Error>)?
+        if case .ready = state { swap(&begun, &resumeDial) }
         teardown(reason: reason, cause: cause, detail: detail)
+        if begun != nil {
+            resumeDial = begun
+            Task { [weak self] in try? await self?.connect() }
+        }
     }
 
     /// `cause` says why, for the log and the Mac (see `LinkDropCause`).
@@ -945,6 +964,7 @@ actor RelayTunnel {
         epoch += 1
         dialing.values.forEach { $0.cancel() }
         dialing = [:]
+        dropResumeDial()
         receiveLoop?.cancel()
         receiveLoop = nil
         heartbeat?.cancel()
@@ -1041,6 +1061,7 @@ actor RelayTunnel {
         epoch += 1
         dialing.values.forEach { $0.cancel() }
         dialing = [:]
+        dropResumeDial()
         receiveLoop?.cancel()
         receiveLoop = nil
         heartbeat?.cancel()
@@ -1252,18 +1273,23 @@ actor RelayTunnel {
     /// Cancelled by a teardown while in flight.
     /// The dial settles by `timeout` (plus `dialDeadlineSlack`) even when
     /// URLSession never ends a handshake it was told to cancel, and on the
-    /// relay a second attempt joins after `relayHedgeDelay` (see HedgedDial.swift).
+    /// relay a second and a third attempt join, `relayHedgeDelay` apart (see
+    /// HedgedDial.swift).
     private func dial(_ url: URL, route: TunnelRoute, timeout: Duration, overCellular: Bool = false) async throws -> Link {
+        try await awaitDial(startDial(url, route: route, timeout: timeout, overCellular: overCellular))
+    }
+
+    private func startDial(_ url: URL, route: TunnelRoute, timeout: Duration, overCellular: Bool = false) -> Task<Link, Error> {
         let code = code
         let attempts = route == .relay ? Self.relayDialAttempts : 1
-        let attempt = Task {
+        return Task {
             do {
                 return try await HedgedDial.run(
                     attempts: attempts,
                     stagger: Self.relayHedgeDelay,
                     deadline: timeout + Self.dialDeadlineSlack,
                     discard: { $0.cancel() },
-                    onLaunch: { n in if n > 0 { Log.relay.info("\(route.rawValue) handshake slow; trying a second connection alongside") } }
+                    onLaunch: { n in if n > 0 { Log.relay.info("\(route.rawValue) handshake slow; trying another connection alongside") } }
                 ) { _ in
                     try await Self.handshake(url: url, code: code, route: route, timeout: timeout, overCellular: overCellular)
                 }
@@ -1271,6 +1297,9 @@ actor RelayTunnel {
                 throw DialError.failed(route == .relay ? String(localized: "Encrypted relay connection timed out") : String(localized: "Direct connection timed out"))
             }
         }
+    }
+
+    private func awaitDial(_ attempt: Task<Link, Error>) async throws -> Link {
         let id = UUID()
         dialing[id] = attempt
         defer { dialing[id] = nil }
@@ -1412,6 +1441,7 @@ actor RelayTunnel {
     /// Put a finished dial to work: from here the tunnel is ready.
     private func install(_ link: Link) {
         let myEpoch = epoch
+        dropResumeDial()
         socket = link.socket
         sendStream = link.send
         recvStream = link.recv
@@ -1462,7 +1492,7 @@ actor RelayTunnel {
                 }
             }
         }
-        setRoute(link.route, road: onRTC || (onTailnet && !onTailscale) ? .internet : onTailscale ? .tailscale : .lan)
+        setRoute(link.route, road: onRTC || (onTailnet && !onTailscale) ? .internet : onTailscale ? .ofTailnet(host: link.host) : .lan)
         setState(.ready)
         startHeartbeat()
         Task(priority: .utility) { [weak self] in await self?.afterReady(epoch: myEpoch) }
@@ -1573,8 +1603,19 @@ actor RelayTunnel {
         tryingDirect = true
         defer { tryingDirect = false }
         let myEpoch = epoch
-        guard var reach = await LanProbe.reach(plan.candidates, timeout: Self.probeTimeout(net), overCellular: plan.overCellular, lanOnly: plan.lanOnly) else {
-            Log.relay.debug("direct check (\(trigger)): Mac not reachable on the LAN")
+        let misses = LanProbe.Misses()
+        guard var reach = await LanProbe.reach(
+            plan.candidates, timeout: Self.probeTimeout(net), overCellular: plan.overCellular, lanOnly: plan.lanOnly, misses: misses
+        ) else {
+            // In the exported log once per distinct answer, as on Android:
+            // the check comes round again, and the same reasons say nothing
+            // new. With no line at all the internet road looked never tried
+            // (Discord: ianjoyce_).
+            let whys = misses.text(plan.candidates.allHosts)
+            let line = "direct check (\(trigger)): the Mac didn't answer on port \(plan.candidates.port): \(whys)"
+            let gist = "\(net.key) \(whys)"
+            if gist != lastProbeFailure { Log.relay.info(line) } else { Log.relay.debug(line) }
+            lastProbeFailure = gist
             noteLanFailure(net)
             return
         }
@@ -1971,6 +2012,10 @@ actor RelayTunnel {
         }
         let myEpoch = epoch
         let pinged = ContinuousClock.now
+        if route == .relay, !uploading, let url = relayURL, RoutePreference.current.allowsRelay {
+            await checkRelayAlive(socket, url: url, epoch: myEpoch, since: pinged)
+            return
+        }
         // A direct socket answers from the Mac itself within milliseconds
         // or not at all (the Mac restarted, the phone left its Wi-Fi). Its
         // Wi-Fi glyph stays up while this runs, so the old 5 s + 6 s showed
@@ -1978,7 +2023,7 @@ actor RelayTunnel {
         let direct = route == .direct
         let alive = await Self.ping(socket, timeout: direct ? Self.directResumePingTimeout : .seconds(5))
         guard epoch == myEpoch else { return }
-        if !alive && !isBusy(since: pinged) {
+        if !alive && !stillBusy(since: pinged) {
             Log.relay.info("resume: the \(self.route?.rawValue ?? "?") link did not answer in \((ContinuousClock.now - pinged).ms)")
             fail(
                 direct ? "Direct connection unresponsive after resume" : "Relay tunnel unresponsive after resume",
@@ -1989,16 +2034,97 @@ actor RelayTunnel {
         }
         // The edge answered; make sure the Mac still does too (a direct
         // link's answer already came from the Mac).
-        if !direct, !uploading, !(await reachesMac(timeout: .seconds(6))) {
+        if !direct, !uploading, !(await macAnswers(timeout: .seconds(6))) {
             guard epoch == myEpoch else { return }
             fail(String(localized: "The computer stopped answering through the relay"), cause: .resumeCheck, detail: "the relay answered, the Mac did not in 6s after resume")
             return
         }
+        aliveAfterResume()
+    }
+
+    private func aliveAfterResume() {
         Log.relay.info("tunnel alive after resume")
         if !AppPresence.inBackground { installPresence = AppPresence.capture() }
         // Back in the app, maybe back home: look for the Mac nearby now
         // rather than at the next periodic check.
         if route == .relay { Task(priority: .utility) { [weak self] in await self?.tryDirect(trigger: "resume") } }
+    }
+
+    /// `checkAlive` on the relay: a new link is dialed beside the check, so
+    /// that a dead one costs the longer of the two waits, not their sum.
+    private func checkRelayAlive(_ socket: TunnelSocket, url: URL, epoch myEpoch: Int, since pinged: ContinuousClock.Instant) async {
+        dropResumeDial()
+        let away = AppPresence.lastAway
+        let id = UUID()
+        let outcome: ResumeOutcome<Link>? = await ResumeRace.run(
+            headStart: ResumeRace.headStart(away: away),
+            prove: { [weak self] in await self?.silenceAfterResume(socket, since: pinged) },
+            dial: { [self] in await beginResumeDial(url, id: id, epoch: myEpoch, away: away) }
+        )
+        // The old link ended by itself meanwhile: its `fail` handed the new
+        // one to a connect. Or the network changed, and it is gone.
+        guard epoch == myEpoch else { return }
+        switch outcome {
+        case nil:
+            if resumeDial?.id == id { dropResumeDial() }
+        case .alive:
+            dropResumeDial()
+            aliveAfterResume()
+        case .dead(let why):
+            fail(String(localized: "The computer stopped answering through the relay"), cause: .resumeCheck, detail: why)
+        case .fresh(let link):
+            // A second check (or a connect) took over: it settles this.
+            guard resumeDial?.id == id else { return }
+            if stillBusy(since: pinged) {
+                // Frames are coming in, or a large body went out, after all.
+                dropResumeDial()
+                aliveAfterResume()
+                return
+            }
+            let took = (ContinuousClock.now - pinged).ms
+            Log.relay.info("resume: a new relay link was ready in \(took), before the old one answered")
+            resumeDial = nil
+            routeSwitch.mark(for: Self.routeSwitchWindow)
+            teardown(reason: Self.routeSwitchReason, cause: .resumeCheck, detail: "no answer in \(took) after resume, and a new relay link was ready")
+            install(link)
+        }
+    }
+
+    private func beginResumeDial(_ url: URL, id: UUID, epoch myEpoch: Int, away: Duration) -> Task<Link, Error> {
+        Log.relay.info("resume: back after \(away.components.seconds)s, the relay link has not answered yet; dialing a new one beside it")
+        let task = startDial(url, route: .relay, timeout: Self.relayHandshakeTimeout)
+        guard epoch == myEpoch else {
+            task.cancel()
+            return task
+        }
+        dropResumeDial()
+        resumeDial = (id, task)
+        // One that failed is of no use to the next connect.
+        Task { [weak self] in
+            do { _ = try await task.value } catch { await self?.forgetResumeDial(id) }
+        }
+        return task
+    }
+
+    private func forgetResumeDial(_ id: UUID) {
+        if resumeDial?.id == id { resumeDial = nil }
+    }
+
+    private func dropResumeDial() {
+        guard let task = resumeDial?.task else { return }
+        resumeDial = nil
+        task.cancel()
+        Task { (try? await task.value)?.cancel() }
+    }
+
+    /// Nil when the relay and the Mac both answer over `socket`, else what
+    /// stayed silent. Both are asked at once: one round trip, not two.
+    private func silenceAfterResume(_ socket: TunnelSocket, since pinged: ContinuousClock.Instant) async -> String? {
+        async let mac = macAnswers(timeout: .seconds(6))
+        let ponged = await Self.ping(socket, timeout: .seconds(5))
+        if !ponged, !stillBusy(since: pinged) { return "no pong in \((ContinuousClock.now - pinged).ms) after resume" }
+        if await mac || uploading || stillBusy(since: pinged) { return nil }
+        return "the relay answered, the Mac did not in 6s after resume"
     }
 
     /// Explicit user tap on "Tap to retry": forgets cached LAN bans and
@@ -2084,9 +2210,35 @@ actor RelayTunnel {
             if lastProgress >= started { return true }
             let t0 = ContinuousClock.now
             try? await Task.sleep(for: step)
+            if Task.isCancelled { break }
             awake += Self.awakeTime(step, took: ContinuousClock.now - t0)
         }
         return lastProgress >= started
+    }
+
+    /// Does the Mac answer this very question? After a sleep any frame will
+    /// not do, as it does for `reachesMac`: see `stillBusy`.
+    private func macAnswers(timeout: Duration) async -> Bool {
+        let answer = Answer()
+        Task { [weak self] in
+            guard (try? await self?.request(method: "GET", path: "/api/health", headers: [:], body: nil)) != nil else { return }
+            await answer.came()
+        }
+        let step: Duration = .milliseconds(100)
+        var awake: Duration = .zero
+        while awake < timeout {
+            if await answer.here { return true }
+            let t0 = ContinuousClock.now
+            try? await Task.sleep(for: step)
+            if Task.isCancelled { break }
+            awake += Self.awakeTime(step, took: ContinuousClock.now - t0)
+        }
+        return await answer.here
+    }
+
+    private actor Answer {
+        private(set) var here = false
+        func came() { here = true }
     }
 
     private func noteProgress() {
@@ -2100,6 +2252,13 @@ actor RelayTunnel {
         if lastProgress >= pinged { return true }
         guard let lastBulkSend else { return false }
         return ContinuousClock.now - lastBulkSend < Self.sendGrace
+    }
+
+    /// `isBusy` after a sleep. What the phone took in before it slept is read
+    /// on waking, just after the ping: that says nothing about the link now,
+    /// so frames must still be coming.
+    private func stillBusy(since pinged: ContinuousClock.Instant) -> Bool {
+        uploading || (isBusy(since: pinged) && ContinuousClock.now - lastProgress < Self.stillComing)
     }
 
     /// True when the edge answers the ping in time. The completion handler

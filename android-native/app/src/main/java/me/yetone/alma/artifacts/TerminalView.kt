@@ -132,6 +132,7 @@ import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -168,13 +169,13 @@ fun TerminalTabView(ws: TerminalSource) {
             !ws.terminalsLoaded -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) { Spinner() }
             ws.terminals.isEmpty() -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {
                 ContentUnavailable("No terminals", "terminal", "Open one here and it opens on your computer too, in this project.") {
-                    // Measured on iOS 26: a 113x28pt capsule, its 15pt regular
-                    // label in the root foreground (#1A1A1A), not white.
+                    // Measured on iOS 26: a 113x28pt capsule with a 15pt regular
+                    // label, in the accent's own foreground.
                     ProminentButton(radius = 14.dp, height = 28.dp, padding = 11.5.dp, onClick = {
                         Haptics.selection()
                         scope.launch { ws.createTerminal() }
                     }) {
-                        T("New Terminal", IosFont.subheadline, Theme.Text.primary)
+                        T("New Terminal", IosFont.subheadline, Theme.Palette.primaryForeground)
                     }
                 }
             }
@@ -698,6 +699,23 @@ private class TerminalCoordinator(private val scope: CoroutineScope) {
 
 // MARK: - The emulator view
 
+/** Each character's width in a paint, asked of the font once: a screen of
+ *  text is thousands of characters, and every step of a scroll draws them
+ *  all. [clear] when the paint takes another font or size. */
+internal class CharWidths(private val paint: Paint) {
+    private val pages = arrayOfNulls<FloatArray>(0x110000 shr 8)
+
+    fun clear() = pages.fill(null)
+
+    /** The width of [cp], which is the [count] chars of [text] at [index]. */
+    fun of(cp: Int, text: CharArray, index: Int, count: Int): Float {
+        val page = pages[cp shr 8] ?: FloatArray(256) { Float.NaN }.also { pages[cp shr 8] = it }
+        val known = page[cp and 0xff]
+        if (!known.isNaN()) return known
+        return paint.measureText(text, index, count).also { page[cp and 0xff] = it }
+    }
+}
+
 /**
  * The emulator laid out at the server's grid, drawn cell by cell, and the
  * grid the bounds fit reported up. A server grid wider (or taller) than the
@@ -744,6 +762,7 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
     private var bold: Typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { textSize = fontSize; typeface = regular }
     private val fillPaint = Paint()
+    private val widths = CharWidths(textPaint)
     private var cellW = 1f
     private var cellH = 1f
     private var ascent = 0f
@@ -801,7 +820,7 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
     // Scrolling: x pans a grid wider than the view; y below zero is the
-    // scrollback (whole rows), above zero pans a grid taller than the view.
+    // scrollback, above zero pans a grid taller than the view.
     private var scrollXPx = 0f
     private var scrollYPx = 0f
     private val scroller = OverScroller(context)
@@ -894,6 +913,7 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
      *  height, each rounded to the pixel grid. */
     private fun measureCell() {
         textPaint.typeface = regular
+        widths.clear()
         val fm = textPaint.fontMetrics
         cellW = max(1f, textPaint.measureText("W").roundToInt().toFloat())
         cellH = max(1f, ceil(fm.descent - fm.ascent + fm.leading))
@@ -951,8 +971,14 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
         scrollYPx = scrollYPx.coerceIn(minScrollY, maxScrollY)
     }
 
+    /** The row at the top of the grid, whole or in part. */
     private val topRow: Int
-        get() = if (scrollYPx >= 0) 0 else -((-scrollYPx) / cellH).roundToInt().coerceAtMost(emulator.screen.activeTranscriptRows)
+        get() = if (scrollYPx >= 0) 0 else floor(scrollYPx / cellH).toInt().coerceAtLeast(-emulator.screen.activeTranscriptRows)
+
+    /** How far above the grid's top edge that row starts, in whole pixels:
+     *  the scrollback follows the finger, it does not jump row by row. */
+    private val rowShift: Float
+        get() = (if (scrollYPx >= 0) -scrollYPx else topRow * cellH - scrollYPx).roundToInt().toFloat()
 
     // MARK: Drawing
 
@@ -972,18 +998,21 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
         canvas.clipRect(0, 0, width, height)
         canvas.drawColor(bg)
         canvas.save()
-        canvas.translate(inset - scrollXPx, inset - max(0f, scrollYPx))
-        canvas.clipRect(0f, 0f, gridW + 0.5f, gridH + 0.5f)
         val top = topRow
+        val shift = rowShift
+        canvas.translate(inset - scrollXPx, inset + if (top < 0) 0f else shift)
+        canvas.clipRect(0f, 0f, gridW + 0.5f, gridH + 0.5f)
+        val into = if (top < 0) shift else 0f
         val focused = isFocused
         val cursorVisible = emulator.shouldCursorBeVisible()
         val cursorRow = emulator.cursorRow
         val cursorCol = emulator.cursorCol
         val cursorStyle = emulator.cursorStyle
         val (s1, s2) = normalizedSelection() ?: (null to null)
-        for (r in 0 until rows) {
+        // Between two rows the top one shows in part, and one more below.
+        for (r in 0 until if (into < 0f) rows + 1 else rows) {
             val ext = top + r
-            val y = r * cellH
+            val y = r * cellH + into
             val cx = if (cursorVisible && ext == cursorRow) cursorCol else -1
             var selX1 = -1
             var selX2 = -1
@@ -1044,7 +1073,21 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
             val w = max(1, WcWidth.width(cp))
             val insideCursor = blockCursor && (cursorX == column || (w == 2 && cursorX == column + 1))
             val insideSelection = selX1 >= 0 && column in selX1..selX2
-            val measured = textPaint.measureText(line, index, charCount)
+            if (cp == KITTY_PLACEHOLDER) {
+                // A cell of a picture sent the Kitty way (agy's avatars). The
+                // emulator doesn't draw those, and no font has the
+                // character: an empty cell, not a box with a "?".
+                if (runStartCol >= 0) drawRun(canvas, line, runStartIndex, index - runStartIndex, runStartCol, column - runStartCol, runMeasured, y, runStyle, runCursor, runSelected)
+                runStartCol = -1
+                drawRun(canvas, line, index, 0, column, w, 0f, y, style, insideCursor, insideSelection)
+                column += w
+                index += charCount
+                while (index < used && WcWidth.width(line, index) <= 0) {
+                    index += if (Character.isHighSurrogate(line[index])) 2 else 1
+                }
+                continue
+            }
+            val measured = widths.of(cp, line, index, charCount)
             val mismatch = abs(measured / cellW - w) > 0.01f
             if (runStartCol < 0 || style != runStyle || insideCursor != runCursor || insideSelection != runSelected || mismatch || runMismatch) {
                 if (runStartCol >= 0) drawRun(canvas, line, runStartIndex, index - runStartIndex, runStartCol, column - runStartCol, runMeasured, y, runStyle, runCursor, runSelected)
@@ -1168,10 +1211,12 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
     /** (column, external row) under a point of the view. */
     private fun cellAt(x: Float, y: Float): Pair<Int, Int> {
         val gx = x - inset + scrollXPx
-        val gy = y - inset + max(0f, scrollYPx)
+        val top = topRow
+        val shift = rowShift
+        val gy = y - inset - shift
         val col = (gx / cellW).toInt().coerceIn(0, cols - 1)
-        val row = (gy / cellH).toInt().coerceIn(0, rows - 1)
-        return col to topRow + row
+        val row = (gy / cellH).toInt().coerceIn(0, if (top < 0 && shift < 0f) rows else rows - 1)
+        return col to top + row
     }
 
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
@@ -1187,8 +1232,8 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
             linkAt(col, row)?.let { onOpenLink?.invoke(it); return true }
             if (emulator.isMouseTrackingActive) {
                 withForwardedWrites {
-                    emulator.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, col + 1, row - topRow + 1, true)
-                    emulator.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, col + 1, row - topRow + 1, false)
+                    emulator.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, col + 1, (row - topRow + 1).coerceAtMost(rows), true)
+                    emulator.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, col + 1, (row - topRow + 1).coerceAtMost(rows), false)
                 }
             }
             showKeyboard()
@@ -1314,7 +1359,7 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
                 withForwardedWrites {
                     emulator.sendMouseEvent(
                         if (up) TerminalEmulator.MOUSE_WHEELUP_BUTTON else TerminalEmulator.MOUSE_WHEELDOWN_BUTTON,
-                        col + 1, row - topRow + 1, true,
+                        col + 1, (row - topRow + 1).coerceAtMost(rows), true,
                     )
                 }
             } else {
@@ -1398,8 +1443,8 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
             }
             override fun onGetContentRect(mode: ActionMode, view: View, outRect: Rect) {
                 val (a, b) = normalizedSelection() ?: return
-                val top = (a.second - topRow) * cellH + inset - max(0f, scrollYPx)
-                val bottom = (b.second - topRow + 1) * cellH + inset - max(0f, scrollYPx)
+                val top = (a.second - topRow) * cellH + inset + rowShift
+                val bottom = (b.second - topRow + 1) * cellH + inset + rowShift
                 val left = if (a.second == b.second) a.first * cellW + inset - scrollXPx else inset - scrollXPx
                 val right = if (a.second == b.second) (b.first + 1) * cellW + inset - scrollXPx else gridW + inset - scrollXPx
                 outRect.set(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())
@@ -1506,6 +1551,9 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
     }
 
     private companion object {
+        /** Kitty's Unicode placeholder: the cell shows a piece of a picture. */
+        const val KITTY_PLACEHOLDER = 0x10EEEE
+
         const val KeyCharacterMapCombining = android.view.KeyCharacterMap.COMBINING_ACCENT
     }
 }

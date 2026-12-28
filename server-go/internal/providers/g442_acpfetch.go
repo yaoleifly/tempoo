@@ -372,7 +372,7 @@ func (s *Service) discoveredModels(ctx context.Context, b []byte, acpCommand str
 		}
 	}
 
-	buildEffortCaps := func(values []string, fast bool) *jsonx.Object {
+	buildEffortCaps := func(values []string, fast, ultra bool) *jsonx.Object {
 		o := jsonx.NewObject()
 		if levels := acpsession.AlmaEffortLevels(values); len(levels) > 0 {
 			o.Set("reasoning", true)
@@ -382,9 +382,12 @@ func (s *Service) discoveredModels(ctx context.Context, b []byte, acpCommand str
 		if fast {
 			o.Set("acpFastMode", true)
 		}
+		if ultra {
+			o.Set("acpUltrafast", true)
+		}
 		return o
 	}
-	effortCaps := buildEffortCaps(acpsession.EffortValues(&typed), acpsession.SupportsFast(&typed))
+	effortCaps := buildEffortCaps(acpsession.EffortValues(&typed), acpsession.SupportsFast(&typed), acpsession.SupportsUltrafast(&typed))
 	probedCaps, _ := jsonx.AsObject(resp.Val("_almaModelCaps"))
 
 	type entry struct {
@@ -453,7 +456,7 @@ func (s *Service) discoveredModels(ctx context.Context, b []byte, acpCommand str
 						}
 					}
 				}
-				modelEffort = buildEffortCaps(vals, jsonx.Truthy(pm.Val("fast")))
+				modelEffort = buildEffortCaps(vals, jsonx.Truthy(pm.Val("fast")), jsonx.Truthy(pm.Val("ultrafast")))
 			}
 		}
 		if modelEffort != nil {
@@ -535,6 +538,12 @@ func keepACPCaps(caps *jsonx.Object, ex *jsonx.Object) *jsonx.Object {
 			out = out.Clone()
 		}
 		out.Set("acpFastMode", true)
+	}
+	if v, ok := exCaps.Get("acpUltrafast"); ok && !caps.Has("acpUltrafast") {
+		if out == caps {
+			out = out.Clone()
+		}
+		out.Set("acpUltrafast", v)
 	}
 	return out
 }

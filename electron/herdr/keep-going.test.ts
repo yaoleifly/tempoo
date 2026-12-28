@@ -374,7 +374,7 @@ describe('a long transcript', () => {
         write(file, lines);
         const scan = new OngoingScan();
         expect(scan.of('claude', file, 's', T0 + 60_000)).toBeNull(); // still reading
-        expect(await scan.ofWhole('claude', file, 's')).not.toBeNull();
+        expect(await scan.ofWhole('claude', file, 's', T0 + 60_000)).toBe('goal');
         expect(scan.of('claude', file, 's', T0 + 60_000)).toBe('goal');
         // What is written next is read at once again.
         write(file, [goal(T0 + 5000, { met: true, condition: 'ship it' })], true);

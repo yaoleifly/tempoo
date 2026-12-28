@@ -95,6 +95,8 @@ type SkillRegistry interface {
 	Cache(ctx context.Context) (inOrder, sorted []*jsonx.Object, err error)
 	// PersonalDir is ensurePersonalSkillsDir + getPersonalSkillsPath.
 	PersonalDir() (string, error)
+	// Writable is writableSkillDir: where an update of the skill in dir goes.
+	Writable(ctx context.Context, dir string) (own string, made bool, err error)
 	// Reload is skillsManager.refresh(workspacePath || undefined).
 	Reload(ctx context.Context, workspacePath string) error
 	// BroadcastRefreshed is broadcastSkillsSync('skills_refreshed', ...).

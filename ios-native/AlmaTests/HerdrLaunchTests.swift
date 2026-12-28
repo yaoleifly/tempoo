@@ -85,6 +85,20 @@ final class HerdrLaunchTests: XCTestCase {
         XCTAssertEqual(model.chatModel(for: "p9").sending.compactMap(\.text), ["Fix the build"])
     }
 
+    /// The login picked goes along with the launch; none does on the
+    /// default one.
+    func testTheAccountGoesAlong() async throws {
+        let mac = LaunchBackend()
+        mac.answers = Array(repeating: (200, .object(["state": .string("done"), "pane_id": .string("p9")])), count: 2)
+        let (model, ws) = try model(mac)
+        let scope = "launch-test-\(UUID().uuidString)"
+        _ = try await model.newAgentTabAndPrompt(in: ws, cwd: nil, agent: .codex, worktree: false, prompt: "Hi", account: "acc1", macScope: scope)
+        _ = try await model.newAgentTabAndPrompt(in: ws, cwd: nil, agent: .codex, worktree: false, prompt: "Hi", macScope: scope)
+        XCTAssertEqual(mac.bodies.count, 2)
+        XCTAssertEqual(mac.bodies.first?["account"]?.string, "acc1")
+        XCTAssertNil(mac.bodies.last?["account"])
+    }
+
     func testAMessageTheAgentDidNotTakeStaysAsADraftUnlessItWasTyped() async throws {
         let mac = LaunchBackend()
         mac.answers = [

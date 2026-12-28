@@ -1,8 +1,8 @@
 package app
 
 import (
-	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -205,6 +205,14 @@ func (a *App) cvTitleCenter(c *ui.Context, p *theme.Palette) {
 								MaxLines(1).Ellipsis("…").TextAlign(ui.Center).Grow(1)
 							return
 						}
+						if bot := a.botTitled(t.ID); bot != nil {
+							ui.Row(c.Key("cv-collapsed-bot")).Grow(1).MinWidth(0).Justify(ui.Center).AlignItems(ui.Center).Gap(6).Children(func() {
+								botTitleFace(c, p, bot, 18, "collapsed")
+								a.gwcRedact(ui.Text(c, bot.Name).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).
+									MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0), p.Foreground, gwcCenter)
+							})
+							return
+						}
 						tt := ui.Text(c, m1TitleText(c, t.ID, title)).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).
 							MaxLines(1).Ellipsis("…").TextAlign(ui.Center).Grow(1)
 						m1TitleDecorate(c, p, tt, t.ID, title, true, true) // m1_title.go: .thread-title-thinking, the caret
@@ -286,7 +294,7 @@ func cvMetaCountText(n int) string {
 	if n == 1 {
 		unit = i18n.T("chat.messageOne", "message")
 	}
-	return fmt.Sprintf("%d %s", n, unit)
+	return i18n.Counted(strconv.Itoa(n), unit)
 }
 
 // cvMetaCountPad is the room between the marks and the count in the title

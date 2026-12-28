@@ -221,3 +221,63 @@ func TestSqSquareCornersPickedInFullScreen(t *testing.T) {
 		t.Fatalf("round picked in full screen, out of it: titled %v radius %v", ti, r)
 	}
 }
+
+// An opaque titled window's corners are AppKit's to cut: the window stays
+// opaque, which its shadow is cheap for, and takes a new radius, square
+// corners and a background as one that cuts its content does. A material
+// needs a clear window, which cuts its own. // alma patch
+func TestSqSystemRound(t *testing.T) {
+	var w, vib *window
+	sqOn(func() {
+		b := New()
+		theBackend = b
+		open := func(o platform.WindowOptions) *window {
+			o.Width, o.Height, o.TitleBarStyle, o.CornerRadius, o.HasShadow = 420, 300, "hidden", 26, true
+			o.Resizable, o.Closable, o.Fullscreenable = true, true, true
+			pw, err := b.NewWindow(&o, sqH{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			pw.Show()
+			return pw.(*window)
+		}
+		w = open(platform.WindowOptions{BackgroundColor: &platform.Color{R: 0x17, G: 0x17, B: 0x17, A: 0xff}})
+		vib = open(platform.WindowOptions{})
+	})
+	time.Sleep(500 * time.Millisecond)
+	check := func(w *window, what string, wantOpaque bool, want float64) {
+		t.Helper()
+		sqOn(func() {
+			_, _, r, _ := TestMaterial(uintptr(w.win))
+			if o := sendBool(w.win, "isOpaque"); o != wantOpaque || r != want {
+				t.Errorf("%s: opaque %v radius %v, want %v %v", what, o, r, wantOpaque, want)
+			}
+		})
+	}
+	check(w, "opened", true, 26)
+	sqOn(func() { w.SetCornerRadius(16) })
+	check(w, "less round", true, 16)
+	sqOn(func() { w.SetSquareCorners(true) })
+	check(w, "square", true, 0)
+	sqOn(func() { w.SetCornerRadius(26); w.SetSquareCorners(false) })
+	check(w, "round again", true, 26)
+	sqOn(func() {
+		w.SetBackgroundColor(platform.Color{R: 0xff, A: 0xff})
+		c := send(send(w.win, "backgroundColor"), "colorUsingColorSpace:", uintptr(send(class("NSColorSpace"), "sRGBColorSpace")))
+		if r, a := msgFloat(c, sel("redComponent")), msgFloat(c, sel("alphaComponent")); r != 1 || a != 1 {
+			t.Errorf("background: red %v alpha %v", r, a)
+		}
+	})
+	check(w, "red", true, 26)
+	check(vib, "without a material", true, 26)
+	sqOn(func() { vib.SetVibrancy("sidebar") })
+	check(vib, "with a material", false, 26)
+	sqOn(func() {
+		if !vib.systemBacking {
+			t.Error("with a material: the content has no window color of its own")
+		}
+		vib.SetCornerRadius(16)
+	})
+	check(vib, "with a material, less round", false, 16)
+	sqOn(func() { w.Close(); vib.Close() })
+}

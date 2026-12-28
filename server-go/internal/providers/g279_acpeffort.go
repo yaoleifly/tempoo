@@ -13,7 +13,7 @@ import (
 // levels an ACP agent advertises for a model, and its Fast switch (nil: the
 // reporter did not look), stored on the provider's model and broadcast,
 // only when they changed. false: no database here, the hook is Node's.
-func (s *Service) RecordACPEffortLevels(ctx context.Context, providerID, modelID string, values []string, fast *bool) bool {
+func (s *Service) RecordACPEffortLevels(ctx context.Context, providerID, modelID string, values []string, fast *bool, ultra bool) bool {
 	db, err := s.db()
 	if err != nil {
 		return false
@@ -53,7 +53,7 @@ func (s *Service) RecordACPEffortLevels(ctx context.Context, providerID, modelID
 		next = values
 		alma = levels
 	}
-	fastSame := fast == nil || jsonx.Truthy(capVal("acpFastMode")) == *fast
+	fastSame := fast == nil || (jsonx.Truthy(capVal("acpFastMode")) == *fast && jsonx.Truthy(capVal("acpUltrafast")) == ultra)
 	effortSame := sameEffortLevels(capVal("acpEffortLevels"), next) && (next == nil || sameEffortLevels(capVal("reasoningLevels"), alma))
 	if effortSame && fastSame {
 		return true
@@ -79,6 +79,11 @@ func (s *Service) RecordACPEffortLevels(ctx context.Context, providerID, modelID
 		} else {
 			caps.Delete("acpFastMode")
 		}
+		if ultra {
+			caps.Set("acpUltrafast", true)
+		} else if caps.Has("acpUltrafast") {
+			caps.Set("acpUltrafast", false) // the catalog's word doesn't bring it back
+		}
 	}
 	updated := make([]any, len(models))
 	copy(updated, models)
@@ -96,7 +101,7 @@ func (s *Service) RecordACPEffortLevels(ctx context.Context, providerID, modelID
 	if next != nil {
 		shown = strings.Join(next, ", ")
 	}
-	log.Printf("[ACP] Model %q effort levels: %s; Fast: %v", modelID, shown, jsonx.Truthy(caps.Val("acpFastMode")))
+	log.Printf("[ACP] Model %q effort levels: %s; Fast: %v; Ultrafast: %v", modelID, shown, jsonx.Truthy(caps.Val("acpFastMode")), jsonx.Truthy(caps.Val("acpUltrafast")))
 	return true
 }
 

@@ -134,6 +134,62 @@ describe('bot reply assembly', () => {
     });
 });
 
+// Several NO_REPLY of one turn went to a Telegram group as
+// "NO_REPLYNO_REPLYNO_REPLY", and one before an answer went out with it
+// (Discord: doraemon).
+describe('a part that only says NO_REPLY', () => {
+    const part = (gen: BridgeReplyText, id: string, ...chunks: string[]) =>
+        chunks.forEach((text, i) =>
+            addBridgeDeltaText(
+                gen,
+                id,
+                toBridgeMessageDelta(i === 0 ? { type: 'part_add', part: { type: 'text', text } } : { type: 'text_append', partType: 'text', partIndex: 1, text })!
+            )
+        );
+    const row = (id: string, ...texts: string[]) => ({ id, message: { role: 'assistant', parts: texts.map(text => ({ type: 'text', text })) } });
+
+    it('stays out of the reply, before and after an answer', () => {
+        const gen: BridgeReplyText = { accumulatedText: '' };
+        part(gen, 'a1', 'NO', '_REPLY');
+        expect(gen.accumulatedText).toBe('NO_REPLY');
+        part(gen, 'a1', 'Here ', 'it is.');
+        expect(gen.accumulatedText).toBe('Here it is.');
+        part(gen, 'a1', 'NO_', 'REPLY');
+        expect(gen.accumulatedText).toBe('Here it is.');
+        part(gen, 'a2', 'NO_REPLY');
+        part(gen, 'a2', ' Bye.');
+        expect(gen.accumulatedText).toBe('Here it is. Bye.');
+    });
+
+    it('is the reply when there is nothing else', () => {
+        const gen: BridgeReplyText = { accumulatedText: '' };
+        part(gen, 'a1', 'NO_REPLY');
+        part(gen, 'a2', 'NO_REPLY');
+        part(gen, 'a3', 'NO_REPLY');
+        expect(gen.accumulatedText).toBe('NO_REPLY');
+    });
+
+    it('is left out of whole messages too, and of one the deltas began', () => {
+        const gen: BridgeReplyText = { accumulatedText: '' };
+        addBridgeFrameText(gen, row('a1', 'NO_REPLY', 'One.', 'NO_REPLY'));
+        expect(gen.accumulatedText).toBe('One.');
+        part(gen, 'a2', 'NO_');
+        addBridgeFrameText(gen, row('a2', 'NO_REPLY', ' Two.'));
+        expect(gen.accumulatedText).toBe('One. Two.');
+    });
+
+    it('keeps a sentence that names the word, and a text the bridge put in its place', () => {
+        const gen: BridgeReplyText = { accumulatedText: '' };
+        part(gen, 'a1', 'NO_REPLY', ' keeps me silent. ');
+        expect(gen.accumulatedText).toBe('NO_REPLY keeps me silent. ');
+        gen.accumulatedText = gen.accumulatedText.trim();
+        part(gen, 'a1', 'NO_REPLY');
+        expect(gen.accumulatedText).toBe('NO_REPLY keeps me silent.');
+        part(gen, 'a1', ' Yes.');
+        expect(gen.accumulatedText).toBe('NO_REPLY keeps me silent. Yes.');
+    });
+});
+
 describe('subagent row and part helpers', () => {
     it('detects subagent rows by camelCase or snake_case parent tool call id', () => {
         expect(isSubagentRow({ id: 'a1' })).toBe(false);

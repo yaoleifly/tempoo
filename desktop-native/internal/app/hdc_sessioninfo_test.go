@@ -79,6 +79,9 @@ func TestHdcModelPickersNames(t *testing.T) {
 	}}
 	render := func(agent string, st *herdr.AgentSettings, cur herdr.AgentLaunch, onModel func()) (*ui.Tester, bool) {
 		pane := herdr.ChatPane{ID: "p", Agent: agent, Cwd: "/w", AgentStatus: "idle"}
+		if onModel == nil {
+			pane.AgentStatus = "working"
+		}
 		ps := &hdcPaneSt{sel: &hdcSel{HostID: "local", Backend: herdr.NewChatBackend("local", "http://127.0.0.1:1"), Pane: pane}}
 		d := &hdcDraft{}
 		cwd := "/w"
@@ -145,9 +148,108 @@ func TestHdcModelPickersNames(t *testing.T) {
 	if tt, drew := render("grok", &herdr.AgentSettings{Model: "grok-4.7", Effort: "high"}, grokOpts, onModel); !drew || !tt.HasText("Grok 4.7") || !tt.HasText("High") {
 		t.Errorf("grok picker: drew=%v texts=%s", drew, texts(tt))
 	}
-	// An agent without in-session CLI model switching keeps hdcComposerInfo.
-	if _, drew := render("opencode", &herdr.AgentSettings{Model: "x"}, opts, onModel); drew {
-		t.Errorf("opencode got the pickers")
+	// OpenCode where the host can't switch it keeps hdcComposerInfo.
+	oc := herdr.AgentLaunch{CurrentModel: "anthropic/claude-opus-5-5", CurrentEffort: "high", Models: []herdr.AgentModelOption{
+		{ID: "anthropic/claude-opus-5-5", Label: "Opus five", Group: "anthropic", HasEfforts: true, Efforts: []string{"high", "max"}},
+		{ID: "gateway/claude-opus-5-5", Label: "Opus gate", Group: "gateway", HasEfforts: true, Efforts: []string{"low", "high"}},
+	}}
+	if _, drew := render("opencode", &herdr.AgentSettings{Model: "claude-opus-5-5", ModelProvider: "gateway"}, oc, onModel); drew {
+		t.Errorf("opencode got pickers it can't use")
+	}
+	oc.Switch = true
+	// The session's provider says which of two models of one name it is on;
+	// with no level it is on that model's default, not the config's level.
+	if tt, drew := render("opencode", &herdr.AgentSettings{Model: "claude-opus-5-5", ModelProvider: "gateway"}, oc, onModel); !drew || !tt.HasText("Opus gate") || !tt.HasText("Default") || tt.HasText("High") {
+		t.Errorf("opencode picker: drew=%v texts=%s", drew, texts(tt))
+	}
+	if tt, _ := render("opencode", &herdr.AgentSettings{Model: "claude-opus-5-5", ModelProvider: "anthropic", Effort: "max"}, oc, onModel); !tt.HasText("Opus five") || !tt.HasText("Max") {
+		t.Errorf("opencode on a level: %s", texts(tt))
+	}
+	// Nothing in its transcript yet: what its config starts it on.
+	if tt, _ := render("opencode", nil, oc, onModel); !tt.HasText("Opus five") || !tt.HasText("High") {
+		t.Errorf("opencode, new: %s", texts(tt))
+	}
+	// A model the host doesn't list is named without its provider.
+	if tt, _ := render("opencode", &herdr.AgentSettings{Model: "home-made", ModelProvider: "mine"}, oc, onModel); !tt.HasText("home-made") || tt.HasText("mine/home-made") {
+		t.Errorf("opencode, unlisted: %s", texts(tt))
+	}
+}
+
+// Grok and OpenCode have no "/model" in their "/" list, so no onModel: their
+// chips open all the same while the agent is idle, and not while it works.
+func TestHdcModelPickersOpenWithoutSlashList(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	a := New()
+	defer a.Close()
+	p := theme.Light()
+	for _, tc := range []struct {
+		agent string
+		st    *herdr.AgentSettings
+		opts  herdr.AgentLaunch
+	}{
+		{"grok", &herdr.AgentSettings{Model: "grok-4.7"}, herdr.AgentLaunch{Models: []herdr.AgentModelOption{{ID: "grok-4.7", Label: "Grok 4.7"}, {ID: "grok-mini", Label: "Grok Mini"}}}},
+		{"opencode", &herdr.AgentSettings{Model: "one", ModelProvider: "p"}, herdr.AgentLaunch{Switch: true, Models: []herdr.AgentModelOption{{ID: "p/one", Label: "Model One"}, {ID: "p/two", Label: "Model Two"}}}},
+	} {
+		for _, status := range []string{"idle", "working"} {
+			pane := herdr.ChatPane{ID: "p", Agent: tc.agent, Cwd: "/w", AgentStatus: status}
+			ps := &hdcPaneSt{sel: &hdcSel{HostID: "local", Backend: herdr.NewChatBackend("local", "http://127.0.0.1:1"), Pane: pane}}
+			onModel, _ := a.hdcQuickCommands(ps, pane, herdr.BuiltinSlashCommands(tc.agent), func(string) {})
+			if onModel != nil {
+				t.Fatalf("%s has a /model of its own now: this test needs another agent", tc.agent)
+			}
+			d := &hdcDraft{}
+			d.picker.opts, d.picker.askFor, d.picker.askAt = tc.opts, "local\x00"+tc.agent+"\x00/w", time.Now()
+			tt := ui.NewTester(func(c *ui.Context) {
+				ui.Row(c).Width(600).Children(func() { a.hdcModelPickers(c, p, ps, d, pane, tc.st, onModel, nil, func(string) {}) })
+			}, 700, 500)
+			tt.Frame()
+			if err := tt.Click(tc.opts.Models[0].Label); err != nil && status == "idle" {
+				t.Fatalf("%s: %v", tc.agent, err)
+			}
+			tt.Frame()
+			if got, want := d.picker.mpop.open, status == "idle"; got != want {
+				t.Errorf("%s %s: picker open = %v, want %v (%v)", tc.agent, status, got, want, tt.Texts())
+			}
+		}
+	}
+}
+
+// The Default level of a running OpenCode chat: sent as "/effort default",
+// shown at once, and the empty level is the one checked.
+func TestHdcPickersOpencodeDefaultLevel(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	a := New()
+	defer a.Close()
+	p := theme.Light()
+	pane := herdr.ChatPane{ID: "p", Agent: "opencode", Cwd: "/w", AgentStatus: "idle"}
+	ps := &hdcPaneSt{sel: &hdcSel{HostID: "local", Backend: herdr.NewChatBackend("local", "http://127.0.0.1:1"), Pane: pane}}
+	d := &hdcDraft{}
+	d.picker.opts = herdr.AgentLaunch{Switch: true, Models: []herdr.AgentModelOption{{ID: "p/one", Label: "Model One", HasEfforts: true, Efforts: []string{"low", "high"}}}}
+	d.picker.askFor, d.picker.askAt = "local\x00opencode\x00/w", time.Now()
+	st := &herdr.AgentSettings{Model: "one", ModelProvider: "p", Effort: "high"}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Row(c).Width(600).Children(func() { a.hdcModelPickers(c, p, ps, d, pane, st, nil, nil, func(string) {}) })
+	}, 700, 500)
+	tt.Frame()
+	if err := tt.Click("High"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, want := range []string{"Default", "Low"} {
+		if !tt.HasText(want) {
+			t.Fatalf("level list without %q: %v", want, tt.Texts())
+		}
+	}
+	d.picker.epop.open = false
+	d.picker.pendingEffort, d.picker.pendingAt = hdcDefaultEffort, time.Now()
+	rfFrames(tt, 60) // the list goes
+	if !tt.HasText("Default") || tt.HasText("High") {
+		t.Errorf("Default just picked: %v", tt.Texts())
+	}
+	st.Effort = "" // the transcript says so too
+	tt.Frame()
+	if d.picker.pendingEffort != "" || !tt.HasText("Default") {
+		t.Errorf("Default confirmed: pending=%q %v", d.picker.pendingEffort, tt.Texts())
 	}
 }
 

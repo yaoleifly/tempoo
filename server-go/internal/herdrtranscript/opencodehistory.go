@@ -324,8 +324,41 @@ func (e *ocEmit) user(key string, at any, text string) {
 	e.push(key, []any{"type", "user"}, at, "message", obj("role", "user", "content", text))
 }
 
-func (e *ocEmit) assistant(key string, at, model any, block *jsonx.Object) {
-	e.push(key, []any{"type", "assistant"}, at, "message", obj("role", "assistant", "model", model, "content", []any{block}))
+func (e *ocEmit) assistant(key string, at any, model ocModel, block *jsonx.Object) {
+	tail := []any{"message", obj("role", "assistant", "model", model.id, "content", []any{block})}
+	if model.provider != "" {
+		tail = append(tail, "provider", model.provider)
+	}
+	if model.variant != "" {
+		tail = append(tail, "effort", model.variant)
+	}
+	e.push(key, []any{"type", "assistant"}, at, tail...)
+}
+
+// switched is the session put on a model: a line for the settings
+// (readAgentSettings), not shown in the chat.
+func (e *ocEmit) switched(key string, at any, model ocModel) {
+	if id, _ := model.id.(string); id == "" || model.provider == "" {
+		return
+	}
+	e.push(key, []any{"type", "system", "subtype", "model_switched"}, at, "model", model.id, "provider", model.provider, "effort", model.variant)
+}
+
+// ocModel is the model a message ran on: id is undefined when unknown, and
+// variant "" when none was chosen.
+type ocModel struct {
+	id                any
+	provider, variant string
+}
+
+// ocModelOf is modelOf: OpenCode 2's {id, providerID, variant}.
+func ocModelOf(v any) ocModel {
+	o := grokObj(v)
+	m := ocModel{id: orUndef(grokStr(get(o, "id"))), provider: grokStr(get(o, "providerID")), variant: grokStr(get(o, "variant"))}
+	if m.variant == "default" {
+		m.variant = ""
+	}
+	return m
 }
 
 func (e *ocEmit) result(key string, at any, id, text string, failed bool) {
@@ -345,7 +378,7 @@ func (e *ocEmit) error(key string, at any, text string) {
 
 // tool is one tool call: its use as soon as its input is whole, its result
 // once it finished.
-func (e *ocEmit) tool(key string, at, model any, id, name string, state *jsonx.Object, doneAt any) {
+func (e *ocEmit) tool(key string, at any, model ocModel, id, name string, state *jsonx.Object, doneAt any) {
 	status := grokStr(get(state, "status"))
 	if id == "" || status == "pending" || status == "streaming" || status == "" {
 		return
@@ -429,6 +462,13 @@ func ocV2(c *ocConn, id string, e *ocEmit) error {
 			partsByMsg[mid] = append(partsByMsg[mid], po)
 		}
 	}
+	// What the session began on: a chat started on a model says so before
+	// its first message.
+	begun, at, err := ocStartModel(c, id, rows)
+	if err != nil {
+		return err
+	}
+	e.switched(id+":model", at, begun)
 	for _, r := range rows {
 		parsed, ok := ocParse(r[2])
 		if !ok {
@@ -453,10 +493,14 @@ func ocV2(c *ocConn, id string, e *ocEmit) error {
 			e.user(rid, at, strings.Join(parts, "\n"))
 			continue
 		}
+		if typ == "model-switched" {
+			e.switched(rid, at, ocModelOf(get(d, "model")))
+			continue
+		}
 		if typ != "assistant" {
 			continue
 		}
-		model := orUndef(grokStr(get(grokObj(get(d, "model")), "id")))
+		model := ocModelOf(get(d, "model"))
 		var content []*jsonx.Object
 		if pr := partsByMsg[rid]; len(pr) > 0 {
 			content = append(content, pr...)
@@ -504,6 +548,31 @@ func ocV2(c *ocConn, id string, e *ocEmit) error {
 		}
 	}
 	return nil
+}
+
+// ocStartModel is startModel: the model a session began on: what its first
+// switch left, else the one it is on (none in databases without the column).
+func ocStartModel(c *ocConn, id string, rows [][]any) (m ocModel, at any, err error) {
+	for _, r := range rows {
+		if typ, _ := r[1].(string); typ == "model-switched" {
+			v, _ := ocParse(r[2])
+			d := grokObj(v)
+			at, err = ocISO(get(grokObj(get(d, "time")), "created"))
+			return ocModelOf(get(d, "previous")), at, err
+		}
+	}
+	cols, err := c.all("SELECT name FROM pragma_table_info('session_v2') WHERE name IN ('model', 'time_created')")
+	if err != nil || len(cols) < 2 {
+		return ocModel{}, nil, err
+	}
+	now, err := c.all("SELECT model, time_created FROM session_v2 WHERE id = ?", id)
+	if err != nil || len(now) == 0 {
+		return ocModel{}, nil, err
+	}
+	v, _ := ocParse(now[0][0])
+	made, _ := ocParse(now[0][1])
+	at, err = ocISO(made)
+	return ocModelOf(v), at, err
 }
 
 type ocPart struct {
@@ -568,7 +637,7 @@ func ocV1(c *ocConn, id string, e *ocEmit) error {
 		if role != "assistant" {
 			continue
 		}
-		model := orUndef(grokStr(get(d, "modelID")))
+		model := ocModel{id: orUndef(grokStr(get(d, "modelID"))), provider: grokStr(get(d, "providerID"))}
 		ended := ocEnded(tm, d)
 		for i, p := range list {
 			final := ended || i < len(list)-1

@@ -3,7 +3,7 @@
 // those belongs in memory-sleep-service.ts instead.
 
 import type { Memory, MemoryDurability, MemoryMetadata, MemorySleepRun } from './database-schema';
-import { validatedMemoryAnchors } from './memory-chronology';
+import { cappedMemoryAnchors, validatedMemoryAnchors } from './memory-chronology';
 
 // Calendar day key in the user's local timezone — used to detect
 // "did sleep already run today?" without timezone surprises.
@@ -95,8 +95,8 @@ export function normalizeMemoryContent(s: string): string {
 
 // Score a memory's worth-keeping. Higher is better. Used to pick the
 // survivor of an exact-duplicate group and the representative of a
-// near-duplicate cluster. Ordering: permanent > namespaced > importance >
-// access > recency.
+// near-duplicate cluster. Ordering: permanent > importance > access >
+// recency.
 export function survivorRank(m: Memory): number {
     const meta = m.metadata as MemoryMetadata;
     const permanentBonus = meta.durability === 'permanent' ? 1_000_000 : 0;
@@ -133,7 +133,7 @@ export function buildSynthesisMetadata(cluster: Memory[], representative: Memory
         tags: [...tagSet],
         importance: repMeta.importance,
         accessCount: maxAccess,
-        originAnchors: validatedMemoryAnchors(cluster.flatMap(m => validatedMemoryAnchors((m.metadata as MemoryMetadata).originAnchors))),
+        originAnchors: cappedMemoryAnchors(validatedMemoryAnchors(cluster.flatMap(m => validatedMemoryAnchors((m.metadata as MemoryMetadata).originAnchors)))),
         ...(repMeta.botId ? { botId: repMeta.botId } : {}),
         ...(repMeta.activitySource === 'activity_session' ? { activitySource: 'activity_session' } : {}),
     };

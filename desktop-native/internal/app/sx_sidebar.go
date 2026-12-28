@@ -171,6 +171,7 @@ type sbFootKey struct{ top, right float32 }
 type sbFootFit struct {
 	need    float32 // what the row needs with every label, as built so far this frame
 	last    float32 // last frame's whole need
+	icons   float32 // what it needs with the icons alone
 	compact bool
 }
 
@@ -192,6 +193,7 @@ func (a *App) sbFootBegin(c *ui.Context, row ui.Element, k sbFootKey) *sbFootFit
 		f.compact = f.last > w
 	}
 	f.need = sbFootPad + k.right + 6.5
+	f.icons = f.need
 	a.sb.footIn = f
 	return f
 }
@@ -205,7 +207,16 @@ func (a *App) sbFootPill(c *ui.Context, label string) bool {
 	}
 	tw, _ := c.MeasureText(0, ui.Span{Text: label, Size: 11, Weight: 500})
 	f.need += 4.875 + 2*8.125 + 12 + 4.875 + tw + 0.11*float32(len([]rune(label)))
+	f.icons += 4.875 + 2*5.6875 + 12
 	return f.compact
+}
+
+// taken is the width of the pills built so far.
+func (f *sbFootFit) taken() float32 {
+	if f.compact {
+		return f.icons
+	}
+	return f.need
 }
 
 // end keeps the frame's need; a change builds one more frame, which

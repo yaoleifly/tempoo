@@ -50,6 +50,17 @@ const Group = "mobile"
 type Status struct {
 	Ready       bool
 	PushCapable bool
+
+	// Blocked says why PushCapable is false when it isn't Remote Access
+	// being off: "relay", the relay has no push keys.
+	Blocked string
+}
+
+func (st Status) set(res *jsonx.Object) {
+	res.Set("pushCapable", st.PushCapable)
+	if st.Blocked != "" {
+		res.Set("pushBlocked", st.Blocked)
+	}
 }
 
 // Service serves the routes.
@@ -229,7 +240,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 	}
 	res := jsonx.NewObject()
 	res.Set("devices", out)
-	res.Set("pushCapable", st.PushCapable)
+	st.set(res)
 	httpx.JSON(w, r, http.StatusOK, res)
 	return nil
 }
@@ -461,7 +472,7 @@ func (s *Service) register(w http.ResponseWriter, r *http.Request, body []byte, 
 	res := jsonx.NewObject()
 	res.Set("ok", true)
 	res.Set("environment", dev.environment)
-	res.Set("pushCapable", st.PushCapable)
+	st.set(res)
 	httpx.JSON(w, r, http.StatusOK, res)
 	return nil
 }

@@ -15,7 +15,11 @@ import (
 // TestG234SendConditional: SendFile, SendFileCC and SendStatic answer
 // send's 304 in Go; what send answers otherwise stays Node's.
 func TestG234SendConditional(t *testing.T) {
-	dir := t.TempDir()
+	// Linux keeps the data below a dot folder.
+	dir := filepath.Join(t.TempDir(), ".local", "share")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	file := filepath.Join(dir, "pic.png")
 	if err := os.WriteFile(file, []byte("png!"), 0o644); err != nil {
 		t.Fatal(err)

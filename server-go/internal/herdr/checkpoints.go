@@ -44,6 +44,9 @@ const (
 	checkpointCoalesceMS = 1_500
 	// A folder that wasn't a worktree may become one: look again after this.
 	checkpointRetryRepo = 60 * time.Second
+	// A shadow index's lock older than this is nobody's: no git of ours lives
+	// longer than checkpointGitTimeout.
+	checkpointStaleLock = 2 * checkpointGitTimeout
 	maxCheckpointRepos  = 256
 	maxCheckpointLast   = 64
 )
@@ -347,6 +350,7 @@ func (c *Checkpoints) take(ctx context.Context, repo *checkpointRepo, log bool) 
 			return nil, err
 		}
 	}
+	dropStaleLock(repo)
 	if _, err := c.git(ctx, []string{"add", "-A", "--ignore-errors", "--", "."}, repo.root, env); err != nil {
 		// A file that vanished between the listing and the add: what was
 		// added still counts.
@@ -369,6 +373,16 @@ func (c *Checkpoints) take(ctx context.Context, repo *checkpointRepo, log bool) 
 		}
 	}
 	return cp, nil
+}
+
+// dropStaleLock removes the index lock of a git that was killed at work (its
+// timeout, Alma quitting, the Mac going down). Git never does: every later
+// snapshot of the worktree failed on it (postmortem 543).
+func dropStaleLock(repo *checkpointRepo) {
+	lock := filepath.Join(repo.shadow, "index.lock")
+	if st, err := os.Stat(lock); err == nil && time.Since(st.ModTime()) > checkpointStaleLock {
+		os.Remove(lock) //nolint:errcheck
+	}
 }
 
 func appendFile(file, text string) error {

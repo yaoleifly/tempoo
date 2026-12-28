@@ -95,6 +95,22 @@ func TestResolve(t *testing.T) {
 	if got := resolve(t, db); got != "local|||bge-small" {
 		t.Fatal(got)
 	}
+	// Magpie runs OpenAI's models by its own names; one saved before its list
+	// had them is that one, chosen or not (X: @OoopsHh).
+	if _, err := db.Exec(`UPDATE providers SET available_models = '[{"id":"openai/text-embedding-3-small","capabilities":{"embedding":true}}]' WHERE id IN ('oa', 'c1')`); err != nil {
+		t.Fatal(err)
+	}
+	setModel(t, db, `{"memory":{"embeddingModel":"c1:text-embedding-3-small"}}`)
+	if got := resolve(t, db); got != "custom||http://127.0.0.1:11434/v1|openai/text-embedding-3-small" {
+		t.Fatal(got)
+	}
+	setModel(t, db, `{"memory":{}}`)
+	if got := resolve(t, db); got != "openai|sk||openai/text-embedding-3-small" {
+		t.Fatal(got)
+	}
+	if _, err := db.Exec(`UPDATE providers SET available_models = '[]'`); err != nil {
+		t.Fatal(err)
+	}
 	// Non-string model: defaults.
 	setModel(t, db, `{"memory":{"embeddingModel":5}}`)
 	if got := resolve(t, db); got != "openai|sk||text-embedding-3-small" {

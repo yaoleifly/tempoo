@@ -20,6 +20,8 @@ type gen struct {
 	userMessageID   string
 	userMessageText string
 	accumulatedText string
+	// part is the part of accumulatedText being written (chanops.ReplyPart).
+	part chanops.ReplyPart
 	// countedText is, per assistant message, the text already in
 	// accumulatedText (a full frame adds only what its deltas did not).
 	countedText        map[string]string

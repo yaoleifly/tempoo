@@ -82,10 +82,16 @@ func TestInsertAndStopTurnAssistant(t *testing.T) {
 		t.Fatal("stopped: nil")
 	}
 	got = string(jsonx.Marshal(out))
-	for _, want := range []string{`"id":"t--m"`, `"stopped":true`, `"reasoningDuration":1.5`, `"state":"done"`} {
+	for _, want := range []string{`"id":"t--m"`, `"stopped":true`, `"turnEndReason":"abort"`, `"reasoningDuration":1.5`, `"state":"done"`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("message_updated row lacks %s: %s", want, got)
 		}
+	}
+	// A turn that already ended another way keeps its reason.
+	message(t, db, "t--m9", "t", "t--m9", "2026-01-01T00:00:02.000Z", "2026-01-01T00:00:02.000Z")
+	exec(t, db, `UPDATE chat_messages SET metadata = '{"turnEndReason":"error"}' WHERE id = 't--m9'`)
+	if out := svc.StopTurnAssistant(ctx, "t--m9", settled); out == nil || !strings.Contains(string(jsonx.Marshal(out)), `"turnEndReason":"error"`) {
+		t.Fatalf("an earlier reason was replaced: %s", jsonx.Marshal(out))
 	}
 	if svc.StopTurnAssistant(ctx, "t--gone", settled) != nil {
 		t.Fatal("a missing row is Node's op")
@@ -104,6 +110,14 @@ func TestInsertAndStopTurnAssistant(t *testing.T) {
 	}
 	if svc.MarkReasoningDuration(ctx, "t--gone", 1) {
 		t.Fatal("a missing row writes nothing")
+	}
+	// The tools the reply runs with, the same way (GitHub #670).
+	if !svc.MarkLoadedTools(ctx, "t--m", []string{"Read", "ToolSearch"}) || svc.MarkLoadedTools(ctx, "t--gone", []string{"Read"}) {
+		t.Fatal("loadedTools")
+	}
+	if err := db.QueryRow(`SELECT metadata FROM chat_messages WHERE id = 't--m'`).Scan(&meta); err != nil ||
+		!strings.Contains(meta, `"loadedTools":["Read","ToolSearch"]`) || !strings.Contains(meta, `"stopped":true`) {
+		t.Fatalf("loadedTools metadata: %s %v", meta, err)
 	}
 	if len(reindexed) != 1 {
 		t.Fatalf("reasoningDuration reindexed: %v", reindexed)

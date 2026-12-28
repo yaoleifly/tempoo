@@ -10,6 +10,7 @@ package workspaces
 // (turn_worktree.go).
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -28,7 +29,7 @@ type AutoWorktree struct {
 	Workspace  any // the new workspaces row, as databaseService.createWorkspace returns it
 	ID         string
 	Path       string
-	Branch     string // the random name, also the worktree's directory
+	Branch     string // Only the branch gets the prefix, not the directory.
 	ParentName string
 }
 
@@ -102,9 +103,11 @@ func jsLower(s string) string {
 //
 // A base branch of "HEAD" is the project's current checkout (no fetch), and
 // one that exists only on this computer is used as it is (Discord: humorce).
+// With no base branch of the project's own, the base branch setting's is
+// taken where the repository has it.
 func (g *git) fetchAndGetLatestRef(baseBranch string) string {
 	baseBranch = strings.TrimSpace(baseBranch)
-	if strings.EqualFold(baseBranch, "HEAD") {
+	if strings.EqualFold(cmp.Or(baseBranch, g.settings().BaseBranch), "HEAD") {
 		log.Printf("[Git] Base branch is HEAD, will create worktree from current HEAD")
 		return ""
 	}
@@ -114,12 +117,12 @@ func (g *git) fetchAndGetLatestRef(baseBranch string) string {
 		return ""
 	}
 	if remote == "" {
-		log.Printf("[Git] No remote found, will create worktree from current HEAD")
+		log.Printf("[Git] No remote found")
 		if baseBranch != "" {
 			log.Printf("[Git] Using local base branch: %s", baseBranch)
 			return baseBranch
 		}
-		return ""
+		return g.settingBase("")
 	}
 	log.Printf("[Git] Fetching latest from remote: %s", remote)
 	if _, err := g.run("fetch", remote); err != nil {
@@ -133,6 +136,10 @@ func (g *git) fetchAndGetLatestRef(baseBranch string) string {
 			return baseBranch
 		}
 		log.Printf("[Git] Will create worktree based on custom base branch: %s", ref)
+		return ref
+	}
+	if ref := g.settingBase(remote); ref != "" {
+		log.Printf("[Git] Will create worktree based on the default base branch: %s", ref)
 		return ref
 	}
 	log.Printf("[Git] Updating remote HEAD reference for: %s", remote)
@@ -155,7 +162,7 @@ func (g *git) fetchAndGetLatestRef(baseBranch string) string {
 
 // refExists reports whether ref names a commit in the repository.
 func (g *git) refExists(ref string) bool {
-	_, err := g.run("rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	_, err := g.run("rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}")
 	return err == nil
 }
 
@@ -170,7 +177,7 @@ func CreateAutoWorktree(ctx context.Context, db *sql.DB, parentID string) (*Auto
 	if ws == nil {
 		return nil, ErrNoWorkspace
 	}
-	g := &git{cwd: ws.Path()}
+	g := &git{cwd: ws.Path(), prefs: storedPrefs(ctx, db)}
 	if ok, err := g.isRepo(); err != nil || !ok {
 		return nil, nil // isGitRepo: any failure is "not a repo"
 	}
@@ -185,8 +192,12 @@ func CreateAutoWorktree(ctx context.Context, db *sql.DB, parentID string) (*Auto
 	} else {
 		log.Printf("[AutoWorktree] Creating worktree at: %s", target)
 	}
-	args := []string{"worktree", "add", "-b", name, target}
+	branch := g.newBranch(name)
+	args := []string{"worktree", "add", "-b", branch, target}
 	if start != "" {
+		if err := optionLike(start); err != nil {
+			return nil, err
+		}
 		args = append(args, start)
 	}
 	if _, err := g.run(args...); err != nil {
@@ -195,22 +206,23 @@ func CreateAutoWorktree(ctx context.Context, db *sql.DB, parentID string) (*Auto
 	runDependencySetup(target)
 	now := nowISO()
 	nw, err := insertWorkspace(ctx, db, newWorkspace{
-		path: target, name: ws.Name() + " (" + name + ")", isTemporary: false, showInList: true,
-		isWorktree: true, parentID: ws.ID(), worktreeBranch: name, createdAt: now, updatedAt: now,
+		path: target, name: ws.Name() + " (" + branch + ")", isTemporary: false, showInList: true,
+		isWorktree: true, parentID: ws.ID(), worktreeBranch: branch, createdAt: now, updatedAt: now,
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &AutoWorktree{Workspace: nw.obj, ID: nw.ID(), Path: target, Branch: name, ParentName: ws.Name()}, nil
+	return &AutoWorktree{Workspace: nw.obj, ID: nw.ID(), Path: target, Branch: branch, ParentName: ws.Name()}, nil
 }
 
 // RenameAutoWorktree is the background rename after the tool model named
-// the branch: git branch -m in the worktree at dir, then the row id's
-// worktreeBranch and name. It returns the updated row (nil when the row is
-// gone).
+// the branch: git branch -m in the worktree at dir, to the name after the
+// branch prefix setting, then the row id's worktreeBranch and name. It
+// returns the updated row (nil when the row is gone).
 func RenameAutoWorktree(ctx context.Context, db *sql.DB, id, dir, oldBranch, newBranch, parentName string) (any, error) {
-	g := &git{cwd: dir}
-	if _, err := g.run("branch", "-m", oldBranch, newBranch); err != nil {
+	g := &git{cwd: dir, prefs: storedPrefs(ctx, db)}
+	newBranch = g.newBranch(newBranch)
+	if _, err := g.run("branch", "-m", "--", oldBranch, newBranch); err != nil {
 		return nil, err
 	}
 	row, err := updateRow(ctx, db, id, []string{"worktree_branch", "name"}, []any{newBranch, parentName + " (" + newBranch + ")"})

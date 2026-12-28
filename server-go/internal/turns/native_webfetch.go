@@ -42,7 +42,7 @@ func (t *turn) webGet(ctx context.Context, rawURL string, headers []providers.He
 			headers = append(headers, providers.Header{Name: "Cookie", Value: cookie})
 		}
 	}
-	res, err := providers.NetForwardVia(ctx, t.r.DB, webSearchProxy(ctx, t.r.DB), "GET", rawURL, headers, nil)
+	res, err := providers.NetWebGet(ctx, t.r.DB, webSearchProxy(ctx, t.r.DB), rawURL, headers)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

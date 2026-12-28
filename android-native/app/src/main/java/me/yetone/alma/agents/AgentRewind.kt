@@ -11,8 +11,8 @@ package me.yetone.alma.agents
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -115,6 +115,10 @@ object HerdrRewind {
     fun withCommand(list: List<AgentCommand>, command: AgentCommand = this.command): List<AgentCommand> =
         list.filter { it.name != command.name } + command
 
+    /** With Alma's side chat, wherever the agent's session can have one. */
+    fun withSide(list: List<AgentCommand>, offered: Boolean): List<AgentCommand> =
+        if (offered) withCommand(list, AgentCommand("side", "Ask about this session without interrupting the agent")) else list
+
     fun parseInfo(json: JsonValue?): HerdrRewindInfo {
         val points = (json?.get("points")?.array ?: emptyList()).mapNotNull { p ->
             val id = p["id"]?.string?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
@@ -194,12 +198,13 @@ object HerdrRewind {
 
     /** The message as its row shows it: what was typed, its first line. */
     fun summary(text: String): String {
-        val t = BoardContext.split(AgentQueued.display(text)).first.trim()
+        val t = quoted(text)
         return t.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: t
     }
 
     /** The message as the sheet quotes it. */
-    fun quoted(text: String): String = BoardContext.split(AgentQueued.display(text)).first.trim()
+    fun quoted(text: String): String =
+        me.yetone.alma.chat.RelayNote.shown(BoardContext.split(AgentQueued.display(text)).first.trim())
 
     /** A failed request worth sending again with its key: the answer didn't
      *  come back in time, or the link dropped under it. The computer runs
@@ -454,39 +459,33 @@ internal fun AgentRewindSheet(state: AgentRewindState, onDone: (String, HerdrRew
                 }
             },
         )
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp).iosBottomSafeArea()) {
+        LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(top = 8.dp, bottom = iosBottomInset)) {
             val err = state.infoError
             when {
-                state.loading -> Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) { Spinner() }
-                err != null -> IosSection { IosRow(separator = false) { T(err, IosFont.body, Theme.Text.secondary, Modifier.weight(1f)) } }
-                choosing -> RewindList(state)
-                pt != null -> RewindOptions(state, pt)
+                state.loading -> item { Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) { Spinner() } }
+                err != null -> item { IosSection { IosRow(separator = false) { T(err, IosFont.body, Theme.Text.secondary, Modifier.weight(1f)) } } }
+                choosing -> rewindItems(state.newestFirst) { Haptics.selection(); state.choose(it) }
+                pt != null -> item { Column { RewindOptions(state, pt) } }
             }
             state.error?.let { e ->
-                IosSection { IosRow(separator = false) { T(e, IosFont.body, Theme.Text.destructive, Modifier.weight(1f)) } }
+                item { IosSection { IosRow(separator = false) { T(e, IosFont.body, Theme.Text.destructive, Modifier.weight(1f)) } } }
             }
         }
     }
 }
 
-/** The chat's messages to choose from, newest first. */
-@Composable
-private fun RewindList(state: AgentRewindState) {
-    val pts = state.newestFirst
+/** The chat's messages to choose from, newest first. A long chat has hundreds; those near the screen are made. */
+internal fun LazyListScope.rewindItems(pts: List<HerdrRewindPoint>, onChoose: (String) -> Unit) {
     if (pts.isEmpty()) {
-        IosSection { IosRow(separator = false) { T(HerdrRewind.reasonText(null), IosFont.body, Theme.Text.secondary, Modifier.weight(1f)) } }
+        item { IosSection { IosRow(separator = false) { T(HerdrRewind.reasonText(null), IosFont.body, Theme.Text.secondary, Modifier.weight(1f)) } } }
         return
     }
-    IosSection {
-        pts.forEachIndexed { i, p ->
-            key(p.id) {
-                IosRow(onClick = { Haptics.selection(); state.choose(p.id) }, separator = i < pts.lastIndex) {
-                    RawText(HerdrRewind.summary(p.text), IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
-                    p.time?.let {
-                        Spacer(Modifier.width(10.dp))
-                        RawText(it.pointTime(), IosFont.subheadline, Theme.Text.secondary, maxLines = 1)
-                    }
-                }
+    iosSection(pts, { it.id }) { i, p ->
+        IosRow(onClick = { onChoose(p.id) }, separator = i < pts.lastIndex) {
+            RawText(HerdrRewind.summary(p.text), IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+            p.time?.let {
+                Spacer(Modifier.width(10.dp))
+                RawText(it.pointTime(), IosFont.subheadline, Theme.Text.secondary, maxLines = 1)
             }
         }
     }

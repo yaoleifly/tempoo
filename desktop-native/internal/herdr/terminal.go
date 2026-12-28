@@ -10,7 +10,6 @@ package herdr
 import (
 	"math"
 	"sort"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -287,36 +286,35 @@ func clampByte(n int) uint8 {
 }
 
 func applySGR(params string, s AnsiStyle) AnsiStyle {
-	var codes []int
-	if params == "" {
-		codes = []int{0}
-	} else {
-		for _, x := range strings.Split(params, ";") {
-			if strings.ContainsRune(x, ':') {
-				sub := strings.Split(x, ":")
-				c0 := jsInt(sub[0])
-				switch {
-				case (c0 == 38 || c0 == 48) && len(sub) >= 2:
-					mode := jsInt(sub[1])
-					if mode == 5 && len(sub) >= 3 {
-						codes = append(codes, c0, 5, jsInt(sub[2]))
-					} else if mode == 2 && len(sub) >= 6 {
-						codes = append(codes, c0, 2, jsInt(sub[3]), jsInt(sub[4]), jsInt(sub[5]))
-					} else if mode == 2 && len(sub) == 5 {
-						codes = append(codes, c0, 2, jsInt(sub[2]), jsInt(sub[3]), jsInt(sub[4]))
-					}
-				case c0 == 4 && len(sub) >= 2:
-					if jsInt(sub[1]) == 0 {
-						codes = append(codes, 24)
-					} else {
-						codes = append(codes, 4)
-					}
-				default:
-					codes = append(codes, c0)
-				}
-				continue
-			}
+	var few [16]int
+	codes := few[:0]
+	for more := true; more; {
+		var x string
+		x, params, more = strings.Cut(params, ";")
+		if !strings.Contains(x, ":") {
 			codes = append(codes, jsInt(x))
+			continue
+		}
+		sub := strings.Split(x, ":")
+		c0 := jsInt(sub[0])
+		switch {
+		case (c0 == 38 || c0 == 48) && len(sub) >= 2:
+			mode := jsInt(sub[1])
+			if mode == 5 && len(sub) >= 3 {
+				codes = append(codes, c0, 5, jsInt(sub[2]))
+			} else if mode == 2 && len(sub) >= 6 {
+				codes = append(codes, c0, 2, jsInt(sub[3]), jsInt(sub[4]), jsInt(sub[5]))
+			} else if mode == 2 && len(sub) == 5 {
+				codes = append(codes, c0, 2, jsInt(sub[2]), jsInt(sub[3]), jsInt(sub[4]))
+			}
+		case c0 == 4 && len(sub) >= 2:
+			if jsInt(sub[1]) == 0 {
+				codes = append(codes, 24)
+			} else {
+				codes = append(codes, 4)
+			}
+		default:
+			codes = append(codes, c0)
 		}
 	}
 	out := s
@@ -377,14 +375,40 @@ func applySGR(params string, s AnsiStyle) AnsiStyle {
 // ParseAnsi is terminal output as styled runs; escapes other than SGR
 // (cursor moves, OSC titles) are dropped, and so is \r.
 func ParseAnsi(input string) []AnsiSpan {
-	var out []AnsiSpan
-	var style AnsiStyle
-	var run strings.Builder
+	out, _, _ := parseAnsi(input, AnsiStyle{})
+	return out
+}
+
+// parseAnsi is ParseAnsi from style on, and the style at the end. open: an
+// escape was still going at the end, so what comes after belongs to it.
+func parseAnsi(input string, style AnsiStyle) (out []AnsiSpan, after AnsiStyle, open bool) {
+	// The run so far: input[from:to], or made up of pieces in run.
+	from, to := 0, 0
+	var run []byte
 	flush := func() {
-		if run.Len() > 0 {
-			out = append(out, AnsiSpan{Text: run.String(), Style: style})
+		if len(run) > 0 {
+			out = append(out, AnsiSpan{Text: string(run), Style: style})
+		} else if to > from {
+			out = append(out, AnsiSpan{Text: input[from:to], Style: style})
 		}
-		run.Reset()
+		from, to, run = 0, 0, run[:0]
+	}
+	// put adds input[i:j], drawn as s.
+	put := func(i, j int, s string) {
+		if len(run) == 0 {
+			if to == from {
+				from, to = i, i
+			}
+			if to == i && s == "" {
+				to = j
+				return
+			}
+			run = append(run, input[from:to]...)
+		}
+		if s == "" {
+			s = input[i:j]
+		}
+		run = append(run, s...)
 	}
 	i := 0
 	for i < len(input) {
@@ -396,7 +420,8 @@ func ParseAnsi(input string) []AnsiSpan {
 				for j < len(input) && !(input[j] >= 0x40 && input[j] <= 0x7e) {
 					j++
 				}
-				if j < len(input) && input[j] == 'm' {
+				open = j >= len(input)
+				if !open && input[j] == 'm' {
 					flush()
 					style = applySGR(input[i+2:j], style)
 				}
@@ -408,6 +433,7 @@ func ParseAnsi(input string) []AnsiSpan {
 				for j < len(input) && input[j] != 0x07 && !(input[j] == 0x1b && j+1 < len(input) && input[j+1] == '\\') {
 					j++
 				}
+				open = j >= len(input)
 				body := input[i+2 : min(j, len(input))]
 				if j < len(input) && input[j] == 0x07 {
 					i = j + 1
@@ -422,7 +448,8 @@ func ParseAnsi(input string) []AnsiSpan {
 				for j < len(input) && input[j] != 0x07 && !(input[j] == 0x1b && j+1 < len(input) && input[j+1] == '\\') {
 					j++
 				}
-				if j < len(input) && input[j] == 0x07 {
+				open = j >= len(input)
+				if !open && input[j] == 0x07 {
 					i = j + 1
 				} else {
 					i = j + 2
@@ -436,17 +463,25 @@ func ParseAnsi(input string) []AnsiSpan {
 			continue
 		}
 		if c == 0xef && strings.HasPrefix(input[i:], CursorBlank) {
-			run.WriteByte(' ') // n3b: the cursor's blank cell
+			put(i, i+len(CursorBlank), " ") // n3b: the cursor's blank cell
 			i += len(CursorBlank)
 			continue
 		}
-		if c != '\r' {
-			run.WriteByte(c)
+		if c == '\r' {
+			i++
+			continue
 		}
-		i++
+		open = c == 0x1b // the last byte, an escape's first
+		// Up to the next byte that means something.
+		j := i + 1
+		for j < len(input) && input[j] != 0x1b && input[j] != '\r' && input[j] != 0xef {
+			j++
+		}
+		put(i, j, "")
+		i = j
 	}
 	flush()
-	return out
+	return out, style, open
 }
 
 // StripAnsi is the text without any escape sequences.
@@ -507,11 +542,14 @@ func AnsiLines(input string) [][]AnsiSpan {
 
 // TrimTrailingBlankLines drops the blank lines at the end.
 func TrimTrailingBlankLines(s string) string {
-	lines := strings.Split(s, "\n")
-	for len(lines) > 0 && !strings.Contains(lines[len(lines)-1], CursorMark) && strings.TrimSpace(StripAnsi(lines[len(lines)-1])) == "" {
-		lines = lines[:len(lines)-1]
+	for s != "" {
+		k := strings.LastIndexByte(s, '\n')
+		if last := s[k+1:]; strings.Contains(last, CursorMark) || strings.TrimSpace(StripAnsi(last)) != "" {
+			break
+		}
+		s = s[:max(0, k)]
 	}
-	return strings.Join(lines, "\n")
+	return s
 }
 
 var ruleRuns = lazyre.New(`[─━═]{4,}`)
@@ -522,24 +560,28 @@ var ruleRuns = lazyre.New(`[─━═]{4,}`)
 func FittingRules(s string, columns int) string {
 	lines := strings.Split(s, "\n")
 	for li, line := range lines {
-		excess := TextWidth(StripAnsi(line)) - columns
-		if excess <= 0 {
-			continue
-		}
-		runs := ruleRuns.FindAllStringIndex(line, -1)
-		out := line
-		for k := len(runs) - 1; k >= 0 && excess > 0; k-- {
-			m := runs[k]
-			seg := line[m[0]:m[1]]
-			n := utf8.RuneCountInString(seg)
-			cut := min(excess, n-1)
-			first, _ := utf8.DecodeRuneInString(seg)
-			out = out[:m[0]] + strings.Repeat(string(first), n-cut) + out[m[1]:]
-			excess -= cut
-		}
-		lines[li] = out
+		lines[li] = fittingRule(line, TextWidth(StripAnsi(line))-columns)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// fittingRule is a line's rules shortened by excess cells.
+func fittingRule(line string, excess int) string {
+	if excess <= 0 {
+		return line
+	}
+	runs := ruleRuns.FindAllStringIndex(line, -1)
+	out := line
+	for k := len(runs) - 1; k >= 0 && excess > 0; k-- {
+		m := runs[k]
+		seg := line[m[0]:m[1]]
+		n := utf8.RuneCountInString(seg)
+		cut := min(excess, n-1)
+		first, _ := utf8.DecodeRuneInString(seg)
+		out = out[:m[0]] + strings.Repeat(string(first), n-cut) + out[m[1]:]
+		excess -= cut
+	}
+	return out
 }
 
 // MARK: - Reflow
@@ -778,174 +820,6 @@ func (l line) droppingIndent(n int) []token {
 		out = append(out, tok)
 	}
 	return out
-}
-
-// Reflow is raw as the pane drew it at paneColumns, laid out at width.
-func Reflow(raw string, paneColumns, width int) string {
-	if width < 8 {
-		return raw
-	}
-	var rows []line
-	for _, s := range strings.Split(PaintingSpaces(raw), "\n") {
-		rows = append(rows, parseLine(s))
-	}
-	// A TUI often wraps a little short of the pane's edge: the widest
-	// written line says where.
-	written, seen := 0, false
-	for _, r := range rows {
-		if !r.isBoxy() {
-			written = max(written, r.width())
-			seen = true
-		}
-	}
-	if !seen {
-		written = paneColumns
-	}
-	wa := paneColumns
-	if written >= paneColumns*3/5 {
-		wa = written
-	}
-	wrapAt := max(1, min(paneColumns, wa))
-	const slack = 3
-
-	var out []string
-	i := 0
-	for i < len(rows) {
-		ln := rows[i]
-		if ln.isBoxy() {
-			out = append(out, wrap(fitBox(ln, width), 0, width)...)
-			i++
-			continue
-		}
-		hang := ln.textStart()
-		row := ln
-		for i+1 < len(rows) {
-			next := rows[i+1]
-			if next.isBlank() || next.isBoxy() {
-				break
-			}
-			rowWidth := row.width()
-			// The terminal's own wrap: the row filled the pane, and the
-			// rest went on the next row from its first column.
-			soft := rowWidth >= paneColumns && next.indent() == 0
-			nw, nwide := next.firstWord()
-			if soft {
-				hang = 0
-			} else {
-				// A TUI's wrap: what follows lines up under the text, is no
-				// new list item, and its first word didn't fit.
-				if next.indent() != hang || next.textStart() != next.indent() {
-					break
-				}
-				need := nw
-				if !(nwide || row.endsWide()) {
-					need++
-				}
-				if !(rowWidth+need > wrapAt-slack) {
-					break
-				}
-			}
-			var tokens []token
-			if soft {
-				tokens = append([]token(nil), ln.tokens...)
-			} else {
-				tokens = append([]token(nil), ln.trimmingTrailingSpaces().tokens...)
-			}
-			if !soft && !(nwide || row.endsWide()) {
-				tokens = append(tokens, spaceTok)
-			}
-			drop := hang
-			if soft {
-				drop = 0
-			}
-			tokens = append(tokens, next.droppingIndent(drop)...)
-			ln = line{tokens}
-			row = next
-			i++
-		}
-		out = append(out, wrap(ln.trimmingTrailingSpaces(), min(hang, width/3), width)...)
-		i++
-	}
-	return strings.Join(out, "\n")
-}
-
-// PaintingSpaces is raw with each space drawn on a background (or in
-// reverse video) made painted, the style carried from line to line.
-func PaintingSpaces(raw string) string {
-	if !strings.Contains(raw, "\x1b[") {
-		return raw
-	}
-	bg, reverse := false, false
-	apply := func(params string) {
-		ps := strings.Split(params, ";")
-		for k := 0; k < len(ps); k++ {
-			// `48:5:102` carries its color in one parameter, `48;5;102` in
-			// the next ones.
-			colon := strings.Contains(ps[k], ":")
-			code := 0
-			if v, err := strconv.ParseFloat(strings.TrimSpace(strings.Split(ps[k], ":")[0]), 64); err == nil {
-				code = int(v)
-			}
-			skip := 0
-			if !colon && k+1 < len(ps) {
-				if ps[k+1] == "5" {
-					skip = 2
-				} else {
-					skip = 4
-				}
-			}
-			switch {
-			case code == 0:
-				bg, reverse = false, false
-			case code == 7:
-				reverse = true
-			case code == 27:
-				reverse = false
-			case (code >= 40 && code <= 47) || (code >= 100 && code <= 107):
-				bg = true
-			case code == 49:
-				bg = false
-			case code == 48:
-				bg = true
-				k += skip
-			case code == 38 || code == 58:
-				k += skip
-			}
-		}
-	}
-	var b strings.Builder
-	b.Grow(len(raw))
-	i := 0
-	for i < len(raw) {
-		c := raw[i]
-		if c == ' ' {
-			if bg || reverse {
-				b.WriteString(painted)
-			} else {
-				b.WriteByte(' ')
-			}
-			i++
-			continue
-		}
-		if c == 0x1b && i+1 < len(raw) && raw[i+1] == '[' {
-			// \x1b\[([0-9;:?]*)([\x40-\x7e])
-			j := i + 2
-			for j < len(raw) && (raw[j] >= '0' && raw[j] <= '9' || raw[j] == ';' || raw[j] == ':' || raw[j] == '?') {
-				j++
-			}
-			if j < len(raw) && raw[j] >= 0x40 && raw[j] <= 0x7e {
-				if raw[j] == 'm' {
-					apply(raw[i+2 : j])
-				}
-				b.WriteString(raw[i : j+1])
-				i = j + 1
-				continue
-			}
-		}
-		b.WriteByte(c)
-		i++
-	}
-	return b.String()
 }
 
 // shrinkingBars is a meter wider than width shrunk to fit, keeping evenly

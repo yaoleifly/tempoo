@@ -50,6 +50,11 @@ type hdNewTabHost struct {
 	made string
 	// models is GET /api/herdr/models' answer by agent (hds_launch.go).
 	models map[string]any
+	// agent runs in the new tab's pane from start on, which takes starts,
+	// at work; said is its transcript, once there is one.
+	agent  string
+	starts time.Duration
+	said   []any
 }
 
 func (h *hdNewTabHost) snapshot() map[string]any {
@@ -61,6 +66,11 @@ func (h *hdNewTabHost) snapshot() map[string]any {
 		s["tabs"] = append(s["tabs"].([]any), map[string]any{"tab_id": "t9", "workspace_id": "w1", "number": 4, "label": ""})
 		s["panes"] = append(s["panes"].([]any), map[string]any{"pane_id": "p9", "tab_id": "t9", "workspace_id": "w1",
 			"cwd": "/Users/me/code/alma", "agent": nil, "agent_status": "unknown", "terminal_title_stripped": "zsh"})
+		if h.agent != "" {
+			p := s["panes"].([]any)[len(s["panes"].([]any))-1].(map[string]any)
+			p["agent"], p["agent_status"] = h.agent, "working"
+			p["agent_session"] = map[string]any{"agent": h.agent, "kind": "id", "value": "s9"}
+		}
 		s["workspaces"].([]any)[0].(map[string]any)["tab_count"] = 4
 	}
 	if h.wts != nil {
@@ -221,6 +231,12 @@ func hdNewTabFake(t *testing.T, h *hdNewTabHost) string {
 						_ = c.Write(context.Background(), websocket.MessageText, b)
 					}
 				}()
+			case "agent.start":
+				h.mu.Lock()
+				d := h.starts
+				h.mu.Unlock()
+				time.Sleep(d)
+				js(w, map[string]any{"result": map[string]any{}})
 			case "workspace.create":
 				h.mu.Lock()
 				h.made, _ = body.Params["label"].(string)
@@ -247,6 +263,13 @@ func hdNewTabFake(t *testing.T, h *hdNewTabHost) string {
 			}
 		case strings.HasSuffix(r.URL.Path, "/chat"):
 			id := r.URL.Query().Get("pane")
+			h.mu.Lock()
+			said := h.said
+			h.mu.Unlock()
+			if id == "p9" && said != nil {
+				js(w, map[string]any{"page": map[string]any{"start": 0, "end": len(said), "items": said}})
+				return
+			}
 			if id == "p9" {
 				js(w, map[string]any{"error": map[string]any{"code": "no_session"}})
 				return

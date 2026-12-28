@@ -12,10 +12,11 @@ final class AgentComposerFieldTests: XCTestCase {
     private struct Host: View {
         @ObservedObject var box: Box
         var maxHeight: CGFloat? = nil
+        var paneID: String? = nil
         var body: some View {
             VStack {
                 Spacer()
-                AgentComposerField(text: $box.text, placeholder: "Message", onPasteImages: { _ in })
+                AgentComposerField(text: $box.text, placeholder: "Message", paneID: paneID, onPasteImages: { _ in })
                     .frame(maxHeight: maxHeight)
                     .padding(.horizontal, 14)
             }
@@ -36,15 +37,29 @@ final class AgentComposerFieldTests: XCTestCase {
         XCTAssertGreaterThan(view.contentOffset.y, 20, "\(label): could not scroll down")
     }
 
-    private func mount(maxHeight: CGFloat? = nil) throws -> (UIWindow, Box, PastingTextView) {
+    private func mount(maxHeight: CGFloat? = nil, paneID: String? = nil) throws -> (UIWindow, Box, PastingTextView) {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
         let box = Box()
-        window.rootViewController = UIHostingController(rootView: Host(box: box, maxHeight: maxHeight))
+        window.rootViewController = UIHostingController(rootView: Host(box: box, maxHeight: maxHeight, paneID: paneID))
         window.makeKeyAndVisible()
         spin(0.3)
         let view = try XCTUnwrap(find(in: window))
         return (window, box, view)
+    }
+
+    func testTheDraftArrivesAfterTheFieldTakesTheKeyboard() throws {
+        let text = "Review {{file}} today"
+        let pane = UUID().uuidString
+        ComposerFocus.give(pane, blank: FieldSelection(blankOf: text, in: text))
+        let (window, box, view) = try mount(paneID: pane)
+        defer { window.isHidden = true }
+        XCTAssertTrue(view.isFirstResponder)
+        XCTAssertEqual(view.text, "")
+        box.text = text
+        for _ in 0..<100 where view.text != text { spin(0.02) }
+        view.insertText("a.swift")
+        XCTAssertEqual(view.text, "Review a.swift today")
     }
 
     func testTypingPastTheCapScrolls() throws {

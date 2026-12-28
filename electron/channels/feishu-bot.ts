@@ -19,6 +19,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { spawn, execFile, ChildProcess } from 'child_process';
 import { promisify } from 'util';
+import { senderTagName } from './memory-platform';
 import { getLarkCliManager, type LarkCliManager, type FeishuBrand } from './lark-cli-manager';
 
 const execFileAsync = promisify(execFile);
@@ -541,7 +542,7 @@ export class FeishuBot {
             // 添加发送者标识
             const userIdTag = ` [id:${userId}]`;
             const msgIdTag = ` [msg:${messageId}]`;
-            text = `[From: ${senderName}${userIdTag}${msgIdTag}] ${text}`;
+            text = `[From: ${senderTagName(senderName)}${userIdTag}${msgIdTag}] ${text}`;
         } else {
             text = `[msg:${messageId}] ${text}`;
         }

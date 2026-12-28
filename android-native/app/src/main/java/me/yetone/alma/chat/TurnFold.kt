@@ -35,9 +35,11 @@ import me.yetone.alma.support.L10n
 object TurnFold {
     /**
      * [waitsOnApproval]: a call waits on the reader's OK, so the segment stays open.
-     * [openByDefault]: the turn still streams, so it shows open until folded.
+     * [openByDefault]: the turn still streams, so it shows open until folded,
+     * unless the settings say otherwise ([FoldDefaults]).
+     * [thinkingOnly]: it thought and called no tool.
      */
-    data class Segment(val id: String, val waitsOnApproval: Boolean, val units: Int = 1, val openByDefault: Boolean = false)
+    data class Segment(val id: String, val waitsOnApproval: Boolean, val units: Int = 1, val openByDefault: Boolean = false, val thinkingOnly: Boolean = false)
 
     /** [anyOpen]: something of the turn shows open, so the tap folds it all. */
     class Control(val anyOpen: Boolean, val toggle: () -> Unit)
@@ -52,17 +54,17 @@ object TurnFold {
      */
     fun shows(segments: List<Segment>): Boolean = segments.any { it.units > 0 }
 
-    /** What ActivitySegment shows: the reader's choice, else its default (open while the turn streams). */
-    fun isOpen(s: Segment, choices: Map<String, Boolean>, defaultOpen: Boolean): Boolean =
-        s.waitsOnApproval || (choices[s.id] ?: (defaultOpen || s.openByDefault))
+    /** What ActivitySegment shows: the reader's choice, else its default (open while the turn streams, or as the settings say). */
+    fun isOpen(s: Segment, choices: Map<String, Boolean>, defaults: FoldDefaults): Boolean =
+        s.waitsOnApproval || (choices[s.id] ?: defaults.opens(s.thinkingOnly, live = s.openByDefault))
 
     /** A segment held open by an approval can't fold, so it doesn't count. */
-    fun anyOpen(segments: List<Segment>, choices: Map<String, Boolean>, defaultOpen: Boolean): Boolean =
-        segments.any { !it.waitsOnApproval && isOpen(it, choices, defaultOpen) }
+    fun anyOpen(segments: List<Segment>, choices: Map<String, Boolean>, defaults: FoldDefaults): Boolean =
+        segments.any { !it.waitsOnApproval && isOpen(it, choices, defaults) }
 
     /** The tap: anything open folds every segment, else every one opens. */
-    fun toggled(segments: List<Segment>, choices: Map<String, Boolean>, defaultOpen: Boolean): Map<String, Boolean> {
-        val open = !anyOpen(segments, choices, defaultOpen)
+    fun toggled(segments: List<Segment>, choices: Map<String, Boolean>, defaults: FoldDefaults): Map<String, Boolean> {
+        val open = !anyOpen(segments, choices, defaults)
         return choices + segments.associate { it.id to open }
     }
 }
@@ -82,11 +84,11 @@ class TurnFoldState {
     }
 
     /** The turn's button, under its user message; null under two blocks. */
-    fun control(segments: List<TurnFold.Segment>, defaultOpen: Boolean): TurnFold.Control? {
+    fun control(segments: List<TurnFold.Segment>, defaults: FoldDefaults): TurnFold.Control? {
         if (!TurnFold.shows(segments)) return null
-        return TurnFold.Control(TurnFold.anyOpen(segments, choices, defaultOpen)) {
+        return TurnFold.Control(TurnFold.anyOpen(segments, choices, defaults)) {
             instant = true
-            choices.putAll(TurnFold.toggled(segments, choices, defaultOpen))
+            choices.putAll(TurnFold.toggled(segments, choices, defaults))
         }
     }
 }

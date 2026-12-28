@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -193,7 +194,7 @@ func (a *App) settingsHooks(c *ui.Context, p *theme.Palette) {
 					g4Sm(c, T("settings.hooks.hooksCount", "", "count", len(cfg.Events)), p.MutedForeground)
 				}
 				if totalRules > 0 {
-					g4Sm(c, fmt.Sprintf("(%d %s)", totalRules, T("settings.hooks.rules", "rule(s)")), p.MutedForeground)
+					g4Sm(c, "("+i18n.Counted(strconv.Itoa(totalRules), T("settings.hooks.rules", "rule(s)"))+")", p.MutedForeground)
 				}
 			})
 			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Shrink(0).Children(func() {
@@ -328,7 +329,7 @@ func (a *App) hkEventCard(c *ui.Context, p *theme.Palette, st *hkState, ev strin
 					})
 					g4Sm(c, hkLabel(ev), p.MutedForeground).MaxLines(1)
 				})
-				g4Badge(c, p, g4BadgeSecondary, fmt.Sprintf("%d %s", len(rules), T("settings.hooks.rules", "rule(s)")), nil)
+				g4Badge(c, p, g4BadgeSecondary, i18n.Counted(strconv.Itoa(len(rules)), T("settings.hooks.rules", "rule(s)")), nil)
 			})
 			if h.Clicked() {
 				st.expanded[ev] = !open
@@ -405,7 +406,7 @@ func (a *App) hkRule(c *ui.Context, p *theme.Palette, st *hkState, ev string, ri
 					g4Xs(c, T("settings.hooks.matcherHint", "")+": "+hint, p.MutedForeground).Margin(sgChipGap, 0, 0, 0)
 				}
 			})
-			g4Badge(c, p, g4BadgeSecondary, fmt.Sprintf("%d %s", len(rule.Hooks), T("settings.hooks.commands", "command(s)")), nil)
+			g4Badge(c, p, g4BadgeSecondary, i18n.Counted(strconv.Itoa(len(rule.Hooks)), T("settings.hooks.commands", "command(s)")), nil)
 			if hkTrash(c.Key("del-rule"), p, T("settings.hooks.deleteRule", "Delete Rule")) {
 				st.delT = hkDelTarget{rule: true, ev: ev, ri: ri}
 				st.del.open = true

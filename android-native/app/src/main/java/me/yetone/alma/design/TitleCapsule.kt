@@ -1,6 +1,7 @@
 package me.yetone.alma.design
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -38,6 +39,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 
 /**
  * A page's title in the middle of the bar, as Amp draws it on a phone (and
@@ -54,6 +58,8 @@ fun TitleCapsule(
     modifier: Modifier = Modifier,
     chevron: Boolean = false,
     marquee: Boolean = false,
+    /** A bot's own chat: its face ([TITLE_FACE]) before its name, as a messenger's header. */
+    face: (@Composable () -> Unit)? = null,
     meta: @Composable RowScope.() -> Unit,
 ) {
     Column(
@@ -62,15 +68,17 @@ fun TitleCapsule(
         modifier.widthIn(max = maxWidth)
             .heightIn(min = 44.dp)
             .floatingChrome(CircleShape)
-            .padding(horizontal = 14.dp),
+            // A face sits as far from the glass's end as from its top.
+            .padding(start = if (face != null) (44.dp - TITLE_FACE) / 2 else 14.dp, end = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (face != null) Box(Modifier.padding(end = 4.dp)) { face() }
             // marquee: the title alone, running right to left when it
             // doesn't fit (Discord: Alex); still under Reduce Motion.
             val run = if (marquee && !LocalReduceMotion.current) {
-                Modifier.titleMarquee()
+                Modifier.titleMarquee(title)
             } else Modifier
             T(title, IosFont.subheadline.semibold, Theme.Text.primary, Modifier.weight(1f, fill = false).then(run), maxLines = 1)
             if (chevron) Sym("chevron.down", 8.dp, Theme.Text.tertiary)
@@ -81,31 +89,46 @@ fun TitleCapsule(
     }
 }
 
+/** A bot's face in the capsule. */
+internal val TITLE_FACE = 26.dp
+
+/** Laps a title that doesn't fit makes each time its page is shown. */
+internal const val TITLE_LAPS = 2
+
 /** Constant linear motion (32dp/s, a 36dp gap, 1.6s rest before each lap),
  *  as iOS's MarqueeText; soft 8dp edges so letters don't cut off sharp.
  *  On the ambient beat: `basicMarquee` redrew the window at the screen's rate
- *  for as long as a chat with a long title was open (postmortem 431). */
+ *  for as long as a chat with a long title was open (postmortem 431).
+ *  [TITLE_LAPS] laps to read it by, then it stands at its start and the page
+ *  draws nothing (postmortem 535); it runs again when the page or the app
+ *  comes back, or the title changes. */
 @Composable
-private fun Modifier.titleMarquee(): Modifier {
+private fun Modifier.titleMarquee(title: String): Modifier {
     // A lap in px, the whole line and the gap; 0 while the title fits.
     val lap = remember { mutableIntStateOf(0) }
     val ran = remember { mutableFloatStateOf(0f) }
     val speed = with(LocalDensity.current) { 32.dp.toPx() }
-    LaunchedEffect(speed) {
-        snapshotFlow { lap.intValue }.collectLatest { whole ->
-            ran.floatValue = 0f
-            if (whole == 0) return@collectLatest
-            while (true) {
-                delay(1600)
-                var from = -1L
-                do {
-                    ambientFrame(Ambient.Move) { t ->
-                        if (from < 0) from = t
-                        ran.floatValue = min((t - from) / 1e9f * speed, whole.toFloat())
-                    }
-                    delay(Ambient.Move.restMs)
-                } while (ran.floatValue < whole)
+    val shown = LocalLayerActive.current
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(speed, shown, owner, title) {
+        ran.floatValue = 0f
+        if (!shown) return@LaunchedEffect
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            snapshotFlow { lap.intValue }.collectLatest { whole ->
                 ran.floatValue = 0f
+                if (whole == 0) return@collectLatest
+                repeat(TITLE_LAPS) {
+                    delay(1600)
+                    var from = -1L
+                    do {
+                        ambientFrame(Ambient.Move, steady = true) { t ->
+                            if (from < 0) from = t
+                            ran.floatValue = min((t - from) / 1e9f * speed, whole.toFloat())
+                        }
+                        delay(Ambient.Move.restMs)
+                    } while (ran.floatValue < whole)
+                    ran.floatValue = 0f
+                }
             }
         }
     }

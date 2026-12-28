@@ -54,6 +54,25 @@ func Cost(u Usage, p *Pricing) float64 {
 	return in + out + read + write
 }
 
+// CostOfTotals is calculateCostOfTotals(u, p).totalCost: Cost for a usage as
+// Alma records it, whose Input counts every token sent, cached ones too. Those
+// are taken out of Input first, so that each is paid for once. A model without
+// a cache price of its own pays the input price for them.
+func CostOfTotals(u Usage, p *Pricing) float64 {
+	if p == nil {
+		return 0
+	}
+	q := *p
+	if q.CacheRead == 0 {
+		q.CacheRead = q.Input
+	}
+	if q.CacheWrite == 0 {
+		q.CacheWrite = q.Input
+	}
+	u.Input = math.Max(0, u.Input-u.CachedInput-u.CacheWriteInput)
+	return Cost(u, &q)
+}
+
 const sessionMaxBytes = 64 << 20
 
 // SessionCost sums the session's usage records at or after since (ms);

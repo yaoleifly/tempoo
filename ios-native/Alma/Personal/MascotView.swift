@@ -86,9 +86,7 @@ struct MascotView: UIViewRepresentable {
     var shared: Bool = false
 
     func makeUIView(context: Context) -> MascotStage {
-        let page = shared ? MascotPage.row ?? MascotPage(still: still) : MascotPage(still: still)
-        if shared { MascotPage.row = page }
-        let stage = MascotStage(page: page)
+        let stage = MascotStage(shared: shared)
         stage.look = look
         return stage
     }
@@ -108,18 +106,31 @@ struct MascotView: UIViewRepresentable {
 /// Where her page is shown. A web view can be in one place only: when two
 /// rows are up at once (the old list and the new one mid-swap) the one that
 /// came on screen last has it, and hands it on when it goes.
+///
+/// Until the page has drawn her, her picture stands there. The first web
+/// view of a launch brings the web engine up with it, on the main thread:
+/// made with the row or the home it is in, it held back the app's first
+/// frame, and the list under the home made one nobody could see
+/// (postmortem/533). So the page is made a moment after she is on screen.
 final class MascotStage: UIView {
-    let page: MascotPage
+    private(set) var page: MascotPage?
+    private let shared: Bool
+    private let picture = CALayer()
+    private var waiting: Task<Void, Never>?
     var look: MascotView.Look? {
         didSet { if look != oldValue, holdsPage { act() } }
     }
-    var holdsPage: Bool { page.web.superview === self }
+    var holdsPage: Bool { page.map { $0.web.superview === self } ?? false }
 
-    init(page: MascotPage) {
-        self.page = page
+    init(shared: Bool) {
+        self.shared = shared
         super.init(frame: .zero)
-        page.stages.add(self)
-        if page.web.superview == nil { take() }
+        picture.contents = MascotPicture.image
+        layer.addSublayer(picture)
+        if shared, let row = MascotPage.row {
+            use(row)
+            if row.web.superview == nil { take() }
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -127,21 +138,65 @@ final class MascotStage: UIView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil {
-            take()
+            if page == nil { open() } else { take() }
         } else if holdsPage {
-            page.stages.allObjects.first { $0 !== self && $0.window != nil }?.take()
+            page?.stages.allObjects.first { $0 !== self && $0.window != nil }?.take()
         }
+        page?.watched()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if holdsPage { page.web.frame = bounds }
+        settle()
+        if holdsPage { page?.web.frame = bounds }
+    }
+
+    /// Her page, once the screen she is on is up and nobody is scrolling it.
+    private func open() {
+        if shared, let row = MascotPage.row {
+            use(row)
+            take()
+            return
+        }
+        guard waiting == nil else { return }
+        waiting = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            RunLoop.main.perform(inModes: [.default]) {
+                MainActor.assumeIsolated { self?.make() }
+            }
+        }
+    }
+
+    private func make() {
+        waiting = nil
+        // Gone again meanwhile: the next time she is on screen asks anew.
+        guard page == nil, window != nil else { return }
+        let made = shared ? MascotPage.row ?? MascotPage(still: look?.still ?? false) : MascotPage(still: look?.still ?? false)
+        if shared { MascotPage.row = made }
+        use(made)
+        take()
+    }
+
+    private func use(_ page: MascotPage) {
+        self.page = page
+        page.stages.add(self)
+    }
+
+    /// Her page is gone. Back on screen, her picture stands in until the
+    /// next one has drawn, as at a launch.
+    fileprivate func letGo() {
+        if holdsPage { page?.web.removeFromSuperview() }
+        page = nil
+        settle()
     }
 
     private func take() {
-        guard !holdsPage else { return }
+        guard let page, !holdsPage else { return }
+        let from = page.web.superview as? MascotStage
         addSubview(page.web)
         page.web.frame = bounds
+        from?.settle()
+        settle()
         // Next turn: a row just made says idle first and her real mood as it
         // appears, and she would drop her face for a moment in between.
         DispatchQueue.main.async { [weak self] in
@@ -150,10 +205,33 @@ final class MascotStage: UIView {
         }
     }
 
+    /// Her picture, unless her page is here and has drawn her. The page lies
+    /// over the picture, so until then it is there but not seen: whatever it
+    /// paints while it loads would stand in her place (postmortem/620).
+    fileprivate func settle() {
+        let drawn = page?.drawn == true
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        picture.frame = bounds
+        picture.isHidden = holdsPage && drawn
+        if holdsPage { page?.web.alpha = drawn ? 1 : 0 }
+        CATransaction.commit()
+    }
+
     private func act() {
         guard let look else { return }
-        page.apply(mood: look.mood, pulse: look.pulse, still: look.still, paused: look.paused)
+        page?.apply(mood: look.mood, pulse: look.pulse, still: look.still, paused: look.paused)
     }
+}
+
+/// Her page's first frame as a picture (the same one Android shows, rendered
+/// from the page itself). Read once, off the main thread as the app starts.
+enum MascotPicture {
+    nonisolated static let image: CGImage? = {
+        guard let url = Bundle.main.url(forResource: "still", withExtension: "webp", subdirectory: "Mascot"),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+    }()
 }
 
 /// Her page, loaded once, and what it was last told.
@@ -163,6 +241,12 @@ final class MascotStage: UIView {
 
     let web: MascotWebView
     let stages = NSHashTable<MascotStage>.weakObjects()
+    /// She is on the page's canvas, and that frame is on screen.
+    private(set) var drawn = false
+    private var title: NSKeyValueObservation?
+    private var leaving: Task<Void, Never>?
+    /// How long her page outlives the last look at her.
+    static var patience: Duration = .seconds(60)
     private var mood: MascotMood?
     private var pulse = 0
     private var lastPulseAt: TimeInterval = 0
@@ -185,6 +269,17 @@ final class MascotStage: UIView {
         web.isAccessibilityElement = true
         web.accessibilityLabel = "Alma"
         web.navigationDelegate = self
+        // The page names itself "drawn" two frames after its first. It loads
+        // itself again when it loses its canvas, and has its old name until
+        // she is back.
+        title = web.observe(\.title) { [weak self] web, _ in
+            MainActor.assumeIsolated {
+                let now = web.title == "drawn"
+                guard let self, self.drawn != now else { return }
+                self.drawn = now
+                self.stages.allObjects.forEach { $0.settle() }
+            }
+        }
         if let url = URL(string: "\(MascotFiles.scheme)://alma/index.html?embed&bust\(still ? "&still" : "")") {
             web.load(URLRequest(url: url))
         }
@@ -204,9 +299,41 @@ final class MascotStage: UIView {
 
     /// iOS kills a web view's content process under memory pressure or
     /// in the background; the view then keeps her last frame, frozen.
-    /// Load her again (didFinish sends the mood back).
+    /// Load her again (didFinish sends the mood back), her picture in her
+    /// place until she has drawn.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        // Nobody is looking: iOS wanted the memory, so it stays gone.
+        guard onScreen else { return leave() }
+        drawn = false
+        stages.allObjects.forEach { $0.settle() }
         webView.reload()
+    }
+
+    private var onScreen: Bool { stages.allObjects.contains { $0.window != nil } }
+
+    /// A page nobody sees still has a web process of its own, tens of
+    /// megabytes for a face under a chat. A minute after the last look the
+    /// page goes, and the process with it (postmortem/534). Not at once:
+    /// a glance at a chat and back finds her as she was.
+    func watched() {
+        guard !onScreen else {
+            leaving?.cancel()
+            leaving = nil
+            return
+        }
+        guard leaving == nil else { return }
+        leaving = Task { [weak self] in
+            try? await Task.sleep(for: Self.patience)
+            guard !Task.isCancelled, let self, !self.onScreen else { return }
+            self.leave()
+        }
+    }
+
+    private func leave() {
+        leaving?.cancel()
+        leaving = nil
+        stages.allObjects.forEach { $0.letGo() }
+        if Self.row === self { Self.row = nil }
     }
 
     func apply(mood: MascotMood, pulse: Int, still: Bool, paused: Bool) {
@@ -292,6 +419,7 @@ struct MascotBadge: View {
     /// A double tap on her ("拍一拍"): she reacts, and this runs.
     var onPat: (() -> Void)?
     @AppEnvironment private var app
+    @Environment(\.faceDisc) private var disc
     @PlainEffects private var plain
     @State private var mood: MascotMood = .idle
     private var vitals: AlmaVitalsModel { .shared }
@@ -323,11 +451,12 @@ struct MascotBadge: View {
             .frame(width: fig, height: fig)
             .offset(y: (size - fig) / 2 + size * 0.042)
             .frame(width: size, height: size)
-            .background(Theme.Personal.mascotDisc)
+            .background(disc)
             .clipShape(Circle())
             .accessibilityElement()
             .accessibilityLabel(tag)
-            .modifier(PatGesture(enabled: onPat != nil && model != nil) {
+            .modifier(PatGesture(enabled: onPat != nil) {
+                guard model != nil else { return }
                 Haptics.impact(.soft)
                 linger = nil
                 show(.shy, for: 2.2)
@@ -351,7 +480,7 @@ struct MascotBadge: View {
             // What you just said: praise makes her shy, a snap makes her cross.
             linger = nil
             guard let model, model.sendTick > 0,
-                  let text = model.messages.last(where: { $0.role == .user && !$0.isRecoveryInjected })?.plainText,
+                  let text = model.messages.last(where: { $0.role == .user && !$0.isRecoveryInjected && RelayNote.of($0) == nil })?.plainText,
                   let f = MascotCue.feeling(in: text) else { return }
             show(f == .happy ? .shy : f, for: 2.6)
         }
@@ -388,6 +517,10 @@ struct MascotBadge: View {
     }
 
     /// Only where there is a pat to give: elsewhere a tap goes through.
+    /// `enabled` is where she is shown, never what is going on: the two
+    /// branches are two different views, so a change of it threw her face
+    /// away and made another, web page and all. It waited for the chat to
+    /// be open, which was once every launch (postmortem/533).
     private struct PatGesture: ViewModifier {
         let enabled: Bool
         let pat: () -> Void

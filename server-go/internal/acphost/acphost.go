@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"sync"
 	"time"
 
@@ -65,6 +66,9 @@ type Deps struct {
 	// env ones go into each agent's launch env and every value is masked
 	// in its tool output. nil: none.
 	Secrets func() []secrets.Value
+	// LiveTurn: a turn of this server is streaming the thread's reply, and
+	// saves that reply itself. nil: none ever is.
+	LiveTurn func(threadID string) bool
 }
 
 // Host is the server's ACP host; one per server.
@@ -72,6 +76,8 @@ type Host struct {
 	d    Deps
 	mgr  *acpsession.Manager
 	side *acpsession.SideChannel
+	// redact masks the stored secrets in a text; nil without any source.
+	redact func(string) string
 
 	mu            sync.Mutex
 	deniedThreads map[string]bool
@@ -179,6 +185,7 @@ func New(d Deps) *Host {
 			prevOnDispose(s)
 		}
 	}
+	h.redact = md.Redact
 	h.mgr = acpsession.NewManager(md)
 	return h
 }
@@ -249,6 +256,7 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 		return nil, err
 	}
 	h.mgr.SetSessionModel(p.ThreadID, p.ProviderID, p.ModelID)
+	m.ExpectSystemPrompt(p.SystemPrompt)
 	if _, err := m.InitSession(ctx, tools); err != nil {
 		// An agent that could not start: the turn says so, it does not
 		// wait (Discord: tovelo).
@@ -306,16 +314,16 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 	}
 	// Fast, after the effort (codex-acp "fast-mode", only for a model with a
 	// fast tier).
-	if res, err := pin.SyncFast(ctx, target, p.ACP.FastMode); err != nil {
+	if res, err := pin.SyncFast(ctx, target, p.ACP.FastMode, p.ACP.Ultrafast); err != nil {
 		h.d.Log("[ACP] Could not set session Fast %v: %v", *p.ACP.FastMode, err)
 	} else if res == acpsession.EffortApplied {
-		h.d.Log("[ACP] Session Fast: applied %v", *p.ACP.FastMode)
+		h.d.Log("[ACP] Session Fast: applied %v (Ultrafast: %v)", *p.ACP.FastMode, p.ACP.Ultrafast)
 	}
 	if r := target.SessionResponse(); r != nil {
-		h.reportEffortLevels(ctx, p.ProviderID, p.ModelID, acpsession.EffortValues(r), acpsession.SupportsFast(r))
+		h.reportEffortLevels(ctx, p.ProviderID, p.ModelID, acpsession.EffortValues(r), acpsession.SupportsFast(r), acpsession.SupportsUltrafast(r))
 	}
 	if db := h.d.DB(); db != nil {
-		m.SetPendingNotices(trailingNoticesForACP(ctx, db, p.ThreadID))
+		m.SetPendingNotices(trailingNoticesForACP(ctx, db, p.ThreadID, p.ProviderID))
 	}
 	return m, nil
 }
@@ -324,13 +332,16 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 // levels and the Fast option the agent advertises for the model, when they
 // changed since the last report: Node stores them so the composer offers
 // them.
-func (h *Host) reportEffortLevels(ctx context.Context, providerID, modelID string, levels []string, fast bool) {
+func (h *Host) reportEffortLevels(ctx context.Context, providerID, modelID string, levels []string, fast, ultra bool) {
 	if levels == nil {
 		levels = []string{}
 	}
 	b, _ := json.Marshal(levels)
 	if fast {
 		b = append(b, "+fast"...)
+	}
+	if ultra {
+		b = append(b, "+ultrafast"...)
 	}
 	key := providerID + "\x00" + modelID
 	h.mu.Lock()
@@ -340,7 +351,7 @@ func (h *Host) reportEffortLevels(ctx context.Context, providerID, modelID strin
 	if seen && last == string(b) {
 		return
 	}
-	body := map[string]any{"providerId": providerID, "modelId": modelID, "levels": levels, "fast": fast}
+	body := map[string]any{"providerId": providerID, "modelId": modelID, "levels": levels, "fast": fast, "ultrafast": ultra}
 	if err := h.d.Hooks.ACPHook(ctx, "effort-levels", body, nil); err != nil {
 		h.d.Log("[ACP] Could not report effort levels for %q: %v", modelID, err)
 		h.mu.Lock()
@@ -368,6 +379,7 @@ func (h *Host) session(threadID, providerID string, c nodebridge.TurnACPConfig, 
 	h.mu.Unlock()
 	m := h.mgr.Wire(s, acpsession.UpdateHooks{
 		OnCompaction:         h.onCompaction,
+		OnContextUsage:       h.onContextUsage,
 		OnToolResult:         h.onToolResult,
 		RequestApproval:      h.requestApproval,
 		RequestUserQuestion:  h.requestQuestion,
@@ -393,6 +405,7 @@ func (h *Host) StreamDeps(onError func(error)) acpsession.StreamDeps {
 		SideChannel:   h.side,
 		OnError:       onError,
 		Log:           h.d.Log,
+		Redact:        h.redact,
 	}
 }
 
@@ -461,6 +474,60 @@ func (h *Host) broadcast(typ string, data any) {
 	if err := h.d.Threads.Broadcast(ctx, typ, data, nil); err != nil {
 		h.d.Log("[ACP] broadcast %s: %v", typ, err)
 	}
+}
+
+// LiveContextUsage returns the latest matching main-session usage_update.used
+// when the session is still current and matches the thread's latest compaction.
+func (h *Host) LiveContextUsage(threadID, providerID, modelID string) (used int, inflight bool, ok bool) {
+	if h == nil || h.mgr == nil {
+		return 0, false, false
+	}
+	s := h.mgr.Get(threadID, providerID)
+	if s == nil || s.ThreadID != s.AlmaThreadID || !h.mgr.IsCurrent(s) {
+		return 0, false, false
+	}
+	if modelID != "" {
+		if cur := s.CurrentModelID(); cur != "" && cur != modelID {
+			return 0, false, false
+		}
+	}
+	used = s.LiveContextUsed()
+	if used <= 0 {
+		return 0, false, false
+	}
+	mark, markOK := h.compactionMark(threadID)
+	if !markOK || mark != s.Config.CompactionMark {
+		return 0, false, false
+	}
+	return used, s.Guard != nil && s.Guard.HasInflight(), true
+}
+
+// TurnContextUsed returns the latest matching usage_update.used recorded
+// during the session's most recent prompt turn.
+func (h *Host) TurnContextUsed(threadID, providerID string) int {
+	if h == nil || h.mgr == nil {
+		return 0
+	}
+	s := h.mgr.Get(threadID, providerID)
+	if s == nil || s.ThreadID != s.AlmaThreadID || s.Guard == nil {
+		return 0
+	}
+	return s.Guard.TurnContextUsed()
+}
+
+// onContextUsage publishes the active prompt's latest measured context usage
+// so the gauge updates during long agent turns and drops after compaction.
+func (h *Host) onContextUsage(threadID string, totalTokens, contextWindow int) {
+	if threadID == "" || contextWindow <= 0 {
+		return
+	}
+	usagePercent := math.Round(float64(totalTokens)/float64(contextWindow)*1000) / 10
+	h.broadcast("context_usage_update", jsjson.Obj(
+		"threadId", threadID,
+		"totalTokens", totalTokens,
+		"contextWindow", contextWindow,
+		"usagePercent", usagePercent,
+	))
 }
 
 // onCompaction is the agent's own context compaction, shown as Alma's.
@@ -563,6 +630,13 @@ func (h *Host) onToolResult(r acpsession.ToolExecutionResult) {
 	}
 	if r.Status == "completed" || r.Status == "failed" {
 		h.side.Record(r.ToolCallID, acpsession.SideChannelResult{Output: r.Output, IsError: r.IsError})
+		// The result is on its way into the running turn too, which streams
+		// it to the clients and saves the reply (about once a second and at
+		// the end). Setting it in the stored row here as well read, rewrote
+		// and re-sent the whole reply for every tool call (postmortem 709).
+		if r.InStream && h.d.LiveTurn != nil && h.d.LiveTurn(r.ThreadID) {
+			return
+		}
 	}
 	found, err := h.updateToolPart(r)
 	if err != nil {
@@ -589,7 +663,13 @@ func (h *Host) updateToolPart(r acpsession.ToolExecutionResult) (bool, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), hookTimeout)
 	defer cancel()
-	rows, err := db.QueryContext(ctx, `SELECT id, message FROM chat_messages WHERE thread_id = ? ORDER BY timestamp ASC`, r.ThreadID)
+	// Only a message that names the call: an id JSON writes as it is can be
+	// looked for in the stored text (a "_dup_N" part's id contains it).
+	query, args := `SELECT id, message FROM chat_messages WHERE thread_id = ? ORDER BY timestamp ASC`, []any{r.ThreadID}
+	if plainID(r.ToolCallID) {
+		query, args = `SELECT id, message FROM chat_messages WHERE thread_id = ? AND instr(message, ?) > 0 ORDER BY timestamp ASC`, append(args, r.ToolCallID)
+	}
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return false, err
 	}
@@ -622,6 +702,18 @@ func (h *Host) updateToolPart(r acpsession.ToolExecutionResult) (bool, error) {
 		return true, nil
 	}
 	return false, nil
+}
+
+// plainID: JSON writes the id without escaping anything.
+func plainID(id string) bool {
+	for i := 0; i < len(id); i++ {
+		switch c := id[i]; {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9', c == '_', c == '-', c == '.', c == ':':
+		default:
+			return false
+		}
+	}
+	return id != ""
 }
 
 // applyToolResult is the part update of handleACPToolExecutionResult on one

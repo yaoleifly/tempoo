@@ -54,12 +54,13 @@ func TestImageSetOfMessage(t *testing.T) {
 		{Type: "file", MediaType: "image/png", URL: "https://x/a.png"},
 		{Type: "file", MediaType: "image/png", URL: "https://x/b.png"},
 	}
-	set := msgFileImgSet(nil, m, 2)
+	a := &App{}
+	set := a.msgFileImgSet(nil, m, 2)
 	if len(set.imgs) != 2 || set.idx != 1 || set.imgs[1].URL != "https://x/b.png" {
 		t.Fatalf("set = %+v", set)
 	}
 	m.Message.Parts = m.Message.Parts[:2]
-	if set := msgFileImgSet(nil, m, 1); set.imgs != nil {
+	if set := a.msgFileImgSet(nil, m, 1); set.imgs != nil {
 		t.Fatalf("a lone image has a set: %+v", set)
 	}
 	if set := msgImgSetOf([]string{"a", "b", "c"}, 2, "t"); len(set.imgs) != 3 || set.idx != 2 {

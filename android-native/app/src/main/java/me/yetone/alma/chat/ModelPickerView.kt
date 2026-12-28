@@ -52,30 +52,31 @@ fun ModelPickerView(
     threadId: String? = null,
     threadModel: String? = null,
     threadEffort: String? = null,
-    threadFast: Boolean? = null,
+    threadSpeed: ComposerSpeed? = null,
     onDismiss: () -> Unit,
 ) {
     val app = LocalApp.current ?: return
     var effortOverride by remember { mutableStateOf<String?>(null) }
-    var fastOverride by remember { mutableStateOf<Boolean?>(null) }
+    var speedOverride by remember { mutableStateOf<ComposerSpeed?>(null) }
     // The model picked while the sheet is open (it then shows its level).
     var picked by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { app.refreshModels(); app.refreshSettings() }
     val effort = effortOverride ?: threadEffort ?: app.reasoningEffort ?: "medium"
     val currentId = picked ?: threadModel ?: app.selectedModel
-    // Fast as the next turn sends it: the chat's choice, else the last one
+    // The speed as the next turn runs: the chat's choice, else the last one
     // made, else the model's own default tier.
-    val fast = fastOverride ?: threadFast ?: app.fastMode ?: (app.models.firstOrNull { it.id == currentId }?.fastByDefault == true)
+    val speed = speedOverride ?: threadSpeed ?: app.composerSpeed
+        ?: if (app.models.firstOrNull { it.id == currentId }?.fastByDefault == true) ComposerSpeed.Fast else ComposerSpeed.Standard
     ModelSheet(
         models = app.models,
         favorites = app.settings.favoriteModels,
         currentId = currentId,
         effort = effort,
-        fast = fast,
-        onFast = { on ->
-            fastOverride = on
-            app.updateFastMode(on)
-            if (threadId != null) app.scope.launch { app.setThreadFast(threadId, on) }
+        speed = speed,
+        onSpeed = { to ->
+            speedOverride = to
+            app.updateSpeed(to)
+            if (threadId != null) app.scope.launch { app.setThreadSpeed(threadId, to) }
         },
         onPick = { id ->
             picked = id
@@ -103,8 +104,8 @@ fun ModelSheet(
     onEffort: (String) -> Unit,
     onDismiss: () -> Unit,
     startOnEffort: Boolean = false,
-    fast: Boolean = false,
-    onFast: (Boolean) -> Unit = {},
+    speed: ComposerSpeed = ComposerSpeed.Standard,
+    onSpeed: (ComposerSpeed) -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
     var onEffortPage by remember { mutableStateOf(startOnEffort) }
@@ -152,8 +153,8 @@ fun ModelSheet(
             modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
         ) { effortPage ->
             if (effortPage && selected != null) {
-                EffortPage(modelLevels(selected), effort, setEffort, if (selected.fast) fast else null) { on ->
-                    if (on != fast) { Haptics.selection(); onFast(on) }
+                EffortPage(modelLevels(selected), effort, setEffort, if (selected.fast) speed else null, selected.ultrafast) { to ->
+                    if (to != speed) { Haptics.selection(); onSpeed(to) }
                 }
             } else Box(Modifier.fillMaxWidth()) {
                 LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(top = 4.dp, bottom = searchBottom + 48.dp + 12.dp)) {
@@ -189,7 +190,12 @@ fun ModelSheet(
                         // Fast sits under the model in use, the way the
                         // Mac's composer offers it (Discord: Blues).
                         if (group.key == "current" && selected?.fast == true) {
-                            item("current/fast") { FastRow(fast) { on -> if (on != fast) { Haptics.selection(); onFast(on) } } }
+                            item("current/fast") {
+                                SpeedRow(
+                                    speed, selected.ultrafast, { to -> if (to != speed) { Haptics.selection(); onSpeed(to) } },
+                                    Modifier.padding(horizontal = 22.dp, vertical = 1.dp).testTag("modelFast"),
+                                )
+                            }
                         }
                     }
                 }
@@ -242,18 +248,6 @@ private fun ModelRow(m: ModelInfo, isCurrent: Boolean, effort: String, text: Mod
                 Sym("chevron.right", IosFont.caption.semibold, Theme.Text.tertiary)
             }
         }
-    }
-}
-
-@Composable
-private fun FastRow(on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 1.dp)
-            .heightIn(min = 44.dp).padding(horizontal = 14.dp).testTag("modelFast"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        T(L10n.tr("Fast"), IosFont.body, Theme.Text.primary, Modifier.weight(1f))
-        IosToggle(on, onChange)
     }
 }
 
@@ -343,7 +337,7 @@ private fun EffortMeter(levels: List<String>, selection: String) {
 
 /** The thinking level on its own page: its name over a dot slider. */
 @Composable
-private fun EffortPage(levels: List<String>, selection: String, onSelect: (String) -> Unit, fast: Boolean? = null, onFast: (Boolean) -> Unit = {}) {
+private fun EffortPage(levels: List<String>, selection: String, onSelect: (String) -> Unit, speed: ComposerSpeed? = null, ultrafast: Boolean = false, onSpeed: (ComposerSpeed) -> Unit = {}) {
     var current by remember { mutableStateOf(if (selection in levels) selection else levels.first()) }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 28.dp, bottom = 48.dp),
@@ -361,15 +355,7 @@ private fun EffortPage(levels: List<String>, selection: String, onSelect: (Strin
         )
         // Picking a model that thinks lands here, so its Fast switch is
         // here too, as in the Mac's thinking popover (Discord: tangcuyu).
-        if (fast != null) {
-            Row(
-                Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 44.dp).testTag("effortFast"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                T(L10n.tr("Fast"), IosFont.body, Theme.Text.primary, Modifier.weight(1f))
-                IosToggle(fast, onFast)
-            }
-        }
+        if (speed != null) SpeedRow(speed, ultrafast, onSpeed, Modifier.padding(top = 8.dp).testTag("effortFast"))
     }
 }
 

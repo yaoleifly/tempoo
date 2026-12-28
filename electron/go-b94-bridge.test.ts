@@ -38,6 +38,9 @@ describe('plugin host ops in go mode (B94)', () => {
         isInitialized: () => true,
         getAllPlugins: () => [...map.values()],
         getPluginById: id => map.get(id),
+        setPluginSettings: (p, settings) => {
+            p.settings = settings;
+        },
         getKnownUpdates: () => known,
         setKnownUpdates: u => {
             known = u;

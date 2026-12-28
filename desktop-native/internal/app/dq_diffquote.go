@@ -77,10 +77,26 @@ func dqNumber(path string, chunks []artGChunk) [][]dqLine {
 
 // dqRow notes that element e draws diff line d.
 func (a *App) dqRow(e ui.Element, d dqLine) {
-	if a.tk.qDiff == nil || len(a.tk.qDiff) > 50000 {
+	if a.tk.qDiff == nil {
 		a.tk.qDiff = map[uint64]dqLine{}
 	}
 	a.tk.qDiff[e.ID()] = d
+}
+
+// dqForget drops the rows noted once there are very many, but the ends of
+// the text selection, which say what is built (artGSelected).
+func (a *App) dqForget(c *ui.Context) {
+	if len(a.tk.qDiff) <= 50000 {
+		return
+	}
+	was := a.tk.qDiff
+	a.tk.qDiff = map[uint64]dqLine{}
+	_, from, to := c.TextSelectionEnds()
+	for _, id := range []uint64{from, to} {
+		if d, ok := was[id]; ok {
+			a.tk.qDiff[id] = d
+		}
+	}
 }
 
 // dqOwns: sel begins in a diff row drawn by the git panel.

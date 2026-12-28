@@ -321,88 +321,28 @@ func findPiFile(files []PiSessionFile, id string) *PiSessionFile {
 // PiSessionsIn is piSessionsIn: the sessions in cwd's folder (File.Name
 // left out by callers that need only ID and At).
 func PiSessionsIn(home, cwd, agent string) []PiSessionFile {
-	files, _ := piSessionFiles(piSessionDir(home, cwd, agent))
-	return files
+	return PiFolder{Home: home, Cwd: cwd, Agent: agent}.Sessions()
 }
 
-// PiSessionIn is piSessionIn: the one session begun in cwd since `since`
-// that none in claimed is, else (alone) the one written to last, if
-// written to since writtenSince (math.Inf(-1) for any time). "" for none.
+// PiSessionIn is piSessionIn: PiFolder.SessionIn in cwd's usual folder.
 func PiSessionIn(home, cwd string, since float64, claimed map[string]bool, alone bool, writtenSince float64, agent string) string {
-	dir := piSessionDir(home, cwd, agent)
-	files, ok := piSessionFiles(dir)
-	if !ok {
-		return ""
-	}
-	var fits, begun []PiSessionFile
-	for _, f := range files {
-		if !claimed[f.ID] {
-			fits = append(fits, f)
-			if f.At >= since {
-				begun = append(begun, f)
-			}
-		}
-	}
-	if len(begun) == 1 {
-		return begun[0].ID
-	}
-	if !alone {
-		return ""
-	}
-	latest, mtime, have := "", 0.0, false
-	for _, f := range fits {
-		st, err := os.Stat(filepath.Join(dir, f.Name))
-		if err != nil {
-			continue // gone since the listing
-		}
-		if m := mtimeMs(st); !have || m > mtime {
-			latest, mtime, have = f.ID, m, true
-		}
-	}
-	if have && mtime >= writtenSince {
-		return latest
-	}
-	return ""
+	return PiFolder{Home: home, Cwd: cwd, Agent: agent}.SessionIn(since, claimed, alone, writtenSince)
 }
 
 // PiSessionTouchedSince is piSessionTouchedSince: session id in cwd's
 // folder was begun or written to since `since`.
 func PiSessionTouchedSince(home, cwd, id string, since float64, agent string) bool {
-	dir := piSessionDir(home, cwd, agent)
-	files, _ := piSessionFiles(dir)
-	f := findPiFile(files, id)
-	if f == nil {
-		return false
-	}
-	if f.At >= since {
-		return true
-	}
-	st, err := os.Stat(filepath.Join(dir, f.Name))
-	return err == nil && mtimeMs(st) >= since
+	return PiFolder{Home: home, Cwd: cwd, Agent: agent}.TouchedSince(id, since)
 }
 
 // PiSessionBeganAt is piSessionBeganAt; ok false when its file is gone.
 func PiSessionBeganAt(home, cwd, id, agent string) (float64, bool) {
-	files, _ := piSessionFiles(piSessionDir(home, cwd, agent))
-	if f := findPiFile(files, id); f != nil {
-		return f.At, true
-	}
-	return 0, false
+	return PiFolder{Home: home, Cwd: cwd, Agent: agent}.BeganAt(id)
 }
 
 // PiSessionWrittenAt is piSessionWrittenAt; ok false when its file is gone.
 func PiSessionWrittenAt(home, cwd, id, agent string) (float64, bool) {
-	dir := piSessionDir(home, cwd, agent)
-	files, _ := piSessionFiles(dir)
-	f := findPiFile(files, id)
-	if f == nil {
-		return 0, false
-	}
-	st, err := os.Stat(filepath.Join(dir, f.Name))
-	if err != nil {
-		return 0, false
-	}
-	return mtimeMs(st), true
+	return PiFolder{Home: home, Cwd: cwd, Agent: agent}.WrittenAt(id)
 }
 
 type ompActivation struct {
@@ -487,22 +427,7 @@ func OmpActivatedAt(file string) (float64, bool) {
 // OmpActivatedIn is ompActivatedIn: the omp session in cwd's folder taken
 // up last since `since`, of those not in claimed; ok false for none.
 func OmpActivatedIn(home, cwd string, since float64, claimed map[string]bool) (id string, at float64, ok bool) {
-	dir := piSessionDir(home, cwd, "omp")
-	files, _ := piSessionFiles(dir)
-	for _, f := range files {
-		if claimed[f.ID] {
-			continue
-		}
-		file := filepath.Join(dir, f.Name)
-		st, err := os.Stat(file)
-		if err != nil || mtimeMs(st) < since {
-			continue
-		}
-		if t, has := OmpActivatedAt(file); has && t >= since && (!ok || t > at) {
-			id, at, ok = f.ID, t, true
-		}
-	}
-	return id, at, ok
+	return PiFolder{Home: home, Cwd: cwd, Agent: "omp"}.OmpActivated(since, claimed)
 }
 
 var piResumeFlags = map[string]bool{"-c": true, "--continue": true, "-r": true, "--resume": true, "--restore": true, "--session": true, "--session-id": true, "--fork": true}
@@ -1037,6 +962,7 @@ var piValueFlags = map[string]bool{
 	"-e": true, "--extension": true, "--skill": true, "--add-dir": true,
 	"--tools": true, "--system-prompt": true, "--append-system-prompt": true,
 	"--api-key": true, "--fork": true, "-r": true, "--resume": true, "--restore": true,
+	"--agent-dir": true, "--name": true, "-n": true,
 }
 
 const (
@@ -1047,6 +973,7 @@ const (
 var (
 	rePiAskWS       = lazyre.New(`\s+`)
 	rePiScriptExt   = lazyre.New(`(?i)\.(js|mjs|cjs|exe)$`)
+	rePiAssign      = lazyre.New(`^[A-Za-z_][A-Za-z0-9_]*=`)
 	rePiPkgPath     = lazyre.New(`[\\/]pi-coding-agent[\\/]`)
 	piFirstAskMu    sync.Mutex
 	piFirstAskCache = map[string]struct{ stamp, ask string }{}
@@ -1093,6 +1020,10 @@ func PiArgvPrompt(argv []string) string {
 			break
 		}
 		b := base(argv[i])
+		if rePiAssign.MatchString(argv[i]) {
+			lim = min(lim+1, len(argv)) // `env PI_CODING_AGENT_DIR=… pi`
+			continue
+		}
 		if b != "node" && b != "bun" && b != "deno" && b != "npx" && b != "bunx" && b != "pnpx" && b != "env" && !strings.HasPrefix(argv[i], "-") {
 			break
 		}
@@ -1129,8 +1060,13 @@ func PiArgvPrompt(argv []string) string {
 // PiFirstAsk is piFirstAsk: the first user message in pi/omp session id in
 // cwd, normalized; "" when none yet.
 func PiFirstAsk(home, cwd, id, agent string) string {
-	dir := piSessionDir(home, cwd, agent)
-	files, _ := piSessionFiles(dir)
+	return PiFolder{Home: home, Cwd: cwd, Agent: agent}.FirstAsk(id)
+}
+
+// FirstAsk is the first user message in session id, normalized; "" when
+// none yet.
+func (p PiFolder) FirstAsk(id string) string {
+	dir, files, _ := p.files()
 	f := findPiFile(files, id)
 	if f == nil {
 		return ""

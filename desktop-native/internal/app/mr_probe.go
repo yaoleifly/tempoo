@@ -113,7 +113,7 @@ func mobileRelayProbeHints(r *api.MobileRelayProbe) []string {
 }
 
 // mobileRelayProbeBlock is the results under the Check connection link.
-func (a *App) mobileRelayProbeBlock(c *ui.Context, p *theme.Palette, st *mobileRelayState) {
+func (a *App) mobileRelayProbeBlock(c *ui.Context, p *theme.Palette, st *mobileRelayState, selfHosted bool) {
 	T := i18n.T
 	if st.probe == nil && st.probeErr == "" {
 		return
@@ -195,6 +195,25 @@ func (a *App) mobileRelayProbeBlock(c *ui.Context, p *theme.Palette, st *mobileR
 			}
 			row("phone", T("settings.mobileRelay.probe.phone", "Phone ↔ relay"), now, value, "")
 		}
+		// What the relay can do. The Alma relay has both, so there it is only
+		// worth a line when one of them fails.
+		ability := func(key, label string, ab *api.MobileRelayAbility, missing string) {
+			if ab == nil || (ab.OK && !selfHosted) {
+				return
+			}
+			value, detail := T("settings.mobileRelay.probe.ready", "Available"), ""
+			if !ab.OK {
+				value, detail = T("settings.mobileRelay.probe.notSetUp", "Not set up"), missing
+				if ab.Error != "" {
+					value, detail = T("settings.mobileRelay.probe.failed", "Failed"), ab.Error
+				}
+			}
+			row(key, label, ab.OK, value, detail)
+		}
+		ability("push", T("settings.mobileRelay.probe.push", "Phone notifications"), r.Push,
+			T("settings.mobileRelay.probe.pushMissing", "This relay has no push keys, so it can't notify your phone. Notifications reach the official Alma apps only through the Alma relay."))
+		ability("turn", T("settings.mobileRelay.probe.turn", "TURN (remote screen)"), r.Turn,
+			T("settings.mobileRelay.probe.turnMissing", "This relay hands out no TURN servers. On networks where the phone can't reach this computer directly, the remote screen may not connect."))
 		for _, h := range mobileRelayProbeHints(r) {
 			xs(h, p.MutedForeground)
 		}

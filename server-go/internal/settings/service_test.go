@@ -244,3 +244,60 @@ func TestThemePreviewRelay(t *testing.T) {
 		t.Fatalf("the sender got %s", msg)
 	}
 }
+
+// The first switch of embedding model, on memories never rebuilt, asks for a
+// rebuild too: nothing had written down which model their vectors are from.
+func TestFirstModelSwitchNeedsRebuild(t *testing.T) {
+	const (
+		small = `{"memory":{"embeddingModel":"__local__:multilingual-e5-small"}}`
+		other = `{"memory":{"embeddingModel":"__local__:all-MiniLM-L6-v2"}}`
+	)
+	setup := func(t *testing.T, before string, vectors bool) *rig {
+		r := newRig(t, true)
+		if _, err := r.db.Exec(`CREATE TABLE memory_embeddings (memory_id TEXT PRIMARY KEY, embedding BLOB); INSERT INTO memories VALUES ('m1')`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.do(t, r.svc.Put, "PUT", before); err != nil {
+			t.Fatal(err)
+		}
+		if vectors {
+			if _, err := r.db.Exec(`INSERT INTO memory_embeddings VALUES ('m1', x'00')`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return r
+	}
+	needs := func(t *testing.T, r *rig, method, body string, want bool) {
+		t.Helper()
+		h := r.svc.Get
+		if method == "PUT" {
+			h = r.svc.Put
+		}
+		w, err := r.do(t, h, method, body)
+		if err != nil || obj(t, w.Body.String()).Val("needsEmbeddingRebuild") != want {
+			t.Fatalf("%s %s: want %v, got %v %s", method, body, want, err, w.Body.String())
+		}
+	}
+	t.Run("switch", func(t *testing.T) {
+		r := setup(t, small, true)
+		needs(t, r, "PUT", `{"theme":"dark","memory":{"enabled":true}}`, false)
+		needs(t, r, "PUT", other, true)
+		needs(t, r, "GET", "", true) // still, when Settings opens again
+		needs(t, r, "PUT", small, false)
+		needs(t, r, "GET", "", false) // back to the model they are from
+	})
+	t.Run("from the default", func(t *testing.T) {
+		r := setup(t, `{}`, true)
+		needs(t, r, "PUT", small, true)
+		needs(t, r, "PUT", `{"memory":{"embeddingModel":""}}`, false)
+		needs(t, r, "GET", "", false) // the default again, named or not
+	})
+	t.Run("naming the default", func(t *testing.T) {
+		needs(t, setup(t, `{}`, true), "PUT", `{"memory":{"embeddingModel":"openai:text-embedding-3-small"}}`, false)
+	})
+	t.Run("no vectors", func(t *testing.T) {
+		r := setup(t, small, false)
+		needs(t, r, "PUT", other, false)
+		needs(t, r, "GET", "", false)
+	})
+}

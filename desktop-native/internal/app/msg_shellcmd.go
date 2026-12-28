@@ -25,9 +25,15 @@ var msgShells struct {
 
 // msgNoteShells records the background shells m's Bash calls started.
 // Each finished call is decoded once.
-func msgNoteShells(m *api.Message) {
+func (a *App) msgNoteShells(m *api.Message) {
 	if m == nil {
 		return
+	}
+	if a.msgPass.m == m {
+		if a.msgPass.shells {
+			return // read for an earlier step of the reply being drawn
+		}
+		a.msgPass.shells = true
 	}
 	msgShells.Lock()
 	defer msgShells.Unlock()

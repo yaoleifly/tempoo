@@ -40,8 +40,30 @@ final class ThreadModel {
         // The pats the Mac keeps for it (PersonalPats), with each fetch.
         didSet {
             if let t = thread, let ms = t.raw["metadata"]?["pats"]?.array?.compactMap(\.double) { PersonalPats.shared.merge(t.id, ms: ms) }
+            takeSide()
         }
     }
+    /// What this chat is beside, for a side chat (SideChat.swift): its turns
+    /// are limited by it wherever the chat is open.
+    private(set) var side: SideChat? {
+        didSet { if app.isAside, side?.canRun == true { app.listenForAsks() } }
+    }
+    /// The "Can run commands" switch on its way to the computer.
+    @ObservationIgnored private var sideFlip: SideRecord?
+    /// When the computer last took one: a fetch asked for before is older.
+    @ObservationIgnored private var sideFlippedAt: Date?
+    /// The session as a question last carried it.
+    @ObservationIgnored private var sideRead: String?
+    /// The read of the session a question is waiting for.
+    @ObservationIgnored private var sideReading: Task<String?, Never>?
+    /// Questions not written to the computer yet: a stop pressed now goes
+    /// out behind them, or it would stop nothing.
+    @ObservationIgnored private var sideAsking = 0
+    @ObservationIgnored private var sideStopped = false
+    /// What a side chat not made yet is set to; the chat keeps them after.
+    private var draftModel: String?
+    private var draftEffort: String?
+    private var draftSpeed: ComposerSpeed?
     /// Files and changes panel state; lives with the thread so it keeps
     /// its place between opens.
     let workspace: WorkspaceModel
@@ -264,7 +286,11 @@ final class ThreadModel {
         }
         do {
             let asked = draftWorkspaceId
-            let t = try await app.createThread(title: draftTitle, workspaceId: draftWorkspaceId, noProject: draftNoProject)
+            let t = if let side {
+                try await createSide(side)
+            } else {
+                try await app.createThread(title: draftTitle, workspaceId: draftWorkspaceId, noProject: draftNoProject)
+            }
             thread = t
             let from = threadId
             threadId = t.id
@@ -309,8 +335,8 @@ final class ThreadModel {
 
     /// A rename made on this phone, shown before the Mac echoes it back.
     func applyTitle(_ title: String) { thread?.title = title }
-    func applyModel(_ id: String) { thread?.model = id }
-    func applyEffort(_ effort: String) { thread?.reasoningEffort = effort }
+    func applyModel(_ id: String) { if isSideDraft { draftModel = id } else { thread?.model = id } }
+    func applyEffort(_ effort: String) { if isSideDraft { draftEffort = effort } else { thread?.reasoningEffort = effort } }
     /// Another project for a chat with no messages yet (nil: No project),
     /// before its row exists too.
     func applyProject(_ id: String?) {
@@ -330,7 +356,221 @@ final class ThreadModel {
         t.raw = .object(o)
         thread = t
     }
-    func applyFast(_ on: Bool) { thread?.fastMode = on }
+    func applySpeed(_ speed: ComposerSpeed) { if isSideDraft { draftSpeed = speed } else { thread?.speed = speed } }
+
+    /// The chat's own model, thinking level and speed; nil: never chosen
+    /// here, and the composer's defaults go.
+    var ownModel: String? { thread?.model ?? draftModel }
+    var ownEffort: String? { thread?.reasoningEffort ?? draftEffort }
+    var ownSpeed: ComposerSpeed? { thread?.speed ?? draftSpeed }
+
+    /// The chat a model, level or speed picked here is kept with; nil for a
+    /// new chat, which starts at the composer's defaults.
+    var settingId: String? { thread?.id ?? (isSideDraft ? threadId : nil) }
+
+    // MARK: Side chat
+
+    /// A side chat nothing has been asked in yet: its row is made with the
+    /// first question.
+    var isSideDraft: Bool { draftId != nil && thread == nil && side != nil }
+
+    /// Its question went in with the sheet: the words kept for a blank one
+    /// (ComposerView.draftKey) stay for the next.
+    @ObservationIgnored private(set) var sideAsksAtOnce = false
+
+    /// Makes this draft a side chat, set as the chat it is beside is.
+    /// `asks`: its first question is on its way already.
+    func beginSide(_ s: SideChat, beside parent: ThreadModel? = nil, asks: Bool = false) {
+        guard draftId != nil, thread == nil else { return }
+        side = s
+        sideAsksAtOnce = asks
+        draftModel = parent?.ownModel
+        draftEffort = parent?.ownEffort
+        draftSpeed = parent?.ownSpeed
+    }
+
+    /// A side chat opened from its parent's list, known before its thread
+    /// is here: its copies never show, and its turns have their limits.
+    func expectSide(_ s: SideChat) {
+        if side == nil, thread == nil { side = s }
+    }
+
+    /// The thread's record of what it is beside. Never taken away: without
+    /// it the chat's turns would have no limits.
+    private func takeSide() {
+        guard var now = SideChat(metadata: thread?.raw["metadata"]) else { return }
+        if let sideFlip { now.record = sideFlip }
+        if now != side { side = now }
+    }
+
+    /// Whether its turns may run commands. Kept with the chat, so every
+    /// device says the same.
+    func allowCommands(_ on: Bool) async {
+        guard var s = side, s.canRun != on, s.agent?.away != true else { return }
+        let before = s
+        s.record.run = on
+        side = s
+        // Goes with the first question.
+        guard thread != nil else { return }
+        guard let api else {
+            side = before
+            lastError = RelayError.notConnected.localizedDescription
+            return
+        }
+        sideFlip = s.record
+        do {
+            try await api.saveSide(threadId, s.record)
+            // Flipped again meanwhile: that one is still on its way.
+            guard sideFlip == s.record else { return }
+            sideFlip = nil
+            sideFlippedAt = Date()
+            thread?.setMetadata("side", s.record.json)
+        } catch {
+            guard sideFlip == s.record else { return }
+            // Off stays off here (`sideFlip` goes on winning over what the
+            // computer says): no turn gets more than was asked for.
+            if on {
+                sideFlip = nil
+                side = before
+            }
+            lastError = error.localizedDescription
+        }
+    }
+
+    /// The row of a side chat, made with its first question: a branch of the
+    /// chat it is beside, or a thread of its own about an agent's session.
+    private func createSide(_ s: SideChat) async throws -> ChatThread {
+        guard let api else { throw RelayError.notConnected }
+        let asked = messages.first { $0.role == .user }?.plainText ?? ""
+        let named = SideChat.name(of: asked)
+        let title = named.isEmpty ? draftTitle : named
+        var t: ChatThread
+        var copied = 0
+        if let a = s.agent {
+            // Its project, so the chat reads that folder's files.
+            var folder: String?
+            if !a.away, !a.cwd.isEmpty { folder = (try? await api.resolveWorkspace(path: a.cwd))?.id }
+            t = try await api.createSideChat(about: a, title: title, model: draftModel ?? app.selectedModel, run: s.record.run, workspaceId: folder)
+            guard SideAgent(t.raw["metadata"]?["sideChat"]) != nil else {
+                // Made as a chat like any other, by an Alma that knows no
+                // side chats: it would stand in the list, and run anything.
+                try? await api.deleteThread(t.id)
+                throw APIError(status: 0, message: String(localized: "Update Alma on your computer to use side chats here."))
+            }
+        } else if let last = try await lastSaid(in: s.record.parent, api: api) {
+            t = try await api.branchSideChat(s.record.parent, at: last, title: title, run: s.record.run)
+            copied = t.activePath.count
+            if SideRecord(t.raw["metadata"]?["side"]) == nil, copied == 0 {
+                copied = try await api.threadPage(t.id, tail: 1).total ?? 0
+            }
+        } else {
+            // Nothing said there yet: a chat in the same project.
+            let folder = app.openThreadModel(s.record.parent)?.thread?.workspaceId
+            t = try await api.createThread(title: title, model: draftModel ?? app.selectedModel, reasoningEffort: draftEffort,
+                                           workspaceId: folder, noProject: folder == nil)
+        }
+        var fields: [String: JSONValue] = [:]
+        if let draftModel, t.model != draftModel {
+            fields["model"] = .string(draftModel)
+            t.model = draftModel
+        }
+        if let draftEffort, t.reasoningEffort != draftEffort {
+            fields["reasoningEffort"] = .string(draftEffort)
+            t.reasoningEffort = draftEffort
+        }
+        var meta: [String: JSONValue] = [:]
+        if let draftSpeed, t.speed != draftSpeed {
+            fields.merge(draftSpeed.fields) { $1 }
+            meta = draftSpeed.fields["metadata"]?.object ?? [:]
+            t.speed = draftSpeed
+        }
+        // The switch as it stands now: it may have been flipped meanwhile.
+        let kept = SideRecord(t.raw["metadata"]?["side"])
+        let record = SideRecord(parent: s.record.parent, base: kept?.base ?? copied, run: side?.record.run ?? s.record.run)
+        if kept != record {
+            meta["side"] = record.json
+            t.setMetadata("side", record.json)
+        }
+        if !meta.isEmpty { fields["metadata"] = .object(meta) }
+        if !fields.isEmpty {
+            fields["skipUpdatedAt"] = true
+            // Not fatal: the row exists, and a retry would make a second one.
+            do {
+                try await api.updateThread(t.id, fields: .object(fields))
+            } catch {
+                Log.chat.error("side chat \(t.id) not set up: \(error.localizedDescription)")
+            }
+        }
+        app.takeCreated(t)
+        return t
+    }
+
+    /// The last message of the chat it is beside, which a branch goes up to;
+    /// nil when nothing has been said there.
+    private func lastSaid(in parent: String, api: AlmaAPI) async throws -> String? {
+        if let m = app.openThreadModel(parent), m.loaded {
+            return m.messages.last { !$0.id.isEmpty && !$0.isOptimistic }?.id
+        }
+        return try await api.threadPage(parent, tail: 1).messages.last?.id
+    }
+
+    /// What the next turn is limited to and told: nothing in any other chat.
+    /// About an agent's session, that session as it stands now.
+    private func sideTurn() async -> SideTurn {
+        guard let asked = side else { return SideTurn() }
+        guard let a = asked.agent else { return asked.turn() }
+        var text: String?
+        if !sideStopped, let at = app.sidePane(a) {
+            let pane = HerdrScope.local(at.pane.id), backend = at.backend
+            let reading = Task { await SideContext.read(backend, pane: pane, files: !a.away) }
+            sideReading = reading
+            text = await reading.value
+            if sideReading == reading { sideReading = nil }
+        }
+        if let text { sideRead = text }
+        return (side ?? asked).turn(context: text ?? SideChat.unread(a, last: sideRead))
+    }
+
+    /// A question on its way out, its session still to be read.
+    private func sideAsks() { if side != nil { sideAsking += 1 } }
+
+    /// It is written, or it failed: a stop pressed meanwhile goes out now.
+    private func sideAsked() async {
+        guard sideAsking > 0 else { return }
+        sideAsking -= 1
+        guard sideAsking == 0, sideStopped else { return }
+        sideStopped = false
+        if isGenerating { await stop() }
+    }
+
+    /// The copies at the head of a side chat: its branch's first messages.
+    /// Kept, as a reply streaming in asks many times a second.
+    private var sideCopies: Set<String> {
+        guard let base = side?.record.base, base > 0, activePath.count >= base else { return Set(activePath) }
+        if let kept = sideCopied, kept.base == base, kept.last == activePath[base - 1] { return kept.ids }
+        let ids = Set(activePath.prefix(base))
+        sideCopied = (base, activePath[base - 1], ids)
+        return ids
+    }
+    @ObservationIgnored private var sideCopied: (base: Int, last: String, ids: Set<String>)?
+
+    /// What was said in the side chat itself. By id where the path is known:
+    /// a new branch holds none of its copies, and a kept page only the last.
+    var sideMessages: [ChatMessage] {
+        guard let side, side.record.base > 0 else { return messages }
+        guard pathKnown else { return Array(messages.dropFirst(side.copies(earlier: earlierCount, held: messages.count))) }
+        let copies = sideCopies
+        return Array(messages.drop { copies.contains($0.id) })
+    }
+
+    /// The messages of the side chat itself still on the computer.
+    var sideEarlier: Int { max(0, earlierCount - (side?.record.base ?? 0)) }
+
+    /// Puts what a side chat brought back into the composer, before what is
+    /// written there.
+    func bringIn(_ text: String) {
+        refill = Refill(text: text, files: [], token: (refill?.token ?? 0) &+ 1)
+    }
 
     /// How full the model's context window is (the composer's ring): asked
     /// for when the chat opens, the model changes or a reply ends, and kept
@@ -403,7 +643,7 @@ final class ThreadModel {
         }
         setCompaction(.running)
         do {
-            let r = try await api.compactThread(threadId, model: thread?.model ?? app.selectedModel)
+            let r = try await api.compactThread(threadId, model: ownModel ?? app.selectedModel)
             if r.success {
                 setCompaction(.done(savedTokens: r.savedTokens))
             } else if r.code == "nothing_to_compact" {
@@ -753,7 +993,10 @@ final class ThreadModel {
                 return
             }
             let merged = applied.messages
-            thread = t
+            var now = t
+            // Asked for before the computer had the switch as it stands.
+            if let side, let flipped = sideFlippedAt, requestedAt < flipped { now.setMetadata("side", side.record.json) }
+            thread = now
             // The live set only counts while the socket that keeps it is up:
             // a turn that ended while it was down is still in it.
             let serverSays = t.isGenerating || (app.generatingIdsCurrent && app.generatingIds.contains(threadId))
@@ -937,6 +1180,8 @@ final class ThreadModel {
         lastError = nil
         pendingSend = nil
         sendTick &+= 1
+        sideAsks()
+        defer { Task { await sideAsked() } }
         Log.chat.info("send: optimistic \(optimisticId ?? "none (edit)") messages=\(messages.count)")
         #if DEBUG
         if devTurn { devPlayTurn(); return }
@@ -994,12 +1239,13 @@ final class ThreadModel {
             fail(RelayError.notConnected.localizedDescription)
             return
         }
-        let model = thread?.model ?? app.selectedModel
+        let limits = await sideTurn()
+        let model = ownModel ?? app.selectedModel
         let info = app.models.first(where: { $0.id == model })
-        let effort = info?.reasoning == true ? (thread?.reasoningEffort ?? app.reasoningEffort) : nil
-        let fast = info?.fast == true ? (thread?.fastMode ?? app.fastMode) : nil
+        let effort = info?.reasoning == true ? (ownEffort ?? app.reasoningEffort) : nil
+        let fast = info?.fast == true ? (ownSpeed?.isFast ?? app.fastMode) : nil
         do {
-            let session = try await socket.generate(.init(threadId: threadId, model: model, text: text, files: sent, optimisticId: optimisticId, replaceMessageId: replacing, reasoningEffort: effort, fastMode: fast, steer: steer, replyTo: replyTo, voice: voice))
+            let session = try await socket.generate(.init(threadId: threadId, model: model, text: text, files: sent, optimisticId: optimisticId, replaceMessageId: replacing, reasoningEffort: effort, fastMode: fast, steer: steer, replyTo: replyTo, voice: voice, side: limits))
             Log.chat.info("send: \(steer ? "steer_generation" : "generate_response") sent after \(Date().timeIntervalSince(t0).secs)")
             // Written is not delivered: a frame put on a tunnel that dies
             // a moment later reaches nobody. The send stays pending until
@@ -1225,7 +1471,10 @@ final class ThreadModel {
         stoppedUnprocessedSteerCount = 0
         isGenerating = true
         lastError = nil
-        try? await socket.generate(.init(threadId: threadId, model: thread?.model ?? app.selectedModel, text: nil, retryOfMessageId: assistantMessageId))
+        sideAsks()
+        let limits = await sideTurn()
+        try? await socket.generate(.init(threadId: threadId, model: ownModel ?? app.selectedModel, text: nil, retryOfMessageId: assistantMessageId, side: limits))
+        await sideAsked()
     }
     /// A new chat from this one up to `messageId`, opened over this one so
     /// Back returns here, as desktop's Branch does (Discord: Taichi94).
@@ -1323,7 +1572,10 @@ final class ThreadModel {
         stoppedUnprocessedSteerCount = 0
         isGenerating = true
         lastError = nil
-        try? await socket.generate(.init(threadId: threadId, model: thread?.model ?? app.selectedModel, text: nil, regenerate: true))
+        sideAsks()
+        let limits = await sideTurn()
+        try? await socket.generate(.init(threadId: threadId, model: ownModel ?? app.selectedModel, text: nil, regenerate: true, side: limits))
+        await sideAsked()
     }
 
     func dismissStoppedSteerNotice() {
@@ -1360,7 +1612,19 @@ final class ThreadModel {
         replyFocusToken &+= 1
     }
 
+    /// Quote a passage of another chat: what a side chat is asked about.
+    func beginQuote(from reply: ReplyTo) {
+        guard editing == nil else { return }
+        replying = reply
+        replyFocusToken &+= 1
+    }
+
     func cancelReply() { replying = nil }
+
+    /// Puts the cursor in the composer: a side chat's, which opens to be
+    /// written in.
+    private(set) var composeToken = 0
+    func focusComposer() { composeToken &+= 1 }
 
     // MARK: Deleting
 
@@ -1543,6 +1807,11 @@ final class ThreadModel {
         // A reply you stopped is not one to follow up on by itself: what
         // waits behind it stays until you send it.
         if !queued.isEmpty { holdQueue = true }
+        if sideAsking > 0 {
+            sideStopped = true
+            sideReading?.cancel()
+            return
+        }
         try? await socket.stopGeneration(threadId: threadId)
         // Liveness: if the stop frame was lost or the server was already idle,
         // reconcile after 4s so the Stop spinner can never wedge permanently.
@@ -1676,7 +1945,7 @@ final class ThreadModel {
             isGenerating = on
             if on {
                 stoppedUnprocessedSteerCount = 0
-                retryStatus = nil
+                if retryStatus?.staysWhenStarting(e.data["model"]?.string) != true { retryStatus = nil }
                 noteStreamActivity()
             }
             if !on && reason != "reset" {

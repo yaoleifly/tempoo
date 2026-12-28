@@ -6,7 +6,8 @@
  * Wire: POST /__alma_go/turn/snapshot {workspacePath, message} answers
  * {snapshot: {id, timestamp, parentId}}, {error} (Go's createSnapshot
  * failed: the caller logs it as its own failure) or {fallback: reason}
- * (nothing was done; the caller snapshots itself).
+ * (nothing was done; the caller snapshots itself). No answer in time counts
+ * as a failure too.
  */
 import { goBridgeFetch } from './go-call-frame';
 
@@ -33,6 +34,9 @@ export async function createSnapshotInGo(workspacePath: string, message: string)
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         out = await res.json();
     } catch (error) {
+        // Go took the call and is still reading the folder: a second walk here
+        // would wait on the same files, without a limit (postmortem 691, #585).
+        if (String(error).includes('no answer from Go')) throw error;
         console.warn('[GoSnapshot] bridge failed, snapshotting here:', error);
         return undefined;
     }

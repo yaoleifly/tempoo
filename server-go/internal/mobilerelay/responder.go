@@ -404,6 +404,10 @@ func (r *Responder) openHTTPRequestLocked(req *jsonx.Object) func() {
 				r.send(frameOf("t", "herr", "id", rawID, "message", msg))
 			}
 		}
+		if !localPath(path) {
+			herr(badPath)
+			return
+		}
 		inProcess := path == HandoffApprovalPath || path == HandoffQuestionPath
 		rtcOffer := method == "POST" && path == rtcSignalPath
 		var whole []byte

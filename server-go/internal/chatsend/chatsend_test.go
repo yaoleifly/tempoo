@@ -224,7 +224,7 @@ func TestText(t *testing.T) {
 		{"/api/chat/12/send-text", `{}`, "text required"},
 		{"/api/chat/12/send-text", `{"text":"  \n"}`, "text required"},
 		{"/api/chat/12/send-text", `{"text":5}`, "text required"},
-		{"/api/chat/12/send-text", `{"text":"hi","platform":"slack"}`, "Unknown platform: use telegram, discord, feishu, lark, weixin or dingtalk"},
+		{"/api/chat/12/send-text", `{"text":"hi","platform":"slack"}`, "Unknown platform: use telegram, discord, feishu, lark, weixin, dingtalk or a plugin's channel (plugin:<plugin>:<channel>)"},
 		{"/api/chat/abc/send-text", `{"text":"hi"}`, "Invalid chatId"},
 		{"/api/chat/abc/send-text", `{"text":"hi","platform":"telegram"}`, "Invalid chatId"},
 	} {

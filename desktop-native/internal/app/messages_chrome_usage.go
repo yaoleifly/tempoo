@@ -126,7 +126,25 @@ func msgUsageSummary(m *api.Message) string {
 	if !msgMeta(m, "usage", &u) {
 		return ""
 	}
-	return msgUsageSummaryFromStats(u)
+	s := msgUsageSummaryFromStats(u)
+	if name := msgFallbackModel(m); name != "" && s != "" {
+		return name + " · " + s
+	}
+	return s
+}
+
+// msgFallbackModel names the backup model that wrote m (chat.fallbackModels),
+// "" for the conversation's own.
+func msgFallbackModel(m *api.Message) string {
+	var id string
+	if !msgMeta(m, "fallbackModel", &id) {
+		return ""
+	}
+	_, name, ok := strings.Cut(id, ":")
+	if !ok {
+		return id
+	}
+	return name
 }
 
 // msgUsageRows is usageRows: the rows that have a value.

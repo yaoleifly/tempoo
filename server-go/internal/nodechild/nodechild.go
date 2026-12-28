@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/ownports"
 )
 
 // watchdogEnv asks the child (electron/headless/server-entry.ts) to exit when
@@ -401,6 +403,7 @@ func (s *Supervisor) runOnce(ctx context.Context) error {
 		}
 		port = p
 	}
+	ownports.Add(port)
 	args := append([]string{s.cfg.Script}, s.cfg.Args...)
 	if s.cfg.BeforeStart != nil {
 		s.cfg.BeforeStart()

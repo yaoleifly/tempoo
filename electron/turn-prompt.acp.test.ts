@@ -24,7 +24,7 @@ const bytes = (s: string) => Buffer.byteLength(s, 'utf8');
 
 /** turn-skills.ts OTHER_SKILLS_INTRO_ACP (that module needs the database and the skills manager). */
 const OTHER_SKILLS_INTRO_ACP =
-    'Also installed and enabled, not picked for this message: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), read the SKILL.md at the path listed for it.';
+    'Also installed and enabled: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), read the SKILL.md at the path listed for it.';
 
 /** skillsManager.ts briefSkillDescription (that module needs the database too). */
 function brief(d: string): string {
@@ -154,6 +154,7 @@ describe('the system prompt of an ACP turn', () => {
         expect(dynamicContext).toContain('THREAD ID - Your current thread ID is: thread-1');
         expect(fileMemoryContext).toContain('FILE-BASED MEMORY');
         for (const s of ['EMOTION SYSTEM', 'FATIGUE', 'SELFIE ALBUM']) expect(dynamicContext).not.toContain(s);
+        expect(assembleBasePrompt(facts({ acp: true })).once).toBeUndefined();
         expect(assembleBasePrompt(facts()).dynamicContext).toContain('EMOTION SYSTEM');
     });
 

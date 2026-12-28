@@ -16,7 +16,11 @@ import java.util.Locale
 
 /** The locale dates are written in: the app's language when it is set
  *  apart from the system's. */
-internal fun uiLocale(): Locale = if (L10n.chinese) Locale.SIMPLIFIED_CHINESE else Locale.getDefault()
+internal fun uiLocale(): Locale = when {
+    L10n.chinese -> L10n.chineseLocale
+    L10n.korean -> Locale.KOREA
+    else -> Locale.getDefault()
+}
 
 /** The sections of the settled chats, newest first. Titles are English
  *  keys, translated where drawn. */
@@ -70,9 +74,10 @@ enum class AgentTimeSection(val title: String, val foldKey: String) {
         private val yearStripRe = Regex("^y+[^A-Za-z']*|[^A-Za-z']*y+$")
 
         /** The locale's short date with the year taken out: "M/d", "dd/MM",
-         *  Chinese "M月d日". */
+         *  Chinese "M月d日", Korean "M월 d일". */
         internal fun monthDayPattern(locale: Locale): String {
             if (locale.language == "zh" || locale.language == "ja") return "M月d日"
+            if (locale.language == "ko") return "M월 d일"
             val full = DateTimeFormatterBuilder.getLocalizedDateTimePattern(FormatStyle.SHORT, null, IsoChronology.INSTANCE, locale)
             val stripped = full.replace(yearStripRe, "").trim()
             return stripped.ifEmpty { "M/d" }
@@ -170,9 +175,13 @@ class AgentScrubGrid private constructor(
             var end = day(6)
             var month = today.minusDays(7).withDayOfMonth(1)
             val floor = oldest?.epochSecond ?: end
-            val chinese = locale.language == "zh" || locale.language == "ja"
-            val thisYear = DateTimeFormatter.ofPattern(if (chinese) "M月" else "LLLL", locale)
-            val otherYear = DateTimeFormatter.ofPattern(if (chinese) "y年M月" else "MMM y", locale)
+            val (monthOnly, monthAndYear) = when (locale.language) {
+                "zh", "ja" -> "M月" to "y年M月"
+                "ko" -> "M월" to "y년 M월"
+                else -> "LLLL" to "MMM y"
+            }
+            val thisYear = DateTimeFormatter.ofPattern(monthOnly, locale)
+            val otherYear = DateTimeFormatter.ofPattern(monthAndYear, locale)
             var guard = 0
             while (end > floor && guard < 120) {
                 val start = month.atStartOfDay(zone).toEpochSecond()

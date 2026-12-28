@@ -193,6 +193,13 @@ export function lastReplyOnPath(
     return { reply: null, unanswered: false };
 }
 
+// The renderer reads stopped. Both run-status readers use turnEndReason
+// once the live outcome is gone (including after Node parks). A model's
+// normal finish reason "stop" is a successful answer. Keep existing reasons.
+export function stoppedReplyMetadata(previous?: { turnEndReason?: string } | null) {
+    return previous?.turnEndReason ? { stopped: true } : { stopped: true, turnEndReason: 'abort' };
+}
+
 /** A stored reply's ending, for a turn the outcome log did not see (a restart). */
 export function outcomeFromReply(reply: ThreadReply | null): TurnOutcomeStatus | undefined {
     if (!reply) return undefined;

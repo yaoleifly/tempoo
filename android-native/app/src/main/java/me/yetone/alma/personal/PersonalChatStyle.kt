@@ -214,7 +214,7 @@ fun PersonalMurmurBubble(active: Boolean, modifier: Modifier = Modifier) {
 
 /** What she says to herself while she works. Short, plain, no pep talk. */
 object PersonalMurmurs {
-    enum class Language { En, Zh, Ja }
+    enum class Language { En, Zh, ZhHant, Ja, Ko }
 
     const val FIRST_DELAY = 2.5
     /** After this she's clearly on something longer; the lines change. */
@@ -222,8 +222,10 @@ object PersonalMurmurs {
 
     fun language(preferred: List<String> = preferredLanguages()): Language {
         val first = preferred.firstOrNull() ?: "en"
+        if (me.yetone.alma.support.L10n.isTraditional(java.util.Locale.forLanguageTag(first.replace('_', '-')))) return Language.ZhHant
         if (first.startsWith("zh")) return Language.Zh
         if (first.startsWith("ja")) return Language.Ja
+        if (first.startsWith("ko")) return Language.Ko
         return Language.En
     }
 
@@ -234,7 +236,9 @@ object PersonalMurmurs {
 
     fun lines(lang: Language, late: Boolean): List<String> = when (lang) {
         Language.Zh -> if (!late) listOf("嗯…", "我看一下", "稍等", "想想…", "让我理一理") else listOf("还在看", "有点绕", "再确认一下", "别急，在弄", "嗯…快了")
+        Language.ZhHant -> if (!late) listOf("嗯…", "我看一下", "稍等", "想想…", "讓我整理一下") else listOf("還在看", "有點複雜", "再確認一下", "別急，在處理了", "嗯…快了")
         Language.Ja -> if (!late) listOf("うーん…", "ちょっと見てみる", "少し待って", "考え中…", "整理してる") else listOf("まだ見てる", "ちょっとややこしい", "もう一回確認", "もう少し", "うん…")
+        Language.Ko -> if (!late) listOf("음…", "한번 볼게", "잠깐만", "생각 중…", "정리하는 중") else listOf("아직 보는 중", "좀 까다롭네", "다시 확인하는 중", "조금만 더", "음… 거의 다 됐어")
         Language.En -> if (!late) listOf("Hmm…", "Let me look", "One sec", "Thinking…", "Sorting it out") else listOf("Still on it", "Bit tricky", "Double-checking", "Hang on", "Hmm, nearly")
     }
 
@@ -302,12 +306,13 @@ fun PersonalTypingBubble(modifier: Modifier = Modifier) {
     val reduceMotion = LocalReduceMotion.current
     var t by remember { mutableFloatStateOf(0f) }
     if (!reduceMotion) {
+        val shown = me.yetone.alma.design.rememberOnScreen()
         LaunchedEffect(Unit) {
             // 60 fps is plenty for three dots; `t` is read only in the
             // draw, so a frame is a redraw, never a recomposition.
             // On one clock for all of them, so the bubble that takes over
             // goes on with the same wave ([typingDotsLeave]).
-            ambientFrames(Ambient.Move) { n -> t = TypingDots.beat(n) }
+            ambientFrames(shown, Ambient.Move) { n -> t = TypingDots.beat(n) }
         }
     }
     val ink = Theme.Personal.ink

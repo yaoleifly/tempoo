@@ -188,10 +188,7 @@ func exPart(pt api.Part) string {
 		}
 		return "File: " + name // a data: URL is the file itself
 	case pt.Type == "dynamic-tool" || strings.HasPrefix(pt.Type, "tool-"):
-		name := pt.ToolName
-		if name == "" {
-			name = strings.TrimPrefix(pt.Type, "tool-")
-		}
+		name := pt.WholeToolName()
 		var b strings.Builder
 		b.WriteString("**Tool: " + name + "**")
 		if in := exJSONText(pt.Input); in != "" {

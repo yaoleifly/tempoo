@@ -223,7 +223,7 @@ func TestHdcViewModeDockYieldsAgentTerminal(t *testing.T) {
 	a.post = func(fn func()) { fn() }
 	a.current, a.cv.page = "", "/agents"
 
-	dock := &artState{hd: true, tab: artTabTerminal, open: true}
+	dock := &artState{hd: true, tab: artTabTerminal, open: true, lastCurrent: "hd:local:p1"}
 	dock.term.active = artTermAgentID
 	artStatesMu.Lock()
 	artHdStates[a] = dock
@@ -296,4 +296,42 @@ func TestHdcViewModeDockYieldsAgentTerminal(t *testing.T) {
 		t.Fatal("artHdAgentTerm must remain available in filled dock mode")
 	}
 	a.artSetFill(false)
+}
+
+// A pi started with --no-session (X: @shenggxhz) never has a conversation to
+// show: the chat says why rather than that Alma can't tell the session yet.
+func TestHdcSaysWhyAnUnsavedPiHasNoChat(t *testing.T) {
+	fxWithLang(t, "en")
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/chat"):
+			_, _ = w.Write([]byte(`{"error":{"code":"session_not_saved","message":"session_not_saved"}}`))
+		case strings.HasSuffix(r.URL.Path, "/screen"):
+			_, _ = w.Write([]byte(`{"text":"> ","cols":100,"rows":30,"cursor":{"x":2,"y":0,"visible":true}}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer srv.Close()
+
+	a := New()
+	defer a.Close()
+	posted := make(chan func(), 256)
+	a.post = func(fn func()) { posted <- fn }
+	a.current, a.cv.page = "", "/agents"
+	pane := herdr.ChatPane{ID: "hc:t8k", Agent: "pi", SessionAgent: "pi", Cwd: "/tmp/proj", AgentStatus: "idle"}
+	sel := &hdcSel{HostID: "local", Backend: herdr.NewChatBackend("local", srv.URL), Pane: pane}
+	hdcTestSelect = func(*App) *hdcSel { return sel }
+	t.Cleanup(func() { hdcTestSelect = nil })
+	p := theme.Light()
+	tt := ui.NewTester(func(c *ui.Context) { a.hdcPane(c, p) }, 960, 640)
+	lgRunUntil(t, tt, posted, "why there is no chat", func() bool {
+		return strings.Contains(strings.Join(tt.Texts(), "\n"), "started with --no-session")
+	})
+	if all := strings.Join(tt.Texts(), "\n"); strings.Contains(all, "can't tell which") || strings.Contains(all, "doesn't share a transcript") {
+		t.Errorf("says something else too: %s", all)
+	}
+	hdcNoticeShot(t, tt, "pi-no-session")
 }

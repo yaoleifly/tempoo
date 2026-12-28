@@ -3,6 +3,8 @@
 package contract
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -11,13 +13,24 @@ import (
 
 // go-bridge(turnproject): a turn in a project with a card and a run
 // configuration carries the <project_card> block (Go's
-// workspaces.ServeTurnProject in go mode, renderProjectContext in node mode).
+// workspaces.ServeTurnProject in go mode, renderProjectContext in node mode),
+// and after it the AGENTS.md files on the way to its folder.
 func TestTurnProject(t *testing.T) {
 	c := newClient(t)
 	llm := ctLLM(t)
 	model := b5Provider(t, c, llm, "openai", nil, nil)
 	tag := uniq("ct-tproject")
-	w := ctWorkspace(t, c, ctTempDir(t))
+	outer := ctTempDir(t)
+	dir := filepath.Join(outer, "app")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for in, rule := range map[string]string{outer: "Outer rule ", dir: "App rule "} {
+		if err := os.WriteFile(filepath.Join(in, "AGENTS.md"), []byte(rule+tag+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := ctWorkspace(t, c, dir)
 	id, name := str(w["id"]), str(w["name"])
 	p := "/api/workspaces/" + esc(id)
 	c.put(p+"/project-card", map[string]any{
@@ -65,7 +78,8 @@ func TestTurnProject(t *testing.T) {
 	}
 	for _, s := range []string{
 		`Saved completion templates (enable one on request, never automatically): "ship".` + "\nCard updates: the confirmed card is the user's. To suggest changes run `alma project card propose " + id + " --focus",
-		"Never present a proposal as applied.\n</project_card>",
+		"Never present a proposal as applied.\n</project_card>\n<project_instructions>\n",
+		"\n\n# " + filepath.Join(outer, "AGENTS.md") + "\n\nOuter rule " + tag + "\n\n# " + filepath.Join(dir, "AGENTS.md") + "\n\nApp rule " + tag + "\n</project_instructions>",
 	} {
 		if !strings.Contains(body, s) {
 			t.Errorf("missing %q", s)

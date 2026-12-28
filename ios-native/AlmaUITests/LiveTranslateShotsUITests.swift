@@ -40,19 +40,20 @@ final class LiveTranslateShotsUITests: XCTestCase {
     /// `mixed`: p4's reply in English and Chinese into 简体中文 (HERDR_MIXED):
     /// the Chinese paragraphs are never asked for, so they stay as they are
     /// while the English ones next to them shimmer.
-    private func runHeld(_ mode: String, dark: Bool, mixed: Bool = false) throws {
+    private func runHeld(_ mode: String, dark: Bool, mixed: Bool = false, emphasis: String = "original") throws {
         try XCTSkipIf(env["DESIGN_SHOTS_DIR"] == nil, "no DESIGN_SHOTS_DIR")
         XCUIDevice.shared.appearance = dark ? .dark : .light
         let app = XCUIApplication()
-        app.launchArguments = ["-liveTranslation.mode", mode, "-liveTranslation.source", "auto", "-liveTranslation.target", "zh-Hans"]
+        app.launchArguments = ["-liveTranslation.mode", mode, "-liveTranslation.source", "auto", "-liveTranslation.target", "zh-Hans", "-liveTranslation.emphasis", emphasis]
         app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_HERDR_OPEN": "p4",
                                  (mixed ? "ALMA_DEV_HERDR_MIXED" : "ALMA_DEV_HERDR_LONG"): "1",
                                  "ALMA_DEV_TRANSLATE_URL": "fake", "ALMA_DEV_TRANSLATE_HOLD": "6"]
         app.launch()
-        let probe = mixed ? "I traced the flicker to the reset broadcast" : "before the menu has finished opening"
+        // The long chat opens at its end: the last reply is the one on screen.
+        let probe = mixed ? "I traced the flicker to the reset broadcast" : "Done with step"
         let reply = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", probe)).firstMatch
         XCTAssertTrue(reply.waitForExistence(timeout: 30))
-        let name = "ios-lt-\(mixed ? "mixed-" : "")\(mode)"
+        let name = "ios-lt-\(mixed ? "mixed-" : "")\(mode)\(emphasis == "translation" ? "-translationfirst" : "")"
         sleep(2)
         shot("\(name)-translating-\(dark ? "dark" : "light")")
         let translated = app.staticTexts.containing(NSPredicate(format: "label CONTAINS '（译）'")).firstMatch
@@ -70,6 +71,9 @@ final class LiveTranslateShotsUITests: XCTestCase {
     func testBilingualHeldLight() throws { try runHeld("bilingual", dark: false) }
     func testBilingualHeldDark() throws { try runHeld("bilingual", dark: true) }
     func testTranslationHeldLight() throws { try runHeld("translation", dark: false) }
+    /// Bilingual with the translation as the text to read: the original stays faded.
+    func testTranslationFirstLight() throws { try runHeld("bilingual", dark: false, emphasis: "translation") }
+    func testTranslationFirstDark() throws { try runHeld("bilingual", dark: true, emphasis: "translation") }
     func testMixedHeldLight() throws { try runHeld("bilingual", dark: false, mixed: true) }
 
     func testBilingualLight() throws { try run("bilingual", dark: false) }

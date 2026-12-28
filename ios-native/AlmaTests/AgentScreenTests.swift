@@ -548,6 +548,58 @@ final class PendingPromptTests: XCTestCase {
         XCTAssertEqual(AgentsModel.notificationKeys(allow: true, seen: seen, now: moved), ["up", "up", "enter"])
     }
 
+    /// Claude Code asks "Do you want to proceed?" of every command: Allow on
+    /// an older notification is for the command it showed.
+    func testAnAnswerIsForTheCommandTheNotificationShowed() throws {
+        func same(_ seen: String, _ now: String, line: UInt = #line) throws -> Bool {
+            try PendingPrompt.sameAsk(XCTUnwrap(PendingPrompt.parse(seen), line: line), on: seen,
+                                      XCTUnwrap(PendingPrompt.parse(now), line: line), on: now)
+        }
+        func claude(_ command: String, _ what: String) -> String {
+            "● Working on it\n\n" + String(repeating: "─", count: 60)
+                + "\n Bash command\n\n   \(command)\n   \(what)\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel · Tab to amend"
+        }
+        let build = claude("rm -rf build", "Remove the old build")
+        XCTAssertTrue(try same(build, build))
+        XCTAssertTrue(try same(String(build.components(separatedBy: "─\n")[1]), "earlier rows\n" + build))
+        XCTAssertFalse(try same(build, claude("git push --force", "Publish the fix")))
+        XCTAssertTrue(try same(build, build.replacingOccurrences(of: "❯ 1. Yes", with: "  1. Yes").replacingOccurrences(of: "  2. No", with: "❯ 2. No")))
+
+        func edit(_ line: String) -> String {
+            " Edit file\n a.txt\n╌╌╌╌╌╌\n 1 -old\n 1 +\(line)\n╌╌╌╌╌╌\n Do you want to make this edit to a.txt?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel"
+        }
+        XCTAssertTrue(try same(edit("new"), edit("new")))
+        XCTAssertFalse(try same(edit("new"), edit("something else")))
+
+        let run = try String(contentsOf: URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("desktop-native/internal/herdr/testdata/codex-screens/approve-run.txt"), encoding: .utf8)
+        XCTAssertTrue(try same(run, "• Ran ls\n\n" + run))
+        XCTAssertFalse(try same(run, run.replacingOccurrences(of: "rm -rf build", with: "rm -rf ~")))
+    }
+
+    /// A push with buttons carries a screen this app finds both answers on.
+    func testPushedScreensCanBeAnswered() throws {
+        struct Row: Decodable {
+            struct Out: Decodable { var screen: String }
+            var name: String
+            var out: Out?
+        }
+        let text = try String(contentsOf: URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("server-go/internal/herdr/testdata/alert-golden.jsonl"), encoding: .utf8)
+        var n = 0
+        for line in text.split(separator: "\n") {
+            let row = try JSONDecoder().decode(Row.self, from: Data(line.utf8))
+            guard row.name.hasPrefix("ask: "), let sent = row.out?.screen else { continue }
+            let p = try XCTUnwrap(PendingPrompt.parse(sent), row.name)
+            XCTAssertNotNil(AgentsModel.notificationKeys(allow: true, seen: p, now: p), row.name)
+            XCTAssertNotNil(AgentsModel.notificationKeys(allow: false, seen: p, now: p), row.name)
+            n += 1
+        }
+        XCTAssertGreaterThan(n, 8)
+    }
+
     func testNotificationKeysOnlyForTheSameQuestion() throws {
         let seen = try XCTUnwrap(PendingPrompt.parse(permission))
         let other = try XCTUnwrap(PendingPrompt.parse(permission.replacingOccurrences(of: "rm -rf build", with: "rm -rf /").replacingOccurrences(of: "rm commands", with: "git commands")))
@@ -848,12 +900,14 @@ final class HerdrPaneChatTests: XCTestCase {
     }
 
     /// An agy pane opens on its chat: the Mac names its conversation from
-    /// the lock agy holds. It has no resume the Mac can restart it with.
+    /// the lock agy holds, and opens it again with `agy --resume`
+    /// (X: @KasakiNeo).
     func testAgyOpensChat() {
         XCTAssertEqual(pane(#","agent":"agy""#)?.opensInChat, true)
         let named = pane(#","agent":"agy","agent_session":{"agent":"agy","kind":"id","value":"7b4b53b1-0bb4-4391-b86e-680cea68e587"}"#)
         XCTAssertEqual(named?.hasChat, true)
-        XCTAssertEqual(named?.canRestart, false)
+        XCTAssertEqual(named?.canRestart, true)
+        XCTAssertEqual(pane(#","agent":"agy""#)?.canRestart, false)
         XCTAssertEqual(named?.agentName, "Antigravity")
     }
 

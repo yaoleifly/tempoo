@@ -34,7 +34,7 @@ func (b *Board) json() *jsonx.Object {
 	o.Set("follow", b.Follow)
 	o.Set("createdAt", b.CreatedAt)
 	o.Set("updatedAt", b.UpdatedAt)
-	for _, f := range [][2]string{{"workspace", b.Workspace}, {"cwd", b.Cwd}, {"agent", b.Agent}, {"model", b.Model}} {
+	for _, f := range [][2]string{{"workspace", b.Workspace}, {"workspaceFolder", b.WorkspaceFolder}, {"cwd", b.Cwd}, {"agent", b.Agent}, {"model", b.Model}} {
 		if f[1] != "" {
 			o.Set(f[0], f[1])
 		}
@@ -121,7 +121,7 @@ func (c *Card) fields(view bool) *jsonx.Object {
 	o.Set("order", c.Order)
 	o.Set("createdAt", c.CreatedAt)
 	o.Set("updatedAt", c.UpdatedAt)
-	for _, f := range [][2]string{{"workspace", c.Workspace}, {"cwd", c.Cwd}, {"agent", c.Agent}, {"model", c.Model}, {"reasoningEffort", c.ReasoningEffort}} {
+	for _, f := range [][2]string{{"workspace", c.Workspace}, {"workspaceFolder", c.WorkspaceFolder}, {"cwd", c.Cwd}, {"agent", c.Agent}, {"model", c.Model}, {"reasoningEffort", c.ReasoningEffort}} {
 		if f[1] != "" {
 			o.Set(f[0], f[1])
 		}
@@ -216,7 +216,7 @@ func (s *Service) load() {
 			continue
 		}
 		b := &Board{
-			ID: str(o, "id"), Name: str(o, "name"), Workspace: str(o, "workspace"), Cwd: str(o, "cwd"), Agent: str(o, "agent"),
+			ID: str(o, "id"), Name: str(o, "name"), Workspace: str(o, "workspace"), WorkspaceFolder: str(o, "workspaceFolder"), Cwd: str(o, "cwd"), Agent: str(o, "agent"),
 			Model: str(o, "model"), Parallel: int(num(o, "parallel")), Pause: str(o, "pause"), Follow: o.Val("follow") == true,
 			CreatedAt: str(o, "createdAt"), UpdatedAt: str(o, "updatedAt"), ProjectDir: str(o, "projectDir"),
 		}
@@ -245,7 +245,7 @@ func (s *Service) load() {
 		}
 		c := &Card{
 			ID: str(o, "id"), BoardID: str(o, "boardId"), Title: str(o, "title"), Body: str(o, "body"), Column: str(o, "column"),
-			Order: int(num(o, "order")), Workspace: str(o, "workspace"), Cwd: str(o, "cwd"), Agent: str(o, "agent"), Model: str(o, "model"),
+			Order: int(num(o, "order")), Workspace: str(o, "workspace"), WorkspaceFolder: str(o, "workspaceFolder"), Cwd: str(o, "cwd"), Agent: str(o, "agent"), Model: str(o, "model"),
 			ReasoningEffort: str(o, "reasoningEffort"),
 			LastReply:       strPtr(o, "lastReply"), Error: strPtr(o, "error"), CreatedAt: str(o, "createdAt"), UpdatedAt: str(o, "updatedAt"),
 			StartedAt: str(o, "startedAt"), FinishedAt: str(o, "finishedAt"),

@@ -19,7 +19,15 @@ const artGitPoll = 5 * time.Second
 
 // artGitState is the tab's own state.
 type artGitState struct {
-	ws string // the workspace this state is for
+	ws   string // the workspace this state is for
+	repo string // the repository inside it, "" for the folder itself (artifacts_git_repos.go)
+
+	repos      []api.ArtGitRepo
+	reposBusy  bool
+	reposKnown bool      // the first answer is in, whatever it was
+	reposAt    time.Time // when they were last asked for
+	repoOpen   bool
+	repoPres   presence
 
 	// status (useSWR git-status)
 	status     *api.ArtGitStatus
@@ -53,6 +61,7 @@ type artGitState struct {
 	committing bool
 	generating bool
 	commitErr  string
+	unpushed   *artGUnpushed
 	focusMsg   bool
 
 	// GitChangesSection
@@ -90,6 +99,9 @@ type artGitState struct {
 	detailBusy bool
 	detailFor  string
 	detailSc   ui.ScrollState
+	detailY    float32 // where detailSc's content starts in the window, last frame
+	detailXs   map[string]*ui.ScrollState // how far each file is scrolled sideways
+	fileSc     ui.ScrollState
 	detailJump string  // the file block to scroll to
 	// detailFiles is detail's diff parsed, once per detail (detailOf).
 	detailFiles []artGDiffFile
@@ -140,14 +152,21 @@ type artGitState struct {
 	postMergeErr  string
 
 	sc ui.ScrollState
+	// contentY is where sc's content starts in the window, from the last
+	// frame; rowsSeen asks for a frame when an empty box is painted, and
+	// rowsBuilt counts the files' rows built (artGRows).
+	contentY  float32
+	rowsSeen  func(*ui.Painter, ui.Rect)
+	rowsBuilt int
 }
 
 func (st *artGitState) bind(a *App, s *artState) {
-	*st = artGitState{ws: s.wsID, status: s.git, histLimit: 10}
+	*st = artGitState{ws: s.wsID, repo: s.gitRepo(s.wsID), status: s.git, histLimit: 10}
 	if s.git != nil {
 		st.lastBranch = artGStr(s.git.Branch)
 	}
 	st.loadWorkspace(a, s)
+	a.artGLoadRepos(s)
 }
 
 func (st *artGitState) leave(a *App, s *artState) {
@@ -171,18 +190,19 @@ func artGStr(p *string) string {
 	return *p
 }
 
-// artGGo runs work off the UI thread for the workspace the tab is on and
-// applies what it returns there, unless the dock left that workspace.
+// artGGo runs work off the UI thread for the workspace the tab is on, and
+// the repository chosen in it, and applies what it returns there, unless the
+// dock left that one.
 func (a *App) artGGo(s *artState, work func(c *api.Client, ws string) func()) {
 	c := s.cl(a)
-	ws := s.wsID
+	ws, repo := s.wsID, s.gitp.repo
 	if c == nil || ws == "" {
 		return
 	}
 	go func() {
-		apply := artGWork(work, c, ws)
+		apply := artGWork(work, c.InRepo(repo), ws)
 		a.update(func() {
-			if s.wsID != ws || s.gitp.ws != ws || apply == nil {
+			if s.wsID != ws || s.gitp.ws != ws || s.gitp.repo != repo || apply == nil {
 				return
 			}
 			apply()
@@ -193,6 +213,9 @@ func (a *App) artGGo(s *artState, work func(c *api.Client, ws string) func()) {
 // loadWorkspace reads isWorktree / worktreeBranch, then gh's status and
 // the rebase state for a worktree.
 func (st *artGitState) loadWorkspace(a *App, s *artState) {
+	if st.repo != "" {
+		return // a worktree is a repository's own workspace
+	}
 	a.artGGo(s, func(c *api.Client, ws string) func() {
 		info, err := c.ArtWorktree(a.ctx, ws)
 		if err != nil || info == nil || !info.IsWorktree {
@@ -224,6 +247,7 @@ func (a *App) artGRefresh(s *artState, fetch bool) {
 	st.statusBusy = true
 	st.statusAt = time.Now().Add(artGitPoll)
 	worktree := st.worktree
+	unpushed := st.unpushed
 	a.artGGo(s, func(c *api.Client, ws string) func() {
 		g, err := c.ArtGitStatus(a.ctx, ws, fetch)
 		var rb *api.ArtRebaseStatus
@@ -238,17 +262,28 @@ func (a *App) artGRefresh(s *artState, fetch bool) {
 				}
 				return
 			}
-			st.statusErr = false
-			st.status = g
-			s.git = g
 			if rb != nil {
 				st.rebase = rb
 			}
-			if b := artGStr(g.Branch); b != st.lastBranch {
+			// Both servers answer a git status that failed or timed out with
+			// no branch. What the last one said still holds.
+			if g.IsGitRepo && g.Branch == nil && st.status != nil {
+				return
+			}
+			st.statusErr = false
+			st.status = g
+			s.git = g
+			if b := artGStr(g.Branch); b != "" && b != st.lastBranch {
 				if st.lastBranch != "" {
 					st.histAt = time.Time{}
 				}
+				st.unpushed = nil
 				st.lastBranch = b
+			}
+			// Pushed from somewhere else. A status asked for before the
+			// commit doesn't know of it yet.
+			if st.unpushed == unpushed && artGStr(g.Upstream) != "" && g.Ahead == 0 {
+				st.unpushed = nil
 			}
 		}
 	})
@@ -296,6 +331,10 @@ func (a *App) artGPoll(c *ui.Context, s *artState) {
 	if st.status != nil && st.status.IsGitRepo && !st.histBusy && !now.Before(st.histAt) {
 		a.artGLoadHistory(s)
 	}
+	// A repository may be cloned into a folder that isn't one.
+	if st.status != nil && !st.status.IsGitRepo && now.Sub(st.reposAt) > artGReposEvery {
+		a.artGLoadRepos(s)
+	}
 	next := st.statusAt
 	if st.histAt.Before(next) && !st.histAt.IsZero() {
 		next = st.histAt
@@ -322,8 +361,12 @@ func (a *App) artCommitTab(c *ui.Context, p *theme.Palette, s *artState) {
 		return
 	}
 	a.artGPoll(c, s)
+	if st.selFile == nil && st.selCommit == "" {
+		a.artGRepoRow(c, p, s)
+	}
 	switch {
-	case st.status == nil && !st.statusErr:
+	case st.status == nil && !st.statusErr,
+		st.status != nil && !st.status.IsGitRepo && !st.reposKnown:
 		ui.Row(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 			artGIcon(c, artGILoader2, 13, p.MutedForeground, true).Margin(0, 6.5, 0, 0)
 			ui.Text(c, i18n.T("artifactsUi.loadingGitStatus", "Loading git status...")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
@@ -374,7 +417,12 @@ func (a *App) artGMain(c *ui.Context, p *theme.Palette, s *artState) {
 	}
 	canPR := st.worktree && st.gh != nil && st.gh.IsAuthenticated
 	ui.Scroll(c.Key("art-git-scroll")).TrackScroll(&st.sc).Grow(1).Shrink(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Column(c).FillWidth().Padding(9.75).Gap(13).MinWidth(0).Children(func() {
+		in := ui.Column(c).FillWidth().Padding(9.75).Gap(13).MinWidth(0)
+		st.contentY = in.LayoutBounds().Y
+		in.Children(func() {
+			if st.unpushed != nil {
+				a.artGPushNotice(c, p, s)
+			}
 			if canPR && st.wtBranch != "" {
 				a.artGPRSection(c, p, s)
 			}

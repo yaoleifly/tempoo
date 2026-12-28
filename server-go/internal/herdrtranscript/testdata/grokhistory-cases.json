@@ -1808,6 +1808,521 @@
      "cat": "deep/er/copies/01a19751-b6a2-7172-b233-ebb9aaac02ba.jsonl"
     }
    ]
+  },
+  {
+   "name": "agent host tools",
+   "steps": [
+    {
+     "tool": {
+      "name": "Shell",
+      "args": {
+       "command": "ls",
+       "description": "List"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "Shell",
+      "args": {
+       "command": "ls"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "Read",
+      "args": {
+       "path": "a.txt",
+       "offset": 3,
+       "limit": 4
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "Read",
+      "args": {
+       "file_path": "b.txt",
+       "path": "a.txt"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "Write",
+      "args": {
+       "path": "a.txt",
+       "contents": "x"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "Write",
+      "args": {
+       "file_path": "a.txt",
+       "content": ""
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "StrReplace",
+      "args": {
+       "path": "a.txt",
+       "old_string": "x",
+       "new_string": "y"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "StrReplace",
+      "args": {
+       "path": "a.txt",
+       "replace_all": true
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "List",
+      "args": {
+       "path": "src"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "LS",
+      "args": {
+       "target_directory": "src"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "List",
+      "args": {}
+     }
+    },
+    {
+     "tool": {
+      "name": "Delete",
+      "args": {
+       "path": "a.txt"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "Glob",
+      "args": {
+       "glob_pattern": "*.go",
+       "target_directory": "src"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "Glob",
+      "args": {
+       "pattern": "*.ts"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "WebSearch",
+      "args": {
+       "search_term": "alma"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "Task",
+      "args": {
+       "description": "Look",
+       "prompt": "Look at it",
+       "subagent_type": "explore"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "AskQuestion",
+      "args": {
+       "title": "T",
+       "questions": [
+        {
+         "id": "1",
+         "prompt": "Which?",
+         "options": [
+          {
+           "id": "a",
+           "label": "A"
+          }
+         ]
+        },
+        {
+         "question": "Why?"
+        },
+        3
+       ]
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "AskQuestion",
+      "args": {
+       "questions": "no"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "Grep",
+      "args": {
+       "pattern": "x",
+       "path": "src"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "ReadLints",
+      "args": {
+       "paths": [
+        "a"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "agent host lines",
+   "steps": [
+    {
+     "write": {
+      "path": "g/agent-host/projects/Users-me-my-proj-a/agent-transcripts/01a19751-b6a2-7172-b233-ebb9aaac02ba/01a19751-b6a2-7172-b233-ebb9aaac02ba.jsonl",
+      "text": "{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"<user_info>\\nOS Version: macos\\n</user_info>\"}]}}\n{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"<user_query>\\n你好\\n</user_query>\"}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"你好！\\n\\n[REDACTED]\"}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"[REDACTED]\"}]}}\n{\"type\":\"turn_ended\",\"status\":\"success\"}\n{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"<user_query>\\nSum a.txt\\n</user_query>\"},{\"type\":\"image\"}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Reading it.\"},{\"type\":\"tool_use\",\"id\":\"call_1\",\"name\":\"Read\",\"input\":{\"path\":\"/Users/me/my.proj_a/a.txt\"}}]}}\n{\"role\":\"tool\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"call_1\",\"content\":[{\"type\":\"text\",\"text\":\"alpha=1\"}]}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Shell\",\"input\":{\"command\":\"cat a.txt\",\"description\":\"Show a.txt\"}}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Shell\",\"input\":{\"command\":\"cat a.txt\",\"description\":\"Show a.txt\"}}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"thinking\",\"thinking\":\"It holds 1.\"},{\"type\":\"text\",\"text\":\"The sum is **1**.\"}]}}\n{\"type\":\"metadata\",\"metadata\":{\"overview\":\"Sums\"}}\nnot json\n\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"call_2\",\"name\":\"Shell\",\"input\":{\"command\":\"exit 1\"}}]}}\n{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"call_2\",\"content\":\"boom\",\"is_error\":true}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":\"plain\"}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"call_3\",\"name\":\"Write\",\"input\":{\"path\":\"b.txt\",\"contents\":\"2\"}}]}}\n{\"type\":\"turn_ended\",\"status\":\"aborted\"}\n"
+     }
+    },
+    {
+     "lines": "@DIR@/g/agent-host/projects/Users-me-my-proj-a/agent-transcripts/01a19751-b6a2-7172-b233-ebb9aaac02ba"
+    },
+    {
+     "write": {
+      "path": "m/0123456789ab-01a19751-b6a2-7172-b233-ebb9aaac02ba/01a19751-b6a2-7172-b233-ebb9aaac02ba.jsonl",
+      "text": "{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}}\n"
+     }
+    },
+    {
+     "lines": "@DIR@/m/0123456789ab-01a19751-b6a2-7172-b233-ebb9aaac02ba"
+    },
+    {
+     "write": {
+      "path": "g/agent-host/projects/Users-me-my-proj-a/agent-transcripts/01a19751-b6a2-7172-b233-ebb9aaac02bb/01a19751-b6a2-7172-b233-ebb9aaac02bb.jsonl",
+      "text": "{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"ha"
+     }
+    },
+    {
+     "lines": "@DIR@/g/agent-host/projects/Users-me-my-proj-a/agent-transcripts/01a19751-b6a2-7172-b233-ebb9aaac02bb"
+    },
+    {
+     "write": {
+      "path": "g/agent-host/projects/Users-me-my-proj-a/agent-transcripts/01a19751-b6a2-7172-b233-ebb9aaac02bc/01a19751-b6a2-7172-b233-ebb9aaac02bc.jsonl",
+      "text": ""
+     }
+    },
+    {
+     "lines": "@DIR@/g/agent-host/projects/Users-me-my-proj-a/agent-transcripts/01a19751-b6a2-7172-b233-ebb9aaac02bc"
+    },
+    {
+     "lines": "@DIR@/g/agent-host/projects/none"
+    }
+   ]
+  },
+  {
+   "name": "agent host finding",
+   "steps": [
+    {
+     "write": {
+      "path": "g/agent-host/projects/Users-me-my-proj-a/agent-transcripts/01a19751-b6a2-7172-b233-ebb9aaac02ba/01a19751-b6a2-7172-b233-ebb9aaac02ba.jsonl",
+      "text": "{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"<user_info>\\nOS Version: macos\\n</user_info>\"}]}}\n{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"<user_query>\\n你好\\n</user_query>\"}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"你好！\\n\\n[REDACTED]\"}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"[REDACTED]\"}]}}\n{\"type\":\"turn_ended\",\"status\":\"success\"}\n{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"<user_query>\\nSum a.txt\\n</user_query>\"},{\"type\":\"image\"}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Reading it.\"},{\"type\":\"tool_use\",\"id\":\"call_1\",\"name\":\"Read\",\"input\":{\"path\":\"/Users/me/my.proj_a/a.txt\"}}]}}\n{\"role\":\"tool\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"call_1\",\"content\":[{\"type\":\"text\",\"text\":\"alpha=1\"}]}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Shell\",\"input\":{\"command\":\"cat a.txt\",\"description\":\"Show a.txt\"}}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Shell\",\"input\":{\"command\":\"cat a.txt\",\"description\":\"Show a.txt\"}}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"thinking\",\"thinking\":\"It holds 1.\"},{\"type\":\"text\",\"text\":\"The sum is **1**.\"}]}}\n{\"type\":\"metadata\",\"metadata\":{\"overview\":\"Sums\"}}\nnot json\n\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"call_2\",\"name\":\"Shell\",\"input\":{\"command\":\"exit 1\"}}]}}\n{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"call_2\",\"content\":\"boom\",\"is_error\":true}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":\"plain\"}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"call_3\",\"name\":\"Write\",\"input\":{\"path\":\"b.txt\",\"contents\":\"2\"}}]}}\n{\"type\":\"turn_ended\",\"status\":\"aborted\"}\n",
+      "mtime": 1700000001000
+     }
+    },
+    {
+     "write": {
+      "path": "g/agent-host/projects/Users-me-my-proj-a/agent-transcripts/01a19751-b6a2-7172-b233-ebb9aaac02ba/subagents/01a19751-b6a2-7172-b233-ebb9aaac02bd.jsonl",
+      "text": "{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"<user_info>\\nOS Version: macos\\n</user_info>\"}]}}\n{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"<user_query>\\n你好\\n</user_query>\"}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"你好！\\n\\n[REDACTED]\"}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"[REDACTED]\"}]}}\n{\"type\":\"turn_ended\",\"status\":\"success\"}\n{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"<user_query>\\nSum a.txt\\n</user_query>\"},{\"type\":\"image\"}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Reading it.\"},{\"type\":\"tool_use\",\"id\":\"call_1\",\"name\":\"Read\",\"input\":{\"path\":\"/Users/me/my.proj_a/a.txt\"}}]}}\n{\"role\":\"tool\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"call_1\",\"content\":[{\"type\":\"text\",\"text\":\"alpha=1\"}]}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Shell\",\"input\":{\"command\":\"cat a.txt\",\"description\":\"Show a.txt\"}}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Shell\",\"input\":{\"command\":\"cat a.txt\",\"description\":\"Show a.txt\"}}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"thinking\",\"thinking\":\"It holds 1.\"},{\"type\":\"text\",\"text\":\"The sum is **1**.\"}]}}\n{\"type\":\"metadata\",\"metadata\":{\"overview\":\"Sums\"}}\nnot json\n\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"call_2\",\"name\":\"Shell\",\"input\":{\"command\":\"exit 1\"}}]}}\n{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"call_2\",\"content\":\"boom\",\"is_error\":true}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":\"plain\"}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"call_3\",\"name\":\"Write\",\"input\":{\"path\":\"b.txt\",\"contents\":\"2\"}}]}}\n{\"type\":\"turn_ended\",\"status\":\"aborted\"}\n",
+      "mtime": 1700000009000
+     }
+    },
+    {
+     "write": {
+      "path": "g/agent-host/projects/Users-me-my-proj-a/agent-transcripts/01a19751-b6a2-7172-b233-ebb9aaac02bc/other.jsonl",
+      "text": "{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"<user_info>\\nOS Version: macos\\n</user_info>\"}]}}\n{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"<user_query>\\n你好\\n</user_query>\"}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"你好！\\n\\n[REDACTED]\"}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"[REDACTED]\"}]}}\n{\"type\":\"turn_ended\",\"status\":\"success\"}\n{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"<user_query>\\nSum a.txt\\n</user_query>\"},{\"type\":\"image\"}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Reading it.\"},{\"type\":\"tool_use\",\"id\":\"call_1\",\"name\":\"Read\",\"input\":{\"path\":\"/Users/me/my.proj_a/a.txt\"}}]}}\n{\"role\":\"tool\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"call_1\",\"content\":[{\"type\":\"text\",\"text\":\"alpha=1\"}]}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Shell\",\"input\":{\"command\":\"cat a.txt\",\"description\":\"Show a.txt\"}}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Shell\",\"input\":{\"command\":\"cat a.txt\",\"description\":\"Show a.txt\"}}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"thinking\",\"thinking\":\"It holds 1.\"},{\"type\":\"text\",\"text\":\"The sum is **1**.\"}]}}\n{\"type\":\"metadata\",\"metadata\":{\"overview\":\"Sums\"}}\nnot json\n\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"call_2\",\"name\":\"Shell\",\"input\":{\"command\":\"exit 1\"}}]}}\n{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"call_2\",\"content\":\"boom\",\"is_error\":true}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":\"plain\"}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"call_3\",\"name\":\"Write\",\"input\":{\"path\":\"b.txt\",\"contents\":\"2\"}}]}}\n{\"type\":\"turn_ended\",\"status\":\"aborted\"}\n",
+      "mtime": 1700000009000
+     }
+    },
+    {
+     "write": {
+      "path": "g/agent-host/projects/Users-me-my-proj-ab/agent-transcripts/01a19751-b6a2-7172-b233-ebb9aaac02bb/01a19751-b6a2-7172-b233-ebb9aaac02bb.jsonl",
+      "text": "{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"<user_info>\\nOS Version: macos\\n</user_info>\"}]}}\n{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"<user_query>\\n你好\\n</user_query>\"}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"你好！\\n\\n[REDACTED]\"}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"[REDACTED]\"}]}}\n{\"type\":\"turn_ended\",\"status\":\"success\"}\n{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"<user_query>\\nSum a.txt\\n</user_query>\"},{\"type\":\"image\"}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Reading it.\"},{\"type\":\"tool_use\",\"id\":\"call_1\",\"name\":\"Read\",\"input\":{\"path\":\"/Users/me/my.proj_a/a.txt\"}}]}}\n{\"role\":\"tool\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"call_1\",\"content\":[{\"type\":\"text\",\"text\":\"alpha=1\"}]}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Shell\",\"input\":{\"command\":\"cat a.txt\",\"description\":\"Show a.txt\"}}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Shell\",\"input\":{\"command\":\"cat a.txt\",\"description\":\"Show a.txt\"}}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"thinking\",\"thinking\":\"It holds 1.\"},{\"type\":\"text\",\"text\":\"The sum is **1**.\"}]}}\n{\"type\":\"metadata\",\"metadata\":{\"overview\":\"Sums\"}}\nnot json\n\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"call_2\",\"name\":\"Shell\",\"input\":{\"command\":\"exit 1\"}}]}}\n{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"call_2\",\"content\":\"boom\",\"is_error\":true}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":\"plain\"}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"call_3\",\"name\":\"Write\",\"input\":{\"path\":\"b.txt\",\"contents\":\"2\"}}]}}\n{\"type\":\"turn_ended\",\"status\":\"aborted\"}\n",
+      "mtime": 1700000008000
+     }
+    },
+    {
+     "write": {
+      "path": "g/agent-host/projects/Users-me-work-a-very-long-folder-name-with-another-l-0a1b2c3/agent-transcripts/01a19751-b6a2-7172-b233-ebb9aaac02bc/01a19751-b6a2-7172-b233-ebb9aaac02bc.jsonl",
+      "text": "{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"<user_info>\\nOS Version: macos\\n</user_info>\"}]}}\n{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"<user_query>\\n你好\\n</user_query>\"}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"你好！\\n\\n[REDACTED]\"}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"[REDACTED]\"}]}}\n{\"type\":\"turn_ended\",\"status\":\"success\"}\n{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"<user_query>\\nSum a.txt\\n</user_query>\"},{\"type\":\"image\"}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Reading it.\"},{\"type\":\"tool_use\",\"id\":\"call_1\",\"name\":\"Read\",\"input\":{\"path\":\"/Users/me/my.proj_a/a.txt\"}}]}}\n{\"role\":\"tool\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"call_1\",\"content\":[{\"type\":\"text\",\"text\":\"alpha=1\"}]}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Shell\",\"input\":{\"command\":\"cat a.txt\",\"description\":\"Show a.txt\"}}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Shell\",\"input\":{\"command\":\"cat a.txt\",\"description\":\"Show a.txt\"}}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"thinking\",\"thinking\":\"It holds 1.\"},{\"type\":\"text\",\"text\":\"The sum is **1**.\"}]}}\n{\"type\":\"metadata\",\"metadata\":{\"overview\":\"Sums\"}}\nnot json\n\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"call_2\",\"name\":\"Shell\",\"input\":{\"command\":\"exit 1\"}}]}}\n{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"call_2\",\"content\":\"boom\",\"is_error\":true}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":\"plain\"}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"call_3\",\"name\":\"Write\",\"input\":{\"path\":\"b.txt\",\"contents\":\"2\"}}]}}\n{\"type\":\"turn_ended\",\"status\":\"aborted\"}\n",
+      "mtime": 1700000007000
+     }
+    },
+    {
+     "sessionDir": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02ba",
+      "sessions": "@DIR@/g/sessions"
+     }
+    },
+    {
+     "sessionDir": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02bb",
+      "sessions": "@DIR@/g/sessions"
+     }
+    },
+    {
+     "sessionDir": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02bd",
+      "sessions": "@DIR@/g/sessions"
+     }
+    },
+    {
+     "sessionDir": {
+      "id": "none",
+      "sessions": "@DIR@/g/sessions"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "/Users/me/my.proj_a",
+      "since": 0,
+      "sessions": "@DIR@/g/sessions",
+      "platform": "darwin"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "/Users/me/my.proj_a/",
+      "since": 0,
+      "sessions": "@DIR@/g/sessions",
+      "platform": "darwin"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "/users/me/my.proj_a",
+      "since": 0,
+      "sessions": "@DIR@/g/sessions",
+      "platform": "darwin"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "/users/me/my.proj_a",
+      "since": 0,
+      "sessions": "@DIR@/g/sessions",
+      "platform": "win32"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "/Users/me/my.proj_a",
+      "since": 1700000001001,
+      "sessions": "@DIR@/g/sessions",
+      "platform": "darwin"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "/Users/me",
+      "since": 0,
+      "sessions": "@DIR@/g/sessions",
+      "platform": "darwin"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "",
+      "since": 0,
+      "sessions": "@DIR@/g/sessions",
+      "platform": "darwin"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "/",
+      "since": 0,
+      "sessions": "@DIR@/g/sessions",
+      "platform": "darwin"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "/Users/me/work/a-very-long-folder-name/with-another-long-one/and-more",
+      "since": 0,
+      "sessions": "@DIR@/g/sessions",
+      "platform": "darwin"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "/Users/me/work/a-very-long-folder-name/with-another-long-one/and-more-still",
+      "since": 0,
+      "sessions": "@DIR@/g/sessions",
+      "platform": "darwin"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "/Users/me/work/a-very-long-folder-name",
+      "since": 0,
+      "sessions": "@DIR@/g/sessions",
+      "platform": "darwin"
+     }
+    },
+    {
+     "write": {
+      "path": "g/sessions/%2FUsers%2Fme%2Fmy.proj_a/01a19751-b6a2-7172-b233-ebb9aaac02bb/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"q\"}\n",
+      "mtime": 1700000002000
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "/Users/me/my.proj_a",
+      "since": 0,
+      "sessions": "@DIR@/g/sessions",
+      "platform": "darwin"
+     }
+    },
+    {
+     "sessionDir": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02bb",
+      "sessions": "@DIR@/g/sessions"
+     }
+    },
+    {
+     "write": {
+      "path": "g/sessions/%2FUsers%2Fme%2Fmy.proj_a/01a19751-b6a2-7172-b233-ebb9aaac02ba/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"q\"}\n",
+      "mtime": 1700000000000
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "/Users/me/my.proj_a",
+      "since": 0,
+      "sessions": "@DIR@/g/sessions",
+      "platform": "darwin"
+     }
+    },
+    {
+     "sessionDir": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02ba",
+      "sessions": "@DIR@/g/sessions"
+     }
+    },
+    {
+     "touch": {
+      "path": "g/agent-host/projects/Users-me-my-proj-a/agent-transcripts/01a19751-b6a2-7172-b233-ebb9aaac02ba/01a19751-b6a2-7172-b233-ebb9aaac02ba.jsonl",
+      "mtime": 1700000003000
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "/Users/me/my.proj_a",
+      "since": 0,
+      "sessions": "@DIR@/g/sessions",
+      "platform": "darwin"
+     }
+    },
+    {
+     "touch": {
+      "path": "g/sessions/%2FUsers%2Fme%2Fmy.proj_a/01a19751-b6a2-7172-b233-ebb9aaac02ba/chat_history.jsonl",
+      "mtime": 1700000004000
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "/Users/me/my.proj_a",
+      "since": 1700000003500,
+      "sessions": "@DIR@/g/sessions",
+      "platform": "darwin"
+     }
+    },
+    {
+     "sessionDir": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02ba",
+      "sessions": "@DIR@/g/sessions"
+     }
+    }
+   ]
+  },
+  {
+   "name": "agent host copies",
+   "steps": [
+    {
+     "write": {
+      "path": "g/agent-host/projects/Users-me-my-proj-a/agent-transcripts/01a19751-b6a2-7172-b233-ebb9aaac02ba/01a19751-b6a2-7172-b233-ebb9aaac02ba.jsonl",
+      "text": "{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"<user_query>\\nhi\\n</user_query>\"}]}}\n{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Shell\",\"input\":{\"command\":\"ls\"}}]}}\n",
+      "mtime": 1700000001000
+     }
+    },
+    {
+     "copy": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02ba",
+      "sessions": "@DIR@/g/sessions",
+      "dir": "@DIR@/copies"
+     }
+    },
+    {
+     "cat": "copies/agent-host/01a19751-b6a2-7172-b233-ebb9aaac02ba.jsonl"
+    },
+    {
+     "append": {
+      "path": "g/agent-host/projects/Users-me-my-proj-a/agent-transcripts/01a19751-b6a2-7172-b233-ebb9aaac02ba/01a19751-b6a2-7172-b233-ebb9aaac02ba.jsonl",
+      "text": "{\"role\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Done.\"}]}}\n{\"type\":\"turn_ended\",\"status\":\"success\"}\n",
+      "mtime": 1700000002000
+     }
+    },
+    {
+     "copy": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02ba",
+      "sessions": "@DIR@/g/sessions",
+      "dir": "@DIR@/copies"
+     }
+    },
+    {
+     "cat": "copies/agent-host/01a19751-b6a2-7172-b233-ebb9aaac02ba.jsonl"
+    },
+    {
+     "copy": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02ba",
+      "sessions": "@DIR@/g/sessions",
+      "dir": "@DIR@/copies"
+     }
+    },
+    {
+     "cat": "copies/01a19751-b6a2-7172-b233-ebb9aaac02ba.jsonl"
+    }
+   ]
   }
  ]
 }

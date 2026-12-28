@@ -861,3 +861,67 @@ func TestSubagentReactiveCompactionOnContextOverflow(t *testing.T) {
 		t.Fatalf("context-limits.json = %s, want zai:glm-5 rejectedAt 131755", string(rawLimits))
 	}
 }
+
+// A reply that breaks off while the model is still thinking (the stream just
+// closes, no finish reason) is asked for again; it used to end the run with
+// "finished without writing a final answer … Finish reason: other" (Discord:
+// xiaoyumuxi).
+func TestSubagentAsksACutReplyAgain(t *testing.T) {
+	call := sse(chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"echo","arguments":"{\"text\":\"hi\"}"}}]}`, ""),
+		chunk(`{}`, "tool_calls"), usageChunk)
+	cut := func(w http.ResponseWriter, f http.Flusher) { // and the connection closes
+		_, _ = w.Write([]byte(chunk(`{"role":"assistant","reasoning_content":"let me look at"}`, "")))
+		f.Flush()
+	}
+	answer := sse(chunk(`{"role":"assistant","content":"all done"}`, ""), chunk(`{}`, "stop"), usageChunk)
+	run := func(t *testing.T, maxSteps int, script ...func(http.ResponseWriter, http.Flusher)) (*llm, subEvent) {
+		l := &llm{script: script}
+		events := runSub(t, l, map[string]any{
+			"runId": "cut-" + t.Name(), "threadId": "t1", "providerId": "p1", "modelId": "m", "prompt": "do it",
+			"tools": []any{echoTool()}, "maxSteps": maxSteps, "progress": true, "deltaThreadId": "t1", "deltaMessageId": "m1",
+		}, func(op string, raw json.RawMessage) any {
+			switch op {
+			case "validate":
+				var v nodebridge.TurnValidateRequest
+				_ = json.Unmarshal(raw, &v)
+				return map[string]any{"success": true, "value": v.Input}
+			case "tool":
+				return map[string]any{"output": "echoed hi"}
+			}
+			return map[string]any{}
+		})
+		end := events[len(events)-1]
+		if end.Type != "end" || len(end.Error) > 0 {
+			t.Fatalf("end = %+v, error = %s", end, end.Error)
+		}
+		return l, end
+	}
+	t.Run("the run goes on", func(t *testing.T) {
+		l, end := run(t, 20, call, cut, answer)
+		if end.Text != "all done" || end.Steps.FinishReason != "stop" || len(end.Steps.ToolNames) != 1 {
+			t.Fatalf("end = %+v", end)
+		}
+		if len(l.bodies) != 3 {
+			t.Fatalf("%d requests, want 3", len(l.bodies))
+		}
+		// The same question, tool result and all, and nothing added to it.
+		if a, b := l.bodies[1], l.bodies[2]; a != b || !strings.Contains(b, "echoed hi") {
+			t.Fatalf("asked again with\n%s\nnot\n%s", b, a)
+		}
+		if n := strings.Count(string(end.FinalMessage), `"tool-echo"`); n != 1 {
+			t.Fatalf("the call is shown %d times: %s", n, end.FinalMessage)
+		}
+	})
+	t.Run("not for ever", func(t *testing.T) {
+		l, end := run(t, 20, call, cut, cut, cut, cut, answer)
+		if end.Text != "" || end.Steps.FinishReason != "other" || len(l.bodies) != 2+maxBrokenOffReasks {
+			t.Fatalf("%d requests, end = %+v", len(l.bodies), end)
+		}
+	})
+	t.Run("a whole reply without a finish reason stands", func(t *testing.T) {
+		l, end := run(t, 20, sse(chunk(`{"role":"assistant","content":"all done"}`, "")), answer)
+		if end.Text != "all done" || len(l.bodies) != 1 {
+			t.Fatalf("%d requests, end = %+v", len(l.bodies), end)
+		}
+	})
+}

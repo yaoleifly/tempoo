@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -79,6 +80,7 @@ import me.yetone.alma.design.Sys
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.floatingChrome
+import me.yetone.alma.design.iosSection
 import me.yetone.alma.design.groupedBackground
 import me.yetone.alma.design.medium
 import me.yetone.alma.design.pressable
@@ -586,13 +588,11 @@ fun SubagentListSheet(
                         // A header-less insetGrouped List leaves ~35pt above its first
                         // section (measured: the card's top 96pt under the grabber), and a
                         // two-line row is 67.7pt, its title 19.7pt under the top.
-                        Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 33.dp).iosBottomSafeArea()) {
-                            IosSection {
-                                calls.forEachIndexed { i, c ->
-                                    IosRow(onClick = { path = c.id }, separator = i < calls.size - 1, separatorInset = 54.dp, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.3.dp, bottom = 14.2.dp)) {
-                                        Box(Modifier.weight(1f)) { SubagentCall(c).let { sc -> SubagentRow(sc, subagentRowState(sc, thread?.isGenerating ?: false, sc.taskId?.let { tasks[it] }, sc.taskId?.let { gone[it] } == true)) } }
-                                        me.yetone.alma.design.Disclosure()
-                                    }
+                        LazyColumn(contentPadding = PaddingValues(top = 33.dp, bottom = iosBottomInset)) {
+                            iosSection(calls, { it.id }) { i, c ->
+                                IosRow(onClick = { path = c.id }, separator = i < calls.size - 1, separatorInset = 54.dp, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.3.dp, bottom = 14.2.dp)) {
+                                    Box(Modifier.weight(1f)) { SubagentCall(c).let { sc -> SubagentRow(sc, subagentRowState(sc, thread?.isGenerating ?: false, sc.taskId?.let { tasks[it] }, sc.taskId?.let { gone[it] } == true)) } }
+                                    me.yetone.alma.design.Disclosure()
                                 }
                             }
                         }

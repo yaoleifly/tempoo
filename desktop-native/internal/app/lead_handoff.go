@@ -608,6 +608,7 @@ func (a *App) leadHandoffSubmit() {
 				root := a.rcRoot()
 				if root.hds.reg != nil {
 					if st := root.hds.reg.Store(host); st == nil || st.State().Snapshot.FindPane(pane) == nil {
+						artHdDockDrop(host, pane)
 						root.hds.fresh = herdr.Pane{ID: pane, Cwd: to.Cwd, Agent: res.Target.Agent, Scrollback: -1}
 						root.hds.freshHost = host
 						root.hds.freshUntil = time.Now().Add(hdsFreshFor)

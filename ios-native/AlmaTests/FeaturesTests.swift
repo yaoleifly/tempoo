@@ -19,6 +19,14 @@ final class FeaturesTests: XCTestCase {
         XCTAssertEqual(Feature.hiddenCount(s.hiddenFeatures), 1)
     }
 
+    /// The phones' own check: the desktop keeps the id with the rest.
+    func testShipHidesByItself() {
+        let s = settings([.string("ship")])
+        XCTAssertFalse(s.shows(.ship))
+        XCTAssertEqual(Feature.allCases.filter { !s.shows($0) }, [.ship])
+        XCTAssertEqual(Feature.setting(.ship, shown: true, in: s.hiddenFeatures), [])
+    }
+
     func testSettingKeepsTheOtherIds() {
         let hidden = Feature.setting(.terminal, shown: false, in: ["gallery", "fromTheFuture"])
         XCTAssertEqual(hidden, ["gallery", "fromTheFuture", "terminal"])

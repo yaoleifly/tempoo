@@ -118,3 +118,65 @@ func TestOpenAICompatible(t *testing.T) {
 		}
 	}
 }
+
+// openai-compatible.test.ts "reads aloud" (Discord: fan).
+func TestOpenAICompatibleSpeak(t *testing.T) {
+	settings := func(fields string) string {
+		return `{"tts":{"provider":"openai-compatible"},"speechProviders":{"openai-compatible":{` + fields + `}}}`
+	}
+	w := wavOf(24000, 1, 1, 2)
+	for _, c := range []struct{ name, fields, url, auth, body string }{
+		{"its own service, no key", `"ttsBaseUrl":" http://localhost:8880/v1/ ","ttsModel":"kokoro","ttsVoice":"zf_xiaoxiao"`,
+			"http://localhost:8880/v1/audio/speech", "", `{"model":"kokoro","input":"你好","voice":"zf_xiaoxiao","response_format":"wav"}`},
+		{"the defaults", `"ttsBaseUrl":"https://tts.example.invalid/v1/audio/speech","ttsApiKey":" tk "`,
+			"https://tts.example.invalid/v1/audio/speech", "Bearer tk", `{"model":"tts-1","input":"你好","voice":"alloy","response_format":"wav"}`},
+		{"the speech-input service and its key", `"baseUrl":"https://api.example.invalid/v1/audio/transcriptions","apiKey":"sk"`,
+			"https://api.example.invalid/v1/audio/speech", "Bearer sk", `{"model":"tts-1","input":"你好","voice":"alloy","response_format":"wav"}`},
+		{"the speech-input service, a key of its own", `"baseUrl":"https://api.example.invalid/v1","apiKey":"sk","ttsApiKey":"tk"`,
+			"https://api.example.invalid/v1/audio/speech", "Bearer tk", ""},
+		{"the speech-input key stays with its service", `"baseUrl":"https://api.example.invalid/v1","apiKey":"sk","ttsBaseUrl":"http://localhost:8880/v1"`,
+			"http://localhost:8880/v1/audio/speech", "", ""},
+	} {
+		fx := newFixture(t, settings(c.fields), ok(string(w)))
+		wav, inGo, err := speak(t, speaker(t, fx), "你好")
+		if !inGo {
+			t.Fatalf("%s: deferred", c.name)
+		}
+		wantWav(t, wav, err, w)
+		got := fx.f.calls[0]
+		if got.Method != "POST" || got.URL != c.url || got.Headers["authorization"] != c.auth || c.body != "" && string(got.Body) != c.body {
+			t.Errorf("%s: %s %s auth %q %s", c.name, got.Method, got.URL, got.Headers["authorization"], got.Body)
+		}
+	}
+
+	for _, c := range []struct {
+		name, fields string
+		reply        reply
+		want         string
+	}{
+		{"its error", `"ttsBaseUrl":"http://localhost:8880/v1"`, reply{status: 400, body: `{"error":{"message":"Voice alloy not found"}}`}, "OpenAI Compatible: HTTP 400 Voice alloy not found"},
+		{"MP3", `"ttsBaseUrl":"http://localhost:8880/v1"`, ok("ID3\x04rest"), "OpenAI Compatible: asked for WAV audio, the service answered with MP3"},
+		{"a bare MP3 frame", `"ttsBaseUrl":"http://localhost:8880/v1"`, ok("\xff\xfb\x90rest"), "OpenAI Compatible: asked for WAV audio, the service answered with MP3"},
+		{"a page", `"ttsBaseUrl":"http://localhost:8880/v1"`, ok("<html>"), "OpenAI Compatible: asked for WAV audio, the service answered with something else"},
+		{"no URL", `"ttsBaseUrl":"localhost:8880"`, reply{}, "OpenAI Compatible: the Base URL must start with http:// or https://"},
+	} {
+		fx := newFixture(t, settings(c.fields), c.reply)
+		if _, inGo, err := speak(t, speaker(t, fx), "Hi"); !inGo || err == nil || err.Error() != c.want {
+			t.Errorf("%s: %v %v, want %q", c.name, inGo, err, c.want)
+		}
+	}
+
+	// A streaming server's header: its sizes are 0xffffffff.
+	open := append([]byte(nil), w...)
+	copy(open[4:8], "\xff\xff\xff\xff")
+	copy(open[40:44], "\xff\xff\xff\xff")
+	fx := newFixture(t, settings(`"ttsBaseUrl":"http://localhost:8880/v1"`), ok(string(open)))
+	wav, _, err := speak(t, speaker(t, fx), "Hi")
+	wantWav(t, wav, err, w)
+
+	// No Base URL anywhere: the on-device voice.
+	fx = newFixture(t, settings(`"ttsApiKey":"tk","ttsVoice":"alloy"`))
+	if ready, ok := speaker(t, fx).Ready(t.Context()); ready || !ok {
+		t.Fatal(ready, ok)
+	}
+}

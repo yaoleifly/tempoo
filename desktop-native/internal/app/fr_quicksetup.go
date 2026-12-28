@@ -50,15 +50,9 @@ type frQsState struct {
 // frQuickSetup is the card, in place of Main.tsx's hasNoProviders hint.
 func (a *App) frQuickSetup(c *ui.Context, p *theme.Palette) {
 	st := &a.cv.qs
-	cl := a.client
-	if !st.probed && cl != nil {
+	if !st.probed && a.client != nil {
 		st.probed = true
-		if !cl.Remote {
-			go func() {
-				found := frQsProbe()
-				a.update(func() { st.found = found })
-			}()
-		}
+		a.frQsLook()
 	}
 	ui.Column(c).WidthPercent(100).MaxWidth(494).MinWidth(0).Margin(26, 0, 0, 0).Gap(9.75).Children(func() {
 		ui.Text(c, tempooQuickSetupTitle()).
@@ -85,6 +79,20 @@ func (a *App) frQuickSetup(c *ui.Context, p *theme.Palette) {
 		})
 		if st.err != "" {
 			ui.Text(c, st.err).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive)
+		}
+	})
+}
+
+// frQuickSetupEnable is the card when providers exist but no model is
+// enabled: the same guidance, pointing at Settings → Providers.
+func (a *App) frQuickSetupEnable(c *ui.Context, p *theme.Palette) {
+	ui.Column(c).WidthPercent(100).MaxWidth(494).MinWidth(0).Margin(26, 0, 0, 0).Gap(9.75).Children(func() {
+		ui.Text(c, i18n.T("main.quickSetup.noEnabledTitle", "No models are enabled")).
+			FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).AlignSelf(ui.Center)
+		ui.Text(c, i18n.T("main.quickSetup.noEnabledBody", "Enable at least one model in Settings to start chatting.")).
+			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).AlignSelf(ui.Center).TextAlign(ui.Center)
+		if sButton(c.Key("qs-enable"), p, btnPrimary, i18n.T("main.quickSetup.enableModels", "Enable models in Settings"), false).AlignSelf(ui.Center).Clicked() {
+			a.showSettings("providers", "")
 		}
 	})
 }
@@ -209,7 +217,11 @@ func frQsLogo(c *ui.Context, p *theme.Palette, d *provDef, size float32) {
 // best few on and makes the first the default. A provider whose models
 // can't be fetched (a wrong key, an agent that won't start) is removed
 // again, so a failed try leaves nothing half set up.
-func (a *App) frQsConnect(d *provDef, apiKey string) {
+func (a *App) frQsConnect(d *provDef, apiKey string) { a.frQsConnectThen(d, apiKey, nil) }
+
+// frQsConnectThen is frQsConnect that then calls done, on the UI thread,
+// with why it failed ("" when it didn't).
+func (a *App) frQsConnectThen(d *provDef, apiKey string, done func(failed string)) {
 	cl := a.client
 	if cl == nil {
 		return
@@ -221,7 +233,12 @@ func (a *App) frQsConnect(d *provDef, apiKey string) {
 		fail := func(msg string) {
 			a.update(func() {
 				st.busy = ""
-				st.err = i18n.T("main.quickSetup.failed", "Couldn't connect: {{error}}", "error", msg)
+				why := i18n.T("main.quickSetup.failed", "Couldn't connect: {{error}}", "error", msg)
+				if done != nil {
+					done(why)
+					return
+				}
+				st.err = why
 			})
 		}
 		pr, err := cl.ProvCreate(a.ctx, body)
@@ -235,7 +252,10 @@ func (a *App) frQsConnect(d *provDef, apiKey string) {
 		if err == nil {
 			if r.Models != nil {
 				for _, m := range r.Models {
-					ids = append(ids, provMID(m))
+					// One that embeds is for memory; a chat can't use it.
+					if caps, _ := m["capabilities"].(map[string]any); !provBool(caps["embedding"]) {
+						ids = append(ids, provMID(m))
+					}
 					avail = append(avail, map[string]any{"id": provMID(m), "name": provMName(m), "isManual": false})
 				}
 			} else {
@@ -292,6 +312,9 @@ func (a *App) frQsConnect(d *provDef, apiKey string) {
 				go func() { _ = cl.UpdateSettings(a.ctx, map[string]any{"chat": chat}) }()
 			}
 			a.provModelsChanged()
+			if done != nil {
+				done("")
+			}
 		})
 	}()
 }
@@ -407,8 +430,24 @@ func frQsPickModels(provider string, ids []string) []string {
 }
 
 // frQsProbe finds what this computer can already talk to, in the order
-// the card shows it.
-func frQsProbe() []string {
+// the card shows it. A variable for the tests: what the test host has
+// installed is not theirs to show.
+var frQsProbe = frQsProbeHere
+
+// frQsLook asks for it, off the UI thread. A server on another computer
+// can't start this one's agents.
+func (a *App) frQsLook() {
+	if a.client == nil || a.client.Remote {
+		return
+	}
+	probe := frQsProbe
+	go func() {
+		found := probe()
+		a.update(func() { a.cv.qs.found = found })
+	}()
+}
+
+func frQsProbeHere() []string {
 	var out []string
 	home, _ := os.UserHomeDir()
 	if frQsHasBin("claude", home, ".local/bin/claude", ".claude/local/claude") {

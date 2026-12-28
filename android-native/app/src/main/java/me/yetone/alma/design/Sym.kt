@@ -41,6 +41,8 @@ fun symbol(name: String): ImageVector = when (name) {
     "wifi" -> SymIcons.Wifi
     "wifi.exclamationmark" -> SymIcons.WifiOff
     "plus" -> SymIcons.Plus
+    "number" -> SymIcons.Hash
+    "face.smiling" -> SymIcons.Smile
     "plus.square" -> SymIcons.SquarePlus
     "minus" -> SymIcons.Minus
     "pencil" -> SymIcons.Pencil
@@ -146,6 +148,8 @@ fun symbol(name: String): ImageVector = when (name) {
     "bubble.left.and.bubble.right", "bubble.left.and.text.bubble.right" -> SymIcons.MessagesSquare
     "bubble.left.and.text.bubble.right.fill" -> SymIcons.MessagesSquareFill
     "checkmark.message" -> SymIcons.MessageSquareCheck
+    "plus.bubble" -> SymIcons.MessageSquarePlus
+    "arrow.turn.up.left" -> SymIcons.CornerUpLeft
     "ellipsis.bubble" -> SymIcons.MessageCircleMore
     "at" -> SymIcons.AtSign
     "display.2" -> SymIcons.Monitors
@@ -243,7 +247,7 @@ private const val SYM_BOX = 1.25f
  * is 1.35·S. Toolbar buttons draw at the large image scale instead; see
  * [TOOLBAR_SYMBOL].
  */
-private const val SYM_CANVAS = 1.35f
+internal const val SYM_CANVAS = 1.35f
 
 /**
  * SF's enclosed circle glyphs (`checkmark.circle.fill`, `xmark.circle`, …)

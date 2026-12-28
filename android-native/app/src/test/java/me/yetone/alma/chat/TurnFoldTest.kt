@@ -15,49 +15,49 @@ class TurnFoldTest {
         // A lone call too: a turn without it read as a bug (Discord: lxcontract).
         assertTrue(TurnFold.shows(listOf(a)))
         assertTrue(TurnFold.shows(listOf(a, b)))
-        assertNull(TurnFoldState().control(emptyList(), defaultOpen = false))
-        assertNotNull(TurnFoldState().control(listOf(a), defaultOpen = false))
+        assertNull(TurnFoldState().control(emptyList(), FoldDefaults()))
+        assertNotNull(TurnFoldState().control(listOf(a), FoldDefaults()))
     }
 
     /** One segment of several calls: the usual turn (Discord: lxcontract). */
     @Test fun oneSegmentOfSeveralCallsHasTheButton() {
         val one = TurnFold.Segment("a0", waitsOnApproval = false, units = 3)
         assertTrue(TurnFold.shows(listOf(one)))
-        assertNotNull(TurnFoldState().control(listOf(one), defaultOpen = false))
+        assertNotNull(TurnFoldState().control(listOf(one), FoldDefaults()))
     }
 
     @Test fun aFinishedTurnOpensFoldedAndTheTapOpensItAll() {
-        assertFalse(TurnFold.anyOpen(listOf(a, b), emptyMap(), defaultOpen = false))
-        val open = TurnFold.toggled(listOf(a, b), emptyMap(), defaultOpen = false)
+        assertFalse(TurnFold.anyOpen(listOf(a, b), emptyMap(), FoldDefaults()))
+        val open = TurnFold.toggled(listOf(a, b), emptyMap(), FoldDefaults())
         assertEquals(mapOf("a0" to true, "a4" to true), open)
-        assertTrue(TurnFold.anyOpen(listOf(a, b), open, defaultOpen = false))
+        assertTrue(TurnFold.anyOpen(listOf(a, b), open, FoldDefaults()))
     }
 
     @Test fun oneOpenSegmentMakesTheTapFoldThemAll() {
-        assertEquals(mapOf("a0" to false, "a4" to false), TurnFold.toggled(listOf(a, b), mapOf("a4" to true), defaultOpen = false))
+        assertEquals(mapOf("a0" to false, "a4" to false), TurnFold.toggled(listOf(a, b), mapOf("a4" to true), FoldDefaults()))
     }
 
     @Test fun whileTheTurnStreamsTheTapFoldsItsOpenRails() {
-        val folded = TurnFold.toggled(listOf(a, b), emptyMap(), defaultOpen = true)
+        val folded = TurnFold.toggled(listOf(a, b), emptyMap(), FoldDefaults(expandAll = true))
         assertEquals(mapOf("a0" to false, "a4" to false), folded)
-        assertFalse(TurnFold.anyOpen(listOf(a, b), folded, defaultOpen = true))
+        assertFalse(TurnFold.anyOpen(listOf(a, b), folded, FoldDefaults(expandAll = true)))
     }
 
     @Test fun aSegmentWaitingOnApprovalStaysOpen() {
         val waiting = TurnFold.Segment("a4", waitsOnApproval = true)
-        assertTrue(TurnFold.isOpen(waiting, mapOf("a4" to false), defaultOpen = false))
+        assertTrue(TurnFold.isOpen(waiting, mapOf("a4" to false), FoldDefaults()))
         // It can't fold, so the button still offers to open the rest.
-        assertFalse(TurnFold.anyOpen(listOf(a, waiting), emptyMap(), defaultOpen = false))
+        assertFalse(TurnFold.anyOpen(listOf(a, waiting), emptyMap(), FoldDefaults()))
     }
 
     @Test fun theButtonSnapsAndASegmentHeaderPutsTheMotionBack() {
         val state = TurnFoldState()
-        val control = state.control(listOf(a, b), defaultOpen = false)!!
+        val control = state.control(listOf(a, b), FoldDefaults())!!
         assertFalse(control.anyOpen)
         control.toggle()
         assertTrue(state.instant)
         assertEquals(mapOf("a0" to true, "a4" to true), state.choices.toMap())
-        assertTrue(state.control(listOf(a, b), defaultOpen = false)!!.anyOpen)
+        assertTrue(state.control(listOf(a, b), FoldDefaults())!!.anyOpen)
 
         state.set("a0", false)
         assertFalse(state.instant)
@@ -96,9 +96,9 @@ class TurnFoldTest {
         val live = TurnFold.turns(ms, generating = true)["u1"].orEmpty()
         assertTrue(TurnFold.shows(live))
         assertTrue(live.all { it.openByDefault })
-        assertTrue(TurnFold.anyOpen(live, emptyMap(), defaultOpen = false))
-        val folded = TurnFold.toggled(live, emptyMap(), defaultOpen = false)
-        assertFalse(TurnFold.anyOpen(live, folded, defaultOpen = false))
+        assertTrue(TurnFold.anyOpen(live, emptyMap(), FoldDefaults()))
+        val folded = TurnFold.toggled(live, emptyMap(), FoldDefaults())
+        assertFalse(TurnFold.anyOpen(live, folded, FoldDefaults()))
         assertTrue(TurnFold.turns(ms, generating = false)["u1"].orEmpty().none { it.openByDefault })
     }
 
@@ -109,6 +109,23 @@ class TurnFoldTest {
         val live = TurnFold.turns(ms, generating = true)["u1"].orEmpty()
         assertTrue(TurnFold.shows(live))
         assertTrue(live.none { it.openByDefault })
-        assertFalse(TurnFold.anyOpen(live, emptyMap(), defaultOpen = false))
+        assertFalse(TurnFold.anyOpen(live, emptyMap(), FoldDefaults()))
+    }
+
+    /** Settings → Tool calls: the button says what the segments show. */
+    @Test fun theSettingsSayHowASegmentStarts() {
+        val live = TurnFold.Segment("a0", waitsOnApproval = false, openByDefault = true)
+        val always = FoldDefaults(ToolExpand.Always)
+        val never = FoldDefaults(ToolExpand.Never)
+        assertTrue(TurnFold.isOpen(a, emptyMap(), always))
+        assertFalse(TurnFold.isOpen(live, emptyMap(), never))
+        assertEquals("a tap wins", false, TurnFold.isOpen(a, mapOf("a0" to false), always))
+        assertEquals("a tap wins", true, TurnFold.isOpen(live, mapOf("a0" to true), never))
+        assertEquals(mapOf("a0" to false, "a4" to false), TurnFold.toggled(listOf(a, b), emptyMap(), always))
+        assertEquals(mapOf("a0" to true), TurnFold.toggled(listOf(live), emptyMap(), never))
+        // Folded while it runs by Fold thinking: the button offers to open it.
+        assertFalse(TurnFold.anyOpen(listOf(live), emptyMap(), FoldDefaults(foldThinking = true)))
+        val thought = TurnFold.Segment("a0", waitsOnApproval = false, openByDefault = true, thinkingOnly = true)
+        assertTrue("no tool call in it", TurnFold.isOpen(thought, emptyMap(), never))
     }
 }

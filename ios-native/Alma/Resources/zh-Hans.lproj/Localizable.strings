@@ -142,6 +142,7 @@
 "Connected · Direct" = "已连接 · 直连";
 "Connected · Local network" = "已连接 · 局域网直连";
 "Connected · Direct over Tailscale" = "已连接 · Tailscale 直连";
+"Connected · Direct over VPN" = "已连接 · 虚拟局域网直连";
 "Connected · Direct over the internet" = "已连接 · 外网直连";
 "Connected · Via relay" = "已连接 · 经中继";
 "Connecting to your Mac…" = "正在连接你的 Mac…";
@@ -292,7 +293,7 @@
 "Important" = "重要";
 "In progress" = "进行中";
 "Install Herdr Core" = "立即安装";
-"Install an iOS runtime in Xcode or an Android emulator on the computer." = "请在电脑上的 Xcode 中安装 iOS 运行时，或安装 Android 模拟器。";
+"Install an iOS runtime in Xcode, or create an emulator in Android Studio on the computer. Other Android emulators don't show here yet." = "请在电脑上的 Xcode 中安装 iOS 运行时，或在 Android Studio 中创建模拟器。其他安卓模拟器暂时不会显示在这里。";
 "Installing Herdr Core…" = "正在安装 Herdr Core…";
 "Interrupted" = "已中断";
 "It's removed from this chat on your computer too. This can't be undone." = "它也会从电脑上的这个对话中删除，且无法撤销。";
@@ -310,6 +311,7 @@
 "Loading…" = "正在加载…";
 "Local network" = "局域网";
 "Direct over Tailscale" = "Tailscale 直连";
+"Direct over VPN" = "虚拟局域网直连";
 "Direct over the internet" = "外网直连";
 "Lock" = "锁定";
 "Lock computer" = "锁定电脑";
@@ -342,6 +344,8 @@
 "Native" = "原画";
 "Needs Input" = "需要输入";
 "Needs Remote Access" = "需要远程访问";
+"Not supported by this relay" = "当前中继不支持";
+"Your computer uses a self-hosted relay without push keys, so it can't notify this phone. Notifications reach the Alma app only through the Alma relay." = "电脑使用的自建中继没有推送密钥，无法向这台手机发送通知。Alma App 只能经 Alma 官方中继收到通知。";
 "Needs You" = "需要你";
 "Needs input" = "需要输入";
 "Needs your OK" = "需要你确认";
@@ -391,6 +395,8 @@
 "OK" = "好";
 "Off" = "关";
 "Offline" = "离线";
+"offline" = "离线";
+"%@ · offline" = "%@ · 离线";
 "Online" = "在线";
 "On" = "开";
 "On your computer, open Alma → Settings → Remote Access." = "在电脑上打开 Alma → 设置 → 远程访问。";
@@ -488,6 +494,8 @@
 "Restart & Continue" = "重启并继续";
 "Restarted · %@" = "已重启 · %@";
 "Restore Computer Order" = "恢复电脑上的顺序";
+"Arrange Bots" = "排列机器人";
+"Restore Default Order" = "恢复默认顺序";
 "Result" = "结果";
 "Resume" = "继续";
 "Resuming…" = "正在继续…";
@@ -542,7 +550,7 @@
 "Session" = "会话";
 "Session Title" = "会话标题";
 "Settings" = "设置";
-"Settled" = "已完成";
+"Settled" = "已处理";
 "Shake" = "摇动";
 "Share" = "分享";
 "Share file" = "分享文件";
@@ -558,6 +566,7 @@
 "Show keys" = "显示按键";
 "Show recent only" = "只显示最近的";
 "Show rendered" = "显示渲染效果";
+"Show page" = "显示网页";
 "Show screen" = "显示屏幕";
 "Show source" = "显示源码";
 "Showing the newest %lld of %lld." = "显示最新的 %1$lld 条，共 %2$lld 条。";
@@ -582,7 +591,6 @@
 "Start" = "开始";
 "Start %@ in" = "启动 %@ 于";
 "Start herdr" = "启动 herdr";
-"Start one below." = "在下方开始一个吧。";
 "Starting %@…" = "正在启动 %@…";
 "Starting herdr…" = "正在启动 herdr…";
 "Starting…" = "正在启动…";
@@ -652,6 +660,10 @@
 "Unmute Tab" = "取消静音标签页";
 "Unpin" = "取消置顶";
 "Update Alma on the computer to see which is in use" = "更新电脑上的 Alma 才能看到正在使用哪个";
+"“%@” isn't installed there" = "那边没有安装 %@";
+"“%@” took too long" = "“%@” 太久没有回应";
+"“%@” listed no models" = "“%@” 没有列出任何模型";
+"“%@” failed" = "“%@” 出错了";
 "Update Alma on your Mac" = "请更新 Mac 上的 Alma";
 "Update Alma on your computer to create projects from here." = "更新电脑上的 Alma 后即可在这里创建项目。";
 "Update Alma on your computer to follow the subagent's own steps. Its result is below." = "更新电脑上的 Alma 后才能查看子 Agent 的每一步，下面是它的结果。";
@@ -740,7 +752,7 @@
 "Auto" = "自动";
 "As on Computer" = "与电脑一致";
 "Needs You First" = "需要你的排在前面";
-"%@ wouldn't quit, even when it was killed." = "%@ 无法退出，强制结束也没用。";
+"Timed out waiting for %@ to exit. Check the terminal before retrying." = "等待 %@ 退出超时，重试前请先看看终端。";
 "%@ quit but didn't open again: %@" = "%1$@ 已退出，但没能重新打开：%2$@";
 "%@ quit but didn't open again." = "%@ 已退出，但没能重新打开。";
 "%@ has no session to open again yet." = "%@ 还没有可以重新打开的会话。";
@@ -772,6 +784,7 @@
 "File" = "文件";
 "Wrap to Phone" = "按手机宽度换行";
 "Original Width" = "原始宽度";
+"Original request: %@" = "原始需求：%@";
 "Shrink to Fit" = "缩小以适应";
 "Backtick" = "反引号";
 "Sort Chats" = "对话排序";
@@ -1003,6 +1016,8 @@
 "Tell Alma what matters to you and it keeps it here." = "告诉 Alma 你在意的事，它会记在这里。";
 "That isn't an Alma pairing link." = "这不是 Alma 配对链接。";
 "The computer did not open the socket in time" = "电脑未能及时打开连接";
+"Alma on this computer doesn't answer for bots right now. Restart Alma there; if that doesn't help, install its latest version again." = "这台电脑上的 Alma 现在不回应机器人的请求。请在那台电脑上重启 Alma；还不行的话，重新安装最新版。";
+"The computer's answer couldn't be read." = "没能读懂电脑返回的内容。";
 "The computer did not respond in time" = "电脑未能及时响应";
 "The computer stopped answering through the relay" = "电脑已停止通过中继响应";
 "The copied file couldn't be read." = "无法读取复制的文件。";
@@ -1052,6 +1067,9 @@
 "Back to List" = "移回列表";
 "Moved to Later · %@" = "已移到稍后 · %@";
 "Marked as handled" = "已标记为已处理";
+"herdr.done.section" = "已完成";
+"Marked as Done" = "已标记为完成";
+"This chat isn't finished yet" = "这个对话还没结束";
 "In 1 Hour" = "1 小时后";
 "This Evening · %@" = "今晚 · %@";
 "Tomorrow Morning · %@" = "明早 · %@";
@@ -1067,6 +1085,8 @@
 "Copied" = "已复制";
 "Chat deleted" = "已删除对话";
 "%lld chats deleted" = "已删除 %lld 个对话";
+"Chat archived" = "已归档对话";
+"%lld chats archived" = "已归档 %lld 个对话";
 
 /* herdr chat, second design */
 "Stopping…" = "正在停止…";
@@ -1251,9 +1271,9 @@
 /* Settings → Advanced → Connection route (RoutePreference). */
 "Connection route" = "连接线路";
 "Automatic" = "自动";
-"Skip Tailscale" = "不走 Tailscale";
-"Tailscale only" = "只走 Tailscale";
-"Tailscale only: the Mac didn't answer on its Tailscale address. Check that Tailscale is on, on the phone and on the Mac." = "只走 Tailscale：Mac 的 Tailscale 地址没有应答。请确认手机和 Mac 上的 Tailscale 都已打开。";
+"Skip Tailscale / VPN" = "不走 Tailscale / VPN";
+"Tailscale / VPN only" = "只走 Tailscale / VPN";
+"Tailscale / VPN only: the computer didn't answer on its Tailscale or VPN address. Check that the VPN is on, on the phone and on the computer." = "只走 Tailscale / VPN：电脑的 Tailscale 或虚拟局域网地址没有应答。请确认手机和电脑上的 VPN 都已打开。";
 "Relay only" = "仅中继";
 "Send to" = "发送到";
 
@@ -1339,7 +1359,8 @@
 "Drag, select" = "拖动、选择";
 "Tap, then touch again and slide" = "轻点一下，再按下并滑动";
 "Hold, then lift" = "按住后松开";
-"Pinch, then slide two fingers" = "双指捏合，再双指滑动";
+"Slide one finger, or two when zoomed in" = "单指滑动，放大后用双指";
+"Pinch, then slide one finger to look around" = "双指捏合，再单指移动画面";
 "Fingers act where they land. The hand button switches to a mouse." = "手指点在哪里就操作哪里。点手形按钮可切换为鼠标。";
 "No update is ready on the computer." = "电脑上还没有可安装的更新。";
 "The update isn't downloaded on the computer yet." = "电脑上的更新还没下载完。";
@@ -1490,12 +1511,15 @@
 "%@ · %lld chats" = "%1$@ · %2$lld 个对话";
 "%lld waiting on you, %lld finished" = "%1$lld 个等你处理，%2$lld 个已完成";
 "Allow Bash Command?" = "允许执行这条命令？";
+"Allow ACP Tool Permission?" = "允许执行这一步？";
+"Allow run_script (programmatic tool calling)?" = "允许运行这段脚本？";
 
 /* Fit to phone screen (remote desktop) */
 "Fit to phone screen" = "适配手机屏幕";
 "Virtual display" = "虚拟显示器";
 "Privacy screen" = "隐私屏";
 "Turned off at the computer" = "已在电脑上关闭";
+"This computer couldn’t turn on the privacy screen" = "这台电脑没能打开隐私屏";
 "Remote screen" = "远程屏幕";
 "Display size" = "显示器大小";
 "Larger text" = "大字";
@@ -1511,6 +1535,7 @@
 "Original" = "原文";
 "Translation" = "译文";
 "Bilingual" = "双语对照";
+"Emphasize" = "突出显示";
 "Translate from" = "源语言";
 "Translate into" = "目标语言";
 "Auto-detect" = "自动检测";
@@ -1658,6 +1683,7 @@
 "Chips" = "标签";
 "Cards" = "卡片";
 "Deck" = "牌堆";
+"Tree" = "树状";
 "Show Less" = "收起";
 "%lld More" = "更多 %lld 个";
 "All Workspaces" = "全部工作区";
@@ -1694,6 +1720,10 @@
 "lead.untitled" = "未命名";
 "lead.thread.one" = "1 个线程";
 "lead.threads" = "%lld 个线程";
+"relay.threads" = "%lld 个线程有了结果";
+"relay.report" = "线程回报";
+"relay.brief" = "作战简报";
+"relay.update" = "行动通知";
 "lead.nNeedsYou" = "%lld 个等你回复";
 "lead.nReview" = "%lld 个待审";
 "lead.ago.now" = "刚刚";
@@ -1747,23 +1777,38 @@
 "Restore Defaults" = "恢复默认";
 "Quick Phrases" = "快捷短句";
 
-/* Moving the old herdr's chats into Herdr Core (AgentMigration.swift) */
-"Moving to Herdr Core… %lld/%lld" = "正在迁移到 Herdr Core… %lld/%lld";
-"Couldn't move to Herdr Core" = "迁移到 Herdr Core 失败";
+/* Moving chats between the herdr TUI and Herdr Core (AgentMigration.swift) */
+"Moving to Herdr Core… %lld/%lld" = "正在移到 Herdr Core… %lld/%lld";
+"Couldn't move to Herdr Core" = "无法移到 Herdr Core";
 "Every chat is on Herdr Core" = "所有对话都已在 Herdr Core";
 "%lld chats will move to Herdr Core" = "还有 %lld 个对话会移到 Herdr Core";
 "%lld chats can't move to Herdr Core" = "%lld 个对话无法移到 Herdr Core";
-"Moved %lld to Herdr Core" = "已迁移 %lld 个到 Herdr Core";
-"%lld chats are on the old herdr" = "%lld 个对话还在旧版 herdr";
+"Moved %lld to Herdr Core" = "已把 %lld 个移到 Herdr Core";
+"1 chat is in the herdr TUI" = "1 个对话在 herdr TUI 里";
+"%lld chats are in the herdr TUI" = "%lld 个对话在 herdr TUI 里";
+"Move back…" = "移回去…";
+"Move All to Herdr Core…" = "全部移到 Herdr Core…";
+"Move All to herdr TUI…" = "全部移到 herdr TUI…";
+"Move 1 chat to Herdr Core?" = "把 1 个对话移到 Herdr Core？";
+"Move %lld chats to Herdr Core?" = "把 %lld 个对话移到 Herdr Core？";
+"They leave the herdr TUI, and each reopens on Herdr Core with its conversation. In a terminal, run hc to attach to them. You can move them back at any time." = "它们会离开 herdr TUI，带着原来的会话在 Herdr Core 里重新打开。在终端里运行 hc 可以连上它们，之后随时能移回去。";
+"Move 1 chat to the herdr TUI?" = "把 1 个对话移到 herdr TUI？";
+"Move %lld chats to the herdr TUI?" = "把 %lld 个对话移到 herdr TUI？";
+"Each reopens there with its conversation. Those at work stay on Herdr Core, and split panes come back as separate tabs." = "每个对话都带着原来的会话在那里重新打开。正在工作的留在 Herdr Core，分屏会变回单独的标签页。";
+"Moving to the herdr TUI… %lld/%lld" = "正在移到 herdr TUI… %lld/%lld";
+"Couldn't move to the herdr TUI" = "无法移到 herdr TUI";
+"Moved %lld to the herdr TUI" = "已把 %lld 个移到 herdr TUI";
+"%lld stayed on Herdr Core:" = "%lld 个留在 Herdr Core：";
+"on another account" = "在另一个账号上";
 "Each moves once it has been idle for a few minutes." = "每个对话空闲几分钟后会自己移过去。";
-"%lld stayed; they can move once they're idle:" = "%lld 个留在原处，空闲后可再迁移：";
-"Herdr Core fits each terminal to the window, and each chat reopens with its conversation. Moved chats leave the herdr TUI: in a terminal, run hc to attach to them." = "Herdr Core 的终端会撑满窗口，每个对话都带着原来的会话重新打开。迁过去的对话不再出现在 herdr TUI 里，在终端里运行 hc 连上它们。";
-"Move the rest" = "迁移剩下的";
-"Move to Herdr Core" = "迁移到 Herdr Core";
+"%lld stayed; they can move once they're idle:" = "%lld 个留在原处，空闲后可以再移：";
+"Herdr Core fits each terminal to the window, and each chat reopens with its conversation. Moved chats leave the herdr TUI: in a terminal, run hc to attach to them." = "Herdr Core 的终端会撑满窗口，每个对话都带着原来的会话重新打开。移过去的对话不再出现在 herdr TUI 里，在终端里运行 hc 连上它们。";
+"Move the rest" = "移动剩下的";
+"Move to Herdr Core…" = "移到 Herdr Core…";
 "at work" = "正在工作";
 "running a program" = "正在运行程序";
 "can't reopen its session" = "无法重开会话";
-"didn't move" = "未能迁移";
+"didn't move" = "没有移动";
 "Your Messages" = "你发的消息";
 "Unlock it at the computer. The screen comes back here by itself." = "请在电脑上解锁，解锁后画面会自动回来。";
 "Locked — unlock it at the computer" = "已锁屏，请在电脑上解锁";
@@ -1844,6 +1889,7 @@
 "Text Size" = "文字大小";
 "Small" = "小";
 "Standard" = "标准";
+"Speed" = "速度";
 "Large" = "大";
 "Extra Large" = "特大";
 "Reasoning effort, %@" = "推理强度，%@";
@@ -1920,6 +1966,10 @@
 "legion.minutes" = "约 %lld 分钟";
 "legion.open" = "查看战况";
 "legion.openConversation" = "打开对话";
+"legion.toConfirm" = "待确认";
+"legion.ask.own" = "用你自己的话回答…";
+"legion.ask.other" = "其他…";
+"legion.ask.close" = "已在对话里回答过";
 "legion.pause" = "暂停";
 "legion.resume" = "继续";
 "legion.go" = "开战";
@@ -1939,17 +1989,16 @@
 "Worktree…" = "Worktree…";
 "New chats get their own worktree" = "新对话使用独立的 worktree";
 "Base branch" = "基础分支";
-"Default branch" = "默认分支";
 "Update Alma on that computer to give chats a worktree." = "更新那台电脑上的 Alma 后即可让对话使用 worktree。";
 "Couldn't change the worktree setting" = "无法更改 worktree 设置";
 "Creating worktree…" = "正在创建 worktree…";
-"From the default branch" = "基于默认分支";
+"From the base branch" = "基于基础分支";
 "From %@" = "基于 %@";
 "Couldn't create the worktree" = "无法创建 worktree";
 "Open without worktree" = "不用 worktree 打开";
 "The computer didn't open the tab." = "电脑没有打开这个标签页。";
 "New worktree chat" = "新建 Worktree 对话";
-"A fresh worktree from the default branch will be created when you send your first message." = "发送第一条消息时，将基于默认分支创建新的 Worktree。";
+"A fresh worktree from the base branch will be created when you send your first message." = "发送第一条消息时，将基于基础分支创建新的 Worktree。";
 "A fresh worktree from %@ will be created when you send your first message." = "发送第一条消息时，将基于 %@ 创建新的 Worktree。";
 "Opening chat…" = "正在打开对话…";
 "Starting %@…" = "正在启动 %@…";
@@ -2051,6 +2100,10 @@
 "Confirm each tool call" = "每次操作前询问确认";
 "Claude decides when to ask" = "由 Claude 决定何时询问";
 "Skip all permission prompts" = "跳过所有权限询问";
+
+/* The login a new agent chat starts on */
+"Account" = "账号";
+"Default account" = "默认账号";
 "Update Alma on your computer to change permissions from here." = "请更新电脑上的 Alma 以在此切换权限模式。";
 "Lost touch with the computer while changing permissions for %@. Check the screen." = "为 %@ 切换权限时与电脑断开连接，请检查屏幕。";
 
@@ -2060,6 +2113,7 @@
 "Upstream error (%lld) · retrying (%lld/%lld)…" = "上游返回 %1$lld，正在第 %2$lld/%3$lld 次重试…";
 "%@ · retrying in %llds (%lld/%lld)…" = "%1$@，%2$lld 秒后重试（第 %3$lld/%4$lld 次）…";
 "%@ · retrying (%lld/%lld)…" = "%1$@，正在第 %2$lld/%3$lld 次重试…";
+"%@ · switching to %@…" = "%1$@，换用 %2$@…";
 
 /* Project chat sort order */
 "Project Chat Order" = "项目聊天排序";
@@ -2186,6 +2240,10 @@
 "Profile" = "资料";
 "Save Profile" = "保存配置";
 "Save SOUL" = "保存 SOUL";
+"Saved" = "已保存";
+"SOUL saved" = "SOUL 已保存";
+"Who it talks with (USER.md)" = "聊天对象（USER.md）";
+"Their name, how to address them… Empty: your own profile." = "对方的名字、怎么称呼…留空就用你自己的资料。";
 "Delete Bot" = "删除机器人";
 "The bot profile and memberships will be removed." = "将删除该机器人的配置和群聊成员关系。";
 "It leaves its rooms and group chats. Its 1:1 chat stays in your threads." = "它会退出所在的房间和群聊。与它的私聊仍保留在你的对话中。";
@@ -2262,6 +2320,10 @@
 "Expression" = "表情";
 "Color" = "颜色";
 "Randomize" = "随机";
+"Photo" = "图片";
+"Choose Photo" = "选择图片";
+"This picture can't be read" = "这张图片无法读取";
+"Update Alma on your computer to give a bot a picture." = "更新电脑上的 Alma 后才能给机器人设置图片。";
 "Custom emoji (optional)" = "自定义表情符号（可选）";
 "Orb" = "圆球";
 "Squircle" = "方圆";
@@ -2369,6 +2431,13 @@
 "Show its threads" = "展开子会话";
 "Hide its threads" = "收起子会话";
 
+/* Settings → Tool calls and Fold thinking (Chat/ActivityFolding.swift) */
+"Tool calls" = "工具调用";
+"settings.toolCalls.expanded" = "展开";
+"settings.toolCalls.folded" = "折叠";
+"Fold thinking" = "折叠思考过程";
+"Check the connection to your computer and try again." = "请检查与电脑的连接，然后重试。";
+
 /* Settings → Features to Show (Settings/Features.swift) */
 "Features to Show" = "显示哪些功能";
 "%lld hidden" = "已隐藏 %lld 个";
@@ -2400,3 +2469,82 @@
 "Reload the extension once" = "把扩展重新加载一次";
 "Press the reload button on Alma's card. After that it updates by itself." = "点一下 Alma 卡片上的重新加载按钮，以后它会自动更新。";
 "Open this chat in Alma on your computer: the steps and the folder are there." = "在电脑上打开 Alma 里的这个对话，那里有安装步骤和要拖的文件夹。";
+"Coding Agents" = "编程智能体";
+"Not Installed" = "未安装";
+"Update" = "更新";
+"Updating" = "更新中";
+"Install" = "安装";
+"Installing" = "安装中";
+"Couldn't reach the download server" = "连不上下载服务器";
+"Check the computer's internet connection or proxy, then try again." = "请检查电脑的网络或代理设置，然后重试。";
+"%@ isn't available in your region" = "%@ 在你所在的地区不可用";
+"Its download was refused where the computer is." = "电脑所在的地区拒绝了下载。";
+"The download was damaged" = "下载的文件损坏了";
+"This usually passes. Try again." = "通常重试一次就好。";
+"Not enough disk space" = "磁盘空间不足";
+"Free up some space on the computer, then try again." = "请在电脑上腾出一些空间，然后重试。";
+"Alma couldn't write the files" = "Alma 没法写入文件";
+"A folder on the computer isn't writable." = "电脑上有个文件夹不可写。";
+"It took too long" = "耗时太久了";
+"The connection may be slow. Try again." = "网络可能比较慢，请重试。";
+"This conversation is open in another app, such as ChatGPT on that computer, so Codex can't write to it here. Close it there, then send again." = "这个对话正在另一个应用里打开着（比如那台电脑上的 ChatGPT），Codex 在这里写不进去。先在那边关掉它，再发送。";
+"This computer isn't supported yet" = "暂不支持这台电脑";
+"Something the installer needs is missing" = "缺少安装所需的组件";
+
+/* The chat list: what a chat waits for, and the faces on top. */
+"Your approval" = "等你批准";
+"Your answer" = "等你回答";
+"Draft" = "草稿";
+"New Bot or Room" = "新建机器人或房间";
+
+/* Side chats: a quick question beside a chat or a coding agent's session. */
+"Side Chat" = "旁聊";
+"Side Chats" = "旁聊";
+"Side chat: %@" = "旁聊：%@";
+"New Side Chat" = "新建旁聊";
+"Earlier Side Chats" = "之前的旁聊";
+"Delete Side Chat" = "删除旁聊";
+"Delete this side chat?" = "删除这个旁聊？";
+"Bring Back" = "带回";
+"Can run commands" = "允许执行命令";
+"Ask in Side Chat" = "在旁聊中提问";
+"Ask a side question…" = "在旁聊中提问…";
+"Ask a side question with this chat's context, apart from it" = "带着当前对话的上下文另问一句，不打扰主对话";
+"Ask follow-up questions here without interrupting the main chat" = "这里继续提问，不会打断主聊天";
+"Ask about this session without interrupting %@" = "就这个会话提问，不会打断 %@";
+"Ask about this session without interrupting the agent" = "就这个会话另问一句，不会打断 Agent";
+"Side chats cannot start side chats." = "旁聊里不能再开旁聊。";
+"Side chats start after the first message." = "发出第一条消息后才能开旁聊。";
+"The rest of this side chat couldn't be loaded." = "这个旁聊的其余内容没能载入。";
+"Update Alma on your computer to use side chats here." = "更新电脑上的 Alma 后才能在这里用旁聊。";
+
+/* Quota left and usage. */
+"Quota Left" = "剩余额度";
+"Usage" = "使用量";
+"7 Days" = "7 天";
+"Month" = "本月";
+"Year" = "今年";
+"Period" = "时间范围";
+"Estimated Cost" = "估算费用";
+"Cost" = "费用";
+"Tokens" = "Token";
+"Cache Read" = "缓存读取";
+"Cache Write" = "缓存写入";
+"Messages" = "消息数";
+"By Provider" = "按提供商统计";
+"By Model" = "按模型统计";
+"Included" = "套餐内";
+"No Price" = "未定价";
+"No usage yet" = "暂无使用数据";
+"Show All %lld" = "显示全部 %lld 个";
+"Costs are estimated from list prices. Coding agents' own sessions aren't included." = "费用按标价估算。编程智能体自己的会话不计入。";
+"No subscriptions signed in on your computer" = "电脑上没有已登录的订阅";
+"5-hour" = "5 小时";
+"7-day" = "7 天";
+"Weekly" = "每周";
+"Monthly" = "每月";
+"Unlimited" = "不限";
+"resets %@" = "%@ 重置";
+"as of %@" = "截至 %@";
+"Running low" = "所剩不多";
+"Used up" = "已用完";

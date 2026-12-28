@@ -45,6 +45,18 @@ final class TailnetBenchTests: XCTestCase {
         XCTAssertTrue(RoutePreference.automatic.allowsRelay)
     }
 
+    /// The tailnet list holds the computer's addresses on other virtual
+    /// networks too; only Tailscale's are called Tailscale (X: databottle).
+    func testRoadNamesTheNetwork() {
+        for host in ["100.64.0.1", "100.101.7.3", "100.127.255.254", "mac.tail12ab.ts.net", "Mac.Tail12ab.TS.net."] {
+            XCTAssertEqual(DirectRoad.ofTailnet(host: host), .tailscale, host)
+        }
+        XCTAssertEqual(DirectRoad.ofTailnet(host: nil), .tailscale)
+        for host in ["10.126.126.3", "10.147.17.5", "100.128.0.1", "100.64.0", "desk.lan", "ts.net.example.com", "100.64.0.300"] {
+            XCTAssertEqual(DirectRoad.ofTailnet(host: host), .vpn, host)
+        }
+    }
+
     /// "Tailscale only" dials the Mac's tailnet addresses and nothing else:
     /// no LAN host, no public address, never the relay (Discord: wk_apollo).
     func testTailscaleOnlyKeepsTheTailnetAlone() {

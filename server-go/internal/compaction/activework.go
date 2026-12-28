@@ -342,6 +342,20 @@ func clipChars(s string, n int) string {
 	return s
 }
 
+const sentAt = "[Message sent-at:"
+
+// UserWords is userWords: what the user wrote in a message the model was sent.
+// The turn's context (date, mood, memories, rules) stands in front of it and
+// ends at the sent-at line.
+func UserWords(text string) string {
+	at := strings.Index("\n"+text, "\n"+sentAt)
+	if at < 0 {
+		return text
+	}
+	_, words, _ := strings.Cut(text[at:], "\n")
+	return words
+}
+
 func latestUserText(formatted string) string {
 	entries := strings.Split(formatted, "\n\n---\n\n")
 	for i := len(entries) - 1; i >= 0; i-- {
@@ -350,8 +364,8 @@ func latestUserText(formatted string) string {
 			continue
 		}
 		var kept []string
-		for _, line := range strings.Split(entry[len("USER:\n"):], "\n") {
-			if !strings.HasPrefix(line, "[Message sent-at:") {
+		for _, line := range strings.Split(UserWords(entry[len("USER:\n"):]), "\n") {
+			if !strings.HasPrefix(line, sentAt) {
 				kept = append(kept, line)
 			}
 		}

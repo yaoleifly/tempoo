@@ -131,6 +131,9 @@ func (s *Service) state(ctx context.Context) (*hostState, error) {
 }
 
 func (st *hostState) reread(ctx context.Context, db *sql.DB) error {
+	if db == nil {
+		return httpx.ErrDefer
+	}
 	d, _, err := scan(st.dir)
 	if err != nil {
 		return err

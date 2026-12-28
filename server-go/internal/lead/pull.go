@@ -664,7 +664,7 @@ func gaveUpText(n int, title string, tries int, p *Pull, gone bool) string {
 		failed = " Failing: " + strings.Join(p.Failed, ", ") + "."
 	}
 	return "<lead-report> The CI of " + pr + " (" + p.URL + ") still fails, " + why + ". The pull request is thread #" + itoa(n) + "'s (\"" + title + "\")." + failed + "\n\n" +
-		"Alma does not send it back again. Read what the thread found (`alma lead read #" + itoa(n) + "`), then send it on if you see a way, or tell the user what fails and what they can do about it. </lead-report>"
+		"Alma does not send it back again. Read what the thread found (`alma lead read " + itoa(n) + "`), then send it on if you see a way, or tell the user what fails and what they can do about it. </lead-report>"
 }
 
 func times(n int) string {
@@ -709,7 +709,7 @@ func (s *Service) fixPulls(ctx context.Context) {
 					continue // the same thread under another lead
 				}
 				owned[r.URL] = true
-				if took || !l.Active || c.Archived || w == nil || w.at < stop || now < w.holdTo || now-l.Updated > settledLeadWindowMs {
+				if took || !l.Active || l.Held || c.Archived || w == nil || w.at < stop || now < w.holdTo || now-l.Updated > settledLeadWindowMs {
 					continue
 				}
 				p := w.pulls[r.URL]

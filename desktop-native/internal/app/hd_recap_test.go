@@ -74,6 +74,11 @@ func TestHdRecapMerge(t *testing.T) {
 		if got[2].Kind != herdr.KindRecap || got[2].Text != "r1" {
 			t.Fatalf("recap item: %+v", got[2])
 		}
+		asked := at("r1")
+		asked.Ask = "Fix the flicker"
+		if got := hdRecapMerge(items, []hdRecap{asked}); got[2].Ask != "Fix the flicker" {
+			t.Fatalf("recap item: %+v", got[2])
+		}
 		eq(t, items, "u1", "a1", "u2", "a2") // the store's list is untouched
 	})
 	t.Run("anchor at the end", func(t *testing.T) {

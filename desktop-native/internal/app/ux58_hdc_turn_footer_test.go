@@ -42,6 +42,7 @@ func TestUx58Ends(t *testing.T) {
 		{ID: "u2", Kind: herdr.KindUser, Text: "second", Time: t0.Add(30 * time.Second)},
 		{ID: "q1", Kind: herdr.KindUser, Text: "queued", Queued: true, Time: t0.Add(32 * time.Second)},
 		{ID: "a3", Kind: herdr.KindAssistant, Text: "reply two", Time: t0.Add(45 * time.Second)},
+		{ID: "r1", Kind: herdr.KindRecap, Time: t0.Add(45 * time.Minute)},
 	}
 	ends := ux58Ends(items, false)
 	if len(ends) != 2 {
@@ -52,6 +53,9 @@ func TestUx58Ends(t *testing.T) {
 	}
 	if ends["a3"].user == nil || ends["a3"].user.ID != "u2" {
 		t.Fatalf("a3 turn user = %+v, want u2", ends["a3"].user)
+	}
+	if got := ends["a3"].worked; got != 15*time.Second {
+		t.Fatalf("a3 worked = %v, want 15s", got)
 	}
 	// One turn, one message: its Copy takes every reply the tool calls split it into.
 	if got := ends["a2"].text; got != "checking...\n\nall done" {

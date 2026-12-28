@@ -29,7 +29,7 @@ export function isTruncationResult(result: { summary?: string | null; compactedM
 /** The divider's text (the model never sees it: compaction-view.ts drops it). */
 export function compactionIndicatorText(count: number, originalTokens: number, compactedTokens: number, truncated: boolean): string {
     const what = truncated
-        ? `${count} earlier messages were removed without an AI summary (the summary model failed) to save context space.`
+        ? `${count} earlier messages were removed without an AI summary to save context space.`
         : `${count} earlier messages were summarized to save context space.`;
     return `---\n\n🗜️ **Context Compacted**\n\n${what}\nTokens: ${originalTokens.toLocaleString()} → ${compactedTokens.toLocaleString()} (saved ~${(originalTokens - compactedTokens).toLocaleString()})\n\n---`;
 }

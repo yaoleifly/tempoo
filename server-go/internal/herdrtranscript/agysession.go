@@ -112,12 +112,16 @@ func AgyDataDirs(home string, getenv func(string) string) []string {
 		gemini = filepath.Join(agyHome(home), ".gemini")
 	}
 	dirs := []string{getenv("ANTIGRAVITY_APP_DATA_DIR"), getenv("JETSKI_APP_DATA_DIR"), filepath.Join(gemini, "antigravity-cli")}
-	if ents, err := os.ReadDir(gemini); err == nil {
-		for _, e := range ents {
-			dir := filepath.Join(gemini, e.Name())
-			if e.IsDir() && (exists(filepath.Join(dir, "brain")) || exists(filepath.Join(dir, "presence"))) {
-				dirs = append(dirs, dir)
-			}
+	// Which entries are folders stands while gemini is unchanged: this is
+	// asked for every agy pane on every read.
+	folder := func(name string) bool {
+		fi, err := os.Lstat(filepath.Join(gemini, name))
+		return err == nil && fi.IsDir()
+	}
+	for _, name := range dirMatches(gemini, "folders", folder) {
+		dir := filepath.Join(gemini, name)
+		if exists(filepath.Join(dir, "brain")) || exists(filepath.Join(dir, "presence")) {
+			dirs = append(dirs, dir)
 		}
 	}
 	agySeen.mu.Lock()
@@ -1061,27 +1065,78 @@ func AgyRecentConversations(roots []string) []AgyRecent {
 		if !exists(file) {
 			continue
 		}
-		out = agyRecentIn(file, out)
+		out = append(out, agyRecents.in(file)...)
 	}
 	return out
 }
 
-func agyRecentIn(file string, out []AgyRecent) []AgyRecent {
+// agyRecents keeps what each conversation_summaries.db said while it and
+// its write-ahead log are as they were: opening one costs a SQLite of its
+// own, its schema read and every row, and the panes are looked at every few
+// seconds.
+var agyRecents = agyRecentCache{m: map[string]agyRecentKept{}}
+
+type agyRecentCache struct {
+	mu sync.Mutex
+	m  map[string]agyRecentKept
+}
+
+type agyRecentKept struct {
+	db, wal dbStamp
+	list    []AgyRecent // shared, never written
+}
+
+// dbStamp is a file's time and size; the zero one, no file.
+type dbStamp struct{ mod, size int64 }
+
+func dbStampOf(file string) dbStamp {
+	fi, err := os.Stat(file)
+	if err != nil {
+		return dbStamp{}
+	}
+	return dbStamp{fi.ModTime().UnixNano(), fi.Size()}
+}
+
+func (c *agyRecentCache) in(file string) []AgyRecent {
+	now := time.Now()
+	db, wal := dbStampOf(file), dbStampOf(file+"-wal")
+	c.mu.Lock()
+	kept, ok := c.m[file]
+	c.mu.Unlock()
+	if ok && kept.db == db && kept.wal == wal {
+		return kept.list
+	}
+	list, ok := agyRecentIn(file)
+	// Written a moment ago, it may be written again within the same tick of
+	// the file system's clock: the next look reads it again.
+	settled := now.UnixNano()-max(db.mod, wal.mod) > int64(dirRacy)
+	c.mu.Lock()
+	if ok && settled {
+		c.m[file] = agyRecentKept{db, wal, list}
+	} else {
+		delete(c.m, file)
+	}
+	c.mu.Unlock()
+	return list
+}
+
+// agyRecentIn is what file says, and whether all of it was read.
+func agyRecentIn(file string) (out []AgyRecent, ok bool) {
 	db, err := store.OpenReadOnly(file)
 	if err != nil {
-		return out
+		return out, false
 	}
 	defer db.Close()
 	rows, err := db.QueryContext(context.Background(), "SELECT +conversation_id, +workspace_uris, +last_modified_time, typeof(conversation_id), typeof(workspace_uris), typeof(last_modified_time) FROM conversation_summaries WHERE step_count > 0")
 	if err != nil {
-		return out
+		return out, false
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id, uris, at any
 		var idKind, urisKind, atKind string
 		if err := rows.Scan(&id, &uris, &at, &idKind, &urisKind, &atKind); err != nil {
-			return out
+			return out, false
 		}
 		if !agyUUIDRe.MatchString(agyColString(id)) {
 			continue
@@ -1103,11 +1158,11 @@ func agyRecentIn(file string, out []AgyRecent) []AgyRecent {
 		// A Buffer id has no toLowerCase, and a non-string time no trim:
 		// either throws, which ends this database.
 		if idKind != "text" || atKind != "text" {
-			return out
+			return out, true
 		}
 		out = append(out, AgyRecent{ID: strings.ToLower(agyColString(id)), Workspaces: workspaces, At: AgyTime(agyColString(at))})
 	}
-	return out
+	return out, rows.Err() == nil
 }
 
 // agyFileURLToPath is url.fileURLToPath of a "file:" string: (path, true),

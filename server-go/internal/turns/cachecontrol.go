@@ -43,8 +43,13 @@ func CacheControlFallback(next providerutils.FetchFunc) providerutils.FetchFunc 
 		if _, ok := o.Val("messages").([]any); !ok {
 			return next(withBody(req, raw))
 		}
-		key := cacheControlKey(req, o.Val("model"))
-		if cacheControlRefused(key) {
+		model, _ := o.Val("model").(string)
+		key := cacheControlKey(req, model)
+		// GPT Chat caches prefixes automatically. Moving Anthropic's markers
+		// from one tool call/result to the next rewrites the previous messages
+		// even on relays that accept the field. Omit them from step one.
+		tools, _ := o.Val("tools").([]any)
+		if (len(tools) > 0 && gptChatModel.MatchString(model)) || cacheControlRefused(key) {
 			if stripCacheControl(o) {
 				return next(withBody(req, jsonx.Marshal(o)))
 			}
@@ -76,6 +81,7 @@ func CacheControlFallback(next providerutils.FetchFunc) providerutils.FetchFunc 
 	}
 }
 
+var gptChatModel = lazyre.New(`(?i)^(?:openai/)?gpt-[0-9]`)
 var cacheControlRe = lazyre.New(`(?i)cache_control`)
 
 var cacheControlField = []byte("cache_control")
@@ -160,7 +166,7 @@ func resetCacheControlRefusals() {
 }
 
 // stripCacheControl removes every cache_control from the body's messages
-// (on a message and on its content parts); whether there was any.
+// (on a message, its content parts or its tool calls); whether there was any.
 func stripCacheControl(body *jsonx.Object) bool {
 	msgs, ok := body.Val("messages").([]any)
 	if !ok {
@@ -176,14 +182,13 @@ func stripCacheControl(body *jsonx.Object) bool {
 			mo.Delete("cache_control")
 			found = true
 		}
-		content, ok := mo.Val("content").([]any)
-		if !ok {
-			continue
-		}
-		for _, part := range content {
-			if po, ok := jsonx.AsObject(part); ok && po.Has("cache_control") {
-				po.Delete("cache_control")
-				found = true
+		for _, field := range []string{"content", "tool_calls"} {
+			parts, _ := mo.Val(field).([]any)
+			for _, part := range parts {
+				if po, ok := jsonx.AsObject(part); ok && po.Has("cache_control") {
+					po.Delete("cache_control")
+					found = true
+				}
 			}
 		}
 	}

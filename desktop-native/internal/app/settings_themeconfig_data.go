@@ -196,7 +196,7 @@ func tcMap(typ string, b map[string]string) tcCSSVars {
 			sidebar: tcC(b["black"]), sidebarFg: tcC(b["white"]),
 			sidebarAccent: tcC(b["black2"]), sidebarAccFg: tcC(b["white"]),
 			sidebarBorder: tcC(b["white"] + "20"),
-			chatUserBg:    tcC(b["darker_black"]), chatUserFg: tcC(b["white"]),
+			chatUserBg:    tcBubble(b, "chat_bubble_bg", "darker_black"), chatUserFg: tcBubble(b, "chat_bubble_fg", "white"),
 			primaryHex: b["blue"], secondaryHex: b["darker_black"], destructiveHex: b["red"],
 		}
 	}
@@ -213,7 +213,7 @@ func tcMap(typ string, b map[string]string) tcCSSVars {
 		sidebar: tcC(b["darker_black"]), sidebarFg: tcC(b["white"]),
 		sidebarAccent: tcC(b["one_bg"]), sidebarAccFg: tcC(b["white"]),
 		sidebarBorder: tcC(b["grey"]),
-		chatUserBg:    tcC(b["one_bg2"]), chatUserFg: tcC(b["white"]),
+		chatUserBg:    tcBubble(b, "chat_bubble_bg", "one_bg2"), chatUserFg: tcBubble(b, "chat_bubble_fg", "white"),
 		primaryHex: b["blue"], secondaryHex: b["one_bg2"], destructiveHex: b["red"],
 	}
 }
@@ -294,6 +294,19 @@ func tcLayColors(p *theme.Palette, colors map[string]string) {
 	set(&p.CodeBlockBg, "codeBlockBg")
 	tcSetInlineCode(&p.InlineCodeBg, colors["inlineCodeBg"])
 	tcSetInlineCode(&p.InlineCodeFg, colors["inlineCodeFg"])
+}
+
+// tcBubbleKeys are the base30 keys a theme sets the user's messages'
+// bubble and its text with; left out, they are those of the small labels
+// and the text.
+var tcBubbleKeys = []string{"chat_bubble_bg", "chat_bubble_fg"}
+
+// tcBubble is the color of a tcBubbleKeys key, or the one it follows.
+func tcBubble(b map[string]string, key, follows string) ui.Color {
+	if c, ok := tcColor(b[key]); ok {
+		return c
+	}
+	return tcC(b[follows])
 }
 
 // tcInlineCodeKeys are the base30 keys a theme sets inline code's
@@ -573,6 +586,7 @@ var tcBase30Groups = []tcColorGroup{
 	{"Gray & Text Colors", "Text and border colors", []string{"grey", "grey_fg", "grey_fg2", "light_grey", "line"}, false},
 	{"Primary Colors", "Main accent and theme colors", []string{"red", "baby_pink", "pink", "green", "vibrant_green", "blue", "nord_blue", "cyan", "teal", "yellow", "sun", "orange", "purple", "dark_purple"}, false},
 	{"UI Element Colors", "Specific UI component colors", []string{"pmenu_bg", "folder_bg"}, false},
+	{title: "Chat Bubble", desc: "Your messages in chat; unset follows the theme", keys: tcBubbleKeys, optional: true},
 	{title: "Inline Code", desc: "Inline code in chat; unset follows the text color", keys: tcInlineCodeKeys, optional: true},
 }
 

@@ -27,26 +27,19 @@ enum ThreadGrouping {
         return current
     }
 
-    /// The project a thread shows under, or nil for the "No project" group.
-    static func project(for thread: ChatThread, in workspaces: [Workspace]) -> Workspace? {
-        guard let wid = thread.workspaceId else { return nil }
-        let map = Dictionary(workspaces.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        guard map[wid] != nil else { return nil }
-        return map[rootId(of: wid, in: map)]
-    }
-
     /// Projects in `order` first, in that order; the rest A→Z by name after
     /// them, as the desktop sidebar ranks them.
     static func ordered<T>(_ items: [T], order: [String], id: (T) -> String, name: (T) -> String) -> [T] {
         let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
-        return items.sorted { a, b in
-            switch (rank[id(a)], rank[id(b)]) {
-            case let (x?, y?): return x < y
-            case (.some, nil): return true
-            case (nil, .some): return false
-            case (nil, nil): return name(a).localizedCaseInsensitiveCompare(name(b)) == .orderedAscending
-            }
+        var placed: [(at: Int, item: T)] = [], rest: [(name: String, item: T)] = []
+        // Each name is read once: working it out inside the comparison made
+        // 422 projects cost 9 ms at every render of the list (postmortem 677).
+        for item in items {
+            if let at = rank[id(item)] { placed.append((at, item)) } else { rest.append((name(item), item)) }
         }
+        placed.sort { $0.at < $1.at }
+        rest.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        return placed.map(\.item) + rest.map(\.item)
     }
 
     /// A project's threads: favorited ones first, then the rest, each part
@@ -66,12 +59,23 @@ enum ThreadGrouping {
 
     /// A project's chats in the order they were dragged to on the Mac
     /// (desktop z9_threadorder.go; Discord: zyd147_79408): chats the order
-    /// doesn't know (newer ones) lead in their usual order, the rest follow
-    /// in the dragged order.
-    static func dragOrdered(_ threads: [ChatThread], order: [String]?) -> [ChatThread] {
-        guard let order, !order.isEmpty, threads.count > 1 else { return threads }
-        let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
-        let fresh = threads.filter { rank[$0.id] == nil }
+    /// doesn't know (newer ones) lead, the starred ones first, then the last
+    /// created; the rest follow in the dragged order. A project never
+    /// dragged has no order, so all of its chats go by when they were
+    /// created: never by last use, or a reply would still move them
+    /// (Discord: 毛丁).
+    static func dragOrdered(_ threads: [ChatThread], order: [String]?,
+                            isFavorited: (ChatThread) -> Bool = { $0.isFavorited }) -> [ChatThread] {
+        guard threads.count > 1 else { return threads }
+        let rank = Dictionary((order ?? []).enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        let fresh = threads.enumerated().filter { rank[$0.element.id] == nil }
+            .map { (at: $0.offset, star: isFavorited($0.element), thread: $0.element) }
+            .sorted { a, b in
+                if a.star != b.star { return a.star }
+                if a.thread.createdAt != b.thread.createdAt { return a.thread.createdAt > b.thread.createdAt }
+                return a.at < b.at
+            }
+            .map(\.thread)
         let known = threads.enumerated().filter { rank[$0.element.id] != nil }
             .sorted { (rank[$0.element.id]!, $0.offset) < (rank[$1.element.id]!, $1.offset) }.map(\.element)
         return fresh + known
@@ -98,7 +102,7 @@ enum ThreadGrouping {
         var out: [Group] = []
         for (key, ts) in buckets where key != uncategorized {
             let ordered = projectOrdered(ts, favoritesFirst: favoritesFirst, isFavorited: isFavorited)
-            let finalThreads = threadSort == .manual ? dragOrdered(ordered, order: threadOrder[key]) : ordered
+            let finalThreads = threadSort == .manual ? dragOrdered(ordered, order: threadOrder[key], isFavorited: { favoritesFirst && isFavorited($0) }) : ordered
             out.append(Group(id: key, workspace: map[key], threads: finalThreads))
         }
         out = ordered(out, order: order, id: \.id, name: { $0.workspace?.name ?? "" })
@@ -126,15 +130,17 @@ enum ThreadGrouping {
     /// The chats a group card lists, and how many "Show all" would add.
     /// Folded, the first `recentLimit` show, plus the open chat when it sits
     /// further down, so the page beside the list keeps its row. `hidden` is
-    /// nil when the group is too short to fold at all.
-    static func folded(_ threads: [ChatThread], revealed: Bool, openId: String?, limit: Int = recentLimit) -> (shown: [ChatThread], hidden: Int?) {
+    /// nil when the group is too short to fold at all. Those in `keep` (they
+    /// wait for you) stay out of the fold too.
+    static func folded(_ threads: [ChatThread], revealed: Bool, openId: String?, keep: Set<String> = [], limit: Int = recentLimit) -> (shown: [ChatThread], hidden: Int?) {
         guard threads.count > limit else { return (threads, nil) }
         if revealed { return (threads, threads.count - limit) }
         var shown = Array(threads.prefix(limit))
-        if let openId, let i = threads.firstIndex(where: { $0.id == openId }), i >= limit {
-            shown.append(threads[i])
+        if openId != nil || !keep.isEmpty {
+            shown += threads.dropFirst(limit).filter { $0.id == openId || keep.contains($0.id) }
         }
-        return (shown, threads.count - shown.count)
+        let hidden = threads.count - shown.count
+        return (shown, hidden > 0 ? hidden : nil)
     }
 
     /// Desktop sidebar pins (slots 1…3), in slot order.
@@ -194,11 +200,12 @@ enum ThreadGrouping {
 
     /// `items` with the chats under each folded Lead left out, as the
     /// desktop sidebar's fold (lead_nest.go): the open chat and the Leads
-    /// above it stay, so the page beside the list keeps its row.
-    static func foldLeads(_ items: [NestedThread], isFolded: (String) -> Bool, openId: String?) -> [NestedThread] {
+    /// above it stay, so the page beside the list keeps its row; so do those
+    /// in `keep`, which wait for you.
+    static func foldLeads(_ items: [NestedThread], isFolded: (String) -> Bool, openId: String?, keep kept: Set<String> = []) -> [NestedThread] {
         guard items.contains(where: { $0.kids > 0 }) else { return items }
-        var keep: Set<String> = []
-        if let openId {
+        var keep = kept
+        if let openId, !keep.contains(openId) {
             let byId = Dictionary(items.map { ($0.thread.id, $0.thread) }, uniquingKeysWith: { a, _ in a })
             var id: String? = openId
             while let cur = id, byId[cur] != nil, keep.insert(cur).inserted { id = byId[cur]?.leadParentId }

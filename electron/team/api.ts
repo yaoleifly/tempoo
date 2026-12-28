@@ -431,7 +431,7 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
                 const file = core.teamFilePath(req.params.name);
                 if (!file) return res.status(404).json({ error: 'Not found' });
                 res.setHeader('Cache-Control', 'private, max-age=86400');
-                return res.sendFile(file, err => {
+                return res.sendFile(file, { dotfiles: 'allow' }, err => {
                     if (err && !res.headersSent) res.status(404).json({ error: 'Not found' });
                 });
             }

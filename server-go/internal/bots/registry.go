@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"log"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -21,6 +23,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/personal"
+	"github.com/yetone/alma/server-go/internal/toolmodel"
 )
 
 // DefaultBotID is the built-in primary personal agent (backward-compatible 1:1
@@ -45,6 +48,10 @@ type BotAuthorMeta struct {
 	Name   string  `json:"name"`
 	Avatar *string `json:"avatar,omitempty"`
 	Color  string  `json:"color,omitempty"`
+
+	// Model is the "provider:model" a room post was written with. The host
+	// stamps it with its names (botRan), and it is on no other author.
+	Model string `json:"-"`
 }
 
 // BotGroupMembership binds a bot to an Alma Team channel or external group chat.
@@ -377,12 +384,49 @@ var defaultTemplates = []BotTemplate{
 type Registry struct {
 	getDB     func() *sql.DB
 	configDir string
+	// Trash moves a deleted bot's folder to the user's trash; nil, or an
+	// error from it (Windows has none), keeps it in bots/.deleted.
+	Trash func(path string) error
 	stateFile string
+	// uiLang reports Settings → General → Language ("" when unread or "auto"):
+	// templates are instantiated in it so a bot created from a template is not
+	// English on a Chinese (or Japanese/Russian) UI. nil reads the setting
+	// straight from the DB.
+	uiLang func(ctx context.Context) string
 
-	mu       sync.Mutex
-	state    runtimeState
-	onChange func()
-	ensured  bool
+	mu        sync.Mutex
+	state     runtimeState
+	onChanges []func()
+	ensured   bool
+}
+
+// SetUILanguage installs the reader CreateBotFromTemplate uses to localize a
+// template's name, description and starter SOUL. Without it the language is
+// read straight from app_settings; English (or "auto") keeps the templates as
+// authored.
+func (r *Registry) SetUILanguage(fn func(ctx context.Context) string) {
+	r.mu.Lock()
+	r.uiLang = fn
+	r.mu.Unlock()
+}
+
+func (r *Registry) language(ctx context.Context) string {
+	r.mu.Lock()
+	fn := r.uiLang
+	r.mu.Unlock()
+	if fn != nil {
+		return fn(ctx)
+	}
+	db := r.getDB()
+	if db == nil {
+		return ""
+	}
+	v, err := toolmodel.Setting(db, "general", "language")
+	if err != nil {
+		return ""
+	}
+	s, _ := v.(string)
+	return s
 }
 
 // DefaultConfigDir returns ~/.config/alma (or ALMA_USER_DATA_DIR if set).
@@ -409,18 +453,21 @@ func NewRegistry(getDB func() *sql.DB, configDir string) *Registry {
 	return r
 }
 
-// SetOnChange registers a callback invoked after any bot/group/proposal write.
-func (r *Registry) SetOnChange(fn func()) {
+// AddOnChange registers a callback invoked after any bot/group/proposal write.
+func (r *Registry) AddOnChange(fn func()) {
+	if fn == nil {
+		return
+	}
 	r.mu.Lock()
-	r.onChange = fn
+	r.onChanges = append(r.onChanges, fn)
 	r.mu.Unlock()
 }
 
 func (r *Registry) emitChange() {
 	r.mu.Lock()
-	fn := r.onChange
+	fns := slices.Clone(r.onChanges)
 	r.mu.Unlock()
-	if fn != nil {
+	for _, fn := range fns {
 		fn()
 	}
 }
@@ -438,6 +485,7 @@ func (r *Registry) db(ctx context.Context) (*sql.DB, error) {
 		if err := EnsureTables(ctx, db); err != nil {
 			return nil, err
 		}
+		namesFromChats(ctx, db, "") // renamed before observeRename was there
 		didMigrate := false
 		if !migrated {
 			didMigrate = migrateLegacyDefaultAvatars(ctx, db)
@@ -514,7 +562,8 @@ func (r *Registry) GetDefaultBot(ctx context.Context) (*BotProfile, error) {
 	return r.EnsureDefaultBot(ctx, "")
 }
 
-// ListBots lists all bots (default first, then newest).
+// ListBots lists all bots: the default one first, then the order a person
+// arranged them in (OrderBots), then those never arranged, oldest first.
 func (r *Registry) ListBots(ctx context.Context, includeDisabled bool) ([]BotProfile, error) {
 	db, err := r.db(ctx)
 	if err != nil {
@@ -527,7 +576,7 @@ func (r *Registry) ListBots(ctx context.Context, includeDisabled bool) ([]BotPro
 	if !includeDisabled {
 		q += ` WHERE enabled = 1`
 	}
-	q += ` ORDER BY is_default DESC, created_at ASC`
+	q += botOrderSQL
 	rows, err := db.QueryContext(ctx, q)
 	if err != nil {
 		return nil, err
@@ -542,6 +591,95 @@ func (r *Registry) ListBots(ctx context.Context, includeDisabled bool) ([]BotPro
 		out = append(out, *b)
 	}
 	return out, rows.Err()
+}
+
+// botOrderSQL is the one order bots are listed in, on every client.
+const botOrderSQL = ` ORDER BY is_default DESC, sort_order IS NULL, sort_order, created_at, id`
+
+// Arranged reports whether a person put the bots in an order of their own.
+func (r *Registry) Arranged(ctx context.Context) (bool, error) {
+	db, err := r.db(ctx)
+	if err != nil {
+		return false, err
+	}
+	var n int
+	err = db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM bots WHERE sort_order IS NOT NULL)`).Scan(&n)
+	return n != 0, err
+}
+
+// OrderBots puts the bots named by ids in that order (X: @ycyc0421). A
+// client may name only the bots it shows: they change places among
+// themselves and every other bot stays where it is. The default bot always
+// comes first, so it has no place of its own; an id nobody knows (deleted
+// meanwhile) is passed over. No ids at all goes back to the order the bots
+// were made in.
+func (r *Registry) OrderBots(ctx context.Context, ids []string) error {
+	db, err := r.db(ctx)
+	if err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		_, err := db.ExecContext(ctx, `UPDATE bots SET sort_order = NULL WHERE sort_order IS NOT NULL`)
+		return err
+	}
+	now, err := botIDsInOrder(ctx, db)
+	if err != nil {
+		return err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for i, id := range orderWithin(now, ids) {
+		if _, err := tx.ExecContext(ctx, `UPDATE bots SET sort_order = ? WHERE id = ?`, i+1, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// botIDsInOrder is every bot but the default one, as ListBots orders them.
+func botIDsInOrder(ctx context.Context, db *sql.DB) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT id FROM bots WHERE is_default = 0`+botOrderSQL)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// orderWithin is now with the entries named by ids put in the order of ids,
+// in the places those entries already hold.
+func orderWithin(now, ids []string) []string {
+	known := make(map[string]bool, len(now))
+	for _, id := range now {
+		known[id] = true
+	}
+	moved := make(map[string]bool, len(ids))
+	var next []string
+	for _, id := range ids {
+		if known[id] && !moved[id] {
+			moved[id] = true
+			next = append(next, id)
+		}
+	}
+	out := make([]string, 0, len(now))
+	for _, id := range now {
+		if moved[id] {
+			id, next = next[0], next[1:]
+		}
+		out = append(out, id)
+	}
+	return out
 }
 
 // GetBot resolves a bot by id or @slug (case-insensitive).
@@ -623,7 +761,7 @@ func (r *Registry) scanBot(s scanner) (*BotProfile, error) {
 		b.Color = "#6366f1"
 	}
 	if avatar.Valid && avatar.String != "" {
-		v := avatar.String
+		v := r.wholePicture(avatar.String)
 		b.Avatar = &v
 	}
 	if dm.Valid && dm.String != "" {
@@ -740,7 +878,7 @@ func (r *Registry) CreateBot(ctx context.Context, in CreateBotInput) (*BotProfil
 	}
 	var avatar any = DefaultFaceAvatar(slug)
 	if in.Avatar != nil && strings.TrimSpace(*in.Avatar) != "" {
-		avatar = truncateUTF8(strings.TrimSpace(*in.Avatar), 32)
+		avatar = avatarToken(*in.Avatar)
 	}
 	desc := strings.TrimSpace(in.Description)
 	if len(desc) > 500 {
@@ -864,7 +1002,7 @@ func (r *Registry) UpdateBot(ctx context.Context, idOrSlug string, in UpdateBotI
 		if a == "" {
 			avatar = nil
 		} else {
-			a = truncateUTF8(a, 32)
+			a = avatarToken(a)
 			avatar = &a
 		}
 	}
@@ -1034,8 +1172,32 @@ func (r *Registry) DeleteBot(ctx context.Context, idOrSlug string) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	if err := r.discardFolder(bot); err != nil {
+		log.Printf("[Bots] the folder of the deleted bot %s stays: %v", bot.ID, err)
+	}
 	r.emitChange()
 	return nil
+}
+
+// discardFolder puts a deleted bot's own folder (its persona, memory and
+// notes) in the trash, or, where there is none to move it to, in
+// bots/.deleted: what it learned can still be got back (Discord: jujuxia).
+func (r *Registry) discardFolder(bot *BotProfile) error {
+	dir := r.MemoryDir(bot)
+	if dir == r.configDir || filepath.Dir(dir) != filepath.Join(r.configDir, "bots") {
+		return nil
+	}
+	if _, err := os.Lstat(dir); err != nil {
+		return nil // it never had one
+	}
+	if r.Trash != nil && r.Trash(dir) == nil {
+		return nil
+	}
+	old := filepath.Join(r.configDir, "bots", ".deleted")
+	if err := os.MkdirAll(old, 0o755); err != nil {
+		return err
+	}
+	return os.Rename(dir, filepath.Join(old, filepath.Base(dir)))
 }
 
 // ReadSoul reads a bot's SOUL.md file.
@@ -1069,6 +1231,56 @@ func (r *Registry) WriteSoul(bot *BotProfile, content string) error {
 	return nil
 }
 
+// userPath is a bot's own USER.md, beside its SOUL.md; "" for the default
+// bot, whose profile is the shared one.
+func (r *Registry) userPath(bot *BotProfile) string {
+	if bot == nil || bot.IsDefault || bot.SoulPath == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(bot.SoulPath), "USER.md")
+}
+
+// ReadUser reads a bot's own USER.md, "" when it has none and reads the
+// shared one (persona.Load).
+func (r *Registry) ReadUser(bot *BotProfile) string {
+	p := r.userPath(bot)
+	if p == "" {
+		return ""
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// WriteUser gives a bot its own USER.md; blank text takes it away again.
+func (r *Registry) WriteUser(bot *BotProfile, content string) error {
+	p := r.userPath(bot)
+	if p == "" {
+		return berr(400, "This bot reads the shared USER.md")
+	}
+	if strings.TrimSpace(content) == "" {
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		r.emitChange()
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, []byte(content), 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, p); err != nil {
+		return err
+	}
+	r.emitChange()
+	return nil
+}
+
 // ListTemplates returns starter templates for one-click bot creation.
 func (r *Registry) ListTemplates() []BotTemplate {
 	out := make([]BotTemplate, len(defaultTemplates))
@@ -1088,14 +1300,19 @@ func (r *Registry) CreateBotFromTemplate(ctx context.Context, templateID string,
 	if tpl == nil {
 		return nil, berr(404, fmt.Sprintf("Unknown bot template: %s", templateID))
 	}
+	// Instantiate in the UI language. A template's name, description and
+	// starter SOUL are authored in English, so a Chinese (or Japanese /
+	// Russian) UI used to spin up English bots. Localize the copy first;
+	// explicit overrides below still win.
+	local := localizedTemplate(*tpl, r.language(ctx))
 	in := CreateBotInput{
-		Name:        tpl.Name,
-		Slug:        tpl.Slug,
-		Color:       tpl.Color,
-		Description: tpl.Description,
-		Soul:        tpl.Soul,
+		Name:        local.Name,
+		Slug:        local.Slug,
+		Color:       local.Color,
+		Description: local.Description,
+		Soul:        local.Soul,
 	}
-	av := tpl.Avatar
+	av := local.Avatar
 	in.Avatar = &av
 	if tpl.Model != "" {
 		m := tpl.Model

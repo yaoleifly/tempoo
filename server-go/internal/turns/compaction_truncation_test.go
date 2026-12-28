@@ -14,7 +14,7 @@ func TestCompactionTruncationMirrorsNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range []string{"were removed without an AI summary", "Automatic AI summarization failed", "truncation-notice-",
-		"earlier messages were removed without an AI summary (the summary model failed) to save context space.",
+		"earlier messages were removed without an AI summary to save context space.",
 		"earlier messages were summarized to save context space."} {
 		if !strings.Contains(string(src), s) {
 			t.Errorf("compaction-truncation.ts no longer has %q", s)

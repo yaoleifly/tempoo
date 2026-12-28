@@ -133,12 +133,13 @@ func (t *turn) settled(s *nodebridge.TurnSettle, resp *nodebridge.TurnEndStateRe
 		log.Printf("[Steering] thread %s: follow-up turn on %s, the model switched to mid-turn (was %s)", threadID, to, model)
 		model = to
 	}
+	standIn := t.p.GoEntered != nil && t.p.GoEntered.StandIn && model == t.p.GoEntered.Model
 	claim, ok := t.r.Starter.ClaimIdle(threadID)
 	if !ok {
 		log.Printf("[Steering] thread %s: busy at the follow-up turn; the generation holding it has the steers in its history", threadID)
 		return
 	}
-	if !t.r.Starter.SendClaimed(threadID, claim, settleClientID, followUpFrame(threadID, model)) {
+	if !t.r.Starter.SendClaimed(threadID, claim, settleClientID, followUpFrame(threadID, model, standIn)) {
 		log.Printf("[Steering] thread %s: follow-up turn not sent from Go", threadID)
 		return
 	}
@@ -148,10 +149,13 @@ func (t *turn) settled(s *nodebridge.TurnSettle, resp *nodebridge.TurnEndStateRe
 
 // followUpFrame is settleTurnEnd's generateChatResponse(threadId, model,
 // null, {source: 'steering-followup'}) as a generate_response.
-func followUpFrame(threadID, model string) []byte {
+func followUpFrame(threadID, model string, standIn bool) []byte {
 	data := jsonx.NewObject()
 	data.Set("threadId", threadID)
 	data.Set("model", model)
+	if standIn { // the turn ran on a stand-in, and so does this one
+		data.Set("standInModel", true)
+	}
 	data.Set("userMessage", nil)
 	data.Set("source", "steering-followup")
 	data.Set("goSettle", true)

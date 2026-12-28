@@ -11,6 +11,7 @@ struct AlmaApp: App {
     init() {
         // First: this launch is counted before anything else can hang it.
         _ = LaunchGuard.shared
+        FirstUse.early()
         AppPresence.observeLifecycle(
             background: UIApplication.didEnterBackgroundNotification,
             foreground: [UIApplication.willEnterForegroundNotification, UIApplication.didBecomeActiveNotification]
@@ -44,12 +45,7 @@ struct AlmaApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .environment(app)
-                // A thread link tapped in a message opens over its page.
-                .environment(\.openURL, OpenURLAction { ThreadLink.open($0) })
-                // Settings → Appearance → Text Size.
-                .modifier(TextSizeOverride())
-                .modifier(PhoneWidth())
+                .modifier(AppSurroundings(app: app))
                 // The window's override is the one place light/dark is
                 // decided (see Appearance); set as the window first holds
                 // the root, so a saved Light or Dark is there from frame one.
@@ -115,6 +111,21 @@ struct AlmaApp: App {
             default: LaunchGuard.shared.sceneLeft(toBackground: false)
             }
         }
+    }
+}
+
+/// What every page of the app is given, whichever window it is in.
+struct AppSurroundings: ViewModifier {
+    let app: AppModel
+
+    func body(content: Content) -> some View {
+        content
+            .environment(app)
+            // A thread link tapped in a message opens over its page.
+            .environment(\.openURL, OpenURLAction { ThreadLink.open($0) })
+            // Settings → Appearance → Text Size.
+            .modifier(TextSizeOverride())
+            .modifier(PhoneWidth())
     }
 }
 

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The runtime's sweep is the SleepSweep over its own parts: the archive's
@@ -95,6 +96,36 @@ func TestRuntimeSleepSweep(t *testing.T) {
 	st, _ := os.Stat(transcript)
 	if at, ok := w.LastActive(jobj(t, `{"pane_id":"w1:p1","agent":"claude"}`)); !ok || at < float64(st.ModTime().UnixMilli()) {
 		t.Fatal(at, ok)
+	}
+
+	// Its own transcript settles it while that is new. Once it is old, only
+	// the files its subagents write beside it say whether it is in use.
+	p1 := jobj(t, `{"pane_id":"w1:p1","agent":"claude"}`)
+	r.Use.ForgetUse("w1:p1")
+	wrote := func(file string, minutesAgo int64) {
+		t.Helper()
+		at := time.UnixMilli(now - minutesAgo*60_000)
+		if err := os.Chtimes(file, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sub := filepath.Join(strings.TrimSuffix(transcript, ".jsonl"), "subagents", "agent-1.jsonl")
+	os.MkdirAll(filepath.Dir(sub), 0o755)
+	os.WriteFile(sub, []byte("{}\n"), 0o644)
+	wrote(sub, 2)
+	wrote(transcript, 10)
+	if !w.UsedWithin(p1, 30*60_000) || w.UsedWithin(p1, 5*60_000) {
+		t.Fatal("used within, by its transcript")
+	}
+	if at, ok := w.LastActive(p1); !ok || at != now-2*60_000 {
+		t.Fatal("last active, by its subagent", at, ok)
+	}
+	r.Use.Viewing("w1:p1")()
+	if !w.UsedWithin(p1, 5*60_000) {
+		t.Fatal("used within, just looked at")
+	}
+	if w.UsedWithin(jobj(t, `{"pane_id":"w9:p9","agent":"claude"}`), 30*60_000) {
+		t.Fatal("used within, with no transcript")
 	}
 
 	// A question still open keeps the agent; answered, it doesn't.

@@ -7,6 +7,7 @@ describe('@ picker labels follow the UI language (Discord: humorce)', () => {
         expect(pickerLang('en-US')).toBe('en');
         expect(pickerLang('zh_Hans')).toBe('zh');
         expect(pickerLang('ja')).toBe('ja');
+        expect(pickerLang('ko-KR')).toBe('ko');
         expect(pickerLang('fr')).toBe('');
         expect(pickerLang(undefined)).toBe('');
     });
@@ -23,6 +24,7 @@ describe('@ picker labels follow the UI language (Discord: humorce)', () => {
         expect(crystalSubtitle('en', { stage: 'formal', type: 'concept', dormant: 1 })).toBe('Formal · Concept · Dormant');
         expect(crystalSubtitle('en', { stage: 'candidate', origin: 'seed' })).toBe('Seed');
         expect(crystalSubtitle('ja', { stage: 'candidate', origin: 'term', type: 'rule' })).toBe('晶核 · ルール');
+        expect(crystalSubtitle('ko', { stage: 'formal', type: 'concept', dormant: 1 })).toBe('정식 · 개념 · 휴면');
         expect(crystalSubtitle('', { stage: 'formal', type: 'concept', dormant: 1 })).toBe('正式 · concept · 休眠');
     });
 });

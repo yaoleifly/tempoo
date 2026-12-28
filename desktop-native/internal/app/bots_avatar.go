@@ -102,6 +102,8 @@ type botAvatarSpec struct {
 	shapeIdx int
 	exprIdx  int
 	custom   string // non-empty when the user chose a custom emoji/glyph
+
+	picture string // the id of the bot's own picture (bots_picture.go)
 }
 
 func (s botAvatarSpec) isFace() bool { return s.custom == "" }
@@ -109,6 +111,9 @@ func (s botAvatarSpec) isFace() bool { return s.custom == "" }
 func (s botAvatarSpec) token() string {
 	if s.custom != "" {
 		return s.custom
+	}
+	if s.picture != "" {
+		return botAvatarToken(s.shapeIdx, s.exprIdx) + ":" + s.picture
 	}
 	return botAvatarToken(s.shapeIdx, s.exprIdx)
 }
@@ -187,7 +192,7 @@ func resolveBotAvatar(raw *string, seed string) botAvatarSpec {
 				ei = idx
 			}
 		}
-		return botAvatarSpec{shapeIdx: si, exprIdx: ei}
+		return botAvatarSpec{shapeIdx: si, exprIdx: ei, picture: botAvatarPicture(s)}
 	}
 	return botAvatarSpec{custom: s}
 }
@@ -340,6 +345,9 @@ func botAvatarSpecView(c *ui.Context, p *theme.Palette, spec botAvatarSpec, body
 				ui.Text(c, spec.custom).FontSize(fs).LineHeight(1.0).TextColor(p.Foreground).Unselectable()
 			})
 	}
+	if el, ok := botPictureView(c, p, spec, size, botMoodIdle); ok {
+		return el
+	}
 	ensureBotAvatarSVGs()
 	blink, dy := botAvatarMotion(c, seed, size, speaking)
 	eyeIdx := spec.exprIdx
@@ -388,6 +396,9 @@ type botAvatarPickerState struct {
 	blinkAt   time.Time
 	randStep  uint32
 	syncedFor string
+
+	picture string // the picture on show, or the last one (bots_picture.go)
+	picMode bool
 }
 
 func (ps *botAvatarPickerState) sync(key, avatar, seed string) {
@@ -400,7 +411,9 @@ func (ps *botAvatarPickerState) sync(key, avatar, seed string) {
 		ps.emojiMode = false
 		ps.lastShape = spec.shapeIdx
 		ps.lastExpr = spec.exprIdx
+		ps.picture, ps.picMode = spec.picture, spec.picture != ""
 	} else {
+		ps.picture, ps.picMode = "", false
 		ps.emojiMode = true
 		ps.lastShape = botAvatarDefaultShape(seed)
 		ps.lastExpr = 0
@@ -411,7 +424,8 @@ func (ps *botAvatarPickerState) sync(key, avatar, seed string) {
 // botAvatarPicker draws the compact avatar studio: live interactive preview,
 // Geometric/Emoji mode switch, Randomize button, 12 shapes, 8 expressions, and
 // 12 quiet color swatches (plus custom emoji text input in Emoji mode).
-func botAvatarPicker(c *ui.Context, p *theme.Palette, key string, ps *botAvatarPickerState, avatar, color *string, seed string) {
+// pick has the user choose a picture and gives its id (App.botPicPick).
+func botAvatarPicker(c *ui.Context, p *theme.Palette, key string, pick func(got func(id string)), ps *botAvatarPickerState, avatar, color *string, seed string) {
 	T := i18n.T
 	ps.sync(key, *avatar, seed)
 	if strings.TrimSpace(*color) == "" {
@@ -457,19 +471,41 @@ func botAvatarPicker(c *ui.Context, p *theme.Palette, key string, ps *botAvatarP
 				ui.Column(c).Gap(4).Children(func() {
 					ui.Text(c, T("settings.bots.avatar", "Avatar")).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Unselectable()
 					ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-						faceV, emojiV := btnOutline, btnOutline
-						if !ps.emojiMode {
-							faceV = btnPrimary
-						} else {
+						faceV, emojiV, picV := btnOutline, btnOutline, btnOutline
+						switch {
+						case ps.emojiMode:
 							emojiV = btnPrimary
+						case ps.picMode:
+							picV = btnPrimary
+						default:
+							faceV = btnPrimary
+						}
+						face := func() string { return botAvatarToken(ps.lastShape, ps.lastExpr) }
+						choose := func() {
+							pick(func(id string) {
+								if ps.syncedFor != key {
+									return // another bot's page by now
+								}
+								ps.picture, ps.picMode, ps.emojiMode = id, true, false
+								*avatar = face() + ":" + id
+							})
 						}
 						if d6SmButton(c.Key("mode-face"), p, faceV, T("settings.bots.avatarFace", "Geometric"), false).Clicked() {
-							ps.emojiMode = false
-							*avatar = botAvatarToken(ps.lastShape, ps.lastExpr)
+							ps.emojiMode, ps.picMode = false, false
+							*avatar = face()
 						}
 						if d6SmButton(c.Key("mode-emoji"), p, emojiV, T("settings.bots.avatarEmoji", "Emoji"), false).Clicked() {
-							ps.emojiMode = true
+							ps.emojiMode, ps.picMode = true, false
 							*avatar = ps.lastEmoji
+						}
+						if d6SmButton(c.Key("mode-pic"), p, picV, T("settings.bots.avatarPicture", "Picture"), false).Clicked() {
+							// The button also picks another one when a picture is on show.
+							if ps.picture == "" || ps.picMode {
+								choose()
+							} else {
+								ps.emojiMode, ps.picMode = false, true
+								*avatar = face() + ":" + ps.picture
+							}
 						}
 					})
 				})
@@ -477,7 +513,7 @@ func botAvatarPicker(c *ui.Context, p *theme.Palette, key string, ps *botAvatarP
 			if d6SmButton(c.Key("rand"), p, btnOutline, T("settings.bots.randomize", "Randomize"), false).Clicked() {
 				ps.randStep++
 				h := botAvatarHash(fmt.Sprintf("%s:%d:%d", seed, c.Now().UnixNano(), ps.randStep))
-				ps.emojiMode = false
+				ps.emojiMode, ps.picMode = false, false
 				ps.lastShape = int(h % uint32(len(botAvatarShapes)))
 				ps.lastExpr = int((h >> 8) % uint32(len(botAvatarExprs)))
 				*avatar = botAvatarToken(ps.lastShape, ps.lastExpr)
@@ -486,7 +522,7 @@ func botAvatarPicker(c *ui.Context, p *theme.Palette, key string, ps *botAvatarP
 			}
 		})
 
-		if !ps.emojiMode {
+		if !ps.emojiMode && !ps.picMode {
 			// 12 shapes
 			ui.Column(c).Gap(4.5).Children(func() {
 				ui.Text(c, T("settings.bots.shape", "Shape")).FontSize(10.5).FontWeight(500).TextColor(p.MutedForeground).Unselectable()
@@ -542,7 +578,7 @@ func botAvatarPicker(c *ui.Context, p *theme.Palette, key string, ps *botAvatarP
 					}
 				})
 			})
-		} else {
+		} else if ps.emojiMode {
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 				g3ShellInput(c.Key("emoji-in"), p, avatar, T("settings.bots.customEmojiPlaceholder", "Custom emoji (optional)")).Width(200)
 			})

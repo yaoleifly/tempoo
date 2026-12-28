@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -349,7 +350,7 @@ internal fun ScreenQuickRow(
 
                 Row(Modifier.quickGlass(CircleShape)) {
                     QuickKey(live, ScreenQuickKey("Tab", symbol = "arrow.right.to.line", label = "Tab"))
-                    QuickModifier(live, ScreenModifier.Cmd)
+                    QuickModifier(live, ScreenModifier.main(live.resolvedShortcutPlatform))
                     QuickButton(
                         "text.cursor",
                         if (live.localInputShown) "Hide Local Input" else "Local Input",
@@ -449,7 +450,7 @@ private fun QuickButton(
     ) { Sym(symbol, IosFont.footnote.semibold, tint) }
 }
 
-/** ⌘ ⌃ ⌥ ⇧ in the row: lit while held for the next key, filled while locked. */
+/** ⌘ (Super on Linux) ⌃ ⌥ ⇧ in the row: lit while held for the next key, filled while locked. */
 @Composable
 private fun QuickModifier(live: ScreenLiveModel, modifier: ScreenModifier) {
     val hold = live.modifiers.hold(modifier)
@@ -468,12 +469,19 @@ private fun QuickModifier(live: ScreenLiveModel, modifier: ScreenModifier) {
             Haptics.selection()
             live.modifiers = live.modifiers.tap(modifier)
         }
-            .height(ScreenQuick.HEIGHT).width(ScreenQuick.KEY)
+            .height(ScreenQuick.HEIGHT).widthIn(min = ScreenQuick.KEY)
             .semantics { contentDescription = "${modifier.title}, $state" },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(28.dp).clip(CircleShape).background(fill), contentAlignment = Alignment.Center) {
-            T(modifier.glyph, IosFont.subheadline.semibold, if (hold == ScreenModifiers.Hold.Locked) Color.Black else Theme.Text.primary, maxLines = 1)
+        Box(
+            Modifier.height(28.dp).widthIn(min = 28.dp).clip(CircleShape).background(fill)
+                .then(if (modifier.isWord) Modifier.padding(horizontal = 7.dp) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            T(
+                modifier.glyph, (if (modifier.isWord) IosFont.caption else IosFont.subheadline).semibold,
+                if (hold == ScreenModifiers.Hold.Locked) Color.Black else Theme.Text.primary, maxLines = 1,
+            )
         }
     }
 }

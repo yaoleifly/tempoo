@@ -325,6 +325,17 @@ func rmtIsTailnet(c RemoteLan, host string) bool {
 	return slices.Contains(c.Tailnet, host) && !slices.Contains(c.Hosts, host)
 }
 
+// rmtIsTailscale: host is a Tailscale address or MagicDNS name. The
+// candidates' tailnet list holds the computer's addresses on the user's
+// other virtual networks too.
+func rmtIsTailscale(host string) bool {
+	if strings.HasSuffix(strings.TrimSuffix(strings.ToLower(host), "."), ".ts.net") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && rmtTailnetIPv4(ip)
+}
+
 type rmtRTTSample struct {
 	rtt time.Duration
 	at  time.Time
@@ -360,6 +371,7 @@ type RemoteTunnel struct {
 	// there though it answered TCP (noteBad).
 	badHosts      map[string]time.Time
 	onTailnet     bool
+	onVPN         bool // onTailnet, by another virtual network than Tailscale
 	directRTTs    []time.Duration
 	timerStop     chan struct{}
 	netStop       chan struct{}
@@ -443,11 +455,14 @@ func (t *RemoteTunnel) OnStatus(fn func(TunnelStatus)) (off func()) {
 func (t *RemoteTunnel) setStatus(state string, route Route, errMsg string, repair bool) {
 	t.mu.Lock()
 	tailnet := route == "direct" && t.onTailnet
+	vpn := tailnet && t.onVPN
 	if state != t.status.State || route != t.status.Route || tailnet != t.status.Tailnet {
 		line := "status: " + state
 		if route != "" {
 			line += " (" + string(route)
-			if tailnet {
+			if vpn {
+				line += ", vpn"
+			} else if tailnet {
 				line += ", tailnet"
 			}
 			line += ")"
@@ -457,7 +472,7 @@ func (t *RemoteTunnel) setStatus(state string, route Route, errMsg string, repai
 		}
 		defer t.log(line)
 	}
-	t.status = TunnelStatus{State: state, Route: route, Tailnet: tailnet, Error: errMsg, Repair: repair}
+	t.status = TunnelStatus{State: state, Route: route, Tailnet: tailnet, VPN: vpn, Error: errMsg, Repair: repair}
 	s := t.statusLocked()
 	fns := make([]func(TunnelStatus), 0, len(t.listeners))
 	for _, fn := range t.listeners {
@@ -596,7 +611,7 @@ func (t *RemoteTunnel) dial(epoch int) error {
 		return errors.New("Disconnected")
 	}
 	if road.c != nil {
-		t.install(road.c, road.route, road.tailnet)
+		t.install(road.c, road.route, road.tailnet, road.vpn)
 		return nil
 	}
 	prevSilent := road.relayErr != nil && road.relayErr.Error() == RemoteHostSilentError
@@ -631,7 +646,7 @@ func (t *RemoteTunnel) dial(epoch int) error {
 		relay.Close()
 		return errors.New("Disconnected")
 	}
-	t.install(relay, "relay", false)
+	t.install(relay, "relay", false, false)
 	return nil
 }
 
@@ -713,6 +728,7 @@ type rmtRoad struct {
 	c        *RemoteClient
 	route    Route
 	tailnet  bool
+	vpn      bool
 	relayErr error
 }
 
@@ -867,7 +883,7 @@ func (t *RemoteTunnel) dialDirect(epoch int) rmtRoad {
 			return rmtRoad{}
 		}
 		t.log("route: direct via " + host + ":" + strconv.Itoa(cands.Port) + " (rtt " + c.RTT().Round(time.Millisecond).String() + ")")
-		return rmtRoad{c: c, route: "direct", tailnet: tailnet}
+		return rmtRoad{c: c, route: "direct", tailnet: tailnet, vpn: tailnet && !rmtIsTailscale(host)}
 	}
 }
 
@@ -1062,12 +1078,13 @@ func (t *RemoteTunnel) dialRelay(epoch int, prevSilent bool) (*RemoteClient, err
 	}
 }
 
-func (t *RemoteTunnel) install(c *RemoteClient, route Route, tailnet bool) {
+func (t *RemoteTunnel) install(c *RemoteClient, route Route, tailnet, vpn bool) {
 	key := t.deps.Network().Key
 	t.mu.Lock()
 	prev := t.client
 	t.client, t.route = c, route
 	t.onTailnet = route == "direct" && tailnet
+	t.onVPN = t.onTailnet && vpn
 	t.directRTTs = nil
 	if route == "direct" {
 		t.directRTTs = []time.Duration{c.RTT()}
@@ -1346,7 +1363,7 @@ func (t *RemoteTunnel) tryDirect(epoch int, trigger string) {
 		return
 	}
 	t.log("route: relay → direct via " + host + ":" + strconv.Itoa(cands.Port) + " (" + trigger + ")")
-	t.install(direct, "direct", tailnet)
+	t.install(direct, "direct", tailnet, tailnet && !rmtIsTailscale(host))
 	go rmtRetire(old)
 }
 
@@ -1416,7 +1433,7 @@ func (t *RemoteTunnel) tryRelay(epoch int, measured time.Duration) {
 		return
 	}
 	t.log("route: tailnet → relay (tailnet " + direct.Round(time.Millisecond).String() + ", relay " + relay.RTT().Round(time.Millisecond).String() + ")")
-	t.install(relay, "relay", false)
+	t.install(relay, "relay", false, false)
 	go rmtRetire(old)
 }
 

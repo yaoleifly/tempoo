@@ -376,8 +376,9 @@ internal fun SubagentFace(side: Dp, phase: Double = 0.0) {
     // Visual effects off (or Remove animations): her resting face, no nod.
     val still = me.yetone.alma.design.plainEffects
     val now = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val shown = me.yetone.alma.design.rememberOnScreen()
     LaunchedEffect(still) {
-        if (!still) ambientFrames(Ambient.Move) { now.longValue = System.currentTimeMillis() }
+        if (!still) ambientFrames(shown, Ambient.Move) { now.longValue = System.currentTimeMillis() }
     }
     // Only a change of face recomposes; the nod is read in the layer.
     val face by remember(still, phase) { derivedStateOf { if (still) 1 else subagentFace(now.longValue / 1000.0 + phase * 4.3) } }

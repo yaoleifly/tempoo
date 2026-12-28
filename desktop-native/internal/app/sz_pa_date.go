@@ -45,7 +45,7 @@ var szPaCalDown = lucide(`<path d="m6 9 6 6 6-6"/>`)
 // szPaDateOrder is the segment order: 0 month, 1 day, 2 year.
 func szPaDateOrder() [3]int {
 	switch i18n.Language() {
-	case "ja", "zh":
+	case "ja", "zh", "ko":
 		return [3]int{2, 0, 1}
 	}
 	return [3]int{0, 1, 2}
@@ -373,7 +373,7 @@ func szPaCalendar(c *ui.Context, p *theme.Palette, panel ui.Element, st *szPaDat
 			for i := range 7 {
 				d := (fw + i) % 7
 				lab := [7]string{"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"}[d]
-				if l := i18n.Language(); l == "ja" || l == "zh" {
+				if l := i18n.Language(); l == "ja" || l == "zh" || l == "ko" {
 					lab = sxWeekdayNarrow(d)
 				}
 				ui.Text(c, lab).FontSize(11).FontWeight(600).LineHeight(2).TextColor(muted).Width(cell).TextAlign(ui.Center)

@@ -40,6 +40,7 @@ import { grokHistoryCopy, grokSessionTitle, grokSessionsFor } from './grok-histo
 import { AgySessions, agyConversations, agyDataDirs, agyIndexEntry, agySessionTitle, findAgyTranscript } from './agy-session';
 import { listFolders, makeFolder, paneFilePath, withTypedFolder, wslFolderHere, wslGuestFolder } from './files';
 import { HerdrWorkspaceDirs, normalizeWorkspaceDirs, withAddDirs } from './workspace-dirs';
+import type { GitPrefs } from '../gitPrefs';
 import { GitRepoCache, HerdrWorktreeSettings, makeWorktree, normalizeBase, WorktreeError } from './worktree';
 import { macDisplayName } from '../mobile-identity';
 import { sysInfo } from '../legion/sysinfo';
@@ -52,6 +53,7 @@ import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
 import { HerdrMutes, type HerdrMuteList } from './mutes';
 import { HerdrPins } from './pins';
 import { cleanThreadGroup, HerdrGroups } from './groups';
+import { HerdrLater } from './later';
 import { deleteSessionRecord, hasSessionRecord } from './delete-chat';
 import { HerdrArchive, resumableAgentOf, type ArchivedChat, type ArchivePane, type ArchiveSettings } from './archive';
 import { HerdrPRs } from './prs';
@@ -86,20 +88,20 @@ import {
 } from './pane-health';
 import { OngoingScan, agyLoop, agyScreenCrons, ongoingKind, piGoalBetweenRounds, PI_GOAL_GAP_MS, type OngoingDetail, type OngoingLoop } from './keep-going';
 import { HerdrReplies, type RepliesWriter } from './replies';
-import { HerdrRecaps, RECAP_TAIL_ITEMS, type HerdrRecap, type RecapSkip, type RecapWriter } from './recap';
+import { HerdrRecaps, RECAP_HEAD_BYTES, RECAP_HEAD_ITEMS, RECAP_TAIL_ITEMS, type HerdrRecap, type RecapSkip, type RecapWriter } from './recap';
 import { checkpointFor, HerdrCheckpoints, type CheckpointChanges } from './checkpoints';
 import { agyRewindKeys, agyRowMatches, agySelectedRow, checkpointWindow, chatTurns, forkClaude, forkCodex, forkPi, forkPiTail, rewindPoints, type RewindMode, type RewindPoint } from './rewind';
 import { legacyCount, migrate, migrationPlan, settledPlan, type MigrateDeps, type MigrateSkipped, type MigrateState, type MoveWorkspace } from './migrate';
 import { AgentExits, backgroundWork, claimSweep, followKeepsAwake, herdrSharedDir, HerdrSleep, parsePs, pickSleepable, pidAlive, sideFolderMtime, sleepLimit, wakeTarget } from './sleep';
 import { alertText, type AlertSnapshot } from './alert-text';
 import { askTitle, PaneTurnTitles, readLatestTurn, TurnTitles, type TurnSummarizer } from './turn-title';
-import { permissionPrompt } from './prompt';
+import { alertAsk, permissionPrompt } from './prompt';
 import { HerdrScreenStream, screenReleaseRequest, screenSizeRequest } from './screen';
 import { launchUrl, openableUrl, openUrlHere } from './open-url';
 import { forgetOpened, markOpened, pruneOpened, readOpened, SPAWNED_FILE, SPAWNED_MAX } from './opened';
 import { coreFirst, homeWorkspace, listWorkspaces, sendTask, taskLine, type TaskAgent, type TaskResult } from './task';
 import { keepWorkspaceParams } from './keep-workspace';
-import { agentSkillDirs, installManagedSkill, installSendSkill, removeManagedSkill, SEND_SKILL_NAME } from './send-skill';
+import { agentSkillDirs, agySkillDirs, installManagedSkill, installSendSkill, removeManagedSkill, SEND_SKILL_NAME } from './send-skill';
 import { PiLiveFollow, piSessionIdOf, readPiPidSession, syncPiLiveExtensions } from './pi-live';
 import { SWARM_SKILL, SWARM_SKILL_NAME } from '../swarm/skill';
 import { LEAD_SKILL, LEAD_SKILL_NAME } from '../lead/skill';
@@ -455,6 +457,7 @@ export interface HerdrOptions {
     newWorkspacesOnTui?: () => boolean;
     /** Settings → Projects → "Worktree folder" on this computer (worktrees-dir.ts worktreesDirOverride); '' or none: the script's ~/alma/worktrees. */
     worktreesDir?: () => string;
+    gitPrefs?: () => GitPrefs;
     /** Writes the replies a finished turn suggests (the tool model; replies.ts); without it clients fall back to their own. */
     writeReplies?: RepliesWriter;
     /** Settings → Chat → Auto suggestions (chat.autoSuggestions.enabled, repliesOn); off, no replies are suggested. */
@@ -619,6 +622,7 @@ export class HerdrService {
     private readonly gitRepos: GitRepoCache;
     readonly pins: HerdrPins;
     readonly groups: HerdrGroups;
+    readonly later: HerdrLater;
     /** Chats the user archived, kept to open again (archive.ts). */
     readonly archive: HerdrArchive;
     /** When each pane's chat was last used in this run: a turn, a look, a keystroke. */
@@ -859,6 +863,9 @@ export class HerdrService {
         });
         this.pins = new HerdrPins(path.join(options.dataDir, 'pinned-tabs.json'));
         this.groups = new HerdrGroups(path.join(options.dataDir, 'thread-groups.json'));
+        this.later = new HerdrLater(path.join(options.dataDir, 'later-tabs.json'), () => Date.now(), tabs => {
+            this.hub.notify({ type: 'later', tabs });
+        });
         this.archive = new HerdrArchive(path.join(options.dataDir, 'archived-tabs.json'));
         // Chats the old idle sweep archived come back, asleep (restoreAutoArchived).
         if (!session) setInterval(() => void this.restoreAutoArchived(), 60_000).unref();
@@ -1503,6 +1510,7 @@ export class HerdrService {
                 cwd,
                 base,
                 machine,
+                git: this.options.gitPrefs?.(),
                 worktreesDir: machine ? null : (this.options.worktreesDir?.() ?? null),
                 exec: this.core?.machineExec ?? null,
                 onStep: progress ? s => say(s.step, s.detail) : undefined,
@@ -1800,7 +1808,11 @@ export class HerdrService {
     private workspaceGone(paneId: string): boolean {
         const p = this.paneSession(paneId);
         const cwd = p?.foreground_cwd || p?.cwd;
-        if (!cwd || fs.existsSync(cwd)) return false;
+        // A folder on another machine (a WSL distro, ssh) is none here, and
+        // that is no sign that it was deleted.
+        if (!cwd || machineOf(fromCoreId(paneId)) || !path.isAbsolute(cwd) || /^[\\/]{2}wsl(\.localhost|\$)[\\/]/i.test(cwd)) return false;
+        if (fs.existsSync(cwd)) return false;
+        console.log(`[HerdrFollow] ${paneId}: its folder is gone, no longer followed`);
         this.watches.unwatch(paneId);
         return true;
     }
@@ -1984,7 +1996,9 @@ export class HerdrService {
             /* a transcript that isn't one file: its items' times say it */
         }
         const items = found.transcript.readBefore(-1, RECAP_TAIL_ITEMS).items;
-        const done = await this.recaps.ensure(session, items, { now: Date.now(), lastActivity, status: this.paneStatus(paneId) });
+        // What the session is for is in its first messages, long gone from the tail.
+        const head = () => found.transcript.readHead(RECAP_HEAD_ITEMS, RECAP_HEAD_BYTES);
+        const done = await this.recaps.ensure(session, items, { now: Date.now(), lastActivity, status: this.paneStatus(paneId), head });
         return { session_id: session, recaps: this.recaps.of(session), ...done };
     }
 
@@ -2163,7 +2177,7 @@ export class HerdrService {
         if (this.isPaneSnoozed(change.pane_id)) return;
         const prompt = screenText !== null ? permissionPrompt(screenText) : null;
         const snap = this.hub.currentSnapshot() as AlertSnapshot | null;
-        const what = prompt ? prompt.question : 'Needs your input';
+        const what = (screenText !== null && alertAsk(screenText)) || (prompt ? prompt.question : 'Needs your input');
         send({
             paneId: change.pane_id,
             ...alertText(change, snap, what, title),
@@ -3824,6 +3838,10 @@ export class HerdrService {
             const list = this.groups.set(p.tab_id, null);
             this.hub.notify({ type: 'groups', groups: list });
         }
+        if (!others.length && p.tab_id in this.later.list()) {
+            const tabs = this.later.set(p.tab_id, null);
+            this.hub.notify({ type: 'later', tabs });
+        }
         if (agent && session) {
             for (const c of this.archive.list()) if (c.agent === agent && c.session === session) this.archive.remove(c.id);
             this.archive.hide(agent, session);
@@ -5207,6 +5225,17 @@ export function herdrGroupsForGo(groups: unknown): boolean {
     return true;
 }
 
+/**
+ * go-bridge: the later tabs map the Go server wrote, sent on to every client
+ * on /ws/herdr.
+ */
+export function herdrLaterForGo(tabs: unknown): boolean {
+    if (!service) return false;
+    service.later.replace(tabs);
+    service.hub.notify({ type: 'later', tabs: service.later.list() });
+    return true;
+}
+
 /** open-url's page in this computer's Chrome (B100): null when the Chrome
  *  Relay is not connected. chrome-live keeps the tab for a viewer of
  *  /ws/chrome; herdr on Go asks here too (go-bridge(herdr-chrome-open)). */
@@ -5450,7 +5479,7 @@ export function defaultAgentOf(options: Pick<HerdrOptions, 'defaultAgent'>): Tas
 export function syncAgentSkills(on: boolean, dirs?: string[], off: readonly string[] = []): string[] {
     // pi/omp's extension that shows replies as they are written (pi-live.ts), with the skills' setting; not when a test names the folders.
     const pi = dirs ? [] : syncPiLiveExtensions(on);
-    const done = syncSkills(on, dirs ?? agentSkillDirs(), off);
+    const done = syncSkills(on, dirs ?? [...agentSkillDirs(), ...agySkillDirs()], off);
     return [...done, ...pi];
 }
 
@@ -5918,6 +5947,35 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         const next = svc.groups.setMany(targetTabs, g);
         svc.hub.notify({ type: 'groups', groups: next });
         return res.json({ groups: next });
+    });
+
+    // Chats put off until later on this computer, shared across desktop, iOS,
+    // and Android; each change (and expiry) goes out on /ws/herdr.
+    app.get('/api/herdr/later', (_req: Request, res: Response) => {
+        res.json({ tabs: svc.later.list() });
+    });
+
+    app.put('/api/herdr/later', (req: Request, res: Response) => {
+        const b = (req.body ?? {}) as Record<string, unknown>;
+        if ('tabs' in b) {
+            if (!b.tabs || typeof b.tabs !== 'object' || Array.isArray(b.tabs)) {
+                return res.status(400).json({ error: { code: 'bad_request', message: 'tabs must be an object' } });
+            }
+            const tabs = svc.later.setAll(b.tabs);
+            svc.hub.notify({ type: 'later', tabs });
+            return res.json({ tabs });
+        }
+        const tab = typeof b.tab === 'string' ? b.tab.trim() : '';
+        if (!tab) {
+            return res.status(400).json({ error: { code: 'bad_request', message: 'tab or tabs is required' } });
+        }
+        const until = b.until;
+        if (until !== undefined && until !== null && until !== false && (typeof until !== 'number' || !Number.isFinite(until))) {
+            return res.status(400).json({ error: { code: 'bad_request', message: 'until must be a unix ms number or null' } });
+        }
+        const tabs = svc.later.set(tab, until as number | null | false | undefined);
+        svc.hub.notify({ type: 'later', tabs });
+        res.json({ tabs });
     });
 
     // The phone's Live Activity: its push token, while the activity lasts.
@@ -6501,7 +6559,8 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         const file = svc.images.file(String(req.params.name));
         if (!file || !fs.existsSync(file)) return res.status(404).end();
         res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
-        res.sendFile(file);
+        // The data folder may be below a dot folder (~/.local/share/alma).
+        res.sendFile(file, { dotfiles: 'allow' });
     });
 
     // The subfolders of a folder on this computer, for choosing where a new
@@ -7051,6 +7110,7 @@ function serveEvents(svc: HerdrService, ws: WebSocket, phone: boolean, deltas: b
     initial.forEach(send);
     send({ type: 'pins', tabs: svc.pins.list(), workspaces: svc.pins.listWorkspaces() });
     send({ type: 'groups', groups: svc.groups.list() });
+    send({ type: 'later', tabs: svc.later.list() });
     send({ type: 'archived', count: svc.archivedCount() });
     send(svc.migrateMessage());
     svc.hub.kick();
@@ -7142,6 +7202,7 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
             for (const item of seed) {
                 if (item.tool && !item.tool.done) tools.set(item.tool.id, item);
             }
+            transcript.keepSaid(tools, seed);
             watchAgents(seed);
             piLive?.finished(seed);
         } catch {
