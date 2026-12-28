@@ -392,7 +392,7 @@ func (a *App) aboutButtons(c *ui.Context, p *theme.Palette, st *aboutPage, u *ab
 		if u.restarting {
 			label, icon = T("updater.restarting", "Restarting…"), siAbLoader2
 		}
-		if sButtonIcon(c.Key("restart"), p, btnPrimary, icon, true, label, u.restarting).Clicked() {
+		if sButtonIcon(c.Key("restart"), p, btnPrimary, icon, u.restarting, label, u.restarting).Clicked() {
 			st.restartOpen = true
 		}
 	}

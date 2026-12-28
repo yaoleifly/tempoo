@@ -7564,6 +7564,7 @@
             "queued_one": "В очереди",
             "queued_other": "В очереди: {{count}}",
             "sendQueuedNow": "Отправить сейчас",
+            "queuedTaken": "Агент уже получил это сообщение, изменить его нельзя.",
             "sentWhileWorking": "Отправлено во время работы",
             "quote": "Цитата",
             "recap": "Сводка",
@@ -8529,18 +8530,18 @@
         "room": {
             "roleLead": "Ведущий",
             "roleReviewer": "Ревью",
-            "addMember": "+ Участник",
+            "members": "Участники",
+            "addToRoom": "Добавить в комнату",
+            "removeMember": "Убрать {{name}}",
             "modelOwn": "{{model}} · задана для этого бота",
             "modelRoom": "{{model}} · модель комнаты",
             "modelDefault": "{{model}} · модель по умолчанию",
-            "done": "Готово",
             "resume": "Продолжить",
             "pause": "Пауза",
             "pausedByUser": "Приостановлено пользователем",
             "pausedReason": "На паузе: {{reason}}",
             "hideGoal": "Скрыть цель",
-            "showGoal": "Показать цель",
-            "manageMembers": "Управление участниками:"
+            "showGoal": "Показать цель"
         },
         "goal": {
             "title": "Цель: {{title}}",

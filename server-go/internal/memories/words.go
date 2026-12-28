@@ -383,7 +383,6 @@ func (s *Service) addVector(ctx context.Context, db *sql.DB, r wordRow, emb *nod
 		if _, err := tx.Exec(`INSERT INTO memory_embeddings (memory_id, embedding) VALUES (?, ?)`, r.id, emb.JSON); err != nil {
 			return err
 		}
-		invalidateEmbedCache()
 		added = true
 		return nil
 	})

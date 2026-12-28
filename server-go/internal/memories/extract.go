@@ -626,7 +626,6 @@ func (r *memoryRun) deleteMemory(ctx context.Context, id string) (bool, error) {
 		if _, err := tx.Exec(`DELETE FROM memory_embeddings WHERE memory_id = ?`, id); err != nil {
 			return err
 		}
-		invalidateEmbedCache()
 		res, err := tx.Exec(`DELETE FROM "memories" WHERE "memories"."id" = ?`, id)
 		if err != nil {
 			return err

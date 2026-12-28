@@ -66,6 +66,7 @@ func registerB97(r *router.Registry, s *Service) {
 	r.Handle(http.MethodPost, "/api/threads/:threadId/inject-test-message", GroupB97, true, s.injectTestMessage)
 	r.Handle(http.MethodPost, "/api/threads/:threadId/send-document", GroupB97, true, s.sendDocument)
 	r.Handle(http.MethodPost, "/api/threads/:threadId/send-photo", GroupB97, true, s.sendPhoto)
+	r.Handle(http.MethodPost, "/api/threads/:threadId/send-widget", GroupB97, true, s.sendWidget)
 	r.Handle(http.MethodGet, "/api/threads/:threadId/providers/:providerId/acp-commands", GroupB97, false, s.acpCommands)
 }
 
@@ -724,6 +725,135 @@ func (s *Service) injectPhoto(w http.ResponseWriter, r *http.Request, threadID, 
 	o.Set("ok", true)
 	o.Set("messageId", messageID)
 	o.Set("injected", true)
+	httpx.JSON(w, r, http.StatusOK, o)
+	return nil
+}
+
+// ---- POST .../send-widget -------------------------------------------------
+
+// sendWidget snapshots an HTML file and its companion local media assets into
+// the local cards store, then splices a compatible tool-widgetRenderer part
+// into the live assistant message (or appends a standalone assistant message
+// when no live Go turn owns the thread).
+func (s *Service) sendWidget(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+	if s.SnapshotWidget == nil {
+		httpx.Error(w, r, http.StatusServiceUnavailable, "widget cards service not available")
+		return nil
+	}
+	ctx := r.Context()
+	threadID := router.Param(r, "threadId")
+	found, err := s.threadFound(ctx, threadID)
+	if err != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, "failed to read thread")
+		return nil
+	}
+	if !found {
+		httpx.Error(w, r, http.StatusNotFound, "Thread not found: "+threadID)
+		return nil
+	}
+	in, ok := jsonBody(r, body, over)
+	if !ok {
+		httpx.Error(w, r, http.StatusBadRequest, "invalid JSON body")
+		return nil
+	}
+	filePath, _ := in.Val("filePath").(string)
+	if blankJS(filePath) || strings.ContainsRune(filePath, 0) {
+		httpx.Error(w, r, http.StatusBadRequest, "filePath required")
+		return nil
+	}
+	title, _ := in.Val("title").(string)
+	if title == "" {
+		title, _ = in.Val("caption").(string)
+	}
+	desc, _ := in.Val("description").(string)
+	existingCardID, _ := in.Val("cardId").(string)
+	var extraAssets []string
+	if rawAssets, ok := in.Val("assets").([]any); ok {
+		for _, it := range rawAssets {
+			if str, ok := it.(string); ok && strings.TrimSpace(str) != "" {
+				extraAssets = append(extraAssets, str)
+			}
+		}
+	}
+
+	resolved, ok := resolvePath(filePath)
+	if !ok {
+		httpx.Error(w, r, http.StatusBadRequest, "invalid filePath")
+		return nil
+	}
+	cardID, version, finalTitle, finalDesc, rewrittenHTML, err := s.SnapshotWidget(ctx, threadID, existingCardID, resolved, title, desc, extraAssets)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		httpx.Error(w, r, status, err.Error())
+		return nil
+	}
+
+	input := jsonx.NewObject()
+	input.Set("title", finalTitle)
+	input.Set("description", finalDesc)
+	input.Set("html", rewrittenHTML)
+	input.Set("cardId", cardID)
+	input.Set("version", float64(version))
+
+	output := jsonx.NewObject()
+	output.Set("rendered", true)
+	output.Set("cardId", cardID)
+	output.Set("version", float64(version))
+
+	part := jsonx.NewObject()
+	part.Set("type", "tool-widgetRenderer")
+	part.Set("toolCallId", cardID+"_v"+strconv.Itoa(version))
+	part.Set("state", "output-available")
+	part.Set("input", input)
+	part.Set("output", output)
+
+	// Prefer splicing into a live Go turn's assistant message when called from
+	// within that turn (matching send-photo / send-document).
+	mid, _ := in.Val("messageId").(string)
+	if gen, err := s.generating(ctx, threadID); err == nil && gen && s.NodeLessTurn != nil && s.InjectParts != nil {
+		if storage, goTurn := s.NodeLessTurn(threadID); goTurn && storage != "" && (mid == "" || mid == storage) {
+			var anchor any
+			if tid, ok := in.Val("toolCallId").(string); ok && tid != "" {
+				anchor = tid
+			}
+			entry := jsonx.NewObject()
+			entry.Set("afterToolCallId", anchor)
+			entry.Set("part", part)
+			if s.InjectParts(threadID, storage, jsonx.Marshal([]any{entry})) {
+				o := jsonx.NewObject()
+				o.Set("ok", true)
+				o.Set("messageId", storage)
+				o.Set("cardId", cardID)
+				o.Set("version", float64(version))
+				o.Set("injected", true)
+				httpx.JSON(w, r, http.StatusOK, o)
+				return nil
+			}
+		}
+	}
+
+	// Standalone assistant message at the end of the active path.
+	if s.BeginWrite != nil {
+		end, ok := s.BeginWrite(threadID)
+		if !ok {
+			httpx.Error(w, r, http.StatusConflict, "Thread is currently generating")
+			return nil
+		}
+		defer end()
+	}
+	id, done := s.appendRow(ctx, threadID, []any{part}, nil, "send-widget")
+	if !done {
+		httpx.Error(w, r, http.StatusInternalServerError, "failed to persist widget card")
+		return nil
+	}
+	o := jsonx.NewObject()
+	o.Set("ok", true)
+	o.Set("messageId", id)
+	o.Set("cardId", cardID)
+	o.Set("version", float64(version))
 	httpx.JSON(w, r, http.StatusOK, o)
 	return nil
 }

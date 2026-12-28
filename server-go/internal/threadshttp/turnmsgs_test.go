@@ -316,3 +316,36 @@ func TestTurnMessagesRawPromptExcludesEphemeralAndQuickChat(t *testing.T) {
 		t.Fatalf("RawPrompt must not include bot turn cue")
 	}
 }
+
+// TestTurnMessagesKeepClearedOutputs: a reply a compaction kept whole goes to
+// the model with its old tool outputs as notes, not as stored (GitHub #889).
+func TestTurnMessagesKeepClearedOutputs(t *testing.T) {
+	db, _, _ := setupB26(t)
+	thread(t, db, "t-clr", "T", `{"activePath":["u1","a1","i1","u2"],"_activePathRebuilt":true,"chronology":{"firstUserMessageAt":"2026-01-01T00:00:00.000Z","lastUserMessageAt":"2026-01-01T00:00:03.000Z","coverage":"active-path"}}`)
+	big := strings.Repeat("x", 20000)
+	tool := func(id string) string {
+		return `{"type":"tool-Bash","toolCallId":"` + id + `","state":"output-available","input":{"command":"ls"},"output":{"stdout":"` + big + `","exitCode":0}}`
+	}
+	at := "2026-01-01T00:00:0"
+	for i, r := range [][3]string{
+		{"u1", `{"id":"u1","role":"user","parts":[{"type":"text","text":"go"}]}`, `{}`},
+		{"a1", `{"id":"a1","role":"assistant","parts":[` + tool("c0") + `,` + tool("c1") + `,` + tool("c2") + `,{"type":"text","text":"done"}]}`, `{}`},
+		{"i1", `{"id":"i1","role":"assistant","parts":[{"type":"text","text":"Compacted"}]}`, `{"isCompactionIndicator":true,"compactionSummary":"earlier","toolOutputsClearedThrough":"c1"}`},
+		{"u2", `{"id":"u2","role":"user","parts":[{"type":"text","text":"and now?"}]}`, `{}`},
+	} {
+		ts := at + string(rune('0'+i)) + ".000Z"
+		message(t, db, r[0], "t-clr", "", ts, ts)
+		exec(t, db, `UPDATE chat_messages SET message = '`+r[1]+`', metadata = '`+r[2]+`' WHERE id = '`+r[0]+`'`)
+	}
+	got, err := TurnMessages(context.Background(), db, "t-clr", TurnHistoryInput{HostZone: "UTC"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := string(jsonx.Marshal(asAny(got.Prompt)))
+	if n := strings.Count(sent, "[Output cleared to save context"); n != 2 {
+		t.Errorf("%d outputs cleared, want 2", n)
+	}
+	if n := strings.Count(sent, big); n != 1 {
+		t.Errorf("%d outputs sent whole, want 1", n)
+	}
+}

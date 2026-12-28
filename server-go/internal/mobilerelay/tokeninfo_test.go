@@ -46,3 +46,40 @@ func TestTokenRejectionNamesAnExpiredToken(t *testing.T) {
 		}
 	}
 }
+
+func TestExpiredTokenErrorFrameAnd4401Backoff(t *testing.T) {
+	expired := fakeRelayToken(`{"sub":"u1","aud":"alma-relay","exp":1700000000}`)
+	c := NewClient(ClientConfig{
+		ServerURL:       "http://127.0.0.1:1",
+		ConnectCode:     "test-code",
+		RegistrationKey: expired,
+	})
+	c.t.reconnectMin = 10 * time.Millisecond
+	c.t.reconnectMax = 50 * time.Millisecond
+	c.reconnectDelay = c.t.reconnectMin
+	c.stopped = true // avoid spawning timers on disconnect
+
+	c.handleFrame(frameOf("t", "error", "message", "Sign in with your Alma account to use this relay"))
+	if c.lastError == nil || !strings.Contains(*c.lastError, "expired on") {
+		t.Fatalf("error frame lost expiry hint: %v", c.lastError)
+	}
+
+	rc := &relayConn{cancel: func() {}, out: newWSWriter(), hbStop: make(chan struct{})}
+	c.conn = rc
+	c.stopped = false
+	c.onClose(rc, relayCloseBadToken, "Relay token required")
+	c.mu.Lock()
+	if c.reconnectTimer != nil {
+		c.reconnectTimer.Stop()
+		c.reconnectTimer = nil
+	}
+	c.stopped = true
+	lastErr := ""
+	if c.lastError != nil {
+		lastErr = *c.lastError
+	}
+	c.mu.Unlock()
+	if !strings.Contains(lastErr, "expired on") {
+		t.Fatalf("4401 close lost expiry hint: %q", lastErr)
+	}
+}

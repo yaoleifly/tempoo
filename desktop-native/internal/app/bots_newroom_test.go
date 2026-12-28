@@ -276,7 +276,7 @@ func TestSidebarNewRoomCreate(t *testing.T) {
 	}
 	// The header lists the members by name; a group chat shows no roles,
 	// even for a member 0.4.2855 stored as lead.
-	pump(func() bool { return tt.HasText("+ Member") })
+	pump(func() bool { return tt.HasText("Members") })
 	for _, s := range tt.Texts() {
 		if strings.Contains(s, "· Lead") || strings.Contains(s, "· Member") || strings.Contains(s, "· Rev") {
 			t.Fatalf("role chip %q in a group room", s)

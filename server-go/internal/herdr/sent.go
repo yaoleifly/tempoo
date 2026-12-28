@@ -10,7 +10,9 @@ package herdr
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"mime"
 	"net/http"
@@ -47,6 +49,36 @@ const sentLimit = 512 << 20
 
 // sentChunk is how much of a session sentIn parses at a time.
 const sentChunk = 8 << 20
+
+// VerifySentFile checks that rawPath was sent by pane's agent via `alma send`
+// and returns the cleaned absolute path to the regular file on disk.
+func (s *Service) VerifySentFile(ctx context.Context, pane, rawPath string) (string, error) {
+	if s == nil || s.Transcript == nil {
+		return "", errors.New("herdr transcript unavailable")
+	}
+	p := expandHome(strings.TrimSpace(rawPath))
+	if p == "" || !filepath.IsAbs(p) || strings.ContainsRune(p, 0) {
+		return "", errors.New("absolute path required")
+	}
+	p = filepath.Clean(p)
+	tpath, format, _, code, found, err := s.Transcript(ctx, strings.TrimSpace(pane))
+	if err != nil || !found || code != "" || !chatFormat(format) {
+		return "", errors.New("pane transcript not found")
+	}
+	s.chatInit()
+	sent, err := s.sentIn(&herdrtranscript.Transcript{Path: tpath, Format: format, Images: s.chat.images})
+	if err != nil {
+		return "", err
+	}
+	if !sent[p] {
+		return "", errors.New("not a file this pane's agent sent")
+	}
+	st, err := os.Stat(p)
+	if err != nil || !st.Mode().IsRegular() {
+		return "", errors.New("file not found")
+	}
+	return p, nil
+}
 
 func (s *Service) sentFile(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	if s.Transcript == nil || (r.Method != http.MethodGet && r.Method != http.MethodHead) {

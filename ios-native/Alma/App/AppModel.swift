@@ -3036,6 +3036,8 @@ final class AppModel {
         case "board_changed":
             // The payload names the board (none: the list); what's shown is refetched.
             boards.changed(boardId: e.data["boardId"]?.string, api: api)
+        case "card_share_updated":
+            CardShareStore.shared.applyEvent(e.data)
         case "workspace_created", "workspace_updated", "workspace_deleted":
             // Same as the desktop hook: the payload is a hint, the list is the truth.
             Task { await refreshWorkspaces() }
@@ -3332,7 +3334,7 @@ extension AppModel {
     /// What that computer says about chats an aside does not show.
     nonisolated static let asideSkips: Set<String> = [
         "lead_changed", "personal_state_changed", "bot_state_changed", "room_state_changed", "thread_read", "pats_updated",
-        "legion_changed", "board_changed", "workspace_created", "workspace_updated", "workspace_deleted",
+        "legion_changed", "board_changed", "card_share_updated", "workspace_created", "workspace_updated", "workspace_deleted",
     ]
     /// An Alma without side chats is asked again after this: it updates.
     nonisolated static let sideAnswerStays: TimeInterval = 300

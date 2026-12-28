@@ -24,7 +24,7 @@ func proxyLiveDeliveryThread(r *http.Request) string {
 	if len(segs) != 4 || !strings.EqualFold(segs[0], "api") || !strings.EqualFold(segs[1], "threads") || segs[2] == "" {
 		return ""
 	}
-	if !strings.EqualFold(segs[3], "send-voice") && !strings.EqualFold(segs[3], "send-document") {
+	if !strings.EqualFold(segs[3], "send-voice") && !strings.EqualFold(segs[3], "send-document") && !strings.EqualFold(segs[3], "send-widget") {
 		return ""
 	}
 	tid, err := url.PathUnescape(segs[2])

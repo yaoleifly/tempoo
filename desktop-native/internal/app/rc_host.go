@@ -472,6 +472,7 @@ func (a *App) rcConnect(base string) {
 			if a.sw.win != nil || a.sw.opening {
 				go a.rcLoadSettings() // its Settings opened before the computer answered
 			}
+			a.rcAboutOnReconnect()
 		})
 		go a.loadModels(client)
 		go a.rcLoadChatSettings(client)

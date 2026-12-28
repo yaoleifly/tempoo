@@ -189,10 +189,17 @@ func TestRetrieveRewriteBudget(t *testing.T) {
 			return "too late", nil
 		}
 	}
+	warm := make(chan struct{}, 1)
+	e.svc.Warm = func(context.Context) { warm <- struct{}{} }
 	start := time.Now()
 	l := e.run(t, `{"message":"aaaa","threadId":"t1"}`)
 	if d := time.Since(start); d > 2*time.Second {
 		t.Fatalf("retrieval waited %s on the rewrite", d)
+	}
+	select { // the model is loaded while the rewrite runs
+	case <-warm:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the embedding model was not warmed")
 	}
 	if len(l) != 3 || !strings.Contains(l[1], `"id":"`+id+`"`) {
 		t.Fatalf("budget: %v", l)

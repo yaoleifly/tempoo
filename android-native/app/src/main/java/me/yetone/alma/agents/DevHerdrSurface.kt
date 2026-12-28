@@ -245,6 +245,9 @@ internal object DevHerdrFixture {
                     return HttpResponse(200, mapOf("content-type" to "application/json"), JsonValue.of("result" to JsonValue.of("ok" to true)).encoded())
                 }
             }
+            if (path == "/api/herdr/queue/take" && DevHerdrEcho.on) {
+                return HttpResponse(200, mapOf("content-type" to "application/json"), DevHerdrEcho.take().encoded())
+            }
             // A pane's terminal, in the colours a program prints.
             if (path == "/api/herdr/rpc" && body?.decodeToString()?.contains("pane.read") == true) {
                 return HttpResponse(200, mapOf("content-type" to "application/json"),

@@ -2605,6 +2605,8 @@ final class AgentChatModel {
     @ObservationIgnored private var letSeq = 0
     @ObservationIgnored private var settling: Task<Void, Never>?
     static let letHold: Duration = .milliseconds(600)
+    /// The agent is asked for its queue back (AgentQueueEdit.swift).
+    @ObservationIgnored private var takingBack = false
 
     /// By its words: agy counts its queue's ids from the front, so they are
     /// others once one has left.
@@ -3326,6 +3328,9 @@ final class AgentChatModel {
     /// anew with it, so it has what the queue let go of.
     private func setQueued(_ list: [HerdrQueuedMessage], fresh: Bool = false) {
         saidQueued = list
+        // The queue is empty a moment before its words are here: what waits
+        // stays until then, or they would be nowhere.
+        guard !takingBack || fresh else { return }
         let now = ContinuousClock.now
         let (told, taken) = Self.untaken(list, takenIn, now: now)
         takenIn = taken
@@ -3342,7 +3347,7 @@ final class AgentChatModel {
             guard until > now else { continue }
             var old = was[i]
             if letGo[old.id] == nil {
-                old = HerdrQueuedMessage(id: "left-\(letSeq)", text: old.text, sendKeys: old.sendKeys)
+                old = HerdrQueuedMessage(id: "left-\(letSeq)", text: old.text, sendKeys: old.sendKeys, editable: old.editable)
                 letSeq += 1
             }
             next.insert(old, at: min(i, next.count))
@@ -3438,14 +3443,41 @@ final class AgentChatModel {
         var names = sentAs.filter { !gone.contains($0.key) }
         names[item.id] = key
         sentAs = names
-        if letGo[q.id] == nil {
-            let had = saidQueued.count { Self.normalized($0.text) == words } - takenIn.count { $0.words == words && $0.until > .now }
-            takenIn.append(TakenIn(words: words, had: had, until: .now + Self.takenHold))
-        }
+        if letGo[q.id] == nil { isOut(words, for: Self.takenHold) }
         letGo = letGo.filter { !gone.contains($0.key) }
         settle()
         leftQueue(key, item)
         return true
+    }
+
+    /// One of these words is out of the queue, whatever the Mac still says of
+    /// it for a moment.
+    private func isOut(_ words: String, for hold: Duration) {
+        let had = saidQueued.count { Self.normalized($0.text) == words } - takenIn.count { $0.words == words && $0.until > .now }
+        // Said to be out already: the next with these words is a new one.
+        guard had > 0 else { return }
+        takenIn.append(TakenIn(words: words, had: had, until: .now + hold))
+    }
+
+    /// The agent is asked for its queue back: what waits stays on the page
+    /// until `tookBack`.
+    func takeBack() { takingBack = true }
+
+    /// It answered. `gave`: the words are about to be the field's, and what
+    /// waited goes there.
+    func tookBack(_ gave: Bool) {
+        takingBack = false
+        if gave {
+            let back = queued.filter { letGo[$0.id] == nil }
+            // Several come back as one: there is no one place each goes to.
+            if back.count == 1, let one = back.first {
+                handover.leave(.init(place: .queue, key: chipKey(one.id)), text: one.text, back: true, flight: flight)
+            }
+            for q in back { isOut(Self.normalized(q.text), for: .seconds(3)) }
+            let gone = Set(back.map(\.id))
+            queued.removeAll { gone.contains($0.id) }
+        }
+        setQueued(saidQueued)
     }
 
     private func leftQueue(_ key: String, _ item: HerdrChatItem) {

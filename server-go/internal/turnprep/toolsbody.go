@@ -67,11 +67,13 @@ type ToolsFrameInputs struct {
 	// analysis has no tool model (getEffectiveToolModel names none).
 	Analysis    *ToolsAnalysis
 	NoToolModel bool
-	// SkillIDs and RequiredTools are the turn's skills answer (Go's);
-	// SkillsWhy when there is none.
-	SkillIDs      []string
-	RequiredTools []string
-	SkillsWhy     string
+	// SkillIDs, RequiredTools, AutoRequiredTools and PickedRequiredTools are
+	// the turn's skills answer (Go's); SkillsWhy when there is none.
+	SkillIDs            []string
+	RequiredTools       []string
+	AutoRequiredTools   []string
+	PickedRequiredTools []string
+	SkillsWhy           string
 	// Guide is the guide body's inputs (group 4), or GuideWhy.
 	Guide    *GuideInputs
 	GuideWhy string
@@ -177,7 +179,7 @@ func toolsKeysBody(in ToolsFrameInputs, tk []any, isList bool) Body {
 	}
 	noTools := in.ForceNoTools
 	required := []any{}
-	if len(in.SkillIDs) > 0 && !noTools && !in.ACP {
+	if !noTools && !in.ACP {
 		for _, t := range in.RequiredTools {
 			required = append(required, t)
 		}
@@ -193,6 +195,22 @@ func toolsKeysBody(in ToolsFrameInputs, tk []any, isList bool) Body {
 	b.Set("toolSearchParts", parts)
 	b.Set("noTools", noTools)
 	b.Set("skillRequiredTools", required)
+	if !noTools && !in.ACP {
+		if len(in.AutoRequiredTools) > 0 {
+			autoTools := make([]any, 0, len(in.AutoRequiredTools))
+			for _, t := range in.AutoRequiredTools {
+				autoTools = append(autoTools, t)
+			}
+			b.Set("skillAutoTools", autoTools)
+		}
+		if len(in.PickedRequiredTools) > 0 {
+			pickedTools := make([]any, 0, len(in.PickedRequiredTools))
+			for _, t := range in.PickedRequiredTools {
+				pickedTools = append(pickedTools, t)
+			}
+			b.Set("skillPickedTools", pickedTools)
+		}
+	}
 	if in.ACP {
 		b.Set("acp", true)
 	}
@@ -268,4 +286,19 @@ func SkillsRequired(v any) []string {
 	}
 	l, _ := stringList(res.Val("requiredTools"))
 	return l
+}
+
+// SkillsAutoTools is a skills answer's autoRequiredTools and pickedRequiredTools.
+func SkillsAutoTools(v any) (autoTools, pickedTools []string) {
+	sec, _ := jsonx.AsObject(v)
+	if sec == nil {
+		return nil, nil
+	}
+	res, _ := jsonx.AsObject(sec.Val("result"))
+	if res == nil {
+		return nil, nil
+	}
+	autoTools, _ = stringList(res.Val("autoRequiredTools"))
+	pickedTools, _ = stringList(res.Val("pickedRequiredTools"))
+	return autoTools, pickedTools
 }

@@ -405,8 +405,14 @@ func indexJobResult(s *jobIndex, line []byte, at int64) {
 	}
 }
 
-// scanChunk is how much of a transcript a backward search reads at a time.
-const scanChunk = 4 << 20
+// scanChunk is how much of a transcript a search reads at a time at the most.
+// It starts with scanFirst, four times as much each time it has to go on: what
+// is looked for is nearly always close by (a line's own ends, the call just
+// before its result), and a session can hold thousands of jobs.
+const (
+	scanChunk = 4 << 20
+	scanFirst = 64 << 10
+)
 
 // lastIndexBefore is the offset of the last needle lying wholly before
 // limit, or -1.
@@ -418,9 +424,9 @@ func lastIndexBefore(f *os.File, needle []byte, limit int64) (int64, error) {
 // [floor, limit), or -1.
 func lastIndexIn(f *os.File, needle []byte, limit, floor int64) (int64, error) {
 	n := int64(len(needle))
-	hi := limit
+	hi, chunk := limit, max(int64(scanFirst), 2*n)
 	for hi-floor >= n {
-		lo := max(floor, hi-scanChunk)
+		lo := max(floor, hi-chunk)
 		buf, err := readAt(f, lo, hi-lo)
 		if err != nil {
 			return -1, err
@@ -432,6 +438,7 @@ func lastIndexIn(f *os.File, needle []byte, limit, floor int64) (int64, error) {
 			break
 		}
 		hi = lo + n - 1 // a needle across lo is found by the next chunk
+		chunk = max(chunk, min(4*chunk, scanChunk))
 	}
 	return -1, nil
 }
@@ -445,8 +452,8 @@ func lineAt(f *os.File, at, limit int64) (start int64, line []byte, err error) {
 	}
 	start = nl + 1
 	end := limit
-	for pos := at; pos < limit; pos += scanChunk {
-		buf, err := readAt(f, pos, min(scanChunk, limit-pos))
+	for pos, chunk := at, int64(scanFirst); pos < limit; pos, chunk = pos+chunk, min(4*chunk, scanChunk) {
+		buf, err := readAt(f, pos, min(chunk, limit-pos))
 		if err != nil {
 			return 0, nil, err
 		}

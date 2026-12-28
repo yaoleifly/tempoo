@@ -8,6 +8,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -17,15 +18,35 @@ import (
 )
 
 type rcAboutPage struct {
-	upd      *api.HostUpdate
-	loadErr  string
-	loading  bool
-	busy     string // check, download, install
-	msg      string
-	polling  bool
-	asked    time.Time
-	restart  bool
-	restartP presence
+	upd         *api.HostUpdate
+	loadErr     string
+	loading     bool
+	busy        string // check, download, install
+	msg         string
+	msgIsErr    bool
+	restarting  bool
+	restartFrom string
+	restartAt   time.Time
+	polling     bool
+	asked       time.Time
+	restart     bool
+	restartP    presence
+}
+
+// rcAboutRestartGrace is how long after a remote Restart Now we ignore a poll
+// returning the exact pre-restart version with status "update-downloaded" (the
+// host waits 1s after answering "installing" before quitting).
+var rcAboutRestartGrace = 15 * time.Second
+
+func rcAboutErrText(err error) string {
+	if err == nil {
+		return ""
+	}
+	var ae *api.Error
+	if errors.As(err, &ae) && ae.Message != "" {
+		return ae.Message
+	}
+	return err.Error()
 }
 
 // rcAboutPoll is how often a download under way is read again.
@@ -75,6 +96,9 @@ func (a *App) rcAbout(c *ui.Context, p *theme.Palette) {
 // why it could not be read.
 func rcAboutStatus(st *rcAboutPage) string {
 	if st.upd == nil {
+		if st.restarting {
+			return i18n.T("updater.restarting", "Restarting…")
+		}
 		if st.loadErr != "" {
 			return st.loadErr
 		}
@@ -109,7 +133,7 @@ func (a *App) rcAboutButtons(c *ui.Context, p *theme.Palette, st *rcAboutPage) {
 		if st.busy == "install" {
 			label, icon = T("updater.restarting", "Restarting…"), siAbLoader2
 		}
-		if sButtonIcon(c.Key("restart"), p, btnPrimary, icon, true, label, st.busy != "").Clicked() {
+		if sButtonIcon(c.Key("restart"), p, btnPrimary, icon, st.busy == "install", label, st.busy != "").Clicked() {
 			st.restart = true
 		}
 	}
@@ -141,8 +165,20 @@ func (a *App) rcAboutLoad(st *rcAboutPage) {
 		a.update(func() {
 			st.loading = false
 			if err != nil {
-				st.loadErr = err.Error()
+				st.loadErr = rcAboutErrText(err)
 				return
+			}
+			if st.restarting {
+				if st.restartFrom != "" && u.Version == st.restartFrom && u.Status.Status == "update-downloaded" && time.Since(st.restartAt) < rcAboutRestartGrace {
+					// The host answered before its 1s quit timer fired; keep
+					// waiting so the page doesn't snap back to the old version.
+					st.asked = time.Now()
+					return
+				}
+				st.restarting, st.restartFrom = false, ""
+				st.msg, st.msgIsErr = "", false
+			} else if st.msgIsErr {
+				st.msg, st.msgIsErr = "", false
 			}
 			st.upd, st.loadErr = u, ""
 			if (u.Status.Status == "downloading" || st.busy == "download") && !st.polling {
@@ -161,12 +197,29 @@ func (a *App) rcAboutLoad(st *rcAboutPage) {
 	}()
 }
 
+// rcAboutOnReconnect refreshes a remote computer's cached update state when
+// its socket reconnects (for example right after a remote Restart Now finishes).
+func (a *App) rcAboutOnReconnect() {
+	var st *rcAboutPage
+	if v, ok := a.sw.pages["rc-about"].(*rcAboutPage); ok {
+		st = v
+	} else if v, ok := a.sw.kept["rc-about"].(*rcAboutPage); ok {
+		st = v
+	}
+	if st == nil || st.loading || st.busy != "" {
+		return
+	}
+	if st.restarting || a.sw.win != nil || st.upd != nil {
+		a.rcAboutLoad(st)
+	}
+}
+
 func (a *App) rcAboutCheck(st *rcAboutPage) {
 	cl := a.client
 	if cl == nil {
 		return
 	}
-	st.busy, st.msg = "check", ""
+	st.busy, st.msg, st.msgIsErr = "check", "", false
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 90*time.Second)
 		status, msg, err := cl.CheckHostUpdate(ctx)
@@ -174,9 +227,9 @@ func (a *App) rcAboutCheck(st *rcAboutPage) {
 		a.update(func() {
 			st.busy = ""
 			if err != nil {
-				st.msg = err.Error()
+				st.msg, st.msgIsErr = rcAboutErrText(err), true
 			} else if status == "error" && msg != "" {
-				st.msg = msg
+				st.msg, st.msgIsErr = msg, false
 			}
 			a.rcAboutLoad(st)
 		})
@@ -188,7 +241,7 @@ func (a *App) rcAboutDownload(st *rcAboutPage) {
 	if cl == nil {
 		return
 	}
-	st.busy, st.msg = "download", ""
+	st.busy, st.msg, st.msgIsErr = "download", "", false
 	a.rcAboutLoad(st)
 	go func() {
 		// Answers when the download is done; the page follows the status.
@@ -196,7 +249,7 @@ func (a *App) rcAboutDownload(st *rcAboutPage) {
 		a.update(func() {
 			st.busy = ""
 			if err != nil {
-				st.msg = err.Error()
+				st.msg, st.msgIsErr = rcAboutErrText(err), true
 			}
 			a.rcAboutLoad(st)
 		})
@@ -208,7 +261,11 @@ func (a *App) rcAboutInstall(st *rcAboutPage) {
 	if cl == nil {
 		return
 	}
-	st.busy, st.msg = "install", ""
+	prevVer := ""
+	if st.upd != nil {
+		prevVer = st.upd.Version
+	}
+	st.busy, st.msg, st.msgIsErr = "install", "", false
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
 		status, err := cl.InstallHostUpdate(ctx)
@@ -217,14 +274,20 @@ func (a *App) rcAboutInstall(st *rcAboutPage) {
 			st.busy = ""
 			switch {
 			case err != nil:
-				st.msg = err.Error()
+				st.msg, st.msgIsErr = rcAboutErrText(err), true
 			case status == "installing":
+				now := time.Now()
 				st.msg = i18n.T("settings.about.remoteRestarting", "Alma on that computer is restarting into the update.")
-				st.upd = nil // read again once it is back
+				st.msgIsErr = false
+				st.upd, st.loadErr = nil, ""
+				// Don't immediately re-poll on the next frame (the host waits
+				// 1s before quitting); rcAboutOnReconnect reloads once it's back.
+				st.asked = now
+				st.restarting, st.restartFrom, st.restartAt = true, prevVer, now
 			case status == "not-ready":
 				a.rcAboutLoad(st)
 			default:
-				st.msg = i18n.T("settings.about.remoteAsked", "Confirm the restart on that computer.")
+				st.msg, st.msgIsErr = i18n.T("settings.about.remoteAsked", "Confirm the restart on that computer."), false
 			}
 		})
 	}()

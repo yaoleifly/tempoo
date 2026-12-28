@@ -227,10 +227,11 @@ func (a *App) cvCrumb(c *ui.Context, p *theme.Palette, t *api.Thread, proj, sliv
 		return
 	}
 	pers := a.persThread(t.ID)
-	bot := a.botTitled(t.ID) // its face and name alone, as a messenger's header
+	bot := a.botTitled(t.ID)          // its face and name alone, as a messenger's header
+	room := a.botRoomFor(t.ID) != nil // so is a room: its project is where the bots work, not where it is
 	row := ui.Row(c.Key("cv-crumb")).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(6)
 	row.Children(func() {
-		if ws := a.threadProjectWS(t.ID); ws != nil && !pers && bot == nil && proj {
+		if ws := a.threadProjectWS(t.ID); ws != nil && !pers && bot == nil && !room && proj {
 			name := sbWsName(ws)
 			label := sbShowInProjectLabel()
 			b := ui.ButtonBase(c.Key("cv-crumb-proj")).Shrink(1).MinWidth(0).MaxWidth(cvCrumbProj).Label(name).Description(label).
@@ -268,6 +269,9 @@ func (a *App) cvCrumb(c *ui.Context, p *theme.Palette, t *api.Thread, proj, sliv
 			a.gwcRedact(ui.Text(c.Key("cv-crumb-title"), bot.Name).FontSize(cvCrumbFs).LineHeight(cvCrumbLH).FontWeight(500).
 				TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1000).MinWidth(least), p.Foreground, gwcBar)
 			return
+		}
+		if room {
+			ui.Icon(c.Key("cv-crumb-room"), luHash).Size(14, 14).TextColor(p.MutedForeground).Margin(0, -1, 0, 0) // its mark in the sidebar
 		}
 		title := t.Title
 		if title == "New Chat" || title == "" {

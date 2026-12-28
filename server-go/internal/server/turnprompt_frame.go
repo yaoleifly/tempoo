@@ -162,8 +162,9 @@ func (s *Server) turnPromptHead(threadID string, in, out *jsonx.Object) {
 		cancel()
 	}
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
-		q.SkillIDs, q.SkillsWhy, q.SkillName = ids, skillsWhy, name   // G7 step 4.2c
-		q.SkillsRequired = turnprep.SkillsRequired(out.Val("skills")) // group 3
+		q.SkillIDs, q.SkillsWhy, q.SkillName = ids, skillsWhy, name                        // G7 step 4.2c
+		q.SkillsRequired = turnprep.SkillsRequired(out.Val("skills"))                      // group 3
+		q.SkillsAutoTools, q.SkillsPickedTools = turnprep.SkillsAutoTools(out.Val("skills"))
 		if q.Native != nil {
 			q.Native.Skills, q.Native.SkillsWhy = natSkills, natSkillsWhy // G7 part 4
 		}

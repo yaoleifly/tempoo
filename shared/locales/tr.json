@@ -7478,6 +7478,7 @@
       "queued_one": "Sıraya alındı",
       "queued_other": "{{count}} sıraya alındı",
       "sendQueuedNow": "Şimdi gönder",
+      "queuedTaken": "Ajan bu mesajı zaten aldı, artık değiştirilemez.",
       "sentWhileWorking": "Çalışırken gönderildi",
       "quote": "Alıntı",
       "recap": "Özet",
@@ -8413,18 +8414,18 @@
     "room": {
       "roleLead": "Lider",
       "roleReviewer": "Rev",
-      "addMember": "+ Üye",
+      "members": "Üyeler",
+      "addToRoom": "Odaya ekle",
+      "removeMember": "{{name}} öğesini çıkar",
       "modelOwn": "{{model}} · bu bota ayarlı",
       "modelRoom": "{{model}} · odanın modeli",
       "modelDefault": "{{model}} · varsayılan model",
-      "done": "Bitti",
       "resume": "Devam et",
       "pause": "Duraklat",
       "pausedByUser": "Kullanıcı tarafından duraklatıldı",
       "pausedReason": "Duraklatıldı: {{reason}}",
       "hideGoal": "Hedefi gizle",
-      "showGoal": "Hedefi göster",
-      "manageMembers": "Üyeleri yönet:"
+      "showGoal": "Hedefi göster"
     },
     "goal": {
       "title": "Hedef: {{title}}",

@@ -202,10 +202,12 @@ type Request struct {
 	// Group 3: the turn_analyses tools answer, the turn_tools sections'
 	// inputs read at turn_prompt (ToolsFrame, or ToolsFrameWhy), and the
 	// skills answer's requiredTools.
-	ToolsAnalysis  *ToolsAnalysis
-	ToolsFrame     *ToolsFrameInputs
-	ToolsFrameWhy  string
-	SkillsRequired []string
+	ToolsAnalysis     *ToolsAnalysis
+	ToolsFrame        *ToolsFrameInputs
+	ToolsFrameWhy     string
+	SkillsRequired    []string
+	SkillsAutoTools   []string
+	SkillsPickedTools []string
 	// Entered (G7 (c)): the send Go entered (its finish answer's facts).
 	Entered *nodebridge.TurnEnteredFacts
 	// Retry is the entered send's retry counts when this prepare is a

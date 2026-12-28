@@ -29798,12 +29798,15 @@ ${memoryList}`;
         const turnSkillsResult = await buildTurnSkills(turnSkillsRequest, goPrompt?.skills);
         effectiveSkillIds = turnSkillsResult.skillIds;
 
-        if (effectiveSkillIds.length > 0) {
-            systemPrompt += turnSkillsResult.prompt;
-            if (turnSkillsResult.picked) onceContext.push(turnSkillsResult.picked);
-        }
+        if (turnSkillsResult.prompt) systemPrompt += turnSkillsResult.prompt;
+        if (turnSkillsResult.picked) onceContext.push(turnSkillsResult.picked);
         const skillGate = { threadSkillIds, defaultSkillSelection, effectiveSkillIds };
-        const skillRequiredTools = opts?.noTools || forceNoTools ? [] : [...new Set([...(effectiveSkillIds.length > 0 ? turnSkillsResult.requiredTools : []), ...cronMcpTools])];
+        const skillRequiredTools = opts?.noTools || forceNoTools ? [] : [...new Set([...turnSkillsResult.requiredTools, ...cronMcpTools])];
+        const cronMcpSet = new Set(cronMcpTools);
+        const skillAutoTools =
+            opts?.noTools || forceNoTools ? [] : (turnSkillsResult.autoRequiredTools ?? []).filter(t => !cronMcpSet.has(t));
+        const skillPickedTools =
+            opts?.noTools || forceNoTools ? [] : (turnSkillsResult.pickedRequiredTools ?? []).filter(t => !cronMcpSet.has(t));
         // go-bridge(turntools) R7b2: the catalog and keys from Go in one frame;
         // the tool objects are still this process's, looked up by name.
         let goTools: GoTurnToolsAnswer | null = null;
@@ -29813,7 +29816,7 @@ ${memoryList}`;
             const pluginToolSet = getPluginToolsForAISDK();
             const dropSkill = !gateSkillTool({ Skill: true }, skillGate)?.Skill;
             const toolsSections: Record<string, unknown> = goTurnToolsFrame(
-                { ...toolKeysRequest, skillRequiredTools },
+                { ...toolKeysRequest, skillRequiredTools, skillAutoTools, skillPickedTools },
                 Object.keys(pluginToolSet),
                 mcpSeq,
                 dropSkill
@@ -29849,7 +29852,7 @@ ${memoryList}`;
             artifacts: !!threadForAnalysis?.enableArtifacts,
             acp: isAcpTurn,
             keys: catalog => {
-                const keysRequest = { ...toolKeysRequest, skillRequiredTools, catalog };
+                const keysRequest = { ...toolKeysRequest, skillRequiredTools, skillAutoTools, skillPickedTools, catalog };
                 return toolsInGoFrame ? turnToolKeysFromFrame(keysRequest, goTools?.keys, goToolNames) : buildTurnToolKeys(keysRequest);
             },
         });

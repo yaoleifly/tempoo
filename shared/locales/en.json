@@ -7514,6 +7514,7 @@
             "queued_one": "Queued",
             "queued_other": "{{count}} queued",
             "sendQueuedNow": "Send now",
+            "queuedTaken": "The agent already has this message, so it can't be changed any more.",
             "sentWhileWorking": "Sent while working",
             "quote": "Quote",
             "recap": "Recap",
@@ -8458,18 +8459,18 @@
         "room": {
             "roleLead": "Lead",
             "roleReviewer": "Rev",
-            "addMember": "+ Member",
+            "members": "Members",
+            "addToRoom": "Add to room",
+            "removeMember": "Remove {{name}}",
             "modelOwn": "{{model}} · set on this bot",
             "modelRoom": "{{model}} · the room's model",
             "modelDefault": "{{model}} · default model",
-            "done": "Done",
             "resume": "Resume",
             "pause": "Pause",
             "pausedByUser": "Paused by user",
             "pausedReason": "Paused: {{reason}}",
             "hideGoal": "Hide Goal",
-            "showGoal": "Show Goal",
-            "manageMembers": "Manage members:"
+            "showGoal": "Show Goal"
         },
         "goal": {
             "title": "Goal: {{title}}",
@@ -8502,5 +8503,23 @@
             "autoMore": "{{a}}, {{b}} & {{n}} more",
             "create": "Create room"
         }
+    },
+    "cards": {
+        "untitled": "Interactive Card",
+        "shared": "Shared",
+        "openInBrowser": "Open in browser",
+        "openFailed": "Couldn't open card in browser",
+        "shareWebPage": "Share as web page",
+        "manageShare": "Manage shared link",
+        "linkCopied": "Link copied to clipboard",
+        "shareUpdated": "Updated shared page · Link copied",
+        "updateShare": "Update",
+        "expiresNever": "Never expires",
+        "expiresOn": "Expires {{date}}",
+        "ttlNever": "Never",
+        "expiryUpdated": "Link expiration updated",
+        "saveHtml": "Save HTML",
+        "stopSharing": "Stop sharing",
+        "unshared": "Stopped sharing"
     }
 }

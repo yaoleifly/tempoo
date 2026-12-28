@@ -773,7 +773,14 @@ func (c *Client) onClose(rc *relayConn, code int, reason string) {
 		if c.rejected != "" {
 			said = c.rejected
 		}
-		c.onDisconnectLocked(ptr(tokenRejection(c.cfg.RegistrationKey, said, time.Now())))
+		now := time.Now()
+		if exp, ok := relayTokenExpiry(c.cfg.RegistrationKey); ok && c.cfg.RegistrationKey != "" && !exp.After(now) {
+			// An expired JWT cannot succeed until the user signs in again (or
+			// a skewed clock corrects itself): ease off so we don't hammer the
+			// relay and flood logs every 30s.
+			c.reconnectDelay = max(c.reconnectDelay, c.t.reconnectMax*10)
+		}
+		c.onDisconnectLocked(ptr(tokenRejection(c.cfg.RegistrationKey, said, now)))
 	default:
 		msg := fmt.Sprintf("Relay connection closed (%d", code)
 		if reason != "" {
@@ -1215,10 +1222,11 @@ func (c *Client) handleFrame(frame *jsonx.Object) {
 		c.mu.Lock()
 		c.clearRegisterTimerLocked()
 		msg := orDefault(frame, "message", "Relay error")
-		c.setError(msg)
+		now := time.Now()
 		c.rejected = msg
+		c.setError(tokenRejection(c.cfg.RegistrationKey, msg, now))
 		c.setStateLocked("error")
-		c.log("error", "Relay rejected connection:", msg, "(this Mac sent "+describeRelayToken(c.cfg.RegistrationKey, time.Now())+")")
+		c.log("error", "Relay rejected connection:", msg, "(this Mac sent "+describeRelayToken(c.cfg.RegistrationKey, now)+")")
 		c.mu.Unlock()
 	case "hreq":
 		if c.cfg.E2E {

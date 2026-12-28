@@ -187,6 +187,7 @@ func (a *App) settingsData(c *ui.Context, p *theme.Palette) {
 	}
 	sgStack(c, func() {
 		a.dataSCloudCard(c, p, st)
+		a.dataSSharedCardsCard(c, p, st)
 		a.dataSManageCard(c, p, st)
 		a.dataSRearviewCard(c, p, st)
 		a.dataSConfigCard(c, p, st, dataSCrystalSpec)

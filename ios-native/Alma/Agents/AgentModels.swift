@@ -1177,11 +1177,15 @@ struct HerdrQueuedMessage: Identifiable, Hashable, Sendable {
     /// The keys that have the agent take what waits at its next step, read off
     /// its screen (agy's alt+m); Claude Code's are `HerdrQueue.claudeKeys`.
     var sendKeys: [String]
+    /// The agent gives it back to be changed (AgentQueueEdit.swift). An older
+    /// computer never says so.
+    var editable: Bool
 
-    init(id: String, text: String, sendKeys: [String] = []) {
+    init(id: String, text: String, sendKeys: [String] = [], editable: Bool = false) {
         self.id = id
         self.text = text
         self.sendKeys = sendKeys
+        self.editable = editable
     }
 
     init?(_ j: JSONValue) {
@@ -1189,6 +1193,7 @@ struct HerdrQueuedMessage: Identifiable, Hashable, Sendable {
         self.id = id
         self.text = text
         sendKeys = (j["send_keys"]?.array ?? []).compactMap(\.string)
+        editable = j["editable"]?.bool ?? false
     }
 
     static func list(_ j: JSONValue?) -> [HerdrQueuedMessage] { (j?.array ?? []).compactMap(HerdrQueuedMessage.init) }

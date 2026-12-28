@@ -37,14 +37,17 @@ const (
 
 // bpgInput is a tool part's parsed input, kept while its bytes hold.
 type bpgInput struct {
-	raw   []byte
-	title string
-	desc  string
-	html  string
-	data  []bpgDatum
-	pie   *bpgPie // derived by bpChartPie
-	bar   *bpgBar // derived by bpChartBar
-	used  uint64
+	raw      []byte
+	title    string
+	desc     string
+	html     string
+	cardID   string
+	version  int
+	seamless bool
+	data     []bpgDatum
+	pie      *bpgPie // derived by bpChartPie
+	bar      *bpgBar // derived by bpChartBar
+	used     uint64
 }
 
 // bpgState is the generative UI state of an App (UI thread only).
@@ -156,6 +159,19 @@ func (a *App) bpgParse(key string, pt *api.Part) *bpgInput {
 		in.title = bpgStr(obj["title"])
 		in.desc = bpgStr(obj["description"])
 		in.html = bpgStr(obj["html"])
+		in.cardID = bpgStr(obj["cardId"])
+		if v, ok := obj["version"]; ok {
+			var n float64
+			if json.Unmarshal(v, &n) == nil && n > 0 {
+				in.version = int(n)
+			}
+		}
+		if v, ok := obj["seamless"]; ok {
+			var b bool
+			if json.Unmarshal(v, &b) == nil {
+				in.seamless = b
+			}
+		}
 		var items []json.RawMessage
 		if json.Unmarshal(obj["data"], &items) == nil {
 			for _, it := range items {

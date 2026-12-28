@@ -282,6 +282,20 @@ internal class ComposerAttachment(
     var thumbnail by mutableStateOf(thumbnail)
     var name by mutableStateOf(name)
     var path by mutableStateOf<String?>(null)
+    /** A picture back from a message sent before (AgentQueueEdit.kt): only its
+     *  path is known here, and the tile gets it. */
+    var fetches by mutableStateOf(false)
+
+    companion object {
+        /** A file that went out with a message and is back with it. */
+        fun sent(path: String): ComposerAttachment {
+            val name = path.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
+            return ComposerAttachment(null, name).apply {
+                this.path = path
+                fetches = name.substringAfterLast('.', "").lowercase() in HerdrMedia.extensions
+            }
+        }
+    }
 }
 
 /** What's typed and attached in an agent's composer but not sent, per pane,

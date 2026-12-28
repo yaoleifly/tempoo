@@ -37,6 +37,11 @@ alma send voice /path/to/voice.ogg
 
 # GUI thread: say something in the user's own Alma voice (a voice capsule)
 alma send voice --text "Morning! Your 9:30 moved to 10."
+
+# GUI / Bot thread: send a shareable HTML card (with optional local image assets!)
+alma send widget /path/to/card.html "Scene 1 · Sugar Frost" --asset /path/to/screenshot.png --desc "New cookie road texture"
+# Update an existing card in place (preserves its share link):
+alma send widget /path/to/card-v2.html "Scene 1 · Sugar Frost" --id card_xxxx
 ```
 
 ## Type Aliases
@@ -46,6 +51,7 @@ alma send voice --text "Morning! Your 9:30 moved to 10."
 - `audio` / `music` → sends as audio (with player UI)
 - `video` → sends as video (inline player)
 - `voice` → sends as voice message
+- `widget` → sends an interactive, shareable HTML card inline (GUI / Bot / Herdr threads; supports local images via relative `<img src="./shot.png">` or `--asset` at zero image-context cost)
 
 ## Target Resolution
 

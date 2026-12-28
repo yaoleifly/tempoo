@@ -212,6 +212,7 @@ type hdcPaneSt struct {
 	// (hdcQueuedSendNow).
 	queuedSendAt  time.Time
 	queuedSendIDs string
+	queuedTaking  bool // Edit was pressed on the queue (hdc_queue_edit.go)
 
 	// Global collapsible todo list bar above the composer (hdc_todo.go).
 	todoOpen         bool

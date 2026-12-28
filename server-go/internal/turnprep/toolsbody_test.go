@@ -90,21 +90,30 @@ func TestToolsFrameBodies(t *testing.T) {
 	if b := ToolsFrameBodies(in)["keys"]; !b.Absent {
 		t.Fatalf("keys with bad parts: %+v", b)
 	}
-	// Skills: required tools only with skills; dropSkill when chosen off.
+	// Skills: required tools carry over even when SkillIDs is empty (auto mode
+	// without always-inject skills); auto/picked tools are included only when
+	// non-empty and not gated off; dropSkill when chosen off.
 	in = base()
 	in.NoToolModel = true
-	in.SkillIDs, in.RequiredTools = []string{"a"}, []string{"Bash"}
-	if got := string(jsonx.Marshal(keys(in).Val("skillRequiredTools"))); got != `["Bash"]` {
-		t.Fatalf("skillRequiredTools = %s", got)
+	in.SkillIDs, in.RequiredTools = []string{}, []string{"Bash", "Skill"}
+	if k := keys(in); string(jsonx.Marshal(k.Val("skillRequiredTools"))) != `["Bash","Skill"]` || k.Has("skillAutoTools") || k.Has("skillPickedTools") {
+		t.Fatalf("empty skillIds keys = %s", jsonx.Marshal(k))
+	}
+	in.SkillIDs, in.RequiredTools = []string{"a"}, []string{"Bash", "Skill", "WebFetch", "Read"}
+	in.AutoRequiredTools, in.PickedRequiredTools = []string{"WebFetch", "Read"}, []string{"Read"}
+	if k := keys(in); string(jsonx.Marshal(k.Val("skillRequiredTools"))) != `["Bash","Skill","WebFetch","Read"]` ||
+		string(jsonx.Marshal(k.Val("skillAutoTools"))) != `["WebFetch","Read"]` ||
+		string(jsonx.Marshal(k.Val("skillPickedTools"))) != `["Read"]` {
+		t.Fatalf("auto skill tools keys = %s", jsonx.Marshal(k))
 	}
 	in.ForceNoTools = true
-	if got := string(jsonx.Marshal(keys(in).Val("skillRequiredTools"))); got != `[]` {
-		t.Fatalf("noTools skillRequiredTools = %s", got)
+	if k := keys(in); string(jsonx.Marshal(k.Val("skillRequiredTools"))) != `[]` || k.Has("skillAutoTools") || k.Has("skillPickedTools") {
+		t.Fatalf("noTools skillRequiredTools = %s", jsonx.Marshal(k))
 	}
 	// G279c: an ACP turn's keys carry acp and no skill tools.
 	in.ForceNoTools = false
 	in.ACP = true
-	if k := keys(in); string(jsonx.Marshal(k.Val("skillRequiredTools"))) != `[]` || k.Val("acp") != true {
+	if k := keys(in); string(jsonx.Marshal(k.Val("skillRequiredTools"))) != `[]` || k.Has("skillAutoTools") || k.Has("skillPickedTools") || k.Val("acp") != true {
 		t.Fatalf("acp keys = %s", jsonx.Marshal(k))
 	}
 	in = base()

@@ -396,7 +396,11 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 				})
 			}
 			if looksUnauthorized {
-				xs(T("settings.mobileRelay.tokenRequired", "The relay needs a valid account token. Sign in to reconnect."), p.Destructive)
+				errText := T("settings.mobileRelay.tokenRequired", "The relay needs a valid account token. Sign in to reconnect.")
+				if strings.Contains(strings.ToLower(lastErr), "expired") {
+					errText = lastErr
+				}
+				xs(errText, p.Destructive)
 			}
 		})
 	}

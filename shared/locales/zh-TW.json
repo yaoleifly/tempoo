@@ -7368,6 +7368,7 @@
             "queued_one": "排隊中",
             "queued_other": "{{count}} 則排隊中",
             "sendQueuedNow": "立即傳送",
+            "queuedTaken": "智慧體已經收到這則訊息，無法再修改。",
             "sentWhileWorking": "在工作中傳送",
             "quote": "引用",
             "recap": "回顧",
@@ -8288,18 +8289,18 @@
         "room": {
             "roleLead": "主導",
             "roleReviewer": "審核",
-            "addMember": "+ 成員",
+            "members": "成員",
+            "addToRoom": "新增到房間",
+            "removeMember": "移除 {{name}}",
             "modelOwn": "{{model}} · 該機器人自己的模型",
             "modelRoom": "{{model}} · 房間的模型",
             "modelDefault": "{{model}} · 預設模型",
-            "done": "完成",
             "resume": "繼續",
             "pause": "暫停",
             "pausedByUser": "已被使用者暫停",
             "pausedReason": "已暫停：{{reason}}",
             "hideGoal": "隱藏目標",
-            "showGoal": "顯示目標",
-            "manageMembers": "管理成員："
+            "showGoal": "顯示目標"
         },
         "goal": {
             "title": "目標：{{title}}",

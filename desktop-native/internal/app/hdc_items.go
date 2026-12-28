@@ -2071,6 +2071,7 @@ func (a *App) hdcQueuedStack(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, st 
 				ui.Text(c, hdcPlural("herdr.chat.queued", "Queued", "{{count}} queued", len(queued))).FontSize(11.5).FontWeight(500).TextColor(p.MutedForeground)
 				if !leaving {
 					a.hdcQueuedSendNow(c, p, ps, queued)
+					a.hdcQueuedEdit(c, p, ps, queued)
 				}
 			})
 			row := float32(0) // how far below the first bubble the next one stood
@@ -2127,22 +2128,11 @@ func (a *App) hdcQueuedSendNow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, q
 		ids.WriteString(q.ID)
 		ids.WriteByte(0)
 	}
-	resting := !ps.queuedSendAt.IsZero() && ps.queuedSendIDs == ids.String() && time.Since(ps.queuedSendAt) < hdcQueuedSendRest
-	ui.Text(c, "·").FontSize(11.5).TextColor(p.MutedForeground.Alpha(.6))
-	b := ui.ButtonBase(c.Key("send-now")).AlignItems(ui.Center)
-	fg := p.MutedForeground
-	if b.Hovered() && !resting {
-		fg = p.Foreground
-	}
-	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-	if resting {
-		b.Opacity(.5)
+	resting := ps.queuedTaking || !ps.queuedSendAt.IsZero() && ps.queuedSendIDs == ids.String() && time.Since(ps.queuedSendAt) < hdcQueuedSendRest
+	if resting && !ps.queuedTaking {
 		c.After(hdcQueuedSendRest - time.Since(ps.queuedSendAt))
 	}
-	b.Children(func() {
-		ui.Text(c, i18n.T("herdr.chat.sendQueuedNow", "Send now")).FontSize(11.5).FontWeight(500).TextColor(fg)
-	})
-	if !b.Clicked() || resting {
+	if !hdcQueuedAct(c, p, "send-now", i18n.T("herdr.chat.sendQueuedNow", "Send now"), resting) {
 		return
 	}
 	ps.queuedSendAt, ps.queuedSendIDs = time.Now(), ids.String()

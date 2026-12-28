@@ -315,24 +315,21 @@ struct AgentSentWidget: View {
         Group {
             if asFile {
                 SentFileCard(name: HerdrSent.name(path), route: route)
+            } else if let html {
+                WidgetView(
+                    html: html,
+                    titleOverride: title.isEmpty ? HerdrSent.name(path) : title,
+                    herdrPane: paneID,
+                    herdrPath: path,
+                    computer: computer,
+                    onPrompt: sendPrompt
+                ) { asFile = true }
             } else {
-                VStack(alignment: .leading, spacing: 6) {
-                    if !title.isEmpty {
-                        Text(title)
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(Theme.Text.secondary)
-                            .lineLimit(1)
-                    }
-                    if let html {
-                        WidgetView(html: html, onPrompt: sendPrompt) { asFile = true }
-                    } else {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(Theme.Surface.code)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 120)
-                            .overlay { ProgressView() }
-                    }
-                }
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Theme.Surface.code)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 120)
+                    .overlay { ProgressView() }
             }
         }
         .task(id: route) { await load() }

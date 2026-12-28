@@ -47,6 +47,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/browserrelay"
 	"github.com/yetone/alma/server-go/internal/bun"
 	"github.com/yetone/alma/server-go/internal/capturehost"
+	"github.com/yetone/alma/server-go/internal/cards"
 	"github.com/yetone/alma/server-go/internal/channels"
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/chatsend"
@@ -300,6 +301,7 @@ type Server struct {
 	termWS        *terminal.WS
 	herdrRem      *herdrremote.Service // /api/herdr-remote/ (its HTTP route is in the registry; the socket is matched below)
 	herdrSvc      *herdr.Service       // /api/herdr/ file routes, and /ws/herdr while Node is idle (G57)
+	Cards         *cards.Service       // shareable artifact cards (/api/cards/*)
 	herdrRT       *herdr.Runtime       // G136: herdr on Go (ALMA_GO_HERDR=1)
 	su            selfUpdateState      // G182: the self-updater in Go
 	swarms        *swarm.Service       // G158: swarms on Go (with herdr)
@@ -692,8 +694,8 @@ func New(cfg Config) *Server {
 		s.TeamHost.ThreadEvent(frame) // G283: the members, while Node is idle
 		s.idleThreadHookEvent(frame)  // file-based thread.created/deleted while Node is idle
 	}
-	s.Threads.HiddenThread = s.lanes.Has       // after OnBroadcast: the orchestrator above hears a lane, no client does
-	s.Threads.LiveRooms = func() []string {    // a room's members think in their lanes: it has no turn of its own
+	s.Threads.HiddenThread = s.lanes.Has    // after OnBroadcast: the orchestrator above hears a lane, no client does
+	s.Threads.LiveRooms = func() []string { // a room's members think in their lanes: it has no turn of its own
 		if s.Bots == nil {
 			return nil
 		}
@@ -1025,6 +1027,16 @@ func New(cfg Config) *Server {
 	ths := &threadshttp.Service{DB: s.DB, ThreadSync: s.Bridge.ThreadSync, Node: s.Bridge.ThreadsRT, NodeLong: s.Bridge.ThreadsRTLong, Tasks: s.agentTasks,
 		DataDir: s.cfg.DataDir, PublicPort: s.cfg.PublicPort, Production: childEnvValue(s.cfg.Child.Env, "NODE_ENV") == "production",
 		ThreadBotAuthor: s.botAuthorForThread, SideChatCreated: s.sideChats.Add}
+	ths.SnapshotWidget = func(ctx context.Context, threadID, existingID, filePath, title, desc string, assets []string) (string, int, string, string, string, error) {
+		if s.Cards == nil {
+			return "", 0, "", "", "", errors.New("cards service unavailable")
+		}
+		rec, rewrittenHTML, err := s.Cards.SnapshotFromFile(ctx, threadID, "", existingID, filePath, title, desc, assets)
+		if err != nil {
+			return "", 0, "", "", "", err
+		}
+		return rec.ID, rec.Version, rec.Title, rec.Description, rewrittenHTML, nil
+	}
 	s.trash = ths
 	if threadshttp.WorktreeCleanupInGo() {
 		ths.RemoveWorktree = workspaces.RemoveWorktree // G336
@@ -1785,6 +1797,51 @@ func New(cfg Config) *Server {
 	gallery.Register(r, s.DB)
 	gallery.RegisterCache(r, s.cfg.DataDir) // B32
 	genui.Register(r)                       // B32
+	s.Cards = &cards.Service{
+		DataDir:    s.cfg.DataDir,
+		PublicPort: s.cfg.PublicPort,
+		ShareConfig: func(ctx context.Context) (string, string) {
+			if s.Settings == nil {
+				return "", ""
+			}
+			st, err := s.Settings.Stored(ctx)
+			if err != nil || st == nil {
+				return "", ""
+			}
+			var serverURL, token string
+			if co, ok := jsonx.AsObject(st.Val("cards")); ok {
+				serverURL, _ = co.Val("shareServerUrl").(string)
+				token, _ = co.Val("shareToken").(string)
+			}
+			// Fall back to Alma Account JWT stored under mobileRelay when
+			// using the official share service (or no custom token set).
+			if strings.TrimSpace(token) == "" {
+				if mr, ok := jsonx.AsObject(st.Val("mobileRelay")); ok {
+					if rk, ok := mr.Val("registrationKey").(string); ok && strings.Count(strings.TrimSpace(rk), ".") == 2 {
+						token = strings.TrimSpace(rk)
+					} else if rks, ok := jsonx.AsObject(mr.Val("registrationKeys")); ok {
+						if official, ok := rks.Val("https://relay.alma.now").(string); ok && strings.Count(strings.TrimSpace(official), ".") == 2 {
+							token = strings.TrimSpace(official)
+						}
+					}
+				}
+			}
+			return serverURL, token
+		},
+		VerifyHerdrSent: func(ctx context.Context, pane, rawPath string) (string, error) {
+			if s.herdrSvc == nil {
+				return "", errors.New("herdr service unavailable")
+			}
+			return s.herdrSvc.VerifySentFile(ctx, pane, rawPath)
+		},
+		Broadcast: func(ctx context.Context, typ string, data any) error {
+			if s.Threads == nil {
+				return nil
+			}
+			return s.Threads.Broadcast(ctx, typ, json.RawMessage(jsonx.Marshal(data)), nil)
+		},
+	}
+	s.Cards.Register(r)
 	// B36: the Responses / Anthropic proxy routes over Chat Completions
 	// (G271: the Anthropic route prepares in Go; Node's prepare keeps the
 	// rest and hands it back).
@@ -1839,7 +1896,7 @@ func New(cfg Config) *Server {
 			return true
 		}
 	}
-	ths.IdleGauge = s.idleGauge           // G23: g23_gauge.go
+	ths.IdleGauge = s.idleGauge // G23: g23_gauge.go
 	if s.ACP != nil {
 		ths.ACPLiveContext = s.ACP.LiveContextUsage
 	}
@@ -2439,7 +2496,12 @@ func New(cfg Config) *Server {
 	memRebuild.State = memReady.State
 	s.memories = &memories.Service{
 		DB: s.DB, Ready: memReady.Ready,
-		Embed:   embeddings.MemoryEmbedder(s.DB, s.Bridge.MemoryEmbed, s.localEmbed.Embed),
+		Embed: embeddings.MemoryEmbedder(s.DB, s.Bridge.MemoryEmbed, s.localEmbed.Embed),
+		Warm: func(ctx context.Context) {
+			if p, err := embeddings.Resolve(ctx, s.DB()); err == nil && p != nil && p.Type == "local" {
+				s.localEmbed.Warm(p.Model)
+			}
+		},
 		Rewrite: memories.QueryRewriter(s.DB, memGen),
 		Sleep:   s.MemSleep,
 		Rebuild: memRebuild,

@@ -42,6 +42,10 @@ export type TurnToolKeysRequest = {
     headless: boolean;
     /** turnSkillsResult.requiredTools when the turn has skills, else []. */
     skillRequiredTools: string[];
+    /** Tools in skillRequiredTools introduced solely by auto-selected skills (held back on long threads). */
+    skillAutoTools?: string[];
+    /** Subset of skillAutoTools from this turn's newly picked skills (named in laterTools when held back). */
+    skillPickedTools?: string[];
     /** Object.keys(selectedTools), or null without tools. */
     catalog: string[] | null;
     ptc: () => boolean;
@@ -196,6 +200,8 @@ function keysBody(req: Omit<TurnToolKeysRequest, 'catalog'>): Record<string, unk
         toolSearchParts: parts,
         noTools: req.noTools,
         skillRequiredTools: req.skillRequiredTools,
+        ...(req.skillAutoTools?.length ? { skillAutoTools: req.skillAutoTools } : {}),
+        ...(req.skillPickedTools?.length ? { skillPickedTools: req.skillPickedTools } : {}),
     };
 }
 
@@ -271,6 +277,8 @@ export function turnToolKeys(req: TurnToolKeysRequest): TurnToolKeys {
     const earlierMetadata = req.auto ? req.threadMessages().map(msg => msg.metadata) : [];
     // This turn's new picks, held back while the thread is long (LONG_THREAD_TOKENS).
     let later: string[] = [];
+    let longThread = false;
+    let longThreadLoaded: Set<string> | null = null;
     if (req.auto) {
         // Earlier turns' picks are kept even when this turn's analysis failed
         // or had no text: dropping them shrank the tool list and lost the prompt cache.
@@ -314,7 +322,9 @@ export function turnToolKeys(req: TurnToolKeysRequest): TurnToolKeys {
         let builtInPicks = req.analysisTools;
         let mcpPicks = req.analysisMcpTools ?? [];
         if (!req.acp && !req.noTools && req.catalog?.includes('ToolSearch') && heldContext(earlierMetadata) >= LONG_THREAD_TOKENS) {
+            longThread = true;
             const loaded = new Set(earlierLoadedTools(earlierMetadata.map(m => withoutExpandedLoadedTools(m, servers)), new Set(req.catalog)));
+            longThreadLoaded = loaded;
             const hadBuiltIn = (t: string): boolean => earlierBuiltInTools.includes(t as AnalyzableToolKey) || loaded.has(t);
             const hadMcp = (t: string): boolean => {
                 const server = servers.byTool.get(t);
@@ -378,13 +388,23 @@ export function turnToolKeys(req: TurnToolKeysRequest): TurnToolKeys {
     if (req.acp || req.noTools) return { effectiveToolKeys, initialActiveTools: undefined };
 
     // Skills use CLI commands via Bash (skill-first architecture): Bash + Skill,
-    // plus each skill's allowedTools.
+    // plus each skill's allowedTools. On a long thread (LONG_THREAD_TOKENS), tools
+    // introduced solely by auto-selected skills are held back into laterTools like
+    // guessed tools so the wire tool list stays stable and keeps its prompt cache.
+    const autoSkillTools = longThread && req.skillAutoTools?.length ? new Set(req.skillAutoTools) : null;
+    const pickedSkillTools = longThread && req.skillPickedTools?.length ? new Set(req.skillPickedTools) : null;
+    const injectedSkillTools: string[] = [];
     for (const tool of new Set(req.skillRequiredTools)) {
+        if (autoSkillTools?.has(tool) && !effectiveToolKeys.includes(tool) && !longThreadLoaded?.has(tool)) {
+            if (pickedSkillTools?.has(tool) && !later.includes(tool)) later.push(tool);
+            continue;
+        }
+        injectedSkillTools.push(tool);
         if (!effectiveToolKeys.includes(tool)) {
             effectiveToolKeys.push(tool);
         }
     }
-    if (req.skillRequiredTools.length > 0) console.log('[Skills] Auto-injected skill-required tools:', Array.from(new Set(req.skillRequiredTools)));
+    if (injectedSkillTools.length > 0) console.log('[Skills] Auto-injected skill-required tools:', injectedSkillTools);
 
     // ALWAYS set a small activeTools set — even when auto-selection picked
     // nothing (effectiveToolKeys empty). If activeTools is left undefined the

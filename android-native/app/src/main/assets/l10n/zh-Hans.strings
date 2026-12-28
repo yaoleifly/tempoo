@@ -1962,3 +1962,5 @@
 "as of %@" = "截至 %@";
 "Running low" = "所剩不多";
 "Used up" = "已用完";
+"The agent already has this message, so it can't be changed any more." = "智能体已经收到这条消息，改不了了。";
+"The agent is waiting for your answer. Answer it first." = "智能体在等你回答，先回答它。";

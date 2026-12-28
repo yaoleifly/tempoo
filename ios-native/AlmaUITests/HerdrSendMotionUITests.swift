@@ -31,6 +31,31 @@ final class HerdrSendMotionUITests: XCTestCase {
                 ["ALMA_DEV_HERDR_ECHO": "queue", "ALMA_DEV_HERDR_ECHO_BUSY": "30"])
     }
 
+    /// Edit on what waits: the words are the field's again, ahead of what is
+    /// typed there, and wait nowhere any more.
+    func testEditQueued() {
+        let app = say(["Move it up a line", "Then the release notes"], ["ALMA_DEV_HERDR_ECHO_BUSY": "60"], rest: 2)
+        shot("queued")
+        let edit = app.buttons["agent.queued.edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5), "no Edit")
+        XCTAssertTrue(edit.isHittable)
+        app.textViews.firstMatch.typeText("and tell me")
+        edit.tap()
+        XCTAssertTrue(edit.waitForNonExistence(timeout: 8))
+        sleep(1)
+        shot("back in the field")
+        XCTAssertEqual(app.textViews.firstMatch.value as? String, "Then the release notes\nand tell me")
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Then the release notes")).count, 0)
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+    }
+
+    private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
     private func failing(_ words: [String], after: String = "1.2", _ more: [String: String] = [:]) {
         let app = say(words, ["ALMA_DEV_HERDR_ECHO": "1", "ALMA_DEV_HERDR_ECHO_FAIL": after].merging(more) { $1 }, rest: 4)
         XCTAssertEqual(app.textViews.firstMatch.value as? String, words.last)

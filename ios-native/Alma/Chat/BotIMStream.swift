@@ -110,9 +110,9 @@ enum BotIMLayout {
         // not something the user said: the "[System: The app was restarted…"
         // text drew as the user's own bubble in a bot DM (yetone, 12-22).
         if m.isRecoveryInjected { return false }
-        // A reply that only ran `alma herdr new|send|card` still draws, as
-        // the chat's card (yetone, 12-22).
-        return m.imHasContent || !m.imHerdrChats.isEmpty
+        // A reply that only ran `alma herdr new|send|card` or emitted a
+        // widget card still draws (yetone, 12-22).
+        return m.imHasContent || !m.imHerdrChats.isEmpty || !m.imWidgets.isEmpty
     }
 
     /// A room's face and the gap after it.
@@ -223,6 +223,12 @@ extension ChatMessage {
     /// main conversation, now Alma's DM, lost them).
     var imHerdrChats: [HerdrChatMade] {
         role == .assistant ? HerdrChatMade.find(in: parts) : []
+    }
+
+    /// Finished interactive HTML cards emitted by the bot (widgetRenderer or
+    /// `alma send widget`), drawn under its bubble.
+    var imWidgets: [Part] {
+        role == .assistant ? parts.filter { $0.widgetHTML != nil } : []
     }
 }
 
@@ -432,6 +438,14 @@ struct BotIMRow: View {
                 PersonalHerdrCard(made: chat)
                     .frame(width: maxBubble.map { $0 + 40 })
                     .padding(.top, 3)
+            }
+            // Interactive artifact cards (widgetRenderer / `alma send widget`).
+            ForEach(Array(message.imWidgets.enumerated()), id: \.offset) { _, part in
+                if let html = part.widgetHTML {
+                    WidgetView(part: part, html: html)
+                        .frame(width: maxBubble.map { $0 + 36 })
+                        .padding(.top, 4)
+                }
             }
             // The emoji put on it, under the bubble; a tap takes one off.
             ReactionChips(message: message, alignment: info.side == .mine ? .trailing : .leading)

@@ -190,6 +190,9 @@ type Runtime struct {
 	agyCrons agyCronScreens
 	// agyQueue is the messages waiting in agy's panes (agy_queue.go).
 	agyQueue agyQueues
+	// gate: no message goes into a pane whose queue is being taken back
+	// (queue_take.go).
+	gate promptGate
 	// The screen streams open now, by pane (index.ts screenStreams), and
 	// the holds of terminal views that closed (parkedHolds). coreHold is
 	// herdr-core's client.hold (nil without herdr-core).
@@ -430,6 +433,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		r.o.TranscriptPath = r.transcriptPath
 	}
 	r.Calls = &SleepCalls{Router: r.Router, Asleep: r.Sleep, Kick: r.Hub.Kick, LastUsed: r.Use.SetLastUsed, Now: r.o.Now, WakeShell: r.wakeShell, Notice: r.sleepNotice, SessionOf: r.heldAgySession, MachinePs: r.machinePs, Woken: r.SetPanePermHint}
+	r.Calls.Sending = r.gate.send
 	r.PaneProcess = r.paneProcess
 	if r.CoreSource != nil {
 		r.Calls.PaneAccount = func(paneID string) AgentAccount {
@@ -440,7 +444,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		}
 	}
 	r.Calls.Prompted = func(pane, text string) {
-		if p := r.PaneSession(pane); p != nil && p.Val("agent") == "agy" {
+		if p := r.PaneSession(pane); p != nil && (p.Val("agent") == "agy" || p.Val("agent") == "claude") {
 			r.agyQueue.prompted(pane, text, r.o.Now())
 		}
 		if o.TabPrompted != nil {
