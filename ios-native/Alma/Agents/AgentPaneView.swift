@@ -1701,7 +1701,7 @@ private struct AgentChatView: View {
                             { [agents, pane] in
                                 do { try await agents.sendKeys(pane, keys) } catch { Haptics.notify(.error) }
                             }
-                        })
+                        }, edit: queueEdit)
                         // With motion reduced the chip stands in for the
                         // bubble, and the bubble for the chip, at once.
                         .transition(reduceMotion ? .identity : .floatUp)
@@ -1946,21 +1946,7 @@ private struct AgentChatView: View {
         }
         .sheet(item: $rewinding) { request in
             if let backend = Optional(agents.backend) {
-                AgentRewindSheet(backend: backend, paneID: pane.id, messageID: request.messageID) { mode, done, messageID in
-                    // Claude Code's way: the message is back, to send again or
-                    // change; a quote it opened with back over the composer,
-                    // as it was sent.
-                    var text = mode == .code ? nil : done.text
-                    if let said = text, let split = HerdrQuote.splitAll(said),
-                       let at = model.items.firstIndex(where: { $0.id == messageID }) {
-                        quotes = HerdrQuote.agentQuotes(split.quotes, in: model.items[..<at], paneID: pane.id)
-                        text = split.rest
-                    }
-                    rewound = RewoundPrompt(text: text, notice: HerdrRewind.notice(mode, files: done.files))
-                    // The chat goes on in a cut session; the stream says so,
-                    // and the chat starts over from it.
-                    if mode != .code { model.nudge() }
-                }
+                AgentRewindSheet(backend: backend, paneID: pane.id, messageID: request.messageID, onDone: didRewind)
             }
         }
         .task(id: pane.agentStatus) { await readSuggestion() }
@@ -2066,6 +2052,53 @@ private struct AgentChatView: View {
         }
         withAnimation(Motion.snappy) { editing = HerdrEdit(messageID: messageID, text: text, quotes: quoted) }
         composerFocus += 1
+    }
+
+    /// Claude Code's way: the message is back, to send again or change; a
+    /// quote it opened with back over the composer, as it was sent.
+    private func didRewind(_ mode: HerdrRewind.Mode, _ done: HerdrRewind.Done, from messageID: String) {
+        var text = mode == .code ? nil : done.text
+        if let said = text, let split = HerdrQuote.splitAll(said),
+           let at = model.items.firstIndex(where: { $0.id == messageID }) {
+            quotes = HerdrQuote.agentQuotes(split.quotes, in: model.items[..<at], paneID: pane.id)
+            text = split.rest
+        }
+        rewound = RewoundPrompt(text: text, notice: HerdrRewind.notice(mode, files: done.files))
+        // The chat goes on in a cut session; the stream says so, and the chat
+        // starts over from it.
+        if mode != .code { model.nudge() }
+    }
+
+    /// Not with a message of the chat open to edit: the field is that one's.
+    private var queueEdit: (() async -> Void)? {
+        guard editing == nil, HerdrQueue.canEdit(model.queued) else { return nil }
+        return { await editQueued() }
+    }
+
+    /// Edit on the queue: what waits comes back out of the agent and into the
+    /// field, ahead of what is there, its quotes and files with it.
+    private func editQueued() async {
+        // One just sent is still on its way there, and comes back as well.
+        for _ in 0..<30 where !model.asChip.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+        model.takeBack()
+        do {
+            let back = try await HerdrQueue.take(agents.backend, pane: pane.id)
+            var text = AgentQueuedStack.display(back.text)
+            var quoted: [AgentQuote] = []
+            if let split = HerdrQuote.splitAll(text) {
+                quoted = HerdrQuote.agentQuotes(split.quotes, in: model.items[...], paneID: pane.id)
+                text = split.rest
+            }
+            Haptics.impact(.light)
+            model.tookBack(true)
+            AgentUnsent.giveBack(.init(text: text, attachments: back.files.map(AgentComposer.Attachment.init(sent:)), quotes: quoted, focuses: true),
+                                 to: pane.id, mac: computer ?? MacScope.current)
+        } catch {
+            model.tookBack(false)
+            let taken = (error as? HerdrQueue.Failure)?.taken == true
+            Haptics.notify(taken ? .warning : .error)
+            resendFailure = ResendFailure(message: error.localizedDescription, quiet: taken)
+        }
     }
 
     /// Words the agent didn't take, into this chat's field, open or not.
@@ -4613,6 +4646,8 @@ struct AgentComposer: View, Equatable {
     /// Carries an image annotated in the viewer to this field.
     @Environment(Lightbox.self) private var lightbox: Lightbox?
     @Environment(\.sideChatDoor) private var sideChatDoor
+    /// For the pictures of a message taken back; a test has none.
+    @Environment(AppModel.self) private var app: AppModel?
 
     @State private var text = ""
     @State private var draftFocus = 0
@@ -4684,6 +4719,9 @@ struct AgentComposer: View, Equatable {
         var name: String?
         var path: String?
         var isVideo = false
+        /// A picture back from a message sent before (AgentQueueEdit.swift):
+        /// only its path is known here, and the tile gets it.
+        var fetches = false
     }
 
     /// What follows a leading "/" while the command name is being typed.
@@ -5055,8 +5093,8 @@ struct AgentComposer: View, Equatable {
         }
         .onChange(of: resendFailure) { _, failure in
             guard let failure else { return }
-            notice = nil
-            error = failure.message
+            notice = failure.quiet ? failure.message : nil
+            error = failure.quiet ? nil : failure.message
         }
         .onChange(of: rewound) { _, done in
             guard let done else { return }
@@ -5289,10 +5327,11 @@ struct AgentComposer: View, Equatable {
                 .frame(width: 64, height: 64)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay { if a.isVideo && a.path != nil { VideoBadge() } }
-        } else if a.isVideo {
+        } else if a.isVideo || a.fetches {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(Theme.Text.primary.opacity(0.06))
                 .frame(width: 64, height: 64)
+                .task { if a.fetches { await fetchPicture(a) } }
         } else {
             VStack(spacing: 4) {
                 Image(systemName: "doc").font(.title3).foregroundStyle(Theme.Text.secondary)
@@ -5307,6 +5346,20 @@ struct AgentComposer: View, Equatable {
             .frame(width: 88, height: 64)
             .background(Theme.Text.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
+    }
+
+    /// Without the picture the tile has the file's name.
+    private func fetchPicture(_ a: Attachment) async {
+        guard let path = a.path else { return }
+        let picture = await ImageCache.shared.image(for: HerdrMedia.url(for: path), api: app?.api(on: computer))
+        guard !Task.isCancelled else { return }
+        func got(_ list: inout [Attachment]) {
+            guard let i = list.firstIndex(where: { $0.id == a.id }) else { return }
+            list[i].thumbnail = picture
+            list[i].fetches = false
+        }
+        withAnimation(.easeOut(duration: 0.15)) { got(&attachments) }
+        AgentComposerDrafts.patch(pane.id, mac: mac, got)
     }
 
     private func upload(_ thumbnail: UIImage?, _ body: Data, _ mime: String, name: String? = nil) async {

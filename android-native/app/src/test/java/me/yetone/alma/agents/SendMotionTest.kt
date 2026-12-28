@@ -160,6 +160,47 @@ class SendMotionTest {
         assertTrue(model.asChip.isEmpty())
     }
 
+    /** Edit: what waits stays on the page until its words are here, and the
+     *  queue, said once more by a computer that lags, doesn't bring it back. */
+    @Test fun takenBackItStaysUntilTheWordsAreHere() = chat { model, mac ->
+        mac.queue("q1" to "One", "q2" to "Two")
+        wait { model.queued.size == 2 }
+        model.takeBack()
+        mac.queue()
+        delay(900)
+        assertEquals("nowhere else yet", listOf("q1", "q2"), model.waiting.map { it.id })
+        model.tookBack(true)
+        assertTrue(model.waiting.isEmpty())
+
+        mac.queue("q2" to "Two")
+        wait { model.queued.isNotEmpty() }
+        model.takeBack()
+        model.tookBack(true)
+        assertTrue("the computer still has it waiting", model.waiting.isEmpty())
+        mac.queue("q2" to "Two")
+        delay(100)
+        assertTrue(model.waiting.isEmpty())
+        // Sent again as it was, it waits again.
+        mac.queue()
+        mac.queue("q3" to "Two")
+        wait { model.waiting.isNotEmpty() }
+        assertEquals(listOf("q3"), model.waiting.map { it.id })
+    }
+
+    /** The agent took it in meanwhile: it goes as it always does. */
+    @Test fun notTakenBackTheQueueIsAsTheComputerSays() = chat { model, mac ->
+        mac.queue("q1" to "One")
+        wait { model.queued.isNotEmpty() }
+        model.takeBack()
+        mac.queue()
+        delay(100)
+        model.tookBack(false)
+        mac.say("u9", "One")
+        wait { model.items.last().id == "u9" }
+        assertTrue(model.waiting.isEmpty())
+        assertEquals("q1", rows(model).last().key)
+    }
+
     /** agy's queue ids count from the front: the ones behind get others as the
      *  first leaves. They are the same chips all the same. */
     @Test fun idsThatShiftKeepTheirChips() = chat { model, mac ->

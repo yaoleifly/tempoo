@@ -753,7 +753,11 @@ struct AgentQueuedStack: View {
     /// The agent's send-now key: what waits goes in at its next step rather
     /// than after its turn (Discord: xy). nil for an agent without one.
     var sendNow: (() async -> Void)? = nil
+    /// Everything that waits, back in the field to be changed; nil for an
+    /// agent that doesn't give it back.
+    var edit: (() async -> Void)? = nil
     @State private var sending = false
+    @State private var taking = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -767,11 +771,8 @@ struct AgentQueuedStack: View {
                 Label(queued.count == 1 ? "Queued" : "\(queued.count) queued", systemImage: "clock")
                     .contentTransition(.numericText())
                 if let sendNow {
-                    Text(verbatim: "·").foregroundStyle(Theme.Text.tertiary)
-                    Button {
-                        guard !sending else { return }
+                    action("Send now", id: "agent.queued.sendNow") {
                         sending = true
-                        Haptics.selection()
                         Task {
                             await sendNow()
                             // A second press doesn't go out while the first
@@ -779,15 +780,16 @@ struct AgentQueuedStack: View {
                             try? await Task.sleep(for: .seconds(3))
                             sending = false
                         }
-                    } label: {
-                        Text("Send now")
-                            .foregroundStyle(sending ? Theme.Text.tertiary : Theme.Text.primary)
-                            .padding(.vertical, 6)
-                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .disabled(sending)
-                    .accessibilityIdentifier("agent.queued.sendNow")
+                }
+                if let edit {
+                    action("Edit", id: "agent.queued.edit") {
+                        taking = true
+                        Task {
+                            await edit()
+                            taking = false
+                        }
+                    }
                 }
             }
             .font(.caption.weight(.medium))
@@ -810,6 +812,25 @@ struct AgentQueuedStack: View {
         .padding(.leading, 48)
         .padding(.horizontal, Theme.Spacing.gutter)
         .animation(reduceMotion ? nil : Motion.snappy, value: queued)
+    }
+
+    /// One at a time: the agent's box holds the words on their way back.
+    @ViewBuilder private func action(_ label: LocalizedStringKey, id: String, _ run: @escaping () -> Void) -> some View {
+        let busy = sending || taking
+        Text(verbatim: "·").foregroundStyle(Theme.Text.tertiary)
+        Button {
+            guard !busy else { return }
+            Haptics.selection()
+            run()
+        } label: {
+            Text(label)
+                .foregroundStyle(busy ? Theme.Text.tertiary : Theme.Text.primary)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(busy)
+        .accessibilityIdentifier(id)
     }
 
     struct Chip: Identifiable, Equatable {

@@ -47,7 +47,7 @@ import SwiftUI
 /// a reply follows 2.5s later and the pane is done. =queue: the agent works
 /// on, and what is sent meanwhile waits in its queue; it takes one in every
 /// few seconds, and has it in the transcript a moment before the queue
-/// lets it go. ALMA_DEV_HERDR_ECHO_NEW=1: nothing was said before.
+/// lets it go; Edit takes back all that waits. ALMA_DEV_HERDR_ECHO_NEW=1: nothing was said before.
 /// ALMA_DEV_HERDR_ECHO_FAIL=<seconds>[:<word>]: a send is refused after that
 /// long, or only one with the word in it.
 /// With ALMA_DEV_HERDR_NEWTAB, the new chat's first message starts the agent
@@ -1245,7 +1245,7 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
 
     /// A pane's queue, as its computer sends it.
     func queue(_ list: [HerdrQueuedMessage], in pane: String) {
-        let msg: JSONValue = ["type": "queued", "queued": .array(list.map { ["id": .string($0.id), "text": .string($0.text)] })]
+        let msg: JSONValue = ["type": "queued", "queued": .array(list.map { ["id": .string($0.id), "text": .string($0.text), "editable": .bool($0.editable)] })]
         lock.withLock { chatStreams[pane] }?.push(String(decoding: msg.encoded(), as: UTF8.self))
     }
     /// ALMA_DEV_HERDR_WT_FAIL has failed its one try.
@@ -1414,7 +1414,7 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 try? await Task.sleep(for: .seconds(0.7))
                 // Done meanwhile: then it is one sent at rest.
                 guard lock.withLock({ echoStatus[pane] == "working" }) else { return echoQueue(text, pane: pane) }
-                return change { $0.append(.init(id: UUID().uuidString, text: text)) }
+                return change { $0.append(.init(id: UUID().uuidString, text: text, editable: true)) }
             }
             try? await Task.sleep(for: .seconds(1))
             lock.withLock { echoStatus[pane] = "working" }
@@ -1435,12 +1435,34 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 }) else { break }
                 say("user", next.text)
                 try? await Task.sleep(for: .seconds(0.06))
-                change { $0.removeFirst() }
+                change { $0.removeAll { $0.id == next.id } }
                 try? await Task.sleep(for: .seconds(1.5))
                 say("assistant", "Done. The row keeps its place now.")
             }
             pushSnapshot()
         }
+    }
+
+    /// What a test's agent answers to the queue taken back, in place of what
+    /// waits in echoWaits.
+    var gives: (@Sendable () async throws -> JSONValue)?
+
+    /// POST /api/herdr/queue/take: the queue is empty a moment before the
+    /// words are here, as on a real Mac.
+    private func takeQueue(_ pane: String) async throws -> JSONValue {
+        if let gives { return try await gives() }
+        try? await Task.sleep(for: .seconds(0.4))
+        let all = lock.withLock { echoWaits.removeValue(forKey: pane) ?? [] }
+        guard !all.isEmpty else { return ["error": ["code": "queue_empty", "message": "the agent has taken the message in already"]] }
+        queue([], in: pane)
+        try? await Task.sleep(for: .seconds(0.8))
+        var files: [JSONValue] = [], words: [String] = []
+        for m in all {
+            var parts = m.text.split(separator: " ", omittingEmptySubsequences: false)[...]
+            while let path = parts.first, path.contains("/uploads/") { files.append(.string(String(parts.removeFirst()))) }
+            if !parts.isEmpty { words.append(parts.joined(separator: " ")) }
+        }
+        return ["ok": true, "text": .string(words.joined(separator: "\n")), "attachments": .array(files)]
     }
 
     private func append(_ item: JSONValue, pane: String) {
@@ -1729,6 +1751,8 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             json = DevSwarmFixture.enabled && (pane == nil || pane == "p4") ? DevSwarmFixture.handle(method, path, body: body) : ["swarm": .null]
         } else if path.hasPrefix("/api/herdr/chat"), trust {
             json = ["error": ["code": "no_agent_session"]]
+        } else if path == "/api/herdr/queue/take" {
+            json = try await takeQueue(body.flatMap { JSONValue.parse($0) }?["pane_id"]?.string ?? "")
         } else if path.hasPrefix("/api/herdr/rewind") {
             if method == "POST" { try await Task.sleep(for: .seconds(1.5)) }
             json = rewindRoute(method, path, body: body.flatMap { JSONValue.parse($0) }, edit: edit)

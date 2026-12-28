@@ -2548,3 +2548,5 @@
 "as of %@" = "%@ 기준";
 "Running low" = "얼마 남지 않음";
 "Used up" = "모두 사용함";
+"The agent already has this message, so it can't be changed any more." = "에이전트가 이미 이 메시지를 받아서 더 이상 수정할 수 없어요.";
+"The agent is waiting for your answer. Answer it first." = "에이전트가 답변을 기다리고 있어요. 먼저 답변해 주세요.";

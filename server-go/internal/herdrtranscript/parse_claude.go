@@ -144,7 +144,7 @@ func (t *Transcript) parseClaude(src *span, tools map[string]*Item, base int64) 
 		if len(userText) > 0 || len(userImages) > 0 {
 			raw := join(userText, "\n")
 			items := userItems(uuid, time, raw, userImages)
-			if !t.words && len(items) == 1 && items[0].Kind == "notice" && bytes.Contains([]byte(raw), []byte("<task-notification>")) {
+			if !t.noJobs && len(items) == 1 && items[0].Kind == "notice" && bytes.Contains([]byte(raw), []byte("<task-notification>")) {
 				if job := t.backgroundJob(raw, lineOffset); job != nil {
 					items[0].Tool = job
 				}

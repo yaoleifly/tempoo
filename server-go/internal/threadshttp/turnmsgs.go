@@ -303,7 +303,7 @@ func uiMessage(m *effMsg) (*jsonx.Object, error) {
 		o.Set("parts", m.parts)
 	}
 	o.Set("metadata", meta)
-	if m.role == "user" {
+	if m.role == "user" || m.cleared {
 		o.Set("parts", m.parts)
 	}
 	// Another row's parts: message.parts as it was (undefined stays out).

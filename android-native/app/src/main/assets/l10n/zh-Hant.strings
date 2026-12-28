@@ -1962,3 +1962,5 @@
 "as of %@" = "截至 %@";
 "Running low" = "所剩不多";
 "Used up" = "已用完";
+"The agent already has this message, so it can't be changed any more." = "代理程式已經收到這則訊息，無法再修改。";
+"The agent is waiting for your answer. Answer it first." = "代理程式在等你回答，請先回答它。";

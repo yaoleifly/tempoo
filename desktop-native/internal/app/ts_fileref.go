@@ -186,7 +186,7 @@ func (a *App) tsMdOptions(p *theme.Palette, s *msgUIState) {
 		if dir {
 			return tsFileRefScheme + code, mxDirActionLabel(abs)
 		}
-		if abs == "" && !tsLooksLikeFilePath(t) && tsResolveFileRef(t, st.files.tree, st.wsPath) == "" {
+		if abs == "" && !tsLooksLikeFilePath(t) && !hdcRemoteLooksLikeAbsFile(t) && tsResolveFileRef(t, st.files.tree, st.wsPath) == "" {
 			return "", ""
 		}
 		return tsFileRefScheme + code, i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar")
@@ -256,18 +256,19 @@ func (a *App) tsOpenFileRef(raw string) {
 	defer pathsPatient()() // slow_paths.go
 	s := a.artS()
 	name := raw
+	_, line, _ := hdcSplitLoc(fileLinkClean(raw))
 	if abs, dir := a.tsLocalPath(s, raw); dir { // a folder: Finder / File Explorer (a .app bundle reveals rather than launches)
 		mxOpenDirOrReveal(abs)
 		return
 	}
-	raw = a.tsHomePath(s, raw) // ~/… is this computer's home folder, wherever the workspace is
+	raw = fileLinkClean(a.tsHomePath(s, raw)) // ~/… is the chat computer's home folder, wherever the workspace is
 	if p := strings.TrimSpace(raw); artIsHTML(p) && c1ArtIsAbs(p) && a.c1ArtFilePath(p) == p && a.artOpenAbsHTML(p) {
 		return // a page outside the workspace renders, as its file card does
 	}
 	wsID, wsPath, tree := a.tsEffectiveWS(s, true)
 	if wsID != "" && wsID == s.wsID {
 		if p := tsResolveFileRef(raw, tree, wsPath); p != "" {
-			a.tsOpenFile(s, p)
+			a.tsOpenFileAt(s, p, line)
 			return
 		}
 	}
@@ -277,13 +278,32 @@ func (a *App) tsOpenFileRef(raw string) {
 			if !s.hd && !hdcRunsWhenOpened(abs) {
 				a.artOpenChatFile(abs)
 				a.artSetExplorerCollapsed(s, true)
+				a.w5().res.foldOnOpen = s.files.pending
+				if line > 0 {
+					s.files.gotoPath, s.files.gotoLine = s.files.pending, line
+				}
 				return
 			}
-			a.hdcOpenLocalFile(abs, 0, 0, 0)
+			a.hdcOpenLocalFile(abs, line, 0, 0)
 			return
 		}
-		a.tsOpenFile(s, tsDockPath(wsPath, abs))
+		a.tsOpenFileAt(s, tsDockPath(wsPath, abs), line)
 		return
+	}
+	// In a remote chat, local disk probes are skipped (tsLeadFileRef returns
+	// empty). Open absolute file paths directly in the right sidebar via the
+	// remote server's /api/files-abs(-binary) route, even when the chat has
+	// no workspace or the dock bind is still in flight.
+	if a.artSide(s).remote {
+		if p := tsResolveFileRef(raw, nil, ""); p != "" && c1ArtIsAbs(p) {
+			a.artOpenChatFile(p)
+			a.artSetExplorerCollapsed(s, true)
+			a.w5().res.foldOnOpen = s.files.pending
+			if line > 0 {
+				s.files.gotoPath, s.files.gotoLine = s.files.pending, line
+			}
+			return
+		}
 	}
 	notFound := func() {
 		a.showError(a.tsFileRefNotFound(name, dirs))
@@ -294,7 +314,7 @@ func (a *App) tsOpenFileRef(raw string) {
 		}
 		return
 	}
-	c := a.client
+	c := s.cl(a)
 	if c == nil {
 		notFound()
 		return
@@ -311,21 +331,33 @@ func (a *App) tsOpenFileRef(raw string) {
 					a.artSetTree(s, files)
 				}
 				if p := tsResolveFileRef(raw, files, curPath); p != "" {
-					if s.wsID != id && !c1ArtIsAbs(p) && curPath != "" {
-						a.artOpenChatFile(rcJoin(curPath, p))
+					if s.wsID != id {
+						target := p
+						if !c1ArtIsAbs(p) && curPath != "" {
+							target = rcJoin(curPath, p)
+						}
+						a.artOpenChatFile(target)
 						a.artSetExplorerCollapsed(s, true)
+						a.w5().res.foldOnOpen = s.files.pending
+						if line > 0 {
+							s.files.gotoPath, s.files.gotoLine = s.files.pending, line
+						}
 						return
 					}
-					a.tsOpenFile(s, p)
+					a.tsOpenFileAt(s, p, line)
 					return
 				}
 				if abs, _ := a.tsLeadFileRef(s, raw); abs != "" { // written since
 					if s.wsID != id {
 						a.artOpenChatFile(abs)
 						a.artSetExplorerCollapsed(s, true)
+						a.w5().res.foldOnOpen = s.files.pending
+						if line > 0 {
+							s.files.gotoPath, s.files.gotoLine = s.files.pending, line
+						}
 						return
 					}
-					a.tsOpenFile(s, tsDockPath(curPath, abs))
+					a.tsOpenFileAt(s, tsDockPath(curPath, abs), line)
 					return
 				}
 			}
@@ -390,7 +422,18 @@ func (a *App) tsLocalPath(s *artState, raw string) (abs string, dir bool) {
 // it was not in it (X: @Xezn_w).
 func (a *App) tsHomePath(s *artState, raw string) string {
 	p := fileLinkClean(raw)
-	if !fileLinkHomeRel(p) || a.artWorkspaceIsRemote(s) {
+	if !fileLinkHomeRel(p) {
+		return raw
+	}
+	if a.artWorkspaceIsRemote(s) {
+		_, wsPath, _ := a.tsEffectiveWS(s, false)
+		if home := rcInferHome(wsPath); home != "" {
+			rest := strings.TrimLeft(p[1:], `/\`)
+			if rest == "" {
+				return home
+			}
+			return rcJoin(home, rest)
+		}
 		return raw
 	}
 	if x := hdcResolvePath(p, "", hdcHome()); x != "" {
@@ -423,8 +466,10 @@ func (a *App) tsFileRefNotFound(raw string, dirs []string) string {
 // tsOpenFile is the open action fileReference.ts is given: the dock open
 // on Files with the explorer folded away, the file's folders expanded in
 // the tree, the file in the preview.
-func (a *App) tsOpenFile(s *artState, p string) {
-	if artIsHTML(p) && a.client != nil && s.wsID != "" { // a page renders, as its file card does (Discord: Lifesign)
+func (a *App) tsOpenFile(s *artState, p string) { a.tsOpenFileAt(s, p, 0) }
+
+func (a *App) tsOpenFileAt(s *artState, p string, line int) {
+	if artIsHTML(p) && s.cl(a) != nil && s.wsID != "" { // a page renders, as its file card does (Discord: Lifesign)
 		a.artOpen(artTabPreview)
 		a.artBrowserOpenHTML(s, p)
 		return
@@ -438,6 +483,9 @@ func (a *App) tsOpenFile(s *artState, p string) {
 		st.expanded[d] = true
 	}
 	st.reveal = p
+	if line > 0 {
+		st.gotoPath, st.gotoLine = p, line
+	}
 	a.artSetExplorerCollapsed(s, true)
 	a.artSelectFile(s, p)
 }

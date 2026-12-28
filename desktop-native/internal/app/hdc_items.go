@@ -7,6 +7,7 @@ package app
 import (
 	"context"
 	"math"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -256,9 +257,10 @@ type hdcUserScan struct {
 }
 
 var (
-	hdcLinkedMdCache hdcTwoGenCache[string, string]      = hdcTwoGenCache[string, string]{cap: 512}
-	hdcUserScanCache hdcTwoGenCache[string, hdcUserScan] = hdcTwoGenCache[string, hdcUserScan]{cap: 512}
-	hdcImgPathsCache hdcTwoGenCache[string, []string]    = hdcTwoGenCache[string, []string]{cap: 512}
+	hdcLinkedMdCache     hdcTwoGenCache[string, string]      = hdcTwoGenCache[string, string]{cap: 512}
+	hdcUserLinkedMdCache hdcTwoGenCache[string, string]      = hdcTwoGenCache[string, string]{cap: 512}
+	hdcUserScanCache     hdcTwoGenCache[string, hdcUserScan] = hdcTwoGenCache[string, hdcUserScan]{cap: 512}
+	hdcImgPathsCache     hdcTwoGenCache[string, []string]    = hdcTwoGenCache[string, []string]{cap: 512}
 )
 
 func hdcUserScanFor(raw string) hdcUserScan {
@@ -290,6 +292,112 @@ func hdcLinkedMarkdown(text string) string {
 	out := hdcLinkedMarkdownBuild(text)
 	hdcLinkedMdCache.put(text, out)
 	return out
+}
+
+// hdcUserLinkedMarkdown is hdcLinkedMarkdown for a user bubble, also linking
+// quoted and bare absolute file paths so clicking them previews in the dock.
+func hdcUserLinkedMarkdown(text string) string {
+	if !strings.ContainsAny(text, "/\\") {
+		return hdcLinkedMarkdown(text)
+	}
+	if v, ok := hdcUserLinkedMdCache.get(text); ok {
+		return v
+	}
+	out := hdcUserLinkedMarkdownBuild(text)
+	hdcUserLinkedMdCache.put(text, out)
+	return out
+}
+
+func hdcUserLinkedMarkdownBuild(text string) string {
+	var b strings.Builder
+	b.Grow(len(text) + len(text)/8 + 8)
+	rem := text
+	for {
+		var line string
+		nl := strings.IndexByte(rem, '\n')
+		if nl >= 0 {
+			line = rem[:nl]
+			rem = rem[nl+1:]
+		} else {
+			line = rem
+		}
+		n := 0
+		for n < len(line) && (line[n] == ' ' || line[n] == '\t') {
+			n++
+		}
+		for k := 0; k < n; k++ {
+			b.WriteString(" ")
+		}
+		line = line[n:]
+		if line == "" && n == 0 {
+			b.WriteString(" ")
+		}
+		cur := 0
+		if strings.Contains(line, "http") {
+			for _, m := range hdcURLRe.FindAllStringIndex(line, -1) {
+				u := strings.TrimRight(line[m[0]:m[1]], ".,;:!?*_~")
+				for strings.HasSuffix(u, ")") && strings.Count(u, "(") < strings.Count(u, ")") {
+					u = u[:len(u)-1]
+				}
+				hdcWriteUserPlain(&b, line[cur:m[0]])
+				b.WriteByte('<')
+				b.WriteString(u)
+				b.WriteByte('>')
+				cur = m[0] + len(u)
+			}
+		}
+		hdcWriteUserPlain(&b, line[cur:])
+		if nl < 0 {
+			break
+		}
+		b.WriteString("\\\n")
+	}
+	return b.String()
+}
+
+func hdcWriteUserPlain(b *strings.Builder, seg string) {
+	if !strings.ContainsAny(seg, "/\\") {
+		hdcWriteEscapedMd(b, seg)
+		return
+	}
+	writeLink := func(p string) {
+		b.WriteByte('[')
+		hdcWriteEscapedMd(b, p)
+		b.WriteString("](<")
+		b.WriteString(hdcFileScheme)
+		b.WriteString(url.PathEscape(p))
+		b.WriteString(">)")
+	}
+	unquoted := func(s string) {
+		locs := hdcBarePathRe.FindAllStringSubmatchIndex(s, -1)
+		at := 0
+		for _, l := range locs {
+			p := strings.TrimRight(s[l[2]:l[3]], ".,:;!?")
+			if !hdcRemoteLooksLikeAbsFile(p) {
+				continue
+			}
+			hdcWriteEscapedMd(b, s[at:l[2]])
+			writeLink(p)
+			at = l[2] + len(p)
+		}
+		hdcWriteEscapedMd(b, s[at:])
+	}
+	if !strings.Contains(seg, `"`) {
+		unquoted(seg)
+		return
+	}
+	qlocs := hdcQuotedPathRe.FindAllStringSubmatchIndex(seg, -1)
+	at := 0
+	for _, l := range qlocs {
+		p := seg[l[2]:l[3]]
+		if !hdcRemoteLooksLikeAbsFile(p) {
+			continue
+		}
+		unquoted(seg[at:l[2]])
+		writeLink(p)
+		at = l[3]
+	}
+	unquoted(seg[at:])
 }
 
 func hdcLinkedMarkdownBuild(text string) string {
@@ -635,7 +743,7 @@ func (a *App) hdcUserBubble(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *
 				}
 				defer a.findMD(&md.user, it.ID, "u")() // hdc_find.go
 				defer a.hdcCiteMarkMD(c, p, ps, &md.user, it.ID)()
-				markdown.View(c, hdcLinkedMarkdown(rest), &md.user)
+				markdown.View(c, hdcUserLinkedMarkdown(rest), &md.user)
 			})
 			if shown == "" && !cited {
 				bubble.Hidden(true)
@@ -700,8 +808,12 @@ func (a *App) hdcAssistant(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id, t
 	}
 	col.Children(func() {
 		shown := text
-		if ps.sel != nil && !ps.sel.Remote {
-			shown = hdcReplyLinkedIn(text, a.hdcLinkDirs(ps.sel), hdcHome()) // hdc_filelinks.go; a lead's threads' folders too (lead_filelinks.go)
+		if ps.sel != nil {
+			if ps.sel.Remote || ps.sel.Machine != "" {
+				shown = hdcRemoteReplyLinked(text)
+			} else {
+				shown = hdcReplyLinkedIn(text, a.hdcLinkDirs(ps.sel), hdcHome()) // hdc_filelinks.go; a lead's threads' folders too (lead_filelinks.go)
+			}
 		}
 		if id != "" {
 			end := a.findMD(&md.reply, id, "a") // hdc_find.go
@@ -2071,6 +2183,7 @@ func (a *App) hdcQueuedStack(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, st 
 				ui.Text(c, hdcPlural("herdr.chat.queued", "Queued", "{{count}} queued", len(queued))).FontSize(11.5).FontWeight(500).TextColor(p.MutedForeground)
 				if !leaving {
 					a.hdcQueuedSendNow(c, p, ps, queued)
+					a.hdcQueuedEdit(c, p, ps, queued)
 				}
 			})
 			row := float32(0) // how far below the first bubble the next one stood
@@ -2127,22 +2240,11 @@ func (a *App) hdcQueuedSendNow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, q
 		ids.WriteString(q.ID)
 		ids.WriteByte(0)
 	}
-	resting := !ps.queuedSendAt.IsZero() && ps.queuedSendIDs == ids.String() && time.Since(ps.queuedSendAt) < hdcQueuedSendRest
-	ui.Text(c, "·").FontSize(11.5).TextColor(p.MutedForeground.Alpha(.6))
-	b := ui.ButtonBase(c.Key("send-now")).AlignItems(ui.Center)
-	fg := p.MutedForeground
-	if b.Hovered() && !resting {
-		fg = p.Foreground
-	}
-	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-	if resting {
-		b.Opacity(.5)
+	resting := ps.queuedTaking || !ps.queuedSendAt.IsZero() && ps.queuedSendIDs == ids.String() && time.Since(ps.queuedSendAt) < hdcQueuedSendRest
+	if resting && !ps.queuedTaking {
 		c.After(hdcQueuedSendRest - time.Since(ps.queuedSendAt))
 	}
-	b.Children(func() {
-		ui.Text(c, i18n.T("herdr.chat.sendQueuedNow", "Send now")).FontSize(11.5).FontWeight(500).TextColor(fg)
-	})
-	if !b.Clicked() || resting {
+	if !hdcQueuedAct(c, p, "send-now", i18n.T("herdr.chat.sendQueuedNow", "Send now"), resting) {
 		return
 	}
 	ps.queuedSendAt, ps.queuedSendIDs = time.Now(), ids.String()

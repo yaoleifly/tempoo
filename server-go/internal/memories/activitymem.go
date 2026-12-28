@@ -191,7 +191,6 @@ func (s *Service) clearFrom(w http.ResponseWriter, r *http.Request, body []byte,
 		if _, err := tx.Exec(`DELETE FROM memory_embeddings WHERE memory_id IN (SELECT "id" FROM "memories" `+where+`)`, args...); err != nil {
 			return err
 		}
-		invalidateEmbedCache()
 		res, err := tx.Exec(`DELETE FROM "memories" `+where, args...)
 		if err != nil {
 			return err

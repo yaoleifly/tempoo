@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -322,6 +323,11 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 					if !s.hd && ((s.tab == artTabOutputs || s.tab == artTabAgents) && a.artChatThread(s) != "" ||
 						s.tab == artTabFiles && (c1ArtIsAbs(s.files.pending) || c1ArtIsAbs(s.files.view.path)) ||
 						s.tab == artTabPreview && s.wsID == "" && len(a.bpWorkspace("").tabs) > 0) {
+						a.artContent(c, p, s)
+						return
+					}
+					if s.hd && s.hdErr != "" && s.hdMach == nil && s.threadID == a.artOwner() &&
+						s.tab == artTabFiles && (c1ArtIsAbs(s.files.pending) || c1ArtIsAbs(s.files.view.path)) {
 						a.artContent(c, p, s)
 						return
 					}
@@ -962,20 +968,43 @@ func (a *App) artOpenChatFile(path string) {
 // (apServer.absPageURL); false when that cannot be done, and the file
 // shows as source instead.
 func (a *App) artOpenAbsHTML(abs string) bool {
-	if a.client == nil || a.win == nil {
+	s := a.artS()
+	cl := s.client
+	if s.hd && cl == nil {
+		if sel := a.hdcSelection(); sel != nil && sel.Remote {
+			var err error
+			cl, err = a.artHdClient(s, sel)
+			if err != nil || cl == nil {
+				return false
+			}
+		}
+	}
+	return a.artOpenAbsHTMLOn(cl, abs)
+}
+
+func (a *App) artOpenAbsHTMLOn(cl *api.Client, abs string) bool {
+	if (a.client == nil && cl == nil) || a.win == nil {
 		return false
 	}
 	srv := a.apServe()
 	if srv == nil {
 		return false
 	}
-	a.brOpenInDock(srv.absPageURLOn(a.artS().client, abs)) // a remote herdr pane's file is on its computer
+	a.brOpenInDock(srv.absPageURLOn(cl, abs)) // a remote herdr pane's file is on its computer
 	return true
 }
 
 // artOpenFile opens the dock on Files with path selected (the palette's
-// and the chat's file links).
+// and the chat's file links). Set pending before artOpen so any workspace
+// bind triggered by opening the dock sees pending (keeping artTabFiles and
+// preserving it across files.bind).
 func (a *App) artOpenFile(path string) {
+	s := a.artS()
+	p := strings.TrimPrefix(path, "./")
+	if s.threadID == a.artOwner() {
+		p = a.c1ArtFilePath(p)
+	}
+	s.files.extClient = nil
+	s.files.pending = p
 	a.artOpen(artTabFiles)
-	a.artS().files.pending = a.c1ArtFilePath(strings.TrimPrefix(path, "./"))
 }

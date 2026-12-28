@@ -59,6 +59,9 @@ type SleepCalls struct {
 
 	// Prompted hears of each message on its way to a pane (nil: nobody).
 	Prompted func(pane, text string)
+	// Sending holds a message to a pane back while the pane's input box is in
+	// use, and is told when the message has gone in (nil: it never is).
+	Sending func(pane string) (done func())
 	// Notice leaves a line in a chat's terminal once its agent is asleep,
 	// so the shell it is left with reads as sleep, not a crash (Discord:
 	// ylorn); nil: none.
@@ -122,8 +125,13 @@ func (c *SleepCalls) randHex() string {
 // Call is call(): a call that types into a sleeping chat wakes its agent
 // first (WakeTarget); pane.get shows a sleeping pane as its agent's.
 func (c *SleepCalls) Call(method string, params any, timeout time.Duration) (any, error) {
-	if pane, text, ok := promptedText(method, params); ok && c.Prompted != nil {
-		c.Prompted(pane, text)
+	if pane, text, ok := promptedText(method, params); ok {
+		if c.Sending != nil {
+			defer c.Sending(pane)()
+		}
+		if c.Prompted != nil {
+			c.Prompted(pane, text)
+		}
 	}
 	if target, ok := WakeTarget(method, params); ok && c.Asleep.Has(target) {
 		if err := c.WakePane(target); err != nil {

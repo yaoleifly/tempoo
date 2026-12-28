@@ -39,12 +39,52 @@ func w4IsWord(b byte) bool {
 	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_'
 }
 
+func w4LooksLikePath(p string) bool {
+	if tsLooksLikeFilePath(p) {
+		return true
+	}
+	clean := tsLineSuffix.ReplaceAllString(fileLinkClean(p), "")
+	cand := strings.ReplaceAll(clean, `\`, "/")
+	if strings.HasPrefix(strings.TrimPrefix(cand, "~"), "//") {
+		return false
+	}
+	if fileLinkHomeRel(cand) {
+		cand = "/h" + strings.TrimPrefix(cand, "~")
+	}
+	return tsAbsolute.MatchString(cand) && tsLooksLikeAbsoluteFilePath(cand)
+}
+
+func w4CodeFilePath(c string) string {
+	if rs := w4SplitPaths(c); len(rs) == 1 && (rs[0] == [2]int{0, len(c)} || len(c) >= 3 && c[0] == '"' && c[len(c)-1] == '"' && rs[0] == [2]int{1, len(c) - 1}) {
+		return c[rs[0][0]:rs[0][1]]
+	}
+	inner := fileLinkUnquote(c)
+	if inner != "" && fileLinkRooted(inner) && w4PathDirRe.MatchString(inner) && w4LooksLikePath(inner) {
+		return inner
+	}
+	return ""
+}
+
 // w4SplitPaths is splitAbsoluteFilePaths: the [start,end) byte ranges of
-// the absolute file paths in t (a directory part and an extension).
+// the absolute file paths in t (a directory part and an extension),
+// including quoted paths with spaces such as macOS Application Support paths.
 func w4SplitPaths(t string) [][2]int {
 	var out [][2]int
 	for i := 0; i < len(t); i++ {
 		c := t[i]
+		if c == '"' {
+			end := strings.IndexAny(t[i+1:], "\"\n")
+			if end > 0 && t[i+1+end] == '"' {
+				inner := t[i+1 : i+1+end]
+				if fileLinkRooted(inner) && !strings.HasPrefix(strings.TrimPrefix(inner, "~"), "//") &&
+					w4PathDirRe.MatchString(inner) && w4LooksLikePath(inner) {
+					out = append(out, [2]int{i + 1, i + 1 + end})
+					i += end + 1
+					continue
+				}
+			}
+			continue
+		}
 		var m []int
 		switch {
 		case c == '/':
@@ -197,8 +237,8 @@ func (a *App) w4UserLinkOptions(p *theme.Palette, o *markdown.Options) {
 	prevCode := o.CodeLink
 	o.CodeLink = func(code string) (string, string) {
 		c := strings.TrimSpace(code)
-		if rs := w4SplitPaths(c); len(rs) == 1 && rs[0] == [2]int{0, len(c)} {
-			return w4CodeScheme + url.PathEscape(c), ""
+		if p := w4CodeFilePath(c); p != "" {
+			return w4CodeScheme + url.PathEscape(p), ""
 		}
 		if prevCode != nil {
 			return prevCode(code)

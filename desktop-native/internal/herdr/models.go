@@ -74,11 +74,24 @@ type ChatItem struct {
 
 // QueuedMessage is HerdrQueuedMessage. SendKeys are the keys that have the
 // agent take what waits at its next step, read off its screen (agy's alt+m);
-// Claude Code's are SendQueuedNowKeys.
+// Claude Code's are SendQueuedNowKeys. Editable: the agent gives it back to
+// be changed (ChatBackend.TakeQueued); a host from before that doesn't say so.
 type QueuedMessage struct {
 	ID       string
 	Text     string
 	SendKeys []string
+	Editable bool
+}
+
+// CanEditQueued tells whether the queued messages can be taken back. They
+// come back together, so all of them have to be.
+func CanEditQueued(queued []QueuedMessage) bool {
+	for _, q := range queued {
+		if !q.Editable {
+			return false
+		}
+	}
+	return len(queued) > 0
 }
 
 // SendNowKeys are the keys that have the agent take the queued messages now,
@@ -236,7 +249,8 @@ func ParseQueued(v any) []QueuedMessage {
 					keys = append(keys, s)
 				}
 			}
-			out = append(out, QueuedMessage{ID: id, Text: text, SendKeys: keys})
+			editable, _ := m["editable"].(bool)
+			out = append(out, QueuedMessage{ID: id, Text: text, SendKeys: keys, Editable: editable})
 		}
 	}
 	return out

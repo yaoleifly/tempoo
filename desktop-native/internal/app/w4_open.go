@@ -22,6 +22,14 @@ func (a *App) w4OpenFileRefLive(raw string, fallback func()) {
 	defer pathsPatient()() // slow_paths.go
 	s := a.artS()
 	if s.wsID == "" {
+		if a.artSide(s).remote {
+			if p := tsResolveFileRef(raw, nil, ""); p != "" && c1ArtIsAbs(p) {
+				a.artOpenChatFile(p)
+				a.artSetExplorerCollapsed(s, true)
+				a.w5().res.foldOnOpen = s.files.pending
+				return
+			}
+		}
 		fallback()
 		return
 	}
@@ -33,7 +41,7 @@ func (a *App) w4OpenFileRefLive(raw string, fallback func()) {
 		a.tsOpenFile(s, p)
 		return
 	}
-	c := a.client
+	c := s.cl(a)
 	if c == nil {
 		fallback()
 		return

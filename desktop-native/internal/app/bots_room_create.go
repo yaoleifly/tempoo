@@ -11,7 +11,7 @@ import (
 )
 
 // botRoomCreate is the room's "Create Bot…" dialog: a bot made here joins
-// the room it was made from. The member bar listed only bots that already
+// the room it was made from. The members list had only bots that already
 // were, so someone who wanted a new one in the room had to find Settings →
 // Bots, make it there and come back (X: @Tom75921632).
 type botRoomCreate struct {
@@ -32,7 +32,7 @@ func (a *App) botRoomCreateOpen(threadID string) {
 
 // botRoomCreateRun makes the bot — from template, or the name typed — and
 // adds it to the room. One that was made and could not join is offered by
-// the member bar like any other bot.
+// the members popover like any other bot.
 func (a *App) botRoomCreateRun(template string) {
 	rc, client := &a.bots.roomCreate, a.client
 	name, tid := strings.TrimSpace(rc.name), rc.threadID
@@ -63,11 +63,7 @@ func (a *App) botRoomCreateRun(template string) {
 			if err != nil {
 				a.showError(err.Error())
 			}
-			for i := range a.bots.rooms {
-				if room != nil && a.bots.rooms[i].ThreadID == room.ThreadID {
-					a.bots.rooms[i] = *room
-				}
-			}
+			a.botRoomPut(tid, room)
 			a.botsChanged()
 			if rc.threadID == tid {
 				rc.busy, rc.open = false, false
@@ -169,16 +165,19 @@ func (a *App) botRoomModelLine(room *api.BotRoom, botID string) string {
 	return i18n.T("bots.room.modelDefault", "{{model}} · default model", "model", name)
 }
 
-// botRoomMemberTip is what a member's chip says under the pointer: who it
-// is and the model it speaks with.
-func (a *App) botRoomMemberTip(c *ui.Context, p *theme.Palette, chip ui.Element, room *api.BotRoom, m *api.BotRoomMember) {
+// botRoomMemberTip is what a member says under the pointer: its name when the
+// row has only its face, who it is, and what it speaks with.
+func (a *App) botRoomMemberTip(c *ui.Context, p *theme.Palette, chip ui.Element, room *api.BotRoom, m *api.BotRoomMember, name string) {
 	model, desc := a.botRoomModelLine(room, m.BotID), strings.TrimSpace(m.Description)
-	if model == "" && desc == "" {
+	if name == "" && model == "" && desc == "" {
 		return
 	}
 	ui.TooltipBase(c, chip, func(tip ui.Element) {
 		tipShadow(tip.MaxWidth(280).Padding(8, 10).Gap(3.25).Radius(radiusMd).Background(p.Popover).Border(1, p.Border), p)
 		tip.Children(func() {
+			if name != "" {
+				ui.Text(c, name).FontSize(textXs).LineHeight(lhXs).FontWeight(600).TextColor(p.Foreground)
+			}
 			if desc != "" {
 				ui.Text(c, desc).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(3).Ellipsis("…")
 			}

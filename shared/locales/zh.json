@@ -7498,6 +7498,7 @@
             "unsupportedAgent": "请更新电脑上的 Alma，才能在这里阅读 {{name}} 的对话。在此之前请使用屏幕视图。",
             "queued_other": "{{count}} 条排队中",
             "sendQueuedNow": "立即发送",
+            "queuedTaken": "智能体已经收到这条消息，改不了了。",
             "sentWhileWorking": "在工作中发送",
             "quote": "引用",
             "recap": "回顾",
@@ -8434,18 +8435,18 @@
         "room": {
             "roleLead": "主导",
             "roleReviewer": "审核",
-            "addMember": "+ 成员",
+            "members": "成员",
+            "addToRoom": "添加到房间",
+            "removeMember": "移除 {{name}}",
             "modelOwn": "{{model}} · 该机器人自己的模型",
             "modelRoom": "{{model}} · 房间的模型",
             "modelDefault": "{{model}} · 默认模型",
-            "done": "完成",
             "resume": "继续",
             "pause": "暂停",
             "pausedByUser": "已被用户暂停",
             "pausedReason": "已暂停：{{reason}}",
             "hideGoal": "隐藏目标",
-            "showGoal": "显示目标",
-            "manageMembers": "管理成员："
+            "showGoal": "显示目标"
         },
         "goal": {
             "title": "目标：{{title}}",
@@ -8478,5 +8479,23 @@
             "autoMore": "{{a}}、{{b}} 和另外 {{n}} 位",
             "create": "创建房间"
         }
+    },
+    "cards": {
+        "untitled": "交互式卡片",
+        "shared": "已分享",
+        "openInBrowser": "在浏览器中打开",
+        "openFailed": "无法在浏览器中打开卡片",
+        "shareWebPage": "分享为网页",
+        "manageShare": "管理分享链接",
+        "linkCopied": "链接已复制到剪贴板",
+        "shareUpdated": "已更新分享页面 · 链接已复制",
+        "updateShare": "更新内容",
+        "expiresNever": "永久有效",
+        "expiresOn": "有效期至 {{date}}",
+        "ttlNever": "永久",
+        "expiryUpdated": "已更新有效期",
+        "saveHtml": "导出 HTML",
+        "stopSharing": "停止分享",
+        "unshared": "已停止分享"
     }
 }

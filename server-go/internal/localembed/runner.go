@@ -219,6 +219,18 @@ func (r *Runner) Runs(model string) bool {
 	return !bad || f != (fileStamp{st.Size(), st.ModTime()})
 }
 
+// Warm loads model if its files are here, so that the Embed about to come
+// does not wait for that. It downloads nothing.
+func (r *Runner) Warm(model string) {
+	if !r.Runs(model) {
+		return
+	}
+	hfID, _ := r.goHF(model)
+	if _, err := r.get(hfID); err == nil {
+		r.touch(hfID)
+	}
+}
+
 // Loaded says whether model is loaded here (isModelLoaded for it).
 func (r *Runner) Loaded(model string) bool {
 	hfID, ok := r.goHF(model)

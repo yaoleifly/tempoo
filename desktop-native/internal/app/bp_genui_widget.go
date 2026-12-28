@@ -89,12 +89,32 @@ var bpgPhrases = func() []string {
 
 // bpWidget is WidgetRenderer.
 func (a *App) bpWidget(c *ui.Context, p *theme.Palette, key string, in *bpgInput, streaming bool) {
-	a.bpWidgetFor(c, p, key, in, streaming, a.current, nil)
+	meta := bpgCardMeta{
+		cardID:   in.cardID,
+		version:  in.version,
+		seamless: in.seamless,
+	}
+	if in.cardID != "" {
+		meta.sourceKey = "card:" + in.cardID
+	} else {
+		meta.sourceKey = "widget:" + key
+	}
+	a.bpWidgetWithMeta(c, p, key, in, streaming, a.current, nil, meta)
 }
 
 // bpWidgetFor is WidgetRenderer for owner (kept while it is on screen),
 // its send-prompt going to prompt when that is not nil.
 func (a *App) bpWidgetFor(c *ui.Context, p *theme.Palette, key string, in *bpgInput, streaming bool, owner string, prompt func(string)) {
+	a.bpWidgetWithMeta(c, p, key, in, streaming, owner, prompt, bpgCardMeta{
+		cardID:   in.cardID,
+		version:  in.version,
+		seamless: in.seamless,
+	})
+}
+
+// bpWidgetWithMeta renders a sandboxed widget wrapped in the Artifact Card
+// Frame (title bar, Open in Browser, one-click Share).
+func (a *App) bpWidgetWithMeta(c *ui.Context, p *theme.Palette, key string, in *bpgInput, streaming bool, owner string, prompt func(string), meta bpgCardMeta) {
 	st := a.bpg()
 	w := st.widgets[key]
 	if w == nil {
@@ -104,7 +124,7 @@ func (a *App) bpWidgetFor(c *ui.Context, p *theme.Palette, key string, in *bpgIn
 	}
 	w.built = time.Now()
 	w.thread, w.prompt = owner, prompt
-	w.html = in.html
+	w.html = a.bpgRewriteCardAssets(in.html, meta.cardID)
 	w.sync(p, streaming)
 
 	ready := w.loaded && w.height > 0
@@ -116,17 +136,7 @@ func (a *App) bpWidgetFor(c *ui.Context, p *theme.Palette, key string, in *bpgIn
 		w.loadingSince = time.Time{}
 	}
 
-	ui.Column(c).Margin(9.75, 0).Children(func() {
-		if in.title != "" || in.desc != "" {
-			ui.Column(c).Margin(0, 0, 16.25, 0).Padding(0, 3.25).Children(func() {
-				if in.title != "" {
-					ui.Text(c, in.title).FontSize(13).LineHeight(19.5 / 13).FontWeight(600).TextColor(p.Foreground)
-				}
-				if in.desc != "" {
-					ui.Text(c, in.desc).Margin(4.875, 0, 0, 0).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-				}
-			})
-		}
+	a.bpCardFrame(c, p, key, in, meta, streaming, func() {
 		if in.html == "" {
 			return
 		}

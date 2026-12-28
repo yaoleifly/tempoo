@@ -214,12 +214,16 @@ func (a *App) w1Ctx(d time.Duration) (context.Context, context.CancelFunc) {
 // to the lightbox in annotate mode for the dock's thread.
 func (a *App) w1AnnotateImage(c *ui.Context, s *artState) {
 	v := &s.files.view
-	if s.threadID == "" || a.client == nil || v.path == "" {
+	cl := s.cl(a)
+	if c1ArtIsAbs(v.path) {
+		cl = s.extCl(a)
+	}
+	if s.threadID == "" || cl == nil || v.path == "" {
 		return
 	}
-	u := a.client.ArtBinaryURL(s.wsID, v.path)
+	u := cl.ArtBinaryURL(s.wsID, v.path)
 	if c1ArtIsAbs(v.path) {
-		u = a.client.ArtExternalBinaryURL(v.path)
+		u = cl.ArtExternalBinaryURL(v.path)
 	}
 	name := path.Base(filepath.ToSlash(v.path))
 	if name == "" || name == "." || name == "/" {

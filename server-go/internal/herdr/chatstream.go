@@ -306,6 +306,7 @@ func (c *ChatStream) sendQueue() {
 		if err != nil {
 			return
 		}
+		markEditable(q, c.r.agyQueue.askedOf(c.pane))
 		c.sayQueue(q)
 	}
 	// A reply or a /model or /effort changes what the picker shows.

@@ -222,13 +222,40 @@ export class HostTunnel {
         this.watchNetwork();
         this.setStatus({ state: 'connecting', route: null });
         const dial = (async () => {
-            const direct = await this.dialDirect(epoch);
+            const direct = await this.dialDirect(epoch, false);
             if (epoch !== this.epoch) {
-                direct?.close();
+                direct.client?.close();
                 throw new Error('Disconnected');
             }
-            if (direct) return this.install(direct, 'direct', epoch);
-            const relay = await this.dialRelay(epoch);
+            if (direct.client) return this.install(direct.client, 'direct', epoch);
+            let relay: TunnelClient;
+            let relayRetried = false;
+            try {
+                const res = await this.dialRelay(epoch);
+                relay = res.client;
+                relayRetried = res.retried;
+            } catch (error) {
+                if (epoch !== this.epoch) throw error;
+                const message = error instanceof Error ? error.message : String(error);
+                if (message === PAIRING_REPLACED_ERROR) throw error;
+                // Both roads are down (or the relay failed after direct was held
+                // back): clear direct failure memory so a brief host restart never
+                // traps the tunnel on a dead relay for LAN_FAILURE_MEMORY_MS.
+                this.lanFailures.delete(this.deps.network().key);
+                const retried = (error as { retried?: boolean })?.retried === true;
+                if (direct.skipped || retried) {
+                    const fb = await this.dialDirect(epoch, true);
+                    if (epoch !== this.epoch) {
+                        fb.client?.close();
+                        throw new Error('Disconnected');
+                    }
+                    if (fb.client) return this.install(fb.client, 'direct', epoch);
+                    this.lanFailures.delete(this.deps.network().key);
+                }
+                this.setStatus({ state: 'error', route: null, error: message });
+                throw error;
+            }
+            void relayRetried;
             if (epoch !== this.epoch) {
                 relay.close();
                 throw new Error('Disconnected');
@@ -270,42 +297,54 @@ export class HostTunnel {
         );
     }
 
-    private async dialDirect(epoch: number): Promise<TunnelClient | null> {
+    private async dialDirect(epoch: number, fallback: boolean): Promise<{ client: TunnelClient | null; skipped: boolean }> {
         const candidates = this.deps.loadCandidates();
-        if (!candidates) return null;
+        if (!candidates) return { client: null, skipped: false };
         const net = this.deps.network();
         if (!net.local) {
-            this.log('route: relay (not on a local network)');
-            return null;
+            if (!fallback) this.log('route: relay (not on a local network)');
+            return { client: null, skipped: false };
         }
-        const failed = this.lanFailures.get(net.key);
-        if (failed && Date.now() - failed < LAN_FAILURE_MEMORY_MS) {
-            this.log('route: relay (direct failed on this network recently)');
-            return null;
+        if (!fallback) {
+            const failed = this.lanFailures.get(net.key);
+            if (failed && Date.now() - failed < LAN_FAILURE_MEMORY_MS) {
+                this.log('route: relay (direct failed on this network recently)');
+                return { client: null, skipped: true };
+            }
+        } else {
+            this.log(`route: the relay failed; trying direct (${[...candidates.hosts, ...(candidates.tailnet ?? [])].join(', ')}:${candidates.port})`);
         }
         const host = await this.deps.probe(candidates, LAN_PROBE_MS);
         if (!host) {
-            this.log(`route: relay (host not reachable on the LAN: ${[...candidates.hosts, ...(candidates.tailnet ?? [])].join(', ')}:${candidates.port})`);
-            this.lanFailures.set(net.key, Date.now());
-            return null;
+            if (!fallback) {
+                this.log(`route: relay (host not reachable on the LAN: ${[...candidates.hosts, ...(candidates.tailnet ?? [])].join(', ')}:${candidates.port})`);
+                this.lanFailures.set(net.key, Date.now());
+            } else {
+                this.log('route: no direct answer after relay failure');
+            }
+            return { client: null, skipped: false };
         }
-        if (epoch !== this.epoch) return null;
+        if (epoch !== this.epoch) return { client: null, skipped: false };
         try {
             const client = await this.dialClient(lanTunnelUrl(host, candidates.port), LAN_HANDSHAKE_MS);
             this.lanFailures.delete(net.key);
-            this.log(`route: direct via ${host}:${candidates.port}`);
-            return client;
+            this.log(`route: direct via ${host}:${candidates.port}${fallback ? ' after relay failure' : ''}`);
+            return { client, skipped: false };
         } catch (error) {
-            this.log(`route: relay (direct handshake with ${host} failed: ${error instanceof Error ? error.message : String(error)})`);
-            this.lanFailures.set(net.key, Date.now());
-            return null;
+            if (!fallback) {
+                this.log(`route: relay (direct handshake with ${host} failed: ${error instanceof Error ? error.message : String(error)})`);
+                this.lanFailures.set(net.key, Date.now());
+            } else {
+                this.log(`route: direct handshake with ${host} failed after relay failure: ${error instanceof Error ? error.message : String(error)}`);
+            }
+            return { client: null, skipped: false };
         }
     }
 
-    private async dialRelay(epoch: number): Promise<TunnelClient> {
+    private async dialRelay(epoch: number): Promise<{ client: TunnelClient; retried: boolean }> {
         for (let attempt = 0; ; attempt++) {
             try {
-                return await this.dialClient(undefined, RELAY_HANDSHAKE_MS);
+                return { client: await this.dialClient(undefined, RELAY_HANDSHAKE_MS), retried: attempt > 0 };
             } catch (error) {
                 if (epoch !== this.epoch) throw error;
                 const message = error instanceof Error ? error.message : String(error);
@@ -316,7 +355,9 @@ export class HostTunnel {
                     throw error;
                 }
                 if (attempt >= RELAY_RETRY_MS.length) {
-                    this.setStatus({ state: 'error', route: null, error: message });
+                    if (attempt > 0 && error && typeof error === 'object') {
+                        (error as { retried?: boolean }).retried = true;
+                    }
                     throw error;
                 }
                 await new Promise(resolve => setTimeout(resolve, RELAY_RETRY_MS[attempt]));
@@ -360,6 +401,7 @@ export class HostTunnel {
 
     /** The computer woke: a link that died during sleep is found and redialled now. */
     wake(): void {
+        this.lanFailures.clear();
         if (this.client) void this.heartbeat(this.epoch, WAKE_CHECK_MS);
     }
 
@@ -477,7 +519,9 @@ export class HostTunnel {
         const snap = this.deps.network();
         const previous = this.lastNetwork;
         this.lastNetwork = snap;
-        if (!previous || previous.key === snap.key || !this.client) return;
+        if (!previous || previous.key === snap.key) return;
+        this.lanFailures.clear();
+        if (!this.client) return;
         this.log(`network changed: ${previous.key} → ${snap.key}`);
         if (this.route === 'direct') {
             // Off the network the direct road ran on, that socket is dead or about to be.

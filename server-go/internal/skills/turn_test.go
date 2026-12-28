@@ -78,9 +78,23 @@ func TestTurnSkillsAuto(t *testing.T) {
 	// herdr is held back: picked (the analysis said so) but not listed.
 	wantPrompt := "\n\n<available_skills>\n- \"always\": Does always\n</available_skills>\n\n<other_skills>\n"
 	wantPicked := "<available_skills>\n- \"beta\": Does beta\n- \"alpha\": Does alpha\n- \"telegram\": Does telegram\n- \"Presentations\": Does Presentations\n</available_skills>"
-	if !strings.HasPrefix(r.Prompt, wantPrompt) || r.Picked != wantPicked || strings.Join(r.RequiredTools, ",") != "Bash,Skill,WebFetch" || strings.Join(r.AlwaysInject, ",") != "always" {
-		t.Fatalf("%q %q %v %v", r.Prompt, r.Picked, r.RequiredTools, r.AlwaysInject)
+	if !strings.HasPrefix(r.Prompt, wantPrompt) || r.Picked != wantPicked || strings.Join(r.RequiredTools, ",") != "Bash,Skill,WebFetch" ||
+		strings.Join(r.AutoRequiredTools, ",") != "WebFetch" || strings.Join(r.PickedRequiredTools, ",") != "WebFetch" || strings.Join(r.AlwaysInject, ",") != "always" {
+		t.Fatalf("%q %q %v auto=%v picked=%v %v", r.Prompt, r.Picked, r.RequiredTools, r.AutoRequiredTools, r.PickedRequiredTools, r.AlwaysInject)
 	}
+
+	// Next turn with no new analysis pick: beta is still in earlier picks, so
+	// WebFetch stays in AutoRequiredTools (still held back on long threads)
+	// but drops out of PickedRequiredTools (no stale <tools_to_load> spam).
+	req.AnalysisSkillIDs = nil
+	r2, err := runTurn(t, e, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(r2.AutoRequiredTools, ",") != "WebFetch" || len(r2.PickedRequiredTools) != 0 {
+		t.Fatalf("follow-up turn auto=%v picked=%v", r2.AutoRequiredTools, r2.PickedRequiredTools)
+	}
+	req.AnalysisSkillIDs = []any{ids["alpha"], ids["beta"], ids["herdr"]}
 
 	// The project boundary, and ACP paths.
 	req.Allow = []string{"alpha", "presentations"}
@@ -319,6 +333,52 @@ func TestTurnSkillsAutoListsTheOthers(t *testing.T) {
 	r, _ = runTurn(t, e, req)
 	if strings.Contains(r.Prompt, "<other_skills>") || !strings.Contains(r.Picked, `"beta": Does beta`) {
 		t.Fatalf("hidden others: %q, picked %q", r.Prompt, r.Picked)
+	}
+}
+
+// Without any always-inject skills enabled, turn 1 (no picks yet) still emits
+// <other_skills> and baseline Bash/Skill so the first auto-picked skill does
+// not mutate the system prompt or tool list and invalidate the prompt cache.
+func TestTurnSkillsAutoWithoutAlwaysInjectKeepsPrefixStable(t *testing.T) {
+	e, ids := turnSetup(t)
+	saveState(context.Background(), e.db, ids["always"], filepath.Join(e.personal(), "always"), false, 5, "2026-01-01T00:00:00.000Z")
+	req := e.turnReq(ids)
+	req.Auto = true
+
+	r0, err := runTurn(t, e, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r0.SkillIDs) != 0 || !strings.Contains(r0.Prompt, "<other_skills>\n"+otherSkillsIntro) || strings.Join(r0.RequiredTools, ",") != "Bash,Skill" || len(r0.AutoRequiredTools) != 0 {
+		t.Fatalf("turn1: ids=%v prompt=%q req=%v auto=%v", r0.SkillIDs, r0.Prompt, r0.RequiredTools, r0.AutoRequiredTools)
+	}
+	for _, picks := range [][]any{{ids["herdr"]}, {ids["beta"]}, {ids["beta"], ids["alpha"]}} {
+		req.AnalysisSkillIDs = picks
+		r, err := runTurn(t, e, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Prompt != r0.Prompt {
+			t.Fatalf("picks %v changed system prompt:\n%q\nvs\n%q", picks, r.Prompt, r0.Prompt)
+		}
+		if !strings.HasPrefix(strings.Join(r.RequiredTools, ","), "Bash,Skill") {
+			t.Fatalf("picks %v requiredTools=%v", picks, r.RequiredTools)
+		}
+	}
+
+	// ACP + HideOtherSkills still keeps Prompt byte-identical across empty/picked turns.
+	req.ACP, req.HideOtherSkills, req.AnalysisSkillIDs = true, true, nil
+	rAcp0, err := runTurn(t, e, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.AnalysisSkillIDs = []any{ids["beta"]}
+	rAcp1, err := runTurn(t, e, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rAcp0.Prompt != acpSkillsText || rAcp1.Prompt != rAcp0.Prompt {
+		t.Fatalf("acp hidden others prompt mismatch: %q vs %q", rAcp0.Prompt, rAcp1.Prompt)
 	}
 }
 

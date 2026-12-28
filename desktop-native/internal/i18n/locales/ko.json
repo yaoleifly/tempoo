@@ -7514,6 +7514,7 @@
             "queued_one": "대기 중",
             "queued_other": "대기 중 {{count}}개",
             "sendQueuedNow": "지금 보내기",
+            "queuedTaken": "에이전트가 이미 이 메시지를 받아서 더 이상 수정할 수 없습니다.",
             "sentWhileWorking": "작업 중에 보냄",
             "quote": "인용",
             "recap": "요약",
@@ -8458,18 +8459,18 @@
         "room": {
             "roleLead": "Lead",
             "roleReviewer": "리뷰어",
-            "addMember": "+ 멤버",
+            "members": "멤버",
+            "addToRoom": "룸에 추가",
+            "removeMember": "{{name}} 내보내기",
             "modelOwn": "{{model}} · 이 봇에 설정됨",
             "modelRoom": "{{model}} · 룸의 모델",
             "modelDefault": "{{model}} · 기본 모델",
-            "done": "완료",
             "resume": "재개",
             "pause": "일시 중지",
             "pausedByUser": "사용자가 일시 중지함",
             "pausedReason": "일시 중지됨: {{reason}}",
             "hideGoal": "Goal 숨기기",
-            "showGoal": "Goal 표시",
-            "manageMembers": "멤버 관리:"
+            "showGoal": "Goal 표시"
         },
         "goal": {
             "title": "Goal: {{title}}",

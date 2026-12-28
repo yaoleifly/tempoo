@@ -382,13 +382,19 @@ fun AgentSentWidget(pane: String, path: String, title: String) {
         SentFileCard(route, path)
         return
     }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (title.isNotEmpty()) {
-            Text(title, style = IosFont.footnote.copy(fontWeight = FontWeight.Medium), color = Theme.Text.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        val page = html
-        if (page == null) WidgetPlaceholder()
-        else WidgetView(null, page, onPrompt = sendPrompt) { SentFileCard(route, path) }
+    val page = html
+    if (page == null) {
+        WidgetPlaceholder()
+    } else {
+        WidgetView(
+            part = null,
+            html = page,
+            titleOverride = title.ifEmpty { HerdrSent.name(path) },
+            herdrPane = pane,
+            herdrPath = path,
+            computer = computer,
+            onPrompt = sendPrompt,
+        ) { SentFileCard(route, path) }
     }
 }
 

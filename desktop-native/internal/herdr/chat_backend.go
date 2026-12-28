@@ -249,6 +249,24 @@ func (b *ChatBackend) Upload(ctx context.Context, data []byte, mimeType, name st
 	return "", &ChatAgentError{Msg: fmt.Sprintf("Upload failed (HTTP %d).", r.Status)}
 }
 
+// File is the bytes of a file on the agent's computer that its chat may show
+// (MediaPath).
+func (b *ChatBackend) File(ctx context.Context, path string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", b.URL(MediaPath(path)), nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := b.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("HTTP %d", res.StatusCode)
+	}
+	return io.ReadAll(res.Body)
+}
+
 // RestartAgent is the request half of AgentsStore.restartAgent: one
 // request that quits the agent, opens its session again and sends
 // thenPrompt. It returns the user-facing error, if any; lost is true when

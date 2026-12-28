@@ -968,6 +968,40 @@ private fun AgentChatView(
         }
         return true
     }
+    /** Edit on the queue: what waits comes back out of the agent and into the
+     *  field, ahead of what is there, its quotes and files with it. On the
+     *  app's scope: the words are out of the agent, whoever is looking. */
+    suspend fun editQueued() {
+        val p = latestPane
+        val chat = model
+        sendScope.launch {
+            // One just sent is still on its way there, and comes back as well.
+            var waited = 0
+            while (chat.asChip.isNotEmpty() && waited < 30) { delay(100); waited++ }
+            chat.takeBack()
+            try {
+                val back = agents.backend.takeQueue(p.id)
+                val text = AgentQueued.display(back.text)
+                val split = HerdrQuote.splitAll(text)
+                Haptics.impact(Haptics.Impact.Light)
+                chat.tookBack(true)
+                AgentUnsent.giveBack(agents.pairingId, p.id, AgentUnsent.Message(
+                    split?.second ?: text,
+                    back.files.map(ComposerAttachment::sent),
+                    split?.let { HerdrQuote.agentQuotes(it.first, chat.items, p.id) }.orEmpty(),
+                    focuses = true,
+                ))
+            } catch (e: CancellationException) {
+                chat.tookBack(false)
+                throw e
+            } catch (e: Throwable) {
+                chat.tookBack(false)
+                val said = HerdrResend.errorText(e)
+                if (e is HerdrQueue.Taken) Haptics.notify(Haptics.Notify.Warning)
+                restoredPrompt = if (e is HerdrQueue.Taken) RestoredPrompt("", notice = said) else RestoredPrompt("", error = said)
+            }
+        }.join()
+    }
     val resendActions = remember(pane.id, canRewind) {
         if (!canRewind) null else HerdrResendActions(
             edit = { editing = it },
@@ -1463,7 +1497,7 @@ private fun AgentChatView(
             Column(Modifier.foldedAway(find.open, folded)) {
             val chips = model.chips
             val waits = remember(model) { LastChips() }
-            if (chips.isNotEmpty()) waits.keep(chips, AgentQueued.sendNowKeys(pane.agent, model.queued))
+            if (chips.isNotEmpty()) waits.keep(chips, AgentQueued.sendNowKeys(pane.agent, model.queued), HerdrQueue.canEdit(model.queued))
             // One in the queue again can go out of it again.
             SideEffect { chips.forEach { model.handover.forget(it.key) } }
             CompositionLocalProvider(LocalSendFlight provides model.flight, LocalBubbleHandover provides model.handover) {
@@ -1482,9 +1516,15 @@ private fun AgentChatView(
                     enter = if (LocalReduceMotion.current) EnterTransition.None else if (chips.any { model.flight.hides(it.key) || model.handover.hides(BubbleHandover.Spot(BubbleHandover.Place.Queue, it.key)) }) fadeIn(Motion.snappy()) else floatUpEnter(),
                     exit = if (LocalReduceMotion.current) ExitTransition.None else floatUpExit(),
                 ) {
-                    Box(Modifier.padding(bottom = 8.dp)) { AgentQueuedStack(waits.chips, waits.sendNow?.let { keys -> {
-                        runCatching { agents.sendKeys(pane, keys) }.onFailure { Haptics.notify(Haptics.Notify.Error) }
-                    } }) }
+                    Box(Modifier.padding(bottom = 8.dp)) {
+                        AgentQueuedStack(
+                            waits.chips,
+                            waits.sendNow?.let { keys -> {
+                                runCatching { agents.sendKeys(pane, keys) }.onFailure { Haptics.notify(Haptics.Notify.Error) }
+                            } },
+                            if (waits.edits && editing == null) { -> editQueued() } else null,
+                        )
+                    }
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -4690,8 +4730,17 @@ internal fun AttachmentPreview(a: ComposerAttachment) {
                 ) { Sym("play.fill", 11.dp, Color.White) }
             }
         }
-    } else if (a.isVideo) {
+    } else if (a.isVideo || a.fetches) {
         Box(Modifier.size(64.dp).background(Theme.Text.primary.copy(alpha = 0.06f), RoundedCornerShape(12.dp)))
+        val path = a.path
+        if (a.fetches && path != null) {
+            val api = LocalApp.current?.api(LocalHerdrComputer.current)
+            // Without the picture the tile has the file's name.
+            LaunchedEffect(a, api) {
+                a.thumbnail = me.yetone.alma.support.ImageCache.image(HerdrMedia.url(path), api)?.asImageBitmap()
+                a.fetches = false
+            }
+        }
     } else {
         Column(
             Modifier.size(width = 88.dp, height = 64.dp)
@@ -4849,8 +4898,10 @@ internal fun Modifier.pinsEndOnInset(
 private class LastChips {
     var chips: List<QueuedChip> = emptyList(); private set
     var sendNow: List<String>? = null; private set
-    fun keep(chips: List<QueuedChip>, sendNow: List<String>?) {
+    var edits = false; private set
+    fun keep(chips: List<QueuedChip>, sendNow: List<String>?, edits: Boolean) {
         this.chips = chips
         this.sendNow = sendNow
+        this.edits = edits
     }
 }

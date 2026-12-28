@@ -888,7 +888,6 @@ func (s *Sleep) archive(ctx context.Context, ids []string, reason, runID string,
 				txErr = err
 				return err
 			}
-			invalidateEmbedCache()
 			if _, err := tx.Exec(`DELETE FROM "memories" WHERE "memories"."id" = ?`, id); err != nil {
 				txErr = err
 				return err

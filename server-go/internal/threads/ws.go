@@ -127,7 +127,8 @@ type Service struct {
 	OnRoomSend func(msg []byte) bool
 	// Analyses runs a Go turn's pre-turn analyses (R7b1, analyses.go);
 	// nil = each is a fallback, Node runs it.
-	Analyses *TurnAnalyses
+	Analyses  *TurnAnalyses
+	pickRests pickRests // slow tool and skill picks (pickrest.go)
 	// Tools answers a Go turn's turn_tools (R7b2, turntools.go); nil =
 	// a fallback, Node resolves them.
 	Tools TurnToolsFunc

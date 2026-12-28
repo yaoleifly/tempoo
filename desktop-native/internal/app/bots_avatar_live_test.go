@@ -106,6 +106,16 @@ func TestBotAvatarMorphsBetweenMoods(t *testing.T) {
 	}
 }
 
+// Eyes never go past what they look at, whatever the clock does.
+func TestBotGazeEaseStaysOnTheFace(t *testing.T) {
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	for _, last := range []time.Time{{}, now, now.Add(-8 * time.Millisecond), now.Add(-time.Hour), now.Add(time.Second), now.Add(time.Hour)} {
+		if e := botGazeEase(last, now); e < 0 || e > 1 {
+			t.Errorf("last %v: eases by %v", now.Sub(last), e)
+		}
+	}
+}
+
 func TestBotGazeLooksTowardThePointer(t *testing.T) {
 	gx, gy := botGazeTarget(10, 10, 400, 10, 18)
 	if gx <= 1 || gx > 1.7 || gy != 0 {

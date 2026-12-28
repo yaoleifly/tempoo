@@ -7449,6 +7449,7 @@
             "unsupportedAgent": "{{name}} のチャットをここで読むには、コンピュータの Alma をアップデートしてください。それまでは画面表示を使ってください。",
             "queued_other": "{{count}} 件待機中",
             "sendQueuedNow": "今すぐ送信",
+            "queuedTaken": "エージェントはすでにこのメッセージを受け取ったため、変更できません。",
             "sentWhileWorking": "作業中に送信",
             "quote": "引用",
             "recap": "振り返り",
@@ -8382,18 +8383,18 @@
         "room": {
             "roleLead": "リード",
             "roleReviewer": "監査",
-            "addMember": "+ メンバー",
+            "members": "メンバー",
+            "addToRoom": "ルームに追加",
+            "removeMember": "{{name}} を外す",
             "modelOwn": "{{model}} · このボットの設定",
             "modelRoom": "{{model}} · ルームのモデル",
             "modelDefault": "{{model}} · デフォルトモデル",
-            "done": "完了",
             "resume": "再開",
             "pause": "一時停止",
             "pausedByUser": "ユーザーにより一時停止",
             "pausedReason": "一時停止：{{reason}}",
             "hideGoal": "目標を隠す",
-            "showGoal": "目標を表示",
-            "manageMembers": "メンバー管理："
+            "showGoal": "目標を表示"
         },
         "goal": {
             "title": "目標：{{title}}",

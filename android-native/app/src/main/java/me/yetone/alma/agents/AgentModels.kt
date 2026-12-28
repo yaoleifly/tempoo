@@ -977,12 +977,15 @@ data class HerdrQueuedMessage(
     /** The keys that have the agent take what waits at its next step, read off
      *  its screen (agy's alt+m); Claude Code's are [AgentQueued.claudeKeys]. */
     val sendKeys: List<String> = emptyList(),
+    /** The agent gives it back to be changed (AgentQueueEdit.kt). An older
+     *  computer never says so. */
+    val editable: Boolean = false,
 ) {
     companion object {
         fun from(j: JsonValue): HerdrQueuedMessage? {
             val id = j["id"]?.string ?: return null
             val text = j["text"]?.string ?: return null
-            return HerdrQueuedMessage(id, text, j["send_keys"]?.array.orEmpty().mapNotNull { it.string })
+            return HerdrQueuedMessage(id, text, j["send_keys"]?.array.orEmpty().mapNotNull { it.string }, j["editable"]?.bool ?: false)
         }
 
         fun list(j: JsonValue?): List<HerdrQueuedMessage> = (j?.array ?: emptyList()).mapNotNull { from(it) }

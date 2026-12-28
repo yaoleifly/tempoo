@@ -339,8 +339,8 @@ func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error
 			drop = func(h scored) bool { return left[h.id] }
 		}
 	}
-	hits, cacheOK := searchCachedEmbeddings(db, tx, vec, o.threshold, fetch)
-	if !cacheOK {
+	hits, read := scanEmbeddings(tx, vec, o.threshold, fetch)
+	if !read {
 		rows, err := tx.Query(`
             SELECT
                 memory_id,

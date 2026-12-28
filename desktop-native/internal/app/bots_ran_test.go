@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -105,17 +106,28 @@ func TestRoomSaysWhatEachReplyRanOn(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		tt := botIMTester(t, a, ts, dark, true, 700)
 		botIMPump(tt)
-		if n := len(tt.FindAll("Claude Code · Opus 5.6")); n != 2 { // the chip and one group
-			t.Errorf("Developer's harness is on screen %d times, want 2: %q", n, tt.Texts())
+		if n := len(tt.FindAll("Claude Code · Opus 5.6")); n != 1 { // its group, not the room's header
+			t.Errorf("Developer's harness is on screen %d times, want 1: %q", n, tt.Texts())
 		}
-		if n := len(tt.FindAll("Alma · Claude Opus 5.6")); n != 2 {
-			t.Errorf("Designer's harness is on screen %d times, want 2: %q", n, tt.Texts())
+		if n := len(tt.FindAll("Alma · Claude Opus 5.6")); n != 1 {
+			t.Errorf("Designer's harness is on screen %d times, want 1: %q", n, tt.Texts())
 		}
-		if n := len(tt.FindAll("Claude Opus 5.6")); n < 2 { // Alma on Alma: the model alone
+		if n := len(tt.FindAll("Claude Opus 5.6")); n != 1 { // Alma on Alma: the model alone
 			t.Errorf("Alma's model is on screen %d times: %q", n, tt.Texts())
 		}
 		name := map[bool]string{false: "bots-ran-light.png", true: "bots-ran-dark.png"}[dark]
 		botIMShot(t, tt, name)
+		// What each one's next turn runs on is in the members popover.
+		tt.Click("Members")
+		botIMPump(tt)
+		for _, s := range []string{"Claude Code · Opus 5.6", "Alma · Claude Opus 5.6", "Claude Opus 5.6"} {
+			if n := len(tt.FindAll(s)); n != 2 {
+				t.Errorf("with the members open %q is on screen %d times, want 2: %q", s, n, tt.Texts())
+			}
+		}
+		botIMShot(t, tt, strings.Replace(name, "bots-ran-", "bots-ran-members-", 1))
+		tt.Click("Members")
+		botIMPump(tt)
 	}
 	rows := a.botIMRows(ts, ts.data.Messages)
 	heads := ""

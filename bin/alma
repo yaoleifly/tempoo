@@ -12971,6 +12971,9 @@ Without --squad: the squad of the project this folder is in.`;
         let chatIdExplicit = false;
         let threadIdExplicit = false;
         const positional = [];
+        const widgetAssets = [];
+        let widgetDesc;
+        let widgetCardId;
         let voiceText;
 
         for (let i = 0; i < sendArgs.length; i++) {
@@ -12987,6 +12990,18 @@ Without --squad: the squad of the project this folder is in.`;
             }
             if (token === '--text' && sendArgs[i + 1] !== undefined) {
                 voiceText = sendArgs[++i];
+                continue;
+            }
+            if (token === '--asset' && sendArgs[i + 1]) {
+                widgetAssets.push(sendArgs[++i]);
+                continue;
+            }
+            if ((token === '--desc' || token === '--description') && sendArgs[i + 1] !== undefined) {
+                widgetDesc = sendArgs[++i];
+                continue;
+            }
+            if ((token === '--id' || token === '--card-id') && sendArgs[i + 1]) {
+                widgetCardId = sendArgs[++i];
                 continue;
             }
             positional.push(token);
@@ -13042,8 +13057,8 @@ Without --squad: the squad of the project this folder is in.`;
                     console.error('❌ A widget is an .html file: write the page into one, then send that.');
                     process.exit(1);
                 }
-                if (st.size > 1024 * 1024) {
-                    console.error('❌ The widget is over 1 MB. Load libraries from a CDN instead of pasting them in.');
+                if (st.size > 2 * 1024 * 1024) {
+                    console.error('❌ The widget is over 2 MB. Load libraries from a CDN or reference local images instead of base64-inlining them.');
                     process.exit(1);
                 }
                 // The whole path, on a line of its own: the herdr chat reads what was
@@ -13056,8 +13071,54 @@ Without --squad: the squad of the project this folder is in.`;
             return;
         }
         if ((subcmd || '').toLowerCase() === 'widget') {
-            console.error('❌ `alma send widget` works in a Herdr pane. In an Alma chat, draw it with the widgetRenderer tool.');
-            process.exit(1);
+            if (targetMode !== 'thread') {
+                console.error('❌ `alma send widget` works in a Herdr pane or an Alma GUI/Bot thread (--thread <threadId> / ALMA_THREAD_ID).');
+                process.exit(1);
+            }
+            const abs = _path.resolve(actualFilePath);
+            let st;
+            try {
+                st = _fs.statSync(abs);
+            } catch {
+                console.error(`❌ File not found: ${abs}`);
+                process.exit(1);
+            }
+            if (!st.isFile()) {
+                console.error(`❌ Not a file: ${abs}`);
+                process.exit(1);
+            }
+            if (!/\.html?$/i.test(abs)) {
+                console.error('❌ A widget is an .html file: write the page into one, then send that.');
+                process.exit(1);
+            }
+            if (st.size > 2 * 1024 * 1024) {
+                console.error('❌ The widget HTML is over 2 MB.');
+                process.exit(1);
+            }
+            const body = {
+                filePath: abs,
+                title: actualCaption || undefined,
+                description: widgetDesc || undefined,
+                cardId: widgetCardId || undefined,
+                assets: widgetAssets.length > 0 ? widgetAssets.map(p => _path.resolve(p)) : undefined,
+            };
+            if (threadId === process.env.ALMA_THREAD_ID) {
+                if (process.env.ALMA_MESSAGE_ID) body.messageId = process.env.ALMA_MESSAGE_ID;
+                if (process.env.ALMA_TOOL_CALL_ID) body.toolCallId = process.env.ALMA_TOOL_CALL_ID;
+            }
+            try {
+                const result = await api('POST', `/api/threads/${threadId}/send-widget`, body);
+                if (result?.ok || result?.cardId) {
+                    console.log(`✅ Sent widget card ${result.cardId || ''} (v${result.version || 1}) to thread ${threadId}`);
+                } else {
+                    console.error('Failed:', result?.error || 'unknown error');
+                    process.exit(1);
+                }
+            } catch (err) {
+                console.error('Failed:', err.message || err);
+                process.exit(1);
+            }
+            return;
         }
         if (!targetMode) {
             console.error('❌ No target found. Set ALMA_CHAT_ID / ALMA_THREAD_ID, or use --chat <chatId> / --thread <threadId>.');

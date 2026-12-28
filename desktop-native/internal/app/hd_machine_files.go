@@ -176,6 +176,11 @@ func (a *App) hdMachFiles(c *ui.Context, p *theme.Palette, s *artState) {
 		a.artHdUnavailable(c, p, i18n.T("artifactsUi.hdMachineFilesOnly", "For a chat on {{machine}}, only its files can be shown here.", "machine", m.machine))
 		return
 	}
+	if s.files.pending != "" {
+		raw := s.files.pending
+		s.files.pending = ""
+		a.hdMachOpen(m, raw)
+	}
 	ui.Row(c.Key("hdm-files")).Grow(1).FillWidth().MinHeight(0).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
 		w := s.explorerW
 		if w < artExplorerMin {

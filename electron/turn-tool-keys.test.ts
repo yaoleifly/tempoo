@@ -140,4 +140,58 @@ describe('turnToolKeys: a long thread names new picks instead of loading them (G
         );
         expect(laterToolsBlock(big.map(t => t.id))).toContain('big__t11.');
     });
+
+    it('holds back auto-selected skill allowed-tools on a long thread while keeping eager and already-loaded tools', () => {
+        const extCatalog = [...CATALOG, 'PresentationCreate'];
+        const longRow = {
+            usage: { inputTokens: 40_000 },
+            loadedTools: ['Bash', 'BashOutput', 'KillShell', 'Skill', 'ToolSearch', 'AskUserQuestion'],
+            autoSelectedTools: ['Bash', 'Skill'],
+        };
+        const res = turnToolKeys(
+            req({
+                catalog: extCatalog,
+                analysisTools: ['Read'],
+                skillRequiredTools: ['Bash', 'Skill', 'Write', 'Read', 'WebFetch', 'PresentationCreate'],
+                skillAutoTools: ['Write', 'Read', 'WebFetch'],
+                skillPickedTools: ['Read', 'WebFetch'],
+                metadata: [longRow],
+            })
+        );
+        for (const held of ['Read', 'Write', 'WebFetch']) {
+            expect(res.initialActiveTools).not.toContain(held);
+            expect(res.effectiveToolKeys).not.toContain(held);
+        }
+        expect(res.initialActiveTools).toContain('PresentationCreate');
+        expect(res.laterTools).toEqual(['Read', 'WebFetch']);
+
+        // Once WebFetch was loaded mid-turn, it stays active and out of laterTools.
+        const afterLoad = turnToolKeys(
+            req({
+                catalog: extCatalog,
+                analysisTools: [],
+                skillRequiredTools: ['Bash', 'Skill', 'Write', 'WebFetch'],
+                skillAutoTools: ['Write', 'WebFetch'],
+                skillPickedTools: ['WebFetch'],
+                metadata: [longRow, { ...longRow, usage: { inputTokens: 45_000 }, loadedTools: [...longRow.loadedTools, 'WebFetch'] }],
+            })
+        );
+        expect(afterLoad.initialActiveTools).toContain('WebFetch');
+        expect(afterLoad.initialActiveTools).not.toContain('Write');
+        expect(afterLoad.laterTools).toBeUndefined();
+
+        // Short thread (< 32k) still loads auto skill tools eagerly.
+        const shortRes = turnToolKeys(
+            req({
+                catalog: extCatalog,
+                analysisTools: [],
+                skillRequiredTools: ['Bash', 'Skill', 'Read', 'WebFetch'],
+                skillAutoTools: ['Read', 'WebFetch'],
+                skillPickedTools: ['Read', 'WebFetch'],
+                metadata: [{ ...longRow, usage: { inputTokens: 31_999 } }],
+            })
+        );
+        expect(shortRes.initialActiveTools).toEqual(expect.arrayContaining(['Read', 'WebFetch']));
+        expect(shortRes.laterTools).toBeUndefined();
+    });
 });

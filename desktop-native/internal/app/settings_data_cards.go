@@ -15,6 +15,77 @@ import (
 // CrystalCard and ThreadBriefCard (budget dials over a {config, defaults}
 // endpoint, saved as they change).
 
+// ---- Shared Web Pages ----
+
+func (a *App) dataSSharedCardsCard(c *ui.Context, p *theme.Palette, _ *dataSState) {
+	T := i18n.T
+	a.cardSharesEnsureLoaded()
+	a.cardFlushClipboard(c)
+	cs := a.cardShares()
+	sCard(c, p, func() {
+		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgRowGapX).Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY).Children(func() {
+				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
+					ui.Icon(c, bpgIcGlobe).Size(16.25, 16.25).TextColor(p.Foreground).Shrink(0)
+					ui.Text(c, T("settings.data.sharedPages.title", "Shared Web Pages")).FontSize(swTitleSize).FontWeight(500).
+						LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
+					if len(cs.list) > 0 {
+						ui.Row(c).Padding(sgChipPadY, sgChipPadX).Radius(999).Background(p.Secondary).Shrink(0).Children(func() {
+							ui.Text(c, strconv.Itoa(len(cs.list))).FontSize(textXs).FontWeight(600).LineHeight(lhXs).TextColor(p.SecondaryFg).NoWrap()
+						})
+					}
+				})
+				ui.Text(c, T("settings.data.sharedPages.description", "Interactive cards published as public web links on share.alma.now. Stop sharing any link at any time.")).
+					FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+			})
+			if dataSBtn(c.Key("dataS-shares-refresh"), p, dataSBtnOpts{
+				v: dataSBtnOutline, label: T("common.refresh", "Refresh"), icon: bpgIcRefresh, iconSize: 13,
+				spin: cs.loading, h: 26, px: sgStep8, gap: sgStep4, iconGapExtra: sgStep4, disabled: cs.loading,
+			}).Shrink(0).Clicked() {
+				a.cardSharesReload()
+			}
+		})
+
+		if len(cs.list) == 0 {
+			ui.Text(c, T("settings.data.sharedPages.empty", "No active shared cards yet. Click the Share icon on any card to publish a link.")).
+				FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+			return
+		}
+
+		ui.Column(c.Key("dataS-shares-list")).Gap(6).Children(func() {
+			for _, item := range cs.list {
+				if item == nil {
+					continue
+				}
+				it := item
+				title := strings.TrimSpace(it.Title)
+				if title == "" {
+					title = it.Slug
+				}
+				ui.Row(c.Key("sh-"+it.Slug)).Padding(8, 10).Gap(8).Radius(swCardRadius).
+					Border(1, p.Border.Alpha(0.55)).Background(p.Muted.Alpha(0.28)).AlignItems(ui.Center).Children(func() {
+					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+						ui.Text(c, title).FontSize(12.5).FontWeight(500).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+						ui.Text(c, it.ShareURL).Font(theme.FontMono).FontSize(11).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+					})
+					ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+						if bpCardMiniBtn(c.Key("cp-"+it.Slug), p, bpgIcCopy, T("common.copy", "Copy"), false).Clicked() {
+							c.WriteClipboard(it.ShareURL)
+							a.showToast(T("cards.linkCopied", "Link copied to clipboard"))
+						}
+						if bpCardMiniBtn(c.Key("op-"+it.Slug), p, bpgIcExternal, T("common.open", "Open"), false).Clicked() {
+							openExternal(it.ShareURL)
+						}
+						if bpCardMiniBtn(c.Key("rm-"+it.Slug), p, bpgIcTrash, T("cards.stopSharing", "Stop"), true).Clicked() {
+							a.cardStopShare(it.SourceKey, it.Slug, bpgCardMeta{})
+						}
+					})
+				})
+			}
+		})
+	})
+}
+
 // ---- Rearview ----
 
 func (a *App) dataSLoadRearview(st *dataSState) {

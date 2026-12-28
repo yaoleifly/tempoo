@@ -247,6 +247,11 @@ func (a *App) artHdBind(owner string) {
 				}
 				if errors.As(err, &he) && (he.Status == 404 || he.Status == 400) {
 					// The folder is gone, or the computer's Alma predates the route.
+					// Still keep the pane's client and owner so absolute file links
+					// on this computer can preview in the Files tab (artifacts_dock.go).
+					a.artWorkspaceLeft()
+					s.threadID, s.client = owner, cl
+					s.wsID, s.wsPath, s.wsRemoteHostID = "", "", ""
 					s.hdErr = i18n.T("artifactsUi.hdUnavailable", "This chat's folder can't be opened from here.")
 					return
 				}

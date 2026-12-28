@@ -31,6 +31,7 @@ func (s *Service) registerWorkspaceRoutes(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/herdr/rewind/points", Group, false, s.rewindPointsRoute)
 	r.Handle(http.MethodGet, "/api/herdr/rewind/preview", Group, false, s.rewindPreviewRoute)
 	r.Handle(http.MethodPost, "/api/herdr/rewind", Group, true, s.rewindRoute)
+	r.Handle(http.MethodPost, "/api/herdr/queue/take", Group, true, s.queueTakeRoute) // queue_take.go
 	r.Handle(http.MethodPost, "/api/herdr/branch", Group, true, s.branchRoute)
 	r.Handle(http.MethodGet, "/api/herdr/chat/turns", Group, false, s.chatTurnsRoute)
 	s.registerMachineRoutes(r) // machines.go

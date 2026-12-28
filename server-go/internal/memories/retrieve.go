@@ -230,6 +230,9 @@ func (s *Service) retrieve(ctx context.Context, req retrieveRequest, progress fu
 	}
 	query := req.Message
 	if jsonx.Truthy(memSetting(db, "queryRewriting", true)) && !rewriteResting(req.ToolModel) {
+		if s.Warm != nil {
+			go s.Warm(context.WithoutCancel(ctx))
+		}
 		// The reply waits for the rewrite: past rewriteBudget, search with
 		// the user's own words (electron/pre-turn-analysis.ts).
 		rctx, cancel := context.WithTimeout(WithRewriteModel(ctx, req.ToolModel), rewriteBudget)

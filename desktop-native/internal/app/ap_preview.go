@@ -123,7 +123,10 @@ func (a *App) apPrevSweep() {
 // apPrevLoad starts what the kind needs: the page, or the bytes.
 func (a *App) apPrevLoad(ps *apState, s *artState, pv *apPrev, dark bool, bg string) {
 	cl := s.cl(a) // a remote herdr pane's workspace is on its computer
-	if cl == nil || s.wsID == "" {
+	if c1ArtIsAbs(pv.path) {
+		cl = s.extCl(a)
+	}
+	if cl == nil || (s.wsID == "" && !c1ArtIsAbs(pv.path)) {
 		pv.loading = false
 		return
 	}

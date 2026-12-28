@@ -3120,6 +3120,9 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
      *  read anew with it, so it has what the queue let go of. */
     internal fun applyQueued(list: List<HerdrQueuedMessage>, now: Long = nowMs(), fresh: Boolean = false) {
         saidQueued = list
+        // The queue is empty a moment before its words are here: what waits
+        // stays until then, or they would be nowhere.
+        if (takingBack && !fresh) return
         val (told, taken) = herdrUntaken(list, takenIn, now)
         takenIn = taken
         val was = queued
@@ -3190,15 +3193,40 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         val gone = if (exact) setOf(q.id) else setOf(q.id) + queued.filter { it.id in letGo && herdrSendKey(it.text) in words }.map { it.id }
         queued = queued.filter { it.id !in gone }
         sentAs = sentAs - gone + (item.id to key)
-        if (q.id !in letGo) {
-            val now = nowMs()
-            val had = saidQueued.count { herdrSendKey(it.text) == words } - takenIn.count { it.words == words && it.until > now }
-            takenIn = takenIn + HerdrTakenIn(words, had, now + HerdrTakenIn.HOLD_MS)
-        }
+        if (q.id !in letGo) isOut(words, HerdrTakenIn.HOLD_MS)
         letGo = letGo - gone
         settleAt()
         leftQueue(key, item)
         return true
+    }
+
+    /** One of these words is out of the queue, whatever the computer still
+     *  says of it for a moment. */
+    private fun isOut(words: String, hold: Long) {
+        val now = nowMs()
+        val had = saidQueued.count { herdrSendKey(it.text) == words } - takenIn.count { it.words == words && it.until > now }
+        // Said to be out already: the next with these words is a new one.
+        if (had > 0) takenIn = takenIn + HerdrTakenIn(words, had, now + hold)
+    }
+
+    /** The agent is asked for its queue back (AgentQueueEdit.kt). */
+    private var takingBack = false
+
+    /** What waits stays on the page until [tookBack]. */
+    fun takeBack() { takingBack = true }
+
+    /** The agent answered. [gave]: the words are about to be the field's, and
+     *  what waited goes there. */
+    fun tookBack(gave: Boolean) {
+        takingBack = false
+        if (gave) {
+            val back = queued.filter { it.id !in letGo }
+            // Several come back as one: there is no one place each goes to.
+            back.singleOrNull()?.let { handover.leave(BubbleHandover.Spot(BubbleHandover.Place.Queue, chipKey(it.id)), it.text, back = true, flight) }
+            for (q in back) isOut(herdrSendKey(q.text), 3_000)
+            queued = queued - back.toSet()
+        }
+        applyQueued(saidQueued)
     }
 
     private fun leftQueue(key: String, item: HerdrChatItem) {

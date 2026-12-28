@@ -36,18 +36,6 @@ func (a *App) botMoodOf(bot *api.BotProfile) botMood {
 	return botMoodIdle
 }
 
-// botMemberMood is a room member's: thinking while it has the floor,
-// asleep while the room is paused or the member is turned off.
-func botMemberMood(room *api.BotRoom, m api.BotRoomMember, speaking bool) botMood {
-	switch {
-	case speaking:
-		return botMoodThinking
-	case room != nil && room.Paused, !m.Enabled:
-		return botMoodSleep
-	}
-	return botMoodIdle
-}
-
 // botMessageMood is a bot's message header's: thinking while the reply
 // streams, failed when it is the thread's last and its turn failed.
 func (a *App) botMessageMood(m *api.Message, streaming, last bool) botMood {

@@ -30,7 +30,7 @@ import (
 // c1ArtLoadExternal loads an absolute path (getAbsoluteFileContent /
 // getAbsoluteBinaryUrl). It reports whether it took the load.
 func (a *App) c1ArtLoadExternal(s *artState, path string, seq int) bool {
-	cl := s.cl(a)
+	cl := s.extCl(a)
 	if !c1ArtIsAbs(path) || cl == nil {
 		return false
 	}

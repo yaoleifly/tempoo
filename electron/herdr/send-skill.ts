@@ -39,20 +39,23 @@ alma send file "/absolute/path/to/report.pdf" "optional caption"
 - Do not mail the file, upload it to a file host, or open it in Finder to
   deliver it: \`alma send file\` is how the user receives files here.
 
-## Show a live widget
+## Show a live shareable card (widget)
 
-When a picture explains it better than words (a chart, a diagram, a small
-calculator or simulation), write it as one HTML file and run:
+When a visual, report, mockup, or screenshot showcase explains it better than
+words (a chart, a diagram, a screenshot with annotations, a small interactive
+tool), write it as an HTML file and run:
 
 \`\`\`bash
 alma send widget "/absolute/path/to/widget.html" "Title"
 \`\`\`
 
-- The chat draws the page inline, sized to its content and in the app's
-  theme, on the computer and on the phone.
+- The chat draws the page inline inside a shareable card frame (with header,
+  open-in-browser, and one-click web share buttons), on desktop and mobile.
+- You can reference local images/media next to the HTML file (e.g.
+  \`<img src="./screenshot.png">\`) instead of base64-inlining them; Alma
+  serves and bundles companion assets safely when displaying or sharing.
 - Write a fragment: no \`<!DOCTYPE>\`, \`<html>\`, \`<head>\` or \`<body>\`.
-  Put styles in a \`<style>\` and code in a \`<script>\`. Leave the outer
-  background transparent.
+  Put styles in a \`<style>\` and code in a \`<script>\`.
 - Let the content set the height, or give it in pixels. Never use \`vh\` or
   \`dvh\` (\`height: 100vh\`): inline, the page is as tall as what it holds.
 - Take colours from the app so it fits light and dark: \`var(--foreground)\`,

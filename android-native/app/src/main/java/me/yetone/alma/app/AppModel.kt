@@ -92,7 +92,7 @@ class AppModel private constructor(
         /** What a computer says about chats an aside does not show. */
         val ASIDE_SKIPS = setOf(
             "lead_changed", "personal_state_changed", "bot_state_changed", "room_state_changed", "thread_read", "pats_updated",
-            "legion_changed", "board_changed", "workspace_created", "workspace_updated", "workspace_deleted",
+            "legion_changed", "board_changed", "card_share_updated", "workspace_created", "workspace_updated", "workspace_deleted",
         )
         /** A drop this soon after coming to the foreground is expected. */
         const val RESUME_DROP_WINDOW_MS = 10_000L
@@ -3020,6 +3020,7 @@ class AppModel private constructor(
             }
             // A card moved, a chat it follows changed, a board was added: refetch.
             "board_changed" -> boards.changed(e.data["boardId"]?.string, api)
+            "card_share_updated" -> me.yetone.alma.chat.CardShareStore.applyEvent(e.data)
             // Read on another device: not a new reply here any more.
             "thread_read" -> e.threadId?.let { PushCenter.removeReply(it); newReplies.readElsewhere(it) }
             // A pat on her face from another device (PersonalPats).

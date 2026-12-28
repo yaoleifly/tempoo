@@ -7431,6 +7431,7 @@
             "queued_one": "Đang xếp hàng",
             "queued_other": "{{count}} trong hàng đợi",
             "sendQueuedNow": "Gửi ngay",
+            "queuedTaken": "Tác nhân đã nhận tin nhắn này nên không thể sửa nữa.",
             "sentWhileWorking": "Đã gửi khi đang làm việc",
             "quote": "Trích dẫn",
             "recap": "Tóm tắt",
@@ -8351,18 +8352,18 @@
         "room": {
             "roleLead": "Trưởng",
             "roleReviewer": "Duyệt",
-            "addMember": "+ Thành viên",
+            "members": "Thành viên",
+            "addToRoom": "Thêm vào phòng",
+            "removeMember": "Xoá {{name}}",
             "modelOwn": "{{model}} · đặt cho bot này",
             "modelRoom": "{{model}} · mô hình của phòng",
             "modelDefault": "{{model}} · mô hình mặc định",
-            "done": "Xong",
             "resume": "Tiếp tục",
             "pause": "Tạm dừng",
             "pausedByUser": "Tạm dừng bởi người dùng",
             "pausedReason": "Tạm dừng: {{reason}}",
             "hideGoal": "Ẩn mục tiêu",
-            "showGoal": "Hiện mục tiêu",
-            "manageMembers": "Quản lý thành viên:"
+            "showGoal": "Hiện mục tiêu"
         },
         "goal": {
             "title": "Mục tiêu: {{title}}",

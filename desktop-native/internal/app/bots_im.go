@@ -201,7 +201,23 @@ func botIMVisible(m *api.Message) bool {
 		m.Role() == "user" && msgMetaBool(m, "personalNudge") || recoveryInjected(m) || n4IsSilentReply(m, false) || y1IsHiddenDuplicateReply(m) {
 		return false
 	}
-	return botIMHasBubble(m) || len(botIMHerdrChats(m)) > 0
+	return botIMHasBubble(m) || len(botIMHerdrChats(m)) > 0 || len(botIMWidgets(m)) > 0
+}
+
+// botIMWidgets returns the finished generative-UI widget parts carried by a
+// bot's message (from widgetRenderer or `alma send widget`).
+func botIMWidgets(m *api.Message) []*api.Part {
+	if m == nil || m.Role() != "assistant" {
+		return nil
+	}
+	var out []*api.Part
+	for i := range m.Message.Parts {
+		pt := &m.Message.Parts[i]
+		if msgToolName(pt) == "widgetRenderer" && !bpgStreaming(pt) {
+			out = append(out, pt)
+		}
+	}
+	return out
 }
 
 // botIMHerdrChats is the herdr chats a bot's reply carries cards for: the
@@ -499,8 +515,12 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 			}
 			col := ui.Column(c.Key("im-body")).Shrink(1).MinWidth(0).MaxWidthPercent(botIMBodyPct(r))
 			herdrChats := !r.s.self && len(botIMHerdrChats(r.msg)) > 0
+			widgets := []*api.Part(nil)
+			if !r.s.self {
+				widgets = botIMWidgets(r.msg)
+			}
 			named := r.head && !r.s.self && !r.dm && r.s.name != ""
-			if herdrChats || named && r.s.ran != "" {
+			if herdrChats || len(widgets) > 0 || named && r.s.ran != "" {
 				col.AlignItems(ui.Start) // the cards' or the name's width doesn't stretch a short bubble
 			}
 			col.Children(func() {
@@ -516,6 +536,23 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 				}
 				if botIMHasBubble(r.msg) {
 					a.botIMBubble(c, p, ts, r, avail)
+				}
+				if len(widgets) > 0 {
+					cardW := float32(600)
+					if avail > 0 {
+						w := avail * botIMBodyPct(r) / 100
+						if !r.dm {
+							w -= botIMAvatar + botIMAvatarGap
+						}
+						if w > 0 {
+							cardW = min(w, 680)
+						}
+					}
+					ui.Column(c.Key("im-widgets")).Width(cardW).MaxWidthPercent(100).Children(func() {
+						for _, pt := range widgets {
+							a.bpGenUI(c, p, r.msg, pt)
+						}
+					})
 				}
 				// The herdr chats the reply handed work to or points at: their
 				// cards under its bubble, as Alma's chat list puts them under the
@@ -701,6 +738,9 @@ var botIMTableRe = lazyre.New(`(?m)^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\
 func botIMBodyPct(r *botIMRow) float32 {
 	if r.s.self {
 		return botIMMaxPct
+	}
+	if len(botIMWidgets(r.msg)) > 0 {
+		return 92
 	}
 	for i := range r.msg.Message.Parts {
 		pt := &r.msg.Message.Parts[i]

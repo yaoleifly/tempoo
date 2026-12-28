@@ -1,0 +1,30 @@
+{
+  "$schema": "https://unpkg.com/wrangler@4/config-schema.json",
+  "name": "alma-share",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "share.alma.now", "custom_domain": true }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "SHARES_BUCKET",
+      "bucket_name": "alma-shares"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "SHARES_DB",
+      "database_name": "alma-shares-db",
+      "database_id": "5e7b79a6-a34c-4f9b-b189-ffc940a8f6b1"
+    }
+  ],
+  "triggers": {
+    "crons": ["0 * * * *"]
+  },
+  "vars": {
+    "PUBLIC_ORIGIN": "https://share.alma.now"
+  },
+  "observability": { "enabled": true }
+}

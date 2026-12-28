@@ -142,15 +142,15 @@ func ComposeHead(prompt, guide *jsonx.Object) (*Head, string) {
 	if !ok || !isObj {
 		return nil, "skills"
 	}
-	if ids, _ := sko.Val("skillIds").([]any); len(ids) > 0 {
-		p, isStr := sko.Val("prompt").(string)
-		if !isStr {
-			return nil, "skills"
-		}
+	p, isStr := sko.Val("prompt").(string)
+	if !isStr {
+		return nil, "skills"
+	}
+	if p != "" {
 		sys += p
-		if picked, _ := sko.Val("picked").(string); picked != "" {
-			once = append(once, picked)
-		}
+	}
+	if picked, _ := sko.Val("picked").(string); picked != "" {
+		once = append(once, picked)
 	}
 	// channel: asked only for a channel source; absent means no channel text.
 	if prompt.Has("channel") {
