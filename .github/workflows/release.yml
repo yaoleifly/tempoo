@@ -7,9 +7,14 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.4.3058, defaults to package.json version)'
+        description: 'Release tag (e.g. v0.4.3162, defaults to package.json version)'
         required: false
         type: string
+      dry_run:
+        description: 'Build, sign, notarize, and verify without publishing a GitHub Release'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -41,14 +46,15 @@ jobs:
         run: |
           pnpm install --frozen-lockfile --ignore-scripts
           node scripts/patch-ai-clone.mjs
+          node scripts/fix-node-pty.mjs
           npm rebuild better-sqlite3
           pnpm build:server
 
       - name: Run Monk & Tempoo tests
         run: |
           (cd server-go && go test ./internal/turns -run 'TestWithMonkDefaultHeaders' -count=1)
-          (cd desktop-native && go test ./internal/app -run 'TestMonk|TestTempoo|TestBrand|TestRebrand' -count=1)
-          (cd desktop-native && go test ./internal/i18n/... ./internal/sidecar/... -count=1)
+          (cd desktop-native && go test ./internal/app -run 'TestMonk|TestTempoo|TestProvMonk|TestSidebarProj|TestRcHost' -count=1)
+          (cd desktop-native && go test ./internal/i18n/... ./internal/sidecar/... ./cmd/almapack/... -count=1)
 
       - name: Import Apple Developer ID certificate (optional)
         env:
@@ -56,6 +62,7 @@ jobs:
           CERT_PASS: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           KEYCHAIN_PASS: ${{ runner.temp }}
         run: |
+          set -euo pipefail
           if [[ -z "${CERT_B64:-}" ]]; then
             echo "No APPLE_CERTIFICATE_BASE64 configured; skipping Developer ID certificate import."
             exit 0
@@ -64,20 +71,35 @@ jobs:
           security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
           security set-keychain-settings -lut 21600 "$KEYCHAIN"
           security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+
+          # Ensure Apple Developer ID G1 & G2 intermediate certificates exist in the build keychain
+          curl -fsSL https://www.apple.com/certificateauthority/DeveloperIDCA.cer -o "$RUNNER_TEMP/DeveloperIDCA.cer"
+          curl -fsSL https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
+          security import "$RUNNER_TEMP/DeveloperIDCA.cer" -k "$KEYCHAIN" -A || true
+          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$KEYCHAIN" -A || true
+          rm -f "$RUNNER_TEMP/DeveloperIDCA.cer" "$RUNNER_TEMP/DeveloperIDG2CA.cer"
+
           echo "$CERT_B64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
           security import "$RUNNER_TEMP/cert.p12" -P "$CERT_PASS" -A -t cert -f pkcs12 -k "$KEYCHAIN"
-          security list-keychain -d user -s "$KEYCHAIN"
+          rm -f "$RUNNER_TEMP/cert.p12"
+
+          security list-keychain -d user -s "$KEYCHAIN" login.keychain-db
+          security default-keychain -d user -s "$KEYCHAIN"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security find-identity -v -p codesigning
+          echo "ALMA_REQUIRE_SIGNING=1" >> "$GITHUB_ENV"
 
       - name: Write Apple Notary API key (optional)
         env:
           API_KEY_B64: ${{ secrets.APPLE_API_KEY_BASE64 }}
         run: |
+          set -euo pipefail
           if [[ -z "${API_KEY_B64:-}" ]]; then
             echo "No APPLE_API_KEY_BASE64 configured; skipping Apple Notary API key setup."
             exit 0
           fi
           echo "$API_KEY_B64" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
+          chmod 600 "$RUNNER_TEMP/AuthKey.p8"
           echo "APPLE_API_KEY=$RUNNER_TEMP/AuthKey.p8" >> "$GITHUB_ENV"
 
       - name: Build Tempoo macOS bundle & DMG
@@ -90,9 +112,10 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: bash monk/scripts/build-macos.sh -self-test
 
-      - name: Prepare release assets & SHA256SUMS
+      - name: Prepare release assets, verify Gatekeeper & SHA256SUMS
         id: meta
         run: |
+          set -euo pipefail
           VERSION="$(node -p "require('./package.json').version")"
           TAG="${{ github.event.inputs.tag }}"
           if [[ -z "$TAG" ]]; then
@@ -106,21 +129,73 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
           OUT="desktop-native/build/package/release"
-          mkdir -p "$RUNNER_TEMP/release-assets"
-          cp "$OUT"/*.dmg "$OUT"/*.zip "$OUT"/latest-mac.yml "$RUNNER_TEMP/release-assets/"
-          (cd "$RUNNER_TEMP/release-assets" && shasum -a 256 *.dmg *.zip > SHA256SUMS.txt)
-          ls -lh "$RUNNER_TEMP/release-assets"
+          ASSETS="$RUNNER_TEMP/release-assets"
+          mkdir -p "$ASSETS"
+
+          DMG_SRC="$OUT/alma-${VERSION}-mac-arm64.dmg"
+          ZIP_SRC="$OUT/alma-${VERSION}-mac-arm64.zip"
+          TEMPOO_DMG="$ASSETS/Tempoo-${VERSION}-mac-arm64.dmg"
+
+          cp "$DMG_SRC" "$TEMPOO_DMG"
+          cp "$DMG_SRC" "$ASSETS/alma-${VERSION}-mac-arm64.dmg"
+          cp "$ZIP_SRC" "$ASSETS/alma-${VERSION}-mac-arm64.zip"
+          cp "$OUT/latest-mac.yml" "$ASSETS/latest-mac.yml"
+          for bm in "$OUT"/*.blockmap; do
+            [[ -f "$bm" ]] && cp "$bm" "$ASSETS/"
+          done
+
+          if [[ "${ALMA_REQUIRE_SIGNING:-0}" == "1" ]]; then
+            xcrun stapler validate "$TEMPOO_DMG"
+            spctl --assess --type open --context context:primary-signature -vv "$TEMPOO_DMG"
+          fi
+
+          (
+            cd "$ASSETS"
+            shasum -a 256 "Tempoo-${VERSION}-mac-arm64.dmg" "alma-${VERSION}-mac-arm64.dmg" "alma-${VERSION}-mac-arm64.zip" latest-mac.yml > SHA256SUMS.txt
+          )
+
+          DMG_SHA="$(awk 'NR==1 {print $1}' "$ASSETS/SHA256SUMS.txt")"
+          DMG_BYTES="$(stat -f '%z' "$TEMPOO_DMG")"
+          DMG_MB="$(python3 -c "print(round($DMG_BYTES / (1024 * 1024)))")"
+          echo "dmg_sha256=$DMG_SHA" >> "$GITHUB_OUTPUT"
+          echo "dmg_bytes=$DMG_BYTES" >> "$GITHUB_OUTPUT"
+          echo "dmg_mb=$DMG_MB" >> "$GITHUB_OUTPUT"
+
+          cat "$ASSETS/SHA256SUMS.txt"
+          ls -lh "$ASSETS"
 
       - name: Publish GitHub Release
+        if: ${{ inputs.dry_run != true }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           TAG="${{ steps.meta.outputs.tag }}"
           VERSION="${{ steps.meta.outputs.version }}"
+          DMG_SHA="${{ steps.meta.outputs.dmg_sha256 }}"
+          DMG_BYTES="${{ steps.meta.outputs.dmg_bytes }}"
+          DMG_MB="${{ steps.meta.outputs.dmg_mb }}"
+
+          NOTES="$(cat <<EOF
+          Tempoo ${TAG} (macOS Apple Silicon arm64, Apple Notarized Developer ID)
+
+          - Built and notarized via GitHub Actions (\`macos-15\`) from \`yetone/alma\` MIT fork.
+          - \`Tempoo-${VERSION}-mac-arm64.dmg\` (${DMG_MB} MB / ${DMG_BYTES} bytes)
+          - SHA-256: \`${DMG_SHA}\`
+          EOF
+          )"
+
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$RUNNER_TEMP/release-assets/"* --clobber
           else
             gh release create "$TAG" "$RUNNER_TEMP/release-assets/"* \
               --title "Tempoo ${TAG}" \
-              --notes "Tempoo ${VERSION} for macOS (Apple Silicon arm64). MIT-licensed Monk Universe Agent Harness client based on yetone/alma."
+              --notes "$NOTES" \
+              --latest
           fi
+
+      - name: Clean up signing artifacts
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/cert.p12"
+          security delete-keychain "$RUNNER_TEMP/tempoo-build.keychain-db" >/dev/null 2>&1 || true
