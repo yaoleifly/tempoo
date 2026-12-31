@@ -60,6 +60,7 @@ jobs:
         env:
           CERT_B64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
           CERT_PASS: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          EXPECT_IDENTITY: ${{ secrets.APPLE_MAC_SIGN_IDENTITY }}
           KEYCHAIN_PASS: ${{ runner.temp }}
         run: |
           set -euo pipefail
@@ -86,8 +87,13 @@ jobs:
           security list-keychain -d user -s "$KEYCHAIN" login.keychain-db
           security default-keychain -d user -s "$KEYCHAIN"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN"
-          security find-identity -v -p codesigning
-          echo "ALMA_REQUIRE_SIGNING=1" >> "$GITHUB_ENV"
+          IDENTITIES="$(security find-identity -v -p codesigning)"
+          echo "$IDENTITIES"
+          if [[ -z "${EXPECT_IDENTITY:-}" ]] || ! grep -Fq "$EXPECT_IDENTITY" <<< "$IDENTITIES"; then
+            echo "ERROR: APPLE_MAC_SIGN_IDENTITY is unset or not present in build keychain" >&2
+            exit 1
+          fi
+          echo "TEMPOO_EXPECT_SIGNED=1" >> "$GITHUB_ENV"
 
       - name: Write Apple Notary API key (optional)
         env:
@@ -144,7 +150,7 @@ jobs:
             [[ -f "$bm" ]] && cp "$bm" "$ASSETS/"
           done
 
-          if [[ "${ALMA_REQUIRE_SIGNING:-0}" == "1" ]]; then
+          if [[ "${TEMPOO_EXPECT_SIGNED:-0}" == "1" ]]; then
             xcrun stapler validate "$TEMPOO_DMG"
             spctl --assess --type open --context context:primary-signature -vv "$TEMPOO_DMG"
           fi
