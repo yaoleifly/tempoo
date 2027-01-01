@@ -21,7 +21,7 @@ struct TurnStatusCapsules: View {
     let openSubagents: () -> Void
 
     /// When the running turn began: the last message you sent.
-    private var startedAt: Date? { Self.turnStart(model.messages) }
+    private var startedAt: Date? { Self.turnStart(model.shown) }
 
     /// The clock a running turn counts from, wherever it is shown: its own
     /// capsule, or the speaking capsule of a bot room or bot DM.
@@ -30,7 +30,7 @@ struct TurnStatusCapsules: View {
     }
 
     private var runningSubagents: Int {
-        guard model.isGenerating, let last = model.messages.last, last.role == .assistant else { return 0 }
+        guard model.isGenerating, let last = model.shown.last, last.role == .assistant else { return 0 }
         return last.parts.filter { SubagentCall.isSubagent($0) && SubagentCall(part: $0).isActiveInTurn }.count
     }
 

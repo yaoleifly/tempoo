@@ -61,7 +61,7 @@ func TestE2ESbClusterRight(t *testing.T) {
 	}
 	// The list's left edge: Add Project's folder-plus, where the PROJECTS
 	// header's text began (its 18 slot and 8 gap before the words).
-	l, r := sbTextInsets(x.tt, x.a.sb.width, "Add Project", "1m")
+	l, r := sbTextInsets(x.tt, x.a.sb.width, "Add project", "1m")
 	l -= 18 + 8
 	sbCheckInsets(t, "Alma", l, r)
 }

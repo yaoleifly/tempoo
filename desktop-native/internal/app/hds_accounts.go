@@ -326,7 +326,7 @@ func (a *App) hdsAccountDialog(c *ui.Context, p *theme.Palette) {
 	label := func(t string) { g4Text(c, t, textXs, 13, 500, p.Foreground) }
 	msgDialog(c, p, "hds-account", &s.pres, s.open, cancel, 400, func() {
 		g4DlgHeader(c, p, title, "")
-		ui.Column(c).Gap(11.375).Padding(6.5, 19.5).Children(func() {
+		ui.Column(c).Gap(11.375).Padding(sgStep6, sgStep16).Children(func() {
 			if s.edit == "" {
 				ui.Row(c.Key("agents")).Gap(4.875).Children(func() {
 					for _, k := range hdsAccountKinds {

@@ -371,7 +371,8 @@ func TestCoreCall2MirrorsNode(t *testing.T) {
 		"if (lastScreen !== null) lastScreen = await this.closeGoalPrompt(address, lastScreen, size, timeoutMs);",
 		"const GOAL_ASK_MS = 5_000;",
 		"const GOAL_ASK_FAR_MS = 1_500;",
-		"throw new HerdrRpcError('timeout', `${kind} didn't start` + (last ? `: ${last.slice(0, 200)}` : ''));",
+		"const detail = startFailureDetail(before, detailScreen, kind);",
+		"throw new HerdrRpcError('timeout', `${kind} didn't start` + (detail ? `: ${detail.slice(0, 200)}` : ''));",
 		"if (!question && text.trim() && (still >= 3_000 || (still >= 500 && looksLikeShellPrompt(text)))) {",
 		"return isCoreId(p.target) || (typeof p.target === 'string' && started(p.target));",
 	} {

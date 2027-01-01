@@ -71,6 +71,28 @@ func (s *Service) BoardOp(ctx context.Context, b *jsonx.Object) *jsonx.Object {
 			return boardValue(f.Path)
 		}
 		return boardValue(nil)
+	case "interrupt":
+		h := &hubSession{s: s, ctx: context.WithoutCancel(ctx)}
+		_, _, err := h.call("pane.send_keys", paneParams(pane, "keys", keysOf("escape")), 5_000)
+		if err != nil {
+			return boardFailed(err)
+		}
+		return boardValue(true)
+	case "progress":
+		return boardValue(r.LatestToolProgress(pane))
+	case "accounts":
+		if r.Accounts == nil {
+			return boardValue([]any{})
+		}
+		agentFilter, _ := b.Val("agent").(string)
+		out := []any{}
+		for _, a := range r.Accounts.List() {
+			if agentFilter != "" && a.Agent != agentFilter {
+				continue
+			}
+			out = append(out, obj("id", a.ID, "name", a.Name, "agent", a.Agent, "dir", a.Dir))
+		}
+		return boardValue(out)
 	}
 	return boardFailed(rpcErr("bad_request", "unknown op"))
 }
@@ -142,6 +164,52 @@ func (r *Runtime) MessagesOf(paneID string, limit int) []any {
 		out = out[min(-limit, len(out)):]
 	}
 	return out
+}
+
+// LatestToolProgress returns the most recent tool invocation in paneID's
+// transcript ({tool, target, step}) for live progress display on Board cards (#252).
+func (r *Runtime) LatestToolProgress(paneID string) *jsonx.Object {
+	items, ok := r.paneItems(paneID, 40)
+	if !ok || len(items) == 0 {
+		return nil
+	}
+	step := 0
+	var lastTool, lastTarget string
+	for _, it := range items {
+		k := itemKind(it)
+		if k == "user" {
+			step = 0
+			lastTool, lastTarget = "", ""
+			continue
+		}
+		if k == "tool" || k == "tool_use" || k == "tool_call" {
+			step++
+			if n, _ := ccGet(it, "toolName").(string); n != "" {
+				lastTool = n
+			} else if n, _ := ccGet(it, "name").(string); n != "" {
+				lastTool = n
+			} else if n, _ := ccGet(it, "tool").(string); n != "" {
+				lastTool = n
+			}
+			if tgt, _ := ccGet(it, "summary").(string); tgt != "" {
+				lastTarget = tgt
+			} else if tgt, _ := ccGet(it, "target").(string); tgt != "" {
+				lastTarget = tgt
+			} else if tgt, _ := ccGet(it, "title").(string); tgt != "" {
+				lastTarget = tgt
+			}
+		}
+	}
+	if lastTool == "" {
+		return nil
+	}
+	o := jsonx.NewObject()
+	o.Set("tool", lastTool)
+	if lastTarget != "" {
+		o.Set("target", lastTarget)
+	}
+	o.Set("step", step)
+	return o
 }
 
 // paneItems is transcript.readBefore(-1, want).items as JS values; ok is

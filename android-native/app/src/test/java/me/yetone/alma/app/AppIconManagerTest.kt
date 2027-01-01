@@ -154,7 +154,7 @@ class AppIconManagerTest {
             }
         }
         val required = buildList {
-            add("App Icon")
+            add("App icon")
             add("Couldn't change app icon")
             add("Changes Alma's icon on your Home Screen and in the app. Your launcher may take a moment to update.")
             for (choice in AppIconChoice.entries) {

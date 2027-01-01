@@ -503,7 +503,7 @@ func (a *App) palThemeCards(c *ui.Context, p *theme.Palette) {
 		looks     []*theme.Palette
 	}{
 		{"light", T("settings.appearance.light", "Light"), []*theme.Palette{light}},
-		{themeSoftDark, T("settings.appearance.softDark", "Soft Dark"), []*theme.Palette{soft}},
+		{themeSoftDark, T("settings.appearance.softDark", "Soft dark"), []*theme.Palette{soft}},
 		{"dark", T("settings.appearance.dark", "Dark"), []*theme.Palette{dark}},
 		{"system", T("settings.appearance.system", "System"), []*theme.Palette{light, dark}},
 	}

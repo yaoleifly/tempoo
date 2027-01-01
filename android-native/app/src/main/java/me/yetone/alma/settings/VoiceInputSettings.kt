@@ -23,8 +23,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import me.yetone.alma.app.AlmaApplication
+import me.yetone.alma.artifacts.ComputerSpeech
 import me.yetone.alma.artifacts.DoubaoKeys
 import me.yetone.alma.artifacts.DoubaoPipe
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import me.yetone.alma.artifacts.ASRDownloads
 import me.yetone.alma.artifacts.ASRModel
@@ -40,6 +43,7 @@ enum class DictationEngine(val raw: String) {
     Streaming("streaming"),
     SenseVoice("senseVoice"),
     FireRed("fireRed"),
+    Computer("computer"),
     Doubao("doubao");
 
     val title: String
@@ -49,6 +53,7 @@ enum class DictationEngine(val raw: String) {
             Streaming -> "Paraformer"
             SenseVoice -> "SenseVoice"
             FireRed -> "FireRedASR"
+            Computer -> "Your computer"
             Doubao -> "Doubao"
         }
 
@@ -59,6 +64,7 @@ enum class DictationEngine(val raw: String) {
             Streaming -> "On this device. Chinese and English, typed as you speak; punctuated at each pause."
             SenseVoice -> "On this device. Chinese, English, Japanese, Korean and Cantonese, mixed freely."
             FireRed -> "On this device. The most accurate for Mandarin; a large download, and slower."
+            Computer -> "The speech service set in Alma on your computer. Words appear when you finish speaking."
             Doubao -> "Volcengine's cloud recognizer, the one in the Doubao keyboard. Uses your own keys."
         }
 
@@ -68,7 +74,7 @@ enum class DictationEngine(val raw: String) {
     /** The models an on-device engine needs, downloaded from Settings. */
     val models: List<ASRModel>
         get() = when (this) {
-            System, Doubao -> emptyList()
+            System, Computer, Doubao -> emptyList()
             Streaming -> listOf(ASRModel.paraformer, ASRModel.punctuation)
             Alma, SenseVoice -> listOf(ASRModel.senseVoice)
             FireRed -> listOf(ASRModel.fireRed, ASRModel.punctuation)
@@ -99,6 +105,37 @@ enum class DictationEngine(val raw: String) {
             if (Defaults.bool(key)) return
             Defaults.set(key, true)
             if (Defaults.string(defaultsKey) == System.raw) Defaults.set(defaultsKey, Alma.raw)
+        }
+    }
+}
+
+/** Which service the computer uses, asked when the page opens. */
+@Composable
+private fun ComputerServiceSection() {
+    var asking by remember { mutableStateOf(true) }
+    var reached by remember { mutableStateOf(false) }
+    var service by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        val settings = try {
+            AlmaApplication.app.api?.backend?.get("/api/settings")?.takeIf { it.isOK }?.json
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        reached = settings != null
+        service = ComputerSpeech.service(settings)
+        asking = false
+    }
+    IosSection(
+        footer = if (!asking && reached && service == null) {
+            "Choose a speech service in Alma on your computer: Settings → Voice → Speech input."
+        } else null,
+    ) {
+        IosRow(separator = false) {
+            T("Speech service", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+            if (asking) Spinner()
+            else T(service ?: if (reached) "Not set up" else "Not connected", IosFont.body, Theme.Text.secondary, maxLines = 1)
         }
     }
 }
@@ -160,19 +197,21 @@ fun VoiceInputSettings() {
                 }
             }
 
+            if (selected == DictationEngine.Computer) ComputerServiceSection()
+
             if (selected == DictationEngine.Doubao) {
                 IosSection(
-                    header = "Volcengine Keys",
+                    header = "Volcengine keys",
                     footer = "The new Doubao Speech console gives one API Key. The old console gives an App ID and Access Token instead.",
                 ) {
-                    FieldRow(apiKey, "API Key", secure = true, separator = false) { apiKey = it; testResult = null; DoubaoKeys.setApiKey(it) }
+                    FieldRow(apiKey, "API key", secure = true, separator = false) { apiKey = it; testResult = null; DoubaoKeys.setApiKey(it) }
                 }
                 IosSection(
                     footer = "From the Volcengine console → Doubao Speech → Streaming Speech Recognition (big model). " +
                         "Keys stay on this device, encrypted; audio goes to Volcengine while you dictate.",
                 ) {
                     FieldRow(appID, "App ID") { appID = it; testResult = null; DoubaoKeys.setAppID(it) }
-                    FieldRow(accessToken, "Access Token", secure = true) { accessToken = it; testResult = null; DoubaoKeys.setAccessToken(it) }
+                    FieldRow(accessToken, "Access token", secure = true) { accessToken = it; testResult = null; DoubaoKeys.setAccessToken(it) }
                     FieldRow(
                         resourceID, DoubaoKeys.defaultResource,
                         style = IosFont.callout.monospaced, separator = false,
@@ -181,7 +220,7 @@ fun VoiceInputSettings() {
                 IosSection {
                     val keys = DoubaoKeys.load()
                     ButtonRow(
-                        if (testing) "Testing…" else "Test Connection",
+                        if (testing) "Testing…" else "Test connection",
                         color = if (testing || keys == null) Sys.tertiaryLabel else Theme.accent,
                         separator = testResult != null,
                     ) {
@@ -213,7 +252,7 @@ fun VoiceInputSettings() {
             }
         }
         NavBar(
-            title = { NavTitle("Voice Input") },
+            title = { NavTitle("Voice input") },
             modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
             scrollEdge = Theme.Surface.grouped,
             inSheet = true,
@@ -262,11 +301,11 @@ private fun ModelRows(m: ASRModel, onRemove: () -> Unit) {
                 T("Status", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                 T("Ready", IosFont.body, Theme.Text.secondary, maxLines = 1)
             }
-            ButtonRow("Remove Model", color = Theme.Text.destructive, separator = false, onClick = onRemove)
+            ButtonRow("Remove model", color = Theme.Text.destructive, separator = false, onClick = onRemove)
         }
         is ASRDownloads.Status.Failed -> {
             IosRow { T(status.message, IosFont.footnote, Theme.Text.destructive, Modifier.weight(1f)) }
-            ButtonRow("Try Again", separator = false) { ASRDownloads.start(m) }
+            ButtonRow("Try again", separator = false) { ASRDownloads.start(m) }
         }
     }
 }

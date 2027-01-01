@@ -98,7 +98,7 @@ class WidgetScrollTest {
             root = LocalView.current
             LazyColumn(Modifier.fillMaxSize()) {
                 item { Text("上面的消息") }
-                item { WidgetFrame("renderer-gone", flowchartDocument(0), {}) { Text("fallback row") } }
+                item { WidgetFrame("renderer-gone", flowchartDocument(0), null, {}) { Text("fallback row") } }
                 item { Text("下面的消息") }
             }
         }
@@ -125,7 +125,7 @@ class WidgetScrollTest {
             scrollTo = { i -> scope.launch { state.scrollToItem(i) } }
             LazyColumn(Modifier.fillMaxSize(), state = state) {
                 items(60) { i ->
-                    if (i % 4 == 2) WidgetFrame("scroll-$i", flowchartDocument(i), {}) { Text("fallback $i") }
+                    if (i % 4 == 2) WidgetFrame("scroll-$i", flowchartDocument(i), null, {}) { Text("fallback $i") }
                     else Text("消息 $i\n".repeat(6), Modifier.fillMaxWidth())
                 }
             }

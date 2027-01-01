@@ -109,7 +109,7 @@ final class DesktopUpdateTests: XCTestCase {
     func testTheRestartEndsOnItsOwnOnceTheComputerIsBack() async {
         // The phone's link outlived the computer's restart (the relay kept
         // it): no connect, resume or Settings visit asks again, yet the row
-        // must not stay on "Restarting to Update…" beside the old version.
+        // must not stay on "Restarting to update…" beside the old version.
         let backend = FakeBackend(info("update-downloaded"))
         let app = AppModel()
         app.useBackendForTesting(backend)

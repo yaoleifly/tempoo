@@ -182,21 +182,35 @@ export function applyGatewayModelHints(base: ModelCapabilities, item: unknown, o
  * and back by Magpie (X: @NotForPenny). Such a model goes on Responses; so
  * does an OpenAI model that takes both, as Alma's OpenAI provider always
  * sends Responses. A model that takes chat as it is otherwise (DeepSeek,
- * Kimi …) stays on chat, and so does a routing group (no native_endpoints).
+ * Kimi …) stays on chat.
+ *
+ * Magpie tells no native_endpoints of a routing group (auto/gpt-6.1), nor of
+ * anything to a caller with a gateway key. Such a model goes by its name:
+ * an OpenAI one on Responses, which Magpie takes for every chat model and
+ * translates for a provider that has only chat (X: @fuer9981). `magpie` is
+ * whether the provider is Magpie; an item with its label fields says so too.
  */
-export function gatewayModelApiFormat(item: unknown): 'openai-responses' | undefined {
+export function gatewayModelApiFormat(item: unknown, opts?: { magpie?: boolean }): 'openai-responses' | undefined {
     if (!item || typeof item !== 'object') return undefined;
     const m = item as Record<string, unknown>;
+    const bare = typeof m.id === 'string' ? m.id.slice(m.id.lastIndexOf('/') + 1).toLowerCase() : '';
+    const openAIs = OPENAI_OWN_MODEL.test(bare) && !bare.startsWith('gpt-oss');
+    if (m.native_endpoints === undefined && (opts?.magpie || isMagpieItem(m))) {
+        const chats = m.kind === undefined || m.kind === 'chat';
+        return openAIs && chats && !drawsOnly(bare) ? 'openai-responses' : undefined;
+    }
     const native = Array.isArray(m.native_endpoints) ? m.native_endpoints.filter((e): e is string => typeof e === 'string') : [];
     const takes = (path: string) => native.some(e => e.replace(/\/+$/, '').endsWith(path));
     if (!takes('/responses')) return undefined;
     if (!takes('/chat/completions')) return 'openai-responses';
-    const bare = typeof m.id === 'string' ? m.id.slice(m.id.lastIndexOf('/') + 1).toLowerCase() : '';
-    return OPENAI_OWN_MODEL.test(bare) && !bare.startsWith('gpt-oss') ? 'openai-responses' : undefined;
+    return openAIs ? 'openai-responses' : undefined;
 }
 
 /** OpenAI's own model names (gpt-5.5, o3, chatgpt-4o-latest, codex-mini …). */
 const OPENAI_OWN_MODEL = /^(gpt-|o\d|chatgpt-|chat-latest|codex-)/;
+
+/** An OpenAI model that has the images API alone (gpt-image-2, chatgpt-image-latest). */
+const drawsOnly = (bare: string) => /^(gpt|chatgpt)-image/.test(bare);
 
 /**
  * A custom provider's API for one model: the provider's format (apiFormat,

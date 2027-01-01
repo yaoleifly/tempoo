@@ -196,7 +196,7 @@ func TestIdleGeneratingKeepsTheChatsModelOnAStandIn(t *testing.T) {
 		want    string
 	}{{"p:other", true, "p:own"}, {"p:next", false, "p:next"}} {
 		mustExec(t, db, `UPDATE chat_threads SET is_generating = 0 WHERE id = 'th'`)
-		s.idleGenerating(ctx, db, "th", c.model, c.standIn)
+		s.idleGenerating(ctx, db, "th", c.model, "", c.standIn)
 		var model string
 		var on int
 		if err := db.QueryRow(`SELECT model, is_generating FROM chat_threads WHERE id = 'th'`).Scan(&model, &on); err != nil {

@@ -83,6 +83,9 @@ type ChatState struct {
 	// message it has on screen rather than take it down and put up another
 	// (postmortem/629).
 	SentAs map[string]string
+	// Redo is the id in Sending of a message being sent again in place of
+	// itself: what it takes the place of is not in Items (chat_redo.go).
+	Redo string
 }
 
 var (
@@ -149,6 +152,8 @@ type ChatStore struct {
 	// sentAfter: the last item the chat held when each shown message was
 	// sent (by its id): a whole page has the message only after that one.
 	sentAfter map[string]string
+	// redo is the message being sent again, if one is (chat_redo.go).
+	redo *chatRedo
 }
 
 // NewChatStore makes a store; Start begins following.
@@ -167,13 +172,14 @@ func NewChatStore(b *ChatBackend, paneID string) *ChatStore {
 func (s *ChatStore) State() ChatState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.state
+	return s.shownLocked(s.state)
 }
 
 // set applies patch under the lock, then notifies.
 func (s *ChatStore) set(patch func(st *ChatState)) {
 	s.mu.Lock()
 	patch(&s.state)
+	s.redoSettle()
 	s.state.HasOlder = s.startIndex > 0
 	s.state.Generation = s.generation
 	fn := s.OnChange

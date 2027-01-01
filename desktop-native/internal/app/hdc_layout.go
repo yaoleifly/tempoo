@@ -289,7 +289,7 @@ func hdcOlderHold(c *ui.Context, ps *hdcPaneSt, groups [][]herdr.ChatItem, first
 // the browser's scroll anchoring keeps the reader's place. It returns true on
 // the frame the measured groups enter the flow and shift the scroll offset.
 func hdcOlderMeasure(c *ui.Context, ps *hdcPaneSt, held [][]herdr.ChatItem, render func([]herdr.ChatItem), hasOlder bool, left, right, contentW float32) bool {
-	m := ui.Column(c.Key("hdc-older-measure")).Absolute().Top(0).Left(left).Gap(18).LineHeight(1.4).Opacity(0).IgnoreInput(true)
+	m := ui.Column(c.Key("hdc-older-measure")).Absolute().Top(0).Left(left).Gap(chatBlock).LineHeight(1.4).Opacity(0).IgnoreInput(true)
 	if contentW > 0 {
 		m.Width(contentW)
 	} else {
@@ -297,12 +297,12 @@ func hdcOlderMeasure(c *ui.Context, ps *hdcPaneSt, held [][]herdr.ChatItem, rend
 	}
 	f := c.Frame()
 	if ps.oldHold > 0 && len(held) == 0 && (f == 0 || f != ps.oldHoldFrame) {
-		d := m.LayoutBounds().H + 18
+		d := m.LayoutBounds().H + chatBlock
 		if ps.oldStandH > 0 {
-			d -= ps.oldStandH + 18
+			d -= ps.oldStandH + chatBlock
 		}
 		if !hasOlder {
-			d -= 22.75 + 18
+			d -= 22.75 + chatBlock
 		}
 		ps.scroll.Y = max(0, ps.scroll.Y+d)
 		ps.anchor, ps.oldHold, ps.oldHoldFrame, ps.oldHoldPrev, ps.oldStandH = nil, 0, 0, "", 0

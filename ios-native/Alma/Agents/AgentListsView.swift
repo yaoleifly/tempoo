@@ -193,6 +193,8 @@ struct SleepLeaf: View {
 /// (`ask`).
 struct PermissionMark: View {
     let mode: String
+    /// Its size where it is a button's face; nil: a caption's.
+    var size: CGFloat? = nil
     @Environment(\.colorScheme) private var scheme
 
     static func symbol(for mode: String) -> String {
@@ -224,7 +226,7 @@ struct PermissionMark: View {
 
     var body: some View {
         Image(systemName: Self.symbol(for: mode))
-            .font(.caption2)
+            .font(size.map { .system(size: $0, weight: .medium) } ?? .caption2)
             .foregroundStyle(tint)
             .accessibilityLabel(label)
     }

@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// Settings → General → Advanced "Open Log Folder" opens userData/logs,
+// Settings → General → Advanced "Open log folder" opens userData/logs,
 // making it first when nothing was logged yet.
 func TestSettingsOpenLogFolder(t *testing.T) {
 	data := t.TempDir()
@@ -20,12 +20,12 @@ func TestSettingsOpenLogFolder(t *testing.T) {
 
 	sh := newSettingsHarness(t, "general", 4000)
 	sh.frames(20)
-	if sh.tt.HasText("Open Log Folder") {
+	if sh.tt.HasText("Open log folder") {
 		t.Fatal("Open Log Folder shows while Advanced is shut")
 	}
 	sh.click(t, "Advanced")
 	sh.frames(30)
-	sh.click(t, "Open Log Folder")
+	sh.click(t, "Open log folder")
 	sh.frames(5)
 	want := filepath.Join(data, "logs")
 	if len(opened) != 1 || opened[0] != want {

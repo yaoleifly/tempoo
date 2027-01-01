@@ -30,7 +30,7 @@ func TestSettingsRowResetShowsAndRestores(t *testing.T) {
 	t.Cleanup(func() { sAdvOpen = map[string]bool{} })
 	sh := newSettingsHarness(t, "ui", 2400)
 	sh.frames(20)
-	if _, ok := resetNear(sh, "Word Wrap"); ok {
+	if _, ok := resetNear(sh, "Word wrap"); ok {
 		t.Fatal("Word Wrap shows a reset at its default")
 	}
 	if sh.a.sw.resetFor("ui.wordWrap") != nil {
@@ -39,13 +39,13 @@ func TestSettingsRowResetShowsAndRestores(t *testing.T) {
 	if sh.a.sw.resetFor("ui.noSuchSetting") != nil {
 		t.Fatal("a path with no known default has a reset")
 	}
-	sh.clickSwitch(t, "Word Wrap")
+	sh.clickSwitch(t, "Word wrap")
 	sh.waitPut(t, 1)
 	sh.frames(5)
 	if sh.a.sw.on("ui.wordWrap") {
 		t.Fatal("the switch did not turn Word Wrap off")
 	}
-	r, ok := resetNear(sh, "Word Wrap")
+	r, ok := resetNear(sh, "Word wrap")
 	if !ok {
 		t.Fatalf("no reset on Word Wrap once changed: %q", sh.tt.Texts())
 	}
@@ -56,7 +56,7 @@ func TestSettingsRowResetShowsAndRestores(t *testing.T) {
 	if !sh.a.sw.on("ui.wordWrap") {
 		t.Fatal("reset did not put Word Wrap back on")
 	}
-	if _, ok := resetNear(sh, "Word Wrap"); ok {
+	if _, ok := resetNear(sh, "Word wrap"); ok {
 		t.Fatal("the reset stayed after restoring")
 	}
 
@@ -171,10 +171,10 @@ func TestSettingsKeybindingConflicts(t *testing.T) {
 	if got := kbSCustom(s); len(got) != 1 || got[0] != side.id {
 		t.Fatalf("custom = %v", got)
 	}
-	if !sh.tt.HasText("Custom") || !sh.tt.HasText("Conflicts with Toggle Sidebar") || !sh.tt.HasText("Conflicts with Side Chat") {
+	if !sh.tt.HasText("Custom") || !sh.tt.HasText("Conflicts with Toggle sidebar") || !sh.tt.HasText("Conflicts with Side chat") {
 		t.Fatalf("no Custom / conflict lines: %q", sh.tt.Texts())
 	}
-	r, ok := resetNear(sh, "Side Chat")
+	r, ok := resetNear(sh, "Side chat")
 	if !ok {
 		t.Fatalf("no reset on the custom row: %q", sh.tt.Texts())
 	}
@@ -265,6 +265,8 @@ var movedSearchCases = []searchCase{
 	{"companion persona", "chat", "settings-chat-companion", ""},
 	{"acp agent idle timeout", "chat", "settings-chat-acp-idle-timeout", ""},
 	{"idle acp agents kept", "chat", "settings-chat-acp-max-idle", ""},
+	{"codex sessions in chats", "chat", "settings-chat-codex-ephemeral-chats", ""},
+	{"codex sessions in scheduled", "chat", "settings-chat-codex-ephemeral-scheduled", ""},
 	{"images kept in a request", "chat", "settings-chat-image-offload", ""},
 	{"picture-in-picture", "chat", "settings-chat-browser-pip", ""},
 	{"above other apps", "chat", "settings-chat-browser-pip-top", ""},

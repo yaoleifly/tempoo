@@ -18,7 +18,7 @@ import (
 // firstScreenAgents are core-source.ts FIRST_SCREEN_AGENTS: agents that
 // open on a question (Claude's and Codex's "do you trust this folder?")
 // before any turn.
-var firstScreenAgents = map[string]bool{"claude": true, "codex": true}
+var firstScreenAgents = map[string]bool{"claude": true, "codex": true, "codebuddy": true}
 
 // transcriptRecheckMs is TRANSCRIPT_RECHECK_MS: how long a found Codex
 // rollout is trusted before looking for a newer one.
@@ -33,6 +33,8 @@ type CoreStatusDeps struct {
 	Claude  *CoreClaude
 	// Sessions gives each terminal's session (sessionOf).
 	Sessions *CoreSessions
+	// CodeBuddy knows the CodeBuddys running here; nil for none.
+	CodeBuddy *CoreCodeBuddy
 	// ReadScreen wants a terminal's screen, for whether it waits on the
 	// person; answered with ScreenRead.
 	ReadScreen func(address string)
@@ -293,6 +295,8 @@ func (s *CoreStatus) transcriptFile(agent, kind, value, cwd string) string {
 		file = herdrtranscript.FindCodexTranscript(value, s.codexHomes())
 	case herdrtranscript.IsPiAgent(agent):
 		file = herdrtranscript.FindPiTranscript(kind, value, s.Deps.Home)
+	case agent == "codebuddy" && s.Deps.CodeBuddy != nil:
+		file = herdrtranscript.FindCodeBuddyTranscript(value, cwd, s.Deps.CodeBuddy.Dir)
 	}
 	if file != "" {
 		s.transcripts[key] = transcriptAt{file: file, at: s.now()}
@@ -441,6 +445,20 @@ func (s *CoreStatus) InferStatus(terminals []*jsonx.Object) {
 		if file != "" {
 			mtime, size, stOK = statFile(file)
 		}
+		run, runAt := "", 0.0
+		if agent == "codebuddy" && s.Deps.CodeBuddy != nil {
+			run, runAt = s.Deps.CodeBuddy.Run(t)
+			// It makes its session's file as it starts, before its first
+			// screen is answered: an empty one says nothing yet.
+			stOK = stOK && size > 0
+		}
+		if run == "idle" && !stOK {
+			// At its prompt with nothing said yet, or on its first screen
+			// (signing in, trusting the folder).
+			t.Set("status", statusWith(status, agent, "idle", ""))
+			waits(t, address, status, agent)
+			continue
+		}
 		if agent != "" && !stOK && firstScreenAgents[agent] {
 			// No turn yet: the agent may be on its first screen, asking
 			// whether to trust the folder. That waits on the person, so
@@ -471,6 +489,28 @@ func (s *CoreStatus) InferStatus(terminals []*jsonx.Object) {
 			s.turns[address] = entry
 		}
 		turn := entry.turn
+		if run == "idle" && entry.written > runAt {
+			run = "" // written since it said so
+		}
+		if run != "" {
+			// CodeBuddy says it itself.
+			said := Turn{State: "idle"}
+			if turn != nil {
+				said = *turn
+			}
+			switch {
+			case run == "idle":
+				if said.Asks = false; said.State != "idle" {
+					said.State = "done"
+				}
+			case run == "waiting_for_permission":
+				said.State = "blocked"
+			default:
+				said.State = "working"
+			}
+			said.ToolPending = false
+			turn = &said
+		}
 		if turn == nil {
 			continue
 		}
@@ -507,7 +547,7 @@ func (s *CoreStatus) InferStatus(terminals []*jsonx.Object) {
 			if s.asking[address] {
 				state = "blocked"
 			}
-		} else {
+		} else if state != "blocked" {
 			delete(s.asking, address)
 		}
 		if state != entry.state {
@@ -551,6 +591,21 @@ func (s *CoreStatus) InferStatus(terminals []*jsonx.Object) {
 			delete(s.screenAskedAt, a)
 		}
 	}
+}
+
+// CodeBuddyWorks is whether the CodeBuddy in t is on a turn, not waiting to be
+// allowed something: as it says, else as its session was last read.
+func (s *CoreStatus) CodeBuddyWorks(t *jsonx.Object) bool {
+	if s.Deps.CodeBuddy == nil {
+		return false
+	}
+	if run, _ := s.Deps.CodeBuddy.Run(t); run != "" {
+		return run != "idle" && run != "waiting_for_permission"
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.turns[addressOf(t)]
+	return e != nil && e.state == "working"
 }
 
 // idleAt is claudeIdleAt: when the Claude in a terminal last said it was

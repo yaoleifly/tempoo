@@ -1416,6 +1416,146 @@
      ]
     }
    ]
+  },
+  {
+   "name": "renaming and moving the tabs of another computer",
+   "layout": {
+    "value": {
+     "spaces": [
+      {
+       "id": "sp1",
+       "folder": "/w",
+       "name": "one",
+       "tabs": [
+        {
+         "id": "tb1",
+         "name": "mine",
+         "root": {
+          "id": "tb1",
+          "type": "row",
+          "children": [
+           {
+            "id": "p1",
+            "type": "block",
+            "content": {
+             "terminal": "t1"
+            }
+           }
+          ]
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "version": 4
+   },
+   "terminals": [
+    {
+     "address": "box/t2",
+     "state": "live",
+     "labels": {
+      "herdr.space": "sps"
+     },
+     "cwd": "/srv/app"
+    },
+    {
+     "address": "box/t3",
+     "state": "live",
+     "labels": {
+      "herdr.space": "sps",
+      "herdr.tab": "tbx"
+     },
+     "cwd": "/srv/app"
+    },
+    {
+     "address": "box/t4",
+     "state": "live",
+     "labels": {
+      "herdr.space": "sps",
+      "herdr.tab": "tbx"
+     },
+     "cwd": "/srv/app"
+    },
+    {
+     "address": "t1",
+     "state": "live",
+     "labels": {
+      "herdr.space": "sp1"
+     },
+     "cwd": "/w"
+    },
+    {
+     "address": "box/t5",
+     "state": "live",
+     "labels": {
+      "herdr.space": "sp1"
+     },
+     "cwd": "/srv/app"
+    }
+   ],
+   "machines": [
+    {
+     "name": "box",
+     "target": "ssh box"
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "tab.rename",
+      {
+       "tab_id": "hc:tbx",
+       "label": "Site"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.rename",
+      {
+       "tab_id": "hc:new-box/t2",
+       "label": "Shell"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.move",
+      {
+       "tab_id": "hc:tbx",
+       "insert_index": 0
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.move",
+      {
+       "tab_id": "hc:new-box/t5",
+       "insert_index": 0
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.rename",
+      {
+       "tab_id": "hc:tb1",
+       "label": "ours"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.rename",
+      {
+       "tab_id": "hc:gone",
+       "label": "x"
+      }
+     ]
+    }
+   ]
   }
  ]
 }

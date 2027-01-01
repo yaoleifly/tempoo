@@ -93,9 +93,9 @@ func TestBotDMHerdrCards(t *testing.T) {
 			t.Errorf("%d cards for %s, want %d: %q", got, title, n, tt.Texts())
 		}
 	}
-	for _, want := range []string{"New herdr chat · alma", "herdr chat, continued · alma", "herdr chat · alma"} {
+	for _, want := range []string{"alma", "Working", "Done"} {
 		if !tt.HasText(want) {
-			t.Errorf("no %q card: %q", want, tt.Texts())
+			t.Errorf("no card says %q: %q", want, tt.Texts())
 		}
 	}
 	cards := 0

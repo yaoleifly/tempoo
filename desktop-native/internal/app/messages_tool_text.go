@@ -427,11 +427,15 @@ func (a *App) msgTextWithArtifacts(c *ui.Context, p *theme.Palette, ts *threadSt
 		return false
 	}
 	md := a.msgMarkdown(p)
+	top := float32(0)
+	if idx > 0 && m.Role() == "assistant" {
+		top = chatHeadPad(text)
+	}
 	byID := map[string]*msgArtifact{}
 	for i := range arts {
 		byID[arts[i].id] = &arts[i]
 	}
-	prose := ui.Column(c).Padding(6.5, 0)
+	prose := ui.Column(c).Gap(chatBlock).Padding(top, 0, 0, 0)
 	a.w5ProseW(c, prose.LayoutBounds()) // w5_media.go: images within text fit it
 	prose.Children(func() {
 		last := 0
@@ -463,7 +467,7 @@ func (a *App) msgTextWithArtifacts(c *ui.Context, p *theme.Palette, ts *threadSt
 // msgArtifactIndicator is ArtifactIndicator: a click opens the artifact
 // in the panel (apOpenMsgArtifact).
 func (a *App) msgArtifactIndicator(c *ui.Context, p *theme.Palette, art *msgArtifact, md *msgUIState) {
-	ui.Column(c).Margin(9.75, 0).Gap(6.5).AlignItems(ui.Start).Children(func() {
+	ui.Column(c).Gap(6.5).AlignItems(ui.Start).Children(func() {
 		b := ui.ButtonBase(c).Gap(6.5).AlignItems(ui.Center).Padding(4.875, 9.75).Radius(8.125).
 			Border(1, p.Primary.Alpha(.2)).Background(p.Primary.Alpha(.05)).Label(art.title).Cursor(ui.CursorPointer)
 		hov := b.Hovered()

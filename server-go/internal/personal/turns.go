@@ -494,10 +494,10 @@ func (a *Agent) notifyLocked(ctx context.Context, text string, meta, push *jsonx
 // that cannot be written there goes to the main conversation instead.
 func (a *Agent) notifyToLocked(ctx context.Context, to, text string, meta, push *jsonx.Object, onPosted string, replyTo any) {
 	main := a.mainThreadIDLocked(ctx)
-	if main == "" {
+	if to == "" && main == "" {
 		return
 	}
-	if to == main {
+	if to != "" && to == main {
 		to = ""
 	}
 	n := jsonx.NewObject()
@@ -513,28 +513,35 @@ func (a *Agent) notifyToLocked(ctx context.Context, to, text string, meta, push 
 	if onPosted != "" {
 		n.Set("onPosted", onPosted)
 	}
-	if q, ok := jsonx.AsObject(replyTo); ok && (q.Val("threadId") == main || (to != "" && q.Val("threadId") == to)) {
+	if q, ok := jsonx.AsObject(replyTo); ok && ((main != "" && q.Val("threadId") == main) || (to != "" && q.Val("threadId") == to)) {
 		n.Set("replyTo", q)
 	}
 	a.st.queue = append(a.st.queue, n)
 	a.save()
 	a.flushLocked(ctx)
 	if len(a.st.queue) > 0 {
-		log.Printf("[Personal] notice for main thread %s queued (%d pending); will retry", main, len(a.st.queue))
+		target := to
+		if target == "" {
+			target = main
+		}
+		log.Printf("[Personal] notice for thread %s queued (%d pending); will retry", target, len(a.st.queue))
 	}
 }
 
 func (a *Agent) flushLocked(ctx context.Context) {
-	main := a.mainThreadIDLocked(ctx)
-	if a.host == nil || main == "" {
+	if a.host == nil {
 		return
 	}
+	main := a.mainThreadIDLocked(ctx)
 	failed := false
 	for len(a.st.queue) > 0 {
 		n := a.st.queue[0]
 		to := sv(n, "threadId")
 		if to == "" {
 			to = main
+		}
+		if to == "" {
+			return
 		}
 		var replyTo any
 		if q, ok := jsonx.AsObject(n.Val("replyTo")); ok && q.Val("threadId") == to {
@@ -555,7 +562,7 @@ func (a *Agent) flushLocked(ctx context.Context) {
 			a.save()
 		}
 		id, err := a.host.PostNotice(ctx, to, jsonx.ToString(n.Val("text")), key, meta, replyTo)
-		if id == "" && err != nil && to != main {
+		if id == "" && err != nil && to != main && main != "" {
 			// The conversation it reports to is gone or refused it: the
 			// main conversation still gets it, and the queue moves on.
 			log.Printf("[Personal] notice for thread %s failed (%v); posting it to the main thread", to, err)
@@ -717,7 +724,8 @@ func (a *Agent) finishRunLocked(ctx context.Context, run *jsonx.Object, status s
 		skipReport("report_results_off", true)
 		return
 	}
-	if a.mainThreadIDLocked(ctx) == "" {
+	reportTo := sv(run, "reportThreadId")
+	if reportTo == "" && a.mainThreadIDLocked(ctx) == "" {
 		skipReport("no_main_thread", true)
 		return
 	}
@@ -750,10 +758,14 @@ func (a *Agent) finishRunLocked(ctx context.Context, run *jsonx.Object, status s
 			said = "I couldn't finish “" + title + "”: " + Clip(e, 300)
 		}
 	}
-	meta := herdrMeta(obj("type", "message", "runId", rid, "kind", run.Val("kind"), "jobId?", jsonx.ToString(run.Val("jobId")), "status", status, "title", run.Val("title"), "threadId", run.Val("threadId")), run.Val("herdr"))
-	// A bot ask from a project conversation reports back there
+	meta := herdrMeta(obj("type", "message", "runId", rid, "kind", run.Val("kind"), "jobId?", jsonx.ToString(run.Val("jobId")), "botId?", sv(run, "botId"), "status", status, "title", run.Val("title"), "threadId", run.Val("threadId")), run.Val("herdr"))
+	pushTitle := sv(run, "botName")
+	if pushTitle == "" {
+		pushTitle = "Alma"
+	}
+	// A bot ask or bot herdr follow-up reports back to its own conversation
 	// (reportThreadId), not into the main conversation (Discord: jujuxia).
-	a.notifyToLocked(ctx, sv(run, "reportThreadId"), said, meta, obj("title", "Alma", "body", Clip(said, 140)), "run:"+jsonx.ToString(rid), run.Val("replyTo"))
+	a.notifyToLocked(ctx, reportTo, said, meta, obj("title", pushTitle, "body", Clip(said, 140)), "run:"+jsonx.ToString(rid), run.Val("replyTo"))
 }
 
 // speaksCJKLocked: Settings → General → Language when it names one, else
@@ -893,7 +905,7 @@ type DispatchInput struct {
 	Origin, Note string
 	// Multi-bot metadata (optional): binds this background run to a specific
 	// bot profile and optionally to a Bot Room Goal Blackboard task.
-	BotID, RoomThreadID, GoalTaskID, ReportThreadID string
+	BotID, BotName, RoomThreadID, GoalTaskID, ReportThreadID string
 }
 
 // Dispatch is dispatch(): a new work thread for a big job.
@@ -981,6 +993,9 @@ func (a *Agent) dispatchLocked(ctx context.Context, in DispatchInput) (*jsonx.Ob
 	}
 	if in.BotID != "" {
 		fields.Set("botId", in.BotID)
+	}
+	if in.BotName != "" {
+		fields.Set("botName", in.BotName)
 	}
 	if in.RoomThreadID != "" {
 		fields.Set("roomThreadId", in.RoomThreadID)
@@ -1314,6 +1329,10 @@ type HerdrWatch struct {
 	// StartedAt is when the follow began (ms); ProjectID the project its threads go in.
 	StartedAt float64
 	ProjectID string
+	// Multi-bot ownership (optional): when set, the follow-up runs under BotID
+	// (and RoomThreadID for a Bot Room) and reports back to ThreadID instead of
+	// the default Personal Agent main thread.
+	BotID, BotName, RoomThreadID, Model string
 }
 
 // HerdrStopped is herdrStopped; brief is watch.ts stopBrief(stop), made by Node.
@@ -1321,12 +1340,27 @@ func (a *Agent) HerdrStopped(ctx context.Context, brief string, w HerdrWatch, co
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	main := a.mainThreadIDLocked(ctx)
-	if main == "" || w.ThreadID != main {
-		return nil
+	isBotWatch := w.BotID != "" || w.RoomThreadID != ""
+	targetThread := main
+	if isBotWatch {
+		if w.ThreadID == "" || a.host == nil || !a.host.ThreadExists(ctx, w.ThreadID) {
+			return nil
+		}
+		targetThread = w.ThreadID
+	} else {
+		if main == "" || w.ThreadID != main {
+			return nil
+		}
 	}
 	lines := []string{brief}
 	if contextFile != "" {
-		lines = append(lines, "", ConversationFileNote(contextFile, "The main conversation so far"))
+		what := "The main conversation so far"
+		if w.RoomThreadID != "" {
+			what = "The Bot Room conversation so far"
+		} else if w.BotID != "" {
+			what = "The conversation so far"
+		}
+		lines = append(lines, "", ConversationFileNote(contextFile, what))
 	}
 	herdr := obj("paneId", w.PaneID, "workspaceId?", w.WorkspaceID)
 	// All of it is Alma's own brief: the thread shows it as a system note.
@@ -1334,10 +1368,27 @@ func (a *Agent) HerdrStopped(ctx context.Context, brief string, w HerdrWatch, co
 	var run *jsonx.Object
 	var err error
 	// Every stop of one follow is looked at in one thread (Discord: lioders).
-	if prev := a.followUpRunLocked(ctx, w, main); prev != nil {
+	if prev := a.followUpRunLocked(ctx, w, targetThread); prev != nil {
 		run, err = a.followUpAgainLocked(ctx, prev, task)
 	} else {
-		run, err = a.dispatchLocked(ctx, DispatchInput{Title: Clip("herdr · "+w.Workspace, 60), Task: task, SourceThreadID: main, Busy: true, FollowUp: true, Herdr: herdr, ProjectID: w.ProjectID})
+		reportTo := ""
+		if targetThread != main {
+			reportTo = targetThread
+		}
+		run, err = a.dispatchLocked(ctx, DispatchInput{
+			Title:          Clip("herdr · "+w.Workspace, 60),
+			Task:           task,
+			Model:          w.Model,
+			SourceThreadID: targetThread,
+			Busy:           true,
+			FollowUp:       true,
+			Herdr:          herdr,
+			ProjectID:      w.ProjectID,
+			BotID:          w.BotID,
+			BotName:        w.BotName,
+			RoomThreadID:   w.RoomThreadID,
+			ReportThreadID: reportTo,
+		})
 	}
 	if err == nil {
 		return run.Clone()
@@ -1347,13 +1398,21 @@ func (a *Agent) HerdrStopped(ctx context.Context, brief string, w HerdrWatch, co
 	if a.speaksCJKLocked(ctx, w.Task) {
 		said = "「" + w.Workspace + "」里的 herdr 对话停下了，可能在等你回答，去看一眼？"
 	}
-	a.notifyLocked(ctx, said, herdrMeta(obj("type", "message", "status", "progress", "title", w.Workspace), herdr), obj("title", "Alma", "body", Clip(said, 140)), "", nil)
+	pushTitle := w.BotName
+	if pushTitle == "" {
+		pushTitle = "Alma"
+	}
+	reportTo := ""
+	if targetThread != main {
+		reportTo = targetThread
+	}
+	a.notifyToLocked(ctx, reportTo, said, herdrMeta(obj("type", "message", "status", "progress", "title", w.Workspace, "botId?", w.BotID), herdr), obj("title", pushTitle, "body", Clip(said, 140)), "", nil)
 	return nil
 }
 
 // followUpRunLocked is the run that looked at an earlier stop of this follow
 // (begun since it started), while its thread is still there.
-func (a *Agent) followUpRunLocked(ctx context.Context, w HerdrWatch, main string) *jsonx.Object {
+func (a *Agent) followUpRunLocked(ctx context.Context, w HerdrWatch, targetThread string) *jsonx.Object {
 	if a.host == nil {
 		return nil
 	}
@@ -1363,8 +1422,11 @@ func (a *Agent) followUpRunLocked(ctx context.Context, w HerdrWatch, main string
 		if h == nil || sv(h, "paneId") != w.PaneID || sv(h, "workspaceId") != w.WorkspaceID {
 			continue
 		}
+		if sv(r, "botId") != w.BotID || sv(r, "roomThreadId") != w.RoomThreadID {
+			continue
+		}
 		thread := sv(r, "threadId")
-		if thread == "" || thread == main || !a.host.ThreadExists(ctx, thread) {
+		if thread == "" || thread == targetThread || !a.host.ThreadExists(ctx, thread) {
 			return nil
 		}
 		t, err := parseISO(sv(r, "startedAt"))

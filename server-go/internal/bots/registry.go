@@ -1143,10 +1143,10 @@ func (r *Registry) DeleteBot(ctx context.Context, idOrSlug string) error {
 	if bot.IsDefault || bot.ID == DefaultBotID {
 		return berr(400, "The default Alma bot cannot be deleted")
 	}
-	// The connection runs without PRAGMA foreign_keys, so the schema's
-	// ON DELETE CASCADE / SET NULL never fire: clear the bot's room seats
-	// and group memberships here, and hand a room it led to its next member
-	// (as RemoveRoomMember does), or rooms keep a ghost member and lead.
+	// The bot's room seats and group memberships go here, before the schema's
+	// ON DELETE CASCADE / SET NULL would take them: a room it led is handed to
+	// its next member (as RemoveRoomMember does), where SET NULL would leave
+	// it without a lead.
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

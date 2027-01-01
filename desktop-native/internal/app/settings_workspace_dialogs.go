@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 type wsPickerState struct {
 	dlg        g2Dialog
 	hosts      []api.WSRemoteHost
+	computers  []api.WSComputer // the agents page's, not registered here yet
 	cfgHosts   []api.WSSshConfigHost
 	active     *api.WSRemoteHost
 	browse     *api.WSBrowse
@@ -60,14 +62,39 @@ func (a *App) wsOpenPicker(st *wsState) {
 	go func() {
 		hosts, err := client.WSRemoteHosts(a.ctx)
 		cfg, _ := client.WSSshConfigHosts(a.ctx)
+		pcs, _ := client.WSComputers(a.ctx)
 		a.update(func() {
 			if err != nil {
 				pk.err = wsErrMsg(err)
 				return
 			}
-			pk.hosts, pk.cfgHosts = hosts, cfg
+			pk.hosts = hosts
+			pk.computers, pk.cfgHosts = wsNewComputers(hosts, pcs, cfg)
 		})
 	}()
+}
+
+// wsNewComputers is the agents page's computers that aren't among the hosts,
+// and the ssh config's aliases without the ones those go by.
+func wsNewComputers(hosts []api.WSRemoteHost, pcs []api.WSComputer, cfg []api.WSSshConfigHost) ([]api.WSComputer, []api.WSSshConfigHost) {
+	at := map[string]bool{}
+	for _, h := range hosts {
+		at[h.SSHTarget] = true
+	}
+	var fresh []api.WSComputer
+	for _, m := range pcs {
+		if !at[m.Target] {
+			at[m.Target] = true
+			fresh = append(fresh, m)
+		}
+	}
+	var rest []api.WSSshConfigHost
+	for _, h := range cfg {
+		if !at[h.Alias] {
+			rest = append(rest, h)
+		}
+	}
+	return fresh, rest
 }
 
 func (a *App) wsBrowseTo(pk *wsPickerState, host api.WSRemoteHost, path string) {
@@ -99,14 +126,14 @@ func (a *App) wsPickHost(pk *wsPickerState, h api.WSRemoteHost) {
 	a.wsBrowseTo(pk, h, "")
 }
 
-func (a *App) wsCreateAndPick(pk *wsPickerState, target, source string, after func()) {
+func (a *App) wsCreateAndPick(pk *wsPickerState, name, target, source string, after func()) {
 	pk.err = ""
 	client := a.client
 	if client == nil {
 		return
 	}
 	go func() {
-		h, err := client.WSCreateRemoteHost(a.ctx, target, source)
+		h, err := client.WSCreateRemoteHost(a.ctx, name, target, source)
 		a.update(func() {
 			if err != nil {
 				var we *api.WSError
@@ -181,10 +208,8 @@ func (a *App) wsPickerDialog(c *ui.Context, p *theme.Palette, st *wsState) {
 		if pk.active != nil {
 			title, desc = pk.active.Name, T("workspace.remote.browseDescription", "")
 		}
-		g2DialogHeader(c, p, title, desc, func() {
-			ui.Icon(c, siWsServer).Size(13, 13).Shrink(0).TextColor(dialogTitleFg(p))
-		})
-		ui.Column(c).Padding(sgStep4, sgStep20).Gap(sgStep10).Children(func() {
+		g2DialogHeader(c, p, title, desc)
+		ui.Column(c).Padding(sgStep6, sgStep16).Gap(sgStep10).Children(func() {
 			if pk.err != "" {
 				ui.Text(c, pk.err).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).
 					Padding(sgStep6, sgStep10).Radius(radiusMd).Border(1, p.Destructive.Alpha(0.4)).Background(p.Destructive.Alpha(0.05))
@@ -201,7 +226,7 @@ func (a *App) wsPickerDialog(c *ui.Context, p *theme.Palette, st *wsState) {
 			}
 			if pk.active != nil {
 				dis := pk.browse == nil || pk.loading || pk.confirming
-				if wsButtonSpin(c, p, T("workspace.remote.useThisFolder", "Use This Folder"), dis, pk.confirming).Clicked() {
+				if wsButtonSpin(c, p, T("workspace.remote.useThisFolder", "Use this folder"), dis, pk.confirming).Clicked() {
 					a.wsConfirmFolder(st)
 				}
 			}
@@ -217,32 +242,33 @@ func wsButtonSpin(c *ui.Context, p *theme.Palette, label string, disabled, spin 
 	return wsButton(c, p, btnPrimary, nil, 4.875, label, swControlH, disabled, true)
 }
 
-func dialogTitleFg(p *theme.Palette) ui.Color {
-	if p.Dark {
-		return ui.Hex("#e5e7eb")
-	}
-	return ui.Hex("#374151")
-}
-
 func (a *App) wsPickerHosts(c *ui.Context, p *theme.Palette, pk *wsPickerState) {
 	T := i18n.T
 	ui.Scroll(c.Key("ws-picker-hosts")).MaxHeight(320).Children(func() {
 		ui.Column(c).Gap(sgStep4).Children(func() {
-			for _, h := range pk.hosts {
-				h := h
-				b := wsListButton(c.Key("h-"+h.ID), p, h.Name, 6.5, 8.125, radiusMd, false)
+			host := func(key, name, target string) ui.Element {
+				b := wsListButton(c.Key(key), p, name, 6.5, 8.125, radiusMd, false)
 				b.Children(func() {
 					ui.Icon(c, siWsServer).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
-					ui.Text(c, h.Name).Grow(1).Shrink(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
-					ui.Text(c, h.SSHTarget).Shrink(1).MaxWidth(130).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1)
+					ui.Text(c, name).Grow(1).Shrink(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
+					ui.Text(c, target).Shrink(1).MaxWidth(130).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1)
 				})
-				if b.Clicked() {
+				return b
+			}
+			for _, h := range pk.hosts {
+				if host("h-"+h.ID, h.Name, h.SSHTarget).Clicked() {
 					a.wsPickHost(pk, h)
 				}
 			}
+			for _, m := range pk.computers {
+				if host("pc-"+m.Name, m.Name, m.Target).Clicked() {
+					a.wsCreateAndPick(pk, m.Name, m.Target, "", func() {
+						pk.computers = slices.DeleteFunc(slices.Clone(pk.computers), func(x api.WSComputer) bool { return x.Target == m.Target })
+					})
+				}
+			}
 			if len(pk.cfgHosts) > 0 {
-				ui.Text(c, strings.ToUpper(T("workspace.remote.fromSshConfig", "From ~/.ssh/config"))).FontSize(11).FontWeight(500).
-					LineHeight(16.5/11).LetterSpacing(0.025*11).TextColor(p.MutedForeground).Padding(sgStep6, sgStep6, sgStep4, sgStep6)
+				mgLabelText(c, p, T("workspace.remote.fromSshConfig", "From ~/.ssh/config")).Padding(sgStep6, sgStep6, sgStep4, sgStep6)
 				for _, ch := range pk.cfgHosts {
 					ch := ch
 					b := wsListButton(c.Key("cfg-"+ch.Alias), p, ch.Alias, 6.5, 8.125, radiusMd, false)
@@ -257,7 +283,7 @@ func (a *App) wsPickerHosts(c *ui.Context, p *theme.Palette, pk *wsPickerState) 
 					})
 					if b.Clicked() {
 						alias := ch.Alias
-						a.wsCreateAndPick(pk, alias, "ssh_config", func() {
+						a.wsCreateAndPick(pk, "", alias, "ssh_config", func() {
 							out := pk.cfgHosts[:0:0]
 							for _, x := range pk.cfgHosts {
 								if x.Alias != alias {
@@ -269,7 +295,7 @@ func (a *App) wsPickerHosts(c *ui.Context, p *theme.Palette, pk *wsPickerState) 
 					}
 				}
 			}
-			if len(pk.hosts) == 0 && len(pk.cfgHosts) == 0 && !pk.manual {
+			if len(pk.hosts) == 0 && len(pk.computers) == 0 && len(pk.cfgHosts) == 0 && !pk.manual {
 				ui.Text(c, T("workspace.remote.noHosts", "")).FontSize(textXs).LineHeight(lhXs).TextAlign(ui.Center).
 					TextColor(p.MutedForeground).Padding(sgStep12, sgStep6)
 			}
@@ -281,7 +307,7 @@ func (a *App) wsPickerHosts(c *ui.Context, p *theme.Palette, pk *wsPickerState) 
 						if t == "" {
 							return
 						}
-						a.wsCreateAndPick(pk, t, "", func() { pk.manualText, pk.manual = "", false })
+						a.wsCreateAndPick(pk, "", t, "", func() { pk.manualText, pk.manual = "", false })
 					}
 					if in.Submitted() {
 						submit()
@@ -293,7 +319,7 @@ func (a *App) wsPickerHosts(c *ui.Context, p *theme.Palette, pk *wsPickerState) 
 				return
 			}
 			b := ui.ButtonBase(c.Key("ws-add-manual")).FillWidth().Padding(sgStep6).Gap(sgStep8).AlignItems(ui.Center).Radius(radiusMd).
-				Label(T("workspace.remote.addHost", "Add host manually...")).Transition(colorFade(hoverDuration))
+				Label(T("workspace.remote.addHost", "Add host manually…")).Transition(colorFade(hoverDuration))
 			fg := p.MutedForeground
 			if b.Hovered() {
 				b.Background(p.Muted)
@@ -301,7 +327,7 @@ func (a *App) wsPickerHosts(c *ui.Context, p *theme.Palette, pk *wsPickerState) 
 			}
 			b.Children(func() {
 				ui.Icon(c, siWsPlus).Size(13, 13).Shrink(0).TextColor(fg)
-				ui.Text(c, T("workspace.remote.addHost", "Add host manually...")).Grow(1).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1)
+				ui.Text(c, T("workspace.remote.addHost", "Add host manually…")).Grow(1).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1)
 			})
 			if b.Clicked() {
 				pk.manual = true
@@ -538,11 +564,9 @@ func (a *App) wsPinsDialog(c *ui.Context, p *theme.Palette, st *wsState) {
 		a.wsPinsSearch(ps)
 	}
 	ps.dlg.show(c.Key("ws-pins"), p, 520, func() {
-		g2DialogHeader(c, p, T("workspace.pins.title", "Pinned references — {{name}}", "name", ps.name),
-			T("workspace.pins.description", ""), func() {
-				ui.Icon(c, siWsPin).Size(16, 16).Shrink(0).TextColor(dialogTitleFg(p))
-			})
-		col := ui.Column(c).Padding(0, sgStep20, sgStep20, sgStep20).Gap(sgStep10)
+		g2DialogHeader(c, p, T("workspace.pins.title", "Pinned references in {{name}}", "name", ps.name),
+			T("workspace.pins.description", ""))
+		col := ui.Column(c).Padding(sgStep6, sgStep16, sgStep16, sgStep16).Gap(sgStep10)
 		col.Children(func() {
 			if ps.loading {
 				ui.Row(c).Padding(sgStep20, 0).Justify(ui.Center).Children(func() { g2Spinner(c, col, 13, p.MutedForeground) })

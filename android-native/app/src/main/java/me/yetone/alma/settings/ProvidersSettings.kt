@@ -250,7 +250,7 @@ internal fun ProvidersSettings(app: AppModel, store: ProvidersStore) {
     SettingsPageScaffold(
         "Providers",
         trailing = {
-            NavCircleButton("plus", "Add Provider", enabled = store.list != null && app.status.isOnline) {
+            NavCircleButton("plus", "Add provider", enabled = store.list != null && app.status.isOnline) {
                 nav?.push(ProvidersStore.ADD)
             }
         },
@@ -413,10 +413,10 @@ internal fun ProviderDetail(app: AppModel, store: ProvidersStore, id: String) {
         }
         if (!p.isPlugin && !p.isACP) {
             IosSection {
-                val keyPrompt = if (p.hasKey) (if (p.keyHint.isEmpty()) "••••••••" else "••••" + p.keyHint) else "API Key"
-                FieldRow(key, { key = it }, keyPrompt, secure = true, tag = "provider.apiKey", onDone = ::saveKey)
+                val keyPrompt = if (p.hasKey) (if (p.keyHint.isEmpty()) "••••••••" else "••••" + p.keyHint) else "API key"
+                SettingsField(key, { key = it }, keyPrompt, secure = true, tag = "provider.apiKey", onDone = ::saveKey)
                 val dirty = key.isNotEmpty() || baseURL != p.baseURL
-                FieldRow(baseURL, { baseURL = it }, "Base URL", url = true, separator = dirty, onDone = ::saveBaseURL)
+                SettingsField(baseURL, { baseURL = it }, "Base URL", url = true, separator = dirty, onDone = ::saveBaseURL)
                 if (dirty) {
                     IosRow(
                         onClick = {
@@ -485,13 +485,13 @@ internal fun ProviderDetail(app: AppModel, store: ProvidersStore, id: String) {
                         },
                         separator = !p.isPlugin,
                     ) {
-                        T("Fetch Models", IosFont.body, if (busy == null && online) Theme.accent else Sys.tertiaryLabel, Modifier.weight(1f), maxLines = 1)
+                        T("Fetch models", IosFont.body, if (busy == null && online) Theme.accent else Sys.tertiaryLabel, Modifier.weight(1f), maxLines = 1)
                         if (busy == "fetch") Spinner()
                     }
                 }
                 if (!p.isPlugin) {
                     IosRow(onClick = { if (online) addingModel = true }, separator = false) {
-                        T("Add Model…", IosFont.body, if (online) Theme.accent else Sys.tertiaryLabel, maxLines = 1)
+                        T("Add model…", IosFont.body, if (online) Theme.accent else Sys.tertiaryLabel, maxLines = 1)
                     }
                 }
             }
@@ -503,7 +503,7 @@ internal fun ProviderDetail(app: AppModel, store: ProvidersStore, id: String) {
                 val format = p.apiFormat.ifEmpty { "openai-chat" }
                 Box {
                     IosRow(onClick = { open = true }) {
-                        T("API Format", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                        T("API format", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                         T(ProviderAPIFormat.title(format), IosFont.body, Sys.secondaryLabel, maxLines = 1)
                         Spacer(Modifier.width(SettingsGrid.menuGlyphGapX))
                         Sym("chevron.up.chevron.down", IosFont.footnote, Sys.secondaryLabel)
@@ -550,12 +550,12 @@ internal fun ProviderDetail(app: AppModel, store: ProvidersStore, id: String) {
                 },
                 separator = !p.isPlugin,
             ) {
-                T("Test Connection", IosFont.body, if (busy == null && online) Theme.accent else Sys.tertiaryLabel, Modifier.weight(1f), maxLines = 1)
+                T("Test connection", IosFont.body, if (busy == null && online) Theme.accent else Sys.tertiaryLabel, Modifier.weight(1f), maxLines = 1)
                 if (busy == "test") Spinner()
             }
             if (!p.isPlugin) {
                 IosRow(onClick = { confirmDelete = true }, separator = false) {
-                    T("Delete Provider", IosFont.body, Sys.red, maxLines = 1)
+                    T("Delete provider", IosFont.body, Sys.red, maxLines = 1)
                 }
             }
         }
@@ -565,7 +565,7 @@ internal fun ProviderDetail(app: AppModel, store: ProvidersStore, id: String) {
 
     if (addingModel) {
         IosAlert(
-            title = "Add Model",
+            title = "Add model",
             buttons = listOf(
                 AlertButton("Cancel", AlertButton.Role.Cancel) { newModel = ""; addingModel = false },
                 AlertButton("Add") { addingModel = false; addModel() },
@@ -637,7 +637,7 @@ internal fun AddProviderPage(app: AppModel, store: ProvidersStore) {
     }
 
     SettingsPageScaffold(
-        "Add Provider",
+        "Add provider",
         trailing = {
             if (busy) Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Spinner() }
             else NavTextButton("Add", prominent = true, enabled = canAdd) { if (canAdd) add() }
@@ -669,16 +669,16 @@ internal fun AddProviderPage(app: AppModel, store: ProvidersStore) {
             }
             val showKey = !kind.noKey || kind.id == "magpie"
             val showURL = kind.needsBaseURL || kind.baseURL.isNotEmpty()
-            if (kind.isCustomKind) FieldRow(name, { name = it }, "Name", words = true, tag = "addProvider.name", separator = showKey || showURL)
-            if (showKey) FieldRow(key, { key = it }, if (kind.noKey) "API Key (optional)" else "API Key", secure = true, tag = "addProvider.apiKey", separator = showURL)
-            if (showURL) FieldRow(baseURL, { baseURL = it }, "Base URL", url = true, tag = "addProvider.baseURL", separator = false)
+            if (kind.isCustomKind) SettingsField(name, { name = it }, "Name", words = true, tag = "addProvider.name", separator = showKey || showURL)
+            if (showKey) SettingsField(key, { key = it }, if (kind.noKey) "API key (optional)" else "API key", secure = true, tag = "addProvider.apiKey", separator = showURL)
+            if (showURL) SettingsField(baseURL, { baseURL = it }, "Base URL", url = true, tag = "addProvider.baseURL", separator = false)
         }
         if (kind.isCustomKind) {
             IosSection {
                 var open by remember { mutableStateOf(false) }
                 Box {
                     IosRow(onClick = { open = true }, separator = false) {
-                        T("API Format", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                        T("API format", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                         T(ProviderAPIFormat.title(apiFormat), IosFont.body, Sys.secondaryLabel, maxLines = 1)
                         Spacer(Modifier.width(SettingsGrid.menuGlyphGapX))
                         Sym("chevron.up.chevron.down", IosFont.footnote, Sys.secondaryLabel)
@@ -699,7 +699,7 @@ internal fun AddProviderPage(app: AppModel, store: ProvidersStore) {
 
 /** A text field filling a row, its prompt shown while empty. */
 @Composable
-private fun FieldRow(
+internal fun SettingsField(
     value: String,
     onChange: (String) -> Unit,
     placeholder: String,

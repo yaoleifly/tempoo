@@ -90,7 +90,7 @@ func (a *App) w7ChRemount(st *chState, tab string) {
 		b.input, b.workspace, b.prompt = "", "", ""
 		b.editKey, b.editDraft = "", ""
 		b.chanOpen, b.chanSearch, b.chanFocused = false, "", false
-		b.selOpen, b.selHi = false, 0
+		b.adding = false
 		if b.asked {
 			a.chLoadKnown(b, platform)
 		}

@@ -959,7 +959,8 @@ export class DiscordBridge {
                     break;
                 }
                 case 'continue': {
-                    await this.sendMessageDedup(channelId, runContinueCommand('en', 'discord', channelId, userId, args, !!isGuild));
+                    const who = { owner: this.getOwnerInfo().discordId, key: 'discord_id' };
+                    await this.sendMessageDedup(channelId, runContinueCommand('en', 'discord', channelId, userId, args, !!isGuild, who));
                     break;
                 }
                 case 'new': {

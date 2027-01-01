@@ -5,7 +5,6 @@ package app
 // on it (X: @databottle). With one computer the list is as it was.
 
 import (
-	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -104,7 +103,8 @@ func (a *App) hdsComputers(c *ui.Context, p *theme.Palette, sel hdsSel, list []h
 				s.tree.set(key, !closed)
 			}
 			if hdsReveal(c, "in", !closed && len(m.parts) > 0, func(b ui.Element) {
-				b.Children(func() {
+				b.PaddingStart(hdsTreeIn()).Children(func() {
+					sbHeadRule(c, p, 3)
 					for j, pt := range m.parts {
 						top := float32(10)
 						if j == 0 {
@@ -139,19 +139,15 @@ func (a *App) hdsComputerHead(c *ui.Context, p *theme.Palette, sel hdsSel, m hds
 			}
 		}
 	}
-	h := ui.ButtonBase(c.Key("head")).FillWidth().Shrink(0).Height(w3Num(mgRowH, 32)).Gap(w3Num(9, 8)).Radius(mgRowRadius).
-		Padding(0, 5, 0, 8).AlignItems(ui.Center).Label(name)
-	fg := hdsPick(mgCtlFg(p), p.Foreground.Alpha(0.7))
+	h := sbHeadRow(ui.ButtonBase(c.Key("head"))).FillWidth().Shrink(0).Label(name) // sidebar_head.go
 	if h.Hovered() && a.hds.ctxMenu == nil && len(m.parts) > 0 {
-		fg = p.Foreground
+		h.Background(sbHoverFill(p))
 	}
-	fg = fadeColor(h, fgKey{}, fg, 150*time.Millisecond)
+	h.Transition(colorFade(200 * time.Millisecond))
 	add := false
 	h.Children(func() {
-		ui.Icon(c, sbIServer).Size(14, 14).Shrink(0).TextColor(fg)
-		ui.Text(c, name).FontSize(w3Num(mgText, 13)).FontWeight(500).LineHeight(18.0 / 13).TextColor(fg).
-			MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
-		ui.Box(c).Grow(1)
+		sbHeadLead(c, p, !closed, func() { sbHeadIcon(c, p, sbIServer) })
+		sbHeadName(c, p, name).Grow(1)
 		if closed && len(m.parts) > 0 {
 			ui.Row(c.Key("count")).Shrink(0).Gap(5).AlignItems(ui.Center).Transition(hdsPop(.8)).Children(func() {
 				switch {
@@ -160,19 +156,14 @@ func (a *App) hdsComputerHead(c *ui.Context, p *theme.Palette, sel hdsSel, m hds
 				case working:
 					hdsWsSpin(c, p, 11)
 				}
-				ui.Text(c, strconv.Itoa(count)).FontSize(hdsSubFs()).LineHeight(17.0 / 11.5).FontFeatures("tnum").TextColor(p.MutedForeground)
+				sbHeadCount(c, p, count)
 			})
 		}
 		if sel.Store == nil {
 			return
 		}
 		label := i18n.T("herdr.sidebar.newWorkspaceOn", "New workspace on {{name}}", "name", name)
-		b := ui.ButtonBase(c.Key("new")).Size(20, 20).Shrink(0).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
-		plus := p.MutedForeground
-		if b.Hovered() {
-			plus = p.Foreground
-		}
-		b.Children(func() { ui.Icon(c, sbIPlus).Size(13, 13).TextColor(plus) })
+		b := sbHeadButton(c, p, "new", sbIPlus, label).Tooltip(label).MarginStart(6)
 		add = b.Clicked()
 	})
 	if add {

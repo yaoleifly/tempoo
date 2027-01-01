@@ -11,15 +11,23 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
+// The Plugins page: what is installed or what the marketplace has, picked
+// at the top with the kind of plugin under it, then one card with a row
+// per plugin. An installed plugin's row opens on its permissions and
+// facts.
+
 // Tailwind v4's emerald.
 var (
 	plEmerald400 = ui.Hex("#8dbba3")
-	plEmerald500 = ui.RGB(0, 188, 125)
 	plEmerald600 = ui.RGB(0, 153, 102)
-	plAmber400   = ui.Hex("#d3bb93")
 )
 
-type plChevKey struct{}
+func plEmerald(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return plEmerald400
+	}
+	return plEmerald600
+}
 
 func (a *App) settingsPlugins(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
@@ -42,64 +50,17 @@ func (a *App) settingsPlugins(c *ui.Context, p *theme.Palette) {
 	if st.category == "" {
 		st.category = "all"
 	}
-	if !st.loaded {
-		sgSpinner(c, p, 26)
-		return
-	}
-	_, wh := c.Size()
 	cats := plCategories(st)
 
-	// The page fills the window (its list scrolls in place), its pieces
-	// sgCardGap apart on the page column. The custom Dialog's
-	// backdrop-blur-[3px] is g4Modal's shade (whole window); the
-	// AlertDialog has no blur.
 	sgStack(c, func() {
-		// Tabs + actions; the actions wrap under the tabs in a narrow window.
 		sgToolbar(c, func() {
-			sgTabs(c, p).Shrink(0).Children(func() {
-				n := ""
-				if len(st.plugins) > 0 {
-					n = strconv.Itoa(len(st.plugins))
-				}
-				if plTrigger(c.Key("pl-tab-installed"), p, siPLPackage, T("settings.plugins.installed", "Installed"), n, st.tab == "installed") {
-					st.tab = "installed"
-				}
-				if plTrigger(c.Key("pl-tab-market"), p, siPLStore, T("settings.plugins.marketplace", "Marketplace"), "", st.tab == "marketplace") {
-					st.tab = "marketplace"
-				}
-			})
-			ui.Row(c).Wrap().Gap(sgInlineX).AlignItems(ui.Center).Justify(ui.End).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				if len(st.updates) > 0 {
-					busy := len(st.updating) > 0
-					ic := siPLCircleArrowUp
-					if busy {
-						ic = siLoaderCircle
-					}
-					if g4Btn(c.Key("pl-upall"), p, g4B{v: g4Outline, sm: true, icon: ic, iconSize: 14, gap: 8.125, spin: busy,
-						label: T("settings.plugins.updateAll", "Update All") + " (" + strconv.Itoa(len(st.updates)) + ")", disabled: busy}).Clicked() {
-						a.plUpdateAll(st)
-					}
-				}
-				if g4Btn(c.Key("pl-install"), p, g4B{v: g4Primary, sm: true, icon: siPLPlus, iconSize: 14, gap: 8.125,
-					label: T("settings.plugins.install", "Install")}).Clicked() {
-					a.plOpenInstall(st)
-				}
-				if g4Btn(c.Key("pl-create-ai"), p, g4B{v: g4Outline, sm: true, icon: siSKSparkles, iconSize: 14, gap: 8.125,
-					label: T("settings.plugins.createWithAI", "Create with AI")}).Clicked() {
-					a.plCreateWithAI()
-				}
-				if g4Btn(c.Key("pl-refresh"), p, g4B{v: g4Outline, sm: true, icon: siPLRefreshCw, iconSize: 14, gap: 8.125, spin: st.refreshing,
-					label: T("settings.plugins.refresh", "Refresh"), disabled: st.refreshing}).Clicked() {
-					a.plRefresh(st)
-				}
-				if g4Btn(c.Key("pl-folder"), p, g4B{v: g4Outline, sm: true, icon: siSKFolderOpen, iconSize: 14, gap: 8.125,
-					label: T("settings.plugins.openFolder", "Open Folder"), disabled: st.path == ""}).Clicked() {
-					openExternal("file://" + st.path)
-				}
-			})
-		}).Justify(ui.SpaceBetween).Shrink(0)
-
-		// Category chips
+			if v, ok := sSegmented(c, p, "pl-tab", st.tab, []selOpt{
+				{"installed", T("settings.plugins.installed", "Installed")},
+				{"marketplace", T("settings.plugins.marketplace", "Marketplace")}}); ok {
+				st.tab = v
+			}
+			a.plActions(c, p, st)
+		})
 		if len(cats) > 1 {
 			sgToolbar(c, func() {
 				for _, cat := range cats {
@@ -109,572 +70,366 @@ func (a *App) settingsPlugins(c *ui.Context, p *theme.Palette) {
 				}
 			}).Wrap().Gap(sgChipGap).Shrink(0)
 		}
-
 		if st.category == "provider" {
 			a.plProviderHint(c, p)
 		}
-
 		if st.tab == "installed" {
-			a.plInstalledTab(c, p, st)
+			a.plInstalledList(c, p, st)
 		} else {
-			a.plMarketTab(c, p, st)
+			a.plMarketList(c, p, st)
 		}
-	}).Height(wh - 145)
-
+	})
 	a.plDialogs(c, p, st)
 }
 
-// plTrigger is TabsTrigger: h-[calc(100%-1px)] px-2 py-1 text-sm
-// font-medium, the active one on bg-background with shadow-sm.
-func plTrigger(c *ui.Context, p *theme.Palette, icon *ui.SVG, label, count string, active bool) bool {
-	b := ui.ButtonBase(c).Padding(sgTabPadY, sgTabPadX).Radius(sgTabRadius).Gap(sgChipIconX).AlignItems(ui.Center).Label(label)
-	fg := p.MutedForeground
-	if active {
-		fg = p.Foreground
-		if p.Dark {
-			b.Background(p.Background) // dn: tabs.tsx is bg-background in dark too
-		} else {
-			b.Background(p.Background)
+// plActions is what can be done with the whole list, at the end of the
+// tabs' line; it wraps in a narrow window.
+func (a *App) plActions(c *ui.Context, p *theme.Palette, st *plState) {
+	T := g4T
+	ui.Row(c).Wrap().Gap(sgStep4).AlignItems(ui.Center).Justify(ui.End).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+		if n := len(st.updates); n > 0 {
+			busy := len(st.updating) > 0
+			var icon *ui.SVG
+			if busy {
+				icon = siLoaderCircle
+			}
+			if sButtonIcon(c.Key("pl-upall"), p, btnOutlineSm, icon, busy, T("settings.plugins.updateAll", "Update all")+" ("+strconv.Itoa(n)+")", busy).Clicked() {
+				a.plUpdateAll(st)
+			}
 		}
-		b.Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 1, 2, -1, ui.RGBA(0, 0, 0, 0.1))
-	} else if b.Hovered() {
-		fg = p.Foreground
-	}
-	b.Transition(colorFade(hoverDuration))
-	fg = fadeColor(b, g4BtnFgKey{}, fg, hoverDuration)
-	b.Children(func() {
-		ui.Icon(c, icon).Size(14, 14).TextColor(fg)
-		g4Text(c, label, textSm, 16.25, 500, fg).MaxLines(1)
-		if count != "" {
-			g4Badge(c, p, g4BadgeSecondary, count, nil).Margin(0, 0, 0, sgChipIconX)
+		if st.refreshing {
+			ui.Box(c).Size(swControlH, swControlH).Center().Children(func() {
+				ic := ui.Icon(c, siPLRefreshCw).Size(14, 14).TextColor(p.MutedForeground)
+				g4Spin(ic, ic)
+			})
+		} else if sIconButton(c.Key("pl-refresh"), p, siPLRefreshCw, T("settings.plugins.refresh", "Refresh"), swControlH, swControlH).Clicked() {
+			a.plRefresh(st)
+		}
+		if st.path != "" && sIconButton(c.Key("pl-folder"), p, siSKFolderOpen, T("settings.plugins.openFolder", "Open folder"), swControlH, swControlH).Clicked() {
+			openExternal("file://" + st.path)
+		}
+		if sButton(c.Key("pl-create-ai"), p, btnOutlineSm, T("settings.plugins.createWithAI", "Create with AI"), false).Clicked() {
+			a.plCreateWithAI()
+		}
+		if sButton(c.Key("pl-install"), p, btnOutlineSm, T("settings.plugins.installPlugin", "Install plugin"), false).Clicked() {
+			a.plOpenInstall(st)
 		}
 	})
-	return b.Clicked()
 }
 
-// plChip is a category filter pill.
+// plChip is one of a set only one of which shows at a time (a category, a
+// source): plain grey words, the picked one on a soft fill.
 func plChip(c *ui.Context, p *theme.Palette, label string, active bool) bool {
-	b := ui.ButtonBase(c).Padding(sgCodePadY, sgTabPadX).Radius(999).Border(sgRule, p.Border).AlignItems(ui.Center).Label(label)
-	fg := p.MutedForeground
+	b := ui.ButtonBase(c).Height(sgChipH).Padding(0, sgStep8).Radius(mgBadgeRadius).AlignItems(ui.Center).Label(label)
+	fg, bg := p.MutedForeground, ui.Transparent
 	switch {
 	case active:
-		b.BorderColor(p.Primary).Background(p.Primary.Alpha(0.1))
-		fg = p.Primary
+		fg, bg = p.Foreground, p.Foreground.Alpha(0.08)
 	case b.Hovered():
-		b.Background(p.Muted)
-		fg = p.Foreground
+		fg, bg = p.Foreground, rowHover(p)
 	}
-	b.Transition(colorFade(hoverDuration))
+	b.Background(bg).Transition(colorFade(hoverDuration))
 	fg = fadeColor(b, g4BtnFgKey{}, fg, hoverDuration)
 	b.Children(func() { g4Text(c, label, textXs, 13, 500, fg).MaxLines(1) })
 	return b.Clicked()
 }
 
-// plProviderHint is the Provider-category setup hint with its link to
-// the Providers page.
+// plProviderHint says where a provider plugin is set up once it is in,
+// with a link there.
 func (a *App) plProviderHint(c *ui.Context, p *theme.Palette) {
-	T := g4T
-	tmpl := T("settings.plugins.providerSetupHint", "After installing a Provider plugin, head to the {link} to finish setting it up.")
-	link := T("settings.plugins.providersPageLink", "Providers page")
-	// A notice on the page column: a block as wide as the cards.
+	tmpl := g4T("settings.plugins.providerSetupHint", "Once a provider plugin is installed, finish setting it up on the {link}.")
+	link := g4T("settings.plugins.providersPageLink", "Providers page")
 	sgBlock(c, func() {
-		a.plProviderNote(c, p, tmpl, link)
-	}).Shrink(0)
-}
-
-// plProviderNote is the hint's box.
-func (a *App) plProviderNote(c *ui.Context, p *theme.Palette, tmpl, link string) {
-	sgNote(c, p.Primary.Alpha(0.3), p.Primary.Alpha(0.1)).Radius(sgRadius).Children(func() {
-		ui.Icon(c, siPLInfo).Size(13, 13).TextColor(p.Primary).Margin(sgNoteIconY, 0, 0, 0).Shrink(0)
-		idx := strings.Index(tmpl, "{link}")
-		if idx < 0 {
-			g4Sm(c, tmpl, p.Foreground)
-			return
-		}
-		ui.RichText(c).FontSize(textSm).LineHeight(16.25 / textSm).TextColor(p.Foreground).Shrink(1).MinWidth(0).Children(func() {
-			ui.Text(c, tmpl[:idx])
-			t := ui.Text(c.Key("pl-prov-link"), link).FontWeight(500).TextColor(p.Primary)
+		ui.RichText(c).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(0, sgTitlePadX).Children(func() {
+			before, after, ok := strings.Cut(tmpl, "{link}")
+			ui.Text(c, before)
+			if !ok {
+				return
+			}
+			t := ui.Text(c.Key("pl-prov-link"), link).FontWeight(500).TextColor(p.Foreground)
 			if t.Hovered() {
 				t.Underline()
 			}
 			if t.Clicked() {
 				a.a2GoTab("providers")
 			}
-			ui.Text(c, tmpl[idx+len("{link}"):])
+			ui.Text(c, after)
 		})
 	})
 }
 
-func (a *App) plInstalledTab(c *ui.Context, p *theme.Palette, st *plState) {
+// plSources is the order the installed plugins are listed in: the user's
+// own before the marketplace's.
+var plSources = []string{"global", "local", "npm", "marketplace"}
+
+func (a *App) plInstalledList(c *ui.Context, p *theme.Palette, st *plState) {
 	T := g4T
-	if len(st.plugins) == 0 {
-		sgEmpty(c, func() {
-			sgEmptyIcon(c, p, siPLPuzzle, 48)
-			g4Text(c, T("settings.plugins.noPluginsHint", "No plugins installed yet"), 13, dnLH(13), 0, p.MutedForeground).Margin(0, 0, sgEmptyTextY, 0)
-			g4Xs(c, T("settings.plugins.browseMarketplace", "Browse the marketplace to find plugins"), p.MutedForeground).Margin(0, 0, sgEmptyIconY, 0)
-			ui.Row(c).Wrap().Gap(sgInlineX).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				if g4Btn(c.Key("pl-empty-create-ai"), p, g4B{v: g4Primary, icon: siSKSparkles, iconSize: 14, px: 8.45, gap: 9.75,
-					label: T("settings.plugins.createWithAI", "Create with AI")}).Clicked() {
-					a.plCreateWithAI()
-				}
-				if g4Btn(c.Key("pl-browse"), p, g4B{v: g4Outline, icon: siPLStore, iconSize: 14, px: 8.45, gap: 9.75,
-					label: T("settings.plugins.browseMarketplaceBtn", "Browse Marketplace")}).Clicked() {
-					st.tab = "marketplace"
-				}
-			})
-		})
-		return
-	}
-	type grp struct {
-		src, key, fb string
-		icon         *ui.SVG
-	}
-	groups := []grp{
-		{"global", "settings.plugins.globalPlugins", "Global Plugins", siPLGlobe},
-		{"local", "settings.plugins.localPlugins", "Local Plugins", siPLFolder},
-		{"npm", "settings.plugins.npmPlugins", "NPM Plugins", siPLPackage},
-		{"marketplace", "settings.plugins.marketplacePlugins", "Marketplace Plugins", siPLStore},
-	}
-	byGroup := map[string][]api.PLPlugin{}
-	total := 0
-	for _, pl := range st.plugins {
-		if plMatchInstalled(st.category, pl) {
-			byGroup[pl.Source] = append(byGroup[pl.Source], pl)
-			total++
+	sGroup(c.Key("pl-list"), p, "", func() {
+		if !st.loaded {
+			sLoadingRow(c, p)
+			return
 		}
-	}
-	if total == 0 {
-		sgEmpty(c, func() {
-			sgEmptyIcon(c, p, siPLPuzzle, 48)
-			g4Text(c, T("settings.plugins.noPluginsInCategory", "No plugins in this category"), 13, dnLH(13), 0, p.MutedForeground)
-		})
-		return
-	}
-	sgFillList(c, "pl-list", func() {
-		sgStack(c, func() {
-			for _, g := range groups {
-				list := byGroup[g.src]
-				if len(list) == 0 {
-					continue
+		if len(st.plugins) == 0 {
+			sEmptyRow(c, p, T("settings.plugins.noPluginsHint", "No plugins installed yet"),
+				T("settings.plugins.browseMarketplace", "Find some in the marketplace, or create your own with AI"))
+			return
+		}
+		n := 0
+		for _, src := range plSources {
+			for _, pl := range st.plugins {
+				if pl.Source == src && plMatchInstalled(st.category, pl) {
+					a.plRow(c.Key(pl.ID), p, st, pl)
+					n++
 				}
-				sgListGroup(c.Key("pl-grp-"+g.src), func() {
-					ui.Icon(c, g.icon).Size(14, 14).TextColor(p.MutedForeground)
-					g4Text(c, T(g.key, g.fb), textSm, 16.25, 500, p.MutedForeground)
-					g4Badge(c, p, g4BadgeSecondary, strconv.Itoa(len(list)), nil)
-				}, func() {
-					for _, pl := range list {
-						a.plCard(c.Key(pl.ID), p, st, pl)
-					}
-				})
 			}
-		})
-	})
-}
-
-var plSourceIcons = map[string]*ui.SVG{
-	"global": siPLGlobe, "local": siPLFolder, "npm": siPLPackage, "marketplace": siPLStore,
-}
-
-// plBadgeTint is a Badge variant=outline recoloured: text, border and
-// background tints.
-func plBadgeTint(c *ui.Context, fg, border, bg ui.Color, s string, icon *ui.SVG) ui.Element {
-	b := ui.Row(c).Padding(sgChipPadY, sgChipPadX).Radius(999).AlignItems(ui.Center).Gap(sgChipIconX).Shrink(0).Border(1, border).Background(bg)
-	return b.Children(func() {
-		if icon != nil {
-			ui.Icon(c, icon).Size(8.125, 8.125).TextColor(fg)
 		}
-		g4Text(c, s, textXs, 13, 600, fg).MaxLines(1)
+		if n == 0 {
+			sEmptyRow(c, p, T("settings.plugins.noPluginsInCategory", "No plugins in this category"), "")
+		}
 	})
 }
 
-func plEmerald(p *theme.Palette) ui.Color {
-	if p.Dark {
-		return plEmerald400
+// plQuiet is a word after a plugin's name.
+func plQuiet(c *ui.Context, p *theme.Palette, s string) ui.Element {
+	return g4Text(c, s, textXs, lhXs*textXs, 0, p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+}
+
+// plGranted counts the permissions asked for that were given.
+func plGranted(pl api.PLPlugin) (n int) {
+	for _, perm := range pl.Manifest.Permissions {
+		if plPermGranted(pl, perm) {
+			n++
+		}
 	}
-	return plEmerald600
+	return n
 }
 
-// plCardHead is the CardHeader both cards share: the title row of
-// badges, the line-clamp-2 description and the "by" row on the left,
-// right on the right.
-func plCardHead(c *ui.Context, p *theme.Palette, name string, badges, byRow, right func()) {
-	sgCardHead(c, func() {
-		ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).MinWidth(0).Children(func() {
-			g4Text(c, name, textSm, 16.25, 600, p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
-			badges()
-		})
-		byRow()
-	}, right)
-}
-
-// plGhostXs is the h-6 px-2 text-xs muted ghost button of the card rows.
-func plGhostXs(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, fg ui.Color, spin, disabled bool) ui.Element {
-	if fg == (ui.Color{}) {
-		fg = p.MutedForeground
+func plPermGranted(pl api.PLPlugin, perm string) bool {
+	for _, r := range pl.Permissions {
+		if r.Permission == perm && r.Status == "granted" {
+			return true
+		}
 	}
-	return g4Btn(c, p, g4B{v: g4Ghost, sm: true, icon: icon, gap: 8.125, fs: textXs, fg: fg, label: label, spin: spin, disabled: disabled})
+	return false
 }
 
-// plCard is renderPluginCard.
-func (a *App) plCard(c *ui.Context, p *theme.Palette, st *plState, pl api.PLPlugin) {
+// plRow is one installed plugin; a click on its words opens it.
+func (a *App) plRow(c *ui.Context, p *theme.Palette, st *plState, pl api.PLPlugin) {
 	T := g4T
 	open := st.expanded == pl.ID
-	hasErr := pl.Status == "error"
-	granted := 0
-	for _, r := range pl.Permissions {
-		if r.Status == "granted" {
-			granted++
+	up := plUpdateFor(st, pl.ID)
+	it := sItem{keep: open}
+	words := sItem{name: pl.Name, sub: pl.Description, subLines: 2}
+	if pl.Status == "error" {
+		words.alert = true
+		if words.sub = pl.Error; words.sub == "" {
+			words.sub = T("settings.plugins.failed", "This plugin could not start")
 		}
 	}
-	totalPerms := len(pl.Manifest.Permissions)
-	up := plUpdateFor(st, pl.ID)
-	types := []string(pl.Type)
-	card := sCard(c, p, func() {
-		plCardHead(c, p, pl.Name, func() {
-			g4Badge(c, p, g4BadgeOutline, "v"+pl.Version, nil)
+	words.badges = func() {
+		plQuiet(c, p, pl.Version).Shrink(0)
+		// All of them given is nothing to say.
+		if n, all := plGranted(pl), len(pl.Manifest.Permissions); n < all {
+			plQuiet(c, p, T("settings.plugins.permissionsGranted", "{{n}} of {{total}} permissions", "n", n, "total", all))
+		}
+	}
+	it.body = func() {
+		if sItemOpener(c.Key("pl-view"), p, T("settings.plugins.viewDetails", "View details"), open, words) {
+			if open {
+				st.expanded = ""
+			} else {
+				st.expanded = pl.ID
+			}
+		}
+	}
+	if pl.Source == "global" || pl.Source == "marketplace" {
+		it.acts = func(op float32) {
+			if sItemDel(c.Key("pl-trash"), p, siPLTrash2, T("common.uninstall", "Uninstall"), op) {
+				st.delP = pl
+				st.del.open = true
+			}
+		}
+	}
+	it.tail = func() {
+		ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Shrink(0).Children(func() {
+			if ct := pl.Manifest.Contributes; ct != nil && ct.Configuration != nil &&
+				sIconButton(c.Key("pl-cfg"), p, siPLSettings2, T("settings.plugins.configuration", "Configuration"), swControlH, swControlH).Clicked() {
+				a.plOpenConfig(st, pl)
+			}
 			if up != nil {
-				g4Badge(c, p, g4BadgeDefault, "v"+up.LatestVersion, siPLCircleArrowUp)
-			}
-			for _, t := range types {
-				g4Badge(c, p, g4BadgeSecondary, t, nil)
-			}
-			if hasErr {
-				g4Badge(c, p, g4BadgeDestructive, "Error", siPLTriangleAlert)
-			}
-		}, func() {
-			g4Xs(c, pl.Description, p.MutedForeground).MaxLines(2).Ellipsis("…")
-			ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).Children(func() {
-				g4Xs(c, "by "+pl.Author.Name, p.MutedForeground)
-				if totalPerms > 0 {
-					g4Xs(c, "•", p.MutedForeground)
-					ui.Row(c).Gap(sgChipIconX).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, siPLShield).Size(10, 10).TextColor(p.MutedForeground)
-						g4Xs(c, strconv.Itoa(granted)+"/"+strconv.Itoa(totalPerms)+" permissions", p.MutedForeground)
-					})
+				busy := st.updating[pl.ID]
+				var icon *ui.SVG
+				if busy {
+					icon = siLoaderCircle
 				}
-			})
-		}, func() {
+				b := sButtonIcon(c.Key("pl-up"), p, btnOutlineSm, icon, busy, T("settings.plugins.update", "Update"), busy).
+					Tooltip(pl.Version + " → " + up.LatestVersion)
+				if b.Clicked() {
+					a.plUpdate(st, pl.ID, nil)
+				}
+			}
 			if st.toggling[pl.ID] {
 				ic := ui.Icon(c, siLoaderCircle).Size(16, 16).TextColor(p.MutedForeground)
 				g4Spin(ic, ic)
-				return
-			}
-			if sSwitch(c.Key("pl-sw"), p, pl.Name, pl.Enabled) {
+			} else if sSwitch(c.Key("pl-sw"), p, pl.Name, pl.Enabled) {
 				a.plToggle(st, pl.ID, !pl.Enabled)
 			}
 		})
-		ui.Column(c).Gap(sgFieldY).Children(func() {
-			if hasErr && pl.Error != "" {
-				ui.Box(c).Padding(sgNotePad).Radius(sgNoteRadius).Background(p.Destructive.Alpha(0.1)).
-					Border(sgRule, p.Destructive.Alpha(0.2)).Children(func() {
-					ui.RichText(c, ui.Span{Text: "Error: ", Size: textXs, Weight: 500, Color: p.Destructive},
-						ui.Span{Text: pl.Error, Size: textXs, Color: p.Destructive}).FontSize(textXs).LineHeight(13 / textXs).TextColor(p.Destructive)
-				})
-			}
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgInlineX).Children(func() {
-				ui.Row(c).Gap(sgChipGap).AlignItems(ui.Center).Shrink(0).Children(func() {
-					b := ui.ButtonBase(c.Key("pl-view")).Height(sgTinyBtn).Padding(0, sgTinyPad).Radius(sgCodeRadius).AlignItems(ui.Center).
-						Label(T("settings.plugins.viewDetails", "View Details")).Shrink(0)
-					if b.Hovered() || open {
-						b.Background(rowHover(p))
-					}
-					b.Transition(colorFade(hoverDuration))
-					rot := float32(0)
-					if open {
-						rot = 180
-					}
-					rot = fadeValue(b, plChevKey{}, rot, hoverDuration)
-					b.Children(func() {
-						ui.Icon(c, siPLChevronDown).Size(13, 13).TextColor(p.MutedForeground).Rotate(rot).Margin(0, sgTinyPad, 0, 0)
-						g4Text(c, T("settings.plugins.viewDetails", "View Details"), textXs, 13, 500, p.MutedForeground)
-					})
-					if b.Clicked() {
-						if open {
-							st.expanded = ""
-						} else {
-							st.expanded = pl.ID
-						}
-					}
-					if pl.Manifest.Contributes != nil && pl.Manifest.Contributes.Configuration != nil {
-						if plGhostXs(c.Key("pl-cfg"), p, siPLSettings2, T("settings.plugins.configuration", "Configuration"), ui.Color{}, false, false).Clicked() {
-							a.plOpenConfig(st, pl)
-						}
-					}
-				})
-				ui.Row(c).Gap(sgChipGap).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
-					if ic := plSourceIcons[pl.Source]; ic != nil {
-						ui.Icon(c, ic).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
-					}
-					g4PathChip(c, p, pl.SourcePath, 240)
-					if up != nil {
-						busy := st.updating[pl.ID]
-						ic := siPLCircleArrowUp
-						if busy {
-							ic = siLoaderCircle
-						}
-						if plGhostXs(c.Key("pl-up"), p, ic, T("settings.plugins.update", "Update"), p.Primary, busy, busy).Clicked() {
-							a.plUpdate(st, pl.ID, nil)
-						}
-					}
-					if pl.Source == "global" || pl.Source == "marketplace" {
-						d := ui.ButtonBase(c.Key("pl-trash")).Size(sgIconBtn, sgIconBtn).Radius(sgCodeRadius).Center().Label(T("common.uninstall", "Uninstall")).Shrink(0)
-						fg := p.MutedForeground
-						if d.Hovered() {
-							fg = g4Red500
-							d.Background(rowHover(p))
-						}
-						d.Transition(colorFade(hoverDuration))
-						d.Children(func() { ui.Icon(c, siPLTrash2).Size(13, 13).TextColor(fadeColor(d, g4BtnFgKey{}, fg, hoverDuration)) })
-						if d.Clicked() {
-							st.delP = pl
-							st.del.open = true
-						}
-					}
-				})
-			})
-			if open {
-				a.plDetails(c, p, st, pl)
-			}
-		})
-	})
-	if hasErr {
-		card.BorderColor(p.Destructive.Alpha(0.5))
 	}
+	if open {
+		it.below = func() { a.plOpen(c, p, st, pl) }
+	}
+	sItemRow(c, p, "", it)
 }
 
-// plDetails is the CollapsibleContent: permissions and the mono facts.
-func (a *App) plDetails(c *ui.Context, p *theme.Palette, st *plState, pl api.PLPlugin) {
+// plOpen is an opened plugin: what it may do, and where it comes from.
+func (a *App) plOpen(c *ui.Context, p *theme.Palette, st *plState, pl api.PLPlugin) {
 	T := g4T
-	ui.Column(c).Gap(sgNestPad).Children(func() {
-		if len(pl.Manifest.Permissions) > 0 {
-			ui.Column(c).Gap(sgChipGap).Children(func() {
-				ui.Row(c).Gap(sgChipIconX).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, siPLShield).Size(12, 12).TextColor(p.Foreground)
-					g4Text(c, T("settings.plugins.permissions", "Permissions"), textXs, 13, 500, p.Foreground)
-				})
-				g4Xs(c, T("settings.plugins.permissionsHint", "Click to grant or revoke permissions"), p.MutedForeground)
-				ui.Row(c).Wrap().Gap(sgChipGap).Children(func() {
-					for _, perm := range pl.Manifest.Permissions {
-						isGranted := false
-						for _, r := range pl.Permissions {
-							if r.Permission == perm && r.Status == "granted" {
-								isGranted = true
-							}
-						}
-						busy := st.permBusy[pl.ID+":"+perm]
-						b := ui.ButtonBase(c.Key("pl-perm-"+perm)).Padding(sgChipPadY, sgChipPadX).Radius(999).AlignItems(ui.Center).Gap(sgChipIconX).
-							Label(perm).Border(sgRule, p.Border)
-						fg := p.Foreground
-						if isGranted {
-							fg = plEmerald(p)
-							bg := plEmerald500.Alpha(0.1)
-							if b.Hovered() {
-								bg = plEmerald500.Alpha(0.2)
-							}
-							b.Background(bg).BorderColor(plEmerald500.Alpha(0.5))
-						} else {
-							b.BorderStyle(ui.BorderDashed)
-							if b.Hovered() {
-								b.Background(p.Muted)
-							}
-						}
-						if busy {
-							b.Opacity(0.5)
-						}
-						b.Transition(colorFade(hoverDuration))
-						b.Children(func() {
-							switch {
-							case busy:
-								ic := ui.Icon(c, siLoaderCircle).Size(8.125, 8.125).TextColor(fg)
-								g4Spin(b, ic)
-							case isGranted:
-								ui.Icon(c, siPLCheck).Size(10, 10).TextColor(fg)
-							}
-							g4Text(c, perm, textXs, 13, 600, fg).MaxLines(1)
-						})
-						if b.Clicked() && !busy {
-							a.plTogglePerm(st, pl.ID, perm, isGranted)
-						}
+	if len(pl.Manifest.Permissions) > 0 {
+		ui.Column(c).Gap(sgStep6).Children(func() {
+			plQuiet(c, p, T("settings.plugins.permissions", "Permissions"))
+			ui.Row(c).Wrap().Gap(sgChipGap).Children(func() {
+				for _, perm := range pl.Manifest.Permissions {
+					on, busy := plPermGranted(pl, perm), st.permBusy[pl.ID+":"+perm]
+					box := ui.Box(c.Key("pl-perm-" + perm))
+					if busy {
+						box.Opacity(0.5).IgnoreInput(true)
 					}
-				})
+					box.Children(func() {
+						if sCheckChip(c, p, perm, on) && !busy {
+							a.plTogglePerm(st, pl.ID, perm, on)
+						}
+					})
+				}
+			})
+		})
+	}
+	ui.Column(c).Gap(sgTextY).Children(func() {
+		fact := func(label, value string, draw func()) {
+			if value == "" {
+				return
+			}
+			ui.Row(c).Gap(sgFieldX).AlignItems(ui.Center).Children(func() {
+				plQuiet(c, p, label).Width(plFactW).Shrink(0)
+				if draw != nil {
+					draw()
+					return
+				}
+				g4Text(c, value, textXs, lhXs*textXs, 0, p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 			})
 		}
-		ui.Column(c).Padding(sgNestPad).Radius(sgNestRadius).Background(p.Muted.Alpha(0.5)).Children(func() {
-			line := func(k, v string) {
-				ui.RichText(c, ui.Span{Text: k, Font: theme.FontMono, Size: textXs, Color: p.MutedForeground},
-					ui.Span{Text: " " + v, Font: theme.FontMono, Size: textXs, Color: p.Foreground}).
-					Font(theme.FontMono).FontSize(textXs).LineHeight(13 / textXs).TextColor(p.Foreground)
-			}
-			line("ID:", pl.ID)
-			line("Main:", pl.Manifest.Main)
-			line("Engine:", "alma "+pl.Manifest.Engines.Alma)
-			if hp := pl.Manifest.Homepage; hp != "" {
-				ui.Row(c).Height(13).AlignItems(ui.Center).Children(func() {
-					g4Text(c, "Homepage:", textXs, 13, 0, p.MutedForeground).Font(theme.FontMono).Margin(0, sgIconX, 0, 0)
-					b := ui.ButtonBase(c.Key("pl-home")).Label(hp).Height(13).Shrink(1).MinWidth(0)
-					b.Children(func() {
-						t := g4Text(c, hp, textXs, 13, 0, p.Primary).Font(theme.FontMono).MaxLines(1).Ellipsis("…")
-						if b.Hovered() {
-							t.Underline()
-						}
-					})
-					if b.Clicked() {
-						openExternal(hp)
-					}
-				})
-			}
+		fact(T("settings.plugins.author", "Author"), pl.Author.Name, nil)
+		fact(T("settings.plugins.requires", "Requires"), pl.Manifest.Engines.Alma, func() {
+			g4Text(c, "Alma "+pl.Manifest.Engines.Alma, textXs, lhXs*textXs, 0, p.Foreground).MaxLines(1)
 		})
-	})
-}
-
-func (a *App) plMarketTab(c *ui.Context, p *theme.Palette, st *plState) {
-	T := g4T
-	if st.mkInstErr != "" {
-		sgBlock(c, func() {
-			plInstErrNote(c, p, st)
-		}).Shrink(0)
-	}
-	sgBlock(c, func() {
-		g4Input(c.Key("pl-search"), p, &st.search, T("settings.plugins.searchPlugins", "Search plugins...")).
-			Padding(sgInputPadY, sgInputPadX, sgInputPadY, sgInputIconPad)
-		ui.Icon(c, siPLSearch).Size(16, 16).TextColor(p.MutedForeground).Absolute().Left(sgInputPadX).Top((swControlH - 16) / 2)
-	}).Shrink(0)
-	a.plMarketList(c, p, st)
-}
-
-// plInstErrNote is the failed-install notice over the marketplace.
-func plInstErrNote(c *ui.Context, p *theme.Palette, st *plState) {
-	sgNote(c, p.Destructive.Alpha(0.2), p.Destructive.Alpha(0.1)).Children(func() {
-		ui.Icon(c, siPLTriangleAlert).Size(16, 16).TextColor(p.Destructive).Margin(sgNoteIconY, 0, 0, 0).Shrink(0)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Start).Children(func() {
-			g4Sm(c, st.mkInstErr, p.Destructive)
-			b := ui.ButtonBase(c.Key("pl-dismiss")).Label("Dismiss")
+		fact("ID", pl.ID, nil)
+		fact(T("settings.plugins.folder", "Folder"), pl.SourcePath, func() { g4PathChip(c, p, pl.SourcePath, 420) })
+		hp := pl.Manifest.Homepage
+		fact(T("settings.plugins.homepage", "Homepage"), hp, func() {
+			b := ui.ButtonBase(c.Key("pl-home")).Label(hp).Shrink(1).MinWidth(0)
 			b.Children(func() {
-				t := g4Text(c, "Dismiss", textSm, 16.25, 500, p.Destructive)
+				t := g4Text(c, hp, textXs, lhXs*textXs, 0, p.Foreground).MaxLines(1).Ellipsis("…")
 				if b.Hovered() {
 					t.Underline()
 				}
 			})
 			if b.Clicked() {
-				st.mkInstErr = ""
+				openExternal(hp)
 			}
 		})
 	})
 }
 
-// plMarketList is the marketplace's list under its search field.
+// plFactW is the column the facts' names stand in.
+const plFactW = 76
+
+// plMarketList is the marketplace: its search, then what it has.
 func (a *App) plMarketList(c *ui.Context, p *theme.Palette, st *plState) {
 	T := g4T
-	switch {
-	case st.mkLoading && len(st.market) == 0:
-		sgSpinner(c, p, 26)
-		return
-	case st.mkErr != "": // an SWR error replaces the list
-		sgEmpty(c, func() {
-			sgEmptyIcon(c, p, siPLTriangleAlert, 48)
-			g4Text(c, T("settings.plugins.marketplaceError", "Failed to load marketplace"), 13, dnLH(13), 0, p.MutedForeground).Margin(0, 0, sgEmptyTextY, 0)
-			if g4Btn(c.Key("pl-retry"), p, g4B{v: g4Outline, icon: siPLRefreshCw, iconSize: 14, px: 8.45, gap: 9.75,
-				label: T("settings.plugins.retry", "Retry")}).Clicked() {
-				a.plLoadMarket(st)
+	sGroup(c.Key("pl-mlist"), p, "", func() {
+		switch {
+		case st.mkLoading && len(st.market) == 0:
+			sLoadingRow(c, p)
+			return
+		case st.mkErr != "": // an SWR error replaces the list
+			sItemRow(c, p, "pl-mk-err", sItem{name: T("settings.plugins.marketplaceError", "Failed to load the marketplace"),
+				sub: st.mkErr, alert: true, subLines: 2, tail: func() {
+					if sButton(c.Key("pl-retry"), p, btnOutlineSm, T("settings.plugins.retry", "Retry"), false).Clicked() {
+						a.plLoadMarket(st)
+					}
+				}})
+			return
+		}
+		sBlock(c, p, func() {
+			ui.Row(c).Children(func() {
+				sSearchField(c.Key("pl-search"), p, &st.search, T("settings.plugins.searchPlugins", "Search plugins"))
+			})
+		}).Padding(sgRowPadY, sgCardPadX)
+		var list []api.PLMarket
+		for _, m := range st.market {
+			if plMatchMarket(st.category, st.search, m) {
+				list = append(list, m)
 			}
-		})
-		return
-	}
-	var list []api.PLMarket
-	for _, m := range st.market {
-		if plMatchMarket(st.category, st.search, m) {
-			list = append(list, m)
 		}
-	}
-	if len(list) == 0 {
-		sgEmpty(c, func() {
-			sgEmptyIcon(c, p, siPLPackage, 48)
-			g4Text(c, T("settings.plugins.noPluginsFound", "No plugins found"), 13, dnLH(13), 0, p.MutedForeground)
-		})
-		return
-	}
-	rank := func(m api.PLMarket) int {
-		r := 0
-		if plInstalled(st, m.ID) {
-			r += 2
+		if len(list) == 0 {
+			sEmptyRow(c, p, T("settings.plugins.noPluginsFound", "No plugins found"), "")
+			return
 		}
-		if m.Featured {
-			r++
-		}
-		return r
-	}
-	sort.SliceStable(list, func(i, j int) bool {
-		ii, ij := plInstalled(st, list[i].ID), plInstalled(st, list[j].ID)
-		if ii != ij {
-			return ii
-		}
-		return rank(list[i]) > rank(list[j])
-	})
-	sgFillList(c, "pl-mlist", func() {
-		ui.Column(c).Gap(sgListGap).Children(func() {
-			for _, m := range list {
-				a.plMarketCard(c.Key("m-"+m.ID), p, st, m)
+		rank := func(m api.PLMarket) int {
+			r := 0
+			if plInstalled(st, m.ID) {
+				r += 2
 			}
-		})
+			if m.Featured {
+				r++
+			}
+			return r
+		}
+		sort.SliceStable(list, func(i, j int) bool { return rank(list[i]) > rank(list[j]) })
+		for _, m := range list {
+			a.plMarketRow(c, p, st, m)
+		}
 	})
 }
 
-// plMarketCard is renderMarketplacePluginCard.
-func (a *App) plMarketCard(c *ui.Context, p *theme.Palette, st *plState, m api.PLMarket) {
-	installed := plInstalled(st, m.ID)
-	busy := st.installing[m.ID]
-	sCard(c, p, func() {
-		plCardHead(c, p, m.Name, func() {
-			g4Badge(c, p, g4BadgeOutline, "v"+m.Version, nil)
-			for _, t := range m.Type {
-				g4Badge(c, p, g4BadgeSecondary, t, nil)
-			}
-			if m.Featured {
-				fg := g4Amber600
-				if p.Dark {
-					fg = plAmber400
-				}
-				plBadgeTint(c, fg, g4Amber500.Alpha(0.5), g4Amber500.Alpha(0.1), "Featured", siPLStarFill)
-			}
-		}, func() {
-			g4Xs(c, m.Description, p.MutedForeground).MaxLines(2).Ellipsis("…")
-			ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).Children(func() {
-				g4Xs(c, "by "+m.Author.Name, p.MutedForeground)
-				if len(m.Tags) > 0 {
-					g4Xs(c, "•", p.MutedForeground)
-					ui.Row(c).Wrap().Gap(sgChipGap).AlignItems(ui.Center).Children(func() {
-						for i, t := range m.Tags {
-							if i == 3 {
-								break
-							}
-							g4Xs(c, "#"+t, p.MutedForeground)
-						}
-					})
-				}
+// plMarketRow is one plugin of the marketplace.
+func (a *App) plMarketRow(c *ui.Context, p *theme.Palette, st *plState, m api.PLMarket) {
+	T := g4T
+	it := sItem{name: m.Name, sub: m.Description, subLines: 2}
+	if st.mkInstErr != "" && st.mkInstID == m.ID {
+		it.sub, it.alert, it.subLines = T("settings.plugins.installErrorUnknown", "Failed to install plugin")+": "+st.mkInstErr, true, 4
+	}
+	it.badges = func() {
+		if m.Featured {
+			label := T("settings.plugins.featured", "Featured")
+			ui.Box(c).Shrink(0).Label(label).Tooltip(label).Children(func() {
+				ui.Icon(c, siPLStar).Size(12, 12).TextColor(p.MutedForeground)
 			})
-		}, func() {
-			if installed {
-				plBadgeTint(c, plEmerald(p), plEmerald500.Alpha(0.5), plEmerald500.Alpha(0.1), "Installed", siPLCheck)
-				return
-			}
-			ic := siPLDownload
-			if busy {
-				ic = siLoaderCircle
-			}
-			if g4Btn(c.Key("pl-minst"), p, g4B{v: g4Primary, sm: true, icon: ic, iconSize: 14, gap: 8.125, spin: busy,
-				label: "Install", disabled: busy}).Clicked() {
-				a.plInstallMarket(st, m)
-			}
-		})
-		ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
-			if plGhostXs(c.Key("pl-src"), p, siPLExternalLink, "View Source", ui.Color{}, false, false).Clicked() {
-				openExternal(m.Repository + "/tree/main/" + m.Path)
-			}
-			if m.Homepage != "" {
-				if plGhostXs(c.Key("pl-hp"), p, siPLGlobe, "Homepage", ui.Color{}, false, false).Clicked() {
-					openExternal(m.Homepage)
-				}
-			}
-		})
-	})
+		}
+		plQuiet(c, p, m.Version).Shrink(0)
+		plQuiet(c, p, m.Author.Name)
+	}
+	it.acts = func(op float32) {
+		if m.Homepage != "" && sItemAct(c.Key("pl-hp"), p, siPLGlobe, T("settings.plugins.homepage", "Homepage"), op) {
+			openExternal(m.Homepage)
+		}
+		if sItemAct(c.Key("pl-src"), p, siPLExternalLink, T("settings.plugins.viewSource", "View source"), op) {
+			openExternal(m.Repository + "/tree/main/" + m.Path)
+		}
+	}
+	it.tail = func() {
+		if plInstalled(st, m.ID) {
+			sValue(c, p, T("settings.plugins.installed", "Installed"))
+			return
+		}
+		busy := st.installing[m.ID]
+		var icon *ui.SVG
+		if busy {
+			icon = siLoaderCircle
+		}
+		if sButtonIcon(c.Key("pl-minst"), p, btnOutlineSm, icon, busy, T("settings.plugins.install", "Install"), busy).Clicked() {
+			a.plInstallMarket(st, m)
+		}
+	}
+	sItemRow(c, p, "m-"+m.ID, it)
 }

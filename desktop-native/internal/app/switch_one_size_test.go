@@ -28,7 +28,6 @@ func TestEverySwitchIsOneSize(t *testing.T) {
 			{"cmpSwitch", func(c *ui.Context, on bool) { cmpSwitch(c, p, "cmp", on, false) }},
 			{"cmpWsSwitch", func(c *ui.Context, on bool) { cmpWsSwitch(c, p, "ws", on, false) }},
 			{"hdsSmallSwitch", func(c *ui.Context, on bool) { hdsSmallSwitch(c, p, on) }},
-			{"wsSmallSwitch", func(c *ui.Context, on bool) { wsSmallSwitch(c, p, "wss", on) }},
 		}
 		sizes := map[string]ui.Rect{}
 		tt := ui.NewTester(func(c *ui.Context) {

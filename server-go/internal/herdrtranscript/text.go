@@ -38,7 +38,7 @@ var (
 	reTeammate      = lazyre.New(`(?s)<teammate-message\b([^>]*)>(.*?)</teammate-message>`)
 	reAttr          = lazyre.New(`([a-zA-Z_][\w-]*)="([^"]*)"`)
 	reSetModel      = re("<local-command-stdout>(?:Set model to|Kept model as) (?:`([^`]+)`|([^\\s<]+))")
-	reSetEffort     = lazyre.New(`<local-command-stdout>Set effort level to ([A-Za-z]+)`)
+	reSetEffort     = lazyre.New("<local-command-stdout>(?:Set effort level to |Model reasoning effort set to `)([A-Za-z]+)")
 	reTaskID        = re(`<task-id>\s*([A-Za-z0-9_-]{1,64})\s*</task-id>`)
 	reOutputFile    = re(`<output-file>\s*([^<\n]+?)\s*</output-file>`)
 	reInlineResult  = lazyre.New(`(?s)<result>(.*?)</result>`)
@@ -93,24 +93,40 @@ func truncate(s string, n int) string {
 
 // truncateResult is the TS truncateResult: truncate for what a call
 // answered, keeping the lines `alma send` printed past the cut (bin/alma's
-// "✅ Sent <path> to the user: …"). The chats show a sent file from its line,
-// and one sent at the end of a long build log was never shown.
+// "✅ Sent <path> to the user: …" and the caption's under it). The chats show
+// a sent file from its line, and one sent at the end of a long build log was
+// never shown.
 func truncateResult(s string, n int) string {
 	out := truncate(s, n)
 	if out == s {
 		return s
 	}
-	cut := len(out) - len("\n…")
-	rest := s[cut:]
-	if rest[0] != '\n' { // half a line says nothing: from its start
-		rest = s[strings.LastIndexByte(s[:cut], '\n')+1:]
+	from := len(out) - len("\n…")
+	if s[from] == '\n' {
+		from++
+	} else { // half a line says nothing: from its start
+		from = strings.LastIndexByte(s[:from], '\n') + 1
 	}
+	// A caption cut away from the line of its file: both again, past the cut.
+	if from > 0 && CaptionLine(s[from:]) != "" {
+		prev := strings.LastIndexByte(s[:from-1], '\n') + 1
+		if SentLine(s[prev:from-1]) != "" {
+			from = prev
+			out = strings.TrimSuffix(s[:prev], "\n") + "\n…"
+		}
+	}
+	rest := s[from:]
 	if !strings.Contains(rest, sentMark) {
 		return out
 	}
-	for _, line := range strings.Split(rest, "\n") {
-		if SentLine(line) != "" {
-			out += "\n" + strings.TrimRight(line, " \t\r")
+	lines := strings.Split(rest, "\n")
+	for i, line := range lines {
+		if SentLine(line) == "" {
+			continue
+		}
+		out += "\n" + strings.TrimRight(line, " \t\r")
+		if i+1 < len(lines) && CaptionLine(lines[i+1]) != "" {
+			out += "\n" + strings.TrimRight(lines[i+1], " \t\r")
 		}
 	}
 	return out
@@ -120,7 +136,21 @@ const (
 	sentMark   = "✅ Sent "
 	sentFile   = " to the user: it shows in their Alma chat as a file they can open."
 	sentWidget = " to the user: their Alma chat draws it as a live widget."
+	// captionMark starts the line right after a SentLine that says what the
+	// file is (a widget's title).
+	captionMark = "Caption: "
 )
+
+// CaptionLine is the caption in the first line of s, "" when that line has
+// none. It counts only right after a SentLine.
+func CaptionLine(s string) string {
+	c, ok := strings.CutPrefix(s, captionMark)
+	if !ok {
+		return ""
+	}
+	c, _, _ = strings.Cut(c, "\n")
+	return strings.Trim(c, " \t\r")
+}
 
 // SentLine is the path in a line `alma send file|photo|widget …` prints in a
 // herdr pane once the file is sent, "" for any other line.

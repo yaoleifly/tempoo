@@ -39,6 +39,8 @@ func TestSettingsActivityDropApp(t *testing.T) {
 	sh.frames(30)
 	sh.a.activityUpdate(map[string]any{"enabled": true})
 	sh.frames(5)
+	sh.click(t, "Advanced")
+	sh.frames(20)
 	dir := t.TempDir()
 	wechat := fakeApp(t, dir, "WeChat", "com.tencent.xinWeChat")
 	keychain := fakeApp(t, dir, "Keychain Access", "com.apple.keychainaccess")
@@ -67,7 +69,7 @@ func TestSettingsActivityDropApp(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("keychainaccess listed %d times: %q", n, got)
 	}
-	if _, ok := sh.tt.Find("Add App…"); !ok {
+	if _, ok := sh.tt.Find("Add app…"); !ok {
 		t.Fatalf("no Add App button: %q", sh.tt.Texts())
 	}
 	if _, ok := sh.tt.Find("Redaction rules"); !ok {

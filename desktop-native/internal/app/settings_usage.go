@@ -14,10 +14,9 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// UsageSettings.tsx: the period Select over the summary cards, the
-// activity heatmap, the cost-over-time chart, the provider and model
-// breakdowns and the detailed table, space-y-6 apart, with the migration
-// banners and the empty state. The charts are in settings_usage_charts.go.
+// The Usage page: the period over what it cost, the year's activity, the
+// cost day by day, by provider and by model, and the figures of each
+// model. The charts are in settings_usage_charts.go.
 
 func init() { settingsPages["usage"] = (*App).settingsUsage }
 
@@ -46,21 +45,9 @@ type usSState struct {
 	tableW   float32 // the table's width as last laid out
 }
 
-// The Electron build's colors, as Tailwind v4 resolves them in sRGB.
-var (
-	usSBlue500    = ui.Hex("#7089b0")
-	usSCyan500    = ui.Hex("#7cabb9")
-	usSIndigo500  = ui.Hex("#747ba8")
-	usSViolet500  = ui.Hex("#857ba9")
-	usSFuchsia500 = ui.Hex("#a986ae")
-)
-
-// Geometry of the shadcn Card the section is built from: the settings
-// grid's (settings_grid.go).
 const (
-	usSCardPadX = sgCardPadX // CardHeader / CardContent
-	usSCardGap  = sgStackY   // a Card's header → its content
-	usSGridGap  = sgCardGap  // the summary cards, as the page's
+	usSPeriodW = 180 // the period's menu
+	usSTrackH  = 4   // a bar's thickness
 )
 
 // usSPeriods are the period menu's values, in its order.
@@ -90,70 +77,55 @@ func (a *App) settingsUsage(c *ui.Context, p *theme.Palette) {
 	} else if data != nil {
 		st.last = key
 	}
-	switch {
-	case data == nil && err == nil:
-		// isLoading: the Loader2 spinner, centered in h-64.
-		sgBlock(c, func() {
-			ui.Row(c).Height(208).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				ic := ui.Icon(c, siUsLoaderCircle).Size(26, 26).TextColor(p.MutedForeground)
-				ic.Spinning("spin", time.Second)
-			})
-		})
-		return
-	case err != nil: // a2: `if (error)` comes before the data, as UsageSettings.tsx:259
-		sgBlock(c, func() {
-			ui.Row(c).Height(208).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, T("common.error", "Error")+": "+err.Error()).FontSize(13).LineHeight(czDenLH()).TextColor(p.Destructive)
-			})
-		})
-		return
-	}
 	sgStack(c, func() {
-		// Period Selector
-		sgInset(c, func() {
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				sH3(c, p, T("settings.usage.title", "Usage"), 0).Grow(1)
-				a.ux25UsageFilter(c, p, st) // ux25_usagefilter.go
-				ui.Box(c).Width(180).Margin(0, 0, 0, sgInlineX).Children(func() {
-					opts := []selOpt{
-						{"day", T("settings.usage.today", "Today")},
-						{"week", T("settings.usage.thisWeek", "This Week")},
-						{"month", T("settings.usage.thisMonth", "This Month")},
-						{"year", T("settings.usage.thisYear", "This Year")},
-						{"all", T("settings.usage.allTime", "All Time")},
-					}
-					if v, ok := a.sw.sSelect(c, p, "usage-period", st.period, opts); ok && v != st.period {
-						st.period = v
-						a.usSFetchStats(st, v, false)
-					}
-				})
+		sgToolbar(c, func() {
+			ui.Box(c).Grow(1)
+			a.ux25UsageFilter(c, p, st) // ux25_usagefilter.go
+			ui.Box(c.Key("period")).Width(usSPeriodW).Children(func() {
+				opts := []selOpt{
+					{"day", T("settings.usage.today", "Today")},
+					{"week", T("settings.usage.thisWeek", "This week")},
+					{"month", T("settings.usage.thisMonth", "This month")},
+					{"year", T("settings.usage.thisYear", "This year")},
+					{"all", T("settings.usage.allTime", "All time")},
+				}
+				if v, ok := a.sw.sSelect(c, p, "usage-period", st.period, opts); ok && v != st.period {
+					st.period = v
+					a.usSFetchStats(st, v, false)
+				}
 			})
 		})
 		a.usSMigrationBanner(c, p, st)
-		a.usSSummary(c, p, st, data)
+		switch {
+		case err != nil: // a2: `if (error)` comes before the data, as UsageSettings.tsx:259
+			sGroup(c.Key("error"), p, "", func() {
+				sEmptyRow(c, p, T("common.error", "Error"), d6ErrText(err))
+			})
+			return
+		case data == nil:
+			sGroup(c.Key("loading"), p, "", func() { sLoadingRow(c, p) })
+			return
+		case data.Summary.MessageCount == 0:
+			sGroup(c.Key("empty"), p, "", func() {
+				sEmptyRow(c, p, T("settings.usage.noData", "No usage data"), T("settings.usage.noDataDesc", ""))
+			})
+		default:
+			a.usSSummary(c, p, data)
+		}
 		if len(data.ActivityData) > 0 {
-			usSCard(c.Key("heatmap"), p, T("settings.usage.activityHeatmap", "Activity Heatmap"), T("settings.usage.activityHeatmapDesc", ""), func() {
+			usSCard(c.Key("heatmap"), p, T("settings.usage.activityHeatmap", "Activity"), func() {
 				a.usSHeatmap(c, p, st, data.ActivityData)
 			})
 		}
-		if len(data.ByDate) > 0 {
-			usSCard(c.Key("cost-time"), p, T("settings.usage.costOverTime", "Cost Over Time"), T("settings.usage.costOverTimeDesc", ""), func() {
-				a.usSAreaChart(c, p, st, data.ByDate)
+		if len(data.ByDate) > 1 {
+			usSCard(c.Key("cost-time"), p, T("settings.usage.costOverTime", "Cost over time"), func() {
+				a.usSCostChart(c, p, st, data.ByDate)
 			})
 		}
 		a.usSBreakdown(c, p, st, data)
 		if len(data.ByModel) > 0 {
-			usSCard(c.Key("detail"), p, T("settings.usage.detailedStats", "Detailed Statistics"), T("settings.usage.detailedStatsDesc", ""), func() {
-				a.usSTable(c, p, st, data.ByModel)
-			})
-		}
-		if data.Summary.MessageCount == 0 {
-			usSCardBox(c.Key("empty"), p, usSCardGap).Children(func() {
-				ui.Column(c).Padding(sgEmptyPageY, usSCardPadX).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-					ui.Icon(c, siUsMessageSquare).Size(39, 39).TextColor(p.MutedForeground).Margin(0, 0, sgStackY, 0)
-					ui.Text(c, T("settings.usage.noData", "No usage data")).FontSize(swTitleSize).FontWeight(500).LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
-					ui.Text(c, T("settings.usage.noDataDesc", "")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-				})
+			sgSection(c.Key("detail"), p, T("settings.usage.detailedStats", "Details"), func() {
+				sgCardBox(c, p).Clip().Children(func() { a.usSTable(c, p, st, data.ByModel) })
 			})
 		}
 	})
@@ -310,68 +282,43 @@ func usSLocale(n float64) string {
 
 // ---- cards ----
 
-// usSCardBox is the shadcn Card at the density: bg-card (the settings
-// shell's #f8fafc in light), a 1px border, 12px corners, shadow-sm and
-// py-6, its children gap apart. Its header and content add px-6.
-func usSCardBox(c *ui.Context, p *theme.Palette, gap float32) ui.Element {
-	return sgCardBox(c, p).Padding(sgPadY(), 0).Gap(gap)
+// usSCard is a chart's section: its name over a card holding it.
+func usSCard(c *ui.Context, p *theme.Palette, title string, fn func()) ui.Element {
+	return sgSection(c, p, title, func() { sgCard(c, p, fn) })
 }
 
-// usSCard is a Card with a CardHeader (CardTitle over CardDescription)
-// and a CardContent built by fn.
-func usSCard(c *ui.Context, p *theme.Palette, title, desc string, fn func()) ui.Element {
-	return usSCardBox(c, p, usSCardGap).Children(func() {
-		ui.Column(c).Padding(0, usSCardPadX).Gap(sgDialogTextY).Children(func() {
-			ui.Text(c, title).FontSize(13).FontWeight(600).LineHeight(1).TextColor(p.Foreground)
-			ui.Text(c, desc).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-		})
-		ui.Column(c).Padding(0, usSCardPadX).Children(fn)
-	})
-}
-
-// usSMigrationBanner is the running / failed migration Card.
+// usSMigrationBanner says the usage data is being moved, how far it is,
+// or that it failed.
 func (a *App) usSMigrationBanner(c *ui.Context, p *theme.Palette, st *usSState) {
 	m := st.mig
 	if m == nil || (m.Status != "running" && m.Status != "failed") {
 		return
 	}
 	T := i18n.T
-	running := m.Status == "running"
-	edge, tint := usSBlue500, usSBlue500
-	if !running {
-		edge, tint = p.Destructive, p.Destructive
-	}
-	usSCardBox(c.Key("migration"), p, usSCardGap).Border(sgRule, edge.Alpha(0.2)).Background(tint.Alpha(0.05)).Children(func() {
-		ui.Row(c).Padding(0, usSCardPadX).Gap(sgCheckX).AlignItems(ui.Center).Children(func() {
-			if running {
-				ic := ui.Icon(c, siUsRefreshCw).Size(16.25, 16.25).TextColor(usSBlue500)
-				ic.Spinning("spin", time.Second)
-			}
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				if running {
-					ui.Text(c, T("settings.usage.migratingData", "")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-					// Progress h-2 mt-2: bg-secondary, a bg-primary indicator.
-					pct := float32(min(max(m.Percentage, 0), 100)) / 100
-					ui.Box(c).Height(6.5).Margin(sgFieldY, 0, 0, 0).Radius(3.25).Clip().Background(p.Secondary).Children(func() {
-						ui.Box(c).Height(6.5).WidthPercent(pct * 100).Background(p.Primary)
-					})
-					ui.Text(c, fmt.Sprintf("%s / %s (%s%%)", usSLocale(m.Progress), usSLocale(m.Total), strconv.FormatFloat(m.Percentage, 'f', -1, 64))).
-						FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(sgTextY, 0, 0, 0)
-					return
-				}
-				ui.Text(c, T("settings.usage.migrationFailed", "")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Destructive)
+	sgCard(c.Key("migration"), p, func() {
+		if m.Status == "failed" {
+			ui.Column(c).Gap(sgTextY).Children(func() {
+				ui.Text(c, T("settings.usage.migrationFailed", "")).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive)
 				if m.Error != "" {
-					ui.Text(c, m.Error).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(sgTextY, 0, 0, 0)
+					sDesc(c, p, m.Error, 0)
 				}
 			})
+			return
+		}
+		pct := float32(min(max(m.Percentage, 0), 100))
+		ui.Column(c).Gap(sgFieldY).Children(func() {
+			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, T("settings.usage.migratingData", "")).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).Shrink(1).MinWidth(0)
+				ui.Text(c, fmt.Sprintf("%s / %s", usSLocale(m.Progress), usSLocale(m.Total))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
+			})
+			usSTrack(c, p, pct/100)
 		})
 	})
 }
 
-// usSSummary is the summary grid: grid-cols-3 at the Settings window's
-// width (md), gap-4, each Card gap-1 with its CardDescription header
-// (icon and label) over the text-2xl figure.
-func (a *App) usSSummary(c *ui.Context, p *theme.Palette, st *usSState, d *api.UsageStats) {
+// usSSummary is the period in one card: what it cost over what it was
+// spent on.
+func (a *App) usSSummary(c *ui.Context, p *theme.Palette, d *api.UsageStats) {
 	T := i18n.T
 	s := d.Summary
 	var notes []string
@@ -381,97 +328,45 @@ func (a *App) usSSummary(c *ui.Context, p *theme.Palette, st *usSState, d *api.U
 	if s.UnknownPricingModelCount > 0 {
 		notes = append(notes, T("settings.usage.unpricedModelsNote", "{{count}} unpriced", "count", usSLocale(s.UnknownPricingModelCount)))
 	}
-	type cell struct {
-		icon  *ui.SVG
-		label string
-		value string
-		notes []string
-	}
-	cells := []cell{
-		{siUsCoins, T("settings.usage.totalCost", "Total Cost"), usSFormatCost(s.TotalCost), notes},
-		{siUsMessageSquare, T("settings.usage.messages", "Messages"), usSFormatNumber(s.MessageCount), nil},
-		{siUsArrowDownToLine, T("settings.usage.inputTokens", "Input Tokens"), usSFormatNumber(s.TotalInputTokens), nil},
-		{siUsArrowUpFromLine, T("settings.usage.outputTokens", "Output Tokens"), usSFormatNumber(s.TotalOutputTokens), nil},
-		{siUsDatabase, T("settings.usage.cacheRead", "Cache Read"), usSFormatNumber(s.TotalCachedTokens), nil},
-		{siUsDatabase, T("settings.usage.cacheWrite", "Cache Write"), usSFormatNumber(s.TotalCacheWriteTokens), nil},
-	}
-	sgBlock(c, func() {
-		ui.Column(c).Gap(usSGridGap).Children(func() {
-			for r := 0; r < len(cells); r += 3 {
-				ui.Row(c.Key(r)).Gap(usSGridGap).AlignItems(ui.Stretch).Children(func() {
-					for _, it := range cells[r : r+3] {
-						usSCardBox(c.Key(it.label), p, sgTight).Grow(1).Basis(0).MinWidth(0).Children(func() {
-							// CardHeader: a grid with an empty second row, gap-1.5.
-							ui.Row(c).Padding(0, usSCardPadX).Height(16.25 + 4.875).AlignItems(ui.Start).Children(func() {
-								ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Height(16.25).Children(func() {
-									ui.Icon(c, it.icon).Size(13, 13).TextColor(p.MutedForeground)
-									ui.Text(c, it.label).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-								})
-							})
-							ui.Column(c).Padding(0, usSCardPadX).Children(func() {
-								ui.Text(c, it.value).FontSize(19.5).FontWeight(700).LineHeight(26.0 / 19.5).TextColor(p.Foreground)
-								if len(it.notes) > 0 {
-									ui.Column(c).Margin(sgTextY, 0, 0, 0).Gap(sgTextY).Children(func() {
-										for _, n := range it.notes {
-											ui.Text(c, n).FontSize(11).LineHeight(1.375).TextColor(p.MutedForeground)
-										}
-									})
-								}
-							})
-						})
-					}
-				})
-			}
-		})
+	usSFigures(c.Key("summary"), p, T("settings.usage.totalCost", "Total cost"), usSFormatCost(s.TotalCost), strings.Join(notes, " · "), []usSFigure{
+		{T("settings.usage.messages", "Messages"), usSFormatNumber(s.MessageCount)},
+		{T("settings.usage.inputTokens", "Input tokens"), usSFormatNumber(s.TotalInputTokens)},
+		{T("settings.usage.outputTokens", "Output tokens"), usSFormatNumber(s.TotalOutputTokens)},
+		{T("settings.usage.cacheRead", "Cache read"), usSFormatNumber(s.TotalCachedTokens)},
+		{T("settings.usage.cacheWrite", "Cache write"), usSFormatNumber(s.TotalCacheWriteTokens)},
 	})
 }
 
-// usSBreakdown is the provider and model Cards, stacked (grid-cols-1
-// below lg) gap-6 apart.
+// usSBreakdown is where the money went: by provider, then by model.
 func (a *App) usSBreakdown(c *ui.Context, p *theme.Palette, st *usSState, d *api.UsageStats) {
 	T := i18n.T
 	var prov, model []usSBar
 	for _, b := range d.ByProvider {
 		prov = append(prov, usSBar{b.ProviderName, b.Cost, b.PricingStatus})
 	}
-	for i, m := range d.ByModel {
-		if i == 10 {
-			break
-		}
+	for _, m := range d.ByModel {
 		model = append(model, usSBar{m.ModelID, m.Cost, m.PricingStatus})
 	}
-	if len(prov) == 0 && len(model) == 0 {
-		return
+	// One provider is all of the total above, and its models are next.
+	if len(prov) > 1 {
+		usSCard(c.Key("by-provider"), p, T("settings.usage.byProvider", "By provider"), func() { a.usSBars(c, p, st, "prov", prov) })
 	}
-	sgStack(c, func() {
-		if len(prov) > 0 {
-			usSCard(c.Key("by-provider"), p, T("settings.usage.byProvider", "Usage by Provider"), T("settings.usage.byProviderDesc", ""), func() {
-				ui.Column(c).Gap(sgCardGap).Children(func() {
-					usSDonut(c, p, prov)
-					a.usSBars(c, p, st, "prov", prov[:min(len(prov), 5)], usSMaxCost(prov))
-				})
-			})
-		}
-		if len(model) > 0 {
-			usSCard(c.Key("by-model"), p, T("settings.usage.byModel", "Usage by Model"), T("settings.usage.byModelDesc", ""), func() {
-				a.usSBars(c, p, st, "model", model, usSMaxCost(model))
-			})
-		}
-	})
+	if len(model) > 1 {
+		usSCard(c.Key("by-model"), p, T("settings.usage.byModel", "By model"), func() { a.usSBars(c, p, st, "model", model) })
+	}
 }
 
 // ---- table ----
 
-// usSTable is the Detailed Statistics table: w-full text-sm with the auto
-// table layout, its spare width shared by the columns in proportion to
+// usSTable is each model's figures: a table with the auto layout, its spare width shared by the columns in proportion to
 // their widest cells.
 func (a *App) usSTable(c *ui.Context, p *theme.Palette, st *usSState, rows []api.UsageByModel) {
 	T := i18n.T
 	heads := []string{
 		T("settings.usage.model", "Model"), T("settings.usage.provider", "Provider"),
-		T("settings.usage.messages", "Messages"), T("settings.usage.inputTokens", "Input Tokens"),
-		T("settings.usage.outputTokens", "Output Tokens"), T("settings.usage.cacheRead", "Cache Read"),
-		T("settings.usage.cacheWrite", "Cache Write"), T("settings.usage.cost", "Cost"),
+		T("settings.usage.messages", "Messages"), T("settings.usage.inputTokens", "Input tokens"),
+		T("settings.usage.outputTokens", "Output tokens"), T("settings.usage.cacheRead", "Cache read"),
+		T("settings.usage.cacheWrite", "Cache write"), T("settings.usage.cost", "Cost"),
 	}
 	cells := make([][]string, len(rows))
 	for i, m := range rows {
@@ -489,7 +384,7 @@ func (a *App) usSTable(c *ui.Context, p *theme.Palette, st *usSState, rows []api
 	// of the w-full table in proportion.
 	widths := make([]float32, len(heads))
 	for j, h := range heads {
-		w, _ := c.MeasureText(0, ui.Span{Text: h, Size: textSm, Weight: 500})
+		w, _ := c.MeasureText(0, ui.Span{Text: h, Size: textXs})
 		widths[j] = w
 	}
 	for i, r := range cells {
@@ -508,8 +403,21 @@ func (a *App) usSTable(c *ui.Context, p *theme.Palette, st *usSState, rows []api
 		}
 	}
 	var sum float32
+	// The outer columns start and end where the page's other text does.
+	padL := func(j int) float32 {
+		if j == 0 {
+			return sgCardPadX
+		}
+		return sgStep10
+	}
+	padR := func(j int) float32 {
+		if j == len(heads)-1 {
+			return sgCardPadX
+		}
+		return sgStep10
+	}
 	for j := range widths {
-		widths[j] += 19.5
+		widths[j] += padL(j) + padR(j)
 		sum += widths[j]
 	}
 	avail := st.tableW
@@ -528,14 +436,14 @@ func (a *App) usSTable(c *ui.Context, p *theme.Palette, st *usSState, rows []api
 			row := func(i int, head bool, fn func(j int)) {
 				r := ui.Row(c.Key(i)).AlignItems(ui.Stretch)
 				if head || i < len(rows)-1 {
-					r.BorderWidth(0, 0, 1, 0).BorderColor(p.Border)
+					r.BorderWidth(0, 0, sgRule, 0).BorderColor(p.Border.Alpha(0.6)) // sgRuleLine's
 				}
 				if !head && r.Hovered() {
 					r.Background(rowHover(p))
 				}
 				r.Children(func() {
 					for j := range heads {
-						cell := ui.Row(c.Key(j)).Width(widths[j]).Shrink(0).Padding(sgStep6, sgStep10).AlignItems(ui.Center)
+						cell := ui.Row(c.Key(j)).Width(widths[j]).Shrink(0).Padding(sgFieldY, padR(j), sgFieldY, padL(j)).AlignItems(ui.Center)
 						if j >= 2 {
 							cell.Justify(ui.End)
 						}
@@ -544,7 +452,7 @@ func (a *App) usSTable(c *ui.Context, p *theme.Palette, st *usSState, rows []api
 				})
 			}
 			row(-1, true, func(j int) {
-				ui.Text(c, heads[j]).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
+				ui.Text(c, heads[j]).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1)
 			})
 			for i, m := range rows {
 				row(i, false, func(j int) {
@@ -643,4 +551,48 @@ func usSBalance(c *ui.Context, text string, size, maxW, h float32) float32 {
 		}
 	}
 	return min(hi+0.5, maxW)
+}
+
+// usSTrack is a thin bar filled to frac.
+func usSTrack(c *ui.Context, p *theme.Palette, frac float32) {
+	ui.Box(c).Height(usSTrackH).Radius(usSTrackH / 2).Clip().Background(p.Muted).Children(func() {
+		if frac > 0 {
+			ui.Box(c).Height(usSTrackH).WidthPercent(min(frac, 1) * 100).Radius(usSTrackH / 2).Background(usSInk(p, .5))
+		}
+	})
+}
+
+// usSInk is the charts' one colour, the text's, at strength v.
+func usSInk(p *theme.Palette, v float32) ui.Color { return p.Foreground.Alpha(v) }
+
+// usSFigure is one of a usSFigures card's small numbers.
+type usSFigure struct{ label, value string }
+
+// usSFigures is a card of numbers: value, the only big one, with note
+// beside it, over the small ones that make it up.
+func usSFigures(c *ui.Context, p *theme.Palette, label, value, note string, small []usSFigure) {
+	quiet := func(s string) ui.Element {
+		return ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+	}
+	sgCardBox(c, p).Children(func() {
+		ui.Column(c).Padding(sgPadY(), sgCardPadX).Gap(sgTextY).Children(func() {
+			quiet(label)
+			ui.Row(c).AlignItems(ui.End).Gap(sgInlineX).Children(func() {
+				ui.Text(c, value).FontSize(26).FontWeight(600).LineHeight(1.25).TextColor(p.Foreground).Shrink(0)
+				if note != "" {
+					// Its line sits on the figure's.
+					quiet(note).Padding(0, 0, sgStep4, 0).Shrink(1).MinWidth(0)
+				}
+			})
+		})
+		sgRuleLine(c, p)
+		ui.Row(c).Padding(sgPadY(), sgCardPadX).Gap(sgFieldX).Children(func() {
+			for _, it := range small {
+				ui.Column(c.Key(it.label)).Grow(1).Basis(0).MinWidth(0).Gap(sgTextY).Children(func() {
+					quiet(it.label)
+					ui.Text(c, it.value).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
+				})
+			}
+		})
+	})
 }

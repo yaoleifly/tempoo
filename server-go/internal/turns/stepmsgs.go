@@ -13,6 +13,81 @@ import (
 // streamTurn's prepareStep wrapper, after prepareStepBody: the vision strip,
 // the per-step cache-marker refresh, and what the step really sent.
 
+// withoutEmptyTextToolOutput removes {type:'text', text:”} items from a tool
+// result's content array. Strict Anthropic-compatible endpoints (Kimi coding
+// plan among them) reject an explicit empty text block inside
+// tool_result.content with HTTP 400 "text content is empty" on every turn once
+// it is in history. Whitespace-only text (" ", "\n") is accepted and kept.
+// When every item was an empty text block, falls back to a text output holding
+// the JSON of the original content output so tool_result still has a non-empty
+// body. Returns the original pointer and 0 when nothing changed.
+func withoutEmptyTextToolOutput(out *provider.ToolResultOutput) (*provider.ToolResultOutput, int) {
+	if out == nil || out.Type != "content" {
+		return out, 0
+	}
+	empty := 0
+	for _, c := range out.Content {
+		if c.Type == "text" && c.Text == "" {
+			empty++
+		}
+	}
+	if empty == 0 {
+		return out, 0
+	}
+	kept := make([]provider.ToolResultContent, 0, len(out.Content)-empty)
+	for _, c := range out.Content {
+		if c.Type == "text" && c.Text == "" {
+			continue
+		}
+		kept = append(kept, c)
+	}
+	next := *out
+	if len(kept) == 0 {
+		next.Type = "text"
+		next.Value = jsjson.MarshalString(out)
+		next.Content = nil
+	} else {
+		next.Content = kept
+	}
+	return &next, empty
+}
+
+// stripEmptyToolResultTexts applies withoutEmptyTextToolOutput to tool-role
+// tool results. Returns the original slice and 0 when nothing changed; never
+// mutates the input messages or their parts in place.
+func stripEmptyToolResultTexts(msgs []ai.ModelMessage) ([]ai.ModelMessage, int) {
+	total := 0
+	out := append([]ai.ModelMessage(nil), msgs...)
+	for mi := range out {
+		m := &out[mi]
+		if m.Role != "tool" {
+			continue
+		}
+		var newParts []ai.ModelPart
+		for pi, p := range m.Parts {
+			no, n := withoutEmptyTextToolOutput(p.Output)
+			if n > 0 {
+				if newParts == nil {
+					newParts = append([]ai.ModelPart(nil), m.Parts[:pi]...)
+				}
+				np := p
+				np.Output = no
+				newParts = append(newParts, np)
+				total += n
+			} else if newParts != nil {
+				newParts = append(newParts, p)
+			}
+		}
+		if newParts != nil {
+			m.Parts = newParts
+		}
+	}
+	if total == 0 {
+		return msgs, 0
+	}
+	return out, total
+}
+
 // promptCacheProviderOptions is PROMPT_CACHE_PROVIDER_OPTIONS (server.ts).
 func promptCacheProviderOptions() []struct {
 	provider string

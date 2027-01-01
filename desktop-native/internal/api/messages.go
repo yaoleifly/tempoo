@@ -106,13 +106,33 @@ func (c *Client) HandoffApprovals(ctx context.Context) ([]ApprovalRequest, error
 	return out, err
 }
 
-// ToolGrants lists the chats whose "Allow in This Chat" still stands.
-func (c *Client) ToolGrants(ctx context.Context) ([]string, error) {
-	var out struct {
-		ThreadIDs []string `json:"threadIds"`
+// ToolGrants are the chats whose "Allow in This Chat" still stands, and each
+// chat's permission mode where it has its own; every other chat is on
+// DefaultMode ("" on a server without one: they ask). Modes is nil on a
+// server that knows none. Asks is whether the tools of the chat
+// asked about can show a card at all ("Auto-approve all tool requests", a
+// trusted project, a routine's or a channel's chat: never).
+type ToolGrants struct {
+	ThreadIDs   []string          `json:"threadIds"`
+	Modes       map[string]string `json:"modes"`
+	DefaultMode string            `json:"defaultMode"`
+	Asks        bool              `json:"asks"`
+}
+
+// ToolGrants reads them; threadID is the chat Asks is about, "" a new one.
+func (c *Client) ToolGrants(ctx context.Context, threadID string) (ToolGrants, error) {
+	var out ToolGrants
+	path := "/api/handoff/tool-approvals/grants"
+	if threadID != "" {
+		path += "?threadId=" + url.QueryEscape(threadID)
 	}
-	err := c.do(ctx, "GET", "/api/handoff/tool-approvals/grants", nil, &out)
-	return out.ThreadIDs, err
+	err := c.do(ctx, "GET", path, nil, &out)
+	return out, err
+}
+
+// SetToolMode sets a chat's permission mode: "ask", "auto" or "bypass".
+func (c *Client) SetToolMode(ctx context.Context, threadID, mode string) error {
+	return c.do(ctx, "PUT", "/api/handoff/tool-approvals/grants", map[string]any{"threadId": threadID, "mode": mode}, nil)
 }
 
 // RevokeToolGrants has a chat ask before its tools again.
@@ -138,11 +158,14 @@ func (c *Client) RespondQuestion(ctx context.Context, requestID string, r Questi
 }
 
 // HandoffFrame is one /ws/handoff/* frame: {type:'show', request} or
-// {type:'resolved', decision}.
+// {type:'resolved', decision}; on the approvals' socket also {type:'mode',
+// threadId, mode}, a chat's permission mode set.
 type HandoffFrame struct {
 	Type     string          `json:"type"`
 	Request  json.RawMessage `json:"request,omitempty"`
 	Decision json.RawMessage `json:"decision,omitempty"`
+	ThreadID string          `json:"threadId,omitempty"`
+	Mode     string          `json:"mode,omitempty"`
 }
 
 // HandoffApprovalsWS and HandoffQuestionsWS are the socket paths.

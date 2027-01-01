@@ -107,7 +107,7 @@ func TestHdcNoticeEventCard(t *testing.T) {
 	ttDark := render(true)
 	ttDark.Frame()
 	for _, want := range []string{
-		"Wave1Systemd", "task", "gemini-4-neon:high", "26m 57s",
+		"Wave1Systemd", "task · gemini-4-neon:high", "26m 57s",
 		"Checking remaining Swift compile errors on Xcode 26.2", "2m 03s",
 		"Send real-time Discord ack replies in #bug-report", "3m 00s",
 		"Late diagnostics: ChatCollectionView.swift (1 error(s))",

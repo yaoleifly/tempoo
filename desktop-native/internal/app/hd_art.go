@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -122,8 +123,9 @@ func (a *App) hdcSide() rcSide {
 }
 
 // apClientFor is the client whose server u is on (ap_server.go): this
-// computer's, or a remote herdr pane's. Else this computer's, which the
-// preview server then refuses, as it did any other URL.
+// computer's, or a remote herdr pane's (dock client or herdr chat backend).
+// Else this computer's, which the preview server then refuses, as it did any
+// other URL.
 func (a *App) apClientFor(u string) *api.Client {
 	if c := a.client; c != nil && strings.HasPrefix(u, c.Base+"/") {
 		return c
@@ -132,8 +134,36 @@ func (a *App) apClientFor(u string) *api.Client {
 	s := artHdStates[a.artHost()]
 	artStatesMu.Unlock()
 	if s != nil {
+		if s.hdMach != nil && s.hdMach.cl != nil && strings.HasPrefix(u, s.hdMach.cl.Base+"/") {
+			return s.hdMach.cl
+		}
 		for _, c := range s.hdClients {
 			if c != nil && strings.HasPrefix(u, c.Base+"/") {
+				return c
+			}
+		}
+	}
+	chatClient := func(cb *herdr.ChatBackend) *api.Client {
+		if cb == nil || cb.Base == "" || !strings.HasPrefix(u, cb.Base+"/") {
+			return nil
+		}
+		hc := cb.HTTP
+		if hc == nil {
+			hc = http.DefaultClient
+		}
+		return &api.Client{Base: cb.Base, HTTP: hc}
+	}
+	if sel := a.hdcSelection(); sel != nil {
+		if c := chatClient(sel.Backend); c != nil {
+			return c
+		}
+	}
+	hdGlueMu.Lock()
+	g := hdGlues[a]
+	hdGlueMu.Unlock()
+	if g != nil {
+		for _, cb := range g.chat {
+			if c := chatClient(cb); c != nil {
 				return c
 			}
 		}
@@ -247,6 +277,11 @@ func (a *App) artHdBind(owner string) {
 				}
 				if errors.As(err, &he) && (he.Status == 404 || he.Status == 400) {
 					// The folder is gone, or the computer's Alma predates the route.
+					// Still keep the pane's client and owner so absolute file links
+					// on this computer can preview in the Files tab (artifacts_dock.go).
+					a.artWorkspaceLeft()
+					s.threadID, s.client = owner, cl
+					s.wsID, s.wsPath, s.wsRemoteHostID = "", "", ""
 					s.hdErr = i18n.T("artifactsUi.hdUnavailable", "This chat's folder can't be opened from here.")
 					return
 				}

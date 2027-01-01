@@ -181,7 +181,7 @@ func TestD6PersonaFiles(t *testing.T) {
 
 	a.settingsTree = map[string]any{}
 	a.sw.tab, a.settingsTab = "personal", "personal"
-	tt := ui.NewTester(a.SettingsView, 980, 740)
+	tt := ui.NewTester(a.SettingsView, 980, 1600)
 	frames(tt, 40)
 	for _, s := range []string{"Persona & memory", "Personality", "SOUL.md", "About you", "USER.md", "Long-term memory", "MEMORY.md", "Daily notes", "memory/"} {
 		if !tt.HasText(s) {
@@ -238,7 +238,13 @@ func TestD6NewMainConversation(t *testing.T) {
 	a.sw.tab, a.settingsTab, a.settingsOpen = "personal", "personal", true
 	st := ui.NewTester(a.SettingsView, 980, 740)
 	frames(st, 40)
-	if !st.HasText("Past chats") || !st.HasText("Old chat") {
+	delete(sAdvOpen, "personal-past")
+	if err := st.Click("Past chats"); err != nil {
+		t.Fatal(err)
+	}
+	defer delete(sAdvOpen, "personal-past")
+	frames(st, 5)
+	if !st.HasText("Old chat") {
 		t.Fatalf("no past list: %q", st.Texts())
 	}
 	if err := st.Click("New chat"); err != nil {

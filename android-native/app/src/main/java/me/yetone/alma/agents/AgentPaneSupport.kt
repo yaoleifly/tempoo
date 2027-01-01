@@ -85,7 +85,7 @@ fun HerdrPane.commandOpensScreen(message: String, switchesModel: Boolean = false
 val HerdrPane.canRestart: Boolean get() = hasChat && agent != null && agent != "opencode" && agent != "grok"
 
 private val PERMISSION_MODE_AGENTS = setOf(
-    "claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp",
+    "claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp", "codebuddy",
 )
 
 /** The supported agent kind whose remembered permission mode applies to this pane.
@@ -123,6 +123,7 @@ val HerdrPane.agentName: String
         "amp" -> "Amp"
         "opencode" -> "OpenCode"
         "grok" -> "Grok"
+        "codebuddy" -> "CodeBuddy"
         "devin" -> "Devin"
         "hermes" -> "Hermes"
         "agy" -> "Antigravity"
@@ -147,7 +148,8 @@ data class AgentStatusLine(
     val live: Boolean,
 ) {
     companion object {
-        private val spinners = setOf('·', '✢', '✳', '✶', '✻', '✽', '*', '•')
+        /** Claude Code's, Codex's •, and CodeBuddy's ✶✸✹✺✷. */
+        private val spinners = setOf('·', '✢', '✳', '✶', '✻', '✽', '*', '•', '✸', '✹', '✺', '✷')
         private val ompSpinners = setOf('⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏', '◜', '◠', '◝', '◞', '◡', '◟')
         private const val edge = "│  "
         private val brackets = Regex("""\s*\(([^()]*)\)?\s*$""")
@@ -181,12 +183,20 @@ data class AgentStatusLine(
                 val line = trimEdge(raw)
                 trimEdge(line.substringBefore('│'))
             }
-            val input = lines.indexOfLast { it.startsWith("❯") || it.startsWith("›") || it == "╰─" || it.startsWith("╰─ ") }
+            val usual = lines.indexOfLast { it.startsWith("❯") || it.startsWith("›") || it == "╰─" || it.startsWith("╰─ ") }
+            // CodeBuddy's input box is a > between two rules.
+            val box = lines.indices.lastOrNull { i ->
+                (lines[i] == ">" || lines[i].startsWith("> ")) && i > maxOf(0, usual) &&
+                    lines[i - 1].isNotEmpty() && lines[i - 1].all { it == '─' }
+            }
+            val input = box ?: usual
             if (input < 0) return null
-            val ompBand = lines[input] == "╰─" || lines[input].startsWith("╰─ ")
+            val ompBand = box == null && (lines[input] == "╰─" || lines[input].startsWith("╰─ "))
             val lower = maxOf(0, input - 8)
             for (idx in (input - 1) downTo lower) {
                 val line = lines[idx]
+                // Its tip and the messages that wait stand between the two.
+                if (box != null && (line.startsWith("└ ") || line.startsWith("↳ ") || line.startsWith("Messages to be submitted"))) continue
                 if (line.isEmpty() || line.startsWith("⎿") || line.all { it in "─━═╭╮╰╯" }) continue
                 // omp's default `band` composer puts its status band right above `╰─`
                 // and active background-job child lines (`└─` / `├─`) under the working row.
@@ -282,6 +292,20 @@ internal class ComposerAttachment(
     var thumbnail by mutableStateOf(thumbnail)
     var name by mutableStateOf(name)
     var path by mutableStateOf<String?>(null)
+    /** A picture back from a message sent before (AgentQueueEdit.kt): only its
+     *  path is known here, and the tile gets it. */
+    var fetches by mutableStateOf(false)
+
+    companion object {
+        /** A file that went out with a message and is back with it. */
+        fun sent(path: String): ComposerAttachment {
+            val name = path.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
+            return ComposerAttachment(null, name).apply {
+                this.path = path
+                fetches = name.substringAfterLast('.', "").lowercase() in HerdrMedia.extensions
+            }
+        }
+    }
 }
 
 /** What's typed and attached in an agent's composer but not sent, per pane,

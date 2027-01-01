@@ -86,10 +86,11 @@ type editor struct {
 	// boxes are the TextBoxes of the frame (textinput_boxes.go).
 	boxes []TextBox
 	merge rangeMerge
-	// paintStyles, paintSpans and painted hold what rangeSpans returns to
+	// paintStyles, paintSpans, paintEnds and painted hold what rangeSpans returns to
 	// paint a text, used again for the next: painting keeps none.
 	paintStyles []text.Span
 	paintSpans  []Span
+	paintEnds   []int
 	painted     spanPaint
 	// layout is what the last frame laid out of a single-line input or a
 	// selectable text; area lays out a text area (textarea.go).
@@ -113,8 +114,11 @@ type editor struct {
 	dragging  bool
 	dragUnit  int // 1 rune, 2 word, 3 line
 	dragStart [2]int
-	pressMods Modifiers
-	contentW  float32
+	// dragScrollAt is when a drag past a text area's edge last scrolled it
+	// (scrollEditorDrag), zero while none does. (alma patch)
+	dragScrollAt time.Time
+	pressMods    Modifiers
+	contentW     float32
 }
 
 func newEditor(now func() time.Time) *editor { return &editor{now: now} }
@@ -259,6 +263,6 @@ func (ed *editor) process(c *context, e *node) {
 	if ed.dragging && st.pressed {
 		rt := c.rt
 		x, y := st.local(rt.pointerX, rt.pointerY)
-		ed.drag(x, y)
+		ed.drag(st, x, y)
 	}
 }

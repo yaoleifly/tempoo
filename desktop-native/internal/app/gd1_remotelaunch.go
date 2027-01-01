@@ -1,7 +1,7 @@
 package app
 
 // electron/remoteLaunch.ts: what Alma opens when it starts or its icon is
-// clicked with no window open. Settings → Remote Access keeps
+// clicked with no window open. Settings → Remote access keeps
 // `remoteLaunch` in the settings row:
 //   - openOnLaunch: "lastRemote" (default) reopens the remembered host the
 //     user was last working in; "local" always opens this computer's Alma;
@@ -314,7 +314,7 @@ func gd1LaunchCopy(locale string) gd1Copy {
 		quit:             "Quit",
 		cancel:           "Cancel",
 		noHostMessage:    "No remembered host yet",
-		noHostDetail:     "This computer is set to run only as a client. Copy your host’s pairing link (Settings → Remote Access) and choose “Use the pairing link on the clipboard”, or run Alma locally and add the host in Settings.",
+		noHostDetail:     "This computer is set to run only as a client. Copy your host’s pairing link (Settings → Remote access) and choose “Use the pairing link on the clipboard”, or run Alma locally and add the host in Settings.",
 		clientOnlyDetail: "This computer runs only as a client; its own Alma is not running.",
 		hostsMenu:        "Hosts",
 		chatUnavailable:  "The host's chat couldn't open. Try again in a moment.",

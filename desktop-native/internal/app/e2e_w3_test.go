@@ -147,7 +147,7 @@ func TestE2EW3Retro(t *testing.T) {
 		x.a.sw.tab = "general"
 		settle(st, 900*time.Millisecond)
 		shot(t, st, "w3-"+label+"-7-settings")
-		if _, ok := st.Find("Activity Recorder"); !ok {
+		if _, ok := st.Find("Activity recorder"); !ok {
 			t.Errorf("%s: no tab strip", th.name)
 		}
 		if r, ok := st.Find("Channels"); ok {

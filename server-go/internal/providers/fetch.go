@@ -195,7 +195,7 @@ func (s *Service) gatewayModels(ctx context.Context, items []*jsonx.Object, typ 
 	for i := range list {
 		list[i].caps = applyGatewayModelHints(list[i].caps, items[i], magpie)
 		if typ == "custom" {
-			list[i].apiFormat = GatewayModelAPIFormat(items[i])
+			list[i].apiFormat = GatewayModelAPIFormat(items[i], magpie)
 		}
 	}
 	return list, nil

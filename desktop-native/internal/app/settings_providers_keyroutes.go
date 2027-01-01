@@ -21,8 +21,6 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-var siProvKey = lucide(`<path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"></path><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"></circle>`)
-
 // provKeyRow is one route being edited.
 type provKeyRow struct {
 	id, name   string
@@ -34,13 +32,8 @@ type provKeyRow struct {
 	focusKey   bool
 }
 
-// provKeyRoutesState is the rows of each provider whose fold is open.
-type provKeyRoutesState struct {
-	open map[string]bool
-	rows map[string][]*provKeyRow
-}
-
-var provKeyRoutes = provKeyRoutesState{open: map[string]bool{}, rows: map[string][]*provKeyRow{}}
+// provKeyRoutes is the rows of each provider shown since the page opened.
+var provKeyRoutes = struct{ rows map[string][]*provKeyRow }{map[string][]*provKeyRow{}}
 
 func provKeyRowsFrom(routes []api.ProvKeyRoute) []*provKeyRow {
 	out := make([]*provKeyRow, 0, len(routes))
@@ -112,7 +105,7 @@ func (a *App) provKeyRoutesSave(st *provState, id string) {
 		out, err := client.ProvUpdate(a.ctx, id, map[string]any{"keyRoutes": body})
 		a.update(func() {
 			if err != nil {
-				a.showError(err.Error())
+				a.showError(d6ErrText(err))
 				return
 			}
 			stored := map[string]bool{}
@@ -131,83 +124,55 @@ func (a *App) provKeyRoutesSave(st *provState, id string) {
 	}()
 }
 
-// provKeyRoutesSection is the folded "Per-model API keys" card.
-func (a *App) provKeyRoutesSection(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig) {
+// provKeyRoutesRow is the keys that only some of the models use.
+func (a *App) provKeyRoutesRow(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig) {
 	id := prov.ID
-	open := provKeyRoutes.open[id]
-	ui.Column(c.Key("keyroutes-"+id)).Radius(swCardRadius).Border(1, p.Border).Clip().Children(func() {
-		title := provT("settings.providersUi.keyRoutes")
-		hdr := ui.ButtonBase(c.Key("kr-toggle")).Padding(sgListItemPad, sgStackY).AlignItems(ui.Center).Justify(ui.SpaceBetween).Label(title)
-		bg := p.Muted.Alpha(0.3)
-		if hdr.Hovered() {
-			bg = p.Muted.Alpha(0.5)
+	if provKeyRoutes.rows[id] == nil {
+		provKeyRoutes.rows[id] = provKeyRowsFrom(prov.KeyRoutes)
+	}
+	rows := provKeyRoutes.rows[id]
+	spec := sRowSpec{title: provT("settings.providersUi.keyRoutes"), desc: provT("settings.providersUi.keyRoutesHint"), control: func() {
+		if sButton(c.Key("add"), p, btnOutlineSm, provT("settings.providersUi.addKeyRoute"), false).Clicked() {
+			provKeyRoutes.rows[id] = append(rows[:len(rows):len(rows)], &provKeyRow{id: provKeyRouteID()})
 		}
-		hdr.Background(bg).Transition(colorFade(hoverDuration))
-		hdr.Children(func() {
-			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, siProvKey).Size(13, 13).TextColor(p.MutedForeground)
-				ui.Text(c, title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-				if n := len(prov.KeyRoutes); n > 0 && !open {
-					provBadge(c, p, itoa(n), false)
-				}
-			})
-			chev := siProvChevronRight
-			if open {
-				chev = siProvChevronDown
-			}
-			ui.Icon(c, chev).Size(13, 13).TextColor(p.MutedForeground)
-		})
-		if hdr.Clicked() {
-			provKeyRoutes.open[id] = !open
-			if !open {
-				provKeyRoutes.rows[id] = provKeyRowsFrom(prov.KeyRoutes)
-			} else {
-				delete(provKeyRoutes.rows, id)
-			}
-		}
-		if !open {
-			return
-		}
-		rows := provKeyRoutes.rows[id]
-		ui.Column(c).Padding(sgStackY).Gap(sgIconX).Background(p.Background).Children(func() {
-			ui.Text(c, provT("settings.providersUi.keyRoutesHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(0, 0, sgTextY, 0)
+	}}
+	if len(rows) > 0 {
+		spec.below = func() {
 			save := false
-			for i, r := range rows {
-				ui.Row(c.Key("kr-" + r.id)).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-					m := provInput(c.Key("models"), p, &r.models, provT("settings.providersUi.keyRouteModels")).Grow(3).Basis(0).MinWidth(0)
-					if m.Changed() {
-						r.dirty = true
-					}
-					if r.focusModel && !m.Focused() && r.dirty {
-						save = true
-					}
-					r.focusModel = m.Focused()
-					ph := provT("settings.providersUi.enterApiKeyPlaceholder")
-					if r.hasKey {
-						ph = "•••••••• " + provT("settings.providersUi.keyRouteSaved")
-					}
-					k := provInput(c.Key("key"), p, &r.key, ph).Password().Grow(2).Basis(0).MinWidth(0)
-					if k.Changed() {
-						r.dirty = true
-					}
-					if r.focusKey && !k.Focused() && r.dirty {
-						save = true
-					}
-					r.focusKey = k.Focused()
-					if provRowIcon(c.Key("del"), p, siProvTrash2, provT("common.delete"), true).Clicked() {
-						provKeyRoutes.rows[id] = append(rows[:i:i], rows[i+1:]...)
-						save = true
-					}
-				})
-			}
-			ui.Row(c.Key("kr-add")).Margin(sgTextY, 0, 0, 0).Children(func() {
-				if provBtn(c.Key("add"), p, btnOutline, siProvPlus, false, provT("settings.providersUi.addKeyRoute"), false).Clicked() {
-					provKeyRoutes.rows[id] = append(provKeyRoutes.rows[id], &provKeyRow{id: provKeyRouteID()})
+			ui.Column(c).Gap(sgIconX).Children(func() {
+				for i, r := range rows {
+					ui.Row(c.Key("kr-" + r.id)).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
+						m := provInput(c.Key("models"), p, &r.models, provT("settings.providersUi.keyRouteModels")).Grow(3).Basis(0).MinWidth(0)
+						if m.Changed() {
+							r.dirty = true
+						}
+						if r.focusModel && !m.Focused() && r.dirty {
+							save = true
+						}
+						r.focusModel = m.Focused()
+						ph := provT("settings.providersUi.enterApiKeyPlaceholder")
+						if r.hasKey {
+							ph = "•••••••• " + provT("settings.providersUi.keyRouteSaved")
+						}
+						k := provInput(c.Key("key"), p, &r.key, ph).Password().Grow(2).Basis(0).MinWidth(0)
+						if k.Changed() {
+							r.dirty = true
+						}
+						if r.focusKey && !k.Focused() && r.dirty {
+							save = true
+						}
+						r.focusKey = k.Focused()
+						if sItemDel(c.Key("del"), p, siProvTrash2, provT("common.delete"), 1) {
+							provKeyRoutes.rows[id] = append(rows[:i:i], rows[i+1:]...)
+							save = true
+						}
+					})
 				}
 			})
 			if save {
 				a.provKeyRoutesSave(st, id)
 			}
-		})
-	})
+		}
+	}
+	provRow(c, p, "keyroutes", spec)
 }

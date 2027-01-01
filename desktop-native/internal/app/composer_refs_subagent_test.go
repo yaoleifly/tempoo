@@ -43,7 +43,6 @@ func TestCmpRefSubagentAnalyzeAndMaterialize(t *testing.T) {
 	s := a.cmpRefS()
 	s.kinds = testSubagentKinds()
 	s.kindLabel = map[string]string{"agent": "Subagent", "task": "Task", "file": "File"}
-	s.kindUpper = map[string]string{"agent": "SUBAGENT", "task": "TASK", "file": "FILE"}
 
 	// @subagent:Explore, @sub:dev, @子代理：coder all resolve to kind "agent".
 	for _, tc := range []struct {
@@ -87,7 +86,6 @@ func TestCmpRefEnterDoesNotHijackStaleQuery(t *testing.T) {
 	s.p.open = true
 	s.kinds = testSubagentKinds()
 	s.kindLabel = map[string]string{"agent": "Subagent"}
-	s.kindUpper = map[string]string{"agent": "SUBAGENT"}
 	cand := api.CmpRefCandidate{URI: "alma://agent/Explore", Kind: "agent", Title: "Explore"}
 	s.flat = []cmpRefRow{{cand: &cand}}
 	s.sel = 0

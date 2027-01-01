@@ -60,6 +60,15 @@ type Config struct {
 	Revoked   func(r *http.Request) bool
 	IsPhone   func(r *http.Request) bool
 	Logf      func(format string, args ...any)
+	// Local is the browser the server runs itself, for /api/iab while no
+	// desktop app is connected (nil: none).
+	Local LocalBrowser
+}
+
+// LocalBrowser is a browser on the server's own computer (iabchrome).
+type LocalBrowser interface {
+	Targets() []any
+	Request(ctx context.Context, op string, body any) (status int, out any)
 }
 
 type result struct {
@@ -124,8 +133,10 @@ func (h *Hub) Targets() []any {
 }
 
 // hasTarget is listTargets().some(t => t.workspaceId === ws).
-func (h *Hub) hasTarget(ws string) bool {
-	for _, t := range h.Targets() {
+func (h *Hub) hasTarget(ws string) bool { return targetIn(h.Targets(), ws) }
+
+func targetIn(targets []any, ws string) bool {
+	for _, t := range targets {
 		if o, ok := jsonx.AsObject(t); ok && o.Val("workspaceId") == ws {
 			return true
 		}

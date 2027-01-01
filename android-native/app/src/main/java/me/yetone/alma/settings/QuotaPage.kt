@@ -255,7 +255,7 @@ internal fun QuotaPage(
     }
     val times = rememberFigureTimes()
     SettingsListScaffold(
-        "Quota Left",
+        "Quota left",
         trailing = { if (done != null) NavTextButton("Done", weight = FontWeight.SemiBold) { done() } },
         back = done == null,
         onRefresh = { store.load(app.api(computer), refresh = true) },
@@ -302,7 +302,7 @@ internal fun LazyListScope.figureNotes(state: FigureState, waiting: Boolean = fa
         state is FigureState.Failed -> item("failed") {
             IosSection {
                 IosRow { T(state.why, IosFont.body, Theme.Text.secondary) }
-                IosRow(onClick = retry, separator = false) { T("Try Again", IosFont.body, Theme.accent, maxLines = 1) }
+                IosRow(onClick = retry, separator = false) { T("Try again", IosFont.body, Theme.accent, maxLines = 1) }
             }
         }
         else -> return false

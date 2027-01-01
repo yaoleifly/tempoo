@@ -45,5 +45,5 @@ func (a *App) ux6RecentRows() []palRow {
 }
 
 func ux6RecentHeading() string {
-	return i18n.T("commandPalette.group.recentThreads", "Recent Threads")
+	return i18n.T("commandPalette.group.recentThreads", "Recent threads")
 }

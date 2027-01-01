@@ -864,7 +864,8 @@ SELFIE RULES: wear normal everyday clothes (T-shirt, hoodie, sweater, blouse). K
                     break;
                 }
                 case 'continue': {
-                    await this.bot?.sendMessage(channelId, runContinueCommand('zh', this.platform, channelId, userId, args, !!isGroup));
+                    const who = { owner: this.getOwnerInfo().feishuId, key: 'feishu_id', listed: this.settings.allowlistOnly === true };
+                    await this.bot?.sendMessage(channelId, runContinueCommand('zh', this.platform, channelId, userId, args, !!isGroup, who));
                     break;
                 }
                 case 'new': {

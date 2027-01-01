@@ -23,9 +23,11 @@ type RemoteSSH struct {
 
 var remoteEnvNameRE = lazyre.New(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// remoteAgentScript is remoteAcpAgentScript: the script ssh runs on the
-// host. fd 3 carries the real stdout past the login profile.
-func remoteAgentScript(cwd, command string, args []string, env map[string]*string) string {
+// remoteEnvLine is remoteAcpEnvLine: the agent's environment as one line of
+// shell, the first thing the script reads from its stdin ("" when there is
+// nothing to set). It holds the linked provider's key: on ssh's command line
+// every process list showed it, here and on the host.
+func remoteEnvLine(env map[string]*string) string {
 	keys := make([]string, 0, len(env))
 	for k, v := range env {
 		if v != nil && remoteEnvNameRE.MatchString(k) {
@@ -33,10 +35,24 @@ func remoteAgentScript(cwd, command string, args []string, env map[string]*strin
 		}
 	}
 	sort.Strings(keys)
-	exports := make([]string, len(keys))
-	for i, k := range keys {
-		exports[i] = k + "=" + remotehosts.Shq(*env[k])
+	if len(keys) == 0 {
+		return ""
 	}
+	line := "export"
+	for _, k := range keys {
+		line += " " + k + "=" + strings.ReplaceAll(remotehosts.Shq(*env[k]), "\n", `'"$alma_nl"'`)
+	}
+	// A line break inside a value would end the line.
+	if strings.Contains(line, "$alma_nl") {
+		line = `alma_nl=$(printf '\nx'); alma_nl=${alma_nl%x}; ` + line
+	}
+	return line + "\n"
+}
+
+// remoteAgentScript is remoteAcpAgentScript: the script ssh runs on the
+// host. With env, its first line of stdin is remoteEnvLine(env). fd 3
+// carries the real stdout past the login profile.
+func remoteAgentScript(cwd, command string, args []string, env map[string]*string) string {
 	missing := "{ echo " + remotehosts.Shq("alma: the project folder is not on the host: "+cwd) + " >&2; exit 97; }"
 	words := make([]string, 0, len(args)+1)
 	for _, w := range append([]string{command}, args...) {
@@ -44,8 +60,8 @@ func remoteAgentScript(cwd, command string, args []string, env map[string]*strin
 	}
 	run := "exec " + strings.Join(words, " ") + " 1>&3 3>&-"
 	prefix := ""
-	if len(exports) > 0 {
-		prefix = "export " + strings.Join(exports, " ") + "; "
+	if remoteEnvLine(env) != "" {
+		prefix = `IFS= read -r alma_env && eval "$alma_env"; unset alma_env; `
 	}
 	return prefix + remotehosts.RemoteCdExpr(cwd) + " || " + missing + "; exec sh -lc " + remotehosts.Shq(run) + " 3>&1 1>&2"
 }

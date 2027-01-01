@@ -1396,6 +1396,58 @@ func (a *App) monkSkillUninstall(st *skState, mk *monkSkillMarketState, it monkS
 	}()
 }
 
+const (
+	monkSkTabsRadius = float32(8)
+	monkSkListGap    = float32(8)
+)
+
+type monkSkChevKey struct{}
+
+type monkSkBadgeKind int
+
+const (
+	monkSkBadgeDefault monkSkBadgeKind = iota
+	monkSkBadgeSecondary
+	monkSkBadgeOutline
+)
+
+func monkSkTabs(c *ui.Context, p *theme.Palette) ui.Element {
+	return ui.Row(c.Key("sk-mode-tabs")).Padding(2).Radius(monkSkTabsRadius).
+		Background(p.Muted.Alpha(0.65)).AlignItems(ui.Center).AlignSelf(ui.Start)
+}
+
+func monkSkCardHead(c *ui.Context, left, right func()) {
+	ui.Row(c.Key("head")).Padding(sgCardPadY, sgCardPadX).Gap(sgRowGapX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+		if left != nil {
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgStep2).Children(left)
+		}
+		if right != nil {
+			ui.Row(c).Shrink(0).Gap(sgStep6).AlignItems(ui.Center).Children(right)
+		}
+	})
+}
+
+func monkSkBadge(c *ui.Context, p *theme.Palette, kind monkSkBadgeKind, label string, icon *ui.SVG) {
+	row := ui.Row(c).Padding(1.5, 6).Gap(3).Radius(5).AlignItems(ui.Center)
+	fg := p.Foreground
+	switch kind {
+	case monkSkBadgeDefault:
+		row.Background(p.Primary)
+		fg = p.PrimaryForeground
+	case monkSkBadgeOutline:
+		row.Border(1, p.Border)
+		fg = p.MutedForeground
+	default:
+		row.Background(p.Muted)
+	}
+	row.Children(func() {
+		if icon != nil {
+			ui.Icon(c, icon).Size(10.5, 10.5).Shrink(0).TextColor(fg)
+		}
+		ui.Text(c, label).FontSize(10.5).LineHeight(1.3).FontWeight(500).TextColor(fg).NoWrap()
+	})
+}
+
 // skRenderModeTabs renders the top Installed | Monk Skill Market segmented tabs.
 func (a *App) skRenderModeTabs(c *ui.Context, p *theme.Palette, st *skState, mk *monkSkillMarketState) {
 	installedLabel := fmt.Sprintf(monkSkillText("已安装 (%d)", "Installed (%d)"), len(st.skills))
@@ -1403,9 +1455,9 @@ func (a *App) skRenderModeTabs(c *ui.Context, p *theme.Palette, st *skState, mk 
 	if mk.loaded && len(mk.skills) > 0 {
 		marketLabel = fmt.Sprintf(monkSkillText("Monk 技能市场 (%d)", "Monk Skill Market (%d)"), len(mk.skills))
 	}
-	sgTabs(c, p).Gap(sgStep4).Children(func() {
+	monkSkTabs(c, p).Gap(sgStep4).Children(func() {
 		tabBtn := func(key, label string, active bool) bool {
-			b := ui.ButtonBase(c.Key(key)).Height(24).Padding(0, 10).Radius(sgTabsRadius - 2).AlignItems(ui.Center).Label(label)
+			b := ui.ButtonBase(c.Key(key)).Height(24).Padding(0, 10).Radius(monkSkTabsRadius - 2).AlignItems(ui.Center).Label(label)
 			if active {
 				b.Background(p.Background).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.08))
 			} else if b.Hovered() {
@@ -1627,7 +1679,7 @@ func (a *App) skMarketView(c *ui.Context, p *theme.Palette, st *skState, mk *mon
 	}
 	shownN := min(len(filtered), mk.limit)
 	sgBlock(c, func() {
-		ui.Column(c).Gap(sgListGap).Children(func() {
+		ui.Column(c).Gap(monkSkListGap).Children(func() {
 			for i := 0; i < shownN; i++ {
 				it := filtered[i]
 				a.skMarketCard(c.Key("mk-sk-"+it.Slug), p, st, mk, it, catName[it.Category])
@@ -1655,19 +1707,19 @@ func (a *App) skMarketCard(c *ui.Context, p *theme.Palette, st *skState, mk *mon
 	anyBusy := mk.busySlug != ""
 
 	sCard(c, p, func() {
-		sgCardHead(c, func() {
+		monkSkCardHead(c, func() {
 			ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).MinWidth(0).Wrap().Children(func() {
 				title := it.Title
 				if title == "" {
 					title = it.Slug
 				}
 				g4Text(c, title, textSm, 16.25, 600, p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
-				g4Badge(c, p, g4BadgeOutline, it.Slug, nil)
+				monkSkBadge(c, p, monkSkBadgeOutline, it.Slug, nil)
 				if it.Featured > 0 {
-					g4Badge(c, p, g4BadgeDefault, monkSkillText("精选", "Featured"), nil)
+					monkSkBadge(c, p, monkSkBadgeDefault, monkSkillText("精选", "Featured"), nil)
 				}
 				if catLabel != "" {
-					g4Badge(c, p, g4BadgeSecondary, catLabel, nil)
+					monkSkBadge(c, p, monkSkBadgeSecondary, catLabel, nil)
 				}
 				if it.PriceCny > 0 {
 					if mk.canUseCatalogSkill(it) {
@@ -1675,9 +1727,9 @@ func (a *App) skMarketCard(c *ui.Context, p *theme.Palette, st *skState, mk *mon
 						if !mk.hasSub && mk.owned[it.Slug] {
 							lbl = monkSkillText("已购", "Owned")
 						}
-						g4Badge(c, p, g4BadgeDefault, lbl, nil)
+						monkSkBadge(c, p, monkSkBadgeDefault, lbl, nil)
 					} else {
-						g4Badge(c, p, g4BadgeSecondary, fmt.Sprintf("¥%.0f · Pro", it.PriceCny), nil)
+						monkSkBadge(c, p, monkSkBadgeSecondary, fmt.Sprintf("¥%.0f · Pro", it.PriceCny), nil)
 					}
 				}
 			})
@@ -1714,7 +1766,7 @@ func (a *App) skMarketCard(c *ui.Context, p *theme.Palette, st *skState, mk *mon
 					a.monkSkillUninstall(st, mk, it, personalSkill)
 				}
 			case status == "installed":
-				g4Badge(c, p, g4BadgeSecondary, monkSkillText("已安装", "Installed"), nil)
+				monkSkBadge(c, p, monkSkBadgeSecondary, monkSkillText("已安装", "Installed"), nil)
 				if g4Btn(c.Key("mk-del"), p, g4B{
 					v: g4Outline, sm: true, icon: siSKTrash2, iconOnly: true,
 					tip:      monkSkillText("卸载", "Uninstall"),
@@ -1723,7 +1775,7 @@ func (a *App) skMarketCard(c *ui.Context, p *theme.Palette, st *skState, mk *mon
 					a.monkSkillUninstall(st, mk, it, personalSkill)
 				}
 			case status == "external":
-				g4Badge(c, p, g4BadgeOutline, monkSkillText("外部已装", "External"), nil)
+				monkSkBadge(c, p, monkSkBadgeOutline, monkSkillText("外部已装", "External"), nil)
 				if g4Btn(c.Key("mk-inst"), p, g4B{
 					v: g4Outline, sm: true, spin: busy, icon: skBusyIcon(busy),
 					label:    monkSkillText("装到个人", "Install"),
@@ -1754,7 +1806,7 @@ func (a *App) skMarketCard(c *ui.Context, p *theme.Palette, st *skState, mk *mon
 				if open {
 					rot = 180
 				}
-				rot = fadeValue(b, skChevKey{}, rot, hoverDuration)
+				rot = fadeValue(b, monkSkChevKey{}, rot, hoverDuration)
 				b.Children(func() {
 					ui.Icon(c, siSKChevronDown).Size(13, 13).TextColor(p.MutedForeground).Rotate(rot).Margin(0, sgTinyPad, 0, 0)
 					g4Text(c, monkSkillText("预览 SKILL.md", "Preview SKILL.md"), textXs, 13, 500, p.MutedForeground)
@@ -1919,7 +1971,7 @@ func (a *App) skMarketMineList(c *ui.Context, p *theme.Palette, st *skState, mk 
 		return
 	}
 	sgBlock(c, func() {
-		ui.Column(c).Gap(sgListGap).Children(func() {
+		ui.Column(c).Gap(monkSkListGap).Children(func() {
 			for _, it := range matched {
 				a.skMarketMineCard(c.Key("mk-mine-"+it.ID), p, st, mk, it, catName[it.Category])
 			}
@@ -1936,14 +1988,14 @@ func (a *App) skMarketMineCard(c *ui.Context, p *theme.Palette, st *skState, mk 
 	anyBusy := mk.busySlug != "" || mk.linkBusy
 
 	sCard(c, p, func() {
-		sgCardHead(c, func() {
+		monkSkCardHead(c, func() {
 			ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).MinWidth(0).Wrap().Children(func() {
 				title := it.Title
 				if title == "" {
 					title = it.Slug
 				}
 				g4Text(c, title, textSm, 16.25, 600, p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
-				g4Badge(c, p, g4BadgeOutline, it.Slug, nil)
+				monkSkBadge(c, p, monkSkBadgeOutline, it.Slug, nil)
 				stLabel := monkSkillText("自建 · 私有", "Custom · Private")
 				switch it.Status {
 				case "pending":
@@ -1953,9 +2005,9 @@ func (a *App) skMarketMineCard(c *ui.Context, p *theme.Palette, st *skState, mk 
 				case "rejected":
 					stLabel = monkSkillText("未通过", "Rejected")
 				}
-				g4Badge(c, p, g4BadgeDefault, stLabel, nil)
+				monkSkBadge(c, p, monkSkBadgeDefault, stLabel, nil)
 				if catLabel != "" {
-					g4Badge(c, p, g4BadgeSecondary, catLabel, nil)
+					monkSkBadge(c, p, monkSkBadgeSecondary, catLabel, nil)
 				}
 			})
 			if it.Summary != "" {
@@ -1979,7 +2031,7 @@ func (a *App) skMarketMineCard(c *ui.Context, p *theme.Palette, st *skState, mk 
 					a.monkSkillUninstall(st, mk, pseudo, personalSkill)
 				}
 			case "installed":
-				g4Badge(c, p, g4BadgeSecondary, monkSkillText("已安装", "Installed"), nil)
+				monkSkBadge(c, p, monkSkBadgeSecondary, monkSkillText("已安装", "Installed"), nil)
 				if g4Btn(c.Key("mk-mine-del"), p, g4B{
 					v: g4Outline, sm: true, icon: siSKTrash2, iconOnly: true,
 					tip:      monkSkillText("卸载", "Uninstall"),
@@ -2010,7 +2062,7 @@ func (a *App) skMarketMineCard(c *ui.Context, p *theme.Palette, st *skState, mk 
 				if open {
 					rot = 180
 				}
-				rot = fadeValue(b, skChevKey{}, rot, hoverDuration)
+				rot = fadeValue(b, monkSkChevKey{}, rot, hoverDuration)
 				b.Children(func() {
 					ui.Icon(c, siSKChevronDown).Size(13, 13).TextColor(p.MutedForeground).Rotate(rot).Margin(0, sgTinyPad, 0, 0)
 					g4Text(c, monkSkillText("预览 SKILL.md", "Preview SKILL.md"), textXs, 13, 500, p.MutedForeground)

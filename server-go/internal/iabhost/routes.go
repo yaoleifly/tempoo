@@ -54,8 +54,13 @@ func rawPath(requestURI string) string {
 // express.json does goes to Node.
 func (h *Hub) forward(op string) router.Handler {
 	return func(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+		request, has := h.Request, h.hasTarget
 		if !h.Connected() {
-			return h.noHost(op, w, r, body, over)
+			own := h.cfg.Local
+			if own == nil || op == "rebuild" { // the artifact preview is the app's
+				return h.noHost(op, w, r, body, over)
+			}
+			request, has = own.Request, func(ws string) bool { return targetIn(own.Targets(), ws) }
 		}
 		p := rawPath(r.RequestURI)
 		const prefix = "/api/iab/"
@@ -68,7 +73,7 @@ func (h *Hub) forward(op string) router.Handler {
 			if n > 0 || r.ContentLength > 0 {
 				return httpx.ErrDefer
 			}
-			status, out := h.Request(r.Context(), op, jsonx.NewObject())
+			status, out := request(r.Context(), op, jsonx.NewObject())
 			httpx.JSON(w, r, status, out)
 			return nil
 		}
@@ -81,9 +86,17 @@ func (h *Hub) forward(op string) router.Handler {
 				return httpx.ErrDefer
 			}
 			req = o
-			h.MapThreadWorkspace(r.Context(), o, r.Method == http.MethodPost && p == "/api/iab/navigate")
+			h.mapThread(r.Context(), o, r.Method == http.MethodPost && p == "/api/iab/navigate", has)
 		}
-		status, out := h.Request(r.Context(), op, req)
+		if op == "navigate" && !h.Connected() {
+			if msg, ok := h.envError(r.Context(), req); !ok {
+				return httpx.ErrDefer
+			} else if msg != "" {
+				httpx.JSON(w, r, 400, errBody(msg))
+				return nil
+			}
+		}
+		status, out := request(r.Context(), op, req)
 		httpx.JSON(w, r, status, out)
 		return nil
 	}
@@ -92,12 +105,16 @@ func (h *Hub) forward(op string) router.Handler {
 // MapThreadWorkspace resolves req.thread to req.workspace when req.workspace
 // is unset, matching app.all('/api/iab/{*path}') in electron/server.ts.
 func (h *Hub) MapThreadWorkspace(ctx context.Context, req *jsonx.Object, always bool) {
+	h.mapThread(ctx, req, always, h.hasTarget)
+}
+
+func (h *Hub) mapThread(ctx context.Context, req *jsonx.Object, always bool, has func(ws string) bool) {
 	if req == nil {
 		return
 	}
 	if thread, ok := req.Val("thread").(string); ok && !jsonx.Truthy(req.Val("workspace")) {
 		if ws, err := threadWorkspace(ctx, h.cfg.DB, thread); err == nil && ws != "" {
-			if always || h.hasTarget(ws) {
+			if always || has(ws) {
 				req.Set("workspace", ws)
 			}
 		}

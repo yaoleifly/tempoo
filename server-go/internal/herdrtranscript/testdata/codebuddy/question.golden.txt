@@ -1,0 +1,15 @@
+user ask me⏎CALL AskUserQuestion {"questions":[{"question":"Which color?","header":"Color","opt…lse}]}⏎SAY Got it.
+tool AskUserQuestion done=true error=false {"questions":[{"question":"Which color?","header":"Color","options":[{"label":"Red","descr…tiSelect":false}]}
+   → Your questions have been answered: "Which color?"="Red". You can now continue with these answers in mind.
+assistant Got it.</user_query>
+user fail⏎ERR x
+notice 400 fake refused this (01a2c06477ea707abd95630ef77e415e/33333333-3333-4333-8333-333333333333)
+user slow⏎SAY starting ⏎WAIT 9000⏎SAY never
+notice 400 fake refused this (01a2c06493457486937ae8a52c730593/33333333-3333-4333-8333-333333333333)
+user queued words
+notice 400 fake refused this (01a2c0649ef87f8cb66ea4a0bf98270b/33333333-3333-4333-8333-333333333333)
+user ! echo shellhi
+notice 400 fake refused this (01a2c064c2067bd4a08738e8242cea2c/33333333-3333-4333-8333-333333333333)
+notice input /compact
+notice Context compacted
+notice input /model

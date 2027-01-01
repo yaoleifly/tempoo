@@ -117,7 +117,7 @@ func (r *roomCreateRig) until(t *testing.T, what string, ok func() bool) {
 
 // create presses the dialog's own button: its heading says the same words.
 func (r *roomCreateRig) create() {
-	at := r.tt.FindAll("Create Bot")
+	at := r.tt.FindAll("Create bot")
 	b := at[len(at)-1]
 	r.tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
 }
@@ -133,22 +133,24 @@ func (r *roomCreateRig) sent(prefix string) (out []string) {
 	return
 }
 
-// A bot is made from the room's own member bar and joins that room; the one
+// A bot is made from the room's own members popover and joins that room; the one
 // who made it stays in the room.
 func TestRoomCreatesABotThatJoins(t *testing.T) {
 	r := newRoomCreateRig(t, false)
 	r.frames(3)
-	if r.tt.HasText("Create Bot…") {
-		t.Fatalf("the closed bar already offers a new bot: %q", r.tt.Texts())
+	for _, s := range []string{"Create bot…", "Alma · Sonnet", "Alma · Mini"} {
+		if r.tt.HasText(s) {
+			t.Fatalf("the row at rest says %q: %q", s, r.tt.Texts())
+		}
 	}
-	// Who runs on what, without a click: Ava on its own, Kit on the default.
+	r.tt.Click("Members")
+	r.frames(8)
+	// Who runs on what: Ava on its own, Kit on the default.
 	if !r.tt.HasText("Alma · Sonnet") || !r.tt.HasText("Alma · Mini") {
-		t.Fatalf("the bar doesn't say what the members run on: %q", r.tt.Texts())
+		t.Fatalf("the members don't say what they run on: %q", r.tt.Texts())
 	}
-	r.tt.Click("+ Member")
-	r.frames(3)
 	artThumbShot(t, r.tt, "room-members-light")
-	r.tt.Click("Create Bot…")
+	r.tt.Click("Create bot…")
 	r.frames(12)
 	artThumbShot(t, r.tt, "room-create-light")
 	r.tt.Type("Noa")
@@ -163,19 +165,19 @@ func TestRoomCreatesABotThatJoins(t *testing.T) {
 	}
 	r.frames(12)
 	if !r.tt.HasText("Noa") {
-		t.Fatalf("the new member isn't in the bar: %q", r.tt.Texts())
+		t.Fatalf("the new member isn't in the row: %q", r.tt.Texts())
 	}
 }
 
-// A bot that was made but could not join isn't made twice: the member bar
-// offers it. One that could not be made leaves the dialog as it was typed.
+// A bot that was made but could not join isn't made twice: the members
+// popover offers it. One that could not be made leaves the dialog as it was typed.
 func TestRoomCreateRefused(t *testing.T) {
 	r := newRoomCreateRig(t, true)
 	r.fail = "POST /api/bots"
 	r.a.bots.roomMemberAddOpen = "rm1"
 	r.frames(3)
 	artThumbShot(t, r.tt, "room-members-dark")
-	r.tt.Click("Create Bot…")
+	r.tt.Click("Create bot…")
 	r.frames(12)
 	r.tt.Type("Noa")
 	r.frames(2)
@@ -189,14 +191,19 @@ func TestRoomCreateRefused(t *testing.T) {
 	r.mu.Lock()
 	r.fail = "POST /api/rooms/rm1/members"
 	r.mu.Unlock()
-	r.tt.Click("+ Designer")
+	r.tt.Click("Designer")
 	r.until(t, "the dialog closes", func() bool { return !r.a.bots.roomCreate.open })
 	if s := r.sent("POST /api/bots/from-template"); len(s) != 1 || !strings.Contains(s[0], `"designer"`) {
 		t.Fatalf("created %q", s)
 	}
 	r.frames(12)
-	if !r.tt.HasText("+ Noa") {
-		t.Fatalf("the member bar doesn't offer the bot: %q", r.tt.Texts())
+	if r.tt.HasText("Noa") {
+		t.Fatalf("a bot that is not in the room is in its row: %q", r.tt.Texts())
+	}
+	r.tt.Click("Members")
+	r.frames(8)
+	if !r.tt.HasText("Add to room") || !r.tt.HasText("Noa") {
+		t.Fatalf("the members popover doesn't offer the bot: %q", r.tt.Texts())
 	}
 }
 

@@ -368,8 +368,11 @@ const sbMascotSize = 2 * textSm * lhSm * 1.05
 // is smiling is read at each frame: read when the view was built, the
 // smile after a turn never ended for frames that only paint, and she drew
 // 30 a second until something rebuilt the view (Discord: ACAne0320).
-// Held still under ReduceMotion.
+// Held still under ReduceMotion. A picture chosen for her stands in her place.
 func (a *App) sbMascot(c *ui.Context, p *theme.Palette, working, hovered bool, size float32) {
+	if a.sbMascotPicture(c, p, size) {
+		return
+	}
 	if !mascotLoad() {
 		hdsBitmaps()
 		if icon := hdsAlmaIcon(); icon != nil {
@@ -413,6 +416,32 @@ func (a *App) sbMascot(c *ui.Context, p *theme.Palette, working, hovered bool, s
 			pt.After(m.untilNext(pnow))
 		}
 	})
+}
+
+// sbMascotPicture draws the picture chosen for her in Settings > Bots & rooms,
+// false without one or while it can't be had (#387). The ring around it says
+// she is at work.
+func (a *App) sbMascotPicture(c *ui.Context, p *theme.Palette, size float32) bool {
+	bot := a.botDefault()
+	if bot == nil || bot.Avatar == nil {
+		return false
+	}
+	id := botAvatarPicture(*bot.Avatar)
+	if id == "" {
+		return false
+	}
+	a.botPicNeed(bot.Avatar)
+	img, coming := botPicture(id)
+	switch {
+	case img != nil:
+		// ForceRadius: round under a square theme too, as her ring is.
+		ui.Image(c.Key("sbMascotPic"), img).Size(size, size).Shrink(0).ForceRadius(size / 2).Background(mascotDisc(p)).Fit(ui.Cover)
+	case coming: // not her own face for the blink it takes to come
+		ui.Box(c.Key("sbMascotPic")).Size(size, size).Shrink(0).ForceRadius(size / 2).Background(mascotDisc(p))
+	default:
+		return false
+	}
+	return true
 }
 
 // mascotFPS is her frame rate: her motion is slow and small, so a calm

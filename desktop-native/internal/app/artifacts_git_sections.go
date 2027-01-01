@@ -653,7 +653,7 @@ func (a *App) artGHistory(c *ui.Context, p *theme.Palette, s *artState) {
 				if len(st.commits) == st.histLimit {
 					label := i18n.T("artifactsUi.loadMore", "Load more")
 					if st.histBusy {
-						label = i18n.T("common.loading", "Loading...")
+						label = i18n.T("common.loading", "Loading…")
 					}
 					mb := ui.ButtonBase(c.Key("more")).FillWidth().Height(22.75).Radius(radiusXl).Justify(ui.Center).AlignItems(ui.Center).
 						Label(label).Disabled(st.histBusy)

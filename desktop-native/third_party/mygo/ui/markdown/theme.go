@@ -51,7 +51,7 @@ type Theme struct {
 	// Headings are the styles of headings of levels 1 to 6.
 	Headings [6]HeadingStyle
 	// ListIndent is how far list items are from their list's edge, their
-	// markers in that room, in ems: 1.6.
+	// markers in that room, in ems: 1.6, in Marker's color.
 	ListIndent float32
 	// InsideMarkers lays lists out as CSS's list-style-position: inside:
 	// each marker is the first text of its item's first line, in Marker's
@@ -132,6 +132,12 @@ type Theme struct {
 	TableFit, TableNoFrame           bool
 	TableHeaderRule, TableHeaderText Color
 	TableHeaderSize                  float32
+	// TableFlush leaves out the room at the table's own sides, so that its
+	// first column starts, and its last ends, where the text around it
+	// does. A filling table without a frame leaves it out over its first
+	// row and under its last too: it stands as far from the blocks around
+	// it as they do from each other. (alma patch)
+	TableFlush bool
 
 	// Mark is the background of text marked with <mark>.
 	Mark Color

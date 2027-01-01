@@ -79,7 +79,7 @@ func TestSoftDarkThemePicker(t *testing.T) {
 		tt.Frame()
 	}
 	var xs []float32
-	for _, s := range []string{"Light", "Soft Dark", "Dark"} {
+	for _, s := range []string{"Light", "Soft dark", "Dark"} {
 		r, ok := tt.Find(s)
 		if !ok {
 			t.Fatalf("%q not in the theme picker; texts: %q", s, tt.Texts())

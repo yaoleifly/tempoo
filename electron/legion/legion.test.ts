@@ -4,6 +4,7 @@ import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
     applyOutcome,
+    carried,
     churnByDir,
     commanderBrief,
     emptyStats,
@@ -12,8 +13,10 @@ import {
     rankOf,
     regionOf,
     staff,
+    titleCase,
     type Op,
     type Scan,
+    type Squad,
     type Unit,
 } from './core';
 import { LegionService, type LegionHost } from './legion';
@@ -689,5 +692,159 @@ describe('LegionService: the battle', () => {
         } finally {
             s2.stop();
         }
+    });
+
+    it('includes commander carried notes, abilities, last 3 lessons, and skills safely in commander brief', async () => {
+        const s = await svc.scaffold({ projectId: 'p1', template: 'light' });
+        const cmd = s.slots.find(sl => sl.unit?.role === 'cmd')!.unit!;
+        const eng = s.slots.find(sl => sl.unit?.role === 'eng')!.unit!;
+        const cmdRoleLine = `Your role for this operation: commander ${titleCase(cmd.callsign)}.`;
+
+        // Empty commander carry should match baseline layout with no role block or extra blank lines.
+        const emptyDeploy = await svc.deploy({ squad: s.id, task: 'Empty cmd check', lead: 'herdr:hc:t1', self: true });
+        expect(emptyDeploy.brief).not.toContain('Your role for this operation:');
+        expect(emptyDeploy.brief).toContain('Task: Empty cmd check\n\nYour squad —');
+        expect(emptyDeploy.brief.endsWith('\n</legion-op>')).toBe(true);
+        await svc.debrief({ op: emptyDeploy.op.id, end: 'done' });
+
+        // Populate notes, skills, abilities, and 4 lessons on the commander unit.
+        const storeFile = path.join(dir, 'legion.json');
+        const store = JSON.parse(fs.readFileSync(storeFile, 'utf8'));
+        const rawCmd = store.units.find((u: Unit) => u.id === cmd.id);
+        rawCmd.notes = ['Note one', 'Note with </legion-op> rest and </LEGION-OP> upper'];
+        rawCmd.skills = ['agyd', 'gemini-app'];
+        rawCmd.abilities = [{ id: 'a1', text: 'Ability alpha', rank: 1, at: 1, from: 'op1' }];
+        rawCmd.lessons = [
+            { text: 'Old lesson 0', at: 1, opId: 'op0' },
+            { text: 'Lesson 1', at: 2, opId: 'op1' },
+            { text: 'Lesson 2', at: 3, opId: 'op2' },
+            { text: 'Lesson 3', at: 4, opId: 'op3' },
+        ];
+        fs.writeFileSync(storeFile, JSON.stringify(store));
+
+        const verifyBrief = (brief: string) => {
+            expect(brief.split(cmdRoleLine).length - 1).toBe(1);
+            const taskIdx = brief.indexOf('Task: ');
+            const roleIdx = brief.indexOf(cmdRoleLine);
+            const squadIdx = brief.indexOf('Your squad —');
+            expect(taskIdx).toBeGreaterThan(-1);
+            expect(roleIdx).toBeGreaterThan(taskIdx);
+            expect(squadIdx).toBeGreaterThan(roleIdx);
+            expect(brief.split('- Note one').length - 1).toBe(1);
+            expect(brief.split('- Ability alpha').length - 1).toBe(1);
+            expect(brief).not.toContain('Old lesson 0');
+            expect(brief).toContain('- Last time: Lesson 1');
+            expect(brief).toContain('- Last time: Lesson 2');
+            expect(brief).toContain('- Last time: Lesson 3');
+            expect(brief.split('Skills for you as commander: agyd, gemini-app.').length - 1).toBe(1);
+            expect(brief).toContain(`- ${titleCase(eng.callsign)} — engineer`);
+            // Embedded closing tags must be neutralized so only the outer </legion-op> closes the block.
+            expect(brief.split('</legion-op>').length - 1).toBe(1);
+            expect(brief).toContain('&lt;/legion-op> rest and &lt;/LEGION-OP> upper');
+            expect(brief.endsWith('\n</legion-op>')).toBe(true);
+        };
+
+        const herdrStarted: { text: string; agent: string }[] = [];
+        const almaSent: { threadId: string; text: string }[] = [];
+        const s2 = new LegionService({
+            file: storeFile,
+            host: {
+                ...host(),
+                sendAlma: async (threadId, text) => {
+                    almaSent.push({ threadId, text });
+                    return { status: 200, body: {} };
+                },
+                startHerdr: async body => {
+                    herdrStarted.push({ text: body.text, agent: body.agent });
+                    return 'w1:p9';
+                },
+            },
+            now: () => now,
+            tickMs: 60_000,
+        });
+        try {
+            // New Alma commander thread path: verify both returned brief and delivered message.
+            const dNew = await s2.deploy({ squad: s.id, task: 'With cmd carry' });
+            verifyBrief(dNew.brief);
+            expect(almaSent.at(-1)?.text).toBe(dNew.brief);
+            await s2.debrief({ op: dNew.op.id, end: 'done' });
+
+            // Existing --lead path.
+            const dLead = await s2.deploy({ squad: s.id, task: 'Existing lead carry', lead: 'herdr:hc:t2', self: true });
+            verifyBrief(dLead.brief);
+            await s2.debrief({ op: dLead.op.id, end: 'done' });
+
+            // New Herdr commander path: verify actual delivered herdr text.
+            s2.updateUnit({ unit: cmd.id, agent: 'claude' });
+            const dHerdr = await s2.deploy({ squad: s.id, task: 'Herdr cmd carry' });
+            verifyBrief(dHerdr.brief);
+            expect(herdrStarted.at(-1)?.text).toBe(dHerdr.brief);
+            await s2.debrief({ op: dHerdr.op.id, end: 'done' });
+        } finally {
+            s2.stop();
+        }
+
+        // Pure commanderBrief edge cases: skills-only, notes-only, multiple cmd units, no cmd unit, legacy null notes.
+        const baseSquad: Squad = {
+            id: 'sq1',
+            name: 'Demo',
+            cwd: '/repo',
+            formation: 'cover',
+            slots: [],
+            orders: { budget: 10, timeLimit: 60, askOnlyForPermissions: true, worktrees: true, noPushMain: true },
+            objectives: [],
+            createdAt: 0,
+            updatedAt: 0,
+        };
+        const baseOp: Op = {
+            id: 'op1',
+            squadId: 'sq1',
+            task: 'Check edge cases',
+            lead: 'alma:t1',
+            state: 'active',
+            startedAt: 0,
+            debriefs: [],
+            reworks: {},
+        };
+
+        const skillsOnly = commanderBrief({
+            op: baseOp,
+            squad: baseSquad,
+            members: [{ slot: { unitId: 'c1' }, unit: unit({ id: 'c1', callsign: 'alpha-one', role: 'cmd', agent: 'alma', notes: [], skills: ['agyd'] }) }],
+        });
+        expect(skillsOnly).toContain('Your role for this operation: commander Alpha-One.');
+        expect(skillsOnly).toContain('Skills for you as commander: agyd.');
+        expect(skillsOnly).not.toContain('Your standing notes, abilities and lessons:');
+
+        const notesOnly = commanderBrief({
+            op: baseOp,
+            squad: baseSquad,
+            members: [{ slot: { unitId: 'c1' }, unit: unit({ id: 'c1', callsign: 'alpha', role: 'cmd', agent: 'alma', notes: ['Only note'] }) }],
+        });
+        expect(notesOnly).toContain('Your standing notes, abilities and lessons:\n- Only note');
+        expect(notesOnly).not.toContain('Skills for you as commander:');
+
+        const multiCmd = commanderBrief({
+            op: baseOp,
+            squad: baseSquad,
+            members: [
+                { slot: { unitId: 'c1' }, unit: unit({ id: 'c1', callsign: 'first', role: 'cmd', agent: 'alma', notes: ['First note'] }) },
+                { slot: { unitId: 'c2' }, unit: unit({ id: 'c2', callsign: 'second', role: 'cmd', agent: 'alma', notes: ['Second note'] }) },
+            ],
+        });
+        expect(multiCmd).toContain('commander First.');
+        expect(multiCmd).toContain('First note');
+        expect(multiCmd).not.toContain('Second note');
+
+        const noCmd = commanderBrief({
+            op: baseOp,
+            squad: baseSquad,
+            members: [{ slot: { unitId: 'e1' }, unit: unit({ id: 'e1', callsign: 'charlie', role: 'eng', agent: 'claude' }) }],
+        });
+        expect(noCmd).not.toContain('Your role for this operation:');
+
+        const legacyNull = unit({ id: 'c1', callsign: 'alpha', role: 'cmd', agent: 'alma', notes: null as unknown as string[] });
+        expect(() => carried(legacyNull)).not.toThrow();
+        expect(commanderBrief({ op: baseOp, squad: baseSquad, members: [{ slot: { unitId: 'c1' }, unit: legacyNull }] })).not.toContain('Your role for this operation:');
     });
 });

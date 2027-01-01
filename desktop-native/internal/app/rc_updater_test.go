@@ -24,7 +24,7 @@ func TestRcUpdateBadgeOpensDialog(t *testing.T) {
 	}
 	tt := ui.NewTester(view, 1000, 700)
 	tt.Frame()
-	if tt.HasText("Download Now") {
+	if tt.HasText("Download now") {
 		t.Fatal("dialog shown before the click")
 	}
 	if err := tt.Click("Update"); err != nil {
@@ -35,7 +35,7 @@ func TestRcUpdateBadgeOpensDialog(t *testing.T) {
 	if !root.cvApp().updOpen || kid.cvApp().updOpen {
 		t.Fatalf("updOpen root=%v kid=%v; want the root's", root.cvApp().updOpen, kid.cvApp().updOpen)
 	}
-	if !tt.HasText("Download Now") {
+	if !tt.HasText("Download now") {
 		t.Fatalf("the remote chat drew no Software Update dialog; texts %v", tt.Texts())
 	}
 }

@@ -763,7 +763,17 @@ func TestRoomEightMemberCountToTen(t *testing.T) {
 // Three members, eight characters: they lap, and finish.
 func TestRoomSmallRoomLapsToTheEnd(t *testing.T) {
 	var runs []roomRun
-	for seed := uint64(21); seed <= 23; seed++ {
+	sameOrder := func() bool {
+		for _, r := range runs {
+			if !slices.Equal(r.posters, runs[0].posters) {
+				return false
+			}
+		}
+		return true
+	}
+	// Three members can fall into one order by chance in a few runs, so
+	// more seeds are tried before it is called a fixed rotation.
+	for seed := uint64(21); seed <= 23 || seed <= 28 && sameOrder(); seed++ {
 		runs = append(runs, runItemTask(t, 3, 0, seed, "挨个说出：别逗你爻光姐笑了 这句话的每一个字", relayItems, false))
 	}
 	checkRuns(t, runs, len(relayItems), 3, 3)

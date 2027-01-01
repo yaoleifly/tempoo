@@ -53,6 +53,14 @@ func TestThemeHoverPreview(t *testing.T) {
 		}
 		tt.Move(r.X+r.W/2, r.Y+r.H/2)
 	}
+	list := func(mode string) { // the appearance whose themes are listed
+		r, ok := tt.Find(mode)
+		if !ok {
+			t.Fatalf("no %q: %q", mode, tt.Texts())
+		}
+		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		frames(100 * time.Millisecond)
+	}
 
 	on("Midnight Ink")
 	frames(60 * time.Millisecond)
@@ -68,6 +76,7 @@ func TestThemeHoverPreview(t *testing.T) {
 	}
 
 	// A light theme does not show in dark mode, so it is not previewed.
+	list("Light")
 	on("Paper Day")
 	frames(300 * time.Millisecond)
 	if d.hover != nil {
@@ -75,6 +84,7 @@ func TestThemeHoverPreview(t *testing.T) {
 	}
 
 	// A built-in dark theme.
+	list("Dark")
 	bi := tcThemesOf("dark")[0]
 	on(bi.displayName)
 	frames(300 * time.Millisecond)
@@ -144,6 +154,14 @@ func TestThemeHoverPreviewPlugin(t *testing.T) {
 		}
 		tt.Move(r.X+r.W/2, r.Y+r.H/2)
 	}
+	list := func(mode string) { // the appearance whose themes are listed
+		r, ok := tt.Find(mode)
+		if !ok {
+			t.Fatalf("no %q: %q", mode, tt.Texts())
+		}
+		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		frames(100 * time.Millisecond)
+	}
 
 	on("Plugin Mocha")
 	frames(300 * time.Millisecond)
@@ -155,6 +173,7 @@ func TestThemeHoverPreviewPlugin(t *testing.T) {
 	}
 
 	// A light plugin theme in dark mode is not previewed.
+	list("Light")
 	on("Plugin Latte")
 	frames(300 * time.Millisecond)
 	if d.hover != nil {

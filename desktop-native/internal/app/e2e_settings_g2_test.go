@@ -96,7 +96,7 @@ func TestE2EG2Settings(t *testing.T) {
 		a.sw.set("chat.soundEffects.enabled", true)
 		a.sw.set("chat.selectionActions", []any{map[string]any{"label": "", "prompt": ""}})
 		settle(300 * time.Millisecond)
-		if r, ok := tt.Find("Max Tokens"); ok {
+		if r, ok := tt.Find("Max tokens"); ok {
 			tt.ClickAt(r.X+20, r.Y+r.H+9.75+14)
 		}
 		settle(400 * time.Millisecond)
@@ -112,7 +112,7 @@ func TestE2EG2Settings(t *testing.T) {
 		tall("ws-tall", 1400)
 	}
 	if want("ws-remote") {
-		click(i18n.T("workspace.remote.selectRemoteFolder", "Remote Folder..."))
+		click(i18n.T("workspace.remote.selectRemoteFolder", "Remote folder…"))
 		settle(400 * time.Millisecond)
 		shot(t, tt, "ws-remote")
 		tt.Key(0, ui.KeyEscape)

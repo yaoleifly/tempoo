@@ -93,7 +93,7 @@ func gwlHelpBody(c *ui.Context, p *theme.Palette) {
 	}
 	eval := i18n.T("liveCoding.evaluateAndPlay", "Evaluate & Play")
 
-	section(i18n.T("liveCoding.keyboardShortcuts", "Keyboard Shortcuts"), func() {
+	section(i18n.T("liveCoding.keyboardShortcuts", "Keyboard shortcuts"), func() {
 		box(3.25, func() {
 			for _, k := range []string{"Cmd/Ctrl + Enter", "Shift + Enter"} {
 				ui.Row(c).FillWidth().Justify(ui.SpaceBetween).Children(func() {

@@ -135,7 +135,7 @@ struct HerdrRailNewTab: View {
     let state: HerdrNewTabState
     @AppStorage(MacScope.active("agents.workspace")) private var selected = ""
     @AppStorage("agents.computer") private var computerFilter = ""
-    @AppStorage("agents.workspaceStyle") private var workspaceStyle = WorkspaceStyle.chips
+    @AppStorage("agents.workspaceStyle") private var workspaceStyle = WorkspaceStyle.standard
 
     var body: some View {
         let filter = computerFilter

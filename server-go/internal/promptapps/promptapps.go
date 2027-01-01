@@ -293,10 +293,6 @@ func deleteApp(ctx context.Context, db *sql.DB, id string) (bool, error) {
 		return false, err
 	}
 	defer conn.Close()
-	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = ON`); err != nil {
-		return false, err
-	}
-	defer conn.ExecContext(context.Background(), `PRAGMA foreign_keys = OFF`) //nolint:errcheck
 	res, err := conn.ExecContext(ctx, `DELETE FROM "prompt_apps" WHERE "id" = ?`, id)
 	if err != nil {
 		return false, err

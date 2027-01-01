@@ -134,6 +134,7 @@ class LeadTest {
         assertEquals("Hermes", LeadL.agent("hermes"))
         assertEquals("Antigravity", LeadL.agent("agy"))
         assertEquals("Grok Build", LeadL.agent("grok"))
+        assertEquals("CodeBuddy Code", LeadL.agent("codebuddy"))
     }
 
     @Test fun handoffRequest() {
@@ -456,6 +457,17 @@ class LeadTest {
     }
 
     private val pr = """{"number":7,"url":"https://github.com/a/b/pull/7","title":"Fix","state":"OPEN","draft":false,"branch":"x","base":"main","checks":"failure"}"""
+
+    // (X: @T_t__biu) Delete, from an Alma that has it.
+    @Test fun deletesAThread() = runBlocking {
+        assertFalse(LeadJson.child(JsonValue.parse("""{"ref":"herdr:p1"}"""))!!.deletable)
+        assertTrue(LeadJson.child(JsonValue.parse("""{"ref":"herdr:p1","deletable":true}"""))!!.deletable)
+        val s = Server(json = """{"ok":true}""")
+        LeadApi(s).delete("alma:c1", "herdr:p1")
+        assertEquals("/api/lead/delete", s.calls.last().path)
+        assertEquals("alma:c1", s.calls.last().body?.get("lead")?.string)
+        assertEquals("herdr:p1", s.calls.last().body?.get("child")?.string)
+    }
 
     @Test fun detailAndAnswerRequests() = runBlocking {
         val s = Server(json = """{"child":{"ref":"herdr:p1","n":1,"agent":"claude","state":"needs_you","ask":$approval},"says":" Done. ","pr":$pr}""")

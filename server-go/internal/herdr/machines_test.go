@@ -390,3 +390,26 @@ func TestMachineName(t *testing.T) {
 		t.Errorf("a name with no letter kept: %q", got)
 	}
 }
+
+// The other computers whose logins are read: a distro goes by its own name,
+// and one that isn't connected is told as such.
+func TestComputers(t *testing.T) {
+	h, src := newMachinesSource(t, farHome(t))
+	h.machines = append(h.machines.([]any), obj("name", "wsl-debian", "target", "wsl.exe -d Debian -e sh -c", "state", "connected"), obj("name", "den", "target", "me@den", "state", "offline"))
+	dir := t.TempDir()
+	rt, _ := routeRuntime(t, dir, t.TempDir(), jobj(t, `{"workspaces":[],"tabs":[],"panes":[]}`), func(int) {})
+	rt.CoreSource, rt.Router.Core = src, src
+	s := &Service{DataDir: dir, Hub: newHub().hub, Runtime: rt}
+	got, ok := s.Computers()
+	want := []Computer{{"box", "box", true}, {"Ubuntu", "Ubuntu", true}, {"wsl-debian", "Debian", true}, {"den", "den", false}}
+	if !ok || !slices.Equal(got, want) {
+		t.Errorf("%v %v, want %v", ok, got, want)
+	}
+	out, err := s.ExecOn("box", "echo there", 5)
+	if err != nil || string(out) != "there\n" {
+		t.Errorf("%q %v", out, err)
+	}
+	if _, err := (&Service{}).ExecOn("box", "echo there", 5); err == nil {
+		t.Error("ran without a core")
+	}
+}

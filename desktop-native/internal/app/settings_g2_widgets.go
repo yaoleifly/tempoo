@@ -73,8 +73,9 @@ type g2NumState struct {
 
 // g2NumberField is NumberField: the text is a draft applied live only
 // once it is a whole number in [lo, hi]; on blur or Enter it is clamped,
-// or reverted when empty. It returns a new value and whether there is one.
-func g2NumberField(s *settingsWindow, c *ui.Context, p *theme.Palette, key string, value, lo, hi int) (int, bool) {
+// or reverted when empty. It returns the field, a new value and whether
+// there is one.
+func g2NumberField(s *settingsWindow, c *ui.Context, p *theme.Palette, key string, value, lo, hi int) (in ui.Element, out int, changed bool) {
 	st := pageState[map[string]*g2NumState](s, "g2-num")
 	if *st == nil {
 		*st = map[string]*g2NumState{}
@@ -101,8 +102,8 @@ func g2NumberField(s *settingsWindow, c *ui.Context, p *theme.Palette, key strin
 		n, err := strconv.Atoi(s[:end])
 		return n, err == nil
 	}
-	in := g2Input(c.Key("num-"+key), p, &ns.draft, "", 0)
-	out, changed := value, false
+	in = g2Input(c.Key("num-"+key), p, &ns.draft, "", 0)
+	out = value
 	if in.Changed() {
 		if n, ok := parse(ns.draft); ok && n >= lo && n <= hi && n != value {
 			out, changed = n, true
@@ -128,13 +129,13 @@ func g2NumberField(s *settingsWindow, c *ui.Context, p *theme.Palette, key strin
 		commit()
 	}
 	ns.focused = focused
-	return out, changed
+	return in, out, changed
 }
 
 // g2DecimalField is g2NumberField for an amount with cents (a cost cap in
 // USD): the draft applies live once it is a number in [lo, hi]; blur or
 // Enter rounds it to cents and clamps it, or reverts it when empty.
-func g2DecimalField(s *settingsWindow, c *ui.Context, p *theme.Palette, key string, value, lo, hi float64) (float64, bool) {
+func g2DecimalField(s *settingsWindow, c *ui.Context, p *theme.Palette, key string, value, lo, hi float64) (in ui.Element, out float64, changed bool) {
 	st := pageState[map[string]*g2NumState](s, "g2-dec")
 	if *st == nil {
 		*st = map[string]*g2NumState{}
@@ -154,8 +155,8 @@ func g2DecimalField(s *settingsWindow, c *ui.Context, p *theme.Palette, key stri
 		n, err := strconv.ParseFloat(t, 64)
 		return n, err == nil && !math.IsNaN(n) && !math.IsInf(n, 0)
 	}
-	in := g2Input(c.Key("dec-"+key), p, &ns.draft, "", 0)
-	out, changed := value, false
+	in = g2Input(c.Key("dec-"+key), p, &ns.draft, "", 0)
+	out = value
 	if in.Changed() {
 		if n, ok := parse(ns.draft); ok && n >= lo && n <= hi && cents(n) != cents(value) {
 			out, changed = cents(n), true
@@ -175,7 +176,7 @@ func g2DecimalField(s *settingsWindow, c *ui.Context, p *theme.Palette, key stri
 		}
 	}
 	ns.focused = focused
-	return out, changed
+	return in, out, changed
 }
 
 type g2ThumbRingKey struct{}
@@ -253,18 +254,6 @@ func g2RadioDot(c *ui.Context, p *theme.Palette, on, focus bool) ui.Element {
 	})
 }
 
-// g2Badge is Badge: rounded-md px-2 py-0.5 text-xs font-medium, with
-// the given colors (outline when bg is transparent).
-func g2Badge(c *ui.Context, label string, fg, bg, border ui.Color) ui.Element {
-	b := ui.Row(c).Padding(sgStep2, sgStep6).Radius(radiusMd).AlignItems(ui.Center).Gap(sgStep4).Shrink(0).Border(1, border)
-	if bg != (ui.Color{}) {
-		b.Background(bg)
-	}
-	return b.Children(func() {
-		ui.Text(c, label).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(fg).MaxLines(1)
-	})
-}
-
 // ---- Dialog ----
 
 // g2Dialog is ui/dialog.tsx's DialogContent: a bg-black/30 backdrop
@@ -324,24 +313,11 @@ func (d *g2Dialog) show(c *ui.Context, p *theme.Palette, maxW float32, fn func()
 // g2DialogHeader is DialogHeader + DialogTitle (+ DialogDescription):
 // px-5 pt-5 pb-3, space-y-1.5, a text-base font-medium leading-none
 // gray-700 title over a text-sm gray-500 description.
-func g2DialogHeader(c *ui.Context, p *theme.Palette, title, desc string, icon func()) {
+func g2DialogHeader(c *ui.Context, p *theme.Palette, title, desc string) {
 	ui.Column(c).Padding(sgStep16, sgStep16, sgStep10, sgStep16).Gap(sgStep4).Shrink(0).Children(func() {
-		ui.Row(c).Gap(sgStep6).AlignItems(ui.Center).Children(func() {
-			if icon != nil {
-				icon()
-			}
-			fg := ui.Hex("#374151")
-			if p.Dark {
-				fg = ui.Hex("#e5e7eb")
-			}
-			ui.Text(c, title).FontSize(13).FontWeight(500).LineHeight(1).LetterSpacing(-0.025 * 13).TextColor(fg)
-		})
+		sDlgTitle(c, p, title)
 		if desc != "" {
-			fg := ui.Hex("#6b7280")
-			if p.Dark {
-				fg = ui.Hex("#9ca3af")
-			}
-			ui.Text(c, desc).FontSize(textSm).LineHeight(lhSm).TextColor(fg)
+			ui.Text(c, desc).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 		}
 	})
 }

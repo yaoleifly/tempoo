@@ -257,7 +257,7 @@ func (a *App) hdcMessageMenu(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, anc
 			if !opts.at.IsZero() {
 				at := opts.at.UTC().Format(time.RFC3339Nano)
 				ui.Row(c).Height(msgMenuRow).Padding(0, 9.75).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, fxSentAtFull(at)).FontSize(textXs).LineHeight(msgMenuRow / textXs).
+					ui.Text(c, fxSentAtFull(at)).FontSize(textXs).LineHeight(float32(msgMenuRow) / textXs).
 						TextColor(p.MutedForeground.Alpha(.8)).MaxLines(1)
 				})
 				ui.Box(c).Height(1).Margin(3.25, 0).Background(p.Border)

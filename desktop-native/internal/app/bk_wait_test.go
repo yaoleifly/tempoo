@@ -23,7 +23,7 @@ func TestBkStuckPanel(t *testing.T) {
 	}
 	a.bkOverdue.Store(true)
 	tt.Frame()
-	for _, s := range []string{"The Alma server isn't answering", "Retry", "Open Log Folder"} {
+	for _, s := range []string{"The Alma server isn't answering", "Retry", "Open log folder"} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %v", s, tt.Texts())
 		}
@@ -43,7 +43,7 @@ func TestBkStuckPanel(t *testing.T) {
 	b.SetBackendError(errors.New("alma-server exited during startup: exit status 1"))
 	tb := ui.NewTester(b.View, 1200, 800)
 	tb.Frame()
-	for _, s := range []string{"The Alma server didn't start", "alma-server exited during startup: exit status 1", "Retry", "Open Log Folder"} {
+	for _, s := range []string{"The Alma server didn't start", "alma-server exited during startup: exit status 1", "Retry", "Open log folder"} {
 		if !tb.HasText(s) {
 			t.Fatalf("no %q: %v", s, tb.Texts())
 		}

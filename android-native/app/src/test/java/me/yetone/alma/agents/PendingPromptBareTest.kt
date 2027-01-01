@@ -206,6 +206,49 @@ cancel
     }
 
     @Test
+    fun agySubagentsAndSwarmPanelUnderInputBoxIsNoDialog() {
+        val rule = "─".repeat(100)
+        val head = listOf(
+            "─".repeat(60),
+            "> 选A，但是你要调整一下。首先，整个场景的质感还是没有像那个原推中那个视频的质感。",
+            "  一定的动感在的，比如说他抽完烟进入汽车，然后发动汽车把车开走。",
+            "",
+            "⣻ Calling MCP tool... 3s",
+        )
+        val subagents = (head + listOf(
+            rule, ">", rule,
+            "  ● Swarm(Cards)  coordinator: @desktop-ui … · 9 posts",
+            "  ● Agent(worker: ui)  Running command · 1m06s",
+            "  ↓ 1 more",
+            rule,
+            "esc to cancel                         accept-edits · Gemini Neon · xhigh · 2 subagents · /agents",
+        )).joinToString("\n")
+        assertTrue(PendingPrompt.inputBoxShows(subagents))
+        assertFalse(PendingPrompt.screenDialog(subagents))
+        assertNull(PendingPrompt.parse(subagents))
+
+        // Defense-in-depth: even with an unfamiliar panel under the input box,
+        // a wrapped user message above the input box is never a bare menu.
+        val unknown = (head + listOf(
+            rule, ">", rule,
+            "  Some future status panel line",
+            rule,
+            "esc to cancel                         accept-edits · Gemini Neon · xhigh",
+        )).joinToString("\n")
+        assertNull(PendingPrompt.parse(unknown))
+
+        // A real dialog over a subagent panel is still recognized.
+        val dialog = listOf(
+            "⣿ Working...", rule, " Allow this?", " → Yes", "   No",
+            rule, "  ● Agent(self: Runner)  Working · 12s",
+            rule, " enter select · esc cancel",
+        ).joinToString("\n")
+        assertFalse(PendingPrompt.inputBoxShows(dialog))
+        assertTrue(PendingPrompt.screenDialog(dialog))
+        assertEquals(2, PendingPrompt.parse(dialog)?.options?.size)
+    }
+
+    @Test
     fun ompApprovalCaptured() {
         val ompDir = File(dir.parentFile, "omp-approval-screens")
         val shot = File(ompDir, "bash-screenshot.txt").readText()

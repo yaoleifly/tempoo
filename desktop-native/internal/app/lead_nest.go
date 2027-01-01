@@ -216,6 +216,16 @@ func (a *App) leadNestDepth(id string) int { return a.leadHub().nest.depth[id] }
 // with its lead's, past the lead's chevron.
 func leadNestIndent(d int, gap float32) float32 { return float32(d) * (12 + gap) }
 
+// leadNestConnector draws a subtle curved L-connector (╰) in the indentation
+// gutter to the left of a nested sub-chat row, tying child/forked chats
+// visually to their parent (matching Herdr's hdsTreeLink).
+func leadNestConnector(c *ui.Context, p *theme.Palette, rowH float32) {
+	ink := p.Foreground.Alpha(0.16)
+	mid := rowH / 2
+	ui.Box(c.Key("nest-link")).Absolute().Left(-10).Top(-3).Height(mid + 3.5).Width(8.5).
+		BorderWidth(0, 0, 1, 1).BorderColor(ink).Radius(0, 0, 0, 5).PassThrough()
+}
+
 // leadNestChevron is the fold on a lead's row, before its title; it
 // reports a click. Rows of leads without threads in the list draw none.
 func (a *App) leadNestChevron(c *ui.Context, p *theme.Palette, id string, fg ui.Color) bool {

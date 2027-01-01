@@ -12,8 +12,9 @@ const LAUNCHER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'alma-s
 
 const FAKE_NODE = `#!/bin/sh
 root=$(cd "$(dirname "$0")/.." && pwd)
-echo "$(cat "$root/VERSION") home=$ALMA_SERVER_HOME versions=\${ALMA_SERVER_VERSIONS:-} supervised=\${ALMA_SERVER_SUPERVISED:-} args=$*" >>"$ALMA_TEST_LOG"
+# Read before the log line: a test may remove the copy once it sees that line.
 b=$(cat "$root/behave" 2>/dev/null || echo exit0)
+echo "$(cat "$root/VERSION") home=$ALMA_SERVER_HOME versions=\${ALMA_SERVER_VERSIONS:-} supervised=\${ALMA_SERVER_SUPERVISED:-} args=$*" >>"$ALMA_TEST_LOG"
 case $b in
     install) mv "$ALMA_TEST_PENDING"/* "$ALMA_SERVER_VERSIONS"/ && exit 75 ;;
     sleep)
@@ -146,6 +147,16 @@ describe('alma-server launcher', () => {
         const r = await launch(['serve', '--data-dir', data]);
         expect(r.code).toBe(0);
         expect(ran(r.log)).toEqual(['0.4.1', '0.4.2']);
+    }, 30_000);
+
+    it('goes on with a downloaded copy when its own was removed under it', async () => {
+        copy(pkg, '0.4.9', 'install');
+        copy(path.join(pending, '0.4.2'), '0.4.2', 'exit0');
+        const r = await launch(['serve', '--data-dir', data], {}, line => {
+            if (line.startsWith('0.4.9')) fs.rmSync(pkg, { recursive: true, force: true });
+        });
+        expect(r.code).toBe(0);
+        expect(ran(r.log)).toEqual(['0.4.9', '0.4.2']);
     }, 30_000);
 
     it('marks a new version that fails before it was up bad, and runs the previous one', async () => {

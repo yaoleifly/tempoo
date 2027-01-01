@@ -9,7 +9,7 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
-// A click on a person lays the details out in the frames it asks for:
+// A click on a person lays their form out in the frames it asks for:
 // the rows under it move down at once, not when the pointer next moves
 // (Discord: majestic_unicorn_94489).
 func TestPeopleRowExpandLaysOut(t *testing.T) {
@@ -45,12 +45,12 @@ func TestPeopleRowExpandLaysOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Only the frames the click asked for: nothing moves the pointer.
-	edit, ok := tt.Find("Edit")
+	save, ok := tt.Find("Save")
 	if !ok {
-		t.Fatalf("the expanded row shows no Edit: %q", tt.Texts())
+		t.Fatalf("the opened row shows no Save: %q", tt.Texts())
 	}
 	after, _ := tt.Find("Grace Hopper")
-	if after.Y <= before.Y || after.Y < edit.Y+edit.H {
-		t.Fatalf("Grace Hopper at y %.1f (was %.1f), Edit ends at %.1f: the row under the expanded one did not move", after.Y, before.Y, edit.Y+edit.H)
+	if after.Y <= before.Y || after.Y < save.Y+save.H {
+		t.Fatalf("Grace Hopper at y %.1f (was %.1f), Save ends at %.1f: the row under the opened one did not move", after.Y, before.Y, save.Y+save.H)
 	}
 }

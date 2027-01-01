@@ -68,6 +68,7 @@ func main() {
 	mygo.App.WhenReady(func() {
 		app.N1ProbeWindowRadius()             // n1_wincorners.go: the system's corners on macOS 26+
 		app.N1LaunchCorners(launchSettings()) // n1_wincorners.go: or the large ones the user keeps
+		app.VbLaunchGlass(launchSettings())   // vb_window.go: macOS translucent glass preference
 		opts := mygo.WindowOptions{
 			Title:                "Tempoo",
 			Width:                1200,

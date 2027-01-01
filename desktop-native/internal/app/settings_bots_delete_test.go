@@ -14,7 +14,7 @@ import (
 
 // A user-created bot can be deleted from Settings → Bots without first
 // finding its editor (X: @AXmake110): its row has a Delete button and a
-// context menu with "Delete Bot…", both behind a "Delete {{bot}}?" alert
+// context menu with "Delete bot…", both behind a "Delete {{bot}}?" alert
 // that sends DELETE /api/bots/:id only on Delete. The default bot offers
 // neither.
 func TestSettingsBotsDeleteFromRow(t *testing.T) {
@@ -70,10 +70,10 @@ func TestSettingsBotsDeleteFromRow(t *testing.T) {
 	}
 
 	// The default bot's context menu has no delete.
-	if err := sh.tt.RightClick("Alma  @alma  (Default)"); err != nil {
+	if err := sh.tt.RightClick("Alma  @alma"); err != nil {
 		t.Fatal(err)
 	}
-	if got := sh.tt.Menu(); slices.Contains(got, "Delete Bot…") || len(got) == 0 {
+	if got := sh.tt.Menu(); slices.Contains(got, "Delete bot…") || len(got) == 0 {
 		t.Fatalf("default bot menu = %q", got)
 	}
 	sh.tt.CloseMenu()
@@ -82,15 +82,15 @@ func TestSettingsBotsDeleteFromRow(t *testing.T) {
 	if err := sh.tt.RightClick("Writer  @writer"); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := sh.tt.Menu(), []string{"Open 1:1 DM", "Edit", "-", "Delete Bot…"}; !slices.Equal(got, want) {
+	if got, want := sh.tt.Menu(), []string{"Open 1:1 DM", "Edit", "-", "Delete bot…"}; !slices.Equal(got, want) {
 		t.Fatalf("custom bot menu = %q, want %q", got, want)
 	}
-	if err := sh.tt.ChooseMenuItem("Delete Bot…"); err != nil {
+	if err := sh.tt.ChooseMenuItem("Delete bot…"); err != nil {
 		t.Fatal(err)
 	}
 	settle()
 	if !sh.tt.HasText("Delete Writer?") {
-		t.Fatalf("no confirmation after Delete Bot…: %q", sh.tt.Texts())
+		t.Fatalf("no confirmation after Delete bot…: %q", sh.tt.Texts())
 	}
 	shot("desktop-bots-delete-confirm")
 	sh.click(t, "Cancel")

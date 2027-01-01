@@ -78,15 +78,10 @@ func g3DialogFg(p *theme.Palette) ui.Color {
 	return ui.Hex("#1e2939")
 }
 
-// g3DialogHeader is DialogHeader (px-5 pt-5 pb-3) holding DialogTitle:
-// text-base font-medium leading-none tracking-tight text-gray-700.
+// g3DialogHeader is a dialog's title over its body.
 func g3DialogHeader(c *ui.Context, p *theme.Palette, title string) {
-	fg := ui.Hex("#364153")
-	if p.Dark {
-		fg = ui.Hex("#e5e7eb")
-	}
 	ui.Column(c).Padding(sgStep16, sgStep16, sgStep10, sgStep16).Shrink(0).Children(func() {
-		ui.Text(c, title).FontSize(13).FontWeight(500).LineHeight(1).LetterSpacing(-0.325).TextColor(fg)
+		sDlgTitle(c, p, title)
 	})
 }
 
@@ -98,10 +93,10 @@ func g3DialogFooter(c *ui.Context, fn func()) {
 
 // ---- Buttons ----
 
-// g3Button is a dialog's default-size button: ghost (Cancel), or the
-// destructive fill. Drawn by mgBtn, like every text button.
+// g3Button is a dialog's default-size button: the quiet fill (Cancel), or
+// the destructive fill. Drawn by mgBtn, like every text button.
 func g3Button(c *ui.Context, p *theme.Palette, destructive bool, label string, disabled bool) ui.Element {
-	v := btnGhost
+	v := btnOutline
 	if destructive {
 		v = btnDestructive
 	}
@@ -224,7 +219,7 @@ func g3AlertDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, 
 			w := min(float32(g3AlertW), ww)
 			panel := ui.Column(c.Key("panel"))
 			h := panel.LayoutBounds().H
-			panel.Absolute().Left((ww-w)/2).Top((wh-h)/2).SnapLifted(h/2).Width(w).Padding(sgStep20).Gap(sgStep12).Radius(8.125).
+			panel.Absolute().Left((ww-w)/2).Top((wh-h)/2).SnapLifted(h/2).Width(w).Padding(sgDialogPad).Gap(sgStep12).Radius(8.125).
 				Border(1, p.Border).Background(p.Background).
 				Shadow(n1DlgShadow(p.Dark)).
 				TransformOrigin(0.5, 0.5)
@@ -307,15 +302,6 @@ type g3NumDraft struct {
 // Enter or leaving the field applies it first: typing 30 never saves 3 on
 // its way (T3Code #36303).
 const g3NumSettle = 700 * time.Millisecond
-
-// g3NumberInput is NumberField: the text is a draft; a complete in-range
-// value applies once typing pauses (g3NumSettle) and the arrow keys' step
-// at once, and on blur or Enter the draft is clamped (or reverted when
-// empty). Outside changes show unless the field is being
-// edited. It reports the new value and whether it changed.
-func g3NumberInput(c *ui.Context, p *theme.Palette, d *g3NumDraft, value, lo, hi float64, integer, disabled bool) (float64, bool) {
-	return g3NumberInputStyled(c, p, d, value, lo, hi, integer, disabled, nil)
-}
 
 // g3NumberInputStyled is g3NumberInput whose input style also restyles
 // (a className such as "w-24 text-right").

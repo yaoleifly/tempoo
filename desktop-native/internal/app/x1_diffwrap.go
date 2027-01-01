@@ -12,8 +12,6 @@ import (
 	"sort"
 
 	"github.com/egoist/mygo/ui"
-
-	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 type x1DiffWrapState struct {
@@ -42,7 +40,7 @@ func x1DiffRowH(text string, w, adv float32) float32 {
 	if !wide && float32(n)*adv <= w {
 		return w6DiffRow
 	}
-	_, h := ui.ShapeText(text, ui.Font{Family: theme.FontMono, Size: textXs, LineHeight: w6DiffRow / textXs}, w).Size()
+	_, h := ui.ShapeText(text, w6DiffFont(), w).Size()
 	rows := max(1, int(math.Round(float64(h/w6DiffRow))))
 	return float32(rows) * w6DiffRow
 }

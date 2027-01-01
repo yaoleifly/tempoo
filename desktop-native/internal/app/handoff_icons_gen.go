@@ -4,6 +4,4 @@ package app
 
 var (
 	hoLoaderCircle = lucide(`<path d="M21 12a9 9 0 1 1-6.219-8.56"></path>`)
-	hoMonitor      = lucide(`<rect width="20" height="14" x="2" y="3" rx="2"></rect><line x1="8" x2="16" y1="21" y2="21"></line><line x1="12" x2="12" y1="17" y2="21"></line>`)
-	hoX            = lucide(`<path d="M18 6 6 18"></path><path d="m6 6 12 12"></path>`)
 )

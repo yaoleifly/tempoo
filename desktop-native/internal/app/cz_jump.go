@@ -100,7 +100,7 @@ func (a *App) czJumpList(c *ui.Context, ts *threadState) {
 	}
 	n := 0
 	if ts.data != nil {
-		n = len(ts.data.Messages)
+		n = len(a.shownMsgs(ts))
 	}
 	ls := a.chatListState(ts)
 	if g.row < 0 || g.row >= n || time.Now().After(g.deadline) {

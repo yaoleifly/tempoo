@@ -17,7 +17,7 @@ Use the `alma image` command to generate or edit images. It handles API keys, mo
 **The user's configured image model is authoritative. Do NOT pass `--model`.**
 
 `alma image generate` / `alma image edit` already resolve the model themselves:
-they use the model the user chose in Settings → Image Generation
+they use the model the user chose in Settings → Image generation
 (`imageGen.model`), and only fall back to an automatic pick when the user chose
 "Auto". Adding `--model` yourself overrides that setting and silently generates
 with a model the user did not ask for.

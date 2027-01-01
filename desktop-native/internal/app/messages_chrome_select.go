@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -105,6 +106,18 @@ func msgSelPartText(p ui.SelectedText) string {
 		return markdown.PartText(q)
 	}
 	return string(r[a:b])
+}
+
+// msgSelLines are the selected parts as a quote gives them: msgSelPartText,
+// and the numbers and bullets of the list items the selection runs over,
+// which stand outside their text (markdown.PartsText).
+func msgSelLines(parts []ui.SelectedText) []string {
+	ps := append([]ui.SelectedText(nil), parts...)
+	for i := range ps {
+		n := utf8.RuneCountInString(ps[i].Text)
+		ps[i].Start, ps[i].End = min(max(ps[i].Start, 0), n), min(max(ps[i].End, 0), n)
+	}
+	return markdown.PartsText(ps)
 }
 
 // msgSelectionToolbar is SelectionReferenceToolbar over the chat: when a
@@ -224,11 +237,7 @@ func (a *App) msgSelEvaluate(st *msgSelToolbar, sel ui.TextSelection, sig string
 	if !inList {
 		return
 	}
-	var lines []string
-	for _, p := range sel.Parts {
-		lines = append(lines, msgSelPartText(p))
-	}
-	text := strings.TrimSpace(strings.Join(lines, "\n"))
+	text := strings.TrimSpace(strings.Join(msgSelLines(sel.Parts), "\n"))
 	if n := len([]rune(text)); n < msgSelMin || n > msgSelMax {
 		return
 	}

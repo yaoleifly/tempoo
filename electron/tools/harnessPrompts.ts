@@ -256,9 +256,10 @@ export function buildEvaluatorPrompt(
 }
 
 /**
- * Build the final summary prompt that aggregates all sprint results.
+ * The mission's summary.md: every sprint's result. No model reads it, so it
+ * asks for nothing.
  */
-export function buildSummaryPrompt(missionTitle: string, sprintResults: Array<{ sprint: MissionSprintRecord; passed: boolean; attempts: number }>): string {
+export function buildMissionSummary(missionTitle: string, sprintResults: Array<{ sprint: MissionSprintRecord; passed: boolean; attempts: number }>): string {
     const resultsBlock = sprintResults
         .map(r => {
             const attemptsLabel = r.attempts === 0 ? 'passed in a previous run, evaluation on record' : `${r.attempts} attempt${r.attempts > 1 ? 's' : ''}`;
@@ -275,10 +276,5 @@ export function buildSummaryPrompt(missionTitle: string, sprintResults: Array<{ 
 ${resultsBlock}
 
 ### Overall: ${passedCount}/${totalCount} sprints passed
-
-Provide a concise summary of:
-1. What was built across all sprints
-2. Key decisions made during implementation
-3. Any remaining gaps from failed sprints
-4. Recommendations for next steps`;
+`;
 }

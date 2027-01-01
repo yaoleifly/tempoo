@@ -53,7 +53,7 @@ func newHdsMoveRig(t *testing.T, dark bool, m herdr.Migration) *hdsMoveRig {
 		r.a.ux3Begin()
 		ui.Row(c).Size(900, 640).Background(p.Background).Children(func() {
 			ui.Column(c).Size(280, 640).Background(p.Sidebar).Children(func() {
-				r.a.hdsHeader(c, p, r.sel)
+				hdsTestHead(r.a, c, p, r.sel)
 				ui.Column(c).Grow(1).MinHeight(0).Children(func() { r.a.hdsNav(c, p, r.sel) })
 			})
 		})
@@ -74,7 +74,7 @@ func (r *hdsMoveRig) click(t *testing.T, text string) {
 
 func (r *hdsMoveRig) more(t *testing.T) {
 	t.Helper()
-	r.click(t, i18n.T("herdr.sidebar.more", "More"))
+	r.click(t, i18n.T("herdr.sidebar.filter", "Filter"))
 }
 
 // posts is what the host was asked, once n requests came.

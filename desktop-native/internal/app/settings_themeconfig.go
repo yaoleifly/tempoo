@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,10 +29,10 @@ type tcData struct {
 	customsState   int // 0 not asked, 1 loading, 2 loaded
 	customsPending bool
 	plugins        *api.PluginThemes
-	pluginsState int
-	full         map[string]*api.PluginTheme
-	fullAsked    map[string]bool
-	gen          int // bumped whenever the data changes
+	pluginsState   int
+	full           map[string]*api.PluginTheme
+	fullAsked      map[string]bool
+	gen            int // bumped whenever the data changes
 
 	// preview is a theme_preview from another client (ThemeContext's
 	// applyBase46Theme(message.themeName)): it wins until the next
@@ -66,6 +67,7 @@ func (a *App) tcStore() *tcData {
 // tcPageState is the section's own state, kept while the window is open.
 type tcPageState struct {
 	search string
+	mode   string // the appearance whose themes are listed
 
 	// The editor.
 	edOpen bool
@@ -397,6 +399,8 @@ func (a *App) tcPalette(dark bool) (*theme.Palette, *ui.Theme) {
 			pal = tcPaletteFrom(dark, tcMap(b.Type, b.Base30))
 			if c := poiColors[name]; c != nil {
 				tcLayColors(pal, c) // poi_theme.go: the scheme's own table
+			} else if name == "qq2006" {
+				tcLayColors(pal, qq2006Colors) // qq2006_skin.go
 			}
 		}
 	}
@@ -456,204 +460,86 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 	// The Settings window's Escape closes a dialog first.
 	s.selState("__tcDialog").open = st.edOpen || st.delOpen
 
-	cfg := a.tcConfig()
-	plugDark, curDark := a.tcModeTheme(cfg, true)
-	plugLight, curLight := a.tcModeTheme(cfg, false)
-	var hov *string // the card under the pointer, of this mode's themes
-	hovered := func(name string) { hov = &name }
-	var customDark, customLight []api.CustomTheme
-	for _, t := range d.customs {
-		if t.Type == "light" {
-			customLight = append(customLight, t)
-		} else {
-			customDark = append(customDark, t)
-		}
+	// The themes of the look Alma has now, until the other ones are asked for.
+	mode := st.mode
+	if mode == "" {
+		mode = tcModeName(p.Dark)
 	}
+	cfg := a.tcConfig()
+	var hov *string // the tile under the pointer, of the mode on screen
 
 	sgStack(c, func() {
-		// Search
-		sgBlock(c.Key("tc-search"), func() {
-			in := ui.TextInputBase(c, &st.search).Placeholder(T("settings.themeConfig.searchPlaceholder", "Search themes...")).
-				PlaceholderColor(p.MutedForeground.Alpha(0.6)).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
-				Height(swControlH).Radius(radiusMd).Border(1, p.Input).Background(ui.Transparent).
-				Padding(0, sgInputPadX, 0, swControlH)
-			if p.Dark {
-				in.Background(p.Input.Alpha(0.3))
+		sgToolbar(c.Key("tc-tools"), func() {
+			sSearchField(c, p, &st.search, T("settings.themeConfig.searchPlaceholder", "Search themes…"))
+			if v, ok := sSegmented(c, p, "tc-mode", mode, []selOpt{
+				{"light", T("settings.themeEditor.light", "Light")},
+				{"dark", T("settings.themeEditor.dark", "Dark")},
+			}, siTcSun, siTcMoon); ok {
+				st.mode, mode = v, v
 			}
-			if in.Focused() {
-				in.BorderColor(p.Ring)
-			}
-			mpRing(in, p, in.Focused()) // mp_settings.go: the border snaps, the ring fades
-			ui.Icon(c, siTcSearch).Size(13, 13).TextColor(p.MutedForeground).Absolute().Left(sgInputPadX).Top((swControlH - 13) / 2).PassThrough()
 		})
 
-		// Win98 easter egg
-		if curDark == "win98" || curLight == "win98" {
-			sCard(c.Key("tc-win98"), p, func() {
-				ui.Row(c).Gap(sgRowGapX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-					ui.Column(c).Shrink(1).Children(func() {
-						ui.Text(c, T("settings.themeConfig.win98Trail", "Window drag trail")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-						ui.Text(c, T("settings.themeConfig.win98TrailDesc", "")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(sgTextY, 0, 0, 0)
-					})
-					on := s.get("themeConfig.win98Trail") != false
-					if sSwitch(c, p, T("settings.themeConfig.win98Trail", "Window drag trail"), on) {
-						a.tcSet("win98Trail", !on)
-					}
-				})
-			})
+		// Win98 / QQ 2006 options
+		if _, dark := a.tcModeTheme(cfg, true); dark == "win98" {
+			a.tcWin98Row(c.Key("tc-win98"), p)
+		} else if _, light := a.tcModeTheme(cfg, false); light == "win98" {
+			a.tcWin98Row(c.Key("tc-win98"), p)
+		}
+		if _, light := a.tcModeTheme(cfg, false); light == "qq2006" {
+			a.tcQQ2006Row(c.Key("tc-qq2006"), p)
 		}
 
-		// Custom Themes, which the backend keeps
-		if !a.swClientOnly() {
-			sCard(c.Key("tc-custom"), p, func() {
-				a.tcCardHeader(c, p, siTcPalette, T("settings.themeConfig.customThemes", "Custom Themes"),
-					T("settings.themeConfig.customThemesDesc", ""), func() {
-						ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Shrink(0).Children(func() {
-							if tcButton(c.Key("create-ai"), p, tcBtnOutlineSm, siTcSparkles, T("settings.themeConfig.createWithAI", "Create with AI"), false).Clicked() {
-								a.tcCreateWithAI()
-							}
-							if tcButton(c.Key("create"), p, tcBtnPrimarySm, siTcPlus, T("settings.themeConfig.createTheme", "Create Theme"), false).Clicked() {
-								st.ed.open(nil)
-								st.edOpen = true
-							}
-						})
-					})
-				if len(d.customs) == 0 {
-					ui.Column(c).Padding(sgEmptyPadY, sgCardPadX).Gap(sgFieldY).AlignItems(ui.Center).Radius(sgRadius).Border(sgRule, p.Border).BorderStyle(ui.BorderDashed).Children(func() {
-						ui.Text(c, T("settings.themeConfig.noCustomThemes", "No custom themes yet. Click 'Create Theme' to get started.")).
-							FontSize(13).LineHeight(czDenLH()).TextColor(p.MutedForeground).TextAlign(ui.Center).FillWidth()
-						if tcButton(c.Key("empty-create-ai"), p, tcBtnOutlineSm, siTcSparkles, T("settings.themeConfig.createWithAI", "Create with AI"), false).Clicked() {
-							a.tcCreateWithAI()
-						}
-					})
-					return
-				}
-				ui.Column(c).Gap(sgStackY).Children(func() {
-					sec := func(key string, icon *ui.SVG, title string, list []api.CustomTheme, cur string) {
-						if len(list) == 0 {
-							return
-						}
-						ui.Column(c.Key(key)).Children(func() {
-							tcSectionTitle(c, p, icon, title, sgFieldY)
-							ui.Grid(c).Columns(3).Gap(sgSwatchGap).Children(func() {
-								for _, t := range list {
-									act, h := a.tcCustomCard(c.Key(t.ID), p, t, cur == "custom:"+t.Name)
-									if h && (t.Type == "light") != p.Dark {
-										hovered("custom:" + t.Name)
-									}
-									switch act {
-									case 1:
-										slot := "darkTheme"
-										if t.Type == "light" {
-											slot = "lightTheme"
-										}
-										a.tcSet(a.tcPickKV(cfg, slot, "custom:"+t.Name)...)
-									case 2:
-										tt := t
-										st.ed.open(&tt)
-										st.ed.style = a.tcStyleOf("custom:" + tt.Name)
-										st.ed.styleOpen = st.ed.style != (tcStyle{})
-										st.edOpen = true
-									case 3:
-										st.delTheme = t
-										st.delOpen = true
-									}
-								}
-							})
-						})
-					}
-					sec("dark", siTcMoon, T("settings.themeConfig.customDarkThemes", "Custom Dark Themes"), customDark, curDark)
-					sec("light", siTcSun, T("settings.themeConfig.customLightThemes", "Custom Light Themes"), customLight, curLight)
-				})
-			})
+		dark := mode == "dark"
+		plug, cur := a.tcModeTheme(cfg, dark)
+		if plug != "" {
+			cur = tcPluginHover + plug
 		}
-
-		// Plugin Themes
-		if d.plugins != nil && (len(d.plugins.DarkThemes) > 0 || len(d.plugins.LightThemes) > 0) {
-			sCard(c.Key("tc-plugins"), p, func() {
-				a.tcCardHeader(c, p, siTcPlug, T("settings.themeConfig.pluginThemes", "Plugin Themes"),
-					T("settings.themeConfig.pluginThemesDesc", ""), func() {
-						if (plugDark != "" || plugLight != "") && tcButton(c.Key("clear"), p, tcBtnOutlineSm, nil, T("settings.themeConfig.clearPluginTheme", "Clear"), false).Clicked() {
-							a.tcClearPlugin(cfg)
-						}
-					})
-				ui.Column(c).Gap(sgStackY).Children(func() {
-					sec := func(key string, icon *ui.SVG, title string, list []api.PluginTheme) {
-						if len(list) == 0 {
-							return
-						}
-						ui.Column(c.Key(key)).Children(func() {
-							tcSectionTitle(c, p, icon, title, sgFieldY)
-							ui.Grid(c).Columns(4).Gap(sgSwatchGap).Children(func() {
-								for _, t := range list {
-									picked := plugLight
-									if key == "dark" {
-										picked = plugDark
-									}
-									card := tcPluginCard(c.Key(t.ID), p, t, picked == t.ID)
-									if card.Clicked() {
-										a.tcApplyPlugin(cfg, t.ID, key == "dark")
-										a.tcShowMode(key == "dark", p.Dark)
-									}
-									if card.Hovered() && (key == "dark") == p.Dark {
-										a.tcLoadPluginTheme(t.ID) // its colors, before the dwell is up
-										hovered(tcPluginHover + t.ID)
-									}
-								}
-							})
-						})
-					}
-					sec("dark", siTcMoon, T("settings.themeConfig.pluginDarkThemes", "Plugin Dark Themes"), d.plugins.DarkThemes)
-					sec("light", siTcSun, T("settings.themeConfig.pluginLightThemes", "Plugin Light Themes"), d.plugins.LightThemes)
-				})
-			})
+		tiles := a.tcTiles(p, dark, st.search)
+		title := T("settings.themeConfig.lightThemes", "Light themes")
+		if dark {
+			title = T("settings.themeConfig.darkThemes", "Dark themes")
 		}
-
-		// Dark and Light Mode Themes
-		for _, mode := range []string{"dark", "light"} {
-			cur, slot, icon := curDark, "darkTheme", siTcMoon
-			title := T("settings.themeConfig.darkModeTheme", "Dark Mode Theme")
-			desc := T("settings.themeConfig.darkModeThemeDesc", "")
-			sub := T("settings.themeConfig.darkThemes", "Dark Themes")
-			if mode == "light" {
-				cur, slot, icon = curLight, "lightTheme", siTcSun
-				title = T("settings.themeConfig.lightModeTheme", "Light Mode Theme")
-				desc = T("settings.themeConfig.lightModeThemeDesc", "")
-				sub = T("settings.themeConfig.lightThemes", "Light Themes")
+		sGroupActs(c.Key("tc-"+mode), p, title, strconv.Itoa(len(tiles)), func() {
+			if a.swClientOnly() { // the backend keeps them
+				return
 			}
-			plug := plugLight
-			if mode == "dark" {
-				plug = plugDark
+			if sActText(c.Key("create-ai"), p, btnGhost, siTcSparkles, T("settings.themeConfig.createWithAI", "Create with AI"), false) {
+				a.tcCreateWithAI()
 			}
-			customSel := strings.HasPrefix(cur, "custom:") || plug != ""
-			sel := cur
-			if customSel {
-				sel = ""
+			if sActText(c.Key("create"), p, btnGhost, siTcPlus, T("settings.themeConfig.createTheme", "Create theme"), false) {
+				st.ed.open(nil)
+				st.edOpen = true
 			}
-			sCard(c.Key("tc-"+mode), p, func() {
-				sgHead(c, p, title, desc)
-				picked, ok, h := a.tcThemeSection(c, p, mode, icon, sub, sel, customSel, st.search)
-				if h != nil && (mode == "dark") == p.Dark {
-					hovered(*h)
-				}
-				if ok {
-					var v any
-					if picked != "" {
-						v = picked
+		}, func() {
+			if len(tiles) == 0 {
+				sEmptyRow(c, p, T("settings.themeConfig.noThemesFound", "No themes match your search."), "")
+				return
+			}
+			ui.Grid(c.Key("tiles")).Columns(4).Gap(sgSwatchGap).Padding(sgCardPadY, sgCardPadX).Children(func() {
+				for _, t := range tiles {
+					act, over := tcTileButton(c.Key(t.pick), p, t, cur == t.pick)
+					if over && dark == p.Dark {
+						pick := t.pick
+						hov = &pick
+						if id, ok := strings.CutPrefix(pick, tcPluginHover); ok {
+							a.tcLoadPluginTheme(id) // its colors, before the dwell is up
+						}
 					}
-					a.tcSet(a.tcPickKV(cfg, slot, v)...)
-					if picked != "" {
-						a.tcShowMode(mode == "dark", p.Dark)
+					switch act {
+					case tcTilePick:
+						a.tcPick(cfg, t.pick, dark, p.Dark)
+					case tcTileEdit:
+						custom := *t.custom
+						st.ed.open(&custom)
+						st.ed.style = a.tcStyleOf(t.pick)
+						st.ed.styleOpen = st.ed.style != (tcStyle{})
+						st.edOpen = true
+					case tcTileDelete:
+						st.delTheme = *t.custom
+						st.delOpen = true
 					}
 				}
 			})
-		}
-
-		// Count
-		sgInset(c, func() {
-			ui.Text(c, T("settings.themeConfig.themeCount", "{{dark}} dark themes, {{light}} light themes, {{custom}} custom themes available",
-				"dark", len(tcThemesOf("dark")), "light", len(tcThemesOf("light")), "custom", len(d.customs))).
-				FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).TextAlign(ui.Center).FillWidth()
 		})
 	})
 
@@ -668,6 +554,23 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 // tcPluginHover marks a hovered plugin theme's id in tcData.hover, which
 // otherwise holds a scheme name (Discord: Lifesign).
 const tcPluginHover = "plugin:"
+
+// tcTile is one theme in the grid: what a pick of it saves ("" is the
+// built-in look, "custom:" and "plugin:" theirs), and its colors.
+type tcTile struct {
+	pick, name, tip string
+	bg, fg          ui.Color
+	dots            []ui.Color
+	custom          *api.CustomTheme // the user's own, which can be edited
+}
+
+const (
+	tcTilePick = iota + 1
+	tcTileEdit
+	tcTileDelete
+)
+
+type tcTileActKey struct{}
 
 // tcHoverDwell is how long the pointer rests on a card before the windows
 // take its colors, so sweeping across the grid does not flash each theme.
@@ -708,263 +611,7 @@ func (a *App) tcApplyPlugin(cfg map[string]any, id string, dark bool) {
 	a.tcStore().gen++
 }
 
-// tcClearPlugin takes the plugin themes off both modes (clearPluginTheme),
-// back to the built-in theme.
-func (a *App) tcClearPlugin(cfg map[string]any) {
-	var kv []any
-	for _, slot := range []string{"darkTheme", "lightTheme"} {
-		if v, _ := cfg[slot].(string); strings.HasPrefix(v, tcPluginHover) {
-			kv = append(kv, slot, nil)
-		}
-	}
-	if cfg["pluginThemeId"] != nil {
-		kv = append(kv, "pluginThemeId", nil)
-	}
-	a.tcSet(kv...)
-	a.tcStore().gen++
-}
-
-// tcCardHeader is the Custom / Plugin card's head: the h3 with its icon
-// and the description, an action on the right, mb-4.
-func (a *App) tcCardHeader(c *ui.Context, p *theme.Palette, icon *ui.SVG, title, desc string, action func()) {
-	ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgRowGapX).Children(func() {
-		ui.Column(c).Shrink(1).Children(func() {
-			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, icon).Size(16.25, 16.25).TextColor(p.Foreground).Shrink(0)
-				ui.Text(c, title).FontSize(swTitleSize).FontWeight(500).LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
-			})
-			ui.Text(c, desc).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(sgTextY, 0, 0, 0)
-		})
-		action()
-	})
-}
-
-// tcSectionTitle is the icon + text-sm font-medium line over a grid.
-func tcSectionTitle(c *ui.Context, p *theme.Palette, icon *ui.SVG, title string, mb float32) {
-	ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Margin(0, 0, mb, 0).Children(func() {
-		ui.Icon(c, icon).Size(13, 13).TextColor(p.Foreground).Shrink(0)
-		ui.Text(c, title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-	})
-}
-
-// tcThemeSection is ThemeSection: the Default card and the themes of
-// mode that match the search, four to a row. It returns the theme picked
-// ("" for Default).
-func (a *App) tcThemeSection(c *ui.Context, p *theme.Palette, mode string, icon *ui.SVG, title, selected string, customSel bool, search string) (string, bool, *string) {
-	q := strings.ToLower(search)
-	var list []tcThemeInfo
-	for _, t := range tcThemesOf(mode) {
-		if q == "" || strings.Contains(strings.ToLower(t.name), q) || strings.Contains(strings.ToLower(t.displayName), q) {
-			list = append(list, t)
-		}
-	}
-	picked, ok := "", false
-	var hov *string
-	ui.Column(c).Children(func() {
-		tcSectionTitle(c, p, icon, title, sgFieldY)
-		ui.Grid(c).Columns(4).Gap(sgSwatchGap).Children(func() {
-			defSel := selected == "" && !customSel
-			def := tcCardBase(c.Key("default"), p, defSel)
-			def.Label(i18n.T("settings.themeConfig.default", "Default (Built-in)")).Children(func() {
-				ui.Row(c).Gap(sgTight).Margin(0, 0, sgSwatchY, 0).Children(func() {
-					for i := 0; i < 3; i++ {
-						ui.Box(c).Size(13, 13).Radius(radiusSm).Border(1, p.MutedForeground.Alpha(0.5)).BorderStyle(ui.BorderDashed)
-					}
-				})
-				ui.Text(c, i18n.T("settings.themeConfig.default", "Default (Built-in)")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-				if defSel {
-					tcCheckBadge(c, p)
-				}
-			})
-			if def.Hovered() {
-				hov = new(string)
-			}
-			if def.Clicked() {
-				picked, ok = "", true
-			}
-			for _, t := range list {
-				b := tcThemes[t.name]
-				var colors []string
-				if b != nil {
-					colors = tcPreviewColors(b.Type, b.Base30)
-				}
-				card := tcCardBase(c.Key(t.name), p, selected == t.name)
-				card.Label(t.displayName).Children(func() {
-					tcSwatches(c, colors, ui.RGBA(0, 0, 0, 0.1), 0)
-					tcCardName(c, p, t.displayName)
-					if selected == t.name {
-						tcCheckBadge(c, p)
-					}
-				})
-				if card.Hovered() {
-					name := t.name
-					hov = &name
-				}
-				if card.Clicked() {
-					picked, ok = t.name, true
-				}
-			}
-		})
-		if len(list) == 0 && search != "" {
-			ui.Text(c, i18n.T("settings.themeConfig.noThemesFound", "No themes found matching your search.")).
-				FontSize(13).LineHeight(czDenLH()).TextColor(p.MutedForeground).TextAlign(ui.Center).FillWidth().Padding(sgEmptyPadY, 0)
-		}
-	})
-	return picked, ok, hov
-}
-
-type tcCardKey struct{}
-
-// tcCardBase is the theme cards' button: p-3, rounded-lg, a primary
-// ring and tint when selected, hover:border-primary/50 and, unselected,
-// hover:bg-muted/50, with transition-all.
-func tcCardBase(c *ui.Context, p *theme.Palette, selected bool) ui.Element {
-	b := ui.ButtonBase(c).Column().Padding(sgSwatchPad).Radius(swCardRadius).AlignItems(ui.Stretch).Justify(ui.Start)
-	hov := b.Hovered()
-	border := p.Border
-	bg := ui.Transparent
-	if selected {
-		border = p.Primary
-		bg = p.Primary.Alpha(0.1)
-		b.Shadow(0, 0, 0, 1, p.Primary)
-	} else if hov {
-		bg = p.Muted.Alpha(0.5)
-	}
-	if hov {
-		border = p.Primary.Alpha(0.5)
-	}
-	b.Border(1, border).Background(bg).Transition(colorFade(hoverDuration))
-	return b
-}
-
-// tcSwatches is the row of w-4 h-4 rounded-sm swatches, gap-1, mb-2.
-func tcSwatches(c *ui.Context, colors []string, edge ui.Color, mt float32) {
-	ui.Row(c).Gap(sgTight).Margin(mt, 0, sgSwatchY, 0).Clip().Children(func() {
-		for i, col := range colors {
-			if i >= 6 {
-				break
-			}
-			sw := ui.Box(c.Key(i)).Size(13, 13).Radius(radiusSm).Border(1, edge)
-			if v, ok := tcColor(col); ok {
-				sw.Background(v)
-			}
-		}
-	})
-}
-
-func tcCardName(c *ui.Context, p *theme.Palette, name string) {
-	ui.Text(c, name).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
-}
-
-// tcCheckBadge is the selected card's w-5 h-5 primary circle, top-2
-// right-2, with its w-3 Check.
-func tcCheckBadge(c *ui.Context, p *theme.Palette) {
-	ui.Box(c).Absolute().Top(6.5).Right(6.5).Size(16.25, 16.25).Radius(8.125).Background(p.Primary).
-		Justify(ui.Center).AlignItems(ui.Center).PassThrough().Children(func() {
-		ui.Icon(c, siTcCheck).Size(9.75, 9.75).TextColor(p.PrimaryForeground)
-	})
-}
-
-// tcCustomCard is CustomThemeCard. It returns 1 for a pick, 2 for Edit
-// and 3 for Delete, and whether the pointer is on it.
-func (a *App) tcCustomCard(c *ui.Context, p *theme.Palette, t api.CustomTheme, selected bool) (int, bool) {
-	act := 0
-	inner := false
-	card := tcCardBase(c, p, selected)
-	card.Label(t.DisplayName).Children(func() {
-		v := tcMap(t.Type, t.Base30)
-		ui.Row(c).Gap(sgTight).Margin(0, 0, sgSwatchY, 0).Children(func() {
-			for i, col := range []ui.Color{v.background, v.primary, tcC(t.Base30["green"]), tcC(t.Base30["red"]), tcC(t.Base30["purple"])} {
-				ui.Box(c.Key(i)).Size(13, 13).Radius(radiusSm).Border(1, p.Border).Background(col)
-			}
-		})
-		tcCardName(c, p, t.DisplayName)
-		if t.BasedOn != "" {
-			ui.Text(c, i18n.T("settings.themeUi.basedOn", "Based on: {{name}}", "name", t.BasedOn)).
-				FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
-		}
-		ui.Row(c).Gap(sgTight).Margin(sgSwatchY, 0, 0, 0).Children(func() {
-			edit := tcButton(c.Key("edit"), p, tcBtnGhostIcon, siTcPencil, i18n.T("common.edit", "Edit"), false)
-			del := tcButton(c.Key("delete"), p, tcBtnGhostDestructive, siTcTrash2, i18n.T("common.delete", "Delete"), false)
-			inner = edit.Hovered() || del.Hovered()
-			if edit.Clicked() {
-				act = 2
-			}
-			if del.Clicked() {
-				act = 3
-			}
-		})
-		if selected {
-			tcCheckBadge(c, p)
-		}
-	})
-	if act == 0 && card.Clicked() && !inner {
-		act = 1
-	}
-	return act, card.Hovered()
-}
-
-// tcPluginCard is PluginThemeCard.
-func tcPluginCard(c *ui.Context, p *theme.Palette, t api.PluginTheme, selected bool) ui.Element {
-	card := tcCardBase(c, p, selected)
-	return card.Label(t.DisplayName).Children(func() {
-		// The badge sits in the flow above the swatches, a line's gap
-		// below it: placed absolutely it overlapped their top edge.
-		ui.Row(c).AlignSelf(ui.Start).Gap(sgTight).AlignItems(ui.Center).Padding(sgChipPadY, sgTight).Margin(0, 0, sgSwatchY, 0).
-			Radius(radiusSm).Background(p.Muted.Alpha(0.8)).PassThrough().Children(func() {
-			ui.Icon(c, siTcPlug).Size(8.125, 8.125).TextColor(p.MutedForeground)
-			ui.Text(c, i18n.T("settings.themeUi.pluginBadge", "Plugin")).FontSize(10).LineHeight(1.5).TextColor(p.MutedForeground)
-		})
-		tcSwatches(c, t.PreviewColors, ui.RGBA(0, 0, 0, 0.1), 0)
-		tcCardName(c, p, t.DisplayName)
-		if t.Author != "" {
-			ui.Text(c, i18n.T("settings.themeUi.byAuthor", "by {{author}}", "author", t.Author)).
-				FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
-		}
-		if selected {
-			tcCheckBadge(c, p)
-		}
-	})
-}
-
 // ---- buttons ----
-
-type tcBtnKind int
-
-const (
-	tcBtnPrimary tcBtnKind = iota // default size
-	tcBtnOutline
-	tcBtnPrimarySm // size="sm"
-	tcBtnOutlineSm
-	tcBtnGhostIcon        // ghost h-7 px-2 holding a w-3 icon
-	tcBtnGhostDestructive // the same, text-destructive
-	tcBtnDestructive      // the dialogs' outline destructive action
-)
-
-// tcButton is the theme pages' Button, drawn as Alma's one text button
-// (mgBtn); the ghost kinds are 26px icon buttons with the label as tooltip.
-func tcButton(c *ui.Context, p *theme.Palette, k tcBtnKind, icon *ui.SVG, label string, disabled bool) ui.Element {
-	o := btnOpt{Icon: icon, Label: label, Disabled: disabled}
-	switch k {
-	case tcBtnPrimary:
-		o.V = btnPrimary
-	case tcBtnPrimarySm:
-		o.V, o.Sm = btnPrimary, true
-	case tcBtnOutline:
-		o.V = btnOutline
-	case tcBtnOutlineSm:
-		o.V, o.Sm = btnOutline, true
-	case tcBtnGhostIcon:
-		o.V, o.Sm, o.IconOnly = btnGhost, true, true
-	case tcBtnGhostDestructive:
-		o.V, o.Sm, o.IconOnly = btnDanger, true, true
-	case tcBtnDestructive: // the outline destructive action: Magpie's danger text
-		o.V = btnDanger
-	}
-	return mgBtn(c, p, o)
-}
-
-// ---- dialogs ----
 
 // tcModal is a Radix Dialog's portal: a full-window layer whose overlay
 // (back) and content (panel, given how far in it is) fade in and out
@@ -1015,16 +662,16 @@ func (a *App) tcDeleteDialog(c *ui.Context, p *theme.Palette, st *tcPageState) {
 		st.delPres.dialogPanel(panel, st.delOpen)
 		panel.Children(func() {
 			ui.Column(c).Gap(sgDialogTextY).Children(func() {
-				ui.Text(c, i18n.T("settings.themeEditor.deleteTitle", "Delete Custom Theme")).FontSize(swTitleSize).FontWeight(600).
+				ui.Text(c, i18n.T("settings.themeEditor.deleteTitle", "Delete theme?")).FontSize(swTitleSize).FontWeight(600).
 					LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
-				ui.Text(c, i18n.T("settings.themeEditor.deleteDescription", "Are you sure you want to delete \"{{name}}\"? This action cannot be undone.", "name", st.delTheme.DisplayName)).
+				ui.Text(c, i18n.T("settings.themeEditor.deleteDescription", "“{{name}}” will be deleted. This can’t be undone.", "name", st.delTheme.DisplayName)).
 					FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 			})
 			ui.Row(c).Gap(sgInlineX).Justify(ui.End).Children(func() {
-				if tcButton(c.Key("cancel"), p, tcBtnOutline, nil, i18n.T("common.cancel", "Cancel"), st.deleting).Clicked() {
+				if sButton(c.Key("cancel"), p, btnOutline, i18n.T("common.cancel", "Cancel"), st.deleting).Clicked() {
 					closeIt()
 				}
-				if tcButton(c.Key("delete"), p, tcBtnDestructive, nil, i18n.T("common.delete", "Delete"), st.deleting).Clicked() {
+				if sButton(c.Key("delete"), p, btnDestructive, i18n.T("common.delete", "Delete"), st.deleting).Clicked() {
 					a.tcDeleteTheme(st)
 				}
 			})
@@ -1054,10 +701,180 @@ func (a *App) tcDeleteTheme(st *tcPageState) {
 			st.deleting = false
 			st.delOpen = false
 			if err != nil {
-				a.showError(err.Error())
+				a.showError(d6ErrText(err))
 				return
 			}
 			a.tcLoadCustoms(true)
 		})
 	}()
+}
+
+func tcModeName(dark bool) string {
+	if dark {
+		return "dark"
+	}
+	return "light"
+}
+
+// tcWin98Row is the Windows 98 theme's own option.
+func (a *App) tcWin98Row(c *ui.Context, p *theme.Palette) {
+	sGroup(c, p, "", func() {
+		on := a.sw.get("themeConfig.win98Trail") != false
+		if sSwitchRow(c, p, i18n.T("settings.themeConfig.win98Trail", "Window drag trail"), "", on, false) {
+			a.tcSet("win98Trail", !on)
+		}
+	})
+}
+
+// tcPick wears the tile's theme in the dark or the light appearance.
+func (a *App) tcPick(cfg map[string]any, pick string, dark, onScreenDark bool) {
+	if id, ok := strings.CutPrefix(pick, tcPluginHover); ok {
+		a.tcApplyPlugin(cfg, id, dark)
+	} else {
+		var v any // the built-in look is no value
+		if pick != "" {
+			v = pick
+		}
+		a.tcSet(a.tcPickKV(cfg, tcSlot(dark), v)...)
+	}
+	if pick != "" {
+		a.tcShowMode(dark, onScreenDark)
+	}
+}
+
+// tcTiles are the themes of a mode that match the search: the built-in
+// look, the user's own, the plugins', then the schemes.
+func (a *App) tcTiles(p *theme.Palette, dark bool, search string) []tcTile {
+	d := a.tcStore()
+	q := strings.ToLower(strings.TrimSpace(search))
+	var out []tcTile
+	add := func(t tcTile) {
+		if q == "" || strings.Contains(strings.ToLower(t.name), q) || strings.Contains(strings.ToLower(t.pick), q) {
+			out = append(out, t)
+		}
+	}
+	own := theme.Light()
+	if dark {
+		own = theme.Dark()
+	}
+	add(tcTile{name: i18n.T("settings.themeConfig.default", "Default"), bg: own.Background, fg: own.Foreground,
+		dots: []ui.Color{own.Foreground, own.MutedForeground, own.Border}})
+	if !a.swClientOnly() {
+		for i := range d.customs {
+			t := &d.customs[i]
+			if (t.Type != "light") != dark {
+				continue
+			}
+			tip := ""
+			if t.BasedOn != "" {
+				tip = i18n.T("settings.themeUi.basedOn", "Based on: {{name}}", "name", t.BasedOn)
+			}
+			tile := tcTileOf(t.Type, t.Base30)
+			tile.pick, tile.name, tile.tip, tile.custom = "custom:"+t.Name, t.DisplayName, tip, t
+			add(tile)
+		}
+	}
+	if d.plugins != nil {
+		list := d.plugins.LightThemes
+		if dark {
+			list = d.plugins.DarkThemes
+		}
+		for _, t := range list {
+			tip := i18n.T("settings.themeUi.pluginBadge", "Plugin")
+			if t.Author != "" {
+				tip += " · " + t.Author
+			}
+			tile := tcTile{pick: tcPluginHover + t.ID, name: t.DisplayName, tip: tip}
+			for i, col := range t.PreviewColors {
+				v, ok := tcColor(col)
+				switch {
+				case !ok:
+				case i == 0:
+					tile.bg = v
+				case len(tile.dots) < 4:
+					tile.dots = append(tile.dots, v)
+				}
+			}
+			tile.fg = ui.Hex("#ffffff")
+			if len(t.PreviewColors) > 0 && tcIsLight(t.PreviewColors[0]) {
+				tile.fg = ui.Hex("#000000")
+			}
+			add(tile)
+		}
+	}
+	for _, t := range tcThemesOf(tcModeName(dark)) {
+		b := tcThemes[t.name]
+		if b == nil {
+			continue
+		}
+		tile := tcTileOf(b.Type, b.Base30)
+		tile.pick, tile.name = t.name, t.displayName
+		add(tile)
+	}
+	return out
+}
+
+func tcTileOf(typ string, b30 map[string]string) tcTile {
+	return tcTile{bg: tcC(b30["black"]), fg: tcC(b30["white"]),
+		dots: []ui.Color{tcC(b30["blue"]), tcC(b30["green"]), tcC(b30["red"]), tcC(b30["purple"])}}
+}
+
+// tcTileButton is a theme as it looks: two lines of its text and its
+// colors on its own ground, its name under it. The one worn has a ring
+// round it. The user's own can be edited and deleted while the pointer is
+// on it. It returns what was asked for and whether the pointer is on it.
+func tcTileButton(c *ui.Context, p *theme.Palette, t tcTile, on bool) (act int, over bool) {
+	b := ui.ButtonBase(c).Column().Gap(sgStep4).AlignItems(ui.Stretch).Justify(ui.Start).Label(t.name)
+	if t.tip != "" {
+		b.Tooltip(t.tip)
+	}
+	over = b.Hovered()
+	line, name, weight := ui.Transparent, p.MutedForeground, 400
+	switch {
+	case on:
+		line, name, weight = p.Foreground, p.Foreground, 500
+	case over:
+		line, name = p.Border, p.Foreground
+	}
+	inner := false
+	b.Children(func() {
+		r := w3Num(swCardRadius, 0)
+		ui.Column(c).Padding(sgStep2).Radius(r+w3Num(sgStep2+1.5, 0)).Border(1.5, line).Transition(colorFade(hoverDuration)).Children(func() {
+			ui.Column(c).Height(sgTileH).Padding(sgStep10).Justify(ui.SpaceBetween).Radius(r).Border(sgRule, p.Border).Background(t.bg).Children(func() {
+				ui.Column(c).Gap(sgStep4).Children(func() {
+					ui.Box(c).Width(40).Height(3).Radius(1.5).Background(t.fg.Alpha(0.85))
+					ui.Box(c).Width(26).Height(3).Radius(1.5).Background(t.fg.Alpha(0.35))
+				})
+				ui.Row(c).Gap(sgStep4).Children(func() {
+					for i, col := range t.dots {
+						ui.Box(c.Key(i)).Size(sgDotSm, sgDotSm).Radius(sgDotSm / 2).Background(col)
+					}
+				})
+			})
+		})
+		ui.Row(c).Height(sgActH).AlignItems(ui.Center).Padding(0, sgStep4).Gap(sgStep2).Children(func() {
+			ui.Text(c, t.name).FontSize(textSm).FontWeight(weight).LineHeight(lhSm).TextColor(name).MaxLines(1).Ellipsis("…").Shrink(1).Grow(1).MinWidth(0)
+			if t.custom == nil {
+				return
+			}
+			op := float32(0)
+			if over {
+				op = 1
+			}
+			op = fadeValue(b, tcTileActKey{}, op, hoverDuration)
+			edit := n1WsIconBtn(c.Key("edit"), p, luPencil, i18n.T("common.edit", "Edit"), p.MutedForeground, p.Foreground, n1WsIconXs, op)
+			del := n1WsIconBtn(c.Key("del"), p, luTrash2, i18n.T("common.delete", "Delete"), p.MutedForeground, p.Destructive, n1WsIconXs, op)
+			inner = edit.Hovered() || del.Hovered()
+			if edit.Clicked() {
+				act = tcTileEdit
+			}
+			if del.Clicked() {
+				act = tcTileDelete
+			}
+		})
+	})
+	if act == 0 && b.Clicked() && !inner {
+		act = tcTilePick
+	}
+	return act, over
 }

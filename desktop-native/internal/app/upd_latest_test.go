@@ -343,7 +343,7 @@ func TestUpdDialogWhileNewerDownloads(t *testing.T) {
 	for range 3 {
 		tt.Frame()
 	}
-	if !tt.HasText("1.1.0") || tt.HasText("1.2.0") || !tt.HasText("Ready to install") || tt.HasText("Downloading") || !tt.HasText("Restart Now") {
+	if !tt.HasText("1.1.0") || tt.HasText("1.2.0") || !tt.HasText("Ready to install") || tt.HasText("Downloading") || !tt.HasText("Restart now") {
 		t.Fatalf("background download: %v", tt.Texts())
 	}
 	aboutUpd.restarting = true

@@ -744,6 +744,51 @@ func TestHerdrStoppedKeepsOneThreadPerFollow(t *testing.T) {
 	}
 }
 
+func TestHerdrStoppedForBotAndRoomReportsBackToBotThread(t *testing.T) {
+	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main","reportResults":true}}`)
+	h.threads["bot-dm"] = true
+	h.threads["room-1"] = true
+	ctx := context.Background()
+
+	// 1. Bot DM Herdr watch runs follow-up under bot_dev and reports back to bot-dm (not main).
+	w := HerdrWatch{
+		ThreadID: "bot-dm", PaneID: "w1:p7", WorkspaceID: "w1", Workspace: "alma",
+		Task: "Fix API", StartedAt: float64(fixedNow.Add(-time.Minute).UnixMilli()),
+		BotID: "bot_dev", BotName: "Developer",
+	}
+	run := a.HerdrStopped(ctx, "done brief", w, "")
+	if run == nil {
+		t.Fatal("expected bot HerdrStopped run")
+	}
+	if sv(run, "botId") != "bot_dev" || sv(run, "reportThreadId") != "bot-dm" {
+		t.Fatalf("unexpected run metadata: %s", jsonx.MarshalString(run))
+	}
+	waitFor(t, h, func() bool { return len(h.turns) == 1 })
+	a.ThreadEvent(ctx, "generation_completed", obj("threadId", sv(run, "threadId"), "assistantMessageId", "m1"))
+	if len(h.notices) != 1 || !strings.HasPrefix(h.notices[0], "bot-dm|All done: the report is shipped.|") || !strings.Contains(h.notices[0], `"botId":"bot_dev"`) || !strings.Contains(h.notices[0], `"herdrPaneId":"w1:p7"`) {
+		t.Fatalf("expected notice to bot-dm with botId and herdr card, got %v", h.notices)
+	}
+	if len(h.pushes) != 1 || h.pushes[0] != "bot-dm" {
+		t.Fatalf("expected push to bot-dm, got %v", h.pushes)
+	}
+
+	// 2. Bot Room Herdr watch reports back to room-1 with botId + herdrPaneId (not skipped as goal task).
+	rw := HerdrWatch{
+		ThreadID: "room-1", PaneID: "w1:p8", WorkspaceID: "w1", Workspace: "alma",
+		Task: "Build widget", StartedAt: float64(fixedNow.Add(-time.Minute).UnixMilli()),
+		BotID: "bot_dev", BotName: "Developer", RoomThreadID: "room-1",
+	}
+	rrun := a.HerdrStopped(ctx, "room done", rw, "")
+	if rrun == nil || sv(rrun, "roomThreadId") != "room-1" || sv(rrun, "reportThreadId") != "room-1" {
+		t.Fatalf("unexpected room run: %s", jsonx.MarshalString(rrun))
+	}
+	waitFor(t, h, func() bool { return len(h.turns) == 2 })
+	a.ThreadEvent(ctx, "generation_completed", obj("threadId", sv(rrun, "threadId"), "assistantMessageId", "m2"))
+	if len(h.notices) != 2 || !strings.HasPrefix(h.notices[1], "room-1|All done: the report is shipped.|") || !strings.Contains(h.notices[1], `"botId":"bot_dev"`) || !strings.Contains(h.notices[1], `"herdrPaneId":"w1:p8"`) {
+		t.Fatalf("expected notice to room-1 with botId and herdr card, got %v", h.notices)
+	}
+}
+
 // A message sent while the main conversation is busy runs as its own job;
 // only the user's words show as words in its thread (X: Xezn_w).
 func TestDispatchWhileBusyWrapsItsNote(t *testing.T) {

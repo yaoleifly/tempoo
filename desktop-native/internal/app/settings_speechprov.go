@@ -53,7 +53,7 @@ var speechProviders = []speechProvider{
 	{id: "assemblyai", label: "AssemblyAI", sttModel: "assemblyai-stt-3-7", only: "stt"},
 	{id: "gladia", label: "Gladia", sttModel: "solaria-1", only: "stt"},
 	{id: "murf", label: "Murf", ttsModel: "falcon-2.1", ttsVoice: "en-US-natalie", only: "tts"}, // or GEN3
-	{id: speechOpenAICompat, labelKey: "settings.speechProviders.openaiCompatible", label: "OpenAI Compatible",
+	{id: speechOpenAICompat, labelKey: "settings.speechProviders.openaiCompatible", label: "OpenAI compatible",
 		sttModel: "whisper-1", ttsModel: "tts-1", ttsVoice: "alloy"},
 }
 
@@ -182,16 +182,12 @@ func (s *settingsWindow) ttsOpenAICompatRows(c *ui.Context, p *theme.Palette, sp
 	a2Mark(c, p, anchor, s.speechField(c, p, T("settings.speechProviders.baseUrl", "Base URL"), prefix+".ttsBaseUrl", base, false))
 	s.speechField(c, p, T("settings.speechProviders.model", "Model"), prefix+".ttsModel", sp.ttsModel, false)
 	s.speechField(c, p, T("settings.speechProviders.voice", "Voice"), prefix+".ttsVoice", sp.ttsVoice, false)
-	s.speechField(c, p, T("settings.speechProviders.apiKey", "API Key"), prefix+".ttsApiKey", T("settings.speechProviders.optional", "Optional"), true)
+	s.speechField(c, p, T("settings.speechProviders.apiKey", "API key"), prefix+".ttsApiKey", T("settings.speechProviders.optional", "Optional"), true)
 }
 
 // speechField is a row whose control is an input bound to path.
 func (s *settingsWindow) speechField(c *ui.Context, p *theme.Palette, title, path, placeholder string, password bool) ui.Element {
-	return sRowOf(c.Key(path), p, sRowSpec{title: title, control: func() {
-		ui.Column(c).Width(240).AlignItems(ui.Stretch).Children(func() {
-			s.netSInput(c, p, path, placeholder, password, true)
-		})
-	}})
+	return s.speechFieldOf(c, p, title, "", path, placeholder, password)
 }
 
 // speechKeyRows is the provider's key. Doubao's App ID, from the old
@@ -200,7 +196,7 @@ func (s *settingsWindow) speechField(c *ui.Context, p *theme.Palette, title, pat
 func (s *settingsWindow) speechKeyRows(c *ui.Context, p *theme.Palette, sp speechProvider, anchor string) {
 	T := i18n.T
 	prefix := "speechProviders." + sp.id
-	key := T("settings.speechProviders.apiKey", "API Key")
+	key := T("settings.speechProviders.apiKey", "API key")
 	if sp.id == speechOpenAICompat {
 		a2Mark(c, p, anchor, s.speechField(c, p, T("settings.speechProviders.baseUrl", "Base URL"), prefix+".baseUrl", "http://localhost:8000/v1", false))
 		s.speechField(c, p, T("settings.speechProviders.model", "Model"), prefix+".sttModel", sp.sttModel, false)
@@ -332,14 +328,9 @@ func (s *settingsWindow) speechAdvanced(c *ui.Context, p *theme.Palette, page st
 	prefix := "speechProviders." + sp.id
 	sAdvanced(c, p, page+"-"+sp.id, nil, func() {
 		if sp.id == "doubao" {
-			sRowOf(c.Key(prefix+".appId"), p, sRowSpec{
-				title: T("settings.speechProviders.appId", "App ID"),
-				desc:  T("settings.speechProviders.legacyAppIdDesc", "Old console credentials: with an App ID set, the API Key field takes the Access Token"),
-				control: func() {
-					ui.Column(c).Width(240).AlignItems(ui.Stretch).Children(func() {
-						s.netSInput(c, p, prefix+".appId", T("settings.speechProviders.optional", "Optional"), false, true)
-					})
-				}})
+			s.speechFieldOf(c, p, T("settings.speechProviders.appId", "App ID"),
+				T("settings.speechProviders.legacyAppIdDesc", "For the old console: the API key is then its Access Token"),
+				prefix+".appId", T("settings.speechProviders.optional", "Optional"), false)
 		}
 		model, modelPath := sp.sttModel, prefix+".sttModel"
 		if tts {
@@ -352,8 +343,8 @@ func (s *settingsWindow) speechAdvanced(c *ui.Context, p *theme.Palette, page st
 			s.speechField(c, p, T("settings.speechProviders.voice", "Voice"), prefix+".ttsVoice", sp.ttsVoice, false)
 		}
 		if tts && s.speechTakesInstructions(sp) {
-			s.speechField(c, p, T("settings.speechProviders.style", "Speaking Style"), prefix+".ttsInstructions", T("settings.speechProviders.stylePlaceholder", "e.g. Warm and calm, unhurried"), false)
-			title := T("settings.speechProviders.autoStyle", "Match Style to the Text")
+			s.speechField(c, p, T("settings.speechProviders.style", "Speaking style"), prefix+".ttsInstructions", T("settings.speechProviders.stylePlaceholder", "e.g. Warm and calm, unhurried"), false)
+			title := T("settings.speechProviders.autoStyle", "Match the style to the text")
 			sRowOf(c.Key("auto-style"), p, sRowSpec{title: title, control: func() {
 				on := s.on(prefix + ".ttsAutoInstructions")
 				if sSwitch(c, p, title, on) {
@@ -439,4 +430,12 @@ func ttsPickProvider(s *settingsWindow, id string) {
 		up["deviceProvider"] = cur
 	}
 	gc1TtsSet(s, up)
+}
+
+func (s *settingsWindow) speechFieldOf(c *ui.Context, p *theme.Palette, title, desc, path, placeholder string, password bool) ui.Element {
+	return sRowOf(c.Key(path), p, sRowSpec{title: title, desc: desc, control: func() {
+		ui.Column(c).Width(sTextW).AlignItems(ui.Stretch).Children(func() {
+			s.netSInput(c, p, path, placeholder, password, true)
+		})
+	}})
 }

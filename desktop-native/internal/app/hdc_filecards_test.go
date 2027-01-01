@@ -1,9 +1,13 @@
 package app
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
@@ -81,7 +85,7 @@ func TestHdcSentFiles(t *testing.T) {
 		}
 	}
 	if got := hdcSentCalls(call(`alma send widget "/tmp/w/sales.html" Q3 sales && alma send file /tmp/r.pdf`)); !reflect.DeepEqual(got, []hdcSent{
-		{path: "/tmp/w/sales.html", widget: true, title: "Q3 sales"}, {path: "/tmp/r.pdf"},
+		{path: "/tmp/w/sales.html", widget: true, caption: "Q3 sales"}, {path: "/tmp/r.pdf"},
 	}) {
 		t.Errorf("a widget and a file: got %+v", got)
 	}
@@ -107,7 +111,7 @@ func TestHdcSentTitleWithoutRedirections(t *testing.T) {
 		{`alma send widget /tmp/demo.html "A > B & C < D" "2">&1`, "A > B & C < D 2"},
 	} {
 		got := hdcSentCmd(&herdr.ToolCall{Name: "Bash", Input: map[string]any{"command": tc.cmd}})
-		if want := []hdcSent{{path: "/tmp/demo.html", widget: true, title: tc.title}}; !reflect.DeepEqual(got, want) {
+		if want := []hdcSent{{path: "/tmp/demo.html", widget: true, caption: tc.title}}; !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: got %+v, want title %q", tc.cmd, got, tc.title)
 		}
 	}
@@ -125,7 +129,7 @@ func TestHdcSentRemoteWidgetPath(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			call := &herdr.ToolCall{ID: "c1", Name: "Bash", Done: true, Input: map[string]any{"command": tc.cmd}, Result: tc.result}
 			got := hdcSentCalls(call)
-			want := hdcSent{path: path, widget: true, title: tc.title, call: "c1"}
+			want := hdcSent{path: path, widget: true, caption: tc.title, call: "c1"}
 			if len(got) != 1 || got[0] != want {
 				t.Fatalf("got %+v, want %+v", got, want)
 			}
@@ -136,6 +140,39 @@ func TestHdcSentRemoteWidgetPath(t *testing.T) {
 				t.Fatal("a local widget must have a native absolute path")
 			}
 		})
+	}
+}
+
+// TestHdcSentCaption: what the agent said a file is, from the line the CLI
+// prints after the one naming it, or from the command when a CLI from
+// before captions printed none.
+func TestHdcSentCaption(t *testing.T) {
+	file := func(p string) string {
+		return "✅ Sent " + p + " to the user: it shows in their Alma chat as a file they can open."
+	}
+	for _, tc := range []struct{ name, cmd, out, want string }{
+		{"printed", `alma send file "$F" "$NOTE"`, file("/tmp/r.pdf") + "\nCaption: 第三季度销售，按地区分\n", "第三季度销售，按地区分"},
+		{"printed, CRLF", `alma send file "$F"`, file("/tmp/r.pdf") + "\r\nCaption: Q3 sales\r\ndone\r\n", "Q3 sales"},
+		{"printed wins", `alma send file /tmp/r.pdf "a   b"`, file("/tmp/r.pdf") + "\nCaption: a b", "a b"},
+		{"not right after", `alma send file "$F"`, file("/tmp/r.pdf") + "\n\nCaption: another tool's", ""},
+		{"older CLI", `alma send file /tmp/r.pdf Q3 sales 2>&1`, file("/tmp/r.pdf") + "\n", "Q3 sales"},
+		{"older CLI, a variable", `alma send file /tmp/r.pdf "$NOTE"`, file("/tmp/r.pdf") + "\n", ""},
+		{"older CLI, a price", `alma send file /tmp/r.pdf 'Costs $5 a month'`, file("/tmp/r.pdf") + "\n", "Costs $5 a month"},
+		{"command, flag first", `alma send file --caption "Q3 sales" /tmp/r.pdf`, "", "Q3 sales"},
+		{"command, flag last", `alma send photo /tmp/r.pdf --caption "Q3 sales" && ls`, "", "Q3 sales"},
+		{"command, other flags", `alma send file /tmp/r.pdf --thread t1 Q3 sales --id x`, "", "Q3 sales"},
+		{"none", `alma send file /tmp/r.pdf`, "", ""},
+	} {
+		got := hdcSentCalls(&herdr.ToolCall{ID: "c", Name: "Bash", Done: true, Input: map[string]any{"command": tc.cmd}, Result: tc.out})
+		if want := []hdcSent{{path: "/tmp/r.pdf", caption: tc.want, call: "c"}}; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %+v, want %+v", tc.name, got, want)
+		}
+	}
+	// One file sent twice by one command: each send keeps its own.
+	got := hdcSentCalls(&herdr.ToolCall{ID: "c", Name: "Bash", Done: true, Result: file("/tmp/r.pdf") + "\n" + file("/tmp/r.pdf") + "\n",
+		Input: map[string]any{"command": `alma send file /tmp/r.pdf first; alma send file /tmp/r.pdf second`}})
+	if len(got) != 2 || got[0].caption != "first" || got[1].caption != "second" {
+		t.Errorf("sent twice: got %+v", got)
 	}
 }
 
@@ -163,7 +200,7 @@ func TestHdcSentFromOutput(t *testing.T) {
 	// The title still comes from the command line when it names the file.
 	got := hdcSentCalls(call("c2", `alma send widget /tmp/w/s.html Q3 sales && alma send file /tmp/r.pdf`,
 		widget("/tmp/w/s.html")+"✅ Sent /tmp/r.pdf to the user: it shows in their Alma chat as a file they can open.\n"))
-	if !reflect.DeepEqual(got, []hdcSent{{path: "/tmp/w/s.html", widget: true, title: "Q3 sales", call: "c2"}, {path: "/tmp/r.pdf", call: "c2"}}) {
+	if !reflect.DeepEqual(got, []hdcSent{{path: "/tmp/w/s.html", widget: true, caption: "Q3 sales", call: "c2"}, {path: "/tmp/r.pdf", call: "c2"}}) {
 		t.Errorf("a widget and a file: got %+v", got)
 	}
 	// Sent, then a later step of the same command failed: it was still sent.
@@ -184,5 +221,101 @@ func TestHdcSentFromOutput(t *testing.T) {
 	// Not finished: nothing yet.
 	if got := hdcSentCalls(&herdr.ToolCall{Name: "Bash", Result: widget("/tmp/x.html")}); got != nil {
 		t.Errorf("unfinished call: got %+v", got)
+	}
+}
+
+// TestHdcSentRemoteFilesAndVideos: videos and non-image files sent via
+// `alma send video|file` on a remote pane (including CRLF agy output and
+// cross-OS Windows/POSIX paths) are recognized, usable on remote panes,
+// routed via /api/herdr/sent (or /api/herdr/machine/read), and downloadable.
+func TestHdcSentRemoteFilesAndVideos(t *testing.T) {
+	const (
+		vidA = "/tmp/breeze_ref/v4_ichor_soviet/ichor_promo_A_35mm_soviet_ichor.mp4"
+		vidB = "/tmp/breeze_ref/v4_ichor_soviet/ichor_promo_B_crimson_gold_ichor.mp4"
+		winF = `C:\Users\me\Videos\promo.mp4`
+	)
+	out := "Command exited with code 0.\n\nCommand output:\n" +
+		"✅ Sent " + vidA + " to the user: it shows in their Alma chat as a file they can open.\r\n" +
+		"✅ Sent " + vidB + " to the user: it shows in their Alma chat as a file they can open.\r\n"
+	call := &herdr.ToolCall{
+		ID:        "agy:1654:0",
+		Name:      "Bash",
+		Done:      true,
+		HasResult: true,
+		Input: map[string]any{
+			"command": `alma send video "` + vidA + `" "版本 A" && alma send video "` + vidB + `" "版本 B"`,
+		},
+		Result: out,
+	}
+	got := hdcSentCalls(call)
+	want := []hdcSent{
+		{path: vidA, caption: "版本 A", call: "agy:1654:0"},
+		{path: vidB, caption: "版本 B", call: "agy:1654:0"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	remoteSel := &hdcSel{HostID: "hq", HostName: "hq", Remote: true, Pane: herdr.ChatPane{ID: "hc:t1kc"}}
+	machSel := &hdcSel{HostID: "hq", Machine: "linux-box", Pane: herdr.ChatPane{ID: "hc:t1kc"}}
+	for _, s := range got {
+		if !s.usableIn(remoteSel) || !s.usableIn(machSel) {
+			t.Fatalf("%s should be usable on remote/machine panes", s.path)
+		}
+		if !cvIsVideo("", s.path) {
+			t.Fatalf("%s should be detected as video", s.path)
+		}
+	}
+
+	// Cross-OS Windows path from a remote Windows host.
+	winCall := &herdr.ToolCall{
+		ID:        "c-win",
+		Name:      "Bash",
+		Done:      true,
+		HasResult: true,
+		Input:     map[string]any{"command": `alma send video "` + winF + `"`},
+		Result:    "✅ Sent " + winF + " to the user: it shows in their Alma chat as a file they can open.\r\n",
+	}
+	winGot := hdcSentCalls(winCall)
+	if len(winGot) != 1 || winGot[0].path != winF {
+		t.Fatalf("windows path: got %+v", winGot)
+	}
+	if !winGot[0].usableIn(remoteSel) {
+		t.Fatal("windows path should be usable on a remote pane")
+	}
+	if hdcDirName(winF) != `C:\Users\me\Videos` || hdcDirName(vidA) != "/tmp/breeze_ref/v4_ichor_soviet" || hdcDirName("/a.pdf") != "/" {
+		t.Fatalf("hdcDirName mismatch: win=%q posix=%q root=%q", hdcDirName(winF), hdcDirName(vidA), hdcDirName("/a.pdf"))
+	}
+
+	// Sent route + remote download via /api/herdr/sent.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/herdr/sent" || r.URL.Query().Get("pane") != "hc:t1kc" || r.URL.Query().Get("path") != vidA {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "video/mp4")
+		_, _ = w.Write([]byte("mp4-bytes"))
+	}))
+	t.Cleanup(srv.Close)
+	remoteSel.Backend = herdr.NewChatBackend("hq", srv.URL)
+	machSel.Backend = herdr.NewChatBackend("hq", srv.URL)
+
+	if u := hdcSentURL(remoteSel, vidA); !strings.Contains(u, "/api/herdr/sent?pane=hc%3At1kc&path=") {
+		t.Fatalf("remote hdcSentURL = %q", u)
+	}
+	if u := hdcSentURL(machSel, vidA); !strings.Contains(u, "/api/herdr/machine/read?") || !strings.Contains(u, "machine=linux-box") {
+		t.Fatalf("machine hdcSentURL = %q", u)
+	}
+	a := &App{ctx: context.Background()}
+	localCopy, err := a.hdcSentDownload(remoteSel, vidA)
+	if err != nil {
+		t.Fatalf("hdcSentDownload: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(filepath.Dir(localCopy)) })
+	if filepath.Base(localCopy) != "ichor_promo_A_35mm_soviet_ichor.mp4" {
+		t.Fatalf("local copy name = %q", localCopy)
+	}
+	b, err := os.ReadFile(localCopy)
+	if err != nil || string(b) != "mp4-bytes" {
+		t.Fatalf("downloaded bytes = %q, err=%v", string(b), err)
 	}
 }

@@ -70,15 +70,15 @@ var cmpSkillGroups = []struct {
 	icon                  *ui.SVG
 }{
 	{"bundled", "chat.skills.bundled", "Built-in", cmpPackage},
-	{"personal", "chat.skills.personal", "Personal Skills", cmpUser},
-	{"claude-code", "chat.skills.claudeCode", "Claude Code Skills", luTerminal},
+	{"personal", "chat.skills.personal", "Personal skills", cmpUser},
+	{"claude-code", "chat.skills.claudeCode", "Claude Code skills", luTerminal},
 	{"codex", "chat.skills.codex", "Codex CLI", luTerminal},
-	{"marketplace", "chat.skills.marketplace", "Marketplace Skills", cmpStore},
-	{"project", "chat.skills.project", "Project Skills", cmpFolderGit2},
+	{"marketplace", "chat.skills.marketplace", "Marketplace skills", cmpStore},
+	{"project", "chat.skills.project", "Project skills", cmpFolderGit2},
 }
 
 // cmpCaps is the trigger and its popover, a hover card of the composer's
-// bar (composer_cards.go); opened from the More menu it is a click
+// bar (composer_cards.go); opened from the + menu it is a click
 // popover instead, hung from More, until an outside press or Escape.
 func (a *App) cmpCaps(c *ui.Context, p *theme.Palette, key string, disabled bool, more ui.Element) {
 	tools, skills := a.cmpTools(key), a.cmpSkills(key)
@@ -89,7 +89,7 @@ func (a *App) cmpCaps(c *ui.Context, p *theme.Palette, key string, disabled bool
 	}
 
 	// The trigger shows while a pick is made; with every tool on auto it
-	// lives in the More menu (composer_more.go), whose button the card
+	// lives in the + menu (composer_more.go), whose button the card
 	// then hangs from.
 	b := more
 	if total > 0 {
@@ -430,11 +430,10 @@ func (a *App) cmpToolGroup(c *ui.Context, p *theme.Palette, key string, sel cmpS
 			ui.Row(c).Gap(4.875).AlignItems(ui.Center).Shrink(1).Children(func() {
 				is, fs, lh := float32(11.375), float32(textXs), float32(lhXs)
 				if compact {
-					is, fs, lh = 9.75, 10, 1.4
+					is, fs, lh = 9.75, 10.5, 1.4
 				}
 				ui.Icon(c, icon).Size(is, is).TextColor(p.MutedForeground).Shrink(0)
-				ui.Text(c, strings.ToUpper(label)).FontSize(fs).FontWeight(600).LineHeight(lh).LetterSpacing(fs * 0.025).
-					TextColor(p.MutedForeground).MaxLines(1)
+				ui.Text(c, label).FontSize(fs).FontWeight(500).LineHeight(lh).TextColor(p.MutedForeground).MaxLines(1)
 				if mcp {
 					ui.Box(c).Padding(1.625, 3.25).Radius(3.25).Background(p.Muted).Children(func() {
 						ui.Text(c, "MCP").FontSize(9).FontWeight(500).LineHeight(1.4).TextColor(p.MutedForeground)
@@ -610,7 +609,7 @@ func (a *App) cmpCapsMCP(c *ui.Context, p *theme.Palette, key string, disabled b
 		}
 		hdr.Transition(colorFade(hoverDuration)).Children(func() {
 			tg := ui.ButtonBase(c).Grow(1).Padding(8.125, 0, 8.125, 13).Gap(4.875).Justify(ui.Start).AlignItems(ui.Center).
-				Label(i18n.T("chat.mcp.title", "MCP Servers")).Children(func() {
+				Label(i18n.T("chat.mcp.title", "MCP servers")).Children(func() {
 				ch := ui.Icon(c, luChevronRight).Size(11.375, 11.375).TextColor(p.MutedForeground)
 				rot := float32(0)
 				if open {
@@ -618,7 +617,7 @@ func (a *App) cmpCapsMCP(c *ui.Context, p *theme.Palette, key string, disabled b
 				}
 				ch.Rotate(ch.AnimateWith(cmpMCPChevKey{}, rot, rowDuration, twDefault))
 				ui.Icon(c, cmpPlug).Size(11.375, 11.375).TextColor(p.MutedForeground)
-				ui.Text(c, i18n.T("chat.mcp.title", "MCP Servers")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
+				ui.Text(c, i18n.T("chat.mcp.title", "MCP servers")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
 				if n := len(selected); n > 0 {
 					ui.Text(c, itoa(n)).FontSize(11).FontWeight(500).LineHeight(1).TextColor(p.MutedForeground).Margin(0, 0, 0, 3.25)
 				}
@@ -627,7 +626,7 @@ func (a *App) cmpCapsMCP(c *ui.Context, p *theme.Palette, key string, disabled b
 				a.cmp.capsMCPOpen = !open
 			}
 			ui.Row(c).Gap(3.25).AlignItems(ui.Center).Children(func() {
-				rl := i18n.T("chat.mcp.refresh", "Refresh MCP Servers")
+				rl := i18n.T("chat.mcp.refresh", "Refresh MCP servers")
 				rb := ui.ButtonBase(c).Size(19.5, 19.5).Radius(9.75).Justify(ui.Center).AlignItems(ui.Center).
 					Label(rl).Disabled(a.cmp.capsRefresh)
 				a.mrTooltip(c, p, rb, "mcp-refresh", mrBottom, 0, !a.cmp.capsRefresh, func() { mrTipText(c, p, rl) }) // mr_tips.go
@@ -899,8 +898,7 @@ func (a *App) cmpSkillGroup(c *ui.Context, p *theme.Palette, key string, sel cmp
 		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(6.5).Children(func() {
 			ui.Row(c).Gap(4.875).AlignItems(ui.Center).Shrink(1).Children(func() {
 				ui.Icon(c, icon).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0)
-				ui.Text(c, strings.ToUpper(label)).FontSize(textXs).FontWeight(600).LineHeight(lhXs).LetterSpacing(textXs * 0.025).
-					TextColor(p.MutedForeground).MaxLines(1)
+				mgLabelText(c, p, label).MaxLines(1)
 			})
 			gl := i18n.T("chat.tools.selectGroup", "Select group")
 			gi := luSquareCheckBig

@@ -102,12 +102,16 @@ func trimTrailingMarkers(s string) string {
 		}
 		run := len(t) - k
 		opening := k == 0 || t[k-1] == ' ' || t[k-1] == '\t' || t[k-1] == '\n'
+		// In CJK prose (no spaces between words), ** / * / ~ / $ immediately
+		// after a non-ASCII rune starts emphasis/strike/math rather than
+		// continuing an ASCII identifier (like foo_bar_).
+		cjkOpening := !opening && c != '_' && t[k-1] >= 0x80
 		switch {
 		case strings.HasSuffix(t, "!["):
 			t = t[:len(t)-2]
 		case c == '[':
 			t = t[:k]
-		case (c == '*' || c == '_' || c == '~' || c == '$') && opening:
+		case (c == '*' || c == '_' || c == '~' || c == '$') && (opening || cjkOpening):
 			t = t[:k]
 		case c == '`' && !closesSpan(t[:k], run):
 			t = t[:k]

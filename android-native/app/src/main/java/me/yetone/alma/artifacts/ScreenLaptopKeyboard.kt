@@ -276,6 +276,21 @@ data class ScreenLaptopMetrics(
                 keyboardWidth, keysRoom, function)
         }
 
+        /** The phone's keys-and-trackpad panel: the keys alone, `width`
+         *  across (the deck's sides), each `keyHeight` tall; no function
+         *  row, strip or dock (the keys bar under the pad has esc and the
+         *  rest). As iOS's `ScreenLaptopMetrics.panel`. */
+        fun panel(width: Float, keyHeight: Float): ScreenLaptopMetrics {
+            val m = of(width, 0f)
+            val keys = keyHeight * 5 + m.spacing * 4
+            return m.copy(keyHeight = keyHeight, functionHeight = 0f, top = 0f, strip = 0f, dock = 0f,
+                areaHeight = keys, function = false)
+        }
+
+        /** The panel's key height on a screen this tall (dp): a phone's
+         *  keyboard's, 30–38. */
+        fun panelKeyHeight(screen: Float): Float = round(screen * 0.042f).coerceIn(30f, 38f)
+
         /** A character fills the cap; a word (esc, F10, home) is set
          *  smaller, and small enough to fit a narrow key whole. */
         fun captionSize(caption: String, word: Boolean, width: Float, height: Float): Float {

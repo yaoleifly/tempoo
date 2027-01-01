@@ -73,16 +73,13 @@ func TestE2EMobileRelayLayout(t *testing.T) {
 	for _, scheme := range []string{"light", "dark"} {
 		tt.SetDark(scheme == "dark")
 		a.themeSetting = scheme
-		st.appQR = ""
+		st.appQR, st.pairOpen = "", false
 		delete(sAdvOpen, "mobileRelay")
 		setStatus(map[string]any{"enabled": false, "serverUrl": "https://relay.alma.now", "hasToken": false, "state": "stopped", "autoDeviceName": "HQ"})
 		if _, ok := tt.Find("Sign in with Google"); !ok {
 			t.Errorf("%s off: no Sign in", scheme)
 		}
-		if _, ok := tt.Find("Enable"); ok {
-			t.Errorf("%s off: Enable before signing in", scheme)
-		}
-		for _, s := range []string{"Self-hosted relay", "How to install", "Set up with Alma"} {
+		for _, s := range []string{"Use Alma from your phone", "Self-hosted relay", "Learn more", "Set up with Alma"} {
 			if _, ok := tt.Find(s); !ok {
 				t.Errorf("%s off: no %q", scheme, s)
 			}
@@ -90,8 +87,8 @@ func TestE2EMobileRelayLayout(t *testing.T) {
 		tt.Move(1, 1)
 		shot(t, tt, scheme+"-mr-off")
 		setStatus(map[string]any{"enabled": false, "serverUrl": "https://relay.alma.now", "hasToken": true, "accountEmail": "someone@example.com", "state": "stopped", "autoDeviceName": "HQ"})
-		if _, ok := tt.Find("Enable"); !ok {
-			t.Errorf("%s off, signed in: no Enable", scheme)
+		if _, ok := tt.Find("someone@example.com"); !ok {
+			t.Errorf("%s off, signed in: no account", scheme)
 		}
 		shot(t, tt, scheme+"-mr-off-signed-in")
 
@@ -104,12 +101,19 @@ func TestE2EMobileRelayLayout(t *testing.T) {
 		if st.qrImg == nil {
 			t.Fatalf("%s on: no QR", scheme)
 		}
-		for _, s := range []string{"Pair your phone", "Install Alma on your phone", "Disable", "Sign in again", "Self-hosted relay", "How to install", "Set up with Alma", "Continue projects on another computer"} {
+		for _, s := range []string{"Phones", "Pair a phone", "Connected · relay.alma.now", "Sign out", "Self-hosted relay", "Learn more", "Set up with Alma", "Continue projects on another computer"} {
 			if _, ok := tt.Find(s); !ok {
 				t.Errorf("%s on: no %q", scheme, s)
 			}
 		}
+		if tt.HasText("Install Alma on your phone") {
+			t.Errorf("%s on: the pairing code shows before it is asked for", scheme)
+		}
 		shot(t, tt, scheme+"-mr-on")
+		if err := tt.Click("Pair a phone"); err != nil {
+			t.Fatal(err)
+		}
+		settle(300 * time.Millisecond)
 		if err := tt.Click("iPhone"); err != nil {
 			t.Fatal(err)
 		}
@@ -152,6 +156,6 @@ func TestE2EMobileRelayLayout(t *testing.T) {
 		shot(t, tt, scheme+"-mr-probe")
 		st.probe = nil
 		tt.Scroll(600, 400, 0, -100000)
-		pageState[hoState](&a.sw, "handoff").openSet = false
+		delete(sAdvOpen, "handoff")
 	}
 }

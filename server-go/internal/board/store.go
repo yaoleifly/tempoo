@@ -42,6 +42,20 @@ func (b *Board) json() *jsonx.Object {
 	if b.ArchiveDone != nil {
 		o.Set("archiveDone", *b.ArchiveDone)
 	}
+	if b.Worktrees != nil {
+		o.Set("worktrees", *b.Worktrees)
+	}
+	for _, f := range [][2]string{{"worktreeBase", b.WorktreeBase}, {"followTarget", b.FollowTarget}, {"squadId", b.SquadID}} {
+		if f[1] != "" {
+			o.Set(f[0], f[1])
+		}
+	}
+	if b.Verify != nil {
+		o.Set("verify", toJSONValue(b.Verify))
+	}
+	if b.Autopilot != nil {
+		o.Set("autopilot", toJSONValue(b.Autopilot))
+	}
 	if b.Pause != "" {
 		o.Set("pause", b.Pause)
 	}
@@ -121,10 +135,21 @@ func (c *Card) fields(view bool) *jsonx.Object {
 	o.Set("order", c.Order)
 	o.Set("createdAt", c.CreatedAt)
 	o.Set("updatedAt", c.UpdatedAt)
-	for _, f := range [][2]string{{"workspace", c.Workspace}, {"workspaceFolder", c.WorkspaceFolder}, {"cwd", c.Cwd}, {"agent", c.Agent}, {"model", c.Model}, {"reasoningEffort", c.ReasoningEffort}} {
+	for _, f := range [][2]string{
+		{"workspace", c.Workspace}, {"workspaceFolder", c.WorkspaceFolder}, {"cwd", c.Cwd},
+		{"agent", c.Agent}, {"model", c.Model}, {"reasoningEffort", c.ReasoningEffort},
+		{"worktreeMode", c.WorktreeMode}, {"worktreePath", c.WorktreePath}, {"worktreeBase", c.WorktreeBase},
+		{"accountId", c.AccountID}, {"computerId", c.ComputerID},
+	} {
 		if f[1] != "" {
 			o.Set(f[0], f[1])
 		}
+	}
+	if c.Verify != nil {
+		o.Set("verify", toJSONValue(c.Verify))
+	}
+	if c.Autopilot != nil {
+		o.Set("autopilot", toJSONValue(c.Autopilot))
 	}
 	if len(c.History) > 0 {
 		h := make([]any, len(c.History))
@@ -223,6 +248,14 @@ func (s *Service) load() {
 		if a, ok := o.Val("archiveDone").(bool); ok {
 			b.ArchiveDone = &a
 		}
+		if w, ok := o.Val("worktrees").(bool); ok {
+			b.Worktrees = &w
+		}
+		b.WorktreeBase = str(o, "worktreeBase")
+		b.FollowTarget = str(o, "followTarget")
+		b.SquadID = str(o, "squadId")
+		b.Verify = verifyFromAny(o.Val("verify"))
+		b.Autopilot = autopilotFromAny(o.Val("autopilot"))
 		b.Issues = IssueSyncFrom(o.Val("issues"))
 		if b.Issues != nil {
 			b.IssuesError = str(o, "issuesError")
@@ -247,6 +280,13 @@ func (s *Service) load() {
 			ID: str(o, "id"), BoardID: str(o, "boardId"), Title: str(o, "title"), Body: str(o, "body"), Column: str(o, "column"),
 			Order: int(num(o, "order")), Workspace: str(o, "workspace"), WorkspaceFolder: str(o, "workspaceFolder"), Cwd: str(o, "cwd"), Agent: str(o, "agent"), Model: str(o, "model"),
 			ReasoningEffort: str(o, "reasoningEffort"),
+			WorktreeMode:    str(o, "worktreeMode"),
+			WorktreePath:    str(o, "worktreePath"),
+			WorktreeBase:    str(o, "worktreeBase"),
+			AccountID:       str(o, "accountId"),
+			ComputerID:      str(o, "computerId"),
+			Verify:          verifyFromAny(o.Val("verify")),
+			Autopilot:       autopilotFromAny(o.Val("autopilot")),
 			LastReply:       strPtr(o, "lastReply"), Error: strPtr(o, "error"), CreatedAt: str(o, "createdAt"), UpdatedAt: str(o, "updatedAt"),
 			StartedAt: str(o, "startedAt"), FinishedAt: str(o, "finishedAt"),
 		}

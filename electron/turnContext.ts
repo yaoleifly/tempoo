@@ -11,12 +11,13 @@
  * paid for its whole history again each turn (Discord: Margma).
  *
  * What grows as the thread goes on comes here too, as `once` blocks: the
- * skills picked so far and the cards of the objects mentioned. In the system
- * prompt each new one changed text that sits in front of the whole history,
- * and a provider that caches by common prefix billed all of it again (Discord:
- * xinmm).
+ * skills picked so far, the tasks still open and the cards of the objects
+ * mentioned. In the system prompt each new one changed text that sits in front
+ * of the whole history, and a provider that caches by common prefix billed all
+ * of it again (Discord: xinmm).
  */
 import type { ModelMessage, UserModelMessage } from 'ai';
+import { NO_TASKS_BLOCK } from './active-tasks';
 
 export interface TurnContext {
     /** Retrieved memories, a text part of its own. */
@@ -57,7 +58,8 @@ export function applyTurnContext(message: UserModelMessage, context: TurnContext
  * The `once` blocks (each `<tag>…</tag>`) the current turn adds: those the
  * history does not already say. Only the last block of a kind counts, since a
  * newer one replaces it. After a compaction dropped the message that carried
- * a block, it comes back by itself.
+ * a block, it comes back by itself. That no task is left is only news to a
+ * history that names some.
  */
 export function newOnceBlocks(once: readonly string[], earlier: readonly TurnContext[]): string[] {
     return once.filter(block => {
@@ -65,17 +67,53 @@ export function newOnceBlocks(once: readonly string[], earlier: readonly TurnCon
         for (let i = earlier.length - 1; i >= 0; i--) {
             if (earlier[i].dynamic.includes(`\n\n${tag}`)) return !earlier[i].dynamic.includes(`\n\n${block}`);
         }
-        return true;
+        return block !== NO_TASKS_BLOCK || earlier.some(c => c.dynamic.includes(INLINE_TASKS_HEAD));
     });
+}
+
+/** Starts the task list as a turn's context carried it before it was a `once` block. */
+const INLINE_TASKS_HEAD = '\n\nACTIVE TASKS — ';
+
+/** How the file memory starts in a turn's context (persona-context.ts, turn-prompt.ts plainMemory). */
+const FILE_MEMORY_HEADS = ['\n\nFILE-BASED MEMORY — ', '\n\nMEMORY — What you remember from earlier conversations:'];
+/** What can stand right behind it there. */
+const AFTER_FILE_MEMORY = [
+    '\n\nTHREAD ID - ',
+    '\n\nPARENT THREAD — ',
+    '\n\nTELEGRAM GROUPS — ',
+    '\n\nACTIVE DISCORD CHANNELS — ',
+    '\n\nTELEGRAM GROUPS DIRECTORY:',
+    '\n\n## Recent activity context',
+    '\n\n## Relevant past activity (matched to your message)',
+    '\n\n<',
+];
+
+/**
+ * Whether the last file memory the history carries is this one, whole. An
+ * older copy does not count: a note changed and changed back is what the model
+ * must hear again.
+ */
+export function fileMemoryStands(fileMemory: string, earlier: readonly TurnContext[]): boolean {
+    const head = FILE_MEMORY_HEADS.find(h => fileMemory.startsWith(h));
+    if (!head) return false;
+    for (let i = earlier.length - 1; i >= 0; i--) {
+        const { dynamic } = earlier[i];
+        const at = dynamic.indexOf(head);
+        if (at < 0) continue;
+        if (!dynamic.startsWith(fileMemory, at)) return false;
+        const rest = dynamic.slice(at + fileMemory.length);
+        return rest === '' || AFTER_FILE_MEMORY.some(s => rest.startsWith(s));
+    }
+    return false;
 }
 
 /**
  * Apply the saved contexts to the earlier user messages and decide the current
  * one: its saved context when it has one (a continuation or a retry), else the
- * fresh one, minus the file memory and retrieved memories when an earlier turn
- * in the history already carries the same text, plus the `once` blocks it does
- * not carry yet. Returns the current turn's
- * context and whether it is new and should be saved.
+ * fresh one, minus the file memory when it is still the last one in the
+ * history and the retrieved memories when an earlier turn already carries the
+ * same text, plus the `once` blocks it does not carry yet. Returns the current
+ * turn's context and whether it is new and should be saved.
  *
  * User UI messages and user model messages pair up by order; when their counts
  * differ the pairing is unknown, and only the last user message gets context.
@@ -107,9 +145,7 @@ export function placeTurnContexts(
         context = kept;
     } else {
         let { memory, dynamic } = fresh;
-        if (fresh.fileMemory && earlier.some(c => c.dynamic.includes(fresh.fileMemory))) {
-            dynamic = dynamic.replace(fresh.fileMemory, '');
-        }
+        if (fileMemoryStands(fresh.fileMemory, earlier)) dynamic = dynamic.replace(fresh.fileMemory, '');
         if (memory && earlier.some(c => c.memory === memory)) memory = '';
         for (const block of newOnceBlocks(fresh.once, earlier)) dynamic += `\n\n${block}`;
         context = { memory, dynamic };

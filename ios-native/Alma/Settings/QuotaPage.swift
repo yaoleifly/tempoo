@@ -210,7 +210,7 @@ struct QuotaPage: View {
                 Text("Update Alma on your computer to do this from here.").foregroundStyle(Theme.Text.secondary)
             case .failed(let why):
                 Text(why).foregroundStyle(Theme.Text.secondary)
-                Button("Try Again") { Task { await model.load(api) } }
+                Button("Try again") { Task { await model.load(api) } }
             case .ready where model.accounts.isEmpty && model.pending:
                 HStack(spacing: SettingsGrid.inlineGapX) {
                     ProgressView().controlSize(.small)
@@ -225,7 +225,7 @@ struct QuotaPage: View {
             }
         }
         .listSectionSpacing(.compact)
-        .navigationTitle("Quota Left")
+        .navigationTitle("Quota left")
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await model.load(api)

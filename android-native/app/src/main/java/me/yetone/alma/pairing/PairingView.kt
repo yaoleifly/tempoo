@@ -53,7 +53,7 @@ fun PairingView(app: AppModel, onDone: (() -> Unit)? = null) {
                 modifier = Modifier.size(88.dp).clip(RoundedCornerShape(22.dp)),
             )
             Spacer(Modifier.height(28.dp))
-            T(if (onDone == null) "Alma" else "Add a Device", sysFont(34, FontWeight.Bold), Sys.label)
+            T(if (onDone == null) "Alma" else "Add a device", sysFont(34, FontWeight.Bold), Sys.label)
             Spacer(Modifier.height(6.dp))
             T(
                 if (onDone == null) "Your computer's agent, in your pocket." else "Switch between your devices in Settings.",

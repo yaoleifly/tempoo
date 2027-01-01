@@ -75,6 +75,15 @@ class AgyScreensTest {
         assertEquals("Question 1/1: Do you prefer red or blue?", q!!.question)
         assertEquals(listOf("Red", "Blue", "Write-in..."), q.options.map { it.label })
         assertEquals(0, q.cursor)
+        assertEquals(listOf(false, false, true), q.options.indices.map { q.isFreeText(it) })
+        assertEquals(listOf(false, false, true), q.options.map { it.isWriteIn })
+        assertFalse(q.options[2].writeInIsOpen)
+        // Opened, the row says something else and still takes the words.
+        val open = PendingPrompt.parse(question.replace("> 1. Red", "  1. Red").replace("  3. Write-in...", "> 3. Write-in reply..."))!!
+        assertEquals(2, open.cursor)
+        assertTrue(open.isFreeText(2))
+        assertTrue(open.options[2].writeInIsOpen)
+        assertTrue(open.options[2].hasNoWordsYet)
         assertFalse(PendingPrompt.inputBoxShows(approval))
         assertFalse(PendingPrompt.inputBoxShows(question))
     }

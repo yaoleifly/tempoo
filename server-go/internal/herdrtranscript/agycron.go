@@ -134,6 +134,11 @@ func (s *agyState) list() []AgyCron {
 	return out
 }
 
+// AgyTaskRow is whether line, of an agy screen, is one of its task panel.
+func AgyTaskRow(line string) bool {
+	return agyTaskRow.MatchString(strings.TrimSpace(agyFrame.Replace(line)))
+}
+
 // AgyScreenCrons is agyScreenCrons: how many cron jobs agy's task panel
 // shows running; ok false when the screen can't tell (no footer, or more
 // tasks than rows shown).

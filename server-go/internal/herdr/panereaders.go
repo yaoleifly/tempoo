@@ -98,6 +98,7 @@ type paneHealthSeen struct {
 	at            float64
 	limit         *UsageLimitInfo
 	disc          *DisconnectedInfo
+	acctErr       *AccountErrorInfo
 	bareShell     bool
 	codexLeftSess string
 	hasScreen     bool
@@ -109,6 +110,7 @@ type paneHealthSeen struct {
 	trMtime       float64
 	trSize        int64
 	trLimit       *UsageLimitInfo
+	trAcctErr     *AccountErrorInfo
 	// asleep: the screen ends at Alma's sleep notice; asleepInfo is the
 	// resume command its agent printed above it (nil for none).
 	asleep     bool
@@ -951,8 +953,8 @@ func (r *PaneReaders) PaneHealth(id string, p *jsonx.Object) (*UsageLimitInfo, *
 	sleeping := p.Val("sleeping") == true
 	if status == "working" || sleeping {
 		r.mu.Lock()
-		if h := r.health[id]; h != nil && (h.limit != nil || h.disc != nil || h.bareShell || h.hasScreen) {
-			h.limit, h.disc, h.trLimit, h.bareShell = nil, nil, nil, false
+		if h := r.health[id]; h != nil && (h.limit != nil || h.disc != nil || h.acctErr != nil || h.trAcctErr != nil || h.bareShell || h.hasScreen) {
+			h.limit, h.disc, h.acctErr, h.trLimit, h.trAcctErr, h.bareShell = nil, nil, nil, nil, nil, false
 			h.hasScreen, h.screenText, h.screenAgent, h.screenSess = false, "", "", ""
 			h.asleep, h.asleepInfo = false, nil
 		}
@@ -987,14 +989,19 @@ func (r *PaneReaders) PaneHealth(id string, p *jsonx.Object) (*UsageLimitInfo, *
 				}
 				r.mu.Unlock()
 				if !cached {
-					found := TranscriptUsageLimit(agent, TailLines(file, 64*1024), nowTime)
+					tailLines := TailLines(file, 64*1024)
+					found := TranscriptUsageLimit(agent, tailLines, nowTime)
+					var foundAcct *AccountErrorInfo
+					if found == nil {
+						foundAcct = TranscriptAccountError(agent, tailLines)
+					}
 					r.mu.Lock()
 					h := r.health[id]
 					if h == nil {
 						h = &paneHealthSeen{}
 						r.health[id] = h
 					}
-					h.trFile, h.trMtime, h.trSize, h.trLimit = file, mt, sz, found
+					h.trFile, h.trMtime, h.trSize, h.trLimit, h.trAcctErr = file, mt, sz, found, foundAcct
 					trLimit = found
 					r.mu.Unlock()
 				}
@@ -1045,10 +1052,14 @@ func (r *PaneReaders) PaneHealth(id string, p *jsonx.Object) (*UsageLimitInfo, *
 				asleepInfo, disc = disc, nil
 			}
 			var lim *UsageLimitInfo
+			var acctErr *AccountErrorInfo
 			if disc == nil && agent != "" {
 				lim = ParseScreenUsageLimit(text, nowT)
+				if lim == nil {
+					acctErr = ParseScreenAccountError(text)
+				}
 			}
-			bareShell := disc == nil && lim == nil && IsBareShellScreen(text)
+			bareShell := disc == nil && lim == nil && acctErr == nil && IsBareShellScreen(text)
 			codexNew := agent == "codex" && sessVal != "" && disc == nil && CodexScreenShowsNewSession(text)
 			r.mu.Lock()
 			cur := r.health[id]
@@ -1056,8 +1067,8 @@ func (r *PaneReaders) PaneHealth(id string, p *jsonx.Object) (*UsageLimitInfo, *
 				cur = &paneHealthSeen{}
 				r.health[id] = cur
 			}
-			changed := !cur.limit.Equal(lim) || !cur.disc.Equal(disc) || cur.bareShell != bareShell || cur.asleep != asleep || !cur.asleepInfo.Equal(asleepInfo)
-			cur.limit, cur.disc, cur.bareShell = lim, disc, bareShell
+			changed := !cur.limit.Equal(lim) || !cur.disc.Equal(disc) || !cur.acctErr.Equal(acctErr) || cur.bareShell != bareShell || cur.asleep != asleep || !cur.asleepInfo.Equal(asleepInfo)
+			cur.limit, cur.disc, cur.acctErr, cur.bareShell = lim, disc, acctErr, bareShell
 			cur.asleep, cur.asleepInfo = asleep, asleepInfo
 			cur.hasScreen, cur.screenText, cur.screenAgent, cur.screenSess = true, text, agent, sessVal
 			notifyCodexNew := false
@@ -1086,6 +1097,29 @@ func (r *PaneReaders) PaneHealth(id string, p *jsonx.Object) (*UsageLimitInfo, *
 		return trLimit, nil
 	}
 	return screenLimit, nil
+}
+
+// PaneAccountError returns the cached account/authentication error (logged out,
+// banned/suspended, or billing balance exhausted) detected by PaneHealth for
+// pane id, or nil when healthy, working, sleeping, disconnected, or limited.
+func (r *PaneReaders) PaneAccountError(id string, p *jsonx.Object) *AccountErrorInfo {
+	if r == nil || !r.EnableHealth || p == nil || id == "" {
+		return nil
+	}
+	status, _ := p.Val("agent_status").(string)
+	if status == "working" || p.Val("sleeping") == true {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	h := r.health[id]
+	if h == nil || h.disc != nil || h.trLimit != nil || h.limit != nil {
+		return nil
+	}
+	if h.trAcctErr != nil {
+		return h.trAcctErr
+	}
+	return h.acctErr
 }
 
 // AsleepScreen is what the pane's last screen read says of Alma's sleep

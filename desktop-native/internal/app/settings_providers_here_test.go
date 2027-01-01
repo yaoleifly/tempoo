@@ -57,7 +57,7 @@ func TestProvidersUseWhatIsHere(t *testing.T) {
 			sh.tt.SetDark(true)
 		}
 		sh.tt.SetScale(2)
-		// Not HasText: "User Interface" has "Use" in it.
+		// Not HasText: "User interface" has "Use" in it.
 		offers := func() int { return len(sh.tt.FindAll("Use")) }
 		until := func(what string, ok func() bool) {
 			t.Helper()

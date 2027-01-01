@@ -34,6 +34,17 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
 		base.size = th.em(th.TableFontSize)
 	}
 	padX, padY := th.em(th.TableCellPadding[0]), th.em(th.TableCellPadding[1])
+	// pads is the room at the start and end of column k's cells.
+	pads := func(k int) (start, end float32) {
+		start, end = padX, padX
+		if th.TableFlush && k == 0 {
+			start = 0
+		}
+		if th.TableFlush && k == cols-1 {
+			end = 0
+		}
+		return start, end
+	}
 	maxW := th.em(th.TableMaxColumn)
 	fill := th.TableFill || th.TableFit
 	// The widths of the columns, from their cells' text, and, filling,
@@ -65,8 +76,9 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
 					}
 				}
 			}
-			widths[k] = max(widths[k], min(p.width, maxW)+2*padX+1)
-			mins[k] = max(mins[k], min(p.minWidth, maxW)+2*padX+1)
+			start, end := pads(k)
+			widths[k] = max(widths[k], min(p.width, maxW)+start+end+1)
+			mins[k] = max(mins[k], min(p.minWidth, maxW)+start+end+1)
 			k++
 		}
 	}
@@ -125,7 +137,16 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
 					}
 				}
 				if fill {
-					rowEl.Padding(padY, 0)
+					top, bottom := padY, padY
+					if th.TableFlush && th.TableNoFrame {
+						if n == 0 {
+							top = 0
+						}
+						if row.Next >= d.Block(i).Next {
+							bottom = 0
+						}
+					}
+					rowEl.Padding(top, 0, bottom, 0)
 				}
 				header := row.Header
 				rowEl.Children(func() {
@@ -140,16 +161,17 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
 							st.headerStyle(&s)
 							role = ui.RoleColumnHeader
 						}
-						box := ui.Column(c).Padding(padY, padX).Role(role)
+						start, end := pads(k)
+						box := ui.Column(c).Padding(padY, 0).PaddingStart(start).PaddingEnd(end).Role(role)
 						ui.MarkBlock(box, header) // td; th is no block (alma patch)
 						if th.TableFit {
-							box.Grow(0).Basis(widths[k]).Shrink(widths[k]).MinWidth(mins[k]).Padding(0, padX)
+							box.Grow(0).Basis(widths[k]).Shrink(widths[k]).MinWidth(mins[k]).PaddingY(0)
 						} else if th.TableFill {
 							// No Width: a set width is the cell's least
 							// one too, which kept the row as wide as its
 							// unwrapped text, past the table's frame; the
 							// column's longest word is.
-							box.Grow(widths[k]).Basis(widths[k]).Shrink(widths[k]).MinWidth(mins[k]).Padding(0, padX)
+							box.Grow(widths[k]).Basis(widths[k]).Shrink(widths[k]).MinWidth(mins[k]).PaddingY(0)
 						} else {
 							box.Width(widths[k])
 						}

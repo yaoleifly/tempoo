@@ -101,14 +101,36 @@ struct AgentPaneView: View {
     struct PaneHere: Equatable {
         var pane: HerdrPane
         var name: String
-        var workspace: String?
+        var workspace: Space?
+        /// The other computer the pane runs on (HerdrWorkspace.machine).
+        var machine: String?
+    }
+
+    /// The pane's workspace as the title shows it: its name after its mark.
+    struct Space: Equatable {
+        var title: String
+        /// The project's own logo, as this computer's Alma found it.
+        var icon: UIImage?
+        var letter: String
+
+        init(_ ws: HerdrWorkspace, icons: [String: UIImage]) {
+            title = ws.title
+            icon = ws.ids.lazy.compactMap { icons[$0] }.first
+            letter = WorkspaceFace.letter(ws.label)
+        }
     }
 
     private var paneHere: PaneHere? {
         let app = app, computer = computer, paneID = paneID
         return here("\(computer ?? "")|\(paneID)") {
-            guard let s = app.agents(on: computer)?.snapshot, let pane = s.pane(paneID) else { return nil }
-            return PaneHere(pane: pane, name: s.name(of: pane), workspace: s.workspace(pane.workspaceID)?.title)
+            guard let agents = app.agents(on: computer) else { return nil }
+            let s = agents.snapshot
+            guard let pane = s.pane(paneID) else { return nil }
+            let ws = s.workspace(pane.workspaceID)
+            // The logos of the pane's own computer: two computers'
+            // workspaces can have the same id.
+            return PaneHere(pane: pane, name: s.name(of: pane),
+                            workspace: ws.map { Space($0, icons: agents.workspaceIcons) }, machine: ws?.machine)
         }
     }
 
@@ -119,10 +141,18 @@ struct AgentPaneView: View {
         return pane.displayName
     }
 
-    /// The title of the pane's workspace.
-    private func workspaceTitle(of pane: HerdrPane) -> String? {
+    /// The pane's workspace, by its name and mark.
+    private func workspace(of pane: HerdrPane) -> Space? {
         if let h = paneHere, h.pane.id == pane.id { return h.workspace }
         if let h = lastHere, h.pane.id == pane.id { return h.workspace }
+        return nil
+    }
+
+    /// The other computer the pane runs on, where its files go and its
+    /// pictures are read (postmortem/798).
+    private func machine(of pane: HerdrPane) -> String? {
+        if let h = paneHere, h.pane.id == pane.id { return h.machine }
+        if let h = lastHere, h.pane.id == pane.id { return h.machine }
         return nil
     }
 
@@ -183,6 +213,7 @@ struct AgentPaneView: View {
                 case .screen: AgentScreenView(agents: agents, pane: pane, focusInput: mode == .screen, paneSize: $screenPaneSize, rail: rail, selectRequest: screenSelect).id(pane.id).transition(.opacity)
                 }
             }
+            .environment(\.herdrMachine, machine(of: pane))
             .background(Theme.Surface.background.ignoresSafeArea())
             .modifier(RailTitleStrip(on: rail))
             .background(RailProbe(rail: $rail))
@@ -305,7 +336,7 @@ struct AgentPaneView: View {
                 }
             }
             #endif
-            .sheet(item: $dock) { dock in
+            .pageSheet(item: $dock) { dock in
                 AgentDockSheet(model: dock, title: pane.cwd.map { ($0 as NSString).lastPathComponent } ?? String(localized: "Files"), tab: dockTab)
                     .environment(\.herdrComputer, computer)
                     // Only a pane with a chat has a composer to take it.
@@ -783,8 +814,8 @@ extension AgentPaneView {
                         .animation(Motion.snappy, value: pane.agentStatus)
                         .layoutPriority(1)
                 }
-                if let ws = workspaceTitle(of: pane) {
-                    TitleToken(ws, systemImage: "folder.fill")
+                if let ws = workspace(of: pane) {
+                    TitleToken(text: ws.title) { WorkspaceMark(icon: ws.icon, letter: ws.letter) }
                 }
                 AgentGlyph(agent: pane.agent)
                 if let mode = pane.effectivePermissionMode { PermissionMark(mode: mode) }
@@ -1083,6 +1114,7 @@ private struct SessionMissText: View {
 private struct AgentChatView: View {
     @AppEnvironment private var app
     @Environment(\.herdrComputer) private var computer
+    @Environment(\.herdrMachine) private var machine
     @Environment(\.scenePhase) private var scenePhase
     @Environment(Lightbox.self) private var lightbox: Lightbox?
     @Environment(\.openURL) private var openURL
@@ -1528,6 +1560,13 @@ private struct AgentChatView: View {
         }
     }
 
+    /// The pictures the lightbox pages through, under the URLs the rows draw them from.
+    private func setGallery() {
+        lightbox?.gallery = { [model, machine] in
+            model.items.flatMap { $0.imageURLs(machine: machine) + $0.sentImageURLs(pane: model.paneID) }
+        }
+    }
+
     private func resetTodoState() {
         planAllDone = false
         planDismissedSig = ""
@@ -1701,7 +1740,7 @@ private struct AgentChatView: View {
                             { [agents, pane] in
                                 do { try await agents.sendKeys(pane, keys) } catch { Haptics.notify(.error) }
                             }
-                        })
+                        }, edit: queueEdit)
                         // With motion reduced the chip stands in for the
                         // bubble, and the bubble for the chip, at once.
                         .transition(reduceMotion ? .identity : .floatUp)
@@ -1946,21 +1985,7 @@ private struct AgentChatView: View {
         }
         .sheet(item: $rewinding) { request in
             if let backend = Optional(agents.backend) {
-                AgentRewindSheet(backend: backend, paneID: pane.id, messageID: request.messageID) { mode, done, messageID in
-                    // Claude Code's way: the message is back, to send again or
-                    // change; a quote it opened with back over the composer,
-                    // as it was sent.
-                    var text = mode == .code ? nil : done.text
-                    if let said = text, let split = HerdrQuote.splitAll(said),
-                       let at = model.items.firstIndex(where: { $0.id == messageID }) {
-                        quotes = HerdrQuote.agentQuotes(split.quotes, in: model.items[..<at], paneID: pane.id)
-                        text = split.rest
-                    }
-                    rewound = RewoundPrompt(text: text, notice: HerdrRewind.notice(mode, files: done.files))
-                    // The chat goes on in a cut session; the stream says so,
-                    // and the chat starts over from it.
-                    if mode != .code { model.nudge() }
-                }
+                AgentRewindSheet(backend: backend, paneID: pane.id, messageID: request.messageID, onDone: didRewind)
             }
         }
         .task(id: pane.agentStatus) { await readSuggestion() }
@@ -1988,7 +2013,8 @@ private struct AgentChatView: View {
         }
         // The new process writes to the same session; read it promptly.
         .onChange(of: restart?.phase) { model.nudge() }
-        .onAppear { [model] in lightbox?.gallery = { model.items.flatMap { $0.imageURLs + $0.sentImageURLs(pane: model.paneID) } } }
+        .onAppear { setGallery() }
+        .onChange(of: machine) { setGallery() }
         #if DEBUG
         .task {
             guard ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_PICKER_TICK"] == "1" else { return }
@@ -2068,6 +2094,53 @@ private struct AgentChatView: View {
         composerFocus += 1
     }
 
+    /// Claude Code's way: the message is back, to send again or change; a
+    /// quote it opened with back over the composer, as it was sent.
+    private func didRewind(_ mode: HerdrRewind.Mode, _ done: HerdrRewind.Done, from messageID: String) {
+        var text = mode == .code ? nil : done.text
+        if let said = text, let split = HerdrQuote.splitAll(said),
+           let at = model.items.firstIndex(where: { $0.id == messageID }) {
+            quotes = HerdrQuote.agentQuotes(split.quotes, in: model.items[..<at], paneID: pane.id)
+            text = split.rest
+        }
+        rewound = RewoundPrompt(text: text, notice: HerdrRewind.notice(mode, files: done.files))
+        // The chat goes on in a cut session; the stream says so, and the chat
+        // starts over from it.
+        if mode != .code { model.nudge() }
+    }
+
+    /// Not with a message of the chat open to edit: the field is that one's.
+    private var queueEdit: (() async -> Void)? {
+        guard editing == nil, HerdrQueue.canEdit(model.queued) else { return nil }
+        return { await editQueued() }
+    }
+
+    /// Edit on the queue: what waits comes back out of the agent and into the
+    /// field, ahead of what is there, its quotes and files with it.
+    private func editQueued() async {
+        // One just sent is still on its way there, and comes back as well.
+        for _ in 0..<30 where !model.asChip.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+        model.takeBack()
+        do {
+            let back = try await HerdrQueue.take(agents.backend, pane: pane.id)
+            var text = AgentQueuedStack.display(back.text)
+            var quoted: [AgentQuote] = []
+            if let split = HerdrQuote.splitAll(text) {
+                quoted = HerdrQuote.agentQuotes(split.quotes, in: model.items[...], paneID: pane.id)
+                text = split.rest
+            }
+            Haptics.impact(.light)
+            model.tookBack(true)
+            AgentUnsent.giveBack(.init(text: text, attachments: back.files.map(AgentComposer.Attachment.init(sent:)), quotes: quoted, focuses: true),
+                                 to: pane.id, mac: computer ?? MacScope.current)
+        } catch {
+            model.tookBack(false)
+            let taken = (error as? HerdrQueue.Failure)?.taken == true
+            Haptics.notify(taken ? .warning : .error)
+            resendFailure = ResendFailure(message: error.localizedDescription, quiet: taken)
+        }
+    }
+
     /// Words the agent didn't take, into this chat's field, open or not.
     private func giveBack(_ text: String, because reason: String? = nil) {
         AgentUnsent.giveBack(.init(text: text, reason: reason, focuses: true), to: pane.id, mac: computer ?? MacScope.current)
@@ -2085,6 +2158,9 @@ private struct AgentChatView: View {
         let original = model.items.first { $0.id == messageID }?.text ?? ""
         let working = pane.agentStatus == .working
         resending = true
+        // As the composer sends: shown at once, the old turn gone. It is
+        // back when the conversation didn't go (AgentRedo.swift).
+        let shown = model.redo(messageID, as: edited ?? AgentQueuedStack.display(original))
         followToEnd()
         Task {
             defer { resending = false }
@@ -2097,6 +2173,7 @@ private struct AgentChatView: View {
                     try await HerdrRewind.rewind(agents.backend, pane: pane.id, message: messageID, mode: .conversation)
                 }
             } catch {
+                model.unsend(shown)
                 Haptics.notify(.error)
                 if let edited {
                     giveBack(edited, because: error.localizedDescription)
@@ -2105,12 +2182,12 @@ private struct AgentChatView: View {
                 }
                 return
             }
+            let text = edited ?? AgentQueuedStack.display(done.text.isEmpty ? original : done.text)
+            model.wentBack(shown, text)
             // The chat goes on in a cut session; the stream says so.
             model.nudge()
-            let text = edited ?? AgentQueuedStack.display(done.text.isEmpty ? original : done.text)
             guard !text.isEmpty else { return }
-            // As the composer sends: shown at once, taken back only when it surely never went.
-            let shown = model.send(text)
+            // Taken back only when it surely never went.
             let outcome: HerdrSendOutcome
             do {
                 outcome = .of(try await HerdrResend.retrying(while: HerdrResend.notReady) { try await agents.prompt(pane, text) })
@@ -2546,6 +2623,7 @@ private struct AgentChatView: View {
             arrivals: model.arrivals,
             paneID: model.paneID,
             computer: computer,
+            machine: machine,
             openURL: openURL,
             openOnComputer: openOnComputer,
             runs: derived.runs,
@@ -2574,7 +2652,7 @@ private struct AgentChatView: View {
                 railGrip: railGrip,
                 railHeld: railHeld,
                 showsIndicator: marks.count <= 1 || finding,
-                onLoadEarlier: { loadOlder() },
+                onLoadEarlier: { await loadOlder() },
                 onFollowChanged: { if following != $0 { following = $0 } },
                 onAtBottomChanged: { if atBottom != $0 { atBottom = $0 } },
                 onDragBegan: {
@@ -2599,7 +2677,9 @@ private struct AgentChatView: View {
         .devRippleTimer { ripple = SendRipple(id: ripple.id &+ 1, origin: CGPoint(x: composerFrame.midX, y: composerFrame.minY)) }
         .onChange(of: model.chatSending.map(\.id)) { old, new in
             turnOpeners.formIntersection(new)
-            if !turnWorking { turnOpeners.formUnion(Set(new).subtracting(old)) }
+            // One sent again opens a turn too: the one at work is gone.
+            let opens = turnWorking ? model.redoing.map { [$0] } ?? [] : new
+            turnOpeners.formUnion(Set(opens).subtracting(old))
         }
         .task(id: settledStepSig) {
             try? await Task.sleep(for: .milliseconds(60))
@@ -2630,7 +2710,7 @@ private struct AgentChatView: View {
             if let first = model.items.first?.id { list.scroll(to: first, fraction: 0, animated: false) }
             for _ in 0..<n {
                 try? await Task.sleep(for: .seconds(3))
-                loadOlder()
+                _ = await loadOlder()
             }
         }
         #endif
@@ -2977,7 +3057,12 @@ private struct AgentChatView: View {
         Task { @MainActor in
             for _ in 0..<20 {
                 let before = model.olderCount
-                await model.loadOlder(backend)
+                if model.loadingOlder {
+                    // One on its way already, asked for by the list.
+                    while model.loadingOlder { try? await Task.sleep(for: .milliseconds(50)) }
+                } else {
+                    await model.loadOlder(backend)
+                }
                 // Gone from the page, or the page didn't come.
                 guard finding, model.olderCount != before else { break }
                 refind(queryChanged: false)
@@ -3012,11 +3097,11 @@ private struct AgentChatView: View {
     }
 
     /// Loads the page before the first row. The list keeps the rows on
-    /// screen where they are as it lands above them.
-    private func loadOlder() {
-        let backend = agents.backend
-        guard model.hasOlder, !model.loadingOlder else { return }
-        Task { await model.loadOlder(backend) }
+    /// screen where they are as it lands above them. False: it didn't come,
+    /// or the find bar is going through the earlier ones itself.
+    private func loadOlder() async -> Bool {
+        guard !findLoading else { return false }
+        return await model.loadOlder(agents.backend)
     }
 }
 
@@ -3571,7 +3656,7 @@ extension EnvironmentValues {
 
 /// The prompt card's parts that scroll past the room: 1, what it is
 /// about, gives way first; 2, the choices, after it.
-private struct PromptCardScrolls: LayoutValueKey {
+struct PromptCardScrolls: LayoutValueKey {
     static let defaultValue = 0
 }
 
@@ -3582,9 +3667,11 @@ private struct PromptCardScrolls: LayoutValueKey {
 /// under 132pt). A question with more choices than fit grew past the top
 /// of the screen, its first choices out of reach (Discord: Sam). One
 /// pass, nothing measured after the fact.
-private struct PromptCardLayout: Layout {
+struct PromptCardLayout: Layout {
     var spacing: CGFloat
     var room: CGFloat?
+    /// The choices' least height.
+    var least: CGFloat = 132
 
     private func heights(_ width: CGFloat?, _ subviews: Subviews) -> [CGFloat] {
         let ideal = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
@@ -3600,7 +3687,7 @@ private struct PromptCardLayout: Layout {
             out[i] = min(ideal[i], max(min(ideal[i], 120), left - (choices.map { ideal[$0] } ?? 0)))
         }
         if let i = choices {
-            out[i] = min(ideal[i], max(min(ideal[i], 132), left - (about.map { out[$0] } ?? 0)))
+            out[i] = min(ideal[i], max(min(ideal[i], least), left - (about.map { out[$0] } ?? 0)))
         }
         return out
     }
@@ -3908,7 +3995,7 @@ private struct AgentPromptBanner: View {
                                             .contentTransition(.symbolEffect(.replace))
                                     }
                                     if editing == option.number {
-                                        TextField(option.label.hasPrefix("Type something") ? String(localized: "Type something") : option.label, text: $draft)
+                                        TextField(option.hasNoWordsYet ? String(localized: "Type something") : option.label, text: $draft)
                                             .focused($draftFocused)
                                             .submitLabel(prompt.submit == nil ? .send : .done)
                                             .onSubmit { type(draft, at: index, in: prompt) }
@@ -4102,7 +4189,7 @@ private struct AgentPromptBanner: View {
         if seen.isFreeText(index) {
             withAnimation(Motion.snappy) {
                 // What was written before the keyboard went comes back.
-                if draftFor != option.number { draft = option.label.hasPrefix("Type something") ? "" : option.label }
+                if draftFor != option.number { draft = option.hasNoWordsYet ? "" : option.label }
                 draftFor = option.number
                 editing = option.number
             }
@@ -4310,8 +4397,22 @@ private struct AgentPromptBanner: View {
         withAnimation(Motion.snappy) { editing = nil }
     }
 
+    /// Opens agy's write-in field and waits for it: words typed at the
+    /// closed row are dropped, and a digit in them picks another row.
+    private func openWriteIn(_ i: Int, in now: PendingPrompt) async -> Bool {
+        let option = now.options[i]
+        if option.writeInIsOpen { return true }
+        do { try await press(option.number, row: now.row(ofOption: i), in: now) } catch { return false }
+        for _ in 0 ..< 12 {
+            try? await Task.sleep(for: .milliseconds(150))
+            if let text = try? await read(), ANSIText.strip(text).contains(PendingPrompt.writeInOpen) { return true }
+        }
+        return false
+    }
+
     /// The user's own words on the "Type something" row: Claude Code ticks
     /// the row as text lands on it, and a single choice goes with Enter.
+    /// agy's row opens a field first, and Enter sends it in every question.
     private func type(_ text: String, at index: Int, in seen: PendingPrompt) {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         withAnimation(Motion.snappy) { editing = nil }
@@ -4320,8 +4421,27 @@ private struct AgentPromptBanner: View {
         Task {
             guard let now = await confirm(seen) else { return }
             let i = Self.index(index, of: seen, in: now)
-            let old = now.options[i].label
-            let erase = old.hasPrefix("Type something") ? 0 : old.count
+            let option = now.options[i]
+            if option.isWriteIn {
+                guard await openWriteIn(i, in: now) else {
+                    withAnimation(Motion.snappy) {
+                        failure = String(localized: "The write-in field didn't open")
+                        // Another tap on the row brings the words back.
+                        draft = words
+                        draftFor = seen.options[index].number
+                    }
+                    Haptics.notify(.error)
+                    await reread()
+                    return
+                }
+                try? await agents.sendText(pane, words)
+                withAnimation(Motion.bouncy) { chosen = option.number }
+                try? await agents.sendKeys(pane, ["enter"])
+                try? await Task.sleep(for: .milliseconds(300))
+                await reread()
+                return
+            }
+            let erase = option.hasNoWordsYet ? 0 : option.label.count
             if let steps = now.steps(to: now.row(ofOption: i)) {
                 try? await agents.sendKeys(pane, Self.move(steps) + Array(repeating: "backspace", count: erase))
             } else if now.fromCall {
@@ -4556,6 +4676,8 @@ struct AgentComposer: View, Equatable {
     let pane: HerdrPane
     /// The paired computer the pane is on, for its kept draft.
     @Environment(\.herdrComputer) private var computer
+    /// The other computer it runs on, where what is attached goes.
+    @Environment(\.herdrMachine) private var machine
     private var mac: String? { computer ?? MacScope.current }
     /// Where a message shows the moment it's sent.
     var chat: AgentChatModel? = nil
@@ -4613,6 +4735,8 @@ struct AgentComposer: View, Equatable {
     /// Carries an image annotated in the viewer to this field.
     @Environment(Lightbox.self) private var lightbox: Lightbox?
     @Environment(\.sideChatDoor) private var sideChatDoor
+    /// For the pictures of a message taken back; a test has none.
+    @Environment(AppModel.self) private var app: AppModel?
 
     @State private var text = ""
     @State private var draftFocus = 0
@@ -4684,6 +4808,9 @@ struct AgentComposer: View, Equatable {
         var name: String?
         var path: String?
         var isVideo = false
+        /// A picture back from a message sent before (AgentQueueEdit.swift):
+        /// only its path is known here, and the tile gets it.
+        var fetches = false
     }
 
     /// What follows a leading "/" while the command name is being typed.
@@ -5055,8 +5182,8 @@ struct AgentComposer: View, Equatable {
         }
         .onChange(of: resendFailure) { _, failure in
             guard let failure else { return }
-            notice = nil
-            error = failure.message
+            notice = failure.quiet ? failure.message : nil
+            error = failure.quiet ? nil : failure.message
         }
         .onChange(of: rewound) { _, done in
             guard let done else { return }
@@ -5273,7 +5400,7 @@ struct AgentComposer: View, Equatable {
             attachments[i].thumbnail = video.thumbnail
             attachments[i].name = video.name
             attachment = attachments[i]
-            let path = try await agents.upload(file: video.url, mimeType: "video/mp4", name: video.name)
+            let path = try await agents.upload(file: video.url, mimeType: "video/mp4", name: video.name, machine: machine)
             uploaded(attachment.id, path)
         } catch {
             dropped(attachment.id)
@@ -5289,10 +5416,11 @@ struct AgentComposer: View, Equatable {
                 .frame(width: 64, height: 64)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay { if a.isVideo && a.path != nil { VideoBadge() } }
-        } else if a.isVideo {
+        } else if a.isVideo || a.fetches {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(Theme.Text.primary.opacity(0.06))
                 .frame(width: 64, height: 64)
+                .task { if a.fetches { await fetchPicture(a) } }
         } else {
             VStack(spacing: 4) {
                 Image(systemName: "doc").font(.title3).foregroundStyle(Theme.Text.secondary)
@@ -5309,12 +5437,29 @@ struct AgentComposer: View, Equatable {
         }
     }
 
+    /// Without the picture the tile has the file's name.
+    private func fetchPicture(_ a: Attachment) async {
+        guard let path = a.path else { return }
+        var picture: UIImage?
+        for url in [HerdrMedia.url(for: path, machine: machine)] + HerdrMedia.fallback(for: path, machine: machine) where picture == nil {
+            picture = await ImageCache.shared.image(for: url, api: app?.api(on: computer))
+        }
+        guard !Task.isCancelled else { return }
+        func got(_ list: inout [Attachment]) {
+            guard let i = list.firstIndex(where: { $0.id == a.id }) else { return }
+            list[i].thumbnail = picture
+            list[i].fetches = false
+        }
+        withAnimation(.easeOut(duration: 0.15)) { got(&attachments) }
+        AgentComposerDrafts.patch(pane.id, mac: mac, got)
+    }
+
     private func upload(_ thumbnail: UIImage?, _ body: Data, _ mime: String, name: String? = nil) async {
         let attachment = Attachment(thumbnail: thumbnail, name: name)
         attachments.append(attachment)
         Haptics.selection()
         do {
-            let path = try await agents.upload(body, mimeType: mime, name: name)
+            let path = try await agents.upload(body, mimeType: mime, name: name, machine: machine)
             uploaded(attachment.id, path)
         } catch {
             dropped(attachment.id)

@@ -255,7 +255,7 @@ func TestE2EComposer(t *testing.T) {
 			step("c7b-caps-compact", "Switch layout")
 			_ = tt.Click("Switch layout")
 			tt.Advance(700 * time.Millisecond)
-			step("c7c-caps-mcp", "MCP Servers")
+			step("c7c-caps-mcp", "MCP servers")
 			step("c7d-caps-skills", "Skills")
 			// The search box sits right over the tab strip.
 			if r, ok := tt.Find("Skills"); ok {
@@ -279,12 +279,13 @@ func TestE2EComposer(t *testing.T) {
 		w := a.cmpWs()
 		w.homeSet, w.homeID, w.homeTree, w.homeArtifs = false, nil, nil, false
 		wsOpen := func() bool {
-			r, ok := tt.Find("Select Project")
-			if !ok {
+			r, ok := tt.Find("Select project")
+			if ok { // a picked project's chip
+				tt.Move(r.X+r.W/2, r.Y+r.H/2)
+			} else if err := cmpMoreOpen(tt, "Select project"); err != nil {
 				t.Logf("no workspace action: %v", tt.Texts())
 				return false
 			}
-			tt.Move(r.X+r.W/2, r.Y+r.H/2)
 			p.until(t, "workspace card", 5*time.Second, tt, func() bool { return w.p.open && len(w.list) > 0 })
 			tt.Frame()
 			return true
@@ -311,7 +312,7 @@ func TestE2EComposer(t *testing.T) {
 		if wsOpen() {
 			tt.Advance(900 * time.Millisecond)
 			shot(t, tt, scheme+"-c8c-ws-selected")
-			if r, ok := tt.Find("Search projects..."); ok { // p1: the field is labeled now; click it and type, as the ref's fill
+			if r, ok := tt.Find("Search projects…"); ok { // p1: the field is labeled now; click it and type, as the ref's fill
 				tt.Move(r.X+r.W/2, r.Y+r.H/2)
 				tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 				tt.Frame()
@@ -490,9 +491,9 @@ func TestE2EComposer(t *testing.T) {
 	}
 }
 
-// cmpMoreOpen opens the composer's More menu and picks an item.
+// cmpMoreOpen opens the composer's + menu and picks an item.
 func cmpMoreOpen(tt *ui.Tester, item string) error {
-	if err := tt.Click("More options"); err != nil {
+	if err := tt.Click("Add files and more"); err != nil {
 		return err
 	}
 	tt.Advance(300 * time.Millisecond)

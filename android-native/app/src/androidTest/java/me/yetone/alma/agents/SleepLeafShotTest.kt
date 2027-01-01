@@ -62,7 +62,7 @@ class SleepLeafShotTest {
                         FoldHeader("Settled", 2, false) {}
                         for ((i, id) in listOf("t1", "t2").withIndex()) {
                             TabListRow(
-                                snapshot.tab(id)!!, snapshot, separator = i < 1, muted = false, read = true, note = null, pr = null,
+                                snapshot.tab(id)!!, snapshot, muted = false, read = true, note = null, pr = null,
                                 open = {}, rename = {}, close = {}, mute = null, pin = null,
                                 leading = emptyList(), prItems = emptyList(),
                             )

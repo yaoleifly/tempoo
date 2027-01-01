@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -189,7 +190,7 @@ func TestCodexIsAskedWhenItsRecordsAreOld(t *testing.T) {
 		return got[0]
 	}
 	a := read(false)
-	if asked != 1 || a.AsOf != "" || a.Plan != "pro" || len(a.Windows) != 1 || a.Windows[0] != (Window{Name: "7 days", Used: 1, ResetsAt: reset.UTC().Format(time.RFC3339)}) {
+	if asked != 1 || a.AsOf != "" || a.Plan != "pro" || len(a.Windows) != 1 || a.Windows[0] != (Window{Name: "7 days", Used: 1, ResetsAt: reset.UTC().Format(time.RFC3339), WindowSeconds: 7 * 24 * 3600}) {
 		t.Fatalf("asked %d, %+v", asked, a)
 	}
 	// The answer stands for a while, unless the person wants new numbers.
@@ -551,5 +552,59 @@ func TestServeShape(t *testing.T) {
 		`{"name":"Month","used":100,"resetsAt":"2099-01-01T00:00:00Z"},{"name":"Credits","text":"12 left"},{"name":"On-demand","used":0,"display":"$0.00","unlimited":true}]}]}`
 	if !strings.Contains(w.Body.String(), want) {
 		t.Errorf("got  %s\nwant …%s", w.Body, want)
+	}
+}
+
+// Hidden by the person, nobody is asked: not for a phone, not for a refresh.
+func TestHiddenAsksNobody(t *testing.T) {
+	var read atomic.Int32
+	off := false
+	s := &Service{Off: func() bool { return off }, Sources: []Source{fixed("m", 0, func() ([]Account, bool) {
+		read.Add(1)
+		return []Account{{Provider: "claude", Windows: []Window{{Name: "5 hours", Used: 1}}}}, true
+	})}}
+	if got, _ := s.Accounts(t.Context(), true); len(got) != 1 {
+		t.Fatalf("shown: %+v", got)
+	}
+	was := read.Load()
+	off = true
+	for _, refresh := range []bool{false, true} {
+		w := httptest.NewRecorder()
+		if err := s.serve(w, httptest.NewRequest("GET", "/api/quotas", nil), nil, refresh); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(w.Body.String(), `"accounts":[]`) {
+			t.Errorf("hidden: %s", w.Body)
+		}
+	}
+	if read.Load() != was {
+		t.Error("hidden, yet asked")
+	}
+}
+
+// A vendor that gives no numbers is left alone for longer each time.
+func TestClaudeRefusalIsNotRepeated(t *testing.T) {
+	home, now := t.TempDir(), time.Now()
+	write(t, filepath.Join(home, ".claude.json"), claudeConf(now.Add(-time.Hour), 44), now)
+	asked, answer := 0, `{}`
+	src := Claude(func() string { return home }, func() bool { return true }, func(context.Context) *jsonx.Object {
+		asked++
+		v, _ := jsonx.Parse([]byte(answer))
+		return obj(v)
+	})
+	for range 3 {
+		if got, ok := src.Read(t.Context(), false); !ok || got[0].Windows[0].Used != 44 {
+			t.Fatalf("%v %+v", ok, got)
+		}
+	}
+	if asked != 1 {
+		t.Errorf("refused, yet asked %d times", asked)
+	}
+	answer = `{"fiveHour":{"utilization":7,"resetsAt":"2099-01-01T00:00:00Z"}}`
+	if got, _ := src.Read(t.Context(), true); asked != 2 || got[0].Windows[0].Used != 7 {
+		t.Errorf("the person asked: %d, %+v", asked, got)
+	}
+	if _, _ = src.Read(t.Context(), false); asked != 3 {
+		t.Errorf("answered again, it is asked as before: %d", asked)
 	}
 }

@@ -64,6 +64,10 @@ final class AppModel {
     private(set) var pendingQuestions: [PendingQuestion] = []
     /// Tool calls (a Bash command, say) waiting on the user's OK, newest last.
     private(set) var pendingApprovals: [PendingApproval] = []
+    /// What Alma's own chats may do without asking.
+    let toolModes = ToolModes()
+    /// Answers begun and not sent yet, by question.
+    @ObservationIgnored private var questionDrafts: [String: [QuestionAnswer]] = [:]
     /// One refresh of each pending list in flight at a time: a trigger that
     /// lands meanwhile asks for one more round, and the `show` / `resolved`
     /// frames that arrive meanwhile are kept to replay over the fetched
@@ -226,6 +230,11 @@ final class AppModel {
     }
     /// The GTD layout's labels (GET /api/thread-labels).
     private(set) var threadLabels: [ThreadLabel] = []
+    /// The Smart layout's AI-generated categories (GET /api/smart-categories).
+    private(set) var smartCategories = SmartCategoriesState.empty
+    private(set) var smartCategoriesLoaded = false
+    @ObservationIgnored private var smartCategoriesLoading = false
+    @ObservationIgnored private var smartAutoTriggered = false
     /// This Mac's chats as the phone last saw them (see ThreadCache).
     var threadCache: ThreadCache? {
         #if DEBUG
@@ -260,6 +269,12 @@ final class AppModel {
     /// The computer's own Alma update, as its updater reports it (nil
     /// until asked, or from an Alma that doesn't say).
     private(set) var desktopUpdate: DesktopUpdate?
+    /// How the computer's sign-in to the relay stands (nil until known).
+    private(set) var relaySignIn: RelaySignIn?
+    /// The phone is offline and that sign-in is why: the relay was reached
+    /// and has no such computer.
+    var relaySignInBlocks: Bool { signInBlocks && status != .online }
+    private var signInBlocks = false
     /// Set while the computer restarts into an update this phone asked
     /// for: the connection note says so instead of "Connection lost".
     private(set) var desktopRestarting: DesktopRestart?
@@ -511,6 +526,7 @@ final class AppModel {
         }
         PairingStore.remove(id)
         MacScope.forget(id)
+        CardShareStore.shared.clear(computer: id)
         pairings = PairingStore.loadAll()
         guard isActive else { syncPeerAgents(); return }
         if let next = pairings.first {
@@ -539,6 +555,8 @@ final class AppModel {
         pushCapable = nil
         pushBlocked = nil
         desktopUpdate = nil
+        relaySignIn = nil
+        signInBlocks = false
         desktopRestarting = nil
         desktopUpdatePoll?.cancel()
         desktopUpdatePoll = nil
@@ -549,6 +567,10 @@ final class AppModel {
         settingsFresh = false
         workspaces = []
         threadLabels = []
+        smartCategories = .empty
+        smartCategoriesLoaded = false
+        smartCategoriesLoading = false
+        smartAutoTriggered = false
         threadsLoaded = false
         models = []
         generatingIds = []
@@ -567,6 +589,8 @@ final class AppModel {
         generatingSeenAt = [:]
         personalRuns.reset()
         boards.reset()
+        CardShareStore.shared.invalidate(computer: pairing?.id)
+        CardShareStore.shared.clear(computer: nil)
         requestedThreadId = nil
         landOnAnswerThreadId = nil
         landOnAnswerAskedAt = nil
@@ -853,6 +877,7 @@ final class AppModel {
         approvalSocket = nil
         pendingQuestions = []
         pendingApprovals = []
+        toolModes.clear()
         return Task {
             await s?.stop()
             await q?.stop()
@@ -1043,6 +1068,7 @@ final class AppModel {
             learnMacName(api)
             bots.scheduleRefresh(api, restart: true)
             Task { await self.refreshDesktopUpdate() }
+            Task { await self.refreshRelaySignIn() }
             // This Mac is reachable: tell it where to push, and ask the
             // reader once, now that there is something worth hearing about.
             await refreshNotificationStatus()
@@ -1073,6 +1099,50 @@ final class AppModel {
             } else {
                 status = .offline(error.localizedDescription)
             }
+        }
+    }
+
+    // MARK: The computer's sign-in to the relay
+
+    /// Asks the computer how its sign-in stands (on every connect and
+    /// reconnect; `relay_sign_in` says when it changes). One too old to say
+    /// is asked about at the relay, when the phone is here without it.
+    func refreshRelaySignIn() async {
+        signInBlocks = false
+        // A phone paired on the LAN alone never goes through the relay.
+        guard let api, pairing?.link.e2e != false else { return }
+        do {
+            let s = try await api.relaySignIn()
+            guard self.api === api else { return }
+            relaySignIn = s
+        } catch let e as APIError where e.status == 404 {
+            guard self.api === api else { return }
+            guard let pairing, pairing.link.e2e, route == .direct else {
+                // Here through the relay: it has let the computer in.
+                relaySignIn = nil
+                return
+            }
+            let r = await PairingPresenceProbe.probeWithIdentity(pairing.link)
+            guard self.api === api else { return }
+            relaySignIn = RelaySignIn.settle(relaySignIn, presence: r.presence, expired: r.signInExpired).known
+        } catch {}
+    }
+
+    /// While the link is down: asks the relay whether it is the computer's
+    /// sign-in that keeps the phone out, not the network.
+    func checkRelaySignIn() async {
+        guard let pairing, pairing.link.e2e, status != .online else { return }
+        let r = await PairingPresenceProbe.probeWithIdentity(pairing.link)
+        guard self.pairing?.id == pairing.id, status != .online, !Task.isCancelled else { return }
+        takeRelayAnswer(presence: r.presence, signInExpired: r.signInExpired)
+    }
+
+    func takeRelayAnswer(presence: PairingPresence?, signInExpired: Bool) {
+        let s = RelaySignIn.settle(relaySignIn, presence: presence, expired: signInExpired)
+        if relaySignIn != s.known { relaySignIn = s.known }
+        if signInBlocks != s.blocks { signInBlocks = s.blocks }
+        if s.blocks, let known = s.known, case .offline(let m) = status, m != known.offlineReason {
+            status = .offline(known.offlineReason)
         }
     }
 
@@ -1260,7 +1330,7 @@ final class AppModel {
     /// Asks the computer every two seconds until it is back from the
     /// restart: nothing else would. Through the relay the phone's own link
     /// may outlive the computer's restart, so no connect or resume comes to
-    /// ask again, and Settings said "Restarting to Update…" beside the old
+    /// ask again, and Settings said "Restarting to update…" beside the old
     /// version long after the computer was back on the new one.
     private func followDesktopRestart(_ restart: DesktopRestart) {
         desktopRestartPoll?.cancel()
@@ -2617,6 +2687,33 @@ final class AppModel {
         pendingQuestions.filter { $0.threadId == threadId }
     }
 
+    /// What the chat `threadId` shows over its composer to answer: all it
+    /// waits on, and in the `personal` chat what Alma's background runs ask.
+    func composerQuestions(threadId: String, personal: Bool) -> [PendingQuestion] {
+        composerAsks(pendingQuestions, threadId: threadId, personal: personal)
+    }
+
+    private func composerAsks<T: AsksInChat>(_ all: [T], threadId: String, personal: Bool) -> [T] {
+        guard !all.isEmpty else { return [] }
+        guard personal else { return ComposerApprovals.waiting(all, threadId: threadId) }
+        let runThreads = personalRuns.byThread
+        return ComposerApprovals.waiting(all, threadId: threadId) { t in
+            runThreads[t] != nil || threads.contains { $0.id == t && $0.isBackgroundRun }
+        }
+    }
+
+    /// The answers begun for a question, one for each it asks.
+    func questionDraft(_ q: PendingQuestion) -> [QuestionAnswer] {
+        if let kept = questionDrafts[q.requestId], kept.count == q.questions.count { return kept }
+        return q.questions.map { _ in QuestionAnswer() }
+    }
+
+    /// Kept until the question is over: leaving the chat, a lost link or a
+    /// send that failed takes nothing away.
+    func keepQuestionDraft(_ answers: [QuestionAnswer], for requestId: String) {
+        questionDrafts[requestId] = answers.contains(where: \.isAnswered) ? answers : nil
+    }
+
     private func handleQuestion(_ e: HandoffEvent) {
         switch e {
         case .connected:
@@ -2628,6 +2725,9 @@ final class AppModel {
         case .resolved(let rid):
             if refreshingQuestions { questionEventsDuringRefresh.append(e) }
             pendingQuestions.removeAll { $0.requestId == rid }
+            questionDrafts[rid] = nil
+        case .mode:
+            break
         }
     }
 
@@ -2638,7 +2738,7 @@ final class AppModel {
             if let i = list.firstIndex(where: { $0.requestId == q.requestId }) { list[i] = q } else { list.append(q) }
         case .resolved(let rid):
             list.removeAll { $0.requestId == rid }
-        case .connected:
+        case .connected, .mode:
             break
         }
     }
@@ -2677,6 +2777,8 @@ final class AppModel {
                 questionEventsDuringRefresh = []
                 for e in events { applyQuestionEvent(e, to: &next) }
                 pendingQuestions = next
+                let waiting = Set(next.map(\.requestId))
+                questionDrafts = questionDrafts.filter { waiting.contains($0.key) }
             }
             if self.api == nil { return }
         } while questionsRefreshAgain
@@ -2712,18 +2814,14 @@ final class AppModel {
     /// all it waits on, and in the `personal` chat what Alma's background
     /// runs wait on too (Discord: fan).
     func composerApprovals(threadId: String, personal: Bool) -> [PendingApproval] {
-        guard !pendingApprovals.isEmpty else { return [] }
-        guard personal else { return ComposerApprovals.waiting(pendingApprovals, threadId: threadId) }
-        let runThreads = personalRuns.byThread
-        return ComposerApprovals.waiting(pendingApprovals, threadId: threadId) { t in
-            runThreads[t] != nil || threads.contains { $0.id == t && $0.isBackgroundRun }
-        }
+        composerAsks(pendingApprovals, threadId: threadId, personal: personal)
     }
 
     private func handleApproval(_ e: HandoffEvent) {
         switch e {
         case .connected:
             Task { await refreshPendingApprovals() }
+            toolModes.connected()
         case .show(let json):
             if refreshingApprovals { approvalEventsDuringRefresh.append(e) }
             guard let a = PendingApproval(json) else { return }
@@ -2731,6 +2829,10 @@ final class AppModel {
         case .resolved(let rid):
             if refreshingApprovals { approvalEventsDuringRefresh.append(e) }
             pendingApprovals.removeAll { $0.requestId == rid }
+        case .mode(let id, let mode):
+            guard let mode = ToolMode(rawValue: mode) else { return }
+            // No chat: the default of them all.
+            if id.isEmpty { toolModes.heardDefault(mode) } else { toolModes.heard(id, mode) }
         }
     }
 
@@ -2741,7 +2843,7 @@ final class AppModel {
             if let i = list.firstIndex(where: { $0.requestId == a.requestId }) { list[i] = a } else { list.append(a) }
         case .resolved(let rid):
             list.removeAll { $0.requestId == rid }
-        case .connected:
+        case .connected, .mode:
             break
         }
     }
@@ -2855,6 +2957,8 @@ final class AppModel {
         switch e.type {
         case let type where isAside && Self.asideSkips.contains(type):
             break
+        case "relay_sign_in":
+            if pairing?.link.e2e != false, let s = RelaySignIn(e.data) { relaySignIn = s }
         case "sync_connected":
             syncConnectedGen &+= 1
             if let down = linkDownAt {
@@ -2875,7 +2979,10 @@ final class AppModel {
             // The computer may have restarted (into an update, or not)
             // while the link was down: its version and updater are asked
             // again, not kept from before.
-            if threadsLoaded { Task { await refreshDesktopUpdate() } }
+            if threadsLoaded {
+                Task { await refreshDesktopUpdate() }
+                Task { await refreshRelaySignIn() }
+            }
             if !isAside {
                 // Runs may have moved on while the link was down.
                 personalRuns.changed(api: api)
@@ -3036,9 +3143,16 @@ final class AppModel {
         case "board_changed":
             // The payload names the board (none: the list); what's shown is refetched.
             boards.changed(boardId: e.data["boardId"]?.string, api: api)
+        case "board_run_changed":
+            boards.runChanged(boardId: e.data["boardId"]?.string, cardId: e.data["cardId"]?.string, api: api)
+        case "card_share_updated":
+            CardShareStore.shared.applyEvent(e.data, computer: pairing?.id)
         case "workspace_created", "workspace_updated", "workspace_deleted":
             // Same as the desktop hook: the payload is a hint, the list is the truth.
             Task { await refreshWorkspaces() }
+        case "smart_categories_updated":
+            smartCategories = SmartCategoriesState(e.data)
+            smartCategoriesLoaded = true
         default:
             break
         }
@@ -3051,6 +3165,73 @@ final class AppModel {
 }
 
 // MARK: New Replies
+
+extension AppModel {
+    func resetSmartAutoTrigger() {
+        smartAutoTriggered = false
+    }
+
+    func loadSmartCategories(autoClassify: Bool = false) async {
+        guard let api, !smartCategoriesLoading else {
+            if autoClassify, smartCategoriesLoaded {
+                await maybeAutoClassifySmart()
+            }
+            return
+        }
+        smartCategoriesLoading = true
+        defer { smartCategoriesLoading = false }
+        if let state = try? await api.smartCategories(), self.api === api {
+            smartCategories = state
+            smartCategoriesLoaded = true
+        }
+        if autoClassify {
+            await maybeAutoClassifySmart()
+        }
+    }
+
+    private func maybeAutoClassifySmart() async {
+        guard !smartAutoTriggered, !smartCategories.running, smartCategories.errorCode != "no_tool_model" else { return }
+        let ids = threads.filter { !$0.isArchived && !$0.isBackgroundRun }.map(\.id)
+        guard smartCategories.hasUnassigned(ids: ids) else { return }
+        smartAutoTriggered = true
+        await classifySmartCategories(mode: "incremental")
+    }
+
+    func classifySmartCategories(mode: String = "recluster") async {
+        guard let api else { return }
+        let lang = Locale.preferredLanguages.first ?? ""
+        if let state = try? await api.classifySmartCategories(mode: mode, language: lang), self.api === api {
+            smartCategories = state
+            smartCategoriesLoaded = true
+        }
+    }
+
+    func assignSmartCategory(threadId: String, categoryId: String) async {
+        guard let api else { return }
+        if let state = try? await api.assignSmartCategory(threadId: threadId, categoryId: categoryId), self.api === api {
+            smartCategories = state
+            smartCategoriesLoaded = true
+        }
+    }
+
+    func renameSmartCategory(id: String, name: String) async {
+        guard let api else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if let state = try? await api.renameSmartCategory(id: id, name: trimmed), self.api === api {
+            smartCategories = state
+            smartCategoriesLoaded = true
+        }
+    }
+
+    func removeSmartCategory(id: String) async {
+        guard let api else { return }
+        if let state = try? await api.removeSmartCategory(id: id), self.api === api {
+            smartCategories = state
+            smartCategoriesLoaded = true
+        }
+    }
+}
 
 extension AppModel {
     private var unseenKey: String { MacScope.active("threads.unseen") }
@@ -3332,7 +3513,7 @@ extension AppModel {
     /// What that computer says about chats an aside does not show.
     nonisolated static let asideSkips: Set<String> = [
         "lead_changed", "personal_state_changed", "bot_state_changed", "room_state_changed", "thread_read", "pats_updated",
-        "legion_changed", "board_changed", "workspace_created", "workspace_updated", "workspace_deleted",
+        "legion_changed", "board_changed", "board_run_changed", "workspace_created", "workspace_updated", "workspace_deleted", "relay_sign_in",
     ]
     /// An Alma without side chats is asked again after this: it updates.
     nonisolated static let sideAnswerStays: TimeInterval = 300

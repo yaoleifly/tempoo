@@ -73,6 +73,8 @@ type cvTeamLightbox struct {
 	counter     string
 	scale, x, y float32
 	panning     bool
+	panMoved    bool
+	imgW, imgH  float32
 	copied      bool
 	copyGen     int
 	mxEnter     bool // the open's fade/zoom starts this frame (mx_lightbox.go)
@@ -535,7 +537,7 @@ func (a *App) cvTeamLightbox(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 	white := ui.RGB(255, 255, 255)
 	ui.Overlay(c, func() {
 		root := ui.Column(c.Key("tm-lightbox")).Absolute().Left(0).Top(0).Width(ww).Height(wh).Modal().
-			Background(ui.RGBA(0, 0, 0, 0.95))
+			Background(ui.RGBA(12, 13, 17, 0.86))
 		if root.OverlayShortcut(0, ui.KeyEscape) {
 			lb.open = false
 		}
@@ -547,11 +549,26 @@ func (a *App) cvTeamLightbox(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 				a.cvTeamLightboxGo(st, lb.idx+1)
 			}
 		}
+		if root.OverlayShortcut(0, ui.KeyEqual) || root.OverlayShortcut(ui.Cmd, ui.KeyEqual) {
+			lb.scale = min(lb.scale*1.25, 5)
+		}
+		if root.OverlayShortcut(0, ui.KeyMinus) || root.OverlayShortcut(ui.Cmd, ui.KeyMinus) {
+			lb.scale = max(lb.scale*0.8, 0.5)
+		}
+		if root.OverlayShortcut(0, ui.Key0) || root.OverlayShortcut(ui.Cmd, ui.Key0) {
+			lb.scale, lb.x, lb.y = 1, 0, 0
+		}
 		root.Children(func() {
-			ui.Row(c.Key("lb-head")).Padding(9.75, 13).Background(ui.RGBA(0, 0, 0, 0.5)).AlignItems(ui.Center).Shrink(0).Children(func() {
-				ui.Text(c, lb.counter).FontSize(textSm).LineHeight(lhSm).TextColor(white.Alpha(0.7))
+			ui.Row(c.Key("lb-head")).Padding(10, 16).Background(ui.RGBA(0, 0, 0, 0.24)).
+				BorderWidth(0, 0, 1, 0).BorderColor(white.Alpha(0.06)).AlignItems(ui.Center).Shrink(0).Children(func() {
+				ui.Row(c).Gap(10).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+					if fn := strings.TrimSpace(cur.filename); fn != "" {
+						ui.Text(c, filepath.Base(fn)).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(white.Alpha(0.92)).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+					}
+					ui.Text(c, lb.counter).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(white.Alpha(0.55)).NoWrap().Shrink(0)
+				})
 				ui.Spacer(c)
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Shrink(0).Children(func() {
 					icon := luCopy
 					if lb.copied {
 						icon = cvtiCheck
@@ -570,13 +587,34 @@ func (a *App) cvTeamLightbox(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 			area := ui.Box(c.Key("lb-area")).Grow(1).MinHeight(0).Padding(13).Justify(ui.Center).AlignItems(ui.Center).Clip()
 			ab := area.LayoutBounds()
 			mxLbEnter(c, root, area, lb, ab)
+			area.HandleInput(func(ev ui.InputEvent) bool {
+				if ev.Kind == ui.InputScroll && ev.DY != 0 {
+					k := float32(1.1)
+					if ev.DY > 0 {
+						k = 0.9
+					}
+					lb.scale = min(max(lb.scale*k, 0.5), 5)
+					return true
+				}
+				return false
+			})
 			dx, dy, pressed := area.Dragged()
 			if pressed {
+				if !lb.panning {
+					lb.panMoved = false
+				}
 				lb.panning = true
 				lb.x += dx
 				lb.y += dy
+				if dx != 0 || dy != 0 {
+					lb.panMoved = true
+				}
 			} else {
 				lb.panning = false
+			}
+			px, py, over := area.PointerPosition()
+			if area.Clicked() && !lb.panMoved && over && (lb.imgW <= 0 || lb.imgH <= 0 || px < ab.W/2+lb.x-lb.imgW*lb.scale/2 || px > ab.W/2+lb.x+lb.imgW*lb.scale/2 || py < ab.H/2+lb.y-lb.imgH*lb.scale/2 || py > ab.H/2+lb.y+lb.imgH*lb.scale/2) {
+				lb.open = false
 			}
 			if area.DoubleClicked() {
 				if lb.scale > 1 {
@@ -585,10 +623,11 @@ func (a *App) cvTeamLightbox(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 					lb.scale = 2
 				}
 			}
+			lb.imgW, lb.imgH = 0, 0
 			area.Children(func() {
 				switch {
 				case pic.failed:
-					ui.Text(c, "Failed to load image").FontSize(textSm).LineHeight(lhSm).TextColor(white.Alpha(0.6))
+					ui.Text(c, i18n.T("errors.imageFailed", "Failed to load image")).FontSize(textSm).LineHeight(lhSm).TextColor(white.Alpha(0.6))
 				case pic.src == nil:
 					g5Spinner(c, 26, white)
 				default:
@@ -596,7 +635,11 @@ func (a *App) cvTeamLightbox(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 					maxW, maxH := ab.W-26-97.5, ab.H-26
 					if w > 0 && h > 0 && maxW > 0 && maxH > 0 {
 						s := min(1, maxW/w, maxH/h)
-						img := ui.Image(c, pic.src).Size(w*s, h*s).Fit(ui.Contain).Radius(8.125).TransformOrigin(0.5, 0.5)
+						lb.imgW, lb.imgH = w*s, h*s
+						img := ui.Image(c, pic.src).Size(w*s, h*s).Fit(ui.Contain).Radius(10).TransformOrigin(0.5, 0.5)
+						if lb.scale <= 1.01 {
+							img.Shadow(0, 12, 36, 0, ui.RGBA(0, 0, 0, 0.45))
+						}
 						cur := ui.CursorGrab
 						if lb.panning {
 							cur = ui.CursorGrabbing
@@ -618,17 +661,64 @@ func (a *App) cvTeamLightbox(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 					}
 				}
 				if len(lb.imgs) > 1 {
-					ui.Box(c).Absolute().Left(13).Top(0).Bottom(0).Justify(ui.Center).Children(func() {
-						if cvTeamLbButton(c.Key("lb-prev"), "Previous", luChevronLeft, 39, 26) {
+					ui.Box(c).Absolute().Left(16).Top(0).Bottom(0).Justify(ui.Center).Children(func() {
+						if gwLbNavCircle(c.Key("lb-prev"), "Previous", luChevronLeft) {
 							a.cvTeamLightboxGo(st, lb.idx-1)
 						}
 					})
-					ui.Box(c).Absolute().Right(13).Top(0).Bottom(0).Justify(ui.Center).Children(func() {
-						if cvTeamLbButton(c.Key("lb-next"), "Next", cvtiChevronRight, 39, 26) {
+					ui.Box(c).Absolute().Right(16).Top(0).Bottom(0).Justify(ui.Center).Children(func() {
+						if gwLbNavCircle(c.Key("lb-next"), "Next", cvtiChevronRight) {
 							a.cvTeamLightboxGo(st, lb.idx+1)
 						}
 					})
 				}
+			})
+			ui.Column(c.Key("lb-foot")).Padding(4, 16, 12, 16).Gap(6).AlignItems(ui.Center).Shrink(0).FillWidth().Children(func() {
+				if len(lb.imgs) > 1 {
+					ui.ScrollHorizontal(c.Key("lb-pills-scroll")).Scrollbars(false).MaxWidthPercent(92).Shrink(0).Children(func() {
+						ui.Row(c.Key("lb-pills")).Padding(3, 4).Gap(2).Radius(999).AlignItems(ui.Center).
+							Background(white.Alpha(0.07)).Border(1, white.Alpha(0.11)).Children(func() {
+							for i := range lb.imgs {
+								active := i == lb.idx
+								name := strings.TrimSpace(lb.imgs[i].filename)
+								if name != "" {
+									name = filepath.Base(name)
+								} else {
+									name = "#" + strconv.Itoa(i+1)
+								}
+								pill := ui.ButtonBase(c.Key("lb-pill-"+strconv.Itoa(i))).Height(22).Padding(0, 10).Radius(999).
+									MaxWidth(170).AlignItems(ui.Center).Justify(ui.Center).Label(name).Shrink(0)
+								fg := white.Alpha(0.55)
+								switch {
+								case active:
+									pill.Background(white.Alpha(0.18))
+									fg = white
+								case pill.Hovered():
+									pill.Background(white.Alpha(0.09))
+									fg = white.Alpha(0.88)
+								}
+								pill.Transition(colorFade(hoverDuration))
+								if pill.Clicked() && !active {
+									a.cvTeamLightboxGo(st, i)
+								}
+								if active {
+									pill.ScrollIntoView()
+								}
+								pill.Children(func() {
+									t := ui.Text(c, name).FontSize(textXs).LineHeight(lhXs).TextColor(fg).SingleLine().Ellipsis("…")
+									if active {
+										t.FontWeight(500)
+									}
+								})
+							}
+						})
+					})
+				}
+				hint := i18n.T("lightbox.hintSingle", "Scroll to zoom · Esc to close")
+				if len(lb.imgs) > 1 {
+					hint = i18n.T("lightbox.hintMulti", "← → to browse · Scroll to zoom · Esc to close")
+				}
+				ui.Text(c, hint).FontSize(11).LineHeight(1.3).TextColor(white.Alpha(0.42))
 			})
 		})
 		a.mxLbToaster(c, p) // mx_lightbox.go: toasts show above the lightbox

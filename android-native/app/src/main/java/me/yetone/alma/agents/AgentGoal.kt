@@ -397,29 +397,29 @@ private fun BreathingDot() {
     Box(Modifier.size(5.dp).graphicsLayer { alpha = if (reduce) 0.6f else 0.35f + 0.4f * ambientSwing(at.longValue, 1200) }.clip(CircleShape).background(Theme.Text.primary))
 }
 
-/** The small mark on a chat's row in the agents list: `◎` for a goal,
- *  `↻ 14:40` for a loop waiting on its next run, an amber `⏸` for one held. */
+/** The small mark after a chat's title in the agents list: `◎` for a goal
+ *  being worked towards, an amber `⏸` for one held. */
 @Composable
-fun GoalLoopRowMark(detail: HerdrGoalLoop, skew: Long = 0L) {
+fun GoalRowGlyph(goal: HerdrGoal) {
+    if (goal.held) Sym("pause.fill", IosFont.caption2, heldTint(), contentDescription = L10n.tr(GoalLoopText.goalWord(goal)))
+    else Sym("target", IosFont.caption2, Theme.Text.secondary, contentDescription = L10n.tr("Goal"))
+}
+
+/** On the chat's row, where its time goes: ↻ and when the loop runs next. */
+@Composable
+fun LoopRowTime(loop: HerdrLoop, skew: Long = 0L) {
     val clock = rememberClock()
-    val goal = detail.goal
-    val loop = detail.loop
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        when {
-            goal?.held == true -> Sym("pause.fill", IosFont.caption2, heldTint(), contentDescription = L10n.tr(GoalLoopText.goalWord(goal)))
-            goal != null && !goal.done -> Sym("target", IosFont.caption2, Theme.Text.secondary, contentDescription = L10n.tr("Goal"))
-        }
-        if (loop != null) {
-            Row(
-                Modifier.semantics { contentDescription = L10n.tr("Loop") },
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Sym("arrow.triangle.2.circlepath", IosFont.caption2, Theme.Text.secondary)
-                loop.next?.let { T(clock(it - skew), IosFont.caption2.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary, maxLines = 1) }
-            }
-        }
+    Row(
+        Modifier.semantics { contentDescription = L10n.tr("Loop") },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Sym("arrow.triangle.2.circlepath", IosFont.caption2, Theme.Text.secondary)
+        loop.next?.let { T(clock(it - skew), IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary, maxLines = 1) }
     }
 }
+
+/** The goal a row marks: a settled one shows nothing. */
+val HerdrGoalLoop.rowGoal: HerdrGoal? get() = goal?.takeIf { !it.done }
 
 /** Whether a row has anything to mark: a settled goal alone shows nothing. */
 fun HerdrGoalLoop.marksRow(): Boolean = loop != null || (goal != null && !goal.done)

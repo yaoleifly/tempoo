@@ -10,12 +10,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -99,6 +97,7 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 	}
 	derive(&s.think, textSm, 18.2, p.MutedForeground)
 	s.think.Theme.BlockSpacing = 3.25 / textSm // [&_p]:my-1
+	msgHangingLists(s.think.Theme)
 	// The summary's prose classes have no plugin behind them: preflight
 	// text, 13px at 1.5, headings as plain text, no margins.
 	derive(&s.summary, textBody, 19.5, p.Foreground)
@@ -119,16 +118,22 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 	s.prose.Theme = &pth
 	s.prose.Block = a.msgImageBlock(p)
 	s.prose.Overlay = a.msgTableOverlay(p)
-	// chat.singleDollarTextMath: $x$ is math too (remark-math's
-	// singleDollarTextMath), in the reply and its thinking.
+	// Enable ExtDashRules (so ---- under a paragraph is a thematic break, not a
+	// sudden streaming Setext h2) and ExtDoubleTildeStrike (so ~/path~ prose
+	// doesn't turn into strikethrough), matching mzUserExtensions.
+	proseExt := parser.Default | parser.ExtDashRules | parser.ExtDoubleTildeStrike
 	if dollar {
-		s.prose.Extensions = parser.Default | parser.ExtDollarMath
-		s.think.Extensions = s.prose.Extensions
+		proseExt |= parser.ExtDollarMath
 	}
+	s.prose.Extensions = proseExt
+	s.think.Extensions = proseExt
 	msgCopyOptions(&s.code, &a.md)
+	cth := *a.md.Theme
+	cth.CodeBlockPadding = chatBoxX / cth.FontSize
+	s.code.Theme = &cth
 	s.code.CodeBlock = func(c *ui.Context, b *markdown.CodeBlockView) {
-		// pre p-4: Body pads em(0.25) on top.
-		ui.Column(c).Padding(13-3.25, 0, 0, 0).Children(func() { b.Body(c) })
+		// Body pads em(0.25) on top and chatBoxX on the other sides.
+		ui.Column(c).Padding(chatBoxY-.25*cth.FontSize, 0, 0, 0).Children(func() { b.Body(c).Margin(0, 0, chatBoxY-chatBoxX, 0) })
 	}
 	a.msgMdExtras(p, s)         // messages_md_ext.go
 	a.msgSelectionOptions(p, s) // messages_chrome_ext.go
@@ -143,7 +148,7 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 // cache its own (Options holds a sync.Map, which must not be copied).
 func msgCopyOptions(dst, src *markdown.Options) {
 	dst.Theme, dst.Extensions, dst.OnLink = src.Theme, src.Extensions, src.OnLink
-	dst.OnLinkClick = src.OnLinkClick
+	dst.OnLinkClick, dst.CodeClick = src.OnLinkClick, src.CodeClick
 	dst.LoadImage, dst.CodeBlock, dst.Code, dst.WrapCode = src.LoadImage, src.CodeBlock, src.Code, src.WrapCode
 	dst.Math, dst.InlineMath, dst.HTML, dst.Block, dst.Overlay = src.Math, src.InlineMath, src.HTML, src.Block, src.Overlay
 	dst.Reveal, dst.ShareSelection = src.Reveal, src.ShareSelection
@@ -374,7 +379,7 @@ func (a *App) msgDayDivider(c *ui.Context, p *theme.Palette, msgs []api.Message,
 		return
 	}
 	label := msgLongDate(cur)
-	ui.Row(c).Margin(9.75, 0).Gap(9.75).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Margin(0, 0, 2*chatBlock, 0).Gap(9.75).AlignItems(ui.Center).Children(func() {
 		rule := p.Border.Alpha(.5)
 		ui.Column(c).Grow(1).Height(1).Background(rule)
 		ui.Text(c, label).FontSize(10).LineHeight(1.4).TextColor(p.MutedForeground.Alpha(.7)).Unselectable()
@@ -405,7 +410,7 @@ func (a *App) msgCompaction(c *ui.Context, p *theme.Palette, m *api.Message) {
 	msgMeta(m, "compactedTokens", &comp)
 	msgMeta(m, "compactionSummary", &summary)
 	open := s.compact[m.ID]
-	ui.Column(c.Key("msg-cmp-" + m.ID)).Padding(13).AlignItems(ui.Center).Children(func() {
+	ui.Column(c.Key("msg-cmp-" + m.ID)).Padding(0, 0, 0, chatInset).AlignItems(ui.Center).Children(func() {
 		b := ui.ButtonBase(c).Height(28).Padding(0, 13).Gap(9.75).AlignItems(ui.Center).Radius(999).
 			Border(1, p.Border.Alpha(.5)).Label(i18n.T("chat.autoCompact.indicatorTitle", "Context Compacted"))
 		bg := p.Muted.Alpha(.5)
@@ -479,9 +484,9 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 	d := a.msgDerive(m, streaming)
 	s := a.msgMarkdown(p)
 	a.w5Floor(m, streaming, ui.Column(c)).Children(func() { // w5_floor.go: useLiveHeightFloor's box
-		a.w5FloorContent(c, ts, m, streaming, ui.Column(c).Padding(0, 13, 0, 13).Gap(6.5)).Children(func() { // w5_floor.go: its content
+		a.w5FloorContent(c, ts, m, streaming, ui.Column(c).Padding(0, 0, 0, chatInset).Gap(chatBlock)).Children(func() { // w5_floor.go: its content
 			if v, ok := m.Voice(); ok { // vc_voice.go: the reply read aloud, above its text
-				ui.Row(c.Key("vc")).Padding(3.25, 0).Children(func() { a.vcCapsule(c, p, m, v, false) })
+				ui.Row(c.Key("vc")).Children(func() { a.vcCapsule(c, p, m, v, false) })
 			}
 			seam, cut := cp != nil, 0
 			if seam {
@@ -490,6 +495,14 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 			// Worked for closes the work: before the answer that ends the
 			// turn, or under the reply when it ends on a tool.
 			wfAt := msgWorkedAt(d, streaming, !streaming && d.workedFor != "" && a.mzBgAgentsCount(m) > 0)
+			// The column's gap is the whole space between two blocks
+			// (chat_rhythm.go); a text that opens with a heading asks for more.
+			headPad := func(gi int, pt *api.Part) float32 {
+				if gi == 0 {
+					return 0
+				}
+				return chatHeadPad(pt.Text)
+			}
 			for gi := range d.groups {
 				g := &d.groups[gi]
 				last := gi == len(d.groups)-1
@@ -502,13 +515,15 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 				}
 				switch g.kind {
 				case msgGroupActivity:
-					a.msgActivity(c, p, m, g, streaming && last, streaming)
-					a.mzSegImages(c, p, ts, m, g) // mz_tools.go
+					liveSeg := streaming && last
+					a.msgActivity(c, p, m, g, liveSeg, streaming)
+					folded := !liveSeg && !a.w5ActSeg(g.key).shown
+					a.mzSegImages(c, p, ts, m, g, folded) // mz_tools.go
 				case msgGroupText:
 					pt := &m.Message.Parts[g.start]
 					groupKey := "msg-txt-" + strconv.Itoa(g.start)
 					if shown, cut := msgCapText(pt.Text); cut { // msg_huge.go: its start, the rest as a file
-						ui.Column(c.Key(groupKey+"-huge")).Padding(6.5, 0).Children(func() {
+						ui.Column(c.Key(groupKey+"-huge")).Padding(headPad(gi, pt), 0, 0, 0).Children(func() {
 							func() {
 								defer a.findMD(&s.prose, m.ID, "t"+strconv.Itoa(g.start))() // ux12_find.go
 								markdown.View(c, shown, &s.prose)
@@ -523,7 +538,7 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 					if pieces := cvChristmasSplit(pt.Text); len(pieces) > 1 && m.Role() == "assistant" {
 						// chatview_christmas.go: the marker is the stocking, never text
 						// (ChatMessageCard's renderTextWithChristmasControl).
-						ui.Column(c.Key(groupKey+"-xmas")).Padding(6.5, 0).Children(func() {
+						ui.Column(c.Key(groupKey+"-xmas")).Children(func() {
 							for i, piece := range pieces {
 								if strings.TrimSpace(piece) != "" {
 									key := "t" + strconv.Itoa(g.start) + "-" + strconv.Itoa(i)
@@ -546,7 +561,7 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 					if a.msgTextPart(c, p, ts, m, g.start, streaming && last) {
 						break
 					}
-					prose := ui.Column(c.Key(groupKey)).Padding(6.5, 0)
+					prose := ui.Column(c.Key(groupKey)).Padding(headPad(gi, pt), 0, 0, 0)
 					a.w5ProseW(c, prose.LayoutBounds()) // w5_media.go: images within text fit it
 					prose.Children(func() {
 						defer a.findMD(&s.prose, m.ID, "t"+strconv.Itoa(g.start))() // ux12_find.go
@@ -581,13 +596,13 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 			// n3a_herdrcards.go: 43f548c6
 			a.n3aHerdrCards(c, p, m)
 			a.d6NoticeActions(c, p, m, streaming) // d6_notice.go: personal-agent approval
-			a.d6RoutineChip(c, p, m, streaming)   // d6_notice.go: a routine's reply opens its run
+			a.d6RoutineChip(c, p, m, streaming, 0) // d6_notice.go: a routine's reply opens its run
 			if wfAt == len(d.groups) {
 				msgWorkedDivider(c, p, d.workedFor)
 			}
 		})
 		a.n3aReactionChips(c, p, m, false) // n3a_reactions.go: 9954ba5b
-		msgInterrupted(c, p, ts, m, streaming)
+		a.msgInterrupted(c, p, ts, m, streaming)
 		if !streaming {
 			a.msgFooter(c, p, ts, m, d, hovered)
 		}
@@ -599,9 +614,10 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 // chat.showTokenUsage is enabled), then the hover actions. Worked for is
 // the divider above (msgWorkedDivider).
 func (a *App) msgFooter(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message, d *msgDerived, hovered bool) {
-	row := ui.Row(c).Margin(9.75, 0, 0, 0).Padding(0, 6.5).GapX(9.75).GapY(2).Wrap().AlignItems(ui.Center).MinHeight(iconBtn)
+	row := ui.Row(c).Margin(chatTight, 0, 0, 0).Padding(0, 6.5).GapX(9.75).GapY(2).Wrap().AlignItems(ui.Center).MinHeight(chatToolbar)
 	row.Children(func() {
-		a.mzBgAgents(c, p, m) // mz_tools.go: in place of Worked for
+		a.versionNav(c, p, ts, m) // outside the hover actions: it is what says there are other versions
+		a.mzBgAgents(c, p, m)     // mz_tools.go: in place of Worked for
 		a.msgInlineUsage(c, p, ts, m)
 		a.msgHoverActions(c, p, ts, m, d, hovered)
 	})
@@ -624,7 +640,7 @@ func msgWorkedAt(d *msgDerived, streaming, bgAgents bool) int {
 // msgWorkedDivider is the turn's completion divider: a hairline, Worked
 // for in muted small text, a hairline.
 func msgWorkedDivider(c *ui.Context, p *theme.Palette, dur string) {
-	ui.Row(c.Key("msg-worked")).Margin(9.75, 0).Gap(9.75).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key("msg-worked")).Gap(9.75).AlignItems(ui.Center).Children(func() {
 		rule := p.Border.Alpha(.6)
 		ui.Column(c).Grow(1).Height(1).Background(rule)
 		ui.Text(c, i18n.T("chat.workedFor", "Worked for {{duration}}", "duration", dur)).
@@ -634,20 +650,20 @@ func msgWorkedDivider(c *ui.Context, p *theme.Palette, dur string) {
 }
 
 // msgHoverActions is assistantActions without its own margin: copy, read
-// aloud, regenerate, more, the version pager and the time, fading in on
-// row hover.
+// aloud, regenerate, more and the time, fading in on row hover.
 func (a *App) msgHoverActions(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message, d *msgDerived, hovered bool) {
 	btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
 	row := ui.Row(c).Height(iconBtn).Gap(3.25).AlignItems(ui.Center)
-	toolbarFade(row, hovered || a.msgMenu == m.ID || a.mxMemOpen(m) || a.n3aPickerOpen(m.ID))
+	toolbarFade(row, hovered || a.msgMenu == m.ID || a.mxMemOpen(m) || a.n3aPickerOpen(m.ID) || a.ltMenuOpen(m.ID))
 	row.Children(func() {
 		a.msgMemoryButton(c, p, m, btn) // messages_chrome_ext.go; first, as in Electron
 		// n3a_reactions.go
 		a.n3aReactButton(c, p, m, btn)
 		a.ux24ReplyButton(c, p, ts, m, btn) // ux24_reply.go
+		a.cronPostBackButton(c, p, ts, m, btn) // cron_postback.go
 		a.w4CopyButton(c, p, btn, m)        // w4_text.go: completion text; hidden when empty
 		a.msgReadAloud(c, p, btn, m)
-		a.ltButton(c, p, btn) // lt_live.go: Original → Bilingual → Translation
+		a.ltButton(c, p, btn, m.ID) // lt_menu.go
 		rb := btn
 		rb.disabled = a.pickModel() == ""
 		if rb.build(c, p, luRotateCcw, a1RegenLabel(rb.disabled)).Clicked() && !rb.disabled {
@@ -658,7 +674,6 @@ func (a *App) msgHoverActions(c *ui.Context, p *theme.Palette, ts *threadState, 
 			a.msgMenu = m.ID
 		}
 		a.messageMenu(c, p, ts, m, more)
-		a.versionNav(c, p, ts, m)
 		at := m.CreatedAt
 		if at == "" {
 			at = m.Timestamp
@@ -771,115 +786,4 @@ func msgLocation(path string) string {
 		return "global"
 	}
 	return ""
-}
-
-// msgResourceCard is EndResourceCard's FileResourceCard.
-func (a *App) msgResourceCard(c *ui.Context, p *theme.Palette, r msgResource) {
-	kind := msgFileKind(r.path)
-	title := r.title
-	if title == "" {
-		title = msgBasename(r.path)
-	}
-	sub := r.desc
-	ext := strings.ToUpper(msgExt(r.path))
-	if sub == "" && ext != "" {
-		switch kind {
-		case "artifactDocument", "document", "pdf":
-			sub = i18n.T("chat.endResource.documentFileType", "Document · {{extension}}", "extension", ext)
-		case "spreadsheet":
-			sub = i18n.T("chat.endResource.spreadsheetFileType", "Spreadsheet · {{extension}}", "extension", ext)
-		case "presentation":
-			sub = i18n.T("chat.endResource.presentationFileType", "Slides · {{extension}}", "extension", ext)
-		case "image":
-			sub = i18n.T("chat.endResource.imageFileType", "Image · {{extension}}", "extension", ext)
-		case "folder":
-			sub = i18n.T("chat.endResource.archiveFileType", "Archive · {{extension}}", "extension", ext)
-		}
-	}
-	if sub == "" {
-		if i := strings.LastIndexAny(r.path, "/\\"); i > 0 {
-			sub = r.path[:i]
-		}
-	}
-	open := func() {
-		if webFileUI {
-			a.webDownloadPath(a.rcSide(), r.path)
-			return
-		}
-		if mygo.App.IsReady() {
-			_ = a.rcOpenPath(r.path) // rc_files.go
-		}
-	}
-	b := ui.ButtonBase(c).Padding(6.5, 8.125).Gap(8.125).AlignItems(ui.Center).Radius(8.125).
-		Border(1, p.Border).Shadow(0, 1, 2, 0, ui.Hex("#000000").Alpha(.05)).
-		Label(i18n.T("chat.endResource.openResource", "Open {{filename}}", "filename", title)).Tooltip(r.path)
-	hov := b.Hovered()
-	bg := p.Card.Alpha(.5)
-	if hov {
-		bg = p.Muted.Alpha(.5)
-	}
-	b.Background(bg).Transition(colorFade(hoverDuration))
-	if b.Clicked() {
-		open()
-	}
-	b.ContextMenu(func(mn *ui.Menu) {
-		if webFileUI {
-			if mn.Item(webDownloadLabel()).Chosen() {
-				open()
-			}
-		} else {
-			if mn.Item(i18n.T("chat.endResource.openInApp", "Open in default app")).Chosen() {
-				open()
-			}
-			reveal := i18n.T("chat.endResource.revealInFolder", "Show in Finder")
-			if runtime.GOOS != "darwin" {
-				reveal = i18n.T("chat.endResource.revealInExplorer", "Show in File Explorer")
-			}
-			if mn.Item(reveal).Chosen() && mygo.App.IsReady() {
-				a.rcReveal(r.path)
-			}
-		}
-		mn.Separator()
-		if mn.Item(i18n.T("chat.endResource.copyPath", "Copy path")).Chosen() {
-			c.WriteClipboard(r.path)
-		}
-	})
-	b.Children(func() {
-		ui.Row(c).Size(26, 26).Shrink(0).Radius(radiusMd).Background(p.Muted).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			ui.Image(c, msgFileIcon(kind)).Size(18, 18)
-		})
-		ui.Column(c).Grow(1).Shrink(1).Children(func() {
-			ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, title).FontSize(13).LineHeight(1.25).FontWeight(500).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1)
-				if loc := msgLocation(r.path); loc != "" {
-					a.msgLocationBadge(c, p, loc)
-				}
-			})
-			if sub != "" {
-				ui.Text(c, sub).FontSize(11).LineHeight(1.25).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Margin(1.625, 0, 0, 0)
-			}
-		})
-		fg := p.MutedForeground.Alpha(.4)
-		if hov {
-			fg = p.MutedForeground
-		}
-		ui.Icon(c, msgIcArrowUpRight).Size(13, 13).Shrink(0).TextColor(fadeColor(b, "arrow", fg, hoverDuration))
-	})
-}
-
-func (a *App) msgLocationBadge(c *ui.Context, p *theme.Palette, loc string) {
-	dot, key, fb := ui.Hex("#cba887"), "chat.endResource.locationTemp", "Temp"
-	switch loc {
-	case "project":
-		dot, key, fb = ui.Hex("#7089b0"), "chat.endResource.locationProject", "Project"
-	case "global":
-		dot, key, fb = ui.Hex("#857ba9"), "chat.endResource.locationGlobal", "Global"
-	}
-	// A quiet tag beside the name: no outline, one size up from a
-	// footnote so it reads at a glance, the dot carrying the colour.
-	ui.Row(c).Shrink(0).Gap(4.0625).AlignItems(ui.Center).Radius(999).
-		Background(p.Foreground.Alpha(.055)).Padding(2.4375, 6.5, 2.4375, 5.6875).Children(func() {
-		ui.Column(c).Size(5.6875, 5.6875).Shrink(0).Radius(999).Background(dot)
-		ui.Text(c, i18n.T(key, fb)).FontSize(10).LineHeight(1.2).FontWeight(500).TextColor(p.MutedForeground)
-	})
 }

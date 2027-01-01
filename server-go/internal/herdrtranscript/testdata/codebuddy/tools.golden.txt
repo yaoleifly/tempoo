@@ -1,0 +1,20 @@
+user Please do these⏎THINK I should look at the file first⏎SAY Reading it.⏎CALL Read {"file_pat… Finished **all**.
+thinking I should look at the file first
+assistant Reading it.
+tool Read done=true error=false {"file_path":"/Users/me/dev/work/a.txt"}
+   →    1→one⏎   2→two⏎   3→three
+tool Edit done=true error=false {"file_path":"/Users/me/dev/work/a.txt","old_string":"two","new_string":"TWO"}
+   → Successfully edited file: /Users/me/dev/work/a.txt
+tool Write done=true error=false {"file_path":"/Users/me/dev/work/b.txt","content":"new file\n"}
+   → Successfully created and wrote to new file: /Users/me/dev/work/b.txt
+tool Grep done=true error=false {"pattern":"TWO","path":"/Users/me/dev/work"}
+   → /Users/me/dev/work/p.txt⏎/Users/me/dev/work/a.txt
+tool Glob done=true error=false {"pattern":"*.txt"}
+   → /Users/me/dev/work/made.txt⏎/Users/me/dev/work/p.txt⏎/Users/me/dev/work/a.txt⏎/Users/me/dev/work/b.txt
+tool Bash done=true error=true {"command":"ls nope","description":"List a missing file"}
+   → Exit code 1⏎ls: nope: No such file or directory
+tool TaskCreate done=true error=false {"subject":"First step","description":"do it"}
+   → Task #1 created successfully: First step
+tool TaskUpdate done=true error=false {"taskId":"1","status":"completed"}
+   → Updated task #1 status⏎All tracked tasks are complete. Verify the requested deliverables a…before finalizing.
+assistant Finished **all**.</user_query>

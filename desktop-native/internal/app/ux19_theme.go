@@ -88,7 +88,7 @@ func (a *App) ux19ThemeItems(q string) []thItem {
 	}
 	q = strings.ToLower(strings.TrimSpace(q))
 	var out []thItem
-	def := i18n.T("settings.themeConfig.default", "Default (Built-in)")
+	def := i18n.T("settings.themeConfig.default", "Default")
 	if q == "" || strings.Contains(strings.ToLower(def), q) {
 		out = append(out, thItem{label: def})
 	}
@@ -291,7 +291,7 @@ func (a *App) thList(c *ui.Context, p *theme.Palette, items []thItem) {
 	s := &a.th
 	if len(items) == 0 {
 		ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			ui.Text(c, i18n.T("settings.themeConfig.noThemesFound", "No themes found matching your search.")).
+			ui.Text(c, i18n.T("settings.themeConfig.noThemesFound", "No themes match your search.")).
 				FontSize(textSm).TextColor(p.MutedForeground)
 		})
 		return

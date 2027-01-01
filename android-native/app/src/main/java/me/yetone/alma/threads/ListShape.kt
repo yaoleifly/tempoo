@@ -41,11 +41,13 @@ internal class ListShape private constructor(
     val filtered: List<ChatThread>,
     val groups: List<ThreadGrouping.Group>,
     val gtd: List<ThreadGrouping.GtdSection>,
+    val smart: List<SmartSection>,
     val pinned: List<ChatThread>,
     /** The lists above with a Lead's chats under it, before any fold. */
     val nested: List<ThreadGrouping.NestedThread>,
     val nestedGroups: Map<String, List<ThreadGrouping.NestedThread>>,
     val nestedGtd: Map<String, List<ThreadGrouping.NestedThread>>,
+    val nestedSmart: Map<String, List<ThreadGrouping.NestedThread>>,
     val backgroundCount: Int,
     val archivedCount: Int,
     /** When each chat of [Pick.hubIds] last had a message. */
@@ -55,6 +57,15 @@ internal class ListShape private constructor(
 ) {
     val loaded: Boolean get() = live.loaded
     val hasChats: Boolean get() = live.threads.isNotEmpty()
+
+    @Immutable
+    data class SmartSection(
+        val id: String,
+        val categoryId: String?,
+        val title: String,
+        val symbol: String,
+        val threads: List<ChatThread>,
+    )
 
     /** What the computer sends. */
     data class Live(
@@ -69,6 +80,7 @@ internal class ListShape private constructor(
         val workingLeadIds: Set<String>,
         val activeLeadIds: Set<String>,
         val leadChildIds: Set<String>,
+        val smart: SmartCategoriesState = SmartCategoriesState.Empty,
     )
 
     /** What is chosen on this phone: shown in the frame it changes. */
@@ -112,6 +124,7 @@ internal class ListShape private constructor(
             workingLeadIds = app.workingLeadIds,
             activeLeadIds = app.activeLeadIds,
             leadChildIds = app.leadChildIds,
+            smart = app.smartCategories,
         )
 
         /** Reads nothing but its arguments: any thread may run it. */
@@ -154,6 +167,16 @@ internal class ListShape private constructor(
             // The desktop's GTD sidebar: Favorites, then statuses, then labels.
             val gtd = if (!gtdLayout) emptyList() else
                 ThreadGrouping.gtdSections(filtered, live.labels, live.activeLeadIds, live.subagentWorkingIds, pick.gtdSort, ::favorited)
+            // Smart Classification: AI-grouped categories plus Uncategorized.
+            val smart = if (pick.layout != ThreadsLayout.Smart) emptyList() else buildList {
+                val (buckets, uncat) = live.smart.group(filtered) { it.id }
+                for ((cat, list) in buckets) {
+                    add(SmartSection(id = cat.id, categoryId = cat.id, title = cat.name, symbol = cat.symbol, threads = list))
+                }
+                if (uncat.isNotEmpty()) {
+                    add(SmartSection(id = "uncategorized", categoryId = null, title = "Uncategorized", symbol = "tray", threads = uncat))
+                }
+            }
 
             return ListShape(
                 live, pick,
@@ -161,10 +184,12 @@ internal class ListShape private constructor(
                 filtered = filtered,
                 groups = groups,
                 gtd = gtd,
+                smart = smart,
                 pinned = if (searching) emptyList() else ThreadGrouping.pinned(threads),
                 nested = ThreadGrouping.nested(filtered),
                 nestedGroups = groups.associate { it.id to ThreadGrouping.nested(it.threads) },
                 nestedGtd = gtd.associate { it.id to ThreadGrouping.nested(it.threads) },
+                nestedSmart = smart.associate { it.id to ThreadGrouping.nested(it.threads) },
                 // What the rows at the foot of the list open.
                 backgroundCount = if (searching) 0 else threads.count { BackgroundSessions.tucked(it, favorited(it)) },
                 archivedCount = if (searching || gtdLayout) 0 else threads.count { it.isArchived },
@@ -327,7 +352,7 @@ internal fun rememberListShape(app: AppModel, pick: ListShape.Pick, pace: ListPa
             live = { ListShape.live(app) },
             // None of this choice yet: what is shown is for other words.
             shown = { shape.value.takeIf { it.pick == pick }?.live },
-            urgent = { old, new -> old == null || new == null || shape.value === behind || old.loaded != new.loaded || old.threads.isEmpty() != new.threads.isEmpty() },
+            urgent = { old, new -> old == null || new == null || shape.value === behind || old.loaded != new.loaded || old.threads.isEmpty() != new.threads.isEmpty() || old.smart != new.smart },
             on = Dispatchers.Default,
             work = { ListShape.of(it!!, pick) },
             show = { shape.value = it },

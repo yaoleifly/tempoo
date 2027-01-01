@@ -32,6 +32,7 @@ class AlmaApplication : Application() {
                 me.yetone.alma.relay.AppPresence.becameActive()
                 me.yetone.alma.support.LaunchGuard.foreground()
                 app.resume(); me.yetone.alma.support.AppUpdate.resume()
+                me.yetone.alma.agents.SentDownloads.resume()
             }
             override fun onStop(owner: LifecycleOwner) {
                 me.yetone.alma.relay.AppPresence.wentToBackground()

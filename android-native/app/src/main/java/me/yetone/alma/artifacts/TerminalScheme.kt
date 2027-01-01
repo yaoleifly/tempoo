@@ -1,6 +1,6 @@
 // Terminal colour schemes. The table itself is generated from the desktop's
 // base46 themes (TerminalSchemes.generated.kt) so a theme chosen here paints
-// the same palette the Mac's terminal shows for that theme; "Same as Computer"
+// the same palette the Mac's terminal shows for that theme; "Same as computer"
 // follows whichever theme the Mac has picked for the current appearance.
 
 package me.yetone.alma.artifacts
@@ -137,7 +137,7 @@ data class TerminalScheme(
 
         /** Settings row value. */
         fun title(of: Choice): String = when (of) {
-            Choice.Mac -> "Same as Computer"
+            Choice.Mac -> "Same as computer"
             Choice.Alma -> "Alma"
             is Choice.Scheme -> base46(of.id)?.title ?: "Alma"
         }

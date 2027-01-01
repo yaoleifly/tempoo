@@ -165,6 +165,8 @@ export interface AcpProbeLaunch {
     args: string[];
     env?: Record<string, string | undefined>;
     cwd?: string;
+    /** What the process reads before the protocol (an SSH project's agent's environment). */
+    stdinFirst?: string;
 }
 
 /**
@@ -217,7 +219,7 @@ export function probeAcpAgentStderr(launch: AcpProbeLaunch, timeoutMs = 15_000, 
         child.on('exit', () => setTimeout(finish, 50));
         child.stdin?.on('error', () => {});
         child.stdin?.write(
-            `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } } })}\n`
+            `${launch.stdinFirst ?? ''}${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } } })}\n`
         );
     });
 }

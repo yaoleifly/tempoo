@@ -35,7 +35,7 @@ func TestAgyQueuedOn(t *testing.T) {
 	if q[0].SendKeys != nil || !reflect.DeepEqual(q[1].SendKeys, []string{"alt+m"}) || q[0].ID == q[1].ID {
 		t.Fatal(q)
 	}
-	if got := jsonx.MarshalString(herdrtranscript.QueueJS(q[1:])); got != `[{"id":"`+q[1].ID+`","text":"Second extra: write MANGO once.","send_keys":["alt+m"]}]` {
+	if got := jsonx.MarshalString(herdrtranscript.QueueJS(q[1:])); got != `[{"id":"`+q[1].ID+`","text":"Second extra: write MANGO once.","send_keys":["alt+m"],"editable":true}]` {
 		t.Fatal(got)
 	}
 
@@ -65,8 +65,28 @@ func TestAgyQueuedOn(t *testing.T) {
 		t.Fatal(q, ok)
 	}
 
+	// Background tasks are listed under the box.
+	rule := strings.Repeat("─", 62)
+	tasks := func(foot string) string { return strings.Join(agyTasksShown, "\n") + "\n" + rule + "\n  " + foot }
+	for draft, keys := range map[string][]string{"": {"alt+m"}, " a draft": nil} {
+		screen := strings.Replace(agyWaiting(draft, "▸ First", "▸ Second"+key), "  Press up", tasks("Press up"), 1)
+		q, ok = AgyQueuedOn(screen, nil)
+		if !ok || !reflect.DeepEqual(queueTexts(q), []string{"First", "Second"}) || !q[1].Editable || !reflect.DeepEqual(q[1].SendKeys, keys) {
+			t.Fatal(draft, q, ok)
+		}
+	}
+	if q, ok = AgyQueuedOn("  done\n"+rule+"\n>\n"+rule+"\n"+tasks("? for shortcuts    2 task(s) · /tasks"), nil); len(q) != 0 || !ok {
+		t.Fatal(q, ok)
+	}
+
+	// Subagents, swarm status, and overflow rows under the box are skipped too.
+	subagents := "  ● Swarm(Cards)  9 posts\n  ● Agent(worker: ui)  Running · 1m\n  ↓ 1 more\n" + rule + "\n  Press up"
+	screen := strings.Replace(agyWaiting("", "▸ First", "▸ Second"+key), "  Press up", subagents, 1)
+	if q, ok = AgyQueuedOn(screen, nil); !ok || !reflect.DeepEqual(queueTexts(q), []string{"First", "Second"}) || !q[1].Editable || !reflect.DeepEqual(q[1].SendKeys, []string{"alt+m"}) {
+		t.Fatal("subagents panel:", q, ok)
+	}
+
 	// Nothing waits: a thought above the box is not a message.
-	rule := strings.Repeat("─", 44)
 	if q, ok = AgyQueuedOn("▸ Thought for 6s\n"+rule+"\n>\n"+rule+"\n? for shortcuts", nil); len(q) != 0 || !ok {
 		t.Fatal(q, ok)
 	}

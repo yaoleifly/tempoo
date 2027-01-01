@@ -317,7 +317,8 @@ func cmpWsChipShrink(b ui.Element) {
 	b.MinWidth(26).Shrink(8).Clip()
 }
 
-// cmpWorkspace is the trigger and its card.
+// cmpWorkspace is the project's button, a folder until one is picked and
+// then its chip, and the project card that hangs from it.
 func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled bool) {
 	w := a.cmpWs()
 	if w.at.IsZero() {
@@ -344,7 +345,7 @@ func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled
 
 	if sel.locked && cur != nil {
 		// Once the thread has messages the project is settled: it is
-		// named in the More menu (cmpWsLockedRow), and the chip shows
+		// named in the + menu (cmpWsLockedRow), and the button shows
 		// only to say its host is down, with Reconnect.
 		if hostDown {
 			a.cmpWsLocked(c, p, cur, sel, isDefault, icon, hostID, hostDown)
@@ -353,32 +354,8 @@ func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled
 	}
 
 	hasWs := sel.id != "" && cur != nil
-	active := hasWs || sel.artifacts
-	b := cmpAction(c, p, i18n.T("workspace.selectWorkspace", "Select Project"), disabled || w.picking)
-	fg := p.MutedForeground
-	if active {
-		fg = p.Foreground.Alpha(0.85)
-	}
-	if b.Hovered() && !disabled {
-		fg = p.Foreground
-	}
-	fg = fadeColor(b, cmpWsFgKey{}, fg, hoverDuration)
-	name, chipIcon, maxW := "", icon, float32(78)
-	if hasWs {
-		name, chipIcon, maxW = cmpWsChip(cur, icon)
-	}
-	cmpWsChipShrink(b)
-	b.Children(func() {
-		ui.Icon(c, chipIcon).Size(13, 13).Shrink(0).TextColor(fg)
-		if hasWs && !isDefault {
-			ui.Text(c, name).FontSize(11).FontWeight(500).LineHeight(1.3).MaxWidth(maxW).MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…").TextColor(fg)
-		}
-		if hostDown {
-			ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(cmpAmber500).Shrink(0)
-		}
-	})
-
 	h := &w.p
+	b := a.cmpWsButton(c, p, cur, icon, isDefault, hostDown, disabled || w.picking)
 	_, wh := c.Size()
 	ab := b.Bounds()
 	const wsMinComfortH float32 = 460
@@ -421,7 +398,36 @@ func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled
 	w.in = panel.Hovered()
 }
 
-// cmpWsLockedRow is the More menu's first row once the thread has
+// cmpWsButton is the project in the toolbar: a folder, and beside it the name
+// of a picked one (cur; nil with none).
+func (a *App) cmpWsButton(c *ui.Context, p *theme.Palette, cur *api.CmpWorkspace, icon *ui.SVG, isDefault, hostDown, disabled bool) ui.Element {
+	b := cmpAction(c, p, i18n.T("workspace.selectWorkspace", "Select project"), disabled)
+	bare := cur == nil || isDefault && !hostDown
+	fg := p.MutedForeground
+	if !bare {
+		fg = p.Foreground.Alpha(0.85)
+	}
+	if b.Hovered() && !disabled {
+		fg = p.Foreground
+	}
+	fg = fadeColor(b, cmpWsFgKey{}, fg, hoverDuration)
+	if bare {
+		return b.Children(func() { ui.Icon(c, icon).Size(iconSize, iconSize).Shrink(0).TextColor(fg) })
+	}
+	name, chipIcon, maxW := cmpWsChip(cur, icon)
+	cmpWsChipShrink(b)
+	return b.Children(func() {
+		ui.Icon(c, chipIcon).Size(13, 13).Shrink(0).TextColor(fg)
+		if !isDefault {
+			ui.Text(c, name).FontSize(11).FontWeight(500).LineHeight(1.3).MaxWidth(maxW).MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…").TextColor(fg)
+		}
+		if hostDown {
+			ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(cmpAmber500).Shrink(0)
+		}
+	})
+}
+
+// cmpWsLockedRow is the + menu's project row once the thread has
 // messages (composer_more.go): the project it works in, muted, with the
 // locked chip's tooltip. It reports whether it drew.
 func (a *App) cmpWsLockedRow(c *ui.Context, p *theme.Palette, key string) bool {
@@ -445,7 +451,7 @@ func (a *App) cmpWsLockedRow(c *ui.Context, p *theme.Palette, key string) bool {
 	hostDown := hostID != "" && w.hostState[hostID] == "error"
 	name, icon, _ := cmpWsChip(cur, icon)
 	if cur.Name == "Default" && !cur.IsWorktree {
-		name = i18n.T("workspace.defaultWorkspace", "Default Project")
+		name = i18n.T("workspace.defaultWorkspace", "Default project")
 	}
 	row := ui.Row(c.Key("cmp-more-ws")).Height(mgRowH).PaddingStart(8).PaddingEnd(8).Gap(9).AlignItems(ui.Center).
 		Label(i18n.T("workspace.locked", "Project locked"))
@@ -478,7 +484,7 @@ func (a *App) cmpWsLocked(c *ui.Context, p *theme.Palette, cur *api.CmpWorkspace
 	if hostDown {
 		label := i18n.T("workspace.remote.reconnect", "Reconnect")
 		if w.reconnect {
-			label = i18n.T("workspace.remote.reconnecting", "Reconnecting...")
+			label = i18n.T("workspace.remote.reconnecting", "Reconnecting…")
 		}
 		rb := cmpAction(c, p, label, w.reconnect)
 		spin := w.reconnect
@@ -557,8 +563,8 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 			FontSize(textXs).LineHeight(1.375).TextColor(p.MutedForeground).Margin(3.25, 0, 0, 0)
 		ui.Box(c).Margin(6.5, 0, 0, 0).Children(func() {
 			in := ui.TextInputBase(c, &w.q).TextColor(p.Foreground).
-				Placeholder(i18n.T("workspace.searchProjects", "Search projects...")).
-				Label(i18n.T("workspace.searchProjects", "Search projects...")). // p1: the placeholder is its accessible name (as the DOM input's)
+				Placeholder(i18n.T("workspace.searchProjects", "Search projects…")).
+				Label(i18n.T("workspace.searchProjects", "Search projects…")). // p1: the placeholder is its accessible name (as the DOM input's)
 				Height(29.25).Padding(0, 9.75, 0, 26).Radius(radiusMd).Border(1, p.Input).Background(ui.Transparent).
 				FontSize(textSm).LineHeight(lhSm)
 			if p.Dark {
@@ -601,7 +607,7 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 				TextColor(fg).MaxLines(1).Ellipsis("…").Grow(1).Shrink(1).Tooltip(w.hostErr[hostID])
 			label := i18n.T("workspace.remote.reconnect", "Reconnect")
 			if w.reconnect {
-				label = i18n.T("workspace.remote.reconnecting", "Reconnecting...")
+				label = i18n.T("workspace.remote.reconnecting", "Reconnecting…")
 			}
 			rb := ui.ButtonBase(c).Height(19.5).Padding(0, 6.5).Radius(radiusMd).Gap(3.25).AlignItems(ui.Center).Label(label).Disabled(w.reconnect)
 			if rb.Hovered() && !w.reconnect {
@@ -678,10 +684,10 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 
 	// footer: Select Directory..., Remote Folder...
 	ui.Column(c).Shrink(0).Gap(4.875).Padding(9.75).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
-		if cmpWsFooterButton(c.Key("ws-dir"), p, cmpPlus, i18n.T("workspace.selectDirectory", "Select Directory..."), w.picking).Clicked() && !w.picking {
+		if cmpWsFooterButton(c.Key("ws-dir"), p, cmpPlus, i18n.T("workspace.selectDirectory", "Select directory…"), w.picking).Clicked() && !w.picking {
 			a.cmpWsPickDirectory(key)
 		}
-		if cmpWsFooterButton(c.Key("ws-remote"), p, cmpServer, i18n.T("workspace.remote.selectRemoteFolder", "Remote Folder..."), w.picking).Clicked() && !w.picking {
+		if cmpWsFooterButton(c.Key("ws-remote"), p, cmpServer, i18n.T("workspace.remote.selectRemoteFolder", "Remote folder…"), w.picking).Clicked() && !w.picking {
 			// RemoteFolderPicker: the SSH host browser dialog (tk_remote.go).
 			w.p.open = false
 			w.p.gen++
@@ -700,7 +706,7 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 		}
 	}
 	if !hasWs || sel.artifacts {
-		if cmpWsToggleRow(c.Key("ws-art"), p, luBlocks, i18n.T("workspace.artifacts.title", "Artifacts Mode"),
+		if cmpWsToggleRow(c.Key("ws-art"), p, luBlocks, i18n.T("workspace.artifacts.title", "Artifacts mode"),
 			i18n.T("workspace.artifacts.description", ""), sel.artifacts, false) {
 			a.cmpWsPatch(key, map[string]any{"enableArtifacts": !sel.artifacts})
 		}

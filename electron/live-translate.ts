@@ -293,7 +293,7 @@ export function createLiveTranslator(deps: LiveTranslateDeps) {
             const now = Date.now();
             d.transaction(() => {
                 for (const r of rows) ins.run(r.key, r.target, r.source, r.translation, r.model, now, now);
-            })();
+            }).immediate();
             writes += rows.length;
             if (writes > 500) {
                 writes = 0;

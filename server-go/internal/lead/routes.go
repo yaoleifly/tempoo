@@ -51,6 +51,7 @@ func (s *Service) Register(r *router.Registry, group string) {
 	post("/api/lead/wait", ok, func(r *http.Request, b *jsonx.Object) (any, error) { return s.Wait(r.Context(), b) })
 	post("/api/lead/attach", ok, func(r *http.Request, b *jsonx.Object) (any, error) { return s.Attach(r.Context(), b) })
 	post("/api/lead/archive", ok, func(r *http.Request, b *jsonx.Object) (any, error) { return s.Archive(r.Context(), b) })
+	post("/api/lead/delete", ok, func(r *http.Request, b *jsonx.Object) (any, error) { return s.Delete(r.Context(), b) })
 	post("/api/lead/handoff", ok, func(r *http.Request, b *jsonx.Object) (any, error) { return s.Handoff(r.Context(), b) })
 	// A herdr chat's PreToolUse hook (hook.go): plain allow, or deny and the reason on the next line.
 	r.Handle(http.MethodPost, "/api/lead/gate", group, true, func(w http.ResponseWriter, req *http.Request, body []byte, over bool) error {

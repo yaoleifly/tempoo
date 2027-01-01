@@ -65,7 +65,7 @@ func TestE2ETeamStates(t *testing.T) {
 
 	a.sw.tab = "mobileRelay"
 	settle(1200 * time.Millisecond)
-	click("Use a self-hosted relay")
+	click("Self-hosted relay")
 	shot(t, tt, "mr-custom")
 
 	resp, err := http.Post(base+"/api/team/host/enable", "application/json",
@@ -77,9 +77,9 @@ func TestE2ETeamStates(t *testing.T) {
 	a.sw.tab = "team"
 	settle(2700 * time.Millisecond)
 	shot(t, tt, "team-host")
-	click("New invite")
+	click("Create")
 	settle(700 * time.Millisecond)
 	shot(t, tt, "team-invite")
-	click("code and addresses")
+	click("Code and addresses")
 	shot(t, tt, "team-details")
 }

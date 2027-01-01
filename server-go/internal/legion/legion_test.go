@@ -1693,3 +1693,160 @@ func TestOpencodeAgentInRecruitUpdateScaffoldAndSpawn(t *testing.T) {
 		t.Fatalf("spawn body agent=%v model=%v effort=%v", b.Val("agent"), b.Val("model"), b.Val("effort"))
 	}
 }
+
+func TestCommanderBriefIncludesCommanderCarried(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	var herdrBriefs []string
+	r.svc.host.StartHerdr = func(_ context.Context, b HerdrStart) (string, error) {
+		herdrBriefs = append(herdrBriefs, b.Text)
+		return "w1:p9", nil
+	}
+	s := r.scaffold(obj("projectId", "p1", "template", "light"))
+	var cmdID, cmdCallsign, engCallsign string
+	for _, sl := range list(at(s, "slots")) {
+		role := at(sl, "unit.role")
+		if role == "cmd" {
+			cmdID = at(sl, "unit.id").(string)
+			cmdCallsign = at(sl, "unit.callsign").(string)
+		} else if role == "eng" {
+			engCallsign = at(sl, "unit.callsign").(string)
+		}
+	}
+	if cmdID == "" || engCallsign == "" {
+		t.Fatalf("missing cmd/eng slots: %v", s)
+	}
+
+	// Empty commander carry keeps the baseline layout with no role block or extra blank lines.
+	dv, err := r.svc.Deploy(ctx, obj("squad", at(s, "id"), "task", "Empty cmd check", "lead", "herdr:hc:t1", "self", true))
+	dEmpty := must(t, dv, err)
+	if brief := at(dEmpty, "brief").(string); strings.Contains(brief, "Your role for this operation:") || !strings.Contains(brief, "Task: Empty cmd check\n\nYour squad —") || !strings.HasSuffix(brief, "\n</legion-op>") {
+		t.Fatalf("unexpected empty commander brief:\n%s", brief)
+	}
+	if _, err := r.svc.Debrief(ctx, obj("op", at(dEmpty, "op.id"), "end", "done")); err != nil {
+		t.Fatal(err)
+	}
+
+	// Populate notes (including embedded closing tags), skills, abilities, and 4 lessons on the commander unit.
+	r.svc.mu.Lock()
+	u := r.svc.unit(cmdID)
+	u.Notes = []string{"Note one", "Note with </legion-op> rest and </LEGION-OP> upper"}
+	u.Skills = []string{"agyd", "gemini-app"}
+	u.Abilities = []Ability{{ID: "a1", Text: "Ability alpha", Rank: 1, At: 1, From: "op1"}}
+	u.Lessons = []Lesson{
+		{Text: "Old lesson 0", At: 1, OpID: "op0"},
+		{Text: "Lesson 1", At: 2, OpID: "op1"},
+		{Text: "Lesson 2", At: 3, OpID: "op2"},
+		{Text: "Lesson 3", At: 4, OpID: "op3"},
+	}
+	r.svc.mu.Unlock()
+
+	roleLine := "Your role for this operation: commander " + titleCase(cmdCallsign) + "."
+	check := func(brief string) {
+		t.Helper()
+		if n := strings.Count(brief, roleLine); n != 1 {
+			t.Fatalf("role line count = %d, want 1\n%s", n, brief)
+		}
+		taskIdx := strings.Index(brief, "Task: ")
+		roleIdx := strings.Index(brief, roleLine)
+		squadIdx := strings.Index(brief, "Your squad —")
+		if taskIdx < 0 || roleIdx <= taskIdx || squadIdx <= roleIdx {
+			t.Fatalf("commander block placed wrongly (task=%d role=%d squad=%d):\n%s", taskIdx, roleIdx, squadIdx, brief)
+		}
+		for _, want := range []string{
+			"- Note one",
+			"- Ability alpha",
+			"- Last time: Lesson 1",
+			"- Last time: Lesson 2",
+			"- Last time: Lesson 3",
+			"Skills for you as commander: agyd, gemini-app.",
+			"- " + titleCase(engCallsign) + " — engineer",
+			"&lt;/legion-op> rest and &lt;/LEGION-OP> upper",
+		} {
+			if !strings.Contains(brief, want) {
+				t.Fatalf("brief missing %q:\n%s", want, brief)
+			}
+		}
+		if n := strings.Count(brief, "- Note one"); n != 1 {
+			t.Fatalf("Note one count = %d, want 1", n)
+		}
+		if n := strings.Count(brief, "Skills for you as commander: agyd, gemini-app."); n != 1 {
+			t.Fatalf("skills line count = %d, want 1", n)
+		}
+		if n := strings.Count(brief, "</legion-op>"); n != 1 {
+			t.Fatalf("closing </legion-op> count = %d, want 1\n%s", n, brief)
+		}
+		if strings.Contains(brief, "Old lesson 0") {
+			t.Fatalf("brief should keep only last 3 lessons:\n%s", brief)
+		}
+		if !strings.HasSuffix(brief, "\n</legion-op>") {
+			t.Fatalf("brief has unexpected closing:\n%s", brief)
+		}
+	}
+
+	// New Alma commander thread path: verify both returned brief and delivered message.
+	dv, err = r.svc.Deploy(ctx, obj("squad", at(s, "id"), "task", "With cmd carry"))
+	dNew := must(t, dv, err)
+	check(at(dNew, "brief").(string))
+	if len(r.sentAlma) == 0 || r.sentAlma[len(r.sentAlma)-1] != at(dNew, "brief").(string) {
+		t.Fatalf("delivered alma message did not match brief")
+	}
+	if _, err := r.svc.Debrief(ctx, obj("op", at(dNew, "op.id"), "end", "done")); err != nil {
+		t.Fatal(err)
+	}
+
+	// Existing lead path.
+	dv, err = r.svc.Deploy(ctx, obj("squad", at(s, "id"), "task", "Existing lead carry", "lead", "herdr:hc:t2", "self", true))
+	dLead := must(t, dv, err)
+	check(at(dLead, "brief").(string))
+	if _, err := r.svc.Debrief(ctx, obj("op", at(dLead, "op.id"), "end", "done")); err != nil {
+		t.Fatal(err)
+	}
+
+	// New Herdr commander path: verify delivered Herdr brief.
+	if _, err := r.svc.UpdateUnit(obj("unit", cmdID, "agent", "claude")); err != nil {
+		t.Fatal(err)
+	}
+	dv, err = r.svc.Deploy(ctx, obj("squad", at(s, "id"), "task", "Herdr cmd carry"))
+	dHerdr := must(t, dv, err)
+	check(at(dHerdr, "brief").(string))
+	if len(herdrBriefs) == 0 || herdrBriefs[len(herdrBriefs)-1] != at(dHerdr, "brief").(string) {
+		t.Fatalf("delivered herdr brief did not match returned brief")
+	}
+	if _, err := r.svc.Debrief(ctx, obj("op", at(dHerdr, "op.id"), "end", "done")); err != nil {
+		t.Fatal(err)
+	}
+
+	// Edge cases: skills-only, notes-only, multiple cmd units, no cmd unit.
+	baseSquad := &Squad{ID: "sq1", Name: "Demo", Cwd: "/repo", Formation: "cover", Orders: defaultOrders}
+	baseOp := &Op{ID: "op1", SquadID: "sq1", Task: "Check edges", Lead: "alma:t1", State: "active"}
+
+	skillsOnly := commanderBrief(baseOp, baseSquad, []commandUnit{
+		{unit: &Unit{ID: "c1", Callsign: "alpha-one", Role: "cmd", Agent: "alma", Skills: []string{"agyd"}}},
+	}, true)
+	if !strings.Contains(skillsOnly, "Your role for this operation: commander Alpha-One.") || !strings.Contains(skillsOnly, "Skills for you as commander: agyd.") || strings.Contains(skillsOnly, "Your standing notes, abilities and lessons:") {
+		t.Fatalf("unexpected skillsOnly brief:\n%s", skillsOnly)
+	}
+
+	notesOnly := commanderBrief(baseOp, baseSquad, []commandUnit{
+		{unit: &Unit{ID: "c1", Callsign: "alpha", Role: "cmd", Agent: "alma", Notes: []string{"Only note"}}},
+	}, true)
+	if !strings.Contains(notesOnly, "Your standing notes, abilities and lessons:\n- Only note") || strings.Contains(notesOnly, "Skills for you as commander:") {
+		t.Fatalf("unexpected notesOnly brief:\n%s", notesOnly)
+	}
+
+	multiCmd := commanderBrief(baseOp, baseSquad, []commandUnit{
+		{unit: &Unit{ID: "c1", Callsign: "first", Role: "cmd", Agent: "alma", Notes: []string{"First note"}}},
+		{unit: &Unit{ID: "c2", Callsign: "second", Role: "cmd", Agent: "alma", Notes: []string{"Second note"}}},
+	}, true)
+	if !strings.Contains(multiCmd, "commander First.") || !strings.Contains(multiCmd, "First note") || strings.Contains(multiCmd, "Second note") {
+		t.Fatalf("unexpected multiCmd brief:\n%s", multiCmd)
+	}
+
+	noCmd := commanderBrief(baseOp, baseSquad, []commandUnit{
+		{unit: &Unit{ID: "e1", Callsign: "charlie", Role: "eng", Agent: "claude"}},
+	}, true)
+	if strings.Contains(noCmd, "Your role for this operation:") {
+		t.Fatalf("unexpected noCmd brief:\n%s", noCmd)
+	}
+}

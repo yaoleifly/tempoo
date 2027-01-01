@@ -10,6 +10,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/llmproxy"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -173,10 +174,14 @@ func BuildTurnACPConfig(ctx context.Context, d ConfigDeps, provider *jsonx.Objec
 						return nil, err
 					}
 				}
-				env = map[string]*string{
-					"OPENAI_BASE_URL": ptr("http://localhost:" + strconv.Itoa(d.Port) + "/proxy/" + lid),
-					"OPENAI_API_KEY":  ptr(key),
+				address := "http://localhost:" + strconv.Itoa(d.Port) + "/proxy/" + lid
+				if workspacePath != "" && d.Workspace != nil {
+					// An SSH project's Codex can't reach the proxy here.
+					if host, _ := d.Workspace(ctx, workspacePath); host != "" {
+						address = llmproxy.ProviderBaseURL(typ, base)
+					}
 				}
+				env = map[string]*string{"OPENAI_BASE_URL": ptr(address), "OPENAI_API_KEY": ptr(key)}
 				linkedID = lid
 				log.Printf("[ACP] Using Responses API proxy for provider %q (%s), model %s", str(linked, "name"), typ, modelID)
 			}
@@ -186,7 +191,7 @@ func BuildTurnACPConfig(ctx context.Context, d ConfigDeps, provider *jsonx.Objec
 	authMethodID := ""
 	if env != nil {
 		if acpCommand == "codex-acp" {
-			authMethodID = "openai-api-key"
+			authMethodID = "openai-api-key" // no sign-in: CodexKeyLaunch, below
 		}
 	} else {
 		authMethodID = acpsession.AcpAuthMethodFor(acpCommand, str(provider, "acpAuthMethodId"))
@@ -221,9 +226,10 @@ func BuildTurnACPConfig(ctx context.Context, d ConfigDeps, provider *jsonx.Objec
 			cwd, _ = os.Getwd()
 		}
 	}
+	authMethodID, launchArgs, env := acpsession.CodexKeyLaunch(linkedID != "", authMethodID, spawn.Command, spawn.Args, env, d.Inspect)
 	c := &nodebridge.TurnACPConfig{
-		Command: spawn.Command, Args: spawn.Args, Cwd: cwd,
-		AuthMethodID:     acpsession.CodexAcpAuthMethodID(authMethodID, spawn.Command, spawn.Args, d.Inspect),
+		Command: spawn.Command, Args: launchArgs, Cwd: cwd,
+		AuthMethodID:     authMethodID,
 		Agent:            &nodebridge.TurnACPAgent{Command: acpCommand, Args: args},
 		APIProviderEnv:   env,
 		LinkedProviderID: linkedID,
@@ -251,6 +257,7 @@ func BuildTurnACPConfig(ctx context.Context, d ConfigDeps, provider *jsonx.Objec
 			}
 			c.Command = r.Bin
 			c.Args = remoteAgentArgs(r, remoteAgentScript(cwd, acpCommand, args, c.APIProviderEnv))
+			c.StdinFirst = remoteEnvLine(c.APIProviderEnv)
 			c.Remote = &nodebridge.TurnACPRemote{Command: acpCommand, Target: r.Name}
 			c.SpawnCwd = d.Host.Home
 			if c.SpawnCwd == "" {

@@ -494,6 +494,8 @@ fun NavBar(
     /** In a sheet, whose page starts below the status bar and has consumed
      *  its inset: the scroll edge is only as tall as the bar. */
     inSheet: Boolean = false,
+    /** Whether the bar had room for the title: a narrow one leaves it out. */
+    onTitleShown: ((Boolean) -> Unit)? = null,
 ) {
     val bar = @Composable { m: Modifier ->
         Box(
@@ -510,6 +512,7 @@ fun NavBar(
                 trailing = { CompositionLocalProvider(LocalToolbarGlass provides true) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = trailing) } },
                 principal = principal,
                 leads = titleLeads,
+                onTitleShown = onTitleShown,
             )
         }
     }
@@ -588,7 +591,7 @@ private fun Modifier.navEdgeBlur(solidUntil: Float, height: Float, base: Color):
  * ellipsis before the trailing group).
  */
 @Composable
-private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () -> Unit, trailing: @Composable () -> Unit, principal: Boolean, leads: Boolean) {
+private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () -> Unit, trailing: @Composable () -> Unit, principal: Boolean, leads: Boolean, onTitleShown: ((Boolean) -> Unit)? = null) {
     androidx.compose.ui.layout.Layout(
         contents = listOf(leading, title, trailing),
         modifier = Modifier.fillMaxSize(),
@@ -615,6 +618,7 @@ private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () 
         // trailing glyphs into the gap between the groups (OnePlus 13T).
         val t = if (room < minOf(natural, 44.dp.roundToPx())) null else t0.measure(loose.copy(maxWidth = room))
         layout(w, h) {
+            onTitleShown?.invoke(t != null)
             l.place(0, (h - l.height) / 2)
             r.place(w - r.width, (h - r.height) / 2)
             // Off-centre (no room for it in the middle) a principal item
@@ -701,12 +705,12 @@ fun IosSection(
 }
 
 /**
- * iOS 26 section headers: headline-sized, sentence case (measured 17pt;
+ * iOS 26 section headers: headline-sized, sentence case, grey (measured 17pt;
  * 20.5pt from the text's centre to the card).
  */
 @Composable
 private fun SectionHead(header: String, modifier: Modifier = Modifier) {
-    T(header, IosFont.headline, Theme.Text.primary, modifier.padding(start = SettingsGrid.cardPadX, end = SettingsGrid.cardPadX, bottom = SettingsGrid.headerBottom, top = SettingsGrid.headerTop))
+    T(header, IosFont.headline.copy(fontWeight = FontWeight.Medium), Theme.Text.secondary, modifier.padding(start = SettingsGrid.cardPadX, end = SettingsGrid.cardPadX, bottom = SettingsGrid.headerBottom, top = SettingsGrid.headerTop))
 }
 
 /** What follows a card: its footer, and the way to the next one. */
@@ -714,14 +718,13 @@ private fun SectionHead(header: String, modifier: Modifier = Modifier) {
 internal fun SectionFoot(footer: String?, modifier: Modifier = Modifier) {
     Column(modifier) {
         if (footer != null) {
-            // iOS inherits RootView's foreground (Theme.Text.primary) here, not
-            // secondaryLabel; 16pt pitch, and the next header follows closer.
+            // Grey, 16pt pitch, and nearer its own card than the next one.
             // 7.67: with Inter on SF's metrics the footnote sets 0.2pt higher
             // in its line; footers measured 0.4-1.2pt above iOS at 7.
-            T(footer, IosFont.footnote.pitch(16.sp), Theme.Text.primary, Modifier.padding(start = SettingsGrid.cardPadX, end = SettingsGrid.cardPadX, top = SettingsGrid.footerTop))
+            T(footer, IosFont.footnote.pitch(16.sp), Theme.Text.secondary, Modifier.padding(start = SettingsGrid.cardPadX, end = SettingsGrid.cardPadX, top = SettingsGrid.footerTop))
         }
         // Measured in Settings: card to card is 58pt across a header on iOS 26.
-        Spacer(Modifier.height(if (footer != null) SettingsGrid.sectionGapAfterFooter else SettingsGrid.sectionGap))
+        Spacer(Modifier.height(SettingsGrid.sectionGap))
     }
 }
 

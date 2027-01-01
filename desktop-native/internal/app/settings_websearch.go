@@ -118,153 +118,128 @@ func (a *App) settingsWebSearch(c *ui.Context, p *theme.Palette) {
 		engine = "google"
 	}
 	sgStack(c, func() {
-		sgSection(c.Key("ws-engine"), p, T("settings.webSearch.searchEngine", "Search Engine"), func() {
-			sCard(c, p, func() {
-				ui.Column(c).Children(func() {
-					sFieldLabel(c, p, T("settings.webSearch.selectEngine", "Select Search Engine"))
-					opts := []selOpt{{"google", "Google"}, {"xiaohongshu", T("settings.webSearch.xiaohongshu", "Xiaohongshu (RED)")}, {"deepseek", "DeepSeek"}, {"mcp", T("settings.webSearch.mcp", "MCP server")}}
-					if v, ok := s.sSelect(c, p, "webSearch-engine", engine, opts); ok {
-						s.set("webSearch.engine", v)
-						if v == "mcp" && s.str("webSearch.mcpServer") == "" && len(st.mcpServers) > 0 {
-							s.set("webSearch.mcpServer", st.mcpServers[0])
-						}
-					}
-					if engine == "mcp" {
-						// WebSearch and WebFetch go through the chosen server's own tools (Discord: xinmm).
-						a.webSearchLoadMCP(st)
-						cur := s.str("webSearch.mcpServer")
-						var sopts []selOpt
-						for _, n := range st.mcpServers {
-							sopts = append(sopts, selOpt{n, n})
-						}
-						if cur != "" && !slices.Contains(st.mcpServers, cur) {
-							sopts = append(sopts, selOpt{cur, cur})
-						}
-						if len(sopts) > 0 {
-							if cur == "" {
-								cur = sopts[0].value
-								s.set("webSearch.mcpServer", cur)
-							}
-							ui.Box(c).Margin(sgFieldY, 0, 0, 0).Children(func() {
-								if v, ok := s.sSelect(c, p, "webSearch-mcpServer", cur, sopts); ok {
-									s.set("webSearch.mcpServer", v)
-								}
-							})
-						} else if st.mcpLoaded {
-							ui.Text(c, T("settings.webSearch.mcpNone", "")).FontSize(textXs).LineHeight(lhXs).
-								TextColor(p.Destructive).Margin(sgFieldY, 0, 0, 0)
-						}
-					}
-					if engine == "xiaohongshu" {
-						ui.Text(c, T("settings.webSearch.xiaohongshuWarning", "")).FontSize(textXs).LineHeight(lhXs).
-							TextColor(p.Destructive).Margin(sgFieldY, 0, 0, 0)
-					}
-					if engine == "deepseek" {
-						// Search and WebFetch go through DeepSeek's APIs with the DeepSeek provider's key (Discord: me9rez).
-						sDesc(c, p, T("settings.webSearch.deepseekNote", ""), 0).Margin(sgFieldY, 0, 0, 0)
-					} else if engine == "mcp" {
-						sDesc(c, p, T("settings.webSearch.mcpNote", ""), 0).Margin(sgFieldY, 0, 0, 0)
-					} else {
-						sDesc(c, p, T("settings.webSearch.engineDescription", ""), 0).Margin(sgFieldY, 0, 0, 0)
-					}
-				})
-			})
-		})
-		sgSection(c.Key("ws-google"), p, T("settings.webSearch.googleSettings", "Google Search Settings"), func() {
-			sCard(c, p, func() {
-				webSearchText(c, p, T("settings.webSearch.googleSettingsDesc", ""))
-				ui.Row(c).Children(func() {
-					if g5Button(c.Key("ws-google-open"), p, g5Btn{v: g5Outline}, T("settings.webSearch.openGoogleSettings", "Open Google Settings")).Clicked() {
+		sGroup(c.Key("ws-engine"), p, "", func() {
+			a.webSearchEngineRows(c, p, st, engine)
+			if engine != "xiaohongshu" { // the others fall back to Google
+				sRow(c.Key("ws-google"), p, T("settings.webSearch.googleSettings", "Google settings"), T("settings.webSearch.googleSettingsDesc", ""), func() {
+					if sButton(c.Key("ws-google-open"), p, btnOutlineSm, T("settings.webSearch.openGoogleSettings", "Open…"), false).Clicked() {
 						a.gwOpenWebSearchGoogle()
 					}
 				})
+			}
+		})
+		// Sites whose pages need an account: a browser window to sign in
+		// with, whose cookies the tools then use.
+		sGroup(c.Key("ws-signin"), p, T("settings.webSearch.signIn", "Sign in to sites"), func() {
+			sRow(c.Key("ws-xhs"), p, T("settings.webSearch.xiaohongshu", "Xiaohongshu (RED)"), "", func() {
+				if sButton(c.Key("ws-xhs-open"), p, btnOutlineSm, T("settings.webSearch.openXiaohongshuSettings", "Sign in…"), false).Clicked() {
+					a.gwOpenWebSearchXiaohongshu()
+				}
+			})
+			sRow(c.Key("ws-fetch"), p, T("settings.webSearch.webFetchBrowser", "Another site"), T("settings.webSearch.webFetchBrowserDesc", ""), func() {
+				open := g2Input(c.Key("ws-url"), p, &st.url, "https://example.com", 0).Width(sTextW).Submitted()
+				if sButton(c.Key("ws-url-open"), p, btnOutlineSm, T("settings.webSearch.openWebFetchBrowser", "Sign in…"), false).Clicked() || open {
+					// window.webFetch.openBrowser(url): the sign-in window.
+					a.gwOpenWebFetchBrowser(st.url)
+				}
 			})
 		})
-		sgSection(c.Key("ws-xhs"), p, T("settings.webSearch.xiaohongshuSettings", "Xiaohongshu Settings"), func() {
-			sCard(c, p, func() {
-				webSearchText(c, p, T("settings.webSearch.xiaohongshuSettingsDesc", ""))
-				ui.Row(c).Children(func() {
-					if g5Button(c.Key("ws-xhs-open"), p, g5Btn{v: g5Outline}, T("settings.webSearch.openXiaohongshuSettings", "Open Xiaohongshu Settings")).Clicked() {
-						a.gwOpenWebSearchXiaohongshu()
-					}
-				})
-				// border-t: the hairline between a card's rows, edge to edge.
-				sgRuleLine(c, p).Margin(0, -sgCardPadX)
-				ui.Column(c).Gap(sgFieldY).Children(func() {
-					ui.Column(c).Gap(sgTextY).Children(func() {
-						ui.Text(c, T("settings.webSearch.cookieManagement", "Cookie Management")).FontSize(textSm).FontWeight(500).
-							LineHeight(lhSm).TextColor(p.Foreground)
-						sDesc(c, p, T("settings.webSearch.cookieManagementDesc", ""), 0)
-					})
-					ui.Row(c).Wrap().Gap(sgInlineX).Children(func() {
-						btn := func(key string, v g5Variant, icon *ui.SVG, label string) bool {
-							return g5Button(c.Key(key), p, g5Btn{v: v, sm: true, icon: icon, iconGap: 4.875, disabled: st.busy}, label).Clicked() && !st.busy
-						}
-						if btn("ws-export", g5Outline, siWebSearchDownload, T("settings.webSearch.exportCookies", "Export")) {
-							a.brCkExport(st)
-						}
-						if btn("ws-import", g5Outline, siWebSearchUpload, T("settings.webSearch.importCookies", "Import")) {
-							a.brCkImport(st, c.ReadClipboard())
-						}
-						if btn("ws-clear", g5DestructiveOutline, siWebSearchTrash2, T("settings.webSearch.clearCookies", "Clear")) {
-							a.brCkClear(st)
-						}
-					})
-					if st.message != "" {
-						fg := p.Foreground
-						icon := (*ui.SVG)(nil)
-						switch st.status {
-						case webSearchSuccess:
-							fg, icon = g5Green600, siWebSearchCircleCheck
-							if p.Dark {
-								fg = g5Green400
-							}
-						case webSearchError:
-							fg, icon = ui.Hex("#a46f67"), siWebSearchCircleAlert
-							if p.Dark {
-								fg = ui.Hex("#c28e8b")
-							}
-						}
-						ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-							if icon != nil {
-								ui.Icon(c, icon).Size(13, 13).TextColor(fg).Shrink(0)
-							}
-							ui.Text(c, st.message).FontSize(textSm).LineHeight(lhSm).TextColor(fg)
-						})
-					}
-				})
-			})
-		})
-		sgSection(c.Key("ws-fetch"), p, T("settings.webSearch.webFetchBrowser", "WebFetch Browser"), func() {
-			sCard(c, p, func() {
-				webSearchText(c, p, T("settings.webSearch.webFetchBrowserDesc", ""))
-				ui.Row(c).Gap(sgInlineX).Children(func() {
-					in := g5Input(c.Key("ws-url"), p, &st.url, "https://example.com").Grow(1)
-					open := in.Submitted()
-					if g5Button(c.Key("ws-url-open"), p, g5Btn{v: g5Outline}, T("settings.webSearch.openWebFetchBrowser", "Open Browser")).Clicked() {
-						open = true
-					}
-					if open {
-						// window.webFetch.openBrowser(url): the sign-in window.
-						a.gwOpenWebFetchBrowser(st.url)
-					}
-				})
-			})
-		})
-		// Alma's own search and fetch through a proxy of their own, not
-		// Settings → Network's (Discord: xinmm; server-go webSearchProxy).
 		sAdvanced(c, p, "websearch", nil, func() {
+			a.webSearchCookieRow(c, p, st)
+			// Alma's own search and fetch through a proxy of their own, not
+			// Settings → Network's (Discord: xinmm; server-go webSearchProxy).
 			sRowOf(c.Key("ws-proxy"), p, sRowSpec{
 				title: T("settings.webSearch.proxy", "Search proxy"),
 				desc:  T("settings.webSearch.proxyDesc", ""),
-				below: func() {
-					s.netSInput(c, p, "webSearch.proxy", "http://127.0.0.1:7890", false, true)
+				control: func() {
+					ui.Column(c).Width(sTextW).Children(func() {
+						s.netSInput(c, p, "webSearch.proxy", "http://127.0.0.1:7890", false, true)
+					})
 				}})
 		})
 	})
 }
 
-// webSearchText is p text-sm text-muted-foreground.
-func webSearchText(c *ui.Context, p *theme.Palette, s string) ui.Element {
-	return ui.Text(c, s).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+// webSearchEngineRows is the engine, and the MCP server it means.
+func (a *App) webSearchEngineRows(c *ui.Context, p *theme.Palette, st *webSearchState, engine string) {
+	s, T := &a.sw, i18n.T
+	row := sRowSpec{title: T("settings.webSearch.searchEngine", "Search engine")}
+	switch engine {
+	case "xiaohongshu":
+		row.alert = T("settings.webSearch.xiaohongshuWarning", "")
+	case "deepseek":
+		// Search and WebFetch go through DeepSeek's APIs with the DeepSeek provider's key (Discord: me9rez).
+		row.desc = T("settings.webSearch.deepseekNote", "")
+	case "mcp":
+		row.desc = T("settings.webSearch.mcpNote", "")
+	}
+	row.control = func() {
+		opts := []selOpt{{"google", "Google"}, {"xiaohongshu", T("settings.webSearch.xiaohongshu", "Xiaohongshu (RED)")}, {"deepseek", "DeepSeek"}, {"mcp", T("settings.webSearch.mcp", "MCP server")}}
+		if v, ok := s.rowSelect(c, p, "webSearch-engine", engine, opts); ok {
+			s.set("webSearch.engine", v)
+			if v == "mcp" && s.str("webSearch.mcpServer") == "" && len(st.mcpServers) > 0 {
+				s.set("webSearch.mcpServer", st.mcpServers[0])
+			}
+		}
+	}
+	sRowOf(c, p, row)
+	if engine != "mcp" {
+		return
+	}
+	// WebSearch and WebFetch go through the chosen server's own tools (Discord: xinmm).
+	a.webSearchLoadMCP(st)
+	cur := s.str("webSearch.mcpServer")
+	var opts []selOpt
+	for _, n := range st.mcpServers {
+		opts = append(opts, selOpt{n, n})
+	}
+	if cur != "" && !slices.Contains(st.mcpServers, cur) {
+		opts = append(opts, selOpt{cur, cur})
+	}
+	server := sRowSpec{title: T("settings.webSearch.mcp", "MCP server")}
+	if len(opts) > 0 {
+		if cur == "" {
+			cur = opts[0].value
+			s.set("webSearch.mcpServer", cur)
+		}
+		server.control = func() {
+			if v, ok := s.rowSelect(c, p, "webSearch-mcpServer", cur, opts); ok {
+				s.set("webSearch.mcpServer", v)
+			}
+		}
+	} else if st.mcpLoaded {
+		server.alert = T("settings.webSearch.mcpNone", "")
+		server.control = func() {
+			if sButton(c.Key("ws-mcp-add"), p, btnOutlineSm, T("settings.webSearch.mcpOpen", "Open MCP servers"), false).Clicked() {
+				a.openSettingsTab("mcp", "")
+			}
+		}
+	}
+	sRowOf(c.Key("ws-mcp"), p, server)
+}
+
+// webSearchCookieRow carries Xiaohongshu's cookies through the clipboard.
+func (a *App) webSearchCookieRow(c *ui.Context, p *theme.Palette, st *webSearchState) {
+	T := i18n.T
+	row := sRowSpec{
+		title: T("settings.webSearch.cookieManagement", "Xiaohongshu cookies"),
+		desc:  T("settings.webSearch.cookieManagementDesc", ""),
+	}
+	if st.message != "" {
+		if row.desc = st.message; st.status == webSearchError {
+			row.desc, row.alert = "", st.message
+		}
+	}
+	row.control = func() {
+		if sButton(c.Key("ws-export"), p, btnOutlineSm, T("settings.webSearch.exportCookies", "Export"), st.busy).Clicked() && !st.busy {
+			a.brCkExport(st)
+		}
+		if sButton(c.Key("ws-import"), p, btnOutlineSm, T("settings.webSearch.importCookies", "Import"), st.busy).Clicked() && !st.busy {
+			a.brCkImport(st, c.ReadClipboard())
+		}
+		if sButton(c.Key("ws-clear"), p, btnDanger, T("settings.webSearch.clearCookies", "Clear"), st.busy).Clicked() && !st.busy {
+			a.brCkClear(st)
+		}
+	}
+	sRowOf(c.Key("ws-cookies"), p, row)
 }

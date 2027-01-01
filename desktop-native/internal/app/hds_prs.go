@@ -109,9 +109,9 @@ func (a *App) hdsPollPRs(sel hdsSel) {
 			h.busy = false
 			switch {
 			case err != nil:
-			case r.Status == 404 || (r.OK && r.JSON == nil):
+			case hdsNoRoute(r):
 				h.off = true // an older Alma
-			case r.OK:
+			case r.OK && r.JSON != nil:
 				m, _ := r.JSON.(map[string]any)
 				raw, _ := m["prs"].(map[string]any)
 				next := map[string]hdsPR{}

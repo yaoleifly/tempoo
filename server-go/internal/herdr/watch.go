@@ -478,7 +478,7 @@ func (ws *TaskWatches) Watch(w *jsonx.Object) {
 			prev.Set("stalled", false)
 		}
 		// Options given again (a later follow) replace the ones it had.
-		for _, k := range []string{"nudgeMs", "maxNudges", "projectId"} {
+		for _, k := range []string{"nudgeMs", "maxNudges", "projectId", "botId", "roomThreadId", "account"} {
 			if v, ok := w.Get(k); ok {
 				prev.Set(k, v)
 			}
@@ -492,6 +492,116 @@ func (ws *TaskWatches) Watch(w *jsonx.Object) {
 		ws.set(pane, n)
 	}
 	ws.save()
+}
+
+// watchFailedTargets returns the deduplicated list of failed (agent[:account])
+// keys recorded on watch w.
+func watchFailedTargets(w *jsonx.Object) []string {
+	if w == nil {
+		return nil
+	}
+	arr, ok := w.Val("failedTargets").([]any)
+	if !ok {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, x := range arr {
+		if s, ok := x.(string); ok {
+			s = strings.ToLower(strings.TrimSpace(s))
+			if s != "" && !seen[s] {
+				seen[s] = true
+				out = append(out, s)
+			}
+		}
+	}
+	return out
+}
+
+// watchHandoffCount returns how many times watch w has been handed off.
+func watchHandoffCount(w *jsonx.Object) int {
+	if w == nil {
+		return 0
+	}
+	n := numOf(w, "handoffCount")
+	if math.IsNaN(n) || n < 0 {
+		return 0
+	}
+	return int(n)
+}
+
+// Transfer atomically migrates a watch from oldPane to newPane after a
+// failover handoff, preserving the original task, follower thread, bot/room
+// ownership, and options while recording the failed target and handoff history.
+// Returns the new cloned watch, or nil if oldPane is not watched.
+func (ws *TaskWatches) Transfer(oldPane, newPane, newAgent, newAccount, newWorkspace, newWorkspaceID, fromAgent, fromAccount, reason string) *jsonx.Object {
+	ws.mu.Lock()
+	defer ws.unlock()
+	prev := ws.get(oldPane)
+	if prev == nil || newPane == "" {
+		return nil
+	}
+	now := ws.now()
+	n := prev.Clone()
+	n.Set("paneId", newPane)
+	if newAgent != "" {
+		n.Set("agent", newAgent)
+	}
+	if newAccount != "" {
+		n.Set("account", newAccount)
+	} else {
+		n.Delete("account")
+	}
+	if newWorkspace != "" {
+		n.Set("workspace", newWorkspace)
+	}
+	if newWorkspaceID != "" {
+		n.Set("workspaceId", newWorkspaceID)
+	}
+	n.Set("stops", 0.0)
+	n.Set("stalled", false)
+	n.Set("activeAt", now)
+	n.Set("handoffCount", float64(watchHandoffCount(prev)+1))
+
+	failed := watchFailedTargets(prev)
+	if fk := TargetKey(fromAgent, fromAccount); fk != "" {
+		found := false
+		for _, x := range failed {
+			if x == fk {
+				found = true
+				break
+			}
+		}
+		if !found {
+			failed = append(failed, fk)
+		}
+	}
+	if len(failed) > 0 {
+		fa := make([]any, len(failed))
+		for i, x := range failed {
+			fa[i] = x
+		}
+		n.Set("failedTargets", fa)
+	}
+
+	hist, _ := n.Val("handoffHistory").([]any)
+	entry := obj("fromPane", oldPane, "fromAgent", fromAgent, "toPane", newPane, "toAgent", newAgent, "reason", reason, "at", now)
+	if fromAccount != "" {
+		entry.Set("fromAccount", fromAccount)
+	}
+	if newAccount != "" {
+		entry.Set("toAccount", newAccount)
+	}
+	hist = append(hist, entry)
+	if len(hist) > 10 {
+		hist = hist[len(hist)-10:]
+	}
+	n.Set("handoffHistory", hist)
+
+	ws.delete(oldPane)
+	ws.set(newPane, n)
+	ws.save()
+	return cloneWatch(n)
 }
 
 // All is all: every watch, in the order they were made.
@@ -993,6 +1103,15 @@ type TaskStop struct {
 	// TransportError: it stopped on a network error that was retried this
 	// many times, and still failed.
 	TransportError *TransportFailure
+	// FailoverSignal is set when the chat stopped because of a usage limit,
+	// logout/auth failure, account ban/suspension, or billing exhaustion.
+	FailoverSignal *FailoverSignal
+	// FailoverCandidates are viable alternate (agent, account) targets right now.
+	FailoverCandidates []FailoverCandidate
+	// FailoverSkipped are excluded targets (e.g. exhausted quota, already failed).
+	FailoverSkipped []FailoverCandidate
+	// AutoFailoverError notes why automatic server-side handoff did not run or failed.
+	AutoFailoverError string
 }
 
 // TransportFailure is a stop's transportError.
@@ -1061,6 +1180,65 @@ func StopBrief(stop TaskStop) string {
 	if stop.Prompt != nil {
 		lines = append(lines, "", "On its screen, waiting for a choice:", promptText(stop.Prompt))
 	}
+	if hist, ok := w.Val("handoffHistory").([]any); ok && len(hist) > 0 {
+		var steps []string
+		for _, raw := range hist {
+			if h, ok := raw.(*jsonx.Object); ok {
+				fromA, _ := h.Val("fromAgent").(string)
+				toA, _ := h.Val("toAgent").(string)
+				why, _ := h.Val("reason").(string)
+				steps = append(steps, fmt.Sprintf("%s -> %s (%s)", fromA, toA, why))
+			}
+		}
+		if len(steps) > 0 {
+			lines = append(lines, "", "Automatic handoff history on this task: "+strings.Join(steps, "; ")+". The chat card posted with any user-facing reply now opens "+pane+".")
+		}
+	}
+	if sig := stop.FailoverSignal; sig != nil {
+		kindDesc := "hit a usage limit"
+		switch sig.Kind {
+		case AccountErrorLoggedOut:
+			kindDesc = "was logged out / failed authentication"
+		case AccountErrorBanned:
+			kindDesc = "was blocked / suspended / banned"
+		case AccountErrorBilling:
+			kindDesc = "ran out of billing credits"
+		}
+		detail := "This coding agent " + kindDesc
+		if sig.UsageLimit != nil && sig.UsageLimit.ResetText != "" {
+			detail += " (resets " + sig.UsageLimit.ResetText + ")"
+		}
+		if sig.Message != "" {
+			detail += ": " + clipUTF16(sig.Message, 280)
+		}
+		lines = append(lines, "", detail)
+		if stop.AutoFailoverError != "" {
+			lines = append(lines, "Automatic handoff could not complete: "+stop.AutoFailoverError)
+		}
+		if len(stop.FailoverCandidates) > 0 {
+			var opts []string
+			for i, c := range stop.FailoverCandidates {
+				if i >= 5 {
+					break
+				}
+				opts = append(opts, "  - "+formatCandidateLabel(c)+": `"+formatCandidateCmd(pane, c)+"`")
+			}
+			lines = append(lines, "Available backup coding agents/accounts on this computer (ranked):", strings.Join(opts, "\n"))
+		} else {
+			none := "No other healthy coding agent or account is currently available to hand off to."
+			if len(stop.FailoverSkipped) > 0 {
+				var why []string
+				for i, c := range stop.FailoverSkipped {
+					if i >= 5 {
+						break
+					}
+					why = append(why, formatCandidateLabel(c)+" ("+c.ExcludedReason+")")
+				}
+				none += " Checked: " + strings.Join(why, "; ") + "."
+			}
+			lines = append(lines, none)
+		}
+	}
 	lines = append(lines,
 		"",
 		DoneMeans,
@@ -1070,6 +1248,19 @@ func StopBrief(stop TaskStop) string {
 		"2. It stopped short of that: it reports its part done but the rest is not (committed but not merged, a PR open, merged but not released, released but not checked), or it stopped mid-way. Do NOT tell the user it is done. Send it the next step: `alma herdr send --pane "+pane+" \"<the next step, e.g. merge the PR, then release and check the release worked>\"`. Then reply exactly \"(no output)\": you will hear from this chat again when it next stops.",
 		"3. It stopped to ask something or wait for a go-ahead (\"should I…?\", \"which one?\", a permission prompt, a plan to approve). Answer it yourself, the way the user would, from the task, the conversation and sensible defaults: pick the option that keeps the task moving toward done. Answer a choice on screen with `alma herdr answer --pane "+pane+" --option <n>` (add `--text \"<words>\"` for a \"Type something\" row); answer a question in its reply with `alma herdr send --pane "+pane+" \"<answer>\"`. Then reply exactly \"(no output)\".",
 		"4. It asks something only the user can decide: their taste or a real choice between outcomes, credentials or accounts, money, anything destructive or hard to undo (deleting data, force-pushing), or the task is ambiguous enough that guessing would waste the work. Merging, releasing and checking a release are not such questions when the user counts them as part of done. Then reply with the question to the user, short, in their language, with the options if there are any. That reply is texted to them.",
+	)
+	if stop.FailoverSignal != nil {
+		if len(stop.FailoverCandidates) > 0 {
+			lines = append(lines,
+				"5. The current coding agent cannot continue (quota exhausted, logged out, banned, or billing depleted) and a backup agent/account is listed above. Hand off immediately so the task finishes instead of stalling: run `"+formatCandidateCmd(pane, stop.FailoverCandidates[0])+"` (or another listed backup). That transfers the watch to the new chat automatically. Then reply exactly \"(no output)\" — do not bother the user while the backup finishes the work.",
+			)
+		} else {
+			lines = append(lines,
+				"5. Because this coding agent is blocked on quota/login/account and NO backup coding agent or account is available right now, tell the user (4) in 1–2 short lines in their language what failed and that no backup coding agent is available, so they can log in, switch accounts, or top up.",
+			)
+		}
+	}
+	lines = append(lines,
 		"",
 		"A reply you text the user (1 or 4) is posted with this chat's card under it, which opens "+pane+": name the chat in words (what it worked on, its workspace), not by its pane id.",
 		"",

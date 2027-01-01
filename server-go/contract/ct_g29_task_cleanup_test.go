@@ -13,7 +13,7 @@ import (
 // G29, taskManager's startup cleanup without Node: contract.sh seeds
 // tasks.json with a resumed, a running and a created task (TestCtAgentsB35's
 // ct-agent-*). A fresh lazy server settles them in Go as it boots — status
-// completed, the "Process terminated on app restart" failure — so the
+// failed, the "Process terminated on app restart" failure — so the
 // agents reads are Go's and Node stays down; the Node woken after loads the
 // settled file and answers the list byte for byte as Go did. With
 // ALMA_NODE_TASK_CLEANUP=1 the file is left to Node, and the first agents
@@ -57,7 +57,7 @@ func TestCtG29TaskCleanup(t *testing.T) {
 	for _, id := range []string{"ct-agent-resumed", "ct-agent-running", "ct-agent-created"} {
 		r := byID[id]
 		res, _ := r["result"].(map[string]any)
-		if r == nil || r["status"] != "completed" || res["success"] != false || res["error"] != "Process terminated on app restart" || res["result"] != "" {
+		if r == nil || r["status"] != "failed" || res["success"] != false || res["error"] != "Process terminated on app restart" || res["result"] != "" {
 			t.Errorf("%s = %v", id, r)
 		}
 	}

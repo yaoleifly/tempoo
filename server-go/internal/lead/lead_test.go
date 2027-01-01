@@ -416,6 +416,11 @@ func (h fakeHerdr) Start(_ context.Context, body *jsonx.Object) (string, error) 
 		f.panes = append(f.panes, Pane{ID: "w1:p99", Agent: agent, AgentStatus: "blocked"})
 		return "", errors.New("that chat is waiting on the user; answer it first, or open a new chat")
 	}
+	if body.Val("title") == "Trust" {
+		// Another new chat opened meanwhile: only the message names this one.
+		f.panes = append(f.panes, Pane{ID: "hc:t41", Agent: agent, AgentStatus: "idle"}, Pane{ID: "hc:t42", Agent: agent, AgentStatus: "blocked"})
+		return "", errors.New("not_started: the agent didn't start on it. Look at that chat (`alma herdr read --pane hc:t42`): the task may still be sitting in its input box")
+	}
 	if p := str(body.Val("pane")); p != "" {
 		return p, nil
 	}
@@ -633,6 +638,13 @@ func TestBlockedNewChatNeedsUser(t *testing.T) {
 	r.svc.Sweep(r.ctx)
 	l := must(r.svc.Links(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
 	expectAt(t, l, map[string]any{"children.0.state": "needs_you"})
+}
+
+func TestNewChatNamedInBackticks(t *testing.T) {
+	r := newRig(t)
+	must(r.svc.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	c := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","agent":"codex","title":"Trust","brief":"b"}`)))
+	expectAt(t, c, map[string]any{"ref": "herdr:hc:t42", "n": 1})
 }
 
 func TestSendHerdrRefusedMidTurn(t *testing.T) {
@@ -853,8 +865,8 @@ func TestReadAndTargets(t *testing.T) {
 		t.Fatalf("text %q", rd.Val("text"))
 	}
 	tg := r.svc.Targets(r.ctx, obj(t, `{"ref":"alma:lead1"}`))
-	if got := len(at(tg, "agents").([]any)); got != 11 {
-		t.Fatalf("agents count = %d, want 11: %s", got, js(tg))
+	if got := len(at(tg, "agents").([]any)); got != 12 {
+		t.Fatalf("agents count = %d, want 12: %s", got, js(tg))
 	}
 	expectAt(t, tg, map[string]any{
 		"agents.0.id": "alma", "agents.1.id": "claude", "agents.2.id": "codex", "agents.2.installed": true,
@@ -865,6 +877,7 @@ func TestReadAndTargets(t *testing.T) {
 		"agents.8.id": "hermes", "agents.8.label": "Hermes",
 		"agents.9.id": "agy", "agents.9.label": "Antigravity",
 		"agents.10.id": "grok", "agents.10.label": "Grok Build",
+		"agents.11.id": "codebuddy", "agents.11.label": "CodeBuddy Code",
 		"computer": nil, "cwd": "/code/app", "projectId": "ws1", "defaultAgent": "claude",
 		"computers.0.label":       "mac1",
 		"computers.0.agents.0.id": "claude", "computers.0.agents.0.installed": true,
@@ -918,7 +931,7 @@ func TestTargetsPerComputerProbeAndAllCodingAgents(t *testing.T) {
 	})
 	// All newly added Herdr coding agents can be spawned and handed off to.
 	r.f.threads["lead1"].messages = []Message{{"user", "Ship it"}}
-	for _, ag := range []string{"omp", "amp", "opencode", "devin", "hermes", "grok"} {
+	for _, ag := range []string{"omp", "amp", "opencode", "devin", "hermes", "grok", "codebuddy"} {
 		c := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","agent":"`+ag+`","title":"Task `+ag+`","brief":"do it"}`)))
 		expectAt(t, c, map[string]any{"agent": ag, "kind": "herdr"})
 		ho := must(r.svc.Handoff(r.ctx, obj(t, `{"from":"alma:lead1","to":{"agent":"`+ag+`"},"note":"go"}`)))
@@ -1982,6 +1995,7 @@ func TestSpawnCodingAgentEffortForwardingAndValidation(t *testing.T) {
 		{"omp", "", "off", []string{"--thinking", "off"}},
 		{"agy", "", "max", []string{"--effort", "max"}},
 		{"grok", "", "high", []string{"--reasoning-effort", "high"}},
+		{"codebuddy", "", "max", []string{"--effort", "max"}},
 	}
 	for _, tc := range cases {
 		sp := jsonx.NewObject()

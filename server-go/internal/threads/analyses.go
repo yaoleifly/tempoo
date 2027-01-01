@@ -236,6 +236,10 @@ func (s *Service) runAnalysisSection(threadID string, sec analysisSection, body 
 	if run == nil {
 		return answer("fallback", "off")
 	}
+	rest, rests := pickRestKey(sec.key, body, wait)
+	if rests && s.pickRests.resting(rest) {
+		return answer("timeout", true)
+	}
 	// The section's model calls name the turn's chat as x-session-id, as
 	// Node's analyses inside prepareTurnRequest's runInLlmSession do.
 	ctx, cancel := context.WithCancel(toolgen.WithSession(context.Background(), threadID))
@@ -298,6 +302,9 @@ func (s *Service) runAnalysisSection(threadID string, sec analysisSection, body 
 		if final == nil { // ended with neither: Node's would have thrown (→ null)
 			return answer("fallback", "no result")
 		}
+		if rests {
+			s.pickRests.outcome(rest, false)
+		}
 		return final
 	case <-timer.C:
 		mu.Lock()
@@ -308,6 +315,9 @@ func (s *Service) runAnalysisSection(threadID string, sec analysisSection, body 
 		}
 		timedOut = true
 		mu.Unlock()
+		if rests {
+			s.pickRests.outcome(rest, true)
+		}
 		log.Printf("[turn-analyses] %s: %s timed out after %s, continuing without it", threadID, sec.key, wait)
 		data := jsonx.NewObject()
 		data.Set("threadId", threadID)

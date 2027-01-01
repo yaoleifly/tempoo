@@ -14,7 +14,8 @@ import { HerdrRpcError, ipcPath, socketPresent } from './client';
 /**
  * Where a herdr-core session listens, the way `hc` works it out:
  * `HC_SOCKET`, the `socket` in herdr-core's config.toml, then
- * `$XDG_RUNTIME_DIR/herdr-core`, then the state directory (`XDG_STATE_HOME`,
+ * `$XDG_RUNTIME_DIR/herdr-core` (`/run/user/<uid>` on a Linux where it isn't
+ * set), then the state directory (`XDG_STATE_HOME`,
  * else `~/.local/state`), each holding a folder per session with
  * `<session>.sock` in it. A session Alma has no name for (Herdr.app started
  * with its own `HC_SESSION`) is found by looking in those folders, after the
@@ -23,7 +24,8 @@ import { HerdrRpcError, ipcPath, socketPresent } from './client';
 export function herdrCoreSocketCandidates(
     envs: NodeJS.ProcessEnv[],
     platform: NodeJS.Platform = process.platform,
-    listPipes: () => string[] = windowsPipes
+    listPipes: () => string[] = windowsPipes,
+    runtimeDir: () => string | undefined = userRuntimeDir
 ): string[] {
     const out: string[] = [];
     const roots: string[] = [];
@@ -53,7 +55,8 @@ export function herdrCoreSocketCandidates(
         const configured = configuredSocket(env);
         if (configured) out.push(configured);
         const session = env.HC_SESSION && /^[\w.-]+$/.test(env.HC_SESSION) ? env.HC_SESSION : 'default';
-        for (const base of [env.XDG_RUNTIME_DIR, env.XDG_STATE_HOME]) {
+        const run = env.XDG_RUNTIME_DIR || (platform === 'linux' ? runtimeDir() : undefined);
+        for (const base of [run, env.XDG_STATE_HOME]) {
             if (!base) continue;
             roots.push(path.join(base, 'herdr-core'));
             out.push(path.join(base, 'herdr-core', session, `${session}.sock`));
@@ -66,6 +69,16 @@ export function herdrCoreSocketCandidates(
     out.push(path.join(stateRoot, 'default', 'default.sock'));
     for (const root of roots) out.push(...sessionSockets(root));
     return [...new Set(out)];
+}
+
+/** systemd's folder for this user, where herdr-core listens when it is started without XDG_RUNTIME_DIR. */
+function userRuntimeDir(): string | undefined {
+    const dir = `/run/user/${process.getuid?.()}`;
+    try {
+        return fs.statSync(dir).isDirectory() ? dir : undefined;
+    } catch {
+        return undefined;
+    }
 }
 
 /** The named pipes open on this Windows machine. */

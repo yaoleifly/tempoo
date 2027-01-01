@@ -72,7 +72,6 @@ class L10nTest {
     @Test fun botsAndRoomsStrings() {
         val t = table()
         assertEquals("机器人与房间", t.lookup("Bots & Rooms"))
-        assertEquals("个人机器人与房间", t.lookup("Personal Bots & Rooms"))
         assertEquals("协作房间", t.lookup("Collaborative Bot Rooms"))
         assertEquals("被 @ 时回复", t.lookup("On @mention"))
         assertEquals("2 个机器人 · 1 个房间", t.lookup("2 bots · 1 rooms"))

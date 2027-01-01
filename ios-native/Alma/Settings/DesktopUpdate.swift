@@ -61,12 +61,12 @@ struct DesktopUpdateRows: View {
     var body: some View {
         if let u = app.desktopUpdate {
             if let current = u.current {
-                LabeledContent("Alma on the Computer", value: current)
+                LabeledContent("Alma on the computer", value: current)
             }
             if app.desktopRestarting != nil {
                 HStack(spacing: SettingsGrid.inlineGapX) {
                     ProgressView().controlSize(.small)
-                    Text("Restarting to Update…").foregroundStyle(.secondary)
+                    Text("Restarting to update…").foregroundStyle(.secondary)
                 }
             } else if u.ready {
                 Button {
@@ -74,7 +74,7 @@ struct DesktopUpdateRows: View {
                     confirming = true
                 } label: {
                     HStack {
-                        Text("Restart to Update")
+                        Text("Restart to update")
                         Spacer()
                         if let v = u.version { Text(verbatim: v).foregroundStyle(.secondary) }
                     }
@@ -98,7 +98,7 @@ struct DesktopUpdateRows: View {
                     app.downloadDesktopUpdate()
                 } label: {
                     HStack {
-                        Text("Download Update")
+                        Text("Download update")
                         Spacer()
                         if let v = u.version { Text(verbatim: v).foregroundStyle(.secondary) }
                     }
@@ -106,7 +106,7 @@ struct DesktopUpdateRows: View {
             } else if u.downloading {
                 VStack(alignment: .leading, spacing: SettingsGrid.stackGapY) {
                     HStack {
-                        Text("Downloading Update")
+                        Text("Downloading update")
                         Spacer()
                         if let p = u.percent { Text(verbatim: "\(Int(p))%").foregroundStyle(.secondary).monospacedDigit() }
                     }
@@ -118,12 +118,12 @@ struct DesktopUpdateRows: View {
                     Task { checkError = await app.checkDesktopUpdate() }
                 } label: {
                     HStack {
-                        Text("Check for Updates")
+                        Text("Check for updates")
                         Spacer()
                         if u.checking {
                             ProgressView().controlSize(.small)
                         } else if u.upToDate {
-                            Text("Up to Date").foregroundStyle(.secondary)
+                            Text("Up to date").foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -151,7 +151,7 @@ struct UpdateAllDevicesRow: View {
             confirming = true
         } label: {
             HStack {
-                Label("Update All Devices", systemImage: "arrow.down.circle")
+                Label("Update all devices", systemImage: "arrow.down.circle")
                 Spacer()
                 if let p = app.updatingAll {
                     ProgressView().controlSize(.small)
@@ -162,7 +162,7 @@ struct UpdateAllDevicesRow: View {
         .accessibilityIdentifier("settings.updateAll")
         .disabled(app.updatingAll != nil)
         .confirmationDialog("Update Alma on all your devices?", isPresented: $confirming, titleVisibility: .visible) {
-            Button("Update All") {
+            Button("Update all") {
                 Task {
                     let outcomes = await app.updateAllDevices()
                     guard !outcomes.isEmpty else { return }
@@ -174,7 +174,7 @@ struct UpdateAllDevicesRow: View {
         } message: {
             Text("Each one downloads its update and restarts on it. A reply being written there stops.")
         }
-        .alert("Update All Devices", isPresented: Binding(get: { summary != nil }, set: { if !$0 { summary = nil } })) {
+        .alert("Update all devices", isPresented: Binding(get: { summary != nil }, set: { if !$0 { summary = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(summary ?? "")
@@ -214,7 +214,7 @@ private struct DesktopRestartConfirmation: ViewModifier {
     func body(content: Content) -> some View {
         content
             .confirmationDialog(title, isPresented: $isPresented, titleVisibility: .visible) {
-                Button("Restart Now") {
+                Button("Restart now") {
                     asking = true
                     Task {
                         let r = await app.installDesktopUpdate()
@@ -253,13 +253,19 @@ private struct DesktopRestartConfirmation: ViewModifier {
     }
 }
 
-/// A small dot on the Settings button while the computer has an update.
+/// A small dot on the Settings button while the computer has an update, or
+/// needs signing in to the relay again.
 struct DesktopUpdateDot: ViewModifier {
     @AppEnvironment private var app
 
+    private var needed: Bool {
+        if app.relaySignIn?.needsSignIn == true { return true }
+        return app.desktopUpdate?.needsAttention == true && app.desktopRestarting == nil
+    }
+
     func body(content: Content) -> some View {
         content.overlay(alignment: .topTrailing) {
-            if app.desktopUpdate?.needsAttention == true, app.desktopRestarting == nil {
+            if needed {
                 Circle()
                     .fill(Theme.accent)
                     .frame(width: 7, height: 7)

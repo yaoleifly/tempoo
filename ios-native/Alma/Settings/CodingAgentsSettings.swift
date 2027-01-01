@@ -190,7 +190,7 @@ struct CodingAgentsSettings: View {
                 Text("Update Alma on your computer to do this from here.").foregroundStyle(Theme.Text.secondary)
             case .failed(let why):
                 Text(why).foregroundStyle(Theme.Text.secondary)
-                Button("Try Again") { Task { await model.load(app.api) } }
+                Button("Try again") { Task { await model.load(app.api) } }
             case .ready:
                 let there = model.agents.filter(\.installed)
                 let others = model.agents.filter { !$0.installed }
@@ -198,19 +198,19 @@ struct CodingAgentsSettings: View {
                     Section { ForEach(there) { row($0) } }
                 }
                 if !others.isEmpty {
-                    Section("Not Installed") { ForEach(others) { row($0) } }
+                    Section("Not installed") { ForEach(others) { row($0) } }
                 }
                 if let problem = model.problem {
                     Text(problem).font(.footnote).foregroundStyle(Theme.Text.destructive)
                 }
             }
         }
-        .navigationTitle("Coding Agents")
+        .navigationTitle("Coding agents")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if model.outdated.count > 1 {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Update All") { update(model.outdated.map(\.kind)) }
+                    Button("Update all") { update(model.outdated.map(\.kind)) }
                         .accessibilityIdentifier("agents.updateAll")
                 }
             }
@@ -269,7 +269,7 @@ private struct CodingAgentRow: View {
                 if agent.phase != "queued" { ProgressView().controlSize(.small) }
             }
         } else if agent.failed {
-            action("Try Again")
+            action("Try again")
         } else if !agent.installed {
             action("Install")
         } else if agent.update {

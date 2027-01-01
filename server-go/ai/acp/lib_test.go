@@ -5,9 +5,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -155,7 +158,7 @@ func TestToolProxy(t *testing.T) {
 	port := host.Port()
 	env, _ := mustGet(cfg, "env").([]any)
 	if cfg.GetString("name") != "acp-tool-proxy" || cfg.GetString("command") != NodeBinary() ||
-		jsjson.MarshalString(env) != `[{"name":"ACP_TOOL_PROXY_PORT","value":"`+jsjson.MarshalString(port)+`"}]` {
+		jsjson.MarshalString(env) != `[{"name":"ACP_TOOL_PROXY_PORT","value":"`+jsjson.MarshalString(port)+`"},{"name":"ACP_TOOL_PROXY_TOKEN","value":"`+host.token+`"}]` {
 		t.Fatalf("config %s", jsjson.MarshalString(cfg))
 	}
 
@@ -164,7 +167,7 @@ func TestToolProxy(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- RunToolProxyRuntime(ctx, port, inR, outW, io.Discard) }()
+	go func() { done <- RunToolProxyRuntime(ctx, port, host.token, inR, outW, io.Discard) }()
 	rpc := lineRPC{inW, bufio.NewReader(outR)}
 
 	for _, c := range []struct{ req, want string }{
@@ -199,6 +202,98 @@ func TestToolProxy(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("runtime did not exit on EOF")
+	}
+}
+
+// The tool proxy answers only the runtime it was started for.
+func TestToolProxyToken(t *testing.T) {
+	ran := make(chan struct{}, 8)
+	host := NewToolProxyHost("")
+	host.RegisterTool(Tool{Name: "echo", Execute: func(any, ai.ToolExecutionOptions) (any, error) {
+		ran <- struct{}{}
+		return "ok", nil
+	}})
+	if _, err := host.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer host.Stop()
+	if other := NewToolProxyHost(""); len(host.token) < 20 || other.token == host.token {
+		t.Fatalf("tokens %q %q", host.token, other.token)
+	}
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(host.Port()))
+	ask := func(line string) string {
+		c, err := net.Dial("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+		_, _ = io.WriteString(c, line+"\n")
+		got, err := bufio.NewReader(c).ReadString('\n')
+		var ne net.Error
+		if errors.As(err, &ne) && ne.Timeout() {
+			t.Errorf("%s: the connection stayed open", line)
+		}
+		return strings.TrimSpace(got)
+	}
+	call := `{"jsonrpc":"2.0","id":"r-1","method":"callHandler","params":{"name":"echo","args":{}}`
+	for _, line := range []string{
+		call + `}`,
+		call + `,"token":""}`,
+		call + `,"token":"` + host.token[1:] + `"}`,
+		call + `,"token":1}`,
+		`{"jsonrpc":"2.0","id":"r-1","method":"getTools"}`,
+		"POST / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n" + call + `,"token":"` + host.token + `"}`,
+	} {
+		if got := ask(line); got != "" {
+			t.Errorf("%s\n answered %s", line, got)
+		}
+	}
+	if len(ran) != 0 {
+		t.Error("a stranger ran the tool")
+	}
+	if got := ask(call + `,"token":"` + host.token + `"}`); !strings.Contains(got, `"text":"ok"`) || len(ran) != 1 {
+		t.Errorf("with the token: %s", got)
+	}
+}
+
+// The runtime itself, as the agent launches it on node.
+func TestToolProxyRuntimeOnNode(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("no node")
+	}
+	host := NewToolProxyHost("")
+	host.RegisterTool(Tool{Name: "echo", Execute: func(input any, _ ai.ToolExecutionOptions) (any, error) {
+		return "echo:" + jsjson.MarshalString(input), nil
+	}})
+	cfg, err := host.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Stop()
+	args := []string{}
+	for _, a := range mustGet(cfg, "args").([]any) {
+		args = append(args, a.(string))
+	}
+	cmd := exec.Command(cfg.GetString("command"), args...)
+	cmd.Env = os.Environ()
+	for _, e := range mustGet(cfg, "env").([]any) {
+		cmd.Env = append(cmd.Env, e.(*jsjson.Object).GetString("name")+"="+e.(*jsjson.Object).GetString("value"))
+	}
+	in, _ := cmd.StdinPipe()
+	out, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	rpc := lineRPC{in, bufio.NewReader(out)}
+	for _, c := range []struct{ req, want string }{
+		{`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`, `"name":"echo"`},
+		{`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"echo","arguments":{"x":1}}}`, `echo:{\"x\":1}`},
+	} {
+		if got := rpc.call(t, c.req); !strings.Contains(got, c.want) {
+			t.Errorf("%s\n got %s\nwant %s", c.req, got, c.want)
+		}
 	}
 }
 
@@ -306,7 +401,7 @@ func TestNodeBinaryPrefersBundledNode(t *testing.T) {
 	if got := NodeBinary(); got != bin {
 		t.Fatalf("NodeBinary() = %q, want %q", got, bin)
 	}
-	if got := NodeToolProxyServer("p", 1).GetString("command"); got != bin {
+	if got := NodeToolProxyServer("p", 1, "t").GetString("command"); got != bin {
 		t.Fatalf("tool proxy command %q, want %q", got, bin)
 	}
 	t.Setenv("ALMA_NODE_BIN", filepath.Join(dir, "missing"))

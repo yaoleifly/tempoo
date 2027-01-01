@@ -14,7 +14,7 @@ import { databaseService } from '../database-sqlite';
 import { createTask, type TaskRecord, type TaskResult, type SubagentType } from './taskManager';
 import { executeAgentWithCurrentModel } from './agentExecutor';
 import { syncTaskStatusToCrew, syncTaskResultToCrew } from './agentCrewService';
-import { buildPlannerPrompt, buildGeneratorPrompt, buildEvaluatorPrompt, buildSummaryPrompt } from './harnessPrompts';
+import { buildPlannerPrompt, buildGeneratorPrompt, buildEvaluatorPrompt, buildMissionSummary } from './harnessPrompts';
 import { settleEvaluation } from './harnessGrading';
 import {
     getMissionArtifactDir,
@@ -585,7 +585,7 @@ export async function runMissionHarness(config: MissionHarnessConfig): Promise<{
 
         // Phase 5: Completion
         const allPassed = sprintResults.every(r => r.passed);
-        const summaryText = buildSummaryPrompt(config.userBrief.slice(0, 200), sprintResults);
+        const summaryText = buildMissionSummary(config.userBrief.slice(0, 200), sprintResults);
         writeSummaryArtifact(config.missionId, summaryText);
 
         const finalPhase: HarnessPhase = allPassed ? 'completed' : 'failed';

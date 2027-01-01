@@ -21,7 +21,7 @@ To keep weekly upstream syncs small and predictable, every **modified upstream f
 | `desktop-native/internal/app/c3_onboarding.go` | Skip blocking first-launch macOS Permissions screen (macOS requests JIT; `Settings → Permissions` stays available) |
 | `desktop-native/internal/app/chatview_title.go` | Home title bar displays `Tempoo` |
 | `desktop-native/internal/app/mainpane.go` | Home hero icon (`tempooHeroIcon`), Monk Universe title/subtitle, server startup label, and focused single-card activation when no provider is configured |
-| `desktop-native/internal/app/settings_about.go` | Tempoo MIT-fork About copy, Tempoo issue tracker URL, Monk Universe card, remove Alma Discord & Official Support cards |
+| `desktop-native/internal/app/settings_about.go` | Tempoo MIT-fork About copy, Tempoo issue tracker URL, Monk Universe card, omit official Alma mobile app promo, Discord & Official Support rows |
 | `desktop-native/internal/theme/assets.go` | Default `AlmaIcon()` returns embedded `tempoo-icon.png` across sidebar, dialogs, notifications, and hero |
 | `desktop-native/internal/i18n/i18n.go` | Apply whole-word `rebrandAlma` in `T()` so localized UI strings display `Tempoo` without editing `shared/locales/*.json` |
 | `desktop-native/main.go` | Main window title `Tempoo` |
@@ -64,9 +64,9 @@ To keep weekly upstream syncs small and predictable, every **modified upstream f
 | `desktop-native/internal/app/sidebar_personal.go` | Default `sidebarAlmaCardOn` to `false` when unset (hide Alma mascot orb; opt-in via Settings → Chat) |
 | `desktop-native/internal/app/settings.go` | Use `tempooDefaultHiddenFeaturesAny()` as default for `general.hiddenFeatures` |
 | `desktop-native/internal/app/features_shown.go` | Fall back to `tempooDefaultHiddenFeatures` when `general.hiddenFeatures` is unset |
-| `desktop-native/internal/app/settings_search.go` | Fold `channels`, `mobileRelay`, `whisper` under `More`; lift `providers` under `general` |
+| `desktop-native/internal/app/settings_search.go` | Fold `channels`, `mobileRelay`, `whisper` under `More`; lift `providers` under `general`; omit removed About Mobile app search entry |
 | `desktop-native/internal/app/settings_skills.go` | Add top `Installed \| Monk Skill Market` segmented tab entry routing to `monk_skills_market.go` |
-| `desktop-native/internal/app/rc_host.go` | Hide single-Mac local host bar until a remote computer is configured or active |
+| `desktop-native/internal/app/sb_foot_computer.go` | Hide single-Mac footer computer switcher until a remote computer is configured or active |
 | `desktop-native/internal/app/rc_hostbar_first_test.go` | Verify single-Mac sidebar hides host bar by default |
 | `desktop-native/internal/app/settings_general.go` | Fold low-frequency Herdr/tray/analytics switches into Advanced and point help link to `monk.party/help/` |
 | `desktop-native/internal/app/palette.go` | Default `chat.showNewChatSuggestions` to `false` for calm home empty state |

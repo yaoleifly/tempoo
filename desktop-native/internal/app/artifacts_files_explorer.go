@@ -62,8 +62,7 @@ func (a *App) artExplorer(c *ui.Context, p *theme.Palette, s *artState) {
 	st := &s.files
 	ui.Row(c.Key("art-ex-head")).Height(26).Shrink(0).FillWidth().Padding(0, 6.5).AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-		ui.Text(c, strings.ToUpper(i18n.T("artifactsUi.explorer", "Explorer"))).FontSize(textXs).FontWeight(500).
-			LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap().Unselectable()
+		mgLabelText(c, p, i18n.T("artifactsUi.explorer", "Explorer")).NoWrap().Unselectable()
 		ui.Spacer(c)
 		ui.Row(c).Gap(1.625).AlignItems(ui.Center).Children(func() {
 			btn := artFIBtn{size: 19.5, radius: radiusMd, icon: 9.75, fg: p.Foreground}

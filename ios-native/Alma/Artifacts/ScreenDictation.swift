@@ -38,6 +38,9 @@ final class Dictation {
     private(set) var transcript = ""
     /// Loudness of the last stretch of audio, 0…1, for the meter.
     private(set) var level: Double = 0
+    /// This engine gives no words while the reader talks: they all come
+    /// once it is finished (`DictationPipe.settleTime`).
+    private(set) var wordsAfter = false
 
     var isActive: Bool { state == .starting || state == .listening || state == .finishing }
     /// The last start failed because the microphone (or speech
@@ -57,6 +60,8 @@ final class Dictation {
     @ObservationIgnored nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
     /// Tests: a pipe in place of the chosen engine (no permission asked).
     @ObservationIgnored var testPipe: (() -> any DictationPipe)?
+    /// The road to the computer, for the engine that listens there.
+    @ObservationIgnored var computer: () -> (any Backend)? = { AppDelegate.app?.api?.backend }
     @ObservationIgnored var startTimeout: Duration = .seconds(12)
     /// The audio being kept as a voice message (`start(recordingVoice:)`).
     @ObservationIgnored private var recorder: VoiceNoteRecorder?
@@ -111,12 +116,20 @@ final class Dictation {
         transcript = ""
         level = 0
         accessDenied = false
+        wordsAfter = false
         ready = false
         state = .starting
         attempt &+= 1
         let mine = attempt
         watchStart(mine)
         let engine = DictationEngine.current
+        // Said before the microphone is asked for: there is nothing to
+        // record for without the computer.
+        let paired = testPipe == nil && engine == .computer ? computer() : nil
+        if testPipe == nil, engine == .computer, paired == nil {
+            state = .failed(String(localized: "Not connected to your computer."))
+            return
+        }
         // Asking again is a round trip through the permission daemon on
         // every tap; once granted, a status read is enough.
         let allowed = testPipe != nil || Self.authorized(speech: engine.usesApple) ? true : await Self.authorize(speech: engine.usesApple)
@@ -155,6 +168,8 @@ final class Dictation {
             pipe = StreamingPipe()
         } else if engine == .fireRed {
             pipe = OfflinePipe.fireRed()
+        } else if let paired {
+            pipe = ComputerPipe(backend: paired)
         } else if engine == .doubao {
             guard let keys = DoubaoKeys.load() else {
                 state = .failed(String(localized: "Add your Doubao keys in Settings → Voice Input."))
@@ -166,6 +181,7 @@ final class Dictation {
             return
         }
         self.pipe = pipe
+        wordsAfter = pipe.settleTime != nil
         // Where a dictation got to, in the log that survives a relaunch: a
         // crash on the phone often comes back with no crash log at all.
         Log.dictation.info("Dictation \(mine): \(engine.rawValue), \(String(describing: type(of: pipe)))\(recordingVoice ? ", recording" : ""), \(AppMemory.footprint) MB")
@@ -237,10 +253,23 @@ final class Dictation {
         if state == .listening, ready, let pipe {
             state = .finishing
             // A recognizer that never settles must not hold the words (or
-            // the next start) hostage: after a few seconds, keep what was shown.
-            let settled = await Self.settle(pipe, within: settleTimeout)
+            // the next start) hostage: after a few seconds, keep what was
+            // shown. One that shows nothing until now says how long it may
+            // take, and what went wrong: there is nothing else to send.
+            let settled = await Self.settle(pipe, within: pipe.settleTime ?? settleTimeout)
             guard self.pipe === pipe, state == .finishing else { return dropped() }
-            if let settled { transcript = settled }
+            switch settled {
+            case .words(let words):
+                if let words { transcript = words }
+            case .failed(let message):
+                lost(message)
+                return ("", nil)
+            case .late:
+                if wordsAfter {
+                    lost(String(localized: "The words took too long to come. Try again."))
+                    return ("", nil)
+                }
+            }
         }
         let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         // The microphone has stopped feeding it; cancel() must not throw it away.
@@ -306,13 +335,24 @@ final class Dictation {
         }
     }
 
-    nonisolated private static func settle(_ pipe: any DictationPipe, within limit: Duration) async -> String? {
-        await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
+    private enum Settled: Sendable {
+        /// nil: what was shown stands.
+        case words(String?)
+        case failed(String)
+        case late
+    }
+
+    nonisolated private static func settle(_ pipe: any DictationPipe, within limit: Duration) async -> Settled {
+        await withCheckedContinuation { (c: CheckedContinuation<Settled, Never>) in
             let once = OnceResume(c)
-            Task { once.resume(await pipe.finish()) }
-            Task {
+            let watch = Task {
                 try? await Task.sleep(for: limit)
-                once.resume(nil)
+                once.resume(.late)
+            }
+            Task {
+                do { once.resume(.words(try await pipe.finish())) }
+                catch { once.resume(.failed(error.localizedDescription)) }
+                watch.cancel()
             }
         }
     }
@@ -360,7 +400,7 @@ final class Dictation {
                 case .senseVoice: _ = try? OfflineASR.senseVoice()
                 default: _ = try? StreamingASR.shared(); _ = try? Punctuator.shared()
                 }
-            case .doubao:
+            case .computer, .doubao:
                 break
             }
         }
@@ -442,12 +482,12 @@ final class Dictation {
 }
 
 /// Resumes a continuation with whichever answer comes first.
-final class OnceResume: @unchecked Sendable {
+final class OnceResume<Value: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
-    private var c: CheckedContinuation<String?, Never>?
-    init(_ c: CheckedContinuation<String?, Never>) { self.c = c }
-    func resume(_ value: String?) {
-        let pending = lock.withLock { () -> CheckedContinuation<String?, Never>? in
+    private var c: CheckedContinuation<Value, Never>?
+    init(_ c: CheckedContinuation<Value, Never>) { self.c = c }
+    func resume(_ value: Value) {
+        let pending = lock.withLock { () -> CheckedContinuation<Value, Never>? in
             defer { c = nil }
             return c
         }
@@ -581,12 +621,16 @@ protocol DictationPipe: AnyObject, Sendable {
     /// Stop the microphone and return the final words, for engines that
     /// settle them only after the audio ends; nil keeps what was shown.
     /// `stop()` still follows.
-    func finish() async -> String?
+    func finish() async throws -> String?
+    /// For an engine whose words all come from `finish()`: how long that may
+    /// take. nil: they come while the reader talks.
+    var settleTime: Duration? { get }
     func stop()
 }
 
 extension DictationPipe {
     func finish() async -> String? { nil }
+    var settleTime: Duration? { nil }
 }
 
 /// Loudness for the meter, every few buffers: enough for a meter, not a flood.
@@ -924,7 +968,7 @@ final class RescoredPipe: DictationPipe, @unchecked Sendable {
         let clock = ContinuousClock()
         let start = clock.now
         let settling = Task { () -> (String?, Duration) in
-            let words = await live.finish()
+            let words = try? await live.finish()
             return (words, clock.now - start)
         }
         let rescorer = self.rescorer
@@ -1063,8 +1107,10 @@ struct DictationPill: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var canSend: Bool {
-        dictation.state == .listening && !dictation.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        dictation.state == .listening
+            && (dictation.wordsAfter || !dictation.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
+    private var failed: Bool { if case .failed = dictation.state { true } else { false } }
     private var fg: Color { prominent ? .white : Theme.Text.primary }
     private var fgDim: Color { prominent ? .white.opacity(0.55) : Theme.Text.secondary }
 
@@ -1095,7 +1141,7 @@ struct DictationPill: View {
                 }
             }
             .font(.subheadline)
-            .lineLimit(1)
+            .lineLimit(failed ? 3 : 1)
             .frame(maxWidth: .infinity, alignment: .leading)
             .animation(reduceMotion ? nil : Motion.snappy, value: dictation.transcript.isEmpty)
 

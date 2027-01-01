@@ -22,7 +22,7 @@ enum TextSize: String, CaseIterable, Identifiable {
         case .small: "Small"
         case .standard: "Standard"
         case .large: "Large"
-        case .xlarge: "Extra Large"
+        case .xlarge: "Extra large"
         }
     }
 

@@ -142,14 +142,14 @@ func TestE2EPolMermaid(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Advance(500 * time.Millisecond)
-		// Expand opens the artifact panel (polMerExpandHook), as
-		// mermaid-block's onExpand; the local overlay is the fallback.
-		if !a.pol().merExp.open && !a.apS().open {
-			t.Errorf("%s: Expand did not open the panel", scheme)
+		// Expand opens it full screen in one step (apExpandMermaid).
+		if s := a.apS(); !s.open || !s.full {
+			t.Errorf("%s: Expand did not open the diagram full screen", scheme)
 		}
 		shot(t, tt, scheme+"-mer-expand")
-		a.pol().merExp.open = false
-		a.apS().open = false
+		if !a.apLeaveFull() || a.apS().open {
+			t.Errorf("%s: leaving the diagram did not go back to the chat", scheme)
+		}
 		tt.Advance(500 * time.Millisecond)
 	}
 }

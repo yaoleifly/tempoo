@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import me.yetone.alma.agents.HerdrSent
+import me.yetone.alma.agents.SentCaption
 import me.yetone.alma.agents.SentFileCard
 import me.yetone.alma.design.pressable
 import me.yetone.alma.networking.AlmaApi
@@ -62,7 +63,7 @@ data class EndResource(val isFile: Boolean, val target: String, val title: Strin
 }
 
 /** Under a reply, what it hands over: pictures as pictures, other files as
- *  cards that open them, pages as links. */
+ *  cards that open them, pages as links, each with what it was said to be. */
 @Composable
 fun EndResourceCards(resources: List<EndResource>, modifier: Modifier = Modifier) {
     if (resources.isEmpty()) return
@@ -73,9 +74,15 @@ fun EndResourceCards(resources: List<EndResource>, modifier: Modifier = Modifier
                 val route = r.route
                 val web = r.webUrl
                 when {
-                    r.isImage && route != null -> RemoteImage(route)
+                    r.isImage && route != null -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        RemoteImage(route)
+                        SentCaption(r.about)
+                    }
                     route != null -> SentFileCard(route, r.target, r.name, r.about)
-                    web != null -> FileChip(r.name, "", Modifier.pressable { runCatching { uri.openUri(web) } }, detail = r.about ?: runCatching { java.net.URI(web).host }.getOrNull())
+                    web != null -> FileChip(
+                        r.name, "", Modifier.pressable { runCatching { uri.openUri(web) } },
+                        detail = if (r.about == null) runCatching { java.net.URI(web).host }.getOrNull() else null, caption = r.about,
+                    )
                 }
             }
         }

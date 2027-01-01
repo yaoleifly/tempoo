@@ -14,7 +14,7 @@ func init() {
 	for i, s := range skSources {
 		if s.src == "codex" {
 			n := skSources[i]
-			n.src, n.key, n.fb = "agents", "settings.skills.agentsSkills", "Agent Skills"
+			n.src, n.key, n.fb = "agents", "settings.skills.agentsSkills", "Agent skills"
 			skSources = append(skSources[:i+1], append([]struct {
 				src, key, fb string
 				icon         *ui.SVG
@@ -25,7 +25,7 @@ func init() {
 	for i, g := range cmpSkillGroups {
 		if g.source == "codex" {
 			n := cmpSkillGroups[i]
-			n.source, n.key, n.fallback = "agents", "chat.skills.agents", "Agent Skills"
+			n.source, n.key, n.fallback = "agents", "chat.skills.agents", "Agent skills"
 			cmpSkillGroups = append(cmpSkillGroups[:i+1], append([]struct {
 				source, key, fallback string
 				icon                  *ui.SVG
@@ -37,10 +37,10 @@ func init() {
 
 // n1SkillFolders is SKILL_FOLDERS: settings key, label, path.
 var n1SkillFolders = []struct{ folder, key, fb, path, source string }{
-	{"claudeCode", "settings.skills.claudeCodeSkills", "Claude Code Skills", "~/.claude/skills", "claude-code"},
+	{"claudeCode", "settings.skills.claudeCodeSkills", "Claude Code skills", "~/.claude/skills", "claude-code"},
 	{"codex", "settings.skills.codexSkills", "Codex CLI", "~/.codex/skills", "codex"},
-	{"agents", "settings.skills.agentsSkills", "Agent Skills", "~/.agents/skills", "agents"},
-	{"claudePlugins", "settings.skills.marketplaceSkills", "Marketplace Skills", "~/.claude/plugins", "marketplace"},
+	{"agents", "settings.skills.agentsSkills", "Agent skills", "~/.agents/skills", "agents"},
+	{"claudePlugins", "settings.skills.marketplaceSkills", "Marketplace skills", "~/.claude/plugins", "marketplace"},
 }
 
 // n1SkillFolderOn is folderOn for a skill source: a folder turned off shows
@@ -54,39 +54,26 @@ func (a *App) n1SkillFolderOn(source string) bool {
 	return true
 }
 
-// n1SkillFoldersCard is the "skill-folders" Card (mr-4): a text-sm title,
-// a text-xs description (CardHeader gap-1.5), then one row per folder (gap-3, space-y-2):
-// label, PathChip max-w-[200px], Switch.
-func (a *App) n1SkillFoldersCard(c *ui.Context, p *theme.Palette) {
+// n1SkillFoldersFold is the skill folders of other tools, each with a
+// switch: folded, as one sets them once.
+func (a *App) n1SkillFoldersFold(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	if s.local == nil {
 		return // settings && onUpdate
 	}
-	sCard(c, p, func() {
-		ui.Column(c).Gap(sgTextY).Children(func() {
-			g4Text(c, i18n.T("settings.skills.folders.title", "Skill folders from other tools"), textSm, 16.25, 600, p.Foreground)
-			g4Xs(c, i18n.T("settings.skills.folders.description", ""), p.MutedForeground)
-		})
-		ui.Column(c).Gap(sgFieldY).Children(func() {
-			for _, f := range n1SkillFolders {
-				label := i18n.T(f.key, f.fb)
-				on := a.n1SkillFolderOn(f.source)
-				ui.Row(c.Key("n1-skf-" + f.folder)).AlignItems(ui.Center).Gap(sgInlineX).Children(func() {
-					g4Sm(c, label, p.Foreground).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start)
-					// The chip keeps its width (shrink-0) up to max-w-[200px].
-					ui.Box(c).Shrink(0).Children(func() { g4PathChip(c, p, f.path, 200) })
-					if sSwitch(c.Key("n1-skf-sw-"+f.folder), p, label, on) {
-						m := map[string]any{}
-						if cur, ok := s.get("skillFolders").(map[string]any); ok {
-							for k, v := range cur {
-								m[k] = v
-							}
-						}
-						m[f.folder] = !on
-						s.set("skillFolders", m)
+	sFold(c, p, "skill-folders", i18n.T("settings.skills.folders.title", "Skill folders from other tools"), nil, false, func() {
+		for _, f := range n1SkillFolders {
+			on := a.n1SkillFolderOn(f.source)
+			if sSwitchRow(c.Key("n1-skf-"+f.folder), p, i18n.T(f.key, f.fb), f.path, on, false) {
+				m := map[string]any{}
+				if cur, ok := s.get("skillFolders").(map[string]any); ok {
+					for k, v := range cur {
+						m[k] = v
 					}
-				})
+				}
+				m[f.folder] = !on
+				s.set("skillFolders", m)
 			}
-		})
+		}
 	})
 }

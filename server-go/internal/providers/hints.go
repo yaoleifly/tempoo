@@ -344,9 +344,24 @@ var openAIOwnModel = lazyre.New(`^(gpt-|o\d|chatgpt-|chat-latest|codex-)`)
 // "openai-responses" for a gateway item whose native_endpoints (Magpie's:
 // the APIs a request passes straight through on) hold Responses and not
 // chat, or both for an OpenAI model; "" for the provider's own format
-// (X: @NotForPenny).
-func GatewayModelAPIFormat(item *jsonx.Object) string {
+// (X: @NotForPenny). A Magpie item without them (a routing group, or any
+// model told to a gateway key) goes by its name (X: @fuer9981); magpie is
+// whether the provider is Magpie, for an item without its label fields.
+func GatewayModelAPIFormat(item *jsonx.Object, magpie bool) string {
 	if item == nil {
+		return ""
+	}
+	id, _ := item.Val("id").(string)
+	bare := strings.ToLower(id[strings.LastIndex(id, "/")+1:])
+	openAIs := openAIOwnModel.MatchString(bare) && !strings.HasPrefix(bare, "gpt-oss")
+	if !item.Has("native_endpoints") && (magpie || isMagpieItem(item)) {
+		if kind, told := item.Get("kind"); told && kind != "chat" {
+			return ""
+		}
+		drawsOnly := strings.HasPrefix(bare, "gpt-image") || strings.HasPrefix(bare, "chatgpt-image")
+		if openAIs && !drawsOnly {
+			return "openai-responses"
+		}
 		return ""
 	}
 	arr, _ := item.Val("native_endpoints").([]any)
@@ -364,9 +379,7 @@ func GatewayModelAPIFormat(item *jsonx.Object) string {
 	if !takes("/chat/completions") {
 		return "openai-responses"
 	}
-	id, _ := item.Val("id").(string)
-	bare := strings.ToLower(id[strings.LastIndex(id, "/")+1:])
-	if openAIOwnModel.MatchString(bare) && !strings.HasPrefix(bare, "gpt-oss") {
+	if openAIs {
 		return "openai-responses"
 	}
 	return ""

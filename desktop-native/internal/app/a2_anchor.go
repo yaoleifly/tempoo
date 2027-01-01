@@ -43,11 +43,6 @@ func (a *App) a2TakeAnchor(c *ui.Context, tab string) {
 	a2Anc.id, a2Anc.start, a2Anc.reveal = id, c.Now(), true
 }
 
-// a2Card is sCard with the element id an anchor can name.
-func a2Card(id string, c *ui.Context, p *theme.Palette, fn func()) ui.Element {
-	return a2Mark(c, p, id, sCard(c, p, fn))
-}
-
 // a2Mark scrolls el into view the frame its anchor arrives and highlights
 // it for 2s.
 func a2Mark(c *ui.Context, p *theme.Palette, id string, el ui.Element) ui.Element {

@@ -108,9 +108,10 @@ func n1MsgSigExtra(m *api.Message) string {
 	return extra
 }
 
-// n1ImageResultTool is isImageResultToolPart (8d041733): a finished tool
-// call whose result is an image ends its activity segment, so the picture
-// stays where it was taken.
+// n1ImageResultTool flushes an activity segment for dedicated image-generation
+// tools so generated images stay inline right where they were created, while
+// intermediate tool screenshots stay grouped in one segment and fold cleanly
+// into the header's micro-thumbnail strip.
 func (a *App) n1ImageResultTool(pt *api.Part) bool {
-	return pt.IsTool() && a.mzToolImagesOf(pt) != nil
+	return pt.IsTool() && mzIsImageGenTool(msgToolName(pt)) && a.mzToolImagesOf(pt) != nil
 }

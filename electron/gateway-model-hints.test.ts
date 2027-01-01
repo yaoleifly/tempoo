@@ -131,6 +131,20 @@ describe('gatewayModelApiFormat', () => {
         expect(gatewayModelApiFormat({ id: 'x', native_endpoints: '/v1/responses' })).toBeUndefined();
         expect(gatewayModelApiFormat(null)).toBeUndefined();
     });
+    // X: @fuer9981 — a routing group, and any model told to a gateway key, carry no native_endpoints.
+    it("goes by the name for a Magpie model that doesn't say", () => {
+        const magpie = { magpie: true };
+        expect(gatewayModelApiFormat({ id: 'auto/gpt-6.1-sol', magpie_label: 'GPT-6.1 Sol · routing group' })).toBe('openai-responses');
+        expect(gatewayModelApiFormat({ id: 'auto/gpt-6.1-sol', display_name: 'GPT-6.1 Sol' }, magpie)).toBe('openai-responses');
+        expect(gatewayModelApiFormat({ id: 'openai/o3', kind: 'chat' }, magpie)).toBe('openai-responses');
+        expect(gatewayModelApiFormat({ id: 'auto/coding', magpie_label: 'Coding · routing group' }, magpie)).toBeUndefined();
+        expect(gatewayModelApiFormat({ id: 'auto/deepseek-v4' }, magpie)).toBeUndefined();
+        expect(gatewayModelApiFormat({ id: 'auto/gpt-oss-120b' }, magpie)).toBeUndefined();
+        expect(gatewayModelApiFormat({ id: 'openai/gpt-image-2' }, magpie)).toBeUndefined();
+        expect(gatewayModelApiFormat({ id: 'openai/gpt-5.5', kind: 'image' }, magpie)).toBeUndefined();
+        expect(gatewayModelApiFormat({ id: 'cursor/gpt-6.1-sol', native_endpoints: ['/v1/chat/completions'] }, magpie)).toBeUndefined();
+        expect(gatewayModelApiFormat({ id: 'openai/gpt-6.1-sol' })).toBeUndefined();
+    });
 });
 
 describe('resolveCustomApiFormat', () => {

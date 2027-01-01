@@ -32,7 +32,7 @@ TITLES = {
     'pastelDark': 'Pastel Dark', 'pastelbeans': 'Pastel Beans', 'penumbra_dark': 'Penumbra Dark', 'penumbra_light': 'Penumbra Light',
     'rosepine': 'Rosé Pine', 'rosepine-dawn': 'Rosé Pine Dawn', 'solarized_dark': 'Solarized Dark', 'solarized_osaka': 'Solarized Osaka',
     'sweetpastel': 'Sweet Pastel', 'tokyodark': 'Tokyo Dark', 'tokyonight': 'Tokyo Night', 'tomorrow_night': 'Tomorrow Night',
-    'vscode_dark': 'VS Code Dark', 'win98': 'Windows 98', 'winxp': 'Windows XP', 'longhorn-dark': 'Longhorn Dark',
+    'vscode_dark': 'VS Code Dark', 'win98': 'Windows 98', 'winxp': 'Windows XP', 'longhorn-dark': 'Longhorn Dark', 'qq2006': 'QQ 2006',
 }
 
 def rgb(h):

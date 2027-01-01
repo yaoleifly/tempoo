@@ -49,7 +49,7 @@ const ux35Key = "alma:project-actions"
 func init() {
 	palHooks["action:run-action"] = func(a *App) { a.ux35RunLast() }
 	paletteActions = append(paletteActions,
-		paletteActionItem{id: "action:run-action", labelKey: "settings.keybindings.runAction.label", label: "Run Action",
+		paletteActionItem{id: "action:run-action", labelKey: "settings.keybindings.runAction.label", label: "Run action",
 			keywords: []string{"run", "script", "action", "dev", "test", "build", "terminal", "task"}, icon: piPlay, needsThread: true})
 }
 
@@ -455,7 +455,7 @@ func (a *App) ux35Dialog(c *ui.Context, p *theme.Palette) {
 	}
 	msgDialog(c, p, "ux35-action", &ux35.dlgPres, ux35.dlg, cancel, 420, func() {
 		g4DlgHeader(c, p, title, "")
-		ui.Column(c).Gap(6.5).Padding(6.5, 19.5).Children(func() {
+		ui.Column(c).Gap(6.5).Padding(sgStep6, sgStep16).Children(func() {
 			name := g3Input(c.Key("ux35-name"), p, &ux35.dlgName, i18n.T("chat.projectActions.name", "Name (e.g. Dev server)"))
 			cmd := g3Input(c.Key("ux35-cmd"), p, &ux35.dlgCmd, i18n.T("chat.projectActions.command", "Command (e.g. pnpm dev)"))
 			if ux35.dlgFocus && ux35.dlgPres.entering {

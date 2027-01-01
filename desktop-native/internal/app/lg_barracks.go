@@ -507,9 +507,9 @@ func lgBlurred(key string, focused bool) bool {
 
 var lgFocusWas = map[string]bool{}
 
-// lgObjectivesEdit is what wins an operation: commands run for real at
-// debrief, a row each, a field to add one, and the reviewer's sign-off,
-// all one card. With none, you sign it off yourself.
+// lgObjectivesEdit is what wins an operation: natural-language acceptance
+// goals (automatically verified by AI) or legacy commands, a row each, a
+// field to add one, and the reviewer's sign-off, all one card.
 func (a *App) lgObjectivesEdit(c *ui.Context, p *theme.Palette, s *api.LegionSquad) {
 	st := a.lg()
 	x := a.lgx()
@@ -517,7 +517,17 @@ func (a *App) lgObjectivesEdit(c *ui.Context, p *theme.Palette, s *api.LegionSqu
 	objs := func(list []api.LegionObjective) []map[string]any {
 		out := make([]map[string]any, len(list))
 		for i, o := range list {
-			out[i] = map[string]any{"cmd": o.Cmd, "dir": o.Dir}
+			m := map[string]any{}
+			if o.Goal != "" {
+				m["goal"] = o.Goal
+			}
+			if o.Cmd != "" {
+				m["cmd"] = o.Cmd
+			}
+			if o.Dir != "" {
+				m["dir"] = o.Dir
+			}
+			out[i] = m
 		}
 		return out
 	}
@@ -527,9 +537,16 @@ func (a *App) lgObjectivesEdit(c *ui.Context, p *theme.Palette, s *api.LegionSqu
 				sgRowRule(c, p)
 				ui.Row(c.Key("obj-"+strconv.Itoa(i))).FillWidth().MinHeight(40).Padding(6, sgCardPadX).Gap(10).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, lgITarget).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
-					ui.Text(c, o.Cmd).Font(theme.FontMono).FontSize(12.5).LineHeight(1.5).TextColor(p.Foreground).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+					if o.Goal != "" {
+						ui.Text(c, o.Goal).FontSize(13).LineHeight(1.45).TextColor(p.Foreground).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+						if o.Cmd != "" {
+							ui.Text(c, o.Cmd).Font(theme.FontMono).FontSize(11).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(1).SingleLine().Ellipsis("…").MaxWidth(180)
+						}
+					} else {
+						ui.Text(c, o.Cmd).Font(theme.FontMono).FontSize(12.5).LineHeight(1.5).TextColor(p.Foreground).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+					}
 					if o.Dir != "" {
-						ui.Text(c, o.Dir+"/").Font(theme.FontMono).FontSize(12.5).LineHeight(1.5).TextColor(p.MutedForeground).Shrink(0)
+						ui.Text(c, o.Dir+"/").Font(theme.FontMono).FontSize(12).LineHeight(1.5).TextColor(p.MutedForeground).Shrink(0)
 					}
 					ui.Spacer(c).Grow(1)
 					if !locked {
@@ -545,14 +562,10 @@ func (a *App) lgObjectivesEdit(c *ui.Context, p *theme.Palette, s *api.LegionSqu
 				sgRowRule(c, p)
 				ui.Row(c.Key("obj-add")).FillWidth().Padding(10, sgCardPadX).Gap(10).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, bdIPlus).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
-					in := g3Input(c.Key("obj-in"), p, &x.objNew, i18n.T("legion.obj.add", "Add a command, e.g. go test ./...")).Grow(1).MinWidth(0)
+					in := g3Input(c.Key("obj-in"), p, &x.objNew, i18n.T("legion.obj.add", "Describe what counts as done, e.g. all unit tests pass and build succeeds")).Grow(1).MinWidth(0)
 					if in.Submitted() && strings.TrimSpace(x.objNew) != "" && st.busy == "" {
-						cmd, dir := strings.TrimSpace(x.objNew), ""
-						// "dir: cmd" runs cmd in dir.
-						if i := strings.Index(cmd, ": "); i > 0 && !strings.Contains(cmd[:i], " ") {
-							dir, cmd = cmd[:i], strings.TrimSpace(cmd[i+2:])
-						}
-						list := append(slices.Clone(s.Objectives), api.LegionObjective{Cmd: cmd, Dir: dir})
+						text := strings.TrimSpace(x.objNew)
+						list := append(slices.Clone(s.Objectives), api.LegionObjective{Goal: text})
 						x.objNew = ""
 						a.lgSquadSet(s, "objectives", map[string]any{"objectives": objs(list)})
 					}
@@ -680,7 +693,7 @@ func (a *App) lgUnitDialog(c *ui.Context, p *theme.Palette) {
 	bdDialog(c, p, "lg-unit-dlg", &x.unitPres, u != nil, close, 540, func() {
 		g4DlgHeader(c, p, title, desc)
 		ui.Scroll(c.Key("lg-unit-scroll")).MaxHeight(560).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Gap(16).Padding(6.5, 19.5, 4, 19.5).Children(func() {
+			ui.Column(c).FillWidth().Gap(16).Padding(sgStep6, sgStep16, 4, sgStep16).Children(func() {
 				if u == nil {
 					return
 				}
@@ -1078,7 +1091,7 @@ func (a *App) lgRecruitDialog(c *ui.Context, p *theme.Palette) {
 	close := func() { f.open = false }
 	bdDialog(c, p, "lg-recruit-dlg", &f.pres, f.open, close, 460, func() {
 		g4DlgHeader(c, p, i18n.T("legion.recruit", "Recruit"), "")
-		ui.Column(c).Gap(12).Padding(6.5, 19.5).Children(func() {
+		ui.Column(c).Gap(12).Padding(sgStep6, sgStep16).Children(func() {
 			if v, ok := sSegmented(c, p, "rc-role", f.role, []selOpt{{"eng", lgRole("eng")}, {"rev", lgRole("rev")}, {"sco", lgRole("sco")}, {"cmd", lgRole("cmd")}}); ok {
 				f.role = v
 			}

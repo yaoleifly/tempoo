@@ -129,7 +129,7 @@ func (a *App) mvNewProject(ids []string) {
 	a.rcPickDir(func(path string) { // rc_browse.go: the chat's computer's folders
 		go func() {
 			if own == "" || !a.mvAdopt(own, path) {
-				a.mvCreateAndMove(ids, path)
+				a.mvCreateAndMove(ids, path, "", nil)
 			}
 		}()
 	}, nil)
@@ -188,14 +188,17 @@ func (a *App) mvAdopt(ws, path string) bool {
 	return true
 }
 
-// mvCreateAndMove makes path a project and moves ids into it, off the UI
-// thread.
-func (a *App) mvCreateAndMove(ids []string, path string) {
+// mvCreateAndMove makes path a project, named name ("" for its folder's),
+// and moves ids into it, off the UI thread. moved (may be nil) gets the
+// project once they are in, on the UI thread.
+func (a *App) mvCreateAndMove(ids []string, path, name string, moved func(wsID string)) {
 	c := a.client
 	if c == nil {
 		return
 	}
-	name := rcBase(path)
+	if name == "" {
+		name = rcBase(path)
+	}
 	if name == "" || name == "." {
 		name = path
 	}
@@ -221,6 +224,9 @@ func (a *App) mvCreateAndMove(ids []string, path string) {
 		a.sbTouch()
 		if id != "" {
 			a.mvMove(ids, id)
+			if moved != nil {
+				moved(id)
+			}
 		}
 	})
 }
@@ -309,7 +315,8 @@ func (a *App) mvMove(ids []string, wsID string) {
 	a.showSuccess(i18n.T("sidebar.contextMenu.movedToProject", "Moved to {{name}}", "name", name), "")
 }
 
-func mvUncatLabel() string { return i18n.T("sidebar.project.uncategorized", "Uncategorized") }
+// mvUncatLabel names the chats of no project, as their heading does.
+func mvUncatLabel() string { return i18n.T("sidebar.project.chats", "Chats") }
 
 // mvItems lists the projects, cur checked and not pickable, then
 // New project…, and Uncategorized when uncat; pick gets the chosen one

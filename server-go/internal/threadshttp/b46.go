@@ -58,8 +58,14 @@ func (s *Service) deleteThread(w http.ResponseWriter, r *http.Request, _ []byte,
 	}
 	end, ok := s.BeginWrite(id)
 	if !ok {
-		log.Printf("[threads-b46] delete thread %s: busy in Go, Node aborts and deletes", id)
-		return httpx.ErrDefer
+		if s.StopNodeLess != nil && s.StopNodeLess(id) {
+			log.Printf("[threads-b46] delete thread %s: aborted Node-less Go turn before delete", id)
+			end, ok = s.BeginWrite(id)
+		}
+		if !ok {
+			log.Printf("[threads-b46] delete thread %s: busy in Go, Node aborts and deletes", id)
+			return httpx.ErrDefer
+		}
 	}
 	// ?permanent=1 skips Recently Deleted (server.ts deleteThread).
 	permanent := r.URL.Query().Get("permanent")

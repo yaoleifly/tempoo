@@ -33,6 +33,8 @@ data class LeadChild(
     val updatedAt: Long,
     val archived: Boolean,
     val open: LeadOpen,
+    /** The computer's Alma can delete it (POST /api/lead/delete). */
+    val deletable: Boolean = false,
     /** What it waits on the person for; null when it doesn't, or when the
      *  computer's Alma doesn't say. */
     val ask: LeadAsk? = null,
@@ -206,6 +208,7 @@ object LeadJson {
             updatedAt = j["updatedAt"]?.long ?: 0L,
             archived = j["archived"]?.bool ?: false,
             open = open(j["open"]),
+            deletable = j["deletable"]?.bool ?: false,
             ask = ask(j["ask"]),
             phase = j["phase"].str(),
             pr = j["pr"]?.let(HerdrPR::from),
@@ -396,6 +399,11 @@ class LeadApi(val backend: Backend) {
 
     suspend fun archive(lead: String, child: String, archived: Boolean = true): LeadChild? =
         LeadJson.child(check(backend.post("/api/lead/archive", JsonValue.of("lead" to lead, "child" to child, "archived" to archived))))
+
+    /** Deletes a lead's thread with its chat. */
+    suspend fun delete(lead: String, child: String) {
+        check(backend.post("/api/lead/delete", JsonValue.of("lead" to lead, "child" to child)))
+    }
 
     suspend fun handoff(from: String, to: LeadHandoffTo, note: String? = null): LeadHandoffResult {
         val j = check(backend.post("/api/lead/handoff", LeadJson.handoffBody(from, to, note)))

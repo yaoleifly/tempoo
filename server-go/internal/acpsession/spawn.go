@@ -103,6 +103,13 @@ func (a *ModelAgent) SessionSystemPrompt() string {
 	return ""
 }
 
+// SessionEphemeral reports whether the agent doesn't save the session, so
+// that a later process has nothing to resume.
+func (a *ModelAgent) SessionEphemeral() bool {
+	m := a.Provider.Model()
+	return m != nil && m.Ephemeral()
+}
+
 // SessionCancel implements Agent.
 func (a *ModelAgent) SessionCancel(sessionID string) {
 	if m := a.Provider.Model(); m != nil {
@@ -116,10 +123,12 @@ func (a *ModelAgent) SessionCancel(sessionID string) {
 func (a *ModelAgent) Close() { a.Provider.Cleanup() }
 
 // ClientCapabilities advertises form elicitation, so the agent enables
-// AskUserQuestion and asks through elicitation/create.
+// AskUserQuestion and asks through elicitation/create. form is an object, as
+// ACP has it: agy-acp takes anything else for "no forms" and asks with a
+// permission request instead (X: @Karmiator).
 func ClientCapabilities() *jsjson.Object {
 	return jsjson.Obj("fs", jsjson.Obj("readTextFile", false, "writeTextFile", false), "terminal", false,
-		"elicitation", jsjson.Obj("form", true))
+		"elicitation", jsjson.Obj("form", jsjson.NewObject()))
 }
 
 // ModelSpawnOptions are what every spawned provider shares.
@@ -162,11 +171,13 @@ func ProviderSettings(req SpawnRequest, o ModelSpawnOptions) acp.Settings {
 		// An agent that takes a system prompt gets Alma's as its own append,
 		// not as "System:" user text it would file the session under.
 		SystemPromptAppend: true,
+		Ephemeral:          req.Config.Ephemeral,
 		PersistSession:     true,
 		Stderr:             o.Stderr,
 		Spawn:              o.Spawn,
 		ToolProxyServer:    o.ToolProxyServer,
 		SpawnCwd:           req.Config.SpawnCwd,
+		StdinFirst:         req.Config.StdinFirst,
 	}
 }
 

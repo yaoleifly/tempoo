@@ -10,6 +10,18 @@
 export interface AcpModelUsage {
     inputTokens: { total: number; noCache: number; cacheRead: number; cacheWrite: number };
     outputTokens: { total: number; text: number | undefined; reasoning: number | undefined };
+    /** Set by withContextUsed when it scaled the counts: the turn's real sum, read back by acpSpentUsage. */
+    raw?: { acpSpent: AcpModelUsage };
+}
+
+/** Flat counts, as recordAuxUsage takes them. */
+export interface AcpSpentUsage {
+    inputTokens: number;
+    outputTokens: number;
+    cachedInputTokens: number;
+    cacheWriteInputTokens: number;
+    reasoningTokens: number;
+    totalTokens: number;
 }
 
 function count(v: unknown): number | undefined {
@@ -66,6 +78,7 @@ export function acpContextUsed(update: unknown): number | undefined {
  * the overflow check and auto-compaction measure; the agent's latest
  * `usage_update.used` is that. Where the sum is larger, the input counts are
  * scaled down to it, keeping the cache split; the output stays as reported.
+ * The sum itself goes along in `raw`, for the usage records (X: @Karmiator).
  */
 export function withContextUsed(usage: AcpModelUsage | undefined, used: number | undefined): AcpModelUsage | undefined {
     if (!used) return usage;
@@ -81,7 +94,40 @@ export function withContextUsed(usage: AcpModelUsage | undefined, used: number |
     const cacheRead = Math.round(input.cacheRead * f);
     const cacheWrite = Math.round(input.cacheWrite * f);
     const noCache = Math.max(0, used - cacheRead - cacheWrite);
-    return { ...usage, inputTokens: { total: noCache + cacheRead + cacheWrite, noCache, cacheRead, cacheWrite } };
+    return { ...usage, inputTokens: { total: noCache + cacheRead + cacheWrite, noCache, cacheRead, cacheWrite }, raw: { acpSpent: usage } };
+}
+
+/**
+ * What a run's steps used over all their requests, or undefined when no step
+ * carries a sum of its own (then the counts themselves are the whole of it).
+ */
+export function acpSpentUsage(
+    steps: ReadonlyArray<{
+        usage?: {
+            inputTokens?: number;
+            outputTokens?: number;
+            inputTokenDetails?: { cacheReadTokens?: number; cacheWriteTokens?: number };
+            outputTokenDetails?: { reasoningTokens?: number };
+            raw?: unknown;
+        };
+    }>
+): AcpSpentUsage | undefined {
+    const sum: AcpSpentUsage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, cacheWriteInputTokens: 0, reasoningTokens: 0, totalTokens: 0 };
+    let scaled = false;
+    for (const { usage } of steps) {
+        if (!usage) continue;
+        const spent = (usage.raw as { acpSpent?: AcpModelUsage } | undefined)?.acpSpent;
+        if (spent) scaled = true;
+        const input = spent ? spent.inputTokens.total : (usage.inputTokens ?? 0);
+        const output = spent ? spent.outputTokens.total : (usage.outputTokens ?? 0);
+        sum.inputTokens += input;
+        sum.outputTokens += output;
+        sum.cachedInputTokens += (spent ? spent.inputTokens.cacheRead : usage.inputTokenDetails?.cacheReadTokens) ?? 0;
+        sum.cacheWriteInputTokens += (spent ? spent.inputTokens.cacheWrite : usage.inputTokenDetails?.cacheWriteTokens) ?? 0;
+        sum.reasoningTokens += (spent ? spent.outputTokens.reasoning : usage.outputTokenDetails?.reasoningTokens) ?? 0;
+        sum.totalTokens += input + output;
+    }
+    return scaled ? sum : undefined;
 }
 
 /** True when a finish part's usage has no counts (what the provider sends). */

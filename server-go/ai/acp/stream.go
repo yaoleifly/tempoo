@@ -162,7 +162,9 @@ func contextUsedOf(notification *jsjson.Object) (int, bool) {
 // every request, so a turn of a dozen tool calls reported 2,086,358 input
 // tokens on a 1,048,576 window and the gauge read 199% (Discord: tangcuyu).
 // Alma's usage is the last request's; the agent's latest used is that. A
-// larger sum is scaled down to it, keeping the cache split.
+// larger sum is scaled down to it, keeping the cache split; the sum itself
+// goes along as Spent, for the usage records (X: @Karmiator, whose Codex
+// turns were counted at a twentieth of what they had used).
 func withContextUsed(u *provider.Usage, used int) *provider.Usage {
 	if used <= 0 {
 		return u
@@ -195,6 +197,7 @@ func withContextUsed(u *provider.Usage, used int) *provider.Usage {
 	total := noCache + read + write
 	c := *u
 	c.InputTokens = provider.InputTokens{Total: &total, NoCache: &noCache, CacheRead: &read, CacheWrite: &write}
+	c.Spent = u
 	return &c
 }
 

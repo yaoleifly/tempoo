@@ -147,7 +147,7 @@ func (a *App) botsSaveOrder(ids []string) {
 			}
 			o.saving = nil
 			if err != nil {
-				a.showError(err.Error())
+				a.showError(d6ErrText(err))
 			}
 			a.botsChanged()
 		})

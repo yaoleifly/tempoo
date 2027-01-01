@@ -3692,5 +3692,62 @@
   "choice": {
    "option": 2
   }
+ },
+ {
+  "name": "answer/agy-write-in/closed",
+  "op": "answerSteps",
+  "screen": "────────────────────────────────────────────────────────────\n> Use your shell tool to run exactly this command: echo hello-alma . After it runs, reply with a short\n  heading line and then a numbered list of exactly 2 items describing what you did. Do not ask me anything.\n\n● Ran (echo hello-alma) (ctrl+o to expand)\n\n  Command Execution Summary\n\n  1. Ran echo hello-alma using the shell tool.\n  2. Confirmed the command exited with status 0 and printed hello-alma.\n\n────────────────────────────────────────────────────────────\n> Run this shell command: date +%s > stamp.txt . Then use your ask_question tool to ask me whether I prefer\n  red or blue, as a multiple choice.\n\n○ Thought for 6.5s (Preference between red and blue requires user input via a targeted query. Structuring...)\n● Ran (date +%s > stamp.txt) (ctrl+o to expand)\n\n? Do you prefer red or blue?\n\nQuestion\n────────────────────────────────────────────────────────────────────────────────\n\nQuestion 1/1: Do you prefer red or blue?\n\n> 1. Red\n  2. Blue\n  3. Write-in...\n\n  ↑/↓ Navigate · enter Select · esc Skip\nesc to cancel                                                                             Gemini 4 Neon · high\n",
+  "choice": {
+   "option": 3,
+   "text": "teal 2"
+  }
+ },
+ {
+  "name": "answer/agy-write-in/no-text",
+  "op": "answerSteps",
+  "screen": "────────────────────────────────────────────────────────────\n> Use your shell tool to run exactly this command: echo hello-alma . After it runs, reply with a short\n  heading line and then a numbered list of exactly 2 items describing what you did. Do not ask me anything.\n\n● Ran (echo hello-alma) (ctrl+o to expand)\n\n  Command Execution Summary\n\n  1. Ran echo hello-alma using the shell tool.\n  2. Confirmed the command exited with status 0 and printed hello-alma.\n\n────────────────────────────────────────────────────────────\n> Run this shell command: date +%s > stamp.txt . Then use your ask_question tool to ask me whether I prefer\n  red or blue, as a multiple choice.\n\n○ Thought for 6.5s (Preference between red and blue requires user input via a targeted query. Structuring...)\n● Ran (date +%s > stamp.txt) (ctrl+o to expand)\n\n? Do you prefer red or blue?\n\nQuestion\n────────────────────────────────────────────────────────────────────────────────\n\nQuestion 1/1: Do you prefer red or blue?\n\n> 1. Red\n  2. Blue\n  3. Write-in...\n\n  ↑/↓ Navigate · enter Select · esc Skip\nesc to cancel                                                                             Gemini 4 Neon · high\n",
+  "choice": {
+   "option": 3
+  }
+ },
+ {
+  "name": "answer/agy-write-in/open",
+  "op": "answerSteps",
+  "screen": "────────────────────────────────────────────────────────────\n> Use your shell tool to run exactly this command: echo hello-alma . After it runs, reply with a short\n  heading line and then a numbered list of exactly 2 items describing what you did. Do not ask me anything.\n\n● Ran (echo hello-alma) (ctrl+o to expand)\n\n  Command Execution Summary\n\n  1. Ran echo hello-alma using the shell tool.\n  2. Confirmed the command exited with status 0 and printed hello-alma.\n\n────────────────────────────────────────────────────────────\n> Run this shell command: date +%s > stamp.txt . Then use your ask_question tool to ask me whether I prefer\n  red or blue, as a multiple choice.\n\n○ Thought for 6.5s (Preference between red and blue requires user input via a targeted query. Structuring...)\n● Ran (date +%s > stamp.txt) (ctrl+o to expand)\n\n? Do you prefer red or blue?\n\nQuestion\n────────────────────────────────────────────────────────────────────────────────\n\nQuestion 1/1: Do you prefer red or blue?\n\n  1. Red\n  2. Blue\n> 3. Write-in reply...\n\n  ↑/↓ Navigate · enter Select · esc Skip\nesc to cancel                                                                             Gemini 4 Neon · high\n",
+  "choice": {
+   "option": 3,
+   "text": "teal 2"
+  }
+ },
+ {
+  "name": "answer/agy-write-in/blind",
+  "op": "answerSteps",
+  "screen": "────────────────────────────────────────────────────────────\n> Use your shell tool to run exactly this command: echo hello-alma . After it runs, reply with a short\n  heading line and then a numbered list of exactly 2 items describing what you did. Do not ask me anything.\n\n● Ran (echo hello-alma) (ctrl+o to expand)\n\n  Command Execution Summary\n\n  1. Ran echo hello-alma using the shell tool.\n  2. Confirmed the command exited with status 0 and printed hello-alma.\n\n────────────────────────────────────────────────────────────\n> Run this shell command: date +%s > stamp.txt . Then use your ask_question tool to ask me whether I prefer\n  red or blue, as a multiple choice.\n\n○ Thought for 6.5s (Preference between red and blue requires user input via a targeted query. Structuring...)\n● Ran (date +%s > stamp.txt) (ctrl+o to expand)\n\n? Do you prefer red or blue?\n\nQuestion\n────────────────────────────────────────────────────────────────────────────────\n\nQuestion 1/1: Do you prefer red or blue?\n\n  1. Red\n  2. Blue\n  3. Write-in...\n\n  ↑/↓ Navigate · enter Select · esc Skip\nesc to cancel                                                                             Gemini 4 Neon · high\n",
+  "choice": {
+   "option": 3,
+   "text": "teal 2"
+  }
+ },
+ {
+  "name": "answer/agy-write-in/multi",
+  "op": "answerSteps",
+  "screen": "────────────────────────────────────────────────────────────\n> Now use the question tool once with two questions: first a multi-select \"Which fruits do you like?\" (Apple, Banana,\n  Cherry), second a single choice \"Tea or coffee?\". Do nothing else.\n\n? Which fruits do you like?\n? Tea or coffee?\n\nQuestion\n────────────────────────────────────────────────────────────────────────────────\n\nQuestion 1/2: Which fruits do you like?\n\n> 1. [ ] Apple\n  2. [ ] Banana\n  3. [ ] Cherry\n  4. Write-in...\n\n  ↑/↓ Navigate · → Next · space Toggle · enter Submit · esc Skip\nesc to cancel                                                                                auto · Gemini 4 Neon · high\n",
+  "choice": {
+   "option": 4,
+   "text": "kiwi"
+  }
+ },
+ {
+  "name": "answer/agy-write-in/pick",
+  "op": "answerSteps",
+  "screen": "────────────────────────────────────────────────────────────\n> Use your shell tool to run exactly this command: echo hello-alma . After it runs, reply with a short\n  heading line and then a numbered list of exactly 2 items describing what you did. Do not ask me anything.\n\n● Ran (echo hello-alma) (ctrl+o to expand)\n\n  Command Execution Summary\n\n  1. Ran echo hello-alma using the shell tool.\n  2. Confirmed the command exited with status 0 and printed hello-alma.\n\n────────────────────────────────────────────────────────────\n> Run this shell command: date +%s > stamp.txt . Then use your ask_question tool to ask me whether I prefer\n  red or blue, as a multiple choice.\n\n○ Thought for 6.5s (Preference between red and blue requires user input via a targeted query. Structuring...)\n● Ran (date +%s > stamp.txt) (ctrl+o to expand)\n\n? Do you prefer red or blue?\n\nQuestion\n────────────────────────────────────────────────────────────────────────────────\n\nQuestion 1/1: Do you prefer red or blue?\n\n> 1. Red\n  2. Blue\n  3. Write-in...\n\n  ↑/↓ Navigate · enter Select · esc Skip\nesc to cancel                                                                             Gemini 4 Neon · high\n",
+  "choice": {
+   "option": 2
+  }
+ },
+ {
+  "name": "parse/agy-write-in-open",
+  "op": "parsePrompt",
+  "screen": "────────────────────────────────────────────────────────────\n> Use your shell tool to run exactly this command: echo hello-alma . After it runs, reply with a short\n  heading line and then a numbered list of exactly 2 items describing what you did. Do not ask me anything.\n\n● Ran (echo hello-alma) (ctrl+o to expand)\n\n  Command Execution Summary\n\n  1. Ran echo hello-alma using the shell tool.\n  2. Confirmed the command exited with status 0 and printed hello-alma.\n\n────────────────────────────────────────────────────────────\n> Run this shell command: date +%s > stamp.txt . Then use your ask_question tool to ask me whether I prefer\n  red or blue, as a multiple choice.\n\n○ Thought for 6.5s (Preference between red and blue requires user input via a targeted query. Structuring...)\n● Ran (date +%s > stamp.txt) (ctrl+o to expand)\n\n? Do you prefer red or blue?\n\nQuestion\n────────────────────────────────────────────────────────────────────────────────\n\nQuestion 1/1: Do you prefer red or blue?\n\n  1. Red\n  2. Blue\n> 3. Write-in reply...\n\n  ↑/↓ Navigate · enter Select · esc Skip\nesc to cancel                                                                             Gemini 4 Neon · high\n"
  }
 ]

@@ -45,9 +45,8 @@ function makeDb(): { raw: NodeDb; sqlite: DedupeSqliteLike } {
     `);
     const sqlite: DedupeSqliteLike = {
         prepare: sql => raw.prepare(sql),
-        transaction:
-            <T>(fn: () => T) =>
-            () => {
+        transaction: <T>(fn: () => T) => ({
+            immediate: () => {
                 raw.exec('BEGIN IMMEDIATE');
                 try {
                     const out = fn();
@@ -58,6 +57,7 @@ function makeDb(): { raw: NodeDb; sqlite: DedupeSqliteLike } {
                     throw err;
                 }
             },
+        }),
     };
     return { raw, sqlite };
 }

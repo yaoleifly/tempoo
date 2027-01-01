@@ -2,6 +2,7 @@ package herdr
 
 import (
 	"hash/fnv"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,12 +23,18 @@ import (
 //	────────
 //	  Press up to edit queued messages
 //
+// Tasks that run in the background are listed between the box and the last
+// line, with an edge of their own under them.
+//
 // The key sends all of them in at the agent's next step. Its transcript has
 // a message only once the agent took it, so the chat reads the screen.
 
 var (
 	agyQueuedFooter = lazyre.New(`^Press up to edit queued messages\b`)
 	agyQueuedKey    = lazyre.New(`\s*\(((?:ctrl|alt)\+[a-z0-9]) to send immediately\)$`)
+	// agyMoreLines is the first row of an input box too full for the screen.
+	agyMoreLines = lazyre.New(`^↑ \d+ more lines?$`)
+	agyPasteMark = lazyre.New(`\[(?:Image|Pasted text) #?\d+`)
 )
 
 // AgyQueuedOn is the messages an agy screen shows waiting, oldest first; ok
@@ -35,9 +42,12 @@ var (
 // box's place). A line cut short ends in "…", or is one of asked, the
 // messages sent from Alma. SendKeys, on the last, is the key that sends
 // them now: none while they are on their way, or with a draft in the box,
-// which the key would send too.
+// which the key would send too. They are Editable when the words of every one
+// are known whole, and none is on its way in or another agent's note: they
+// come back together (agy_queue_take.go).
 func AgyQueuedOn(screen string, asked []string) (q []herdrtranscript.QueuedMessage, ok bool) {
-	lines := BlankHcNotes(crlf.Split(screen, -1))
+	raw := crlf.Split(screen, -1)
+	lines := BlankHcNotes(raw)
 	end := len(lines) - 1
 	for end >= 0 && strings.TrimSpace(lines[end]) == "" {
 		end--
@@ -55,17 +65,27 @@ func AgyQueuedOn(screen string, asked []string) (q []herdrtranscript.QueuedMessa
 	if bottom < 0 || !agyRule(lines[bottom]) {
 		return nil, false
 	}
-	top := bottom - 1
-	for top >= 0 && !agyRule(lines[top]) {
-		top--
-	}
+	top, bottom := agyBoxEdges(lines[:bottom+1])
 	if top < 0 {
 		return nil, false
 	}
 	draft := strings.TrimPrefix(strings.TrimSpace(strings.Join(lines[top+1:bottom], "\n")), ">")
 	var rows []string
+	editable := true
 	for i := top - 1; i >= 0; i-- {
 		t := strings.TrimSpace(lines[i])
+		if w := strings.TrimSpace(raw[i]); strings.HasPrefix(w, "▸ ") {
+			// Another agent's note waits here with the messages, and is none.
+			// One cut before its end blanks the rows under it too.
+			if hcOpen.MatchString(w) {
+				editable = false
+				continue
+			}
+			t = w
+		}
+		if len(rows) == 0 && strings.HasPrefix(t, "⎿") {
+			editable = false // "Sending to agent..."
+		}
 		if row, is := strings.CutPrefix(t, "▸ "); is && !strings.HasPrefix(row, "Thought for ") {
 			rows = append(rows, row)
 		} else if len(rows) > 0 || (t != "" && !strings.HasPrefix(t, "⎿")) {
@@ -84,9 +104,14 @@ func AgyQueuedOn(screen string, asked []string) (q []herdrtranscript.QueuedMessa
 				}
 			}
 		}
-		q = append(q, herdrtranscript.QueuedMessage{
-			ID: agyQueuedID(n, row), Text: agyQueuedText(row, asked, used), SendKeys: keys,
-		})
+		text, whole := agyQueuedText(row, asked, used)
+		if !whole || strings.HasPrefix(text, "<hc") {
+			editable = false
+		}
+		q = append(q, herdrtranscript.QueuedMessage{ID: agyQueuedID(n, row), Text: text, SendKeys: keys})
+	}
+	for i := range q {
+		q[i].Editable = editable
 	}
 	return q, true
 }
@@ -95,6 +120,32 @@ func AgyQueuedOn(screen string, asked []string) (q []herdrtranscript.QueuedMessa
 func agyRule(line string) bool {
 	t := strings.TrimSpace(line)
 	return strings.HasPrefix(t, "──────") && strings.Trim(t, "─") == ""
+}
+
+// agyBoxEdges is where the edges of agy's input box are, the box at the
+// bottom of the screen or right over the list of its background tasks; top is
+// -1 when there is none.
+func agyBoxEdges(lines []string) (top, bottom int) {
+	bottom = len(lines) - 1
+	for bottom >= 0 && !agyRule(lines[bottom]) {
+		bottom--
+	}
+	for top = bottom - 1; top >= 0; top-- {
+		if !agyRule(lines[top]) {
+			continue
+		}
+		if !slices.ContainsFunc(lines[top+1:bottom], agyPanelRow) || strings.HasPrefix(strings.TrimSpace(lines[top+1]), ">") {
+			return top, bottom
+		}
+		bottom = top
+	}
+	return -1, bottom
+}
+
+// agyPanelRow is whether line is a row of agy's panel under its input box
+// (background tasks, subagents, swarm status, or overflow "↓ 1 more").
+func agyPanelRow(line string) bool {
+	return agyTaskRe.MatchString(strings.TrimFunc(line, isFrame))
 }
 
 // agyQueuedID stays the same while a message waits: its place, and how it
@@ -111,8 +162,9 @@ func agyQueuedID(n int, row string) string {
 }
 
 // agyQueuedText is the whole message behind a line: agy shows the first
-// line of one, cut to the screen's width, with "..." for the rest.
-func agyQueuedText(row string, asked []string, used []bool) string {
+// line of one, cut to the screen's width, with "..." for the rest. whole is
+// false when the rest isn't known.
+func agyQueuedText(row string, asked []string, used []bool) (text string, whole bool) {
 	row = strings.TrimPrefix(row, string(herdrtranscript.PlainMark))
 	start, cut := strings.CutSuffix(row, "...")
 	start = strings.Join(strings.Fields(start), " ")
@@ -120,16 +172,16 @@ func agyQueuedText(row string, asked []string, used []bool) string {
 		if used[i] {
 			continue
 		}
-		whole := strings.Join(strings.Fields(text), " ")
-		if whole == start || whole == row || (cut && start != "" && strings.HasPrefix(whole, start)) {
+		all := strings.Join(strings.Fields(text), " ")
+		if all == start || all == row || (cut && start != "" && strings.HasPrefix(all, start)) {
 			used[i] = true
-			return text
+			return text, true
 		}
 	}
 	if cut {
-		return strings.TrimRight(start, " ") + "…"
+		return strings.TrimRight(start, " ") + "…", false
 	}
-	return row
+	return row, true
 }
 
 // agyQueues is what each agy pane's screen last said of its queue, and the
@@ -176,6 +228,15 @@ func (a *agyQueues) prompted(pane, text string, now float64) {
 		l = append([]agyAsked(nil), l[len(l)-agyAskedKeep:]...)
 	}
 	a.asked[pane] = l
+}
+
+// took says that nothing waits in the pane now.
+func (a *agyQueues) took(pane string, now float64) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.seen != nil {
+		a.seen[pane] = agyQueueSeen{at: now}
+	}
 }
 
 func (a *agyQueues) askedOf(pane string) []string {

@@ -117,7 +117,7 @@ fun ConnectionLogView(app: AppModel) {
                         MenuItem("Last 24 hours", "clock") { scope.launch { exportLog(context, header(), Duration.ofHours(24)) } },
                         MenuItem("Everything", "doc.on.doc") { scope.launch { exportLog(context, header(), null) } },
                         MenuItem.Divider,
-                        MenuItem("Custom Range…", "calendar") {
+                        MenuItem("Custom range…", "calendar") {
                             pickRange(context) { from, to -> scope.launch { exportLog(context, header(), from, to) } }
                         },
                     ), alignment = Alignment.TopEnd)

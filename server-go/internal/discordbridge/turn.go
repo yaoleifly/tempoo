@@ -387,7 +387,8 @@ func (b *Bot) command(channelID, userID, command, args string, isGuild bool) err
 		if err != nil {
 			return err
 		}
-		reply, err := channelcontinue.Run(context.Background(), db, channelcontinue.EN, platform, channelID, userID, args, isGuild)
+		reply, err := channelcontinue.Run(context.Background(), db, channelcontinue.EN, platform, channelID, userID, args, isGuild,
+			channelcontinue.Who{Owner: ownerDiscordID(), Key: "discord_id"})
 		if err != nil {
 			return err
 		}

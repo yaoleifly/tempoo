@@ -96,7 +96,7 @@ func (a *App) msgCompletionBlock(c *ui.Context, p *theme.Palette, pt *api.Part) 
 		return
 	}
 	s := a.msgMarkdown(p)
-	ui.Column(c).Padding(6.5, 0).Children(func() {
+	ui.Column(c).Children(func() {
 		if pt.State == "input-streaming" {
 			markdown.Stream(c, res, &s.prose)
 		} else {

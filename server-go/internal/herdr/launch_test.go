@@ -163,7 +163,7 @@ func TestLaunchFailures(t *testing.T) {
 		`{"state":"failed","error":{"code":"worktree_failed","message":"not a git repository"}}`)
 	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/launch", `{"workspace_id":"w1"}`, 400), `{"error":{"code":"bad_request","message":"expected {id, workspace_id, prompt}"}}`)
 	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/launch", `{"id":"L4","workspace_id":"w1","agent":"gemini"}`, 400),
-		`{"error":{"code":"bad_request","message":"agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy or grok"}}`)
+		`{"error":{"code":"bad_request","message":"agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok or codebuddy"}}`)
 }
 
 // An agent that never says it is ready gets the message pasted in; an

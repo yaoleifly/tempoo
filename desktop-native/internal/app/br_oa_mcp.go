@@ -140,7 +140,7 @@ func (a *App) brOaMCPAuthorize(f *mcForm) {
 			if err != nil {
 				f.err = err.Error()
 				if f.err == "" {
-					f.err = g4T("settings.mcp.oauth.error", "Auth Error")
+					f.err = g4T("settings.mcp.oauth.error", "Auth error")
 				}
 				return
 			}
@@ -149,31 +149,32 @@ func (a *App) brOaMCPAuthorize(f *mcForm) {
 	}()
 }
 
-// brOaMCPAddRow is the Authorize row under the Requires OAuth toggle.
+// brOaMCPAddRow is where the sign-in stands, with the button that starts
+// it, under the OAuth switch.
 func (a *App) brOaMCPAddRow(c *ui.Context, p *theme.Palette, f *mcForm) {
 	s := brOaMCFormState(f)
 	if !f.oauth {
 		return
 	}
 	T := g4T
-	ui.Row(c.Key("br-oa-mc-auth")).Margin(sgStep6, 0, 0, 0).Padding(sgStep8).Radius(8.125).Border(1, p.Border).Background(p.Background).
-		Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgStep6).Children(func() {
+	ui.Row(c.Key("br-oa-mc-auth")).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgStackY).Children(func() {
 		if s.completed {
 			ui.Row(c).Gap(sgStep6).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, brOaICircleCheck).Size(14, 14).TextColor(spEmerald600)
-				g4Text(c, T("settings.mcp.oauth.authorized", "Authorized"), textXs, 13, 500, spEmerald600)
+				g5Dot(c, g5Green500)
+				g4Xs(c, T("settings.mcp.oauth.authorized", "Authorized"), p.MutedForeground)
 			})
 		} else {
 			g4Xs(c, T("settings.mcp.oauth.notAuthorizedYet", "Not authorized yet"), p.MutedForeground)
 		}
-		v, icon, label := btnPrimary, brOaIShield, T("settings.mcp.oauth.authorize", "Authorize")
+		label := T("settings.mcp.oauth.authorize", "Authorize")
 		switch {
 		case s.authorizing:
-			icon, label = brOaILoaderCircle, T("settings.mcp.oauth.authorizing", "Authorizing...")
+			label = T("settings.mcp.oauth.authorizing", "Authorizing…")
 		case s.completed:
-			v, label = btnOutline, T("settings.mcp.oauth.reauthorize", "Re-authorize")
+			label = T("settings.mcp.oauth.reauthorize", "Re-authorize")
 		}
-		if brOaSmallBtn(c.Key("go"), p, v, icon, s.authorizing, label, strings.TrimSpace(f.url) == "" || s.authorizing, 22.75).Clicked() {
+		off := strings.TrimSpace(f.url) == "" || s.authorizing
+		if mgBtn(c.Key("go"), p, btnOpt{V: btnOutlineSm, Sm: true, Spin: s.authorizing, Label: label, Disabled: off}).Shrink(0).Clicked() && !off {
 			a.brOaMCPAuthorize(f)
 		}
 	})
@@ -291,16 +292,16 @@ func (a *App) brOaMCPBadge(c *ui.Context, p *theme.Palette, st *mcState, s api.M
 	c = c.Key("br-oa-badge")
 	switch {
 	case b.loading:
-		o := mcOutline(p, T("settings.mcp.oauth.checking", "Checking..."), brOaILoaderCircle, 12)
-		o.fg, o.spin = p.MutedForeground, true
-		mcBadge(c, o)
-	case b.authorizing:
-		o := mcSecondary(p, T("settings.mcp.oauth.authorizing", "Authorizing..."), brOaILoaderCircle, 12)
+		o := mcSecondary(T("settings.mcp.oauth.checking", "Checking…"), brOaILoaderCircle)
 		o.spin = true
-		mcBadge(c, o)
+		mcBadge(c, p, o)
+	case b.authorizing:
+		o := mcSecondary(T("settings.mcp.oauth.authorizing", "Authorizing…"), brOaILoaderCircle)
+		o.spin = true
+		mcBadge(c, p, o)
 	case b.err != "":
 		ui.Row(c).Gap(sgChipGap).AlignItems(ui.Center).Children(func() {
-			mcBadge(c, mcB{fg: ui.Hex("#ffffff"), bg: p.Destructive, label: T("settings.mcp.oauth.error", "Auth Error"), icon: brOaIShieldX, isz: 12}).Tooltip(b.err)
+			mcBadge(c, p, mcB{label: T("settings.mcp.oauth.error", "Auth error"), icon: brOaIShieldX, bad: true}).Tooltip(b.err)
 			if brOaSmallBtn(c.Key("retry"), p, btnOutline, brOaILogIn, false, T("settings.mcp.oauth.retry", "Retry"), false, 19.5).Clicked() {
 				a.brOaMCStart(b, s.ID, s.Config.URL)
 			}
@@ -314,11 +315,11 @@ func (a *App) brOaMCPBadge(c *ui.Context, p *theme.Palette, st *mcState, s api.M
 		if b.status.Scope != "" {
 			tip += "\n" + T("settings.mcp.oauth.scope", "Scope") + ": " + b.status.Scope
 		}
-		mcBadge(c, mcGreen(p, T("settings.mcp.oauth.authorized", "Authorized"), brOaIShieldCheck)).Tooltip(tip)
+		mcBadge(c, p, mcGreen(p, T("settings.mcp.oauth.authorized", "Authorized"), brOaIShieldCheck)).Tooltip(tip)
 	case b.status != nil && b.status.NeedsReauth:
 		ui.Row(c).Gap(sgChipGap).AlignItems(ui.Center).Children(func() {
-			mcBadge(c, mcB{fg: brOaAmber600.Alpha(0.8), border: brOaAmber600.Alpha(0.3), label: T("settings.mcp.oauth.needsReauth", "Needs Re-auth"), icon: brOaIShieldAlert, isz: 12}).
-				Tooltip(T("settings.mcp.oauth.needsReauthHint", "OAuth token expired or invalid"))
+			mcBadge(c, p, mcB{label: T("settings.mcp.oauth.needsReauth", "Needs re-auth"), icon: brOaIShieldAlert, tint: brOaAmber600, strong: true}).
+				Tooltip(T("settings.mcp.oauth.needsReauthHint", "Token has expired, re-authorization required"))
 			if brOaSmallBtn(c.Key("reauth"), p, btnOutline, brOaILogIn, false, T("settings.mcp.oauth.reauthorize", "Re-authorize"), false, 19.5).Clicked() {
 				a.brOaMCStart(b, s.ID, s.Config.URL)
 			}

@@ -53,7 +53,7 @@ func (a *App) qwPaManager(c *ui.Context, p *theme.Palette, s *qwPaState) {
 			switch {
 			case !s.loaded:
 				ui.Row(c).Padding(26, 0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, T("common.loading", "Loading...")).FontSize(13).LineHeight(1.5).TextColor(p.MutedForeground)
+					ui.Text(c, T("common.loading", "Loading…")).FontSize(13).LineHeight(1.5).TextColor(p.MutedForeground)
 				})
 			case len(s.apps) == 0:
 				ui.Column(c).Padding(39, 0).AlignItems(ui.Center).Children(func() {

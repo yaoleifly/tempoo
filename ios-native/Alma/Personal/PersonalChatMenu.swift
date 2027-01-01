@@ -116,6 +116,13 @@ struct PersonalChatMenu: View {
                     Label(app.isFavorited(thread) ? "Unfavorite" : "Favorite", systemImage: app.isFavorited(thread) ? "star.slash" : "star")
                 }
             }
+            if let chat = app.toolModes.chats[id], chat.asks, app.settings.shows(.permissionMode) {
+                Picker(selection: Binding(get: { chat.mode }, set: { pick($0, id) })) {
+                    ForEach(ToolMode.allCases) { Text($0.label).tag($0) }
+                } label: { Label("Permission mode", systemImage: chat.mode.symbol) }
+                .pickerStyle(.menu)
+                .disabled(!online)
+            }
             if let model = app.openThreadModel(id) {
                 Button {
                     Haptics.impact(.light)
@@ -125,6 +132,14 @@ struct PersonalChatMenu: View {
                 }
                 .disabled(!online || model.isGenerating || model.dedupeNotice == .running)
             }
+        }
+    }
+
+    private func pick(_ mode: ToolMode, _ id: String) {
+        Haptics.impact(.medium)
+        guard let api = app.api else { return }
+        Task { [app] in
+            do { try await app.toolModes.set(id, mode, api: api) } catch { Haptics.notify(.error) }
         }
     }
 }

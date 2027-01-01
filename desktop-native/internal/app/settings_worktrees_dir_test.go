@@ -142,9 +142,9 @@ func TestSettingsCloudSyncFolder(t *testing.T) {
 	if got := said(); got != "" {
 		t.Fatalf("picking while sync is off asked for %s", got)
 	}
-	sh.click(t, "Enable Cloud Sync")
+	sh.clickSwitch(t, "Sync settings between computers")
 	want := "enable " + first + ", push-snapshot"
-	sh.until(t, "sync on", func() bool { return said() == want && sh.tt.HasText("Disable") })
+	sh.until(t, "sync on", func() bool { return said() == want && sh.tt.HasText("Sync now") })
 	wtdShot(t, sh.tt, "settings-cloud-folder")
 
 	// On: the snapshot moves at once; someone else's snapshot.json is left be.

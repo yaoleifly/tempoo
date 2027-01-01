@@ -16,7 +16,10 @@ import (
 // which token it sent; it says so in the log and, for an expired one, in the
 // error Settings shows.
 
-const relayCloseBadToken = 4401
+const (
+	relayCloseBadToken = 4401
+	relayCloseBadKey   = 4003 // a self-hosted relay's shared key did not match
+)
 
 // relayTokenExpiry is the exp of a relay token (an HS256 JWT), when it has one.
 func relayTokenExpiry(key string) (time.Time, bool) {

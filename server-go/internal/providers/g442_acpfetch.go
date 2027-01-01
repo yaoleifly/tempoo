@@ -251,6 +251,9 @@ func acpDiscoverAnswer(acpCommand string, err error) *early {
 	}
 	if notFound {
 		o.Set("details", "Run: "+acpsession.AcpInstallHint(acpCommand))
+	} else if strings.Contains(msg, "Authentication required") {
+		// The agent started and said so: it is installed, only not signed in.
+		o.Set("details", `Sign in to "`+acpCommand+`" in a terminal, or enter its API key here`)
 	} else {
 		o.Set("details", "Make sure the ACP command is installed and accessible in your PATH")
 	}

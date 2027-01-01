@@ -16,22 +16,23 @@ import (
 
 // Agents is AGENTS; CodingAgents is CODING_AGENTS.
 var (
-	Agents       = []string{"alma", "claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok"}
-	CodingAgents = []string{"claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok"}
+	Agents       = []string{"alma", "claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok", "codebuddy"}
+	CodingAgents = []string{"claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok", "codebuddy"}
 )
 
 var agentLabels = map[string]string{
-	"alma":     "Alma",
-	"claude":   "Claude Code",
-	"codex":    "Codex",
-	"pi":       "pi",
-	"omp":      "omp",
-	"amp":      "Amp",
-	"opencode": "OpenCode",
-	"devin":    "Devin",
-	"hermes":   "Hermes",
-	"agy":      "Antigravity",
-	"grok":     "Grok Build",
+	"alma":      "Alma",
+	"claude":    "Claude Code",
+	"codex":     "Codex",
+	"pi":        "pi",
+	"omp":       "omp",
+	"amp":       "Amp",
+	"opencode":  "OpenCode",
+	"devin":     "Devin",
+	"hermes":    "Hermes",
+	"agy":       "Antigravity",
+	"grok":      "Grok Build",
+	"codebuddy": "CodeBuddy Code",
 }
 
 // AgentLabel is AGENT_LABELS[agent] as a template prints it.
@@ -831,7 +832,7 @@ func leadContext(ref, goal, more string, children []contextChild) string {
 		list + "\n" +
 		"\n" +
 		"How:\n" +
-		"- `alma lead spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] \"<title>\" --file - <<'EOF'` … `EOF`: a thread with its own context. Give it everything it needs: the goal, the files and constraints, what done looks like, how to check it. A coding agent (claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok) works in an existing project workspace (`--workspace <name|id>`, plus optional `--cwd` for a subfolder or git worktree; default `--cwd` is this chat's project folder, and git worktrees of an open workspace auto-fold into the main repo workspace; pass `--new-workspace` only when intentionally opening a brand-new workspace); `--computer <name>` runs it on another of the user's computers, the one that has the project (`alma herdr computers --workspaces` lists each computer's workspaces; `--computer auto` picks it and says why, or refuses with the reason — tell the user). `alma` is an Alma chat (research, writing, tools). Pass `--isolated` (Alma chats) for blind review, adversarial/red-team critique, independent valuation, or competing proposals: it starts in a clean context with no personal memory, user profile, project background, activity context, cross-session time clues, or parent thread title — only your brief and system safety rules.\n" +
+		"- `alma lead spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] \"<title>\" --file - <<'EOF'` … `EOF`: a thread with its own context. Give it everything it needs: the goal, the files and constraints, what done looks like, how to check it. A coding agent (claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok) works in an existing project workspace (`--workspace <name|id>`, plus optional `--cwd` for a subfolder or git worktree; default `--cwd` is this chat's project folder, and git worktrees of an open workspace auto-fold into the main repo workspace; pass `--new-workspace` only when intentionally opening a brand-new workspace); `--computer <name>` runs it on another of the user's computers, the one that has the project (`alma herdr computers --workspaces` lists each computer's workspaces; `--computer auto` picks it and says why, or refuses with the reason — tell the user). `alma` is an Alma chat (research, writing, tools). Pass `--isolated` (Alma chats) for blind review, adversarial/red-team critique, independent valuation, or competing proposals: it starts in a clean context with no personal memory, user profile, project background, activity context, cross-session time clues, or parent thread title — only your brief and system safety rules.\n" +
 		"- `alma lead wait [<n> …] [--any] [--timeout 9m]`: block until threads stop; prints each one's last reply. Run it with Bash's `timeout_ms` set to 600000. You do not have to wait: end your turn once the threads are running, and the ones that stop are reported to you in a <lead-report> message.\n" +
 		"- `alma lead send <n> \"<text>\"`: a follow-up or correction to a thread.\n" +
 		"- `alma lead read <n> [--limit 40]`: a thread's conversation, when its last reply is not enough.\n" +

@@ -1,6 +1,7 @@
 package me.yetone.alma.chat
 
 import me.yetone.alma.networking.PendingApproval
+import me.yetone.alma.networking.PendingQuestion
 import me.yetone.alma.support.JsonValue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -21,6 +22,13 @@ class ComposerApprovalsTest {
         assertEquals(listOf("own", "run"), composerApprovals(all, "main") { it == "r" }.map { it.requestId })
         // Never the same one twice.
         assertEquals(listOf("own"), composerApprovals(all, "main") { it == "main" }.map { it.requestId })
+    }
+
+    /** The same rule for what a chat is asked (postmortem/782). */
+    @Test fun aChatShowsItsQuestionsWhicheverToolAsked() {
+        fun q(id: String, thread: String?, call: String?) = PendingQuestion(id, thread, call, "acp", emptyList())
+        val all = listOf(q("a", "other", "c"), q("b", "bot", null), q("c", "bot", "not-here"))
+        assertEquals(listOf("b", "c"), composerApprovals(all, "bot").map { it.requestId })
     }
 
     @Test fun anAcpRequestSaysWhatItAsks() {

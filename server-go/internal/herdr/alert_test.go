@@ -230,6 +230,44 @@ func TestAgentStatusAlert(t *testing.T) {
 	if InputBoxShows(string(raw)) {
 		t.Error("subagent-approval.txt read as agy at its input box")
 	}
+	// Working agy with subagents / swarm / overflow under its input box and a
+	// wrapped user message above it is at its input box, not asking a choice.
+	rule := strings.Repeat("─", 80)
+	workingSubagents := strings.Join([]string{
+		strings.Repeat("─", 60),
+		"> 选A，但是你要调整一下。首先，整个场景的质感还是没有像那个原推中那个视频的质感。",
+		"  一定的动感在的，比如说他抽完烟进入汽车，然后发动汽车把车开走。",
+		"",
+		"⣻ Calling MCP tool... 3s",
+		rule, ">", rule,
+		"  ● Swarm(Cards)  coordinator: @desktop-ui … · 9 posts",
+		"  ● Agent(worker: ui)  Running command · 1m06s",
+		"  ↓ 1 more",
+		rule,
+		"esc to cancel                              accept-edits · Gemini Neon · xhigh",
+	}, "\n")
+	if !InputBoxShows(workingSubagents) {
+		t.Error("working agy with subagents/swarm panel: InputBoxShows false")
+	}
+	if DialogShows(workingSubagents) || ShowsChoice(workingSubagents) || WaitsOnPerson(workingSubagents) {
+		t.Error("working agy with subagents/swarm panel read as waiting on a choice")
+	}
+	// Even with an unfamiliar panel under the input box, a wrapped message
+	// above the input box is never a bare choice.
+	unknownPanel := strings.Join([]string{
+		strings.Repeat("─", 60),
+		"> 选A，但是你要调整一下。",
+		"  一定的动感在的。",
+		"",
+		"⣻ Calling MCP tool... 3s",
+		rule, ">", rule,
+		"  Some future panel row",
+		rule,
+		"esc to cancel                              accept-edits · Gemini Neon · xhigh",
+	}, "\n")
+	if ShowsChoice(unknownPanel) || WaitsOnPerson(unknownPanel) {
+		t.Error("wrapped message above input box read as a choice")
+	}
 	if got := js(alertOf(&statusRig{pane: agy, screen: string(raw)}, "blocked")); got != `{"paneId":"p1","title":"api · Fix the bug","body":"Allow: Bash(touch s5.txt) · alma"}` {
 		t.Errorf("agy approval panel: %s", got)
 	}

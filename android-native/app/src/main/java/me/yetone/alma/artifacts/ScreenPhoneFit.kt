@@ -59,9 +59,15 @@ object ScreenFitPhone {
     fun rememberedCanvas(window: androidx.compose.ui.unit.IntSize): Size? = parseFitCanvas(Defaults.string(CANVAS_KEY), window)
 
     fun rememberCanvas(canvas: Size, window: androidx.compose.ui.unit.IntSize) {
-        val v = "${canvas.width.roundToInt()}x${canvas.height.roundToInt()}@${window.width}x${window.height}"
-        if (Defaults.string(CANVAS_KEY) != v) Defaults.set(CANVAS_KEY, v)
+        val old = Defaults.string(CANVAS_KEY)
+        val v = withFitCanvas(old, canvas, window)
+        if (old != v) Defaults.set(CANVAS_KEY, v)
     }
+
+    /** Windows whose room is kept: a fold closed and opened, turned, split
+     *  screen. One kept only the last, so each fold met a first socket with
+     *  nothing to ask with (iOS: ScreenLiveModel.rememberedWindows). */
+    const val REMEMBERED_WINDOWS = 6
 
     val unsupported: String get() = L10n.tr("This computer can't make a display at the phone's shape. It needs a Mac with the latest Alma.")
 }
@@ -69,13 +75,23 @@ object ScreenFitPhone {
 /** The room the phone's display gives, as Nimvo's sizes: always the phone's
  *  shape; a bigger one shows the Mac's text smaller and fits more windows.
  *  iOS: ScreenFitSize. */
-/** A remembered stage room ("WxH@WxH": room, then the window it was in), if it was in a window of [window]. */
-internal fun parseFitCanvas(v: String?, window: androidx.compose.ui.unit.IntSize): Size? {
-    val parts = v?.split("@")?.map { p -> p.split("x").mapNotNull { it.toFloatOrNull() } } ?: return null
+/** A remembered stage room ("WxH@WxH": room, then the window it was in;
+ *  newest first, ";" between), if one was in a window of [window]. */
+internal fun parseFitCanvas(v: String?, window: androidx.compose.ui.unit.IntSize): Size? =
+    v?.split(";")?.asSequence()?.mapNotNull { fitCanvasEntry(it) }?.firstOrNull { it.second == window }?.first
+
+/** [v] with [canvas] noted for [window], first, in place of that window's. */
+internal fun withFitCanvas(v: String?, canvas: Size, window: androidx.compose.ui.unit.IntSize): String {
+    val entry = "${canvas.width.roundToInt()}x${canvas.height.roundToInt()}@${window.width}x${window.height}"
+    val others = v?.split(";")?.filter { e -> fitCanvasEntry(e)?.let { it.second != window } ?: false }.orEmpty()
+    return (listOf(entry) + others.take(ScreenFitPhone.REMEMBERED_WINDOWS - 1)).joinToString(";")
+}
+
+private fun fitCanvasEntry(e: String): Pair<Size, androidx.compose.ui.unit.IntSize>? {
+    val parts = e.split("@").map { p -> p.split("x").mapNotNull { it.toFloatOrNull() } }
     if (parts.size != 2 || parts[0].size != 2 || parts[1].size != 2) return null
-    if (parts[1][0].roundToInt() != window.width || parts[1][1].roundToInt() != window.height) return null
     if (parts[0][0] < 100f || parts[0][1] < 100f) return null
-    return Size(parts[0][0], parts[0][1])
+    return Size(parts[0][0], parts[0][1]) to androidx.compose.ui.unit.IntSize(parts[1][0].roundToInt(), parts[1][1].roundToInt())
 }
 
 enum class ScreenFitSize(val key: String, val factor: Float, val title: String) {

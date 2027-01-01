@@ -150,14 +150,29 @@ export function sweepInactiveThreads(
 }
 
 /**
- * The metadata that brings an archived thread back on a new message (the
- * status it was archived from, else inbox), or null when it is not archived.
+ * The metadata a new message gives a thread that was put away, else null: an
+ * archived one comes back under the status it was archived from, and one marked
+ * Done goes back to the Inbox. There is something new in it, so it isn't done
+ * (X: @nnnnnnmsl); To Do and In Progress are the user's to manage.
  */
 export function revivePatch(metadata: unknown): Record<string, unknown> | null {
     const meta = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? (metadata as Record<string, unknown>) : null;
+    if (meta?.gtdStatus === 'done') return { gtdStatus: 'inbox' };
     if (!meta || meta.gtdStatus !== 'archived') return null;
-    const from = typeof meta.archivedFrom === 'string' && meta.archivedFrom !== '' && meta.archivedFrom !== 'archived' ? meta.archivedFrom : 'inbox';
+    const from =
+        typeof meta.archivedFrom === 'string' && !['', 'archived', 'done'].includes(meta.archivedFrom) ? meta.archivedFrom : 'inbox';
     return { gtdStatus: from, archivedFrom: null };
+}
+
+/**
+ * `revive` with `cronFollowUp` for a routine's run the person writes in for the
+ * first time: the run is listed from then on, under the conversation it belongs
+ * to, until they archive it (X: @bxgz233).
+ */
+export function followUpPatch(metadata: unknown, revive: Record<string, unknown> | null): Record<string, unknown> | null {
+    const meta = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? (metadata as Record<string, unknown>) : null;
+    if (!meta?.isCron || meta.cronFollowUp) return revive;
+    return { ...revive, cronFollowUp: true };
 }
 
 /**

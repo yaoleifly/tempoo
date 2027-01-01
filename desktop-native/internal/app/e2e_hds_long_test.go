@@ -4,8 +4,8 @@ package app
 
 // A long agents list (40 chats over four projects and three months):
 // Needs you capped at three, the settled chats split by time, the queue
-// pill once Needs you has scrolled away, the time × project scrubber held
-// open, where letting go lands, and a search that also matched what the
+// pill once Needs you has scrolled away, the time × project scrubber clicked
+// open, where a click on a cell lands, and a search that also matched what the
 // chats said.
 
 import (
@@ -240,15 +240,19 @@ func hdsLongE2E(t *testing.T, dark bool, scheme string) {
 	}
 	shot(t, tt, "hds-long-pill-"+scheme)
 
-	// Hold the scrubber and drag to the second column (the busiest
-	// project) and down into the months.
+	// Click the scrubber, then point at the second column (the busiest
+	// project), down in the months.
 	hb := a.hds.scrub.handle
 	if hb.W == 0 {
 		t.Fatal("no scrubber handle")
 	}
 	hx, hy := hb.X+hb.W/2, hb.Y+hb.H/2
-	tt.Press(hx, hy)
-	hdtSettle(p, tt, 120*time.Millisecond)
+	tt.ClickAt(hx, hy)
+	hdtSettle(p, tt, 500*time.Millisecond)
+	if !a.hds.scrub.open || a.hds.scrub.row != -1 {
+		t.Fatalf("clicked: open %v, row %d", a.hds.scrub.open, a.hds.scrub.row)
+	}
+	shot(t, tt, "hds-long-scrub-open-"+scheme)
 	f := a.hds.scrub.frame
 	tx := f.X + hdsScrubColX(1) + hdsScrubColW/2
 	ty := f.Y + hdsScrubPad + hdsScrubHead(a.hds.scrub.grid) + a.hds.scrub.rowH*(float32(len(a.hds.scrub.grid.Rows))-1.5)
@@ -258,14 +262,14 @@ func hdsLongE2E(t *testing.T, dark bool, scheme string) {
 		hdtSettle(p, tt, 30*time.Millisecond)
 	}
 	hdtSettle(p, tt, 400*time.Millisecond)
-	if !a.hds.scrub.active || a.hds.scrub.row < 0 || a.hds.scrub.col != 1 {
-		t.Fatalf("scrubber not on a cell: active %v row %d col %d", a.hds.scrub.active, a.hds.scrub.row, a.hds.scrub.col)
+	if !a.hds.scrub.open || a.hds.scrub.row < 0 || a.hds.scrub.col != 1 {
+		t.Fatalf("scrubber not on a cell: open %v row %d col %d", a.hds.scrub.open, a.hds.scrub.row, a.hds.scrub.col)
 	}
 	g := a.hds.scrub.grid
 	want := g.First[a.hds.scrub.row][a.hds.scrub.col]
 	space := g.Cols[a.hds.scrub.col].Space
 	shot(t, tt, "hds-long-scrub-"+scheme)
-	tt.Release(tx, ty)
+	tt.ClickAt(tx, ty)
 	hdtSettle(p, tt, 1500*time.Millisecond)
 	away()
 	if got := a.hdsProject(herdr.LocalHostID); got != space {
@@ -284,7 +288,7 @@ func hdsLongE2E(t *testing.T, dark bool, scheme string) {
 	}
 	hb = a.hds.scrub.handle
 	hx, hy = hb.X+hb.W/2, hb.Y+hb.H/2
-	tt.Press(hx, hy)
+	tt.ClickAt(hx, hy)
 	hdtSettle(p, tt, 120*time.Millisecond)
 	f = a.hds.scrub.frame
 	tx, ty = f.X+40, f.Y+hdsScrubPad+a.hds.scrub.rowH*1.5
@@ -294,11 +298,11 @@ func hdsLongE2E(t *testing.T, dark bool, scheme string) {
 		hdtSettle(p, tt, 30*time.Millisecond)
 	}
 	hdtSettle(p, tt, 400*time.Millisecond)
-	if !a.hds.scrub.active || a.hds.scrub.row < 0 || a.hds.scrub.col != 0 {
-		t.Fatalf("one-column scrubber not on a row: active %v row %d col %d", a.hds.scrub.active, a.hds.scrub.row, a.hds.scrub.col)
+	if !a.hds.scrub.open || a.hds.scrub.row < 0 || a.hds.scrub.col != 0 {
+		t.Fatalf("one-column scrubber not on a row: open %v row %d col %d", a.hds.scrub.open, a.hds.scrub.row, a.hds.scrub.col)
 	}
 	shot(t, tt, "hds-long-scrub1-"+scheme)
-	tt.Release(tx, ty)
+	tt.ClickAt(tx, ty)
 	hdtSettle(p, tt, 1200*time.Millisecond)
 	away()
 
@@ -315,8 +319,8 @@ func hdsLongE2E(t *testing.T, dark bool, scheme string) {
 	away()
 	// By name first; what was only said has the last group, its words shown.
 	rows := strings.Join(palE2ERows(a), "\n")
-	i, j, k := strings.Index(rows, "\nAgent Chats/Approve the schema migration"), strings.Index(rows, "In Agent Chats/Move prefs to SQLite"), strings.Index(rows, "In Agent Chats/First pass at the Go server")
-	if strings.HasPrefix(rows, "Agent Chats/Approve") {
+	i, j, k := strings.Index(rows, "\nAgent chats/Approve the schema migration"), strings.Index(rows, "In agent chats/Move prefs to SQLite"), strings.Index(rows, "In agent chats/First pass at the Go server")
+	if strings.HasPrefix(rows, "Agent chats/Approve") {
 		i = 0
 	}
 	if i < 0 || j < i || k < i {

@@ -68,7 +68,7 @@ func (a *App) hdncNewChat() bool {
 		return true
 	}
 	s.newTabMenu, s.moreMenu, s.hostMenu = false, false, false
-	r.hdncNewChatIn(sel, r.hdncWorkspace(sel), nil)
+	r.hdncNewChatIn(sel, *r.hdsNewTabWs(sel), nil)
 	return true
 }
 
@@ -92,24 +92,6 @@ func (a *App) hdncNewChatIn(sel hdsSel, ws herdr.Workspace, group *herdr.ThreadG
 			s.nc.sel = i
 		}
 	}
-}
-
-// hdncWorkspace is the workspace in view: the sidebar's project, else the
-// open pane's, else the first.
-func (a *App) hdncWorkspace(sel hdsSel) herdr.Workspace {
-	snap := sel.State.Snapshot
-	if w := a.hdsProjectOf(sel); w != nil {
-		return *w
-	}
-	if pane := snap.FindPane(hdsActivePane(sel, a.cvRoute())); pane != nil {
-		if w := snap.FindWorkspace(pane.WorkspaceID); w != nil {
-			return *w
-		}
-	}
-	if spaces := a.hdsSortedSpaces(sel); len(spaces) > 0 {
-		return spaces[0]
-	}
-	return herdr.Workspace{}
 }
 
 // hdncRows is the installed agents, then Terminal.

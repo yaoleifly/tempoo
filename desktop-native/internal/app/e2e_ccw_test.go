@@ -39,15 +39,15 @@ func TestE2ECcwChatWidth(t *testing.T) {
 		if w == "full" {
 			continue
 		}
-		// The paperclip sits at the box's inner padding (~4pt), so the
+		// The + sits at the box's inner padding (~4pt), so the
 		// box's left edge is the reply text's.
 		reply, ok1 := tt.Find("From v2 on, the module path ends in /v2.")
-		clip, ok2 := tt.Find("Attach files")
+		clip, ok2 := tt.Find("Add files and more")
 		if !ok1 || !ok2 {
 			t.Fatalf("%s: reply %v, paperclip %v", name, ok1, ok2)
 		}
 		if d := clip.X - reply.X; d < 2 || d > 7 {
-			t.Errorf("%s: the paperclip is %.1fpt from the reply's text edge, want the box on it (2-7)", name, d)
+			t.Errorf("%s: the + is %.1fpt from the reply's text edge, want the box on it (2-7)", name, d)
 		}
 		if name == "standard" && (reply.W < 700 || reply.W > 780) {
 			t.Errorf("standard: a reply's text runs %.1fpt, want ~720-760", reply.W)

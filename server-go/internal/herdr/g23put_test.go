@@ -154,12 +154,45 @@ func TestPlacePutRemoteMachine(t *testing.T) {
 		t.Fatalf("remote put: status=%d code=%q msg=%q out=%v wrote=%q", status, code, msg, out, wrote)
 	}
 
+	// Files over 4 MiB (e.g. 9 MiB) stream in 4 MiB machine.exec chunks instead
+	// of failing at the old 8 MiB ceiling.
 	f2 := filepath.Join(tmp, "part2")
-	_ = os.WriteFile(f2, []byte("x"), 0o600)
-	_, status, code, _ = placePut(putOptions{
+	big := make([]byte, 9*1024*1024)
+	big[0], big[len(big)-1] = 0xAA, 0x55
+	_ = os.WriteFile(f2, big, 0o600)
+	var execChunks int
+	out, status, code, msg = placePut(putOptions{
 		file:    f2,
-		bytes:   9 * 1024 * 1024,
-		name:    "big.bin",
+		bytes:   int64(len(big)),
+		name:    "clip.mp4",
+		pane:    "hc:box/t3",
+		cwd:     "/home/u",
+		machine: "box",
+		coreCall: func(method string, params any, _ time.Duration) (any, error) {
+			po, _ := jsonx.AsObject(params)
+			switch method {
+			case "file.read":
+				return nil, &RPCError{Code: "not_found", Message: "missing"}
+			case "machine.exec":
+				if in, ok := po.Val("input").(string); ok && in != "" {
+					execChunks++
+				}
+				return obj("code", float64(0), "stdout", "L2hvbWUvdS9jbGlwLm1wNAo="), nil
+			}
+			return nil, &RPCError{Code: "unknown", Message: method}
+		},
+	})
+	if status != 0 || code != "" || msg != "" || out.Val("path") != "/home/u/clip.mp4" || execChunks != 3 {
+		t.Fatalf("chunked remote put: status=%d code=%q msg=%q out=%v chunks=%d", status, code, msg, out, execChunks)
+	}
+
+	// Over 512 MiB is still refused cleanly with 413 too_large.
+	f3 := filepath.Join(tmp, "part3")
+	_ = os.WriteFile(f3, []byte("x"), 0o600)
+	_, status, code, _ = placePut(putOptions{
+		file:    f3,
+		bytes:   513 * 1024 * 1024,
+		name:    "huge.bin",
 		pane:    "hc:box/t3",
 		cwd:     "/home/u",
 		machine: "box",

@@ -120,14 +120,14 @@ func init() {
 		}
 		settle(600 * time.Millisecond)
 		shot(t, tt, "g4-hk-expanded")
-		if err := tt.Click("Select hook event"); err != nil {
+		if err := tt.Click("Choose…"); err != nil {
 			t.Error(err)
 		}
 		settle(600 * time.Millisecond)
 		shot(t, tt, "g4-hk-select")
 		tt.Key(0, ui.KeyEscape)
 		settle(500 * time.Millisecond)
-		if err := tt.Click("Delete Rule"); err != nil {
+		if err := tt.Click("Delete rule"); err != nil {
 			t.Error(err)
 		}
 		settle(700 * time.Millisecond)

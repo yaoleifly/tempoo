@@ -289,6 +289,90 @@ func TestInputBoxShowsAgyTasksAndQueue(t *testing.T) {
 	}
 }
 
+// agy with active subagents / swarm rows under its input box while working:
+// the wrapped user message above the input box ("> 选A…\n  一定的…") must never
+// be parsed as a bare choice menu ("Waiting for you").
+func TestParsePromptAgySubagentsAndSwarmUnderInputBox(t *testing.T) {
+	rule := strings.Repeat("─", 100)
+	head := []string{
+		strings.Repeat("─", 60),
+		"> 选A，但是你要调整一下。首先，整个场景的质感还是没有像那个原推中那个视频的质感。其次，一定要有一定的",
+		"  一定的动感在的，比如说他抽完烟进入进入汽车，然后发动汽车把车开走。",
+		"",
+		"○ Thought for 3m 9s",
+		"● Calling 1 MCP tool (magpie/magpie-image__generation_result) (ctrl+o to expand)",
+		"⣻ Calling MCP tool... 3s",
+	}
+	subagents := append(append([]string{}, head...),
+		rule, ">", rule,
+		"  ● Agent(image-generator: Keyframe Artist)  Working · 1m06s",
+		"  ● Agent(self: Reviewer)  Running command · 42s",
+		rule,
+		"esc to cancel                                     accept-edits · Gemini Neon · xhigh · 2 subagents · /agents",
+	)
+	s := strings.Join(subagents, "\n")
+	if !InputBoxShows(s) {
+		t.Fatal("agy with subagents panel: input box not seen")
+	}
+	if ScreenDialog(s) {
+		t.Fatal("agy with subagents panel read as a dialog")
+	}
+	if p := ParsePrompt(s); p != nil {
+		t.Fatalf("agy with subagents panel parsed as prompt: %+v", p)
+	}
+
+	swarm := append(append([]string{}, head...),
+		rule, ">", rule,
+		"  ● Swarm(Perfect Shareable Artifact Cards (P0-P2))  coordinator: @desktop-ui … · 9 posts · alt+s board · alt+x dismiss",
+		"  ● Agent(worker: Swarm Worker (android-ui))  Running command · 9m49s",
+		"  ● Agent(worker: Swarm Worker (ios-ui))  Run xcodegen · 9m51s",
+		"  ● Agent(worker: Swarm Worker (desktop-ui))  Running command · 9m53s",
+		"  ● Agent(worker: Swarm Worker (backend))  Running command · 9m55s",
+		"  ↓ 1 more",
+		rule,
+		"esc to cancel                                     accept-edits · Gemini Neon · xhigh · 5 subagents · /agents",
+	)
+	sw := strings.Join(swarm, "\n")
+	if !InputBoxShows(sw) {
+		t.Fatal("agy with swarm+overflow panel: input box not seen")
+	}
+	if ScreenDialog(sw) {
+		t.Fatal("agy with swarm+overflow panel read as a dialog")
+	}
+	if p := ParsePrompt(sw); p != nil {
+		t.Fatalf("agy with swarm+overflow panel parsed as prompt: %+v", p)
+	}
+
+	// Defense-in-depth: even with an unfamiliar panel under the input box,
+	// a wrapped user message above the input box is never a bare menu.
+	unknown := append(append([]string{}, head...),
+		rule, ">", rule,
+		"  Some future status panel line",
+		rule,
+		"esc to cancel                                     accept-edits · Gemini Neon · xhigh",
+	)
+	if p := ParsePrompt(strings.Join(unknown, "\n")); p != nil {
+		t.Fatalf("wrapped message above input box parsed as prompt: %+v", p)
+	}
+
+	// A real dialog over a subagent panel is still recognized as a dialog.
+	dialog := append(append([]string{}, head[:3]...),
+		rule, " Allow this?", " → Yes", "   No",
+		rule, "  ● Agent(self: Runner)  Working · 12s",
+		rule, " enter select · esc cancel",
+	)
+	ds := strings.Join(dialog, "\n")
+	if InputBoxShows(ds) {
+		t.Fatal("dialog over subagent panel read as input box")
+	}
+	if !ScreenDialog(ds) {
+		t.Fatal("dialog over subagent panel not read as dialog")
+	}
+	if p := ParsePrompt(ds); p == nil || len(p.Options) != 2 {
+		t.Fatalf("dialog over subagent panel: %+v", p)
+	}
+}
+
 // agy's quota dialog (testdata/agy-screens/quota-limit.txt): no numbers, a
 // dim line under each choice that says what it does, level with the
 // choices. Each line read as a choice of its own, six for three (yetone,

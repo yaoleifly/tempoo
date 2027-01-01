@@ -217,6 +217,12 @@ func isCodexAcpCommand(command string, args any) bool {
 	return false
 }
 
+// IsCodexACP reports whether the provider row's agent is codex-acp.
+func IsCodexACP(row *jsonx.Object) bool {
+	cmd, _ := row.Val("acpCommand").(string)
+	return isCodexAcpCommand(cmd, row.Val("acpArgs"))
+}
+
 // withCodexCatalog is withCodexCatalog: Fast and the thinking depths the
 // catalog gives a model where nothing is known yet (a model that ran a turn
 // carries acpEffortLevels, and the live session's answer stands). nil when

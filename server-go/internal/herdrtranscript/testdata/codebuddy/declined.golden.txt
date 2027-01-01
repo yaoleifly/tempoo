@@ -1,0 +1,16 @@
+user please run it
+assistant Let me look.
+tool Bash done=true error=false {"command":"echo hi > made.txt; cat made.txt","description":"Make a file"}
+   → hi
+assistant All done **here**.
+user edit it⏎CALL Edit {"file_path":"/Users/me/dev/work/a.txt","old_string":"three","new_string…HREE"}⏎SAY Edited.
+tool Edit done=true error=true {"file_path":"/Users/me/dev/work/a.txt","old_string":"three","new_string":"THREE"}
+   → The user declined this tool use. The tool use was rejected, so nothing was applied (e.g. f…u how to proceed. 
+user slow⏎SAY starting ⏎WAIT 12000⏎SAY never
+assistant startingnever
+user queued words
+assistant All done **here**.
+user plan⏎CALL Agent {"description":"Look around","prompt":"SAY sub answer","subagent_type":"ge…"}⏎SAY Agent done.
+tool Agent done=true error=false {"description":"Look around","prompt":"SAY sub answer","subagent_type":"general-purpose"}
+   → sub answer
+assistant Agent done.

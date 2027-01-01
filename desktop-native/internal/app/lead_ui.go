@@ -297,9 +297,13 @@ func (a *App) leadPanel(c *ui.Context, p *theme.Palette) {
 	if wasAnimating && !h.panelAnimating {
 		c.Invalidate()
 	}
-	box.Width(w).BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(min(1, w/40)))
-	if p == paletteLightCanvas || vbMica {
-		box.Background(p.Background)
+	if qq2006On() {
+		box.Width(w).Background(ui.Transparent).BorderWidth(0)
+	} else {
+		box.Width(w).BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(min(1, w/40)))
+		if p == paletteLightCanvas || vbMica {
+			box.Background(p.Background)
+		}
 	}
 	box.Children(func() {
 		inner := ui.Column(c.Key("in")).Width(leadPanelW).FillHeight().Shrink(0)
@@ -310,7 +314,17 @@ func (a *App) leadPanel(c *ui.Context, p *theme.Palette) {
 			inner.Background(p.Background)
 		}
 		inner.Opacity(min(1, w/leadPanelW*1.4))
-		inner.Children(func() { a.leadPanelBody(c, p, r) })
+		inner.Children(func() {
+			if qq2006On() {
+				a.qq2006SideWindow(c, p, "qq-lead", "Lead", false, nil, func() { h.panelClose() }, func() {
+					qq2006BevelWell(ui.Column(c.Key("qq-lead-well")).Grow(1).FillWidth().MinHeight(0).Margin(4).Clip(), qqC.white).Children(func() {
+						a.leadPanelBody(c, p, r)
+					})
+				})
+				return
+			}
+			a.leadPanelBody(c, p, r)
+		})
 	})
 }
 
@@ -366,6 +380,7 @@ func (a *App) leadPanelBody(c *ui.Context, p *theme.Palette, r *leadRef) {
 		page.Children(func() { a.leadDetailBody(c, p, r, kid) })
 	}
 	a.leadCardMenu(c, p, r)
+	a.leadDeleteDialog(c, p, r)
 	a.leadSortMenu(c, p, h)
 }
 
@@ -720,7 +735,7 @@ func (a *App) leadArchivedFold(c *ui.Context, p *theme.Palette, r *leadRef, arch
 	})
 }
 
-// leadCardMenu is a card's menu: Open, Archive (Unarchive).
+// leadCardMenu is a card's menu: Open, Archive (Unarchive), Delete.
 func (a *App) leadCardMenu(c *ui.Context, p *theme.Palette, r *leadRef) {
 	open := r.menu != ""
 	if open {
@@ -762,7 +777,29 @@ func (a *App) leadCardMenu(c *ui.Context, p *theme.Palette, r *leadRef) {
 				r.menu = ""
 				a.leadArchive(r, ch.Ref, !ch.Archived)
 			}
+			if ch.Deletable && sbMenuItem(c, p, "del", luTrash2, p.Destructive, i18n.T("herdr.menu.delete", "Delete…"), p.Destructive, nil).Clicked() && open {
+				r.menu = ""
+				r.del, r.delOpen = *ch, true
+			}
 		})
+	})
+}
+
+// leadDeleteDialog asks before a thread is deleted with its chat.
+func (a *App) leadDeleteDialog(c *ui.Context, p *theme.Palette, r *leadRef) {
+	cancel := func() { r.delOpen = false }
+	desc := i18n.T("sidebar.deleteConfirm.description", "This thread moves to Recently Deleted, where you can restore it within 30 days.")
+	if r.del.Kind == "herdr" {
+		desc = i18n.T("herdr.delete.description", "The agent quits and the chat leaves Alma, its archive and past sessions included.")
+	}
+	g3AlertDialog(c, p, "lead-delete", &r.delPres, r.delOpen, cancel, i18n.T("herdr.delete.title", "Delete {{name}}?", "name", r.del.Title), desc, func() {
+		if g3AlertButton(c.Key("cancel"), p, false, i18n.T("common.cancel", "Cancel")).Clicked() && r.delOpen {
+			cancel()
+		}
+		if g3AlertButton(c.Key("ok"), p, true, i18n.T("herdr.delete.action", "Delete")).Clicked() && r.delOpen {
+			cancel()
+			a.leadDelete(r, r.del.Ref)
+		}
 	})
 }
 

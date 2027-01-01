@@ -46,7 +46,7 @@ func TestAboutProgressAligned(t *testing.T) {
 			t.Errorf("font %q: numbers line wraps at this width: %+v", font, nums)
 		}
 		// The status line, then the bar (6.5) under it, then the numbers.
-		if gap := nums.Y - (status.Y + status.H); gap < 6.5+sgFieldY {
+		if gap := nums.Y - (status.Y + status.H); gap < 6.5+sgTextY {
 			t.Errorf("font %q: status %+v and numbers %+v leave %.1f for the bar", font, status, nums, gap)
 		}
 		if dir := os.Getenv("ALMA_SETTINGS_SHOTS"); dir != "" {

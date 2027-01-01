@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/autopilot"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -2697,21 +2698,64 @@ func (t *tailBuf) String() string {
 	return strings.ToValidUTF8(string(t.b), "�")
 }
 
-// runObjective runs one objective's command in its folder; call it unlocked.
+// runObjective runs one objective (either an explicit shell command or a
+// natural-language goal automatically resolved by the LLM); call it unlocked.
 func (s *Service) runObjective(cwd string, o Objective) ObjectiveRun {
-	dir := o.Dir
+	started := time.Now()
+	baseDir := cwd
+	if o.Dir != "" && o.Dir != "." {
+		baseDir = filepath.Join(cwd, o.Dir)
+	}
+	cmdStr := strings.TrimSpace(o.Cmd)
+	relDir := o.Dir
+	if cmdStr == "" && strings.TrimSpace(o.Goal) != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		res := autopilot.ResolveVerify(ctx, autopilot.ResolveVerifyInput{
+			Dir:    baseDir,
+			Goal:   o.Goal,
+			Ask:    s.opts.AskLLM,
+			DryRun: true,
+		})
+		if res.Source == "review-fallback" || strings.TrimSpace(res.Verify.Command) == "" || strings.TrimSpace(res.Verify.Command) == "true" {
+			ok, reason := autopilot.JudgeGoalWithLLM(ctx, baseDir, o.Goal, s.opts.AskLLM)
+			cancel()
+			code := 0
+			if !ok {
+				code = 1
+			}
+			return ObjectiveRun{
+				Goal: o.Goal,
+				Cmd:  "",
+				Dir:  relDir,
+				OK:   ok,
+				Code: &code,
+				Ms:   time.Since(started).Milliseconds(),
+				Tail: reason,
+			}
+		}
+		cancel()
+		cmdStr = res.Verify.Command
+		if res.Verify.Cwd != "" {
+			if relDir == "" || relDir == "." {
+				relDir = res.Verify.Cwd
+			} else {
+				relDir = filepath.Join(relDir, res.Verify.Cwd)
+			}
+		}
+	}
+
+	dir := relDir
 	if dir == "" {
 		dir = "."
 	}
 	dir = filepath.Join(cwd, dir)
-	started := time.Now()
 	out := &tailBuf{max: tailMax * 2}
-	c := objectiveCmd(o.Cmd)
+	c := objectiveCmd(cmdStr)
 	c.Dir = dir
 	c.Env = append(os.Environ(), "CI=1")
 	c.Stdout, c.Stderr = out, out
 	c.WaitDelay = 2 * time.Second
-	run := ObjectiveRun{Cmd: o.Cmd, Dir: o.Dir}
+	run := ObjectiveRun{Goal: o.Goal, Cmd: cmdStr, Dir: relDir}
 	finish := func(code *int, timedOut bool) ObjectiveRun {
 		run.OK = code != nil && *code == 0 && !timedOut
 		run.Code = code

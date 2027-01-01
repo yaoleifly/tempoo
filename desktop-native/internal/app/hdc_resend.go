@@ -138,7 +138,9 @@ func (a *App) hdcSendEdit(ps *hdcPaneSt, d *hdcDraft, msg string, onSent func(st
 // hdcResend rewinds the conversation to before msgID (stopping the agent
 // first if it works) and sends text, or the message as the host has it
 // (fallback, when it has none), to the agent once it is back. done gets
-// what it sent, whether the conversation went back, and the error.
+// what it sent, whether the conversation went back, and the error. The
+// message shows as sent, and what followed it is gone, from the press on
+// (herdr/chat_redo.go); all of it is back when the conversation didn't go.
 func (a *App) hdcResend(ps *hdcPaneSt, d *hdcDraft, msgID, text, fallback string, done func(sent string, rewound bool, err error)) {
 	if ps.sel == nil || ps.sel.Backend == nil || msgID == "" {
 		return
@@ -146,6 +148,15 @@ func (a *App) hdcResend(ps *hdcPaneSt, d *hdcDraft, msgID, text, fallback string
 	d.sending, d.err = true, ""
 	b, pane := ps.sel.Backend, ps.sel.Pane.ID
 	stop := ps.sel.Pane.AgentStatus == "working"
+	store, pending := a.hdcStoreOf(ps), ""
+	if store != nil {
+		shown := text
+		if shown == "" {
+			shown = fallback
+		}
+		pending = store.Redo(msgID, shown)
+		ps.following, ps.wheelLeft = true, false
+	}
 	go func() {
 		// Reopening the agent on the cut session can take a while.
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute+herdr.ResendWait)
@@ -161,15 +172,24 @@ func (a *App) hdcResend(ps *hdcPaneSt, d *hdcDraft, msgID, text, fallback string
 			}
 			if err != nil {
 				d.sending = false
+				if store != nil {
+					store.Unsend(pending)
+				}
 				done(msg, false, err)
 				return
 			}
+			if store != nil {
+				store.RedoBack(pending, msg)
+			}
 			if strings.TrimSpace(msg) == "" {
 				d.sending = false
+				if store != nil {
+					store.Unsend(pending)
+				}
 				done(msg, true, nil)
 				return
 			}
-			a.hdcPromptBy(ps, msg, false, (*herdr.ChatBackend).PromptWhenReady, func(err error) {
+			a.hdcPromptShown(ps, store, pending, msg, false, (*herdr.ChatBackend).PromptWhenReady, func(err error) {
 				d.sending = false
 				done(msg, true, err)
 			})

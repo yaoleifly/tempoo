@@ -243,3 +243,50 @@ func TestMergeSnapshotPreservesAndBackfillsACPFlags(t *testing.T) {
 		t.Fatalf("mergeMetadataAndTools failed to backfill ACP flags: raw=%s", gotB.Raw)
 	}
 }
+
+func TestAccumulatorDetectsDroppedSeq1OnEmptyMessage(t *testing.T) {
+	a := NewAccumulator(asst("m"))
+	// seq=1 (part_add) dropped; seq=2 (text_append) arrives first.
+	a.Apply([]Delta{{Type: "text_append", Seq: 2, PartIndex: 0, Text: "world"}})
+	if !a.HasGap() || a.LastSeq != 0 {
+		t.Fatalf("expected gap buffered at LastSeq=0, got hasGap=%v lastSeq=%d", a.HasGap(), a.LastSeq)
+	}
+	// Late seq=1 arrives and drains seq=2.
+	a.Apply([]Delta{{Type: "part_add", Seq: 1, PartIndex: 0, HasPartIndex: true, Part: &Part{Type: "text", Text: "hello ", State: "streaming"}}})
+	if a.HasGap() || len(a.Msg.Message.Parts) != 1 || a.Msg.Message.Parts[0].Text != "hello world" {
+		t.Fatalf("expected seq=1 to drain seq=2 into 'hello world', got hasGap=%v parts=%+v", a.HasGap(), a.Msg.Message.Parts)
+	}
+}
+
+func TestMergeSnapshotNeverTruncatesStreamingToolInput(t *testing.T) {
+	var p Part
+	_ = json.Unmarshal([]byte(`{"type":"tool-Write","toolCallId":"c1","state":"input-streaming","input":{"file_path":"a.go","content":"he"}}`), &p)
+	a := NewAccumulator(asst("m", p))
+	a.Apply([]Delta{{Type: "tool_input_append", Seq: 1, PartIndex: 0, InputKey: "content", Text: "llo world, long streamed body"}})
+	// Stale snapshot with shorter content must not truncate streaming tool input.
+	var stale Part
+	_ = json.Unmarshal([]byte(`{"type":"tool-Write","toolCallId":"c1","state":"input-streaming","input":{"file_path":"a.go","content":"hel"}}`), &stale)
+	a.MergeSnapshot(asst("m", stale))
+	var in map[string]string
+	_ = json.Unmarshal(a.Msg.Message.Parts[0].Input, &in)
+	if in["content"] != "hello world, long streamed body" {
+		t.Fatalf("stale snapshot truncated streaming tool input: %q", in["content"])
+	}
+}
+
+func TestAccumulatorHandlesDynamicToolDeltas(t *testing.T) {
+	a := NewAccumulator(asst("m"))
+	var p Part
+	_ = json.Unmarshal([]byte(`{"type":"dynamic-tool","toolName":"mcp_x","toolCallId":"c1","state":"input-streaming","input":{}}`), &p)
+	a.Apply([]Delta{
+		{Type: "part_add", Seq: 1, PartIndex: 0, HasPartIndex: true, Part: &p},
+		{Type: "tool_input_append", Seq: 2, PartIndex: 0, InputKey: "q", Text: "alma"},
+		{Type: "tool_output_set", Seq: 3, PartIndex: 0, State: "output-available", Output: json.RawMessage(`{"ok":true}`)},
+	})
+	got := a.Msg.Message.Parts[0]
+	var in map[string]string
+	_ = json.Unmarshal(got.Input, &in)
+	if in["q"] != "alma" || got.State != "output-available" || string(got.Output) != `{"ok":true}` {
+		t.Fatalf("dynamic-tool deltas not applied: in=%v state=%q out=%s", in, got.State, got.Output)
+	}
+}

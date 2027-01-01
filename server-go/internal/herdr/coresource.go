@@ -88,6 +88,8 @@ type CoreSource struct {
 	Claude   *CoreClaude
 	Sessions *CoreSessions
 	Status   *CoreStatus
+	// Far is the sleeping chats of the other computers hc is connected to.
+	Far *FarSleep
 
 	mu sync.Mutex
 	// machines: the other machines hc is connected to, in the order first seen.
@@ -106,8 +108,8 @@ type CoreSource struct {
 	// wslMachines: hc's machine for each WSL distro, by distro.
 	wslMachines map[string]*wslMachineEntry
 	// panePerms: live claude/codex permission_mode inferred from terminal argv.
-	panePerms        map[string]string
-	startedPerms     map[string]startedPerm
+	panePerms    map[string]string
+	startedPerms map[string]startedPerm
 	// accounts: the person's further logins (nil: none); paneAccounts, the
 	// one each terminal's label names.
 	accounts         *AgentAccounts
@@ -174,6 +176,7 @@ func NewCoreSource(client CoreCaller, opts CoreSourceOptions) *CoreSource {
 	if s.exec == nil {
 		s.exec = s.hcExec
 	}
+	s.Far = newFarSleep(s.exec, s.now, s.async)
 	label := func(address string, labels *jsonx.Object) {
 		s.async(func() {
 			_, _ = s.client.Call("terminal.label", obj("terminal", address, "labels", labels), 3*time.Second)
@@ -225,12 +228,21 @@ func NewCoreSource(client CoreCaller, opts CoreSourceOptions) *CoreSource {
 	if pidAlive == nil {
 		pidAlive = func(pid float64) bool { return herdrtranscript.PidAlive(int(pid)) }
 	}
+	codeBuddy := NewCoreCodeBuddy(herdrtranscript.CodeBuddyHome(os.Getenv("CODEBUDDY_CONFIG_DIR"), s.home), s.now)
+	codeBuddy.PidOf = func(t *jsonx.Object) int {
+		if opts.Windows { // the shell is all hc names there
+			pid, _, _ := s.Claude.AgentUnderShell(t)
+			return pid
+		}
+		return pidOrFg(t)
+	}
 	s.Sessions = NewCoreSessions(CoreSessionsDeps{
-		Home:     s.home,
-		Windows:  opts.Windows,
-		Claude:   s.Claude,
-		Codex:    codex,
-		Machines: s.namedMachines,
+		Home:      s.home,
+		Windows:   opts.Windows,
+		Claude:    s.Claude,
+		Codex:     codex,
+		CodeBuddy: codeBuddy,
+		Machines:  s.namedMachines,
 		ReadPiScreen: func(address string) {
 			s.readScreen(address, s.Sessions.PiScreenRead)
 		},
@@ -246,10 +258,11 @@ func NewCoreSource(client CoreCaller, opts CoreSourceOptions) *CoreSource {
 		Now:        opts.Now,
 	})
 	s.Status = NewCoreStatus(CoreStatusDeps{
-		Home:     s.home,
-		Windows:  opts.Windows,
-		Claude:   s.Claude,
-		Sessions: s.Sessions,
+		Home:      s.home,
+		Windows:   opts.Windows,
+		Claude:    s.Claude,
+		Sessions:  s.Sessions,
+		CodeBuddy: codeBuddy,
 		ReadScreen: func(address string) {
 			s.readScreen(address, s.Status.ScreenRead)
 		},
@@ -361,6 +374,20 @@ func (s *CoreSource) hcExec(machine, line string, timeoutS int) (MachineResult, 
 // MachineExec runs a shell line on another machine through hc (a
 // project's logo is read there this way).
 func (s *CoreSource) MachineExec() MachineExec { return s.exec }
+
+// anotherComputer is whether hc's machine name is another computer: not one
+// of wsl, this computer's distros (on Windows, once machine.list named it).
+func (s *CoreSource) anotherComputer(name string, wsl map[string]bool) bool {
+	if wsl[name] {
+		return false
+	}
+	if !s.opts.Windows {
+		return true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.machinesListed[name]
+}
 
 // IsWslMachine is isWslMachine: whether hc's machine name is a WSL
 // distro, this computer's own.
@@ -608,6 +635,7 @@ func (s *CoreSource) Snapshot() (*jsonx.Object, error) {
 	s.notePermissionModes(terminals)
 	s.lookAtMachines(terminals)
 	wsl := s.noteWslMachines(terminals)
+	s.Far.Look(terminals, s.Claude.AgentOf, func(name string) bool { return s.anotherComputer(name, wsl) })
 	s.Status.NoticeTitles(terminals)
 	s.Status.DropLeftStatus(terminals)
 	s.Sessions.FindSessions(terminals)

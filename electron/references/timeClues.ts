@@ -193,7 +193,7 @@ function repairChipClues(db: DatabaseService): void {
         }
         sqlite.prepare('DELETE FROM time_clue_seen WHERE clue_id NOT IN (SELECT id FROM message_time_clues)').run();
         sqlite.prepare("INSERT INTO time_clue_repairs(name) VALUES('chips')").run();
-    })();
+    }).immediate();
 }
 
 export interface IndexedTimeClue extends TimeExpressionClue {
@@ -288,5 +288,5 @@ export function acknowledgeTimeClues(db: DatabaseService, day: string, ids: stri
         for (const id of ids.slice(0, 50)) insert.run(day, id, day, day);
         acknowledgeTeamTimeClues(db, day, ids);
         sqlite.prepare('DELETE FROM time_clue_seen WHERE day<?').run(day);
-    })();
+    }).immediate();
 }

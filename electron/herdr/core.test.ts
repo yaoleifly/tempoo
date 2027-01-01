@@ -27,11 +27,18 @@ const home = os.homedir();
 
 describe('herdr-core sockets', () => {
     it('looks where hc does, then in the default session', () => {
-        expect(herdrCoreSocketCandidates([{} as NodeJS.ProcessEnv], 'linux')).toEqual([
+        const none = () => undefined;
+        const pipes = () => [];
+        expect(herdrCoreSocketCandidates([{} as NodeJS.ProcessEnv], 'linux', pipes, none)).toEqual([
             path.join(home, '.local', 'state', 'herdr-core', 'default', 'default.sock'),
         ]);
+        // Started without XDG_RUNTIME_DIR, Core still listens in systemd's folder.
+        const run = () => '/run/user/7';
+        expect(herdrCoreSocketCandidates([{} as NodeJS.ProcessEnv], 'linux', pipes, run)[1]).toBe('/run/user/7/herdr-core/default.sock');
+        expect(herdrCoreSocketCandidates([{ XDG_RUNTIME_DIR: '/r' } as unknown as NodeJS.ProcessEnv], 'linux', pipes, run)[1]).toBe('/r/herdr-core/default.sock');
+        expect(herdrCoreSocketCandidates([{} as NodeJS.ProcessEnv], 'darwin', pipes, run)).toHaveLength(1);
         expect(
-            herdrCoreSocketCandidates([{ HC_SOCKET: '/s.sock' }, { XDG_STATE_HOME: '/st', HC_SESSION: 'work' }] as unknown as NodeJS.ProcessEnv[], 'linux')
+            herdrCoreSocketCandidates([{ HC_SOCKET: '/s.sock' }, { XDG_STATE_HOME: '/st', HC_SESSION: 'work' }] as unknown as NodeJS.ProcessEnv[], 'linux', pipes, none)
         ).toEqual([
             '/s.sock',
             path.join('/st', 'herdr-core', 'work', 'work.sock'),
@@ -172,6 +179,8 @@ describe('coreSnapshot', () => {
         expect(coreAgentOf(fg(['pnpm', 'dlx', '@openai/codex']))).toBe('codex');
         expect(coreAgentOf(fg(['bunx', '@mariozechner/pi-coding-agent']))).toBe('pi');
         expect(coreAgentOf(fg(['npx', '@earendil-works/pi-coding-agent@latest']))).toBe('pi');
+        expect(coreAgentOf(fg(['bunx', '@oh-my-pi/pi-coding-agent']))).toBe('omp');
+        expect(coreAgentOf(fg(['bun', '/Users/u/.bun/install/global/node_modules/@oh-my-pi/pi-coding-agent/dist/cli.js']))).toBe('omp');
         // pi's own script, as a command line shows it where its process title doesn't (Windows).
         expect(coreAgentOf(fg(['/usr/bin/node', '/usr/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js']))).toBe('pi');
         const windowsPi = ['C:\\Program Files\\nodejs\\node.exe', 'C:\\npm\\node_modules\\@mariozechner\\pi-coding-agent\\dist\\cli.js', '-c'];

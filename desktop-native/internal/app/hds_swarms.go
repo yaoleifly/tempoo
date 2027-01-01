@@ -115,9 +115,9 @@ func (a *App) hdsPollSwarms(sel hdsSel) {
 			h.busy, h.at = false, time.Now()
 			switch {
 			case err != nil:
-			case r.Status == 404 || (r.OK && r.JSON == nil):
+			case hdsNoRoute(r):
 				h.off = true // an older Alma
-			case r.OK:
+			case r.OK && r.JSON != nil:
 				h.teams = hdsParseSwarms(r.JSON)
 			}
 		})

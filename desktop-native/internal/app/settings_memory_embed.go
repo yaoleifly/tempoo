@@ -120,7 +120,7 @@ func (e *memEmbed) options() []memEmbedOpt {
 	for i := range e.local {
 		m := &e.local[i]
 		out = append(out, memEmbedOpt{modelID: m.ID, name: m.Name, providerID: "__local__",
-			providerName: T("settings.memory.localModels", "Local Models"), providerType: "custom", value: "__local__:" + m.ID, local: m})
+			providerName: T("settings.memory.localModels", "Local models"), providerType: "custom", value: "__local__:" + m.ID, local: m})
 	}
 	for _, pr := range e.providers {
 		if !pr.Enabled || !memEmbedTypes[pr.Type] {
@@ -233,34 +233,27 @@ func (a *App) memEmbedSelector(c *ui.Context, p *theme.Palette, st *memState) {
 	}
 	loading := e.provLoading || e.modelsLoading
 
-	trig := ui.ButtonBase(c.Key("embed-trigger")).FillWidth().Height(32.5).Padding(0, sgStackY).Radius(swCardRadius).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Label(display).Disabled(loading)
-	outlineSurface(trig, p)
-	trig.Children(func() {
-		ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).MinWidth(0).Shrink(1).Children(func() {
-			switch {
-			case loading:
-				memSpinner(c, 13, p.Foreground)
-				ui.Text(c, T("common.loading", "Loading...")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-			case display != "":
-				if strings.HasPrefix(eff, "__local__:") {
-					ui.Icon(c, siMemHardDrive).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
-				} else if selected != nil && selected.providerType != "" {
-					// ProviderLogo (w7).
-					provLogo(c, p, selected.providerType, e.w7EmbedProvIcon(selected.providerID), 13, p.Foreground.Alpha(0.4))
-				}
-				ui.Text(c, display).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
-				if value == "" {
-					ui.Text(c, "("+T("settings.memory.defaultModel", "default")+")").Shrink(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-				}
-			default:
-				ui.Text(c, T("settings.memory.selectEmbeddingModel", "Select embedding model")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+	o := pickOpt{label: display, open: e.open, empty: display == "", disabled: loading, spin: loading}
+	switch {
+	case loading:
+		o.label, o.empty = T("common.loading", "Loading…"), true
+	case display == "":
+		o.label = T("settings.memory.selectEmbeddingModel", "Select embedding model")
+	default:
+		o.body = func(fg ui.Color) {
+			if strings.HasPrefix(eff, "__local__:") {
+				ui.Icon(c, siMemHardDrive).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
+			} else if selected != nil && selected.providerType != "" {
+				// ProviderLogo (w7).
+				provLogo(c, p, selected.providerType, e.w7EmbedProvIcon(selected.providerID), 13, p.Foreground.Alpha(0.4))
 			}
-		})
-		if !loading {
-			ui.Icon(c, siMemChevronDown).Size(13, 13).Shrink(0).Margin(0, 0, 0, sgIconX).TextColor(p.Foreground).Opacity(0.5)
+			ui.Text(c, display).FontSize(12).LineHeight(1.35).TextColor(fg).MaxLines(1).Ellipsis("…")
+			if value == "" {
+				ui.Text(c, "("+T("settings.memory.defaultModel", "default")+")").Shrink(0).FontSize(12).LineHeight(1.35).TextColor(p.MutedForeground)
+			}
 		}
-	})
+	}
+	trig := mgPick(c, p, "embed-trigger", o).FillWidth()
 	if trig.Clicked() && !loading {
 		e.open = !e.open
 		if e.open {
@@ -319,7 +312,7 @@ func (a *App) memEmbedPopover(c *ui.Context, p *theme.Palette, st *memState, tri
 		panel.Children(func() {
 			ui.Row(c).Padding(0, sgListItemPad).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Icon(c, siMemSearch).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(0.5)
-				in := ui.TextInputBase(c.Key("embed-search"), &e.search).PlainSelection().Placeholder(T("settings.memory.searchEmbeddingModels", "Search embedding models...")).
+				in := ui.TextInputBase(c.Key("embed-search"), &e.search).PlainSelection().Placeholder(T("settings.memory.searchEmbeddingModels", "Search embedding models…")).
 					PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
 					Grow(1).Height(32.5).Padding(0, sgIconX).Background(ui.Transparent).BorderWidth(0)
 				if !e.focused {
@@ -386,7 +379,7 @@ func (a *App) memEmbedPopover(c *ui.Context, p *theme.Palette, st *memState, tri
 					sel := r.opt != nil && r.opt.value == eff
 					wrap.Children(func() {
 						inner := ui.Row(c).Grow(1).AlignSelf(ui.Stretch).Padding(0, sgIconX).Gap(sgIconX).AlignItems(ui.Center).Radius(radiusSm) // h-full: ButtonBase centres its children, so the highlight would only cover the text line
-						if hi { // cmdk's data-selected: bg-primary/15, dark /25
+						if hi {                                                                                                                  // cmdk's data-selected: bg-primary/15, dark /25
 							a := float32(0.15)
 							if p.Dark {
 								a = 0.25

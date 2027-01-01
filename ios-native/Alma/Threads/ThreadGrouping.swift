@@ -156,13 +156,16 @@ enum ThreadGrouping {
         let depth: Int
         /// How many chats nest right under it in the same list.
         var kids: Int = 0
+        /// One of them is a Lead's, which "fold a Lead's chats" folds: a
+        /// routine's run you wrote in starts in sight.
+        var isLead = false
         var id: String { thread.id }
     }
 
     static let maxNestDepth = 4
 
-    /// Places each thread whose `leadParentId` is present in `threads` right
-    /// under its Lead parent, indented by depth (cycle-safe). When no thread
+    /// Places each thread whose `nestParentId` is present in `threads` right
+    /// under that chat, indented by depth (cycle-safe). When no thread
     /// nests under another in `threads`, the original order is preserved.
     static func nested(_ threads: [ChatThread]) -> [NestedThread] {
         guard threads.count > 1 else {
@@ -173,7 +176,7 @@ enum ThreadGrouping {
         var top: [ChatThread] = []
         top.reserveCapacity(threads.count)
         for t in threads {
-            if let pid = t.leadParentId, pid != t.id, shown.contains(pid) {
+            if let pid = t.nestParentId, pid != t.id, shown.contains(pid) {
                 kidsOf[pid, default: []].append(t)
             } else {
                 top.append(t)
@@ -187,8 +190,9 @@ enum ThreadGrouping {
         var seen: Set<String> = []
         func emit(_ t: ChatThread, _ depth: Int) {
             guard seen.insert(t.id).inserted else { return }
-            out.append(NestedThread(thread: t, depth: depth, kids: kidsOf[t.id]?.count ?? 0))
-            for k in kidsOf[t.id] ?? [] {
+            let kids = kidsOf[t.id] ?? []
+            out.append(NestedThread(thread: t, depth: depth, kids: kids.count, isLead: kids.contains { $0.leadParentId == t.id }))
+            for k in kids {
                 emit(k, min(depth + 1, maxNestDepth))
             }
         }
@@ -202,13 +206,13 @@ enum ThreadGrouping {
     /// desktop sidebar's fold (lead_nest.go): the open chat and the Leads
     /// above it stay, so the page beside the list keeps its row; so do those
     /// in `keep`, which wait for you.
-    static func foldLeads(_ items: [NestedThread], isFolded: (String) -> Bool, openId: String?, keep kept: Set<String> = []) -> [NestedThread] {
+    static func foldLeads(_ items: [NestedThread], isFolded: (NestedThread) -> Bool, openId: String?, keep kept: Set<String> = []) -> [NestedThread] {
         guard items.contains(where: { $0.kids > 0 }) else { return items }
         var keep = kept
         if let openId, !keep.contains(openId) {
             let byId = Dictionary(items.map { ($0.thread.id, $0.thread) }, uniquingKeysWith: { a, _ in a })
             var id: String? = openId
-            while let cur = id, byId[cur] != nil, keep.insert(cur).inserted { id = byId[cur]?.leadParentId }
+            while let cur = id, byId[cur] != nil, keep.insert(cur).inserted { id = byId[cur]?.nestParentId }
         }
         var out: [NestedThread] = []
         out.reserveCapacity(items.count)
@@ -217,7 +221,7 @@ enum ThreadGrouping {
             if foldedAt >= 0 && it.depth <= foldedAt { foldedAt = -1 }
             if foldedAt >= 0 && !keep.contains(it.thread.id) { continue }
             out.append(it)
-            if foldedAt < 0 && it.kids > 0 && isFolded(it.thread.id) { foldedAt = it.depth }
+            if foldedAt < 0 && it.kids > 0 && isFolded(it) { foldedAt = it.depth }
         }
         return out
     }

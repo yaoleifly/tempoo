@@ -155,7 +155,7 @@ func (a *App) ux54Dialog(c *ui.Context, p *theme.Palette) {
 	ready := pr != nil && ux54.busy == ""
 	msgDialog(c, p, "ux54-pr", &ux54.pres, ux54.open, cancel, 460, func() {
 		g4DlgHeader(c, p, i18n.T("prCheckout.title", "Check out pull request"), ux54.name)
-		ui.Column(c).Gap(9.75).Padding(6.5, 19.5).Children(func() {
+		ui.Column(c).Gap(9.75).Padding(sgStep6, sgStep16).Children(func() {
 			in := g3Input(c.Key("ux54-ref"), p, &ux54.ref, i18n.T("prCheckout.placeholder", "PR URL or #42")).
 				FillWidth().Radius(swCardRadius).Height(swControlH)
 			if in.Changed() {

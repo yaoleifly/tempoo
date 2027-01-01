@@ -108,7 +108,7 @@ func TestNarrowWindowDockStaysInWindow(t *testing.T) {
 	if r := narrowFind(t, tt, "Close"); r.X+r.W > 820 {
 		t.Errorf("dock's Close button at %+v, past the 820px window", r)
 	}
-	if r := narrowFind(t, tt, "Send Message"); r.W <= 0 || r.X+r.W > 820 {
+	if r := narrowFind(t, tt, "Send message"); r.W <= 0 || r.X+r.W > 820 {
 		t.Errorf("Send Message at %+v, not inside the 820px window", r)
 	}
 	// With the sidebar stepped aside (sidebar_narrow.go) the model button
@@ -129,7 +129,7 @@ func TestNarrowToolbarModelLabelTruncates(t *testing.T) {
 	tt := narrowTester(t, 1180, true)
 	btn := narrowFind(t, tt, "Model: "+narrowModel)
 	lbl := narrowFind(t, tt, narrowModel)
-	send := narrowFind(t, tt, "Send Message")
+	send := narrowFind(t, tt, "Send message")
 	if btn.X+btn.W > send.X {
 		t.Errorf("model button %+v runs into Send %+v", btn, send)
 	}
@@ -164,7 +164,7 @@ func imageBoxes(img *image.RGBA, split int) (above, below image.Rectangle) {
 func TestNarrowWindowImagesFitColumn(t *testing.T) {
 	tt := narrowTester(t, 820, false)
 	split := narrowFind(t, tt, "1 tool used")
-	send := narrowFind(t, tt, "Send Message")
+	send := narrowFind(t, tt, "Send message")
 	right := send.X + send.W // the composer's right edge: the column's content edge
 	user, tool := imageBoxes(tt.Image(), int(split.Y))
 	for name, r := range map[string]image.Rectangle{"user": user, "tool": tool} {
@@ -199,7 +199,7 @@ func TestNarrowWindowSidebarStepsAside(t *testing.T) {
 		t.Fatal("sidebar still shown in an 820px window with the dock open")
 	}
 	close := narrowFind(t, tt, "Close")
-	send := narrowFind(t, tt, "Send Message")
+	send := narrowFind(t, tt, "Send message")
 	if close.X+close.W > 820 {
 		t.Errorf("dock's Close button at %+v, past the window", close)
 	}
@@ -260,7 +260,7 @@ func TestNarrowWindowSplitViewThird(t *testing.T) {
 	if a.sidebarShown {
 		t.Fatal("sidebar still shown in a 520px window")
 	}
-	send := narrowFind(t, tt, "Send Message")
+	send := narrowFind(t, tt, "Send message")
 	if send.X+send.W > 520 || send.X+send.W < artMinChatColumn {
 		t.Errorf("Send Message at %+v in a 520px window", send)
 	}

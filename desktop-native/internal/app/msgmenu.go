@@ -275,7 +275,7 @@ func (a *App) messageMenu(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 			if len(counts) > 0 || picks || hasUsage || turnEnd != "" {
 				if len(counts) > 0 || picks {
 					ctx := a.msgMenuItem(c, p, "context", icContextInject, i18n.T("chat.messageMenu.context", "Context"), muted, hover, true, func() {
-						ui.Text(c, strings.Join(counts, " · ")).FontSize(10).LineHeight(msgMenuRow / 10).
+						ui.Text(c, strings.Join(counts, " · ")).FontSize(10).LineHeight(msgMenuRow / 10.0).
 							FontFeatures("tnum").TextColor(muted.Alpha(.7))
 					})
 					a.msgMenuDetail(c, p, m, "context", ctx) // messages_chrome_ext.go
@@ -287,7 +287,7 @@ func (a *App) messageMenu(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 					ui.Row(c).Height(msgMenuRow).Padding(0, 9.75).Gap(6.5).AlignItems(ui.Center).Children(func() {
 						ui.Box(c).Size(6.5, 6.5).Shrink(0).Radius(3.25).Background(turnEndColor(p, turnEnd))
 						ui.Text(c, i18n.T("chat.messageMenu.turnEndReason", "Turn end reason")).FontSize(msgMenuFont).LineHeight(msgMenuRow / msgMenuFont).TextColor(muted.Alpha(.7))
-						ui.Text(c, turnEnd).Font(theme.FontMono).FontSize(textXs).LineHeight(msgMenuRow / textXs).
+						ui.Text(c, turnEnd).Font(theme.FontMono).FontSize(textXs).LineHeight(float32(msgMenuRow) / textXs).
 							TextColor(p.Foreground).Grow(1).TextAlign(ui.End)
 					})
 				}

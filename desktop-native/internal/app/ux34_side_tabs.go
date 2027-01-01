@@ -339,15 +339,20 @@ func (a *App) ux34Strip(c *ui.Context, p *theme.Palette, parentID string, tabs [
 	if len(tabs) == 1 && ux34IsDraftKey(tabs[0]) && !ux34Busy[tabs[0]] && len(closed) == 0 {
 		return
 	}
-	// The Terminal tab's strip, whose neighbour it is (artTermToolbar).
-	ui.Row(c.Key("ux34-strip")).FillWidth().Height(29).Shrink(0).Padding(0, 3.25).Gap(1.625).AlignItems(ui.Center).
-		Background(p.Muted.Alpha(0.3)).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+	strip := ui.Row(c.Key("ux34-strip")).FillWidth().Height(29).Shrink(0).Padding(0, 4).Gap(2).AlignItems(ui.Center).
+		Background(p.Muted.Alpha(0.3)).BorderWidth(0, 0, 1, 0).BorderColor(p.Border)
+	reserve := float32(34)
+	if len(closed) > 0 {
+		reserve += 28
+	}
+	stripW := max(0, strip.LayoutBounds().W-reserve)
+	strip.Children(func() {
 		pick, kill := "", ""
 		ui.ScrollHorizontal(c.Key("ux34-tabs")).Scrollbars(false).Shrink(1).MinWidth(0).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(1.625).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(2).Children(func() {
 				for _, k := range tabs {
 					o, _ := a.ux34For(parentID, k)
-					b, x := o.ux34TabButton(c.Key("sc-"+k), p, k, k == active)
+					b, x := o.ux34TabButton(c.Key("sc-"+k), p, k, k == active, stripW, len(tabs))
 					if x {
 						kill = k
 					} else if b.Clicked() {
@@ -380,21 +385,31 @@ func (a *App) ux34Strip(c *ui.Context, p *theme.Palette, parentID string, tabs [
 }
 
 // ux34TabButton is one open side chat; closed is a click on its X.
-func (a *App) ux34TabButton(c *ui.Context, p *theme.Palette, key string, active bool) (b ui.Element, closed bool) {
+func (a *App) ux34TabButton(c *ui.Context, p *theme.Palette, key string, active bool, stripW float32, tabCount int) (b ui.Element, closed bool) {
 	name := a.ux34TabName(key)
-	b = ui.ButtonBase(c).Height(19.5).MaxWidth(150).Shrink(0).Padding(3.25, 6.5).Gap(4).AlignItems(ui.Center).
-		Radius(radiusMd).Label(name)
+	b = ui.ButtonBase(c).Height(20.5).Shrink(0).Gap(4).AlignItems(ui.Center).
+		Radius(999).Label(name)
+	hover := b.Hovered()
+	showX := active || hover
+	capW, _ := adaptiveTabCap(stripW, tabCount, 52, 156, 2, showX)
+	capW = b.AnimateWith("tw", capW, 150*time.Millisecond, twEaseOut)
+	b.MaxWidth(capW)
+	if showX {
+		b.Padding(0, 4, 0, 8)
+	} else {
+		b.Padding(0, 8, 0, 8)
+	}
 	fg := p.MutedForeground
 	switch {
 	case active:
 		b.Background(p.Background)
 		fg = p.Foreground
-	case b.Hovered():
+	case hover:
 		b.Background(rowHover(p))
 		fg = p.Foreground
 	}
 	b.Transition(colorFade(hoverDuration))
-	hover := b.Hovered()
+	closed = b.MiddleClicked()
 	b.Children(func() {
 		switch {
 		case a.generating[key] || ux34Busy[key]:
@@ -404,19 +419,17 @@ func (a *App) ux34TabButton(c *ui.Context, p *theme.Palette, key string, active 
 		}
 		ui.Text(c, name).FontSize(textXs).LineHeight(lhXs).TextColor(fg).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).
 			Margin(artTermTextNudge, 0, 0, 0)
-		x := ui.ButtonBase(c.Key("x")).Size(13, 13).Shrink(0).Radius(3.25).Justify(ui.Center).AlignItems(ui.Center).
-			Label(i18n.T("chat.sideChat.closeChat", "Close side chat"))
-		op := float32(0)
-		if active || hover {
-			op = 0.6
+		if showX {
+			x := ui.ButtonBase(c.Key("x")).Size(13, 13).Shrink(0).Radius(999).Justify(ui.Center).AlignItems(ui.Center).
+				Label(i18n.T("chat.sideChat.closeChat", "Close side chat"))
+			if x.Hovered() {
+				x.Background(p.Muted)
+			}
+			if x.Clicked() {
+				closed = true
+			}
+			x.Children(func() { ui.Icon(c, artTIX).Size(9.5, 9.5).TextColor(fg.Alpha(0.75)) })
 		}
-		if x.Hovered() {
-			x.Background(p.Muted)
-			op = 1
-		}
-		x.Opacity(op)
-		closed = x.Clicked() || b.MiddleClicked()
-		x.Children(func() { ui.Icon(c, artTIX).Size(9.75, 9.75).TextColor(fg) })
 	})
 	return b, closed
 }

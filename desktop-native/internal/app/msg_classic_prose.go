@@ -31,9 +31,8 @@ func (a *App) msgClassicProse() bool {
 func msgClassicTheme(th, base *markdown.Theme, p *theme.Palette) {
 	th.FontSize, th.LineHeight = base.FontSize, base.LineHeight
 	th.CodeLineHeight = base.CodeLineHeight
-	th.ListPadding, th.NestedListIndent, th.NestedListSpacing = base.ListPadding, base.NestedListIndent, base.NestedListSpacing
-	th.ListItemPadding = base.ListItemPadding
 	th.Text, th.Strong, th.StrongWeight = base.Text, base.Strong, base.StrongWeight
+	th.Marker, th.QuoteText = th.Text, th.Text
 	sizes := [6]float32{1.5, 1.3, 1.15, 1, 1, 1}
 	for i := range th.Headings {
 		th.Headings[i] = markdown.HeadingStyle{Size: sizes[i], Weight: 600, Color: p.Foreground, Top: 1.5, Bottom: .5, LineHeight: 1.3}
@@ -41,10 +40,9 @@ func msgClassicTheme(th, base *markdown.Theme, p *theme.Palette) {
 	th.BlockSpacing, th.FigureSpacing = .8, 1
 	bg, fg := fb1InlineCode(p, p.Foreground.Alpha(.9))
 	fb1CodePill(th, bg, fg, base.FontSize*.88, 4.5, 1.25, 4)
-	// The ems msgProseTheme sized for 15px, for this size.
+	// The ems msgProseTheme sized for its own size, for this one.
 	k := msgProseSize / base.FontSize
 	th.CodeBlockPadding *= k
-	th.TableHeaderSize = textSm / textBody
 	th.TableFontSize = textSm / textBody
 	th.TableLineHeight = lhSm
 	th.TableCellPadding = [2]float32{th.TableCellPadding[0] * k, th.TableCellPadding[1] * k}

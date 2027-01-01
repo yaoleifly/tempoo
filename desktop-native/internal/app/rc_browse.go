@@ -115,7 +115,7 @@ func (a *App) rcBrowseDialog(c *ui.Context, p *theme.Palette) {
 	b := &a.rcb
 	msgDialog(c, p, "rc-browse", &b.pres, b.open, func() { a.rcBrowseClose("") }, 480, func() {
 		g4DlgHeader(c, p, i18n.T("remoteChat.browse.title", "Choose a folder"), a.rcHostName())
-		ui.Column(c).Gap(6.5).Padding(0, 19.5).Children(func() {
+		ui.Column(c).Gap(6.5).Padding(0, sgStep16).Children(func() {
 			ui.Row(c.Key("rc-browse-path")).Gap(4.875).AlignItems(ui.Center).Children(func() {
 				up := g4Btn(c.Key("rc-up"), p, g4B{v: g4Ghost, sm: true, iconOnly: true, icon: cmpArrowUp,
 					label: i18n.T("remoteChat.browse.up", "Up"), disabled: b.busy || b.at.Parent == nil})

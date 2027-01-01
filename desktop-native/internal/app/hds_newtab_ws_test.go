@@ -5,30 +5,55 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
-// With no project picked, the New Tab menu starts the tab in the active
-// tab's workspace, and lists the agents installed there: a WSL
-// workspace's, not Windows' (Discord: jym).
+// Where a new chat starts, for the pen, its menu and ⌘N alike. With every
+// workspace shown it is the open chat's (a WSL one's lists the agents
+// installed there, not Windows': Discord: jym), one not sent yet and one
+// just opened included; with none open the one last open, and only then the
+// list's first.
 func TestHdsNewTabWs(t *testing.T) {
-	snap := herdr.Snapshot{
-		Workspaces: []herdr.Workspace{{ID: "w1", Label: "win"}, {ID: "w2", Label: "wsl"}},
-		Panes:      []herdr.Pane{{ID: "p1", WorkspaceID: "w1"}, {ID: "p2", WorkspaceID: "w2"}},
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	a := New()
+	sel := hdsSel{Host: &herdr.Host{ID: herdr.LocalHostID, Label: "This computer"}, State: herdr.State{Connected: true, HerdrOnline: true, Snapshot: herdr.Snapshot{
+		Workspaces: []herdr.Workspace{{ID: "w1", Label: "win"}, {ID: "w2", Label: "wsl"}, {ID: "w3", Label: "docs"}},
+		Panes:      []herdr.Pane{{ID: "p1", WorkspaceID: "w1"}, {ID: "p2", WorkspaceID: "w2"}, {ID: "p3", WorkspaceID: "w3"}},
+	}}}
+	snap := sel.State.Snapshot
+	open := func(pane string) { a.navigate(herdr.PaneRoute(herdr.LocalHostID, pane)) }
+	want := func(when, id string) {
+		t.Helper()
+		if w := a.hdsNewTabWs(sel); w == nil || w.ID != id {
+			t.Errorf("%s: %+v, want %s", when, w, id)
+		}
 	}
-	if w := hdsNewTabWs(snap, nil, "p2"); w == nil || w.ID != "w2" {
-		t.Errorf("active tab in w2: %v", w)
-	}
-	if w := hdsNewTabWs(snap, &snap.Workspaces[0], "p2"); w == nil || w.ID != "w1" {
-		t.Errorf("picked project w1: %v", w)
-	}
-	if w := hdsNewTabWs(snap, nil, "gone"); w == nil || w.ID != "w1" {
-		t.Errorf("no active tab: %v", w)
-	}
-	if w := hdsNewTabWs(herdr.Snapshot{}, nil, ""); w != nil {
+
+	open("gone")
+	want("nothing opened yet", a.hdsSortedSpaces(sel)[0].ID)
+	open("p2")
+	want("a chat in w2 open", "w2")
+
+	// Not sent yet, so not in the snapshot: a second new chat goes beside
+	// the first, not to the list's first workspace.
+	a.hds.creating = &hdsCreating{id: "new-1", host: herdr.LocalHostID, ws: snap.Workspaces[2], lazy: true}
+	open("new-1")
+	want("a new chat in w3, not sent", "w3")
+	a.hds.creating = nil
+
+	a.hds.fresh, a.hds.freshHost, a.hds.freshUntil = herdr.Pane{ID: "p9", WorkspaceID: "w3"}, herdr.LocalHostID, time.Now().Add(time.Minute)
+	open("p9")
+	want("a tab just opened in w3", "w3")
+
+	a.hdsNoteShown(herdr.LocalHostID, snap, &snap.Panes[1])
+	open("gone")
+	want("none open, w2 the last", "w2")
+
+	if w := a.hdsNewTabWs(hdsSel{Host: sel.Host}); w != nil {
 		t.Errorf("no workspaces: %v", w)
 	}
 }

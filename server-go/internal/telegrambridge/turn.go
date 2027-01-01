@@ -522,7 +522,8 @@ func (b *Bot) command(chatID, userID int64, command, args string) error {
 		if err != nil {
 			return err
 		}
-		reply, err := channelcontinue.Run(context.Background(), db, channelcontinue.ZH, platform, chatKey, userKey, args, chatID < 0)
+		reply, err := channelcontinue.Run(context.Background(), db, channelcontinue.ZH, platform, chatKey, userKey, args, chatID < 0,
+			channelcontinue.Who{Owner: b.ownerTelegramID(), Key: "telegram_id", Listed: b.gated()})
 		if err != nil {
 			return err
 		}

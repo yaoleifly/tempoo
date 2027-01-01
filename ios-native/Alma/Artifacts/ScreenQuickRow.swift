@@ -148,6 +148,13 @@ enum ScreenQuick {
     nonisolated static let gap: CGFloat = 8
 }
 
+/// The keys-and-trackpad panel's switch in the row: whether it is on, and
+/// how to turn it (the page's: it lays the panel out).
+struct ScreenKeysPadSwitch {
+    let on: Bool
+    let toggle: () -> Void
+}
+
 /// The row itself: `ScreenKeyboardBar` floating (the full-screen page).
 /// The bar keeps the keyboard's field and its claim on the keyboard; this
 /// is only what shows.
@@ -161,6 +168,8 @@ struct ScreenQuickRow<Field: View>: View {
     /// The bar's typing field, worn unseen by the keyboard button.
     @ViewBuilder let field: () -> Field
     var onHide: (() -> Void)?
+    /// The keys-and-trackpad panel's switch, beside the keyboard's.
+    var keysPad: ScreenKeysPadSwitch?
 
     /// The apps opened into a row of their own, to switch to one.
     @State private var appsOpen = false
@@ -253,6 +262,7 @@ struct ScreenQuickRow<Field: View>: View {
                 key(ScreenQuickKey(key: "Tab", symbol: "arrow.right.to.line", label: String(localized: "Tab")))
                 ScreenQuickModifier(live: live, modifier: .main(live.resolvedShortcutPlatform))
                 localInputButton
+                if let keysPad { keysPadButton(keysPad) }
                 keyboardButton
             }
             .quickGlass()
@@ -350,6 +360,22 @@ struct ScreenQuickRow<Field: View>: View {
         .disabled(!live.bound)
         .accessibilityLabel(live.localInputShown ? String(localized: "Hide Local Input") : String(localized: "Local Input"))
         .accessibilityIdentifier("screen.localInputToggle")
+    }
+
+    /// The keys-and-trackpad panel: a computer's keys and a trackpad under
+    /// the picture, on or off (a remote desktop app's layout).
+    private func keysPadButton(_ pad: ScreenKeysPadSwitch) -> some View {
+        Button {
+            Haptics.selection()
+            pad.toggle()
+        } label: {
+            Image(systemName: "laptopcomputer")
+                .foregroundStyle(pad.on ? Theme.accent : Theme.Text.primary)
+        }
+        .buttonStyle(ScreenQuickStyle())
+        .disabled(!live.bound)
+        .accessibilityLabel(pad.on ? String(localized: "Hide Keys and Trackpad") : String(localized: "Keys and Trackpad"))
+        .accessibilityIdentifier("screen.keysPadToggle")
     }
 
     /// Up: the keyboard goes down (the row stays, as Yosei's goes with

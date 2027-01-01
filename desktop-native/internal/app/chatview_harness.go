@@ -2,7 +2,6 @@ package app
 
 import (
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -17,14 +16,12 @@ import (
 // contract criteria and evaluation attempts.
 
 const (
-	cvHarnessText10  = 10
-	cvHarnessLh10    = 1.4
-	cvHarnessExpand  = 300 * time.Millisecond
-	cvHarnessRotate  = 200 * time.Millisecond
-	cvHarnessBarDur  = 1000 * time.Millisecond
-	cvHarnessAttDur  = 700 * time.Millisecond
-	cvHarnessSpacing = 0.5 // tracking-wider at 10px
-	cvHarnessWidest  = 1.0 // tracking-widest at 10px
+	cvHarnessText10 = 10
+	cvHarnessLh10   = 1.4
+	cvHarnessExpand = 300 * time.Millisecond
+	cvHarnessRotate = 200 * time.Millisecond
+	cvHarnessBarDur = 1000 * time.Millisecond
+	cvHarnessAttDur = 700 * time.Millisecond
 )
 
 type cvHarnessMV struct {
@@ -84,7 +81,7 @@ func cvHarnessNum(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64)
 
 func cvHarnessPrepare(m *api.CVCrewMission) cvHarnessMV {
 	label := cvHarnessPhase(m.CurrentPhase)
-	h := cvHarnessMV{title: m.Title, phase: strings.ToUpper(label), phaseRaw: m.CurrentPhase}
+	h := cvHarnessMV{title: m.Title, phase: label, phaseRaw: m.CurrentPhase}
 	passed := 0
 	latest := map[string]*api.CVCrewRun{}
 	for i := range m.Runs {
@@ -104,7 +101,7 @@ func cvHarnessPrepare(m *api.CVCrewMission) cvHarnessMV {
 		if s.Status == "active" && h.active == "" {
 			h.active = label + ": S" + strconv.Itoa(s.SprintNumber)
 		}
-		sv := cvHarnessSprintMV{s: s, num: "S" + strconv.Itoa(s.SprintNumber), badge: strings.ToUpper(s.Status), run: latest[s.ID], expandK: "s" + s.ID}
+		sv := cvHarnessSprintMV{s: s, num: "S" + strconv.Itoa(s.SprintNumber), badge: cvCrewMode(s.Status), run: latest[s.ID], expandK: "s" + s.ID}
 		for j := range m.Contracts {
 			ct := &m.Contracts[j]
 			if ct.SprintID != s.ID {
@@ -172,8 +169,8 @@ func (a *App) cvHarnessView(c *ui.Context, p *theme.Palette, mv *cvCrewMV) {
 		if h.phaseRaw == "failed" {
 			tone = cvCrewRed(p)
 		}
-		ui.Row(c).Shrink(0).Padding(3.25, 8.125).Radius(11.25).Border(1, p.Border.Alpha(0.6)).Children(func() {
-			ui.Text(c, h.phase).FontSize(cvHarnessText10).LineHeight(cvHarnessLh10).FontWeight(600).LetterSpacing(cvHarnessSpacing).TextColor(tone)
+		ui.Row(c).Shrink(0).Padding(1.625, 6.5).Radius(mgBadgeRadius).Border(1, p.Border.Alpha(0.6)).Children(func() {
+			ui.Text(c, h.phase).FontSize(cvCrewText11).LineHeight(cvCrewLh11).FontWeight(500).TextColor(tone)
 		})
 	})
 	if len(h.sprints) > 0 {
@@ -334,8 +331,8 @@ func (a *App) cvHarnessSprint(c *ui.Context, p *theme.Palette, mv *cvCrewMV, sv 
 			hb.Children(func() {
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, sv.num).FontSize(cvHarnessText10).LineHeight(cvHarnessLh10).FontWeight(700).LetterSpacing(cvHarnessWidest).
-							TextColor(p.MutedForeground.Alpha(0.5)).Shrink(0)
+						ui.Text(c, sv.num).FontSize(cvHarnessText10).LineHeight(cvHarnessLh10).FontWeight(500).FontFeatures("tnum").
+							TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
 						ui.Text(c, sv.s.Title).FontSize(textSm).LineHeight(lhSm).FontWeight(600).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 						if sv.s.AgentID != "" {
 							ui.Row(c).Shrink(0).Padding(1.625, 4.875).Radius(radiusXs).Background(p.Muted.Alpha(0.5)).Children(func() {
@@ -358,8 +355,8 @@ func (a *App) cvHarnessSprint(c *ui.Context, p *theme.Palette, mv *cvCrewMV, sv 
 				jump.Children(func() {
 					ui.Icon(c, cvciArrowUpRight).Size(11.375, 11.375).TextColor(fg)
 				})
-				ui.Row(c).Shrink(0).Padding(1.625, 6.5).Radius(9.625).Border(1, p.Border.Alpha(0.5)).Children(func() {
-					ui.Text(c, sv.badge).FontSize(cvHarnessText10).LineHeight(cvHarnessLh10).FontWeight(600).LetterSpacing(cvHarnessSpacing).
+				ui.Row(c).Shrink(0).Padding(1.625, 6.5).Radius(mgBadgeRadius).Border(1, p.Border.Alpha(0.5)).Children(func() {
+					ui.Text(c, sv.badge).FontSize(cvCrewText11).LineHeight(cvCrewLh11).FontWeight(500).
 						TextColor(cvHarnessBadge(p, sv.s.Status))
 				})
 				ch := ui.Icon(c, cvciChevronDown).Size(11.375, 11.375).TextColor(p.MutedForeground.Alpha(0.5))
@@ -421,10 +418,9 @@ func (a *App) cvHarnessSprint(c *ui.Context, p *theme.Palette, mv *cvCrewMV, sv 
 }
 
 func cvHarnessSection(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) {
-	col := p.MutedForeground.Alpha(0.5)
 	ui.Row(c).Gap(4.875).AlignItems(ui.Center).Margin(0, 0, 4.875, 0).Children(func() {
-		ui.Icon(c, icon).Size(9.75, 9.75).TextColor(col)
-		ui.Text(c, strings.ToUpper(label)).FontSize(cvHarnessText10).LineHeight(cvHarnessLh10).FontWeight(700).LetterSpacing(cvHarnessWidest).TextColor(col)
+		ui.Icon(c, icon).Size(11, 11).TextColor(p.MutedForeground)
+		mgLabelText(c, p, label)
 	})
 }
 

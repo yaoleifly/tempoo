@@ -46,7 +46,7 @@ func (a *App) botNewChat(botID, draft string) {
 		a.update(func() {
 			a.bots.newChat = false
 			if err != nil {
-				a.showError(i18n.T("bots.newChat.failed", "Couldn't start a new chat: {{error}}", "error", err.Error()))
+				a.showError(i18n.T("bots.newChat.failed", "Couldn't start a new chat: {{error}}", "error", d6ErrText(err)))
 				return
 			}
 			if b := a.botByID(botID); b != nil {

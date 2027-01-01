@@ -171,10 +171,9 @@ func TestE2EW5Resources(t *testing.T) {
 		if !e.tt.HasText("Alma docs") {
 			t.Fatalf("no website card: %v", e.tt.Texts())
 		}
-		r, ok := e.tt.Find("notes.md")
-		if !ok {
-			t.Fatalf("no file card: %v", e.tt.Texts())
-		}
+		// A relative path shows once the chat's workspace is in.
+		e.wait(t, "the row of notes.md", func() bool { return e.tt.HasText("notes.md") })
+		r, _ := e.tt.Find("notes.md")
 		w5Shot(t, e, dark, "resources")
 		e.tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 		e.idle(300 * time.Millisecond)
@@ -184,8 +183,8 @@ func TestE2EW5Resources(t *testing.T) {
 	}
 }
 
-// TestE2EW5ResourceLone: one end card (a memory file with the Global
-// badge) keeps a column's width instead of spanning the chat.
+// TestE2EW5ResourceLone: one end card (a memory file, which says it is a
+// global one) is a row as wide as the reply, and works all along it.
 func TestE2EW5ResourceLone(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		e := artE2ESetup(t, dark)
@@ -199,12 +198,14 @@ func TestE2EW5ResourceLone(t *testing.T) {
 		if !ok {
 			t.Fatalf("no file card: %v", e.tt.Texts())
 		}
-		if !e.tt.HasText("Global") {
-			t.Fatalf("no Global badge: %v", e.tt.Texts())
+		if _, ok := findContaining(e.tt, "Global"); !ok {
+			t.Fatalf("does not say it is global: %v", e.tt.Texts())
 		}
 		w5Shot(t, e, dark, "resource-lone")
-		// The card is a column wide, not the reply's width: its menu
-		// opens on it and not a column and a half past its left edge.
+		row, ok := e.tt.Find("Open 2026-11-27.md")
+		if !ok || row.W < 400 {
+			t.Fatalf("the row is %+v", row)
+		}
 		hasCopy := func(x float32) bool {
 			e.tt.CloseMenu()
 			e.tt.RightClickAt(x, title.Y+title.H/2)
@@ -219,8 +220,8 @@ func TestE2EW5ResourceLone(t *testing.T) {
 		if !hasCopy(title.X + 4) {
 			t.Fatalf("no card menu on the card: %v", e.tt.Menu())
 		}
-		if hasCopy(title.X + w5ResColMin*1.5) {
-			t.Fatalf("the card spans past a column: menu %v", e.tt.Menu())
+		if !hasCopy(row.X + row.W*.6) {
+			t.Fatalf("no menu along the row: %v", e.tt.Menu())
 		}
 		e.tt.CloseMenu()
 	}

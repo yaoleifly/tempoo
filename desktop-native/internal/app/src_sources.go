@@ -265,7 +265,7 @@ func (a *App) srcMessageSources(c *ui.Context, p *theme.Palette, m *api.Message,
 	// mt-4 sits on the parts' space-y-2 in the DOM, which the row's gap
 	// and the prose's own trailing space already give here; mb-4 collapses
 	// with the end resources' margin there, so it is left to that.
-	ui.Column(c.Key("src-msg-sources")).FillWidth().Margin(6.5, 0, 0, 0).Padding(9.75, 0, 0, 0).
+	ui.Column(c.Key("src-msg-sources")).FillWidth().Padding(chatBlock, 0, 0, 0).
 		BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(.5)).Children(func() {
 		a.srcSourcesList(c, p, "m:"+m.ID, list, 0)
 	})
@@ -297,17 +297,14 @@ func (a *App) srcWebSearchResult(c *ui.Context, p *theme.Palette, pt *api.Part) 
 	if !tr.ok {
 		return false
 	}
-	// space-y-2 p-4 > h4 + rounded-md border border-muted bg-muted/40
-	// px-4 py-3 text-sm space-y-2
-	ui.Column(c).FillWidth().Padding(13).Gap(6.5).Children(func() {
+	msgToolSection(c).FillWidth().Children(func() {
 		a.msgSectionTitle(c, p, "toolBlock.result", "Result")
-		ui.Column(c).FillWidth().Radius(radiusMd).Border(1, p.Muted).Background(p.Muted.Alpha(.4)).
-			Padding(9.75, 13).Gap(6.5).Children(func() {
+		msgToolBox(c, p).FillWidth().Padding(chatBoxY, chatBoxX).Gap(chatStep).Children(func() {
 			ui.Text(c, tr.query).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Selectable()
 			if tr.words != "" {
 				ui.Text(c, tr.words).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(12).Selectable()
 			}
-			a.srcSourcesList(c, p, "t:"+key, tr.items, 13)
+			a.srcSourcesList(c, p, "t:"+key, tr.items, 0)
 		})
 	})
 	return true

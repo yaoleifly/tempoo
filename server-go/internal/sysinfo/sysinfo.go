@@ -15,12 +15,13 @@ import (
 
 // Info is SysInfo; the fields marshal in its order.
 type Info struct {
-	Label    string   `json:"label"`
-	Cores    int      `json:"cores"`
-	Load     float64  `json:"load"`
-	MemUsed  uint64   `json:"memUsed"`
-	MemTotal uint64   `json:"memTotal"`
-	Tools    []string `json:"tools"`
+	Label    string    `json:"label"`
+	Cores    int       `json:"cores"`
+	Load     float64   `json:"load"`
+	MemUsed  uint64    `json:"memUsed"`
+	MemTotal uint64    `json:"memTotal"`
+	Tools    []string  `json:"tools"`
+	GPUs     []GPUInfo `json:"gpus,omitempty"`
 }
 
 // Tools is TOOLS: the name sent and the binary looked for.
@@ -54,12 +55,17 @@ func Local() Machine {
 type Probe struct {
 	// Has is has(bin); nil runs the shell's command -v (where on Windows).
 	Has func(bin string) bool
-	Now func() time.Time
+	// DetectGPUs overrides local GPU discovery in tests.
+	DetectGPUs func() []GPUInfo
+	Now        func() time.Time
 
-	mu    sync.Mutex
-	at    time.Time
-	tools []string
-	have  bool
+	mu       sync.Mutex
+	at       time.Time
+	tools    []string
+	have     bool
+	gpuAt    time.Time
+	gpus     []GPUInfo
+	haveGPUs bool
 }
 
 const keep = 10 * time.Minute
@@ -143,5 +149,5 @@ func Get(m Machine, p *Probe, label string) Info {
 	if free := m.FreeMem(); free < total {
 		used = total - free
 	}
-	return Info{Label: label, Cores: cores, Load: load, MemUsed: used, MemTotal: total, Tools: p.Toolchains()}
+	return Info{Label: label, Cores: cores, Load: load, MemUsed: used, MemTotal: total, Tools: p.Toolchains(), GPUs: p.GPUs()}
 }

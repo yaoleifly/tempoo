@@ -188,36 +188,29 @@ func (a *App) cvUpdateBadge() (show bool, label string) {
 
 type cvBadgeKey struct{}
 
-// cvUpdateBadgeButton is the sidebar's Update Badge: flex shrink-0 gap-1.5
-// whitespace-nowrap px-2 py-1 rounded-md text-xs bg-primary/15
-// hover:bg-primary/25 text-primary (transition-colors 150ms), an
-// ArrowUpCircle 12 before the label, titled updater.updateAvailable. It
-// opens the dialog, and draws nothing while there is no update.
-func (a *App) cvUpdateBadgeButton(c *ui.Context, p *theme.Palette) {
+// cvUpdateBadgeButton is the sidebar foot's update: one icon on a soft
+// ground, its words in the tooltip. It opens the dialog, and draws nothing
+// (and says so) while there is no update.
+func (a *App) cvUpdateBadgeButton(c *ui.Context, p *theme.Palette) bool {
 	show, label := a.cvUpdateBadge()
 	if !show {
-		return
+		return false
 	}
-	b := ui.ButtonBase(c.Key("cv-update-badge")).Shrink(0).Padding(3.25, 6.5).Radius(radiusMd).Gap(4.875).AlignItems(ui.Center).
-		Label(label).Tooltip(i18n.T("updater.updateAvailable", "Update available"))
-	bg := p.Primary.Alpha(0.15)
+	b := ui.ButtonBase(c.Key("cv-update-badge")).Shrink(0).Size(iconBtn, iconBtn).Radius(8.125).Justify(ui.Center).AlignItems(ui.Center).
+		Label(label).Tooltip(label)
+	if a.sb.footIn != nil {
+		b.Margin(0, 0, 0, 4.875) // Alma's foot has no gap of its own
+	}
+	bg := p.Foreground.Alpha(0.065)
 	if b.Hovered() {
-		bg = p.Primary.Alpha(0.25)
+		bg = p.Foreground.Alpha(0.11)
 	}
 	b.Background(bg).Transition(colorFade(hoverDuration))
+	b.Children(func() { ui.Icon(c, cvaiCircleArrowUp).Size(iconSize, iconSize).TextColor(p.Foreground) })
 	if b.Clicked() {
 		a.cvBadgeClicked()
 	}
-	compact := a.sbFootPill(c, label) // a footer too narrow: the icon alone (sx_sidebar.go)
-	if compact {
-		b.Padding(3.25, 5.6875).Tooltip(label)
-	}
-	b.Children(func() {
-		ui.Icon(c, cvaiCircleArrowUp).Size(12, 12).TextColor(p.Primary) // ArrowUpCircle size={12}
-		if !compact {
-			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.Primary).MaxLines(1)
-		}
-	})
+	return true
 }
 
 // ---- checks ----
@@ -445,7 +438,7 @@ func (a *App) cvUpdaterDialog(c *ui.Context, p *theme.Palette) {
 				panel.Children(func() {
 					// Header: px-5 pt-5 pb-4.
 					ui.Column(c).Padding(16.25, 16.25, 13, 16.25).Shrink(0).Children(func() {
-						ui.Text(c, i18n.T("updater.title", "Software Update")).FontSize(13).FontWeight(600).LineHeight(19.5 / 13).TextColor(p.Foreground)
+						ui.Text(c, i18n.T("updater.title", "Software update")).FontSize(13).FontWeight(600).LineHeight(19.5 / 13).TextColor(p.Foreground)
 						ui.Text(c, i18n.T("updater.description", "A new version is available")).FontSize(textSm).LineHeight(lhSm).
 							TextColor(p.MutedForeground).Margin(1.625, 0, 0, 0)
 					})
@@ -466,8 +459,7 @@ func (a *App) cvUpdaterDialog(c *ui.Context, p *theme.Palette) {
 					})
 					if notes != "" {
 						ui.Column(c).Padding(0, 16.25, 13, 16.25).Shrink(1).MinHeight(0).Children(func() {
-							ui.Text(c, strings.ToUpper(i18n.T("updater.changelog", "What's New"))).FontSize(textXs).FontWeight(500).LineHeight(lhXs).
-								LetterSpacing(0.025*textXs).TextColor(p.MutedForeground).Margin(0, 0, 6.5, 0)
+							mgLabelText(c, p, i18n.T("updater.changelog", "What's new")).Margin(0, 0, 6.5, 0)
 							ui.Scroll(c.Key("cv-upd-notes")).MaxHeight(220).Children(func() {
 								cvUpdNotes(c, p, notes)
 							})
@@ -490,7 +482,7 @@ func (a *App) cvUpdaterDialog(c *ui.Context, p *theme.Palette) {
 					ui.Box(c).Height(1).Shrink(0).Background(p.Border.Alpha(0.5))
 					ui.Row(c).Padding(13, 16.25).Gap(6.5).Justify(ui.End).AlignItems(ui.Center).Wrap().Shrink(0).Background(p.Muted.Alpha(0.3)).Children(func() {
 						if (available || downloaded) && !downloading && !u.restarting && newVersion != "" {
-							if cvUpdButton(c, p, "skip", btnGhost, nil, false, i18n.T("updater.skipVersion", "Skip This Version"), false).Clicked() && open {
+							if cvUpdButton(c, p, "skip", btnGhost, nil, false, i18n.T("updater.skipVersion", "Skip this version"), false).Clicked() && open {
 								cvSkipUpdateVersion(newVersion)
 								onClose()
 							}
@@ -505,15 +497,15 @@ func (a *App) cvUpdaterDialog(c *ui.Context, p *theme.Palette) {
 							onClose()
 						}
 						if available && !downloading && !downloaded {
-							if cvUpdButton(c, p, "download", btnPrimary, cvaiDownload, false, i18n.T("updater.downloadNow", "Download Now"), false).Clicked() && open {
+							if cvUpdButton(c, p, "download", btnPrimary, cvaiDownload, false, i18n.T("updater.downloadNow", "Download now"), false).Clicked() && open {
 								a.aboutDownload()
 							}
 						}
 						if downloading && !downloaded {
-							cvUpdButton(c, p, "downloading", btnPrimary, cvaiLoaderCircle, true, i18n.T("updater.downloading", "Downloading..."), true)
+							cvUpdButton(c, p, "downloading", btnPrimary, cvaiLoaderCircle, true, i18n.T("updater.downloading", "Downloading…"), true)
 						}
 						if downloaded {
-							icon, label := cvaiRotateCcw, i18n.T("updater.restartNow", "Restart Now")
+							icon, label := cvaiRotateCcw, i18n.T("updater.restartNow", "Restart now")
 							if u.restarting {
 								icon, label = cvaiLoaderCircle, i18n.T("updater.restarting", "Restarting…")
 							}
@@ -560,7 +552,7 @@ func cvUpdProgress(c *ui.Context, p *theme.Palette, u *aboutUpdate) {
 	ui.Column(c).Padding(0, 16.25, 13, 16.25).Shrink(0).Children(func() {
 		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(0, 0, 6.5, 0).Children(func() {
 			ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, i18n.T("updater.downloading", "Downloading...")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+				ui.Text(c, i18n.T("updater.downloading", "Downloading…")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 				c3UpdIncrementalChip(c, p, u) // c3_updater.go
 			})
 			sizes := "…"

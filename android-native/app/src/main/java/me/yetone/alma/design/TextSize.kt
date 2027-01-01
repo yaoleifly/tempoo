@@ -18,7 +18,7 @@ enum class TextSize(val key: String, val scale: Float, val title: String) {
     SMALL("small", 15f / 17f, "Small"),
     STANDARD("standard", 1f, "Standard"),
     LARGE("large", 19f / 17f, "Large"),
-    XLARGE("xlarge", 21f / 17f, "Extra Large"),
+    XLARGE("xlarge", 21f / 17f, "Extra large"),
 }
 
 object TextSizePref {

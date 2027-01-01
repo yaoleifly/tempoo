@@ -44,7 +44,7 @@
 "About You" = "關於你";
 "About you" = "關於你";
 "Add" = "新增";
-"Add a Device" = "新增裝置";
+"Add a device" = "新增裝置";
 "Add an overall note" = "新增整體說明";
 "Add to message" = "新增到訊息";
 "Agents running in herdr on your computer show up here." = "電腦上 herdr 中執行的 Agent 會顯示在這裡。";
@@ -53,7 +53,6 @@
 "All %@" = "全部 %@";
 "All Agents · %lld" = "全部 Agent · %lld";
 "All Computers" = "全部電腦";
-"All Spaces · %lld" = "全部空間 · %lld";
 "Archived · %lld" = "已封存 · %lld";
 "All kinds" = "全部類型";
 "Allow" = "允許";
@@ -69,7 +68,6 @@
 "Alma on your Mac needs Full Disk Access to read notifications. Turn it on in System Settings → Privacy & Security → Full Disk Access." = "Mac 上的 Alma 需要「完全取用磁碟權限」才能讀取通知。請在 系統設定 → 隱私與安全性 → 完全取用磁碟權限 中開啟。";
 "Alma on your computer couldn’t read notifications. It will keep trying." = "電腦上的 Alma 無法讀取通知，會繼續嘗試。";
 "Alma opened in safe mode" = "Alma 已以安全模式開啟";
-"Alma shows one device at a time; switch from the title of your chats. Notifications arrive from all of them; tapping one opens its device." = "Alma 一次顯示一台裝置，可在對話列表的標題處切換。所有裝置的通知都會送達，點按通知即可開啟對應裝置。";
 "Alma, your conversation" = "Alma，你的對話";
 "Always kept" = "始終保留";
 "Annotate and edit" = "標註並編輯";
@@ -131,7 +129,6 @@
 "Collapse all" = "收起全部";
 "Collapsed" = "已摺疊";
 "Color %@" = "顏色 %@";
-"Color Scheme" = "配色方案";
 "Color scheme" = "配色方案";
 "Compacted context" = "已壓縮的上下文";
 "Completed" = "已完成";
@@ -259,7 +256,7 @@
 "Font" = "字型";
 "Forget" = "忘記";
 "Forget %@?" = "忘記 %@？";
-"Forget This Device" = "忘記此裝置";
+"Forget this device" = "忘記此裝置";
 "Frees %@. Voice input switches back to Apple until you download it again." = "可釋放 %@。在重新下載之前，語音輸入會切回 Apple 的辨識。";
 "From the Volcengine console → Doubao Speech → Streaming Speech Recognition (big model). Keys stay in this device's Keychain; audio goes to Volcengine while you dictate." = "在火山引擎控制台 → 豆包語音 → 串流語音辨識（大模型）中取得。金鑰儲存在本機鑰匙圈中；聽寫時音訊會傳送到火山引擎。";
 "Full screen" = "全螢幕";
@@ -327,7 +324,6 @@
 "Thinking effort" = "思考強度";
 "Model and effort" = "模型和思考強度";
 "Model costs of background runs. Empty for no limit." = "背景執行的模型費用。留空表示不限。";
-"Models available" = "可用模型";
 "Monitor" = "監視";
 "More" = "更多";
 "More Keys" = "更多按鍵";
@@ -407,7 +403,7 @@
 "Open Settings" = "開啟設定";
 "Open a folder on your computer to start an agent in it." = "在電腦上開啟一個資料夾，即可在其中啟動 Agent。";
 "Open an app on the computer, then pull to refresh." = "在電腦上開啟一個應用程式，然後下拉重新整理。";
-"Open at Launch" = "啟動時開啟";
+"Open at launch" = "啟動時開啟";
 "Open file" = "開啟檔案";
 "Open one here and it opens on your computer too, in this project." = "在這裡開啟的終端，也會在電腦上的這個專案中開啟。";
 "Opening a tab on your computer" = "正在電腦上開啟分頁";
@@ -468,7 +464,7 @@
 "Remember on this phone" = "在此手機上記住";
 "Remove" = "移除";
 "Remove %@" = "移除 %@";
-"Remove Model" = "移除模型";
+"Remove model" = "移除模型";
 "Remove attachment" = "移除附件";
 "Remove file" = "移除檔案";
 "Remove photo" = "移除照片";
@@ -515,7 +511,7 @@
 "Running" = "執行中";
 "Running Tasks" = "執行中的任務";
 "Running tasks" = "執行中的任務";
-"Same as Computer paints the theme the computer has chosen for this appearance, so both terminals look alike." = "「與電腦相同」會使用電腦為目前外觀選擇的主題，讓兩邊的終端看起來一樣。";
+"Same as computer paints the theme the computer has chosen for this appearance, so both terminals look alike." = "「跟隨電腦」會使用電腦為目前外觀選擇的主題，讓兩邊的終端看起來一樣。";
 "Scan QR code" = "掃描 QR Code";
 "Scan the QR in Alma → Settings → Remote Access" = "掃描 Alma → 設定 → 遠端存取 中的 QR Code";
 "Screen" = "螢幕";
@@ -605,7 +601,7 @@
 "Task" = "任務";
 "Terminal" = "終端";
 "Open Terminal in" = "開啟終端於";
-"Terminal Font" = "終端字型";
+"Terminal font" = "終端字型";
 "Text you first" = "主動給你發訊息";
 "The agent hasn't written anything in this session yet." = "Agent 在這個工作階段中還沒有寫任何內容。";
 "The computer didn't answer." = "電腦沒有回應。";
@@ -634,13 +630,13 @@
 "Trackpad" = "觸控板";
 "Truncated — the file is longer than this preview." = "已截斷——檔案比預覽更長。";
 "Try Again" = "重試";
+"Try again" = "重試";
 "Try another search." = "換個關鍵詞試試。";
 "Turn on in iOS Settings" = "在 iOS 設定中開啟";
 "Turn sideways" = "橫向";
 "Turn upright" = "直向";
 "Type a command" = "輸入指令";
 "Type a whole line on the phone and send it at once" = "在手機上輸入整行後一次傳送";
-"Type a whole line on the phone and send it with Return, for slow connections. Off, every key goes to the computer as you press it, for programs like vim." = "在手機上輸入整行後按 Enter 傳送，適合慢速連線。關閉時每次按鍵都會立即傳送到電腦，適合 vim 這類程式。";
 "Type into the page" = "在頁面中輸入";
 "Type on the computer" = "在電腦上輸入";
 "Typing a password" = "正在輸入密碼";
@@ -669,8 +665,8 @@
 "Version %lld of %lld" = "第 %1$lld 版，共 %2$lld 版";
 "Via relay" = "經中繼";
 "Voice" = "聲音";
-"Voice Input" = "語音輸入";
-"Volcengine Keys" = "火山引擎金鑰";
+"Voice input" = "語音輸入";
+"Volcengine keys" = "火山引擎金鑰";
 "Volume Down" = "音量減";
 "Volume Up" = "音量加";
 "Waiting" = "等待中";
@@ -699,8 +695,8 @@
 "Yesterday %@" = "昨天 %@";
 "You" = "你";
 "You'll need to scan the QR code again to reconnect." = "需要重新掃描 QR Code 才能再次連線。";
-"Your Device" = "你的裝置";
-"Your Devices" = "你的裝置";
+"Your device" = "你的裝置";
+"Your devices" = "你的裝置";
 "Your Mac is offline" = "你的 Mac 已離線";
 "Your assistant" = "你的助手";
 "Your assistant · %@" = "你的助手 · %@";
@@ -849,7 +845,6 @@
 "That password didn't unlock the computer." = "這個密碼沒能解鎖電腦。";
 "Couldn't unlock the computer." = "無法解鎖電腦。";
 "Full · 60 fps" = "原畫 · 60 fps";
-"Same as Computer" = "與電腦相同";
 "Escape" = "Esc";
 "Control C" = "Control-C";
 "Left arrow" = "左箭頭";
@@ -1254,17 +1249,17 @@
 "Relay only" = "僅中繼";
 "No update is ready on the computer." = "電腦上還沒有可安裝的更新。";
 "The update isn't downloaded on the computer yet." = "電腦上的更新還沒下載完。";
-"Alma on the Computer" = "電腦上的 Alma";
-"Restarting to Update…" = "正在重啟以完成更新…";
-"Restart to Update" = "重啟以更新";
-"Download Update" = "下載更新";
-"Downloading Update" = "正在下載更新";
-"Check for Updates" = "檢查更新";
-"Up to Date" = "已是最新版本";
+"Alma on the computer" = "電腦上的 Alma";
+"Restarting to update…" = "正在重啟以完成更新…";
+"Restart to update" = "重啟以更新";
+"Download update" = "下載更新";
+"Downloading update" = "正在下載更新";
+"Check for updates" = "檢查更新";
+"Up to date" = "已是最新版本";
 "Couldn't Check for Updates" = "無法檢查更新";
 "Couldn't check for updates." = "無法檢查更新。";
 "Restart Alma on the computer to update?" = "重啟電腦上的 Alma 以完成更新？";
-"Restart Now" = "立即重啟";
+"Restart now" = "立即重啟";
 "Alma closes and reopens on the new version, which takes a few seconds. A reply being written stops." = "Alma 會關閉並以新版本重新開啟，只需幾秒鐘。正在生成的回覆會中斷。";
 "Confirm on the computer" = "請在電腦上確認";
 "Couldn't restart" = "無法重啟";
@@ -1422,9 +1417,9 @@
 "This phone has no text-to-speech voice for this language to read it instead." = "這台手機也沒有這種語言的系統朗讀語音可以代讀（可在系統設定 → 文字轉語音裡安裝）。";
 
 /* Settings: Update All Devices */
-"Update All Devices" = "更新全部裝置";
+"Update all devices" = "更新全部裝置";
 "Update Alma on all your devices?" = "更新所有裝置上的 Alma？";
-"Update All" = "全部更新";
+"Update all" = "全部更新";
 "Each one downloads its update and restarts on it. A reply being written there stops." = "每台裝置會下載更新並重啟到新版本，正在寫的回覆會停止。";
 "%lld restarting to update" = "%lld 台正在重啟更新";
 "%lld already up to date" = "%lld 台已是最新版本";
@@ -1442,8 +1437,8 @@
 "Thanks!" = "謝謝！";
 "Add a phrase" = "新增短句";
 "Hold Send, slide up to a phrase and let go to send it." = "按住傳送按鈕，往上滑到某個短句，放開就發出去。";
-"Restore Defaults" = "恢復預設";
-"Quick Phrases" = "快速短句";
+"Restore defaults" = "恢復預設";
+"Quick phrases" = "快速短句";
 
 /* Moving the old herdr's chats into Herdr Core (AgentMigration.swift) */
 "Moving to Herdr Core… %lld/%lld" = "正在遷移到 Herdr Core… %lld/%lld";
@@ -1486,12 +1481,12 @@
 "You patted Alma" = "你拍了拍 Alma";
 
 /* Settings → Appearance → Text Size */
-"Text Size" = "文字大小";
+"Text size" = "文字大小";
 "Small" = "小";
 "Standard" = "標準";
 "Speed" = "速度";
 "Large" = "大";
-"Extra Large" = "特大";
+"Extra large" = "特大";
 
 /* A message's menu: a new chat that starts from it (desktop: chat.createBranch). */
 "Branch" = "建立分支";
@@ -1535,7 +1530,7 @@
 "Collapse All" = "全部收起";
 "Expand All" = "全部展開";
 "The new Doubao Speech console gives one API Key. The old console gives an App ID and Access Token instead." = "新版豆包語音控制台只給一個 API Key；舊版控制台給的是 App ID 和 Access Token。";
-"Test Connection" = "測試連線";
+"Test connection" = "測試連線";
 "Testing…" = "正在測試…";
 "Connected (%@)" = "已連線（%@）";
 "Doubao refused the connection." = "豆包拒絕了連線。";
@@ -1620,7 +1615,7 @@
 "Copy TSV" = "複製 TSV";
 
 /* Custom App Icon (Settings/AppIconSettings.swift) */
-"App Icon" = "應用程式圖示";
+"App icon" = "應用程式圖示";
 "Colorful" = "彩色";
 "Adapts to light, dark, and tinted home screens" = "支援淺色、深色與著色主螢幕";
 "Full-color portrait, matching desktop" = "彩色立體頭像，與桌面版一致";
@@ -1676,7 +1671,6 @@
 "Mute Lead child threads" = "靜音 Lead 子討論串";
 "Still notify when a child needs me" = "子討論串需要我處理時仍然通知";
 "Approvals, questions and errors" = "授權、提問和出錯";
-"By default, only the main Lead chat appears in Unread; child chats stay expandable under it, and approval or question alerts always show. Synced with desktop." = "預設僅將 Lead 主工作階段計入未讀清單，子工作階段仍可展開檢視；需要授權或補充資訊時始終單獨提醒。與桌面版同步。";
 "Needs approval" = "等待授權";
 "Waiting for answer" = "等待補充資訊";
 
@@ -1687,7 +1681,6 @@
 "Tasks, %lld of %lld done" = "任務列表，已完成 %1$lld / %2$lld";
 
 /* Multi-bot personal agents & collaborative rooms (settings/SettingsView.kt, personal/BotsViews.kt) */
-"Personal Bots & Rooms" = "個人機器人與房間";
 "Bots & Rooms" = "機器人與房間";
 "%lld new" = "%lld 個新提案";
 "%lld bots · %lld rooms" = "%1$lld 個機器人 · %2$lld 個房間";
@@ -1856,12 +1849,12 @@
 "Add by chat ID…" = "按工作階段 ID 新增…";
 "Chat ID" = "工作階段 ID";
 "Bind" = "綁定";
-"Fold a Lead's Chats Under It" = "子工作階段預設收在主工作階段下";
+"Fold a Lead's chats under it" = "子工作階段預設收在主工作階段下";
 "Show its threads" = "展開子工作階段";
 "Hide its threads" = "收起子工作階段";
 
 /* Settings → Features to Show (settings/Features.kt) */
-"Features to Show" = "顯示哪些功能";
+"Features to show" = "顯示哪些功能";
 "Lists" = "列表";
 "Tools" = "工具";
 "Goals & Loops" = "目標和迴圈";
@@ -1890,8 +1883,8 @@
 "Reload the extension once" = "把擴充功能重新載入一次";
 "Press the reload button on Alma's card. After that it updates by itself." = "點一下 Alma 卡片上的重新載入按鈕，以後它會自動更新。";
 "Open this chat in Alma on your computer: the steps and the folder are there." = "在電腦上開啟 Alma 裡的這個對話，那裡有安裝步驟和要拖的資料夾。";
-"Coding Agents" = "程式設計代理程式";
-"Not Installed" = "未安裝";
+"Coding agents" = "程式設計代理程式";
+"Not installed" = "未安裝";
 "Update" = "更新";
 "Install" = "安裝";
 "Installing" = "安裝中";
@@ -1933,24 +1926,24 @@
 "Update Alma on your computer to use side chats here." = "更新電腦上的 Alma 後才能在這裡使用旁聊。";
 
 /* Quota left and usage. */
-"Quota Left" = "剩餘額度";
+"Quota left" = "剩餘額度";
 "Usage" = "使用量";
 "7 Days" = "7 天";
 "Month" = "本月";
 "Year" = "今年";
 "Period" = "時間範圍";
-"Estimated Cost" = "估算費用";
+"Estimated cost" = "估算費用";
 "Cost" = "費用";
 "Tokens" = "Token";
-"Cache Read" = "快取讀取";
-"Cache Write" = "快取寫入";
+"Cache read" = "快取讀取";
+"Cache write" = "快取寫入";
 "Messages" = "訊息數";
-"By Provider" = "按供應商統計";
-"By Model" = "按模型統計";
+"By provider" = "按供應商統計";
+"By model" = "按模型統計";
 "Included" = "方案內";
-"No Price" = "未定價";
+"No price" = "未定價";
 "No usage yet" = "暫無使用資料";
-"Show All %lld" = "顯示全部 %lld 個";
+"Show all %lld" = "顯示全部 %lld 個";
 "Costs are estimated from list prices. Coding agents' own sessions aren't included." = "費用按標價估算。程式設計代理程式自己的對話不計入。";
 "No subscriptions signed in on your computer" = "電腦上沒有已登入的訂閱";
 "5-hour" = "5 小時";
@@ -1962,3 +1955,58 @@
 "as of %@" = "截至 %@";
 "Running low" = "所剩不多";
 "Used up" = "已用完";
+"The agent already has this message, so it can't be changed any more." = "代理程式已經收到這則訊息，無法再修改。";
+"The agent is waiting for your answer. Answer it first." = "代理程式在等你回答，請先回答它。";
+"The write-in field didn't open" = "填寫框沒有開啟";
+"Markdown with thinking and tools" = "Markdown（含思考與工具呼叫）";
+"Couldn't export the chat" = "無法匯出對話";
+"Smart" = "智慧分類";
+"Smart Categories" = "智慧分類";
+"Smart Category" = "智慧分類";
+"Reclassify" = "重新分類";
+"Classifying…" = "正在分類…";
+"Uncategorized" = "未分類";
+"Configure a Tool Model in Settings to enable smart classification." = "請在設定中設定工具模型以啟用智慧分類。";
+"Smart classification failed." = "智慧分類失敗。";
+"Rename Category" = "重新命名分類";
+"Rename Category…" = "重新命名分類…";
+"Category name" = "分類名稱";
+"Delete Category" = "刪除分類";
+"Move to Uncategorized" = "移至未分類";
+"Grouping" = "分組方式";
+"Send to “%@”" = "傳送到「%@」";
+"Send to its conversation" = "傳送到目標對話";
+"Sent to “%@”" = "已傳送到「%@」";
+"Sent to its conversation" = "已傳送到目標對話";
+"The conversation is busy, try again in a moment" = "目標對話正忙，請稍後再試";
+"The conversation was deleted" = "目標對話已被刪除";
+"Couldn't send the reply" = "無法傳送這則回覆";
+"Sending…" = "正在傳送…";
+"Tools ask before they run" = "工具執行前先問你";
+"Only dangerous commands ask" = "只有危險指令才問你";
+"Nothing asks in this chat" = "這個對話裡不再詢問";
+"Default permission mode" = "預設權限模式";
+"The computer's Remote Access sign-in has expired" = "電腦的遠端中繼登入已過期";
+"The relay refused the computer's sign-in" = "中繼拒絕了電腦的登入";
+"The computer's Remote Access sign-in runs out soon" = "電腦的遠端中繼登入即將過期";
+"The relay refused the computer's access key" = "中繼拒絕了電腦的存取金鑰";
+"This phone won't be able to connect away from your network. Sign in again on the computer: Settings → Remote Access." = "出門後將無法透過外網連線。請在電腦上打開 設定 → 遠端存取，重新登入。";
+"This phone won't be able to connect away from your network. Check the relay's access key on the computer: Settings → Remote Access." = "出門後將無法透過外網連線。請在電腦上打開 設定 → 遠端存取，檢查中繼的存取金鑰。";
+"After that, this phone won't be able to connect away from your network. Sign in again on the computer: Settings → Remote Access." = "過期後，出門就無法透過外網連線。請在電腦上打開 設定 → 遠端存取，重新登入。";
+"It isn't your network. Sign in again on the computer: Settings → Remote Access." = "不是你的網路問題。請在電腦上打開 設定 → 遠端存取，重新登入。";
+"It isn't your network. Check the relay's access key on the computer: Settings → Remote Access." = "不是你的網路問題。請在電腦上打開 設定 → 遠端存取，檢查中繼的存取金鑰。";
+"The computer's Remote Access sign-in has expired. It isn't your network: sign in again on the computer, in Settings → Remote Access." = "電腦的遠端中繼登入已過期，不是你的網路問題。請在電腦上打開 設定 → 遠端存取，重新登入。";
+"Your computer" = "你的電腦";
+"The speech service set in Alma on your computer. Words appear when you finish speaking." = "使用電腦版 Alma 裡選好的語音辨識服務。說完後出字。";
+"Speech service" = "辨識服務";
+"Not set up" = "未設定";
+"Choose a speech service in Alma on your computer: Settings → Voice → Speech input." = "請在電腦版 Alma 裡選一個語音辨識服務：設定 → 語音 → 語音輸入。";
+"Update Alma on your computer to use its speech service." = "更新電腦上的 Alma 後才能使用它的語音辨識服務。";
+"No words were heard. Try again." = "沒有聽到內容，請再試一次。";
+"The words took too long to come. Try again." = "等了太久還沒出字，請再試一次。";
+"Qwen (DashScope)" = "千問（百鍊）";
+"Doubao (Volcengine)" = "豆包（火山引擎）";
+"Xiaomi MiMo" = "小米 MiMo";
+"OpenAI compatible" = "OpenAI 相容";
+"Keys and Trackpad" = "鍵盤和觸控板";
+"Hide Keys and Trackpad" = "隱藏鍵盤和觸控板";

@@ -490,3 +490,19 @@ func msgDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open
 		})
 	})
 }
+
+// teamRadio is RadioGroupItem: size-4 rounded-full border-input
+// shadow-xs, a size-2 fill-primary dot when checked.
+func teamRadio(c *ui.Context, p *theme.Palette, on bool) ui.Element {
+	r := ui.Box(c).Size(13, 13).Radius(6.5).Border(1, p.Input).
+		Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
+	if p.Dark {
+		r.Background(p.Input.Alpha(0.3))
+	}
+	return r.Children(func() {
+		if on {
+			// lucide Circle r=10 with its 2px stroke, at size-2.
+			ui.Box(c).Size(5.96, 5.96).Radius(2.98).Background(p.Primary)
+		}
+	})
+}

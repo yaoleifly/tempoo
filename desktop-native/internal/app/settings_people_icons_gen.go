@@ -3,14 +3,9 @@
 package app
 
 var (
-	siPeopleChevronDown   = lucide(`<path d="m6 9 6 6 6-6"></path>`)
-	siPeopleChevronRight  = lucide(`<path d="m9 18 6-6-6-6"></path>`)
 	siPeopleMessageCircle = lucide(`<path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"></path>`)
 	siPeoplePlus          = lucide(`<path d="M5 12h14"></path><path d="M12 5v14"></path>`)
-	siPeopleSearch        = lucide(`<path d="m21 21-4.34-4.34"></path><circle cx="11" cy="11" r="8"></circle>`)
-	siPeopleSend          = lucide(`<path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"></path><path d="m21.854 2.147-10.94 10.939"></path>`)
 	siPeopleTrash2        = lucide(`<path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>`)
 	siPeopleUpload        = lucide(`<path d="M12 3v12"></path><path d="m17 8-5-5-5 5"></path><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>`)
 	siPeopleUsers         = lucide(`<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><path d="M16 3.128a4 4 0 0 1 0 7.744"></path><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><circle cx="9" cy="7" r="4"></circle>`)
-	siPeopleX             = lucide(`<path d="M18 6 6 18"></path><path d="m6 6 12 12"></path>`)
 )

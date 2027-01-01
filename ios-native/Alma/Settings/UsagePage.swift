@@ -259,7 +259,7 @@ struct UsagePage: View {
                 Text("Update Alma on your computer to do this from here.").foregroundStyle(Theme.Text.secondary)
             case .failed(let why):
                 Text(why).foregroundStyle(Theme.Text.secondary)
-                Button("Try Again") { Task { await model.load(period, app.api) } }
+                Button("Try again") { Task { await model.load(period, app.api) } }
             case .ready:
                 if let s = model.stats {
                     if s.isEmpty {
@@ -288,7 +288,7 @@ struct UsagePage: View {
         Section {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .top, spacing: SettingsGrid.rowGapX) {
-                    total(.cost, bar == nil ? String(localized: "Estimated Cost") : String(localized: "Cost"), bar,
+                    total(.cost, bar == nil ? String(localized: "Estimated cost") : String(localized: "Cost"), bar,
                           s.pricesPending ? "–" : UsageStats.money(bar?.cost ?? s.cost), on: metric == .cost)
                     total(.tokens, String(localized: "Tokens"), bar, UsageStats.tokens(bar?.tokens ?? s.tokens), on: metric == .tokens)
                 }
@@ -298,8 +298,8 @@ struct UsagePage: View {
             VStack(spacing: 12) {
                 line("Input", s.input)
                 line("Output", s.output)
-                if s.cacheRead > 0 { line("Cache Read", s.cacheRead) }
-                if s.cacheWrite > 0 { line("Cache Write", s.cacheWrite) }
+                if s.cacheRead > 0 { line("Cache read", s.cacheRead) }
+                if s.cacheWrite > 0 { line("Cache write", s.cacheWrite) }
                 LabeledContent("Messages") { Text(verbatim: Int(s.messages).formatted()).monospacedDigit() }
             }
             .font(.subheadline)
@@ -307,7 +307,7 @@ struct UsagePage: View {
         }
         .opacity(model.shown == period ? 1 : 0.5)
         if !s.providers.isEmpty {
-            Section("By Provider") {
+            Section("By provider") {
                 ForEach(UsageStats.sorted(s.providers, by: metric)) { UsageShareRow(share: $0, metric: metric, pending: s.pricesPending) }
             }
         }
@@ -316,10 +316,10 @@ struct UsagePage: View {
             Section {
                 ForEach(allModels ? models : Array(models.prefix(Self.few))) { UsageShareRow(share: $0, metric: metric, pending: s.pricesPending) }
                 if !allModels, models.count > Self.few {
-                    Button("Show All \(models.count)") { allModels = true }
+                    Button("Show all \(models.count)") { allModels = true }
                 }
             } header: {
-                Text("By Model")
+                Text("By model")
             } footer: {
                 Text("Costs are estimated from list prices. Coding agents' own sessions aren't included.")
             }
@@ -366,7 +366,7 @@ private struct UsageShareRow: View {
         return switch share.pricing {
         case .priced: UsageStats.money(0)
         case .included: String(localized: "Included")
-        case .unknown: String(localized: "No Price")
+        case .unknown: String(localized: "No price")
         }
     }
 

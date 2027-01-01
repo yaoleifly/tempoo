@@ -79,7 +79,7 @@ func TestUx17OpenEditor(t *testing.T) {
 	// Right-click picks another editor and makes it the favorite.
 	_ = tt.RightClick(tip)
 	tt.Frame()
-	if got := tt.Menu(); !slices.Equal(got, []string{"VS Code", "Zed", edFilesName()}) {
+	if got := tt.Menu(); !slices.Equal(got, []string{"VS Code", "Zed", edFilesName(), "Choose app…"}) {
 		t.Fatalf("Open in menu: %q", got)
 	}
 	if err := tt.ChooseMenuItem("Zed"); err != nil {
@@ -96,7 +96,7 @@ func TestUx17OpenEditor(t *testing.T) {
 	if id, _ := a.edFavorite(); id != "vscode" {
 		t.Fatalf("missing editor: %q", id)
 	}
-	if opts := edOptions(); len(opts) != 3 || opts[2].value != edFiles {
+	if opts := edOptions(); len(opts) != 4 || opts[2].value != edFiles || opts[3].value != edChoose {
 		t.Fatalf("options = %v", opts)
 	}
 

@@ -86,7 +86,7 @@ internal fun AppIconPicker() {
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { AppIconManager.refresh(context) }
 
-    SettingsPageScaffold("App Icon") {
+    SettingsPageScaffold("App icon") {
         IosSection(
             footer = "Changes Alma's icon on your Home Screen and in the app. Your launcher may take a moment to update.",
         ) {

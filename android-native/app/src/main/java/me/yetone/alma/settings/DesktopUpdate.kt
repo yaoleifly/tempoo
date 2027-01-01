@@ -45,7 +45,7 @@ fun DesktopUpdateRows(app: AppModel) {
     var checkError by remember { mutableStateOf<String?>(null) }
     u.current?.let { current ->
         IosRow {
-            T("Alma on the Computer", IosFont.body, Theme.Text.primary, maxLines = 1)
+            T("Alma on the computer", IosFont.body, Theme.Text.primary, maxLines = 1)
             Spacer(Modifier.width(SettingsGrid.valueGapX).weight(1f))
             T(current, IosFont.body, Sys.secondaryLabel, maxLines = 1)
         }
@@ -54,22 +54,22 @@ fun DesktopUpdateRows(app: AppModel) {
         app.desktopRestarting != null -> IosRow {
             Spinner(SpinnerSize.small)
             Spacer(Modifier.width(SettingsGrid.inlineGapX))
-            T("Restarting to Update…", IosFont.body, Sys.secondaryLabel, maxLines = 1)
+            T("Restarting to update…", IosFont.body, Sys.secondaryLabel, maxLines = 1)
         }
         u.ready -> IosRow(onClick = if (asking) null else ({ Haptics.selection(); confirming = true })) {
-            T("Restart to Update", IosFont.body, if (asking) Sys.tertiaryLabel else Theme.accent, maxLines = 1)
+            T("Restart to update", IosFont.body, if (asking) Sys.tertiaryLabel else Theme.accent, maxLines = 1)
             Spacer(Modifier.width(SettingsGrid.valueGapX).weight(1f))
             u.version?.let { T(it, IosFont.body, Sys.secondaryLabel, maxLines = 1) }
         }
         u.available -> IosRow(onClick = { Haptics.selection(); app.downloadDesktopUpdate() }) {
-            T("Download Update", IosFont.body, Theme.accent, maxLines = 1)
+            T("Download update", IosFont.body, Theme.accent, maxLines = 1)
             Spacer(Modifier.width(SettingsGrid.valueGapX).weight(1f))
             u.version?.let { T(it, IosFont.body, Sys.secondaryLabel, maxLines = 1) }
         }
         u.downloading -> IosRow {
             Column(verticalArrangement = Arrangement.spacedBy(SettingsGrid.stackGapY)) {
                 Row {
-                    T("Downloading Update", IosFont.body, Theme.Text.primary, maxLines = 1)
+                    T("Downloading update", IosFont.body, Theme.Text.primary, maxLines = 1)
                     Spacer(Modifier.width(SettingsGrid.valueGapX).weight(1f))
                     u.percent?.let { T("${it.toInt()}%", IosFont.body, Sys.secondaryLabel, maxLines = 1) }
                 }
@@ -79,10 +79,10 @@ fun DesktopUpdateRows(app: AppModel) {
             }
         }
         u.canCheck -> IosRow(onClick = if (u.checking) null else ({ Haptics.selection(); app.scope.launch { checkError = app.checkDesktopUpdate() } })) {
-            T("Check for Updates", IosFont.body, if (u.checking) Sys.tertiaryLabel else Theme.accent, maxLines = 1)
+            T("Check for updates", IosFont.body, if (u.checking) Sys.tertiaryLabel else Theme.accent, maxLines = 1)
             Spacer(Modifier.width(SettingsGrid.valueGapX).weight(1f))
             if (u.checking) Spinner(SpinnerSize.small)
-            else if (u.upToDate) T("Up to Date", IosFont.body, Sys.secondaryLabel, maxLines = 1)
+            else if (u.upToDate) T("Up to date", IosFont.body, Sys.secondaryLabel, maxLines = 1)
         }
     }
     checkError?.let { m ->
@@ -105,7 +105,7 @@ fun UpdateAllDevicesRow(app: AppModel) {
     var summary by remember { mutableStateOf<String?>(null) }
     val p = app.updatingAll
     IosRow(onClick = if (p != null) null else ({ Haptics.selection(); confirming = true })) {
-        IosLabel("Update All Devices", "arrow.down.circle", IosFont.body, if (p != null) Sys.tertiaryLabel else Theme.Text.primary, listRow = true)
+        IosLabel("Update all devices", "arrow.down.circle", IosFont.body, if (p != null) Sys.tertiaryLabel else Theme.Text.primary, listRow = true)
         Spacer(Modifier.width(SettingsGrid.valueGapX).weight(1f))
         if (p != null) {
             Spinner(SpinnerSize.small)
@@ -119,7 +119,7 @@ fun UpdateAllDevicesRow(app: AppModel) {
             message = "Each one downloads its update and restarts on it. A reply being written there stops.",
             buttons = listOf(
                 AlertButton("Cancel", AlertButton.Role.Cancel),
-                AlertButton("Update All") {
+                AlertButton("Update all") {
                     app.scope.launch {
                         val outcomes = app.updateAllDevices()
                         if (outcomes.isEmpty()) return@launch
@@ -133,7 +133,7 @@ fun UpdateAllDevicesRow(app: AppModel) {
     }
     summary?.let { m ->
         IosAlert(
-            title = "Update All Devices",
+            title = "Update all devices",
             message = m,
             buttons = listOf(AlertButton("OK", AlertButton.Role.Cancel)),
             onDismiss = { summary = null },
@@ -172,7 +172,7 @@ fun DesktopRestartConfirmation(app: AppModel, version: String?, onAsking: (Boole
             message = "Alma closes and reopens on the new version, which takes a few seconds. A reply being written stops.",
             buttons = listOf(
                 AlertButton("Cancel", AlertButton.Role.Cancel),
-                AlertButton("Restart Now") {
+                AlertButton("Restart now") {
                     pending = true
                     onAsking(true)
                     // The app's scope: the answer outlives this card.

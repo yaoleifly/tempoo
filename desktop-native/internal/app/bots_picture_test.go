@@ -102,6 +102,8 @@ func TestBotPicture(t *testing.T) {
 	st := pageState[botsSettingsState](&sh.a.sw, "bots")
 	st.selectedBotID = "writer"
 	sh.until(t, "the editor", func() bool { return st.loadedBotID == "writer" && !st.soulLoading && !sh.a.bots.loading })
+	sh.click(t, "Change")
+	sh.frames(2)
 	sh.click(t, "Picture")
 	sh.until(t, "the picture", func() bool { return st.editAvatar == full })
 	mu.Lock()
@@ -116,7 +118,7 @@ func TestBotPicture(t *testing.T) {
 	if got, _ := botPicture(testBotPic); got == nil || reads != 0 {
 		t.Errorf("the picture isn't here after picking it (%d reads)", reads)
 	}
-	if sh.tt.HasText("Shape") {
+	if _, ok := sh.tt.Find("Cloud"); ok {
 		t.Error("the shapes still show under a picture")
 	}
 	write := func(name string, tt *ui.Tester) {
@@ -131,7 +133,7 @@ func TestBotPicture(t *testing.T) {
 	}
 	sh.frames(20)
 	write("bot-picture-editor", sh.tt)
-	sh.click(t, "Save Profile")
+	sh.click(t, "Save profile")
 	sh.until(t, "the save", func() bool { return !st.busy && st.msg != "" })
 	if s.puts[0]["avatar"] != full {
 		t.Errorf("saved avatar %v", s.puts[0]["avatar"])

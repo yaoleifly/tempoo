@@ -113,13 +113,19 @@ func (a *App) kbKeycap(c *ui.Context, p *theme.Palette, id string) {
 	if !ok {
 		return
 	}
-	ui.Text(c, kbLabel(v)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(0.8)).NoWrap().
-		Padding(1.625, 4.875).Radius(radiusXs).Background(p.Muted.Alpha(0.5)).Shrink(0)
+	keycap(c, kbLabel(v), p.MutedForeground.Alpha(0.8), p.Muted.Alpha(0.5))
+}
+
+// keycap draws keys, as kbLabel spells them, on a key's ground.
+func keycap(c *ui.Context, keys string, fg, bg ui.Color) {
+	ui.Text(c, keys).FontSize(textXs).LineHeight(lhXs).TextColor(fg).NoWrap().
+		Padding(1.625, 4.875).Radius(radiusXs).Background(bg).Shrink(0)
 }
 
 // palKeyOf is the binding a palette item runs, "" for none.
 var palKeyOf = map[string]string{
 	"action:new-chat":       "newChatThread",
+	"action:retry-turn":     "retryTurn",
 	"action:quick-chat":     "quickChat",
 	"action:find-file":      "filePicker",
 	"action:project-search": "projectSearch",

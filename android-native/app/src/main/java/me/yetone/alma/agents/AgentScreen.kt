@@ -645,6 +645,16 @@ data class PendingPrompt(
         val keys: List<List<String>>? = null,
     ) {
         val id: String get() = number
+
+        /** agy's own row for the user's words. Claude Code's "Type something"
+         *  takes them as soon as the cursor is on it; here Enter opens a
+         *  field first, and until then letters are dropped and a digit picks
+         *  a row. */
+        val isWriteIn: Boolean get() = label == "Write-in..." || label == "Write-in…" || writeInIsOpen
+        val writeInIsOpen: Boolean get() = label.startsWith(WRITE_IN_OPEN)
+
+        /** A row for the user's words that still shows its hint. */
+        val hasNoWordsYet: Boolean get() = label.startsWith("Type something") || isWriteIn
     }
 
     /** The keys an option takes in place of its number or a move to its row. */
@@ -735,10 +745,11 @@ data class PendingPrompt(
 
     /** Whether the option takes the user's own words: Claude Code's "Type
      *  something" row, which in a multiple-choice question shows what was
-     *  typed in place of its label, so there it is the last box. */
+     *  typed in place of its label, so there it is the last box; and agy's
+     *  "Write-in...". */
     fun isFreeText(i: Int): Boolean {
         val option = options[i]
-        if (option.label.startsWith("Type something")) return true
+        if (option.hasNoWordsYet) return true
         return submit != null && option.checked != null && i == options.indexOfLast { it.checked != null }
     }
 
@@ -765,6 +776,10 @@ data class PendingPrompt(
     }
 
     companion object {
+        /** What agy's write-in field says while it is empty: the row is
+         *  "Write-in..." until Enter, or its number, opens the field. */
+        const val WRITE_IN_OPEN = "Write-in reply"
+
         /** The question the agent waits on, from its transcript alone, for
          *  when the screen can't be read (a phone's link dropping, a read
          *  stuck behind it) or reads as no question: the banner said only
@@ -1302,6 +1317,9 @@ data class PendingPrompt(
                 }
                 i += 1
             }
+            // A wrapped message above the agent's own input box is chat history,
+            // never a menu whose hints sit below the input box.
+            if (inputBoxBelow(raw, last)) return null
             class BareRow(val i: Int, var label: String, val marked: Boolean)
             val rows = ArrayList<BareRow>()
             for (r in first..last) {
@@ -1859,15 +1877,16 @@ data class PendingPrompt(
                     i -= 1
                 }
             }
-            // agy draws its background tasks in a panel of their own between
-            // the input box and the footer ("● [22:47:17] sleep 40 running"):
-            // the box is the next one up (X: @Orz_C).
+            // agy draws its background tasks, subagents, and swarm status in a
+            // panel of their own between the input box and the footer ("● [22:47:17]
+            // sleep 40 running", "● Agent(...)", "● Swarm(...)", "↓ 1 more"):
+            // the box is the next one up.
             var panels = 0
             while (bottom >= 0 && panels < 3) {
                 panels += 1
                 var top = -1
                 var i = bottom - 1
-                while (i >= 0 && bottom - i <= 10) {
+                while (i >= 0 && bottom - i <= 16) {
                     if (isRule(trimFrame(lines[i]))) {
                         top = i
                         break
@@ -1892,8 +1911,8 @@ data class PendingPrompt(
             return false
         }
 
-        /** A row of agy's background tasks: "● [22:47:17] sleep 40 running". */
-        private val agyTask = Regex("""^[●○◉◌•]\s*\[\d{1,2}:\d{2}(:\d{2})?\]\s""")
+        /** A row of agy's panel under its input box: background tasks, subagents, swarm status, or overflow ("↓ 1 more"). */
+        private val agyTask = Regex("""^(?:[●○◉◌•](?:\s|\[\d{1,2}:\d{2}(:\d{2})?\]\s)|[↑↓]\s+\d+\s+more\b)""")
 
         /** What the question at row `q` is about, from the rows above it, read
          *  by their shape rather than their count: up to the rule that opens

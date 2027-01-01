@@ -342,9 +342,17 @@ func (a *App) hdsArchivePreviewHeader(c *ui.Context, p *theme.Palette, sel hdsSe
 		titleRow := z6Title(c, p, ui.Row(c.Key("title")).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(6.5), hdsArchivePreviewSubtitle(ch))
 		titleRow.Children(func() {
 			if ch.Workspace != "" {
-				ui.Text(c, ch.Workspace).FontSize(13).LineHeight(16.25 / 13).TextColor(p.MutedForeground).Shrink(0).SingleLine()
-				ui.Text(c, "/").FontSize(12).TextColor(p.MutedForeground.Alpha(.5)).Shrink(0)
+				id := ""
+				snap := sel.State.Snapshot
+				for i := range snap.Workspaces {
+					if hdsArchIn(ch, &snap.Workspaces[i], &snap) {
+						id = snap.Workspaces[i].ID
+						break
+					}
+				}
+				a.hdcHeaderSpace(c, p, sel, id, ch.Workspace)
 			}
+			hdcHeaderAgentMark(c, p, herdr.ChatPane{Agent: string(ch.Agent), SessionAgent: string(ch.Agent)})
 			ui.Text(c, title).FontSize(13).LineHeight(16.25 / 13).FontWeight(500).TextColor(p.Foreground).
 				SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 		})
@@ -460,7 +468,7 @@ func (a *App) hdsArchivePreviewBody(c *ui.Context, p *theme.Palette, sel hdsSel,
 		wrap := ui.Box(c.Key("hdc-arch-wrap")).Grow(1).MinHeight(0).FillWidth()
 		wrap.Children(func() {
 			ui.Scroll(c.Key("hdc-arch-scroll")).TrackScroll(sc).Absolute().Left(0).Top(0).Right(0).Bottom(0).Children(func() {
-				rows := ui.Column(c.Key("hdc-arch-rows")).FillWidth().Gap(18).
+				rows := ui.Column(c.Key("hdc-arch-rows")).FillWidth().Gap(chatBlock).
 					Padding(19.5+a.hdcFindRoom(ps), rowsR, 32, rowsL).LineHeight(1.4)
 				ps.turnIDs = ps.turnIDs[:0]
 				if ps.turnY == nil {

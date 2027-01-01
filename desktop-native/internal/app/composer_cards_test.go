@@ -25,6 +25,7 @@ func cmpCardsSeed(t *testing.T) (*App, *ui.Tester, map[string]ui.Rect, func(time
 		Capabilities: api.CmpCaps{FunctionCalling: true, Reasoning: true, ImageOutput: true}}}
 	ts.data.Model = "c:m"
 	a.cmp.tools["t1"] = &cmpSel{ids: []string{"Bash"}}
+	cmpSeedProject(a, ts) // its chip shows once one is picked
 	tt := ui.NewTester(a.View, 1200, 800)
 	// run steps the frame clock 8ms at a time, as a 120Hz display does.
 	run := func(d time.Duration) {
@@ -37,7 +38,7 @@ func cmpCardsSeed(t *testing.T) (*App, *ui.Tester, map[string]ui.Rect, func(time
 	}
 	run(300 * time.Millisecond)
 	trig := map[string]ui.Rect{}
-	for _, l := range []string{"Select Project", "Tools & Skills", "Reasoning", "Aspect ratio"} {
+	for _, l := range []string{"Select project", "Tools & Skills", "Reasoning", "Aspect ratio"} {
 		r, ok := tt.Find(l)
 		if !ok {
 			t.Fatalf("no %q trigger: %q", l, tt.Texts())
@@ -45,6 +46,14 @@ func cmpCardsSeed(t *testing.T) (*App, *ui.Tester, map[string]ui.Rect, func(time
 		trig[l] = r
 	}
 	return a, tt, trig, run
+}
+
+// cmpSeedProject gives the chat t1 the project "proj".
+func cmpSeedProject(a *App, ts *threadState) {
+	w, id := a.cmpWs(), "p1"
+	w.list = []api.CmpWorkspace{{ID: id, Path: "/r/proj", Name: "proj"}, {ID: "p2", Path: "/r/other", Name: "other"}}
+	w.at = time.Now()
+	ts.data.Thread.WorkspaceID = &id
 }
 
 // cmpCardsBuilt names the hover cards built in the last frame: open, or
@@ -90,7 +99,7 @@ func TestCmpCardsOneAtATime(t *testing.T) {
 		t.Fatalf("after resting on Aspect ratio: aspect %v, reasoning %v", a.cmp.aspectP.open, a.cmp.effortP.open)
 	}
 	// A quick sweep, a trigger every 24ms, back and forth.
-	order := []string{"Reasoning", "Tools & Skills", "Select Project", "Tools & Skills", "Reasoning", "Aspect ratio", "Reasoning", "Tools & Skills", "Select Project"}
+	order := []string{"Reasoning", "Tools & Skills", "Select project", "Tools & Skills", "Reasoning", "Aspect ratio", "Reasoning", "Tools & Skills", "Select project"}
 	opened := map[string]bool{}
 	for _, l := range order {
 		tt.Move(cmpCardsCenter(trig[l]))
@@ -190,7 +199,7 @@ func TestCmpCardsAimHolds(t *testing.T) {
 // over it.
 func TestCmpCardsClickMenuHolds(t *testing.T) {
 	a, tt, trig, run := cmpCardsSeed(t)
-	if err := tt.Click("More options"); err != nil {
+	if err := tt.Click("Add files and more"); err != nil {
 		t.Fatal(err)
 	}
 	run(100 * time.Millisecond)

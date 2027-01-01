@@ -158,7 +158,7 @@ func (a *App) chatLiveTranslateAdvanced(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
 	st := &s.ltPick
 	st.path = "liveTranslation.model"
-	st.placeholder = T("settings.toolModel.useDefault", "Use Default Tool Model")
+	st.placeholder = T("settings.toolModel.useDefault", "Use default tool model")
 	a2Mark(c, p, "settings-chat-live-model", sRowOf(c.Key("lt-model"), p, sRowSpec{
 		title: T("liveTranslate.model", "Live translation model"),
 		desc:  ltModelLine(a.ltModelInfo()),

@@ -28,6 +28,7 @@ type sbForkKey struct {
 // server stamps a fork's metadata with branchOf; parentThreadId alone is
 // also how a Telegram or Discord /new continues a chat, so an older fork
 // is known by its default title, and a side chat by the record kept here.
+// A routine's run the person wrote in belongs under its conversation too.
 func sbForkOf(t *api.Thread) string {
 	if bytes.Contains(t.Metadata, []byte(`"branchOf"`)) {
 		var m struct {
@@ -42,6 +43,11 @@ func sbForkOf(t *api.Thread) string {
 	}
 	if s := ux34Of(t.ID); s != nil && s.Parent != t.ID {
 		return s.Parent
+	}
+	if bytes.Contains(t.Metadata, []byte(`"cronFollowUp"`)) {
+		if m := sbThreadMeta(t); m.CronFollowUp && m.CronFor != t.ID {
+			return m.CronFor
+		}
 	}
 	return ""
 }

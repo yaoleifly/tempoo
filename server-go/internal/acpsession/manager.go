@@ -57,9 +57,16 @@ type SessionConfig struct {
 	// SpawnCwd is where the process starts when that is not Cwd (an SSH
 	// project's ssh).
 	SpawnCwd string
+	// StdinFirst is what the process reads before the protocol: an SSH
+	// project's agent's environment.
+	StdinFirst string
 	// AdditionalDirectories are the project's additional folders, the
 	// session's additionalDirectories.
 	AdditionalDirectories []string
+	// Ephemeral asks Codex not to save the session under ~/.codex/sessions
+	// (EphemeralFromSettings). Part of the agent's identity: switched, the
+	// thread's next turn opens a new session with the history Alma has.
+	Ephemeral bool
 	// CompactWindow is the Context Window set on the model, for any agent:
 	// past it Alma compacts the session (g_compactguard.go). Not part of
 	// the agent's identity (sameAgent).
@@ -217,6 +224,9 @@ type sessionIDer interface{ AgentSessionID() string }
 // systemPrompter is an Agent that knows the system prompt its session had.
 type systemPrompter interface{ SessionSystemPrompt() string }
 
+// ephemeralAgent is an Agent that knows its session is not saved.
+type ephemeralAgent interface{ SessionEphemeral() bool }
+
 // Manager is ACPSessionManager's lifecycle half.
 type Manager struct {
 	d ManagerDeps
@@ -293,7 +303,7 @@ func envJSON(m map[string]*string) string {
 }
 
 func (c SessionConfig) sameAgent(o SessionConfig) bool {
-	return c.Cwd == o.Cwd && envJSON(c.APIProviderEnv) == envJSON(o.APIProviderEnv) &&
+	return c.Cwd == o.Cwd && c.Ephemeral == o.Ephemeral && envJSON(c.APIProviderEnv) == envJSON(o.APIProviderEnv) &&
 		strings.Join(c.AdditionalDirectories, "\x00") == strings.Join(o.AdditionalDirectories, "\x00")
 }
 
@@ -302,7 +312,7 @@ func (c SessionConfig) sameAgent(o SessionConfig) bool {
 var stoppedPromptWait = 3 * time.Second
 
 // GetOrCreate is getOrCreateSession: the thread's agent for providerID,
-// reused unless its cwd or API-provider env changed.
+// reused unless its cwd, API-provider env or Ephemeral changed.
 func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*Session, error) {
 	key := SessionKey(threadID, providerID)
 	m.mu.Lock()
@@ -359,7 +369,7 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 			m.d.Log("[ACP] Injected secrets changed, recreating session (%s)", key)
 		}
 		if !ex.Config.sameAgent(cfg) {
-			m.d.Log("[ACP] CWD or API provider env changed, recreating session (%s)", key)
+			m.d.Log("[ACP] CWD, API provider env or temporary mode changed, recreating session (%s)", key)
 		}
 		m.dropLocked(key, ex)
 		m.d.RemoveTurnFile(ex.TurnFile)
@@ -610,11 +620,14 @@ func agentSystemPrompt(s *Session) string {
 }
 
 // park remembers a reaped session's agent session id, and the system prompt
-// it had, for its key.
+// it had, for its key. One the agent didn't save ended with it.
 func (m *Manager) park(s *Session, id, system string, now time.Time) {
 	// One past the window with no compact command is not resumed: the next
 	// turn starts afresh (g_compactguard.go).
 	if id == "" || s.needsFresh(s.Config) {
+		return
+	}
+	if a, ok := s.Agent.(ephemeralAgent); ok && a.SessionEphemeral() {
 		return
 	}
 	m.mu.Lock()
@@ -1067,4 +1080,21 @@ func IdleLimitsFromSettings(raw []byte) (time.Duration, int) {
 	}
 	mins := num(v.Chat.Timeout, MinIdleTimeoutMinutes, MaxIdleTimeoutMinutes)
 	return time.Duration(mins) * time.Minute, num(v.Chat.MaxIdle, MinMaxIdleSessions, MaxMaxIdleSessions)
+}
+
+// EphemeralFromSettings reads the scenes whose Codex sessions are not saved
+// under ~/.codex/sessions from the app settings JSON: the user's chats
+// (chat.codexEphemeralChats) and the runs Alma starts on a schedule
+// (chat.codexEphemeralScheduled). Unset is off: saved, as ever.
+func EphemeralFromSettings(raw []byte) (chats, scheduled bool) {
+	var v struct {
+		Chat struct {
+			Chats     any `json:"codexEphemeralChats"`
+			Scheduled any `json:"codexEphemeralScheduled"`
+		} `json:"chat"`
+	}
+	if json.Unmarshal(raw, &v) != nil {
+		return false, false
+	}
+	return v.Chat.Chats == true, v.Chat.Scheduled == true
 }

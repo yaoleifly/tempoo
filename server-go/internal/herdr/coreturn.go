@@ -13,6 +13,7 @@ import (
 	"os"
 	"strings"
 	"unicode/utf8"
+	"unsafe"
 
 	"github.com/yetone/alma/server-go/internal/cron"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -53,7 +54,7 @@ func (t *Turn) JSON() any {
 // parseLine is core-status.ts parse: a line's JSON when it is an object
 // (an array is one to JS, and has none of the fields asked for).
 func parseLine(line string) *jsonx.Object {
-	v, err := jsonx.Parse([]byte(line))
+	v, err := jsonx.ParseString(line)
 	if err != nil {
 		return nil
 	}
@@ -313,7 +314,7 @@ func TranscriptBusy(turn *Turn, writtenAt, now float64) bool {
 }
 
 // TurnReaders is core-status.ts TURN_READERS.
-var TurnReaders = map[string]func([]string) *Turn{"claude": ClaudeTurn, "codex": CodexTurn, "pi": PiTurn, "omp": PiTurn}
+var TurnReaders = map[string]func([]string) *Turn{"claude": ClaudeTurn, "codex": CodexTurn, "pi": PiTurn, "omp": PiTurn, "codebuddy": CodeBuddyTurn}
 
 // TailLines is core-status.ts tailLines: the last whole lines of a file
 // that aren't blank, from its final bytes (256 KiB for bytes <= 0).
@@ -335,7 +336,9 @@ func TailLines(file string, bytes int64) []string {
 	if _, err := f.ReadAt(buf, start); err != nil && err != io.EOF {
 		return []string{}
 	}
-	lines := strings.Split(strings.ToValidUTF8(string(buf), "�"), "\n")
+	// buf is this call's own and never written again: the lines may stand in it.
+	text := unsafe.String(unsafe.SliceData(buf), len(buf))
+	lines := strings.Split(strings.ToValidUTF8(text, "�"), "\n")
 	if start > 0 {
 		lines = lines[1:]
 	}
@@ -657,6 +660,9 @@ func ShowsChoice(screen string) bool {
 		m := choiceCursor.FindString(line)
 		if m == "" {
 			continue
+		}
+		if InputBoxBelow(raw, i) {
+			return false
 		}
 		// m ends in the label's first character: the label begins there.
 		_, last := lastRune(m)

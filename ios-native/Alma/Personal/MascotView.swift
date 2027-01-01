@@ -447,12 +447,23 @@ struct MascotBadge: View {
         // Big on the home page she gets air around her head (90/96 of the
         // disc, shoulders on its rim); a list-row avatar stays a close crop.
         let fig = size >= 56 ? size * 90 / 96 : size * 0.98
-        MascotView(mood: mood, pulse: model?.streamTick ?? 0, still: plain, shared: keepsPage)
+        let mascot = MascotView(mood: mood, pulse: model?.streamTick ?? 0, still: plain, shared: keepsPage)
             .frame(width: fig, height: fig)
             .offset(y: (size - fig) / 2 + size * 0.042)
             .frame(width: size, height: size)
             .background(disc)
             .clipShape(Circle())
+        ZStack {
+            // A picture chosen for her stands in her place, as every other
+            // bot's does: a dot on its rim says she is at work (#387).
+            if let picture = app.bots.defaultPicture {
+                BotPictureCircle(id: picture, size: size, mood: model?.isGenerating == true ? .thinking : .idle) { mascot }
+                    .background(disc, in: Circle())
+            } else {
+                mascot
+            }
+        }
+            .frame(width: size, height: size)
             .accessibilityElement()
             .accessibilityLabel(tag)
             .modifier(PatGesture(enabled: onPat != nil) {

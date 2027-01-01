@@ -46,7 +46,7 @@
 "Couldn't remove duplicate replies" = "Couldn't remove duplicate replies";
 
 /* Custom App Icon (Settings/AppIconSettings.swift) */
-"App Icon" = "App Icon";
+"App icon" = "App icon";
 "Default" = "Default";
 "Colorful" = "Colorful";
 "Dark" = "Dark";
@@ -90,7 +90,6 @@
 "Mute Lead child threads" = "Mute Lead child threads";
 "Still notify when a child needs me" = "Still notify when a child needs me";
 "Approvals, questions and errors" = "Approvals, questions and errors";
-"By default, only the main Lead chat appears in Unread; child chats stay expandable under it, and approval or question alerts always show. Synced with desktop." = "By default, only the main Lead chat appears in Unread; child chats stay expandable under it, and approval or question alerts always show. Synced with desktop.";
 "Needs approval" = "Needs approval";
 "Waiting for answer" = "Waiting for answer";
 "Tasks" = "Tasks";
@@ -102,3 +101,55 @@
 
 /* herdr: the section of the chats marked Done */
 "herdr.done.section" = "Done";
+
+/* Interactive cards & shared web pages (Chat/WidgetView.swift, Settings/SharedPagesSettings.swift) */
+"Interactive card" = "Interactive card";
+"Shared" = "Shared";
+"Open card full screen" = "Open card full screen";
+"Manage shared link" = "Manage shared link";
+"Share as web page" = "Share as web page";
+"Public web link" = "Public web link";
+"Share…" = "Share…";
+"Update published page" = "Update published page";
+"Update available" = "Update available";
+"Never expires" = "Never expires";
+"7 days" = "7 days";
+"30 days" = "30 days";
+"Expiration: Never" = "Expiration: Never";
+"Expiration: %@" = "Expiration: %@";
+"Expires %@" = "Expires %@";
+"Stop sharing" = "Stop sharing";
+"1 view" = "1 view";
+"%lld views" = "%lld views";
+"Passcode" = "Passcode";
+"Passcode protection" = "Passcode protection";
+"Protected with a passcode" = "Protected with a passcode";
+"Anyone with the link can view" = "Anyone with the link can view";
+"Enter passcode" = "Enter passcode";
+"New passcode" = "New passcode";
+"Set passcode" = "Set passcode";
+"Change passcode" = "Change passcode";
+"Remove passcode" = "Remove passcode";
+"Share failed (%lld)" = "Share failed (%lld)";
+"Failed to update expiry" = "Failed to update expiry";
+"Failed to update passcode" = "Failed to update passcode";
+"Failed to stop sharing" = "Failed to stop sharing";
+"Shared web pages" = "Shared web pages";
+"No shared web pages yet" = "No shared web pages yet";
+"Share an interactive card from a chat to publish it as a web link." = "Share an interactive card from a chat to publish it as a web link.";
+"Stop sharing \"%@\"?" = "Stop sharing \"%@\"?";
+"Anyone with the link will no longer be able to view this page." = "Anyone with the link will no longer be able to view this page.";
+"Share server" = "Share server";
+"Server URL" = "Server URL";
+"API token" = "API token";
+"API token (optional)" = "API token (optional)";
+"Reset to default" = "Reset to default";
+"Enter a valid http:// or https:// URL." = "Enter a valid http:// or https:// URL.";
+"Failed to load shared pages" = "Failed to load shared pages";
+"Failed to load share server settings" = "Failed to load share server settings";
+"Failed to save share server settings" = "Failed to save share server settings";
+"Tools ask before they run" = "Tools ask before they run";
+"Only dangerous commands ask" = "Only dangerous commands ask";
+"Nothing asks in this chat" = "Nothing asks in this chat";
+"Keys and Trackpad" = "Keys and Trackpad";
+"Hide Keys and Trackpad" = "Hide Keys and Trackpad";

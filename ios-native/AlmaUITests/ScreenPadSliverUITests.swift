@@ -20,6 +20,8 @@ final class ScreenPadSliverUITests: XCTestCase {
         ]
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
                                 "-screen.keysShown", "YES", "-screen.fitPhone", fit ? "YES" : "NO",
+                                // The pad under the picture, not the keys-and-trackpad panel.
+                                "-screen.keysPad", "NO",
                                 "-screen.mouseHintSeen", "YES", "-screen.touchHintSeen", "YES"]
         app.launch()
         return app
@@ -84,16 +86,27 @@ final class ScreenPadSliverUITests: XCTestCase {
     }
 
     /// Slides a finger across `area` and says how far the pointer went.
+    /// A slow stroke, tried up to three times: on a loaded host the app's
+    /// main thread is often busy answering this test's own snapshot
+    /// queries (the told room read 16 times just before), and a quick
+    /// stroke then reached the pan in one burst, down to up, with no
+    /// movement in it (2026-12-31, a test Mac at load 90 to 150 on 12 cores).
+    /// A pad that is really dead fails all three.
     private func slide(_ app: XCUIApplication, in area: CGRect, stage: XCUIElement, what: String) -> CGFloat {
-        let before = pointer(app, on: stage)
         let w = app.windows.firstMatch.frame
         let origin = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
         let start = origin.withOffset(CGVector(dx: area.midX + 40 - w.minX, dy: area.midY - w.minY))
-        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -90, dy: area.height > 80 ? -30 : 0)))
-        sleep(1)
-        let after = pointer(app, on: stage)
-        let moved = before.flatMap { b in after.map { hypot($0.midX - b.midX, $0.midY - b.midY) } } ?? 0
-        note("  slide on \(what) \(Self.text(area)): pointer \(before.map(Self.text) ?? "-") → \(after.map(Self.text) ?? "-") moved \(Int(moved))")
+        var moved: CGFloat = 0
+        for attempt in 1...3 {
+            let before = pointer(app, on: stage)
+            start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: -90, dy: area.height > 80 ? -30 : 0)),
+                        withVelocity: XCUIGestureVelocity(300), thenHoldForDuration: 0.2)
+            sleep(1)
+            let after = pointer(app, on: stage)
+            moved = before.flatMap { b in after.map { hypot($0.midX - b.midX, $0.midY - b.midY) } } ?? 0
+            note("  slide \(attempt) on \(what) \(Self.text(area)): pointer \(before.map(Self.text) ?? "-") → \(after.map(Self.text) ?? "-") moved \(Int(moved))")
+            if moved > 10 { break }
+        }
         return moved
     }
 

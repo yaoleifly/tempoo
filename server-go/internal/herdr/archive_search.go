@@ -89,7 +89,7 @@ func (r *Runtime) searchArchived(ctx context.Context, chat *jsonx.Object, find *
 	if file.Code != "" || !chatFormat(file.Format) {
 		return "", false, false
 	}
-	t := &herdrtranscript.Transcript{Path: file.Path, Format: file.Format}
+	t := (&herdrtranscript.Transcript{Path: file.Path, Format: file.Format}).Words()
 	if t.Format == herdrtranscript.Agy {
 		// What a line of agy's shows depends on the lines around it.
 		if _, err := t.AgyIndexed(herdrtranscript.AgyIndexEntry(t.Path), nil); err != nil {

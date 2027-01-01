@@ -58,17 +58,16 @@ func (a *App) ux25IdleGroups(groups []sbProjGroup, now time.Time) int {
 // ux25IdleFoldView is the row that opens or folds the empty projects.
 func (a *App) ux25IdleFoldView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 	s := &a.sb
-	box := ui.Box(c.Key(it.key)).Height(28).Shrink(0).Padding(3.25, 0, 0, 0)
+	box := ui.Box(c.Key(it.key)).Height(sbHeadH()+sbHeadUnder()).Shrink(0).Padding(0, 0, sbHeadUnder(), 0)
 	a.sbmoNoteRow("__idle__", box)
 	box.Children(func() {
 		label := i18n.T("sidebar.project.emptyProjects", "{{count}} empty projects", "count", it.hidden)
-		icon := sbIChevronDown
-		if s.projIdleShown {
-			icon = sbIChevronUp
+		// One more group's header, in a quieter ink: its words start where
+		// Add Project's do (Discord: WuSix).
+		b := sbHeadRow(ui.ButtonBase(c.Key("idle-fold"))).Label(label)
+		if b.Hovered() {
+			b.Background(sbHoverFill(p))
 		}
-		// The chevron sits where a project's folder is and the words where
-		// its name starts, as Add Project's do (Discord: WuSix).
-		b := ui.ButtonBase(c.Key("idle-fold")).MinHeight(21.9).Radius(radiusMd).Padding(1.5, 6.5, 1.5, 7.5).Gap(7).AlignItems(ui.Center).Label(label)
 		fg := p.MutedForeground.Alpha(0.65)
 		if b.Hovered() {
 			fg = p.Foreground
@@ -76,10 +75,8 @@ func (a *App) ux25IdleFoldView(c *ui.Context, p *theme.Palette, it *sbProjItem) 
 		b.Transition(colorFade(hoverDuration))
 		fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 		b.Children(func() {
-			ui.Box(c).Size(18, 18).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, icon).Size(9.75, 9.75).TextColor(fg).Opacity(0.7)
-			})
-			ui.Text(c, label).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(mgTextSub).LineHeight(1.43).TextColor(fg)
+			sbHeadLead(c, p, s.projIdleShown, func() { ui.Icon(c, luFolder).Size(sbHeadGlyph, sbHeadGlyph).TextColor(fg.Alpha(0.6)) })
+			ui.Text(c, label).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.4).TextColor(fg)
 		})
 		if b.Clicked() {
 			s.projIdleShown = !s.projIdleShown

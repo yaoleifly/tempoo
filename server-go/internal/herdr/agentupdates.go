@@ -49,6 +49,7 @@ var agentUpdates = []agentUpdate{
 	{Kind: "hermes", Args: []string{"update", "--yes"}, Latest: "https://github.com/NousResearch/hermes-agent/releases/latest"},
 	{Kind: "agy", Args: []string{"update"}, Latest: agyManifest},
 	{Kind: "grok", Args: []string{"update"}, Latest: npm("@xai-official/grok")},
+	{Kind: "codebuddy", Args: []string{"update"}, Latest: npm("@tencent-ai/codebuddy-code")},
 }
 
 const agyManifest = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/%s_%s.json"
@@ -67,6 +68,7 @@ func agentUpdateOf(kind string) *agentUpdate {
 var agentNames = map[string]string{
 	"claude": "Claude Code", "codex": "Codex", "pi": "pi", "omp": "omp", "amp": "Amp",
 	"opencode": "OpenCode", "devin": "Devin", "hermes": "Hermes", "agy": "Antigravity", "grok": "Grok Build",
+	"codebuddy": "CodeBuddy Code",
 }
 
 var versionRe = lazyre.New(`\d+\.\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.\-]+)?`)

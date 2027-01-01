@@ -770,6 +770,14 @@ var rmtHopHeaders = map[string]bool{
 	"host": true, "upgrade": true, "origin": true, "referer": true, "cookie": true,
 }
 
+// rmtRespHopHeaders keeps Content-Length on tunneled responses (RemoteClient
+// already deletes it whenever it decompresses gzip) so HEAD and 206 Partial
+// Content video range responses carry their exact length to WKWebView/AVFoundation.
+var rmtRespHopHeaders = map[string]bool{
+	"connection": true, "keep-alive": true, "transfer-encoding": true, "content-encoding": true,
+	"host": true, "upgrade": true, "origin": true, "referer": true, "cookie": true,
+}
+
 func rmtJSONError(w http.ResponseWriter, status int, code, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -910,7 +918,7 @@ func (m *RemoteHosts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer res.Body.Close()
 	for k, v := range res.Header {
-		if !rmtHopHeaders[strings.ToLower(k)] {
+		if !rmtRespHopHeaders[strings.ToLower(k)] {
 			w.Header().Set(k, v)
 		}
 	}

@@ -418,10 +418,10 @@ internal object AgentFileExport {
         (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(clip)
     }
 
-    fun share(context: android.content.Context, file: java.io.File) {
+    fun share(context: android.content.Context, file: java.io.File, type: String = mime(file)) {
         val u = uri(context, file)
         val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-            type = mime(file)
+            this.type = type
             putExtra(android.content.Intent.EXTRA_STREAM, u)
             clipData = android.content.ClipData.newRawUri(file.name, u)
             addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)

@@ -22,14 +22,6 @@ type d6NoticeLocal struct {
 	err  string
 }
 
-// The notice sits in the assistant column (gap-2) under a paragraph with
-// its own bottom space; the TSX's mt-3 / mt-2
-// are measured from the text above it.
-const (
-	d6NoticeActionsMT = 3.6
-	d6NoticeStatusMT  = 0.3
-)
-
 // d6RoutineChip is the line under a routine's reply in the conversation
 // it was posted to: the routine's name, a click away from the run's own
 // "⏰ Cron" thread, where the whole run (its tool calls, its full output)
@@ -42,7 +34,7 @@ const (
 // routine report, and it wears the same chip. Other runs' reports (a
 // dispatched job, an inbound message) get it too, by their title, as the
 // phone's session chip does.
-func (a *App) d6RoutineChip(c *ui.Context, p *theme.Palette, m *api.Message, streaming bool) {
+func (a *App) d6RoutineChip(c *ui.Context, p *theme.Palette, m *api.Message, streaming bool, top float32) {
 	if streaming || m == nil {
 		return
 	}
@@ -55,7 +47,7 @@ func (a *App) d6RoutineChip(c *ui.Context, p *theme.Palette, m *api.Message, str
 		return
 	}
 	// In a row, so the chip is as wide as its label, not the column.
-	ui.Row(c.Key("d6-routine-row-"+m.ID)).FillWidth().Margin(3.25, 0, 0, 0).Gap(9.75).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key("d6-routine-row-"+m.ID)).FillWidth().Margin(top, 0, 0, 0).Gap(9.75).AlignItems(ui.Center).Children(func() {
 		b := ui.ButtonBase(c.Key("d6-routine-"+m.ID)).Padding(3.25, 8.125).Gap(4.875).Radius(radiusMd).
 			Border(1, p.Border.Alpha(0.7)).AlignItems(ui.Center).Label(label)
 		fg := p.MutedForeground
@@ -165,19 +157,12 @@ func (a *App) d6NoticeActions(c *ui.Context, p *theme.Palette, m *api.Message, s
 		case "denied":
 			label = T("personal.notice.denied", "Declined.")
 		}
-		mt := float32(d6NoticeStatusMT)
-		if a.y2NoticeDetails(c, p, meta.ApprovalID, meta.Action, d6NoticeStatusMT) { // y2_notice.go: 6e14bf08
-			mt = 0 // mt-2, less the column's gap-2
-		}
-		ui.Text(c.Key("d6-notice-status-"+meta.ApprovalID), label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
-			Margin(mt, 0, 0, 0)
+		a.y2NoticeDetails(c, p, meta.ApprovalID, meta.Action) // y2_notice.go: 6e14bf08
+		ui.Text(c.Key("d6-notice-status-"+meta.ApprovalID), label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 		return
 	}
-	mt := float32(d6NoticeActionsMT)
-	if a.y2NoticeDetails(c, p, meta.ApprovalID, meta.Action, d6NoticeStatusMT) { // y2_notice.go: 6e14bf08
-		mt = 3.25 // mt-3, less the column's gap-2
-	}
-	row := ui.Row(c.Key("d6-notice-"+meta.ApprovalID)).AlignItems(ui.Center).Gap(6.5).Margin(mt, 0, 0, 0)
+	a.y2NoticeDetails(c, p, meta.ApprovalID, meta.Action) // y2_notice.go: 6e14bf08
+	row := ui.Row(c.Key("d6-notice-" + meta.ApprovalID)).AlignItems(ui.Center).Gap(6.5)
 	st := ui.Local(row, d6NoticeLocal{}, func() d6NoticeLocal { return d6NoticeLocal{} })
 	row.Children(func() {
 		decide := func(decision string) {
@@ -209,7 +194,8 @@ func (a *App) d6NoticeActions(c *ui.Context, p *theme.Palette, m *api.Message, s
 	})
 }
 
-// d6ErrText is err.message: the server's error text ("Already approved").
+// d6ErrText is an error as people read it: the server's own words ("Already
+// approved"), without the "alma api 409:" a client error starts with.
 func d6ErrText(err error) string {
 	var ae *api.Error
 	if errors.As(err, &ae) && ae.Message != "" {

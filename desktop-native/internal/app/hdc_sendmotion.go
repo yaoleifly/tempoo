@@ -89,7 +89,9 @@ func (m *hdcSendMotion) note(st *herdr.ChatState, working bool, now time.Time) {
 			if m.rest == nil {
 				m.rest = map[string]bool{}
 			}
-			rest = !working
+			// One sent again: the turn at work is gone, those on screen
+			// have ended.
+			rest = !working || id == st.Redo
 			m.rest[id] = rest
 		}
 		m.held = m.held || rest

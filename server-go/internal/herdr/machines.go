@@ -146,6 +146,45 @@ func (s *Service) machinesList(w http.ResponseWriter, r *http.Request, _ []byte,
 	return nil
 }
 
+// Computer is another one of hc's machines.
+type Computer struct {
+	Name  string
+	Label string // a WSL distro's own name, else Name
+	Up    bool   // connected now
+}
+
+// Computers are the other computers added, this one's WSL distros too;
+// ok=false when Herdr Core doesn't say.
+func (s *Service) Computers() (out []Computer, ok bool) {
+	res, err := s.machineCall("machine.list", obj(), 5*time.Second)
+	if err != nil {
+		return nil, false
+	}
+	l, _ := val(objOf(res), "machines").([]any)
+	for _, v := range l {
+		m := objOf(v)
+		name, _ := strAt(m, "name")
+		if name == "" {
+			continue
+		}
+		c := Computer{Name: name, Label: name, Up: val(m, "state") == "connected"}
+		if d := wslDistroOf(m); d != "" {
+			c.Label = d
+		}
+		out = append(out, c)
+	}
+	return out, true
+}
+
+// ExecOn runs a shell line on one of the Computers and gives what it printed.
+func (s *Service) ExecOn(machine, line string, timeoutS int) ([]byte, error) {
+	if s.Runtime == nil || s.Runtime.CoreSource == nil {
+		return nil, unavailable("Herdr Core is not running")
+	}
+	res, err := s.Runtime.CoreSource.MachineExec()(machine, line, timeoutS)
+	return res.Stdout, err
+}
+
 // sshTarget is a host as the person typed it, "ssh " before it dropped;
 // "" for what can be none: ssh would read a leading "-" as an option.
 func sshTarget(in string) string {

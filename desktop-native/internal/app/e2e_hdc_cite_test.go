@@ -253,12 +253,13 @@ func testE2EHdcCitesSeveral(t *testing.T, dark bool) {
 		tt.ClickAt(xs[0].X+xs[0].W/2, xs[0].Y+xs[0].H/2)
 		e.idle(600 * time.Millisecond)
 	}
+	tt.Move(640, 5) // off the × (its tooltip reads "Remove quote" too)
+	e.idle(600 * time.Millisecond)
 	if len(d.cites) != 0 || tt.HasText("Remove quote") {
 		t.Errorf("after the last ×: cites %+v, a card still shown %v", d.cites, tt.HasText("Remove quote"))
 	}
 	// A Quote after they all folded away starts from a clean list.
 	d.addCite(hdcCiteMake(a1, "All 14 tests pass.", 0, nil))
-	tt.Move(640, 5) // off the × (its tooltip reads "Remove quote" too)
 	e.idle(600 * time.Millisecond)
 	shot(t, tt, "hdc-cites-again-"+scheme)
 	if n := len(tt.FindAll("Remove quote")); n != 1 {

@@ -63,8 +63,25 @@ describe('placePut', () => {
         expect(write[1]).toEqual({ on: 'box', path: '/home/u/proj/a (1).txt', data: Buffer.from('hi').toString('base64') });
     });
 
-    it("refuses a remote file over herdr-core's 8 MB", async () => {
-        const r = await placePut({ file: part('x'), bytes: 9 * 1024 * 1024, name: 'big.bin', pane: 'hc:box/t3', to: '', cwd: '/home/u', machine: 'box', coreCall: noCore });
+    it('streams a remote file over 8 MB in 4 MB chunks via machine.exec', async () => {
+        const big = Buffer.alloc(9 * 1024 * 1024, 0x42);
+        fs.writeFileSync(src, big);
+        let chunks = 0;
+        const coreCall = async (method: string, params: Record<string, unknown>) => {
+            if (method === 'file.read') throw new HerdrRpcError('not_found', 'no such file');
+            if (method === 'machine.exec') {
+                if (typeof params.input === 'string' && params.input.length > 0) chunks++;
+                return { code: 0, stdout: Buffer.from('/home/u/clip.mp4\n').toString('base64') };
+            }
+            throw new Error(`unexpected ${method}`);
+        };
+        const r = await placePut({ file: src, bytes: big.length, name: 'clip.mp4', pane: 'hc:box/t3', to: '', cwd: '/home/u', machine: 'box', coreCall });
+        expect(r).toEqual({ path: '/home/u/clip.mp4', bytes: big.length, machine: 'box' });
+        expect(chunks).toBe(3);
+    });
+
+    it('refuses a remote file over 512 MB', async () => {
+        const r = await placePut({ file: part('x'), bytes: 513 * 1024 * 1024, name: 'huge.bin', pane: 'hc:box/t3', to: '', cwd: '/home/u', machine: 'box', coreCall: noCore });
         expect('error' in r && r.error).toBe('too_large');
     });
 });

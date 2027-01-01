@@ -331,6 +331,7 @@ final class RTCTunnelSocket: NSObject, TunnelSocket, @unchecked Sendable {
     var peerCloseCode: Int? { nil }
     var peerCloseReason: String? { nil }
     var upgradeStatus: Int? { nil }
+    var signInExpired: Bool { false }
 
     func close(normal: Bool) {
         fail(RTCDirectError.failed("WebRTC channel closed"))

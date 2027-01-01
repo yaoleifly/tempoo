@@ -98,6 +98,20 @@ var w3Skins = map[string]*w3Skin{
 		btnStops:  w3Stops("#2e2e36", 0.20, "#232329", 0.35),
 		btnBorder: ui.Hex("#45454f"), btnFg: ui.Hex("#e4e4ea"), btnHover: ui.Hex("#4a4160"),
 	},
+	"qq2006": {
+		h: 28, angle: 180,
+		stops: w3Stops("#6ab5ff", 0.0, "#318be8", 0.45, "#1e6dd0", 0.55, "#0f4da3", 1.0),
+		blur:  w3Stops("#9ab7d9", 0.0, "#7c9fc7", 0.5, "#6b8db8", 1.0),
+		fg:    colorWhite, font: gwmTahoma, shadow: ui.Hex("#0d356b"), sx: 1, sy: 1,
+		frame:       w3Hexes("#1c4a82", "#1c4a82", "#4d82be", "#4d82be", "#cde0f5", "#cde0f5"),
+		frameBlur:   w3Hexes("#5c7fa6", "#5c7fa6", "#89a9cc", "#89a9cc", "#d5e4f5", "#d5e4f5"),
+		ring:        ui.Hex("#1c4a82"),
+		fieldBorder: ui.Hex("#3a6ca8"), bubbleBg: ui.Hex("#e8f7e4"), bubbleBorder: ui.Hex("#8ec290"),
+		sel: ui.Hex("#2874d4"), selBorder: ui.Hex("#1c4a82"), selFg: colorWhite,
+		menuHi: ui.Hex("#2874d4"), menuBorder: ui.Hex("#5b89bf"), menuShadow: ui.RGBA(12, 36, 74, 0.28), msx: 2, msy: 3, mblur: 5,
+		btnStops:  w3Stops("#eff7ff", 0.0, "#c2dbf5", 1.0),
+		btnBorder: ui.Hex("#5b89bf"), btnFg: ui.Hex("#0b2545"), btnHover: ui.Hex("#ffe49e"),
+	},
 }
 
 // w3State is the frame's retro look, set by w3Begin at the top of each
@@ -114,6 +128,7 @@ type w3State struct {
 	poi     *poiChrome    // poi_theme.go: a POI scheme's own chrome
 	band    theme.Palette // p with the band's white text and hovers
 	winW    float32
+	isMain  bool // true during main window View (w3Root); false in Settings window
 }
 
 var w3Cur w3State
@@ -121,7 +136,7 @@ var w3Cur w3State
 // w3Begin reads the active retro theme for the window w being drawn.
 func (a *App) w3Begin(p *theme.Palette, w *mygo.Window) {
 	name := a.gwmRetroName(p.Dark)
-	w3Cur.name, w3Cur.sk = name, w3Skins[name]
+	w3Cur.name, w3Cur.sk, w3Cur.isMain = name, w3Skins[name], false
 	if w3Cur.sk == nil {
 		return
 	}
@@ -174,10 +189,20 @@ func (a *App) w3Root(c *ui.Context, p *theme.Palette) {
 	if !w3On() {
 		return
 	}
+	w3Cur.isMain = true
 	t := w3Cur.t
 	probe := ui.Box(c.Key("w3-probe")).Absolute().Left(0).Right(0).Top(0).Bottom(0).PassThrough()
 	b := probe.LayoutBounds()
 	w3Cur.winW = b.W
+	if qq2006On() {
+		// QQ 2006 renders each pane (left buddy list, center chat window(s),
+		// right dock/tool window) as its own independent floating window on a
+		// classic metallic sky-blue desktop mat — not one merged Explorer bar.
+		ui.Box(c.Key("w3-ground")).Height(0).Shrink(0).IgnoreInput(true).Children(func() {
+			qq2006DesktopMat(c, b.H)
+		})
+		return
+	}
 	ui.Box(c.Key("w3-ground")).Height(0).Shrink(0).IgnoreInput(true).Children(func() {
 		if lw := a.sb.fv.layerW; lw > 0.5 && b.H > 0 {
 			// .sidebar card: flush, the surface, inset -1 0 highlight, -2 0 shadow.
@@ -199,7 +224,14 @@ func w3Band(c *ui.Context, title string) {
 	ui.Box(c.Key("w3-band")).Absolute().Left(sk.inset).Right(sk.inset).Top(sk.top).Height(sk.h).
 		LinearGradient(ui.LinearGradient{Angle: sk.angle, Stops: stops}).PassThrough()
 	ui.Row(c.Key("w3-title")).Absolute().Left(8).Top(2).Height(26).AlignItems(ui.Center).IgnoreInput(true).Children(func() {
-		ui.Image(c, theme.AlmaIcon()).Size(16, 16).Margin(0, 5, 0, 0).Shrink(0)
+		if qq2006On() {
+			ui.Image(c, qqSprites().buddy).Size(16, 16).Margin(0, 5, 0, 0).Shrink(0)
+			if title == "Alma" {
+				title = "Alma · QQ 2006"
+			}
+		} else {
+			ui.Image(c, theme.AlmaIcon()).Size(16, 16).Margin(0, 5, 0, 0).Shrink(0)
+		}
 		ui.Box(c).Children(func() {
 			if sk.shadow.A != 0 { // in-flow holder: painted before the title, not over it
 				ui.Box(c).Height(0).Children(func() {
@@ -216,6 +248,18 @@ func w3Band(c *ui.Context, title string) {
 // part carries a 1px ring above it (body::before, masked to the band).
 func w3Frame(c *ui.Context) {
 	if !w3On() {
+		return
+	}
+	if qq2006On() && w3Cur.isMain {
+		// Main QQ 2006 window: crisp 1px outer frame around the metallic mat;
+		// each inner pane (left sidebar, center chat, right dock) draws its
+		// own full 4-sided QQ 2006 window border and glossy title bar.
+		rim := w3Re(qqC.frameOuter)
+		if w3Cur.blurred {
+			rim = w3Re(qqC.frameShadow)
+		}
+		ui.Box(c.Key("w3-frame")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+			Border(1, rim).PassThrough()
 		return
 	}
 	sk, t := w3Cur.sk, w3Cur.t
@@ -252,8 +296,19 @@ func w3Frame(c *ui.Context) {
 
 // w3Card makes a sidebar card the flush Explorer pane under retro themes:
 // no inset, corners, border or shadow; the pane under it is w3Root's.
+// Under QQ 2006 it instead frames the sidebar as its own independent floating
+// QQ 2006 Main Buddy Window with a 4-sided #1c4a82 border, 3D bevel, and shadow.
 func w3Card(card ui.Element) {
 	if !w3On() {
+		return
+	}
+	if qq2006On() {
+		card.Left(4).Top(4).Bottom(4).
+			Background(w3Re(qqC.frameFace)).
+			Border(1, w3Re(qqC.frameOuter)).ForceRadius(3).
+			InsetShadow(1, 1, 0, 0, w3Re(qqC.frameHi)).
+			InsetShadow(-1, -1, 0, 0, w3Re(qqC.frameShadow)).
+			Shadow(1, 2, 5, 0, ui.RGBA(12, 36, 74, 0.28))
 		return
 	}
 	card.Left(0).Top(-9+z6rStripDrop()).Bottom(0).Background(ui.Transparent).Border(0, ui.Transparent).NoShadow()
@@ -262,6 +317,10 @@ func w3Card(card ui.Element) {
 // w3ProjCard is w3Card for the project sidebar, whose switcher sits 9.3
 // lower under the retro themes (40.3 against simple mode's 31).
 func w3ProjCard(card ui.Element) {
+	if qq2006On() {
+		w3Card(card)
+		return
+	}
 	if w3Card(card); w3On() {
 		card.Top(0.3 + z6rStripDrop())
 	}
@@ -288,6 +347,9 @@ func w3Field(e ui.Element) {
 		bg = ui.Hex("#101014")
 	}
 	e.Background(w3Re(bg)).Border(1, sk.fieldBorder)
+	if qq2006On() {
+		e.ForceRadius(2).InsetShadow(0, 1, 0, 0, w3Re(ui.Hex("#e4f0fc")))
+	}
 	z6rField(e) // z6: radius 3 under Longhorn
 }
 
@@ -339,6 +401,10 @@ func w3Etched(e ui.Element) ui.Element {
 	if !w3On() {
 		return e
 	}
+	if qq2006On() {
+		return e.Background(w3Re(qqC.listBg)).Border(1, w3Re(qqC.drawerBorder)).ForceRadius(2).NoShadow().
+			InsetShadow(1, 1, 0, 0, w3Re(qqC.frameHi)).InsetShadow(-1, -1, 0, 0, w3Re(qqC.frameFace))
+	}
 	t := w3Cur.t
 	return e.Background(t.surface).Border(0, ui.Transparent).NoShadow().
 		InsetShadow(1, 1, 0, 0, t.shadow).InsetShadow(-1, -1, 0, 0, t.highlight).
@@ -356,6 +422,9 @@ func w3Menu(panel ui.Element) ui.Element {
 	if w3Cur.name == "win98" {
 		panel.Background(t.surface).Border(0, ui.Transparent)
 		gwmRaised(panel, t, false)
+	} else if qq2006On() {
+		panel.Background(w3Re(ui.Hex("#f2f8ff"))).Border(1, w3Re(qqC.frameOuter)).
+			InsetShadow(1, 1, 0, 0, w3Re(qqC.frameHi)).InsetShadow(-1, -1, 0, 0, w3Re(qqC.frameShadow))
 	} else {
 		bg := colorWhite
 		if w3Cur.name == "longhorn-dark" {
@@ -426,6 +495,9 @@ func w3Button(b ui.Element, v btnVariant, hovered, down bool, fg ui.Color) ui.Co
 		b.Background(t.surface).Border(0, ui.Transparent)
 		gwmRaised(b, t, down)
 		return w3CtlInk()
+	}
+	if qq2006On() {
+		return qq2006ButtonStyle(b, hovered, down)
 	}
 	b.Background(ui.Transparent).Border(1, sk.btnBorder)
 	if down {

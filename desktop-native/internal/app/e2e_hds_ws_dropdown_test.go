@@ -60,10 +60,9 @@ func testE2EHdsManyWorkspacesFoldAndDropdown(t *testing.T, dark bool) {
 	})
 	e.idle(300 * time.Millisecond)
 
-	// 1. Default Chips mode folds cleanly at hdsWsChipsFolded (9) instead of filling the sidebar.
-	if a.hds.wsStyle != hdsWsChips {
-		t.Fatalf("default wsStyle = %q, want %q", a.hds.wsStyle, hdsWsChips)
-	}
+	// 1. Chips fold cleanly at hdsWsChipsFolded (9) instead of filling the sidebar.
+	a.post(func() { a.hdsSetWsStyle(hdsWsChips) })
+	e.idle(600 * time.Millisecond)
 	if !tt.HasText("+8") {
 		t.Fatalf("expected +8 overflow chip for 17 entries (All + 16 spaces): %q", tt.Texts())
 	}
@@ -156,28 +155,17 @@ func testE2EHdsManyWorkspacesFoldAndDropdown(t *testing.T, dark bool) {
 		t.Fatalf("dropdown trigger did not return to All workspaces: %q", tt.Texts())
 	}
 
-	// 5. Sidebar More menu exposes Workspace style -> Chips / Dropdown toggle.
-	var sbMore ui.Rect
-	for _, r := range tt.FindAll("More") {
-		if r.X < 266 {
-			sbMore = r
-			break
-		}
-	}
-	if sbMore.W == 0 {
-		t.Fatalf("sidebar More button not found: %q", tt.Texts())
-	}
-	tt.ClickAt(sbMore.X+sbMore.W/2, sbMore.Y+sbMore.H/2)
-	e.idle(250 * time.Millisecond)
+	// 5. The filter icon's menu goes back to Chips.
+	hdsTestGroupMenu(t, tt, func() { e.idle(400 * time.Millisecond) })
 	if !tt.HasText("Workspace style") || !tt.HasText("Dropdown") {
-		t.Fatalf("sidebar More menu missing Workspace style / Dropdown: %q", tt.Texts())
+		t.Fatalf("no Workspace style / Dropdown in the menu: %q", tt.Texts())
 	}
 	if err := tt.Click("Chips"); err != nil {
 		t.Fatal(err)
 	}
 	e.idle(250 * time.Millisecond)
 	if a.hds.wsStyle != hdsWsChips {
-		t.Fatalf("wsStyle after More -> Chips = %q, want %q", a.hds.wsStyle, hdsWsChips)
+		t.Fatalf("wsStyle after picking Chips = %q, want %q", a.hds.wsStyle, hdsWsChips)
 	}
 }
 

@@ -130,7 +130,7 @@ func a2Loading(c *ui.Context, p *theme.Palette) {
 	ui.Column(c).Grow(1).MinHeight(260).Justify(ui.Center).AlignItems(ui.Center).Gap(13).Children(func() {
 		ic := ui.Icon(c, siLoaderCircle).Size(26, 26).TextColor(p.Primary)
 		g4Spin(ic, ic)
-		ui.Text(c, i18n.T("settings.loadingSettings", "Loading settings...")).FontSize(textBody).TextColor(p.MutedForeground)
+		ui.Text(c, i18n.T("settings.loadingSettings", "Loading settings…")).FontSize(textBody).TextColor(p.MutedForeground)
 	})
 }
 
@@ -225,7 +225,7 @@ func init() {
 			return
 		}
 		st := pageState[mcState](&a.sw, "mcp")
-		st.tab, st.search, st.category = "marketplace", "", ""
+		st.search, st.category = "", ""
 		st.inst.open, st.add.open, st.edit.open, st.del.open, st.res.open = false, false, false, false, false
 		// useMCPOAuth's SWR refetches on mount: drop the cached badges.
 		for k := range brOaMCBadges {
@@ -256,9 +256,8 @@ func init() {
 		if !st.peopleBusy {
 			st.peopleLoaded = false
 		}
-		st.port, st.hostName, st.hostEmail, st.teamName = "", "", nil, nil
-		st.link, st.myName, st.myEmail = "", "", ""
-		st.meName, st.meEmail = nil, nil
+		st.port, st.teamName, st.link, st.hostName, st.hostEmail = "", "", "", nil, nil
+		st.nameDraft, st.emailDraft, st.teamDraft = sDraft{}, sDraft{}, sDraft{}
 		st.invite, st.inviteName, st.details, st.copied, st.channelName, st.err = nil, "", false, "", "", ""
 	}
 	// Agents: the model list follows the providers.
@@ -337,11 +336,16 @@ func init() {
 // applyDefaultsAndNormalize's true defaults the General page reads with
 // `!== false` (or merges in): a profile that never stored them shows on.
 func init() {
-	for _, k := range []string{"general.quickChatInjectScreenContext", "general.analyticsEnabled", "security.autoApproveToolRequests"} {
+	for _, k := range []string{"general.quickChatInjectScreenContext", "general.analyticsEnabled"} {
 		if _, ok := settingsDefaults[k]; !ok {
 			settingsDefaults[k] = true
 		}
 	}
+	// Auto-approve is off unless stored as true: that is how the server
+	// decides (toolapproval.AutoApproveOn). Shown on here, it promised what
+	// nobody did, and every command still asked (#301; X: @T_t__biu).
+	settingsDefaults["security.autoApproveToolRequests"] = false
+	settingsDefaults[cmpPermDefaultPath] = "ask"
 }
 
 // a2AdoptConfig is CrystalCard / ThreadBriefCard's mutate() after a save:

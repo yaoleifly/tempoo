@@ -42,7 +42,7 @@ func (a *App) msgMdExtras(p *theme.Palette, s *msgUIState) {
 		o    *markdown.Options
 		size float32
 		fg   ui.Color
-	}{{&s.prose, textBody, p.Foreground}, {&s.think, textSm, p.MutedForeground}} {
+	}{{&s.prose, msgProseSize, p.Foreground}, {&s.think, textSm, p.MutedForeground}} {
 		o.o.Code = code
 		size, fg := o.size, o.fg
 		o.o.Math = func(c *ui.Context, tex string) { msgMathBlock(c, tex, size, fg, p.MutedForeground, a.uiCodeFont()) }

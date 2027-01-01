@@ -125,14 +125,16 @@ func TestG279BuildTurnACPConfig(t *testing.T) {
 		t.Errorf("anthropic: %v %+v", err, c)
 	}
 
-	// Codex linked to DeepSeek: the Responses proxy, the maintained
-	// adapter's auth id (npx -y @agentclientprotocol/codex-acp).
+	// Codex linked to DeepSeek: the Responses proxy, as a model provider of
+	// this launch; no sign-in, which would replace the user's Codex login.
 	p = g279Obj(t, `{"type":"acp","acpCommand":"codex-acp","acpApiProviderId":"ds"}`)
 	if c, err = BuildTurnACPConfig(ctx, d, p, "gpt-x", ""); err != nil {
 		t.Fatal(err)
 	}
 	if val(c.APIProviderEnv, "OPENAI_BASE_URL") != "http://localhost:23001/proxy/ds" || val(c.APIProviderEnv, "OPENAI_API_KEY") != "k-test" ||
-		c.AuthMethodID != "api-key" || c.TargetModelID != "gpt-x" || c.Cwd != work || c.AdditionalDirectories != nil {
+		val(c.APIProviderEnv, "MODEL_PROVIDER") != "alma_linked" ||
+		val(c.APIProviderEnv, "CODEX_CONFIG") != `{"model_provider":"alma_linked","model_providers":{"alma_linked":{"name":"Alma","base_url":"http://localhost:23001/proxy/ds","env_key":"OPENAI_API_KEY","wire_api":"responses"}}}` ||
+		c.AuthMethodID != "" || c.TargetModelID != "gpt-x" || c.Cwd != work || c.AdditionalDirectories != nil {
 		t.Errorf("codex: %+v (command %s %v)", c, c.Command, c.Args)
 	}
 	// A Copilot account's token is Node's here.

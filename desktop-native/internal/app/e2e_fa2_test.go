@@ -96,7 +96,7 @@ func TestE2EFa2ProvNumbers(t *testing.T) {
 		}
 		return r.X + 20, r.Y + r.H + 3.25 + 13
 	}
-	x, y := field("Context Window")
+	x, y := field("Context window")
 	tt.ClickAt(x, y)
 	x2Settle(tt)
 	tt.Type("12ab8k")
@@ -137,7 +137,7 @@ func TestE2EFa2SupportMd(t *testing.T) {
 		h.tab("about")
 		st := pageState[aboutPage](&h.a.sw, "about")
 		if !st.supportOpen {
-			if err := h.tt.Click("Start a support session"); err != nil {
+			if err := h.tt.Click("Start a chat"); err != nil {
 				t.Fatalf("support: %v", err)
 			}
 		}

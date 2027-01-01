@@ -5,7 +5,10 @@
  * session/cancel on abort and reports an agent that ignores it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MockLanguageModelV3, convertArrayToReadableStream } from 'ai/test';
+import { streamText } from 'ai';
 import { REPLY_END_GRACE_MS, cancelAcpPrompt, guardAcpModel, hasInflightAcpPrompt, noteAcpSessionUpdate, softCancelAcpPrompt } from './acp-turn-guard';
+import { acpSpentUsage } from './acp-usage';
 
 function deferred<T = unknown>() {
     let resolve!: (v: T) => void;
@@ -359,6 +362,35 @@ describe('ACP turn usage is the context the agent holds (Discord: tangcuyu — a
         expect(usage.inputTokens.cacheRead).toBe(Math.round(1_600_000 * (174_000 / 2_086_358)));
         expect(usage.inputTokens.noCache + usage.inputTokens.cacheRead).toBe(174_000);
         expect(usage.outputTokens.total).toBe(9_000);
+    });
+
+    // X: @Karmiator — a Codex turn of many tool calls was recorded at its last request's size.
+    it('the turn’s real sum goes along for the usage records', async () => {
+        const model = agyModel([{ sessionId: 's', used: 174_000 }], {
+            inputTokens: 480_000,
+            cachedReadTokens: 1_600_000,
+            cachedWriteTokens: 6_358,
+            outputTokens: 9_000,
+            thoughtTokens: 4_000,
+            totalTokens: 2_095_358,
+        });
+        const usage = (await finishOf(model))?.usage;
+        const stream = [{ type: 'stream-start', warnings: [] }, { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage }] as never[];
+        const result = streamText({
+            model: new MockLanguageModelV3({ doStream: async () => ({ stream: convertArrayToReadableStream(stream) }) }),
+            prompt: 'x',
+        });
+        await result.consumeStream();
+        expect((await result.totalUsage).inputTokens).toBe(174_000);
+        expect(acpSpentUsage(await result.steps)).toEqual({
+            inputTokens: 2_086_358,
+            outputTokens: 9_000,
+            cachedInputTokens: 1_600_000,
+            cacheWriteInputTokens: 6_358,
+            reasoningTokens: 4_000,
+            totalTokens: 2_095_358,
+        });
+        expect(acpSpentUsage([{ usage: { inputTokens: 5, outputTokens: 1 } }, {}])).toBeUndefined();
     });
 
     it('a subagent session’s usage_update is not the turn’s context', async () => {

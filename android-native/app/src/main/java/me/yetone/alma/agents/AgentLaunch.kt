@@ -357,7 +357,7 @@ data class AgentLaunchCatalog(
         /** Applies an explicit permission mode to raw CLI args (fallback for older hosts). */
         fun applyPermissionMode(mode: String?, args: List<String>, agent: AgentKind): List<String> {
             if (mode != "ask" && mode != "bypass") return args
-            val cleaned = if (agent == AgentKind.Claude) {
+            val cleaned = if (agent == AgentKind.Claude || agent == AgentKind.CodeBuddy) {
                 buildList {
                     var i = 0
                     while (i < args.size) {
@@ -384,7 +384,7 @@ data class AgentLaunchCatalog(
                                 continue
                             }
                         }
-                        if (a == "--dangerously-skip-permissions") {
+                        if (a == "--dangerously-skip-permissions" || (agent == AgentKind.CodeBuddy && a == "-y")) {
                             i += 1
                             continue
                         }
@@ -407,7 +407,7 @@ data class AgentLaunchCatalog(
                 }
             }
             return when (agent) {
-                AgentKind.Claude, AgentKind.Agy ->
+                AgentKind.Claude, AgentKind.Agy, AgentKind.CodeBuddy ->
                     if ("--dangerously-skip-permissions" in cleaned) cleaned else cleaned + "--dangerously-skip-permissions"
                 AgentKind.Codex ->
                     if ("--dangerously-bypass-approvals-and-sandbox" in cleaned) cleaned else cleaned + "--dangerously-bypass-approvals-and-sandbox"
@@ -1034,6 +1034,7 @@ class AgentSessionPick(
             "omp" -> AgentKind.Omp
             "grok" -> AgentKind.Grok
             "opencode" -> AgentKind.OpenCode
+            "codebuddy" -> AgentKind.CodeBuddy
             else -> null
         }
 

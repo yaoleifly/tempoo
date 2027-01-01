@@ -29,8 +29,10 @@ var (
 	// A hint in brackets belongs to a status line, not to a dialog's keys:
 	// "⠋ Thinking... (Enter/Esc to cancel)".
 	reParen = lazyre.New(`\([^()]*\)`)
-	// A row of agy's background tasks: "● [22:47:17] sleep 40 running".
-	reAgyTask = lazyre.New(`^[●○◉◌•]\s*\[\d{1,2}:\d{2}(:\d{2})?\]\s`)
+	// A row of agy's panel under its input box: background tasks
+	// ("● [22:47:17] sleep 40 running"), subagents ("● Agent(...)"),
+	// swarm status ("● Swarm(...)"), and overflow ("↓ 1 more").
+	reAgyTask = lazyre.New(`^(?:[●○◉◌•](?:\s|\[\d{1,2}:\d{2}(:\d{2})?\]\s)|[↑↓]\s+\d+\s+more\b)`)
 	// agy's footer when it gives no keys.
 	reAgyFooter = lazyre.New(`^(\? for shortcuts|Press up to edit queued messages)\b`)
 	// agy's keys row under a dialog of its own: "Keyboard: ↑/↓ Navigate  enter Select  esc Close".
@@ -144,12 +146,13 @@ func underInputBox(lines []string, h int) bool {
 			}
 		}
 	}
-	// agy draws its background tasks in a panel of their own between the
-	// input box and the footer ("● [22:47:17] sleep 40 running"), so the
-	// box is the next one up (X: @Orz_C: two cron tasks running).
+	// agy draws its background tasks, subagents, and swarm status in a panel
+	// of their own between the input box and the footer ("● [22:47:17] sleep 40
+	// running", "● Agent(...)", "● Swarm(...)", "↓ 1 more"), so the box is the
+	// next one up.
 	for panels := 0; bottom >= 0 && panels < 3; panels++ {
 		top := -1
-		for i := bottom - 1; i >= 0 && bottom-i <= 10; i-- {
+		for i := bottom - 1; i >= 0 && bottom-i <= 16; i-- {
 			if isRule(trimFrame(lines[i])) {
 				top = i
 				break
@@ -316,6 +319,11 @@ func parseBareAt(raw []string) (*PendingPrompt, int) {
 			break
 		}
 		last = i
+	}
+	// A wrapped message above the agent's own input box ("> 选A…\n  一定的…")
+	// is chat history, never a menu whose hints sit below the input box.
+	if InputBoxBelow(raw, last) {
+		return nil, -1
 	}
 	type bareRow struct {
 		i      int

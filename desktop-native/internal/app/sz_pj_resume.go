@@ -371,7 +371,7 @@ func (a *App) szPjResumeObjRow(c *ui.Context, p *theme.Palette, r *szPjResume, s
 			if k := s.info(cd.Kind); k != nil {
 				l = k.Label
 			}
-			ui.Text(c, strings.ToUpper(l)).FontSize(10).FixedLineHeight(14.286).LetterSpacing(0.25).TextColor(p.MutedForeground.Alpha(0.6)).Shrink(0)
+			ui.Text(c, l).FontSize(mgTextLabel).FixedLineHeight(14.286).TextColor(p.MutedForeground.Alpha(0.8)).Shrink(0)
 		}
 		if cd.Kind == "snippet" {
 			lbl := i18n.T("references.deleteSnippet.action", "Delete snippet")

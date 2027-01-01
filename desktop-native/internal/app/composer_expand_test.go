@@ -97,14 +97,16 @@ func fieldH(t *testing.T, tt *ui.Tester, label string) float32 {
 func expandThemes(a *App, name string) {
 	general := map[string]any{"theme": "light"}
 	tree := map[string]any{"general": general}
-	switch name {
-	case "dark":
+	if themeIsDark(name) {
 		general["theme"], a.themeSetting = "dark", "dark"
-	case "win98", "winxp", "longhorn":
+	}
+	if palRetroThemes[name] {
 		tree["themeConfig"] = map[string]any{"lightTheme": name, "darkTheme": name}
 	}
 	a.settingsTree = tree
 }
+
+func themeIsDark(name string) bool { return name == "dark" || name == "longhorn-dark" }
 
 // TestComposerExpandKeys: opened, Enter breaks the line and ⌘Enter sends;
 // Esc and the button close the box again, and then Enter sends as ever. A

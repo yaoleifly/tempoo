@@ -77,7 +77,7 @@ alma room goal done
 - Reply `"(no output)"` if you have nothing genuinely new or dissenting to add — silent passes never clutter the chat.
 - Mention `@slug` (at most 1–2 peers) when you explicitly want a peer to speak next. Never `@mention` yourself.
 - If a decision only the user can make arises, run `alma room pause "<what you need from the user>"`.
-- Coding changes, builds, git writes, and releases still go to `herdr` (`alma herdr new` / `send`).
+- Coding changes, builds, git writes, and releases still go to `herdr` (`alma herdr new` / `send`). Alma automatically follows herdr chats started from your Bot DM or Bot Room, wakes you when they stop, and automatically hands off to a backup account/agent if the coding agent hits a long usage limit, logs out, or is blocked (`alma herdr handoff` / `alma herdr candidates`).
 
 ## Proposing New Bots & Joining Group Chats
 

@@ -203,6 +203,7 @@ type Orchestrator struct {
 	laneOwners map[string]*roomRunner   // lane thread → its runner
 	laneWaits  map[string]chan laneDone // lane thread → the run waiting for its turn to end
 	laneLeft   map[string]bool          // lanes a stopped turn had not left in time
+	laneSeen   map[string]time.Time     // lane thread → its turn's newest sign of life
 	bigSem     roomSem
 	triageSem  roomSem
 	pacer      *adaptivePacer
@@ -1104,6 +1105,7 @@ func (o *Orchestrator) ObserveThreadEvent(frame []byte) {
 		return
 	}
 	if typ != "generation_completed" && typ != "generation_stopped" && typ != "generation_error" {
+		o.laneAlive(top)
 		return
 	}
 	data, ok := jsonx.AsObject(top.Val("data"))

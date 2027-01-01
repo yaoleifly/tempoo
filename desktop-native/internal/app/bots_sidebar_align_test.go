@@ -67,7 +67,7 @@ func TestBotsSidebarAlignsWithProjects(t *testing.T) {
 		near(r.n+" capsule w", r.r.W, chat.W)
 		near(r.n+" capsule h", r.r.H, chat.H)
 	}
-	_, add := find("Add Project")
+	_, add := find("Add project")
 	_, idle := find("2 empty projects")
 	near("empty projects text x", idle.X, add.X)
 	mvShot(t, tt, "bots-sidebar-aligned")

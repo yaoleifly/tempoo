@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -104,8 +105,8 @@ type k3LiveSess struct {
 	vpH      float64
 	vpAt     time.Time
 	lastPNG  []byte // the last capture's PNG or pixels (z4Capture)
-	idle     int // captures in a row that showed nothing new
-	skip     int // frame ticks left before the next capture
+	idle     int    // captures in a row that showed nothing new
+	skip     int    // frame ticks left before the next capture
 	// still: the next picture also goes as a JPEG frame, though the video
 	// track is up. Set when the session turns to another page: the phone
 	// drops the video it kept from the page before (a new tab showed the
@@ -212,7 +213,8 @@ func (ss *k3LiveSess) stop() {
 }
 
 // k3LiveSnapOf reads the strip of wsID (UI thread). An empty workspace or
-// one without a strip has nothing to show, as resolveKey's undefined.
+// one without a strip has nothing to show, as resolveKey's undefined. It
+// redraws only when that mounts a page or parks another workspace's.
 func (a *App) k3LiveSnapOf(wsID string) k3LiveSnap {
 	var out k3LiveSnap
 	if wsID == "" {
@@ -236,10 +238,15 @@ func (a *App) k3LiveSnapOf(wsID string) k3LiveSnap {
 		// Still mounting (or the view was dropped while parked): bring it
 		// up; the phone sees "nothing bound" until it exists.
 		a.bpEnsureView(w, t)
+		a.redrawAll()
 		return out
 	}
 	if t.id == w.agent {
+		was := slices.Clone(a.c4S().agentWs)
 		a.c4AgentTouch(key) // c4_agentcap.go: keep the watched agent page parked
+		if !slices.Equal(was, a.c4S().agentWs) {
+			a.redrawAll()
+		}
 	}
 	out.tab, out.page, out.url, out.title, out.loading = t, p, t.url, t.title, t.loading
 	return out
@@ -281,7 +288,7 @@ func (ss *k3LiveSess) poke() {
 // sync is attach() plus the page and strip events.
 func (ss *k3LiveSess) sync() {
 	var snap k3LiveSnap
-	if !ss.a.brIabUI(func() {
+	if !ss.a.brIabPeek(func() { // five times a second: k3LiveSnapOf redraws when it must
 		snap = ss.a.k3LiveSnapOf(ss.wsID)
 		if s := ss.a.k3Live(); snap.tab != nil {
 			s.watched[ss.sid] = snap.tab

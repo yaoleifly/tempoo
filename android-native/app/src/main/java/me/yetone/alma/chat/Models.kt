@@ -45,11 +45,13 @@ data class ChatThread(
 
     /** No conversation of the person's, so in no list, search or count: the
      *  hidden thread a bot room's member thinks in (`metadata.botLane`,
-     *  "Room lane · …"), a team channel, or a side chat about an agent's
-     *  session (`metadata.sideChat`), which that session's page lists.
+     *  "Room lane · …"), a team channel, a side chat about an agent's
+     *  session (`metadata.sideChat`), which that session's page lists, or a
+     *  routine's run you never wrote in.
      *  `AppModel.threads` never holds one (postmortem/450). */
     val isHidden: Boolean = raw["metadata"]?.get("botLane")?.isNull == false || raw["metadata"]?.get("teamChannel")?.truthy == true ||
-        raw["metadata"]?.get("sideChat")?.obj != null
+        raw["metadata"]?.get("sideChat")?.obj != null ||
+        (raw["metadata"]?.get("isCron")?.truthy == true && raw["metadata"]?.get("cronFollowUp")?.truthy != true)
 
     /** The bot this is (or was) the 1:1 chat of (`metadata.botDm`). */
     val botDmId: String? = raw["metadata"]?.get("botDm")?.get("botId")?.string
@@ -78,6 +80,13 @@ data class ChatThread(
     /** Persisted parent Lead thread (`metadata.leadParentId`), used to nest
      *  Lead child threads under their main conversation and cascade done/archived. */
     val leadParentId: String? = raw["metadata"]?.get("leadParentId")?.string?.trim()?.takeIf { it.isNotEmpty() && it != id }
+
+    /** The conversation a routine's run belongs to (`metadata.cronFor`). */
+    val cronFor: String? = raw["metadata"]?.takeIf { it["isCron"]?.truthy == true }?.get("cronFor")?.string?.takeIf { it.isNotEmpty() && it != id }
+
+    /** The chat this one sits under in the list: its Lead, or the conversation
+     *  of a routine's run you wrote in (`metadata.cronFollowUp`, X: @bxgz233). */
+    val nestParentId: String? = leadParentId ?: cronFor?.takeIf { raw["metadata"]?.get("cronFollowUp")?.truthy == true }
 
     fun apply(json: JsonValue): ChatThread = from(json) ?: this
 

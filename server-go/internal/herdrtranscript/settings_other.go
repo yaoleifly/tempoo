@@ -16,7 +16,8 @@ const headLineMax = 256 * 1024
 // head is the file's opening lines (all complete lines within headLineMax for
 // pi/omp, where title/session/model_change/thinking_level_change sit at the
 // start; first line only for Codex), empty when none ends within headLineMax.
-func (t *Transcript) head() ([]byte, error) {
+// It points into scratch, which grows to fit.
+func (t *Transcript) head(scratch *[]byte) ([]byte, error) {
 	f, err := os.Open(t.Path)
 	if err != nil {
 		return nil, err
@@ -26,7 +27,7 @@ func (t *Transcript) head() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	buf, err := readAt(f, 0, min(headLineMax, sz))
+	buf, err := readInto(f, sized(scratch, min(headLineMax, sz)), 0)
 	if err != nil {
 		return nil, err
 	}
@@ -50,6 +51,19 @@ func parseLine(line string) any {
 	}
 	return e
 }
+
+// parseLineBytes is parseLine of a line as it was read.
+func parseLineBytes(line []byte) any {
+	e, ok := parseJSON(line)
+	if !ok || !isObj(e) {
+		return nil
+	}
+	return e
+}
+
+// has reports whether line has word in it, which is plain ASCII: asked of
+// the bytes as they were read, before anything is copied or parsed.
+func has(line []byte, word string) bool { return bytes.Contains(line, []byte(word)) }
 
 // str is str: a non-empty string, else nil.
 func str(v any) *string {
@@ -95,13 +109,23 @@ func readPiSettings(buf, head []byte) *Settings {
 	end := len(buf)
 	for end > 0 && !(out.Model != nil && effortKnown && contextKnown && out.Cwd != nil) {
 		start := bytes.LastIndexByte(buf[:end], '\n') + 1
-		line := decode(buf[start:end])
+		line := buf[start:end]
 		if start > 0 {
 			end = start - 1
 		} else {
 			end = 0
 		}
-		e := parseLine(line)
+		// The folder is on the file's first line, so the look goes back that
+		// far: only lines that can say something are parsed.
+		wanted := (!(out.Model != nil && effortKnown && contextKnown) && has(line, `"assistant"`)) ||
+			(out.Model == nil && has(line, `"model_change"`)) ||
+			(!effortKnown && has(line, `"thinking_level_change"`)) ||
+			(!contextKnown && has(line, `"compaction"`)) ||
+			(out.Cwd == nil && has(line, `"session"`))
+		if !wanted {
+			continue
+		}
+		e := parseLineBytes(line)
 		if e == nil {
 			continue
 		}
@@ -154,8 +178,11 @@ func readPiSettings(buf, head []byte) *Settings {
 	var headEffort *string
 	hasHeadEffort := false
 	var headModel *string
-	for _, line := range strings.Split(decode(head), "\n") {
-		e := parseLine(line)
+	for line := range bytes.SplitSeq(head, []byte("\n")) {
+		if !has(line, `"session"`) && !has(line, `"model_change"`) && !has(line, `"thinking_level_change"`) {
+			continue
+		}
+		e := parseLineBytes(line)
 		if e == nil {
 			continue
 		}
@@ -200,18 +227,18 @@ func readCodexSettings(buf, head []byte) *Settings {
 	end := len(buf)
 	for end > 0 && !(turnKnown && contextKnown) {
 		start := bytes.LastIndexByte(buf[:end], '\n') + 1
-		line := decode(buf[start:end])
+		line := buf[start:end]
 		if start > 0 {
 			end = start - 1
 		} else {
 			end = 0
 		}
-		wanted := (!turnKnown && (bytes.Contains([]byte(line), []byte(`"turn_context"`)) || bytes.Contains([]byte(line), []byte(`"thread_settings_applied"`)))) ||
-			(!contextKnown && (bytes.Contains([]byte(line), []byte(`"token_count"`)) || bytes.Contains([]byte(line), []byte(`"compacted"`))))
+		wanted := (!turnKnown && (has(line, `"turn_context"`) || has(line, `"thread_settings_applied"`))) ||
+			(!contextKnown && (has(line, `"token_count"`) || has(line, `"compacted"`)))
 		if !wanted {
 			continue
 		}
-		e := parseLine(line)
+		e := parseLineBytes(line)
 		p := get(e, "payload")
 		if !jsObject(p) {
 			continue
@@ -246,7 +273,7 @@ func readCodexSettings(buf, head []byte) *Settings {
 			}
 		}
 	}
-	if meta := parseLine(decode(head)); is(meta, "type", "session_meta") && jsObject(get(meta, "payload")) {
+	if meta := parseLineBytes(head); is(meta, "type", "session_meta") && jsObject(get(meta, "payload")) {
 		mp := get(meta, "payload")
 		if out.Cwd == nil {
 			out.Cwd = str(get(mp, "cwd"))
@@ -372,18 +399,18 @@ func readAgySettings(buf []byte) *Settings {
 	end := len(buf)
 	for end > 0 && !(label != nil && contextKnown) {
 		start := bytes.LastIndexByte(buf[:end], '\n') + 1
-		line := decode(buf[start:end])
+		line := buf[start:end]
 		if start > 0 {
 			end = start - 1
 		} else {
 			end = 0
 		}
-		reply := !contextKnown && strings.Contains(line, "PLANNER_RESPONSE")
-		change := label == nil && strings.Contains(line, "Model Selection")
+		reply := !contextKnown && has(line, "PLANNER_RESPONSE")
+		change := label == nil && has(line, "Model Selection")
 		if !reply && !change {
 			continue
 		}
-		e := parseLine(line)
+		e := parseLineBytes(line)
 		if e == nil {
 			continue
 		}

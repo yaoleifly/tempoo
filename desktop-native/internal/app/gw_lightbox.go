@@ -57,6 +57,11 @@ type gwLb struct {
 
 	// fromGallery: opened from the Gallery window, so it pages with it.
 	fromGallery bool
+
+	// slideDir (-1 prev, +1 next) & slideGen drive the smooth micro-slide
+	// between images when stepping with arrows or the filename pill bar.
+	slideDir int
+	slideGen int
 }
 
 // gwOpenLightbox opens the Lightbox window on images at index, for any
@@ -102,7 +107,8 @@ func (a *App) gwOpenLightboxFull(images []api.GwImage, index, total int, hasMore
 	lb.opening = true
 	go a.win.Update(func() {
 		lb.opening = false
-		w := mygo.NewWindow(wxRoundedGw(gwWindowOpts("Image Viewer", 1000, 700, 600, 400, "#000000", a.gwLightboxView)))
+		opts := wxRoundedGw(gwWindowOpts("Image Viewer", 1000, 700, 600, 400, "#0a0a0c", a.gwLightboxView))
+		w := mygo.NewWindow(opts)
 		lb.win = w
 		w.OnClosed(func() {
 			a.update(func() {
@@ -133,6 +139,12 @@ func (a *App) gwCloseLightbox() {
 func (a *App) gwLbGo(i int) {
 	lb := &a.gw().lb
 	if i != lb.idx {
+		if i > lb.idx {
+			lb.slideDir = 1
+		} else {
+			lb.slideDir = -1
+		}
+		lb.slideGen++
 		lb.annotate = false
 		lb.annoDirect = false
 		lb.anno = nil
@@ -193,11 +205,12 @@ func (a *App) gwLbLoadMore() {
 
 func (a *App) gwLbPrev() {
 	lb := &a.gw().lb
+	target := lb.idx - 1
 	if lb.idx == 0 {
-		a.gwLbGo(len(lb.images) - 1)
-	} else {
-		a.gwLbGo(lb.idx - 1)
+		target = len(lb.images) - 1
 	}
+	a.gwLbGo(target)
+	lb.slideDir = -1
 }
 
 func (a *App) gwLbNext() {
@@ -209,9 +222,11 @@ func (a *App) gwLbNext() {
 			return
 		}
 		a.gwLbGo(0)
+		lb.slideDir = 1
 		return
 	}
 	a.gwLbGo(lb.idx + 1)
+	lb.slideDir = 1
 }
 
 // gwLbToThread is handleNavigateToThread: the main window enters the
@@ -232,7 +247,8 @@ func (a *App) gwLightboxView(c *ui.Context) {
 	p := a.palette(c)
 	mac := gwMac()
 	white := ui.RGB(255, 255, 255)
-	root := ui.Column(c.Key("gw-lb")).Fill().Background(ui.RGBA(0, 0, 0, 0.95))
+	backdrop := ui.RGB(10, 10, 12)
+	root := ui.Column(c.Key("gw-lb")).Fill().Background(backdrop)
 	if len(lb.images) == 0 {
 		gwLbEmpty(c, root) // gw_a3.go: "-" and a spinner, as LightboxWindow
 		return
@@ -268,18 +284,31 @@ func (a *App) gwLightboxView(c *ui.Context) {
 	if root.OverlayShortcut(0, ui.KeyRight) {
 		a.gwLbNext()
 	}
+	if root.OverlayShortcut(0, ui.KeyEqual) || root.OverlayShortcut(ui.Cmd, ui.KeyEqual) {
+		lb.scale = min(lb.scale*1.25, 5)
+	}
+	if root.OverlayShortcut(0, ui.KeyMinus) || root.OverlayShortcut(ui.Cmd, ui.KeyMinus) {
+		lb.scale = max(lb.scale*0.8, 0.5)
+	}
+	if root.OverlayShortcut(0, ui.Key0) || root.OverlayShortcut(ui.Cmd, ui.Key0) {
+		lb.scale, lb.x, lb.y = 1, 0, 0
+	}
 	root.Children(func() {
-		// Header: px-4 py-3 bg-black/50, the window's drag region.
-		ui.Row(c.Key("gw-lb-head")).Padding(9.75, 13).Background(ui.RGBA(0, 0, 0, 0.5)).AlignItems(ui.Center).Shrink(0).FillWidth().DragWindow().Children(func() {
-			ui.Row(c).Gap(13).AlignItems(ui.Center).Children(func() {
+		// Header: frosted top strip with filename, counter, thread link and actions.
+		ui.Row(c.Key("gw-lb-head")).Padding(10, 16).Background(ui.RGBA(0, 0, 0, 0.24)).
+			BorderWidth(0, 0, 1, 0).BorderColor(white.Alpha(0.06)).AlignItems(ui.Center).Shrink(0).FillWidth().DragWindow().Children(func() {
+			ui.Row(c).Gap(10).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+				if fn := gwLbDisplayName(cur); fn != "" {
+					ui.Text(c, fn).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(white.Alpha(0.92)).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+				}
 				n := strconv.Itoa(lb.idx+1) + " / " + strconv.Itoa(max(lb.total, len(lb.images)))
 				if lb.loadingMore {
 					n += " ..."
 				}
-				ui.Text(c, n).FontSize(textSm).LineHeight(lhSm).TextColor(white.Alpha(0.7))
+				ui.Text(c, n).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(white.Alpha(0.55)).NoWrap().Shrink(0)
 				if cur.ThreadTitle != "" {
-					b := ui.ButtonBase(c.Key("gw-lb-thread")).Gap(3.25).AlignItems(ui.Center).Label(cur.ThreadTitle)
-					fg := white.Alpha(0.7)
+					b := ui.ButtonBase(c.Key("gw-lb-thread")).Gap(3.25).AlignItems(ui.Center).Label(cur.ThreadTitle).Shrink(1).MinWidth(0)
+					fg := white.Alpha(0.6)
 					if b.Hovered() {
 						fg = white
 					}
@@ -288,13 +317,13 @@ func (a *App) gwLightboxView(c *ui.Context) {
 						a.gwLbToThread(cur.ThreadID)
 					}
 					b.Children(func() {
-						ui.Icon(c, gwiExternalLink).Size(11.375, 11.375).TextColor(fg)
-						ui.Text(c, cur.ThreadTitle).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1)
+						ui.Icon(c, gwiExternalLink).Size(11.375, 11.375).TextColor(fg).Shrink(0)
+						ui.Text(c, cur.ThreadTitle).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…")
 					})
 				}
 			})
 			ui.Spacer(c)
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Shrink(0).Children(func() {
 				annoLabel, annoTitle := gwLbAnnoLabels(a.hdcLbChat(cur))
 				if canAnnotate && gwLbTextButton(c.Key("gw-lb-anno"), gwiWand2, annoLabel, annoTitle) {
 					lb.annotate = true
@@ -325,13 +354,111 @@ func (a *App) gwLightboxView(c *ui.Context) {
 			})
 		})
 		a.gwLbArea(c, pic, loadErr)
-		if cur.CreatedAt != "" {
-			ui.Row(c.Key("gw-lb-foot")).Padding(6.5, 13).Background(ui.RGBA(0, 0, 0, 0.5)).Shrink(0).FillWidth().Children(func() {
-				ui.Text(c, gwLocaleTime(cur.CreatedAt)).FontSize(textXs).LineHeight(lhXs).TextColor(white.Alpha(0.5))
-			})
-		}
+		a.gwLbFooter(c, lb, cur)
 	})
 	a.mxLbToaster(c, p)
+}
+
+type gwLbSlideKey struct{}
+
+// gwLbDisplayName returns a clean filename for an image (ignoring raw data URLs).
+func gwLbDisplayName(cur *api.GwImage) string {
+	if cur == nil {
+		return ""
+	}
+	if fn := strings.TrimSpace(cur.Filename); fn != "" {
+		return filepath.Base(fn)
+	}
+	if u := strings.TrimSpace(cur.URL); u != "" && !strings.HasPrefix(u, "data:") {
+		if i := strings.IndexAny(u, "?#"); i >= 0 {
+			u = u[:i]
+		}
+		if b := filepath.Base(u); b != "" && b != "." && b != "/" && len(b) <= 80 && strings.Contains(b, ".") {
+			return b
+		}
+	}
+	return ""
+}
+
+// gwLbPillName returns the short label for pill index i.
+func gwLbPillName(img *api.GwImage, i int) string {
+	if fn := gwLbDisplayName(img); fn != "" {
+		return fn
+	}
+	return "#" + strconv.Itoa(i+1)
+}
+
+// gwLbFooter renders the centered bottom filename pill switcher (when multiple
+// images exist) and subtle keyboard hint line.
+func (a *App) gwLbFooter(c *ui.Context, lb *gwLb, cur *api.GwImage) {
+	white := ui.RGB(255, 255, 255)
+	ui.Column(c.Key("gw-lb-foot")).Padding(4, 16, 12, 16).Gap(6).AlignItems(ui.Center).Shrink(0).FillWidth().Children(func() {
+		if len(lb.images) > 1 {
+			ui.ScrollHorizontal(c.Key("gw-lb-pills-scroll")).Scrollbars(false).MaxWidthPercent(92).Shrink(0).Children(func() {
+				ui.Row(c.Key("gw-lb-pills")).Padding(3, 4).Gap(2).Radius(999).AlignItems(ui.Center).
+					Background(white.Alpha(0.07)).Border(1, white.Alpha(0.11)).Children(func() {
+					for i := range lb.images {
+						active := i == lb.idx
+						name := gwLbPillName(&lb.images[i], i)
+						pill := ui.ButtonBase(c.Key("gw-lb-pill-"+strconv.Itoa(i))).Height(22).Padding(0, 10).Radius(999).
+							MaxWidth(170).AlignItems(ui.Center).Justify(ui.Center).Label(name).Shrink(0)
+						fg := white.Alpha(0.55)
+						switch {
+						case active:
+							pill.Background(white.Alpha(0.18))
+							fg = white
+						case pill.Hovered():
+							pill.Background(white.Alpha(0.09))
+							fg = white.Alpha(0.88)
+						}
+						pill.Transition(colorFade(hoverDuration))
+						if pill.Clicked() && !active {
+							a.gwLbGo(i)
+						}
+						if active {
+							pill.ScrollIntoView()
+						}
+						pill.Children(func() {
+							t := ui.Text(c, name).FontSize(textXs).LineHeight(lhXs).TextColor(fg).SingleLine().Ellipsis("…")
+							if active {
+								t.FontWeight(500)
+							}
+						})
+					}
+				})
+			})
+		}
+		ui.Row(c.Key("gw-lb-hints")).Gap(10).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			hint := i18n.T("lightbox.hintSingle", "Scroll to zoom · Esc to close")
+			if len(lb.images) > 1 {
+				hint = i18n.T("lightbox.hintMulti", "← → to browse · Scroll to zoom · Esc to close")
+			}
+			ui.Text(c, hint).FontSize(11).LineHeight(1.3).TextColor(white.Alpha(0.42))
+			if cur != nil && cur.CreatedAt != "" {
+				ui.Text(c, "·").FontSize(11).LineHeight(1.3).TextColor(white.Alpha(0.28))
+				ui.Text(c, gwLocaleTime(cur.CreatedAt)).FontSize(11).LineHeight(1.3).TextColor(white.Alpha(0.42))
+			}
+		})
+	})
+}
+
+// gwLbNavCircle is a frosted circular navigation button for prev/next stepping.
+func gwLbNavCircle(c *ui.Context, label string, icon *ui.SVG) bool {
+	white := ui.RGB(255, 255, 255)
+	b := ui.ButtonBase(c).Size(36, 36).Radius(999).Justify(ui.Center).AlignItems(ui.Center).Label(label).Shrink(0)
+	bg := white.Alpha(0.08)
+	edge := white.Alpha(0.14)
+	fg := white.Alpha(0.78)
+	if b.Hovered() {
+		bg = white.Alpha(0.18)
+		edge = white.Alpha(0.28)
+		fg = white
+	}
+	b.Background(bg).Border(1, edge).Transition(colorFade(hoverDuration))
+	mgPress(b, .94, b.Pressed())
+	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	b.Children(func() { ui.Icon(c, icon).Size(18, 18).TextColor(fg) })
+	return b.Clicked()
 }
 
 // gwLbArea is the image with its zoom, pan and prev / next.
@@ -408,34 +535,53 @@ func (a *App) gwLbArea(c *ui.Context, pic *gwPic, loadErr string) {
 			if pic.w > 0 && pic.h > 0 && maxW > 0 && maxH > 0 {
 				s := min(1, maxW/pic.w, maxH/pic.h)
 				lb.imgW, lb.imgH = pic.w*s, pic.h*s
-				img := movingImage(c, pic.src, pic.play).Size(pic.w*s, pic.h*s).Fit(ui.Contain).Radius(8.125).TransformOrigin(0.5, 0.5)
-				cur := ui.CursorGrab
-				if lb.panning {
-					cur = ui.CursorGrabbing
+				stage := ui.Box(c.Key("gw-lb-stage")).Radius(10).Clip().TransformOrigin(0.5, 0.5)
+				if lb.scale <= 1.01 {
+					stage.Shadow(0, 12, 36, 0, ui.RGBA(0, 0, 0, 0.45))
 				}
-				img.Cursor(cur)
+				slideX := float32(0)
+				if lb.slideGen > 0 {
+					lastGen := ui.Local(stage, gwLbSlideKey{}, func() int { return lb.slideGen })
+					if *lastGen != lb.slideGen {
+						*lastGen = lb.slideGen
+						stage.Jump("slide", float32(lb.slideDir)*28)
+						stage.Jump("sop", 0.35)
+					}
+					slideX = stage.AnimateWith("slide", 0, 180*time.Millisecond, twEaseOut)
+					if sop := stage.AnimateWith("sop", 1, 180*time.Millisecond, twEaseOut); sop < 1 {
+						stage.Opacity(sop)
+					}
+				}
 				sc, x, y := lb.scale, lb.x, lb.y
 				// transition: transform 0.2s ease-out only at scale 1.
 				d, ease := time.Duration(0), ui.Linear
 				if sc == 1 && !lb.panning {
 					d, ease = 200*time.Millisecond, ui.CubicBezier(0, 0, .58, 1)
 				}
-				sc = img.AnimateWith("sc", sc, d, ease)
-				x = img.AnimateWith("x", x, d, ease)
-				y = img.AnimateWith("y", y, d, ease)
-				if sc != 1 || x != 0 || y != 0 {
-					img.Translate(x, y).Scale(sc, sc)
+				sc = stage.AnimateWith("sc", sc, d, ease)
+				x = stage.AnimateWith("x", x, d, ease)
+				y = stage.AnimateWith("y", y, d, ease)
+				if sc != 1 || x != 0 || y != 0 || slideX != 0 {
+					stage.Translate(x+slideX, y).Scale(sc, sc)
 				}
+				stage.Children(func() {
+					img := movingImage(c, pic.src, pic.play).Size(pic.w*s, pic.h*s).Fit(ui.Contain).Radius(10)
+					cur := ui.CursorGrab
+					if lb.panning {
+						cur = ui.CursorGrabbing
+					}
+					img.Cursor(cur)
+				})
 			}
 		}
 		if len(lb.images) > 1 {
-			ui.Box(c).Absolute().Left(13).Top(0).Bottom(0).Justify(ui.Center).Children(func() {
-				if gwLbIcon(c.Key("gw-lb-prev"), "Previous", gwiChevronLeft, 39, 26) {
+			ui.Box(c).Absolute().Left(16).Top(0).Bottom(0).Justify(ui.Center).Children(func() {
+				if gwLbNavCircle(c.Key("gw-lb-prev"), "Previous", gwiChevronLeft) {
 					a.gwLbPrev()
 				}
 			})
-			ui.Box(c).Absolute().Right(13).Top(0).Bottom(0).Justify(ui.Center).Children(func() {
-				if gwLbIcon(c.Key("gw-lb-next"), "Next", gwiChevronRight, 39, 26) {
+			ui.Box(c).Absolute().Right(16).Top(0).Bottom(0).Justify(ui.Center).Children(func() {
+				if gwLbNavCircle(c.Key("gw-lb-next"), "Next", gwiChevronRight) {
 					a.gwLbNext()
 				}
 			})

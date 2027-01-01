@@ -76,10 +76,9 @@ func (a *App) pjOpenRefLink(fromURI, fromTitle, threadID string, onLinked func(s
 	*st = pjLinkState{open: true, pres: st.pres, fromURI: fromURI, fromTitle: fromTitle, threadID: threadID, onLinked: onLinked, asked: "\x00", seq: st.seq}
 }
 
-// pjSectionLabel is the text-[10px] uppercase tracking-wide section head.
+// pjSectionLabel is a section's head.
 func pjSectionLabel(c *ui.Context, p *theme.Palette, s string) {
-	ui.Text(c, strings.ToUpper(s)).Padding(3.25, 6.5).FontSize(8.125).FontWeight(500).LetterSpacing(0.2).LineHeight(1.5).
-		TextColor(p.MutedForeground.Alpha(0.7))
+	mgLabelText(c, p, s).Padding(3.25, 6.5)
 }
 
 func (a *App) pjMsgRefsDialog(c *ui.Context, p *theme.Palette) {
@@ -116,7 +115,7 @@ func (a *App) pjMsgRefsDialog(c *ui.Context, p *theme.Palette) {
 								if !r.Exists {
 									t.Strikethrough().Opacity(0.6)
 								}
-								ui.Text(c, strings.ToUpper(r.Source)).FontSize(8.125).LetterSpacing(0.2).TextColor(p.MutedForeground.Alpha(0.6)).Shrink(0)
+								ui.Text(c, cvCrewMode(r.Source)).FontSize(mgTextLabel).LineHeight(1.43).TextColor(p.MutedForeground.Alpha(0.8)).Shrink(0)
 							})
 							if b.Clicked() {
 								go_(r.URI)
@@ -300,8 +299,8 @@ func (a *App) pjLinkDialog(c *ui.Context, p *theme.Palette) {
 						if st.busyURI == r.URI {
 							pjSpinner(c, 9.75, p.MutedForeground)
 						} else {
-							ui.Text(c, strings.ToUpper(T("references.kinds."+r.Kind, r.Kind))).FontSize(8.125).LetterSpacing(0.2).
-								TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
+							ui.Text(c, T("references.kinds."+r.Kind, cvCrewMode(r.Kind))).FontSize(mgTextLabel).LineHeight(1.43).
+								TextColor(p.MutedForeground.Alpha(0.8)).Shrink(0)
 						}
 					})
 					if b.Clicked() {

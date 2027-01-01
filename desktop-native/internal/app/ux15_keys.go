@@ -168,6 +168,7 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	if !a.pal.open && a.current != "" && a.palKey(c, "nextTurn") {
 		a.ux28StepTurn(1)
 	}
+	a.retryTurnShortcut(c) // retry_key.go: F5
 	if !a.pal.open && a.current != "" && a.palKey(c, "runAction") {
 		a.ux35RunLast() // ux35_actions.go
 	}
@@ -177,11 +178,13 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	if !a.pal.open && a.current != "" && a.palKey(c, "regenerateTitle") {
 		a.ux23RegenTitle(a.current) // ux23_title.go
 	}
-	// Only while there is a delete to take back and no text to undo in:
-	// otherwise ⌘Z stays the Edit menu's.
+	// Only while there is a delete / settle / archive to take back and no text
+	// to undo in: otherwise ⌘Z stays the Edit menu's.
 	if g := a.ux15Undoable(); g != nil && !c.TextFocused() && c.Shortcut(ui.Cmd, ui.KeyZ) {
 		a.ux7Undo(g)
 		g.toast.removed = c.Now() // as its Undo button does
+	} else if !c.TextFocused() && a.sbActiveUndo() != nil && c.Shortcut(ui.Cmd, ui.KeyZ) {
+		a.sbTakeUndo()
 	} else if !c.TextFocused() && a.cmpHasUndo(a.current) && c.Shortcut(ui.Cmd, ui.KeyZ) {
 		a.ux27Restore(a.current, a.draft[a.current]) // ux27_attundo.go
 	}

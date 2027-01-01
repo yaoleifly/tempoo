@@ -31,7 +31,7 @@ Alma also reads your login shell's environment, so a herdr started from a termin
 
 Pick a pane in the sidebar and Alma shows the agent's session as a conversation instead of a terminal:
 
-- **Claude Code**, **Codex**, **pi**, **omp**, **Antigravity** (agy), **OpenCode** and **Grok Build** transcripts are read directly, with tool calls, subagents and file changes laid out in order. Any other agent shows as its live terminal.
+- **Claude Code**, **Codex**, **pi**, **omp**, **Antigravity** (agy), **OpenCode**, **Grok Build** and **CodeBuddy Code** transcripts are read directly, with tool calls, subagents and file changes laid out in order. Any other agent shows as its live terminal.
 - Type in the composer to answer. What you send goes to the agent in its pane, as if you had typed it there.
 - Pick the agent's model and reasoning effort under the composer, for Claude Code, Codex, OpenCode 2 and others that can switch.
 - Switch to the **screen** view any time to see the real terminal.
@@ -50,12 +50,13 @@ While an agent works, Alma keeps the computer from going to sleep on its own, so
 
 ## How much quota is left
 
-The foot of the sidebar shows what each account has left, so you don't have to open them one by one. Each vendor shows its tightest window, and with several accounts at one vendor, the account with the most left. Click it for every account, with what is left in each window and when it resets. Pin the accounts you always want to see.
+The foot of the sidebar shows what each account has left, so you don't have to open them one by one. Each vendor shows its tightest window (for Antigravity, of Gemini's own quota), and with several accounts at one vendor, the account with the most left. Click it for every account, with what is left in each window and when it resets. Click a window there to have its figure in the sidebar instead: the 5 hours or the week, or both. Pin the accounts you always want to see.
 
-- **Claude Code**, **Codex** and **Antigravity** need no setup: Alma reads the usage they record on this computer. When an agent hasn't run for a while, its figure says what time it is from.
+- **Claude Code**, **Codex** and **Antigravity** need no setup: Alma reads the usage they record on this computer. When an agent hasn't run for a while, its figure says what time it is from. While you use Claude Code and its record is old, Alma asks Anthropic with Claude Code's own login, at most once every 10 minutes.
+- The logins inside **WSL** and on the [other computers](#other-computers) you added are read the same way while they are connected, with the computer's name beside them. For Claude Code there, Alma only reads the record and never asks Anthropic.
 - With **Magpie** as a provider, the accounts it manages are listed too, including those with only a balance.
 
-To hide it, turn off **Quota left** under **Settings › General › Features to show**.
+To turn it off, open it and click the crossed-out eye. Alma then no longer reads or asks for these figures in the background, for your phone either. Turn it on again with **Quota left** under **Settings › General › Features to show**.
 
 ## One agent, several accounts
 
@@ -76,6 +77,8 @@ Everything herdr has, Alma has too:
 - **New workspace** picks a folder (recent ones are listed) and what to start in it.
 - Rename, reorder, mute and close workspaces and tabs from their menus. Closing a tab quits its agent; the session stays on the computer.
 - Sort the sidebar as in herdr, by status, or by name.
+- The filter icon beside the tabs on the desktop shows one workspace at a time, or only what is unread. **Group and sort › Workspace style** puts the workspaces over the list instead, as chips, cards, a deck or a dropdown, or turns the list into a tree.
+- The computer at the bottom right of the sidebar is the one you see. Click it to switch to another or add one.
 - **Worktree…** in a workspace's menu gives every new chat its own copy of the code, on a branch of its own. If the folder isn't a repository but holds a few side by side, such as `api` and `web`, a chat gets a worktree of each, all on the same new branch, with files like `AGENTS.md` copied along.
 
 ## Herdr Core and the herdr TUI
@@ -83,7 +86,7 @@ Everything herdr has, Alma has too:
 Alma runs agents in Herdr Core. If you already have chats in the herdr TUI, a note above the list offers to move them.
 
 - Alma asks before it moves everything. The chats leave the herdr TUI and reopen on Herdr Core with their conversations; in a terminal, `hc` attaches to them.
-- To go back, choose **Move all to herdr TUI…** in the list's **More** menu, on the computer or the phone, while the herdr TUI is running. On the computer, right-click a chat to move just that one.
+- To go back, choose **Move all to herdr TUI…** in the menu of the filter icon beside the list's tabs on the computer, or in the list's **More** menu on the phone, while the herdr TUI is running. On the computer, right-click a chat to move just that one.
 - A chat that is at work stays where it is. When it is done, **Move the rest** takes it along. Chats on an extra agent account stay on Herdr Core.
 - **Settings › General › New workspaces open in** decides where new ones start.
 
@@ -91,9 +94,9 @@ Alma runs agents in Herdr Core. If you already have chats in the herdr TUI, a no
 
 One Alma can drive the agents of several computers. In **Add computer…**, paste the pairing link from **Settings › Remote Access** in Alma on the other computer. Alma connects straight over the local network when it can, and through the end-to-end encrypted Alma relay otherwise.
 
-A computer without Alma works too, as long as you can `ssh` to it: enter `user@host` (or a name from your `~/.ssh/config`) in the same dialog. If it wants a password, the dialog asks once and uses it to put this computer's SSH key there; Alma doesn't keep it. If Herdr Core isn't there yet, Alma offers to install it. That computer then shows in **New Workspace**, where you pick its folder and an agent installed on it; what runs there goes on when your own computer sleeps. This needs Herdr Core on the computer Alma runs on, and is for macOS and Linux computers at the other end. New worktrees and model choices aren't offered there yet.
+A computer without Alma works too, as long as you can `ssh` to it: enter `user@host` (or a name from your `~/.ssh/config`) in the same dialog. If it wants a password, the dialog asks once and uses it to put this computer's SSH key there; Alma doesn't keep it. If Herdr Core isn't there yet, Alma offers to install it. That computer then shows in **New Workspace**, where you pick its folder and an agent installed on it; what runs there goes on when your own computer sleeps. This needs Herdr Core on the computer Alma runs on, and is for macOS and Linux computers at the other end. **Delete** on a chat there ends it on that computer and leaves the agent's own session files in place. New worktrees and model choices aren't offered there yet.
 
-To see the list computer by computer, choose **Group by workspace** in the list's **More** menu on the desktop: each computer you reach over SSH gets a heading with its workspaces under it, and the **+** on the heading starts a workspace there.
+To see the list computer by computer, click the filter icon beside the list's tabs on the desktop and choose **Group and sort › Group by workspace**: each computer you reach over SSH gets a heading with its workspaces under it, and the **+** on the heading starts a workspace there.
 
 ## On iPhone and Android
 

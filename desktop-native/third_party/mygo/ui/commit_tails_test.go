@@ -72,6 +72,12 @@ func TestDecodeBitmapWithin(t *testing.T) {
 		if a == nil || b == nil || !bytes.Equal(a.Pix, b.Pix) {
 			t.Errorf("%d pixels: not the whole icon's", px)
 		}
+		if c := NewBitmapWithin(src, 128).fitted(px, px); a == nil || c == nil || !bytes.Equal(a.Pix, c.Pix) {
+			t.Errorf("%d pixels: a picture kept small shows others than the whole one", px)
+		}
+	}
+	if w, h := NewBitmapWithin(src, 300).Size(); w != 512 || h != 512 {
+		t.Errorf("shown 300 wide it is %d×%d, want it whole", w, h)
 	}
 }
 

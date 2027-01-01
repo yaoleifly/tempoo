@@ -277,6 +277,9 @@ func (e *node) resolvedText() textStyle {
 		if take&setSelection != 0 {
 			out.selection = t.selection
 		}
+		if take&setSmoothing != 0 {
+			out.flat = t.flat
+		}
 		out.set |= take
 	}
 	return out

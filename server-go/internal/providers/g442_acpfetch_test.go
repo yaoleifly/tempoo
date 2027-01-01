@@ -125,6 +125,7 @@ func TestG442ACPFetch(t *testing.T) {
 		{g442Said{`"x-acp" failed to start: no key`}, `"x-acp" failed to start: no key`, ""},
 		{errors.New(`Timeout: "x-acp" did not respond. Make sure it is installed and working.`), `Timeout: "x-acp" did not respond. Make sure it is installed and working.`, "Run: "},
 		{errors.New("spawn x ENOENT"), `Command "x-acp" not found. Please install it first.`, "Run: "},
+		{errors.New("Authentication required"), "Failed to discover ACP models: Authentication required", `Sign in to "x-acp" in a terminal, or enter its API key here`},
 		{errors.New("boom"), "Failed to discover ACP models: boom", "Make sure the ACP command is installed and accessible in your PATH"},
 	} {
 		runErr = c.err

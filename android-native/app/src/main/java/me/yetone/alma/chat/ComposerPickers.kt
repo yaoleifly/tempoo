@@ -37,7 +37,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import me.yetone.alma.design.IosFont
@@ -260,7 +259,7 @@ internal fun PickerSectionHeader(title: String, detail: String? = null) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        T(title.uppercase(), IosFont.caption2.semibold.copy(letterSpacing = 0.055.em), Theme.Text.secondary, maxLines = 1)
+        T(title, IosFont.caption.medium, Theme.Text.secondary, maxLines = 1)
         if (detail != null) {
             T(
                 detail, IosFont.caption2, Theme.Text.tertiary,

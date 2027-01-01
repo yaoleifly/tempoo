@@ -31,12 +31,13 @@ const (
 
 // contextAgents names the agents for the model.
 var contextAgents = map[string]string{
-	herdrtranscript.Claude:   "Claude Code",
-	herdrtranscript.Codex:    "Codex",
-	herdrtranscript.Pi:       "Pi",
-	herdrtranscript.Agy:      "Antigravity",
-	herdrtranscript.OpenCode: "OpenCode",
-	herdrtranscript.Grok:     "Grok",
+	herdrtranscript.Claude:    "Claude Code",
+	herdrtranscript.Codex:     "Codex",
+	herdrtranscript.Pi:        "Pi",
+	herdrtranscript.Agy:       "Antigravity",
+	herdrtranscript.OpenCode:  "OpenCode",
+	herdrtranscript.Grok:      "Grok",
+	herdrtranscript.CodeBuddy: "CodeBuddy Code",
 }
 
 // chatContext is GET /api/herdr/chat/context?pane=[&files=1]: the pane's

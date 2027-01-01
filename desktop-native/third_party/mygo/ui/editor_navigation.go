@@ -2,6 +2,7 @@ package ui
 
 import (
 	"runtime"
+	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/internal/text"
@@ -415,7 +416,73 @@ func (ed *editor) press(x, y float32, clicks, button int) {
 	}
 }
 
-func (ed *editor) release() { ed.dragging = false }
+func (ed *editor) release() {
+	ed.dragging = false
+	ed.dragScrollAt = time.Time{} // alma patch
+}
+
+// dragSlop is how far up or down, in DIPs, a press moves before it drags
+// past a text area's edge: a click in the padding, which is past it
+// already, must not scroll or select. (alma patch)
+const dragSlop = 3
+
+// dragPast returns how far past the top (negative) or the bottom
+// (positive) of the text area's view a drag at y, relative to the element,
+// is: 0 within it, and for an input of a single line. (alma patch)
+func (ed *editor) dragPast(st *state, y float32) float32 {
+	if ed.area == nil || abs32(y-st.pressY) <= dragSlop {
+		return 0
+	}
+	top := ed.originY
+	bottom := top + ed.area.viewH
+	switch {
+	case y < top:
+		return y - top
+	case y > bottom:
+		return y - bottom
+	}
+	return 0
+}
+
+// scrollEditorDrag scrolls the text area a drag selects in while the
+// pointer is past its top or bottom, held still too, faster the farther it
+// is, until the text's end; the build that follows extends the selection
+// to the text then under that edge (drag). (alma patch)
+func (rt *engine) scrollEditorDrag(now time.Time) {
+	st := rt.pressed
+	if st == nil || st.editor == nil {
+		return
+	}
+	ed := st.editor
+	_, y := st.local(rt.pointerX, rt.pointerY)
+	past := ed.dragPast(st, y)
+	room := past < 0 && st.scrollY > 0 || past > 0 && st.scrollY < st.contentH-float64(st.h)-0.5
+	// A drag after a triple click selects no further (drag), so it does not
+	// scroll the text away from what it selected.
+	if !ed.dragging || ed.dragUnit == 3 || st.flags&flagDisabled != 0 || !room {
+		ed.dragScrollAt = time.Time{}
+		return
+	}
+	// The next frame is asked for before the first one, which only starts
+	// the clock, returns.
+	rt.animating = true
+	last := ed.dragScrollAt
+	ed.dragScrollAt = now
+	if last.IsZero() {
+		return
+	}
+	dt := min(float32(now.Sub(last).Seconds()), 0.05)
+	if dt <= 0 {
+		return
+	}
+	dy := (120 + 4*min(abs32(past), 200)) * dt // DIPs
+	if past < 0 {
+		dy = -dy
+	}
+	if scrollBy(st, 0, dy) {
+		ed.area.setScroll(st.scrollY)
+	}
+}
 
 // laidOut reports whether a frame laid the editor's text out.
 func (ed *editor) laidOut() bool { return ed.layout != nil || ed.area != nil && ed.area.version != 0 }
@@ -436,7 +503,20 @@ func (ed *editor) hit(x, y float32) int {
 }
 
 // drag extends the selection to the pointer.
-func (ed *editor) drag(x, y float32) {
+func (ed *editor) drag(st *state, x, y float32) {
+	// alma patch: past a text area's edge the selection goes to the text
+	// just inside it, and scrollEditorDrag does the scrolling: moving the
+	// caret there must not reveal it, which scrolls by whole lines.
+	past := ed.dragPast(st, y)
+	if past != 0 {
+		defer func(reveal bool) { ed.area.reveal = reveal }(ed.area.reveal)
+	}
+	switch {
+	case past < 0:
+		y = ed.originY
+	case past > 0:
+		y = max(ed.originY, ed.originY+ed.area.viewH-1)
+	}
 	p := ed.hitPosition(x, y)
 	i := p.Index
 	switch ed.dragUnit {

@@ -52,6 +52,8 @@ func (h *cmpHover) claim(key string, hovered bool) bool {
 	return h.owner == key
 }
 
+type cmpCardKey struct{ h *cmpHover }
+
 // cmpCard shows a HoverCardContent (or PopoverContent) under anchor, or
 // over it where there is no room below: rounded-md border shadow-md
 // bg-popover, sideOffset off, grown from the anchor (menuPop).
@@ -68,7 +70,9 @@ func (a *App) cmpCard(c *ui.Context, p *theme.Palette, anchor ui.Element, h *cmp
 		return ui.Element{}
 	}
 	h.drawn = c.Frame()
-	panel := ui.PopoverBase(c, anchor, &shown, func(panel ui.Element) {
+	// Its own whatever else hangs from the anchor: a goal's card opened from
+	// the + menu hangs from the menu's button.
+	panel := ui.PopoverBase(c.Key(cmpCardKey{h}), anchor, &shown, func(panel ui.Element) {
 		switch {
 		case h.beside:
 			panel.AttachTo(anchor, ui.AnchorEnd, ui.AnchorStart).Margin(0, 0, 0, off)

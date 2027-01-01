@@ -26,8 +26,10 @@ func readRepairInGo() bool { return os.Getenv("ALMA_NODE_READ_REPAIR") != "1" }
 // generating thread is never repaired here (the read defers as before).
 func ReadThreadRepaired(ctx context.Context, db *sql.DB, id string) (*jsonx.Object, error) {
 	if readRepairInGo() {
-		if err := repairForRead(ctx, db, id, false); err != nil {
-			return nil, err
+		// A whole read needs no second one: only a dead path or a running
+		// turn, which that read defers, is looked at below.
+		if th, err := repairAndRead(ctx, db, id, false); err != nil || th != nil {
+			return th, err
 		}
 	}
 	var th *jsonx.Object

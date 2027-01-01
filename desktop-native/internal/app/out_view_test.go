@@ -33,7 +33,7 @@ func TestOutViewOpen(t *testing.T) {
 	}
 	for _, tc := range cases {
 		var st outPanelSt
-		ok := a.outViewOpen(&st, outFile{abs: filepath.Join(dir, tc.name), line: 3})
+		ok := a.outViewOpen(&st, outFile{path: tc.name, abs: filepath.Join(dir, tc.name), line: 3})
 		if ok != (tc.kind != outViewNone) {
 			t.Fatalf("%s: opened %v", tc.name, ok)
 		}
@@ -45,12 +45,9 @@ func TestOutViewOpen(t *testing.T) {
 	if a.outViewOpen(&st, outFile{path: "remote.md"}) || st.view != "" {
 		t.Fatal("a file not on this computer opened")
 	}
-	if !outHasAbs([]outFile{{abs: md}}, md) || outHasAbs(nil, md) {
-		t.Fatal("outHasAbs")
-	}
 }
 
-// A row picked opens in full with Enter, rendered in the panel; Back
+// A row opens in full with a click or Enter, rendered in the panel; Back
 // returns to the list, the arrows move along it, and the row's menu has
 // Preview too. No card with the file's head sits over the list (Discord:
 // xiaoyumuxi).
@@ -92,13 +89,8 @@ func TestOutViewerInPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames()
-	if st.view != "" || st.sel != md {
-		t.Fatalf("a click opened it, or did not pick it: view %q sel %q", st.view, st.sel)
-	}
-	tt.Key(0, ui.KeyEnter)
-	frames()
-	if st.view != md || st.viewKind != outViewMarkdown {
-		t.Fatalf("Enter: view %q kind %d", st.view, st.viewKind)
+	if st.view != md || st.sel != md || st.viewKind != outViewMarkdown {
+		t.Fatalf("a click: view %q sel %q kind %d", st.view, st.sel, st.viewKind)
 	}
 	frames()
 	texts := strings.Join(tt.Texts(), " | ")
@@ -114,9 +106,7 @@ func TestOutViewerInPanel(t *testing.T) {
 		t.Fatalf("Back did not return to the list: %s", strings.Join(tt.Texts(), " | "))
 	}
 	// The arrows: down to the config, Enter shows it as text.
-	if err := tt.Click("handoff.md"); err != nil {
-		t.Fatal(err)
-	}
+	st.focus = md
 	frames()
 	tt.Key(0, ui.KeyDown)
 	frames()

@@ -37,10 +37,10 @@ final class BackgroundModelTests: XCTestCase {
         let all = try list()
         var s = AppSettings(nil)
         XCTAssertEqual(BackgroundModel.tool.value(in: s, models: all), String(localized: "Automatic"))
-        XCTAssertEqual(BackgroundModel.translation.value(in: s, models: all), String(localized: "Tool Model"))
+        XCTAssertEqual(BackgroundModel.translation.value(in: s, models: all), String(localized: "Tool model"))
         s.setBackgroundModel(.tool, "m:deepseek/v4-flash")
         XCTAssertEqual(BackgroundModel.tool.value(in: s, models: all), "DeepSeek V4 Flash")
-        XCTAssertEqual(BackgroundModel.translation.value(in: s, models: all), String(localized: "Tool Model"), "each has its own")
+        XCTAssertEqual(BackgroundModel.translation.value(in: s, models: all), String(localized: "Tool model"), "each has its own")
         s.setBackgroundModel(.tool, "p:not/listed:free")
         XCTAssertEqual(BackgroundModel.tool.value(in: s, models: all), "not/listed:free", "a model the chats don't list keeps its id")
     }

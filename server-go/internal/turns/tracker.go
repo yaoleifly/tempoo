@@ -403,7 +403,7 @@ func (t *tracker) deltas(messageID, threadID string, parts []ai.UIMessagePart) [
 			}
 			continue
 		}
-		if strings.HasPrefix(c.Type, "tool-") && p.typ == c.Type {
+		if (strings.HasPrefix(c.Type, "tool-") || c.Type == "dynamic-tool") && p.typ == c.Type {
 			changedNonString := false
 			// The same input as last time: nothing in it grew or changed.
 			in := inputObject(c.Input)

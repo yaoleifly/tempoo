@@ -17,7 +17,7 @@ don't need to build anything. The docs are there too.
 <table>
 <tbody><tr>
 <td align="center" width="240" height="72"><a href="https://modelflare.dev/sign-up?utm_source=github&amp;utm_campaign=alma" rel="sponsored"><picture><source media="(prefers-color-scheme: dark)" srcset="website/assets/sponsors/modelflare-dark.svg"><img src="website/assets/sponsors/modelflare.svg" height="40" alt="Modelflare"></picture></a></td>
-<td align="center" width="240" height="72"><a href="mailto:yetoneful@gmail.com?subject=Sponsoring%20Alma"><sub>Your logo</sub></a></td>
+<td align="center" width="240" height="72"><a href="https://apinebula.cc/ref/430ee99488682feb" rel="sponsored"><picture><source media="(prefers-color-scheme: dark)" srcset="website/assets/sponsors/apinebula-dark.svg"><img src="website/assets/sponsors/apinebula.svg" height="40" alt="APINEBULA"></picture></a></td>
 <td align="center" width="240" height="72"><a href="mailto:yetoneful@gmail.com?subject=Sponsoring%20Alma"><sub>Your logo</sub></a></td>
 </tr></tbody>
 <tbody><tr>

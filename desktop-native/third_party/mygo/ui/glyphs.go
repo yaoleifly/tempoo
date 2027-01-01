@@ -217,10 +217,14 @@ func (p *Painter) Glyphs(glyphs []Glyph, x, y float32, c Color) {
 	shade := text.ShadeOf(c.R, c.G, c.B)
 	c = c.Alpha(p.opacity)
 	color := c.scene()
+	// alma patch: under a transform that enlarges, the glyphs are read as
+	// large as they land, and the op that draws them is that much smaller.
+	k := p.glyphGrowth()
+	s *= k
 	baseline := sys.Baseline(y * s)
 	start := int32(len(p.s.Glyphs))
 	left, right := p.clip.X*s, (p.clip.X+p.clip.W)*s
-	if sys.JoinsGlyphs() {
+	if sys.JoinsGlyphs() && k == 1 {
 		p.joinedGlyphs(glyphs, x, baseline, c, shade)
 	} else {
 		// alma patch: the line's glyphs read at once.
@@ -260,8 +264,29 @@ func (p *Painter) Glyphs(glyphs []Glyph, x, y float32, c Color) {
 		r.Close()
 	}
 	if end := int32(len(p.s.Glyphs)); end > start {
+		saved := p.transform
+		if k != 1 {
+			p.transform = saved.Mul(scene.Matrix(1/k, 0, 0, 1/k, 0, 0))
+		}
 		p.add(scene.Op{Kind: scene.OpGlyphs, Start: start, End: end})
+		p.transform = saved
 	}
+}
+
+// glyphGrowth is how many times larger than its size what the painter
+// draws lands on the screen, up to four; 1 for what isn't enlarged by a
+// tenth. It isn't rounded: glyphs read at nearly the right size are resampled
+// by the rest, which softens them again. alma patch
+func (p *Painter) glyphGrowth() float32 {
+	if m := p.transform; !m.Set || m.G != 0 || m.H != 0 {
+		return 1
+	}
+	kx, ky := p.transformScale()
+	k := min(kx, ky)
+	if k < 1.1 || max(kx, ky) > k*1.01 {
+		return 1
+	}
+	return min(k, 4)
 }
 
 // shadeIn is the shade a glyph takes in text of one. alma patch

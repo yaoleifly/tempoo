@@ -88,7 +88,7 @@ func TestT3P2WorktreeChip(t *testing.T) {
 	t3p2Frames(tt, 10)
 	// A thread with messages has its project settled: the More menu names
 	// it (cmpWsLockedRow), not a chip in the strip (F1).
-	if err := tt.Click("More options"); err != nil {
+	if err := tt.Click("Add files and more"); err != nil {
 		t.Fatal(err)
 	}
 	t3p2Frames(tt, 20)

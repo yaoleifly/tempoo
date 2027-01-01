@@ -27,6 +27,7 @@ import me.yetone.alma.app.LocalApp
 import me.yetone.alma.design.LocalDark
 import me.yetone.alma.design.Theme
 import me.yetone.alma.support.DevFlags
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -63,6 +64,8 @@ class ComposerFieldMicTest {
         val m = mic.fetchSemanticsNode().boundsInRoot
         val send = rule.onNodeWithContentDescription("Send").fetchSemanticsNode().boundsInRoot
         assertTrue("the mic overlaps Send: $m vs $send", !m.overlaps(send))
+        // Over Send, not beside its middle (X: @LockUrLep).
+        assertEquals("the mic stands off Send's middle: $m vs $send", send.center.x, m.center.x, 1.5f)
 
         // A word typed: the field's end is Optimize's, the mic goes above.
         field.performTextInput("h")

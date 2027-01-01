@@ -127,4 +127,75 @@ final class ScreenPictureAreaTests: XCTestCase {
         XCTAssertEqual(ScreenLiveModel.macDisplaySize(CGSize(width: 750, height: 284)), CGSize(width: 1900, height: 720))
         XCTAssertEqual(ScreenLiveModel.macDisplaySize(CGSize(width: 1180, height: 760)), CGSize(width: 1862, height: 1200))
     }
+
+    // MARK: The keys-and-trackpad panel
+
+    /// The phone's keyboard came up over the pad and the pad went: there
+    /// was never a keyboard and a trackpad at once (a user's email,
+    /// 2026-12-30). The panel stacks the picture, the computer's keys and
+    /// a pad of their own down to where the keys row rests (an iPhone 16
+    /// Pro: 874 less the home indicator's 34 and the row's 44). Fitting the
+    /// phone the pad takes two fifths of what it shares with the picture.
+    func testThePanelFittingThePhoneSharesThePictureAndThePadAroundTheKeys() {
+        let a = ScreenPictureArea.stacked(page: CGSize(width: 402, height: 874), top: 0, steadyFloor: 796,
+                                          keys: 205, side: 4, aspect: nil)
+        XCTAssertEqual(a?.picture, CGRect(x: 0, y: 0, width: 402, height: 338))
+        XCTAssertEqual(a?.keys, CGRect(x: 0, y: 346, width: 402, height: 205))
+        // Lined up with the keys, 12 above the row.
+        XCTAssertEqual(a?.below, CGRect(x: 4, y: 559, width: 394, height: 225))
+    }
+
+    /// Not fitting the phone the picture keeps the Mac's shape across the
+    /// top and the pad has the rest.
+    func testThePanelKeepsTheMacsShapeAcrossTheTop() {
+        let a = ScreenPictureArea.stacked(page: CGSize(width: 402, height: 874), top: 0, steadyFloor: 796,
+                                          keys: 205, side: 4, aspect: 1.6)
+        XCTAssertEqual(a?.picture, CGRect(x: 0, y: 0, width: 402, height: 251))
+        XCTAssertEqual(a?.keys, CGRect(x: 0, y: 259, width: 402, height: 205))
+        XCTAssertEqual(a?.below, CGRect(x: 4, y: 472, width: 394, height: 312))
+        // Under the camera's housing everything moves down with the picture.
+        let b = ScreenPictureArea.stacked(page: CGSize(width: 402, height: 874), top: 62, steadyFloor: 796,
+                                          keys: 205, side: 4, aspect: 1.6)
+        XCTAssertEqual(b?.picture.minY, 62)
+        XCTAssertEqual(b?.below?.maxY, 784)
+    }
+
+    /// Too short for a picture of 100 and a pad of 140: the page as it was.
+    func testThePanelNeedsRoomForAllThree() {
+        let page = CGSize(width: 402, height: 874)
+        XCTAssertNil(ScreenPictureArea.stacked(page: page, top: 0, steadyFloor: 470, keys: 205, side: 4, aspect: nil))
+        XCTAssertNil(ScreenPictureArea.stacked(page: page, top: 0, steadyFloor: 470, keys: 205, side: 4, aspect: 1.6))
+        let a = ScreenPictureArea.stacked(page: page, top: 0, steadyFloor: 500, keys: 205, side: 4, aspect: nil)
+        XCTAssertEqual(a?.picture.height, 127)
+        XCTAssertEqual(a?.below?.height, ScreenPictureArea.minPad)
+        XCTAssertNil(ScreenPictureArea.stacked(page: page, top: 0, steadyFloor: 796, keys: 0, side: 4, aspect: nil))
+    }
+
+    /// The phone's keyboard up: the pad moves into the keys' place, lined
+    /// up as it was, down to the keys bar over the keyboard, while that is
+    /// a pad's height. Outside the panel there is none.
+    func testThePanelsPadGoesOverThePhonesKeyboard() {
+        let a = ScreenPictureArea.stacked(page: CGSize(width: 402, height: 874), top: 0, steadyFloor: 796,
+                                          keys: 205, side: 4, aspect: 1.6)!
+        // Keys at 259; the bar over the keyboard at 450.
+        XCTAssertEqual(a.typingPad(floor: 450), CGRect(x: 4, y: 259, width: 394, height: 179))
+        XCTAssertEqual(a.typingPad(floor: 259 + 12 + 88)?.height, ScreenPictureArea.typingMinPad)
+        XCTAssertNil(a.typingPad(floor: 259 + 12 + 87))
+        let plain = ScreenPictureArea.shaped(page: CGSize(width: 402, height: 874), aspect: 1.6, floor: 796)
+        XCTAssertNil(plain?.typingPad(floor: 600))
+    }
+
+    /// The panel's keys are a phone keyboard's height, 30 to 38 a row, five
+    /// rows and no function row, strip or dock.
+    func testThePanelsKeysAreAPhoneKeyboards() {
+        XCTAssertEqual(ScreenLaptopMetrics.panelKeyHeight(screen: 874), 37)
+        XCTAssertEqual(ScreenLaptopMetrics.panelKeyHeight(screen: 568), 30)
+        XCTAssertEqual(ScreenLaptopMetrics.panelKeyHeight(screen: 1000), 38)
+        let m = ScreenLaptopMetrics.panel(width: 402, keyHeight: 37)
+        XCTAssertFalse(m.function)
+        XCTAssertEqual(m.keysHeight, 205)
+        XCTAssertEqual(m.keyboardWidth, 394)
+        XCTAssertEqual(m.strip, 0)
+        XCTAssertEqual(m.dock, 0)
+    }
 }

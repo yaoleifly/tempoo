@@ -21,14 +21,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.design.*
+import me.yetone.alma.networking.AsksInChat
 import me.yetone.alma.networking.PendingApproval
 import me.yetone.alma.support.Haptics
 
-private val easeOut = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+internal val composerAskEase = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
 
 /** What waits over the composer of [threadId]: its own requests first, each
  *  one, then those of the chats [alsoOf] names. */
-internal fun composerApprovals(all: List<PendingApproval>, threadId: String, alsoOf: (String) -> Boolean = { false }): List<PendingApproval> {
+internal fun <T : AsksInChat> composerApprovals(all: List<T>, threadId: String, alsoOf: (String) -> Boolean = { false }): List<T> {
     if (all.isEmpty()) return emptyList()
     val (own, others) = all.partition { it.threadId == threadId }
     return own + others.filter { a -> a.threadId?.let(alsoOf) == true }
@@ -42,33 +43,40 @@ fun ComposerApprovals(threadId: String, personal: Boolean, modifier: Modifier = 
     waiting.firstOrNull()?.let { last = it }
     AnimatedVisibility(
         waiting.isNotEmpty(),
-        enter = fadeIn(tween(200, easing = easeOut)),
-        exit = fadeOut(tween(150, easing = easeOut)),
+        enter = fadeIn(tween(200, easing = composerAskEase)),
+        exit = fadeOut(tween(150, easing = composerAskEase)),
     ) {
         val a = last ?: return@AnimatedVisibility
         val elsewhere = a.threadId?.takeIf { it != threadId }
         val more = waiting.size - 1
         Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (elsewhere != null || more > 0) {
-                Row(
-                    Modifier.pressable(enabled = elsewhere != null) {
-                        Haptics.selection()
-                        elsewhere?.let { app.open(it, push = true) }
-                    }.padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (elsewhere != null) {
-                        val title = app.personalRuns.byThread[elsewhere]?.let { app.personalRuns.runs[it]?.title }?.takeIf { it.isNotEmpty() }
-                            ?: app.threads.firstOrNull { it.id == elsewhere }?.displayTitle?.takeIf { it.isNotEmpty() }
-                            ?: "Session"
-                        T(title, IosFont.footnote, Theme.Text.secondary, Modifier.weight(1f, fill = false), maxLines = 1)
-                    }
-                    if (more > 0) T("+$more", IosFont.footnote, Theme.Text.secondary, maxLines = 1)
-                    if (elsewhere != null) Sym("chevron.right", 8.dp, Theme.Text.secondary.copy(alpha = 0.7f))
-                }
-            }
+            ComposerAskHead(elsewhere, more)
             key(a.requestId) { ApprovalCard(a) }
         }
+    }
+}
+
+/** Over a card that waits: the chat it is from, when that is another one (a
+ *  tap opens it), and how many more wait behind it. */
+@Composable
+internal fun ComposerAskHead(elsewhere: String?, more: Int) {
+    val app = LocalApp.current ?: return
+    if (elsewhere == null && more <= 0) return
+    Row(
+        Modifier.pressable(enabled = elsewhere != null) {
+            Haptics.selection()
+            elsewhere?.let { app.open(it, push = true) }
+        }.padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (elsewhere != null) {
+            val title = app.personalRuns.byThread[elsewhere]?.let { app.personalRuns.runs[it]?.title }?.takeIf { it.isNotEmpty() }
+                ?: app.threads.firstOrNull { it.id == elsewhere }?.displayTitle?.takeIf { it.isNotEmpty() }
+                ?: "Session"
+            T(title, IosFont.footnote, Theme.Text.secondary, Modifier.weight(1f, fill = false), maxLines = 1)
+        }
+        if (more > 0) T("+$more", IosFont.footnote, Theme.Text.secondary, maxLines = 1)
+        if (elsewhere != null) Sym("chevron.right", 8.dp, Theme.Text.secondary.copy(alpha = 0.7f))
     }
 }

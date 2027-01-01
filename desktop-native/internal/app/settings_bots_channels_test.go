@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -49,41 +50,58 @@ func TestBotsChannelBindings(t *testing.T) {
 	sh.a.botsRefresh()
 	sh.frames(40)
 
-	for _, s := range []string{"Channels", "[Feishu] 产品群", "Unbind", "+ [Telegram] Me", "+ [WeChat] Yin · Kai", "Add by chat ID…"} {
+	menu := func(button string) []string {
+		t.Helper()
+		sh.click(t, button)
+		sh.frames(2)
+		return sh.tt.Menu()
+	}
+	for _, s := range []string{"Channels", "产品群", "Feishu", "Unbind", "Group chats"} {
 		if !sh.tt.HasText(s) {
 			t.Errorf("missing %q\ntexts: %q", s, sh.tt.Texts())
 		}
 	}
 	// A bound chat is not offered again, nor is a Team channel: like the
-	// Team channel they show only in Group Chats' join list, while an
-	// unbound chat shows in both.
-	once := len(sh.tt.FindAll("+ [Team] General"))
-	if n := len(sh.tt.FindAll("+ [Feishu] 产品群")); once == 0 || n != once {
-		t.Errorf("Mira's own chat offered to bind: %d vs %d", n, once)
+	// Team channel they show only in Group chats' list, while an unbound
+	// chat shows in both.
+	if got, want := menu("Add a chat"), []string{"[Telegram] Me", "[WeChat] Yin · Kai", "-", "By chat ID…"}; !slices.Equal(got, want) {
+		t.Errorf("chats to add: %q, want %q", got, want)
 	}
-	if n := len(sh.tt.FindAll("+ [Telegram] Me")); n != 2*once {
-		t.Errorf("an unbound chat: %d, want %d", n, 2*once)
+	sh.tt.CloseMenu()
+	if got, want := menu("Join a group"), []string{"[Team] General", "[Feishu] 产品群", "[Telegram] Me", "[WeChat] Yin", "-", "By chat ID…"}; !slices.Equal(got, want) {
+		t.Errorf("groups to join: %q, want %q", got, want)
 	}
+	sh.tt.CloseMenu()
 	artThumbShot(t, sh.tt, "bots-channels-en")
 
 	i18n.SetLanguage("zh-CN")
 	sh.frames(4)
-	for _, s := range []string{"渠道", "[飞书] 产品群", "解除绑定", "+ [Telegram] Me", "按会话 ID 添加…"} {
+	for _, s := range []string{"渠道", "产品群", "飞书", "解除绑定"} {
 		if !sh.tt.HasText(s) {
 			t.Errorf("zh missing %q\ntexts: %q", s, sh.tt.Texts())
 		}
 	}
+	if got, want := menu("添加会话"), []string{"[Telegram] Me", "[微信] Yin · Kai", "-", "按会话 ID…"}; !slices.Equal(got, want) {
+		t.Errorf("zh chats to add: %q, want %q", got, want)
+	}
+	sh.tt.CloseMenu()
 	artThumbShot(t, sh.tt, "bots-channels-zh")
 	i18n.SetLanguage("en")
 	sh.frames(4)
 
-	sh.click(t, "+ [WeChat] Yin · Kai")
+	menu("Add a chat")
+	if err := sh.tt.ChooseMenuItem("[WeChat] Yin · Kai"); err != nil {
+		t.Fatal(err)
+	}
 	sh.frames(20)
 	sh.click(t, "Unbind")
 	sh.frames(20)
-	sh.click(t, "Add by chat ID…")
+	menu("Add a chat")
+	if err := sh.tt.ChooseMenuItem("By chat ID…"); err != nil {
+		t.Fatal(err)
+	}
 	sh.frames(4)
-	if !sh.tt.HasText("Bind") {
+	if !sh.tt.HasText("Chat ID") {
 		t.Fatalf("manual entry did not open: %q", sh.tt.Texts())
 	}
 

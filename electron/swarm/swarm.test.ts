@@ -183,6 +183,15 @@ describe('SwarmService', () => {
         expect((svc.snapshot({ pane: 'w1:p2' }) as { me: string }).me).toBe('parser');
     });
 
+    it('adds a CodeBuddy member; the helper it adds is one too, on its model', async () => {
+        await svc.add({ pane: 'w1:p1', name: 'seed', brief: 'b' });
+        const args = ['--model', 'tencent:hy-1'];
+        const r = await svc.add({ pane: 'w1:p1', name: 'scout', brief: 'Look around.', agent: 'codebuddy', model: 'tencent:hy-1' });
+        expect(herdr.starts.at(-1)).toMatchObject({ agent: 'codebuddy', title: 'scout', args });
+        await svc.add({ pane: r.added[0].pane, name: 'helper', brief: 'Help scout.' });
+        expect(herdr.starts.at(-1)).toMatchObject({ agent: 'codebuddy', title: 'helper', args });
+    });
+
     it('wakes a waiting member with posts that name it, once', async () => {
         await svc.add({ pane: 'w1:p1', name: 'parser', brief: 'b' });
         herdr.set('w1:p1', 'idle');
@@ -379,5 +388,25 @@ describe('SwarmService', () => {
         expect(() => svc.post({ pane: 'w1:p9', text: 'hi' })).toThrow(/no swarm/);
         await expect(svc.add({ pane: 'w1:p1', name: 'x' })).rejects.toThrow(/brief/);
         await expect(svc.add({ name: 'x', brief: 'b' })).rejects.toThrow(/HERDR_PANE_ID/);
+    });
+
+    it.each([
+        ['bad_agent', { agent: 'nobody' }],
+        ['bad_workspace', { workspace: 'elsewhere' }],
+        ['no_channel', { channels: ['ui'] }],
+    ])('leaves no board behind when the first add is refused with %s', async (code, extra) => {
+        const body = { pane: 'w1:p1', name: 'parser', brief: 'Read the code.' };
+        await expect(svc.add({ ...body, ...extra })).rejects.toMatchObject({ code });
+        expect(svc.snapshot({ pane: 'w1:p1' })).toEqual({ swarm: null });
+        expect(fs.readdirSync(dir)).toEqual([]);
+        await svc.add(body);
+        expect(herdr.starts).toHaveLength(1);
+    });
+
+    it('reads the pane of a member at its trust screen without the closing backtick', async () => {
+        herdr.fail = 'not_started: the agent did not take the message. Look at that chat (`alma herdr read --pane hc:t42`): it may wait at a question.';
+        await svc.add({ pane: 'w1:p1', name: 'parser', brief: 'Read the code.' });
+        const snap = svc.snapshot({ pane: 'w1:p1' }) as { members: { name: string; pane?: string }[] };
+        expect(snap.members.find(m => m.name === 'parser')?.pane).toBe('hc:t42');
     });
 });

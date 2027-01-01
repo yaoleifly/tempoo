@@ -13,7 +13,6 @@ import me.yetone.alma.design.AlertButton
 import me.yetone.alma.design.IosAlert
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.IosRow
-import me.yetone.alma.design.IosSection
 import me.yetone.alma.design.IosToggle
 import me.yetone.alma.design.MenuItem
 import me.yetone.alma.design.SettingsGrid
@@ -23,22 +22,20 @@ import me.yetone.alma.networking.AppSettings
 import me.yetone.alma.support.Haptics
 
 @Composable
-internal fun FoldSection(app: AppModel) {
+internal fun FoldRows(app: AppModel) {
     val s = app.settings
-    IosSection {
-        MenuRow(
-            "Tool calls", s.toolCardDefaultExpand.label,
-            ToolExpand.entries.map { v ->
-                MenuItem(v.label, checked = v == s.toolCardDefaultExpand) {
-                    Haptics.selection()
-                    if (v != app.settings.toolCardDefaultExpand) app.setFold(FoldChange(tools = v))
-                }
-            },
-        )
-        IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
-            T("Fold thinking", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
-            IosToggle(s.autoCollapseReasoning, { Haptics.selection(); app.setFold(FoldChange(foldThinking = it)) })
-        }
+    MenuRow(
+        "Tool calls", s.toolCardDefaultExpand.label,
+        ToolExpand.entries.map { v ->
+            MenuItem(v.label, checked = v == s.toolCardDefaultExpand) {
+                Haptics.selection()
+                if (v != app.settings.toolCardDefaultExpand) app.setFold(FoldChange(tools = v))
+            }
+        },
+    )
+    IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
+        T("Fold thinking", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+        IosToggle(s.autoCollapseReasoning, { Haptics.selection(); app.setFold(FoldChange(foldThinking = it)) })
     }
     app.foldSettingsError?.let { why ->
         IosAlert("Couldn't save", why, listOf(AlertButton("OK", AlertButton.Role.Cancel)), onDismiss = { app.foldSettingsError = null })

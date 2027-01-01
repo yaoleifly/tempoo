@@ -108,6 +108,25 @@ final class AgentUnsentTests: XCTestCase {
         XCTAssertEqual(try field().text, "first message")
     }
 
+    /// A message taken back out of the queue has its files with it: a picture
+    /// is a tile until it is here, then what it is, or its name without one.
+    func testFilesComeBackWithTheWords() throws {
+        try open()
+        try type("and the next")
+        AgentUnsent.giveBack(.init(text: "look at these", attachments: ["/d/uploads/1.png", "/d/uploads/9/a b.pdf"].map(AgentComposer.Attachment.init(sent:)), focuses: true),
+                             to: pane.id, mac: MacScope.current)
+        let back = AgentComposerDrafts.load(pane.id, mac: MacScope.current).attachments
+        XCTAssertEqual(back.map(\.name), ["1.png", "a b.pdf"])
+        XCTAssertEqual(back.map(\.fetches), [true, false])
+        spin(0.5)
+        XCTAssertEqual(try field().text, "look at these\nand the next")
+        let kept = AgentComposerDrafts.load(pane.id, mac: MacScope.current).attachments
+        XCTAssertEqual(kept.map(\.path), ["/d/uploads/1.png", "/d/uploads/9/a b.pdf"])
+        XCTAssertEqual(kept.map(\.fetches), [false, false], "nothing to get it from here: its name")
+        try send()
+        XCTAssertEqual(backend.prompts, ["/d/uploads/1.png \"/d/uploads/9/a b.pdf\" look at these\nand the next"])
+    }
+
     func testInFrontOfWhatWasTypedSince() throws {
         try open()
         try type("first message")

@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import me.yetone.alma.agents.AdvancedSection
 import me.yetone.alma.app.AlmaApplication
 import me.yetone.alma.app.AppIconManager
 import me.yetone.alma.app.Appearance
@@ -89,6 +90,7 @@ private object SettingsPage {
     const val AGENTS = "coding.agents"
     const val QUOTA = "quota"
     const val USAGE = "usage"
+    const val SHARED_PAGES = "shared.pages"
     const val MODEL = "model."
 }
 
@@ -121,6 +123,7 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
             "codingagents" -> path.push(SettingsPage.AGENTS)
             "quota" -> path.push(SettingsPage.QUOTA)
             "usage" -> path.push(SettingsPage.USAGE)
+            "sharedpages" -> path.push(SettingsPage.SHARED_PAGES)
             "toolmodel" -> path.push(SettingsPage.MODEL + BackgroundModel.Tool.name)
             "translationmodel" -> path.push(SettingsPage.MODEL + BackgroundModel.Translation.name)
         }
@@ -162,6 +165,7 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
                         SettingsPage.AGENTS -> CodingAgentsSettings(app)
                         SettingsPage.QUOTA -> QuotaPage(app)
                         SettingsPage.USAGE -> UsagePage(app)
+                        SettingsPage.SHARED_PAGES -> SharedWebPagesSettings(app)
                         ProvidersStore.PAGE -> ProvidersSettings(app, providers)
                         ProvidersStore.ADD -> AddProviderPage(app, providers)
                         SettingsPage.BOTS -> me.yetone.alma.personal.BotsDirectoryPage(app) { tid ->
@@ -215,6 +219,7 @@ private fun SettingsRoot(
     // `@AppStorage`: the pickers bump these counters on every change.
     @Suppress("UNUSED_VARIABLE") val fontTick = TerminalFont.changed
     @Suppress("UNUSED_VARIABLE") val schemeTick = TerminalScheme.changed
+    var advanced by remember { mutableStateOf(false) }
     val fontTitle = TerminalFont.current.title
     val schemeTitle = TerminalScheme.title(TerminalScheme.choice)
     // The other paired devices: online or not, as the relay last said; asked
@@ -233,9 +238,15 @@ private fun SettingsRoot(
             Modifier.fillMaxSize().glassSource().verticalScroll(rememberScrollState())
                 .padding(top = SettingsGrid.sheetTop + SettingsGrid.navBarH + SettingsGrid.rootTop).iosBottomSafeArea(),
         ) {
+            // First, seen as Settings opens (X: @KoKoQwQ46).
+            if (app.api != null) IosSection {
+                Labeled("Quota left", "", disclosure = true) { push(SettingsPage.QUOTA) }
+                Labeled("Usage", "", separator = false, disclosure = true) { push(SettingsPage.USAGE) }
+            }
+
             IosSection(
-                header = if (pairings.size > 1) "Your Devices" else "Your Device",
-                footer = if (pairings.size > 1) "Alma shows one device at a time. Notifications arrive from all of them; tapping one opens its device." else null,
+                header = if (pairings.size > 1) "Your devices" else "Your device",
+                footer = if (pairings.size > 1) "Notifications arrive from all of them; tapping one opens its device." else null,
             ) {
                 pairings.forEach { p ->
                     val active = p.id == current?.id
@@ -277,80 +288,45 @@ private fun SettingsRoot(
                     }
                 }
                 IosRow(onClick = add, separator = pairings.size > 1) {
-                    IosLabel("Add a Device", "plus", IosFont.body, Theme.Text.primary, listRow = true)
+                    IosLabel("Add a device", "plus", IosFont.body, Theme.Text.primary, listRow = true)
                 }
                 if (pairings.size > 1) UpdateAllDevicesRow(app)
             }
 
             if (current != null) {
                 IosSection(header = if (pairings.size > 1) current.title else "Connection") {
+                    RelaySignInRow(app)
                     Labeled("Host", current.link.host)
                     Labeled("Encryption", if (current.link.e2e) "End-to-end" else "Transport only")
                     Labeled("Paired", dateTime(current.pairedAt))
                     DesktopUpdateRows(app)
                     IosRow(onClick = { forget(current) }, separator = false) {
-                        T("Forget This Device", IosFont.body, Sys.red)
-                    }
-                }
-            }
-
-            if (current != null) {
-                // Automatic: the LAN, then Tailscale, then the relay (iOS: Settings → Advanced).
-                IosSection {
-                    RoutePreferenceRow(separator = true)
-                    IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
-                        T("Local Wi-Fi notice", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
-                        IosToggle(me.yetone.alma.app.LocalRouteNotice.on, { me.yetone.alma.app.LocalRouteNotice.set(it) })
+                        T("Forget this device", IosFont.body, Sys.red)
                     }
                 }
             }
 
             IosSection(header = "Notifications", footer = notificationsFooter(app)) {
-                val leadRows = current != null
                 when {
                     status.isOn -> {
-                        NotifyRows(last = app.pushCapable != false && !leadRows)
-                        if (app.pushCapable == false) Labeled("Delivery", if (app.pushBlocked == "relay") "Not supported by this relay" else "Needs Remote Access", valueColor = Theme.Status.waiting, separator = leadRows)
+                        NotifyRows(last = app.pushCapable != false)
+                        if (app.pushCapable == false) Labeled("Delivery", if (app.pushBlocked == "relay") "Not supported by this relay" else "Needs Remote Access", valueColor = Theme.Status.waiting, separator = false)
                     }
                     status == NotificationStatus.Denied -> {
                         Labeled("Notifications", "Off")
-                        IosRow(onClick = { PushCenter.openSystemSettings() }, separator = leadRows) {
+                        IosRow(onClick = { PushCenter.openSystemSettings() }, separator = false) {
                             T("Turn on in Android Settings", IosFont.body, Theme.accent)
                         }
                     }
                     else -> {
                         val scope = rememberCoroutineScope()
-                        IosRow(onClick = { scope.launch { app.requestNotifications() } }, separator = leadRows) {
+                        IosRow(onClick = { scope.launch { app.requestNotifications() } }, separator = false) {
                             T("Enable notifications", IosFont.body, Theme.accent)
                         }
                     }
                 }
-                if (leadRows) LeadMuteRows(app)
             }
 
-            if (app.bots.supported) {
-                IosSection(header = "Personal Bots & Rooms") {
-                    val pending = app.bots.pendingProposals.size
-                    val subtitle = if (pending > 0) {
-                        when (L10n.lang) { "zh" -> L10n.zh("$pending 个新提案"); "ko" -> "새 제안 ${pending}개"; else -> "$pending new" }
-                    } else {
-                        "${app.bots.bots.size} bots · ${app.bots.rooms.size} rooms"
-                    }
-                    IosRow(onClick = { push(SettingsPage.BOTS) }, separator = false) {
-                        Sym("person.2", 17.dp, Theme.accent)
-                        Spacer(Modifier.width(10.dp))
-                        T("Bots & Rooms", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
-                        T(
-                            subtitle,
-                            IosFont.footnote,
-                            if (pending > 0) Theme.accent else Sys.secondaryLabel,
-                            maxLines = 1,
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Disclosure()
-                    }
-                }
-            }
             // What the phone shows of the computer on screen (ThreadsView):
             // herdr only opens on herdr, and Alma only can't open on it
             // (Discord: royce).
@@ -360,10 +336,11 @@ private fun SettingsRoot(
                 MenuRow(
                     "Use", PhoneUse.label(PhoneUse.choice),
                     PhoneUse.ALL.map { v -> MenuItem(PhoneUse.label(v), checked = v == PhoneUse.choice) { PhoneUse.set(v) } },
+                    separator = shownNow != PhoneUse.HERDR,
                 )
                 var launch by remember { mutableStateOf(me.yetone.alma.support.Defaults.string(LaunchPage.KEY) ?: LaunchPage.HOME) }
-                if (shownNow != PhoneUse.HERDR) IosRow(contentPadding = SettingsGrid.controlRowPadding) {
-                    T("Open at Launch", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                if (shownNow != PhoneUse.HERDR) IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
+                    T("Open at launch", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                     Box(Modifier.width(SettingsGrid.inlinePickerW)) {
                         SegmentedPicker(
                             if (shownNow == PhoneUse.BOTH) listOf(LaunchPage.HOME, LaunchPage.CHATS, LaunchPage.HERDR) else listOf(LaunchPage.HOME, LaunchPage.CHATS),
@@ -372,13 +349,6 @@ private fun SettingsRoot(
                             { launch = it; me.yetone.alma.support.Defaults.set(LaunchPage.KEY, it) },
                         )
                     }
-                }
-                // The computer's own setting (agents/HerdrSleepSetting.kt).
-                app.agents?.let { AgentSleepRow(it) }
-                // The hint over a working agent offering a game (X: @Orz_C).
-                IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
-                    T("Games hint", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
-                    IosToggle(!me.yetone.alma.agents.GamesHint.off, { me.yetone.alma.agents.GamesHint.turnOff(!it) })
                 }
             }
 
@@ -389,7 +359,7 @@ private fun SettingsRoot(
                 val projectsSort = me.yetone.alma.threads.ChatSortPrefs.projects(app)
                 val gtdSort = me.yetone.alma.threads.ChatSortPrefs.gtd
                 IosSection(
-                    header = "Chat Order",
+                    header = "Chats",
                     footer = if (projectsSort == me.yetone.alma.threads.ChatSort.Manual) "Keep the order you dragged chats into on your computer. Synced with desktop." else null,
                 ) {
                     for ((layout, title) in listOf(me.yetone.alma.threads.ThreadsLayout.Projects to "Projects", me.yetone.alma.threads.ThreadsLayout.Gtd to "GTD")) {
@@ -401,35 +371,40 @@ private fun SettingsRoot(
                                     Haptics.selection(); me.yetone.alma.threads.ChatSortPrefs.set(app, layout, o)
                                 }
                             },
-                            separator = layout == me.yetone.alma.threads.ThreadsLayout.Projects,
+                            separator = layout == me.yetone.alma.threads.ThreadsLayout.Projects || app.api != null,
                         )
                     }
-                }
-                IosSection(
-                    footer = "By default, only the main Lead chat appears in Unread; child chats stay expandable under it, and approval or question alerts always show. Synced with desktop.",
-                ) {
-                    IosRow(contentPadding = SettingsGrid.controlRowPadding) {
-                        T("Fold a Lead's Chats Under It", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
-                        IosToggle(app.foldLeadThreads, { Haptics.selection(); app.setFoldLeadThreads(it) })
-                    }
-                    IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
-                        T("Show Lead child chats in Unread", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
-                        IosToggle(app.showLeadChildrenInUnread, { Haptics.selection(); app.setShowLeadChildrenInUnread(it) })
-                    }
+                    if (app.api != null) FoldRows(app)
                 }
             }
 
-            if (app.api != null) FoldSection(app)
-
             IosSection {
-                Labeled("Quick Phrases", "", disclosure = true) { push(SettingsPage.PHRASES) }
-                Labeled("Skills", "", disclosure = true) { push(SettingsPage.SKILLS) }
-                if (app.api != null) Labeled("Features to Show", Feature.summary(app.settings.hiddenFeatures), Sys.secondaryLabel, disclosure = true) { push(SettingsPage.FEATURES) }
-                Labeled("Providers", "", separator = app.api != null, disclosure = true) { push(ProvidersStore.PAGE) }
-                if (app.api != null) Labeled("Coding Agents", "", disclosure = true) { push(SettingsPage.AGENTS) }
-                if (app.api != null) Labeled("Quota Left", "", disclosure = true) { push(SettingsPage.QUOTA) }
-                if (app.api != null) Labeled("Usage", "", disclosure = true) { push(SettingsPage.USAGE) }
-                if (app.api != null) BackgroundModelRow(app, BackgroundModel.Tool) { push(SettingsPage.MODEL + it.name) }
+                if (app.api != null) Labeled("Features to show", Feature.summary(app.settings.hiddenFeatures), disclosure = true) { push(SettingsPage.FEATURES) }
+                Labeled("Providers", "${app.models.size} models", separator = app.api != null || app.bots.supported, disclosure = true) { push(ProvidersStore.PAGE) }
+                if (app.api != null) Labeled("Coding agents", "", disclosure = true) { push(SettingsPage.AGENTS) }
+                if (app.bots.supported) {
+                    val pending = app.bots.pendingProposals.size
+                    val summary = if (pending > 0) {
+                        when (L10n.lang) { "zh" -> L10n.zh("$pending 个新提案"); "ko" -> "새 제안 ${pending}개"; else -> "$pending new" }
+                    } else {
+                        "${app.bots.bots.size} bots · ${app.bots.rooms.size} rooms"
+                    }
+                    Labeled("Bots & Rooms", summary, separator = app.api != null, disclosure = true) { push(SettingsPage.BOTS) }
+                }
+                if (app.api != null) {
+                    val sharedCount = me.yetone.alma.chat.CardShareStore.sharesFor(app.pairing?.id).size
+                    Labeled("Shared web pages", if (sharedCount > 0) "$sharedCount" else "", Sys.secondaryLabel, disclosure = true) {
+                        push(SettingsPage.SHARED_PAGES)
+                    }
+                }
+                me.yetone.alma.chat.ToolModeRefresh(app, me.yetone.alma.chat.ToolModes.NEW_CHAT)
+                val defaultMode = me.yetone.alma.chat.defaultToolModeShown(app)
+                if (app.api != null) BackgroundModelRow(app, BackgroundModel.Tool, separator = defaultMode != null) { push(SettingsPage.MODEL + it.name) }
+                defaultMode?.let { now ->
+                    MenuRow("Default permission mode", now.label, me.yetone.alma.chat.ToolMode.entries.map { m ->
+                        MenuItem(m.label, m.symbol, checked = m == now) { me.yetone.alma.chat.pickDefaultToolMode(app, m) }
+                    }, separator = false)
+                }
             }
 
             IosSection(header = "Appearance") {
@@ -443,7 +418,7 @@ private fun SettingsRoot(
                 }
                 ListSeparator(Modifier.padding(horizontal = SettingsGrid.cardPadX))
                 IosRow(Modifier.beforeTap(::warmAppIcons), onClick = { push(SettingsPage.APP_ICON) }) {
-                    T("App Icon", IosFont.body, Theme.Text.primary, maxLines = 1)
+                    T("App icon", IosFont.body, Theme.Text.primary, maxLines = 1)
                     Spacer(Modifier.width(SettingsGrid.valueGapX).weight(1f))
                     T(AppIconManager.current.title, IosFont.body, Sys.secondaryLabel, maxLines = 1)
                     Spacer(Modifier.width(SettingsGrid.inlineGapX))
@@ -453,7 +428,7 @@ private fun SettingsRoot(
                 }
                 // Text Size (Discord: Sam, EC): every text in Alma a step smaller or larger.
                 Column(Modifier.fillMaxWidth().padding(SettingsGrid.pickerRowPadding)) {
-                    T("Text Size", IosFont.body, Theme.Text.primary, Modifier.padding(bottom = 10.dp), maxLines = 1)
+                    T("Text size", IosFont.body, Theme.Text.primary, Modifier.padding(bottom = 10.dp), maxLines = 1)
                     SegmentedPicker(
                         me.yetone.alma.design.TextSize.entries.toList(), me.yetone.alma.design.TextSizePref.current,
                         { it.title },
@@ -465,20 +440,15 @@ private fun SettingsRoot(
                     T("System font", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                     IosToggle(me.yetone.alma.design.SystemFont.on, { me.yetone.alma.design.SystemFont.set(it) })
                 }
-                IosRow(contentPadding = SettingsGrid.controlRowPadding) {
+                val effects = me.yetone.alma.design.VisualEffects.on
+                IosRow(separator = effects, contentPadding = SettingsGrid.controlRowPadding) {
                     T("Visual effects", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
-                    IosToggle(me.yetone.alma.design.VisualEffects.on, { me.yetone.alma.design.VisualEffects.set(it) })
+                    IosToggle(effects, { me.yetone.alma.design.VisualEffects.set(it) })
                 }
                 // The water alone (design/Effects.kt: ChatWater).
-                IosRow(contentPadding = SettingsGrid.controlRowPadding) {
-                    val effects = me.yetone.alma.design.VisualEffects.on
-                    T("Chat water", IosFont.body, if (effects) Theme.Text.primary else Theme.Text.tertiary, Modifier.weight(1f), maxLines = 1)
-                    IosToggle(me.yetone.alma.design.ChatWater.on, { me.yetone.alma.design.ChatWater.set(it) }, enabled = effects)
-                }
-                // Off, list rows don't swipe; long-press keeps their actions (Discord: SleepyJoe).
-                IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
-                    T("Swipe actions", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
-                    IosToggle(me.yetone.alma.design.SwipeActions.on, { me.yetone.alma.design.SwipeActions.set(it) })
+                if (effects) IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
+                    T("Chat water", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                    IosToggle(me.yetone.alma.design.ChatWater.on, { me.yetone.alma.design.ChatWater.set(it) })
                 }
             }
 
@@ -495,7 +465,7 @@ private fun SettingsRoot(
 
             IosSection(
                 header = "Terminal",
-                footer = "Type a whole line on the phone and send it with Return, for slow connections. Off, every key goes to the computer as you press it, for programs like vim.",
+                footer = "Type a whole line, then send it with Return. Off, every key goes to the computer as you press it.",
             ) {
                 Labeled("Font", fontTitle, disclosure = true) { push(SettingsPage.FONT) }
                 Labeled("Color scheme", schemeTitle, disclosure = true) { push(SettingsPage.SCHEME) }
@@ -504,27 +474,6 @@ private fun SettingsRoot(
                 IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
                     T("Line input", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                     IosToggle(me.yetone.alma.artifacts.TerminalInput.lineMode, { me.yetone.alma.artifacts.TerminalInput.setLineMode(it) })
-                }
-            }
-
-            // The Mac makes a display at the phone's shape for it: no black
-            // bars. Off, or when the Mac can't, the picture is the Mac's own
-            // display, as before (iOS: Settings → Advanced).
-            val fitError = me.yetone.alma.artifacts.ScreenFitPhone.error
-            IosSection(header = "Remote screen", footer = if (me.yetone.alma.artifacts.ScreenFitPhone.on) fitError else null) {
-                IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
-                    T("Fit to phone screen", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
-                    IosToggle(me.yetone.alma.artifacts.ScreenFitPhone.on, { me.yetone.alma.artifacts.ScreenFitPhone.set(it) })
-                }
-                if (me.yetone.alma.artifacts.ScreenFitPhone.on) {
-                    // Nimvo's sizes: the same shape, more or less room (iOS: Display size).
-                    Box(Modifier.fillMaxWidth().padding(SettingsGrid.pickerRowPadding)) {
-                        SegmentedPicker(
-                            me.yetone.alma.artifacts.ScreenFitSize.entries.toList(), me.yetone.alma.artifacts.ScreenFitPhone.size,
-                            { it.title },
-                            { me.yetone.alma.artifacts.ScreenFitPhone.chooseSize(it) },
-                        )
-                    }
                 }
             }
 
@@ -540,6 +489,8 @@ private fun SettingsRoot(
                 }
             }
 
+            AdvancedSection(advanced, { advanced = !advanced }) { AdvancedRows(app, paired = current != null, push) }
+
             IosSection(header = "About") {
                 VersionRow()
                 UpdateRow()
@@ -547,7 +498,6 @@ private fun SettingsRoot(
                     T("Download updates on Wi-Fi", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                     IosToggle(AppUpdate.autoDownload, { AppUpdate.autoDownload = it })
                 }
-                Labeled("Models available", "${app.models.size}")
                 IosRow(onClick = { push(SettingsPage.LOG) }, separator = false) {
                     T("Connection log", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                     Disclosure()
@@ -593,7 +543,8 @@ private fun StatusText(app: AppModel) {
             null -> "Connected" to Theme.accent
         }
         ConnectionStatus.Connecting -> "Connecting…" to Sys.secondaryLabel
-        is ConnectionStatus.Offline -> s.reason to Theme.Status.waiting
+        // One line: the row under Connection has the rest.
+        is ConnectionStatus.Offline -> ((if (app.relaySignInBlocks) app.relaySignIn?.title else null) ?: s.reason) to Theme.Status.waiting
         ConnectionStatus.Unpaired -> "Not paired" to Sys.secondaryLabel
     }
     T(text, IosFont.footnote, color, maxLines = 1)
@@ -654,9 +605,9 @@ private fun UpdateRow() {
         if (release != null) AppUpdate.update(release) else scope.launch { AppUpdate.check(manual = true) }
     }) {
         val title = when {
-            release == null -> "Check for Updates"
+            release == null -> "Check for updates"
             AppUpdate.failed -> "Download ${release.version}"
-            AppUpdate.ready || AppUpdate.installing -> "Restart to Update"
+            AppUpdate.ready || AppUpdate.installing -> "Restart to update"
             else -> "Update to ${release.version}"
         }
         T(title, IosFont.body, Theme.accent, Modifier.weight(1f), maxLines = 1)
@@ -757,32 +708,82 @@ private fun NotifyRows(last: Boolean) {
         separator = on || !last,
     )
     if (!on) return
-    IosRow(contentPadding = SettingsGrid.controlRowPadding) {
+    IosRow(separator = !last, contentPadding = SettingsGrid.controlRowPadding) {
         T("Sound", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
         IosToggle(p.sound, { me.yetone.alma.app.NotifySettings.set(p.copy(sound = it)) })
     }
-    MenuRow(
-        "Frequency", me.yetone.alma.app.NotifySettings.batchLabel(p.batch),
-        me.yetone.alma.app.NotifyPrefs.BATCHES.map { m ->
-            MenuItem(me.yetone.alma.app.NotifySettings.batchLabel(m), checked = m == p.batch) { me.yetone.alma.app.NotifySettings.set(p.copy(batch = m)) }
-        },
-        separator = !last,
-    )
 }
 
-/**
- * Settings → Notifications: a Lead's child threads, read by the computer for
- * its pushes (server lead_mute.go). iOS: SettingsView's Notifications section.
- */
+/** What is seldom changed, in the order of iOS's Settings → Advanced. */
 @Composable
-private fun LeadMuteRows(app: AppModel) {
+private fun AdvancedRows(app: AppModel, paired: Boolean, push: (String) -> Unit) {
+    Labeled("Quick phrases", "", disclosure = true) { push(SettingsPage.PHRASES) }
+    Labeled("Skills", "", disclosure = true) { push(SettingsPage.SKILLS) }
+    if (paired) LeadRows(app)
+    // Off, list rows don't swipe; long-press keeps their actions (Discord: SleepyJoe).
+    IosRow(contentPadding = SettingsGrid.controlRowPadding) {
+        T("Swipe actions", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+        IosToggle(me.yetone.alma.design.SwipeActions.on, { me.yetone.alma.design.SwipeActions.set(it) })
+    }
+    // The Mac makes a display at the phone's shape for it: no black bars.
+    // Off, or when the Mac can't, the picture is the Mac's own display, as
+    // before.
+    val fit = me.yetone.alma.artifacts.ScreenFitPhone
+    val fitError = if (fit.on) fit.error else null
+    IosRow(contentPadding = SettingsGrid.controlRowPadding) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SettingsGrid.subtitleGapY)) {
+            T("Fit to phone screen", IosFont.body, Theme.Text.primary, maxLines = 1)
+            T(fitError ?: "Remote screen", IosFont.footnote, if (fitError != null) Theme.Status.waiting else Sys.secondaryLabel)
+        }
+        IosToggle(fit.on, { fit.set(it) })
+    }
+    // Nimvo's sizes: the same shape, more or less room.
+    if (fit.on) MenuRow(
+        "Display size", fit.size.title,
+        me.yetone.alma.artifacts.ScreenFitSize.entries.map { z -> MenuItem(z.title, checked = z == fit.size) { fit.chooseSize(z) } },
+    )
+    // Non-urgent ones wait and arrive as one summary.
+    val notify = me.yetone.alma.app.NotifySettings.prefs
+    if (app.notificationStatus.isOn && notify.level != me.yetone.alma.app.NotifyLevel.Off) MenuRow(
+        "Notification frequency", me.yetone.alma.app.NotifySettings.batchLabel(notify.batch),
+        me.yetone.alma.app.NotifyPrefs.BATCHES.map { m ->
+            MenuItem(me.yetone.alma.app.NotifySettings.batchLabel(m), checked = m == notify.batch) { me.yetone.alma.app.NotifySettings.set(notify.copy(batch = m)) }
+        },
+    )
+    // The computer's own setting (agents/HerdrSleepSetting.kt).
+    app.agents?.let { AgentSleepRow(it) }
+    // The hint over a working agent offering a game (X: @Orz_C).
+    IosRow(separator = paired, contentPadding = SettingsGrid.controlRowPadding) {
+        T("Games hint", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+        IosToggle(!me.yetone.alma.agents.GamesHint.off, { me.yetone.alma.agents.GamesHint.turnOff(!it) })
+    }
+    if (!paired) return
+    // Automatic: the LAN, then Tailscale, then the relay.
+    RoutePreferenceRow(separator = true)
+    IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
+        T("Local Wi-Fi notice", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+        IosToggle(me.yetone.alma.app.LocalRouteNotice.on, { me.yetone.alma.app.LocalRouteNotice.set(it) })
+    }
+}
+
+/** How a Lead's child chats show in the list, and whether they notify: read
+ *  by the computer for its pushes (server lead_mute.go). */
+@Composable
+private fun LeadRows(app: AppModel) {
+    IosRow(contentPadding = SettingsGrid.controlRowPadding) {
+        T("Fold a Lead's chats under it", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
+        IosToggle(app.foldLeadThreads, { Haptics.selection(); app.setFoldLeadThreads(it) })
+    }
+    IosRow(contentPadding = SettingsGrid.controlRowPadding) {
+        T("Show Lead child chats in Unread", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
+        IosToggle(app.showLeadChildrenInUnread, { Haptics.selection(); app.setShowLeadChildrenInUnread(it) })
+    }
     val mute = app.muteLeadChildNotifications
-    IosRow(separator = mute, contentPadding = SettingsGrid.controlRowPadding) {
+    IosRow(contentPadding = SettingsGrid.controlRowPadding) {
         T("Mute Lead child threads", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
         IosToggle(mute, { Haptics.selection(); app.setMuteLeadChildNotifications(it) })
     }
-    if (!mute) return
-    IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
+    if (mute) IosRow(contentPadding = SettingsGrid.controlRowPadding) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SettingsGrid.subtitleGapY)) {
             T("Still notify when a child needs me", IosFont.body, Theme.Text.primary, maxLines = 2)
             T("Approvals, questions and errors", IosFont.footnote, Sys.secondaryLabel, maxLines = 2)
@@ -853,7 +854,7 @@ private fun Labeled(
     IosRow(onClick = onClick, separator = separator) {
         T(title, IosFont.body, Theme.Text.primary, maxLines = 1)
         Spacer(Modifier.width(SettingsGrid.valueGapX).weight(1f))
-        T(value, IosFont.body, if (valueColor == Color.Unspecified) Theme.Text.primary else valueColor, maxLines = 1)
+        T(value, IosFont.body, if (valueColor == Color.Unspecified) Sys.secondaryLabel else valueColor, maxLines = 1)
         if (disclosure) {
             Spacer(Modifier.width(SettingsGrid.accessoryGapX))
             Disclosure()
@@ -967,7 +968,7 @@ private fun SettingsPageFrame(title: String, trailing: @Composable RowScope.() -
 private fun TerminalFontPicker() {
     var selected by remember { mutableStateOf(TerminalFont.current) }
 
-    SettingsPageScaffold("Terminal Font") {
+    SettingsPageScaffold("Terminal font") {
         IosSection(footer = "Every face has the Nerd Font symbols, so a prompt that draws icons on your computer draws them here too.") {
             val faces = TerminalFont.entries
             faces.forEachIndexed { i, face ->
@@ -1042,11 +1043,11 @@ private fun TerminalSchemePicker() {
         else -> TerminalScheme.base46(macName)?.title ?: "The computer's theme is not here yet"
     }
 
-    SettingsListScaffold("Color Scheme") {
+    SettingsListScaffold("Color scheme") {
         item {
-            IosSection(footer = "Same as Computer paints the theme the computer has chosen for this appearance, so both terminals look alike.") {
+            IosSection(footer = "Same as computer paints the theme the computer has chosen for this appearance, so both terminals look alike.") {
                 row(
-                    TerminalScheme.Choice.Mac, "Same as Computer", macSubtitle,
+                    TerminalScheme.Choice.Mac, "Same as computer", macSubtitle,
                     TerminalScheme.base46(macName) ?: TerminalScheme.alma(dark), separator = true,
                 )
                 row(TerminalScheme.Choice.Alma, "Alma", "Follows this device's appearance", TerminalScheme.alma(dark), separator = false)
@@ -1235,7 +1236,7 @@ private fun QuickPhrasesEditor() {
         phrases = list
         me.yetone.alma.chat.QuickPhrases.set(list)
     }
-    SettingsPageScaffold("Quick Phrases") {
+    SettingsPageScaffold("Quick phrases") {
         val sends = me.yetone.alma.chat.QuickPhrases.sends
         IosSection(footer = if (sends) "Hold Send, slide up to a phrase and let go to send it." else "Hold Send, slide up to a phrase and let go to put it in the message.") {
             phrases.forEachIndexed { i, p ->
@@ -1282,7 +1283,7 @@ private fun QuickPhrasesEditor() {
         }
         IosSection {
             IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
-                T("Send Right Away", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                T("Send right away", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                 IosToggle(sends, { Haptics.selection(); me.yetone.alma.chat.QuickPhrases.sends = it })
             }
         }
@@ -1291,7 +1292,7 @@ private fun QuickPhrasesEditor() {
                 IosRow(separator = false, onClick = {
                     me.yetone.alma.chat.QuickPhrases.set(null)
                     phrases = me.yetone.alma.chat.QuickPhrases.phrases
-                }) { T("Restore Defaults", IosFont.body, Theme.accent) }
+                }) { T("Restore defaults", IosFont.body, Theme.accent) }
             }
         }
     }
@@ -1305,7 +1306,7 @@ private fun TerminalTextSizeRow() {
     val prefs = me.yetone.alma.agents.AgentScreenPrefs
     val size = prefs.fontSize
     IosRow(contentPadding = SettingsGrid.controlRowPadding) {
-        T("Text Size", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+        T("Text size", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
         T("${size.roundToInt()} pt", IosFont.body.copy(fontFeatureSettings = "tnum"), Sys.secondaryLabel, Modifier.padding(end = 12.dp), maxLines = 1)
         Row(
             Modifier.height(32.dp).clip(RoundedCornerShape(8.dp)).background(Sys.tertiaryFill),
@@ -1317,13 +1318,13 @@ private fun TerminalTextSizeRow() {
                 Modifier.size(width = 47.dp, height = 32.dp).alpha(if (smaller) 1f else 0.3f)
                     .pressable(enabled = smaller) { Haptics.selection(); prefs.updateFontSize(me.yetone.alma.agents.TerminalTextSize.stepped(size, -1)) },
                 contentAlignment = Alignment.Center,
-            ) { Sym("minus", 15.dp, Theme.Text.primary, contentDescription = "Smaller Text") }
+            ) { Sym("minus", 15.dp, Theme.Text.primary, contentDescription = "Smaller text") }
             Box(Modifier.size(width = 1.dp, height = 18.dp).background(Sys.separator))
             Box(
                 Modifier.size(width = 47.dp, height = 32.dp).alpha(if (larger) 1f else 0.3f)
                     .pressable(enabled = larger) { Haptics.selection(); prefs.updateFontSize(me.yetone.alma.agents.TerminalTextSize.stepped(size, 1)) },
                 contentAlignment = Alignment.Center,
-            ) { Sym("plus", 15.dp, Theme.Text.primary, contentDescription = "Larger Text") }
+            ) { Sym("plus", 15.dp, Theme.Text.primary, contentDescription = "Larger text") }
         }
     }
 }

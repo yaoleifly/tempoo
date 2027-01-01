@@ -13,10 +13,7 @@ import (
 // cmpQueueDrag is the value a queued row drags (its id).
 type cmpQueueDrag string
 
-type (
-	cmpGripKey  struct{}
-	cmpTrashKey struct{}
-)
+type cmpGripKey struct{}
 
 // cmpQueuePanel is Chat.tsx's queued-messages indicator over the
 // composer: the count with send-now, then the rows (drag to reorder,
@@ -54,9 +51,13 @@ func (a *App) cmpQueuePanel(c *ui.Context, p *theme.Palette, key string) {
 	})
 }
 
+// cmpQueueRow is one queued message. Everything in it is centred on one
+// line, whatever its own height (Steer grows with ui.density), and its
+// columns are the header's: the grip is as wide as the clock, the delete
+// as wide as send-now.
 func (a *App) cmpQueueRow(c *ui.Context, p *theme.Palette, key string, m *cmpQueued, last, generating bool) {
 	editing := a.cmp.editID == m.id
-	row := ui.Row(c).Padding(6.5, 9.75).Gap(6.5).AlignItems(ui.Start)
+	row := ui.Row(c).Padding(4.875, 9.75).Gap(6.5).AlignItems(ui.Center)
 	if !last {
 		row.BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.2))
 	}
@@ -83,9 +84,12 @@ func (a *App) cmpQueueRow(c *ui.Context, p *theme.Palette, key string, m *cmpQue
 	}
 	hovered := row.Hovered()
 	row.Children(func() {
-		gr := ui.Box(c).Margin(1.625, 0, 0, 0).Padding(1.625).Radius(radiusXs).Shrink(0).Tooltip(i18n.T("common.dragToReorder", "Drag to reorder"))
+		// As tall as Steer, which comes and goes with the turn, so the row
+		// keeps its height.
+		drag := i18n.T("common.dragToReorder", "Drag to reorder")
+		gr := ui.Row(c).Size(13, polDenSmH()).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Label(drag).Tooltip(drag)
 		o := float32(0)
-		if hovered {
+		if hovered && !editing { // an edited row doesn't drag
 			o = 1
 		}
 		gr.Opacity(fadeValue(gr, cmpGripKey{}, o, hoverDuration)).Children(func() {
@@ -119,7 +123,7 @@ func (a *App) cmpQueueRow(c *ui.Context, p *theme.Palette, key string, m *cmpQue
 		}
 		label := ux25QueueLabel(m) // ux25_queuepics.go
 		a.ux25QueueThumbs(c, p, key, m)
-		eb := ui.ButtonBase(c).Grow(1).Shrink(1).MinWidth(0).Cursor(ui.CursorText).Label(ux25Or(label, i18n.T("chat.queuedMessages.clickToEdit", "Click to edit"))).Tooltip(i18n.T("chat.queuedMessages.clickToEdit", "Click to edit")).Children(func() {
+		eb := ui.ButtonBase(c).Grow(1).Shrink(1).MinWidth(0).MinHeight(iconBtn).Padding(1.625, 0).Cursor(ui.CursorText).Label(ux25Or(label, i18n.T("chat.queuedMessages.clickToEdit", "Click to edit"))).Tooltip(i18n.T("chat.queuedMessages.clickToEdit", "Click to edit")).Children(func() {
 			if label != "" {
 				ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(2).Ellipsis("…").Grow(1)
 			}
@@ -134,16 +138,9 @@ func (a *App) cmpQueueRow(c *ui.Context, p *theme.Palette, key string, m *cmpQue
 				a.cmpSteer(key, m.id)
 			}
 		}
-		tb := ui.ButtonBase(c).Shrink(0).Padding(3.25).Radius(9).Label(i18n.T("common.delete", "Delete"))
-		fg := p.MutedForeground
-		if tb.Hovered() {
-			tb.Background(p.Destructive.Alpha(0.1))
-			fg = p.Destructive
-		}
-		fg = fadeColor(tb, cmpTrashKey{}, fg, hoverDuration)
-		tb.Transition(colorFade(hoverDuration)).Children(func() {
-			ui.Icon(c, luTrash2).Size(11.375, 11.375).TextColor(fg)
-		})
+		// No tooltip: it would cover send-now, right above.
+		tb := ghostIcon{w: iconBtn, radius: iconBtn / 2, icon: 13, fg: p.MutedForeground, hoverFg: p.Destructive, hoverBg: p.Destructive.Alpha(0.1), noTip: true}.
+			build(c, p, luTrash2, i18n.T("common.delete", "Delete"))
 		if tb.Clicked() {
 			a.cmpQueueRemove(key, m.id)
 		}

@@ -45,7 +45,8 @@ enum ChatListSort: String, CaseIterable, Sendable {
 struct ChatSortPicker: View {
     @AppEnvironment private var app
     let layout: ThreadsLayout
-    /// Settings names the layout; a menu says what the submenu does.
+    /// Settings names the layout, and shows the order in words as its other
+    /// rows do; a menu says what the submenu does.
     var title: String? = nil
     @AppStorage(ChatListSort.projectsKey) private var projectsRaw: String?
     @AppStorage(ChatListSort.gtdKey) private var gtdRaw: String?
@@ -71,13 +72,18 @@ struct ChatSortPicker: View {
     }
 
     var body: some View {
-        Picker(selection: selection) {
-            ForEach(options, id: \.self) { s in
-                Label(s.label, systemImage: s.symbol).tag(s)
+        if let title {
+            // The list's own style, whose value is grey as in the rows around it.
+            Picker(title, selection: selection) {
+                ForEach(options, id: \.self) { Text($0.label).tag($0) }
             }
-        } label: {
-            if let title { Text(title) } else { Label("Sort Chats", systemImage: "arrow.up.arrow.down") }
+        } else {
+            Picker(selection: selection) {
+                ForEach(options, id: \.self) { Label($0.label, systemImage: $0.symbol).tag($0) }
+            } label: {
+                Label("Sort Chats", systemImage: "arrow.up.arrow.down")
+            }
+            .pickerStyle(.menu)
         }
-        .pickerStyle(.menu)
     }
 }

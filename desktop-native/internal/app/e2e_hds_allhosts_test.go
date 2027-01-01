@@ -54,8 +54,9 @@ func TestE2EHdsAllHosts(t *testing.T) {
 		}
 		sel := a.hdsSelected()
 		ui.Column(c).Width(280).FillHeight().Background(pal.Sidebar).Children(func() {
-			a.hdsHeader(c, pal, sel)
+			hdsTestHead(a, c, pal, sel)
 			a.hdsNav(c, pal, sel)
+			hdsTestFoot(a, c, pal, sel)
 		})
 	})
 	a.post = func(fn func()) { p.post(func() { fn(); tt.Frame() }) }
@@ -90,10 +91,10 @@ func TestE2EHdsAllHosts(t *testing.T) {
 	hdtSettle(p, tt, 1200*time.Millisecond)
 	tt.Move(270, 890)
 	hdtSettle(p, tt, 300*time.Millisecond)
-	if !tt.HasText("All computers") || !tt.HasText("This Mac") || !tt.HasText("Studio") {
+	if !tt.HasText("All computers") || !tt.HasText(hdsHostName(nil)) || !tt.HasText("Studio") {
 		t.Fatalf("header or sections missing: %q", tt.Texts())
 	}
-	local, _ := tt.Find("This Mac")
+	local, _ := tt.Find(hdsHostName(nil))
 	studio, _ := tt.Find("Studio")
 	all := tt.FindAll(row)
 	first, last := all[0], all[len(all)-1]
@@ -108,7 +109,7 @@ func TestE2EHdsAllHosts(t *testing.T) {
 	for end := time.Now().Add(5 * time.Second); ; {
 		hdtSettle(p, tt, 200*time.Millisecond)
 		pn, ok := tt.Find("Pinned")
-		mac, _ := tt.Find("This Mac")
+		mac, _ := tt.Find(hdsHostName(nil))
 		ys := map[float32]bool{}
 		for _, r := range tt.FindAll(row) {
 			if ok && pn.Y < r.Y && r.Y < mac.Y {
@@ -149,7 +150,7 @@ func TestE2EHdsAllHosts(t *testing.T) {
 		t.Fatal(err)
 	}
 	hdtSettle(p, tt, 500*time.Millisecond)
-	ms := tt.FindAll("This Mac")
+	ms := tt.FindAll(hdsHostName(nil))
 	if len(ms) == 0 {
 		t.Fatalf("no menu: %q", tt.Texts())
 	}

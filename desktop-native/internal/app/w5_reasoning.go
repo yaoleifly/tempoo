@@ -123,7 +123,7 @@ func (a *App) w5Reasoning(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 
 	ui.Column(c.Key("w5reason:" + key)).Children(func() {
 		// CollapsibleTrigger
-		trig := ui.Row(c).Padding(6.5, 0).Gap(6.5).AlignItems(ui.Center).AlignSelf(ui.Start).Cursor(ui.CursorPointer)
+		trig := ui.Row(c).Height(chatLine).Gap(6.5).AlignItems(ui.Center).AlignSelf(ui.Start).Cursor(ui.CursorPointer)
 		fg := p.MutedForeground.Alpha(.7)
 		if trig.Hovered() {
 			fg = p.MutedForeground
@@ -150,24 +150,21 @@ func (a *App) w5Reasoning(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 			ch.Children(func() { ui.Icon(c, luChevronDown).Size(13, 13).TextColor(fg) })
 		})
 		a.msgCollapse(c, "w5rbody:"+key, b.open, func() {
-			body := ui.Column(c.Key("w5rbody")).Margin(13, 0, 0, 0).PaddingStart(13).BorderWidth(0, 0, 0, 2).BorderColor(w5Gray300()).Gap(6.5)
+			// The same rail as a run of steps (messages_activity.go).
+			body := ui.Column(c.Key("w5rbody")).Margin(chatStep, 0, chatStepEnd, 0).PaddingStart(13).BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(.7)).Gap(chatStep)
 			body.Children(func() {
 				shown, cut := msgCapText(rp.Text) // msg_huge.go
 				markdown.View(c, shown, a.w5ReasonOptions(p))
 				if cut {
 					a.msgHugeNote(c, p, p.MutedForeground, m.ID+"-r"+itoa(g.start), shown, rp.Text)
 				}
-				ui.Box(c).Margin(6.5, 0, 0, 0).AlignSelf(ui.Start).MaxWidthPercent(100).Children(func() {
+				ui.Box(c).AlignSelf(ui.Start).MaxWidthPercent(100).Children(func() {
 					a.msgImage(c, p, ts, ip.URL, ip.Filename, 208, 8.125, true)
 				})
 			})
 		})
 	})
 }
-
-// w5Gray300 is Tailwind's gray-300 (oklch(87.2% .01 258.338)), the same
-// in both themes.
-func w5Gray300() ui.Color { return ui.Hex("#d1d5dc") }
 
 // w5ReasonOptions is the reasoning's markdown: text-sm in the popover's
 // foreground, rebuilt when the reply's markdown theme is.

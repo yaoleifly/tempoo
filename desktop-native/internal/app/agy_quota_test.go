@@ -101,7 +101,7 @@ func TestAgyQuotaBox(t *testing.T) {
 	st.agyQuota = agyQuotaState{}
 	tt.Frame()
 	run(func() bool { return !st.agyQuota.loading && st.agyQuota.asked })
-	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "Couldn't read agy usage") {
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "Couldn’t read agy’s usage") {
 		t.Errorf("no failure message: %v", tt.Texts())
 	}
 
@@ -113,7 +113,7 @@ func TestAgyQuotaBox(t *testing.T) {
 	if calls != before || st.agyQuota.asked {
 		t.Error("a non-agy ACP provider asked agy for its quota")
 	}
-	if strings.Contains(strings.Join(tt.Texts(), "\n"), "Usage Quota") {
+	if strings.Contains(strings.Join(tt.Texts(), "\n"), "Usage quota") {
 		t.Error("a non-agy ACP provider shows a quota box")
 	}
 }
@@ -169,7 +169,7 @@ func TestCCQuotaBox(t *testing.T) {
 	tt.Frame()
 	run(func() bool { return !st.ccQuota.loading && st.ccQuota.asked })
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"Usage Quota", "5-hour", "42%", "7-day", "17%"} {
+	for _, want := range []string{"Usage quota", "5-hour", "58% left", "7-day", "83% left"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("missing %q in\n%s", want, texts)
 		}

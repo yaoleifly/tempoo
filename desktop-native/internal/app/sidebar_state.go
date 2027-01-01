@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // sbState is the sidebar's own state: the persisted width, the caches the
@@ -20,6 +21,10 @@ type sbState struct {
 	pers   sbPersonal               // sidebar_personal.go: Alma's own conversation, pinned on top
 	sz     ux28Snooze               // ux28_snooze.go: snoozed threads
 	bg     bgRunShelf               // ux_bg_runs.go: tucked metadata.personalRun sessions
+	// rowUnder: the chat being drawn stands under a group's header
+	// (sidebar_head.go), so its star takes the header's icon column.
+	rowUnder bool
+
 	foot   map[sbFootKey]*sbFootFit // sx_sidebar.go: the footers' pills, icons alone when they do not fit
 	footIn *sbFootFit
 	quota     quotaGlance     // quota_glance.go: what is left on each account, in the foot
@@ -28,11 +33,19 @@ type sbState struct {
 	inited    bool
 
 	toolGrants map[string]bool // chat_grants.go: chats with "Allow in This Chat" standing
+	// chat_grants.go: the permission modes of the chats with their own (nil:
+	// this server knows none), that of all others ("": this server has no
+	// such setting), which chats' tools ask at all as far as asked, and a
+	// count of the changes made here.
+	toolModes   map[string]string
+	toolDefault string
+	toolAsks    map[string]bool
+	toolModeGen int
 
 	// The thread lists' sliding selections (mg_glide.go), one a mode: the
 	// modes cross-fade, built together. glideIn is the one whose list is
 	// building its rows.
-	glide, gtdGlide, projGlide navGlide
+	glide, gtdGlide, projGlide, smartGlide navGlide
 	glideIn                    *navGlide
 
 	// width is settings.ui.sidebarWidth (200–500); resizing drags it.
@@ -114,6 +127,9 @@ type sbState struct {
 	gtdMenuPres presence
 	settingsVer int
 
+	// Smart classification mode (sidebar_smart.go).
+	smart sbSmartState
+
 	// Menus and confirms.
 	menu       *sbMenuState
 	menuShown  sbMenuState
@@ -134,6 +150,9 @@ type sbState struct {
 	wsDelPres  presence
 	wsMenu     *sbWsMenuState
 	wsMenuPres presence
+	undo       *sbUndoEntry
+	undoSeq    int
+	gtdArchive sbGtdArchiveConfirm
 	wsMenuLast sbWsMenuState
 
 	// Thread groups (sb_groups.go): collapsed group IDs, Simple mode items,
@@ -262,6 +281,19 @@ func (a *App) sbInit() {
 		}
 		if i >= 0 && i < len(a.sb.gtdItems) {
 			return a.sb.gtdItems[i].key
+		}
+		return i
+	}
+	s.smart.list.KeepOffset = true
+	s.smart.list.Key = func(i int) any {
+		if lead := a.sb.smart.lead; lead > 0 {
+			if i == 0 {
+				return "sb-smart-top"
+			}
+			i -= lead
+		}
+		if i >= 0 && i < len(a.sb.smart.items) {
+			return a.sb.smart.items[i].key
 		}
 		return i
 	}
@@ -525,7 +557,7 @@ func (a *App) sbFetchThreads() {
 		ts, err := c.Threads(a.ctx, ext)
 		a.update(func() {
 			if err != nil {
-				a.showError("Couldn't load chats: " + err.Error())
+				a.showError(i18n.T("errors.loadChats", "Couldn't load chats: {{error}}", "error", err.Error()))
 				return
 			}
 			live := ts[:0:0]
@@ -613,6 +645,8 @@ type sbMeta struct {
 	snoozedUntil        time.Time
 	snoozeReason        string
 	BotDm               string         // the bot whose chat it is or was (bots_new_chat.go)
+	CronFor             string         // the conversation a routine's run belongs to (cron_postback.go)
+	CronFollowUp        bool           // a routine's run the person wrote in: listed (X: @bxgz233)
 	chatWindows         map[string]any // read only: chatview_gauge_chatwin.go
 }
 
@@ -649,6 +683,8 @@ func sbThreadMeta(t *api.Thread) sbMeta {
 		AutoSettleOff   bool            `json:"autoSettleOff"`
 		ThreadGroup     *sbThreadGroup  `json:"threadGroup"`
 		IsCron          any             `json:"isCron"`
+		CronFor         any             `json:"cronFor"`
+		CronFollowUp    any             `json:"cronFollowUp"`
 		ShowHiddenFiles bool            `json:"showHiddenFiles"`
 		TeamChannel     json.RawMessage `json:"teamChannel"`
 		BotLane         json.RawMessage `json:"botLane"`
@@ -673,6 +709,10 @@ func sbThreadMeta(t *api.Thread) sbMeta {
 	if b, ok := raw.IsCron.(bool); ok {
 		m.IsCron = b
 	}
+	if id, ok := raw.CronFor.(string); ok && m.IsCron {
+		m.CronFor = id
+	}
+	m.CronFollowUp = m.IsCron && raw.CronFollowUp == true
 	if err == nil {
 		switch v := raw.IsCron.(type) {
 		case nil:
@@ -1020,8 +1060,11 @@ func (a *App) sbFreePinSlot() int {
 }
 
 // sbNavigateRelative is app:nextThread / app:previousThread (Ctrl+Tab):
-// through the visible list with wrap-around.
+// through the visible list with wrap-around, agents too.
 func (a *App) sbNavigateRelative(dir int) {
+	if a.ux3Step(dir) { // ux3_jump.go
+		return
+	}
 	vis := a.sbVisible()
 	if len(vis) == 0 {
 		return

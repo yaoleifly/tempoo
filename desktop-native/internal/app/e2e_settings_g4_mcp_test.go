@@ -29,11 +29,11 @@ func init() {
 		}
 		settle(1000 * time.Millisecond)
 		shot(t, tt, "g4-mc-market")
-		step("All Categories", 500*time.Millisecond, "g4-mc-select")
+		step("All categories", 500*time.Millisecond, "g4-mc-select")
 		esc()
 		step("Install", 700*time.Millisecond, "g4-mc-install")
 		esc()
-		step("Add Server", 700*time.Millisecond, "g4-mc-add")
+		step("Add server", 700*time.Millisecond, "g4-mc-add")
 		step("Remote", 400*time.Millisecond, "g4-mc-add-remote")
 		esc()
 
@@ -46,14 +46,14 @@ func init() {
 		defer func() {
 			_ = a.client.MCDelete(a.ctx, s.ID)
 			list, _ := a.client.MCList(a.ctx)
-			st.servers, st.tab = list, "marketplace"
+			st.servers = list
 			settle(600 * time.Millisecond)
 		}()
 		list, _ := a.client.MCList(a.ctx)
-		st.servers, st.tab = list, "installed"
+		st.servers = list
 		settle(1500 * time.Millisecond)
 		shot(t, tt, "g4-mc-installed")
-		step("Edit MCP Server", 700*time.Millisecond, "g4-mc-edit")
+		step("Edit server", 700*time.Millisecond, "g4-mc-edit")
 		esc()
 		step("Delete", 700*time.Millisecond, "g4-mc-delete")
 		esc()

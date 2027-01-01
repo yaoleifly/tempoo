@@ -40,11 +40,6 @@ func sLabel(c *ui.Context, p *theme.Palette, s string) ui.Element {
 	return ui.Text(c, s).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
 }
 
-// sFieldLabel is a label stacked over its control.
-func sFieldLabel(c *ui.Context, p *theme.Palette, s string) ui.Element {
-	return sLabel(c, p, s).Margin(0, 0, sgFieldY, 0)
-}
-
 // sLink is the inline text-primary "Learn more" link with its
 // external-link icon (hover:text-primary/80, transition-colors).
 func sLink(c *ui.Context, p *theme.Palette, s string) ui.Element {
@@ -88,6 +83,7 @@ type btnOpt struct {
 	Icon     *ui.SVG
 	Spin     bool
 	Label    string
+	Keys     string // the shortcut that does the same, in a keycap after the label
 	Disabled bool
 	IconOnly bool // a square button with just the icon; Label is its tooltip
 }
@@ -181,6 +177,9 @@ func mgBtn(c *ui.Context, p *theme.Palette, o btnOpt) ui.Element {
 		if !o.IconOnly {
 			lbl := ui.Text(c.Key("btn-lbl"), o.Label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
 			mcBlurSettle(c, lbl, o.Label, true)
+			if o.Keys != "" {
+				keycap(c.Key("btn-key"), o.Keys, fg.Alpha(.75), fg.Alpha(.1))
+			}
 		}
 	})
 }
@@ -210,7 +209,21 @@ type switchThumbKey struct{}
 func sSwitch(c *ui.Context, p *theme.Palette, label string, on bool) bool {
 	b := ui.ButtonBase(c).Label(label).Shrink(0)
 	switchIn(c, p, b, on)
-	return b.Clicked() || sTakeEnter()
+	pressed := sTakeRowPress()
+	return b.Clicked() || sTakeEnter() || pressed
+}
+
+// sRowText is the text of the row whose control is being drawn, nil once
+// the row's switch has taken it (sTakeRowPress).
+var sRowText *ui.Element
+
+// sTakeRowPress reports a click on the row's text, which flips the row's
+// switch as a label's does: the first switch the control draws. Rows
+// without a switch never ask, so their text stays plain.
+func sTakeRowPress() bool {
+	t := sRowText
+	sRowText = nil
+	return t != nil && t.Clicked()
 }
 
 // switchIn sizes b and draws the one switch into it: Magpie's under the
@@ -297,7 +310,7 @@ const (
 	mgSwitchW    = 32
 	mgSwitchH    = 19
 	mgSwitchKnob = 15
-	mgPickH      = 24 // .proto.pick
+	mgPickH      = swControlH
 	mgPickRadius = 7
 	mgPickPadL   = 9  // .proto.pick: padding 0 6 0 9
 	mgNavGap     = 9  // .side-nav a: gap 9
@@ -317,29 +330,34 @@ func sCheckbox(c *ui.Context, p *theme.Palette, label string, on, dim bool) bool
 		row.Opacity(0.5)
 	}
 	row.Children(func() {
-		box := ui.Box(c).Size(sgCheckBox, sgCheckBox).Radius(4).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
-		if on {
-			box.Background(p.Primary).Border(1, p.Primary)
-		} else {
-			box.Border(1, p.Foreground.Alpha(0.5))
-			if p.Dark {
-				box.Background(p.Input.Alpha(0.3))
-			}
-		}
-		box.Transition(colorFade(hoverDuration))
-		mgPress(box, .9, row.Pressed() && !dim)
-		if !z6rCheckbox(c, box, on) { // z6: the retro checkbox (z6r_controls.go)
-			mcCheckMark(c, box, siCheck, 11.375, p.PrimaryForeground, on)
-		}
+		sCheckMark(c, p, on, row.Pressed() && !dim)
 		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
 	})
 	return row.Clicked()
 }
 
-// sHint is a checkbox's text-xs muted hint, indented under its caption
-// (ml-7) with a top margin of mt.
+// sCheckMark is a check box's square, for a row that is itself the button.
+func sCheckMark(c *ui.Context, p *theme.Palette, on, pressed bool) {
+	box := ui.Box(c).Size(sgCheckBox, sgCheckBox).Radius(4).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
+	if on {
+		box.Background(p.Primary).Border(1, p.Primary)
+	} else {
+		box.Border(1, p.Foreground.Alpha(0.5))
+		if p.Dark {
+			box.Background(p.Input.Alpha(0.3))
+		}
+	}
+	box.Transition(colorFade(hoverDuration))
+	mgPress(box, .9, pressed)
+	if !z6rCheckbox(c, box, on) { // z6: the retro checkbox (z6r_controls.go)
+		mcCheckMark(c, box, siCheck, 11.375, p.PrimaryForeground, on)
+	}
+}
+
+// sHint is a few quiet words under a dialog's field, in line with it, mt
+// below it.
 func sHint(c *ui.Context, p *theme.Palette, s string, mt float32) ui.Element {
-	return sDesc(c, p, s, 0).Margin(mt, 0, 0, sgCheckBox+sgCheckX)
+	return sDesc(c, p, s, 0).Margin(mt, 0, 0, 0)
 }
 
 // ---- Select ----
@@ -350,7 +368,8 @@ type selectState struct {
 	open bool
 	pres presence
 	h    float32
-	spin bool // a Loader2 before the value (the Appshots hotkey select)
+	spin bool   // a Loader2 before the value (the Appshots hotkey select)
+	hint string // shown while nothing is picked
 
 	// The keyboard's row while the command palette has the list open
 	// (palette_settings.go): nav is the arrows pressed since the last
@@ -404,6 +423,59 @@ func (s *settingsWindow) selState(id string) *selectState {
 
 type selItemKey struct{}
 
+// pickOpt is an mgPick's look: its label (muted while empty: a
+// placeholder), whether its list is open, and what it draws instead of or
+// before the label.
+type pickOpt struct {
+	label    string
+	font     string // the label's own face (a font's name in that font, an ID)
+	open     bool
+	empty    bool
+	disabled bool
+	spin     bool              // a spinner before the label
+	lead     func(fg ui.Color) // an icon before the label
+	body     func(fg ui.Color) // drawn in the label's place
+}
+
+// mgPick is THE button that opens a list: Magpie's .proto.pick, no edge,
+// the --pill ground, --pill-hover and --fg while the pointer is on it or
+// its list is open, and one chevron that turns over as it opens. Selects,
+// comboboxes and model pickers all draw it, so two side by side match.
+func mgPick(c *ui.Context, p *theme.Palette, key string, o pickOpt) ui.Element {
+	trig := ui.ButtonBase(c.Key(key)).Height(mgPickH).Padding(0, sgStep6, 0, mgPickPadL).Radius(mgPickRadius).
+		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgIconX).MinWidth(0).Label(o.label).Disabled(o.disabled)
+	bg, fg := p.Muted, p.SecondaryFg
+	if (trig.Hovered() || o.open) && !o.disabled {
+		bg, fg = pillHover(p), p.Foreground
+	}
+	mgPress(trig, .98, trig.Pressed() && !o.disabled)
+	trig.Background(bg).Transition(colorFade(hoverDuration))
+	z6rSelect(trig) // z6: the retro white field (z6r_controls.go)
+	return trig.Children(func() {
+		if o.spin {
+			g4Spin(trig, ui.Icon(c, siLoaderCircle).Size(9.75, 9.75).Shrink(0).TextColor(p.Foreground).Opacity(0.6).Margin(0, -sgStep2, 0, 0))
+		}
+		if o.lead != nil {
+			o.lead(fg)
+		}
+		if o.body != nil {
+			ui.Row(c).AlignItems(ui.Center).Gap(sgIconX).Grow(1).Shrink(1).MinWidth(0).Children(func() { o.body(fg) })
+		} else {
+			tc := fg
+			if o.empty {
+				tc = p.MutedForeground
+			}
+			lbl := ui.Text(c.Key("val"), o.label).FontSize(12).LineHeight(1.35).TextColor(tc).MaxLines(1).Ellipsis("…").Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start)
+			if o.font != "" {
+				lbl.Font(o.font)
+			}
+			mcBlurSettle(c, lbl, o.label, false)
+		}
+		ch := ui.Icon(c.Key("chev"), siChevronDown).Size(12, 12).Shrink(0).TextColor(fg).Opacity(0.7)
+		mcChevron(c, ch, o.open)
+	})
+}
+
 // sSelect is SelectTrigger className="w-full" with its popper
 // SelectContent: a 29.25 bordered trigger (px-3 py-2, 12px corners,
 // chevron opacity-50) over a bg-popover list of 26px items that opens
@@ -418,37 +490,15 @@ func (s *settingsWindow) sSelect(c *ui.Context, p *theme.Palette, id, value stri
 			cur = o.label
 		}
 	}
-	// Magpie's .proto.pick: no edge, the --pill ground, --pill-hover and
-	// --fg while the pointer is on it or its list is open.
-	r := float32(mgPickRadius)
+	if value == "" && st.hint != "" {
+		cur = st.hint
+	}
+	// Radix items can't have an empty value, so an empty value is always the
+	// placeholder.
+	trig := mgPick(c, p, "select-"+id, pickOpt{label: cur, open: st.open, empty: value == "", spin: st.spin})
 	if s.m2SelRadius > 0 { // m2: outside .settings-shell
-		r = min(s.m2SelRadius, mgPickRadius)
+		trig.Radius(min(s.m2SelRadius, mgPickRadius))
 	}
-	trig := ui.ButtonBase(c.Key("select-"+id)).Height(mgPickH).Padding(0, sgStep6, 0, mgPickPadL).Radius(r).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgIconX).Label(cur)
-	hot := trig.Hovered() || st.open
-	bg, fg := p.Muted, p.SecondaryFg
-	if hot {
-		bg, fg = pillHover(p), p.Foreground
-	}
-	mgPress(trig, .98, trig.Pressed())
-	trig.Background(bg).Transition(colorFade(hoverDuration))
-	z6rSelect(trig) // z6: the retro white field (z6r_controls.go)
-	trig.Children(func() {
-		if st.spin {
-			g4Spin(trig, ui.Icon(c, siLoaderCircle).Size(9.75, 9.75).TextColor(p.Foreground).Opacity(0.6).Margin(0, -sgStep2, 0, 0)) // gap-1.5 inside the gap-2 trigger
-		}
-		// data-[placeholder]:text-muted-foreground: Radix items can't have an
-		// empty value, so an empty value is always the SelectValue placeholder.
-		tc := fg
-		if value == "" {
-			tc = p.MutedForeground
-		}
-		lbl := ui.Text(c.Key("val"), cur).FontSize(12).LineHeight(1.35).TextColor(tc).MaxLines(1).Ellipsis("…").Grow(1).TextAlign(ui.Start)
-		mcBlurSettle(c, lbl, cur, false)
-		ch := ui.Icon(c.Key("chev"), siChevronDown).Size(12, 12).TextColor(fg).Opacity(0.7)
-		mcChevron(c, ch, st.open)
-	})
 	if trig.Clicked() {
 		st.open, st.keyed = !st.open, false
 	}
@@ -551,14 +601,20 @@ func sGroup(c *ui.Context, p *theme.Palette, title string, fn func()) ui.Element
 // sRowSpec is one row: the title (with an optional one-line description
 // and "Learn more" link) on the left, the control on the right, and
 // anything full-width (a model picker, a text area) below. badge draws
-// after the title (a "Custom" pill); reset, when set, is a ↺ before the
+// after the title (a "Custom" pill), lead before it and mark before the
+// description (the dot of a state either one names); reset, when set, is a ↺ before the
 // control that puts the default back (settings_reset.go resetFor); alert
-// is a line in the destructive tone under the description.
+// is a line in the destructive tone under the description; acts draws the
+// row's icon buttons before the control at opacity op, which comes up
+// while the pointer is on the row and keeps their room otherwise.
 type sRowSpec struct {
 	title, desc, link string
+	linkText          string // the link's words, when not "Learn more"
 	alert             string
 	control, below    func()
 	badge, reset      func()
+	lead, mark        func()
+	acts              func(op float32)
 }
 
 // sRow is a title on the left and its control on the right.
@@ -573,13 +629,25 @@ func sRowOf(c *ui.Context, p *theme.Palette, spec sRowSpec) ui.Element {
 	}
 	sgRowRule(c, p)
 	row := ui.Column(c).Padding(sgRowPadY, sgCardPadX).Gap(sgStackY).Radius(sgRadius).Justify(ui.Center).MinHeight(sgRowH)
+	op := float32(0)
+	if spec.acts != nil {
+		if row.Hovered() {
+			op = 1
+		}
+		op = fadeValue(row, sItemActKey{}, op, hoverDuration)
+	}
 	return row.Children(func() {
 		ui.Row(c).Gap(sgRowGapX).AlignItems(ui.Center).Justify(ui.SpaceBetween).MinHeight(swControlH).Children(func() {
-			sgMark(sgProbeRowText, ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY)).Children(func() {
-				if spec.badge != nil {
+			text := sgMark(sgProbeRowText, ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY)).Children(func() {
+				if spec.badge != nil || spec.lead != nil {
 					ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).Wrap().Children(func() {
+						if spec.lead != nil {
+							spec.lead()
+						}
 						ui.Text(c, spec.title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
-						spec.badge()
+						if spec.badge != nil {
+							spec.badge()
+						}
 					})
 				} else {
 					ui.Text(c, spec.title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
@@ -593,11 +661,21 @@ func sRowOf(c *ui.Context, p *theme.Palette, spec sRowSpec) ui.Element {
 					return
 				}
 				ui.Row(c).Wrap().GapX(sgIconX).AlignItems(ui.Center).Children(func() {
+					if spec.mark != nil {
+						spec.mark()
+					}
 					if spec.desc != "" {
 						sDesc(c, p, spec.desc, 0).TextAlign(ui.Start)
 					}
-					if spec.link != "" && sLink(c, p, i18n.T("common.learnMore", "Learn more")).Clicked() {
-						openExternal(spec.link)
+					if spec.link == "" {
+						return
+					}
+					words := spec.linkText
+					if words == "" {
+						words = i18n.T("common.learnMore", "Learn more")
+					}
+					if sLink(c, p, words).Clicked() {
+						c.OpenURL(spec.link)
 					}
 				})
 			})
@@ -606,8 +684,14 @@ func sRowOf(c *ui.Context, p *theme.Palette, spec sRowSpec) ui.Element {
 					if spec.reset != nil && sResetButton(c.Key("row-reset"), p).Clicked() {
 						spec.reset()
 					}
+					if spec.acts != nil {
+						spec.acts(op)
+					}
 					if spec.control != nil {
+						prev := sRowText
+						sRowText = &text
 						spec.control()
+						sRowText = prev
 					}
 				})
 			}
@@ -653,11 +737,33 @@ var sAdvOpen = map[string]bool{}
 type advChevKey struct{}
 
 // sAdvanced is the Advanced fold at the bottom of a page, closed until
-// opened: a muted "Advanced" with a chevron that turns down as it opens
+// opened: the caption "Advanced" with a chevron that turns down as it opens
 // (150ms, strong ease-out) over a group of its rows, which appear at once.
 // A search jump to one of anchors opens it first.
 func sAdvanced(c *ui.Context, p *theme.Palette, id string, anchors map[string]bool, fn func()) {
 	sFold(c, p, id, i18n.T("settings.advanced.title", "Advanced"), anchors, false, fn)
+}
+
+// sFoldLabel is what opens and closes a fold: a section's caption, in line
+// with the others, with a chevron after it that points on while closed and
+// turns down as it opens. It says when it was clicked.
+func sFoldLabel(c *ui.Context, p *theme.Palette, label string, open bool, padX float32) bool {
+	b := ui.ButtonBase(c).Gap(sgStep4).Padding(sgChipPadY, padX).AlignItems(ui.Center).AlignSelf(ui.Start).Label(label)
+	fg := p.MutedForeground
+	if b.Hovered() || open {
+		fg = p.Foreground
+	}
+	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	deg := float32(-90)
+	if open {
+		deg = 0
+	}
+	deg = b.AnimateWith(advChevKey{}, deg, hoverDuration, a2PulseEase)
+	b.Children(func() {
+		mgLabelText(c, p, label).FontSize(12).LineHeight(1.4).TextColor(fg)
+		ui.Icon(c, siChevronDown).Size(12, 12).TextColor(fg).Opacity(0.7).Rotate(deg)
+	})
+	return b.Clicked()
 }
 
 // sFold is sAdvanced under another label; it starts open when defOpen
@@ -675,24 +781,9 @@ func sFold(c *ui.Context, p *theme.Palette, id, label string, anchors map[string
 		open = defOpen
 	}
 	sgMark(sgProbeSection, ui.Column(c.Key("advanced-"+id)).Gap(sgTitleGap)).Children(func() {
-		b := ui.ButtonBase(c.Key("toggle")).Gap(sgIconX).Padding(sgChipPadY, sgRule+sgCardPadX).AlignItems(ui.Center).AlignSelf(ui.Start).Label(label)
-		fg := p.MutedForeground
-		if b.Hovered() || open {
-			fg = p.Foreground
-		}
-		fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-		deg := float32(-90)
-		if open {
-			deg = 0
-		}
-		deg = b.AnimateWith(advChevKey{}, deg, hoverDuration, a2PulseEase)
-		b.Children(func() {
-			ui.Icon(c, siChevronDown).Size(13, 13).TextColor(fg).Rotate(deg)
-			ui.Text(c, label).FontSize(13).FontWeight(600).LineHeight(1.5).TextColor(fg)
-		})
-		if b.Clicked() {
-			sAdvOpen[id] = !open
+		if sFoldLabel(c.Key("toggle"), p, label, open, sgRule+sgCardPadX) {
 			open = !open
+			sAdvOpen[id] = open
 		}
 		if open {
 			sGroup(c, p, "", fn)

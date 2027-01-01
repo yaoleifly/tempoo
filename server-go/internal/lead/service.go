@@ -75,15 +75,16 @@ type herdrEffortSpec struct {
 // herdrAgentEfforts mirrors herdr/agent_models.go agentLaunches so `alma lead spawn --agent <coding> --effort <e>`
 // forwards each agent's native effort flag instead of silently dropping it (Discord: youngw).
 var herdrAgentEfforts = map[string]herdrEffortSpec{
-	"claude": {[]string{"low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--effort", e} }},
-	"codex":  {[]string{"low", "medium", "high", "xhigh"}, func(e string) []string { return []string{"-c", "model_reasoning_effort=" + e} }},
-	"pi":     {[]string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--thinking", e} }},
-	"omp":    {[]string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--thinking", e} }},
-	"agy":    {[]string{"low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--effort", e} }},
-	"grok":   {[]string{"low", "medium", "high", "xhigh"}, func(e string) []string { return []string{"--reasoning-effort", e} }},
+	"claude":    {[]string{"low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--effort", e} }},
+	"codex":     {[]string{"low", "medium", "high", "xhigh"}, func(e string) []string { return []string{"-c", "model_reasoning_effort=" + e} }},
+	"pi":        {[]string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--thinking", e} }},
+	"omp":       {[]string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--thinking", e} }},
+	"agy":       {[]string{"low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--effort", e} }},
+	"grok":      {[]string{"low", "medium", "high", "xhigh"}, func(e string) []string { return []string{"--reasoning-effort", e} }},
+	"codebuddy": {[]string{"minimal", "low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--effort", e} }},
 }
 
-const herdrEffortSupportedList = "alma, claude, codex, pi, omp, agy, grok"
+const herdrEffortSupportedList = "alma, claude, codex, pi, omp, agy, grok, codebuddy"
 
 func resolveLeadEffort(agent, effort string) ([]string, error) {
 	if effort == "" {
@@ -324,6 +325,8 @@ type leadRec struct {
 	Held             bool // the user stopped it with everybody in it (hold.go)
 	Created, Updated int64
 	Children         []*childRec
+	// LastN is the highest number a deleted thread had: none gets it again.
+	LastN int
 }
 
 type handoffRec struct {
@@ -631,7 +634,7 @@ func parseStore(b []byte, s *Service) bool {
 			continue
 		}
 		l := &leadRec{Ref: str(lo.Val("ref")), Title: str(lo.Val("title")), Goal: str(lo.Val("goal")), Active: lo.Val("active") == true, Held: lo.Val("held") == true,
-			Created: int64(num(lo.Val("createdAt"))), Updated: int64(num(lo.Val("updatedAt")))}
+			Created: int64(num(lo.Val("createdAt"))), Updated: int64(num(lo.Val("updatedAt"))), LastN: int(num(lo.Val("lastN")))}
 		if l.Ref == "" {
 			l.Ref = k
 		}
@@ -714,6 +717,9 @@ func (s *Service) storeJSON() *jsonx.Object {
 		o.Set("active", l.Active)
 		if l.Held {
 			o.Set("held", true)
+		}
+		if l.LastN > 0 {
+			o.Set("lastN", l.LastN)
 		}
 		o.Set("createdAt", l.Created)
 		o.Set("updatedAt", l.Updated)
@@ -1554,6 +1560,9 @@ func (s *Service) view(ctx context.Context, c *childRec) *jsonx.Object {
 		o.Set("isolated", true)
 	}
 	o.Set("open", openOf(c.Ref, c.Computer))
+	if _, ok := s.host().(ChildDeleter); ok {
+		o.Set("deletable", true) // an older server has no /api/lead/delete
+	}
 	return o
 }
 
@@ -1624,7 +1633,7 @@ func (s *Service) leadFor(b *jsonx.Object, childKey string) (*leadRec, error) {
 }
 
 func nextN(l *leadRec) int {
-	n := 0
+	n := l.LastN
 	for _, c := range l.Children {
 		n = max(n, c.N)
 	}
@@ -1737,7 +1746,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	var agent string
 	if b.Has("agent") {
 		if !IsAgent(b.Val("agent")) {
-			return nil, errf(400, "agent is alma, claude, codex, pi, omp, amp, opencode, devin, hermes, agy or grok")
+			return nil, errf(400, "agent is alma, claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok or codebuddy")
 		}
 		agent = b.Val("agent").(string)
 	} else if isolated && cwd == "" && workspace == "" && computer == nil {
@@ -1893,7 +1902,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	return s.view(ctx, child), nil
 }
 
-var paneInMsg = lazyre.New(`--pane ([^` + jsWS + `]+)`)
+var paneInMsg = lazyre.New(`--pane ([^` + jsWS + `\x60]+)`)
 
 func (s *Service) home() string {
 	if s.o.Home != "" {

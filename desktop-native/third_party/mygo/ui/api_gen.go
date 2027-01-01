@@ -4305,6 +4305,21 @@ func (_handle Element) FontSize(v float32) Element {
 	return wrapElement(_node.FontSize(v))
 }
 
+// FontSmoothing(false) draws the element's text, and that of the elements
+// inside it, without macOS's font smoothing, which thickens glyphs: as
+// text styled -webkit-font-smoothing: antialiased. It is only paint: the
+// text lays out the same. Systems that do not smooth fonts draw the text
+// as they do. (alma patch)
+func (_handle Element) FontSmoothing(on bool) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.FontSmoothing(on))
+}
+
 // FontWeight sets the weight of text from 100 (thin) to 900 (black).
 func (_handle Element) FontWeight(w int) Element {
 	_node := _handle.node()

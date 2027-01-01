@@ -37,6 +37,10 @@
 Alma 会定期自动检查更新。当有更新可用时你会收到通知。
 :::
 
+## 手机 App
+
+点击 **iPhone** 或 **Android**，用手机相机扫描二维码即可安装，也可以在同一处直接打开下载：iPhone 和 iPad 用 [TestFlight](https://testflight.apple.com/join/rSzrhtBH)，Android 用 [APK](https://alma.now/android)。配对方法见 [iPhone 和 Android](/zh/guide/mobile)。
+
 ## 反馈
 
 点击 **反馈** 按钮打开反馈页面，分享你的想法、报告问题或建议新功能。

@@ -69,6 +69,13 @@ describe('disposeAcpProvider', () => {
         expect(run).toHaveBeenCalledWith({ command: 'taskkill', args: ['/pid', '4321', '/T', '/F'] });
     });
 
+    it('Windows: taskkill goes before forceCleanup, which ends the wrapper it starts from', () => {
+        const order: string[] = [];
+        const provider = { agentProcess: { pid: 4321 }, forceCleanup: () => order.push('cleanup') };
+        disposeAcpProvider(provider, { platform: 'win32', run: () => order.push('taskkill'), graceMs: 0 });
+        expect(order).toEqual(['taskkill', 'cleanup']);
+    });
+
     it('still kills the tree when forceCleanup throws — teardown runs on quit paths', () => {
         const run = vi.fn();
         const provider = {

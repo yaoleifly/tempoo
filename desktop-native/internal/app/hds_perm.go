@@ -74,6 +74,18 @@ func hdsPermInk(p *theme.Palette, mode string, quiet bool) ui.Color {
 	return p.MutedForeground
 }
 
+// hdsPermPickInk is a mode's shield in the menu that picks one: asking every
+// time is the safe one, green beside the blue and the amber of the others.
+func hdsPermPickInk(p *theme.Palette, mode string) ui.Color {
+	if mode != herdr.PermissionModeAsk {
+		return hdsPermInk(p, mode, false)
+	}
+	if p.Dark {
+		return ui.RGBA(112, 184, 140, 0.88)
+	}
+	return ui.RGBA(46, 128, 82, 0.90)
+}
+
 func hdsPermIcon(mode string) *ui.SVG {
 	switch mode {
 	case herdr.PermissionModeBypass:
@@ -252,7 +264,7 @@ func hdsPermPopoverBody(c *ui.Context, p *theme.Palette, current, agentName stri
 			}
 			b.Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Icon(c, hdsPermIcon(mode)).Size(12, 12).Shrink(0).TextColor(hdsPermInk(p, mode, false))
+					ui.Icon(c, hdsPermIcon(mode)).Size(12, 12).Shrink(0).TextColor(hdsPermPickInk(p, mode))
 					ui.Text(c, hdsPermLabel(mode)).FontSize(12.5).LineHeight(16.0 / 12.5).FontWeight(500).
 						TextColor(p.Foreground).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).SingleLine().Ellipsis("…")
 					if on {
@@ -427,7 +439,7 @@ func (a *App) hdsPermSubmenu(c *ui.Context, p *theme.Palette, sel hdsSel, m hdsC
 			if on {
 				tr = func() { ui.Icon(c, luCheck).Size(14, 14).TextColor(p.Foreground).Shrink(0) }
 			}
-			item := sbMenuItem(c, p, "perm-"+mode, hdsPermIcon(mode), hdsPermInk(p, mode, false), hdsPermLabel(mode), p.Foreground, tr)
+			item := sbMenuItem(c, p, "perm-"+mode, hdsPermIcon(mode), hdsPermPickInk(p, mode), hdsPermLabel(mode), p.Foreground, tr)
 			if busy {
 				item.Disabled(true).Opacity(.5)
 			}

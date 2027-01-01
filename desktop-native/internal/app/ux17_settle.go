@@ -40,9 +40,7 @@ func (a *App) ux17Settle() {
 	if next != "" {
 		a.navigate(next)
 	}
-	it := a.pushToast(toastSuccess, i18n.T("chat.settled", "Marked as Done"), "")
-	it.action = i18n.T("common.undo", "Undo")
-	it.onAction = func() {
+	undoFn := func() {
 		if tt := a.threadByID(id); tt == nil || sbThreadMeta(tt).GtdStatus != "done" {
 			return
 		}
@@ -50,6 +48,10 @@ func (a *App) ux17Settle() {
 		a.sbSetStatus([]string{id}, from)
 		a.navigate(id)
 	}
+	a.sbPushUndo(false, i18n.T("sidebar.undo.done", "Done"), undoFn)
+	it := a.pushToast(toastSuccess, i18n.T("chat.settled", "Marked as Done"), "")
+	it.action = i18n.T("common.undo", "Undo")
+	it.onAction = undoFn
 }
 
 // ux17NextOpen is the thread after id, in the list's order and around,

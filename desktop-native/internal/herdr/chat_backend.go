@@ -224,14 +224,27 @@ func (b *ChatBackend) Screen(ctx context.Context, paneID string, ansi bool) (str
 // host and returns its path there. A named file goes as octet-stream (a
 // .json sent as application/json would be parsed by the host's JSON parser).
 func (b *ChatBackend) Upload(ctx context.Context, data []byte, mimeType, name string) (string, error) {
-	q := ""
+	return b.UploadTo(ctx, data, mimeType, name, "")
+}
+
+// UploadTo is Upload targeted at an hc machine when machine is non-empty,
+// so files attached to a chat on another machine land on that machine's disk.
+func (b *ChatBackend) UploadTo(ctx context.Context, data []byte, mimeType, name, machine string) (string, error) {
+	var params []string
 	ct := mimeType
 	if ct == "" {
 		ct = "application/octet-stream"
 	}
 	if name != "" {
-		q = "?name=" + chatEncodeURI(name)
+		params = append(params, "name="+chatEncodeURI(name))
 		ct = "application/octet-stream"
+	}
+	if machine != "" {
+		params = append(params, "machine="+chatEncodeURI(machine))
+	}
+	q := ""
+	if len(params) > 0 {
+		q = "?" + strings.Join(params, "&")
 	}
 	r, err := b.Request(ctx, "POST", "/api/herdr/upload"+q, data, ct)
 	if err != nil {
@@ -247,6 +260,24 @@ func (b *ChatBackend) Upload(ctx context.Context, data []byte, mimeType, name st
 		return "", &ChatAgentError{Msg: s}
 	}
 	return "", &ChatAgentError{Msg: fmt.Sprintf("Upload failed (HTTP %d).", r.Status)}
+}
+
+// File is the bytes of a file on the agent's computer that its chat may show
+// (MediaPath).
+func (b *ChatBackend) File(ctx context.Context, path string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", b.URL(MediaPath(path)), nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := b.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("HTTP %d", res.StatusCode)
+	}
+	return io.ReadAll(res.Body)
 }
 
 // RestartAgent is the request half of AgentsStore.restartAgent: one

@@ -777,6 +777,9 @@ type state struct {
 	editor       *editor
 	// textScope is the Selectable container this paragraph belongs to.
 	textScope uint64
+	// selectThrough lets a selection start on this element of a paragraph
+	// (Element.SelectThrough, alma patch).
+	selectThrough bool
 	// spans keeps what a text made of its spans in the last frame.
 	spans        *spanCache
 	valueBinding any

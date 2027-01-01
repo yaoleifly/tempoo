@@ -104,7 +104,7 @@ func w5TlFade(y, trackH, scroll, maxScroll float32) float32 {
 
 // w5TlTurnFiles is the files turn i wrote or edited, in order, once each.
 func (a *App) w5TlTurnFiles(ts *threadState, turns []cvTurn, i int) []string {
-	msgs := ts.data.Messages
+	msgs := a.shownMsgs(ts)
 	end := len(msgs)
 	if i+1 < len(turns) {
 		end = turns[i+1].msg

@@ -106,7 +106,7 @@ func (a *App) agAdvanced(c *ui.Context, p *theme.Palette, st *agState, o agSetti
 	title := T("settings.agents.subagents", "Sub-agents")
 	a2Mark(c, p, "settings-agents-subagents", sRowOf(c.Key("subagents"), p, sRowSpec{
 		title: title,
-		desc:  T("settings.agents.subagentsDesc", "Chats can hand work to sub-agents with the Task tool. Off, every chat does the work itself."),
+		desc:  T("settings.agents.subagentsDesc", "Off, every chat does all the work itself."),
 		control: func() {
 			if sSwitch(c, p, title, o.subagents) {
 				o.subagents = !o.subagents
@@ -116,20 +116,19 @@ func (a *App) agAdvanced(c *ui.Context, p *theme.Palette, st *agState, o agSetti
 	// The step budget of one sub-agent run; over its last fifth the agent is
 	// told how many are left, and the last step writes its report
 	// (alma-releases#71, Discord: Sloan).
+	maxSteps := T("settings.agents.maxSteps", "Steps per sub-agent run")
 	a2Mark(c, p, "settings-agents-max-steps", sRowOf(c.Key("max-steps"), p, sRowSpec{
-		title: T("settings.agents.maxSteps", "Steps per sub-agent run"),
-		desc:  T("settings.agents.maxStepsDesc", "Near the limit a sub-agent wraps up and reports. 10–500."),
+		title: maxSteps,
+		desc:  T("settings.agents.maxStepsDesc", "Near the limit it wraps up and reports."),
 		control: func() {
-			if v, ok := g3NumberInputStyled(c, p, &st.steps, float64(o.maxSteps), agStepsMin, agStepsMax, true, false, func(e ui.Element) { e.Width(78).Shrink(0).TextAlign(ui.End) }); ok {
-				o.maxSteps = int(v)
-				a.agCommit(o)
-			}
+			sNumUnit(c, p, "", agStepsMax, func() (in ui.Element) {
+				if v, ok := g3NumberInputStyled(c, p, &st.steps, float64(o.maxSteps), agStepsMin, agStepsMax, true, false, func(e ui.Element) { in = e.Label(maxSteps) }); ok {
+					o.maxSteps = int(v)
+					a.agCommit(o)
+				}
+				return in
+			})
 		}}))
-}
-
-// agText is a single text run.
-func agText(c *ui.Context, s string, size float32, weight int, lh float32, fg ui.Color) ui.Element {
-	return ui.Text(c, s).FontSize(size).FontWeight(weight).LineHeight(lh / size).TextColor(fg)
 }
 
 func agOutlineLook(b ui.Element, p *theme.Palette) {
@@ -151,32 +150,18 @@ func agOutlineLook(b ui.Element, p *theme.Palette) {
 // agOverview is the switches that govern the whole crew.
 func (a *App) agOverview(c *ui.Context, p *theme.Palette, o agSettings) {
 	T := i18n.T
-	sgRowsCard(c, p, func() {
-		sH3(c, p, T("settings.agents.title", "Agents"), 0)
-		sDesc(c, p, T("settings.agents.controlRingDesc", "Turn orchestration on for the whole app, then decide whether spawned subagents may delegate to peers automatically."), 0)
-	}, func() {
-		agRow(c.Key("enabled"), p, T("settings.agents.enabled", "Enable managed agents"),
-			T("settings.agents.enabledDesc", "Expose the managed crew to Alma and Task routing."), func() {
-				if sSwitch(c, p, T("settings.agents.enabled", "Enable managed agents"), o.enabled) {
-					o.enabled = !o.enabled
-					a.agCommit(o)
-				}
-			})
-		agRow(c.Key("delegation"), p, T("settings.agents.allowDelegation", "Allow subagent-to-agent delegation"),
-			T("settings.agents.allowDelegationDesc", "Inject the roster into subagent prompts so they can hand work to other specialists."), func() {
-				box := ui.Box(c)
-				if !o.enabled {
-					box.Opacity(0.5)
-				}
-				box.Children(func() {
-					if sSwitch(c, p, T("settings.agents.allowDelegation", "Allow subagent-to-agent delegation"), o.allowDelegation) && o.enabled {
-						o.allowDelegation = !o.allowDelegation
-						a.agCommit(o)
-					}
-				})
-			})
-		agRow(c.Key("fast"), p, T("settings.agents.subagentFast", "Fast for subagents"),
-			T("settings.agents.subagentFastDesc", "On models with a Fast tier. Fast uses plan limits faster."), func() {
+	sGroup(c, p, "", func() {
+		if sSwitchRow(c.Key("enabled"), p, T("settings.agents.enabled", "Use the agent crew"),
+			T("settings.agents.enabledDesc", "Alma hands work to the agents below when it suits them."), o.enabled, false) {
+			o.enabled = !o.enabled
+			a.agCommit(o)
+		}
+		if sSwitchRow(c.Key("delegation"), p, T("settings.agents.allowDelegation", "Agents can pass work to each other"), "", o.allowDelegation, !o.enabled) {
+			o.allowDelegation = !o.allowDelegation
+			a.agCommit(o)
+		}
+		sRow(c.Key("fast"), p, T("settings.agents.subagentFast", "Fast for sub-agents"),
+			T("settings.agents.subagentFastDesc", "On models with a fast tier. Uses plan limits faster."), func() {
 				if v, ok := a.sw.rowSelect(c, p, "ag-subagent-fast", o.fastMode, []selOpt{
 					{"inherit", T("settings.agents.subagentFastInherit", "Follow chat")},
 					{"off", T("settings.agents.subagentFastOff", "Off")},
@@ -189,12 +174,6 @@ func (a *App) agOverview(c *ui.Context, p *theme.Palette, o agSettings) {
 	})
 }
 
-// agRow is a setting's title and hint, its control at the end: a row of
-// the card sgRowsCard draws, under a hairline unless it is the first.
-func agRow(c *ui.Context, p *theme.Palette, title, desc string, control func()) {
-	sRowOf(c, p, sRowSpec{title: title, desc: desc, control: control})
-}
-
 func (a *App) agRoster(c *ui.Context, p *theme.Palette, st *agState, o agSettings, sel *agProfile) {
 	T := i18n.T
 	custom := 0
@@ -203,40 +182,35 @@ func (a *App) agRoster(c *ui.Context, p *theme.Palette, st *agState, o agSetting
 			custom++
 		}
 	}
-	sCard(c, p, func() {
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgInlineX).Children(func() {
-			ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
-				sH3(c, p, T("settings.agents.rosterTitle", "Crew roster"), 0)
-				ui.Text(c, strconv.Itoa(len(o.profiles))).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-			})
-			ui.Row(c).Gap(sgInlineX).Shrink(0).Children(func() {
-				if sIconButton(c.Key("restore"), p, siAgRotateCcw, T("settings.agents.restoreBuiltIns", "Restore"), 26, 26).Clicked() {
-					next := o
-					next.profiles = nil
-					for _, d := range agDefaults {
-						next.profiles = append(next.profiles, d.clone())
-					}
-					for _, pr := range o.profiles {
-						if !pr.builtIn {
-							next.profiles = append(next.profiles, pr.clone())
-						}
-					}
-					a.agCommit(next)
+	acts := func() {
+		if sAct(c.Key("restore"), p, siAgRotateCcw, T("settings.agents.restoreBuiltIns", "Restore built-in agents")) {
+			next := o
+			next.profiles = nil
+			for _, d := range agDefaults {
+				next.profiles = append(next.profiles, d.clone())
+			}
+			for _, pr := range o.profiles {
+				if !pr.builtIn {
+					next.profiles = append(next.profiles, pr.clone())
 				}
-				if sIconButton(c.Key("add"), p, siChPlus, T("settings.agents.addCustom", "Custom"), 26, 26).Clicked() {
-					cand := agNewCustom("custom-agent-" + strconv.Itoa(custom+1))
-					next := o
-					next.profiles = nil
-					for _, pr := range o.profiles {
-						next.profiles = append(next.profiles, pr.clone())
-					}
-					next.profiles = append(next.profiles, cand)
-					st.selected = cand.id
-					a.agCommit(agNormalize(agToJSON(next)))
-				}
-			})
-		})
-		ui.Column(c).Gap(sgTextY).Margin(-sgIconX, -sgListItemPad, -sgIconX, -sgListItemPad).Children(func() {
+			}
+			a.agCommit(next)
+		}
+		if sAct(c.Key("add"), p, siChPlus, T("settings.agents.addCustom", "New agent")) {
+			cand := agNewCustom("custom-agent-" + strconv.Itoa(custom+1))
+			next := o
+			next.profiles = nil
+			for _, pr := range o.profiles {
+				next.profiles = append(next.profiles, pr.clone())
+			}
+			next.profiles = append(next.profiles, cand)
+			st.selected = cand.id
+			a.agCommit(agNormalize(agToJSON(next)))
+		}
+	}
+	sGroupActs(c, p, T("settings.agents.rosterTitle", "Crew"), strconv.Itoa(len(o.profiles)), acts, func() {
+		// The names start where the rows' titles do; the fill reaches past them.
+		ui.Column(c).Gap(sgTextY).Padding(sgCardPadX - sgListItemPad).Children(func() {
 			for _, pr := range o.profiles {
 				pr := pr
 				a.agRosterItem(c.Key(pr.id), p, pr, sel != nil && sel.id == pr.id, func() { st.selected = pr.id })
@@ -272,14 +246,6 @@ func (a *App) agRosterItem(c *ui.Context, p *theme.Palette, pr agProfile, select
 	}
 }
 
-func agLabel(c *ui.Context, p *theme.Palette, s string) ui.Element {
-	return agText(c, s, textSm, 500, 16.25, p.Foreground).Margin(0, 0, sgFieldY, 0)
-}
-
-func agHint(c *ui.Context, p *theme.Palette, s string) ui.Element {
-	return agText(c, s, textXs, 400, 16.25, p.MutedForeground).Margin(sgHintY, 0, 0, 0)
-}
-
 // agTextArea is Textarea: field-sizing-content over min-h, px-3 py-2,
 // border-input, shadow-xs, the focus ring.
 func agTextArea(c *ui.Context, p *theme.Palette, value *string, minH float32) ui.Element {
@@ -300,46 +266,40 @@ func agTextArea(c *ui.Context, p *theme.Palette, value *string, minH float32) ui
 func (a *App) agDetail(c *ui.Context, p *theme.Palette, st *agState, o agSettings, sel agProfile) {
 	T := i18n.T
 	update := func(fn func(pr *agProfile)) { a.agUpdateProfile(o, sel.id, fn) }
-	sCard(c, p, func() {
-		// The header: color, name and mode; Reset or Delete.
-		ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
-				ui.Box(c).Size(26, 26).Radius(radiusMd).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).
-					Background(ui.Hex(sel.color)).Children(func() {
-					ui.Icon(c, siChBot).Size(14.625, 14.625).TextColor(ui.Hex("#ffffff"))
-				})
-				sH3(c, p, agShown(sel).name, 0).MaxLines(1).Shrink(1)
-				ui.Text(c, agMode(sel.mode).label).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).MaxLines(1).Shrink(0)
-			})
-			if sel.builtIn {
-				if sButton(c.Key("reset"), p, btnOutlineSm, T("settings.agents.resetBuiltIn", "Reset built-in"), false).Shrink(0).Clicked() {
-					if d, ok := agDefault(sel.id); ok {
-						update(func(pr *agProfile) { *pr = d.clone() })
-					}
+	acts := func() {
+		if sel.builtIn {
+			if sAct(c.Key("reset"), p, siAgRotateCcw, T("settings.agents.resetBuiltIn", "Reset this agent")) {
+				if d, ok := agDefault(sel.id); ok {
+					update(func(pr *agProfile) { *pr = d.clone() })
 				}
-			} else if sButton(c.Key("delete"), p, btnOutlineSm, T("settings.agents.deleteAgent", "Delete agent"), false).Shrink(0).Clicked() {
-				next := o
-				next.profiles = nil
-				for _, pr := range o.profiles {
-					if pr.id != sel.id {
-						next.profiles = append(next.profiles, pr.clone())
-					}
-				}
-				n := agNormalize(agToJSON(next))
-				st.selected = ""
-				if len(n.profiles) > 0 {
-					st.selected = n.profiles[0].id
-				}
-				a.agCommit(n)
 			}
-		})
-		a.agEditor(c, p, st, o, sel, update)
-	})
+			return
+		}
+		if !sAct(c.Key("delete"), p, siSKTrash2, T("settings.agents.deleteAgent", "Delete agent")) {
+			return
+		}
+		next := o
+		next.profiles = nil
+		for _, pr := range o.profiles {
+			if pr.id != sel.id {
+				next.profiles = append(next.profiles, pr.clone())
+			}
+		}
+		n := agNormalize(agToJSON(next))
+		st.selected = ""
+		if len(n.profiles) > 0 {
+			st.selected = n.profiles[0].id
+		}
+		a.agCommit(n)
+	}
+	sGroupActs(c, p, agShown(sel).name, "", acts, func() { a.agEditor(c, p, st, o, sel, update) })
 }
 
+// agEditor is the rows of the picked agent: how it runs, then what it is
+// told.
 func (a *App) agEditor(c *ui.Context, p *theme.Palette, st *agState, o agSettings, sel agProfile, update func(func(*agProfile))) {
 	T := i18n.T
-	text := func(key, field, value string, build func(d *agDraft) ui.Element, set func(pr *agProfile, v string)) {
+	text := func(field, value string, build func(d *agDraft) ui.Element, set func(pr *agProfile, v string)) {
 		d := st.draft(sel.id+":"+field, value)
 		e := build(d)
 		if e.Changed() {
@@ -348,121 +308,80 @@ func (a *App) agEditor(c *ui.Context, p *theme.Palette, st *agState, o agSetting
 		}
 		d.focused = e.Focused()
 	}
-	half := func(fn func()) { ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(fn) }
 	shown := agShown(sel)
-	ui.Column(c).Gap(sgFieldsY).Children(func() {
-		ui.Row(c).Gap(sgRowGapX).AlignItems(ui.Start).Children(func() {
-			half(func() {
-				agLabel(c, p, T("settings.agents.name", "Name"))
-				text("name", "name", shown.name, func(d *agDraft) ui.Element { return g2Input(c.Key("name"), p, &d.text, "", 0) },
-					func(pr *agProfile, v string) { pr.name = v })
+	name := T("settings.agents.name", "Name")
+	sRow(c.Key("row-name"), p, name, "", func() {
+		text("name", shown.name, func(d *agDraft) ui.Element {
+			return g2Input(c.Key("name"), p, &d.text, "", 0).Label(name).Width(sTextW)
+		}, func(pr *agProfile, v string) { pr.name = v })
+	})
+	if sSwitchRow(c.Key("row-on"), p, T("settings.agents.availableForRouting", "Available for work"), "", sel.enabled, false) {
+		update(func(pr *agProfile) { pr.enabled = !pr.enabled })
+	}
+	sRow(c.Key("row-mode"), p, T("settings.agents.executionMode", "Works as"), agMode(sel.mode).desc, func() {
+		var opts []selOpt
+		for _, m := range agModes {
+			opts = append(opts, selOpt{m.id, agModeShown(m.id, m.agMeta).label})
+		}
+		if v, ok := a.sw.rowSelect(c, p, "ag-mode", sel.mode, opts); ok {
+			update(func(pr *agProfile) { pr.mode = v })
+		}
+	})
+	a.agModelRows(c, p, st, sel, update)
+	sRow(c.Key("row-fast"), p, T("settings.agents.profileFast", "Fast"), "", func() {
+		fast := sel.fast
+		if fast == "" {
+			fast = "inherit"
+		}
+		if v, ok := a.sw.rowSelect(c, p, "ag-profile-fast", fast, []selOpt{
+			{"inherit", T("settings.agents.profileFastInherit", "Same as sub-agents")},
+			{"off", T("settings.agents.subagentFastOff", "Off")},
+			{"on", T("settings.agents.subagentFastOn", "On")},
+		}); ok {
+			update(func(pr *agProfile) {
+				pr.fast = ""
+				if v == "on" || v == "off" {
+					pr.fast = v
+				}
 			})
-			half(func() {
-				agLabel(c, p, T("settings.agents.executionMode", "Execution mode"))
-				var opts []selOpt
-				for _, m := range agModes {
-					opts = append(opts, selOpt{m.id, agModeShown(m.id, m.agMeta).label})
+		}
+	})
+	sAreaRow(c.Key("row-summary"), p, T("settings.agents.summary", "What it does"), T("settings.agents.summaryDesc", "One sentence."), func() {
+		text("summary", shown.summary, func(d *agDraft) ui.Element { return agTextArea(c.Key("summary"), p, &d.text, 52) },
+			func(pr *agProfile, v string) { pr.summary = v })
+	})
+	sAreaRow(c.Key("row-focus"), p, T("settings.agents.focusAreas", "Good at"), T("settings.agents.focusAreasDesc", "One per line."), func() {
+		text("focus", strings.Join(shown.focus, "\n"), func(d *agDraft) ui.Element { return agTextArea(c.Key("focus"), p, &d.text, 78) },
+			func(pr *agProfile, v string) { pr.focus = agParseLines(v) })
+	})
+	sAreaRow(c.Key("row-delegates"), p, T("settings.agents.delegatesTo", "Can pass work to"), "", func() {
+		ui.Row(c).Wrap().Gap(sgIconX).Children(func() {
+			for _, pr := range o.profiles {
+				if pr.id == sel.id {
+					continue
 				}
-				if v, ok := a.sw.sSelect(c, p, "ag-mode", sel.mode, opts); ok {
-					update(func(pr *agProfile) { pr.mode = v })
-				}
-				agHint(c, p, agMode(sel.mode).desc)
-			})
-		})
-		ui.Row(c).Gap(sgRowGapX).AlignItems(ui.Start).Children(func() {
-			half(func() {
-				agLabel(c, p, T("settings.agents.status", "Availability"))
-				ui.Row(c).Height(swControlH).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
-					if sSwitch(c, p, T("settings.agents.availableForRouting", "Available for routing"), sel.enabled) {
-						update(func(pr *agProfile) { pr.enabled = !pr.enabled })
-					}
-					sLabel(c, p, T("settings.agents.availableForRouting", "Available for routing"))
-				})
-				agHint(c, p, T("settings.agents.availableForRoutingDesc", "Disabled agents stay in the roster but cannot be delegated to."))
-			})
-			half(func() {
-				agLabel(c, p, T("settings.agents.preferredModel", "Preferred model"))
-				a.agModelSelector(c, p, st, sel, update)
-				if sel.model != "" {
-					agHint(c, p, T("settings.agents.preferredModelEffortDesc", "Reasoning models also take a thinking level here; leave it on the provider default to keep the current behavior."))
-				} else {
-					agHint(c, p, T("settings.agents.preferredModelDesc", "Leave empty to inherit the parent conversation model."))
-				}
-				agLabel(c, p, T("settings.agents.profileFast", "Fast")).Margin(sgFieldsY, 0, sgFieldY, 0)
-				fast := sel.fast
-				if fast == "" {
-					fast = "inherit"
-				}
-				if v, ok := a.sw.sSelect(c, p, "ag-profile-fast", fast, []selOpt{
-					{"inherit", T("settings.agents.profileFastInherit", "Use subagent default")},
-					{"off", T("settings.agents.subagentFastOff", "Off")},
-					{"on", T("settings.agents.subagentFastOn", "On")},
-				}); ok {
+				id := pr.id
+				if sCheckChip(c.Key("chip-"+id), p, agShown(pr).name, agIn(sel.delegatesTo, id)) {
 					update(func(pr *agProfile) {
-						pr.fast = ""
-						if v == "on" || v == "off" {
-							pr.fast = v
+						if agIn(pr.delegatesTo, id) {
+							var keep []string
+							for _, t := range pr.delegatesTo {
+								if t != id {
+									keep = append(keep, t)
+								}
+							}
+							pr.delegatesTo = keep
+						} else {
+							pr.delegatesTo = append(pr.delegatesTo, id)
 						}
 					})
 				}
-				agHint(c, p, T("settings.agents.profileFastDesc", "On models with a Fast tier. The default follows “Fast for subagents” in the overview."))
-			})
+			}
 		})
-		ui.Column(c).Children(func() {
-			agLabel(c, p, T("settings.agents.summary", "Mission summary"))
-			text("summary", "summary", shown.summary, func(d *agDraft) ui.Element { return agTextArea(c.Key("summary"), p, &d.text, 78) },
-				func(pr *agProfile, v string) { pr.summary = v })
-			agHint(c, p, T("settings.agents.summaryDesc", "One sharp sentence describing what this agent owns."))
-		})
-		ui.Column(c).Children(func() {
-			agLabel(c, p, T("settings.agents.focusAreas", "Focus areas"))
-			text("focus", "focus", strings.Join(shown.focus, "\n"), func(d *agDraft) ui.Element { return agTextArea(c.Key("focus"), p, &d.text, 104) },
-				func(pr *agProfile, v string) { pr.focus = agParseLines(v) })
-			agHint(c, p, T("settings.agents.focusAreasDesc", "One line per specialty so Alma can route work more confidently."))
-		})
-		ui.Column(c).Children(func() {
-			agLabel(c, p, T("settings.agents.delegatesTo", "Can delegate to"))
-			ui.Row(c).Wrap().Gap(sgInlineX).Children(func() {
-				for _, pr := range o.profiles {
-					if pr.id == sel.id {
-						continue
-					}
-					id, name := pr.id, agShown(pr).name
-					on := agIn(sel.delegatesTo, id)
-					chip := ui.ButtonBase(c.Key("chip-"+id)).Padding(sgIconX, sgListItemPad).Radius(sgPill).Label(name)
-					border, bg, cfg := p.Border, p.Background, p.Foreground
-					if on {
-						border, bg, cfg = p.Foreground, p.Foreground, p.Background
-					} else if chip.Hovered() {
-						border = p.Foreground.Alpha(0.3)
-					}
-					chip.Border(sgRule, border).Background(bg).Transition(colorFade(hoverDuration))
-					chip.Children(func() { agText(c, name, textXs, 400, 13, cfg).MaxLines(1) })
-					if chip.Clicked() {
-						update(func(pr *agProfile) {
-							if agIn(pr.delegatesTo, id) {
-								var keep []string
-								for _, t := range pr.delegatesTo {
-									if t != id {
-										keep = append(keep, t)
-									}
-								}
-								pr.delegatesTo = keep
-							} else {
-								pr.delegatesTo = append(pr.delegatesTo, id)
-							}
-						})
-					}
-				}
-			})
-			agHint(c, p, T("settings.agents.delegatesToDesc", "These links become explicit handoff suggestions in the specialist prompt."))
-		})
-		ui.Column(c).Children(func() {
-			agLabel(c, p, T("settings.agents.prompt", "Specialist prompt"))
-			text("prompt", "prompt", sel.prompt, func(d *agDraft) ui.Element { return agTextArea(c.Key("prompt"), p, &d.text, 130) },
-				func(pr *agProfile, v string) { pr.prompt = v })
-			agHint(c, p, T("settings.agents.promptDesc", "This brief is injected when the profile is invoked through Task agent_id routing."))
-		})
+	})
+	sAreaRow(c.Key("row-prompt"), p, T("settings.agents.prompt", "Instructions"), "", func() {
+		text("prompt", sel.prompt, func(d *agDraft) ui.Element { return agTextArea(c.Key("prompt"), p, &d.text, 130) },
+			func(pr *agProfile, v string) { pr.prompt = v })
 	})
 }
 
@@ -480,13 +399,13 @@ func (a *App) agLoadModels(st *agState) {
 	a.chFetchAgentModels(func(opts []chModelOpt) { st.models, st.loading = opts, false })
 }
 
-// agModelSelector is AgentModelSelector: the composer's model combobox
-// dressed as a field (with an "Inherit" option grouped under Defaults),
-// then a reasoning-effort select for a pinned model that can think.
-func (a *App) agModelSelector(c *ui.Context, p *theme.Palette, st *agState, sel agProfile, update func(func(*agProfile))) {
+// agModelRows is the agent's own model, the composer's combobox dressed as
+// a pick (with an "Inherit" option grouped under Defaults), and for a
+// pinned model that can think, how hard.
+func (a *App) agModelRows(c *ui.Context, p *theme.Palette, st *agState, sel agProfile, update func(func(*agProfile))) {
 	T := i18n.T
 	a.agLoadModels(st)
-	inherit := T("settings.agents.preferredModelPlaceholder", "Inherit parent conversation model")
+	inherit := T("settings.agents.preferredModelPlaceholder", "Same as the chat")
 	opts := []chModelOpt{{value: agInherit, label: inherit, providerName: T("settings.agents.modelDefaultsGroup", "Defaults")}}
 	opts = append(opts, st.models...)
 	value := sel.model
@@ -504,16 +423,6 @@ func (a *App) agModelSelector(c *ui.Context, p *theme.Palette, st *agState, sel 
 		opts = append(opts, chModelOpt{value: value, label: id, modelID: id, providerName: T("settings.agents.unavailableModelGroup", "Unavailable")})
 		picked = &opts[len(opts)-1]
 	}
-	if st.loading && len(opts) == 1 {
-		b := ui.ButtonBase(c.Key("model-loading")).Height(swControlH).Padding(0, sgInputPadX).Gap(sgIconX).Radius(swCardRadius).AlignItems(ui.Center).
-			Label(T("common.loading", "Loading...")).Disabled(true)
-		agOutlineLook(b, p)
-		b.Children(func() {
-			g2Spinner(c, b, 13, p.Foreground)
-			agText(c, T("common.loading", "Loading..."), textSm, 400, 16.25, p.MutedForeground)
-		})
-		return
-	}
 	effective := value
 	if effective == "" {
 		effective = agInherit
@@ -522,81 +431,69 @@ func (a *App) agModelSelector(c *ui.Context, p *theme.Palette, st *agState, sel 
 	if picked != nil {
 		display = picked.label
 	}
-	showEffort := picked != nil && picked.reasoning
-	ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
-		trig := ui.ButtonBase(c.Key("model-trigger")).Grow(1).MinWidth(0).Height(swControlH).Padding(0, sgInputPadX).Gap(sgIconX).Radius(swCardRadius).
-			Border(sgRule, p.Input).AlignItems(ui.Center).Label(display).Disabled(st.loading)
-		if p.Dark {
-			bg := p.Input.Alpha(0.3)
-			if trig.Hovered() {
-				bg = p.Input.Alpha(0.5)
+	sRow(c.Key("row-model"), p, T("settings.agents.preferredModel", "Model"), "", func() {
+		ui.Column(c).Width(sTextW).Children(func() {
+			if st.loading && len(opts) == 1 {
+				mgPick(c, p, "model-loading", pickOpt{label: T("common.loading", "Loading…"), empty: true, spin: true, disabled: true})
+				return
 			}
-			trig.Background(bg)
-		}
-		tfg := p.Foreground.Alpha(0.8)
-		if trig.Hovered() {
-			tfg = p.Foreground
-		}
-		tfg = fadeColor(trig, fgKey{}, tfg, hoverDuration)
-		trig.Children(func() {
-			agText(c, display, textXs, 500, 13, tfg).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0).TextAlign(ui.Start)
-			ui.Icon(c, siChevronDown).Size(13, 13).Shrink(0).TextColor(tfg).Opacity(0.4)
-		})
-		pk := &st.pick
-		if trig.Clicked() {
-			pk.open = !pk.open
-			if pk.open {
-				pk.search, pk.hi, pk.focused = "", 0, false
-			}
-		}
-		a.modelTip(c, p, trig, "agent", picked, pk.open) // model_tip.go
-		a.chModelPopover(c, p, pk, trig, opts, effective, T("settings.agents.searchModels", "Search models..."), T("settings.agents.noModels", "No models found"),
-			func(v string) {
-				if v == agInherit {
-					v = ""
+			pk := &st.pick
+			trig := mgPick(c, p, "model-trigger", pickOpt{label: display, open: pk.open, disabled: st.loading})
+			if trig.Clicked() {
+				pk.open = !pk.open
+				if pk.open {
+					pk.search, pk.hi, pk.focused = "", 0, false
 				}
-				update(func(pr *agProfile) {
-					if v != pr.model {
-						pr.effort = ""
+			}
+			a.modelTip(c, p, trig, "agent", picked, pk.open) // model_tip.go
+			a.chModelPopover(c, p, pk, trig, opts, effective, T("settings.agents.searchModels", "Search models…"), T("settings.agents.noModels", "No models found"),
+				func(v string) {
+					if v == agInherit {
+						v = ""
 					}
-					pr.model = v
+					update(func(pr *agProfile) {
+						if v != pr.model {
+							pr.effort = ""
+						}
+						pr.model = v
+					})
 				})
-			})
-		if !showEffort {
-			return
-		}
-		levels := []string{}
-		set := map[string]bool{}
-		for _, l := range picked.levels {
-			set[l] = true
-		}
-		for _, e := range agEfforts[1:] {
-			if set[e] {
-				levels = append(levels, e)
-			}
-		}
-		if len(levels) == 0 {
-			levels = []string{"low", "medium", "high", "xhigh"}
-		}
-		list := append([]string{"off"}, levels...)
-		if sel.effort != "" && !agIn(list, sel.effort) {
-			list = append(list, sel.effort)
-		}
-		eopts := []selOpt{{agEffortDefault, T("settings.agents.reasoningEffortDefault", "Provider default")}}
-		for _, e := range list {
-			eopts = append(eopts, selOpt{e, agEffortLabels[e]})
-		}
-		cur := sel.effort
-		if cur == "" {
-			cur = agEffortDefault
-		}
-		ui.Column(c).Width(150).Shrink(0).Children(func() {
-			if v, ok := a.sw.sSelect(c, p, "ag-effort", cur, eopts); ok {
-				if v == agEffortDefault {
-					v = ""
-				}
-				update(func(pr *agProfile) { pr.effort = v })
-			}
 		})
+	})
+	if picked == nil || !picked.reasoning {
+		return
+	}
+	set := map[string]bool{}
+	for _, l := range picked.levels {
+		set[l] = true
+	}
+	levels := []string{}
+	for _, e := range agEfforts[1:] {
+		if set[e] {
+			levels = append(levels, e)
+		}
+	}
+	if len(levels) == 0 {
+		levels = []string{"low", "medium", "high", "xhigh"}
+	}
+	list := append([]string{"off"}, levels...)
+	if sel.effort != "" && !agIn(list, sel.effort) {
+		list = append(list, sel.effort)
+	}
+	eopts := []selOpt{{agEffortDefault, T("settings.agents.reasoningEffortDefault", "Provider default")}}
+	for _, e := range list {
+		eopts = append(eopts, selOpt{e, agEffortLabels[e]})
+	}
+	cur := sel.effort
+	if cur == "" {
+		cur = agEffortDefault
+	}
+	sRow(c.Key("row-effort"), p, T("settings.agents.reasoningEffort", "Reasoning effort"), "", func() {
+		if v, ok := a.sw.rowSelect(c, p, "ag-effort", cur, eopts); ok {
+			if v == agEffortDefault {
+				v = ""
+			}
+			update(func(pr *agProfile) { pr.effort = v })
+		}
 	})
 }

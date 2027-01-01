@@ -418,7 +418,7 @@ func z1Or(s, def string) string {
 // relaunches the app by running the ShipIt of the bundle it installed,
 // Contents/Frameworks/Squirrel.framework/Resources/ShipIt, as
 // `ShipIt ___launch___ <app>`. The native app has no Squirrel: without
-// this stand-in the posix_spawn fails and Alma, quit for "Restart Now",
+// this stand-in the posix_spawn fails and Alma, quit for "Restart now",
 // never comes back. It opens the app it is in; signing the app signs it
 // (a framework without code: an Info.plist and the script).
 func z1SquirrelStub(dir string) error {

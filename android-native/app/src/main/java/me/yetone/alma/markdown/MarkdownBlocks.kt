@@ -245,7 +245,10 @@ object MarkdownSplitter {
             when (val m = mode) {
                 is Mode.Fence -> {
                     current.add(line)
-                    if (trimmed.startsWith(m.marker) && trimmed.length >= 3 && trimmed.drop(3).all { it == ' ' || it == '`' || it == '~' } && current.size > 1) {
+                    val ch = m.marker[0]
+                    if (trimmed.startsWith(m.marker) && trimmed.length >= m.marker.length &&
+                        trimmed.drop(m.marker.length).all { it == ' ' || it == ch } && current.size > 1
+                    ) {
                         mode = Mode.Prose
                         flushCode()
                     }
@@ -266,7 +269,8 @@ object MarkdownSplitter {
             }
             if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
                 flushProse()
-                mode = Mode.Fence(trimmed.take(3))
+                val ch = trimmed[0]
+                mode = Mode.Fence(trimmed.takeWhile { it == ch })
                 current.add(line)
                 continue
             }
@@ -358,7 +362,10 @@ object MarkdownSplitter {
             val trimmed = line.trimStart(' ')
             when (val m = mode) {
                 is Mode.Fence -> {
-                    if (trimmed.startsWith(m.marker) && trimmed.length >= 3 && trimmed.drop(3).all { it == ' ' || it == '`' || it == '~' }) {
+                    val ch = m.marker[0]
+                    if (trimmed.startsWith(m.marker) && trimmed.length >= m.marker.length &&
+                        trimmed.drop(m.marker.length).all { it == ' ' || it == ch }
+                    ) {
                         mode = Mode.Prose
                     }
                 }
@@ -372,7 +379,10 @@ object MarkdownSplitter {
                 Mode.Prose -> {
                     val bare = trimmed.trim { it == ' ' || it == '\t' }
                     when {
-                        trimmed.startsWith("```") || trimmed.startsWith("~~~") -> mode = Mode.Fence(trimmed.take(3))
+                        trimmed.startsWith("```") || trimmed.startsWith("~~~") -> {
+                            val ch = trimmed[0]
+                            mode = Mode.Fence(trimmed.takeWhile { it == ch })
+                        }
                         bare.startsWith("$$") || TeXProse.opensBracketMath(bare) -> {
                             val close = if (bare.startsWith("$$")) "$$" else "\\]"
                             if (!(bare.length >= 4 && bare.substring(2).endsWith(close))) mode = Mode.Math(close)
@@ -449,12 +459,18 @@ object CJKStrong {
                                 var inEnd = j
                                 if (isPunct(text[inEnd - 1]) && isLetter(after)) {
                                     var cut = inEnd
-                                    while (cut > inStart && isPunct(text[cut - 1])) cut -= 1
+                                    while (cut > inStart && isPunct(text[cut - 1])) {
+                                        if (text[cut - 1] == ')' && markdownSpanEnding(cut, text, inStart) != null) break
+                                        cut -= 1
+                                    }
                                     inEnd = cut
                                 }
                                 if (inStart < inEnd && isPunct(text[inStart]) && isLetter(before)) {
                                     var cut = inStart
-                                    while (cut < inEnd && isPunct(text[cut])) cut += 1
+                                    while (cut < inEnd && isPunct(text[cut])) {
+                                        if ((text[cut] == '!' || text[cut] == '[') && markdownSpanStarting(cut, text, inEnd) != null) break
+                                        cut += 1
+                                    }
                                     inStart = cut
                                 }
                                 if ((inStart > innerStart || inEnd < j) && inStart < inEnd &&
@@ -502,6 +518,58 @@ object CJKStrong {
     }
 
     private fun isLetter(c: Char?): Boolean = c != null && !c.isWhitespace() && !isPunct(c)
+
+    /** Matches a Markdown inline image `![alt](url)` or link `[label](url)` ending at [end] inside [inStart, end). */
+    private fun markdownSpanEnding(end: Int, s: String, inStart: Int): Int? {
+        if (end <= inStart || s[end - 1] != ')') return null
+        var p = end - 1
+        var depth = 1
+        while (p > inStart && depth > 0) {
+            p -= 1
+            val c = s[p]
+            if (c == '\n') return null
+            if (c == ')') depth += 1 else if (c == '(') depth -= 1
+        }
+        if (depth != 0 || p <= inStart) return null
+        var b = p - 1
+        if (s[b] != ']') return null
+        while (b > inStart) {
+            b -= 1
+            val c = s[b]
+            if (c == '\n' || c == ']') return null
+            if (c == '[') {
+                return if (b > inStart && s[b - 1] == '!') b - 1 else b
+            }
+        }
+        return null
+    }
+
+    /** Matches a Markdown inline image `![alt](url)` or link `[label](url)` starting at [start] inside [start, inEnd). */
+    private fun markdownSpanStarting(start: Int, s: String, inEnd: Int): Int? {
+        if (start >= inEnd) return null
+        val bracket = when {
+            s[start] == '!' && start + 1 < inEnd && s[start + 1] == '[' -> start + 1
+            s[start] == '[' -> start
+            else -> return null
+        }
+        var p = bracket + 1
+        while (p < inEnd) {
+            val c = s[p]
+            if (c == '\n' || c == '[') return null
+            if (c == ']') break
+            p += 1
+        }
+        if (p >= inEnd || s[p] != ']' || p + 1 >= inEnd || s[p + 1] != '(') return null
+        var depth = 1
+        var q = p + 2
+        while (q < inEnd && depth > 0) {
+            val c = s[q]
+            if (c == '\n') return null
+            if (c == '(') depth += 1 else if (c == ')') depth -= 1
+            q += 1
+        }
+        return if (depth == 0) q else null
+    }
 }
 
 /** Parses shared by every row that shows the same text (see support/Lru.kt). */

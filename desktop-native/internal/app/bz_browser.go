@@ -199,7 +199,10 @@ func bzPayload(kv ...string) map[string]any {
 // ---- selection strip ----
 
 // bzSelPoll reads the page's selection reports while the browser shows.
-// A page without a reporter (loaded before the view had it) gets one.
+// A page without a reporter (loaded before the view had it) gets one. Only
+// a selection that changed redraws: through update and bpEval each look
+// built the main window twice, some thirteen times a second for as long as
+// a page was open, read or not (postmortem 761).
 func (a *App) bzSelPoll() {
 	z := a.bzS()
 	s := a.artS()
@@ -215,28 +218,39 @@ func (a *App) bzSelPoll() {
 	if z.selTab != t.id {
 		z.sel, z.selKey, z.selTab = nil, "", t.id
 	}
-	a.bpEval(t, bzSelPollJS(z.selKey), func(r any, err error) {
+	a.bpEvalQuiet(t, bzSelPollJS(z.selKey), func(r any, err error) {
 		next := 150 * time.Millisecond
 		if z.selTab == t.id && err == nil {
 			switch v := r.(type) {
 			case string:
-				a.bpEval(t, bzSelPreload, func(any, error) {})
+				a.bpEvalQuiet(t, bzSelPreload, func(any, error) {})
 			case map[string]any:
-				z.selKey, _ = v["key"].(string)
-				z.sel = nil
-				if raw, err := json.Marshal(v["v"]); err == nil && string(raw) != "null" {
-					var sel bzGuestSel
-					if json.Unmarshal(raw, &sel) == nil && strings.TrimSpace(sel.Text) != "" && !a.bpS().inspecting {
-						z.sel = &sel
-					}
-				}
+				a.bzSelTake(v)
 			}
 		}
 		if z.sel != nil {
 			next = 50 * time.Millisecond // scrolling moves it: follow closely
 		}
-		time.AfterFunc(next, func() { a.update(a.bzSelPoll) })
+		time.AfterFunc(next, func() { a.onUI(a.bzSelPoll) })
 	})
+}
+
+// bzSelTake takes a report of the page's selection, and redraws when there
+// is one now or was one before.
+func (a *App) bzSelTake(v map[string]any) {
+	z := a.bzS()
+	had := z.sel != nil
+	z.selKey, _ = v["key"].(string)
+	z.sel = nil
+	if raw, err := json.Marshal(v["v"]); err == nil && string(raw) != "null" {
+		var sel bzGuestSel
+		if json.Unmarshal(raw, &sel) == nil && strings.TrimSpace(sel.Text) != "" && !a.bpS().inspecting {
+			z.sel = &sel
+		}
+	}
+	if had || z.sel != nil {
+		a.redrawAll()
+	}
 }
 
 // bzStrip is GuestSelectionStrip: above the selection's first line,

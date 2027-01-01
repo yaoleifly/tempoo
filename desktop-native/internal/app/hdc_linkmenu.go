@@ -47,18 +47,28 @@ func hdcParseMenuLink(link string) (abs string, line, col int, ok bool) {
 	return abs, line, col, true
 }
 
-// hdcFileLinkTarget gives a link of an agent's chat that names a file
-// here the menu's target (hdcMarkdown's LinkElement).
+// hdcFileLinkTarget gives a link of an agent's chat that names a file the
+// menu's target (hdcMarkdown's LinkElement).
 func (a *App) hdcFileLinkTarget(dest string, l ui.Element) {
 	if dest == "" || strings.HasPrefix(dest, "#") || brWebLink(dest) {
 		return
 	}
 	sel := a.hdcFileSelection()
-	if sel == nil || sel.Remote {
+	if sel == nil {
+		return
+	}
+	if sel.Remote || sel.Machine != "" {
+		if abs, line, col, ok := a.hdcRemoteFilePath(dest, sel); ok {
+			l.LinkTarget(hdcMenuLink(abs, line, col))
+			l.Tooltip(i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar"))
+		}
 		return
 	}
 	if abs, line, col, _ := hdcFileLinkPathIn(dest, a.hdcLinkDirs(sel), hdcHome()); abs != "" {
 		l.LinkTarget(hdcMenuLink(abs, line, col))
+		if hdcPreviewsInDock(abs) {
+			l.Tooltip(i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar"))
+		}
 	}
 }
 
@@ -67,7 +77,7 @@ func (a *App) hdcFileLinkTarget(dest string, l ui.Element) {
 func (a *App) hdcFileLinkMenu(link string) ([]ui.LinkMenuItem, bool) {
 	defer pathsPatient()() // slow_paths.go
 	if raw, ok := strings.CutPrefix(link, hdcFileScheme); ok {
-		if sel := a.hdcFileSelection(); sel != nil && !sel.Remote {
+		if sel := a.hdcFileSelection(); sel != nil && !sel.Remote && sel.Machine == "" {
 			if d := hdcFolderLinkPath(link, hdcHome()); d != "" {
 				return mxDirLinkMenu(d), true
 			}
@@ -93,10 +103,32 @@ func (a *App) hdcFileLinkMenu(link string) ([]ui.LinkMenuItem, bool) {
 // open it, its folder, its path.
 func (a *App) hdcFileMenuItems(abs string, line, col int) []ui.LinkMenuItem {
 	run := func(f func()) func() { return func() { a.update(f) } }
+	if sel := a.hdcFileSelection(); sel != nil && (sel.Remote || sel.Machine != "") {
+		items := []ui.LinkMenuItem{
+			{Label: i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar"), Run: run(func() { a.hdcOpenRemoteFile(sel, abs, line) })},
+		}
+		if sel.Machine == "" {
+			if webFileUI {
+				items = append(items, ui.LinkMenuItem{Label: webDownloadLabel(), Run: run(func() { a.webDownloadPath(a.hdcSide(), abs) })})
+			} else {
+				if !hdcRunsWhenOpened(abs) {
+					items = append(items, ui.LinkMenuItem{Label: i18n.T("chat.endResource.openInApp", "Open in default app"), Run: run(func() { _ = a.sideOpenPath(a.hdcSide(), abs) })})
+				}
+				items = append(items, ui.LinkMenuItem{Label: fileRevealLabel(), Run: run(func() { a.sideReveal(a.hdcSide(), abs) })})
+			}
+		}
+		return append(items,
+			ui.LinkMenuItem{},
+			ui.LinkMenuItem{Label: i18n.T("chat.endResource.copyPath", "Copy path"), Run: func() { brLinkCopy(abs) }},
+		)
+	}
 	var items []ui.LinkMenuItem
 	preview := hdcPreviewsInDock(abs)
 	if preview {
-		items = append(items, ui.LinkMenuItem{Label: i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar"), Run: run(func() { a.artOpenChatFile(abs) })})
+		items = append(items, ui.LinkMenuItem{Label: i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar"), Run: run(func() {
+			a.artOpenChatFile(abs)
+			a.w5().res.foldOnOpen = a.artS().files.pending
+		})})
 	}
 	if webFileUI {
 		return append(items,

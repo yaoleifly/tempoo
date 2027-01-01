@@ -45,7 +45,7 @@
 "About You" = "关于你";
 "About you" = "关于你";
 "Add" = "添加";
-"Add a Device" = "添加设备";
+"Add a device" = "添加设备";
 "Add an overall note" = "添加整体说明";
 "Add to message" = "添加到消息";
 "Agents running in herdr on your computer show up here." = "电脑上 herdr 中运行的 Agent 会显示在这里。";
@@ -54,7 +54,6 @@
 "All %@" = "全部 %@";
 "All Agents · %lld" = "全部 Agent · %lld";
 "All Computers" = "全部电脑";
-"All Spaces · %lld" = "全部空间 · %lld";
 "Archived · %lld" = "已归档 · %lld";
 "All kinds" = "全部类型";
 "Allow" = "允许";
@@ -70,7 +69,6 @@
 "Alma on your Mac needs Full Disk Access to read notifications. Turn it on in System Settings → Privacy & Security → Full Disk Access." = "Mac 上的 Alma 需要“完全磁盘访问权限”才能读取通知。请在 系统设置 → 隐私与安全性 → 完全磁盘访问权限 中开启。";
 "Alma on your computer couldn’t read notifications. It will keep trying." = "电脑上的 Alma 无法读取通知，会继续尝试。";
 "Alma opened in safe mode" = "Alma 已以安全模式打开";
-"Alma shows one device at a time; switch from the title of your chats. Notifications arrive from all of them; tapping one opens its device." = "Alma 一次显示一台设备，可在对话列表的标题处切换。所有设备的通知都会送达，点按通知即可打开对应设备。";
 "Alma, your conversation" = "Alma，你的对话";
 "Always kept" = "始终保留";
 "Annotate and edit" = "标注并编辑";
@@ -130,7 +128,6 @@
 "Collapse all" = "收起全部";
 "Collapsed" = "已折叠";
 "Color %@" = "颜色 %@";
-"Color Scheme" = "配色方案";
 "Color scheme" = "配色方案";
 "Compacted context" = "已压缩的上下文";
 "Completed" = "已完成";
@@ -259,7 +256,7 @@
 "Font" = "字体";
 "Forget" = "忘记";
 "Forget %@?" = "忘记 %@？";
-"Forget This Device" = "忘记此设备";
+"Forget this device" = "忘记此设备";
 "Frees %@. Voice input switches back to Apple until you download it again." = "可释放 %@。在重新下载之前，语音输入会切回 Apple 的识别。";
 "From the Volcengine console → Doubao Speech → Streaming Speech Recognition (big model). Keys stay in this device's Keychain; audio goes to Volcengine while you dictate." = "在火山引擎控制台 → 豆包语音 → 流式语音识别（大模型）中获取。密钥保存在本机钥匙串中；听写时音频会发送到火山引擎。";
 "Full screen" = "全屏";
@@ -328,7 +325,6 @@
 "Thinking effort" = "思考强度";
 "Model and effort" = "模型和思考强度";
 "Model costs of background runs. Empty for no limit." = "后台运行的模型费用。留空表示不限。";
-"Models available" = "可用模型";
 "Monitor" = "监视";
 "More" = "更多";
 "More Keys" = "更多按键";
@@ -409,7 +405,7 @@
 "Open Settings" = "打开设置";
 "Open a folder on your computer to start an agent in it." = "在电脑上打开一个文件夹，即可在其中启动 Agent。";
 "Open an app on the computer, then pull to refresh." = "在电脑上打开一个应用，然后下拉刷新。";
-"Open at Launch" = "启动时打开";
+"Open at launch" = "启动时打开";
 "Open file" = "打开文件";
 "Open one here and it opens on your computer too, in this project." = "在这里打开的终端，也会在电脑上的这个项目中打开。";
 "Opening a tab on your computer" = "正在电脑上打开标签页";
@@ -469,7 +465,7 @@
 "Remember on this iPhone" = "在此 iPhone 上记住";
 "Remove" = "移除";
 "Remove %@" = "移除 %@";
-"Remove Model" = "移除模型";
+"Remove model" = "移除模型";
 "Remove attachment" = "移除附件";
 "Remove file" = "移除文件";
 "Remove photo" = "移除照片";
@@ -519,7 +515,7 @@
 "Running" = "运行中";
 "Running Tasks" = "运行中的任务";
 "Running tasks" = "运行中的任务";
-"Same as Computer paints the theme the computer has chosen for this appearance, so both terminals look alike." = "“与电脑相同”会使用电脑为当前外观选择的主题，让两边的终端看起来一样。";
+"Same as computer paints the theme the computer has chosen for this appearance, so both terminals look alike." = "“跟随电脑”会使用电脑为当前外观选择的主题，让两边的终端看起来一样。";
 "Scan QR code" = "扫描二维码";
 "Scan the QR in Alma → Settings → Remote Access" = "扫描 Alma → 设置 → 远程访问 中的二维码";
 "Screen" = "屏幕";
@@ -550,6 +546,8 @@
 "Session" = "会话";
 "Session Title" = "会话标题";
 "Settings" = "设置";
+"Notifications arrive from all of them; tapping one opens its device." = "所有设备的通知都会送达，点按通知即可打开对应设备。";
+"Type a whole line, then send it with Return. Off, every key goes to the computer as you press it." = "输入整行后按回车发送。关闭时，每次按键都会立即发送到电脑。";
 "Settled" = "已处理";
 "Shake" = "摇动";
 "Share" = "分享";
@@ -611,7 +609,7 @@
 "Task" = "任务";
 "Terminal" = "终端";
 "Open Terminal in" = "打开终端于";
-"Terminal Font" = "终端字体";
+"Terminal font" = "终端字体";
 "Text you first" = "主动给你发消息";
 "The agent hasn't written anything in this session yet." = "Agent 在这个会话中还没有写任何内容。";
 "The computer didn't answer." = "电脑没有响应。";
@@ -640,13 +638,13 @@
 "Trackpad" = "触控板";
 "Truncated — the file is longer than this preview." = "已截断——文件比预览更长。";
 "Try Again" = "重试";
+"Try again" = "重试";
 "Try another search." = "换个关键词试试。";
 "Turn on in iOS Settings" = "在 iOS 设置中开启";
 "Turn sideways" = "横屏";
 "Turn upright" = "竖屏";
 "Type a command" = "输入命令";
 "Type a whole line on the phone and send it at once" = "在手机上输入整行后一次发送";
-"Type a whole line on the phone and send it with Return, for slow connections. Off, every key goes to the computer as you press it, for programs like vim." = "在手机上输入整行后按回车发送，适合慢速连接。关闭时每次按键都会立即发送到电脑，适合 vim 这类程序。";
 "Type into the page" = "在页面中输入";
 "Type on the computer" = "在电脑上输入";
 "Typing a password" = "正在输入密码";
@@ -675,8 +673,8 @@
 "Version %lld of %lld" = "第 %1$lld 版，共 %2$lld 版";
 "Via relay" = "经中继";
 "Voice" = "声音";
-"Voice Input" = "语音输入";
-"Volcengine Keys" = "火山引擎密钥";
+"Voice input" = "语音输入";
+"Volcengine keys" = "火山引擎密钥";
 "Volume Down" = "音量减";
 "Volume Up" = "音量加";
 "Waiting" = "等待中";
@@ -705,8 +703,8 @@
 "Yesterday %@" = "昨天 %@";
 "You" = "你";
 "You'll need to scan the QR code again to reconnect." = "需要重新扫描二维码才能再次连接。";
-"Your Device" = "你的设备";
-"Your Devices" = "你的设备";
+"Your device" = "你的设备";
+"Your devices" = "你的设备";
 "Your Mac is offline" = "你的 Mac 已离线";
 "Your computer's agent, in your pocket." = "把电脑上的 Agent 装进口袋。";
 "Zoom" = "缩放";
@@ -852,7 +850,6 @@
 "That password didn't unlock the computer." = "这个密码没能解锁电脑。";
 "Couldn't unlock the computer." = "无法解锁电脑。";
 "Full · 60 fps" = "原画 · 60 fps";
-"Same as Computer" = "与电脑相同";
 "Escape" = "Esc";
 "Control C" = "Control-C";
 "Left arrow" = "左箭头";
@@ -1349,9 +1346,9 @@
 "Export log" = "导出日志";
 "Range" = "范围";
 "Last 10 Minutes" = "最近 10 分钟";
-"Last Hour" = "最近 1 小时";
+"Last hour" = "最近 1 小时";
 "Everything" = "全部";
-"Share as File" = "以文件分享";
+"Share as file" = "以文件分享";
 
 /* The remote screen's gestures card in touch mode (ScreenPointer.swift). */
 "Touch" = "触控";
@@ -1364,17 +1361,17 @@
 "Fingers act where they land. The hand button switches to a mouse." = "手指点在哪里就操作哪里。点手形按钮可切换为鼠标。";
 "No update is ready on the computer." = "电脑上还没有可安装的更新。";
 "The update isn't downloaded on the computer yet." = "电脑上的更新还没下载完。";
-"Alma on the Computer" = "电脑上的 Alma";
-"Restarting to Update…" = "正在重启以完成更新…";
-"Restart to Update" = "重启以更新";
-"Download Update" = "下载更新";
-"Downloading Update" = "正在下载更新";
-"Check for Updates" = "检查更新";
-"Up to Date" = "已是最新版本";
+"Alma on the computer" = "电脑上的 Alma";
+"Restarting to update…" = "正在重启以完成更新…";
+"Restart to update" = "重启以更新";
+"Download update" = "下载更新";
+"Downloading update" = "正在下载更新";
+"Check for updates" = "检查更新";
+"Up to date" = "已是最新版本";
 "Couldn't Check for Updates" = "无法检查更新";
 "Couldn't check for updates." = "无法检查更新。";
 "Restart Alma on the computer to update?" = "重启电脑上的 Alma 以完成更新？";
-"Restart Now" = "立即重启";
+"Restart now" = "立即重启";
 "Alma closes and reopens on the new version, which takes a few seconds. A reply being written stops." = "Alma 会关闭并以新版本重新打开，只需几秒钟。正在生成的回复会中断。";
 "Confirm on the computer" = "请在电脑上确认";
 "Couldn't restart" = "无法重启";
@@ -1540,7 +1537,7 @@
 "Translate into" = "目标语言";
 "Auto-detect" = "自动检测";
 "Source and target are the same language, so nothing is translated" = "源语言和目标语言相同，不会翻译";
-"Tool Model" = "工具模型";
+"Tool model" = "工具模型";
 "ACP agents can't run background tasks. Add an API provider to pick a tool model." = "ACP 智能体不能执行后台任务，请添加一个 API 提供商来选择工具模型。";
 "No model to translate with: set a tool model" = "没有可用的翻译模型：请先设置工具模型";
 "Picked up where it left off" = "已从上次中断处继续";
@@ -1692,9 +1689,9 @@
 "Mobile Layout" = "以手机版显示";
 
 /* Settings: Update All Devices */
-"Update All Devices" = "更新全部设备";
+"Update all devices" = "更新全部设备";
 "Update Alma on all your devices?" = "更新所有设备上的 Alma？";
-"Update All" = "全部更新";
+"Update all" = "全部更新";
 "Each one downloads its update and restarts on it. A reply being written there stops." = "每台设备会下载更新并重启到新版本，正在写的回复会停止。";
 "%lld restarting to update" = "%lld 台正在重启更新";
 "%lld already up to date" = "%lld 台已是最新版本";
@@ -1746,6 +1743,10 @@
 "lead.sort.recent" = "最近活跃";
 "lead.archived" = "已归档（%lld）";
 "lead.unarchive" = "取消归档";
+"lead.delete" = "删除…";
+"lead.delete.title" = "删除「%@」？";
+"lead.delete.alma" = "此对话将移到“最近删除”，30 天内可以恢复。";
+"lead.delete.agent" = "智能体会退出，这个对话会从 Alma 里移除，归档和历史会话里也不再保留。";
 "lead.failed" = "没能修改 Lead";
 "lead.unsupported" = "这台电脑上的 Alma 还没有 Lead。更新 Alma 后再试。";
 "lead.goal" = "目标";
@@ -1774,8 +1775,8 @@
 "Thanks!" = "谢谢！";
 "Add a phrase" = "添加短句";
 "Hold Send, slide up to a phrase and let go to send it." = "按住发送按钮，往上滑到某个短句，松手就发出去。";
-"Restore Defaults" = "恢复默认";
-"Quick Phrases" = "快捷短句";
+"Restore defaults" = "恢复默认";
+"Quick phrases" = "快捷短句";
 
 /* Moving chats between the herdr TUI and Herdr Core (AgentMigration.swift) */
 "Moving to Herdr Core… %lld/%lld" = "正在移到 Herdr Core… %lld/%lld";
@@ -1886,12 +1887,12 @@
 "You patted Alma" = "你拍了拍 Alma";
 
 /* Settings → Appearance → Text Size (Design/TextSize.swift) */
-"Text Size" = "文字大小";
+"Text size" = "文字大小";
 "Small" = "小";
 "Standard" = "标准";
 "Speed" = "速度";
 "Large" = "大";
-"Extra Large" = "特大";
+"Extra large" = "特大";
 "Reasoning effort, %@" = "推理强度，%@";
 "Model, %@" = "模型，%@";
 "Context %lld%% full" = "上下文已用 %lld%%";
@@ -1931,6 +1932,7 @@
 "Keys" = "按键";
 "Larger Text" = "更大字体";
 "Smaller Text" = "更小字体";
+"Smaller text" = "更小字体";
 "Low Data" = "低数据";
 "Mac" = "Mac";
 "Menu Bar" = "菜单栏";
@@ -2015,9 +2017,9 @@
 "Expand All Projects" = "展开所有项目";
 "Collapse All" = "全部收起";
 "Expand All" = "全部展开";
-"API Key" = "API Key";
+"API key" = "API Key";
 "The new Doubao Speech console gives one API Key. The old console gives an App ID and Access Token instead." = "新版豆包语音控制台只给一个 API Key；旧版控制台给的是 App ID 和 Access Token。";
-"Test Connection" = "测试连接";
+"Test connection" = "测试连接";
 "Connected (%@)" = "已连接（%@）";
 "Doubao refused the connection." = "豆包拒绝了连接。";
 
@@ -2133,7 +2135,7 @@
 "Copy TSV" = "复制 TSV";
 
 /* Custom App Icon (Settings/AppIconSettings.swift) */
-"App Icon" = "应用图标";
+"App icon" = "应用图标";
 "Colorful" = "彩色";
 "Adapts to light, dark, and tinted home screens" = "适配浅色、深色与着色主屏幕";
 "Full-color portrait, matching desktop" = "彩色立体头像，与桌面端一致";
@@ -2185,7 +2187,6 @@
 "Mute Lead child threads" = "静音 Lead 子线程";
 "Still notify when a child needs me" = "子线程需要我处理时仍然通知";
 "Approvals, questions and errors" = "授权、提问和出错";
-"By default, only the main Lead chat appears in Unread; child chats stay expandable under it, and approval or question alerts always show. Synced with desktop." = "默认仅将 Lead 主会话计入未读清单，子会话仍可展开查看；需要授权或补充信息时始终单独提醒。与桌面端同步。";
 "Needs approval" = "等待授权";
 "Waiting for answer" = "等待补充信息";
 
@@ -2196,7 +2197,6 @@
 "Tasks, %lld of %lld done" = "任务列表，已完成 %1$lld / %2$lld";
 
 /* Multi-bot personal agents & collaborative rooms (Settings/SettingsView.swift, Personal/BotsViews.swift) */
-"Personal Bots & Rooms" = "个人机器人与房间";
 "Bots & Rooms" = "机器人与房间";
 "%lld new" = "%lld 个新提案";
 "%lld bots · %lld rooms" = "%1$lld 个机器人 · %2$lld 个房间";
@@ -2371,8 +2371,7 @@
 "Alma only" = "仅 Alma";
 "herdr only" = "仅 herdr";
 "Hold Send, slide up to a phrase and let go to put it in the message." = "按住发送按钮，往上滑到某个短句，松手就填进输入框。";
-"Send Right Away" = "选中即发送";
-"Chat Order" = "对话顺序";
+"Send right away" = "选中即发送";
 "Past Chats" = "过往对话";
 "Couldn't start a new chat" = "无法开始新对话";
 "Start over with this bot in a new chat; this one is archived" = "和这个机器人开始一段新对话，当前这段归档";
@@ -2380,18 +2379,18 @@
 "Providers" = "模型提供商";
 "%lld models" = "%lld 个模型";
 "Provider" = "提供商";
-"Add Provider" = "添加提供商";
-"Delete Provider" = "删除提供商";
+"Add provider" = "添加提供商";
+"Delete provider" = "删除提供商";
 "No providers yet" = "还没有提供商";
 "Delete %@?" = "删除“%@”？";
-"API Format" = "API 格式";
-"API Key (optional)" = "API 密钥（可选）";
+"API format" = "API 格式";
+"API key (optional)" = "API 密钥（可选）";
 "Base URL" = "Base URL";
 "Models" = "模型";
 "Models (%lld/%lld)" = "模型（%1$lld/%2$lld）";
-"Fetch Models" = "获取模型列表";
-"Add Model" = "添加模型";
-"Add Model…" = "添加模型…";
+"Fetch models" = "获取模型列表";
+"Add model" = "添加模型";
+"Add model…" = "添加模型…";
 "Connected · %lld ms" = "已连接 · %lld 毫秒";
 "Sign-in and command-line providers are set up on your computer." = "需要登录或命令行的提供商请在电脑上设置。";
 
@@ -2427,7 +2426,7 @@
 "Daily Notes" = "每日笔记";
 "A few times a day %@ looks around and texts you when something is worth saying." = "%@ 每天会看几次，有值得说的事就给你发消息。";
 "Plays the video" = "播放视频";
-"Fold a Lead's Chats Under It" = "子会话默认收在主会话下";
+"Fold a Lead's chats under it" = "子会话默认收在主会话下";
 "Show its threads" = "展开子会话";
 "Hide its threads" = "收起子会话";
 
@@ -2439,7 +2438,7 @@
 "Check the connection to your computer and try again." = "请检查与电脑的连接，然后重试。";
 
 /* Settings → Features to Show (Settings/Features.swift) */
-"Features to Show" = "显示哪些功能";
+"Features to show" = "显示哪些功能";
 "%lld hidden" = "已隐藏 %lld 个";
 "Lists" = "列表";
 "Tools" = "工具";
@@ -2469,8 +2468,8 @@
 "Reload the extension once" = "把扩展重新加载一次";
 "Press the reload button on Alma's card. After that it updates by itself." = "点一下 Alma 卡片上的重新加载按钮，以后它会自动更新。";
 "Open this chat in Alma on your computer: the steps and the folder are there." = "在电脑上打开 Alma 里的这个对话，那里有安装步骤和要拖的文件夹。";
-"Coding Agents" = "编程智能体";
-"Not Installed" = "未安装";
+"Coding agents" = "编程智能体";
+"Not installed" = "未安装";
 "Update" = "更新";
 "Updating" = "更新中";
 "Install" = "安装";
@@ -2519,24 +2518,24 @@
 "Update Alma on your computer to use side chats here." = "更新电脑上的 Alma 后才能在这里用旁聊。";
 
 /* Quota left and usage. */
-"Quota Left" = "剩余额度";
+"Quota left" = "剩余额度";
 "Usage" = "使用量";
 "7 Days" = "7 天";
 "Month" = "本月";
 "Year" = "今年";
 "Period" = "时间范围";
-"Estimated Cost" = "估算费用";
+"Estimated cost" = "估算费用";
 "Cost" = "费用";
 "Tokens" = "Token";
-"Cache Read" = "缓存读取";
-"Cache Write" = "缓存写入";
+"Cache read" = "缓存读取";
+"Cache write" = "缓存写入";
 "Messages" = "消息数";
-"By Provider" = "按提供商统计";
-"By Model" = "按模型统计";
+"By provider" = "按提供商统计";
+"By model" = "按模型统计";
 "Included" = "套餐内";
-"No Price" = "未定价";
+"No price" = "未定价";
 "No usage yet" = "暂无使用数据";
-"Show All %lld" = "显示全部 %lld 个";
+"Show all %lld" = "显示全部 %lld 个";
 "Costs are estimated from list prices. Coding agents' own sessions aren't included." = "费用按标价估算。编程智能体自己的会话不计入。";
 "No subscriptions signed in on your computer" = "电脑上没有已登录的订阅";
 "5-hour" = "5 小时";
@@ -2548,3 +2547,115 @@
 "as of %@" = "截至 %@";
 "Running low" = "所剩不多";
 "Used up" = "已用完";
+"The agent already has this message, so it can't be changed any more." = "智能体已经收到这条消息，改不了了。";
+"The agent is waiting for your answer. Answer it first." = "智能体在等你回答，先回答它。";
+
+/* Interactive cards & shared web pages (Chat/WidgetView.swift, Settings/SharedPagesSettings.swift) */
+"Interactive card" = "交互卡片";
+"Shared" = "已分享";
+"Open card full screen" = "全屏打开卡片";
+"Manage shared link" = "管理分享链接";
+"Share as web page" = "分享为网页";
+"Public web link" = "公开网页链接";
+"Share…" = "分享…";
+"Update published page" = "更新已发布页面";
+"Update available" = "有可用更新";
+"Never expires" = "永不过期";
+"7 days" = "7 天";
+"30 days" = "30 天";
+"Expiration: Never" = "有效期：永不过期";
+"Expiration: %@" = "有效期：%@";
+"Expires %@" = "%@ 到期";
+"Stop sharing" = "停止分享";
+"1 view" = "1 次浏览";
+"%lld views" = "%lld 次浏览";
+"Passcode" = "访问密码";
+"Passcode protection" = "访问密码保护";
+"Protected with a passcode" = "已启用密码保护";
+"Anyone with the link can view" = "拥有链接的任何人均可查看";
+"Enter passcode" = "输入访问密码";
+"New passcode" = "输入新密码";
+"Set passcode" = "设置密码";
+"Change passcode" = "更改密码";
+"Remove passcode" = "移除密码";
+"Share failed (%lld)" = "分享失败（%lld）";
+"Failed to update expiry" = "更新有效期失败";
+"Failed to update passcode" = "更新密码失败";
+"Failed to stop sharing" = "停止分享失败";
+"Shared web pages" = "已分享的网页";
+"No shared web pages yet" = "暂无已分享的网页";
+"Share an interactive card from a chat to publish it as a web link." = "在对话中分享交互卡片，即可将其发布为网页链接。";
+"Stop sharing \"%@\"?" = "停止分享“%@”？";
+"Anyone with the link will no longer be able to view this page." = "拥有链接的人将无法再查看此页面。";
+"Share server" = "分享服务器";
+"Server URL" = "服务器地址";
+"API token" = "API 令牌";
+"API token (optional)" = "API 令牌（可选）";
+"Reset to default" = "恢复默认";
+"Enter a valid http:// or https:// URL." = "请输入有效的 http:// 或 https:// 地址。";
+"Failed to load shared pages" = "加载已分享页面失败";
+"Failed to load share server settings" = "加载分享服务器设置失败";
+"Failed to save share server settings" = "保存分享服务器设置失败";
+"The write-in field didn't open" = "填写框没有打开";
+"Export" = "导出";
+"Markdown with thinking and tools" = "Markdown（含思考与工具调用）";
+"Couldn't export the chat" = "无法导出对话";
+"Smart" = "智能分类";
+"Smart Categories" = "智能分类";
+"Smart Category" = "智能分类";
+"Reclassify" = "重新分类";
+"Classifying…" = "正在分类…";
+"Uncategorized" = "未分类";
+"Configure a Tool Model in Settings to enable smart classification." = "请在设置中配置工具模型以启用智能分类。";
+"Smart classification failed." = "智能分类失败。";
+"Rename Category" = "重命名分类";
+"Rename Category…" = "重命名分类…";
+"Category name" = "分类名称";
+"Delete Category" = "删除分类";
+"Move to Uncategorized" = "移至未分类";
+"Grouping" = "分组方式";
+"Send to “%@”" = "发到「%@」";
+"Send to its conversation" = "发到目标会话";
+"Sent to “%@”" = "已发到「%@」";
+"Sent to its conversation" = "已发到目标会话";
+"The conversation is busy, try again in a moment" = "目标会话正忙，请稍后再试";
+"The conversation was deleted" = "目标会话已被删除";
+"Couldn't send the reply" = "没能发送这条回复";
+"Sending…" = "正在发送…";
+"Tools ask before they run" = "工具运行前先问你";
+"Only dangerous commands ask" = "只有危险命令才问你";
+"Nothing asks in this chat" = "这个对话里不再询问";
+"Default permission mode" = "默认权限模式";
+"The computer's Remote Access sign-in has expired" = "电脑的远程中继登录已过期";
+"The relay refused the computer's sign-in" = "中继拒绝了电脑的登录";
+"The computer's Remote Access sign-in runs out soon" = "电脑的远程中继登录即将过期";
+"The relay refused the computer's access key" = "中继拒绝了电脑的访问密钥";
+"This phone won't be able to connect away from your network. Sign in again on the computer: Settings → Remote Access." = "出门后将无法通过外网连接。请在电脑上打开 设置 → 远程访问，重新登录。";
+"This phone won't be able to connect away from your network. Check the relay's access key on the computer: Settings → Remote Access." = "出门后将无法通过外网连接。请在电脑上打开 设置 → 远程访问，检查中继的访问密钥。";
+"After that, this phone won't be able to connect away from your network. Sign in again on the computer: Settings → Remote Access." = "过期后，出门就无法通过外网连接。请在电脑上打开 设置 → 远程访问，重新登录。";
+"It isn't your network. Sign in again on the computer: Settings → Remote Access." = "不是你的网络问题。请在电脑上打开 设置 → 远程访问，重新登录。";
+"It isn't your network. Check the relay's access key on the computer: Settings → Remote Access." = "不是你的网络问题。请在电脑上打开 设置 → 远程访问，检查中继的访问密钥。";
+"The computer's Remote Access sign-in has expired. It isn't your network: sign in again on the computer, in Settings → Remote Access." = "电脑的远程中继登录已过期，不是你的网络问题。请在电脑上打开 设置 → 远程访问，重新登录。";
+"Your computer" = "你的电脑";
+"The speech service set in Alma on your computer. Words appear when you finish speaking." = "用电脑版 Alma 里选好的语音识别服务。说完后出字。";
+"Speech service" = "识别服务";
+"Not set up" = "未设置";
+"Choose a speech service in Alma on your computer: Settings → Voice → Speech input." = "请在电脑版 Alma 里选一个语音识别服务：设置 → 语音 → 语音输入。";
+"Update Alma on your computer to use its speech service." = "更新电脑上的 Alma 后才能使用它的语音识别服务。";
+"No words were heard. Try again." = "没有听到内容，请再试一次。";
+"The words took too long to come. Try again." = "等了太久还没出字，请再试一次。";
+"Qwen (DashScope)" = "千问（百炼）";
+"Doubao (Volcengine)" = "豆包（火山引擎）";
+"Xiaomi MiMo" = "小米 MiMo";
+"OpenAI compatible" = "OpenAI 兼容";
+"Keys and Trackpad" = "键盘和触控板";
+"Hide Keys and Trackpad" = "隐藏键盘和触控板";
+"Title Menu" = "标题菜单";
+"Unread Only" = "仅未读";
+"Group and Sort" = "分组和排序";
+"This Computer" = "这台电脑";
+"New Workspace…" = "新建工作区…";
+"Manage Workspaces…" = "管理工作区…";
+"All caught up" = "都看完了";
+"Show All" = "显示全部";
+"Another workspace needs you" = "其他工作区在等你";

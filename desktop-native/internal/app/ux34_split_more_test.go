@@ -10,7 +10,7 @@ import "testing"
 func TestUx34SplitMoreMenuIsOnePane(t *testing.T) {
 	a, tt, frames := ux34SplitSeed(t)
 	frames(20)
-	hits := tt.FindAll("More options")
+	hits := tt.FindAll("Add files and more")
 	if len(hits) < 2 {
 		t.Fatalf("want a More button in each pane, got %d: %q", len(hits), tt.Texts())
 	}

@@ -147,14 +147,16 @@ describe('the system prompt of an ACP turn', () => {
     });
 
     it('keeps the memory, tasks and date in the dynamic context, without the companion’s mood and selfies', () => {
-        const { dynamicContext, fileMemoryContext } = assembleBasePrompt(facts({ acp: true }));
+        const { dynamicContext, fileMemoryContext, once } = assembleBasePrompt(facts({ acp: true }));
         expect(dynamicContext).toContain('Authoritative Local DateTime: 2026-12-12 10:05:09');
         expect(dynamicContext).toContain('FILE-BASED MEMORY');
-        expect(dynamicContext).toContain('ACTIVE TASKS');
+        // Said once until the list changes, not in every turn (X: @ycyc0421).
+        expect(dynamicContext).not.toContain('ACTIVE TASKS');
+        expect(once).toHaveLength(1);
+        expect(once![0]).toMatch(/^<active_tasks>\nACTIVE TASKS — [^]+\n<\/active_tasks>$/);
         expect(dynamicContext).toContain('THREAD ID - Your current thread ID is: thread-1');
         expect(fileMemoryContext).toContain('FILE-BASED MEMORY');
         for (const s of ['EMOTION SYSTEM', 'FATIGUE', 'SELFIE ALBUM']) expect(dynamicContext).not.toContain(s);
-        expect(assembleBasePrompt(facts({ acp: true })).once).toBeUndefined();
         expect(assembleBasePrompt(facts()).dynamicContext).toContain('EMOTION SYSTEM');
     });
 

@@ -157,6 +157,12 @@ function parseElicitationOptions(source: unknown[]): { options: AskUserQuestionO
     return { options, values };
 }
 
+/**
+ * agy-acp's question without options: a plain text field under a question's own
+ * key (q0, q1, …), not the "other" beside one.
+ */
+const AGY_FREE_QUESTION = /^q\d+$/;
+
 /** The free-text sibling of question field `key`: Claude's `_custom`, agy's `_other`. */
 function customSiblingKey(key: string, freeTextKeys: Set<string>): string | null {
     for (const suffix of ['_custom', '_other']) {
@@ -168,7 +174,8 @@ function customSiblingKey(key: string, freeTextKeys: Set<string>): string | null
 /**
  * Parse an ACP form elicitation produced by Claude's AskUserQuestion tool. Returns
  * `null` for elicitations that are not AskUserQuestion-shaped (url mode, or a form
- * with no enum-backed question fields) so callers can decline them.
+ * with neither a choice nor one of agy-acp's own text questions) so callers can
+ * decline them.
  */
 export function parseAskUserQuestionElicitation(request: unknown): AskUserQuestionParsed | null {
     if (!isRecord(request) || request.mode !== 'form') return null;
@@ -177,10 +184,11 @@ export function parseAskUserQuestionElicitation(request: unknown): AskUserQuesti
     if (!isRecord(schema) || !isRecord(schema.properties)) return null;
 
     const entries = Object.entries(schema.properties);
-    const questionEntries = entries.filter(([, prop]) => isQuestionProperty(prop));
+    const isQuestion = ([key, prop]: [string, unknown]) => isQuestionProperty(prop) || (AGY_FREE_QUESTION.test(key) && isFreeTextProperty(prop));
+    const questionEntries = entries.filter(isQuestion);
     if (questionEntries.length === 0) return null;
 
-    const freeTextKeys = new Set(entries.filter(([, prop]) => isFreeTextProperty(prop)).map(([key]) => key));
+    const freeTextKeys = new Set(entries.filter(entry => !isQuestion(entry) && isFreeTextProperty(entry[1])).map(([key]) => key));
     const single = questionEntries.length === 1;
     const message = typeof request.message === 'string' ? request.message : '';
 
@@ -191,8 +199,7 @@ export function parseAskUserQuestionElicitation(request: unknown): AskUserQuesti
 
     for (const [key, prop] of questionEntries) {
         if (!isRecord(prop)) continue;
-        const source = getEnumOptionSource(prop);
-        if (!source) continue;
+        const source = getEnumOptionSource(prop) ?? [];
         const title = typeof prop.title === 'string' ? prop.title : '';
         const description = typeof prop.description === 'string' ? prop.description : '';
         // Claude emits a sibling `${key}_custom` free-text field per question, agy `${key}_other`.
@@ -200,17 +207,20 @@ export function parseAskUserQuestionElicitation(request: unknown): AskUserQuesti
         // agy titles each field with the whole question and puts only "The agent
         // has 2 questions." on the request; Claude titles it with a short header chip.
         const titleIsQuestion = customKey?.endsWith('_other') === true && !description;
-        const header = titleIsQuestion ? '' : title;
+        const chip = titleIsQuestion ? '' : title;
         // A single-question form carries the prompt on the request `message`;
         // multi-question forms carry each prompt in the field `description`.
         const question = titleIsQuestion ? title : single ? message || description || title : description || message || title;
+        // agy-acp has the question both as the title and as the message
+        // ("[Question 1/2] …" when there are several).
+        const header = question === chip || question.endsWith(`] ${chip}`) ? '' : chip;
         const { options, values } = parseElicitationOptions(source);
 
         questions.push({
             header,
             question,
             multiSelect: isMultiSelectProperty(prop),
-            allowCustomAnswer: customKey !== null || freeTextKeys.size > 0,
+            allowCustomAnswer: customKey !== null || freeTextKeys.size > 0 || options.length === 0,
             options,
         });
         fieldKeys.push(key);

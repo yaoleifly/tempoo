@@ -49,6 +49,8 @@ type Service struct {
 	// it every run failed with "No model configured" (Discord: humorce).
 	// nil or "" keeps that failure.
 	PickModel func(ctx context.Context) string
+
+	postBackMu sync.Mutex // postback.go
 	// GoOps answers an op in Go before Node is asked (G10, internal/cronops);
 	// handled=false, or a nil GoOps (the kill switch), asks Node.
 	GoOps func(op string, body *jsonx.Object) (out *jsonx.Object, handled bool, err error)

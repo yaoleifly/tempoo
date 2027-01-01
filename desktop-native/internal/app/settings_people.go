@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -17,9 +18,8 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// PeopleSettings.tsx: the header card (search + Add Person), the New
-// Person form card, the list of collapsible people rows (details, Edit
-// form with avatar upload, Delete) and the delete AlertDialog.
+// The People page: a search, then one group with a row per person, whose
+// form opens under it. A new person's form is the group's first row.
 
 func init() { settingsPages["people"] = (*App).settingsPeople }
 
@@ -34,7 +34,6 @@ type peopleState struct {
 	loading  bool
 	people   []api.PersonProfile
 	search   string
-	expanded string
 	editing  *peopleEdit
 	isNew    bool
 	delName  string
@@ -63,67 +62,48 @@ func (a *App) peopleFetch(st *peopleState) {
 }
 
 func (a *App) settingsPeople(c *ui.Context, p *theme.Palette) {
-	s := &a.sw
-	st := pageState[peopleState](s, "people")
+	st := pageState[peopleState](&a.sw, "people")
 	T := i18n.T
 	if !st.loaded && !st.loading {
 		a.peopleFetch(st)
 	}
-	var filtered []api.PersonProfile
-	q := strings.ToLower(st.search)
+	var shown []api.PersonProfile
+	q := strings.ToLower(strings.TrimSpace(st.search))
 	for _, pp := range st.people {
 		if strings.Contains(strings.ToLower(pp.Name), q) {
-			filtered = append(filtered, pp)
+			shown = append(shown, pp)
 		}
+	}
+	count := ""
+	if len(st.people) > 0 {
+		count = strconv.Itoa(len(st.people))
 	}
 
 	sgStack(c, func() {
-		sCard(c.Key("people-hdr"), p, func() {
-			sgIconHead(c, p, siPeopleUsers, T("settings.people.title", "People Profiles"), T("settings.people.description", ""))
-			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Start).Children(func() {
-				ui.Box(c).Grow(1).MinWidth(0).Children(func() {
-					g5Input(c, p, &st.search, T("settings.people.searchPlaceholder", "Search people...")).
-						PaddingStart(sgInputIconPad).FillWidth()
-					ui.Icon(c, siPeopleSearch).Size(sgInputIcon, sgInputIcon).TextColor(p.MutedForeground).Absolute().Left(sgInputPadX).Top((swControlH - sgInputIcon) / 2).IgnoreInput(true)
-				})
-				if g5Button(c.Key("add"), p, g5Btn{v: g5Primary, sm: true, icon: siPeoplePlus, iconGap: 3.25}, T("settings.people.addPerson", "Add Person")).Clicked() {
-					st.editing = &peopleEdit{}
-					st.isNew, st.expanded = true, ""
-				}
+		if len(st.people) > 0 {
+			sgToolbar(c, func() {
+				sSearchField(c.Key("people-search"), p, &st.search, T("settings.people.searchPlaceholder", "Search people"))
 			})
-		})
-		if st.isNew && st.editing != nil {
-			card := sCard(c.Key("people-new"), p, func() {
-				ui.Text(c, T("settings.people.newPerson", "New Person")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).
-					TextColor(p.Foreground)
-				a.peopleForm(c, p, st, nil)
-			})
-			card.BorderColor(p.Primary.Alpha(0.3))
 		}
-		sCard(c.Key("people-list"), p, func() {
+		sGroupActs(c, p, T("settings.people.title", "People"), count, func() {
+			if sActText(c.Key("add"), p, btnGhost, siPeoplePlus, T("settings.people.addPerson", "Add person"), false) {
+				st.editing, st.isNew = &peopleEdit{}, true
+			}
+		}, func() {
+			if st.isNew && st.editing != nil {
+				sBlock(c.Key("people-new"), p, func() { a.peopleForm(c, p, st, nil) })
+			}
 			switch {
 			case !st.loaded:
-				ui.Text(c, T("settings.people.loading", "Loading...")).FontSize(13).LineHeight(czDenLH()).TextColor(p.MutedForeground).
-					TextAlign(ui.Center).FillWidth().Padding(sgEmptyPadY, 0)
-			case len(filtered) == 0:
-				ui.Column(c).AlignItems(ui.Center).Padding(sgEmptyPadY, 0).Children(func() {
-					fg := g5Gray300
-					if p.Dark {
-						fg = g5Gray600
-					}
-					ui.Icon(c, siPeopleUsers).Size(39, 39).TextColor(fg).Margin(0, 0, sgFieldY, 0)
-					msg := T("settings.people.noPeopleYet", "No people profiles yet")
-					if st.search != "" {
-						msg = T("settings.people.noSearchMatch", "No people match your search")
-					}
-					ui.Text(c, msg).FontSize(13).LineHeight(czDenLH()).TextColor(p.MutedForeground)
-				})
-			default:
-				ui.Scroll(c.Key("people-scroll")).MaxHeight(600).Children(func() {
-					for _, pp := range filtered {
-						a.peopleRow(c.Key(pp.Name), p, st, pp)
-					}
-				})
+				sLoadingRow(c, p)
+			case len(st.people) == 0 && !st.isNew:
+				sEmptyRow(c, p, T("settings.people.noPeopleYet", "No people yet"),
+					T("settings.people.noPeopleHint", "Who is who across your chat apps, and what Alma should know about them"))
+			case len(st.people) > 0 && len(shown) == 0:
+				sEmptyRow(c, p, T("settings.people.noSearchMatch", "No people match your search"), "")
+			}
+			for _, pp := range shown {
+				a.peopleRow(c.Key(pp.Name), p, st, pp)
 			}
 		})
 	})
@@ -132,7 +112,7 @@ func (a *App) settingsPeople(c *ui.Context, p *theme.Palette) {
 		st.del.open = true
 	}
 	name := st.delName
-	if g5AlertDialog(c, p, &st.del, T("settings.people.deletePersonTitle", "Delete Person"),
+	if g5AlertDialog(c, p, &st.del, T("settings.people.deletePersonTitle", "Delete person"),
 		T("settings.people.deletePersonDescription", "", "name", name),
 		T("settings.people.cancel", "Cancel"), T("settings.people.delete", "Delete")) {
 		a.peopleDelete(st, name)
@@ -144,96 +124,49 @@ func (a *App) settingsPeople(c *ui.Context, p *theme.Palette) {
 	}
 }
 
-// peopleRow is one virtualized row: border rounded-lg overflow-hidden
-// mb-2, its toggle button and, expanded, the details or the edit form.
-// The slot takes its height from the box in the same layout: a height
-// measured in the frame before left an expanded row drawn over the rows
-// under it until something else asked for a frame.
+// peopleRow is one person: the avatar, the name over where they are
+// known. A click opens their form under the row, another closes it.
 func (a *App) peopleRow(c *ui.Context, p *theme.Palette, st *peopleState, pp api.PersonProfile) {
 	T := i18n.T
-	expanded := st.expanded == pp.Name
-	editing := st.editing != nil && !st.isNew && st.editing.name == pp.Name
-	slot := ui.Column(c).Padding(0, 0, sgFieldY, 0)
-	slot.Children(func() {
-		box := ui.Column(c.Key("box")).Radius(swCardRadius).Border(1, p.Border).Clip()
-		box.Children(func() {
-			btn := ui.ButtonBase(c.Key("toggle")).Gap(sgListItemPad).AlignItems(ui.Center).Padding(sgListItemPad).Label(pp.Name).FillWidth()
-			if btn.Hovered() {
-				btn.Background(rowHover(p))
-			}
-			btn.Transition(colorFade(hoverDuration)).Children(func() {
-				icon := siPeopleChevronRight
-				if expanded {
-					icon = siPeopleChevronDown
-				}
-				ui.Icon(c, icon).Size(16, 16).TextColor(p.MutedForeground).Shrink(0)
+	open := st.editing != nil && !st.isNew && st.editing.name == pp.Name
+	it := sItem{
+		body: func() {
+			b := ui.ButtonBase(c.Key("open")).Gap(sgListItemPad).AlignItems(ui.Center).FillWidth().Label(pp.Name)
+			b.Children(func() {
 				a.peopleAvatar(c, p, st, pp)
-				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-					ui.Text(c, pp.Name).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-					peopleBadges(c, p, pp.Frontmatter)
+				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY).Children(func() {
+					line := func(s string, size, lh float32, fg ui.Color) ui.Element {
+						return ui.Text(c, s).FontSize(size).LineHeight(lh).TextColor(fg).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+					}
+					line(pp.Name, textSm, lhSm, p.Foreground).FontWeight(500)
+					if s := peopleKnownAs(pp.Frontmatter); s != "" {
+						line(s, textXs, lhXs, p.MutedForeground)
+					}
 				})
 			})
-			if btn.Clicked() {
-				if expanded {
-					st.expanded = ""
-				} else {
-					st.expanded = pp.Name
-				}
-				if editing {
+			if b.Clicked() {
+				if open {
 					st.editing = nil
+				} else {
+					a.peopleOpen(st, pp)
 				}
 			}
-			if !expanded {
-				return
+		},
+		acts: func(op float32) {
+			if sItemDel(c.Key("delete"), p, siPeopleTrash2, T("settings.people.delete", "Delete"), op) {
+				st.delName = pp.Name
 			}
-			ui.Column(c).Padding(0, sgListItemPad, sgListItemPad, sgListItemPad).Children(func() {
-				sgRuleLine(c, p).Margin(0, -sgListItemPad, 0, -sgListItemPad)
-				if editing {
-					ui.Column(c).Padding(sgListItemPad, 0, 0, 0).Children(func() { a.peopleForm(c, p, st, &pp) })
-					return
-				}
-				ui.Column(c).Padding(sgListItemPad, 0, 0, 0).Gap(sgStackY).Children(func() {
-					fm := pp.Frontmatter
-					type kv struct{ k, fb, v string }
-					var rows []kv
-					for _, r := range []kv{
-						{"telegramId", "Telegram ID", fm.TelegramID}, {"discordId", "Discord ID", fm.DiscordID},
-						{"discordUsername", "Discord Username", fm.DiscordUsername}, {"feishuId", "Feishu ID", fm.FeishuID},
-						{"username", "Username", fm.Username},
-					} {
-						if r.v != "" {
-							rows = append(rows, r)
-						}
-					}
-					ui.Grid(c).Columns(2).GapX(sgFieldY).GapY(sgFieldY).Children(func() {
-						for _, r := range rows {
-							ui.Row(c).AlignItems(ui.Center).Children(func() {
-								ui.Text(c, T("settings.people."+r.k, r.fb)+":\u00a0").FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground) // dn: the TSX's {' '} (a trailing space is trimmed)
-								ui.Text(c, r.v).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Font(theme.FontMono)
-							})
-						}
-					})
-					if pp.Content != "" {
-						ui.Text(c, pp.Content).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
-							Padding(sgListItemPad).Radius(swCardRadius).Background(p.Muted.Alpha(0.3)).FillWidth()
-					}
-					ui.Row(c).Gap(sgInlineX).Children(func() {
-						if g5Button(c.Key("edit"), p, g5Btn{v: g5Outline, sm: true}, T("settings.people.edit", "Edit")).Clicked() {
-							fm := pp.Frontmatter
-							st.editing = &peopleEdit{name: pp.Name, content: pp.Content, tg: fm.TelegramID, discordID: fm.DiscordID,
-								discordUser: fm.DiscordUsername, fs: fm.FeishuID, user: fm.Username, orig: fm}
-							st.isNew = false
-						}
-						fg := p.Destructive
-						if g5Button(c.Key("delete"), p, g5Btn{v: g5Outline, sm: true, icon: siPeopleTrash2, iconGap: 3.25, fg: &fg},
-							T("settings.people.delete", "Delete")).Clicked() {
-							st.delName = pp.Name
-						}
-					})
-				})
-			})
-		})
-	})
+		},
+	}
+	if open {
+		it.below = func() {
+			// The click that closes the row has taken the form away by now.
+			if st.editing != nil {
+				a.peopleForm(c, p, st, &pp)
+			}
+		}
+	}
+	sItemRow(c, p, "", it)
 }
 
 // peopleAvatar is AvatarThumb: a w-9 rounded-full bg-muted circle with
@@ -287,114 +220,56 @@ func (a *App) peopleAvatar(c *ui.Context, p *theme.Palette, st *peopleState, pp 
 	})
 }
 
-// peopleBadges is PlatformBadgesInline: flex gap-1.5 flex-wrap of px-1.5
-// py-0.5 rounded text-[10px] pills, color/10 bg and color/20 border.
-func peopleBadges(c *ui.Context, p *theme.Palette, fm api.PersonFrontmatter) {
-	type badge struct {
-		icon       *ui.SVG
-		label      string
-		base, text ui.Color
-	}
-	var bs []badge
-	pick := func(light, dark ui.Color) ui.Color {
-		if p.Dark {
-			return dark
-		}
-		return light
-	}
-	if fm.TelegramID != "" {
-		bs = append(bs, badge{siPeopleSend, "TG", g5Blue500, pick(g5Blue600, ui.Hex("#84a0c2"))})
-	}
-	if fm.DiscordID != "" || fm.DiscordUsername != "" {
-		bs = append(bs, badge{siPeopleMessageCircle, "Discord", g5Indigo500, pick(ui.Hex("#626995"), ui.Hex("#8b92bb"))})
-	}
-	if fm.FeishuID != "" {
-		bs = append(bs, badge{siPeopleMessageCircle, "Feishu", g5Green500, pick(g5Green600, g5Green400)})
-	}
-	if fm.Username != "" {
-		bs = append(bs, badge{nil, "@" + fm.Username, ui.Hex("#6a7282"), pick(g5Gray600, g5Gray400)})
-	}
-	if len(bs) == 0 {
-		return
-	}
-	ui.Row(c).Gap(sgBadgeX).Wrap().Children(func() {
-		for _, b := range bs {
-			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Padding(sgChipPadY, sgChipPadX).Radius(3.25).
-				Background(b.base.Alpha(0.1)).Border(1, b.base.Alpha(0.2)).Children(func() {
-				if b.icon != nil {
-					ui.Icon(c, b.icon).Size(10, 10).TextColor(b.text)
-				}
-				ui.Text(c, b.label).FontSize(10).LineHeight(czDenLH()).TextColor(b.text)
-			})
-		}
-	})
-}
-
-// peopleForm is PersonForm; pp is the person being edited (nil when new).
+// peopleForm is a person's fields; pp is the person being edited (nil
+// when new).
 func (a *App) peopleForm(c *ui.Context, p *theme.Palette, st *peopleState, pp *api.PersonProfile) {
 	T := i18n.T
 	e := st.editing
-	isNew := pp == nil
-	field := func(labelKey, fb string, v *string, phKey string, disabled bool) {
-		ui.Column(c.Key(labelKey)).MinWidth(0).Children(func() {
-			ui.Text(c, T("settings.people."+labelKey, fb)).FontSize(textSm).FontWeight(500).LineHeight(lhSm).
-				TextColor(p.Foreground).Margin(0, 0, sgFieldY, 0)
-			in := g5Input(c, p, v, T("settings.people."+phKey, "")).Font(theme.FontMono)
-			if disabled {
-				in.Disabled(true) // mygo's Disabled paints it at opacity-50
-			}
+	label := func(s string) { ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground) }
+	field := func(labelKey, fb string, v *string, phKey string) ui.Element {
+		return ui.Column(c.Key(labelKey)).MinWidth(0).Gap(sgTight).Children(func() {
+			label(T("settings.people."+labelKey, fb))
+			g5Input(c, p, v, T("settings.people."+phKey, ""))
 		})
 	}
-	ui.Column(c).Gap(sgStackY).Children(func() {
-		field("name", "Name", &e.name, "namePlaceholder", !isNew)
-		ui.Grid(c).Columns(2).GapX(sgStackY).GapY(sgStackY).Children(func() {
-			field("telegramId", "Telegram ID", &e.tg, "telegramIdPlaceholder", false)
-			field("discordId", "Discord ID", &e.discordID, "discordIdPlaceholder", false)
-			field("discordUsername", "Discord Username", &e.discordUser, "discordUsernamePlaceholder", false)
-			field("feishuId", "Feishu ID", &e.fs, "feishuIdPlaceholder", false)
-			field("username", "Username", &e.user, "usernamePlaceholder", false)
-		})
-		ui.Column(c).Children(func() {
-			ui.Text(c, T("settings.people.profileContent", "Profile Content")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).
-				TextColor(p.Foreground).Margin(0, 0, sgFieldY, 0)
-			g5Textarea(c, p, &e.content, T("settings.people.profileContentPlaceholder", ""), 120).Font(theme.FontMono)
-		})
-		if !isNew {
-			ui.Column(c).Children(func() {
-				ui.Text(c, T("settings.people.avatar", "Avatar")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).
-					TextColor(p.Foreground).Margin(0, 0, sgFieldY, 0)
-				ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
-					up := mgBtn(c.Key("upload"), p, btnOpt{V: btnOutline, Sm: true, Icon: siPeopleUpload, Label: T("settings.people.uploadImage", "Upload Image")})
-					if up.Clicked() {
-						a.peopleUploadAvatar(st, pp.Name)
-					}
-					if pp.HasAvatar {
-						fg := p.Destructive
-						if g5Button(c.Key("rm-avatar"), p, g5Btn{v: g5Ghost, sm: true, icon: siPeopleX, iconGap: 3.25, fg: &fg},
-							T("settings.people.removeAvatar", "Remove Avatar")).Clicked() {
-							name := pp.Name
-							go func() {
-								_ = a.client.DeletePersonAvatar(a.ctx, name)
-								a.update(func() { a.peopleFetch(st) })
-							}()
-						}
-					}
-				})
+	ui.Column(c.Key("people-form")).Gap(sgStackY).Padding(sgTight, 0).Children(func() {
+		if pp == nil {
+			field("name", "Name", &e.name, "namePlaceholder")
+		} else {
+			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
+				if sButtonIcon(c.Key("upload"), p, btnOutlineSm, siPeopleUpload, false, T("settings.people.uploadImage", "Upload image"), false).Clicked() {
+					a.peopleUploadAvatar(st, pp.Name)
+				}
+				if pp.HasAvatar && sButton(c.Key("rm-avatar"), p, btnGhost, T("settings.people.removeAvatar", "Remove image"), false).Clicked() {
+					name := pp.Name
+					go func() {
+						_ = a.client.DeletePersonAvatar(a.ctx, name)
+						a.update(func() { a.peopleFetch(st) })
+					}()
+				}
 			})
 		}
-		ui.Row(c).Gap(sgInlineX).Children(func() {
-			label := T("settings.people.save", "Save")
-			if isNew {
-				label = T("settings.people.create", "Create")
+		ui.Grid(c).Columns(2).GapX(sgStackY).GapY(sgStackY).Children(func() {
+			field("username", "Username", &e.user, "usernamePlaceholder")
+			field("telegramId", "Telegram ID", &e.tg, "telegramIdPlaceholder")
+			field("discordId", "Discord ID", &e.discordID, "discordIdPlaceholder")
+			field("discordUsername", "Discord username", &e.discordUser, "discordUsernamePlaceholder")
+			field("feishuId", "Feishu ID", &e.fs, "feishuIdPlaceholder")
+		})
+		ui.Column(c).Gap(sgTight).Children(func() {
+			label(T("settings.people.profileContent", "About"))
+			g5Textarea(c, p, &e.content, T("settings.people.profileContentPlaceholder", "What Alma should know about them, in Markdown"), 120)
+		})
+		ui.Row(c).Gap(sgInlineX).Justify(ui.End).Children(func() {
+			if sButton(c.Key("cancel"), p, btnGhost, T("settings.people.cancel", "Cancel"), false).Clicked() {
+				st.editing, st.isNew = nil, false
 			}
-			if g5Button(c.Key("save"), p, g5Btn{v: g5Primary, sm: true, disabled: strings.TrimSpace(e.name) == ""}, label).Clicked() {
+			save := T("settings.people.save", "Save")
+			if pp == nil {
+				save = T("settings.people.create", "Create")
+			}
+			if sButton(c.Key("save"), p, btnPrimary, save, strings.TrimSpace(e.name) == "").Clicked() {
 				a.peopleSave(st)
-			}
-			if g5Button(c.Key("cancel"), p, g5Btn{v: g5Ghost, sm: true}, T("settings.people.cancel", "Cancel")).Clicked() {
-				st.editing = nil
-				if isNew {
-					st.isNew = false
-				}
 			}
 		})
 	})
@@ -415,7 +290,7 @@ func (a *App) peopleSave(st *peopleState) {
 			if err != nil {
 				return
 			}
-			st.editing, st.isNew, st.expanded = nil, false, ed.name
+			st.editing, st.isNew = nil, false
 			a.peopleFetch(st)
 		})
 	}()
@@ -427,9 +302,6 @@ func (a *App) peopleDelete(st *peopleState, name string) {
 		a.update(func() {
 			if err != nil {
 				return
-			}
-			if st.expanded == name {
-				st.expanded = ""
 			}
 			if st.editing != nil && st.editing.name == name {
 				st.editing, st.isNew = nil, false
@@ -463,4 +335,31 @@ func (a *App) peopleUploadAvatar(st *peopleState, name string) {
 			a.update(func() { a.peopleFetch(st) })
 		}
 	}()
+}
+
+// peopleOpen opens a person's form.
+func (a *App) peopleOpen(st *peopleState, pp api.PersonProfile) {
+	fm := pp.Frontmatter
+	st.editing = &peopleEdit{name: pp.Name, content: pp.Content, tg: fm.TelegramID, discordID: fm.DiscordID,
+		discordUser: fm.DiscordUsername, fs: fm.FeishuID, user: fm.Username, orig: fm}
+	st.isNew = false
+}
+
+// peopleKnownAs is the line under a name: the username and the apps the
+// person is known on.
+func peopleKnownAs(fm api.PersonFrontmatter) string {
+	var on []string
+	if fm.Username != "" {
+		on = append(on, "@"+fm.Username)
+	}
+	if fm.TelegramID != "" {
+		on = append(on, "Telegram")
+	}
+	if fm.DiscordID != "" || fm.DiscordUsername != "" {
+		on = append(on, "Discord")
+	}
+	if fm.FeishuID != "" {
+		on = append(on, i18n.T("settings.people.feishu", "Feishu"))
+	}
+	return strings.Join(on, " · ")
 }

@@ -78,6 +78,8 @@ type Service struct {
 	// Sync applies the stored relay settings in Go before a sync answer
 	// (G37, Syncer.Sync); nil while Node computes the config.
 	Sync func(ctx context.Context)
+	// SignIn is the relay sign-in's health (Renewer.SignIn); nil: not known here.
+	SignIn func() SignIn
 
 	now  func() time.Time // tests
 	code func() string    // tests
@@ -86,6 +88,9 @@ type Service struct {
 // Register adds the group's Go routes.
 func Register(r *router.Registry, s *Service) {
 	r.Handle(http.MethodGet, "/api/mobile-relay/status", Group, false, s.status)
+	if s.SignIn != nil {
+		r.Handle(http.MethodGet, SignInPath, Group, false, s.signIn)
+	}
 	r.Handle(http.MethodPost, "/api/mobile-relay/enable", Group, true, s.enable)
 	r.Handle(http.MethodPost, "/api/mobile-relay/token", Group, true, s.token)
 	r.Handle(http.MethodPost, "/api/mobile-relay/e2e", Group, true, s.e2e)
@@ -104,6 +109,15 @@ func Register(r *router.Registry, s *Service) {
 	if s.Firewall != nil {
 		r.Handle(http.MethodPost, "/api/mobile-relay/lan-firewall/allow", Group, false, s.lanFirewallAllow)
 	}
+}
+
+// SignInPath answers with the relay sign-in's health alone: the phones ask at
+// each connection, so it reads nothing and wakes nobody.
+const SignInPath = "/api/mobile-relay/sign-in"
+
+func (s *Service) signIn(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	httpx.JSON(w, r, 200, s.SignIn().JSON())
+	return nil
 }
 
 func (s *Service) clock() time.Time {
@@ -320,6 +334,16 @@ func publicStatus(c config, live *jsonx.Object) (*jsonx.Object, bool) {
 	return out, true
 }
 
+// publicStatus with how the relay sign-in stands: every answer that carries a
+// status carries it, or the client would take the server for an older one.
+func (s *Service) publicStatus(c config, live *jsonx.Object) (*jsonx.Object, bool) {
+	out, ok := publicStatus(c, live)
+	if ok && s.SignIn != nil {
+		out.Set("signIn", s.SignIn().JSON())
+	}
+	return out, ok
+}
+
 func (s *Service) live(r *http.Request, sync bool) (*jsonx.Object, error) {
 	return s.liveWith(r, sync, nil)
 }
@@ -364,7 +388,7 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	if err != nil {
 		return httpx.ErrDefer
 	}
-	out, ok := publicStatus(c, live)
+	out, ok := s.publicStatus(c, live)
 	if !ok {
 		return httpx.ErrDefer
 	}
@@ -424,7 +448,7 @@ func (s *Service) mutate(w http.ResponseWriter, r *http.Request, next func(c con
 		httpx.Error(w, r, 500, err.Error())
 		return nil
 	}
-	out, ok := publicStatus(after, live)
+	out, ok := s.publicStatus(after, live)
 	if !ok {
 		httpx.Error(w, r, 500, "mobile-relay: status not computed") // unreachable: checked before the write
 		return nil
@@ -641,7 +665,7 @@ func (s *Service) reconnect(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		httpx.Error(w, r, 500, err.Error())
 		return nil
 	}
-	out, _ := publicStatus(c, live)
+	out, _ := s.publicStatus(c, live)
 	httpx.JSON(w, r, 200, out)
 	return nil
 }

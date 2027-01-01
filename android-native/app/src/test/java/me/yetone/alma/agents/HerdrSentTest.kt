@@ -1,5 +1,7 @@
 package me.yetone.alma.agents
 
+import me.yetone.alma.chat.ChatFileParts
+import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.L10n
 import org.junit.Assert.assertEquals
@@ -105,10 +107,49 @@ class HerdrSentTest {
         assertEquals(listOf(HerdrSent.Sent("/tmp/w.html")), ran("cat notes.txt", page))
     }
 
+    /** What the agent said the file is: printed on the line after the send's,
+     *  or, by an older CLI, only on the command line. As TestHdcSentCaption
+     *  on the desktop. */
+    @Test fun caption() {
+        val sent = "✅ Sent /tmp/r.pdf to the user: it shows in their Alma chat as a file they can open."
+        for ((name, cmd, out, want) in listOf(
+            listOf("printed", "alma send file \"\$F\" \"\$NOTE\"", "$sent\nCaption: 第三季度销售，按地区分\n", "第三季度销售，按地区分"),
+            listOf("printed, CRLF", "alma send file \"\$F\"", "$sent\r\nCaption: Q3 sales\r\ndone\r\n", "Q3 sales"),
+            listOf("printed wins", "alma send file /tmp/r.pdf \"a   b\"", "$sent\nCaption: a b", "a b"),
+            listOf("not right after", "alma send file \"\$F\"", "$sent\n\nCaption: another tool's", ""),
+            listOf("older CLI", "alma send file /tmp/r.pdf Q3 sales 2>&1", "$sent\n", "Q3 sales"),
+            listOf("older CLI, a variable", "alma send file /tmp/r.pdf \"\$NOTE\"", "$sent\n", ""),
+            listOf("older CLI, a price", "alma send file /tmp/r.pdf 'Costs \$5 a month'", "$sent\n", "Costs \$5 a month"),
+            listOf("command, flag first", "alma send file --caption \"Q3 sales\" /tmp/r.pdf", "", "Q3 sales"),
+            listOf("command, flag last", "alma send photo /tmp/r.pdf --caption \"Q3 sales\" && ls", "", "Q3 sales"),
+            listOf("command, other flags", "alma send file /tmp/r.pdf --thread t1 Q3 sales --id x", "", "Q3 sales"),
+            listOf("none", "alma send file /tmp/r.pdf", "", ""),
+        )) {
+            assertEquals(name, listOf(HerdrSent.Sent("/tmp/r.pdf", caption = want)), ran(cmd, out))
+        }
+        // One file sent twice by one command: each send keeps its own, and
+        // the chat, which shows the file once, the later.
+        val twice = ran("alma send file /tmp/r.pdf first; alma send file /tmp/r.pdf second", "$sent\n$sent\n")
+        assertEquals(listOf("first", "second"), twice.map { it.caption })
+        assertEquals(
+            listOf(HerdrSent.Sent("/tmp/r.pdf", caption = "second"), HerdrSent.Sent("/tmp/b.png")),
+            HerdrSent.once(twice + HerdrSent.Sent("/tmp/r.pdf") + HerdrSent.Sent("/tmp/b.png")),
+        )
+        // A widget's is its title.
+        assertEquals(
+            listOf(HerdrSent.Sent("/tmp/w.html", true, "Q3 sales")),
+            ran("\"\$A\" send widget \"\$W\" \"\$T\"", "✅ Sent /tmp/w.html to the user: their Alma chat draws it as a live widget.\nCaption: Q3 sales"),
+        )
+    }
+
     @Test fun routeAndCard() {
         assertEquals("/api/herdr/sent?pane=p%201&path=/Users/me/a%20b.pdf", HerdrSent.url("p 1", "/Users/me/a b.pdf"))
         assertEquals("/api/herdr/sent?pane=p1&path=~/Downloads/r.pdf", HerdrSent.url("p1", "~/Downloads/r.pdf"))
         assertEquals("报告 (v2).pdf", HerdrSent.name("/Users/me/out/报告 (v2).pdf"))
+        assertEquals("r.pdf", HerdrSent.name("""C:\Users\me\r.pdf"""))
+        val videoRoute = HerdrSent.url("hc:t1kc", "/tmp/breeze_ref/promo_A.mp4")
+        assertEquals(true, ChatFileParts.isVideo(HerdrSent.name("/tmp/breeze_ref/promo_A.mp4"), null))
+        assertEquals(videoRoute, AlmaApi.backendImagePath(videoRoute))
         assertEquals(true, HerdrSent.isImage("/tmp/x.PNG"))
         assertEquals(false, HerdrSent.isImage("/tmp/x.pdf"))
         assertEquals("Update Alma on your computer to do this from here.", HerdrSent.failure(404, "Route not found"))

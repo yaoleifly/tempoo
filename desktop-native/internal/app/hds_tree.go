@@ -2,7 +2,6 @@ package app
 
 import (
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -19,8 +18,11 @@ import (
 const (
 	hdsTreeFoldPref = "alma.herdr.treeFolded"
 	hdsTreeFoldMax  = 400 // folders remembered as closed, the oldest go
-	hdsTreeIn       = float32(14)
 )
+
+// hdsTreeIn is how far in what a folder holds stands: under a header's icon,
+// as every group's rows (sidebar_head.go).
+func hdsTreeIn() float32 { return w3Num(sbNavSubInset, 14) }
 
 // hdsTreeState is the tree as last worked out, and which folders are closed.
 type hdsTreeState struct {
@@ -142,6 +144,7 @@ type hdsTreeView struct {
 	host   string
 	active string
 	now    int64
+	depth  int // folders around what is drawn
 }
 
 // inside is what is in f: its folders, then the conversations right in it.
@@ -188,10 +191,21 @@ func (v *hdsTreeView) folder(f *herdr.TreeFolder) {
 			s.tree.set(key, !closed)
 		}
 		if hdsReveal(c, "in", !closed && f.Count+len(f.Folders) > 0, func(b ui.Element) {
-			b.PaddingStart(hdsTreeIn).Children(func() {
-				// What is in the folder hangs from its icon.
-				ui.Box(c.Key("line")).Absolute().Left(8 + 7 - .5).Top(1).Bottom(5).Width(1).Background(v.p.Foreground.Alpha(0.08)).PassThrough()
+			// A folder at the top leaves the air every group does; one inside
+			// it none, or the ends of nested folders would add up.
+			gap := float32(0)
+			if v.depth == 0 && !w3On() {
+				gap = sbNavSubGap
+			}
+			b.Padding(0, 0, gap, hdsTreeIn()).Children(func() {
+				// What is in the folder hangs from its arrow.
+				if w3On() {
+					ui.Box(c.Key("line")).Absolute().Left(8 + 7 - .5).Top(1).Bottom(5).Width(1).Background(v.p.Foreground.Alpha(0.08)).PassThrough()
+				}
+				sbHeadRule(c, v.p, gap+3)
+				v.depth++
 				v.inside(f)
+				v.depth--
 			})
 		}) {
 			s.folding = true
@@ -203,8 +217,8 @@ func (v *hdsTreeView) folder(f *herdr.TreeFolder) {
 func (v *hdsTreeView) head(f *herdr.TreeFolder, closed bool) bool {
 	a, c, p := v.a, v.c, v.p
 	empty := f.Count == 0 && len(f.Folders) == 0
-	h := ui.ButtonBase(c.Key("head")).FillWidth().Shrink(0).Height(w3Num(mgRowH, 32)).Gap(w3Num(9, 8)).Radius(mgRowRadius).
-		Padding(0, 8).AlignItems(ui.Center).Label(f.Name)
+	h := sbHeadRow(ui.ButtonBase(c.Key("head"))).FillWidth().Shrink(0).Label(f.Name) // sidebar_head.go
+	h.Transition(colorFade(200 * time.Millisecond))
 	if f.Path != "" {
 		szTitleTip(c, p, h, herdr.ShortCwd(f.Path))
 	}
@@ -214,11 +228,9 @@ func (v *hdsTreeView) head(f *herdr.TreeFolder, closed bool) bool {
 		}
 	}
 	hov := h.Hovered() && a.hds.ctxMenu == nil && !empty
-	fg := hdsPick(p.MutedForeground, p.Foreground.Alpha(0.55))
 	if hov {
-		fg = hdsPick(mgCtlFg(p), p.Foreground.Alpha(0.8))
+		h.Background(sbHoverFill(p))
 	}
-	fg = fadeColor(h, fgKey{}, fg, 150*time.Millisecond)
 	icon := artFIFolderOpen
 	switch {
 	case f.Machine != "":
@@ -227,10 +239,14 @@ func (v *hdsTreeView) head(f *herdr.TreeFolder, closed bool) bool {
 		icon = artFIFolder
 	}
 	h.Children(func() {
-		ui.Icon(c, icon).Size(14, 14).Shrink(0).TextColor(fg)
-		ui.Text(c, f.Name).FontSize(w3Num(mgText, 13)).FontWeight(500).LineHeight(18.0 / 13).TextColor(fg).
-			MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
-		ui.Box(c).Grow(1)
+		if empty { // nothing to open: no arrow, its icon still in the column
+			ui.Box(c.Key("icon-col")).Size(sbHeadIconW(), sbHeadIconW()).Shrink(0).MarginStart(sbHeadIconX - sbHeadPad()).
+				MarginEnd(sbHeadNameX() - sbHeadIconX - sbHeadIconW()).Justify(ui.Center).AlignItems(ui.Center).
+				Children(func() { sbHeadIcon(c, p, icon) })
+		} else {
+			sbHeadLead(c, p, !closed, func() { sbHeadIcon(c, p, icon) })
+		}
+		sbHeadName(c, p, f.Name).Grow(1)
 		if empty {
 			return
 		}
@@ -243,22 +259,8 @@ func (v *hdsTreeView) head(f *herdr.TreeFolder, closed bool) bool {
 				case working:
 					hdsWsSpin(c, p, 11)
 				}
-				ui.Text(c, strconv.Itoa(f.Count)).FontSize(hdsSubFs()).LineHeight(17.0 / 11.5).FontFeatures("tnum").TextColor(fg)
+				sbHeadCount(c, p, f.Count)
 			})
-		}
-		rot, o := float32(0), float32(0)
-		if closed {
-			rot = -90
-		}
-		if hov {
-			o = 1
-		}
-		ic := ui.Icon(c.Key("chev"), hdsIChevronDown).Size(11, 11).Shrink(0).TextColor(fg)
-		if rot = ic.AnimateWith(hdsChevronKey{}, rot, 200*time.Millisecond, twEaseOut); rot != 0 {
-			ic.Rotate(rot)
-		}
-		if o = ic.AnimateWith(hdsDimKey{}, o, 150*time.Millisecond, twEaseOut); o < 1 {
-			ic.Opacity(o)
 		}
 	})
 	return !empty && h.Clicked()

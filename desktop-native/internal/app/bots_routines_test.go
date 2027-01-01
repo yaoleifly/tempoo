@@ -59,12 +59,12 @@ func TestBotRoutineRowText(t *testing.T) {
 	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 	next, last := "2026-12-20T15:00:00.000Z", "2026-12-20T10:00:00.000Z"
 	on := api.CronJob{ID: "c1", Name: "Morning brief", ScheduleType: "every", Schedule: "1h", Enabled: true, NextRunAt: &next, LastRunAt: &last}
-	if got := botRoutineMeta(on, nil, now); got != "Every hour · Next run in about 3 hours · Last run about 2 hours ago" {
+	if got := cronMeta(&cronState{}, on, now); got != "Every hour · Next run in about 3 hours · Last run about 2 hours ago" {
 		t.Fatalf("on: %q", got)
 	}
 	off := on
 	off.Enabled, off.LastRunAt = false, nil
-	if got := botRoutineMeta(off, nil, now); got != "Every hour · Paused · Not run yet" {
+	if got := cronMeta(&cronState{}, off, now); got != "Every hour · Paused · Not run yet" {
 		t.Fatalf("off: %q", got)
 	}
 	if got := botRoutineName(on); got != "Morning brief" {
@@ -78,7 +78,7 @@ func TestBotRoutineRowText(t *testing.T) {
 	}
 	i18n.SetLanguage("zh")
 	defer i18n.SetLanguage("en")
-	if got := botRoutineMeta(off, nil, now); !strings.Contains(got, "已暂停") || !strings.Contains(got, "尚未运行") {
+	if got := cronMeta(&cronState{}, off, now); !strings.Contains(got, "已暂停") || !strings.Contains(got, "尚未运行") {
 		t.Fatalf("zh: %q", got)
 	}
 }
@@ -292,7 +292,7 @@ func TestBotsRoutinesAndMemory(t *testing.T) {
 	}
 
 	for _, s := range []string{"Routines", "New routine", "Morning standup digest", "Check the release feeds", "Weekly retro notes",
-		"Memory", "Daily notes", "2026-12-19", "1.8 KB", "People · 2", "Yin", "Ari"} {
+		"Memory", "Daily notes", "2026-12-19", "1.8 KB", "People", "Yin", "Ari"} {
 		if !sh.tt.HasText(s) {
 			t.Errorf("missing %q\ntexts: %q", s, sh.tt.Texts())
 		}
@@ -411,7 +411,7 @@ func TestBotsRoutinesAndMemory(t *testing.T) {
 	st := sh.a.sw.pages["bots"].(*botsSettingsState)
 	st.selectedBotID = "alma"
 	sh.frames(30)
-	if !sh.tt.HasText("No routines yet.") || !sh.tt.HasText("No daily notes yet.") {
+	if !sh.tt.HasText("No routines yet") || !sh.tt.HasText("None yet") {
 		t.Errorf("default agent: %q", sh.tt.Texts())
 	}
 	if st.rt == nil || st.rt.bot.id != "alma" || !st.rt.bot.isDefault {

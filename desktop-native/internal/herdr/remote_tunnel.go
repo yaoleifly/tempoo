@@ -628,6 +628,7 @@ func (t *RemoteTunnel) dial(epoch int) error {
 	}
 	if prevSilent {
 		if len(rmtRelayRetry) == 0 {
+			t.clearDirectMemory(t.deps.Network().Key)
 			t.log("route: none (the host answers neither on the tailnet nor through the relay)")
 			t.setStatus(TunnelError, "", RemoteHostSilentError, false)
 			return road.relayErr
@@ -638,8 +639,34 @@ func (t *RemoteTunnel) dial(epoch int) error {
 			return errors.New("Disconnected")
 		}
 	}
-	relay, err := t.dialRelay(epoch, prevSilent)
+	relay, retried, err := t.dialRelay(epoch, prevSilent)
 	if err != nil {
+		if !t.current(epoch) {
+			return err
+		}
+		if err.Error() == RemotePairingReplacedError {
+			return err
+		}
+		// Both roads are down (or the relay failed after direct roads were
+		// held back by failure memory): clear direct failure memory so a brief
+		// host restart never traps this desktop on a dead relay for
+		// rmtLanFailureMemory (180s), matching iOS/Android RelayTunnel.
+		t.clearDirectMemory(t.deps.Network().Key)
+		if road.skipped || retried || prevSilent {
+			fb := t.dialDirectMode(epoch, true)
+			if !t.current(epoch) {
+				if fb.c != nil {
+					fb.c.Close()
+				}
+				return errors.New("Disconnected")
+			}
+			if fb.c != nil {
+				t.install(fb.c, fb.route, fb.tailnet, fb.vpn)
+				return nil
+			}
+			t.clearDirectMemory(t.deps.Network().Key)
+		}
+		t.setStatus(TunnelError, "", err.Error(), false)
 		return err
 	}
 	if !t.current(epoch) {
@@ -685,6 +712,31 @@ func (t *RemoteTunnel) failedHere(key string) {
 	t.mu.Unlock()
 }
 
+// clearDirectMemory forgets temporary direct-road failure/slowdown memory on
+// key (or on all networks when key == "").
+func (t *RemoteTunnel) clearDirectMemory(key string) {
+	t.mu.Lock()
+	t.clearDirectMemoryLocked(key)
+	t.mu.Unlock()
+}
+
+func (t *RemoteTunnel) clearDirectMemoryLocked(key string) {
+	if key == "" {
+		clear(t.lanFailures)
+		clear(t.badHosts)
+		clear(t.tailnetSlow)
+		return
+	}
+	delete(t.lanFailures, key)
+	delete(t.tailnetSlow, key)
+	prefix := key + "\x00"
+	for k := range t.badHosts {
+		if strings.HasPrefix(k, prefix) {
+			delete(t.badHosts, k)
+		}
+	}
+}
+
 // relayRTT is the relay's round trip on this network while it is recent
 // enough to count; 0 when unknown.
 func (t *RemoteTunnel) relayRTT(key string) time.Duration {
@@ -723,13 +775,16 @@ func (t *RemoteTunnel) slowerThanRelay(c *RemoteClient, key, host string) bool {
 }
 
 // rmtRoad is what dialDirect found: a client and its road, or none; with
-// relayErr when a relay raced beside the tailnet failed.
+// relayErr when a relay raced beside the tailnet failed, and skipped when
+// temporary memory held back an allowed direct road or rejected tailnet as
+// slower than a cached relay RTT.
 type rmtRoad struct {
 	c        *RemoteClient
 	route    Route
 	tailnet  bool
 	vpn      bool
 	relayErr error
+	skipped  bool
 }
 
 type rmtRaced struct {
@@ -782,40 +837,63 @@ func (t *RemoteTunnel) noteRelayRTT(key string, rtt time.Duration) {
 // restart the tailnet was taken blind, though the relay was faster), and
 // the road that comes back is the faster one, the relay included.
 func (t *RemoteTunnel) dialDirect(epoch int) rmtRoad {
+	return t.dialDirectMode(epoch, false)
+}
+
+// dialDirectMode implements dialDirect; when fallback is true, the relay has
+// just failed: every allowed direct address is tried regardless of
+// lanFailures/badHosts/tailnetSlow, the relay is not raced, and a failed
+// fallback does not re-poison direct memory.
+func (t *RemoteTunnel) dialDirectMode(epoch int, fallback bool) rmtRoad {
 	cands := t.deps.LoadCandidates()
 	if cands == nil {
 		return rmtRoad{}
 	}
 	r := t.routes()
 	if r.NoDirect() {
-		t.log("route: relay (direct roads switched off)")
+		if !fallback {
+			t.log("route: relay (direct roads switched off)")
+		}
 		return rmtRoad{}
 	}
 	nw := t.deps.Network()
 	// With the relay off there is nothing to fall back on: every direct
 	// road is tried, on any network, however recently it failed.
 	if !nw.Local && !r.NoRelay {
-		t.log("route: relay (not on a local network)")
+		if !fallback {
+			t.log("route: relay (not on a local network)")
+		}
 		return rmtRoad{}
 	}
-	t.mu.Lock()
-	failed, ok := t.lanFailures[nw.Key]
-	t.mu.Unlock()
-	if ok && time.Since(failed) < rmtLanFailureMemory && !r.NoRelay {
-		t.log("route: relay (direct failed on this network recently)")
+	if !fallback && !r.NoRelay {
+		t.mu.Lock()
+		failed, ok := t.lanFailures[nw.Key]
+		t.mu.Unlock()
+		if ok && time.Since(failed) < rmtLanFailureMemory {
+			t.log("route: relay (direct failed on this network recently)")
+			return rmtRoad{skipped: true}
+		}
+	}
+	allowed := r.allow(*cands)
+	if len(allowed.Hosts) == 0 && len(allowed.Tailnet) == 0 {
+		if !fallback {
+			t.log("route: relay (no direct address left on)")
+		}
 		return rmtRoad{}
 	}
-	probe := t.probeCands(*cands, nw.Key)
-	if r.NoRelay {
-		probe = *cands
-	}
-	probe = r.allow(probe)
-	if len(probe.Hosts) == 0 && len(probe.Tailnet) == 0 {
-		t.log("route: relay (no direct address left on)")
-		return rmtRoad{}
-	}
-	if !r.NoRelay {
+	probe := allowed
+	filtered := false
+	if !fallback && !r.NoRelay {
+		probe = t.probeCands(probe, nw.Key)
 		probe = t.withoutBad(probe, nw.Key)
+		filtered = len(probe.Hosts) < len(allowed.Hosts) || len(probe.Tailnet) < len(allowed.Tailnet)
+		if len(probe.Hosts) == 0 && len(probe.Tailnet) == 0 {
+			t.log("route: relay (direct addresses held back on this network recently)")
+			return rmtRoad{skipped: true}
+		}
+	}
+	if fallback {
+		t.log("route: the relay failed; trying direct (" + strings.Join(append(append([]string(nil), probe.Hosts...), probe.Tailnet...), ", ") + ":" + strconv.Itoa(cands.Port) + ")")
 	}
 	// A TCP answer does not prove the host is there: a TUN proxy (Clash,
 	// Mihomo's gVisor stack) accepts every connection itself before it
@@ -827,11 +905,21 @@ func (t *RemoteTunnel) dialDirect(epoch int) rmtRoad {
 	for {
 		host := t.deps.Probe(probe, rmtLanProbe)
 		if host == "" && handshakeFailed {
+			if fallback {
+				t.log("route: no direct address completed the handshake after relay failure")
+				return rmtRoad{}
+			}
 			t.log("route: relay (no other direct address completed the handshake)")
 			t.failedHere(nw.Key)
-			return t.raceResult(race, nw.Key)
+			res := t.raceResult(race, nw.Key)
+			res.skipped = filtered
+			return res
 		}
 		if host == "" {
+			if fallback {
+				t.log("route: no direct answer after relay failure")
+				return rmtRoad{}
+			}
 			road := "relay"
 			if r.NoRelay {
 				road = "none"
@@ -839,7 +927,7 @@ func (t *RemoteTunnel) dialDirect(epoch int) rmtRoad {
 			t.log("route: " + road + " (host not reachable on the LAN: " + strings.Join(append(append([]string(nil), cands.Hosts...), cands.Tailnet...), ", ") + ":" + strconv.Itoa(cands.Port) + ")")
 			t.failedHere(nw.Key)
 			t.explain(probe, r.NoRelay)
-			return rmtRoad{}
+			return rmtRoad{skipped: filtered}
 		}
 		t.mu.Lock()
 		t.lanDenied = false
@@ -849,13 +937,15 @@ func (t *RemoteTunnel) dialDirect(epoch int) rmtRoad {
 			return rmtRoad{}
 		}
 		tailnet := rmtIsTailnet(*cands, host)
-		if race == nil && tailnet && !r.NoRelay && t.relayRTT(nw.Key) == 0 {
+		if !fallback && race == nil && tailnet && !r.NoRelay && t.relayRTT(nw.Key) == 0 {
 			race = t.raceRelay()
 		}
 		c, err := t.dialClient(RemoteLanURL(host, cands.Port), rmtLanHandshake)
 		if err != nil {
 			t.log("route: direct handshake with " + host + " failed: " + err.Error())
-			t.noteBad(nw.Key, host)
+			if !fallback {
+				t.noteBad(nw.Key, host)
+			}
 			probe = rmtWithout(probe, host)
 			handshakeFailed = true
 			if !t.current(epoch) {
@@ -867,22 +957,31 @@ func (t *RemoteTunnel) dialDirect(epoch int) rmtRoad {
 		t.mu.Lock()
 		delete(t.lanFailures, nw.Key)
 		delete(t.badHosts, nw.Key+"\x00"+host)
-		t.mu.Unlock()
-		if race != nil {
-			rc, _ := t.raced(race, rmtRelayRaceWait, nw.Key)
-			if rc != nil && t.slowerThanRelay(c, nw.Key, host) {
-				c.Close()
-				t.log("route: relay (rtt " + rc.RTT().Round(time.Millisecond).String() + ")")
-				return rmtRoad{c: rc, route: "relay"}
-			}
-			if rc != nil {
-				rc.Close()
-			}
-		} else if tailnet && !r.NoRelay && t.slowerThanRelay(c, nw.Key, host) {
-			c.Close()
-			return rmtRoad{}
+		if fallback && tailnet {
+			delete(t.tailnetSlow, nw.Key)
 		}
-		t.log("route: direct via " + host + ":" + strconv.Itoa(cands.Port) + " (rtt " + c.RTT().Round(time.Millisecond).String() + ")")
+		t.mu.Unlock()
+		if !fallback {
+			if race != nil {
+				rc, _ := t.raced(race, rmtRelayRaceWait, nw.Key)
+				if rc != nil && t.slowerThanRelay(c, nw.Key, host) {
+					c.Close()
+					t.log("route: relay (rtt " + rc.RTT().Round(time.Millisecond).String() + ")")
+					return rmtRoad{c: rc, route: "relay"}
+				}
+				if rc != nil {
+					rc.Close()
+				}
+			} else if tailnet && !r.NoRelay && t.slowerThanRelay(c, nw.Key, host) {
+				c.Close()
+				return rmtRoad{skipped: true}
+			}
+		}
+		suffix := ""
+		if fallback {
+			suffix = " after relay failure"
+		}
+		t.log("route: direct via " + host + ":" + strconv.Itoa(cands.Port) + suffix + " (rtt " + c.RTT().Round(time.Millisecond).String() + ")")
 		return rmtRoad{c: c, route: "direct", tailnet: tailnet, vpn: tailnet && !rmtIsTailscale(host)}
 	}
 }
@@ -1028,7 +1127,7 @@ func rmtSilentRetryDelay() time.Duration {
 	return min(rmtSilentRetry, rmtHostHello)
 }
 
-func (t *RemoteTunnel) dialRelay(epoch int, prevSilent bool) (*RemoteClient, error) {
+func (t *RemoteTunnel) dialRelay(epoch int, prevSilent bool) (*RemoteClient, bool, error) {
 	silentAttempts := 0
 	if prevSilent {
 		silentAttempts = 1
@@ -1036,10 +1135,10 @@ func (t *RemoteTunnel) dialRelay(epoch int, prevSilent bool) (*RemoteClient, err
 	for attempt := 0; ; attempt++ {
 		c, err := t.dialRelayHedged(epoch)
 		if err == nil {
-			return c, nil
+			return c, attempt > 0, nil
 		}
 		if !t.current(epoch) {
-			return nil, err
+			return nil, attempt > 0, err
 		}
 		msg := err.Error()
 		t.log("relay dial " + strconv.Itoa(attempt+1) + " failed: " + msg)
@@ -1048,7 +1147,7 @@ func (t *RemoteTunnel) dialRelay(epoch int, prevSilent bool) (*RemoteClient, err
 			t.replaced = true
 			t.mu.Unlock()
 			t.setStatus(TunnelError, "", msg, true)
-			return nil, err
+			return nil, attempt > 0, err
 		}
 		// A host that doesn't answer the relay's socket may be asleep/offline
 		// while the relay still holds its registration, or mid-reconnect after
@@ -1058,22 +1157,20 @@ func (t *RemoteTunnel) dialRelay(epoch int, prevSilent bool) (*RemoteClient, err
 		if msg == RemoteHostSilentError {
 			silentAttempts++
 			if len(rmtRelayRetry) == 0 || silentAttempts > 1 {
-				t.setStatus(TunnelError, "", msg, false)
-				return nil, err
+				return nil, attempt > 0, err
 			}
 			time.Sleep(rmtSilentRetryDelay())
 			if !t.current(epoch) {
-				return nil, err
+				return nil, true, err
 			}
 			continue
 		}
 		if attempt >= len(rmtRelayRetry) {
-			t.setStatus(TunnelError, "", msg, false)
-			return nil, err
+			return nil, attempt > 0, err
 		}
 		time.Sleep(rmtRelayRetry[attempt])
 		if !t.current(epoch) {
-			return nil, err
+			return nil, true, err
 		}
 	}
 }
@@ -1165,9 +1262,11 @@ func (t *RemoteTunnel) startTimers(epoch int) {
 }
 
 // Wake is the computer waking: a link that died during sleep is found and
-// redialled now.
+// redialled now. Pre-sleep direct failure memory is cleared so a host nearby
+// after wake is tried directly right away.
 func (t *RemoteTunnel) Wake() {
 	t.mu.Lock()
+	t.clearDirectMemoryLocked("")
 	has, epoch := t.client != nil, t.epoch
 	t.mu.Unlock()
 	if has {
@@ -1349,6 +1448,7 @@ func (t *RemoteTunnel) tryDirect(epoch int, trigger string) {
 	}
 	t.mu.Lock()
 	delete(t.lanFailures, nw.Key)
+	delete(t.badHosts, nw.Key+"\x00"+host)
 	gone := epoch != t.epoch || t.route != "relay" || t.client == nil
 	var old *RemoteClient
 	if !gone {
@@ -1506,7 +1606,12 @@ func (t *RemoteTunnel) networkTick(stop chan struct{}) bool {
 	t.mu.Lock()
 	prev := t.lastNetwork
 	t.lastNetwork = &snap
-	if prev == nil || prev.Key == snap.Key || t.client == nil {
+	if prev == nil || prev.Key == snap.Key {
+		t.mu.Unlock()
+		return true
+	}
+	t.clearDirectMemoryLocked("")
+	if t.client == nil {
 		t.mu.Unlock()
 		return true
 	}

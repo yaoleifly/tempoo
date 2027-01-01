@@ -3,8 +3,7 @@
 
 /* Settings */
 "Language" = "語言";
-"Alma shows one device at a time. Notifications arrive from all of them; tapping one opens its device." = "Alma 一次只顯示一台裝置。所有裝置的通知都會送達，點通知會開啟對應的裝置。";
-"Check for Updates" = "檢查更新";
+"Check for updates" = "檢查更新";
 "Download %@" = "下載 %@";
 "Turn on in Android Settings" = "在 Android 設定中開啟";
 "Up to date" = "已是最新版本";
@@ -82,7 +81,7 @@
 "Last 6 hours" = "最近 6 小時";
 "Last 24 hours" = "最近 24 小時";
 "Everything" = "全部";
-"Custom Range…" = "自訂時間段…";
+"Custom range…" = "自訂時間段…";
 "From" = "開始時間";
 "To" = "結束時間";
 "No matching chats" = "沒有符合的聊天";
@@ -205,7 +204,7 @@
 "Translate into" = "目標語言";
 "Auto-detect" = "自動偵測";
 "Source and target are the same language, so nothing is translated" = "來源語言和目標語言相同，不會翻譯";
-"Tool Model" = "工具模型";
+"Tool model" = "工具模型";
 "ACP agents can't run background tasks. Add an API provider to pick a tool model." = "ACP 代理程式不能執行背景任務，請新增一個 API 供應商來選擇工具模型。";
 "No model to translate with: set a tool model" = "沒有可用的翻譯模型：請先設定工具模型";
 "Quote" = "引用";
@@ -350,6 +349,7 @@
 
 /* The terminal text size: the agent screen's menu and Settings → Terminal (X: @Orz_C). */
 "Smaller Text" = "更小字型";
+"Smaller text" = "更小字型";
 "Text Size · %lld pt" = "文字大小 · %lld pt";
 
 /* A new tab's page while its worktree is made (agents/AgentPendingTab.kt). */
@@ -378,7 +378,6 @@
 "Notify" = "通知內容";
 "Only when needed" = "僅需要我時";
 "Sound" = "聲音";
-"Frequency" = "頻率";
 "Immediately" = "立即";
 "Every %lld min" = "每 %lld 分鐘";
 "The phone's speech service can't use the microphone." = "手機自帶的語音辨識服務用不了麥克風。";
@@ -429,28 +428,27 @@
 "Tasks (%lld/%lld)" = "任務（%1$lld/%2$lld）";
 
 /* X: @iamforu_ — quick phrases, Alma's menu */
-"Send Right Away" = "選中即傳送";
+"Send right away" = "選中即傳送";
 "Hold Send, slide up to a phrase and let go to put it in the message." = "按住傳送按鈕，往上滑到某個短句，放開就填進輸入框。";
 "Past Chats" = "過往對話";
 "Couldn't start a new chat" = "無法開始新對話";
 "Start over with this bot in a new chat; this one is archived" = "和這個機器人開始一段新對話，目前這段封存";
 "Update Alma on your computer to start a new chat with a bot." = "更新電腦上的 Alma 後才能和機器人開始新對話。";
-"Chat Order" = "對話順序";
 /* X: @iamforu_ — Settings → Providers */
 "Providers" = "供應商";
-"Add Provider" = "新增供應商";
-"Delete Provider" = "刪除供應商";
+"Add provider" = "新增供應商";
+"Delete provider" = "刪除供應商";
 "No providers yet" = "暫無供應商";
 "Provider" = "供應商";
 "Models" = "模型";
 "Models (%lld/%lld)" = "模型（%lld/%lld）";
-"Fetch Models" = "取得模型列表";
-"Add Model" = "新增模型";
-"Add Model…" = "新增模型…";
-"API Key" = "API Key";
-"API Key (optional)" = "API Key（選填）";
+"Fetch models" = "取得模型列表";
+"Add model" = "新增模型";
+"Add model…" = "新增模型…";
+"API key" = "API Key";
+"API key (optional)" = "API Key（選填）";
 "Base URL" = "Base URL";
-"API Format" = "API 格式";
+"API format" = "API 格式";
 "Chat Completions" = "Chat Completions";
 "Responses" = "Responses";
 "Anthropic Messages" = "Anthropic Messages";
@@ -527,3 +525,65 @@
 "No chats here" = "這裡沒有對話";
 "Clear or switch the filter to see other chats." = "清除或換一個篩選，就能看到其他對話。";
 "1 chat" = "1 個對話";
+
+/* Interactive cards & Shared Web Pages (chat/WidgetView.kt, settings/SharedWebPagesSettings.kt) */
+"Interactive card" = "互動卡片";
+"Shared" = "已分享";
+"Shared web pages" = "已分享網頁";
+"No shared web pages yet" = "尚無已分享網頁";
+"Open card full screen" = "全螢幕開啟卡片";
+"Manage shared link" = "管理分享連結";
+"Share as web page" = "分享為網頁";
+"1 view" = "1 次瀏覽";
+"%lld views" = "%lld 次瀏覽";
+"Never expires" = "永不過期";
+"Expired" = "已過期";
+"Expires" = "有效期限";
+"Expires today" = "今天過期";
+"Expires in 1 day" = "1 天後過期";
+"Expires in %lld days" = "%lld 天後過期";
+"Expires %@" = "%@ 過期";
+"7d" = "7 天";
+"30d" = "30 天";
+"Update available" = "有可用更新";
+"Passcode protection" = "存取密碼保護";
+"Enter passcode" = "輸入存取密碼";
+"New passcode" = "輸入新密碼";
+"Show" = "顯示";
+"Set passcode" = "設定密碼";
+"Change passcode" = "變更密碼";
+"Remove passcode" = "移除密碼";
+"Stop sharing" = "停止分享";
+"Stop sharing “%@”?" = "停止分享「%@」？";
+"Share server" = "分享伺服器";
+"Server URL" = "伺服器網址";
+"API token" = "API Token";
+"API token (optional)" = "API Token（選填）";
+"Reset to default" = "恢復預設";
+"Share failed" = "分享失敗";
+"Share failed (%lld)" = "分享失敗（%lld）";
+"Failed to update expiry" = "更新有效期限失敗";
+"Failed to update passcode" = "更新密碼失敗";
+"Failed to stop sharing" = "停止分享失敗";
+"Failed to load share config (%lld)" = "載入分享設定失敗（%lld）";
+"Failed to save share config (%lld)" = "儲存分享設定失敗（%lld）";
+"Couldn't load shared web pages" = "無法載入已分享網頁";
+"Notifications arrive from all of them; tapping one opens its device." = "所有裝置的通知都會送達，點按通知即可開啟對應裝置。";
+"Type a whole line, then send it with Return. Off, every key goes to the computer as you press it." = "輸入整行後按 Return 傳送。關閉時，每次按鍵都會立即傳送到電腦。";
+"Notification frequency" = "通知頻率";
+"Display size" = "顯示大小";
+"%lld models" = "%lld 個模型";
+"Passcode" = "存取密碼";
+"Share an interactive card from a chat to publish it as a web link." = "在對話中分享互動卡片，即可將其發佈為網頁連結。";
+"Anyone with the link will no longer be able to view this page." = "擁有連結的人將無法再檢視此頁面。";
+
+/* The agents list: the title picks the workspace */
+"Title Menu" = "標題選單";
+"Unread Only" = "僅未讀";
+"Group and Sort" = "分組和排序";
+"This Computer" = "這台電腦";
+"New Workspace…" = "新增工作區…";
+"Manage Workspaces…" = "管理工作區…";
+"All caught up" = "都看完了";
+"Show All" = "顯示全部";
+"Another workspace needs you" = "其他工作區在等你";

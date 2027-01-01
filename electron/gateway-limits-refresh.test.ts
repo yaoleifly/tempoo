@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const { getAllProviders, updateProviderAvailableModels, networkFetch } = vi.hoisted(() => ({
     getAllProviders: vi.fn(),
@@ -10,7 +10,14 @@ vi.mock('./database-sqlite', () => ({ databaseService: { getAllProviders, update
 vi.mock('./network', () => ({ networkFetch }));
 
 import type { StoredProviderModel } from './database-schema';
-import { applyGatewayLimits, dropGoneMagpieModels, gatewayModelsUrls, refreshGatewayLimits } from './gateway-limits-refresh';
+import {
+    applyGatewayLimits,
+    dropGoneMagpieModels,
+    gatewayModelsUrls,
+    magpieProviderChanged,
+    refreshGatewayLimits,
+    startGatewayLimitsRefresh,
+} from './gateway-limits-refresh';
 
 describe('applyGatewayLimits', () => {
     it('moves a stored window to what the gateway reports now', () => {
@@ -94,6 +101,14 @@ describe('applyGatewayLimits apiFormats', () => {
             { id: 'c', name: 'C', capabilities: { contextWindow: 9 } },
         ]);
         expect(applyGatewayLimits(next!, items, true)).toBeNull();
+    });
+    // X: @fuer9981
+    it("moves a stored routing group's GPT to Responses at a Magpie provider", () => {
+        const group: StoredProviderModel[] = [{ id: 'auto/gpt-6.1-sol', name: 'G' }];
+        const next = applyGatewayLimits(group, [{ id: 'auto/gpt-6.1-sol' }], true, true);
+        expect(next).toEqual([{ id: 'auto/gpt-6.1-sol', name: 'G', apiFormat: 'openai-responses' }]);
+        expect(applyGatewayLimits(next!, [{ id: 'auto/gpt-6.1-sol' }], true, true)).toBeNull();
+        expect(applyGatewayLimits(group, [{ id: 'auto/gpt-6.1-sol' }], true)).toBeNull();
     });
 });
 
@@ -197,6 +212,50 @@ describe('refreshGatewayLimits X-Magpie-Drawers header (Discord: xinmm)', () => 
         expect(updateProviderAvailableModels).toHaveBeenCalledWith('magpie', [
             { id: 'chat/m1', name: 'M1', capabilities: { contextWindow: 128_000 } },
             { id: 'siliconflow/Qwen/Qwen-Image', name: 'Qwen-Image', capabilities: { imageOutput: true } },
+        ]);
+    });
+});
+
+describe('magpieProviderChanged (X: @T_t__biu)', () => {
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it('reads a written Magpie provider at once, and once for several writes; others wait for their round', async () => {
+        vi.useFakeTimers();
+        getAllProviders.mockReset();
+        updateProviderAvailableModels.mockReset();
+        networkFetch.mockReset();
+        const magpie = {
+            id: 'magpie',
+            type: 'custom',
+            enabled: true,
+            baseURL: 'http://127.0.0.1:3425/v1',
+            apiKey: 'sk-test',
+            availableModels: [{ id: 'gpt-5.5', name: 'GPT-5.5' }],
+        };
+        const other = { ...magpie, id: 'other', baseURL: 'https://gw.example/v1' };
+        getAllProviders.mockReturnValue([magpie, other]);
+        networkFetch.mockResolvedValue({
+            ok: true,
+            json: async () => ({ data: [{ id: 'gpt-5.5', service_tiers: ['priority'] }] }),
+        });
+        startGatewayLimitsRefresh();
+
+        magpieProviderChanged(other);
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(networkFetch).not.toHaveBeenCalled();
+
+        magpieProviderChanged(magpie);
+        magpieProviderChanged(magpie);
+        await vi.advanceTimersByTimeAsync(5000);
+        // One read: the list and, beside it, the models it embeds with.
+        expect(networkFetch.mock.calls.map(call => call[0]).sort()).toEqual([
+            'http://127.0.0.1:3425/v1/models',
+            'http://127.0.0.1:3425/v1/models?kind=embedding',
+        ]);
+        expect(updateProviderAvailableModels).toHaveBeenCalledWith('magpie', [
+            expect.objectContaining({ capabilities: expect.objectContaining({ serviceTiers: ['priority'] }) }),
         ]);
     });
 });

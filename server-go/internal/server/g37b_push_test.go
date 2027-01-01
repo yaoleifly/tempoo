@@ -164,6 +164,44 @@ func TestCronReplyNotifyLeavesNodeIdle(t *testing.T) {
 	}
 }
 
+// The personal agent's main conversation speaks in her name, whatever its own
+// title is; every other conversation keeps its title (X: @T_t__biu).
+func TestMainConversationPushTitle(t *testing.T) {
+	t.Setenv("ALMA_USER_DATA_DIR", t.TempDir())
+	t.Setenv("ALMA_MOBILE_PUSH_IGNORE_IDLE", "1")
+	db, _ := openBotsServerTestDB(t)
+	exec := func(q string) {
+		t.Helper()
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := `'2026-03-01T10:00:00.000Z', '2026-03-01T10:00:00.000Z'`
+	exec(`INSERT INTO chat_threads (id, title, created_at, updated_at) VALUES ('main', 'Trip to Kyoto', ` + at + `), ('t1', 'Deploy', ` + at + `)`)
+	s, _, sent := pushServerOn(t, db)
+	s.Registry = router.New("")
+	var calls []string
+	g38Personal(s, &calls)
+	ctx := context.Background()
+	writePersonalState(t, `{"settings":{"threadId":"main"}}`)
+	s.personalAttachIdle(ctx)
+	ask := func(thread, want string) {
+		t.Helper()
+		*sent = nil
+		if err := s.phoneQuestion(ctx, thread, "r", "", "Which one?"); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(*sent, "\n"); got != "question|"+want+"|Which one?|r" {
+			t.Errorf("%s: sent %q, want the title %q", thread, got, want)
+		}
+	}
+	exec(`DELETE FROM bots`)
+	ask("main", "Alma")
+	exec(`INSERT INTO bots (id, slug, name, is_default, soul_path, created_at, updated_at) VALUES ('alma', 'alma', ' Mia ', 1, '', ` + at + `)`)
+	ask("main", "Mia")
+	ask("t1", "Deploy")
+}
+
 func TestG37bQuestionPushGo(t *testing.T) {
 	s, db, sent := pushServer(t)
 	ctx := context.Background()

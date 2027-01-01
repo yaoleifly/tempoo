@@ -17,46 +17,39 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import me.yetone.alma.app.LocalApp
+import me.yetone.alma.chat.ChatFileParts
+import me.yetone.alma.chat.ChatVideoCard
 import me.yetone.alma.chat.FileChip
 import me.yetone.alma.chat.WidgetPlaceholder
 import me.yetone.alma.chat.WidgetView
 import me.yetone.alma.design.IosFont
+import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.pressable
-import me.yetone.alma.networking.Backend
-import me.yetone.alma.support.ErrorText
-import me.yetone.alma.support.Haptics
-import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.RemoteImage
 import java.io.File
 
 object HerdrSent {
-    /** One file an `alma send` gave the user; a widget's is a page to
-     *  draw, titled by the words after its path. */
-    data class Sent(val path: String, val widget: Boolean = false, val title: String = "")
+    /** One file an `alma send` gave the user, and what the agent said it is
+     *  (its caption); a widget's is a page to draw, titled by its caption. */
+    data class Sent(val path: String, val widget: Boolean = false, val caption: String = "")
 
     /** The files a call sent the user, in order. */
     fun files(tool: HerdrToolCall?): List<String> = sends(tool).map { it.path }
@@ -69,22 +62,37 @@ object HerdrSent {
      * desktop does: what `alma send` printed says it, whatever the command
      * line looks like (`"$A" send file …`, `"$F"`, a script), and even when a
      * later step failed. Without that, as with an older CLI, the command line
-     * of a finished, successful shell call does.
+     * of a finished, successful shell call does. The caption is on the line
+     * after it; a CLI from before captions printed none, and there it is the
+     * words the command line has after the path.
      */
     internal fun read(tool: HerdrToolCall): List<Sent> {
         if (!tool.done) return emptyList()
         val command = if (tool.name == "Bash") tool.string("command") else null
         val said = said(tool.result ?: "")
         if (said.isEmpty()) return if (tool.isError || command == null) emptyList() else sends(command)
-        if (said.none { it.widget }) return said
         // A widget's page runs, and can write to the agent. Words in a file
         // the agent only read must not draw one: it stays a card.
-        val named = command?.let { sends(it) } ?: emptyList()
         val asked = command != null && command.contains("send widget")
+        val named = (command?.let { sends(it) } ?: emptyList()).toMutableList()
         return said.map { s ->
-            if (!s.widget) s
-            else s.copy(widget = asked, title = named.firstOrNull { it.widget && it.path == s.path }?.title ?: "")
+            // One send, one line.
+            val n = named.indexOfFirst { it.path == s.path && it.widget == s.widget }
+            val fromCommand = if (n >= 0) named.removeAt(n).caption else ""
+            s.copy(widget = s.widget && asked, caption = s.caption.ifEmpty { fromCommand })
         }
+    }
+
+    /** What several calls sent, each file once, where it first came: a
+     *  caption said later is the one that counts. */
+    internal fun once(sent: List<Sent>): List<Sent> {
+        val out = LinkedHashMap<String, Sent>()
+        for (s in sent) {
+            val had = out[s.path]
+            if (had == null) out[s.path] = s
+            else if (s.caption.isNotEmpty()) out[s.path] = had.copy(caption = s.caption)
+        }
+        return out.values.toList()
     }
 
     /** What the lines `alma send` prints in a herdr pane (bin/alma) say was
@@ -92,7 +100,15 @@ object HerdrSent {
     internal fun said(output: String): List<Sent> {
         if (!output.contains("their Alma chat")) return emptyList()
         val out = ArrayList<Sent>()
+        // The line before was a send's: this one may say what it is.
+        var after = false
         for (line in output.lineSequence()) {
+            val captioned = after
+            after = false
+            if (captioned && line.startsWith(CAPTION)) {
+                out[out.size - 1] = out[out.size - 1].copy(caption = line.substring(CAPTION.length).trim())
+                continue
+            }
             if (!line.startsWith(SENT)) continue
             val l = line.trimEnd()
             val widget = l.endsWith(AS_WIDGET)
@@ -100,11 +116,14 @@ object HerdrSent {
             val path = l.substring(SENT.length, l.length - (if (widget) AS_WIDGET else AS_FILE).length)
             if (path.startsWith("/")) out.add(Sent(clean(path), widget))
             else if (windowsPath.containsMatchIn(path)) out.add(Sent(path, widget))
+            else continue
+            after = true
         }
         return out
     }
 
     private const val SENT = "✅ Sent "
+    private const val CAPTION = "Caption: "
     private const val AS_FILE = " to the user: it shows in their Alma chat as a file they can open."
     private const val AS_WIDGET = " to the user: their Alma chat draws it as a live widget."
     private val windowsPath = Regex("""^[A-Za-z]:[/\\]""")
@@ -131,27 +150,40 @@ object HerdrSent {
             if ((w != "alma" && !w.endsWith("/alma")) || words[at + 1] != "send") continue
             if (at > 0 && words[at - 1] !in ops) continue // a command, not a word of another's
             if (words[at + 2] !in kinds) continue
-            val widget = words[at + 2] == "widget"
+            // As bin/alma reads them: the path, then the caption's words,
+            // with flags anywhere among them.
+            val said = ArrayList<String>()
+            var flag = ""
             var j = at + 3
-            while (j < words.size) {
-                val a = words[j]
-                if (a in ops) break
-                if (a == "--chat" || a == "--thread" || a == "--text") {
-                    j += 2
-                    continue
+            while (j < words.size && words[j] !in ops) {
+                if (words[j] !in valued) {
+                    said.add(words[j])
+                } else if (j + 1 < words.size && words[j + 1] !in ops) {
+                    if (words[j] == "--caption") flag = words[j + 1]
+                    j++
                 }
-                val path = when {
-                    a.startsWith("~/") -> a
-                    a.startsWith("/") -> clean(a)
-                    else -> break
-                }
-                val title = if (widget) words.drop(j + 1).takeWhile { it !in ops }.joinToString(" ") else ""
-                out.add(Sent(path, widget, title))
-                break
+                j++
             }
+            val a = said.firstOrNull() ?: continue
+            val path = when {
+                a.startsWith("~/") -> a
+                a.startsWith("/") -> clean(a)
+                else -> continue
+            }
+            val caption = flag.ifEmpty { said.drop(1).joinToString(" ") }.trim().replace(spaces, " ")
+            // "$NOTE" is what the shell was told, not what was said.
+            out.add(Sent(path, words[at + 2] == "widget", if (shellFills.containsMatchIn(caption)) "" else caption))
         }
         return out
     }
+
+    /** `alma send`'s flags that take a value. */
+    private val valued = setOf("--caption", "--chat", "--thread", "--text", "--asset", "--desc", "--description", "--id", "--card-id")
+    private val spaces = Regex("\\s+")
+
+    /** What the shell still had to fill in: `$NOTE`, `${…}`, `$(…)`, a
+     *  backtick. `$5` is a price. */
+    private val shellFills = Regex("[$][A-Za-z_{(]|`")
 
     /** filepath.Clean for an absolute path. */
     internal fun clean(p: String): String {
@@ -250,44 +282,13 @@ object HerdrSent {
         return words
     }
 
-    fun name(path: String): String = path.trimEnd('/').substringAfterLast('/').takeUnless { it.isEmpty() || it == "." || it == ".." } ?: "file"
+    fun name(path: String): String =
+        path.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
+            .takeUnless { it.isEmpty() || it == "." || it == ".." } ?: "file"
 
     fun isImage(path: String): Boolean = name(path).substringAfterLast('.', "").lowercase() in HerdrMedia.extensions
 
     fun url(pane: String, path: String): String = "/api/herdr/sent?pane=" + queryEncode(pane) + "&path=" + queryEncode(path)
-
-    /** The file under its own name in the app's cache, where the
-     *  FileProvider hands it to other apps (xml/workspace_file_paths). */
-    suspend fun download(context: Context, backend: Backend, pane: String, path: String): File =
-        downloadFrom(context, backend, url(pane, path), path)
-
-    /** A file the computer serves at `route` (a herdr send, or a file a
-     *  reply hands over in metadata.endResources), saved as [download]. */
-    suspend fun downloadFrom(context: Context, backend: Backend, route: String, path: String): File {
-        val (head, body) = backend.stream("GET", route)
-        if (head.status !in 200..299) {
-            val text = runCatching { body.readAll() }.getOrNull()
-            throw AgentError(failure(head.status, text?.let { JsonValue.parse(it) }?.get("error")?.string))
-        }
-        val dir = File(context.cacheDir, "share/sent/" + Integer.toHexString(path.hashCode()))
-        val file = File(dir, name(path))
-        val tmp = File(dir, ".${file.name}.part")
-        try {
-            withContext(Dispatchers.IO) {
-                dir.mkdirs()
-                tmp.outputStream().use { out -> for (chunk in body.chunks) out.write(chunk) }
-                if (!tmp.renameTo(file)) {
-                    tmp.copyTo(file, overwrite = true)
-                    tmp.delete()
-                }
-            }
-        } catch (e: Throwable) {
-            body.cancel()
-            tmp.delete()
-            throw e
-        }
-        return file
-    }
 
     /** What a card says when the computer won't hand the file over. */
     internal fun failure(status: Int, error: String?): String = when {
@@ -320,23 +321,50 @@ object HerdrSent {
     }
 }
 
+/** What the sender said a picture or a video is, right under it. */
+@Composable
+internal fun SentCaption(text: String?) {
+    if (text.isNullOrEmpty()) return
+    // The room below keeps it to its picture, not the next one's.
+    T(text, IosFont.footnote, Theme.Text.secondary, Modifier.widthIn(max = 300.dp).padding(start = 2.dp, end = 2.dp, bottom = 6.dp))
+}
+
 /** Under a group of steps, the files its calls sent: pictures as
- *  pictures, widgets drawn, other files as cards. */
+ *  pictures, videos as video cards, widgets drawn, other files as cards,
+ *  each with what the agent said it is. */
 @Composable
 fun AgentSentFiles(sent: List<HerdrSent.Sent>) {
     val pane = LocalHerdrPaneID.current ?: return
-    val images = sent.filter { !it.widget && HerdrSent.isImage(it.path) }.map { it.path }
+    val images = sent.filter { !it.widget && HerdrSent.isImage(it.path) }
     val others = sent.filter { it.widget || !HerdrSent.isImage(it.path) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (images.isNotEmpty()) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                images.forEach { key(it) { RemoteImage(HerdrSent.url(pane, it), 200.dp) } }
+        if (images.none { it.caption.isNotEmpty() }) {
+            if (images.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                images.forEach { key(it.path) { RemoteImage(HerdrSent.url(pane, it.path), 200.dp) } }
+            }
+        } else {
+            // One below the other: words need more room than a tall picture's width.
+            images.forEach {
+                key(it.path) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        RemoteImage(HerdrSent.url(pane, it.path))
+                        SentCaption(it.caption)
+                    }
+                }
             }
         }
         others.forEach {
             key(it.path) {
-                if (it.widget) AgentSentWidget(pane, it.path, it.title)
-                else SentFileCard(HerdrSent.url(pane, it.path), it.path)
+                val route = HerdrSent.url(pane, it.path)
+                val name = HerdrSent.name(it.path)
+                when {
+                    it.widget -> AgentSentWidget(pane, it.path, it.caption)
+                    ChatFileParts.isVideo(name, null) -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        ChatVideoCard(route, name)
+                        SentCaption(it.caption)
+                    }
+                    else -> SentFileCard(route, it.path, caption = it.caption)
+                }
             }
         }
     }
@@ -379,53 +407,38 @@ fun AgentSentWidget(pane: String, path: String, title: String) {
         }
     }
     if (asFile) {
-        SentFileCard(route, path)
+        SentFileCard(route, path, caption = title)
         return
     }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (title.isNotEmpty()) {
-            Text(title, style = IosFont.footnote.copy(fontWeight = FontWeight.Medium), color = Theme.Text.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        val page = html
-        if (page == null) WidgetPlaceholder()
-        else WidgetView(null, page, onPrompt = sendPrompt) { SentFileCard(route, path) }
+    val page = html
+    if (page == null) {
+        WidgetPlaceholder()
+    } else {
+        WidgetView(
+            part = null,
+            html = page,
+            titleOverride = title.ifEmpty { HerdrSent.name(path) },
+            herdrPane = pane,
+            herdrPath = path,
+            computer = computer,
+            onPrompt = sendPrompt,
+        ) { SentFileCard(route, path, caption = title) }
     }
 }
 
-/** One sent file: a tap fetches it from the computer (`route`) and opens it. */
+/** One sent file, with what it was said to be: a tap fetches it from the
+ *  computer (`route`) and opens it. */
 @Composable
-fun SentFileCard(route: String, path: String, title: String? = null, about: String? = null) {
+fun SentFileCard(route: String, path: String, title: String? = null, caption: String? = null) {
     val app = LocalApp.current
     val computer = LocalHerdrComputer.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var busy by remember(route) { mutableStateOf(false) }
-    var error by remember(route) { mutableStateOf<String?>(null) }
+    val file = rememberSentFile(route, path, computer) { app?.backend(computer) }
     val name = title ?: HerdrSent.name(path)
     FileChip(
         name, "",
-        Modifier.semantics { contentDescription = name }.pressable(enabled = !busy) {
-            val backend = app?.backend(computer)
-            if (backend == null) {
-                error = "Couldn't open"
-                Haptics.notify(Haptics.Notify.Error)
-                return@pressable
-            }
-            busy = true
-            error = null
-            scope.launch {
-                try {
-                    HerdrSent.open(context, HerdrSent.downloadFrom(context, backend, route, path))
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    error = if (e is AgentError) e.message else ErrorText.of(e, "Couldn't open")
-                    Haptics.notify(Haptics.Notify.Error)
-                }
-                busy = false
-            }
-        },
-        detail = error ?: about,
-        busy = busy,
+        Modifier.semantics { contentDescription = name }.pressable(onClick = file.tap),
+        detail = file.note,
+        caption = caption,
+        busy = file.busy,
     )
 }

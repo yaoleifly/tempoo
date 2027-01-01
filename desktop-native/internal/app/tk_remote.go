@@ -1,6 +1,6 @@
 package app
 
-// The composer workspace selector's "Remote Folder..." (WorkspaceSelector's
+// The composer workspace selector's "Remote folder…" (WorkspaceSelector's
 // RemoteFolderPicker): the settings page's SSH host browser dialog, whose
 // confirmed folder becomes this composer's workspace.
 

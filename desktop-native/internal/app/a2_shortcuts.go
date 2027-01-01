@@ -35,8 +35,7 @@ func a2QuickChatAcc(acc string) string {
 }
 
 // a2DockHidden is app.dock.isVisible() negated: mygo has no getter, so
-// every Dock change records it. set-tray-visibility refuses on it, not
-// on the saved setting, so an unsaved Dock toggle counts too.
+// every Dock change records it.
 var a2DockHidden bool
 
 // a2NumberStep is <input type="number" min max>'s ArrowUp / ArrowDown

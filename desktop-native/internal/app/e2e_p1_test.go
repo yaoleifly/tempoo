@@ -75,7 +75,7 @@ func p1HomeSettled(a *App, p *pump, tt *ui.Tester) {
 func p1WsSearchCheck(t *testing.T, a *App, tt *ui.Tester) {
 	t.Helper()
 	w := a.cmpWs()
-	r, ok := tt.Find("Search projects...")
+	r, ok := tt.Find("Search projects…")
 	t.Logf("p1: ws search q=%q open=%v field=%v/%v empty=%v", w.q, w.p.open, r, ok, tt.HasText("No matching projects"))
 	if w.q != "zzz" || !tt.HasText("No matching projects") {
 		t.Errorf("p1: project search did not filter (q=%q)", w.q)

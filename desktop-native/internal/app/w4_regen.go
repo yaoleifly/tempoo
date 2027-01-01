@@ -14,7 +14,7 @@ import (
 
 // w4RegenPayload is the generate_response body for a retry of the thread.
 func (a *App) w4RegenPayload(threadID string) map[string]any {
-	m := a.cmpModel(a.pickModel())
+	m := a.cmpModel(a.pickModelFor(threadID))
 	tools := a.cmpTools(threadID)
 	var toolsAPI any = []string{cmpAuto}
 	mcp := a.cmp.mcp[threadID]
@@ -30,7 +30,7 @@ func (a *App) w4RegenPayload(threadID string) map[string]any {
 		"threadId":            threadID,
 		"tools":               toolsAPI,
 		"enabledMCPServerIds": mcp,
-		"model":               a.pickModel(),
+		"model":               a.pickModelFor(threadID),
 		"userMessage":         nil,
 		"fromQuickChat":       false,
 	}
@@ -50,23 +50,40 @@ func (a *App) w4Regenerate(threadID, assistantID string) {
 		return
 	}
 	a.cmpInit()
+	if assistantID == "" {
+		// The reply is off the screen while it is being replaced, so the row
+		// pressed again has none after it.
+		assistantID = a.redoTarget(a.states[threadID]) // y2_retry.go
+	}
 	payload := a.w4RegenPayload(threadID)
+	var redo *threadRedo
 	if assistantID != "" {
 		payload["retryOfMessageId"] = assistantID
-		a.y2RetryStart(threadID, assistantID) // y2_retry.go
+		redo = a.redoStart(threadID, assistantID, false)
 	} else {
 		payload["regenerate"] = true
 		a.fa1RetryEndStart(threadID) // fa1_edit.go: onRetryStart('')
 	}
 	stop := func() error { return nil }
 	if a.generating[threadID] {
+		if redo != nil {
+			redo.stops++ // its end is not this retry's
+		}
 		stop = a.ux34Sender(threadID, sock, "stop_generation", map[string]any{"threadId": threadID, "goesOn": true})
 	}
 	send := a.ux34Sender(threadID, sock, "generate_response", payload) // ux34_side_agent.go
 	go func() {
 		_ = stop()
-		if err := send(); err != nil && !errors.Is(err, api.ErrTakenBack) {
-			a.update(func() { a.showToast("Couldn't regenerate: " + sendWhy(err)) })
-		}
+		err := send()
+		a.update(func() {
+			if err == nil {
+				a.redoSent(threadID, redo)
+				return
+			}
+			a.redoFailed(threadID, redo)
+			if !errors.Is(err, api.ErrTakenBack) {
+				a.showToast("Couldn't regenerate: " + sendWhy(err))
+			}
+		})
 	}()
 }

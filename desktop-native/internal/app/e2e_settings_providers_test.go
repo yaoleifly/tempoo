@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // TestE2ESettingsProviders shoots the Providers tab's sub-views, as
@@ -91,6 +92,10 @@ func TestE2ESettingsProviders(t *testing.T) {
 	a.provLoad(st)
 	tt.SetSize(980, 1500) // the fold sits below the first screen
 	settle(1500 * time.Millisecond)
+	if err := tt.Click(i18n.T("settings.advanced.title", "Advanced")); err != nil { // the fold holds the rarely used rows
+		t.Fatal(err)
+	}
+	settle(600 * time.Millisecond)
 	if err := tt.Click(provT("settings.providersUi.keyRoutes")); err != nil {
 		t.Fatal(err)
 	}
@@ -107,18 +112,14 @@ func TestE2ESettingsProviders(t *testing.T) {
 	settle(600 * time.Millisecond)
 
 	// Add Custom Provider dialog.
-	if err := tt.Click(provT("settings.providersUi.addCustomProvider")); err != nil {
-		t.Fatal(err)
-	}
+	provAddFrom(t, tt, provT("settings.providersUi.addCustomProvider"))
 	settle(800 * time.Millisecond)
 	shot(t, tt, "prov-custom-dlg")
 	st.custom.open = false
 	settle(600 * time.Millisecond)
 
 	// Add Custom ACP Provider dialog.
-	if err := tt.Click(provT("settings.providersUi.addCustomAcpProvider")); err != nil {
-		t.Fatal(err)
-	}
+	provAddFrom(t, tt, provT("settings.providersUi.addCustomAcpProvider"))
 	settle(800 * time.Millisecond)
 	shot(t, tt, "prov-acp-dlg")
 	st.acpDlg.open = false
@@ -140,4 +141,16 @@ func TestE2ESettingsProviders(t *testing.T) {
 		t.Fatal("no Get Magpie link on Magpie's card")
 	}
 	shot(t, tt, "prov-magpie")
+}
+
+// provAddFrom picks one of the list's "+" menu.
+func provAddFrom(t *testing.T, tt *ui.Tester, item string) {
+	t.Helper()
+	if err := tt.Click(provT("settings.providersUi.addProvider")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem(item); err != nil {
+		t.Fatal(err)
+	}
 }

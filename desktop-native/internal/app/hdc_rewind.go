@@ -238,7 +238,7 @@ func (a *App) hdcRewindDialog(c *ui.Context, p *theme.Palette, s *hdcState) {
 	}
 	msgDialog(c, p, "hdc-rewind", &rw.pres, rw.open, closeIt, 480, func() {
 		g4DlgHeader(c, p, i18n.T("herdr.rewind.title", "Rewind"), "")
-		body := ui.Column(c.Key("rw-body")).Gap(6.5).Padding(0, 19.5, 3.25, 19.5)
+		body := ui.Column(c.Key("rw-body")).Gap(6.5).Padding(0, sgStep16, 3.25, sgStep16)
 		choosing := rw.msg == ""
 		pts := hdcRewindPoints(rw)
 		pt, havePt := hdcRewindPoint(rw)

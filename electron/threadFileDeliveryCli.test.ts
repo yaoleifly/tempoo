@@ -53,6 +53,23 @@ describe('actual CLI GUI document delivery routing', () => {
             body: { filePath: filename, caption: 'test return', messageId: 'live', toolCallId: 'tool' },
         });
     });
+    it('takes the caption as a flag too', async () => {
+        await cli('file', ['--caption', 'the plan, final']);
+        expect(requests.at(-1)?.body).toMatchObject({ filePath: filename, caption: 'the plan, final' });
+    });
+    it('prints the caption under the line that names the file in a herdr pane', async () => {
+        const count = requests.length;
+        const pane = { HERDR_ENV: '1', HERDR_PANE_ID: 'w1:p1', ALMA_THREAD_ID: '', ALMA_MESSAGE_ID: '', ALMA_TOOL_CALL_ID: '' };
+        const said = `✅ Sent ${filename} to the user: it shows in their Alma chat as a file they can open.`;
+        expect((await cli('file', [], pane)).stdout).toBe(`${said}\nCaption: test return\n`);
+        // On one line whatever it was given, and no line for none.
+        expect((await cli('file', ['--caption', '  two\n  lines '], pane)).stdout).toBe(`${said}\nCaption: two lines\n`);
+        expect((await cli('file', ['--caption', ' '], pane)).stdout).toBe(`${said}\n`);
+        const page = path.join(dir, 'sales.html');
+        await fs.writeFile(page, '<p>1</p>');
+        expect((await cli('widget', [page, 'Q3'], pane)).stdout).toBe(`✅ Sent ${page} to the user: their Alma chat draws it as a live widget.\nCaption: Q3 ${filename} test return\n`);
+        expect(requests.length).toBe(count);
+    });
     it('explicit thread overrides a channel environment without leaking files externally', async () => {
         await cli('file', ['--thread', 'other-gui'], { ALMA_CHAT_ID: 'external-chat' });
         expect(requests.at(-1)).toEqual({ url: '/api/threads/other-gui/send-document', body: { filePath: filename, caption: 'test return' } });

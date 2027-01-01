@@ -304,7 +304,6 @@ func (a *App) ux34DockShown() *App {
 func (a *App) ux34DockOverlays(c *ui.Context, p *theme.Palette) {
 	if d := a.ux34DockShown(); d != nil {
 		d.srcOverlays(c, p)
-		d.polOverlays(c, p)
 		d.azIgOverlay(c, p)
 		d.qwPlOverlays(c, p)
 		d.qwPaOverlays(c, p)

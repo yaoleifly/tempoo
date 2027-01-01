@@ -59,6 +59,8 @@ type Runtime struct {
 
 	mu      sync.Mutex
 	key     string
+	keyRest string // key without the registration key, which is token
+	token   string
 	main    *Client
 	retired []*Client
 	closed  bool
@@ -73,6 +75,8 @@ type Runtime struct {
 	onSync  func(ctx context.Context)
 	// rtcAnswer answers a phone's WebRTC offer (rtcdirect.go); nil: off.
 	rtcAnswer func(ctx context.Context, offer string) (string, error)
+	// onChange hears the main client's state changes and refusals (Renewer.Poke).
+	onChange func()
 }
 
 // NewRuntime makes an idle runtime.
@@ -103,10 +107,12 @@ func (rt *Runtime) Main() *Client {
 // Apply runs config (Node's MobileRelayConfig plus retiredCodes, deviceName
 // and logFile), or stops everything for nil. The same config again is a no-op.
 func (rt *Runtime) Apply(config *jsonx.Object) {
-	key := "null"
+	key, rest, token := "null", "null", ""
 	if config != nil {
-		key = string(jsonx.Marshal([]any{config.Val("serverUrl"), config.Val("connectCode"), config.Val("registrationKey"),
+		rest = string(jsonx.Marshal([]any{config.Val("serverUrl"), config.Val("connectCode"),
 			config.Val("e2eEncryption"), config.Val("deviceName"), config.Val("retiredCodes")}))
+		token, _ = config.Val("registrationKey").(string)
+		key = rest + "\n" + token
 	}
 	if config != nil {
 		if f, ok := config.Val("logFile").(string); ok {
@@ -119,7 +125,17 @@ func (rt *Runtime) Apply(config *jsonx.Object) {
 		return
 	}
 	old, oldRetired := rt.main, rt.retired
-	rt.main, rt.retired, rt.key = nil, nil, key
+	if old != nil && rest == rt.keyRest && SameAccount(rt.token, token) {
+		// A fresh token of the same account: the links that are up stay up.
+		rt.key, rt.token = key, token
+		rt.mu.Unlock()
+		old.SetRegistrationKey(token)
+		for _, c := range oldRetired {
+			c.SetRegistrationKey(token)
+		}
+		return
+	}
+	rt.main, rt.retired, rt.key, rt.keyRest, rt.token = nil, nil, key, rest, token
 	rt.mu.Unlock()
 	if old != nil {
 		old.Stop()
@@ -152,6 +168,7 @@ func (rt *Runtime) Apply(config *jsonx.Object) {
 	mainCfg.ConnectCode = str("connectCode")
 	mainCfg.E2E = config.Val("e2eEncryption") == true
 	mainCfg.OnStateChange = rt.notify
+	mainCfg.OnRefused = rt.changed
 	mainCfg.OnPushResult = rt.pushed
 	main := newClient(mainCfg, t)
 	var retired []*Client
@@ -226,8 +243,24 @@ func (rt *Runtime) Close() {
 	rt.notifyMu.Unlock()
 }
 
+// Refused is the main client's Refused.
+func (rt *Runtime) Refused() (key string, times int) {
+	if c := rt.Main(); c != nil {
+		return c.Refused()
+	}
+	return "", 0
+}
+
+// changed wakes the Renewer.
+func (rt *Runtime) changed() {
+	if rt.onChange != nil {
+		rt.onChange()
+	}
+}
+
 // notify tells Node the status changed (coalesced).
 func (rt *Runtime) notify() {
+	rt.changed()
 	if rt.cfg.RT == nil {
 		return
 	}

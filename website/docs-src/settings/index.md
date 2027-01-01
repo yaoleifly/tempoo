@@ -38,7 +38,7 @@ Alma offers extensive customization through its settings panel.
 | Data | Storage location, backups, export and import |
 | Permissions | System permissions Alma has on this computer |
 | Usage | Token use and cost per model |
-| [About](/settings/about) | Version and updates |
+| [About](/settings/about) | Version, updates and the mobile app |
 
 ## Quick Settings
 
@@ -47,7 +47,7 @@ Some settings are accessible directly from the chat interface:
 - **Model Selection**: Click the model name in the chat header
 - **Tools**: Click the tools icon in the input area
 - **Extended Thinking**: Click the brain icon to toggle extended thinking
-- **Workspace**: Click the folder icon to select workspace
+- **Workspace**: Click **+** in the input area, then **Select project**
 
 ## Settings Sync
 

@@ -100,16 +100,21 @@ func TestTableRowsStayInFrame(t *testing.T) {
 			t.Errorf("the CJK cell did not wrap: %.1f high", r.H)
 		}
 	})
-	t.Run("fits its content", func(t *testing.T) {
-		// A small table is as wide as its cells, not its column.
-		tt := tableOverflowTester("| Key | Value |\n|---|---|\n| alpha | 1 |\n", w)
+	t.Run("fills the text's width", func(t *testing.T) {
+		// A small table is as wide as the text around it, and its first
+		// column starts where that text does.
+		tt := tableOverflowTester("Before\n\n| Key | Value |\n|---|---|\n| alpha | 1 |\n", w)
+		text, _ := tt.Find("Before")
 		r, ok := tt.Find("alpha")
 		if !ok {
 			t.Fatalf("no cell text in %q", tt.Texts())
 		}
 		frame := tableFrameRight(tt.Image(), int(r.Y+r.H/2))
-		if frame < 0 || frame > w/2 {
-			t.Errorf("table frame ends at %d, want its content's width (under %d)", frame, w/2)
+		if frame < w-16-2 || frame > w-16 {
+			t.Errorf("table frame ends at %d, want the column's end (%d)", frame, w-16)
+		}
+		if d := r.X - text.X; d < 0 || d > 1.5 { // the frame's own line
+			t.Errorf("the first column starts at %.1f, the text at %.1f", r.X, text.X)
 		}
 	})
 	t.Run("scrolls together", func(t *testing.T) {

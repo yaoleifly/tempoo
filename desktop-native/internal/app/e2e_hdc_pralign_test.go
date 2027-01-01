@@ -23,16 +23,15 @@ func TestE2EHdcPRAlign(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		e := hdcE2ESetup(t, dark)
 		tt := e.tt
-		e.until(t, "PR badges", func() bool { return tt.HasText("#812") && tt.HasText("#477") })
+		e.until(t, "PRs", func() bool { return e.a.hdcHasPRs() })
 		for _, cur := range []string{"p1", "p2"} {
 			e.cur = cur
 			tt.Frame()
 			e.idle(900 * time.Millisecond)
-			tt.Move(640, 5)
-			e.idle(600 * time.Millisecond)
 			name := map[bool]string{false: "light", true: "dark"}[dark]
-			shot(t, tt, "pr-align-"+name+"-"+cur)
-			for _, n := range []string{"#812", "#477"} {
+			for n, row := range map[string]string{"#812": "claude", "#477": "review"} {
+				e.overRow(t, row)
+				shot(t, tt, "pr-align-"+name+"-"+cur+"-"+row)
 				b := e.find(t, n)
 				var title *struct{ y, h float32 }
 				for _, s := range []string{"claude", "review"} {

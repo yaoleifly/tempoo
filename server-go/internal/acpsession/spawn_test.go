@@ -107,7 +107,7 @@ func TestModelSpawnWiredSession(t *testing.T) {
 	if types := strings.Join(drain(t, res), ","); !strings.Contains(types, "text-delta") {
 		t.Fatalf("stream %s", types)
 	}
-	if got := jsjson.MarshalString(a.got(acp.MethodInitialize)); !strings.Contains(got, `"elicitation":{"form":true}`) {
+	if got := jsjson.MarshalString(a.got(acp.MethodInitialize)); !strings.Contains(got, `"elicitation":{"form":{}}`) {
 		t.Fatalf("initialize %s", got)
 	}
 	got := jsjson.MarshalString(a.got(acp.MethodSessionNew))

@@ -392,6 +392,7 @@ private struct SideChatPage: View {
     @State private var ripple = SendRipple()
     @State private var touchRipples = TouchRipples()
     @State private var composerFrame: CGRect = .zero
+    @State private var questionRoom = QuestionRoom()
     @State private var keyboardDocked = false
     @State private var showSubagents = false
     @State private var showWorkspace = false
@@ -465,11 +466,18 @@ private struct SideChatPage: View {
                 VStack(spacing: 8) {
                     ComposerApprovals(threadId: model.threadId, personal: false)
                         .padding(.horizontal, Theme.Spacing.gutter)
+                    ComposerQuestions(threadId: model.threadId, personal: false, room: questionRoom)
+                        .padding(.horizontal, Theme.Spacing.gutter)
                     SideChatStrip(model: model, bring: bringBack)
                     ComposerView(model: model, bottomGap: bottomGap, placeholder: String(localized: "Ask a side question…"))
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { composerFrame = $0 }
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                            composerFrame = $0
+                            questionRoom.floor = $0.minY
+                        }
                 }
+                .coordinateSpace(.named(ComposerQuestions.column))
                 .animation(Motion.snappy, value: app.composerApprovals(threadId: model.threadId, personal: false).map(\.requestId))
+                .animation(Motion.snappy, value: app.composerQuestions(threadId: model.threadId, personal: false).map(\.requestId))
                 .readableColumn()
                 .overlay(alignment: .topTrailing) { toEnd(inBand: true) }
                 .overlay(alignment: .topLeading) { status(inBand: true) }
@@ -520,7 +528,7 @@ private struct SideChatPage: View {
                     railGrip: railGrip,
                     touchRipples: touchRipples,
                     stillWater: stillWater,
-                    onLoadEarlier: { Task { _ = await model.loadEarlier() } },
+                    onLoadEarlier: { await model.loadEarlier() > 0 },
                     onFollowChanged: { now in
                         if follow != now { withAnimation(Motion.snappy) { follow = now } }
                     },
@@ -537,6 +545,7 @@ private struct SideChatPage: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
                 .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { list.safeArea = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { questionRoom.ceiling = $0 }
         }
         .background(Theme.Personal.page.ignoresSafeArea())
         .sendRippleHost(ripple)
@@ -708,6 +717,11 @@ private struct SideChatPage: View {
     /// carries it.
     private func bringBack() async {
         while model.sideEarlier > 0 {
+            // One on its way already, asked for by the list.
+            if model.loadingEarlier {
+                try? await Task.sleep(for: .milliseconds(50))
+                continue
+            }
             guard await model.loadEarlier() > 0 else { break }
         }
         guard model.sideEarlier == 0 else {

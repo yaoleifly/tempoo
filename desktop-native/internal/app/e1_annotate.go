@@ -52,7 +52,7 @@ func (a *App) e1AnnoOpen(ps *hdcPaneSt, src, replace string) {
 // e1AnnotateAtt opens the dialog on an attached image, handing the
 // lightbox cache the bytes already here.
 func (a *App) e1AnnotateAtt(ps *hdcPaneSt, x *hdcAtt) {
-	u := hdcImageURL(ps.sel.Backend, x.path)
+	u := hdcImageURLFor(ps.sel, x.path)
 	if x.data != nil && x.thumb != nil {
 		if s := a.gw(); s.full[u] == nil || s.full[u].failed {
 			w, h := ui.ImageSize(x.thumb)

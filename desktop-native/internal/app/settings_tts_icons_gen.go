@@ -3,8 +3,6 @@
 package app
 
 var (
-	siTtsCheck        = lucide(`<path d="M20 6 9 17l-5-5"></path>`)
-	siTtsDownload     = lucide(`<path d="M12 15V3"></path><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m7 10 5 5 5-5"></path>`)
 	siTtsLoaderCircle = lucide(`<path d="M21 12a9 9 0 1 1-6.219-8.56"></path>`)
 	siTtsPlay         = lucide(`<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"></path>`)
 	siTtsSquare       = lucide(`<rect width="18" height="18" x="3" y="3" rx="2"></rect>`)

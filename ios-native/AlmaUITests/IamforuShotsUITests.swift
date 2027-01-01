@@ -50,7 +50,7 @@ final class IamforuShotsUITests: XCTestCase {
         shot(app, "4-provider-detail-models")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         sleep(1)
-        let add = app.buttons["Add Provider"].firstMatch
+        let add = app.buttons["Add provider"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 5), "no Add Provider")
         add.tap()
         sleep(2)

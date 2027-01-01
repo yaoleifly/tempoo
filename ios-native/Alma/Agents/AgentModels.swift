@@ -11,6 +11,9 @@ enum AgentStatus: String, Sendable, Comparable {
 
     init(_ json: JSONValue?) { self = json?.string.flatMap(AgentStatus.init(rawValue:)) ?? .unknown }
 
+    /// A row has a mark or a word for it; an idle agent's says nothing.
+    var shows: Bool { self != .idle && self != .unknown }
+
     /// Lower sorts first: what needs the user comes before what doesn't.
     private var rank: Int {
         switch self {
@@ -393,7 +396,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
 
     /// Whether the pane can be shown as a chat rather than a screen.
     var hasChat: Bool {
-        ((sessionAgent == "claude" || sessionAgent == "codex" || sessionAgent == "agy" || sessionAgent == "opencode" || sessionAgent == "grok") && sessionKind == "id") || (sessionAgent == "pi" && sessionKind != nil)
+        ((sessionAgent == "claude" || sessionAgent == "codex" || sessionAgent == "agy" || sessionAgent == "opencode" || sessionAgent == "grok" || sessionAgent == "codebuddy") && sessionKind == "id") || (sessionAgent == "pi" && sessionKind != nil)
     }
 
     /// Whether the pane opens as a chat: one with a session, or a new one
@@ -401,7 +404,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     /// first message, so its new tab starts with an empty chat to write in.
     /// omp (oh-my-pi) keeps pi's session files, and the Mac reads it as pi.
     var opensInChat: Bool {
-        hasChat || agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy" || agent == "opencode" || agent == "grok"
+        hasChat || agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy" || agent == "opencode" || agent == "grok" || agent == "codebuddy"
     }
 
     /// Whether a message is a slash command the chat can't follow: pi,
@@ -443,7 +446,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
 
     /// Agents with an interactive per-pane permission tier (ask vs bypass).
     static let permissionModeAgents: Set<String> = [
-        "claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp",
+        "claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp", "codebuddy",
     ]
 
     /// The supported agent kind whose remembered permission mode applies to this pane.
@@ -484,6 +487,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         case "amp": "Amp"
         case "opencode": "OpenCode"
         case "grok": "Grok"
+        case "codebuddy": "CodeBuddy"
         case "devin": "Devin"
         case "hermes": "Hermes"
         case "gemini": "Gemini"
@@ -504,7 +508,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     }
 
     private static let genericTitleRe = try! NSRegularExpression(
-        pattern: #"^(lead mode is (on|off) for this conversation.*|<?lead-report>.*|claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|hermes|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\.*|.*\.exe( .*)?)$"#,
+        pattern: #"^(lead mode is (on|off) for this conversation.*|<?lead-report>.*|claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|hermes|codebuddy( code)?|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\.*|.*\.exe( .*)?)$"#,
         options: [.caseInsensitive]
     )
 
@@ -1177,11 +1181,15 @@ struct HerdrQueuedMessage: Identifiable, Hashable, Sendable {
     /// The keys that have the agent take what waits at its next step, read off
     /// its screen (agy's alt+m); Claude Code's are `HerdrQueue.claudeKeys`.
     var sendKeys: [String]
+    /// The agent gives it back to be changed (AgentQueueEdit.swift). An older
+    /// computer never says so.
+    var editable: Bool
 
-    init(id: String, text: String, sendKeys: [String] = []) {
+    init(id: String, text: String, sendKeys: [String] = [], editable: Bool = false) {
         self.id = id
         self.text = text
         self.sendKeys = sendKeys
+        self.editable = editable
     }
 
     init?(_ j: JSONValue) {
@@ -1189,6 +1197,7 @@ struct HerdrQueuedMessage: Identifiable, Hashable, Sendable {
         self.id = id
         self.text = text
         sendKeys = (j["send_keys"]?.array ?? []).compactMap(\.string)
+        editable = j["editable"]?.bool ?? false
     }
 
     static func list(_ j: JSONValue?) -> [HerdrQueuedMessage] { (j?.array ?? []).compactMap(HerdrQueuedMessage.init) }
@@ -1318,13 +1327,38 @@ enum HerdrMedia {
     static let extensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "heic"]
 
     /// What RemoteImage fetches for an image the chat refers to: the
-    /// backend's own `/api/herdr/image/…` URL, or a file on the Mac.
-    static func url(for ref: String) -> String {
+    /// backend's own `/api/herdr/image/…` URL, or a file on the computer the
+    /// chat runs on. `machine` is that computer as herdr-core names it, nil
+    /// for the one the phone is connected to (postmortem/798).
+    static func url(for ref: String, machine: String?) -> String {
         if ref.hasPrefix("/api/") { return ref }
+        if let machine, !machine.isEmpty, ref.hasPrefix("/") {
+            return path("/api/herdr/machine/read", [("machine", machine), ("path", ref)])
+        }
+        return path("/api/herdr/file", [("path", ref)])
+    }
+
+    /// What to show when the chat's computer has no such picture: one sent
+    /// from a phone before uploads went there is still on the computer the
+    /// phone was connected to. Only for uploads: any other file of the same
+    /// path there is another picture.
+    static func fallback(for ref: String, machine: String?) -> [String] {
+        let far = url(for: ref, machine: machine), near = url(for: ref, machine: nil)
+        return far != near && ref.contains("/alma/herdr/uploads/") ? [near] : []
+    }
+
+    /// Where a file for a chat goes: `machine` as in `url(for:machine:)`.
+    static func uploadPath(_ query: [(String, String)], machine: String?) -> String {
+        path("/api/herdr/upload", query + (machine.flatMap { $0.isEmpty ? nil : [("machine", $0)] } ?? []))
+    }
+
+    /// The server reads "+" as a space, and URLComponents leaves it as it is.
+    private static func path(_ path: String, _ query: [(String, String)]) -> String {
         var c = URLComponents()
-        c.path = "/api/herdr/file"
-        c.queryItems = [URLQueryItem(name: "path", value: ref)]
-        return c.string ?? ref
+        c.path = path
+        if !query.isEmpty { c.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) } }
+        c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        return c.string ?? path
     }
 
     /// Absolute image paths mentioned in a piece of text, for showing the
@@ -1516,7 +1550,8 @@ struct AgentStatusLine: Equatable {
     /// Counters in brackets: the spinner is running, not a finished turn's summary.
     let live: Bool
 
-    private static let spinners: Set<Character> = ["·", "✢", "✳", "✶", "✻", "✽", "*", "•"]
+    /// Claude Code's, Codex's •, and CodeBuddy's ✶✸✹✺✷.
+    private static let spinners: Set<Character> = ["·", "✢", "✳", "✶", "✻", "✽", "*", "•", "✸", "✹", "✺", "✷"]
     private static let ompSpinners: Set<Character> = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏", "◜", "◠", "◝", "◞", "◡", "◟"]
 
     private static func ompWorkingText(_ line: String) -> String? {
@@ -1540,11 +1575,19 @@ struct AgentStatusLine: Equatable {
             let line = raw.trimmingCharacters(in: edge)
             return line.split(separator: "│", maxSplits: 1).first.map { $0.trimmingCharacters(in: edge) } ?? line
         }
-        guard let input = lines.lastIndex(where: { $0.hasPrefix("❯") || $0.hasPrefix("›") || $0 == "╰─" || $0.hasPrefix("╰─ ") }) else { return nil }
-        let ompBand = lines[input] == "╰─" || lines[input].hasPrefix("╰─ ")
+        let usual = lines.lastIndex { $0.hasPrefix("❯") || $0.hasPrefix("›") || $0 == "╰─" || $0.hasPrefix("╰─ ") }
+        // CodeBuddy's input box is a > between two rules.
+        let box = lines.indices.last { i in
+            (lines[i] == ">" || lines[i].hasPrefix("> ")) && i > max(0, usual ?? 0)
+                && !lines[i - 1].isEmpty && lines[i - 1].allSatisfy { $0 == "─" }
+        }
+        guard let input = box ?? usual else { return nil }
+        let ompBand = box == nil && (lines[input] == "╰─" || lines[input].hasPrefix("╰─ "))
         let lower = max(0, input - 8)
         for idx in stride(from: input - 1, through: lower, by: -1) {
             let line = lines[idx]
+            // Its tip and the messages that wait stand between the two.
+            if box != nil, line.hasPrefix("└ ") || line.hasPrefix("↳ ") || line.hasPrefix("Messages to be submitted") { continue }
             if line.isEmpty || line.hasPrefix("⎿") || line.allSatisfy({ "─━═╭╮╰╯".contains($0) }) { continue }
             // omp's default `band` composer puts its status band right above `╰─`
             // and active background-job child lines (`└─` / `├─`) under the working row.
@@ -1610,6 +1653,9 @@ enum AgentKind: String, CaseIterable, Identifiable {
     /// xAI's Grok Build (its command is grok): its chat is read from its
     /// chat_history.jsonl on the Mac.
     case grok
+    /// Tencent's CodeBuddy Code: its chat is read from its session file on
+    /// the Mac.
+    case codebuddy
 
     var id: String { rawValue }
 
@@ -1625,13 +1671,14 @@ enum AgentKind: String, CaseIterable, Identifiable {
         case .hermes: "Hermes"
         case .agy: "Antigravity"
         case .grok: "Grok Build"
+        case .codebuddy: "CodeBuddy Code"
         }
     }
 
     /// Whether Alma shows this agent as a chat with a composer rather than a terminal only.
     var hasChat: Bool {
         switch self {
-        case .claude, .codex, .pi, .omp, .agy, .opencode, .grok: true
+        case .claude, .codex, .pi, .omp, .agy, .opencode, .grok, .codebuddy: true
         case .amp, .devin, .hermes: false
         }
     }
@@ -1649,6 +1696,7 @@ enum AgentKind: String, CaseIterable, Identifiable {
         case .hermes: "Hermes"
         case .agy: "Antigravity"
         case .grok: "Grok"
+        case .codebuddy: "CodeBuddy"
         }
     }
 
@@ -1664,6 +1712,7 @@ enum AgentKind: String, CaseIterable, Identifiable {
         case .hermes: "AgentHermes"
         case .agy: "AgentAgy"
         case .grok: "AgentGrok"
+        case .codebuddy: "AgentCodeBuddy"
         }
     }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { argConflict, commandNotFound, looksLikeShellPrompt, permissionPrompt, shellQuestion, trustPrompt } from './prompt';
+import { waitsOnPerson } from './core-status';
+import { argConflict, commandNotFound, looksLikeShellPrompt, permissionPrompt, shellQuestion, startFailureDetail, startReturnedToShell, trustPrompt } from './prompt';
 
 const screen = [
     '╭──────────────────────────────────────────────╮',
@@ -76,6 +77,25 @@ describe('trustPrompt', () => {
         expect(trustPrompt(codex)).toMatch(/Do you trust the contents of this directory\?/);
     });
 
+    it("finds CodeBuddy Code's, whose first choice has no Yes", () => {
+        const codebuddy = [
+            '╭────────────────────────────────────────────────────────────────────────╮',
+            '│ Do you trust the files in this folder?                                 │',
+            '│                                                                        │',
+            '│ /w/plain                                                               │',
+            '│                                                                        │',
+            '│   > 1. Trust folder only (plain)                                       │',
+            '│     2. Trust parent folder (w/**)                                      │',
+            '│     3. Trust folder and all subdirectories (plain/**)                  │',
+            '│     4. No, exit (escape)                                               │',
+            '│                                                                        │',
+            '│ Enter to confirm · Esc to exit                                         │',
+            '╰────────────────────────────────────────────────────────────────────────╯',
+        ].join('\n');
+        expect(trustPrompt(codebuddy)).toMatch(/^Do you trust the files in this folder\?/);
+        expect(waitsOnPerson(codebuddy)).toBe(true);
+    });
+
     it('ignores other questions and a ready agent', () => {
         expect(trustPrompt(screen)).toBeNull();
         expect(trustPrompt('> Try "fix the trust check in this folder"\n? for shortcuts')).toBeNull();
@@ -116,9 +136,81 @@ describe('a new shell', () => {
     });
 
     it('ends like a prompt', () => {
-        for (const p of ['me@mac app % ', 'user@box:~/app$ ', '❯ ', '➜  app git:(main) ✗ ', 'PS C:\\work> ', 'root@x:/# '])
+        for (const p of ['me@mac app % ', 'user@box:~/app$ ', '❯ ', '➜  app git:(main) ✗ ', 'PS C:\\work> ', 'root@x:/# ', '╰─ ', '╰── ', '└─ '])
             expect(looksLikeShellPrompt(`Last login: Mon\n${p}`)).toBe(true);
         expect(looksLikeShellPrompt('Loading nvm...')).toBe(false);
+        expect(looksLikeShellPrompt('╰────────────────────╯')).toBe(false);
         expect(looksLikeShellPrompt('')).toBe(false);
+    });
+
+    it('extracts the real failure line instead of the trailing shell prompt', () => {
+        const p10kBefore = '╭─ 🥵 │ ~/workspace/projects/app │ on main\n╰─ ';
+        const ompCrash = [
+            '╭─ 🥵 │ ~/workspace/projects/app │ on main',
+            '╰─ omp --auto-approve',
+            '963 |   throw new Error(',
+            '                 ^',
+            'error: Failed to load pi_natives native addon for darwin-arm64.',
+            '',
+            'Tried:',
+            '- /Users/me/.bun/install/global/node_modules/@oh-my-pi/pi-natives-darwin-arm64/pi_natives.darwin-arm64.node: Loaded ...',
+            '      at loadNative (/Users/me/.bun/install/global/node_modules/@oh-my-pi/pi-coding-agent/node_modules/@oh-my-pi/pi-natives/native/loader-state.js:963:12)',
+            '      at /Users/me/.bun/install/global/node_modules/@oh-my-pi/pi-coding-agent/node_modules/@oh-my-pi/pi-natives/native/index.js:22:24',
+            '',
+            'Bun v1.4.5 (macOS arm64)',
+            '╭─ 🥵 │ ~/workspace/projects/app │ on main        ✘ 1 │ at 17:08:01',
+            '╰─ ',
+        ].join('\n');
+        expect(startReturnedToShell(p10kBefore, ompCrash, 'omp')).toBe(true);
+        expect(startFailureDetail(p10kBefore, ompCrash, 'omp')).toBe('error: Failed to load pi_natives native addon for darwin-arm64.');
+
+        // Node.js crash: prefers Error: over stack frames, Node.js footer, and prompt.
+        const nodeCrash = [
+            'me@mac app % pi',
+            'node:internal/modules/cjs/loader:1228',
+            '  throw err;',
+            '  ^',
+            '',
+            "Error [ERR_MODULE_NOT_FOUND]: Cannot find package '@earendil-works/pi-coding-agent'",
+            '    at Function._resolveFilename (node:internal/modules/cjs/loader:1225:15)',
+            'Node.js v22.11.0',
+            'me@mac app % ',
+        ].join('\n');
+        expect(startReturnedToShell('me@mac app % ', nodeCrash, 'pi')).toBe(true);
+        expect(startFailureDetail('me@mac app % ', nodeCrash, 'pi')).toBe("Error [ERR_MODULE_NOT_FOUND]: Cannot find package '@earendil-works/pi-coding-agent'");
+
+        // Python traceback + Starship two-line prompt.
+        const starshipBefore = '~/app on main\n❯ ';
+        const pyCrash = [
+            '~/app on main',
+            '❯ hermes',
+            'Traceback (most recent call last):',
+            '  File "/usr/local/bin/hermes", line 5, in <module>',
+            "ModuleNotFoundError: No module named 'hermes_cli'",
+            '~/app on main took 1s',
+            '❯ ',
+        ].join('\n');
+        expect(startReturnedToShell(starshipBefore, pyCrash, 'hermes')).toBe(true);
+        expect(startFailureDetail(starshipBefore, pyCrash, 'hermes')).toBe("ModuleNotFoundError: No module named 'hermes_cli'");
+
+        // Plain OS/shell error without an "error:" prefix.
+        const envErr = '╭─ ~/app\n╰─ omp\nenv: bun: No such file or directory\n╭─ ~/app\n╰─ ';
+        expect(startReturnedToShell('╭─ ~/app\n╰─ ', envErr, 'omp')).toBe(true);
+        expect(startFailureDetail('╭─ ~/app\n╰─ ', envErr, 'omp')).toBe('env: bun: No such file or directory');
+
+        // Still running / updating (even ending with a closing paren) is not a prompt.
+        const updating = 'me@mac app % claude\nDownloading claude (12 MB)\n';
+        expect(startReturnedToShell('me@mac app % ', updating, 'claude')).toBe(false);
+        expect(startFailureDetail('me@mac app % ', updating, 'claude')).toBe('Downloading claude (12 MB)');
+
+        // Async p10k prompt redraw before command runs does not look like a crash.
+        expect(startReturnedToShell('╭─ ~/app │ on loading\n╰─ ', '╭─ ~/app │ on main\n╰─ ', 'omp')).toBe(false);
+
+        // Silent exit drops the prompt instead of blaming "╰─".
+        expect(startFailureDetail('╭─ ~/app\n╰─ ', '╭─ ~/app\n╰─ omp\n╭─ ~/app\n╰─ ', 'omp')).toBe('');
+
+        // Unchanged screen falls back to its last line (keeps old error out).
+        expect(startReturnedToShell('zsh: command not found: pi\nme@box ~ % ', 'zsh: command not found: pi\nme@box ~ % ', 'pi')).toBe(false);
+        expect(startFailureDetail('zsh: command not found: pi\nme@box ~ % ', 'zsh: command not found: pi\nme@box ~ % ', 'pi')).toBe('me@box ~ %');
     });
 });

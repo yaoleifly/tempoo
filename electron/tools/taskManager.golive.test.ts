@@ -34,7 +34,7 @@ describe("taskManager's startup cleanup", () => {
         tm.setTaskPersistence({ persist() {}, log() {} });
         expect(tm.getTask('go1')?.status).toBe('running');
         expect(tm.getTask('go2')?.status).toBe('resumed');
-        expect(tm.getTask('cut')?.status).toBe('completed');
+        expect(tm.getTask('cut')?.status).toBe('failed');
         expect(tm.getTask('cut')?.result?.error).toBe('Process terminated on app restart');
     });
 });

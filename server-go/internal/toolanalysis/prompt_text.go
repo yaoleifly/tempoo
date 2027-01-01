@@ -75,9 +75,9 @@ Example responses:
 - User asks "Open google.com and search for something": {"tools": ["BrowserOpen", "BrowserClick", "BrowserType", "BrowserScreenshot", "BrowserRead", "BrowserReadDom", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserEval", "BrowserClose"], "reasoning": "Interactive browsing with visual interaction requires browser tools"}
 - User asks "Help me navigate this website": {"tools": ["BrowserOpen", "BrowserClick", "BrowserType", "BrowserScreenshot", "BrowserRead", "BrowserReadDom", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserEval", "BrowserClose"], "reasoning": "Website navigation and interaction requires browser tools"}`
 	macGuidelines = `
-8. For macOS system interactions (reminders, emails, notifications, controlling apps, system settings), include Bash to run osascript commands. For calendar events, use alma calendar CLI via Bash`
+8. For macOS system interactions (emails, notifications, controlling apps, system settings), include Bash to run osascript commands. For reminders, use alma cron CLI via Bash (the Reminders app only when the user names it). For calendar events, use alma calendar CLI via Bash`
 	macExamples = `
-- User asks "Create a reminder for tomorrow at 9am": {"tools": ["Bash"], "reasoning": "Creating reminders on macOS requires osascript via Bash"}
+- User asks "Create a reminder for tomorrow at 9am": {"tools": ["Bash"], "reasoning": "Creating a reminder uses alma cron CLI via Bash"}
 - User asks "Check my unread emails": {"tools": ["Bash"], "reasoning": "Accessing Mail.app on macOS requires osascript via Bash"}
 - User asks "Send an email to John": {"tools": ["Bash"], "reasoning": "Sending emails via Mail.app on macOS requires osascript via Bash"}
 - User asks "Add a meeting to my calendar next Monday": {"tools": ["Bash"], "reasoning": "Creating calendar events uses alma calendar CLI via Bash"}
@@ -86,8 +86,8 @@ Example responses:
 - User asks "What's my battery level?": {"tools": ["Bash"], "reasoning": "Getting system info on macOS requires osascript via Bash"}
 - User asks "Set the volume to 50%": {"tools": ["Bash"], "reasoning": "Controlling system volume on macOS requires osascript via Bash"}
 - User asks "Pause my music": {"tools": ["Bash"], "reasoning": "Controlling Music.app on macOS requires osascript via Bash"}
-- User asks "What should I do today?" or "What's on my schedule?": {"tools": ["Bash"], "reasoning": "Checking calendar events uses alma calendar CLI, reminders uses osascript via Bash"}
-- User asks "Do I have any tasks?" or "What do I need to do?": {"tools": ["Bash"], "reasoning": "Querying to-do items and reminders on macOS requires osascript via Bash"}
+- User asks "What should I do today?" or "What's on my schedule?": {"tools": ["Bash"], "reasoning": "Checking calendar events uses alma calendar CLI via Bash"}
+- User asks "Do I have any tasks?" or "What do I need to do?": {"tools": ["Bash"], "reasoning": "Querying to-do items uses alma CLI via Bash"}
 - User asks "What meetings do I have this week?": {"tools": ["Bash"], "reasoning": "Querying calendar events uses alma calendar CLI via Bash"}
 - User asks "Am I free tomorrow afternoon?": {"tools": ["Bash"], "reasoning": "Checking calendar availability uses alma calendar CLI via Bash"}`
 )

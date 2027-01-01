@@ -11,6 +11,7 @@ import {
     cronDueSoon,
     isInstalledCopy,
     latestRelease,
+    parentLauncher,
     parseVersion,
     pickServerAsset,
     SelfUpdater,
@@ -337,6 +338,58 @@ describe('SelfUpdater', () => {
         expect(fs.existsSync(path.join(home, '.ok'))).toBe(true);
         // The bad mark stays: the updater must not fetch that version again.
         expect(fs.readdirSync(versionsDir).sort()).toEqual(['0.4.1200', '0.4.1300', '0.4.1400.bad']);
+    });
+
+    it("keeps the copy the launcher runs from: a service's next start needs that file", () => {
+        const versionsDir = path.join(tmp, 'data', 'server', 'versions');
+        const started = path.join(versionsDir, '0.4.1100', 'bin', 'alma-server');
+        const bin = path.join(tmp, 'alma-server');
+        fs.symlinkSync(started, bin);
+        for (const launcher of [started, bin]) {
+            for (const v of ['0.4.1000', '0.4.1100', '0.4.1200']) stagePackage(path.join(versionsDir, v), v);
+            updater({ home: path.join(versionsDir, '0.4.1200'), launcher: () => launcher }).u.cleanup();
+            expect(fs.readdirSync(versionsDir).sort()).toEqual(['0.4.1100', '0.4.1200']);
+        }
+    });
+
+    it('links a launcher copy an older version removed to the one running', () => {
+        const versionsDir = path.join(tmp, 'data', 'server', 'versions');
+        const started = path.join(versionsDir, '0.4.1100', 'bin', 'alma-server');
+        stagePackage(path.join(versionsDir, '0.4.1200'), '0.4.1200');
+        const first = updater({ home: path.join(versionsDir, '0.4.1200'), launcher: () => started });
+        first.u.cleanup();
+        expect(first.logs.join()).toContain('linked it to 0.4.1200');
+        expect(fs.readlinkSync(path.join(versionsDir, '0.4.1100'))).toBe('0.4.1200');
+        expect(fs.existsSync(started)).toBe(true);
+        // The next version leaves the link and the copy it leads to.
+        stagePackage(path.join(versionsDir, '0.4.1300'), '0.4.1300');
+        const next = updater({ current: '0.4.1300', home: path.join(versionsDir, '0.4.1300'), launcher: () => started });
+        next.u.cleanup();
+        expect(next.logs).toEqual([]);
+        expect(fs.readdirSync(versionsDir).sort()).toEqual(['0.4.1100', '0.4.1200', '0.4.1300']);
+        // A link that leads nowhere is made again.
+        fs.rmSync(path.join(versionsDir, '0.4.1200'), { recursive: true });
+        next.u.cleanup();
+        expect(fs.readlinkSync(path.join(versionsDir, '0.4.1100'))).toBe('0.4.1300');
+        // A package that is gone is not ours to put back.
+        updater({ home: path.join(versionsDir, '0.4.1200'), launcher: () => path.join(tmp, 'opt', 'bin', 'alma-server') }).u.cleanup();
+        expect(fs.existsSync(path.join(tmp, 'opt'))).toBe(false);
+    });
+
+    it('reads which script started the launcher', () => {
+        const proc = path.join(tmp, 'proc');
+        const pid = (n: number, args: string[]) => {
+            fs.mkdirSync(path.join(proc, String(n)), { recursive: true });
+            fs.writeFileSync(path.join(proc, String(n), 'cmdline'), args.map(a => `${a}\0`).join(''));
+            fs.symlinkSync(tmp, path.join(proc, String(n), 'cwd'));
+        };
+        fs.mkdirSync(path.join(tmp, 'bin'));
+        fs.symlinkSync('../gone/bin/alma-server', path.join(tmp, 'bin', 'alma-server'));
+        pid(1, ['/bin/sh', path.join(tmp, 'x', 'bin', 'alma-server'), 'serve']);
+        pid(2, ['/bin/sh', 'bin/alma-server']);
+        pid(3, ['/usr/lib/systemd/systemd', '--user']);
+        pid(4, ['/sbin/init']);
+        expect([1, 2, 3, 4, 5].map(n => parentLauncher(proc, n))).toEqual([path.join(tmp, 'x', 'bin', 'alma-server'), path.join(tmp, 'gone', 'bin', 'alma-server'), null, null, null]);
     });
 
     it("leaves the package's own copy unmarked", () => {

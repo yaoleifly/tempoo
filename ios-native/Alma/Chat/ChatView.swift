@@ -77,6 +77,7 @@ struct ChatView: View {
     @State private var legionShown = false
     @State private var handOffShown = false
     @State private var scheduleShown = false
+    @State private var export = ThreadExportDoor()
     /// The side chat over this one (SideChatPage).
     @State private var sideDoor = SideChatDoor()
     @State private var workspaceTab: WorkspaceSheet.Tab = DevFlags.workspaceTab
@@ -102,6 +103,8 @@ struct ChatView: View {
     /// The wake a finger leaves as it slides over the conversation.
     @State private var touchRipples = TouchRipples()
     @State private var composerFrame: CGRect = .zero
+    /// How far up a question over the composer may reach.
+    @State private var questionRoom = QuestionRoom()
     /// DEBUG stand-in for the software keyboard (DevFlags.fakeKeyboard).
     @State private var devKeyboard: CGFloat = 0
     /// A docked keyboard holds up the foot of the window (KeyboardDocked),
@@ -224,10 +227,18 @@ struct ChatView: View {
                 .pickerStyle(.menu)
                 .disabled(!app.status.isOnline)
             }
+            if let mode = toolMode {
+                Picker(selection: Binding(get: { mode }, set: { pickToolMode($0) })) {
+                    ForEach(ToolMode.allCases) { Text($0.label).tag($0) }
+                } label: { Label("Permission mode", systemImage: mode.symbol) }
+                .pickerStyle(.menu)
+                .disabled(!app.status.isOnline)
+            }
             if app.settings.shows(.scheduledSend) {
                 Button { scheduleShown = true } label: { Label("Schedule a Send…", systemImage: "clock") }
                     .disabled(!app.status.isOnline || model.thread == nil)
             }
+            exportMenu
             if offersSide {
                 Button { sideDoor.open() } label: { Label("Side Chat", systemImage: "plus.bubble") }
                     .disabled(!canStartSide)
@@ -244,6 +255,21 @@ struct ChatView: View {
             }
             .disabled(!app.status.isOnline || leadContext == nil)
         }
+    }
+
+    private var exportOff: Bool { !app.status.isOnline || model.thread == nil || model.tail.count == 0 || export.busy }
+
+    private var exportMenu: some View {
+        Menu {
+            Button("Markdown") { exportChat(full: false) }
+            Button("Markdown with thinking and tools") { exportChat(full: true) }
+        } label: { Label("Export", systemImage: "square.and.arrow.up") }
+        .disabled(exportOff)
+    }
+
+    private func exportChat(full: Bool) {
+        Haptics.impact(.light)
+        export.open(app.api, model.threadId, title: model.title, full: full)
     }
 
     /// chatMenu(model: false) as the composer's More rows: a UIKit menu
@@ -271,11 +297,19 @@ struct ChatView: View {
                                         subtitle: projectChoices.first { $0.id == current }?.displayName,
                                         disabled: !online, children: choices))
         }
+        if let mode = toolMode {
+            items.append(AttachMenuItem(title: String(localized: "Permission mode"), image: mode.symbol, subtitle: mode.label,
+                                        disabled: !online, children: ComposerPermissionButton.rows(mode, pick: pickToolMode)))
+        }
         if app.settings.shows(.scheduledSend) {
             items.append(AttachMenuItem(title: String(localized: "Schedule a Send…"), image: "clock", disabled: !online || model.thread == nil) {
                 scheduleShown = true
             })
         }
+        items.append(AttachMenuItem(title: String(localized: "Export"), image: "square.and.arrow.up", disabled: exportOff, children: [
+            AttachMenuItem(title: String(localized: "Markdown"), image: nil) { exportChat(full: false) },
+            AttachMenuItem(title: String(localized: "Markdown with thinking and tools"), image: nil) { exportChat(full: true) },
+        ]))
         if offersSide {
             items.append(AttachMenuItem(title: String(localized: "Side Chat"), image: "plus.bubble", disabled: !canStartSide) { sideDoor.open() })
         } else if let sideRuns {
@@ -288,6 +322,24 @@ struct ChatView: View {
         items.append(AttachMenuItem(title: String(localized: "lead.handoff.menu", defaultValue: "Hand Off…"), image: "arrowshape.turn.up.right",
                                     disabled: !online || leadContext == nil) { handOffShown = true })
         return items
+    }
+
+    /// The chat asked about in ToolModes: one with no row yet has no id there.
+    private var toolModeKey: String { model.thread == nil && model.draftId != nil ? ToolModes.newChat : model.threadId }
+    /// nil where there is nothing to pick: no tool here would ask, or the
+    /// computer's Alma has no modes.
+    private var toolMode: ToolMode? {
+        guard app.settings.shows(.permissionMode), !model.isSideDraft, let chat = app.toolModes.chats[toolModeKey], chat.asks else { return nil }
+        return toolModeKey == ToolModes.newChat ? model.startMode ?? chat.mode : chat.mode
+    }
+    private func pickToolMode(_ mode: ToolMode) {
+        Haptics.impact(.medium)
+        guard toolModeKey != ToolModes.newChat else { return model.startMode = mode }
+        guard let api = app.api else { return }
+        let id = model.threadId
+        Task { [app, model] in
+            do { try await app.toolModes.set(id, mode, api: api) } catch { model.report(error.localizedDescription) }
+        }
     }
 
     private var projectChoices: [Workspace] {
@@ -473,7 +525,7 @@ struct ChatView: View {
 
     /// The list's row key of message `id`: what a scroll to it targets
     /// (rows are keyed by send, RowKeys).
-    private func rowKey(_ id: String) -> String { RowKeys.key(of: id, in: model.messages) }
+    private func rowKey(_ id: String) -> String { RowKeys.key(of: id, in: model.shown) }
 
     /// The marker `AssistantRow` puts where a reply's answer begins (the
     /// first text after its last thinking or tool row).
@@ -640,7 +692,7 @@ struct ChatView: View {
             messageCount: model.tail.count,
             earlierCount: model.earlierCount,
             allTurns: model.earlierCount > 0 ? model.allTurns : nil,
-            messages: { [model] in model.messages }
+            messages: { [model] in model.shown }
         )
         let firstLoadedUserId = railData.firstLoadedUserId
         let marks = railData.marks
@@ -691,7 +743,7 @@ struct ChatView: View {
                 touchRipples: touchRipples,
                 stillWater: stillWater,
                 onLoadEarlier: {
-                    Task { _ = await model.loadEarlier() }
+                    await model.loadEarlier() > 0
                 },
                 onFollowChanged: { now in
                     if follow != now { withAnimation(Motion.snappy) { follow = now } }
@@ -725,6 +777,7 @@ struct ChatView: View {
                 .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { insets in
                     listController.safeArea = insets
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { questionRoom.ceiling = $0 }
         }
         .background(Theme.Personal.page.ignoresSafeArea())
         .overlay {
@@ -780,8 +833,9 @@ struct ChatView: View {
             ScrollStress.startIfAsked()
             #endif
         }
+        .modifier(ToolModeRefresh(id: model.isSideDraft ? nil : toolModeKey))
         .task(id: landingKey) {
-            guard model.loaded, !model.messages.isEmpty else { return }
+            guard model.loaded, !model.shown.isEmpty else { return }
             let fromNotification = app.landOnAnswerThreadId == model.threadId
             if fromNotification, !model.isFresh(since: app.landOnAnswerAskedAt) { return }
             guard fromNotification || !landingChecked else { return }
@@ -791,12 +845,12 @@ struct ChatView: View {
             guard !Task.isCancelled else { return }
             if app.landOnAnswerThreadId == model.threadId { app.landOnAnswerThreadId = nil }
             if !fromNotification, (listController.userInteracted || dragging || !follow) { return }
-            if !model.isGenerating, let last = model.messages.last, last.role == .assistant {
+            if !model.isGenerating, let last = model.shown.last, last.role == .assistant {
                 listController.landOnAnswer(messageId: last.id, sendKey: rowKey(last.id))
             }
         }
         .onChange(of: model.jumpRequest) { _, request in
-            guard let request, model.messages.contains(where: { $0.id == request.messageId }) else { return }
+            guard let request, model.shown.contains(where: { $0.id == request.messageId }) else { return }
             markedRow = nil
             citeMark = nil
             listController.jump(
@@ -886,6 +940,7 @@ struct ChatView: View {
                 Task { await app.setScheduledSend(model.threadId, text: nil) }
             })
         }
+        .threadExport(export)
         .legion(legion, context: personalChat ? nil : LegionContext.alma(model.threadId), sheetShown: $legionShown)
         .cut()
         .bottomBand(page: Theme.Personal.page) {
@@ -919,23 +974,34 @@ struct ChatView: View {
                 if model.isGenerating, !botSpeakers.isEmpty {
                     BotSpeakingCapsule(
                         speakers: botSpeakers,
-                        startedAt: TurnStatusCapsules.turnStart(model.messages)
+                        startedAt: TurnStatusCapsules.turnStart(model.shown)
                     )
                     .transition(.opacity)
                 }
                 // What this chat waits on, to Allow or Deny (Discord: fan).
                 ComposerApprovals(threadId: model.threadId, personal: personalChat)
                     .padding(.horizontal, Theme.Spacing.gutter)
+                // And what it asks.
+                ComposerQuestions(threadId: model.threadId, personal: personalChat, room: questionRoom)
+                    .padding(.horizontal, Theme.Spacing.gutter)
                 // Sunk (a negative gap), the composer rests on a shallower safe
                 // area (below) with nothing under it.
                 ComposerView(model: model, bottomGap: max(0, composerBottomGap), placeholder: isLead ? Lead.placeholder : nil,
-                             more: personalChat ? nil : { composerMoreItems() })
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { composerFrame = $0 }
+                             more: personalChat ? nil : { composerMoreItems() },
+                             permission: toolMode.map { mode in
+                                 (mode, { ComposerPermissionButton.rows(mode, pick: pickToolMode) })
+                             })
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                        composerFrame = $0
+                        questionRoom.floor = $0.minY
+                    }
             }
+            .coordinateSpace(.named(ComposerQuestions.column))
             .animation(Lead.enter, value: lead.showsStrip)
             .animation(Lead.enter, value: legion.shows)
             .animation(Lead.enter, value: model.thread?.scheduledSend)
             .animation(Lead.enter, value: app.composerApprovals(threadId: model.threadId, personal: personalChat).map(\.requestId))
+            .animation(Lead.enter, value: app.composerQuestions(threadId: model.threadId, personal: personalChat).map(\.requestId))
             .readableColumn()
             // On the band, not the scroll view: there the band's fade
             // is drawn over it and dims its lower half.
@@ -985,7 +1051,7 @@ struct ChatView: View {
         .environment(lightbox)
         .onAppear { [model] in
             lightbox.gallery = {
-                model.messages
+                model.shown
                     .flatMap { MessagePicture.all(of: $0.parts.filter { $0.kind == .file }) }
                     .flatMap { ImageCache.shared.isMissing($0.url, scope: app.api?.scope) ? $0.parts : [$0.url] }
                     .filter { !$0.isEmpty }
@@ -1898,6 +1964,6 @@ struct ChatListFeed<List: View>: View {
     @ViewBuilder let list: (_ messages: [ChatMessage], _ streamTick: Int) -> List
 
     var body: some View {
-        list(model.messages, model.streamTick)
+        list(model.shown, model.streamTick)
     }
 }

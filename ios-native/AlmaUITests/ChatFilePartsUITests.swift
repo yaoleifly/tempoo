@@ -43,8 +43,15 @@ final class ChatFilePartsUITests: XCTestCase {
         if close.waitForExistence(timeout: 3) { close.tap() } else { app.swipeDown(velocity: .fast) }
         XCTAssertTrue(video.waitForExistence(timeout: 10), "the chat did not come back")
 
-        // The PDF opens in the file preview.
+        // The PDF opens in the file preview. Its link breaks off halfway, with
+        // the app away for a moment; the card says how far it is meanwhile.
         file.tap()
+        let far = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS ' / '")).firstMatch
+        XCTAssertTrue(far.waitForExistence(timeout: 5), "the card doesn't say how far the file is")
+        shot("chat-file-parts-coming")
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
         XCTAssertTrue(app.navigationBars["dev-report.pdf"].waitForExistence(timeout: 20), "the PDF did not open")
         shot("chat-file-parts-pdf")
     }

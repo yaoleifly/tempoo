@@ -300,7 +300,7 @@ func (a *App) n3aReplyQuote(c *ui.Context, p *theme.Palette, ts *threadState, ms
 	if body == "" {
 		body = i18n.T("chat.reply.noText", "Attachment or tool output")
 	}
-	wrap := ui.Row(c.Key("n3a-quote-"+m.ID)).Margin(0, 0, 3.25, 0).Padding(0, 6.5)
+	wrap := ui.Row(c.Key("n3a-quote-"+m.ID)).Margin(0, 0, chatTight, 0).Padding(0, 0, 0, 6.5)
 	if m.Role() == "user" {
 		wrap.Justify(ui.End)
 	} else {

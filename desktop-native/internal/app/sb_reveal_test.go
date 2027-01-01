@@ -116,7 +116,7 @@ func TestUx38ArchivedGrouped(t *testing.T) {
 				w, ok1 = r, true
 			}
 		}
-		if !ok1 || !ok2 || !tt.HasText("Uncategorized") {
+		if !ok1 || !ok2 || !tt.HasText("Chats") {
 			t.Fatalf("grouped list: %v", tt.Texts())
 		}
 		name := "archived-grouped"

@@ -732,7 +732,12 @@ func (r *CallRouter) withWorktree(method string, params *jsonx.Object, ask any, 
 	if method == "workspace.create" {
 		id = WorkspaceIDOf(res)
 	}
-	if id != "" && !byBranch {
+	// once: this chat's own, nothing about the chats to come (a board's card).
+	once := false
+	if a := objOf(ask); a != nil {
+		once = a.Val("once") == true
+	}
+	if id != "" && !byBranch && !once {
 		on := true
 		folder := keptFolder
 		if method == "workspace.create" {

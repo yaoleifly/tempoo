@@ -18,7 +18,7 @@ func init() {
 			r, ok := x.tt.Find(s)
 			return r.X + r.W/2, r.Y + r.H/2, ok
 		}
-		if err := x.tt.Click("Start a support session"); err != nil {
+		if err := x.tt.Click("Start a chat"); err != nil {
 			x.t.Logf("support: %v", err)
 			return
 		}
@@ -30,7 +30,7 @@ func init() {
 		x.tt.Move(1, 1)
 		x.settle(300 * time.Millisecond)
 		x.shot("sup-open")
-		if cx, cy, ok := center("ZERO-PERMISSION"); ok {
+		if cx, cy, ok := center("zero-permission"); ok {
 			x.tt.Move(cx, cy)
 			x.settle(900 * time.Millisecond)
 			x.shot("sup-tooltip")

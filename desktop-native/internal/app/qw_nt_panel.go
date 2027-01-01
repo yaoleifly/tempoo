@@ -682,7 +682,7 @@ func (a *App) qwNtFrame(c *ui.Context, p *theme.Palette, it *qwNtItem, ww float3
 		it.presented = true // onPresented: nothing listens natively
 	}
 
-	frame.TransformOrigin((qwNtHitPad+qwNtCardW/2)/(qwNtCardW+qwNtHitPad), 0).
+	frame.TransformOrigin((qwNtHitPad+qwNtCardW/2.0)/(qwNtCardW+qwNtHitPad), 0).
 		Translate(x, y).Scale(scale, scale).Opacity(opacity).Cursor(ui.CursorGrab)
 	vbNtRegion(it, frame.LayoutBounds(), x, y, scale, opacity) // vb_window.go: the material under the card
 	if blur > 0.01 {
@@ -811,7 +811,7 @@ func (a *App) qwNtCornerButtons(c *ui.Context, p *theme.Palette, it *qwNtItem, h
 			if key == "x" {
 				ui.Icon(c, qwNtX).Size(9.75, 9.75).TextColor(fg)
 			} else {
-				ui.Text(c, label).FontSize(10).FontWeight(600).LetterSpacing(0.025 * 10).TextColor(fg)
+				ui.Text(c, label).FontSize(10).FontWeight(600).TextColor(fg)
 			}
 		})
 	}
@@ -820,7 +820,7 @@ func (a *App) qwNtCornerButtons(c *ui.Context, p *theme.Palette, it *qwNtItem, h
 			a.qwNtDismiss(it, 0)
 		}
 	})
-	pill("clear", hovered && queued, qwNtHitPad+16.25, 0, 1.04, 0.92, -4, i18n.T("common.clearAll", "Clear All"), func() {
+	pill("clear", hovered && queued, qwNtHitPad+16.25, 0, 1.04, 0.92, -4, i18n.T("common.clearAll", "Clear all"), func() {
 		a.qwNtClearAll()
 	})
 }

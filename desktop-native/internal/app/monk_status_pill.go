@@ -497,15 +497,15 @@ func (a *App) monkFooterPopover(c *ui.Context, p *theme.Palette, anchor ui.Eleme
 				// Quiet footer actions
 				ui.Box(c).Height(1).FillWidth().Background(p.Border)
 				ui.Row(c.Key("pop-acts")).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(6).Children(func() {
-					if provTextLink(c.Key("skills"), p, tempooPick("技能市场", "Skills"), false).Clicked() {
+					if monkTextLink(c.Key("skills"), p, tempooPick("技能市场", "Skills"), false).Clicked() {
 						ps.open = false
 						a.monkOpenSkillMarket()
 					}
-					if provTextLink(c.Key("console"), p, tempooPick("控制台", "Console"), true).Clicked() {
+					if monkTextLink(c.Key("console"), p, tempooPick("控制台", "Console"), true).Clicked() {
 						ps.open = false
 						openExternal(monkProURL)
 					}
-					if provTextLink(c.Key("settings"), p, tempooPick("设置", "Settings"), false).Clicked() {
+					if monkTextLink(c.Key("settings"), p, tempooPick("设置", "Settings"), false).Clicked() {
 						ps.open = false
 						a.monkOpenProviderSettings(provID)
 					}

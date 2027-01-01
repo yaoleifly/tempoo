@@ -186,7 +186,7 @@ func (a *App) hdRecapEffect(c *ui.Context, sel *hdcSel, working bool) {
 			r.busy = false
 			switch {
 			case err != nil:
-			case res.Status == 404:
+			case res.Status == 404 && hdsNoRoute(herdr.Response{Status: res.Status, JSON: res.JSON}):
 				if s.recapOff == nil {
 					s.recapOff = map[string]bool{}
 				}

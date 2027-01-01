@@ -53,7 +53,7 @@ func TestE2EHdsTipScroll(t *testing.T) {
 	tt.Move(x, y)
 	e.idle(1500 * time.Millisecond)
 	shot(t, tt, "tipscroll-hover")
-	if !tt.HasText("alma · ~/workspace/projects/alma") {
+	if !tt.HasText("A second line for row 24 · ~/workspace/projects/alma") {
 		t.Fatalf("the row's tip didn't show; texts: %v", tt.Texts())
 	}
 	// Back up: the row comes down under the pointer, and its tip above it

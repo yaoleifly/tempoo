@@ -138,7 +138,7 @@ func (a *App) bpFocusPulse() (current string, recent []string) {
 	if ts == nil || ts.data == nil || !a.generating[a.current] {
 		return "", nil
 	}
-	msgs := ts.data.Messages
+	msgs := a.shownMsgs(ts)
 	for i := len(msgs) - 1; i >= 0; i-- {
 		m := &msgs[i]
 		if m.Role() != "assistant" {

@@ -44,7 +44,7 @@ class ChatLinesTest {
         collapsed: Set<String> = emptySet(), revealed: Set<String> = emptySet(), filters: Map<String, Int> = emptyMap(), openId: String? = null, online: Boolean = true,
     ) = ChatLines.Look(collapsed, revealed, filters, openId, online, today, zone)
 
-    private fun lines(s: ListShape, l: ChatLines.Look = look(), folded: (String) -> Boolean = { false }) = ChatLines.of(s, l, folded)
+    private fun lines(s: ListShape, l: ChatLines.Look = look(), folded: (ThreadGrouping.NestedThread) -> Boolean = { false }) = ChatLines.of(s, l, folded)
 
     /** A line in a word: a chat's id, a label in brackets, the foot after "/". */
     private fun words(l: List<ChatLine>) = l.map {
@@ -54,6 +54,7 @@ class ChatLinesTest {
             is ChatLine.Day -> "[${it.date.dayOfMonth}]"
             is ChatLine.Pinned -> "[pinned]"
             is ChatLine.Group -> "[${it.id}]"
+            is ChatLine.SmartBanner -> "!${it.kind}"
             is ChatLine.More -> if (it.revealed) "less" else "+${it.hidden}"
             is ChatLine.FilterEmpty -> "none"
             is ChatLine.Skeleton -> "..."
@@ -74,12 +75,12 @@ class ChatLinesTest {
     @Test fun aLeadsChatsStayUnderItWhateverTheirDay() {
         val threads = listOf(chat("lead"), chat("kid", at(20), lead = "lead"), chat("b", at(25)))
         assertEquals(listOf("[26]", "lead", "  kid", "[25]", "b"), chats(lines(shape(threads))))
-        val folded = lines(shape(threads)) { it == "lead" }
+        val folded = lines(shape(threads)) { it.thread.id == "lead" }
         assertEquals(listOf("[26]", "lead", "[25]", "b"), chats(folded))
         assertEquals("what waits for you shows through the fold", listOf("[26]", "lead", "  kid", "[25]", "b"),
-            chats(lines(shape(threads, waiting = setOf("kid"))) { it == "lead" }))
+            chats(lines(shape(threads, waiting = setOf("kid"))) { it.thread.id == "lead" }))
         assertEquals("and so does the chat that is open", listOf("[26]", "lead", "  kid", "[25]", "b"),
-            chats(lines(shape(threads), look(openId = "kid")) { it == "lead" }))
+            chats(lines(shape(threads), look(openId = "kid")) { it.thread.id == "lead" }))
     }
 
     @Test fun aThreadGroupStandsInOnePiece() {

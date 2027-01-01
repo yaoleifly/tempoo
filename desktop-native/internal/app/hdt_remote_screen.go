@@ -294,6 +294,28 @@ func hdtRemoteKeyName(e herdr.KeyPress) string {
 	return strings.Join(append(mods, key), "+")
 }
 
+// hdtRemoteHeader builds the 39px header row for Remote Screen and Remote
+// Browser views. Under main's topBar, it lifts into the top strip on the
+// traffic lights' line (chromeMid) just like hdcHeader, reclaiming the
+// otherwise empty titlebar strip above the screen.
+func (a *App) hdtRemoteHeader(c *ui.Context, p *theme.Palette) ui.Element {
+	padStart, padEnd := float32(14), float32(18)
+	head := ui.Row(c.Key("hdt-remote-head")).Height(39).Shrink(0).AlignItems(ui.Center).Gap(6.5)
+	if a.cv.barStart > 0 && sbNavInCluster() {
+		padStart = max(a.cv.barStart, 14)
+		// The right-hand dock only renders while artOwner is non-empty, so on
+		// the screen route Windows/Linux window controls stay in the main
+		// pane's top-right corner even if a previous chat left artS().open on.
+		if a.artS().open && a.artOwner() != "" {
+			padEnd = 18
+		} else {
+			padEnd = a.gwmChromeRightPadding(p.Dark) + 18
+		}
+		head.Margin(-topBarH+chromeMid-39/2, 0, 0, 0).DragWindow()
+	}
+	return head.PaddingStart(padStart).PaddingEnd(padEnd)
+}
+
 // hdtRemoteScreen is the remote screen page: a header with the way back,
 // and the screen fitted below it.
 func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, onBack func()) {
@@ -330,7 +352,7 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 
 	ui.Column(c).Fill().MinHeight(0).Children(func() {
 		// The header.
-		ui.Row(c).Height(39).Shrink(0).AlignItems(ui.Center).Gap(6.5).Padding(0, 18, 0, 14).Children(func() {
+		a.hdtRemoteHeader(c, p).Children(func() {
 			back := hdtGhost(c, hdtIconChevronLeft, 26, 13, radiusMd, p.MutedForeground, p.Foreground, p.Muted, i18n.T("common.back", "Back"), false)
 			if back.Clicked() && onBack != nil {
 				onBack()
@@ -508,7 +530,7 @@ func (a *App) hdtRemoteTick(c *ui.Context, pane *hdtPane) (*hdtRemoteState, herd
 // it is, with where it can be seen from.
 func (a *App) hdtSelfScreenNote(c *ui.Context, p *theme.Palette, pane *hdtPane, onBack func()) {
 	ui.Column(c).Fill().MinHeight(0).Children(func() {
-		ui.Row(c).Height(39).Shrink(0).AlignItems(ui.Center).Gap(6.5).Padding(0, 18, 0, 14).Children(func() {
+		a.hdtRemoteHeader(c, p).Children(func() {
 			back := hdtGhost(c, hdtIconChevronLeft, 26, 13, radiusMd, p.MutedForeground, p.Foreground, p.Muted, i18n.T("common.back", "Back"), false)
 			if back.Clicked() && onBack != nil {
 				onBack()

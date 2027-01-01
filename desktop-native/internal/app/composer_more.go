@@ -8,19 +8,27 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// The composer's More menu (…), after the paperclip. The toolbar shows what
-// is reached for on every message — attach, model, reasoning, mic, send —
-// and the rest folds in here: the thread's project, keep this thread
-// working (goal / loop), Tools & Skills, Incognito and, in development,
-// the debug panel. Whatever is switched on still shows in the row (a goal
-// parked for the next chat, a tools pick, Incognito on, a project whose
-// host is down), so a glance at the composer still tells its state.
+// The composer's + menu, first in the toolbar: all that goes with a message
+// or steers the chat — files, the chat's project, keep this thread working
+// (goal / loop), Tools & Skills, Incognito and, in development, the debug
+// panel. The row itself keeps what is read or reached for on every message
+// (model, reasoning, mic, send), and whatever is picked or on shows there
+// too: a project, a goal parked for the next chat, a tools pick, Incognito,
+// a project's host that is down. A glance at the composer tells its state.
 
 const cmpMoreW = 240
 
+// cmpMoreFor is what a composer's + menu offers.
+type cmpMoreFor struct {
+	home     bool // a new chat's composer
+	tools    bool // the model can use tools
+	noFiles  bool // nothing to attach to: no model, or a send under way
+	disabled bool
+}
+
 // cmpMore is the trigger and its menu; it returns the trigger, which the
 // goal and Tools & Skills cards hang from when the menu opened them.
-func (a *App) cmpMore(c *ui.Context, p *theme.Palette, key string, home, tools, disabled bool) ui.Element {
+func (a *App) cmpMore(c *ui.Context, p *theme.Palette, key string, f cmpMoreFor) ui.Element {
 	h := &a.cmp.moreP
 	h.top = true
 	// The menu is one composer's (owner): with a side chat open, the main
@@ -31,7 +39,7 @@ func (a *App) cmpMore(c *ui.Context, p *theme.Palette, key string, home, tools, 
 	if h.open && mine {
 		g.fg, g.hoverBg = p.Foreground, p.Muted
 	}
-	b := g.build(c, p, luEllipsis, i18n.T("chat.moreOptions", "More options"))
+	b := g.build(c, p, artXIPlus, i18n.T("chat.addMenu", "Add files and more"))
 	if h.open && mine {
 		b.Background(p.Muted)
 	}
@@ -54,7 +62,7 @@ func (a *App) cmpMore(c *ui.Context, p *theme.Palette, key string, home, tools, 
 	wasOpen := h.open
 	a.cmpCard(c, p, b, h, cmpMoreW, 6, func(panel ui.Element) {
 		panel.Padding(4).Gap(1).Children(func() {
-			a.cmpMoreBody(c, p, key, home, tools, disabled)
+			a.cmpMoreBody(c, p, key, f)
 		})
 	})
 	if wasOpen && !h.open && b.Hovered() {
@@ -69,17 +77,28 @@ func (a *App) cmpMoreClose() {
 	a.cmp.moreP.gen++
 }
 
-func (a *App) cmpMoreBody(c *ui.Context, p *theme.Palette, key string, home, tools, disabled bool) {
-	if a.cmpWsLockedRow(c, p, key) { // composer_workspace.go
-		menuSeparator(c, p)
+// cmpMoreTo opens the card h in the menu's place: the menu goes and the card
+// stands there at once. Faded through each other, two menus on one spot read
+// as a flash (X: @LockUrLep).
+func (a *App) cmpMoreTo(h *cmpHover, key string) {
+	cmpCardCut(&a.cmp.moreP)
+	h.open, h.want, h.owner = true, false, key
+	h.pres = presence{inPlace: true}
+	h.gen++
+}
+
+func (a *App) cmpMoreBody(c *ui.Context, p *theme.Palette, key string, f cmpMoreFor) {
+	home, tools, disabled := f.home, f.tools, f.disabled
+	if cmpMoreItem(c, p, luPaperclip, i18n.T("chat.attachFiles", "Attach files"), "", false, f.noFiles).Clicked() && !f.noFiles {
+		a.cmpMoreClose()
+		a.cmpPickFiles(key)
 	}
+	a.cmpWsLockedRow(c, p, key) // composer_workspace.go; one still to pick has its button in the row
 	// A goal and a scheduled send stay open while a reply streams: the
 	// server holds both until the turn ends (goal.ts startGoalTurn,
 	// scheduledSend.ts), which is when they are wanted (Discord: xiaoyumuxi).
 	if a.featOn(featGoals) && cmpMoreItem(c, p, luTarget, i18n.T("goalLoop.keepWorking", "Keep this thread working"), "", false, false).Clicked() {
-		a.cmpMoreClose()
-		a.cmp.goalP.open, a.cmp.goalP.owner = true, key
-		a.cmp.goalP.gen++
+		a.cmpMoreTo(&a.cmp.goalP, key)
 	}
 	if !home && key != "" {
 		// ss_scheduled_send.go: "继续" at 15:00, when a usage limit resets
@@ -99,9 +118,7 @@ func (a *App) cmpMoreBody(c *ui.Context, p *theme.Palette, key string, home, too
 			n = itoa(total)
 		}
 		if cmpMoreItem(c, p, luSlidersHorizontal, i18n.T("chat.capabilities.button", "Tools & Skills"), n, false, disabled).Clicked() && !disabled {
-			a.cmpMoreClose()
-			a.cmp.capsP.open, a.cmp.capsP.want, a.cmp.capsP.owner = true, false, key
-			a.cmp.capsP.gen++
+			a.cmpMoreTo(&a.cmp.capsP, key)
 			a.cmp.capsPinned = true
 		}
 	}

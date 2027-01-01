@@ -299,7 +299,8 @@ func TestSpanCacheUnchangedAndMutated(t *testing.T) {
 		t.Fatalf("join s1 = %q", got)
 	}
 	sc.update(s1)
-	if !sc.paints || len(sc.styles) != 3 || sc.styles[0].End != 6 || sc.styles[1].End != 8 || sc.styles[2].End != 9 {
+	// Adjacent spans differing only in paint color coalesce into one layout style.
+	if !sc.paints || len(sc.styles) != 2 || sc.styles[0].End != 8 || sc.styles[1].End != 9 {
 		t.Fatalf("unexpected styles after s1: paints=%v styles=%+v", sc.paints, sc.styles)
 	}
 	k1 := sc.key
@@ -335,7 +336,7 @@ func TestSpanCacheUnchangedAndMutated(t *testing.T) {
 		t.Fatalf("join s3 = %q", got)
 	}
 	sc.update(s3)
-	if sc.styles[1].End != 12 || sc.styles[2].End != 13 {
+	if len(sc.styles) != 2 || sc.styles[0].End != 12 || sc.styles[1].End != 13 {
 		t.Fatalf("rune ends not recomputed on text change: %+v", sc.styles)
 	}
 

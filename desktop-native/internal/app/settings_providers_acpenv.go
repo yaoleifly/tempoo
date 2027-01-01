@@ -16,9 +16,6 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// provAcpEnvOpen is which providers' fold is open.
-var provAcpEnvOpen = map[string]bool{}
-
 // provEnvText is env as the field shows it: NAME=value lines, by name.
 func provEnvText(env map[string]string) string {
 	keys := make([]string, 0, len(env))
@@ -71,48 +68,17 @@ func provEnvName(k string) bool {
 	return true
 }
 
-// provAcpEnvSection is the folded "Environment variables" card.
-func (a *App) provAcpEnvSection(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig) {
+// provAcpEnvRow is what an agent is started with in its environment.
+func (a *App) provAcpEnvRow(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig) {
 	id := prov.ID
-	open := provAcpEnvOpen[id]
-	ui.Column(c.Key("acpenv-"+id)).Radius(swCardRadius).Border(1, p.Border).Clip().Children(func() {
-		title := provT("settings.providersUi.acpEnv")
-		hdr := ui.ButtonBase(c.Key("env-toggle")).Padding(sgListItemPad, sgStackY).AlignItems(ui.Center).Justify(ui.SpaceBetween).Label(title)
-		bg := p.Muted.Alpha(0.3)
-		if hdr.Hovered() {
-			bg = p.Muted.Alpha(0.5)
-		}
-		hdr.Background(bg).Transition(colorFade(hoverDuration))
-		hdr.Children(func() {
-			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, siProvTerminal).Size(13, 13).TextColor(p.MutedForeground)
-				ui.Text(c, title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-				if n := len(prov.AcpEnv); n > 0 && !open {
-					provBadge(c, p, itoa(n), false)
-				}
-			})
-			chev := siProvChevronRight
-			if open {
-				chev = siProvChevronDown
+	provRow(c, p, "env", sRowSpec{title: provT("settings.providersUi.acpEnv"), desc: provT("settings.providersUi.acpEnvHint"), below: func() {
+		a.provDebouncedArea(c, p, st, "env-"+id, provEnvText(prov.AcpEnv), "CLAUDE_CONFIG_DIR=~/.claude-work", func(v string) {
+			env := provParseEnv(v)
+			var val any = env
+			if len(env) == 0 {
+				val, env = nil, nil
 			}
-			ui.Icon(c, chev).Size(13, 13).TextColor(p.MutedForeground)
+			a.provPatch(st, id, map[string]any{"acpEnv": val}, func(x *api.ProvConfig) { x.AcpEnv = env }, nil)
 		})
-		if hdr.Clicked() {
-			provAcpEnvOpen[id] = !open
-		}
-		if !open {
-			return
-		}
-		ui.Column(c).Padding(sgStackY).Gap(sgTight).Background(p.Background).Children(func() {
-			a.provDebouncedArea(c, p, st, "env-"+id, provEnvText(prov.AcpEnv), "CLAUDE_CONFIG_DIR=~/.claude-work", func(v string) {
-				env := provParseEnv(v)
-				var val any = env
-				if len(env) == 0 {
-					val, env = nil, nil
-				}
-				a.provPatch(st, id, map[string]any{"acpEnv": val}, func(x *api.ProvConfig) { x.AcpEnv = env }, nil)
-			})
-			provHintText(c, p, provT("settings.providersUi.acpEnvHint"))
-		})
-	})
+	}})
 }

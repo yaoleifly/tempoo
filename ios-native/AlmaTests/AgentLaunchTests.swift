@@ -483,7 +483,7 @@ final class AgentLaunchTests: XCTestCase {
         XCTAssertTrue(piPane.canSetPermission)
         XCTAssertEqual(piPane.effectivePermissionMode, "ask")
 
-        for agent in ["agy", "omp", "opencode", "grok", "devin", "amp", "gemini"] {
+        for agent in ["agy", "omp", "opencode", "grok", "devin", "amp", "gemini", "codebuddy"] {
             let p = HerdrPane(json("""
             {"pane_id":"p-\(agent)","workspace_id":"w1","tab_id":"t3","agent":"\(agent)","permission_mode":"bypass"}
             """))!

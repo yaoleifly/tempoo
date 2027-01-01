@@ -68,6 +68,8 @@ func z6rSliderTrack(pt *ui.Painter, r ui.Rect) {
 	fill, edge, dark := ui.Hex("#000000"), ui.Hex("#808080"), ui.Hex("#a9a9a9")
 	if w3Cur.name == "winxp" {
 		fill, edge, dark = ui.Hex("#ecebe4"), ui.Hex("#f3f2ea"), ui.Hex("#9d9c99")
+	} else if qq2006On() {
+		fill, edge, dark = ui.Hex("#2874d4"), ui.Hex("#cde0f5"), ui.Hex("#5b89bf")
 	}
 	white := ui.Hex("#ffffff")
 	pt.Fill(ui.Rect{X: r.X - 1, Y: r.Y - 1, W: r.W + 2, H: 1}, dark, 0)

@@ -311,7 +311,6 @@ func (rb *Rebuild) run(ctx context.Context, db *sql.DB, p *embeddings.Provider, 
 	if _, err := db.ExecContext(ctx, `DROP TABLE IF EXISTS memory_embeddings`); err != nil {
 		return err.Error(), false
 	}
-	invalidateEmbedCache()
 	if _, err := db.ExecContext(ctx, `
                 CREATE VIRTUAL TABLE memory_embeddings USING vec0(
                     memory_id TEXT PRIMARY KEY,

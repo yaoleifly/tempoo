@@ -157,18 +157,16 @@ func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 		card.Opacity(op)
 	}
 	card.Children(func() {
-		ui.Box(c).Height(39).Shrink(0).DragWindow()
-		screenSide := hdsSideOf(a.cvRoute()) == hdsSideScreen
-		if sel.Reg != nil && !screenSide {
-			a.hdsHeader(c, p, sel) // the computer over the toggle, as Alma's side (rcHostBar)
-		} else if sel.Reg != nil {
-			// Remote Desktop lists its computers below, but keeps the
-			// row's room so the tabs stay where the other two sides put
-			// them (Discord: sukkk — they jumped 32px on switching).
-			ui.Box(c.Key("hds-head-room")).Shrink(0).Height(28).Margin(0, 8, 4, 8)
+		if !a.qq2006SidebarTitleBar(c, p) {
+			ui.Box(c).Height(39).Shrink(0).DragWindow()
 		}
+		a.qq2006ProfileCard(c, p)
+		screenSide := hdsSideOf(a.cvRoute()) == hdsSideScreen
 		if !collapsed {
-			a.hdsToggle(c, p, 0)
+			a.hdsToggle(c, p, 0) // the sides, with the filter icon at their end
+		}
+		if sel.Reg != nil && !screenSide && a.hdsTabsOn() {
+			a.hdsHeader(c, p, sel) // the one workspace picked (hds_filter.go)
 		}
 		if sel.Reg != nil && screenSide {
 			a.hdsScreenNav(c, p, sel) // Remote Desktop's own side: the computers
@@ -185,46 +183,65 @@ func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 		a.hdsPollLanded(sel) // hds_landed.go
 		a.hdsPollWsIcons(sel)
 		a.hdsPollOngoing(sel) // hd_ongoing.go
+		// The computers' dialog, from the foot's menu (sb_foot_computer.go).
+		a.hdmManage(c, p, "hds", sel.Hosts.Hosts, func(id string) {
+			a.hds.reg.Select(id)
+			a.rcFollow(id)
+			a.navigate("/agents")
+		})
+		if hdsSideOf(a.cvRoute()) != hdsSideScreen {
+			a.hdsRemoteDesktopKey(c, sel)
+		}
 		a.hdsCtxMenuView(c, p, sel)
 		a.hdsDialogs(c, p, sel)
 	}
 }
 
-// hdsSettingsFooter is the herdr side's foot: a Settings button, with the
-// Update Badge after it while there is one. Alma's sidebar holds Settings
-// in its ··· menu, out of reach from here: with Use set to Herdr only it
-// never shows (Discord: edc), and with both on, switching to herdr took
-// the button out from under the pointer (Discord: Ray).
+// hdsSettingsFooter is the herdr side's foot: Settings, Boards, Legion and
+// the update as icons, the quota that is left, and the computer at its end
+// (sb_foot_computer.go). Alma's sidebar holds Settings in its ··· menu, out
+// of reach from here: with Use set to Herdr only it never shows (Discord:
+// edc), and with both on, switching to herdr took the button out from under
+// the pointer (Discord: Ray).
 func (a *App) hdsSettingsFooter(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	if sel.Reg == nil {
 		ui.Box(c).Grow(1)
 	}
-	row := ui.Row(c.Key("hds-foot")).Shrink(0).Padding(6.5, 9.7, 6.5, 6.5).Gap(3.25).AlignItems(ui.Center)
+	row := ui.Row(c.Key("hds-foot")).Shrink(0).Padding(6.5, 8, 6.5, 6.5).Gap(footGap).AlignItems(ui.Center)
+	qq2006FooterSkin(row)
 	row.Children(func() {
-		label := i18n.T("settings.title", "Settings")
-		b := ui.ButtonBase(c.Key("hds-settings")).Shrink(0).Size(iconBtn, iconBtn).Radius(8.125).Label(label).Tooltip(label).Justify(ui.Center).AlignItems(ui.Center)
-		if a.settingsOpen {
-			b.Background(p.Primary.Alpha(0.15))
-		} else if b.Hovered() {
-			b.Background(p.Muted.Alpha(0.5))
-		}
-		b.Transition(colorFade(hoverDuration))
-		if b.Clicked() {
+		if footIcon(c, p, "hds-settings", siSettings, i18n.T("settings.title", "Settings"), a.settingsOpen, nil).Clicked() {
 			if k := a.settingsApp(); k != a {
 				k.showSettings("", "")
 			} else {
 				a.showSettings("", a.settingsAnchor)
 			}
 		}
-		b.Children(func() { ui.Icon(c, siSettings).Size(iconSize, iconSize).TextColor(p.Foreground) })
-		taken := float32(9.7 + iconBtn + 3.25 + 6.5)
-		if show, text := a.cvUpdateBadge(); show {
-			a.cvUpdateBadgeButton(c, p)
-			tw, _ := c.MeasureText(0, ui.Span{Text: text, Size: textXs})
-			taken += 2*6.5 + 12 + 4.875 + tw + 3.25
+		taken := float32(8+6.5) + iconBtn + 2*footGap // the padding, the gear, the spacer's gaps
+		icon := func(shown bool) {
+			if shown {
+				taken += iconBtn + footGap
+			}
 		}
+		if sel.Reg != nil && hdsSideOf(a.cvRoute()) != hdsSideScreen {
+			icon(a.bdEntry(c, p, sel))
+			icon(a.lgEntry(c, p, sel))
+		}
+		icon(a.cvUpdateBadgeButton(c, p))
 		ui.Spacer(c)
-		a.quotaMarks(c, p, a.quotaOf(sel), row.LayoutBounds().W, taken) // quota_glance.go
+		if a.sbFooterUndoCue(c, p, true) {
+			return
+		}
+		q, w := a.quotaOf(sel), row.LayoutBounds().W
+		if sel.Reg == nil {
+			a.quotaMarks(c, p, q, w, taken) // quota_glance.go
+			return
+		}
+		host := a.hdsFootHost(sel)
+		taken += footGap
+		a.footHostYield(c, &host, q, w-taken)
+		a.quotaMarks(c, p, q, w, taken+host.width(c))
+		a.footComputer(c, p, host)
 	})
 }
 
@@ -252,124 +269,6 @@ func (a *App) hdsProjectOf(sel hdsSel) *herdr.Workspace {
 
 // ---- header ----
 
-func (a *App) hdsHeader(c *ui.Context, p *theme.Palette, sel hdsSel) {
-	s := &a.hds
-	snap := sel.State.Snapshot
-	project := a.hdsProjectOf(sel)
-	unread := 0
-	if sel.Store != nil {
-		act := sel.Activity.State()
-		pid := ""
-		if project != nil {
-			pid = project.ID
-		}
-		list := s.convs.view(sel, &act, pid) // the list's own (hds_convmemo.go)
-		for i := range list {
-			if list[i].Unread {
-				unread++
-			}
-		}
-	}
-	// Over the toggle, where the chat sidebar's rc-head is (rc_host.go).
-	ui.Row(c.Key("hds-head")).Shrink(0).Height(28).Margin(0, 8, 4, 8).Gap(2).AlignItems(ui.Center).Children(func() {
-		// The computer, or All computers.
-		allHosts := a.hdsAllHostsOn(sel)
-		hostName := hdsHostName(sel.Host)
-		if allHosts {
-			hostName = i18n.T("herdr.host.allComputers", "All computers")
-		}
-		b := ui.ButtonBase(c.Key("hds-host")).Height(28).MinWidth(0).Shrink(1).Gap(4).Radius(6).Padding(0, 8).AlignItems(ui.Center).
-			Label(hostName)
-		if look := hdsLookOf(sel.Host); look != nil && look.text != "" && !allHosts {
-			szTitleTip(c, p, b, look.text) // z6: title=, the system tooltip
-		}
-		if b.Hovered() || s.hostMenu {
-			b.Background(hdsPick(sbHoverFill(p), p.Foreground.Alpha(0.04)))
-		}
-		b.Transition(colorFade(hoverDuration))
-		b.Children(func() {
-			if !allHosts {
-				hdsHeadRouteIcon(c, p, sel.Host)
-			}
-			ui.Text(c, hostName).FontSize(w3Num(mgText, 13.5)).FontWeight(int(w3Num(500, 600))).LineHeight(18.9 / 13.5).TextColor(p.Foreground).
-				MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…")
-			ui.Icon(c, hdsIChevronDown).Size(w3Num(11, 12), w3Num(11, 12)).Shrink(0).TextColor(hdsPick(p.MutedForeground, p.Foreground.Alpha(0.45)))
-		})
-		if b.Clicked() {
-			s.hostMenu = !s.hostMenu
-			if s.hostMenu {
-				a.hdsLoadMachines(a.hdsLocal())
-			}
-		}
-		a.hdsHostMenu(c, p, b, sel)
-		a.hdmManage(c, p, "hds", sel.Hosts.Hosts, func(id string) {
-			s.reg.Select(id)
-			a.rcFollow(id)
-			a.navigate("/agents")
-		})
-		a.hdsRemoteDesktopKey(c, sel)
-		if s.barGone && len(snap.Workspaces) > 1 {
-			a.hdsSpaceSwitcher(c, p, sel, project)
-		}
-		ui.Box(c).Grow(1)
-
-		// Unread: shows while something is, or while it is on.
-		if unread > 0 || s.unreadOnly {
-			u := ui.ButtonBase(c.Key("hds-unread")).Height(w3Num(22, 18)).MinWidth(18).Shrink(0).Gap(4).Radius(w3Num(6, 999)).Padding(0, 6).
-				Margin(0, 2, 0, 0).Justify(ui.Center).AlignItems(ui.Center).Label(i18n.T("herdr.sidebar.unread", "Unread"))
-			if s.unreadOnly {
-				szTitleTip(c, p, u, i18n.T("herdr.sidebar.showAll", "Show all")) // z6: title=, the system tooltip
-			} else {
-				szTitleTip(c, p, u, i18n.T("herdr.sidebar.showUnread", "Show only unread")) // z6: title=, the system tooltip
-			}
-			hov := u.Hovered()
-			fg, bell := p.Foreground.Alpha(0.45), p.Foreground.Alpha(0.45)
-			switch {
-			case !w3On(): // bare words in --muted; on, the --pill a pressed .icon wears
-				fg, bell = p.MutedForeground, p.MutedForeground
-				if s.unreadOnly || hov {
-					u.Background(sbHoverFill(p))
-					fg, bell = p.Foreground, p.Foreground
-				}
-			case s.unreadOnly:
-				u.Background(p.Foreground.Alpha(0.1))
-				fg, bell = p.Foreground, p.Foreground
-			case hov:
-				u.Background(p.Foreground.Alpha(0.06))
-				fg = p.Foreground.Alpha(0.8)
-			}
-			tr := hdsPop(.85)
-			tr.Colors = true
-			u.Transition(tr)
-			fg = fadeColor(u, fgKey{}, fg, 200*time.Millisecond)
-			bell = fadeColor(u, dimKey{}, bell, 200*time.Millisecond)
-			sc := float32(1)
-			if u.Pressed() {
-				sc = .94
-			}
-			if sc = fadeValue(u, scaleKey{}, sc, 150*time.Millisecond); sc != 1 {
-				u.TransformOrigin(.5, .5).Scale(sc, sc)
-			}
-			u.Children(func() {
-				ui.Icon(c, hdsRBell).Size(10, 10).Translate(0, .5).TextColor(bell)
-				if unread > 0 {
-					ui.Text(c, strconv.Itoa(unread)).FontSize(11).FontWeight(500).LineHeight(1).FontFeatures("tnum").TextColor(fg).NoWrap()
-				}
-			})
-			if u.Clicked() {
-				s.unreadOnly = !s.unreadOnly
-			}
-		}
-
-		more := a.hdsIconButton(c, p, "hds-more", hdsIMoreHorizontal, i18n.T("herdr.sidebar.more", "More"), false, false, s.moreMenu)
-		if more.Clicked() {
-			s.moreMenu = !s.moreMenu
-		}
-		a.hdsMoreMenu(c, p, more, sel, project)
-
-	})
-}
-
 // hdsUnreadPanes are the host's conversations that are unread.
 func hdsUnreadPanes(sel hdsSel) []string {
 	if sel.Activity == nil {
@@ -383,52 +282,6 @@ func hdsUnreadPanes(sel hdsSel) []string {
 		}
 	}
 	return ids
-}
-
-// hdsSpaceSwitcher is the header's "/ space ⌄" once the space chips
-// scrolled out of the list's sight: it names the space in view and
-// switches it from a menu of All and each space.
-func (a *App) hdsSpaceSwitcher(c *ui.Context, p *theme.Palette, sel hdsSel, project *herdr.Workspace) {
-	s := &a.hds
-	snap := sel.State.Snapshot
-	all := i18n.T("herdr.sidebar.all", "All")
-	label, pid := all, ""
-	if project != nil {
-		label, pid = hdsWsTitle(snap, sel.Host, project), project.ID
-	}
-	ui.Row(c.Key("hds-space")).MinWidth(0).Shrink(1).AlignItems(ui.Center).
-		Transition(ui.ElementTransition{Duration: hdsEnter, Ease: hdsEaseOut,
-			Enter: &ui.Motion{Opacity: 0, Y: 4, Animation: &hdsEnterAnim}, Exit: &ui.Motion{Opacity: 0, Y: 4, Animation: &hdsLeaveAnim}}).
-		Children(func() {
-			ui.Text(c, "/").Shrink(0).FontSize(w3Num(mgText, 13.5)).LineHeight(18.9 / 13.5).TextColor(hdsPick(lineSoft(p).Mix(p.MutedForeground, .5), p.Foreground.Alpha(0.25)))
-			b := ui.ButtonBase(c.Key("hds-space-btn")).Height(28).MinWidth(0).Shrink(1).Gap(4).Radius(6).Padding(0, 6).AlignItems(ui.Center).
-				Label(label)
-			if b.Hovered() || s.spaceMenu {
-				b.Background(hdsPick(sbHoverFill(p), p.Foreground.Alpha(0.04)))
-			}
-			b.Transition(colorFade(hoverDuration))
-			b.Children(func() {
-				ui.Text(c, label).FontSize(w3Num(mgText, 13.5)).FontWeight(int(w3Num(400, 500))).LineHeight(18.9 / 13.5).TextColor(hdsPick(mgCtlFg(p), p.Foreground.Alpha(0.75))).
-					TextAlign(ui.Start).MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…")
-				ui.Icon(c, hdsIChevronDown).Size(w3Num(11, 12), w3Num(11, 12)).Shrink(0).TextColor(hdsPick(p.MutedForeground, p.Foreground.Alpha(0.45)))
-			})
-			if b.Clicked() {
-				s.spaceMenu = !s.spaceMenu
-				if s.spaceMenu {
-					s.spaceQ, s.spaceHi, s.spaceFocus = "", -1, true
-				}
-			}
-			popW := float32(182)
-			if len(snap.Workspaces) >= hdsWsFilterMin {
-				popW = 216
-			}
-			hdsPopover(c, p, b, &s.spaceMenu, &s.spacePres, popW, false, func() {
-				a.hdsSpaceMenuBody(c, p, sel, pid, "hds-space", &s.spaceMenu, &s.spaceQ, &s.spaceHi, &s.spaceFocus, false)
-			})
-			if !s.spaceMenu && (s.spaceQ != "" || s.spaceHi != -1) {
-				s.spaceQ, s.spaceHi, s.spaceFocus = "", -1, false
-			}
-		})
 }
 
 // hdsIconButton is the header's ghost icon-sm buttons: 26 square,
@@ -532,7 +385,7 @@ func (a *App) hdsScreenNav(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			}
 			b.Children(func() {
 				ui.Icon(c, hdsIMonitor).Size(15, 15).Shrink(0).TextColor(fg.Alpha(0.75))
-				ui.Text(c, hdsHostName(&h)).FontSize(13).LineHeight(18 / 13).TextColor(fg).
+				ui.Text(c, hdsHostName(&h)).FontSize(13).LineHeight(18.0 / 13).TextColor(fg).
 					MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…")
 				ui.Box(c).Grow(1)
 				if a.hds.screenOff != h.ID && a.hdtScreenOpen(h.ID) {
@@ -576,10 +429,14 @@ func hdsPopover(c *ui.Context, p *theme.Palette, anchor ui.Element, open *bool, 
 	}
 }
 
-// hdsPopItem is the popovers' menu row: h-8, gap-2, px-2, a size-4 icon in
-// muted and text-sm.
+// hdsPopItem is the popovers' menu row: an icon in muted and the label.
 func hdsPopItem(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, label string, fg ui.Color, disabled bool) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).
+	return hdsPopItemWith(c, p, key, icon, label, fg, disabled, nil)
+}
+
+// hdsPopItemWith is hdsPopItem with more at its end.
+func hdsPopItemWith(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, label string, fg ui.Color, disabled bool, end func()) ui.Element {
+	b := ui.ButtonBase(c.Key(key)).FillWidth().Height(hdsPopRowH).Shrink(0).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).
 		Label(label).Disabled(disabled)
 	if b.Hovered() && !disabled {
 		b.Background(p.Muted)
@@ -593,10 +450,21 @@ func hdsPopItem(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, label
 	}
 	return b.Children(func() {
 		if icon != nil {
-			ui.Icon(c, icon).Size(13, 13).Shrink(0).TextColor(iconFg)
+			hdsPopIcon(c, icon, iconFg)
 		}
 		ui.Text(c, label).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(fg).
 			MaxLines(1).Ellipsis("…")
+		if end != nil {
+			end()
+		}
+	})
+}
+
+// hdsPopIcon is a menu row's icon, in the column the workspaces' own
+// pictures share, so every label starts on one line.
+func hdsPopIcon(c *ui.Context, icon *ui.SVG, fg ui.Color) {
+	ui.Box(c).Size(hdsPopIconW, hdsPopIconW).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+		ui.Icon(c, icon).Size(14, 14).TextColor(fg)
 	})
 }
 
@@ -610,208 +478,7 @@ func hdsPopSep(c *ui.Context, p *theme.Palette) {
 	ui.Box(c).Height(1).Shrink(0).Margin(3.25, 0).Background(p.Border)
 }
 
-func (a *App) hdsHostMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, sel hdsSel) {
-	s := &a.hds
-	hosts := sel.Hosts.Hosts
-	hdsPopover(c, p, anchor, &s.hostMenu, &s.hostPres, 208, false, func() {
-		hdsSection(c, p, i18n.T("herdr.host.computers", "Computers"), 4.875)
-		allHosts := a.hdsAllHostsOn(sel)
-		if len(hosts) > 1 {
-			b := ui.ButtonBase(c.Key("host-all")).FillWidth().MinHeight(26).Padding(3.25, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).
-				Label(i18n.T("herdr.host.allComputers", "All computers"))
-			if b.Hovered() {
-				b.Background(p.Muted)
-			}
-			b.Children(func() {
-				dot := ui.Box(c).Size(4.875, 4.875).Shrink(0).Radius(4)
-				if allHosts {
-					dot.Background(p.Foreground)
-				}
-				ui.Text(c, i18n.T("herdr.host.allComputers", "All computers")).Grow(1).Shrink(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).
-					TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
-			})
-			if b.Clicked() && s.hostMenu {
-				s.hostMenu = false
-				a.hdsSetAllHosts(true)
-			}
-		}
-		var away []string
-		remote := false
-		for i := range hosts {
-			h := hosts[i]
-			if h.Remote {
-				remote = true
-				if h.Status != nil && h.Status.State != herdr.TunnelReady && h.Status.State != herdr.TunnelIdle {
-					away = append(away, h.ID)
-				}
-			}
-			b := ui.ButtonBase(c.Key("host-"+h.ID)).FillWidth().MinHeight(26).Padding(3.25, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).
-				Label(hdsHostName(&h))
-			if b.Hovered() {
-				b.Background(p.Muted)
-			}
-			b.Children(func() {
-				dot := ui.Box(c).Size(4.875, 4.875).Shrink(0).Radius(4)
-				if h.ID == sel.Hosts.Selected && !allHosts {
-					dot.Background(p.Foreground)
-				}
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-					ui.Text(c, hdsHostName(&h)).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
-					hdsRouteLine(c, p, &h)
-				})
-				if st := s.reg.Running(h.ID); st != nil {
-					act := s.reg.Activity(h.ID).State()
-					if n := herdr.AttentionCount(st.State().Snapshot, &act); n > 0 {
-						ui.Text(c, strconv.Itoa(n)).Padding(0, 4.875).Radius(5).Background(p.Muted).FontSize(11).FontWeight(500).
-							FontFeatures("tnum").TextColor(p.Foreground).NoWrap()
-					}
-				}
-			})
-			if b.Clicked() && s.hostMenu {
-				s.hostMenu = false
-				a.hdsShowHost(h.ID)
-			}
-		}
-		hdsPopSep(c, p)
-		if len(away) > 0 && hdsPopItem(c, p, "reconnect", hdsIRefreshCw, i18n.T("herdr.host.reconnect", "Reconnect"), p.Foreground, false).Clicked() && s.hostMenu {
-			s.hostMenu = false
-			for _, id := range away {
-				s.reg.Reconnect(id)
-			}
-		}
-		if hdsPopItem(c, p, "add", hdsIPlus, i18n.T("herdr.host.add", "Add computer…"), p.Foreground, false).Clicked() && s.hostMenu {
-			s.hostMenu = false
-			a.hdmOpenAdd()
-		}
-		if (remote || len(a.hdsMachinesOf(a.hdsLocal())) > 0) && hdsPopItem(c, p, "manage", hdsISettings2, i18n.T("herdr.host.manage", "Manage computers…"), p.Foreground, false).Clicked() && s.hostMenu {
-			s.hostMenu = false
-			s.hdm.managing, s.hdm.manageFrom = true, "hds"
-		}
-	})
-}
-
-func (a *App) hdsMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, sel hdsSel, project *herdr.Workspace) {
-	s := &a.hds
-	hdsPopover(c, p, anchor, &s.moreMenu, &s.morePres, 182, true, func() {
-		online := sel.Store != nil && sel.State.HerdrOnline
-		if hdsPopItem(c, p, "newws", hdsIPlus, i18n.T("herdr.newWorkspace.menu", "New workspace…"), p.Foreground, !online).Clicked() && s.moreMenu {
-			s.moreMenu = false
-			a.hdsOpenNewWorkspace(sel)
-		}
-		if project != nil && sel.Store != nil {
-			ws := *project
-			hdsPopSep(c, p)
-			hdsSection(c, p, hdsWsTitle(sel.State.Snapshot, sel.Host, &ws), 3.25)
-			if sel.Host != nil {
-				pinned := a.hdsIsWorkspacePinned(sel.Host.ID, ws)
-				icon, label := sbIPin, i18n.T("herdr.menu.pin", "Pin")
-				if pinned {
-					icon, label = sbIPinFill, i18n.T("herdr.menu.unpin", "Unpin")
-				}
-				if hdsPopItem(c, p, "pinws", icon, label, p.Foreground, false).Clicked() && s.moreMenu {
-					s.moreMenu = false
-					a.hdsSetWorkspacePinned(sel.Host.ID, ws, !pinned)
-				}
-			}
-			if hdsPopItem(c, p, "rename", hdsIPencil, i18n.T("herdr.menu.renameWorkspace", "Rename workspace…"), p.Foreground, false).Clicked() && s.moreMenu {
-				s.moreMenu = false
-				a.hdsAsk(&hdsPending{kind: "renameWorkspace", ws: ws})
-			}
-			if hdsPopItem(c, p, "folders", cmpFolderOpen, i18n.T("herdr.menu.folders", "Folders…"), p.Foreground, false).Clicked() && s.moreMenu {
-				s.moreMenu = false
-				a.hdsOpenFolders(ws)
-			}
-			if ws.GitRepo && hdsPopItem(c, p, "worktree", hdciGitBranch, i18n.T("herdr.menu.worktree", "Worktree…"), p.Foreground, false).Clicked() && s.moreMenu {
-				s.moreMenu = false
-				a.hdsOpenWorktree(ws)
-			}
-			if sel.State.Muted != nil {
-				muted := sel.State.Muted[ws.ID]
-				icon, label := hdsIBellOff, i18n.T("herdr.menu.muteWorkspace", "Mute notifications")
-				if muted {
-					icon, label = hdsIBell, i18n.T("herdr.menu.unmuteWorkspace", "Unmute notifications")
-				}
-				if hdsPopItem(c, p, "mute", icon, label, p.Foreground, false).Clicked() && s.moreMenu {
-					s.moreMenu = false
-					a.hdsMuteWorkspace(sel.Store, ws, !muted)
-				}
-			}
-			if ws.WorktreeOf != "" && hdsPopItem(c, p, "remove-worktree", luTrash2, i18n.T("herdr.menu.removeWorktree", "Remove worktree…"), p.Destructive, false).Clicked() && s.moreMenu {
-				s.moreMenu = false
-				a.hdsAsk(&hdsPending{kind: "closeWorktree", ws: ws})
-			}
-			if hdsPopItem(c, p, "close", hdsIX, i18n.T("herdr.menu.closeWorkspace", "Close workspace…"), p.Destructive, false).Clicked() && s.moreMenu {
-				s.moreMenu = false
-				a.hdsAsk(&hdsPending{kind: "closeWorkspace", ws: ws})
-			}
-		}
-		hdsPopSep(c, p)
-		if sel.State.CanArchive && sel.Store != nil {
-			if hdsPopItem(c, p, "archived", artGIArchive, i18n.T("herdr.archive.menu", "Past chats…"), p.Foreground, false).Clicked() && s.moreMenu {
-				s.moreMenu = false
-				a.hdsOpenArchive(sel)
-			}
-		}
-		// Every unread conversation read at once (Discord: Cerk).
-		if ids := hdsUnreadPanes(sel); len(ids) > 0 {
-			if hdsPopItem(c, p, "allread", luCheckCheck, ux42MarkAllLabel(), p.Foreground, false).Clicked() && s.moreMenu {
-				s.moreMenu = false
-				sel.Activity.MarkAllSeen(ids)
-			}
-		}
-		a.hdsMoveAllItems(c, p, sel)
-		if !a.hdsTreeOn() { // folders are the grouping
-			group := i18n.T("herdr.sidebar.groupByWorkspace", "Group by workspace")
-			if s.byWorkspace {
-				group = i18n.T("herdr.sidebar.groupByStatus", "Group by status")
-			}
-			if hdsPopItem(c, p, "grouping", hdsILayers, group, p.Foreground, false).Clicked() && s.moreMenu {
-				s.moreMenu = false
-				s.byWorkspace = !s.byWorkspace
-				hdsPrefFlag("alma.herdr.groupByWorkspace", s.byWorkspace)
-			}
-		}
-		if len(sel.State.Snapshot.Workspaces) > 1 || a.hdsTreeOn() {
-			hdsPopSep(c, p)
-			a.hdsWsStyleItems(c, p)
-			hdsPopSep(c, p)
-			a.hdsSpaceSortItems(c, p)
-			hdsPopSep(c, p)
-		}
-		if hdsPopItem(c, p, "reconnect", hdsIRefreshCw, i18n.T("herdr.sidebar.reconnect", "Reconnect"), p.Foreground, false).Clicked() && s.moreMenu {
-			s.moreMenu = false
-			switch {
-			case sel.Host == nil || sel.Store == nil:
-			case sel.Host.Remote:
-				s.reg.Reconnect(sel.Host.ID)
-			default:
-				sel.Store.Kick()
-			}
-		}
-	})
-}
-
-// hdsNewTabMenu opens under the window's new-chat button (sbNewButton);
-// end aligns it to the anchor's right edge.
-// hdsNewTabWs is the workspace the New Tab menu starts a tab in: the
-// picked project, else the active tab's, else the first; nil when there
-// is none.
-func hdsNewTabWs(snap herdr.Snapshot, project *herdr.Workspace, activePane string) *herdr.Workspace {
-	if project != nil {
-		return project
-	}
-	if pane := snap.FindPane(activePane); pane != nil {
-		if w := snap.FindWorkspace(pane.WorkspaceID); w != nil {
-			return w
-		}
-	}
-	if len(snap.Workspaces) == 0 {
-		return nil
-	}
-	return &snap.Workspaces[0]
-}
-
-func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, sel hdsSel, project *herdr.Workspace, end bool) {
+func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, sel hdsSel, end bool) {
 	s := &a.hds
 	snap := sel.State.Snapshot
 	hdsPopover(c, p, anchor, &s.newTabMenu, &s.newTabPres, 195, end, func() {
@@ -822,7 +489,7 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 			}
 			return
 		}
-		ws := *hdsNewTabWs(snap, project, hdsActivePane(sel, a.cvRoute()))
+		ws := *a.hdsNewTabWs(sel)
 		// The agents listed are the ones installed where this workspace's
 		// tabs run: with no project picked that's the active tab's
 		// workspace, which may be in WSL (Discord: jym).
@@ -834,7 +501,7 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 			s.newTabAsked = key
 			sel.Store.RefreshAgentsIn(ws.ID)
 		}
-		hdsSection(c, p, hdsWsTitle(snap, sel.Host, &ws), 4.875)
+		hdsNewTabHead(c, p, a.hdsWsLookOf(sel, ws.ID), hdsWsTitle(snap, sel.Host, &ws))
 		// A plain shell first: a tab needn't start an agent.
 		defKind, hasDef := a.hdsDefaultAgent()
 		kinds := append([]herdr.AgentKindInfo{{Kind: "", Title: i18n.T("herdr.newTab.terminal", "Terminal")}}, herdr.InstalledKinds(sel.State.Installed)...)
@@ -895,6 +562,7 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 						b.Background(p.Muted)
 					}
 					b.Children(func() {
+						hdsWsMark(c, p, a.hdsWsLookOf(sel, w.ID), hdsRowMarkW, 1)
 						ui.Text(c, wTitle).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
 						if elseTitle != "" {
 							ui.Text(c, elseTitle).Shrink(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
@@ -1022,8 +690,6 @@ func (a *App) hdsNav(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			in := ui.Column(c.Key("hds-nav-in")).FillWidth().Padding(0, 8, 10, 8)
 			a.hdsCullBegin(c, in)
 			in.Children(func() {
-				a.bdEntry(c, p, sel)
-				a.lgEntry(c, p, sel)
 				if a.hdsAllHostsOn(sel) {
 					a.hdsAllList(c, p, sel) // hds_allhosts.go
 				} else {
@@ -1215,7 +881,6 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 
 	tree := a.hdsTreeOn()
 	if len(snap.Workspaces) > 1 && !tree {
-		hdsWorkspaceBarHead(c, p)
 		a.hdsWorkspaces(c, p, sel, pid)
 	}
 	s.trayBlocked, s.trayDone = split.needUnits, parts.done
@@ -1234,7 +899,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		a.hdsPinnedSection(c, p, sel, pinned, project == nil, activeTab, nowMs)
 	}
 	if len(urgent) > 0 {
-		a.hdsNeedsYou(c, p, sel, needs, activeTab, nowMs)
+		a.hdsNeedsYou(c, p, sel, needs, project == nil, activeTab, nowMs)
 	}
 	// Put away, last under everything.
 	away := func() {
@@ -1267,7 +932,15 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	}
 	c.After(time.Minute - time.Duration(now.UnixNano())%time.Minute)
 	// Only a header with nothing above it sits close to the top.
-	first := len(urgent) == 0 && len(pinned) == 0 && len(snoozed) == 0 && len(snap.Workspaces) <= 1
+	first := len(urgent) == 0 && len(pinned) == 0 && len(snoozed) == 0 && (len(snap.Workspaces) <= 1 || a.hdsFilterOn())
+	if s.bySmart && !tree {
+		if len(snoozed) > 0 {
+			a.hdsSnoozedSection(c, p, sel, snoozed, project == nil, activeTab, nowMs)
+		}
+		a.hdsSmart(c, p, sel, project, shown, activeTab, nowMs)
+		away()
+		return
+	}
 	if s.byWorkspace || tree {
 		if len(snoozed) > 0 {
 			a.hdsSnoozedSection(c, p, sel, snoozed, project == nil, activeTab, nowMs)
@@ -1398,7 +1071,7 @@ func (a *App) hdsSpaces(c *ui.Context, p *theme.Palette, sel hdsSel, project *he
 			for _, t := range snap.SpaceTabs(ws) {
 				tabIDs = append(tabIDs, t.ID)
 			}
-			a.hdsSpaceRows(c, p, sel, ws, items, tabIDs, project == nil, activeTab, now)
+			a.hdsSpaceRows(c, p, sel, ws, items, tabIDs, false, activeTab, now) // its heading names it
 		})
 	}
 	if s.byWorkspace && project == nil {
@@ -1415,19 +1088,6 @@ func (a *App) hdsSpaces(c *ui.Context, p *theme.Palette, sel hdsSel, project *he
 		}
 		space(pt, top, hdsWsTitle(snap, sel.Host, &pt.ws))
 	}
-}
-
-// hdsWorkspaceBarHead names the chips under it, in the list's own group
-// header (as Today): a wrap of bare names read as stray words, not as the
-// workspaces they filter to.
-func hdsWorkspaceBarHead(c *ui.Context, p *theme.Palette) {
-	label := i18n.T("herdr.sidebar.workspaces", "Workspaces")
-	if w3On() {
-		ui.Text(c, label).Shrink(0).Padding(8, 8, 3, 8).FontSize(11.5).LineHeight(17.0 / 11.5).
-			TextColor(p.Foreground.Alpha(0.45)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
-		return
-	}
-	hdsGroupLabel(c, p, label, p.MutedForeground).Shrink(0).Padding(10, 8, 2, 8)
 }
 
 // hdsWorkspaceBar is WorkspaceBar: All and each space as chips, wrapped;
@@ -1516,7 +1176,7 @@ func (a *App) hdsWorkspaceBar(c *ui.Context, p *theme.Palette, sel hdsSel, selec
 			}
 			popW := max(bar.Bounds().W, 216)
 			hdsPopover(c, p, bar, &s.wsDropMenu, &s.wsDropPres, popW, false, func() {
-				a.hdsSpaceMenuBody(c, p, sel, selected, "wsmore", &s.wsDropMenu, &s.wsDropQ, &s.wsDropHi, &s.wsDropFocus, true)
+				a.hdsSpaceMenuBody(c, p, sel, selected, "wsmore", &s.wsDropMenu, &s.wsDropQ, &s.wsDropHi, &s.wsDropFocus, hdsSpaceOffer)
 			})
 			if !s.wsDropMenu && (s.wsDropQ != "" || s.wsDropHi != -1) {
 				s.wsDropQ, s.wsDropHi, s.wsDropFocus = "", -1, false
@@ -1627,7 +1287,7 @@ func (a *App) hdsChip(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Wor
 // hdsTrayRows is how many rows Needs you shows before "N more".
 const hdsTrayRows = 3
 
-func (a *App) hdsNeedsYou(c *ui.Context, p *theme.Palette, sel hdsSel, needs []herdr.Conversation, activeTab string, now int64) {
+func (a *App) hdsNeedsYou(c *ui.Context, p *theme.Palette, sel hdsSel, needs []herdr.Conversation, showProject bool, activeTab string, now int64) {
 	s := &a.hds
 	snap := sel.State.Snapshot
 	blocked := false
@@ -1665,7 +1325,7 @@ func (a *App) hdsNeedsYou(c *ui.Context, p *theme.Palette, sel hdsSel, needs []h
 							space = hdsWsTitle(snap, sel.Host, w)
 						}
 						ui.Column(c.Key("row:" + u.Lead.RowID())).Shrink(0).Radius(7).Transition(hdsItem()).Children(func() {
-							a.hdsUnitRows(c, p, sel, u, space, true, activeTab, now, false)
+							a.hdsUnitRows(c, p, sel, u, space, showProject, activeTab, now, false)
 						})
 					}
 					if len(units) > hdsTrayRows {
@@ -1941,6 +1601,9 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 	}
 	if showProject && space != "" {
 		tip = append(tip, space)
+		if name := herdr.PaneAgentLabel(cv.Pane); name != "" { // the mark is the space's
+			tip = append(tip, name)
+		}
 	}
 	isDone := s.doneRows && hdsIsLead(cv)
 	laterUntil := int64(0)
@@ -2054,9 +1717,18 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 		}
 		var m ui.Element
 		if fold == nil || !fold.hideMark {
-			m = dimEl(hdsAgentMark(c, p, agent, true, !active))
-			if twoLine {
-				m.Margin(4.5, 0, 0, 0)
+			if look, ok := a.hdsRowSpace(sel, cv, showProject); ok {
+				bright := active || cv.Unread || dim
+				on := ui.Color{}
+				if retroActive {
+					on = fg
+				}
+				hdsRowSpaceMark(c, p, look, bright, dimOp, twoLine, on) // whose chat it is, when the list holds every space's
+			} else {
+				m = dimEl(hdsAgentMark(c, p, agent, true, !active))
+				if twoLine {
+					m.Margin(4.5, 0, 0, 0)
+				}
 			}
 		}
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
@@ -2111,31 +1783,51 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 			}
 			return el
 		}
+		// What the branch and the permission are is for the row looked at:
+		// at rest a row is its name and one thing at its end.
+		// The end's column is as wide as the section's widest, which keeps
+		// a hovered row's title still. A mark before it would float in the
+		// middle of that width, so a row with one has no column.
+		accW := s.accW
+		looked := hov && s.drag == nil || s.permPop.open && sel.Host != nil && s.permPopID == sel.Host.ID+":"+cv.Pane.ID
 		pr, _, hasPR := a.hdsPRFor(sel, cv.Tab.ID)
-		if l, ok := a.hdsLandedFor(sel, cv); ok && hdsLandedShown(l, hasPR) {
+		if l, ok := a.hdsLandedFor(sel, cv); looked && ok && hdsLandedShown(l, hasPR) {
+			accW = 0
 			dimEl(line(ui.Row(c.Key("landed-line")).Shrink(0).AlignItems(ui.Center))).Children(func() {
 				hdsLandedMark(c, p, l)
 			})
 		}
-		if hasPR {
+		if looked && hasPR {
+			accW = 0
 			dimEl(line(ui.Row(c.Key("pr-line")).Shrink(0).AlignItems(ui.Center))).Children(func() {
 				hdsPRBadge(c, p, pr)
 			})
 		}
+		// A loop's next run is the row's time: it stands in the last one's
+		// place at the end, as on the phones, and only beside a spinner or a
+		// dot when there is one. Two clocks in a row said which was which
+		// to nobody.
+		var goal *hdOgGoal
+		var loop *hdOgLoop
 		if sel.Host != nil && cv.Pane.ID != "" {
-			if _, ok := a.hdOgFor(sel.Host.ID, cv.Pane.ID); ok {
-				dimEl(line(ui.Row(c.Key("og-line")).Shrink(0).AlignItems(ui.Center))).Children(func() {
-					a.hdsOngoingMark(c, p, sel.Host.ID, cv.Pane.ID) // hd_ongoing.go
-				})
-			}
+			goal, loop = a.hdsRowOngoing(sel.Host.ID, cv.Pane.ID)
+		}
+		loopTime := loop != nil && laterUntil == 0 && status != herdr.StatusBlocked && status != herdr.StatusWorking && status != herdr.StatusDone
+		if (goal != nil || loop != nil) && !loopTime {
+			accW = 0
+			dimEl(line(ui.Row(c.Key("og-line")).Shrink(0).AlignItems(ui.Center))).Children(func() {
+				hdsOngoingMark(c, p, goal, loop) // hd_ongoing.go
+			})
 		}
 		if !active && sel.Host != nil && cv.Pane.ID != "" && a.hdcSt().hasDraft(sel.Host.ID+":"+cv.Pane.ID) {
+			accW = 0
 			dimEl(line(ui.Row(c.Key("draft-line")).Shrink(0).AlignItems(ui.Center).Tooltip(i18n.T("sidebar.draft", "Unsent draft")))).Children(func() {
 				ink := p.MutedForeground.Alpha(0.7)
 				lit.lightAll(sbInk{ui.Icon(c, icPencil).Size(12, 12).Shrink(0).TextColor(ink).Label(i18n.T("sidebar.draft", "Unsent draft")), ink})
 			})
 		}
-		if a.hdsShowPermButton() && herdr.PaneCanSetPermission(cv.Pane) && sel.Host != nil {
+		if looked && a.hdsShowPermButton() && herdr.PaneCanSetPermission(cv.Pane) && sel.Host != nil {
+			accW = 0
 			dimEl(line(ui.Row(c.Key("perm-line")).Shrink(0).AlignItems(ui.Center))).Children(func() {
 				if a.hdsPermRowMark(c, p, sel, cv, lit) {
 					actClicked = true
@@ -2146,6 +1838,7 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 			s.permPopID = ""
 		}
 		if fold != nil && fold.trailing {
+			accW = 0
 			dimEl(line(ui.Row(c.Key("parent-fold-line")).Shrink(0).AlignItems(ui.Center))).Children(func() {
 				showCount := !fold.open && fold.count > 0
 				cb := ui.ButtonBase(c.Key("parent-fold")).Height(18).Radius(radiusSm).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(fold.tip).Tooltip(fold.tip)
@@ -2195,7 +1888,7 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 			acc = string(status)
 		}
 		if (acc == "later" || isDone && acc == "time") && hov && !inSplit && s.drag == nil && sel.Host != nil {
-			dimEl(line(ui.Row(c.Key("lt-acts")).Shrink(0).AlignItems(ui.Center).Justify(ui.End).MinWidth(a.hds.accW))).Children(func() {
+			dimEl(line(ui.Row(c.Key("lt-acts")).Shrink(0).AlignItems(ui.Center).Justify(ui.End).MinWidth(accW))).Children(func() {
 				lbl := i18n.T("herdr.later.backToList", "Back to list")
 				ub := ui.ButtonBase(c.Key("lt-back")).Size(22, 22).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(lbl).Tooltip(lbl)
 				uCol := p.MutedForeground.Alpha(0.65)
@@ -2216,14 +1909,14 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 			return
 		}
 		if a.hdsRowActsShown(sel, cv, hov || a.hdsLaterMenuOf(cv), inSplit, acc) {
-			dimEl(line(ui.Row(c.Key("acts")).Shrink(0).AlignItems(ui.Center).Justify(ui.End).MinWidth(a.hds.accW))).Children(func() {
+			dimEl(line(ui.Row(c.Key("acts")).Shrink(0).AlignItems(ui.Center).Justify(ui.End).MinWidth(accW))).Children(func() {
 				if a.hdsRowActions(c, p, sel, cv) { // hds_rowactions.go
 					actClicked = true
 				}
 			})
 			return
 		}
-		box := ui.Row(c.Key("acc-" + acc)).Shrink(0).AlignItems(ui.Center).Justify(ui.End).MinWidth(a.hds.accW).Transition(hdsPop(.8))
+		box := ui.Row(c.Key("acc-" + acc)).Shrink(0).AlignItems(ui.Center).Justify(ui.End).MinWidth(accW).Transition(hdsPop(.8))
 		line(box)
 		boxOp := dimOp
 		if inSplit {
@@ -2283,7 +1976,9 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 				if cv.Pane.Sleeping {
 					lit.lightAll(sbInk{hdsLeaf(c, p), bpLeafColor(p)})
 				}
-				if cv.Time != 0 {
+				if loopTime {
+					hdsOngoingMark(c, p, goal, loop) // hd_ongoing.go
+				} else if cv.Time != 0 {
 					// .nav-sub em: 11px --muted, tabular.
 					ui.Text(c, hdsShortTime(cv.Time, now)).FontSize(hdsSubFs()).LineHeight(1.5).FontFeatures("tnum").TextColor(hdsPick(p.MutedForeground, p.Foreground.Alpha(0.28))).NoWrap()
 				}
@@ -2485,6 +2180,10 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		var subAt ui.Rect
 		hover := a.hds.ctxCoyote.over(c, panel, &s.ctxSubOpen)
 		panel.Children(func() {
+			if m.smartCat != nil {
+				a.hdsSmartCatCtxMenuItems(c, p, sel, m, open)
+				return
+			}
 			if m.group != nil {
 				a.hdsGroupCtxMenuItems(c, p, sel, m, open)
 				return
@@ -2547,6 +2246,16 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 				if s.ctxSubOpen == "group" {
 					gb.Background(p.Muted)
 					subAt = gb.Bounds()
+				}
+				if sc := a.hdsSmartState(sel); sc != nil && (s.bySmart || len(sc.Categories) > 0) {
+					sb := sbMenuItem(c, p, "smartcat", ux23ISparkles, p.Foreground, i18n.T("sidebar.smart.moveToCategory", "Smart category"), p.Foreground, func() {
+						ui.Icon(c, sbIChevronRight).Size(14, 14).TextColor(p.Foreground).Shrink(0)
+					})
+					hover.trigger("smartcat", sb, open)
+					if s.ctxSubOpen == "smartcat" {
+						sb.Background(p.Muted)
+						subAt = sb.Bounds()
+					}
 				}
 			}
 			if m.permPane != nil && sel.Store != nil {
@@ -2712,6 +2421,9 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		if open && s.ctxSubOpen == "group" && m.tab != nil && subAt.W > 0 {
 			subPanel = a.hdsGroupSubmenu(c, p, sel, m, x+w-4, subAt.Y, open)
 			m1SubPlace(c, "hds-ctx", "group", subPanel, subAt, x+w-4, subAt.Y)
+		} else if open && s.ctxSubOpen == "smartcat" && m.tab != nil && subAt.W > 0 {
+			subPanel = a.hdsSmartCatSubmenu(c, p, sel, m, x+w-4, subAt.Y, open)
+			m1SubPlace(c, "hds-ctx", "smartcat", subPanel, subAt, x+w-4, subAt.Y)
 		} else if open && s.ctxSubOpen == "perm" && m.permPane != nil && subAt.W > 0 {
 			subPanel = a.hdsPermSubmenu(c, p, sel, m, x+w-4, subAt.Y, open)
 			m1SubPlace(c, "hds-ctx", "perm", subPanel, subAt, x+w-4, subAt.Y)

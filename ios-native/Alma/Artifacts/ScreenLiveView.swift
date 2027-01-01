@@ -424,6 +424,8 @@ struct ScreenKeyboardBar: View {
     /// Over the picture (the full-screen page): a dark glass panel, the
     /// keyboard's own look, so it reads as one with the keyboard under it.
     var floating = false
+    /// The keys-and-trackpad panel's switch, where the page can show it.
+    var keysPad: ScreenKeysPadSwitch? = nil
     /// Puts the bar away, keyboard and all (the full-screen page: back to
     /// its corner button). Nil: the bar has no way out of its own.
     var onHide: (() -> Void)? = nil
@@ -481,7 +483,7 @@ struct ScreenKeyboardBar: View {
             if floating {
                 // The full-screen page: Yosei's one row of glass.
                 ScreenQuickRow(live: live, keyboardUp: typingFocused.wrappedValue, composing: composing,
-                               moreShown: $moreShown, field: { typingField }, onHide: onHide)
+                               moreShown: $moreShown, field: { typingField }, onHide: onHide, keysPad: keysPad)
             } else {
                 panel
                     .modifier(ScreenBarSurface(floating: false))

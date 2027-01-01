@@ -66,7 +66,7 @@ func (a *App) botMemLoad(m *botMemState) {
 		a.update(func() {
 			m.loading = false
 			if err != nil {
-				m.err = err.Error()
+				m.err = d6ErrText(err)
 				return
 			}
 			m.err, m.loaded = "", true
@@ -90,7 +90,7 @@ func (a *App) botMemSave(m *botMemState) {
 		a.update(func() {
 			m.saving = false
 			if err != nil {
-				a.showToast(err.Error())
+				a.showToast(d6ErrText(err))
 				return
 			}
 			m.data = *data
@@ -120,7 +120,7 @@ func (a *App) botMemSearch(m *botMemState) {
 			m.searching = false
 			m.searchErr = ""
 			if err != nil {
-				m.searchErr = err.Error()
+				m.searchErr = d6ErrText(err)
 			}
 			m.hits = hits
 		})
@@ -142,7 +142,7 @@ func (a *App) botMemOpenNote(m *botMemState, date string) {
 			}
 			m.noteLoading = false
 			if err != nil {
-				text = err.Error()
+				text = d6ErrText(err)
 			}
 			m.noteText = text
 		})
@@ -181,102 +181,38 @@ func botMemHitText(h api.BotMemoryHit) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-// botsMemorySection is the Memory block of the bot editor.
+// botsMemorySection is the bot's own memory: MEMORY.md, its daily notes and
+// the people it keeps a profile of.
 func (a *App) botsMemorySection(c *ui.Context, p *theme.Palette, st *botsSettingsState, bot *api.BotProfile) {
 	T := i18n.T
 	m := a.botsMemory(st, bot)
-	ui.Column(c.Key("bot-memory-"+bot.ID)).Margin(12, 0, 0, 0).Gap(6.5).Padding(10, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
-			d6H3(c, p, T("settings.bots.memory.title", "Memory"))
-			if m.data.MemoryPath != "" {
-				d6Xs(c, p, m.data.MemoryPath).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
-			}
-		})
-		if m.err != "" {
-			ui.Text(c, m.err).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive)
-		}
+	title := T("settings.bots.memory.title", "Memory")
+	sGroupNote(c, p, title, "MEMORY.md", func() {
 		if !m.loaded {
 			// Not read is not empty: a Save would replace what is there.
-			if m.err != "" && !m.loading {
-				if d6SmButton(c.Key("mem-retry"), p, btnOutline, T("common.retry", "Retry"), false).Clicked() {
+			if m.err == "" || m.loading {
+				sLoadingRow(c, p)
+				return
+			}
+			sRowOf(c.Key("err"), p, sRowSpec{title: title, alert: m.err, control: func() {
+				if sButton(c.Key("retry"), p, btnOutline, T("common.retry", "Retry"), false).Clicked() {
 					a.botMemLoad(m)
 				}
-				return
-			}
-			ic := ui.Icon(c, siLoaderCircle).Size(13, 13).TextColor(p.MutedForeground)
-			g4Spin(ic, ic)
+			}})
 			return
 		}
-
-		// Search over this bot's memory only.
-		in := g3ShellInput(c.Key("mem-q"), p, &m.q, T("settings.bots.memory.searchPlaceholder", "Search this bot's memory"))
-		if in.Submitted() {
-			a.botMemSearch(m)
+		a.botsMemoryText(c.Key("text"), p, m)
+		if len(m.data.Notes)+len(m.data.People) > 0 || strings.TrimSpace(m.data.Memory) != "" {
+			a.botsMemorySearch(c.Key("search"), p, m)
 		}
-		if strings.TrimSpace(m.q) == "" && m.searched != "" {
-			m.searched, m.hits, m.searchErr = "", nil, ""
-		}
-		if m.searched != "" {
-			a.botsMemoryHits(c, p, m)
-		}
-
-		// MEMORY.md
-		ui.Box(c).FillWidth().Radius(radiusMd).Border(1, p.Border).Background(p.Background).Padding(6, 8).Children(func() {
-			ui.TextAreaBase(c.Key("mem-md-"+bot.ID), &m.draft).Lines(5, 14).MinHeight(110).FillWidth().
-				FontSize(textXs).TextColor(p.Foreground).Placeholder(T("settings.bots.memory.placeholder", "What this bot should always remember…"))
-		})
-		ui.Row(c).Justify(ui.End).Children(func() {
-			dirty := m.draft != m.data.Memory
-			if d6SmButton(c.Key("mem-save"), p, btnPrimary, T("settings.bots.memory.save", "Save MEMORY.md"), m.saving || !dirty).Clicked() && dirty {
-				a.botMemSave(m)
-			}
-		})
-
-		// Daily notes, newest first.
-		ui.Column(c).Gap(2).Margin(4, 0, 0, 0).Children(func() {
-			d6Xs(c, p, T("settings.bots.memory.notes", "Daily notes"))
-			notes := m.data.Notes
-			if len(notes) == 0 {
-				d6Xs(c, p, T("settings.bots.memory.noNotes", "No daily notes yet.")).Opacity(.8)
-				return
-			}
-			shown := notes
-			if !m.allNotes && len(shown) > botMemNotesShown {
-				shown = shown[:botMemNotesShown]
-			}
-			for _, n := range shown {
-				note := n
-				it := ui.ButtonBase(c.Key("mem-note-"+note.Date)).Padding(4, 6).Margin(0, -6).Radius(radiusMd).AlignItems(ui.Center).
-					Justify(ui.SpaceBetween).Gap(8).Label(note.Date)
-				if it.Hovered() {
-					it.Background(p.Muted)
-				}
-				it.Transition(colorFade(hoverDuration))
-				it.Children(func() {
-					ui.Text(c, note.Date).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Font(theme.FontMono)
-					d6Xs(c, p, botMemSize(note.Size))
-				})
-				if it.Clicked() {
-					a.botMemOpenNote(m, note.Date)
-				}
-			}
-			if !m.allNotes && len(notes) > botMemNotesShown {
-				ui.Row(c).Children(func() {
-					if d6SmButton(c.Key("mem-notes-all"), p, btnGhost, T("settings.bots.memory.showAll", "Show all ({{count}})", "count", len(notes)), false).Clicked() {
-						m.allNotes = true
-					}
-				})
-			}
-		})
-
-		// People it keeps a profile of.
+		a.botsMemoryNotes(c, p, m)
 		if len(m.data.People) > 0 {
-			ui.Column(c).Gap(4).Margin(4, 0, 0, 0).Children(func() {
-				d6Xs(c, p, T("settings.bots.memory.people", "People")+" · "+strconv.Itoa(len(m.data.People)))
-				ui.Row(c).Gap(6).Wrap().Children(func() {
+			sAreaRow(c.Key("people"), p, T("settings.bots.memory.people", "People"), "", func() {
+				ui.Row(c).Gap(sgStep6).Wrap().Children(func() {
 					for _, pr := range m.data.People {
-						ui.Box(c.Key("mem-person-"+pr.Name)).Padding(2, 8).Radius(radiusMd).Border(1, p.Border).Tooltip(pr.Path).Children(func() {
-							ui.Text(c, pr.Name).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground)
+						ui.Row(c.Key("mem-person-"+pr.Name)).Height(sgChipH).Padding(0, sgStep8).AlignItems(ui.Center).
+							Radius(mgBadgeRadius).Background(p.Muted).Tooltip(pr.Path).Children(func() {
+							ui.Text(c, pr.Name).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1)
 						})
 					}
 				})
@@ -288,22 +224,21 @@ func (a *App) botsMemorySection(c *ui.Context, p *theme.Palette, st *botsSetting
 // botsMemoryHits lists a search's results under the field.
 func (a *App) botsMemoryHits(c *ui.Context, p *theme.Palette, m *botMemState) {
 	T := i18n.T
-	ui.Column(c.Key("mem-hits")).Gap(2).Children(func() {
+	ui.Column(c.Key("mem-hits")).Gap(sgStep6).Children(func() {
 		switch {
 		case m.searching:
-			ic := ui.Icon(c, siLoaderCircle).Size(13, 13).TextColor(p.MutedForeground)
-			g4Spin(ic, ic)
+			sgSpinner(c, p, 13)
 			return
 		case m.searchErr != "":
 			ui.Text(c, m.searchErr).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive)
 			return
 		case len(m.hits) == 0:
-			d6Xs(c, p, T("settings.bots.memory.noResults", "Nothing found."))
+			ui.Text(c, T("settings.bots.memory.noResults", "Nothing found.")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 			return
 		}
 		for i, h := range m.hits {
-			ui.Row(c.Key("hit-"+strconv.Itoa(i))).Gap(8).AlignItems(ui.Start).Padding(3, 0).Children(func() {
-				d6Xs(c, p, botMemHitWhere(h)).Font(theme.FontMono).Shrink(0).Width(110).MaxLines(1).Ellipsis("…")
+			ui.Row(c.Key("hit-" + strconv.Itoa(i))).Gap(sgInlineX).AlignItems(ui.Start).Children(func() {
+				ui.Text(c, botMemHitWhere(h)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0).Width(110).MaxLines(1).Ellipsis("…")
 				ui.Text(c, botMemHitText(h)).Selectable().FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).
 					Grow(1).Shrink(1).MinWidth(0).MaxLines(2).Ellipsis("…")
 			})
@@ -319,8 +254,7 @@ func (a *App) botsMemoryNoteDialog(c *ui.Context, p *theme.Palette, m *botMemSta
 		g4AlertHeader(c, p, m.noteDate, nil)
 		ui.Scroll(c.Key("mem-note-body")).AlignSelf(ui.Stretch).Shrink(1).MinHeight(0).Children(func() {
 			if m.noteLoading {
-				ic := ui.Icon(c, siLoaderCircle).Size(13, 13).TextColor(p.MutedForeground)
-				g4Spin(ic, ic)
+				sgSpinner(c, p, 13)
 				return
 			}
 			ui.Text(c, m.noteText).Selectable().FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).FillWidth()
@@ -330,5 +264,87 @@ func (a *App) botsMemoryNoteDialog(c *ui.Context, p *theme.Palette, m *botMemSta
 				m.note.open = false
 			}
 		})
+	})
+}
+
+// botsMemoryText is MEMORY.md, with its Save once it differs.
+func (a *App) botsMemoryText(c *ui.Context, p *theme.Palette, m *botMemState) {
+	T := i18n.T
+	sBlock(c, p, func() {
+		ui.Column(c).Gap(sgFieldY).Children(func() {
+			if m.err != "" {
+				ui.Text(c, m.err).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive)
+			}
+			botsArea(c.Key("mem-md"), p, &m.draft, T("settings.bots.memory.placeholder", "What this bot should always remember…")).Label("MEMORY.md")
+			if m.draft == m.data.Memory {
+				return
+			}
+			ui.Row(c).Justify(ui.End).Children(func() {
+				if sButton(c.Key("mem-save"), p, btnPrimary, T("settings.bots.memory.save", "Save MEMORY.md"), m.saving).Clicked() {
+					a.botMemSave(m)
+				}
+			})
+		})
+	})
+}
+
+// botsMemorySearch looks through this bot's memory only.
+func (a *App) botsMemorySearch(c *ui.Context, p *theme.Palette, m *botMemState) {
+	T := i18n.T
+	sBlock(c, p, func() {
+		ui.Column(c).Gap(sgFieldY).Children(func() {
+			in := g3ShellInput(c.Key("mem-q"), p, &m.q, T("settings.bots.memory.searchPlaceholder", "Search this bot's memory")).FillWidth()
+			if in.Submitted() {
+				a.botMemSearch(m)
+			}
+			if strings.TrimSpace(m.q) == "" && m.searched != "" {
+				m.searched, m.hits, m.searchErr = "", nil, ""
+			}
+			if m.searched != "" {
+				a.botsMemoryHits(c, p, m)
+			}
+		})
+	})
+}
+
+// botsMemoryNotes is the daily notes, newest first; a click reads one.
+func (a *App) botsMemoryNotes(c *ui.Context, p *theme.Palette, m *botMemState) {
+	T := i18n.T
+	notes := m.data.Notes
+	if len(notes) == 0 {
+		sRow(c.Key("notes"), p, T("settings.bots.memory.notes", "Daily notes"), "", func() {
+			sValue(c, p, T("settings.bots.memory.noNotes", "None yet"))
+		})
+		return
+	}
+	sAreaRow(c.Key("notes"), p, T("settings.bots.memory.notes", "Daily notes"), "", func() {
+		shown := notes
+		if !m.allNotes && len(shown) > botMemNotesShown {
+			shown = shown[:botMemNotesShown]
+		}
+		ui.Column(c).Margin(0, -sgStep8).Children(func() {
+			for _, n := range shown {
+				it := ui.ButtonBase(c.Key("mem-note-"+n.Date)).FillWidth().Padding(sgStep4, sgStep8).Radius(radiusMd).AlignItems(ui.Center).
+					Justify(ui.SpaceBetween).Gap(sgInlineX).Label(n.Date)
+				if it.Hovered() {
+					it.Background(rowHover(p))
+				}
+				it.Transition(colorFade(hoverDuration))
+				it.Children(func() {
+					ui.Text(c, n.Date).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
+					ui.Text(c, botMemSize(n.Size)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+				})
+				if it.Clicked() {
+					a.botMemOpenNote(m, n.Date)
+				}
+			}
+		})
+		if len(shown) < len(notes) {
+			ui.Row(c).Children(func() {
+				if sButton(c.Key("mem-notes-all"), p, btnGhost, T("settings.bots.memory.showAll", "Show all ({{count}})", "count", len(notes)), false).Clicked() {
+					m.allNotes = true
+				}
+			})
+		}
 	})
 }

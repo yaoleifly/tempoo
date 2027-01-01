@@ -44,9 +44,6 @@ type g5Btn struct {
 	fg *ui.Color
 }
 
-// g5BtnFgKey keys a g5-style label colour fade (settings_whisper.go).
-type g5BtnFgKey struct{}
-
 // g5Button is a Button at the Settings density, drawn by mgBtn. With no
 // label it is the square icon button, its title the tooltip; a text
 // color override (fg, the destructive text-*) makes it the danger button.
@@ -255,7 +252,6 @@ func g5Dot(c *ui.Context, col ui.Color) ui.Element {
 
 // g5Tailwind colors the tabs use (Tailwind v4's oklch palette as sRGB).
 var (
-	g5Red500    = ui.Hex("#b37c77")
 	g5Green500  = ui.Hex("#88b08d")
 	g5Green600  = ui.Hex("#729675")
 	g5Green400  = ui.Hex("#96c1a0")
@@ -265,13 +261,8 @@ var (
 	g5Amber500  = ui.Hex("#cba887")
 	g5Amber600  = ui.Hex("#b28a71")
 	g5Gray50    = ui.Hex("#f9fafb")
-	g5Gray300   = ui.Hex("#d1d5dc")
-	g5Gray400   = ui.Hex("#99a1af")
-	g5Gray600   = ui.Hex("#4a5565")
 	g5Gray800   = ui.Hex("#1e2939")
 	g5Blue500   = ui.Hex("#7089b0")
-	g5Blue600   = ui.Hex("#60769f")
-	g5Indigo500 = ui.Hex("#747ba8")
 	g5Purple500 = ui.Hex("#927eab")
 	g5Orange500 = ui.Hex("#c0907b")
 )
@@ -279,15 +270,6 @@ var (
 // g5Card is sCard with Card's own p-* overridden (the density keeps
 // 1.25rem): the same surface.
 func g5Card(c *ui.Context, p *theme.Palette, fn func()) ui.Element { return sCard(c, p, fn) }
-
-// g5Hdr is a card header: flex items-center gap-N of a 20px muted icon
-// and an h3 text-lg font-medium.
-func g5Hdr(c *ui.Context, p *theme.Palette, icon *ui.SVG, title string, gap float32) ui.Element {
-	return ui.Row(c).Gap(gap).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, icon).Size(20, 20).TextColor(p.MutedForeground).Shrink(0)
-		sH3(c, p, title, 0)
-	})
-}
 
 // g5Alert is an AlertDialog's state: open, and the presence that keeps it
 // built through its exit.
@@ -317,7 +299,7 @@ func g5AlertDialog(c *ui.Context, p *theme.Palette, st *g5Alert, title, desc, ca
 		bg := ui.Box(c.Key("g5-alert-bg")).Absolute().Left(0).Top(0).Size(ww, wh).Background(lightScrim(ui.RGBA(0, 0, 0, 0.5)))
 		bg.Opacity(st.bg.progress(bg, open, dialogDuration, cssEaseOut)) // magpie's veil
 		const w = 416
-		panel := ui.Column(c.Key("g5-alert")).Absolute().Width(w).Left((ww-w)/2).Padding(sgStep20).Gap(sgStep12).
+		panel := ui.Column(c.Key("g5-alert")).Absolute().Width(w).Left((ww-w)/2).Padding(sgDialogPad).Gap(sgStep12).
 			Radius(8.125).Background(p.Background).Border(1, p.Border).
 			Shadow(n1DlgShadow(p.Dark))
 		// top-[50%] translate-y-[-50%]: centered on its own height.

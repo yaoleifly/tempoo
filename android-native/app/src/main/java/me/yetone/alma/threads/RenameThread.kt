@@ -97,3 +97,52 @@ fun RenameThreadSheet(app: AppModel, draft: RenameDraft, onChange: (RenameDraft)
         }
     }
 }
+
+@Composable
+internal fun RenameSmartCategorySheet(
+    category: SmartCategory?,
+    text: String,
+    onTextChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onRename: (SmartCategory, String) -> Unit,
+) {
+    val cat = category ?: return
+    val trimmed = text.trim()
+
+    fun save() {
+        if (trimmed.isEmpty()) return
+        onDismiss()
+        Haptics.selection()
+        onRename(cat, trimmed)
+    }
+
+    IosSheet(onDismiss = onDismiss, background = Theme.Surface.grouped, medium = true) {
+        Box(Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 16.dp)) {
+            Box(Modifier.align(Alignment.CenterStart)) { NavTextButton("Cancel") { onDismiss() } }
+            Box(Modifier.align(Alignment.Center)) { NavTitle("Rename Category") }
+            Box(Modifier.align(Alignment.CenterEnd)) {
+                NavTextButton("Rename", enabled = trimmed.isNotEmpty() && trimmed != cat.name, weight = FontWeight.SemiBold) { save() }
+            }
+        }
+        Column(Modifier.padding(top = 42.dp)) {
+            IosSection {
+                val focus = remember { FocusRequester() }
+                LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                IosRow(separator = false) {
+                    Box(Modifier.weight(1f)) {
+                        if (text.isEmpty()) T("Category name", IosFont.body, Sys.tertiaryLabel, maxLines = 1)
+                        BasicTextField(
+                            text, onTextChange,
+                            Modifier.fillMaxWidth().focusRequester(focus),
+                            singleLine = true,
+                            textStyle = IosFont.body.copy(color = Theme.Text.primary),
+                            cursorBrush = SolidColor(Theme.accent),
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { save() }),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

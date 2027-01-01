@@ -1,8 +1,7 @@
 package app
 
-// ChatMessageEndResources: the cards after a reply, as EndResourceCards
-// lays them out (columns of at least w5ResColMin, gap-2, mt-4) and
-// EndResourceCard draws them:
+// ChatMessageEndResources: the cards after a reply, rows on one surface
+// (reply_rows.go):
 //   - website resources (skill-supplied, type website with a target): a
 //     Globe card that opens the address (http(s) in the browser, else the
 //     path in its app); menu Open / Copy link ("Link copied");
@@ -11,8 +10,7 @@ package app
 //     tree), the arrow is its own button opening it in the OS app, and the
 //     menu starts with "Review in sidebar"; without one, a click opens it
 //     in the OS app;
-//   - workspace-relative tool paths join the workspace (toAbsolutePath),
-//     and files under it carry the blue "Project" badge.
+//   - workspace-relative tool paths join the workspace (toAbsolutePath).
 
 import (
 	"path"
@@ -141,105 +139,15 @@ func (a *App) w5Resources(c *ui.Context, p *theme.Palette, id string, d *msgDeri
 	}
 }
 
-// w5ResCards is EndResourceCards: the reply's cards in as many columns
-// as fit at w5ResColMin each. The columns are counted from the width, not
-// the cards: a lone card keeps a column's width instead of stretching
-// across the chat with its arrow stranded at the far edge.
+// w5ResCards is the reply's files and pages, a row each (reply_rows.go).
 func (a *App) w5ResCards(c *ui.Context, p *theme.Palette, list []msgResource, ws string) {
-	grid := ui.Column(c.Key("w5res")).Margin(16.3, 0, 0, 0).Gap(w5ResGap).AlignSelf(ui.Stretch)
-	cols := w5ResCols(grid.Bounds().W)
-	grid.Children(func() {
-		for i := 0; i < len(list); i += cols {
-			ui.Row(c).Gap(w5ResGap).Children(func() {
-				for j := i; j < i+cols; j++ {
-					cell := ui.Box(c).Grow(1).Basis(0).MinWidth(0)
-					if j < len(list) {
-						r := list[j]
-						cell.Children(func() { a.w5ResourceCard(c, p, r, ws) })
-					}
-				}
-			})
+	replyRows(c.Key("w5res"), p, len(list), func(i int) {
+		if r := list[i]; r.typ == "website" {
+			a.w5WebsiteCard(c.Key(i), p, r)
+		} else {
+			a.w5FileCard(c.Key(i), p, r, ws)
 		}
 	})
-}
-
-// w5ResColMin is the narrowest an end card's column gets: room for a file
-// name, its badge and a one-line description.
-const w5ResColMin, w5ResGap = 300, 6.5
-
-// w5ResCols is how many columns of at least w5ResColMin fit in w, however
-// few cards there are to fill them.
-func w5ResCols(w float32) int {
-	if w <= 0 {
-		return 1
-	}
-	return max(1, int((w+w5ResGap)/(w5ResColMin+w5ResGap)))
-}
-
-// w5ResourceCard is EndResourceCard.
-func (a *App) w5ResourceCard(c *ui.Context, p *theme.Palette, r msgResource, ws string) {
-	if r.typ == "website" {
-		a.w5WebsiteCard(c, p, r)
-		return
-	}
-	a.w5FileCard(c, p, r, ws)
-}
-
-// w5CardShell is CardShell: the card button (whole-card click), the icon
-// box, title (and badge), subtitle and the trailing arrow, its own button
-// when onArrow is set.
-func (a *App) w5CardShell(c *ui.Context, p *theme.Palette, icon func(), title, titleAttr string, badge func(), sub, aria string,
-	onOpen, onArrow func(), arrowLabel string, menu func(m *ui.Menu)) {
-	b := ui.ButtonBase(c).Padding(8.125, 9.75, 8.125, 8.125).Gap(9.75).AlignItems(ui.Center).Radius(9.75).
-		Border(1, p.Border).Shadow(0, 1, 2, 0, ui.Hex("#000000").Alpha(.05)).Label(aria).AlignSelf(ui.Stretch)
-	hov := b.Hovered()
-	bg := p.Card.Alpha(.5)
-	if hov {
-		bg = p.Muted.Alpha(.5)
-	}
-	b.Background(bg).Transition(colorFade(hoverDuration))
-	arrowHit := false
-	b.ContextMenu(menu)
-	b.Children(func() {
-		ui.Row(c).Size(30, 30).Shrink(0).Radius(radiusMd).Background(p.Muted).Justify(ui.Center).AlignItems(ui.Center).Children(icon)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				ui.Text(c, title).FontSize(13).LineHeight(1.25).FontWeight(500).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0).Tooltip(titleAttr)
-				if badge != nil {
-					badge()
-				}
-			})
-			if sub != "" {
-				ui.Text(c, sub).FontSize(11.5).LineHeight(1.25).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Margin(2.4375, 0, 0, 0)
-			}
-		})
-		fg := p.MutedForeground.Alpha(.4)
-		if hov {
-			fg = p.MutedForeground
-		}
-		if onArrow == nil {
-			ui.Icon(c, msgIcArrowUpRight).Size(13, 13).Shrink(0).TextColor(fadeColor(b, "arrow", fg, hoverDuration))
-			return
-		}
-		// -mr-1 size-7 rounded-md; hover: text-foreground bg-foreground/6%.
-		ar := ui.ButtonBase(c.Key("w5arrow")).Size(22.75, 22.75).Shrink(0).Margin(0, -3.25, 0, 0).Radius(radiusMd).
-			Justify(ui.Center).AlignItems(ui.Center).Label(arrowLabel).Tooltip(arrowLabel)
-		abg := p.Foreground.Alpha(0)
-		if ar.Hovered() {
-			fg, abg = p.Foreground, p.Foreground.Alpha(.06)
-		}
-		ar.Background(abg).Transition(colorFade(hoverDuration))
-		if ar.Clicked() {
-			arrowHit = true
-			onArrow()
-		}
-		ar.Children(func() {
-			ui.Icon(c, msgIcArrowUpRight).Size(13, 13).TextColor(fadeColor(ar, "arrow", fg, hoverDuration))
-		})
-	})
-	if b.Clicked() && !arrowHit {
-		onOpen()
-	}
 }
 
 // w5FileActs is what a file's card, or its row in the list of changes,
@@ -249,6 +157,7 @@ type w5FileActs struct {
 	inWs, isDir bool
 	open        func() // a click on the card
 	arrow       func() // its arrow, nil when the click does the same
+	arrowIcon   *ui.SVG
 	arrowLabel  string
 	menu        func(m *ui.Menu)
 }
@@ -302,19 +211,20 @@ func (a *App) w5FileActsOf(c *ui.Context, path, ws string) w5FileActs {
 		}
 	}
 	var onArrow func()
+	arrowIcon := msgIcArrowUpRight
 	arrowLabel := i18n.T("chat.endResource.openInApp", "Open in default app")
 	if canReview {
 		onOpen = openInSidebar
 		if webFileUI {
 			if !isDir {
 				onArrow = downloadFile
-				arrowLabel = webDownloadLabel()
+				arrowIcon, arrowLabel = artXIDownload, webDownloadLabel()
 			}
 		} else {
 			onArrow = openExternally
 		}
 	}
-	return w5FileActs{rel: rel, inWs: inWs, isDir: isDir, open: onOpen, arrow: onArrow, arrowLabel: arrowLabel, menu: func(mn *ui.Menu) {
+	return w5FileActs{rel: rel, inWs: inWs, isDir: isDir, open: onOpen, arrow: onArrow, arrowIcon: arrowIcon, arrowLabel: arrowLabel, menu: func(mn *ui.Menu) {
 		if canReview && mn.Item(i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar")).Chosen() {
 			openInSidebar()
 		}
@@ -341,7 +251,7 @@ func (a *App) w5FileActsOf(c *ui.Context, path, ws string) w5FileActs {
 	}}
 }
 
-// w5FileCard is FileResourceCard.
+// w5FileCard is a file's row.
 func (a *App) w5FileCard(c *ui.Context, p *theme.Palette, r msgResource, ws string) {
 	path := r.path
 	title := r.title
@@ -350,48 +260,33 @@ func (a *App) w5FileCard(c *ui.Context, p *theme.Palette, r msgResource, ws stri
 	}
 	kind := msgFileKind(path)
 	act := a.w5FileActsOf(c, path, ws)
-	sub := r.desc
-	if ext := strings.ToUpper(msgExt(path)); sub == "" && ext != "" {
-		switch kind {
-		case "artifactDocument", "document", "pdf":
-			sub = i18n.T("chat.endResource.documentFileType", "Document · {{extension}}", "extension", ext)
-		case "spreadsheet":
-			sub = i18n.T("chat.endResource.spreadsheetFileType", "Spreadsheet · {{extension}}", "extension", ext)
-		case "presentation":
-			sub = i18n.T("chat.endResource.presentationFileType", "Slides · {{extension}}", "extension", ext)
-		case "image":
-			sub = i18n.T("chat.endResource.imageFileType", "Image · {{extension}}", "extension", ext)
-		case "folder":
-			sub = i18n.T("chat.endResource.archiveFileType", "Archive · {{extension}}", "extension", ext)
-		}
-	}
-	if sub == "" {
-		if i := strings.LastIndexAny(path, "/\\"); i > 0 {
-			sub = path[:i]
-		}
-	}
-	loc := msgLocation(path)
-	if loc == "" || loc == "global" {
-		// classifyResourceLocation: temp, then project, then global.
-		if act.inWs {
-			loc = "project"
-		}
-	}
-	iconKind := kind
 	if act.isDir && !artIsBundleExt(path) {
-		iconKind = "folder"
-	}
-	var badge func()
-	if loc != "" {
-		badge = func() { a.msgLocationBadge(c, p, loc) }
+		kind = "folder"
 	}
 	tip := path
 	if tip == "" {
 		tip = title
 	}
-	a.w5CardShell(c, p, func() { ui.Image(c, msgFileIcon(iconKind)).Size(18, 18) }, title, tip, badge, sub,
-		i18n.T("chat.endResource.openResource", "Open {{filename}}", "filename", title), act.open, act.arrow,
-		act.arrowLabel, act.menu)
+	place := replyFileLoc(path, title, hdcHome())
+	it := replyItem{
+		mark:    func() { ui.Image(c, msgFileIcon(kind)).Size(replyMark, replyMark) },
+		title:   title,
+		tip:     func(t ui.Element) { t.Tooltip(tip) },
+		place:   place,
+		caption: strings.TrimSpace(r.desc),
+		label:   i18n.T("chat.endResource.openResource", "Open {{filename}}", "filename", title),
+		about:   place,
+		menu:    act.menu,
+	}
+	if act.arrow != nil {
+		it.act = &replyAction{icon: act.arrowIcon, label: act.arrowLabel, run: act.arrow}
+	}
+	if !webFileUI && !act.isDir && !a.rcRemote() && !a.artWorkspaceIsRemote(a.artS()) {
+		it.state = replyFileSize(c, p, path)
+	}
+	if replyRowView(c, p, it) {
+		act.open()
+	}
 }
 
 // w5InOutputs is the Outputs tab's name for the file at abs, "" when the
@@ -465,16 +360,12 @@ func (a *App) w5ArtAfterReveal(s *artState, path string) {
 	a.artSetExplorerCollapsed(s, true)
 }
 
-// w5WebsiteCard is WebsiteResourceCard.
+// w5WebsiteCard is a page's row.
 func (a *App) w5WebsiteCard(c *ui.Context, p *theme.Palette, r msgResource) {
 	u := r.target
 	title := r.title
 	if title == "" {
 		title = u
-	}
-	sub := r.desc
-	if sub == "" {
-		sub = i18n.T("chat.endResource.websiteSubtitle", "Website")
 	}
 	open := func() {
 		if u == "" || !mygo.App.IsReady() {
@@ -486,8 +377,16 @@ func (a *App) w5WebsiteCard(c *ui.Context, p *theme.Palette, r msgResource) {
 		}
 		_ = a.rcOpenPath(u) // rc_files.go
 	}
-	a.w5CardShell(c, p, func() { ui.Icon(c, srcIcGlobe).Size(18, 18).TextColor(p.MutedForeground) }, title, u, nil, sub,
-		i18n.T("chat.endResource.openResource", "Open {{filename}}", "filename", title), open, nil, "", func(mn *ui.Menu) {
+	place := i18n.T("chat.endResource.websiteSubtitle", "Website")
+	if replyRowView(c, p, replyItem{
+		mark:    func() { ui.Icon(c, srcIcGlobe).Size(replyMark, replyMark).TextColor(p.MutedForeground) },
+		title:   title,
+		tip:     func(t ui.Element) { t.Tooltip(u) },
+		place:   place,
+		caption: strings.TrimSpace(r.desc),
+		label:   i18n.T("chat.endResource.openResource", "Open {{filename}}", "filename", title),
+		about:   place,
+		menu: func(mn *ui.Menu) {
 			if mn.Item(i18n.T("chat.endResource.openInApp", "Open in default app")).Chosen() {
 				open()
 			}
@@ -495,5 +394,8 @@ func (a *App) w5WebsiteCard(c *ui.Context, p *theme.Palette, r msgResource) {
 			if mn.Item(i18n.T("chat.endResource.copyLink", "Copy link")).Chosen() && u != "" {
 				c.WriteClipboard(u)
 			}
-		})
+		},
+	}) {
+		open()
+	}
 }

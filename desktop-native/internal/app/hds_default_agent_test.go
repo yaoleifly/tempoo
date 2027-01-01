@@ -156,7 +156,7 @@ func TestHdsDefaultAgentSettingsRowAndActions(t *testing.T) {
 	a.hds.creating = nil
 	a.navigate(herdr.PaneRoute(herdr.LocalHostID, "p1"))
 	frames(4)
-	tip := "New Claude Code chat (right-click for menu)"
+	tip := "New Claude Code chat in alma (right-click for menu)"
 	if err := tt.Click(tip); err != nil {
 		t.Fatalf("click default new tab button %q: %v (texts=%v)", tip, err, tt.Texts())
 	}
@@ -192,7 +192,7 @@ func TestHdsDefaultAgentSettingsRowAndActions(t *testing.T) {
 	}
 	a.hds.nc.open = false
 	frames(3)
-	codexTip := "New Codex chat (right-click for menu)"
+	codexTip := "New Codex chat in alma (right-click for menu)"
 	if err := tt.Click(codexTip); err != nil {
 		t.Fatalf("click uninstalled default button %q: %v", codexTip, err)
 	}

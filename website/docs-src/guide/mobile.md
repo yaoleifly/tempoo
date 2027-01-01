@@ -45,5 +45,6 @@ Importing a backup keeps the computer's own pairing: a computer restored from an
 - See every herdr agent, which ones need you, and answer them
 - Notifications when a reply finishes or an agent is waiting
 - Quota Left: what remains of each subscription signed in on the computer, and when it resets (Settings, or More in the agents list)
+- Voice input: understood on the phone itself, or by the speech service set up in Alma on your computer, when you choose Your computer in its settings
 - Usage: the tokens and estimated cost of your Alma chats, by provider and by model; coding agents' own sessions are not counted
 - Remote Screen: see and control the computer's screen, on macOS, Windows or Linux

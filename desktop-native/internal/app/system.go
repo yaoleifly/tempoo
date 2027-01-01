@@ -62,9 +62,8 @@ func setDockVisible(v bool) {
 	}
 }
 
-// setTrayVisible, setAutoStart and setAppIcon act on the running app
+// setAutoStart and setAppIcon act on the running app
 // (menus_sys.go).
-func setTrayVisible(v bool) { menusSetTrayVisible(v) }
-func setAutoStart(v bool)   { menusSetAutoStart(v) }
-func setAppIcon(k string)   { theme.SetAppIcon(k); menusSetAppIcon(k); go appIconSync(k, true) }
+func setAutoStart(v bool)       { menusSetAutoStart(v) }
+func setAppIcon(k string)       { theme.SetAppIcon(k); menusSetAppIcon(k); go appIconSync(k, true) }
 func setTrayIconStyle(s string) { menusSetTrayIconStyle(s) }

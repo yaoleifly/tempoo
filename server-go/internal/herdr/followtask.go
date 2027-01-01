@@ -42,6 +42,18 @@ type TaskFollowOptions struct {
 	// the hub.
 	SendRetry func(paneID string) error
 
+	// AutoResumeOn reports whether Settings -> General -> "Resume after usage limits" is enabled.
+	AutoResumeOn func() bool
+	// ScheduledResume returns an active auto-resume timer for paneID, if any.
+	ScheduledResume func(paneID string) *ScheduledResume
+	// AutoFailover automatically hands a blocked watched pane off to the best
+	// available alternate account/agent and transfers its watch. Returns the
+	// new pane id on success or ErrNoFailoverCandidate when none is available.
+	AutoFailover func(watch *jsonx.Object, sig *FailoverSignal) (newPane string, err error)
+	// ListCandidates returns ranked viable and skipped failover candidates for
+	// paneID so StopBrief can surface them when automatic failover did not run.
+	ListCandidates func(paneID string) (viable, skipped []FailoverCandidate)
+
 	// DataDir holds transport-retries.jsonl ("" for none).
 	DataDir string
 	// Now is Date.now (nil: the clock); After is setTimeout and gives back
@@ -58,14 +70,31 @@ type followTimer struct{ cancel func() }
 type TaskFollow struct {
 	o TaskFollowOptions
 
-	mu          sync.Mutex
-	stopTimers  map[string]*followTimer
-	retryTimers map[string]*followTimer
+	mu               sync.Mutex
+	stopTimers       map[string]*followTimer
+	retryTimers      map[string]*followTimer
+	failoverInFlight map[string]bool
 }
 
 // NewTaskFollow is the following, with o.
 func NewTaskFollow(o TaskFollowOptions) *TaskFollow {
-	return &TaskFollow{o: o, stopTimers: map[string]*followTimer{}, retryTimers: map[string]*followTimer{}}
+	return &TaskFollow{
+		o:                o,
+		stopTimers:       map[string]*followTimer{},
+		retryTimers:      map[string]*followTimer{},
+		failoverInFlight: map[string]bool{},
+	}
+}
+
+// CancelTimers cancels any pending stop or transport-retry timers for pane.
+func (f *TaskFollow) CancelTimers(pane string) {
+	if f == nil || pane == "" {
+		return
+	}
+	f.mu.Lock()
+	take(f.stopTimers, pane)
+	take(f.retryTimers, pane)
+	f.mu.Unlock()
 }
 
 func (f *TaskFollow) now() float64 {
@@ -243,28 +272,100 @@ func (f *TaskFollow) waitsOnItself(pane string) bool {
 }
 
 // stopOf is what the personal agent is told of a stop: the chat's last
-// words, a question it waits on, and the choice on its screen.
+// words, a question it waits on, the choice on its screen, and any detected
+// account/usage failover signal.
 func (f *TaskFollow) stopOf(watch *jsonx.Object, status string) TaskStop {
 	pane, _ := watch.Val("paneId").(string)
 	items, _ := f.items(pane)
 	question, _ := PendingQuestion(items)
+	reply, _ := LastReply(items)
+	var paneObj *jsonx.Object
+	if f.o.PaneSession != nil {
+		paneObj = f.o.PaneSession(pane)
+	}
+	var sched *ScheduledResume
+	if f.o.ScheduledResume != nil {
+		sched = f.o.ScheduledResume(pane)
+	}
 	var prompt *pendingPrompt
-	if status == "blocked" || question != "" {
-		screen := ""
-		if f.o.ReadScreen != nil {
-			if s, err := f.o.ReadScreen(pane); err == nil {
-				screen = s
-			}
+	screen := ""
+	if (status == "blocked" || question != "") && f.o.ReadScreen != nil {
+		if s, err := f.o.ReadScreen(pane); err == nil {
+			screen = s
 		}
+	}
+	if status == "blocked" || question != "" {
 		prompt = parsePrompt(screen)
 	}
-	reply, _ := LastReply(items)
-	return TaskStop{Watch: watch, Status: status, LastReply: reply, Question: question, Prompt: prompt}
+	nowT := time.UnixMilli(int64(f.now()))
+	sig := DetectFailoverSignal(paneObj, reply, screen, sched, nowT)
+	return TaskStop{Watch: watch, Status: status, LastReply: reply, Question: question, Prompt: prompt, FailoverSignal: sig}
+}
+
+func (f *TaskFollow) autoResumeEnabled() bool {
+	if f.o.AutoResumeOn == nil {
+		return true
+	}
+	return f.o.AutoResumeOn()
+}
+
+// handleFailover evaluates a stop's FailoverSignal. It returns handled=true
+// when the pane should stay silent (either waiting on a short auto-resume
+// timer or successfully handed off to a backup agent/account). Otherwise it
+// enriches stop with candidate details and returns handled=false so OnStop
+// notifies the owning Personal Agent or Bot.
+func (f *TaskFollow) handleFailover(pane string, watch *jsonx.Object, stop *TaskStop) (handled bool) {
+	sig := stop.FailoverSignal
+	if sig == nil {
+		return false
+	}
+	nowT := time.UnixMilli(int64(f.now()))
+	dec := EvaluateFailover(sig, f.autoResumeEnabled(), nowT)
+	switch dec.Action {
+	case "wait_resume":
+		f.log("[HerdrFollow] %s: %s; waiting instead of handoff", pane, dec.Reason)
+		return true
+	case "handoff":
+		// Local panes with remaining automatic handoff budget fail over silently.
+		if f.o.AutoFailover != nil && MachineOf(fromCoreID(pane)) == "" {
+			if watchHandoffCount(watch) >= MaxAutoHandoffs {
+				stop.AutoFailoverError = "reached the maximum of " + jsonx.FormatNumber(float64(MaxAutoHandoffs)) + " automatic handoffs on this task"
+			} else {
+				f.mu.Lock()
+				busy := f.failoverInFlight[pane]
+				if !busy {
+					f.failoverInFlight[pane] = true
+				}
+				f.mu.Unlock()
+				if busy {
+					return true
+				}
+				newPane, err := f.o.AutoFailover(watch, sig)
+				f.mu.Lock()
+				delete(f.failoverInFlight, pane)
+				f.mu.Unlock()
+				if err == nil && newPane != "" {
+					f.CancelTimers(pane)
+					f.log("[HerdrFailover] %s: auto-handed off (%s) to %s", pane, dec.Reason, newPane)
+					return true
+				}
+				if err != nil && !errors.Is(err, ErrNoFailoverCandidate) {
+					stop.AutoFailoverError = err.Error()
+					f.log("[HerdrFailover] %s: auto-handoff failed (%v); escalating to follower", pane, err)
+				}
+			}
+		}
+		if f.o.ListCandidates != nil {
+			stop.FailoverCandidates, stop.FailoverSkipped = f.o.ListCandidates(pane)
+		}
+		return false
+	}
+	return false
 }
 
 // taskStopped is taskStopped: the stop to hand on, ok=false for none (the
-// chat moved on, closed, lost its folder, is no longer followed, or is
-// being retried).
+// chat moved on, closed, lost its folder, is no longer followed, is being
+// retried, is waiting on a short auto-resume, or was automatically handed off).
 func (f *TaskFollow) taskStopped(pane, status string) (TaskStop, bool) {
 	if s, ok := f.paneStatus(pane); !ok || s != status {
 		return TaskStop{}, false
@@ -272,15 +373,33 @@ func (f *TaskFollow) taskStopped(pane, status string) (TaskStop, bool) {
 	if f.workspaceGone(pane) {
 		return TaskStop{}, false
 	}
-	if f.o.Watches.Get(pane) == nil {
+	watch := f.o.Watches.Get(pane)
+	if watch == nil {
 		return TaskStop{}, false
+	}
+	// Check for usage-limit / logged-out / banned / billing failures first so
+	// short limits wait for auto-resume and long/fatal errors fail over cleanly
+	// without counting as ordinary stops or transport retries.
+	prelim := f.stopOf(watch, status)
+	if prelim.FailoverSignal != nil {
+		if f.handleFailover(pane, watch, &prelim) {
+			return TaskStop{}, false
+		}
+		// Auto-failover didn't handle it (no candidate / cap reached / error):
+		// count the stop and hand off to the owning agent via StopBrief.
+		counted := f.o.Watches.Stopped(pane)
+		if counted == nil {
+			return TaskStop{}, false
+		}
+		prelim.Watch = counted
+		return prelim, true
 	}
 	// A turn cut off by a dropped connection is sent "继续" again, a little
 	// later each time, before anyone is told: the personal agent hears of
 	// it only once the retries are used up.
 	var transportError *TransportFailure
 	if status != "blocked" {
-		step := f.o.Retries.OnStop(pane, f.lastReplyOf(pane))
+		step := f.o.Retries.OnStop(pane, prelim.LastReply)
 		if step != nil && step.Retry {
 			f.scheduleRetry(pane, step.Error, step.Attempt, step.DelayMS)
 			return TaskStop{}, false
@@ -290,15 +409,15 @@ func (f *TaskFollow) taskStopped(pane, status string) (TaskStop, bool) {
 			f.logRetry(pane, retryEntry{attempt: step.Retries, err: step.Error, hasErr: true, outcome: "gave up: the user is told"})
 		}
 	}
-	watch := f.o.Watches.Stopped(pane)
-	if watch == nil {
+	counted := f.o.Watches.Stopped(pane)
+	if counted == nil {
 		return TaskStop{}, false
 	}
-	stop := f.stopOf(watch, status)
+	prelim.Watch = counted
 	if transportError != nil {
-		stop.TransportError = transportError
+		prelim.TransportError = transportError
 	}
-	return stop, true
+	return prelim, true
 }
 
 func (f *TaskFollow) scheduleRetry(pane, err string, attempt int, delayMS float64) {
@@ -423,6 +542,12 @@ func (f *TaskFollow) CheckIdle() {
 		if has {
 			minutes = jsRound((f.now() - jsonx.ToNumber(since)) / 60_000)
 		}
+		prelim := f.stopOf(w, status)
+		if prelim.FailoverSignal != nil {
+			if f.handleFailover(pane, w, &prelim) {
+				continue
+			}
+		}
 		watch := f.o.Watches.CheckedOn(pane)
 		if watch == nil {
 			continue
@@ -431,10 +556,10 @@ func (f *TaskFollow) CheckIdle() {
 		if !nullish(watch, "nudgeMs") {
 			nudge = jsonx.ToNumber(watch.Val("nudgeMs"))
 		}
-		stop := f.stopOf(watch, status)
+		prelim.Watch = watch
 		idle := jsMax(minutes, jsRound(nudge/60_000))
-		stop.IdleMinutes = &idle
-		onStop(stop)
+		prelim.IdleMinutes = &idle
+		onStop(prelim)
 	}
 }
 

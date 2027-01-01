@@ -16,29 +16,15 @@ import (
 
 const screenRelockPath = "screen.relockWhenPhoneLeaves"
 
-// screenRelockRow is the switch, as a titled field of the Advanced fold.
+// screenRelockRow is the switch, under Advanced.
 func (a *App) screenRelockRow(c *ui.Context, p *theme.Palette) {
-	s := &a.sw
-	title := i18n.T("settings.mobileRelay.relockTitle", "Lock the computer again when the phone leaves")
-	ui.Row(c.Key("screen-relock")).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgRowGapX).Children(func() {
-		ui.Text(c, title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start).
-			Shrink(1).MinWidth(0)
-		if sSwitch(c, p, title, s.on(screenRelockPath)) {
-			s.flip(screenRelockPath)
-		}
-	})
+	a.sw.toggleRow(c, p, "screen-relock", screenRelockPath,
+		i18n.T("settings.mobileRelay.relockTitle", "Lock the computer again when the phone leaves"), "", false)
 }
 
 // keepAwakeForPhonesRow is Advanced's "Keep this computer awake for the
 // phone" switch (ux22_awake.go).
 func (a *App) keepAwakeForPhonesRow(c *ui.Context, p *theme.Palette) {
-	s := &a.sw
-	title := i18n.T("settings.mobileRelay.keepAwakeTitle", "Keep this computer awake for the phone")
-	ui.Row(c.Key("mr-keep-awake")).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgRowGapX).Children(func() {
-		ui.Text(c, title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start).
-			Shrink(1).MinWidth(0)
-		if sSwitch(c, p, title, s.on(ux22KeepAwakeForPhonesPath)) {
-			s.flip(ux22KeepAwakeForPhonesPath)
-		}
-	})
+	a.sw.toggleRow(c, p, "mr-keep-awake", ux22KeepAwakeForPhonesPath,
+		i18n.T("settings.mobileRelay.keepAwakeTitle", "Keep this computer awake for the phone"), "", false)
 }

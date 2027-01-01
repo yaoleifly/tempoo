@@ -85,6 +85,82 @@ func bdDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open 
 	})
 }
 
+// bdDialogSheet is a centred settings/inspector dialog with a pinned header,
+// scrollable body on p.Background (so sGroup cards float cleanly), and pinned
+// footer separated by crisp hairlines.
+func bdDialogSheet(c *ui.Context, p *theme.Palette, key string, pres *presence, open bool, onClose func(), w float32, header, body, footer func()) {
+	if !pres.shown(open) {
+		return
+	}
+	ww, wh := c.Size()
+	ui.Overlay(c, func() {
+		root := ui.Box(c.Key(key)).Absolute().Left(0).Top(0).Right(0).Bottom(0)
+		if open {
+			root.Modal()
+		} else {
+			root.PassThrough()
+		}
+		d := bdDlgIn
+		if !open {
+			d = bdDlgOut
+		}
+		v := pres.progress(root, open, d, bdEaseOut)
+		if open && root.OverlayShortcut(0, ui.KeyEscape) {
+			onClose()
+		}
+		root.Children(func() {
+			back := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0)
+			dnFrostFade(back, v, 3, ui.RGBA(0, 0, 0, 0.3))
+			if open && back.Clicked() {
+				onClose()
+			}
+			pw := min(w, ww-26)
+			shadow := ui.RGBA(0, 0, 0, 0.22)
+			if p.Dark {
+				shadow = ui.RGBA(0, 0, 0, 0.42)
+			}
+			panel := ui.Column(c.Key("panel"))
+			h := panel.LayoutBounds().H
+			panel.Absolute().Left((ww-pw)/2).Top((wh-h)/2).Width(pw).MaxHeight(wh*0.86).Radius(radiusXl).
+				Border(1, p.Border).Background(p.Background).TextColor(p.Foreground).
+				Shadow(n1DlgShadow(p.Dark, shadow)).TransformOrigin(0.5, 0.5).Clip()
+			if h == 0 {
+				c.After(time.Millisecond)
+			}
+			if v < 1 {
+				sc := .96 + .04*v
+				panel.Opacity(v).Scale(sc, sc)
+			}
+			panel.Children(func() {
+				if header != nil {
+					ui.Column(c.Key("head")).FillWidth().Shrink(0).Background(p.Card).Children(header)
+					ui.Box(c).Height(1).FillWidth().Shrink(0).Background(p.Border.Alpha(.75))
+				}
+				ui.Scroll(c.Key("scroll")).Grow(1).Shrink(1).MinHeight(0).FillWidth().Children(body)
+				if footer != nil {
+					ui.Box(c).Height(1).FillWidth().Shrink(0).Background(p.Border.Alpha(.75))
+					ui.Row(c.Key("foot")).FillWidth().Shrink(0).Background(p.Card).Padding(12, 18).AlignItems(ui.Center).Gap(8).Children(footer)
+				}
+			})
+		})
+	})
+}
+
+func bdStepper(c *ui.Context, p *theme.Palette, key string, v *int, minV, maxV int) {
+	ui.Row(c.Key(key)).AlignItems(ui.Center).Gap(4).Shrink(0).Children(func() {
+		g := ghostIcon{w: 24, radius: radiusMd, icon: 12, fg: p.MutedForeground, hoverFg: p.Foreground}
+		g.disabled = *v <= minV
+		if g.build(c.Key(key+"-dec"), p, bdIMinus, i18n.T("board.parallelFewer", "Fewer")).Clicked() && *v > minV {
+			*v--
+		}
+		ui.Text(c, strconv.Itoa(*v)).Width(22).Shrink(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Center).FontFeatures("tnum")
+		g.disabled = *v >= maxV
+		if g.build(c.Key(key+"-inc"), p, bdIPlus, i18n.T("board.parallelMore", "More")).Clicked() && *v < maxV {
+			*v++
+		}
+	})
+}
+
 // ---- board: new, settings, delete ----
 
 func (a *App) bdOpenNewBoard() {
@@ -99,7 +175,8 @@ func (a *App) bdOpenSettings() {
 	if bd == nil {
 		return
 	}
-	st.form = bdForm{name: bd.Name, place: bdPlaceOf(bd.Workspace, bd.SpaceDir, bd.Cwd), agent: bd.Agent, model: bd.Model, parallel: bd.Parallel, pause: bd.Pause, follow: bd.Follow, archiveDone: bd.ArchiveDone, project: bd.ProjectDir != ""}
+	st.form = bdForm{name: bd.Name, place: bdPlaceOf(bd.Workspace, bd.SpaceDir, bd.Cwd), agent: bd.Agent, model: bd.Model, parallel: bd.Parallel, pause: bd.Pause, follow: bd.Follow, archiveDone: bd.ArchiveDone, worktrees: bd.Worktrees, project: bd.ProjectDir != ""}
+	bdFillVerifyForm(&st.form, bd.Verify, bd.Autopilot, bd.WorktreeBase, "")
 	bdIssuesForm(&st.form, bd.Issues)
 	bdProjectForm(&st.form, bd.ProjectSync)
 	st.settings, st.newBoard = true, false
@@ -110,7 +187,7 @@ func (a *App) bdOpenSettings() {
 // existing one, and never as true without a place to find the project by.
 func bdBoardBody(f *bdForm, name string, creating, wasProject bool) map[string]any {
 	model := strings.TrimSpace(f.model)
-	body := map[string]any{"name": name, "workspace": "", "cwd": "", "agent": f.agent, "model": model, "parallel": f.parallel, "pause": strings.TrimSpace(f.pause), "follow": f.follow, "archiveDone": f.archiveDone}
+	body := map[string]any{"name": name, "workspace": "", "cwd": "", "agent": f.agent, "model": model, "parallel": f.parallel, "pause": strings.TrimSpace(f.pause), "follow": f.follow, "archiveDone": f.archiveDone, "worktrees": f.worktrees}
 	hasPlace := strings.TrimSpace(f.place) != ""
 	if creating {
 		delete(body, "workspace")
@@ -130,6 +207,19 @@ func bdBoardBody(f *bdForm, name string, creating, wasProject bool) map[string]a
 		body["project"] = f.project
 	}
 	bdPutPlace(body, f.place)
+	if wb := strings.TrimSpace(f.worktreeBase); wb != "" {
+		body["worktreeBase"] = wb
+	} else if !creating {
+		body["worktreeBase"] = ""
+	}
+	if v := bdFormVerifySpec(f); v != nil {
+		body["verify"] = v
+	} else if !creating && f.verifyLoadedFor != "" {
+		body["verify"] = nil
+	}
+	if pol := bdFormAutopilotPolicy(f); pol != nil {
+		body["autopilot"] = pol
+	}
 	return body
 }
 
@@ -204,81 +294,155 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 	if creating {
 		title = i18n.T("board.new", "New board")
 	}
-	bdDialog(c, p, "bd-board-dlg", pres, open, close, 440, func() {
-		g4DlgHeader(c, p, title, "")
-		ui.Column(c).Gap(13).Padding(6.5, 19.5).Children(func() {
-			ui.Column(c).Gap(4.875).Children(func() {
-				bdFieldLabel(c, p, i18n.T("board.name", "Name"))
-				in := g3Input(c.Key("bd-name"), p, &f.name, i18n.T("board.namePlaceholder", "Alma 0.5"))
-				if pres.entering {
-					in.Focus()
+	tab := f.tab
+	if tab == "" {
+		if f.adv {
+			tab = "adv"
+		} else {
+			tab = "general"
+		}
+	}
+	bdDialogSheet(c, p, "bd-board-dlg", pres, open, close, 520,
+		func() {
+			ui.Row(c).FillWidth().Padding(14, 18).AlignItems(ui.Center).Gap(12).Children(func() {
+				g4Text(c, title, swTitleSize, swTitleLH, 600, p.Foreground)
+				ui.Spacer(c).Grow(1)
+				opts := []selOpt{
+					{value: "general", label: i18n.T("board.dlg.tabGeneral", "General")},
+					{value: "adv", label: i18n.T("settings.advanced.title", "Advanced")},
+					{value: "autopilot", label: i18n.T("board.runs.startAutopilot", "Autopilot")},
 				}
-				if in.Submitted() {
-					save()
+				if next, ok := sSegmented(c, p, "bd-dlg-tabs", tab, opts); ok {
+					f.tab = next
+					if next == "adv" {
+						f.adv = true
+					}
 				}
 			})
-			a.bdPlaceField(c, p, "bd-place", f, false)
-			a.bdAdvanced(c, p, "bd-adv", &f.adv, func() {
-				bdAgentChips(c, p, "bd-agent", &f.agent, a.bdInstalled(f, false))
-				a.bdModelField(c, p, "bd-model", f, false)
-				was := 0
-				if bd := st.board(); bd != nil && !creating {
-					was = bd.Parallel
-				}
-				bdParallel(c, p, &f.parallel, was)
-				if f.parallel > 0 {
-					// Hours auto-run starts nothing, a provider's peak billed
-					// higher (Discord: Nondirectional); the server reads them.
-					ui.Column(c.Key("bd-pause")).Gap(4.875).Children(func() {
-						bdFieldLabel(c, p, i18n.T("board.pauseHours", "Pause during"))
-						if g3Input(c.Key("bd-pause-in"), p, &f.pause, "14:00-18:00, 20:00-02:00").Submitted() {
-							save()
+		},
+		func() {
+			ui.Column(c.Key("bd-dlg-body")).FillWidth().Padding(14, 18, 16, 18).Gap(16).Children(func() {
+				switch tab {
+				case "adv":
+					was := 0
+					if bd := st.board(); bd != nil && !creating {
+						was = bd.Parallel
+					}
+					sGroup(c, p, i18n.T("board.dlg.scheduling", "Scheduling"), func() {
+						sRow(c, p, i18n.T("board.autoRun", "Auto-run To do"), i18n.T("board.dlg.autoRunDesc", "Pick up To do cards automatically"), func() {
+							if cmpSwitch(c, p, i18n.T("board.autoRun", "Auto-run To do"), f.parallel > 0, false) {
+								switch {
+								case f.parallel > 0:
+									f.parallel = 0
+								case was > 0:
+									f.parallel = was
+								default:
+									f.parallel = bdDefaultParallel
+								}
+							}
+						})
+						if f.parallel > 0 {
+							sRow(c, p, i18n.T("board.parallel", "At once"), "", func() {
+								bdStepper(c, p, "bd-par", &f.parallel, 1, bdMaxParallel)
+							})
+							sRow(c, p, i18n.T("board.pauseHours", "Pause during"), i18n.T("board.dlg.pauseDesc", "Skip auto-run during peak hours"), func() {
+								in := g3Input(c.Key("bd-pause-in"), p, &f.pause, "14:00-18:00")
+								in.Width(180)
+								if in.Submitted() {
+									save()
+								}
+							})
+						}
+						sRow(c, p, i18n.T("board.follow", "Personal agent follows"), i18n.T("board.dlg.followDesc", "Track progress and report updates"), func() {
+							if cmpSwitch(c, p, i18n.T("board.follow", "Personal agent follows"), f.follow, false) {
+								f.follow = !f.follow
+							}
+						})
+					})
+
+					sGroup(c, p, "Git", func() {
+						wtLabel := i18n.T("board.worktrees", "A Git worktree for each card")
+						sRow(c, p, wtLabel, i18n.T("board.dlg.worktreesDesc", "Isolate parallel edits on separate branches"), func() {
+							if cmpSwitch(c, p, wtLabel, f.worktrees, false) {
+								f.worktrees = !f.worktrees
+							}
+						})
+						if f.worktrees {
+							sRow(c, p, i18n.T("board.dlg.worktreeBase", "Base ref"), i18n.T("board.dlg.worktreeBaseDesc", "Starting ref for new worktrees"), func() {
+								in := g3Input(c.Key("bd-wt-base-in"), p, &f.worktreeBase, "origin/main")
+								in.Font(theme.FontMono).Width(180)
+							})
 						}
 					})
-				}
-				ui.Row(c.Key("bd-follow")).FillWidth().Gap(9.75).AlignItems(ui.Center).Children(func() {
-					label := i18n.T("board.follow", "Personal agent follows")
-					ui.Text(c, label).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
-					if cmpSwitch(c, p, label, f.follow, false) {
-						f.follow = !f.follow
+
+					if bd := st.board(); bd != nil && !creating && (bd.IssueRemote != nil || bd.ProjectSync != nil) {
+						sGroup(c, p, i18n.T("board.dlg.sync", "Sync"), func() {
+							ui.Column(c).Padding(sgRowPadY, sgCardPadX).Gap(10).Children(func() {
+								if bd.IssueRemote != nil {
+									bdIssuesFields(c, p, f, save)
+								}
+								a.bdProjectField(c, p, st, bd, f)
+							})
+						})
 					}
-				})
-				// Accepted cards' chats leave the sidebar for Past chats (Discord: edc).
-				ui.Row(c.Key("bd-archive-done")).FillWidth().Gap(9.75).AlignItems(ui.Center).Children(func() {
-					label := i18n.T("board.archiveDone", "Archive a card's chat once it's done")
-					ui.Text(c, label).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
-					if cmpSwitch(c, p, label, f.archiveDone, false) {
-						f.archiveDone = !f.archiveDone
-					}
-				})
-				// The board kept in its project's .alma/boards.json, shared through git.
-				if strings.TrimSpace(f.place) != "" {
-					ui.Row(c.Key("bd-project")).FillWidth().Gap(9.75).AlignItems(ui.Center).Children(func() {
-						label := i18n.T("board.storeInProject", "Store in project")
-						ui.Text(c, label).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
-						if cmpSwitch(c, p, label, f.project, false) {
-							f.project = !f.project
+
+				case "autopilot":
+					a.bdVerifyAutopilotGroups(c, p, st, f, "bd-board", a.bdPlaceCwd(f, false), st.boardID)
+
+				default:
+					sGroup(c, p, i18n.T("board.dlg.basics", "Basics"), func() {
+						sRow(c, p, i18n.T("board.name", "Name"), "", func() {
+							in := g3Input(c.Key("bd-name"), p, &f.name, i18n.T("board.namePlaceholder", "Alma 0.5"))
+							in.Width(260)
+							if pres.entering {
+								in.Focus()
+							}
+							if in.Submitted() {
+								save()
+							}
+						})
+						sRow(c, p, i18n.T("board.place", "Workspace or folder"), "", func() {
+							a.bdPlaceControl(c, p, "bd-place-sel", f, false, 260)
+						})
+					})
+
+					sGroup(c, p, i18n.T("board.dlg.defaults", "Defaults"), func() {
+						sRow(c, p, i18n.T("board.agent", "Agent"), "", func() {
+							a.bdAgentSelectControl(c, p, "bd-agent-sel", f, false, 220)
+						})
+						sRow(c, p, i18n.T("board.model", "Model"), "", func() {
+							a.bdModelControl(c, p, "bd-model", f, false, 220)
+						})
+					})
+
+					sGroup(c, p, i18n.T("board.dlg.storage", "Storage"), func() {
+						if strings.TrimSpace(f.place) != "" {
+							sRow(c, p, i18n.T("board.storeInProject", "Store in project"), ".alma/boards.json", func() {
+								if cmpSwitch(c, p, i18n.T("board.storeInProject", "Store in project"), f.project, false) {
+									f.project = !f.project
+								}
+							})
 						}
+						sRow(c, p, i18n.T("board.archiveDone", "Archive a card's chat once it's done"), "", func() {
+							if cmpSwitch(c, p, i18n.T("board.archiveDone", "Archive a card's chat once it's done"), f.archiveDone, false) {
+								f.archiveDone = !f.archiveDone
+							}
+						})
 					})
 				}
-				if bd := st.board(); bd != nil && !creating && bd.IssueRemote != nil {
-					bdIssuesFields(c, p, f, save)
-				}
-				if bd := st.board(); bd != nil && !creating && (bd.IssueRemote != nil || bd.ProjectSync != nil) {
-					a.bdProjectField(c, p, st, bd, f)
+
+				if f.err != "" {
+					g4Xs(c, f.err, p.Destructive)
 				}
 			})
-			if f.err != "" {
-				g4Xs(c, f.err, p.Destructive)
-			}
-		})
-		g4DlgFooter(c, func() {
+		},
+		func() {
 			if !creating {
 				if g4Btn(c.Key("bd-del-board"), p, g4B{v: g4Ghost, icon: bdITrash, iconSize: 13, fg: p.Destructive, label: i18n.T("board.deleteBoard", "Delete board")}).Clicked() {
 					st.delBoard = true
 				}
 			}
-			ui.Box(c).Grow(1)
+			ui.Spacer(c).Grow(1)
 			if g4Btn(c.Key("bd-cancel"), p, g4B{v: g4Outline, label: i18n.T("common.cancel", "Cancel")}).Clicked() {
 				close()
 			}
@@ -289,8 +453,8 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 			if g4Btn(c.Key("bd-save"), p, g4B{v: g4Primary, label: ok, spin: f.busy, disabled: strings.TrimSpace(f.name) == "" || f.busy}).Clicked() {
 				save()
 			}
-		})
-	})
+		},
+	)
 }
 
 // bdDefaultParallel is how many cards auto-run keeps in progress when it is
@@ -389,6 +553,7 @@ func (a *App) bdOpenCard(id string) {
 	}
 	st.detail, st.detFor = id, id
 	st.detForm = bdForm{name: cd.Title, body: cd.Body, place: bdPlaceOf(cd.Workspace, cd.SpaceDir, cd.Cwd), agent: cd.Agent, model: cd.Model, effort: cd.ReasoningEffort}
+	bdFillVerifyForm(&st.detForm, cd.Verify, cd.Autopilot, cd.WorktreeBase, cd.WorktreeMode)
 	st.note, st.noteOn = "", false
 	st.detEdit, st.detFocus, st.detFocused = false, false, false // bd_text.go: it opens rendered
 }
@@ -415,6 +580,20 @@ func (st *bdState) cardEdits(cd *bdCard) map[string]any {
 	}
 	if effort := strings.TrimSpace(f.effort); effort != cd.ReasoningEffort {
 		m["reasoningEffort"] = effort
+	}
+	if wb := strings.TrimSpace(f.worktreeBase); wb != cd.WorktreeBase {
+		m["worktreeBase"] = wb
+	}
+	if f.worktreeMode != cd.WorktreeMode {
+		m["worktreeMode"] = f.worktreeMode
+	}
+	if v := bdFormVerifySpec(f); v != nil {
+		m["verify"] = v
+	} else if cd.Verify != nil && strings.TrimSpace(f.verifyCmd) == "" {
+		m["verify"] = nil
+	}
+	if pol := bdFormAutopilotPolicy(f); pol != nil {
+		m["autopilot"] = pol
 	}
 	return m
 }
@@ -514,6 +693,24 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 						ui.Text(c, i18n.T("board.needsYou", "Needs you")).FontSize(textXs).LineHeight(lhXs).FontWeight(600).TextColor(hdsOrange500).NoWrap()
 					})
 				}
+				if cd.RunSummary != nil {
+					if g4Btn(c.Key("bd-det-view-run"), p, g4B{v: g4Outline, sm: true, icon: bdIRuns, iconSize: 12, label: i18n.T("board.runs.viewRun", "View Run")}).Clicked() {
+						st.detail = ""
+						a.bdOpenCardRuns(st, cd.ID)
+					}
+				} else if cd.ID != "" {
+					if g4Btn(c.Key("bd-det-start-ap"), p, g4B{v: g4Outline, sm: true, icon: bdIRuns, iconSize: 12, label: i18n.T("board.runs.startAutopilot", "Autopilot"), spin: st.runActing == "start"}).Clicked() {
+						if m := edits(); len(m) > 0 {
+							a.bdMutate(http.MethodPatch, bdPath("cards", cd.ID), m, func(_ *bdCard, _ string, err error) {
+								if err == nil {
+									a.bdStartCardRun(st, cd.ID)
+								}
+							})
+						} else {
+							a.bdStartCardRun(st, cd.ID)
+						}
+					}
+				}
 				ui.Box(c).Grow(1)
 				bdIssueLink(c, p, "bd-det-issue", cd.Issue, textSm)
 			})
@@ -550,14 +747,23 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 				}
 			}
 			a.bdAdvanced(c, p, "bd-det-adv", &f.adv, func() {
-				a.bdPlaceField(c, p, "bd-det-place", f, true)
-				prevAgent := f.agent
-				bdAgentChips(c, p, "bd-det-agent", &f.agent, a.bdInstalled(f, true))
-				if f.agent != prevAgent {
-					a.bdClampEffort(st, f, true)
-				}
-				a.bdModelField(c, p, "bd-det-model", f, true)
+				sGroup(c, p, "", func() {
+					sRow(c, p, i18n.T("board.place", "Workspace or folder"), "", func() {
+						a.bdPlaceControl(c, p, "bd-det-place", f, true, 240)
+					})
+					prevAgent := f.agent
+					sRow(c, p, i18n.T("board.agent", "Agent"), "", func() {
+						a.bdAgentSelectControl(c, p, "bd-det-agent", f, true, 220)
+					})
+					if f.agent != prevAgent {
+						a.bdClampEffort(st, f, true)
+					}
+					sRow(c, p, i18n.T("board.model", "Model"), "", func() {
+						a.bdModelControl(c, p, "bd-det-model", f, true, 220)
+					})
+				})
 				a.bdEffortField(c, p, "bd-det-effort", f, true)
+				a.bdVerifyAutopilotGroups(c, p, st, f, "bd-det", a.bdPlaceCwd(f, true), cd.BoardID)
 			})
 		})
 		g4DlgFooter(c, func() {
@@ -575,6 +781,24 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 				if g4Btn(c.Key("bd-det-item-new"), p, g4B{v: g4Ghost, label: i18n.T("board.addToProject", "Add to Project"),
 					spin: st.acting == "item", disabled: st.acting != ""}).Clicked() {
 					a.bdAddItem(st, cd.ID)
+				}
+			}
+			if cd.RunSummary != nil {
+				if g4Btn(c.Key("bd-det-view-run-ft"), p, g4B{v: g4Outline, sm: true, icon: bdIRuns, iconSize: 12, label: i18n.T("board.runs.viewRun", "View Run")}).Clicked() {
+					st.detail = ""
+					a.bdOpenCardRuns(st, cd.ID)
+				}
+			} else if cd.ID != "" {
+				if g4Btn(c.Key("bd-det-start-ap-ft"), p, g4B{v: g4Outline, sm: true, icon: bdIRuns, iconSize: 12, label: i18n.T("board.runs.startAutopilot", "Autopilot"), spin: st.runActing == "start"}).Clicked() {
+					if m := edits(); len(m) > 0 {
+						a.bdMutate(http.MethodPatch, bdPath("cards", cd.ID), m, func(_ *bdCard, _ string, err error) {
+							if err == nil {
+								a.bdStartCardRun(st, cd.ID)
+							}
+						})
+					} else {
+						a.bdStartCardRun(st, cd.ID)
+					}
 				}
 			}
 			ui.Box(c).Grow(1)

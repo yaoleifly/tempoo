@@ -8,11 +8,14 @@ enum ThreadsLayout: String, CaseIterable {
     case recents, projects
     /// The desktop GTD sidebar's arrangement: Favorites, the statuses, the labels.
     case gtd
+    /// Tool-model semantic grouping of sessions.
+    case smart
     var label: String {
         switch self {
         case .recents: String(localized: "Recents")
         case .projects: String(localized: "Projects")
         case .gtd: "GTD"
+        case .smart: String(localized: "Smart")
         }
     }
 }
@@ -48,6 +51,8 @@ struct ThreadsView: View {
     @State private var snoozing: ChatThread?
     @State private var toast: UndoNote?
     @State private var nextToast: UndoNote?
+    @State private var renamingSmartCategory: SmartCategory?
+    @State private var smartCategoryDraftName = ""
     /// ⌘K's panel is up.
     @State private var palette = false
     /// Bumped by ⌘F: the search field takes the keyboard.
@@ -578,6 +583,7 @@ struct ThreadsView: View {
         var scope: Set<String> = []
         var grouped: [ThreadGrouping.Group] = []
         var gtd: [ThreadGrouping.GTDSection] = []
+        var smart: [SmartSection] = []
         var pinned: [ChatThread] = []
         /// Each project card's chats, nested (no filter on it).
         var nestedGroups: [String: [ThreadGrouping.NestedThread]] = [:]
@@ -589,6 +595,14 @@ struct ThreadsView: View {
         var laterShown: [ChatThread] = []
         /// When each bot's and room's chat last moved: the faces' order.
         var spoke: [String: Date] = [:]
+    }
+
+    struct SmartSection: Equatable {
+        let id: String
+        let category: SmartCategory?
+        let title: String
+        let symbol: String
+        let threads: [ChatThread]
     }
 
     /// The view's own state `ListSections` reads; the model's is tracked.
@@ -603,6 +617,7 @@ struct ThreadsView: View {
         var spaceRaw: String
         var projectsSortRaw: String?
         var gtdSortRaw: String?
+        var smartState: SmartCategoriesState
     }
 
     private var listSections: ListSections {
@@ -610,7 +625,8 @@ struct ThreadsView: View {
                           personalEntryShown: personalEntryShown,
                           personalId: personalEntryShown ? PersonalThread.stored(for: app.pairing?.id) : nil,
                           projectScopeRaw: projectScopeRaw, spaceRaw: spaceRaw,
-                          projectsSortRaw: projectsSortRaw, gtdSortRaw: gtdSortRaw)
+                          projectsSortRaw: projectsSortRaw, gtdSortRaw: gtdSortRaw,
+                          smartState: layout == .smart ? app.smartCategories : .empty)
         return listMemo[layout](key, hold: listHold) { workOutSections() }
     }
 
@@ -640,6 +656,15 @@ struct ThreadsView: View {
             }
         } else if layout == .gtd {
             s.gtd = ThreadGrouping.gtdSections(threads: s.shown, labels: app.threadLabels, sort: ChatListSort.gtd(raw: gtdSortRaw), isFavorited: app.isFavorited, activeLeadIds: app.activeLeadIds, subagentWorkingIds: app.subagentWorkingIds)
+        } else if layout == .smart {
+            let grouped = app.smartCategories.group(s.shown, id: \.id)
+            var secs: [SmartSection] = grouped.buckets.map { b in
+                SmartSection(id: b.category.id, category: b.category, title: b.category.name, symbol: b.category.symbol, threads: b.items)
+            }
+            if !grouped.uncategorized.isEmpty {
+                secs.append(SmartSection(id: "__uncategorized__", category: nil, title: String(localized: "Uncategorized"), symbol: "square.stack.3d.up", threads: grouped.uncategorized))
+            }
+            s.smart = secs
         } else {
             s.nestedShown = ThreadGrouping.nested(s.shown)
         }
@@ -649,13 +674,13 @@ struct ThreadsView: View {
     }
 
     /// Whether a Lead's chats are folded under it in the list.
-    private func leadFolded(_ id: String) -> Bool { leadFlips[id] ?? app.foldLeadThreads }
+    private func leadFolded(_ id: String, isLead: Bool) -> Bool { leadFlips[id] ?? (isLead && app.foldLeadThreads) }
 
     /// `items` with each folded Lead's chats left out; a search lists every
     /// match, with no fold to flip.
     private func foldLeads(_ items: [ThreadGrouping.NestedThread], openId: String?, keep: Set<String>) -> [ThreadGrouping.NestedThread] {
         if searching { return items.map { var n = $0; n.kids = 0; return n } }
-        return ThreadGrouping.foldLeads(items, isFolded: leadFolded, openId: openId, keep: keep)
+        return ThreadGrouping.foldLeads(items, isFolded: { leadFolded($0.thread.id, isLead: $0.isLead) }, openId: openId, keep: keep)
     }
 
     /// Off the main list: a background run nobody favorited or pinned.
@@ -878,6 +903,7 @@ struct ThreadsView: View {
             // containers (folding, unfolding): that is not closing the page.
             if Self.folds, id == nil { return }
             steady { path = id.map { [$0] } ?? [] }
+            if Self.folds { DuoHomeController.current?.bringPage() }
         })
     }
 
@@ -962,7 +988,11 @@ struct ThreadsView: View {
     }
 
     private var agentSelection: Binding<String?> {
-        Binding(get: { path.count > 1 ? path[1] : nil }, set: { id in if Self.folds, id == nil { return }; steady { path = [AgentRoute.home] + (id.map { [$0] } ?? []) } })
+        Binding(get: { path.count > 1 ? path[1] : nil }, set: { id in
+            if Self.folds, id == nil { return }
+            steady { path = [AgentRoute.home] + (id.map { [$0] } ?? []) }
+            if Self.folds { DuoHomeController.current?.bringPage() }
+        })
     }
 
     private var agentsDetailPath: Binding<[String]> {
@@ -1946,6 +1976,23 @@ struct ThreadsView: View {
             }
         }
         .renameThreadSheet($rename)
+        .alert(String(localized: "Rename Category"), isPresented: Binding(get: { renamingSmartCategory != nil }, set: { if !$0 { renamingSmartCategory = nil } })) {
+            TextField(String(localized: "Category name"), text: $smartCategoryDraftName)
+            Button("Cancel", role: .cancel) { renamingSmartCategory = nil }
+            Button("Rename") {
+                if let cat = renamingSmartCategory {
+                    let name = smartCategoryDraftName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !name.isEmpty {
+                        Task { await app.renameSmartCategory(id: cat.id, name: name) }
+                    }
+                }
+                renamingSmartCategory = nil
+            }
+        }
+        .task(id: "\(layout.rawValue)|\(app.connectionGeneration)|\(app.threadsLoaded)") {
+            guard layout == .smart, app.threadsLoaded, app.status.isOnline else { return }
+            await app.loadSmartCategories(autoClassify: true)
+        }
     }
 
     /// The new project opens as a new chat in it, and shows in the list.
@@ -2007,7 +2054,11 @@ struct ThreadsView: View {
     private var titlesHeader: some View {
         VStack(alignment: .leading, spacing: 0) {
             LayoutTitles(selection: layoutChoice) {
-                if layout != .recents, !app.threads.isEmpty { arrangeMenu }
+                if layout == .smart, !app.threads.isEmpty {
+                    smartReclassifyButton
+                } else if layout != .recents, !app.threads.isEmpty {
+                    arrangeMenu
+                }
             }
             .padding(.horizontal, ChatHome.margin)
             .padding(.vertical, 4)
@@ -2038,7 +2089,34 @@ struct ThreadsView: View {
             places.leave(layout.rawValue, list)
             withoutAnimation { layout = new }
             places.enter(new.rawValue, list)
+            if new == .smart {
+                app.resetSmartAutoTrigger()
+            }
         })
+    }
+
+    @ViewBuilder
+    private var smartReclassifyButton: some View {
+        Button {
+            Haptics.selection()
+            Task { await app.classifySmartCategories(mode: "recluster") }
+        } label: {
+            Group {
+                if app.smartCategories.running {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Theme.Text.secondary)
+                }
+            }
+            .frame(width: 44, height: 32, alignment: .trailing)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(app.smartCategories.running || !app.status.isOnline)
+        .accessibilityLabel(Text("Reclassify"))
+        .accessibilityIdentifier("threadsSmartReclassify")
     }
 
     /// Which projects show, and the order: at the end of the titles' line.
@@ -2128,6 +2206,24 @@ struct ThreadsView: View {
                 // sections do. A search lists every match.
                 appendChats(ThreadGrouping.nested(sec.threads), key: key, limit: ThreadGrouping.gtdLimit, waiting: waiting, openId: openId, to: &out)
             }
+        } else if layout == .smart {
+            let sc = app.smartCategories
+            if sc.running {
+                out.append(.smartBanner(.classifying))
+            } else if sc.errorCode == "no_tool_model" {
+                out.append(.smartBanner(.noToolModel))
+            } else if !sc.error.isEmpty {
+                out.append(.smartBanner(.failed(sc.error)))
+            }
+            let allFolded = !sections.smart.isEmpty && sections.smart.allSatisfy { collapsed.contains("smart:" + $0.id) }
+            for sec in sections.smart {
+                let key = "smart:" + sec.id
+                let folded = collapsed.contains(key) && !searching
+                out.append(.label(.group(GroupLine(key: key, title: sec.title, kind: .smart(categoryId: sec.category?.id, symbol: sec.symbol), count: sec.threads.count, collapsed: folded,
+                                                   news: folded ? news(sec.threads, waiting) : nil, allFolded: allFolded)), first: out.isEmpty))
+                guard !folded else { continue }
+                appendChats(ThreadGrouping.nested(sec.threads), key: key, limit: ThreadGrouping.gtdLimit, waiting: waiting, openId: openId, to: &out)
+            }
         } else if sections.grouped.contains(where: \.isProject) || (layout == .projects && !sections.scope.isEmpty) {
             let filters = ProjectChatFilter.decode(projectFiltersRaw)
             let allFolded = sections.grouped.allSatisfy { collapsed.contains($0.id) }
@@ -2189,7 +2285,7 @@ struct ThreadsView: View {
     private func line(_ r: ThreadGrouping.GroupedRow, place: String, tail: ChatLine.Tail) -> ThreadListLine {
         switch r {
         case let .header(g, count, isCollapsed): .group(g, count: count, collapsed: isCollapsed, place: place)
-        case let .thread(n, indent): .chat(ChatLine(thread: n.thread, place: place, tail: tail, unread: isUnread(n.thread), depth: n.depth + indent, kids: n.kids))
+        case let .thread(n, indent): .chat(ChatLine(thread: n.thread, place: place, tail: tail, unread: isUnread(n.thread), depth: n.depth + indent, kids: n.kids, isLead: n.isLead))
         }
     }
 
@@ -2319,7 +2415,7 @@ struct ThreadsView: View {
         let picked = openId != nil && openId == open
         let look = LineLook(picked: picked, picking: chat.flatMap { c in picking.map { $0.contains(c.thread.id) } },
                             later: chat.map { later[$0.thread.id] != nil } ?? false,
-                            kidsFolded: chat.map { $0.kids > 0 && leadFolded($0.thread.id) } ?? false,
+                            kidsFolded: chat.map { $0.kids > 0 && leadFolded($0.thread.id, isLead: $0.isLead) } ?? false,
                             layout: layout, split: split, today: today, pickMenu: chat.flatMap { pickMenu($0.thread.id) })
         // Every closure below keeps what it names, and naming this page keeps
         // a copy of all of it: once a row, not once a button (postmortem/523).
@@ -2392,19 +2488,77 @@ struct ThreadsView: View {
         case let .foot(f, first): footRow(f, first: first, page)
         case let .skeleton(i): ChatLineSkeleton(index: i)
         case let .empty(e): emptyRow(e)
+        case let .smartBanner(kind): smartBannerRow(kind, page)
+        }
+    }
+
+    @ViewBuilder
+    private func smartBannerRow(_ kind: SmartBannerKind, _ page: Kept<ThreadsView>) -> some View {
+        switch kind {
+        case .classifying:
+            HStack(spacing: 10) {
+                ProgressView().controlSize(.small)
+                Text("Classifying…")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Text.secondary)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(Theme.Surface.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.top, 8)
+            .padding(.bottom, 4)
+        case .noToolModel:
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Configure a Tool Model in Settings to enable smart classification.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Text.secondary)
+                Button {
+                    page.it.showSettings = true
+                } label: {
+                    Label("Open Settings", systemImage: "gearshape")
+                        .font(.footnote.weight(.medium))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(Theme.Surface.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.top, 8)
+            .padding(.bottom, 4)
+        case let .failed(msg):
+            HStack(spacing: 10) {
+                Text(msg.isEmpty ? String(localized: "Smart classification failed.") : msg)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Text.secondary)
+                    .lineLimit(2)
+                Spacer(minLength: 0)
+                Button("Retry") {
+                    Task { await page.it.app.classifySmartCategories(mode: "recluster") }
+                }
+                .font(.footnote.weight(.medium))
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+            .padding(12)
+            .background(Theme.Surface.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.top, 8)
+            .padding(.bottom, 4)
         }
     }
 
     private func chatRow(_ c: ChatLine, _ look: LineLook, _ page: Kept<ThreadsView>) -> some View {
         let t = c.thread
         return pickOrLink(t.id, look.picking, page) {
-            HStack(spacing: 8) {
-                ChatLineRow(thread: t, tail: c.tail, project: c.tail == .project ? app.workspace(for: t)?.displayName : nil,
-                            favorite: app.isFavorited(t), favoritePending: app.pendingFavorites[t.id] != nil,
-                            unread: c.unread, working: app.isThreadWorking(t), waiting: app.waitingKind(for: t.id))
+            ChatLineRow(thread: t, tail: c.tail, project: c.tail == .project ? app.workspace(for: t)?.displayName : nil,
+                        favorite: app.isFavorited(t), favoritePending: app.pendingFavorites[t.id] != nil,
+                        unread: c.unread, working: app.isThreadWorking(t), waiting: app.waitingKind(for: t.id)) {
                 if c.kids > 0 && look.picking == nil {
                     LeadFoldToggle(kids: c.kids, folded: look.kidsFolded) {
-                        withAnimation(Motion.snappy) { page.it.leadFlips[t.id] = !page.it.leadFolded(t.id) }
+                        withAnimation(Motion.snappy) { page.it.leadFlips[t.id] = !page.it.leadFolded(t.id, isLead: c.isLead) }
                     }
                 }
             }
@@ -2461,12 +2615,43 @@ struct ThreadsView: View {
                 Label(g.allFolded ? "Expand All" : "Collapse All", systemImage: g.allFolded ? "chevron.down" : "chevron.up")
             }
             ChatSortPicker(layout: .gtd)
+        case let .smart(categoryId, _):
+            Button { page.it.foldAll(!g.allFolded) } label: {
+                Label(g.allFolded ? "Expand All" : "Collapse All", systemImage: g.allFolded ? "chevron.down" : "chevron.up")
+            }
+            Button {
+                Task { await page.it.app.classifySmartCategories(mode: "recluster") }
+            } label: {
+                Label("Reclassify", systemImage: "arrow.clockwise")
+            }
+            .disabled(!app.status.isOnline || app.smartCategories.running)
+            if let cid = categoryId, let cat = app.smartCategories.categories.first(where: { $0.id == cid }) {
+                Divider()
+                Button {
+                    page.it.smartCategoryDraftName = cat.name
+                    page.it.renamingSmartCategory = cat
+                } label: {
+                    Label("Rename Category…", systemImage: "pencil")
+                }
+                .disabled(!app.status.isOnline)
+                Button(role: .destructive) {
+                    Task { await page.it.app.removeSmartCategory(id: cid) }
+                } label: {
+                    Label("Delete Category", systemImage: "trash")
+                }
+                .disabled(!app.status.isOnline)
+            }
         }
     }
 
     private func foldAll(_ on: Bool) {
         let s = listSections
-        setAllCollapsed(layout == .gtd ? s.gtd.map { "gtd:" + $0.id } : s.grouped.map(\.id), on)
+        let keys: [String] = switch layout {
+        case .gtd: s.gtd.map { "gtd:" + $0.id }
+        case .smart: s.smart.map { "smart:" + $0.id }
+        default: s.grouped.map(\.id)
+        }
+        setAllCollapsed(keys, on)
     }
 
     @ViewBuilder
@@ -2831,6 +3016,35 @@ extension ThreadsView {
         }
         Button { Task { await page.it.app.toggleFavorite(t) } } label: {
             Label(app.isFavorited(t) ? "Unfavorite" : "Favorite", systemImage: app.isFavorited(t) ? "star.slash" : "star")
+        }
+        if look.layout == .smart || !app.smartCategories.categories.isEmpty {
+            let curCat = app.smartCategories.assignments[t.id]?.categoryId
+            Menu {
+                ForEach(app.smartCategories.orderedCategories) { cat in
+                    Button {
+                        Haptics.selection()
+                        Task { await page.it.app.assignSmartCategory(threadId: t.id, categoryId: cat.id) }
+                    } label: {
+                        if curCat == cat.id {
+                            Label(cat.name, systemImage: "checkmark")
+                        } else {
+                            Label(cat.name, systemImage: cat.symbol)
+                        }
+                    }
+                }
+                if curCat != nil {
+                    Divider()
+                    Button {
+                        Haptics.selection()
+                        Task { await page.it.app.assignSmartCategory(threadId: t.id, categoryId: "") }
+                    } label: {
+                        Label("Move to Uncategorized", systemImage: "square.stack.3d.up")
+                    }
+                }
+            } label: {
+                Label("Smart Category", systemImage: "sparkles")
+            }
+            .disabled(!app.status.isOnline)
         }
         if look.picking == nil {
             Button {

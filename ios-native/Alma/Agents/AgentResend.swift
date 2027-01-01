@@ -56,6 +56,8 @@ struct HerdrEdit: Identifiable {
 struct ResendFailure: Equatable {
     let id = UUID()
     let message: String
+    /// Only a word on how it is: not in red, and gone by itself.
+    var quiet = false
 }
 
 extension EnvironmentValues {

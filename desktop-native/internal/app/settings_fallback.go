@@ -116,7 +116,7 @@ func (a *App) fallbackRows(c *ui.Context, p *theme.Palette, list []string) func(
 							swap(i + 1)
 						}
 					}
-					if chatGhostIcon(c.Key("remove"), p, siX, T("common.remove", "Remove"), 24, 13).Clicked() {
+					if sItemDel(c.Key("remove"), p, luTrash2, T("common.remove", "Remove"), 1) {
 						setFallbackModels(s, slices.Delete(slices.Clone(list), i, i+1))
 					}
 				})
@@ -126,6 +126,9 @@ func (a *App) fallbackRows(c *ui.Context, p *theme.Palette, list []string) func(
 }
 
 func fallbackMove(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, off bool) bool {
-	b := chatGhostIcon(c, p, icon, label, 24, 13).Disabled(off)
-	return b.Clicked() && !off
+	op := float32(1)
+	if off {
+		op = .35
+	}
+	return sItemAct(c, p, icon, label, op) && !off
 }

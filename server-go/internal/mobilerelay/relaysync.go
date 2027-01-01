@@ -81,6 +81,7 @@ type Syncer struct {
 	mu      sync.Mutex
 	applied bool
 	key     string
+	rest    string // key without the registration key
 	lan     *LanDirect
 	closed  bool
 	typed   atomic.Pointer[[]string] // ManualTailnetHosts of the last sync
@@ -128,7 +129,19 @@ func (s *Syncer) Sync(ctx context.Context) {
 	if s.applied && key == s.key {
 		return
 	}
-	s.applied, s.key = true, key
+	rest := "null"
+	if cfg != nil {
+		bare := cfg.Clone()
+		bare.Delete("registrationKey")
+		rest = string(jsonx.Marshal(bare))
+	}
+	onlyKey := s.applied && rest == s.rest
+	s.applied, s.key, s.rest = true, key, rest
+	if onlyKey {
+		// LAN direct does not use the relay's key: the phones at home stay.
+		s.cfg.Relay.Apply(cfg)
+		return
+	}
 	s.lan.Stop()
 	s.lan = nil
 	if cfg != nil && cfg.Val("e2eEncryption") == true {

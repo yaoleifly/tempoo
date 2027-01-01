@@ -1024,7 +1024,7 @@ func (a *App) apPptRail(c *ui.Context, p *theme.Palette, pp *apPpt, total int) {
 	ui.Column(c.Key("rail")).Width(104).Shrink(0).FillHeight().Background(p.Muted.Alpha(0.1)).
 		BorderWidth(0, 1, 0, 0).BorderColor(p.Border.Alpha(0.7)).Children(func() {
 		ui.Row(c.Key("rh")).Shrink(0).FillWidth().Height(32.5).Padding(0, 6.5).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Slides").FontSize(10).FontWeight(500).LineHeight(1.5).TextColor(p.MutedForeground).Grow(1)
+			ui.Text(c, i18n.T("artifactsUi.slides", "Slides")).FontSize(10).FontWeight(500).LineHeight(1.5).TextColor(p.MutedForeground).Grow(1)
 			ui.Text(c, strconv.Itoa(total)).Font(theme.FontMono).FontSize(9).LineHeight(1.5).TextColor(p.MutedForeground).
 				Padding(1.625, 4.875).Radius(radiusSm).Background(p.Muted)
 		})
@@ -1083,14 +1083,14 @@ func (a *App) apPptStage(c *ui.Context, p *theme.Palette, pv *apPrev, pp *apPpt)
 	st.Children(func() {
 		switch {
 		case pv.err != "":
-			ui.Text(c, "Failed to load presentation: "+pv.err).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).
+			ui.Text(c, i18n.T("artifactsUi.failedLoadPresentation", "Failed to load presentation: {{error}}", "error", pv.err)).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).
 				TextAlign(ui.Center).MaxWidth(312).Padding(9.75, 13).Radius(apRadiusLg).
 				Background(p.Destructive.Alpha(0.05)).BorderWidth(1).BorderColor(p.Destructive.Alpha(0.3))
 		case pv.loading || pp == nil:
 			ui.Column(c.Key("ld")).Gap(6.5).AlignItems(ui.Center).Children(func() {
 				ic := ui.Icon(c, apILoader2).Size(19.5, 19.5).TextColor(p.MutedForeground)
 				ic.TransformOrigin(0.5, 0.5).Spinning("spin", 1e9)
-				ui.Text(c, "Preparing presentation…").FontSize(11).LineHeight(1.5).TextColor(p.MutedForeground)
+				ui.Text(c, i18n.T("artifactsUi.preparingPresentation", "Preparing presentation…")).FontSize(11).LineHeight(1.5).TextColor(p.MutedForeground)
 			})
 		default:
 			scale := min(pv.pptFit*pp.zoom, 2.5)
@@ -1194,7 +1194,7 @@ func (a *App) apPptFooter(c *ui.Context, p *theme.Palette, pv *apPrev, pp *apPpt
 	// flex h-8 items-center border-t border-border/70 bg-background px-2 text-[10px]
 	ui.Row(c.Key("foot")).Shrink(0).FillWidth().Height(26).Padding(0, 6.5).AlignItems(ui.Center).
 		Background(p.Background).BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.7)).Children(func() {
-		ui.Text(c, "Page "+strconv.Itoa(min(cur+1, max(total, 1)))+" / "+strconv.Itoa(max(total, 1))).Font(theme.FontMono).
+		ui.Text(c, i18n.T("artifactsUi.pageOf", "Page {{page}} / {{total}}", "page", strconv.Itoa(min(cur+1, max(total, 1))), "total", strconv.Itoa(max(total, 1)))).Font(theme.FontMono).
 			FontSize(10).LineHeight(1.5).TextColor(p.MutedForeground).Grow(1).NoWrap()
 		ui.Row(c.Key("ctl")).Gap(1.625).AlignItems(ui.Center).Children(func() {
 			if btn("fit", apIMaximize2, 9.75, "Fit slide to workspace", false) {

@@ -212,7 +212,7 @@ func TestE2EW6Tools(t *testing.T) {
 		rest()
 		tt.Advance(400 * time.Millisecond)
 		rest()
-		find("FILE CHANGES")
+		find("File Changes")
 		sh("acp")
 		if st := w6Diffs["w6-acp-"+scheme+"|acp0"]; st == nil || st.hl == nil || st.lang == nil {
 			t.Errorf("%s: acp diff not highlighted", scheme)

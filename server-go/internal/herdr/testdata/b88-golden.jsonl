@@ -206,3 +206,10 @@
 {"name":"answer/omp-approval-strict/deny","out":[{"keys":["esc"]}]}
 {"name":"answer/omp-approval-drafting/approve","out":[{"keys":["ctrl+q"]}]}
 {"name":"answer/omp-approval-drafting/deny","out":[{"keys":["enter"]}]}
+{"name":"answer/agy-write-in/closed","out":[{"keys":["down","down","enter"]},{"until":"Write-in reply"},{"text":"teal 2"},{"keys":["enter"]}]}
+{"name":"answer/agy-write-in/no-text","out":"option 3 takes your own words: pass --text"}
+{"name":"answer/agy-write-in/open","out":[{"text":"teal 2"},{"keys":["enter"]}]}
+{"name":"answer/agy-write-in/blind","out":[{"text":"3"},{"until":"Write-in reply"},{"text":"teal 2"},{"keys":["enter"]}]}
+{"name":"answer/agy-write-in/multi","out":[{"keys":["down","down","down","enter"]},{"until":"Write-in reply"},{"text":"kiwi"},{"keys":["enter"]}]}
+{"name":"answer/agy-write-in/pick","out":[{"keys":["down","enter"]}]}
+{"name":"parse/agy-write-in-open","out":{"question":"Question 1/1: Do you prefer red or blue?","options":[{"number":"1","label":"Red","selected":false,"checked":null},{"number":"2","label":"Blue","selected":false,"checked":null},{"number":"3","label":"Write-in reply...","selected":true,"checked":null}],"context":null,"submit":null,"cursor":2,"hints":"esc to cancel                                                                             Gemini 4 Neon · high"}}

@@ -3,6 +3,8 @@
 {"name":"agentOf app codex_x","out":"codex"}
 {"name":"agentOf app unknown falls to argv","out":"codex"}
 {"name":"agentOf node codex.js","out":"codex"}
+{"name":"agentOf bun omp cli.js","out":"omp"}
+{"name":"agentOf bunx omp pkg","out":"omp"}
 {"name":"agentOf npx claude@ver","out":"claude"}
 {"name":"agentOf native claude","out":"claude"}
 {"name":"agentOf happy","out":"claude"}

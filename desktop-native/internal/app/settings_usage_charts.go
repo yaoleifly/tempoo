@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,9 +14,9 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// The Usage section's charts: react-activity-calendar's heatmap,
-// SimpleAreaChart, SimpleDonutChart and SimpleBarChart, with
-// react-tooltip's tips over the first two.
+// The Usage page's charts, all in the text's own colour: the year's
+// activity, the cost day by day and the bars by provider and model, with
+// tips over the first two.
 
 // ---- react-tooltip ----
 
@@ -86,20 +87,19 @@ func (t *usSTip) draw(c *ui.Context, key string) {
 // ---- Activity heatmap ----
 
 const (
-	usSBlock      = 12
-	usSBlockStep  = 16 // blockSize + blockMargin
-	usSLabelH     = 22 // fontSize 14 + LABEL_MARGIN 8
-	usSCalFont    = 14
-	usSCalFooterH = 19.6
+	usSBlock     = 11
+	usSBlockR    = 2.5
+	usSBlockStep = 14 // a day and the gap to the next
+	usSLabelH    = 20 // the months' line over the days
 	// usSHeatBarH is the overlay scroll bar's track (ScrollbarWidth 4 +
 	// 6), kept clear under the calendar's days.
 	usSHeatBarH = 10
-)
 
-var (
-	usSHeatLight = []ui.Color{ui.Hex("#ebedf0"), ui.Hex("#b2d3b7"), ui.Hex("#89af8e"), ui.Hex("#729476"), ui.Hex("#48664e")}
-	usSHeatDark  = []ui.Color{ui.Hex("#161b22"), ui.Hex("#0e4429"), ui.Hex("#44644b"), ui.Hex("#749776"), ui.Hex("#92b994")}
-	usSMonths    = []string{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
+	usSCostH    = 96 // the dearest day's bar
+	usSCostMin  = 2  // a day that cost next to nothing, or nothing
+	usSCostGap  = 3
+	usSBarsMax  = 10
+	usSCostColW = 56 // the costs' column beside the bars' names
 )
 
 // usSWeeks is groupByWeeks: the days, holes filled with zero days, in
@@ -138,7 +138,7 @@ func usSWeeks(data []api.UsageActivity) [][]*api.UsageActivity {
 
 type usSMonthLabel struct {
 	week  int
-	label string
+	month time.Month
 }
 
 // usSMonthLabels is getMonthLabels: a label where a week's first day
@@ -154,9 +154,8 @@ func usSMonthLabels(weeks [][]*api.UsageActivity) []usSMonthLabel {
 			if err != nil {
 				break
 			}
-			m := usSMonths[t.Month()-1]
-			if len(out) == 0 || out[len(out)-1].label != m {
-				out = append(out, usSMonthLabel{i, m})
+			if len(out) == 0 || out[len(out)-1].month != t.Month() {
+				out = append(out, usSMonthLabel{i, t.Month()})
 			}
 			break
 		}
@@ -179,19 +178,16 @@ func usSMonthLabels(weeks [][]*api.UsageActivity) []usSMonthLabel {
 	return kept
 }
 
-// usSHeatmap is ActivityHeatmapContainer: overflow-x-auto py-2 around the
-// calendar, scrolled to its end as data comes, a tooltip on each day.
+// usSHeatmap is the year in days, scrolled to its end as data comes, a
+// tip on each day.
 func (a *App) usSHeatmap(c *ui.Context, p *theme.Palette, st *usSState, data []api.UsageActivity) {
 	weeks := usSWeeks(data)
 	if len(weeks) == 0 {
 		return
 	}
-	colors, stroke := usSHeatLight, ui.RGBA(0, 0, 0, 0.08)
-	if p.Dark {
-		colors, stroke = usSHeatDark, ui.RGBA(255, 255, 255, 0.04)
-	}
-	svgW := float32(len(weeks)*usSBlockStep - 4)
-	svgH := float32(usSLabelH + 7*usSBlockStep - 4)
+	colors := []ui.Color{p.Muted, usSInk(p, .2), usSInk(p, .38), usSInk(p, .6), usSInk(p, .85)}
+	gridW := float32(len(weeks)*usSBlockStep - (usSBlockStep - usSBlock))
+	gridH := float32(usSLabelH + 7*usSBlockStep - (usSBlockStep - usSBlock))
 	var total float64
 	for _, d := range data {
 		total += d.Count
@@ -206,97 +202,55 @@ func (a *App) usSHeatmap(c *ui.Context, p *theme.Palette, st *usSState, data []a
 		}
 	}
 	block := func(k any, col ui.Color) ui.Element {
-		// The SVG rect's 1px stroke straddles its edge: half of it
-		// outside the 12px square.
-		return ui.Box(c.Key(k)).Size(usSBlock+1, usSBlock+1).Radius(2.5).Background(col).Border(1, stroke)
+		return ui.Box(c.Key(k)).Size(usSBlock, usSBlock).Radius(usSBlockR).Background(col)
+	}
+	caption := func(s string) ui.Element {
+		return ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1)
 	}
 	// Only the calendar scrolls. Its scroll bar floats over the bottom of
 	// what it scrolls, so a strip as tall as the bar's track is kept under
 	// the days, and the footer sits outside, as wide as the window lets
 	// it: with the footer inside, a narrow window drew the bar across the
 	// total and the legend, and scrolled them off with the grid.
-	ui.Column(c).Padding(sgStep6, 0).Children(func() {
+	ui.Column(c).Children(func() {
 		ui.ScrollHorizontal(c.Key("heat")).TrackScroll(&st.heat).Children(func() {
-			ui.Column(c).Width(svgW).Shrink(0).Children(func() {
-				// The calendar's scroll container: paddingTop for the
-				// hanging month labels, then the SVG.
-				ui.Box(c).Padding(sgStep2, 0, usSHeatBarH, 0).Children(func() {
-					ui.Box(c).Size(svgW, svgH).Children(func() {
-						for _, l := range usSMonthLabels(weeks) {
-							ui.Text(c.Key("m"+l.label), l.label).Absolute().Left(float32(l.week * usSBlockStep)).Top(-1.5).
-								FontSize(usSCalFont).LineHeight(1).TextColor(p.Foreground).MaxLines(1)
-						}
-						for wi, w := range weeks {
-							for di, d := range w {
-								if d == nil {
-									continue
-								}
-								lvl := min(max(d.Level, 0), 4)
-								b := block(d.Date, colors[lvl]).Absolute().
-									Left(float32(wi*usSBlockStep) - 0.5).Top(float32(usSLabelH+di*usSBlockStep) - 0.5)
-								if b.Hovered() {
-									r := b.Bounds()
-									r.X, r.Y, r.W, r.H = r.X+0.5, r.Y+0.5, r.W-1, r.H-1
-									st.heatTip.show(r, fmt.Sprintf("%s: %s %s", d.Date, usSFormatNumber(d.Count), tokens))
-								}
+			ui.Box(c).Padding(0, 0, usSHeatBarH, 0).Shrink(0).Children(func() {
+				ui.Box(c).Size(gridW, gridH).Children(func() {
+					for _, l := range usSMonthLabels(weeks) {
+						caption(fxPaMonthShort(l.month)).Key("m" + strconv.Itoa(l.week)).Absolute().Left(float32(l.week * usSBlockStep)).Top(0)
+					}
+					for wi, w := range weeks {
+						for di, d := range w {
+							if d == nil {
+								continue
+							}
+							lvl := min(max(d.Level, 0), 4)
+							b := block(d.Date, colors[lvl]).Absolute().
+								Left(float32(wi * usSBlockStep)).Top(float32(usSLabelH + di*usSBlockStep))
+							if b.Hovered() {
+								st.heatTip.show(b.Bounds(), fmt.Sprintf("%s: %s %s", d.Date, usSFormatNumber(d.Count), tokens))
 							}
 						}
-					})
+					}
 				})
 			})
 		})
 		// Footer: the total on the left, the legend on the right.
-		ui.Row(c).FillWidth().MaxWidth(svgW).Height(usSCalFooterH).
-			AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgStep8).Children(func() {
-			ui.Text(c, usSLocale(total)+" "+i18n.T("settings.usage.tokensInPeriod", "tokens in the past year")).
-				FontSize(usSCalFont).LineHeight(czDenLH()).TextColor(p.Foreground).MaxLines(1).Shrink(1).MinWidth(0)
-			ui.Row(c).Gap(sgStep2).AlignItems(ui.Center).Shrink(0).Children(func() {
-				ui.Text(c, "Less").FontSize(usSCalFont).LineHeight(czDenLH()).TextColor(p.Foreground).Margin(0, sgStep6, 0, 0)
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgStep8).Children(func() {
+			caption(usSLocale(total) + " " + i18n.T("settings.usage.tokensInPeriod", "tokens in the past year")).Shrink(1).MinWidth(0)
+			ui.Row(c).Gap(usSBlockStep - usSBlock).AlignItems(ui.Center).Shrink(0).Children(func() {
+				caption(i18n.T("settings.usage.less", "Less")).Margin(0, sgStep2, 0, 0)
 				for i, col := range colors {
-					ui.Box(c.Key(i)).Size(usSBlock, usSBlock).Children(func() {
-						block("s", col).Margin(-sgHalf, 0, 0, -sgHalf)
-					})
+					block(i, col)
 				}
-				ui.Text(c, "More").FontSize(usSCalFont).LineHeight(czDenLH()).TextColor(p.Foreground).Margin(0, 0, 0, sgStep6)
+				caption(i18n.T("settings.usage.more", "More")).Margin(0, 0, 0, sgStep2)
 			})
 		})
 	})
 	st.heatTip.draw(c, "heat-tip")
 }
 
-// ---- SimpleAreaChart ----
-
-// usSAreaChart is SimpleAreaChart: one flex-1 bar a day, gap-px, 200 tall
-// at the most expensive day, bg-blue-500/20 (hover /40) with a 2px
-// blue-500 line along its bottom, and a tooltip of the day's cost.
-func (a *App) usSAreaChart(c *ui.Context, p *theme.Palette, st *usSState, data []api.UsageByDate) {
-	maxCost := 0.001
-	for _, d := range data {
-		maxCost = max(maxCost, d.Cost)
-	}
-	ui.Row(c.Key("area")).Height(200).Gap(sgBarGap).AlignItems(ui.End).Children(func() {
-		for _, d := range data {
-			h := float32(d.Cost / maxCost * 200)
-			bar := ui.Box(c.Key(d.Date)).Grow(1).Basis(0).MinWidth(0).Height(h)
-			var line ui.Element
-			bar.Children(func() {
-				line = ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(2).Background(usSBlue500)
-			})
-			hot := bar.Hovered() || line.Hovered()
-			bg := usSBlue500.Alpha(0.2)
-			if hot {
-				bg = usSBlue500.Alpha(0.4)
-			}
-			bar.Background(bg).Transition(colorFade(hoverDuration))
-			if hot {
-				st.chartTip.show(bar.Bounds(), d.Date+": "+usSFormatCost(d.Cost))
-			}
-		}
-	})
-	st.chartTip.draw(c, "chart-tip")
-}
-
-// ---- SimpleDonutChart / SimpleBarChart ----
+// ---- by provider, by model ----
 
 type usSBar struct {
 	name   string
@@ -304,70 +258,96 @@ type usSBar struct {
 	status string
 }
 
-func usSMaxCost(bars []usSBar) float64 {
-	m := 0.0
-	for _, b := range bars {
-		m = max(m, b.value)
-	}
-	return m
-}
-
-var usSDonutColors = []ui.Color{ui.Hex("#728aaf"), ui.Hex("#7aa9b6"), ui.Hex("#757ca7"), ui.Hex("#857daa"), ui.Hex("#a986ae")}
-
-// usSDonut is SimpleDonutChart: a w-32 conic-gradient disc over its
-// wrapping legend, nothing while every cost is 0.
-func usSDonut(c *ui.Context, p *theme.Palette, data []usSBar) {
-	total := 0.0
+// usSBars are the usSBarsMax dearest of data: the name, its part of the
+// whole, its cost, over a bar against the dearest.
+func (a *App) usSBars(c *ui.Context, p *theme.Palette, st *usSState, id string, data []usSBar) {
+	top, total := 0.0, 0.0
 	for _, d := range data {
-		total += d.value
+		top, total = max(top, d.value), total+d.value
 	}
-	if total == 0 {
-		return
-	}
-	var stops []ui.GradientStop
-	cum := 0.0
-	for i, d := range data {
-		col := usSDonutColors[i%len(usSDonutColors)]
-		start := cum
-		cum += d.value / total
-		stops = append(stops, ui.GradientStop{Color: col, At: float32(start)}, ui.GradientStop{Color: col, At: float32(cum)})
-	}
-	ui.Column(c).AlignItems(ui.Center).Gap(sgStep12).Children(func() {
-		ui.Box(c).Size(104, 104).Shrink(0).Radius(52).ConicGradient(ui.ConicGradient{Stops: stops})
-		ui.Row(c).Wrap().GapX(sgStep12).GapY(sgStep4).Justify(ui.Center).Children(func() {
-			for i, d := range data {
-				ui.Row(c.Key(i)).Gap(sgStep4).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Size(8.125, 8.125).Shrink(0).Radius(radiusSm).Background(usSDonutColors[i%len(usSDonutColors)])
-					ui.Text(c, d.name).MaxWidth(100).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
-					ui.Text(c, fmt.Sprintf("(%.1f%%)", d.value/total*100)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-				})
+	ui.Column(c).Gap(sgStep12).Children(func() {
+		for i, d := range data[:min(len(data), usSBarsMax)] {
+			part := ""
+			if d.value > 0 {
+				part = fmt.Sprintf("%.0f%%", d.value/total*100)
 			}
-		})
-	})
-}
-
-var usSBarColors = []ui.Color{usSBlue500, usSCyan500, usSIndigo500, usSViolet500, usSFuchsia500}
-
-// usSBars is SimpleBarChart: space-y-3 rows of the name and its
-// CostValue over a rounded h-2 bg-muted track filled to value/max.
-func (a *App) usSBars(c *ui.Context, p *theme.Palette, st *usSState, id string, data []usSBar, maxV float64) {
-	ui.Column(c).Gap(sgStep10).Children(func() {
-		for i, d := range data {
-			ui.Column(c.Key(i)).Gap(sgStep4).Children(func() {
-				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Start).Children(func() {
-					ui.Text(c, d.name).MaxWidth(200).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
-					a.usSCostValue(c, p, st, fmt.Sprintf("%s-%d", id, i), d.value, d.status)
-				})
-				frac := float32(0)
-				if maxV > 0 {
-					frac = float32(d.value / maxV)
-				}
-				ui.Box(c).Height(6.5).Radius(3.25).Clip().Background(p.Muted).Children(func() {
-					if frac > 0 {
-						ui.Box(c).Height(6.5).WidthPercent(frac * 100).Radius(3.25).Background(usSBarColors[i%len(usSBarColors)])
-					}
-				})
+			usSBarRow(c.Key(i), p, d.name, part, d.value, top, func() {
+				a.usSCostValue(c, p, st, fmt.Sprintf("%s-%d", id, i), d.value, d.status)
 			})
 		}
 	})
+}
+
+// usSCostChart is what each day cost.
+func (a *App) usSCostChart(c *ui.Context, p *theme.Palette, st *usSState, data []api.UsageByDate) {
+	days := make([]usSDay, len(data))
+	for i, d := range data {
+		days[i] = usSDay{d.Date, d.Cost, usSFormatCost(d.Cost)}
+	}
+	usSDayChart(c, p, &st.chartTip, "chart-tip", days, 0.001)
+}
+
+// usSBarRow is one of a card's bars, v against the longest, top: its name,
+// a quiet note and its value over it. It returns the name.
+func usSBarRow(c *ui.Context, p *theme.Palette, name, note string, v, top float64, value func()) (text ui.Element) {
+	ui.Column(c).Gap(sgTight).Children(func() {
+		ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
+			text = ui.Text(c, name).Grow(1).Shrink(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+			if note != "" {
+				ui.Text(c, note).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
+			}
+			ui.Row(c).MinWidth(usSCostColW).Justify(ui.End).Shrink(0).Children(value)
+		})
+		frac := float32(0)
+		if top > 0 {
+			frac = float32(v / top)
+		}
+		usSTrack(c, p, frac)
+	})
+	return text
+}
+
+// usSDay is a day of a usSDayChart: text is what its tip says.
+type usSDay struct {
+	date  string
+	value float64
+	text  string
+}
+
+// usSDayChart is a bar a day, the highest day usSCostH tall (or least,
+// when no day reaches it), over the first and the last date. The whole
+// column of a day answers the pointer: a low day's bar is a hair high.
+func usSDayChart(c *ui.Context, p *theme.Palette, tip *usSTip, key string, days []usSDay, least float64) {
+	top := least
+	for _, d := range days {
+		top = max(top, d.value)
+	}
+	gap := float32(usSCostGap)
+	if len(days) > 60 {
+		gap = sgBarGap
+	}
+	ui.Column(c).Gap(sgTight).Children(func() {
+		ui.Row(c.Key("cost")).Height(usSCostH).Gap(gap).Children(func() {
+			for _, d := range days {
+				col := ui.Column(c.Key(d.date)).Grow(1).Basis(0).MinWidth(0).Justify(ui.End)
+				h, ink := max(float32(d.value/top)*usSCostH, usSCostMin), float32(.28)
+				if d.value <= 0 {
+					ink = .1
+				}
+				var bar ui.Element
+				col.Children(func() { bar = ui.Box(c).Height(h).Radius(min(sgStep2, h/2)) })
+				if col.Hovered() {
+					ink = .6
+					tip.show(bar.Bounds(), d.date+": "+d.text)
+				}
+				bar.Background(usSInk(p, ink)).Transition(colorFade(hoverDuration))
+			}
+		})
+		ui.Row(c).Justify(ui.SpaceBetween).Children(func() {
+			for i, d := range []string{days[0].date, days[len(days)-1].date} {
+				ui.Text(c.Key(i), d).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1)
+			}
+		})
+	})
+	tip.draw(c, key)
 }

@@ -340,6 +340,9 @@ func (a *App) hdcSplitLeaf(c *ui.Context, p *theme.Palette, id, cur string) {
 		ui.Row(c.Key("hdc-split-head")).Height(29.25).Shrink(0).AlignItems(ui.Center).Gap(6.5).Padding(0, 6.5, 0, 9.75).Children(func() {
 			title := ""
 			if sel != nil {
+				if agent := hdcPaneAgent(sel.Pane); hdsHasAgentMark(agent) {
+					hdsAgentMark(c.Key("hdc-split-agent-mark"), p, agent, true, false)
+				}
 				title = sel.Pane.ConversationTitle()
 			}
 			ui.Text(c, title).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).

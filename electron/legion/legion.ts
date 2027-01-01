@@ -14,6 +14,7 @@ import {
     AGENTS,
     applyOutcome,
     CALLSIGN_RE,
+    carried,
     churnByDir,
     commanderBrief,
     DEFAULT_ORDERS,
@@ -1845,15 +1846,4 @@ function memberState(s: string): MemberState {
     return (['starting', 'working', 'needs_you', 'done', 'idle', 'error', 'stopped', 'missing'] as const).includes(s as never) ? (s as MemberState) : 'working';
 }
 
-/** What a unit carries into a thread it is started in: notes, abilities, lessons, skills. */
-export function carried(u: Unit): string {
-    const lines = [
-        ...u.notes,
-        ...(u.abilities ?? []).map(a => a.text),
-        ...(u.lessons ?? []).slice(-3).map(l => `Last time: ${l.text}`),
-    ];
-    const out: string[] = [];
-    if (lines.length) out.push(`You are ${titleCase(u.callsign)}. You carry:\n${lines.map(l => `- ${l}`).join('\n')}`);
-    if (u.skills?.length) out.push(`Use these skills: ${u.skills.join(', ')}.`);
-    return out.join('\n\n');
-}
+export { carried } from './core';

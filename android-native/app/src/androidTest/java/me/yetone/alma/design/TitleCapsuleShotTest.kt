@@ -9,8 +9,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -18,7 +21,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import me.yetone.alma.agents.AgentGlyph
 import me.yetone.alma.agents.AgentStatus
 import me.yetone.alma.agents.AgentStatusDot
+import me.yetone.alma.agents.WorkspaceMark
 import me.yetone.alma.personal.BotAvatarCircle
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,6 +37,7 @@ class TitleCapsuleShotTest {
 
     @Test fun capsules() {
         var dark by mutableStateOf(false)
+        val logo = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { eraseColor(0xff2973db.toInt()) }.asImageBitmap()
         rule.setContent {
             CompositionLocalProvider(LocalDark provides dark) {
                 Column(Modifier.fillMaxSize().background(Theme.Surface.background), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -65,7 +71,7 @@ class TitleCapsuleShotTest {
                         title = {
                             TitleCapsule("Fix the iOS archive on CI since the target went to 17", 200.dp, chevron = true) {
                                 TitleToken(AgentStatus.Blocked.label, firm = true) { AgentStatusDot(AgentStatus.Blocked) }
-                                TitleToken("alma", "folder.fill")
+                                TitleToken("alma") { WorkspaceMark(null, "A") }
                                 AgentGlyph("claude", size = 10.dp)
                             }
                         },
@@ -78,9 +84,24 @@ class TitleCapsuleShotTest {
                             }
                         },
                     )
+                    // An agent chat's project: its logo, its letter, and the
+                    // folder it wore before, all in glass of one height.
+                    val marks = listOf<@androidx.compose.runtime.Composable () -> Unit>(
+                        { WorkspaceMark(logo, "A") }, { WorkspaceMark(null, "A") }, { Sym("folder.fill", 9.dp, Theme.Text.secondary) },
+                    )
+                    marks.forEachIndexed { i, mark ->
+                        TitleCapsule("Fix the login", 240.dp, Modifier.testTag("mark$i"), chevron = true) {
+                            TitleToken(AgentStatus.Working.label, firm = true) { AgentStatusDot(AgentStatus.Working) }
+                            TitleToken("alma", icon = mark)
+                            AgentGlyph("claude", size = 10.dp)
+                        }
+                    }
                 }
             }
         }
+        val boxes = (0..2).map { rule.onNodeWithTag("mark$it").fetchSemanticsNode().size }
+        assertEquals(boxes[2].height, boxes[0].height)
+        assertEquals(boxes[2].height, boxes[1].height)
         val dir = InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir("title-shots")!!
         for (scheme in listOf("light", "dark")) {
             dark = scheme == "dark"

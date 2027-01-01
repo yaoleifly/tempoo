@@ -3,6 +3,7 @@ package herdr
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http/httptest"
 	"os"
@@ -304,6 +305,70 @@ func TestB88Answer(t *testing.T) {
 	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/answer", `{"pane":"p1"}`, 502), `{"error":{"code":"herdr_unavailable","message":"herdr is not running"}}`)
 }
 
+const agyAsk = "Question 1/1: Which colour?\n\n%s 1. Red\n  2. Blue\n%s 3. %s\n\n  ↑/↓ Navigate · enter Select · esc Skip\n"
+
+// agy's write-in row drops letters until Enter has opened its field, and a
+// digit picks another row: the words wait until the field shows (X:
+// @EonLeehhhh).
+func TestB88AnswerAgyWriteIn(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		opens int // reads after Enter before the field shows; -1 never
+		sent  string
+		want  string
+	}{
+		{"opens", 3, `["down","down","enter"] teal 2 ["enter"]`, `{"ok":true,"chosen":"Write-in...","next":null}`},
+		{"stays shut", -1, `["down","down","enter"]`, ``},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newHub()
+			reads, state := 0, "shut"
+			f.calls["pane.read"] = func(*jsonx.Object) (any, *jsonx.Object) {
+				screen := fmt.Sprintf(agyAsk, ">", " ", "Write-in...")
+				if state == "entered" {
+					if reads++; tc.opens >= 0 && reads > tc.opens {
+						state = "open"
+					}
+				}
+				switch state {
+				case "open":
+					screen = fmt.Sprintf(agyAsk, " ", ">", "Write-in reply...")
+				case "done":
+					screen = "done"
+				}
+				return map[string]any{"read": map[string]any{"text": screen}}, nil
+			}
+			var sent []string
+			f.calls["pane.send_keys"] = func(p *jsonx.Object) (any, *jsonx.Object) {
+				sent = append(sent, js(p.Val("keys")))
+				if state == "shut" {
+					state = "entered"
+				} else if state == "open" {
+					state = "done"
+				}
+				return map[string]any{}, nil
+			}
+			f.calls["pane.send_text"] = func(p *jsonx.Object) (any, *jsonx.Object) {
+				if state != "open" {
+					t.Errorf("typed %v while the field was %s", p.Val("text"), state)
+				}
+				sent = append(sent, p.Val("text").(string))
+				return map[string]any{}, nil
+			}
+			reg, _ := hubReg(f)
+			got := routetest.Obj(t, reg, "POST", "/api/herdr/answer", `{"pane":"p1","option":3,"text":"teal 2"}`, 200)
+			if s := strings.Join(sent, " "); s != tc.sent {
+				t.Errorf("sent %s, want %s", s, tc.sent)
+			}
+			if tc.want != "" {
+				wantJSON(t, got, tc.want)
+			} else if s := js(got); !strings.Contains(s, `"code":"bad_answer"`) || !strings.Contains(s, "nothing was typed") {
+				t.Errorf("answer %s", s)
+			}
+		})
+	}
+}
+
 func TestB88Task(t *testing.T) {
 	f := newHub()
 	f.snap = testSnap()
@@ -312,7 +377,7 @@ func TestB88Task(t *testing.T) {
 	var prompted string
 	f.calls["agent.prompt"] = func(p *jsonx.Object) (any, *jsonx.Object) { prompted = js(p); return map[string]any{}, nil }
 	reg, _ := hubReg(f)
-	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"agent":"gemini"}`, 400), `{"error":{"code":"bad_request","message":"agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy or grok"}}`)
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"agent":"gemini"}`, 400), `{"error":{"code":"bad_request","message":"agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok or codebuddy"}}`)
 	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"pane":"p2","text":"go"}`, 200), `{"error":{"code":"busy","message":"p2 is in the middle of a turn, so it can't take a task now. To only show the user where it is, run `+"`alma herdr card --pane p2`"+` (its card, nothing sent); to hand work over, wait until it is free, pick a free chat or open a new one"}}`)
 	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"pane":"p1","text":"  "}`, 200), `{"error":{"code":"bad_request","message":"the task is empty"}}`)
 	f.attach = jsonx.NewObject()
@@ -520,6 +585,58 @@ func TestB88TaskDropsBlankTab(t *testing.T) {
 	routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"workspace":"Alma","text":"go"}`, 200)
 	if a := f.argsOf("call tab.close"); a != nil {
 		t.Fatalf("closed a tab with another pane: %s", js(a))
+	}
+}
+
+// A task in a worktree of its own (a board's card) is a tab of the
+// repository's workspace; one opened for it loses its first, empty tab.
+func TestTaskInItsOwnWorktree(t *testing.T) {
+	f := newHub()
+	f.snap = testSnap()
+	fresh := t.TempDir()
+	var tabs []string
+	f.calls["tab.create"] = func(p *jsonx.Object) (any, *jsonx.Object) {
+		tabs = append(tabs, js(p))
+		r := map[string]any{"tab": map[string]any{"tab_id": "t9"}, "root_pane": map[string]any{"pane_id": "p9"}}
+		if p.Has("worktree") {
+			r["worktree"] = map[string]any{"path": "/wt/red-fox", "branch": "red-fox"}
+		}
+		return r, nil
+	}
+	f.calls["workspace.create"] = func(p *jsonx.Object) (any, *jsonx.Object) {
+		if p.Has("worktree") {
+			t.Errorf("the workspace is in the worktree: %s", js(p))
+		}
+		v, _ := jsonx.Parse([]byte(strings.Replace(js(testSnap()), `"agent_status":"working","cwd":"/u/alma"}`,
+			`"agent_status":"working","cwd":"/u/alma"},{"pane_id":"p8","tab_id":"t8","workspace_id":"w8","cwd":`+js(fresh)+`}`, 1)))
+		f.snap = v
+		return map[string]any{"workspace": map[string]any{"workspace_id": "w8"}, "root_pane": map[string]any{"pane_id": "p8"}}, nil
+	}
+	f.calls["agent.prompt"] = func(*jsonx.Object) (any, *jsonx.Object) { return map[string]any{"started": true}, nil }
+	for _, m := range []string{"agent.start", "tab.close", "tab.rename"} {
+		f.calls[m] = func(*jsonx.Object) (any, *jsonx.Object) { return map[string]any{"ok": true}, nil }
+	}
+	reg, _ := hubReg(f)
+	task := func(body string) *jsonx.Object {
+		r := routetest.Obj(t, reg, "POST", "/api/herdr/task", body, 200)
+		if r.Has("error") {
+			t.Fatalf("%s: %s", body, js(r))
+		}
+		return objOf(r.Val("result"))
+	}
+	got := task(`{"workspace":"Alma","text":"go","worktree":true}`)
+	if got.Val("branch") != "red-fox" || got.Val("cwd") != "/wt/red-fox" || len(tabs) != 1 || !strings.Contains(tabs[0], `"worktree":{"once":true}`) {
+		t.Fatalf("%s\n%v", js(got), tabs)
+	}
+	if a := f.argsOf("call tab.close"); a != nil {
+		t.Fatalf("closed %s", js(a))
+	}
+	got = task(`{"cwd":` + js(fresh) + `,"text":"go","new_workspace":true,"worktree":true}`)
+	if got.Val("pane_id") != "p9" || got.Val("workspace_id") != "w8" || got.Val("branch") != "red-fox" || len(tabs) != 2 || !strings.Contains(tabs[1], `"workspace_id":"w8"`) {
+		t.Fatalf("%s\n%v", js(got), tabs)
+	}
+	if a := f.argsOf("call tab.close"); a == nil || !strings.Contains(js(a), `"tab_id":"t8"`) {
+		t.Fatalf("the blank tab: %s", js(a))
 	}
 }
 

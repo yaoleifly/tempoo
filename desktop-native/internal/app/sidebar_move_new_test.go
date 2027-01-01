@@ -66,7 +66,7 @@ func TestMoveToNewProject(t *testing.T) {
 		t.Fatal("no New project… in the submenu")
 	}
 	a.sb.menu = nil
-	a.mvCreateAndMove([]string{"t3"}, "/work/Kiln")
+	a.mvCreateAndMove([]string{"t3"}, "/work/Kiln", "", nil)
 	got := mvWait(t, puts)
 	if got.id != "t3" || got.body["workspaceId"] != "ws-new" {
 		t.Fatalf("PUT %s %v", got.id, got.body)
@@ -87,7 +87,7 @@ func TestMoveToNewProjectExisting(t *testing.T) {
 		a.sb.workspaces[i].Path = "/work/" + a.sb.workspaces[i].Name
 	}
 	puts := mvNewServer(t, a, a.sb.workspaces)
-	a.mvCreateAndMove([]string{"t3"}, "/work/Harbor")
+	a.mvCreateAndMove([]string{"t3"}, "/work/Harbor", "", nil)
 	got := mvWait(t, puts)
 	if got.id != "t3" || got.body["workspaceId"] != "ws-harbor" {
 		t.Fatalf("PUT %s %v", got.id, got.body)

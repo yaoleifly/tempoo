@@ -96,7 +96,11 @@ export function mcpToolResultToModelOutput({ output }: { output: unknown }) {
         if (!c || typeof c !== 'object') continue;
         switch (c.type) {
             case 'text':
-                if (typeof c.text === 'string') parts.push({ type: 'text', text: c.text });
+                // Strict Anthropic-compatible endpoints (Kimi coding plan) reject
+                // an explicit {type:'text', text:''} block inside tool_result.content
+                // with HTTP 400 "text content is empty" on every later turn.
+                // Whitespace-only text is accepted; only skip exactly-empty text.
+                if (typeof c.text === 'string' && c.text !== '') parts.push({ type: 'text', text: c.text });
                 break;
             case 'image':
                 if (typeof c.data === 'string' && typeof c.mimeType === 'string') {
@@ -112,7 +116,7 @@ export function mcpToolResultToModelOutput({ output }: { output: unknown }) {
                 // MCP embedded resource: text or blob
                 const res = c.resource as any;
                 if (!res) break;
-                if (typeof res.text === 'string') {
+                if (typeof res.text === 'string' && res.text !== '') {
                     parts.push({ type: 'text', text: res.uri ? `[${res.uri}]\n${res.text}` : res.text });
                 } else if (typeof res.blob === 'string' && typeof res.mimeType === 'string') {
                     parts.push({

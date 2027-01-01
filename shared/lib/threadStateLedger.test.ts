@@ -505,11 +505,12 @@ describe('isGenuineEntryFetch (genuine, not-yet-applied server fetch for the cur
         expect(isGenuineEntryFetch('t1', 't1', 201, 200, undefined)).toBe(true);
     });
 
-    it('rejects a pre-fence fetch, a missing stamp (cache object), a thread mismatch (keepPreviousData), and an already-applied stamp', () => {
+    it('rejects a pre-fence fetch, a missing stamp (cache object), a thread mismatch (keepPreviousData), an already-applied stamp, and an out-of-order older stamp', () => {
         expect(isGenuineEntryFetch('t1', 't1', 199, 200, undefined)).toBe(false);
         expect(isGenuineEntryFetch('t1', 't1', undefined, 200, undefined)).toBe(false);
         expect(isGenuineEntryFetch('other', 't1', 201, 200, undefined)).toBe(false);
         expect(isGenuineEntryFetch('t1', 't1', 201, 200, 201)).toBe(false);
+        expect(isGenuineEntryFetch('t1', 't1', 201, 200, 250)).toBe(false);
     });
 });
 

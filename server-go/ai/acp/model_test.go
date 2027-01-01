@@ -453,7 +453,7 @@ func TestClientToolEndsStream(t *testing.T) {
 	}
 	desc := "Ask the user"
 	m := NewModel("", "", Settings{Command: "fake", Spawn: a.spawn(t), PersistSession: true,
-		ToolProxyServer: func(name string, port int) *jsjson.Object {
+		ToolProxyServer: func(name string, port int, _ string) *jsjson.Object {
 			return jsjson.Obj("name", name, "command", "proxy", "args", []any{}, "env", []any{jsjson.Obj("name", "PORT", "value", port)})
 		}})
 	res, err := m.DoStream(context.Background(), provider.CallOptions{Prompt: userPrompt("x"),

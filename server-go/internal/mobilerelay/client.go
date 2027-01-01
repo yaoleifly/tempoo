@@ -94,6 +94,11 @@ type timing struct {
 	// after this wait (first open wins, loser closes before registering). Zero
 	// disables hedging (used by deterministic tests).
 	dialHedge time.Duration
+	// refusedMin and refusedMax space the retries of a sign-in the relay
+	// refused (4401, 4003): four times longer each time. Only a new key helps,
+	// and SetRegistrationKey dials at once; the retries are for a relay that
+	// changed its mind.
+	refusedMin, refusedMax time.Duration
 }
 
 const healthySessionMs = 5_000
@@ -125,6 +130,8 @@ var defaultTiming = timing{
 	parkedReconnectMax:  4 * time.Second,
 	fastParkedReconnect: 75 * time.Millisecond,
 	dialHedge:           3500 * time.Millisecond,
+	refusedMin:          30 * time.Second,
+	refusedMax:          time.Hour,
 }
 
 // Host is what the tunnels answer from Node's memory: the LAN-direct
@@ -157,7 +164,11 @@ type ClientConfig struct {
 	RelayHTTP     *http.Client
 	OnStateChange func()
 	OnPushResult  func(frame *jsonx.Object)
-	Log           *Logger
+	// OnRefused hears that the relay refused the registration key (4401,
+	// 4003), on its own goroutine: the Renewer trades an expired account
+	// token for a fresh one.
+	OnRefused func()
+	Log       *Logger
 }
 
 // Status is MobileRelayStatus.
@@ -202,6 +213,7 @@ type relayConn struct {
 	out      *wsWriter
 	open     atomic.Bool
 	timedOut bool
+	key      string // the registration key this socket registered with
 	hbStop   chan struct{}
 	hbOnce   sync.Once
 	// missed counts heartbeats since the last ping went unanswered; -1 is no
@@ -232,6 +244,7 @@ type Client struct {
 	state          string
 	lastError      *string
 	rejected       string // the relay's last `error` frame, for the close after it
+	refusals       int    // refusals of the registration key in a row
 	connectedAt    *int64
 	lastPhone      *int64
 	stopped        bool
@@ -387,6 +400,7 @@ func (c *Client) startWatchdogLocked() {
 func (c *Client) Reconnect() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.refusals = 0
 	c.reconnectLocked()
 }
 
@@ -604,6 +618,7 @@ func (c *Client) run(rc *relayConn, target, tokenHash string) {
 		return
 	}
 	rc.ws = ws
+	rc.key = c.cfg.RegistrationKey
 	rc.open.Store(true)
 	c.startHeartbeatLocked(rc)
 	c.mu.Unlock()
@@ -617,8 +632,8 @@ func (c *Client) run(rc *relayConn, target, tokenHash string) {
 		name = "Alma Desktop"
 	}
 	reg.Set("name", name)
-	if c.cfg.RegistrationKey != "" {
-		reg.Set("key", c.cfg.RegistrationKey)
+	if rc.key != "" {
+		reg.Set("key", rc.key)
 	}
 	reg.Set("proto", float64(relayProtocol))
 	if c.cfg.E2E {
@@ -766,14 +781,14 @@ func (c *Client) onClose(rc *relayConn, code int, reason string) {
 		c.onDisconnectLocked(ptr(RegisterTimeoutMessage))
 	case code == 1000:
 		c.onDisconnectLocked(nil)
-	case code == relayCloseBadToken:
+	case code == relayCloseBadToken || code == relayCloseBadKey:
 		// The relay's `error` frame came just before; keep its words (or the
 		// expiry) rather than "Relay connection closed (4401: …)".
 		said := fmt.Sprintf("Relay connection closed (%d: %s)", code, reason)
 		if c.rejected != "" {
 			said = c.rejected
 		}
-		c.onDisconnectLocked(ptr(tokenRejection(c.cfg.RegistrationKey, said, time.Now())))
+		c.onRefusedLocked(tokenRejection(rc.key, said, time.Now()))
 	default:
 		msg := fmt.Sprintf("Relay connection closed (%d", code)
 		if reason != "" {
@@ -795,6 +810,56 @@ func (c *Client) onReplacedLocked() {
 	c.setError(ReplacedMessage)
 	c.log("warn", ReplacedMessage+"; staying disconnected until reconnect()")
 	c.setStateLocked("replaced")
+}
+
+// onRefusedLocked: the relay refused the registration key. The same key again
+// gets the same answer, so the retries grow far apart (refusedMin…refusedMax)
+// instead of knocking for days; a new key dials at once.
+func (c *Client) onRefusedLocked(said string) {
+	c.refusals++
+	c.onDisconnectLocked(&said)
+	if c.stopped || c.reconnectTimer == nil {
+		return
+	}
+	c.reconnectTimer.Stop()
+	delay := c.t.refusedMin
+	for i := 1; i < c.refusals && delay < c.t.refusedMax; i++ {
+		delay *= 4
+	}
+	c.reconnectAfterLocked(min(delay, c.t.refusedMax))
+	// Waiting is not a dial that got stuck: with this set, the watchdog
+	// dialed again after dialStuck, every 75 s, whatever the delay said.
+	c.dialStartedAt = nil
+	c.reconnectDelay = c.t.reconnectMin
+	if c.cfg.OnRefused != nil {
+		go c.cfg.OnRefused()
+	}
+}
+
+// Refused is the key the relay refused last and how many times in a row it
+// did; 0 when the last answer was not a refusal.
+func (c *Client) Refused() (key string, times int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.cfg.RegistrationKey, c.refusals
+}
+
+// SetRegistrationKey signs in with key from the next register on. A link that
+// is up stays up (the relay checks the key only then), one that is down dials
+// at once, and phone tunnels waiting for the link are kept. A client that
+// stood down for another desktop keeps standing down.
+func (c *Client) SetRegistrationKey(key string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.cfg.RegistrationKey == key {
+		return
+	}
+	c.cfg.RegistrationKey = key
+	c.refusals = 0
+	if c.stopped || c.state == "connected" || c.state == "replaced" {
+		return
+	}
+	c.reconnectLocked()
 }
 
 func (c *Client) onDisconnectLocked(errMsg *string) {
@@ -821,6 +886,16 @@ func (c *Client) onDisconnectLocked(errMsg *string) {
 	} else if len(c.parked) > 0 && c.t.parkedReconnectMax > 0 {
 		delay = min(delay, c.t.parkedReconnectMax)
 	}
+	c.reconnectAfterLocked(delay)
+	if len(c.parked) > 0 && wasHealthy && c.t.fastParkedReconnect > 0 {
+		// Next retry after the immediate attempt uses half reconnectMin (500ms default) before doubling.
+		c.reconnectDelay = max(c.t.fastParkedReconnect*2, c.t.reconnectMin/2)
+	} else {
+		c.reconnectDelay = min(c.reconnectDelay*2, c.t.reconnectMax)
+	}
+}
+
+func (c *Client) reconnectAfterLocked(delay time.Duration) {
 	var tm *time.Timer
 	tm = time.AfterFunc(delay, func() {
 		c.mu.Lock()
@@ -832,12 +907,6 @@ func (c *Client) onDisconnectLocked(errMsg *string) {
 		c.connectLocked()
 	})
 	c.reconnectTimer = tm
-	if len(c.parked) > 0 && wasHealthy && c.t.fastParkedReconnect > 0 {
-		// Next retry after the immediate attempt uses half reconnectMin (500ms default) before doubling.
-		c.reconnectDelay = max(c.t.fastParkedReconnect*2, c.t.reconnectMin/2)
-	} else {
-		c.reconnectDelay = min(c.reconnectDelay*2, c.t.reconnectMax)
-	}
 }
 
 func (c *Client) teardownLocked() {
@@ -1197,6 +1266,7 @@ func (c *Client) handleFrame(frame *jsonx.Object) {
 		c.clearRegisterTimerLocked()
 		c.dialStartedAt = nil
 		c.lastError = nil
+		c.refusals = 0
 		n := nowMs()
 		c.connectedAt = &n
 		c.setStateLocked("connected")
@@ -1215,10 +1285,13 @@ func (c *Client) handleFrame(frame *jsonx.Object) {
 		c.mu.Lock()
 		c.clearRegisterTimerLocked()
 		msg := orDefault(frame, "message", "Relay error")
-		c.setError(msg)
+		now := time.Now()
 		c.rejected = msg
+		c.setError(tokenRejection(c.cfg.RegistrationKey, msg, now))
 		c.setStateLocked("error")
-		c.log("error", "Relay rejected connection:", msg, "(this Mac sent "+describeRelayToken(c.cfg.RegistrationKey, time.Now())+")")
+		if c.refusals == 0 { // the retries would only say it again
+			c.log("error", "Relay rejected connection:", msg, "(this Mac sent "+describeRelayToken(c.cfg.RegistrationKey, now)+")")
+		}
 		c.mu.Unlock()
 	case "hreq":
 		if c.cfg.E2E {

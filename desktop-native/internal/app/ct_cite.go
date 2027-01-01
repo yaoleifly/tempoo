@@ -12,6 +12,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -548,12 +549,16 @@ func ctMarkBg(p *theme.Palette, k float32) ui.Color {
 	return p.Primary.Alpha(.22 * k)
 }
 
+// ctItemMark is a list item's marker, which a passage over several items
+// keeps and their paragraphs don't have.
+var ctItemMark = lazyre.New(`^(?:\x{2022}|\d{1,9}[.)]) +`)
+
 // ctMarkLines are the passage's lines, as the paragraphs it spans read.
 func ctMarkLines(ct *msgCite) []string {
 	var out []string
 	for _, l := range strings.Split(ct.Text, "\n") {
 		if l = strings.TrimSpace(ctFlat(l)); l != "" && l != "…" {
-			l = strings.TrimSpace(strings.TrimPrefix(l, "\u2022 "))
+			l = strings.TrimSpace(ctItemMark.ReplaceAllString(l, ""))
 			if l != "" && l != "…" {
 				out = append(out, strings.TrimSuffix(l, "…"))
 			}

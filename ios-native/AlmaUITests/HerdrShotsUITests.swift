@@ -113,11 +113,12 @@ final class HerdrShotsUITests: XCTestCase {
         }
     }
 
-    /// Each row's pull request, and its actions in the row's menu.
+    /// A row's pull request, and its actions in the row's menu. A row that
+    /// waits for you says so instead of its number.
     func testPRShots() throws {
         try XCTSkipIf(dir == nil, "no DESIGN_SHOTS_DIR")
         let app = herdr([:])
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '812'")).firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '815'")).firstMatch.waitForExistence(timeout: 15))
         shot("pr-1-list")
         app.staticTexts["Fix the iOS archive"].firstMatch.press(forDuration: 1.2)
         sleep(2)

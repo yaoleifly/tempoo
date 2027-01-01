@@ -51,7 +51,7 @@ func msgCapText(s string) (string, bool) {
 // msgHugeNote is the line under a cut text: how much of it shows, and
 // Open full text, which shows all of it in a dialog.
 func (a *App) msgHugeNote(c *ui.Context, p *theme.Palette, fg ui.Color, key, shown, full string) {
-	ui.Row(c.Key("huge:"+key)).Margin(6.5, 0, 0, 0).Gap(9.75).AlignItems(ui.Center).Wrap().Children(func() {
+	ui.Row(c.Key("huge:"+key)).Margin(chatBlock, 0, 0, 0).Gap(9.75).AlignItems(ui.Center).Wrap().Children(func() {
 		ui.Text(c, i18n.T("chat.longMessage", "This message is long; showing the first {{shown}} of {{total}}.",
 			"shown", w1FormatBytes(int64(len(shown))), "total", w1FormatBytes(int64(len(full))))).
 			FontSize(textXs).LineHeight(lhXs).TextColor(fg)

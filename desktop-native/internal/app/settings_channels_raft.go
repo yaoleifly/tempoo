@@ -50,70 +50,40 @@ func (a *App) chRaft(c *ui.Context, p *theme.Palette, st *chState) {
 	if !on {
 		rf.status, rf.statusPoll.at = nil, time.Time{}
 	}
-	if st.showToken == nil {
-		st.showToken = map[string]bool{}
+	bot := chBot{icon: siChBot, name: chBotName("Raft"), on: on,
+		desc: T("settings.raft.enableDescription", "Alma answers its DMs and mentions on your Raft server as an External Agent")}
+	if s.str("raft.credential") != "" {
+		bot.state = chRaftConn(rf.status)
 	}
-	sStack(c, sgCardGap, func() {
-		chCard(c.Key("rf-agent"), p, sgStackY, func() {
-			chHeader(c, p, siChBot, 20, sgInlineX, "Raft", 0)
-			ui.Column(c).Gap(sgStackY).Children(func() {
-				if chSwitchRow(c, p, T("settings.raft.enable", "Connect to Raft"), T("settings.raft.enableDescription", ""), on, nil) {
-					chUpdate(s, "raft", "enabled", !on)
-				}
-				if !on {
-					return
-				}
-				ui.Column(c.Key("rf-cred")).Children(func() {
-					sLabel(c, p, T("settings.raft.credential", "Agent Credential")).Margin(0, 0, sgListItemPad, 0)
-					ui.Row(c).Gap(sgIconX).AlignItems(ui.Start).Children(func() {
-						tok := s.str("raft.credential")
-						in := chMonoInput(c.Key("tok"), p, &tok, "sk_agent_...")
-						if !st.showToken["raft"] {
-							in.Password()
-						}
-						if in.Changed() {
-							chUpdate(s, "raft", "credential", tok)
-						}
-						if chEyeButton(c, p, st.showToken["raft"]) {
-							st.showToken["raft"] = !st.showToken["raft"]
-						}
-					})
-					ui.RichText(c).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(sgIconX, 0, 0, 0).Children(func() {
-						ui.Text(c, T("settings.raft.credentialHintBefore", "Create an External Agent on your server at")+" ")
-						chLinkText(c, "raft.build", chRaftSite)
-						ui.Text(c, T("settings.raft.credentialHintAfter", " and paste its credential here."))
-					})
-				})
-				if s.str("raft.credential") != "" {
-					chInnerCard(c.Key("rf-status"), p, func() { chRaftStatusRow(c, p, rf.status) })
-				}
-				a.chModelField(c.Key("rf-model"), p, st, "raft", T("settings.raft.defaultModel", "Default Model"),
-					T("settings.raft.defaultModelDescription", ""), T("settings.raft.selectModelPlaceholder", "Select model..."))
-			})
-		})
-		if !on {
-			return
+	sGroup(c.Key("rf-agent"), p, "", func() {
+		if chBotRow(c, p, bot) {
+			chUpdate(s, "raft", "enabled", !on)
 		}
-		a.chBindings(c.Key("rf-bind"), p, st, "raft", T("settings.raft.conversation", "Conversation"), "#general")
+		if on {
+			a.chSecretRow(c, p, st, "raft", "credential", "sk_agent_…", sRowSpec{title: T("settings.raft.credential", "Agent credential"),
+				desc: T("settings.raft.credentialHintBefore", "Create an External Agent on your server at"), link: chRaftSite, linkText: "raft.build"}, nil)
+			a.chModelRow(c, p, st, "raft")
+		}
+		a.chShowInList(c, p)
 	})
+	if on {
+		a.chBindings(c.Key("rf-bind"), p, st, "raft", T("settings.raft.conversation", "Conversation"), "#general")
+	}
 }
 
-// chRaftStatusRow: connected as @agent on the server, connecting, or the error.
-func chRaftStatusRow(c *ui.Context, p *theme.Palette, s *api.CHRaftStatus) {
+// chRaftConn: connected as @agent on the server, connecting, or the error.
+func chRaftConn(s *api.CHRaftStatus) chConn {
 	T := i18n.T
-	col, text := chYellow, T("settings.raft.connecting", "Connecting...")
-	switch {
-	case s != nil && s.LastError != nil && *s.LastError != "":
-		col, text = chRed, *s.LastError
-	case s != nil && s.Connected && s.AgentName != nil:
-		col = chGreen
-		text = T("settings.raft.connectedAs", "Connected as @{{name}}", "name", *s.AgentName)
+	if s != nil && s.Connected && s.AgentName != nil {
+		text := T("settings.raft.connectedAs", "Connected as @{{name}}", "name", *s.AgentName)
 		if s.ServerName != nil && *s.ServerName != "" {
 			text += " · " + *s.ServerName
 		}
+		return chConn{dot: g5Green500, text: text}
 	}
-	ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-		chDot(c, col)
-		ui.Text(c, text).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(2)
-	})
+	conn := chConn{dot: g5Amber500, text: T("settings.raft.connecting", "Connecting…")}
+	if s != nil && s.LastError != nil {
+		conn.alert = *s.LastError
+	}
+	return conn
 }

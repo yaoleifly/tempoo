@@ -217,7 +217,7 @@ func TestMcProgressRingAnimatesAndSettles(t *testing.T) {
 }
 
 // TestMcIconSwapInDisabledButtonStaysCenteredAndContinuous reproduces the
-// "Restart Now" -> "Restarting…" button transition: when an mgBtn becomes
+// "Restart now" -> "Restarting…" button transition: when an mgBtn becomes
 // Disabled (painting into an offscreen groupLayer) while mcIconSwap morphs the
 // icon with Scale+Blur into a spinning loader, the spinner must stay centered
 // in its slot on every frame (never vanishing or popping in from the
@@ -235,7 +235,7 @@ func TestMcIconSwapInDisabledButtonStaysCenteredAndContinuous(t *testing.T) {
 	view := func(c *ui.Context) {
 		ui.Box(c).Size(winW, winH).Background(p.Background).Children(func() {
 			ui.Row(c).Absolute().Left(btnX).Top(btnY).Children(func() {
-				icon, label := cvaiRotateCcw, "Restart Now"
+				icon, label := cvaiRotateCcw, "Restart now"
 				if restarting {
 					icon, label = cvaiLoaderCircle, "Restarting…"
 				}

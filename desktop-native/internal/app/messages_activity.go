@@ -924,7 +924,7 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 	a.w5ActRoot(c, key, ui.Column(c.Key(key)).MinWidth(243.75)).Children(func() { // w5_activity.go: scroll anchor
 		// Header: one muted icon + one line (+ the disclosure mark in
 		// history). The phases themselves are in the rail it opens.
-		hdr := ui.Row(c).Height(26).Gap(6.5).AlignItems(ui.Center)
+		hdr := ui.Row(c).Height(chatLine).Gap(6.5).AlignItems(ui.Center)
 		hdrHover := false
 		if !live {
 			hdr.Margin(0, -6.5).Padding(0, 6.5).Radius(radiusMd)
@@ -1055,19 +1055,24 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 			if f := ui.ButtonBase(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Unselectable(); f.Clicked() {
 				toggleRail()
 			}
+			if !railOpen {
+				if imgs := a.mzSegImgList(m, g); len(imgs) > 0 {
+					a.mzMiniImageStrip(c, p, a.state(m.ThreadID), imgs)
+				}
+			}
 		})
 
 		// The rail.
 		a.msgCollapse(c, key+"/rail", railOpen, func() {
 			rail := ui.Column(c).Margin(0, 0, 0, 9.75).BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(.7)).PaddingStart(13)
 			if timelineOpen {
-				rail.Padding(6.5, 0, 3.25, 13).Gap(6.5).Children(func() {
+				rail.Padding(chatStep, 0, chatStepEnd, 13).Gap(chatStep).Children(func() {
 					for i := range phases {
 						ph := &phases[i]
 						if ph.kind == "thinking" && !allThinking && !(live && i == last) {
 							// With its label, or a long run words and shapes one
 							// for every thought it ever had on every frame.
-							w := ui.Column(c.Key(i)).Gap(3.25)
+							w := ui.Column(c.Key(i)).Gap(chatTight)
 							if a.msgRowCulled(c, w, ph.keysFor(key, i).cull+"/said", msgPhaseDone(m, ph)) {
 								continue
 							}
@@ -1087,7 +1092,7 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 				return
 			}
 			ph := &phases[openIdx]
-			rail.Padding(4.875, 0, 3.25, 13).Gap(4.875).Children(func() {
+			rail.Padding(chatStep, 0, chatStepEnd, 13).Gap(chatStep).Children(func() {
 				if !live && !allThinking && ph.kind == "thinking" {
 					verb, rest := msgPhaseLabelHeld(m, ph, false, secsFor(ph), a.msgHeld)
 					a.msgLabel(c, p, verb, rest, p.Foreground.Alpha(.85), false)
@@ -1134,7 +1139,7 @@ func (a *App) msgPhaseTimeline(c *ui.Context, p *theme.Palette, m *api.Message, 
 		return
 	}
 	k := ph.keysFor(segKey, phaseIdx)
-	w := ui.Column(c.Key(k.wrap)).Gap(6.5)
+	w := ui.Column(c.Key(k.wrap)).Gap(chatStep)
 	if a.msgRowCulled(c, w, k.cull, settled) {
 		return
 	}
@@ -1212,7 +1217,7 @@ func (a *App) msgPhaseBody(c *ui.Context, p *theme.Palette, m *api.Message, segK
 				s.rows[rowKey] = !open
 			}
 			a.msgCollapse(c, rowKey+"/detail", open, func() {
-				ui.Column(c).Padding(3.25, 0, 0, 0).Children(func() { a.msgToolDetail(c, p, pt) })
+				ui.Column(c).Padding(chatTight, 0, 0, 0).Gap(chatStep).Children(func() { a.msgToolDetail(c, p, pt) })
 			})
 		})
 	}

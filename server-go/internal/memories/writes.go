@@ -96,10 +96,6 @@ func writeTx(ctx context.Context, db *sql.DB, fn func(tx *sql.Tx) error) error {
 		return errDefer
 	}
 	defer conn.Close()
-	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = ON`); err != nil {
-		return errDefer
-	}
-	defer conn.ExecContext(context.Background(), `PRAGMA foreign_keys = OFF`) //nolint:errcheck
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return errDefer
@@ -252,24 +248,20 @@ func insertMemory(tx *sql.Tx, content string, emb *nodebridge.MemoryEmbedding, o
 	if _, err := tx.Exec(`INSERT INTO memory_embeddings (memory_id, embedding) VALUES (?, ?)`, id, emb.JSON); err != nil {
 		return nil, err
 	}
-	invalidateEmbedCache()
 	return row, nil
 }
 
 // ensureVectorTableDimensions: an empty memory_embeddings is recreated with
 // the embedding's dimensions (the same DDL Node runs).
 func ensureVectorTableDimensions(tx *sql.Tx, dims int) error {
-	var n int64
-	if err := tx.QueryRow(`SELECT COUNT(*) as cnt FROM memory_embeddings`).Scan(&n); err != nil {
+	// Not COUNT(*): that walks every vector, and each search comes by here.
+	var one int64
+	if err := tx.QueryRow(`SELECT 1 FROM memory_embeddings LIMIT 1`).Scan(&one); !errors.Is(err, sql.ErrNoRows) {
 		return err
-	}
-	if n > 0 {
-		return nil
 	}
 	if _, err := tx.Exec(`DROP TABLE IF EXISTS memory_embeddings`); err != nil {
 		return err
 	}
-	invalidateEmbedCache()
 	_, err := tx.Exec(`
             CREATE VIRTUAL TABLE memory_embeddings USING vec0(
                 memory_id TEXT PRIMARY KEY,
@@ -434,7 +426,6 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, body []byte, ov
 			_, err = tx.Exec(`DELETE FROM memory_embeddings WHERE memory_id = ?`, id)
 		}
 		if err == nil {
-			invalidateEmbedCache()
 		}
 		return err
 	}); err != nil {
@@ -464,7 +455,6 @@ func (s *Service) deleteOne(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		if _, err := tx.Exec(`DELETE FROM memory_embeddings WHERE memory_id = ?`, id); err != nil {
 			return err
 		}
-		invalidateEmbedCache()
 		res, err := tx.Exec(`DELETE FROM "memories" WHERE "memories"."id" = ?`, id)
 		if err != nil {
 			return err
@@ -503,7 +493,6 @@ func (s *Service) clear(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 			if _, err := tx.Exec(`DELETE FROM memory_embeddings`); err != nil {
 				return err
 			}
-			invalidateEmbedCache()
 			if _, err := tx.Exec(`DELETE FROM "memories"`); err != nil {
 				return err
 			}
@@ -540,7 +529,6 @@ func (s *Service) clear(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 		if _, err := tx.Exec(`DELETE FROM memory_embeddings WHERE memory_id IN (`+strings.Join(marks, ",")+`)`, ids...); err != nil {
 			return err
 		}
-		invalidateEmbedCache()
 		res, err := tx.Exec(`DELETE FROM "memories" WHERE "memories"."thread_id" = ?`, threadID)
 		if err != nil {
 			return err

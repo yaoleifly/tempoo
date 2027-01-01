@@ -3,6 +3,7 @@ package herdrtranscript
 import (
 	"errors"
 	"sync/atomic"
+	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -293,13 +294,22 @@ func isObj(v any) bool { return jsonx.IsJSObject(v) }
 func isArr(v any) ([]any, bool) { a, ok := v.([]any); return a, ok }
 
 // parseJSON is JSON.parse(buf.toString('utf8')); ok=false when it throws.
-func parseJSON(b []byte) (any, bool) { return parseJSONString(jsonx.DecodeUTF8(b)) }
+func parseJSON(b []byte) (any, bool) {
+	if !utf8.Valid(b) {
+		return parseJSONString(jsonx.DecodeUTF8(b))
+	}
+	if !replaceLoneSurrogates.Load() && loneSurrogate(string(b)) {
+		unsure()
+	}
+	v, err := jsonx.Parse(b)
+	return v, err == nil
+}
 
 func parseJSONString(s string) (any, bool) {
 	if !replaceLoneSurrogates.Load() && loneSurrogate(s) {
 		unsure()
 	}
-	v, err := jsonx.Parse([]byte(s))
+	v, err := jsonx.ParseString(s)
 	return v, err == nil
 }
 

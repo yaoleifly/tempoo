@@ -18,7 +18,7 @@ If the user's request is still open-ended, ask **2–4 concise questions** (skip
 1. **Mode:** Dark theme, Light theme, or a matching Dark + Light pair?
 2. **Vibe / inspiration:** Aesthetic, mood, or reference palette (e.g., warm paper, midnight ocean, matcha forest, monochrome minimalist, or a twist on an existing theme like `tokyonight`, `nord`, `catppuccin`, `rosepine-dawn`, `paper`)?
 3. **Accent & contrast:** High-contrast crisp or soft/muted, and any favorite accent color (blue, sage, amber, rose, neutral)?
-4. **Optional desktop style:** Standard rounded UI (default), square corners, custom UI font, or retro window chrome (`win98`, `winxp`, `longhorn`, `longhorn-dark`)?
+4. **Optional desktop style:** Standard rounded UI (default), square corners, custom UI font, or retro window chrome (`win98`, `winxp`, `longhorn`, `longhorn-dark`, `qq2006`)?
 
 If the user already gave a clear direction, skip unnecessary back-and-forth: summarize your short palette plan (display name, mode, 4–5 key hex colors), create and apply it live, then offer targeted follow-up tweaks.
 
@@ -55,7 +55,7 @@ Alma custom themes use the **NvChad Base46** structure (`base30` for UI surfaces
 
 ### Record Fields (`POST /api/custom-themes` & `PUT /api/custom-themes/:id`)
 - `name` (**required**, unique string): lowercase kebab-case internal slug (`^[a-z0-9-]+$`, e.g. `"kyoto-matcha-dark"`). Selection in settings references `"custom:<name>"` (NOT `id` or `displayName`).
-- `displayName` (**required**, string): human-readable name shown in `Settings → Color Scheme` (e.g. `"Kyoto Matcha Dark"`).
+- `displayName` (**required**, string): human-readable name shown in `Settings → Color scheme` (e.g. `"Kyoto Matcha Dark"`).
 - `type` (**required**, `"dark"` | `"light"`): controls how Alma maps `base30` tokens to UI surfaces and which mode grid displays the theme.
 - `base30` (**required**, object): all 30 standard UI color tokens (+ 4 optional tokens: chat bubble and inline code).
 - `base16` (**required**, object): all 16 syntax & terminal tokens (`base00`–`base0F`).
@@ -126,7 +126,7 @@ Alma drives Markdown code blocks, Files preview, git diffs, artifacts code viewe
 
 ### Optional Native Desktop Style (`themeConfig.styles["custom:<name>"]`)
 Only add this when the user asks for style changes beyond colors:
-- `chrome`: `""` (Modern, default) | `"win98"` | `"winxp"` | `"longhorn"` | `"longhorn-dark"`
+- `chrome`: `""` (Modern, default) | `"win98"` | `"winxp"` | `"longhorn"` | `"longhorn-dark"` | `"qq2006"`
 - `square`: `true` | `false` (square corners instead of rounded)
 - `font`: `""` (System default) or an installed font family name (e.g. `"IBM Plex Sans"`, `"Georgia"`)
 - `background`: `""` or local image path (JPEG/PNG/WebP <= 16 MB; rendered behind chat under a 75% opacity veil of the theme background)
@@ -269,5 +269,5 @@ To remove an unwanted draft (`DELETE /api/custom-themes/<id>`), first reset `the
 Once verified, give a concise summary:
 - Theme **display name**, internal name (`custom:<name>`), ID, and mode (`dark` / `light`)
 - Key swatches used (canvas, sidebar/card, primary text, primary accent, secondary accent)
-- Confirmation that it is applied live now (and that they can inspect, fine-tune, export, or switch anytime in `Settings → Color Scheme`)
+- Confirmation that it is applied live now (and that they can inspect, fine-tune, export, or switch anytime in `Settings → Color scheme`)
 - 2–4 quick follow-up ideas (e.g., higher contrast, warmer/cooler background, softer/bolder accent, custom inline code colors, square corners or retro chrome, or creating a matching Light/Dark companion theme)

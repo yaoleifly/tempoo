@@ -68,7 +68,7 @@ func (s *Service) transcript(w http.ResponseWriter, r *http.Request, withDetail 
 // what the phone draws from it, GET /api/herdr/sent serves from too.
 func chatFormat(format string) bool {
 	switch format {
-	case herdrtranscript.Claude, herdrtranscript.Pi, herdrtranscript.Codex, herdrtranscript.Agy, herdrtranscript.OpenCode, herdrtranscript.Grok:
+	case herdrtranscript.Claude, herdrtranscript.Pi, herdrtranscript.Codex, herdrtranscript.Agy, herdrtranscript.OpenCode, herdrtranscript.Grok, herdrtranscript.CodeBuddy:
 		return true
 	}
 	return false
@@ -170,6 +170,11 @@ func (s *Service) chatPage(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	if err != nil {
 		return readFailed(w, r, err)
 	}
+	var asked []string
+	if s.Runtime != nil {
+		asked = s.Runtime.agyQueue.askedOf(q["pane"])
+	}
+	markEditable(queued, asked)
 	if t.Format == herdrtranscript.Agy && s.Runtime != nil {
 		if waiting, ok := s.Runtime.agyQueued(q["pane"], agyQueueLook); ok {
 			queued = waiting

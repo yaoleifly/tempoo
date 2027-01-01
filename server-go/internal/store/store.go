@@ -152,11 +152,16 @@ func TableExists(db *sql.DB, name string) (bool, error) {
 
 // DSN is path as a SQLite "file:" URI with the server's settings: Node's
 // busy timeout, WAL, SQLite's 2 MB page cache (CacheKiB), BEGIN IMMEDIATE
-// for every transaction, and time values left as the strings Node wrote
-// (driver.go).
+// for every transaction, foreign keys on as on Node's connection, and time
+// values left as the strings Node wrote (driver.go).
+//
+// Foreign keys are a setting of the connection, and the pool hands the same
+// connections to everybody. Nobody turns them off, not even for a moment:
+// from then on that connection's deletes leave rows behind
+// (TestNobodyTurnsForeignKeysOff).
 func DSN(path string) string {
 	return uriPath(path) +
-		"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=cache_size(-" + strconv.Itoa(CacheKiB) + ")&_txlock=immediate&_timefmt=sqlite"
+		"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)&_pragma=cache_size(-" + strconv.Itoa(CacheKiB) + ")&_txlock=immediate&_timefmt=sqlite"
 }
 
 // CacheKiB is each connection's page cache. Every connection is its own

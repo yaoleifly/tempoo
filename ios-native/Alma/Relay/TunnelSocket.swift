@@ -15,6 +15,9 @@ protocol TunnelSocket: AnyObject, Sendable {
     var peerCloseReason: String? { get }
     /// The HTTP status of the upgrade, when there was one.
     var upgradeStatus: Int? { get }
+    /// The relay refused the upgrade because the computer's sign-in to it
+    /// has run out.
+    var signInExpired: Bool { get }
     /// Ends the link: `normal` for a goodbye, else going away (a dial given up).
     func close(normal: Bool)
 }
@@ -54,6 +57,7 @@ final class WebSocketTunnel: TunnelSocket, @unchecked Sendable {
     var peerCloseCode: Int? { task.closeCode == .invalid ? nil : task.closeCode.rawValue }
     var peerCloseReason: String? { task.closeReason.flatMap { String(data: $0, encoding: .utf8) } }
     var upgradeStatus: Int? { (task.response as? HTTPURLResponse)?.statusCode }
+    var signInExpired: Bool { PairingPresenceProbe.signInExpired(task.response as? HTTPURLResponse) }
 
     func close(normal: Bool) {
         task.cancel(with: normal ? .normalClosure : .goingAway, reason: nil)

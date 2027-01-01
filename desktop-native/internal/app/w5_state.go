@@ -8,8 +8,11 @@ package app
 type w5State struct {
 	// winH is the window's height at the last frame (60vh images).
 	winH float32
-	// mdW is the width of the message column's prose, last measured.
-	mdW float32
+	// mdW is the fallback prose width; mdWByThread tracks each pane/thread's
+	// prose width independently so split view and side chat never ping-pong
+	// prose.Revision++ every frame.
+	mdW         float32
+	mdWByThread map[string]float32
 
 	code   w5CodeState
 	mer    w5MerState

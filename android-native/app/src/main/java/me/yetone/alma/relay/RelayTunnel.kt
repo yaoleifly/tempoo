@@ -409,9 +409,10 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         /** The part of a `step`-long wait that the app was running for. */
         fun awakeTime(step: Long, took: Long): Long = if (took > step + FROZEN_SLACK) step else took
 
-        fun dialFailureReason(status: Int?, error: Throwable): String = when (status) {
-            502, 503 -> "Your computer isn't connected to the relay right now. Make sure it's awake with Alma running, then try again."
-            null -> "Couldn't reach the relay: ${error.message?.takeIf { it.isNotBlank() } ?: WsLink.describe(error)}"
+        fun dialFailureReason(status: Int?, error: Throwable, signInExpired: Boolean = false): String = when {
+            signInExpired -> me.yetone.alma.settings.RelaySignIn.EXPIRED_REASON
+            status == 502 || status == 503 -> "Your computer isn't connected to the relay right now. Make sure it's awake with Alma running, then try again."
+            status == null -> "Couldn't reach the relay: ${error.message?.takeIf { it.isNotBlank() } ?: WsLink.describe(error)}"
             else -> "The relay refused the connection (HTTP $status)."
         }
 
@@ -743,6 +744,12 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             null
         }
 
+    /** Set by tests in place of the relay's own answer. */
+    internal var askSignIn: (suspend () -> Boolean)? = null
+
+    private suspend fun signInExpiredAtRelay(): Boolean =
+        me.yetone.alma.pairing.PairingPresenceProbe.signInExpired(origin, code)
+
     /** [onFailure] hears every failed attempt, the first one before any retry. */
     private suspend fun dialRelay(myEpoch: Int, onFailure: () -> Unit = {}): Link {
         val url = relayURL ?: throw RelayDialFailure.InvalidPairing()
@@ -773,7 +780,12 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                     if (epoch != myEpoch) throw RelayDialFailure.Cancelled()
                     continue
                 }
-                throw RelayDialFailure.Down(dialFailureReason(e.status, e.cause ?: e))
+                // The socket keeps nothing of a refusal but its status: the
+                // relay is asked over plain HTTPS whether the computer's
+                // sign-in is why it isn't there.
+                val expired = e.status == 502 && (askSignIn ?: { signInExpiredAtRelay() })()
+                if (epoch != myEpoch) throw RelayDialFailure.Cancelled()
+                throw RelayDialFailure.Down(dialFailureReason(e.status, e.cause ?: e, expired))
             } catch (e: DialError.Replaced) {
                 if (epoch != myEpoch) throw RelayDialFailure.Cancelled()
                 throw RelayDialFailure.Replaced()

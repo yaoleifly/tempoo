@@ -20,7 +20,6 @@ const (
 	msgInlineUsageGap = 6.5         // gap between inline usage label and its popover
 	msgDetailEdge     = 12 * .8125  // its window margin
 	msgDetailHide     = 80 * time.Millisecond
-	msgDetailTitle    = 11 * .8125 // text-[11px]
 )
 
 // msgUsageStats is metadata.usage.
@@ -572,11 +571,9 @@ func (a *App) msgMenuDetailBuild(c *ui.Context, p *theme.Palette, m *api.Message
 	c.Invalidate()
 }
 
-// msgDetailHeading is the popovers' text-[11px] font-semibold uppercase
-// tracking-wide muted title.
+// msgDetailHeading is the popovers' muted title.
 func msgDetailHeading(c *ui.Context, p *theme.Palette, s string) {
-	ui.Text(c, strings.ToUpper(s)).FontSize(msgDetailTitle).LineHeight(1.5).FontWeight(600).
-		LetterSpacing(.025 * msgDetailTitle).TextColor(p.MutedForeground)
+	mgLabelText(c, p, s)
 }
 
 // msgUsageBody is the usage popover: px-4 py-3, the title, then mt-2 a

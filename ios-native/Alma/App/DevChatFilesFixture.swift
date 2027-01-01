@@ -1,5 +1,6 @@
 #if DEBUG
 import AVFoundation
+import os
 import UIKit
 
 /// ALMA_DEV_THREADS_FILES=1 (with ALMA_DEV_THREADS_OPEN): the open chat ends
@@ -47,7 +48,7 @@ final class FakeChatFilesBackend: Backend, @unchecked Sendable {
     }
 
     /// Two seconds of a 9:16 clip whose colour shifts frame by frame.
-    private static func clip() async throws -> Data {
+    static func clip() async throws -> Data {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("dev-clip-\(UUID().uuidString).mp4")
         defer { try? FileManager.default.removeItem(at: url) }
         let (w, h, frames) = (180, 320, 30)
@@ -90,8 +91,46 @@ final class FakeChatFilesBackend: Backend, @unchecked Sendable {
         return try Data(contentsOf: url)
     }
 
+    /// The same files as a phone fetches them now: in pieces, slowly enough to
+    /// see how far, and the link breaks off halfway the first time.
     func stream(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> (RelayResponseHead, AsyncThrowingStream<Data, Error>) {
-        throw URLError(.unsupportedURL)
+        let stamp = "Mon, 28 Dec 2026 10:00:00 GMT"
+        if headers["If-Modified-Since"] == stamp {
+            return (RelayResponseHead(status: 304, headers: ["last-modified": stamp]), AsyncThrowingStream { $0.finish() })
+        }
+        let whole = try await served(path)
+        let from = headers["If-Range"] == stamp
+            ? headers["Range"].flatMap { Int($0.dropFirst("bytes=".count).prefix { $0 != "-" }) } ?? 0 : 0
+        var head = ["last-modified": stamp, "content-length": "\(whole.count - from)"]
+        if from > 0 { head["content-range"] = "bytes \(from)-\(whole.count - 1)/\(whole.count)" }
+        let chunks = AsyncThrowingStream<Data, Error> { c in
+            let work = Task {
+                let step = max(1, whole.count / 16)
+                var at = from
+                while at < whole.count {
+                    if from == 0, at >= step * 8 { return c.finish(throwing: URLError(.networkConnectionLost)) }
+                    try? await Task.sleep(for: .milliseconds(200))
+                    let next = min(at + step, whole.count)
+                    c.yield(whole.subdata(in: at..<next))
+                    at = next
+                }
+                c.finish()
+            }
+            c.onTermination = { _ in work.cancel() }
+        }
+        return (RelayResponseHead(status: from > 0 ? 206 : 200, headers: head), chunks)
+    }
+
+    /// Kept: a second go must meet the same bytes.
+    private let kept = OSAllocatedUnfairLock(initialState: [String: Data]())
+    private func served(_ path: String) async throws -> Data {
+        if let data = kept.withLock({ $0[path] }) { return data }
+        let r = try await request("GET", path, headers: [:], body: nil)
+        guard r.status == 200 else { throw URLError(.fileDoesNotExist) }
+        // An odd-sized tail readers skip, so there is something to wait for.
+        let data = path.hasSuffix(".pdf") ? r.body + Data(repeating: 0x20, count: 900_000) : r.body
+        kept.withLock { $0[path] = data }
+        return data
     }
 
     func socket(path: String) async throws -> any BackendSocket { throw URLError(.unsupportedURL) }

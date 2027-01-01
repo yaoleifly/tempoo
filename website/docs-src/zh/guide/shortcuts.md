@@ -13,6 +13,7 @@ Alma 支持可自定义的快捷键。
 | 打开设置 | `Cmd + ,` | `Ctrl + ,` |
 | 切换侧边栏 | `Cmd + B` | `Ctrl + B` |
 | 语音输入 | `Cmd + Shift + V` | `Ctrl + Shift + V` |
+| 重试中断的回复 | `F5` | `F5` |
 
 ## 自定义快捷键
 
@@ -33,6 +34,16 @@ Alma 支持可自定义的快捷键。
 | `Shift + Enter` | 换行 |
 | `Cmd + Enter` / `Ctrl + Enter` | 输入框展开时发送（这时 `Enter` 换行） |
 | `Esc` | 收起展开的输入框 |
+
+## 终端快捷键
+
+焦点在侧边的终端里时：
+
+| 操作 | macOS | Windows/Linux |
+|------|-------|---------------|
+| 新建终端标签页 | `Cmd + T` | `Ctrl + Shift + T` |
+| 关闭终端标签页 | `Cmd + W` | `Ctrl + Shift + W` |
+| 上一个 / 下一个标签页 | `Cmd + Shift + [` / `]` | `Ctrl + Shift + [` / `]` |
 
 ## 提示
 

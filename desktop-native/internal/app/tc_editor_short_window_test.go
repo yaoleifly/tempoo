@@ -29,7 +29,7 @@ func TestTcEditorShortWindow(t *testing.T) {
 	frames()
 	st.ed.setMode("advanced")
 	frames()
-	title, ok := tt.Find("Create Custom Theme")
+	title, ok := tt.Find("Create theme")
 	if !ok {
 		t.Fatal("editor title not drawn")
 	}

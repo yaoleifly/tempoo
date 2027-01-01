@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -182,7 +183,7 @@ func cronSchedule(j api.CronJob) string {
 		return g4T("settings.cron.every", "Every {{interval}}", "interval", s)
 	case "at":
 		if t := sbParseTime(s); !t.IsZero() {
-			return g4T("settings.cron.at", "Once at {{time}}", "time", t.Local().Format("Jan 2 15:04"))
+			return g4T("settings.cron.at", "Once at {{time}}", "time", sxFormatDay(t.Local(), false, false)+" "+t.Local().Format("15:04"))
 		}
 	case "cron": // the shapes New task makes read as words (ux25_cron_edit.go)
 		if f := cronFormFor(j, time.Now()); f.kind == "daily" {
@@ -220,18 +221,6 @@ func (a *App) cronOpenThread(j api.CronJob) string {
 	return tid
 }
 
-// cronResult is the first line of the last run's result.
-func cronResult(j api.CronJob) string {
-	if j.LastRunResult == nil {
-		return ""
-	}
-	r := strings.TrimSpace(*j.LastRunResult)
-	if i := strings.IndexByte(r, '\n'); i >= 0 {
-		r = r[:i]
-	}
-	return r
-}
-
 func (a *App) settingsCron(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	st := pageState[cronState](s, "cron")
@@ -243,34 +232,21 @@ func (a *App) settingsCron(c *ui.Context, p *theme.Palette) {
 		st.asked = true
 		a.cronLoad(st)
 	}
-	if !st.loaded {
-		sgSpinner(c, p, 26)
-		return
+	count := ""
+	if len(st.jobs) > 0 {
+		count = strconv.Itoa(len(st.jobs))
 	}
-	now := time.Now()
 	sgStack(c, func() {
-		if st.err != "" {
-			sgInset(c, func() { g4Sm(c, st.err, p.Destructive) })
-		}
-		newBtn := func(key string) {
-			if g4Btn(c.Key(key), p, g4B{v: g4Outline, sm: true, icon: artXIPlus, label: T("settings.cron.new", "New task")}).Clicked() {
+		sGroupActs(c.Key("cron-tasks"), p, T("settings.cron.title", "Scheduled tasks"), count, func() {
+			if sActText(c.Key("cron-new"), p, btnGhost, artXIPlus, T("settings.cron.new", "New task"), !st.loaded) {
 				a.cronEditOpen(st, nil)
 			}
-		}
-		if len(st.jobs) == 0 && st.err == "" {
-			sgEmpty(c, func() {
-				sgEmptyIcon(c, p, snClock, 40)
-				g4Text(c, T("settings.cron.empty", "No scheduled tasks"), 13, dnLH(13), 0, p.Foreground).Margin(0, 0, sgEmptyTextY, 0)
-				g4Xs(c, T("settings.cron.emptyHint", "Ask the agent to do something on a schedule, such as \"every morning at 9, summarize my inbox\"."), p.MutedForeground).TextAlign(ui.Center).MaxWidth(340)
-				ui.Box(c).Margin(sgStep12, 0, 0, 0).Children(func() { newBtn("cron-new-empty") })
+		}, func() {
+			a.cronTasks(c, p, st, sItem{
+				name: T("settings.cron.empty", "No scheduled tasks"),
+				sub:  T("settings.cron.emptyHint", "Ask the agent to do something on a schedule, such as \"every morning at 9, summarize my inbox\"."),
 			})
-			return
-		}
-		sgToolbar(c, func() {
-			ui.Box(c).Grow(1)
-			newBtn("cron-new")
 		})
-		sgList(c, func() { a.cronJobs(c, p, st, now) })
 	})
 
 	a.cronMoveDialog(c, p, st)
@@ -284,7 +260,7 @@ func (a *App) settingsCron(c *ui.Context, p *theme.Palette) {
 func (a *App) cronDeleteDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 	T := g4T
 	title := T("settings.cron.deleteTitle", "Delete this scheduled task?")
-	desc := T("settings.cron.deleteDesc", "It won't run again. Threads it already wrote stay.")
+	desc := T("settings.cron.deleteDesc", "It won't run again. Chats it already wrote stay.")
 	if st.bot != nil {
 		title = T("settings.bots.routines.deleteTitle", "Delete this routine?")
 		desc = T("settings.bots.routines.deleteDesc", "It won't run again. What it already posted stays.")
@@ -304,95 +280,122 @@ func (a *App) cronDeleteDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 	})
 }
 
-// cronJobs is the scheduled tasks, a card each.
-func (a *App) cronJobs(c *ui.Context, p *theme.Palette, st *cronState, now time.Time) {
-	T := g4T
-	for i := range st.jobs {
-		j := st.jobs[i]
-		a2Mark(c, p, "settings-cron-"+j.ID, sCard(c.Key("cron-"+j.ID), p, func() {
-			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY).Margin(0, sgRowGapX-sgInlineX, 0, 0).Children(func() {
-					fg := p.Foreground
-					if !j.Enabled {
-						fg = p.MutedForeground
-					}
-					g4Text(c, j.Name, textSm, 16.25, 500, fg).MaxLines(1).Ellipsis("…")
-					meta := cronSchedule(j)
-					if j.NextRunAt != nil {
-						if t := sbParseTime(*j.NextRunAt); t.After(now) {
-							meta += " · " + T("settings.cron.nextRun", "Next run in {{time}}", "time", sbFormatDistance(t, now))
-						}
-					}
-					if j.LastRunAt != nil {
-						if t := sbParseTime(*j.LastRunAt); !t.IsZero() {
-							meta += " · " + T("settings.cron.lastRun", "Last run {{time}} ago", "time", sbFormatDistance(t, now))
-						}
-					} else {
-						meta += " · " + T("settings.cron.neverRun", "Not run yet")
-					}
-					if d := cronDelivery(st.plugs, j); d != "" {
-						meta += " · → " + d
-					}
-					g4Xs(c, meta, p.MutedForeground).MaxLines(1).Ellipsis("…")
-					if r := cronResult(j); r != "" {
-						g4Xs(c, r, p.MutedForeground).MaxLines(1).Ellipsis("…").Opacity(0.8)
-					}
-				})
-				o := g4B{v: g4Outline, sm: true, icon: siChatPlay, label: T("settings.cron.runNow", "Run now"), disabled: st.running[j.ID]}
-				if st.running[j.ID] {
-					o.icon, o.spin = siLoaderCircle, true
-				}
-				if g4Btn(c.Key("cron-run-"+j.ID), p, o).Clicked() {
-					a.cronRun(st, j.ID)
-				}
-				hb := g4B{v: g4Outline, sm: true, icon: sbIClock, iconOnly: true, tip: T("settings.cron.history", "Recent runs")}
-				if st.open[j.ID] {
-					hb.v = g4Secondary
-				}
-				// Always there: a run's chat can be opened while it runs, and
-				// a task not run yet says so (Discord: humorce).
-				if g4Btn(c.Key("cron-hist-"+j.ID), p, hb).Clicked() {
-					st.open[j.ID] = !st.open[j.ID]
-					if st.open[j.ID] {
-						a.cronLoadRuns(st, j.ID)
-					}
-				}
-				if tid := a.cronOpenThread(j); tid != "" {
-					if g4Btn(c.Key("cron-open-"+j.ID), p, g4B{v: g4Outline, sm: true, icon: siMemMessageSquare, iconOnly: true,
-						tip: T("settings.cron.openThread", "Open conversation")}).Clicked() {
-						a.d6OpenThread(tid)
-					}
-				}
-				if g4Btn(c.Key("cron-move-"+j.ID), p, g4B{v: g4Outline, sm: true, icon: hdtIconArrowLeftRight,
-					iconOnly: true, tip: T("settings.cron.move", "Move to another conversation")}).Clicked() {
-					st.moveID, st.moveQ = j.ID, ""
-					st.move.open = true
-				}
-				db := g4B{v: g4Outline, sm: true, icon: luSend, iconOnly: true, tip: T("settings.cron.deliver", "Deliver results to")}
-				if j.Payload.DeliverTo != "" {
-					db.v = g4Secondary
-				}
-				if g4Btn(c.Key("cron-deliver-"+j.ID), p, db).Clicked() {
-					a.cronDeliverOpen(st, j)
-				}
-				if g4Btn(c.Key("cron-edit-"+j.ID), p, g4B{v: g4Outline, sm: true, icon: luPencil, iconOnly: true,
-					tip: T("settings.cron.edit", "Edit")}).Clicked() {
-					a.cronEditOpen(st, &st.jobs[i])
-				}
-				if g4Btn(c.Key("cron-del-"+j.ID), p, g4B{v: g4Outline, sm: true, icon: luTrash2, iconOnly: true,
-					tip: T("common.delete", "Delete")}).Clicked() {
-					st.delID = j.ID
-					st.del.open = true
-				}
-				if sSwitch(c.Key("cron-on-"+j.ID), p, j.Name, j.Enabled) {
-					a.cronToggle(st, i)
-				}
-			})
-			if st.open[j.ID] {
-				a.cronRunsView(c, p, st.runs[j.ID], now)
-			}
-		})) // a Settings search hit names the job (settings_search.go)
+// cronTasks is the tasks as rows of the group being drawn, on the
+// Scheduled Tasks page and on a bot's. empty is what it says with none.
+func (a *App) cronTasks(c *ui.Context, p *theme.Palette, st *cronState, empty sItem) {
+	switch {
+	case st.err != "":
+		sBlock(c, p, func() { g4Sm(c, st.err, p.Destructive) })
+	case !st.loaded:
+		sLoadingRow(c, p)
+	case len(st.jobs) == 0:
+		sEmptyRow(c, p, empty.name, empty.sub)
 	}
+	now := time.Now()
+	for i := range st.jobs {
+		a.cronTaskRow(c.Key("cron-"+st.jobs[i].ID), p, st, i, now)
+	}
+}
+
+// cronTaskRow is one task: its name and when it runs, and its switch. A
+// click on its words opens its recent runs, with what is seldom done to
+// a task under them.
+func (a *App) cronTaskRow(c *ui.Context, p *theme.Palette, st *cronState, i int, now time.Time) {
+	T := g4T
+	j := st.jobs[i]
+	name, busy, open := botRoutineName(j), st.running[j.ID], st.open[j.ID]
+	it := sItem{keep: open}
+	it.body = func() {
+		// Always there: a run's chat can be opened while it runs, and a
+		// task not run yet says so (Discord: humorce).
+		if sItemOpener(c.Key("cron-hist"), p, T("settings.cron.history", "Recent runs"), open,
+			sItem{name: name, sub: cronMeta(st, j, now), dim: !j.Enabled}) {
+			st.open[j.ID] = !open
+			if !open {
+				a.cronLoadRuns(st, j.ID)
+			}
+		}
+	}
+	it.acts = func(op float32) {
+		if !busy && sItemAct(c.Key("cron-run"), p, siChatPlay, T("settings.cron.runNow", "Run now"), op) {
+			a.cronRun(st, j.ID)
+		}
+		if sItemAct(c.Key("cron-edit"), p, luPencil, T("settings.cron.edit", "Edit"), op) {
+			a.cronEditOpen(st, &st.jobs[i])
+		}
+		if sItemDel(c.Key("cron-del"), p, luTrash2, T("common.delete", "Delete"), op) {
+			st.delID = j.ID
+			st.del.open = true
+		}
+	}
+	it.tail = func() {
+		if busy {
+			ic := ui.Icon(c, siLoaderCircle).Size(14, 14).TextColor(p.MutedForeground)
+			g4Spin(ic, ic)
+		}
+		if sSwitch(c.Key("cron-on"), p, name, j.Enabled) {
+			a.cronToggle(st, i)
+		}
+	}
+	if open {
+		it.below = func() {
+			a.cronRunsView(c, p, st.runs[j.ID], now)
+			if st.bot == nil {
+				a.cronTaskMore(c, p, st, j)
+			}
+		}
+	}
+	a2Mark(c, p, "settings-cron-"+j.ID, sItemRow(c, p, "", it)) // a Settings search hit names the job (settings_search.go)
+}
+
+// cronTaskMore is what is seldom done to a task: enter its chat, post in
+// another one, send its results elsewhere.
+func (a *App) cronTaskMore(c *ui.Context, p *theme.Palette, st *cronState, j api.CronJob) {
+	T := g4T
+	ui.Row(c).Wrap().Gap(sgStep6).Children(func() {
+		if tid := a.cronOpenThread(j); tid != "" {
+			if sButton(c.Key("cron-open"), p, btnOutlineSm, T("settings.cron.openThread", "Open chat"), false).Clicked() {
+				a.d6OpenThread(tid)
+			}
+		}
+		if sButton(c.Key("cron-move"), p, btnOutlineSm, T("settings.cron.move", "Move to another chat"), false).Clicked() {
+			st.moveID, st.moveQ = j.ID, ""
+			st.move.open = true
+		}
+		if sButton(c.Key("cron-deliver"), p, btnOutlineSm, T("settings.cron.deliver", "Deliver results to"), false).Clicked() {
+			a.cronDeliverOpen(st, j)
+		}
+	})
+}
+
+// cronMeta is a task's second line: when it runs, the next run while it
+// is on or Paused while it is off, the last one, and where its results go
+// when that is not its own chat.
+func cronMeta(st *cronState, j api.CronJob, now time.Time) string {
+	T := g4T
+	parts := []string{botRoutineSchedule(j)}
+	if !j.Enabled {
+		parts = append(parts, T("settings.bots.routines.paused", "Paused"))
+	} else if j.NextRunAt != nil {
+		if t := sbParseTime(*j.NextRunAt); t.After(now) {
+			parts = append(parts, T("settings.cron.nextRun", "Next run in {{time}}", "time", sbFormatDistance(t, now)))
+		}
+	}
+	if j.LastRunAt != nil {
+		if t := sbParseTime(*j.LastRunAt); !t.IsZero() {
+			parts = append(parts, T("settings.cron.lastRun", "Last run {{time}} ago", "time", sbFormatDistance(t, now)))
+		}
+	} else {
+		parts = append(parts, T("settings.cron.neverRun", "Not run yet"))
+	}
+	dest := cronDelivery(st.plugs, j)
+	if st.bot != nil {
+		dest = botRoutineDest(j, st.bot)
+	}
+	if dest != "" {
+		parts = append(parts, "→ "+dest)
+	}
+	return strings.Join(parts, " · ")
 }
 
 // cronRunsLimit is how many runs a card shows.
@@ -418,20 +421,22 @@ func (a *App) cronLoadRuns(st *cronState, id string) {
 // its conversation opens it (Discord: a run's conversation could not be
 // found — an isolated run writes into a "⏰ Cron" thread the sidebar hides).
 func (a *App) cronRunsView(c *ui.Context, p *theme.Palette, runs []api.CronRunRecord, now time.Time) {
-	ui.Column(c).Gap(sgChipGap).Padding(sgStackY, 0, 0, 0).BorderWidth(sgRule, 0, 0, 0).BorderColor(p.Border).Children(func() {
+	ui.Column(c).Padding(sgStep4).Radius(sgNestRadius).Background(p.Muted.Alpha(0.5)).Children(func() {
 		if runs == nil {
-			ic := ui.Icon(c, siLoaderCircle).Size(13, 13).TextColor(p.MutedForeground)
-			g4Spin(ic, ic)
+			ui.Box(c).Padding(sgStep4, sgStep6).Children(func() {
+				ic := ui.Icon(c, siLoaderCircle).Size(13, 13).TextColor(p.MutedForeground)
+				g4Spin(ic, ic)
+			})
 			return
 		}
 		if len(runs) == 0 {
-			g4Xs(c, g4T("settings.cron.neverRun", "Not run yet"), p.MutedForeground).Padding(sgCodePadY, sgCodePadX)
+			g4Xs(c, g4T("settings.cron.neverRun", "Not run yet"), p.MutedForeground).Padding(sgStep4, sgStep6)
 			return
 		}
 		for _, r := range runs {
-			row := ui.Row(c.Key("run-"+r.ID)).Gap(sgInlineX).AlignItems(ui.Center).Padding(sgCodePadY, sgCodePadX).Radius(sgCodeRadius)
+			row := ui.Row(c.Key("run-"+r.ID)).Gap(sgInlineX).AlignItems(ui.Center).Padding(sgStep4, sgStep6).Radius(sgCodeRadius)
 			if r.ThreadID != "" {
-				row.Cursor(ui.CursorPointer).Tooltip(g4T("settings.cron.openThread", "Open conversation"))
+				row.Cursor(ui.CursorPointer).Tooltip(g4T("settings.cron.openThread", "Open chat"))
 				if row.Hovered() {
 					row.Background(p.Muted)
 				}
@@ -468,7 +473,7 @@ func (a *App) cronRunsView(c *ui.Context, p *theme.Palette, runs []api.CronRunRe
 				if i := strings.IndexByte(strings.TrimSpace(text), '\n'); i >= 0 {
 					text = strings.TrimSpace(text)[:i]
 				}
-				ui.Box(c).Size(6.5, 6.5).Radius(3.25).Background(dot).Shrink(0)
+				ui.Box(c).Size(sgDotSm, sgDotSm).Radius(sgDotSm / 2).Background(dot).Shrink(0)
 				when := ""
 				if t := sbParseTime(r.StartedAt); !t.IsZero() {
 					when = g4T("settings.cron.ago", "{{time}} ago", "time", sbFormatDistance(t, now))
@@ -565,53 +570,71 @@ func (a *App) cronMoveDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 	main := a.sb.pers.id
 	a.g4Modal(c, p, "cron-move", &st.move, true, func(panel ui.Element) {
 		open := st.move.open
-		g4AlertHeader(c, p, T("settings.cron.move", "Move to another conversation"), nil)
-		in := g4Input(c.Key("cron-move-q"), p, &st.moveQ, T("settings.cron.moveSearch", "Search conversations"))
+		g4AlertHeader(c, p, T("settings.cron.move", "Move to another chat"), nil)
+		in := g4Input(c.Key("cron-move-q"), p, &st.moveQ, T("settings.cron.moveSearch", "Search chats"))
 		if open && st.move.pres.entering {
 			in.Focus()
 		}
-		targets := a.cronMoveTargets(cur, st.moveQ)
 		// The main chat leads the list: a job moved there follows whichever
 		// chat is main, as an unassigned one does (Discord: humorce).
-		mainLabel := T("settings.personal.main", "Main chat")
-		q := strings.ToLower(strings.TrimSpace(st.moveQ))
-		showMain := main != "" && !follows && (q == "" || strings.Contains(strings.ToLower(mainLabel), q))
-		if open && in.Submitted() { // Return takes the first match
-			if showMain {
-				a.cronMove(st, st.moveID, "")
-			} else if len(targets) > 0 {
-				a.cronMove(st, st.moveID, targets[0].ID)
-			}
+		if to, ok := a.cronChatList(c, p, "cron-move", cur, st.moveQ, main != "" && !follows, open && in.Submitted()); ok && open {
+			a.cronMove(st, st.moveID, to)
 		}
-		if len(targets) == 0 && !showMain {
-			g4Sm(c, T("settings.cron.moveEmpty", "No conversations"), p.MutedForeground).Padding(sgStep6, 0)
-			return
+	})
+}
+
+// cronChatListMax is how many conversations the list draws; the search
+// narrows it to the ones looked for.
+const cronChatListMax = 50
+
+// cronChatList is the conversations a task can work in, filtered by q,
+// without cur; main puts the main chat ("") first. It answers the one
+// picked, the first one when enter is true.
+func (a *App) cronChatList(c *ui.Context, p *theme.Palette, key, cur, q string, main, enter bool) (string, bool) {
+	T := g4T
+	picked, ok := "", false
+	targets := a.cronMoveTargets(cur, q)
+	mainLabel := T("settings.personal.main", "Main chat")
+	if lq := strings.ToLower(strings.TrimSpace(q)); lq != "" && !strings.Contains(strings.ToLower(mainLabel), lq) {
+		main = false
+	}
+	if len(targets) == 0 && !main {
+		g4Sm(c, T("settings.cron.moveEmpty", "No chats"), p.MutedForeground).Padding(sgStep6, 0)
+		return "", false
+	}
+	if enter { // Return takes the first match
+		if ok = true; !main {
+			picked = targets[0].ID
 		}
-		row := func(key, title string, to string) {
-			it := ui.ButtonBase(c.Key(key)).Padding(sgStep6, sgStep8).Radius(radiusMd).AlignItems(ui.Center).Label(title)
-			if it.Hovered() {
-				it.Background(p.Muted)
-			}
-			it.Transition(colorFade(hoverDuration))
-			it.Children(func() {
-				ui.Text(c, title).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).Shrink(1).MinWidth(0).
-					TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
-			})
-			if it.Clicked() && open {
-				a.cronMove(st, st.moveID, to)
-			}
+	}
+	if len(targets) > cronChatListMax {
+		targets = targets[:cronChatListMax]
+	}
+	row := func(rk, title, to string) {
+		it := ui.ButtonBase(c.Key(rk)).Padding(sgStep6, sgStep8).Radius(radiusMd).AlignItems(ui.Center).Label(title)
+		if it.Hovered() {
+			it.Background(p.Muted)
 		}
-		ui.Scroll(c.Key("cron-move-list")).MaxHeight(300).Shrink(1).Children(func() {
-			ui.Column(c).Gap(sgStep2).Children(func() {
-				if showMain {
-					row("cron-mvt-main", mainLabel, "")
-				}
-				for _, t := range targets {
-					row("cron-mvt-"+t.ID, sbTitle(t), t.ID)
-				}
-			})
+		it.Transition(colorFade(hoverDuration))
+		it.Children(func() {
+			ui.Text(c, title).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).Shrink(1).MinWidth(0).
+				TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+		})
+		if it.Clicked() {
+			picked, ok = to, true
+		}
+	}
+	ui.Scroll(c.Key(key + "-list")).MaxHeight(300).Shrink(1).Children(func() {
+		ui.Column(c).Gap(sgStep2).Children(func() {
+			if main {
+				row(key+"-main", mainLabel, "")
+			}
+			for _, t := range targets {
+				row(key+"-"+t.ID, sbTitle(t), t.ID)
+			}
 		})
 	})
+	return picked, ok
 }
 
 // cronPlatforms are where a job's results can go besides Alma: the
@@ -805,7 +828,7 @@ func (a *App) cronDeliverDialog(c *ui.Context, p *theme.Palette, st *cronState) 
 			}
 		}
 		if st.dPlat == "" {
-			g4Sm(c, T("settings.cron.deliverAlma", "Results stay in the task's conversation."), p.MutedForeground)
+			g4Sm(c, T("settings.cron.deliverAlma", "Results stay in the task's chat."), p.MutedForeground)
 		} else {
 			chats, loaded := st.known[st.dPlat]
 			if plug { // only an allowed chat gets anything, so none is typed in

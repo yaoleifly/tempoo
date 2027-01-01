@@ -72,16 +72,25 @@ class SentFilesShotTest {
         bash("t1", "cd ~/work/report && pandoc report.md -o \"/Users/me/work/report/Q3 report.pdf\""),
         // Through a variable: only what the send printed names the file.
         bash("t2", "A=\$(command -v alma); \"\$A\" send file \"/Users/me/work/report/Q3 report.pdf\"; echo \"exit \$?\"",
-            "✅ Sent /Users/me/work/report/Q3 report.pdf to the user: it shows in their Alma chat as a file they can open.\nexit 0"),
-        bash("t3", "alma send photo /Users/me/work/report/chart.png"),
+            "✅ Sent /Users/me/work/report/Q3 report.pdf to the user: it shows in their Alma chat as a file they can open.\nCaption: Q3 results by region, with the three risks we talked about on the last page\nexit 0"),
+        bash("t3", "alma send photo /Users/me/work/report/chart.png 'Weekly active users since July'"),
+        bash("t4", "alma send file /Users/me/work/report/data.csv"),
         HerdrChatItem("a", HerdrChatItem.Kind.Assistant, "Sent you the report and the chart.", emptyList(), null, false, time = Instant.now()),
+    )
+
+    /** A picture and a video, each with what it is under it. */
+    private val media = listOf(
+        items[0],
+        bash("t3", "alma send photo /Users/me/work/report/chart.png 'Weekly active users since July'"),
+        bash("t5", "alma send video /Users/me/work/report/walkthrough.mp4 'The new report page from top to bottom, twelve seconds, no sound'"),
+        items.last(),
     )
 
     @Test fun sentCards() {
         val chartURL = HerdrSent.url("p1", "/Users/me/work/report/chart.png")
         runBlocking(Dispatchers.Main) { ImageCache.image(chartURL, AlmaApi(backend)) }
         var dark by mutableStateOf(false)
-        val groups = AgentChatGroup.grouping(items)
+        var groups by mutableStateOf(AgentChatGroup.grouping(media))
         rule.setContent {
             CompositionLocalProvider(LocalDark provides dark, LocalHerdrPaneID provides "p1") {
                 Column(
@@ -99,6 +108,11 @@ class SentFilesShotTest {
             val bmp = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
             File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
+        save("sent-media-light")
+        dark = true
+        save("sent-media-dark")
+        dark = false
+        groups = AgentChatGroup.grouping(items)
         save("sent-light")
         dark = true
         save("sent-dark")

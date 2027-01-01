@@ -54,7 +54,7 @@ func TestMarkdownImageFitsColumn(t *testing.T) {
 				tt := ui.NewTester(a.View, w, 1000)
 				narrowSettle(tt)
 				narrowSettle(tt)
-				send := narrowFind(t, tt, "Send Message")
+				send := narrowFind(t, tt, "Send message")
 				right := send.X + send.W
 				pic := image.Rectangle{}
 				im := tt.Image()

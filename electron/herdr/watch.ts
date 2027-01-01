@@ -8,7 +8,7 @@
  */
 import fs from 'fs';
 import type { HerdrChatItem } from './transcript';
-import { isFreeText, moveKeys, rowOfOption, stepsTo, type PendingPrompt } from '../../shared/lib/herdr/prompt';
+import { isFreeText, isWriteIn, moveKeys, rowOfOption, stepsTo, WRITE_IN_OPEN, type PendingPrompt } from '../../shared/lib/herdr/prompt';
 
 export interface HerdrTaskWatch {
     paneId: string;
@@ -505,14 +505,16 @@ export function stopBrief(stop: HerdrTaskStop): string {
     return lines.join('\n');
 }
 
-export type AnswerStep = { keys: string[] } | { text: string };
+/** `until`: words the screen must show before the steps after it go. */
+export type AnswerStep = { keys: string[] } | { text: string } | { until: string };
 
 /**
  * The keys that answer a choice on screen, as the prompt banner presses
  * them: move to the option's row and press Enter, or type its number when
  * the cursor can't be seen. A "Type something" row gets `text` typed in
- * place of its label. A box in a multiple-choice question toggles, and the
- * question stays until `submit`. A string is why it can't be answered.
+ * place of its label; agy's "Write-in..." opens a field first, and the text
+ * waits for it. A box in a multiple-choice question toggles, and the question
+ * stays until `submit`. A string is why it can't be answered.
  */
 export function answerSteps(p: PendingPrompt, choice: { option?: number; text?: string; submit?: boolean }): AnswerStep[] | string {
     if (choice.submit) {
@@ -529,6 +531,11 @@ export function answerSteps(p: PendingPrompt, choice: { option?: number; text?: 
     if (isFreeText(p, i)) {
         const words = (choice.text ?? '').trim();
         if (!words) return `option ${n} takes your own words: pass --text`;
+        if (isWriteIn(option.label)) {
+            const typed: AnswerStep[] = [{ text: words }, { keys: ['enter'] }];
+            if (option.label.startsWith(WRITE_IN_OPEN)) return typed;
+            return [steps === null ? { text: option.number } : { keys: [...moveKeys(steps), 'enter'] }, { until: WRITE_IN_OPEN }, ...typed];
+        }
         if (steps === null) return "can't see the cursor on the screen";
         const erase = option.label.startsWith('Type something') ? 0 : [...option.label].length;
         return [{ keys: [...moveKeys(steps), ...Array<string>(erase).fill('backspace')] }, { text: words }, ...(p.submit ? [] : [{ keys: ['enter'] }])];

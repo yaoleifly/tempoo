@@ -139,7 +139,7 @@ func BuildNative(in NativeInputs, node *nodebridge.TurnNativeTools) (*nodebridge
 	if !in.on("ALMA_NODE_GEN_NATIVE_TOOLS2") && !in.on("ALMA_NODE_GEN_OWNER") {
 		c.PresentationValidate = &struct{}{}
 	}
-	if in.on("ALMA_HEADLESS") && in.on("ALMA_NATIVE_BUNDLE") && !in.on("ALMA_NODE_BROWSER_TOOLS") {
+	if in.on("ALMA_HEADLESS") && (in.on("ALMA_NATIVE_BUNDLE") || in.on("ALMA_SERVER_BROWSER")) && !in.on("ALMA_NODE_BROWSER_TOOLS") {
 		c.Browser = &struct{}{}
 	}
 	if in.goBridge("ALMA_GO_CHROME_RELAY_URL") && !in.on("ALMA_NODE_CHROME_RELAY_TOOLS") {

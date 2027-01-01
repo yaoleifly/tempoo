@@ -140,6 +140,7 @@ struct AgentRowEnvironment {
     var arrivals: HerdrArrivals
     var paneID: String
     var computer: String?
+    var machine: String?
     var openURL: OpenURLAction
     var openOnComputer: OpenOnComputer?
     var runs: CommandRuns
@@ -167,6 +168,7 @@ struct AgentRowEnvironment {
             || handover !== other.handover
             || arrivals !== other.arrivals
             || computer != other.computer
+            || machine != other.machine
             || openOnComputer != other.openOnComputer
             || runs != other.runs
             || cites != other.cites
@@ -260,6 +262,7 @@ private struct AgentRowEnvironmentReader: ViewModifier {
             .environment(\.herdrSendPrompt, env.sendPrompt)
             .environment(\.sideChatDoor, env.sideChatDoor)
             .environment(\.herdrComputer, env.computer)
+            .environment(\.herdrMachine, env.machine)
             .environment(\.openOnComputer, env.openOnComputer)
             .environment(\.openURL, env.openURL)
             .environment(env.flight)
@@ -281,7 +284,7 @@ private struct AgentRowContent: View {
             message
         case .loadEarlier(let loading):
             Button(action: loadEarlier) {
-                if loading { ProgressView() } else { Text("Load earlier messages").font(.footnote) }
+                EarlierPagesLabel(loading: loading)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
@@ -405,7 +408,8 @@ struct AgentChatList: UIViewControllerRepresentable {
     let railGrip: TurnRailGrip
     let railHeld: Bool
     let showsIndicator: Bool
-    let onLoadEarlier: () -> Void
+    /// Gets the page before the first row. False: it didn't come.
+    let onLoadEarlier: () async -> Bool
     let onFollowChanged: (Bool) -> Void
     let onAtBottomChanged: (Bool) -> Void
     let onDragBegan: () -> Void
@@ -461,10 +465,10 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
 
     /// The next screen's rows, built while the page is still.
     let ahead = RowsAhead()
+    private let earlier = EarlierPages()
     /// Shown, and not on its way in or out: a page being pushed has enough to do.
     private var hasAppeared = false
 
-    private var onLoadEarlier: (() -> Void)?
     private var onFollowChanged: ((Bool) -> Void)?
     private var onAtBottomChanged: ((Bool) -> Void)?
     private var onDragBegan: (() -> Void)?
@@ -568,6 +572,7 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
             return Set(cv.indexPathsForVisibleItems.compactMap { source.itemIdentifier(for: $0) })
         }
         ahead.step = { [weak self] moving in self?.buildAhead(moving: moving) ?? false }
+        earlier.wanted = { [weak self] in self?.wantsEarlier ?? false }
         for gone in [UIApplication.didReceiveMemoryWarningNotification, UIApplication.didEnterBackgroundNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(letGoOfRowsAhead), name: gone, object: nil)
         }
@@ -644,7 +649,8 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
     // MARK: Taking in what the page has
 
     func apply(_ view: AgentChatList) {
-        onLoadEarlier = view.onLoadEarlier
+        earlier.load = view.onLoadEarlier
+        defer { earlier.look() }
         onFollowChanged = view.onFollowChanged
         onAtBottomChanged = view.onAtBottomChanged
         onDragBegan = view.onDragBegan
@@ -700,6 +706,7 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
             reportedTops = [:]
             isProgrammaticScroll = false
             ahead.reset()
+            earlier.startOver()
             setFollow(true)
         }
         if changedElsewhere { ahead.wake(after: RowsAhead.settled) }
@@ -785,7 +792,7 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
 
     private func configuration(of box: AgentRowBox) -> some UIContentConfiguration {
         UIHostingConfiguration {
-            AgentRowHost(box: box, rippleBox: rippleBox, folds: folds) { [weak self] in self?.onLoadEarlier?() }
+            AgentRowHost(box: box, rippleBox: rippleBox, folds: folds) { [weak self] in self?.earlier.press() }
                 .environment(\.pageRest, ahead.rest.row(box.payload.id))
         }
         .margins(.all, 0)
@@ -801,7 +808,10 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
 
     @objc private func letGoOfRowsAhead() { ahead.letGoAll() }
 
-    @objc private func shownAgain() { ahead.wake(after: RowsAhead.settled) }
+    @objc private func shownAgain() {
+        ahead.wake(after: RowsAhead.settled)
+        earlier.look()
+    }
 
     /// Builds a row of the next screen, or a slice of one; whether there was
     /// anything to build.
@@ -1033,6 +1043,7 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
             reportRail()
         }
         if frameChanged { ahead.wake(after: RowsAhead.settled) }
+        if changed { earlier.look() }
         if changed || collectionView.visibleCells.isEmpty {
             DispatchQueue.main.async { [weak self] in self?.healIfBlank() }
         }
@@ -1197,6 +1208,15 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
         reportRail()
     }
 
+    /// The reader is near the first row there is. A page at its end is not
+    /// on its way up, unless all of it fits and the first row shows as well.
+    private var wantsEarlier: Bool {
+        guard isViewLoaded, view.window != nil, hasPositioned, hasAppeared, content.hasOlder, !content.loadingOlder,
+              !railHeld, landing == nil, UIApplication.shared.applicationState == .active,
+              !follow || maxOffsetY - minOffsetY < 1 else { return false }
+        return collectionView.contentOffset.y - minOffsetY < viewport * EarlierPages.reach
+    }
+
     // MARK: Keeping the reader's place
 
     private struct Place {
@@ -1310,6 +1330,7 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
         lastOffsetY = y
         reportRail()
         ahead.moved(to: y, scrolled: !isProgrammaticScroll && !isAdjustingLayout)
+        earlier.look()
     }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
@@ -1329,6 +1350,7 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
         reportRail()
         healIfBlank()
         ahead.moved(to: scrollView.contentOffset.y, scrolled: false)
+        earlier.look()
     }
 
     /// Resting at the very end follows again, however it got there; within

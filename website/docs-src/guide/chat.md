@@ -46,12 +46,14 @@ Click the attachment button or drag files to attach:
 
 While the AI is responding:
 - **Stop**: Cancel the current generation
-- **Regenerate**: Get a new response
 
 After a response:
 - **Copy**: Copy the response text
+- **Regenerate**: Get a new response
 - **Edit**: Edit your message and regenerate
 - **Delete**: Remove a message
+
+Regenerating or editing keeps what was there before. The message then shows **‹ 2/2 ›**: press the arrows to go back to an earlier version and on again.
 
 ## Code Blocks
 
@@ -60,11 +62,6 @@ Code blocks have special features:
 - Copy button
 - Line numbers (optional)
 - Word wrap (optional)
-
-### Running Code
-Some code blocks can be executed directly:
-- JavaScript/TypeScript in sandbox
-- Shell commands (with permission)
 
 ## Artifacts
 

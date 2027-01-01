@@ -56,7 +56,7 @@ func (a *App) chDingtalkTest(dt *chDingtalkState, id, secret string) {
 			dt.testing = false
 			switch {
 			case err != nil:
-				dt.testOK, dt.testMsg = false, err.Error()
+				dt.testOK, dt.testMsg = false, d6ErrText(err)
 			case why != "":
 				dt.testOK, dt.testMsg = false, why
 			default:
@@ -95,140 +95,75 @@ func (a *App) chDingtalk(c *ui.Context, p *theme.Palette, st *chState) {
 	if !on {
 		dt.status, dt.poll.at = nil, time.Time{}
 	}
-	sStack(c, sgCardGap, func() {
-		chCard(c.Key("dt-bot"), p, sgStackY, func() {
-			chBrandHeader(c, p, chBrandDingtalk, 20, sgInlineX, q("bot", "DingTalk Bot"))
-			ui.Column(c).Gap(sgStackY).Children(func() {
-				if chSwitchRow(c, p, q("enableBot", "Enable DingTalk Bot"), q("enableBotDescription", "Chat with Alma from DingTalk, one-to-one or by @-mentioning the bot in a group"), on, nil) {
-					chUpdate(s, "dingtalk", "enabled", !on)
+	name := q("brand", "DingTalk")
+	bot := chBot{mark: chBrandDingtalk, name: chBotName(name), desc: chBotDesc(name), on: on}
+	if id != "" && secret != "" {
+		bot.state = chDingtalkConn(dt.status)
+		if dt.status != nil && !dt.status.Connected {
+			bot.extra = func() {
+				if wsButton(c.Key("restart"), p, btnOutline, nil, sgTight, q("reconnect", "Reconnect"), swControlH, dt.restarting, dt.restarting).Clicked() {
+					a.chDingtalkRestart(dt)
 				}
-				if !on {
-					return
-				}
-				a.chDingtalkCreds(c.Key("dt-creds"), p, st, id, secret)
-				if id != "" && secret != "" {
-					chDingtalkConn(c.Key("dt-conn"), p, dt, q, func() { a.chDingtalkRestart(dt) })
-				}
-				a.chModelField(c.Key("dt-model"), p, st, "dingtalk", i18n.T("settings.weixin.defaultModel", "Default Model"),
-					q("defaultModelDescription", "AI model for DingTalk conversations. Falls back to the global default if not set."), i18n.T("settings.weixin.selectModelPlaceholder", "Select model..."))
-				if wl := s.on("dingtalk.allowlistOnly"); chSwitchRow(c, p, q("allowlistOnly", "Only Answer the Allowlist"), q("allowlistOnlyDescription", "Only allowlisted users and allowlisted groups get a reply"), wl, nil) {
-					chUpdate(s, "dingtalk", "allowlistOnly", !wl)
-				}
-				if s.on("dingtalk.allowlistOnly") {
-					a.chIDList(c, p, st, "dingtalk", "allowedUserIds", nil, q("userAllowlist", "User Allowlist"), "", q("userIdPlaceholder", "User ID (staffId)"), nil)
-					a.chIDList(c, p, st, "dingtalk", "allowedChatIds", nil, q("chatAllowlist", "Group Allowlist"), "", q("chatIdPlaceholder", "Group ID, e.g. cidxxxxx"), nil)
-				}
-			})
-		})
-		if !on {
-			return
-		}
-		a.chBindings(c.Key("dt-bind"), p, st, "dingtalk", "Chat ID", "e.g. cidxxxxx")
-	})
-}
-
-// chDingtalkCreds is the robot's Client ID (AppKey) and Client Secret
-// (AppSecret), where to get them, and the test.
-func (a *App) chDingtalkCreds(c *ui.Context, p *theme.Palette, st *chState, id, secret string) {
-	s := &a.sw
-	dt := &st.dt
-	q := func(key, fallback string, args ...any) string {
-		return i18n.T("settings.dingtalk."+key, fallback, args...)
-	}
-	if st.showToken == nil {
-		st.showToken = map[string]bool{}
-	}
-	ui.Column(c).Gap(sgCardListGap).Children(func() {
-		ui.Column(c).Children(func() {
-			sLabel(c, p, q("clientId", "Client ID (AppKey)")).Margin(0, 0, sgListItemPad, 0)
-			v := id
-			if chMonoInput(c.Key("id"), p, &v, "dingxxxxxxxxxxxx").Changed() {
-				chUpdate(s, "dingtalk", "clientId", v)
 			}
-		})
-		ui.Column(c).Children(func() {
-			sLabel(c, p, q("clientSecret", "Client Secret (AppSecret)")).Margin(0, 0, sgListItemPad, 0)
-			ui.Row(c).Gap(sgIconX).AlignItems(ui.Start).Children(func() {
-				v := secret
-				in := chMonoInput(c.Key("secret"), p, &v, "")
-				if !st.showToken["dingtalk"] {
-					in.Password()
-				}
-				if in.Changed() {
-					chUpdate(s, "dingtalk", "clientSecret", v)
-				}
-				if chEyeButton(c, p, st.showToken["dingtalk"]) {
-					st.showToken["dingtalk"] = !st.showToken["dingtalk"]
-				}
-			})
-			ui.Row(c).Height(26).Gap(sgIconX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Margin(sgIconX, 0, 0, 0).Children(func() {
-				ui.RichText(c).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Children(func() {
-					ui.Text(c, q("getKeysFrom", "Create an app with a robot in Stream mode at")+" ")
-					chLinkText(c, q("devConsole", "DingTalk Developer Console"), "https://open-dev.dingtalk.com/fe/app")
-				})
-				label := q("test", "Test")
-				if dt.testing {
-					label = i18n.T("settings.telegram.testing", "Testing...")
-				}
-				if chSmallButton(c, p, label, id == "" || secret == "" || dt.testing, dt.testing).Clicked() {
+		}
+	}
+	sGroup(c.Key("dt-bot"), p, "", func() {
+		if chBotRow(c, p, bot) {
+			chUpdate(s, "dingtalk", "enabled", !on)
+		}
+		if on {
+			sRowOf(c.Key("row-id"), p, sRowSpec{title: q("clientId", "Client ID (AppKey)"), desc: q("getKeysFrom", "Create an app with a robot in stream mode at"),
+				link: "https://open-dev.dingtalk.com/fe/app", linkText: q("devConsole", "DingTalk Developer Console"), control: func() {
+					v := id
+					if chField(c.Key("id"), p, &v, "dingxxxxxxxxxxxx").Label(q("clientId", "Client ID (AppKey)")).Changed() {
+						chUpdate(s, "dingtalk", "clientId", v)
+					}
+				}})
+			spec := sRowSpec{title: q("clientSecret", "Client Secret (AppSecret)")}
+			chTested(c, &spec, dt.testMsg, dt.testOK)
+			a.chSecretRow(c, p, st, "dingtalk", "clientSecret", "", spec, func() {
+				if wsButton(c.Key("test"), p, btnOutline, nil, sgTight, q("test", "Test"), swControlH, id == "" || secret == "" || dt.testing, dt.testing).Clicked() {
 					a.chDingtalkTest(dt, id, secret)
 				}
 			})
-			if dt.testMsg != "" {
-				fg, icon := p.Destructive, siChCircleX
-				if dt.testOK {
-					fg, icon = chGreen, siChCircleCheck
-				}
-				ui.Row(c).Gap(sgTight).AlignItems(ui.Center).Margin(sgListItemPad, 0, 0, 0).Children(func() {
-					ui.Icon(c, icon).Size(12, 12).Shrink(0).TextColor(fg)
-					ui.Text(c, dt.testMsg).FontSize(textXs).LineHeight(lhXs).TextColor(fg).Grow(1).MinWidth(0)
-				})
-			}
-		})
+			a.chModelRow(c, p, st, "dingtalk")
+		}
+		a.chShowInList(c, p)
 	})
-}
-
-// chDingtalkConn is one line: the Stream connection's state, the last
-// error while it is down, and Reconnect.
-func chDingtalkConn(c *ui.Context, p *theme.Palette, dt *chDingtalkState, q func(string, string, ...any) string, restart func()) {
-	col, label := chYellow, q("connecting", "Connecting…")
-	errText := ""
-	if s := dt.status; s != nil {
-		switch {
-		case s.Connected:
-			col, label = chGreen, q("connected", "Connected")
-		case !s.Running:
-			col, label = chRed, q("notRunning", "Not running")
-		}
-		if !s.Connected {
-			errText = s.LastError
-		}
-	}
-	ui.Column(c).Gap(sgTextY).Children(func() {
-		ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
-				chDot(c, col)
-				ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-				if s := dt.status; s != nil && s.Connected && s.LastEventTime != nil && *s.LastEventTime != 0 {
-					ui.Text(c, q("lastMessage", "Last message {{ago}}", "ago", chAgo(*s.LastEventTime, true))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1)
-				}
-			})
-			if dt.status != nil && !dt.status.Connected {
-				if chXsButton(c.Key("restart"), p, siChRefreshCw, q("reconnect", "Reconnect"), dt.restarting).Clicked() {
-					restart()
-				}
-			}
-		})
-		if errText != "" {
-			ui.Text(c, errText).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive)
-		}
-	})
-}
-
-// chDingtalkBlocked is chFeishuBlocked for the DingTalk lists.
-func (a *App) chDingtalkBlocked(c *ui.Context, p *theme.Palette, st *chState, key string, ids []string) {
-	if st.dt.status == nil {
+	if !on {
 		return
 	}
-	a.chBlockedChips(c, p, "dingtalk", key, ids, st.dt.status.Blocked)
+	chAccess(c, p, func() {
+		wl := s.on("dingtalk.allowlistOnly")
+		if sSwitchRow(c.Key("listed"), p, q("allowlistOnly", "Only answer the allowlist"),
+			q("allowlistOnlyDescription", "Allowlisted users, and allowlisted groups"), wl, false) {
+			chUpdate(s, "dingtalk", "allowlistOnly", !wl)
+		}
+		if wl {
+			a.chIDList(c, p, st, "dingtalk", "allowedUserIds", q("userAllowlist", "User allowlist"), "", q("userIdPlaceholder", "User ID (staffId)"), nil)
+			a.chIDList(c, p, st, "dingtalk", "allowedChatIds", q("chatAllowlist", "Group allowlist"), "", q("chatIdPlaceholder", "Group ID, e.g. cidxxxxx"), nil)
+		}
+	})
+	a.chBindings(c.Key("dt-bind"), p, st, "dingtalk", i18n.T("settings.telegram.chatId", "Chat ID"), "cidxxxxx")
+}
+
+// chDingtalkConn is the Stream connection's state, and the last error while
+// it is down.
+func chDingtalkConn(s *api.CHDingtalkStatus) chConn {
+	q := func(key, fallback string, args ...any) string {
+		return i18n.T("settings.dingtalk."+key, fallback, args...)
+	}
+	switch {
+	case s == nil:
+		return chConn{dot: g5Amber500, text: q("connecting", "Connecting…")}
+	case s.Connected:
+		text := q("connected", "Connected")
+		if s.LastEventTime != nil && *s.LastEventTime != 0 {
+			text += " · " + q("lastMessage", "Last message {{ago}}", "ago", chAgo(*s.LastEventTime, true))
+		}
+		return chConn{dot: g5Green500, text: text}
+	case !s.Running:
+		return chConn{dot: chRed, text: q("notRunning", "Not running"), alert: s.LastError}
+	}
+	return chConn{dot: g5Amber500, text: q("connecting", "Connecting…"), alert: s.LastError}
 }

@@ -207,6 +207,7 @@ func (s *Server) idleACP(ctx context.Context, db *sql.DB, threadID string, e tur
 		return nil, why
 	}
 	acp.Config = *cfg
+	acp.Config.Ephemeral = codexEphemeral(ctx, db, threadID, row)
 	return acp, ""
 }
 

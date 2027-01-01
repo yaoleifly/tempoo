@@ -6,7 +6,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -22,28 +21,14 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// The Data section (DataSettings.tsx): Cloud Sync, the backup export
-// (with its section picker dialog) and import, then RearviewCard,
-// CrystalCard and ThreadBriefCard (settings_data_cards.go).
+// The Data section: the backup (its export asks which parts in a dialog)
+// and the database's size, Cloud Sync, then conversation briefs,
+// crystallization and Rearview (settings_data_cards.go).
 
 func init() { settingsPages["data"] = (*App).settingsData }
 
-// dataSExportKeys are the backup's sections, in the dialog's order, with
-// their icons.
-var dataSExportKeys = []struct {
-	key  string
-	icon *ui.SVG
-}{
-	{"settings", siDataSettings},
-	{"providers", siDataBot},
-	{"threads", siDataMessageSquare},
-	{"promptApps", siDataSparkles},
-	{"prompts", siDataFileText},
-	{"workspaces", siDataFolderOpen},
-	{"mcpServers", siDataPlug},
-	{"customThemes", siDataPalette},
-	{"memories", siDataBrain},
-}
+// dataSExportKeys are the backup's sections, in the dialog's order.
+var dataSExportKeys = []string{"settings", "providers", "threads", "promptApps", "prompts", "workspaces", "mcpServers", "customThemes", "memories"}
 
 type dataSState struct {
 	// Cloud Sync
@@ -146,7 +131,7 @@ func (a *App) dataSCloudAction(st *dataSState, steps ...string) {
 		a.update(func() {
 			st.cloudBusy = false
 			if err != nil {
-				a.dataSAlertBox(mygo.MessageError, "Error: "+err.Error())
+				a.dataSAlertBox(mygo.MessageError, d6ErrText(err))
 			}
 			a.dataSLoadCloud(st)
 		})
@@ -186,11 +171,12 @@ func (a *App) settingsData(c *ui.Context, p *theme.Palette) {
 		a.dataSLoadCloud(st)
 	}
 	sgStack(c, func() {
-		a.dataSCloudCard(c, p, st)
-		a.dataSManageCard(c, p, st)
-		a.dataSRearviewCard(c, p, st)
-		a.dataSConfigCard(c, p, st, dataSCrystalSpec)
-		a.dataSConfigCard(c, p, st, dataSBriefSpec)
+		a.dataSBackupGroup(c, p, st)
+		a.dataSCloudGroup(c, p, st)
+		a.dataSShared(c, p)
+		a.dataSBriefs(c, p, st)
+		a.dataSCrystal(c, p, st)
+		a.dataSRearview(c, p, st)
 	})
 	a.dataSExportDialog(c, p, st)
 	a.dataSToaster(c, p)
@@ -198,84 +184,7 @@ func (a *App) settingsData(c *ui.Context, p *theme.Palette) {
 
 // ---- Cloud Sync ----
 
-func (a *App) dataSCloudCard(c *ui.Context, p *theme.Palette, st *dataSState) {
-	T := i18n.T
-	sCard(c, p, func() {
-		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Start).Gap(sgRowGapX).Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, siDataCloud).Size(16.25, 16.25).TextColor(p.Foreground)
-					ui.Text(c, T("settings.data.cloudSync", "Cloud Sync")).FontSize(swTitleSize).FontWeight(500).
-						LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
-				})
-				ui.Text(c, T("settings.data.enableCloudSyncDesc", "")).FontSize(textSm).LineHeight(lhSm).
-					TextColor(p.MutedForeground).Margin(sgTextY, 0, 0, 0)
-				if dir := cmp.Or(st.cloudPick, st.cloudDir); dir != "" {
-					ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Margin(sgFieldY, 0, 0, 0).Children(func() {
-						ui.Text(c, dir).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(1).MinWidth(0)
-						if a.rcRemote() { // another computer's folder isn't one of this one's
-							return
-						}
-						if mgBtn(c.Key("dataS-cloud-dir"), p, btnOpt{V: btnGhost, Icon: siWsFolder, IconOnly: true, Disabled: st.cloudBusy || !st.cloudKnown,
-							Label: T("workspace.worktreesDirChoose", "Choose folder…")}).Clicked() {
-							a.pickFolder(func(dir string) { a.dataSCloudPicked(st, dir) })
-						}
-					})
-				}
-				ui.Text(c, "⚠️ "+T("settings.data.experimentalFeature", "Experimental Feature")).FontSize(textXs).LineHeight(lhXs).
-					TextColor(p.MutedForeground).Margin(sgFieldY, 0, 0, 0)
-			})
-			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Shrink(0).Children(func() {
-				label := T("settings.data.enableCloudSync", "Enable Cloud Sync")
-				v := dataSBtnPrimary
-				if st.cloudEnabled {
-					label, v = T("common.disable", "Disable"), dataSBtnSecondary
-				}
-				var icon *ui.SVG
-				if st.cloudBusy {
-					icon = siDataLoader2
-				}
-				if dataSBtn(c.Key("dataS-cloud-toggle"), p, dataSBtnOpts{v: v, label: label, icon: icon, iconSize: 13, spin: st.cloudBusy,
-					disabled: st.cloudBusy || !st.cloudKnown}).Clicked() {
-					if st.cloudEnabled {
-						a.dataSCloudAction(st, "disable")
-					} else {
-						a.dataSCloudAction(st, "enable", "push-snapshot")
-					}
-				}
-				if dataSBtn(c.Key("dataS-cloud-refresh"), p, dataSBtnOpts{v: dataSBtnOutline, label: T("common.refresh", "Refresh"),
-					disabled: st.cloudBusy || !st.cloudEnabled}).Clicked() {
-					a.dataSCloudAction(st, "push-snapshot")
-				}
-			})
-		})
-	})
-}
-
 // ---- Data Management ----
-
-func (a *App) dataSManageCard(c *ui.Context, p *theme.Palette, st *dataSState) {
-	T := i18n.T
-	sCard(c, p, func() {
-		sH3(c, p, T("settings.data.dataManagement", "Data Management"), 0)
-		ui.Row(c).Gap(sgStackY).Children(func() {
-			big := func(key string, icon *ui.SVG, label string, busy bool) bool {
-				if busy {
-					icon = siDataLoader2
-				}
-				return dataSBtn(c.Key(key), p, dataSBtnOpts{v: dataSBtnOutline, label: label, icon: icon, iconSize: 16.25, spin: busy,
-					disabled: busy, col: true}).Grow(1).Basis(0).Clicked()
-			}
-			if big("dataS-export-btn", siDataDownload, T("settings.data.exportData", "Export Data"), st.exporting) {
-				st.exportOpen = true
-			}
-			if big("dataS-import-btn", siDataUpload, T("settings.data.importData", "Import Data"), st.importing) {
-				a.dataSImport(st)
-			}
-		})
-		a.ux25Reclaim(c, p) // ux25_reclaim.go
-	})
-}
 
 // ---- Export ----
 
@@ -283,40 +192,26 @@ func (a *App) dataSExportDialog(c *ui.Context, p *theme.Palette, st *dataSState)
 	T := i18n.T
 	selected := 0
 	for _, k := range dataSExportKeys {
-		if !st.exclude[k.key] {
+		if !st.exclude[k] {
 			selected++
 		}
 	}
 	closeFn := func() { st.exportOpen = false }
-	a.dataSDialog(c, p, dataSExportKey, &st.exportPres, st.exportOpen, 416,
-		T("settings.data.selectExportData", "Select Data to Export"), 16.25, 22.75,
-		T("settings.data.selectExportDataDesc", ""), closeFn,
+	a.dataSDialog(c, p, dataSExportKey, &st.exportPres, st.exportOpen, 364,
+		T("settings.data.selectExportData", "What to export"), "", closeFn,
 		func() {
-			ui.Column(c).Padding(sgStep6, sgDialogPad).MinHeight(0).Shrink(1).Children(func() {
-				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(0, 0, sgStep12, 0).Children(func() {
-					ui.Text(c, fmt.Sprintf("%d / %d %s", selected, len(dataSExportKeys), T("settings.data.selected", "selected"))).
-						FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-					ui.Row(c).Gap(sgStep6).Children(func() {
-						small := dataSBtnOpts{v: dataSBtnGhost, h: 26, px: sgStep10, fs: textXs, lh: lhXs}
-						small.label = T("settings.data.selectAll", "Select All")
-						if dataSBtn(c.Key("dataS-all"), p, small).Clicked() {
-							st.exclude = map[string]bool{}
-						}
-						small.label = T("settings.data.selectNone", "Select None")
-						if dataSBtn(c.Key("dataS-none"), p, small).Clicked() {
-							for _, k := range dataSExportKeys {
-								st.exclude[k.key] = true
-							}
-						}
-					})
-				})
+			// The rows' fill reaches past the words, which start where the
+			// title does.
+			ui.Column(c).Margin(-sgStep8, 0).Padding(0, sgDialogPad-sgStep8).MinHeight(0).Shrink(1).Children(func() {
 				ui.Scroll(c.Key("dataS-export-list")).MaxHeight(360).Shrink(1).Children(func() {
-					ui.Column(c).Gap(sgStep6).Children(func() {
+					ui.Column(c).Children(func() {
 						for _, k := range dataSExportKeys {
-							if dataSExportOption(c.Key("opt-"+k.key), p, k.icon,
-								T("settings.data.exportOption."+k.key, k.key),
-								T("settings.data.exportOptionDesc."+k.key, ""), !st.exclude[k.key]).Clicked() {
-								st.exclude[k.key] = !st.exclude[k.key]
+							note := ""
+							if k == "providers" {
+								note = T("settings.data.exportOptionDesc.providers", "with API keys")
+							}
+							if dataSExportOption(c.Key("opt-"+k), p, T("settings.data.exportOption."+k, k), note, !st.exclude[k]).Clicked() {
+								st.exclude[k] = !st.exclude[k]
 							}
 						}
 					})
@@ -324,11 +219,22 @@ func (a *App) dataSExportDialog(c *ui.Context, p *theme.Palette, st *dataSState)
 			})
 		},
 		func() {
-			if dataSBtn(c.Key("dataS-export-cancel"), p, dataSBtnOpts{v: dataSBtnOutline, label: T("common.cancel", "Cancel")}).Clicked() && st.exportOpen {
+			all := selected == len(dataSExportKeys)
+			label := T("settings.data.selectAll", "Select all")
+			if all {
+				label = T("settings.data.selectNone", "Select none")
+			}
+			if sButton(c.Key("dataS-all"), p, btnGhost, label, false).Margin(0, 0, 0, -sgButtonX).Clicked() {
+				st.exclude = map[string]bool{}
+				for _, k := range dataSExportKeys {
+					st.exclude[k] = all
+				}
+			}
+			ui.Box(c).Grow(1)
+			if sButton(c.Key("dataS-export-cancel"), p, btnOutline, T("common.cancel", "Cancel"), false).Clicked() && st.exportOpen {
 				closeFn()
 			}
-			if dataSBtn(c.Key("dataS-export-go"), p, dataSBtnOpts{v: dataSBtnPrimary, label: T("settings.data.export", "Export"),
-				icon: siDataDownload, iconSize: 13, disabled: selected == 0}).Clicked() && st.exportOpen {
+			if sButton(c.Key("dataS-export-go"), p, btnPrimary, T("settings.data.export", "Export"), selected == 0).Clicked() && st.exportOpen {
 				a.dataSExport(st)
 			}
 		})
@@ -336,48 +242,21 @@ func (a *App) dataSExportDialog(c *ui.Context, p *theme.Palette, st *dataSState)
 
 type dataSOptBgKey struct{}
 
-// dataSExportOption is one section of the picker: an icon tile, the
-// label over its truncated description and the round check.
-func dataSExportOption(c *ui.Context, p *theme.Palette, icon *ui.SVG, label, desc string, on bool) ui.Element {
-	b := ui.ButtonBase(c).Padding(sgStep10).Gap(sgStep10).AlignItems(ui.Center).Radius(8.125).Label(label)
-	bg, border := p.Background, p.Border
-	if on {
-		border = p.Primary
-		if p.Dark {
-			bg = p.Primary.Alpha(0.1)
-		} else {
-			bg = p.Primary.Alpha(0.05)
-		}
-	}
+// dataSExportOption is one part of the backup: a check box and its name,
+// the whole row to click.
+func dataSExportOption(c *ui.Context, p *theme.Palette, label, note string, on bool) ui.Element {
+	b := ui.ButtonBase(c).Height(sgStep20+sgStep12).Padding(0, sgStep8).Gap(sgCheckX).Justify(ui.Start).AlignItems(ui.Center).Radius(swCardRadius).Label(label)
+	bg := ui.Transparent
 	if b.Hovered() {
-		bg = p.Muted.Alpha(0.5)
+		bg = rowHover(p)
 	}
-	b.Border(1, border).Background(bg).Transition(colorFade(hoverDuration))
+	b.Background(bg).Transition(colorFade(hoverDuration))
 	return b.Children(func() {
-		tile := ui.Box(c).Size(26, 26).Radius(6.125).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
-		fg := p.MutedForeground
-		if on {
-			tile.Background(p.Primary)
-			fg = p.PrimaryForeground
-		} else {
-			tile.Background(p.Muted)
+		sCheckMark(c, p, on, b.Pressed())
+		ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
+		if note != "" {
+			ui.Text(c, note).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 		}
-		tile.Children(func() { ui.Icon(c, icon).Size(13, 13).TextColor(fg) })
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
-			ui.Text(c, desc).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
-		})
-		dot := ui.Box(c).Size(16.25, 16.25).Radius(8.125).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
-		if on {
-			dot.Border(2, p.Primary).Background(p.Primary)
-		} else {
-			dot.Border(2, p.MutedForeground.Alpha(0.3))
-		}
-		dot.Children(func() {
-			if on {
-				ui.Icon(c, siData3Check).Size(9.75, 9.75).TextColor(p.PrimaryForeground)
-			}
-		})
 	})
 }
 
@@ -389,8 +268,8 @@ func (a *App) dataSExport(st *dataSState) {
 	}
 	var include []string
 	for _, k := range dataSExportKeys {
-		if !st.exclude[k.key] {
-			include = append(include, k.key)
+		if !st.exclude[k] {
+			include = append(include, k)
 		}
 	}
 	st.exportOpen, st.exporting = false, true
@@ -409,7 +288,7 @@ func (a *App) dataSExport(st *dataSState) {
 		a.update(func() {
 			st.exporting = false
 			if err != nil {
-				a.dataSAlertBox(mygo.MessageError, i18n.T("settings.data.exportFailed", "Export failed")+": "+err.Error())
+				a.dataSAlertBox(mygo.MessageError, i18n.T("settings.data.exportFailed", "Failed to export data")+": "+d6ErrText(err))
 			}
 		})
 	}()
@@ -480,24 +359,26 @@ func dataSReadBackup(path string, raw []byte) (map[string]any, error) {
 }
 
 func dataSImportSummary(r *api.ImportResults) string {
-	line := func(name string, n api.ImportCount) string {
-		return fmt.Sprintf("%s: %d imported, %d skipped", name, n.Imported, n.Skipped)
-	}
-	settings := "not imported"
+	name := func(k string) string { return i18n.T("settings.data.exportOption."+k, "") }
+	var out []string
 	if r.Settings.Imported {
-		settings = "imported"
+		out = append(out, name("settings"))
 	}
-	return strings.Join([]string{
-		line("Providers", r.Providers),
-		line("Threads", r.Threads),
-		line("Prompt Apps", r.PromptApps),
-		line("Prompts", r.Prompts),
-		line("Workspaces", r.Workspaces),
-		line("MCP Servers", r.MCPServers),
-		line("Custom Themes", r.CustomThemes),
-		line("Memories", r.Memories),
-		"Settings: " + settings,
-	}, "\n")
+	for _, l := range []struct {
+		key string
+		n   api.ImportCount
+	}{
+		{"providers", r.Providers}, {"threads", r.Threads}, {"promptApps", r.PromptApps}, {"prompts", r.Prompts},
+		{"workspaces", r.Workspaces}, {"mcpServers", r.MCPServers}, {"customThemes", r.CustomThemes}, {"memories", r.Memories},
+	} {
+		switch {
+		case l.n.Skipped > 0:
+			out = append(out, i18n.T("settings.data.importLineSkipped", "", "name", name(l.key), "imported", l.n.Imported, "skipped", l.n.Skipped))
+		case l.n.Imported > 0:
+			out = append(out, i18n.T("settings.data.importLine", "", "name", name(l.key), "imported", l.n.Imported))
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 // dataSImport is handleImportData: an open panel for a .zip or .json
@@ -525,73 +406,74 @@ func (a *App) dataSImport(st *dataSState) {
 		a.update(func() {
 			st.importing = false
 			if err != nil {
-				a.dataSAlertBox(mygo.MessageError, i18n.T("settings.data.importFailed", "Import failed")+": "+err.Error())
+				a.dataSAlertBox(mygo.MessageError, i18n.T("settings.data.importFailed", "Failed to import data")+": "+d6ErrText(err))
 				return
 			}
-			a.dataSAlertBox(mygo.MessageInfo, i18n.T("settings.data.importSuccess", "Import successful")+"\n\n"+dataSImportSummary(res))
+			a.dataSAlertBox(mygo.MessageInfo, strings.TrimSpace(i18n.T("settings.data.importSuccess", "Data imported successfully")+"\n\n"+dataSImportSummary(res)))
 			st.rvLoaded, st.cloudLoaded = false, false
 		})
 	}()
 }
 
-// ---- Buttons ----
-
-type dataSBtnVariant int
-
-const (
-	dataSBtnPrimary dataSBtnVariant = iota
-	dataSBtnSecondary
-	dataSBtnOutline
-	dataSBtnGhost
-)
-
-// dataSBtnOpts is an mgBtn with an optional leading icon (h ≤26.5 is the
-// small size), or with col the tall icon-over-label tile. The other
-// geometry fields are kept for old call sites and ignored: a text button
-// has one shape.
-type dataSBtnOpts struct {
-	v            dataSBtnVariant
-	label        string
-	icon         *ui.SVG
-	iconSize     float32
-	spin         bool
-	disabled     bool
-	h, px, gap   float32
-	fs, lh       float32
-	fg           ui.Color
-	hasFg        bool
-	col          bool
-	weight       int
-	iconGapExtra float32 // the icon's own mr-*
-}
-
-func dataSBtn(c *ui.Context, p *theme.Palette, o dataSBtnOpts) ui.Element {
-	v := btnOutline
-	switch o.v {
-	case dataSBtnPrimary:
-		v = btnPrimary
-	case dataSBtnGhost:
-		v = btnGhost
-	}
-	if !o.col { // a text button: mgBtn, like every other
-		return mgBtn(c, p, btnOpt{V: v, Sm: o.h > 0 && o.h <= 26.5, Icon: o.icon, Spin: o.spin, Label: o.label, Disabled: o.disabled})
-	}
-	// "h-auto py-4 flex-col": an icon tile over its label, in mgBtn's
-	// fills and corners.
-	b := ui.ButtonBase(c).Column().Padding(sgStep6, sgButtonX).Gap(sgStep6).Radius(radiusSm).Justify(ui.Center).AlignItems(ui.Center).
-		Label(o.label).Disabled(o.disabled)
-	hovered := b.Hovered() && !o.disabled
-	bg, fg := btnColors(p, v, hovered)
-	b.Background(bg)
-	mgPress(b, .98, b.Pressed() && !o.disabled)
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() {
-		if o.icon != nil {
-			ic := ui.Icon(c, o.icon).Size(o.iconSize, o.iconSize).TextColor(fg).Shrink(0)
-			if o.spin {
-				ic.SpinningOf(b, "spin", 900*time.Millisecond)
+// dataSCloudGroup is Cloud Sync: the switch, and the folder the settings
+// go through.
+func (a *App) dataSCloudGroup(c *ui.Context, p *theme.Palette, st *dataSState) {
+	T := i18n.T
+	sGroupNote(c.Key("cloud"), p, T("settings.data.cloudSync", "Cloud sync"), T("settings.data.experimentalFeature", "Experimental"), func() {
+		if sSwitchRow(c.Key("cloud-on"), p, T("settings.data.enableCloudSync", "Sync settings between computers"),
+			T("settings.data.enableCloudSyncDesc", "Through a folder that your cloud drive syncs."), st.cloudEnabled, st.cloudBusy || !st.cloudKnown) {
+			if st.cloudEnabled {
+				a.dataSCloudAction(st, "disable")
+			} else {
+				a.dataSCloudAction(st, "enable", "push-snapshot")
 			}
 		}
-		ui.Text(c, o.label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
+		dir := cmp.Or(st.cloudPick, st.cloudDir)
+		if dir == "" {
+			return
+		}
+		sRow(c.Key("cloud-dir"), p, T("settings.data.cloudFolder", "Folder"), dir, func() {
+			if st.cloudEnabled {
+				if mgBtn(c.Key("sync-now"), p, btnOpt{V: btnOutline, Icon: siDataLoader2If(st.cloudBusy), Spin: st.cloudBusy, Disabled: st.cloudBusy,
+					Label: T("settings.data.syncNow", "Sync now")}).Clicked() {
+					a.dataSCloudAction(st, "push-snapshot")
+				}
+			}
+			if a.rcRemote() { // another computer's folder isn't one of this one's
+				return
+			}
+			if sButton(c.Key("dataS-cloud-dir"), p, btnOutline, T("workspace.worktreesDirChoose", "Choose folder…"), st.cloudBusy || !st.cloudKnown).Clicked() {
+				a.pickFolder(func(dir string) { a.dataSCloudPicked(st, dir) })
+			}
+		})
+	})
+}
+
+// siDataLoader2If is the spinner while busy, else no icon.
+func siDataLoader2If(busy bool) *ui.SVG {
+	if busy {
+		return siDataLoader2
+	}
+	return nil
+}
+
+// dataSBackupGroup is the backup, out and in, and the database's size.
+func (a *App) dataSBackupGroup(c *ui.Context, p *theme.Palette, st *dataSState) {
+	T := i18n.T
+	sGroup(c.Key("backup"), p, T("settings.data.dataManagement", "Backup"), func() {
+		act := func(key, title, button string, busy bool) bool {
+			clicked := false
+			sRow(c.Key(key), p, title, "", func() {
+				clicked = mgBtn(c.Key("go"), p, btnOpt{V: btnOutline, Icon: siDataLoader2If(busy), Spin: busy, Disabled: busy, Label: button}).Clicked()
+			})
+			return clicked
+		}
+		if act("export", T("settings.data.exportData", "Export data"), T("settings.data.exportButton", "Export…"), st.exporting) {
+			st.exportOpen = true
+		}
+		if act("import", T("settings.data.importData", "Import data"), T("settings.data.importButton", "Import…"), st.importing) {
+			a.dataSImport(st)
+		}
+		a.ux25Reclaim(c, p) // ux25_reclaim.go
 	})
 }

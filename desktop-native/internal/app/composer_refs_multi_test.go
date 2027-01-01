@@ -100,7 +100,6 @@ func TestCmpRefPickerSeveral(t *testing.T) {
 	s := a.cmpRefS()
 	s.kinds = testSubagentKinds()
 	s.kindLabel = map[string]string{"file": "File", "agent": "Subagent", "task": "Task"}
-	s.kindUpper = map[string]string{"file": "FILE", "agent": "SUBAGENT", "task": "TASK"}
 	s.items = []api.CmpRefCandidate{refFile("main.go"), refFile("map.go"), refFile("max.go")}
 	s.itemsN++
 	tt := ui.NewTester(a.View, 1100, 760)

@@ -26,7 +26,7 @@ const (
 	pmArrowW     = 16 // ARROW_WIDTH
 	pmArrowH     = 8  // ARROW_HEIGHT
 	pmMinW       = 200
-	pmMaxW       = 260
+	pmMaxW       = 304
 	pmPad        = 3.25 // p-1, and gap-1 between the rows
 	pmItemH      = 26   // Button size="sm"
 	pmItemPadX   = 9.75 // px-2 under the density CSS
@@ -67,19 +67,20 @@ type menusState struct {
 var pmArrow = svgLit(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="8" viewBox="0 0 16 8"><path d="M0 0 L8 8 L16 0 Z" fill="currentColor"/></svg>`)
 
 // palMoreButton is Sidebar's ··· trigger: Button variant="ghost"
-// size="icon" rounded-lg, bg-primary/15 (dark: /25) while the menu is
-// open. Hovering it opens the menu; leaving it schedules the close.
+// size="icon" rounded-lg, on the ground of the foot's other icons (footIcon)
+// while the menu is open. Hovering it opens the menu; leaving it schedules the close.
 func (a *App) palMoreButton(c *ui.Context, p *theme.Palette) ui.Element {
+	if b, ok := a.qq2006MoreButton(c, p); ok {
+		return b
+	}
 	m := &a.menus
 	label := "More"
 	b := ui.ButtonBase(c).Size(iconBtn, iconBtn).Radius(8.125).Label(label).Justify(ui.Center).AlignItems(ui.Center)
 	hovered := b.Hovered()
 	var bg ui.Color
 	switch {
-	case m.open && p.Dark:
-		bg = p.Primary.Alpha(0.25)
 	case m.open:
-		bg = p.Primary.Alpha(0.15)
+		bg = p.Foreground.Alpha(0.065)
 	case hovered:
 		bg = p.Muted.Alpha(0.5)
 	}
@@ -187,8 +188,13 @@ func (a *App) palMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element) {
 		// 可以去掉吗？").
 		panel.Width(w).Padding(pmPad, pmPad, 6.5, pmPad).Gap(pmPad).Radius(mgPopRadius).
 			Background(p.Popover.Alpha(popAlpha(p))).BackdropBlur(24).Border(1, p.Border)
+		if qq2006On() {
+			panel.Width(w + 22).Padding(0).Gap(0).Background(w3Re(ui.Hex("#f2f8ff"))).Border(1, w3Re(qqC.frameOuter))
+		}
 		panel.Children(func() {
-			a.pmContent(c, p, open, retro)
+			qq2006MoreMenuWrap(c, func() {
+				a.pmContent(c, p, open, retro)
+			})
 			// The arrow: left clamped EDGE_PAD inside the bubble, bottom
 			// -(ARROW_HEIGHT-1), drop-shadow(0 1px 0 var(--border)).
 			al := max(pmEdge, min(ab.X+ab.W/2-left-pmArrowW/2, w-pmArrowW-pmEdge))
@@ -382,8 +388,7 @@ func pmAppItem(c *ui.Context, p *theme.Palette, app api.PalPromptApp) ui.Element
 // Projects / GTD segmented control (settings.ui.sidebarMode).
 func (a *App) pmModeSwitch(c *ui.Context, p *theme.Palette) {
 	ui.Column(c).Padding(1.625, 3.25, 3.25, 3.25).Children(func() {
-		ui.Text(c, strings.ToUpper(i18n.T("settings.ui.sidebarMode", "Sidebar Mode"))).FontSize(10).LineHeight(1.4).FontWeight(500).
-			LetterSpacing(0.8).TextColor(p.MutedForeground.Alpha(0.7)).Padding(0, 3.25, 3.25, 3.25).MaxLines(1)
+		mgLabelText(c, p, i18n.T("settings.ui.sidebarMode", "Sidebar mode")).Padding(0, 3.25, 3.25, 3.25).MaxLines(1)
 		track := p.Muted.Alpha(0.6)
 		if p.Dark {
 			track = ui.RGBA(255, 255, 255, 0.04)
@@ -431,6 +436,7 @@ var pmModes = []struct {
 	{"simple", "settings.ui.sidebarSimple", "Simple", "settings.ui.sidebarSimpleDesc", "Clean chronological list", luList},
 	{"project", "settings.ui.sidebarProject", "Projects", "settings.ui.sidebarProjectDesc", "Grouped by workspace", luFolderKanban},
 	{"gtd", "settings.ui.sidebarGtd", "GTD", "settings.ui.sidebarGtdDesc", "Status, labels & favorites", luLayoutGrid},
+	{"smart", "settings.ui.sidebarSmart", "Smart", "settings.ui.sidebarSmartDesc", "AI-grouped by topic", ux23ISparkles},
 }
 
 // pmFeats are the menu's features in its order, as features_shown.go
@@ -496,13 +502,14 @@ func (a *App) pmWidth(c *ui.Context, retro bool) float32 {
 	for _, l := range labels {
 		inner = max(inner, item(l))
 	}
-	// Each mode segment takes a third (flex-1): wide enough for the
+	// Each mode segment takes an equal share (flex-1): wide enough for the
 	// widest label, so none truncates.
 	seg := float32(0)
 	for _, md := range pmModes {
 		seg = max(seg, 2*4.875+12+3.25+text(i18n.T(md.labelKey, md.label), 11))
 	}
-	inner = max(inner, 3*seg+2*1.625+2*1.625+2*3.25+2)
+	nModes := float32(len(pmModes))
+	inner = max(inner, nModes*seg+(nModes-1)*1.625+2*1.625+2*3.25+2)
 	w := min(max(inner+2*pmPad+2, pmMinW), pmMaxW)
 	m.w, m.wKey = w, k
 	return w

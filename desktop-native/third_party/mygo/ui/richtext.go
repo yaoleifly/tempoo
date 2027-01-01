@@ -111,7 +111,7 @@ func (e *node) textSpans() string {
 
 // spanCache keeps what a text element made of its spans in the frames that
 // built it, for the next frame, which usually builds the same spans: their
-// text, and the styles of their layout and the runes each ends at. It
+// text, the styles of their layout and the rune each ends at. It
 // compares rather than copies the spans, so that it keeps no strings of
 // theirs alive but those it made.
 type spanCache struct {
@@ -121,10 +121,14 @@ type spanCache struct {
 	// inside the text's included, and those encoded for the layout (see
 	// text.EncodeSpans); paints tells whether a span has a color, lines
 	// or a background, which paint the text in more than its color.
+	// ends holds the rune each span ends at, one for every span: styles
+	// has fewer, as spans that differ in paint alone are laid out as one,
+	// and says nothing of which span painted a rune.
 	// byteEnds records each span's end byte offset in text so unchanged
 	// RichText spans skip UTF-8 rune counting without retaining caller
 	// string backing arrays.
 	styles   []text.Span
+	ends     []int
 	byteEnds []int
 	key      string
 	paints   bool
@@ -170,9 +174,11 @@ func (sc *spanCache) join(spans []Span) string {
 }
 
 // update makes the styles of the cache those of spans, unless they are
-// already.
+// already. Adjacent spans that share identical shaping metrics (differing only
+// in paint properties like fading Color.A) are coalesced into one text.Span so
+// streaming word fade-in never busts heldText or text.System.layouts.
 func (sc *spanCache) update(spans []Span) {
-	if len(spans) == len(sc.styles) && len(spans) == len(sc.byteEnds) && sc.key != "" {
+	if len(spans) == len(sc.byteEnds) && sc.key != "" {
 		pos := 0
 		same := true
 		paints := false
@@ -184,39 +190,29 @@ func (sc *spanCache) update(spans []Span) {
 			}
 			pos = nextPos
 			paints = paints || s.Color.A > 0 || s.Underline || s.WavyUnderline || s.DottedUnderline || s.Strikethrough || s.Background.A > 0
-			if sc.styles[i] != spanStyle(s, sc.styles[i].End) {
-				same = false
-				break
-			}
 		}
 		if same && pos == len(sc.text) {
-			sc.paints = paints
-			return
+			if coalescedStylesEqual(sc.styles, spans) {
+				sc.paints = paints
+				return
+			}
 		}
 	}
-	same := len(spans) == len(sc.styles) && sc.key != ""
-	end := 0
 	pos := 0
 	matchesText := true
 	paints := false
-	for i, s := range spans {
-		end += utf8.RuneCountInString(s.Text)
+	for _, s := range spans {
 		nextPos := pos + len(s.Text)
 		if matchesText && (nextPos > len(sc.text) || sc.text[pos:nextPos] != s.Text) {
 			matchesText = false
 		}
 		pos = nextPos
 		paints = paints || s.Color.A > 0 || s.Underline || s.WavyUnderline || s.DottedUnderline || s.Strikethrough || s.Background.A > 0
-		same = same && sc.styles[i] == spanStyle(s, end)
 	}
 	sc.paints = paints
-	if !same {
-		sc.styles = sc.styles[:0]
-		end = 0
-		for _, s := range spans {
-			end += utf8.RuneCountInString(s.Text)
-			sc.styles = append(sc.styles, spanStyle(s, end))
-		}
+	sc.ends = spanEnds(sc.ends[:0], spans)
+	if sc.key == "" || !coalescedStylesEqual(sc.styles, spans) {
+		sc.styles = buildCoalescedStyles(sc.styles[:0], spans)
 		sc.key = text.EncodeSpans(sc.styles)
 	}
 	sc.byteEnds = sc.byteEnds[:0]
@@ -229,6 +225,86 @@ func (sc *spanCache) update(spans []Span) {
 	}
 }
 
+// spanEnds appends the rune each of spans ends at to dst.
+func spanEnds(dst []int, spans []Span) []int {
+	end := 0
+	for i := range spans {
+		end += utf8.RuneCountInString(spans[i].Text)
+		dst = append(dst, end)
+	}
+	return dst
+}
+
+// holds reports whether the cache was last updated with spans split as
+// these are. Its key alone does not say: spans that differ in paint alone
+// share one style.
+func (sc *spanCache) holds(spans []Span) bool {
+	if len(sc.ends) != len(spans) {
+		return false
+	}
+	if len(sc.byteEnds) != len(spans) {
+		return true // of elements inside the text, made again each frame
+	}
+	pos := 0
+	for i := range spans {
+		if pos += len(spans[i].Text); pos != sc.byteEnds[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// sameShapeStyle reports whether two text.Spans have identical shaping metrics
+// and can be merged across a paint-only split (e.g. per-word fade alpha).
+// Inline objects (non-zero ObjectWidth/ObjectHeight) are never merged.
+func sameShapeStyle(a, b text.Span) bool {
+	if a.ObjectWidth != 0 || a.ObjectHeight != 0 || b.ObjectWidth != 0 || b.ObjectHeight != 0 {
+		return false
+	}
+	return a.Family == b.Family && a.Size == b.Size && a.Weight == b.Weight &&
+		a.Italic == b.Italic && a.LetterSpacing == b.LetterSpacing &&
+		a.Features == b.Features && a.Lang == b.Lang &&
+		a.ObjectDescent == b.ObjectDescent && a.BaselineShift == b.BaselineShift
+}
+
+func buildCoalescedStyles(dst []text.Span, spans []Span) []text.Span {
+	end := 0
+	for _, s := range spans {
+		n := utf8.RuneCountInString(s.Text)
+		end += n
+		st := spanStyle(s, end)
+		if m := len(dst); m > 0 && sameShapeStyle(dst[m-1], st) {
+			dst[m-1].End = end
+		} else {
+			dst = append(dst, st)
+		}
+	}
+	return dst
+}
+
+func coalescedStylesEqual(prev []text.Span, spans []Span) bool {
+	idx := -1
+	end := 0
+	var cur text.Span
+	for _, s := range spans {
+		end += utf8.RuneCountInString(s.Text)
+		st := spanStyle(s, end)
+		if idx >= 0 && sameShapeStyle(cur, st) {
+			cur.End = end
+			continue
+		}
+		if idx >= 0 && (idx >= len(prev) || prev[idx] != cur) {
+			return false
+		}
+		idx++
+		cur = st
+	}
+	if idx >= 0 {
+		return idx == len(prev)-1 && prev[idx] == cur
+	}
+	return len(prev) == 0
+}
+
 // spanStyle returns the style of a span ending at rune end, for its
 // layout.
 func spanStyle(s Span, end int) text.Span {
@@ -238,13 +314,7 @@ func spanStyle(s Span, end int) text.Span {
 
 // encodeSpans encodes the styles of spans for a layout.
 func encodeSpans(spans []Span) string {
-	ts := make([]text.Span, len(spans))
-	end := 0
-	for i, s := range spans {
-		end += utf8.RuneCountInString(s.Text)
-		ts[i] = spanStyle(s, end)
-	}
-	return text.EncodeSpans(ts)
+	return text.EncodeSpans(buildCoalescedStyles(make([]text.Span, 0, len(spans)), spans))
 }
 
 // richParams returns how to lay out spans over the text style of theme t,
@@ -309,11 +379,11 @@ func (c *context) MeasureText(width float32, spans ...Span) (w, h float32) {
 	return l.Width, l.Height
 }
 
-// spanPaint paints the colors and lines of a rich text's spans: styles
-// hold the runes ending each span.
+// spanPaint paints the colors and lines of a rich text's spans: ends
+// holds the rune ending each span, one for every span.
 type spanPaint struct {
-	spans  []Span
-	styles []text.Span
+	spans []Span
+	ends  []int
 }
 
 func newSpanPaint(spans []Span) *spanPaint {
@@ -322,7 +392,7 @@ func newSpanPaint(spans []Span) *spanPaint {
 	if !sc.paints {
 		return nil
 	}
-	return &spanPaint{spans: spans, styles: sc.styles}
+	return &spanPaint{spans: spans, ends: sc.ends}
 }
 
 // paintSpans returns how to paint the spans of the element's text, which
@@ -336,12 +406,12 @@ func (e *node) paintSpans(sp *spanPaint) *spanPaint {
 	if !sc.paints {
 		return nil
 	}
-	*sp = spanPaint{spans: e.spans, styles: sc.styles}
+	*sp = spanPaint{spans: e.spans, ends: sc.ends}
 	return sp
 }
 
-// spanStyles returns a spanCache holding the styles of the element's own
-// spans, to paint them by. It is the state's, but for an element that
+// spanStyles returns a spanCache holding the styles and the ends of the
+// element's own spans, to paint them by. It is the state's, but for an element that
 // shares its state with another (a duplicate key, which only a Tester
 // panics for): the one laid out after it left its own spans' styles
 // there, which, more than this one's spans, index past them as it paints.
@@ -352,7 +422,7 @@ func (e *node) spanStyles() *spanCache {
 		sc.update(e.spans)
 		return sc
 	}
-	if sc.key != e.spansKey || len(sc.styles) != len(e.spans) {
+	if sc.key != e.spansKey || !sc.holds(e.spans) {
 		own := &spanCache{}
 		own.update(e.spans)
 		return own
@@ -362,16 +432,16 @@ func (e *node) spanStyles() *spanCache {
 
 // at returns the index of the span holding rune r, or -1.
 func (sp *spanPaint) at(r int) int {
-	lo, hi := 0, len(sp.styles)
+	lo, hi := 0, len(sp.ends)
 	for lo < hi {
 		m := (lo + hi) / 2
-		if sp.styles[m].End <= r {
+		if sp.ends[m] <= r {
 			lo = m + 1
 		} else {
 			hi = m
 		}
 	}
-	if lo == len(sp.styles) {
+	if lo == len(sp.ends) {
 		return -1
 	}
 	return lo
@@ -381,9 +451,9 @@ func (sp *spanPaint) at(r int) int {
 // at(r) == k, without a search, for runes read in order.
 func (sp *spanPaint) in(k, r int) bool {
 	if k < 0 {
-		return len(sp.styles) == 0 || sp.styles[len(sp.styles)-1].End <= r
+		return len(sp.ends) == 0 || sp.ends[len(sp.ends)-1] <= r
 	}
-	return r < sp.styles[k].End && (k == 0 || sp.styles[k-1].End <= r)
+	return r < sp.ends[k] && (k == 0 || sp.ends[k-1] <= r)
 }
 
 // backs reports whether a span has a background.

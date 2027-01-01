@@ -15,86 +15,63 @@ import (
 // MCPServerEditDialog (the custom Dialog with a muted header band and
 // footer), the delete AlertDialog and MCPResourceViewer.
 
-// mcDlgHead is the dialogs' header: bg-muted/50 px-6 py-5 border-b, the
-// 48px primary/10 tile with Server 24, then the text column.
-func mcDlgHead(c *ui.Context, p *theme.Palette, title string, badge func(), body func()) {
-	fg, _, _ := plDlgColors(p)
-	ui.Row(c).Padding(sgStep16, sgStep20).Background(p.Muted.Alpha(0.5)).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).
-		Gap(sgStep12).AlignItems(ui.Start).Shrink(0).Children(func() {
-		ui.Box(c).Size(39, 39).Radius(swCardRadius).Background(p.Primary.Alpha(0.1)).Center().Shrink(0).Children(func() {
-			ui.Icon(c, siMCServer).Size(24, 24).TextColor(p.Primary)
+// sDlgTitle is the title of every settings dialog.
+func sDlgTitle(c *ui.Context, p *theme.Palette, title string) ui.Element {
+	return g4Text(c, title, swTitleSize, swTitleLH, 600, p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+}
+
+// mcDlgHead is the dialogs' header: the title, what is worth saying about
+// it, and an action at the end.
+func mcDlgHead(c *ui.Context, p *theme.Palette, title string, badge, act, body func()) {
+	ui.Column(c).Padding(sgStep16, sgStep16, sgStep10, sgStep16).Gap(sgStep4).Shrink(0).Children(func() {
+		ui.Row(c).Gap(sgStep6).AlignItems(ui.Center).MinHeight(sgActH).Children(func() {
+			sDlgTitle(c, p, title)
+			if badge != nil {
+				badge()
+			}
+			if act != nil {
+				ui.Box(c).Grow(1)
+				act()
+			}
 		})
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			ui.Row(c).Gap(sgStep6).AlignItems(ui.Center).Wrap().Children(func() {
-				g4Text(c, title, swTitleSize, swTitleLH, 600, fg).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
-				if badge != nil {
-					badge()
-				}
-			})
+		if body != nil {
 			body()
-		})
+		}
 	})
 }
 
-// mcDlgBody is the scrolling px-6 py-4 space-y-5 body.
+// mcDlgBody is what scrolls between the title and the buttons.
 func mcDlgBody(c *ui.Context, key string, fn func()) {
 	ui.Scroll(c.Key(key)).Grow(1).Shrink(1).MinHeight(0).Children(func() {
-		ui.Column(c).Padding(sgStep12, sgStep20).Gap(sgStep16).Children(fn)
+		ui.Column(c).Padding(sgStep6, sgStep16).Gap(sgStackY).Children(fn)
 	})
 }
 
-// mcDlgFoot is DialogFooter px-6 py-4 border-t bg-muted/30.
 func mcDlgFoot(c *ui.Context, p *theme.Palette, fn func()) {
-	ui.Row(c).Padding(sgStep12, sgStep20).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Background(p.Muted.Alpha(0.3)).
-		Justify(ui.End).Gap(sgStep6).Shrink(0).Children(fn)
+	g4DlgFooter(c, fn).Shrink(0)
 }
 
-// mcErrRow is the dialogs' error line: text-destructive text-sm
-// bg-destructive/10 rounded-lg px-3 py-2, AlertCircle 16.
-func mcErrRow(c *ui.Context, p *theme.Palette, msg string) {
-	ui.Row(c).Padding(sgStep6, sgStep10).Radius(8.125).Background(p.Destructive.Alpha(0.1)).Gap(sgStep6).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, siMCCircleAlert).Size(16, 16).TextColor(p.Destructive).Shrink(0)
-		g4Sm(c, msg, p.Destructive).Shrink(1).MinWidth(0)
-	})
-}
-
-// mcSection is a "flex items-center gap-2 text-sm font-medium
-// text-muted-foreground" heading over a pl-5 border-l-2 field block.
-func mcSection(c *ui.Context, p *theme.Palette, icon *ui.SVG, title string, fields func()) {
-	ui.Column(c).Gap(sgStep12).Children(func() {
-		ui.Row(c).Gap(sgStep6).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon).Size(14, 14).TextColor(p.MutedForeground)
-			g4Text(c, title, textSm, 16.25, 500, p.MutedForeground)
-		})
-		ui.Column(c).Padding(0, 0, 0, sgStep16).BorderWidth(0, 0, 0, 2).BorderColor(p.Muted).Gap(sgStep10).Children(fields)
-	})
-}
-
-// mcLabel is a text-xs Label: required ones in the foreground with a red
-// asterisk, others muted.
-func mcLabel(c *ui.Context, p *theme.Palette, s string, required bool) {
-	if required {
-		fg, _, _ := plDlgColors(p)
-		ui.RichText(c,
-			ui.Span{Text: s + " ", Size: textXs, Weight: 500, Color: fg},
-			ui.Span{Text: "*", Size: textXs, Weight: 500, Color: p.Destructive},
-		).FontSize(textXs).LineHeight(13 / textXs).TextColor(fg)
-		return
+// mcBusyIcon is the spinner a dialog's button shows while it works.
+func mcBusyIcon(on bool) *ui.SVG {
+	if on {
+		return siLoaderCircle
 	}
-	g4Text(c, s, textXs, 13, 500, p.MutedForeground)
+	return nil
 }
 
-func mcHint(c *ui.Context, p *theme.Palette, s string) {
-	g4Text(c, s, 11, 15.4, 0, p.MutedForeground)
+// mcErrRow is what went wrong, in a dialog.
+func mcErrRow(c *ui.Context, p *theme.Palette, msg string) {
+	g4Sm(c, msg, p.Destructive)
 }
 
-// mcField is a space-y-1.5 Label / control / hint group.
-func mcField(c *ui.Context, p *theme.Palette, label string, required bool, hint string, ctl func()) {
+// mcField is a label over its control, with what it means under it where
+// the label can't say so.
+func mcField(c *ui.Context, p *theme.Palette, label, hint string, ctl func()) {
 	ui.Column(c).Children(func() {
-		mcLabel(c, p, label, required)
-		ui.Column(c).Margin(sgStep10, 0, 0, 0).Children(ctl)
+		provLabel(c, p, label)
+		ctl()
 		if hint != "" {
-			ui.Column(c).Margin(sgStep4, 0, 0, 0).Children(func() { mcHint(c, p, hint) })
+			sHint(c.Key("hint"), p, hint, sgTight)
 		}
 	})
 }
@@ -108,19 +85,6 @@ func mcMonoArea(c *ui.Context, p *theme.Palette, v *string, ph string) ui.Elemen
 	return g4Area(c, p, v, ph).MinHeight(72).Radius(6.125).TextColor(fg).Font(theme.FontMono).PlaceholderColor(p.MutedForeground)
 }
 
-// mcToggle is one of a pair of flex-1 default / outline buttons.
-func mcToggle(c *ui.Context, p *theme.Palette, label string, icon *ui.SVG, on bool, h, fs float32) bool {
-	v := g4Outline
-	if on {
-		v = g4Primary
-	}
-	o := g4B{v: v, sm: true, label: label, h: h, fs: fs, px: 9.75}
-	if icon != nil {
-		o.icon, o.gap = icon, 13
-	}
-	return g4Btn(c, p, o).Grow(1).Basis(0).Clicked()
-}
-
 func (a *App) mcDialogs(c *ui.Context, p *theme.Palette, st *mcState) {
 	T := g4T
 	fg, _, _ := plDlgColors(p)
@@ -132,20 +96,15 @@ func (a *App) mcDialogs(c *ui.Context, p *theme.Palette, st *mcState) {
 		m := st.mcMethod()
 		var verified func()
 		if s.Verified {
-			verified = func() { mcBadge(c, mcSecondary(p, T("settings.mcp.verified", "Verified"), siMCCircleCheck, 10)) }
+			verified = func() { mcBadge(c, p, mcSecondary(T("settings.mcp.verified", "Verified"), nil)) }
 		}
 		mcDlgHead(c, p, s.Name, verified, func() {
-			g4Sm(c, T("settings.mcp.by", "by")+" "+s.Author, p.MutedForeground).Margin(sgStep2, 0, 0, 0)
-			if s.Description != "" {
-				g4Sm(c, s.Description, p.MutedForeground).MaxLines(2).Ellipsis("…").Margin(sgStep6, 0, 0, 0)
+			if s.URL != "" && sLink(c.Key("mc-inst-docs"), p, T("settings.mcp.viewDocs", "Documentation")).Clicked() {
+				openExternalWeb(s.URL)
 			}
-			if s.URL != "" {
-				ui.Row(c).Margin(sgStep4, 0, 0, 0).Children(func() {
-					if g4Btn(c.Key("mc-inst-docs"), p, g4B{v: g4LinkBtn, sm: true, icon: siMCExternalLink, gap: 9.75, fs: textXs,
-						label: T("settings.mcp.viewDocs", "View Documentation")}).Clicked() {
-						openExternalWeb(s.URL)
-					}
-				})
+		}, func() {
+			if s.Description != "" {
+				g4Sm(c, s.Description, p.MutedForeground).MaxLines(2).Ellipsis("…")
 			}
 		})
 		var req, opt []api.MCParam
@@ -169,87 +128,65 @@ func (a *App) mcDialogs(c *ui.Context, p *theme.Palette, st *mcState) {
 			for _, x := range list {
 				k := mcParamKey(x)
 				ui.Column(c.Key("mc-p-" + k)).Children(func() {
-					g4Text(c, x.Name, textXs, 13, 500, p.MutedForeground)
-					ph := x.Placeholder
-					if ph == "" {
-						ph = x.Default
-					}
-					if ph == "" {
-						ph = x.Description
-					}
-					v := st.instParams[k]
-					plDlgInput(c, p, &v, ph, swControlH).Margin(sgStep10, 0, 0, 0)
-					st.instParams[k] = v
-					if x.Description != "" {
-						g4Xs(c, x.Description, p.MutedForeground).Margin(sgStep4, 0, 0, 0)
-					}
+					mcField(c, p, x.Name, x.Description, func() {
+						ph := x.Placeholder
+						if ph == "" {
+							ph = x.Default
+						}
+						v := st.instParams[k]
+						plDlgInput(c.Key("in"), p, &v, ph, swControlH)
+						st.instParams[k] = v
+					})
 				})
 			}
 		}
 		mcDlgBody(c, "mc-inst-body", func() {
 			if len(s.Installations) > 1 && m != nil {
-				ui.Column(c).Children(func() {
-					g4Text(c, T("settings.mcp.installationMethod", "Installation Method"), textSm, 16.25, 500, fg)
-					var opts []selOpt
-					w := float32(0)
-					for _, im := range s.Installations {
-						opts = append(opts, selOpt{im.Name, im.Name})
-					}
-					// SelectTrigger is w-fit: sized to the current value.
-					w, _ = c.MeasureText(0, ui.Span{Text: m.Name, Size: textSm})
-					ui.Row(c).Margin(sgStep10, 0, 0, 0).Children(func() {
-						ui.Column(c).Width(w + 9.75*2 + 6.5 + 13 + 2).Children(func() {
-							if v, ok := a.sw.sSelect(c, p, "mc-inst-method", m.Name, opts); ok {
-								for i, im := range s.Installations {
-									if im.Name == v {
-										st.instMethod = i
-										st.instParams = map[string]string{}
-									}
+				ui.Column(c.Key("method")).Children(func() {
+					mcField(c, p, T("settings.mcp.installationMethod", "Install with"), m.Description, func() {
+						var opts []selOpt
+						for _, im := range s.Installations {
+							opts = append(opts, selOpt{im.Name, im.Name})
+						}
+						if v, ok := a.provFitSelect(c, p, "mc-inst-method", m.Name, opts); ok {
+							for i, im := range s.Installations {
+								if im.Name == v {
+									st.instMethod = i
+									st.instParams = map[string]string{}
 								}
 							}
-						})
-					})
-					if m.Description != "" {
-						g4Xs(c, m.Description, p.MutedForeground).Margin(sgStep6, 0, 0, 0)
-					}
-				})
-			}
-			if m != nil && len(m.Prerequisites) > 0 {
-				ui.Column(c).Children(func() {
-					g4Text(c, T("settings.mcp.prerequisites", "Prerequisites"), textSm, 16.25, 500, fg)
-					ui.Row(c).Margin(sgStep6, 0, 0, 0).Wrap().Gap(sgStep4).Children(func() {
-						for _, pr := range m.Prerequisites {
-							mcBadge(c, mcB{fg: p.Foreground, border: p.Border, label: pr, mono: true})
 						}
 					})
 				})
 			}
-			if len(req) > 0 {
-				ui.Column(c).Gap(sgStep10).Children(func() {
-					g4Text(c, T("settings.mcp.requiredParams", "Required Parameters"), textSm, 16.25, 500, fg)
-					params(req)
+			if m != nil && len(m.Prerequisites) > 0 {
+				ui.Row(c.Key("needs")).Wrap().Gap(sgStep4).AlignItems(ui.Center).Children(func() {
+					provLabel(c, p, T("settings.mcp.prerequisites", "Needs")).Margin(0, sgStep4, 0, 0)
+					for _, pr := range m.Prerequisites {
+						mcBadge(c, p, mcB{label: pr, mono: true})
+					}
 				})
 			}
+			params(req)
+			// What the server runs without is folded away.
 			if len(opt) > 0 {
-				ui.Column(c).Gap(sgStep10).Children(func() {
-					g4Text(c, strings.ToUpper(T("settings.mcp.optionalParams", "Optional Parameters")), textXs, 13, 500, p.MutedForeground).LetterSpacing(0.05 * textXs)
+				if sFoldLabel(c.Key("mc-inst-more"), p, T("settings.advanced.title", "Advanced"), st.instMore, 0) {
+					st.instMore = !st.instMore
+				}
+				if st.instMore {
 					params(opt)
-				})
+				}
 			}
 			if st.instErr != "" {
-				mcErrRow(c, p, st.instErr)
+				mcErrRow(c.Key("err"), p, st.instErr)
 			}
 		})
 		mcDlgFoot(c, p, func() {
 			if g4Btn(c.Key("mc-inst-cancel"), p, g4B{v: g4Outline, label: T("common.cancel", "Cancel"), disabled: st.instBusy}).Clicked() {
 				st.inst.open = false
 			}
-			ic, lbl := siMCDownload, T("settings.mcp.install", "Install")
-			if st.instBusy {
-				ic, lbl = siLoaderCircle, T("settings.mcp.installing", "Installing...")
-			}
-			if g4Btn(c.Key("mc-inst-ok"), p, g4B{v: g4Primary, px: 8.45, icon: ic, spin: st.instBusy, gap: 13, label: lbl,
-				disabled: st.instBusy || !valid || !filled}).Clicked() && st.inst.open {
+			if sButtonIcon(c.Key("mc-inst-ok"), p, btnPrimary, mcBusyIcon(st.instBusy), st.instBusy, T("settings.mcp.install", "Install"),
+				st.instBusy || !valid || !filled).Clicked() && st.inst.open {
 				a.mcInstall(st)
 			}
 		})
@@ -258,90 +195,7 @@ func (a *App) mcDialogs(c *ui.Context, p *theme.Palette, st *mcState) {
 	// ---- Add / Edit ----
 	form := func(edit bool) {
 		f := &st.form
-		mcDlgBody(c, "mc-form-body", func() {
-			mcSection(c, p, siMCSettings2, T("settings.mcp.basicInformation", "Basic Information"), func() {
-				mcField(c, p, T("settings.mcp.serverName", "Server Name"), true, "", func() {
-					plDlgInput(c.Key("mc-f-name"), p, &f.name, T("settings.mcp.serverNamePlaceholder", "My MCP Server"), swControlH)
-				})
-				mcField(c, p, T("settings.mcp.serverDescription", "Description"), false, "", func() {
-					plDlgInput(c.Key("mc-f-desc"), p, &f.desc, T("settings.mcp.serverDescriptionPlaceholder", "Optional description"), swControlH)
-				})
-			})
-			if !edit {
-				ui.Column(c).Children(func() {
-					g4Text(c, T("settings.mcp.transportType", "Transport Type"), textXs, 13, 500, p.MutedForeground)
-					ui.Row(c).Margin(sgStep10, 0, 0, 0).Gap(sgStep6).Children(func() {
-						if mcToggle(c.Key("mc-f-stdio"), p, "Stdio", siMCTerminal, !f.remote, swControlH, 0) {
-							f.remote = false
-						}
-						if mcToggle(c.Key("mc-f-remote"), p, "Remote", siMCGlobe, f.remote, swControlH, 0) {
-							f.remote = true
-						}
-					})
-				})
-			}
-			if !f.remote {
-				mcSection(c, p, siMCTerminal, T("settings.mcp.commandConfiguration", "Command Configuration"), func() {
-					mcField(c, p, T("settings.mcp.command", "Command"), true, T("settings.mcp.commandHint", "The command to start the MCP server"), func() {
-						mcMonoInput(c.Key("mc-f-cmd"), p, &f.command, "npx -y @modelcontextprotocol/server-...")
-					})
-					mcField(c, p, T("settings.mcp.arguments", "Arguments"), false, T("settings.mcp.argumentsHint", "Space-separated arguments for the command"), func() {
-						mcMonoInput(c.Key("mc-f-args"), p, &f.args, T("settings.mcp.argumentsPlaceholder", "arg1 arg2 arg3"))
-					})
-					mcField(c, p, T("settings.mcp.envVars", "Environment Variables"), false, T("settings.mcp.envVarsHint", "One per line in KEY=value format"), func() {
-						mcMonoArea(c.Key("mc-f-env"), p, &f.env, "KEY=value\nANOTHER_KEY=another_value")
-					})
-				})
-			} else {
-				mcSection(c, p, siMCGlobe, T("settings.mcp.remoteConfiguration", "Remote Configuration"), func() {
-					hint := T("settings.mcp.urlHint", "The HTTP endpoint URL for the MCP server")
-					if edit {
-						hint = T("settings.mcp.endpointUrlDesc", "The HTTP endpoint URL for the MCP server")
-					}
-					mcField(c, p, "URL", true, hint, func() {
-						mcMonoInput(c.Key("mc-f-url"), p, &f.url, "https://api.example.com/mcp/")
-					})
-					ui.Column(c).Children(func() {
-						mcLabel(c, p, T("settings.mcp.remoteTransportType", "Transport Protocol"), false)
-						ui.Row(c).Margin(sgStep4, 0, 0, 0).Gap(sgStep6).Children(func() {
-							if mcToggle(c.Key("mc-f-http"), p, "Streamable HTTP", nil, f.transport != "sse", 26, textXs) {
-								f.transport = "streamable-http"
-							}
-							if mcToggle(c.Key("mc-f-sse"), p, "SSE", nil, f.transport == "sse", 26, textXs) {
-								f.transport = "sse"
-							}
-						})
-						ui.Column(c).Margin(sgStep4, 0, 0, 0).Children(func() {
-							mcHint(c, p, T("settings.mcp.remoteTransportHint", "Streamable HTTP is recommended. Use SSE for servers that don't support Streamable HTTP."))
-						})
-					})
-					mcField(c, p, T("settings.mcp.headers", "Headers"), false, T("settings.mcp.headersHint", `HTTP headers in "Key: Value" format, one per line`), func() {
-						mcMonoArea(c.Key("mc-f-hdr"), p, &f.headers, "Authorization: Bearer your-token\nContent-Type: application/json")
-					})
-					if !edit {
-						// window.mcpOAuth runs through the server (br_oa_mcp.go); the
-						// Authorize row follows the toggle.
-						ui.Row(c).Padding(sgStep8).Radius(8.125).Background(p.Muted.Alpha(0.5)).Border(1, p.Border).
-							Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgStep6).Children(func() {
-							ui.Row(c).Gap(sgStep6).AlignItems(ui.Start).Shrink(1).MinWidth(0).Children(func() {
-								ui.Icon(c, siMCShield).Size(14, 14).TextColor(p.Primary).Margin(sgStep2, 0, 0, 0).Shrink(0)
-								ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
-									g4Text(c, T("settings.mcp.oauth.requiresOAuth", "Requires OAuth"), 11, 15.4, 500, p.Foreground)
-									g4Text(c, T("settings.mcp.oauth.requiresOAuthHint", "Enable if the server requires OAuth authorization"), 11, 15.4, 0, p.MutedForeground)
-								})
-							})
-							if sSwitch(c.Key("mc-f-oauth"), p, T("settings.mcp.oauth.requiresOAuth", "Requires OAuth"), f.oauth) {
-								f.oauth = !f.oauth
-							}
-						})
-						a.brOaMCPAddRow(c, p, f)
-					}
-				})
-			}
-			if f.err != "" {
-				mcErrRow(c, p, f.err)
-			}
-		})
+		mcDlgBody(c, "mc-form-body", func() { a.mcFormFields(c, p, f, edit) })
 		mcDlgFoot(c, p, func() {
 			d := &st.add
 			if edit {
@@ -350,46 +204,37 @@ func (a *App) mcDialogs(c *ui.Context, p *theme.Palette, st *mcState) {
 			if g4Btn(c.Key("mc-f-cancel"), p, g4B{v: g4Outline, label: T("common.cancel", "Cancel"), disabled: f.saving}).Clicked() {
 				d.open = false
 			}
-			ic, lbl := siMCPlus, T("common.add", "Add")
+			lbl := T("common.add", "Add")
 			if edit {
-				ic, lbl = siMCSave, T("common.save", "Save")
+				lbl = T("common.save", "Save")
 			}
-			if f.saving {
-				ic = siLoaderCircle
-			}
-			if g4Btn(c.Key("mc-f-ok"), p, g4B{v: g4Primary, px: 8.45, icon: ic, spin: f.saving, gap: 13, label: lbl,
-				disabled: f.saving || !f.mcValid()}).Clicked() && d.open {
+			if sButtonIcon(c.Key("mc-f-ok"), p, btnPrimary, mcBusyIcon(f.saving), f.saving, lbl, f.saving || !f.mcValid()).Clicked() && d.open {
 				a.mcSave(st, edit)
 			}
 		})
 	}
 	st.add.maxH = 0.85
 	a.g4Modal(c, p, "mc-add", &st.add, false, func(panel ui.Element) {
-		mcDlgHead(c, p, T("settings.mcp.addServer", "Add Server"), nil, func() {
-			g4Sm(c, T("settings.mcp.addServerDesc", "Add a custom MCP server configuration"), p.MutedForeground).Margin(sgStep2, 0, 0, 0)
-			ui.Row(c).Margin(sgStep6, 0, 0, 0).Children(func() {
-				if g4Btn(c.Key("mc-clip"), p, g4B{v: g4Outline, sm: true, icon: siMCClipboardPaste, gap: 9.75, fs: textXs,
-					label: T("settings.mcp.fromClipboard", "From Clipboard")}).Clicked() {
-					st.mcFromClipboard(c.ReadClipboard())
-				}
-			})
+		mcDlgHead(c, p, T("settings.mcp.addServer", "Add server"), nil, func() {
+			if sActText(c.Key("mc-clip"), p, btnGhost, siMCClipboardPaste, T("settings.mcp.fromClipboard", "Paste a config"), false) {
+				st.mcFromClipboard(c.ReadClipboard())
+			}
+		}, func() {
 			if st.clipErr != "" {
-				g4Xs(c, st.clipErr, p.Destructive).Margin(sgStep4, 0, 0, 0)
+				g4Xs(c, st.clipErr, p.Destructive)
 			}
 		})
 		form(false)
 	})
 	st.edit.maxH = 0.85
 	a.g4Modal(c, p, "mc-edit", &st.edit, false, func(panel ui.Element) {
-		mcDlgHead(c, p, T("settings.mcp.editServer", "Edit MCP Server"), nil, func() {
-			g4Sm(c, T("settings.mcp.editServerDesc", "Modify the server configuration"), p.MutedForeground).Margin(sgStep2, 0, 0, 0)
-		})
+		mcDlgHead(c, p, T("settings.mcp.editServer", "Edit server"), nil, nil, nil)
 		form(true)
 	})
 
 	// ---- Delete ----
 	a.g4Modal(c, p, "mc-delete", &st.del, true, func(panel ui.Element) {
-		g4AlertHeader(c, p, T("settings.mcp.deleteConfirmTitle", "Delete MCP Server"), func() {
+		g4AlertHeader(c, p, T("settings.mcp.deleteConfirmTitle", "Delete server?"), func() {
 			g4Sm(c, T("settings.mcp.deleteConfirmDesc", `Are you sure you want to delete "{{name}}"? This action cannot be undone.`,
 				"name", st.delS.Name), p.MutedForeground)
 		})
@@ -411,14 +256,7 @@ func (a *App) mcDialogs(c *ui.Context, p *theme.Palette, st *mcState) {
 	// ---- Resource viewer ----
 	st.res.w, st.res.maxH = 728, 0.8
 	a.g4Modal(c, p, "mc-res", &st.res, false, func(panel ui.Element) {
-		_, tc, _ := plDlgColors(p)
-		ui.Column(c).Padding(sgStep16, sgStep16, sgStep10, sgStep16).Gap(sgStep4).Shrink(0).Children(func() {
-			ui.Row(c).Gap(sgStep6).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, siMCFolderOpen).Size(20, 20).TextColor(tc)
-				g4Text(c, T("settings.mcp.resources", "MCP Resources"), 13, 13, 500, tc)
-			})
-			g4Sm(c, T("settings.mcp.resourcesDescription", "Browse and view resources from connected MCP servers"), ui.RGB(107, 114, 128))
-		})
+		mcDlgHead(c, p, T("settings.mcp.resources", "Resources"), nil, nil, nil)
 		ui.Row(c).Padding(0, sgStep16, sgStep16, sgStep16).Height(500).Gap(sgStep12).Shrink(1).MinHeight(0).Children(func() {
 			ui.Column(c).Width((728-32.5-13)/3).FillHeight().Shrink(0).MinHeight(0).BorderWidth(0, 1, 0, 0).BorderColor(p.Border).Padding(0, sgStep12, 0, 0).Children(func() {
 				ui.Scroll(c.Key("mc-res-list")).Grow(1).FillWidth().MinHeight(0).Children(func() {
@@ -552,4 +390,78 @@ func (a *App) mcResourceContent(c *ui.Context, p *theme.Palette, st *mcState) {
 			g4Xs(c, mt+" - "+strconv.Itoa(len(ct.Blob))+" bytes (base64)", p.MutedForeground).Margin(sgStep4, 0, 0, 0)
 		})
 	})
+}
+
+// mcFormFields is a server the user describes by hand: its name and how it
+// is reached. What few servers need is under Advanced.
+func (a *App) mcFormFields(c *ui.Context, p *theme.Palette, f *mcForm, edit bool) {
+	T := g4T
+	field := func(key, label, hint string, ctl func()) {
+		ui.Column(c.Key(key)).Children(func() { mcField(c, p, label, hint, ctl) })
+	}
+	field("name", T("settings.mcp.serverName", "Name"), "", func() {
+		plDlgInput(c.Key("mc-f-name"), p, &f.name, T("settings.mcp.serverNamePlaceholder", "My MCP server"), swControlH)
+	})
+	if !edit {
+		ui.Row(c.Key("type")).Children(func() {
+			kind := "stdio"
+			if f.remote {
+				kind = "remote"
+			}
+			if v, ok := sSegmented(c, p, "mc-f-kind", kind, []selOpt{
+				{"stdio", T("settings.mcp.kindLocal", "This computer")},
+				{"remote", T("settings.mcp.kindRemote", "Remote")},
+			}); ok {
+				f.remote = v == "remote"
+			}
+		})
+	}
+	if f.remote {
+		field("url", "URL", "", func() { mcMonoInput(c.Key("mc-f-url"), p, &f.url, "https://api.example.com/mcp/") })
+		field("headers", T("settings.mcp.headers", "Headers"), "", func() {
+			mcMonoArea(c.Key("mc-f-hdr"), p, &f.headers, "Authorization: Bearer your-token\nContent-Type: application/json")
+		})
+		if !edit {
+			// window.mcpOAuth runs through the server (br_oa_mcp.go); the
+			// Authorize row follows the switch.
+			if provSwitchRow(c.Key("oauth"), p, T("settings.mcp.oauth.requiresOAuth", "Sign in with OAuth"), "", f.oauth, false) {
+				f.oauth = !f.oauth
+			}
+			a.brOaMCPAddRow(c, p, f)
+		}
+	} else {
+		field("cmd", T("settings.mcp.command", "Command"), "", func() {
+			mcMonoInput(c.Key("mc-f-cmd"), p, &f.command, "npx -y @modelcontextprotocol/server-…")
+		})
+		field("args", T("settings.mcp.arguments", "Arguments"), "", func() {
+			mcMonoInput(c.Key("mc-f-args"), p, &f.args, T("settings.mcp.argumentsPlaceholder", "arg1 arg2 arg3"))
+		})
+		field("env", T("settings.mcp.envVars", "Environment variables"), "", func() {
+			mcMonoArea(c.Key("mc-f-env"), p, &f.env, "KEY=value\nANOTHER_KEY=another_value")
+		})
+	}
+	if sFoldLabel(c.Key("mc-f-more"), p, T("settings.advanced.title", "Advanced"), f.more, 0) {
+		f.more = !f.more
+	}
+	if f.more {
+		field("desc", T("settings.mcp.serverDescription", "Description"), "", func() {
+			plDlgInput(c.Key("mc-f-desc"), p, &f.desc, T("common.optional", "optional"), swControlH)
+		})
+		if f.remote {
+			field("transport", T("settings.mcp.remoteTransportType", "Transport"), T("settings.mcp.remoteTransportHint", "SSE is for servers without Streamable HTTP"), func() {
+				kind := "streamable-http"
+				if f.transport == "sse" {
+					kind = "sse"
+				}
+				ui.Row(c).Children(func() {
+					if v, ok := sSegmented(c, p, "mc-f-transport", kind, []selOpt{{"streamable-http", "Streamable HTTP"}, {"sse", "SSE"}}); ok {
+						f.transport = v
+					}
+				})
+			})
+		}
+	}
+	if f.err != "" {
+		mcErrRow(c.Key("err"), p, f.err)
+	}
 }

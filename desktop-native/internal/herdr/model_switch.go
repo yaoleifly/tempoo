@@ -32,6 +32,10 @@ var PiEfforts = []string{"off", "minimal", "low", "medium", "high", "xhigh", "ma
 // GrokEfforts are the reasoning effort levels grok's /effort accepts.
 var GrokEfforts = []string{"low", "medium", "high", "xhigh"}
 
+// CodeBuddyEfforts are the reasoning effort levels CodeBuddy Code's /effort
+// accepts in every chat (it takes "ultracode" too, a mode of its own).
+var CodeBuddyEfforts = []string{"low", "medium", "high", "xhigh", "max"}
+
 // AgentModelSwitch returns the mid-chat model/effort switching capability for
 // agent, or ok=false when the agent has no direct in-session model switch CLI.
 func AgentModelSwitch(agent string) (ModelSwitchSpec, bool) {
@@ -82,6 +86,13 @@ func AgentModelSwitch(agent string) (ModelSwitchSpec, bool) {
 			ModelCommand:   func(id string) string { return "/model " + id },
 			EffortCommand:  func(lv string) string { return "/effort " + lv },
 			DefaultEfforts: GrokEfforts,
+		}, true
+	case "codebuddy":
+		return ModelSwitchSpec{
+			Agent:          "codebuddy",
+			ModelCommand:   func(id string) string { return "/model " + id },
+			EffortCommand:  func(lv string) string { return "/effort " + lv },
+			DefaultEfforts: CodeBuddyEfforts,
 		}, true
 	case "opencode": // its levels are each model's own variants
 		return ModelSwitchSpec{

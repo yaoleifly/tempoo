@@ -245,7 +245,8 @@ actor RelayTunnel {
         took > step + frozenSlack ? step : took
     }
 
-    static func dialFailureReason(status: Int?, error: Error) -> String {
+    static func dialFailureReason(status: Int?, signInExpired: Bool = false, error: Error) -> String {
+        if signInExpired { return RelaySignIn.expiredReason }
         switch status {
         case 502?, 503?:
             return String(localized: "Your computer isn't connected to the relay right now. Make sure it's awake with Alma running, then try again.")
@@ -669,7 +670,7 @@ actor RelayTunnel {
                     return try await awaitDial(begun.task)
                 }
                 return try await dial(url, route: .relay, timeout: Self.relayHandshakeTimeout)
-            } catch DialError.unreachable(let status, let error) {
+            } catch DialError.unreachable(let status, let signInExpired, let error) {
                 guard epoch == myEpoch, !Task.isCancelled else { throw RelayDialFailure.cancelled }
                 onFailure?()
                 if attempt < Self.dialRetryDelays.count {
@@ -679,7 +680,7 @@ actor RelayTunnel {
                     guard epoch == myEpoch, !Task.isCancelled else { throw RelayDialFailure.cancelled }
                     continue
                 }
-                throw RelayDialFailure.down(Self.dialFailureReason(status: status, error: error))
+                throw RelayDialFailure.down(Self.dialFailureReason(status: status, signInExpired: signInExpired, error: error))
             } catch DialError.replaced {
                 guard epoch == myEpoch else { throw RelayDialFailure.cancelled }
                 throw RelayDialFailure.replaced
@@ -1250,7 +1251,7 @@ actor RelayTunnel {
 
     private enum DialError: Error {
         /// The upgrade never happened (refused, unreachable); worth a retry.
-        case unreachable(status: Int?, Error)
+        case unreachable(status: Int?, signInExpired: Bool, Error)
         /// The socket opened but the handshake did not complete.
         case failed(String)
         /// The Mac proved it replaced this pairing code.
@@ -1259,7 +1260,7 @@ actor RelayTunnel {
 
     private static func describe(_ error: Error) -> String {
         switch error {
-        case DialError.unreachable(let status, let e): "unreachable (status \(status.map(String.init) ?? "none")): \(e.localizedDescription)"
+        case DialError.unreachable(let status, _, let e): "unreachable (status \(status.map(String.init) ?? "none")): \(e.localizedDescription)"
         case DialError.failed(let m): m
         case DialError.replaced: "pairing replaced"
         default:
@@ -1356,13 +1357,17 @@ actor RelayTunnel {
                 do {
                     try await socket.send(.string(json(hi)))
                 } catch {
-                    throw DialError.unreachable(status: socket.upgradeStatus, error)
+                    throw DialError.unreachable(status: socket.upgradeStatus, signInExpired: socket.signInExpired, error)
                 }
                 let helloSent = ContinuousClock.now
                 while true {
                     let message: URLSessionWebSocketTask.Message
                     do { message = try await socket.receive() } catch {
                         Log.relay.error("tunnel receive failed during handshake: \(error.localizedDescription)")
+                        // A refused upgrade can surface here first.
+                        if let status = socket.upgradeStatus, status != 101 {
+                            throw DialError.unreachable(status: status, signInExpired: socket.signInExpired, error)
+                        }
                         throw DialError.failed(closed)
                     }
                     // Anything but the handshake before it completes is stray.

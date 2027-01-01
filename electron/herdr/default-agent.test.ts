@@ -74,6 +74,8 @@ describe('defaultHerdrAgent on a Mac without Claude Code', () => {
         expect(defaultHerdrAgent(undefined, lookup, only('agy'))).toBe('agy');
         expect(defaultHerdrAgent('__auto__', lookup, only('agy', 'pi'))).toBe('pi');
         expect(herdrAgentForAcpCommand('agy', ['acp'])).toBe('agy');
+        expect(herdrAgentForAcpCommand('codebuddy', ['--acp'])).toBe('codebuddy');
+        expect(herdrAgentForAcpCommand('npx', ['-y', '@tencent-ai/codebuddy-code@latest', '--acp'])).toBe('codebuddy');
     });
 
     it('keeps Claude Code when it is installed, when nothing is, or when it was picked', () => {

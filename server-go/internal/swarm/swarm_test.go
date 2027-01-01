@@ -307,6 +307,25 @@ func TestMemberArgs(t *testing.T) {
 	}
 }
 
+// CodeBuddy Code is a member like the others, and the helper it adds is one
+// too, on its model (X: @0xKafki).
+func TestAddCodeBuddyMember(t *testing.T) {
+	r := newRig(t)
+	r.add("pane", "w1:p1", "name", "seed", "brief", "b")
+	last := func(title string) {
+		t.Helper()
+		all := r.herdr.startsCopy()
+		s := all[len(all)-1]
+		if s.Val("agent") != "codebuddy" || s.Val("title") != title || !reflect.DeepEqual(s.Val("args"), []any{"--model", "tencent:hy-1"}) {
+			t.Fatal(jsonx.MarshalString(s))
+		}
+	}
+	res := r.add("pane", "w1:p1", "name", "scout", "brief", "Look around.", "agent", "codebuddy", "model", "tencent:hy-1")
+	last("scout")
+	r.add("pane", res.Added[0].Pane, "name", "helper", "brief", "Help scout.")
+	last("helper")
+}
+
 func TestAddCoordinatorAndBrief(t *testing.T) {
 	r := newRig(t)
 	res := r.add("pane", "w1:p1", "name", "parser", "brief", "You own src/parser.rs.", "title", "Parser rewrite")
@@ -782,5 +801,50 @@ func TestRoutes(t *testing.T) {
 	reg2.Lookup(req).Handler(w, req, []byte(`{}`), false)
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatal(w.Code, w.Body.String())
+	}
+}
+
+// A first `add` that is refused leaves no board behind; the corrected one
+// works (X: @ycyc0421).
+func TestARefusedFirstAddLeavesNoBoard(t *testing.T) {
+	for name, tc := range map[string]struct {
+		code string
+		kv   []any
+	}{
+		"agent":     {"bad_agent", []any{"agent", "nobody"}},
+		"workspace": {"bad_workspace", []any{"workspace", "elsewhere"}},
+		"channel":   {"no_channel", []any{"channels", []any{"ui"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			base := []any{"pane", "w1:p1", "name", "parser", "brief", "Read the code."}
+			_, err := r.svc.Add(obj(append(append([]any{}, base...), tc.kv...)...))
+			var se *Error
+			if !errors.As(err, &se) || se.Code != tc.code {
+				t.Fatalf("want %s, got %v", tc.code, err)
+			}
+			if got := r.snap("pane", "w1:p1")["swarm"]; got != nil {
+				t.Fatalf("a refused add made a board: %v", got)
+			}
+			if dirs, _ := os.ReadDir(r.dir); len(dirs) != 0 {
+				t.Fatalf("a refused add wrote %v", dirs)
+			}
+			r.add(base...)
+			if member(r.snap("pane", "w1:p1"), "parser") == nil {
+				t.Fatal("the corrected add has no parser")
+			}
+		})
+	}
+}
+
+// The error of a chat stopped at its trust screen names the pane inside a
+// `command`; the backtick after it isn't part of the id.
+func TestAMemberAtItsTrustScreenKeepsItsPane(t *testing.T) {
+	r := newRig(t)
+	r.herdr.fail = "not_started: the agent did not take the message. Look at that chat (`alma herdr read --pane hc:t42`): it may wait at a question."
+	r.svc.Add(obj("pane", "w1:p1", "name", "parser", "brief", "Read the code."))
+	m := member(r.snap("pane", "w1:p1"), "parser")
+	if m == nil || m["pane"] != "hc:t42" {
+		t.Fatalf("parser = %v", m)
 	}
 }

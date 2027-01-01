@@ -197,8 +197,7 @@ region's toolchain (Xcode work only where `xcodebuild` is), then the idlest.
 
 The page lives on `/agents/legion`. It is reached from:
 
-- **Legion** in the herdr sidebar, under Boards. It shows how many squads are
-  in an operation.
+- The **Legion** icon at the foot of the herdr sidebar, after Boards.
 - **Legion** in the Alma pen's right-click menu.
 - **Legion** in the command palette.
 

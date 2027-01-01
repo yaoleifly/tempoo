@@ -70,13 +70,22 @@ export function resolveLiveThreadDeliveryState(opts: {
     return { generating, liveId: generating ? opts.nodeInflightMessageId : null };
 }
 
+const endResourceKey = (resource: AssistantEndResource) => `${resource.type}:${resource.type === 'file' ? resource.path : resource.target}`;
+
 /** Preserve explicit deliveries when slower semantic extraction completes after the turn. */
 export function mergeEndResources(existing: AssistantEndResource[] = [], incoming: AssistantEndResource[] = []): AssistantEndResource[] {
     const seen = new Set<string>();
     return [...existing, ...incoming].filter(resource => {
-        const key = `${resource.type}:${resource.type === 'file' ? resource.path : resource.target}`;
+        const key = endResourceKey(resource);
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
     });
+}
+
+/** An explicit delivery joins the message's files; one sent again with a caption takes the new one, in its old place. */
+export function deliverEndResource(existing: AssistantEndResource[] = [], resource: AssistantEndResource): AssistantEndResource[] {
+    const key = endResourceKey(resource);
+    const current = resource.description ? existing.map(old => (endResourceKey(old) === key ? resource : old)) : existing;
+    return mergeEndResources(current, [resource]);
 }

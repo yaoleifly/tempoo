@@ -57,19 +57,15 @@ func testE2EHdsWsStyle(t *testing.T, dark bool) {
 	e.until(t, "the spaces", func() bool { return tt.HasText("atlas") })
 	tt.Move(640, 5)
 	e.idle(600 * time.Millisecond)
-	if a.hds.wsStyle != hdsWsChips {
-		t.Fatalf("style %q, want chips by default", a.hds.wsStyle)
+	if a.hds.wsStyle != hdsWsFilter {
+		t.Fatalf("style %q, want the filter icon by default", a.hds.wsStyle)
 	}
-	shot(t, tt, "hds-ws-chips-"+scheme)
 
 	pick := func(label, want string) {
 		t.Helper()
-		if err := tt.Click("More"); err != nil {
-			t.Fatal(err)
-		}
-		e.idle(400 * time.Millisecond)
+		hdsTestGroupMenu(t, tt, func() { e.idle(400 * time.Millisecond) })
 		if !tt.HasText("Workspace style") {
-			t.Fatalf("no style section in More: %q", tt.Texts())
+			t.Fatalf("no style section in the menu: %q", tt.Texts())
 		}
 		shot(t, tt, "hds-ws-menu-"+want+"-"+scheme)
 		if err := tt.Click(label); err != nil {
@@ -85,6 +81,11 @@ func testE2EHdsWsStyle(t *testing.T, dark bool) {
 			t.Fatalf("saved %q, want %q", saved, want)
 		}
 	}
+
+	pick("Chips", hdsWsChips)
+	tt.Move(640, 5)
+	e.idle(300 * time.Millisecond)
+	shot(t, tt, "hds-ws-chips-"+scheme)
 
 	// Cards: All and five spaces, then "3 more".
 	pick("Cards", hdsWsCards)
@@ -224,6 +225,9 @@ func testE2EHdsWsStyle(t *testing.T, dark bool) {
 	if r, h := e.find(t, "website"), e.find(t, "herdr"); !(r.Y < h.Y-1 || hdsAbs(r.Y-h.Y) <= 1 && r.X < h.X) {
 		t.Fatalf("website isn't before herdr after the drop: %v %v", r, h)
 	}
+	// A click right after a drop is the drop's own, by the wall clock; the
+	// frames above take less of it than they show on a fast computer.
+	time.Sleep(time.Until(a.hds.wsDropped.Add(320 * time.Millisecond)))
 	if err := tt.Click("magpie"); err != nil {
 		t.Fatal(err)
 	}
@@ -264,12 +268,9 @@ func testE2EHdsWsStyle(t *testing.T, dark bool) {
 	}
 	sortBy := func(label, want string) {
 		t.Helper()
-		if err := tt.Click("More"); err != nil {
-			t.Fatal(err)
-		}
-		e.idle(400 * time.Millisecond)
+		hdsTestGroupMenu(t, tt, func() { e.idle(400 * time.Millisecond) })
 		if !tt.HasText("Sort workspaces") {
-			t.Fatalf("no sort section in More: %q", tt.Texts())
+			t.Fatalf("no sort section in the menu: %q", tt.Texts())
 		}
 		shot(t, tt, "hds-ws-sortmenu-"+want+"-"+scheme)
 		if err := tt.Click(label); err != nil {

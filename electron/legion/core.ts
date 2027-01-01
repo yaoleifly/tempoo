@@ -519,6 +519,45 @@ export function objectiveLine(o: Objective): string {
     return o.dir ? `(cd ${o.dir} && ${o.cmd})` : o.cmd;
 }
 
+function neutralizeLegionTag(text: string): string {
+    return text.replace(/<\/legion-op\b/gi, match => `&lt;${match.slice(1)}`);
+}
+
+/** What a unit carries into a thread it is started in: notes, abilities, lessons, skills. */
+export function carried(u: Unit): string {
+    const notes = Array.isArray(u.notes) ? u.notes : [];
+    const abilities = Array.isArray(u.abilities) ? u.abilities : [];
+    const lessons = Array.isArray(u.lessons) ? u.lessons : [];
+    const skills = Array.isArray(u.skills) ? u.skills : [];
+    const lines = [
+        ...notes,
+        ...abilities.map(a => a.text),
+        ...lessons.slice(-3).map(l => `Last time: ${l.text}`),
+    ];
+    const out: string[] = [];
+    if (lines.length) out.push(`You are ${titleCase(u.callsign)}. You carry:\n${lines.map(l => `- ${l}`).join('\n')}`);
+    if (skills.length) out.push(`Use these skills: ${skills.join(', ')}.`);
+    return out.join('\n\n');
+}
+
+function commanderCarried(u: Unit): string {
+    const notes = Array.isArray(u.notes) ? u.notes : [];
+    const abilities = Array.isArray(u.abilities) ? u.abilities : [];
+    const lessons = Array.isArray(u.lessons) ? u.lessons : [];
+    const skills = Array.isArray(u.skills) ? u.skills : [];
+    const lines = [
+        ...notes,
+        ...abilities.map(a => a.text),
+        ...lessons.slice(-3).map(l => `Last time: ${l.text}`),
+    ].map(neutralizeLegionTag);
+    const cleanSkills = skills.map(neutralizeLegionTag);
+    if (!lines.length && !cleanSkills.length) return '';
+    const out: string[] = [`Your role for this operation: commander ${titleCase(u.callsign)}.`];
+    if (lines.length) out.push(`Your standing notes, abilities and lessons:\n${lines.map(l => `- ${l}`).join('\n')}`);
+    if (cleanSkills.length) out.push(`Skills for you as commander: ${cleanSkills.join(', ')}.`);
+    return out.join('\n\n');
+}
+
 /**
  * The commander's orders for one operation: the task, the squad and how to
  * start each member, the formation's play, the standing orders and how the
@@ -527,6 +566,8 @@ export function objectiveLine(o: Objective): string {
 export function commanderBrief(i: { op: Op; squad: Squad; members: CommandUnit[] }): string {
     const { op, squad } = i;
     const o = { ...DEFAULT_ORDERS, ...squad.orders };
+    const cmd = i.members.find(m => m.unit.role === 'cmd')?.unit;
+    const cmdCarried = cmd ? commanderCarried(cmd) : '';
     const others = i.members.filter(m => m.unit.role !== 'cmd');
     const roster = others
         .map(m => {
@@ -579,7 +620,7 @@ export function commanderBrief(i: { op: Op; squad: Squad; members: CommandUnit[]
     return `<legion-op id="${op.id}">
 You command the squad "${squad.name}" (formation: ${squad.formation}) in ${squad.cwd}.
 
-Task: ${op.task}
+Task: ${op.task}${cmdCarried ? `\n\n${cmdCarried}` : ''}
 
 Your squad — each one runs with exactly its agent, model and computer:
 ${roster || '- (no members: do the task with lead threads of your own choosing)'}

@@ -14,15 +14,10 @@ import (
 // (X: databottle).
 const mrTailnetAddrPath = "network.tailnetAddress"
 
-// mrTailnetAddrField is Remote Access → Advanced → Virtual network address.
+// mrTailnetAddrField is Remote access → Advanced → Virtual network address.
 func (a *App) mrTailnetAddrField(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
-	s := &a.sw
-	ui.Column(c.Key("mr-tailnet-addr")).Gap(sgFieldY).Children(func() {
-		sLabel(c, p, T("settings.mobileRelay.tailnetAddress", "Virtual network address"))
-		s.netSInput(c, p, mrTailnetAddrPath, T("settings.mobileRelay.tailnetAddressPlaceholder", "e.g. 100.101.7.3"), false, true).
-			Radius(radiusMd) // as the other fields of the page
-		ui.Text(c, T("settings.mobileRelay.tailnetAddressHint", "This computer's address on Tailscale, EasyTier, ZeroTier or WireGuard. Alma finds most of them by itself. Fill it in only when it can't, for example when Tailscale runs inside Loon or Surge.")).
-			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start)
-	})
+	a.sw.textRow(c, p, "mr-tailnet-addr", mrTailnetAddrPath, T("settings.mobileRelay.tailnetAddress", "Virtual network address"),
+		T("settings.mobileRelay.tailnetAddressHint", "Tailscale, EasyTier, ZeroTier or WireGuard. Fill it in only when Alma can't find it, for example when Tailscale runs inside Loon or Surge."),
+		T("settings.mobileRelay.tailnetAddressPlaceholder", "e.g. 100.101.7.3"), false, true)
 }

@@ -70,7 +70,9 @@ func runB88Case(t *testing.T, c *jsonx.Object) any {
 		out := []any{}
 		for _, s := range steps {
 			o := jsonx.NewObject()
-			if s.isText {
+			if s.until != "" {
+				o.Set("until", s.until)
+			} else if s.isText {
 				o.Set("text", s.text)
 			} else {
 				o.Set("keys", strs(s.keys))

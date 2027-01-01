@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.chat.LiveTranslator
@@ -37,10 +38,10 @@ enum class BackgroundModel(
 ) {
     /** Titles, memory and the other background tasks (desktop Settings →
      *  General → Models → Tool Model). None set: the computer picks one. */
-    Tool("toolModel", "Tool Model", "Automatic"),
+    Tool("toolModel", "Tool model", "Automatic"),
 
     /** Agents' replies in the reader's language. None set: the tool model. */
-    Translation("liveTranslation", "Model", "Tool Model");
+    Translation("liveTranslation", "Model", "Tool model");
 
     /** The page's own title, away from the section that gives "Model" its
      *  meaning. */
@@ -144,7 +145,7 @@ internal fun BackgroundModelPicker(app: AppModel, kind: BackgroundModel) {
             groups.forEach { group ->
                 item("h:" + group.key) {
                     T(
-                        group.title, IosFont.headline, Theme.Text.primary,
+                        group.title, IosFont.headline.copy(fontWeight = FontWeight.Medium), Theme.Text.secondary,
                         Modifier.padding(horizontal = SettingsGrid.pagePadX + SettingsGrid.cardPadX)
                             .padding(top = SettingsGrid.headerTop, bottom = SettingsGrid.headerBottom),
                     )

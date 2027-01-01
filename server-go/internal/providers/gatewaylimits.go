@@ -37,6 +37,9 @@ const (
 	// magpieModelsEvery: Magpie's list is read more often, so a provider
 	// changed in Magpie shows in Alma's model list soon after.
 	magpieModelsEvery = 10 * time.Minute
+	// magpieChangedWait: adding a provider writes it two or three times;
+	// its list is read once, after the last.
+	magpieChangedWait = time.Second
 	gatewayFetchLimit = 15 * time.Second
 )
 
@@ -44,8 +47,9 @@ const (
 // current limits applied, or nil when nothing changed. apiFormats (a
 // custom provider in an OpenAI format) also sets each model's apiFormat to
 // GatewayModelAPIFormat's, or drops a Responses one the gateway no longer
-// passes through.
-func applyGatewayLimits(stored []any, items []any, apiFormats bool) []any {
+// passes through. magpie: the provider is Magpie, for a list that doesn't
+// say so.
+func applyGatewayLimits(stored []any, items []any, apiFormats, magpie bool) []any {
 	byID := map[string]*jsonx.Object{}
 	for _, it := range items {
 		if o, ok := jsonx.AsObject(it); ok {
@@ -121,7 +125,7 @@ func applyGatewayLimits(stored []any, items []any, apiFormats bool) []any {
 		}
 		var nm *jsonx.Object
 		if apiFormats {
-			want := GatewayModelAPIFormat(item)
+			want := GatewayModelAPIFormat(item, magpie)
 			if have, _ := model.Get("apiFormat"); want != "" && have != want {
 				nm = model.Clone()
 				nm.Set("apiFormat", want)
@@ -227,8 +231,8 @@ type GatewayLimits struct {
 	// gateway behind it this round.
 	ResolveSystemProxy func(ctx context.Context, target string) (string, error)
 	// First, Every and MagpieEvery override the 20 s / 3 h / 10 min
-	// schedule (tests).
-	First, Every, MagpieEvery time.Duration
+	// schedule, ChangedWait the second after a written provider (tests).
+	First, Every, MagpieEvery, ChangedWait time.Duration
 }
 
 // Run is startGatewayLimitsRefresh: once after First, then every Every,
@@ -249,25 +253,52 @@ func (g *GatewayLimits) Run(ctx context.Context, ready func(ctx context.Context)
 	}
 	timer := time.NewTimer(first)
 	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return
-	case <-timer.C:
-	}
-	g.Refresh(ctx)
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	magpie := time.NewTicker(magpieEvery)
 	defer magpie.Stop()
+	wait := g.ChangedWait
+	if wait == 0 {
+		wait = magpieChangedWait
+	}
+	changed := time.NewTimer(wait)
+	changed.Stop()
+	defer changed.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-timer.C:
+			g.Refresh(ctx)
 		case <-tick.C:
 			g.Refresh(ctx)
 		case <-magpie.C:
 			g.refresh(ctx, true)
+		case <-g.Service.magpieChanged():
+			changed.Reset(wait)
+		case <-changed.C:
+			g.refresh(ctx, true)
 		}
+	}
+}
+
+// magpieChanged says a Magpie provider was added or written.
+func (s *Service) magpieChanged() chan struct{} {
+	s.changedOnce.Do(func() { s.changedCh = make(chan struct{}, 1) })
+	return s.changedCh
+}
+
+// magpieProviderChanged is magpieProviderChanged: a Magpie provider was
+// added or its models were written, so its list is read right away, and what
+// only the list says (Fast, the API a model takes) is there from the first
+// message, not at the next round (X: @T_t__biu).
+func (s *Service) magpieProviderChanged(row *jsonx.Object) {
+	if !IsMagpieProviderRow(row) {
+		return
+	}
+	select {
+	case s.magpieChanged() <- struct{}{}:
+	default:
 	}
 }
 
@@ -391,7 +422,7 @@ func (g *GatewayLimits) store(ctx context.Context, db *sql.DB, id string, items,
 		return false
 	}
 	stored, _ := cur.Val("availableModels").([]any)
-	next := applyGatewayLimits(stored, items, apiFormats)
+	next := applyGatewayLimits(stored, items, apiFormats, magpie)
 	if magpie {
 		base := next
 		if base == nil {

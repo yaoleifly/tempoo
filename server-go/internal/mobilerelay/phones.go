@@ -66,7 +66,7 @@ func (s *Service) removePhone(w http.ResponseWriter, r *http.Request, _ []byte, 
 	live, err := s.live(r, false)
 	var status *jsonx.Object
 	if err == nil {
-		if status, ok = publicStatus(c, live); !ok {
+		if status, ok = s.publicStatus(c, live); !ok {
 			err = errors.New("Remote Access status is unavailable")
 		}
 	}

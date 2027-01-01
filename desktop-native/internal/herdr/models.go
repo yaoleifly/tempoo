@@ -74,11 +74,24 @@ type ChatItem struct {
 
 // QueuedMessage is HerdrQueuedMessage. SendKeys are the keys that have the
 // agent take what waits at its next step, read off its screen (agy's alt+m);
-// Claude Code's are SendQueuedNowKeys.
+// Claude Code's are SendQueuedNowKeys. Editable: the agent gives it back to
+// be changed (ChatBackend.TakeQueued); a host from before that doesn't say so.
 type QueuedMessage struct {
 	ID       string
 	Text     string
 	SendKeys []string
+	Editable bool
+}
+
+// CanEditQueued tells whether the queued messages can be taken back. They
+// come back together, so all of them have to be.
+func CanEditQueued(queued []QueuedMessage) bool {
+	for _, q := range queued {
+		if !q.Editable {
+			return false
+		}
+	}
+	return len(queued) > 0
 }
 
 // SendNowKeys are the keys that have the agent take the queued messages now,
@@ -236,7 +249,8 @@ func ParseQueued(v any) []QueuedMessage {
 					keys = append(keys, s)
 				}
 			}
-			out = append(out, QueuedMessage{ID: id, Text: text, SendKeys: keys})
+			editable, _ := m["editable"].(bool)
+			out = append(out, QueuedMessage{ID: id, Text: text, SendKeys: keys, Editable: editable})
 		}
 	}
 	return out
@@ -871,8 +885,9 @@ var (
 	reClosedCounters = lazyre.New(`\([^()]*(?:\d+s|interrupt|tokens|to cancel)[^()]*\)`)
 	reWideGap        = lazyre.New(`\s{3,}`)
 	reCounter        = lazyre.New(`^\s*(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?`)
-	spinners         = "·✢✳✶✻✽*•"
-	ompSpinners      = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏◜◠◝◞◡◟"
+	// Claude Code's, Codex's •, and CodeBuddy's ✶✸✹✺✷.
+	spinners    = "·✢✳✶✻✽*•✸✹✺✷"
+	ompSpinners = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏◜◠◝◞◡◟"
 )
 
 // ompWorkingText extracts the working intent from an omp working row
@@ -935,11 +950,23 @@ func AgentStatusLineOf(screen string) *StatusLine {
 			break
 		}
 	}
+	// CodeBuddy's input box is a > between two rules.
+	ruled := false
+	for i := len(lines) - 1; i > max(0, input); i-- {
+		if (lines[i] == ">" || strings.HasPrefix(lines[i], "> ")) && lines[i-1] != "" && strings.Trim(lines[i-1], "─") == "" {
+			input, ompBand, ruled = i, false, true
+			break
+		}
+	}
 	if input < 0 {
 		return nil
 	}
 	for i := input - 1; i >= max(0, input-8); i-- {
 		line := lines[i]
+		// Its tip and the messages that wait stand between the two.
+		if ruled && (strings.HasPrefix(line, "└ ") || strings.HasPrefix(line, "↳ ") || strings.HasPrefix(line, "Messages to be submitted")) {
+			continue
+		}
 		if line == "" || strings.HasPrefix(line, "⎿") || strings.Trim(line, "─━═╭╮╰╯") == "" {
 			continue
 		}

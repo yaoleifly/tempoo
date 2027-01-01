@@ -16,6 +16,8 @@ final class ScreenPadCloseUITests: XCTestCase {
         ]
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
                                 "-screen.keysShown", "YES", "-screen.fitPhone", fit ? "YES" : "NO",
+                                // The pad under the picture, not the keys-and-trackpad panel.
+                                "-screen.keysPad", "NO",
                                 "-screen.mouseHintSeen", "YES", "-screen.touchHintSeen", "YES"]
         app.launch()
         return app

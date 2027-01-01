@@ -398,7 +398,7 @@ func (a *App) artMentionBody(c *ui.Context, p *theme.Palette, s *artState, activ
 		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
 			ic := ui.Icon(c.Key("ment-spin"), artXILoader2).Size(9.75, 9.75).TextColor(p.MutedForeground)
 			ic.TransformOrigin(0.5, 0.5).Spinning("spin", time.Second)
-			ui.Text(c, i18n.T("common.loading", "Loading...")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+			ui.Text(c, i18n.T("common.loading", "Loading…")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 		})
 	}
 	if st.err != "" {

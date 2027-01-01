@@ -204,7 +204,7 @@ func cvIndTodosOf(msgs []api.Message) []api.CVIndTodo {
 func (a *App) cvIndTodos(ts *threadState, t *cvIndT) []api.CVIndTodo {
 	var msgs []api.Message
 	if ts.data != nil {
-		msgs = ts.data.Messages
+		msgs = a.shownMsgs(ts)
 	}
 	if sig := cvIndTodoSig(msgs); sig != t.sig {
 		t.sig = sig

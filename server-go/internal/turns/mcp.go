@@ -506,7 +506,10 @@ func mcpModelOutput(output any) provider.ToolResultOutput {
 		typ, _ := get(c, "type").(string)
 		switch typ {
 		case "text":
-			if s, ok := get(c, "text").(string); ok {
+			// Strict Anthropic-compatible endpoints (Kimi coding plan) reject
+			// {type:'text', text:''} inside tool_result.content with HTTP 400
+			// "text content is empty" on every later turn. Whitespace stays.
+			if s, ok := get(c, "text").(string); ok && s != "" {
 				parts = append(parts, provider.ToolResultContent{Type: "text", Text: s})
 			}
 		case "image", "audio":
@@ -525,7 +528,7 @@ func mcpModelOutput(output any) provider.ToolResultOutput {
 				break
 			}
 			uri := get(res, "uri")
-			if s, ok := get(res, "text").(string); ok {
+			if s, ok := get(res, "text").(string); ok && s != "" {
 				if jsTruthy(uri) {
 					s = "[" + jsToString(uri) + "]\n" + s
 				}

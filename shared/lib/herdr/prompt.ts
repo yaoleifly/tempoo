@@ -48,10 +48,20 @@ export function stepsTo(p: PendingPrompt, row: number): number | null {
     return p.cursor === null ? null : row - p.cursor;
 }
 
-/** Whether the option takes the user's own words: Claude Code's "Type something" row. */
+/** What agy's write-in field says while it is empty: the row is "Write-in..." until Enter, or its number, opens the field. */
+export const WRITE_IN_OPEN = 'Write-in reply';
+
+/**
+ * agy's own row for the user's words. Claude Code's "Type something" takes
+ * them as soon as the cursor is on it; here Enter opens a field first, and
+ * until then letters are dropped and a digit picks a row.
+ */
+export const isWriteIn = (label: string): boolean => label === 'Write-in...' || label === 'Write-in…' || label.startsWith(WRITE_IN_OPEN);
+
+/** Whether the option takes the user's own words: Claude Code's "Type something" row, agy's "Write-in...". */
 export function isFreeText(p: PendingPrompt, i: number): boolean {
     const option = p.options[i];
-    if (option.label.startsWith('Type something')) return true;
+    if (option.label.startsWith('Type something') || isWriteIn(option.label)) return true;
     if (!p.submit || option.checked === null) return false;
     let last = -1;
     p.options.forEach((o, k) => o.checked !== null && (last = k));
@@ -241,8 +251,8 @@ export function inputBoxBelow(lines: string[], end: number): boolean {
     return false;
 }
 
-/** A row of agy's background tasks: "● [22:47:17] sleep 40 running". */
-const AGY_TASK = /^[●○◉◌•]\s*\[\d{1,2}:\d{2}(:\d{2})?\]\s/;
+/** A row of agy's panel under its input box: background tasks, subagents, swarm status, or overflow ("↓ 1 more"). */
+const AGY_TASK = /^(?:[●○◉◌•](?:\s|\[\d{1,2}:\d{2}(:\d{2})?\]\s)|[↑↓]\s+\d+\s+more\b)/;
 
 /**
  * Whether the hint row h is the footer of the agent's input box: a prompt (> or ❯) between two rules right
@@ -266,11 +276,12 @@ export function underInputBox(lines: string[], h: number): boolean {
             }
         }
     }
-    // agy draws its background tasks in a panel of their own between the input box and the footer
-    // ("● [22:47:17] sleep 40 running"): the box is the next one up (X: @Orz_C, two cron tasks running).
+    // agy draws its background tasks, subagents, and swarm status in a panel of their own between the
+    // input box and the footer ("● [22:47:17] sleep 40 running", "● Agent(...)", "● Swarm(...)", "↓ 1 more"):
+    // the box is the next one up.
     for (let panels = 0; bottom >= 0 && panels < 3; panels++) {
         let top = -1;
-        for (let i = bottom - 1; i >= 0 && bottom - i <= 10; i--) {
+        for (let i = bottom - 1; i >= 0 && bottom - i <= 16; i--) {
             if (isRule(trim(lines[i]))) {
                 top = i;
                 break;

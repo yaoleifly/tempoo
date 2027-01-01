@@ -45,6 +45,11 @@ final class BoardStore {
 
     /// Bumped on every `board_changed`, so an open chat looks its card up again.
     private(set) var revision = 0
+    /// Autopilot runs overview for the open board, and detail of the selected run card.
+    private(set) var runsOverview: BoardRunsOverview?
+    private(set) var runDetail: BoardRunDetail?
+    private(set) var selectedRunCardID: String?
+    private(set) var runRevision = 0
 
     @ObservationIgnored private var openID: String?
     @ObservationIgnored private var refetch: Task<Void, Never>?
@@ -78,6 +83,9 @@ final class BoardStore {
         loadError = nil
         openID = nil
         models = [:]
+        runsOverview = nil
+        runDetail = nil
+        selectedRunCardID = nil
     }
 
     /// The boards of `computer` (nil: the one on screen), whose pairing is
@@ -261,6 +269,93 @@ final class BoardStore {
             await self.refreshList(api: api)
             if let open = self.openID, boardId == nil || boardId == open { await self.fetch(open, api: api) }
         }
+    }
+
+    func runChanged(boardId: String?, cardId: String?, api: AlmaAPI?, computer: String? = nil) {
+        runRevision &+= 1
+        guard computer == self.computer else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            if let open = self.openID, boardId == nil || boardId == open {
+                await self.refreshRuns(boardId: open, api: api)
+                if let cid = cardId ?? self.selectedRunCardID {
+                    await self.loadRun(cardId: cid, api: api)
+                }
+            }
+        }
+    }
+
+    func refreshRuns(boardId: String?, api: AlmaAPI?) async {
+        guard let boardId, let api else { return }
+        guard let ov = try? await BoardAPI(backend: api.backend).boardRuns(board: boardId) else { return }
+        guard openID == boardId else { return }
+        runsOverview = ov
+        if selectedRunCardID == nil, let first = ov.runs.first?.cardId {
+            selectedRunCardID = first
+            await loadRun(cardId: first, api: api)
+        }
+    }
+
+    func selectRunCard(_ cardId: String, api: AlmaAPI?) async {
+        selectedRunCardID = cardId
+        runDetail = nil
+        await loadRun(cardId: cardId, api: api)
+    }
+
+    func loadRun(cardId: String, api: AlmaAPI?) async {
+        guard let api else { return }
+        let etag = (runDetail?.run?.cardId == cardId) ? runDetail?.run?.etag : nil
+        guard let det = try? await BoardAPI(backend: api.backend).cardRun(card: cardId, etag: etag) else { return }
+        guard selectedRunCardID == cardId || selectedRunCardID == nil else { return }
+        selectedRunCardID = cardId
+        if !det.unchanged { runDetail = det }
+    }
+
+    func startRun(cardId: String, api: AlmaAPI?) async throws {
+        guard let api else { throw BoardError(status: 0, code: nil, message: String(localized: "Not connected")) }
+        try await BoardAPI(backend: api.backend).startRun(card: cardId)
+        selectedRunCardID = cardId
+        if let open = openID { await refreshRuns(boardId: open, api: api) }
+        await loadRun(cardId: cardId, api: api)
+    }
+
+    func pauseRun(cardId: String, resume: Bool, api: AlmaAPI?) async throws {
+        guard let api else { return }
+        try await BoardAPI(backend: api.backend).pauseRun(card: cardId, resume: resume)
+        await loadRun(cardId: cardId, api: api)
+        if let open = openID { await refreshRuns(boardId: open, api: api) }
+    }
+
+    func stopRun(cardId: String, api: AlmaAPI?) async throws {
+        guard let api else { return }
+        try await BoardAPI(backend: api.backend).stopRun(card: cardId)
+        await loadRun(cardId: cardId, api: api)
+        if let open = openID { await refreshRuns(boardId: open, api: api) }
+    }
+
+    func checkRun(cardId: String, trackId: String?, api: AlmaAPI?) async throws {
+        guard let api else { return }
+        try await BoardAPI(backend: api.backend).checkRun(card: cardId, trackId: trackId)
+        await loadRun(cardId: cardId, api: api)
+    }
+
+    func queueIdea(cardId: String, text: String? = nil, removeId: String? = nil, api: AlmaAPI?) async throws {
+        guard let api else { return }
+        try await BoardAPI(backend: api.backend).queueIdea(card: cardId, text: text, removeId: removeId)
+        await loadRun(cardId: cardId, api: api)
+    }
+
+    func attemptDetail(cardId: String, attemptId: String, api: AlmaAPI?) async throws -> BoardAttemptDetail? {
+        guard let api else { return nil }
+        return try await BoardAPI(backend: api.backend).attemptDetail(card: cardId, attemptId: attemptId)
+    }
+
+    func landRun(cardId: String, trackId: String?, strategy: String, markDone: Bool, api: AlmaAPI?) async throws -> String {
+        guard let api else { throw BoardError(status: 0, code: nil, message: String(localized: "Not connected")) }
+        let res = try await BoardAPI(backend: api.backend).landRun(card: cardId, trackId: trackId, strategy: strategy, markDone: markDone)
+        await loadRun(cardId: cardId, api: api)
+        if let open = openID { await fetch(open, api: api) }
+        return res
     }
 
     // MARK: Edits

@@ -1,7 +1,6 @@
 package app
 
 import (
-	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -78,7 +77,8 @@ func (a *App) cuLoadPerms(st *cuState) {
 }
 
 // cuLoadPing fetches the ping and, as refreshInterval: 15_000 does, again
-// every 15s while the Settings window is open.
+// every 15s while the Settings window is open; the permissions and the
+// approved apps come along, so the page keeps up on its own.
 func (a *App) cuLoadPing(st *cuState) {
 	st.pingGen++
 	gen := st.pingGen
@@ -96,6 +96,8 @@ func (a *App) cuLoadPing(st *cuState) {
 				a.update(func() {
 					if gen == st.pingGen && a.sw.pages != nil && pageState[cuState](&a.sw, "computer-use") == st && st.helper != nil && st.helper.Available {
 						a.cuLoadPing(st)
+						a.cuLoadPerms(st)
+						a.cuLoad(st, false, true)
 					}
 				})
 			})
@@ -123,24 +125,6 @@ func cuRelative(iso *string) string {
 	return g4T("settings.computerUse.daysAgo", "{{n}}d ago", "n", int(math.Round(d.Hours()/24)))
 }
 
-// cuBox is the rounded-md border-border/60 bg-muted/N px-3 py-2 panel.
-func cuBox(c *ui.Context, p *theme.Palette, wash float32) ui.Element {
-	return ui.Row(c).Padding(sgTilePad, sgNotePad).Radius(sgNestRadius).Border(sgRule, p.Border.Alpha(0.6)).Background(p.Muted.Alpha(wash))
-}
-
-// cuStatusIcon is CheckCircle2 text-green-500 or XCircle text-destructive.
-func cuStatusIcon(c *ui.Context, p *theme.Palette, ok bool) ui.Element {
-	if ok {
-		return ui.Icon(c, siCircleCheck).Size(13, 13).TextColor(g4Green).Shrink(0)
-	}
-	return ui.Icon(c, siCircleX).Size(13, 13).TextColor(p.Destructive).Shrink(0)
-}
-
-// cuCaption is the text-xs font-medium uppercase section caption.
-func cuCaption(c *ui.Context, p *theme.Palette, s string) ui.Element {
-	return g4Text(c, strings.ToUpper(s), textXs, 13, 500, p.MutedForeground)
-}
-
 func (a *App) settingsComputerUse(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	st := pageState[cuState](s, "computer-use")
@@ -148,168 +132,27 @@ func (a *App) settingsComputerUse(c *ui.Context, p *theme.Palette) {
 		st.asked = true
 		a.cuLoad(st, true, true)
 	}
-	available := st.helper != nil && st.helper.Available
 
 	sgStack(c, func() {
-		sCard(c, p, func() {
-			ui.Column(c).Gap(sgTextY).Children(func() {
-				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, siCUCpu).Size(13, 13).TextColor(p.MutedForeground)
-					g4Text(c, g4T("settings.computerUse.title", "Computer Use"), 13, dnLH(13), 500, p.Foreground)
-				})
-				g4Rich(c, textSm, 16.25, p.MutedForeground,
-					g4T("settings.computerUse.desc1", ""), "`Alma Computer Use.app`", g4T("settings.computerUse.desc2", ""))
-			})
-
-			// Helper status
-			ui.Column(c).Gap(sgFieldY).Children(func() {
-				cuCaption(c, p, g4T("settings.computerUse.helperSection", "Helper"))
-				cuBox(c, p, 0.3).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgInlineX).Children(func() {
-					ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
-						cuStatusIcon(c, p, available)
-						path := g4T("settings.computerUse.helperPathMissing", "(not found — run `pnpm build:computer-use`)")
-						if st.helper != nil && st.helper.HelperPath != nil {
-							path = *st.helper.HelperPath
-						}
-						g4Xs(c, path, p.Foreground).Font(theme.FontMono)
-					})
-					if st.ping != nil {
-						g4Xs(c, "v"+st.ping.Version, p.MutedForeground).Shrink(0)
-					}
-				})
-			})
-
-			// Permissions
-			ui.Column(c).Gap(sgFieldY).Children(func() {
-				cuCaption(c, p, g4T("settings.computerUse.permissionsSection", "Permissions"))
-				ui.Row(c).Gap(sgInlineX).Children(func() {
-					perm := func(label string, ok bool) {
-						cuBox(c, p, 0.3).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-							g4Sm(c, label, p.Foreground)
-							cuStatusIcon(c, p, ok)
-						})
-					}
-					perm(g4T("settings.computerUse.accessibility", "Accessibility"), st.perms != nil && st.perms.Accessibility)
-					perm(g4T("settings.computerUse.screenRecording", "Screen Recording"), st.perms != nil && st.perms.ScreenRecording)
-				})
-				if st.perms != nil && st.perms.FocusGuard != nil && st.perms.FocusGuard.ArmFailures > 0 {
-					sgNote(c, p.Destructive.Alpha(0.4), p.Destructive.Alpha(0.1)).Children(func() {
-						ui.Icon(c, siCUShieldAlert).Size(11.375, 11.375).TextColor(p.Destructive).Margin(sgNoteIconY, 0, 0, 0).Shrink(0)
-						ui.Column(c).Gap(sgTextY).Shrink(1).MinWidth(0).Children(func() {
-							g4Text(c, g4T("settings.computerUse.focusGuardTitle", "Focus protection is not active"), textXs, 13, 500, p.Destructive)
-							g4Xs(c, g4T("settings.computerUse.focusGuardBody", ""), p.Destructive.Alpha(0.9))
-						})
-					})
-				}
-				ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Wrap().Children(func() {
-					icon := siCUShieldCheck
-					if st.granting {
-						icon = siLoaderCircle
-					}
-					if g4Btn(c.Key("cu-grant"), p, g4B{v: g4Outline, sm: true, icon: icon, iconSize: 11.375, gap: 9.75, spin: st.granting,
-						label: g4T("settings.computerUse.triggerAxDialog", "Trigger AX dialog"), disabled: st.granting}).Clicked() && !st.granting {
-						a.cuGrant(st)
-					}
-					if g4Btn(c.Key("cu-refresh"), p, g4B{v: g4Outline, sm: true, icon: siCURefreshCw, iconSize: 11.375, gap: 9.75,
-						label: g4T("common.refresh", "Refresh")}).Clicked() {
-						// refreshPerms, refreshPing, refreshHelper.
-						if available {
-							a.cuLoadPerms(st)
-							a.cuLoadPing(st)
-						}
-						a.cuLoad(st, true, false)
-					}
-					icon = siCUEye
-					if st.testBusy {
-						icon = siLoaderCircle
-					}
-					if g4Btn(c.Key("cu-test"), p, g4B{v: g4Outline, sm: true, icon: icon, iconSize: 11.375, gap: 9.75, spin: st.testBusy,
-						label: g4T("settings.computerUse.testMySetup", "Test my setup"), disabled: st.testBusy}).Clicked() && !st.testBusy {
-						a.cuRunTest(st)
-					}
-				})
-				if st.testResult != "" {
-					cuBox(c, p, 0.3).Children(func() {
-						g4Xs(c, st.testResult, p.Foreground).Font(theme.FontMono).Grow(1)
-					})
-				}
-			})
-
-			// Toggles
-			ui.Column(c).Gap(sgFieldY).Children(func() {
-				strict := s.get("computerUseStrictApproval") == true
-				logging := s.get("computerUseActionLogging") == true
-				pip := s.get("computerUsePipEnabled") != false
-				if cuToggle(c.Key("cu-strict"), p, siCULock, g4T("settings.computerUse.strictTitle", "Strict per-app approval"),
-					g4T("settings.computerUse.strictDesc", ""), strict) {
-					s.set("computerUseStrictApproval", !strict)
-				}
-				if cuToggle(c.Key("cu-log"), p, siCUShieldAlert, g4T("settings.computerUse.actionLogTitle", "Record action log"),
-					g4T("settings.computerUse.actionLogDesc", ""), logging) {
-					s.set("computerUseActionLogging", !logging)
-				}
-				if cuToggleMarked(c.Key("cu-pip"), p, "settings-cu-pip", siCUEye, g4T("settings.computerUse.pipTitle", "Picture-in-picture"),
-					g4T("settings.computerUse.pipDesc", ""), pip) {
-					s.set("computerUsePipEnabled", !pip)
-					// Switching off retires the live panel immediately (both
-					// Computer Use and browser mirrors when browserAutoPip
-					// follows this setting).
-					if pip {
-						if s.raw("chat.browserAutoPip") == nil {
-							a.bpPipRetireBrowser()
-						}
-						if a.client != nil {
-							client, ctx := a.client, a.ctx
-							go func() { _ = client.CUInvalidatePip(ctx, "computer:desktop") }()
-						}
-					}
-				}
-			})
-		})
-
-		// Approvals
-		sCard(c, p, func() {
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgInlineX).Children(func() {
-				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, siCUShieldCheck).Size(13, 13).TextColor(p.MutedForeground)
-					g4Text(c, g4T("settings.computerUse.approvedApps", "Approved apps"), 13, dnLH(13), 500, p.Foreground)
-					g4Xs(c, fmt.Sprintf("(%d)", len(st.approvals)), p.MutedForeground)
-				})
-				if g4Btn(c.Key("cu-approvals-refresh"), p, g4B{v: g4Ghost, sm: true, icon: siCURefreshCw, iconSize: 11.375,
-					tip: g4T("common.refresh", "Refresh"), iconOnly: true}).Clicked() {
-					a.cuLoad(st, false, true)
-				}
-			})
-			if len(st.approvals) == 0 {
-				g4Sm(c, g4T("settings.computerUse.noApprovedApps", ""), p.MutedForeground)
-				return
+		sGroup(c.Key("setup"), p, "", func() { a.cuSetup(c, p, st) })
+		sGroup(c.Key("use"), p, "", func() {
+			strict := s.get("computerUseStrictApproval") == true
+			if sSwitchRow(c.Key("cu-strict"), p, g4T("settings.computerUse.strictTitle", "Ask before each new app"), g4T("settings.computerUse.strictDesc", ""), strict, false) {
+				s.set("computerUseStrictApproval", !strict)
 			}
-			ui.Column(c).Children(func() {
-				for i, ap := range st.approvals {
-					row := ui.Row(c.Key(ap.BundleID)).Padding(sgRowPadY, 0).Gap(sgRowGapX).AlignItems(ui.Center).Justify(ui.SpaceBetween)
-					if i > 0 {
-						row.BorderWidth(sgRule, 0, 0, 0).BorderColor(p.Border.Alpha(0.6))
-					}
-					row.Children(func() {
-						ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
-							name := ap.BundleID
-							if ap.AppName != nil && *ap.AppName != "" {
-								name = *ap.AppName
-							}
-							g4Sm(c, name, p.Foreground)
-							g4Xs(c, ap.BundleID, p.MutedForeground).Font(theme.FontMono)
-						})
-						ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Shrink(0).Children(func() {
-							g4Xs(c, g4T("settings.computerUse.usedLast", "{{count}}× used · last {{last}}",
-								"count", ap.UseCount, "last", cuRelative(ap.LastUsedAt)), p.MutedForeground)
-							if g4Btn(c.Key("revoke"), p, g4B{v: g4Danger, sm: true, icon: siCUTrash2, iconSize: 11.375, gap: 9.75,
-								label: g4T("settings.computerUse.revoke", "Revoke")}).Clicked() {
-								st.revokeID, st.revoke.open = ap.BundleID, true
-							}
-						})
-					})
+			pip := s.get("computerUsePipEnabled") != false
+			a2Mark(c, p, "settings-cu-pip", ui.Column(c.Key("cu-pip")).Children(func() {
+				if sSwitchRow(c, p, g4T("settings.computerUse.pipTitle", "Picture-in-picture"), g4T("settings.computerUse.pipDesc", ""), pip, false) {
+					a.cuSetPip(!pip)
 				}
-			})
+			}))
+		})
+		sGroup(c.Key("apps"), p, g4T("settings.computerUse.approvedApps", "Approved apps"), func() { a.cuApps(c, p, st) })
+		sAdvanced(c, p, "computer-use", nil, func() {
+			logging := s.get("computerUseActionLogging") == true
+			if sSwitchRow(c.Key("cu-log"), p, g4T("settings.computerUse.actionLogTitle", "Keep a log of actions"), g4T("settings.computerUse.actionLogDesc", ""), logging, false) {
+				s.set("computerUseActionLogging", !logging)
+			}
 		})
 	})
 
@@ -328,30 +171,6 @@ func (a *App) settingsComputerUse(c *ui.Context, p *theme.Palette) {
 			}
 		})
 	})
-}
-
-// cuToggle is ToggleRow: a muted/20 panel with the icon + title over the
-// description, the Switch at the right. It reports a toggle.
-func cuToggle(c *ui.Context, p *theme.Palette, icon *ui.SVG, title, desc string, on bool) bool {
-	return cuToggleMarked(c, p, "", icon, title, desc, on)
-}
-
-func cuToggleMarked(c *ui.Context, p *theme.Palette, anchor string, icon *ui.SVG, title, desc string, on bool) bool {
-	toggled := false
-	box := cuBox(c, p, 0.2).AlignItems(ui.Start).Justify(ui.SpaceBetween).Gap(sgRowGapX).Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY).Children(func() {
-			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, icon).Size(11.375, 11.375).TextColor(p.Foreground).Shrink(0)
-				g4Text(c, title, textSm, 16.25, 500, p.Foreground)
-			})
-			g4Xs(c, desc, p.MutedForeground)
-		})
-		toggled = sSwitch(c, p, title, on)
-	})
-	if anchor != "" {
-		a2Mark(c, p, anchor, box)
-	}
-	return toggled
 }
 
 func (a *App) cuGrant(st *cuState) {
@@ -397,18 +216,18 @@ func (a *App) cuRunTest(st *cuState) {
 		res := func() string {
 			s, err := client.CUStatus(ctx)
 			if err != nil {
-				return "✗ " + err.Error()
+				return "✗ " + d6ErrText(err)
 			}
 			if !s.Available {
-				return g4T("settings.computerUse.helperNotFound", "✗ Helper binary not found.")
+				return g4T("settings.computerUse.helperNotFound", "Helper not found. Reinstall Alma.")
 			}
 			pg, err := client.CUPing(ctx)
 			if err != nil {
-				return "✗ " + err.Error()
+				return "✗ " + d6ErrText(err)
 			}
 			pm, err := client.CUPermissions(ctx)
 			if err != nil {
-				return "✗ " + err.Error()
+				return "✗ " + d6ErrText(err)
 			}
 			bits := []string{g4T("settings.computerUse.helperAlive", "✓ Helper v{{version}} alive (uptime {{uptime}}s)",
 				"version", pg.Version, "uptime", pg.UptimeS)}
@@ -426,4 +245,92 @@ func (a *App) cuRunTest(st *cuState) {
 		}()
 		a.update(func() { st.testBusy, st.testResult = false, res })
 	}()
+}
+
+// cuSetup is what Computer Use stands on: the helper, its two macOS
+// permissions, and a check of all three.
+func (a *App) cuSetup(c *ui.Context, p *theme.Palette, st *cuState) {
+	helper := sRowSpec{title: g4T("settings.computerUse.helperSection", "Helper"), desc: g4T("settings.computerUse.helperDesc", ""), control: func() {
+		switch {
+		case st.ping != nil:
+			sValue(c, p, g4T("settings.computerUse.helperRunning", "Running · v{{version}}", "version", st.ping.Version))
+		case st.helper != nil && !st.helper.Available:
+			sValue(c, p, g4T("settings.computerUse.helperMissing", "Not found"))
+		}
+	}}
+	if st.helper != nil && !st.helper.Available {
+		helper.alert = g4T("settings.computerUse.helperPathMissing", "")
+	}
+	sRowOf(c.Key("helper"), p, helper)
+
+	pm := st.perms
+	perm := func(id, label, alert string, ok bool, give func()) {
+		sRowOf(c.Key(id), p, sRowSpec{title: label, alert: alert, control: func() {
+			if pm == nil {
+				return
+			}
+			if ok && alert == "" {
+				sValue(c, p, g4T("settings.computerUse.allowed", "Allowed"))
+				return
+			}
+			if sButton(c.Key("allow"), p, btnOutlineSm, g4T("settings.computerUse.allow", "Allow…"), st.granting).Clicked() {
+				give()
+			}
+		}})
+	}
+	guard := ""
+	if pm != nil && pm.FocusGuard != nil && pm.FocusGuard.ArmFailures > 0 {
+		guard = g4T("settings.computerUse.focusGuardBody", "")
+	}
+	perm("cu-ax", g4T("settings.computerUse.accessibility", "Accessibility"), guard, pm != nil && pm.Accessibility, func() { a.cuGrant(st) })
+	perm("cu-sr", g4T("settings.computerUse.screenRecording", "Screen Recording"), "", pm != nil && pm.ScreenRecording, func() {
+		openExternal(permPrivacyPaneURL("Privacy_ScreenCapture"))
+	})
+
+	check := sRowSpec{title: g4T("settings.computerUse.testMySetup", "Test my setup"), control: func() {
+		if mgBtn(c.Key("cu-test"), p, btnOpt{V: btnOutlineSm, Label: g4T("settings.computerUse.test", "Test"), Spin: st.testBusy, Disabled: st.testBusy}).Clicked() && !st.testBusy {
+			a.cuRunTest(st)
+		}
+	}}
+	if st.testResult != "" {
+		check.below = func() { g4Xs(c, st.testResult, p.MutedForeground) }
+	}
+	sRowOf(c.Key("check"), p, check)
+}
+
+// cuSetPip switches the floating view. Switching off retires the live panel
+// immediately (both Computer Use and browser mirrors when browserAutoPip
+// follows this setting).
+func (a *App) cuSetPip(on bool) {
+	a.sw.set("computerUsePipEnabled", on)
+	if on {
+		return
+	}
+	if a.sw.raw("chat.browserAutoPip") == nil {
+		a.bpPipRetireBrowser()
+	}
+	if a.client != nil {
+		client, ctx := a.client, a.ctx
+		go func() { _ = client.CUInvalidatePip(ctx, "computer:desktop") }()
+	}
+}
+
+// cuApps is the apps Alma may work, each with the way to take that back.
+func (a *App) cuApps(c *ui.Context, p *theme.Palette, st *cuState) {
+	if len(st.approvals) == 0 {
+		sBlock(c.Key("none"), p, func() { g4Sm(c, g4T("settings.computerUse.noApprovedApps", ""), p.MutedForeground) })
+		return
+	}
+	for _, ap := range st.approvals {
+		name := ap.BundleID
+		if ap.AppName != nil && *ap.AppName != "" {
+			name = *ap.AppName
+		}
+		sRow(c.Key(ap.BundleID), p, name, g4T("settings.computerUse.usedLast", "{{count}}× used · last {{last}}",
+			"count", ap.UseCount, "last", cuRelative(ap.LastUsedAt)), func() {
+			if sButton(c.Key("revoke"), p, btnDanger, g4T("settings.computerUse.revoke", "Revoke"), false).Clicked() {
+				st.revokeID, st.revoke.open = ap.BundleID, true
+			}
+		})
+	}
 }

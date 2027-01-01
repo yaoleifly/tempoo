@@ -71,8 +71,8 @@ export interface NetworkSettings {
     llmTimeout: number;
     /**
      * Stream idle timeout for LLM generation, in ms: how long the turn may go
-     * without a chunk before the stream is declared dead. 0 = automatic tiers
-     * (60s text / 240s reasoning / 180s image generation / 300s cron).
+     * without a chunk before the stream is declared dead. 0 = automatic
+     * (240s, 300s for a cron job).
      */
     streamIdleTimeout: number;
     /**

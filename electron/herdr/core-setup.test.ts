@@ -329,6 +329,13 @@ describe('coreEnv', () => {
         expect(coreEnv(dev, 'darwin', '/usr/local/bin/node')).toBe(dev);
     });
 
+    it("keeps an AppImage's own variables out of Herdr Core's terminals", () => {
+        const env = { APPIMAGE: '/a/Alma.AppImage', APPDIR: '/tmp/.mount_Alma', ARGV0: './Alma.AppImage', OWD: '/a', PATH: '/usr/bin' } as unknown as NodeJS.ProcessEnv;
+        expect(coreEnv(env, 'linux', '/x/alma-server')).toEqual({ PATH: '/usr/bin' });
+        expect(env.APPIMAGE).toBe('/a/Alma.AppImage');
+        expect(coreEnv({ ARGV0: 'mine' } as unknown as NodeJS.ProcessEnv, 'linux', '/x/alma-server')).toEqual({ ARGV0: 'mine' });
+    });
+
     it('starts the core on Windows without the runtime on its PATH', async () => {
         const exe = 'C:\\Users\\u\\AppData\\Local\\Programs\\herdr-core\\herdr-core.exe';
         const app = 'C:\\Alma';

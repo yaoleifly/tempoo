@@ -135,7 +135,7 @@ func TestSettingsAutosave(t *testing.T) {
 			t.Errorf("%q is still on screen", gone)
 		}
 	}
-	sh.clickSwitch(t, "Close to system tray")
+	sh.clickSwitch(t, "Close to tray")
 	sh.waitPut(t, 1)
 	sh.frames(60)
 	sh.mu.Lock()
@@ -215,8 +215,8 @@ func TestSettingsSearchJumps(t *testing.T) {
 	// Down moves the selection; a query with no match says so.
 	sh.a.sw.search = "tray"
 	sh.frames(3)
-	if !sh.tt.HasText("Minimize to system tray") {
-		t.Fatalf("no Minimize to system tray for tray: %q", sh.tt.Texts())
+	if !sh.tt.HasText("Minimize to tray") {
+		t.Fatalf("no Minimize to tray for tray: %q", sh.tt.Texts())
 	}
 	sh.a.sw.search = "zzzqqq"
 	sh.frames(3)
@@ -246,18 +246,18 @@ func TestSettingsSidebarGroups(t *testing.T) {
 	sh := newSettingsHarness(t, "general", 2400)
 	sh.frames(20)
 	// Closed at first: the sections people use often, then More.
-	sh.inOrder(t, "General", "Chat", "Voice", "Providers", "MCP Servers", "Channels", "Remote Access", "About", "More")
-	for _, folded := range []string{"AI", "Prompts", "Computer", "Activity Recorder", "Connect", "People", "System", "Git", "Network", "Usage"} {
+	sh.inOrder(t, "General", "Chat", "Voice", "Providers", "MCP servers", "Channels", "Remote access", "About", "More")
+	for _, folded := range []string{"AI", "Prompts", "Computer", "Activity recorder", "Connect", "People", "System", "Git", "Network", "Usage"} {
 		if sh.navHas(folded) {
 			t.Errorf("%q in the sidebar while More is closed", folded)
 		}
 	}
 	sh.clickNav(t, "More")
 	sh.frames(3)
-	firstComputer := "Computer Use" // macOS-only (settingsMacOnlyTabs)
+	firstComputer := "Computer use" // macOS-only (settingsMacOnlyTabs)
 	if runtime.GOOS != "darwin" {
-		firstComputer = "Activity Recorder"
-		for _, gone := range []string{"Computer Use", "Appshots"} {
+		firstComputer = "Activity recorder"
+		for _, gone := range []string{"Computer use", "Appshots"} {
 			if sh.navHas(gone) {
 				t.Errorf("%q in the sidebar off macOS", gone)
 			}

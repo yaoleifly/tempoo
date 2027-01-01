@@ -50,6 +50,7 @@ type apState struct {
 	rStartW  float32
 	rDX      float32
 	full     bool
+	back     *apBack // what a chat's diagram opened full screen over
 	copiedAt time.Time
 	thread    string
 	wasShown  bool
@@ -67,6 +68,14 @@ type apState struct {
 
 	fullWeb  *apWeb // a video page full screen over the window (cv_vidfull.go)
 	fullKept bool   // the window was full screen before it
+}
+
+// apBack is what the panel showed before a chat's diagram opened full
+// screen over it: leaving it goes back there, not to the side panel.
+type apBack struct {
+	open         bool
+	active, mode string
+	added        string // the diagram's artifact, when the panel did not have it
 }
 
 // apViewState is a renderer's zoom and pan.
@@ -157,6 +166,7 @@ func (a *App) apOpenArtifact(art apArtifact) {
 	s.active = art.id
 	s.open = true
 	s.mode = "code"
+	s.back = nil
 }
 
 // apOpenMsgArtifact opens an inline indicator's artifact.
@@ -169,10 +179,38 @@ func (a *App) apOpenMsgArtifact(m *msgArtifact) {
 	a.apOpenArtifact(art)
 }
 
-// apExpandMermaid is MermaidBlock's handleExpand.
+// apExpandMermaid opens a chat's diagram full screen, in one step
+// (X: @4swYgvF1v935664). MermaidBlock's handleExpand opened it in the side
+// panel, where it was no larger than in the chat.
 func (a *App) apExpandMermaid(code string) {
-	a.apOpenArtifact(apArtifact{id: "mermaid-inline-" + apHashCode(code), typ: "mermaid", title: "Mermaid Diagram", lang: "mermaid", content: code})
-	a.apS().mode = "preview"
+	s := a.apS()
+	a.apThreadSync(s)
+	id := "mermaid-inline-" + apHashCode(code)
+	back := &apBack{open: s.open, active: s.active, mode: s.mode}
+	if s.byID[id] == nil {
+		back.added = id
+	}
+	a.apOpenArtifact(apArtifact{id: id, typ: "mermaid", title: i18n.T("artifact.types.mermaid", "Mermaid Diagram"), lang: "mermaid", content: code})
+	*s.view(id) = apViewState{zoom: 1, svgZoom: 1}
+	s.mode, s.full, s.back = "preview", true, back
+}
+
+// apLeaveFull leaves the full screen view, for Escape and Close, and
+// reports whether there was one.
+func (a *App) apLeaveFull() bool {
+	s := a.apS()
+	if !s.full || !s.open || len(s.arts) == 0 {
+		return false
+	}
+	back := s.back
+	s.full, s.back = false, nil
+	if back != nil {
+		if back.added != "" {
+			a.apRemove(back.added)
+		}
+		s.open, s.active, s.mode = back.open, back.active, back.mode
+	}
+	return true
 }
 
 // apHashCode is mermaid-block's djb2-xor hash in base 36.
@@ -225,7 +263,7 @@ func (a *App) apClear(s *apState) {
 		a.apDropRuntime(s, id)
 	}
 	s.arts, s.byID = nil, map[string]*apArtifact{}
-	s.active, s.open, s.shown, s.full = "", false, false, false
+	s.active, s.open, s.shown, s.full, s.back = "", false, false, false, nil
 	s.views, s.code = map[string]*apViewState{}, map[string]*apCodeCache{}
 }
 
@@ -247,6 +285,7 @@ func (a *App) apDropRuntime(s *apState, id string) {
 }
 
 func (a *App) apThreadSync(s *apState) {
+	a = a.artHost() // apS: a side chat's thread is not the page's
 	if s.thread != a.current {
 		if s.thread != "" || len(s.arts) > 0 {
 			a.apClear(s)
@@ -352,9 +391,25 @@ func (a *App) apPanel(c *ui.Context, p *theme.Palette) {
 	if wasAnimating && !s.animating {
 		c.Invalidate()
 	}
-	box.Width(w).FillHeight().Shrink(0).Clip().Background(p.Background).BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.5))
+	if qq2006On() {
+		box.Width(w).FillHeight().Shrink(0).Clip().Background(ui.Transparent).BorderWidth(0)
+	} else {
+		box.Width(w).FillHeight().Shrink(0).Clip().Background(p.Background).BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.5))
+	}
 	box.Children(func() {
-		a.apBody(c, p, s, false)
+		if qq2006On() {
+			title := i18n.T("artifactsUi.title", "Artifact")
+			if art := s.activeArt(); art != nil && art.title != "" {
+				title = art.title
+			}
+			a.qq2006SideWindow(c, p, "qq-ap", title, false, nil, func() { s.open = false }, func() {
+				qq2006BevelWell(ui.Column(c.Key("qq-ap-well")).Grow(1).FillWidth().MinHeight(0).Margin(4).Clip(), qqC.white).Children(func() {
+					a.apBody(c, p, s, false)
+				})
+			})
+		} else {
+			a.apBody(c, p, s, false)
+		}
 		a.apResize(c, p, s, maxW)
 	})
 }
@@ -374,7 +429,7 @@ func (a *App) apFullscreen(c *ui.Context, p *theme.Palette) {
 func (a *App) apBody(c *ui.Context, p *theme.Palette, s *apState, full bool) {
 	art := s.activeArt()
 	a.apHeader(c, p, s, art, full)
-	if len(s.arts) > 1 {
+	if len(s.arts) > 1 && s.back == nil {
 		a.apTabs(c, p, s)
 	}
 	ui.Column(c.Key("ap-content")).Grow(1).FillWidth().MinHeight(0).Clip().Children(func() {
@@ -489,10 +544,12 @@ func (a *App) apHeader(c *ui.Context, p *theme.Palette, s *apState, art *apArtif
 				fsIcon, fsLabel = apIMinimize2, i18n.T("artifact.actions.exitFullscreen", "Exit fullscreen")
 			}
 			if a.apIconBtn(c.Key("ap-fs"), p, fsIcon, fsLabel, false, ui.Color{}).Clicked() {
-				s.full = !s.full
+				s.full, s.back = !s.full, nil
 			}
 			if a.apIconBtn(c.Key("ap-close"), p, gwmPanelCloseIcon(!gwmBareCorner(), apIX), i18n.T("common.close", "Close"), false, ui.Color{}).Clicked() {
-				s.open, s.full = false, false
+				if s.back == nil || !a.apLeaveFull() {
+					s.open, s.full = false, false
+				}
 			}
 			if !gwmBareCorner() {
 				gwmCtlDivider(c, p) // apart from the window's own close

@@ -37,14 +37,17 @@ const (
 
 // bpgInput is a tool part's parsed input, kept while its bytes hold.
 type bpgInput struct {
-	raw   []byte
-	title string
-	desc  string
-	html  string
-	data  []bpgDatum
-	pie   *bpgPie // derived by bpChartPie
-	bar   *bpgBar // derived by bpChartBar
-	used  uint64
+	raw      []byte
+	title    string
+	desc     string
+	html     string
+	cardID   string
+	version  int
+	seamless bool
+	data     []bpgDatum
+	pie      *bpgPie // derived by bpChartPie
+	bar      *bpgBar // derived by bpChartBar
+	used     uint64
 }
 
 // bpgState is the generative UI state of an App (UI thread only).
@@ -156,6 +159,19 @@ func (a *App) bpgParse(key string, pt *api.Part) *bpgInput {
 		in.title = bpgStr(obj["title"])
 		in.desc = bpgStr(obj["description"])
 		in.html = bpgStr(obj["html"])
+		in.cardID = bpgStr(obj["cardId"])
+		if v, ok := obj["version"]; ok {
+			var n float64
+			if json.Unmarshal(v, &n) == nil && n > 0 {
+				in.version = int(n)
+			}
+		}
+		if v, ok := obj["seamless"]; ok {
+			var b bool
+			if json.Unmarshal(v, &b) == nil {
+				in.seamless = b
+			}
+		}
 		var items []json.RawMessage
 		if json.Unmarshal(obj["data"], &items) == nil {
 			for _, it := range items {
@@ -242,8 +258,8 @@ func bpgNum(f float64) string {
 }
 
 // bpGenUI renders pt as its generative UI component, reporting whether it
-// is one (msgToolCard's hook). GenerativeUIBlock's my-2 wrapper collapses
-// into the components' own my-3, so it adds no margin here.
+// is one (msgToolCard's hook). It stands in the reply like a paragraph: no
+// margin of its own (chat_rhythm.go).
 func (a *App) bpGenUI(c *ui.Context, p *theme.Palette, m *api.Message, pt *api.Part) bool {
 	name := msgToolName(pt)
 	if !bpgIsTool(name) {
@@ -252,8 +268,7 @@ func (a *App) bpGenUI(c *ui.Context, p *theme.Palette, m *api.Message, pt *api.P
 	key := bpgPartKey(m, pt)
 	in := a.bpgParse(key, pt)
 	streaming := bpgStreaming(pt)
-	top, bottom := azBpgMargins(m, pt) // az_genui.go
-	ui.Column(c.Key("bpg-"+key)).Margin(top, 0, bottom, 0).Children(func() {
+	ui.Column(c.Key("bpg-" + key)).FillWidth().Children(func() {
 		switch name {
 		case "pieChart":
 			bpChartPie(c, p, in)

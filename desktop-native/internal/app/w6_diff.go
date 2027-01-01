@@ -23,6 +23,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -172,7 +173,7 @@ func w6EditStrings(pt *api.Part, name string) (path, old, new string, start int,
 }
 
 // w6DiffBare is msgDiffBare's view (the rail's bareDiff): the summary
-// when the preview is off, else the diff without a path bar in py-1.
+// when the preview is off, else the diff without a path bar.
 func (a *App) w6DiffBare(c *ui.Context, p *theme.Palette, pt *api.Part, name string) bool {
 	path, old, nw, start, ok := w6EditStrings(pt, name)
 	if !ok {
@@ -185,8 +186,8 @@ func (a *App) w6DiffBare(c *ui.Context, p *theme.Palette, pt *api.Part, name str
 		w6DiffSummary(c, p, name, path, old, nw)
 		return true
 	}
-	ui.Column(c).Padding(3.25, 0).Children(func() {
-		a.w6Diff(c, p, pt.ToolCallID+"|bare", old, nw, "", start)
+	ui.Column(c).Children(func() {
+		a.w6Diff(c, p, pt.ToolCallID+"|bare", old, nw, path, start)
 	})
 	return true
 }
@@ -206,7 +207,7 @@ func (a *App) w6EditBlock(c *ui.Context, p *theme.Palette, pt *api.Part, name st
 	if name == "Write" {
 		key, fb = "toolBlock.content", "Content"
 	}
-	ui.Column(c).Padding(13).Gap(6.5).Children(func() {
+	msgToolSection(c).Children(func() {
 		a.msgSectionTitle(c, p, key, fb)
 		a.w6Diff(c, p, pt.ToolCallID+"|block", old, nw, path, start)
 	})
@@ -232,17 +233,16 @@ func w6DiffSummary(c *ui.Context, p *theme.Palette, name, path, old, nw string) 
 	if name == "Write" {
 		head = "Content"
 	}
-	ui.Column(c).Padding(13).Gap(6.5).Clip().Children(func() {
-		ui.Text(c, strings.ToUpper(head)).FontSize(textXs).LineHeight(lhXs).FontWeight(500).
-			LetterSpacing(textXs * .025).TextColor(p.MutedForeground).Unselectable()
-		ui.Column(c).Radius(radiusMd).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.4)).Padding(9.75).Children(func() {
+	msgToolSection(c).Clip().Children(func() {
+		mgLabelText(c, p, head).Unselectable()
+		msgToolBox(c, p).Padding(chatBoxY, chatBoxX).Children(func() {
 			ui.Text(c, path).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
 				TextAlign(ui.Start).MaxLines(1).Ellipsis("…").Selectable()
 			spans := []ui.Span{{Text: "+" + strconv.Itoa(added), Color: msgEmerald(p)}}
 			if removed > 0 {
 				spans = append(spans, ui.Span{Text: " "}, ui.Span{Text: "−" + strconv.Itoa(removed), Color: msgRed(p)})
 			}
-			spans = append(spans, ui.Span{Text: " lines — diff preview disabled in Settings", Color: p.MutedForeground})
+			spans = append(spans, ui.Span{Text: " " + i18n.T("chat.diffPreviewOff", "lines — diff preview disabled in Settings"), Color: p.MutedForeground})
 			ui.RichText(c, spans...).FontSize(textXs).LineHeight(lhXs).Margin(3.25, 0, 0, 0)
 		})
 	})
@@ -307,12 +307,21 @@ func w6DiffLang(path string) (key string, lang *editor.Language, wrap bool) {
 	return key, editor.LanguageFor(path), false
 }
 
+// w6DiffLH is a diff line's height as a multiple of its text size. Not
+// w6DiffRow / textXs: both are whole numbers, so that is 1.
+const w6DiffLH = float32(w6DiffRow) / textXs
+
+// w6DiffFont is a diff line's font, as the view draws it.
+func w6DiffFont() ui.Font {
+	return ui.Font{Family: theme.FontMono, Size: textXs, LineHeight: w6DiffLH}
+}
+
 // w6DiffMonoW is the advance of the diff's mono text.
 var w6DiffMonoW float32
 
 func w6DiffAdvance() float32 {
 	if w6DiffMonoW == 0 {
-		l := ui.ShapeText(strings.Repeat("0", 100), ui.Font{Family: theme.FontMono, Size: textXs, LineHeight: w6DiffRow / textXs}, 0)
+		l := ui.ShapeText(strings.Repeat("0", 100), w6DiffFont(), 0)
 		w, _ := l.Size()
 		w6DiffMonoW = w / 100
 		if w6DiffMonoW <= 0 {
@@ -377,7 +386,7 @@ func (a *App) w6DiffView(c *ui.Context, p *theme.Palette, key, old, nw, path str
 	}
 	gutter := max(float32(w6DiffGutter), float32(digits+1)*adv+3.25+6.5)
 	mono := func(e ui.Element) ui.Element {
-		return e.Font(theme.FontMono).FontSize(textXs).LineHeight(w6DiffRow / textXs)
+		return e.Font(theme.FontMono).FontSize(textXs).LineHeight(w6DiffLH)
 	}
 	look := func(l w6DiffLine) (bg, gut, fg ui.Color) {
 		switch l.op {

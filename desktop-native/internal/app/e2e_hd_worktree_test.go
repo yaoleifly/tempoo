@@ -59,6 +59,11 @@ func TestE2EHdWorktree(t *testing.T) {
 		t.Fatalf("%v; texts: %s", err, strings.Join(tt.Texts(), " | "))
 	}
 	e.idle(300 * time.Millisecond)
+	// Which workspace the agents start in is said over them: a bare "alma"
+	// told nobody, with every workspace shown.
+	if !tt.HasText("New in alma") || !tt.HasText("In another workspace") {
+		t.Errorf("the menu doesn't say where: %q", tt.Texts())
+	}
 	shot(t, tt, "hdwt-menu-off")
 	if err := tt.Click("Worktree"); err != nil {
 		t.Fatalf("no Worktree in the menu: %v; texts: %s", err, strings.Join(tt.Texts(), " | "))

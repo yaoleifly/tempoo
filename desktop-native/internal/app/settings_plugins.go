@@ -37,7 +37,8 @@ type plState struct {
 	updating   map[string]bool
 	installing map[string]bool // marketplace installs
 	permBusy   map[string]bool
-	mkInstErr  string
+	mkInstErr  string // why the marketplace install of mkInstID failed
+	mkInstID   string
 	search     string
 
 	// Install dialog
@@ -133,7 +134,7 @@ func (a *App) plLoadMarket(st *plState) {
 		a.update(func() {
 			st.mkLoading = false
 			if err != nil {
-				st.mkErr = err.Error()
+				st.mkErr = d6ErrText(err)
 				return
 			}
 			st.mkErr = ""
@@ -372,7 +373,7 @@ func (a *App) plInstallMarket(st *plState, m api.PLMarket) {
 		a.update(func() {
 			plSet(&st.installing, m.ID, false)
 			if err != nil {
-				st.mkInstErr = "Failed to install " + m.Name + ": " + plErrText(err, "Failed to install plugin")
+				st.mkInstErr, st.mkInstID = plErrText(err, "?"), m.ID
 				return
 			}
 			if lerr == nil {
@@ -388,7 +389,7 @@ func plErrText(err error, fallback string) string {
 	if err == nil {
 		return fallback
 	}
-	if s := err.Error(); s != "" {
+	if s := d6ErrText(err); s != "" {
 		return s
 	}
 	return fallback
@@ -491,7 +492,7 @@ var plCategoryLabels = map[string][2]string{
 	"all":         {"settings.plugins.categoryAll", "All"},
 	"provider":    {"settings.plugins.categoryProvider", "Providers"},
 	"tool":        {"settings.plugins.categoryTool", "Tools"},
-	"ui":          {"settings.plugins.categoryUi", "UI"},
+	"ui":          {"settings.plugins.categoryUi", "Interface"},
 	"theme":       {"settings.plugins.categoryTheme", "Themes"},
 	"transform":   {"settings.plugins.categoryTransform", "Transforms"},
 	"integration": {"settings.plugins.categoryIntegration", "Integrations"},

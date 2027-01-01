@@ -60,7 +60,11 @@ func (a *App) w5Page(p *theme.Palette) ui.Color {
 // user message, so that the copy button's patch is the block's own colour
 // there too and not a lighter square cut into it.
 func (a *App) w5CodeBlockOn(c *ui.Context, b *markdown.CodeBlockView, p *theme.Palette, bg ui.Color) bool {
-	key := fmt.Sprintf("code:%p:%d", &a.md, b.Index)
+	msgID := ""
+	if a.msgPass.m != nil {
+		msgID = a.msgPass.m.ID
+	}
+	key := fmt.Sprintf("code:%p:%s:%d", &a.md, msgID, b.Index)
 	copiedAt := a.copiedAt[key]
 	copied := !copiedAt.IsZero() && c.Now().Sub(copiedAt) < 2*time.Second
 	fill := w5CodeFill(p)
@@ -144,7 +148,7 @@ func (a *App) w5CodeCopy(c *ui.Context, p *theme.Palette, b *markdown.CodeBlockV
 	label := i18n.T("codeBlock.copyCode", "Copy code")
 	icon := luCopy
 	if copied {
-		label, icon = i18n.T("codeBlock.copied", "Copied!"), luCheck
+		label, icon = i18n.T("codeBlock.copied", "Copied"), luCheck
 	}
 	lane := ui.Column(c.Key("w5copy")).Absolute().Top(0).Bottom(0).Right(0).PassThrough()
 	lane.Children(func() {
@@ -189,7 +193,7 @@ func (a *App) w5CodeCopy(c *ui.Context, p *theme.Palette, b *markdown.CodeBlockV
 		rest = wrap.AnimateWith("rest", rest, 150*time.Millisecond, ease)
 		wrap.Children(func() {
 			if showCopiedCaption {
-				caption := strings.TrimRight(i18n.T("codeBlock.copied", "Copied!"), "!！")
+				caption := strings.TrimRight(i18n.T("codeBlock.copied", "Copied"), "!！")
 				capFg := msgGreen(p)
 				capEl := ui.Text(c.Key("w5cap"), caption).FontSize(textXs).LineHeight(lhXs).
 					TextColor(fadeColor(wrap, "capfg", capFg, hoverDuration)).Unselectable().Opacity(rest)

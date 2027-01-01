@@ -110,6 +110,16 @@ func DecodeBitmapWithin(data []byte, side int) (*Bitmap, error) {
 	return &Bitmap{img: s, w: s.W, h: s.H, decode: decode}, nil
 }
 
+// NewBitmapWithin is NewBitmap for a picture only shown small, as
+// DecodeBitmapWithin is DecodeBitmap. (alma patch)
+func NewBitmapWithin(img image.Image, side int) *Bitmap {
+	s := scene.NewImage(img)
+	for side > 0 && min(s.W, s.H) >= 2*side {
+		s = halve(s)
+	}
+	return &Bitmap{img: s, w: s.W, h: s.H}
+}
+
 // decodeImage decodes the bytes to a premultiplied RGBA bitmap, upright
 // as a JPEG's EXIF orientation says.
 func decodeImage(data []byte) (*scene.Image, error) {

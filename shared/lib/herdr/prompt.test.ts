@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { inputBoxShows, parsePrompt } from './prompt';
+import { inputBoxShows, isFreeText, parsePrompt } from './prompt';
 
 // Real agy screens, shared with every client (see its README).
 const AGY = path.join(__dirname, '..', '..', '..', 'desktop-native', 'internal', 'herdr', 'testdata', 'agy-screens');
@@ -31,6 +31,7 @@ describe('a numbered list the agent wrote is no question', () => {
         expect(question?.question).toBe('Question 1/1: Do you prefer red or blue?');
         expect(question?.options.map(o => o.label)).toEqual(['Red', 'Blue', 'Write-in...']);
         expect(question?.cursor).toBe(0);
+        expect([0, 1, 2].map(i => isFreeText(question!, i))).toEqual([false, false, true]);
         for (const name of ['approval.txt', 'question.txt']) expect(inputBoxShows(agy(name)), name).toBe(false);
     });
 
@@ -80,6 +81,27 @@ describe('a numbered list the agent wrote is no question', () => {
         expect(parsePrompt(['Pick one:', '1. Build', '2. Test'].join('\n'))?.options).toHaveLength(2);
         // Its keys under it.
         expect(parsePrompt(['Pick one:', '1. Build', '2. Test', '', 'Note.', 'Enter to select · Esc to cancel'].join('\n'))?.options).toHaveLength(2);
+    });
+
+    it('sees agy input box over subagents, swarm, and overflow panels', () => {
+        const rule = '─'.repeat(80);
+        const screen = [
+            '─'.repeat(60),
+            '> 选A，但是你要调整一下。首先，整个场景的质感还是没有像那个原推中那个视频的质感。',
+            '  一定的动感在的，比如说他抽完烟进入汽车，然后发动汽车把车开走。',
+            '',
+            '⣻ Calling MCP tool... 3s',
+            rule,
+            '>',
+            rule,
+            '  ● Swarm(Cards)  coordinator: @desktop-ui … · 9 posts',
+            '  ● Agent(worker: ui)  Running command · 1m06s',
+            '  ↓ 1 more',
+            rule,
+            'esc to cancel                                     accept-edits · Gemini Neon · xhigh',
+        ].join('\n');
+        expect(inputBoxShows(screen)).toBe(true);
+        expect(parsePrompt(screen)).toBeNull();
     });
 });
 

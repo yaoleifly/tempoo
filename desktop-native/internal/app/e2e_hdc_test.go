@@ -209,7 +209,7 @@ func hdcFakeHerdr(t *testing.T, fx *hdcFixture, more ...func(*http.ServeMux)) *h
 			return
 		}
 		defer c.CloseNow()
-		if hdcE2EChatPush != nil && r.URL.Query().Get("pane") == "p1" {
+		if hdcE2EChatPush != nil && r.URL.Query().Get("pane") == hdcE2EChatPushPane {
 			for {
 				select {
 				case m := <-hdcE2EChatPush:
@@ -238,6 +238,9 @@ var hdcE2ESnapPush chan string
 // hdcE2EChatPush, when set, takes messages for p1's chat socket to send:
 // a reply growing as the agent streams it.
 var hdcE2EChatPush chan []byte
+
+// hdcE2EChatPushPane is the pane whose stream hdcE2EChatPush feeds.
+var hdcE2EChatPushPane = "p1"
 
 // hdcE2EDock puts the artifacts dock right of the pane, as the window's
 // row does (view.go).
@@ -387,6 +390,7 @@ func (fx *hdcFixture) pane(id string) herdr.ChatPane {
 }
 
 type hdcE2E struct {
+	url string // the fake server's
 	a   *App
 	tt  *ui.Tester
 	p   *pump
@@ -446,7 +450,7 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 	}
 	srv := hdcFakeHerdr(t, fx, more...)
 	b := herdr.NewChatBackend("local", srv.URL)
-	e := &hdcE2E{cur: "p1"}
+	e := &hdcE2E{cur: "p1", url: srv.URL}
 	cvSplitLocalDel(hdcSplitTreesKey) // no split left by an earlier test
 	sels := map[string]*hdcSel{}
 	if !hdcE2ERealSel {
@@ -574,6 +578,26 @@ func (e *hdcE2E) find(t *testing.T, s string) ui.Rect {
 	return r
 }
 
+// hdcHasPRs is whether the rows' PRs have come.
+func (a *App) hdcHasPRs() bool {
+	h := a.hds.prs["local"]
+	return h != nil && len(h.byPane) > 0
+}
+
+// overRow rests the pointer on the sidebar's row of title: what its branch
+// is shows on the row looked at.
+func (e *hdcE2E) overRow(t *testing.T, title string) {
+	t.Helper()
+	for _, r := range e.tt.FindAll(title) {
+		if r.X+r.W/2 < 200 && r.Y > 60 {
+			e.tt.Move(r.X+min(r.W/2, 40), r.Y+r.H/2)
+			e.idle(400 * time.Millisecond)
+			return
+		}
+	}
+	t.Fatalf("no row %q; texts: %s", title, strings.Join(e.tt.Texts(), " | "))
+}
+
 func testE2EHdc(t *testing.T, dark bool) {
 	scheme := "light"
 	if dark {
@@ -665,11 +689,16 @@ func hdcSeedFavicon(t *testing.T) {
 func TestE2EHdcPR(t *testing.T) {
 	e := hdcE2ESetup(t, false)
 	tt := e.tt
-	e.until(t, "PR badges", func() bool { return tt.HasText("#812") && tt.HasText("#808") })
+	e.until(t, "PRs", func() bool { return e.a.hdcHasPRs() })
 	tt.Move(640, 5)
 	e.idle(900 * time.Millisecond)
 	shot(t, tt, "pr-list")
+	if tt.HasText("#812") || tt.HasText("#808") {
+		t.Fatal("a row not looked at shows its PR")
+	}
 
+	e.overRow(t, "claude")
+	shot(t, tt, "pr-hover")
 	r := e.find(t, "#812")
 	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
 	e.idle(600 * time.Millisecond)
@@ -680,6 +709,7 @@ func TestE2EHdcPR(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	e.idle(600 * time.Millisecond)
 
+	e.overRow(t, "review")
 	r = e.find(t, "#808")
 	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
 	e.idle(600 * time.Millisecond)

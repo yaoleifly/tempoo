@@ -174,24 +174,18 @@ func (a *App) supClosed(st *supState) {
 // the zero-permission badge and its tooltip, and the subtitle.
 func (a *App) supHeader(c *ui.Context, p *theme.Palette, st *supState) {
 	T := i18n.T
-	titleC, descC := ui.Hex("#374151"), ui.Hex("#6b7280")
-	if p.Dark {
-		titleC, descC = ui.Hex("#e5e7eb"), ui.Hex("#9ca3af")
-	}
 	ui.Column(c).Padding(sgDialogPad, sgDialogPad, sgFieldY, sgDialogPad).Gap(sgStep4).Children(func() {
 		ui.Row(c).Gap(sgStep6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, T("support.title", "Alma Official Support")).FontSize(13).FontWeight(500).LineHeight(1).
-				LetterSpacing(-0.325).TextColor(titleC)
-			badge := ui.Row(c.Key("sup-badge")).Gap(sgStep4).AlignItems(ui.Center).Padding(sgStep2, sgStep6).Radius(999).
+			sDlgTitle(c, p, T("support.title", "Alma Official Support"))
+			badge := ui.Row(c.Key("sup-badge")).Gap(sgStep4).AlignItems(ui.Center).Padding(sgStep2, sgStep6).Radius(mgBadgeRadius).
 				Border(1, p.Border.Alpha(0.5))
 			badge.Children(func() {
 				ui.Icon(c, siAbShieldCheck).Size(10, 10).TextColor(p.MutedForeground)
-				ui.Text(c, strings.ToUpper(T("support.zeroPermBadge", "Zero-permission"))).FontSize(10).LineHeight(1).
-					LetterSpacing(0.25).TextColor(p.MutedForeground)
+				mgLabelText(c, p, T("support.zeroPermBadge", "Zero-permission"))
 			})
 			a.supTooltip(c, p, st, badge, T("support.defenseRules", ""))
 		})
-		ui.Text(c, T("support.subtitle", "")).FontSize(textXs).LineHeight(lhXs).TextColor(descC)
+		ui.Text(c, T("support.subtitle", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 	})
 }
 

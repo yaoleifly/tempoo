@@ -143,6 +143,12 @@ func TestModels(t *testing.T) {
 	eq(AgentStatusLineOf("• Ran ls\n\n› Ask Codex") == nil, true)
 	eq(AgentStatusLineOf("✻ Sautéed for 2s · done 11:01 PM\n\n────\n❯ \n────").Live, false)
 	eq(AgentStatusLineOf("Done.\n\n────\n❯ \n────") == nil, true)
+	// CodeBuddy: its own spinner, its tip and a waiting message above a >
+	// between two rules (X: @0xKafki). A quoted line is no input box.
+	cbFoot := "\n────────\n>\n────────\nfake-1 · ← for agents · ? for shortcuts"
+	eq(*AgentStatusLineOf("✹ Waking… (4s · streaming · ↓ 2 tokens)\n  └ Tip: Drag & drop a file into the box to attach it.\n Messages to be submitted after next tool call (press esc to interrupt and send immediately)\n ↳ queued words" + cbFoot), StatusLine{"Waking…", 4_000, true})
+	eq(AgentStatusLineOf("✔ Worked for 1s\n"+cbFoot) == nil, true)
+	eq(AgentStatusLineOf("✹ Waking… (4s · streaming)\n\n> quoted words") == nil, true)
 	// omp working rows above its `band` composer (`╰─`) and child job line (`└─`).
 	eq(*AgentStatusLineOf("  ⎋ Inspect CreateTweet Relay mutation                                   🐦 TWEETS: Monitor\n  └─ ⟳ Send replies ▸ [2/18]                                             3m18s\n ⠇ 8h > ◕ Gemini 4 Neon > 📁 ~/magpie > 16%\n╰─"), StatusLine{"Inspect CreateTweet Relay mutation", -1, true})
 	eq(*AgentStatusLineOf("  Esc Reading agy-tui/index.mjs lines 1-80                 💳 PLAN\n ⠦ 8h > ◕ Gemini 4 Neon\n╰─"), StatusLine{"Reading agy-tui/index.mjs lines 1-80", -1, true})

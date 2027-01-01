@@ -4,8 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
-	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -48,21 +46,12 @@ type wsState struct {
 	branch        map[string]*string // base branch inputs, by workspace id
 	branchFocused map[string]bool
 
-	btnW float32 // the header buttons' widths, for wsHeaderFit
-
 	picker wsPickerState
 	pins   wsPinsState
 }
 
 // The filled Star (fill-current).
 var siWsStarFilled = lucide(`<path fill="currentColor" d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"></path>`)
-
-const (
-	wsBaseSize = 13.0 // text-base at the 13px root
-	wsBaseLH   = 1.4  // its line height
-	wsIconBtnW = 22.8 // size="icon" h-8 w-8 under the density rules
-	wsIconBtnH = 26.0
-)
 
 func (a *App) settingsWorkspace(c *ui.Context, p *theme.Palette) {
 	st := pageState[wsState](&a.sw, "workspace")
@@ -72,9 +61,15 @@ func (a *App) settingsWorkspace(c *ui.Context, p *theme.Palette) {
 		a.wsLoadHosts(st)
 	}
 	sgStack(c, func() {
-		a.n1WsProjectsCard(c, p, st) // n1: e4daf3ae restyle (was wsProjectsCard)
-		a.n1WsHostsCard(c, p, st)    // n1: (was wsHostsCard)
-		sAdvanced(c, p, "workspace", wsAdvancedAnchors, func() { a.wsAdvancedRows(c, p) })
+		a.n1WsProjectsCard(c, p, st)
+		a.n1WsHostsCard(c, p, st)
+		sAdvanced(c, p, "workspace", wsAdvancedAnchors, func() {
+			a.wsAdvancedRows(c, p)
+			if sSwitchRow(c, p, i18n.T("workspace.showTemporary", "Show temporary projects"), "", st.showTemp, false) {
+				st.showTemp = !st.showTemp
+				a.wsLoadWorkspaces(st)
+			}
+		})
 	})
 	a.wsPickerDialog(c, p, st)
 	a.wsPinsDialog(c, p, st)
@@ -431,7 +426,7 @@ func (a *App) wsAddHost(st *wsState) {
 	st.addingHost, st.addHostErr = true, ""
 	client := a.client
 	go func() {
-		_, err := client.WSCreateRemoteHost(a.ctx, target, "")
+		_, err := client.WSCreateRemoteHost(a.ctx, "", target, "")
 		var we *api.WSError
 		dup := errors.As(err, &we) && we.Host != nil
 		var hosts []api.WSRemoteHost
@@ -508,255 +503,6 @@ func (a *App) wsVisible(st *wsState) []api.WSWorkspace {
 	return wsFilter(st.list, func(w api.WSWorkspace) bool { return !w.IsTemporary })
 }
 
-// wsErrorBox is the deleteError alert: red-50 box, AlertCircle, X.
-func wsErrorBox(c *ui.Context, p *theme.Palette, st *wsState) {
-	fg, bg, bd := ui.Hex("#a16e67"), ui.Hex("#fef2f2"), ui.Hex("#fecaca")
-	if p.Dark {
-		fg, bg, bd = ui.Hex("#c2918e"), ui.Hex("#3e1f1d").Alpha(0.3), ui.Hex("#734843")
-	}
-	ui.Row(c).Margin(0, 0, sgStackY, 0).Padding(sgListItemPad).Radius(sgRadius).Border(sgRule, bd).Background(bg).Gap(sgIconX).AlignItems(ui.Start).Children(func() {
-		ui.Icon(c, siWsCircleAlert).Size(16, 16).Shrink(0).TextColor(fg).Margin(sgTextY, 0, 0, 0)
-		ui.Text(c, st.deleteErr).Grow(1).FontSize(textSm).LineHeight(lhSm).TextColor(fg)
-		b := ui.ButtonBase(c).Size(19.5, 19.5).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label(i18n.T("common.close", "Close"))
-		if b.Hovered() {
-			b.Background(rowHover(p))
-		}
-		b.Children(func() { ui.Icon(c, siWsX).Size(14, 14).TextColor(fg) })
-		if b.Clicked() {
-			st.deleteErr = ""
-		}
-	})
-}
-
-// wsRowSurface is a list row: p-3 rounded-lg border bg-card,
-// hover:bg-muted transition-colors.
-func wsRowSurface(e ui.Element, p *theme.Palette) ui.Element {
-	bg := p.Card
-	if !p.Dark {
-		bg = ui.Hex("#f8fafc")
-	}
-	if e.Hovered() {
-		bg = p.Muted
-	}
-	return e.Padding(sgListItemPad).Gap(sgListItemPad).AlignItems(ui.Center).Radius(sgRadius).Border(sgRule, p.Border).Background(bg).
-		Transition(colorFade(hoverDuration))
-}
-
-func (a *App) wsRow(c *ui.Context, p *theme.Palette, st *wsState, w api.WSWorkspace, defaultID string) {
-	T := i18n.T
-	isGit := st.git[w.ID]
-	isDefault := defaultID != "" && defaultID == w.ID
-	editing := st.editingID == w.ID
-	row := ui.Row(c)
-	wsRowSurface(row, p).Children(func() {
-		icon := siWsFolderOpen
-		if w.RemoteHostID != nil && *w.RemoteHostID != "" {
-			icon = siWsServer
-		}
-		ui.Icon(c, icon).Size(20, 20).Shrink(0).TextColor(p.MutedForeground)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			if editing {
-				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-					in := g2Input(c.Key("ws-rename"), p, &st.editingName, "", 0).Grow(1).AutoFocus()
-					if in.Submitted() {
-						a.wsSaveEdit(st, w.ID)
-					} else if in.Focused() && c.Shortcut(0, ui.KeyEscape) {
-						st.editingID, st.editingName = "", ""
-					}
-					if wsGhostIcon(c, p, siWsCheck, T("common.save", "Save"), p.Foreground, ui.Color{}, false).Clicked() {
-						a.wsSaveEdit(st, w.ID)
-					}
-					if wsGhostIcon(c, p, siWsX, T("common.cancel", "Cancel"), p.Foreground, ui.Color{}, false).Clicked() {
-						st.editingID, st.editingName = "", ""
-					}
-				})
-				return
-			}
-			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Wrap().Children(func() {
-				ui.Text(c, w.Name).FontSize(wsBaseSize).FontWeight(500).LineHeight(czDenLH()).TextColor(p.Foreground).MaxLines(1).Shrink(1).MinWidth(0)
-				if isDefault {
-					wsTag(c, siWsStarFilled, T("workspace.isDefault", "Default"), p.Primary, p.Primary.Alpha(0.1))
-				}
-				if w.IsTemporary {
-					wsTag(c, nil, T("workspace.temporary", "Temp"), p.MutedForeground, p.Muted)
-				}
-				if w.IsWorktree && w.WorktreeBranch != nil && *w.WorktreeBranch != "" {
-					wsBadge(c, p, siWsGitBranch, *w.WorktreeBranch, p.Foreground, p.Secondary, ui.Transparent)
-				}
-				if isGit && !w.IsWorktree {
-					wsBadge(c, p, siWsGitBranch, "Git", p.MutedForeground, ui.Color{}, p.Border)
-				}
-			})
-			path := w.Path
-			if w.RemoteHostID != nil && *w.RemoteHostID != "" {
-				name := "remote"
-				for _, h := range st.hosts {
-					if h.ID == *w.RemoteHostID {
-						name = h.Name
-					}
-				}
-				path = name + ":" + w.Path
-			}
-			ui.Text(c, path).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1)
-		})
-		if editing {
-			return
-		}
-		ui.Row(c).Gap(sgTight).AlignItems(ui.Center).Shrink(0).Children(func() {
-			if isGit && !w.IsWorktree {
-				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Margin(0, sgInlineX, 0, 0).Tooltip(T("workspace.autoWorktreeDescription", "")).Children(func() {
-					if wsSmallSwitch(c, p, T("workspace.autoWorktree", "Auto Worktree"), w.AutoWorktree) {
-						on := !w.AutoWorktree
-						a.wsPatch(st, w.ID, map[string]any{"autoWorktree": on},
-							func(x *api.WSWorkspace) { x.AutoWorktree = on },
-							func(x *api.WSWorkspace) { x.AutoWorktree = !on })
-					}
-					ui.Text(c, T("workspace.autoWorktree", "Auto Worktree")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-				})
-				if w.AutoWorktree {
-					a.wsBranchInput(c, p, st, w)
-				}
-			}
-			if w.IsTemporary {
-				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Margin(0, sgInlineX, 0, 0).Children(func() {
-					if wsSmallSwitch(c, p, T("workspace.showInList", "Show in list"), w.ShowInList) {
-						on := !w.ShowInList
-						a.wsPatch(st, w.ID, map[string]any{"showInList": on},
-							func(x *api.WSWorkspace) { x.ShowInList = on },
-							func(x *api.WSWorkspace) { x.ShowInList = !on })
-					}
-					ui.Text(c, T("workspace.showInList", "Show in list")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-				})
-			}
-			starTitle := T("workspace.setAsDefault", "Set as Default")
-			starFg, starHover, starIcon := p.MutedForeground, p.Primary, siWsStar
-			if isDefault {
-				starTitle, starFg, starIcon = T("workspace.clearDefault", "Clear Default"), p.Primary, siWsStarFilled
-			}
-			if wsGhostIcon(c, p, starIcon, starTitle, starFg, starHover, true).Clicked() {
-				if isDefault {
-					a.wsSetDefault("")
-				} else {
-					a.wsSetDefault(w.ID)
-				}
-			}
-			if w.RemoteHostID == nil || *w.RemoteHostID == "" {
-				title := T("workspace.openInExplorer", "Open in File Explorer")
-				if runtime.GOOS == "darwin" {
-					title = T("workspace.openInFinder", "Open in Finder")
-				}
-				if wsGhostIcon(c, p, siWsFolderOpen, title, p.Foreground, ui.Color{}, true).Clicked() {
-					openExternal("file://" + w.Path)
-				}
-			}
-			if wsGhostIcon(c, p, siWsPin, T("workspace.pins.buttonTitle", "Pinned references"), p.Foreground, ui.Color{}, true).Clicked() {
-				a.wsOpenPins(st, w)
-			}
-			if wsGhostIcon(c, p, siWsPencil, T("common.edit", "Edit"), p.Foreground, ui.Color{}, true).Clicked() {
-				st.editingID, st.editingName = w.ID, w.Name
-			}
-			if wsGhostIcon(c, p, siWsTrash2, T("common.delete", "Delete"), p.MutedForeground, p.Destructive, true).Clicked() {
-				a.wsDeleteWorkspace(st, w.ID)
-			}
-		})
-	})
-}
-
-// wsBranchInput is the base-branch Input (h-6 w-28 text-xs mr-2): it
-// starts from the stored value and saves on blur or Enter.
-func (a *App) wsBranchInput(c *ui.Context, p *theme.Palette, st *wsState, w api.WSWorkspace) {
-	if st.branch == nil {
-		st.branch, st.branchFocused = map[string]*string{}, map[string]bool{}
-	}
-	v := st.branch[w.ID]
-	if v == nil {
-		s := ""
-		if w.AutoWorktreeBaseBranch != nil {
-			s = *w.AutoWorktreeBaseBranch
-		}
-		v = &s
-		st.branch[w.ID] = v
-	}
-	in := ui.TextInputBase(c.Key("ws-branch-"+w.ID), v).Placeholder(i18n.T("workspace.autoWorktreeBaseBranch", "Base Branch")).
-		PlaceholderColor(p.MutedForeground.Alpha(0.6)).TextColor(p.Foreground).FontSize(textXs).LineHeight(lhXs).
-		Size(91, 19.5).Padding(0, sgInputPadX).Radius(radiusMd).Border(sgRule, p.Input).Margin(0, sgInlineX, 0, 0).
-		Tooltip(i18n.T("workspace.autoWorktreeBaseBranchDescription", `Optional. e.g. "develop" or "feat/abc", a branch only on this computer, or "HEAD" for the project's current checkout. If left empty, the remote default branch will be used.`))
-	if p.Dark {
-		in.Background(p.Input.Alpha(0.3))
-	}
-	focused := in.Focused()
-	g2FocusRing(in, p, focused)
-	was := st.branchFocused[w.ID]
-	st.branchFocused[w.ID] = focused
-	if in.Submitted() || (was && !focused) {
-		val := strings.TrimSpace(*v)
-		cur := ""
-		if w.AutoWorktreeBaseBranch != nil {
-			cur = *w.AutoWorktreeBaseBranch
-		}
-		if val != cur {
-			var next any
-			var ptr *string
-			if val != "" {
-				next, ptr = val, &val
-			}
-			prev := w.AutoWorktreeBaseBranch
-			a.wsPatch(st, w.ID, map[string]any{"autoWorktreeBaseBranch": next},
-				func(x *api.WSWorkspace) { x.AutoWorktreeBaseBranch = ptr },
-				func(x *api.WSWorkspace) { x.AutoWorktreeBaseBranch = prev })
-		}
-	}
-}
-
-// wsSmallSwitch was a Switch at three quarters; it is the same switch as
-// everywhere else now (switchIn).
-func wsSmallSwitch(c *ui.Context, p *theme.Palette, label string, on bool) bool {
-	return sSwitch(c, p, label, on)
-}
-
-// wsTag is the span text-xs px-1.5 py-0.5 rounded tag (Default, Temp).
-func wsTag(c *ui.Context, icon *ui.SVG, label string, fg, bg ui.Color) ui.Element {
-	return ui.Row(c).Padding(sgTextY, sgIconX).Radius(sgTagRadius).Background(bg).Gap(sgTight).AlignItems(ui.Center).Shrink(0).Children(func() {
-		if icon != nil {
-			ui.Icon(c, icon).Size(10, 10).TextColor(fg)
-		}
-		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg).MaxLines(1)
-	})
-}
-
-// wsBadge is Badge (text-xs, an icon with mr-1); bg zero is none.
-func wsBadge(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, fg, bg, border ui.Color) ui.Element {
-	b := ui.Row(c).Padding(sgChipPadY, sgChipPadX).Radius(radiusMd).AlignItems(ui.Center).Gap(sgTight).Shrink(0).Border(sgRule, border)
-	if bg != (ui.Color{}) {
-		b.Background(bg)
-	}
-	return b.Children(func() {
-		if icon != nil {
-			ui.Icon(c, icon).Size(10, 10).TextColor(fg)
-		}
-		ui.Text(c, label).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(fg).MaxLines(1)
-	})
-}
-
-// wsGhostIcon is Button size="icon" variant="ghost" className="h-8 w-8"
-// with a 16px icon (13 at the density): fg, and hoverFg when hovered
-// (zero keeps fg).
-func wsGhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, fg, hoverFg ui.Color, tooltip bool) ui.Element {
-	b := ui.ButtonBase(c).Size(wsIconBtnW, wsIconBtnH).Shrink(0).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label(label)
-	if tooltip {
-		b.Tooltip(label)
-	}
-	if b.Hovered() {
-		b.Background(rowHover(p))
-		if hoverFg != (ui.Color{}) {
-			fg = hoverFg
-		}
-	}
-	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() { ui.Icon(c, icon).Size(13, 13).TextColor(fg) })
-}
-
 // wsButton is Alma's one text button (mgBtn) with an optional leading
 // icon; spin swaps the icon for a spinning Loader2. iconGap is kept for
 // its callers: mgBtn's own icon gap applies.
@@ -769,134 +515,3 @@ func wsButton(c *ui.Context, p *theme.Palette, v btnVariant, icon *ui.SVG, iconG
 }
 
 // ---- Remote Hosts card ----
-
-func (a *App) wsHostsCard(c *ui.Context, p *theme.Palette, st *wsState) {
-	T := i18n.T
-	sCard(c, p, func() {
-		ui.Column(c).Margin(0, 0, sgStackY, 0).Children(func() {
-			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, siWsServer).Size(18, 18).Shrink(0).TextColor(p.Foreground)
-				sH3(c, p, T("workspace.remote.hostsTitle", "Remote Hosts"), 0)
-			})
-			ui.Text(c, T("workspace.remote.hostsDescription", "")).FontSize(textSm).LineHeight(lhSm).
-				TextColor(p.MutedForeground).Margin(sgTight, 0, 0, 0)
-		})
-		ui.Column(c).Margin(0, 0, sgStackY, 0).Children(func() {
-			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-				in := g2Input(c.Key("ws-new-host"), p, &st.newHost, "user@host", 0).Font(theme.FontMono).Grow(1).Shrink(1).MaxWidth(312)
-				if in.Submitted() {
-					a.wsAddHost(st)
-				}
-				dis := strings.TrimSpace(st.newHost) == "" || st.addingHost
-				if wsButton(c, p, btnPrimary, siWsPlus, 4.875, T("workspace.remote.connect", "Connect"), swControlH, dis, st.addingHost).Clicked() {
-					a.wsAddHost(st)
-				}
-			})
-			if st.addHostErr != "" {
-				ui.Text(c, st.addHostErr).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).Margin(sgHintY, 0, 0, 0)
-			}
-		})
-		if len(st.hosts) == 0 {
-			ui.Column(c).Padding(sgEmptyPadY, 0).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, siWsServer).Size(40, 40).TextColor(p.MutedForeground).Opacity(0.5).Margin(0, 0, sgHintY, 0)
-				ui.Text(c, T("workspace.remote.noHosts", "")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-			})
-			return
-		}
-		sStack(c, 6.5, func() {
-			for _, h := range st.hosts {
-				a.wsHostRow(c.Key("host-"+h.ID), p, st, h)
-			}
-		})
-	})
-}
-
-func (a *App) wsHostRow(c *ui.Context, p *theme.Palette, st *wsState, h api.WSRemoteHost) {
-	T := i18n.T
-	res := st.tests[h.ID]
-	status := "unknown"
-	if res != nil {
-		status = "error"
-		if res.OK {
-			status = "connected"
-		}
-	} else if h.Status != nil && h.Status.State != "" {
-		status = h.Status.State
-	}
-	wsRowSurface(ui.Row(c), p).Children(func() {
-		dot, title := p.MutedForeground.Alpha(0.4), T("workspace.remote.notChecked", "Not checked")
-		switch status {
-		case "connected":
-			dot, title = ui.Hex("#7ba791"), T("workspace.remote.connected", "Connected")
-		case "error":
-			dot, title = p.Destructive, T("workspace.remote.connectionFailed", "Connection failed")
-		}
-		ui.Box(c).Size(sgDotSm, sgDotSm).Radius(sgDotSm / 2).Shrink(0).Background(dot).Tooltip(title)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, h.Name).FontSize(wsBaseSize).FontWeight(500).LineHeight(czDenLH()).TextColor(p.Foreground).MaxLines(1).Shrink(1).MinWidth(0)
-				if h.Source == "ssh_config" {
-					wsBadge(c, p, nil, "ssh config", p.MutedForeground, ui.Color{}, p.Border)
-				}
-				if h.WorkspaceCount > 0 {
-					ui.Text(c, T("workspace.remote.projectCount", "{{count}} project(s)", "count", h.WorkspaceCount)).
-						FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
-				}
-			})
-			line := h.SSHTarget
-			switch {
-			case res != nil && res.OK && res.LatencyMs != nil:
-				line += " · " + strconv.Itoa(*res.LatencyMs) + "ms"
-			case res != nil && !res.OK && res.Error != "":
-				line += " · " + res.Error
-			case res == nil && h.Status != nil && h.Status.State == "error" && h.Status.Error != "":
-				line += " · " + h.Status.Error
-			}
-			ui.Text(c, line).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1)
-		})
-		testing := st.testingID == h.ID
-		label := T("workspace.remote.test", "Test")
-		if testing {
-			label = T("workspace.remote.testing", "Testing...")
-		}
-		if wsButton(c, p, btnOutlineSm, nil, 4.875, label, 26, testing, testing).Clicked() {
-			a.wsTestHost(st, h.ID)
-		}
-		if wsGhostIcon(c, p, siWsTrash2, T("common.delete", "Delete"), p.MutedForeground, p.Destructive, true).Clicked() {
-			a.wsDeleteHost(st, h.ID)
-		}
-	})
-}
-
-// wsHeaderFit is the width CSS flexbox gives the "Show temporary" label
-// in the Projects header (0: its own). The left column and the right
-// group shrink in proportion to their max-content widths, and the right
-// group, which only the label lets shrink, stops at the label's longest
-// word; the left column takes the rest. mygo does not hand a clamped
-// item's share back, so the label's width is set here.
-func (a *App) wsHeaderFit(c *ui.Context, st *wsState, w float32) float32 {
-	if w <= 0 || st.btnW <= 0 {
-		return 0
-	}
-	T := i18n.T
-	measure := func(s string, size float32, weight int) float32 {
-		mw, _ := c.MeasureText(0, ui.Span{Text: s, Size: size, Weight: weight})
-		return mw
-	}
-	leftMax := max(measure(T("workspace.title", "Projects"), 14.625, 500),
-		measure(T("workspace.defaultWorkspaceDescription", ""), textSm, 400))
-	label := T("workspace.showTemporary", "Show temporary")
-	labelMax := measure(label, textSm, 400)
-	var labelMin float32
-	for _, word := range strings.Fields(label) {
-		labelMin = max(labelMin, measure(word, textSm, 400))
-	}
-	rightFixed := 35.75 + 6.5 + 13 + 13 + st.btnW
-	rightMax := rightFixed + labelMax
-	over := leftMax + rightMax - w
-	if over <= 0 {
-		return 0
-	}
-	share := over * rightMax / (leftMax + rightMax)
-	return max(labelMin, labelMax-share) + 0.01
-}

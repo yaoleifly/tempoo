@@ -52,6 +52,12 @@ const (
 	// roomHeldCeiling drops a draft that is still held after this many tries
 	// in one run, so a bot that keeps racing its teammates cannot loop.
 	roomHeldCeiling = 6
+	// roomOwnerWaits: a member whose draft was HELD that often in one run,
+	// the owner's own newer words among the reasons, answers with what it
+	// has: every command the owner adds, and every reply of a faster
+	// teammate, would hold it again, and a member that needs a minute never
+	// got a word in (@Fghvayxs).
+	roomOwnerWaits = 2
 	// roomLaneRotateAt is the message count past which a lane is replaced
 	// by a fresh one that starts from the room's recent messages.
 	roomLaneRotateAt = 80
@@ -77,8 +83,15 @@ const roomResumeNote = "[System: The app was restarted while you were in the mid
 var (
 	// roomWakeDebounce folds a burst of wakes into one run (Cumora 500ms).
 	roomWakeDebounce = 500 * time.Millisecond
-	// roomLaneTurnTimeout bounds one lane turn.
-	roomLaneTurnTimeout = 10 * time.Minute
+	// roomLaneIdle ends a lane's turn that has shown no sign of life (no
+	// text, no tool step) for that long. A turn at work goes on, as it does
+	// in any other chat: a build or a long task needs more than minutes.
+	roomLaneIdle = 30 * time.Minute
+	// roomFailedRetry is the wait before a turn that failed, with the owner
+	// waiting for its answer, is tried once more.
+	roomFailedRetry = 5 * time.Second
+	// roomFailedNotice spaces the notices of one member's failed turns.
+	roomFailedNotice = time.Minute
 	// roomLaneBusyWait is how long a run waits for its lane to free up.
 	roomLaneBusyWait = 5 * time.Second
 	// A lane another turn still holds is waited for by looking every
@@ -295,6 +308,8 @@ type roomRunner struct {
 	budgetDay  string
 	// unsent counts the wakes in a row whose turn never got into the lane.
 	unsent int
+	// failed counts the turns in a row that ended in an error.
+	failed int
 	// resumed: a restart cut this bot's turn off (ResumeMember); its next
 	// turn is told so, and needs no triage.
 	resumed bool
@@ -307,9 +322,14 @@ type roomRunner struct {
 	// word for it that its turn at work was not stopped for.
 	owed, owedNext time.Time
 	// ranAt is when the run at work began; ownerHeld counts its replies
-	// HELD against the owner's own newer words.
+	// HELD against the owner's own newer words, heldRun those HELD for any
+	// newer words.
 	ranAt     time.Time
 	ownerHeld int
+	heldRun   int
+	// putOff: the run at work left its answer to a later try. The try's
+	// timer (retry) can fire before the run has ended, so it is no sign.
+	putOff bool
 }
 
 // roomLaneState is a room's concurrent floor.
@@ -665,7 +685,10 @@ func (o *Orchestrator) ResumeMember(roomID, botID string) bool {
 	return true
 }
 
-// runRunner runs a bot's turns until no wake is left over.
+// runRunner runs a bot's turns until no wake is left over. It is what a
+// wake's timer calls, and r.timer is that wake: Timer.Stop doesn't hold back
+// one that has fired and is waiting for the lock, so a wake taken away in the
+// meantime (Stop, a new word from the owner) is found missing here.
 func (o *Orchestrator) runRunner(roomID, botID string) {
 	o.mu.Lock()
 	st := o.rooms[roomID]
@@ -673,7 +696,7 @@ func (o *Orchestrator) runRunner(roomID, botID string) {
 	if st != nil {
 		r = st.runners[botID]
 	}
-	if r == nil {
+	if r == nil || r.timer == nil {
 		o.mu.Unlock()
 		return
 	}
@@ -696,15 +719,16 @@ func (o *Orchestrator) runRunner(roomID, botID string) {
 	}
 	r.yieldSince = time.Time{}
 	r.busy = true
-	o.mu.Unlock()
 	for {
-		o.mu.Lock()
+		// o.mu is held from the decision to run until cancel is in place, or
+		// a Stop in between finds nothing to stop.
 		r.pending = false
 		r.pausedRoom = false
 		ctx, cancel := context.WithCancel(context.Background())
 		r.cancel = cancel
 		r.ranAt = time.Now()
-		r.ownerHeld = 0
+		r.ownerHeld, r.heldRun = 0, 0
+		r.putOff = false
 		o.mu.Unlock()
 
 		o.runLane(ctx, r)
@@ -716,7 +740,7 @@ func (o *Orchestrator) runRunner(roomID, botID string) {
 			switch {
 			case !r.owedNext.IsZero():
 				r.owed, r.owedNext = r.owedNext, time.Time{}
-			case r.retry == nil:
+			case r.retry == nil && !r.putOff:
 				r.owed = time.Time{}
 			}
 		}
@@ -737,12 +761,22 @@ func (o *Orchestrator) runRunner(roomID, botID string) {
 		}
 		if !again {
 			r.busy = false
-		}
-		o.mu.Unlock()
-		if !again {
+			o.mu.Unlock()
 			o.syncRoomGenerating(roomID)
 			return
 		}
+	}
+}
+
+// retryWake is what a put-off wake's timer calls. Like runRunner, it does
+// nothing when the wake was taken away after its timer had fired.
+func (o *Orchestrator) retryWake(r *roomRunner) {
+	o.mu.Lock()
+	gone := r.retry == nil
+	r.retry = nil
+	o.mu.Unlock()
+	if !gone {
+		o.wakeRunner(r.room, r.botID)
 	}
 }
 
@@ -922,9 +956,11 @@ func (o *Orchestrator) dropRoomLanes(ctx context.Context, roomID, botID string) 
 			}
 			if r.timer != nil {
 				r.timer.Stop()
+				r.timer = nil
 			}
 			if r.retry != nil {
 				r.retry.Stop()
+				r.retry = nil
 			}
 			if r.cancel != nil {
 				r.cancel()
@@ -984,14 +1020,9 @@ func (o *Orchestrator) runLane(ctx context.Context, r *roomRunner) {
 	r.slug = bot.Slug
 	if wait := time.Until(r.cooldown); wait > 0 {
 		// Backing off after a rate limit: try again when it is over.
+		r.putOff = true
 		if r.retry == nil {
-			roomID, botID := r.room, r.botID
-			r.retry = time.AfterFunc(wait, func() {
-				o.mu.Lock()
-				r.retry = nil
-				o.mu.Unlock()
-				o.wakeRunner(roomID, botID)
-			})
+			r.retry = time.AfterFunc(wait, func() { o.retryWake(r) })
 		}
 		o.mu.Unlock()
 		return
@@ -1139,6 +1170,9 @@ func (o *Orchestrator) runLane(ctx context.Context, r *roomRunner) {
 			return
 		}
 		o.pacer.onOk()
+		o.mu.Lock()
+		r.failed = 0
+		o.mu.Unlock()
 		if err := o.roomDeferDraft(ctx, r, bot, out.text, slot.release); err != nil {
 			stdlog.Printf("[Room] %s in %s: stopped", bot.Slug, r.room)
 			return
@@ -1481,19 +1515,57 @@ func (o *Orchestrator) laneTurn(ctx context.Context, host RoomHost, opts StartBo
 // laneEnd waits for a started turn to end. shown is how many messages the
 // lane had before it.
 func (o *Orchestrator) laneEnd(ctx context.Context, host RoomHost, lane string, ch chan laneDone, shown int) laneOutcome {
-	timeout := time.NewTimer(roomLaneTurnTimeout)
-	defer timeout.Stop()
-	select {
-	case d := <-ch:
-		return laneResult(ctx, host, d)
-	case <-ctx.Done():
-		o.stopLane(host, lane, ch)
-		// Stopped before its message was stored: the lane never saw it.
-		return laneOutcome{cancelled: true, unsent: host.ThreadMessageCount(context.WithoutCancel(ctx), lane) <= shown}
-	case <-timeout.C:
-		o.stopLane(host, lane, ch)
-		return laneOutcome{err: "timed out"}
+	began := time.Now()
+	idle := time.NewTimer(roomLaneIdle)
+	defer idle.Stop()
+	for {
+		select {
+		case d := <-ch:
+			return laneResult(ctx, host, d)
+		case <-ctx.Done():
+			o.stopLane(host, lane, ch)
+			// Stopped before its message was stored: the lane never saw it.
+			return laneOutcome{cancelled: true, unsent: host.ThreadMessageCount(context.WithoutCancel(ctx), lane) <= shown}
+		case <-idle.C:
+			o.mu.Lock()
+			seen := o.laneSeen[lane]
+			o.mu.Unlock()
+			if seen.Before(began) {
+				seen = began
+			}
+			if left := roomLaneIdle - time.Since(seen); left > 0 {
+				idle.Reset(left)
+				continue
+			}
+			o.stopLane(host, lane, ch)
+			return laneOutcome{err: roomLaneSilent}
+		}
 	}
+}
+
+// roomLaneSilent is the error of a turn ended by roomLaneIdle.
+const roomLaneSilent = "timed out"
+
+// laneAlive notes that a lane's turn is at work: something of it was
+// broadcast just now.
+func (o *Orchestrator) laneAlive(frame *jsonx.Object) {
+	data, ok := jsonx.AsObject(frame.Val("data"))
+	if !ok || data == nil {
+		return
+	}
+	id, _ := data.Val("threadId").(string)
+	if id == "" {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.laneWaits[id] == nil {
+		return
+	}
+	if o.laneSeen == nil {
+		o.laneSeen = map[string]time.Time{}
+	}
+	o.laneSeen[id] = time.Now()
 }
 
 // stopLane stops the turn whose end ch waits for, and waits until it has
@@ -1590,6 +1662,7 @@ func (o *Orchestrator) observeLane(threadID, typ string, data *jsonx.Object) boo
 		delete(o.laneWaits, threadID)
 	}
 	delete(o.laneLeft, threadID)
+	delete(o.laneSeen, threadID)
 	_, isLane := o.laneOwners[threadID]
 	o.mu.Unlock()
 	if ch != nil {
@@ -1647,7 +1720,11 @@ func turnCost(ctx context.Context, host RoomHost, data *jsonx.Object) float64 {
 // laneFailed handles a failed bot turn. A rate limit backs off quietly and
 // keeps the unread for the next try; an error only the owner can fix posts
 // one short notice per backoff; a turn that never got into the lane is tried
-// again, in a new lane when the old one stays busy; anything else is logged.
+// again, in a new lane when the old one stays busy. Anything else is logged,
+// and when the owner waits for this member's answer the turn is tried once
+// more, and the room is told when that fails too: silence would look as if
+// it had nothing to say. A turn that went quiet (roomLaneSilent) is not tried
+// again, it had its time.
 func (o *Orchestrator) laneFailed(ctx context.Context, host RoomHost, r *roomRunner, room *BotRoomSummary, bot *BotProfile, out laneOutcome, prevSeen int64) {
 	msg := out.err
 	class := roomErrorClass(msg)
@@ -1658,6 +1735,7 @@ func (o *Orchestrator) laneFailed(ctx context.Context, host RoomHost, r *roomRun
 	r.seen = prevSeen
 	notice := false
 	tries, stuck := 0, ""
+	again := false
 	switch class {
 	case "unsent":
 		r.unsent++
@@ -1676,6 +1754,14 @@ func (o *Orchestrator) laneFailed(ctx context.Context, host RoomHost, r *roomRun
 		if time.Since(r.noticeAt) > roomOperatorFixBackoff {
 			r.noticeAt = time.Now()
 			notice = true
+		}
+	default:
+		r.failed++
+		if !r.owed.IsZero() {
+			again = r.failed == 1 && msg != roomLaneSilent
+			if notice = !again && time.Since(r.noticeAt) > roomFailedNotice; notice {
+				r.noticeAt = time.Now()
+			}
 		}
 	}
 	o.mu.Unlock()
@@ -1698,29 +1784,27 @@ func (o *Orchestrator) laneFailed(ctx context.Context, host RoomHost, r *roomRun
 		o.wakeRunnerAt(r, roomRateLimitBackoff)
 	case "operator":
 		stdlog.Printf("[Room] %s in %s: needs the owner: %s", bot.Slug, room.ThreadID, firstLine(msg))
-		if notice {
-			host.PostRoomMessage(context.WithoutCancel(ctx), room.ThreadID,
-				fmt.Sprintf("%s can't reply: %s", bot.Name, firstLine(msg)),
-				nil, map[string]any{"type": "message", "status": "error", "title": bot.Name, "botId": bot.ID}, "room-system")
-		}
 	default:
 		stdlog.Printf("[Room] %s in %s: turn failed: %s", bot.Slug, room.ThreadID, firstLine(msg))
+		if again {
+			o.wakeRunnerAt(r, roomFailedRetry)
+		}
+	}
+	if notice {
+		host.PostRoomMessage(context.WithoutCancel(ctx), room.ThreadID,
+			fmt.Sprintf("%s can't reply: %s", bot.Name, firstLine(msg)),
+			nil, map[string]any{"type": "message", "status": "error", "title": bot.Name, "botId": bot.ID}, "room-system")
 	}
 }
 
 func (o *Orchestrator) wakeRunnerAt(r *roomRunner, d time.Duration) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	r.putOff = true
 	if r.retry != nil {
 		return
 	}
-	roomID, botID := r.room, r.botID
-	r.retry = time.AfterFunc(d, func() {
-		o.mu.Lock()
-		r.retry = nil
-		o.mu.Unlock()
-		o.wakeRunner(roomID, botID)
-	})
+	r.retry = time.AfterFunc(d, func() { o.retryWake(r) })
 }
 
 func firstLine(s string) string {
@@ -1768,7 +1852,9 @@ func (o *Orchestrator) commitLane(ctx context.Context, host RoomHost, r *roomRun
 	seen := r.seen
 	roomPaused := st.paused
 	pausedSelf := r.pausedRoom
-	owes, ownerHeld := !r.owed.IsZero(), r.ownerHeld
+	owes, ownerHeld, heldRun := !r.owed.IsZero(), r.ownerHeld, r.heldRun
+	// The owner waits for this member and has not heard from it.
+	unanswered := owes && st.spoke[bot.ID] == 0
 	directed := maps2Clone(st.directed)
 	o.mu.Unlock()
 	if roomPaused && !pausedSelf {
@@ -1798,10 +1884,15 @@ func (o *Orchestrator) commitLane(ctx context.Context, host RoomHost, r *roomRun
 			}
 		}
 	}
-	if ownerHeld > 0 && stale == fromOwner {
-		// It has thought again for the owner once. An owner who keeps
-		// writing would hold a slow bot for good: this goes out, and its
-		// next turn, already asked for, reads the rest.
+	switch {
+	case ownerHeld > 0 && (stale == fromOwner || heldRun >= roomOwnerWaits):
+		// It has thought again for the owner. An owner who keeps writing
+		// would hold a slow bot for good: this goes out, and its next turn,
+		// already asked for, reads the rest.
+		stale = 0
+	case unanswered && heldRun >= roomHeldCeiling:
+		// It thought again as often as it may, and the owner asked: its
+		// answer goes out rather than nothing.
 		stale = 0
 	}
 	if !allowPausedPost && stale > 0 {
@@ -1810,6 +1901,7 @@ func (o *Orchestrator) commitLane(ctx context.Context, host RoomHost, r *roomRun
 			r.ownerHeld++
 		}
 		r.held++
+		r.heldRun++
 		held := r.held
 		if held <= roomHeldCeiling {
 			// It is shown them next. A dropped draft is not, so its next
@@ -1841,7 +1933,7 @@ func (o *Orchestrator) commitLane(ctx context.Context, host RoomHost, r *roomRun
 			stdlog.Printf("[Room] %s in %s: HELD #%d (repeats %s)", bot.Slug, room.ThreadID, held, peer.Slug)
 			return &roomHold{held: held, peer: &peer}
 		}
-		if since, _ := roomLoopState(log); since >= roomHardLoopCap {
+		if since, _ := roomLoopState(log); since >= roomHardLoopCap && !unanswered {
 			// The hard loop cap holds at the gate too: a bot still thinking when
 			// the room reached it does not post past it.
 			st.commit.Unlock()

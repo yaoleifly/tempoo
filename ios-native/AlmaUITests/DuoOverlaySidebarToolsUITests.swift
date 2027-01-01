@@ -48,7 +48,7 @@ final class DuoOverlaySidebarToolsUITests: XCTestCase {
         let devices = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Devices'")).firstMatch
         XCTAssertTrue(devices.exists, "no Devices on the page")
         devices.tap()
-        let add = app.buttons["Add a Device"].firstMatch
+        let add = app.buttons["Add a device"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 5), "no Add a Device in the menu")
         add.tap()
         let pairing = app.staticTexts["On your computer, open Alma → Settings → Remote Access."].firstMatch

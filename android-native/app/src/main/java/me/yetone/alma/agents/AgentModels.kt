@@ -26,6 +26,9 @@ enum class AgentStatus(val raw: String) {
 
     val needsYou: Boolean get() = this == Blocked || this == Done
 
+    /** Whether a row draws anything for it. */
+    val shows: Boolean get() = this != Idle && this != Unknown
+
     val label: String
         get() = when (this) {
             Blocked -> "Needs input"
@@ -372,14 +375,14 @@ data class HerdrPane(
 
     /** Whether the pane can be shown as a chat rather than a screen. */
     val hasChat: Boolean
-        get() = ((sessionAgent == "claude" || sessionAgent == "codex" || sessionAgent == "agy" || sessionAgent == "opencode" || sessionAgent == "grok") && sessionKind == "id") || (sessionAgent == "pi" && sessionKind != null)
+        get() = ((sessionAgent == "claude" || sessionAgent == "codex" || sessionAgent == "agy" || sessionAgent == "opencode" || sessionAgent == "grok" || sessionAgent == "codebuddy") && sessionKind == "id") || (sessionAgent == "pi" && sessionKind != null)
 
     /** Whether the pane opens as a chat: one with a session, or a new one
      *  whose agent keeps chats. Codex names its session only with the
      *  first message, so its new tab starts with an empty chat to write in.
      *  omp (oh-my-pi) keeps pi's session files, and the computer reads it as pi. */
     val opensInChat: Boolean
-        get() = hasChat || agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy" || agent == "opencode" || agent == "grok"
+        get() = hasChat || agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy" || agent == "opencode" || agent == "grok" || agent == "codebuddy"
 
     /** Whether the terminal title only names the agent ("Claude Code",
      *  pi's "π - folder"), which a row's agent mark already says. */
@@ -977,12 +980,15 @@ data class HerdrQueuedMessage(
     /** The keys that have the agent take what waits at its next step, read off
      *  its screen (agy's alt+m); Claude Code's are [AgentQueued.claudeKeys]. */
     val sendKeys: List<String> = emptyList(),
+    /** The agent gives it back to be changed (AgentQueueEdit.kt). An older
+     *  computer never says so. */
+    val editable: Boolean = false,
 ) {
     companion object {
         fun from(j: JsonValue): HerdrQueuedMessage? {
             val id = j["id"]?.string ?: return null
             val text = j["text"]?.string ?: return null
-            return HerdrQueuedMessage(id, text, j["send_keys"]?.array.orEmpty().mapNotNull { it.string })
+            return HerdrQueuedMessage(id, text, j["send_keys"]?.array.orEmpty().mapNotNull { it.string }, j["editable"]?.bool ?: false)
         }
 
         fun list(j: JsonValue?): List<HerdrQueuedMessage> = (j?.array ?: emptyList()).mapNotNull { from(it) }
@@ -1078,10 +1084,31 @@ object HerdrMedia {
     val extensions = setOf("png", "jpg", "jpeg", "gif", "webp", "heic")
 
     /** What RemoteImage fetches for an image the chat refers to: the
-     *  backend's own `/api/herdr/image/…` URL, or a file on the Mac. */
-    fun url(ref: String): String {
+     *  backend's own `/api/herdr/image/…` URL, or a file on the computer the
+     *  chat runs on. [machine] is that computer as herdr-core names it, null
+     *  for the one the phone is connected to (postmortem/798). */
+    fun url(ref: String, machine: String?): String {
         if (ref.startsWith("/api/")) return ref
+        if (!machine.isNullOrEmpty() && ref.startsWith("/")) {
+            return "/api/herdr/machine/read?machine=" + queryEncode(machine) + "&path=" + queryEncode(ref)
+        }
         return "/api/herdr/file?path=" + queryEncode(ref)
+    }
+
+    /** What to show when the chat's computer has no such picture: one sent
+     *  from a phone before uploads went there is still on the computer the
+     *  phone was connected to. Only for uploads: any other file of the same
+     *  path there is another picture. */
+    fun fallback(ref: String, machine: String?): List<String> {
+        val far = url(ref, machine)
+        val near = url(ref, null)
+        return if (far != near && "/alma/herdr/uploads/" in ref) listOf(near) else emptyList()
+    }
+
+    /** Where a file for a chat goes: [machine] as in [url]. */
+    fun uploadPath(query: List<Pair<String, String>>, machine: String?): String {
+        val all = if (machine.isNullOrEmpty()) query else query + ("machine" to machine)
+        return "/api/herdr/upload" + if (all.isEmpty()) "" else all.joinToString("&", "?") { (k, v) -> k + "=" + queryEncode(v) }
     }
 
     private val imagePattern = Regex(
@@ -1248,7 +1275,10 @@ enum class AgentKind(val raw: String) {
     Agy("agy"),
     /** xAI's Grok Build (its command is grok): its chat is read from its
      *  chat_history.jsonl on the computer. */
-    Grok("grok");
+    Grok("grok"),
+    /** Tencent's CodeBuddy Code: its chat is read from its session file on
+     *  the computer. */
+    CodeBuddy("codebuddy");
 
     val id: String get() = raw
 
@@ -1264,12 +1294,13 @@ enum class AgentKind(val raw: String) {
             Hermes -> "Hermes"
             Agy -> "Antigravity"
             Grok -> "Grok Build"
+            CodeBuddy -> "CodeBuddy Code"
         }
 
     /** Whether Alma shows this agent as a chat with a composer rather than a terminal only. */
     val hasChat: Boolean
         get() = when (this) {
-            Claude, Codex, Pi, Omp, Agy, OpenCode, Grok -> true
+            Claude, Codex, Pi, Omp, Agy, OpenCode, Grok, CodeBuddy -> true
             Amp, Devin, Hermes -> false
         }
 
@@ -1286,6 +1317,7 @@ enum class AgentKind(val raw: String) {
             Hermes -> "Hermes"
             Agy -> "Antigravity"
             Grok -> "Grok"
+            CodeBuddy -> "CodeBuddy"
         }
 
     /** The agent's monochrome mark (an SF-style symbol name AgentGlyph draws). */
@@ -1300,6 +1332,7 @@ enum class AgentKind(val raw: String) {
             Hermes -> "AgentHermes"
             Agy -> "AgentAgy"
             Grok -> "AgentGrok"
+            CodeBuddy -> "AgentCodeBuddy"
         }
 
     /** The template mark, tinted by whoever draws it. */
@@ -1314,6 +1347,7 @@ enum class AgentKind(val raw: String) {
             Hermes -> me.yetone.alma.R.drawable.agent_hermes
             Agy -> me.yetone.alma.R.drawable.agent_agy
             Grok -> me.yetone.alma.R.drawable.agent_grok
+            CodeBuddy -> me.yetone.alma.R.drawable.agent_codebuddy
         }
 
     /** The agent's mark in its own colours, padded to an SF Symbol's size,
@@ -1331,6 +1365,7 @@ enum class AgentKind(val raw: String) {
             // One ink, so they take the menu's text colour (AgentMenuMark).
             Hermes -> me.yetone.alma.R.drawable.agent_hermes
             Grok -> me.yetone.alma.R.drawable.agent_grok
+            CodeBuddy -> me.yetone.alma.R.drawable.agent_codebuddy
         }
 
     companion object {
@@ -1377,4 +1412,4 @@ private val PASTE_PLACEHOLDER = Regex("""(?i)^(?:</?\\?pasted[_ -]?content\b[^>]
  *  `[Pasted text #1 +20 lines]`. It says nothing about the conversation, so
  *  it counts as no title at all. */
 fun isPastePlaceholder(title: String): Boolean = PASTE_PLACEHOLDER.matches(title.trim())
-private val GENERIC_TITLE = Regex("(?i)^(lead mode is (on|off) for this conversation.*|<?lead-report>.*|claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|hermes|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\\\.*|.*\\.exe( .*)?)$")
+private val GENERIC_TITLE = Regex("(?i)^(lead mode is (on|off) for this conversation.*|<?lead-report>.*|claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|hermes|codebuddy( code)?|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\\\.*|.*\\.exe( .*)?)$")

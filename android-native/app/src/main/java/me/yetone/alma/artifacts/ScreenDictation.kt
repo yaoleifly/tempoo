@@ -100,6 +100,14 @@ class Dictation {
     var level by mutableDoubleStateOf(0.0)
         private set
 
+    /** The engine gives its words only once listening stops, so none while
+     *  talking is no sign of nothing heard. */
+    var wordsAfter by mutableStateOf(false)
+        private set
+    /** The paired computer, for the engine that uses its speech service.
+     *  Tests put their own here. */
+    internal var computer: () -> me.yetone.alma.networking.Backend? = { me.yetone.alma.app.AlmaApplication.app.api?.backend }
+
     val isActive: Boolean get() = state == State.Starting || state == State.Listening || state == State.Finishing
 
     companion object {
@@ -178,6 +186,13 @@ class Dictation {
         if (this !in live) live.add(this)
         state = State.Starting
         val engine = DictationEngine.current
+        // Said before the microphone is asked about: there is nothing to
+        // record for without the computer.
+        val paired = if (engine == DictationEngine.Computer) computer() else null
+        if (engine == DictationEngine.Computer && paired == null) {
+            state = State.Failed("Not connected to your computer.")
+            return
+        }
         if (!authorized()) {
             state = State.Failed(
                 if (engine.usesSystem) "Allow Alma to use the microphone and speech recognition in Settings."
@@ -201,6 +216,7 @@ class Dictation {
                 }
                 DoubaoPipe(keys)
             }
+            DictationEngine.Computer -> ComputerPipe(paired!!)
             DictationEngine.System, DictationEngine.Alma -> if (
                 !SpeechRecognizer.isRecognitionAvailable(Platform.context) ||
                 (engine == DictationEngine.Alma && recognizerFailed && ASRModel.senseVoice.isInstalled)
@@ -236,6 +252,7 @@ class Dictation {
             }
         }
         this.pipe = pipe
+        wordsAfter = pipe.settleMs != null
         // The system recognizer listens in its own process, so its audio
         // never reaches the app: with it a hold-to-talk sends words only.
         if (record && pipe !is AudioPipe) {
@@ -333,15 +350,37 @@ class Dictation {
         }
         if (state == State.Listening && pipe != null) {
             state = State.Finishing
-            // An engine slow to settle keeps the words already shown.
-            val settled = kotlinx.coroutines.withTimeoutOrNull(SETTLE_TIMEOUT_MS) { pipe.finish() }
+            var failure: String? = null
+            val settled = kotlinx.coroutines.withTimeoutOrNull(pipe.settleMs ?: SETTLE_TIMEOUT_MS) {
+                try {
+                    Settled(pipe.finish())
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    failure = e.message ?: "The connection may be slow. Try again."
+                    Settled(null)
+                }
+            }
             if (this.pipe !== pipe || state != State.Finishing) return ""
-            if (settled != null) transcript = settled
+            // An engine slow to settle keeps the words already shown; one
+            // whose words come only at the end has none to keep.
+            if (settled == null && wordsAfter) failure = "The words took too long to come. Try again."
+            failure?.let { message ->
+                Log.app.error("dictation: no words from the engine")
+                lastRecording?.file?.delete()
+                lastRecording = null
+                cancel()
+                state = State.Failed(message)
+                return ""
+            }
+            settled?.words?.let { transcript = it }
         }
         val text = transcript.trim()
         cancel()
         return text
     }
+
+    private class Settled(val words: String?)
 
     /** Hand over the last recording; the caller owns the file from here. */
     fun takeRecording(): me.yetone.alma.chat.VoiceRecording? = lastRecording.also { lastRecording = null }
@@ -407,8 +446,12 @@ interface DictationPipe {
     suspend fun start(onText: (String) -> Unit, onLevel: (Double) -> Unit, onError: (String) -> Unit)
     /** Stop the microphone and return the final words, for engines that
      *  settle them only after the audio ends; null keeps what was shown.
-     *  `stop()` still follows. */
+     *  `stop()` still follows. Throws, with words for the reader, when an
+     *  engine whose words come only now has none. */
     suspend fun finish(): String? = null
+    /** How long [finish] may take, for an engine whose words come only from
+     *  it; null for one that shows them while the reader talks. */
+    val settleMs: Long? get() = null
     fun stop()
 }
 
@@ -653,7 +696,7 @@ fun DictationPill(
     val reduceMotion = LocalReduceMotion.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val finishing = dictation.state == Dictation.State.Finishing
-    val canSend = dictation.state == Dictation.State.Listening && dictation.transcript.trim().isNotEmpty()
+    val canSend = dictation.state == Dictation.State.Listening && (dictation.wordsAfter || dictation.transcript.trim().isNotEmpty())
     val fg = if (prominent) Color.White else Theme.Text.primary
     val fgDim = if (prominent) Color.White.copy(alpha = 0.55f) else Theme.Text.secondary
     val composer = Theme.Surface.composer
@@ -692,7 +735,7 @@ fun DictationPill(
                     } else {
                         HeadTruncatedText(dictation.transcript, fgDim)
                     }
-                    is Dictation.State.Failed -> T(s.message, IosFont.subheadline, Theme.Text.destructive, maxLines = 1)
+                    is Dictation.State.Failed -> T(s.message, IosFont.subheadline, Theme.Text.destructive, maxLines = 3)
                     else -> if (e) {
                         T("Listening…", IosFont.subheadline, fgDim, maxLines = 1)
                     } else {

@@ -64,15 +64,17 @@ func (a *App) hdsSetDone(sel hdsSel, tabID string, done bool) {
 	now := time.Now().UnixMilli()
 	later, _ := a.hdsTabLaterUntil(sel.Host.ID, tabID, now)
 	a.hdsPutDone(sel, tabID, now, false)
-	it := a.pushToast(toastSuccess, i18n.T("chat.settled", "Marked as Done"), "")
-	it.action = i18n.T("common.undo", "Undo")
-	it.onAction = func() {
+	undoFn := func() {
 		if later > time.Now().UnixMilli() {
 			a.hdsSetLater(sel, tabID, later) // it was put off: Later takes it out of Done
 			return
 		}
 		a.hdsPutDone(sel, tabID, 0, false)
 	}
+	a.sbPushUndo(true, i18n.T("sidebar.undo.done", "Done"), undoFn)
+	it := a.pushToast(toastSuccess, i18n.T("chat.settled", "Marked as Done"), "")
+	it.action = i18n.T("common.undo", "Undo")
+	it.onAction = undoFn
 }
 
 func (a *App) hdsPutDone(sel hdsSel, tabID string, at int64, again bool) {
@@ -166,18 +168,90 @@ func hdsSplitDone(done map[string]int64, list []herdr.Conversation) (doneRows, r
 	return doneRows, rest
 }
 
-// hdsDoneSection is the folded "Done" section, last in the sidebar.
+// hdsDoneSection is the folded "Done" section, last in the sidebar, with a
+// compact hover/inline "Archive all" action when archivable chats are in Done.
 func (a *App) hdsDoneSection(c *ui.Context, p *theme.Palette, sel hdsSel, rows []herdr.Conversation, showProject bool, activeTab string, nowMs int64) {
 	units := hdsUnits(rows)
 	if len(units) == 0 {
 		return
 	}
+	var archPanes []string
+	if sel.State.CanArchive && sel.Host != nil {
+		for _, u := range units {
+			if pane := hdsArchivablePane(sel.State.Snapshot, u.Lead.Tab.ID); pane != "" {
+				archPanes = append(archPanes, pane)
+			}
+		}
+	}
+	var action func(hov bool) bool
+	if len(archPanes) > 0 {
+		action = func(hov bool) bool {
+			lbl := i18n.T("sidebar.done.archiveAll", "Archive all")
+			b := ui.ButtonBase(c.Key("dn-arch-all")).Size(20, 20).Radius(radiusSm).
+				AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(lbl).Tooltip(lbl)
+			fg := p.MutedForeground
+			if b.Hovered() {
+				b.Background(p.Muted)
+				fg = p.Foreground
+			}
+			o := float32(0)
+			if hov || b.Hovered() || !a.hds.doneFolded {
+				o = 1
+			}
+			if o = b.AnimateWith(hdsDimKey{}, o, 150*time.Millisecond, twEaseOut); o < 1 {
+				b.Opacity(o)
+			}
+			b.Transition(colorFade(hoverDuration))
+			b.Children(func() { ui.Icon(c, sbIArchive).Size(12, 12).TextColor(fg) })
+			if b.Clicked() {
+				a.hdsAsk(&hdsPending{kind: "archiveAllDone", archivePanes: archPanes, host: sel.Host.ID})
+				return true
+			}
+			return false
+		}
+	}
 	s := &a.hds
-	a.hdsFoldSection(c, p, "dn", hdsDoneSecLabel(), len(units), false, &s.doneFolded, "alma.herdr.doneFolded", func() {
+	a.hdsFoldSectionWithAction(c, p, "dn", hdsDoneSecLabel(), len(units), false, &s.doneFolded, "alma.herdr.doneFolded", action, func() {
 		ui.Column(c.Key("dn-rows")).Shrink(0).Padding(2, 0, 0, 0).Children(func() {
 			a.hdsDoneRows(c, p, sel, "dn", units, showProject, activeTab, nowMs)
 		})
 	})
+}
+
+// hdsArchiveAllDone archives all archivable Done panes at once and shows a
+// quiet confirmation cue in the sidebar footer.
+func (a *App) hdsArchiveAllDone(sel hdsSel, paneIDs []string) {
+	st := sel.Store
+	if st == nil || len(paneIDs) == 0 {
+		return
+	}
+	shown := a.hds.shownPane
+	snap := st.State().Snapshot
+	go func() {
+		archived := 0
+		var donePanes []string
+		for _, pid := range paneIDs {
+			if err := st.ArchivePane(a.ctx, pid); err == nil {
+				archived++
+				donePanes = append(donePanes, pid)
+			}
+		}
+		if archived == 0 {
+			return
+		}
+		a.update(func() {
+			for _, pid := range donePanes {
+				if sel.Host != nil {
+					a.hdsUnpinArchived(sel.Host.ID, snap, pid)
+					a.hdsUnlaterArchived(sel.Host.ID, snap, pid)
+				}
+				if shown == pid && a.hds.shownPane == pid {
+					a.navigate("/agents")
+				}
+			}
+			a.pushToast(toastSuccess, i18n.T("sidebar.archive.doneCount", "Archived {{count}} conversations", "count", archived), "")
+		})
+	}()
 }
 
 func (a *App) hdsDoneRows(c *ui.Context, p *theme.Palette, sel hdsSel, key string, units []hdsUnit, showProject bool, activeTab string, nowMs int64) {

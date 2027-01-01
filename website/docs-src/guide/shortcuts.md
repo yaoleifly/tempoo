@@ -13,6 +13,7 @@ Alma supports customizable keyboard shortcuts.
 | Open Settings | `Cmd + ,` | `Ctrl + ,` |
 | Toggle Sidebar | `Cmd + B` | `Ctrl + B` |
 | Voice Input | `Cmd + Shift + V` | `Ctrl + Shift + V` |
+| Retry Interrupted Turn | `F5` | `F5` |
 
 ## Customizing Shortcuts
 
@@ -33,6 +34,16 @@ When typing in the message input:
 | `Shift + Enter` | New line |
 | `Cmd + Enter` / `Ctrl + Enter` | Send from the expanded message box, where `Enter` starts a new line |
 | `Esc` | Collapse the expanded message box |
+
+## Terminal Shortcuts
+
+While the terminal in the side panel has the keyboard:
+
+| Action | macOS | Windows/Linux |
+|--------|-------|---------------|
+| New Terminal Tab | `Cmd + T` | `Ctrl + Shift + T` |
+| Close Terminal Tab | `Cmd + W` | `Ctrl + Shift + W` |
+| Previous / Next Tab | `Cmd + Shift + [` / `]` | `Ctrl + Shift + [` / `]` |
 
 ## Tips
 

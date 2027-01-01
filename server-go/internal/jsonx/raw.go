@@ -255,10 +255,14 @@ const (
 
 // special reports whether a byte of x may be '"', '\\' or below 0x20
 // (never a miss; a borrow can flag a byte that is none of them).
-func special(x uint64) bool {
+func special(x uint64) bool { return specials(x) != 0 }
+
+// specials has the top bit set of each byte special means; the lowest one set
+// is always such a byte, as a borrow only reaches the bytes above it.
+func specials(x uint64) uint64 {
 	q := x ^ (swarLo * '"')
 	b := x ^ (swarLo * '\\')
-	return ((x-swarLo*0x20)&^x|(q-swarLo)&^q|(b-swarLo)&^b)&swarHi != 0
+	return ((x-swarLo*0x20)&^x | (q-swarLo)&^q | (b-swarLo)&^b) & swarHi
 }
 
 func lowerHex(b byte) (byte, bool) {

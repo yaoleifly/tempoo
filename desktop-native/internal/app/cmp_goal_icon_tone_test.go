@@ -25,7 +25,7 @@ func TestCmpGoalIconTone(t *testing.T) {
 			tt.Advance(500e6)
 		}
 		tt.Frame()
-		goal, ok1 := tt.Find("More options")
+		goal, ok1 := tt.Find("Add files and more")
 		clip, ok2 := tt.Find("0 messages")
 		if !ok1 || !ok2 {
 			t.Fatalf("buttons %v %v; texts: %q", ok1, ok2, tt.Texts())

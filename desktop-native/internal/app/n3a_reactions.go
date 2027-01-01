@@ -317,7 +317,7 @@ func (a *App) n3aReactionChips(c *ui.Context, p *theme.Palette, m *api.Message, 
 	if len(list) == 0 {
 		return
 	}
-	wrap := ui.Row(c.Key("n3a-chips")).Wrap().Margin(4.875, 0, 0, 0).Padding(0, 6.5).Gap(3.25).AlignItems(ui.Center)
+	wrap := ui.Row(c.Key("n3a-chips")).Wrap().Margin(chatTight, 0, 0, 0).Padding(0, 0, 0, chatInset).Gap(3.25).AlignItems(ui.Center)
 	if alignEnd {
 		wrap.Justify(ui.End)
 	} else {

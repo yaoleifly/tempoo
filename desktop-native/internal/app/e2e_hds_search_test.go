@@ -43,7 +43,7 @@ func TestE2EHdsSearch(t *testing.T) {
 	e.a.openPalette()
 	e.idle(600 * time.Millisecond)
 	shot(t, tt, "hds-search-empty")
-	if rows := palE2ERows(e.a); len(rows) == 0 || !strings.HasPrefix(rows[0], "Recent Agent Chats/") {
+	if rows := palE2ERows(e.a); len(rows) == 0 || !strings.HasPrefix(rows[0], "Recent agent chats/") {
 		t.Fatalf("the empty panel does not lead with recent agent chats: %v", rows)
 	}
 
@@ -51,7 +51,7 @@ func TestE2EHdsSearch(t *testing.T) {
 	e.idle(900 * time.Millisecond)
 	shot(t, tt, "hds-search-found")
 	rows := palE2ERows(e.a)
-	if len(rows) == 0 || !strings.HasPrefix(rows[0], "Agent Chats/") {
+	if len(rows) == 0 || !strings.HasPrefix(rows[0], "Agent chats/") {
 		t.Fatalf("revi: %v", rows)
 	}
 	if e.a.pal.sel != e.a.pal.order[0] {

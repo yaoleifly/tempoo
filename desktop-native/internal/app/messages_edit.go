@@ -26,7 +26,9 @@ func (a *App) msgUser(c *ui.Context, p *theme.Palette, ts *threadState, msgs []a
 		a.n3aReactionChips(c, p, m, true) // n3a_reactions.go
 		// turnfold.go: the fold-all button after the toolbar, shown without
 		// hover; the toolbar holds its place while the turn below folds.
-		bar := a.w5ActRoot(c, turnFoldKey(m), ui.Row(c).Height(iconBtn).Margin(9.75, 0, 0, 0).Padding(0, 6.5).Gap(3.25).AlignItems(ui.Center))
+		// Its last button's own padding hangs over, so that what it shows
+		// ends where the bubble does.
+		bar := a.w5ActRoot(c, turnFoldKey(m), ui.Row(c).Height(chatToolbar).Margin(chatTight, -6.5, 0, 0).Gap(3.25).AlignItems(ui.Center))
 		bar.Children(func() {
 			row := ui.Row(c).Height(iconBtn).Gap(3.25).AlignItems(ui.Center)
 			toolbarFade(row, hovered || a.msgMenu == m.ID || a.mxMemOpen(m) || a.n3aPickerOpen(m.ID))
@@ -83,13 +85,13 @@ func (a *App) msgUser(c *ui.Context, p *theme.Palette, ts *threadState, msgs []a
 				if btn.build(c, p, msgIcPencil, i18n.T("common.edit", "Edit")).Clicked() {
 					a.msgStartEdit(ts.id, m)
 				}
-				a.versionNav(c, p, ts, m)
 				more := btn.build(c, p, luEllipsis, i18n.T("chat.messageMenu.more", "More"))
 				if more.Clicked() {
 					a.msgMenu = m.ID
 				}
 				a.messageMenu(c, p, ts, m, more)
 			})
+			a.versionNav(c, p, ts, m) // outside the hover row, as under a reply (msgFooter)
 			a.n1SteerStatusBadge(c, p, n1SteerDeliveryState(msgs, i, a.generating[ts.id]))
 			a.turnFoldButton(c, p, ts, msgs, i, ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)})
 		})
@@ -235,6 +237,7 @@ func (a *App) msgResendEdit(text string) bool {
 	rt := a.n3aReplyEdit(threadID, &orig, &edited) // n3a_state.go: the edit keeps or takes a reply
 	a.writeLive(ts, edited)
 	ts.lastError = ""
+	redo := a.redoStart(threadID, id, true) // y2_retry.go: what followed it goes at once
 
 	send := make([]api.Part, len(parts))
 	copy(send, parts)
@@ -243,8 +246,12 @@ func (a *App) msgResendEdit(text string) bool {
 	n3aReplyPut(payload, rt) // n3a_state.go
 	resend := a.ux34Sender(threadID, a.socket, "generate_response", payload) // ux34_side_agent.go
 	go func() {
-		if err := resend(); err != nil {
+		err := resend()
+		if err == nil {
+			a.update(func() { a.redoSent(threadID, redo) })
+		} else {
 			a.update(func() {
+				a.redoFailed(threadID, redo)
 				if ts := a.states[threadID]; ts != nil && ts.data != nil && indexOf(ts.data.Messages, id) >= 0 {
 					a.writeLive(ts, orig)
 				}
@@ -283,7 +290,7 @@ func (a *App) msgSuggestionList(ts *threadState) []string {
 	if ts.data == nil || a.generating[ts.id] {
 		return nil
 	}
-	msgs := ts.data.Messages
+	msgs := a.shownMsgs(ts)
 	for i := len(msgs) - 1; i >= 0; i-- {
 		if msgs[i].Role() == "assistant" {
 			var out []string

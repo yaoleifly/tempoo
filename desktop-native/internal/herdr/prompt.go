@@ -121,10 +121,34 @@ func (p *PendingPrompt) StepsTo(row int) (int, bool) {
 	return row - p.Cursor, true
 }
 
+// writeInOpen is what agy's write-in field says while it is empty: the row
+// is "Write-in..." until Enter, or its number, opens the field.
+const writeInOpen = "Write-in reply"
+
+// IsWriteIn: agy's own row for the user's words. Claude Code's "Type
+// something" takes them as soon as the cursor is on it; here Enter opens a
+// field first, and until then letters are dropped and a digit picks a row.
+func (o PromptOption) IsWriteIn() bool {
+	return o.Label == "Write-in..." || o.Label == "Write-in…" || o.WriteInOpen()
+}
+
+// WriteInOpen: the write-in field is open and empty.
+func (o PromptOption) WriteInOpen() bool { return strings.HasPrefix(o.Label, writeInOpen) }
+
+// WriteInOpenOn: screen shows an open, empty write-in field.
+func WriteInOpenOn(screen string) bool {
+	return strings.Contains(PromptStripAnsi(screen), writeInOpen)
+}
+
+// NoWordsYet: a free text row that shows its own name, not what was typed.
+func (o PromptOption) NoWordsYet() bool {
+	return strings.HasPrefix(o.Label, "Type something") || o.IsWriteIn()
+}
+
 // IsFreeText is isFreeText.
 func (p *PendingPrompt) IsFreeText(i int) bool {
 	o := p.Options[i]
-	if strings.HasPrefix(o.Label, "Type something") {
+	if o.NoWordsYet() {
 		return true
 	}
 	if p.Submit == nil || o.Checked == nil {

@@ -151,6 +151,6 @@ func (p *Painter) fa3PaintSpans(e *node, sp *spanPaint) *spanPaint {
 	if s := e.paintSpans(sp); s != nil || p.rt.vector == nil || e.spans == nil {
 		return s
 	}
-	*sp = spanPaint{spans: e.spans, styles: e.spanStyles().styles}
+	*sp = spanPaint{spans: e.spans, ends: e.spanStyles().ends}
 	return sp
 }

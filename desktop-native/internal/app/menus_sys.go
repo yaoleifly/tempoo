@@ -26,7 +26,10 @@ type menusSys struct {
 	quick        string            // the registered Quick Chat accelerator
 	apps         map[string]string // prompt app id → its registered accelerator
 	tray         *mygo.Tray
-	trayOff      bool // general.hideTrayIcon
+	icons        iconWish  // what the settings ask of the two icons (dock_follow.go)
+	iconsKnown   bool      // icons was set
+	dockAt       time.Time // the Dock icon's last turn
+	dockWaits    bool      // a turn waits for dockSettle
 	trayStyle    string
 	trayDark     bool // the icon is the one for a dark bar
 	recOn        bool // the activity recorder is running
@@ -142,39 +145,16 @@ func (a *App) menusSync() {
 		icon, _ := a.settingAt("general.appIcon").(string)
 		menusSetAppIcon(icon)
 		go appIconSync(icon, false) // an update drops the bundle / .desktop icon
-		if runtime.GOOS == "darwin" && truthy(a.settingAt("general.hideDockIcon")) {
-			mygo.App.Dock.Hide()
-			a2DockHidden = true // a2_shortcuts.go
-		}
-		a.dockWindowsSetup() // dock_follow.go: dockIconWithWindows
-		a.menusTray(!a.menusTrayHidden())
+		a.dockWindowsSetup()        // dock_follow.go: dockIconWithWindows
 		a.pmLoadApps(true)
 	}
-}
-
-// menusTrayHidden is readTrayIconHiddenSetting: hideTrayIcon, never with
-// the Dock icon hidden too on macOS.
-func (a *App) menusTrayHidden() bool {
-	if !truthy(a.settingAt("general.hideTrayIcon")) {
-		return false
+	if first || !a.sw.dirty() { // Settings applied its newer copy itself
+		a.iconsSet(iconWishOf(func(path string) bool { return truthy(a.settingAt(path)) })) // dock_follow.go
 	}
-	return runtime.GOOS != "darwin" || !truthy(a.settingAt("general.hideDockIcon"))
 }
 
 // menusApp is the app the almaApp bridge (system.go) acts on.
 var menusApp *App
-
-// menusSetTrayVisible is set-tray-visibility.
-func menusSetTrayVisible(v bool) {
-	a := menusApp
-	if a == nil || !a.menusLive() {
-		return
-	}
-	if !v && runtime.GOOS == "darwin" && a2DockHidden { // app.dock.isVisible()
-		return // refusing to hide the menu bar icon while the Dock icon is hidden
-	}
-	a.menusTray(v)
-}
 
 // menusSetTrayIconStyle updates the live tray icon style (original vs monochrome on Windows).
 func menusSetTrayIconStyle(style string) {

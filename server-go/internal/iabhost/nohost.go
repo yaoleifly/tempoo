@@ -1,6 +1,7 @@
 package iabhost
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"slices"
@@ -132,26 +133,11 @@ func (h *Hub) navigateNoHost(w http.ResponseWriter, r *http.Request, req *jsonx.
 			req.Set("workspace", ws)
 		}
 	}
-	if env, ok := req.Val("env").(string); ok {
-		if env = jsonx.TrimJS(env); env != "" {
-			if h.cfg.Settings == nil {
-				return httpx.ErrDefer
-			}
-			st, err := h.cfg.Settings(r.Context())
-			if err != nil {
-				return httpx.ErrDefer
-			}
-			envs := browserenv.FromSettings(st)
-			if browserenv.AnyLossy(envs) {
-				return httpx.ErrDefer
-			}
-			if _, found := browserenv.Find(envs, env); !found {
-				out := jsonx.NewObject()
-				out.Set("error", browserenv.UnknownError(envs, env))
-				httpx.JSON(w, r, 400, out)
-				return nil
-			}
-		}
+	if _, msg, ok := h.findEnv(r.Context(), req); !ok {
+		return httpx.ErrDefer
+	} else if msg != "" {
+		httpx.JSON(w, r, 400, errBody(msg))
+		return nil
 	}
 	out := jsonx.NewObject()
 	out.Set("error", noBrowser(req.Val("workspace")))
@@ -190,4 +176,43 @@ func notFound(w http.ResponseWriter, r *http.Request, body []byte, over bool) er
 	out.Set("path", r.RequestURI) // req.originalUrl
 	httpx.JSON(w, r, http.StatusNotFound, out)
 	return nil
+}
+
+// findEnv is the browser environment a navigate names ("" for none), or
+// what is wrong with the name. ok is false when only Node can tell.
+func (h *Hub) findEnv(ctx context.Context, req *jsonx.Object) (id, wrong string, ok bool) {
+	env, _ := req.Val("env").(string)
+	if env = jsonx.TrimJS(env); env == "" {
+		return "", "", true
+	}
+	if h.cfg.Settings == nil {
+		return "", "", false
+	}
+	st, err := h.cfg.Settings(ctx)
+	if err != nil {
+		return "", "", false
+	}
+	envs := browserenv.FromSettings(st)
+	if browserenv.AnyLossy(envs) {
+		return "", "", false
+	}
+	found, is := browserenv.Find(envs, env)
+	if !is {
+		return "", browserenv.UnknownError(envs, env), true
+	}
+	if found == nil {
+		return browserenv.DefaultID, "", true
+	}
+	return found.ID, "", true
+}
+
+// envError: the server's own browser has one profile, so an environment
+// other than the default one is not there, and saying so beats opening the
+// page signed in as somebody else.
+func (h *Hub) envError(ctx context.Context, req *jsonx.Object) (msg string, ok bool) {
+	id, wrong, ok := h.findEnv(ctx, req)
+	if wrong != "" || !ok || id == "" || id == browserenv.DefaultID {
+		return wrong, ok
+	}
+	return "The server's own browser has one profile and no other environments. Leave --env out, or connect the Alma desktop app.", true
 }

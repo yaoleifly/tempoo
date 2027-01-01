@@ -53,40 +53,32 @@ func (a *App) settingsGit(c *ui.Context, p *theme.Palette) {
 	if ignoreMode == "" {
 		ignoreMode = "exclude"
 	}
-	snapshotIgnoreOpts := []selOpt{
-		{"exclude", T("settings.git.snapshotIgnoreExclude", "Local exclude (.git/info/exclude)")},
-		{"gitignore", T("settings.git.snapshotIgnoreGitignore", "Repository .gitignore")},
-		{"off", T("settings.git.snapshotIgnoreOff", "Do not modify Git ignore files")},
-	}
 	sgStack(c, func() {
-		sCard(c.Key("git-commit-message"), p, func() {
-			ui.Column(c).Children(func() {
-				sFieldLabel(c, p, T("settings.git.commitMessageLanguage", "Commit message language"))
-				if v, ok := s.sSelect(c, p, "git-commit-language", val, gitCommitLanguages); ok {
+		sGroup(c.Key("git"), p, "", func() {
+			sRow(c.Key("commit-language"), p, T("settings.git.commitMessageLanguage", "Commit message language"), "", func() {
+				if v, ok := s.rowSelect(c, p, "git-commit-language", val, gitCommitLanguages); ok {
 					s.set("git.commitMessageLanguage", v)
 				}
 			})
-		})
-		sGroup(c.Key("git-snapshot-ignore"), p, "", func() {
-			a2Mark(c, p, "settings-git-snapshot-ignore", sRowOf(c.Key("snapshot-ignore-mode"), p, sRowSpec{
-				title: T("settings.git.snapshotIgnoreMode", "Snapshot directory Git ignore"),
-				desc:  T("settings.git.snapshotIgnoreModeDesc", "How Alma ignores .alma-snapshots in Git repositories when creating snapshots"),
-				control: func() {
-					if v, ok := s.rowSelect(c, p, "git-snapshot-ignore-mode", ignoreMode, snapshotIgnoreOpts); ok {
-						s.set("git.snapshotIgnoreMode", v)
-					}
-				},
-			}))
-		})
-		sGroup(c.Key("git-powered-by"), p, "", func() {
 			s.toggleRow(c, p, "settings-git-powered-by", "git.poweredByAlma",
 				T("settings.git.poweredByAlma", "Powered by Alma badge"),
 				T("settings.git.poweredByAlmaDesc", "PR descriptions, issues and docs Alma writes end with a small badge"), false)
-		})
-		sGroup(c.Key("git-lead-fix-ci"), p, "", func() {
 			s.toggleRow(c, p, "settings-git-lead-fix-ci", "git.leadFixCI",
 				T("settings.git.leadFixCI", "Send failing CI back to the thread"),
 				T("settings.git.leadFixCIDesc", "In lead mode, a thread whose PR fails CI fixes it itself, and you are asked only after three tries"), false)
+		})
+		sAdvanced(c, p, "git", map[string]bool{"settings-git-snapshot-ignore": true}, func() {
+			a2Mark(c, p, "settings-git-snapshot-ignore", sRow(c.Key("snapshot-ignore-mode"), p,
+				T("settings.git.snapshotIgnoreMode", "Ignore snapshots in"),
+				T("settings.git.snapshotIgnoreModeDesc", "Keeps .alma-snapshots out of your commits"), func() {
+					if v, ok := s.rowSelect(c, p, "git-snapshot-ignore-mode", ignoreMode, []selOpt{
+						{"exclude", ".git/info/exclude"},
+						{"gitignore", ".gitignore"},
+						{"off", T("settings.git.snapshotIgnoreOff", "Nowhere")},
+					}); ok {
+						s.set("git.snapshotIgnoreMode", v)
+					}
+				}))
 		})
 	})
 }

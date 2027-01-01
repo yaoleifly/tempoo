@@ -307,7 +307,7 @@ func (a *App) daemonSetEnabled(enable bool) {
 			st.available = availErr == nil
 			st.unavailReason = availErr
 			if err != nil {
-				st.errMsg = err.Error()
+				st.errMsg = d6ErrText(err)
 			} else {
 				st.errMsg = ""
 			}

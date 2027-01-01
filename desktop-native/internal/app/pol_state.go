@@ -19,9 +19,6 @@ type polState struct {
 
 	// Mermaid annotate in progress (per block key).
 	merBusy map[string]bool
-
-	// Mermaid Expand's fallback panel (pol_mermaid_ui.go).
-	merExp polMerExpandState
 }
 
 var (

@@ -104,6 +104,17 @@ func mxFileLinkPath(u string) string {
 	if p, err := url.PathUnescape(u); err == nil {
 		u = p
 	}
+	clean := tsLineSuffix.ReplaceAllString(fileLinkClean(u), "")
+	cand := strings.ReplaceAll(clean, `\`, "/")
+	if tsAbsolute.MatchString(cand) || fileLinkHomeRel(cand) {
+		if fileLinkHomeRel(cand) {
+			cand = "/h" + strings.TrimPrefix(cand, "~")
+		}
+		if !tsLooksLikeAbsoluteFilePath(cand) {
+			return ""
+		}
+		return u
+	}
 	if !tsLooksLikeFilePath(u) {
 		return ""
 	}

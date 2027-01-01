@@ -166,7 +166,7 @@ func TestE2EProvLevelsFlow(t *testing.T) {
 
 	// Reset to Default: the standard four come back.
 	open()
-	click("Reset to Default")
+	click("Reset to default")
 	st.opts.caps["reasoning"] = true
 	h.settle(300 * time.Millisecond)
 	save()

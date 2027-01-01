@@ -133,6 +133,12 @@ func (a *App) hdsNoteShown(host string, snap herdr.Snapshot, p *herdr.Pane) {
 	if sp := snap.SpaceOf(space); sp != nil {
 		space = sp.ID
 	}
+	if a.hds.lastWs[host] != p.WorkspaceID {
+		if a.hds.lastWs == nil {
+			a.hds.lastWs = map[string]string{}
+		}
+		a.hds.lastWs[host] = p.WorkspaceID
+	}
 	k := hdsLastKey(host, space)
 	if a.hds.lastIn[k] == p.ID {
 		return

@@ -34,6 +34,12 @@ type threadDeltaCoalescer struct {
 	window time.Duration
 	emit   func(data []byte)
 
+	// emitMu serializes every emission (timer flush, non-delta push,
+	// message-switch/overflow push, close) so a timer goroutine that took a
+	// delta batch can never be overtaken by a concurrent generation_completed
+	// or newer delta batch. Lock order is always emitMu -> mu.
+	emitMu sync.Mutex
+
 	mu        sync.Mutex
 	closed    bool
 	threadID  string
@@ -56,8 +62,18 @@ func newThreadDeltaCoalescer(window time.Duration, emit func(data []byte)) *thre
 // frames are emitted via emit in strict FIFO order.
 func (c *threadDeltaCoalescer) push(data []byte) {
 	if !bytes.HasPrefix(data, messageDeltaPrefix) {
-		c.flush()
-		c.emit(data)
+		c.emitMu.Lock()
+		c.mu.Lock()
+		out := c.takeLocked()
+		closed := c.closed
+		c.mu.Unlock()
+		if out != nil {
+			c.emit(out)
+		}
+		if !closed {
+			c.emit(data)
+		}
+		c.emitMu.Unlock()
 		return
 	}
 	var env struct {
@@ -71,14 +87,26 @@ func (c *threadDeltaCoalescer) push(data []byte) {
 	}
 	if json.Unmarshal(data, &env) != nil || env.Type != "message_delta" ||
 		env.Data.ThreadID == "" || env.Data.MessageID == "" || len(env.Data.Deltas) == 0 {
-		c.flush()
-		c.emit(data)
+		c.emitMu.Lock()
+		c.mu.Lock()
+		out := c.takeLocked()
+		closed := c.closed
+		c.mu.Unlock()
+		if out != nil {
+			c.emit(out)
+		}
+		if !closed {
+			c.emit(data)
+		}
+		c.emitMu.Unlock()
 		return
 	}
+	c.emitMu.Lock()
 	var toEmit []byte
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
+		c.emitMu.Unlock()
 		return
 	}
 	if len(c.deltas) > 0 && (c.threadID != env.Data.ThreadID || c.messageID != env.Data.MessageID) {
@@ -109,6 +137,7 @@ func (c *threadDeltaCoalescer) push(data []byte) {
 	if overflow != nil {
 		c.emit(overflow)
 	}
+	c.emitMu.Unlock()
 }
 
 func (c *threadDeltaCoalescer) takeLocked() []byte {
@@ -154,16 +183,19 @@ func (c *threadDeltaCoalescer) takeLocked() []byte {
 
 // flush immediately emits any pending batched message_delta.
 func (c *threadDeltaCoalescer) flush() {
+	c.emitMu.Lock()
 	c.mu.Lock()
 	out := c.takeLocked()
 	c.mu.Unlock()
 	if out != nil {
 		c.emit(out)
 	}
+	c.emitMu.Unlock()
 }
 
 // close flushes remaining buffered deltas and prevents later timer fires.
 func (c *threadDeltaCoalescer) close() {
+	c.emitMu.Lock()
 	c.mu.Lock()
 	c.closed = true
 	out := c.takeLocked()
@@ -171,4 +203,5 @@ func (c *threadDeltaCoalescer) close() {
 	if out != nil {
 		c.emit(out)
 	}
+	c.emitMu.Unlock()
 }

@@ -3,10 +3,9 @@ package app
 // The mermaid block's Expand and Annotate actions (mermaid-block.tsx
 // handleExpand / handleAnnotate), after Copy in the hover toolbar.
 //
-// Expand opens the diagram as artifact `mermaid-inline-<hash>` in preview
-// mode. The native artifact panel is another area's work: when it is
-// wired, it sets polMerExpandHook and Expand routes there; until then a
-// right-side panel here shows the diagram with the same zoom and pan.
+// Expand opens the diagram full screen, as artifact
+// `mermaid-inline-<hash>` in preview mode (apExpandMermaid, ap_panel.go),
+// as a click on the diagram does.
 //
 // Annotate rasterizes the diagram on the reply's background at 2x and
 // opens the Lightbox in Annotate & Edit with the source attached
@@ -28,23 +27,6 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// polMerExpandHook, when set by the artifact panel, opens a mermaid
-// artifact (id, title, code) in preview mode and reports true.
-var polMerExpandHook func(a *App, id, title, code string) bool
-
-// polMerExpandState is the fallback panel's state.
-type polMerExpandState struct {
-	open       bool
-	code       string
-	dark       bool
-	d          *merDiagram
-	pres       presence
-	zoom       float32
-	panX, panY float32
-}
-
-type polMerKey struct{ n int }
-
 // polMerHash is mermaid-block.tsx hashCode: djb2-xor over UTF-16 units,
 // base 36.
 func polMerHash(s string) string {
@@ -56,9 +38,9 @@ func polMerHash(s string) string {
 }
 
 // polMerToolbar adds Expand and Annotate to the block's toolbar.
-func (a *App) polMerToolbar(c *ui.Context, p *theme.Palette, d *merDiagram, code string, dark bool) {
+func (a *App) polMerToolbar(c *ui.Context, p *theme.Palette, d *merDiagram, code string) {
 	if merToolBtn(c, p, polMaximize2, i18n.T("infographic.expandDiagram", "Expand diagram"), false) {
-		a.polMerExpand(code, dark)
+		a.apExpandMermaid(code)
 	}
 	if a.current == "" {
 		if a.artHdMode() { // a herdr chat: shown, with why it can't (art_conv.go)
@@ -86,17 +68,6 @@ func (a *App) polMerToolbar(c *ui.Context, p *theme.Palette, d *merDiagram, code
 	if merToolBtn(c, p, polWand2, label, false) {
 		a.polMerAnnotate(d, code, p.Background)
 	}
-}
-
-func (a *App) polMerExpand(code string, dark bool) {
-	id := "mermaid-inline-" + polMerHash(code)
-	if polMerExpandHook != nil && polMerExpandHook(a, id, "Mermaid Diagram", code) {
-		return
-	}
-	ex := &a.pol().merExp
-	ex.open, ex.code, ex.dark, ex.d = true, code, dark, nil
-	ex.zoom, ex.panX, ex.panY = 1, 0, 0
-	a.update(func() {})
 }
 
 // polMerRaster draws d on bg at 2x with a 16px margin, as a PNG data URL.
@@ -138,74 +109,6 @@ func (a *App) polMerAnnotate(d *merDiagram, code string, bg ui.Color) {
 				ID: "mermaid-" + key, MediaType: "image/png", Filename: "mermaid-diagram.png",
 				ThreadID: threadID, URL: url, MermaidSource: code,
 			}}, 0)
-		})
-	})
-}
-
-// polOverlays are this area's main-window overlays.
-func (a *App) polOverlays(c *ui.Context, p *theme.Palette) {
-	a.polMerPanel(c, p)
-}
-
-// polMerPanel is the fallback for the artifact panel's mermaid preview:
-// a right-side sheet, the header ("Mermaid Diagram", close) over the
-// diagram, dragging to pan, wheel-free zoom buttons as the inline block.
-func (a *App) polMerPanel(c *ui.Context, p *theme.Palette) {
-	ex := &a.pol().merExp
-	if !ex.pres.shown(ex.open) {
-		return
-	}
-	if ex.d == nil && ex.code != "" {
-		ex.d, _ = merParse(ex.code, merPalette(p))
-	}
-	if ex.open && c.Shortcut(0, ui.KeyEscape) {
-		ex.open = false
-	}
-	panel := ui.Column(c.Key(polMerKey{0})).Absolute().Top(0).Right(0).Bottom(0).Width(520).
-		Background(p.Background).BorderWidth(0, 0, 0, 1).BorderColor(p.Border).AlignItems(ui.Stretch)
-	v := ex.pres.progress(panel, ex.open, dialogDuration, twEaseOut)
-	panel.Opacity(v).Translate(40*(1-v), 0)
-	panel.Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1))
-	panel.Children(func() {
-		ui.Row(c).Height(42.25).Padding(0, 9.75, 0, 13).AlignItems(ui.Center).Gap(6.5).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-			ui.Text(c, "Mermaid Diagram").FontSize(textSm).FontWeight(500).TextColor(p.Foreground).MaxLines(1).Grow(1).TextAlign(ui.Start)
-			const minZ, maxZ = 0.25, 4
-			if merToolBtn(c, p, mdIcZoomOut, i18n.T("infographic.zoomOut", "Zoom out"), ex.zoom <= minZ) {
-				ex.zoom = max(minZ, ex.zoom-0.25)
-			}
-			ui.Text(c, strconv.Itoa(int(ex.zoom*100+0.5))+"%").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
-				MinWidth(32.5).TextAlign(ui.Center).Unselectable()
-			if merToolBtn(c, p, mdIcZoomIn, i18n.T("infographic.zoomIn", "Zoom in"), ex.zoom >= maxZ) {
-				ex.zoom = min(maxZ, ex.zoom+0.25)
-			}
-			if merToolBtn(c, p, msgIcRotateCcw, i18n.T("infographic.resetView", "Reset view"), ex.zoom == 1 && ex.panX == 0 && ex.panY == 0) {
-				ex.zoom, ex.panX, ex.panY = 1, 0, 0
-			}
-			mdDivider(c, p, 1.625)
-			if merToolBtn(c, p, polX, i18n.T("common.close", "Close"), false) {
-				ex.open = false
-			}
-		})
-		body := ui.Column(c.Key(polMerKey{1})).Grow(1).Clip().Justify(ui.Center).AlignItems(ui.Center).Padding(19.5).
-			Background(p.Background).Cursor(ui.CursorGrab)
-		if dx, dy, ok := body.Dragged(); ok {
-			ex.panX += dx
-			ex.panY += dy
-			body.Cursor(ui.CursorGrabbing)
-		}
-		d := ex.d
-		body.Children(func() {
-			if d == nil {
-				ui.Text(c, ex.code).Font(theme.FontMono).FontSize(textXs).TextColor(p.MutedForeground)
-				return
-			}
-			ui.Box(c).Width(d.w).Shrink(1).MinWidth(0).AspectRatio(d.w / d.h).Draw(func(pt *ui.Painter, r ui.Rect) {
-				s := r.W / d.w
-				view := ui.Scaling(s*ex.zoom, s*ex.zoom).Then(ui.Translation(ex.panX, ex.panY))
-				pt.Transform(view, r.X+r.W/2, r.Y+r.H/2, func() {
-					d.draw(pt, r.X+r.W/2-d.w/2, r.Y+r.H/2-d.h/2)
-				})
-			})
 		})
 	})
 }

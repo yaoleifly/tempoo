@@ -210,7 +210,7 @@ struct AppIconPicker: View {
         .scrollContentBackground(.hidden)
         .background(Theme.Surface.grouped)
         .listRowBackground(Theme.Surface.cell)
-        .navigationTitle("App Icon")
+        .navigationTitle("App icon")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { store.refresh() }
         .onChange(of: scenePhase) { _, phase in

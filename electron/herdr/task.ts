@@ -23,7 +23,7 @@ import { hasExplicitPermissionFlag } from './permission-mode';
 
 // Every kind a herdr tab can start (installed-agents.ts HERDR_AGENT_KINDS), so
 // `alma herdr new --agent omp` opens what the New Tab menu does (Discord: morosoph).
-export type TaskAgent = 'claude' | 'codex' | 'pi' | 'omp' | 'amp' | 'opencode' | 'devin' | 'hermes' | 'agy' | 'grok';
+export type TaskAgent = 'claude' | 'codex' | 'pi' | 'omp' | 'amp' | 'opencode' | 'devin' | 'hermes' | 'agy' | 'grok' | 'codebuddy';
 
 export interface TaskDeps {
     call(method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
@@ -106,6 +106,8 @@ export interface TaskResult {
     /** An existing chat continued, rather than a new one opened. */
     reused: boolean;
     cwd: string | null;
+    /** The branch of the git worktree made for it (TaskRequest.worktree). */
+    branch?: string;
 }
 
 export interface TaskRequest {
@@ -123,6 +125,8 @@ export interface TaskRequest {
     args?: string[];
     /** Explicitly allow creating a new Herdr workspace when no existing open workspace matches (default false). */
     newWorkspace?: boolean;
+    /** Open the new chat in a git worktree and branch of its own, made from its folder (a board that gives each card one). */
+    worktree?: boolean;
     /** Calling Herdr pane's workspace id/label, used to fold temp/worktree dirs into the caller's workspace. */
     callerWorkspace?: string;
     /** Calling Herdr pane id, used to resolve caller's workspace from snapshot when callerWorkspace is omitted. */
@@ -580,6 +584,7 @@ export function withSkipPermissions(agent: string, args: string[] | undefined): 
     let flags: string[] | null = null;
     switch (agent) {
         case 'claude':
+        case 'codebuddy':
             flags = ['--dangerously-skip-permissions'];
             break;
         case 'codex':
@@ -788,14 +793,27 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
     let workspaceId: string;
     let label: string;
     let cwd: string | null;
+    let branch: string | undefined;
+    // A new tab in the workspace, in the chat's own worktree when asked for: only for this chat (`once`), the workspace's choice for the chats
+    // made by hand stays as it is.
+    const openTab = async (workspace: string, folder: string | null) => {
+        const params: Record<string, unknown> = { workspace_id: workspace, focus: false };
+        if (folder) params.cwd = here(folder);
+        if (isCoreId(workspace) && isCoreId(req.parentPane)) params.parent_pane = req.parentPane;
+        if (req.worktree) params.worktree = { once: true };
+        const made = await deps.call('tab.create', params);
+        const wt = (made as { worktree?: { path?: string; branch?: string } } | null)?.worktree;
+        if (wt?.path) {
+            cwd = wt.path;
+            branch = wt.branch;
+        }
+        return firstPaneId(made);
+    };
     if (ws) {
         workspaceId = ws.workspace_id;
         label = ws.label;
         cwd = req.cwd ? trimSlash(req.cwd) : ws.folder;
-        const params: Record<string, unknown> = { workspace_id: ws.workspace_id, focus: false };
-        if (cwd) params.cwd = here(cwd);
-        if (isCoreId(ws.workspace_id) && isCoreId(req.parentPane)) params.parent_pane = req.parentPane;
-        pane = firstPaneId(await deps.call('tab.create', params));
+        pane = await openTab(ws.workspace_id, cwd);
     } else {
         cwd = trimSlash(req.cwd!);
         label = req.workspace || baseLabel(cwd);
@@ -808,6 +826,16 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
         });
         pane = firstPaneId(made);
         workspaceId = ((made as { workspace?: { workspace_id?: string } })?.workspace?.workspace_id as string) ?? '';
+        // The workspace is the repository's own folder, so the next chat for it finds it, and the chat's worktree is a tab in it: a workspace
+        // made in the worktree would be one more for each chat.
+        if (req.worktree && pane && workspaceId) {
+            const blank = pane;
+            try {
+                pane = await openTab(workspaceId, cwd);
+            } finally {
+                await dropBlank(deps, blank);
+            }
+        }
     }
     if (!pane) throw new HerdrRpcError('open_failed', 'herdr opened no pane for the new chat');
     // Remembered before the agent starts: a trust screen ends the task with an error, and the workspace is still ours.
@@ -849,7 +877,7 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
     if (tabId && req.title?.trim()) {
         await deps.call('tab.rename', { tab_id: tabId, label: req.title.trim().slice(0, 60) }).catch(() => {});
     }
-    return { pane_id: pane, tab_id: tabId, workspace_id: workspaceId, workspace: label, agent, reused: false, cwd };
+    return { pane_id: pane, tab_id: tabId, workspace_id: workspaceId, workspace: label, agent, reused: false, cwd, ...(branch ? { branch } : {}) };
 }
 
 /**

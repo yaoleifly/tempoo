@@ -233,15 +233,15 @@ func (a *App) palRecentAgents() []palRow {
 }
 
 func palAgentsHeading() string {
-	return i18n.T("commandPalette.group.agentChats", "Agent Chats")
+	return i18n.T("commandPalette.group.agentChats", "Agent chats")
 }
 
 func palAgentsSaidHeading() string {
-	return i18n.T("commandPalette.group.agentChatsSaid", "In Agent Chats")
+	return i18n.T("commandPalette.group.agentChatsSaid", "In agent chats")
 }
 
 func palRecentAgentsHeading() string {
-	return i18n.T("commandPalette.group.recentAgentChats", "Recent Agent Chats")
+	return i18n.T("commandPalette.group.recentAgentChats", "Recent agent chats")
 }
 
 // palAskAgents asks the computers which chats said q; seq is the search the

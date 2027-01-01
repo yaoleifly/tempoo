@@ -172,7 +172,7 @@ func (a *App) qwPaEditorDialog(c *ui.Context, p *theme.Palette, s *qwPaState) {
 	qwPaDialog(c, p, "qw-pa-editor", &s.edPres, s.edOpen, qwPaEdW, 0.9, a.qwPaCloseEditor, func() {
 		g3DialogHeader(c, p, title)
 		ui.Scroll(c.Key("body")).Shrink(1).MinHeight(0).Children(func() {
-			ui.Column(c).Padding(13, 19.5).Gap(19.5).Children(func() {
+			ui.Column(c).Padding(13, sgDialogPad).Gap(19.5).Children(func() {
 				a.qwPaEdBasics(c, p, ed)
 				a.qwPaEdModel(c, p, ed)
 				a.qwPaEdPlaceholders(c, p, ed)
@@ -275,7 +275,7 @@ func (a *App) qwPaEdBasics(c *ui.Context, p *theme.Palette, ed *qwPaEditor) {
 			})
 			sDesc(c, p, T("promptApps.editor.shortcutHint", "Set a global keyboard shortcut to quickly launch this app. Press Backspace to clear."), 0).Margin(-3.25, 0, 0, 0) // space-y-2 under the control
 		})
-		qwPaField(c, p, T("promptApps.editor.fontSize", "Font Size"), false, func() {
+		qwPaField(c, p, T("promptApps.editor.fontSize", "Font size"), false, func() {
 			cur := "default"
 			if ed.fontSize > 0 {
 				cur = strconv.Itoa(ed.fontSize)
@@ -344,7 +344,7 @@ func qwPaShortcutField(c *ui.Context, p *theme.Palette, ed *qwPaEditor) {
 	shown := ed.shortcut
 	fg := p.Foreground
 	if ed.recording {
-		shown = T("settings.keybindings.pressKeys", "Press keys...")
+		shown = T("settings.keybindings.pressKeys", "Press keys…")
 	} else if shown == "" {
 		shown = T("promptApps.editor.shortcutPlaceholder", "Click to set")
 		fg = p.MutedForeground.Alpha(0.6)
@@ -482,7 +482,7 @@ func (a *App) qwPaModelCombo(c *ui.Context, p *theme.Palette, ed *qwPaEditor) {
 		panel.Children(func() {
 			ui.Row(c).Padding(0, 9.75).Height(32.5).Gap(6.5).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Icon(c, qwPaSearch).Size(13, 13).TextColor(p.MutedForeground).Opacity(0.5)
-				in := ui.TextInputBase(c.Key("q"), &ed.modelQ).Grow(1).Placeholder(T("chat.searchModels", "Search models...")).
+				in := ui.TextInputBase(c.Key("q"), &ed.modelQ).Grow(1).Placeholder(T("chat.searchModels", "Search models…")).
 					PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm)
 				in.Focus()
 			})

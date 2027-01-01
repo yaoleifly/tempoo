@@ -20,7 +20,10 @@ const fakeHost = (answer: (op: string, body: Record<string, unknown>) => IabHost
 const ok = (body: unknown): IabHostResponse => ({ status: 200, body });
 
 describe('usesNativeIabBrowser', () => {
-    it('is only the native desktop bundle (headless + ALMA_NATIVE_BUNDLE)', () => {
+    it('is the native desktop bundle, or a server with a browser of its own', () => {
+        expect(usesNativeIabBrowser({ ALMA_HEADLESS: '1', ALMA_SERVER_BROWSER: '1' })).toBe(true);
+        expect(usesNativeIabBrowser({ ALMA_HEADLESS: '1', ALMA_SERVER_BROWSER: '0' })).toBe(false);
+        expect(usesNativeIabBrowser({ ALMA_SERVER_BROWSER: '1' })).toBe(false);
         expect(usesNativeIabBrowser({ ALMA_HEADLESS: '1', ALMA_NATIVE_BUNDLE: '1' })).toBe(true);
         expect(usesNativeIabBrowser({ ALMA_HEADLESS: '1' })).toBe(false);
         expect(usesNativeIabBrowser({ ALMA_NATIVE_BUNDLE: '1' })).toBe(false);

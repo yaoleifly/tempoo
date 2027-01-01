@@ -261,4 +261,78 @@ describe('Plan B CLI flags (--new-workspace, --workspace, --no-group)', () => {
             },
         });
     });
+
+    it('supports alma herdr handoff, alma herdr candidates, and alma lead handoff --account', async () => {
+        const srv = createServer(async (req, res) => {
+            const chunks: Buffer[] = [];
+            for await (const c of req) chunks.push(c as Buffer);
+            const raw = Buffer.concat(chunks).toString('utf8');
+            const body = raw ? JSON.parse(raw) : undefined;
+            seen.push({ method: req.method || '', url: req.url || '', body });
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            if (req.url?.startsWith('/api/herdr/failover-candidates')) {
+                res.end(
+                    JSON.stringify({
+                        candidates: [{ agent: 'codex', quotaKnown: true, minLeftPercent: 85 }],
+                        skipped: [{ agent: 'claude', accountName: 'old', excludedReason: 'quota exhausted' }],
+                    })
+                );
+                return;
+            }
+            if (req.url === '/api/herdr/handoff') {
+                res.end(
+                    JSON.stringify({
+                        ok: true,
+                        from: { pane_id: 'w2:p1' },
+                        to: { pane_id: 'w2:p9', agent: 'codex', account: 'acc_2', account_name: 'work', cwd: '/tmp/alma' },
+                        line: 'Herdr chat started: w2:p9 [codex] in "alma"',
+                        followed: true,
+                    })
+                );
+                return;
+            }
+            res.end(JSON.stringify({ target: { ref: 'herdr:w2:p9', agent: 'codex', title: 'Fix' } }));
+        });
+        await new Promise<void>(resolve => srv.listen(0, '127.0.0.1', resolve));
+        const url = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+        try {
+            seen.length = 0;
+            const cand = await run(process.execPath, [path.resolve('bin/alma'), 'herdr', 'candidates', '--pane', 'w2:p1'], {
+                env: { ...process.env, ALMA_API_URL: url, ALMA_THREAD_ID: '' },
+            });
+            expect(seen[0].url).toBe('/api/herdr/failover-candidates?pane=w2%3Ap1');
+            expect(cand.stdout).toContain('codex');
+            expect(cand.stdout).toContain('85% left');
+
+            seen.length = 0;
+            const ho = await run(
+                process.execPath,
+                [path.resolve('bin/alma'), 'herdr', 'handoff', '--pane', 'w2:p1', '--to', 'codex', '--account', 'acc_2', 'Continue work'],
+                { env: { ...process.env, ALMA_API_URL: url, ALMA_THREAD_ID: '' } }
+            );
+            expect(seen[0]).toMatchObject({
+                method: 'POST',
+                url: '/api/herdr/handoff',
+                body: { pane: 'w2:p1', to: 'codex', account: 'acc_2', note: 'Continue work' },
+            });
+            const lines = ho.stdout.trimEnd().split('\n');
+            expect(lines[0]).toBe('✅ Herdr chat started: w2:p9 [codex] in "alma"');
+            expect(lines.at(-1)).toBe(lines[0]);
+            expect(parseHerdrChats(ho.stdout)).toEqual([{ paneId: 'w2:p9', agent: 'codex', workspace: 'alma', reused: false }]);
+
+            seen.length = 0;
+            await run(
+                process.execPath,
+                [path.resolve('bin/alma'), 'lead', 'handoff', '--to', 'claude', '--account', 'acc_work', 'Keep going'],
+                { env: { ...process.env, ALMA_API_URL: url, ALMA_THREAD_ID: '', HERDR_PANE_ID: 'w2:p1' } }
+            );
+            expect(seen[0]).toMatchObject({
+                method: 'POST',
+                url: '/api/lead/handoff',
+                body: { from: 'herdr:w2:p1', to: { agent: 'claude', account: 'acc_work' }, note: 'Keep going' },
+            });
+        } finally {
+            await new Promise<void>(resolve => srv.close(() => resolve()));
+        }
+    });
 });

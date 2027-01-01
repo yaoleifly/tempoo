@@ -23,14 +23,12 @@ type (
 // y2NoticePreMaxH is max-h-60 (15rem at the 13px rem).
 const y2NoticePreMaxH = 15 * 13
 
-// y2NoticeDetails renders the Details toggle and, open, the held call, mt
-// above it (the TSX's mt-2, less the paragraph's own bottom space). It
-// reports whether it rendered, so the row under it takes its full margin.
-func (a *App) y2NoticeDetails(c *ui.Context, p *theme.Palette, approvalID, action string, mt float32) bool {
+// y2NoticeDetails renders the Details toggle and, open, the held call.
+func (a *App) y2NoticeDetails(c *ui.Context, p *theme.Palette, approvalID, action string) {
 	if action == "" {
-		return false
+		return
 	}
-	col := ui.Column(c.Key("y2-notice-details-"+approvalID)).AlignItems(ui.Start).Margin(mt, 0, 0, 0)
+	col := ui.Column(c.Key("y2-notice-details-"+approvalID)).AlignItems(ui.Start)
 	st := ui.Local(col, y2NoticeOpenKey{}, func() y2NoticeOpen { return y2NoticeOpen{} })
 	col.Children(func() {
 		label := i18n.T("personal.notice.details", "Details")
@@ -64,5 +62,4 @@ func (a *App) y2NoticeDetails(c *ui.Context, p *theme.Palette, approvalID, actio
 				TextColor(p.Foreground).Padding(6.5, 9.75)
 		})
 	})
-	return true
 }

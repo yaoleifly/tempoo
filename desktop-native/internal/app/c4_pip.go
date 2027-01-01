@@ -186,6 +186,7 @@ func (a *App) c4PipExpand(it *bpPipItem) {
 	if it.kind == "browser" && it.ws != nil {
 		a.c4S().pip.reveal = a.c4PipKeyOf(it.ws)
 	}
+	a.redrawAll() // clicked in the panel: the main window shows the thread
 }
 
 // c4PipFrame runs once per main-window frame (c4Frame): the pending

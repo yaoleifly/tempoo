@@ -88,7 +88,7 @@ func activeThread(t *testing.T, db *sql.DB, platform, chat, user string) (string
 func TestContinueAttachesLatestDesktopThread(t *testing.T) {
 	db := seed(t)
 	ctx := context.Background()
-	got, err := Run(ctx, db, ZH, "telegram", "42", "42", "", false)
+	got, err := Run(ctx, db, ZH, "telegram", "42", "42", "", false, Who{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestContinueAttachesLatestDesktopThread(t *testing.T) {
 func TestContinuePickAndList(t *testing.T) {
 	db := seed(t)
 	ctx := context.Background()
-	got, err := Run(ctx, db, EN, "discord", "dm", "u1", "2", false)
+	got, err := Run(ctx, db, EN, "discord", "dm", "u1", "2", false, Who{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestContinuePickAndList(t *testing.T) {
 		t.Fatalf("active = %s", id)
 	}
 	for _, arg := range []string{"list", "9", "0", "1.5", "-1"} {
-		got, err = Run(ctx, db, EN, "discord", "dm", "u1", arg, false)
+		got, err = Run(ctx, db, EN, "discord", "dm", "u1", arg, false, Who{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -141,10 +141,10 @@ func TestContinuePickAndList(t *testing.T) {
 		}
 	}
 	// Re-attaching a thread the key had reuses its row.
-	if _, err := Run(ctx, db, EN, "discord", "dm", "u1", "1", false); err != nil {
+	if _, err := Run(ctx, db, EN, "discord", "dm", "u1", "1", false, Who{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Run(ctx, db, EN, "discord", "dm", "u1", "2", false); err != nil {
+	if _, err := Run(ctx, db, EN, "discord", "dm", "u1", "2", false, Who{}); err != nil {
 		t.Fatal(err)
 	}
 	var n int
@@ -157,15 +157,15 @@ func TestContinuePickAndList(t *testing.T) {
 func TestContinueRefusesGroupsAndEmpty(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
-	got, _ := Run(ctx, db, ZH, "feishu", "oc_1", "group", "", true)
+	got, _ := Run(ctx, db, ZH, "feishu", "oc_1", "group", "", true, Who{})
 	if !strings.Contains(got, "私聊") {
 		t.Fatalf("group reply = %q", got)
 	}
-	got, _ = Run(ctx, db, EN, "discord", "c", "group", "", true)
+	got, _ = Run(ctx, db, EN, "discord", "c", "group", "", true, Who{})
 	if !strings.Contains(got, "direct message") {
 		t.Fatalf("group reply = %q", got)
 	}
-	got, err := Run(ctx, db, ZH, "weixin", "o1", "o1", "", false)
+	got, err := Run(ctx, db, ZH, "weixin", "o1", "o1", "", false, Who{})
 	if err != nil || got != "Alma 桌面上还没有可以接着聊的对话。" {
 		t.Fatalf("empty reply = %q %v", got, err)
 	}
@@ -203,5 +203,53 @@ func TestSourceIsPlatform(t *testing.T) {
 		if got := SourceIsPlatform(c.source, c.platform); got != c.want {
 			t.Errorf("SourceIsPlatform(%q, %q) = %v", c.source, c.platform, got)
 		}
+	}
+}
+
+// A direct message opens the desktop's conversations only for the owner.
+func TestContinueIsTheOwners(t *testing.T) {
+	ctx := context.Background()
+	ask := func(db *sql.DB, user string, w Who) (string, bool) {
+		t.Helper()
+		got, err := Run(ctx, db, ZH, "telegram", user, user, "list", false, w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		opened := strings.Contains(got, "Trip plan")
+		var n int
+		_ = db.QueryRow(`SELECT COUNT(*) FROM channel_mappings WHERE external_user_id = ? AND attached = 1`, user).Scan(&n)
+		if !opened && n != 0 {
+			t.Fatalf("%s was refused and attached", user)
+		}
+		return got, opened
+	}
+
+	db := seed(t) // 42 wrote to the bot first
+	for _, c := range []struct {
+		name, user string
+		w          Who
+		want       bool
+	}{
+		{"the owner", "7", Who{Owner: "7", Key: "telegram_id"}, true},
+		{"somebody else", "42", Who{Owner: "7", Key: "telegram_id"}, false},
+		{"listed, but not the owner", "42", Who{Owner: "7", Listed: true}, false},
+		{"owner unknown, listed", "9", Who{Listed: true}, true},
+		{"owner unknown, wrote first", "42", Who{}, true},
+		{"owner unknown, wrote later", "9", Who{Key: "telegram_id"}, false},
+	} {
+		if _, got := ask(db, c.user, c.w); got != c.want {
+			t.Errorf("%s: opened = %v, want %v", c.name, got, c.want)
+		}
+	}
+	got, _ := ask(db, "9", Who{Key: "telegram_id"})
+	if !strings.Contains(got, `telegram_id: "9"`) {
+		t.Errorf("the refusal does not say how to be known: %q", got)
+	}
+
+	// A group's row is nobody's: the first person is still the first.
+	fresh := seed(t)
+	exec(t, fresh, `UPDATE channel_mappings SET external_user_id = 'group'`)
+	if _, ok := ask(fresh, "9", Who{}); !ok {
+		t.Error("the first person to write directly was refused")
 	}
 }

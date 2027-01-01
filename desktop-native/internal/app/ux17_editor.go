@@ -21,7 +21,8 @@ import (
 // the title, a code icon does the same, its tooltip naming the editor
 // and the key.
 
-// edApp is an editor: its macOS app name and its command elsewhere.
+// edApp is an editor: its macOS app, by name or where it was found, and
+// its command elsewhere.
 type edApp struct{ id, name, mac, cli string }
 
 var edApps = []edApp{
@@ -66,11 +67,8 @@ var edDetect = func() []edApp {
 	home, _ := os.UserHomeDir()
 	for _, e := range edApps {
 		if runtime.GOOS == "darwin" {
-			for _, dir := range []string{"/Applications", filepath.Join(home, "Applications")} {
-				if _, err := os.Stat(filepath.Join(dir, e.mac+".app")); err == nil {
-					edFound = append(edFound, e)
-					break
-				}
+			if e, ok := edMacFind(e, []string{"/Applications", filepath.Join(home, "Applications")}); ok {
+				edFound = append(edFound, e)
 			}
 		} else if e.cli != "" {
 			if _, err := exec.LookPath(e.cli); err == nil {
@@ -168,7 +166,7 @@ func edWinDir(p string) string {
 // edFavorite is the chosen editor if it is still here, else the first
 // one found, else the file manager.
 func (a *App) edFavorite() (id, name string) {
-	found := edDetect()
+	found := edHere()
 	var want string
 	artPrefGet(edPref, &want)
 	for _, e := range found {
@@ -182,29 +180,26 @@ func (a *App) edFavorite() (id, name string) {
 	return edFiles, edFilesName()
 }
 
-// edOptions are the choices for Settings: the editors found, then the
-// file manager.
+// edOptions are the choices for Settings: the editors found, the user's
+// own, the file manager, then picking another app (edChoose).
 func edOptions() []selOpt {
 	var out []selOpt
-	for _, e := range edDetect() {
+	for _, e := range edHere() {
 		out = append(out, selOpt{e.id, e.name})
 	}
-	return append(out, selOpt{edFiles, edFilesName()})
+	return append(out, selOpt{edFiles, edFilesName()},
+		selOpt{edChoose, i18n.T("settings.codingAgent.editorChoose", "Choose app…")})
 }
 
 // edOpen opens path with the editor id.
 func edOpen(id, path string) error {
-	if id != edFiles {
-		for _, e := range edApps {
-			if e.id != id {
-				continue
-			}
-			if runtime.GOOS == "darwin" {
-				return edRun("open", "-a", e.mac, path)
-			}
-			if p := edProgram(runtime.GOOS, e); p != "" {
-				return edRun(p, path)
-			}
+	if e, ok := edByID(id); ok && id != edFiles {
+		// On macOS an app; the user's own may be a program instead.
+		if runtime.GOOS == "darwin" && (id != edOwn || strings.EqualFold(filepath.Ext(e.mac), ".app")) {
+			return edRun("open", "-a", e.mac, path)
+		}
+		if p := edProgram(runtime.GOOS, e); p != "" {
+			return edRun(p, path)
 		}
 	}
 	switch runtime.GOOS {
@@ -276,6 +271,16 @@ func (a *App) ux17EditorCrumb(c *ui.Context, p *theme.Palette, path string) {
 	// (T3Code's Open in menu).
 	b.ContextMenu(func(m *ui.Menu) {
 		for _, o := range edOptions() {
+			if o.value == edChoose {
+				if m.Item(o.label).Chosen() {
+					a.edPick(a.win, func(id string) {
+						if err := edOpen(id, path); err != nil {
+							a.showError(err.Error())
+						}
+					})
+				}
+				continue
+			}
 			if m.Item(o.label).Radio(o.value == id).Chosen() {
 				artPrefSet(edPref, o.value)
 				if err := edOpen(o.value, path); err != nil {

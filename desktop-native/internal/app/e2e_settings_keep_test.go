@@ -89,9 +89,7 @@ func TestE2ESettingsKeepDialog(t *testing.T) {
 	}
 
 	// Add Custom Provider, half filled in.
-	if err := tt.Click(provT("settings.providersUi.addCustomProvider")); err != nil {
-		t.Fatal(err)
-	}
+	provAddFrom(t, tt, provT("settings.providersUi.addCustomProvider"))
 	settle(600 * time.Millisecond)
 	typeInto(provT("settings.providersUi.providerName"), "Half Filled")
 	typeInto(provT("settings.providersUi.baseUrl"), "https://half.example/v1")
@@ -136,9 +134,7 @@ func TestE2ESettingsKeepDialog(t *testing.T) {
 	}
 	shot(t, tt, "keep-3-after-cancel")
 	// Opened again, the dialog starts empty.
-	if err := tt.Click(provT("settings.providersUi.addCustomProvider")); err != nil {
-		t.Fatal(err)
-	}
+	provAddFrom(t, tt, provT("settings.providersUi.addCustomProvider"))
 	settle(600 * time.Millisecond)
 	if st := prov(); !st.custom.open || st.custom.name != "" || st.custom.baseURL != "" {
 		t.Fatalf("dialog opened after Cancel: %+v", st.custom)
@@ -149,7 +145,7 @@ func TestE2ESettingsKeepDialog(t *testing.T) {
 	// MCP: Add Server, half filled in.
 	a.showSettings("mcp", "")
 	settle(1200 * time.Millisecond)
-	if err := tt.Click(g4T("settings.mcp.addServer", "Add Server")); err != nil {
+	if err := tt.Click(g4T("settings.mcp.addServer", "Add server")); err != nil {
 		t.Fatal(err)
 	}
 	settle(600 * time.Millisecond)

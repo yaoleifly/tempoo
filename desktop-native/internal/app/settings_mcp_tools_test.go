@@ -13,7 +13,7 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
-// An installed server's card says how many tools it has, and a click on
+// An installed server's row says how many tools it has, and a click on
 // that lists them, name and description (Discord: xinmm).
 func TestMCPServerCardTools(t *testing.T) {
 	fxWithLang(t, "en")
@@ -29,7 +29,7 @@ func TestMCPServerCardTools(t *testing.T) {
 	}
 	frames()
 	st := pageState[mcState](&a.sw, "mcp")
-	st.asked, st.loaded, st.resLoaded, st.tab = true, true, true, "installed"
+	st.asked, st.loaded, st.resLoaded = true, true, true
 	st.servers = []api.MCServer{
 		{ID: "1", Name: "fetch", Status: "connected", Config: api.MCConfig{Command: "uvx", Args: []string{"mcp-server-fetch"}}},
 		{ID: "2", Name: "idle", Status: "disconnected", Config: api.MCConfig{Command: "npx"}},

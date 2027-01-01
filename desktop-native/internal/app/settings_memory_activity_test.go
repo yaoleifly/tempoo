@@ -70,11 +70,11 @@ func TestMemoryActivityApart(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const sw = "Include Memories from Screen Activity"
+	const sw = "Include memories from screen activity"
 	wait(func() bool { return tt.HasText("likes tea") && tt.HasText("Other") && tt.HasText(sw) })
 	seg, _ := tt.Find("Other")
 	var chip bool
-	for _, r := range tt.FindAll("Screen Activity") {
+	for _, r := range tt.FindAll("Screen activity") {
 		chip = chip || r.Y > seg.Y+seg.H
 	}
 	if !chip {
@@ -84,13 +84,14 @@ func TestMemoryActivityApart(t *testing.T) {
 	// used to be a fixed blue-grey.
 	plain := func(scheme string) {
 		t.Helper()
-		head, ok := tt.Find("Memory List")
+		head, ok := tt.Find("Clear all")
 		row, ok2 := tt.Find("likes tea")
 		if !ok || !ok2 {
 			t.Fatalf("%s: no memory list: %v", scheme, tt.Texts())
 		}
 		im := tt.Image()
-		card, in := im.At(int(head.X-4), int(head.Y+head.H/2)), im.At(int(row.X-4), int(row.Y+row.H/2))
+		// Beside the row's text, and in the card's padding under Clear All.
+		card, in := im.At(int(row.X-4), int(head.Y+head.H+8)), im.At(int(row.X-4), int(row.Y+row.H/2))
 		if card != in {
 			t.Errorf("%s: a memory's row is %v on a card of %v", scheme, in, card)
 		}
@@ -111,13 +112,13 @@ func TestMemoryActivityApart(t *testing.T) {
 
 	click("Other")
 	wait(func() bool { return asked("GET /api/memories?limit=20&offset=0&from=chat ") })
-	click("Screen Activity")
+	click("Screen activity")
 	wait(func() bool {
 		return asked("GET /api/memories?limit=20&offset=0&from=activity ") && !tt.HasText("likes tea")
 	})
 
 	// Clearing now takes only those, through the route an older server lacks.
-	click("Clear All")
+	click("Clear all")
 	wait(func() bool { return pageState[memState](&a.sw, "memory").clearDlg })
 	tt.Advance(400 * time.Millisecond)
 	tt.Frame()
@@ -125,7 +126,7 @@ func TestMemoryActivityApart(t *testing.T) {
 		t.Fatalf("the dialog doesn't say which: %v", tt.Texts())
 	}
 	rfSave(t, tt, "memory-activity-clear")
-	r := tt.FindAll("Clear All")
+	r := tt.FindAll("Clear all")
 	last := r[len(r)-1]
 	tt.ClickAt(last.X+last.W/2, last.Y+last.H/2)
 	wait(func() bool { return asked(`POST /api/memories/clear {"from":"activity"}`) })
@@ -178,9 +179,9 @@ func TestMemoryActivityBesideMCP(t *testing.T) {
 		t.Helper()
 		pumpSettingsFrames(t, tt, ch, 5*time.Second, done)
 	}
-	const sw = "Include Memories from Screen Activity"
+	const sw = "Include memories from screen activity"
 	wait(func() bool { return tt.HasText("edits main.go") && tt.HasText(sw) })
-	if tt.HasText("likes tea") || tt.HasText("Other") || tt.HasText("Embedding Model") {
+	if tt.HasText("likes tea") || tt.HasText("Other") || tt.HasText("Embedding model") {
 		t.Fatalf("the built-in memory shows: %v", tt.Texts())
 	}
 	rfSave(t, tt, "memory-activity-mcp")
@@ -188,7 +189,7 @@ func TestMemoryActivityBesideMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait(func() bool { return !a.sw.on("memory.activityInChats") })
-	if err := tt.Click("Clear All"); err != nil {
+	if err := tt.Click("Clear all"); err != nil {
 		t.Fatal(err)
 	}
 	st := pageState[memState](&a.sw, "memory")

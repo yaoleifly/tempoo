@@ -85,6 +85,11 @@ class BotsModel(private val scope: CoroutineScope) {
 
     fun bot(id: String): BotProfile? = bots.firstOrNull { it.id == id || it.slug == id }
 
+    /** The picture chosen for Alma herself, null while she has her own face. */
+    val defaultPicture: String?
+        get() = bots.firstOrNull { it.isDefault && it.enabled }
+            ?.let { BotAvatarSpec.resolve(it.avatar, it.slug).picture.ifEmpty { null } }
+
     fun memberships(botId: String): List<BotGroupMembership> = groupMemberships.filter { it.botId == botId }
 
     fun speakingBot(threadId: String): BotAuthorMeta? = speakingByThread[threadId]

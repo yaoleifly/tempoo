@@ -3,7 +3,7 @@
 package app
 
 // The conversation timeline in an agent's chat (hdc_timeline.go): the
-// rail shows past five messages, a click on a marker brings that turn to
+// rail shows from the second question, a click on a marker brings that turn to
 // the top, the current marker follows the scroll, and the rail keeps to
 // the band above the composer as the window gets shorter.
 

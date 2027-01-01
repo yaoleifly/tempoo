@@ -44,8 +44,8 @@ func fb1MdSeed(scheme string) map[string]any {
 	}
 }
 
-// TestE2EFb1Md: the chat's rules have .alma-prose's 1.25rem above and
-// below, and the user bubble's code its rounded bg-muted px-1.5 py-0.5
+// TestE2EFb1Md: the chat's rules stand clear of the text by
+// msgProseRuleGap above and below, and the user bubble's code its rounded bg-muted px-1.5 py-0.5
 // box, in both schemes.
 func TestE2EFb1Md(t *testing.T) {
 	seed, _ := json.Marshal(map[string]any{"threads": []any{fb1MdSeed("light"), fb1MdSeed("dark")}})
@@ -68,9 +68,9 @@ func TestE2EFb1Md(t *testing.T) {
 		if !ok1 || !ok2 {
 			t.Fatalf("%s: paragraphs not found: %v %v", scheme, ok1, ok2)
 		}
-		// p (20.8 line) + 16.25 + 1px rule + 16.25.
-		if d := below.Y - above.Y; math.Abs(float64(d-54.3)) > 1.5 {
-			t.Errorf("%s: paragraph to paragraph across the rule %.2f, want 54.3", scheme, d)
+		// The paragraph's 23px line, 22px, the 1px rule, 22px.
+		if d := below.Y - above.Y; math.Abs(float64(d-68)) > 1 {
+			t.Errorf("%s: paragraph to paragraph across the rule %.2f, want 68", scheme, d)
 		}
 		shot(t, tt, "fb1-md-"+scheme)
 	}

@@ -276,7 +276,7 @@ for (const [, task] of tasks) {
     if (goLiveTasks.has(task.id)) continue;
     // resumed too: a resumed run is a running one (Discord: SongRenShuo)
     if (task.status === 'running' || task.status === 'created' || task.status === 'resumed') {
-        task.status = 'completed';
+        task.status = 'failed';
         task.result = {
             success: false,
             result: '',

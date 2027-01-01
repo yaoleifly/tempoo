@@ -39,7 +39,7 @@ func TestComposerToolbarNarrowKeepsGauge(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		send := narrowFind(t, tt, "Send Message")
+		send := narrowFind(t, tt, "Send message")
 		btn := narrowFind(t, tt, "Model: "+narrowModel)
 		pct := narrowFind(t, tt, "81%") // the percent shows from 70% (F1)
 		t.Logf("w %d: send %+v model %+v gauge %+v", w, send, btn, pct)

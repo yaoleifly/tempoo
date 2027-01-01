@@ -29,6 +29,7 @@ type area struct {
 	line    text.Line
 
 	scroll     float64 // the content's y at the top of the view
+	viewH      float32 // the view's height, inside the padding (alma patch)
 	anchor     int
 	anchorOff  float64
 	lastScroll float64 // the state's offset after the last layout
@@ -310,6 +311,7 @@ func (a *area) setScroll(y float64) {
 // view is.
 func (a *area) layout(e *node, cw, ch float32) {
 	ed := e.st.editor
+	a.viewH = ch // alma patch
 	b := &ed.buf
 	params := e.textParams(cw)
 	params.KeepSpaces, params.MaxLines = true, 0

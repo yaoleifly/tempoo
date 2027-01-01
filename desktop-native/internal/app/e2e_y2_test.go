@@ -517,7 +517,7 @@ func TestE2EY2Retry(t *testing.T) {
 	// The replacement lands: one row, no typing row, the retry over.
 	e.llm.summaryDelay.Store(0)
 	e.until("replacement", 60*time.Second, func() bool {
-		return e.has("A short answer.") && !e.has("Thinking...") && !e.a.generating["y2-r"] && e.a.y2.retrying == ""
+		return e.has("A short answer.") && !e.has("Thinking...") && !e.a.generating["y2-r"] && e.a.redoOf(e.a.states["y2-r"]) == nil
 	})
 	if e.has(old) {
 		t.Fatal("the old answer came back")

@@ -159,7 +159,7 @@ func TestLegionAtAnAgentsWorkspace(t *testing.T) {
 		if err := tt.Click("Project"); err != nil {
 			t.Fatal(err)
 		}
-		lgRunUntil(t, tt, posted, "the places", func() bool { return tt.HasText("shop") && tt.HasText("Add Project") })
+		lgRunUntil(t, tt, posted, "the places", func() bool { return tt.HasText("shop") && tt.HasText("Add project") })
 		artThumbShot(t, tt, "legion-places")
 		if err := tt.Click("shop"); err != nil {
 			t.Fatal(err)

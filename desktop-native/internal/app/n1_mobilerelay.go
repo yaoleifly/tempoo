@@ -2,8 +2,6 @@ package app
 
 import (
 	"strconv"
-	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
@@ -26,12 +24,8 @@ import (
 const n1MaxDeviceNameLength = 60
 
 type n1MRState struct {
-	nameInit   bool
-	nameStored string // the stored value the field last followed
-	name       string
+	name       sDraft
 	nameSaving bool
-	nameSaved  int // generation of the "Saved" flash; 0 = none
-	nameGen    int
 	nameErr    string
 
 	// y1: 2846501e the Windows Firewall hint's Allow button.
@@ -46,60 +40,33 @@ type n1MRState struct {
 	removeErr  string
 }
 
-// n1DeviceNameField is DeviceNameField (space-y-2): label, the Input with
-// an outline sm Save, the hint and an error.
+// n1DeviceNameField is what phones and other devices call this computer;
+// empty leaves the system's name, which it shows. It is saved at once, not
+// with the window's Save.
 func (a *App) n1DeviceNameField(c *ui.Context, p *theme.Palette, autoName string) {
 	T := i18n.T
 	st := &a.n1.mr
 	stored, _ := a.sw.saved["deviceName"].(string)
-	if !st.nameInit || stored != st.nameStored {
-		st.nameInit, st.nameStored, st.name = true, stored, stored // useEffect(setValue(stored))
+	if utf8.RuneCountInString(st.name.text) > n1MaxDeviceNameLength {
+		st.name.text = string([]rune(st.name.text)[:n1MaxDeviceNameLength])
 	}
-	if utf8.RuneCountInString(st.name) > n1MaxDeviceNameLength {
-		st.name = string([]rune(st.name)[:n1MaxDeviceNameLength])
-	}
-	dirty := strings.TrimSpace(st.name) != strings.TrimSpace(stored)
-	prev := st.name
-	ui.Column(c).Gap(sgFieldY).Children(func() {
-		ui.Text(c, T("settings.mobileRelay.deviceName", "Device name")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).
-			TextColor(p.Foreground).TextAlign(ui.Start)
-		ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
-			in := g5Input(c.Key("n1-mr-devname"), p, &st.name, autoName).Grow(1).OnTextKey(e2ImeEnter) // e2_ime.go: !isComposing
-			if in.Submitted() {
-				a.n1SaveDeviceName()
+	title := T("settings.mobileRelay.deviceName", "Device name")
+	sRowOf(c.Key("n1-mr-devname-row"), p, sRowSpec{
+		title: title,
+		desc:  T("settings.mobileRelay.deviceNameHint", "What your phone calls this computer."),
+		alert: st.nameErr,
+		control: func() {
+			if v, ok := sDraftField(c.Key("n1-mr-devname"), p, &st.name, stored, title, autoName); ok {
+				a.n1SaveDeviceName(v)
 			}
-			var icon *ui.SVG
-			spin := false
-			label := T("settings.mobileRelay.deviceNameSave", "Save")
-			switch {
-			case st.nameSaving:
-				icon, spin = siMobileRelayLoaderCircle, true
-			case st.nameSaved != 0:
-				icon, label = siMobileRelayCheck, T("settings.mobileRelay.deviceNameSaved", "Saved")
-			}
-			if g5Button(c.Key("n1-mr-devname-save"), p, g5Btn{v: g5Outline, sm: true, icon: icon, iconGap: 4.875, spin: spin,
-				disabled: !dirty || st.nameSaving}, label).Clicked() {
-				a.n1SaveDeviceName()
-			}
-		})
-		ui.Text(c, T("settings.mobileRelay.deviceNameHint", "How your phone and other devices list this computer. Leave empty to use the name from the system.")).
-			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start)
-		if st.nameErr != "" {
-			ui.Text(c, st.nameErr).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).TextAlign(ui.Start)
-		}
+		},
 	})
-	if st.name != prev {
-		st.nameSaved = 0 // onChange: setSaved(false)
-	}
 }
 
-// n1SaveDeviceName is DeviceNameField's save: updateSettings({deviceName})
-// at once, a 2s "Saved".
-func (a *App) n1SaveDeviceName() {
+// n1SaveDeviceName keeps v as this computer's name.
+func (a *App) n1SaveDeviceName(v string) {
 	st := &a.n1.mr
-	stored, _ := a.sw.saved["deviceName"].(string)
-	v := strings.TrimSpace(st.name)
-	if v == strings.TrimSpace(stored) || st.nameSaving || a.client == nil {
+	if st.nameSaving || a.client == nil {
 		return
 	}
 	st.nameSaving, st.nameErr = true, ""
@@ -117,23 +84,12 @@ func (a *App) n1SaveDeviceName() {
 					m["deviceName"] = v
 				}
 			}
-			st.nameGen++
-			gen := st.nameGen
-			st.nameSaved = gen
-			time.AfterFunc(2*time.Second, func() {
-				a.update(func() {
-					if st.nameSaved == gen {
-						st.nameSaved = 0
-					}
-				})
-			})
 		})
 	}()
 }
 
-// n1LanFirewallHint is the lanFirewall note: rounded-md border bg-muted/50
-// px-3 py-2 text-xs muted, space-y-1.5, the allow command in a
-// select-all mono block.
+// n1LanFirewallHint is a Linux firewall in a phone's way, and the command
+// that lets it through (it copies on click).
 func n1LanFirewallHint(c *ui.Context, p *theme.Palette, fw *api.N1MobileRelayLanFirewall) {
 	if fw == nil {
 		return
@@ -143,23 +99,17 @@ func n1LanFirewallHint(c *ui.Context, p *theme.Palette, fw *api.N1MobileRelayLan
 	if fw.Name == "ufw" {
 		cmd = "sudo ufw allow " + port + "/tcp"
 	}
-	ui.Column(c).Gap(sgFieldY).Padding(sgFieldY, sgListItemPad).Radius(swCardRadius).Border(1, p.Border).Background(p.Muted.Alpha(0.5)).Children(func() {
-		ui.Text(c, i18n.T("settings.mobileRelay.firewallHint",
-			"{{name}} is on, so a phone on the same Wi-Fi goes through the relay. Allow TCP {{port}} to connect directly:",
-			"name", fw.Name, "port", fw.Port)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start)
-		ui.Row(c).Children(func() { provCode(c, p, cmd) }) // copies on click
+	sRowOf(c.Key("n1-firewall"), p, sRowSpec{
+		title: i18n.T("settings.mobileRelay.firewallTitle", "Phones on this Wi-Fi go through the relay"),
+		desc:  i18n.T("settings.mobileRelay.firewallHint", "{{name}} blocks TCP {{port}}. To let them connect directly, run:", "name", fw.Name, "port", fw.Port),
+		below: func() { ui.Row(c).Children(func() { provCode(c, p, cmd) }) },
 	})
 }
 
-// n1PairedPhones is PairedPhones with a1b65834: rows keyed by the phone's
-// id, an icon-xs ghost Trash2 on each (hover text-destructive) that opens
-// the remove AlertDialog. refresh reloads the status afterwards.
+// n1PairedPhones is a row for each paired phone, with a trash can that asks
+// first (a1b65834). refresh reloads the status afterwards.
 func (a *App) n1PairedPhones(c *ui.Context, p *theme.Palette, phones *api.MobileRelayPhones, refresh func()) {
 	T := i18n.T
-	if phones == nil || (!phones.ConnectedNow && phones.LastSeenAt == nil && len(phones.Devices) == 0) {
-		mobileRelayPhonesList(c, p, phones) // the dashed "No phone" row
-		return
-	}
 	st := &a.n1.mr
 	justNow := T("settings.mobileRelay.phones.justNow", "just now")
 	unnamed := T("settings.mobileRelay.phones.unnamed", "Your phone")
@@ -193,50 +143,37 @@ func (a *App) n1PairedPhones(c *ui.Context, p *theme.Palette, phones *api.Mobile
 	} else {
 		rows = []row{{name: unnamed, connected: phones.ConnectedNow, lastSeenAt: phones.LastSeenAt}}
 	}
-	ui.Column(c).Radius(swCardRadius).Border(1, p.Border).Children(func() {
-		for i, r := range rows {
-			key := r.id
-			if key == "" {
-				key = "phone-" + strconv.Itoa(i)
-			}
-			el := ui.Row(c.Key(key)).Gap(sgListItemPad).AlignItems(ui.Center).Padding(sgFieldY, sgListItemPad)
-			if i > 0 {
-				el.Border(1, p.Border).BorderWidth(1, 0, 0, 0)
-			}
-			el.Children(func() {
-				ui.Icon(c, siMobileRelaySmartphone).Size(16, 16).TextColor(p.MutedForeground).Shrink(0)
-				ui.Row(c).Grow(1).MinWidth(0).Gap(sgBadgeX).AlignItems(ui.Baseline).Children(func() {
-					ui.Text(c, r.name).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).
-						MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
-					if r.detail != "" {
-						ui.Text(c, r.detail).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
-					}
-				})
-				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Shrink(0).Children(func() {
-					if r.connected {
-						g5Dot(c, g5Green500)
-						ui.Text(c, T("settings.mobileRelay.phones.connectedNow", "Connected now")).FontSize(textXs).FontWeight(500).
-							LineHeight(lhXs).TextColor(p.Foreground)
-					} else if r.lastSeenAt != nil {
-						ui.Text(c, T("settings.mobileRelay.phones.lastSeen", "Last seen {{when}}", "when", mobileRelayLastSeen(*r.lastSeenAt, justNow))).
-							FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-					}
-				})
-				if r.id != "" {
-					if n1WsIconBtn(c.Key("rm"), p, siWsTrash2, T("settings.mobileRelay.phones.remove", "Remove phone"),
-						p.MutedForeground, p.Destructive, n1WsIconXs, 1).Clicked() {
-						st.removeErr = ""
-						st.removeID, st.removeName, st.removeRev = r.id, r.name, r.revocable
-						st.remove.open = true
-					}
-				}
-			})
+	for i, r := range rows {
+		key := r.id
+		if key == "" {
+			key = "phone-" + strconv.Itoa(i)
 		}
-	})
+		it := sItem{name: r.name, sub: r.detail, tail: func() {
+			switch {
+			case r.connected:
+				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
+					g5Dot(c, g5Green500)
+					sValue(c, p, T("settings.mobileRelay.phones.connectedNow", "Connected now"))
+				})
+			case r.lastSeenAt != nil:
+				sValue(c, p, T("settings.mobileRelay.phones.lastSeen", "Last seen {{when}}", "when", mobileRelayLastSeen(*r.lastSeenAt, justNow)))
+			}
+		}}
+		if r.id != "" {
+			it.acts = func(op float32) {
+				if sItemDel(c.Key("rm"), p, siWsTrash2, T("settings.mobileRelay.phones.remove", "Remove phone"), op) {
+					st.removeErr = ""
+					st.removeID, st.removeName, st.removeRev = r.id, r.name, r.revocable
+					st.remove.open = true
+				}
+			}
+		}
+		sItemRow(c, p, key, it)
+	}
 
 	a.g4Modal(c, p, "n1-mr-remove", &st.remove, true, func(panel ui.Element) {
 		desc := T("settings.mobileRelay.phones.removeDescriptionLegacy",
-			"This phone stops getting notifications from this computer. It runs an older Alma that cannot be signed out one by one: update Alma on it, or regenerate the connect code to cut off every paired phone.")
+			"This phone stops getting notifications from this computer. It runs an older Alma that cannot be signed out one by one: update Alma on it, or regenerate the pairing link to cut off every paired phone.")
 		if st.removeRev {
 			desc = T("settings.mobileRelay.phones.removeDescription",
 				"This phone loses access to this computer and stops getting notifications from it. To use it again, scan the pairing code on this page.")

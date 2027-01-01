@@ -47,7 +47,7 @@ internal fun computerMenuItems(app: AppModel, agents: Boolean = false, add: () -
             if (app.agentComputers.size > 1 && app.agentComputers.any { it.first == p.id }) app.agentsComputer = p.id
             if (p.id != app.pairing?.id) app.switchTo(p.id)
         }
-    } + allComputersItem(app, listed && shown.isEmpty()) + MenuItem.Divider + MenuItem("Add a Device", "plus") { add() }
+    } + allComputersItem(app, listed && shown.isEmpty()) + MenuItem.Divider + MenuItem("Add a device", "plus") { add() }
 }
 
 /** Chats are each computer's own, but herdr lists every computer's agents
@@ -65,23 +65,31 @@ private fun allComputersItem(app: AppModel, checked: Boolean): List<MenuItem> =
 
 /** The bar's title. With more than one computer it names the one on screen. */
 @Composable
-fun ComputerTitle(app: AppModel, title: String, device: Boolean = false, agents: Boolean = false, quiet: Boolean = false) {
+fun ComputerTitle(
+    app: AppModel, title: String, device: Boolean = false, agents: Boolean = false, quiet: Boolean = false,
+    /** Said in place of the computer's name: the workspace chosen in it. */
+    chosen: String? = null,
+    face: me.yetone.alma.app.TitleFace? = null,
+    /** After the computers in its menu. */
+    more: List<MenuItem> = emptyList(),
+) {
     var open by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     val several = app.pairings.size > 1
+    val opens = app.pairing != null || more.isNotEmpty()
     // Over herdr's list the title names the computers it lists.
     val listed = if (agents && app.agentComputers.size > 1) app.agentsComputerShown.let { id ->
         if (id.isEmpty()) "All Computers" else app.agentComputers.firstOrNull { it.first == id }?.second
     } else null
     Box {
         RouteTitle(
-            app, listed ?: if (several || device) app.pairing?.title ?: title else title, chevron = app.pairing != null, quiet = quiet,
-            modifier = Modifier.clickable(remember { MutableInteractionSource() }, null, enabled = app.pairing != null) {
+            app, chosen ?: listed ?: if (several || device) app.pairing?.title ?: title else title, chevron = opens, quiet = quiet, face = face,
+            modifier = Modifier.clickable(remember { MutableInteractionSource() }, null, enabled = opens) {
                 Haptics.selection()
                 open = true
             },
         )
-        IosMenu(open, { open = false }, computerMenuItems(app, agents) { adding = true }, offset = DpOffset(0.dp, 30.dp), alignment = if (quiet) Alignment.TopStart else Alignment.TopCenter)
+        IosMenu(open, { open = false }, computerMenuItems(app, agents) { adding = true } + (if (more.isEmpty()) emptyList() else listOf(MenuItem.Divider) + more), offset = DpOffset(0.dp, 30.dp), alignment = if (quiet) Alignment.TopStart else Alignment.TopCenter)
     }
     if (adding) AddDeviceSheet(app) { adding = false }
 }

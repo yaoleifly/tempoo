@@ -125,6 +125,51 @@ func TestG159LeadNodeOps(t *testing.T) {
 	}
 }
 
+func TestG159DeleteLeadChild(t *testing.T) {
+	s := newG159Server(t)
+	reg := router.New("")
+	var got []string
+	status, answer := 0, ""
+	fake := func(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
+		got = append(got, r.Method+" "+r.URL.Path+" "+string(body))
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(answer))
+		return nil
+	}
+	reg.Handle(http.MethodDelete, "/api/threads/:id", "", false, fake)
+	reg.Handle(http.MethodPost, "/api/herdr/delete", "", true, fake)
+	s.Registry = reg
+	s.setEarlyReady()
+	h := &leadHost{s: s}
+	for _, c := range []struct {
+		ref    string
+		status int
+		answer string
+		fails  string
+	}{
+		{"alma:t1", 204, "", ""},
+		{"alma:t1", 404, `{"error":"Thread not found"}`, ""}, // gone already
+		{"alma:t1", 500, `{"error":"disk full"}`, "disk full"},
+		{"herdr:w1:p1", 200, `{"ok":true,"removed":[]}`, ""},
+		{"herdr:w1:p1", 200, `{"error":{"code":"not_found","message":"no herdr chat w1:p1"}}`, ""},
+		{"herdr:w1:p1", 502, `{"error":{"code":"herdr_unavailable","message":"herdr is not running"}}`, "herdr is not running"},
+		{"herdr:w1:p1", 502, ``, "herdr did not answer"},
+	} {
+		got, status, answer = nil, c.status, c.answer
+		err := h.DeleteLeadChild(context.Background(), lead.ParseRef(c.ref))
+		if (err == nil) != (c.fails == "") || err != nil && err.Error() != c.fails {
+			t.Errorf("%s %d %s: %v", c.ref, c.status, c.answer, err)
+		}
+		want := "DELETE /api/threads/t1 "
+		if c.ref != "alma:t1" {
+			want = `POST /api/herdr/delete {"pane":"w1:p1"}`
+		}
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("%s asked %q", c.ref, got)
+		}
+	}
+}
+
 func TestG159LeadErrStatus(t *testing.T) {
 	for _, c := range []struct {
 		err  error

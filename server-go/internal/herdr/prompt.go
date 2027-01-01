@@ -209,9 +209,20 @@ func stepsTo(p *pendingPrompt, row int) (int, bool) {
 	return row - *p.cursor, true
 }
 
+// writeInOpen is what agy's write-in field says while it is empty: the row
+// is "Write-in..." until Enter, or its number, opens the field.
+const writeInOpen = "Write-in reply"
+
+// isWriteIn: agy's own row for the user's words. Claude Code's "Type
+// something" takes them as soon as the cursor is on it; here Enter opens a
+// field first, and until then letters are dropped and a digit picks a row.
+func isWriteIn(label string) bool {
+	return label == "Write-in..." || label == "Write-in…" || strings.HasPrefix(label, writeInOpen)
+}
+
 func isFreeText(p *pendingPrompt, i int) bool {
 	option := p.options[i]
-	if strings.HasPrefix(option.label, "Type something") {
+	if strings.HasPrefix(option.label, "Type something") || isWriteIn(option.label) {
 		return true
 	}
 	if p.submit == nil || option.checked == nil {
@@ -691,8 +702,9 @@ func inputBoxBelow(lines []string, end int) bool {
 	return false
 }
 
-// agyTaskRe is AGY_TASK: a row of agy's background tasks.
-var agyTaskRe = lazyre.New(`^[●○◉◌•]` + jsS + `*\[[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?\]` + jsS)
+// agyTaskRe is AGY_TASK: a row of agy's panel under its input box (background
+// tasks, subagents, swarm status, or overflow "↓ 1 more").
+var agyTaskRe = lazyre.New(`^(?:[●○◉◌•](?:` + jsS + `|\[[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?\]` + jsS + `)|[↑↓]` + jsS + `+[0-9]+` + jsS + `+more\b)`)
 
 // underInputBox is underInputBox: the hint row h is the footer of the
 // agent's input box.
@@ -716,7 +728,7 @@ func underInputBox(lines []string, h int) bool {
 	}
 	for panels := 0; bottom >= 0 && panels < 3; panels++ {
 		top := -1
-		for i := bottom - 1; i >= 0 && bottom-i <= 10; i-- {
+		for i := bottom - 1; i >= 0 && bottom-i <= 16; i-- {
 			if isRule(trim(lines[i])) {
 				top = i
 				break
@@ -1039,11 +1051,13 @@ func promptContextOf(raw []string, q int) *promptContext {
 	return c
 }
 
-// answerStep is {keys} or {text}.
+// answerStep is {keys}, {text}, or {until}: words the screen must show
+// before the steps after it go.
 type answerStep struct {
 	keys   []string
 	text   string
 	isText bool
+	until  string
 }
 
 // answerSteps is the keys that answer a choice on screen; a non-empty
@@ -1081,6 +1095,17 @@ func answerSteps(p *pendingPrompt, option int, text *string, submit bool) ([]ans
 		}
 		if words == "" {
 			return nil, "option " + strconv.Itoa(n) + " takes your own words: pass --text"
+		}
+		if isWriteIn(opt.label) {
+			typed := []answerStep{{text: words, isText: true}, {keys: []string{"enter"}}}
+			if strings.HasPrefix(opt.label, writeInOpen) {
+				return typed, ""
+			}
+			open := answerStep{text: opt.number, isText: true}
+			if ok {
+				open = answerStep{keys: append(moveKeys(steps), "enter")}
+			}
+			return append([]answerStep{open, {until: writeInOpen}}, typed...), ""
 		}
 		if !ok {
 			return nil, blind
@@ -1171,13 +1196,13 @@ func trustChoice(lines []string) *pendingPrompt {
 }
 
 var (
-	trustYesRe  = lazyre.New(`^(?:[❯›>]` + jsS + `*)?1\.` + jsS + `+Yes\b`)
+	trustYesRe  = lazyre.New(`^(?:[❯›>]` + jsS + `*)?1\.` + jsS + `+(?:Yes|Trust folder)\b`)
 	trustWordRe = lazyre.New(`\btrust\b`)
 	trustWhatRe = lazyre.New(`\b(folder|files|directory|contents|project|workspace)\b`)
 )
 
 // trustPrompt is the question of a "do you trust this folder?" screen, ""
-// for none.
+// for none. (CodeBuddy's first choice is "1. Trust folder only (blog)".)
 func trustPrompt(screen string) string {
 	var rows []string
 	for _, l := range strings.Split(screen, "\n") {

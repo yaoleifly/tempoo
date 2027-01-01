@@ -298,7 +298,7 @@ func TestMoveToUncategorizedMenu(t *testing.T) {
 	tt.SetScale(2)
 	mvFrames(tt, 3)
 	sub := mvOpenSub(t, tt, a, "Harbor notes")
-	u := sub("Uncategorized")
+	u := sub("Chats")
 	if l := sub("Lantern"); u.Y <= l.Y {
 		t.Fatalf("Uncategorized %v is not below the projects (Lantern %v)", u, l)
 	}
@@ -325,7 +325,7 @@ func TestMoveToUncategorizedMenu(t *testing.T) {
 	mvFrames(tt, 10)
 	mvOpenSub(t, tt, a, "Loose chat")
 	m, _ := tt.Find("Move to project")
-	for _, r := range tt.FindAll("Uncategorized") {
+	for _, r := range tt.FindAll("Chats") {
 		if r.X > m.X+m.W-8 {
 			t.Fatal("Uncategorized offered to a thread in no project")
 		}
@@ -349,7 +349,7 @@ func TestMoveToUncategorizedSelection(t *testing.T) {
 		if a.sb.subOpen != "bmove" {
 			t.Fatalf("%s: submenu %q", mode, a.sb.subOpen)
 		}
-		u := sub("Uncategorized")
+		u := sub("Chats")
 		a.toasts = nil
 		mvFrames(tt, 2)
 		mvShot(t, tt, "move-to-uncategorized-selection"+mode)

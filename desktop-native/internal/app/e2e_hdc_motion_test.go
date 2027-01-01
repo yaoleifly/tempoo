@@ -12,10 +12,12 @@ package app
 import (
 	"encoding/json"
 	"image"
+	"image/png"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -43,6 +45,9 @@ func (m *hdcMoE2E) sentKeys() []string {
 	defer m.keysMu.Unlock()
 	return append([]string(nil), m.keys...)
 }
+
+// hdcMoMux adds routes to hdcMoSetup's host.
+var hdcMoMux func(*http.ServeMux)
 
 // hdcMoSetup is hdcE2ESetup with a herdr host whose chat socket sends what
 // the test feeds it.
@@ -84,6 +89,9 @@ func hdcMoSetup(t *testing.T) *hdcMoE2E {
 		}
 		js(w, map[string]any{"result": map[string]any{"read": map[string]any{"text": fx.Screens["p1"]}}})
 	})
+	if hdcMoMux != nil {
+		hdcMoMux(mux)
+	}
 	mux.HandleFunc("/ws/herdr/chat", func(w http.ResponseWriter, r *http.Request) {
 		c, err := websocket.Accept(w, r, nil)
 		if err != nil {
@@ -120,6 +128,9 @@ func hdcMoSetup(t *testing.T) *hdcMoE2E {
 			ui.Column(c.Key("hdc-e2e-main")).Fill().Padding(39, 0, 0, 266).Children(func() {
 				a.hdcPane(c, pl)
 			})
+			if hdcE2EToasts {
+				a.toastCards(c, pl)
+			}
 		})
 	}
 	hdcSeedFavicon(t)
@@ -647,6 +658,138 @@ func TestE2EHdcQueuedSendNow(t *testing.T) {
 	if got := m.sentKeys(); len(got) != 1 {
 		t.Fatalf("a second press sent again: %q", got)
 	}
+}
+
+// TestE2EHdcQueuedEdit: Edit on the queued stack takes what waits back out of
+// the agent and puts it in the box, ahead of what was typed there.
+func TestE2EHdcQueuedEdit(t *testing.T) {
+	var mu sync.Mutex
+	var took []string
+	answer := map[string]any{"ok": true, "text": "Then run teh tests\nAnd bump the version"}
+	hdcMoMux = func(mux *http.ServeMux) {
+		mux.HandleFunc("/api/herdr/queue/take", func(w http.ResponseWriter, r *http.Request) {
+			var body map[string]string
+			json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			defer mu.Unlock()
+			took = append(took, body["pane_id"])
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(answer)
+		})
+		mux.HandleFunc("/api/herdr/file", func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("path") != "/data/uploads/1.png" {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "image/png")
+			png.Encode(w, image.NewNRGBA(image.Rect(0, 0, 8, 8)))
+		})
+	}
+	hdcE2EToasts = true
+	t.Cleanup(func() { hdcMoMux, hdcE2EToasts = nil, false })
+	m := hdcMoSetup(t)
+	m.open(t)
+	say := func(name string, editable ...any) {
+		t.Helper()
+		var q []any
+		for i, text := range []string{"Then run teh tests", "And bump the version"}[:len(editable)] {
+			e := map[string]any{"id": "q" + string(rune('1'+i)), "text": text}
+			if editable[i] == true {
+				e["editable"] = true
+			}
+			q = append(q, e)
+		}
+		m.send(t, name, map[string]any{"type": "queued", "queued": q}, func(st herdr.ChatState) bool {
+			return len(st.Queued) == len(q) && !slices.ContainsFunc(st.Queued, func(x herdr.QueuedMessage) bool { return x.Editable != (editable[0] == true) && x.ID == "q1" })
+		})
+	}
+	// The queue's own Edit, beside Send now: a tool in the chat has the name too.
+	edit := func() (ui.Rect, bool) {
+		if now, ok := m.tt.Find("Send now"); ok {
+			for _, r := range m.tt.FindAll("Edit") {
+				if r.X > now.X && r.Y < now.Y+now.H && r.Y+r.H > now.Y {
+					return r, true
+				}
+			}
+		}
+		return ui.Rect{}, false
+	}
+	shown := func() bool { _, ok := edit(); return ok }
+	press := func() {
+		t.Helper()
+		r, ok := edit()
+		if !ok {
+			t.Fatal("no Edit to press")
+		}
+		m.tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	}
+	count := func() int { mu.Lock(); defer mu.Unlock(); return len(took) }
+
+	// A host that doesn't say so can't: no Edit. Nor with one that is stuck.
+	say("old host", false, false)
+	m.until(t, "send now shown", func() bool { return m.tt.HasText("Send now") })
+	if shown() {
+		t.Fatal("Edit on a queue that can't be taken back")
+	}
+	say("one stuck", true, false)
+	m.idle(100 * time.Millisecond)
+	if shown() {
+		t.Fatal("Edit on a queue with a message that can't be taken back")
+	}
+
+	say("both", true, true)
+	m.until(t, "edit shown", shown)
+	d := m.a.hdcSt().draft(m.a.hdcSt().pane(hdcTestSelect(nil)).key)
+	d.text = "half a thought"
+	m.idle(100 * time.Millisecond)
+	shot(t, m.tt, "queued-edit")
+	press()
+	m.until(t, "the words in the box", func() bool { return d.text != "half a thought" })
+	if want := "Then run teh tests\nAnd bump the version\n\nhalf a thought"; d.text != want || d.sending || count() != 1 || took[0] != "p1" {
+		t.Fatalf("box %q, sending %v, took %v", d.text, d.sending, took)
+	}
+	say("gone")
+	m.idle(400 * time.Millisecond)
+	if m.tt.HasText("2 queued") {
+		t.Fatal("still shown as queued")
+	}
+	shot(t, m.tt, "queued-edit-box")
+	m.tt.Type("!")
+	m.idle(100 * time.Millisecond)
+	if !strings.HasPrefix(d.text, "Then run teh tests\nAnd bump the version!") {
+		t.Fatalf("the caret isn't at the end of what came back: %q", d.text)
+	}
+
+	// The files sent with them are attached again.
+	mu.Lock()
+	answer = map[string]any{"ok": true, "text": "", "attachments": []any{"/data/uploads/1.png", "/data/uploads/2/notes on it.pdf"}}
+	mu.Unlock()
+	was := d.text
+	say("with files", true, true)
+	m.until(t, "edit back", shown)
+	press()
+	m.until(t, "the files in the box", func() bool { return len(d.atts) == 2 && d.atts[0].thumb != nil })
+	if d.text != was || !d.canSend() || hdcJoinMessage(d.atts, "x") != `/data/uploads/1.png "/data/uploads/2/notes on it.pdf" x` {
+		t.Fatalf("box %q, sends %q", d.text, hdcJoinMessage(d.atts, "x"))
+	}
+	say("gone too")
+	m.idle(400 * time.Millisecond)
+	shot(t, m.tt, "queued-edit-files")
+
+	// Taken in just before: the box stays as it is, and a word says why.
+	mu.Lock()
+	answer = map[string]any{"error": map[string]any{"code": "queue_empty", "message": "x"}}
+	mu.Unlock()
+	say("again", true, true)
+	m.until(t, "edit back", shown)
+	press()
+	m.until(t, "said", func() bool {
+		return slices.ContainsFunc(m.tt.Texts(), func(s string) bool { return strings.HasPrefix(s, "The agent already has this message") })
+	})
+	if d.text != was || len(d.atts) != 2 || d.sending {
+		t.Fatalf("box %q, sending %v", d.text, d.sending)
+	}
+	shot(t, m.tt, "queued-edit-late")
 }
 
 // TestE2EHdcAgyQueuedSendNow: agy's waiting messages carry the key its

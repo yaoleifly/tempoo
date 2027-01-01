@@ -201,6 +201,9 @@ struct LeadSheet: View {
     @State private var goalLoaded = false
     @FocusState private var goalFocused: Bool
     @State private var archivedShown = false
+    /// The thread Delete asks about; kept while the alert leaves.
+    @State private var deleting: LeadChild?
+    @State private var deleteAsked = false
     /// Lead mode as last switched here, until the server agrees.
     @State private var modeOverride: Bool?
 
@@ -282,6 +285,12 @@ struct LeadSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(String(localized: "Done")) { saveGoal(); dismiss() }
                 }
+            }
+            .alert(LeadDelete.title(deleting), isPresented: $deleteAsked, presenting: deleting) { c in
+                Button(String(localized: "Delete"), role: .destructive) { Task { await model.delete(c) } }
+                Button(String(localized: "Cancel"), role: .cancel) {}
+            } message: { c in
+                Text(LeadDelete.message(c))
             }
             .alert(String(localized: "lead.failed", defaultValue: "Couldn't change the lead"),
                    isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
@@ -404,7 +413,26 @@ struct LeadSheet: View {
                     ? Label(String(localized: "lead.unarchive", defaultValue: "Unarchive"), systemImage: "tray.and.arrow.up")
                     : Label(String(localized: "Archive"), systemImage: "archivebox")
             }
+            if c.deletable {
+                Button(role: .destructive) { deleting = c; deleteAsked = true } label: {
+                    Label(String(localized: "lead.delete", defaultValue: "Delete…"), systemImage: "trash")
+                }
+            }
         }
+    }
+}
+
+/// What a thread's Delete asks.
+enum LeadDelete {
+    static func title(_ c: LeadChild?) -> String {
+        let name = c.map { Lead.untitled($0.title) } ?? ""
+        return String(localized: "lead.delete.title", defaultValue: "Delete \(name)?")
+    }
+
+    static func message(_ c: LeadChild) -> String {
+        c.isAlma
+            ? String(localized: "lead.delete.alma", defaultValue: "It moves to Recently Deleted, where you can restore it within 30 days.")
+            : String(localized: "lead.delete.agent", defaultValue: "The agent quits and the chat leaves Alma, its archive and past sessions included.")
     }
 }
 

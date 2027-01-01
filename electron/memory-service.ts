@@ -926,7 +926,7 @@ Prefer keeping the store clean: when the new memory adds no genuinely new inform
                     this.db!.update(memories).set({ metadata: updatedMetadata, updatedAt: now }).where(eq(memories.id, memory.id)).run();
                 }
             });
-            tx();
+            tx.immediate();
         }
 
         return results;

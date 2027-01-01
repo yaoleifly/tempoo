@@ -180,6 +180,12 @@ final class AlmaAPI: Sendable {
         DesktopUpdate(try check(await backend.get("/api/update/status")).json)
     }
 
+    /// How the computer's sign-in to the relay stands (GET
+    /// /api/mobile-relay/sign-in); 404 from an Alma before 0.4.3192.
+    func relaySignIn() async throws -> RelaySignIn? {
+        RelaySignIn(try check(await backend.get("/api/mobile-relay/sign-in")).json)
+    }
+
     /// Has the computer's updater look for a new version now (POST
     /// /api/update/check): update-available (its download may start on its
     /// own), update-not-available, update-downloaded, or error with why.
@@ -857,6 +863,33 @@ final class AlmaAPI: Sendable {
         var path = u.path
         if let q = u.query { path += "?\(q)" }
         return path
+    }
+
+    // MARK: Smart Categories
+
+    func smartCategories() async throws -> SmartCategoriesState {
+        SmartCategoriesState(try check(await backend.get("/api/smart-categories")).json)
+    }
+
+    func classifySmartCategories(mode: String = "incremental", language: String = "") async throws -> SmartCategoriesState {
+        var obj: [String: JSONValue] = ["mode": .string(mode)]
+        if !language.isEmpty { obj["language"] = .string(language) }
+        return SmartCategoriesState(try check(await backend.post("/api/smart-categories/classify", json: .object(obj))).json)
+    }
+
+    func assignSmartCategory(threadId: String, categoryId: String) async throws -> SmartCategoriesState {
+        let body: JSONValue = .object(["assign": .object(["id": .string(threadId), "categoryId": .string(categoryId)])])
+        return SmartCategoriesState(try check(await backend.put("/api/smart-categories", json: body)).json)
+    }
+
+    func renameSmartCategory(id: String, name: String) async throws -> SmartCategoriesState {
+        let body: JSONValue = .object(["rename": .object(["id": .string(id), "name": .string(name)])])
+        return SmartCategoriesState(try check(await backend.put("/api/smart-categories", json: body)).json)
+    }
+
+    func removeSmartCategory(id: String) async throws -> SmartCategoriesState {
+        let body: JSONValue = .object(["remove": .object(["id": .string(id)])])
+        return SmartCategoriesState(try check(await backend.put("/api/smart-categories", json: body)).json)
     }
 }
 

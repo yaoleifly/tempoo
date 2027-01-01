@@ -23,6 +23,8 @@ func init() {
 		"chat.maxTurnCostUsd":                 0.0,
 		"chat.acpIdleTimeoutMinutes":          10.0,
 		"chat.acpMaxIdleSessions":             4.0,
+		"chat.codexEphemeralChats":            false,
+		"chat.codexEphemeralScheduled":        false,
 		"chat.streamResponse":                 true,
 		"chat.showTokenUsage":                 true,
 		"chat.enableMarkdown":                 true,
@@ -105,22 +107,24 @@ var (
 
 // chatAdvancedAnchors are the rows inside Chat's Advanced fold.
 var chatAdvancedAnchors = map[string]bool{
-	"settings-chat-agent-follow-up":  true,
-	"settings-chat-max-turn-minutes": true,
-	"settings-chat-max-turn-cost":    true,
-	"settings-chat-acp-idle-timeout": true,
-	"settings-chat-acp-max-idle":     true,
-	"settings-chat-image-offload":    true,
-	"settings-chat-fallback-models":  true, // settings_fallback.go
-	"settings-chat-single-dollar":    true,
-	"settings-chat-infographic":      true,
-	"settings-chat-companion":        true,
-	"settings-chat-browser-pip":      true,
-	"settings-chat-browser-pip-top":  true,
-	"settings-chat-hashline-edit":    true,
-	"settings-chat-unpicked-skills":  true,
-	"settings-chat-pick-wait":        true,
-	"settings-chat-live-model":       true, // lt_settings.go
+	"settings-chat-agent-follow-up":           true,
+	"settings-chat-max-turn-minutes":          true,
+	"settings-chat-max-turn-cost":             true,
+	"settings-chat-acp-idle-timeout":          true,
+	"settings-chat-acp-max-idle":              true,
+	"settings-chat-codex-ephemeral-chats":     true,
+	"settings-chat-codex-ephemeral-scheduled": true,
+	"settings-chat-image-offload":             true,
+	"settings-chat-fallback-models":           true, // settings_fallback.go
+	"settings-chat-single-dollar":             true,
+	"settings-chat-infographic":               true,
+	"settings-chat-companion":                 true,
+	"settings-chat-browser-pip":               true,
+	"settings-chat-browser-pip-top":           true,
+	"settings-chat-hashline-edit":             true,
+	"settings-chat-unpicked-skills":           true,
+	"settings-chat-pick-wait":                 true,
+	"settings-chat-live-model":                true, // lt_settings.go
 }
 
 // ChatSettings.tsx as grouped rows (after T3Code's settings): Responses,
@@ -132,14 +136,14 @@ func (a *App) settingsChat(c *ui.Context, p *theme.Palette) {
 	sgStack(c, func() {
 		a.chatNewChats(c, p) // settings_newchat.go
 		sGroup(c.Key("responses"), p, T("settings.groups.responses", "Responses"), func() {
-			chatSwitch(c, p, s, "settings-chat-streaming", "chat.streamResponse", T("settings.enableStreamingResponse", "Enable Streaming Response"), "", false, nil)
-			chatSwitch(c, p, s, "settings-chat-markdown", "chat.enableMarkdown", T("settings.enableMarkdownRendering", "Enable Markdown Rendering"), "", false, nil)
-			chatSwitch(c, p, s, "settings-chat-token-usage", "chat.showTokenUsage", T("settings.chat.showTokenUsage", "Show Token Usage"), "", false, nil)
+			chatSwitch(c, p, s, "settings-chat-streaming", "chat.streamResponse", T("settings.enableStreamingResponse", "Enable streaming response"), "", false, nil)
+			chatSwitch(c, p, s, "settings-chat-markdown", "chat.enableMarkdown", T("settings.enableMarkdownRendering", "Enable Markdown rendering"), "", false, nil)
+			chatSwitch(c, p, s, "settings-chat-token-usage", "chat.showTokenUsage", T("settings.chat.showTokenUsage", "Show token usage"), "", false, nil)
 			chatToolCallsRow(c, p, s)
 			chatSwitch(c, p, s, "settings-chat-collapse-reasoning", "chat.autoCollapseReasoning",
 				T("settings.chat.autoCollapseReasoning", "Fold thinking"), "", false, nil)
 			chatSwitch(c, p, s, "settings-chat-suggestions", "chat.autoSuggestions.enabled",
-				T("settings.chat.autoSuggestions.enable", "Enable Quick Reply Suggestions"), "", false, func(v bool) {
+				T("settings.chat.autoSuggestions.enable", "Enable quick reply suggestions"), "", false, func(v bool) {
 					chatSetIn(s, "chat.autoSuggestions", []string{"enabled"}, "enabled", v)
 				})
 			chatSwitch(c, p, s, "settings-chat-new-chat-suggestions", "chat.showNewChatSuggestions",
@@ -148,6 +152,11 @@ func (a *App) settingsChat(c *ui.Context, p *theme.Palette) {
 				T("settings.chat.incognitoByDefault", "Start new chats in incognito"), "", false, nil)
 			chatSwitch(c, p, s, "settings-chat-open-links", "chat.openLinksInApp", T("settings.chat.openLinksInApp", "Open links in the built-in browser"),
 				T("settings.chatShort.openLinks", "Cmd/Ctrl+click still opens the system browser"), false, nil)
+			// copy_on_select.go
+			chatSwitch(c, p, s, "settings-chat-copy-on-select", "chat.copyOnSelect", T("settings.chat.copyOnSelect", "Copy text as you select it"),
+				T("settings.chatShort.copyOnSelect", "In chats and terminals, letting go of the mouse copies the selection"), false, nil)
+			chatSwitch(c, p, s, "settings-chat-click-code", "chat.clickCodeToCopy", T("settings.chat.clickCodeToCopy", "Click inline code to copy it"),
+				T("settings.chatShort.clickCodeToCopy", "Cmd/Ctrl+click opens the file or link instead"), false, nil)
 			chatSelectRow(c, p, s, "chat.followUpBehavior", "settings.chat.followUpBehavior", "queue", "steer")
 		})
 		a.chatLiveTranslate(c.Key("live-translate"), p) // lt_settings.go
@@ -243,15 +252,27 @@ func chatSelectRow(c *ui.Context, p *theme.Palette, s *settingsWindow, path, key
 		}}))
 }
 
-// chatSliderRow is a row whose control is a 140-wide slider and its value.
-func chatSliderRow(c *ui.Context, p *theme.Palette, anchor, title, desc, shown string, v, lo, hi, step float64, reset func(), set func(float64)) {
-	a2Mark(c, p, anchor, sRowOf(c.Key(anchor), p, sRowSpec{title: title, desc: desc, reset: reset, control: func() {
-		ui.Column(c).Width(140).Children(func() {
-			if nv, ok := g2Slider(c.Key("slider"), p, v, lo, hi, step); ok {
-				set(nv)
-			}
+// chatSliderRow is sSliderRow for a setting with an anchor and a reset.
+func chatSliderRow(c *ui.Context, p *theme.Palette, anchor, title string, v, lo, hi, step float64, show func(float64) string, reset func(), set func(float64)) {
+	a2Mark(c, p, anchor, sRowOf(c.Key(anchor), p, sRowSpec{title: title, reset: reset, control: func() {
+		if nv, ok := sSlider(c, p, title, v, lo, hi, step, show); ok {
+			set(nv)
+		}
+	}}))
+}
+
+// chatNumRow is a whole number at path as a row, unset while there is none.
+func chatNumRow(c *ui.Context, p *theme.Palette, s *settingsWindow, anchor, path, title, desc, unit string, unset float64, lo, hi int) {
+	a2Mark(c, p, anchor, sRowOf(c.Key(anchor), p, sRowSpec{title: title, desc: desc, reset: s.resetFor(path), control: func() {
+		var v int
+		var ok bool
+		sNumUnit(c, p, unit, float64(hi), func() (in ui.Element) {
+			in, v, ok = g2NumberField(s, c, p, path, int(chatNum(s, path, unset)), lo, hi)
+			return in.Label(title)
 		})
-		ui.Text(c, shown).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Width(42).TextAlign(ui.End)
+		if ok {
+			s.set(path, float64(v))
+		}
 	}}))
 }
 
@@ -266,61 +287,41 @@ func (a *App) chatAdvanced(c *ui.Context, p *theme.Palette) {
 	// or chat.maxTokens (the output cap is worked out per model), so the
 	// two rows changed nothing (Discord: Ian).
 	// Run limits (server-go turns/runlimits.go, Discord: Lifesign): 0 = none.
-	a2Mark(c, p, "settings-chat-max-turn-minutes", sRowOf(c.Key("max-turn-minutes"), p, sRowSpec{
-		title: T("settings.chat.maxTurnMinutes", "Turn time limit (minutes)"), desc: T("settings.chat.runLimitDesc", "0 = no limit"), reset: s.resetFor("chat.maxTurnMinutes"),
-		control: func() {
-			ui.Box(c).Width(104).Children(func() {
-				if v, ok := g2NumberField(s, c, p, "maxTurnMinutes", int(chatNum(s, "chat.maxTurnMinutes", 0)), 0, 1440); ok {
-					s.set("chat.maxTurnMinutes", float64(v))
-				}
-			})
-		}}))
+	mins := T("settings.cron.minutes", "minutes")
+	noLimit := T("settings.chat.runLimitDesc", "0 = no limit. The turn ends after its current step.")
+	chatNumRow(c, p, s, "settings-chat-max-turn-minutes", "chat.maxTurnMinutes", T("settings.chat.maxTurnMinutes", "Turn time limit"), noLimit, mins, 0, 0, 1440)
 	a2Mark(c, p, "settings-chat-max-turn-cost", sRowOf(c.Key("max-turn-cost"), p, sRowSpec{
-		title: T("settings.chat.maxTurnCostUsd", "Turn cost limit (USD)"), desc: T("settings.chat.runLimitDesc", "0 = no limit"), reset: s.resetFor("chat.maxTurnCostUsd"),
+		title: T("settings.chat.maxTurnCostUsd", "Turn cost limit"), desc: noLimit, reset: s.resetFor("chat.maxTurnCostUsd"),
 		control: func() {
-			ui.Box(c).Width(104).Children(func() {
-				if v, ok := g2DecimalField(s, c, p, "maxTurnCostUsd", chatNum(s, "chat.maxTurnCostUsd", 0), 0, 10000); ok {
-					s.set("chat.maxTurnCostUsd", v)
-				}
+			var v float64
+			var ok bool
+			sNumUnit(c, p, "USD", 10000, func() (in ui.Element) {
+				in, v, ok = g2DecimalField(s, c, p, "maxTurnCostUsd", chatNum(s, "chat.maxTurnCostUsd", 0), 0, 10000)
+				return in
 			})
+			if ok {
+				s.set("chat.maxTurnCostUsd", v)
+			}
 		}}))
 	// ACP agents' idle reaper (server-go acpsession, Discord: zkliang).
-	a2Mark(c, p, "settings-chat-acp-idle-timeout", sRowOf(c.Key("acp-idle-timeout"), p, sRowSpec{
-		title: T("settings.chat.acpIdleTimeoutMinutes", "ACP agent idle timeout (minutes)"), desc: T("settings.chat.acpIdleTimeoutDesc", ""),
-		reset: s.resetFor("chat.acpIdleTimeoutMinutes"),
-		control: func() {
-			ui.Box(c).Width(104).Children(func() {
-				if v, ok := g2NumberField(s, c, p, "acpIdleTimeoutMinutes", int(chatNum(s, "chat.acpIdleTimeoutMinutes", 10)), 1, 1440); ok {
-					s.set("chat.acpIdleTimeoutMinutes", float64(v))
-				}
-			})
-		}}))
-	a2Mark(c, p, "settings-chat-acp-max-idle", sRowOf(c.Key("acp-max-idle"), p, sRowSpec{
-		title: T("settings.chat.acpMaxIdleSessions", "Idle ACP agents kept"), reset: s.resetFor("chat.acpMaxIdleSessions"),
-		control: func() {
-			ui.Box(c).Width(104).Children(func() {
-				if v, ok := g2NumberField(s, c, p, "acpMaxIdleSessions", int(chatNum(s, "chat.acpMaxIdleSessions", 4)), 1, 32); ok {
-					s.set("chat.acpMaxIdleSessions", float64(v))
-				}
-			})
-		}}))
+	chatNumRow(c, p, s, "settings-chat-acp-idle-timeout", "chat.acpIdleTimeoutMinutes", T("settings.chat.acpIdleTimeoutMinutes", "ACP agent idle timeout"),
+		T("settings.chat.acpIdleTimeoutDesc", ""), mins, 10, 1, 1440)
+	chatNumRow(c, p, s, "settings-chat-acp-max-idle", "chat.acpMaxIdleSessions", T("settings.chat.acpMaxIdleSessions", "Idle ACP agents kept"), "", "", 4, 1, 32)
+	// Codex (ACP) keeps the session in memory only (server-go codexEphemeral).
+	chatSwitch(c, p, s, "settings-chat-codex-ephemeral-chats", "chat.codexEphemeralChats",
+		T("settings.chat.codexEphemeralChats", "Temporary Codex sessions in chats"),
+		T("settings.chat.codexEphemeralDesc", "Codex (ACP) saves nothing in ~/.codex/sessions; the chat stays in Alma. Needs codex-acp 2.17 or later"), false, nil)
+	chatSwitch(c, p, s, "settings-chat-codex-ephemeral-scheduled", "chat.codexEphemeralScheduled",
+		T("settings.chat.codexEphemeralScheduled", "Temporary Codex sessions in scheduled tasks"), "", false, nil)
 	// imageOffload.ts: at this many images the oldest half go as paths; 0 never (Discord: flydreamu2).
-	a2Mark(c, p, "settings-chat-image-offload", sRowOf(c.Key("image-offload"), p, sRowSpec{
-		title: T("settings.chat.imageOffloadAt", "Images kept in a request"), desc: T("settings.chat.imageOffloadDesc", ""),
-		reset: s.resetFor("chat.imageOffloadAt"),
-		control: func() {
-			ui.Box(c).Width(104).Children(func() {
-				if v, ok := g2NumberField(s, c, p, "imageOffloadAt", int(chatNum(s, "chat.imageOffloadAt", 16)), 0, 500); ok {
-					s.set("chat.imageOffloadAt", float64(v))
-				}
-			})
-		}}))
+	chatNumRow(c, p, s, "settings-chat-image-offload", "chat.imageOffloadAt", T("settings.chat.imageOffloadAt", "Images kept in a request"),
+		T("settings.chat.imageOffloadDesc", ""), "", 16, 0, 500)
 	// Both need Markdown rendering: dim while it is off.
 	md := !s.on("chat.enableMarkdown")
 	chatSwitch(c, p, s, "settings-chat-single-dollar", "chat.singleDollarTextMath",
-		T("settings.chat.singleDollarTextMath", "Render Single Dollar Sign Math"), T("settings.chatShort.singleDollar", "Inline math like $x = y$"), md, nil)
+		T("settings.chat.singleDollarTextMath", "Render single dollar sign math"), T("settings.chatShort.singleDollar", "Inline math like $x = y$"), md, nil)
 	chatSwitch(c, p, s, "settings-chat-infographic", "chat.infographicEnabled",
-		T("settings.chat.infographicEnabled", "Enable Infographic Visualization"), T("settings.chatShort.infographic", "Encourage the AI to draw visualizations"), md, nil)
+		T("settings.chat.infographicEnabled", "Enable infographic visualization"), T("settings.chatShort.infographic", "Encourage the AI to draw visualizations"), md, nil)
 	// Off: a plain assistant, no emotion/fatigue/selfie/personality-growth
 	// prompts in chats (turn-prompt.ts companionOff, Discord: flydreamu2).
 	chatSwitch(c, p, s, "settings-chat-companion", "chat.companionEnabled",
@@ -341,13 +342,13 @@ func (a *App) chatAdvanced(c *ui.Context, p *theme.Palette) {
 	// bp_pip_level.go: follows computerUsePipEnabled when unset, so turning
 	// off Picture-in-picture disables browser auto-PiP consistently (Discord: cheng).
 	a2Mark(c, p, "settings-chat-browser-pip", sRowOf(c.Key("chat.browserAutoPip"), p, sRowSpec{
-		title: T("settings.chat.browserAutoPip", "Show picture-in-picture when the AI uses the browser"),
-		desc:  T("settings.chat.browserAutoPipDesc", "When the AI drives the built-in browser and its panel is out of view, a small floating window shows what it is doing. Turn off to stop it popping up; you can still open it by hand."),
+		title: T("settings.chat.browserAutoPip", "Show a floating browser while the AI uses it"),
+		desc:  T("settings.chat.browserAutoPipDesc", "Only while the browser panel is out of view"),
 		reset: s.resetFor("chat.browserAutoPip"),
 		control: func() {
 			on := bpBrowserAutoPipOn(s.raw("chat.browserAutoPip"), s.raw("computerUsePipEnabled"))
 			ui.Box(c).Children(func() {
-				if sSwitch(c, p, T("settings.chat.browserAutoPip", "Show picture-in-picture when the AI uses the browser"), on) {
+				if sSwitch(c, p, T("settings.chat.browserAutoPip", "Show a floating browser while the AI uses it"), on) {
 					s.set("chat.browserAutoPip", !on)
 					if on {
 						a.bpPipRetireBrowser()
@@ -444,12 +445,19 @@ func (a *App) chatSelectionActions(c *ui.Context, p *theme.Palette) {
 		pr, _ := m["prompt"].(string)
 		st.labels[i], st.prompts[i] = l, pr
 	}
-	a2Mark(c, p, "settings-chat-selection-actions", sGroup(c, p, T("settings.chat.selectionActions.title", "Ask about selected text"), func() {
-		sBlock(c.Key("body"), p, func() {
-			sDesc(c, p, T("settings.chat.selectionActions.description", ""), 0)
-			remove := -1
-			for i := range acts {
-				ui.Row(c.Key(fmt.Sprint("action-", i))).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
+	a2Mark(c, p, "settings-chat-selection-actions", sGroupActs(c, p, T("settings.chat.selectionActions.title", "Ask about selected text"), "", func() {
+		if len(acts) < chatMaxSelectionActions && sActText(c.Key("add"), p, btnGhost, artXIPlus, T("settings.chat.selectionActions.add", "Add button"), false) {
+			chatSetActions(s, append(acts, map[string]any{"label": "", "prompt": ""}))
+		}
+	}, func() {
+		if len(acts) == 0 {
+			sEmptyRow(c.Key("empty"), p, T("settings.chat.selectionActions.empty", "No buttons yet"), T("settings.chat.selectionActions.description", ""))
+			return
+		}
+		remove := -1
+		for i := range acts {
+			sItemRow(c, p, fmt.Sprint("action-", i), sItem{body: func() {
+				ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
 					ui.Box(c).Width(143).Shrink(0).Children(func() {
 						l := st.labels[i]
 						if g2Input(c.Key("label"), p, &l, T("settings.chat.selectionActions.labelPlaceholder", ""), chatMaxActionLabel).FillWidth().Changed() {
@@ -464,21 +472,16 @@ func (a *App) chatSelectionActions(c *ui.Context, p *theme.Palette) {
 							chatSetActions(s, acts)
 						}
 					})
-					if chatGhostIcon(c.Key("remove"), p, siX, T("common.delete", "Delete"), 19.5, 11.375).Clicked() {
-						remove = i
-					}
 				})
-			}
-			if remove >= 0 {
-				acts = append(acts[:remove:remove], acts[remove+1:]...)
-				chatSetActions(s, acts)
-			}
-			if len(acts) < chatMaxSelectionActions {
-				if sButton(c.Key("add"), p, btnOutlineSm, T("settings.chat.selectionActions.add", "Add button"), false).AlignSelf(ui.Start).Clicked() {
-					chatSetActions(s, append(acts, map[string]any{"label": "", "prompt": ""}))
+			}, acts: func(op float32) {
+				if sItemDel(c.Key("remove"), p, luTrash2, T("common.delete", "Delete"), op) {
+					remove = i
 				}
-			}
-		})
+			}})
+		}
+		if remove >= 0 {
+			chatSetActions(s, append(acts[:remove:remove], acts[remove+1:]...))
+		}
 	}))
 }
 
@@ -489,17 +492,6 @@ func chatWith(m map[string]any, k string, v any) map[string]any {
 	}
 	out[k] = v
 	return out
-}
-
-// chatGhostIcon is Button variant="ghost" size="icon-xs" (size-6) around
-// one icon: hover:bg-muted/50.
-func chatGhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, size, iconSize float32) ui.Element {
-	b := ui.ButtonBase(c).Size(size, size).Shrink(0).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label)
-	if b.Hovered() {
-		b.Background(rowHover(p))
-	}
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() { ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(p.Foreground) })
 }
 
 // chatSynthPresets is SYNTH_PRESETS without 'off', in order.
@@ -518,10 +510,10 @@ func (a *App) chatSound(c *ui.Context, p *theme.Palette) {
 	if preset == "" {
 		preset = "classic"
 	}
-	sGroup(c, p, T("settings.soundEffects", "Sound Effects"), func() {
+	sGroup(c, p, T("settings.soundEffects", "Sound effects"), func() {
 		title := T("settings.chatUi.enableStreamingSoundEffects", "Enable streaming sound effects")
 		a2Mark(c, p, "settings-chat-sound-effects", sRowOf(c.Key("sound-enabled"), p, sRowSpec{
-			title: title, desc: T("settings.chatUi.streamingSoundEffectsDesc", ""), reset: s.resetFor("chat.soundEffects.enabled"),
+			title: title, reset: s.resetFor("chat.soundEffects.enabled"),
 			control: func() {
 				if sSwitch(c, p, title, enabled) {
 					chatSetIn(s, "chat.soundEffects", chatSoundFields, "enabled", !enabled)
@@ -539,11 +531,11 @@ func (a *App) chatSound(c *ui.Context, p *theme.Palette) {
 		}
 		preview := T("settings.preview", "Preview")
 		a2Mark(c, p, "settings-chat-sound-preset", sRowOf(c.Key("sound-preset"), p, sRowSpec{
-			title: T("settings.chatUi.soundPreset", "Sound Preset"),
+			title: T("settings.chatUi.soundPreset", "Sound preset"),
 			desc:  T("settings.chatUi.preset"+strings.ToUpper(preset[:1])+preset[1:]+"Desc", ""),
 			reset: s.resetFor("chat.soundEffects.synthPreset"),
 			control: func() {
-				if chatGhostIcon(c.Key("preview"), p, siChatPlay, preview, 22.75, 11.375).Tooltip(preview).Clicked() {
+				if sAct(c.Key("preview"), p, siChatPlay, preview) {
 					chatPlayDemo(preset, volume)
 				}
 				if v, ok := s.rowSelect(c, p, "sound-preset", preset, opts); ok {
@@ -551,8 +543,7 @@ func (a *App) chatSound(c *ui.Context, p *theme.Palette) {
 					chatPlayDemo(v, volume)
 				}
 			}}))
-		chatSliderRow(c, p, "settings-chat-sound-volume", T("settings.chatUi.volume", "Volume"), "",
-			fmt.Sprintf("%d%%", int(math.Round(volume*100))), volume, 0, 1, 0.05, s.resetFor("chat.soundEffects.volume"),
+		chatSliderRow(c, p, "settings-chat-sound-volume", T("settings.chatUi.volume", "Volume"), volume, 0, 1, 0.05, sPercent, s.resetFor("chat.soundEffects.volume"),
 			func(v float64) { chatSetIn(s, "chat.soundEffects", chatSoundFields, "volume", v) })
 	})
 }
@@ -561,16 +552,28 @@ func (a *App) chatSound(c *ui.Context, p *theme.Palette) {
 // <project> parts underlined links (hover:text-foreground).
 func chatCredit(c *ui.Context, p *theme.Palette, msg string) {
 	links := map[string]string{"author": "https://x.com/ryolu_", "project": "https://github.com/ryokun6/ryos"}
+	// A text's edge spaces take no room in a row, so they are drawn as gaps.
+	words := func(t string) {
+		if strings.HasPrefix(t, " ") {
+			ui.Box(c).Width(sgStep4).Shrink(0)
+		}
+		if w := strings.TrimSpace(t); w != "" {
+			sDesc(c, p, w, 0).NoWrap().Shrink(0)
+			if strings.HasSuffix(t, " ") {
+				ui.Box(c).Width(sgStep4).Shrink(0)
+			}
+		}
+	}
 	ui.Row(c).AlignItems(ui.Center).Children(func() {
 		rest := msg
 		for rest != "" {
 			i := strings.Index(rest, "<")
 			if i < 0 {
-				sDesc(c, p, chatKeepSpaces(rest), 0).NoWrap().Shrink(0)
+				words(rest)
 				break
 			}
 			if i > 0 {
-				sDesc(c, p, chatKeepSpaces(rest[:i]), 0).NoWrap().Shrink(0)
+				words(rest[:i])
 			}
 			rest = rest[i+1:]
 			j := strings.Index(rest, ">")
@@ -601,15 +604,6 @@ func chatCredit(c *ui.Context, p *theme.Palette, msg string) {
 	})
 }
 
-// chatKeepSpaces makes a run's edge spaces no-break spaces, which the
-// text layout keeps where it would trim plain ones.
-func chatKeepSpaces(s string) string {
-	t := strings.TrimLeft(s, " ")
-	s = strings.Repeat("\u00a0", len(s)-len(t)) + t
-	t = strings.TrimRight(s, " ")
-	return t + strings.Repeat("\u00a0", len(s)-len(t))
-}
-
 // chatAutoCompact is the Context group's Auto Compact rows: the switch
 // and, while on, the threshold, the turns kept whole and the model that
 // summarizes.
@@ -617,7 +611,7 @@ func (a *App) chatAutoCompact(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	T := i18n.T
 	enabled := s.on("chat.autoCompact.enabled")
-	chatSwitch(c, p, s, "settings-chat-auto-compact", "chat.autoCompact.enabled", T("settings.chat.autoCompact.enable", "Enable Auto Compact"),
+	chatSwitch(c, p, s, "settings-chat-auto-compact", "chat.autoCompact.enabled", T("settings.chat.autoCompact.enable", "Enable auto compact"),
 		T("settings.chatShort.autoCompact", "Summarize older turns as the context window fills"), false, func(v bool) {
 			chatSetIn(s, "chat.autoCompact", chatCompactFields, "enabled", v)
 		})
@@ -625,20 +619,23 @@ func (a *App) chatAutoCompact(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	th := chatNum(s, "chat.autoCompact.threshold", 80)
-	chatSliderRow(c, p, "settings-chat-compact-threshold", T("settings.chat.autoCompact.threshold", "Compaction Threshold"), "",
-		g2Num(th)+"%", th, 5, 95, 5, s.resetFor("chat.autoCompact.threshold"),
+	chatSliderRow(c, p, "settings-chat-compact-threshold", T("settings.chat.autoCompact.threshold", "Compaction threshold"), th, 5, 95, 5,
+		func(v float64) string { return g2Num(v) + "%" }, s.resetFor("chat.autoCompact.threshold"),
 		func(v float64) { chatSetIn(s, "chat.autoCompact", chatCompactFields, "threshold", v) })
 	a2Mark(c, p, "settings-chat-compact-keep", sRowOf(c.Key("compact-keep"), p, sRowSpec{
-		title: T("settings.chat.autoCompact.keepRecentMessages", "Keep Recent Turns"),
-		desc:  T("settings.chatShort.keepRecent", "Recent turns kept in full, 2–20"),
+		title: T("settings.chat.autoCompact.keepRecentMessages", "Keep recent turns"),
+		desc:  T("settings.chatShort.keepRecent", "Kept word for word, 2–20"),
 		reset: s.resetFor("chat.autoCompact.keepRecentMessages"),
 		control: func() {
-			ui.Box(c).Width(104).Children(func() {
-				keep := int(chatNum(s, "chat.autoCompact.keepRecentMessages", 4))
-				if v, ok := g2NumberField(s, c, p, "keepRecent", keep, 2, 20); ok {
-					chatSetIn(s, "chat.autoCompact", chatCompactFields, "keepRecentMessages", float64(v))
-				}
+			var v int
+			var ok bool
+			sNumUnit(c, p, "", 20, func() (in ui.Element) {
+				in, v, ok = g2NumberField(s, c, p, "keepRecent", int(chatNum(s, "chat.autoCompact.keepRecentMessages", 4)), 2, 20)
+				return in
 			})
+			if ok {
+				chatSetIn(s, "chat.autoCompact", chatCompactFields, "keepRecentMessages", float64(v))
+			}
 		}}))
 	cur := s.str("chat.autoCompact.summaryModel")
 	if cur == "" {
@@ -676,9 +673,9 @@ func (a *App) chatSkillModel(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
 	st := &s.skillPick
 	st.path = "chat.skillModel"
-	st.placeholder = T("settings.toolModel.useDefault", "Use Default Tool Model")
+	st.placeholder = T("settings.toolModel.useDefault", "Use default tool model")
 	a2Mark(c, p, "settings-chat-skill-model", sRowOf(c.Key("skill-model"), p, sRowSpec{
-		title: T("settings.chat.skillModel.title", "Skill Model"),
+		title: T("settings.chat.skillModel.title", "Skill model"),
 		desc:  T("settings.chat.skillModel.desc", "Picks the skills for each message"),
 		reset: a.modelReset(st.path),
 		below: func() { a.modelSelector(c, p, st, false) },

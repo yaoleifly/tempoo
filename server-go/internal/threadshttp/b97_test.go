@@ -393,6 +393,118 @@ func TestG454CompactRoute(t *testing.T) {
 	}
 }
 
+// TestB97SendWidget verifies standalone append, live Go turn injection, and
+// busy/missing refusals for POST /api/threads/:threadId/send-widget.
+func TestB97SendWidget(t *testing.T) {
+	node, busy, svc, gate, obj, _ := setupB97(t)
+	db := svc.DB()
+	dir := t.TempDir()
+	htmlFile := filepath.Join(dir, "card.html")
+	if err := os.WriteFile(htmlFile, []byte("<div>hello</div>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ver := 0
+	svc.SnapshotWidget = func(_ context.Context, threadID, existingCardID, fp, title, desc string, extraAssets []string) (string, int, string, string, string, error) {
+		ver++
+		cid := existingCardID
+		if cid == "" {
+			cid = "card_test_1"
+		}
+		if title == "" {
+			title = "My Card"
+		}
+		return cid, ver, title, desc, "<div>rewritten:" + filepath.Base(fp) + "</div>", nil
+	}
+
+	url := "/api/threads/t/send-widget"
+	if got := obj("POST", "/api/threads/nope/send-widget", `{"filePath":"`+esc(htmlFile)+`"}`, 404).Val("error"); got != "Thread not found: nope" {
+		t.Fatalf("missing thread: %v", got)
+	}
+	if got := obj("POST", url, `{}`, 400).Val("error"); got != "filePath required" {
+		t.Fatalf("missing path: %v", got)
+	}
+
+	// Standalone append on idle thread.
+	got := obj("POST", url, `{"filePath":"`+esc(htmlFile)+`","title":"Demo","description":"Sub"}`, 200)
+	if got.Val("ok") != true || got.Val("cardId") != "card_test_1" || jsonx.MarshalString(got.Val("version")) != "1" {
+		t.Fatalf("standalone answer = %s", jsonx.Marshal(got))
+	}
+	id := got.Val("messageId").(string)
+	r := b97Read(t, db, id)
+	if !strings.Contains(r.message, `"type":"tool-widgetRenderer"`) ||
+		!strings.Contains(r.message, `"cardId":"card_test_1"`) ||
+		!strings.Contains(r.message, `"html":"<div>rewritten:card.html</div>"`) {
+		t.Fatalf("standalone row = %s", r.message)
+	}
+	if op := node.last(t); op.Val("op") != "notice-added" || op.Val("messageId") != id {
+		t.Fatalf("op = %s", jsonx.Marshal(op))
+	}
+
+	// Live Go turn injection.
+	busy["t"] = true
+	svc.NodeLessTurn = func(threadID string) (string, bool) { return "t--live-1", threadID == "t" }
+	var injectedRaw string
+	svc.InjectParts = func(threadID, msgID string, raw []byte) bool {
+		injectedRaw = threadID + "|" + msgID + "|" + string(raw)
+		return true
+	}
+	got = obj("POST", url, `{"filePath":"`+esc(htmlFile)+`","cardId":"card_test_1","messageId":"t--live-1","toolCallId":"tc_1"}`, 200)
+	if got.Val("injected") != true || got.Val("messageId") != "t--live-1" || jsonx.MarshalString(got.Val("version")) != "2" {
+		t.Fatalf("injected answer = %s", jsonx.Marshal(got))
+	}
+	if !strings.Contains(injectedRaw, `"afterToolCallId":"tc_1"`) || !strings.Contains(injectedRaw, `"cardId":"card_test_1"`) {
+		t.Fatalf("injected payload = %s", injectedRaw)
+	}
+
+	// Live Node-managed turn injection (when Go does not own the live turn).
+	svc.NodeLessTurn = nil
+	origResp := node.resp
+	node.resp = func(op *jsonx.Object) *jsonx.Object {
+		if op.Val("op") == "inject-part" {
+			o := jsonx.NewObject()
+			o.Set("injected", true)
+			o.Set("messageId", "t--node-live-1")
+			return o
+		}
+		return origResp(op)
+	}
+	got = obj("POST", url, `{"filePath":"`+esc(htmlFile)+`","cardId":"card_test_1","messageId":"t--node-live-1","toolCallId":"tc_node_1"}`, 200)
+	if got.Val("injected") != true || got.Val("messageId") != "t--node-live-1" || jsonx.MarshalString(got.Val("version")) != "3" {
+		t.Fatalf("node-injected answer = %s", jsonx.Marshal(got))
+	}
+	op := node.last(t)
+	if op.Val("op") != "inject-part" || op.Val("threadId") != "t" || op.Val("messageId") != "t--node-live-1" || op.Val("toolCallId") != "tc_node_1" {
+		t.Fatalf("node inject-part op = %s", jsonx.Marshal(op))
+	}
+	partObj, ok := jsonx.AsObject(op.Val("part"))
+	if !ok || partObj.Val("type") != "tool-widgetRenderer" {
+		t.Fatalf("node inject-part part = %s", jsonx.Marshal(op.Val("part")))
+	}
+
+	// Live Node-managed turn with mismatched stale messageId returns 409.
+	node.resp = func(op *jsonx.Object) *jsonx.Object {
+		if op.Val("op") == "inject-part" {
+			o := jsonx.NewObject()
+			o.Set("injected", false)
+			o.Set("mismatch", true)
+			return o
+		}
+		return origResp(op)
+	}
+	if errMsg := obj("POST", url, `{"filePath":"`+esc(htmlFile)+`","messageId":"t--stale"}`, 409).Val("error"); errMsg != "Thread is currently generating" {
+		t.Fatalf("node mismatch conflict = %v", errMsg)
+	}
+
+	// Busy thread where neither Go nor Node claims the live turn rejects cleanly with 409.
+	node.resp = origResp
+	gate.busy = true
+	if errMsg := obj("POST", url, `{"filePath":"`+esc(htmlFile)+`"}`, 409).Val("error"); errMsg != "Thread is currently generating" {
+		t.Fatalf("busy conflict = %v", errMsg)
+	}
+	gate.busy = false
+	busy["t"] = false
+}
+
 // esc is s as the inside of a JSON string, so a Windows path keeps its
 // backslashes in a hand-written body.
 func esc(s string) string {

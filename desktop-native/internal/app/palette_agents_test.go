@@ -31,7 +31,7 @@ func TestPalAgentsWithoutHerdr(t *testing.T) {
 	a := &App{}
 	a.pal.query = "review"
 	for _, g := range a.paletteGroupsBuild(false) {
-		if strings.Contains(g.heading, "Agent Chats") {
+		if strings.Contains(g.heading, "Agent chats") {
 			t.Fatalf("group %q without herdr", g.heading)
 		}
 	}

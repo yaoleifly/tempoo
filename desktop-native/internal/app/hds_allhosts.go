@@ -66,6 +66,7 @@ func (a *App) hdsAllList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		st, act := a.hdsWatch(h.ID)
 		hss[i] = hdsSel{Reg: sel.Reg, Hosts: sel.Hosts, Host: &h, Store: st, Activity: act, State: st.State()}
 		rows[i] = a.hdsAllRowsOf(hss[i], now)
+		a.hdsPollWsIcons(hss[i])
 	}
 	// Every computer's pinned chats in one Pinned section on top, as the
 	// phone shows them (Discord: oreoft); each row still opens on its own
@@ -130,7 +131,7 @@ func (a *App) hdsAllLater(c *ui.Context, p *theme.Palette, hss []hdsSel, rows []
 					w := s.accW
 					s.laterRowMap = r.laterMap
 					s.accW = hdsLaterAccWidth(c, units, r.laterMap, now)
-					ui.Column(c.Key("lt:"+hs.Host.ID)).Shrink(0).FillWidth().Children(func() {
+					ui.Column(c.Key("lt:" + hs.Host.ID)).Shrink(0).FillWidth().Children(func() {
 						a.hdsRenderBlocks(c, p, hs, "lt:"+hs.Host.ID, units, true, r.activeTab, now, true, false)
 					})
 					s.laterRowMap = prevLater
@@ -169,7 +170,7 @@ func (a *App) hdsAllPinned(c *ui.Context, p *theme.Palette, hss []hdsSel, rows [
 					// Rows are keyed by tab id, which two computers can
 					// share: each computer's pins get their own column.
 					hs, r := hss[i], r
-					ui.Column(c.Key("pn:"+hs.Host.ID)).Shrink(0).FillWidth().Children(func() {
+					ui.Column(c.Key("pn:" + hs.Host.ID)).Shrink(0).FillWidth().Children(func() {
 						a.hdsRenderBlocks(c, p, hs, "pn:"+hs.Host.ID, hdsUnits(r.pinned), true, r.activeTab, now, false, false)
 					})
 				}
@@ -243,7 +244,7 @@ func (a *App) hdsAllHost(c *ui.Context, p *theme.Palette, hs hdsSel, rows hdsAll
 		if s.unreadOnly {
 			note(i18n.T("herdr.sidebar.allRead", "All caught up"))
 		} else {
-			note(i18n.T("herdr.empty.noAgents", "No agents yet"))
+			note(i18n.T("herdr.page.noAgents", "No agents yet"))
 		}
 		return
 	}

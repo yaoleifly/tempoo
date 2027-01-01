@@ -34,12 +34,44 @@ var (
 type msgMdBlock struct {
 	zoom       float32
 	panX, panY float32
+	moved      float32 // how far the press on it has gone (pointer)
 	copiedAt   time.Time
 	// a Mermaid block's last diagram, kept while the next streams
 	mer     *merDiagram
 	merCode string
 	merAt   time.Time
 	used    uint64
+}
+
+// pointer is the mouse on a diagram in a chat, at box. At its own size a
+// click opens it full screen (open) and a drag leaves it where it is;
+// zoomed in, a drag moves it (panning). Let go inside, a press that moved
+// counts as a click for the toolkit, but not here.
+func (st *msgMdBlock) pointer(box ui.Element) (open, panning bool) {
+	zoomed := st.zoom > 1.001
+	dx, dy, pressed := box.Dragged()
+	if pressed {
+		st.moved += max(dx, -dx) + max(dy, -dy)
+	}
+	if !zoomed {
+		st.panX, st.panY = 0, 0
+	} else if pressed {
+		st.panX += dx
+		st.panY += dy
+	}
+	open = box.Clicked() && st.moved <= 4
+	if !pressed {
+		st.moved = 0
+	}
+	switch {
+	case !zoomed:
+		box.Cursor(ui.CursorZoomIn)
+	case pressed:
+		box.Cursor(ui.CursorGrabbing)
+	default:
+		box.Cursor(ui.CursorGrab)
+	}
+	return open, zoomed && pressed
 }
 
 const msgMdBlocksMax = 256
@@ -513,12 +545,12 @@ func (a *App) msgStrudelBlock(dark bool) func(c *ui.Context, b *markdown.CodeBlo
 					icon := luCopy
 					label := i18n.T("common.copy", "Copy")
 					if mdCopied(c, st) {
-						icon, label = luCheck, i18n.T("codeBlock.copied", "Copied!")
+						icon, label = luCheck, i18n.T("codeBlock.copied", "Copied")
 					}
 					if (ghostIcon{w: 19.5, radius: radiusMd, icon: 9.75, fg: p.MutedForeground}).build(c, p, icon, label).Clicked() {
 						mdCopy(c, st, code)
 					}
-					if (ghostIcon{w: 19.5, radius: radiusMd, icon: 9.75, fg: p.MutedForeground}).build(c, p, mdIcExternalLink, i18n.T("liveCoding.openInEditor", "Open in Editor")).Clicked() {
+					if (ghostIcon{w: 19.5, radius: radiusMd, icon: 9.75, fg: p.MutedForeground}).build(c, p, mdIcExternalLink, i18n.T("liveCoding.openInEditor", "Open in editor")).Clicked() {
 						a.msgOpenLiveCoding(code, false)
 					}
 				})
@@ -538,7 +570,7 @@ func (a *App) msgStrudelBlock(dark bool) func(c *ui.Context, b *markdown.CodeBlo
 				if b.Open {
 					btn.Opacity(0.5)
 				}
-				btn.Children(func() { ui.Icon(c, mdIcPlay).Size(13, 13).Margin(0, 0, 0, 1.625).TextColor(p.Foreground) })
+				btn.Children(func() { ui.Icon(c, mdIcPlay).Size(13, 13).TextColor(p.Foreground) })
 				if btn.Clicked() && !b.Open {
 					a.msgOpenLiveCoding(code, true)
 				}

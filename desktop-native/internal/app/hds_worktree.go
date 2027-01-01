@@ -287,7 +287,7 @@ func (a *App) hdsWorktreeDialog(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	}
 	msgDialog(c, p, "hds-worktree", &d.pres, d.open, cancel, 400, func() {
 		g4DlgHeader(c, p, d.ws.Title(), "")
-		ui.Column(c).Gap(11.375).Padding(6.5, 19.5).Children(func() {
+		ui.Column(c).Gap(11.375).Padding(sgStep6, sgStep16).Children(func() {
 			if len(d.list) > 0 {
 				a.hdsWorktreeList(c, p, sel)
 				ui.Box(c.Key("line")).FillWidth().Height(1).Shrink(0).Background(p.Border)
@@ -409,6 +409,7 @@ func (cr *hdsCreating) paneSt(a *App, sel hdsSel) *hdcPaneSt {
 		HostID:   cr.host,
 		HostName: hdsHostName(sel.Host),
 		Remote:   sel.Host != nil && sel.Host.Remote,
+		Machine:  cr.ws.Machine,
 		Backend:  a.hdg().chatOf(cr.store.Backend),
 		Pane: herdr.ChatPane{
 			ID:             cr.id,
@@ -718,7 +719,7 @@ func (a *App) hdsLazyPage(c *ui.Context, p *theme.Palette, sel hdsSel, cr *hdsCr
 	ps := cr.paneSt(a, sel)
 	pane := ps.sel.Pane
 	ui.Column(c.Key("hdc-main")).Grow(1).FillWidth().FillHeight().MinHeight(0).MinWidth(0).Children(func() {
-		a.hdsLazyHeader(c, p, cr, pane)
+		a.hdsLazyHeader(c, p, sel, cr, pane)
 		chatCol := ui.Column(c.Key("hdc-chat")).Grow(1).MinHeight(0).FillWidth().Padding(0, 0, 9.75, 9.75)
 		colW, _ := a.paneHdcColWidths(chatCol, nil, chatCol.LayoutBounds().W)
 		rowsL, rowsR, botL, botR := a.hdcColumn(colW)
@@ -747,7 +748,7 @@ func (a *App) hdsLazyPage(c *ui.Context, p *theme.Palette, sel hdsSel, cr *hdsCr
 				a.cmpNoteFree(wrap)
 				wrap.Children(func() {
 					ui.Scroll(c.Key("hdc-scroll")).TrackScroll(sc).Absolute().Left(0).Top(0).Right(0).Bottom(0).Children(func() {
-						ui.Column(c.Key("hdc-rows")).FillWidth().Gap(18).Padding(19.5, rowsR, 19.5, rowsL).LineHeight(1.4).Children(func() {
+						ui.Column(c.Key("hdc-rows")).FillWidth().Gap(chatBlock).Padding(19.5, rowsR, 19.5, rowsL).LineHeight(1.4).Children(func() {
 							hdcRise(c, "pending-msg", 10, 320*time.Millisecond, true, func() {
 								a.hdcUserBubble(c, p, ps, &cr.pendingItem)
 							})
@@ -765,7 +766,7 @@ func (a *App) hdsLazyPage(c *ui.Context, p *theme.Palette, sel hdsSel, cr *hdsCr
 	})
 }
 
-func (a *App) hdsLazyHeader(c *ui.Context, p *theme.Palette, cr *hdsCreating, pane herdr.ChatPane) {
+func (a *App) hdsLazyHeader(c *ui.Context, p *theme.Palette, sel hdsSel, cr *hdsCreating, pane herdr.ChatPane) {
 	head := ui.Row(c.Key("hdc-head")).Height(39).Shrink(0).AlignItems(ui.Center).Gap(9.75).PaddingStart(22).PaddingEnd(18)
 	if a.cv.barStart > 0 && sbNavInCluster() {
 		head.Margin(-topBarH+chromeMid-39/2, 0, 0, 0).PaddingStart(max(a.cv.barStart, 22)).PaddingEnd(a.hdcHeadEnd(p.Dark)).DragWindow()
@@ -773,9 +774,9 @@ func (a *App) hdsLazyHeader(c *ui.Context, p *theme.Palette, cr *hdsCreating, pa
 	head.Children(func() {
 		ui.Row(c.Key("hdc-title")).MinWidth(0).Shrink(1).ClipX().AlignItems(ui.Center).Gap(6.5).Children(func() {
 			if pane.WorkspaceLabel != "" {
-				ui.Text(c, pane.WorkspaceLabel).FontSize(13).LineHeight(16.25 / 13).TextColor(p.MutedForeground).Shrink(0).SingleLine()
-				ui.Text(c, "/").FontSize(12).TextColor(p.MutedForeground.Alpha(.5)).Shrink(0)
+				a.hdcHeaderSpace(c, p, sel, pane.WorkspaceID, pane.WorkspaceLabel)
 			}
+			hdcHeaderAgentMark(c, p, pane)
 			ui.Text(c, pane.ConversationTitle()).FontSize(13).LineHeight(16.25 / 13).FontWeight(500).TextColor(p.Foreground).
 				SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 		})

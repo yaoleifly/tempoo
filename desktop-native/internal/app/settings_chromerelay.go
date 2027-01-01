@@ -56,26 +56,24 @@ func (a *App) settingsChromeRelay(c *ui.Context, p *theme.Palette) {
 			if state == bgdReady { // until then the guide says it
 				lead = T("browserGuide.lead", "Alma works in a tab group of its own and leaves your tabs alone.")
 			}
-			sRow(c, p, T("settings.chromeRelay.title", "Browser Extension"), lead, func() {
-				if status == nil {
-					return
+			if status == nil {
+				sLoadingRow(c, p)
+				return
+			}
+			dot, label := p.MutedForeground.Alpha(.5), T("settings.chromeRelay.disconnected", "Not connected")
+			if status.Connected {
+				dot, label = g5Green500, T("settings.chromeRelay.connected", "Connected")
+				if status.Browser != "" {
+					label = T("browserGuide.connected", "Connected to {{browser}}", "browser", bgdName(status.Browser))
 				}
-				dot, label := p.MutedForeground.Alpha(.5), T("settings.chromeRelay.disconnected", "Not connected")
-				if status.Connected {
-					dot, label = g5Green500, T("settings.chromeRelay.connected", "Connected")
-					if status.Browser != "" {
-						label = T("browserGuide.connected", "Connected to {{browser}}", "browser", bgdName(status.Browser))
-					}
-				}
-				if status.Outdated {
-					dot, label = g5Yellow500, T("browserGuide.outdatedTitle", "Reload the extension once")
-				}
-				g5Dot(c, dot)
-				ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).NoWrap()
-			})
+			}
+			if status.Outdated {
+				dot, label = g5Yellow500, T("browserGuide.outdatedTitle", "Reload the extension once")
+			}
+			sRowOf(c, p, sRowSpec{title: label, desc: lead, lead: func() { g5Dot(c, dot) }})
 		})
 		if status != nil && state != bgdReady {
-			a.bgdCard(c.Key("cr-guide"), p, nil, "", state, false)
+			sgMark(sgProbeSection, ui.Column(c.Key("cr-guide"))).Children(func() { a.bgdCard(c, p, nil, "", state, false) })
 		}
 		sAdvanced(c, p, "chromeRelay", nil, func() { a.chromeRelayAdvanced(c, p) })
 	})
@@ -98,23 +96,14 @@ func (a *App) chromeRelayAdvanced(c *ui.Context, p *theme.Palette) {
 		}()
 	}
 	if s := a.bgd.status; s != nil && s.ExtensionPath != "" {
-		sRow(c.Key("cr-folder"), p, T("settings.chromeRelay.extensionPath", "Extension Folder"), s.ExtensionPath, func() {
-			if a.ux59Local() && g5Button(c.Key("cr-reveal"), p, g5Btn{v: g5Outline, sm: true}, fileRevealLabel()).Clicked() {
+		sRow(c.Key("cr-folder"), p, T("settings.chromeRelay.extensionPath", "Extension folder"), s.ExtensionPath, func() {
+			if a.ux59Local() && sButton(c.Key("cr-reveal"), p, btnOutlineSm, fileRevealLabel(), false).Clicked() {
 				fileReveal(s.ExtensionPath)
 			}
 		})
 	}
-	sRow(c.Key("cr-token"), p, T("settings.chromeRelay.authToken", "Auth Token"), T("settings.chromeRelay.tokenDescription", "The extension reads it from its folder."), func() {
-		icon, label := siChromeRelayCopy, T("settings.chromeRelay.copy", "Copy")
-		if st.copied != 0 {
-			icon, label = siChromeRelayCheck, T("settings.chromeRelay.copied", "Copied")
-		}
-		if g5Button(c.Key("cr-copy-token"), p, g5Btn{v: g5Outline, sm: true, icon: icon, iconGap: 4.875, disabled: st.token == ""}, label).Clicked() && st.token != "" {
-			c.WriteClipboard(st.token)
-			a.chromeRelayFlash(st, &st.copied)
-		}
-		if g5Button(c.Key("cr-regen"), p, g5Btn{v: g5DestructiveOutline, sm: true, icon: siChromeRelayRefreshCw, iconGap: 4.875, spin: st.regenerating,
-			disabled: st.regenerating}, T("settings.chromeRelay.regenerate", "Regenerate")).Clicked() && !st.regenerating && client != nil {
+	sRow(c.Key("cr-token"), p, T("settings.chromeRelay.authToken", "Auth token"), T("settings.chromeRelay.tokenDescription", "The extension reads it from its folder. Keep it secret."), func() {
+		if sButton(c.Key("cr-regen"), p, btnGhost, T("settings.chromeRelay.regenerate", "Regenerate"), st.regenerating).Clicked() && !st.regenerating && client != nil {
 			a.g5Confirm(T("settings.chromeRelay.regenerateConfirm", ""), func() {
 				st.regenerating = true
 				go func() {
@@ -128,11 +117,18 @@ func (a *App) chromeRelayAdvanced(c *ui.Context, p *theme.Palette) {
 				}()
 			})
 		}
+		icon, label := siChromeRelayCopy, T("settings.chromeRelay.copy", "Copy")
+		if st.copied != 0 {
+			icon, label = siChromeRelayCheck, T("settings.chromeRelay.copied", "Copied")
+		}
+		if sButtonIcon(c.Key("cr-copy-token"), p, btnOutlineSm, icon, false, label, st.token == "").Clicked() && st.token != "" {
+			c.WriteClipboard(st.token)
+			a.chromeRelayFlash(st, &st.copied)
+		}
 	})
 	sRowOf(c.Key("cr-launch"), p, sRowSpec{title: T("settings.chromeRelay.launchWithExtension", "Start Chromium with the extension"),
 		desc: T("settings.chromeRelay.launchDescription", ""), alert: st.launchError, control: func() {
-			if g5Button(c.Key("cr-launch-btn"), p, g5Btn{v: g5Outline, sm: true, icon: siChromeRelayChrome, iconGap: 4.875, spin: st.launching,
-				disabled: st.launching || client == nil}, T("settings.chromeRelay.launchChrome", "Start")).Clicked() && !st.launching && client != nil {
+			if sButton(c.Key("cr-launch-btn"), p, btnOutlineSm, T("settings.chromeRelay.launchChrome", "Start"), st.launching || client == nil).Clicked() && !st.launching && client != nil {
 				st.launching, st.launchError = true, ""
 				go func() {
 					err := client.ChromeRelayLaunchChrome(a.ctx)

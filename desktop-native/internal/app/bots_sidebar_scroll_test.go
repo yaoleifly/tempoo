@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"fmt"
 	"image/png"
 	"math"
 	"net/http"
@@ -145,6 +146,8 @@ func TestSidebarWholeListScrollsAndStickyNeverOverlaps(t *testing.T) {
 		{ID: "ws-diag", Name: "diag-test"},
 		{ID: "ws-default", Name: "Default", IsDefault: true},
 		{ID: "ws-extra", Name: "alma-docs"},
+		{ID: "ws-site", Name: "alma-site"},
+		{ID: "ws-relay", Name: "alma-relay"},
 	}
 	a.sb.projCollapsed = map[string]bool{"ws-diag": true}
 	a.sb.wsAsked, a.sb.wsLoaded = true, true
@@ -166,7 +169,7 @@ func TestSidebarWholeListScrollsAndStickyNeverOverlaps(t *testing.T) {
 		{ID: "t-room-2", Title: "all", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(5 * time.Hour)},
 		{ID: "t-room-3", Title: "All", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(7 * time.Hour)},
 		{ID: "t-dm-pm", Title: "Product Manager", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(9 * time.Hour)},
-		{ID: "t-tg", Title: "Telegram: yetone", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(11 * time.Hour)},
+		{ID: "t-tg", Title: "Telegram: yetone", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(5 * time.Hour)},
 		{ID: "t-chat-2", Title: "Weekend notes", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(13 * time.Hour)},
 		{ID: "t-chat-3", Title: "Travel checklist", WorkspaceID: strPtr("ws-default"), UpdatedAt: at(15 * time.Hour)},
 		{ID: "t-e1", Title: "Sidebar guide", WorkspaceID: strPtr("ws-extra"), UpdatedAt: at(17 * time.Hour)},
@@ -174,6 +177,11 @@ func TestSidebarWholeListScrollsAndStickyNeverOverlaps(t *testing.T) {
 		{ID: "t-e3", Title: "Icon audit", WorkspaceID: strPtr("ws-extra"), UpdatedAt: at(19 * time.Hour)},
 		{ID: "t-e4", Title: "Dark theme tokens", WorkspaceID: strPtr("ws-extra"), UpdatedAt: at(21 * time.Hour)},
 		{ID: "t-e5", Title: "Shortcut map", WorkspaceID: strPtr("ws-extra"), UpdatedAt: at(22 * time.Hour)},
+	}
+	// Projects enough below diag-test for it to reach the top of the list.
+	for i := range 10 {
+		a.threads = append(a.threads, api.Thread{ID: fmt.Sprintf("t-p%d", i), Title: fmt.Sprintf("project chat %d", i),
+			WorkspaceID: strPtr([]string{"ws-site", "ws-relay"}[i%2]), UpdatedAt: at(time.Duration(30+i) * time.Hour)})
 	}
 	a.bots.loaded = true
 	a.bots.bots = []api.BotProfile{
@@ -189,7 +197,7 @@ func TestSidebarWholeListScrollsAndStickyNeverOverlaps(t *testing.T) {
 	a.sbTouch()
 
 	// Compact window height (520) so sidebar must scroll through Bots, Rooms,
-	// Uncategorized, diag-test, and Chats.
+	// Chats, diag-test, and the other projects.
 	tt := ui.NewTester(a.View, 1000, 520)
 	tt.SetScale(2)
 	tt.SetDark(true)
@@ -219,9 +227,9 @@ func TestSidebarWholeListScrollsAndStickyNeverOverlaps(t *testing.T) {
 	if !ok {
 		t.Fatal("Bots header not found at scroll Y=0")
 	}
-	uncatBefore, ok := tt.Find("Uncategorized")
+	uncatBefore, ok := tt.Find("Chats")
 	if !ok {
-		t.Fatal("Uncategorized header not found at scroll Y=0")
+		t.Fatal("Chats header not found at scroll Y=0")
 	}
 	saveShot("sidebar-scroll-0-top")
 
@@ -239,8 +247,8 @@ func TestSidebarWholeListScrollsAndStickyNeverOverlaps(t *testing.T) {
 		t.Fatalf("sticky header %q activated while Bots/Rooms were still scrolling out", a.sb.mo.x.sticky)
 	}
 
-	// 2) Scroll down into Uncategorized so Bots & Rooms scroll completely off
-	// the top and Uncategorized pins as sticky header — horizontally aligned
+	// 2) Scroll down into Chats so Bots & Rooms scroll completely off
+	// the top and Chats pins as sticky header — horizontally aligned
 	// with its unpinned X (no 8px left shift).
 	a.sb.mo.projScroll.Y = uncatBefore.Y - a.sb.mo.x.listB.Y + 45
 	step(8)
@@ -251,20 +259,23 @@ func TestSidebarWholeListScrollsAndStickyNeverOverlaps(t *testing.T) {
 	if r, ok := tt.Find("Rooms"); ok && r.Y+r.H > listTop {
 		t.Fatalf("Rooms still visible inside viewport: bottom=%.1f > listTop=%.1f (scrollY=%.1f)", r.Y+r.H, listTop, a.sb.mo.projScroll.Y)
 	}
-	if a.sb.mo.x.sticky != sbUncat {
-		t.Fatalf("expected Uncategorized sticky, got %q", a.sb.mo.x.sticky)
+	if a.sb.mo.x.sticky != "ws-default" {
+		t.Fatalf("expected Chats sticky, got %q", a.sb.mo.x.sticky)
 	}
-	uncatSticky, ok := tt.Find("Uncategorized")
+	uncatSticky, ok := tt.Find("Chats")
 	if !ok {
-		t.Fatal("sticky Uncategorized header not found")
+		t.Fatal("sticky Chats header not found")
 	}
 	if math.Abs(float64(uncatSticky.X-uncatBefore.X)) > 1.0 {
 		t.Fatalf("sticky header shifted horizontally: unpinned X=%.1f, sticky X=%.1f", uncatBefore.X, uncatSticky.X)
 	}
+	if !tt.HasText("Telegram: yetone") {
+		t.Fatalf("Chats should list the channel chat; texts=%q", tt.Texts())
+	}
 	saveShot("sidebar-scroll-1-sticky")
 
 	// 3) Scroll further so diag-test approaches the top edge — sticky
-	// Uncategorized must push up and NEVER overlap diag-test.
+	// Chats must push up and NEVER overlap diag-test.
 	diagR, ok := tt.Find("diag-test")
 	if !ok {
 		t.Fatal("diag-test not found")
@@ -276,22 +287,22 @@ func TestSidebarWholeListScrollsAndStickyNeverOverlaps(t *testing.T) {
 	if !ok {
 		t.Fatal("diag-test missing during sticky push")
 	}
-	if a.sb.mo.x.sticky != sbUncat || a.sb.mo.x.stickyPush <= 0 {
-		t.Fatalf("expected sticky=Uncategorized with stickyPush > 0 when diag-test (y=%.1f) enters sticky band (listTop=%.1f), got sticky=%q push=%.1f", diagMid.Y, a.sb.mo.x.listB.Y, a.sb.mo.x.sticky, a.sb.mo.x.stickyPush)
+	if a.sb.mo.x.sticky != "ws-default" || a.sb.mo.x.stickyPush <= 0 {
+		t.Fatalf("expected sticky=Chats with stickyPush > 0 when diag-test (y=%.1f) enters sticky band (listTop=%.1f), got sticky=%q push=%.1f", diagMid.Y, a.sb.mo.x.listB.Y, a.sb.mo.x.sticky, a.sb.mo.x.stickyPush)
 	}
-	if uncatPushed, ok := tt.Find("Uncategorized"); ok {
+	if uncatPushed, ok := tt.Find("Chats"); ok {
 		if uncatPushed.Y+uncatPushed.H > diagMid.Y+1 {
-			t.Fatalf("sticky Uncategorized (bottom=%.1f) overlaps diag-test (top=%.1f)", uncatPushed.Y+uncatPushed.H, diagMid.Y)
+			t.Fatalf("sticky Chats (bottom=%.1f) overlaps diag-test (top=%.1f)", uncatPushed.Y+uncatPushed.H, diagMid.Y)
 		}
 	}
 	saveShot("sidebar-scroll-2-push")
 
-	// 4) Scroll to the bottom: Chats group shows Telegram: yetone and ordinary
-	// chats, with zero duplicated room/bot rows.
+	// 4) Scroll to the bottom: the last project shows, with zero duplicated
+	// room/bot rows.
 	a.sb.mo.projScroll.Y = 10000
 	step(8)
-	if !tt.HasText("Chats") || !tt.HasText("Telegram: yetone") {
-		t.Fatalf("expected Chats and Telegram: yetone at bottom; texts=%q", tt.Texts())
+	if !tt.HasText("alma-relay") {
+		t.Fatalf("expected the last project at bottom; texts=%q", tt.Texts())
 	}
 	for _, dup := range []string{"all", "Product Manager"} {
 		if r, ok := tt.Find(dup); ok && r.Y+r.H > a.sb.mo.x.listB.Y {

@@ -14,25 +14,15 @@ import (
 // The Plugins page's Install Plugin and Configuration dialogs (the custom
 // Dialog: white panel, gray text) and the Uninstall AlertDialog.
 
-// plDlgFg is the Dialog's text color (gray-800), plDlgTitle its title's
-// (gray-700) and plDlgDesc its description's (gray-500).
+// plDlgColors are a dialog's text, title and description colours.
 func plDlgColors(p *theme.Palette) (fg, title, desc ui.Color) {
-	if p.Dark {
-		return p.Foreground, ui.RGB(229, 231, 235), ui.RGB(156, 163, 175)
-	}
-	return ui.RGB(30, 41, 57), ui.RGB(55, 65, 81), ui.RGB(107, 114, 128)
+	return p.Foreground, p.Foreground, p.MutedForeground
 }
 
-// plDlgHeader is the dialogs' DialogHeader (p-6 pb-4): an icon-led title
-// over the description.
-func plDlgHeader(c *ui.Context, p *theme.Palette, icon *ui.SVG, title, desc string, titleLH float32) {
-	_, tc, dc := plDlgColors(p)
-	ui.Column(c).Padding(sgStep20, sgStep20, sgStep12, sgStep20).Gap(sgStep4).Shrink(0).Children(func() {
-		ui.Row(c).Gap(sgStep6).AlignItems(ui.Center).Height(max(titleLH, 18)).Children(func() {
-			ui.Icon(c, icon).Size(18, 18).TextColor(tc).Shrink(0)
-			g4Text(c, title, 13, titleLH, 500, tc).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
-		})
-		g4Sm(c, desc, dc)
+// plDlgHeader is the dialogs' title.
+func plDlgHeader(c *ui.Context, p *theme.Palette, title string) {
+	ui.Box(c).Padding(sgStep16, sgStep16, sgStep10, sgStep16).Shrink(0).Children(func() {
+		sDlgTitle(c, p, title)
 	})
 }
 
@@ -42,12 +32,9 @@ func plDlgInput(c *ui.Context, p *theme.Palette, v *string, placeholder string, 
 	return g4Input(c, p, v, placeholder).Height(h).Radius(6.125).TextColor(fg)
 }
 
+// plErrBox is what went wrong, in a dialog.
 func plErrBox(c *ui.Context, p *theme.Palette, msg string) ui.Element {
-	return ui.Row(c).Padding(sgStep10).Radius(6.125).Background(p.Destructive.Alpha(0.1)).Border(1, p.Destructive.Alpha(0.2)).
-		Gap(sgStep6).AlignItems(ui.Start).Children(func() {
-		ui.Icon(c, siPLTriangleAlert).Size(16, 16).TextColor(p.Destructive).Margin(sgStep2, 0, 0, 0).Shrink(0)
-		g4Sm(c, msg, p.Destructive).Shrink(1).MinWidth(0)
-	})
+	return g4Sm(c, msg, p.Destructive)
 }
 
 func (a *App) plDialogs(c *ui.Context, p *theme.Palette, st *plState) {
@@ -56,50 +43,23 @@ func (a *App) plDialogs(c *ui.Context, p *theme.Palette, st *plState) {
 
 	st.inst.w = 480
 	a.g4Modal(c, p, "pl-install", &st.inst, false, func(panel ui.Element) {
-		plDlgHeader(c, p, siPLDownload, T("settings.plugins.installPlugin", "Install Plugin"),
-			T("settings.plugins.installPluginDesc", "Install a plugin from URL, NPM, or local folder"), 19.5)
-		ui.Row(c).Padding(0, sgStep20).Gap(sgStep4).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-			tabs := []struct {
-				v, label string
-				icon     *ui.SVG
-			}{
-				{"url", "URL", siPLLink},
-				{"npm", "NPM", siPLPackage},
-				{"local", T("settings.plugins.local", "Local"), siPLFolder},
-			}
-			for _, tb := range tabs {
-				active := st.instSrc == tb.v
-				b := ui.ButtonBase(c.Key("pl-src-"+tb.v)).Padding(sgStep8, sgStep10).Gap(sgStep4).AlignItems(ui.Center).Label(tb.label)
-				tfg := p.MutedForeground
-				if active || b.Hovered() {
-					tfg = p.Foreground
-				}
-				b.Transition(colorFade(hoverDuration))
-				tfg = fadeColor(b, g4BtnFgKey{}, tfg, hoverDuration)
-				b.Children(func() {
-					ui.Icon(c, tb.icon).Size(14, 14).TextColor(tfg)
-					g4Text(c, tb.label, textSm, 16.25, 500, tfg).MaxLines(1)
-					if active {
-						ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(1.625).Radius(999).Background(p.Primary)
-					}
-				})
-				if b.Clicked() {
-					st.instSrc = tb.v
-				}
+		plDlgHeader(c, p, T("settings.plugins.installPlugin", "Install plugin"))
+		ui.Row(c).Padding(sgStep6, sgStep16, 0, sgStep16).Children(func() {
+			if v, ok := sSegmented(c, p, "pl-src", st.instSrc, []selOpt{{"url", "URL"}, {"npm", "NPM"},
+				{"local", T("settings.plugins.local", "Local")}}); ok {
+				st.instSrc = v
 			}
 		})
-		ui.Column(c).Padding(sgStep16, sgStep20).Children(func() {
+		ui.Column(c).Padding(sgStep16, sgStep16, sgStep6, sgStep16).Children(func() {
 			var label, ph, hint string
 			switch st.instSrc {
 			case "npm":
-				label, ph, hint = T("settings.plugins.npmPackage", "NPM Package Name"), "@alma/plugin-example",
-					T("settings.plugins.npmPackageHint", "Enter the NPM package name to install")
+				label, ph, hint = T("settings.plugins.npmPackage", "NPM package name"), "@alma/plugin-example", ""
 			case "local":
-				label, ph, hint = T("settings.plugins.localPath", "Local Folder Path"), "/path/to/plugin",
-					T("settings.plugins.localPathHint", "Choose a folder, or paste its path — it must contain the plugin’s manifest.json")
+				label, ph, hint = T("settings.plugins.localPath", "Local folder"), "/path/to/plugin",
+					T("settings.plugins.localPathHint", "The folder with the plugin’s manifest.json")
 			default:
-				label, ph, hint = T("settings.plugins.gitUrl", "Git Repository URL"), "https://github.com/user/alma-plugin",
-					T("settings.plugins.gitUrlHint", "Enter a GitHub or Git repository URL containing the plugin")
+				label, ph, hint = T("settings.plugins.gitUrl", "Git repository URL"), "https://github.com/user/alma-plugin", ""
 			}
 			g4Text(c, label, textSm, 16.25, 500, fg).Margin(0, 0, sgStep10, 0)
 			ui.Row(c).Gap(sgStep6).AlignItems(ui.Center).Margin(0, 0, sgStep6, 0).Children(func() {
@@ -114,19 +74,21 @@ func (a *App) plDialogs(c *ui.Context, p *theme.Palette, st *plState) {
 					}
 				}
 			})
-			g4Xs(c, hint, p.MutedForeground)
+			if hint != "" {
+				g4Xs(c, hint, p.MutedForeground)
+			}
 			if st.instErr != "" {
 				plErrBox(c, p, st.instErr).Margin(sgStep12, 0, 0, 0)
 			}
 		})
-		ui.Row(c).Padding(sgStep12, sgStep20).Justify(ui.End).Gap(sgStep6).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).
-			Background(p.Muted.Alpha(0.3)).Children(func() {
-			if g4Btn(c.Key("pl-in-cancel"), p, g4B{v: g4Ghost, fg: fg, label: T("common.cancel", "Cancel"), disabled: st.instBusy}).Clicked() {
+		g4DlgFooter(c, func() {
+			if g4Btn(c.Key("pl-in-cancel"), p, g4B{v: g4Outline, label: T("common.cancel", "Cancel"), disabled: st.instBusy}).Clicked() {
 				st.inst.open = false
 			}
-			ic, lbl := siPLDownload, T("settings.plugins.install", "Install")
+			var ic *ui.SVG
+			lbl := T("settings.plugins.install", "Install")
 			if st.instBusy {
-				ic, lbl = siLoaderCircle, T("settings.plugins.installing", "Installing...")
+				ic, lbl = siLoaderCircle, T("settings.plugins.installing", "Installing…")
 			}
 			if g4Btn(c.Key("pl-in-ok"), p, g4B{v: g4Primary, px: 8.45, icon: ic, gap: 13, spin: st.instBusy, label: lbl,
 				disabled: st.instBusy || strings.TrimSpace(st.instInput) == ""}).Clicked() && st.inst.open {
@@ -136,7 +98,7 @@ func (a *App) plDialogs(c *ui.Context, p *theme.Palette, st *plState) {
 	})
 
 	a.g4Modal(c, p, "pl-uninstall", &st.del, true, func(panel ui.Element) {
-		g4AlertHeader(c, p, T("settings.plugins.uninstallConfirmTitle", "Uninstall Plugin"), func() {
+		g4AlertHeader(c, p, T("settings.plugins.uninstallConfirmTitle", "Uninstall plugin"), func() {
 			g4Sm(c, T("settings.plugins.uninstallConfirmDesc", `Are you sure you want to uninstall "{{name}}"? This action cannot be undone.`,
 				"name", st.delP.Name), p.MutedForeground)
 		})
@@ -144,7 +106,7 @@ func (a *App) plDialogs(c *ui.Context, p *theme.Palette, st *plState) {
 			if g4Btn(c.Key("pl-del-cancel"), p, g4B{v: g4Outline, px: 13, label: T("common.cancel", "Cancel"), disabled: st.deleting}).Clicked() {
 				st.del.open = false
 			}
-			ic := siPLTrash2
+			var ic *ui.SVG
 			if st.deleting {
 				ic = siLoaderCircle
 			}
@@ -166,7 +128,7 @@ func (a *App) plDialogs(c *ui.Context, p *theme.Palette, st *plState) {
 		if schema != nil && schema.Title != "" {
 			title = schema.Title
 		}
-		plDlgHeader(c, p, siPLSettings2, title, T("settings.plugins.configurePluginDesc", "Configure plugin settings"), 13)
+		plDlgHeader(c, p, title)
 		ui.Scroll(c.Key("pl-cfg-body")).Margin(0, sgStep12).Padding(0, sgStep6, 0, 0).Grow(1).Shrink(1).MinHeight(0).Children(func() {
 			ui.Column(c).Padding(sgStep4, sgStep6, sgStep6, sgStep6).Gap(sgStep4).Children(func() {
 				if schema == nil {
@@ -178,10 +140,9 @@ func (a *App) plDialogs(c *ui.Context, p *theme.Palette, st *plState) {
 			})
 		})
 		if st.cfgErr != "" {
-			ui.Box(c).Margin(0, sgStep20).Padding(sgStep10).Radius(6.125).Background(p.Destructive.Alpha(0.1)).
-				Border(1, p.Destructive.Alpha(0.2)).Shrink(0).Children(func() { g4Sm(c, st.cfgErr, p.Destructive) })
+			ui.Box(c).Padding(0, sgStep16).Shrink(0).Children(func() { plErrBox(c, p, st.cfgErr) })
 		}
-		ui.Row(c).Padding(sgStep12, sgStep20, sgStep20, sgStep20).Justify(ui.End).Gap(sgStep6).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Shrink(0).Children(func() {
+		g4DlgFooter(c, func() {
 			if g4Btn(c.Key("pl-cfg-cancel"), p, g4B{v: g4Outline, label: T("common.cancel", "Cancel"), disabled: st.cfgSaving}).Clicked() {
 				st.cfg.open = false
 			}
@@ -270,7 +231,7 @@ func (a *App) plConfigRow(c *ui.Context, p *theme.Palette, st *plState, prop api
 		case prop.Type == "string":
 			s, _ := cur.(string)
 			v := s
-			g4Area(c.Key("ta"), p, &v, g4T("settings.plugins.enterValue", "Enter value...")).MinHeight(80).Radius(6.125).TextColor(fg)
+			g4Area(c.Key("ta"), p, &v, g4T("settings.plugins.enterValue", "Enter a value")).MinHeight(80).Radius(6.125).TextColor(fg)
 			if v != s {
 				st.cfgVals[key] = v
 			}

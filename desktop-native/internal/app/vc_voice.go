@@ -44,7 +44,7 @@ const (
 )
 
 var (
-	vcIPlay  = svgLit(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.6v12.8a1.1 1.1 0 0 0 1.66.95l10.4-6.4a1.1 1.1 0 0 0 0-1.9L9.66 4.65A1.1 1.1 0 0 0 8 5.6z"/></svg>`)
+	vcIPlay  = svgLit(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M6.7 5.6v12.8a1.1 1.1 0 0 0 1.66.95l10.4-6.4a1.1 1.1 0 0 0 0-1.9L8.36 4.65A1.1 1.1 0 0 0 6.7 5.6z"/></svg>`)
 	vcIPause = svgLit(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4.2" height="14" rx="1.3"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.3"/></svg>`)
 )
 
@@ -347,7 +347,7 @@ func (a *App) vcCapsule(c *ui.Context, p *theme.Palette, m *api.Message, v api.V
 		case "playing":
 			name = i18n.T("chat.voice.pause", "Pause")
 		case "loading":
-			name = i18n.T("common.loading", "Loading...")
+			name = i18n.T("common.loading", "Loading…")
 		}
 		btn := ui.ButtonBase(c).Size(vcButton, vcButton).Radius(vcButton / 2).Background(btnBg).
 			Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Label(name).Disabled(!canPlay)
@@ -365,9 +365,6 @@ func (a *App) vcCapsule(c *ui.Context, p *theme.Palette, m *api.Message, v api.V
 			ui.Box(c.Key(kind)).Size(sz, sz).Transition(ui.ElementTransition{Duration: vcMotion, Ease: hdcEaseOut,
 				Enter: &ui.Motion{Opacity: 0, Scale: .9}}).Children(func() {
 				e := ui.Icon(c, ic).Size(sz, sz).TextColor(btnFg)
-				if kind == "play" {
-					e.Margin(0, 0, 0, 1.5) // the triangle's optical centre
-				}
 				if kind == "load" {
 					e.Spinning(msgSpinKey{}, vcSpin)
 				}

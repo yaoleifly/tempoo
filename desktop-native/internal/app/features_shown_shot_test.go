@@ -54,7 +54,7 @@ func TestFeaturesRowHidesAFeature(t *testing.T) {
 		a.settingsTree = map[string]any{"general": map[string]any{"theme": mode}}
 		a.themeSetting = mode
 		a.showSettings("general", "")
-		tt := ui.NewTester(a.SettingsView, 980, 900)
+		tt := ui.NewTester(a.SettingsView, 980, 1300) // the open row, whole
 		tt.SetScale(2)
 		tt.SetDark(mode == "dark")
 		delete(sAdvOpen, "features")

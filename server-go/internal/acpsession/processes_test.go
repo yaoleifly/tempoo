@@ -183,6 +183,12 @@ func TestDisposeAgent(t *testing.T) {
 	if !reflect.DeepEqual(ran, []string{"taskkill", "/pid", "10", "/T", "/F"}) {
 		t.Fatal(ran)
 	}
+	// taskkill /T finds nothing below a pid forceCleanup has already ended.
+	order = nil
+	DisposeAgent(10, func() { order = append(order, "cleanup") }, DisposeDeps{GOOS: "windows", Run: func([]string) { order = append(order, "taskkill") }})
+	if !reflect.DeepEqual(order, []string{"taskkill", "cleanup"}) {
+		t.Fatal(order)
+	}
 	if KillPlan("linux", 10) != nil || KillPlan("windows", 0) != nil {
 		t.Fatal("plan")
 	}

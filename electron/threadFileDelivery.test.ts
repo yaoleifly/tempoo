@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+    deliverEndResource,
     mergeEndResources,
     parseThreadFileDelivery,
     prepareThreadFileResource,
@@ -75,6 +76,15 @@ describe('GUI original file delivery', () => {
         expect(mergeEndResources([explicit], [{ type: 'file', path: filename, description: 'guessed' }, additional])).toEqual([explicit, additional]);
         expect(mergeEndResources([explicit], [])).toEqual([explicit]);
         expect(mergeEndResources(undefined, [explicit])).toEqual([explicit]);
+    });
+    it('takes the new caption of a file sent again, in its old place', () => {
+        const file = { type: 'file' as const, path: filename, title: 'original', description: 'first draft' };
+        const site = { type: 'website' as const, target: 'https://example.com' };
+        const again = { ...file, description: 'final, signed' };
+        expect(deliverEndResource([file, site], again)).toEqual([again, site]);
+        // Sent again without one, it keeps what it had.
+        expect(deliverEndResource([file, site], { type: 'file', path: filename, title: 'original' })).toEqual([file, site]);
+        expect(deliverEndResource(undefined, file)).toEqual([file]);
     });
     it('honors bridge-authenticated Go live message id for deferred Node-less Go turns', () => {
         // Node-less Go turn active while mirror is caught up & running: resolves to Go's live id.

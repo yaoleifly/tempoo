@@ -1,7 +1,6 @@
 package app
 
 import (
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -157,9 +156,8 @@ func (a *App) msgMemoryPopover(c *ui.Context, p *theme.Palette, m *api.Message, 
 					first = false
 					sec.Children(func() {
 						ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
-							ui.Icon(c, icon).Size(9.75, 9.75).Shrink(0).TextColor(fg)
-							ui.Text(c, strings.ToUpper(title)).FontSize(10 * .8125).LineHeight(1.5).FontWeight(600).
-								LetterSpacing(.08 * 10 * .8125).TextColor(fg).Role(ui.RoleHeading).Level(3)
+							ui.Icon(c, icon).Size(11, 11).Shrink(0).TextColor(fg)
+							mgLabelText(c, p, title).TextColor(fg).Role(ui.RoleHeading).Level(3)
 						})
 						ui.Column(c).Margin(6.5, 0, 0, 0).Gap(6.5).Children(func() {
 							for _, it := range items {

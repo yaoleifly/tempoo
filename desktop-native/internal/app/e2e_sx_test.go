@@ -98,8 +98,8 @@ func TestE2ESxDates(t *testing.T) {
 }
 
 // TestE2ESxFooterFits: on a narrow sidebar with Settings open and an
-// update downloaded, the footer's pills are their icons, so none runs past
-// the sidebar; a wide one shows their labels (Discord: humorce).
+// update downloaded, nothing in the footer runs past the sidebar (Discord:
+// humorce). They are icons at every width, and the computer ends the row.
 func TestE2ESxFooterFits(t *testing.T) {
 	x := sbmoE2E(t)
 	t.Cleanup(func() { aboutUpd = aboutUpdate{} })
@@ -114,16 +114,14 @@ func TestE2ESxFooterFits(t *testing.T) {
 		x.a.sb.width = 220
 		x.reset()
 		x.shot("light-sx-footer-narrow-" + mode)
-		// The icon keeps the label as its name, so the pill's width tells
-		// an icon from a labelled pill.
 		if r, ok := x.tt.Find("Restart to update"); !ok || r.W > 40 || r.X+r.W > 220 {
-			t.Fatalf("%s at 220: the update pill is %+v (found %v), want an icon inside the sidebar", mode, r, ok)
+			t.Fatalf("%s at 220: the update is %+v (found %v), want an icon inside the sidebar", mode, r, ok)
 		}
 		x.a.sb.width = 420
 		x.reset()
 		x.shot("light-sx-footer-wide-" + mode)
-		if r, ok := x.tt.Find("Restart to update"); !ok || r.W < 80 {
-			t.Fatalf("%s at 420: the update pill is %+v (found %v), want its label", mode, r, ok)
+		if r, ok := x.tt.Find("Restart to update"); !ok || r.W > 40 {
+			t.Fatalf("%s at 420: the update is %+v (found %v), want an icon", mode, r, ok)
 		}
 	}
 }

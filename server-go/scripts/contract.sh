@@ -432,13 +432,13 @@ fi
 approval=${CT_TOOL_APPROVAL:-auto}
 case $mode in
 node)
-	HOME=$sandbox SHELL=/bin/sh ALMA_DATA_DIR=$sandbox/data ALMA_PORT=$port ALMA_TOOL_APPROVAL=$approval ALMA_TEST_AZURE_HTTP=1 \
+	HOME=$sandbox SHELL=/bin/sh ALMA_DATA_DIR=$sandbox/data ALMA_PORT=$port ALMA_TOOL_APPROVAL=$approval ALMA_SERVER_BROWSER=${ALMA_SERVER_BROWSER:-0} ALMA_TEST_AZURE_HTTP=1 \
 		ALMA_CT_FINISH_HOLD_MS=1500 node bin/server.mjs >"$sandbox/server.log" 2>&1 &
 	;;
 go | go-proxy)
 	routes=${ALMA_GO_ROUTES:-all}
 	[ "$mode" = go-proxy ] && routes=off
-	HOME=$sandbox SHELL=/bin/sh ALMA_DATA_DIR=$sandbox/data ALMA_PORT=$port ALMA_TOOL_APPROVAL=$approval ALMA_TEST_AZURE_HTTP=1 \
+	HOME=$sandbox SHELL=/bin/sh ALMA_DATA_DIR=$sandbox/data ALMA_PORT=$port ALMA_TOOL_APPROVAL=$approval ALMA_SERVER_BROWSER=${ALMA_SERVER_BROWSER:-0} ALMA_TEST_AZURE_HTTP=1 \
 		ALMA_NODE_SERVER=$tree/bin/server.mjs ALMA_GO_ROUTES=$routes ALMA_CT_ROW_HOLD_MS=1500 ALMA_CT_FINISH_HOLD_MS=1500 ALMA_CT_SHADOW_READS=1 \
 		"$cache/alma-server" >"$sandbox/server.log" 2>&1 &
 	;;

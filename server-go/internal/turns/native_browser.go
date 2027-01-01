@@ -338,7 +338,9 @@ func (b *nativeBrowser) read(ctx context.Context) (any, error) {
 
 func (t *turn) nativeBrowserFor() *nativeBrowser {
 	var h IABHost
-	if t.r.IAB != nil {
+	if t.r.Browser != nil {
+		h = t.r.Browser()
+	} else if t.r.IAB != nil {
 		h = t.r.IAB()
 	}
 	if h == nil {

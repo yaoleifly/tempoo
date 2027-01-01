@@ -74,6 +74,9 @@ func (a *App) tbStrip(c *ui.Context, p *theme.Palette, navShown bool) {
 	ts := a.states[a.current]
 	row := ui.Row(c.Key("tb-strip")).Grow(1).MinWidth(0).Height(iconBtn).AlignItems(ui.Center).Gap(8).
 		MarginEnd(a.tbStripEnd())
+	if qq2006On() {
+		row.Height(28).AlignItems(ui.End)
+	}
 	if navShown {
 		row.MarginStart(6.5)
 	}
@@ -176,6 +179,9 @@ func (a *App) tbMeta(c *ui.Context, p *theme.Palette, t *api.Thread, ts *threadS
 		return 0
 	}
 	row := ui.Row(c.Key("tb-meta")).Shrink(0).AlignItems(ui.Center)
+	if qq2006On() {
+		row.Margin(0, 0, 2, 0)
+	}
 	if m.level == tbMetaNone { // another conversation's: measure it first
 		row.Opacity(0).PassThrough()
 	}
@@ -227,10 +233,15 @@ func (a *App) cvCrumb(c *ui.Context, p *theme.Palette, t *api.Thread, proj, sliv
 		return
 	}
 	pers := a.persThread(t.ID)
-	bot := a.botTitled(t.ID) // its face and name alone, as a messenger's header
+	bot := a.botTitled(t.ID)          // its face and name alone, as a messenger's header
+	room := a.botRoomFor(t.ID) != nil // so is a room: its project is where the bots work, not where it is
 	row := ui.Row(c.Key("cv-crumb")).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(6)
+	qq2006TabStyle(row)
 	row.Children(func() {
-		if ws := a.threadProjectWS(t.ID); ws != nil && !pers && bot == nil && proj {
+		if qq2006On() {
+			ui.Image(c, qqSprites().buddy).Size(14, 14).Shrink(0)
+		}
+		if ws := a.threadProjectWS(t.ID); ws != nil && !pers && bot == nil && !room && proj {
 			name := sbWsName(ws)
 			label := sbShowInProjectLabel()
 			b := ui.ButtonBase(c.Key("cv-crumb-proj")).Shrink(1).MinWidth(0).MaxWidth(cvCrumbProj).Label(name).Description(label).
@@ -268,6 +279,9 @@ func (a *App) cvCrumb(c *ui.Context, p *theme.Palette, t *api.Thread, proj, sliv
 			a.gwcRedact(ui.Text(c.Key("cv-crumb-title"), bot.Name).FontSize(cvCrumbFs).LineHeight(cvCrumbLH).FontWeight(500).
 				TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1000).MinWidth(least), p.Foreground, gwcBar)
 			return
+		}
+		if room {
+			ui.Icon(c.Key("cv-crumb-room"), luHash).Size(14, 14).TextColor(p.MutedForeground).Margin(0, -1, 0, 0) // its mark in the sidebar
 		}
 		title := t.Title
 		if title == "New Chat" || title == "" {
@@ -329,6 +343,9 @@ func (a *App) tbTools(c *ui.Context, p *theme.Palette, room float32) {
 		}
 	}
 	grp := ui.Row(c.Key("tb-tools")).Shrink(0).AlignItems(ui.Center).Gap(tbToolGap)
+	if qq2006On() {
+		grp.Margin(0, 0, 2, 0)
+	}
 	if !s.railPinned {
 		a.artPeekHover(c, s, grp.Hovered() || s.stripMenuOpen, "strip")
 	}

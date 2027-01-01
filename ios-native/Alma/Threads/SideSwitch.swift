@@ -286,6 +286,7 @@ extension ThreadsLayout {
         case .recents: "clock"
         case .projects: "folder"
         case .gtd: "checklist"
+        case .smart: "sparkles"
         }
     }
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -320,7 +321,7 @@ func (a *App) c1ArtPptSub(c *ui.Context, p *theme.Palette, pv *apPrev, total int
 		}
 		b := ui.ButtonBase(c.Key("c1-design")).Height(22.75).Padding(0, 6.5).Gap(3.25).Radius(radiusMd).
 			AlignItems(ui.Center).Border(1, p.Border.Alpha(0.7)).Background(p.Background).
-			Tooltip("Click an element or drag any area, then ask Alma to change it").Label("Freeform select")
+			Tooltip("Click an element or drag any area, then ask Alma to change it").Label(i18n.T("artifactsUi.freeformSelect", "Freeform select"))
 		fg := p.MutedForeground
 		switch {
 		case st.design:
@@ -333,7 +334,7 @@ func (a *App) c1ArtPptSub(c *ui.Context, p *theme.Palette, pv *apPrev, total int
 		fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 		b.Children(func() {
 			ui.Icon(c, apIMousePointer2).Size(9.75, 9.75).TextColor(fg)
-			ui.Text(c, "Freeform select").FontSize(10).FontWeight(500).LineHeight(1.5).TextColor(fg).NoWrap()
+			ui.Text(c, i18n.T("artifactsUi.freeformSelect", "Freeform select")).FontSize(10).FontWeight(500).LineHeight(1.5).TextColor(fg).NoWrap()
 		})
 		if b.Clicked() {
 			st.design = !st.design
@@ -382,8 +383,7 @@ func (a *App) c1ArtPptLayersButton(c *ui.Context, p *theme.Palette, st *c1ArtPpt
 		panel.Children(func() {
 			ui.Scroll(c.Key("c1-lay-sc")).FillWidth().MaxHeight(224).Children(func() {
 				ui.Column(c.Key("c1-lay")).FillWidth().Children(func() {
-					ui.Text(c, strings.ToUpper("Slide "+strconv.Itoa(cur+1)+" layers")).FontSize(10).FontWeight(600).
-						LineHeight(1.5).LetterSpacing(0.5).TextColor(p.MutedForeground).Padding(4.875, 6.5)
+					mgLabelText(c, p, "Slide "+strconv.Itoa(cur+1)+" layers").Padding(4.875, 6.5)
 					for _, el := range els {
 						a.c1ArtPptLayerRow(c, p, st, el, open)
 					}
@@ -683,7 +683,7 @@ func (a *App) c1ArtPptHint(c *ui.Context, p *theme.Palette, pv *apPrev) {
 	}
 	ui.Row(c.Key("c1-ppt-hint")).Shrink(0).FillWidth().Height(29.25).Padding(0, 9.75).AlignItems(ui.Center).
 		BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.6)).Background(p.Background.Alpha(0.6)).Children(func() {
-		ui.Text(c, "Click the canvas to select an element, or drag any area to ask Alma for a precise change.").
+		ui.Text(c, i18n.T("artifactsUi.slideEditHint", "Click the canvas to select an element, or drag any area to ask Alma for a precise change.")).
 			FontSize(10).LineHeight(1.5).TextColor(p.MutedForeground).SingleLine().MinWidth(0)
 	})
 }

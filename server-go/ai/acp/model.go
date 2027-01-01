@@ -49,6 +49,11 @@ type Settings struct {
 	// first prompt (X: @Xezn_w, @yuhaijun). A changed prompt goes again
 	// through session/resume (sysprompt.go).
 	SystemPromptAppend bool
+	// Ephemeral asks Codex for a conversation it keeps in memory only: no
+	// rollout under ~/.codex/sessions. An agent that doesn't offer it
+	// (codex-acp before 2.17) saves the conversation as before. Such a session
+	// ends with its agent process: there is nothing to resume later.
+	Ephemeral bool
 	// PersistSession keeps the agent and session alive after a call;
 	// Cleanup is then a no-op and only ForceCleanup ends them.
 	PersistSession bool
@@ -63,6 +68,9 @@ type Settings struct {
 	// cwd: an SSH project's agent is ssh, started here, while session/new
 	// carries the host's path (Discord: tovelo).
 	SpawnCwd string
+	// StdinFirst goes to the process ahead of the protocol's first message:
+	// what an SSH project's agent needs and its command line must not show.
+	StdinFirst string
 	// ToolProxyServer replaces the tool proxy's MCP server entry
 	// (NodeToolProxyServer: node -e RuntimeCode).
 	ToolProxyServer ToolProxyServerConfig
@@ -143,6 +151,7 @@ type Model struct {
 	canResume       bool                // agentCapabilities.sessionCapabilities.resume
 	canClose        bool                // agentCapabilities.sessionCapabilities.close
 	codexAgent      bool                // Codex cannot update an unused session through resume
+	canEphemeral    bool                // agentCapabilities.sessionCapabilities._meta.ephemeral
 	sysChannel      SystemPromptChannel // how the agent takes the system prompt ("" none)
 	pendingSystem   string              // the call's system prompt, for the session's _meta
 	appliedSystem   appliedSystem       // the system prompt the session holds
@@ -531,6 +540,23 @@ func (m *Model) ConnectClient(ctx context.Context) error {
 	return m.connectClient(ctx)
 }
 
+// firstWriter puts first in front of the first write. The connection makes
+// its writes one at a time.
+type firstWriter struct {
+	w     io.Writer
+	first string
+}
+
+func (f *firstWriter) Write(p []byte) (int, error) {
+	if f.first == "" {
+		return f.w.Write(p)
+	}
+	n, err := f.w.Write(append([]byte(f.first), p...))
+	n = max(n-len(f.first), 0)
+	f.first = ""
+	return n, err
+}
+
 func (m *Model) connectClient(ctx context.Context) error {
 	m.debug.ensure()
 	m.mu.Lock()
@@ -560,7 +586,11 @@ func (m *Model) connectClient(ctx context.Context) error {
 		return errors.New("Failed to spawn agent process with stdio")
 	}
 	client := m.newClient()
-	conn := NewClientSideConnection(client, proc.Stdout, proc.Stdin)
+	var stdin io.Writer = proc.Stdin
+	if m.settings.StdinFirst != "" {
+		stdin = &firstWriter{w: proc.Stdin, first: m.settings.StdinFirst}
+	}
+	conn := NewClientSideConnection(client, proc.Stdout, stdin)
 	conn.onConfigOption = m.rememberSessionConfig
 	m.mu.Lock()
 	m.proc, m.client, m.conn = proc, client, conn
@@ -590,10 +620,13 @@ func (m *Model) connectClient(ctx context.Context) error {
 	sc, _ := mustGet(caps, "sessionCapabilities").(*jsjson.Object)
 	_, canResume := mustGet(sc, "resume").(*jsjson.Object)
 	_, canClose := mustGet(sc, "close").(*jsjson.Object)
+	scMeta, _ := mustGet(sc, "_meta").(*jsjson.Object)
+	_, canEphemeral := mustGet(scMeta, "ephemeral").(*jsjson.Object)
 	info, _ := mustGet(initResult, "agentInfo").(*jsjson.Object)
 	m.mu.Lock()
 	m.canLoad, m.canResume, m.canClose = canLoad, canResume, canClose
 	m.codexAgent = isCodexPromptAgent(info.GetString("name"))
+	m.canEphemeral = m.codexAgent && canEphemeral
 	m.sysChannel = ""
 	if m.settings.SystemPromptAppend {
 		m.sysChannel = AgentSystemPromptChannel(initResult)
@@ -680,7 +713,47 @@ func (m *Model) sessionParams(mcpServers []any) (*jsjson.Object, string) {
 	}
 	p.Set("cwd", m.sessionCwd(false))
 	p.Set("mcpServers", mcpServers)
+	if m.settings.Ephemeral {
+		m.mu.Lock()
+		can := m.canEphemeral
+		m.mu.Unlock()
+		if can {
+			setEphemeral(p)
+		} else {
+			logf("[ACP] The agent can't keep a session in memory only (codex-acp 2.17 or later does); it will be saved")
+		}
+	}
 	return p, m.withSystem(p, false)
+}
+
+// setEphemeral opts session/new params in to a session Codex doesn't save:
+// _meta.codex.ephemeral, _meta's other keys kept.
+func setEphemeral(params *jsjson.Object) {
+	base, _ := mustGet(params, "_meta").(*jsjson.Object)
+	meta := base.Clone()
+	if meta == nil {
+		meta = jsjson.NewObject()
+	}
+	cur, _ := mustGet(base, "codex").(*jsjson.Object)
+	codex := cur.Clone()
+	if codex == nil {
+		codex = jsjson.NewObject()
+	}
+	codex.Set("ephemeral", true)
+	meta.Set("codex", codex)
+	params.Set("_meta", meta)
+}
+
+// Ephemeral reports whether the session is one the agent doesn't save: it is
+// gone with the agent's process, so no later one can resume it.
+func (m *Model) Ephemeral() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.ephemeralLocked()
+}
+
+func (m *Model) ephemeralLocked() bool {
+	return m.settings.Ephemeral && m.canEphemeral && !m.resumed && m.settings.ExistingSessionID == ""
 }
 
 // newSession is session/new: the session it opens, with its params noted.

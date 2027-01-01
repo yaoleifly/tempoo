@@ -41,6 +41,8 @@ func TestSettingsPagesShareOneGrid(t *testing.T) {
 			tt := ui.NewTester(a.SettingsView, w, 1400)
 			tt.SetScale(2)
 			tt.SetDark(mode == "dark")
+			// Only the layout is measured, and drawing in memory is slow.
+			tt.SetRendering(false)
 			var left, right float32 = -1, -1
 			var pages []string
 			for _, tab := range sgGridTabs {

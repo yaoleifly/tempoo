@@ -4,6 +4,7 @@ package me.yetone.alma.agents
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.staticCompositionLocalOf
 import me.yetone.alma.app.AppModel
@@ -12,6 +13,10 @@ import me.yetone.alma.app.LocalApp
 /** The paired computer an agent page belongs to; null for the one on
  *  screen. Its ids are that computer's own (AgentFleet.kt). */
 val LocalHerdrComputer = staticCompositionLocalOf<String?> { null }
+
+/** The other computer an agent page's pane runs on, as the herdr-core of
+ *  [LocalHerdrComputer] names it; null when it runs right there. */
+val LocalHerdrMachine = compositionLocalOf<String?> { null }
 
 object AgentRoute {
     const val HOME = "herdr"

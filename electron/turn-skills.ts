@@ -52,6 +52,10 @@ export interface TurnSkills {
     names: string[];
     alwaysInject: string[];
     requiredTools: string[];
+    /** Tools in requiredTools introduced solely by auto-selected skills (not always-inject, group-chat, presentation, or explicit selection). */
+    autoRequiredTools?: string[];
+    /** Subset of autoRequiredTools required by this turn's newly auto-selected skills (analysisSkillIds). */
+    pickedRequiredTools?: string[];
 }
 
 let goServer: { base: string; secret: string } | null = null;
@@ -160,6 +164,8 @@ function otherSkillsText(req: TurnSkillsRequest, ids: readonly string[]): string
 export function turnSkills(req: TurnSkillsRequest): TurnSkills {
     const { enabledSkills } = req;
     let ids: string[] = [];
+    const eagerIds = new Set<string>();
+    const currentAnalysisIds = new Set<string>();
     if (req.auto) {
         // Merge with previously accumulated skills from this thread's messages.
         // Earlier picks keep their place: this order is the order of
@@ -174,6 +180,7 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
                 }
             }
         }
+        for (const id of req.analysisSkillIds ?? []) currentAnalysisIds.add(id);
         ids = mergeAutoSelection(earlierSkillIds, req.analysisSkillIds);
 
         // Group chats always get the Telegram API, send-file and friends.
@@ -181,14 +188,20 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
         if (mapping?.chatId?.startsWith('-')) {
             for (const skillName of GROUP_CHAT_SKILLS) {
                 const skill = enabledSkills.find(s => s.name === skillName);
-                if (skill && !ids.includes(skill.id)) ids.push(skill.id);
+                if (skill) {
+                    eagerIds.add(skill.id);
+                    if (!ids.includes(skill.id)) ids.push(skill.id);
+                }
             }
         }
 
         // Presentation requests never depend on the tool model's choice alone.
         if (req.presentation) {
             const presentationSkill = enabledSkills.find(skill => skill.name.toLowerCase() === 'presentations');
-            if (presentationSkill && !ids.includes(presentationSkill.id)) ids.push(presentationSkill.id);
+            if (presentationSkill) {
+                eagerIds.add(presentationSkill.id);
+                if (!ids.includes(presentationSkill.id)) ids.push(presentationSkill.id);
+            }
         }
     } else if (Array.isArray(req.threadSkillIds) && req.threadSkillIds.length > 0) {
         ids = [...(req.threadSkillIds as string[])];
@@ -210,12 +223,24 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
     const off = !req.auto && skillsChosenOff(req.threadSkillIds, req.defaultSkillSelection);
     const alwaysInjectSkills = off ? [] : skillsManager.getAlwaysInjectSkills();
     for (const skill of alwaysInjectSkills) {
+        eagerIds.add(skill.id);
         if (!ids.includes(skill.id)) ids.push(skill.id);
     }
     if (req.forceNoTools) ids = [];
 
     const out: TurnSkills = { skillIds: ids, prompt: '', picked: '', names: [], alwaysInject: alwaysInjectSkills.map(s => s.name), requiredTools: [] };
-    if (ids.length === 0) return out;
+    if (ids.length === 0) {
+        // Auto mode with no always-inject skills enabled and no picks yet:
+        // still emit <other_skills> and the baseline Bash/Skill tools on turn 1
+        // so the first auto-picked skill on a later turn does not mutate the
+        // system prompt or tool list and drop the prompt cache.
+        if (req.auto && !req.forceNoTools && enabledSkills.length > 0) {
+            const other = otherSkillsText(req, []);
+            if (other || req.acp) out.prompt = `${other}${req.acp ? ACP_SKILLS_TEXT : ''}`;
+            out.requiredTools = ['Bash', 'Skill'];
+        }
+        return out;
+    }
 
     const listed = (l: string[]): string => {
         const text = l.length > 0 ? skillsManager.buildSkillsContext(l, { withPaths: req.acp }) : '';
@@ -225,15 +250,36 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
     const inPrompt = req.auto ? [...always] : ids;
     if (inPrompt !== ids) out.picked = listed(ids.filter(id => !always.has(id)));
     const head = listed(inPrompt);
-    if (head || out.picked) {
-        out.prompt = `${head && `\n\n${head}`}${otherSkillsText(req, inPrompt)}${req.acp ? ACP_SKILLS_TEXT : ''}`;
-        out.names = skillsManager.getSkillsForThread(ids).map(s => s.name);
+    const other = otherSkillsText(req, inPrompt);
+    if (head || out.picked || other) {
+        out.prompt = `${head && `\n\n${head}`}${other}${req.acp ? ACP_SKILLS_TEXT : ''}`;
+        if (head || out.picked) out.names = skillsManager.getSkillsForThread(ids).map(s => s.name);
+    } else if (req.auto && !req.forceNoTools && req.acp && enabledSkills.length > 0) {
+        out.prompt = ACP_SKILLS_TEXT;
     }
     const required = new Set(['Bash', 'Skill']);
+    const eagerTools = new Set(['Bash', 'Skill']);
+    const currentAllowed = new Set<string>();
     for (const skillId of ids) {
         const skill = skillsManager.getSkillById(skillId);
-        if (skill?.allowedTools) for (const tool of skill.allowedTools) required.add(tool);
+        if (skill?.allowedTools) {
+            const isEager = !req.auto || eagerIds.has(skillId);
+            const isCurrent = req.auto && currentAnalysisIds.has(skillId);
+            for (const tool of skill.allowedTools) {
+                required.add(tool);
+                if (isEager) eagerTools.add(tool);
+                if (isCurrent) currentAllowed.add(tool);
+            }
+        }
     }
     out.requiredTools = [...required];
+    if (req.auto) {
+        const autoOnly = out.requiredTools.filter(t => !eagerTools.has(t));
+        if (autoOnly.length > 0) {
+            out.autoRequiredTools = autoOnly;
+            const pickedOnly = autoOnly.filter(t => currentAllowed.has(t));
+            if (pickedOnly.length > 0) out.pickedRequiredTools = pickedOnly;
+        }
+    }
     return out;
 }

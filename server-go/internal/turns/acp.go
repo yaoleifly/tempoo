@@ -43,6 +43,7 @@ type ACPHost interface {
 	// with it still open: a stopped agent may never report its end.
 	EndCompaction(threadID string)
 }
+
 // acpSteerCanceller is an optional capability on ACPHost (*acphost.Host) to
 // send a soft session/cancel for an in-flight ACP prompt when a mid-turn
 // steering message arrives.
@@ -86,6 +87,24 @@ func (t *turn) resetWatchdog() {
 	if wd != nil {
 		wd.reset()
 	}
+}
+
+// acpAfterDenial is the next prompt after a refused tool: the messages so
+// far, what the agent said in the bubble that just ended, and "continue".
+// The agent's words have to stand between the two user messages: a session
+// that is already running is sent the user messages at the end of the list,
+// so without them the request went out a second time in front of "continue"
+// and the agent asked for the same tool again.
+func acpAfterDenial(current []ai.ModelMessage, ended *ai.UIMessage) []ai.ModelMessage {
+	said := "(The user refused permission for a tool call.)"
+	if ended != nil {
+		if text := assistantResponseText(ended.Parts); text != "" {
+			said = text + "\n\n" + said
+		}
+	}
+	return append(append([]ai.ModelMessage{}, current...),
+		ai.ModelMessage{Role: "assistant", Parts: []ai.ModelPart{{Type: "text", Text: said}}},
+		ai.ModelMessage{Role: "user", Parts: []ai.ModelPart{{Type: "text", Text: "continue"}}})
 }
 
 // acpContinue has Node save the 'continue' user message and retarget the

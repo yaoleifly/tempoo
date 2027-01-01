@@ -23,9 +23,9 @@ func hdsPick(modern, retro ui.Color) ui.Color {
 	return modern
 }
 
-// hdsGroupLabel is .nav-gl: 11px at 500, .04em, --muted. Hovered (a
+// hdsGroupLabel is .nav-gl: 11px at 500, --muted. Hovered (a
 // fold's header) it reads in --ctl-fg.
 func hdsGroupLabel(c *ui.Context, p *theme.Palette, label string, col ui.Color) ui.Element {
-	return ui.Text(c, label).FontSize(mgTextLabel).FontWeight(500).LetterSpacing(0.44).LineHeight(1.43).
+	return mgLabelText(c, p, label).
 		TextColor(col).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 }

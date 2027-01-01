@@ -71,9 +71,13 @@ fun AgentQueuedStack(
     /** The agent's send-now key: what waits goes in at its next step rather
      *  than after its turn (Discord: xy). null for an agent without one. */
     sendNow: (suspend () -> Unit)? = null,
+    /** Everything that waits, back in the field to be changed; null for an
+     *  agent that doesn't give it back. */
+    edit: (suspend () -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var sending by remember { mutableStateOf(false) }
+    var taking by remember { mutableStateOf(false) }
     val still = LocalReduceMotion.current
     val handover = LocalBubbleHandover.current
     val flight = LocalSendFlight.current
@@ -96,24 +100,23 @@ fun AgentQueuedStack(
         ) {
             Sym("clock", IosFont.caption.medium, Theme.Text.secondary)
             T(if (queued.size == 1) "Queued" else "${queued.size} queued", IosFont.caption.medium, Theme.Text.secondary)
-            if (sendNow != null) {
-                androidx.compose.material3.Text("·", style = IosFont.caption.medium, color = Theme.Text.tertiary)
-                T(
-                    "Send now",
-                    IosFont.caption.medium,
-                    if (sending) Theme.Text.tertiary else Theme.Text.primary,
-                    Modifier.clickable(remember { MutableInteractionSource() }, null, enabled = !sending) {
-                        sending = true
-                        Haptics.selection()
-                        scope.launch {
-                            sendNow()
-                            // A second press doesn't go out while the first is
-                            // on its way; the stack goes once taken in.
-                            delay(3000)
-                            sending = false
-                        }
-                    }.padding(vertical = 6.dp),
-                )
+            // One at a time: the agent's box holds the words on their way back.
+            val busy = sending || taking
+            if (sendNow != null) QueuedAction("Send now", busy) {
+                sending = true
+                scope.launch {
+                    sendNow()
+                    // A second press doesn't go out while the first is
+                    // on its way; the stack goes once taken in.
+                    delay(3000)
+                    sending = false
+                }
+            }
+            if (edit != null) QueuedAction("Edit", busy) {
+                taking = true
+                scope.launch {
+                    try { edit() } finally { taking = false }
+                }
             }
         }
         shown.forEach { q ->
@@ -149,6 +152,20 @@ fun AgentQueuedStack(
             }
         }
     }
+}
+
+@Composable
+private fun QueuedAction(label: String, busy: Boolean, run: () -> Unit) {
+    androidx.compose.material3.Text("·", style = IosFont.caption.medium, color = Theme.Text.tertiary)
+    T(
+        label,
+        IosFont.caption.medium,
+        if (busy) Theme.Text.tertiary else Theme.Text.primary,
+        Modifier.clickable(remember { MutableInteractionSource() }, null, enabled = !busy) {
+            Haptics.selection()
+            run()
+        }.padding(vertical = 6.dp),
+    )
 }
 
 /** What the stack drew last. */

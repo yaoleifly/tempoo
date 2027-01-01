@@ -44,7 +44,7 @@ func z6rSwitch(c *ui.Context, b ui.Element, on bool) bool {
 	t := w3Cur.t
 	bg := t.highlight
 	if on {
-		bg = map[string]ui.Color{"win98": ui.Hex("#000080"), "longhorn": ui.Hex("#86b2e3"), "longhorn-dark": ui.Hex("#8578c7")}[w3Cur.name]
+		bg = map[string]ui.Color{"win98": ui.Hex("#000080"), "longhorn": ui.Hex("#86b2e3"), "longhorn-dark": ui.Hex("#8578c7"), "qq2006": ui.Hex("#2874d4")}[w3Cur.name]
 	}
 	b.NoShadow().Background(bg).Border(0, ui.Transparent)
 	z6rWell(b)
@@ -77,6 +77,18 @@ func z6rCheckbox(c *ui.Context, box ui.Element, on bool) bool {
 	}
 	if w3Cur.name == "winxp" {
 		z6rXPBox(c, box, on)
+		return true
+	}
+	if qq2006On() {
+		box.Size(13, 13).NoShadow().ForceRadius(2).Border(1, w3Re(qqC.frameDark)).Background(qqC.white)
+		if box.Hovered() {
+			box.Border(1, qqC.flashBorder)
+		}
+		box.Children(func() {
+			if on {
+				ui.Icon(c, z6rCheck98).Size(9, 9).TextColor(w3Re(qqC.listSelBg))
+			}
+		})
 		return true
 	}
 	box.Size(13, 13).NoShadow().Border(0, ui.Transparent).Background(w3FieldBg())

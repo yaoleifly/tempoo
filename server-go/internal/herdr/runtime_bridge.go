@@ -204,3 +204,19 @@ func (r *Runtime) RuntimeDone() DoneChanged {
 		return nil
 	}
 }
+
+// RuntimeSmartCategories broadcasts smart category state updates on /ws/herdr.
+func (r *Runtime) RuntimeSmartCategories() func(ctx context.Context, state *jsonx.Object) error {
+	return func(_ context.Context, state *jsonx.Object) error {
+		r.Hub.Notify(obj("type", "smart_categories", "state", state))
+		return nil
+	}
+}
+
+// SmartCategoriesObj returns the current smart categories snapshot for /ws/herdr connect.
+func (s *Service) SmartCategoriesObj() *jsonx.Object {
+	if s.SmartCategories == nil {
+		return nil
+	}
+	return s.SmartCategories.SnapshotObject()
+}

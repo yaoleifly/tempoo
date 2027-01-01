@@ -48,6 +48,9 @@ func TestParsePromptAgyApprovalAndQuestion(t *testing.T) {
 	if q == nil || derefStr(q.Question) != "Question 1/1: Do you prefer red or blue?" || len(q.Options) != 3 || q.Cursor != 0 || q.Options[2].Label != "Write-in..." {
 		t.Fatalf("question: %+v", q)
 	}
+	if q.IsFreeText(0) || q.IsFreeText(1) || !q.IsFreeText(2) || q.Options[2].WriteInOpen() || !q.Options[2].NoWordsYet() {
+		t.Errorf("the write-in row: %+v", q.Options)
+	}
 	for _, name := range []string{"approval.txt", "question.txt"} {
 		if InputBoxShows(agyScreen(t, name)) {
 			t.Errorf("%s: input box seen in the dialog's place", name)

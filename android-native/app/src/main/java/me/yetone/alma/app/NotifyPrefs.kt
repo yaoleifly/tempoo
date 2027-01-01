@@ -89,7 +89,7 @@ object NotifySettings {
         onChange?.invoke()
     }
 
-    /** "Frequency" as the row says it. */
+    /** "Notification frequency" as the row says it. */
     fun batchLabel(m: Int): String = when (m) {
         0 -> "Immediately"
         60 -> "Every hour"

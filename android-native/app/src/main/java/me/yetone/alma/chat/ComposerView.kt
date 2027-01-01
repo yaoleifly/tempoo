@@ -441,9 +441,11 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
     val showOptimize = hold == null && !tapDictating && !handsFree &&
         (promptOptimizer.isOptimizing || !textBlank && app?.settings?.shows(Feature.PromptOptimize) != false)
     val showOptimizeUndo = hold == null && !tapDictating && !handsFree && promptOptimizer.canUndo
-    val trailingAccessoryDp = (if (showOptimize) 30.dp else 0.dp) +
-        (if (showOptimizeUndo) 30.dp else 0.dp) +
-        (if (fieldMic) 30.dp else 0.dp)
+    // Over the tools row the last of them stands on the middle of Send, not
+    // past it to the right (X: @LockUrLep).
+    val trailingInset = if (tools) (ComposerTools.sendSize - 30.dp) / 2 else 0.dp
+    val trailingAccessoryDp = listOf(showOptimize, showOptimizeUndo, fieldMic).count { it }
+        .let { if (it == 0) 0.dp else 30.dp * it + trailingInset }
     LaunchedEffect(holdNote) {
         if (holdNote != null) {
             delay(3000)
@@ -1021,6 +1023,17 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
         }
     }
 
+    /** A hold that failed, at the start or after the release: the panel goes
+     *  and the reason stands above the field for a moment. */
+    fun sayWhyFailed(): Boolean {
+        val failed = dictation.state as? me.yetone.alma.artifacts.Dictation.State.Failed ?: return false
+        hold = null
+        holdNote = failed.message
+        dictation.dismissFailure()
+        Haptics.notify(Haptics.Notify.Error)
+        return true
+    }
+
     /** Let go on Polish: the computer's model cleans the words up
      *  (POST /api/dictation/polish), the panel saying so; a tap on it, 20s
      *  or a Mac without it puts the words in as said. */
@@ -1030,7 +1043,7 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
         scope.launch {
             val words = dictation.finish()
             dictation.takeRecording()?.file?.delete()
-            if (hold != HoldPhase.Sending) return@launch
+            if (hold != HoldPhase.Sending || sayWhyFailed()) return@launch
             if (words.isEmpty()) { hold = null; return@launch }
             holdSettled = words
             holdPolishing = true
@@ -1074,13 +1087,7 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
         val outcome = HoldToTalk.outcome(finalAim, heldMs)
         holdAim = HoldToTalk.Aim.None
         // Couldn't listen (no model, no recognizer): say why, briefly.
-        (dictation.state as? me.yetone.alma.artifacts.Dictation.State.Failed)?.let { f ->
-            hold = null
-            holdNote = f.message
-            dictation.dismissFailure()
-            Haptics.notify(Haptics.Notify.Error)
-            return
-        }
+        if (sayWhyFailed()) return
         when (outcome) {
             HoldToTalk.Outcome.Send, HoldToTalk.Outcome.Tap -> {
                 hold = HoldPhase.Sending
@@ -1088,6 +1095,7 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
                     val words = dictation.finish()
                     val rec = dictation.takeRecording()
                     if (hold != HoldPhase.Sending) { rec?.file?.delete(); return@launch }
+                    if (sayWhyFailed()) { rec?.file?.delete(); return@launch }
                     hold = null
                     // Nothing heard, nothing sent; a short one may have
                     // been after Paste.
@@ -1111,7 +1119,7 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
                 scope.launch {
                     val words = dictation.finish()
                     dictation.takeRecording()?.file?.delete()
-                    if (hold != HoldPhase.Sending) return@launch
+                    if (hold != HoldPhase.Sending || sayWhyFailed()) return@launch
                     hold = null
                     if (words.isEmpty()) return@launch
                     text = withHeard(words)
@@ -1548,6 +1556,12 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
             if (dedupe != null) last = dedupe
             last?.let { DedupeStrip(it) }
         }
+        val sent = model.postBackNotice
+        AnimatedVisibility(sent != null, enter = enterBottom, exit = exitBottom) {
+            var last by remember { mutableStateOf(sent) }
+            if (sent != null) last = sent
+            last?.let { s -> PostBackStrip(s) { app.open(it, push = true) } }
+        }
         val plugin = model.pluginNotice
         AnimatedVisibility(plugin != null, enter = enterBottom, exit = exitBottom) {
             var last by remember { mutableStateOf(plugin) }
@@ -1601,6 +1615,14 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
             active = hold != null, dictation = dictation, aim = holdAim,
             sending = hold == HoldPhase.Sending, polishing = holdPolishing, settledWords = holdSettled,
             targets = holdTargets, onSkipPolish = { placePolished(null) },
+            // The computer still working the words out, and the reader done waiting.
+            onStopWaiting = {
+                if (hold == HoldPhase.Sending && !holdPolishing) {
+                    Haptics.selection()
+                    dictation.cancel()
+                    hold = null
+                }
+            },
         )
         AnimatedVisibility(handsFree && hold == null && dictation.state != me.yetone.alma.artifacts.Dictation.State.Idle, enter = enterBottom, exit = exitBottom) {
             me.yetone.alma.artifacts.DictationPill(
@@ -1769,7 +1791,7 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
                 // right beside the mic at the field's end.
                 if (showOptimize || showOptimizeUndo || fieldMic) {
                     Row(
-                        Modifier.align(Alignment.BottomEnd),
+                        Modifier.align(Alignment.BottomEnd).padding(end = trailingInset),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (showOptimizeUndo) {
@@ -1784,7 +1806,7 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
                                     }
                                     .semantics { contentDescription = L10n.tr("Undo optimization") },
                                 contentAlignment = Alignment.Center,
-                            ) { Sym("arrow.uturn.backward", sysFont(15), Theme.Personal.ink.copy(alpha = 0.55f)) }
+                            ) { Sym("arrow.uturn.backward", sysFont(17), Theme.Personal.ink.copy(alpha = 0.55f)) }
                         }
                         if (showOptimize) {
                             val running = promptOptimizer.isOptimizing
@@ -1818,7 +1840,7 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
                                 if (running) {
                                     me.yetone.alma.design.Spinner(me.yetone.alma.design.SpinnerSize.mini, Theme.Personal.ink.copy(alpha = 0.7f))
                                 } else {
-                                    Sym("sparkles", sysFont(15), Theme.Personal.ink.copy(alpha = 0.55f))
+                                    Sym("sparkles", sysFont(17), Theme.Personal.ink.copy(alpha = 0.55f))
                                 }
                             }
                         }
@@ -1846,7 +1868,7 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
                                         onClick { dictate(); true }
                                     },
                                 contentAlignment = Alignment.Center,
-                            ) { if (hold == null) Sym("mic", sysFont(15), Theme.Personal.ink.copy(alpha = 0.55f)) }
+                            ) { if (hold == null) Sym("mic", sysFont(17), Theme.Personal.ink.copy(alpha = 0.55f)) }
                         }
                     }
                 }
@@ -1918,6 +1940,7 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
                     },
                     lead,
                 )
+                ComposerPermissionButton(app, model, lead)
                 if (currentModel?.reasoning == true) {
                     ComposerEffortButton(modelLevels(currentModel), effort, { level ->
                         app.updateReasoningEffort(level)

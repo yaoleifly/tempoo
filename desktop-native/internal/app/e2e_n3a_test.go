@@ -367,7 +367,7 @@ func TestE2EN3aReplyJump(t *testing.T) {
 }
 
 // TestE2EN3aHerdrCards: a personal-agent reply whose Bash calls started
-// or continued herdr chats ends with one card per chat; with no herdr
+// or continued herdr chats ends with one row per chat; with no herdr
 // running the card reads "<agent> is on it"; clicking opens the pane.
 func TestE2EN3aHerdrCards(t *testing.T) {
 	h := n2Setup(t)
@@ -387,16 +387,16 @@ func TestE2EN3aHerdrCards(t *testing.T) {
 	mt := h.mt
 	n3aOpen(h, "Both are on it.")
 	h.until("cards", 5*time.Second, func() bool { return mt.HasText("Claude Code is on it") && mt.HasText("Codex is on it") })
-	if !mt.HasText("New herdr chat · alma") || !mt.HasText("herdr chat, continued · docs site") {
-		t.Fatalf("sublines; texts %q", mt.Texts())
+	if !mt.HasText("alma") || !mt.HasText("docs site") {
+		t.Fatalf("workspaces; texts %q", mt.Texts())
 	}
 	if n := len(d6Uniq(mt, "Claude Code is on it")); n != 1 {
 		t.Fatalf("w1-p2 should show once, got %d", n)
 	}
 	c1 := n3aFind(t, mt, "Claude Code is on it")
 	c2 := n3aFind(t, mt, "Codex is on it")
-	if n3aAbs(c1.Y-c2.Y) > 2 || c2.X <= c1.X {
-		t.Fatalf("two cards side by side: %v %v", c1, c2)
+	if n3aAbs(c1.X-c2.X) > 1 || n3aAbs(c2.Y-c1.Y-replyRowH-1) > 1 {
+		t.Fatalf("two rows, one under the other: %v %v", c1, c2)
 	}
 	end := n3aFind(t, mt, "Both are on it.")
 	if c1.Y < end.Y {

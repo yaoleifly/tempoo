@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // sgShot is one settings page in one mode at one window width, as the
@@ -28,7 +30,7 @@ type sgShot struct {
 }
 
 // TestE2ESettingsGrid walks every settings section in light and dark, at
-// 720, 980 and 1600 wide (ALMA_GRID_WIDTHS, ALMA_GRID_MODES and
+// 720, 980 and 1600 wide (ALMA_GRID_WIDTHS, ALMA_GRID_MODES, ALMA_GRID_LANG and
 // ALMA_E2E_TABS narrow it), and checks each against the settings grid
 // (settings_grid.go): every card, section and page-level block spans the
 // page column, the page's children are sgCardGap apart, every row's text
@@ -71,10 +73,15 @@ func TestE2ESettingsGrid(t *testing.T) {
 			tt := ui.NewTester(a.SettingsView, w, height)
 			tt.SetScale(2)
 			tt.SetDark(mode == "dark")
+			// Frames are drawn for the pictures only: drawing in memory is
+			// slow, and the layout is the same without it.
+			tt.SetRendering(false)
 			a.Connect(base)
 			p.until(t, "settings", 20*time.Second, tt, func() bool {
 				return a.settingsTree != nil && a.sw.providersAsked
 			})
+			// Settings the server sends again put its own language back.
+			speak := func() {}
 			if a.settingsTree != nil {
 				g, _ := a.settingsTree["general"].(map[string]any)
 				if g == nil {
@@ -82,15 +89,28 @@ func TestE2ESettingsGrid(t *testing.T) {
 					a.settingsTree["general"] = g
 				}
 				g["theme"] = mode
+				if lang := os.Getenv("ALMA_GRID_LANG"); lang != "" {
+					speak = func() {
+						if g, ok := a.settingsTree["general"].(map[string]any); ok {
+							g["language"] = lang
+						}
+						if i18n.Tag() != lang {
+							i18n.SetLanguage(lang)
+						}
+					}
+				}
 			}
 			settle := func(d time.Duration) {
+				// Both clocks run for d: the server's answers come in real time,
+				// the fades play in the tester's, which a busy machine slows.
 				end := time.Now().Add(d)
-				for time.Now().Before(end) {
+				for shown := time.Duration(0); shown < d || time.Now().Before(end); shown += 8 * time.Millisecond {
 					select {
 					case fn := <-p.ch:
 						fn()
 					default:
 					}
+					speak()
 					tt.Advance(8 * time.Millisecond)
 					tt.Frame()
 					time.Sleep(2 * time.Millisecond)
@@ -111,7 +131,12 @@ func TestE2ESettingsGrid(t *testing.T) {
 				if tab.id == "mcp" {
 					settle(1500 * time.Millisecond)
 				}
+				// A page still waiting for the server is empty or turns a
+				// spinner, which asks for frames without end.
 				l := sgMeasure(tt)
+				for end := time.Now().Add(8 * time.Second); (l.Page.W == 0 || tt.FramePending()) && time.Now().Before(end); l = sgMeasure(tt) {
+					settle(100 * time.Millisecond)
+				}
 				name := fmt.Sprintf("grid-%s-%d-%s", mode, w, tab.id)
 				for _, b := range l.Bad {
 					bad = append(bad, fmt.Sprintf("%s: %s", name, b))
@@ -127,8 +152,12 @@ func TestE2ESettingsGrid(t *testing.T) {
 				}
 				shots = append(shots, sgShot{Tab: tab.id, Name: tab.name(), Mode: mode, Width: w, Height: height, File: name + ".png", sgLayout: l})
 				if dir != "" {
+					tt.SetRendering(true)
+					tt.Frame()
 					var buf bytes.Buffer
-					if err := png.Encode(&buf, tt.Image()); err != nil {
+					err := png.Encode(&buf, tt.Image())
+					tt.SetRendering(false)
+					if err != nil {
 						t.Fatal(err)
 					}
 					_ = os.WriteFile(filepath.Join(dir, name+".png"), buf.Bytes(), 0o644)

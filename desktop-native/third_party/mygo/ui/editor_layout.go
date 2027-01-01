@@ -360,7 +360,11 @@ func (ed *editor) styleRanges(ranges []TextRange, start, end int, paint bool) (s
 	if paint {
 		ed.paintStyles, ed.paintSpans = styles, spans
 		if colored {
-			ed.painted = spanPaint{spans: spans, styles: styles}
+			ed.paintEnds = ed.paintEnds[:0]
+			for i := range styles {
+				ed.paintEnds = append(ed.paintEnds, styles[i].End)
+			}
+			ed.painted = spanPaint{spans: spans, ends: ed.paintEnds}
 			sp = &ed.painted
 		}
 	}

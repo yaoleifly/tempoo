@@ -232,7 +232,7 @@ struct BotRoutineEditorSheet: View {
                 }
 
                 Section {
-                    DisclosureGroup("Advanced", isExpanded: $showAdvanced) {
+                    FoldRow("Advanced", isExpanded: $showAdvanced) {
                         Picker("Model", selection: $draft.model) {
                             Text("Bot's Model").tag("")
                             ForEach(app.models) { m in

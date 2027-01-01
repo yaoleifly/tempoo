@@ -67,7 +67,7 @@ func palLocalize() {
 
 // palRetroThemes are useIsWin98Theme's base46 themes: the Minesweeper
 // action and menu item exist only under them.
-var palRetroThemes = map[string]bool{"win98": true, "winxp": true, "longhorn": true, "longhorn-dark": true}
+var palRetroThemes = map[string]bool{"win98": true, "winxp": true, "longhorn": true, "longhorn-dark": true, "qq2006": true}
 
 // palRetro reports whether the active color scheme is a retro one
 // (themeConfig.darkTheme in dark mode, else themeConfig.lightTheme).

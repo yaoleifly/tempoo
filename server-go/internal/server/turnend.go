@@ -50,4 +50,7 @@ func (s *Server) turnEndFanout(threadID string) {
 	} else {
 		s.Briefs.Schedule(threadID)
 	}
+	if s.smartAlma != nil && s.smartAlma.HasCategories() {
+		s.smartAlma.ScheduleIncremental()
+	}
 }

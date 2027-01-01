@@ -93,6 +93,9 @@ func (s *Service) saveSteerUser(ctx context.Context, threadID string, userMessag
 		f, _ := out.Val("fallback").(string)
 		return nil, nil, false, "save: " + f
 	}
+	if participation {
+		s.listSteeredRun(ctx, threadID)
+	}
 	return out, msg, participation, ""
 }
 

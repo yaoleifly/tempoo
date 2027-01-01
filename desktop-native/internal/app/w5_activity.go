@@ -183,7 +183,7 @@ func (a *App) w5ActOrb(c *ui.Context, p *theme.Palette, m *api.Message, key stri
 			appear = 0
 		}
 	}
-	row := ui.Row(c.Key("w5orb")).Height(26).Gap(8.125).AlignItems(ui.Center)
+	row := ui.Row(c.Key("w5orb")).Height(chatLine).Gap(8.125).AlignItems(ui.Center)
 	fade := row.AnimateWith("w5fade", 1-b2f(phaseRunning), 300*time.Millisecond, ui.CubicBezier(.4, 0, .2, 1))
 	op := appear * fade
 	row.Opacity(op)

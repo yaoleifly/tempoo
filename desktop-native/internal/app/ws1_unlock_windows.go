@@ -59,37 +59,25 @@ func (a *App) ws1UnlockRow(c *ui.Context, p *theme.Palette) {
 	a.ws1Check(false)
 	T := i18n.T
 	title := T("settings.mobileRelay.unlockTitle", "Unlock from phone")
-	ui.Row(c.Key("ws1")).Justify(ui.SpaceBetween).AlignItems(ui.Start).Gap(sgRowGapX).Padding(sgStackY, 0, 0, 0).
-		Border(1, p.Border).BorderWidth(1, 0, 0, 0).Children(func() {
-		ui.Row(c).Gap(sgListItemPad).AlignItems(ui.Start).Shrink(1).MinWidth(0).Children(func() {
-			ui.Icon(c, siCULock).Size(18, 18).TextColor(p.MutedForeground).Shrink(0).Margin(sgTextY, 0, 0, 0)
-			ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
-				ui.Text(c, title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-				ui.Text(c, T("settings.mobileRelay.unlockDescription",
-					"See this computer's lock screen and administrator prompts on your phone, and unlock it from there.")).
-					FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(sgTextY, 0, 0, 0)
-				if ws1.state == ws1Old && !ws1.busy {
-					ui.Row(c).Margin(sgStackY, 0, 0, 0).Children(func() {
-						if g5Button(c.Key("ws1-update"), p, g5Btn{v: g5Outline, sm: true},
-							T("settings.mobileRelay.unlockUpdate", "Update")).Clicked() {
-							a.ws1Run("install")
-						}
-					})
+	sRowOf(c.Key("ws1"), p, sRowSpec{
+		title: title,
+		desc:  T("settings.mobileRelay.unlockDescription", "Shows this computer's lock screen and administrator prompts on your phone."),
+		alert: ws1.err,
+		control: func() {
+			if ws1.state == ws1Old && !ws1.busy {
+				if sButton(c.Key("ws1-update"), p, btnOutlineSm, T("settings.mobileRelay.unlockUpdate", "Update"), false).Clicked() {
+					a.ws1Run("install")
 				}
-				if ws1.err != "" {
-					ui.Text(c, ws1.err).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).TextAlign(ui.Start).
-						Margin(sgTextY, 0, 0, 0).Selectable()
-				}
-			})
-		})
-		on := ws1.state != ws1Off
-		if w7DisabledSwitch(c.Key("ws1-switch"), p, title, on, ws1.busy || !ws1.known) {
-			if on {
-				a.ws1Run("uninstall")
-			} else {
-				a.ws1Run("install")
 			}
-		}
+			on := ws1.state != ws1Off
+			if w7DisabledSwitch(c.Key("ws1-switch"), p, title, on, ws1.busy || !ws1.known) {
+				if on {
+					a.ws1Run("uninstall")
+				} else {
+					a.ws1Run("install")
+				}
+			}
+		},
 	})
 }
 

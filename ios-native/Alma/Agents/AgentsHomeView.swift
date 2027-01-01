@@ -102,6 +102,9 @@ extension EnvironmentValues {
     /// The paired computer an agent page belongs to; nil for the one on
     /// screen. Its ids are that computer's own.
     @Entry var herdrComputer: String?
+    /// The other computer an agent page's pane runs on, as the herdr-core of
+    /// `herdrComputer` names it; nil when it runs right there.
+    @Entry var herdrMachine: String?
 }
 
 /// Navigation bar title, back-button suppression, and top side-switch chrome
@@ -114,6 +117,7 @@ private struct AgentsStandaloneChrome<TitleMenu: View, PageHeader: View, SwitchB
     let inHeading: Bool
     let heading: ScrollMark
     let mark: String?
+    let face: TitleFace?
     let subtitle: String?
     let backHidden: Bool
     let headerInPage: Bool
@@ -125,7 +129,7 @@ private struct AgentsStandaloneChrome<TitleMenu: View, PageHeader: View, SwitchB
     func body(content: Content) -> some View {
         if standalone {
             content
-                .routeTitle(title, menuShown: menuShown, inHeading: inHeading, headingGone: heading.gone, mark: mark, subtitle: subtitle) {
+                .routeTitle(title, menuShown: menuShown, inHeading: inHeading, headingGone: heading.gone, mark: mark, face: face, subtitle: subtitle) {
                     titleMenu()
                 }
                 .navigationBarBackButtonHidden(backHidden)
@@ -344,6 +348,8 @@ private final class AgentsFrozenState {
     /// The tabs out of the list's own sections: put off until later, or
     /// marked Done, those under a Done one with it.
     var away: Set<String> = []
+    /// The tabs Unread Only leaves out, in `away` too.
+    var read: Set<String> = []
     /// `nest` the other way round: each lead's workers' tabs.
     var workers: [String: [String]] = [:]
     /// The scrubber's grid as last made: the same whichever space is chosen,
@@ -458,10 +464,19 @@ struct AgentsHomeView: View {
     @AppStorage("agents.sortSpaces") private var spaceSort = AgentSort.herdr
     /// Every tab under its workspace instead of Working and Settled.
     @AppStorage("agents.groupByWorkspace") private var byWorkspace = false
+    /// Every tab grouped by AI-inferred semantic categories (/api/herdr/smart-categories).
+    @AppStorage("agents.groupBySmart") private var bySmart = false
+    /// Only what is unread or waits on you (AgentAttention.read).
+    @AppStorage("agents.unreadOnly") private var unreadOnly = false
+    /// Collapsed smart category ids, newline-joined.
+    @AppStorage(MacScope.active("agents.smartFolded")) private var smartFoldedRaw = ""
+    @State private var renamingSmartCat: SmartCategory?
+    @State private var smartCatName = ""
+    @State private var smartAutoAsked = false
     /// The Tree style's closed folders (FolderTree.key), newline-joined.
     @AppStorage(MacScope.active("agents.treeFolded")) private var treeFoldedRaw = ""
     @State private var treeMemo = FolderTreeMemo()
-    @AppStorage("agents.workspaceStyle") private var workspaceStyle = WorkspaceStyle.chips
+    @AppStorage("agents.workspaceStyle") private var workspaceStyle = WorkspaceStyle.standard
     /// The one paired computer whose agents are listed, or empty for all.
     @AppStorage("agents.computer") private var computerFilter = ""
     /// Every listed computer's agents as one; a space's page lists its
@@ -713,10 +728,10 @@ struct AgentsHomeView: View {
     /// list draws from goes here too.
     private var drawnFrom: [AnyHashable?] {
         let settings: [AnyHashable?] = [
-            selected, chatSort, spaceSort, byWorkspace, workspaceStyle, computerFilter, game,
+            selected, chatSort, spaceSort, byWorkspace, bySmart, unreadOnly, workspaceStyle, computerFilter, game,
             needsYouFolded, workingFolded, settledFolded, yesterdayFolded, weekFolded, earlierFolded,
             pinnedFolded, laterFolded, doneFolded, snoozedFolded,
-            pinnedRaw, pinnedWorkspacesRaw, laterRaw, foldedParentsRaw, treeFoldedRaw, migrateClosed,
+            pinnedRaw, pinnedWorkspacesRaw, laterRaw, foldedParentsRaw, treeFoldedRaw, smartFoldedRaw, migrateClosed,
         ]
         let shown: [AnyHashable?] = [
             needsYouAll, searchFocus, contentHits, contentSearching, query, clock,
@@ -725,7 +740,7 @@ struct AgentsHomeView: View {
             headerWidth, listCellX, listContentX, legionSquads,
         ]
         let sheets: [AnyHashable?] = [
-            renaming?.id, closing?.id, renamingSpace?.id, closingSpace?.id, foldersOf?.id, worktreeOf?.id,
+            renaming?.id, closing?.id, renamingSpace?.id, closingSpace?.id, renamingSmartCat?.id, smartCatName, foldersOf?.id, worktreeOf?.id,
             merging?.id, movingAll?.id, snoozing?.id, handOff, handOffShown, creatingWorkspace, simulatorsShown, gamesShown, quotaShown,
             simulator, desktop.map(ObjectIdentifier.init),
         ]
@@ -763,6 +778,8 @@ struct AgentsHomeView: View {
         let _ = frozen.index(snapshot, at: clock, needsYou: active ? agents?.needsYou ?? [] : nil)
         let _ = frozen.nest = workOutSwarmNest(snapshot)
         let _ = frozen.away = AgentAttention.away(done: doneTabs, under: frozen.wholeNest).union(later.keys)
+        let _ = frozen.read = unreadOnly && AgentSearch.terms(query).isEmpty ? readTabs(snapshot, urgent: urgent) : []
+        let _ = frozen.away.formUnion(frozen.read)
         let _ = frozen.workers = AgentAttention.workers(snapshot, under: frozen.nest)
         let _ = frozen.leads = AgentAlmaLead.over(snapshot, fleet?.almaLeads ?? [], nest: frozen.nest)
         let hits = AgentSearch.terms(query).isEmpty ? nil : searchHits(snapshot, urgent: urgent)
@@ -778,6 +795,7 @@ struct AgentsHomeView: View {
         .animation(Motion.snappy, value: chatSort)
         .animation(Motion.snappy, value: spaceSort)
         .animation(Motion.snappy, value: byWorkspace)
+        .animation(Motion.snappy, value: bySmart)
         .onChange(of: sidebarSelection?.wrappedValue, initial: true) { before, route in
             // Only when it differs: a tuple set to what it was, nil on
             // every phone, still counts as a change and built the list twice.
@@ -832,11 +850,12 @@ struct AgentsHomeView: View {
         }
         .modifier(AgentsStandaloneChrome(
             standalone: !embeddedInPhoneHost,
-            title: asSide ? deviceTitle : title(snapshot),
+            title: barTitle(snapshot),
             menuShown: asSide || menuShown(snapshot),
             inHeading: heading,
             heading: frozen.heading,
             mark: asSide ? nil : "HerdrMark",
+            face: titleFace(snapshot),
             subtitle: linkNote(agents, snapshot),
             backHidden: asSide && !headerInPage,
             headerInPage: headerInPage,
@@ -1015,6 +1034,16 @@ struct AgentsHomeView: View {
                 } else {
                     ContentUnavailableView.search(text: query.trimmingCharacters(in: .whitespaces))
                 }
+            } else if hits == nil, caughtUp(snapshot) {
+                VStack(spacing: 10) {
+                    Text("All caught up")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.Text.secondary)
+                    Button("Show All") { withAnimation(Motion.snappy) { unreadOnly = false } }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .tint(Theme.Text.secondary)
+                }
             } else if agents?.connected != true, snapshot.workspaces.isEmpty {
                 AgentsConnectingOverlay { agents?.kick() }
             } else if snapshot.workspaces.isEmpty, agents?.herdrOnline == true {
@@ -1036,6 +1065,31 @@ struct AgentsHomeView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(archiveError ?? "")
+        }
+        .alert(String(localized: "Rename Category"), isPresented: Binding(get: { renamingSmartCat != nil }, set: { if !$0 { renamingSmartCat = nil } })) {
+            TextField(String(localized: "Category name"), text: $smartCatName)
+            Button("Cancel", role: .cancel) { renamingSmartCat = nil }
+            Button("Rename") {
+                if let cat = renamingSmartCat {
+                    let trimmed = smartCatName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty {
+                        Task { await fleet?.renameSmartCategory(id: cat.id, name: trimmed) }
+                    }
+                }
+                renamingSmartCat = nil
+            }
+        }
+        .task(id: "\(bySmart)|\(app.connectionGeneration)|\(frozen.snapshot.tabs.count)") {
+            guard bySmart, !treeOn, let agents = fleet else { return }
+            if agents.smartCategories == nil {
+                await agents.loadSmartCategories()
+            }
+            guard !smartAutoAsked, let sc = agents.smartCategories, !sc.running, sc.errorCode != "no_tool_model" else { return }
+            let tabIDs = shown(agents.snapshot).flatMap { agents.snapshot.tabs(in: $0, sortedBy: chatSort) }.map(\.id)
+            guard sc.hasUnassigned(ids: tabIDs) else { return }
+            smartAutoAsked = true
+            let lang = Locale.preferredLanguages.first ?? ""
+            await agents.classifySmartCategories(mode: "incremental", language: lang)
         }
         .confirmationDialog("Later", isPresented: Binding { snoozing != nil } set: { if !$0 { snoozing = nil } }, presenting: snoozing) { tab in
             ForEach(LaterChoice.all(from: .now), id: \.date) { choice in
@@ -1075,7 +1129,7 @@ struct AgentsHomeView: View {
     /// workspaces, and More, its dots over the sections' chevrons.
     private func raisedHeading(_ snapshot: HerdrSnapshot, note: String?) -> some View {
         HStack(spacing: 8) {
-            RouteHeading(title: title(snapshot), menuShown: menuShown(snapshot), mark: "HerdrMark") { spaceMenu(snapshot) }
+            RouteHeading(title: title(snapshot), menuShown: menuShown(snapshot), mark: "HerdrMark", face: titleFace(snapshot)) { spaceMenu(snapshot) }
             // What the bar says under its title.
             if let note {
                 Text(note).font(.caption).foregroundStyle(Theme.Text.secondary).lineLimit(1).fixedSize()
@@ -1117,7 +1171,10 @@ struct AgentsHomeView: View {
         // line, or in a row of this section's own: a section of their own
         // stood a whole section gap below the bar (X: @JonahFu).
         let cardRows = cardsAsRows(snapshot)
-        let links = links
+        // With the workspaces in the title, nothing at all stands above the
+        // conversations: the boards and the legion are in More.
+        let links = inTitle(snapshot) ? [] : links
+        let spacesAbove = workspaceID == nil && snapshot.workspaces.count > 1 && !cardRows && !treeOn && !inTitle(snapshot)
         Section {
             // Cards as rows of their own: the list slides them in and out
             // as the grid opens and closes (WorkspaceCardsPlacement).
@@ -1128,7 +1185,7 @@ struct AgentsHomeView: View {
                 ListLinkStripRow(links: links, inset: boxGutter, placement: cardsPlacement)
             }
         } header: {
-            if (workspaceID == nil && snapshot.workspaces.count > 1 && !cardRows && !treeOn) || heading {
+            if spacesAbove || heading {
                 VStack(alignment: .leading, spacing: raised ? 0 : 14) {
                     // An iPad's sidebar is too narrow for the title beside
                     // the bar's buttons: it heads the list instead.
@@ -1143,12 +1200,12 @@ struct AgentsHomeView: View {
                             .padding(.horizontal, Theme.Spacing.gutter)
                             .accessibilityHidden(true)
                     } else if heading {
-                        RouteHeading(title: title(snapshot), menuShown: menuShown(snapshot), mark: "HerdrMark") {
+                        RouteHeading(title: title(snapshot), menuShown: menuShown(snapshot), mark: "HerdrMark", face: titleFace(snapshot)) {
                             spaceMenu(snapshot)
                         }
                         .padding(.horizontal, Theme.Spacing.gutter)
                     }
-                    if workspaceID == nil, snapshot.workspaces.count > 1, !cardRows, !treeOn {
+                    if spacesAbove {
                         workspaces(snapshot, links: hits == nil ? links : [])
                     }
                 }
@@ -1181,6 +1238,9 @@ struct AgentsHomeView: View {
             if treeOn, !editMode.isEditing {
                 snoozedSection(snapshot)
                 treeSection(snapshot)
+            } else if bySmart, !treeOn, !editMode.isEditing {
+                snoozedSection(snapshot)
+                smartSections(snapshot)
             } else if byWorkspace || treeOn {
                 snoozedSection(snapshot)
                 workspaceSections(snapshot)
@@ -1216,7 +1276,7 @@ struct AgentsHomeView: View {
         var routes: [String: String] = [:]
         for row in needs { routes[row.tab.id] = AgentRoute.pane(row.pane.id) }
         var order = pinnedTabs(snapshot).filter { !away.contains($0.id) } + needs.map(\.tab)
-        if byWorkspace || treeOn {
+        if byWorkspace || bySmart || treeOn {
             order += spaces.flatMap { snapshot.tabs(in: $0, sortedBy: chatSort) }.filter { !away.contains($0.id) }
         } else {
             let split = AgentAttention.split(snapshot, workspaces: spaces, sort: chatSort, urgent: urgent, pin: pin, pinned: Set(pinnedIDs).union(away), under: swarmNest(snapshot), activeLeadPanes: app.workingHerdrLeadPaneIds)
@@ -1330,7 +1390,7 @@ struct AgentsHomeView: View {
             }
         }
         .overlay {
-            if hits == nil, !byWorkspace, !treeOn, !editMode.isEditing, let grid = scrubGrid(snapshot, urgent: urgent) {
+            if hits == nil, !byWorkspace, !bySmart, !treeOn, !editMode.isEditing, let grid = scrubGrid(snapshot, urgent: urgent) {
                 AgentScrubber(grid: grid) { tab, row, column in land(on: tab, row: row, column: column, snapshot: snapshot, by: proxy) }
                     .coordinateSpace(.named("agentScrub"))
             }
@@ -1476,7 +1536,7 @@ struct AgentsHomeView: View {
         let spaces = Set(shown(snapshot).map(\.id))
         let nest = swarmNest(snapshot)
         let tabs = AgentAttention.newestFirst(done).compactMap { snapshot.tab($0) }
-            .filter { spaces.contains($0.workspaceID) && nest[$0.id] == nil && later[$0.id] == nil && snz[$0.id] == nil }
+            .filter { spaces.contains($0.workspaceID) && nest[$0.id] == nil && later[$0.id] == nil && snz[$0.id] == nil && !frozen.read.contains($0.id) }
         Section {
             if !doneFolded {
                 ForEach(lines(tabs, id: \.id, snapshot: snapshot, nest: nest)) { line in
@@ -1512,7 +1572,7 @@ struct AgentsHomeView: View {
         let spaces = Set(shown(snapshot).map(\.id))
         let nest = swarmNest(snapshot)
         let ordered = snz.values
-            .filter { p in snapshot.tab(p.tabID).map { spaces.contains($0.workspaceID) } == true }
+            .filter { p in snapshot.tab(p.tabID).map { spaces.contains($0.workspaceID) && !frozen.read.contains($0.id) } == true }
             .sorted { ($0.scheduledResume?.sendAt ?? .distantFuture) < ($1.scheduledResume?.sendAt ?? .distantFuture) }
         let tabs = editMode.isEditing ? [] : ordered.compactMap { snapshot.tab($0.tabID) }
         Section {
@@ -1536,7 +1596,7 @@ struct AgentsHomeView: View {
         let later = later
         let spaces = Set(shown(snapshot).map(\.id))
         let nest = swarmNest(snapshot)
-        let tabs = editMode.isEditing ? [] : later.sorted { $0.value < $1.value }.compactMap { snapshot.tab($0.key) }.filter { spaces.contains($0.workspaceID) }
+        let tabs = editMode.isEditing ? [] : later.sorted { $0.value < $1.value }.compactMap { snapshot.tab($0.key) }.filter { spaces.contains($0.workspaceID) && !frozen.read.contains($0.id) }
         Section {
             if !laterFolded {
                 ForEach(lines(tabs, id: \.id, snapshot: snapshot, nest: nest)) { line in
@@ -1948,6 +2008,168 @@ struct AgentsHomeView: View {
         return id.map { AgentAttention.home($0, swarmNest(snapshot)) }
     }
 
+    private func smartFoldedSet() -> Set<String> {
+        AgentAttention.decodeFoldedParents(smartFoldedRaw)
+    }
+
+    private func toggleSmartFolded(_ id: String) {
+        Haptics.selection()
+        var set = smartFoldedSet()
+        if set.remove(id) == nil { set.insert(id) }
+        withAnimation(reduceMotion ? nil : Motion.snappy) {
+            smartFoldedRaw = AgentAttention.encodeFoldedParents(set)
+        }
+    }
+
+    @ViewBuilder
+    private func smartSections(_ snapshot: HerdrSnapshot) -> some View {
+        let agents = fleet
+        let sc = agents?.smartCategories
+        let pins = Set(pinnedIDs).union(frozen.away)
+        let nest = swarmNest(snapshot)
+        let snz = snoozedPanes(in: snapshot)
+        let spaces = agents?.byComputer(shown(snapshot)) ?? shown(snapshot)
+        let allTabs = spaces.flatMap { snapshot.tabs(in: $0, sortedBy: chatSort) }
+            .filter { !pins.contains($0.id) && nest[$0.id] == nil && snz[$0.id] == nil }
+        let grouped = (sc ?? .empty).group(allTabs, id: \.id)
+        let foldedSet = smartFoldedSet()
+
+        Section {
+            HStack(spacing: 8) {
+                Image(systemName: "sparkles")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Theme.accent)
+                Text("Smart Categories")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(Theme.Text.secondary)
+                Spacer(minLength: 0)
+                if sc?.running == true {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text("Classifying…")
+                            .font(.caption)
+                            .foregroundStyle(Theme.Text.tertiary)
+                    }
+                } else {
+                    Button {
+                        Haptics.selection()
+                        let lang = Locale.preferredLanguages.first ?? ""
+                        Task { await agents?.classifySmartCategories(mode: "recluster", language: lang) }
+                    } label: {
+                        Label("Reclassify", systemImage: "arrow.clockwise")
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+            .padding(.horizontal, rowInset)
+            .padding(.vertical, 4)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+
+            if sc?.errorCode == "no_tool_model" {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Configure a Tool Model in Settings to enable smart classification.")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.Text.secondary)
+                    Button {
+                        app.settingsOpen = true
+                    } label: {
+                        Label("Open Settings", systemImage: "gearshape")
+                            .font(.footnote.weight(.medium))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(Theme.Surface.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(.horizontal, rowInset)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            } else if let err = sc?.error, !err.isEmpty, sc?.running != true {
+                HStack(spacing: 10) {
+                    Text(err)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.Text.secondary)
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                    Button("Retry") {
+                        let lang = Locale.preferredLanguages.first ?? ""
+                        Task { await agents?.classifySmartCategories(mode: "recluster", language: lang) }
+                    }
+                    .font(.footnote.weight(.medium))
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                .padding(12)
+                .background(Theme.Surface.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(.horizontal, rowInset)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
+        }
+        .listSectionSeparator(.hidden)
+
+        ForEach(grouped.buckets, id: \.category.id) { bucket in
+            let isFolded = foldedSet.contains(bucket.category.id)
+            Section {
+                if !isFolded {
+                    ForEach(lines(bucket.items, id: \.agentsRowID, snapshot: snapshot, nest: nest, led: "smart:" + bucket.category.id)) { line in
+                        lineRow(line, snapshot: snapshot)
+                    }
+                }
+            } header: {
+                FoldHeader(Text(bucket.category.name), symbol: bucket.category.symbol, count: bucket.items.count, folded: isFolded) {
+                    toggleSmartFolded(bucket.category.id)
+                }
+                .contextMenu {
+                    Button {
+                        smartCatName = bucket.category.name
+                        renamingSmartCat = bucket.category
+                    } label: {
+                        Label("Rename Category…", systemImage: "pencil")
+                    }
+                    Button {
+                        let lang = Locale.preferredLanguages.first ?? ""
+                        Task { await agents?.classifySmartCategories(mode: "recluster", language: lang) }
+                    } label: {
+                        Label("Reclassify", systemImage: "arrow.clockwise")
+                    }
+                    Divider()
+                    Button(role: .destructive) {
+                        Task { await agents?.removeSmartCategory(id: bucket.category.id) }
+                    } label: {
+                        Label("Delete Category", systemImage: "trash")
+                    }
+                }
+            }
+            .listSectionSeparator(.hidden)
+        }
+
+        if !grouped.uncategorized.isEmpty {
+            let uncatKey = "__uncategorized__"
+            let isFolded = foldedSet.contains(uncatKey)
+            Section {
+                if !isFolded {
+                    ForEach(lines(grouped.uncategorized, id: \.agentsRowID, snapshot: snapshot, nest: nest, led: "smart:uncat")) { line in
+                        lineRow(line, snapshot: snapshot)
+                    }
+                }
+            } header: {
+                FoldHeader(Text("Uncategorized"), symbol: "square.stack.3d.up", count: grouped.uncategorized.count, folded: isFolded) {
+                    toggleSmartFolded(uncatKey)
+                }
+            }
+            .listSectionSeparator(.hidden)
+        }
+    }
+
     @ViewBuilder
     private func workspaceSections(_ snapshot: HerdrSnapshot) -> some View {
         let pins = editMode.isEditing ? [] : Set(pinnedIDs).union(frozen.away)
@@ -1957,13 +2179,18 @@ struct AgentsHomeView: View {
         // By computer, then by workspace: each computer's name heads its
         // first workspace.
         let spaces = agents?.byComputer(shown(snapshot)) ?? shown(snapshot)
-        let heads = agents?.computerHeads(spaces) ?? [:]
+        // Unread Only: a workspace with nothing left goes unnamed. Its
+        // section stays, empty.
+        let read = frozen.read
+        let named = read.isEmpty || editMode.isEditing ? spaces : spaces.filter { snapshot.tabs(in: $0).contains { !read.contains($0.id) } }
+        let names = Set(named.map(\.id))
+        let heads = agents?.computerHeads(named) ?? [:]
         let snz = snoozedPanes(in: snapshot)
         ForEach(spaces) { ws in
             Section {
                 let tabs = snapshot.tabs(in: ws, sortedBy: chatSort).filter { !pins.contains($0.id) && nest[$0.id] == nil && (editMode.isEditing || snz[$0.id] == nil) }
                 // Reordering moves tabs: their further agents wait.
-                let rows = lines(tabs, id: \.agentsRowID, snapshot: snapshot, nest: nest, alone: editMode.isEditing, led: editMode.isEditing ? nil : ws.id)
+                let rows = lines(tabs, id: \.agentsRowID, snapshot: snapshot, nest: nest, alone: editMode.isEditing, led: editMode.isEditing ? nil : ws.id, named: true)
                 ForEach(rows) { line in
                     lineRow(line, snapshot: snapshot)
                         .moveDisabled(!line.isChat)
@@ -1982,7 +2209,7 @@ struct AgentsHomeView: View {
             } header: {
                 // A lone workspace is already the title; its chats still get
                 // a label on a phone to part them from the list above.
-                if current(snapshot) == nil || sidebarSelection == nil {
+                if names.contains(ws.id), current(snapshot) == nil || sidebarSelection == nil {
                     VStack(alignment: .leading, spacing: 10) {
                         if let computer = heads[ws.id] {
                             ComputerHeader(title: computer, offline: agents?.isOffline(ws.id) == true)
@@ -2126,7 +2353,7 @@ struct AgentsHomeView: View {
         openLead(over: tab.id)
         if treeOn {
             openTree(around: tab.id, snapshot)
-        } else if !byWorkspace {
+        } else if !byWorkspace && !bySmart {
             if AgentAttention.isWorking(tab, snapshot, under: nest, activeLeadPanes: app.workingHerdrLeadPaneIds) {
                 workingFolded = false
             } else if let section = timeSections([tab], snapshot: snapshot).keys.first {
@@ -2140,7 +2367,21 @@ struct AgentsHomeView: View {
     private func trayEnd(urgent: [HerdrPane]) -> CGFloat {
         let snapshot = frozen.snapshot
         let rows = min(AgentAttention.needsYou(snapshot, urgent: urgent, under: swarmNest(snapshot)).count, needsYouAll ? 99 : Self.trayRows + 1)
-        return 120 + CGFloat(max(rows, 1)) * 62
+        return 120 + CGFloat(max(rows, 1)) * AgentRowMetrics.height
+    }
+
+    /// What Unread Only leaves out: every chat with nothing new to read, in
+    /// it or under it, save the one that is open.
+    private func readTabs(_ snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> Set<String> {
+        let nest = frozen.wholeNest
+        let open = sidebarSelection?.wrappedValue.flatMap { homeTab(of: $0, snapshot) }
+        return AgentAttention.read(snapshot.tabs.map(\.id), unread: (fleet?.doneUnread ?? []).map(\.tabID) + urgent.map(\.tabID) + [open].compactMap { $0 }, under: nest)
+    }
+
+    /// Unread Only with nothing to show.
+    private func caughtUp(_ snapshot: HerdrSnapshot) -> Bool {
+        let ids = Set(shown(snapshot).map(\.id))
+        return unreadOnly && !frozen.read.isEmpty && starting == nil && !snapshot.tabs.contains { ids.contains($0.workspaceID) && !frozen.read.contains($0.id) }
     }
 
     /// Finished chats not yet read in the spaces shown, the queue's second half.
@@ -2239,6 +2480,7 @@ struct AgentsHomeView: View {
             .buttonStyle(.pressableRow)
         } else {
             NavigationLink(value: route, label: label)
+                .navigationLinkIndicatorVisibility(.hidden)
         }
     }
 
@@ -2256,11 +2498,12 @@ struct AgentsHomeView: View {
     /// The rows of a section: each chat and what shows under it. With `led`,
     /// the section's own name, the chats of one Alma chat stand together
     /// under a row that names it. `depth`: how deep in the Tree style.
-    private func lines(_ tabs: [HerdrTab], id: KeyPath<HerdrTab, String>, snapshot: HerdrSnapshot, nest: [String: String], alone: Bool = false, led: String? = nil, depth: Int? = nil) -> [AgentLine] {
+    /// `named`: the section's heading is their workspace's name.
+    private func lines(_ tabs: [HerdrTab], id: KeyPath<HerdrTab, String>, snapshot: HerdrSnapshot, nest: [String: String], alone: Bool = false, led: String? = nil, depth: Int? = nil, named: Bool = false) -> [AgentLine] {
         let folded = foldedParents, leads = led == nil ? [:] : frozen.leads
         let placed = depth != nil
         func chat(_ tab: HerdrTab, _ depth: Int?) -> [AgentLine] {
-            AgentLine.of(tab, id: tab[keyPath: id], kids: alone ? .empty : visibleKids(tab, snapshot: snapshot, nest: nest, foldedParents: folded), depth: depth, placed: placed)
+            AgentLine.of(tab, id: tab[keyPath: id], kids: alone ? .empty : visibleKids(tab, snapshot: snapshot, nest: nest, foldedParents: folded), depth: depth, placed: placed, named: named)
         }
         if leads.isEmpty { return tabs.flatMap { chat($0, depth) } }
         let folds = AgentAlmaLead.decodeFolds(leadFoldsRaw)
@@ -2330,12 +2573,10 @@ struct AgentsHomeView: View {
         case .fold: .last
         case .folder, .lead: nil
         }
-        // The rule under a row starts past the tree while the tree goes on.
-        let indented = hasKids || role == .middle
         let dimmed = dimmed && (line.kid == nil || route != sidebarSelection?.wrappedValue)
         return HStack(spacing: 0) {
             switch line.kind {
-            case .chat: tabContent(tab, snapshot: snapshot, route: route ?? "", snippet: snippet, time: time, kids: kids, placed: line.placed)
+            case .chat: tabContent(tab, snapshot: snapshot, route: route ?? "", snippet: snippet, time: time, kids: kids, placed: line.placed, named: line.named)
             case .kid(let pane, _): kidContent(pane, inset: inset)
             case .fold: kidFoldContent(tab, count: kids.folded, inset: inset)
             case .folder(let folder, let state): folderContent(folder, state, inset: inset)
@@ -2344,7 +2585,6 @@ struct AgentsHomeView: View {
         }
             .padding(.leading, inset)
             .opacity(dimmed ? 0.55 : 1)
-            .alignmentGuide(.listRowSeparatorLeading) { d in indented ? d[.leading] + AgentPaneRow.indent : d[.leading] }
             .listRowBackground(treeRowBackground(route: route, role: role, depth: line.depth ?? 0, foldKey: foldKey, measureCell: !isChat))
             // No destructive role: on a swipe that deletes the row at once,
             // before the alert is answered, and the list crashed when the
@@ -2424,6 +2664,35 @@ struct AgentsHomeView: View {
                     Button("Later", systemImage: "clock") { snoozing = tab }
                 }
                 Button("Rename", systemImage: "pencil") { renaming = tab }
+                if let agents, bySmart || !(agents.smartCategories?.categories.isEmpty ?? true) {
+                    let cats = agents.smartCategories(for: tab.id)
+                    let curCat = agents.smartCategoryID(for: tab.id)
+                    if !cats.isEmpty {
+                        Menu("Smart Category", systemImage: "sparkles") {
+                            ForEach(cats) { cat in
+                                Button {
+                                    Haptics.selection()
+                                    Task { await agents.assignSmartCategory(tabID: tab.id, categoryID: cat.id) }
+                                } label: {
+                                    if curCat == cat.id {
+                                        Label(cat.name, systemImage: "checkmark")
+                                    } else {
+                                        Label(cat.name, systemImage: cat.symbol)
+                                    }
+                                }
+                            }
+                            if curCat != nil {
+                                Divider()
+                                Button {
+                                    Haptics.selection()
+                                    Task { await agents.assignSmartCategory(tabID: tab.id, categoryID: "") }
+                                } label: {
+                                    Label("Move to Uncategorized", systemImage: "square.stack.3d.up")
+                                }
+                            }
+                        }
+                    }
+                }
                 muteButton(tab)
                 if let lead = snapshot.leadPane(in: tab), lead.canSetPermission {
                     permissionMenu(for: lead)
@@ -2435,12 +2704,12 @@ struct AgentsHomeView: View {
             } } else if case .folder(let folder, _) = line.kind, let ws = snapshot.workspace(folder.space) {
                 workspaceMenu(ws)
             } }
-            .foldingRowIf(folds, foldKey, hideTopSeparator: line.isFold, ruled: line.depth == nil)
+            .foldingRowIf(folds, foldKey)
     }
 
     /// What a chat's row holds.
     @ViewBuilder
-    private func tabContent(_ tab: HerdrTab, snapshot: HerdrSnapshot, route: String, snippet: String?, time: Bool, kids: KidVisibility, placed: Bool = false) -> some View {
+    private func tabContent(_ tab: HerdrTab, snapshot: HerdrSnapshot, route: String, snippet: String?, time: Bool, kids: KidVisibility, placed: Bool = false, named: Bool = false) -> some View {
         let agents = fleet
         let found = agents?.pr(for: tab, in: snapshot)
         let pr = found.map { PRTarget(pr: $0.target.pr, pane: $0.target.pane, agents: $0.agents) }
@@ -2448,10 +2717,11 @@ struct AgentsHomeView: View {
         let leadWorking = !app.workingHerdrLeadPaneIds.isEmpty && snapshot.panes(in: tab).contains {
             $0.agent != nil && !$0.sleeping && $0.agentStatus != .blocked && app.workingHerdrLeadPaneIds.contains($0.id)
         }
-        let rowContent = TabRow(snapshot: snapshot, tab: tab, muted: agents?.tabMuted(tab) == true, read: doneTabs[tab.id] != nil || agents?.isReadDone(tab, in: snapshot) == true, note: note(tab, snapshot: snapshot), pr: pr?.pr, landed: agents?.landed(for: tab, in: snapshot), ongoing: agents?.rowOngoing(for: tab, in: snapshot), time: at, snippet: snippet, query: snippet == nil ? nil : query,
-                                computer: agents?.computer(of: tab.id), offline: agents?.many == true && agents?.isOffline(tab.id) == true, workingOverride: leadWorking, placed: placed)
+        let rowContent = TabRow(snapshot: snapshot, tab: tab, muted: agents?.tabMuted(tab) == true, read: doneTabs[tab.id] != nil || agents?.isReadDone(tab, in: snapshot) == true, note: note(tab, snapshot: snapshot), pr: pr?.pr, ongoing: agents?.rowOngoing(for: tab, in: snapshot), time: at, snippet: snippet, query: snippet == nil ? nil : query,
+                                computer: agents?.computer(of: tab.id), offline: agents?.many == true && agents?.isOffline(tab.id) == true, workingOverride: leadWorking, placed: placed, mark: mark(of: tab, in: snapshot, named: placed || named),
+                                fold: kids.canFoldParent ? ParentFoldLabel(count: kids.hidden, folded: kids.parentFolded) : nil)
         if kids.canFoldParent {
-            HStack(spacing: 8) {
+            Group {
                 if let sidebarSelection {
                     Button {
                         var t = Transaction()
@@ -2470,10 +2740,14 @@ struct AgentsHomeView: View {
                     }
                     .buttonStyle(.plain)
                 }
+            }
+            .foldButton {
                 ParentFoldButton(count: kids.hidden, folded: kids.parentFolded, tabID: tab.id) {
                     toggleParentFold(tab.id)
                 }
                 .buttonStyle(.borderless)
+                // Slides with its seat as the row's end changes.
+                .animation(Motion.snappy, value: rowContent.standing)
             }
             .padding(.horizontal, rowInset)
         } else {
@@ -2482,6 +2756,13 @@ struct AgentsHomeView: View {
                     .padding(.horizontal, rowInset)
             }
         }
+    }
+
+    /// Among every workspace's chats, whose it is says more than what runs
+    /// it; where that is known already, the agent.
+    private func mark(of tab: HerdrTab, in snapshot: HerdrSnapshot, named: Bool) -> RowMark {
+        guard !named, !treeOn, snapshot.workspaces.count > 1, current(snapshot) == nil, let ws = snapshot.workspace(tab.workspaceID) else { return .agent }
+        return .workspace(icon: fleet?.workspaceIcon(of: ws), name: ws.label)
     }
 
     @ViewBuilder
@@ -2750,6 +3031,25 @@ struct AgentsHomeView: View {
         return String(localized: "Agents")
     }
 
+    /// The workspaces are the title's to switch, with nothing above the list.
+    private func inTitle(_ snapshot: HerdrSnapshot) -> Bool {
+        workspaceStyle == .title && workspaceID == nil && snapshot.workspaces.count > 1
+    }
+
+    /// Laid out as the chats' list, the title is the computer's, until a
+    /// workspace is chosen in it.
+    private func barTitle(_ snapshot: HerdrSnapshot) -> String {
+        asSide && !(inTitle(snapshot) && current(snapshot) != nil) ? deviceTitle : title(snapshot)
+    }
+
+    private func titleFace(_ snapshot: HerdrSnapshot) -> TitleFace? {
+        guard inTitle(snapshot) else { return nil }
+        guard let ws = current(snapshot) else { return TitleFace() }
+        let ids = Set(ws.ids)
+        return TitleFace(name: ws.label, icon: fleet?.workspaceIcon(of: ws),
+                         waits: snapshot.panes.contains { $0.agentStatus == .blocked && $0.agent != nil && !ids.contains($0.workspaceID) })
+    }
+
     private func menuShown(_ snapshot: HerdrSnapshot) -> Bool {
         workspaceID == nil && (snapshot.workspaces.count > 1 && !treeOn || app.agentComputers.count > 1)
     }
@@ -2768,40 +3068,40 @@ struct AgentsHomeView: View {
                 Label("All Computers", systemImage: "square.stack").tag("")
                 ForEach(computers, id: \.id) { Label($0.title, systemImage: "desktopcomputer").tag($0.id) }
             }
-            if !treeOn { Divider() }
+            Divider()
         }
-        if !treeOn {
-            Picker("Space", selection: Binding(get: { current(snapshot)?.id ?? "" }, set: { id in
-                withAnimation(Motion.snappy) { selected = id }
-            })) {
-                Text("All").tag("")
-                ForEach(snapshot.workspaces(sortedBy: spaceSort, pinned: pinnedWorkspaceIDs)) { ws in
-                    spaceRow(ws, machine: fleet?.machine(of: ws, in: snapshot) ?? ws.machine, waiting: snapshot.panes.filter { $0.workspaceID == ws.id && $0.agentStatus == .blocked }.count, pinned: isWorkspacePinned(ws))
-                        .tag(ws.id)
-                }
-            }
-        }
+        MenuRows(items: spaceItems(snapshot))
     }
 
-    /// A space in the title menu, with its machine and how many of its agents wait on you.
-    private func spaceRow(_ ws: HerdrWorkspace, machine: String?, waiting: Int, pinned: Bool = false) -> some View {
-        let wait = waiting > 0 ? (waiting == 1 ? String(localized: "Needs input") : String(localized: "\(waiting) need input")) : nil
-        let sub = [machine, wait].compactMap { $0 }.joined(separator: " · ")
-        return Group {
-            if pinned {
-                Label {
-                    Text(ws.label)
-                    if !sub.isEmpty { Text(sub) }
-                } icon: {
-                    Image(systemName: "pin.fill")
-                }
-            } else {
-                VStack {
-                    Text(ws.label)
-                    if !sub.isEmpty { Text(sub) }
-                }
+    /// The workspaces in the title's menu: all, then each by its mark and
+    /// name with what waits on you, then a new one and the page of them all.
+    private func spaceItems(_ snapshot: HerdrSnapshot) -> [AttachMenuItem] {
+        var rows: [AttachMenuItem] = []
+        if !treeOn, snapshot.workspaces.count > 1 {
+            let chosen = current(snapshot)?.id
+            let waiting = snapshot.panes.reduce(into: [String: Int]()) { if $1.agent != nil, $1.agentStatus == .blocked { $0[$1.workspaceID, default: 0] += 1 } }
+            func pick(_ id: String) { withAnimation(Motion.snappy) { selected = id } }
+            rows.append(AttachMenuItem(title: String(localized: "All"), image: "square.stack", checked: chosen == nil) { pick("") })
+            for ws in snapshot.workspaces(sortedBy: spaceSort, pinned: pinnedWorkspaceIDs) {
+                let n = ws.ids.reduce(0) { $0 + (waiting[$1] ?? 0) }
+                let wait = n > 0 ? (n == 1 ? String(localized: "Needs input") : String(localized: "\(n) need input")) : nil
+                let sub = [fleet?.machine(of: ws, in: snapshot) ?? ws.machine, wait].compactMap { $0 }.joined(separator: " · ")
+                rows.append(AttachMenuItem(title: ws.label, icon: WorkspaceTile.menuImage(icon: fleet?.workspaceIcon(of: ws), name: ws.label),
+                                           subtitle: sub.isEmpty ? nil : sub, checked: chosen == ws.id) { pick(ws.id) })
             }
         }
+        return rows + manageItems(snapshot, startsGroup: !rows.isEmpty)
+    }
+
+    /// A new workspace, and the page that lists them all: in the title's
+    /// menu, or in More while the title opens none.
+    private func manageItems(_ snapshot: HerdrSnapshot, startsGroup: Bool) -> [AttachMenuItem] {
+        var rows = [AttachMenuItem(title: String(localized: "New Workspace…"), image: "folder.badge.plus",
+                                   disabled: fleet?.connected != true || fleet?.herdrOnline == false, startsGroup: startsGroup) { creatingWorkspace = true }]
+        if workspaceID == nil, !snapshot.workspaces.isEmpty {
+            rows.append(AttachMenuItem(title: String(localized: "Manage Workspaces…"), image: "square.stack") { app.requestedThreadId = AgentRoute.spaces })
+        }
+        return rows
     }
 
     /// The bar's items as the page's own header (`headerInPage`): back, the
@@ -2821,7 +3121,7 @@ struct AgentsHomeView: View {
                 .accessibilityLabel("Back")
             }
             // Back, the gaps and More and New Tab's capsule on the right.
-            RouteTitleMenu(title: asSide ? deviceTitle : title(snapshot), menuShown: asSide || menuShown(snapshot), mark: asSide ? nil : "HerdrMark",
+            RouteTitleMenu(title: barTitle(snapshot), menuShown: asSide || menuShown(snapshot), mark: asSide ? nil : "HerdrMark", face: titleFace(snapshot),
                            subtitle: linkNote(agents, snapshot),
                            maxWidth: headerWidth > 0 ? max(100, headerWidth - (inTabs && onBack == nil ? 0 : 44 + 4) - 8 - 8 - (asSide && !inTabs ? 0 : (inTabs ? 3 : 2) * 44 + 4)) : nil) {
                 titleMenu(snapshot)
@@ -2953,22 +3253,49 @@ struct AgentsHomeView: View {
     /// The indexes and the rarer actions, out of the way of the
     /// conversations: the bar's More, or the in-page header's.
     private func moreItems(_ snapshot: HerdrSnapshot, _ agents: AgentFleet?) -> [AttachMenuItem] {
-        var rows: [AttachMenuItem] = []
-        if workspaceID == nil, !snapshot.workspaces.isEmpty {
-            rows.append(AttachMenuItem(title: String(localized: "All Spaces · \(snapshot.workspaces.count)"), image: "square.stack") { app.requestedThreadId = AgentRoute.spaces })
-            rows.append(AttachMenuItem(title: String(localized: "All Agents · \(snapshot.panes.filter { $0.agent != nil }.count)"), image: "sparkle") { app.requestedThreadId = AgentRoute.allAgents })
+        var rows: [AttachMenuItem] = [
+            AttachMenuItem(title: String(localized: "Unread Only"), image: "envelope.badge", checked: unreadOnly) {
+                withAnimation(Motion.snappy) { unreadOnly.toggle() }
+            },
+            AttachMenuItem(title: String(localized: "Group and Sort"), image: "line.3.horizontal.decrease", children: arrangeItems(snapshot, agents)),
+        ]
+        if let ws = current(snapshot) {
+            rows.append(AttachMenuItem(title: ws.label, icon: WorkspaceTile.menuImage(icon: fleet?.workspaceIcon(of: ws), name: ws.label), children: workspaceItems(ws)))
         }
         // Boards don't wait on herdr's workspaces.
-        if let boardsItem { rows.append(boardsItem) }
-        if let legionItem { rows.append(legionItem) }
+        var places: [AttachMenuItem] = []
+        if workspaceID == nil, !snapshot.workspaces.isEmpty {
+            places.append(AttachMenuItem(title: String(localized: "All Agents · \(snapshot.panes.filter { $0.agent != nil }.count)"), image: "sparkle") { app.requestedThreadId = AgentRoute.allAgents })
+        }
+        if let boardsItem { places.append(boardsItem) }
+        if let legionItem { places.append(legionItem) }
         // The list's own Archived row is at its very bottom,
         // past every chat: here it is a tap away.
         if let archived = archivedEntry(snapshot) {
-            rows.append(AttachMenuItem(title: String(localized: "Archived · \(archived.count)"), image: "archivebox") { app.requestedThreadId = archived.route })
+            places.append(AttachMenuItem(title: String(localized: "Archived · \(archived.count)"), image: "archivebox") { app.requestedThreadId = archived.route })
         }
-        rows.append(AttachMenuItem(title: String(localized: "New Workspace"), image: "folder.badge.plus",
-                                   disabled: agents?.connected != true || agents?.herdrOnline == false, startsGroup: true) { creatingWorkspace = true })
-        if let ws = current(snapshot) { rows += workspaceItems(ws) }
+        if !places.isEmpty { places[0].startsGroup = true }
+        rows += places
+        // The title's menu has these where there is one.
+        if !(asSide || menuShown(snapshot)) { rows += manageItems(snapshot, startsGroup: true) }
+        var last: [AttachMenuItem] = []
+        let computer = computerItems(agents)
+        if !computer.isEmpty { last.append(AttachMenuItem(title: String(localized: "This Computer"), image: "desktopcomputer", children: computer)) }
+        // Every game in one place: the working bar's hint offers them
+        // only while an agent works.
+        last.append(AttachMenuItem(title: String(localized: "Games"), image: "gamecontroller", children: AgentGame.allCases.map { g in
+            AttachMenuItem(title: String(localized: g.title), image: g.symbol) {
+                game = g
+                gamesShown = true
+            }
+        }))
+        last[0].startsGroup = true
+        return rows + last
+    }
+
+    /// What More does with the computer itself.
+    private func computerItems(_ agents: AgentFleet?) -> [AttachMenuItem] {
+        var rows: [AttachMenuItem] = []
         // The computer's whole screen, beside its simulators: a
         // desktop app the agent works on (WeChat DevTools, say)
         // is seen here (Discord: fengweilin).
@@ -2983,40 +3310,60 @@ struct AgentsHomeView: View {
         }
         // What the agents' logins have left (X: @Karmiator, #236).
         if app.settings.shows(.quota) {
-            rows.append(AttachMenuItem(title: String(localized: "Quota Left"), image: "gauge.with.dots.needle.33percent") { quotaShown = true })
+            rows.append(AttachMenuItem(title: String(localized: "Quota left"), image: "gauge.with.dots.needle.33percent") { quotaShown = true })
         }
-        // Every game in one place: the working bar's hint offers them
-        // only while an agent works.
-        rows.append(AttachMenuItem(title: String(localized: "Games"), image: "gamecontroller", children: AgentGame.allCases.map { g in
-            AttachMenuItem(title: String(localized: g.title), image: g.symbol) {
-                game = g
-                gamesShown = true
-            }
-        }))
+        if workspaceID == nil { rows += moveAllItems(agents) }
+        return rows
+    }
+
+    /// How the list is laid out: its groups, the workspaces' style, the
+    /// orders.
+    private func arrangeItems(_ snapshot: HerdrSnapshot, _ agents: AgentFleet?) -> [AttachMenuItem] {
+        var rows: [AttachMenuItem] = []
         // The tree is a grouping of its own.
         if !treeOn {
-            rows.append(AttachMenuItem(title: byWorkspace ? String(localized: "Group by Status") : String(localized: "Group by Workspace"),
-                                       image: byWorkspace ? "circle.dotted" : "square.stack", startsGroup: true) { byWorkspace.toggle() })
+            rows += [
+                AttachMenuItem(title: String(localized: "Group by Status"), image: "circle.dotted", checked: !byWorkspace && !bySmart) {
+                    byWorkspace = false
+                    bySmart = false
+                },
+                AttachMenuItem(title: String(localized: "Group by Workspace"), image: "square.stack", checked: byWorkspace && !bySmart) {
+                    byWorkspace = true
+                    bySmart = false
+                },
+                AttachMenuItem(title: String(localized: "Smart Categories"), image: "sparkles", checked: bySmart) {
+                    byWorkspace = false
+                    bySmart = true
+                    smartAutoAsked = false
+                },
+            ]
+            if bySmart {
+                rows.append(AttachMenuItem(title: String(localized: "Reclassify"), image: "arrow.clockwise") {
+                    let lang = Locale.preferredLanguages.first ?? ""
+                    Task { await agents?.classifySmartCategories(mode: "recluster", language: lang) }
+                })
+            }
         }
+        var order: [AttachMenuItem] = []
         if workspaceID == nil, snapshot.workspaces.count > 1 || treeOn {
-            rows.append(AttachMenuItem(title: String(localized: "Workspace Style"), image: workspaceStyle.icon, startsGroup: treeOn, children: WorkspaceStyle.allCases.map { style in
+            order.append(AttachMenuItem(title: String(localized: "Workspace Style"), image: workspaceStyle.icon, children: WorkspaceStyle.allCases.map { style in
                 AttachMenuItem(title: style.title, image: style.icon, checked: style == workspaceStyle) {
                     withAnimation(Motion.snappy) { workspaceStyle = style }
                 }
             }))
         }
+        order.append(sortItem(String(localized: "Sort Chats"), selection: $chatSort))
+        if workspaceID == nil { order.append(sortItem(String(localized: "Sort Spaces"), selection: $spaceSort)) }
         // Chats move within their workspace.
-        rows.append(AttachMenuItem(title: String(localized: "Reorder Chats"), image: "line.3.horizontal", disabled: snapshot.tabs.count < 2) {
+        order.append(AttachMenuItem(title: String(localized: "Reorder Chats"), image: "line.3.horizontal", disabled: snapshot.tabs.count < 2) {
             chatSort = .herdr
+            bySmart = false
             byWorkspace = true
+            unreadOnly = false
             withAnimation(Motion.snappy) { editMode = .active }
         })
-        rows.append(sortItem(String(localized: "Sort Chats"), selection: $chatSort))
-        if workspaceID == nil {
-            rows.append(sortItem(String(localized: "Sort Spaces"), selection: $spaceSort))
-            rows += moveAllItems(agents)
-        }
-        return rows
+        order[0].startsGroup = !rows.isEmpty
+        return rows + order
     }
 
     /// New tab: a menu of the agents to start, in the shown workspace or
@@ -3075,8 +3422,8 @@ struct AgentsHomeView: View {
                 app.requestedThreadId = AgentRoute.pane(pane)
             },
             failedAway: failedAway,
-            uploadData: { data, mime, name in try await agents.upload(data, mimeType: mime, name: name, forWorkspace: ws.id) },
-            uploadFile: { url, mime, name in try await agents.upload(file: url, mimeType: mime, name: name, forWorkspace: ws.id) },
+            uploadData: { data, mime, name in try await agents.upload(data, mimeType: mime, name: name, for: ws) },
+            uploadFile: { url, mime, name in try await agents.upload(file: url, mimeType: mime, name: name, for: ws) },
             loadCommands: agent.map { kind in { await agents.commands(kind, forWorkspace: ws.id, cwd: cwd) } },
             loadMentions: agent.flatMap { kind in
                 AgentCommand.mentionSigil(kind.rawValue) != nil
@@ -3152,6 +3499,8 @@ struct AgentsHomeView: View {
         let machine: (HerdrWorkspace) -> String? = { fleet?.machine(of: $0, in: snapshot) ?? $0.machine }
         let pinnedWs = pinnedWorkspaceIDs
         switch workspaceStyle {
+        // The title's menu switches them.
+        case .title: EmptyView()
         case .chips:
             WorkspaceBar(snapshot: snapshot, selected: $selected, muted: fleet?.muted ?? [], pinned: pinnedWs, inset: boxGutter, machine: machine) { workspaceMenu($0) }
         case .cards:
@@ -3198,6 +3547,13 @@ enum AgentAttention {
         guard !done.isEmpty else { return [] }
         let leads = Set(done.keys.lazy.filter { under[$0] == nil })
         return leads.union(under.lazy.filter { leads.contains($0.value) }.map(\.key))
+    }
+
+    /// The chats Unread Only leaves out: those neither unread nor over
+    /// something unread. A chat under another goes with its lead.
+    static func read(_ tabs: [String], unread: [String], under: [String: String]) -> Set<String> {
+        let keep = Set(unread.map { home($0, under) })
+        return Set(tabs.filter { !keep.contains(home($0, under)) })
     }
 
     /// The chats marked Done, the last one marked first.
@@ -3513,16 +3869,13 @@ private struct TabRow: View {
     var read = false
     var note: RowNote?
     var pr: HerdrPR?
-    /// Whether its work is in origin's default branch: an amber branch
-    /// until it is, a quiet merge once it is.
-    var landed: HerdrLanded?
     /// Its goal and loop: ◎ or an amber ⏸ beside the title, and the loop's
     /// next run where the time goes.
     var ongoing: HerdrOngoing?
-    /// When the chat last moved, on the title's line.
+    /// When the chat last moved, at the right.
     var time: String?
-    /// The chat's own words a search matched, in place of the subtitle,
-    /// the query's words picked out.
+    /// The chat's own words a search matched, under its title, the query's
+    /// words picked out.
     var snippet: String?
     var query: String?
     /// The computer it's on, when the list holds several.
@@ -3533,6 +3886,9 @@ private struct TabRow: View {
     var workingOverride = false
     /// It stands under its folder's row, which says where it is.
     var placed = false
+    var mark = RowMark.agent
+    /// Its fold button, which the row keeps room for.
+    var fold: ParentFoldLabel?
 
     private var status: AgentStatus {
         let s = snapshot.status(of: tab)
@@ -3542,29 +3898,23 @@ private struct TabRow: View {
     private var title: String { snapshot.title(of: tab) }
 
     var body: some View {
-        let panes = snapshot.panes(in: tab)
         let lead = snapshot.leadPane(in: tab)
-        let hasDraft = panes.contains(where: { AgentComposerDrafts.hasDraft(forScopedPane: $0.id) })
-        let showLanded = landed.map { $0.shown(withPR: pr != nil) } == true
-        let hasStatusAccessory = lead?.agent != nil || note != nil
-        let loopInTrailing = note == nil && ongoing?.loop != nil && (!hasStatusAccessory || status == .idle || status == .unknown)
-        let showTimeInTrailing = note == nil && ongoing?.loop == nil && time != nil
-        let alignTrailingToFirstLine = note != nil || status == .blocked || loopInTrailing || showTimeInTrailing
-        TabRowLayout(alignTrailingToFirstLine: alignTrailingToFirstLine) {
-            Text(title)
-                .foregroundStyle(Theme.Text.primary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-
-            TabRowMetaFlow(spacing: 5, rowSpacing: 3) {
+        let hasDraft = snapshot.panes(in: tab).contains(where: { AgentComposerDrafts.hasDraft(forScopedPane: $0.id) })
+        let slot = RowSlot(status: status, note: note, hasPR: pr != nil, hasLoop: ongoing?.loop != nil, hasTime: time != nil)
+        AgentRowLine(title: title, strong: note?.waits == true || status == .blocked || status == .done) {
+            switch mark {
+            case .agent: AgentRowMark(agent: lead?.agent)
+            case .workspace(let icon, let name): WorkspaceTile(icon: icon, name: name)
+            }
+        } marks: {
+            HStack(spacing: 5) {
                 if muted {
                     Image(systemName: "bell.slash")
                         .font(.caption2)
-                        .foregroundStyle(Theme.Text.secondary)
+                        .foregroundStyle(Theme.Text.tertiary)
                         .accessibilityLabel("Muted")
                 }
                 if lead?.sleeping == true { SleepLeaf().transition(.scale(scale: 0.9).combined(with: .opacity)) }
-                if let mode = lead?.effectivePermissionMode { PermissionMark(mode: mode).transition(.scale(scale: 0.9).combined(with: .opacity)) }
                 if let goal = ongoing?.rowGoal { GoalRowGlyph(goal: goal).transition(.opacity) }
                 if hasDraft {
                     Image(systemName: "pencil")
@@ -3572,61 +3922,56 @@ private struct TabRow: View {
                         .foregroundStyle(Theme.Text.tertiary)
                         .accessibilityLabel(String(localized: "Unsent draft"))
                 }
-                if showLanded, let landed { LandedMark(landed: landed).transition(.opacity) }
-                if let pr { PRBadge(pr: pr).transition(.opacity) }
-                if !loopInTrailing, let loop = ongoing?.loop { LoopRowTime(loop: loop).transition(.opacity) }
             }
             // One value for them all: a modifier each is a pass each, in every row.
-            .animation(Motion.snappy, value: Marks(pr: pr, landed: landed?.state, ongoing: ongoing, sleeping: lead?.sleeping, mode: lead?.permissionMode))
-
-            HStack(spacing: 8) {
-                if loopInTrailing, let loop = ongoing?.loop {
-                    LoopRowTime(loop: loop)
-                } else if showTimeInTrailing, let time {
-                    Text(time)
-                        .font(.footnote)
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.Text.secondary)
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-                if hasStatusAccessory {
-                    StatusAccessory(status: status, note: note)
-                        .id(note.map { "\($0)" } ?? status.rawValue)
-                        .transition(.blurReplace)
-                }
-            }
-
-            HStack(spacing: 4) {
-                AgentGlyph(agent: lead?.agent)
-                if let tag = computerTag {
-                    // A quiet tag: whose agent it is, before what it does.
+            .animation(Motion.snappy, value: Marks(ongoing: ongoing, sleeping: lead?.sleeping))
+        } slot: {
+            if let tag = computerTag {
+                CappedWidth(cap: 96) {
                     Text(tag)
-                        .fontWeight(.medium)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.Text.tertiary)
                         .lineLimit(1)
-                        .layoutPriority(1)
-                    Text("·")
-                }
-                if let snippet {
-                    Text(AgentSearch.marked(snippet, query: query ?? "")).lineLimit(2)
-                } else {
-                    Text(subtitle(lead, count: panes.count)).lineLimit(1)
                 }
             }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+            if slot.pr, let pr { PRBadge(pr: pr, quiet: true).transition(.opacity) }
+            fold?.foldSeat()
+            if slot.loop, let loop = ongoing?.loop { LoopRowTime(loop: loop).transition(.opacity) }
+            if slot.time, let time {
+                Text(time)
+                    .font(.footnote)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Text.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            if note != nil || (lead?.agent != nil && status.shows) {
+                StatusAccessory(status: status, note: note, inRow: true)
+                    .id(note.map { "\($0)" } ?? status.rawValue)
+                    .transition(.blurReplace)
+            }
+        } under: {
+            if let snippet {
+                Text(AgentSearch.marked(snippet, query: query ?? ""))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
         }
         // Greyed: its state is the last the computer sent.
         .grayscale(offline ? 1 : 0)
         .opacity(offline ? 0.7 : 1)
-        .animation(Motion.snappy, value: Standing(offline: offline, status: status, note: note))
+        .animation(Motion.snappy, value: standing)
     }
 
+    /// What moves the row's end when it changes.
+    var standing: Standing { Standing(offline: offline, status: status, note: note, pr: pr) }
+
     private struct Marks: Equatable {
-        var pr: HerdrPR?, landed: HerdrLanded.State?, ongoing: HerdrOngoing?, sleeping: Bool?, mode: String?
+        var ongoing: HerdrOngoing?, sleeping: Bool?
     }
-    private struct Standing: Equatable {
-        var offline: Bool, status: AgentStatus, note: RowNote?
+    struct Standing: Equatable {
+        var offline: Bool, status: AgentStatus, note: RowNote?, pr: HerdrPR?
     }
 
     /// Its folder already says which computer it's on, but not that it's
@@ -3636,34 +3981,15 @@ private struct TabRow: View {
         guard let computer else { return nil }
         return offline ? String(localized: "\(computer) · offline") : computer
     }
-
-    private func subtitle(_ pane: HerdrPane?, count: Int) -> String {
-        var parts: [String] = []
-        // What the chat is about, unless the title already says it; then
-        // where it is.
-        if let turn = pane?.turnTitle, !turn.isEmpty, turn != tab.label, turn != title {
-            parts.append(turn)
-        } else if let pane, let t = pane.title, !t.isEmpty, t != tab.label, t != title, !pane.titleIsAgentName, pane.topicTitle != title {
-            parts.append(t)
-        }
-        if !placed, let cwd = pane?.shortCwd { parts.append(cwd) }
-        if count > 1 { parts.append(String(localized: "\(count) panes")) }
-        // Its agent's mark isn't left alone on the line.
-        if parts.isEmpty, let pane, let name = pane.agent != nil ? pane.agentName : pane.shortCwd { parts.append(name) }
-        return parts.joined(separator: " · ")
-    }
 }
 
 private extension View {
-    /// Applies `foldingRow` when the row lives in a foldable section, while
-    /// keeping a nested fold-summary row's top separator hidden so it never
-    /// cuts across the parent-child tree trunk.
-    @ViewBuilder
-    func foldingRowIf(_ folds: SectionFolds, _ key: String?, hideTopSeparator: Bool = false, ruled: Bool = true) -> some View {
+    /// A row of a section that folds. No rule stands between the rows: one
+    /// line each, their marks and titles in two columns part them.
+    func foldingRowIf(_ folds: SectionFolds, _ key: String?) -> some View {
         let hidden = key.map { folds.hidden($0) } ?? false
-        opacity(hidden ? 0 : 1)
-            .listRowSeparator(hidden || hideTopSeparator || !ruled ? .hidden : .automatic, edges: .top)
-            .listRowSeparator(hidden || !ruled ? .hidden : .automatic, edges: .bottom)
+        return opacity(hidden ? 0 : 1)
+            .listRowSeparator(.hidden)
             .allowsHitTesting(!hidden)
     }
 }
@@ -3689,8 +4015,8 @@ private struct KidTreeLine: View {
     let leadX: CGFloat
     @Environment(\.layoutDirection) private var layoutDirection
 
-    /// Center of the 11pt `AgentGlyph` beneath the lead's title.
-    private static let trunkOffset: CGFloat = 5.5
+    /// The middle of the lead's mark.
+    private static let trunkOffset = AgentRowMetrics.mark / 2
     private static let armGap: CGFloat = 5
     private static let cornerRadius: CGFloat = 6
     private static let parentStem: CGFloat = 8
@@ -3743,8 +4069,9 @@ private struct KidTreeLine: View {
 private struct AgentPaneRow: View {
     let pane: HerdrPane
     let status: AgentStatus
-    /// How far a tab's further agent sits in from its tab's row.
-    static let indent: CGFloat = 22
+    /// How far a tab's further agent sits in from its tab's row: its mark
+    /// under the title above.
+    static let indent = AgentRowMetrics.lead
 
     /// The pane's own name, else its topic, else its turn, else the agent's name.
     private var title: String {
@@ -3755,26 +4082,17 @@ private struct AgentPaneRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    Text(title)
-                        .foregroundStyle(Theme.Text.primary)
-                        .lineLimit(1)
-                    if pane.sleeping { SleepLeaf() }
-                    if let mode = pane.effectivePermissionMode { PermissionMark(mode: mode) }
-                }
-                HStack(spacing: 4) {
-                    AgentGlyph(agent: pane.agent)
-                    if let cwd = pane.shortCwd { Text(cwd).lineLimit(1) }
-                }
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+        AgentRowLine(title: title, strong: status == .blocked || status == .done) {
+            AgentRowMark(agent: pane.agent)
+        } marks: {
+            if pane.sleeping { SleepLeaf() }
+        } slot: {
+            if status.shows {
+                StatusAccessory(status: status, inRow: true)
+                    .id(status.rawValue)
+                    .transition(.blurReplace)
             }
-            Spacer(minLength: 0)
-            StatusAccessory(status: status)
-                .id(status.rawValue)
-                .transition(.blurReplace)
+        } under: {
         }
         .padding(.leading, Self.indent)
         .animation(Motion.snappy, value: status)
@@ -3827,17 +4145,17 @@ struct AgentFolderRow: View {
     /// How far in each level stands.
     static let step: CGFloat = 20
     /// The folder's mark, whose middle the line down to its rows hangs from.
-    static let icon: CGFloat = 20
+    static let icon = AgentRowMetrics.mark
 
     var body: some View {
         Button(action: toggle) {
-            HStack(spacing: 8) {
+            HStack(spacing: AgentRowMetrics.gap) {
                 Image(systemName: symbol)
                     .font(.subheadline)
                     .foregroundStyle(Theme.Text.secondary)
                     .frame(width: Self.icon)
                 Text(name)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.callout.weight(.medium))
                     .foregroundStyle(Theme.Text.primary)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -3903,39 +4221,18 @@ private final class FolderTreeMemo {
     }
 }
 
-/// Compact trailing fold button on a parent tab row that has nested child
-/// sessions: quiet chevron while expanded, pill with hidden count while folded.
+/// Compact fold button on a parent tab row that has nested child sessions,
+/// before what the row says at its end.
 private struct ParentFoldButton: View {
     let count: Int
     let folded: Bool
     let tabID: String
     let action: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let showCount = folded && count > 0
         Button(action: action) {
-            HStack(spacing: 3) {
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.semibold))
-                    .rotationEffect(.degrees(folded ? -90 : 0))
-                    .animation(reduceMotion ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: folded)
-                if showCount {
-                    Text("\(count)")
-                        .font(.caption2.weight(.medium))
-                        .monospacedDigit()
-                }
-            }
-            .foregroundStyle(showCount ? Theme.Text.primary.opacity(0.75) : Theme.Text.secondary)
-            .padding(.horizontal, showCount ? 7 : 6)
-            .padding(.vertical, 5)
-            .background {
-                if showCount {
-                    Capsule().fill(Theme.Text.primary.opacity(0.08))
-                }
-            }
-            .frame(minWidth: 28, minHeight: 28)
-            .contentShape(Rectangle())
+            ParentFoldLabel(count: count, folded: folded)
+                .contentShape(Rectangle())
         }
         .accessibilityLabel(folded ? String(localized: "Show sub-sessions") : String(localized: "Hide sub-sessions"))
         .accessibilityValue(folded ? "Collapsed" : "Expanded")
@@ -3943,6 +4240,37 @@ private struct ParentFoldButton: View {
     }
 }
 
+/// What the fold button draws: a quiet chevron while expanded, a pill with
+/// the hidden count while folded.
+private struct ParentFoldLabel: View {
+    let count: Int
+    let folded: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let showCount = folded && count > 0
+        HStack(spacing: 3) {
+            Image(systemName: "chevron.down")
+                .font(.caption2.weight(.semibold))
+                .rotationEffect(.degrees(folded ? -90 : 0))
+                .animation(reduceMotion ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: folded)
+            if showCount {
+                Text("\(count)")
+                    .font(.caption2.weight(.medium))
+                    .monospacedDigit()
+            }
+        }
+        .foregroundStyle(showCount ? Theme.Text.primary.opacity(0.75) : Theme.Text.secondary)
+        .padding(.horizontal, showCount ? 7 : 6)
+        .padding(.vertical, 5)
+        .background {
+            if showCount {
+                Capsule().fill(Theme.Text.primary.opacity(0.08))
+            }
+        }
+        .frame(minWidth: 28, minHeight: 28)
+    }
+}
 
 /// One tap to show a single workspace. A dot marks one with an agent
 /// waiting on you.
@@ -4034,7 +4362,8 @@ private struct BoardsProbe: View {
     }
 }
 
-/// A row that opens another list: a quiet tile, a title and how many.
+/// A row that opens another list, on the chats' own grid: its symbol in the
+/// mark column, a title and how many.
 struct ListLinkRow: View {
     let title: String
     let systemImage: String
@@ -4042,11 +4371,14 @@ struct ListLinkRow: View {
     let count: Int?
 
     var body: some View {
-        HStack(spacing: 12) {
-            ListLinkTile(systemImage: systemImage)
-            Text(title).foregroundStyle(Theme.Text.primary)
+        HStack(spacing: AgentRowMetrics.gap) {
+            Image(systemName: systemImage)
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.Text.secondary)
+                .frame(width: AgentRowMetrics.mark, height: AgentRowMetrics.mark)
+            Text(title).font(.callout).foregroundStyle(Theme.Text.primary)
             Spacer(minLength: 0)
-            if let count { Text("\(count)").foregroundStyle(.secondary).monospacedDigit() }
+            if let count { Text("\(count)").font(.footnote).foregroundStyle(.secondary).monospacedDigit() }
         }
     }
 }
@@ -4073,6 +4405,9 @@ struct StatusAccessory: View {
     let status: AgentStatus
     /// What the agent needs, finer than its status, when known.
     var note: RowNote?
+    /// In the list's one-line rows the words carry the colour themselves,
+    /// with no dot before them.
+    var inRow = false
 
     var body: some View {
         Group {
@@ -4099,12 +4434,7 @@ struct StatusAccessory: View {
                 }
                 .foregroundStyle(Theme.Text.secondary)
             }
-        case .usageLimit:
-            HStack(spacing: 5) {
-                AgentStatusDot(status: .blocked)
-                Text("Usage limit").font(.subheadline).lineLimit(1).foregroundStyle(Theme.Text.secondary)
-            }
-            .fixedSize(horizontal: true, vertical: false)
+        case .usageLimit: words("Usage limit", AgentStatus.blocked.color)
         case .later(let until):
             HStack(spacing: 4) {
                 Image(systemName: "clock").font(.caption.weight(.semibold))
@@ -4113,15 +4443,20 @@ struct StatusAccessory: View {
             .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(Theme.Text.secondary)
         case .exited:
+            words("Exited", Theme.Status.failed)
+        case .approval: words("Wants approval", AgentStatus.blocked.color)
+        case .answer: words("Asked you", AgentStatus.blocked.color)
+        }
+    }
+
+    @ViewBuilder
+    private func words(_ text: LocalizedStringKey, _ color: Color) -> some View {
+        if inRow {
+            Text(text).font(.footnote).lineLimit(1).fixedSize().foregroundStyle(color)
+        } else {
             HStack(spacing: 5) {
-                Circle().fill(Theme.Status.failed).frame(width: 7, height: 7)
-                Text("Exited").font(.subheadline).lineLimit(1).foregroundStyle(Theme.Text.secondary)
-            }
-            .fixedSize(horizontal: true, vertical: false)
-        case .approval, .answer:
-            HStack(spacing: 5) {
-                AgentStatusDot(status: .blocked)
-                Text(note == .approval ? "Wants approval" : "Asked you").font(.subheadline).lineLimit(1).foregroundStyle(Theme.Text.secondary)
+                Circle().fill(color).frame(width: 7, height: 7)
+                Text(text).font(.subheadline).lineLimit(1).foregroundStyle(Theme.Text.secondary)
             }
             .fixedSize(horizontal: true, vertical: false)
         }
@@ -4130,12 +4465,7 @@ struct StatusAccessory: View {
     private var plain: some View {
         Group {
             switch status {
-            case .blocked:
-                HStack(spacing: 5) {
-                    AgentStatusDot(status: status)
-                    Text("Needs input").font(.subheadline).lineLimit(1).foregroundStyle(Theme.Text.secondary)
-                }
-                .fixedSize(horizontal: true, vertical: false)
+            case .blocked: words("Needs input", AgentStatus.blocked.color)
             case .working:
                 AgentWorkingIndicator()
                     .transition(.scale(scale: 0.4).combined(with: .opacity))
@@ -4661,214 +4991,20 @@ private struct CoreSetupRow: View {
     }
 }
 
-/// Horizontal flow of row metadata marks (muted, asleep, permission, goal,
-/// draft, landed, PR, loop): lays out on one line when there is room, and
-/// wraps cleanly onto a second line if badges alone exceed row width.
-struct TabRowMetaFlow: Layout {
-    var spacing: CGFloat = 5
-    var rowSpacing: CGFloat = 3
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let maxW = proposal.width ?? .infinity
-        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, usedW: CGFloat = 0
-        for s in subviews {
-            let sz = s.sizeThatFits(.unspecified)
-            guard sz.width > 0 || sz.height > 0 else { continue }
-            if x > 0, x + spacing + sz.width > maxW {
-                y += rowH + rowSpacing
-                x = 0
-                rowH = 0
-            }
-            if x > 0 { x += spacing }
-            x += sz.width
-            rowH = max(rowH, sz.height)
-            usedW = max(usedW, x)
-        }
-        return CGSize(width: usedW, height: y + rowH)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let maxW = bounds.width
-        var rows: [[(LayoutSubview, CGSize)]] = []
-        var cur: [(LayoutSubview, CGSize)] = []
-        var x: CGFloat = 0
-        for s in subviews {
-            let sz = s.sizeThatFits(.unspecified)
-            guard sz.width > 0 || sz.height > 0 else { continue }
-            if !cur.isEmpty, x + spacing + sz.width > maxW {
-                rows.append(cur)
-                cur = []
-                x = 0
-            }
-            if !cur.isEmpty { x += spacing }
-            cur.append((s, sz))
-            x += sz.width
-        }
-        if !cur.isEmpty { rows.append(cur) }
-        var y = bounds.minY
-        for row in rows {
-            let rowH = row.map(\.1.height).max() ?? 0
-            var rx = bounds.minX
-            for (s, sz) in row {
-                s.place(at: CGPoint(x: rx, y: y + (rowH - sz.height) / 2), proposal: ProposedViewSize(sz))
-                rx += sz.width + spacing
-            }
-            y += rowH + rowSpacing
-        }
-    }
-}
-
-/// Geometry result for `TabRowLayout`, factored out for unit testing across
-/// narrow screen widths and dense icon combinations.
-struct TabRowLayoutMetrics: Equatable {
-    let titleWidth: CGFloat
-    let trailingWidth: CGFloat
-    let subtitleWidth: CGFloat
-    let badgesWrapped: Bool
-
-    /// Minimum title width reserved before metadata badges wrap off Line 1:
-    /// guarantees titles never collapse into "..." under dense icons + Later.
-    static func compute(
-        totalWidth: CGFloat,
-        titleIdealWidth: CGFloat,
-        badgesIdealWidth: CGFloat,
-        trailingIdealWidth: CGFloat,
-        alignTrailingToFirstLine: Bool
-    ) -> TabRowLayoutMetrics {
-        let w = max(0, totalWidth)
-        let trailingCap = trailingIdealWidth > 0 ? min(trailingIdealWidth, w * 0.50) : 0
-        let trailingGap: CGFloat = trailingCap > 0 ? 8 : 0
-        let maxTitle = max(0, w - trailingCap - trailingGap)
-        let floor = min(titleIdealWidth, max(140, w * 0.50))
-        let minTitle = min(floor, maxTitle)
-        let badgeGap: CGFloat = badgesIdealWidth > 0 ? 5 : 0
-        let availInline = maxTitle - badgesIdealWidth - badgeGap
-        let wrap = badgesIdealWidth > 0 && availInline < minTitle
-        let titleW = wrap ? maxTitle : max(0, availInline)
-        let subtitleW = alignTrailingToFirstLine ? w : maxTitle
-        return TabRowLayoutMetrics(
-            titleWidth: titleW,
-            trailingWidth: trailingCap,
-            subtitleWidth: subtitleW,
-            badgesWrapped: wrap
-        )
-    }
-}
-
-/// 4-slot layout for `TabRow` (`[title, badges, trailing, subtitle]`):
-/// keeps sparse rows on two lines and wraps dense metadata badges onto a
-/// compact third row whenever keeping them inline would squeeze the title.
-struct TabRowLayout: Layout {
-    var alignTrailingToFirstLine: Bool
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard subviews.count == 4 else { return .zero }
-        let w = proposal.width ?? 320
-        let titleIdeal = subviews[0].sizeThatFits(.unspecified)
-        let badgesIdeal = subviews[1].sizeThatFits(.unspecified)
-        let trailingIdeal = subviews[2].sizeThatFits(.unspecified)
-        let m = TabRowLayoutMetrics.compute(
-            totalWidth: w,
-            titleIdealWidth: titleIdeal.width,
-            badgesIdealWidth: badgesIdeal.width,
-            trailingIdealWidth: trailingIdeal.width,
-            alignTrailingToFirstLine: alignTrailingToFirstLine
-        )
-        let titleSz = subviews[0].sizeThatFits(ProposedViewSize(width: m.titleWidth, height: nil))
-        let trailingSz = m.trailingWidth > 0
-            ? subviews[2].sizeThatFits(ProposedViewSize(width: m.trailingWidth, height: nil))
-            : .zero
-        let line1H = max(
-            titleSz.height,
-            m.badgesWrapped ? 0 : badgesIdeal.height,
-            alignTrailingToFirstLine ? trailingSz.height : 0
-        )
-        let subSz = subviews[3].sizeThatFits(ProposedViewSize(width: m.subtitleWidth, height: nil))
-        var totalH = line1H + 2 + subSz.height
-        if m.badgesWrapped {
-            let wrapBadgesSz = subviews[1].sizeThatFits(ProposedViewSize(width: w, height: nil))
-            if wrapBadgesSz.height > 0 {
-                totalH += 3 + wrapBadgesSz.height
-            }
-        }
-        if !alignTrailingToFirstLine {
-            totalH = max(totalH, trailingSz.height)
-        }
-        return CGSize(width: w, height: totalH)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count == 4 else { return }
-        let w = bounds.width
-        let titleIdeal = subviews[0].sizeThatFits(.unspecified)
-        let badgesIdeal = subviews[1].sizeThatFits(.unspecified)
-        let trailingIdeal = subviews[2].sizeThatFits(.unspecified)
-        let m = TabRowLayoutMetrics.compute(
-            totalWidth: w,
-            titleIdealWidth: titleIdeal.width,
-            badgesIdealWidth: badgesIdeal.width,
-            trailingIdealWidth: trailingIdeal.width,
-            alignTrailingToFirstLine: alignTrailingToFirstLine
-        )
-        let titleSz = subviews[0].sizeThatFits(ProposedViewSize(width: m.titleWidth, height: nil))
-        let trailingSz = m.trailingWidth > 0
-            ? subviews[2].sizeThatFits(ProposedViewSize(width: m.trailingWidth, height: nil))
-            : .zero
-        let line1H = max(
-            titleSz.height,
-            m.badgesWrapped ? 0 : badgesIdeal.height,
-            alignTrailingToFirstLine ? trailingSz.height : 0
-        )
-        let subSz = subviews[3].sizeThatFits(ProposedViewSize(width: m.subtitleWidth, height: nil))
-
-        let placedTitleW = min(titleSz.width, m.titleWidth)
-        subviews[0].place(
-            at: CGPoint(x: bounds.minX, y: bounds.minY + (line1H - titleSz.height) / 2),
-            proposal: ProposedViewSize(width: placedTitleW, height: titleSz.height)
-        )
-        if !m.badgesWrapped, badgesIdeal.width > 0 {
-            let badgeX = bounds.minX + placedTitleW + 5
-            subviews[1].place(
-                at: CGPoint(x: badgeX, y: bounds.minY + (line1H - badgesIdeal.height) / 2),
-                proposal: ProposedViewSize(badgesIdeal)
-            )
-        }
-        if m.trailingWidth > 0 {
-            let placedTrailW = min(trailingSz.width, m.trailingWidth)
-            let ty = alignTrailingToFirstLine
-                ? bounds.minY + (line1H - trailingSz.height) / 2
-                : bounds.minY + (bounds.height - trailingSz.height) / 2
-            subviews[2].place(
-                at: CGPoint(x: bounds.maxX - placedTrailW, y: ty),
-                proposal: ProposedViewSize(width: placedTrailW, height: trailingSz.height)
-            )
-        } else {
-            subviews[2].place(at: bounds.origin, proposal: ProposedViewSize(width: 0, height: 0))
-        }
-        let subY = bounds.minY + line1H + 2
-        let placedSubW = min(subSz.width, m.subtitleWidth)
-        subviews[3].place(
-            at: CGPoint(x: bounds.minX, y: subY),
-            proposal: ProposedViewSize(width: placedSubW, height: subSz.height)
-        )
-        if m.badgesWrapped {
-            let wrapBadgesSz = subviews[1].sizeThatFits(ProposedViewSize(width: w, height: nil))
-            subviews[1].place(
-                at: CGPoint(x: bounds.minX, y: subY + subSz.height + 3),
-                proposal: ProposedViewSize(width: min(wrapBadgesSz.width, w), height: wrapBadgesSz.height)
-            )
-        } else if badgesIdeal.width == 0 {
-            subviews[1].place(at: bounds.origin, proposal: ProposedViewSize(width: 0, height: 0))
-        }
-    }
-}
-
 /// What a row says beside a chat, finer than herdr's status: what a
 /// blocked agent waits for, an agent that quit, or a chat put off.
 enum RowNote: Hashable {
     case approval, answer, exited, usageLimit
     case later(Date)
     case snoozed(Date, Bool)
+
+    /// It waits on you, rather than you having put it off.
+    var waits: Bool {
+        switch self {
+        case .approval, .answer, .exited, .usageLimit: true
+        case .later, .snoozed: false
+        }
+    }
 }
 
 /// What a swipe just did, and how to take it back.
@@ -5078,6 +5214,8 @@ struct AgentLine: Identifiable {
     var depth: Int?
     /// Under its folder in the Tree style, which its row then doesn't name.
     var placed = false
+    /// Under a heading that is its workspace's name.
+    var named = false
 
     var isChat: Bool { if case .chat = kind { true } else { false } }
     var isFold: Bool { if case .fold = kind { true } else { false } }
@@ -5091,8 +5229,8 @@ struct AgentLine: Identifiable {
     }
 
     /// The chat's row, then its agents' and the one that opens the rest.
-    static func of(_ tab: HerdrTab, id: String, kids: KidVisibility, depth: Int? = nil, placed: Bool = false) -> [AgentLine] {
-        var out = [AgentLine(id: id, tab: tab, kids: kids, kind: .chat, depth: depth, placed: placed)]
+    static func of(_ tab: HerdrTab, id: String, kids: KidVisibility, depth: Int? = nil, placed: Bool = false, named: Bool = false) -> [AgentLine] {
+        var out = [AgentLine(id: id, tab: tab, kids: kids, kind: .chat, depth: depth, placed: placed, named: named)]
         for (i, pane) in kids.shown.enumerated() {
             let role = KidTreeRole.child(index: i, count: kids.shown.count, hasFoldRow: kids.folded > 0)
             out.append(AgentLine(id: "kid:" + tab.id + ":" + pane.id, tab: tab, kids: kids, kind: .kid(pane, role), depth: depth))

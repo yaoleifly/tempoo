@@ -201,7 +201,7 @@ func (a *App) botPicPick(got func(id string)) {
 		} else {
 			paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Filters: []mygo.FileFilter{{Name: "Images", Extensions: botPicExtensions}}})
 			if err != nil {
-				a.update(func() { a.showError(err.Error()) })
+				a.update(func() { a.showError(d6ErrText(err)) })
 				return
 			}
 			if len(paths) > 0 {
@@ -232,7 +232,7 @@ func (a *App) botPicPick(got func(id string)) {
 		id, err := client.SaveBotPicture(ctx, small)
 		a.update(func() {
 			if err != nil {
-				a.showError(err.Error())
+				a.showError(d6ErrText(err))
 				return
 			}
 			botPictureKeep(id, img)

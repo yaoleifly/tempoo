@@ -20,7 +20,7 @@ const Group = "cron"
 // personal agent's check-in routine), with the bridge secret.
 const NodeBridgePath = "/__alma_go/cron-node"
 
-// Register adds the 8 /api/cron routes, in Express's order.
+// Register adds the 8 /api/cron routes, in Express's order, and Go's own.
 func Register(r *router.Registry, s *Service) {
 	r.Handle(http.MethodGet, "/api/cron/jobs", Group, false, s.routeList)
 	r.Handle(http.MethodPost, "/api/cron/jobs", Group, true, s.routeAdd)
@@ -30,6 +30,7 @@ func Register(r *router.Registry, s *Service) {
 	r.Handle(http.MethodPost, "/api/cron/jobs/:id/toggle", Group, true, s.routeToggle)
 	r.Handle(http.MethodPost, "/api/cron/jobs/:id/run", Group, false, s.routeRun)
 	r.Handle(http.MethodGet, "/api/cron/jobs/:id/runs", Group, false, s.routeRuns)
+	r.Handle(http.MethodPost, "/api/cron/post-back", Group, true, s.routePostBack) // postback.go: Go's own
 }
 
 // ReqBody is req.body after express.json(): undefined when the request has

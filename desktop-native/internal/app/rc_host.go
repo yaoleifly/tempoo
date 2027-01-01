@@ -18,14 +18,12 @@ import (
 	"encoding/json"
 	"log"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
-	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -472,6 +470,7 @@ func (a *App) rcConnect(base string) {
 			if a.sw.win != nil || a.sw.opening {
 				go a.rcLoadSettings() // its Settings opened before the computer answered
 			}
+			a.rcAboutOnReconnect()
 		})
 		go a.loadModels(client)
 		go a.rcLoadChatSettings(client)
@@ -591,141 +590,6 @@ func (a *App) rcHostName() string {
 		return hdsHostName(h)
 	}
 	return ""
-}
-
-// rcHostBar is the Alma side's computer: it names the one the chat is on
-// and switches it. Shown wherever the Alma/Herdr toggle is, as Herdr's
-// head shows its computer, so adding the first other computer is found
-// here too (starryard: it was only under Herdr's "This computer"). It
-// sits above the toggle, as Herdr's: the computer is the outer choice,
-// the side shown on it the inner one (Discord: Alex). top is the room
-// over it (the project sidebar's shorter strip).
-func (a *App) rcHostBar(c *ui.Context, p *theme.Palette, top float32) {
-	r := a.rcRoot()
-	if r.hds.reg == nil {
-		return
-	}
-	st := a.rcHosts()
-	front := a.rcFront()
-	// Tempoo: keep the sidebar quiet on single-Mac setups by hiding the
-	// host switcher until a second/remote computer is configured or active.
-	hasRemote := false
-	for _, h := range st.Hosts {
-		if h.Remote {
-			hasRemote = true
-			break
-		}
-	}
-	if !hasRemote && front.rc.parent == nil && r.rc.pending == "" && !r.rc.menu {
-		return
-	}
-	var cur *herdr.Host
-	if front.rc.parent != nil {
-		cur = front.rcHost(front.rc.host)
-	}
-	ui.Row(c.Key("rc-head")).Shrink(0).Height(28).Margin(top, 8, 4, 8).Gap(2).AlignItems(ui.Center).Children(func() {
-		b := ui.ButtonBase(c.Key("rc-host")).Height(28).MinWidth(0).Shrink(1).Gap(4).Radius(6).Padding(0, 8).AlignItems(ui.Center).
-			Label(hdsHostName(cur))
-		if look := hdsLookOf(cur); look != nil && look.text != "" {
-			szTitleTip(c, p, b, look.text)
-		}
-		if b.Hovered() || r.rc.menu {
-			b.Background(rowHover(p))
-		}
-		b.Transition(colorFade(hoverDuration))
-		b.Children(func() {
-			hdsHeadRouteIcon(c, p, cur)
-			// Herdr's head's look (hdsHeader): the same row on both sides.
-			ui.Text(c, hdsHostName(cur)).FontSize(w3Num(mgText, 13.5)).FontWeight(int(w3Num(500, 600))).LineHeight(18.9 / 13.5).TextColor(p.Foreground).
-				MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…")
-			if r.rc.pending != "" {
-				g5Spinner(c, 12, p.Foreground.Alpha(0.45)).Shrink(0)
-			} else {
-				ui.Icon(c, hdsIChevronDown).Size(w3Num(11, 12), w3Num(11, 12)).Shrink(0).TextColor(hdsPick(p.MutedForeground, p.Foreground.Alpha(0.45)))
-			}
-		})
-		if b.Clicked() {
-			r.rc.menu = !r.rc.menu
-			if r.rc.menu {
-				r.rcPreload()
-				r.hdsLoadMachines(r.hdsLocal())
-			}
-		}
-		a.rcHostMenu(c, p, b, st)
-		r.hdmManage(c, p, "rc", st.Hosts, r.rcSelect)
-		var store *herdr.Store
-		if cur != nil {
-			store, _ = r.hdsWatch(cur.ID)
-		}
-		if a.remoteDesktopKey(c, cur, store) {
-			r.rc.menu = false
-		}
-	})
-}
-
-// rcHostMenu lists this computer and the remembered ones; a pick shows
-// that computer's chat.
-func (a *App) rcHostMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, st herdr.HostsState) {
-	r := a.rcRoot()
-	hdsPopover(c, p, anchor, &r.rc.menu, &r.rc.pres, 208, false, func() {
-		hdsSection(c, p, i18n.T("herdr.host.computers", "Computers"), 4.875)
-		var away []string
-		remote := false
-		sel := r.rc.sel
-		if sel == "" {
-			sel = herdr.LocalHostID
-		}
-		for i := range st.Hosts {
-			h := st.Hosts[i]
-			if h.Remote {
-				remote = true
-				if h.Status != nil && h.Status.State != herdr.TunnelReady && h.Status.State != herdr.TunnelIdle {
-					away = append(away, h.ID)
-				}
-			}
-			b := ui.ButtonBase(c.Key("rc-host-"+h.ID)).FillWidth().MinHeight(26).Padding(3.25, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).
-				Label(hdsHostName(&h))
-			if b.Hovered() {
-				b.Background(p.Muted)
-			}
-			b.Children(func() {
-				dot := ui.Box(c).Size(4.875, 4.875).Shrink(0).Radius(4)
-				if h.ID == r.rc.pending {
-					g5PaintBgPulse(dot, p.Foreground, 1) // its chat is loading
-				} else if h.ID == sel && r.rc.pending == "" {
-					dot.Background(p.Foreground)
-				}
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-					ui.Text(c, hdsHostName(&h)).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
-					hdsRouteLine(c, p, &h)
-				})
-				if n := r.rcUnread(h.ID); n > 0 {
-					ui.Text(c, strconv.Itoa(n)).Padding(0, 4.875).Radius(5).Background(p.Muted).FontSize(11).FontWeight(500).
-						FontFeatures("tnum").TextColor(p.Foreground).NoWrap()
-				}
-			})
-			if b.Clicked() && r.rc.menu {
-				r.updRestoreUserNav()
-				r.rcSelect(h.ID)
-			}
-		}
-		hdsPopSep(c, p)
-		if len(away) > 0 && hdsPopItem(c, p, "rc-reconnect", hdsIRefreshCw, i18n.T("herdr.host.reconnect", "Reconnect"), p.Foreground, false).Clicked() && r.rc.menu {
-			r.rc.menu = false
-			for _, id := range away {
-				r.hds.reg.Reconnect(id)
-			}
-		}
-		if hdsPopItem(c, p, "rc-add", hdsIPlus, i18n.T("herdr.host.add", "Add computer…"), p.Foreground, false).Clicked() && r.rc.menu {
-			r.rc.menu = false
-			r.rc.forChat = true
-			r.hdmOpenAdd()
-		}
-		if (remote || len(r.hdsMachinesOf(r.hdsLocal())) > 0) && hdsPopItem(c, p, "rc-manage", hdsISettings2, i18n.T("herdr.host.manage", "Manage computers…"), p.Foreground, false).Clicked() && r.rc.menu {
-			r.rc.menu = false
-			r.hds.hdm.managing, r.hds.hdm.manageFrom = true, "rc"
-		}
-	})
 }
 
 // rcUnread is the unread chats on the computer id (only computers whose

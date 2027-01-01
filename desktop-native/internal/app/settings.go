@@ -180,33 +180,33 @@ var settingsTabs = []settingsTab{
 	{"workspace", "workspace.title", "Projects", snFolderOpen},
 	{"git", "settings.git.title", "Git", snGitCommit},
 	{"chat", "settings.chat.title", "Chat", snMessageCircleMore},
-	{"imageGen", "settings.imageGen.title", "Image Generation", snImage},
-	{"rtkSavings", "settings.rtk.title", "Token Savings", snZap},
+	{"imageGen", "settings.imageGen.title", "Image generation", snImage},
+	{"rtkSavings", "settings.rtk.title", "Token savings", snZap},
 	{"prompts", "settings.prompts.title", "Prompts", snSparkles},
 	{"memory", "settings.memory.title", "Memory", snBrain},
-	{"activity", "", "Activity Recorder", snActivity},
-	{"computer-use", "", "Computer Use", snCpu},
+	{"activity", "settings.activityRecorder.title", "Activity recorder", snActivity},
+	{"computer-use", "settings.computerUse.title", "Computer use", snCpu},
 	{"appshots", "", "Appshots", snCamera},
-	{"mcp", "settings.mcp.title", "MCP Servers", snPlug},
+	{"mcp", "settings.mcp.title", "MCP servers", snPlug},
 	{"skills", "settings.skills.title", "Skills", snWandSparkles},
 	{"plugins", "settings.plugins.title", "Plugins", snPuzzle},
 	{"hooks", "settings.hooks.title", "Hooks", snWebhook},
-	{"cron", "settings.cron.title", "Scheduled Tasks", snClock}, // ux25_cron.go
+	{"cron", "settings.cron.title", "Scheduled tasks", snClock}, // ux25_cron.go
 	// Voice: speech input and Read Aloud on one page (X: @gpt666666).
 	{"whisper", "settings.whisper.title", "Voice", snMic},
-	{"people", "", "People", snUsers},
-	{"websearch", "settings.webSearch.title", "Web Search", snSearch},
-	{"chromeRelay", "settings.chromeRelay.title", "Browser Extension", snMonitorSmartphone},
-	{"mobileRelay", "settings.mobileRelay.title", "Remote Access", snSmartphone},
-	{"team", "", "Team", snUsers},
-	{"ui", "settings.ui.title", "User Interface", snPalette},
-	{"themeConfig", "settings.themeConfig.title", "Color Scheme", snBrush},
+	{"people", "settings.people.title", "People", snUsers},
+	{"websearch", "settings.webSearch.title", "Web search", snSearch},
+	{"chromeRelay", "settings.chromeRelay.title", "Browser extension", snMonitorSmartphone},
+	{"mobileRelay", "settings.mobileRelay.title", "Remote access", snSmartphone},
+	{"team", "team.settings.title", "Team", snUsers},
+	{"ui", "settings.ui.title", "User interface", snPalette},
+	{"themeConfig", "settings.themeConfig.title", "Color scheme", snBrush},
 	{"network", "settings.network.title", "Network", snGlobe},
 	{"keybindings", "settings.keybindings.title", "Keybindings", snKeyboard},
 	{"secrets", "settings.secrets.title", "Secrets", snKeyRound},
 	{"data", "settings.data.title", "Data", snHardDrive},
 	{"personal", "settings.personal.title", "Personal agent", d6UserRoundCheck}, // d6_settings.go
-	{"bots", "settings.bots.title", "Bots & Rooms", snBot},                      // settings_bots.go
+	{"bots", "settings.bots.title", "Bots & rooms", snBot},                      // settings_bots.go
 	{"permissions", "settings.permissions.title", "Permissions", snShield},
 	{"usage", "settings.usage.title", "Usage", snChartColumn},
 	{"about", "settings.about.title", "About", snInfo},
@@ -505,7 +505,7 @@ var settingsDefaults = map[string]any{
 	"general.appIcon":      "default",
 	"general.windowsShell": "auto",
 
-	"general.herdrNewWorkspacesOnTui": false,                          // send-skill.ts newWorkspacesOnTui: Herdr Core first
+	"general.herdrNewWorkspacesOnTui": false,                            // send-skill.ts newWorkspacesOnTui: Herdr Core first
 	hiddenFeaturesPath:                tempooDefaultHiddenFeaturesAny(), // tempoo_defaults.go: curated calm defaults
 
 	"general.chatNotifications":   true,   // d1_herdr_notify.go: default on (Discord: watsonldac)
@@ -650,10 +650,10 @@ const (
 	swSearchH     = 26     // .sess-filter
 	swTitleSize   = 14.625 // text-lg
 	swTitleLH     = 22.75
-	swCardRadius  = 12   // .settings-shell .rounded-* override
+	swCardRadius  = 7    // a control's corners, and a box's inside a card: the pick's (mgPickRadius)
 	swSearchIcon  = 13   // the sidebar search field's magnifier
 	swClearIcon   = 12   // and its clear button
-	swControlH    = 27   // Magpie's .editor input
+	swControlH    = 26   // a field, a pick, a button: one height, so a row's controls line up
 	swSidebarRMac = 19.5 // calc(26px - 0.5rem)
 )
 
@@ -800,8 +800,13 @@ func (a *App) settingsNavRow(c *ui.Context, p *theme.Palette, t settingsTab) {
 	fg, ic := p.SidebarForeground, p.MutedForeground
 	switch {
 	case w3On() && active: // the retro looks keep their own selected row
-		sbOnLook(b, p)
-		fg, ic = p.Foreground, p.Foreground
+		if qq2006On() {
+			fg = w3SideRow(c, b, true, p.Foreground)
+			ic = fg
+		} else {
+			sbOnLook(b, p)
+			fg, ic = p.Foreground, p.Foreground
+		}
 	case s.glide.row(b, active) || active: // the sliding selection is under it (mg_glide.go)
 		fg, ic = p.Foreground, p.Foreground
 	case b.Hovered():
@@ -869,7 +874,7 @@ func (a *App) settingsMain(c *ui.Context, p *theme.Palette) {
 			s.pageTop = b.Y // a page that fills the window (Providers) stops at its bottom
 		}
 		sc.Children(func() {
-			page := ui.Column(c).Padding(sgPagePadY, sgPagePadX)
+			page := ui.Column(c).Padding(sgPageTop, sgPagePadX, sgPagePadY, sgPagePadX)
 			if s.viewTab != s.tab {
 				s.viewTab = s.tab
 				page.Jump(viewInKey{}, 0)
@@ -933,7 +938,7 @@ func (a *App) settingsTabError(c *ui.Context, p *theme.Palette, e string) {
 		Gap(sgStep10).AlignItems(ui.Start).Children(func() {
 		ui.Icon(c, a1iCircleAlert).Size(16.25, 16.25).Shrink(0).Margin(sgStep2, 0, 0, 0).TextColor(p.Destructive)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			ui.Text(c, i18n.T("settings.tabRenderError", "This settings page failed to load. The error has been reported.")).
+			ui.Text(c, i18n.T("settings.tabRenderError", "This page failed to load. Try again, or pick another page.")).
 				FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).TextAlign(ui.Start)
 			ui.Text(c, e).Margin(sgStep4, 0, 0, 0).FontSize(textXs).LineHeight(lhXs).Font(theme.FontMono).MaxLines(1).
 				TextColor(p.MutedForeground).TextAlign(ui.Start)

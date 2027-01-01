@@ -486,6 +486,10 @@ const attachmentUnavailable = "[attachment unavailable: the stored payload is no
 
 // sanitizeModelMessages is modelMessageSanitizer.ts's.
 func sanitizeModelMessages(msgs []ai.ModelMessage) []ai.ModelMessage {
+	if cleaned, n := stripEmptyToolResultTexts(msgs); n > 0 {
+		log.Printf("[modelMessageSanitizer] dropped %d empty text block(s) from tool result(s)", n)
+		msgs = cleaned
+	}
 	filled := 0
 	for mi := range msgs {
 		m := &msgs[mi]

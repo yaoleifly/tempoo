@@ -75,13 +75,13 @@ func TestE2EMsgChrome(t *testing.T) {
 		}
 		tt.Move(mem.X+mem.W/2, mem.Y+mem.H/2)
 		tt.Advance(400 * time.Millisecond)
-		if !tt.HasText("USED MEMORIES") {
+		if !tt.HasText("Used Memories") {
 			t.Errorf("%s: memory popover not shown", scheme)
 		}
 		sh("chrome-memory")
 		rest()
 		tt.Advance(400 * time.Millisecond)
-		if tt.HasText("USED MEMORIES") {
+		if tt.HasText("Used Memories") {
 			t.Errorf("%s: memory popover did not close (focused %v, memMsg %q)", scheme, tt.Focused("Memory"), a.msgChrome().memMsg)
 		}
 

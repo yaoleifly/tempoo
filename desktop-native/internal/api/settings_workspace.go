@@ -264,9 +264,36 @@ func (c *Client) WSSshConfigHosts(ctx context.Context) ([]WSSshConfigHost, error
 	return out, c.wsDo(ctx, http.MethodGet, "/api/remote-hosts/ssh-config", nil, &out)
 }
 
-// WSCreateRemoteHost registers a host; source is "" or "ssh_config".
-func (c *Client) WSCreateRemoteHost(ctx context.Context, sshTarget, source string) (*WSRemoteHost, error) {
+// WSComputer is a computer added on the agents page: Herdr Core reaches it
+// over ssh, at Target.
+type WSComputer struct {
+	Name   string `json:"name"`
+	Target string `json:"target"`
+}
+
+// WSComputers lists them; none without Herdr Core.
+func (c *Client) WSComputers(ctx context.Context) ([]WSComputer, error) {
+	var out struct {
+		Machines []WSComputer `json:"machines"`
+	}
+	err := c.wsDo(ctx, http.MethodGet, "/api/herdr/machines", nil, &out)
+	list := out.Machines[:0]
+	for _, m := range out.Machines {
+		m.Target = strings.TrimSuffix(strings.TrimPrefix(m.Target, "ssh://"), "/")
+		if m.Target != "" {
+			list = append(list, m)
+		}
+	}
+	return list, err
+}
+
+// WSCreateRemoteHost registers a host; name is "" for the target itself,
+// source "" or "ssh_config".
+func (c *Client) WSCreateRemoteHost(ctx context.Context, name, sshTarget, source string) (*WSRemoteHost, error) {
 	body := map[string]any{"sshTarget": sshTarget}
+	if name != "" {
+		body["name"] = name
+	}
 	if source != "" {
 		body["source"] = source
 	}

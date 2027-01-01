@@ -54,7 +54,7 @@ func TestGwQuotaBox(t *testing.T) {
 		ui.Column(c).Padding(16).Width(592).Background(p.Background).Children(func() {
 			a.gwQuotaBox(c, p, st, prov)
 		})
-	}, 592, 470)
+	}, 592, 700)
 	tt.SetScale(2)
 	run := func() {
 		t.Helper()
@@ -91,7 +91,7 @@ func TestGwQuotaBox(t *testing.T) {
 
 	run()
 	shot("gwq-first")
-	has(true, "Usage Quota", "Claude Code", "max · Work", "5-hour", "37% left", "7-day · Fable", "92% left", "Gemini\n7-day",
+	has(true, "Usage quota", "Claude Code", "max · Work", "5-hour", "37% left", "7-day · Fable", "92% left", "Gemini\n7-day",
 		"Claude & GPT\n5-hour", "as of ", "Monthly", "7.48 / 50", "Unlimited", "Show all (6)")
 	has(false, "DeepSeek", "WorkBuddy", "85% left")
 	if tt.Click("Show all (6)") != nil {
@@ -118,12 +118,12 @@ func TestGwQuotaBox(t *testing.T) {
 	// A Magpie with no account that has a quota: no empty box.
 	st.gwQuota, answer = nil, `{"cards":[]}`
 	run()
-	has(false, "Usage Quota")
+	has(false, "Usage quota")
 
 	// An older server has no such route: no box.
 	st.gwQuota, status = nil, 404
 	run()
-	has(false, "Usage Quota")
+	has(false, "Usage quota")
 
 	// Another vendor's provider is never asked.
 	n := len(asked)
@@ -133,7 +133,7 @@ func TestGwQuotaBox(t *testing.T) {
 	if len(asked) != n || st.gwQuota["o"] != nil {
 		t.Error("a provider that isn't Magpie was asked for its quotas")
 	}
-	has(false, "Usage Quota")
+	has(false, "Usage quota")
 }
 
 func TestGwQuotaWhyIsTranslated(t *testing.T) {

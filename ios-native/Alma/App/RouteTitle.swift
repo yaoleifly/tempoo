@@ -6,6 +6,16 @@
 import SwiftUI
 import UIKit
 
+/// What the Agents page's title says of its workspaces, which it switches
+/// while nothing above the list does.
+struct TitleFace: Equatable {
+    /// The workspace shown, its mark in place of the page's own; nil: all.
+    var name: String?
+    var icon: UIImage?
+    /// Another one than the one shown has an agent waiting on you.
+    var waits = false
+}
+
 private struct RouteTitle<MenuContent: View>: ViewModifier {
     @AppEnvironment private var app
     let title: String
@@ -17,6 +27,7 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
     var inHeading = false
     /// An image asset before the title, naming whose screen it is.
     var mark: String?
+    var face: TitleFace?
     /// The heading has scrolled out of sight: the bar carries the title
     /// again, small, so the screen never goes untitled.
     var headingGone = false
@@ -88,10 +99,10 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
             }
             .animation(Motion.snappy, value: headingGone)
         } else if menuShown {
-            Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: route, road: app.shownRoad, dot: app.shownLinkDot, mark: mark, maxWidth: room, subtitle: subtitle, quiet: quiet) }
+            Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: route, road: app.shownRoad, dot: app.shownLinkDot, mark: mark, face: face, maxWidth: room, subtitle: subtitle, quiet: quiet) }
                 .buttonStyle(.plain)
         } else {
-            RouteTitleLabel(title: title, chevron: false, route: route, road: app.shownRoad, dot: app.shownLinkDot, mark: mark, maxWidth: room, subtitle: subtitle)
+            RouteTitleLabel(title: title, chevron: false, route: route, road: app.shownRoad, dot: app.shownLinkDot, mark: mark, face: face, maxWidth: room, subtitle: subtitle)
         }
     }
 
@@ -101,10 +112,10 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
     /// glyph: the heading keeps that.
     @ViewBuilder private var compact: some View {
         if menuShown {
-            Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: nil, mark: mark, maxWidth: room) }
+            Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: nil, mark: mark, face: face, maxWidth: room) }
                 .buttonStyle(.plain)
         } else {
-            RouteTitleLabel(title: title, chevron: false, route: nil, mark: mark, maxWidth: room)
+            RouteTitleLabel(title: title, chevron: false, route: nil, mark: mark, face: face, maxWidth: room)
         }
     }
 }
@@ -118,6 +129,7 @@ private struct RouteTitleLabel: View {
     var dot: LinkDot?
     var large = false
     var mark: String?
+    var face: TitleFace?
     /// The most the label may take; the name truncates to fit.
     var maxWidth: CGFloat?
     /// A quiet second line: the link to the Mac while it isn't up.
@@ -167,7 +179,11 @@ private struct RouteTitleLabel: View {
 
     private var content: some View {
         HStack(spacing: large ? 7 : 5) {
-            if let mark {
+            if let name = face?.name {
+                WorkspaceTile(icon: face?.icon, name: name, size: large ? 26 : 20)
+                    .padding(.trailing, large ? 3 : 1)
+                    .accessibilityHidden(true)
+            } else if let mark {
                 Image(mark)
                     .resizable()
                     .scaledToFit()
@@ -187,7 +203,17 @@ private struct RouteTitleLabel: View {
                     .transition(.opacity)
                     .accessibilityLabel(route.spoken(road))
             }
-            if let dot {
+            if let face, face.waits {
+                Circle()
+                    .fill(Theme.Status.waiting)
+                    .frame(width: large ? 7 : 6, height: large ? 7 : 6)
+                    .accessibilityElement()
+                    .accessibilityLabel("Another workspace needs you")
+                    .accessibilityIdentifier("title.waits")
+            }
+            // One dot at a time: beside the workspaces' own, the link says
+            // so only while it isn't up.
+            if let dot, face == nil || dot != .up {
                 Circle()
                     .fill(dot.color)
                     .frame(width: large ? 7 : 6, height: large ? 7 : 6)
@@ -199,6 +225,7 @@ private struct RouteTitleLabel: View {
         .foregroundStyle(Theme.Text.primary)
         .animation(Motion.snappy, value: route)
         .animation(.easeInOut(duration: 0.2), value: dot)
+        .animation(.easeInOut(duration: 0.2), value: face?.waits)
         .contentShape(Rectangle())
     }
 }
@@ -213,6 +240,7 @@ struct RouteTitleMenu<MenuContent: View>: View {
     var menuShown = true
     /// An image asset before the title, naming whose screen it is.
     var mark: String?
+    var face: TitleFace?
     /// A quiet second line: the link to the Mac while it isn't up.
     var subtitle: String?
     /// The most the title may take; the name truncates to fit.
@@ -232,7 +260,7 @@ struct RouteTitleMenu<MenuContent: View>: View {
     }
 
     private func label(chevron: Bool) -> some View {
-        RouteTitleLabel(title: title, chevron: chevron, route: app.shownRoute, road: app.shownRoad, dot: app.shownLinkDot, mark: mark, maxWidth: maxWidth, subtitle: subtitle, quiet: quiet)
+        RouteTitleLabel(title: title, chevron: chevron, route: app.shownRoute, road: app.shownRoad, dot: app.shownLinkDot, mark: mark, face: face, maxWidth: maxWidth, subtitle: subtitle, quiet: quiet)
     }
 }
 
@@ -351,7 +379,7 @@ struct WidthCap: Layout {
 /// The width between a navigation bar's leading and trailing buttons. The
 /// bar centres a title that fits and slides one that doesn't into the gap,
 /// so the whole gap is the title's.
-private struct TitleRoom: UIViewRepresentable {
+struct TitleRoom: UIViewRepresentable {
     /// The title is itself a leading item: its room runs from its own
     /// leading edge to the trailing buttons.
     var fromOwnEdge = false
@@ -509,15 +537,16 @@ struct RouteHeading<MenuContent: View>: View {
     let title: String
     let menuShown: Bool
     var mark: String?
+    var face: TitleFace?
     @ViewBuilder let menu: () -> MenuContent
 
     var body: some View {
         Group {
             if menuShown {
-                Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: app.shownRoute, road: app.shownRoad, dot: app.shownLinkDot, large: true, mark: mark) }
+                Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: app.shownRoute, road: app.shownRoad, dot: app.shownLinkDot, large: true, mark: mark, face: face) }
                     .buttonStyle(.plain)
             } else {
-                RouteTitleLabel(title: title, chevron: false, route: app.shownRoute, road: app.shownRoad, dot: app.shownLinkDot, large: true, mark: mark)
+                RouteTitleLabel(title: title, chevron: false, route: app.shownRoute, road: app.shownRoad, dot: app.shownLinkDot, large: true, mark: mark, face: face)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -620,7 +649,7 @@ extension View {
     /// `headingGone` puts it back in the bar, small, once the heading has
     /// scrolled away.
     /// `leading` puts it beside the back button (iOS 26), see `RouteTitle.leading`.
-    func routeTitle<M: View>(_ title: String, menuShown: Bool, inHeading: Bool = false, headingGone: Bool = false, mark: String? = nil, subtitle: String? = nil, leading: Bool = false, quiet: Bool = false, @ViewBuilder menu: @escaping () -> M) -> some View {
-        modifier(RouteTitle(title: title, menuShown: menuShown, menu: menu, inHeading: inHeading, mark: mark, headingGone: headingGone, subtitle: subtitle, leading: leading, quiet: quiet))
+    func routeTitle<M: View>(_ title: String, menuShown: Bool, inHeading: Bool = false, headingGone: Bool = false, mark: String? = nil, face: TitleFace? = nil, subtitle: String? = nil, leading: Bool = false, quiet: Bool = false, @ViewBuilder menu: @escaping () -> M) -> some View {
+        modifier(RouteTitle(title: title, menuShown: menuShown, menu: menu, inHeading: inHeading, mark: mark, face: face, headingGone: headingGone, subtitle: subtitle, leading: leading, quiet: quiet))
     }
 }

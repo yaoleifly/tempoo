@@ -422,6 +422,9 @@ func (s *Service) restoreTrash(w http.ResponseWriter, r *http.Request, _ []byte,
 	}
 	log.Printf("[ThreadTrash] restored %s", id)
 	s.broadcast(bg, "thread_created", thread)
+	if s.ArchiveSoon != nil {
+		s.ArchiveSoon(id) // its updated_at is older than the archiver's last pass
+	}
 	out := jsonx.NewObject()
 	out.Set("thread", thread)
 	httpx.JSON(w, r, http.StatusOK, out)
@@ -484,6 +487,9 @@ func (s *Service) purgeTrash(w http.ResponseWriter, r *http.Request, _ []byte, _
 		httpx.Error(w, r, http.StatusNotFound, "Deleted thread not found")
 		return nil
 	}
+	if s.ArchiveForget != nil {
+		s.ArchiveForget(id)
+	}
 	bg := context.WithoutCancel(ctx)
 	for _, ws := range wsIDs {
 		s.trashOrphanedChat(bg, db, ws)
@@ -505,24 +511,24 @@ func (s *Service) SweepTrash(ctx context.Context, now time.Time) (int, error) {
 	if !trashSupported || s.DataDir == "" {
 		q += ` AND (workspace_id IS NULL OR workspace_id = '') AND (artifact_workspace_id IS NULL OR artifact_workspace_id = '')`
 	}
-	var wsIDs []string
-	n := 0
+	var wsIDs, gone []string
 	err = writeTx(ctx, db, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, q+` RETURNING workspace_id, artifact_workspace_id`, cutoff)
+		rows, err := tx.QueryContext(ctx, q+` RETURNING thread_id, workspace_id, artifact_workspace_id`, cutoff)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
+			var id string
 			var ws, aws any
-			if err := rows.Scan(&ws, &aws); err != nil {
+			if err := rows.Scan(&id, &ws, &aws); err != nil {
 				return err
 			}
 			ids, ok := trashWorkspaceIDs(ws, aws)
 			if !ok {
 				return errDefer
 			}
-			n++
+			gone = append(gone, id)
 			wsIDs = append(wsIDs, ids...)
 		}
 		return rows.Err()
@@ -533,10 +539,13 @@ func (s *Service) SweepTrash(ctx context.Context, now time.Time) (int, error) {
 	for _, ws := range wsIDs {
 		s.trashOrphanedChat(ctx, db, ws)
 	}
-	if n > 0 {
-		log.Printf("[ThreadTrash] purged %d chat(s) deleted over 30 days ago", n)
+	if len(gone) > 0 {
+		if s.ArchiveForget != nil {
+			s.ArchiveForget(gone...)
+		}
+		log.Printf("[ThreadTrash] purged %d chat(s) deleted over 30 days ago", len(gone))
 	}
-	return n, nil
+	return len(gone), nil
 }
 
 // RunTrashSweep runs SweepTrash once Go is ready and then daily, each time

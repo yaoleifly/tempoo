@@ -50,7 +50,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import me.yetone.alma.app.LocalApp
@@ -72,9 +71,8 @@ import me.yetone.alma.design.NavBar
 import me.yetone.alma.design.NavCircleButton
 import me.yetone.alma.design.NavPath
 import me.yetone.alma.design.NavStack
-import me.yetone.alma.design.NavTextButton
 import me.yetone.alma.design.NavTitle
-import me.yetone.alma.design.SegmentedPicker
+import me.yetone.alma.design.SectionNavBar
 import me.yetone.alma.design.Spinner
 import me.yetone.alma.design.Sym
 import me.yetone.alma.design.Sys
@@ -211,8 +209,14 @@ private fun WorkspaceRoot(
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Theme.Surface.background)) {
-        NavBar(
-            title = { NavTitle(ws.workspace?.displayName ?: "Workspace") },
+        // Without the hidden ones, the one open kept.
+        val settings = LocalApp.current?.settings
+        SectionNavBar(
+            ws.workspace?.displayName ?: "Workspace",
+            WorkspaceSheet.Tab.entries.filter { t -> t == tab || settings == null || t.feature?.let(settings::shows) != false },
+            tab, { it.label }, onTab,
+            onDone = onDismiss,
+            detail = { t -> if (t == WorkspaceSheet.Tab.Changes && ws.hasChanges) "${t.label} · ${ws.groups.size}" else t.label },
             leading = {
                 Box {
                     NavCircleButton("ellipsis.circle", "More") { menu = true }
@@ -226,20 +230,7 @@ private fun WorkspaceRoot(
                     )
                 }
             },
-            trailing = { NavTextButton("Done", weight = FontWeight.SemiBold) { onDismiss() } },
         )
-        Box(
-            Modifier.fillMaxWidth().background(Theme.Surface.background)
-                .padding(horizontal = Theme.Spacing.gutter).padding(top = 11.5.dp, bottom = 8.dp),
-        ) {
-            // Without the hidden ones, the one open kept.
-            val settings = LocalApp.current?.settings
-            SegmentedPicker(
-                WorkspaceSheet.Tab.entries.filter { t -> t == tab || settings == null || t.feature?.let(settings::shows) != false }, tab,
-                { t -> if (t == WorkspaceSheet.Tab.Changes && ws.hasChanges) "${t.label} · ${ws.groups.size}" else t.label },
-                onTab,
-            )
-        }
         // The screen is only ever full screen: its tab is the page under the
         // cover, and closing the cover goes back to the tab before it.
         var beforeScreen by remember { mutableStateOf(WorkspaceSheet.Tab.Files) }

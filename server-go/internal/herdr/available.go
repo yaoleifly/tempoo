@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -161,6 +162,16 @@ func herdrSocketCandidates(env func(string) string, home, goos string) []string 
 
 var sessionName = lazyre.New(`^[\w.-]+$`)
 
+// userRuntimeDir is systemd's folder for this user, where herdr-core listens
+// when it is started without XDG_RUNTIME_DIR; "" when there is none.
+var userRuntimeDir = func() string {
+	dir := "/run/user/" + strconv.Itoa(os.Getuid())
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		return ""
+	}
+	return dir
+}
+
 // coreSocketCandidates is core-client.ts herdrCoreSocketCandidates for
 // Alma's own environment, without the session folders' scan and, on
 // Windows, the pipe listing.
@@ -183,7 +194,11 @@ func coreSocketCandidates(env func(string) string, home, goos string) []string {
 		}
 		return dedupe(out)
 	}
-	for _, base := range []string{env("XDG_RUNTIME_DIR"), env("XDG_STATE_HOME")} {
+	run := env("XDG_RUNTIME_DIR")
+	if run == "" && goos == "linux" {
+		run = userRuntimeDir()
+	}
+	for _, base := range []string{run, env("XDG_STATE_HOME")} {
 		if base == "" {
 			continue
 		}

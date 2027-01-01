@@ -163,7 +163,7 @@ func (a *App) pjListPicker(c *ui.Context, p *theme.Palette, pk *pjPicker, value 
 				onChange([]string{})
 			}
 		}
-		ui.Icon(c, pjiChevronsUpDown).Size(9.75, 9.75).Shrink(0).TextColor(p.MutedForeground).Opacity(0.5)
+		ui.Icon(c, siChevronDown).Size(12, 12).Shrink(0).TextColor(p.MutedForeground).Opacity(0.7)
 	})
 	if trig.Clicked() && !inner {
 		pk.toggle()

@@ -147,7 +147,7 @@ func (a *App) ux22AwakeSync() {
 	if a.rc.parent != nil {
 		return
 	}
-	busy := len(a.generating) > 0 || a.awakeAgents.working && a.hdsHerdrOn() || a.msgSubHasAnyRunning()
+	busy := len(a.generating) > 0 || a.awakeAgents.working && a.hdsHerdrOn() || a.msgSubHasAnyRunning() || a.bdHasActiveRuns()
 	want := (busy && a.ux22KeepAwakeOn()) || a.ux22KeepAwakeForPhones()
 	switch {
 	case want && a.awakeRelease == nil:

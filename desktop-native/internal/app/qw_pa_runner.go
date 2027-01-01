@@ -87,7 +87,7 @@ type qwPaRunner struct {
 func (a *App) qwPaOpenRunner(id string) {
 	// c2: every launch is a window of its own (windowId = id-Date.now()).
 	if a.client == nil {
-		a.showToast(i18n.T("common.loading", "Loading..."))
+		a.showToast(i18n.T("common.loading", "Loading…"))
 		return
 	}
 	cl := a.client

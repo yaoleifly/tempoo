@@ -89,7 +89,7 @@ alma swarm add parser --brief "You own src/parser.rs. Make the three failing cas
      conversation. Say what it owns, what it must not touch, what it needs to
      know that it cannot easily find, and what "done" looks like.
    - Workers run your own agent and model unless the user asks otherwise
-     (\`--agent claude|codex|pi\`, \`--model <m>\`). Never pick other models on
+     (\`--agent claude|codex|pi|codebuddy\`, \`--model <m>\`). Never pick other models on
      your own initiative.
    - Many copies of one role: \`--n 4\` (or \`--task "slice 1" --task "slice 2"\`)
      makes \`name-1\`…\`name-k\`; \`@name\` and \`kill name\` address the group.

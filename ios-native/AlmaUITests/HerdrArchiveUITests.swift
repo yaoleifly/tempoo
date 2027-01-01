@@ -54,7 +54,7 @@ final class HerdrArchiveUITests: XCTestCase {
     func testMoreMenuOpensWorkspaceArchive() throws {
         let app = XCUIApplication()
         app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1"]
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-agents.workspaceStyle", "chips"]
         app.launch()
         XCTAssertTrue(app.staticTexts["Fix the iOS archive"].firstMatch.waitForExistence(timeout: 30))
         let chip = app.buttons["alma"].firstMatch

@@ -321,10 +321,10 @@ func copyKey(o *jsonx.Object, to string, from *jsonx.Object, k string) {
 	}
 }
 
-// readText is `(await call('terminal.read', ...))?.text`: ok false when the
-// read failed or answered nothing.
-func (s *CoreSource) readText(address string, timeout time.Duration) (string, bool) {
-	r, err := s.client.Call("terminal.read", obj("terminal", address, "lines", 0.0), timeout)
+// readTextLines is `(await call('terminal.read', { terminal, lines }))?.text`:
+// ok false when the read failed or answered nothing.
+func (s *CoreSource) readTextLines(address string, lines int, timeout time.Duration) (string, bool) {
+	r, err := s.client.Call("terminal.read", obj("terminal", address, "lines", float64(lines)), timeout)
 	if err != nil || r == nil {
 		return "", false
 	}
@@ -332,10 +332,20 @@ func (s *CoreSource) readText(address string, timeout time.Duration) (string, bo
 	return text, true
 }
 
+// readText is `(await call('terminal.read', ...))?.text`: ok false when the
+// read failed or answered nothing.
+func (s *CoreSource) readText(address string, timeout time.Duration) (string, bool) {
+	return s.readTextLines(address, 0, timeout)
+}
+
 // screenText is screenText: the pane's screen as text; ok false when it
 // can't be read.
 func (s *CoreSource) screenText(pane string) (string, bool) {
 	return s.readText(pane, 3*time.Second)
+}
+
+func (s *CoreSource) screenTextLines(pane string, lines int) (string, bool) {
+	return s.readTextLines(pane, lines, 3*time.Second)
 }
 
 func (s *CoreSource) paneRead(p *jsonx.Object, pane string, timeout time.Duration) (any, error) {
@@ -395,6 +405,26 @@ func (s *CoreSource) paneRead(p *jsonx.Object, pane string, timeout time.Duratio
 }
 
 func (s *CoreSource) paneSendKeys(p *jsonx.Object, pane string, timeout time.Duration) (any, error) {
+	twice := s.stopsOnTwoEscs(pane, val(p, "keys"))
+	r, err := s.sendKeys(p, pane, timeout)
+	if err == nil && twice {
+		s.sleep(150)
+		return s.sendKeys(p, pane, timeout)
+	}
+	return r, err
+}
+
+// stopsOnTwoEscs is whether keys are the one Esc that stops an agent, sent to
+// a CodeBuddy at work: it stops only when Esc is pressed twice in a row.
+func (s *CoreSource) stopsOnTwoEscs(pane string, keys any) bool {
+	if raw, ok := RawKeys(keys, nil); !ok || raw != "\x1b" || MachineOf(pane) != "" {
+		return false
+	}
+	t, err := s.terminal(pane)
+	return err == nil && s.Claude.AgentOf(t) == "codebuddy" && s.Status.CodeBuddyWorks(t)
+}
+
+func (s *CoreSource) sendKeys(p *jsonx.Object, pane string, timeout time.Duration) (any, error) {
 	s.typing.mu.Lock()
 	recent := s.now()-s.typing.typedAt[pane] < typedRecentlyMS
 	s.typing.mu.Unlock()
@@ -905,6 +935,9 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 		goalAsk = s.goalAskFor(pane, args)
 	}
 	line := strings.Join(words, " ")
+	if env := sanitizeAgentEnv(p.Val("env")); len(env) > 0 {
+		line = withEnvVars(shellNameOf(t), line, env)
+	}
 	if onOne {
 		line = onAccount(shellNameOf(t), line, account)
 	}
@@ -945,6 +978,10 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 		wait = 30_000
 	}
 	deadline := s.now() + wait
+	shellPid := pidOrFg(t)
+	canFastFail := !s.opts.Windows && !isWindowsShell(t)
+	exitedScreen := ""
+	hasExitedScreen := false
 	seenAt := 0.0
 	for round := 1; s.now() < deadline; round++ {
 		s.sleep(250)
@@ -966,6 +1003,20 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 				if conflicts := ArgConflict(screen); len(conflicts) > conflictsBefore {
 					return nil, &RPCError{Code: "invalid_args", Message: kind + " rejected launch arguments (check your shell alias or wrapper): " + conflicts[len(conflicts)-1]}
 				}
+				if canFastFail && now != nil && IsShellTerminal(now) && (shellPid == 0 || pidOrFg(now) == shellPid) && StartReturnedToShell(before, screen, kind) {
+					if hasExitedScreen && exitedScreen == screen {
+						detailScreen, ok := s.screenTextLines(pane, 80)
+						if !ok {
+							detailScreen = screen
+						}
+						return nil, startTimeoutError(kind, StartFailureDetail(before, detailScreen, kind))
+					}
+					exitedScreen = screen
+					hasExitedScreen = true
+				} else {
+					exitedScreen = ""
+					hasExitedScreen = false
+				}
 			}
 			continue
 		}
@@ -984,21 +1035,27 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 			return obj("agent", obj("name", p.Val("name"), "pane_id", coreID(pane))), nil
 		}
 	}
-	screen, _ := s.screenText(pane)
-	last := ""
-	for _, l := range lineBreak.Split(screen, -1) {
-		if r := jsTrim(l); r != "" {
-			last = r
-		}
+	detailScreen, _ := s.screenTextLines(pane, 80)
+	return nil, startTimeoutError(kind, StartFailureDetail(before, detailScreen, kind))
+}
+
+func isWindowsShell(t *jsonx.Object) bool {
+	switch shellNameOf(t) {
+	case "pwsh", "powershell", "cmd":
+		return true
 	}
+	return false
+}
+
+func startTimeoutError(kind, detail string) *RPCError {
 	msg := kind + " didn't start"
-	if last != "" {
+	if detail != "" {
 		// A cut through an emoji drops its first half, which JavaScript
 		// keeps (a lone surrogate Go strings cannot hold).
-		cut, _ := utf16Prefix(last, 200)
+		cut, _ := utf16Prefix(detail, 200)
 		msg += ": " + cut
 	}
-	return nil, &RPCError{Code: "timeout", Message: msg}
+	return &RPCError{Code: "timeout", Message: msg}
 }
 
 // runningWhy is runningWhy: what a refused pane is running, so the refusal

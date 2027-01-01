@@ -151,8 +151,6 @@ type n3aState struct {
 	picker     string
 	pickerPres map[string]*presence
 
-	herdrW map[string]float32 // the herdr card grid's width, by message
-
 	// focusKey is the composer with the keyboard focus, "" for none.
 	focusKey string
 }
@@ -167,7 +165,6 @@ func (a *App) n3aS() *n3aState {
 		s.reactQ = map[string][]n3aReactReq{}
 		s.reactOn = map[string]bool{}
 		s.pickerPres = map[string]*presence{}
-		s.herdrW = map[string]float32{}
 	}
 	return s
 }

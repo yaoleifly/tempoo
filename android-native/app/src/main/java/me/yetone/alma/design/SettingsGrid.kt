@@ -47,10 +47,8 @@ object SettingsGrid {
     val headerBottom = 10.5.dp
     /** A card → its footer's first line. */
     val footerTop = 7.67.dp
-    /** A card → the next section (card to card is 58 across a header). */
+    /** A card, or its footer, → the next section (card to card is 58 across a header). */
     val sectionGap = 18.2.dp
-    /** A footer → the next section. */
-    val sectionGapAfterFooter = 6.83.dp
 
     // The page.
     /** The sheet's top → its bar. */

@@ -131,7 +131,7 @@ func TestE2EHdDockActions(t *testing.T) {
 		e.idle(100 * time.Millisecond)
 		// The explorer's row: an attachment chip in the composer, or a
 		// toast, can show the same name.
-		ex, ok := tt.Find("EXPLORER")
+		ex, ok := tt.Find("Explorer")
 		if !ok {
 			t.Fatalf("no explorer: %v", tt.Texts())
 		}
@@ -392,8 +392,7 @@ func TestE2EHdDockActions(t *testing.T) {
 	// ---- Outputs ----
 	a.artSetTab(artTabOutputs)
 	e.until(t, "outputs row", func() bool { return tt.HasText("new-file.txt") })
-	_ = tt.Click("new-file.txt")
-	e.idle(300 * time.Millisecond)
+	outHover(e, "new-file.txt")
 	_ = tt.Click("Attach")
 	e.idle(300 * time.Millisecond)
 	pr.check("Outputs", "Attach → herdr composer", strings.Contains(draft(), "new-file.txt"), fmt.Sprintf("herdr draft %q", draft()))

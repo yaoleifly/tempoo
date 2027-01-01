@@ -50,6 +50,13 @@ const PATCHED = Symbol.for('alma.acpSystemPromptAppend.connection');
 
 type Rec = Record<string, unknown>;
 
+/**
+ * session/new's `_meta` for a Codex session kept in memory only, without a
+ * record under ~/.codex/sessions. codex-acp offers it since 2.17
+ * (sessionCapabilities._meta.ephemeral); an older one saves the session.
+ */
+export const CODEX_EPHEMERAL_META = { codex: { ephemeral: true } };
+
 /** How the agent takes a client's system prompt (see above). */
 export type SystemPromptChannel = 'acp' | 'agy' | 'claude';
 
@@ -104,6 +111,8 @@ interface State {
     canResume: boolean;
     canClose: boolean;
     codexAgent: boolean;
+    /** Codex can keep a session in memory only. */
+    canEphemeral: boolean;
     /** The system prompt of the doStream about to call prompt(). */
     pending: string | null;
     /** Out-of-band notices (e.g. pn-* completion reports) to inject on reused sessions only. */
@@ -222,6 +231,7 @@ function patchConnection(connection: AcpConnectionLike, state: State): void {
             const caps = isRec(result) && isRec(result.agentCapabilities) ? result.agentCapabilities : undefined;
             const sc = isRec(caps?.sessionCapabilities) ? caps.sessionCapabilities : undefined;
             state.canClose = isRec(sc?.close);
+            state.canEphemeral = isRec(sc?._meta) && isRec(sc._meta.ephemeral);
             const name = isRec(result) && isRec(result.agentInfo) ? result.agentInfo.name : undefined;
             state.codexAgent = typeof name === 'string' && ['@agentclientprotocol/codex-acp', '@zed-industries/codex-acp', 'codex-acp'].includes(name);
             return result;
@@ -396,6 +406,12 @@ async function closeUnusedCodexSession(connection: AcpConnectionLike | null | un
     }
 }
 
+/** session/new's params asked for a session kept in memory only. */
+function isEphemeral(params: Rec): boolean {
+    const codex = isRec(params._meta) ? params._meta.codex : undefined;
+    return isRec(codex) && codex.ephemeral === true;
+}
+
 /** The session holds a system prompt (true), sending the current one when it should. */
 async function ensureApplied(connection: AcpConnectionLike, state: State, sessionId: string, text: string): Promise<boolean> {
     const session = state.sessions.get(sessionId);
@@ -405,7 +421,9 @@ async function ensureApplied(connection: AcpConnectionLike, state: State, sessio
     if (applied?.text === text) return true;
     // A change waits out the interval, or for agy's next session (see above).
     if (applied && (channel === 'agy' || state.now() - applied.at < state.resendIntervalMs)) return true;
-    // acp-extension-claude keeps a session it holds open as it is.
+    // acp-extension-claude keeps a session it holds open as it is; Codex refuses
+    // a new system prompt for one it doesn't save.
+    if (state.canEphemeral && isEphemeral(session.params)) return !!applied;
     if (channel === 'claude' || !state.canResume || typeof connection.unstable_resumeSession !== 'function') return !!applied;
     const params = withSystemPrompt(session.params, channel, text);
     try {
@@ -433,6 +451,7 @@ export function installAcpSystemPrompt(model: unknown, options: AcpSystemPromptO
         canResume: false,
         canClose: false,
         codexAgent: false,
+        canEphemeral: false,
         pending: null,
         pendingNotices: [],
         deliveredNotices: new Map(),
@@ -458,6 +477,7 @@ export function installAcpSystemPrompt(model: unknown, options: AcpSystemPromptO
                 state.canResume = false;
                 state.canClose = false;
                 state.codexAgent = false;
+                state.canEphemeral = false;
                 state.sessions.clear();
                 state.prompted.clear();
                 state.deliveredNotices.clear();

@@ -241,7 +241,7 @@ func TestSbStatusShots(t *testing.T) {
 		png.Encode(f, tt.Image())
 		f.Close()
 		// hovered Add Project: the counts come up
-		if r, ok := tt.Find("Add Project"); ok {
+		if r, ok := tt.Find("Add project"); ok {
 			tt.Move(r.X+r.W/2, r.Y+r.H/2)
 			sbStatusFrames(tt)
 			f, _ := os.Create(dir + "/" + name + "-hover.png")

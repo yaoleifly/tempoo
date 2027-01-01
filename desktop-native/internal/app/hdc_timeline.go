@@ -133,6 +133,12 @@ func hdcTlTurns(ps *hdcPaneSt, all []herdr.ChatItem, st *herdr.ChatState) []cvTu
 	var srv []herdr.ChatTurn
 	if st.HasOlder && t.srvGen == st.Generation {
 		srv = t.srv
+		if st.Redo != "" {
+			// The list still has the turns a retry took away.
+			for len(srv) > 0 && hdcItemIndex(all, srv[len(srv)-1].ID) < 0 {
+				srv = srv[:len(srv)-1]
+			}
+		}
 	}
 	sendID := ""
 	if n := len(st.Sending); n > 0 {
@@ -289,14 +295,23 @@ func hdcTlBuild(t *hdcTlSt, all []herdr.ChatItem, srv []herdr.ChatTurn, sending 
 	}
 }
 
-// hdcTlShown is Chat.tsx's rule: the rail past five messages.
+// hdcTlShown: whether the chat shows its rail (cvTlWanted).
 func hdcTlShown(all []herdr.ChatItem) bool {
-	n := 0
+	n, asked := 0, 0
 	for i := range all {
-		if k := all[i].Kind; (k == herdr.KindUser || k == herdr.KindAssistant) && !all[i].Queued {
-			if n++; n > cvTlMinMsgs {
-				return true
-			}
+		if all[i].Queued {
+			continue
+		}
+		switch all[i].Kind {
+		case herdr.KindUser:
+			n, asked = n+1, asked+1
+		case herdr.KindAssistant:
+			n++
+		default:
+			continue
+		}
+		if cvTlWanted(n, asked) {
+			return true
 		}
 	}
 	return false

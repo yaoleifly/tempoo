@@ -115,23 +115,17 @@ func (a *App) tkSlashItems(items []cmpSlashItem, key, search, lower string) []cm
 
 // tkSlashPick is handleSlashSelect for an ACP or a plugin command. ok is
 // false for the other kinds.
-func (a *App) tkSlashPick(it cmpSlashItem, base string, submit func(string) bool) (string, bool) {
+func (a *App) tkSlashPick(it cmpSlashItem, base string) (string, bool) {
 	switch it.kind {
 	case cmpSlashACP:
-		if it.hint != "" {
-			if base == "" {
-				return "/" + it.name + " ", true
-			}
-			return base + " /" + it.name + " ", true
+		// An agent's command fills the composer, with or without a hint, as
+		// in the Herdr composer: codex lists its skills here ("/$name"), and
+		// a skill wants the task after it (X: @JcPu121734). Enter again
+		// sends it.
+		if base == "" {
+			return "/" + it.name + " ", true
 		}
-		t := "/" + it.name
-		if base != "" {
-			t = base + " " + t
-		}
-		if submit(t) {
-			return "", true
-		}
-		return t, true
+		return base + " /" + it.name + " ", true
 	case cmpSlashPlugin:
 		a.tkRunPluginCommand(it)
 		return base, true

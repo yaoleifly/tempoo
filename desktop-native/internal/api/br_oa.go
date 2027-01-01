@@ -188,13 +188,14 @@ func (c *Client) AgyUsage(ctx context.Context) ([]AgyUsageWindow, error) {
 // is spent. Group names the models that share it, when a card has several;
 // Text is a row with no share to draw.
 type GatewayQuotaWindow struct {
-	Name      string  `json:"name"`
-	Group     string  `json:"group,omitempty"`
-	Used      float64 `json:"used"`
-	Display   string  `json:"display,omitempty"`
-	Text      string  `json:"text,omitempty"`
-	Unlimited bool    `json:"unlimited,omitempty"`
-	ResetsAt  string  `json:"resetsAt,omitempty"`
+	Name          string  `json:"name"`
+	Group         string  `json:"group,omitempty"`
+	Used          float64 `json:"used"`
+	Display       string  `json:"display,omitempty"`
+	Text          string  `json:"text,omitempty"`
+	Unlimited     bool    `json:"unlimited,omitempty"`
+	ResetsAt      string  `json:"resetsAt,omitempty"`
+	WindowSeconds int     `json:"windowSeconds,omitempty"`
 }
 
 // GatewayQuotaCard is one account's or key's allowance in Magpie. AsOf is
@@ -232,6 +233,8 @@ type QuotaAccount struct {
 	Icon     string `json:"icon,omitempty"`
 	// Label is what the person calls a further login of an agent.
 	Label string `json:"label,omitempty"`
+	// Machine is the other computer the login is on, "" for this one's.
+	Machine string `json:"machine,omitempty"`
 	GatewayQuotaCard
 }
 

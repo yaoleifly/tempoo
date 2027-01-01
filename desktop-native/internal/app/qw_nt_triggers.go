@@ -407,6 +407,9 @@ func (a *App) qwNtReplyNotification(threadID, messageID, overview string) {
 			if !a.hdsAlmaOn() || !a.d1ChatNotificationsEnabled() || c2FocusedShowsThread(a, threadID) { // c2_pa.go
 				return
 			}
+			if who := a.persMainName(threadID); who != "" {
+				title = who
+			}
 			a.qwNtNotify(qwNtNotification{
 				Title:   title,
 				Message: preview,

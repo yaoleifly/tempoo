@@ -81,3 +81,57 @@ func TestThreadDeltaCoalescerTimerFlush(t *testing.T) {
 		t.Fatal("expected timer flush within 500ms")
 	}
 }
+
+func TestThreadDeltaCoalescerNeverReordersFlushBehindCompleted(t *testing.T) {
+	// Deterministic race test: timer flush enters emit (slow) while push sends
+	// generation_completed concurrently. generation_completed MUST wait for
+	// the timer's delta emission to finish so the mobile client never finalizes
+	// the accumulator before receiving the trailing deltas.
+	var (
+		mu      sync.Mutex
+		order   []string
+		inEmit  = make(chan struct{})
+		release = make(chan struct{})
+	)
+	var firstOnce sync.Once
+	c := newThreadDeltaCoalescer(5*time.Millisecond, func(data []byte) {
+		var env struct {
+			Type string `json:"type"`
+		}
+		_ = json.Unmarshal(data, &env)
+		if env.Type == "message_delta" {
+			firstOnce.Do(func() {
+				close(inEmit)
+				<-release
+			})
+		}
+		mu.Lock()
+		order = append(order, env.Type)
+		mu.Unlock()
+	})
+	defer c.close()
+
+	c.push([]byte(`{"type":"message_delta","data":{"threadId":"t1","messageId":"m1","deltas":[{"seq":1,"type":"text_append","text":"tail"}]}}`))
+	select {
+	case <-inEmit:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("timer flush did not enter emit")
+	}
+
+	done := make(chan struct{})
+	go func() {
+		c.push([]byte(`{"type":"generation_completed","data":{"threadId":"t1","messageId":"m1"}}`))
+		close(done)
+	}()
+
+	// Give push a moment to attempt overtaking while emit is blocked.
+	time.Sleep(15 * time.Millisecond)
+	close(release)
+	<-done
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(order) != 2 || order[0] != "message_delta" || order[1] != "generation_completed" {
+		t.Fatalf("expected [message_delta generation_completed], got %v", order)
+	}
+}

@@ -67,6 +67,15 @@ func (s *Service) NoticePost(ctx context.Context, threadID, text, noticeID strin
 	}
 	metadata := jsonx.NewObject()
 	metadata.Set("personal", meta)
+	if bid, _ := meta.Val("botId").(string); bid != "" && s.BotAuthorByID != nil {
+		if ba := s.BotAuthorByID(ctx, bid); ba != nil {
+			metadata.Set("botAuthor", ba)
+		}
+	} else if s.ThreadBotAuthor != nil {
+		if ba := s.ThreadBotAuthor(ctx, threadID); ba != nil {
+			metadata.Set("botAuthor", ba)
+		}
+	}
 	quote, why := normalizeReplyTo(replyTo)
 	if why != "" {
 		return "", ErrCronPostDefer

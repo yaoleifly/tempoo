@@ -25,7 +25,7 @@ func init() {
 		done := func() { tt.Advance(600 * ms); tt.Frame(); x.settle(50 * ms) }
 		off := func(d time.Duration) { tt.Move(1, 1); x.settle(d) }
 		x.shot("tc-rest")
-		if r, ok := tt.Find("Aquarium"); ok {
+		if r, ok := tt.Find("Paper"); ok {
 			tt.Move(r.X+r.W/2, r.Y+r.H/2)
 		}
 		x.settle(400 * ms)
@@ -47,12 +47,12 @@ func init() {
 			tt.Key(0, ui.KeyBackspace)
 		}
 		x.settle(300 * ms)
-		click("Aquarium")
+		click("Paper")
 		off(500 * ms)
 		x.shot("tc-select")
-		click("Default (Built-in)")
+		click("Default")
 		off(400 * ms)
-		click("Create Theme")
+		click("Create theme")
 		for i := range 8 {
 			x.shot("tc-dlg-anim-" + string(rune('0'+i)))
 			tt.Advance(25 * ms)
@@ -67,13 +67,14 @@ func init() {
 		x.shot("tc-picker")
 		tt.Key(0, ui.KeyEscape)
 		x.settle(400 * ms)
-		click("Dark")
+		if all := tt.FindAll("Dark"); len(all) > 0 { // the editor's, over the page's
+			r := all[len(all)-1]
+			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		}
 		x.settle(400 * ms)
 		done()
 		x.shot("tc-type")
-		tt.Key(0, ui.KeyEscape)
-		x.settle(400 * ms)
-		click("Advanced")
+		click("Interface")
 		x.settle(500 * ms)
 		done()
 		x.shot("tc-advanced")
@@ -81,7 +82,7 @@ func init() {
 		x.settle(400 * ms)
 		done()
 		x.shot("tc-adv-syntax")
-		click("Import/Export")
+		click("Import / export")
 		x.settle(400 * ms)
 		done()
 		x.shot("tc-adv-import")

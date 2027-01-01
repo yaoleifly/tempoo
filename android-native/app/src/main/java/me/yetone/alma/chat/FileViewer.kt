@@ -14,6 +14,7 @@ import android.widget.MediaController
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -49,6 +50,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.yetone.alma.agents.HerdrSent
+import me.yetone.alma.agents.SentDownload
+import me.yetone.alma.agents.SentDownloads
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.artifacts.SourceView
 import me.yetone.alma.design.FullScreenCover
@@ -67,7 +70,7 @@ import me.yetone.alma.support.sharedStateOf
 
 object FileViewer {
     sealed interface Shown { val name: String }
-    data class Loading(override val name: String) : Shown
+    data class Loading(override val name: String, val coming: SentDownload? = null) : Shown
     data class Video(override val name: String, val uri: Uri) : Shown
     data class Text(override val name: String, val text: String, val markdown: Boolean) : Shown
     data class Failed(override val name: String, val message: String) : Shown
@@ -140,7 +143,18 @@ object FileViewer {
         val ctx = context.applicationContext
         job = scope.launch {
             try {
-                show(ctx, ChatFileParts.fetch(ctx, app, null, path, name))
+                val route = AlmaApi.backendImagePath(path) ?: throw ChatFileParts.Failure("Couldn't open")
+                if (app?.backend == null) throw ChatFileParts.Failure("Not connected to your computer.")
+                val item = SentDownloads.start(ctx, name, route, null, app)
+                shown = Loading(name, item)
+                val file = try {
+                    item.end.await()
+                } catch (e: CancellationException) {
+                    // Closed before it was here: what came stays for the next time.
+                    SentDownloads.pause(item)
+                    throw e
+                }
+                show(ctx, file ?: throw ChatFileParts.Failure(item.error ?: "Couldn't open"))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -242,7 +256,14 @@ private fun ReaderPage(s: FileViewer.Shown) {
                     s.message, IosFont.callout, Theme.Text.secondary,
                     Modifier.align(Alignment.Center).padding(32.dp), align = TextAlign.Center,
                 )
-                else -> Box(Modifier.align(Alignment.Center)) { Spinner() }
+                else -> Column(
+                    Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Spinner()
+                    (s as? FileViewer.Loading)?.coming?.progress?.let { T(it, IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary) }
+                }
             }
         }
     }

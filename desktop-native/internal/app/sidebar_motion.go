@@ -72,7 +72,7 @@ type sbMotion struct {
 	shown  []int // the rows the Simple list was built with
 	src    []int // the project build's threads: vis and the ghosts
 
-	simpleScroll, projScroll, gtdScroll ui.ScrollState
+	simpleScroll, projScroll, gtdScroll, smartScroll ui.ScrollState
 	mode                                string // the mode the lists were last built for
 
 	hl   string // the highlighted thread
@@ -100,10 +100,11 @@ func (a *App) sbMotionTick(c *ui.Context) {
 		// Each mode is its own component in the renderer: switching
 		// mounts the new list at its top.
 		mo.mode = a.sidebarMode
-		mo.simpleScroll.Y, mo.projScroll.Y, mo.gtdScroll.Y = 0, 0, 0
+		mo.simpleScroll.Y, mo.projScroll.Y, mo.gtdScroll.Y, mo.smartScroll.Y = 0, 0, 0, 0
 		a.threadList.ScrollTo(0, ui.Start)
 		a.sb.projList.ScrollTo(0, ui.Start)
 		a.sb.gtdList.ScrollTo(0, ui.Start)
+		a.sb.smart.list.ScrollTo(0, ui.Start)
 	}
 	if len(mo.delQ) > 0 {
 		q := mo.delQ
@@ -619,7 +620,7 @@ func (a *App) sbGtdStickyState() (idx int, push float32) {
 				last = i
 				lastH = h
 				if it.kind == sbGKHeader && it.gap {
-					lastH -= sbGtdGroupGap
+					lastH -= sbNavSubGap
 				}
 			} else if last >= 0 {
 				if dist := cum - y; dist < lastH {

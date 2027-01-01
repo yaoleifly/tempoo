@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	streamInactivityTimeoutMs = 60_000     // server.ts STREAM_INACTIVITY_TIMEOUT_MS
+	streamInactivityTimeoutMs = 60_000     // server.ts STREAM_INACTIVITY_TIMEOUT_MS, the idle limits' base
 	toolExecutionTimeoutMs    = 600_000    // server.ts TOOL_EXECUTION_TIMEOUT_MS
 	maxLLMTimerMs             = 3_600_000  // network.ts MAX_LLM_TIMER_MS
 	toolTimeoutDefaultMs      = 300_000    // toolHooks.ts TOOL_TIMEOUT_DEFAULT_MS
@@ -49,9 +49,6 @@ type StreamInputs struct {
 	Cron bool
 	// Reasoning is prepareTurnRequest's modelSupportsReasoning.
 	Reasoning bool
-	// ACP: the provider is an ACP agent, which thinks in silence too
-	// (stream-idle-timeout.ts autoStreamIdleTimeoutMs; Discord: oneideals).
-	ACP bool
 	// IdleTimeout is getNetworkSettings().streamIdleTimeout (StreamIdleTimeout).
 	IdleTimeout float64
 	// OverflowDir is overflowStore.ts OVERFLOW_DIR.
@@ -111,14 +108,11 @@ func imageGenModel(id string) bool {
 // BuildStream is the stream settings part as Go composes it.
 func BuildStream(in StreamInputs) *jsonx.Object {
 	img := in.ModelID != "" && imageGenModel(in.ModelID)
-	auto := float64(streamInactivityTimeoutMs)
-	switch {
-	case in.Cron:
-		auto *= 5
-	case img:
-		auto *= 3
-	case in.Reasoning || in.ACP:
-		auto *= 4
+	// stream-idle-timeout.ts autoStreamIdleTimeoutMs: the same patience for
+	// every model, known to think or not (X: @Fghvayxs).
+	auto := float64(streamInactivityTimeoutMs * 4)
+	if in.Cron {
+		auto = streamInactivityTimeoutMs * 5
 	}
 	streamTimeout := auto
 	if in.IdleTimeout > 0 {

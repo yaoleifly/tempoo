@@ -118,3 +118,21 @@ func (c *Client) CronHistory(ctx context.Context, id string, limit int) ([]CronR
 	err := c.do(ctx, "GET", fmt.Sprintf("/api/cron/jobs/%s/runs?limit=%d", url.PathEscape(id), limit), nil, &r)
 	return r, err
 }
+
+// CronPosted is where a run's reply was sent: the conversation, and the
+// message it became there. Already says it had been sent before.
+type CronPosted struct {
+	ThreadID  string `json:"threadId"`
+	MessageID string `json:"messageId"`
+	Already   bool   `json:"already"`
+}
+
+// CronPostBack sends a reply written in a routine's run to the conversation
+// the routine belongs to.
+func (c *Client) CronPostBack(ctx context.Context, messageID string) (*CronPosted, error) {
+	var r CronPosted
+	if err := c.do(ctx, "POST", "/api/cron/post-back", map[string]any{"messageId": messageID}, &r); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}

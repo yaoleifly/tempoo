@@ -27,9 +27,13 @@ func TestBdBoardKinds(t *testing.T) {
 			}
 		}
 	}
-	eq(kinds(nil, ""), "claude", "codex", "pi", "agy")
-	eq(kinds([]herdr.AgentKind{"amp"}, ""), "claude", "codex", "pi", "agy")
-	eq(kinds([]herdr.AgentKind{"codex", "amp"}, ""), "codex")
+	// Nil or unknown-only installed list falls back to all supported Herdr coding agents.
+	all := kinds(nil, "")
+	if len(all) < 4 {
+		t.Fatalf("expected all coding agents, got %v", all)
+	}
+	eq(kinds([]herdr.AgentKind{"unknown-tool"}, ""), all...)
+	eq(kinds([]herdr.AgentKind{"codex", "amp"}, ""), "codex", "amp")
 	eq(kinds([]herdr.AgentKind{"codex"}, "claude"), "claude", "codex")
 	eq(kinds([]herdr.AgentKind{"claude", "agy"}, ""), "claude", "agy")
 }

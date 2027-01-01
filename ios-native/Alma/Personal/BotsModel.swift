@@ -77,6 +77,13 @@ final class BotsModel {
         bots.first { $0.id == id || $0.slug == id }
     }
 
+    /// The picture chosen for Alma herself, nil while she has her own face.
+    var defaultPicture: String? {
+        guard let bot = bots.first(where: { $0.isDefault && $0.enabled }) else { return nil }
+        let id = BotAvatarSpec.resolve(avatar: bot.avatar, seed: bot.slug).picture
+        return id.isEmpty ? nil : id
+    }
+
     func memberships(for botId: String) -> [BotGroupMembership] {
         groupMemberships.filter { $0.botId == botId }
     }

@@ -169,7 +169,7 @@ func (a *App) lgPlaceMenu(c *ui.Context, p *theme.Palette) {
 		}
 	})
 	hdsPopSep(c, p)
-	if hdsPopItem(c, p, "lg-pl-add", sbIFolderPlus, i18n.T("workspace.addWorkspace", "Add Project"), p.Foreground, false).Clicked() {
+	if hdsPopItem(c, p, "lg-pl-add", sbIFolderPlus, i18n.T("workspace.addWorkspace", "Add project"), p.Foreground, false).Clicked() {
 		st.placeOpen = false
 		a.lgAddProject()
 	}

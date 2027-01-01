@@ -1,6 +1,9 @@
 package app
 
-import "testing"
+import (
+	"mime"
+	"testing"
+)
 
 // A pasted non-image file is sent as a text part holding its absolute path
 // (cmpParts); the sent bubble shows that part as a file card by name, not
@@ -51,6 +54,21 @@ func TestMzAttachedPathLeavesTextAlone(t *testing.T) {
 func TestCmpBitmapLeavesSVGAsDocument(t *testing.T) {
 	if mt := cmpMediaType("logo.svg"); mt != "image/svg+xml" || cmpBitmap(mt) {
 		t.Fatalf("logo.svg: %q bitmap=%v", mt, cmpBitmap(mt))
+	}
+	// Windows' registry may call it anything (X: @JcPu121734).
+	if err := mime.AddExtensionType(".svg", "image/svg"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = mime.AddExtensionType(".svg", "image/svg+xml") })
+	for _, n := range []string{"logo.svg", "LOGO.SVG", "logo.svgz"} {
+		if mt := cmpMediaType(n); mt != "image/svg+xml" {
+			t.Errorf("%s: %q", n, mt)
+		}
+	}
+	for _, mt := range []string{"image/svg", "image/svg-xml", "image/svg+xml"} {
+		if cmpBitmap(mt) {
+			t.Errorf("%s is compressed as an image", mt)
+		}
 	}
 	for _, n := range []string{"a.png", "b.JPG", "c.webp", "d.heic"} {
 		if !cmpBitmap(cmpMediaType(n)) {

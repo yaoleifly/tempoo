@@ -172,7 +172,7 @@ func (a *App) botsNewRoomCreate() {
 		a.update(func() {
 			nr.busy = false
 			if err != nil {
-				nr.err = err.Error()
+				nr.err = d6ErrText(err)
 				return
 			}
 			nr.open = false
@@ -201,9 +201,9 @@ func (a *App) botsNewRoomCreate() {
 // on the header (hov) or its popover is open, as Projects' Add Project is.
 func (a *App) sbBotsAddButton(c *ui.Context, p *theme.Palette, key string, hov bool) {
 	label := i18n.T("bots.sidebar.newRoom", "New room")
-	b := ui.ButtonBase(c.Key("sb-bots-add-"+key)).Size(18, 18).Shrink(0).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
-	if b.Hovered() {
-		b.Background(p.Foreground.Alpha(0.06))
+	b := sbHeadButton(c, p, "sb-bots-add-"+key, sbIPlus, label).Tooltip(label)
+	if key == "bots" { // Manage ends that header
+		b.MarginEnd(0)
 	}
 	nr := &a.bots.newRoom
 	o := float32(0)
@@ -211,9 +211,6 @@ func (a *App) sbBotsAddButton(c *ui.Context, p *theme.Palette, key string, hov b
 		o = 1
 	}
 	b.Opacity(fadeValue(b, sbHoverKey{}, o, 200*time.Millisecond))
-	b.Children(func() {
-		ui.Icon(c, sbIPlus).Size(11, 11).TextColor(p.Foreground)
-	})
 	if b.Clicked() {
 		if nr.open && nr.anchor == key {
 			a.botsNewRoomClose()

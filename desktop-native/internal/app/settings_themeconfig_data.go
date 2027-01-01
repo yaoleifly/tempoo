@@ -92,6 +92,7 @@ var tcThemeList = []tcThemeInfo{
 	{"poi-machine", "POI Machine Dark", "dark"},
 	{"poi-samaritan", "POI Samaritan", "dark"},
 	{"poimandres", "Poimandres", "dark"},
+	{"qq2006", "QQ 2006", "light"},
 	{"radium", "Radium", "dark"},
 	{"rosepine-dawn", "Rose Pine Dawn", "light"},
 	{"rosepine", "Rose Pine", "dark"},
@@ -574,26 +575,27 @@ func tcDefaultBase16() map[string]string {
 // ---- color-groups-config.ts ----
 
 type tcColorGroup struct {
-	title, desc string
-	keys        []string
-	// optional keys may be left unset: the card starts folded, an unset
-	// key shows the color it follows, and a set one can be cleared.
+	id    string // its name in settings.themeEditor.groups
+	title string
+	keys  []string
+	// optional keys may be left unset: such a key shows the color it
+	// follows, and a set one can be cleared.
 	optional bool
 }
 
 var tcBase30Groups = []tcColorGroup{
-	{"Background Colors", "Main UI background colors", []string{"white", "darker_black", "black", "black2", "one_bg", "one_bg2", "one_bg3", "statusline_bg", "lightbg"}, false},
-	{"Gray & Text Colors", "Text and border colors", []string{"grey", "grey_fg", "grey_fg2", "light_grey", "line"}, false},
-	{"Primary Colors", "Main accent and theme colors", []string{"red", "baby_pink", "pink", "green", "vibrant_green", "blue", "nord_blue", "cyan", "teal", "yellow", "sun", "orange", "purple", "dark_purple"}, false},
-	{"UI Element Colors", "Specific UI component colors", []string{"pmenu_bg", "folder_bg"}, false},
-	{title: "Chat Bubble", desc: "Your messages in chat; unset follows the theme", keys: tcBubbleKeys, optional: true},
-	{title: "Inline Code", desc: "Inline code in chat; unset follows the text color", keys: tcInlineCodeKeys, optional: true},
+	{"backgrounds", "Backgrounds", []string{"white", "darker_black", "black", "black2", "one_bg", "one_bg2", "one_bg3", "statusline_bg", "lightbg"}, false},
+	{"grays", "Text and lines", []string{"grey", "grey_fg", "grey_fg2", "light_grey", "line"}, false},
+	{"primary", "Accents", []string{"red", "baby_pink", "pink", "green", "vibrant_green", "blue", "nord_blue", "cyan", "teal", "yellow", "sun", "orange", "purple", "dark_purple"}, false},
+	{"ui", "Menus and folders", []string{"pmenu_bg", "folder_bg"}, false},
+	{id: "chatBubble", title: "Chat bubble", keys: tcBubbleKeys, optional: true},
+	{id: "inlineCode", title: "Inline code", keys: tcInlineCodeKeys, optional: true},
 }
 
 var tcBase16Groups = []tcColorGroup{
-	{"Background Shades", "Background and selection colors (base00-base03)", []string{"base00", "base01", "base02", "base03"}, false},
-	{"Foreground Shades", "Text and foreground colors (base04-base07)", []string{"base04", "base05", "base06", "base07"}, false},
-	{"Syntax Colors", "Syntax highlighting colors (base08-base0F)", []string{"base08", "base09", "base0A", "base0B", "base0C", "base0D", "base0E", "base0F"}, false},
+	{"base16Backgrounds", "Backgrounds", []string{"base00", "base01", "base02", "base03"}, false},
+	{"base16Foregrounds", "Text", []string{"base04", "base05", "base06", "base07"}, false},
+	{"base16Syntax", "Syntax", []string{"base08", "base09", "base0A", "base0B", "base0C", "base0D", "base0E", "base0F"}, false},
 }
 
 // ---- parser.ts ----

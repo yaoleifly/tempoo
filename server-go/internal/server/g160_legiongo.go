@@ -23,7 +23,9 @@ import (
 	"github.com/yetone/alma/server-go/internal/lead"
 	"github.com/yetone/alma/server-go/internal/legion"
 	"github.com/yetone/alma/server-go/internal/mobilepush"
+	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/toolgen"
 )
 
 const (
@@ -39,9 +41,17 @@ func (s *Server) legionGoRegister(r *router.Registry) {
 	}
 	h := &legionHost{s: s, lh: &leadHost{s: s}, sys: s.herdrSysInfo()}
 	adoptConfigStore(s.legionFile(), "legion", mergeLegion)
+	st := &providers.Streamer{DB: s.DB}
+	if s.Bridge != nil {
+		st.ResolveSystemProxy = s.systemProxy
+	}
+	gen := &toolgen.Service{DB: s.DB, Net: st}
 	s.legion = legion.New(legion.Options{
 		File: s.legionFile(),
 		Host: h.host(),
+		AskLLM: func(ctx context.Context, systemPrompt, userPrompt string) (string, error) {
+			return s.herdrAskCtx(ctx, gen, systemPrompt, 90*time.Second, userPrompt)
+		},
 	})
 	s.legion.Register(r, herdr.Group)
 }

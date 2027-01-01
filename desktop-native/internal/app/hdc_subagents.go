@@ -277,10 +277,10 @@ func hdcSubagentActivity(items []herdr.ChatItem) string {
 
 // hdcSubagentCard is a Task/Agent call in the chat: her face, what she
 // was sent to do, her kind and latest step, and how long she has been at
-// it. It stands on its own line rather than folding into the steps around
-// it: a raised card on a hairline, the face bobbing while she works and at
-// rest, with a small mark, once she is done ("Agent card能否渲染的高级、
-// 尊贵、精致、优雅一点"). since is when the call was made; zero when unknown.
+// it: a row (reply_rows.go) on its own line rather than folded into the
+// steps around it. The face bobs while she works and is at rest once she is
+// done. A click opens her log. since is when the call was made; zero when
+// unknown.
 func (a *App) hdcSubagentCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t *herdr.ToolCall, since time.Time) {
 	kind, _ := hdcStr(t.Input["subagent_type"])
 	if kind == "" {
@@ -302,72 +302,62 @@ func (a *App) hdcSubagentCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t 
 	if clock {
 		hdcTick(c, since)
 	}
-	b := ui.ButtonBase(c.Key("tool:"+t.ID)).FillWidth().MinWidth(0).Gap(11.375).AlignItems(ui.Center).
-		Padding(9.75, 13, 9.75, 11.375).Radius(14).Background(p.Card).Label(title)
-	szTitleTip(c, p, b, i18n.T("herdr.subagent.openLog", "Open the subagent's log"))
-	edge := p.Border.Alpha(.6)
-	if t.IsError {
-		edge = p.Destructive.Alpha(.35)
-	} else if b.Hovered() {
-		edge = p.Border
+	place := kind
+	if act != "" {
+		// Still text: one shimmer a page, the working bar's; the stopwatch
+		// says the subagent is at work.
+		place += " · " + act
 	}
-	b.Border(1, edge).Transition(colorFade(hoverDuration))
-	if !p.Dark {
-		b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .035))
+	it := replyItem{
+		mark:  func() { hdcSubagentMark(c, t) },
+		title: title,
+		tip:   func(e ui.Element) { szTitleTip(c, p, e, i18n.T("herdr.subagent.openLog", "Open the subagent's log")) },
+		place: place,
+		label: title,
+		about: place,
 	}
-	if b.Pressed() {
-		b.Scale(.99, .99)
-	}
-	b.Children(func() {
-		hdcSubagentCardFace(c, p, t, hdcIDPhase(t.ID))
-		ui.Column(c.Key("txt")).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c.Key("title"), title).FontSize(13.5).FontWeight(500).LineHeight(1.35).TextColor(p.Foreground).
-				SingleLine().Ellipsis("…").MinWidth(0).FillWidth().TextAlign(ui.Start)
-			ui.Row(c.Key("meta")).FillWidth().MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
-				ui.Text(c.Key("kind"), kind).FontSize(11.5).FontWeight(500).LineHeight(1.4).LetterSpacing(.15).
-					TextColor(p.MutedForeground).SingleLine().Shrink(0)
-				if act != "" {
-					ui.Box(c.Key("dot")).Size(2.5, 2.5).Radius(9999).Background(p.MutedForeground.Alpha(.45)).Shrink(0)
-					// Still text: one shimmer a page, the working bar's; the
-					// stopwatch says the subagent is at work.
-					ui.Text(c.Key("act"), act).FontSize(11.5).LineHeight(1.4).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-				}
-			})
-		})
-		if clock {
-			ui.Text(c.Key("clock"), hdcStopwatch(time.Since(since))).FontSize(11.5).LineHeight(1.4).FontFeatures("tnum").
-				TextColor(p.MutedForeground.Alpha(.75)).Shrink(0)
+	word := ""
+	switch {
+	case clock:
+		it.state = func() {
+			ui.Text(c, hdcStopwatch(time.Since(since))).FontSize(replySub).LineHeight(16 / replySub).FontFeatures("tnum").
+				TextColor(p.MutedForeground).NoWrap().Shrink(0)
 		}
-		ui.Icon(c, hdciChevronRight).Size(10.5, 10.5).TextColor(p.MutedForeground.Alpha(.5)).Shrink(0)
-	})
-	if b.Clicked() {
-		a.hdcOpenSubagent(ps, t)
+	case t.IsError:
+		word = i18n.T("herdr.subagent.failed", "Failed")
+		it.state = func() {
+			ui.Icon(c, hdciCircleX).Size(12, 12).Shrink(0).TextColor(msgRed(p))
+			replyWord(c, word, msgRed(p))
+		}
+	case t.Done:
+		word = i18n.T("herdr.subagent.done", "Done")
+		it.state = func() {
+			ui.Icon(c, luCheck).Size(12, 12).Shrink(0).TextColor(hdsEmerald500)
+			replyWord(c, word, p.MutedForeground)
+		}
 	}
+	if word != "" {
+		it.about += ", " + word
+	}
+	replyRows(c.Key("tool:"+t.ID), p, 1, func(int) {
+		if replyRowView(c.Key("row"), p, it) {
+			a.hdcOpenSubagent(ps, t)
+		}
+	})
 }
 
-// hdcSubagentCardFace is the card's face: bobbing while she works; done,
-// still and quieter, with a small check (or a red mark, failed) at her
-// shoulder.
-func hdcSubagentCardFace(c *ui.Context, p *theme.Palette, t *herdr.ToolCall, phase float32) {
-	const sz = 30
-	ui.Box(c.Key("face")).Size(sz, sz).Shrink(0).Children(func() {
+// hdcSubagentMark is her face at the head of the row, a little over the
+// other rows' marks: bobbing while she works, still and quieter once done.
+func hdcSubagentMark(c *ui.Context, t *herdr.ToolCall) {
+	const sz = 22
+	ui.Box(c.Key("face")).Absolute().Left((replyMark-sz)/2).Top((replyMark-sz)/2).Size(sz, sz).Children(func() {
 		if !t.Done {
-			hdcFace(c, "f", sz, phase)
+			hdcFace(c, "f", sz, hdcIDPhase(t.ID))
 			return
 		}
-		ui.Box(c.Key("still")).Absolute().Left(0).Top(0).Size(sz, sz).Opacity(.62).Children(func() {
-			if src := hdcAsset("subagent-face-1.png"); src != nil {
-				ui.Image(c, src).Size(sz, sz).Fit(ui.FillBox)
-			}
-		})
-		icon, fg := hdcs2Check, p.Foreground.Alpha(.6)
-		if t.IsError {
-			icon, fg = hdciCircleAlert, p.Destructive
+		if src := hdcAsset("subagent-face-1.png"); src != nil {
+			ui.Image(c, src).Size(sz, sz).Fit(ui.FillBox).Opacity(.62)
 		}
-		ui.Box(c.Key("badge")).Absolute().Right(-2).Bottom(-1).Size(13, 13).Radius(9999).Background(p.Card).
-			Border(1, p.Border.Alpha(.8)).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon).Size(8, 8).TextColor(fg)
-		})
 	})
 }
 

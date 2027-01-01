@@ -48,21 +48,22 @@ func TestMCPResourceViewerListLayout(t *testing.T) {
 		_ = os.WriteFile(filepath.Join(dir, name+".png"), buf.Bytes(), 0o644)
 	}
 	shotTo("before-scroll")
-	desc, ok := tt.Find("Browse and view resources from connected MCP servers")
-	if !ok {
-		t.Fatalf("no viewer description: %q", tt.Texts())
+	heads := tt.FindAll("Resources")
+	if len(heads) == 0 {
+		t.Fatalf("no viewer title: %q", tt.Texts())
 	}
+	head := heads[len(heads)-1]
 	group, ok := tt.Find("docs")
 	if !ok {
 		t.Fatalf("no server group label: %q", tt.Texts())
 	}
 	first, _ := tt.Find("res-0")
-	if group.Y < desc.Y+desc.H || first.Y < desc.Y+desc.H {
-		t.Fatalf("list starts at y %.1f/%.1f, above the header's end %.1f", group.Y, first.Y, desc.Y+desc.H)
+	if group.Y < head.Y+head.H || first.Y < head.Y+head.H {
+		t.Fatalf("list starts at y %.1f/%.1f, above the header's end %.1f", group.Y, first.Y, head.Y+head.H)
 	}
 	pill := tt.FindAll("text/markdown")
-	if len(pill) == 0 || pill[0].X-desc.X > 20 {
-		t.Fatalf("rows start right of the header (%v vs x %.1f): centered, not left-aligned", pill, desc.X)
+	if len(pill) == 0 || pill[0].X-head.X > 20 {
+		t.Fatalf("rows start right of the header (%v vs x %.1f): centered, not left-aligned", pill, head.X)
 	}
 	tt.Wheel(first.X+20, first.Y+40, 0, 600)
 	frames()

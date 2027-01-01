@@ -574,6 +574,17 @@ func botGazeTarget(cx, cy, px, py, size float32) (gx, gy float32) {
 	return dx / d * 1.7 * f, dy / d * 1.3 * f
 }
 
+// botGazeEase is how much of the way to their target the eyes go by now, last
+// moved at last. A clock that went back counts as a long rest: an easing over
+// negative time throws the eyes off the face.
+func botGazeEase(last, now time.Time) float32 {
+	dt := now.Sub(last).Seconds()
+	if last.IsZero() || dt > 0.5 || dt < 0 {
+		dt = 0.5
+	}
+	return 1 - float32(math.Exp(-dt/0.09))
+}
+
 // botAvatarLive draws a bot's face in mood, morphing when it changes. slot
 // tells apart the places one bot shows at one size, which may show it in
 // different moods; follow has the eyes follow the pointer while idle.
@@ -622,12 +633,8 @@ func botAvatarLiveSpec(c *ui.Context, p *theme.Palette, spec botAvatarSpec, body
 				if px, py, in := pt.Pointer(); in {
 					tx, ty = botGazeTarget(r.X+r.W/2, r.Y+r.H/2, px, py, r.W)
 				}
-				dt := float32(now.Sub(an.gazeAt).Seconds())
-				if an.gazeAt.IsZero() || dt > 0.5 {
-					dt = 0.5
-				}
+				e := botGazeEase(an.gazeAt, now)
 				an.gazeAt = now
-				e := 1 - float32(math.Exp(float64(-dt/0.09)))
 				an.gx += (tx - an.gx) * e
 				an.gy += (ty - an.gy) * e
 				if math.Abs(float64(tx-an.gx)) > 0.02 || math.Abs(float64(ty-an.gy)) > 0.02 {

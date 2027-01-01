@@ -255,19 +255,19 @@ struct QuickPhrasesEditor: View {
                            : "Hold Send, slide up to a phrase and let go to put it in the message.")
             }
             Section {
-                Toggle("Send Right Away", isOn: $sends)
+                Toggle("Send right away", isOn: $sends)
                     .toggleStyle(.almaSwitch)
             }
             if raw != nil {
                 Section {
-                    Button("Restore Defaults") {
+                    Button("Restore defaults") {
                         raw = nil
                         phrases = QuickPhrases.defaults
                     }
                 }
             }
         }
-        .navigationTitle("Quick Phrases")
+        .navigationTitle("Quick phrases")
         .toolbar { EditButton() }
         .onAppear { phrases = QuickPhrases.decode(raw) }
     }

@@ -25,15 +25,15 @@ func TestUx21CopiedInPlace(t *testing.T) {
 	st := pageState[tcPageState](&a.sw, "themeConfig")
 	st.edOpen = true
 	frames(400 * time.Millisecond)
-	if err := tt.Click("Import/Export"); err != nil {
+	if err := tt.Click("Import / export"); err != nil {
 		t.Fatal(err)
 	}
 	frames(400 * time.Millisecond)
-	if err := tt.Click("Copy to Clipboard"); err != nil {
+	if err := tt.Click("Copy"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
 	}
 	frames(200 * time.Millisecond)
-	if !tt.HasText("Copied") || tt.HasText("Copy to Clipboard") {
+	if !tt.HasText("Copied") || tt.HasText("Copy") {
 		t.Fatalf("after copy: %q", tt.Texts())
 	}
 	if tt.Clipboard() == "" {
@@ -43,7 +43,7 @@ func TestUx21CopiedInPlace(t *testing.T) {
 		t.Fatalf("a toast as well: %+v", a.toasts)
 	}
 	frames(2200 * time.Millisecond)
-	if !tt.HasText("Copy to Clipboard") {
+	if !tt.HasText("Copy") {
 		t.Fatalf("label did not come back: %q", tt.Texts())
 	}
 }

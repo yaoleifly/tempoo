@@ -11,8 +11,10 @@ import (
 	"log"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/autopilot"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -36,6 +38,8 @@ type HubEvent struct {
 // Started is what herdr's start answers.
 type Started struct {
 	PaneID, WorkspaceID, Workspace, Agent string
+	Branch                                string // of the worktree made for it, "" for none
+	Cwd                                   string // actual working directory (including created worktree path)
 }
 
 // Host is BoardHerdrHost: the part of herdr a board uses.
@@ -70,7 +74,13 @@ type Options struct {
 	NameCard func(ctx context.Context, details string) (string, error)
 	// Changed: a board (or, with "", the list) changed.
 	Changed func(boardID string)
-	Now     func() time.Time
+	// RunChanged: an autopilot run updated (for board_run_changed WS broadcast).
+	RunChanged func(boardID, cardID, kind, etag string)
+	// Review runs the zero-context independent review gate model.
+	Review func(ctx context.Context, systemPrompt, userPrompt, preferredModel string) (string, error)
+	// Notify delivers quiet digest or urgent needs-you push notifications.
+	Notify func(ctx context.Context, boardID, cardID, title, body string, urgent bool)
+	Now    func() time.Time
 	// Tick is how often closed chats are swept (10 s).
 	Tick time.Duration
 	// After runs f after d (time.AfterFunc); stop cancels it.
@@ -138,6 +148,9 @@ type Service struct {
 	// fromProject: a project sync is moving cards, so those moves are the
 	// project's, not the person's.
 	fromProject bool
+
+	ap            *autopilot.Manager
+	watchdogBusy  atomic.Bool
 }
 
 // New loads the boards and drops stale uploads.
@@ -160,6 +173,7 @@ func New(o Options) *Service {
 	if s.filesDir == "" && o.File != "" {
 		s.filesDir = joinDir(dirOf(o.File), "boards")
 	}
+	s.ap = autopilot.NewManager(s.filesDir, &boardAutopilotRunner{s: s}, s.now)
 	s.load()
 	s.syncProjects()
 	s.pend = nil
@@ -210,7 +224,12 @@ func (s *Service) goWork(f func()) {
 }
 
 // Wait waits for the work started in the background (tests).
-func (s *Service) Wait() { s.wg.Wait() }
+func (s *Service) Wait() {
+	s.wg.Wait()
+	if s.ap != nil {
+		s.ap.Wait()
+	}
+}
 
 // Start follows herdr: chats' status changes move their cards.
 func (s *Service) Start() {
@@ -516,7 +535,19 @@ func (s *Service) cardView(c *Card, panes map[string]*Pane) *jsonx.Object {
 		if title != "" {
 			ch.Set("title", title)
 		}
+		if st == "working" {
+			if ph, ok := s.host().(progressHost); ok {
+				if prog := ph.PaneProgress(c.Chat.PaneID); prog != nil {
+					ch.Set("progress", toJSONValue(prog))
+				}
+			}
+		}
 		o.Set("chat", ch)
+	}
+	if s.ap != nil {
+		if sum := s.ap.SummaryOf(c.ID); sum != nil {
+			o.Set("runSummary", toJSONValue(sum))
+		}
 	}
 	o.Set("needsYou", s.needsYou(c, panes))
 	return o
@@ -687,6 +718,9 @@ func (s *Service) applyBoard(b *Board, in *jsonx.Object) error {
 		{func(in *jsonx.Object) (opt, error) { return optional(in, "cwd") }, &b.Cwd},
 		{agentOf, &b.Agent},
 		{modelOf, &b.Model},
+		{func(in *jsonx.Object) (opt, error) { return optional(in, "worktreeBase") }, &b.WorktreeBase},
+		{func(in *jsonx.Object) (opt, error) { return optional(in, "followTarget") }, &b.FollowTarget},
+		{func(in *jsonx.Object) (opt, error) { return optional(in, "squadId") }, &b.SquadID},
 	} {
 		o, err := f.get(in)
 		if err != nil {
@@ -718,6 +752,13 @@ func (s *Service) applyBoard(b *Board, in *jsonx.Object) error {
 		}
 		b.ArchiveDone = &f
 	}
+	if in.Has("worktrees") {
+		w, ok := in.Val("worktrees").(bool)
+		if !ok {
+			return bad("worktrees is true or false")
+		}
+		b.Worktrees = &w
+	}
 	if v := in.Val("pause"); v != nil {
 		p, ok := v.(string)
 		if !ok {
@@ -732,6 +773,20 @@ func (s *Service) applyBoard(b *Board, in *jsonx.Object) error {
 			parts[i] = formatRange(r)
 		}
 		b.Pause = strings.Join(parts, ", ")
+	}
+	if in.Has("verify") {
+		v, err := parseVerify(in.Val("verify"))
+		if err != nil {
+			return err
+		}
+		b.Verify = v
+	}
+	if in.Has("autopilot") {
+		p, err := parseAutopilot(in.Val("autopilot"))
+		if err != nil {
+			return err
+		}
+		b.Autopilot = p
 	}
 	if in.Has("issues") {
 		if err := s.applyIssues(b, in.Val("issues")); err != nil {
@@ -764,6 +819,8 @@ func (s *Service) DeleteBoard(idOrName string) error {
 	for _, c := range s.cards {
 		if c.BoardID != b.ID {
 			cards = append(cards, c)
+		} else if s.ap != nil {
+			s.ap.DeleteCardRun(c.ID)
 		}
 	}
 	s.cards = cards
@@ -875,12 +932,31 @@ func (s *Service) setPlace(c *Card, in *jsonx.Object) error {
 		{agentOf, &c.Agent},
 		{modelOf, &c.Model},
 		{reasoningEffortOf, &c.ReasoningEffort},
+		{worktreeModeOf, &c.WorktreeMode},
+		{func(in *jsonx.Object) (opt, error) { return optional(in, "worktreePath") }, &c.WorktreePath},
+		{func(in *jsonx.Object) (opt, error) { return optional(in, "worktreeBase") }, &c.WorktreeBase},
+		{func(in *jsonx.Object) (opt, error) { return optional(in, "accountId") }, &c.AccountID},
+		{func(in *jsonx.Object) (opt, error) { return optional(in, "computerId") }, &c.ComputerID},
 	} {
 		o, err := f.get(in)
 		if err != nil {
 			return err
 		}
 		o.apply(f.p)
+	}
+	if in.Has("verify") {
+		v, err := parseVerify(in.Val("verify"))
+		if err != nil {
+			return err
+		}
+		c.Verify = v
+	}
+	if in.Has("autopilot") {
+		p, err := parseAutopilot(in.Val("autopilot"))
+		if err != nil {
+			return err
+		}
+		c.Autopilot = p
 	}
 	return s.keepFolder(in, c.Workspace, workspace, c.Cwd, &c.WorkspaceFolder)
 }
@@ -1066,6 +1142,9 @@ func (s *Service) DeleteCard(id string) error {
 		}
 	}
 	s.cards = cards
+	if s.ap != nil {
+		s.ap.DeleteCardRun(c.ID)
+	}
 	removeDir(s.cardDir(c))
 	removeDir(s.thumbDir(c))
 	s.renumber(c.BoardID, c.Column)
@@ -1170,6 +1249,9 @@ func (s *Service) followThread(c *Card, from From) (thread string, needMain bool
 		return from.ThreadID, false
 	}
 	b := s.boardOf(c)
+	if b != nil && b.FollowTarget != "" {
+		return b.FollowTarget, false
+	}
 	return "", b != nil && b.Follow
 }
 
@@ -1241,6 +1323,16 @@ func (s *Service) runStart(c *Card, pane string, from From, h Host) (msg string)
 			return s.fail(c, err.Error())
 		}
 	}
+	// If Autopilot is enabled on the card or board, run via Autopilot engine
+	// (verification command is resolved automatically by the LLM if not set manually).
+	if pane == "" && !autopilot.Disabled() {
+		if pol := effectiveAutopilot(c, b); pol != nil && pol.Enabled {
+			if _, err := s.startAutopilotCardLocked(c, b, to, nil, nil); err != nil {
+				return s.fail(c, err.Error())
+			}
+			return ""
+		}
+	}
 	agent := c.Agent
 	if agent == "" && b != nil {
 		agent = b.Agent
@@ -1254,8 +1346,24 @@ func (s *Service) runStart(c *Card, pane string, from From, h Host) (msg string)
 		effort = c.ReasoningEffort
 	}
 	prompt := task
+	worktree := pane == "" && b != nil && b.Worktrees != nil && *b.Worktrees
+	switch c.WorktreeMode {
+	case "new":
+		worktree = pane == ""
+	case "none":
+		worktree = false
+	case "reuse":
+		worktree = false
+		if c.WorktreePath != "" {
+			to.cwd = c.WorktreePath
+		}
+	}
+	wtBase := c.WorktreeBase
+	if wtBase == "" && b != nil {
+		wtBase = b.WorktreeBase
+	}
 	if b != nil {
-		run := Run{Workspace: &to.name, Cwd: &to.cwd, Agent: &agent, Model: &model}
+		run := Run{Workspace: &to.name, Cwd: &to.cwd, Agent: &agent, Model: &model, Worktree: worktree}
 		if pane != "" {
 			empty := ""
 			run = Run{Model: &empty}
@@ -1274,6 +1382,12 @@ func (s *Service) runStart(c *Card, pane string, from From, h Host) (msg string)
 			body.Set("cwd", to.cwd)
 		}
 		body.Set("new_workspace", true)
+		if worktree {
+			body.Set("worktree", true)
+			if wtBase != "" {
+				body.Set("worktreeBase", wtBase)
+			}
+		}
 	}
 	if agent != "" {
 		body.Set("agent", agent)
@@ -1283,6 +1397,9 @@ func (s *Service) runStart(c *Card, pane string, from From, h Host) (msg string)
 	}
 	if effort != "" {
 		body.Set("reasoningEffort", effort)
+	}
+	if c.AccountID != "" {
+		body.Set("account", c.AccountID)
 	}
 	body.Set("title", clip(c.Title, 60))
 	thread, needMain := s.followThread(c, from)
@@ -1303,7 +1420,11 @@ func (s *Service) runStart(c *Card, pane string, from From, h Host) (msg string)
 	if c.Column != "doing" {
 		s.place(c, "doing", -1)
 	}
-	s.log(c, Event{Event: "started", PaneID: res.PaneID, Note: res.Agent + " in " + res.Workspace})
+	note := res.Agent + " in " + res.Workspace
+	if res.Branch != "" {
+		note += " (" + res.Branch + ")"
+	}
+	s.log(c, Event{Event: "started", PaneID: res.PaneID, Note: note})
 	c.Error = nil
 	c.LastReply = nil
 	c.FinishedAt = ""
@@ -1403,19 +1524,25 @@ func (s *Service) after(d time.Duration, f func()) func() bool {
 // statusChanged: a chat starts working (its cards in review go back to
 // doing) or stops (held SettleTime, its cards go to review).
 func (s *Service) statusChanged(pane, from, to string) {
+	isAutopilotPane := s.ap != nil && s.ap.HasPane(pane)
 	var boards []string
 	for _, c := range s.cards {
 		if c.Chat != nil && c.Chat.PaneID == pane && s.shown(c) && !contains(boards, c.BoardID) {
 			boards = append(boards, c.BoardID)
 		}
 	}
-	if len(boards) == 0 {
+	if len(boards) == 0 && !isAutopilotPane {
 		return
 	}
 	if t := s.settle[pane]; t != nil {
 		t.stop()
 	}
 	delete(s.settle, pane)
+	if isAutopilotPane && to == "blocked" {
+		s.goWork(func() {
+			s.ap.OnPaneSettled(pane, "blocked", "")
+		})
+	}
 	if to == "working" {
 		for _, c := range s.cards {
 			if c.Chat == nil || c.Chat.PaneID != pane || c.Column != "review" || !s.shown(c) {
@@ -1447,7 +1574,7 @@ func (s *Service) statusChanged(pane, from, to string) {
 }
 
 // chatStopped: a card's chat stopped and held still; its cards go to
-// review with the chat's last words.
+// review with the chat's last words (unless owned by an active Autopilot run).
 func (s *Service) chatStopped(pane, status string) {
 	if p := s.panes()[pane]; p != nil && p.AgentStatus != status {
 		return
@@ -1460,6 +1587,12 @@ func (s *Service) chatStopped(pane, status string) {
 		if err == nil {
 			reply = r
 		}
+	}
+	if s.ap != nil && s.ap.HasPane(pane) {
+		s.goWork(func() {
+			s.ap.OnPaneSettled(pane, status, reply)
+		})
+		return
 	}
 	var boards []string
 	for _, c := range s.cards {
@@ -1498,6 +1631,12 @@ func (s *Service) sweep() {
 	s.syncProjects()
 	s.syncIssuesDue()
 	s.projectsDue()
+	if s.ap != nil && s.ap.ActiveCount() > 0 && s.watchdogBusy.CompareAndSwap(false, true) {
+		s.goWork(func() {
+			defer s.watchdogBusy.Store(false)
+			s.ap.WatchdogTick(context.Background())
+		})
+	}
 	panes := s.panes()
 	if panes == nil {
 		return
@@ -1506,6 +1645,12 @@ func (s *Service) sweep() {
 	for _, c := range s.cards {
 		if c.Column != "doing" || c.Chat == nil || s.starting[c.ID] {
 			continue
+		}
+		// Cards actively managed by Autopilot handle their own multi-track panes.
+		if s.ap != nil {
+			if sum := s.ap.SummaryOf(c.ID); sum != nil && (sum.Status == "running" || sum.Status == "paused") {
+				continue
+			}
 		}
 		if p := panes[c.Chat.PaneID]; p != nil && p.Agent != "" {
 			delete(s.missing, c.ID)

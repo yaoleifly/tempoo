@@ -238,6 +238,37 @@ pre, code { background: #17171a; border: 1px solid #2e2e36; }
 tr:hover td { background: #8578c7; color: #ffffff; }
 `
 
+var bpgQQ2006CSS = `
+body { font-family: Tahoma, 'Segoe UI', Arial, sans-serif; color: #0b2545; }
+::selection { background: #b6d8ff; color: #0b2545; }
+button {
+  background: linear-gradient(180deg, #eff7ff, #c2dbf5); color: #0b2545;
+  border: 1px solid #5b89bf; border-radius: 2px;
+  box-shadow: inset 1px 1px #ffffff, inset -1px -1px #7da2cc;
+}
+button:hover {
+  background: linear-gradient(180deg, #fff8db, #ffe49e); border-color: #e08e00; color: #9e3800; opacity: 1;
+}
+button:active {
+  transform: none; background: linear-gradient(180deg, #c2dbf5, #eff7ff);
+  box-shadow: inset 1px 1px #7da2cc, inset -1px -1px #ffffff;
+}
+button.primary {
+  background: linear-gradient(180deg, #6ab5ff, #1e6dd0 55%, #0f4da3); color: #ffffff;
+  border: 1px solid #1c4a82;
+}
+button.primary:hover { opacity: 1; background: linear-gradient(180deg, #7ec2ff, #2678dc 55%, #1458b5); color: #ffffff; }
+input[type="text"], input[type="number"], input[type="email"], input[type="search"], textarea, select {
+  background: #ffffff; color: #0b2545; border: 1px solid #3a6ca8; border-radius: 2px; box-shadow: none;
+}
+input:focus, textarea:focus, select:focus { outline: none; border-color: #1560bd; box-shadow: 0 0 0 1px rgba(21,96,189,0.35); }
+input[type="checkbox"], input[type="radio"] { accent-color: #1560bd; }
+.card { background: #f5faff; color: #0b2545; border: 1px solid #5b89bf; border-radius: 2px; box-shadow: inset 1px 1px #ffffff; }
+.badge { background: #fffbe6; color: #664900; border: 1px solid #e2c46d; border-radius: 2px; }
+pre, code { background: #f5faff; border: 1px solid #7da2cc; }
+tr:hover td { background: #2874d4; color: #ffffff; }
+`
+
 var bpgFormCSSHead = `
 * { box-sizing: border-box; margin: 0; }
 html { background: transparent; overflow: hidden; }

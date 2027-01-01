@@ -21,11 +21,60 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
+// fileLinkUnquote strips matching surrounding quotes from a rooted path
+// (e.g. `"/Users/me/Application Support/a.png"`), leaving anything else as-is.
+func fileLinkUnquote(p string) string {
+	if len(p) >= 3 && p[0] == '"' && p[len(p)-1] == '"' {
+		inner := strings.TrimSpace(p[1 : len(p)-1])
+		if fileLinkRooted(inner) || strings.HasPrefix(inner, "～/") || strings.HasPrefix(inner, `～\`) || inner == "～" {
+			return inner
+		}
+	}
+	return p
+}
+
+// rcInferHome infers a remote computer's home folder from a path under it
+// (/Users/<name>/…, /home/<name>/…, /root/…, C:\Users\<name>\…), or "" if
+// cwd is not under a recognized home directory.
+func rcInferHome(cwd string) string {
+	c := strings.TrimSpace(cwd)
+	if c == "" {
+		return ""
+	}
+	if strings.HasPrefix(c, "/") {
+		clean := pathpkg.Clean(c)
+		if clean == "/root" || strings.HasPrefix(clean, "/root/") {
+			return "/root"
+		}
+		for _, pre := range []string{"/Users/", "/home/"} {
+			if rest, ok := strings.CutPrefix(clean, pre); ok && rest != "" {
+				user, _, _ := strings.Cut(rest, "/")
+				if user != "" {
+					return pre + user
+				}
+			}
+		}
+		return ""
+	}
+	if fileLinkDrive(c) {
+		sep := c[2:3]
+		norm := strings.ReplaceAll(c, `\`, "/")
+		if len(norm) > 9 && strings.EqualFold(norm[2:9], "/users/") {
+			rest := norm[9:]
+			user, _, _ := strings.Cut(rest, "/")
+			if user != "" {
+				return c[:2] + sep + norm[3:8] + sep + user
+			}
+		}
+	}
+	return ""
+}
+
 // fileLinkClean is a path as a chat wrote it, in the form this computer
-// opens: Windows' \\?\ and //?/ prefixes dropped (\\?\UNC\ back to \\),
-// and a file URL's /C:/… back to C:/….
+// opens: surrounding quotes on a rooted path dropped, Windows' \\?\ and //?/
+// prefixes dropped (\\?\UNC\ back to \\), and a file URL's /C:/… back to C:/….
 func fileLinkClean(p string) string {
-	p = strings.TrimSpace(p)
+	p = fileLinkUnquote(strings.TrimSpace(p))
 	switch {
 	case strings.HasPrefix(p, `\\?\UNC\`):
 		p = `\\` + p[len(`\\?\UNC\`):]

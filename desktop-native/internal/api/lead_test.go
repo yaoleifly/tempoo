@@ -58,7 +58,7 @@ func TestLeadRequests(t *testing.T) {
 			_, _ = w.Write([]byte(`{"children":[{"ref":"alma:t2","n":1,"agent":"alma","kind":"alma","computer":null,"title":"Notes","origin":"spawn","state":"done","lastReply":"Done.","updatedAt":2,"archived":false,"open":{"threadId":"t2"}}],"timedOut":false}`))
 		case "/api/lead/read":
 			_, _ = w.Write([]byte(`{"ref":"alma:t2","title":"Notes","state":"done","text":"user: hi\nassistant: Done."}`))
-		case "/api/lead/attach", "/api/lead/archive":
+		case "/api/lead/attach", "/api/lead/archive", "/api/lead/delete":
 			_, _ = w.Write([]byte(`{"ref":"alma:t2","n":1,"agent":"alma","kind":"alma","computer":null,"title":"Notes","origin":"attach","state":"idle","lastReply":null,"updatedAt":1,"archived":true,"open":{"threadId":"t2"}}`))
 		case "/api/lead/handoff":
 			_, _ = w.Write([]byte(`{"target":{"ref":"herdr:ab12/w1:p4","agent":"claude","kind":"herdr","computer":{"id":"ab12","label":"Mac mini"},"title":"Fix","at":9,"open":{"pane":"w1:p4","computer":{"id":"ab12","label":"Mac mini"}}},"child":null}`))
@@ -152,6 +152,9 @@ func TestLeadRequests(t *testing.T) {
 	}
 	if _, err := c.LeadArchive(ctx, "alma:t1", "alma:t2", true); err != nil || got[len(got)-1].body["archived"] != true {
 		t.Fatalf("archive %v", err)
+	}
+	if err := c.LeadDelete(ctx, "alma:t1", "alma:t2"); err != nil || got[len(got)-1].body["child"] != "alma:t2" {
+		t.Fatalf("delete %v", err)
 	}
 
 	h, err := c.LeadHandoff(ctx, "alma:t1", LeadTo{Agent: "claude", Computer: "ab12", Cwd: "/src/app"}, "carry on")

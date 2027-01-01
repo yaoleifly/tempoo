@@ -71,7 +71,7 @@ struct DuoHome<Sidebar: View, Detail: View>: UIViewControllerRepresentable {
 
     func updateUIViewController(_ c: DuoHomeController, context: Context) {
         c.listHost.rootView = hosted(list)
-        c.detailHost.rootView = hosted(detail)
+        c.draw(hosted(detail), open: open)
         c.onPop = onPop
         c.onState = onState
         c.deep = deep
@@ -91,6 +91,10 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
     private let primary = UINavigationController()
     private let secondary = UINavigationController()
     private var open = false
+    /// The page slides away after `onPop`: it keeps what it showed until it
+    /// is gone, and what it shows next waits here.
+    private var leaving = false
+    private var nextDetail: AnyView?
     private var layoutKey = ""
     private lazy var foldHost = DuoFoldHost.make { [weak self] in self?.view.setNeedsLayout() }
     private var folded = false
@@ -208,9 +212,30 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
     func update(open next: Bool) {
         guard next != open else { return }
         open = next
+        if next { leaving = false }
         guard isViewLoaded, !folded else { return }
         if split.isCollapsed { split.show(next ? .secondary : .primary) }
         else if next, !wide { split.show(.secondary) }
+    }
+
+    /// The open page as it is now. Let go of while it still slides away, it
+    /// would empty into "No chat open" in plain view.
+    func draw(_ detail: AnyView, open: Bool) {
+        if leaving, !open {
+            nextDetail = detail
+        } else {
+            nextDetail = nil
+            detailHost.rootView = detail
+        }
+    }
+
+    /// A row was picked: its page comes up even if it is the one already
+    /// open. Should the list ever lie over an open page again, that row (and
+    /// every other: `open` stays true) would do nothing otherwise.
+    func bringPage() {
+        guard open, isViewLoaded, !folded, split.isCollapsed, primary.topViewController === listHost,
+              primary.transitionCoordinator == nil else { return }
+        split.show(.secondary)
     }
 
     /// The page's back button, folded: slide back to the list first and
@@ -242,18 +267,37 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
     func splitViewControllerDidCollapse(_ svc: UISplitViewController) { report() }
     func splitViewControllerDidExpand(_ svc: UISplitViewController) { report() }
 
-    /// Back on the list by the edge swipe, and only by it: the page is
-    /// closed. The split view pops and pushes the same stack itself when
-    /// it collapses and expands (the Duo folding and unfolding), and
-    /// that must never read as the reader closing the page.
+    /// Back on the list without the page's back button: by the edge swipe,
+    /// or by a tap on the tab already on show, for which the system pops the
+    /// stack itself. Unheard, that tap left the chat open under the list,
+    /// and no row could be opened any more (postmortem/789).
+    ///
+    /// The split view pops and pushes the same stack when it collapses and
+    /// expands (the Duo folding and unfolding), and that must never read as
+    /// the reader closing the page. Those pops are never animated, and come
+    /// once the window has its new shape; `isCollapsed` may still say true.
     func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
-        guard viewController === listHost, let transition = navigationController.transitionCoordinator,
-              transition.isInteractive else { return }
-        transition.notifyWhenInteractionChanges { [weak self] context in
-            guard let self, !context.isCancelled else { return }
-            self.open = false
-            self.onPop()
+        guard viewController === listHost, let transition = navigationController.transitionCoordinator else { return }
+        if transition.isInteractive {
+            transition.notifyWhenInteractionChanges { [weak self] context in
+                if !context.isCancelled { self?.popped() }
+            }
+        } else if open, animated, layout == .compact {
+            popped()
+        } else {
+            return
         }
+        transition.animate(alongsideTransition: nil) { [weak self] _ in
+            guard let self else { return }
+            leaving = false
+            if let nextDetail { draw(nextDetail, open: open) }
+        }
+    }
+
+    private func popped() {
+        open = false
+        leaving = true
+        onPop()
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {

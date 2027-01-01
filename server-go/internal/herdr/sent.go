@@ -10,12 +10,15 @@ package herdr
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"mime"
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -48,6 +51,36 @@ const sentLimit = 512 << 20
 // sentChunk is how much of a session sentIn parses at a time.
 const sentChunk = 8 << 20
 
+// VerifySentFile checks that rawPath was sent by pane's agent via `alma send`
+// and returns the cleaned absolute path to the regular file on disk.
+func (s *Service) VerifySentFile(ctx context.Context, pane, rawPath string) (string, error) {
+	if s == nil || s.Transcript == nil {
+		return "", errors.New("herdr transcript unavailable")
+	}
+	p := expandHome(strings.TrimSpace(rawPath))
+	if p == "" || !filepath.IsAbs(p) || strings.ContainsRune(p, 0) {
+		return "", errors.New("absolute path required")
+	}
+	p = filepath.Clean(p)
+	tpath, format, _, code, found, err := s.Transcript(ctx, strings.TrimSpace(pane))
+	if err != nil || !found || code != "" || !chatFormat(format) {
+		return "", errors.New("pane transcript not found")
+	}
+	s.chatInit()
+	sent, err := s.sentIn(&herdrtranscript.Transcript{Path: tpath, Format: format, Images: s.chat.images})
+	if err != nil {
+		return "", err
+	}
+	if !sent[p] {
+		return "", errors.New("not a file this pane's agent sent")
+	}
+	st, err := os.Stat(p)
+	if err != nil || !st.Mode().IsRegular() {
+		return "", errors.New("file not found")
+	}
+	return p, nil
+}
+
 func (s *Service) sentFile(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	if s.Transcript == nil || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
 		return httpx.ErrDefer
@@ -56,12 +89,18 @@ func (s *Service) sentFile(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	if !ok {
 		return httpx.ErrDefer
 	}
-	p := expandHome(q["path"])
-	if p == "" || !filepath.IsAbs(p) || strings.ContainsRune(p, 0) {
+	rawPath := q["path"]
+	p := expandHome(rawPath)
+	isPosixAbs := strings.HasPrefix(rawPath, "/")
+	if p == "" || (!filepath.IsAbs(p) && !isPosixAbs) || strings.ContainsRune(p, 0) {
 		text(w, r, http.StatusBadRequest, "absolute path required")
 		return nil
 	}
-	p = filepath.Clean(p)
+	if isPosixAbs && !filepath.IsAbs(p) {
+		p = path.Clean(rawPath)
+	} else {
+		p = filepath.Clean(p)
+	}
 	tpath, format, _, code, found, err := s.Transcript(r.Context(), q["pane"])
 	if err != nil || !found {
 		return httpx.ErrDefer
@@ -81,6 +120,19 @@ func (s *Service) sentFile(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	if !sent[p] {
 		text(w, r, http.StatusNotFound, "not a file this pane's agent sent")
 		return nil
+	}
+	if s.Runtime != nil && s.Runtime.Sources != nil {
+		if addr := s.Runtime.Sources.RemoteAddress(q["pane"]); addr != "" {
+			if machine := MachineOf(addr); machine != "" {
+				exec := s.Runtime.Router.machineExec()
+				if exec == nil {
+					end(w, http.StatusServiceUnavailable)
+					return nil
+				}
+				s.serveMachineFile(w, r, exec, machine, p)
+				return nil
+			}
+		}
 	}
 	f, err := os.Open(p)
 	if err != nil {
@@ -359,7 +411,7 @@ func SentFiles(cmd string) []string {
 			if a == "&&" || a == "||" || a == ";" || a == "|" || a == "&" {
 				break
 			}
-			if a == "--chat" || a == "--thread" || a == "--text" {
+			if a == "--chat" || a == "--thread" || a == "--text" || a == "--caption" {
 				j++
 				continue
 			}

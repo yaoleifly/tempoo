@@ -98,6 +98,8 @@ func TestChannelBindingDeleteStays(t *testing.T) {
 	if saved["other@im.wechat"] != "ws-tutu" {
 		t.Fatalf("the other binding went with it: %v", saved)
 	}
+	sh.tt.Move(2, 2) // off the row that slid under the pointer: its tip has the same words
+	sh.frames(30)
 	if n := len(sh.tt.FindAll("Remove binding")); n != 1 {
 		t.Fatalf("%d binding rows after the delete, want 1: %q", n, sh.tt.Texts())
 	}

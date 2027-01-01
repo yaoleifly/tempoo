@@ -88,8 +88,9 @@ func TestG398ACPTestLaunch(t *testing.T) {
 	check(`{"acpCommand":"claude-code-acp","acpApiProviderId":"an","acpEnv":{"FOO":"bar"},"acpAuthMethodId":"x"}`, "",
 		"ANTHROPIC_AUTH_TOKEN=sk-test-a,ANTHROPIC_BASE_URL=https://api.anthropic.com,FOO=bar")
 	check(`{"acpCommand":"claude-code-acp","acpApiProviderId":"nokey"}`, "", "")
-	check(`{"acpCommand":"codex-acp","acpApiProviderId":"oa","acpArgs":["--x"]}`, "openai-api-key",
-		"OPENAI_API_KEY=sk-test-o,OPENAI_BASE_URL=https://example.invalid/v1")
+	check(`{"acpCommand":"codex-acp","acpApiProviderId":"oa","acpArgs":["--x"]}`, "",
+		`CODEX_CONFIG={"model_provider":"alma_linked","model_providers":{"alma_linked":{"name":"Alma","base_url":"https://example.invalid/v1","env_key":"OPENAI_API_KEY","wire_api":"responses"}}},`+
+			"MODEL_PROVIDER=alma_linked,OPENAI_API_KEY=sk-test-o,OPENAI_BASE_URL=https://example.invalid/v1")
 	check(`{"acpCommand":"codex-acp"}`, "", "")
 	if err := os.MkdirAll(filepath.Join(home, ".codex"), 0o755); err != nil {
 		t.Fatal(err)
@@ -101,21 +102,17 @@ func TestG398ACPTestLaunch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(`{"OPENAI_API_KEY":"sk-test-f"}`)
-	check(`{"acpCommand":"codex-acp"}`, "openai-api-key", "OPENAI_API_KEY=sk-test-f")
-	write(`{"OPENAI_API_KEY":"sk-test-f","CODEX_API_KEY":"ck-test"}`)
-	check(`{"acpCommand":"codex-acp"}`, "codex-api-key", "CODEX_API_KEY=ck-test,OPENAI_API_KEY=sk-test-f")
-	write(`{"tokens":{}}`)
-	check(`{"acpCommand":"codex-acp"}`, "", "")
-	write(`not json`)
-	check(`{"acpCommand":"codex-acp"}`, "", "")
+	// Codex is signed in already, with a key or with ChatGPT (older logins
+	// keep both): the test signs in to nothing.
+	for _, login := range []string{`{"OPENAI_API_KEY":"sk-test-f"}`, `{"OPENAI_API_KEY":"sk-test-f","tokens":{"access_token":"x"}}`, `not json`} {
+		write(login)
+		check(`{"acpCommand":"codex-acp"}`, "", "")
+	}
 	check(`{"acpCommand":"cursor-agent"}`, "cursor_login", "")
 	check(`{"acpCommand":"gemini","acpAuthMethodId":"oauth-personal"}`, "oauth-personal", "")
 
 	// Shapes Node would read another way: Node's.
-	write(`{"OPENAI_API_KEY":5}`)
 	for _, p := range []string{
-		`{"acpCommand":"codex-acp"}`,
 		`{"acpCommand":"codex-acp","acpApiProviderId":"broken"}`,
 		`{"acpCommand":"claude-code-acp","acpArgs":[1]}`,
 		`{"acpCommand":"claude-code-acp","acpApiProviderId":7}`,

@@ -3,8 +3,8 @@
 package app
 
 // The chat's herdr cards with herdr live (HerdrChatCards.tsx): the
-// pane's turn title and its status dot, and a pane gone from a live
-// snapshot greyed to 60% as "closed", without the arrow.
+// pane's turn title and how it stands, and a pane gone from a live
+// snapshot faded and "Closed", with nothing to open.
 
 import (
 	"testing"
@@ -36,10 +36,10 @@ func TestE2EZ6HerdrCardsLive(t *testing.T) {
 	mt := h.mt
 	n3aOpen(h, "Both are on it.")
 	h.until("live cards", 5*time.Second, func() bool {
-		return mt.HasText("Fixing the login redirect") && mt.HasText("Working") && mt.HasText("herdr chat, closed · docs site")
+		return mt.HasText("Fixing the login redirect") && mt.HasText("Working") && mt.HasText("Closed") && mt.HasText("docs site")
 	})
-	if mt.HasText("Codex is on it") == false {
-		t.Errorf("the gone pane's card should keep its offline title; texts %q", mt.Texts())
+	if !mt.HasText("Codex") || mt.HasText("Codex is on it") || mt.HasText("Open Codex in herdr") {
+		t.Errorf("a gone pane's row is its agent's name, with nothing to open; texts %q", mt.Texts())
 	}
 	mt.Move(1200, 300)
 	h.shotBoth(mt, "z6-herdr-cards-live", nil)

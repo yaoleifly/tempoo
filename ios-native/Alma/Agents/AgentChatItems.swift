@@ -359,7 +359,7 @@ private struct AgentStepsGroup: View {
                 case .all: steps()
                 case .tail: steps(latest: Self.liveTail)
                 case .line where !live && !images.isEmpty:
-                    ToolResultImages(urls: images.map { HerdrMedia.url(for: $0.url) })
+                    ToolResultImages(refs: images.map(\.url))
                 case .line: EmptyView()
                 }
                 // What the calls sent the user (`alma send file …`), open or not.
@@ -451,8 +451,9 @@ extension HerdrChatItem {
     /// into one work unit when the run contains at least one tool call.
     var isStepOrThinking: Bool { isStep || kind == .thinking }
 
-    /// The row's images in the order it shows them, for paging in the lightbox.
-    var imageURLs: [String] {
+    /// The row's images in the order it shows them, for paging in the
+    /// lightbox; `machine` as the rows have it (`herdrMachine`).
+    func imageURLs(machine: String?) -> [String] {
         let paths: [String]
         switch kind {
         case .user: paths = images.map(\.url) + HerdrMedia.imagePaths(in: text ?? "")
@@ -460,7 +461,7 @@ extension HerdrChatItem {
         case .tool, .notice: paths = tool?.resultImages.map(\.url) ?? []
         case .thinking, .recap, .teammate: paths = []
         }
-        return paths.map(HerdrMedia.url(for:))
+        return paths.map { HerdrMedia.url(for: $0, machine: machine) }
     }
 }
 
@@ -500,7 +501,7 @@ private struct AssistantText: View {
                 }
             }
             .environment(\.liveTranslatable, true) // Chat/LiveTranslate.swift
-            ForEach(HerdrMedia.imagePaths(in: text), id: \.self) { RemoteImage(url: HerdrMedia.url(for: $0)) }
+            ForEach(HerdrMedia.imagePaths(in: text), id: \.self) { HerdrPicture(ref: $0) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // Markdown only copies a whole block; the sheet picks any part.
@@ -598,8 +599,8 @@ private struct UserBubble: View {
             Spacer(minLength: 48)
             VStack(alignment: .trailing, spacing: 6) {
                 let unwrapped = AgentQueuedStack.display(item.text ?? "")
-                ForEach(item.images, id: \.url) { RemoteImage(url: HerdrMedia.url(for: $0.url), maxHeight: 220) }
-                ForEach(HerdrMedia.imagePaths(in: unwrapped), id: \.self) { RemoteImage(url: HerdrMedia.url(for: $0), maxHeight: 220) }
+                ForEach(item.images, id: \.url) { HerdrPicture(ref: $0.url, maxHeight: 220) }
+                ForEach(HerdrMedia.imagePaths(in: unwrapped), id: \.self) { HerdrPicture(ref: $0, maxHeight: 220) }
                 // What Alma added under a card's task folds under the bubble.
                 let (said, boardContext) = BoardContext.split(unwrapped)
                 if !said.isEmpty {
@@ -753,7 +754,11 @@ struct AgentQueuedStack: View {
     /// The agent's send-now key: what waits goes in at its next step rather
     /// than after its turn (Discord: xy). nil for an agent without one.
     var sendNow: (() async -> Void)? = nil
+    /// Everything that waits, back in the field to be changed; nil for an
+    /// agent that doesn't give it back.
+    var edit: (() async -> Void)? = nil
     @State private var sending = false
+    @State private var taking = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -767,11 +772,8 @@ struct AgentQueuedStack: View {
                 Label(queued.count == 1 ? "Queued" : "\(queued.count) queued", systemImage: "clock")
                     .contentTransition(.numericText())
                 if let sendNow {
-                    Text(verbatim: "·").foregroundStyle(Theme.Text.tertiary)
-                    Button {
-                        guard !sending else { return }
+                    action("Send now", id: "agent.queued.sendNow") {
                         sending = true
-                        Haptics.selection()
                         Task {
                             await sendNow()
                             // A second press doesn't go out while the first
@@ -779,15 +781,16 @@ struct AgentQueuedStack: View {
                             try? await Task.sleep(for: .seconds(3))
                             sending = false
                         }
-                    } label: {
-                        Text("Send now")
-                            .foregroundStyle(sending ? Theme.Text.tertiary : Theme.Text.primary)
-                            .padding(.vertical, 6)
-                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .disabled(sending)
-                    .accessibilityIdentifier("agent.queued.sendNow")
+                }
+                if let edit {
+                    action("Edit", id: "agent.queued.edit") {
+                        taking = true
+                        Task {
+                            await edit()
+                            taking = false
+                        }
+                    }
                 }
             }
             .font(.caption.weight(.medium))
@@ -810,6 +813,25 @@ struct AgentQueuedStack: View {
         .padding(.leading, 48)
         .padding(.horizontal, Theme.Spacing.gutter)
         .animation(reduceMotion ? nil : Motion.snappy, value: queued)
+    }
+
+    /// One at a time: the agent's box holds the words on their way back.
+    @ViewBuilder private func action(_ label: LocalizedStringKey, id: String, _ run: @escaping () -> Void) -> some View {
+        let busy = sending || taking
+        Text(verbatim: "·").foregroundStyle(Theme.Text.tertiary)
+        Button {
+            guard !busy else { return }
+            Haptics.selection()
+            run()
+        } label: {
+            Text(label)
+                .foregroundStyle(busy ? Theme.Text.tertiary : Theme.Text.primary)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(busy)
+        .accessibilityIdentifier(id)
     }
 
     struct Chip: Identifiable, Equatable {
@@ -1108,7 +1130,7 @@ private struct BackgroundEventCard: View {
                         ToolDetail(tool: job)
                     }
                     if !job.resultImages.isEmpty {
-                        ToolResultImages(urls: job.resultImages.map { HerdrMedia.url(for: $0.url) })
+                        ToolResultImages(refs: job.resultImages.map(\.url))
                     }
                 }
                 .transition(.opacity)
@@ -1470,7 +1492,7 @@ struct AgentToolCard: View {
                     .transition(.opacity)
             }
             if !tool.resultImages.isEmpty {
-                ToolResultImages(urls: tool.resultImages.map { HerdrMedia.url(for: $0.url) })
+                ToolResultImages(refs: tool.resultImages.map(\.url))
                 .padding(.leading, Self.indent)
                 .padding(.vertical, 4)
             }
@@ -2143,19 +2165,31 @@ struct AgentFailureRow: View {
     }
 }
 
+/// A picture an agent chat names, read from the computer the chat runs on.
+struct HerdrPicture: View {
+    let ref: String
+    var maxHeight: CGFloat = 260
+    @Environment(\.herdrMachine) private var machine
+
+    var body: some View {
+        RemoteImage(url: HerdrMedia.url(for: ref, machine: machine), maxHeight: maxHeight,
+                    parts: HerdrMedia.fallback(for: ref, machine: machine))
+    }
+}
+
 /// The pictures a tool call got back (a Read of a screenshot): one takes
 /// the column's width, more scroll sideways at one height.
 struct ToolResultImages: View {
-    let urls: [String]
+    let refs: [String]
 
     var body: some View {
-        if urls.count == 1, let url = urls.first {
-            RemoteImage(url: url, maxHeight: 200)
+        if refs.count == 1, let ref = refs.first {
+            HerdrPicture(ref: ref, maxHeight: 200)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack {
-                    ForEach(urls, id: \.self) { RemoteImage(url: $0, maxHeight: 200) }
+                    ForEach(refs, id: \.self) { HerdrPicture(ref: $0, maxHeight: 200) }
                 }
             }
         }

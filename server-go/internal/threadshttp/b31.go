@@ -6,8 +6,8 @@ package threadshttp
 //
 //   - a thread busy in Go (a generation, either owner, or a claimed send)
 //     is skipped, as Node's skipGenerating check skips it;
-//   - an idle one is deleted in ONE transaction on a foreign_keys=ON
-//     connection: databaseService.deleteThread (chat_messages, messages_fts,
+//   - an idle one is deleted in ONE transaction, foreign keys on as on
+//     every connection: databaseService.deleteThread (chat_messages, messages_fts,
 //     reference_links/snippets, turn_contexts, chat_threads) and
 //     deleteThreadDiffStatsCache, in Node's order. Node then runs
 //     deleteThreadCore's in-memory half (threads-rt `deleted`: the chat
@@ -35,6 +35,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strings"
@@ -177,6 +178,22 @@ func (s *Service) deleteOne(ctx context.Context, db *sql.DB, id string, permanen
 // Recently Deleted (trash.go); such a chat keeps its folder, so the
 // workspace_id handed back is "".
 func deleteThreadRows(ctx context.Context, db *sql.DB, id string, permanent bool) (outcome, workspaceID string) {
+	return deleteThreadRowsIf(ctx, db, id, permanent, false)
+}
+
+// DeleteThreadForGood deletes a chat whose turns the caller has already
+// stopped (a bot room's, a lane's) and skips Recently Deleted. A chat that is
+// already gone is no error.
+func DeleteThreadForGood(ctx context.Context, db *sql.DB, id string) error {
+	if outcome, _ := deleteThreadRowsIf(ctx, db, id, true, true); outcome != "deleted" && outcome != "missing" {
+		return fmt.Errorf("the chat could not be deleted: %s", outcome)
+	}
+	return nil
+}
+
+// deleteThreadRowsIf is deleteThreadRows; with busy it also takes a chat that
+// is marked as generating.
+func deleteThreadRowsIf(ctx context.Context, db *sql.DB, id string, permanent, busy bool) (outcome, workspaceID string) {
 	trashed := false
 	outcome = "transaction failed"
 	err := writeTx(ctx, db, func(tx *sql.Tx) error {
@@ -190,7 +207,7 @@ func deleteThreadRows(ctx context.Context, db *sql.DB, id string, permanent bool
 		if err != nil {
 			return err
 		}
-		if gen.Valid && gen.Int64 != 0 {
+		if gen.Valid && gen.Int64 != 0 && !busy {
 			outcome = "generating"
 			return errDefer // rolls back, no log line
 		}

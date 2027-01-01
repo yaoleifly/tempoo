@@ -22,7 +22,7 @@ struct PairingView: View {
                 .frame(width: 88, height: 88)
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .padding(.bottom, 28)
-            Text(onDone == nil ? "Alma" : "Add a Device")
+            Text(onDone == nil ? "Alma" : "Add a device")
                 .font(.system(size: 34, weight: .bold))
             Text(onDone == nil ? "Your computer's agent, in your pocket." : "Switch between your devices from the title of your chats.")
                 .font(.body)

@@ -19,7 +19,7 @@ import me.yetone.alma.support.JsonValue
  * sent goes as on a real computer. The pane turns working, the transcript gets
  * the message and an answer; one sent meanwhile waits in the queue, and is
  * taken in after the turn, the transcript a moment before the queue lets it
- * go. ALMA_DEV_HERDR_ECHO_NEW=1: nothing was said before.
+ * go; Edit takes back what waits. ALMA_DEV_HERDR_ECHO_NEW=1: nothing was said before.
  * ALMA_DEV_HERDR_ECHO_BUSY=<s>: how long the first turn goes on.
  * ALMA_DEV_HERDR_ECHO_FAIL=<s>[:<word>]: a message (with the word in it) is
  * refused after that long.
@@ -57,7 +57,7 @@ internal object DevHerdrEcho {
                 delay(700)
                 // Done meanwhile: then it is one sent at rest.
                 if (status != "working") return@launch sent(text)
-                waits += HerdrQueuedMessage(UUID.randomUUID().toString(), text)
+                waits += HerdrQueuedMessage(UUID.randomUUID().toString(), text, editable = true)
                 return@launch queue()
             }
             delay(1000)
@@ -73,13 +73,32 @@ internal object DevHerdrEcho {
                 val next = waits.firstOrNull() ?: break
                 say("user", next.text)
                 delay(60)
-                waits.removeAt(0)
+                waits.removeAll { it.id == next.id }
                 queue()
                 delay(1500)
                 say("assistant", "Done. The row keeps its place now.")
             }
             turn("done")
         }
+    }
+
+    /** POST /api/herdr/queue/take: the queue is empty a moment before the
+     *  words are here, as on a real computer. */
+    suspend fun take(): JsonValue = withContext(Dispatchers.Main) {
+        delay(400)
+        val all = waits.toList()
+        if (all.isEmpty()) return@withContext JsonValue.of("error" to JsonValue.of("code" to "queue_empty", "message" to "the agent has taken the message in already"))
+        waits.clear()
+        queue()
+        delay(800)
+        val files = ArrayList<String>()
+        val words = all.map { m ->
+            val parts = m.text.split(" ")
+            val at = parts.takeWhile { "/uploads/" in it }
+            files += at
+            parts.drop(at.size).joinToString(" ")
+        }.filter { it.isNotEmpty() }
+        JsonValue.of("ok" to true, "text" to words.joinToString("\n"), "attachments" to files)
     }
 
     private fun turn(to: String) {
@@ -94,7 +113,7 @@ internal object DevHerdrEcho {
     }
 
     private fun queue() {
-        socket?.push(JsonValue.of("type" to "queued", "queued" to waits.map { JsonValue.of("id" to it.id, "text" to it.text) }))
+        socket?.push(JsonValue.of("type" to "queued", "queued" to waits.map { JsonValue.of("id" to it.id, "text" to it.text, "editable" to it.editable) }))
     }
 
     private class Socket : BackendSocket {

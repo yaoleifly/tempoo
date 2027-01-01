@@ -36,7 +36,6 @@ var (
 	// (*App).cvUpdateBadgeButton.
 	sbSplitPartnerLine   func(a *App, c *ui.Context, p *theme.Palette, threadID string)
 	sbSplitUngroupButton func(a *App, c *ui.Context, p *theme.Palette, threadID string, rowHovered bool, iconSize float32) bool
-	sbUpdateBadgeButton  func(a *App, c *ui.Context, p *theme.Palette)
 )
 
 var (

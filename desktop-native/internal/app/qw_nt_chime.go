@@ -61,6 +61,10 @@ func qwNtChimePCM(wav []byte, volume float64) (pcm []float32, rate int) {
 
 // qwNtPlayChime plays the chime; overlapping calls ring together.
 func qwNtPlayChime() {
+	if qwNt.owner != nil && qwNt.owner.qq2006ThemeActive(gwmDark) {
+		qwNt.owner.qq2006Sfx("msg", false)
+		return
+	}
 	qwNtChimeOnce.Do(func() {
 		if pcm, rate := qwNtChimePCM(qwNtChimeWAV, qwNtChimeVolume); pcm != nil {
 			qwNtChimeSound = audio.NewSound(rate, 1, pcm)

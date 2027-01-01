@@ -72,10 +72,36 @@ func TestA2SearchKeywordAliases(t *testing.T) {
 func TestA2TrueDefaults(t *testing.T) {
 	s := &settingsWindow{}
 	s.begin(map[string]any{"general": map[string]any{}})
-	for _, k := range []string{"general.quickChatInjectScreenContext", "general.analyticsEnabled", "security.autoApproveToolRequests"} {
+	for _, k := range []string{"general.quickChatInjectScreenContext", "general.analyticsEnabled"} {
 		if v := s.get(k); v != true {
 			t.Errorf("%s = %v, want true", k, v)
 		}
+	}
+}
+
+// A profile that never stored auto-approve shows it off, as the server
+// reads it (toolapproval.AutoApproveOn wants a stored true): shown on, the
+// switch said yes while every command still asked (#301; X: @T_t__biu).
+func TestA2AutoApproveOffUntilStored(t *testing.T) {
+	const k = "security.autoApproveToolRequests"
+	for _, c := range []struct {
+		tree map[string]any
+		want bool
+	}{
+		{map[string]any{}, false},
+		{map[string]any{"security": map[string]any{}}, false},
+		{map[string]any{"security": map[string]any{"autoApproveToolRequests": false}}, false},
+		{map[string]any{"security": map[string]any{"autoApproveToolRequests": true}}, true},
+	} {
+		s := &settingsWindow{}
+		s.begin(c.tree)
+		if got := s.on(k); got != c.want {
+			t.Errorf("%v shows %v, want %v", c.tree, got, c.want)
+		}
+	}
+	// Restore defaults puts it back to off, never on.
+	if d, ok := settingDefault(k); !ok || d != false {
+		t.Errorf("default = %v (%v), want false", d, ok)
 	}
 }
 

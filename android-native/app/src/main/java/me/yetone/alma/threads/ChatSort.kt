@@ -24,7 +24,7 @@ enum class ChatSort(val key: String, val label: String, val symbol: String) {
         fun options(layout: ThreadsLayout, paired: Boolean = true): List<ChatSort> = when (layout) {
             ThreadsLayout.Projects -> if (paired) listOf(Pinned, Recent, Manual) else listOf(Pinned, Recent)
             ThreadsLayout.Gtd -> listOf(Pinned, Recent)
-            ThreadsLayout.Recents -> emptyList()
+            ThreadsLayout.Recents, ThreadsLayout.Smart -> emptyList()
         }
 
         /** The Projects sort: the computer's manual order when it is set,
@@ -54,7 +54,7 @@ object ChatSortPrefs {
     fun current(app: AppModel, layout: ThreadsLayout): ChatSort? = when (layout) {
         ThreadsLayout.Projects -> projects(app)
         ThreadsLayout.Gtd -> gtd
-        ThreadsLayout.Recents -> null
+        ThreadsLayout.Recents, ThreadsLayout.Smart -> null
     }
 
     fun set(app: AppModel, layout: ThreadsLayout, sort: ChatSort) {
@@ -72,7 +72,7 @@ object ChatSortPrefs {
                 gtdRaw.value = sort.key
                 Defaults.set(GTD, sort.key)
             }
-            ThreadsLayout.Recents -> {}
+            ThreadsLayout.Recents, ThreadsLayout.Smart -> {}
         }
     }
 }

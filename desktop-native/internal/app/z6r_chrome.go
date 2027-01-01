@@ -17,6 +17,9 @@ import (
 // crumb and everything in it is #fff (win98.css "[data-thread-breadcrumb]
 // .mx-auto *"), unfaded.
 func z6rCrumbFg(fg ui.Color, alpha float32) ui.Color {
+	if qq2006On() {
+		return w3Re(qqC.text) // dark navy on the light metallic QQ tab strip
+	}
 	if w3On() {
 		return w3Cur.sk.fg // #fff, or a worn chrome's band text
 	}
@@ -93,6 +96,8 @@ func z6rArtRail(rail ui.Element) {
 		rail.Background(w3Re(colorWhite)).Border(1, w3Re(ui.Hex("#c9d4ea"))).Shadow(2, 3, 6, 0, ui.RGBA(60, 80, 120, 0.2))
 	case "longhorn-dark":
 		rail.Background(w3Re(ui.Hex("#1d1d22"))).Border(1, w3Re(ui.Hex("#33333c"))).Shadow(2, 3, 8, 0, ui.RGBA(0, 0, 0, 0.5))
+	case "qq2006":
+		rail.Background(w3Re(ui.Hex("#e4f0fc"))).Border(1, w3Re(qqC.drawerBorder)).ForceRadius(2).Shadow(2, 2, 4, 0, ui.RGBA(12, 36, 74, 0.22))
 	}
 }
 
@@ -181,6 +186,26 @@ func z6rTabStrip(c *ui.Context, ids, labels []string, cur string) (drawn bool, c
 	ui.Row(c.Key("z6r-tabs")).AlignSelf(ui.Start).AlignItems(ui.End).Padding(0, 0, 0, 3).Margin(0, 0, -2, 0).Children(func() {
 		for i, id := range ids {
 			active := id == cur
+			if qq2006On() {
+				top, bot, edge, fg := w3Re(qqC.drawerTop), w3Re(qqC.drawerBot), w3Re(qqC.drawerBorder), w3Re(qqC.text)
+				if active {
+					top, bot, edge, fg = qqC.white, w3Re(ui.Hex("#e8f3ff")), w3Re(qqC.frameOuter), w3Re(qqC.frameOuter)
+				}
+				b := ui.ButtonBase(c.Key("z6r-tab-"+id)).Padding(4, 12, 3, 12).ForceRadius(4, 4, 0, 0).
+					LinearGradient(ui.LinearGradient{Angle: 180, From: top, To: bot}).
+					BorderWidth(1, 1, 0, 1).BorderColor(edge).Margin(0, 2, 0, 0).
+					Label(labels[i]).Role(ui.RoleTab)
+				if active {
+					b.Padding(5, 12, 5, 12)
+				}
+				b.Children(func() {
+					ui.Text(c, labels[i]).FontSize(textSm).LineHeight(lhSm).TextColor(fg).NoWrap()
+				})
+				if b.Clicked() {
+					clicked = id
+				}
+				continue
+			}
 			b := ui.ButtonBase(c.Key("z6r-tab-"+id)).Padding(4, 12, 3, 12).Background(t.surface).ForceRadius(3, 3, 0, 0).
 				InsetShadow(-1, 0, 0, 0, t.frame).InsetShadow(1, 1, 0, 0, t.face).
 				InsetShadow(-2, 0, 0, 0, t.shadow).InsetShadow(2, 2, 0, 0, t.highlight).

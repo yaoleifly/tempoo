@@ -181,6 +181,8 @@ export interface SelfUpdaterOptions {
     versionsDir: string;
     /** The root of the copy running (the launcher's ALMA_SERVER_HOME). */
     home?: string;
+    /** The launcher script supervising this process (default: parentLauncher); cleanup keeps its copy. */
+    launcher?: () => string | null;
     mode: () => AutoMode;
     /** The latest release object (GitHub's shape); injected in tests. */
     latestRelease: (signal: AbortSignal) => Promise<unknown>;
@@ -213,6 +215,42 @@ const run = (file: string, args: string[], timeout: number) =>
             else resolve(stdout);
         });
     });
+
+/**
+ * The script this process's parent, the launcher, was started as, links
+ * followed: "/bin/sh <script> <args>" is its process. null when the parent
+ * runs no script.
+ */
+export function parentLauncher(proc = '/proc', pid = process.ppid): string | null {
+    const dir = path.join(proc, String(pid));
+    try {
+        const arg = fs.readFileSync(path.join(dir, 'cmdline'), 'utf8').split('\0')[1];
+        if (!arg || arg.startsWith('-')) return null;
+        let p = path.isAbsolute(arg) ? arg : path.join(fs.readlinkSync(path.join(dir, 'cwd')), arg);
+        for (let i = 0; i < 16; i++) {
+            // not realpath: the file may be gone
+            let to: string;
+            try {
+                to = fs.readlinkSync(p);
+            } catch {
+                break;
+            }
+            p = path.resolve(path.dirname(p), to);
+        }
+        return p;
+    } catch {
+        return null;
+    }
+}
+
+/** p is launcherCopy's link, to a copy that is there. */
+function linked(p: string): boolean {
+    try {
+        return fs.lstatSync(p).isSymbolicLink() && fs.existsSync(path.join(p, 'bin', 'alma-server'));
+    } catch {
+        return false;
+    }
+}
 
 /** The environment a probe runs in: none of this server's own wiring. */
 function probeEnv(): NodeJS.ProcessEnv {
@@ -261,7 +299,7 @@ export class SelfUpdater {
     private waitWhy: string | undefined;
     private timers: ReturnType<typeof setTimeout>[] = [];
     private ticking = false;
-    private readonly o: Required<Pick<SelfUpdaterOptions, 'extract' | 'probe' | 'freeBytes' | 'log' | 'now'>> & SelfUpdaterOptions;
+    private readonly o: Required<Pick<SelfUpdaterOptions, 'extract' | 'probe' | 'freeBytes' | 'log' | 'now' | 'launcher'>> & SelfUpdaterOptions;
 
     constructor(options: SelfUpdaterOptions) {
         this.o = {
@@ -270,6 +308,7 @@ export class SelfUpdater {
             freeBytes: defaultFreeBytes,
             log: m => console.log(`[self-update] ${m}`),
             now: Date.now,
+            launcher: () => parentLauncher(),
             ...options,
         };
     }
@@ -520,9 +559,41 @@ export class SelfUpdater {
     }
 
     /**
+     * The downloaded copy the launcher runs from; null when it runs from
+     * elsewhere (the package). A service may start one of those: the server
+     * then runs a newer version, but the service's next start needs that file
+     * (systemd fails with 203/EXEC without it). An older cleanup removed it;
+     * its place then gets a link to the copy running.
+     */
+    private launcherCopy(): string | null {
+        const script = this.o.launcher();
+        if (!script) return null;
+        const versions = path.resolve(this.o.versionsDir);
+        try {
+            const root = path.dirname(path.dirname(fs.realpathSync(script)));
+            return path.dirname(root) === fs.realpathSync(versions) ? path.join(versions, path.basename(root)) : null;
+        } catch {
+            // gone
+        }
+        const root = path.dirname(path.dirname(script));
+        const name = path.basename(root);
+        const running = this.runningCopy();
+        if (!running || running === root || !parseVersion(name) || script !== path.join(versions, name, 'bin', 'alma-server')) return null;
+        try {
+            if (fs.lstatSync(root, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(root);
+            fs.symlinkSync(path.basename(running), root);
+            this.o.log(`the service starts ${script}, which was gone; linked it to ${path.basename(running)}`);
+        } catch (error) {
+            this.o.log(`could not link ${root}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        return null;
+    }
+
+    /**
      * Drops what no launch would take: versions older than the one running
      * (the launcher falls back to the running one, or to the package's own),
-     * bad ones, and the leftovers of an interrupted download.
+     * bad ones, and the leftovers of an interrupted download. The launcher's
+     * own copy stays.
      */
     cleanup(): void {
         let names: string[];
@@ -532,9 +603,10 @@ export class SelfUpdater {
             return;
         }
         const running = this.runningCopy();
+        const launcher = this.launcherCopy();
         for (const name of names) {
             const full = path.join(this.o.versionsDir, name);
-            if (full === running) continue;
+            if (full === running || full === launcher || linked(full)) continue;
             const leftover = (name.startsWith('.download-') || name.startsWith('.tmp-')) && !this.downloading;
             const cmp = compareVersions(name, this.o.current);
             const stale = cmp !== null && (cmp < 0 || fs.existsSync(this.badMarker(name)));

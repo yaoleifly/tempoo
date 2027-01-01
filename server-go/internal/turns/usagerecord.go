@@ -128,7 +128,7 @@ func (t *turn) addSpend(s *ai.StepResult) {
 		}
 		return float64(*p)
 	}
-	u := s.Usage
+	u := s.Usage.Spent()
 	in, out := n(u.InputTokens), n(u.OutputTokens)
 	total := in + out
 	if u.TotalTokens != nil {

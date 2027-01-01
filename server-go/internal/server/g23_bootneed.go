@@ -48,6 +48,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/botlane"
@@ -562,23 +563,54 @@ func autoResumeUsageLimitStored(ctx context.Context, db *sql.DB) bool {
 	return storedSettingOn(ctx, db, herdr.AutoResumeUsageLimitOn)
 }
 
+// on only reads what it is given: it is shared by everyone who asks.
 func storedSettingOn(ctx context.Context, db *sql.DB, on func(*jsonx.Object) bool) bool {
 	if db == nil {
 		return true
 	}
-	var raw string
-	if db.QueryRowContext(ctx, `SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&raw) != nil {
-		return true
-	}
-	v, err := jsonx.Parse([]byte(raw))
-	if err != nil {
-		return true
-	}
-	o, ok := jsonx.AsObject(v)
-	if !ok {
+	o := storedSettings(ctx, db)
+	if o == nil {
 		return true
 	}
 	return on(o)
+}
+
+// keptSettings are the stored settings as last read, and their text. A pane
+// at a usage limit asks for one of them several times a second, and the row
+// is tens of kilobytes.
+var keptSettings atomic.Pointer[settingsKept]
+
+type settingsKept struct {
+	text string
+	o    *jsonx.Object // nil: not an object, or not JSON
+}
+
+// storedSettings are the stored settings, nil when they can't be read. The
+// row is compared with the kept text inside SQLite, and only a changed one
+// comes out and is parsed.
+func storedSettings(ctx context.Context, db *sql.DB) *jsonx.Object {
+	kept := keptSettings.Load()
+	if kept == nil {
+		kept = &settingsKept{}
+	}
+	var same bool
+	var text sql.NullString
+	if db.QueryRowContext(ctx, `SELECT settings_data = ?1, CASE WHEN settings_data = ?1 THEN NULL ELSE settings_data END
+		FROM app_settings WHERE id = 'default'`, kept.text).Scan(&same, &text) != nil {
+		return nil
+	}
+	if same {
+		return kept.o
+	}
+	now := &settingsKept{text: text.String}
+	if v, err := jsonx.ParseString(now.text); err == nil {
+		if o, ok := jsonx.AsObject(v); ok {
+			jsonx.Share(o)
+			now.o = o
+		}
+	}
+	keptSettings.Store(now)
+	return now.o
 }
 
 // herdrSkillsNeed: with the kill switch set, a skill file Node's boot would

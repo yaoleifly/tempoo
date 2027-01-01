@@ -78,7 +78,10 @@ type Service struct {
 
 	enabled bool
 	mu      sync.Mutex // serializes this process's provider writes
-	fetch   *netFetcher
+
+	changedOnce sync.Once // changedCh: magpieChanged
+	changedCh   chan struct{}
+	fetch       *netFetcher
 }
 
 var errDefer = httpx.ErrDefer
@@ -302,6 +305,7 @@ func (s *Service) Create(w http.ResponseWriter, r *http.Request, body []byte, ov
 		return errDefer
 	}
 	s.broadcast("provider_created", row)
+	s.magpieProviderChanged(row)
 	httpx.JSON(w, r, 201, row)
 	return nil
 }
@@ -422,6 +426,7 @@ func (s *Service) Update(w http.ResponseWriter, r *http.Request, body []byte, ov
 	}
 	// The answer is the row before availableModels was cleared, as Node's.
 	s.broadcast("provider_updated", row)
+	s.magpieProviderChanged(row)
 	httpx.JSON(w, r, 200, row)
 	return nil
 }
@@ -613,6 +618,7 @@ func (s *Service) PutModels(w http.ResponseWriter, r *http.Request, body []byte,
 	}
 	dropUsage()
 	s.broadcast("provider_updated", row)
+	s.magpieProviderChanged(row)
 	httpx.JSON(w, r, 200, row)
 	return nil
 }

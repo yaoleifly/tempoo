@@ -48,12 +48,13 @@ func (s *ChatStore) Sent(id string) {
 // Unsend: the Mac didn't take it.
 func (s *ChatStore) Unsend(id string) {
 	s.mu.Lock()
-	has := slices.ContainsFunc(s.state.Sending, func(it ChatItem) bool { return it.ID == id })
+	has := s.redoWaits(id) || slices.ContainsFunc(s.state.Sending, func(it ChatItem) bool { return it.ID == id })
 	s.mu.Unlock()
 	if !has {
 		return
 	}
 	s.set(func(st *ChatState) {
+		s.redoFailed(id)
 		delete(s.sentAfter, id)
 		st.Sending = slices.DeleteFunc(slices.Clone(st.Sending), func(it ChatItem) bool { return it.ID == id })
 	})
@@ -96,12 +97,15 @@ func (s *ChatStore) arrivedLocked(st *ChatState, news []chatArrival) {
 			return
 		}
 		key := chatSendKey(n.text)
-		i := slices.IndexFunc(st.Sending, func(it ChatItem) bool { return chatSendKey(it.Text) == key })
+		i := slices.IndexFunc(st.Sending, func(it ChatItem) bool { return chatSendKey(it.Text) == key && !s.redoWaits(it.ID) })
 		if i < 0 {
 			if slices.ContainsFunc(st.Queued, func(q QueuedMessage) bool { return chatSendKey(q.Text) == key }) {
 				continue
 			}
-			i = 0
+			i = slices.IndexFunc(st.Sending, func(it ChatItem) bool { return !s.redoWaits(it.ID) })
+			if i < 0 {
+				continue
+			}
 		}
 		sentAsLocked(st, n.id, st.Sending[i].ID)
 		delete(s.sentAfter, st.Sending[i].ID)
@@ -131,6 +135,9 @@ func (s *ChatStore) saidLocked(st *ChatState) {
 		return
 	}
 	st.Sending = slices.DeleteFunc(slices.Clone(st.Sending), func(it ChatItem) bool {
+		if s.redoWaits(it.ID) {
+			return false
+		}
 		from := 0
 		if after, ok := s.sentAfter[it.ID]; ok {
 			from = slices.IndexFunc(st.Items, func(o ChatItem) bool { return o.ID == after }) + 1
@@ -138,7 +145,7 @@ func (s *ChatStore) saidLocked(st *ChatState) {
 		key := chatSendKey(it.Text)
 		for i := from; i < len(st.Items); i++ {
 			o := &st.Items[i]
-			if _, other := st.SentAs[o.ID]; !other && o.Kind == KindUser && chatSendKey(o.Text) == key {
+			if _, other := st.SentAs[o.ID]; !other && !s.redoAway(st.Items, i) && o.Kind == KindUser && chatSendKey(o.Text) == key {
 				sentAsLocked(st, o.ID, it.ID)
 				delete(s.sentAfter, it.ID)
 				return true

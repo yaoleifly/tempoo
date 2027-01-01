@@ -27,6 +27,7 @@ type hdcChangedFile struct {
 	add, del int
 	line     int         // the first line changed, 0 when not known
 	changes  []hdcChange // each edit, write or patch hunk, in order
+	made     bool        // the first change is the file's whole text: a patch added it
 }
 
 // hdcChange is one change to a file: the text it replaced and its
@@ -184,6 +185,7 @@ func (h *hdcChanges) patch(s string) {
 		case strings.HasPrefix(l, "*** Add File: "), strings.HasPrefix(l, "*** Update File: "), strings.HasPrefix(l, "*** Delete File: "):
 			hunk()
 			f = h.file(strings.TrimSpace(l[strings.Index(l, ": ")+2:]))
+			f.made = f.made || strings.HasPrefix(l, "*** Add") && len(f.changes) == 0
 		case strings.HasPrefix(l, "*** Move to: ") && f != nil:
 			// the file's new name keeps its counts
 			to := strings.TrimSpace(strings.TrimPrefix(l, "*** Move to: "))
@@ -203,6 +205,9 @@ func (h *hdcChanges) patch(s string) {
 		case strings.HasPrefix(l, " "):
 			o, n = append(o, l[1:]), append(n, l[1:])
 		}
+	}
+	if f != nil && outCut(s) {
+		f.made = false // the server cut the patch short, in this file
 	}
 }
 
@@ -294,7 +299,7 @@ func (a *App) hdcChangedCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id 
 	if !all && len(files) > hdcChangedFold+1 {
 		shown = files[:hdcChangedFold]
 	}
-	ui.Column(c.Key("hdc-changed")).FillWidth().MaxWidth(760).Margin(-6.5, 0, 0, 0).Radius(10).Border(1, p.Border.Alpha(.7)).Clip().Children(func() {
+	replySurface(c.Key("hdc-changed"), p).MaxWidth(760).Margin(chatTight-chatBlock, 0, 0, 0).Children(func() {
 		for i, f := range shown {
 			fkey := key + "|" + f.path
 			open := a.hdcChangedFlip[fkey] // folded until clicked

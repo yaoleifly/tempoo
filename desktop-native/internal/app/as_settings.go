@@ -33,7 +33,7 @@ func (a *App) asSettingsMount(st *asState) {
 				st.err, st.errCode = st.snap.err.message, st.snap.err.code
 			}
 			if !ok && msg != "" && msg != "unsupported_platform" {
-				st.err, st.errCode = g4T("settings.appshots.helperUnreachable", "Computer Use helper unreachable: {{error}}", "error", msg), ""
+				st.err, st.errCode = g4T("settings.appshots.helperUnreachable", "Computer use helper unreachable: {{error}}", "error", msg), ""
 			}
 			st.warming = false
 		})

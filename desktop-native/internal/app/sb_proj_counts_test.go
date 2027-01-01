@@ -45,7 +45,7 @@ func TestSbProjectHeaderCounts(t *testing.T) {
 	if _, ok := tt.Find("Projects"); ok {
 		t.Fatalf("the PROJECTS header is back; texts: %q", tt.Texts())
 	}
-	hdr, ok := tt.Find("Add Project")
+	hdr, ok := tt.Find("Add project")
 	if !ok {
 		t.Fatalf("no Add Project row; texts: %q", tt.Texts())
 	}

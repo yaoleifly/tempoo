@@ -43,6 +43,7 @@ private class DevSettingsComputer(private val mode: String) : Backend {
     private val settings = mutableMapOf<String, Any?>(
         "favoriteModels" to listOf("magpie:deepseek/deepseek-v4-flash"),
         "liveTranslation" to mapOf("source" to "auto", "target" to "zh-Hans"),
+        "whisper" to mapOf("provider" to "mimo"),
     )
     override val displayName = "Mac mini"
     override val isEncrypted = true
@@ -50,6 +51,10 @@ private class DevSettingsComputer(private val mode: String) : Backend {
     override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
         val answer: Any = when ("$method ${path.substringBefore('?')}") {
             "GET /api/settings" -> settings
+            "GET /api/handoff/tool-approvals/grants" -> mapOf(
+                "threadIds" to emptyList<String>(), "modes" to emptyMap<String, Any?>(), "asks" to true,
+                "defaultMode" to ((settings["security"] as? Map<*, *>)?.get("defaultToolMode")?.let { (it as? JsonValue)?.string ?: it } ?: "ask"),
+            )
             "PUT /api/settings" -> {
                 // ALMA_DEV_SETTINGS_FAIL: a computer that takes no change.
                 if (DevFlags.env("ALMA_DEV_SETTINGS_FAIL") == "1") throw me.yetone.alma.networking.ApiError(500, "The disk is full")
@@ -59,11 +64,22 @@ private class DevSettingsComputer(private val mode: String) : Backend {
                 settings
             }
             "GET /api/models" -> mapOf("data" to models())
+            "GET /api/cards/shares" -> mapOf("shares" to listOf(
+                sharedPage("q3", "Quarterly metrics", views = 12, passcode = true, expires = "2027-01-15T12:00:00Z", current = "2"),
+                sharedPage("trip", "Kyoto trip plan", views = 1),
+            ))
+            "GET /api/cards/config" -> mapOf("shareServerUrl" to "https://cards.example.com", "defaultShareServerUrl" to "https://share.alma.now", "hasToken" to true)
             "GET /api/translate/live/model" -> mapOf("model" to "openai:gpt-5.5-mini", "from" to "toolModelAuto", "label" to "GPT-5.5 mini")
             else -> return HttpResponse(404, emptyMap(), ByteArray(0))
         }
         return HttpResponse(200, mapOf("content-type" to "application/json"), JsonValue.wrap(answer).encoded())
     }
+
+    private fun sharedPage(slug: String, title: String, views: Int, passcode: Boolean = false, expires: String = "", current: String = "1") = mapOf(
+        "sourceKey" to slug, "cardId" to slug, "slug" to slug, "title" to title, "shareUrl" to "https://cards.example.com/s/$slug",
+        "visibility" to if (passcode) "passcode" else "unlisted", "viewCount" to views, "expiresAt" to expires,
+        "publishedHash" to "1", "currentHash" to current,
+    )
 
     private fun models(): List<Map<String, String>> {
         fun of(provider: String, name: String, type: String, vararg models: Pair<String, String>) =

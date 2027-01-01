@@ -1,15 +1,20 @@
 import SwiftUI
 
-/// How the Agents home shows its workspaces above the list: the chips it
-/// always had, a two-column grid of cards, or a deck of one card at a time.
-/// The same choice exists on desktop and Android ("agents.workspaceStyle").
+/// How the Agents home shows its workspaces: in the page's own title, with
+/// nothing above the list, or above the list as chips, a two-column grid of
+/// cards, or a deck of one card at a time. The same choice exists on desktop
+/// and Android ("agents.workspaceStyle").
 enum WorkspaceStyle: String, CaseIterable, Identifiable {
-    case chips, cards, deck, tree
+    case title, chips, cards, deck, tree
+
+    /// What a phone that never picked one shows.
+    static let standard = WorkspaceStyle.title
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .title: String(localized: "Title Menu")
         case .chips: String(localized: "Chips")
         case .cards: String(localized: "Cards")
         case .deck: String(localized: "Deck")
@@ -19,6 +24,7 @@ enum WorkspaceStyle: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
+        case .title: "chevron.down"
         case .chips: "capsule"
         case .cards: "square.grid.2x2"
         case .deck: "rectangle.stack"
@@ -42,7 +48,9 @@ struct WorkspaceFace: Identifiable, Equatable {
     var icon: UIImage? = nil
 
     /// The serif letter on the card.
-    var mono: String {
+    var mono: String { Self.letter(label) }
+
+    static func letter(_ label: String) -> String {
         guard let first = label.first else { return "" }
         return String(first).uppercased()
     }
@@ -81,6 +89,37 @@ struct WorkspaceFace: Identifiable, Equatable {
             ))
         }
         return faces
+    }
+}
+
+/// A workspace's mark beside a line of small type (an agent chat's title):
+/// what its card shows, the project's own logo, else its letter on a quiet
+/// tile. No taller than the line, so the title's glass keeps its height.
+struct WorkspaceMark: View {
+    var icon: UIImage?
+    var letter: String
+    @ScaledMetric(relativeTo: .caption2) private var size: CGFloat = 12
+
+    var body: some View {
+        Group {
+            if let icon {
+                Image(uiImage: icon)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width: size, height: size)
+                    .clipShape(RoundedRectangle(cornerRadius: size * 0.23, style: .continuous))
+            } else if !letter.isEmpty {
+                RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
+                    .fill(Theme.Text.primary.opacity(0.1))
+                    .frame(width: size, height: size)
+                    .overlay { Text(letter).font(.system(size: size * 0.67, weight: .semibold)) }
+            } else {
+                Image(systemName: "folder.fill")
+            }
+        }
+        // The project's name is read out beside it.
+        .accessibilityHidden(true)
     }
 }
 

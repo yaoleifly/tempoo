@@ -3,14 +3,10 @@ import { autoStreamIdleTimeoutMs } from './stream-idle-timeout';
 
 describe('autoStreamIdleTimeoutMs', () => {
     const base = 60_000;
-    const turn = { cron: false, imageGen: false, reasoning: false, acp: false };
-    it('keeps the tiers', () => {
-        expect(autoStreamIdleTimeoutMs(base, turn)).toBe(60_000);
-        expect(autoStreamIdleTimeoutMs(base, { ...turn, reasoning: true })).toBe(240_000);
-        expect(autoStreamIdleTimeoutMs(base, { ...turn, imageGen: true })).toBe(180_000);
-        expect(autoStreamIdleTimeoutMs(base, { ...turn, cron: true, acp: true })).toBe(300_000);
+    it('waits as long for every model, known to think or not (X: @Fghvayxs)', () => {
+        expect(autoStreamIdleTimeoutMs(base, { cron: false })).toBe(240_000);
     });
-    it('gives an ACP agent the thinking tier, whatever its model id (Discord: oneideals)', () => {
-        expect(autoStreamIdleTimeoutMs(base, { ...turn, acp: true })).toBe(240_000);
+    it('waits longer for a cron job', () => {
+        expect(autoStreamIdleTimeoutMs(base, { cron: true })).toBe(300_000);
     });
 });

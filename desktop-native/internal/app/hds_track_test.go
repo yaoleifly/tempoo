@@ -183,13 +183,48 @@ func TestHdsTwoTabsShareTheRow(t *testing.T) {
 	if d := herd.W - alma.W; d > 1 || d < -1 {
 		t.Errorf("tabs not even halves: Alma %v, Herdr %v", alma, herd)
 	}
-	if end := herd.X + herd.W; end < 280-10-1 {
+	if end := herd.X + herd.W; end < 280-10-28-1 { // 28: the filter icon's room
 		t.Errorf("Herdr ends at %v: room left empty on the right", end)
 	}
 	if dir := os.Getenv("ALMA_E2E_SHOTS"); dir != "" {
 		var buf bytes.Buffer
 		_ = png.Encode(&buf, tt.Image())
 		_ = os.WriteFile(filepath.Join(dir, "switcher-two-tabs.png"), buf.Bytes(), 0o644)
+	}
+}
+
+// Sharing out a default sidebar's row, a tab's picture and word sit in its
+// middle: the room of a count that is not there pushed them left, and
+// Desktop's monitor touched the fill of the tab beside it.
+func TestHdsTabsAreCentred(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", t.TempDir()+"/ui-prefs.json")
+	a := New()
+	defer a.Close()
+	a.hds.reg = herdr.NewRegistry("http://127.0.0.1:1", hdmRemote(), hdsPrefs{})
+	a.navigate(a.hdsScreenPath())
+	tt := ui.NewTester(func(c *ui.Context) {
+		pl := a.palette(c)
+		ui.Column(c).Fill().Background(pl.Background).Children(func() { a.hdsToggle(c, pl, 8) })
+	}, 254, 60)
+	for range 4 {
+		tt.Frame()
+	}
+	for _, d := range []struct {
+		label string
+		icon  float32
+	}{{"Alma", 18}, {"Herdr", 18}, {"Desktop", 14}} {
+		at := tt.FindAll(d.label)
+		if len(at) != 2 { // the tab, its word
+			t.Fatalf("%s is there %d times; texts %q", d.label, len(at), tt.Texts())
+		}
+		tab, word := at[0], at[1]
+		if tab.W < word.W {
+			tab, word = word, tab
+		}
+		left, right := word.X-6-d.icon-tab.X, tab.X+tab.W-word.X-word.W
+		if left < 2 || absf(left-right) > 1 {
+			t.Errorf("%s has %.1f before it and %.1f after", d.label, left, right)
+		}
 	}
 }
 
@@ -203,15 +238,33 @@ func TestHdsSwitcherTrackKeepsWords(t *testing.T) {
 		{hdsSideHerdr, "Herdr", "Herdr", nil, nil, 0},
 		{hdsSideScreen, "Desktop", "远程桌面", nil, hdsIMonitor, 0},
 	}
-	sum := float32(0)
-	short := false
-	for _, d := range segs {
-		need := hdsSegNeed(d.label, d.iconW(), d.badge)
-		sum += need
-		short = short || need > (232-4)/3
+	words := func(avail float32) (n int) {
+		bases, tight, ok := hdsSegFit(segs, avail)
+		if !ok {
+			t.Fatalf("%v wide: not shared out by need", avail)
+		}
+		sum := float32(0)
+		for i, d := range segs {
+			sum += bases[i]
+			need := hdsSegNeed(d.label, d.iconW(), d.badge)
+			if tight {
+				need -= hdsSegTight
+			}
+			if bases[i] >= need-0.01 {
+				n++
+			}
+		}
+		if absf(sum-avail) > 0.1 {
+			t.Fatalf("%v wide: the tabs take %v", avail, sum)
+		}
+		return n
 	}
-	if !short || sum > 232-4 {
-		t.Fatalf("Alex's 232pt sidebar: short %v, sum %v; want a short third and room for all", short, sum)
+	// The row less the filter icon's 28 and the group's 4.
+	if n := words(260 - 16 - 28 - 4); n != 3 {
+		t.Errorf("the default sidebar shows %d words of 3", n)
+	}
+	if n := words(232 - 16 - 28 - 4); n != 2 { // Alex's: Desktop keeps its monitor
+		t.Errorf("a 232pt sidebar shows %d words, want Alma and Herdr", n)
 	}
 	for _, w := range []int{240, 300} {
 		t.Setenv("ALMA_NATIVE_PREFS", t.TempDir()+"/ui-prefs.json")

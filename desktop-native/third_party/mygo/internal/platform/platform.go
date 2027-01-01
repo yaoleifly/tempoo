@@ -762,6 +762,13 @@ type RawCapturer interface {
 	CapturePageRaw(scale float64, cb func(img *image.RGBA, err error))
 }
 
+// WithinCapturer is a RawCapturer that renders the snapshot no wider than
+// it is shown, for a page mirrored small many times a second. (alma patch)
+type WithinCapturer interface {
+	// CapturePageWithin is CapturePageRaw(0) at most px pixels wide.
+	CapturePageWithin(px int, cb func(img *image.RGBA, err error))
+}
+
 type WebView interface {
 	Page
 	// Focus gives the web view the keyboard.

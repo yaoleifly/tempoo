@@ -267,6 +267,9 @@ func TestDenialStateAndTimerReset(t *testing.T) {
 	if resets != 1 {
 		t.Fatalf("timer resets %d", resets)
 	}
+	if out, isErr, ok := h.SideChannelResult("c1_dup_2"); !ok || !isErr || out != "Permission denied (user said no)" {
+		t.Fatalf("the running turn is told %v %v %v", out, isErr, ok)
+	}
 	if !h.TakeDenial("th") || h.TakeDenial("th") || h.Denied("th", "c1") {
 		t.Fatal("TakeDenial clears the thread")
 	}

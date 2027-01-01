@@ -130,6 +130,11 @@ func (o *Ops) Handle(op string, b *jsonx.Object) (out *jsonx.Object, handled boo
 
 // ── post: cronPostToThread ──
 
+type silentKey struct{}
+
+// Silent is whether a post needs no notification: somebody sent it by hand.
+func Silent(ctx context.Context) bool { return ctx.Value(silentKey{}) != nil }
+
 func (o *Ops) post(ctx context.Context, b *jsonx.Object) (*jsonx.Object, error) {
 	if o.Post == nil {
 		return nil, errDefer
@@ -147,6 +152,9 @@ func (o *Ops) post(ctx context.Context, b *jsonx.Object) (*jsonx.Object, error) 
 		return nil, errDefer
 	}
 	cards, _ := b.Val("cards").([]any) // the run's cards (response), none for a failure notice
+	if jsonx.Truthy(b.Val("silent")) {
+		ctx = context.WithValue(ctx, silentKey{}, true)
+	}
 	id, err := o.Post(ctx, threadID, text, meta, b.Val("replyTo"), cards)
 	if errors.Is(err, threadshttp.ErrCronPostDefer) {
 		return nil, errDefer

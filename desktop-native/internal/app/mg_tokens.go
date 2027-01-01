@@ -17,10 +17,65 @@ const (
 	mgRowRadius    = 7
 	mgNavSubH      = 28 // .nav-sub > button (26), and a line's air
 	mgNavSubRadius = 6
+	mgBadgeRadius  = 5
 	mgPopRadius    = 11 // .pop
 	mgCardRadius   = 12 // .list
 	mgIconBtn      = 26 // .icon
 )
+
+// mgLabelText is the one small label over a group of things (a sidebar
+// group, a settings card, a tool's result, a menu's part): Magpie's .nav-gl
+// at 11px 500 in --muted, in the words' own case. Capitals spaced out were
+// louder than the rows they name and slow to read (Discord: Lifesign).
+func mgLabelText(c *ui.Context, p *theme.Palette, s string) ui.Element {
+	return ui.Text(c, s).FontSize(mgTextLabel).LineHeight(1.43).FontWeight(500).TextColor(p.MutedForeground)
+}
+
+// mgBadge is a word that says what kind of thing its row is (Custom, a
+// phase): a small rounded rectangle, corners as the controls beside it.
+// strong is the one state worth a look; the rest are quiet.
+func mgBadge(c *ui.Context, p *theme.Palette, s string, strong bool) ui.Element {
+	return mgBadgeOf(c, p, mgB{label: s, strong: strong})
+}
+
+// mgB is a badge with more to it than a word: an icon in front, whose tint
+// alone carries a status (the word stays grey), a spinner, an ID in mono.
+type mgB struct {
+	label  string
+	icon   *ui.SVG
+	tint   ui.Color // the icon's; zero: the word's
+	strong bool
+	bad    bool // something failed: the one badge whose ground is coloured
+	spin   bool
+	mono   bool
+}
+
+func mgBadgeOf(c *ui.Context, p *theme.Palette, o mgB) ui.Element {
+	fg, bg := p.MutedForeground, p.Foreground.Alpha(0.05)
+	switch {
+	case o.bad:
+		fg, bg = p.Destructive, p.Destructive.Alpha(0.1)
+	case o.strong:
+		fg, bg = p.Foreground, p.Foreground.Alpha(0.09)
+	}
+	b := ui.Row(c).Shrink(0).Padding(1, 6).Gap(4).AlignItems(ui.Center).Radius(mgBadgeRadius).Background(bg)
+	return b.Children(func() {
+		if o.icon != nil {
+			col := fg
+			if o.tint != (ui.Color{}) {
+				col = o.tint
+			}
+			ic := ui.Icon(c, o.icon).Size(11, 11).Shrink(0).TextColor(col)
+			if o.spin {
+				g4Spin(b, ic)
+			}
+		}
+		t := ui.Text(c, o.label).FontSize(mgTextLabel).LineHeight(1.43).FontWeight(500).TextColor(fg).MaxLines(1)
+		if o.mono {
+			t.Font(theme.FontMono)
+		}
+	})
+}
 
 // popAlpha is --pop-bg's opacity: frosted, over BackdropBlur(24).
 func popAlpha(p *theme.Palette) float32 {

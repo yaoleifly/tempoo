@@ -743,7 +743,8 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
                     };
 
                 case 'continue':
-                    return { text: runContinueCommand('zh', 'weixin', conversationId, userId, args, false) };
+                    // A WeChat bot belongs to the account that scanned its code.
+                    return { text: runContinueCommand('zh', 'weixin', conversationId, userId, args, false, { owner: userId }) };
 
                 case 'new': {
                     const title = args || 'New Chat';

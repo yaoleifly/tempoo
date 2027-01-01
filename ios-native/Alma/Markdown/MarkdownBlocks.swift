@@ -131,7 +131,7 @@ enum MarkdownSplitter {
             switch mode {
             case .fence(let marker):
                 current.append(line)
-                if trimmed.hasPrefix(marker) && trimmed.count >= 3 && trimmed.dropFirst(3).allSatisfy({ $0 == " " || $0 == "`" || $0 == "~" }) && current.count > 1 {
+                if trimmed.hasPrefix(marker) && trimmed.count >= marker.count && trimmed.dropFirst(marker.count).allSatisfy({ $0 == " " || $0 == marker.first }) && current.count > 1 {
                     mode = .prose
                     flushCode()
                 }
@@ -153,7 +153,8 @@ enum MarkdownSplitter {
             }
             if isFence(line) {
                 flushProse()
-                mode = .fence(trimmed.prefix(3))
+                let ch = trimmed.first!
+                mode = .fence(trimmed.prefix(while: { $0 == ch }))
                 current.append(line)
                 continue
             }
@@ -255,7 +256,7 @@ enum MarkdownSplitter {
             let trimmed = line.drop(while: { $0 == " " })
             switch mode {
             case .fence(let marker):
-                if trimmed.hasPrefix(marker) && trimmed.count >= 3 && trimmed.dropFirst(3).allSatisfy({ $0 == " " || $0 == "`" || $0 == "~" }) {
+                if trimmed.hasPrefix(marker) && trimmed.count >= marker.count && trimmed.dropFirst(marker.count).allSatisfy({ $0 == " " || $0 == marker.first }) {
                     mode = .prose
                 }
             case .math(let close):
@@ -266,7 +267,8 @@ enum MarkdownSplitter {
             case .prose:
                 let bare = trimmed.trimmingCharacters(in: .whitespaces)
                 if isFence(line) {
-                    mode = .fence(trimmed.prefix(3))
+                    let ch = trimmed.first!
+                    mode = .fence(trimmed.prefix(while: { $0 == ch }))
                 } else if bare.hasPrefix("$$") || TeXProse.opensBracketMath(bare) {
                     let close = bare.hasPrefix("$$") ? "$$" : "\\]"
                     if !(bare.count >= 4 && bare.dropFirst(2).hasSuffix(close)) { mode = .math(close) }

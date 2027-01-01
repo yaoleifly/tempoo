@@ -38,10 +38,12 @@ func NewClient(base string) *Client {
 	return &Client{Base: strings.TrimRight(base, "/"), HTTP: &http.Client{Timeout: 60 * time.Second}, reval: &revalidateCache{}}
 }
 
-// Error is a non-2xx response ({"error": "..."}).
+// Error is a non-2xx response ({"error": "..."}). Code is the reason's name
+// when the server gives one ({"error": {"code", "message"}}).
 type Error struct {
 	Status  int
 	Message string
+	Code    string
 }
 
 // loopbackAPI is a URL a server writes for itself: its own /api/ route on
@@ -138,19 +140,37 @@ func (c *Client) doReq(ctx context.Context, method, path string, body, out any, 
 		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		var e struct {
-			Error string `json:"error"`
-		}
-		_ = json.Unmarshal(data, &e)
-		if e.Error == "" {
-			e.Error = strings.TrimSpace(string(data))
-		}
-		return &Error{Status: resp.StatusCode, Message: e.Error}
+		msg, code := parseAPIError(data)
+		return &Error{Status: resp.StatusCode, Message: msg, Code: code}
 	}
 	if out == nil || len(data) == 0 {
 		return nil
 	}
 	return json.Unmarshal(data, out)
+}
+
+// parseAPIError extracts a readable message, and the reason's code when there
+// is one, from non-2xx responses carrying either {"error":"..."} or
+// {"error":{"code":"...","message":"..."}}, falling back to the raw trimmed
+// body.
+func parseAPIError(data []byte) (msg, code string) {
+	var e struct {
+		Error json.RawMessage `json:"error"`
+	}
+	if json.Unmarshal(data, &e) == nil && len(e.Error) > 0 {
+		var s string
+		if json.Unmarshal(e.Error, &s) == nil && s != "" {
+			return s, ""
+		}
+		var obj struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(e.Error, &obj) == nil && obj.Message != "" {
+			return obj.Message, obj.Code
+		}
+	}
+	return strings.TrimSpace(string(data)), ""
 }
 
 // Threads lists sidebar threads (server order: favorites, pins, updatedAt).

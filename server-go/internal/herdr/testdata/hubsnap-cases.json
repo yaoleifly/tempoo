@@ -54,6 +54,28 @@
   }
  },
  {
+  "name": "agentOf bun omp cli.js",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "bun",
+    "/Users/u/.bun/install/global/node_modules/@oh-my-pi/pi-coding-agent/dist/cli.js"
+   ]
+  }
+ },
+ {
+  "name": "agentOf bunx omp pkg",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "bunx",
+    "@oh-my-pi/pi-coding-agent"
+   ]
+  }
+ },
+ {
   "name": "agentOf npx claude@ver",
   "op": "coreAgentOf",
   "terminal": {

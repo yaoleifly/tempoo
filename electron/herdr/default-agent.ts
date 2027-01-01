@@ -35,6 +35,7 @@ export function herdrAgentForAcpCommand(command: string | null | undefined, args
         if (name === 'claude' || name === 'claude-code-acp' || name === 'acp-extension-claude' || name === 'claude-agent-acp') return 'claude';
         if (name === 'pi' || name === 'pi-acp') return 'pi';
         if (name === 'agy') return 'agy';
+        if (name === 'codebuddy' || name === 'codebuddy-code') return 'codebuddy';
     }
     return null;
 }

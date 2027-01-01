@@ -476,6 +476,19 @@ describe('BoardService', () => {
         expect(svc.updateBoard(b.id, { archiveDone: false }).archiveDone).toBe(false);
     });
 
+    it('starts each card in a git worktree of its own when the board says so', async () => {
+        const b = board({ worktrees: true });
+        await svc.addCard(b.id, { title: 'T', column: 'doing' });
+        const plain = board({ name: 'Other' });
+        await svc.addCard(plain.id, { title: 'U', column: 'doing' });
+        const [first, second] = herdr.started;
+        expect(first).toMatchObject({ worktree: true });
+        expect(first.text).toContain('a git worktree and branch of its own');
+        expect(second).not.toHaveProperty('worktree');
+        expect(second.text).not.toContain('a git worktree and branch of its own');
+        expect(() => svc.updateBoard(b.id, { worktrees: 'yes' })).toThrow(/worktrees/);
+    });
+
     it('a followed board hands its chats to the main conversation; a CLI caller’s own thread wins', async () => {
         const b = board({ follow: true });
         const c1 = (await svc.addCard(b.id, { title: 'T', column: 'doing' })).card;
@@ -812,7 +825,7 @@ describe('boards kept in their project', () => {
 
     it('writes what a team shares, sorted and indented, and reads it back on another computer', async () => {
         const svc = service();
-        const b = svc.createBoard({ name: 'Ship', cwd: proj, project: true, agent: 'codex', parallel: 0, follow: true, archiveDone: true });
+        const b = svc.createBoard({ name: 'Ship', cwd: proj, project: true, agent: 'codex', parallel: 0, follow: true, archiveDone: true, worktrees: true });
         expect(b.projectDir).toBe(proj);
         const one = (await svc.addCard(b.id, { title: 'One', body: 'Do one', model: 'gpt-5.5' })).card;
         const two = (await svc.addCard(b.id, { title: 'Two', column: 'doing' })).card;
@@ -823,7 +836,7 @@ describe('boards kept in their project', () => {
         expect(Object.keys(raw)).toEqual(['boards', 'version']);
         expect(raw.version).toBe(1);
         const entry = raw.boards[0];
-        expect(Object.keys(entry)).toEqual(['agent', 'archiveDone', 'cards', 'createdAt', 'id', 'name', 'updatedAt']);
+        expect(Object.keys(entry)).toEqual(['agent', 'archiveDone', 'cards', 'createdAt', 'id', 'name', 'updatedAt', 'worktrees']);
         expect(entry.cards.map((c: any) => c.id)).toEqual([one.id, two.id].sort());
         expect(entry.cards.find((c: any) => c.id === one.id)).toEqual({
             body: 'Do one',
@@ -845,7 +858,7 @@ describe('boards kept in their project', () => {
         herdr.host.snapshot = () => ({ panes: [], workspaces: [{ workspace_id: 'w7', label: 'app', worktree: { repo_root: proj } }] });
         const other = service(path.join(root, 'other', 'boards.json'));
         const seen = other.get('Ship');
-        expect(seen.board).toMatchObject({ id: b.id, name: 'Ship', agent: 'codex', archiveDone: true, parallel: 0, follow: false, projectDir: proj, cwd: proj });
+        expect(seen.board).toMatchObject({ id: b.id, name: 'Ship', agent: 'codex', archiveDone: true, worktrees: true, parallel: 0, follow: false, projectDir: proj, cwd: proj });
         expect(seen.cards.map(c => [c.id, c.title, c.body, c.column, c.model])).toEqual([
             [one.id, 'One', 'Do one', 'todo', 'gpt-5.5'],
             [two.id, 'Two', '', 'doing', undefined],

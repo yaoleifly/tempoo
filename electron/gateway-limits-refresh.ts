@@ -31,9 +31,10 @@ function positive(...values: unknown[]): number | undefined {
  * The stored models with the gateway's current limits applied, or null when
  * nothing changed. apiFormats (a custom provider in an OpenAI format) also
  * sets each model's apiFormat to gatewayModelApiFormat's, or drops a
- * Responses one the gateway no longer passes through.
+ * Responses one the gateway no longer passes through. magpie: the provider
+ * is Magpie, for a list that doesn't say so.
  */
-export function applyGatewayLimits(stored: StoredProviderModel[], items: unknown[], apiFormats = false): StoredProviderModel[] | null {
+export function applyGatewayLimits(stored: StoredProviderModel[], items: unknown[], apiFormats = false, magpie = false): StoredProviderModel[] | null {
     const byId = new Map<string, Record<string, unknown>>();
     for (const item of items) {
         if (item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string') {
@@ -78,7 +79,7 @@ export function applyGatewayLimits(stored: StoredProviderModel[], items: unknown
         }
         let out: StoredProviderModel = model;
         if (apiFormats) {
-            const want = gatewayModelApiFormat(item);
+            const want = gatewayModelApiFormat(item, { magpie });
             if (want && model.apiFormat !== want) {
                 out = { ...model, apiFormat: want };
             } else if (!want && model.apiFormat === 'openai-responses') {
@@ -188,7 +189,7 @@ async function refreshProvider(provider: ProviderRow): Promise<void> {
             if (!response.ok) continue;
             const data = (await response.json()) as { data?: unknown };
             const items = Array.isArray(data?.data) ? data.data : [];
-            let next = applyGatewayLimits(stored, items, provider.type === 'custom');
+            let next = applyGatewayLimits(stored, items, provider.type === 'custom', isMagpieProvider(provider));
             const embedding = listedByMagpie(provider, items) ? await listEmbedders(url, headers) : [];
             if (isMagpieProvider(provider)) next = dropGoneMagpieModels(next ?? stored, items, embedding) ?? next;
             next = addMagpieEmbedders(next ?? stored, embedding) ?? next;
@@ -224,7 +225,24 @@ export async function refreshGatewayLimits(magpieOnly = false): Promise<void> {
 const REFRESH_EVERY_MS = 3 * 60 * 60 * 1000;
 /** Magpie's list is read more often, so a provider changed in Magpie shows in Alma soon after. */
 const MAGPIE_EVERY_MS = 10 * 60 * 1000;
+/** Adding a provider writes it two or three times: one read after the last. */
+const MAGPIE_CHANGED_MS = 1000;
 let started = false;
+let changed: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * A Magpie provider was added or its models were written: read its list right
+ * away, so what only the list says (Fast, the API a model takes) is there from
+ * the first message, not at the next round (X: @T_t__biu).
+ */
+export function magpieProviderChanged(provider: Parameters<typeof isMagpieProvider>[0]): void {
+    if (!started || !isMagpieProvider(provider)) return;
+    clearTimeout(changed);
+    changed = setTimeout(() => {
+        refreshGatewayLimits(true).catch(error => console.error('[GatewayLimits] Magpie refresh failed:', error));
+    }, MAGPIE_CHANGED_MS);
+    changed.unref?.();
+}
 
 /** At startup (after a short delay, off the launch path) and every three hours. */
 export function startGatewayLimitsRefresh(): void {

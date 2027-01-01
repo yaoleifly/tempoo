@@ -1981,6 +1981,54 @@
      "  ╭──────────────────────────╮\n  │ ❯                        │\n  ╰─────── Grok 4.7 (max) ─╯\n  Enter:send  │  Opt+Enter:newline"
     ]
    }
+  },
+  {
+   "name": "agent.start crash reports error instead of shell prompt",
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 100,
+     "argv": [
+      "zsh"
+     ],
+     "foreground": {
+      "name": "zsh",
+      "pid": 100,
+      "argv": [
+       "zsh"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 100,
+     "rows": 30
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t1",
+       "kind": "omp",
+       "args": [
+        "--auto-approve"
+       ]
+      }
+     ],
+     "onType": {
+      "t1": {
+       "screens": [
+        "╭─ ~/w\n╰─ omp --auto-approve\n963 | throw new Error(\n             ^\nerror: Failed to load pi_natives native addon for darwin-arm64.\n\n      at loadNative (/u/loader.js:963:12)\n\nBun v1.4.5 (macOS arm64)\n╭─ ~/w  ✘ 1\n╰─ "
+       ]
+      }
+     }
+    }
+   ],
+   "screens": {
+    "t1": [
+     "╭─ ~/w\n╰─ "
+    ]
+   }
   }
  ]
 }

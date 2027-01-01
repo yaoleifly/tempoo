@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,22 +15,15 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// provModelsCfg picks the models section's pieces for one card variant:
-// the four TSX copies differ in titles, spacing and which controls exist.
+// provModelsCfg is what differs in the models group from one kind of
+// provider to another.
 type provModelsCfg struct {
-	title      string
-	headerMb   float32
-	fetch      bool
-	manual     bool
-	manualPh   string
-	manualHint string
-	search     bool // search box (predefined / custom)
-	searchPh   string
-	loading    string
-	big        bool   // py-8 h-6 loader (else py-4 h-5 text-sm)
-	showing    string // "showing N" key
-	empty      bool   // noModelsAvailable block
-	plugin     bool
+	title  string
+	fetch  bool   // the provider lists its models itself
+	manual string // the id field's placeholder where one can be added by hand
+	search string // the search field's placeholder
+	empty  string // what to do while there are none
+	plugin bool   // its models come with its account
 }
 
 // provFiltered is filteredModels: valid available models plus orphaned
@@ -77,6 +71,7 @@ func (st *provState) provFiltered(prov *api.ProvConfig) []provModel {
 func (a *App) provSortAfresh(tab string) {
 	if tab == "providers" {
 		pageState[provState](&a.sw, "providers").sortAt = nil
+		provKeyRoutes.rows = map[string][]*provKeyRow{} // read again too
 	}
 }
 
@@ -112,7 +107,8 @@ func (st *provState) provCapsFor(id, mid string) provModel {
 	return nil
 }
 
-// provModelsSection is one card's models block.
+// provModelsSection is a provider's models: the ones it has, a switch each,
+// with what adds to them at the caption's end.
 func (a *App) provModelsSection(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, cfg provModelsCfg) {
 	id := prov.ID
 	loading := st.loadingMod[id]
@@ -126,134 +122,74 @@ func (a *App) provModelsSection(c *ui.Context, p *theme.Palette, st *provState, 
 		a.provFetchModels(st, id)
 	}
 	models := st.provFiltered(prov)
-	ui.Column(c.Key("models-" + id)).Children(func() {
-		ui.Row(c.Key("mh")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Margin(0, 0, cfg.headerMb, 0).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(sgIconX).Shrink(1).MinWidth(0).Children(func() {
-				sLabel(c, p, cfg.title)
-				if cfg.plugin && len(prov.AvailableModels) > 0 {
-					ui.Text(c, provT(cfg.showing, "num", len(models))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-				}
-			})
-			if cfg.fetch && a.provFetchBtn(c, p, loading) {
+	count := ""
+	if has {
+		// The whole list's numbers, whatever the search shows of it.
+		n := st.provModelCount(prov)
+		count = provT("settings.providersUi.modelsOn", "on", len(prov.Models), "total", n)
+	}
+	adding := cfg.manual != "" && (st.adding == id || !has && !cfg.fetch)
+	sGroupActs(c.Key("models-"+id), p, cfg.title, count, func() {
+		if cfg.manual != "" && (has || cfg.fetch) && sActText(c.Key("add"), p, btnGhost, siProvPlus, provT("settings.providersUi.add"), false) {
+			if st.adding == id {
+				st.adding = ""
+			} else {
+				st.adding, st.addFocus = id, id
+			}
+		}
+		if cfg.fetch {
+			icon := siProvRefreshCw
+			if loading {
+				icon = siProvLoader2
+			}
+			if mgBtn(c.Key("fetch"), p, btnOpt{V: btnGhost, Sm: true, Icon: icon, Spin: loading, Label: provT("settings.providersUi.fetch"), Disabled: loading}).
+				Height(sgActH).Clicked() && !loading {
 				a.provFetchModels(st, id)
 			}
-		})
-		if cfg.manual {
+		}
+	}, func() {
+		if hasErr {
+			provModelsError(c, p, merr)
+		}
+		if adding {
 			a.provManualAdd(c, p, st, prov, cfg)
 		}
-		if cfg.plugin {
-			a.provModelsLoading(c, p, cfg, loading)
-			provModelsError(c, p, cfg, hasErr, merr)
-			if has {
-				provSearchBox(c, p, &st.modelSearch, cfg.searchPh).Margin(0, 0, sgListItemPad, 0)
+		switch {
+		case has:
+			if cfg.search != "" {
+				a.provModelTools(c, p, st, prov, cfg, models)
 			}
-			switch {
-			case !loading && len(prov.AvailableModels) > 0:
-				ui.Row(c.Key("bulk")).Justify(ui.End).Margin(0, 0, sgIconX, 0).Children(func() {
-					a.provBulkLinks(c, p, st, prov, models)
-				})
-				a.provModelList(c, p, st, prov, models, false)
-			case !loading && !hasErr:
-				ui.Text(c, provT("settings.providersUi.noModelsConnectFirst")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+			a.provModelList(c, p, st, prov, models, !cfg.plugin)
+		case loading:
+			sLoadingRow(c.Key("loading"), p)
+		case adding, hasErr:
+		case cfg.plugin:
+			sEmptyRow(c.Key("empty"), p, provT("settings.providersUi.noModelsConnectFirst"), "")
+		default:
+			hint := cfg.empty
+			if hint == "" {
+				hint = provT("settings.providersUi.checkApiKeyHint")
 			}
-			return
-		}
-		if cfg.search && has {
-			provSearchBox(c, p, &st.modelSearch, cfg.searchPh).Margin(0, 0, sgListItemPad, 0)
-		}
-		a.provModelsLoading(c, p, cfg, loading)
-		provModelsError(c, p, cfg, hasErr, merr)
-		if !loading && has {
-			ui.Column(c.Key("list")).Gap(sgIconX).Children(func() {
-				ui.Row(c.Key("showing")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgIconX).Children(func() {
-					ui.Text(c, provT(cfg.showing, "num", len(models))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(1)
-					a.provBulkLinks(c, p, st, prov, models)
-				})
-				a.provModelList(c, p, st, prov, models, true)
-			})
-		}
-		if cfg.empty && !loading && !has && !hasErr {
-			ui.Column(c.Key("empty")).Padding(sgEmptyPadY, 0).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, provT("settings.providersUi.noModelsAvailable")).FontSize(textBody).LineHeight(lhSm).TextColor(p.MutedForeground)
-				ui.Text(c, provT("settings.providersUi.checkApiKeyHint")).Margin(sgTextY, 0, 0, 0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-			})
+			sEmptyRow(c.Key("empty"), p, provT("settings.providersUi.noModelsAvailable"), hint)
 		}
 	})
 }
 
-// provBulkLinks is the Select all · Invert pair over the shown models.
-func (a *App) provBulkLinks(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, models []provModel) {
-	if len(models) == 0 {
-		return
-	}
-	id := prov.ID
-	ui.Row(c.Key("bulk-links")).AlignItems(ui.Center).Gap(sgListItemPad).Shrink(0).Children(func() {
-		ui.Box(c.Key("b-all")).Children(func() {
-			if provTextLink(c, p, provT("settings.providersUi.selectAllModels"), false).Clicked() {
-				a.provBulkModels(st, id, models, false)
-			}
-		})
-		ui.Box(c.Key("b-inv")).Children(func() {
-			if provTextLink(c, p, provT("settings.providersUi.invertModels"), false).Clicked() {
-				a.provBulkModels(st, id, models, true)
-			}
+// provModelsError is why the models couldn't be read.
+func provModelsError(c *ui.Context, p *theme.Palette, e provModelsErr) {
+	ui.Column(c.Key("merr")).Children(func() {
+		sBlock(c, p, func() {
+			ui.Column(c).Gap(sgTextY).Children(func() {
+				ui.Text(c, e.msg).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).Wrap().Selectable()
+				if e.details != "" {
+					sDesc(c, p, e.details, 0).Selectable()
+				}
+			})
 		})
 	})
 }
 
-// provFetchBtn is the outline sm Fetch button (Download / spinning Loader2).
-func (a *App) provFetchBtn(c *ui.Context, p *theme.Palette, loading bool) bool {
-	icon := siProvDownload
-	if loading {
-		icon = siProvLoader2
-	}
-	b := mgBtn(c.Key("fetch"), p, btnOpt{V: btnOutline, Sm: true, Icon: icon, Spin: loading,
-		Label: provT("settings.providersUi.fetch"), Disabled: loading})
-	return b.Clicked() && !loading
-}
-
-// provSearchBox is the relative Search-icon Input (pl-10).
-func provSearchBox(c *ui.Context, p *theme.Palette, v *string, ph string) ui.Element {
-	box := ui.Box(c.Key("msearch"))
-	box.Children(func() {
-		provInput(c, p, v, ph).Padding(sgTextY, sgListItemPad, sgTextY, sgSearchInsetX)
-		ui.Icon(c, siProvSearch).Size(13, 13).TextColor(ui.Hex("#99a1af")).Absolute().Left(9.75).Top(8.125).PassThrough()
-	})
-	return box
-}
-
-func (a *App) provModelsLoading(c *ui.Context, p *theme.Palette, cfg provModelsCfg, loading bool) {
-	if !loading {
-		return
-	}
-	py, sz, fs := float32(13), float32(16.25), float32(textSm)
-	if cfg.big {
-		py, sz, fs = 26, 19.5, textBody
-	}
-	row := ui.Row(c.Key("loading")).Padding(py, 0).Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX)
-	row.Children(func() {
-		provSpinner(c, row, siProvRefreshCw, sz, ui.Hex("#99a1af"))
-		ui.Text(c, cfg.loading).FontSize(fs).LineHeight(lhSm).TextColor(spGray600)
-	})
-}
-
-func provModelsError(c *ui.Context, p *theme.Palette, cfg provModelsCfg, has bool, e provModelsErr) {
-	if !has {
-		return
-	}
-	py := float32(6.5)
-	if cfg.big {
-		py = 13
-	}
-	ui.Column(c.Key("merr")).Padding(py, 0).Children(func() {
-		ui.Text(c, provT("settings.providersUi.errorLabel")+" "+e.msg).FontSize(textSm).LineHeight(lhSm).TextColor(spRed600).Wrap()
-		if e.details != "" {
-			ui.Text(c, e.details).Margin(sgTextY, 0, 0, 0).FontSize(textXs).LineHeight(lhXs).TextColor(spRed500).Wrap()
-		}
-	})
-}
-
-// provManualAdd is the id / display name / Add row (mb-3) and its hint.
+// provManualAdd adds a model by its id.
 func (a *App) provManualAdd(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, cfg provModelsCfg) {
 	id := prov.ID
 	in := st.manual[id]
@@ -261,20 +197,36 @@ func (a *App) provManualAdd(c *ui.Context, p *theme.Palette, st *provState, prov
 		in = &[2]string{}
 		st.manual[id] = in
 	}
-	ui.Column(c.Key("manual")).Margin(0, 0, sgListItemPad, 0).Children(func() {
-		ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-			e1 := provInput(c.Key("mid"), p, &in[0], cfg.manualPh).Grow(1).Basis(0).MinWidth(0)
-			e2 := provInput(c.Key("mname"), p, &in[1], provT("settings.providersUi.displayNamePlaceholder")).Grow(1).Basis(0).MinWidth(0)
-			empty := strings.TrimSpace(in[0]) == ""
-			add := provIconBtn(c.Key("madd"), p, siProvPlus, 13, "", provT("settings.providersUi.add"), false, empty, 0, swControlH)
-			if empty {
-				add.Opacity(0.5)
+	w, _ := c.Size()
+	ui.Column(c.Key("manual")).Children(func() {
+		sBlock(c, p, func() {
+			row := ui.Row(c).Gap(sgIconX).AlignItems(ui.Center)
+			if w < provWideW {
+				row = ui.Column(c).Gap(sgIconX).AlignItems(ui.Stretch)
 			}
-			if e1.Submitted() || e2.Submitted() || (add.Clicked() && !empty) {
-				a.provAddManual(st, id)
+			row.Children(func() {
+				field := func(key string, v *string, ph string) ui.Element {
+					e := provInput(c.Key(key), p, v, ph)
+					if w >= provWideW {
+						e.Grow(1).Basis(0).MinWidth(0)
+					}
+					return e
+				}
+				e1 := field("mid", &in[0], cfg.manual)
+				if st.addFocus == id {
+					st.addFocus = ""
+					e1.AutoFocus()
+				}
+				e2 := field("mname", &in[1], provT("settings.providersUi.displayNamePlaceholder"))
+				empty := strings.TrimSpace(in[0]) == ""
+				if sButton(c.Key("madd"), p, btnOutlineSm, provT("settings.providersUi.add"), empty).Clicked() || !empty && (e1.Submitted() || e2.Submitted()) {
+					a.provAddManual(st, id)
+				}
+			})
+			if cfg.empty != "" {
+				sDesc(c.Key("hint"), p, cfg.empty, 0)
 			}
-		})
-		provHintText(c, p, cfg.manualHint)
+		}).Gap(sgFieldY)
 	})
 }
 
@@ -491,7 +443,7 @@ func (a *App) provFetchModels(st *provState, id string) {
 		a.update(func() {
 			st.loadingMod[id] = false
 			if err != nil {
-				e := provModelsErr{msg: err.Error()}
+				e := provModelsErr{msg: d6ErrText(err)}
 				var pe *api.ProvError
 				if errors.As(err, &pe) {
 					e.msg, e.details = pe.Message, pe.Details
@@ -541,43 +493,43 @@ func (a *App) provFetchModels(st *provState, id string) {
 
 // ---- VirtualModelsList ----
 
-// provModelList is VirtualModelsList: a bordered scroll of 48-tall rows;
-// a row off screen keeps its height and skips its content.
+// provModelRowH is a model's row: all of one height, so the ones out of
+// sight can be left empty.
+const provModelRowH = sgRowH
+
+// provModelList is a row a model; the page scrolls them.
 func (a *App) provModelList(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, models []provModel, options bool) {
-	_, wh := c.Size()
-	maxH := wh - 520
-	if maxH < 208 {
-		maxH = 208
+	if len(models) == 0 {
+		sEmptyRow(c.Key("nomatch"), p, provT("providers.noModelsFound"), "")
+		return
 	}
-	id := prov.ID
 	enabled := map[string]bool{}
 	for _, x := range prov.Models {
 		enabled[x] = true
 	}
-	ui.Scroll(c.Key("vlist-"+id)).MaxHeight(maxH).Radius(swCardRadius).Border(1, p.Border).Children(func() {
-		ui.Column(c).Children(func() {
-			for i, m := range models {
-				mid := provMID(m)
-				row := ui.Row(c.Key("row-"+mid)).Height(48).Padding(sgIconX, sgListItemPad).Gap(sgCardListGap).AlignItems(ui.Center)
-				if i < len(models)-1 {
-					row.BorderWidth(0, 0, 1, 0).BorderColor(p.Border)
-				}
-				hov := row.Hovered()
-				if hov {
-					row.Background(rowHover(p))
-				}
-				if !row.InView() {
-					row.Children(func() {})
-					continue
-				}
-				m := m
-				row.Children(func() { a.provModelRow(c, p, st, prov, m, mid, enabled[mid], hov, options) })
+	sgRowRule(c, p)
+	ui.Column(c.Key("vlist-" + prov.ID)).Children(func() {
+		for i, m := range models {
+			mid := provMID(m)
+			row := ui.Row(c.Key("row-"+mid)).Height(provModelRowH).Padding(0, sgCardPadX).Gap(sgInlineX).AlignItems(ui.Center)
+			if i > 0 {
+				row.BorderWidth(sgRule, 0, 0, 0).BorderColor(p.Border.Alpha(0.6))
 			}
-		})
+			if !row.InView() {
+				row.Children(func() {})
+				continue
+			}
+			shown := float32(0)
+			if row.Hovered() {
+				shown = 1
+			}
+			op := fadeValue(row, sItemActKey{}, shown, hoverDuration)
+			row.Children(func() { a.provModelRow(c, p, st, prov, m, mid, enabled[mid], options, op) })
+		}
 	})
 }
 
-func (a *App) provModelRow(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, m provModel, mid string, on, hov, options bool) {
+func (a *App) provModelRow(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, m provModel, mid string, on, options bool, op float32) {
 	id := prov.ID
 	caps := st.provCapsFor(id, mid)
 	manual := caps != nil && provBool(caps["isManual"])
@@ -585,97 +537,54 @@ func (a *App) provModelRow(c *ui.Context, p *theme.Palette, st *provState, prov 
 	if caps != nil {
 		badges = provCapBadges(provMap(caps["capabilities"]))
 	}
-	ui.Column(c).Grow(1).MinWidth(0).Gap(sgTextY).Children(func() {
-		ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-			name := provDisplayName(m)
-			label := ui.Text(c, name).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1)
+	name := provDisplayName(m)
+	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY).Children(func() {
+		label := ui.Text(c, name).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+		if name != mid {
+			label.Tooltip(mid)
+		}
+		if name == mid && len(badges) == 0 && !manual {
+			return
+		}
+		ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).MinWidth(0).Children(func() {
+			quiet := func(c *ui.Context, s string) ui.Element {
+				return ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1)
+			}
 			if name != mid {
-				label.Tooltip(mid)
+				quiet(c.Key("id"), mid).Font(theme.FontMono).Ellipsis("…").Shrink(1).MinWidth(0)
 			}
 			if manual {
-				ui.Box(c).Shrink(0).Height(13).Padding(0, sgTextY).Radius(999).Border(1, p.Border).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-					ui.Text(c, provT("settings.providersUi.manualBadge")).FontSize(10).FontWeight(600).LineHeight(1).TextColor(p.Foreground)
-				})
+				quiet(c.Key("manual"), provT("settings.providersUi.manualBadge")).Shrink(0)
 			}
-		})
-		ui.Row(c).Gap(sgTight).AlignItems(ui.Center).Children(func() {
 			for _, b := range badges {
 				if b.key == "context" {
-					ui.Text(c.Key(b.key), b.label).FontSize(10).LineHeight(1.4).TextColor(p.MutedForeground.Alpha(0.7)).Tooltip(b.tooltip)
+					quiet(c.Key(b.key), b.label).Shrink(0).Tooltip(b.tooltip)
 				} else if b.icon != nil {
-					ui.Icon(c.Key(b.key), b.icon).Size(9.75, 9.75).TextColor(p.MutedForeground.Alpha(0.7)).Tooltip(b.tooltip)
+					ui.Icon(c.Key(b.key), b.icon).Size(11, 11).Shrink(0).TextColor(p.MutedForeground.Alpha(0.8)).Tooltip(b.tooltip)
 				}
 			}
-			ui.Box(c).Grow(1)
-			ui.Text(c, mid).Font(theme.FontMono).FontSize(10).LineHeight(1.4).TextColor(p.MutedForeground.Alpha(0.5)).MaxLines(1).Shrink(1)
 		})
 	})
-	ui.Row(c).Shrink(0).Gap(sgTextY).AlignItems(ui.Center).Children(func() {
-		fav := id + ":" + mid
-		starred := false
-		for _, f := range a.favoriteModel {
-			if f == fav {
-				starred = true
+	ui.Row(c).Shrink(0).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
+		ui.Row(c.Key("acts")).Gap(sgTextY).AlignItems(ui.Center).Children(func() {
+			if manual && options && sItemDel(c.Key("del"), p, siProvTrash2, provT("common.delete"), op) {
+				a.provDeleteManual(st, id, mid)
 			}
-		}
-		tip := provT("chat.modelPicker.favorite")
-		if starred {
-			tip = provT("chat.modelPicker.unfavorite")
-		}
-		star := ui.ButtonBase(c.Key("star")).Size(19.5, 19.5).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(tip).Tooltip(tip)
-		sh := star.Hovered()
-		if sh {
-			star.Background(rowHover(p))
-		}
-		if !starred && !hov {
-			star.Opacity(0)
-		}
-		star.Children(func() {
-			col := p.MutedForeground
-			if sh {
-				col = p.Foreground
+			if sItemAct(c.Key("opts"), p, siProvSettings2, provT("settings.providersUi.providerOptionsTooltip"), op) {
+				a.provOpenOptions(st, id, m)
 			}
-			ic := siProvStar
-			if starred {
-				ic = provStarFilled
+			fav := id + ":" + mid
+			icon, tip, starOp := siProvStar, provT("chat.modelPicker.favorite"), op
+			if slices.Contains(a.favoriteModel, fav) {
+				icon, tip, starOp = provStarFilled, provT("chat.modelPicker.unfavorite"), 1
 			}
-			ui.Icon(c, ic).Size(11.375, 11.375).TextColor(col)
+			if sItemAct(c.Key("star"), p, icon, tip, starOp) {
+				a.provToggleFavorite(fav)
+			}
 		})
-		if star.Clicked() {
-			a.provToggleFavorite(fav)
-		}
-		if provRowIcon(c.Key("opts"), p, siProvSettings2, provT("settings.providersUi.providerOptionsTooltip"), false).Clicked() {
-			a.provOpenOptions(st, id, m)
-		}
-		if manual && options && provRowIcon(c.Key("del"), p, siProvTrash2, "", true).Clicked() {
-			a.provDeleteManual(st, id, mid)
-		}
 		if sSwitch(c.Key("sw"), p, mid, on) {
 			a.provToggleModel(st, id, mid, !on)
 		}
-	})
-}
-
-// provRowIcon is a h-6 w-6 ghost icon button (text-muted-foreground,
-// hover:text-foreground or hover:text-destructive).
-func provRowIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, tip string, destructive bool) ui.Element {
-	b := ui.ButtonBase(c).Size(19.5, 19.5).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(tip)
-	if tip != "" {
-		b.Tooltip(tip)
-	}
-	h := b.Hovered()
-	if h {
-		b.Background(rowHover(p))
-	}
-	return b.Children(func() {
-		col := p.MutedForeground
-		if h {
-			col = p.Foreground
-			if destructive {
-				col = p.Destructive
-			}
-		}
-		ui.Icon(c, icon).Size(11.375, 11.375).TextColor(col)
 	})
 }
 
@@ -726,6 +635,7 @@ type provOptsDlg struct {
 	extraBody  string
 	imageMode  string
 	err        string
+	more       bool           // Advanced is open
 	caps       map[string]any // editingCapabilities
 	auto       map[string]any // autoDetectedCapabilities
 	base       map[string]any // caps as shown before any edit
@@ -1015,6 +925,7 @@ func (a *App) provOpenOptions(st *provState, id string, model provModel) {
 			}
 		})
 	}()
+	d.more = len(strings.Fields(strings.Trim(d.json, "{} \n"))) > 0 || d.headers != "" || d.extraBody != ""
 }
 
 // provJSONObject validates an optional JSON object field.
@@ -1041,11 +952,13 @@ func (a *App) provSaveOptions(st *provState) {
 	if s := strings.TrimSpace(d.json); s != "" && s != "{}" && s != "{\n  \n}" {
 		var v any
 		if err := json.Unmarshal([]byte(s), &v); err != nil {
+			d.more = true
 			d.err = provT("settings.providersUi.invalidJson")
 			return
 		}
 		m, ok := v.(map[string]any)
 		if !ok {
+			d.more = true
 			d.err = provT("settings.providersUi.providerOptionsMustBeObject")
 			return
 		}
@@ -1056,8 +969,10 @@ func (a *App) provSaveOptions(st *provState) {
 		if err != nil {
 			var se *json.SyntaxError
 			if errors.As(err, &se) {
+				d.more = true
 				d.err = provT("settings.providersUi.invalidJsonHeaders")
 			} else {
+				d.more = true
 				d.err = provT("settings.providersUi.customHeadersMustBeObject")
 			}
 			return
@@ -1069,8 +984,10 @@ func (a *App) provSaveOptions(st *provState) {
 		if err != nil {
 			var se *json.SyntaxError
 			if errors.As(err, &se) {
+				d.more = true
 				d.err = provT("settings.providersUi.invalidJsonExtraBody")
 			} else {
+				d.more = true
 				d.err = provT("settings.providersUi.extraBodyMustBeObject")
 			}
 			return
@@ -1152,6 +1069,7 @@ func (a *App) provSaveOptions(st *provState) {
 		_, err := client.ProvUpdateModels(a.ctx, id, models, updated)
 		a.update(func() {
 			if err != nil {
+				d.more = true
 				d.err = provT("settings.providersUi.saveOptionsFailed")
 				return
 			}
@@ -1174,15 +1092,10 @@ func (a *App) provOptionsDialog(c *ui.Context, p *theme.Palette, st *provState) 
 		ptype = prov.Type
 	}
 	a.provDialog(c, p, "prov-options", &d.pres, &d.open, 416, func() {
-		provDialogTitle(c, p, siProvSettings2, provT("settings.providersUi.modelOptions"))
+		provDialogTitle(c, p, provT("settings.providersUi.modelOptions"))
+		ui.Text(c, provMID(d.model)).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap().Selectable()
 	}, func() {
-		ui.Column(c.Key("opts-body")).Padding(0, sgDialogPad, sgDialogPad, sgDialogPad).Gap(sgCardGap).Children(func() {
-			ui.Row(c).Gap(sgTextY).AlignItems(ui.Center).Wrap().Children(func() {
-				ui.Text(c, provT("settings.providersUi.configureOptionsFor")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-				ui.Box(c).Padding(0, sgTextY).Radius(radiusXs).Background(p.Muted).Children(func() {
-					ui.Text(c, provMID(d.model)).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
-				})
-			})
+		ui.Column(c.Key("opts-body")).Padding(0, sgDialogPad).Gap(sgCardGap).Children(func() {
 			a.provOptsCaps(c, p, d)
 			if provBool(d.caps["imageOutput"]) {
 				ui.Column(c.Key("imgmode")).Gap(sgIconX).Children(func() {
@@ -1198,46 +1111,35 @@ func (a *App) provOptionsDialog(c *ui.Context, p *theme.Palette, st *provState) 
 					ui.Text(c, provT("settings.providersUi.imageGenerationRequestModeHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
 				})
 			}
-			if ptype != "plugin" {
-				ui.Column(c.Key("pojson")).Gap(sgIconX).Children(func() {
-					sLabel(c, p, provT("settings.providersUi.providerOptionsJson"))
-					if provOptsArea(c.Key("json"), p, &d.json, "{\n  \"thinking\": { \"type\": \"disabled\" }\n}", 104).Changed() {
+			if ptype == "plugin" {
+				return
+			}
+			// What a model rarely needs: JSON sent along with its requests.
+			if sFoldLabel(c.Key("more"), p, provT("settings.advanced.title"), d.more, 0) {
+				d.more = !d.more
+			}
+			if !d.more {
+				return
+			}
+			area := func(key, label, hint string, v *string, ph string, h float32) {
+				ui.Column(c.Key(key + "-field")).Gap(sgIconX).Children(func() {
+					sLabel(c, p, label)
+					if provOptsArea(c.Key(key), p, v, ph, h).Changed() {
 						d.err = ""
 					}
-					if d.err != "" {
-						ui.Text(c, d.err).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive)
+					if hint != "" {
+						sHint(c, p, hint, 0)
 					}
-					ui.Row(c).Gap(sgTextY).AlignItems(ui.Center).Wrap().Children(func() {
-						provInfoText(c, p, provT("settings.providersUi.exampleLabel"))
-						ui.Text(c, `{ "thinking": { "type": "disabled" } }`).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-						provInfoText(c, p, provT("settings.providersUi.disableReasoningExampleHint"))
-					})
 				})
 			}
+			area("json", provT("settings.providersUi.providerOptionsJson"), "", &d.json, "{\n  \"thinking\": { \"type\": \"disabled\" }\n}", 104)
 			if ptype == "custom" {
-				ui.Column(c.Key("hjson")).Gap(sgIconX).Children(func() {
-					sLabel(c, p, provT("settings.providersUi.customHeadersJson"))
-					if provOptsArea(c.Key("headers"), p, &d.headers, "{\n  \"X-Custom-Header\": \"value\"\n}", 78).Changed() {
-						d.err = ""
-					}
-					provInfoText(c, p, provT("settings.providersUi.perModelHeadersHint"))
-				})
-				ui.Column(c.Key("ejson")).Gap(sgIconX).Children(func() {
-					sLabel(c, p, provT("settings.providersUi.extraBodyJson"))
-					if provOptsArea(c.Key("extra"), p, &d.extraBody, "{\n  \"chat_template_kwargs\": { \"enable_thinking\": false }\n}", 78).Changed() {
-						d.err = ""
-					}
-					ui.Row(c).Gap(sgTextY).AlignItems(ui.Center).Wrap().Children(func() {
-						mono := func(s string) {
-							ui.Text(c, s).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-						}
-						provInfoText(c, p, provT("settings.providersUi.extraBodyExampleBefore"))
-						mono(`{ "chat_template_kwargs": { "enable_thinking": false } }`)
-						provInfoText(c, p, provT("settings.providersUi.or"))
-						mono(`{ "reasoning_effort": "none" }`)
-						provInfoText(c, p, provT("settings.providersUi.extraBodyExampleAfter"))
-					})
-				})
+				area("headers", provT("settings.providersUi.customHeadersJson"), provT("settings.providersUi.perModelHeadersHint"),
+					&d.headers, "{\n  \"X-Custom-Header\": \"value\"\n}", 78)
+				area("extra", provT("settings.providersUi.extraBodyJson"), "", &d.extraBody, "{\n  \"chat_template_kwargs\": { \"enable_thinking\": false }\n}", 78)
+			}
+			if d.err != "" {
+				ui.Text(c.Key("err"), d.err).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).Wrap()
 			}
 		})
 	}, func() {
@@ -1254,8 +1156,8 @@ func (a *App) provOptionsDialog(c *ui.Context, p *theme.Palette, st *provState) 
 // bg-muted border rounded-md, focus ring.
 func provOptsArea(c *ui.Context, p *theme.Palette, v *string, ph string, h float32) ui.Element {
 	in := ui.TextAreaBase(c, v).Placeholder(ph).PlaceholderColor(p.MutedForeground.Alpha(0.6)).Height(h).
-		Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Padding(sgListItemPad).Radius(radiusMd).
-		Background(p.Muted).Border(1, p.Border)
+		Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Padding(sgListItemPad).Radius(swCardRadius).
+		Border(1, p.Border)
 	if in.Focused() {
 		in.InsetShadow(0, 0, 0, 2, p.Ring)
 	}
@@ -1283,11 +1185,11 @@ func (a *App) provOptsCaps(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 	}
 	muted := p.MutedForeground
 	ui.Column(c.Key("caps")).Gap(sgCardListGap).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Height(19.5).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Height(sgActH).Children(func() {
 			sLabel(c, p, provT("settings.providersUi.modelCapabilities"))
 			if differs {
 				label := provT("settings.providersUi.resetToDefault")
-				b := ui.ButtonBase(c.Key("reset")).Height(19.5).Padding(0, sgIconX).Radius(radiusMd).Gap(sgTextY).AlignItems(ui.Center).Label(label)
+				b := ui.ButtonBase(c.Key("reset")).Height(sgActH).Padding(0, sgIconX).Radius(mgBadgeRadius).Gap(sgTight).AlignItems(ui.Center).Label(label)
 				h := b.Hovered()
 				if h {
 					b.Background(rowHover(p))
@@ -1297,7 +1199,7 @@ func (a *App) provOptsCaps(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 					if h {
 						col = p.Foreground
 					}
-					ui.Icon(c, siProvRotateCcw).Size(9.75, 9.75).TextColor(col)
+					ui.Icon(c, siProvRotateCcw).Size(11, 11).TextColor(col)
 					ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(col)
 				})
 				if b.Clicked() {
@@ -1307,7 +1209,6 @@ func (a *App) provOptsCaps(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 				}
 			}
 		})
-		ui.Text(c, provT("settings.providersUi.overrideCapabilitiesHint")).FontSize(textXs).LineHeight(lhXs).TextColor(muted).Wrap()
 		type capRow struct {
 			key, label string
 			icon       *ui.SVG
@@ -1319,11 +1220,11 @@ func (a *App) provOptsCaps(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 			{"reasoning", provT("settings.providersUi.capReasoning"), siProvBrain},
 			{"embedding", provT("settings.providersUi.capEmbedding"), siProvDatabase},
 		}
-		ui.Grid(c.Key("capgrid")).Columns(2).Gap(sgCardListGap).Children(func() {
+		ui.Grid(c.Key("capgrid")).Columns(2).Gap(sgIconX).Children(func() {
 			for _, r := range rows {
-				ui.Row(c.Key(r.key)).AlignItems(ui.Center).Justify(ui.SpaceBetween).Padding(sgIconX).Radius(radiusMd).Background(p.Muted.Alpha(0.5)).Children(func() {
+				ui.Row(c.Key(r.key)).AlignItems(ui.Center).Justify(ui.SpaceBetween).Height(sgActH).Children(func() {
 					ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
-						ui.Icon(c, r.icon).Size(11.375, 11.375).TextColor(muted)
+						ui.Icon(c, r.icon).Size(12, 12).TextColor(muted)
 						ui.Text(c, r.label).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
 						if provEq(d.caps[r.key], d.auto[r.key]) && provBool(d.auto[r.key]) {
 							ui.Text(c, provT("settings.providersUi.autoSuffix")).FontSize(10).LineHeight(1.4).TextColor(muted.Alpha(0.6))
@@ -1403,7 +1304,7 @@ func (a *App) provOptsLevels(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 			for _, l := range levels {
 				on := provIdx(edit, l) >= 0
 				dis := on && len(edit) == 1
-				b := ui.ButtonBase(c.Key(l)).Height(22.75).Padding(0, sgInlineX).Radius(radiusMd).AlignItems(ui.Center).Label(provLevelLabels[l]).Disabled(dis)
+				b := ui.ButtonBase(c.Key(l)).Height(sgChipH).Padding(0, sgInlineX).Radius(mgBadgeRadius).AlignItems(ui.Center).Label(provLevelLabels[l]).Disabled(dis)
 				h := b.Hovered() && !dis
 				fg := muted
 				switch {
@@ -1468,5 +1369,50 @@ func (a *App) provOptsLevels(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 				})
 			})
 		}
+	})
+}
+
+// provModelCount is how many models a provider lists, one id once.
+func (st *provState) provModelCount(prov *api.ProvConfig) int {
+	seen := make(map[string]bool, len(prov.AvailableModels))
+	for _, m := range prov.AvailableModels {
+		if id := provMID(m); id != "" {
+			seen[id] = true
+		}
+	}
+	for _, id := range prov.Models {
+		seen[id] = true
+	}
+	return len(seen)
+}
+
+// provModelTools narrows the list, and switches what it then shows.
+func (a *App) provModelTools(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, cfg provModelsCfg, models []provModel) {
+	links := func() {
+		if len(models) == 0 {
+			return
+		}
+		ui.Row(c.Key("bulk")).Gap(sgTight).AlignItems(ui.Center).Shrink(0).Children(func() {
+			if sActText(c.Key("b-all"), p, btnGhost, nil, provT("settings.providersUi.selectAllModels"), false) {
+				a.provBulkModels(st, prov.ID, models, false)
+			}
+			if sActText(c.Key("b-inv"), p, btnGhost, nil, provT("settings.providersUi.invertModels"), false) {
+				a.provBulkModels(st, prov.ID, models, true)
+			}
+		})
+	}
+	w, _ := c.Size()
+	ui.Column(c.Key("tools")).Children(func() {
+		sBlock(c, p, func() {
+			ui.Row(c).Gap(sgStackY).AlignItems(ui.Center).Children(func() {
+				sSearchField(c.Key("msearch"), p, &st.modelSearch, cfg.search)
+				if w >= provWideW {
+					links()
+				}
+			})
+			if w < provWideW {
+				links()
+			}
+		}).Padding(sgRowPadY+sgTextY, sgCardPadX).Gap(sgFieldY)
 	})
 }

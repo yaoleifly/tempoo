@@ -10,8 +10,8 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// botRoomCreate is the room's "Create Bot…" dialog: a bot made here joins
-// the room it was made from. The member bar listed only bots that already
+// botRoomCreate is the room's "Create bot…" dialog: a bot made here joins
+// the room it was made from. The members list had only bots that already
 // were, so someone who wanted a new one in the room had to find Settings →
 // Bots, make it there and come back (X: @Tom75921632).
 type botRoomCreate struct {
@@ -32,7 +32,7 @@ func (a *App) botRoomCreateOpen(threadID string) {
 
 // botRoomCreateRun makes the bot — from template, or the name typed — and
 // adds it to the room. One that was made and could not join is offered by
-// the member bar like any other bot.
+// the members popover like any other bot.
 func (a *App) botRoomCreateRun(template string) {
 	rc, client := &a.bots.roomCreate, a.client
 	name, tid := strings.TrimSpace(rc.name), rc.threadID
@@ -52,7 +52,7 @@ func (a *App) botRoomCreateRun(template string) {
 		if err != nil {
 			a.update(func() {
 				if rc.threadID == tid {
-					rc.busy, rc.err = false, err.Error()
+					rc.busy, rc.err = false, d6ErrText(err)
 				}
 			})
 			return
@@ -61,13 +61,9 @@ func (a *App) botRoomCreateRun(template string) {
 		a.update(func() {
 			a.botPut(b)
 			if err != nil {
-				a.showError(err.Error())
+				a.showError(d6ErrText(err))
 			}
-			for i := range a.bots.rooms {
-				if room != nil && a.bots.rooms[i].ThreadID == room.ThreadID {
-					a.bots.rooms[i] = *room
-				}
-			}
+			a.botRoomPut(tid, room)
 			a.botsChanged()
 			if rc.threadID == tid {
 				rc.busy, rc.open = false, false
@@ -87,23 +83,23 @@ func (a *App) botRoomCreateDialog(c *ui.Context, p *theme.Palette, room *api.Bot
 		}
 	}
 	msgDialog(c, p, "bot-room-create", &rc.pres, rc.open, cancel, 400, func() {
-		g4DlgHeader(c, p, T("settings.bots.createBot", "Create Bot"), "")
-		ui.Column(c).Gap(9.75).Padding(6.5, 19.5).Children(func() {
-			in := g3Input(c.Key("name"), p, &rc.name, T("settings.bots.namePlaceholder", "Bot name (e.g. Designer)"))
+		g4DlgHeader(c, p, T("settings.bots.createBot", "Create bot"), "")
+		ui.Column(c).Gap(9.75).Padding(sgStep6, sgStep16).Children(func() {
+			in := g3Input(c.Key("name"), p, &rc.name, T("settings.bots.namePlaceholder", "Designer"))
 			if rc.pres.entering {
 				in.Focus()
 			}
-			role := g3Input(c.Key("role"), p, &rc.desc, T("settings.bots.rolePlaceholder", "Role / specialty"))
+			role := g3Input(c.Key("role"), p, &rc.desc, T("settings.bots.rolePlaceholder", "What it is good at"))
 			if in.Submitted() || role.Submitted() {
 				a.botRoomCreateRun("")
 			}
 			if len(a.bots.templates) > 0 {
 				ui.Column(c.Key("templates")).Gap(6.5).Margin(3.25, 0, 0, 0).Children(func() {
-					g4Xs(c, T("settings.bots.quickCreateTemplate", "Quick create from template:"), p.MutedForeground).TextAlign(ui.Start)
+					g4Xs(c, T("settings.bots.fromTemplate", "From a template"), p.MutedForeground).TextAlign(ui.Start)
 					ui.Row(c).Gap(6).Wrap().Children(func() {
 						for _, t := range a.bots.templates {
 							av := t.Avatar
-							if botChipButton(c.Key("tpl-"+t.ID), p, btnOutline, &av, t.Color, t.ID, "+ "+botTemplateLabel(t), rc.busy).Clicked() {
+							if botChipButton(c.Key("tpl-"+t.ID), p, btnOutline, &av, t.Color, t.ID, botTemplateLabel(t), rc.busy).Clicked() {
 								a.botRoomCreateRun(t.ID)
 							}
 						}
@@ -119,7 +115,7 @@ func (a *App) botRoomCreateDialog(c *ui.Context, p *theme.Palette, room *api.Bot
 				cancel()
 			}
 			off := rc.busy || strings.TrimSpace(rc.name) == ""
-			if g4Btn(c, p, g4B{v: g4Primary, label: T("settings.bots.createBot", "Create Bot"), disabled: off}).Clicked() {
+			if g4Btn(c, p, g4B{v: g4Primary, label: T("settings.bots.createBot", "Create bot"), disabled: off}).Clicked() {
 				a.botRoomCreateRun("")
 			}
 		})
@@ -169,16 +165,19 @@ func (a *App) botRoomModelLine(room *api.BotRoom, botID string) string {
 	return i18n.T("bots.room.modelDefault", "{{model}} · default model", "model", name)
 }
 
-// botRoomMemberTip is what a member's chip says under the pointer: who it
-// is and the model it speaks with.
-func (a *App) botRoomMemberTip(c *ui.Context, p *theme.Palette, chip ui.Element, room *api.BotRoom, m *api.BotRoomMember) {
+// botRoomMemberTip is what a member says under the pointer: its name when the
+// row has only its face, who it is, and what it speaks with.
+func (a *App) botRoomMemberTip(c *ui.Context, p *theme.Palette, chip ui.Element, room *api.BotRoom, m *api.BotRoomMember, name string) {
 	model, desc := a.botRoomModelLine(room, m.BotID), strings.TrimSpace(m.Description)
-	if model == "" && desc == "" {
+	if name == "" && model == "" && desc == "" {
 		return
 	}
 	ui.TooltipBase(c, chip, func(tip ui.Element) {
 		tipShadow(tip.MaxWidth(280).Padding(8, 10).Gap(3.25).Radius(radiusMd).Background(p.Popover).Border(1, p.Border), p)
 		tip.Children(func() {
+			if name != "" {
+				ui.Text(c, name).FontSize(textXs).LineHeight(lhXs).FontWeight(600).TextColor(p.Foreground)
+			}
 			if desc != "" {
 				ui.Text(c, desc).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(3).Ellipsis("…")
 			}

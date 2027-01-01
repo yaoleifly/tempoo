@@ -17,25 +17,20 @@ type n1TeamModelState struct {
 	pick    chModelPick
 }
 
-// n1TeamMaxW is max-w-md (28rem).
-const n1TeamMaxW = 28 * 13
-
-// n1TeamDefaultModel is 0af7f614's DefaultModelSection: chat.defaultModel,
-// the model a team-channel @alma answer and a background resume use when
-// the thread has none. Automatic clears it ("").
-func (a *App) n1TeamDefaultModel(c *ui.Context, p *theme.Palette, last bool) {
+// n1TeamDefaultModel is chat.defaultModel, the model a team-channel @alma
+// answer and a background turn use when the thread has none. Automatic
+// clears it ("").
+func (a *App) n1TeamDefaultModel(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
 	st := &a.n1.team
 	if !st.asked && a.client != nil {
 		st.asked, st.loading = true, true
 		a.chFetchModels(func(opts []chModelOpt) { st.models, st.loading = opts, false })
 	}
-	body := func() {
-		ui.Column(c).MaxWidth(n1TeamMaxW).Children(func() { a.n1TeamModelCombo(c, p, st) })
-		ui.Text(c, T("team.settings.defaultModelHint", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
-			TextAlign(ui.Start).Margin(sgFieldY, 0, 0, 0)
-	}
-	teamSection(c.Key("n1-s-defmodel"), p, last, T("team.settings.defaultModel", "Default model"), "", nil, body)
+	sRow(c.Key("n1-s-defmodel"), p, T("team.settings.defaultModel", "Default model"), T("team.settings.defaultModelHint", ""),
+		func() {
+			ui.Column(c).Width(sTextW).Children(func() { a.n1TeamModelCombo(c, p, st) })
+		})
 }
 
 // n1TeamModelCombo is AgentModelSelector without the effort select (the
@@ -63,13 +58,7 @@ func (a *App) n1TeamModelCombo(c *ui.Context, p *theme.Palette, st *n1TeamModelS
 		picked = &opts[len(opts)-1]
 	}
 	if st.loading && len(opts) == 1 {
-		b := ui.ButtonBase(c.Key("n1-tm-loading")).Height(swControlH).Padding(0, sgInputPadX).Gap(sgIconX).Radius(swCardRadius).AlignItems(ui.Center).
-			Label(T("common.loading", "Loading...")).Disabled(true)
-		agOutlineLook(b, p)
-		b.Children(func() {
-			g2Spinner(c, b, 13, p.Foreground)
-			agText(c, T("common.loading", "Loading..."), textSm, 400, 16.25, p.MutedForeground)
-		})
+		mgPick(c, p, "n1-tm-loading", pickOpt{label: T("common.loading", "Loading…"), empty: true, spin: true, disabled: true})
 		return
 	}
 	effective := value
@@ -80,25 +69,8 @@ func (a *App) n1TeamModelCombo(c *ui.Context, p *theme.Palette, st *n1TeamModelS
 	if picked != nil {
 		display = picked.label
 	}
-	trig := ui.ButtonBase(c.Key("n1-tm-trigger")).Height(swControlH).Padding(0, sgInputPadX).Gap(sgIconX).Radius(swCardRadius).
-		Border(1, p.Input).AlignItems(ui.Center).Label(display).Disabled(st.loading)
-	if p.Dark {
-		bg := p.Input.Alpha(0.3)
-		if trig.Hovered() {
-			bg = p.Input.Alpha(0.5)
-		}
-		trig.Background(bg)
-	}
-	tfg := p.Foreground.Alpha(0.8)
-	if trig.Hovered() {
-		tfg = p.Foreground
-	}
-	tfg = fadeColor(trig, fgKey{}, tfg, hoverDuration)
-	trig.Children(func() {
-		agText(c, display, textXs, 500, 13, tfg).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0).TextAlign(ui.Start)
-		ui.Icon(c, siChevronDown).Size(13, 13).Shrink(0).TextColor(tfg).Opacity(0.4)
-	})
 	pk := &st.pick
+	trig := mgPick(c, p, "n1-tm-trigger", pickOpt{label: display, open: pk.open, disabled: st.loading})
 	if trig.Clicked() {
 		pk.open = !pk.open
 		if pk.open {
@@ -106,7 +78,7 @@ func (a *App) n1TeamModelCombo(c *ui.Context, p *theme.Palette, st *n1TeamModelS
 		}
 	}
 	a.modelTip(c, p, trig, "team", picked, pk.open) // model_tip.go
-	a.chModelPopover(c, p, pk, trig, opts, effective, T("settings.agents.searchModels", "Search models..."), T("settings.agents.noModels", "No models found"),
+	a.chModelPopover(c, p, pk, trig, opts, effective, T("settings.agents.searchModels", "Search models…"), T("settings.agents.noModels", "No models found"),
 		func(v string) {
 			if v == agInherit {
 				v = ""

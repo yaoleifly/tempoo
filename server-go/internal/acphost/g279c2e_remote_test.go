@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/acpsession"
@@ -12,7 +13,7 @@ import (
 )
 
 // Node's remoteAcpAgentScript and remoteAcpSshCommand for the same inputs.
-const g279c2eNode = `["export A='it'\\''s' B='x y'; cd '/srv/a b' || { echo 'alma: the project folder is not on the host: /srv/a b' >&2; exit 97; }; exec sh -lc 'exec '\\''codex-acp'\\'' '\\''--x=it'\\''\\'\\'''\\''s'\\'' '\\''-v'\\'' 1>&3 3>&-' 3>&1 1>&2","cd \"$HOME\"/'proj' || { echo 'alma: the project folder is not on the host: ~/proj' >&2; exit 97; }; exec sh -lc 'exec '\\''claude-code-acp'\\'' 1>&3 3>&-' 3>&1 1>&2","sh -c 'echo '\\''hi'\\'''"]`
+const g279c2eNode = `["IFS= read -r alma_env && eval \"$alma_env\"; unset alma_env; cd '/srv/a b' || { echo 'alma: the project folder is not on the host: /srv/a b' >&2; exit 97; }; exec sh -lc 'exec '\\''codex-acp'\\'' '\\''--x=it'\\''\\'\\'''\\''s'\\'' '\\''-v'\\'' 1>&3 3>&-' 3>&1 1>&2","cd \"$HOME\"/'proj' || { echo 'alma: the project folder is not on the host: ~/proj' >&2; exit 97; }; exec sh -lc 'exec '\\''claude-code-acp'\\'' 1>&3 3>&-' 3>&1 1>&2","sh -c 'echo '\\''hi'\\'''"]`
 
 func g279c2eS(s string) *string { return &s }
 
@@ -25,6 +26,16 @@ func TestG279c2eRemoteScript(t *testing.T) {
 	env := map[string]*string{"A": g279c2eS("it's"), "B": g279c2eS("x y"), "bad-name": g279c2eS("z"), "U": nil}
 	if got := remoteAgentScript("/srv/a b", "codex-acp", []string{"--x=it's", "-v"}, env); got != want[0] {
 		t.Errorf("script\n got %s\nwant %s", got, want[0])
+	}
+	if got, want := remoteEnvLine(env), "export A='it'\\''s' B='x y'\n"; got != want {
+		t.Errorf("env line\n got %s\nwant %s", got, want)
+	}
+	if got, want := remoteEnvLine(map[string]*string{"A": g279c2eS("it's"), "B": g279c2eS("x\ny")}),
+		`alma_nl=$(printf '\nx'); alma_nl=${alma_nl%x}; export A='it'\''s' B='x'"$alma_nl"'y'`+"\n"; got != want {
+		t.Errorf("env line\n got %s\nwant %s", got, want)
+	}
+	if got := remoteEnvLine(map[string]*string{"bad-name": g279c2eS("z"), "U": nil}); got != "" {
+		t.Errorf("env line of nothing: %q", got)
 	}
 	if got := remoteAgentScript("~/proj", "claude-code-acp", nil, nil); got != want[1] {
 		t.Errorf("script\n got %s\nwant %s", got, want[1])
@@ -79,6 +90,11 @@ func TestG279c2eRemoteConfig(t *testing.T) {
 	}
 	if c.Cwd != "/srv/proj" || c.SpawnCwd != home || len(c.AdditionalDirectories) != 1 {
 		t.Errorf("cwd %q spawn %q dirs %q", c.Cwd, c.SpawnCwd, c.AdditionalDirectories)
+	}
+	// The env goes over stdin: every process list shows a command line
+	// (X: @AHkyQJpDsSME0iw).
+	if c.StdinFirst != "export FOO='1'\n" || strings.Contains(c.Args[4], "FOO") {
+		t.Errorf("stdin first %q, args %q", c.StdinFirst, c.Args)
 	}
 	if v := c.APIProviderEnv["FOO"]; v == nil || *v != "1" {
 		t.Errorf("env %v", c.APIProviderEnv)

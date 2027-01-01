@@ -36,9 +36,6 @@ func x2NumStepped(in ui.Element, lo, hi float64, draft func(string)) (float64, b
 	return fa2NumStepped(in, lo, hi, 1, draft) // fa2_numstep.go
 }
 
-// x2Inf is an unbounded step limit.
-var x2Inf = math.Inf(1)
-
 // x2PlNumStep is x2NumStepped over a plugin setting's minimum / maximum.
 func x2PlNumStep(in ui.Element, prop api.PLConfigProp, draft func(string)) (float64, bool) {
 	lo, hi := math.Inf(-1), math.Inf(1)

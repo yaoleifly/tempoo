@@ -171,9 +171,9 @@ func (a *App) hdsPollOngoing(sel hdsSel) {
 			h.busy = false
 			switch {
 			case err != nil:
-			case r.Status == 404 || (r.OK && r.JSON == nil):
+			case hdsNoRoute(r):
 				h.off = true // an older Alma
-			case r.OK:
+			case r.OK && r.JSON != nil:
 				h.byPane = hdOgParseAll(r.JSON)
 			}
 		})
@@ -842,20 +842,23 @@ func (a *App) hdcOngoingEditor(c *ui.Context, p *theme.Palette, anchor ui.Elemen
 	})
 }
 
-// hdsOngoingMark is the row's mark: ◎ for a goal at work, amber ⏸ for one
-// held, ↻ and the next run for a loop.
-func (a *App) hdsOngoingMark(c *ui.Context, p *theme.Palette, host, pane string) bool {
+// hdsRowOngoing is what a row's mark tells of its chat: a goal at work or
+// held, a loop; nil for neither.
+func (a *App) hdsRowOngoing(host, pane string) (g *hdOgGoal, l *hdOgLoop) {
 	o, ok := a.hdOgFor(host, pane)
 	if !ok {
-		return false
+		return nil, nil
 	}
-	g, l := o.Goal, o.Loop
+	g, l = o.Goal, o.Loop
 	if g != nil && !g.active() && !g.held() {
 		g = nil // met or failed: the chat itself says so
 	}
-	if g == nil && l == nil {
-		return false
-	}
+	return g, l
+}
+
+// hdsOngoingMark is the row's mark: ◎ for a goal at work, amber ⏸ for one
+// held, ↻ and the next run for a loop.
+func hdsOngoingMark(c *ui.Context, p *theme.Palette, g *hdOgGoal, l *hdOgLoop) {
 	now := time.Now()
 	ink := p.MutedForeground.Alpha(.85)
 	ui.Row(c.Key("og-mark")).Shrink(0).AlignItems(ui.Center).Gap(3.25).Height(16).Children(func() {
@@ -877,5 +880,4 @@ func (a *App) hdsOngoingMark(c *ui.Context, p *theme.Palette, host, pane string)
 			ui.Icon(c, luTarget).Size(11, 11).TextColor(ink).Shrink(0).Label(i18n.T("herdr.ongoing.goal", "Goal"))
 		}
 	})
-	return true
 }

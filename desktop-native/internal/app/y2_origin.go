@@ -77,8 +77,6 @@ type y2State struct {
 	skillStage, skillMsg string
 	memStage, memMsg     string
 
-	retrying string // retryingMessageId (y2_retry.go)
-
 	waitAsked time.Time // the turn (its start) y2WaitNote asked the context size for
 }
 
@@ -122,6 +120,7 @@ func (a *App) y2SetInfo(info *y2CompactionInfo) {
 // indicator. Runs on the UI thread, beside cvOnEvent.
 func (a *App) y2OnEvent(ev api.Event) {
 	a.y2UpstreamRetryOnEvent(ev)
+	a.redoOnEvent(ev) // y2_retry.go
 	switch ev.Type {
 	case "generating_snapshot", "context_compaction_started", "context_compacted",
 		"tool_analysis_progress", "skill_analysis_progress", "memory_retrieval_progress",
@@ -200,12 +199,10 @@ func (a *App) y2OnEvent(ev api.Event) {
 		// Stages clear when a turn really finishes (postmortem/012).
 		if d.ID == id && id != "" && !d.IsGenerating && d.Reason != "reset" {
 			a.y2ClearStages()
-			a.y2RetryDone()
 		}
 	case "generation_error", "error":
 		if t := ev.ThreadID(); t == "" || t == id {
 			a.y2ClearStages()
-			a.y2RetryDone()
 		}
 	}
 }
@@ -250,7 +247,7 @@ func (a *App) y2TypingFooter(c *ui.Context, p *theme.Palette, ts *threadState, m
 		retry = a.y2RetryFor(ts.id)
 	}
 	// (localIsLoading || retryingMessageId) && the last visible is the user's
-	retrying := cur && a.y2.retrying != ""
+	retrying := a.redoWaiting(ts)
 	waiting := (generating || retrying) && len(msgs) > 0 && msgs[len(msgs)-1].Role() == "user"
 	if !waiting && retry == nil && !(cur && (a.cv.compacting || a.y2.info != nil)) {
 		return

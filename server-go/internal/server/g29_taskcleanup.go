@@ -3,7 +3,7 @@ package server
 // G29: Node's startup cleanup of the agent tasks a restart cut off, done by
 // Go at a launch that leaves Node idle. A Node starting now would, as
 // taskManager.ts loads (before its database opens), mark every running,
-// created or resumed record of tasks.json completed with the "Process
+// created or resumed record of tasks.json failed with the "Process
 // terminated on app restart" failure and persist the file; once its
 // database opened, settleCutOffCrewRuns (agentCrewService.ts, 530f4837a) fails every queued or running crew run
 // that is not live. Until Node first started, such a file made idle
@@ -80,7 +80,7 @@ func settleTaskZombies(now time.Time) (ids []string, ok bool, err error) {
 		res.Append("result", "")
 		res.Append("error", taskCutOffError)
 		res.Append("completedAt", completedAt)
-		t.Set("status", "completed")
+		t.Set("status", "failed")
 		t.Set("result", res)
 		ids = append(ids, keys[i])
 	}

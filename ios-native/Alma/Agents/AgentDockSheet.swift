@@ -1,6 +1,6 @@
 // The herdr chat's dock (AgentDockModel) as a sheet, laid out as a thread's
-// WorkspaceSheet: a segmented picker over Files · Changes · Git · Terminal
-// · Outputs.
+// WorkspaceSheet: Files · Changes · Git · Terminal · Outputs, in the bar
+// where they fit (Design/SectionBar.swift).
 
 import SwiftUI
 
@@ -69,16 +69,7 @@ struct AgentDockSheet: View {
                 case .outputs: AgentDockOutputs(model: model)
                 }
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                Picker("Section", selection: $tab) {
-                    ForEach(tabs, id: \.self) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, Theme.Spacing.gutter)
-                .padding(.top, 6)
-                .padding(.bottom, 8)
-                .background(Theme.Surface.background)
-            }
+            .sectionBar($tab, tabs: tabs, label: \.label)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

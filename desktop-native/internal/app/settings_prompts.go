@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -225,31 +226,22 @@ func (a *App) settingsPrompts(c *ui.Context, p *theme.Palette) {
 	if g3Mounted(page) || !st.asked {
 		a.promptsLoad(st)
 	}
+	count := ""
+	if len(st.local) > 0 {
+		count = strconv.Itoa(len(st.local))
+	}
 	page.Children(func() {
-		if !st.loaded {
-			sgBlock(c, func() {
-				ui.Column(c).Padding(sgEmptyPadY, 0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, T("common.loading", "Loading...")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-				})
-			})
-			return
-		}
-		sCard(c.Key("prompts"), p, func() {
-			ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgInlineX).Children(func() {
-				ui.Column(c).Children(func() {
-					sH3(c, p, T("settings.prompts.title", "Prompts"), 0)
-					sDesc(c, p, T("settings.prompts.description", ""), 0).Margin(sgTight, 0, 0, 0)
-				})
-				if g3SmallIconButton(c, p, true, siPromptsPlus, 13, T("settings.prompts.add", "Add Prompt"), false).Clicked() {
-					a.promptsOpen(st, nil)
-				}
-			})
-			if len(st.local) == 0 {
-				ui.Column(c).Padding(sgEmptyPadY, 0).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, T("settings.prompts.noPrompts", "No prompts yet")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-					ui.Text(c, T("settings.prompts.addFirst", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(sgTight, 0, 0, 0)
-				})
-			} else {
+		sGroupActs(c.Key("prompts"), p, T("settings.prompts.title", "Prompts"), count, func() {
+			if sActText(c.Key("prompts-add"), p, btnGhost, siPromptsPlus, T("settings.prompts.add", "Add prompt"), false) {
+				a.promptsOpen(st, nil)
+			}
+		}, func() {
+			switch {
+			case !st.loaded:
+				sLoadingRow(c, p)
+			case len(st.local) == 0:
+				sEmptyRow(c, p, T("settings.prompts.noPrompts", "No prompts yet"), T("settings.prompts.description", ""))
+			default:
 				a.promptsList(c, p, st)
 			}
 		})
@@ -257,78 +249,54 @@ func (a *App) settingsPrompts(c *ui.Context, p *theme.Palette) {
 	a.promptsDialogs(c, p, st)
 }
 
+// promptsList is the prompts in the order the chat's / menu has them,
+// which dragging a row by its grip changes.
 func (a *App) promptsList(c *ui.Context, p *theme.Palette, st *promptsState) {
-	edge, hoverBg, dragBg := ui.Hex("#e5e7eb"), ui.Hex("#f9fafb"), ui.Hex("#f3f4f6")
-	grip, gripHover, mono := ui.Hex("#99a1af"), ui.Hex("#4a5565"), ui.Hex("#99a1af")
-	red, redHover, redBg := ui.Hex("#b37c77"), ui.Hex("#a46f67"), ui.Hex("#fef2f2")
-	if p.Dark {
-		edge, hoverBg, dragBg = ui.Hex("#404040"), ui.Hex("#262626").Alpha(0.5), ui.Hex("#262626")
-		gripHover = ui.Hex("#d1d5dc")
-		redBg = ui.Hex("#3e1f1c").Alpha(0.2)
-	}
 	anyDragging := false
 	// over is the row the dragged one is over, moved to after the rows:
 	// moving it inside the loop shifted the rows still to come, so one was
 	// built twice under one key and the page fell over mid-drag, losing
 	// the drag (Discord: humorce).
 	over := ""
-	ui.Column(c).Gap(sgIconX).Children(func() {
-		for _, pr := range slices.Clone(st.local) {
-			row := ui.Row(c.Key("prompt-"+pr.ID)).Gap(sgListItemPad).Padding(sgListItemPad).AlignItems(ui.Start).Radius(sgRadius).
-				Border(sgRule, edge).Drag(promptsDrag(pr.ID)).Label(pr.Name)
-			if row.Dragging() {
-				anyDragging = true
-				if st.dragID == "" {
-					// handleDragStart
-					st.dragID = pr.ID
-					st.initial = st.initial[:0]
-					for _, q := range st.local {
-						st.initial = append(st.initial, q.ID)
-					}
+	for _, pr := range slices.Clone(st.local) {
+		row := sItemRow(c, p, "prompt-"+pr.ID, sItem{
+			lead: func() {
+				ui.Box(c).Shrink(0).Cursor(ui.CursorGrab).Children(func() {
+					ui.Icon(c, siPromptsGripVertical).Size(16, 16).TextColor(p.MutedForeground.Alpha(0.6))
+				})
+			},
+			name: pr.Name, sub: oneLine(pr.Content),
+			acts: func(op float32) {
+				if sItemAct(c, p, siPromptsPencil, i18n.T("settings.prompts.edit", "Edit prompt"), op) {
+					a.promptsOpen(st, &pr)
+				}
+				if sItemDel(c, p, siPromptsTrash2, i18n.T("settings.prompts.delete", "Delete prompt"), op) {
+					st.deleteID = pr.ID
+				}
+			},
+		}).Drag(promptsDrag(pr.ID)).Label(pr.Name)
+		if row.Dragging() {
+			anyDragging = true
+			if st.dragID == "" {
+				// handleDragStart
+				st.dragID = pr.ID
+				st.initial = st.initial[:0]
+				for _, q := range st.local {
+					st.initial = append(st.initial, q.ID)
 				}
 			}
-			// handleDragOver: the dragged row takes this row's place.
-			if v, ok := ui.DragOver[promptsDrag](row); ok && st.dragID == string(v) {
-				over = pr.ID
-			}
-			if _, ok := ui.Drop[promptsDrag](row); ok && st.dragID != "" {
-				a.promptsDragFinish(st)
-			}
-			switch {
-			case st.dragID == pr.ID:
-				row.Background(dragBg).Opacity(0.5)
-			case row.Hovered():
-				row.Background(hoverBg)
-			}
-			row.Transition(colorFade(hoverDuration))
-			pr := pr
-			row.Children(func() {
-				gb := ui.Box(c).Padding(sgTextY, 0, 0, 0).Shrink(0).Cursor(ui.CursorGrab)
-				gc := grip
-				if gb.Hovered() {
-					gc = gripHover
-				}
-				gc = fadeColor(gb, fgKey{}, gc, hoverDuration)
-				gb.Children(func() { ui.Icon(c, siPromptsGripVertical).Size(16, 16).TextColor(gc) })
-				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-					ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, pr.Name).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-						ui.Text(c, "/prompts:"+pr.Name).FontSize(textXs).LineHeight(lhXs).Font(theme.FontMono).TextColor(mono)
-					})
-					ui.Text(c, oneLine(pr.Content)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
-						Margin(sgTight, 0, 0, 0).MaxLines(2)
-				})
-				ui.Row(c).Gap(sgTight).AlignItems(ui.Center).Shrink(0).Children(func() {
-					if g3GhostIcon(c, p, siPromptsPencil, 13, i18n.T("settings.prompts.edit", "Edit Prompt"), p.Foreground, p.Foreground, p.Muted.Alpha(0.5)).Clicked() {
-						a.promptsOpen(st, &pr)
-					}
-					if g3GhostIcon(c, p, siPromptsTrash2, 13, i18n.T("settings.prompts.delete", "Delete Prompt"), red, redHover, redBg).Clicked() {
-						st.deleteID = pr.ID
-					}
-				})
-			})
 		}
-	})
+		// handleDragOver: the dragged row takes this row's place.
+		if v, ok := ui.DragOver[promptsDrag](row); ok && st.dragID == string(v) {
+			over = pr.ID
+		}
+		if _, ok := ui.Drop[promptsDrag](row); ok && st.dragID != "" {
+			a.promptsDragFinish(st)
+		}
+		if st.dragID == pr.ID {
+			row.Background(p.Muted).Opacity(0.5)
+		}
+	}
 	if st.dragID != "" && over != st.overID {
 		st.overID = over
 		at := func(id string) int { return slices.IndexFunc(st.local, func(q api.Prompt) bool { return q.ID == id }) }
@@ -358,9 +326,9 @@ func (a *App) promptsDialogs(c *ui.Context, p *theme.Palette, st *promptsState) 
 	// Add/Edit: Escape and the backdrop only close it (onOpenChange);
 	// Cancel and Save also reset the form.
 	g3Dialog(c, p, "prompts-edit", &st.dlg, st.dialogOpen, func() { st.dialogOpen = false }, func() {
-		title := T("settings.prompts.add", "Add Prompt")
+		title := T("settings.prompts.add", "Add prompt")
 		if st.editing != nil {
-			title = T("settings.prompts.edit", "Edit Prompt")
+			title = T("settings.prompts.edit", "Edit prompt")
 		}
 		g3DialogHeader(c, p, title)
 		// A long prompt must not push Cancel and Save out of the window:
@@ -370,7 +338,7 @@ func (a *App) promptsDialogs(c *ui.Context, p *theme.Palette, st *promptsState) 
 		_, wh := c.Size()
 		lines := max(3, int((wh*0.9-promptsDialogChrome)/(textSm*lhSm)))
 		ui.Scroll(c.Key("prompt-body")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
-			ui.Column(c).Padding(0, sgDialogPad).Gap(sgStackY).Children(func() {
+			ui.Column(c).Padding(sgStep6, sgDialogPad).Gap(sgStackY).Children(func() {
 				ui.Column(c).Children(func() {
 					label(T("settings.prompts.name", "Name"))
 					before := st.name
@@ -389,7 +357,7 @@ func (a *App) promptsDialogs(c *ui.Context, p *theme.Palette, st *promptsState) 
 					}
 				})
 				if st.err != "" {
-					ui.Text(c, st.err).FontSize(textSm).LineHeight(lhSm).TextColor(ui.Hex("#b37c77"))
+					ui.Text(c, st.err).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive)
 				}
 			})
 		})
@@ -404,7 +372,7 @@ func (a *App) promptsDialogs(c *ui.Context, p *theme.Palette, st *promptsState) 
 	})
 
 	g3Dialog(c, p, "prompts-delete", &st.del, st.deleteID != "", func() { st.deleteID = "" }, func() {
-		g3DialogHeader(c, p, T("settings.prompts.delete", "Delete Prompt"))
+		g3DialogHeader(c, p, T("settings.prompts.delete", "Delete prompt"))
 		ui.Column(c).Padding(sgIconX, sgDialogPad).Children(func() {
 			col := ui.Hex("#4a5565")
 			if p.Dark {

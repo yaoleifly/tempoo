@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -38,7 +39,7 @@ type secSState struct {
 const (
 	secSDlgKey = "secS-dialog"
 	secSDelKey = "secS-delete"
-	secSAmber  = "#fe9a00" // text-amber-500
+	secSAmber  = "#b08a5b" // a quiet amber
 )
 
 func (a *App) secSLoad(st *secSState) {
@@ -64,99 +65,65 @@ func (a *App) settingsSecrets(c *ui.Context, p *theme.Palette) {
 	if !st.loaded && !st.loading {
 		a.secSLoad(st)
 	}
+	count := ""
+	if len(st.list) > 0 {
+		count = strconv.Itoa(len(st.list))
+	}
 	sgStack(c, func() {
-		sgInset(c, func() {
-			ui.Column(c).Gap(sgStackY).Children(func() {
-				ui.Column(c).Gap(sgTextY).Children(func() {
-					ui.Text(c, T("settings.secrets.title", "Secrets")).FontSize(13).FontWeight(500).LineHeight(1.5).TextColor(p.Foreground)
-					ui.Text(c, T("settings.secrets.description", "")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-				})
-				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgRowGapX).Children(func() {
-					ui.Text(c, T("settings.secrets.cliHint", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(1)
-					if secSAddButton(c, p, T("settings.secrets.add", "Add secret")).Clicked() {
-						st.editing, st.name, st.value, st.note, st.env, st.show = "", "", "", "", true, false
-						st.dlgOpen = true
-					}
-				})
-			})
+		sGroupActs(c, p, T("settings.secrets.title", "Secrets"), count, func() {
+			if sActText(c.Key("secS-add"), p, btnGhost, siSecPlus, T("settings.secrets.add", "Add secret"), false) {
+				st.editing, st.name, st.value, st.note, st.env, st.show = "", "", "", "", true, false
+				st.dlgOpen = true
+			}
+		}, func() {
+			switch {
+			case !st.loaded && len(st.list) == 0 && a.client != nil:
+				sLoadingRow(c, p)
+			case len(st.list) == 0:
+				sEmptyRow(c, p, T("settings.secrets.empty", "No secrets yet"),
+					T("settings.secrets.emptyHint", "Tokens agents can use as $NAME. Alma never shows them again."))
+			}
+			for i := range st.list {
+				a.secSRow(c, p, st, st.list[i])
+			}
 		})
-		if len(st.list) == 0 {
-			sgCardBox(c, p).Padding(sgEmptyPadY, sgCardPadX).Gap(sgIconX).AlignItems(ui.Center).
-				BorderStyle(ui.BorderDashed).Background(ui.Transparent).NoShadow().Children(func() {
-				ui.Icon(c, siSec16KeyRound).Size(20, 20).TextColor(p.MutedForeground)
-				ui.Text(c, T("settings.secrets.empty", "No secrets yet.")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-			})
-		} else {
-			sgCardBox(c, p).Children(func() {
-				for i := range st.list {
-					if i > 0 {
-						sgRuleLine(c, p)
-					}
-					a.secSRow(c, p, st, st.list[i])
-				}
-			})
-		}
 	})
 	a.secSDialog(c, p, st)
 	a.secSDelete(c, p, st)
 	a.dataSToaster(c, p)
 }
 
-// secSAddButton is Button size="sm" className="gap-1.5" with a Plus.
-func secSAddButton(c *ui.Context, p *theme.Palette, label string) ui.Element {
-	return mgBtn(c.Key("secS-add"), p, btnOpt{V: btnPrimary, Sm: true, Icon: siSecPlus, Label: label}).Shrink(0)
-}
-
+// secSRow is a secret: its name over its note, and whether agents' shells
+// get it.
 func (a *App) secSRow(c *ui.Context, p *theme.Palette, st *secSState, s api.SecretMeta) {
 	T := i18n.T
-	ui.Row(c.Key("secS-row-"+s.Name)).Padding(sgRowPadY, sgCardPadX).MinHeight(sgRowH).Gap(sgCheckX).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, siSec16KeyRound).Size(16, 16).Shrink(0).TextColor(p.MutedForeground)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY).Children(func() {
-			ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, s.Name).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
-				if !s.Encrypted {
-					ui.Icon(c, siSecShieldAlert).Size(12, 12).TextColor(ui.Hex(secSAmber)).
-						Tooltip(T("settings.secrets.unencrypted", ""))
+	note := ""
+	if s.Note != nil {
+		note = *s.Note
+	}
+	sItemRow(c, p, "secS-row-"+s.Name, sItem{
+		icon: siSec16KeyRound, name: s.Name, nameMono: true, sub: note,
+		badges: func() {
+			if !s.Encrypted {
+				ui.Icon(c, siSecShieldAlert).Size(12, 12).TextColor(ui.Hex(secSAmber)).
+					Tooltip(T("settings.secrets.unencrypted", ""))
+			}
+		},
+		acts: func(op float32) {
+			if sItemAct(c, p, siSecPencil, T("settings.secrets.update", "Update value"), op) {
+				st.editing, st.name, st.value, st.note, st.env, st.show = s.Name, s.Name, "", note, s.Env, false
+				st.dlgOpen = true
+			}
+			if sItemDel(c, p, siSecTrash2, T("settings.secrets.delete", "Delete"), op) {
+				st.del, st.delOpen = s.Name, true
+			}
+			ui.Box(c).Padding(0, sgStep6).Tooltip(T("settings.secrets.envInject", "Inject into agent shells")).Children(func() {
+				if sSwitch(c, p, T("settings.secrets.envInject", "Inject into agent shells"), s.Env) {
+					a.secSToggleEnv(st, s.Name, !s.Env)
 				}
 			})
-			if s.Note != nil && *s.Note != "" {
-				ui.Text(c, *s.Note).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
-			}
-		})
-		ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Shrink(0).Children(func() {
-			label := T("settings.secrets.envOff", "env: off")
-			if s.Env {
-				label = T("settings.secrets.envOn", "env: on")
-			}
-			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-			if sSwitch(c, p, label, s.Env) {
-				a.secSToggleEnv(st, s.Name, !s.Env)
-			}
-		})
-		if secSIconButton(c, p, siSecPencil, T("settings.secrets.update", "Update value"), p.Foreground).Clicked() {
-			note := ""
-			if s.Note != nil {
-				note = *s.Note
-			}
-			st.editing, st.name, st.value, st.note, st.env, st.show = s.Name, s.Name, "", note, s.Env, false
-			st.dlgOpen = true
-		}
-		if secSIconButton(c, p, siSecTrash2, T("settings.secrets.delete", "Delete"), p.Destructive).Clicked() {
-			st.del, st.delOpen = s.Name, true
-		}
+		},
 	})
-}
-
-// secSIconButton is Button variant="ghost" size="icon-xs" (19.5 square)
-// holding a 13px icon.
-func secSIconButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, fg ui.Color) ui.Element {
-	b := ui.ButtonBase(c).Size(19.5, 19.5).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
-		Label(label).Tooltip(label)
-	if b.Hovered() {
-		b.Background(rowHover(p))
-	}
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() { ui.Icon(c, icon).Size(13, 13).TextColor(fg) })
 }
 
 func (a *App) secSToggleEnv(st *secSState, name string, next bool) {
@@ -173,7 +140,7 @@ func (a *App) secSToggleEnv(st *secSState, name string, next bool) {
 		err := client.UpdateSecretMeta(a.ctx, name, map[string]any{"env": next})
 		a.update(func() {
 			if err != nil {
-				a.dataSToast(toastError, err.Error())
+				a.dataSToast(toastError, d6ErrText(err))
 			}
 			a.secSLoad(st)
 		})
@@ -189,10 +156,9 @@ func (a *App) secSDialog(c *ui.Context, p *theme.Palette, st *secSState) {
 	canSave := st.editing != "" || (strings.TrimSpace(st.name) != "" && st.value != "")
 	closeDlg := func() { st.dlgOpen = false }
 	_, _, fg, _, _ := dataSDlgColors(p)
-	a.dataSDialog(c, p, secSDlgKey, &st.dlgPres, st.dlgOpen, 364, title, 13, 13,
-		T("settings.secrets.envInjectHint", ""), closeDlg,
+	a.dataSDialog(c, p, secSDlgKey, &st.dlgPres, st.dlgOpen, 364, title, "", closeDlg,
 		func() {
-			ui.Column(c).Padding(sgStep6, sgDialogPad).Gap(sgStackY).Children(func() {
+			ui.Column(c).Padding(0, sgDialogPad).Gap(sgStackY).Children(func() {
 				if st.editing == "" {
 					ui.Column(c).Gap(sgStep4).Children(func() {
 						dataSDlgLabel(c, p, T("settings.secrets.name", "Name"))
@@ -218,8 +184,11 @@ func (a *App) secSDialog(c *ui.Context, p *theme.Palette, st *secSState) {
 					dataSDlgLabel(c, p, T("settings.secrets.note", "Note"))
 					dataSInput(c, p, "secS-note", &st.note, T("settings.secrets.notePlaceholder", ""), fg)
 				})
-				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, T("settings.secrets.envInject", "Inject into agent shells")).FontSize(textSm).LineHeight(lhSm).TextColor(fg)
+				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgStep12).Children(func() {
+					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY).Children(func() {
+						ui.Text(c, T("settings.secrets.envInject", "Inject into agent shells")).FontSize(textSm).LineHeight(lhSm).TextColor(fg)
+						ui.Text(c, T("settings.secrets.envInjectHint", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+					})
 					if sSwitch(c, p, T("settings.secrets.envInject", "Inject into agent shells"), st.env) {
 						st.env = !st.env
 					}
@@ -261,7 +230,7 @@ func (a *App) secSSave(st *secSState) {
 		a.update(func() {
 			st.saving = false
 			if err != nil {
-				a.dataSToast(toastError, err.Error())
+				a.dataSToast(toastError, d6ErrText(err))
 				return
 			}
 			a.dataSToast(toastSuccess, i18n.T("settings.secrets.saved", "Secret saved"))
@@ -285,7 +254,7 @@ func (a *App) secSDelete(c *ui.Context, p *theme.Palette, st *secSState) {
 			err := client.DeleteSecret(a.ctx, name)
 			a.update(func() {
 				if err != nil {
-					a.dataSToast(toastError, err.Error())
+					a.dataSToast(toastError, d6ErrText(err))
 					return
 				}
 				a.dataSToast(toastSuccess, T("settings.secrets.deleted", "Secret deleted"))

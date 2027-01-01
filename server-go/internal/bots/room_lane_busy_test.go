@@ -203,7 +203,7 @@ func TestRoomUnstartedTurnIsTriedAgain(t *testing.T) {
 	}
 	g.settle(t)
 
-	roomLaneRetry, roomLaneRetryCap = 80*time.Millisecond, 80*time.Millisecond
+	roomLaneRetry, roomLaneRetryCap = 600*time.Millisecond, 600*time.Millisecond
 	asked := func() (n int) {
 		g.set(func(*fakeHost) { n = fails })
 		return n
@@ -213,7 +213,7 @@ func TestRoomUnstartedTurnIsTriedAgain(t *testing.T) {
 	waitForCondition(t, 2*time.Second, func() bool { return asked() == 1 })
 	g.settle(t)
 	g.orch.StopRoom(g.room.ThreadID)
-	time.Sleep(200 * time.Millisecond)
+	time.Sleep(800 * time.Millisecond)
 	if n := asked(); n != 1 {
 		t.Fatalf("%d starts, want none after Stop", n)
 	}

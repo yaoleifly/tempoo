@@ -1,6 +1,6 @@
 // Terminal colour schemes. The table itself is generated from the desktop's
 // base46 themes (TerminalSchemes.generated.swift) so a theme chosen here paints
-// the same palette the Mac's terminal shows for that theme; "Same as Computer"
+// the same palette the Mac's terminal shows for that theme; "Same as computer"
 // follows whichever theme the Mac has picked for the current appearance.
 
 import Foundation
@@ -98,7 +98,7 @@ struct TerminalScheme: Identifiable, Equatable, Sendable {
     /// Settings row value.
     static func title(of choice: Choice) -> String {
         switch choice {
-        case .mac: String(localized: "Same as Computer")
+        case .mac: String(localized: "Same as computer")
         case .alma: "Alma"
         case .scheme(let id): base46(named: id)?.title ?? "Alma"
         }

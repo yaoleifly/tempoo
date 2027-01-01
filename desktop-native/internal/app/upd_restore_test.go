@@ -1056,7 +1056,7 @@ func TestUpdRestartEntryPointsSaveRestore(t *testing.T) {
 		}
 	})
 
-	// 2. Manual "Restart Now" button (chatview_updater.go & settings_about.go -> updRestartUser).
+	// 2. Manual "Restart now" button (chatview_updater.go & settings_about.go -> updRestartUser).
 	t.Run("manual-user-button", func(t *testing.T) {
 		updRestoreTestEnv(t)
 		updFakeFeed(t, nil, nil)

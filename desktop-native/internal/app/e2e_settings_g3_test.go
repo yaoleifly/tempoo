@@ -70,7 +70,7 @@ func TestE2EG3(t *testing.T) {
 
 	// Prompts: the Add dialog entering, at rest, and its error.
 	tab("prompts")
-	center("Add Prompt")
+	center("Add prompt")
 	for i := 0; i < 8; i++ {
 		shot(t, tt, fmt.Sprintf("p-add-anim-%d", i))
 		for j := 0; j < 3; j++ { // ~25ms between shots

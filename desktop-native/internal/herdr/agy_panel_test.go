@@ -38,6 +38,10 @@ func TestAgyPanel(t *testing.T) {
 	if got := AgyPanel(tasks); got != agySkillsPanel {
 		t.Errorf("under the running tasks: panel:\n%s", got)
 	}
+	subagents := strings.Replace(s, rule+"\nSkills", rule+"\n  ● Swarm(Cards)  9 posts\n  ● Agent(worker: ui)  Running · 1m\n  ↓ 1 more\n"+rule+"\nSkills", 1)
+	if got := AgyPanel(subagents); got != agySkillsPanel {
+		t.Errorf("under subagents and overflow: panel:\n%s", got)
+	}
 	draft := strings.Replace(s, rule+"\n>\n"+rule, rule+"\n> a draft\n  on two rows\n"+rule, 1)
 	if got := AgyPanel(draft); got != agySkillsPanel {
 		t.Errorf("under a draft: panel:\n%s", got)

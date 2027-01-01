@@ -38,7 +38,7 @@ func (s *Server) acpSummaryBlock(ctx context.Context, db *sql.DB, threadID strin
 	if ws.Why != "" {
 		return nil, "workspace: " + ws.Why
 	}
-	a, why := s.acpSummaryACP(ctx, db, providerID, modelID, ws.Path)
+	a, why := s.acpSummaryACP(ctx, db, threadID, providerID, modelID, ws.Path)
 	if why != "" {
 		return nil, why
 	}
@@ -59,8 +59,9 @@ func (s *Server) acpSummaryBlock(ctx context.Context, db *sql.DB, threadID strin
 }
 
 // acpSummaryACP is the session config an ACP summary model's calls start
-// with in the project at wsPath (nil: none).
-func (s *Server) acpSummaryACP(ctx context.Context, db *sql.DB, providerID, modelID string, wsPath *string) (*nodebridge.TurnACP, string) {
+// with in the project at wsPath (nil: none). Codex saves them, or not, as it
+// does the thread's own (codexEphemeral).
+func (s *Server) acpSummaryACP(ctx context.Context, db *sql.DB, threadID, providerID, modelID string, wsPath *string) (*nodebridge.TurnACP, string) {
 	row, err := providers.ByID(ctx, db, providerID)
 	if err != nil || row == nil {
 		return nil, "no ACP summary provider row"
@@ -74,6 +75,7 @@ func (s *Server) acpSummaryACP(ctx context.Context, db *sql.DB, providerID, mode
 		return nil, "ACP summary model: " + why
 	}
 	a := &nodebridge.TurnACP{Config: *cfg}
+	a.Config.Ephemeral = codexEphemeral(ctx, db, threadID, row)
 	a.AcpCommand, _ = row.Val("acpCommand").(string)
 	return a, ""
 }
@@ -96,7 +98,7 @@ func (s *Server) compactACPSummary(ctx context.Context, threadID, providerID, mo
 		if ws.Why != "" {
 			return nil, "workspace: " + ws.Why
 		}
-		return s.acpSummaryACP(ctx, db, providerID, modelID, ws.Path)
+		return s.acpSummaryACP(ctx, db, threadID, providerID, modelID, ws.Path)
 	}
 	var path sql.NullString
 	err := db.QueryRowContext(ctx, `SELECT w."path" FROM "chat_threads" t JOIN "workspaces" w ON w."id" = t."workspace_id" WHERE t."id" = ?`, threadID).Scan(&path)
@@ -107,7 +109,7 @@ func (s *Server) compactACPSummary(ctx context.Context, threadID, providerID, mo
 	if path.Valid && path.String != "" {
 		p = &path.String
 	}
-	return s.acpSummaryACP(ctx, db, providerID, modelID, p)
+	return s.acpSummaryACP(ctx, db, threadID, providerID, modelID, p)
 }
 
 // acpSummaryWhy is why an ACP summary model stays Node's ("" when the Go

@@ -68,6 +68,46 @@ func (s *Service) Register(r *router.Registry, group string) {
 	r.Handle(http.MethodPost, UploadPath, group, true, s.upload)
 	r.Handle(http.MethodGet, "/api/boards/cards/:cardId/attachments/:attachmentId", group, false, s.serveAttachment)
 
+	// Cross-project overview & verify auto-detection (must precede /api/boards/:boardId).
+	route(http.MethodGet, "/api/boards/overview", func(*http.Request, *jsonx.Object) (any, error) {
+		return s.Overview(), nil
+	})
+	route(http.MethodGet, "/api/boards/detect-verify", func(req *http.Request, _ *jsonx.Object) (any, error) {
+		q := req.URL.Query()
+		return s.DetectVerify(q.Get("dir"), q.Get("boardId"))
+	})
+	route(http.MethodPost, "/api/boards/detect-verify", func(req *http.Request, b *jsonx.Object) (any, error) {
+		return s.ResolveVerifyAPI(req.Context(), b)
+	})
+
+	// Autopilot Run routes on cards.
+	route(http.MethodGet, "/api/boards/cards/:cardId/run", func(req *http.Request, _ *jsonx.Object) (any, error) {
+		q := req.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		return s.CardRun(router.Param(req, "cardId"), q.Get("etag"), limit)
+	})
+	route(http.MethodPost, "/api/boards/cards/:cardId/run/start", func(req *http.Request, b *jsonx.Object) (any, error) {
+		return s.StartCardRun(router.Param(req, "cardId"), b)
+	})
+	route(http.MethodPost, "/api/boards/cards/:cardId/run/pause", func(req *http.Request, b *jsonx.Object) (any, error) {
+		return s.PauseCardRun(router.Param(req, "cardId"), b)
+	})
+	route(http.MethodPost, "/api/boards/cards/:cardId/run/stop", func(req *http.Request, b *jsonx.Object) (any, error) {
+		return s.StopCardRun(router.Param(req, "cardId"), b)
+	})
+	route(http.MethodPost, "/api/boards/cards/:cardId/run/check", func(req *http.Request, b *jsonx.Object) (any, error) {
+		return s.CheckCardRun(router.Param(req, "cardId"), b)
+	})
+	route(http.MethodPost, "/api/boards/cards/:cardId/run/queue", func(req *http.Request, b *jsonx.Object) (any, error) {
+		return s.QueueCardRun(router.Param(req, "cardId"), b)
+	})
+	route(http.MethodGet, "/api/boards/cards/:cardId/run/attempts/:attemptId", func(req *http.Request, _ *jsonx.Object) (any, error) {
+		return s.AttemptDetail(router.Param(req, "cardId"), router.Param(req, "attemptId"))
+	})
+	route(http.MethodPost, "/api/boards/cards/:cardId/run/land", func(req *http.Request, b *jsonx.Object) (any, error) {
+		return s.LandCardRun(router.Param(req, "cardId"), b)
+	})
+
 	route(http.MethodPatch, "/api/boards/cards/:cardId", func(req *http.Request, b *jsonx.Object) (any, error) {
 		return s.UpdateCard(router.Param(req, "cardId"), b, fromOf(b))
 	})
@@ -133,6 +173,12 @@ func (s *Service) Register(r *router.Registry, group string) {
 	route(http.MethodPost, "/api/boards/:boardId/project/sync", func(req *http.Request, _ *jsonx.Object) (any, error) {
 		v, err := s.SyncWithProject(router.Param(req, "boardId"))
 		return wrap("board", v, err)
+	})
+	route(http.MethodGet, "/api/boards/:boardId/runs", func(req *http.Request, _ *jsonx.Object) (any, error) {
+		return s.BoardRuns(router.Param(req, "boardId"))
+	})
+	route(http.MethodPost, "/api/boards/:boardId/import-program", func(req *http.Request, b *jsonx.Object) (any, error) {
+		return s.ImportProgram(router.Param(req, "boardId"), b, fromOf(b))
 	})
 }
 

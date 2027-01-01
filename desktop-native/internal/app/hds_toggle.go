@@ -127,154 +127,180 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 	if side != hdsSideAlma {
 		almaUnread = r.rcUnread(r.rc.sel)
 	}
+	// One side alone has nothing to switch to, and no capsule either: drawn
+	// around no tabs, it was a bare line under the drag strip (Discord:
+	// Wakkana). Herdr's row still holds its filter icon then.
+	tabs := r.hdsTabsOn()
+	if !tabs && side != hdsSideHerdr {
+		ui.Box(c.Key("hds-toggle")).Shrink(0).Height(top + 4.875)
+		return
+	}
 	// 8 + the group's 2 + a tab's 6 puts the first picture on the 16pt
-	// line the header's name, Boards and the group labels start on.
+	// line the rows' marks and the group labels start on.
 	ui.Column(c.Key("hds-toggle")).Shrink(0).Padding(top, 8, 4.875, 8).Children(func() {
-		group := ui.Row(c.Key("group")).Padding(2).Radius(10).Label(i18n.T("herdr.toggle.label", "Sidebar"))
-		track := a.hdsTrackOn()
-		gw := group.LayoutBounds().W
-		if gw > 0 {
-			a.hds.togW = gw
-		} else if a.hds.togW > 0 { // mounted this frame: as the last toggle was
-			gw = a.hds.togW
-		}
-		segs := []hdsSegDef{
-			{hdsSideAlma, "Tempoo", "Tempoo", hdsAlmaIcon(), nil, almaUnread},
-			{hdsSideHerdr, "Herdr", "Herdr", hdsBitmapSource(hdsHerdrBM), nil, waiting},
-			{hdsSideScreen, "Desktop", i18n.T("herdr.toggle.desktop", "Desktop"), nil, hdsIMonitor, 0},
-		}
-		if side != hdsSideScreen && !r.hdsHasOtherComputer() {
-			// Only this computer: Remote Desktop would show the screen in
-			// front of you, so its tab waits for a second computer
-			// (Discord: Kayphoon). Kept while it is the side shown.
-			segs = segs[:2]
-		}
-		// hds_off.go: Use Alma only drops Herdr's tab, Herdr only Alma's.
-		almaOn, herdrOn := a.hdsShownUse()
-		kept := segs[:0]
-		for _, d := range segs {
-			if (d.side == hdsSideAlma && !almaOn) || (d.side == hdsSideHerdr && !herdrOn) {
-				continue
+		ui.Row(c.Key("hds-tabs")).FillWidth().Gap(2).AlignItems(ui.Center).Children(func() {
+			var sel hdsSel
+			if side == hdsSideHerdr {
+				sel = r.hdsSelected()
 			}
-			kept = append(kept, d)
-		}
-		segs = kept
-		if len(segs) < 2 { // one side alone: nothing to switch to
-			// and no capsule either: drawn around no tabs, it was a bare
-			// line under the drag strip (Discord: Wakkana).
-			return
-		}
-		if track {
-			group.Background(p.Foreground.Alpha(0.045)).InsetShadow(0, 0, 0, 1, p.Foreground.Alpha(0.04))
-		}
-		szTitleTip(c, p, group, a.hdsToggleTip()) // z6: title=, the system tooltip
-		n := len(segs)
-		pos := 0 // the shown side's place among the tabs
-		for i, d := range segs {
-			if d.side == side {
-				pos = i
-			}
-		}
-		thumbAt := r.hdsThumbAt(c, pos)
-		// Without the capsule, the tabs hug their words from the left
-		// edge, as the rows under them; the capsule (or a sidebar too
-		// narrow for every word) shares the width out in thirds.
-		hug := !track && gw > 0
-		if hug {
-			need := float32(hdsSegGap * (n - 1))
-			for _, d := range segs {
-				need += hdsSegRoom(d.label, d.iconW()) + 4 // 6 a side, not hdsSegRoom's 8 in all
-				if d.badge > 0 {
-					need += 18
-				}
-			}
-			hug = need <= gw-4
-		}
-		// Shared out, the tabs are even thirds while every label fits its
-		// third. When one does not, each tab starts from the room its
-		// picture, label and count need and the rest goes evenly: in
-		// thirds, a counted Alma and 远程桌面 lost their words in a sidebar
-		// with room for all three (Discord: Alex). Only too narrow for
-		// that, plain thirds without the words.
-		var bases [hdsSides]float32
-		fit := false
-		if !hug && gw > 0 {
-			sum, third, short := float32(0), (gw-4)/float32(n), false
-			for i, d := range segs {
-				bases[i] = hdsSegNeed(d.label, d.iconW(), d.badge)
-				sum += bases[i]
-				short = short || bases[i] > third
-			}
-			fit = short && sum <= gw-4
-			if fit {
-				extra := (gw - 4 - sum) / float32(n)
-				for i := range segs {
-					bases[i] += extra
-				}
-			}
-		}
-		rects := &a.hds.togRects
-		group.Children(func() {
-			// The segments sit over the thumb: absolute children paint
-			// above the ones in flow, so they are a layer of their own
-			// over a spacer that gives the group its height.
-			ui.Box(c.Key("room")).FillWidth().Height(22.75)
-			tw := max((gw-4)/float32(n), 0)
-			tx, tW := thumbAt*tw, tw
-			if hug || fit {
-				tx, tW = hdsThumbSpan(rects, n, thumbAt)
-			}
-			thumb := ui.Box(c.Key("thumb")).Absolute().Left(2).Top(2).Bottom(2).Width(tW).Radius(8)
-			switch {
-			case !track: // a soft fill, flat
-				if p.Dark {
-					thumb.Background(ui.RGBA(255, 255, 255, 0.075))
-				} else {
-					thumb.Background(ui.RGBA(0, 0, 0, 0.055))
-				}
-			case p.Dark:
-				thumb.Background(ui.RGBA(255, 255, 255, 0.09)).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.3)).
-					InsetShadow(0, 0.5, 0, 0, ui.RGBA(255, 255, 255, 0.06))
+			switch ws := r.hdsOneSpace(sel); {
+			case tabs:
+				a.hdsTabs(c, p, r, side, waiting, almaUnread)
+			case ws != nil:
+				r.hdsHeaderName(c, p, sel, ws)
 			default:
-				thumb.Background(p.Background).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.08)).
-					Shadow(0, 0, 0, 0.5, ui.RGBA(0, 0, 0, 0.06))
+				ui.Box(c).Grow(1)
 			}
-			if (hug || fit) && tW <= 0 { // the first frame, before the tabs are measured
-				thumb.Opacity(0)
+			if side == hdsSideHerdr && sel.Reg != nil {
+				r.hdsFilterButton(c, p, sel) // hds_filter.go
+			} else if _, herdrOn := a.hdsShownUse(); herdrOn {
+				// Its room is kept on the other sides: the tabs must not
+				// move on a switch (Discord: sukkk).
+				ui.Box(c.Key("filter-room")).Size(mgIconBtn, mgIconBtn).Shrink(0)
 			}
-			thumb.Translate(tx, 0)
-			row := ui.Row(c.Key("segs")).Absolute().Left(2).Top(2).Right(2).Bottom(2)
-			if hug {
-				row.Gap(hdsSegGap)
+		})
+	})
+}
+
+// hdsTabsOn is whether there is more than one side to switch between.
+func (a *App) hdsTabsOn() bool {
+	r := a.rcRoot()
+	if r.hds.reg == nil {
+		return false
+	}
+	almaOn, herdrOn := a.hdsShownUse()
+	n := 0
+	for _, on := range []bool{almaOn, herdrOn, r.hdsShownSide() == hdsSideScreen || r.hdsHasOtherComputer()} {
+		if on {
+			n++
+		}
+	}
+	return n > 1
+}
+
+// hdsTabs are the sides' tabs, with as much of the row as they are given.
+func (a *App) hdsTabs(c *ui.Context, p *theme.Palette, r *App, side, waiting, almaUnread int) {
+	group := ui.Row(c.Key("group")).Grow(1).Shrink(1).MinWidth(0).Padding(2).Radius(10).Label(i18n.T("herdr.toggle.label", "Sidebar"))
+	track := a.hdsTrackOn()
+	gw := group.LayoutBounds().W
+	if gw > 0 {
+		a.hds.togW = gw
+	} else if a.hds.togW > 0 { // mounted this frame: as the last toggle was
+		gw = a.hds.togW
+	}
+	segs := []hdsSegDef{ // hdsTabsOn counts them too
+		{hdsSideAlma, "Tempoo", "Tempoo", hdsAlmaIcon(), nil, almaUnread},
+		{hdsSideHerdr, "Herdr", "Herdr", hdsBitmapSource(hdsHerdrBM), nil, waiting},
+		{hdsSideScreen, "Desktop", i18n.T("herdr.toggle.desktop", "Desktop"), nil, hdsIMonitor, 0},
+	}
+	if side != hdsSideScreen && !r.hdsHasOtherComputer() {
+		// Only this computer: Remote Desktop would show the screen in
+		// front of you, so its tab waits for a second computer
+		// (Discord: Kayphoon). Kept while it is the side shown.
+		segs = segs[:2]
+	}
+	// hds_off.go: Use Alma only drops Herdr's tab, Herdr only Alma's.
+	almaOn, herdrOn := a.hdsShownUse()
+	kept := segs[:0]
+	for _, d := range segs {
+		if (d.side == hdsSideAlma && !almaOn) || (d.side == hdsSideHerdr && !herdrOn) {
+			continue
+		}
+		kept = append(kept, d)
+	}
+	segs = kept
+	if track {
+		group.Background(p.Foreground.Alpha(0.045)).InsetShadow(0, 0, 0, 1, p.Foreground.Alpha(0.04))
+	}
+	szTitleTip(c, p, group, a.hdsToggleTip()) // z6: title=, the system tooltip
+	n := len(segs)
+	pos := 0 // the shown side's place among the tabs
+	for i, d := range segs {
+		if d.side == side {
+			pos = i
+		}
+	}
+	thumbAt := r.hdsThumbAt(c, pos)
+	// Without the capsule, the tabs hug their words from the left
+	// edge, as the rows under them; the capsule (or a sidebar too
+	// narrow for every word) shares the width out in thirds.
+	hug := !track && gw > 0
+	if hug {
+		need := float32(hdsSegGap * (n - 1))
+		for _, d := range segs {
+			need += hdsSegNeed(d.label, d.iconW(), d.badge) + 4 // 6 a side, not hdsSegRoom's 8 in all
+		}
+		hug = need <= gw-4
+	}
+	// Shared out, the tabs are even thirds while every label fits its
+	// third. When one does not, each tab takes the room its picture, label
+	// and count need and the rest goes evenly (hdsSegFit).
+	var bases [hdsSides]float32
+	fit, tight := false, false
+	if !hug && gw > 0 {
+		bases, tight, fit = hdsSegFit(segs, gw-4)
+	}
+	rects := &a.hds.togRects
+	group.Children(func() {
+		// The segments sit over the thumb: absolute children paint
+		// above the ones in flow, so they are a layer of their own
+		// over a spacer that gives the group its height.
+		ui.Box(c.Key("room")).FillWidth().Height(22.75)
+		tw := max((gw-4)/float32(n), 0)
+		tx, tW := thumbAt*tw, tw
+		if hug || fit {
+			tx, tW = hdsThumbSpan(rects, n, thumbAt)
+		}
+		thumb := ui.Box(c.Key("thumb")).Absolute().Left(2).Top(2).Bottom(2).Width(tW).Radius(8)
+		switch {
+		case !track: // a soft fill, flat
+			if p.Dark {
+				thumb.Background(ui.RGBA(255, 255, 255, 0.075))
+			} else {
+				thumb.Background(ui.RGBA(0, 0, 0, 0.055))
 			}
-			ox := row.LayoutBounds().X
-			row.Children(func() {
-				for i, d := range segs {
-					w := tw
-					if hug {
-						w = 0
-					} else if fit {
-						w = bases[i]
-					}
-					b := a.hdsSegment(c, p, side, d.side, d.key, d.label, d.icon, d.glyph, d.badge, w, hug)
-					if fit {
-						b.Grow(0).Shrink(0).Basis(w)
-					}
-					if hug && n == 2 {
-						// Two tabs (no Desktop tab yet, or Herdr off) share the
-						// row in halves, each from its left edge: hugging, they
-						// left the room Desktop's tab had standing empty
-						// (Discord: Alex).
-						b.Grow(1).Basis(0).Justify(ui.Start)
-					}
-					lb := b.LayoutBounds()
-					lb.X -= ox
-					if lb.W > 0 && (rects[i].X != lb.X || rects[i].W != lb.W) { // not laid out yet: keep the last toggle's
-						rects[i] = ui.Rect{X: lb.X, W: lb.W}
-						c.Invalidate()
-					}
+		case p.Dark:
+			thumb.Background(ui.RGBA(255, 255, 255, 0.09)).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.3)).
+				InsetShadow(0, 0.5, 0, 0, ui.RGBA(255, 255, 255, 0.06))
+		default:
+			thumb.Background(p.Background).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.08)).
+				Shadow(0, 0, 0, 0.5, ui.RGBA(0, 0, 0, 0.06))
+		}
+		if (hug || fit) && tW <= 0 { // the first frame, before the tabs are measured
+			thumb.Opacity(0)
+		}
+		thumb.Translate(tx, 0)
+		row := ui.Row(c.Key("segs")).Absolute().Left(2).Top(2).Right(2).Bottom(2)
+		if hug {
+			row.Gap(hdsSegGap)
+		}
+		ox := row.LayoutBounds().X
+		row.Children(func() {
+			for i, d := range segs {
+				w := tw
+				if hug {
+					w = 0
+				} else if fit {
+					w = bases[i]
 				}
-			})
+				b := a.hdsSegment(c, p, side, d.side, d.key, d.label, d.icon, d.glyph, d.badge, w, hug, tight)
+				if fit {
+					b.Grow(0).Shrink(0).Basis(w)
+				}
+				if hug && n == 2 {
+					// Two tabs (no Desktop tab yet, or Herdr off) share the
+					// row in halves, each from its left edge: hugging, they
+					// left the room Desktop's tab had standing empty
+					// (Discord: Alex).
+					b.Grow(1).Basis(0).Justify(ui.Start)
+				}
+				lb := b.LayoutBounds()
+				lb.X -= ox
+				if lb.W > 0 && (rects[i].X != lb.X || rects[i].W != lb.W) { // not laid out yet: keep the last toggle's
+					rects[i] = ui.Rect{X: lb.X, W: lb.W}
+					c.Invalidate()
+				}
+			}
 		})
 	})
 }
@@ -297,6 +323,49 @@ func (d hdsSegDef) iconW() float32 {
 	}
 	return 18
 }
+
+// hdsSegFit shares avail out among the tabs by what each needs, when even
+// parts would cost one its words: in thirds, a counted Alma and 远程桌面
+// lost theirs in a sidebar with room for all three (Discord: Alex). Short
+// of room beside the filter icon the tabs first sit closer (tight), then
+// Desktop alone keeps just its monitor. Not ok: even parts, each tab with
+// its words if they fit.
+func hdsSegFit(segs []hdsSegDef, avail float32) (bases [hdsSides]float32, tight, ok bool) {
+	part, short := avail/float32(len(segs)), false
+	for _, d := range segs {
+		short = short || hdsSegNeed(d.label, d.iconW(), d.badge) > part
+	}
+	if !short {
+		return bases, false, false
+	}
+	for _, wordless := range []bool{false, true} {
+		for _, tight := range []bool{false, true} {
+			sum := float32(0)
+			for i, d := range segs {
+				bases[i] = hdsSegNeed(d.label, d.iconW(), d.badge)
+				if tight {
+					bases[i] -= hdsSegTight
+				}
+				if wordless && d.glyph != nil {
+					bases[i] = d.iconW() + 12
+				}
+				sum += bases[i]
+			}
+			if sum > avail {
+				continue
+			}
+			for i := range segs {
+				bases[i] += (avail - sum) / float32(len(segs))
+			}
+			return bases, tight, true
+		}
+	}
+	return bases, false, false
+}
+
+// hdsSegTight is what a tab gives up when they sit closer: 2 between its
+// picture and its word, 1 either side.
+const hdsSegTight = 4
 
 // hdsThumbSpan is the thumb's x and width at at (0 on the first of the n
 // tabs to n-1 on the last), between the measured tabs on either side.
@@ -321,9 +390,13 @@ func hdsThumbSpan(rects *[hdsSides]ui.Rect, n int, at float32) (x, w float32) {
 // (Remote Desktop's monitor) where a side has no picture of its own. A
 // segment too narrow for its label keeps the picture and any count, the
 // label as its tooltip.
-func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, label string, icon ui.ImageSource, glyph *ui.SVG, badge int, w float32, hug bool) ui.Element {
+func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, label string, icon ui.ImageSource, glyph *ui.SVG, badge int, w float32, hug, tight bool) ui.Element {
 	on := cur == side
-	b := ui.ButtonBase(c.Key(key)).Height(22.75).MinWidth(0).Justify(ui.Center).AlignItems(ui.Center).Gap(6).
+	gap := float32(6)
+	if tight {
+		gap = 4
+	}
+	b := ui.ButtonBase(c.Key(key)).Height(22.75).MinWidth(0).Justify(ui.Center).AlignItems(ui.Center).Gap(gap).
 		Radius(8).Label(label)
 	if hug {
 		b.Shrink(0).Padding(0, 6)
@@ -335,8 +408,11 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, la
 		iw = 14
 	}
 	room := hdsSegNeed(label, iw, badge)
+	if tight {
+		room -= hdsSegTight
+	}
 	// Too narrow, the label goes (a count stays beside the picture).
-	bare := w > 0 && w < room
+	bare := w > 0 && w < room-0.01
 	if bare {
 		szTitleTip(c, p, b, label) // z6: title=, the system tooltip
 	}
@@ -419,14 +495,17 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, la
 		}
 		v = bd.AnimateWith(hdsBadgeKey{}, v, 200*time.Millisecond, twDefault)
 		if v <= 0 || *shown == 0 {
+			// No count takes no gap either: the picture and the word stood
+			// off the tab's middle by half of one, and Desktop's monitor
+			// touched the tab beside it.
+			bd.Margin(0, 0, 0, -gap)
 			return
 		}
-		bd.Shrink(0).Margin(0, 0, 0, -1.125).MinWidth(13).Height(13).Padding(0, 3.25).Radius(6.5).
-			Justify(ui.Center).AlignItems(ui.Center).
+		bd.Shrink(0).Height(13).Justify(ui.Center).AlignItems(ui.Center).
 			TransformOrigin(.5, .5).Scale(.75+.25*v, .75+.25*v).Opacity(v)
 		nc := p.MutedForeground // a count is bare --muted figures (Magpie has no count chips)
 		if w3On() {
-			bd.Background(p.Foreground.Alpha(0.08))
+			bd.Margin(0, 0, 0, -1.125).MinWidth(13).Padding(0, 3.25).Radius(6.5).Background(p.Foreground.Alpha(0.08))
 			nc = p.Foreground.Alpha(0.8)
 		}
 		bd.Children(func() {
@@ -437,12 +516,15 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, la
 	return b
 }
 
-// hdsSegNeed is hdsSegRoom with a count's room: a 4.875 gap and 3.25
-// either side of its figures.
+// hdsSegNeed is hdsSegRoom with a count's room: a gap and its figures, on
+// a chip in the retro themes.
 func hdsSegNeed(label string, iconW float32, badge int) float32 {
 	room := hdsSegRoom(label, iconW)
 	if badge > 0 {
-		room += 4.875 + 6.5 + 6.5*float32(len(strconv.Itoa(badge)))
+		room += 6 + 6.5*float32(len(strconv.Itoa(badge)))
+		if w3On() {
+			room += 5.375
+		}
 	}
 	return room
 }

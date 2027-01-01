@@ -19,6 +19,10 @@ func w3TreeHeader(h ui.Element) {
 	if !w3On() {
 		return
 	}
+	if qq2006On() {
+		qq2006DrawerStyle(h, false)
+		return
+	}
 	h.Background(ui.Transparent).Border(0, ui.Transparent).NoShadow()
 }
 
@@ -42,21 +46,29 @@ var (
 	}
 )
 
-// w3TreeGlyphs swaps a header's chevron and tile for the 11×11 expander
-// box and Folder98; they follow the hidden pair in the row.
-func w3TreeGlyphs(c *ui.Context, ch, tile ui.Element, closed bool) {
-	if !w3On() {
+// w3Expander is Explorer's 11×11 [+] / [−] box: a retro theme's arrow
+// (sidebar_head.go). Under qq2006 it renders the glossy green circular
+// QQ 2006 accordion drawer button.
+func w3Expander(c *ui.Context, closed bool) {
+	if qq2006On() {
+		bmp := qqSprites().drawerOpen
+		if closed {
+			bmp = qqSprites().drawerClosed
+		}
+		ui.Image(c.Key("qq-drawer-ic"), bmp).Size(12, 12).Shrink(0)
 		return
 	}
 	t := w3Cur.t
-	ch.Hidden(true)
-	tile.Hidden(true)
 	ui.Box(c.Key("w3-exp")).Size(11, 11).Shrink(0).Background(w3FieldBg()).InsetShadow(0, 0, 0, 1, t.shadow).Children(func() {
 		ui.Box(c).Absolute().Left(3).Top(5).Size(5, 1).Background(t.frame)
 		if closed {
 			ui.Box(c).Absolute().Left(5).Top(3).Size(1, 5).Background(t.frame)
 		}
 	})
+}
+
+// w3Folder is Folder98, a project's icon under the retro themes.
+func w3Folder(c *ui.Context, closed bool) {
 	rects := w3FolderOpen
 	if closed {
 		rects = w3FolderShut
@@ -98,7 +110,7 @@ func w3TreeRail(c *ui.Context, box ui.Element, last bool) {
 
 // w3TreeListPad is the list's bottom padding: room for the status bar.
 func w3TreeListPad(modern float32) float32 {
-	if w3On() && w3Cur.name != "longhorn-dark" {
+	if w3On() && w3Cur.name != "longhorn-dark" && w3Cur.name != "qq2006" {
 		return 26
 	}
 	return modern
@@ -113,7 +125,7 @@ var w3StatusText struct {
 // w3TreeStatus is the Explorer status bar at the foot of the list column:
 // "N projects" | "N threads" in sunken cells (none under longhorn-dark).
 func (a *App) w3TreeStatus(c *ui.Context, p *theme.Palette) {
-	if !w3On() || w3Cur.name == "longhorn-dark" {
+	if !w3On() || w3Cur.name == "longhorn-dark" || w3Cur.name == "qq2006" {
 		return
 	}
 	nP, nT := 0, 0

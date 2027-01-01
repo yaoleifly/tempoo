@@ -30,38 +30,14 @@ type uiSCombo struct {
 
 type uiSComboItem struct{ value, label, font string }
 
-type uiSTrigBgKey struct{}
-
-// uiSFontCombo is the Button variant="outline" role="combobox" trigger,
-// w-full justify-between font-normal (its text in font, truncated, and
-// ChevronsUpDown opacity-50), disabled while the fonts load, with its
-// popover. defaultLabel, when non-empty, adds the default ("") row first
+// uiSFontCombo is the font picker: mgPick with its text in font, disabled
+// while the fonts load, and its popover. defaultLabel, when non-empty, adds the default ("") row first
 // (rendered in defaultFont); bundled are the app's own families, listed
 // ahead of the system's.
 func (a *App) uiSFontCombo(c *ui.Context, p *theme.Palette, st *uiSPage, cb *uiSCombo, shown, font, current, defaultLabel, defaultFont string, bundled []string, pick func(string)) {
 	T := i18n.T
 	disabled := st.fontsLoading
-	// Magpie's .proto.pick, as sSelect draws it: no edge, the --pill
-	// ground, --pill-hover and --fg while hovered or open.
-	trig := ui.ButtonBase(c.Key("trigger")).Height(mgPickH).Padding(0, sgStep6, 0, mgPickPadL).Radius(mgPickRadius).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgIconX).Label(shown)
-	bg, fg := p.Muted, p.SecondaryFg
-	if (trig.Hovered() || cb.open) && !disabled {
-		bg, fg = pillHover(p), p.Foreground
-	}
-	trig.Background(fadeColor(trig, uiSTrigBgKey{}, bg, hoverDuration))
-	fg = fadeColor(trig, fgKey{}, fg, hoverDuration)
-	z6rSelect(trig)
-	if disabled {
-		trig.Opacity(0.5)
-	}
-	trig.Children(func() {
-		t := ui.Text(c, shown).FontSize(12).LineHeight(1.35).TextColor(fg).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0).TextAlign(ui.Start)
-		if f := uiSFontName(font); f != "" {
-			t.Font(f)
-		}
-		ui.Icon(c, siUiChevronsUpDown).Size(12, 12).Shrink(0).TextColor(fg).Opacity(0.7)
-	})
+	trig := mgPick(c, p, "trigger", pickOpt{label: shown, font: uiSFontName(font), open: cb.open, disabled: disabled})
 	if (trig.Clicked() || sTakeEnter()) && !disabled {
 		cb.open = !cb.open
 		if cb.open {
@@ -147,7 +123,7 @@ func (a *App) uiSFontCombo(c *ui.Context, p *theme.Palette, st *uiSPage, cb *uiS
 		panel.Children(func() {
 			ui.Row(c.Key("search")).AlignItems(ui.Center).Padding(0, sgStep10).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Icon(c, siUiSearch).Size(13, 13).Shrink(0).Margin(0, sgStep6, 0, 0).TextColor(p.Foreground).Opacity(0.5)
-				ph := T("settings.ui.searchFonts", "Search fonts...")
+				ph := T("settings.ui.searchFonts", "Search fonts…")
 				in := ui.TextInputBase(c.Key("q"), &cb.search).PlainSelection().Grow(1).Height(32.5).Padding(0).BorderWidth(0).
 					Background(ui.Transparent).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
 					PlaceholderColor(p.MutedForeground).Placeholder(ph).Label(ph)

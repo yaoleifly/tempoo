@@ -147,7 +147,7 @@ func (s *Service) launchRoute(w http.ResponseWriter, r *http.Request, body []byt
 		return nil
 	}
 	if req.agent != "" && !slices.Contains(taskAgents, req.agent) {
-		rpcError(w, r, 400, "bad_request", "agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy or grok")
+		rpcError(w, r, 400, "bad_request", "agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok or codebuddy")
 		return nil
 	}
 	if req.agentName == "" {

@@ -16,6 +16,9 @@ import java.util.concurrent.TimeUnit
  * carries `x-alma-tunnel-offline`; any other answer came from the desktop
  * (which turns away a plain request on an E2E pairing with a 403). A LAN
  * pairing is asked for /api/health directly.
+ *
+ * Since alma-relay 1.10.0 the 502 also says when the desktop is away because
+ * the relay turned it down: its sign-in there has run out.
  */
 enum class PairingPresence { Online, Offline }
 
@@ -35,6 +38,7 @@ data class MacIdentity(val name: String?, val deviceId: String?, val noDisplay: 
 
 object PairingPresenceProbe {
     const val OFFLINE_HEADER = "x-alma-tunnel-offline"
+    const val SIGN_IN_HEADER = "x-alma-desktop-sign-in"
     private const val TIMEOUT_S = 8L
 
     private val client by lazy {
@@ -47,12 +51,14 @@ object PairingPresenceProbe {
 
     fun url(link: PairingLink): String? {
         val t = link.target
-        if (link.e2e) {
-            val scheme = if (t.scheme == "http" || t.scheme == "ws") "http" else "https"
-            if (t.host == null) return null
-            return relayClientUri(t, scheme, "/c/${RelayCrypto.routingToken(link.code)}/__alma_presence__").toString()
-        }
+        if (link.e2e) return relayUrl(t, link.code)
         return t.toString().trimEnd('/') + "/api/health"
+    }
+
+    private fun relayUrl(relay: URI, code: String): String? {
+        if (relay.host == null) return null
+        val scheme = if (relay.scheme == "http" || relay.scheme == "ws") "http" else "https"
+        return relayClientUri(relay, scheme, "/c/${RelayCrypto.routingToken(code)}/__alma_presence__").toString()
     }
 
     /** null: no answer (no network, the relay unreachable): nothing is known. */
@@ -62,11 +68,32 @@ object PairingPresenceProbe {
         return if (status in 200..299) PairingPresence.Online else PairingPresence.Offline
     }
 
-    suspend fun probe(link: PairingLink): PairingPresence? = probeWithIdentity(link).first
+    suspend fun probe(link: PairingLink): PairingPresence? = probeWithIdentity(link).presence
+
+    /**
+     * Whether the relay's own refusal says the desktop's sign-in has run
+     * out. Only a refusal can: any other answer came from the desktop.
+     */
+    fun signInExpired(status: Int?, header: String?): Boolean = status == 502 && header == "expired"
+
+    /** The same, asked of the relay for a tunnel it just refused. */
+    suspend fun signInExpired(relay: URI, code: String): Boolean = withContext(Dispatchers.IO) {
+        val url = relayUrl(relay, code) ?: return@withContext false
+        runCatching {
+            client.newCall(Request.Builder().url(url).get().build()).execute().use { signInExpired(it.code, it.header(SIGN_IN_HEADER)) }
+        }.getOrDefault(false)
+    }
+
+    data class Answer(
+        val presence: PairingPresence?,
+        val identity: MacIdentity? = null,
+        /** The relay says the computer's sign-in there has run out. */
+        val signInExpired: Boolean = false,
+    )
 
     /** The probe, with what a LAN pairing's /api/health said about the computer (a relay probe never reaches it). */
-    suspend fun probeWithIdentity(link: PairingLink): Pair<PairingPresence?, MacIdentity?> = withContext(Dispatchers.IO) {
-        val url = url(link) ?: return@withContext null to null
+    suspend fun probeWithIdentity(link: PairingLink): Answer = withContext(Dispatchers.IO) {
+        val url = url(link) ?: return@withContext Answer(null)
         try {
             client.newCall(Request.Builder().url(url).get().build()).execute().use { r ->
                 val state = classify(link.e2e, r.code, r.header(OFFLINE_HEADER) != null)
@@ -75,10 +102,10 @@ object PairingPresenceProbe {
                 } else {
                     null
                 }
-                state to identity
+                Answer(state, identity, link.e2e && signInExpired(r.code, r.header(SIGN_IN_HEADER)))
             }
         } catch (_: Exception) {
-            classify(link.e2e, null, false) to null
+            Answer(classify(link.e2e, null, false))
         }
     }
 }

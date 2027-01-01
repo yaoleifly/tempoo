@@ -418,6 +418,55 @@ func (h *leadHost) ArchiveLeadChild(ctx context.Context, childThreadID, by strin
 	}
 }
 
+// DeleteLeadChild is lead.ChildDeleter: the routes the sidebar's Delete uses.
+func (h *leadHost) DeleteLeadChild(ctx context.Context, p *lead.Ref) error {
+	if p.Kind == "alma" {
+		if status, v := h.s.selfCall(ctx, http.MethodDelete, threadPath(p.ThreadID, ""), nil); status >= 400 && status != http.StatusNotFound {
+			return &lead.Error{Status: http.StatusBadGateway, Msg: errorText(v, "the chat could not be deleted")}
+		}
+		return nil
+	}
+	b := jsonx.NewObject()
+	b.Set("pane", p.Pane)
+	var status int
+	var v any
+	if p.ComputerID != "" {
+		var err error
+		if status, v, err = h.Remote(ctx, p.ComputerID, http.MethodPost, "delete", b); err != nil {
+			return err
+		}
+	} else {
+		status, v = h.s.selfCall(ctx, http.MethodPost, "/api/herdr/delete", b)
+	}
+	o, _ := jsonx.AsObject(v)
+	if o != nil {
+		if e, ok := o.Val("error").(*jsonx.Object); ok && e.Val("code") == "not_found" {
+			return nil // closed already
+		}
+	}
+	if status >= 400 || o == nil || o.Val("error") != nil {
+		return &lead.Error{Status: http.StatusBadGateway, Msg: errorText(v, "herdr did not answer")}
+	}
+	return nil
+}
+
+// errorText is an answer's error ("…" or {message}), or fallback.
+func errorText(v any, fallback string) string {
+	o, _ := jsonx.AsObject(v)
+	if o == nil {
+		return fallback
+	}
+	switch e := o.Val("error").(type) {
+	case string:
+		return e
+	case *jsonx.Object:
+		if m, ok := e.Val("message").(string); ok {
+			return m
+		}
+	}
+	return fallback
+}
+
 func threadPath(id, rest string) string {
 	return "/api/threads/" + url.PathEscape(id) + rest
 }

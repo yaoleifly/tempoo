@@ -409,21 +409,21 @@ export interface OpencodeSessionCandidate {
 
 /** Whether an OpenCode terminal title (`OC | <title>`, truncated at 40 chars with `…`) matches a session title. */
 export function opencodeTitleMatches(paneTitle: string | null | undefined, sessionTitle: string | null | undefined): boolean {
-    if (!paneTitle || !sessionTitle) return false;
-    const trimmed = paneTitle.trim();
-    if (!trimmed.startsWith('OC | ')) return false;
-    const want = trimmed.slice(5).trim();
-    const have = sessionTitle.trim();
+    const { title: want, cut } = opencodeTitle(paneTitle);
+    const have = (sessionTitle ?? '').trim();
     if (!want || !have) return false;
-    if (want.endsWith('…')) {
-        const prefix = want.slice(0, -1);
-        return prefix.length > 0 && have.startsWith(prefix);
+    return cut ? have.startsWith(want) : have === want;
+}
+
+/** The session title in a terminal's title ('' when it has none), and whether it is cut: only the title's beginning. */
+function opencodeTitle(paneTitle: string | null | undefined): { title: string; cut: boolean } {
+    const trimmed = (paneTitle ?? '').trim();
+    if (!trimmed.startsWith('OC | ')) return { title: '', cut: false };
+    const want = trimmed.slice(5).trim();
+    for (const end of ['…', '...']) {
+        if (want.endsWith(end)) return { title: want.slice(0, -end.length), cut: true };
     }
-    if (want.endsWith('...')) {
-        const prefix = want.slice(0, -3);
-        return prefix.length > 0 && have.startsWith(prefix);
-    }
-    return have === want;
+    return { title: want, cut: false };
 }
 
 function resolvePosixDirs(cwd: string): string[] {
@@ -440,16 +440,31 @@ function resolvePosixDirs(cwd: string): string[] {
 /** All top-level non-archived OpenCode sessions in `cwd` updated at or after `since` (ms), newest first. */
 export function opencodeSessionsIn(db: string, cwd: string, platform: NodeJS.Platform = process.platform, since = 0): OpencodeSessionCandidate[] {
     if (!cwd) return [];
+    const win = platform === 'win32';
+    const dirs = win ? [opencodeWinDir(cwd)] : resolvePosixDirs(cwd);
+    const where = win
+        ? "rtrim(lower(replace(directory, '/', '\\')), '\\') = ?"
+        : dirs.length > 1
+          ? 'directory IN (?, ?)'
+          : 'directory = ?';
+    return sessionsWhere(db, where, dirs, since);
+}
+
+/** The sessions of every folder that a terminal's title names (`opencodeTitleMatches`), newest first. */
+export function opencodeSessionsTitled(db: string, paneTitle: string): OpencodeSessionCandidate[] {
+    const { title, cut } = opencodeTitle(paneTitle);
+    if (!title) return [];
+    const found = cut
+        ? sessionsWhere(db, 'substr(ltrim(title), 1, ?) = ?', [[...title].length, title], 0)
+        : sessionsWhere(db, 'trim(title) = ?', [title], 0);
+    return found.filter(c => opencodeTitleMatches(paneTitle, c.title));
+}
+
+/** The top-level non-archived sessions of a condition updated at or after `since` (ms), newest first. */
+function sessionsWhere(db: string, where: string, args: (string | number)[], since: number): OpencodeSessionCandidate[] {
     const conn = open(db);
     if (!conn) return [];
     try {
-        const win = platform === 'win32';
-        const dirs = win ? [opencodeWinDir(cwd)] : resolvePosixDirs(cwd);
-        const where = win
-            ? "rtrim(lower(replace(directory, '/', '\\')), '\\') = ?"
-            : dirs.length > 1
-              ? 'directory IN (?, ?)'
-              : 'directory = ?';
         const byId = new Map<string, OpencodeSessionCandidate>();
         const query = (table: string) => {
             if (!hasTable(conn, table)) return;
@@ -458,7 +473,7 @@ export function opencodeSessionsIn(db: string, cwd: string, platform: NodeJS.Pla
                 .prepare(
                     `SELECT id, ${titleExpr}, time_updated AS t FROM ${table} WHERE ${where} AND parent_id IS NULL AND time_archived IS NULL AND time_updated >= ? ORDER BY time_updated DESC`
                 )
-                .all(...dirs, since) as { id?: unknown; title?: unknown; t?: unknown }[];
+                .all(...args, since) as { id?: unknown; title?: unknown; t?: unknown }[];
             for (const row of rows) {
                 const id = str(row.id);
                 const t = typeof row.t === 'number' && Number.isFinite(row.t) ? row.t : 0;
@@ -671,6 +686,20 @@ export function opencodeSessionsFor(cwd: string, since = 0, db = opencodeDb()): 
     const known = listInDir.get(key);
     if (known?.stamp === stamp) return known.list;
     const list = opencodeSessionsIn(db, cwd, process.platform, since);
+    listInDir.set(key, { stamp, list });
+    if (listInDir.size > 64) listInDir.delete(listInDir.keys().next().value as string);
+    return list;
+}
+
+/** `opencodeSessionsTitled`, read again only when the database has changed. */
+export function opencodeSessionsNamed(paneTitle: string, db = opencodeDb()): OpencodeSessionCandidate[] {
+    if (!opencodeTitle(paneTitle).title) return [];
+    const stamp = dbStamp(db);
+    if (stamp === null) return [];
+    const key = `${db}\0\0${paneTitle}`;
+    const known = listInDir.get(key);
+    if (known?.stamp === stamp) return known.list;
+    const list = opencodeSessionsTitled(db, paneTitle);
     listInDir.set(key, { stamp, list });
     if (listInDir.size > 64) listInDir.delete(listInDir.keys().next().value as string);
     return list;

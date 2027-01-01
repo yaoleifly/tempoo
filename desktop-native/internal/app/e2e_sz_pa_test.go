@@ -72,7 +72,7 @@ func TestE2ESzPaEditor(t *testing.T) {
 		p.until(t, "lists", 10*time.Second, tt, func() bool { return !a.cmp.listsAt.IsZero() })
 		adv(400 * time.Millisecond)
 		sh("s1-tools")
-		if _, ok := tt.Find("MCP Servers"); !ok {
+		if _, ok := tt.Find("MCP servers"); !ok {
 			t.Errorf("%s: no MCP section in the tools card", scheme)
 		}
 		a.cmp.capsMCPOpen = true

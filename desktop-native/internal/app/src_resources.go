@@ -628,12 +628,9 @@ func (a *App) srcResourcesPopover(c *ui.Context, p *theme.Palette, anchor ui.Ele
 
 const srcSectionLimit = 6
 
-// srcSectionLabel is SectionLabel: px-2 pb-1 pt-2 text-[11px] font-medium
-// uppercase tracking-wide text-muted-foreground/70; the leading is the
-// body's 1.4, inherited.
+// srcSectionLabel is SectionLabel: px-2 pb-1 pt-2.
 func srcSectionLabel(c *ui.Context, p *theme.Palette, t string) {
-	ui.Text(c, strings.ToUpper(t)).FontSize(11).LineHeight(1.4).FontWeight(500).LetterSpacing(.275).
-		TextColor(p.MutedForeground.Alpha(.7)).Padding(6.5, 6.5, 3.25, 6.5).Unselectable()
+	mgLabelText(c, p, t).Padding(6.5, 6.5, 3.25, 6.5).Unselectable()
 }
 
 // srcShowMore is ShowMore.

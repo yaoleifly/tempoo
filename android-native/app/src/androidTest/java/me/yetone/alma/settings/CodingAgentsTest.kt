@@ -138,7 +138,7 @@ class CodingAgentsTest {
                 agent("grok"), agent("amp", installed = false, phase = "installing", progress = 0.42),
             ),
         )
-        rule.onNodeWithText("Update All").performClick()
+        rule.onNodeWithText("Update all").performClick()
         until { rule.onAllNodesWithText("Waiting").fetchSemanticsNodes().isNotEmpty() && rule.onAllNodesWithText("42%").fetchSemanticsNodes().isNotEmpty() }
         assertEquals("""POST /api/herdr/agents/update {"kinds":["claude","codex","opencode"]}""", c.asked.last { it.startsWith("POST") })
         dark = true
@@ -146,7 +146,7 @@ class CodingAgentsTest {
         shot("busy-dark")
         c.answers = listOf(listOf(agent("claude", version = "2.1.211", latest = "2.1.211"), agent("codex", version = "0.99.1", latest = "0.99.1"), agent("grok")))
         until { rule.onAllNodesWithText("2.1.211").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("Update All").assertDoesNotExist()
+        rule.onNodeWithText("Update all").assertDoesNotExist()
     }
 
     /** The spinners never rest, so the clock is moved by hand. */

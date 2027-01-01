@@ -1,55 +1,12 @@
 package app
 
-// Generative UI alignment with Electron: the components' my-3 collapsing
-// into the parts' space-y-2 as CSS margins do, and WidgetRenderer's
-// diagonal shimmer while a streaming widget's layout has settled.
+// Generative UI: WidgetRenderer's diagonal shimmer while a streaming
+// widget's layout has settled.
 
 import (
 	"strconv"
 	"time"
-
-	"github.com/yetone/alma/desktop-native/internal/api"
 )
-
-// azBpgMargins are the top and bottom margins of a generative UI part's
-// wrapper. The components' my-3 (9.75) and MessageContent's space-y-2
-// (6.5) collapse in CSS: two charts in a row stand 9.75 apart, not
-// 9.75 + 6.5 + 9.75, and a chart is 9.75 above what follows it, not
-// 9.75 + 6.5. Native margins and gaps add, so the wrapper takes back the
-// difference: -6.5 below when a part follows it, -9.75 above when a
-// generative UI part comes right before it.
-func azBpgMargins(m *api.Message, pt *api.Part) (top, bottom float32) {
-	parts := m.Message.Parts
-	at := -1
-	for i := range parts {
-		if &parts[i] == pt {
-			at = i
-			break
-		}
-	}
-	if at < 0 {
-		return 0, 0
-	}
-	shown := func(q *api.Part) bool {
-		return q.Type != "step-start" && !(q.Type == "text" && q.Text == "")
-	}
-	for i := at - 1; i >= 0; i-- {
-		if !shown(&parts[i]) {
-			continue
-		}
-		if bpgIsTool(msgToolName(&parts[i])) {
-			top = -9.75
-		}
-		break
-	}
-	for i := at + 1; i < len(parts); i++ {
-		if shown(&parts[i]) {
-			bottom = -6.5
-			break
-		}
-	}
-	return top, bottom
-}
 
 // azBpgSettle is how long the widget's element count must hold before
 // the shimmer shows (the 1.2s settle timer).

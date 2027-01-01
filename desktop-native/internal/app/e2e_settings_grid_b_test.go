@@ -50,8 +50,10 @@ func TestE2ESettingsGridChannels(t *testing.T) {
 				return a.settingsTree != nil && a.sw.providersAsked
 			})
 			settle := func(d time.Duration) {
+				// Both clocks run for d: the server's answers come in real time,
+				// the fades play in the tester's, which a busy machine slows.
 				end := time.Now().Add(d)
-				for time.Now().Before(end) {
+				for shown := time.Duration(0); shown < d || time.Now().Before(end); shown += 8 * time.Millisecond {
 					select {
 					case fn := <-p.ch:
 						fn()

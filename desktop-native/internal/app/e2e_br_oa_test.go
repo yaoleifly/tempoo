@@ -430,7 +430,7 @@ func brOaShot(h *brOaH, name string, dark bool) {
 func TestE2EBrOaCopilot(t *testing.T) {
 	h := brOaStart(t)
 	// The e2e server is shared: leave copilot unlinked and its accounts
-	// gone, as TestE2EBrOaCopilotErrors starts from "Connect GitHub Account".
+	// gone, as TestE2EBrOaCopilotErrors starts from "Connect GitHub account".
 	t.Cleanup(func() { brOaCopReset(h.base) })
 	st := h.openProvider("copilot")
 	s := brOaCops[brOaKey{st, "copilot"}]
@@ -441,7 +441,7 @@ func TestE2EBrOaCopilot(t *testing.T) {
 	brOaShot(h, "broa-cop-unauthed", false)
 	brOaShot(h, "broa-cop-unauthed-dark", true)
 
-	h.click(brOaCopT("connectAccountTitle", ""))
+	h.click(provT("settings.providersUi.signIn"))
 	h.until("device code", 10*time.Second, func() bool { return s.step == "waiting_auth" })
 	if s.userCode != "WDJB-MJHT" {
 		t.Fatalf("user code %q", s.userCode)
@@ -490,7 +490,7 @@ func TestE2EBrOaCopilot(t *testing.T) {
 		t.Fatal("still signed in after disconnect")
 	}
 	s = nil
-	// Re-open the card: the account is offered under "Use an existing account".
+	// Re-open the card: the account is still listed, with a Use button.
 	h.a.sw.tab = "general"
 	h.settle(300 * time.Millisecond)
 	st = h.openProvider("fake")
@@ -498,7 +498,7 @@ func TestE2EBrOaCopilot(t *testing.T) {
 	h.until("auth check", 10*time.Second, func() bool { s = brOaCops[brOaKey{st, "copilot"}]; return s != nil && !s.checking })
 	h.until("provider unlinked", 5*time.Second, func() bool { p := h.provider("copilot"); return p != nil && p["apiKey"] == "" })
 	brOaShot(h, "broa-cop-existing", false)
-	h.click("@octo-e2e")
+	h.click(brOaCopT("use", "Use"))
 	h.until("re-linked", 5*time.Second, func() bool { return s.authed && s.linked != nil && s.linked.ID == "octo-e2e" })
 }
 
@@ -510,7 +510,7 @@ func TestE2EBrOaCopilotErrors(t *testing.T) {
 	var s *brOaCop
 	h.until("auth check", 10*time.Second, func() bool { s = brOaCops[brOaKey{st, "copilot"}]; return s != nil && !s.checking })
 
-	h.click(brOaCopT("connectAccountTitle", ""))
+	h.click(provT("settings.providersUi.signIn"))
 	h.until("device code", 10*time.Second, func() bool { return s.step == "waiting_auth" })
 	h.click("Cancel") // the header's X
 	if s.step != "" || s.userCode != "" {
@@ -521,7 +521,7 @@ func TestE2EBrOaCopilotErrors(t *testing.T) {
 	h.fake.mu.Lock()
 	h.fake.ghDeny = true
 	h.fake.mu.Unlock()
-	h.click(brOaCopT("connectAccountTitle", ""))
+	h.click(provT("settings.providersUi.signIn"))
 	h.until("device code", 10*time.Second, func() bool { return s.step == "waiting_auth" })
 	h.click(brOaCopT("authorizedButton", ""))
 	h.until("error", 10*time.Second, func() bool { return s.step == "error" })
@@ -530,7 +530,7 @@ func TestE2EBrOaCopilotErrors(t *testing.T) {
 	}
 	brOaShot(h, "broa-cop-error", false)
 	brOaShot(h, "broa-cop-error-dark", true)
-	h.click(brOaCopT("tryAgain", "Try Again"))
+	h.click(brOaCopT("tryAgain", "Try again"))
 	h.until("retry gets a code", 10*time.Second, func() bool { return s.step == "waiting_auth" })
 	h.click("Cancel")
 	if s.step != "" {
@@ -558,7 +558,7 @@ func TestE2EBrOaClaude(t *testing.T) {
 	brOaShot(h, "broa-cl-idle", false)
 	brOaShot(h, "broa-cl-idle-dark", true)
 
-	h.click(brOaClT("connectButton", ""))
+	h.click(provT("settings.providersUi.signIn"))
 	if s.step != "waiting_for_code" {
 		t.Fatalf("step %q", s.step)
 	}
@@ -618,13 +618,13 @@ func TestE2EBrOaClaudeErrors(t *testing.T) {
 		s = brOaCls[brOaKey{st, "claude-subscription"}]
 		return s != nil && !s.checking
 	})
-	h.click(brOaClT("connectButton", ""))
+	h.click(provT("settings.providersUi.signIn"))
 	h.click("Cancel")
 	if s.step != "idle" || s.verifier != "" {
 		t.Fatalf("cancel left %q", s.step)
 	}
 
-	h.click(brOaClT("connectButton", ""))
+	h.click(provT("settings.providersUi.signIn"))
 	s.code = "wrong-code#nope"
 	h.settle(200 * time.Millisecond)
 	h.click(brOaSubmitLabel())
@@ -634,7 +634,7 @@ func TestE2EBrOaClaudeErrors(t *testing.T) {
 	}
 	brOaShot(h, "broa-cl-error", false)
 	brOaShot(h, "broa-cl-error-dark", true)
-	h.click(brOaClT("tryAgain", "Try Again"))
+	h.click(brOaClT("tryAgain", "Try again"))
 	if s.step != "idle" {
 		t.Fatalf("step %q", s.step)
 	}
@@ -703,7 +703,7 @@ func TestE2EBrOaMCP(t *testing.T) {
 		t.Fatalf("server tokens: %+v", status)
 	}
 	list, _ := h.a.client.MCList(h.a.ctx)
-	st.servers, st.tab = list, "installed"
+	st.servers = list
 	h.until("badge", 10*time.Second, func() bool {
 		b := brOaMCBadges[brOaMCKey{st, "oauth-e2e"}]
 		return b != nil && !b.loading && b.status != nil && b.status.IsAuthorized
@@ -744,7 +744,7 @@ func TestE2EBrOaMCPErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	list, _ := h.a.client.MCList(h.a.ctx)
-	st.servers, st.tab = list, "installed"
+	st.servers = list
 	var b *brOaMCBadge
 	h.until("badge", 10*time.Second, func() bool { b = brOaMCBadges[brOaMCKey{st, s.ID}]; return b != nil && !b.loading })
 	h.settle(600 * time.Millisecond)

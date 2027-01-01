@@ -225,6 +225,27 @@ struct ScreenLaptopMetrics: Equatable {
 
     static let functionScale: CGFloat = 0.72
 
+    /// The phone's keys-and-trackpad panel: the keys alone, `width` across
+    /// (the deck's sides), each `keyHeight` tall; no function row, strip
+    /// or dock (the keys bar under the pad has esc and the rest).
+    static func panel(width: CGFloat, keyHeight: CGFloat) -> ScreenLaptopMetrics {
+        var m = ScreenLaptopMetrics(size: CGSize(width: width, height: 0))
+        m.keyHeight = keyHeight
+        m.function = false
+        m.functionHeight = 0
+        m.top = 0
+        m.strip = 0
+        m.dock = 0
+        m.area = CGSize(width: m.keyboardWidth, height: m.keysHeight)
+        return m
+    }
+
+    /// The panel's key height on a screen this tall (the window's, less
+    /// its bottom inset): a phone's keyboard's, 30–38 points.
+    static func panelKeyHeight(screen: CGFloat) -> CGFloat {
+        min(max((screen * 0.042).rounded(), 30), 38)
+    }
+
     /// The keys' height, every row and the spacing between.
     var keysHeight: CGFloat {
         keyHeight * 5 + spacing * 4 + (function ? functionHeight + spacing : 0)

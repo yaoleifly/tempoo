@@ -141,7 +141,10 @@ export function isGenuineEntryFetch(
     entryFence: number,
     lastAppliedFetchStamp: number | undefined
 ): boolean {
-    return isFreshThreadEntrySnapshot(snapshotThreadId, expectedThreadId, fetchRequestedAt, entryFence) && fetchRequestedAt !== lastAppliedFetchStamp;
+    return (
+        isFreshThreadEntrySnapshot(snapshotThreadId, expectedThreadId, fetchRequestedAt, entryFence) &&
+        (lastAppliedFetchStamp === undefined || fetchRequestedAt! > lastAppliedFetchStamp)
+    );
 }
 
 /** How the renderer should fold an incoming SWR thread object into live state. */

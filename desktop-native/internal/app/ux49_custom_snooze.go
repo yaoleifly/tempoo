@@ -66,7 +66,7 @@ func (a *App) ux49Dialog(c *ui.Context, p *theme.Palette) {
 	}
 	msgDialog(c, p, "ux49-snooze", &ux49.pres, ux49.open, cancel, 360, func() {
 		g4DlgHeader(c, p, i18n.T("sidebar.snooze.customTitle", "Snooze until"), "")
-		ui.Row(c).Gap(6.5).Padding(6.5, 19.5).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(6.5).Padding(sgStep6, sgStep16).AlignItems(ui.Center).Children(func() {
 			ui.Box(c).Width(150).Shrink(0).Children(func() { szPaDateInput(c, p, &ux49.date) })
 			tm := g3Input(c.Key("ux49-time"), p, &ux49.time, "09:00").Grow(1).MinWidth(0).Radius(swCardRadius).Height(swControlH).Label(i18n.T("sidebar.snooze.time", "Time"))
 			if ux49.focus && ux49.pres.entering {

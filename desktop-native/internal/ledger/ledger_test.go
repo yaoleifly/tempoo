@@ -317,6 +317,9 @@ func TestReDeliveredFetchIsCachePatch(t *testing.T) {
 	if IsGenuineEntryFetch("t1", "t1", i64(500), 100, i64(500)) {
 		t.Fatal("already-applied fetch reconciled again")
 	}
+	if IsGenuineEntryFetch("t1", "t1", i64(450), 100, i64(500)) {
+		t.Fatal("out-of-order older fetch must not reconcile over newer applied fetch")
+	}
 	if !IsGenuineEntryFetch("t1", "t1", i64(501), 100, i64(500)) {
 		t.Fatal()
 	}

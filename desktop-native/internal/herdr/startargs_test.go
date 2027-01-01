@@ -22,6 +22,7 @@ func TestStartArgsFollowSkipPermissions(t *testing.T) {
 		{"pi", []string{"--approve"}},
 		{"opencode", []string{"--auto"}},
 		{"grok", []string{"--always-approve"}},
+		{"codebuddy", []string{"--dangerously-skip-permissions"}},
 		{"devin", []string{"--permission-mode", "dangerous"}},
 		{"hermes", []string{"--yolo"}},
 		{"amp", []string{"--dangerously-allow-all"}},

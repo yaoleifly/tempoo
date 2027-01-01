@@ -295,6 +295,16 @@ func TestCtStripsFFFCAndDiscBullet(t *testing.T) {
 	}
 }
 
+// A passage over a numbered list keeps the numbers, and its paragraphs,
+// which don't have them, are still found for the mark.
+func TestCtMarkLinesNumbers(t *testing.T) {
+	lines := ctMarkLines(&msgCite{Text: "3. First step\n10) Second step\n\u2022 Alpha\n3.14 is not a marker"})
+	want := []string{"First step", "Second step", "Alpha", "3.14 is not a marker"}
+	if strings.Join(lines, "|") != strings.Join(want, "|") {
+		t.Fatalf("ctMarkLines = %q, want %q", lines, want)
+	}
+}
+
 func TestCtMultiQuoteStackDropAndBubble(t *testing.T) {
 	prev := i18n.Language()
 	i18n.SetLanguage("en")

@@ -439,3 +439,75 @@ func TestKeysLongThreadHoldsNewPicks(t *testing.T) {
 		t.Errorf("after a stopped reply: later = %v, active = %s", res.LaterTools, active)
 	}
 }
+
+// On a long thread, tools introduced solely by auto-selected skills'
+// allowed-tools (SkillAutoTools) are held back like guessed tools so the
+// wire tool list stays stable and keeps its prompt cache. Eager skill tools
+// (Bash, Skill, always-inject, presentation, explicit selection) still load
+// immediately, and tools the model already loaded via ToolSearch stay active.
+func TestKeysLongThreadHoldsAutoSkillTools(t *testing.T) {
+	catalog := []string{"Bash", "BashOutput", "KillShell", "Skill", "Read", "Write", "WebFetch", "PresentationCreate", "ToolSearch", "AskUserQuestion"}
+	longRow := `{"usage":{"inputTokens":40000},"loadedTools":["Bash","BashOutput","KillShell","Skill","ToolSearch","AskUserQuestion"],"autoSelectedTools":["Bash","Skill"]}`
+	run := func(req KeysRequest, rows ...string) *KeysResult {
+		t.Helper()
+		e := newTurnEnv(t)
+		e.exec(t, `INSERT INTO chat_threads VALUES ('t1', 0, '{}')`)
+		for i, r := range rows {
+			e.exec(t, `INSERT INTO chat_messages VALUES (?,'t1',?,?)`, "m"+string(rune('a'+i)), i, r)
+		}
+		req.ThreadID = "t1"
+		req.ToolKeys = anys("__auto__")
+		req.Auto = true
+		req.Catalog = catalog
+		res, err := e.svc.Keys(context.Background(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+
+	// Long thread: auto-picked skill needs Read (new) and Write (earlier auto pick).
+	// Neither joins InitialActiveTools; only the newly picked Read joins LaterTools,
+	// deduplicated with AnalysisTools. Eager PresentationCreate loads immediately.
+	res := run(KeysRequest{
+		AnalysisTools:      anys("Read"),
+		SkillRequiredTools: anys("Bash", "Skill", "Write", "Read", "WebFetch", "PresentationCreate"),
+		SkillAutoTools:     anys("Write", "Read", "WebFetch"),
+		SkillPickedTools:   anys("Read", "WebFetch"),
+	}, longRow)
+	for _, held := range []string{"Read", "Write", "WebFetch"} {
+		if contains(res.InitialActiveTools, held) || contains(res.EffectiveToolKeys, held) {
+			t.Fatalf("%s leaked into long thread active=%v eff=%v", held, res.InitialActiveTools, res.EffectiveToolKeys)
+		}
+	}
+	if !contains(res.InitialActiveTools, "PresentationCreate") {
+		t.Fatalf("eager skill tool PresentationCreate missing: %v", res.InitialActiveTools)
+	}
+	if want := []string{"Read", "WebFetch"}; !reflect.DeepEqual(res.LaterTools, want) {
+		t.Fatalf("later = %v, want %v", res.LaterTools, want)
+	}
+
+	// Once WebFetch was loaded mid-turn (loadedTools), it stays active and out of LaterTools.
+	withLoaded := `{"usage":{"inputTokens":45000},"loadedTools":["Bash","BashOutput","KillShell","Skill","ToolSearch","AskUserQuestion","WebFetch"],"autoSelectedTools":["Bash","Skill"]}`
+	res = run(KeysRequest{
+		AnalysisTools:      anys(),
+		SkillRequiredTools: anys("Bash", "Skill", "Write", "WebFetch"),
+		SkillAutoTools:     anys("Write", "WebFetch"),
+		SkillPickedTools:   anys("WebFetch"),
+	}, longRow, withLoaded)
+	if !contains(res.InitialActiveTools, "WebFetch") || contains(res.InitialActiveTools, "Write") || len(res.LaterTools) != 0 {
+		t.Fatalf("after mid-turn load: active=%v later=%v", res.InitialActiveTools, res.LaterTools)
+	}
+
+	// Short thread (< 32k): auto skill tools still load eagerly.
+	shortRow := strings.Replace(longRow, "40000", "31999", 1)
+	res = run(KeysRequest{
+		AnalysisTools:      anys(),
+		SkillRequiredTools: anys("Bash", "Skill", "Read", "WebFetch"),
+		SkillAutoTools:     anys("Read", "WebFetch"),
+		SkillPickedTools:   anys("Read", "WebFetch"),
+	}, shortRow)
+	if !contains(res.InitialActiveTools, "Read") || !contains(res.InitialActiveTools, "WebFetch") || len(res.LaterTools) != 0 {
+		t.Fatalf("short thread: active=%v later=%v", res.InitialActiveTools, res.LaterTools)
+	}
+}

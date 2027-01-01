@@ -11,7 +11,7 @@ import (
 )
 
 // MCPSettings.tsx and src/components/mcp/*: the state and the actions
-// behind the Marketplace / Installed tabs and the Install, Add Server,
+// behind the installed servers, the marketplace and the Install, Add Server,
 // Edit, Delete and Resources dialogs. The view is in settings_mcp_view.go,
 // the dialogs in settings_mcp_dialogs.go.
 
@@ -20,7 +20,6 @@ func init() { settingsPages["mcp"] = (*App).settingsMCP }
 type mcState struct {
 	asked, loaded bool
 	sockOn        bool
-	tab           string // marketplace | installed
 
 	// useMCPServers
 	servers      []api.MCServer
@@ -47,6 +46,7 @@ type mcState struct {
 	instMethod int
 	instParams map[string]string
 	instBusy   bool
+	instMore   bool // Advanced is open
 	instErr    string
 
 	// MCPAddServerDialog and MCPServerEditDialog share the form.
@@ -77,6 +77,7 @@ type mcForm struct {
 	url, headers       string
 	transport          string // streamable-http | sse
 	oauth              bool
+	more               bool // Advanced is open
 	saving             bool
 	err                string
 }
@@ -327,7 +328,7 @@ func (a *App) mcOpenInstall(st *mcState, s api.MCRegistryServer) {
 	st.instMethod = 0
 	st.instParams = map[string]string{}
 	st.instErr = ""
-	st.instBusy = false
+	st.instBusy, st.instMore = false, false
 	st.inst.open = true
 }
 

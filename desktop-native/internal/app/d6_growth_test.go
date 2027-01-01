@@ -19,7 +19,7 @@ func TestD6SoulGrowthRow(t *testing.T) {
 	a, frames := d6PersonaApp(t, f)
 	a.settingsTree = map[string]any{}
 	a.sw.tab, a.settingsTab = "personal", "personal"
-	tt := ui.NewTester(a.SettingsView, 980, 740)
+	tt := ui.NewTester(a.SettingsView, 980, 1600)
 	frames(tt, 40)
 	for _, s := range []string{"Grows with you", "Every 3 days", "Dec 23: I hum before I answer hard questions."} {
 		if !tt.HasText(s) {
@@ -63,7 +63,7 @@ func TestD6SoulGrowthOlderServer(t *testing.T) {
 	a, frames := d6PersonaApp(t, f)
 	a.settingsTree = map[string]any{}
 	a.sw.tab, a.settingsTab = "personal", "personal"
-	tt := ui.NewTester(a.SettingsView, 980, 740)
+	tt := ui.NewTester(a.SettingsView, 980, 1600)
 	frames(tt, 40)
 	if !tt.HasText("SOUL.md") || tt.HasText("Grows with you") {
 		t.Fatalf("%q", tt.Texts())

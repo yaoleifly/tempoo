@@ -441,7 +441,12 @@ func popover(c *context, anchor *node, open *bool, modal bool, fn func(panel *no
 	}
 	var panel *node
 	dismissed := false
+	key, keyed := c.nextKey, c.keySet
+	c.nextKey, c.keySet = nil, false
 	coreOverlay(c, func() {
+		if !keyed && anchor != nil {
+			key, keyed = popoverKeyOf(c, anchor), true
+		}
 		if modal {
 			back := coreBox(c).Absolute().Left(0).Top(0).Right(0).Bottom(0)
 			back.flags |= flagClickable
@@ -451,6 +456,7 @@ func popover(c *context, anchor *node, open *bool, modal bool, fn func(panel *no
 				dismissed = true
 			}
 		}
+		c.nextKey, c.keySet = key, keyed
 		panel = coreBox(c).Role(RolePopup).AttachTo(anchor, AnchorBottomStart, AnchorTopStart)
 		// Presses on it stay in it.
 		panel.flags |= flagClickable
@@ -462,6 +468,26 @@ func popover(c *context, anchor *node, open *bool, modal bool, fn func(panel *no
 		panel.dismissed = dismissed
 	})
 	return panel
+}
+
+// popoverKey is the identity of a popover's panel that was given no key:
+// what it hangs from, and which of the anchor's it is. The overlay layer is
+// the whole window's, so a place in it is no identity: as another overlay
+// closed, the panels after it took each other's places, and with them the
+// state of the one that had gone, such as an opacity faded to 0.
+type popoverKey struct {
+	anchor uint64
+	n      int
+}
+
+func popoverKeyOf(c *context, anchor *node) popoverKey {
+	n := 0
+	for e := c.parent.first; e != nil; e = e.next {
+		if e.popover == anchor && e.role == RolePopup {
+			n++
+		}
+	}
+	return popoverKey{anchor.id, n}
 }
 
 // DialogBase shows a dialog without a look over the window while *open is

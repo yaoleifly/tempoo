@@ -211,6 +211,16 @@ func (a *App) sbFootPill(c *ui.Context, label string) bool {
 	return f.compact
 }
 
+// sbFootGap is the room before one of Alma's foot's icon buttons
+// (footIcon), and counts both: an icon is as wide with labels as without.
+func (a *App) sbFootGap(c *ui.Context) {
+	ui.Box(c).Width(footGap).Shrink(0)
+	if f := a.sb.footIn; f != nil {
+		f.need += footGap + iconBtn
+		f.icons += footGap + iconBtn
+	}
+}
+
 // taken is the width of the pills built so far.
 func (f *sbFootFit) taken() float32 {
 	if f.compact {

@@ -141,6 +141,21 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
     /** Fitting the phone: the Mac's display is made at the whole screen's
      *  shape, and the keys float over its bottom. */
     val fits = ScreenFitPhone.on && live.phoneDisplayOffered
+    /** The keys-and-trackpad panel can be had: a phone upright, flat. */
+    val panelFits = live.bound && !landscape && !regular && tabletop == null
+    /** The panel is switched on (the keys bar's laptop button) and can be:
+     *  a computer's keys and a trackpad of its own under the picture. */
+    val panelOn = ScreenPointerMode.keysPad && ScreenPointerMode.mouse && panelFits
+    /** The keys bar floats over the page's bottom, the picture keeping its
+     *  size under it: fitting the phone, or with the panel above it. */
+    val barFloats = fits || panelOn
+    /** Before the first picture, the page works out the room its stage
+     *  will tell the Mac (the first socket asks with it): fitting the
+     *  phone, flat, nothing under the picture. Not for the trackpad or
+     *  the panel under it (mouse mode upright), whose room waits on the
+     *  keys bar: the room remembered for this window asks then. */
+    val firstRoom = ScreenFitPhone.on && flat && !live.hasPicture &&
+        !(ScreenPointerMode.mouse && !landscape && (ScreenPointerMode.pad || (ScreenPointerMode.keysPad && showsKeys)))
     LaunchedEffect(flat) { if (!flat) live.fullBarShown = false }
 
     DisposableEffect(live) {
@@ -213,6 +228,23 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
     var barBottom by remember { mutableStateOf(0f) }
     /** The top of the keys floating over the picture, in the window (dp). */
     var rowTop by remember { mutableStateOf<Float?>(null) }
+    /** The picture area's top in the window (dp), to read the keys bar's top in it. */
+    var roomTop by remember { mutableStateOf(0f) }
+    /** The keys bar's laptop button: the panel on (with the pointer's mouse
+     *  mode, the phone's keyboard put down: the panel's keys are the
+     *  keyboard) or off. */
+    fun toggleKeysPad() {
+        if (panelOn) {
+            ScreenPointerMode.showKeysPad(false)
+            return
+        }
+        live.setKeyboard(false)
+        live.setLocalInput(false)
+        if (!ScreenPointerMode.mouse) ScreenPointerMode.toggle(live)
+        ScreenPointerMode.showKeysPad(true)
+    }
+    val keysPadSwitch = if (panelFits) ScreenKeysPadSwitch(panelOn) { toggleKeysPad() } else null
+
     /** Keys and keyboard go together, back to the corner button. */
     fun hideKeys() {
         live.setKeyboard(false)
@@ -461,7 +493,8 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
         androidx.compose.foundation.layout.BoxWithConstraints(
             Modifier.weight(1f).fillMaxWidth()
                 .then(if (flat) Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)) else Modifier)
-                .testTag("screen.pictureArea"),
+                .testTag("screen.pictureArea")
+                .onGloballyPositioned { roomTop = it.positionInWindow().y / density.density },
         ) {
             // Upright in mouse mode: the picture on top and a trackpad
             // between it and the keys (Discord: 羡鱼). Zoomed, the picture
@@ -485,21 +518,35 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
             // sliver.)
             // (Fitting the phone, flat, the keys float over the picture:
             // the room never changes for them.)
-            val imeLift = if (live.bound && showsKeys && tabletop == null && !fits)
+            val imeLift = if (live.bound && showsKeys && tabletop == null && !barFloats)
                 // Less the navigation bar the band already stood on.
                 with(density) { (WindowInsets.ime.getBottom(density) - WindowInsets.navigationBars.getBottom(density)).coerceAtLeast(0).toDp().value } else 0f
             val steadyHeight = maxHeight.value + imeLift
-            val split = if (ScreenPointerMode.mouse && ScreenPointerMode.pad && live.hasPicture &&
+            // The keys-and-trackpad panel: keys sized to the screen, and laid
+            // out down to where the keys row rests (the bar floats over the
+            // page's bottom): the more keys, local input or the phone's
+            // keyboard coming up never reshape it, nor the Mac's display.
+            val panelKeys = ScreenLaptopMetrics.panel(maxWidth.value,
+                ScreenLaptopMetrics.panelKeyHeight(with(density) { windowHeight.toDp().value }))
+            val panelFloor = maxHeight.value - with(density) { WindowInsets.navigationBars.getBottom(density).toDp().value } -
+                4f - ScreenQuick.HEIGHT.value
+            val stacked = if (panelOn && showsKeys && live.hasPicture)
+                ScreenPictureArea.stacked(maxWidth.value, 0f, panelFloor, panelKeys.keysHeight, if (fits) null else aspect)
+            else null
+            val split = stacked ?: if (ScreenPointerMode.mouse && ScreenPointerMode.pad && live.hasPicture &&
                 !landscape && tabletop == null && (fits || (zoom.scale <= 1f && live.scaleMode == ScreenScaleMode.Fit))
             ) {
                 if (fits) ScreenPictureArea.fitted(maxWidth.value, maxHeight.value, steadyHeight, 0f)
                 else ScreenPictureArea.shaped(maxWidth.value, maxHeight.value, aspect)
             } else null
             var lastSplit by remember { mutableStateOf(split) }
-            if (split?.padHeight != null) lastSplit = split
+            if (split?.padHeight != null && split.keysTop == null) lastSplit = split
+            var lastPanel by remember { mutableStateOf(stacked) }
+            if (stacked != null) lastPanel = stacked
             LaunchedEffect(split) {
                 android.util.Log.i("Alma", "screen picture area: " + (split?.let {
-                    "picture 0,${it.pictureTop.toInt()} ${maxWidth.value.toInt()}×${it.pictureHeight.toInt()} pad " +
+                    "picture 0,${it.pictureTop.toInt()} ${maxWidth.value.toInt()}×${it.pictureHeight.toInt()}" +
+                        (it.keysTop?.let { k -> " keys 0,${k.toInt()} ${maxWidth.value.toInt()}×${panelKeys.keysHeight.toInt()}" } ?: "") + " pad " +
                         (it.padHeight?.let { h -> "${ScreenPictureArea.GAP.toInt()},${it.belowTop.toInt()} ${(maxWidth.value - 2 * ScreenPictureArea.GAP).toInt()}×${h.toInt()}" } ?: "none")
                 } ?: "page 0,0 ${maxWidth.value.toInt()}×${maxHeight.value.toInt()}") + " in ${maxWidth.value.toInt()}×${maxHeight.value.toInt()} lift ${imeLift.toInt()}" + if (fits) " fitted" else "")
             }
@@ -512,14 +559,14 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
             // or Dock (iOS photo, a Duo half folded, 2026-11-30).
             Box(Modifier.fillMaxWidth().then(
                 if (split != null) Modifier.padding(top = split.pictureTop.dp).height(split.pictureHeight.dp)
-                else if (fits) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).fillMaxSize()
+                else if (fits || firstRoom) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).fillMaxSize()
                 else Modifier.fillMaxSize(),
             )) {
                 // The page's room, the keyboard down: the shape the Mac is
                 // asked for (a split's picture is its own room).
                 ScreenContent(
-                    live, zoom, restHeight = if (split == null) steadyHeight else null,
-                    coverTop = if (fits && flat && live.bound && showsKeys) rowTop else null,
+                    live, zoom, restHeight = if (split == null) steadyHeight else null, firstRoom = firstRoom,
+                    coverTop = if (barFloats && flat && live.bound && showsKeys) rowTop else null,
                 ) { zoom = it }
                 // The window orb: on the whole desktop of a computer that
                 // takes its asks, the picture flat and unlocked.
@@ -529,8 +576,75 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
                     exit = fadeOut(androidx.compose.animation.core.tween(200, easing = Motion.enter)),
                 ) { ScreenWindowOrbLayer(live) }
             }
-            androidx.compose.animation.AnimatedVisibility(split?.padHeight != null, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
-                val s = split?.takeIf { it.padHeight != null } ?: lastSplit
+            // The panel: the computer's keys under the picture and a
+            // trackpad of its own under them. The phone's keyboard up (the
+            // bar's button) puts the keys away and the pad moves into their
+            // place, down to the keys bar over the keyboard: typing on the
+            // phone keeps a trackpad. The picture stays where it was.
+            val typing = live.anyKeyboardShown
+            val typingPad = if (typing) stacked?.let { s -> rowTop?.let { s.typingPad(it - roomTop) } } else null
+            androidx.compose.animation.AnimatedVisibility(
+                stacked != null && !typing,
+                enter = fadeIn(Motion.snappy()),
+                exit = fadeOut(Motion.snappy()),
+            ) {
+                val s = stacked ?: lastPanel
+                val keysTop = s?.keysTop
+                if (s != null && keysTop != null) {
+                    val side = (roomWidth - panelKeys.keyboardWidth) / 2
+                    Box(Modifier.padding(start = side.dp, top = keysTop.dp).testTag("screen.panelKeys")) {
+                        ScreenLaptopKeyboard(live, panelKeys)
+                    }
+                }
+            }
+            val padRect = stacked?.let { s ->
+                if (!typing) s.padHeight?.let { s.belowTop to it }
+                else typingPad?.let { h -> s.keysTop?.let { it to h } }
+            }
+            var lastPadRect by remember { mutableStateOf(padRect) }
+            if (padRect != null) lastPadRect = padRect
+            androidx.compose.animation.AnimatedVisibility(
+                padRect != null,
+                enter = fadeIn(Motion.snappy()),
+                exit = fadeOut(Motion.snappy()),
+            ) {
+                val s = stacked ?: lastPanel
+                val rect = padRect ?: lastPadRect
+                if (s != null && rect != null) {
+                    val (padTop, padHeight) = rect
+                    val side = (roomWidth - panelKeys.keyboardWidth) / 2
+                    val picture = androidx.compose.ui.geometry.Size(roomWidth, s.pictureHeight)
+                    Box(Modifier.fillMaxSize()) {
+                        val shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+                        Box(
+                            Modifier.padding(start = side.dp, top = padTop.dp)
+                                .size(panelKeys.keyboardWidth.dp, padHeight.dp)
+                                .clip(shape)
+                                .background(Theme.Deck.pad.value, shape)
+                                .border(1.dp, Theme.Deck.padEdge.value, shape)
+                                .testTag("screen.trackpad")
+                                .semanticsLabel("Trackpad"),
+                        ) {
+                            // One finger moves the pointer, a tap clicks, two
+                            // fingers tap a right-click and slide to scroll,
+                            // hold then slide drags; a pinch zooms nothing.
+                            ScreenTrackpad(
+                                live = live,
+                                size = picture,
+                                viewport = picture,
+                                zoom = PageZoom(),
+                                onZoom = {},
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            if (live.displaySize.width > 0f) {
+                                ScreenScrollStrip(live, live.displaySize.width / roomWidth, Modifier.align(Alignment.CenterEnd))
+                            }
+                        }
+                    }
+                }
+            }
+            androidx.compose.animation.AnimatedVisibility(split?.padHeight != null && split.keysTop == null, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
+                val s = split?.takeIf { it.padHeight != null && it.keysTop == null } ?: lastSplit
                 val padHeight = s?.padHeight
                 if (s != null && padHeight != null) {
                     val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
@@ -613,22 +727,23 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
                     )
                 }
             }
-        } else if (live.bound && showsKeys && !fits) {
+        } else if (live.bound && showsKeys && !barFloats) {
             Box(Modifier.imePadding().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 4.dp)
                 .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) {
-                ScreenKeyboardBar(live, onHide = { hideKeys() })
+                ScreenKeyboardBar(live, onHide = { hideKeys() }, keysPad = keysPadSwitch)
             }
         }
     }
-    if (flat && live.bound && showsKeys && fits) {
-        // Fitting the phone, the keys (and the keyboard under them) float
-        // over the picture, which keeps its size.
+    if (flat && live.bound && showsKeys && barFloats) {
+        // Fitting the phone, or under the keys-and-trackpad panel, the keys
+        // (and the keyboard under them) float over the picture, which keeps
+        // its size.
         Box(
             Modifier.align(Alignment.BottomCenter).imePadding()
                 .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
                 .padding(start = 8.dp, end = 8.dp, bottom = 4.dp)
                 .onGloballyPositioned { rowTop = it.positionInWindow().y / density.density },
-        ) { ScreenKeyboardBar(live, onHide = { hideKeys() }) }
+        ) { ScreenKeyboardBar(live, onHide = { hideKeys() }, keysPad = keysPadSwitch) }
     }
     if (flat && live.fullBarShown && live.hasPicture) {
         // A tap beside the bar puts it away, as any menu's would.
@@ -703,7 +818,9 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
                     .clickable(remember { MutableInteractionSource() }, null) {
                         Haptics.selection()
                         setKeys(true)
-                        live.setKeyboard(true)
+                        // The panel's keys are the keyboard: the phone's
+                        // stays down, the bar's button brings it.
+                        if (!panelOn) live.setKeyboard(true)
                     }
                     .semanticsLabel("Keyboard")
                     .testTag("screen.keyboardButton"),

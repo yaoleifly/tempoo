@@ -75,3 +75,27 @@ func TestUx31QuestionNotify(t *testing.T) {
 		t.Fatal("card stayed after the question was answered")
 	}
 }
+
+// Alma's main conversation speaks in her name, whatever its own title is; any
+// other conversation keeps its title (X: @T_t__biu).
+func TestMainConversationNotifyTitle(t *testing.T) {
+	a := New()
+	a.threads = []api.Thread{{ID: "main", Title: "Trip to Kyoto"}, {ID: "t1", Title: "Fix the build"}}
+	a.sb.pers.id = "main"
+	want := func(id, title string) {
+		t.Helper()
+		if got := a.ux31ThreadTitle(id); got != title {
+			t.Errorf("%q is titled %q, want %q", id, got, title)
+		}
+	}
+	want("main", "Alma")
+	a.bots.bots = []api.BotProfile{{ID: "b2", Name: "Rex"}, {ID: "alma", Name: "Mia", IsDefault: true}}
+	want("main", "Mia")
+	want("t1", "Fix the build")
+	want("", "Alma")
+	// Known only by the bot, before the sidebar has read which one it is.
+	id := "main"
+	a.sb.pers.id, a.bots.bots[1].DmThreadID = "", &id
+	want("main", "Mia")
+	want("t1", "Fix the build")
+}

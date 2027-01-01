@@ -2,6 +2,7 @@ package app
 
 import (
 	"runtime"
+	"time"
 
 	"github.com/egoist/mygo"
 )
@@ -29,13 +30,13 @@ func (a *App) dockWindowsSetup() {
 		a.dockWindowsHook(w)
 	}
 	mygo.App.OnWindowCreated(a.dockWindowsHook)
-	a.dockWindowsSync()
+	a.iconsSync()
 }
 
 func (a *App) dockWindowsHook(w *mygo.Window) {
 	// Later: a window that closes is still listed while its handlers run,
 	// and Show/Hide may report before the window has changed.
-	later := func() { go mygo.RunOnMain(a.dockWindowsSync) }
+	later := func() { go mygo.RunOnMain(a.iconsSync) }
 	w.OnShow(later)
 	w.OnHide(later)
 	w.OnMinimize(later)
@@ -56,26 +57,83 @@ func dockWindowOpen() bool {
 	return false
 }
 
-// dockWindowsSync shows or hides the Dock icon for the windows open now,
-// when the Dock icon is hidden and follows the windows. Main thread.
-func (a *App) dockWindowsSync() {
-	if runtime.GOOS != "darwin" || !mygo.App.IsReady() || a.settingsTree == nil {
-		return
+// iconWish is what the settings ask of the Dock icon and of the menu bar
+// (tray) icon.
+type iconWish struct{ hideDock, withWindows, hideTray bool }
+
+func iconWishOf(on func(path string) bool) iconWish {
+	return iconWish{
+		hideDock:    on("general.hideDockIcon"),
+		withWindows: on("general.dockIconWithWindows"),
+		hideTray:    on("general.hideTrayIcon"),
 	}
-	if !truthy(a.settingAt("general.hideDockIcon")) {
-		return // the Dock icon stays; setDockVisible already showed it
-	}
-	want := truthy(a.settingAt("general.dockIconWithWindows")) && dockWindowOpen()
-	if want == !a2DockHidden {
-		return
-	}
-	setDockVisible(want)
 }
 
-// dockWindowsChanged applies a change of hideDockIcon or
-// dockIconWithWindows made in Settings.
-func dockWindowsChanged() {
+// dock is whether the Dock icon shows, open being whether a window that
+// belongs in the Dock is.
+func (w iconWish) dock(open bool) bool { return !w.hideDock || w.withWindows && open }
+
+// trayHidden is readTrayIconHiddenSetting: hideTrayIcon, never with the
+// Dock icon hidden too on macOS.
+func (w iconWish) trayHidden(goos string) bool {
+	return w.hideTray && (goos != "darwin" || !w.hideDock)
+}
+
+// dockSettle is how long the Dock icon stays as it is after a turn. macOS
+// changes an app's kind in the background and says nothing when it is
+// done: turned again meanwhile, the icon can stay away, or come twice. A
+// change within that time waits, and the last one asked for wins.
+const dockSettle = time.Second
+
+// The app and the clock, as iconsSync sees them; tests put their own.
+var (
+	iconsReady    = func() bool { return mygo.App.IsReady() }
+	iconsOS       = runtime.GOOS
+	iconsNow      = time.Now
+	iconsLater    = func(d time.Duration, fn func()) { time.AfterFunc(d, func() { mygo.RunOnMain(fn) }) }
+	iconsDockOpen = dockWindowOpen
+	iconsDock     = setDockVisible
+	iconsTray     func(a *App, show bool)
+)
+
+func init() { iconsTray = (*App).menusTray } // reaches back here, so not above
+
+// iconsSet takes what the settings ask of the two icons, and applies it.
+func (a *App) iconsSet(w iconWish) {
+	a.menus.sys.icons, a.menus.sys.iconsKnown = w, true
+	a.iconsSync()
+}
+
+// iconsSync brings the two icons to what was last asked, for the windows
+// open now. It does nothing when they are there. Main thread.
+func (a *App) iconsSync() {
+	s := &a.menus.sys
+	if !s.iconsKnown || !iconsReady() {
+		return
+	}
+	if iconsOS == "darwin" {
+		if want := s.icons.dock(iconsDockOpen()); want == a2DockHidden {
+			if left := dockSettle - iconsNow().Sub(s.dockAt); left > 0 {
+				if !s.dockWaits {
+					s.dockWaits = true
+					iconsLater(left, func() { s.dockWaits = false; a.iconsSync() })
+				}
+			} else {
+				s.dockAt = iconsNow()
+				iconsDock(want)
+			}
+		}
+	}
+	iconsTray(a, !s.icons.trayHidden(iconsOS))
+}
+
+// iconsChanged applies a change of the icons' settings made in Settings,
+// from its own copy: the App's settings follow once the change is saved,
+// and read right after the click they still said what was before it. "Hide
+// Dock icon" turned off took the icon away again that way, and nothing
+// brought it back before the next launch (X: @zyh6036).
+func iconsChanged(s *settingsWindow) {
 	if a := menusApp; a != nil {
-		a.dockWindowsSync()
+		a.iconsSet(iconWishOf(s.on))
 	}
 }

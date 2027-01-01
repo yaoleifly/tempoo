@@ -246,7 +246,7 @@ func TestE2ED6Personal(t *testing.T) {
 		return a.connected && a.settingsTree != nil && page().ov != nil && page().runs != nil && st.HasText("What background runs may do")
 	})
 	settle(500 * time.Millisecond)
-	for _, s := range []string{"Main chat", "Open", "Daily budget", "Background runs"} {
+	for _, s := range []string{"Main chat", "Open", "Daily budget", "Recent background runs"} {
 		if !st.HasText(s) {
 			t.Fatalf("page has no %q", s)
 		}
@@ -303,8 +303,8 @@ func TestE2ED6Personal(t *testing.T) {
 		}
 		return r
 	}
-	dollar := reveal("$")
-	st.ClickAt(dollar.X+dollar.W+40, dollar.Y+dollar.H/2)
+	usd := reveal("USD")
+	st.ClickAt(usd.X-30, usd.Y+usd.H/2)
 	settle(100 * time.Millisecond)
 	st.Key(ui.Cmd, ui.KeyA)
 	st.Type("2.5")
@@ -319,7 +319,7 @@ func TestE2ED6Personal(t *testing.T) {
 	if page().budgetFocus {
 		t.Fatal("Enter should blur the budget field, as Electron's onKeyDown blur()")
 	}
-	st.ClickAt(dollar.X+dollar.W+40, dollar.Y+dollar.H/2)
+	st.ClickAt(usd.X-30, usd.Y+usd.H/2)
 	settle(100 * time.Millisecond)
 	st.Key(ui.Cmd, ui.KeyA)
 	st.Type("-3")
@@ -333,8 +333,8 @@ func TestE2ED6Personal(t *testing.T) {
 
 	// The autoHandle switch, by its text, off and on again.
 	for _, want := range []bool{false, true} {
-		reveal("Let routed messages start work")
-		if err := st.Click("Let routed messages start work"); err != nil {
+		reveal("Let these messages start work")
+		if err := st.Click("Let these messages start work"); err != nil {
 			t.Fatal(err)
 		}
 		until("autoHandle", 5*time.Second, func() bool { return page().ov.Settings.Routing.AutoHandle == want })

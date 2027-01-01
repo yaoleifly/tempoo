@@ -16,5 +16,4 @@ func init() {
 	sbSplitUngroupButton = func(a *App, c *ui.Context, p *theme.Palette, id string, hovered bool, iconSize float32) bool {
 		return a.cvSplitUngroupButton(c, p, id, hovered, iconSize)
 	}
-	sbUpdateBadgeButton = func(a *App, c *ui.Context, p *theme.Palette) { a.cvUpdateBadgeButton(c, p) }
 }

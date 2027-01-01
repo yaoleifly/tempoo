@@ -24,6 +24,7 @@ class LocalASRTest {
         assertEquals(listOf(ASRModel.fireRed, ASRModel.punctuation), DictationEngine.FireRed.models)
         assertEquals(listOf(ASRModel.senseVoice), DictationEngine.SenseVoice.models)
         assertTrue(DictationEngine.System.models.isEmpty())
+        assertTrue(DictationEngine.Computer.models.isEmpty())
         assertEquals("existing downloads stay where they are", "SenseVoice/int8-2024-07-17", ASRModel.senseVoice.folder)
     }
 

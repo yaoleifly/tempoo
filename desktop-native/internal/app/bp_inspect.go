@@ -48,7 +48,7 @@ func (a *App) bpInspectLoop(t *bpTab, seq int) {
 	if b.inspectSeq != seq || !b.inspecting {
 		return
 	}
-	a.bpEval(t, bpInspectPoll, func(r any, err error) {
+	a.bpEvalQuiet(t, bpInspectPoll, func(r any, err error) {
 		if b.inspectSeq != seq {
 			return
 		}
@@ -56,16 +56,18 @@ func (a *App) bpInspectLoop(t *bpTab, seq int) {
 		switch {
 		case err != nil || s == "gone":
 			b.inspecting, b.inspectTab = false, ""
+			a.redrawAll()
 			return
 		case s != "":
 			for _, raw := range bpInspectBatch(s) {
 				a.bpInspectPicked(t, raw)
 			}
+			a.redrawAll()
 			if !b.inspecting {
 				return
 			}
 		}
-		time.AfterFunc(220*time.Millisecond, func() { a.update(func() { a.bpInspectLoop(t, seq) }) })
+		time.AfterFunc(220*time.Millisecond, func() { a.onUI(func() { a.bpInspectLoop(t, seq) }) })
 	})
 }
 

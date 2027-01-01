@@ -252,7 +252,7 @@ func TestE2EHdsRemoteDesktop(t *testing.T) {
 	if err := tt.Click("hq"); err != nil {
 		t.Fatal(err)
 	}
-	e.wait(t, "computer menu", func() bool { return a.hds.hostMenu && tt.HasText("Computers") })
+	e.wait(t, "computer menu", func() bool { return a.hds.hostMenu && tt.HasText("Add computer…") })
 	a.hds.hostMenu = false
 	e.idle(400 * time.Millisecond)
 

@@ -85,49 +85,35 @@ func (a *App) d6OpenPersona(it d6PersonaItem) {
 	}
 }
 
-// d6PersonaCard is the Persona & memory card: one row per file, each
-// with Open, then whether SOUL.md grows by itself. A remote server's files
-// are not here to open; its growing is still its own setting.
+// d6PersonaCard is the files Alma's persona is made of, one row each, then
+// whether SOUL.md grows by itself. A remote server's files are not here to
+// open; its growing is still its own setting.
 func (a *App) d6PersonaCard(c *ui.Context, p *theme.Palette, st *d6State, mounted bool) {
 	a.d6GrowthFetch(st, mounted)
-	files := len(d6PersonaItems)
+	files := d6PersonaItems
 	if a.rcRemote() {
-		files = 0
+		files = nil
 	}
-	n := files
-	if st.growth != nil {
-		n++
-	}
-	if n == 0 {
+	if len(files) == 0 && st.growth == nil {
 		return
 	}
 	T := i18n.T
-	sCard(c.Key("d6-persona"), p, func() {
-		d6H3(c, p, T("settings.personal.persona", "Persona & memory"))
-		d6Divided(c, p, n, func(i int, first bool) {
-			if i == files {
-				a.d6GrowthRow(c, p, st, first)
-				return
+	sGroup(c.Key("d6-persona"), p, T("settings.personal.persona", "Persona & memory"), func() {
+		for _, it := range files {
+			name := it.name
+			if it.dir {
+				name += "/"
 			}
-			it := d6PersonaItems[i]
-			row := ui.Row(c.Key("d6-persona-"+it.key)).AlignItems(ui.Center).Gap(sgRowGapX).Padding(sgFieldY, 0)
-			if !first {
-				row.BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
-			}
-			row.Children(func() {
-				ui.Row(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Gap(sgInlineX).Children(func() {
-					d6Sm(c, p, T("settings.personal."+it.key, it.en)).Shrink(0)
-					name := it.name
-					if it.dir {
-						name += "/"
-					}
-					d6Xs(c, p, name).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
-				})
-				if d6SmButton(c.Key("open"), p, btnOutline, T("settings.personal.openMain", "Open"), false).Shrink(0).Clicked() {
+			sRow(c.Key("d6-persona-"+it.key), p, T("settings.personal."+it.key, it.en), "", func() {
+				ui.Text(c, name).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1)
+				if sButton(c.Key("open"), p, btnOutlineSm, T("settings.personal.openMain", "Open"), false).Clicked() {
 					a.d6OpenPersona(it)
 				}
 			})
-		})
+		}
+		if st.growth != nil {
+			a.d6GrowthRow(c, p, st)
+		}
 	})
 }
 
@@ -177,7 +163,7 @@ func (a *App) persMakeMain(id string) {
 func (a *App) persMakeMainOffer(t *api.Thread) bool {
 	s := &a.sb.pers
 	return a.client != nil && t != nil && t.ID != "" && t.ID != s.id && (s.id != "" || s.none) &&
-		!a.selectMode && !sbIsCron(t) && !ux38Archived(t)
+		!a.selectMode && !sbIsRun(t) && !ux38Archived(t)
 }
 
 // persMainSet takes a new main thread into the card and the lists.
@@ -278,6 +264,29 @@ func (a *App) persNewMain(fromSettings bool) {
 	}()
 }
 
+// persMainName is who answers in Alma's main conversation, Alma or the name
+// she was given: what its notifications are titled, as on the phones, for its
+// own title is some old topic (X: @T_t__biu). "" for any other conversation.
+func (a *App) persMainName(threadID string) string {
+	var bot *api.BotProfile
+	for i := range a.bots.bots {
+		if b := &a.bots.bots[i]; b.IsDefault {
+			bot = b
+			break
+		}
+	}
+	dm := bot != nil && bot.DmThreadID != nil && *bot.DmThreadID == threadID
+	if threadID == "" || threadID != a.sb.pers.id && !(a.sb.pers.id == "" && dm) {
+		return ""
+	}
+	if bot != nil {
+		if n := strings.TrimSpace(bot.Name); n != "" {
+			return n
+		}
+	}
+	return "Alma"
+}
+
 // persMainUnused is whether Alma's conversation id is a New Chat that was
 // never used: loaded, no messages, nothing typed or in flight, title and
 // star untouched.
@@ -299,7 +308,7 @@ func (a *App) persMainUnused(id string) bool {
 	return t != nil && !t.IsFavorited && t.Title == api.NewThreadTitle
 }
 
-// d6PastList is the Past conversations rows under the main one: the
+// d6PastList is the conversations that were main before, folded: the
 // title, when it stopped being main, Open and Make main.
 func (a *App) d6PastList(c *ui.Context, p *theme.Palette) {
 	past := a.sb.pers.past
@@ -307,32 +316,22 @@ func (a *App) d6PastList(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	T := i18n.T
-	ui.Column(c.Key("d6-past")).Gap(sgTextY).Children(func() {
-		d6Xs(c, p, T("settings.personal.past", "Past chats"))
-		d6Divided(c, p, len(past), func(i int, first bool) {
-			pt := past[i]
-			row := ui.Row(c.Key("d6-past-"+pt.ThreadID)).AlignItems(ui.Center).Gap(sgInlineX).Padding(sgFieldY, 0)
-			if !first {
-				row.BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
+	sFold(c, p, "personal-past", T("settings.personal.past", "Past chats"), nil, false, func() {
+		for _, pt := range past {
+			title := pt.Title
+			if title == "" {
+				title = api.NewThreadTitle
 			}
-			row.Children(func() {
-				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-					title := pt.Title
-					if title == "" {
-						title = api.NewThreadTitle
-					}
-					d6Sm(c, p, title).MaxLines(1).Ellipsis("…")
-					d6Xs(c, p, d6When(pt.Until))
-				})
-				if d6SmButton(c.Key("open"), p, btnOutline, T("settings.personal.openMain", "Open"), false).Shrink(0).Clicked() {
-					a.d6OpenThread(pt.ThreadID)
-				}
+			sItemRow(c, p, "d6-past-"+pt.ThreadID, sItem{name: title, sub: d6When(pt.Until), tail: func() {
 				busy := a.sb.pers.busy
-				if d6SmButton(c.Key("make"), p, btnOutline, T("settings.personal.makeMain", "Make main"), busy).Shrink(0).Clicked() && !busy {
+				if sButton(c.Key("make"), p, btnGhost, T("settings.personal.makeMain", "Make main"), busy).Clicked() && !busy {
 					a.persMakeMain(pt.ThreadID)
 				}
-			})
-		})
+				if sButton(c.Key("open"), p, btnOutlineSm, T("settings.personal.openMain", "Open"), false).Clicked() {
+					a.d6OpenThread(pt.ThreadID)
+				}
+			}})
+		}
 	})
 }
 
@@ -359,7 +358,7 @@ func (a *App) persMenuItems(c *ui.Context, p *theme.Palette, t *api.Thread, item
 	// What her row among the bots offers; it isn't drawn under her card
 	// (sbBotsListed).
 	if bot := a.botDefault(); bot != nil {
-		if item("pedit", luPencil, p.Foreground, i18n.T("settings.bots.editBotMenu", "Edit Bot…"), p.Foreground) {
+		if item("pedit", luPencil, p.Foreground, i18n.T("settings.bots.editBotMenu", "Edit bot…"), p.Foreground) {
 			a.botsOpenEditor(bot.ID)
 			close()
 		}

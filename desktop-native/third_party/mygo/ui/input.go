@@ -141,6 +141,9 @@ func (rt *engine) event(ev platform.SurfaceEvent) (taken bool) {
 			if p.input != nil {
 				rt.deliver(p, InputEvent{Kind: InputPointerUp, Button: rt.pressButton, Mods: rt.mods, Clicks: rt.pressClicks})
 			}
+			if p.editor != nil {
+				p.editor.release() // alma patch
+			}
 			p.pressed = false
 			rt.pressed = nil
 			rt.requestFrame()
@@ -483,7 +486,7 @@ func (rt *engine) pointerDown(x, y float32, button int, mods Modifiers, clicks i
 	target.pressPending = true
 	target.pressX, target.pressY = target.local(x, y)
 	target.pressAt(rt.now(), x, y)
-	if button == 0 && rt.pressTextSelection(target, x, y, mods, clicks) {
+	if button == 0 && (rt.pressThrough(target, x, y, mods, clicks) || rt.pressTextSelection(target, x, y, mods, clicks)) {
 		return
 	}
 	if target.editor != nil {
@@ -588,6 +591,10 @@ func (rt *engine) pointerUp(button, clicks int) {
 	if rt.selection.dragging {
 		rt.moveTextSelection(rt.pointerX, rt.pointerY)
 		rt.selection.dragging = false
+		rt.releaseThrough()
+		if rt.copyOnSelect {
+			rt.textSelectionCommand(s, "copy") // nothing when nothing is selected
+		}
 	}
 	rt.pressed = nil
 	s.pressed = false

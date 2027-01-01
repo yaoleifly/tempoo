@@ -169,6 +169,6 @@ Confirm:
 
 Report:
 1. The live relay URL (`https://...`), deployment method, and probe latency/version.
-2. Remind the user to **re-pair their phone** by opening **Settings → Remote Access** and scanning the updated QR code (phones follow the relay URL embedded in the pairing code, so previously paired phones must scan again).
-3. How to switch back anytime: **Settings → Remote Access → Advanced → Relay connection → Switch back to the Alma relay** (or `POST /api/mobile-relay/enable` with `https://relay.alma.now`).
+2. Remind the user to **re-pair their phone** by opening **Settings → Remote access** and scanning the updated QR code (phones follow the relay URL embedded in the pairing code, so previously paired phones must scan again).
+3. How to switch back anytime: **Settings → Remote access → Advanced → Relay connection → Switch back to the Alma relay** (or `POST /api/mobile-relay/enable` with `https://relay.alma.now`).
 4. Official reference repo: `https://github.com/yetone/alma-relay` (Chinese guide: `https://github.com/yetone/alma-relay/blob/main/README.zh-CN.md`).

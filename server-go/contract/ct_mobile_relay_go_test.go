@@ -56,6 +56,17 @@ func TestCtMobileRelayStored(t *testing.T) {
 	if _, ok := ev["timestamp"].(string); !ok {
 		t.Fatalf("settings_updated: %v", ev)
 	}
+	// route: GET /api/mobile-relay/sign-in
+	// How the sign-in stands, alone and in the status alike: a key for a
+	// relay of one's own never runs out here.
+	signIn := obj{"state": "string", "expiresAt": "number|null", "reason": "string|null", "needsSignIn": "bool"}
+	assertShape(t, "signIn", e["signIn"], signIn)
+	if si := c.get("/api/mobile-relay/sign-in").Want(200).Obj(); si["needsSignIn"] != false {
+		t.Fatalf("sign-in: %v", si)
+	} else {
+		assertShape(t, "sign-in", si, signIn)
+	}
+
 	s := stored()
 	code := str(s["connectCode"])
 	if s["enabled"] != true || s["serverUrl"] != ctRelayURL || len(code) != 43 || s["e2eEncryption"] != false || s["registrationKey"] != token {

@@ -99,7 +99,7 @@ func (a *App) msgSkillExtraction(c *ui.Context, p *theme.Palette, m *api.Message
 	if done {
 		border, bg = p.Border, p.Muted.Alpha(.3)
 	}
-	ui.Row(c).Margin(6.5, 0, 0, 0).MaxWidth(640).AlignSelf(ui.Start).
+	ui.Row(c).MaxWidth(640).AlignSelf(ui.Start).
 		Radius(8.125).Border(1, border).Background(bg).Padding(9.75, 11.375).Gap(9.75).AlignItems(ui.Start).Children(func() {
 		box := ui.Box(c).Size(22.75, 22.75).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0)
 		if done {
@@ -127,8 +127,7 @@ func (a *App) msgSkillExtraction(c *ui.Context, p *theme.Palette, m *api.Message
 				return
 			}
 			sk := pr.Skill
-			ui.Text(c, i18n.T("chat.skillExtraction.title", "Skill Extracted")).FontSize(11).LineHeight(1.4).FontWeight(500).
-				LetterSpacing(.5).TextColor(p.MutedForeground.Alpha(.6)).Unselectable()
+			mgLabelText(c, p, i18n.T("chat.skillExtraction.title", "Skill Extracted")).Unselectable()
 			name := sk.Name
 			if at, ok := s.typedAt[m.ID]; !ok {
 				s.typedAt[m.ID] = time.Now()
@@ -202,13 +201,12 @@ func (a *App) msgSkillSuggestion(c *ui.Context, p *theme.Palette, m *api.Message
 			})
 		}()
 	}
-	ui.Row(c).Margin(6.5, 0, 0, 0).MaxWidth(640).AlignSelf(ui.Start).
+	ui.Row(c).MaxWidth(640).AlignSelf(ui.Start).
 		Radius(8.125).Border(1, p.Border).Background(p.Muted.Alpha(.3)).Padding(9.75, 11.375).Gap(9.75).AlignItems(ui.Start).Children(func() {
 		ui.Box(c).Size(22.75, 22.75).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Background(p.Muted).
 			Children(func() { ui.Icon(c, msgIcWand2).Size(13, 13).TextColor(p.MutedForeground) })
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3.25).Children(func() {
-			ui.Text(c, i18n.T("chat.skillExtraction.suggestedTitle", "Suggested Skill")).FontSize(11).LineHeight(1.4).FontWeight(500).
-				LetterSpacing(.5).TextColor(p.MutedForeground.Alpha(.6)).Unselectable()
+			mgLabelText(c, p, i18n.T("chat.skillExtraction.suggestedTitle", "Suggested Skill")).Unselectable()
 			ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, msgIcSparkles).Size(11.375, 11.375).TextColor(p.Foreground.Alpha(.7)).Shrink(0)
 				ui.Text(c, sk.Name).FontSize(textSm).LineHeight(lhSm).FontWeight(600).TextColor(p.Foreground).MaxLines(1).Shrink(1).MinWidth(0)
@@ -272,7 +270,7 @@ func (a *App) msgSkillSuggestion(c *ui.Context, p *theme.Palette, m *api.Message
 // to run it with; said on the reply, with the way to set one, instead of a
 // silent skip (Discord: Taichi94).
 func (a *App) msgSkillNoToolModel(c *ui.Context, p *theme.Palette, pr *msgSkillProgress) {
-	ui.Row(c).Margin(6.5, 0, 0, 0).MaxWidth(640).AlignSelf(ui.Start).
+	ui.Row(c).MaxWidth(640).AlignSelf(ui.Start).
 		Radius(8.125).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.15)).Padding(9.75, 11.375).Gap(9.75).AlignItems(ui.Start).Children(func() {
 		ui.Box(c).Size(22.75, 22.75).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Background(p.Muted).
 			Children(func() { ui.Icon(c, msgIcWand2).Size(13, 13).TextColor(p.MutedForeground) })

@@ -16,7 +16,7 @@ func TestComposerToolbarFocusRingsWhole(t *testing.T) {
 	tt.Move(1, 1)
 	narrowSettle(tt)
 	before := cloneRGBA(tt.Image())
-	want := []string{"Attach files", "Model: " + narrowModel}
+	want := []string{"Add files and more", "Model: " + narrowModel}
 	seen := map[string]bool{}
 	for i := 0; i < 40 && len(seen) < len(want); i++ {
 		tt.Key(0, ui.KeyTab)

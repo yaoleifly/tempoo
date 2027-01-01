@@ -18,7 +18,7 @@ import (
 )
 
 func TestPermissionModeDetectionAndApply(t *testing.T) {
-	for _, agent := range []string{"claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp"} {
+	for _, agent := range []string{"claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp", "codebuddy"} {
 		if !SupportsPermissionMode(agent) {
 			t.Fatalf("expected %q to support permission mode", agent)
 		}
@@ -38,6 +38,11 @@ func TestPermissionModeDetectionAndApply(t *testing.T) {
 		{"claude", []string{"claude", "--permission-mode=dontAsk"}, PermissionModeBypass},
 		{"claude", []string{"claude", "--permission-mode", "auto"}, PermissionModeAuto},
 		{"claude", []string{"claude", "--permission-mode=auto"}, PermissionModeAuto},
+		{"claude", []string{"claude", "-y"}, PermissionModeAsk},
+		{"codebuddy", []string{"node", "/usr/local/bin/codebuddy", "--model", "hy4"}, PermissionModeAsk},
+		{"codebuddy", []string{"codebuddy", "-y"}, PermissionModeBypass},
+		{"codebuddy", []string{"codebuddy", "--dangerously-skip-permissions"}, PermissionModeBypass},
+		{"codebuddy", []string{"codebuddy", "--permission-mode", "auto"}, PermissionModeAuto},
 		{"claude", []string{"claude", "--permission-mode", "auto", "--dangerously-skip-permissions"}, PermissionModeBypass},
 		{"claude", []string{"claude", "--permission-mode", "plan"}, PermissionModeAsk},
 		{"codex", []string{"codex", "-m", "gpt-5"}, PermissionModeAsk},

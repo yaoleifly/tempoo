@@ -144,9 +144,12 @@ final class DuoOpenTabsUITests: XCTestCase {
         XCTAssertGreaterThan(new.frame.minX, 320, "New Tab went over the list: \(new.frame)")
 
         more.tap()
-        let reorder = app.buttons["Reorder Chats"].firstMatch
-        XCTAssertTrue(reorder.waitForExistence(timeout: 5), "More didn't open")
+        let arrange = app.buttons["Group and Sort"].firstMatch
+        XCTAssertTrue(arrange.waitForExistence(timeout: 5), "More didn't open")
         shot("duo-raised-herdr-more")
+        arrange.tap()
+        let reorder = app.buttons["Reorder Chats"].firstMatch
+        XCTAssertTrue(reorder.waitForExistence(timeout: 5), "Group and Sort has no Reorder Chats")
         reorder.tap()
         let done = app.buttons["Done"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 5) && done.isHittable, "no Done while reordering")

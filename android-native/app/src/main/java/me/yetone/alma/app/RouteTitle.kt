@@ -34,6 +34,8 @@ fun RouteTitle(
     /** The chat list's: the dot first and the name in grey, under faces and
      *  titles that are the page's heading (iOS ComputerLine). */
     quiet: Boolean = false,
+    /** What the title picks, on the page whose title picks a workspace. */
+    face: TitleFace? = null,
 ) {
     val route: TunnelRoute? = app.shownRoute
     // A row of mark, title, chevron and route glyph, 5dp apart. Squeezed
@@ -44,7 +46,9 @@ fun RouteTitle(
     androidx.compose.ui.layout.Layout(
         modifier = modifier,
         content = {
-            if (mark != null) {
+            if (face?.name != null) {
+                me.yetone.alma.agents.WorkspaceTile(face.icon, face.name, Modifier.layoutId("mark"))
+            } else if (mark != null) {
                 androidx.compose.foundation.Image(
                     androidx.compose.ui.res.painterResource(mark), null,
                     Modifier.layoutId("mark").padding(end = 1.dp).size(20.dp),
@@ -57,7 +61,15 @@ fun RouteTitle(
                 Sym(routeSymbol(route, app.shownRoad), 11.dp, Sys.secondaryLabel, Modifier.padding(start = 2.dp),
                     contentDescription = routeSpoken(route, app.shownRoad))
             }
-            app.shownLinkDot?.let { dot ->
+            if (face?.waits == true) {
+                androidx.compose.foundation.layout.Box(
+                    Modifier.layoutId("waits").size(6.dp)
+                        .background(Theme.Status.waiting, androidx.compose.foundation.shape.CircleShape)
+                        .semantics { contentDescription = me.yetone.alma.support.L10n.tr("Another workspace needs you") },
+                )
+            }
+            // A link that is up goes without saying there.
+            app.shownLinkDot?.takeIf { face == null || it != LinkDot.Up }?.let { dot ->
                 val color by androidx.compose.animation.animateColorAsState(dot.color(), Motion.snappy(), label = "linkDot")
                 androidx.compose.foundation.layout.Box(
                     Modifier.layoutId("dot").size(6.dp)
@@ -73,10 +85,11 @@ fun RouteTitle(
         val markP = m("mark")?.measure(loose)
         val chevP = m("chevron")?.measure(loose)
         val routeP = m("route")?.measure(loose)?.takeIf { it.width > 0 }
+        val waitsP = m("waits")?.measure(loose)
         val dotP = m("dot")?.measure(loose)
         val titleM = m("title")!!
         fun span(vararg ps: androidx.compose.ui.layout.Placeable?) = ps.filterNotNull().sumOf { it.width + gap }
-        val fixed = span(markP, chevP, dotP)
+        val fixed = span(markP, chevP, waitsP, dotP)
         val natural = titleM.maxIntrinsicWidth(c.maxHeight)
         // The route glyph stays while the title keeps a word's worth (or all of itself).
         val keepRoute = routeP != null && (c.maxWidth == androidx.compose.ui.unit.Constraints.Infinity ||
@@ -85,7 +98,7 @@ fun RouteTitle(
         val titleMax = if (c.maxWidth == androidx.compose.ui.unit.Constraints.Infinity) c.maxWidth
             else (c.maxWidth - fixed - span(shownRoute)).coerceAtLeast(0)
         val titleP = titleM.measure(loose.copy(maxWidth = titleMax))
-        val parts = if (quiet) listOfNotNull(dotP, markP, titleP, chevP, shownRoute) else listOfNotNull(markP, titleP, chevP, shownRoute, dotP)
+        val parts = if (quiet) listOfNotNull(dotP, markP, titleP, chevP, shownRoute) else listOfNotNull(markP, titleP, chevP, waitsP, shownRoute, dotP)
         val w = (parts.sumOf { it.width } + gap * (parts.size - 1)).coerceIn(c.minWidth, c.maxWidth)
         val h = parts.maxOf { it.height }.coerceIn(c.minHeight, c.maxHeight)
         layout(w, h) {
@@ -94,6 +107,10 @@ fun RouteTitle(
         }
     }
 }
+
+/** What stands with the title of a page whose title picks a workspace: the
+ *  one chosen, by its mark, and whether another waits on you. */
+class TitleFace(val name: String? = null, val icon: androidx.compose.ui.graphics.ImageBitmap? = null, val waits: Boolean = false)
 
 /** The road to the Mac while there is one. Screenshot runs may pin it with
  *  ALMA_DEV_ROUTE=direct | relay (other values of that flag are herdr routes). */

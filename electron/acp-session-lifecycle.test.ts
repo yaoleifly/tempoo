@@ -183,6 +183,19 @@ it('drops live context usage once Alma records a newer compaction indicator', as
     }
 });
 
+describe('Codex temporary mode', () => {
+    it('asks Codex on session/new only when on, and opens a new session when it is switched', async () => {
+        const metaOf = () => vi.mocked(createACPProvider).mock.lastCall?.[0].session?._meta;
+        const saved = await acpSessionManager.getOrCreateSession('eph', 'codex', config());
+        expect(metaOf()?.codex).toBeUndefined();
+        const temporary = await acpSessionManager.getOrCreateSession('eph', 'codex', { ...config(), ephemeral: true });
+        expect(temporary).not.toBe(saved);
+        expect(disposeAcpProvider).toHaveBeenCalledWith(saved, expect.anything());
+        expect(metaOf()).toEqual({ codex: { ephemeral: true } });
+        expect(await acpSessionManager.getOrCreateSession('eph', 'codex', { ...config(), ephemeral: true })).toBe(temporary);
+    });
+});
+
 describe('idle reaping', () => {
     it('kills an agent left idle past the TTL — a finished run does not keep its codex tree', async () => {
         const provider = await acpSessionManager.getOrCreateSession('run-1', 'codex', config());

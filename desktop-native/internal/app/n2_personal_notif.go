@@ -163,148 +163,68 @@ func n2NotifApps(notif *api.N2NotificationInfo, muted []string) []api.N2Notifica
 	return out
 }
 
-// n2PersonalRouting draws the Telegram row and the desktop notifications block;
-// it sits in the toggles card's space-y-4 column.
 func (a *App) n2PersonalRouting(c *ui.Context, p *theme.Palette, st *d6State, ov *api.D6PersonalOverview) {
 	T := i18n.T
 	r := ov.Settings.Routing
-	if d6SwitchRow(c.Key("n2-telegram"), p, T("settings.personal.routeTelegram", "Route Telegram messages through the main conversation"),
-		T("settings.personal.routeTelegramHint", "Messages the Alma bot won’t answer itself: direct messages from others, and group replies or @-mentions for you."), r.Telegram) {
+	if sSwitchRow(c.Key("n2-telegram"), p, T("settings.personal.routeTelegram", "Telegram messages"),
+		T("settings.personal.routeTelegramHint", "Only those the Alma bot won’t answer itself"), r.Telegram, false) {
 		a.d6Save(st, n2Routing(r, func(m map[string]any) { m["telegram"] = !r.Telegram }))
 	}
-	notif := ov.Notifications
-	plat := n2PersonalNotifPlatform(notif)
+	plat, status := n2NotifState(ov)
 	if plat == "" {
 		return
 	}
-	status := ""
-	if notif != nil {
-		status = notif.Status
-	}
-	label := T("settings.personal.routeNotifications", "Route Mac notifications through the main conversation")
-	hint := T("settings.personal.routeNotificationsHint", "Notifications from other apps, batched per app. Most are only noted; ones that need you are passed on.")
+	label := T("settings.personal.routeNotifications", "Mac notifications")
+	hint := T("settings.personal.routeNotificationsHint", "Most are only noted; you hear about those that need you")
 	if plat == "linux" {
-		label = T("settings.personal.routeLinuxNotifications", "Route system notifications through the main chat")
-		hint = T("settings.personal.routeLinuxNotificationsHint", "Desktop notifications from other apps via session D-Bus, batched per app. Most are only noted; ones that need you are passed on.")
+		label = T("settings.personal.routeLinuxNotifications", "System notifications")
+		hint = T("settings.personal.routeLinuxNotificationsHint", "Most are only noted; you hear about those that need you")
 	}
-	// div.space-y-3
-	ui.Column(c.Key("n2-notif")).Gap(sgStackY).Children(func() {
-		if d6SwitchRow(c.Key("n2-notif-switch"), p, label, hint, r.Notifications) {
+	spec := sRowSpec{title: label, desc: hint, control: func() {
+		if sSwitch(c.Key("switch"), p, label, r.Notifications) {
 			a.n2SetRouteNotifications(st, r, !r.Notifications)
 		}
-		if !r.Notifications {
-			return
+	}}
+	access := plat == "darwin" && status == "needs_access"
+	if r.Notifications {
+		switch {
+		case access:
+			spec.alert = T("settings.personal.notificationsAccess", "Alma needs Full Disk Access to read notifications. Turn it on for Alma in System Settings, then check again.")
+		case plat == "linux" && status == "dbus_unavailable":
+			spec.alert = T("settings.personal.notificationsDBusUnavailable", "Alma couldn’t connect to the desktop D-Bus session bus. Make sure a desktop notification session is running, then check again.")
+		case status == "error":
+			spec.alert = T("settings.personal.notificationsError", "Alma couldn’t read notifications. It will keep trying.")
 		}
-		if plat == "darwin" && status == "needs_access" {
-			// flex items-center gap-3 rounded-md bg-muted/50 px-3 py-2
-			ui.Row(c.Key("n2-notif-access")).AlignItems(ui.Center).Gap(sgInlineX).Radius(radiusMd).Background(p.Muted.Alpha(0.5)).Padding(sgFieldY, sgListItemPad).Children(func() {
-				d6Xs(c, p, T("settings.personal.notificationsAccess", "Alma needs Full Disk Access to read notifications. Turn it on for Alma in System Settings, then check again.")).
-					Grow(1).Basis(0).MinWidth(0)
-				if d6SmButton(c.Key("n2-open-settings"), p, btnOutline, T("settings.personal.openSettings", "Open System Settings"), false).Shrink(0).Clicked() {
+		if spec.alert != "" && status != "error" {
+			spec.below = func() {
+				ui.Row(c).Gap(sgInlineX).Children(func() {
 					// The server's open-access route uses Electron's shell; the
 					// native app opens the pane itself.
-					go openExternal(api.N2PersonalNotificationAccessURL)
-				}
-				if d6SmButton(c.Key("n2-check-again"), p, btnOutline, T("settings.personal.checkAgain", "Check again"), false).Shrink(0).Clicked() {
-					a.n2CheckNotifications(st)
-				}
-			})
-		}
-		if plat == "linux" && status == "dbus_unavailable" {
-			ui.Row(c.Key("n2-notif-dbus")).AlignItems(ui.Center).Gap(sgInlineX).Radius(radiusMd).Background(p.Muted.Alpha(0.5)).Padding(sgFieldY, sgListItemPad).Children(func() {
-				d6Xs(c, p, T("settings.personal.notificationsDBusUnavailable", "Alma couldn’t connect to the desktop D-Bus session bus. Make sure a desktop notification session is running, then check again.")).
-					Grow(1).Basis(0).MinWidth(0)
-				if d6SmButton(c.Key("n2-check-again"), p, btnOutline, T("settings.personal.checkAgain", "Check again"), false).Shrink(0).Clicked() {
-					a.n2CheckNotifications(st)
-				}
-			})
-		}
-		if status == "error" {
-			ui.Text(c, T("settings.personal.notificationsError", "Alma couldn’t read notifications. It will keep trying.")).
-				FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive)
-		}
-		a.n2NameField(c, p, st, r, "ignoreFrom", r.IgnoreFrom, T("settings.personal.notificationIgnoreFrom", "Ignore groups or people"))
-		a.n2NameField(c, p, st, r, "onlyFrom", r.OnlyFrom, T("settings.personal.notificationOnlyFrom", "Only these groups or people"))
-		apps := n2NotifApps(notif, r.MutedApps)
-		if len(apps) == 0 {
-			// An empty list reads as broken (Discord: tangcuyu): say when
-			// apps appear.
-			if status == "ok" {
-				d6Xs(c, p, T("settings.personal.notificationAppsEmpty", "Apps show up here after their first notification."))
-			}
-			return
-		}
-		// rounded-md border; the header px-3 pt-2; divide-y rows px-3 py-2.
-		ui.Column(c.Key("n2-notif-apps")).Radius(radiusMd).BorderWidth(1, 1, 1, 1).BorderColor(p.Border).Children(func() {
-			d6Xs(c, p, T("settings.personal.notificationApps", "Apps (switch off to mute)")).Padding(sgFieldY, sgListItemPad, 0, sgListItemPad)
-			for i, x := range apps {
-				row := ui.Row(c.Key("n2-app-"+x.BundleID)).AlignItems(ui.Center).Gap(sgRowGapX).Padding(sgFieldY, sgListItemPad)
-				if i > 0 {
-					row.BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
-				}
-				on := !slices.Contains(r.MutedApps, x.BundleID)
-				chats := []api.N2NotificationChat(nil)
-				if on {
-					chats = n2AppChats(x, r.MutedChats)
-				}
-				open := len(chats) > 0 && st.openChats[x.BundleID]
-				row.Children(func() {
-					// The label: clicking the name opens the app's chats when
-					// it has some, else toggles like the switch.
-					t := ui.ButtonBase(c.Key("label")).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Gap(sgInlineX).Label(x.App).Children(func() {
-						if len(chats) > 0 {
-							icon := apIChevronRight
-							if open {
-								icon = apIChevronDown
-							}
-							ui.Icon(c, icon).Size(14, 14).Shrink(0).TextColor(p.MutedForeground)
-						}
-						d6Sm(c, p, x.App).MaxLines(1).Ellipsis("…").Grow(1).Basis(0).MinWidth(0)
-						if x.Count > 0 {
-							d6Xs(c, p, strconv.Itoa(x.Count)).FontFeatures("tnum").Shrink(0)
-						}
-					})
-					toggled := false
-					if t.Clicked() {
-						if len(chats) > 0 {
-							if st.openChats == nil {
-								st.openChats = map[string]bool{}
-							}
-							st.openChats[x.BundleID] = !open
-						} else {
-							toggled = true
-						}
+					if access && sButton(c.Key("n2-open-settings"), p, btnOutlineSm, T("settings.personal.openSettings", "Open System Settings"), false).Clicked() {
+						go openExternal(api.N2PersonalNotificationAccessURL)
 					}
-					if sSwitch(c.Key("switch"), p, x.App, on) {
-						toggled = true
-					}
-					if toggled {
-						a.n2ToggleMuted(st, r, x.BundleID, on)
+					if sButton(c.Key("n2-check-again"), p, btnOutlineSm, T("settings.personal.checkAgain", "Check again"), false).Clicked() {
+						a.n2CheckNotifications(st)
 					}
 				})
-				if open {
-					a.n2ChatRows(c, p, st, r, x, chats)
-				}
 			}
-		})
-	})
+		}
+	}
+	sRowOf(c.Key("n2-notif"), p, spec)
 }
 
 // n2ChatRows lists an open app's chats, each with its own switch, indented
 // under the app's row.
 func (a *App) n2ChatRows(c *ui.Context, p *theme.Palette, st *d6State, r api.D6Routing, x api.N2NotificationApp, chats []api.N2NotificationChat) {
-	ui.Column(c.Key("n2-chats-"+x.BundleID)).Padding(0, sgListItemPad, sgFieldY/2, sgListItemPad+14+sgInlineX).Children(func() {
+	ui.Column(c.Key("n2-chats-"+x.BundleID)).Gap(sgFieldY).Padding(0, 0, 0, sgStep16).Children(func() {
 		for _, ch := range chats {
 			key := n2ChatKey(x.BundleID, ch.Name)
 			on := !slices.Contains(r.MutedChats, key)
-			ui.Row(c.Key("n2-chat-"+key)).AlignItems(ui.Center).Gap(sgRowGapX).Padding(sgFieldY/2, 0).Children(func() {
-				t := ui.ButtonBase(c.Key("label")).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Gap(sgInlineX).Label(ch.Name).Children(func() {
-					d6Sm(c, p, ch.Name).MaxLines(1).Ellipsis("…").Grow(1).Basis(0).MinWidth(0)
-					if ch.Count > 0 {
-						d6Xs(c, p, strconv.Itoa(ch.Count)).FontFeatures("tnum").Shrink(0)
-					}
+			ui.Row(c.Key("n2-chat-" + key)).AlignItems(ui.Center).Gap(sgRowGapX).Children(func() {
+				toggled := false
+				ui.Row(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					n2NameLine(c, p, ch.Name, ch.Count, nil, func() { toggled = true })
 				})
-				toggled := t.Clicked()
 				if sSwitch(c.Key("switch"), p, ch.Name, on) {
 					toggled = true
 				}
@@ -352,10 +272,9 @@ func (a *App) n2NameField(c *ui.Context, p *theme.Palette, st *d6State, r api.D6
 	if !d.focus && (!d.seen || joined != d.synced) {
 		d.text, d.synced, d.seen = joined, joined, true
 	}
-	ui.Row(c.Key("n2-names-"+key)).AlignItems(ui.Center).Gap(sgRowGapX).Children(func() {
-		d6Sm(c, p, label).Grow(1).Basis(0).MinWidth(0)
+	sRow(c.Key("n2-names-"+key), p, label, "", func() {
 		in := g3ShellInput(c.Key("in"), p, &d.text, i18n.T("settings.personal.notificationNamesPlaceholder", "Names, comma separated")).
-			Width(240).Shrink(1).MinWidth(140).FocusBind(&d.bind, 1)
+			Label(label).Width(sTextW).FocusBind(&d.bind, 1)
 		focused := in.Focused()
 		if in.Submitted() {
 			d.bind = 0
@@ -369,4 +288,98 @@ func (a *App) n2NameField(c *ui.Context, p *theme.Palette, st *d6State, r api.D6
 		}
 		d.focus = focused
 	})
+}
+
+// n2NotifState is whose notifications the server can read ("" none) and
+// how reading them goes.
+func n2NotifState(ov *api.D6PersonalOverview) (plat, status string) {
+	if ov.Notifications != nil {
+		status = ov.Notifications.Status
+	}
+	return n2PersonalNotifPlatform(ov.Notifications), status
+}
+
+// n2PersonalNotifApps is whose notifications are passed on: each app that
+// has sent one, on or off, and the groups and people to leave out.
+func (a *App) n2PersonalNotifApps(c *ui.Context, p *theme.Palette, st *d6State, ov *api.D6PersonalOverview) {
+	T := i18n.T
+	r := ov.Settings.Routing
+	plat, status := n2NotifState(ov)
+	if plat == "" || !r.Notifications {
+		return
+	}
+	sGroup(c.Key("n2-notif-apps"), p, T("settings.personal.notificationApps", "Notifications from"), func() {
+		apps := n2NotifApps(ov.Notifications, r.MutedApps)
+		for _, x := range apps {
+			a.n2AppRow(c, p, st, r, x)
+		}
+		// An empty list reads as broken (Discord: tangcuyu): say when
+		// apps appear.
+		if len(apps) == 0 && status == "ok" {
+			sEmptyRow(c, p, T("settings.personal.notificationAppsEmpty", "Apps show up here after their first notification."), "")
+		}
+		a.n2NameField(c, p, st, r, "ignoreFrom", r.IgnoreFrom, T("settings.personal.notificationIgnoreFrom", "Ignore groups or people"))
+		a.n2NameField(c, p, st, r, "onlyFrom", r.OnlyFrom, T("settings.personal.notificationOnlyFrom", "Only these groups or people"))
+	})
+}
+
+// n2AppRow is an app and its switch. A click on the name opens its chats
+// when it has some, else flips the switch too.
+func (a *App) n2AppRow(c *ui.Context, p *theme.Palette, st *d6State, r api.D6Routing, x api.N2NotificationApp) {
+	on := !slices.Contains(r.MutedApps, x.BundleID)
+	var chats []api.N2NotificationChat
+	if on {
+		chats = n2AppChats(x, r.MutedChats)
+	}
+	open := len(chats) > 0 && st.openChats[x.BundleID]
+	toggled := false
+	it := sItem{body: func() {
+		n2NameLine(c, p, x.App, x.Count, func() {
+			if len(chats) > 0 {
+				icon := apIChevronRight
+				if open {
+					icon = apIChevronDown
+				}
+				ui.Icon(c, icon).Size(12, 12).Shrink(0).TextColor(p.MutedForeground)
+			}
+		}, func() {
+			if len(chats) == 0 {
+				toggled = true
+				return
+			}
+			if st.openChats == nil {
+				st.openChats = map[string]bool{}
+			}
+			st.openChats[x.BundleID] = !open
+		})
+	}, tail: func() {
+		if sSwitch(c.Key("switch"), p, x.App, on) {
+			toggled = true
+		}
+	}}
+	if open {
+		it.below = func() { a.n2ChatRows(c, p, st, r, x, chats) }
+	}
+	sItemRow(c, p, "n2-app-"+x.BundleID, it)
+	if toggled {
+		a.n2ToggleMuted(st, r, x.BundleID, on)
+	}
+}
+
+// n2NameLine is a name that can be clicked, how many notifications it has
+// sent after it.
+func n2NameLine(c *ui.Context, p *theme.Palette, name string, count int, mark, click func()) {
+	b := ui.ButtonBase(c.Key("label")).AlignItems(ui.Center).Gap(sgBadgeX).Label(name)
+	b.Children(func() {
+		d6Sm(c, p, name).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+		if count > 0 {
+			d6Xs(c, p, strconv.Itoa(count)).FontFeatures("tnum").Shrink(0)
+		}
+		if mark != nil {
+			mark()
+		}
+	})
+	if b.Clicked() {
+		click()
+	}
 }

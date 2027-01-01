@@ -40,7 +40,7 @@ func TestUx17WorkspacePicker(t *testing.T) {
 	if !w.p.open {
 		t.Fatal("⌘⇧X did not open the project picker")
 	}
-	if _, ok := tt.Find("Search projects..."); !ok {
+	if _, ok := tt.Find("Search projects…"); !ok {
 		t.Fatalf("no search field: %q", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -124,11 +124,11 @@ func TestUx17WorkspacePickerNewChatListRoom(t *testing.T) {
 				t.Fatalf("picker rect %+v overflows window height %d", pr, tc.h)
 			}
 			// Project rows sit above the footer button and occupy real space.
-			searchRect, ok := tt.Find("Search projects...")
+			searchRect, ok := tt.Find("Search projects…")
 			if !ok {
 				t.Fatal("missing search input")
 			}
-			selectDirRect, ok := tt.Find("Select Directory...")
+			selectDirRect, ok := tt.Find("Select directory…")
 			if !ok {
 				t.Fatal("missing Select Directory button")
 			}

@@ -2,6 +2,7 @@ package feishubridge
 
 import (
 	"context"
+	"os"
 	"sync"
 	"time"
 
@@ -447,7 +448,7 @@ func (b *Bot) command(chatID, userID, command, args string, isGroup bool) error 
 		if err != nil {
 			return err
 		}
-		reply, err := channelcontinue.Run(context.Background(), db, channelcontinue.ZH, b.platform, chatID, userID, args, isGroup)
+		reply, err := channelcontinue.Run(context.Background(), db, channelcontinue.ZH, b.platform, chatID, userID, args, isGroup, b.continueWho())
 		if err != nil {
 			return err
 		}
@@ -519,4 +520,14 @@ func jsSlice8(s string) string {
 		return s[:8]
 	}
 	return s
+}
+
+// continueWho is who /continue may open the desktop's conversations for. A
+// direct message only gets here from a listed user while the list is on.
+func (b *Bot) continueWho() channelcontinue.Who {
+	w := channelcontinue.Who{Key: "feishu_id", Listed: get(b.settings(), b.platform, "allowlistOnly") == true}
+	if home, err := os.UserHomeDir(); err == nil {
+		w.Owner = readOwnerInfo(home).feishuID
+	}
+	return w
 }

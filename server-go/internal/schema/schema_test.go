@@ -140,3 +140,47 @@ func TestInGoKillSwitch(t *testing.T) {
 		})
 	}
 }
+
+// A database from before providers.type took any value is rebuilt with the
+// table's first columns only. That ran after the later columns were added and
+// dropped them again, so the first start after such an upgrade had providers
+// without an API format or an agent's command.
+func TestOldProvidersTableKeepsLaterColumns(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`CREATE TABLE providers (
+			id TEXT PRIMARY KEY, name TEXT NOT NULL,
+			type TEXT NOT NULL CHECK (type IN ('openai', 'anthropic', 'custom')),
+			api_key TEXT NOT NULL, models TEXT NOT NULL, base_url TEXT,
+			enabled BOOLEAN NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+		`INSERT INTO providers VALUES ('p1', 'Mine', 'custom', 'k', '[]', 'https://example.com/v1', 1, 'x', 'x')`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	if _, err := Migrate(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+	if db, err = store.Open(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var name, format, mode string
+	var acp *string
+	if err := db.QueryRowContext(ctx, `SELECT name, api_format, image_generation_mode, acp_command FROM providers WHERE id = 'p1'`).Scan(&name, &format, &mode, &acp); err != nil {
+		t.Fatal(err)
+	}
+	if name != "Mine" || format != "openai-chat" || mode != "sync" || acp != nil {
+		t.Errorf("name %q api_format %q image_generation_mode %q acp_command %v", name, format, mode, acp)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO providers (id, name, type, api_key, models, created_at, updated_at) VALUES ('p2', 'New', 'deepseek', '', '[]', 'x', 'x')`); err != nil {
+		t.Errorf("any type: %v", err)
+	}
+}

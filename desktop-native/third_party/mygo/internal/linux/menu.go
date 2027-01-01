@@ -571,6 +571,21 @@ func trayName(id string, pid, n int) string {
 	return fmt.Sprintf("mygo-%d-%d", pid, n)
 }
 
+// trayIconName is the file name of a tray icon revision in its theme
+// directory, which libayatana-appindicator exports as the
+// StatusNotifierItem's IconName (IconThemePath is the directory).
+//
+// The name has no hyphen on purpose: KDE's KIconLoader reads a name it
+// cannot find in the icon paths as a theme icon name and drops trailing
+// "-part" parts looking for one. The old "icon-1" was read as the theme's
+// "icon", which a package can ship as an empty placeholder (popsicle's
+// hicolor/scalable/apps/icon.svg): the panel reserved the slot and drew
+// nothing. A name that cannot be split, and is not in any theme, is found
+// as the file it is.
+func trayIconName(pid, tray, rev int) string {
+	return fmt.Sprintf("mygotray%d_%d_%d", pid, tray, rev)
+}
+
 // NewTrayID makes a tray whose indicator is named id (mygo.NewTray).
 func (b *Backend) NewTrayID(h platform.TrayHandler, id string) (platform.Tray, error) {
 	if appIndicatorNew == nil {
@@ -597,7 +612,7 @@ func (t *tray) SetImage(png []byte, template bool) error {
 	}
 	// A new file name makes the indicator host reload the icon.
 	t.icons++
-	name := fmt.Sprintf("icon-%d", t.icons)
+	name := trayIconName(os.Getpid(), t.id, t.icons)
 	if err := os.WriteFile(filepath.Join(t.iconDir, name+".png"), png, 0o644); err != nil {
 		return err
 	}

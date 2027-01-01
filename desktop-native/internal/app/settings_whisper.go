@@ -29,27 +29,27 @@ func init() {
 }
 
 type whisperModel struct {
-	id, name, size, desc string
-	recommended          bool
+	id, name, size string
+	descKey, desc  string // settings.whisper.models.<descKey>
 }
 
-// whisperModels is WHISPER_MODELS.
+// whisperModels is WHISPER_MODELS. The .en ones hear English only.
 var whisperModels = []whisperModel{
-	{"large-v3-turbo", "Large V3 Turbo", "1.6 GB", "Fast and accurate, best choice", true},
-	{"tiny", "Tiny", "75 MB", "Fastest, lowest accuracy", false},
-	{"tiny.en", "Tiny (English)", "75 MB", "English only, fastest", false},
-	{"base", "Base", "142 MB", "Good balance for daily use", false},
-	{"base.en", "Base (English)", "142 MB", "English only, balanced", false},
-	{"small", "Small", "466 MB", "Good for most users", false},
-	{"small.en", "Small (English)", "466 MB", "English only, good accuracy", false},
-	{"medium", "Medium", "1.5 GB", "High accuracy", false},
-	{"medium.en", "Medium (English)", "1.5 GB", "English only, high accuracy", false},
-	{"large-v3", "Large V3", "3.1 GB", "Best accuracy, slowest", false},
+	{"large-v3-turbo", "Large V3 Turbo", "1.6 GB", "turbo", "Fast and accurate, the best choice for most"},
+	{"tiny", "Tiny", "75 MB", "tiny", "Fastest, least accurate"},
+	{"tiny.en", "Tiny", "75 MB", "tiny", "Fastest, least accurate"},
+	{"base", "Base", "142 MB", "base", "Quick, good for everyday use"},
+	{"base.en", "Base", "142 MB", "base", "Quick, good for everyday use"},
+	{"small", "Small", "466 MB", "small", "More accurate"},
+	{"small.en", "Small", "466 MB", "small", "More accurate"},
+	{"medium", "Medium", "1.5 GB", "medium", "Very accurate"},
+	{"medium.en", "Medium", "1.5 GB", "medium", "Very accurate"},
+	{"large-v3", "Large V3", "3.1 GB", "large", "Most accurate, slowest"},
 }
 
-// whisperLanguages is WHISPER_LANGUAGES.
+// whisperLanguages is WHISPER_LANGUAGES, after "auto".
 var whisperLanguages = []selOpt{
-	{"auto", "Auto Detect"}, {"en", "English"}, {"zh", "中文"}, {"ja", "日本語"}, {"ko", "한국어"},
+	{"en", "English"}, {"zh", "中文"}, {"ja", "日本語"}, {"ko", "한국어"},
 	{"de", "Deutsch"}, {"fr", "Français"}, {"es", "Español"}, {"pt", "Português"}, {"ru", "Русский"},
 	{"it", "Italiano"}, {"nl", "Nederlands"}, {"pl", "Polski"}, {"tr", "Türkçe"}, {"ar", "العربية"},
 	{"hi", "हिन्दी"}, {"vi", "Tiếng Việt"}, {"th", "ไทย"},
@@ -124,198 +124,121 @@ func (a *App) whisperSections(c *ui.Context, p *theme.Palette) {
 	if model == "" {
 		model = "base"
 	}
-	{
-		sGroup(c.Key("whisper"), p, T("settings.groups.recognition", "Speech Input"), func() {
-			s.toggleRow(c, p, "settings-whisper-enabled", "whisper.enabled", T("settings.whisper.enableWhisper", "Enable Speech Input"),
-				T("settings.whisper.enableWhisperDesc", ""), false)
-			if !s.on("whisper.enabled") {
-				return
-			}
-			// settings_speechprov.go: on-device Whisper or a cloud provider.
-			provider := s.str("whisper.provider")
-			if !speechSTTProvider(provider) {
-				provider = "local"
-			}
-			a2Mark(c, p, "settings-whisper-provider", sRowOf(c.Key("provider"), p, sRowSpec{
-				title: T("settings.speechProviders.provider", "Provider"),
-				control: func() {
-					if v, ok := s.rowSelect(c, p, "whisper-provider", provider, speechProviderOpts(selOpt{"local", T("settings.speechProviders.whisperLocal", "On-device Whisper")}, false)); ok {
-						s.set("whisper.provider", v)
-					}
-				}}))
-			if sp, ok := speechProviderByID(provider); ok {
-				s.speechKeyRows(c, p, sp, "settings-whisper-key")
-				if s.speechKeyReady(sp.id) {
-					a.speechInputTestRow(c, p, st, sp)
-				}
-			} else {
-				s.whisperModelRow(c, p, downloaded, model)
-				if len(downloaded) > 0 {
-					a.speechInputTestRow(c, p, st, speechProvider{id: "local"})
-				}
-			}
-			lang := s.str("whisper.language")
-			if lang == "" {
-				lang = "auto"
-			}
-			a2Mark(c, p, "settings-whisper-language", sRowOf(c.Key("language"), p, sRowSpec{
-				title: T("settings.whisper.language", "Recognition Language"), reset: s.resetFor("whisper.language"),
-				control: func() {
-					if v, ok := s.rowSelect(c, p, "whisper-language", lang, whisperLanguages); ok {
-						s.set("whisper.language", v)
-					}
-				}}))
-		})
+	sGroup(c.Key("whisper"), p, T("settings.groups.recognition", "Speech input"), func() {
+		s.toggleRow(c, p, "settings-whisper-enabled", "whisper.enabled", T("settings.whisper.enableWhisper", "Enable speech input"),
+			T("settings.whisper.enableWhisperDesc", ""), false)
 		if !s.on("whisper.enabled") {
 			return
 		}
-		if sp, ok := speechProviderByID(s.str("whisper.provider")); ok && sp.stt() {
-			if sp.sttModel != "" && sp.id != speechOpenAICompat || sp.id == "dashscope" {
-				s.speechAdvanced(c, p, "whisper", sp, false)
+		// settings_speechprov.go: on-device Whisper or a cloud provider.
+		provider := s.str("whisper.provider")
+		if !speechSTTProvider(provider) {
+			provider = "local"
+		}
+		a2Mark(c, p, "settings-whisper-provider", sRowOf(c.Key("provider"), p, sRowSpec{
+			title: T("settings.speechProviders.provider", "Provider"),
+			control: func() {
+				if v, ok := s.rowSelect(c, p, "whisper-provider", provider, speechProviderOpts(selOpt{"local", T("settings.speechProviders.whisperLocal", "On-device Whisper")}, false)); ok {
+					s.set("whisper.provider", v)
+				}
+			}}))
+		if sp, ok := speechProviderByID(provider); ok {
+			s.speechKeyRows(c, p, sp, "settings-whisper-key")
+			if s.speechKeyReady(sp.id) {
+				a.speechInputTestRow(c, p, st, sp)
 			}
+		} else {
+			s.whisperModelRow(c, p, downloaded, model)
+			if len(downloaded) > 0 {
+				a.speechInputTestRow(c, p, st, speechProvider{id: "local"})
+			}
+		}
+		lang := s.str("whisper.language")
+		if lang == "" {
+			lang = "auto"
+		}
+		a2Mark(c, p, "settings-whisper-language", sRowOf(c.Key("language"), p, sRowSpec{
+			title: T("settings.whisper.language", "Recognition language"), reset: s.resetFor("whisper.language"),
+			control: func() {
+				opts := append([]selOpt{{"auto", T("settings.whisper.autoDetect", "Detect automatically")}}, whisperLanguages...)
+				if v, ok := s.rowSelect(c, p, "whisper-language", lang, opts); ok {
+					s.set("whisper.language", v)
+				}
+			}}))
+	})
+	if !s.on("whisper.enabled") {
+		return
+	}
+	if sp, ok := speechProviderByID(s.str("whisper.provider")); ok && sp.stt() {
+		if sp.sttModel != "" && sp.id != speechOpenAICompat || sp.id == "dashscope" {
+			s.speechAdvanced(c, p, "whisper", sp, false)
+		}
+		return
+	}
+	if sCap != nil { // no settings among the models
+		return
+	}
+	// The model list folds away once there is a model to pick; it
+	// opens by itself while there is none, or a download is going.
+	open := st.poll.done && len(downloaded) == 0
+	for _, ws := range st.statuses {
+		open = open || ws.downloading || ws.err != ""
+	}
+	sFold(c.Key("whisper-models"), p, "whisper-models", T("settings.whisper.availableModels", "Available models"), nil, open, func() {
+		if !st.poll.done {
+			sLoadingRow(c, p)
 			return
 		}
-		// The model list folds away once there is a model to pick; it
-		// opens by itself while there is none, or a download is going.
-		open := st.poll.done && len(downloaded) == 0
-		for _, ws := range st.statuses {
-			open = open || ws.downloading || ws.err != ""
+		for _, w := range whisperModels {
+			a.whisperRow(c, p, st, w, model)
 		}
-		sFold(c.Key("whisper-models"), p, "whisper-models", T("settings.whisper.availableModels", "Available Models"), nil, open, func() {
-			if !st.poll.done {
-				ui.Row(c).Justify(ui.Center).AlignItems(ui.Center).Padding(sgEmptyPadY, 0).Children(func() {
-					g5Spinner(c, 19.5, g5Gray400)
-				})
-				return
-			}
-			for _, w := range whisperModels {
-				a.whisperRow(c.Key(w.id), p, st, w, model)
-			}
-		})
-	}
+	})
 }
 
 // whisperModelRow is the Active Model row: the downloaded models to pick
-// from (disabled until one is downloaded).
+// from.
 func (s *settingsWindow) whisperModelRow(c *ui.Context, p *theme.Palette, downloaded []whisperModel, model string) {
 	T := i18n.T
 	var opts []selOpt
 	cur := ""
 	for _, w := range downloaded {
-		label := w.name + " (" + w.size + ")"
-		if w.recommended {
-			label += " · Recommended"
-		}
-		opts = append(opts, selOpt{w.id, label})
+		opts = append(opts, selOpt{w.id, w.label()})
 		if w.id == model {
 			cur = model
 		}
 	}
-	desc := ""
+	spec := sRowSpec{title: T("settings.whisper.selectedModel", "Active model"), reset: s.resetFor("whisper.model"), control: func() {
+		if v, ok := s.rowSelect(c, p, "whisper-model", cur, opts); ok {
+			s.set("whisper.model", v)
+		}
+	}}
 	if len(downloaded) == 0 {
-		desc = T("settings.whisper.downloadModelFirst", "")
+		spec.reset, spec.control = nil, func() { sValue(c, p, T("settings.whisper.noModelsDownloaded", "None downloaded")) }
 	}
-	a2Mark(c, p, "settings-whisper-model", sRowOf(c.Key("model"), p, sRowSpec{
-		title: T("settings.whisper.selectedModel", "Active Model"), desc: desc, reset: s.resetFor("whisper.model"),
-		control: func() {
-			// disabled={downloadedModels.length === 0}: opacity-50,
-			// and the trigger cannot open.
-			box := ui.Column(c).MinWidth(200)
-			if len(downloaded) == 0 {
-				box.Opacity(0.5).IgnoreInput(true)
-			}
-			box.Children(func() {
-				if v, ok := s.sSelect(c, p, "whisper-model", cur, opts); ok {
-					s.set("whisper.model", v)
-				}
-			})
-		}}))
+	a2Mark(c, p, "settings-whisper-model", sRowOf(c.Key("model"), p, spec))
 }
 
-// whisperRow is one model's row: its name, size and badges, the line
-// under it, its action on the right, and the download's progress below.
+// whisperRow is one model that can be kept on this computer.
 func (a *App) whisperRow(c *ui.Context, p *theme.Palette, st *whisperState, w whisperModel, selected string) {
 	T := i18n.T
 	ws := st.statuses[w.id]
-	sRowOf(c, p, sRowSpec{
-		title: w.name, desc: w.desc,
-		badge: func() {
-			ui.Text(c, w.size).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-			if w.recommended {
-				whisperBadge(c, p)
-			}
-			if ws.downloaded {
-				ui.Icon(c, siWhisperCheck).Size(13, 13).TextColor(g5Green500)
-			}
+	v := voiceItem{name: w.label(), sub: w.size + " · " + T("settings.whisper.models."+w.descKey, w.desc), installed: ws.downloaded,
+		loading: ws.downloading, pct: float32(ws.progress), figure: fmt.Sprintf("%d%%", int(math.Round(ws.progress))),
+		detail:   T("settings.whisper.calculating", "Calculating…"),
+		download: func() { a.whisperDownload(st, w.id) },
+		remove: func() {
+			a.g5Confirm(T("settings.whisper.deleteConfirm", "Are you sure you want to delete this model?"), func() {
+				a.whisperDelete(st, w.id, selected)
+			})
 		},
-		control: func() {
-			switch {
-			case ws.downloaded:
-				// variant="ghost" icon-only, text-muted-foreground
-				// hover:text-destructive
-				label := T("common.delete", "Delete")
-				b := ui.ButtonBase(c.Key("delete")).Size(26, 26).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).
-					Label(label).Tooltip(label)
-				fg := p.MutedForeground
-				if b.Hovered() {
-					fg = p.Destructive
-					b.Background(rowHover(p))
-				}
-				fg = fadeColor(b, g5BtnFgKey{}, fg, hoverDuration)
-				b.Transition(colorFade(hoverDuration)).Children(func() {
-					ui.Icon(c, siWhisperTrash2).Size(13, 13).TextColor(fg)
-				})
-				if b.Clicked() {
-					a.g5Confirm(T("settings.whisper.deleteConfirm", "Are you sure you want to delete this model?"), func() {
-						a.whisperDelete(st, w.id, selected)
-					})
-				}
-			case ws.downloading:
-				g5Button(c.Key("busy"), p, g5Btn{v: g5Ghost, sm: true, icon: siWhisperLoaderCircle, spin: true, disabled: true}, "")
-			default:
-				if g5Button(c.Key("download"), p, g5Btn{v: g5Outline, sm: true, icon: siWhisperDownload, iconGap: 3.25},
-					T("settings.whisper.download", "Download")).Clicked() {
-					a.whisperDownload(st, w.id)
-				}
-			}
-		},
-		below: func() {
-			if ws.downloading {
-				ui.Column(c).Children(func() {
-					g5Progress(c, p, 4.875, float32(ws.progress), false)
-					ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(sgTextY, 0, 0, 0).Children(func() {
-						xs := func(s string, col ui.Color) {
-							ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(col)
-						}
-						xs(fmt.Sprintf("%d%%", int(math.Round(ws.progress))), p.MutedForeground)
-						ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-							if ws.speed != 0 {
-								xs(whisperBytes(ws.speed)+"/s", p.MutedForeground)
-								xs("•", g5Gray400)
-								xs(whisperETA(ws.eta)+" "+T("settings.whisper.remaining", "remaining"), p.MutedForeground)
-							} else {
-								xs(T("settings.whisper.calculating", "Calculating..."), p.MutedForeground)
-							}
-						})
-					})
-				})
-			}
-			if ws.err != "" {
-				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, siWhisperCircleAlert).Size(9.75, 9.75).TextColor(g5Red500)
-					ui.Text(c, T("settings.whisper.downloadFailed", "Download failed")+": "+ws.err).FontSize(textXs).LineHeight(lhXs).TextColor(g5Red500)
-				})
-			}
-		},
-	})
-}
-
-// whisperBadge is the px-1.5 py-0.5 text-[10px] font-medium bg-primary/10
-// text-primary rounded "Recommended" badge.
-func whisperBadge(c *ui.Context, p *theme.Palette) {
-	ui.Box(c).Padding(sgChipPadY, sgChipPadX).Radius(3.25).Background(p.Primary.Alpha(0.1)).Children(func() {
-		ui.Text(c, "Recommended").FontSize(10).FontWeight(500).LineHeight(1.5).TextColor(p.Primary)
-	})
+		removeLabel: T("common.delete", "Delete")}
+	if ws.speed != 0 {
+		v.detail = whisperBytes(ws.speed) + "/s · " + whisperETA(ws.eta) + " " + T("settings.whisper.remaining", "remaining")
+	}
+	if ws.err != "" {
+		v.err = T("settings.whisper.downloadFailed", "Download failed") + ": " + ws.err
+	}
+	voiceItemRow(c, p, w.id, v)
 }
 
 func (a *App) whisperDownload(st *whisperState, id string) {
@@ -335,7 +258,7 @@ func (a *App) whisperDownload(st *whisperState, id string) {
 				return
 			}
 			ws := st.statuses[id]
-			ws.downloading, ws.err = false, err.Error()
+			ws.downloading, ws.err = false, d6ErrText(err)
 			whisperPut(st, id, ws)
 		})
 	}()
@@ -406,28 +329,25 @@ const speechTestLang = "zh"
 func (a *App) speechInputTestRow(c *ui.Context, p *theme.Palette, st *whisperState, sp speechProvider) {
 	T := i18n.T
 	s := &a.sw
-	a2Mark(c, p, "settings-whisper-test", sRowOf(c.Key("speech-test"), p, sRowSpec{
-		title: T("settings.speechProviders.testRecognition", "Test Recognition"),
-		control: func() {
-			btn := g5Btn{v: g5Outline, sm: true, disabled: st.testBusy}
-			if st.testBusy {
-				btn.icon, btn.spin, btn.iconSize, btn.iconGap = siTtsLoaderCircle, true, 9.75, 3.25
-			}
-			if g5Button(c.Key("test"), p, btn, T("settings.speechProviders.test", "Test")).Clicked() && !st.testBusy {
-				a.speechTestRun(s, st, sp)
-			}
-		},
-		below: func() {
-			switch {
-			case st.testBusy || st.testFor != sp.id:
-			case st.testMsg != "":
-				ui.Text(c, st.testMsg).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).TextAlign(ui.Start)
-			case st.testOK && st.testText == "":
-				ui.Text(c, T("settings.speechProviders.heardNothing", "Connected, but nothing was recognized")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start)
-			case st.testOK:
-				ui.Text(c, "“"+st.testText+"”").FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).TextAlign(ui.Start)
-			}
-		}}))
+	spec := sRowSpec{title: T("settings.speechProviders.testRecognition", "Test recognition"), control: func() {
+		var icon *ui.SVG
+		if st.testBusy {
+			icon = siTtsLoaderCircle
+		}
+		if sButtonIcon(c.Key("test"), p, btnOutlineSm, icon, st.testBusy, T("settings.speechProviders.test", "Test"), st.testBusy).Clicked() && !st.testBusy {
+			a.speechTestRun(s, st, sp)
+		}
+	}}
+	switch {
+	case st.testBusy || st.testFor != sp.id:
+	case st.testMsg != "":
+		spec.alert = st.testMsg
+	case st.testOK && st.testText == "":
+		spec.desc = T("settings.speechProviders.heardNothing", "Connected, but nothing was recognized")
+	case st.testOK:
+		spec.desc = "“" + st.testText + "”"
+	}
+	a2Mark(c, p, "settings-whisper-test", sRowOf(c.Key("speech-test"), p, spec))
 }
 
 // speechTestRun starts Test Recognition; the answer lands in st.
@@ -441,7 +361,7 @@ func (a *App) speechTestRun(s *settingsWindow, st *whisperState, sp speechProvid
 		a.update(func() {
 			st.testBusy, st.testOK, st.testText, st.testMsg = false, err == nil, text, ""
 			if err != nil {
-				st.testMsg = err.Error()
+				st.testMsg = d6ErrText(err)
 			}
 		})
 	}
@@ -486,4 +406,12 @@ func (a *App) speechTestRun(s *settingsWindow, st *whisperState, sp speechProvid
 		}
 		done(strings.TrimSpace(text), err)
 	}()
+}
+
+// label is the model's name as the page shows it.
+func (w whisperModel) label() string {
+	if strings.HasSuffix(w.id, ".en") {
+		return w.name + " (" + i18n.T("settings.readAloud.voiceEnglish", "English") + ")"
+	}
+	return w.name
 }

@@ -42,10 +42,10 @@ class BackgroundModelTest {
     fun theValueShown() {
         var s = AppSettings.from(null)
         assertEquals("Automatic", BackgroundModel.Tool.value(s, list))
-        assertEquals("Tool Model", BackgroundModel.Translation.value(s, list))
+        assertEquals("Tool model", BackgroundModel.Translation.value(s, list))
         s = BackgroundModel.Tool.put(s, "m:deepseek/v4-flash")
         assertEquals("DeepSeek V4 Flash", BackgroundModel.Tool.value(s, list))
-        assertEquals("each has its own", "Tool Model", BackgroundModel.Translation.value(s, list))
+        assertEquals("each has its own", "Tool model", BackgroundModel.Translation.value(s, list))
         s = BackgroundModel.Tool.put(s, "p:not/listed:free")
         assertEquals("a model the chats don't list keeps its id", "not/listed:free", BackgroundModel.Tool.value(s, list))
     }

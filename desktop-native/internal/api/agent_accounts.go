@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -31,8 +30,8 @@ type AgentAccounts struct {
 // AccountError is why the computer refused one: Code is "account_folder" (a
 // folder that can't be one), "account_taken" (another account's) or another.
 type AccountError struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code    string
+	Message string
 }
 
 func (e *AccountError) Error() string { return e.Message }
@@ -40,16 +39,10 @@ func (e *AccountError) Error() string { return e.Message }
 // accountErr is err, with the reason a refusal gives.
 func accountErr(err error) error {
 	var e *Error
-	if !errors.As(err, &e) || e.Status != http.StatusBadRequest {
+	if !errors.As(err, &e) || e.Status != http.StatusBadRequest || e.Code == "" {
 		return err
 	}
-	var r struct {
-		Error AccountError `json:"error"`
-	}
-	if json.Unmarshal([]byte(e.Message), &r) != nil || r.Error.Message == "" {
-		return err
-	}
-	return &r.Error
+	return &AccountError{Code: e.Code, Message: e.Message}
 }
 
 const accountsPath = "/api/herdr/accounts"

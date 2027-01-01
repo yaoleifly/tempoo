@@ -116,19 +116,75 @@ func TestDeleteChatRoute(t *testing.T) {
 func TestDeleteChatRouteMirrorsNode(t *testing.T) {
 	src := readNodeSource(t, "index.ts")
 	for _, line := range []string{
-		"if (this.elsewhere(paneId)) throw new HerdrRpcError('unsupported', 'chats on another computer are deleted there');",
+		"const far = !!this.elsewhere(paneId);",
 		"const agent = p.agent === 'omp' ? 'omp' : (p.agent_session?.agent ?? p.agent ?? null);",
 		"const session = p.agent_session?.value || this.sleep.get(paneId)?.agent_session.value || '';",
 		"const others = (snap?.panes ?? []).filter(q => q.tab_id === p.tab_id && q.pane_id !== paneId);",
-		"if (!others.length) await this.keepWorkspace(p.tab_id);\n            await this.call(others.length ? 'pane.close' : 'tab.close', others.length ? { pane_id: paneId } : { tab_id: p.tab_id });",
+		"if (!others.length) await this.keepWorkspace(p.tab_id, far);\n            await this.call(others.length ? 'pane.close' : 'tab.close', others.length ? { pane_id: paneId } : { tab_id: p.tab_id });",
 		"if (!others.length && this.pins.list().includes(p.tab_id)) this.pins.set(p.tab_id, false);",
 		"for (const c of this.archive.list()) if (c.agent === agent && c.session === session) this.archive.remove(c.id);\n            this.archive.hide(agent, session);",
-		"if (sessionRecord && session && hasSessionRecord(agent)) {",
+		"if (sessionRecord && !far && session && hasSessionRecord(agent)) {",
 		"await new Promise(r => setTimeout(r, 1_500));",
 		"res.json({ ok: true, ...(await svc.deletePane(pane, req.body?.session_record === true)) });",
 	} {
 		if !strings.Contains(src, line) {
 			t.Errorf("index.ts no longer has %q", line)
 		}
+	}
+}
+
+// X: @4swYgvF1v935664: Delete was offered for a chat on a computer added
+// over SSH and refused, so its agent had to be killed there by hand. It
+// closes on that computer, whose folder keeps the workspace open; asked for
+// or not, no session's record is looked for on this one.
+func TestDeleteChatOnAnotherComputer(t *testing.T) {
+	defer func(h func(string) string) { hostDir = h }(hostDir)
+	hostDir = func(string) string { t.Error("another computer's folder is not this one's"); return "" }
+	dir, home := t.TempDir(), t.TempDir()
+	snap := jobj(t, `{"workspaces":[{"workspace_id":"hc:sp1","label":"api"}],
+		"tabs":[{"tab_id":"hc:tb1","workspace_id":"hc:sp1","label":"Fix"}],
+		"panes":[{"pane_id":"hc:mini/t1","tab_id":"hc:tb1","workspace_id":"hc:sp1","agent":"claude","cwd":"/srv/api",
+			"agent_session":{"agent":"claude","kind":"id","value":"sess-1"}}]}`)
+	r, b := routeRuntime(t, dir, home, snap, func(int) { t.Error("waited for an agent of another computer") })
+	var core []string
+	answer := func(string) (any, error) { return obj(), nil }
+	r.Router.Core = &crCore{c: obj(), answer: func(m string) (any, error) { return answer(m) }, record: func(a ...any) {
+		core = append(core, a[1].(string)+" "+jsonx.MarshalString(a[2]))
+	}}
+	reg := router.New("")
+	s := &Service{DataDir: dir, Hub: newHub().hub, Runtime: r}
+	s.sleep = func(int) {}
+	s.kill = func(float64, string) { t.Error("killed a process of this computer") }
+	s.Register(reg)
+
+	record := filepath.Join(home, ".claude", "projects", "-srv-api", "sess-1.jsonl")
+	if err := os.MkdirAll(filepath.Dir(record), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(record, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const ask = `{"pane":"hc:mini/t1","session_record":true}`
+
+	// The computer can't be reached: said so, not taken for done.
+	answer = func(m string) (any, error) {
+		if m == "tab.close" {
+			return nil, &RPCError{Code: "unreachable", Message: "mini is unreachable"}
+		}
+		return obj(), nil
+	}
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/delete", ask, 200), `{"error":{"code":"unreachable","message":"mini is unreachable"}}`)
+
+	core, answer = nil, func(string) (any, error) { return obj(), nil }
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/delete", ask, 200), `{"ok":true,"removed":[]}`)
+	want := `tab.create {"workspace_id":"hc:sp1","focus":false,"cwd":"/srv/api"}` + "\n" + `tab.close {"tab_id":"hc:tb1"}`
+	if got := strings.Join(core, "\n"); got != want {
+		t.Fatalf("asked Core for\n%s\nwant\n%s", got, want)
+	}
+	if c := b.calls(); c != "" {
+		t.Fatal("asked the other herdr for", c)
+	}
+	if _, err := os.Stat(record); err != nil {
+		t.Fatal("deleted a session of this computer")
 	}
 }

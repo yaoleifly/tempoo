@@ -234,9 +234,52 @@ func titleOf(t Thread) string {
 	return t.Title
 }
 
+// Who is what a bot knows about the people who write to it.
+type Who struct {
+	// Owner is the owner's user id on this platform ("" when Alma was never
+	// told it), Key the name USER.md keeps it under.
+	Owner, Key string
+	// Listed: the writer got here through a list of people the user keeps.
+	Listed bool
+}
+
+// mayContinue reports whether userID may open the desktop's conversations:
+// the owner; where Alma does not know the owner, the people on the user's
+// list, else the first person who ever wrote to this bot directly.
+func mayContinue(ctx context.Context, db *sql.DB, platform, userID string, w Who) (bool, error) {
+	if w.Owner != "" {
+		return userID == w.Owner, nil
+	}
+	if w.Listed {
+		return true, nil
+	}
+	var first string
+	err := db.QueryRowContext(ctx, `SELECT external_user_id FROM channel_mappings WHERE platform = ? AND external_user_id != 'group' ORDER BY created_at, rowid LIMIT 1`, platform).Scan(&first)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	return first == userID, err
+}
+
+func ownerOnlyText(l Lang, key, userID string) string {
+	if l == EN {
+		s := "/continue opens the owner's conversations in the Alma app, so only the owner can use it."
+		if key != "" {
+			s += "\nIf that is you, ask Alma on your computer to add this to USER.md: " + key + ": \"" + userID + "\""
+		}
+		return s
+	}
+	s := "/continue 会打开主人在 Alma 桌面上的对话，只有主人能用。"
+	if key != "" {
+		s += "\n如果你就是主人，在电脑上让 Alma 把这一行写进 USER.md：" + key + ": \"" + userID + "\""
+	}
+	return s
+}
+
 // Run is /continue [n] for one chat: it attaches the chat and returns the
-// reply. isGroup refuses it: a group would see the user's desktop history.
-func Run(ctx context.Context, db *sql.DB, l Lang, platform, chatID, userID, args string, isGroup bool) (string, error) {
+// reply. isGroup refuses it: a group would see the user's desktop history;
+// w says whose direct message it is.
+func Run(ctx context.Context, db *sql.DB, l Lang, platform, chatID, userID, args string, isGroup bool, w Who) (string, error) {
 	if isGroup {
 		if l == EN {
 			return "/continue works in a direct message with the bot, so your Alma conversations stay private.", nil
@@ -245,6 +288,11 @@ func Run(ctx context.Context, db *sql.DB, l Lang, platform, chatID, userID, args
 	}
 	if db == nil {
 		return "", errors.New("database not open")
+	}
+	if ok, err := mayContinue(ctx, db, platform, userID, w); err != nil {
+		return "", err
+	} else if !ok {
+		return ownerOnlyText(l, w.Key, userID), nil
 	}
 	list, err := Recent(ctx, db, platform, chatID, userID, Choices)
 	if err != nil {

@@ -162,6 +162,17 @@ func (f *rmtFake) serve(w http.ResponseWriter, r *http.Request) {
 				send(rmtFrame{"t": "hchunk", "id": id, "b": []byte(`{"online":true,`)})
 				send(rmtFrame{"t": "hchunk", "id": id, "b": []byte(`"host":"studio"}`)})
 				send(rmtFrame{"t": "hend", "id": id})
+			case strings.HasPrefix(path, "/api/herdr/sent?"):
+				send(rmtFrame{"t": "hres", "id": id, "status": 206, "headers": map[string]any{
+					"content-type":   "video/mp4",
+					"content-length": "4",
+					"content-range":  "bytes 0-3/100",
+					"accept-ranges":  "bytes",
+				}})
+				if rmtStr(fr["method"]) != "HEAD" {
+					send(rmtFrame{"t": "hchunk", "id": id, "b": []byte("ftyp")})
+				}
+				send(rmtFrame{"t": "hend", "id": id})
 			case strings.HasPrefix(path, "/api/herdr/echo"):
 				hj, _ := json.Marshal(fr["headers"])
 				body, _ := fr["b"].([]byte)
@@ -1151,5 +1162,55 @@ func TestRemoteClientDropsReplayedFrames(t *testing.T) {
 	}
 	if c.replays.Load() == 0 {
 		t.Fatal("no replay was dropped")
+	}
+}
+
+// RemoteHosts.ServeHTTP must keep Content-Length on tunneled responses (206
+// Partial Content and HEAD) so WKWebView/AVFoundation can load and seek remote
+// videos served from /api/herdr/sent.
+func TestRemoteHostsRangePreservesContentLength(t *testing.T) {
+	code := strings.Repeat("v", 43)
+	f := newRmtFake(t, code)
+	const hostID = "0123456789abcdef"
+	m := NewRemoteHosts(RemoteHostsConfig{
+		DataDir: t.TempDir(),
+		Link:    func(id string) (string, error) { return f.srv.URL + "#" + code, nil },
+		Pairing: func(link string) (string, string, bool) {
+			u, c, ok := strings.Cut(link, "#")
+			return u, c, ok
+		},
+		Network: func() RemoteNetwork { return RemoteNetwork{Local: false, Key: "net"} },
+	})
+	defer m.Close()
+	tok, _, _, err := m.Info()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := m.Base() + RemotePrefix + tok + "/" + hostID + "/api/herdr/sent?pane=hc:t1&path=%2Ftmp%2Fclip.mp4"
+	req, err := http.NewRequest(http.MethodGet, u, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Range", "bytes=0-3")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusPartialContent {
+		t.Fatalf("status = %d, want 206", res.StatusCode)
+	}
+	if res.Header.Get("Content-Length") != "4" || res.ContentLength != 4 {
+		t.Fatalf("Content-Length = %q (%d), want 4", res.Header.Get("Content-Length"), res.ContentLength)
+	}
+	if res.Header.Get("Content-Range") != "bytes 0-3/100" || res.Header.Get("Accept-Ranges") != "bytes" {
+		t.Fatalf("range headers = %v", res.Header)
+	}
+	if string(body) != "ftyp" {
+		t.Fatalf("body = %q, want ftyp", body)
 	}
 }

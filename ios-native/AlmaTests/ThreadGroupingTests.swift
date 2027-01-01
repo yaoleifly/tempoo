@@ -360,8 +360,9 @@ final class ThreadGroupingTests: XCTestCase {
         ])
         XCTAssertEqual(Dictionary(uniqueKeysWithValues: nested.map { ($0.thread.id, $0.kids) }),
                        ["lead": 2, "k1": 1, "sub": 0, "k2": 0, "other": 0])
+        XCTAssertEqual(nested.filter(\.isLead).map(\.thread.id), ["lead", "k1"])
         func ids(_ folded: (String) -> Bool, open: String? = nil) -> [String] {
-            ThreadGrouping.foldLeads(nested, isFolded: folded, openId: open).map(\.thread.id)
+            ThreadGrouping.foldLeads(nested, isFolded: { folded($0.thread.id) }, openId: open).map(\.thread.id)
         }
         XCTAssertEqual(ids { _ in true }, ["lead", "other"])
         XCTAssertEqual(ids { _ in false }, ["lead", "k1", "sub", "k2", "other"])

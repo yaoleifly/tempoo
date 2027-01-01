@@ -17,7 +17,9 @@ package handoff
 
 import (
 	"context"
+	"maps"
 	"net/http"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
@@ -57,6 +59,7 @@ func Register(r *router.Registry, b Bridge, q *userquestion.Dispatcher, a *toola
 	if a != nil {
 		r.Handle(http.MethodGet, grantsPath, Group, false, s.grants)
 		r.Handle(http.MethodDelete, grantsPath, Group, false, s.revoke)
+		r.Handle(http.MethodPut, grantsPath, Group, true, s.setMode)
 	}
 }
 
@@ -222,7 +225,10 @@ func (s *service) approval(w http.ResponseWriter, r *http.Request, raw []byte, o
 	return s.send(w, r, "answer-approval", id, out)
 }
 
-// grants lists the chats whose "Allow in This Chat" still stands.
+// grants lists the chats whose "Allow in This Chat" still stands, each
+// chat's permission mode where it has its own (toolapproval's mode.go), the
+// mode of all others, whether the tools of ?threadId= (none: of a new chat)
+// ask at all, and whether "Auto-approve all tool requests" is why not.
 func (s *service) grants(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	ids := []any{}
 	for _, id := range s.approvals.GrantedThreads() {
@@ -230,6 +236,17 @@ func (s *service) grants(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	}
 	o := jsonx.NewObject()
 	o.Set("threadIds", ids)
+	modes := s.approvals.Modes()
+	mo := jsonx.NewObject()
+	for _, id := range slices.Sorted(maps.Keys(modes)) {
+		mo.Set(id, modes[id])
+	}
+	o.Set("modes", mo)
+	o.Set("defaultMode", s.approvals.DefaultMode())
+	o.Set("asks", s.approvals.Asks(r.URL.Query().Get("threadId")))
+	if s.approvals.AutoApprove() {
+		o.Set("autoApprove", true)
+	}
 	httpx.JSON(w, r, 200, o)
 	return nil
 }
@@ -241,12 +258,43 @@ func (s *service) revoke(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 		errJSON(w, r, 400, "threadId is required")
 		return nil
 	}
-	if err := s.approvals.Revoke(id); err != nil {
+	if err := s.approvals.SetMode(id, toolapproval.ModeAsk); err != nil {
 		errJSON(w, r, 500, err.Error())
 		return nil
 	}
 	o := jsonx.NewObject()
 	o.Set("ok", true)
 	httpx.JSON(w, r, 200, o)
+	return nil
+}
+
+// setMode is {threadId, mode}: the chat's permission mode.
+func (s *service) setMode(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
+	v, err := jsonx.Parse(body)
+	o, ok := jsonx.AsObject(v)
+	if err != nil || !ok {
+		errJSON(w, r, 400, "Invalid permission mode")
+		return nil
+	}
+	id, _ := o.Val("threadId").(string)
+	mode, _ := o.Val("mode").(string)
+	switch mode {
+	case toolapproval.ModeAsk, toolapproval.ModeAuto, toolapproval.ModeBypass:
+	default:
+		errJSON(w, r, 400, "Invalid permission mode")
+		return nil
+	}
+	if id == "" {
+		errJSON(w, r, 400, "threadId is required")
+		return nil
+	}
+	if err := s.approvals.SetMode(id, mode); err != nil {
+		errJSON(w, r, 500, err.Error())
+		return nil
+	}
+	out := jsonx.NewObject()
+	out.Set("ok", true)
+	out.Set("mode", mode)
+	httpx.JSON(w, r, 200, out)
 	return nil
 }

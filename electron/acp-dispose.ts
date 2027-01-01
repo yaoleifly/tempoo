@@ -23,7 +23,7 @@
  * Not the process group: the agent is spawned without `detached`, so it shares
  * Alma's own group.
  */
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 
 export interface AcpKillPlan {
     command: string;
@@ -105,7 +105,7 @@ interface AgentProcessHolder {
 
 export interface DisposeDeps {
     platform?: NodeJS.Platform;
-    /** Injected for tests; defaults to a real detached taskkill. */
+    /** Injected for tests; defaults to a real taskkill, waited for. */
     run?: (plan: AcpKillPlan) => void;
     /** Injected for tests; defaults to process.kill. */
     signal?: (pid: number, sig: NodeJS.Signals) => void;
@@ -121,11 +121,12 @@ export interface DisposeDeps {
     log?: (message: string) => void;
 }
 
+/** Waits for taskkill to finish (as the POSIX side waits for `ps`): what comes next kills the wrapper. */
 function defaultRun(plan: AcpKillPlan): void {
     try {
-        spawn(plan.command, plan.args, { windowsHide: true, stdio: 'ignore' }).unref();
+        execFileSync(plan.command, plan.args, { windowsHide: true, stdio: 'ignore', timeout: 3000 });
     } catch {
-        // A kill we could not issue is not worth crashing teardown over.
+        // Already gone (exit 128), or a kill we could not issue: not worth crashing teardown over.
     }
 }
 
@@ -143,7 +144,9 @@ export function acpAgentPid(provider: unknown): number | undefined {
  *
  * Order matters: the pid and the process tree are read BEFORE forceCleanup,
  * which nulls `agentProcess` and SIGTERMs the wrapper (after which its children
- * are reparented and can no longer be found from it). Everything is
+ * are reparented and can no longer be found from it). On Windows that same
+ * call ends the wrapper at once, and `taskkill /T` on a pid that is gone takes
+ * nothing: so taskkill runs, and is waited for, first. Everything is
  * best-effort — teardown runs on quit paths, where throwing would strand the
  * remaining sessions.
  */
@@ -172,6 +175,11 @@ export function disposeAcpProvider(provider: unknown, deps: DisposeDeps = {}): v
         }
     }
 
+    if (plan) {
+        log(`[ACP] killing agent tree pid=${pid}`);
+        run(plan);
+    }
+
     try {
         // The model's forceCleanup ignores persistSession — which is the point;
         // its cleanup() is the one that quietly does nothing. The provider's own
@@ -184,12 +192,7 @@ export function disposeAcpProvider(provider: unknown, deps: DisposeDeps = {}): v
         log(`[ACP] forceCleanup threw: ${err instanceof Error ? err.message : String(err)}`);
     }
 
-    if (plan) {
-        log(`[ACP] killing agent tree pid=${pid}`);
-        run(plan);
-        return;
-    }
-    if (pid === undefined) return;
+    if (plan || pid === undefined) return;
 
     // POSIX: the wrapper got SIGTERM from forceCleanup; the rest of the tree gets it from us.
     const tree = [pid, ...descendants];

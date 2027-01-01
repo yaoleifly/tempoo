@@ -121,11 +121,3 @@ export function writeSummaryArtifact(missionId: string, content: string): string
     fs.writeFileSync(filePath, content, 'utf-8');
     return filePath;
 }
-
-export function readSummaryArtifact(missionId: string): string | null {
-    const filePath = path.join(getMissionArtifactDir(missionId), 'summary.md');
-    if (!fs.existsSync(filePath)) {
-        return null;
-    }
-    return fs.readFileSync(filePath, 'utf-8');
-}

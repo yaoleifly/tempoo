@@ -27,13 +27,13 @@ func TestE2EHdsAttention(t *testing.T) {
 
 func hdsAttentionE2E(t *testing.T, dark bool, scheme string) {
 	fake := hdsFakeHerdr(t)
-	a, p, tt := hdtE2E(t, 280, 560, func(a *App, c *ui.Context, pal *theme.Palette) {
+	a, p, tt := hdtE2E(t, 640, 560, func(a *App, c *ui.Context, pal *theme.Palette) {
 		if a.hds.reg == nil {
 			return
 		}
 		sel := a.hdsSelected()
 		ui.Column(c).Width(280).FillHeight().Background(pal.Sidebar).Children(func() {
-			a.hdsHeader(c, pal, sel)
+			hdsTestHead(a, c, pal, sel)
 			a.hdsNav(c, pal, sel)
 		})
 	})
@@ -119,7 +119,7 @@ func hdsAttentionE2E(t *testing.T, dark bool, scheme string) {
 	click("Working")
 	away()
 
-	click("More")
+	hdsTestGroupMenu(t, tt, func() { hdtSettle(p, tt, 400*time.Millisecond) })
 	click("Group by workspace")
 	away()
 	exact := func(s string) bool {
@@ -138,7 +138,7 @@ func hdsAttentionE2E(t *testing.T, dark bool, scheme string) {
 		t.Fatalf("groupByWorkspace pref %q", pref)
 	}
 	shot(t, tt, "hds-attention-byworkspace-"+scheme)
-	click("More")
+	hdsTestGroupMenu(t, tt, func() { hdtSettle(p, tt, 400*time.Millisecond) })
 	click("Group by status")
 	away()
 	if !exact("Settled") || !exact("Working") {

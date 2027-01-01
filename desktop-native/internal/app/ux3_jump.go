@@ -2,6 +2,7 @@ package app
 
 import (
 	"runtime"
+	"slices"
 
 	"github.com/egoist/mygo/ui"
 
@@ -27,11 +28,102 @@ type ux3Target struct {
 
 type ux3State struct {
 	order, next []ux3Target // the rows drawn last frame, and this frame
+	// steps are the last frame's agents with those out of sight in their
+	// places (hds_cull.go), each once: what ux3Step walks. stepsNext is
+	// this frame's, and seen what is in it.
+	steps, stepsNext []ux3Target
+	seen             map[ux3Target]bool
 }
 
 // ux3Begin starts a sidebar frame's row list.
 func (a *App) ux3Begin() {
-	a.ux3.order, a.ux3.next = a.ux3.next, a.ux3.order[:0]
+	s := &a.ux3
+	s.order, s.next = s.next, s.order[:0]
+	if a.sidebarShown { // closed, it has no rows: the keys keep the last ones
+		s.steps, s.stepsNext = s.stepsNext, s.steps[:0]
+		clear(s.seen)
+	}
+}
+
+// ux3Walk puts an agent in the list ux3Step walks.
+func (a *App) ux3Walk(t ux3Target) {
+	s := &a.ux3
+	if s.seen[t] {
+		return // listed twice: Needs you and its workspace
+	}
+	if s.seen == nil {
+		s.seen = map[ux3Target]bool{}
+	}
+	s.seen[t] = true
+	s.stepsNext = append(s.stepsNext, t)
+}
+
+// ux3Unseen records the rows of a unit left empty, out of sight.
+func (a *App) ux3Unseen(host string, u *hdsUnit, activeTab string) {
+	side := a.ux3Side()
+	if host == "" || !side.sidebarShown {
+		return
+	}
+	for _, cv := range a.hdsUnitShown(host, u, activeTab) {
+		if cv.Pane.ID != "" {
+			side.ux3Walk(ux3Target{Host: host, Pane: cv.Pane.ID, Merged: a.hds.inMerge})
+		}
+	}
+}
+
+// ux3Step opens the row after (1) or before (-1) the conversation shown,
+// round from the last to the first, and the first when none of them is. It
+// reports whether the sidebar lists agents: with none in it the caller
+// walks Alma's threads its own way (X: @OipsAnthony, where the keys did
+// nothing on Herdr's side).
+func (a *App) ux3Step(dir int) bool {
+	if k := a.rcSideKid(); k != nil {
+		a = k // its sidebar is the one shown (rc_side.go)
+	}
+	r := a.rcRoot()
+	var rows []ux3Target
+	for _, t := range a.ux3.steps {
+		if a.sidebarShown || r.ux3There(t) {
+			rows = append(rows, t)
+		}
+	}
+	herdrSide := a.hdsSidebarOn()
+	if len(rows) == 0 {
+		return herdrSide
+	}
+	if !herdrSide { // the agents stand over Alma's threads (hds_merge.go)
+		for _, i := range a.sbVisible() {
+			rows = append(rows, ux3Target{Thread: a.threads[i].ID})
+		}
+	}
+	host, pane, _ := hdsRouteOf(r.cvRoute())
+	i := slices.IndexFunc(rows, func(t ux3Target) bool {
+		if pane != "" {
+			return t.Pane == pane && t.Host == host
+		}
+		return t.Thread != "" && t.Thread == a.current
+	})
+	switch n := len(rows); {
+	case i >= 0:
+		i = (i + dir + n) % n
+	case pane == "" && a.current != "":
+		return false // a thread the sidebar doesn't list
+	case dir < 0:
+		i = n - 1
+	default:
+		i = 0
+	}
+	a.ux3Open(rows[i])
+	return true
+}
+
+// ux3There reports whether an agent of the last rows still runs.
+func (a *App) ux3There(t ux3Target) bool {
+	if a.hds.reg == nil {
+		return false
+	}
+	st, _ := a.hdsWatch(t.Host)
+	return st.State().Snapshot.FindPane(t.Pane) != nil
 }
 
 // ux3Side is the App whose sidebar the agent rows being drawn are in:
@@ -52,6 +144,7 @@ func (a *App) ux3Row(id string) int {
 // ux3Agent records a drawn agent row. An agent listed twice (Needs you and
 // its workspace) keeps the number it was first given.
 func (a *App) ux3Agent(host, pane string, merged bool) int {
+	a.ux3Walk(ux3Target{Host: host, Pane: pane, Merged: merged})
 	// Only the first nine have a number: the rest need no looking up.
 	for i, t := range a.ux3.next[:min(9, len(a.ux3.next))] {
 		if t.Thread == "" && t.Pane == pane && t.Host == host {

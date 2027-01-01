@@ -27,10 +27,14 @@ type cronForm struct {
 	clock        string // daily, weekdays: "09:00"
 	at           string // once: "2026-12-04 09:00", local time
 	expr         string // cron: five fields
-	// switchable is a job that has a conversation to post its result in
-	// (a main-session job, or one that was); post says whether it does. Off
-	// runs it on its own: the result stays in its run history (Discord: QC).
-	switchable, post, posted bool
+	// chat is the conversation its runs work in: cronChatNew, cronChatOwn,
+	// cronChatMain, or a conversation's id; chatWas is the saved one and
+	// had the conversation the job knows, offered even while it runs on its
+	// own (Discord: QC; X: @Yan021631454338). picking shows the list to
+	// choose a conversation from, chatQ its search.
+	chat, chatWas, had string
+	picking            bool
+	chatQ              string
 	// model is the task's own model; empty is Automatic: the chat's model,
 	// else the default one (Discord: humorce).
 	model string
@@ -45,7 +49,7 @@ type cronForm struct {
 	adv bool
 	// bot is a bot's routine (bots_routines.go): botID wakes that bot
 	// ("" for the default agent), and deliver says where its result goes
-	// in place of the post switch: "" the bot's DM, else a bound channel
+	// in place of chat: "" the bot's DM, else a bound channel
 	// as cronDeliverKey(platform, chatId). delivered is the saved one.
 	bot                bool
 	botID              string
@@ -68,6 +72,14 @@ func cronDeliverSplit(v string) (platform, chatID string) {
 	return "", v
 }
 
+// What a task's Chat field can be besides a conversation's id.
+const (
+	cronChatNew  = "\x1fnew"  // each run opens a chat of its own
+	cronChatOwn  = "\x1fown"  // one chat for all its runs, made on Save
+	cronChatMain = "\x1fmain" // whichever chat is main when it runs
+	cronChatPick = "\x1fpick" // the list is open
+)
+
 const cronAtLayout = "2006-01-02 15:04"
 
 var (
@@ -79,7 +91,8 @@ var (
 // cronNewForm is a new task's fields: every day at 9.
 func cronNewForm(now time.Time) cronForm {
 	at := now.Truncate(time.Hour).Add(time.Hour)
-	return cronForm{promptKey: "agentTurn", kind: "daily", n: "1", unit: "h", clock: "09:00", at: at.Format(cronAtLayout)}
+	return cronForm{promptKey: "agentTurn", kind: "daily", n: "1", unit: "h", clock: "09:00", at: at.Format(cronAtLayout),
+		chat: cronChatNew, chatWas: cronChatNew}
 }
 
 // cronFormFor is a job's fields, its schedule read back into the shape
@@ -93,9 +106,13 @@ func cronFormFor(j api.CronJob, now time.Time) cronForm {
 	f.adv = f.model != "" || f.effort != "" || len(f.mcp) > 0
 	f.deliver = cronDeliverKey(j.Payload.DeliveryPlatform, j.Payload.DeliverTo)
 	f.delivered = f.deliver
-	f.post = j.ExecutionMode == "main"
-	f.posted = f.post
-	f.switchable = f.post || j.Payload.ThreadID != ""
+	f.had = j.Payload.ThreadID
+	if j.ExecutionMode == "main" {
+		if f.chat = f.had; f.chat == "" {
+			f.chat = cronChatMain
+		}
+	}
+	f.chatWas = f.chat
 	if f.prompt == "" && j.Payload.SystemEvent != "" {
 		f.prompt, f.promptKey = j.Payload.SystemEvent, "systemEvent"
 	}
@@ -227,6 +244,14 @@ func (f cronForm) body(now time.Time) (map[string]any, bool) {
 		"name": name, "scheduleType": typ, "schedule": sched,
 		"executionMode": "isolated", "payload": payload,
 	}
+	if !f.bot && f.chat != cronChatNew {
+		// In the main mode a run reads the conversation so far and posts
+		// its result there; with no threadId it follows the main chat.
+		b["executionMode"] = "main"
+		if f.chat != cronChatMain && f.chat != cronChatOwn {
+			payload["threadId"] = f.chat
+		}
+	}
 	if f.bot {
 		// A routine runs in the bot's DM (main, no threadId: the server
 		// finds the DM when it runs), or on its own and is sent to one of
@@ -256,16 +281,21 @@ func (f cronForm) patch(now time.Time) (map[string]any, bool) {
 	if key == "" {
 		key = "agentTurn"
 	}
+	mode := b["executionMode"]
 	delete(b, "executionMode")
-	if f.switchable && f.post != f.posted {
-		b["executionMode"] = "isolated"
-		if f.post {
-			b["executionMode"] = "main"
-		}
-	}
 	// The server merges the payload, so Automatic sends "" to clear model / effort.
 	pl := map[string]any{key: strings.TrimSpace(f.prompt), "model": f.model, "reasoningEffort": f.effort, "mcpServerIds": append([]string{}, f.mcp...)}
 	b["payload"] = pl
+	if !f.bot && f.chat != f.chatWas {
+		b["executionMode"] = mode
+		switch f.chat {
+		case cronChatNew: // keeps the conversation it had, to go back to
+		case cronChatMain:
+			pl["threadId"] = nil
+		default:
+			pl["threadId"] = f.chat
+		}
+	}
 	if f.bot {
 		if b["scheduleType"] == "cron" {
 			pl["timezone"] = ianaZone()
@@ -319,6 +349,65 @@ func cronEffortOpts(cur string) []selOpt {
 		opts = append(opts, selOpt{cur, cur})
 	}
 	return opts
+}
+
+// cronChatOpts are a task's Chat choices: a new chat for each run, one
+// chat for all of them, the main chat, the conversation it has, and the
+// list of the others.
+func (a *App) cronChatOpts(f *cronForm) []selOpt {
+	opts := []selOpt{{cronChatNew, g4T("settings.cron.chatNew", "New chat for each run")}}
+	// One made for it is a choice while the task has no conversation.
+	if f.had == "" {
+		opts = append(opts, selOpt{cronChatOwn, g4T("settings.cron.chatOwn", "One chat for all runs")})
+	}
+	hb, _ := a.settingsTree["heartbeat"].(map[string]any)
+	hbID, _ := hb["threadId"].(string)
+	if a.sb.pers.id != "" || hbID != "" || f.chat == cronChatMain {
+		opts = append(opts, selOpt{cronChatMain, g4T("settings.personal.main", "Main chat")})
+	}
+	named := func(id string) {
+		if id == "" || strings.HasPrefix(id, "\x1f") {
+			return
+		}
+		for _, o := range opts {
+			if o.value == id {
+				return
+			}
+		}
+		title := g4T("settings.cron.chatCurrent", "Current chat") // not among the chats listed here
+		if t := a.threadByID(id); t != nil {
+			title = sbTitle(t)
+		}
+		opts = append(opts, selOpt{id, title})
+	}
+	named(f.had)
+	named(f.chat)
+	return append(opts, selOpt{cronChatPick, g4T("settings.cron.chatPick", "Choose a chat…")})
+}
+
+// cronChatField is the Chat field: the choices, and the list to choose a
+// conversation from while it is open.
+func (a *App) cronChatField(c *ui.Context, p *theme.Palette, f *cronForm, open bool) {
+	cur := f.chat
+	if f.picking {
+		cur = cronChatPick
+	}
+	if v, ok := a.sw.sSelect(c, p, "cron-ed-chat", cur, a.cronChatOpts(f)); ok && open {
+		if f.picking = v == cronChatPick; f.picking {
+			f.chatQ = ""
+		} else {
+			f.chat = v
+		}
+	}
+	if !f.picking {
+		return
+	}
+	ui.Column(c).Gap(sgStep6).Margin(sgStep6, 0, 0, 0).Children(func() {
+		in := g4Input(c.Key("cron-ed-chat-q"), p, &f.chatQ, g4T("settings.cron.moveSearch", "Search chats"))
+		if id, ok := a.cronChatList(c, p, "cron-ed-chat", f.chat, f.chatQ, false, open && in.Submitted()); ok && open {
+			f.chat, f.picking = id, false
+		}
+	})
 }
 
 // cronModelOpts are the Model field's choices: Automatic, then the chat
@@ -392,18 +481,10 @@ func (a *App) cronEditOpen(st *cronState, j *api.CronJob) {
 		st.editID, st.form = "", cronNewForm(now)
 	} else {
 		st.editID, st.form = j.ID, cronFormFor(*j, now)
-		// A job made in Settings has no conversation of its own; in the
-		// main session it posts in the heartbeat's, so with one set every
-		// job can switch (Discord: QC).
-		if hb, ok := a.settingsTree["heartbeat"].(map[string]any); ok && st.bot == nil {
-			if id, _ := hb["threadId"].(string); id != "" {
-				st.form.switchable = true
-			}
-		}
 	}
 	if sc := st.bot; sc != nil {
-		// A routine says where it goes with Deliver to, not the switch.
-		st.form.bot, st.form.switchable = true, false
+		// A routine says where it goes with Deliver to, not Chat.
+		st.form.bot = true
 		if !sc.isDefault {
 			st.form.botID = sc.id
 		}
@@ -414,25 +495,41 @@ func (a *App) cronEditOpen(st *cronState, j *api.CronJob) {
 
 func (a *App) cronEditSave(st *cronState) {
 	now := time.Now()
-	id := st.editID
-	var req map[string]any
-	var ok bool
-	if id == "" {
-		req, ok = st.form.body(now)
-	} else {
-		req, ok = st.form.patch(now)
+	id, f := st.editID, st.form
+	request := f.body
+	if id != "" {
+		request = f.patch
 	}
-	if !ok || st.saving || a.client == nil {
+	req, ok := request(now)
+	if !ok || f.picking || st.saving || a.client == nil {
 		return
 	}
 	st.saving = true
 	client, ctx := a.client, a.ctx
 	go func() {
 		var err error
-		if id == "" {
+		made := ""
+		if !f.bot && f.chat == cronChatOwn {
+			// The chat its runs share, named like the task.
+			var t *api.Thread
+			if t, err = client.CreateThread(ctx, map[string]any{"title": req["name"]}); err == nil {
+				made, f.chat = t.ID, t.ID
+				if id == "" {
+					req, _ = f.body(now)
+				} else {
+					req, _ = f.patch(now)
+				}
+			}
+		}
+		switch {
+		case err != nil:
+		case id == "":
 			_, err = client.CronCreate(ctx, req)
-		} else {
+		default:
 			err = client.CronUpdate(ctx, id, req)
+		}
+		if err != nil && made != "" {
+			_ = client.DeleteThread(ctx, made) // no task works in it
 		}
 		a.update(func() {
 			st.saving = false
@@ -471,14 +568,14 @@ func (a *App) cronEditDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 		_, wh := c.Size()
 		ui.Scroll(c.Key("cron-ed-body")).AlignSelf(ui.Stretch).Shrink(1).MinHeight(0).Padding(3).Margin(-3).Children(func() {
 			ui.Column(c).Gap(sgStep12).Children(func() {
-				mcField(c, p, T("settings.cron.prompt", "What to do"), true, "", func() {
+				mcField(c, p, T("settings.cron.prompt", "What to do"), "", func() {
 					in := g4Area(c.Key("cron-ed-prompt"), p, &f.prompt, T("settings.cron.promptPlaceholder", "Summarize my unread email"))
 					in.MinHeight(78).Lines(3, 12).MaxHeight(max(78, min(wh*0.4, 260)))
 					if open && st.edit.pres.entering && st.editID == "" {
 						in.Focus()
 					}
 				})
-				mcField(c, p, T("settings.cron.when", "When"), true, "", func() {
+				mcField(c, p, T("settings.cron.when", "When"), "", func() {
 					ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
 						opts := []selOpt{
 							{"daily", T("settings.cron.daily", "Every day")},
@@ -530,38 +627,32 @@ func (a *App) cronEditDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 					}
 				})
 				if f.bot && st.bot != nil {
-					mcField(c, p, T("settings.bots.routines.deliverTo", "Deliver to"), false, "", func() {
+					mcField(c, p, T("settings.bots.routines.deliverTo", "Deliver to"), "", func() {
 						if v, ok := a.sw.sSelect(c, p, "cron-ed-deliver", f.deliver, cronBotDeliverOpts(st.bot, f.deliver)); ok && open {
 							f.deliver = v
 						}
 					})
 				}
-				mcField(c, p, T("settings.cron.name", "Name"), false, "", func() {
+				if !f.bot {
+					mcField(c, p, T("settings.cron.chat", "Chat"), "", func() { a.cronChatField(c, p, f, open) })
+				}
+				mcField(c, p, T("settings.cron.name", "Name"), "", func() {
 					g4Input(c.Key("cron-ed-name"), p, &f.name, cronAutoName(f.prompt))
 				})
-				if f.switchable {
-					label := T("settings.cron.postToThread", "Post the result in the conversation")
-					ui.Row(c).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgStep6).Children(func() {
-						g4Text(c, label, textSm, 16.25, 500, p.Foreground).Shrink(1).MinWidth(0)
-						if sSwitch(c.Key("cron-ed-post"), p, label, f.post) && open {
-							f.post = !f.post
-						}
-					})
-				}
 				// Model and effort are seldom changed: folded (open when set).
 				a.bdAdvanced(c, p, "cron-ed-adv", &f.adv, func() {
-					mcField(c, p, T("settings.cron.model", "Model"), false, T("settings.cron.modelAuto", "Automatic uses the chat's model, else the default model"), func() {
+					mcField(c, p, T("settings.cron.model", "Model"), T("settings.cron.modelAuto", "Automatic uses the chat's model, else the default model"), func() {
 						if v, ok := a.sw.sSelect(c, p, "cron-ed-model", f.model, a.cronModelOpts(f.model)); ok && open {
 							f.model = v
 						}
 					})
-					mcField(c, p, T("settings.cron.reasoningEffort", "Reasoning effort"), false, T("settings.cron.reasoningEffortAuto", "Automatic uses the chat's thinking depth, else the default"), func() {
+					mcField(c, p, T("settings.cron.reasoningEffort", "Reasoning effort"), T("settings.cron.reasoningEffortAuto", "Automatic uses the chat's thinking depth, else the default"), func() {
 						if v, ok := a.sw.sSelect(c, p, "cron-ed-effort", f.effort, cronEffortOpts(f.effort)); ok && open {
 							f.effort = v
 						}
 					})
 					if ids := a.cronMCPServers(f); len(ids) > 0 {
-						mcField(c, p, T("settings.cron.mcp", "MCP servers"), false, "", func() {
+						mcField(c, p, T("settings.cron.mcp", "MCP servers"), "", func() {
 							ui.Column(c).Gap(sgStep6).Children(func() {
 								for _, id := range ids {
 									ui.Row(c).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgStep6).Children(func() {
@@ -582,7 +673,7 @@ func (a *App) cronEditDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 				st.edit.open = false
 			}
 			_, ok := f.body(time.Now())
-			o := g4B{v: g4Primary, px: 13, label: T("common.save", "Save"), disabled: !ok || st.saving}
+			o := g4B{v: g4Primary, px: 13, label: T("common.save", "Save"), disabled: !ok || f.picking || st.saving}
 			if st.saving {
 				o.icon, o.spin = siLoaderCircle, true
 			}

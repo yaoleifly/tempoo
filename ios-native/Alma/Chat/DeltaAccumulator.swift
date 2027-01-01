@@ -148,7 +148,7 @@ struct DeltaAccumulator: Sendable {
                 }
             }
             if (lastSeq > 0 || seeded) && d.seq <= lastSeq { continue }
-            if (lastSeq > 0 || seeded) && d.seq > lastSeq + 1 {
+            if (lastSeq > 0 || seeded || message.parts.isEmpty) && d.seq > lastSeq + 1 {
                 if pending[d.seq] != nil || pending.count < Self.maxPendingDeltas {
                     pending[d.seq] = d
                 }
@@ -219,6 +219,7 @@ struct DeltaAccumulator: Sendable {
             let old = message.parts[idx]
             let merged = old.raw.merging(updates)
             var p = Part(merged, index: idx)
+            if updates["text"] == nil { p.text = old.text }
             if updates["input"] == nil { p.input = old.input }
             if updates["output"] == nil { p.output = old.output }
             if updates["state"] == nil { p.state = old.state }

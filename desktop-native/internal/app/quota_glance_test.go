@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -44,6 +45,8 @@ func TestQuotaLeft(t *testing.T) {
 		{"one model's", quotaAcct("a", "claude", quotaWin("5 hours", 20), quotaWin("7 days · Fable", 100)), "80%", "5 hours", false},
 		{"only one model's", quotaAcct("a", "claude", quotaWin("7 days · Fable", 40)), "60%", "7 days · Fable", false},
 		{"groups", quotaAcct("a", "agy", grouped("Claude", "5 hours", 100), grouped("Claude", "Weekly", 10), grouped("Gemini", "5 hours", 30), grouped("Gemini", "Weekly", 5)), "70%", "5 hours", false},
+		{"Antigravity's own before what it lends", quotaAcct("a", "agy", grouped("Gemini Models", "Weekly", 84), grouped("Gemini Models", "5 hours", 16), grouped("Claude and GPT models", "Weekly", 66), grouped("Claude and GPT models", "5 hours", 0)), "16%", "Weekly", false},
+		{"another's groups", quotaAcct("a", "x", grouped("Gemini", "Weekly", 84), grouped("Claude", "Weekly", 66)), "34%", "Weekly", false},
 		{"words", quotaAcct("a", "x", api.GatewayQuotaWindow{Name: "Plan", Text: "Pro"}, api.GatewayQuotaWindow{Name: "Chat", Unlimited: true}, quotaWin("Month", 95)), "5%", "Month", true},
 		{"over", quotaAcct("a", "x", quotaWin("Month", 130)), "0%", "Month", true},
 	} {
@@ -83,15 +86,105 @@ func TestQuotaChosen(t *testing.T) {
 	if got, want := ids(list), "cc cx1 cx2 agy kimi bal"; got != want {
 		t.Errorf("listed %s, want %s", got, want)
 	}
-	if got, want := ids(quotaChosen(list, nil)), "cc cx2 agy kimi"; got != want {
+	if got, want := ids(quotaChosen(list, nil, nil)), "cc cx2 agy kimi"; got != want {
 		t.Errorf("chosen %s, want %s", got, want)
 	}
-	if got, want := ids(quotaChosen(list, []string{"bal", "cx1", "gone"})), "cx1 bal"; got != want {
+	if got, want := ids(quotaChosen(list, []string{"bal", "cx1", "gone"}, nil)), "cx1 bal"; got != want {
 		t.Errorf("pinned %s, want %s", got, want)
 	}
-	if got, want := ids(quotaChosen(list, []string{"gone"})), "cc cx2 agy kimi"; got != want {
+	if got, want := ids(quotaChosen(list, []string{"gone"}, nil)), "cc cx2 agy kimi"; got != want {
 		t.Errorf("a signed-out account pinned: %s, want %s", got, want)
 	}
+	// Another computer's login stands behind this one's, even with more left.
+	far := quotaAcct("far", "claude", quotaWin("5 hours", 0))
+	far.Machine = "Ubuntu"
+	if got, want := ids(quotaChosen(quotaOrder([]api.QuotaAccount{far, quotaAcct("cc", "claude", quotaWin("5 hours", 60))}), nil, nil)), "cc"; got != want {
+		t.Errorf("here and on another computer: %s, want %s", got, want)
+	}
+	if got, want := ids(quotaChosen(quotaOrder([]api.QuotaAccount{far}), nil, nil)), "far"; got != want {
+		t.Errorf("on another computer alone: %s, want %s", got, want)
+	}
+	// A window chosen brings its account in place of the vendor's own pick.
+	if got, want := ids(quotaChosen(list, nil, map[string][]string{"cx1": {"|7 days"}})), "cc cx1 agy kimi"; got != want {
+		t.Errorf("with a window chosen %s, want %s", got, want)
+	}
+}
+
+// Short of room the accounts Alma picked go first, from the end, then the
+// last of the figures someone chose.
+func TestQuotaFit(t *testing.T) {
+	for _, x := range []struct {
+		room float32
+		want string
+	}{
+		{200, "a1 b1 b2 c1"}, {130, "a1 b1 b2"}, {80, "b1 b2"}, {50, "b1"}, {20, ""}, {-10, ""},
+	} {
+		marks := []quotaShown{
+			{figs: []quotaMark{{text: "a1"}}},
+			{figs: []quotaMark{{text: "b1"}, {text: "b2"}}, chosen: true},
+			{figs: []quotaMark{{text: "c1"}}},
+		}
+		var got []string
+		for _, m := range quotaFit(marks, x.room, func(string) float32 { return 25 }) {
+			for _, f := range m.figs {
+				got = append(got, f.text)
+			}
+		}
+		if s := strings.Join(got, " "); s != x.want {
+			t.Errorf("room for %v: %q, want %q", x.room, s, x.want)
+		}
+	}
+}
+
+// An account's figures are the windows chosen for it, in the panel's order;
+// without one that is still there, its tightest (X: @Gordo_Cheung).
+func TestQuotaWindowsChosen(t *testing.T) {
+	store, path := filepath.Join(t.TempDir(), "local.json"), cvLocalPath
+	cvLocalPath = func() string { return store }
+	t.Cleanup(func() { localFiles.flush(); cvLocalPath = path })
+	q := quotaAcct("cx", "codex", quotaWin("5 hours", 20), quotaWin("7 days", 61.6), quotaWin("7 days · Fable", 95))
+	g := &quotaGlance{}
+	figures := func() string {
+		var s []string
+		for _, m := range quotaFigures(&q, g.windows()["cx"]) {
+			s = append(s, m.text+" "+m.by.Name)
+		}
+		return strings.Join(s, ", ")
+	}
+	expect := func(when, want string) {
+		t.Helper()
+		if got := figures(); got != want {
+			t.Errorf("%s: %q, want %q", when, got, want)
+		}
+	}
+	expect("none chosen", "38% 7 days")
+	g.toggleWindow("cx", "|7 days · Fable")
+	expect("one model's chosen", "5% 7 days · Fable")
+	g.toggleWindow("cx", "|5 hours")
+	expect("two chosen", "80% 5 hours, 5% 7 days · Fable")
+	if len(g.pinned()) != 0 {
+		t.Errorf("choosing a window pinned %v: the other accounts would go", g.pinned())
+	}
+	localFiles.flush()
+	g = &quotaGlance{}
+	expect("read back", "80% 5 hours, 5% 7 days · Fable")
+
+	// The first account pinned leaves those with a window chosen in the foot,
+	// and one taken out goes with its windows.
+	g.togglePin("cc")
+	if got := strings.Join(g.pinned(), " "); got != "cx cc" {
+		t.Errorf("pinned %q", got)
+	}
+	g.togglePin("cx")
+	expect("account taken out", "38% 7 days")
+	if got := strings.Join(g.pinned(), " "); got != "cc" {
+		t.Errorf("pinned %q", got)
+	}
+	g.toggleWindow("cx", "|gone")
+	if got := strings.Join(g.pinned(), " "); got != "cc cx" {
+		t.Errorf("a window chosen beside pinned accounts: pinned %q", got)
+	}
+	expect("a window no longer reported", "38% 7 days")
 }
 
 // A gateway's icon or provider name finds the vendor's mark.
@@ -130,12 +223,20 @@ func TestQuotaGlance(t *testing.T) {
 	i18n.SetLanguage("en")
 	t.Cleanup(func() { i18n.SetLanguage(prev) })
 	var asked, refreshed atomic.Int32
+	var saved atomic.Value
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/quotas":
 			asked.Add(1)
 		case "/api/quotas/refresh":
 			refreshed.Add(1)
+		case "/api/settings":
+			if r.Method == http.MethodPut {
+				b, _ := io.ReadAll(r.Body)
+				saved.Store(string(b))
+			}
+			w.Write([]byte(`{}`))
+			return
 		default:
 			w.Write([]byte(`{}`))
 			return
@@ -252,8 +353,56 @@ func TestQuotaGlance(t *testing.T) {
 	}
 	a.sb.quota.togglePin("deepseek:1")
 
+	// Windows chosen in the panel are the account's figures, the others stay.
+	frames(10)
+	click("24%")
+	click("Claude and GPT Models") // no window: nothing chosen
+	line := func(group string, i int) {
+		t.Helper()
+		at, ok := tt.Find(group)
+		if !ok {
+			t.Fatalf("no %q", group)
+		}
+		y := at.Y + at.H/2 + float32(i)*19.5
+		tt.Move(at.X+30, y)
+		frames(5)
+		tt.ClickAt(at.X+30, y)
+		frames(20)
+	}
+	line("Gemini Models", 2)
+	line("Claude and GPT Models", 1)
+	shot("windows")
+	if got := a.sb.quota.windows()["agy:1"]; !slices.Equal(got, []string{"Gemini Models|5 hours", "Claude and GPT Models|Weekly"}) {
+		t.Errorf("windows chosen: %q", got)
+	}
+	tt.Key(0, ui.KeyEscape)
+	frames(40)
+	shot("windows-foot")
+	foots := func(when string, want ...string) {
+		t.Helper()
+		var got []string
+		for _, s := range tt.Texts() {
+			if strings.HasSuffix(s, "%") {
+				got = append(got, s)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s the foot has %q, want %q", when, got, want)
+		}
+	}
+	// Room for three: the chosen ones stay, one that Alma picked goes.
+	foots("narrow", "24%", "98%", "20%")
+	a.sb.width = 320
+	frames(60)
+	foots("wide", "24%", "62%", "98%", "20%")
+	shot("windows-foot-wide")
+	a.sb.width = 260
+	a.sb.quota.toggleWindow("agy:1", "Gemini Models|5 hours")
+	a.sb.quota.toggleWindow("agy:1", "Claude and GPT Models|Weekly")
+	frames(10)
+
 	// A narrow sidebar has what fits, whole.
-	a.sb.width = 150
+	a.sb.width = 200
 	frames(10)
 	n := 0
 	for _, s := range []string{"24%", "62%", "96%"} {
@@ -270,9 +419,9 @@ func TestQuotaGlance(t *testing.T) {
 	a.sb.width = 260
 	frames(10)
 
-	// The agents' side has them too.
+	// The agents' side has them too, two beside Legion and the computer.
 	click("Herdr")
-	waitFor("figures on the agents' side", func() bool { return a.hdsSidebarOn() && tt.HasText("24%") && tt.HasText("96%") })
+	waitFor("figures on the agents' side", func() bool { return a.hdsSidebarOn() && tt.HasText("24%") && tt.HasText("62%") })
 	shot("herdr")
 	i18n.SetLanguage("zh")
 	tt.SetDark(true)
@@ -283,6 +432,29 @@ func TestQuotaGlance(t *testing.T) {
 	shot("panel-zh-dark")
 	tt.Key(0, ui.KeyEscape)
 	frames(40)
+
+	// Off is in the panel; the toast takes it back.
+	i18n.SetLanguage("en")
+	a.settingsTree = map[string]any{"general": map[string]any{"theme": "x", "hiddenFeatures": []any{"trash"}}}
+	frames(3)
+	click("24%")
+	click("Turn off")
+	hidden := func() []any {
+		l, _ := a.settingsTree["general"].(map[string]any)["hiddenFeatures"].([]any)
+		return l
+	}
+	if got := hidden(); !slices.Equal(got, []any{"trash", featQuota}) || a.sb.quota.open || tt.HasText("24%") {
+		t.Errorf("turned off: hidden %v, open %v; texts: %q", got, a.sb.quota.open, tt.Texts())
+	}
+	shot("off")
+	waitFor("the setting saved", func() bool {
+		s, _ := saved.Load().(string)
+		return strings.Contains(s, `"hiddenFeatures":["trash","quota"]`) && strings.Contains(s, `"theme":"x"`)
+	})
+	click("Undo")
+	if got := hidden(); !slices.Equal(got, []any{"trash"}) || !tt.HasText("24%") {
+		t.Errorf("taken back: hidden %v; texts: %q", got, tt.Texts())
+	}
 
 	a.settingsTree = map[string]any{"general": map[string]any{"hiddenFeatures": []any{featQuota}}}
 	frames(3)

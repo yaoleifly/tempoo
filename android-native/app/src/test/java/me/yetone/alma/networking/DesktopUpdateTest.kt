@@ -67,8 +67,8 @@ class DesktopUpdateTest {
         }
         assertEquals("Alma 0.4.2 已就绪", t.lookup("Alma 0.4.2 is ready"))
         assertEquals("重启电脑上的 Alma 以完成更新？", t.lookup("Restart Alma on the computer to update?"))
-        assertEquals("检查更新", t.lookup("Check for Updates"))
-        assertEquals("已是最新版本", t.lookup("Up to Date"))
+        assertEquals("检查更新", t.lookup("Check for updates"))
+        assertEquals("已是最新版本", t.lookup("Up to date"))
         assertEquals("在你的电脑上", t.lookup("On your computer"))
     }
 

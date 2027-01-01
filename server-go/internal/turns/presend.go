@@ -645,6 +645,9 @@ func (t *turn) presendGenerating(ctx context.Context, model string) error {
 	if once {
 		ev.Set("ephemeralModel", true)
 	}
+	if t.p.RetryOf != "" {
+		ev.Set("replacesMessageId", t.p.RetryOf)
+	}
 	if err := t.r.Threads.Broadcast(ctx, "thread_generating", broadcastData(ev), nil); err != nil {
 		return err
 	}

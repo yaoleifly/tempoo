@@ -150,8 +150,9 @@ func (s *Server) idleProvision(ctx context.Context, db *sql.DB, threadID string,
 // idleGenerating is prepareTurn's early updateThread({isGenerating: true,
 // model}) and its thread_generating {id, isGenerating: true, model} (an
 // idle send never has an ephemeral model: idleFrameWhy). A stand-in's model
-// is this turn's only: the row keeps its own, and the event says so.
-func (s *Server) idleGenerating(ctx context.Context, db *sql.DB, threadID, model string, standIn bool) {
+// is this turn's only: the row keeps its own, and the event says so. A retry
+// names the reply it replaces (threads/replaces.go).
+func (s *Server) idleGenerating(ctx context.Context, db *sql.DB, threadID, model, retryOf string, standIn bool) {
 	set, args := `"model" = ?, `, []any{model, time.Now().UTC().Format("2006-01-02T15:04:05.000Z"), threadID}
 	if standIn {
 		set, args = "", args[1:]
@@ -165,6 +166,9 @@ func (s *Server) idleGenerating(ctx context.Context, db *sql.DB, threadID, model
 	data := map[string]any{"id": threadID, "isGenerating": true, "model": model}
 	if standIn {
 		data["ephemeralModel"] = true
+	}
+	if retryOf != "" {
+		data["replacesMessageId"] = retryOf
 	}
 	if ba := s.botAuthorMapForGenerating(ctx, threadID); ba != nil {
 		data["botAuthor"] = ba

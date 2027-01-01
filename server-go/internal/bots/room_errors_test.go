@@ -38,6 +38,58 @@ func TestDeleteRoomReportsAThreadThatStays(t *testing.T) {
 	}
 }
 
+// A deleted room leaves none of its rows behind; another room keeps its own.
+func TestDeleteRoomTakesItsRowsAlong(t *testing.T) {
+	g := newGroupFixture(t)
+	other, err := g.orch.CreateRoom(g.ctx, CreateRoomInput{MemberBotIDs: []string{DefaultBotID, g.dev.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{g.room.ThreadID, other.ThreadID} {
+		for _, q := range []string{
+			`INSERT INTO bot_goals (id, room_thread_id, title, objective, created_at, updated_at) VALUES ('goal-' || ?1, ?1, 't', 'o', '', '')`,
+			`INSERT INTO bot_goal_tasks (id, goal_id, title, description, owner_bot_id, created_at, updated_at) VALUES ('task-' || ?1, 'goal-' || ?1, 't', 'd', 'b', '', '')`,
+		} {
+			if _, err := g.host.db.ExecContext(g.ctx, q, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	rows := func(id string) [4]int {
+		return [4]int{
+			g.count(t, `SELECT COUNT(*) FROM bot_rooms WHERE thread_id = ?`, id),
+			g.count(t, `SELECT COUNT(*) FROM bot_room_members WHERE room_thread_id = ?`, id),
+			g.count(t, `SELECT COUNT(*) FROM bot_goals WHERE room_thread_id = ?`, id),
+			g.count(t, `SELECT COUNT(*) FROM bot_goal_tasks WHERE goal_id = 'goal-' || ?`, id),
+		}
+	}
+	if got := rows(g.room.ThreadID); got != [4]int{1, 3, 1, 1} {
+		t.Fatalf("before: %v", got)
+	}
+
+	// One that can't go keeps them all.
+	g.failOn(t, "keep_goal", `DELETE ON bot_goals`)
+	if err := g.orch.DeleteRoom(g.ctx, g.room.ThreadID, false); err == nil {
+		t.Fatal("DeleteRoom said the room was deleted")
+	}
+	if got := rows(g.room.ThreadID); got != [4]int{1, 3, 1, 1} {
+		t.Fatalf("after a failed delete: %v", got)
+	}
+	if _, err := g.host.db.ExecContext(g.ctx, `DROP TRIGGER keep_goal`); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := g.orch.DeleteRoom(g.ctx, g.room.ThreadID, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(g.room.ThreadID); got != [4]int{} {
+		t.Fatalf("left behind (room, members, goals, tasks): %v", got)
+	}
+	if got := rows(other.ThreadID); got != [4]int{1, 2, 1, 1} {
+		t.Fatalf("the other room: %v", got)
+	}
+}
+
 // A room is stored with every member or not at all.
 func TestCreateRoomWithoutItsMembersFails(t *testing.T) {
 	g := newGroupFixture(t)

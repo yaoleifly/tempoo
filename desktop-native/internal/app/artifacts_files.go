@@ -25,7 +25,10 @@ import (
 type artFilesState struct {
 	// pending is a path artOpenFile asked to show, opened once the tree is in.
 	pending string
-	memFor  string // the workspace expanded belongs to
+	// extClient overrides s.cl(a) when previewing an external absolute path
+	// clicked in a split-screen pane from another host.
+	extClient *api.Client
+	memFor    string // the workspace expanded belongs to
 
 	tree     []*api.ArtFileNode
 	loaded   bool
@@ -133,7 +136,13 @@ func (v *artFileView) tooLarge() bool { return v.content != nil && v.content.Too
 
 func (st *artFilesState) bind(a *App, s *artState) {
 	st.remember(s)
-	*st = artFilesState{pending: st.pending, wrap: st.wrap, wrapLoaded: st.wrapLoaded}
+	var extCl *api.Client
+	var gotoPath string
+	var gotoLine int
+	if st.pending != "" {
+		extCl, gotoPath, gotoLine = st.extClient, st.gotoPath, st.gotoLine
+	}
+	*st = artFilesState{pending: st.pending, extClient: extCl, gotoPath: gotoPath, gotoLine: gotoLine, wrap: st.wrap, wrapLoaded: st.wrapLoaded}
 	st.expanded = map[string]bool{}
 	// The folders left open in this workspace open again (T3Code #35067).
 	for k, v := range s.filesMem[s.wsPath] {
@@ -162,6 +171,9 @@ func (st *artFilesState) leave(a *App, s *artState) {
 	st.tree, st.loaded, st.loading, st.loadErr = nil, false, false, ""
 	st.view = artFileView{seq: st.view.seq}
 	st.selected = ""
+	if st.pending == "" {
+		st.extClient = nil
+	}
 	st.editing, st.saving, st.saveErr = false, false, ""
 }
 
@@ -321,11 +333,23 @@ func artCtx(a *App) context.Context {
 	return context.Background()
 }
 
+// extCl is the client used to load an external absolute file: the explicit
+// cross-host client when set, else s.cl(a).
+func (s *artState) extCl(a *App) *api.Client {
+	if s.files.extClient != nil {
+		return s.files.extClient
+	}
+	return s.cl(a)
+}
+
 // artSelectFile opens path in the preview.
 func (a *App) artSelectFile(s *artState, path string) {
 	st := &s.files
 	if st.editing && st.view.path != path {
 		st.editing, st.saveErr = false, ""
+	}
+	if !c1ArtIsAbs(path) {
+		st.extClient = nil
 	}
 	st.selected = path
 	if st.view.path == path && !st.view.missing {
@@ -534,6 +558,7 @@ func (a *App) artCloseFile(s *artState) {
 	st.view.seq++
 	st.view = artFileView{seq: st.view.seq}
 	st.selected = ""
+	st.extClient = nil
 	st.editing, st.saveErr = false, ""
 }
 
@@ -560,22 +585,26 @@ func (a *App) artOpenPending(s *artState) {
 		return
 	}
 	extNoWS := s.wsID == "" && c1ArtIsAbs(st.pending)
-	if !st.loaded && !extNoWS {
+	extOutside := c1ArtIsAbs(st.pending) && (s.wsID == "" || s.wsPath != "" && c1ArtIsAbs(c1ArtDockPath(st.pending, s.wsPath)))
+	if !st.loaded && !extOutside {
 		return
 	}
 	raw := st.pending
 	st.pending = ""
-	if extNoWS {
-		a.artSetExplorerCollapsed(s, true)
-	}
 	// may climb out of it ("../../x.md"), which the workspace route refuses.
 	p := c1ArtDockPath(raw, s.wsPath)
+	if st.gotoLine > 0 && st.gotoPath == raw {
+		st.gotoPath = p
+	}
 	a.artRevealPath(s, p)
 	if n := artFindNode(st.tree, p); n != nil && n.Type == "directory" {
 		st.expanded[p] = true
 		return
 	}
 	a.w5ArtAfterReveal(s, raw) // w5_resources.go: an end card's preview folds the explorer
+	if extNoWS {
+		a.artSetExplorerCollapsed(s, true)
+	}
 	if st.view.path == p && !st.view.missing && !st.editing {
 		// A link opens what the file holds now. The open one was kept: a
 		// file outside the workspace (~/.config/alma/MEMORY.md) has no

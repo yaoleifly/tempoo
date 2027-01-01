@@ -228,4 +228,33 @@ final class ScreenPhoneFitTests: XCTestCase {
         d.set("garbage", forKey: "screen.fitPhoneCanvas")
         XCTAssertNil(ScreenLiveModel.rememberedCanvas(window: window, in: d))
     }
+
+    /// Each window keeps its own room: a Duo folded and opened out, turned.
+    /// One kept only the last, and each fold's first socket asked with
+    /// nothing, showing the Mac's own screen first.
+    @MainActor func testRemembersARoomForEachWindow() {
+        let d = UserDefaults(suiteName: "ScreenPhoneFitTests.rememberEach")!
+        d.removePersistentDomain(forName: "ScreenPhoneFitTests.rememberEach")
+        let folded = CGSize(width: 402, height: 874), open = CGSize(width: 820, height: 874), turned = CGSize(width: 874, height: 402)
+        // The old single entry still reads.
+        d.set("358x806@402x874", forKey: "screen.fitPhoneCanvas")
+        ScreenLiveModel.rememberCanvas(CGSize(width: 820, height: 840), window: open, in: d)
+        XCTAssertEqual(d.string(forKey: "screen.fitPhoneCanvas"), "820x840@820x874;358x806@402x874")
+        XCTAssertEqual(ScreenLiveModel.rememberedCanvas(window: folded, in: d), CGSize(width: 358, height: 806))
+        XCTAssertEqual(ScreenLiveModel.rememberedCanvas(window: open, in: d), CGSize(width: 820, height: 840))
+        XCTAssertNil(ScreenLiveModel.rememberedCanvas(window: turned, in: d))
+        // A window noted again takes the front, once.
+        ScreenLiveModel.rememberCanvas(CGSize(width: 358, height: 780), window: folded, in: d)
+        XCTAssertEqual(d.string(forKey: "screen.fitPhoneCanvas"), "358x780@402x874;820x840@820x874")
+        // A bad entry goes; the oldest go past the cap.
+        d.set("garbage;" + d.string(forKey: "screen.fitPhoneCanvas")!, forKey: "screen.fitPhoneCanvas")
+        ScreenLiveModel.rememberCanvas(CGSize(width: 800, height: 380), window: turned, in: d)
+        XCTAssertEqual(d.string(forKey: "screen.fitPhoneCanvas"), "800x380@874x402;358x780@402x874;820x840@820x874")
+        for w in 1...10 {
+            ScreenLiveModel.rememberCanvas(CGSize(width: 300, height: 300 + w), window: CGSize(width: 320, height: 600 + w), in: d)
+        }
+        XCTAssertEqual(d.string(forKey: "screen.fitPhoneCanvas")?.split(separator: ";").count, ScreenLiveModel.rememberedWindows)
+        XCTAssertEqual(ScreenLiveModel.rememberedCanvas(window: CGSize(width: 320, height: 610), in: d), CGSize(width: 300, height: 310))
+        XCTAssertNil(ScreenLiveModel.rememberedCanvas(window: folded, in: d))
+    }
 }

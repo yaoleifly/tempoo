@@ -84,14 +84,18 @@ usable() {
     [ "$(cat "$1/VERSION" 2>/dev/null)" = "$2" ]
 }
 
-# best_dir, best_v: the newest copy (the package's own on a tie).
+# best_dir, best_v: the newest copy (the package's own on a tie). When this
+# launcher's own copy was removed under it, any downloaded one is better.
 pick() {
     best_dir=$root
     best_v=$(cat "$root/VERSION" 2>/dev/null)
+    gone=
+    [ -x "$root/bin/alma-server" ] || gone=1
     for d in "$versions"/*; do
         v=${d##*/}
         usable "$d" "$v" || continue
-        if newer "$v" "$best_v"; then
+        if [ -n "$gone" ] || newer "$v" "$best_v"; then
+            gone=
             best_dir=$d
             best_v=$v
         fi

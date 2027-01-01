@@ -6,6 +6,7 @@ import (
 
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/provider"
+	"github.com/yetone/alma/server-go/internal/turnprompt"
 )
 
 // The cases of electron/turnContext.test.ts, plus string content and a
@@ -45,7 +46,8 @@ func TestApplyTurnContext(t *testing.T) {
 }
 
 func TestPlaceTurnContexts(t *testing.T) {
-	fresh, file := turnContext{memory: "MEM2", dynamic: "date2 FILE"}, "FILE"
+	file := "\n\nFILE-BASED MEMORY — FILE"
+	fresh := turnContext{memory: "MEM2", dynamic: "date2" + file}
 
 	saved := map[string]turnContext{"u1": {memory: "MEM1", dynamic: "date1"}}
 	first := []ai.ModelMessage{tcUser("one")}
@@ -62,9 +64,9 @@ func TestPlaceTurnContexts(t *testing.T) {
 		t.Fatalf("continuing: %v %v %q", c, isNew, cont[0].Parts[0].Text)
 	}
 
-	dup := map[string]turnContext{"u1": {memory: "MEM2", dynamic: "date1 FILE"}}
+	dup := map[string]turnContext{"u1": {memory: "MEM2", dynamic: "date1" + file}}
 	c, _, _ = placeTurnContexts([]ai.ModelMessage{tcUser("one"), tcAssistant("ok"), tcUser("two")}, []string{"u1", "u2"}, dup, fresh, file, nil)
-	if c != (turnContext{memory: "", dynamic: "date2 "}) {
+	if c != (turnContext{memory: "", dynamic: "date2"}) {
 		t.Fatalf("dedupe: %#v", c)
 	}
 
@@ -108,6 +110,98 @@ func TestPlaceTurnContextsOnce(t *testing.T) {
 	} {
 		if got := ask(tc.id, tc.earlier, tc.once...); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// What was said once stands until something else of its kind was said after
+// it: a note or a list that changed and changed back is said again, while an
+// unchanged one is not (X: @ycyc0421).
+func TestPlaceTurnContextsFileMemoryStands(t *testing.T) {
+	mem := func(day, notes string) string {
+		return "\n\nFILE-BASED MEMORY — Today is " + day + ".\n\n" + notes
+	}
+	a, b := mem("Monday", "- deploy to blue"), mem("Monday", "- deploy to green")
+	longer := a + "\n- ask before pushing"
+	nextDay := mem("Tuesday", "- deploy to blue")
+	plain := "\n\nMEMORY — What you remember from earlier conversations:\n- blue"
+	thread, tags := "\n\nTHREAD ID - t1", "\n\n<active_tasks>\nx\n</active_tasks>"
+	for _, tc := range []struct {
+		name    string
+		earlier []string
+		file    string
+		said    bool // again, in this turn
+	}{
+		{"never said", []string{"date"}, a, true},
+		{"unchanged", []string{"date" + a, "date"}, a, false},
+		{"unchanged, other sections behind it", []string{"date" + a + thread + tags}, a, false},
+		{"unchanged, a once block behind it", []string{"date" + a + tags}, a, false},
+		{"changed", []string{"date" + a}, b, true},
+		{"changed and changed back", []string{"date" + a, "date" + b}, a, true},
+		{"back, then unchanged", []string{"date" + a, "date" + b, "date" + a, "date"}, a, false},
+		{"twice unchanged, then the other", []string{"date" + a, "date", "date" + b, "date"}, a, true},
+		{"a new day", []string{"date" + a}, nextDay, true},
+		{"one line fewer", []string{"date" + longer}, a, true},
+		{"the copies were compacted away", []string{"date"}, a, true},
+		{"plain chat memory, unchanged", []string{"date" + plain}, plain, false},
+		{"another kind of memory said later", []string{"date" + a, "date" + plain}, a, false},
+	} {
+		var msgs []ai.ModelMessage
+		var ids []string
+		saved := map[string]turnContext{}
+		for i, d := range tc.earlier {
+			id := string(rune('a' + i))
+			ids, saved[id] = append(ids, id), turnContext{dynamic: d}
+			msgs = append(msgs, tcUser("q"), tcAssistant("ok"))
+		}
+		c, _, _ := placeTurnContexts(append(msgs, tcUser("q")), append(ids, "now"), saved, turnContext{dynamic: "date" + tc.file + thread}, tc.file, nil)
+		want := "date" + thread
+		if tc.said {
+			want = "date" + tc.file + thread
+		}
+		if c.dynamic != want {
+			t.Errorf("%s: %q, want %q", tc.name, c.dynamic, want)
+		}
+	}
+}
+
+// The task list rides once until it changes; that none is left is said only
+// to a history that names some (X: @ycyc0421).
+func TestPlaceTurnContextsTasks(t *testing.T) {
+	list := func(s string) string { return "<active_tasks>\nACTIVE TASKS — " + s + "\n</active_tasks>" }
+	one, two, none := list("1. ship"), list("1. ship\n2. reply"), turnprompt.NoTasksBlock
+	for _, tc := range []struct {
+		name    string
+		earlier []string
+		block   string
+		said    bool
+	}{
+		{"a fresh chat without tasks", nil, none, false},
+		{"never any", []string{"date", "date"}, none, false},
+		{"the first list", []string{"date"}, one, true},
+		{"unchanged", []string{"date\n\n" + one, "date"}, one, false},
+		{"one more", []string{"date\n\n" + one}, two, true},
+		{"back to one", []string{"date\n\n" + one, "date\n\n" + two}, one, true},
+		{"all done", []string{"date\n\n" + one, "date"}, none, true},
+		{"all done, said", []string{"date\n\n" + one, "date\n\n" + none, "date"}, none, false},
+		{"all done after the old inline list", []string{"date\n\nACTIVE TASKS — 1. ship\n\nTHREAD ID - t1"}, none, true},
+		{"the list was compacted away", []string{"date"}, one, true},
+	} {
+		var msgs []ai.ModelMessage
+		var ids []string
+		saved := map[string]turnContext{}
+		for i, d := range tc.earlier {
+			id := string(rune('a' + i))
+			ids, saved[id] = append(ids, id), turnContext{dynamic: d}
+			msgs = append(msgs, tcUser("q"), tcAssistant("ok"))
+		}
+		c, _, _ := placeTurnContexts(append(msgs, tcUser("q")), append(ids, "now"), saved, turnContext{dynamic: "date"}, "", []string{tc.block})
+		want := "date"
+		if tc.said {
+			want += "\n\n" + tc.block
+		}
+		if c.dynamic != want {
+			t.Errorf("%s: %q, want %q", tc.name, c.dynamic, want)
 		}
 	}
 }

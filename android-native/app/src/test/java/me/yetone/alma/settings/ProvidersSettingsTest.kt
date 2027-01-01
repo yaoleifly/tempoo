@@ -97,7 +97,7 @@ class ProvidersSettingsTest {
             for (f in listOf("zh-Hans.strings", "zh-Hans.android.strings")) load(File("src/main/assets/l10n/$f").readText())
         }
         assertEquals("提供商", t.lookup("Providers"))
-        assertEquals("添加提供商", t.lookup("Add Provider"))
+        assertEquals("添加提供商", t.lookup("Add provider"))
         assertEquals("模型（3/10）", t.lookup("Models (3/10)"))
         assertEquals("已连接 · 120 ms", t.lookup("Connected · 120 ms"))
         assertEquals("删除“OpenAI”？", t.lookup("Delete “OpenAI”?"))

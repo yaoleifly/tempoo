@@ -73,6 +73,25 @@ func TestCmpSlashPromptFillsComposer(t *testing.T) {
 	}
 }
 
+// An agent's command fills the composer whether or not it has a hint: codex
+// lists its skills as commands, and picking one sent it at once, with no
+// room for the task (X: @JcPu121734).
+func TestCmpSlashAgentCommandFillsComposer(t *testing.T) {
+	a := New()
+	no := func(string) bool { t.Error("the command was sent"); return true }
+	for _, hint := range []string{"", "what to review"} {
+		it := cmpSlashItem{kind: cmpSlashACP, id: "$emoji-team", name: "$emoji-team", hint: hint}
+		got, at := a.cmpSlashPick("", it, "/emo", 4, no)
+		if want := "/$emoji-team "; got != want || at != len(want) {
+			t.Errorf("hint %q: pick = %q %d, want %q", hint, got, at, want)
+		}
+		got, at = a.cmpSlashPick("", it, "please /emo the logo", 11, no)
+		if want := "please /$emoji-team "; got != want+"the logo" && got != want+" the logo" || at != len(want) {
+			t.Errorf("hint %q: mid-text pick = %q %d", hint, got, at)
+		}
+	}
+}
+
 // A prompt with a {{blank}} in it comes in with the first blank selected,
 // so what is typed next fills it in (Discord: IceCodeNew: "/cleanhouse
 // {{ branch name }}").

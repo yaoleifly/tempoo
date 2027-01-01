@@ -87,6 +87,7 @@ internal object ScreenPointerMode {
     private const val MOUSE_KEY = "screen.mouseMode"
     private const val HINT_KEY = "screen.mouseHintShown"
     private const val PAD_KEY = "screen.trackpad"
+    private const val KEYS_PAD_KEY = "screen.keysPad"
 
     var mouse by sharedStateOf(DevFlags.screenMouse || Defaults.bool(MOUSE_KEY))
         private set
@@ -117,6 +118,17 @@ internal object ScreenPointerMode {
     fun showPad(on: Boolean) {
         pad = on
         Defaults.set(PAD_KEY, on)
+    }
+
+    /** The keys-and-trackpad panel under the picture (mouse mode, upright):
+     *  a computer's keys with a trackpad of its own under them, switched by
+     *  the keys bar's laptop button. Off unless switched on. */
+    var keysPad by sharedStateOf(Defaults.bool(KEYS_PAD_KEY))
+        private set
+
+    fun showKeysPad(on: Boolean) {
+        keysPad = on
+        Defaults.set(KEYS_PAD_KEY, on)
     }
 
     /** The gestures card again, from the Session sheet. */
@@ -471,7 +483,11 @@ internal fun ScreenTrackpad(
                                 if (phase == Phase.Pending) Haptics.impact(Haptics.Impact.Light)
                                 live.pointer("click")
                             }
-                            Phase.Dragging -> live.pointer("up")
+                            Phase.Dragging -> {
+                                live.pointer("up")
+                                // Let go: the finally's safety up is not owed.
+                                phase = Phase.Done
+                            }
                             Phase.Two -> if (now - twoAt < TWO_TAP_MS) rightClick(live)
                             Phase.Pinching -> endPinch(z, ::setZoom, ::follow)
                             Phase.Scrolling -> if (onScrollS.value == null) {
@@ -624,10 +640,32 @@ internal data class ScreenPictureArea(
      *  rather than a sliver of one; the picture is a trackpad as it is
      *  unsplit), and half folded, where the keys are under the fold. */
     val padHeight: Float?,
+    /** The keys-and-trackpad panel's keys, between the picture and the
+     *  pad; null in every other layout. */
+    val keysTop: Float? = null,
 ) {
+    /** The panel's pad while the phone's keyboard is up: in the keys'
+     *  place, down to `floor` (the keys bar's top over the keyboard), so
+     *  typing on the phone keeps a trackpad. Null outside the panel, or
+     *  when that is under [TYPING_MIN_PAD]. */
+    fun typingPad(floor: Float): Float? {
+        val top = keysTop ?: return null
+        val height = kotlin.math.floor(floor - GAP - top)
+        return if (height >= TYPING_MIN_PAD) height else null
+    }
+
     companion object {
         const val MIN_PAD = 140f
+        /** The panel's pad over the phone's keyboard: lower than [MIN_PAD]
+         *  (it is there only while typing), still well clear of a sliver. */
+        const val TYPING_MIN_PAD = 88f
         const val GAP = 12f
+        /** The panel: between the picture, the keys and the pad. */
+        const val KEYS_GAP = 8f
+        /** The panel fitting the phone: the pad's share of what the picture
+         *  and the pad split between them (about two fifths, as a remote
+         *  desktop app's). */
+        const val PAD_SHARE = 0.4f
 
         /** Half folded on a desk, in the window's dp: the lid from the top
          *  bar's bottom edge (`barBottom`) down to the fold, the keys below it. */
@@ -663,6 +701,39 @@ internal data class ScreenPictureArea(
             val picture = kotlin.math.floor(steadyFloor - GAP - MIN_PAD - GAP - y)
             if (picture < 100f) return null
             return split(y, picture, floor)
+        }
+
+        /** The keys-and-trackpad panel (mouse mode, the phone upright, its
+         *  switch on in the keys bar): the picture on top, a computer's
+         *  keys `keys` tall under it, and a trackpad of its own under those
+         *  down to the keys bar (`steadyFloor`, where it rests with the
+         *  keyboard down), so a thumb types and points with neither taking
+         *  the other's place. (The phone's keyboard came up over the pad
+         *  and the pad went: there was never a keyboard and a trackpad at
+         *  once; a user's email, 2026-12-30.) Fitting the phone (`aspect`
+         *  null) the picture is what the pad's share leaves and the Mac's
+         *  display is made at that shape; else the Mac's shape across the
+         *  top. The pad starts at `belowTop`, under the keys at
+         *  `keysTop`. Null when the page is too short for all three: the
+         *  page as it was. As iOS's `ScreenPictureArea.stacked`. */
+        fun stacked(width: Float, top: Float, steadyFloor: Float, keys: Float, aspect: Float?): ScreenPictureArea? {
+            if (width <= 2 * GAP || keys <= 0f) return null
+            val y = maxOf(0f, top)
+            // What the picture and the pad share: the room less the keys
+            // and the gaps above them, between, and above the keys bar.
+            val shared = steadyFloor - y - keys - 2 * KEYS_GAP - GAP
+            val picture = if (aspect != null) {
+                if (aspect <= 0f || !aspect.isFinite()) return null
+                minOf(kotlin.math.floor(width / aspect), kotlin.math.floor(shared - MIN_PAD))
+            } else {
+                kotlin.math.floor(shared - maxOf(MIN_PAD, kotlin.math.floor(shared * PAD_SHARE)))
+            }
+            if (picture < 100f) return null
+            val keysTop = y + picture + KEYS_GAP
+            val padTop = keysTop + keys + KEYS_GAP
+            val pad = kotlin.math.floor(steadyFloor - GAP - padTop)
+            if (pad < MIN_PAD) return null
+            return ScreenPictureArea(y, picture, padTop, pad, keysTop)
         }
 
         private fun split(top: Float, picture: Float, floor: Float): ScreenPictureArea {

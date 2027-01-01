@@ -39,6 +39,7 @@ type LeadChild struct {
 	LastReply *string       `json:"lastReply"`
 	UpdatedAt int64         `json:"updatedAt"` // ms
 	Archived  bool          `json:"archived"`
+	Deletable bool          `json:"deletable"` // the server has POST /api/lead/delete
 	Open      LeadOpen      `json:"open"`
 	// Ask is what it waits for the user for (needs_you); nil when the
 	// server can't tell, or is an older one.
@@ -387,6 +388,11 @@ func (c *Client) LeadArchive(ctx context.Context, lead, child string, archived b
 		return nil, err
 	}
 	return &out, nil
+}
+
+// LeadDelete deletes a lead's thread with its chat.
+func (c *Client) LeadDelete(ctx context.Context, lead, child string) error {
+	return c.do(ctx, http.MethodPost, "/api/lead/delete", map[string]any{"lead": lead, "child": child}, nil)
 }
 
 // leadHandoffTimeout bounds POST /api/lead/handoff, which can run a tool-model

@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Build the app for the simulator and shoot the Agents home's workspace
-# styles (More › Workspace Style: chips, cards, deck) over a Mac with many
+# styles (More › Group and Sort › Workspace Style: title, chips, cards, deck) over a Mac with many
 # workspaces, dark, and cards in light. Uses a simulator of its own
 # (created and deleted here), so a phone someone else booted is left alone.
 set -euo pipefail
@@ -21,7 +21,7 @@ xcrun simctl install $udid $APP
 bid=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' $APP/Info.plist)
 for lang in ${=LANGS:-en}; do
   xcrun simctl spawn $udid defaults write $bid AppleLanguages -array $lang
-  for shot in dark:chips dark:cards dark:deck light:cards light:deck; do
+  for shot in dark:title light:title dark:chips dark:cards dark:deck light:cards light:deck; do
     mode=${shot%%:*} style=${shot#*:}
     xcrun simctl ui $udid appearance $mode
     xcrun simctl terminate $udid $bid 2>/dev/null || true

@@ -23,7 +23,15 @@ import (
 
 func init() {
 	g6Extras["keybindings"] = func(x *g6Ctx) {
-		x.tt.ClickAt(804, 218) // the first binding's field
+		for _, k := range kbSConfigs {
+			if k.id != kbSGroups[0].ids[0] {
+				continue
+			}
+			v, _ := kbSValue(&x.a.sw, k)
+			if err := x.tt.Click(kbLabel(v)); err != nil {
+				x.t.Fatalf("the first shortcut's field: %v", err)
+			}
+		}
 		g6cWait(x, 400*time.Millisecond)
 		x.shot("kb-rec")
 		x.tt.Key(0, ui.KeyEscape)
@@ -74,12 +82,12 @@ func init() {
 		g6cSeedTurn(x)
 	}
 	g6Extras["data"] = func(x *g6Ctx) {
-		if err := x.tt.Click("Export Data"); err != nil {
+		if err := x.tt.Click("Export…"); err != nil {
 			x.t.Fatalf("export data: %v", err)
 		}
 		g6cWait(x, 600*time.Millisecond)
 		x.shot("data-export")
-		if err := x.tt.Click("Select None"); err != nil {
+		if err := x.tt.Click("Select none"); err != nil {
 			x.t.Fatalf("select none: %v", err)
 		}
 		g6cWait(x, 300*time.Millisecond)

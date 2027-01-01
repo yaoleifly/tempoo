@@ -370,6 +370,9 @@ func textStyles(ts *textStyle, set uint32) []inspDecl {
 	if set&setLang != 0 {
 		add("lang", ts.lang)
 	}
+	if set&setSmoothing != 0 {
+		add("font-smoothing", map[bool]string{false: "auto", true: "antialiased"}[ts.flat])
+	}
 	var deco []string
 	if set&setUnderline != 0 && ts.underline {
 		switch {

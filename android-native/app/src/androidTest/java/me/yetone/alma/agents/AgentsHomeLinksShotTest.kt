@@ -80,7 +80,7 @@ class AgentsHomeLinksShotTest {
 
     private val style = Defaults.string("agents.workspaceStyle")
 
-    @After fun restore() = Defaults.set("agents.workspaceStyle", style ?: "chips")
+    @After fun restore() = Defaults.set("agents.workspaceStyle", style ?: WorkspaceStyle.Title.raw)
 
     @Test fun linksShareOneLine() {
         val path = NavPath()

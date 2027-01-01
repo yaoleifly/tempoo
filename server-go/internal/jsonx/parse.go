@@ -1,11 +1,15 @@
 package jsonx
 
 import (
+	"encoding/binary"
 	"errors"
+	"math/bits"
 	"strconv"
+	"sync"
 	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
+	"unsafe"
 )
 
 var (
@@ -26,8 +30,11 @@ const maxDepth = 10000
 // as it does (invalid UTF-8 and unpaired surrogate escapes become U+FFFD),
 // in one pass over data. Nesting past maxDepth returns ErrMaxDepth instead
 // of recursing until the process's stack limit kills it.
+//
+// Nothing in the result points into data.
 func Parse(data []byte) (any, error) {
 	p := parser{s: data}
+	defer p.done()
 	p.ws()
 	v, err := p.value(0)
 	if err != nil {
@@ -40,6 +47,11 @@ func Parse(data []byte) (any, error) {
 	return v, nil
 }
 
+// ParseString is Parse of s, without the copy that []byte(s) makes.
+func ParseString(s string) (any, error) {
+	return Parse(unsafe.Slice(unsafe.StringData(s), len(s))) // only read
+}
+
 type parser struct {
 	s []byte
 	i int
@@ -48,6 +60,7 @@ type parser struct {
 	// growing by doubling. Nested values push above their parent's.
 	vals []any
 	kvs  []kv
+	esc  *[]byte // see str
 }
 
 func (p *parser) ws() {
@@ -220,109 +233,135 @@ func (p *parser) num() (any, error) {
 // str reads the string at p.i (its opening quote), unquoted as
 // encoding/json unquotes.
 func (p *parser) str() (string, error) {
-	p.i++
-	start := p.i
 	s := p.s
-	// Fast path: no escapes, valid UTF-8.
-	ascii := true
-	for p.i < len(s) {
-		c := s[p.i]
-		if c == '"' {
-			seg := s[start:p.i]
-			if ascii || utf8.Valid(seg) {
-				p.i++
-				return string(seg), nil
-			}
-			break
-		}
-		if c == '\\' {
-			break
-		}
-		if c < 0x20 {
-			return "", errSyntax
-		}
-		if c >= utf8.RuneSelf {
-			ascii = false
-		}
-		p.i++
-	}
-	if p.i >= len(s) {
+	start := p.i + 1
+	i, ascii := plain(s, start)
+	if i >= len(s) {
 		return "", errSyntax
 	}
-	// Slow path, from the start of the string.
-	b := make([]byte, 0, p.i-start+16)
-	b = append(b, s[start:p.i]...)
-	if !utf8.Valid(b) {
-		b = b[:0]
-		p.i = start
+	if s[i] == '"' && (ascii || utf8.Valid(s[start:i])) {
+		p.i = i + 1
+		return string(s[start:i]), nil
 	}
-	for p.i < len(s) {
-		c := s[p.i]
-		switch {
+	// An escape, or bytes to replace: the text is put together in the
+	// parser's scratch, then copied out at its size.
+	if p.esc == nil {
+		p.esc = escPool.Get().(*[]byte)
+	}
+	b := appendText((*p.esc)[:0], s[start:i], ascii)
+	for {
+		switch c := s[i]; {
 		case c == '"':
-			p.i++
+			*p.esc = b
+			p.i = i + 1
 			return string(b), nil
-		case c < 0x20:
+		case c != '\\': // below 0x20
 			return "", errSyntax
-		case c == '\\':
-			p.i++
-			if p.i >= len(s) {
+		}
+		i++
+		if i >= len(s) {
+			return "", errSyntax
+		}
+		e := s[i]
+		i++
+		switch e {
+		case '"', '\\', '/':
+			b = append(b, e)
+		case 'b':
+			b = append(b, '\b')
+		case 'f':
+			b = append(b, '\f')
+		case 'n':
+			b = append(b, '\n')
+		case 'r':
+			b = append(b, '\r')
+		case 't':
+			b = append(b, '\t')
+		case 'u':
+			r, ok := hex4(s, i)
+			if !ok {
 				return "", errSyntax
 			}
-			e := s[p.i]
-			p.i++
-			switch e {
-			case '"', '\\', '/':
-				b = append(b, e)
-			case 'b':
-				b = append(b, '\b')
-			case 'f':
-				b = append(b, '\f')
-			case 'n':
-				b = append(b, '\n')
-			case 'r':
-				b = append(b, '\r')
-			case 't':
-				b = append(b, '\t')
-			case 'u':
-				r, ok := hex4(s, p.i)
-				if !ok {
-					return "", errSyntax
-				}
-				p.i += 4
-				if utf16.IsSurrogate(r) {
-					// encoding/json: a following \uXXXX that pairs with
-					// it is consumed; otherwise U+FFFD and the next
-					// escape is read on its own.
-					if p.i+1 < len(s) && s[p.i] == '\\' && s[p.i+1] == 'u' {
-						if r2, ok := hex4(s, p.i+2); ok {
-							if d := utf16.DecodeRune(r, r2); d != unicode.ReplacementChar {
-								p.i += 6
-								b = utf8.AppendRune(b, d)
-								continue
-							}
-						}
+			i += 4
+			if utf16.IsSurrogate(r) {
+				// encoding/json: a following \uXXXX that pairs with
+				// it is consumed; otherwise U+FFFD and the next
+				// escape is read on its own.
+				d := rune(unicode.ReplacementChar)
+				if i+1 < len(s) && s[i] == '\\' && s[i+1] == 'u' {
+					if r2, ok := hex4(s, i+2); ok {
+						d = utf16.DecodeRune(r, r2)
 					}
-					r = unicode.ReplacementChar
 				}
-				b = utf8.AppendRune(b, r)
-			default:
-				return "", errSyntax
+				if d != unicode.ReplacementChar {
+					i += 6
+				}
+				r = d
 			}
-		case c < utf8.RuneSelf:
-			b = append(b, c)
-			p.i++
+			b = utf8.AppendRune(b, r)
 		default:
-			r, size := utf8.DecodeRune(s[p.i:])
-			if r == utf8.RuneError && size == 1 {
-				b = utf8.AppendRune(b, unicode.ReplacementChar)
-			} else {
-				b = append(b, s[p.i:p.i+size]...)
-			}
-			p.i += size
+			return "", errSyntax
+		}
+		if i < len(s) && s[i] == '\\' {
+			continue // escapes often come in rows: "\n\t\t"
+		}
+		run := i
+		if i, ascii = plain(s, i); i >= len(s) {
+			return "", errSyntax
+		}
+		b = appendText(b, s[run:i], ascii)
+	}
+}
+
+// escPool keeps the scratch strings with escapes are put together in.
+var escPool = sync.Pool{New: func() any { return new([]byte) }}
+
+// escKeep is the largest scratch kept for the next text.
+const escKeep = 1 << 20
+
+// done gives the scratch back.
+func (p *parser) done() {
+	if p.esc != nil && cap(*p.esc) <= escKeep {
+		escPool.Put(p.esc)
+	}
+	p.esc = nil
+}
+
+// plain is where the run of ordinary bytes from s[i] ends: at a quote, a
+// backslash, a byte below 0x20 or the end of s. ascii: all of it is ASCII.
+func plain(s []byte, i int) (end int, ascii bool) {
+	ascii = true
+	for ; i+8 <= len(s); i += 8 {
+		x := binary.LittleEndian.Uint64(s[i:])
+		if m := specials(x); m != 0 {
+			// The lowest mark is exact; a borrow only reaches bytes above it.
+			at := bits.TrailingZeros64(m) &^ 7
+			return i + at/8, ascii && x&swarHi&(1<<at-1) == 0
+		}
+		ascii = ascii && x&swarHi == 0
+	}
+	for ; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '"', c == '\\', c < 0x20:
+			return i, ascii
+		case c >= utf8.RuneSelf:
+			ascii = false
 		}
 	}
-	return "", errSyntax
+	return i, ascii
+}
+
+// appendText appends run, a U+FFFD for each byte of it that isn't UTF-8.
+func appendText(b, run []byte, ascii bool) []byte {
+	if ascii || utf8.Valid(run) {
+		return append(b, run...)
+	}
+	for len(run) > 0 {
+		r, size := utf8.DecodeRune(run)
+		b = utf8.AppendRune(b, r)
+		run = run[size:]
+	}
+	return b
 }
 
 func hex4(s []byte, i int) (rune, bool) {

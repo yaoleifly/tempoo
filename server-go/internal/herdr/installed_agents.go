@@ -241,11 +241,19 @@ func NewInstalledAgents(o InstalledAgentsOptions) *InstalledAgents {
 	return &InstalledAgents{o: o, wsl: map[string]*wslRun{}}
 }
 
+// runProbe runs a login shell to ask it something, in a session of its own
+// with no terminal. An interactive shell with one that is not in front stops
+// its whole process group (SIGTTIN): that was the server itself, when Alma
+// was started from a terminal in the background.
 func runProbe(ctx context.Context, name string, args []string, dir string, env []string) string {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir, cmd.Env = dir, env
 	cmd.WaitDelay = time.Second
-	worktreeProcAttr(cmd)
+	installerProcAttr(cmd)
+	cmd.Cancel = func() error {
+		killInstaller(cmd)
+		return nil
+	}
 	out, _ := cmd.Output()
 	if len(out) > 1<<20 {
 		out = out[:1<<20]

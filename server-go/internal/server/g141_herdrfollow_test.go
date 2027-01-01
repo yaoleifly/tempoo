@@ -203,3 +203,53 @@ func TestG141HerdrFollowNodeSource(t *testing.T) {
 		}
 	}
 }
+
+// Non-default Bots (1:1 DM, branched botChat, bot-owned dispatched runs, and
+// Bot Room lanes) also follow their Herdr chats and receive follow-up stops
+// under their own Bot identity.
+func TestG141BotAndRoomHerdrFollow(t *testing.T) {
+	g := newG141Rig(t, true)
+	for id, meta := range map[string]string{
+		"bot-dm":       `{"botDm":{"botId":"bot_dev","slug":"dev"}}`,
+		"bot-chat":     `{"botChat":{"botId":"bot_dev"}}`,
+		"bot-lane":     `{"botLane":{"botId":"bot_dev","roomThreadId":"room-1"}}`,
+		"room-1":       `{"botRoom":{"botIds":["alma","bot_dev"]}}`,
+		"bot-dm-run":   `{"personalRun":{"id":"r5","botId":"bot_dev","parentThreadId":"bot-dm"}}`,
+		"bot-room-run": `{"personalRun":{"id":"r6","botId":"bot_dev","roomThreadId":"room-1","parentThreadId":"room-1"}}`,
+	} {
+		mustExec(t, g.s.DB(), `INSERT INTO chat_threads (id, title, metadata, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`, id, id, meta, crTS, crTS)
+	}
+	var o herdr.RuntimeOptions
+	var hub herdr.RuntimeHubOptions
+	g.s.herdrFollow(&o, &hub)
+	if hub.FollowerMeta == nil {
+		t.Fatal("FollowerMeta not set")
+	}
+
+	type wantMeta struct {
+		follower, botID, roomID string
+		ok                      bool
+	}
+	for thread, want := range map[string]wantMeta{
+		"main":         {"main", "", "", true},
+		"bot-dm":       {"bot-dm", "bot_dev", "", true},
+		"bot-chat":     {"bot-chat", "bot_dev", "", true},
+		"bot-lane":     {"room-1", "bot_dev", "room-1", true},
+		"bot-dm-run":   {"bot-dm", "bot_dev", "", true},
+		"bot-room-run": {"room-1", "bot_dev", "room-1", true},
+		"chat":         {"", "", "", false},
+	} {
+		f, b, r, ok := hub.FollowerMeta(thread)
+		if f != want.follower || b != want.botID || r != want.roomID || ok != want.ok {
+			t.Errorf("FollowerMeta(%s) = (%q, %q, %q, %v), want %+v", thread, f, b, r, ok, want)
+		}
+	}
+
+	// Stopping a Bot Room watched chat dispatches the follow-up with botId + roomThreadId.
+	w, _ := jsonx.Parse([]byte(`{"paneId":"w1:p8","threadId":"room-1","botId":"bot_dev","roomThreadId":"room-1","task":"Fix room bug","workspace":"Alma","workspaceId":"w1","agent":"codex","startedAt":1000,"stops":0}`))
+	o.OnTaskStopped(herdr.TaskStop{Watch: w.(*jsonx.Object), Status: "done", LastReply: "Merged."})
+	created := g.waitFor(t, `"botId":"bot_dev"`)
+	if !strings.Contains(created, `"roomThreadId":"room-1"`) {
+		t.Fatalf("expected roomThreadId in created follow-up: %s", created)
+	}
+}

@@ -93,15 +93,31 @@ func tempooAboutDescription() string {
 	)
 }
 
+// monkTextLink renders a compact external text link button.
+func monkTextLink(c *ui.Context, p *theme.Palette, label string, underline bool) ui.Element {
+	b := ui.ButtonBase(c).Padding(0, 1).Radius(4).AlignItems(ui.Center).Label(label)
+	fg := monkAccent(p)
+	if b.Hovered() {
+		fg = p.Foreground
+	}
+	b.Transition(colorFade(hoverDuration))
+	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	t := ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg)
+	if underline || b.Hovered() {
+		t.Underline()
+	}
+	return b.Children(func() { _ = t })
+}
+
 // monkQuickSetupLinks renders compact, quiet Monk links beneath the home quick-setup input.
 func (a *App) monkQuickSetupLinks(c *ui.Context, p *theme.Palette) {
 	ui.Row(c.Key("monk-qs-links")).AlignSelf(ui.Center).AlignItems(ui.Center).Wrap().Gap(8).Margin(2, 0, 0, 0).Children(func() {
 		ui.Icon(c, provMonkIcon).Size(12, 12).Shrink(0).TextColor(monkAccent(p))
-		if provTextLink(c.Key("get-key"), p, tempooPick("获取 Monk Key", "Get Monk Key"), true).Clicked() {
+		if monkTextLink(c.Key("get-key"), p, tempooPick("获取 Monk Key", "Get Monk Key"), true).Clicked() {
 			openExternal(monkHomeURL)
 		}
 		ui.Text(c, "·").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-		if provTextLink(c.Key("universe"), p, tempooPick("Monk 宇宙", "Monk Universe"), true).Clicked() {
+		if monkTextLink(c.Key("universe"), p, tempooPick("Monk 宇宙", "Monk Universe"), true).Clicked() {
 			openExternal(monkUniverseURL)
 		}
 	})
@@ -433,7 +449,7 @@ func (a *App) monkStatusBox(c *ui.Context, p *theme.Palette, prov *api.ProvConfi
 	me := monkLive.me
 	monkLive.mu.Unlock()
 
-	brOaBox(c.Key("monk-live"), p, false, sgCardListGap, func() {
+	sgCardBox(c.Key("monk-live"), p).Padding(sgCardPadY, sgCardPadX).Gap(sgCardListGap).Children(func() {
 		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, provMonkIcon).Size(13, 13).Shrink(0).TextColor(monkAccent(p))
@@ -473,7 +489,7 @@ func (a *App) monkStatusBox(c *ui.Context, p *theme.Palette, prov *api.ProvConfi
 				if me.WalletLine != "" {
 					ui.Row(c.Key("wallet")).Gap(6).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, tempooPick("Pro 钱包 ", "Pro ")+me.WalletLine).FontSize(textXs).LineHeight(lhXs).TextColor(monkAccent(p))
-						if provTextLink(c.Key("topup"), p, tempooPick("充值", "Top up"), false).Clicked() {
+						if monkTextLink(c.Key("topup"), p, tempooPick("充值", "Top up"), false).Clicked() {
 							openExternal(monkProURL)
 						}
 					})
@@ -510,32 +526,31 @@ func (a *App) monkStatusBox(c *ui.Context, p *theme.Palette, prov *api.ProvConfi
 	})
 }
 
-// monkAboutEcosystemCard renders a calm, single-row Monk Universe card on Settings → About.
+// monkAboutEcosystemCard renders a calm Monk Universe group on Settings → About.
 func (a *App) monkAboutEcosystemCard(c *ui.Context, p *theme.Palette) {
-	aboutCard(c.Key("monk-universe"), p, func() {
-		aboutHeader(c, p, func() {
-			ui.Icon(c, provMonkIcon).Size(16.25, 16.25).Shrink(0).TextColor(monkAccent(p))
-		}, tempooPick("Monk 宇宙", "Monk Universe"), func() {
-			aboutDesc(c, p, tempooPick(
+	sGroup(c.Key("monk-universe"), p, tempooPick("Monk 宇宙", "Monk Universe"), func() {
+		sRowOf(c.Key("monk-eco-links"), p, sRowSpec{
+			title: tempooPick("Monk 生态入口", "Monk Ecosystem"),
+			desc: tempooPick(
 				"同一把 sk-monk-* Key 可在 Tempoo 与 Monk 生态工具间互通。",
 				"Use one sk-monk-* key across Tempoo and Monk Universe tools.",
-			))
-		})
-		aboutSection(c, func() {
-			type ecoLink struct{ key, label, url string }
-			links := []ecoLink{
-				{"home", "monk.party", monkHomeURL},
-				{"universe", tempooPick("Monk 宇宙星图", "Monk Universe"), monkUniverseURL},
-				{"pro", tempooPick("控制台 & Pro 钱包", "Console & Pro Wallet"), monkProURL},
-				{"help", tempooPick("帮助文档", "Docs"), monkHelpURL},
-			}
-			ui.Row(c).Wrap().Gap(sgInlineX).Children(func() {
-				for _, l := range links {
-					if sButton(c.Key("eco-"+l.key), p, btnOutlineSm, l.label, false).Clicked() {
-						openExternal(l.url)
-					}
+			),
+			below: func() {
+				type ecoLink struct{ key, label, url string }
+				links := []ecoLink{
+					{"home", "monk.party", monkHomeURL},
+					{"universe", tempooPick("Monk 宇宙星图", "Monk Universe"), monkUniverseURL},
+					{"pro", tempooPick("控制台 & Pro 钱包", "Console & Pro Wallet"), monkProURL},
+					{"help", tempooPick("帮助文档", "Docs"), monkHelpURL},
 				}
-			})
+				ui.Row(c).Wrap().Gap(sgInlineX).Children(func() {
+					for _, l := range links {
+						if sButton(c.Key("eco-"+l.key), p, btnOutlineSm, l.label, false).Clicked() {
+							openExternal(l.url)
+						}
+					}
+				})
+			},
 		})
 	})
 }

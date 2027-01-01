@@ -120,17 +120,8 @@ func (a *App) pjPermissionsDone() {
 // background) and a switch, off by default (X: @AnderLu29).
 func (a *App) pjRecorderRow(c *ui.Context, p *theme.Palette, s *pjPermScreen) {
 	T := i18n.T
-	ui.Row(c.Key("pj-recorder")).AlignItems(ui.Start).Gap(sgCheckX).Padding(sgStackY, 0).
-		BorderWidth(sgRule, 0, 0, 0).BorderColor(p.Border.Alpha(0.6)).Children(func() {
-		ui.Box(c).Size(22.75, 22.75).Margin(sgNudgeY, 0, 0, 0).Shrink(0).Radius(swCardRadius).Background(p.Muted).
-			Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, siActivity17Activity).Size(13, 13).TextColor(p.MutedForeground)
-		})
-		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(sgTextY).Children(func() {
-			ui.Text(c, T("settings.activityRecorder.title", "Activity Recorder")).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
-			ui.Text(c, T("settings.permissions.activityRecorderHint", "")).FontSize(textXs).LineHeight(1.625).TextColor(p.MutedForeground).Wrap()
-		})
-		if sSwitch(c, p, T("settings.activityRecorder.title", "Activity Recorder"), s.recOn) {
+	sGroup(c.Key("pj-recorder"), p, "", func() {
+		if sSwitchRow(c, p, T("settings.activityRecorder.title", "Activity recorder"), T("settings.permissions.activityRecorderHint", ""), s.recOn, false) {
 			a.pjSetRecorder(s, !s.recOn)
 		}
 	})

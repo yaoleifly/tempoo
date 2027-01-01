@@ -599,6 +599,9 @@ struct HoldToTalkPanel: View {
 
     private var aim: HoldToTalk.Aim { state.aim }
     private var busy: Bool { state.sending || state.polishing }
+    /// The computer is still working the words out, which can take a while:
+    /// Cancel stays, to stop waiting for them.
+    private var stoppable: Bool { state.sending && !state.polishing && dictation.wordsAfter }
     /// Letting go here sends.
     private var lit: Bool { aim == .none && !busy }
 
@@ -617,7 +620,6 @@ struct HoldToTalkPanel: View {
                     Spacer(minLength: 24)
                     buttons(width: w)
                         .padding(.bottom, 18)
-                        .opacity(busy ? 0 : 1)
                     semicircle(width: w, height: dome)
                         .offset(y: state.shown || reduceMotion ? 0 : dome)
                         .opacity(state.shown ? 1 : 0)
@@ -650,12 +652,22 @@ struct HoldToTalkPanel: View {
 
     private var words: String { state.settledWords ?? dictation.transcript }
 
+    /// What stands in the bubble before there are words: an engine that
+    /// gives them only at the end is still at work after letting go.
+    private var waiting: String {
+        switch dictation.state {
+        case .starting: HoldToTalkWords.starting
+        case .finishing: HoldToTalkWords.sending
+        default: HoldToTalkWords.listening
+        }
+    }
+
     private var bubble: some View {
         Group {
             if case .failed(let message) = dictation.state {
                 Text(message).foregroundStyle(Theme.Text.destructive)
             } else if words.isEmpty {
-                Text(dictation.state == .starting ? HoldToTalkWords.starting : HoldToTalkWords.listening)
+                Text(waiting)
                     .foregroundStyle(look.ink.opacity(0.45))
             } else {
                 Text(words).foregroundStyle(look.ink.opacity(aim.cancels ? 0.4 : 0.88))
@@ -688,17 +700,22 @@ struct HoldToTalkPanel: View {
                         target: .cancelButton, armed: aim == .cancelButton, action: onCancel)
                 .modifier(PanelRise(shown: state.shown, delay: 0.04, lift: 22, scale: 0.9, anchor: .bottom))
                 .frame(maxWidth: .infinity)
+                .opacity(busy && !stoppable ? 0 : 1)
+                .allowsHitTesting(!busy || stoppable)
             PanelButton(title: HoldToTalkWords.edit, symbol: "character.cursor.ibeam", id: "holdToTalkEdit",
                         target: .editButton, armed: aim == .editButton, action: onEdit)
                 .modifier(PanelRise(shown: state.shown, delay: 0.07, lift: 22, scale: 0.9, anchor: .bottom))
                 .frame(maxWidth: .infinity)
+                .opacity(busy ? 0 : 1)
+                .allowsHitTesting(!busy)
             PanelButton(title: HoldToTalkWords.polish, symbol: "wand.and.stars", id: "holdToTalkPolish",
                         target: .polishButton, armed: aim == .polishButton, action: onPolish)
                 .modifier(PanelRise(shown: state.shown, delay: 0.10, lift: 22, scale: 0.9, anchor: .bottom))
                 .frame(maxWidth: .infinity)
+                .opacity(busy ? 0 : 1)
+                .allowsHitTesting(!busy)
         }
         .padding(.horizontal, max(12, width * 0.06))
-        .allowsHitTesting(!busy)
     }
 
     // MARK: Semicircle
@@ -712,7 +729,6 @@ struct HoldToTalkPanel: View {
             VStack(spacing: 10) {
                 Text(status)
                     .font(.footnote.weight(.medium))
-                    .tracking(0.4)
                     .foregroundStyle(lit ? look.domeInk : Color.white.opacity(0.85))
                     .contentTransition(.opacity)
                 LevelMeter(level: dictation.level, active: dictation.state == .listening && !busy && !aim.cancels,

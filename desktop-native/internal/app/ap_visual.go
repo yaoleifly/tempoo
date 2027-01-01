@@ -185,6 +185,7 @@ func (a *App) apSvgRenderer(c *ui.Context, p *theme.Palette, s *apState, art *ap
 // apMermaidCache is a laid-out diagram, or the page that draws it.
 type apMermaidCache struct {
 	content string
+	open    bool // laid out while it streamed
 	dark    bool
 	d       *merDiagram
 	at      time.Time
@@ -265,12 +266,15 @@ func (a *App) apMermaidRenderer(c *ui.Context, p *theme.Palette, s *apState, art
 	mc.used = apVisualSeq
 	apTrimMermaidCaches(art.id)
 	now := c.Now()
-	if mc.content != art.content || mc.dark != p.Dark {
-		if !art.streaming || mc.content == "" || now.Sub(mc.at) >= 260*time.Millisecond {
-			mc.content, mc.dark, mc.at = art.content, p.Dark, now
-			if d, ok := merParse(art.content, merPalette(p)); ok {
+	stale := mc.content != art.content || mc.dark != p.Dark || mc.open != art.streaming
+	if stale || m2BmStale(mc.d, art.content, art.streaming) {
+		if !stale || !art.streaming || mc.content == "" || now.Sub(mc.at) >= 260*time.Millisecond {
+			mc.content, mc.dark, mc.open, mc.at = art.content, p.Dark, art.streaming, now
+			// The chat's own drawing (m2_bm.go), so that opening a diagram
+			// doesn't change how it looks.
+			if d, ok := a.m2MerParse(art.content, merPalette(p), art.streaming); ok {
 				mc.d, mc.web = d, false
-			} else {
+			} else if !art.streaming {
 				mc.d, mc.web, mc.err, mc.ready = nil, true, "", false
 				a.apServe()
 				mc.doc = apMermaidDoc(art.content, p.Dark)
@@ -331,7 +335,11 @@ func (a *App) apMermaidRenderer(c *ui.Context, p *theme.Palette, s *apState, art
 			ui.Box(c.Key("ap-mer-draw")).Grow(1).FillWidth().MinHeight(0).Draw(func(pt *ui.Painter, r ui.Rect) {
 				// p-4, the diagram at its own size (shrunk to fit), zoomed
 				// about the middle.
-				fit := min(float32(1), (r.W-26)/d.w, (r.H-26)/d.h)
+				most := float32(1)
+				if s.full {
+					most = 2 // full screen, a small diagram grows
+				}
+				fit := min(most, (r.W-26)/d.w, (r.H-26)/d.h)
 				if fit <= 0 {
 					return
 				}
@@ -368,13 +376,4 @@ func (a *App) apMermaidRenderer(c *ui.Context, p *theme.Palette, s *apState, art
 
 func apZoomJS(z float32, reset bool) string {
 	return "window.apZoom&&apZoom(" + strconv.FormatFloat(float64(z), 'f', 2, 32) + "," + strconv.FormatBool(reset) + ")"
-}
-
-// The chat's mermaid Expand button (pol_mermaid_ui.go) opens the diagram
-// in the artifact panel.
-func init() {
-	polMerExpandHook = func(a *App, id, title, code string) bool {
-		a.apExpandMermaid(code)
-		return true
-	}
 }

@@ -47,7 +47,7 @@ func TestG29SettleTaskZombies(t *testing.T) {
 	want := `[
   {
     "id": "a",
-    "status": "completed",
+    "status": "failed",
     "n": 0,
     "result": ` + res + `
   },
@@ -63,7 +63,7 @@ func TestG29SettleTaskZombies(t *testing.T) {
   {
     "id": "c",
     "result": ` + res + `,
-    "status": "completed"
+    "status": "failed"
   }
 ]`
 	if string(got) != want {

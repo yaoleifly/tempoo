@@ -86,6 +86,8 @@ export interface Board {
     follow: boolean;
     /** A card moved to Done (accepted) has its chat archived: its tab closes, and it waits in Past chats. */
     archiveDone?: boolean;
+    /** Each card starts in a git worktree and branch of its own, made from the board's folder. */
+    worktrees?: boolean;
     /** The project folder whose `.alma/boards.json` keeps the board too (project.ts); absent = only Alma's own file. */
     projectDir?: string;
     /** Its repo's issues come in as cards, and cards reaching Done close them (issues.ts); absent = off. */
@@ -452,7 +454,7 @@ export function cardPrompt(
     board: Pick<Board, 'id' | 'name' | 'workspace' | 'workspaceFolder' | 'projectDir' | 'cwd' | 'agent' | 'model' | 'parallel'>,
     cards: Pick<Card, 'id' | 'title' | 'column'>[],
     column: Column,
-    run: { workspace?: string; cwd?: string; agent?: string; model?: string } = {}
+    run: { workspace?: string; cwd?: string; agent?: string; model?: string; worktree?: boolean } = {}
 ): string {
     const q = (s: string) => `"${s.replace(/\s+/g, ' ').trim()}"`;
     const lines = [
@@ -467,6 +469,10 @@ export function cardPrompt(
     const model = run.model ?? cardModel(card, board);
     const where = [workspace && `workspace ${workspace}`, cwd && `folder ${cwd}`, agent && `agent ${agent}`, model && `model ${model}`].filter(Boolean);
     if (where.length) lines.push(`It runs in: ${where.join(', ')}.`);
+    if (run.worktree)
+        lines.push(
+            'This chat has a git worktree and branch of its own, made from that folder for this card: work and commit in the folder you are in, not in the one named above, and say in your last message which branch the change is on.'
+        );
     const others = cards.filter(c => c.id !== card.id && c.column !== 'done');
     if (others.length) {
         lines.push('Other open cards on this board:');
@@ -818,6 +824,10 @@ export class BoardService {
         if (input.archiveDone !== undefined) {
             if (typeof input.archiveDone !== 'boolean') throw new BoardError(400, 'bad_request', 'archiveDone is true or false');
             board.archiveDone = input.archiveDone;
+        }
+        if (input.worktrees !== undefined) {
+            if (typeof input.worktrees !== 'boolean') throw new BoardError(400, 'bad_request', 'worktrees is true or false');
+            board.worktrees = input.worktrees;
         }
         if (input.pause !== undefined && input.pause !== null) {
             if (typeof input.pause !== 'string') throw new BoardError(400, 'bad_request', 'pause is hours like "14:00-18:00, 20:00-02:00"');
@@ -1256,8 +1266,9 @@ export class BoardService {
             // A chat that is already open (--pane) keeps the model it runs on.
             const model = opts.pane ? undefined : cardModel(card, board);
             const reasoningEffort = opts.pane ? undefined : card.reasoningEffort;
+            const worktree = !opts.pane && !!board?.worktrees;
             const prompt = board
-                ? cardPrompt(card, board, this.cardsOf(board.id), 'doing', opts.pane ? { model: '' } : { workspace: to.name ?? '', cwd: to.cwd ?? '', agent, model })
+                ? cardPrompt(card, board, this.cardsOf(board.id), 'doing', opts.pane ? { model: '' } : { workspace: to.name ?? '', cwd: to.cwd ?? '', agent, model, worktree })
                 : task;
             const result = await host.start(
                 {
@@ -1266,6 +1277,7 @@ export class BoardService {
                     workspace: to.workspace,
                     cwd: to.cwd,
                     ...(opts.pane ? {} : { new_workspace: true }),
+                    ...(worktree ? { worktree: true } : {}),
                     agent,
                     ...(model ? { args: ['--model', model] } : {}),
                     ...(reasoningEffort ? { reasoningEffort } : {}),
@@ -1276,7 +1288,7 @@ export class BoardService {
             );
             card.chat = { paneId: result.pane_id, workspaceId: result.workspace_id, workspace: result.workspace, agent: result.agent };
             if (card.column !== 'doing') this.place(card, 'doing');
-            this.log(card, { event: 'started', paneId: result.pane_id, note: `${result.agent} in ${result.workspace}` });
+            this.log(card, { event: 'started', paneId: result.pane_id, note: `${result.agent} in ${result.workspace}${result.branch ? ` (${result.branch})` : ''}` });
             delete card.error;
             delete card.lastReply;
             delete card.finishedAt;
@@ -2318,6 +2330,7 @@ export class BoardService {
         const pause = typeof e.pause === 'string' ? parsePause(e.pause) : null;
         put(board, 'pause', pause?.length ? pause.map(formatRange).join(', ') : undefined);
         put(board, 'archiveDone', typeof e.archiveDone === 'boolean' ? e.archiveDone : undefined);
+        put(board, 'worktrees', typeof e.worktrees === 'boolean' ? e.worktrees : undefined);
         putJson(board, 'issues', issueSyncFrom(e.issues));
         if (!board.issues) delete board.issuesError;
         putJson(board, 'projectSync', projectLinkFrom(e.projectSync));
@@ -2389,7 +2402,7 @@ export class BoardService {
                     startedAt: c.startedAt,
                     finishedAt: c.finishedAt,
                 }));
-            entries.push({ id: b.id, name: b.name, agent: b.agent, model: b.model, pause: b.pause, archiveDone: b.archiveDone, issues: b.issues, projectSync: b.projectSync, createdAt: b.createdAt, updatedAt: b.updatedAt, cards });
+            entries.push({ id: b.id, name: b.name, agent: b.agent, model: b.model, pause: b.pause, archiveDone: b.archiveDone, worktrees: b.worktrees, issues: b.issues, projectSync: b.projectSync, createdAt: b.createdAt, updatedAt: b.updatedAt, cards });
         }
         for (const [id, e] of this.projects.get(dir)?.foreign ?? []) if (!own.has(id)) entries.push(e);
         return entries.length ? renderProjectFile(entries) : '';

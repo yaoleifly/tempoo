@@ -108,6 +108,21 @@ describe('/continue', () => {
         expect(db.prepare('SELECT COUNT(*) AS n FROM channel_mappings').get()).toEqual({ n: 0 });
     });
 
+    it('opens the desktop conversations only for the owner', () => {
+        const db = seed(); // 42 wrote to the bot first
+        const ask = (user: string, who?: Parameters<typeof runContinueCommand>[6]) => runContinueCommand('zh', 'telegram', user, user, 'list', false, who);
+        expect(ask('7', { owner: '7' })).toContain('Trip plan');
+        expect(ask('42', { owner: '7' })).toBe('/continue 会打开主人在 Alma 桌面上的对话，只有主人能用。');
+        expect(ask('42', { owner: '7', listed: true })).not.toContain('Trip plan');
+        // The owner was never named: a listed person, else whoever wrote first.
+        expect(ask('9', { listed: true })).toContain('Trip plan');
+        expect(ask('42')).toContain('Trip plan');
+        expect(ask('9', { key: 'telegram_id' })).toContain('telegram_id: "9"');
+        expect(ask('9')).not.toContain('Trip plan');
+        db.prepare("UPDATE channel_mappings SET external_user_id = 'group'").run();
+        expect(ask('9')).toContain('Trip plan');
+    });
+
     it('takes the gist from the last assistant text, else the last user message, clamped', () => {
         const db = fresh();
         thread(db, 't', 'T', 'u');

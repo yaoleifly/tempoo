@@ -23,11 +23,30 @@ type Usage struct {
 	OutputTokenDetails OutputTokenDetails `json:"outputTokenDetails"`
 	TotalTokens        *int               `json:"totalTokens,omitempty"`
 	Raw                any                `json:"raw,omitempty"`
+
+	// spent is provider.Usage.Spent; read it through Spent().
+	spent *Usage
+}
+
+// Spent is the usage to account for: every request of the call. It differs
+// from the counts themselves only where the provider said so (an ACP turn,
+// whose counts measure the context its last request held).
+func (u Usage) Spent() Usage {
+	if u.spent != nil {
+		return *u.spent
+	}
+	return u
 }
 
 // AsUsage is asLanguageModelUsage.
 func AsUsage(u provider.Usage) Usage {
+	var spent *Usage
+	if u.Spent != nil {
+		s := AsUsage(*u.Spent)
+		spent = &s
+	}
 	return Usage{
+		spent:       spent,
 		InputTokens: u.InputTokens.Total,
 		InputTokenDetails: InputTokenDetails{
 			NoCacheTokens:    u.InputTokens.NoCache,

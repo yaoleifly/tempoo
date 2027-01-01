@@ -157,7 +157,7 @@ func paneOf(c *jsonx.Object) string {
 
 func TestProjectBoardsShared(t *testing.T) {
 	p := newProjRig(t)
-	b := p.create("name", "Ship", "cwd", p.proj, "project", true, "agent", "codex", "parallel", 0, "follow", true, "archiveDone", true)
+	b := p.create("name", "Ship", "cwd", p.proj, "project", true, "agent", "codex", "parallel", 0, "follow", true, "archiveDone", true, "worktrees", true)
 	eq(t, str(b, "projectDir"), p.proj)
 	bid := str(b, "id")
 	one, _ := p.add(bid, "title", "One", "body", "Do one", "model", "gpt-5.5")
@@ -170,7 +170,7 @@ func TestProjectBoardsShared(t *testing.T) {
 	eqList(t, root.Keys(), "boards", "version")
 	eq(t, numOf(root, "version"), 1)
 	entry := entries(root)[0]
-	eqList(t, entry.Keys(), "agent", "archiveDone", "cards", "createdAt", "id", "name", "updatedAt")
+	eqList(t, entry.Keys(), "agent", "archiveDone", "cards", "createdAt", "id", "name", "updatedAt", "worktrees")
 	eqList(t, ids(entryCards(entry)), sorted(str(one, "id"), str(two, "id"))...)
 	for _, c := range entryCards(entry) {
 		if str(c, "id") != str(one, "id") {
@@ -200,7 +200,7 @@ func TestProjectBoardsShared(t *testing.T) {
 		t.Fatal(err)
 	}
 	seen, _ := jsonx.AsObject(g.Val("board"))
-	if str(seen, "id") != bid || str(seen, "agent") != "codex" || seen.Val("archiveDone") != true || numOf(seen, "parallel") != 0 ||
+	if str(seen, "id") != bid || str(seen, "agent") != "codex" || seen.Val("archiveDone") != true || seen.Val("worktrees") != true || numOf(seen, "parallel") != 0 ||
 		seen.Val("follow") != false || str(seen, "projectDir") != p.proj || str(seen, "cwd") != p.proj {
 		t.Fatal(seen)
 	}

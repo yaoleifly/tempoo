@@ -29,9 +29,13 @@ export interface NativeIabContext {
 /** Where to go when there is no browser, so the agent can still finish the task. */
 export const NATIVE_BROWSER_FALLBACK_HINT = 'To read a page without the browser, use WebFetch; to search, use WebSearch.';
 
-/** True in the native desktop app's server, where BrowserManager goes through the app's browser. */
+/**
+ * True where BrowserManager has a browser outside this process: the desktop
+ * app's, in the server that app starts, or the one the Go front runs itself on
+ * a server without the app (it sets ALMA_SERVER_BROWSER=1).
+ */
 export const usesNativeIabBrowser = (env: Record<string, string | undefined> = process.env): boolean =>
-    env.ALMA_HEADLESS === '1' && env.ALMA_NATIVE_BUNDLE === '1';
+    env.ALMA_HEADLESS === '1' && (env.ALMA_NATIVE_BUNDLE === '1' || env.ALMA_SERVER_BROWSER === '1');
 
 type Json = Record<string, unknown>;
 

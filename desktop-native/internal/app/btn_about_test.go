@@ -9,12 +9,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// About's Downloading… and Check for updates sit side by side as one kind
+// About's Downloading… and Check now sit side by side as one kind
 // of button: the same height and the same top, in light and dark (the
 // first was a hand-rolled copy at another radius and grey).
 func TestAboutUpdateButtonsMatch(t *testing.T) {
-	prev := aboutUpd
-	t.Cleanup(func() { aboutUpd = prev })
+	prev, enabled := aboutUpd, aboutUpdatesEnabled
+	aboutUpdatesEnabled = func() bool { return true }
+	t.Cleanup(func() { aboutUpd, aboutUpdatesEnabled = prev, enabled })
 	for _, dark := range []bool{false, true} {
 		mode := map[bool]string{false: "light", true: "dark"}[dark]
 		aboutUpd = aboutUpdate{status: "update-available", version: "9.9.9", downloading: true}
@@ -25,18 +26,18 @@ func TestAboutUpdateButtonsMatch(t *testing.T) {
 		// The status line and the button's own text also read Downloading…;
 		// the button is the tallest of them.
 		var dl ui.Rect
-		for _, r := range sh.tt.FindAll("Downloading...") {
+		for _, r := range sh.tt.FindAll("Downloading…") {
 			if r.H > dl.H {
 				dl = r
 			}
 		}
 		ok1 := dl.H > 0
-		ck, ok2 := sh.tt.Find("Check for updates")
+		ck, ok2 := sh.tt.Find("Check now")
 		if !ok1 || !ok2 {
 			t.Fatalf("%s: buttons %v %v", mode, ok1, ok2)
 		}
 		if dl.H != ck.H || dl.Y != ck.Y {
-			t.Errorf("%s: Downloading… %v vs Check for updates %v", mode, dl, ck)
+			t.Errorf("%s: Downloading… %v vs Check now %v", mode, dl, ck)
 		}
 		if dir := os.Getenv("ALMA_SETTINGS_SHOTS"); dir != "" {
 			var b bytes.Buffer

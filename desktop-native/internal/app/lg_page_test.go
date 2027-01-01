@@ -345,7 +345,7 @@ func TestLegionNoProjectOffersAddProject(t *testing.T) {
 		}
 		tt.Frame()
 	}
-	if !tt.HasText("Add Project") {
+	if !tt.HasText("Add project") {
 		t.Fatalf("no Add Project button:\n%s", strings.Join(tt.Texts(), "\n"))
 	}
 }

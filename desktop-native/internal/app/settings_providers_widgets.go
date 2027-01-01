@@ -17,15 +17,6 @@ import (
 // Tailwind colors the TSX names directly.
 var (
 	spEmerald600 = ui.Hex("#668e79")
-	spRed600     = ui.Hex("#a46f67")
-	spRed500     = ui.Hex("#b37c77")
-	spAmber600   = ui.Hex("#b28a71")
-	spAmber500   = ui.Hex("#cba887")
-	spAmber400   = ui.Hex("#d3bb93")
-	spGreen500   = ui.Hex("#88b08d")
-	spGray600    = ui.Hex("#4a5565")
-	spEmerald400 = ui.Hex("#8dbba3")
-	spRose400    = ui.Hex("#c28e93")
 )
 
 // provInput is Input: h-9 (29.25 at the density), the settings shell's
@@ -159,32 +150,12 @@ func provLabel(c *ui.Context, p *theme.Palette, s string) ui.Element {
 // margin-block-end 0.75rem, over its mb-2.
 const provFieldGap = sgFieldY
 
-// provPickLabel is a label over any other control (the icon picker, a
-// list): its own mb-2.
-func provPickLabel(c *ui.Context, p *theme.Palette, s string) ui.Element {
-	return sLabel(c, p, s).Margin(0, 0, sgIconX, 0)
-}
-
 // provFitSelect is a w-fit SelectTrigger: sSelect at its content width.
 func (a *App) provFitSelect(c *ui.Context, p *theme.Palette, id, value string, opts []selOpt) (string, bool) {
 	var v string
 	var ok bool
 	ui.Row(c.Key("fit-" + id)).Children(func() { v, ok = a.sw.sSelect(c, p, id, value, opts) })
 	return v, ok
-}
-
-// provHintText is p.text-xs.text-muted-foreground.mt-1.
-func provHintText(c *ui.Context, p *theme.Palette, s string) ui.Element {
-	return ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(sgTextY, 0, 0, 0)
-}
-
-// provNote is an amber text-xs warning (text-amber-600).
-func provNote(c *ui.Context, p *theme.Palette, s string) ui.Element {
-	col := spAmber600
-	if p.Dark {
-		col = spAmber400
-	}
-	return ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(col).Margin(sgTextY, 0, 0, 0)
 }
 
 // provCodeCopiedAt is when each command was last copied, for the check mark.
@@ -225,38 +196,6 @@ func provCode(c *ui.Context, p *theme.Palette, s string) ui.Element {
 		ui.Icon(kc, icon).Size(9.75, 9.75).Shrink(0).TextColor(fg).Opacity(op)
 	})
 	return b
-}
-
-// provBadge is Badge (default or secondary): rounded-full border px-2.5
-// py-0.5 text-xs font-semibold.
-func provBadge(c *ui.Context, p *theme.Palette, s string, primary bool) ui.Element {
-	bg, fg := p.Secondary, p.SecondaryFg
-	if primary {
-		bg, fg = p.Primary, p.PrimaryForeground
-	}
-	return ui.Box(c).Shrink(0).Padding(sgChipPadY, sgInlineX).Radius(999).Border(1, ui.Transparent).Background(bg).Children(func() {
-		ui.Text(c, s).FontSize(textXs).FontWeight(600).LineHeight(lhXs).TextColor(fg).MaxLines(1)
-	})
-}
-
-// provOutlineBadge is Badge variant="outline".
-func provOutlineBadge(c *ui.Context, p *theme.Palette, s string) ui.Element {
-	return ui.Box(c).Shrink(0).Padding(sgChipPadY, sgInlineX).Radius(999).Border(1, p.Border).Children(func() {
-		ui.Text(c, s).FontSize(textXs).FontWeight(600).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1)
-	})
-}
-
-// provStatusBadge is the Active / Inactive badge beside a provider title.
-func provStatusBadge(c *ui.Context, p *theme.Palette, on bool) ui.Element {
-	if on {
-		return provBadge(c, p, provT("settings.providersUi.active"), true)
-	}
-	return provBadge(c, p, provT("settings.providersUi.inactive"), false)
-}
-
-// provTitle is h3.text-lg.font-medium.
-func provTitle(c *ui.Context, p *theme.Palette, s string) ui.Element {
-	return ui.Text(c, s).FontSize(swTitleSize).FontWeight(500).LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1)
 }
 
 // provIconBtn is a Button (secondary fill / ghost) holding one icon, w×h;
@@ -308,19 +247,18 @@ func provSpinner(c *ui.Context, host ui.Element, icon *ui.SVG, size float32, col
 
 var provVersionTail = lazyre.New(`/v\d+\w*/?$`)
 
-// provVersionHint is BaseURLVersionHint: the amber "add /v1" tip under a
-// base URL that has no version segment.
-func provVersionHint(c *ui.Context, p *theme.Palette, raw string) {
+// provVersionHint is what to try when a base URL has no version in it, "" when it has.
+func provVersionHint(raw string) string {
 	s := strings.TrimSpace(raw)
 	if s == "" || provVersionTail.MatchString(s) {
-		return
+		return ""
 	}
 	if !strings.HasPrefix(s, "http") {
 		s = "https://" + s
 	}
 	u, err := url.Parse(s)
 	if err != nil || u.Host == "" {
-		return
+		return ""
 	}
 	n := 0
 	for _, seg := range strings.Split(strings.TrimRight(u.Path, "/"), "/") {
@@ -329,20 +267,9 @@ func provVersionHint(c *ui.Context, p *theme.Palette, raw string) {
 		}
 	}
 	if n >= 2 {
-		return
+		return ""
 	}
-	col := spAmber600
-	if p.Dark {
-		col = spAmber400
-	}
-	ui.Row(c).Gap(sgTextY).AlignItems(ui.Center).Margin(sgTight, 0, 0, 0).Children(func() {
-		ui.Text(c, "💡").Shrink(0).FontSize(textXs).LineHeight(lhXs)
-		ui.RichText(c).Grow(1).MinWidth(0).FontSize(textXs).LineHeight(lhXs).TextColor(col).Children(func() {
-			ui.Text(c, provT("settings.providersUi.versionHintBefore")+" ")
-			ui.Text(c, "/v1").Font(theme.FontMono).FontSize(10).Background(p.Muted)
-			ui.Text(c, provT("settings.providersUi.versionHintAfter"))
-		})
-	})
+	return provT("settings.providersUi.versionHint")
 }
 
 // ---- capability badges ----
@@ -453,11 +380,11 @@ func provSummarizeQuota(ms []api.ProvQuotaModel) []provQuotaSum {
 	return out
 }
 
-// provQuotaTime is formatQuotaTimeRemaining.
+// provQuotaTime is formatQuotaTimeRemaining; "" when the reset is unknown.
 func provQuotaTime(s string) string {
 	t, err := time.Parse(time.RFC3339, s)
 	if err != nil {
-		return "NaNh NaNm"
+		return ""
 	}
 	d := time.Until(t)
 	if d <= 0 {
@@ -469,16 +396,6 @@ func provQuotaTime(s string) string {
 		return fmt.Sprintf("%dd %dh", hrs/24, hrs%24)
 	}
 	return fmt.Sprintf("%dh %dm", hrs, mins)
-}
-
-func provQuotaColor(pct float64) ui.Color {
-	switch {
-	case pct >= 50:
-		return spEmerald400.Alpha(0.7)
-	case pct >= 20:
-		return spAmber400.Alpha(0.7)
-	}
-	return spRose400.Alpha(0.7)
 }
 
 // ---- searchable pick list (Command in a Popover) ----
@@ -599,16 +516,11 @@ func (a *App) provPickList(c *ui.Context, p *theme.Palette, pop *provPop, trig u
 // linked provider's models.
 func (a *App) provModelCombobox(c *ui.Context, p *theme.Palette, st *provState, id string, models []provModel, value, placeholder string) (string, bool) {
 	pop := st.pop(id)
-	trig := ui.ButtonBase(c.Key(id)).Height(26).Padding(0, sgListItemPad).Radius(swCardRadius).AlignItems(ui.Center).Justify(ui.SpaceBetween).Label(placeholder)
-	outlineSurface(trig, p)
-	trig.Children(func() {
-		if value != "" {
-			ui.Text(c, value).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1)
-		} else {
-			ui.Text(c, placeholder).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1)
-		}
-		ui.Icon(c, siProvChevronsUpDown).Size(13, 13).Shrink(0).Margin(0, 0, 0, sgIconX).TextColor(p.Foreground).Opacity(0.5)
-	})
+	shown := value
+	if value == "" {
+		shown = placeholder
+	}
+	trig := mgPick(c, p, id, pickOpt{label: shown, open: pop.open, empty: value == ""}).Label(placeholder)
 	if trig.Clicked() {
 		pop.open = !pop.open
 	}
@@ -622,9 +534,8 @@ func (a *App) provModelCombobox(c *ui.Context, p *theme.Palette, st *provState, 
 
 // ---- TestConnectionButton ----
 
-// provTestButton is TestConnectionButton: a 3.5rem × 2.25rem outline
-// button (Zap, spinner, or the last result's icon) that tests the default
-// model, or, when the provider lists models, opens a w-72 picker of them.
+// provTestButton tries the provider out: with a model picked from its menu,
+// or straight away while its models aren't known.
 func (a *App) provTestButton(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, disabled bool) {
 	var all []provModel
 	for _, m := range st.avail[prov.ID] {
@@ -633,23 +544,17 @@ func (a *App) provTestButton(c *ui.Context, p *theme.Palette, st *provState, pro
 		}
 	}
 	label := provT("providers.testConnection")
-	b := ui.ButtonBase(c.Key("prov-test-"+prov.ID)).Size(45.5, 29.25).Justify(ui.Center).AlignItems(ui.Center).
-		Gap(sgTextY).Label(label).Tooltip(label).Disabled(disabled)
-	fg := provBtnSurface(b, p, btnOutline, disabled)
-	res := st.testRes[prov.ID]
+	b := ui.ButtonBase(c.Key("prov-test-"+prov.ID)).Height(swControlH).MinWidth(swControlH).Padding(0, sgIconX).Radius(swCardRadius).
+		Justify(ui.Center).AlignItems(ui.Center).Gap(sgTextY).Label(label).Tooltip(label).Disabled(disabled)
+	fg := provBtnSurface(b, p, btnGhost, disabled)
 	b.Children(func() {
-		switch {
-		case st.testing[prov.ID]:
-			provSpinner(c, b, siProvLoader2, 13, fg)
-		case res != nil && res.success:
-			ui.Icon(c, siProvCheckCircle2).Size(13, 13).TextColor(spEmerald600.Alpha(0.7))
-		case res != nil:
-			ui.Icon(c, siProvXCircle).Size(13, 13).TextColor(spRed500)
-		default:
-			ui.Icon(c, siProvZap).Size(13, 13).TextColor(fg)
+		if st.testing[prov.ID] {
+			provSpinner(c, b, siProvLoader2, 14, fg)
+		} else {
+			ui.Icon(c, siProvZap).Size(14, 14).TextColor(fg)
 		}
 		if len(all) > 0 {
-			ui.Icon(c, siProvChevronDown).Size(9.75, 9.75).TextColor(fg).Opacity(0.5)
+			ui.Icon(c, siProvChevronDown).Size(10, 10).TextColor(fg).Opacity(0.5)
 		}
 	})
 	if len(all) == 0 {
@@ -695,7 +600,7 @@ func (a *App) provTest(st *provState, id, modelID string) {
 			st.testing[id] = false
 			switch {
 			case err != nil:
-				st.testRes[id] = &provTestRes{success: false, err: err.Error()}
+				st.testRes[id] = &provTestRes{success: false, err: d6ErrText(err)}
 			case r != nil:
 				st.testRes[id] = &provTestRes{success: r.Success, err: r.Error, latency: r.LatencyMs, model: r.ModelID}
 			default:
@@ -705,19 +610,19 @@ func (a *App) provTest(st *provState, id, modelID string) {
 	}()
 }
 
-// provTestLine is the header's result paragraph (mt-2 text-sm break-all).
+// provTestLine is how the last test went.
 func provTestLine(c *ui.Context, p *theme.Palette, st *provState, id string) {
 	r := st.testRes[id]
 	if r == nil {
 		return
 	}
 	var s string
-	col := spRed600
+	col := p.Destructive
 	if r.success {
-		col = spEmerald600.Alpha(0.7)
+		col = p.MutedForeground
 		s = provT("providers.connectionSuccess")
 		if r.latency > 0 {
-			s += fmt.Sprintf(" (%dms)", r.latency)
+			s += fmt.Sprintf(" (%d ms)", r.latency)
 		}
 	} else {
 		e := r.err
@@ -726,7 +631,7 @@ func provTestLine(c *ui.Context, p *theme.Palette, st *provState, id string) {
 		}
 		s = provT("providers.connectionFailed") + ": " + e
 	}
-	ui.Text(c, s).Margin(sgIconX, 0, 0, 0).FontSize(textSm).LineHeight(lhSm).TextColor(col).Wrap()
+	ui.Text(c.Key("test"), s).Margin(sgIconX, 0, 0, 0).FontSize(textXs).LineHeight(lhXs).TextColor(col).Wrap().Selectable()
 }
 
 // ---- ProxyEndpointsSection ----
@@ -737,117 +642,10 @@ var provProxyTypes = map[string]bool{
 	"plugin": true, "copilot": true,
 }
 
-type provChevKey struct{}
-
-// provProxySection is ProxyEndpointsSection: a collapsible bordered card
-// with this server's Responses and Anthropic proxy URLs.
-func (a *App) provProxySection(c *ui.Context, p *theme.Palette, st *provState, id, name, ptype string, enabled []string, sdkType string) {
-	if !provProxyTypes[ptype] {
-		return
-	}
-	if ptype == "plugin" && sdkType != "" && sdkType != "openai" && sdkType != "openai-compatible" && sdkType != "google" {
-		return
-	}
-	base := a.provServerBase(st)
-	if base == "" {
-		return
-	}
-	showResp := ptype != "plugin" || sdkType != "google"
-	respURL := base + "/proxy/" + id + "/v1/responses"
-	anthURL := base + "/anthropic-proxy/" + id + "/v1/messages"
-	model := "<model-id>"
-	if len(enabled) > 0 {
-		model = enabled[0]
-	}
-	env := "export ANTHROPIC_BASE_URL=" + strings.Replace(anthURL, "/v1/messages", "", 1) +
-		"\nexport ANTHROPIC_MODEL=" + model +
-		"\nexport ANTHROPIC_SMALL_FAST_MODEL=" + model +
-		"\nexport CLAUDE_CODE_SUBAGENT_MODEL=" + model
-	open := st.proxyOpen[id]
-	ui.Column(c.Key("proxy-"+id)).Radius(swCardRadius).Border(1, p.Border).Clip().Children(func() {
-		hdr := ui.ButtonBase(c.Key("proxy-toggle")).Padding(sgListItemPad, sgStackY).AlignItems(ui.Center).Justify(ui.SpaceBetween).
-			Label(i18n.T("settings.providers.proxyEndpoints.title", ""))
-		bg := p.Muted.Alpha(0.3)
-		if hdr.Hovered() {
-			bg = p.Muted.Alpha(0.5)
-		}
-		hdr.Background(bg).Transition(colorFade(hoverDuration))
-		hdr.Children(func() {
-			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, siProvServer).Size(13, 13).TextColor(p.MutedForeground)
-				ui.Text(c, provT("settings.providers.proxyEndpoints.title")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-				provBadge(c, p, provT("settings.providers.proxyEndpoints.advanced"), false)
-			})
-			chev := siProvChevronRight
-			if open {
-				chev = siProvChevronDown
-			}
-			ui.Icon(c, chev).Size(13, 13).TextColor(p.MutedForeground)
-		})
-		if hdr.Clicked() {
-			st.proxyOpen[id] = !open
-		}
-		if !open {
-			return
-		}
-		copyBtn := func(key, text string, size, box float32, ghost bool) {
-			icon, col := siProvCopy, p.Foreground
-			if st.copied == id+key {
-				icon, col = siProvCheck, spGreen500
-			}
-			b := provIconBtn(c.Key("copy-"+key), p, nil, 0, provT("common.copy"), "", ghost, false, box, box)
-			b.Children(func() { ui.Icon(c, icon).Size(size, size).TextColor(col) })
-			if b.Clicked() {
-				a.provCopy(c, st, id+key, text)
-			}
-		}
-		endpoint := func(key, title, badge, tip, u, desc string) {
-			ui.Column(c.Key("ep-" + key)).Gap(sgIconX).Children(func() {
-				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-					provOutlineBadge(c, p, badge).Tooltip(tip)
-				})
-				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Grow(1).MinWidth(0).Padding(sgIconX, sgListItemPad).Radius(radiusMd).Background(p.Muted).Children(func() {
-						ui.Text(c, u).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Selectable()
-					})
-					copyBtn(key, u, 13, 26, false)
-				})
-				ui.Text(c, desc).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-			})
-		}
-		ui.Column(c).Padding(sgStackY).Gap(sgStackY).Background(p.Background).Children(func() {
-			ui.Text(c, provT("settings.providers.proxyEndpoints.description", "providerName", name)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-			if showResp {
-				endpoint("responses", provT("settings.providers.proxyEndpoints.responsesApi.title"), "OpenAI",
-					provT("settings.providers.proxyEndpoints.responsesApi.tooltip"), respURL, provT("settings.providers.proxyEndpoints.responsesApi.description"))
-			}
-			ui.Column(c).Gap(sgIconX).Children(func() {
-				endpoint("anthropic", provT("settings.providers.proxyEndpoints.anthropicApi.title"), "Anthropic",
-					provT("settings.providers.proxyEndpoints.anthropicApi.tooltip"), anthURL, provT("settings.providers.proxyEndpoints.anthropicApi.description"))
-				ui.Column(c).Margin(sgTextY, 0, 0, 0).Padding(sgListItemPad).Gap(sgIconX).Radius(radiusMd).Background(p.Primary.Alpha(0.05)).
-					Border(1, p.Primary.Alpha(0.2)).Children(func() {
-					ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-						ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-							ui.Icon(c, siProvTerminal).Size(13, 13).Shrink(0).TextColor(p.Primary)
-							ui.Text(c, provT("settings.providers.proxyEndpoints.claudeCodeHint.title")).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Primary)
-						})
-						copyBtn("claudeCode", env, 9.75, 19.5, true)
-					})
-					ui.Text(c, provT("settings.providers.proxyEndpoints.claudeCodeHint.description")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-					ui.Box(c).Padding(sgIconX).Radius(radiusXs).Background(p.Muted).Children(func() {
-						ui.Text(c, env).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).Wrap().Selectable()
-					})
-				})
-			})
-		})
-	})
-}
-
 // ---- ProviderIconPicker ----
 
-// provIconPicker is ProviderIconPicker: an outline h-10 trigger showing
-// the chosen brand icon over a popover grid (7 columns) of every brand
+// provIconPicker is ProviderIconPicker: a pick showing the chosen brand
+// icon over a popover grid (7 columns) of every brand
 // icon, searchable, whose first cell is the default glyph. It returns the
 // picked icon id ("" for the default) and whether one was picked.
 func (a *App) provIconPicker(c *ui.Context, p *theme.Palette, st *provState, id, value string, plugin bool) (string, bool) {
@@ -863,17 +661,13 @@ func (a *App) provIconPicker(c *ui.Context, p *theme.Palette, st *provState, id,
 		}
 	}
 	title = w7IconTitle(value, title) // w7_misc.go: an unknown id shows itself
-	trig := ui.ButtonBase(c.Key("icon-trig-"+id)).Height(32.5).Padding(0, sgListItemPad).Radius(swCardRadius).AlignItems(ui.Center).Gap(sgIconX).Label(title)
-	outlineSurface(trig, p)
-	trig.Children(func() {
+	trig := mgPick(c, p, "icon-trig-"+id, pickOpt{label: title, open: pop.open, lead: func(fg ui.Color) {
+		icon := defIcon
 		if b := provBrand(value); value != "" && b != nil {
-			ui.Icon(c, b).Size(16.25, 16.25).Shrink(0).TextColor(p.Foreground.Alpha(0.7))
-		} else {
-			ui.Icon(c, defIcon).Size(16.25, 16.25).Shrink(0).TextColor(p.Foreground.Alpha(0.4))
+			icon = b
 		}
-		ui.Text(c, title).Grow(1).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
-		ui.Icon(c, siProvChevronDown).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(0.5)
-	})
+		ui.Icon(c, icon).Size(14, 14).Shrink(0).TextColor(fg)
+	}})
 	if trig.Clicked() {
 		pop.open = !pop.open
 	}
@@ -918,9 +712,9 @@ func (a *App) provIconPicker(c *ui.Context, p *theme.Palette, st *provState, id,
 						b := ui.ButtonBase(c.Key(key)).Size(cell, cell).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(tip).Tooltip(tip)
 						switch {
 						case sel:
-							b.Background(p.Primary.Alpha(0.1)).Border(1, p.Primary)
-						case b.Hovered():
 							b.Background(p.Muted).Border(1, ui.Transparent)
+						case b.Hovered():
+							b.Background(p.Muted.Alpha(0.6)).Border(1, ui.Transparent)
 						default:
 							b.Border(1, ui.Transparent)
 						}
@@ -959,4 +753,55 @@ func (a *App) provIconPicker(c *ui.Context, p *theme.Palette, st *provState, id,
 		pop.search = ""
 	}
 	return picked, ok
+}
+
+// provProxyRows are the addresses this server answers for a provider in the
+// other formats, for tools that speak only those: rows for Advanced.
+func (a *App) provProxyRows(c *ui.Context, p *theme.Palette, st *provState, id, ptype string, enabled []string, sdkType string) []func() {
+	if !provProxyTypes[ptype] {
+		return nil
+	}
+	if ptype == "plugin" && sdkType != "" && sdkType != "openai" && sdkType != "openai-compatible" && sdkType != "google" {
+		return nil
+	}
+	base := a.provServerBase(st)
+	if base == "" {
+		return nil
+	}
+	anthURL := base + "/anthropic-proxy/" + id + "/v1/messages"
+	model := "<model-id>"
+	if len(enabled) > 0 {
+		model = enabled[0]
+	}
+	env := "export ANTHROPIC_BASE_URL=" + strings.Replace(anthURL, "/v1/messages", "", 1) +
+		"\nexport ANTHROPIC_MODEL=" + model +
+		"\nexport ANTHROPIC_SMALL_FAST_MODEL=" + model +
+		"\nexport CLAUDE_CODE_SUBAGENT_MODEL=" + model
+	copyBtn := func(key, text string) {
+		icon := siProvCopy
+		if st.copied == id+key {
+			icon = siProvCheck
+		}
+		if sIconButton(c.Key("copy-"+key), p, icon, provT("common.copy"), swControlH, swControlH).Clicked() {
+			a.provCopy(c, st, id+key, text)
+		}
+	}
+	endpoint := func(key, api, u string) func() {
+		return func() {
+			provFieldRow(c, p, "proxy-"+key, sRowSpec{title: provT("settings.providers.proxyEndpoints." + api + ".title"),
+				desc: provT("settings.providers.proxyEndpoints." + api + ".description")}, func() {
+				ui.Text(c, u).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.End).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).
+					TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Tooltip(u)
+				copyBtn(key, u)
+			})
+		}
+	}
+	var rows []func()
+	if ptype != "plugin" || sdkType != "google" {
+		rows = append(rows, endpoint("responses", "responsesApi", base+"/proxy/"+id+"/v1/responses"))
+	}
+	return append(rows, endpoint("anthropic", "anthropicApi", anthURL), func() {
+		provRow(c, p, "proxy-claudeCode", sRowSpec{title: provT("settings.providers.proxyEndpoints.claudeCodeHint.title"),
+			desc: provT("settings.providers.proxyEndpoints.claudeCodeHint.description"), control: func() { copyBtn("claudeCode", env) }})
+	})
 }

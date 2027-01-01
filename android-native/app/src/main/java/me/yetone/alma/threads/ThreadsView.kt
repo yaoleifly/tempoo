@@ -84,7 +84,7 @@ import me.yetone.alma.support.Haptics
 
 /** `key` is what Defaults keeps ("threads.layout"), the same words as iOS. */
 enum class ThreadsLayout(val label: String, val key: String) {
-    Recents("Recents", "recents"), Projects("Projects", "projects"), Gtd("GTD", "gtd");
+    Recents("Recents", "recents"), Projects("Projects", "projects"), Gtd("GTD", "gtd"), Smart("Smart", "smart");
     companion object { fun of(key: String?) = entries.firstOrNull { it.key == key } ?: Recents }
 }
 
@@ -233,11 +233,20 @@ fun ThreadsView(app: AppModel) {
         DevFlags.env("ALMA_DEV_ROUTE")?.takeIf { it.isNotEmpty() && it != "direct" && it != "relay" }?.let { path.push(AgentRoute.HOME); path.push(it) }
     }
     var rename by remember { mutableStateOf(RenameDraft()) }
+    var renamingSmartCat by remember { mutableStateOf<SmartCategory?>(null) }
+    var smartCatName by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf<Set<String>?>(null) }
     var layout by remember {
-        // Dev: ALMA_DEV_LAYOUT=projects|recents|gtd opens on that tab without touching the saved choice.
+        // Dev: ALMA_DEV_LAYOUT=projects|recents|gtd|smart opens on that tab without touching the saved choice.
         val dev = DevFlags.env("ALMA_DEV_LAYOUT")
         mutableStateOf(ThreadsLayout.of(dev ?: Defaults.string("threads.layout")))
+    }
+    LaunchedEffect(layout, pairingId, app.status.isOnline) {
+        if (layout == ThreadsLayout.Smart) {
+            if (app.status.isOnline) app.loadSmartCategories(autoClassify = true)
+        } else {
+            app.resetSmartAutoTrigger()
+        }
     }
     var collapsed by remember { mutableStateOf(Defaults.stringList("threads.collapsedProjects")?.toSet() ?: emptySet()) }
     // Each project's chat filters (ProjectChatFilter), kept per phone.
@@ -548,7 +557,7 @@ fun ThreadsView(app: AppModel) {
     val clock = rememberListClock()
     val online = app.status.isOnline
     val lines = remember(shape, collapsed, revealed, projectFilters, leadFold.flips, app.foldLeadThreads, openIdNow, online, clock.today, clock.zone) {
-        ChatLines.of(shape, ChatLines.Look(collapsed, revealed, projectFilters, openIdNow, online, clock.today, clock.zone), leadFold::folded)
+        ChatLines.of(shape, ChatLines.Look(collapsed, revealed, projectFilters, openIdNow, online, clock.today, clock.zone)) { leadFold.folded(it.thread.id, it.isLead) }
     }
 
     fun setProjectFilter(id: String, f: Int) {
@@ -658,8 +667,9 @@ fun ThreadsView(app: AppModel) {
     // Kept across recompositions: a new RowActions each time the list
     // recomposed (every thread event) recomposed every visible row with it.
     val gtdLayout = layout == ThreadsLayout.Gtd
+    val smartLayout = layout == ThreadsLayout.Smart
     val pickActions = remember(app) { PickActions(app) { picking = null } }
-    val actions = remember(app, wide, gtdLayout, picking) {
+    val actions = remember(app, wide, gtdLayout, smartLayout, picking) {
         RowActions(
             app = app,
             // Beside the list a pick opens that page alone, like iOS's sidebar selection.
@@ -667,6 +677,7 @@ fun ThreadsView(app: AppModel) {
             rename = { rename = RenameDraft.begin(it.id, it.title) },
             copyReference = ::copyReference,
             gtdLayout = gtdLayout,
+            smartLayout = smartLayout,
             picking = picking,
             picked = pickActions,
             leadFold = leadFold,
@@ -787,6 +798,27 @@ fun ThreadsView(app: AppModel) {
             add(MenuItem("Sort Chats", "arrow.up.arrow.down", children = sorts()))
             return@buildList
         }
+        if (layout == ThreadsLayout.Smart) {
+            add(MenuItem(if (g.allFolded) "Expand All" else "Collapse All", expand) { setAllCollapsed(ids, !g.allFolded) })
+            val cid = g.smartCategoryId
+            val cat = cid?.let { id -> app.smartCategories.categories.firstOrNull { it.id == id } }
+            if (cat != null && online) {
+                add(MenuItem("Rename Category…", "pencil") { smartCatName = cat.name; renamingSmartCat = cat })
+            }
+            if (online) {
+                add(MenuItem("Reclassify", "arrow.clockwise", enabled = !app.smartCategories.running) {
+                    Haptics.selection()
+                    scope.launch { app.classifySmartCategories("recluster") }
+                })
+            }
+            if (cat != null && online) {
+                add(MenuItem("Delete Category", "trash", destructive = true) {
+                    Haptics.impact(Haptics.Impact.Medium)
+                    scope.launch { app.removeSmartCategory(cat.id) }
+                })
+            }
+            return@buildList
+        }
         if (online) add(MenuItem("New Chat", "square.and.pencil") { if (g.project) newChat(g.id) else newChat(null, noProject = true) })
         // A tap folds one already; the menu folds them all, as the desktop's (Discord: Been).
         add(MenuItem(if (g.allFolded) "Expand All Projects" else "Collapse All Projects", expand) { setAllCollapsed(ids, !g.allFolded) })
@@ -826,6 +858,8 @@ fun ThreadsView(app: AppModel) {
                     else -> path.push(route)
                 }
             },
+            openSettings = { app.settingsOpen = true },
+            retrySmart = { scope.launch { app.classifySmartCategories("incremental") } },
         )
     }
 
@@ -857,7 +891,22 @@ fun ThreadsView(app: AppModel) {
                     Defaults.set("threads.layout", new.key)
                 }
             }, { next -> scope.launch(Dispatchers.Default) { ListShapes.of(app).ready(next) } }, Modifier.padding(horizontal = ChatHome.margin, vertical = 4.dp)) {
-                if (layout != ThreadsLayout.Recents && shape.hasChats) ArrangeMenu()
+                if (layout == ThreadsLayout.Smart && shape.hasChats) {
+                    val running = app.smartCategories.running
+                    val enabled = online && !running
+                    Box(
+                        Modifier.size(44.dp, 32.dp)
+                            .pressable(enabled) {
+                                Haptics.selection()
+                                scope.launch { app.classifySmartCategories("recluster") }
+                            }
+                            .semantics { contentDescription = me.yetone.alma.support.L10n.tr("Reclassify") },
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        if (running) Spinner(SpinnerSize.small, Theme.Text.secondary)
+                        else Sym("arrow.clockwise", size = 16.dp, tint = if (enabled) Theme.Text.secondary else Sys.tertiaryLabel)
+                    }
+                } else if (layout != ThreadsLayout.Recents && shape.hasChats) ArrangeMenu()
             }
             if (layout == ThreadsLayout.Projects && spacesNow.isNotEmpty() && !searching && shape.hasChats) {
                 SpaceStrip(spacesNow, currentSpace?.id ?: "", ChatHome.margin, pickSpace)
@@ -1084,7 +1133,7 @@ fun ThreadsView(app: AppModel) {
                 // new-chat circle beside it, as Mail does (iOS bottomBar), so
                 // the bar up top keeps one circle a side of the title.
                 // The computer has an Alma update: a dot on Settings, where it is.
-                val updateDot = if (app.desktopUpdate?.needsAttention == true && app.desktopRestarting == null) Theme.accent else null
+                val updateDot = if (app.settingsNeedsAttention) Theme.accent else null
                 val picked = picking
                 if (picked != null) {
                     val ts = app.threads.filter { it.id in picked }
@@ -1277,6 +1326,9 @@ fun ThreadsView(app: AppModel) {
         }
     }
     RenameThreadSheet(app, rename) { rename = it }
+    RenameSmartCategorySheet(renamingSmartCat, smartCatName, { smartCatName = it }, { renamingSmartCat = null }) { cat, name ->
+        scope.launch { app.renameSmartCategory(cat.id, name) }
+    }
     PaletteLayer(app, palette, { palette = false }) { palette = false; newChat(null) }
 }
 
@@ -1332,6 +1384,8 @@ internal class RowActions(
     val copyReference: (ChatThread) -> Unit,
     /** Whether the list is in GTD layout (shows Set Status submenu). */
     val gtdLayout: Boolean = false,
+    /** Whether the list is in Smart Classification layout (shows Smart Category submenu). */
+    val smartLayout: Boolean = false,
     /** Select mode: the chats picked, null when it is off (ThreadPickBar). */
     val picking: Set<String>? = null,
     val picked: PickActions? = null,
@@ -1374,8 +1428,8 @@ internal class PickActions(private val app: AppModel, private val leave: () -> U
 @Stable
 internal class LeadFold(private val app: AppModel) {
     var flips by mutableStateOf(mapOf<String, Boolean>()); private set
-    fun folded(id: String): Boolean = flips[id] ?: app.foldLeadThreads
-    fun flip(id: String) { flips = flips + (id to !folded(id)) }
+    fun folded(id: String, isLead: Boolean): Boolean = flips[id] ?: (isLead && app.foldLeadThreads)
+    fun flip(id: String, isLead: Boolean) { flips = flips + (id to !folded(id, isLead)) }
 }
 
 /** A label's "#rrggbb" (as the desktop stores it), or null. */

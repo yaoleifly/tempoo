@@ -52,11 +52,17 @@ final class HerdrChatDesignShotsUITests: XCTestCase {
     }
 
     /// Files the agent sent with `alma send`: a card for the PDF, the
-    /// picture, and the PDF opened; a card for one gone since says so.
+    /// picture and the video with what they are under them, and the PDF
+    /// opened; a card for one gone since says so.
     func testSentFilesShots() throws {
         try XCTSkipIf(dir == nil, "no DESIGN_SHOTS_DIR")
         let app = open(true, ["ALMA_DEV_HERDR_OPEN": "p3", "ALMA_DEV_HERDR_SENT": "1"], wait: "Sent you the release notes as a PDF, and the downloads chart.")
         shot("8-sent-files")
+        let mid = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.4))
+        mid.press(forDuration: 0.05, thenDragTo: mid.withOffset(CGVector(dx: 0, dy: 300)))
+        sleep(2)
+        shot("8b-sent-media")
+        XCTAssertTrue(app.buttons["handoff.mp4"].firstMatch.exists, "no card for the video")
         let pdf = app.buttons["Release notes 0.4.670.pdf"].firstMatch
         XCTAssertTrue(pdf.waitForExistence(timeout: 10))
         pdf.tap()

@@ -91,7 +91,7 @@ func (a *App) ux37CopyConversation(threadID string) {
 	}
 	title := sbTitle(t)
 	if ts := a.states[threadID]; ts != nil && ts.data != nil {
-		a.ux37Copy(ux37Markdown(title, ts.data.Messages))
+		a.ux37Copy(ux37Markdown(title, a.shownMsgs(ts)))
 		return
 	}
 	if a.client == nil {

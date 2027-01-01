@@ -279,7 +279,7 @@ func (a *App) cvDatePage(c *ui.Context, p *theme.Palette) {
 			cvMuted(c, p, i18n.T("dateReference.coverage", ""), textSm, lhSm).Margin(13, 0, 0, 0).Padding(9.75). // my-4: its bottom collapses into the h2 mt-5
 																Radius(radiusXs).Border(1, p.Border).Background(p.Muted.Alpha(0.3))
 			if d.loading {
-				ui.Text(c, i18n.T("common.loading", "Loading...")).FontSize(textBody).TextColor(p.Foreground)
+				ui.Text(c, i18n.T("common.loading", "Loading…")).FontSize(textBody).TextColor(p.Foreground)
 			}
 			if d.err != "" {
 				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
@@ -479,7 +479,7 @@ func (a *App) cvDateSections(c *ui.Context, p *theme.Palette, d *cvDate) {
 		a.cvLink(c, p, i18n.T("dateReference.readCalendar", "Read host calendar (read-only)"), textSm, p.Primary, a.cvDateCalendarFetch).Margin(1.95, 0, 0, 0)
 	}
 	if d.calLoading {
-		ui.Text(c, i18n.T("common.loading", "Loading...")).FontSize(textBody).TextColor(p.Foreground)
+		ui.Text(c, i18n.T("common.loading", "Loading…")).FontSize(textBody).TextColor(p.Foreground)
 	}
 	if d.calErr != "" {
 		ui.Text(c, d.calErr).FontSize(textBody).TextColor(p.Foreground)

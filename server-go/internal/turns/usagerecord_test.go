@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/store"
 )
@@ -117,6 +118,12 @@ func TestTurnSpend(t *testing.T) {
 	cw := 500
 	written.Usage.InputTokenDetails.CacheWriteTokens = &cw
 	steps := []*ai.StepResult{step(1000, 0, 10), step(2000, 1000, 20), {}, written}
+	// An ACP turn is one step: its counts are the last request's, the sum goes along.
+	n := func(v int) *int { return &v }
+	acp := &ai.StepResult{Usage: ai.AsUsage(provider.Usage{
+		InputTokens: provider.InputTokens{Total: n(3000), CacheRead: n(2000)}, OutputTokens: provider.OutputTokens{Total: n(60)},
+		Spent: &provider.Usage{InputTokens: provider.InputTokens{Total: n(6000), CacheRead: n(3000), CacheWrite: n(500)}, OutputTokens: provider.OutputTokens{Total: n(60)}},
+	})}
 	last := json.RawMessage(`{"inputTokens":3000,"outputTokens":30,"totalTokens":3030,"inputTokenDetails":{"cacheReadTokens":2000},"outputTokenDetails":{}}`)
 	outcome := func(id string) *nodebridge.TurnOutcome {
 		return &nodebridge.TurnOutcome{MessageStorageID: id, TotalUsage: last, UsageRecordByGo: true}
@@ -133,6 +140,7 @@ func TestTurnSpend(t *testing.T) {
 		aux   string
 	}{
 		{name: "finished", steps: steps, o: outcome("th--a"), resp: fine, row: sum},
+		{name: "an ACP turn", steps: []*ai.StepResult{acp}, o: outcome("th--a"), resp: fine, row: sum},
 		{name: "no step told its usage", steps: []*ai.StepResult{{}}, o: outcome("th--a"), resp: fine, row: "3000|30|2000|0|3030"},
 		{name: "stopped", steps: steps, o: outcome("th--a"), resp: &nodebridge.TurnFinishResponse{Aborted: true}, aux: sum},
 		{name: "failed", steps: steps, resp: fine, aux: sum},

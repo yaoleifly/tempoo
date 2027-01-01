@@ -2,19 +2,18 @@ package app
 
 import (
 	"fmt"
+	"math"
 	"strconv"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
-	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// HooksSettings.tsx: the hooks.json editor. Edits go to a local copy
-// (Discard / Save in the header while it differs), Reload re-reads the
-// file, Open Config opens it.
+// The hooks.json editor: the events something runs at, each opening to
+// its rules. Edits go to a local copy (Discard / Save in the caption
+// while it differs), Reload re-reads the file.
 
 func init() { settingsPages["hooks"] = (*App).settingsHooks }
 
@@ -69,10 +68,7 @@ type hkState struct {
 	saving        bool
 	del           g4Dlg
 	delT          hkDelTarget
-	newEvent      string
-	hl            int               // the highlighted item in the event list
-	drafts        map[string]string // NumberField drafts
-	numFocus      string
+	drafts        map[string]*g3NumDraft // the timeout fields'
 }
 
 func (a *App) hkLoad(st *hkState) {
@@ -167,115 +163,48 @@ func (a *App) settingsHooks(c *ui.Context, p *theme.Palette) {
 	st := pageState[hkState](s, "hooks")
 	T := g4T
 	if st.expanded == nil {
-		st.expanded, st.drafts = map[string]bool{}, map[string]string{}
+		st.expanded, st.drafts = map[string]bool{}, map[string]*g3NumDraft{}
 		st.cfg.Rules, st.edit.Rules = map[string][]api.HKRule{}, map[string][]api.HKRule{}
 	}
 	if !st.asked && a.client != nil {
 		st.asked = true
 		a.hkLoad(st)
 	}
-	if !st.loaded {
-		sgSpinner(c, p, 26)
-		return
-	}
 	cfg := &st.edit
-	totalRules := 0
-	for _, ev := range cfg.Events {
-		totalRules += len(cfg.Rules[ev])
+	count := ""
+	if n := len(cfg.Events); n > 0 {
+		count = strconv.Itoa(n)
 	}
-
 	sgStack(c, func() {
-		// Header
-		sgToolbar(c, func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(sgChipIconX).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				if len(cfg.Events) == 0 {
-					g4Sm(c, T("settings.hooks.noHooks", "No hooks configured"), p.MutedForeground)
-				} else {
-					g4Sm(c, T("settings.hooks.hooksCount", "", "count", len(cfg.Events)), p.MutedForeground)
+		sGroupActs(c.Key("hooks"), p, T("settings.hooks.title", "Hooks"), count, func() {
+			if st.dirty {
+				if sActText(c.Key("discard"), p, btnGhost, nil, T("hooks.discard", "Discard"), false) {
+					st.edit, st.dirty = st.cfg.Clone(), false
 				}
-				if totalRules > 0 {
-					g4Sm(c, "("+i18n.Counted(strconv.Itoa(totalRules), T("settings.hooks.rules", "rule(s)"))+")", p.MutedForeground)
+				if sActText(c.Key("save"), p, btnPrimary, nil, T("hooks.save", "Save"), st.saving) {
+					a.hkSave(st)
 				}
-			})
-			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Shrink(0).Children(func() {
-				if st.dirty {
-					if g4Btn(c.Key("hk-discard"), p, g4B{v: g4Outline, sm: true, px: 9.75, label: "Discard"}).Clicked() {
-						st.edit, st.dirty = st.cfg.Clone(), false
-					}
-					o := g4B{v: g4Primary, sm: true, px: 9.75, label: "Save", disabled: st.saving}
-					if st.saving {
-						o.icon, o.spin, o.iconSize, o.px, o.gap = siLoaderCircle, true, 13, 8.45, 8.125
-					}
-					if g4Btn(c.Key("hk-save"), p, o).Clicked() {
-						a.hkSave(st)
-					}
-				}
-				if g4Btn(c.Key("hk-reload"), p, g4B{v: g4Outline, sm: true, icon: siHKRefreshCw, gap: 8.125, spin: st.reloading,
-					label: T("settings.hooks.reload", "Reload"), disabled: st.reloading}).Clicked() {
-					a.hkReload(st)
-				}
-				if g4Btn(c.Key("hk-open"), p, g4B{v: g4Outline, sm: true, icon: siHKFolderOpen, gap: 8.125,
-					label: T("settings.hooks.openFile", "Open Config"), disabled: st.path == ""}).Clicked() {
-					openExternal("file://" + st.path)
-				}
-			})
+			}
+			if sAct(c.Key("reload"), p, siHKRefreshCw, T("settings.hooks.reload", "Reload")) {
+				a.hkReload(st)
+			}
+			if st.path != "" && sAct(c.Key("open"), p, siHKFolderOpen, T("settings.hooks.openFile", "Open hooks.json")) {
+				openExternal("file://" + st.path)
+			}
+		}, func() {
+			if !st.loaded {
+				sLoadingRow(c, p)
+				return
+			}
+			if len(cfg.Events) == 0 {
+				sEmptyRow(c, p, T("settings.hooks.noHooks", "No hooks yet"), T("settings.hooks.noHooksHint", ""))
+			}
+			for _, ev := range cfg.Events {
+				a.hkEvent(c.Key("ev-"+ev), p, st, ev)
+			}
+			a.hkAddEvent(c, p, st)
 		})
-
-		// Protocol hint, and the config file's path under it: text in line
-		// with the cards' text.
-		sgInset(c, func() {
-			g4Xs(c, T("settings.hooks.protocol", ""), p.MutedForeground)
-			if st.path != "" {
-				ui.Box(c).Padding(sgCodePadY, sgCodePadX).Radius(sgCodeRadius).Background(p.Muted).AlignSelf(ui.Start).Shrink(1).MinWidth(0).Children(func() {
-					g4Xs(c, st.path, p.MutedForeground).Font(theme.FontMono).MaxLines(1).Ellipsis("…")
-				})
-			}
-		}).Gap(sgFieldY)
-
-		if len(cfg.Events) == 0 {
-			sgEmpty(c, func() {
-				sgEmptyIcon(c, p, siHKWebhook, 48)
-				g4Text(c, T("settings.hooks.noHooksHint", ""), 13, dnLH(13), 0, p.MutedForeground).Margin(0, 0, sgEmptyTextY, 0)
-				g4Xs(c, T("settings.hooks.addHooksHint", ""), p.MutedForeground)
-			})
-		} else {
-			sgList(c, func() {
-				for _, ev := range cfg.Events {
-					a.hkEventCard(c.Key("ev-"+ev), p, st, ev)
-				}
-			})
-		}
-
-		// Add hook event
-		var avail []string
-		for _, h := range hkEvents {
-			if _, ok := cfg.Rules[h.value]; !ok {
-				avail = append(avail, h.value)
-			}
-		}
-		if len(avail) > 0 {
-			if st.newEvent != "" && !hkHas(avail, st.newEvent) {
-				st.newEvent = ""
-			}
-			sgToolbar(c, func() {
-				ui.Box(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-					if v, ok := a.hkEventSelect(c, p, st, avail); ok {
-						st.newEvent = v
-					}
-				})
-				if g4Btn(c.Key("hk-add-event"), p, g4B{v: g4Outline, sm: true, icon: siHKPlus, gap: 8.125,
-					label: T("settings.hooks.addHookEvent", "Add Hook Event"), disabled: st.newEvent == ""}).Clicked() && st.newEvent != "" {
-					ev := st.newEvent
-					if _, ok := cfg.Rules[ev]; !ok {
-						cfg.Events = append(cfg.Events, ev)
-						cfg.Rules[ev] = []api.HKRule{}
-					}
-					hkTouch(st)
-					st.newEvent = ""
-					st.expanded[ev] = true
-				}
-			})
-		}
+		sgInset(c, func() { sDesc(c, p, T("settings.hooks.protocol", ""), 0) })
 	})
 
 	a.g4Modal(c, p, "hk-delete", &st.del, true, func(panel ui.Element) {
@@ -295,150 +224,69 @@ func (a *App) settingsHooks(c *ui.Context, p *theme.Palette) {
 	})
 }
 
-func hkHas(list []string, v string) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
-	}
-	return false
-}
-
 type hkChevKey struct{}
 
-// hkEventCard is renderHookEvent: Card gap-2 py-3 holding the
-// Collapsible header (chevron, event code chip, label, rules badge) and,
-// open, its rules and Add Rule.
-func (a *App) hkEventCard(c *ui.Context, p *theme.Palette, st *hkState, ev string) {
-	T := g4T
-	open := st.expanded[ev]
-	rules := st.edit.Rules[ev]
-	sCard(c, p, func() {
-		ui.Column(c).Children(func() {
-			h := ui.ButtonBase(c.Key("hk-trig")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgInlineX).Label(ev)
-			rot := float32(0)
-			if open {
-				rot = 180
-			}
-			rot = fadeValue(h, hkChevKey{}, rot, hoverDuration)
-			h.Children(func() {
-				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).MinWidth(0).Shrink(1).Children(func() {
-					ui.Icon(c, siHKChevronDown).Size(14, 14).TextColor(p.Foreground).Rotate(rot)
-					ui.Box(c).Padding(sgChipPadY, sgCodePadX).Radius(sgCodeRadius).Background(p.Muted).Children(func() {
-						g4Text(c, ev, textXs, 13, 600, p.Foreground).Font(theme.FontMono).MaxLines(1)
-					})
-					g4Sm(c, hkLabel(ev), p.MutedForeground).MaxLines(1)
-				})
-				g4Badge(c, p, g4BadgeSecondary, i18n.Counted(strconv.Itoa(len(rules)), T("settings.hooks.rules", "rule(s)")), nil)
-			})
-			if h.Clicked() {
-				st.expanded[ev] = !open
-			}
-			if !open {
-				return
-			}
-			ui.Column(c).Padding(sgStackY, 0, 0, 0).Gap(sgFieldY).Children(func() {
-				ui.Column(c).Gap(sgFieldY).Children(func() {
-					for ri := range rules {
-						a.hkRule(c.Key(strconv.Itoa(ri)), p, st, ev, ri)
-					}
-				})
-				if g4Btn(c.Key("hk-add-rule"), p, g4B{v: g4Outline, sm: true, icon: siHKPlus, gap: 8.125, fs: textXs,
-					label: T("settings.hooks.addRule", "Add Rule")}).AlignSelf(ui.Start).Clicked() {
-					st.edit.Rules[ev] = append(st.edit.Rules[ev], api.HKRule{Matcher: hkStr(".*"), Hooks: []api.HKCommand{}})
-					hkTouch(st)
-				}
-			})
-		})
-	})
-}
+// hkTimeoutMax is the longest a command can be given here, in seconds.
+const hkTimeoutMax = 3600
 
 func hkStr(s string) *string { return &s }
 
-// hkInput is Input className="h-8 text-xs font-mono": the density's
-// 29.25 control at md:text-sm, in the mono face when mono.
-func hkInput(c *ui.Context, p *theme.Palette, v *string, placeholder string, mono bool) ui.Element {
-	in := g4Input(c, p, v, placeholder)
-	if mono {
-		in.Font(theme.FontMono)
-	}
-	return in
-}
-
-// hkTrash is the ghost size="icon" h-7 w-7 delete button: Trash2 12 in
-// muted-foreground, red-500 on hover.
-func hkTrash(c *ui.Context, p *theme.Palette, label string) bool {
-	d := ui.ButtonBase(c).Size(sgIconBtn, sgIconBtn).Radius(sgCodeRadius).Center().Label(label).Shrink(0)
-	fg := p.MutedForeground
-	if d.Hovered() {
-		fg = g4Red500
-		d.Background(hoverFill(p))
-	}
-	d.Transition(colorFade(hoverDuration))
-	d.Children(func() { ui.Icon(c, siHKTrash2).Size(13, 13).TextColor(fadeColor(d, g4BtnFgKey{}, fg, hoverDuration)) })
-	return d.Clicked()
-}
-
-// hkRule is renderRule: the matcher with its hint, the commands badge
-// and delete, the commands, and Add Command.
+// hkRule is one rule: what it is for, where the event has something to
+// match, and the commands it runs.
 func (a *App) hkRule(c *ui.Context, p *theme.Palette, st *hkState, ev string, ri int) {
 	T := g4T
 	rule := &st.edit.Rules[ev][ri]
 	hint := hkHint(ev)
+	matcher := ".*"
+	if rule.Matcher != nil {
+		matcher = *rule.Matcher
+	}
+	del := func() {
+		if sItemDel(c.Key("del-rule"), p, siHKTrash2, T("settings.hooks.deleteRule", "Delete rule"), 1) {
+			st.delT = hkDelTarget{rule: true, ev: ev, ri: ri}
+			st.del.open = true
+		}
+	}
 	ui.Column(c).Gap(sgNestGap).Padding(sgNestPad).Border(sgRule, p.Border).Radius(sgNestRadius).Children(func() {
 		ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				var in ui.Element
-				if rule.Matcher != nil {
-					in = hkInput(c.Key("matcher"), p, rule.Matcher, T("settings.hooks.matcher", ""), true)
-				} else {
-					// A rule without one shows ".*" and keeps none until edited.
-					m := ".*"
-					in = hkInput(c.Key("matcher"), p, &m, T("settings.hooks.matcher", ""), true)
-					if m != ".*" || in.Changed() {
-						rule.Matcher = hkStr(m)
-					}
-				}
-				if in.Changed() {
-					hkTouch(st)
-				}
-				if hint != "" {
-					g4Xs(c, T("settings.hooks.matcherHint", "")+": "+hint, p.MutedForeground).Margin(sgChipGap, 0, 0, 0)
-				}
-			})
-			g4Badge(c, p, g4BadgeSecondary, i18n.Counted(strconv.Itoa(len(rule.Hooks)), T("settings.hooks.commands", "command(s)")), nil)
-			if hkTrash(c.Key("del-rule"), p, T("settings.hooks.deleteRule", "Delete Rule")) {
-				st.delT = hkDelTarget{rule: true, ev: ev, ri: ri}
-				st.del.open = true
+			label := T("settings.hooks.everyTime", "Every time")
+			// An event with nothing to match runs the rules that match "".
+			match := hint != "" || matcher != "" && matcher != ".*"
+			if match {
+				label = T("settings.hooks.matcher", "Matches")
 			}
-		})
-		// Commands
-		ui.Column(c).Gap(sgChipGap).Padding(0, 0, 0, sgIconX).Children(func() {
-			if len(rule.Hooks) == 0 {
-				g4Xs(c, T("settings.hooks.noCommands", ""), p.MutedForeground).Italic().Padding(sgCodePadY, 0)
+			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Shrink(0)
+			if !match {
+				ui.Box(c).Grow(1)
+				del()
 				return
 			}
-			for ci := range rule.Hooks {
-				a.hkCommand(c.Key("cmd"+strconv.Itoa(ci)), p, st, ev, ri, ci)
+			m := matcher
+			in := g4Input(c.Key("matcher"), p, &m, hint).Font(theme.FontMono).Label(T("settings.hooks.matcherHint", "")).
+				Tooltip(T("settings.hooks.matcherHint", "")).Grow(1).Shrink(1).MinWidth(0)
+			if in.Changed() && m != matcher {
+				rule.Matcher = hkStr(m)
+				hkTouch(st)
 			}
+			del()
 		})
-		if g4Btn(c.Key("add-cmd"), p, g4B{v: g4Ghost, sm: true, icon: siHKPlus, gap: 8.125, fs: textXs,
-			label: T("settings.hooks.addCommand", "Add Command")}).AlignSelf(ui.Start).Clicked() {
-			to, on := 10000, true
-			rule.Hooks = append(rule.Hooks, api.HKCommand{Type: "command", Command: "", Timeout: &to, Enabled: &on})
+		for ci := range rule.Hooks {
+			a.hkCommand(c.Key("cmd"+strconv.Itoa(ci)), p, st, ev, ri, ci)
+		}
+		if hkAdd(c.Key("add-cmd"), p, T("settings.hooks.addCommand", "Add command"), 0) {
+			rule.Hooks = append(rule.Hooks, hkNewCommand())
 			hkTouch(st)
 		}
 	})
 }
 
-// hkCommand is renderCommand: Terminal, the command, the timeout
-// NumberField, the enabled Switch and delete, on bg-muted/30.
+// hkCommand is a rule's command: what to run, how long it may take, and
+// whether it runs.
 func (a *App) hkCommand(c *ui.Context, p *theme.Palette, st *hkState, ev string, ri, ci int) {
 	T := g4T
 	cmd := &st.edit.Rules[ev][ri].Hooks[ci]
-	ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Padding(sgIconX).Radius(sgCodeRadius).Background(p.Muted.Alpha(0.3)).Children(func() {
-		ui.Icon(c, siHKTerminal).Size(14, 14).TextColor(p.MutedForeground).Shrink(0)
-		in := hkInput(c.Key("command"), p, &cmd.Command, T("settings.hooks.commandHint", ""), true).Grow(1).Shrink(1).MinWidth(0)
+	ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
+		in := g4Input(c.Key("command"), p, &cmd.Command, T("settings.hooks.commandHint", "")).Font(theme.FontMono).Grow(1).Shrink(1).MinWidth(0)
 		if in.Changed() {
 			hkTouch(st)
 		}
@@ -447,185 +295,121 @@ func (a *App) hkCommand(c *ui.Context, p *theme.Palette, st *hkState, ev string,
 			timeout = *cmd.Timeout
 		}
 		key := fmt.Sprintf("%s/%d/%d", ev, ri, ci)
-		if v, ok := hkNumberField(c.Key("timeout"), p, st, key, timeout, 1); ok {
-			cmd.Timeout = &v
-			hkTouch(st)
+		d := st.drafts[key]
+		if d == nil {
+			d = &g3NumDraft{}
+			st.drafts[key] = d
 		}
+		sNumUnit(c.Key("timeout"), p, T("settings.network.seconds", "seconds"), hkTimeoutMax, func() ui.Element {
+			var in ui.Element
+			label := T("settings.hooks.timeout", "Timeout")
+			if v, ok := g3NumberInputStyled(c.Key("n"), p, d, float64(timeout)/1000, .001, hkTimeoutMax, false, false,
+				func(e ui.Element) { in = e.Label(label).Tooltip(label) }); ok {
+				ms := int(math.Round(v * 1000))
+				cmd.Timeout = &ms
+				hkTouch(st)
+			}
+			return in
+		})
 		on := cmd.Enabled == nil || *cmd.Enabled
 		if sSwitch(c.Key("enabled"), p, T("settings.hooks.enabled", "Enabled"), on) {
 			v := !on
 			cmd.Enabled = &v
 			hkTouch(st)
 		}
-		if hkTrash(c.Key("del-cmd"), p, T("settings.hooks.deleteCommand", "Delete Command")) {
+		if sItemDel(c.Key("del-cmd"), p, siHKTrash2, T("settings.hooks.deleteCommand", "Delete command"), 1) {
 			st.delT = hkDelTarget{ev: ev, ri: ri, ci: ci}
 			st.del.open = true
 		}
 	})
 }
 
-// hkNumberField is NumberField className="w-20 h-8": a typed draft that
-// applies once complete and in range, clamped (or reverted when empty)
-// on blur or Enter.
-func hkNumberField(c *ui.Context, p *theme.Palette, st *hkState, key string, value, lo int) (int, bool) {
-	shown := strconv.Itoa(value)
-	d, ok := st.drafts[key]
-	if !ok || st.numFocus != key {
-		d = shown
-	}
-	in := g4Input(c, p, &d, "").Width(65).Shrink(0).Tooltip(g4T("settings.hooks.timeout", "Timeout (ms)"))
-	st.drafts[key] = d
-	out, changed := value, false
-	parse := func(s string) (int, bool) {
-		n, err := strconv.Atoi(strings.TrimSpace(s))
-		return n, err == nil
-	}
-	if in.Changed() {
-		if n, ok := parse(d); ok && n >= lo && n != value {
-			out, changed = n, true
+// hkAddEvent is the group's last row: the events nothing runs at yet.
+// Choosing one adds it with a rule to fill in.
+func (a *App) hkAddEvent(c *ui.Context, p *theme.Palette, st *hkState) {
+	cfg := &st.edit
+	var opts []selOpt
+	for _, h := range hkEvents {
+		if _, ok := cfg.Rules[h.value]; !ok {
+			opts = append(opts, selOpt{h.value, hkLabel(h.value)})
 		}
 	}
-	if n, ok := x2NumStepped(in, float64(lo), x2Inf, func(s string) { st.drafts[key] = s }); ok && int(n) != value { // x2_numstep.go
-		out, changed = int(n), true
+	if len(opts) == 0 {
+		return
 	}
-	commit := func() {
-		n, ok := parse(d)
+	sRow(c, p, g4T("settings.hooks.addHookEvent", "Add an event"), "", func() {
+		a.sw.selState("hk-event").hint = g4T("settings.hooks.selectEvent", "Choose…")
+		ev, ok := a.sw.rowSelect(c, p, "hk-event", "", opts)
 		if !ok {
-			st.drafts[key] = shown
 			return
 		}
-		n = max(n, lo)
-		st.drafts[key] = strconv.Itoa(n)
-		if n != value {
-			out, changed = n, true
-		}
-	}
-	switch {
-	case in.Focused():
-		if st.numFocus != key {
-			st.numFocus = key
-		}
-		if in.Submitted() {
-			commit()
-		}
-	case st.numFocus == key:
-		st.numFocus = ""
-		commit()
-	}
-	return out, changed
+		cfg.Events = append(cfg.Events, ev)
+		cfg.Rules[ev] = []api.HKRule{hkNewRule()}
+		st.expanded[ev] = true
+		hkTouch(st)
+	})
 }
 
-// hkEventSelect is the Select of events not yet configured: SelectTrigger
-// flex-1 h-8 text-xs with the selectEvent placeholder, its items the mono
-// event and its muted label.
-func (a *App) hkEventSelect(c *ui.Context, p *theme.Palette, st *hkState, avail []string) (string, bool) {
-	s := &a.sw
-	ss := s.selState("hk-event")
+// hkNewRule is a rule for everything, with one command to fill in.
+func hkNewRule() api.HKRule {
+	return api.HKRule{Matcher: hkStr(".*"), Hooks: []api.HKCommand{hkNewCommand()}}
+}
+
+func hkNewCommand() api.HKCommand {
+	to, on := 10000, true
+	return api.HKCommand{Type: "command", Timeout: &to, Enabled: &on}
+}
+
+// hkEvent is an event as a row: when it is, its name in hooks.json, how
+// many commands run at it. Open, its rules are under it.
+func (a *App) hkEvent(c *ui.Context, p *theme.Palette, st *hkState, ev string) {
 	T := g4T
-	trig := ui.ButtonBase(c.Key("hk-event")).Height(swControlH).Padding(0, sgInputPadX).Radius(swCardRadius).
-		Border(sgRule, p.Input).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgIconX).
-		Label(T("settings.hooks.selectEvent", "Select hook event"))
-	if p.Dark {
-		bg := p.Input.Alpha(0.3)
-		if trig.Hovered() {
-			bg = p.Input.Alpha(0.5)
-		}
-		trig.Background(bg)
+	open := st.expanded[ev]
+	rules := st.edit.Rules[ev]
+	n := 0
+	for _, r := range rules {
+		n += len(r.Hooks)
 	}
-	trig.Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			if st.newEvent == "" {
-				g4Xs(c, T("settings.hooks.selectEvent", "Select hook event"), p.MutedForeground).MaxLines(1)
-				return
-			}
-			hkEventItem(c, p, st.newEvent)
+	sgRowRule(c, p)
+	h := ui.ButtonBase(c.Key("hk-trig")).AlignItems(ui.Center).Gap(sgInlineX).Padding(sgRowPadY, sgCardPadX).MinHeight(sgRowH).Label(ev)
+	rot := float32(0)
+	if open {
+		rot = 180
+	}
+	rot = fadeValue(h, hkChevKey{}, rot, hoverDuration)
+	fg := p.MutedForeground
+	if h.Hovered() {
+		fg = p.Foreground
+	}
+	fg = fadeColor(h, fgKey{}, fg, hoverDuration)
+	h.Children(func() {
+		ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+			ui.Text(c, hkLabel(ev)).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Shrink(0)
+			ui.Text(c, ev).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 		})
-		ui.Icon(c, siChevronDown).Size(13, 13).TextColor(p.MutedForeground).Opacity(0.5)
+		ui.Text(c, strconv.Itoa(n)).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Shrink(0)
+		ui.Icon(c, siHKChevronDown).Size(13, 13).Shrink(0).TextColor(fg).Rotate(rot)
 	})
-	if trig.Clicked() {
-		ss.open = !ss.open
-		st.hl = 0
-		for i, v := range avail {
-			if v == st.newEvent {
-				st.hl = i
-			}
-		}
+	if h.Clicked() {
+		st.expanded[ev] = !open
 	}
-	picked, ok := "", false
-	shown := mpSelectShown(&ss.pres, ss.open) // mp_settings.go
-	if !shown {
-		return picked, ok
+	if !open {
+		return
 	}
-	open := ss.open
-	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
-		panel.Margin(sgMenuOffset, 0, 0, 0)
-		tw := trig.Bounds().W
-		popShadow(panel.MinWidth(max(tw+2, 104)).MaxHeight(300).Padding(sgStep4).Radius(radiusMd).Clip().
-			Background(p.Popover).Border(1, p.Border), p)
-		_, wh := c.Size()
-		ab := trig.Bounds()
-		if h := panel.Bounds().H; h > 0 {
-			ss.h = h
+	ui.Column(c).Padding(0, sgCardPadX, sgCardPadY, sgCardPadX).Gap(sgNestGap).Children(func() {
+		for ri := range rules {
+			a.hkRule(c.Key(strconv.Itoa(ri)), p, st, ev, ri)
 		}
-		if ss.h > 0 && ab.Y+ab.H+7.25+ss.h > wh {
-			ss.pres.radix(panel, open, 0, slide, 0, 1)
-		} else {
-			ss.pres.radix(panel, open, 0, -slide, 0, 0)
+		if hkAdd(c.Key("hk-add-rule"), p, T("settings.hooks.addRule", "Add rule"), sgNestPad) {
+			st.edit.Rules[ev] = append(st.edit.Rules[ev], hkNewRule())
+			hkTouch(st)
 		}
-		if open {
-			if panel.OverlayShortcut(0, ui.KeyDown) {
-				st.hl = min(st.hl+1, len(avail)-1)
-			}
-			if panel.OverlayShortcut(0, ui.KeyUp) {
-				st.hl = max(st.hl-1, 0)
-			}
-			if panel.OverlayShortcut(0, ui.KeyEnter) && st.hl < len(avail) {
-				picked, ok = avail[st.hl], true
-				ss.open = false
-			}
-		}
-		panel.Children(func() {
-			ui.Scroll(c).Children(func() {
-				for i, v := range avail {
-					it := ui.ButtonBase(c.Key(v)).Padding(sgMenuItemPadY, sgMenuCheckX, sgMenuItemPadY, sgMenuItemPadX).Radius(radiusSm).AlignItems(ui.Center).Justify(ui.Start).Label(v)
-					if i < len(avail)-1 {
-						it.Margin(0, 0, sgStep2, 0)
-					}
-					if it.Hovered() {
-						st.hl = i
-					}
-					hi := float32(0.15)
-					if p.Dark {
-						hi = 0.25
-					}
-					if st.hl == i {
-						it.Background(p.Primary.Alpha(hi))
-					}
-					it.Transition(colorFade(hoverDuration))
-					it.Children(func() {
-						hkEventItem(c, p, v)
-						if v == st.newEvent {
-							ui.Icon(c, siCheck).Size(13, 13).TextColor(p.MutedForeground).Absolute().Right(6.5).Top(4.875)
-						}
-					})
-					if it.Clicked() && open {
-						picked, ok = v, true
-						ss.open = false
-					}
-				}
-			})
-		})
 	})
-	if open && !shown {
-		ss.open = false
-	}
-	return picked, ok
 }
 
-// hkEventItem is an item's text: the mono event, then its muted label.
-func hkEventItem(c *ui.Context, p *theme.Palette, ev string) {
-	ui.Row(c).AlignItems(ui.Center).Gap(sgStackY).MinWidth(0).Children(func() {
-		g4Xs(c, ev, p.Foreground).Font(theme.FontMono).MaxLines(1)
-		g4Xs(c, hkLabel(ev), p.MutedForeground).MaxLines(1)
-	})
+// hkAdd is a quiet "add" at the end of a list, its icon in line with the
+// fields above it, inset from where it is put.
+func hkAdd(c *ui.Context, p *theme.Palette, label string, inset float32) bool {
+	return mgBtn(c, p, btnOpt{V: btnGhost, Sm: true, Icon: siHKPlus, Label: label}).AlignSelf(ui.Start).
+		Margin(0, 0, 0, inset-sgButtonSmX).Clicked()
 }

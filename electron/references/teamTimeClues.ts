@@ -158,7 +158,7 @@ async function readTeamPostClues(db: DatabaseService, post: TeamPostForClues, me
         // A renamed channel is reflected on the rows the post already had.
         if (clues.length) sqlite.prepare('UPDATE team_time_clues SET channel_title=? WHERE message_id=?').run(channelTitle, post.id);
         rememberTimeClueIndexState(db, stateKey(post.id), hash, parser);
-    })();
+    }).immediate();
     return { count: clues.length, hasMore, parser };
 }
 
@@ -168,7 +168,7 @@ export function forgetTeamMessageClues(db: DatabaseService, messageId: string): 
         sqlite.prepare('DELETE FROM time_clue_seen WHERE clue_id IN (SELECT id FROM team_time_clues WHERE message_id=?)').run(messageId);
         sqlite.prepare('DELETE FROM team_time_clues WHERE message_id=?').run(messageId);
         sqlite.prepare('DELETE FROM time_clue_index_state WHERE message_id=?').run(`team:${messageId}`);
-    })();
+    }).immediate();
 }
 
 /** Leaving the team: its posts are out of reach, so the clues pointing at them go too. */
@@ -178,7 +178,7 @@ export function forgetAllTeamClues(db: DatabaseService): void {
         sqlite.prepare('DELETE FROM time_clue_seen WHERE clue_id IN (SELECT id FROM team_time_clues)').run();
         sqlite.prepare('DELETE FROM team_time_clues').run();
         sqlite.prepare("DELETE FROM time_clue_index_state WHERE message_id LIKE 'team:%'").run();
-    })();
+    }).immediate();
 }
 
 const coversRange = 'c.date<? AND COALESCE(c.end_date,c.date)>=?';

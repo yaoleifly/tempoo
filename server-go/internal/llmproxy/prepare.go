@@ -407,6 +407,13 @@ func proxyBaseURL(typ string, v any) (string, bool) {
 	return or("https://api.openai.com/v1")
 }
 
+// ProviderBaseURL is a provider's own OpenAI-compatible address: the one set
+// on it, else its type's.
+func ProviderBaseURL(typ, baseURL string) string {
+	b, _ := proxyBaseURL(typ, baseURL)
+	return b
+}
+
 // aihubmixOpenAIBase is resolveAihubmixOpenAIBaseURL (shared/lib/aihubmix.ts).
 func aihubmixOpenAIBase(b string) string {
 	n := strings.TrimRight(jsonx.TrimJS(b), "/")

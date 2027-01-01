@@ -7,6 +7,7 @@ package app
 
 import (
 	"encoding/json"
+	"strings"
 	"sync"
 	"time"
 
@@ -71,8 +72,11 @@ type artTermState struct {
 	copyReq    bool
 	copyClear  bool // let go of the selection once copied (artTermClipKey)
 	pasteReq   bool
-	metrics    artTermMetrics
-	close      artTermCloseAsk // ux60_term_close.go
+	// gridFocused: a session's screen has the keyboard, as of the last
+	// frame that built the tab (artTermCloseFocused).
+	gridFocused bool
+	metrics     artTermMetrics
+	close       artTermCloseAsk // ux60_term_close.go
 	// agentWant asks for the herdr agent's own terminal (hd_term.go) once
 	// the sessions are loaded: a load starts by clearing active.
 	agentWant bool
@@ -612,29 +616,42 @@ const artTermTextNudge = 0.5
 // artTermToolbar is the session strip: tabs, +, status and Restart.
 func (a *App) artTermToolbar(c *ui.Context, p *theme.Palette, s *artState, active *artTermSession, agent *hdtPane, agentName string) {
 	st := &s.term
+	st.gridFocused = false // the grid, built after this, says so again
 	// h-9 is 29.25; Chromium snaps its bottom edge down to the device pixel
 	// and the native layout rounds it up, so 29 lands the border where it does.
-	ui.Row(c.Key("art-term-bar")).FillWidth().Height(29).Shrink(0).Padding(0, 3.25).AlignItems(ui.Center).
+	ui.Row(c.Key("art-term-bar")).FillWidth().Height(29).Shrink(0).Padding(0, 4).Gap(2).AlignItems(ui.Center).
 		Background(p.Muted.Alpha(0.3)).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(1.625).Clip().Children(func() {
-			if agent != nil {
-				a.artHdAgentTab(c.Key("tt-agent"), p, s, agent, agentName) // hd_term.go
-			}
-			if !a.artReady() {
-				return // a herdr chat's agent alone (hd_term.go)
-			}
+		tabsArea := ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(2)
+		tabCount := len(st.sessions)
+		if agent != nil {
+			tabCount++
+		}
+		stripW := max(0, tabsArea.LayoutBounds().W-26)
+		tabsArea.Children(func() {
 			var kill string
-			for _, ss := range st.sessions {
-				if a.artTermTabButton(c.Key("tt-"+ss.id), p, ss, ss == active) {
-					kill = ss.id
-				}
-			}
+			ui.ScrollHorizontal(c.Key("tt-scroll")).Scrollbars(false).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).AlignItems(ui.Center).Gap(2).Children(func() {
+					if agent != nil {
+						a.artHdAgentTab(c.Key("tt-agent"), p, s, agent, agentName) // hd_term.go
+					}
+					if !a.artReady() {
+						return // a herdr chat's agent alone (hd_term.go)
+					}
+					for _, ss := range st.sessions {
+						if a.artTermTabButton(c.Key("tt-"+ss.id), p, ss, ss == active, stripW, tabCount) {
+							kill = ss.id
+						}
+					}
+				})
+			})
 			if kill != "" {
 				a.artTermAskClose(s, kill) // ux60_term_close.go
 			}
-			label := i18n.T("artifactsUi.newTerminal", "New Terminal")
-			if artTermGhostBtn(c.Key("tt-plus"), p, artTIPlus, label) {
-				a.artTermCreate(s)
+			if a.artReady() {
+				label := i18n.T("artifactsUi.newTerminal", "New Terminal")
+				if artTermGhostBtn(c.Key("tt-plus"), p, artTIPlus, label, kbLabel(artTermNewKey())) {
+					a.artTermCreate(s)
+				}
 			}
 		})
 		if active == nil {
@@ -646,7 +663,7 @@ func (a *App) artTermToolbar(c *ui.Context, p *theme.Palette, s *artState, activ
 			case artTermConnected:
 				dot, label = ui.RGB(0x22, 0xc5, 0x5e), i18n.T("artifactsUi.connected", "Connected")
 			case artTermConnecting:
-				label = i18n.T("artifactsUi.connecting", "Connecting...")
+				label = i18n.T("artifactsUi.connecting", "Connecting…")
 				dot = ui.RGB(0xea, 0xb3, 0x08) // yellow-500
 			}
 			ui.Box(c).Size(4.875, 4.875).Radius(4.875).Background(dot).Shrink(0)
@@ -660,16 +677,26 @@ func (a *App) artTermToolbar(c *ui.Context, p *theme.Palette, s *artState, activ
 }
 
 // artTermTabButton is one session tab; it reports a click on its X.
-func (a *App) artTermTabButton(c *ui.Context, p *theme.Palette, ss *artTermSession, active bool) bool {
+func (a *App) artTermTabButton(c *ui.Context, p *theme.Palette, ss *artTermSession, active bool, stripW float32, tabCount int) bool {
 	st := &a.artS().term
-	b := ui.ButtonBase(c).Height(19.5).MaxWidth(120).Shrink(0).Padding(3.25, 6.5).Gap(3.25).AlignItems(ui.Center).
-		Radius(radiusMd).Label(artTermName(ss.name))
+	b := ui.ButtonBase(c).Height(20.5).Shrink(0).Gap(3.5).AlignItems(ui.Center).
+		Radius(999).Label(artTermName(ss.name))
+	hover := b.Hovered()
+	showX := active || hover
+	capW, _ := adaptiveTabCap(stripW, tabCount, 48, 140, 2, showX)
+	capW = b.AnimateWith("tw", capW, 150*time.Millisecond, twEaseOut)
+	b.MaxWidth(capW)
+	if showX {
+		b.Padding(0, 4, 0, 8)
+	} else {
+		b.Padding(0, 8, 0, 8)
+	}
 	fg := p.MutedForeground
 	switch {
 	case active:
 		b.Background(p.Background)
 		fg = p.Foreground
-	case b.Hovered():
+	case hover:
 		b.Background(rowHover(p))
 		fg = p.Foreground
 	}
@@ -678,37 +705,33 @@ func (a *App) artTermTabButton(c *ui.Context, p *theme.Palette, ss *artTermSessi
 		st.active = ss.id
 		st.focusReq = true
 	}
-	hover := b.Hovered()
-	killed := false
+	killed := b.MiddleClicked()
 	b.Children(func() {
 		if ss.project {
 			ui.Icon(c, piPlay).Size(8, 8).TextColor(fg).Shrink(0)
 		}
-		ui.Text(c, artTermName(ss.name)).FontSize(textXs).LineHeight(lhXs).TextColor(fg).SingleLine().Shrink(1).MinWidth(0).
+		ui.Text(c, artTermName(ss.name)).FontSize(textXs).LineHeight(lhXs).TextColor(fg).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).
 			Margin(artTermTextNudge, 0, 0, 0)
-		x := ui.ButtonBase(c.Key("x")).Size(13, 13).Shrink(0).Radius(3.25).Justify(ui.Center).AlignItems(ui.Center).
-			Label(i18n.T("artifactsUi.closeTerminal", "Close terminal"))
-		op := float32(0)
-		if active || hover {
-			op = 0.6
+		if showX {
+			x := ui.ButtonBase(c.Key("x")).Size(13, 13).Shrink(0).Radius(999).Justify(ui.Center).AlignItems(ui.Center).
+				Label(i18n.T("artifactsUi.closeTerminal", "Close terminal"))
+			if x.Hovered() {
+				x.Background(p.Muted)
+			}
+			if x.Clicked() {
+				killed = true
+			}
+			x.Children(func() { ui.Icon(c, artTIX).Size(9.5, 9.5).TextColor(fg.Alpha(0.75)) })
 		}
-		if x.Hovered() {
-			x.Background(p.Muted)
-			op = 1
-		}
-		x.Opacity(op)
-		if x.Clicked() {
-			killed = true
-		}
-		x.Children(func() { ui.Icon(c, artTIX).Size(9.75, 9.75).TextColor(fg) })
 	})
 	return killed
 }
 
 // artTermGhostBtn is a size="icon" h-7 w-7 ghost button with a 9.75 icon.
-func artTermGhostBtn(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) bool {
+// keys, its shortcut, follow the label in the tooltip.
+func artTermGhostBtn(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, keys ...string) bool {
 	b := ui.ButtonBase(c).Size(22.75, 22.75).Shrink(0).Radius(radiusXl).Justify(ui.Center).AlignItems(ui.Center).
-		Label(label).Tooltip(label)
+		Label(label).Tooltip(strings.Join(append([]string{label}, keys...), "  "))
 	if b.Hovered() {
 		b.Background(hoverFill(p))
 	}

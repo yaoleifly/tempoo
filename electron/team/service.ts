@@ -281,7 +281,7 @@ export function redeemInvite(code: string, requestedName: string, avatar: string
         );
         s.prepare('UPDATE team_invites SET used_by = ?, used_at = ? WHERE code_hash = ?').run(id, ts, row.code_hash);
     });
-    tx();
+    tx.immediate();
     audit(id, 'member.join', { name });
     const member = s.prepare('SELECT * FROM team_members WHERE id = ?').get(id) as MemberRow;
     return { token, member: rowToMember(member) };

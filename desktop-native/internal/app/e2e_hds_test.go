@@ -278,7 +278,7 @@ func hdsE2E(t *testing.T, dark bool) {
 	tt.Key(0, ui.KeyEscape)
 	e.idle(400 * time.Millisecond)
 
-	for _, m := range []struct{ label, shot string }{{"More", "5-more"}, {"New tab", "6-newtab"}, {"This Mac", "7-host"}} {
+	for _, m := range []struct{ label, shot string }{{"Filter", "5-more"}, {"New tab", "6-newtab"}, {"This Mac", "7-host"}} {
 		click(m.label)
 		e.idle(500 * time.Millisecond)
 		shot(t, tt, name(m.shot))
@@ -287,6 +287,8 @@ func hdsE2E(t *testing.T, dark bool) {
 	}
 
 	// The chip, not the group header of the same name: the chips come first.
+	a.post(func() { a.hdsSetWsStyle(hdsWsChips) })
+	e.idle(300 * time.Millisecond)
 	if all := tt.FindAll("herdr"); len(all) > 0 {
 		c := all[0]
 		tt.ClickAt(c.X+c.W/2, c.Y+c.H/2)

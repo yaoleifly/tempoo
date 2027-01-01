@@ -1,7 +1,7 @@
 // The paired computers, as menu items: pick one to drive its Alma, or pair
 // one more. Each place that has room for it (the chat list's title on a
 // phone, a button in an iPad's sidebar, the personal home's header) hands
-// in where "Add a Device" goes.
+// in where "Add a device" goes.
 
 import SwiftUI
 
@@ -40,7 +40,7 @@ struct MacSwitcherItems: View {
                 Label("All Computers", systemImage: "square.stack")
             }
         }
-        Button(action: onAdd) { Label("Add a Device", systemImage: "plus") }
+        Button(action: onAdd) { Label("Add a device", systemImage: "plus") }
         if showsRoute, let route = app.shownRoute {
             Section { Label { Text(route.spoken(app.shownRoad)) } icon: { Image(systemName: route.symbol(app.shownRoad)) } }
         }

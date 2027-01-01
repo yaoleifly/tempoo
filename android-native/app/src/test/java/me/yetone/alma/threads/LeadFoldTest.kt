@@ -27,7 +27,20 @@ class LeadFoldTest {
         assertEquals(listOf("lead:0:2", "other:0:0"), ids(ThreadGrouping.foldLeads(n, { true }, null)))
         assertEquals(ids(n), ids(ThreadGrouping.foldLeads(n, { false }, null)))
         // Only the inner Lead folded.
-        assertEquals(listOf("lead:0:2", "k1:1:1", "k2:1:0", "other:0:0"), ids(ThreadGrouping.foldLeads(n, { it == "k1" }, null)))
+        assertEquals(listOf("lead:0:2", "k1:1:1", "k2:1:0", "other:0:0"), ids(ThreadGrouping.foldLeads(n, { it.thread.id == "k1" }, null)))
+    }
+
+    /** A routine's run you wrote in sits under its conversation, in sight even
+     *  with "fold a Lead's chats" on (X: @bxgz233). */
+    @Test fun aRunYouWroteInStartsInSight() {
+        val run = ChatThread.from(JsonValue.of(
+            "id" to "run", "metadata" to mapOf("isCron" to true, "cronFor" to "home", "cronFollowUp" to true),
+        ))!!
+        val n = ThreadGrouping.nested(listOf(run, t("home"), t("lead"), t("k1", "lead")))
+        assertEquals(listOf("home:0:1", "run:1:0", "lead:0:1", "k1:1:0"), ids(n))
+        assertEquals(listOf("lead"), n.filter { it.isLead }.map { it.thread.id })
+        assertEquals(listOf("home:0:1", "run:1:0", "lead:0:1"), ids(ThreadGrouping.foldLeads(n, { it.isLead }, null)))
+        assertEquals(listOf("home:0:1", "lead:0:1"), ids(ThreadGrouping.foldLeads(n, { true }, null)))
     }
 
     @Test fun keepsTheOpenChatAndItsLeads() {

@@ -205,4 +205,29 @@ class ScreenPhoneFitTest {
         assertNull(parseFitCanvas("garbage", window))
         assertNull(parseFitCanvas("20x800@411x914", window))
     }
+
+    /** Each window keeps its own room: a fold closed and opened, turned.
+     *  One kept only the last, and each fold's first socket asked with
+     *  nothing, showing the computer's own screen first. */
+    @Test fun remembersARoomForEachWindow() {
+        val folded = androidx.compose.ui.unit.IntSize(411, 914)
+        val open = androidx.compose.ui.unit.IntSize(841, 701)
+        val turned = androidx.compose.ui.unit.IntSize(914, 411)
+        // The old single entry still reads.
+        var v = withFitCanvas("395x800@411x914", Size(825f, 650f), open)
+        assertEquals("825x650@841x701;395x800@411x914", v)
+        assertEquals(Size(395f, 800f), parseFitCanvas(v, folded))
+        assertEquals(Size(825f, 650f), parseFitCanvas(v, open))
+        assertNull(parseFitCanvas(v, turned))
+        // A window noted again takes the front, once.
+        v = withFitCanvas(v, Size(395f, 780f), folded)
+        assertEquals("395x780@411x914;825x650@841x701", v)
+        // A bad entry goes; the oldest go past the cap.
+        v = withFitCanvas("garbage;$v", Size(880f, 380f), turned)
+        assertEquals("880x380@914x411;395x780@411x914;825x650@841x701", v)
+        for (w in 1..10) v = withFitCanvas(v, Size(300f, 300f + w), androidx.compose.ui.unit.IntSize(320, 600 + w))
+        assertEquals(ScreenFitPhone.REMEMBERED_WINDOWS, v.split(";").size)
+        assertEquals(Size(300f, 310f), parseFitCanvas(v, androidx.compose.ui.unit.IntSize(320, 610)))
+        assertNull(parseFitCanvas(v, folded))
+    }
 }

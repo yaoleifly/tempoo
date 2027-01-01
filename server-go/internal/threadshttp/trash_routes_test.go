@@ -168,7 +168,12 @@ func TestTrashRestore(t *testing.T) {
 		}
 	}
 	conn.Close()
+	var archived []string
+	f.svc.ArchiveSoon = func(id string) { archived = append(archived, id) }
 	got := routetest.Obj(t, f.reg, "POST", "/api/trash/threads/r1/restore", "", 200)
+	if len(archived) != 1 || archived[0] != "r1" { // its archive went with the delete
+		t.Fatalf("archived %v", archived)
+	}
 	var ws, aws, app sql.NullString
 	var gen int
 	var title, meta string
@@ -304,6 +309,8 @@ func TestTrashPurge(t *testing.T) {
 	exec(t, f.db, `INSERT INTO workspaces (id, path, name, is_session, show_in_list, created_at, updated_at) VALUES ('s1', ?, 'c', 1, 0, ?, ?)`, dir, trashAt, trashAt)
 	f.entry(t, "p0", "", trashAt, "{}")
 	f.entry(t, "p1", "s1", trashAt, "{}")
+	var forgot []string
+	f.svc.ArchiveForget = func(ids ...string) { forgot = append(forgot, ids...) }
 	routetest.Want(t, f.reg, "DELETE", "/api/trash/threads/p0", "", 204)
 	if got := jsonx.MarshalString(routetest.Want(t, f.reg, "DELETE", "/api/trash/threads/p0", "", 404)); got != `{"error":"Deleted thread not found"}` {
 		t.Fatal(got)
@@ -325,6 +332,9 @@ func TestTrashPurge(t *testing.T) {
 	if f.count(t, `SELECT count(*) FROM thread_trash`) != 0 || len(f.synced) != 0 {
 		t.Fatal("entries")
 	}
+	if got := strings.Join(forgot, ","); got != "p0,p1" { // the archives go with them, once each
+		t.Fatalf("archives %s", got)
+	}
 }
 
 // TestTrashSweep: entries deleted over 30 days before go, with their
@@ -345,6 +355,8 @@ func TestTrashSweep(t *testing.T) {
 	f.entry(t, "edge", "", "2026-10-27T12:00:00.000Z", "{}")
 	f.entry(t, "young", "", "2026-11-20T00:00:00.000Z", "{}")
 	f.entry(t, "oldws", "s1", "2026-01-01T00:00:00.000Z", "{}")
+	var forgot []string
+	f.svc.ArchiveForget = func(ids ...string) { forgot = append(forgot, ids...) }
 	trashSupported = false
 	if n, err := f.svc.SweepTrash(context.Background(), now); n != 1 || err != nil {
 		t.Fatalf("no Go trash: %d %v", n, err)
@@ -352,6 +364,9 @@ func TestTrashSweep(t *testing.T) {
 	trashSupported = true
 	if n, err := f.svc.SweepTrash(context.Background(), now); n != 1 || err != nil {
 		t.Fatalf("sweep: %d %v", n, err)
+	}
+	if got := strings.Join(forgot, ","); got != "old,oldws" {
+		t.Fatalf("archives %s", got)
 	}
 	var left []string
 	rows, _ := f.db.Query(`SELECT thread_id FROM thread_trash ORDER BY thread_id`)

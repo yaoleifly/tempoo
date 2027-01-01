@@ -361,6 +361,7 @@ fun HoldToTalkPanel(
     settledWords: String?,
     targets: HoldToTalkTargets,
     onSkipPolish: () -> Unit,
+    onStopWaiting: () -> Unit,
 ) {
     var mounted by remember { mutableStateOf(false) }
     // Up in the frame the hold is recognised, not one an effect asks for.
@@ -407,6 +408,9 @@ fun HoldToTalkPanel(
             return Rect(c.positionInRoot() + Offset(screen[0].toFloat(), screen[1].toFloat()), c.size.toSize())
         }
         val busy = sending || polishing
+        // The computer is still working the words out, which can take a
+        // while: Cancel stays, to stop waiting for them.
+        val stoppable = sending && !polishing && dictation.wordsAfter
         // Letting go here sends.
         val lit = aim == HoldToTalk.Aim.None && !busy
         val failed = dictation.state as? Dictation.State.Failed
@@ -426,6 +430,7 @@ fun HoldToTalkPanel(
         val domeInk by animateColorAsState(if (lit) look.domeInk else Color.White.copy(alpha = 0.85f), aimEase, label = "dome-ink")
         val bubbleFill by animateColorAsState(look.bubble.copy(alpha = look.bubble.alpha * if (aim.cancels) 0.58f else 1f), aimEase, label = "bubble")
         val buttonsAlpha by animateFloatAsState(if (busy) 0f else 1f, tween(150, easing = PanelOut), label = "hold-buttons")
+        val cancelAlpha by animateFloatAsState(if (busy && !stoppable) 0f else 1f, tween(150, easing = PanelOut), label = "hold-cancel")
         val bottomInset = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
         val topInset = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
 
@@ -474,7 +479,13 @@ fun HoldToTalkPanel(
                     when {
                         failed != null -> T(failed.message, IosFont.message, Sys.red, maxLines = 9)
                         words.isEmpty() -> T(
-                            if (dictation.state == Dictation.State.Starting) HoldToTalk.Words.starting else HoldToTalk.Words.listening,
+                            // An engine that gives its words only at the end is
+                            // still at work after letting go.
+                            when {
+                                dictation.state == Dictation.State.Starting -> HoldToTalk.Words.starting
+                                sending -> HoldToTalk.Words.sending
+                                else -> HoldToTalk.Words.listening
+                            },
                             IosFont.message, look.ink.copy(alpha = 0.45f),
                         )
                         // The newest words stay in sight: a long run shows its end.
@@ -498,13 +509,16 @@ fun HoldToTalkPanel(
                 Row(
                     Modifier.fillMaxWidth()
                         .padding(bottom = 18.dp)
-                        .padding(horizontal = maxOf(12.dp, w * 0.06f))
-                        .graphicsLayer { alpha = buttonsAlpha },
+                        .padding(horizontal = maxOf(12.dp, w * 0.06f)),
                     verticalAlignment = Alignment.Top,
                 ) {
-                    PanelButton(HoldToTalk.Words.cancel, "xmark", aim == HoldToTalk.Aim.CancelButton, "holdToTalkCancel", Modifier.weight(1f).rising(0)) { targets.cancel = place(it) }
-                    PanelButton(HoldToTalk.Words.edit, "character.cursor.ibeam", aim == HoldToTalk.Aim.EditButton, "holdToTalkEdit", Modifier.weight(1f).rising(1)) { targets.edit = place(it) }
-                    PanelButton(HoldToTalk.Words.polish, "wand.and.rays", aim == HoldToTalk.Aim.PolishButton, "holdToTalkPolish", Modifier.weight(1f).rising(2)) { targets.polish = place(it) }
+                    PanelButton(
+                        HoldToTalk.Words.cancel, "xmark", aim == HoldToTalk.Aim.CancelButton, "holdToTalkCancel",
+                        Modifier.weight(1f).rising(0).graphicsLayer { alpha = cancelAlpha }
+                            .then(if (stoppable) Modifier.pointerInput(Unit) { detectTapGestures { onStopWaiting() } } else Modifier),
+                    ) { targets.cancel = place(it) }
+                    PanelButton(HoldToTalk.Words.edit, "character.cursor.ibeam", aim == HoldToTalk.Aim.EditButton, "holdToTalkEdit", Modifier.weight(1f).rising(1).graphicsLayer { alpha = buttonsAlpha }) { targets.edit = place(it) }
+                    PanelButton(HoldToTalk.Words.polish, "wand.and.rays", aim == HoldToTalk.Aim.PolishButton, "holdToTalkPolish", Modifier.weight(1f).rising(2).graphicsLayer { alpha = buttonsAlpha }) { targets.polish = place(it) }
                 }
                 // The semicircle: the top half of an ellipse wider than the screen.
                 Box(

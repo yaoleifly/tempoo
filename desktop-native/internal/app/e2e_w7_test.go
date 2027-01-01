@@ -391,7 +391,7 @@ func TestE2EW7Pickers(t *testing.T) {
 	}
 	e.search = ""
 	for i := 0; i < 12; i++ {
-		r, ok := h.tt.Find("Embedding Model")
+		r, ok := h.tt.Find("Embedding model")
 		if ok && r.Y < 140 && r.Y > 60 {
 			break
 		}
@@ -402,7 +402,7 @@ func TestE2EW7Pickers(t *testing.T) {
 		h.tt.Scroll(600, 400, 0, dy)
 		h.settle(150 * time.Millisecond)
 	}
-	if r, ok := h.tt.Find("Embedding Model"); !ok || r.Y > 200 {
+	if r, ok := h.tt.Find("Embedding model"); !ok || r.Y > 200 {
 		t.Logf("embedding card not scrolled to: %+v %v", r, ok)
 	}
 	e.open, e.focused = true, false

@@ -67,6 +67,37 @@ describe('agy ask_question elicitation', () => {
     });
 });
 
+// agy-acp 0.5.2's ask_question: a form a question, the question as title and message.
+const agyAcp = (message: string, prop: Record<string, unknown>, key = 'q0') => ({
+    mode: 'form',
+    message,
+    requestedSchema: { type: 'object', properties: { [key]: prop }, required: [key] },
+});
+
+describe('agy-acp ask_question elicitation', () => {
+    it('shows the question once, with its options', () => {
+        const oneOf = ['Yes', 'No'].map(o => ({ const: o, title: o }));
+        const one = parseAskUserQuestionElicitation(agyAcp('Ship it?', { type: 'string', title: 'Ship it?', oneOf }))!;
+        expect(one.questions[0]).toMatchObject({ header: '', question: 'Ship it?', allowCustomAnswer: false, multiSelect: false });
+        expect(buildElicitationResponseContent(one, [{ selected: ['No'] }])).toEqual({ q0: 'No' });
+        const second = parseAskUserQuestionElicitation(
+            agyAcp('[Question 2/2] Which parts?', { type: 'array', title: 'Which parts?', items: { anyOf: oneOf } }, 'q1'),
+        )!;
+        expect(second.questions[0]).toMatchObject({ header: '', question: '[Question 2/2] Which parts?', multiSelect: true });
+        expect(buildElicitationResponseContent(second, [{ selected: ['Yes', 'No'] }])).toEqual({ q1: ['Yes', 'No'] });
+    });
+
+    it('takes a question without options as one to type an answer to', () => {
+        const parsed = parseAskUserQuestionElicitation(agyAcp('What name?', { type: 'string', title: 'What name?' }))!;
+        expect(parsed.questions).toEqual([{ header: '', question: 'What name?', multiSelect: false, allowCustomAnswer: true, options: [] }]);
+        expect(buildElicitationResponseContent(parsed, [{ selected: [], custom: 'alma' }])).toEqual({ q0: 'alma' });
+    });
+
+    it('still leaves a form of plain fields alone', () => {
+        expect(parseAskUserQuestionElicitation(agyAcp('Sign in', { type: 'string', title: 'Password' }, 'password'))).toBeNull();
+    });
+});
+
 describe('Claude AskUserQuestion elicitation', () => {
     it('keeps the const as the label and the titled description', () => {
         const parsed = parseAskUserQuestionElicitation(claudeRequest)!;

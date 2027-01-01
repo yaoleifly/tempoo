@@ -272,7 +272,7 @@ func x2TimeInput(c *ui.Context, p *theme.Palette, id any, width float32, value s
 	nseg := len(lay.segs)
 	box := ui.Row(c.Key("x2-time")).Focusable().Width(width).Shrink(0).Height(swControlH).Padding(0, 9.75).
 		Radius(swCardRadius).Border(1, p.Input).AlignItems(ui.Center).
-		Label(i18n.T("settings.memory.sleep.time", "Daily time"))
+		Label(i18n.T("settings.memory.sleep.time", "Sleep time"))
 	if p.Dark {
 		box.Background(p.Input.Alpha(0.3))
 	}

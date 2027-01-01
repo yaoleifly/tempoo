@@ -111,7 +111,7 @@ func TestHerdrSleepRow(t *testing.T) {
 	a.settingsTree = map[string]any{"general": map[string]any{"theme": "light"}}
 	a.themeSetting = "light"
 	a.showSettings("general", "")
-	tt := ui.NewTester(a.SettingsView, 980, 2600)
+	tt := ui.NewTester(a.SettingsView, 980, 3200)
 	tt.SetScale(2)
 	frames := func(n int) {
 		for i := 0; i < n; i++ {

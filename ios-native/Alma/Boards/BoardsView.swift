@@ -20,6 +20,7 @@ struct BoardsView: View {
     @State private var moving: BoardCard?
     @State private var deleting: BoardCard?
     @State private var problem: Problem?
+    @State private var showRuns = false
 
     /// Columns side by side from this width up.
     static let wideWidth: CGFloat = 640
@@ -34,7 +35,9 @@ struct BoardsView: View {
     var body: some View {
         let board = store.board
         Group {
-            if wide {
+            if showRuns, let bid = shownID {
+                BoardRunsView(boardID: bid, openChat: openChat, openSettings: { editingBoard = true })
+            } else if wide {
                 VStack(spacing: 0) {
                     ForEach(board?.syncErrors ?? [], id: \.self) { BoardIssuesErrorLine(message: $0).padding(.horizontal, Theme.Spacing.gutter) }
                     BoardColumnsView(store: store, open: open, menu: { cardMenu($0) }, add: { adding = true }, move: move)
@@ -50,6 +53,16 @@ struct BoardsView: View {
         .routeTitle(board?.name ?? String(localized: "Boards"), menuShown: !store.boards.isEmpty) { switcher }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    Haptics.selection()
+                    showRuns.toggle()
+                } label: {
+                    Image(systemName: showRuns ? "rectangle.split.3x1" : "waveform.path.ecg")
+                }
+                .accessibilityLabel(showRuns ? "Board" : "Runs")
+                .disabled(board == nil)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu("More", systemImage: "ellipsis") {
                     Button("Board Settings", systemImage: "slider.horizontal.3") { editingBoard = true }
@@ -580,6 +593,21 @@ struct BoardCardRow: View {
                 .multilineTextAlignment(.leading)
             }
             BoardChatLine(card: card)
+            if let rs = card.runSummary {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(rs.status == "running" ? Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0x8D/255, green: 0xB1/255, blue: 0x9A/255, alpha: 1) : UIColor(red: 0x62/255, green: 0x84/255, blue: 0x6D/255, alpha: 1) }) : (rs.status == "needs_you" ? Theme.Status.waiting : Theme.Text.tertiary))
+                        .frame(width: 6, height: 6)
+                    Text("\(rs.keptCount)/\(rs.totalAttempts) kept")
+                        .monospacedDigit()
+                    if let name = rs.metricName, let best = rs.bestMetric {
+                        Text("· \(name) \(String(format: "%.3g", best))\(rs.metricUnit ?? "")")
+                            .monospacedDigit()
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(Theme.Text.secondary)
+            }
             if card.column == .review, let reply = card.lastReply {
                 Text(verbatim: BoardText.plain(reply))
                     .font(.footnote)
@@ -633,9 +661,11 @@ struct BoardChatLine: View {
         }
     }
 
-    /// The turn's title says more than "Working"; the state says it for a stop.
+    /// The turn's title or live tool progress (#252) says more than "Working".
     private func detail(_ state: BoardChatState) -> String? {
-        detailed && state == .working ? card.chat?.title : nil
+        guard detailed && state == .working else { return nil }
+        if let prog = card.chat?.progress { return prog.line }
+        return card.chat?.title
     }
 
     @ViewBuilder

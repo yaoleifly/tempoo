@@ -132,6 +132,10 @@ type Facts struct {
 	// in or a bot room draws no stocking for the marker, and nobody greets a
 	// headless run.
 	ChristmasOff bool `json:"christmasOff,omitempty"`
+	// ChannelChat: a chat app answers in this thread (Telegram, Discord, …):
+	// no `alma://` links, which only Alma opens, and no Markdown links, which
+	// most channels' own rules forbid.
+	ChannelChat bool `json:"channelChat,omitempty"`
 }
 
 // withoutEvolution is turn-prompt.ts withoutEvolution: soulContext without
@@ -151,6 +155,20 @@ type Prompt struct {
 	// Once are blocks the dynamic context carries only when the history does
 	// not (turnprep.Head.Once).
 	Once []string `json:"once,omitempty"`
+}
+
+// NoTasksBlock is the tasks' once block with none open.
+const NoTasksBlock = "<active_tasks>\nACTIVE TASKS — No ongoing tasks.\n</active_tasks>"
+
+// activeTasksBlock is active-tasks.ts's: the open tasks as a once block, so a
+// list that has not changed is in the history one time and not in every turn
+// (X: @ycyc0421). A task's own text cannot end the block.
+func activeTasksBlock(prompt string) string {
+	tasks := strings.TrimLeftFunc(prompt, jsonx.IsJSSpace)
+	if tasks == "" {
+		return NoTasksBlock
+	}
+	return "<active_tasks>\n" + strings.ReplaceAll(tasks, "</active_tasks>", "&lt;/active_tasks&gt;") + "\n</active_tasks>"
 }
 
 var weekdays = [...]string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
@@ -299,7 +317,10 @@ func Assemble(f *Facts) Prompt {
 	if f.Headless {
 		sp.WriteString(head + headlessRunText + p.SecurityContext + soul + p.UserContext + skillsFirstText)
 	} else {
-		sp.WriteString(head + p.SecurityContext + soul + p.UserContext + globalConfigText + skillsFirstText + deepLinksText)
+		sp.WriteString(head + p.SecurityContext + soul + p.UserContext + globalConfigText + skillsFirstText)
+		if !f.ChannelChat {
+			sp.WriteString(deepLinksText)
+		}
 		sp.WriteString(notificationText)
 	}
 	if f.CrewCatalog != "" {
@@ -327,13 +348,13 @@ func Assemble(f *Facts) Prompt {
 	if !plain && !f.ACP {
 		moodText, once = splitMood(f.Mood.EmotionPrompt, f.Mood.FatiguePrompt, p.SelfiePrompt)
 	}
+	once = append(once, activeTasksBlock(p.ActiveTasksPrompt))
 	dynamic := dateReminder +
 		moodText +
-		p.ActiveTasksPrompt +
 		p.FileMemoryContext +
 		threadNote
 	if f.ACP {
-		return Prompt{SystemPrompt: acpHead(f, osName, scaffold, dateAwareness, soul), DynamicContext: dynamic, FileMemoryContext: p.FileMemoryContext}
+		return Prompt{SystemPrompt: acpHead(f, osName, scaffold, dateAwareness, soul), DynamicContext: dynamic, FileMemoryContext: p.FileMemoryContext, Once: once}
 	}
 	if f.InfographicEnabled && !f.Headless {
 		sp.WriteString("\n" + infographicText)
@@ -567,6 +588,7 @@ func (b *Bridge) Gather(req Request) (*Facts, error) {
 	if req.Isolated {
 		f.BotIdentityPrompt = ""
 	}
+	f.ChannelChat = answersInChannel(db, req.ThreadID)
 	f.ChristmasOff = req.Headless || noStocking(db, req.ThreadID, strings.TrimSpace(req.BotIdentityPrompt) != "")
 	if f.Platform == "windows" {
 		f.Platform = "win32"
@@ -621,13 +643,19 @@ func (b *Bridge) Gather(req Request) (*Facts, error) {
 // app (Telegram, Discord, …), or a bot room, whose members answer each
 // other. A bot anywhere but in its own DM is in a room.
 func noStocking(db *sql.DB, threadID string, bot bool) bool {
-	has := func(q string) bool {
-		var one int
-		return threadID != "" && db.QueryRow(q, threadID).Scan(&one) == nil
-	}
-	return has(`SELECT 1 FROM channel_mappings WHERE thread_id = ? LIMIT 1`) ||
-		has(`SELECT 1 FROM bot_rooms WHERE thread_id = ? LIMIT 1`) ||
-		bot && !has(`SELECT 1 FROM bots WHERE dm_thread_id = ? LIMIT 1`)
+	return answersInChannel(db, threadID) ||
+		threadHasRow(db, `SELECT 1 FROM bot_rooms WHERE thread_id = ? LIMIT 1`, threadID) ||
+		bot && !threadHasRow(db, `SELECT 1 FROM bots WHERE dm_thread_id = ? LIMIT 1`, threadID)
+}
+
+// answersInChannel: a chat app answers in this thread.
+func answersInChannel(db *sql.DB, threadID string) bool {
+	return threadHasRow(db, `SELECT 1 FROM channel_mappings WHERE thread_id = ? LIMIT 1`, threadID)
+}
+
+func threadHasRow(db *sql.DB, q, threadID string) bool {
+	var one int
+	return threadID != "" && db.QueryRow(q, threadID).Scan(&one) == nil
 }
 
 // ServeHTTP is the bridge.

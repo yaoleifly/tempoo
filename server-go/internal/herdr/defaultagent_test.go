@@ -204,3 +204,17 @@ func TestSkipPermissions(t *testing.T) {
 		}
 	}
 }
+
+// TestHerdrAgentForCodeBuddy: the CodeBuddy provider picked as the coding
+// agent opens CodeBuddy (X: @wsyfree).
+func TestHerdrAgentForCodeBuddy(t *testing.T) {
+	for _, c := range [][]string{
+		{"codebuddy", "--acp"},
+		{"/opt/homebrew/bin/codebuddy", "--acp"},
+		{"npx", "-y", "@tencent-ai/codebuddy-code@latest", "--acp"},
+	} {
+		if got := herdrAgentForAcpCommand(c[0], c[1:]); got != "codebuddy" {
+			t.Errorf("%v: %q", c, got)
+		}
+	}
+}

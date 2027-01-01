@@ -118,6 +118,7 @@ func RewindPoints(t *herdrtranscript.Transcript) ([]RewindPoint, error) {
 	}
 	points := []RewindPoint{}
 	var lastActive *float64
+	t = t.WithoutJobs()
 	_, err := eachLine(t.Path, func(line []byte, at int64) {
 		items, err := t.Parse(line, nil)
 		if err != nil {
@@ -327,11 +328,14 @@ func (x *TurnIndexes) ChatTurns(t *herdrtranscript.Transcript) ([]ChatTurn, erro
 		if size < known.size {
 			from, turns = 0, nil
 		}
+		// Only what the user said is kept, so no job is looked up and no
+		// picture stored for it.
+		words := t.Words()
 		end, err := eachLine(t.Path, func(line []byte, _ int64) {
-			if !t.MayHoldUser(line) {
+			if !words.MayHoldUser(line) {
 				return
 			}
-			items, err := t.Parse(line, nil)
+			items, err := words.Parse(line, nil)
 			if err != nil {
 				return
 			}

@@ -50,7 +50,7 @@ func TestI960DingtalkPage(t *testing.T) {
 	st := pageState[chState](&sh.a.sw, "channels")
 	st.tab = "dingtalk"
 	sh.frames(10)
-	if !sh.tt.HasText("DingTalk Bot") || sh.tt.HasText("Client ID (AppKey)") {
+	if !sh.tt.HasText("DingTalk bot") || sh.tt.HasText("Client ID (AppKey)") {
 		t.Fatalf("off: %q", sh.tt.Texts())
 	}
 	chUpdate(&sh.a.sw, "dingtalk", "enabled", true)
@@ -66,10 +66,10 @@ func TestI960DingtalkPage(t *testing.T) {
 			t.Fatalf("no %q on screen: %q", text, sh.tt.Texts())
 		}
 	}
-	for _, want := range []string{"Client ID (AppKey)", "Client Secret (AppSecret)", "User Allowlist", "Group Allowlist", "Connected"} {
+	for _, want := range []string{"Client ID (AppKey)", "Client Secret (AppSecret)", "User allowlist", "Group allowlist", "Connected"} {
 		waitText(want)
 	}
-	userChip, groupChip := "“hi” — staff-9", "“yo” — cidG=="
+	userChip, groupChip := "“hi” · staff-9", "“yo” · cidG=="
 	waitText(userChip)
 	waitText(groupChip)
 	if !sh.tt.HasText("Last message 2m ago") {

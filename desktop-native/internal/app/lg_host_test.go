@@ -288,13 +288,13 @@ func TestLegionRemoteAddProjectBrowsesRemoteComputer(t *testing.T) {
 	}, 900, 900)
 	tt.Frame()
 	lgRunUntil(t, tt, posted, "no remote project prompt", func() bool {
-		return tt.HasText("Add a project first; a squad works in its folder.") && tt.HasText("Add Project")
+		return tt.HasText("Add a project first; a squad works in its folder.") && tt.HasText("Add project")
 	})
 	if tt.HasText("local-only") {
 		t.Fatalf("local project shown when remote has none:\n%s", strings.Join(tt.Texts(), "\n"))
 	}
 
-	if err := tt.Click("Add Project"); err != nil {
+	if err := tt.Click("Add project"); err != nil {
 		t.Fatal(err)
 	}
 	lgRunUntil(t, tt, posted, "remote folder browser", func() bool {

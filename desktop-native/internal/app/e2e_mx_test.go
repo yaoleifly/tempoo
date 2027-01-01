@@ -104,7 +104,7 @@ func TestE2EMx(t *testing.T) {
 		if mem, ok := tt.Find("Memory"); ok {
 			tt.Move(mem.X+mem.W/2, mem.Y+mem.H/2)
 			tt.Advance(400 * time.Millisecond)
-			if !tt.HasText("USED MEMORIES") {
+			if !tt.HasText("Used Memories") {
 				t.Errorf("%s: memory popover not shown", scheme)
 			}
 			if !a.mxMemOpen(&a.states[id].data.Messages[1]) {

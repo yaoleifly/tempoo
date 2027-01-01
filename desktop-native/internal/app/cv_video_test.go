@@ -1,12 +1,16 @@
 package app
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
 // A video in a message plays in the chat (Discord: NIZIX): what counts
@@ -74,6 +78,11 @@ func TestCvInlineVideo(t *testing.T) {
 	if d := cvVidDoc("http://h/x.mp4"); !strings.Contains(d, `x.mp4#t=0.001`) || !strings.Contains(d, `id="p"`) {
 		t.Error("the player shows no first frame or play button before it plays")
 	}
+	// The play triangle is already optically centered in its 24x24 viewBox;
+	// an extra margin-left on #p svg double-shifts it noticeably to the right.
+	if strings.Contains(cvVidPlayCSS, "margin-left:") {
+		t.Error("cvVidPlayCSS double-shifts the play icon with margin-left")
+	}
 	// The side panel's video too: it was black until played (Discord: NIZIX).
 	if d := apVideoDoc("http://h/x.mp4"); !strings.Contains(d, `x.mp4#t=0.001`) || !strings.Contains(d, `id="p"`) || !strings.Contains(d, "window.apCmd") {
 		t.Error("the side panel's video shows no first frame or play button, or lost its commands")
@@ -139,5 +148,73 @@ func TestCvVidFull(t *testing.T) {
 	}
 	if !strings.Contains(cvVidDoc("http://h/x.mp4"), "fullscreenchange") || !strings.Contains(apVideoDoc("http://h/x.mp4"), "fullscreenchange") {
 		t.Fatal("a player page does not report full screen")
+	}
+}
+
+// A video sent from a remote herdr pane loads through apServer (same-origin,
+// with Range & HEAD forwarding) using the pane's ChatBackend even when the
+// remote backend runs on a different loopback port from a.client.
+func TestCvVidSourceRemoteHerdrProxy(t *testing.T) {
+	remoteSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/herdr/sent" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method == http.MethodHead {
+			w.Header().Set("Content-Type", "video/mp4")
+			w.Header().Set("Accept-Ranges", "bytes")
+			w.Header().Set("Content-Length", "10")
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		if r.Header.Get("Range") != "bytes=0-3" {
+			t.Errorf("Range = %q, want bytes=0-3", r.Header.Get("Range"))
+		}
+		w.Header().Set("Content-Type", "video/mp4")
+		w.Header().Set("Accept-Ranges", "bytes")
+		w.Header().Set("Content-Range", "bytes 0-3/10")
+		w.Header().Set("Content-Length", "4")
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write([]byte("ftyp"))
+	}))
+	t.Cleanup(remoteSrv.Close)
+
+	cb := herdr.NewChatBackend("hq", remoteSrv.URL)
+	a := &App{client: &api.Client{Base: "http://127.0.0.1:23001"}}
+	oldSel := hdcTestSelect
+	hdcTestSelect = func(*App) *hdcSel {
+		return &hdcSel{HostID: "hq", HostName: "hq", Remote: true, Backend: cb, Pane: herdr.ChatPane{ID: "hc:t1kc"}}
+	}
+	t.Cleanup(func() { hdcTestSelect = oldSel })
+
+	srv := &apServer{
+		base:      "http://127.0.0.1:9/tok",
+		client:    func() *api.Client { return a.client },
+		clientFor: func(u string) *api.Client { return a.apClientFor(u) },
+	}
+	sentU := hdcSentURL(hdcTestSelect(a), "/tmp/promo.mp4")
+	got := a.cvVidSource(srv, sentU)
+	want := srv.base + "/f?u=" + url.QueryEscape(sentU)
+	if got != want {
+		t.Fatalf("cvVidSource(remote herdr) = %q, want %q", got, want)
+	}
+
+	// Range GET through apServer.file reaches the remote herdr backend cleanly.
+	req := httptest.NewRequest(http.MethodGet, "/f?u="+url.QueryEscape(sentU), nil)
+	req.Header.Set("Range", "bytes=0-3")
+	rec := httptest.NewRecorder()
+	srv.file(rec, req)
+	res := rec.Result()
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusPartialContent || string(body) != "ftyp" || res.Header.Get("Content-Length") != "4" || res.Header.Get("Content-Range") != "bytes 0-3/10" {
+		t.Fatalf("range proxy: status=%d body=%q headers=%v", res.StatusCode, string(body), res.Header)
+	}
+
+	// HEAD stays HEAD.
+	hreq := httptest.NewRequest(http.MethodHead, "/f?u="+url.QueryEscape(sentU), nil)
+	hrec := httptest.NewRecorder()
+	srv.file(hrec, hreq)
+	if hrec.Code != http.StatusOK || hrec.Header().Get("Content-Length") != "10" || hrec.Body.Len() != 0 {
+		t.Fatalf("head proxy: status=%d len=%d headers=%v", hrec.Code, hrec.Body.Len(), hrec.Header())
 	}
 }

@@ -19,7 +19,7 @@ import { wslGuestFolder } from './files';
 import { listWorkspaces } from './task';
 
 /** Every kind a herdr tab can start, in menu order (desktop-native herdr.AgentKinds). */
-export const HERDR_AGENT_KINDS = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'hermes', 'agy', 'grok'] as const;
+export const HERDR_AGENT_KINDS = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'hermes', 'agy', 'grok', 'codebuddy'] as const;
 
 const TTL_MS = 60_000;
 const SHELL_TIMEOUT_MS = 6_000;
@@ -65,11 +65,14 @@ export function shellProbeScript(): string {
 function agentsInShell(): Promise<Set<string>> {
     if (process.platform === 'win32') return Promise.resolve(new Set());
     const shell = process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash');
+    // detached: no controlling terminal. An interactive shell with one that is
+    // not in front stops its whole process group, and that was this server.
+    const opts = { timeout: SHELL_TIMEOUT_MS, cwd: os.homedir(), env: { ...process.env, TERM: 'dumb' }, maxBuffer: 1 << 20, detached: true };
     return new Promise(resolve => {
         execFile(
             shell,
             ['-ilc', shellProbeScript()],
-            { timeout: SHELL_TIMEOUT_MS, cwd: os.homedir(), env: { ...process.env, TERM: 'dumb' }, maxBuffer: 1 << 20 },
+            opts,
             (_err, stdout) => resolve(parseShellProbe(String(stdout ?? ''))),
         );
     });

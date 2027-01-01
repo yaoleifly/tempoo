@@ -411,9 +411,11 @@ type DisposeDeps struct {
 
 // DisposeAgent is disposeAcpProvider: the tree is read before forceCleanup
 // (which SIGTERMs the direct child, after which its children are
-// reparented), then every descendant (and on POSIX, the agent's own Setsid
-// process group, if it leads one distinct from Alma's) is signalled; once
-// more with SIGKILL after the grace. Best-effort throughout.
+// reparented), then every descendant (and the agent's own Setsid process
+// group, if it leads one distinct from Alma's) is signalled; once more with
+// SIGKILL after the grace. On Windows forceCleanup ends the direct child at
+// once, and taskkill /T finds nothing below a pid that is gone, so taskkill
+// goes first and is waited for. Best-effort throughout.
 func DisposeAgent(pid int, forceCleanup func(), deps DisposeDeps) {
 	d := deps.KillDeps.fill()
 	goos := deps.GOOS
@@ -451,6 +453,14 @@ func DisposeAgent(pid int, forceCleanup func(), deps DisposeDeps) {
 			}
 		}
 	}
+	if plan != nil {
+		d.Log(fmt.Sprintf("[ACP] killing agent tree pid=%d", pid))
+		run := deps.Run
+		if run == nil {
+			run = defaultRun
+		}
+		run(plan)
+	}
 	if forceCleanup != nil {
 		func() {
 			defer func() {
@@ -461,16 +471,7 @@ func DisposeAgent(pid int, forceCleanup func(), deps DisposeDeps) {
 			forceCleanup()
 		}()
 	}
-	if plan != nil {
-		d.Log(fmt.Sprintf("[ACP] killing agent tree pid=%d", pid))
-		run := deps.Run
-		if run == nil {
-			run = defaultRun
-		}
-		run(plan)
-		return
-	}
-	if pid <= 0 {
+	if plan != nil || pid <= 0 {
 		return
 	}
 	tree := append([]int{pid}, descendants...)
@@ -511,12 +512,16 @@ func DisposeAgent(pid int, forceCleanup func(), deps DisposeDeps) {
 	})
 }
 
+// defaultRun runs the tree kill and waits for it, 3 seconds at most: what
+// comes next kills the direct child.
 func defaultRun(argv []string) {
-	cmd := exec.Command(argv[0], argv[1:]...)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	hideWindow(cmd)
 	if err := cmd.Start(); err != nil {
 		log.Printf("[ACP] %s: %v", argv[0], err)
 		return
 	}
-	go func() { _ = cmd.Wait() }()
+	_ = cmd.Wait() // exit 128: already gone
 }

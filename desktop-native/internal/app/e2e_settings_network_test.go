@@ -9,7 +9,7 @@ import "time"
 func init() {
 	g6Extras["network"] = func(x *g6Ctx) {
 		tt := x.tt
-		if err := tt.Click("Enable Proxy"); err != nil {
+		if err := tt.Click("Enable proxy"); err != nil {
 			x.t.Errorf("network: %v", err)
 			return
 		}
@@ -30,7 +30,7 @@ func init() {
 		x.settle(500 * time.Millisecond)
 		x.shot("net-proxy-system")
 
-		if err := tt.Click("Test Proxy"); err == nil {
+		if err := tt.Click("Test"); err == nil {
 			tt.Move(1, 1)
 			x.settle(6 * time.Second)
 			x.shot("net-proxy-test")

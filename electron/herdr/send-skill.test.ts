@@ -19,6 +19,11 @@ import {
 } from './send-skill';
 
 describe('send skill', () => {
+    it('asks for a caption that says what the file is', () => {
+        expect(SEND_SKILL).toMatch(/alma send file "[^"]+" "[^"]+"/);
+        expect(SEND_SKILL).toContain('Say what the file is in the caption');
+    });
+
     const home = () => fs.mkdtempSync(path.join(os.tmpdir(), 'send-skill-'));
 
     it('goes to the skills folder of each agent installed', () => {
@@ -208,7 +213,7 @@ describe('send skill', () => {
         expect(fs.readFileSync(file, 'utf8')).toBe(SEND_SKILL);
         expect(installSendSkill(dirs)).toEqual([]);
 
-        fs.writeFileSync(file, SEND_SKILL.replace('optional caption', 'old'));
+        fs.writeFileSync(file, SEND_SKILL.replace('one short sentence', 'old'));
         expect(installSendSkill(dirs)).toEqual([file]);
 
         fs.writeFileSync(file, '---\nname: alma-send-file\n---\nmine');

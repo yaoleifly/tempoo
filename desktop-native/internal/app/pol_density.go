@@ -59,6 +59,12 @@ func polDenBtn(b ui.Element, h float32, iconOnly bool) ui.Element {
 	return b.Height(max(h, minH)).Padding(0, px).Gap(t.gap)
 }
 
+// polDenSmH is the height of a small text button at the density.
+func polDenSmH() float32 {
+	d, _ := polDensity.Load().(string)
+	return max(26, polDenTable[d].hSm)
+}
+
 // polDenInput applies the density to a one-line input of height h, as
 // index.css's [data-slot='input'] rule: min-height and padding-inline
 // follow the control tokens. Compact, the measured default, is a no-op.

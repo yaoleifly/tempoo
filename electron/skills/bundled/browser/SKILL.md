@@ -32,6 +32,8 @@ You don't need the panel open first: `alma iab goto <url>` (or the `BrowserOpen`
 
 **Show your work.** When you build or change something the user can only judge in a browser — a web app on a dev server, an HTML page, a static or docs site, a Storybook, a chart — open the result with `alma iab goto <url>` as the last step (`alma preview start` from the artifact-sidebar skill serves a project or a plain HTML file and prints the URL). Do not hand the user a URL or tell them to open a tab, and never use the OS browser (`open …`) for it.
 
+**On a server without the desktop app** (`alma-server`) the same commands drive the server's own Chromium. Nobody sees that window: show a page with `alma iab screenshot`, and don't ask the user to sign in on it. Sign-ins are kept between runs. If a command says that there is no browser, pass on what it says to install.
+
 ### Core workflow: Navigate → inspect → interact → re-check
 
 ```bash

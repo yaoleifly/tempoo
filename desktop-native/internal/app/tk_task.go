@@ -410,18 +410,9 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 
 	md := a.msgMarkdown(p)
 	_, wh := c.Size()
-	// my-3 under the reply's space-y-2: CSS collapses the margins, so a
-	// card after another part sits 9.75 below it, not gap + 2×9.75.
-	mt, mb := float32(9.75), float32(9.75)
-	if !isOutput {
-		mt, mb = 0, 9.75-6.5
-		if tkFirstPart(m, pt) {
-			mt = 9.75
-		}
-	}
 	// Reverse: the body is built first so the header, pinned over it to
 	// the top of the chat (sticky top-0 z-10), paints and hits above it.
-	card := ui.Column(c.Key(key)).Reverse().FillWidth().Margin(mt, 0, mb, 0).Radius(radiusXl).Border(1, p.Border).Clip()
+	card := ui.Column(c.Key(key)).Reverse().FillWidth().Radius(radiusXl).Border(1, p.Border).Clip()
 	a.w6TaskCardSeen(resumeTaskID, card) // w6_cardjump.go
 	if a.tsTaskSnap(key) {
 		dur = 0
@@ -496,7 +487,7 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 			}
 			inner.Children(func() {
 				a.mzTaskScrollOf(a.z5TaskFloor(key, open && (isStreaming || asyncRunning), min(wh*0.6, 640), ui.Scroll(c.Key("sc")).FillWidth().MaxHeight(min(wh*0.6, 640))), key, isStreaming).Children(func() {
-					a.z5TaskFloorContent(c, key, ui.Column(c).Padding(13).Gap(6.5)).Children(func() {
+					a.z5TaskFloorContent(c, key, ui.Column(c).Padding(13).Gap(chatBlock)).Children(func() {
 						norm := strings.TrimSpace(displayResult)
 						for ri := range runs {
 							r := &runs[ri]
@@ -509,9 +500,7 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 							ui.Column(c.Key(r.msg.ID)).Radius(radiusMd).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.2)).
 								Padding(9.75).Gap(6.5).Children(func() {
 								ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-									ui.Text(c, strings.ToUpper(i18n.T("chat.taskResume.runLabel", "Run {{index}}", "index", ri+1))).
-										FontSize(10).LineHeight(1.4).FontWeight(500).LetterSpacing(1.8).TextColor(p.SecondaryFg).
-										Background(p.Secondary).Padding(1.625, 6.5).Radius(radiusMd)
+									mgLabelText(c, p, i18n.T("chat.taskResume.runLabel", "Run {{index}}", "index", ri+1))
 									if r.streaming {
 										ui.Text(c, i18n.T("chat.taskResume.resuming", "Resuming…")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 									}
@@ -521,7 +510,7 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 						}
 						mt := float32(0)
 						if hasContent {
-							mt = 6.5 // mt-4 over space-y-2
+							mt = chatStep // further from what comes before than the parts of one section
 						}
 						section := func(label string, fn func()) {
 							ui.Column(c).Gap(4.875).Margin(mt, 0, 0, 0).Children(func() {
@@ -980,23 +969,4 @@ func msgCreatedMs(m *api.Message) int64 {
 		}
 	}
 	return 0
-}
-
-// tkFirstPart reports whether pt is m's first drawn part (step-starts and
-// empty text draw nothing): only it keeps the card's top margin.
-func tkFirstPart(m *api.Message, pt *api.Part) bool {
-	if m == nil {
-		return true
-	}
-	for i := range m.Message.Parts {
-		q := &m.Message.Parts[i]
-		if q == pt {
-			return true
-		}
-		if q.Type == "step-start" || (q.Type == "text" && strings.TrimSpace(q.Text) == "") {
-			continue
-		}
-		return false
-	}
-	return true
 }

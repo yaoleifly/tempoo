@@ -801,6 +801,44 @@ func (g *GoalBoard) FindReadyTasks(ctx context.Context, goalID string) []BotGoal
 	return ready
 }
 
+// ReplaceHerdrPane updates any goal task bound to oldPane to point at newPane
+// after a Herdr failover handoff, emitting room updates for affected rooms.
+func (g *GoalBoard) ReplaceHerdrPane(ctx context.Context, oldPane, newPane string) {
+	if g == nil || oldPane == "" || newPane == "" || oldPane == newPane {
+		return
+	}
+	db, err := g.registry.db(ctx)
+	if err != nil {
+		return
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT DISTINCT g.room_thread_id
+		FROM bot_goal_tasks t
+		JOIN bot_goals g ON g.id = t.goal_id
+		WHERE t.herdr_pane_id = ?`, oldPane)
+	if err != nil {
+		return
+	}
+	var rooms []string
+	for rows.Next() {
+		var r string
+		if rows.Scan(&r) == nil && r != "" {
+			rooms = append(rooms, r)
+		}
+	}
+	rows.Close()
+	if len(rooms) == 0 {
+		return
+	}
+	now := nowISO()
+	if _, err := db.ExecContext(ctx, `UPDATE bot_goal_tasks SET herdr_pane_id = ?, updated_at = ? WHERE herdr_pane_id = ?`, newPane, now, oldPane); err != nil {
+		return
+	}
+	for _, r := range rooms {
+		g.emit(r)
+	}
+}
+
 // FormatPromptBlock formats the active goal blackboard concisely for bot prompts.
 func (g *GoalBoard) FormatPromptBlock(ctx context.Context, roomThreadID string, botsByID map[string]BotProfile) string {
 	goal, err := g.GetActiveGoal(ctx, roomThreadID)

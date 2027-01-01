@@ -67,6 +67,38 @@ func TestParseElicitationSingleAndRejects(t *testing.T) {
 	}
 }
 
+// agy-acp 0.5.2's ask_question: a form a question, the question as title and
+// message (X: @Karmiator).
+func TestParseElicitationAgyAcp(t *testing.T) {
+	form := func(message, key, prop string) *ParsedQuestion {
+		t.Helper()
+		p := ParseElicitation(decode(t, `{"mode":"form","message":"`+message+`","requestedSchema":{"type":"object","properties":{"`+key+`":`+prop+`},"required":["`+key+`"]}}`))
+		if p == nil || len(p.Questions) != 1 {
+			t.Fatalf("%s: %+v", message, p)
+		}
+		return p
+	}
+	p := form("Ship it?", "q0", `{"type":"string","title":"Ship it?","oneOf":[{"const":"Yes","title":"Yes"},{"const":"No","title":"No"}]}`)
+	if q := p.Questions[0]; q.Header != "" || q.Question != "Ship it?" || q.AllowCustomAnswer || len(q.Options) != 2 {
+		t.Fatalf("%+v", q)
+	}
+	p = form("[Question 2/2] Which parts?", "q1", `{"type":"array","title":"Which parts?","items":{"anyOf":[{"const":"a","title":"a"},{"const":"b","title":"b"}]}}`)
+	if q := p.Questions[0]; q.Header != "" || q.Question != "[Question 2/2] Which parts?" || !q.MultiSelect {
+		t.Fatalf("%+v", q)
+	}
+	// Without options there is only an answer to type.
+	p = form("What name?", "q0", `{"type":"string","title":"What name?"}`)
+	if q := p.Questions[0]; q.Header != "" || q.Question != "What name?" || !q.AllowCustomAnswer || q.Options == nil || len(q.Options) != 0 {
+		t.Fatalf("%+v", q)
+	}
+	if got := jsjson.MarshalString(ElicitationResponseContent(p, []QuestionAnswer{{Custom: "alma"}})); got != `{"q0":"alma"}` {
+		t.Fatal(got)
+	}
+	if ParseElicitation(decode(t, `{"mode":"form","message":"Sign in","requestedSchema":{"properties":{"password":{"type":"string","title":"Password"}}}}`)) != nil {
+		t.Fatal("a form of plain fields")
+	}
+}
+
 func TestParsePermissionMetaClaude(t *testing.T) {
 	p := ParsePermissionMeta(decode(t, `{"claudeCode":{"askUserQuestion":{"allowCustomAnswer":true,"questions":[
 		{"question":"Q1?","header":"Same","multiSelect":true,"options":[{"label":"a","description":"A"}]},

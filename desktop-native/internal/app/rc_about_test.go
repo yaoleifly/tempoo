@@ -89,10 +89,10 @@ func TestRcAboutPageShowsTheHost(t *testing.T) {
 	if _, ok := sh.tt.Find("0.4.2800"); !ok {
 		t.Fatal("the host's version is not shown")
 	}
-	if _, ok := sh.tt.Find("Restart Now"); !ok {
+	if _, ok := sh.tt.Find("Restart now"); !ok {
 		t.Fatal("no Restart Now for the host's downloaded update")
 	}
-	if _, ok := sh.tt.Find("Send Feedback"); ok {
+	if _, ok := sh.tt.Find("Send feedback"); ok {
 		t.Fatal("the remote About shows this computer's page")
 	}
 }
@@ -158,5 +158,104 @@ func TestRcUpdateBadgeIsTheHosts(t *testing.T) {
 	k.connected = false
 	if show, label := r.cvUpdateBadge(); !show || label != "Update" {
 		t.Fatalf("back here: %v %q", show, label)
+	}
+}
+
+// Regression: clicking Restart Now on a remote computer used to clear st.upd
+// without updating st.asked. On the very next frame (before the host's 1s quit
+// timer fired), rcAbout immediately polled the host and snapped back to the
+// pre-restart version + "Restart Now". It also never reloaded on reconnect and
+// left raw "alma api 502: {...}" errors stuck on screen.
+func TestRcAboutRestartDoesNotSnapBackAndReloadsOnReconnect(t *testing.T) {
+	var (
+		version = "0.4.3160"
+		status  = "update-downloaded"
+		fail502 = false
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if fail502 {
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte(`{"error":{"code":"host_unreachable","message":"The computer isn't connected to relay.alma.now."}}`))
+			return
+		}
+		switch r.URL.Path {
+		case "/api/update/status":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"version":             version,
+				"autoUpdateSupported": true,
+				"autoUpdateStatus":    map[string]any{"status": status, "version": "0.4.3161"},
+			})
+		case "/api/update/install":
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "installing"})
+		case "/api/update/check":
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "update-not-available"})
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+
+	k := New()
+	k.rc.parent = New()
+	k.client = api.NewClient(srv.URL)
+	posted := make(chan func(), 16)
+	k.post = func(fn func()) { posted <- fn }
+	drain := func() {
+		select {
+		case fn := <-posted:
+			fn()
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for UI update")
+		}
+	}
+
+	st := pageState[rcAboutPage](&k.sw, "rc-about")
+	st.upd = &api.HostUpdate{Version: "0.4.3160", Supported: true}
+	st.upd.Status.Status, st.upd.Status.Version = "update-downloaded", "0.4.3161"
+	st.asked = time.Now().Add(-time.Minute)
+
+	// 1. Trigger remote install: st.asked must be bumped so rcAbout doesn't
+	// immediately re-poll on the next frame before the host quits.
+	k.rcAboutInstall(st)
+	drain()
+	if !st.restarting || st.upd != nil || time.Since(st.asked) > 2*time.Second {
+		t.Fatalf("after install: restarting=%v upd=%v askedAge=%v", st.restarting, st.upd, time.Since(st.asked))
+	}
+	if s := rcAboutStatus(st); s != "Restarting…" {
+		t.Fatalf("status while restarting = %q, want Restarting…", s)
+	}
+
+	// 2. Even if an early poll runs before the host's 1s quit timer fires and
+	// still returns 0.4.3160 / update-downloaded, do not snap back to stale UI.
+	k.rcAboutLoad(st)
+	drain()
+	if st.upd != nil || !st.restarting {
+		t.Fatalf("early poll snapped back to pre-restart state: upd=%+v restarting=%v", st.upd, st.restarting)
+	}
+
+	// 3. Host finishes restarting into 0.4.3161 and socket reconnects:
+	// rcAboutOnReconnect reloads and clears restarting + msg.
+	version, status = "0.4.3161", "idle"
+	k.rcAboutOnReconnect()
+	drain()
+	if st.restarting || st.upd == nil || st.upd.Version != "0.4.3161" || st.msg != "" {
+		t.Fatalf("after reconnect: restarting=%v upd=%+v msg=%q", st.restarting, st.upd, st.msg)
+	}
+
+	// 4. Transport 502 error displays the clean message (no raw JSON / "alma api 502:"),
+	// and a subsequent successful reload clears it.
+	fail502 = true
+	k.rcAboutCheck(st)
+	drain() // check callback (also starts rcAboutLoad)
+	drain() // rcAboutLoad callback
+	if st.msg != "The computer isn't connected to relay.alma.now." {
+		t.Fatalf("expected clean error message, got %q", st.msg)
+	}
+	fail502 = false
+	k.rcAboutOnReconnect()
+	drain()
+	if st.msg != "" {
+		t.Fatalf("expected stale transport error cleared after reconnect reload, got %q", st.msg)
 	}
 }

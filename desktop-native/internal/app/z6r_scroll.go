@@ -19,6 +19,7 @@ var z6rBars = map[string]z6rBar{
 	"winxp":         {ui.Hex("#c7d8f6"), ui.Hex("#f2f4f8"), ui.Hex("#838da1")},
 	"longhorn":      {ui.Hex("#d3ddf0"), ui.Hex("#f5f8fd"), ui.Hex("#8a909d")},
 	"longhorn-dark": {ui.Hex("#34343d"), ui.Hex("#1d1d21"), ui.Hex("#68686f")},
+	"qq2006":        {ui.Hex("#8bb6e6"), ui.Hex("#eef6ff"), ui.Hex("#4d82be")},
 }
 
 // z6rScrollUI gives the retro theme name's window theme its scroll bars:

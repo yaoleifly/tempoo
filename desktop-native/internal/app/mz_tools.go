@@ -73,17 +73,26 @@ func (a *App) mzToolImagesOf(pt *api.Part) *msgToolImagePayload {
 	return e.pl
 }
 
-// mzSegImages is the images of an activity segment's tool results, under
-// the segment and never folded away (ChatMessageCard's segmentImages:
-// max-w-full max-h-[60vh] rounded-lg border, a click opens the lightbox),
-// leaving out a Read of an image the message also sent.
-func (a *App) mzSegImages(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message, g *msgGroup) {
+type mzSegImg struct {
+	key         string
+	u           string
+	deliverable bool // true for dedicated image-generation tools whose output is the reply's deliverable
+}
+
+// mzIsImageGenTool reports whether a tool call is a dedicated image generator
+// whose output should remain displayed at full size even when the activity folds.
+func mzIsImageGenTool(name string) bool {
+	low := strings.ToLower(name)
+	return strings.Contains(low, "generate_image") || strings.Contains(low, "image_gen") ||
+		strings.Contains(low, "imagegen") || strings.Contains(low, "create_image") ||
+		strings.Contains(low, "dall_e") || strings.Contains(low, "nano_banana")
+}
+
+// mzSegImgList collects all tool-result images belonging to an activity segment,
+// skipping Read calls for images already attached as message file parts.
+func (a *App) mzSegImgList(m *api.Message, g *msgGroup) []mzSegImg {
 	var sent map[string]bool
-	type img struct {
-		key string
-		u   string
-	}
-	var imgs []img
+	var imgs []mzSegImg
 	for _, ph := range g.phases {
 		for _, i := range ph.items {
 			pt := &m.Message.Parts[i]
@@ -110,16 +119,105 @@ func (a *App) mzSegImages(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 			if in.FilePath != "" && sent[strings.ToLower(path.Base(in.FilePath))] {
 				continue
 			}
+			deliv := mzIsImageGenTool(msgToolName(pt))
 			for k, im := range pl.images {
-				imgs = append(imgs, img{fmt.Sprint(pt.ToolCallID, ":", k), im.url})
+				imgs = append(imgs, mzSegImg{key: fmt.Sprint(pt.ToolCallID, ":", k), u: im.url, deliverable: deliv})
 			}
 		}
+	}
+	return imgs
+}
+
+// mzMiniImageStrip renders folded intermediate tool-result images as a compact
+// right-aligned micro-thumbnail strip right on the activity summary header row.
+func (a *App) mzMiniImageStrip(c *ui.Context, p *theme.Palette, ts *threadState, imgs []mzSegImg) {
+	var compact []mzSegImg
+	for _, im := range imgs {
+		if !im.deliverable {
+			compact = append(compact, im)
+		}
+	}
+	if len(compact) == 0 {
+		return
+	}
+	urls := make([]string, len(compact))
+	for i, im := range compact {
+		urls[i] = im.u
+	}
+	tid := ""
+	if ts != nil {
+		tid = ts.id
+	}
+	shown := min(len(compact), miniThumbMax)
+	ui.Row(c.Key("mz-mini-imgs")).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
+		for i := range shown {
+			im := compact[i]
+			pic := a.msgPic(im.u)
+			if pic.failed {
+				continue
+			}
+			btn := ui.ButtonBase(c.Key("mzmt:" + im.key)).Size(miniThumbW, miniThumbH).Radius(4).Clip().
+				Background(p.Muted.Alpha(0.45)).Cursor(ui.CursorZoomIn).Shrink(0).Label("Image " + itoa(i+1))
+			edge := p.Border.Alpha(0.75)
+			if btn.Hovered() {
+				edge = p.Foreground.Alpha(0.4)
+			}
+			btn.Border(1, edge).Transition(colorFade(hoverDuration))
+			if pic.src != nil {
+				btn.Children(func() {
+					ui.Image(c, pic.src).Absolute().Left(0).Top(0).Right(0).Bottom(0).Fit(ui.Cover)
+				})
+			}
+			if btn.Clicked() {
+				a.msgLightboxSet(c, msgImgSetOf(urls, i, tid), im.u, msgImageName(im.u, ""), tid, false)
+			}
+		}
+		if extra := len(compact) - shown; extra > 0 {
+			more := ui.ButtonBase(c.Key("mzmt-more")).Height(miniThumbH).Padding(0, 6).Radius(4).
+				AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
+				Background(p.Muted.Alpha(0.65)).Border(1, p.Border.Alpha(0.6)).
+				Label("+" + itoa(extra))
+			fg := p.MutedForeground
+			if more.Hovered() {
+				more.Background(p.Muted)
+				fg = p.Foreground
+			}
+			more.Transition(colorFade(hoverDuration))
+			more.Children(func() {
+				ui.Text(c, "+"+itoa(extra)).FontSize(10.5).FontWeight(500).TextColor(fg)
+			})
+			if more.Clicked() {
+				im := compact[shown]
+				a.msgLightboxSet(c, msgImgSetOf(urls, shown, tid), im.u, msgImageName(im.u, ""), tid, false)
+			}
+		}
+	})
+}
+
+// mzSegImages renders the full-size images of an activity segment below the
+// segment: while live or expanded all images appear; once folded, intermediate
+// screenshots live as micro-thumbnails on the summary row (mzMiniImageStrip)
+// and only dedicated image-generation deliverables stay full-size below.
+func (a *App) mzSegImages(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message, g *msgGroup, folded bool) {
+	all := a.mzSegImgList(m, g)
+	if len(all) == 0 {
+		return
+	}
+	var imgs []mzSegImg
+	if folded {
+		for _, im := range all {
+			if im.deliverable {
+				imgs = append(imgs, im)
+			}
+		}
+	} else {
+		imgs = all
 	}
 	if len(imgs) == 0 {
 		return
 	}
 	_, wh := c.Size()
-	ui.Column(c).Gap(6.5).AlignItems(ui.Start).MaxWidthPercent(100).Children(func() {
+	ui.Column(c).Gap(chatStep).AlignItems(ui.Start).MaxWidthPercent(100).Children(func() {
 		urls := make([]string, len(imgs))
 		for i, im := range imgs {
 			urls[i] = im.u
@@ -142,9 +240,10 @@ func (a *App) mzToolImagesCaption(c *ui.Context, p *theme.Palette, img *msgToolI
 	if img.caption == "" {
 		return
 	}
-	ui.Column(c).Padding(13).Gap(6.5).Children(func() {
+	msgToolSection(c).Children(func() {
 		a.msgSectionTitle(c, p, "toolBlock.result", "Result")
-		ui.Text(c, img.caption).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Selectable().
-			Padding(9.75, 13).Radius(radiusMd).Border(1, p.Muted).Background(p.Muted.Alpha(.4))
+		msgToolBox(c, p).Padding(chatBoxY, chatBoxX).Children(func() {
+			ui.Text(c, img.caption).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Selectable()
+		})
 	})
 }

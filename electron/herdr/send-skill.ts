@@ -28,31 +28,37 @@ You run in a Herdr pane, and the user follows your conversation in Alma's
 chat, on this computer or on their phone. To hand them a file, run:
 
 \`\`\`bash
-alma send file "/absolute/path/to/report.pdf" "optional caption"
+alma send file "/absolute/path/to/report.pdf" "Q3 sales by region, with the two outliers explained"
 \`\`\`
 
 - Use the file's absolute path, quoted. Any file type works; pictures can
   go with \`alma send photo\`, which shows the picture itself.
+- Say what the file is in the caption: one short sentence in the user's
+  language, such as what is in it or what changed since the last one. It
+  shows with the file in the chat, so don't write only the file's name.
 - Send each file with its own command. Afterwards, tell the user in a line
   what you sent; there is no need to repeat the path.
 - If \`alma\` is not found, run \`~/.local/bin/alma\` instead.
 - Do not mail the file, upload it to a file host, or open it in Finder to
   deliver it: \`alma send file\` is how the user receives files here.
 
-## Show a live widget
+## Show a live shareable card (widget)
 
-When a picture explains it better than words (a chart, a diagram, a small
-calculator or simulation), write it as one HTML file and run:
+When a visual, report, mockup, or screenshot showcase explains it better than
+words (a chart, a diagram, a screenshot with annotations, a small interactive
+tool), write it as an HTML file and run:
 
 \`\`\`bash
 alma send widget "/absolute/path/to/widget.html" "Title"
 \`\`\`
 
-- The chat draws the page inline, sized to its content and in the app's
-  theme, on the computer and on the phone.
+- The chat draws the page inline inside a shareable card frame (with header,
+  open-in-browser, and one-click web share buttons), on desktop and mobile.
+- You can reference local images/media next to the HTML file (e.g.
+  \`<img src="./screenshot.png">\`) instead of base64-inlining them; Alma
+  serves and bundles companion assets safely when displaying or sharing.
 - Write a fragment: no \`<!DOCTYPE>\`, \`<html>\`, \`<head>\` or \`<body>\`.
-  Put styles in a \`<style>\` and code in a \`<script>\`. Leave the outer
-  background transparent.
+  Put styles in a \`<style>\` and code in a \`<script>\`.
 - Let the content set the height, or give it in pixels. Never use \`vh\` or
   \`dvh\` (\`height: 100vh\`): inline, the page is as tall as what it holds.
 - Take colours from the app so it fits light and dark: \`var(--foreground)\`,

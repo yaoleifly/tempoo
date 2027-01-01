@@ -42,7 +42,7 @@ alma board add "Alma 0.5" "Match the mock" --body "…" --attach ~/Desktop/mock.
 - One card = one task a coding agent can finish on its own. Split a big ask into cards that don't step on each other (different files or features); keep dependent steps in one card, or add the later card after the earlier one is done.
 - Write the body so it stands alone: the agent in that chat does not see this conversation. Say what to change, the constraints, and what done means.
 - A card added to a board with auto-run on starts at once (top of To do first), so order the cards before adding them, and add a dependent card only after the one it needs is done. To lay out cards without starting them, `alma board set "<board>" --parallel 0` first (auto-run off), then turn it back on with `--parallel 5`.
-- `--parallel N` caps how many run at once (default 5). Lower it only when the user asks, or when the cards would edit the same files in one checkout. Leave `--agent` out unless the user asked for one, and `--model` too: add `--model <name>` (on `board new`/`set` for every card, on `board add`/`edit` for one) only when the user named a model; a card's own `--agent` other than the board's drops the board's model. A chat that is already open keeps its model.
+- `--parallel N` caps how many run at once (default 5). Lower it only when the user asks, or when the cards would edit the same files in one checkout. `--worktrees` (on `board new`, or `board set … --worktrees on|off`) starts each card in a git worktree and branch of its own instead, so cards don't touch each other's files; the board's folder must be a git repository, and each card's branch is merged afterwards. Turn it on when the user asks for it. Leave `--agent` out unless the user asked for one, and `--model` too: add `--model <name>` (on `board new`/`set` for every card, on `board add`/`edit` for one) only when the user named a model; a card's own `--agent` other than the board's drops the board's model. A chat that is already open keeps its model.
 
 ## Moving cards
 
@@ -99,6 +99,30 @@ Only move a card to `done` when it is done the way the user counts it (for code 
 ## Following a board
 
 `--follow on` (or `alma board new … --follow`) hands every chat the board starts to the personal agent: each time one stops you are told what it said, as with `alma herdr new` from the main conversation. Answer it when you can, `alma board send` it its next step, move the card to `done` when it is really finished, and ask the user only what only they can decide. Cards you start yourself from the main conversation (`alma board run`, `add --run`, `move … doing`) are followed the same way.
+
+## Autopilot, deterministic verification, and keep-or-revert runs
+
+Boards support unattended verify-and-iterate runs (pass/fail rework or metric-driven keep-or-revert, single or multi-track in parallel Git worktrees, with a shared attempt ledger and quiet morning summary):
+
+```bash
+alma board detect-verify ~/code/app                              # static repo scan (package.json scripts, monorepo modules, Makefile…)
+alma board detect-verify ~/code/app --ai --title "Lower P99"     # LLM-designed verify command + host dry-run self-check (auto-repaired if broken)
+alma board run <card> --autopilot                                # zero-config Autopilot: AI auto-selects & dry-runs verify if none is configured
+alma board set "<board>" --verify "go test ./..." --autopilot on # attach a board-wide verify contract + autopilot policy
+alma board add "<board>" "Speed up parser" --verify "go test -run=^$ -bench=. ./..." --metric ns/op --parser go-bench --direction lower --target 1200 --keep-or-revert --tracks 3 --agents claude,codex,pi --run
+alma board runs "<board>"                                        # board morning digest & run summaries
+alma board run-status <card>                                     # detailed tracks, attempt counts, best metric, next queue
+alma board check [<card>] --hypothesis "Inline hot loop"         # inside an autopilot track: checkpoint verify + keep-or-revert now
+alma board queue <card> "Try preallocating slices"               # queue a next hypothesis for the next idle track
+alma board pause|resume|stop <card>
+alma board land <card> --strategy merge --done                   # merge, cherry-pick, or open a PR from the winning branch
+alma board import-program "<board>" ./program.md --start         # import a Karpathy-style program.md directly as an Autopilot card
+alma board overview                                              # cross-project active work & needs-you across all boards
+```
+
+- When verifying a continuous metric (latency, bundle size, `val_bpb`, error count), Alma keeps every improvement (with Simplicity Bias against bloated noise gains) and cleanly resets regressions to the last kept commit while archiving the undone diff under `refs/alma/attempts/<cardId>/<seq>` so the user can still inspect it later.
+- Never modify `frozenPaths` declared by the verification contract; Alma rejects out-of-scope edits before running verification.
+- Boards accept all Herdr coding agents (`claude`, `codex`, `pi`, `omp`, `amp`, `opencode`, `devin`, `hermes`, `agy`, `grok`, `codebuddy`), `alma`, and `acp:<name>`, plus `--worktree-base <ref>` and per-card `--worktree new|reuse|none`.
 
 ## Telling the user
 

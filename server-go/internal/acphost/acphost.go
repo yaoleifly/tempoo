@@ -368,7 +368,7 @@ func (h *Host) session(threadID, providerID string, c nodebridge.TurnACPConfig, 
 		Command: c.Command, Args: c.Args, Cwd: c.Cwd, RequestThreadID: c.RequestThreadID,
 		AuthMethodID: c.AuthMethodID, APIProviderEnv: c.APIProviderEnv, LinkedProviderID: c.LinkedProviderID,
 		TargetModelID: c.TargetModelID, PassthroughModelIDs: c.PassthroughModelIDs, MCPServers: c.MCPServers,
-		SpawnCwd: c.SpawnCwd, AdditionalDirectories: c.AdditionalDirectories, CompactWindow: c.CompactWindow,
+		SpawnCwd: c.SpawnCwd, StdinFirst: c.StdinFirst, AdditionalDirectories: c.AdditionalDirectories, Ephemeral: c.Ephemeral, CompactWindow: c.CompactWindow,
 	})
 	if err != nil {
 		return nil, err
@@ -627,6 +627,9 @@ func (h *Host) onToolResult(r acpsession.ToolExecutionResult) {
 		}
 		h.deniedIDs[r.ThreadID][r.ToolCallID] = true
 		h.mu.Unlock()
+		// The running turn saves its own copy of the step, which would end
+		// as "no result was recorded" when the agent says nothing more of it.
+		h.side.Record(r.ToolCallID, acpsession.SideChannelResult{Output: deniedText(r.Output), IsError: true})
 	}
 	if r.Status == "completed" || r.Status == "failed" {
 		h.side.Record(r.ToolCallID, acpsession.SideChannelResult{Output: r.Output, IsError: r.IsError})
@@ -786,11 +789,7 @@ func applyToolResult(raw string, r acpsession.ToolExecutionResult) (updated *jsj
 		decision()
 	case "permission-denied":
 		part.Set("state", "permission-denied")
-		reason, isStr := r.Output.(string)
-		if !isStr {
-			reason = "Permission denied"
-		}
-		part.Set("errorText", "Permission denied ("+reason+")")
+		part.Set("errorText", deniedText(r.Output))
 		decision()
 	default:
 		return nil, "", true
@@ -799,6 +798,15 @@ func applyToolResult(raw string, r acpsession.ToolExecutionResult) (updated *jsj
 	st, _ := part.Get("state")
 	s, _ := st.(string)
 	return msg, s, true
+}
+
+// deniedText is what a refused step says.
+func deniedText(output any) string {
+	reason, isStr := output.(string)
+	if !isStr {
+		reason = "Permission denied"
+	}
+	return "Permission denied (" + reason + ")"
 }
 
 func truthy(o *jsjson.Object, k string) bool {

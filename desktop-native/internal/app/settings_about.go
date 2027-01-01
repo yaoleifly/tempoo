@@ -15,9 +15,9 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// AboutSettings.tsx: the support entry (SupportDialog), the About card
-// with the version and the updater, Send Feedback and Discord, and the
-// restart AlertDialog an update download ends with.
+// Settings → About: the version and its update, when updates come
+// (upd_schedule_ui.go), Alma for the phone (mobile_app.go), and where to
+// get help. The restart dialog an update ends with is here too.
 
 func init() { settingsPages["about"] = (*App).settingsAbout }
 
@@ -79,6 +79,8 @@ type aboutPage struct {
 	supportOpen bool
 	sup         supState
 	verCopied   int // ux24_version.go
+	// ios and android are the Mobile app row's popovers (mobile_app.go).
+	ios, android mobileAppPop
 }
 
 func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
@@ -91,136 +93,47 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 	u := &aboutUpd
 	supported := aboutUpdatesEnabled()
 	if !supported {
-		u.status, u.detail = "unsupported", T("settings.about.unsupportedHint", "Auto-update is only available on packaged macOS & Windows builds.")
+		u.status, u.detail = "unsupported", ""
 	} else if u.status == "" || u.status == "unsupported" {
 		u.status, u.detail = "idle", ""
 	}
 
 	sgStack(c.Key("about-page"), func() {
-		// About.
-		aboutCard(c.Key("about"), p, func() {
-			aboutHeader(c, p, nil, T("settings.about.title", "About"), func() {
-				aboutAuthorLine(c, p, tempooAboutDescription())
-			})
-			aboutSection(c, func() {
-				ui.Column(c).Gap(sgStackY).Children(func() {
-					ui.Column(c).Children(func() {
-						aboutMuted(c, p, T("settings.about.version", "Current version"))
-						ui.Row(c).AlignItems(ui.Center).Gap(sgIconX).Children(func() {
-							ui.Text(c, aboutVersion()).FontSize(16.25).FontWeight(600).LineHeight(22.75 / 16.25).TextColor(p.Foreground)
-							a.ux24CopyVersion(c, p, st) // ux24_version.go
-						})
-					})
-					ui.Column(c).Children(func() {
-						aboutMuted(c, p, T("settings.about.statusLabel", "Update status"))
-						aboutValue(c, p, aboutStatusMessage(u))
-						aboutProgress(c, p, u)
-						if u.downloadErr != "" {
-							ui.Text(c, u.downloadErr).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).Margin(sgFieldY, 0, 0, 0)
-						}
-					})
-					// A manual check shows what the new version brings, every
-					// version since this one (Discord: tangcuyu).
-					if u.pending != nil && u.status != "update-not-available" && u.status != "idle" {
-						if notes := cvReleaseNotes(u.pending.Notes); notes != "" {
-							ui.Column(c).Children(func() {
-								aboutMuted(c, p, T("updater.changelog", "What's New")).Margin(0, 0, sgTextY, 0)
-								ui.Scroll(c.Key("about-notes")).MaxHeight(260).Children(func() {
-									cvUpdNotes(c, p, notes)
-								})
-							})
-						}
-					}
-					ui.Column(c).Children(func() {
-						aboutMuted(c, p, T("settings.about.lastChecked", "Last checked"))
-						last := T("settings.about.never", "Never")
-						if !u.checkedAt.IsZero() {
-							last = aboutLocaleTime(u.checkedAt)
-						}
-						aboutValue(c, p, last)
-					})
-				})
-			})
-			// CardFooter justify-between.
-			ui.Row(c).Padding(0, sgCardPadX).Gap(sgRowGapX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				ui.Box(c).Shrink(1).MinWidth(0).Children(func() {
-					if !supported {
-						aboutMuted(c, p, T("settings.about.unsupportedHint", "Auto-update is only available on packaged macOS & Windows builds."))
-					}
-				})
-				ui.Row(c).Gap(sgInlineX).Shrink(0).Children(func() { a.aboutButtons(c, p, st, u, supported) })
-			})
+		// This Tempoo: its version, its update, and when updates come
+		// (upd_schedule.go).
+		sGroup(c.Key("about"), p, "", func() {
+			aboutVersionRow(c, p, aboutVersion(), func() { a.ux24CopyVersion(c, p, st) }) // ux24_version.go
+			a.aboutUpdateRow(c, p, st, u, supported)
+			if supported {
+				a.aboutScheduleRows(c, p)
+			}
 		})
-
-		// When updates come and what happens then (upd_schedule.go).
 		if supported {
-			a.aboutUpdatePrefs(c, p)
+			a.aboutAdvanced(c, p)
 		}
-
-		// Monk Universe ecosystem links.
+		// Monk Universe ecosystem links (omit official Alma mobile promo, support chat, and Discord).
 		a.monkAboutEcosystemCard(c, p)
-
-		// Send Feedback.
-		aboutCard(c.Key("feedback"), p, func() {
-			aboutHeader(c, p, func() {
-				ui.Icon(c, siAbMessageSquare).Size(16.25, 16.25).Shrink(0).TextColor(p.Foreground)
-			}, T("settings.about.feedback", "Send Feedback"), func() {
-				aboutDesc(c, p, T("settings.about.feedbackDesc", ""))
-			})
-			aboutSection(c, func() {
-				if sButton(c.Key("feedback-open"), p, btnOutline, T("settings.about.feedback", "Send Feedback"), false).AlignSelf(ui.Stretch).Clicked() {
+		sGroup(c.Key("help"), p, T("settings.about.help", "Help"), func() {
+			sRow(c.Key("feedback"), p, T("settings.about.feedbackTitle", "Feedback"), "", func() {
+				if sButton(c.Key("feedback-open"), p, btnOutline, T("settings.about.feedback", "Send feedback"), false).Clicked() {
 					openExternal(aboutFeedbackURL)
 				}
 			})
 		})
+		ui.Box(c.Key("author")).Padding(0, sgRule+sgCardPadX).Children(func() {
+			aboutAuthorLine(c, p, tempooAboutDescription())
+		})
 	})
+	a.supportDialog(c, p, &st.supportOpen, &st.sup)
 	a.aboutRestartDialog(c, p, st, u)
 }
 
-// aboutCard is a card padded only above and below: its sections keep
-// sgCardPadX off the sides, as the rows of the update settings under it
-// do, so the text and buttons line up with their titles and controls.
-func aboutCard(c *ui.Context, p *theme.Palette, fn func()) ui.Element {
-	return sgCardBox(c, p).Padding(sgPadY(), 0).Gap(sgStackY).Children(fn)
-}
-
-// aboutSection is a CardHeader / CardContent / CardFooter: sgCardPadX in
-// from the card's sides.
-func aboutSection(c *ui.Context, fn func()) ui.Element {
-	return ui.Column(c).Padding(0, sgCardPadX).Children(fn)
-}
-
-// aboutHeader is CardHeader (gap-1.5) over CardTitle (leading-none
-// font-semibold, flex items-center gap-2 with an icon) and its
-// CardDescription.
-func aboutHeader(c *ui.Context, p *theme.Palette, icon func(), title string, desc func()) {
-	aboutSection(c, func() {
-		ui.Column(c).Gap(sgDialogTextY).Children(func() {
-			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-				if icon != nil {
-					icon()
-				}
-				ui.Text(c, title).FontSize(13).FontWeight(600).LineHeight(1).TextColor(p.Foreground)
-			})
-			desc()
-		})
-	})
-}
-
-// aboutDesc is CardDescription: text-sm muted.
+// aboutDesc is a line of small grey text.
 func aboutDesc(c *ui.Context, p *theme.Palette, s string) ui.Element {
-	return ui.Text(c, s).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+	return ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 }
 
-func aboutMuted(c *ui.Context, p *theme.Palette, s string) ui.Element { return aboutDesc(c, p, s) }
-
-// aboutValue is p text-base font-medium.
-func aboutValue(c *ui.Context, p *theme.Palette, s string) ui.Element {
-	return ui.Text(c, s).FontSize(13).FontWeight(500).LineHeight(1.5).TextColor(p.Foreground)
-}
-
-// aboutAuthorLine is the Trans description, whose <author> is the
-// underlined link to the author (hover:text-foreground).
+// aboutAuthorLine is the page's last line, whose <author> links to them.
 func aboutAuthorLine(c *ui.Context, p *theme.Palette, s string) {
 	before, rest, ok := strings.Cut(s, "<author>")
 	name, after, _ := strings.Cut(rest, "</author>")
@@ -228,7 +141,7 @@ func aboutAuthorLine(c *ui.Context, p *theme.Palette, s string) {
 		aboutDesc(c, p, s)
 		return
 	}
-	ui.RichText(c).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Children(func() {
+	ui.RichText(c).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Children(func() {
 		if before != "" {
 			ui.Text(c, before)
 		}
@@ -245,9 +158,8 @@ func aboutAuthorLine(c *ui.Context, p *theme.Palette, s string) {
 	})
 }
 
-// aboutStatusMessage is statusMessage.
+// aboutStatusMessage says how the update stands, with its version.
 func aboutStatusMessage(u *aboutUpdate) string {
-	T := i18n.T
 	keys := map[string]string{
 		"idle":                 "idle",
 		"checking":             "checking",
@@ -260,13 +172,10 @@ func aboutStatusMessage(u *aboutUpdate) string {
 	}
 	msg := ""
 	if k, ok := keys[u.status]; ok {
-		msg = T("settings.about.status."+k, k)
+		msg = i18n.T("settings.about.status."+k, k)
 	}
 	if u.version != "" {
-		msg += " • " + u.version
-	}
-	if u.detail != "" {
-		msg += " — " + u.detail
+		msg += " · " + u.version
 	}
 	return msg
 }
@@ -282,9 +191,7 @@ type abBarKey struct{}
 // the bar (transition-all 300ms, or the 1.5s indeterminate sweep) over the
 // text-xs mono numbers.
 func aboutProgress(c *ui.Context, p *theme.Palette, u *aboutUpdate) {
-	// upd_latest.go: also a newer update a restart waits for.
-	active := u.status == "downloading" || (u.downloading && u.status != "update-downloaded") || (u.restarting && u.next != nil)
-	if !active {
+	if !aboutDownloading(u) {
 		return
 	}
 	determinate := u.total > 0
@@ -292,7 +199,7 @@ func aboutProgress(c *ui.Context, p *theme.Palette, u *aboutUpdate) {
 	if determinate && u.transferred > 0 {
 		percent = math.Min(100, float64(u.transferred)/float64(u.total)*100)
 	}
-	ui.Column(c).Margin(sgFieldY, 0, 0, 0).Gap(sgTextY).Children(func() {
+	ui.Column(c).Gap(sgTextY).Children(func() {
 		track := ui.Box(c.Key("about-progress")).Height(6.5).Radius(3.25).Clip().Background(p.Secondary)
 		track.Children(func() {
 			w := track.Bounds().W
@@ -311,7 +218,7 @@ func aboutProgress(c *ui.Context, p *theme.Palette, u *aboutUpdate) {
 			ui.Text(c, s).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Opacity(op).Margin(0, 0, 0, ml)
 		}
 		if !determinate {
-			mono(i18n.T("updater.downloading", "Downloading..."), 1, 0)
+			mono(i18n.T("updater.downloading", "Downloading…"), 1, 0)
 			return
 		}
 		// One paragraph, not a row of texts: its runs share a baseline and
@@ -373,44 +280,40 @@ func aboutEta(remaining int64, bps float64) string {
 	return fmt.Sprintf("%dh %02dm", m/60, m%60)
 }
 
-// aboutButtons is the CardFooter's buttons.
-func (a *App) aboutButtons(c *ui.Context, p *theme.Palette, st *aboutPage, u *aboutUpdate, supported bool) {
+// aboutButtons is what can be done about the update now.
+func (a *App) aboutButtons(c *ui.Context, p *theme.Palette, st *aboutPage, u *aboutUpdate) {
 	T := i18n.T
 	available := u.status == "update-available"
 	downloaded := u.status == "update-downloaded"
-	if available && !u.downloading && !downloaded {
-		if sButtonIcon(c.Key("download"), p, btnPrimary, siAbDownload, false, T("updater.downloadNow", "Download Now"), false).Clicked() {
-			a.aboutDownload()
-		}
+	label := T("settings.about.checkNow", "Check now")
+	if st.checking {
+		label = T("settings.about.checking", "Checking…")
 	}
-	if u.downloading {
-		sButtonIcon(c.Key("downloading"), p, btnPrimary, siAbLoader2, true, T("updater.downloading", "Downloading..."), true)
-	}
-	if downloaded {
-		label := T("updater.restartNow", "Restart Now")
-		var icon *ui.SVG
-		if u.restarting {
-			label, icon = T("updater.restarting", "Restarting…"), siAbLoader2
-		}
-		if sButtonIcon(c.Key("restart"), p, btnPrimary, icon, true, label, u.restarting).Clicked() {
-			st.restartOpen = true
-		}
+	if sButton(c.Key("check"), p, btnOutline, label, st.checking || u.downloading || u.next != nil).Clicked() {
+		a.aboutCheck(st)
 	}
 	if u.downloadErr != "" && !u.downloading {
 		if sButton(c.Key("retry"), p, btnOutline, T("updater.retry", "Retry"), false).Clicked() {
 			a.aboutDownload()
 		}
 	}
-	v := btnPrimary
-	if available || downloaded {
-		v = btnOutline
+	if available && !u.downloading && !downloaded {
+		if sButtonIcon(c.Key("download"), p, btnPrimary, siAbDownload, false, T("updater.downloadNow", "Download now"), false).Clicked() {
+			a.aboutDownload()
+		}
 	}
-	label := T("settings.about.checkUpdates", "Check for updates")
-	if st.checking {
-		label = T("settings.about.checking", "Checking…")
+	if u.downloading {
+		sButtonIcon(c.Key("downloading"), p, btnPrimary, siAbLoader2, true, T("updater.downloading", "Downloading…"), true)
 	}
-	if sButton(c.Key("check"), p, v, label, !supported || st.checking || u.downloading || u.next != nil).Clicked() {
-		a.aboutCheck(st)
+	if downloaded {
+		label := T("updater.restartNow", "Restart now")
+		var icon *ui.SVG
+		if u.restarting {
+			label, icon = T("updater.restarting", "Restarting…"), siAbLoader2
+		}
+		if sButtonIcon(c.Key("restart"), p, btnPrimary, icon, u.restarting, label, u.restarting).Clicked() {
+			st.restartOpen = true
+		}
 	}
 }
 
@@ -445,9 +348,9 @@ func (a *App) aboutCheck(st *aboutPage) {
 			}
 			switch {
 			case errors.Is(err, mygo.ErrUpdatesDisabled):
-				u.status, u.detail = "unsupported", err.Error()
+				u.status, u.detail = "unsupported", d6ErrText(err)
 			case err != nil:
-				u.status, u.detail = "error", err.Error()
+				u.status, u.detail = "error", d6ErrText(err)
 			case up == nil:
 				u.status, u.version, u.pending = "update-not-available", "", nil
 			default:
@@ -485,8 +388,8 @@ func (a *App) aboutDownload() {
 		a.update(func() {
 			u.downloading = false
 			if err != nil {
-				u.status, u.detail = "error", err.Error()
-				u.downloadErr = err.Error()
+				u.status, u.detail = "error", d6ErrText(err)
+				u.downloadErr = d6ErrText(err)
 				if u.downloadErr == "" {
 					u.downloadErr = i18n.T("updater.downloadFailed", "Download failed. Please try again.")
 				}
@@ -547,7 +450,7 @@ func aboutRestartConfirm(c *ui.Context, p *theme.Palette, key string, openp *boo
 				pres.dialogPanel(panel, open)
 				panel.Children(func() {
 					ui.Column(c).Gap(sgDialogTextY).Children(func() {
-						ui.Text(c, T("updater.restartConfirm.title", "Restart to Apply Update?")).FontSize(swTitleSize).FontWeight(600).
+						ui.Text(c, T("updater.restartConfirm.title", "Restart to apply update?")).FontSize(swTitleSize).FontWeight(600).
 							LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
 						ui.Text(c, T("updater.restartConfirm.description", "")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 					})
@@ -555,7 +458,7 @@ func aboutRestartConfirm(c *ui.Context, p *theme.Palette, key string, openp *boo
 						if sButton(c.Key("later"), p, btnOutline, T("updater.restartConfirm.later", "Later"), false).Clicked() {
 							*openp = false
 						}
-						if sButton(c.Key("restart-now"), p, btnPrimary, T("updater.restartConfirm.restart", "Restart Now"), false).Clicked() {
+						if sButton(c.Key("restart-now"), p, btnPrimary, T("updater.restartConfirm.restart", "Restart now"), false).Clicked() {
 							*openp = false
 							restart()
 						}
@@ -564,4 +467,52 @@ func aboutRestartConfirm(c *ui.Context, p *theme.Palette, key string, openp *boo
 			})
 		})
 	})
+}
+
+// aboutVersionRow is the version, and what copies it.
+func aboutVersionRow(c *ui.Context, p *theme.Palette, version string, copy func()) {
+	sRow(c.Key("version"), p, i18n.T("settings.about.version", "Version"), "", func() {
+		sValue(c, p, version)
+		if copy != nil {
+			copy()
+		}
+	})
+}
+
+// aboutUpdateRow is the update: how it stands and when that was read, the
+// buttons that move it on, and under them the download's progress and
+// what the new version brings.
+func (a *App) aboutUpdateRow(c *ui.Context, p *theme.Palette, st *aboutPage, u *aboutUpdate, supported bool) {
+	T := i18n.T
+	desc := u.detail
+	if u.downloadErr != "" {
+		desc = ""
+	} else if desc == "" && !u.checkedAt.IsZero() {
+		desc = T("settings.about.lastChecked", "Last checked") + " " + aboutLocaleTime(u.checkedAt)
+	}
+	spec := sRowSpec{title: aboutStatusMessage(u), desc: desc, alert: u.downloadErr}
+	if supported {
+		spec.control = func() { a.aboutButtons(c, p, st, u) }
+	}
+	// A manual check shows what the new version brings, every version
+	// since this one (Discord: tangcuyu).
+	notes := ""
+	if u.pending != nil && u.status != "update-not-available" && u.status != "idle" {
+		notes = cvReleaseNotes(u.pending.Notes)
+	}
+	if aboutDownloading(u) || notes != "" {
+		spec.below = func() {
+			aboutProgress(c, p, u)
+			if notes != "" {
+				ui.Scroll(c.Key("about-notes")).MaxHeight(260).Label(T("updater.changelog", "What's new")).Children(func() { cvUpdNotes(c, p, notes) })
+			}
+		}
+	}
+	sRowOf(c.Key("update"), p, spec)
+}
+
+// aboutDownloading says a download is under way; also a newer update a
+// restart waits for (upd_latest.go).
+func aboutDownloading(u *aboutUpdate) bool {
+	return u.status == "downloading" || (u.downloading && u.status != "update-downloaded") || (u.restarting && u.next != nil)
 }

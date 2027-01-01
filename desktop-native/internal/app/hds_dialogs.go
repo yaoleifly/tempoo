@@ -33,6 +33,8 @@ func (a *App) hdsAsk(pd *hdsPending) {
 		s.renameText = ""
 	case "renameGroup":
 		s.renameText = pd.group.Name
+	case "renameSmartCat":
+		s.renameText = pd.smartCat.Name
 	}
 }
 
@@ -67,6 +69,15 @@ func (a *App) hdsDialogs(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	a.hdmDialogs(c, p, sel)
 }
 
+// hdsDialogsAlone draws them with the sidebar closed, which else does: ⌘W
+// and the chat's other keys ask there too.
+func (a *App) hdsDialogsAlone(c *ui.Context, p *theme.Palette) {
+	a = a.rcRoot()
+	if pr := &a.hds.closePres; a.hds.pending != nil || pr.was || pr.leaving {
+		a.hdsChatDialogs(c, p, a.hdsSelected())
+	}
+}
+
 // hdsChatDialogs is hdsDialogs but the computers' (hdmDialogs), for the
 // agents in Alma's sidebar (hds_merge.go).
 func (a *App) hdsChatDialogs(c *ui.Context, p *theme.Palette, sel hdsSel) {
@@ -96,6 +107,9 @@ func (a *App) hdsChatDialogs(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	if pd != nil && strings.HasPrefix(pd.kind, "moveAll") {
 		a.hdsMoveAllDialog(c, p, sel, *pd, s.pending != nil && strings.HasPrefix(s.pending.kind, "moveAll"))
 	}
+	if pd != nil && pd.kind == "archiveAllDone" {
+		a.hdsArchiveAllDoneDialog(c, p, sel, *pd, s.pending != nil && s.pending.kind == "archiveAllDone")
+	}
 	a.hdsNewWorkspaceDialog(c, p, sel)
 	a.hdsFoldersDialog(c, p, sel)
 	a.hdsWorktreeDialog(c, p, sel)
@@ -118,6 +132,9 @@ func (a *App) hdsRenameDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hd
 	case "renameGroup":
 		title = i18n.T("herdr.groups.renameTitle", "Rename group")
 		placeholder = i18n.T("herdr.groups.namePlaceholder", "Group name")
+	case "renameSmartCat":
+		title = i18n.T("sidebar.smart.renameCategoryTitle", "Rename category")
+		placeholder = i18n.T("sidebar.smart.namePlaceholder", "Category name")
 	}
 	cancel := func() {
 		if !s.renameBusy {
@@ -129,6 +146,19 @@ func (a *App) hdsRenameDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hd
 			return
 		}
 		label := strings.TrimSpace(s.renameText)
+		if pd.kind == "renameSmartCat" {
+			if label == "" {
+				s.renameErr = i18n.T("sidebar.smart.emptyName", "Enter a category name")
+				return
+			}
+			hostID := ""
+			if sel.Host != nil {
+				hostID = sel.Host.ID
+			}
+			a.hdsSmartRename(hostID, pd.smartCat.ID, label)
+			s.pending = nil
+			return
+		}
 		if pd.kind == "newGroup" || pd.kind == "renameGroup" {
 			cleanName := herdr.CleanThreadGroupName(label)
 			if cleanName == "" {
@@ -172,7 +202,7 @@ func (a *App) hdsRenameDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hd
 	}
 	msgDialog(c, p, "hds-rename", &s.renamePres, open, cancel, 400, func() {
 		g4DlgHeader(c, p, title, "")
-		ui.Column(c).Gap(6.5).Padding(6.5, 19.5).Children(func() {
+		ui.Column(c).Gap(6.5).Padding(sgStep6, sgStep16).Children(func() {
 			in := g3Input(c.Key("rename-in"), p, &s.renameText, placeholder)
 			if s.renamePres.entering {
 				in.Focus()
@@ -253,6 +283,48 @@ func (a *App) hdsCloseDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hds
 			a.hdsClose(sel, pd)
 		}
 	})
+}
+
+func (a *App) hdsArchiveAllDoneDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hdsPending, open bool) {
+	s := &a.hds
+	n := len(pd.archivePanes)
+	title := i18n.T("sidebar.done.archiveAllTitle", "Archive the {{count}} done chats?", "count", n)
+	if n == 1 {
+		title = i18n.T("sidebar.done.archiveAllTitleOne", "Archive the done chat?")
+	}
+	desc := i18n.T("herdr.done.archiveAllDesc", "They stay available in Past chats.")
+	cancel := func() { s.pending = nil }
+	g3AlertDialog(c, p, "hds-archive-all-done", &s.archiveAllPres, open, cancel, title, desc, func() {
+		if g3AlertButton(c.Key("cancel"), p, false, i18n.T("common.cancel", "Cancel")).Clicked() && open {
+			cancel()
+		}
+		if g3AlertButton(c.Key("confirm"), p, false, i18n.T("common.confirm", "Confirm")).Clicked() && open {
+			panes := append([]string(nil), pd.archivePanes...)
+			s.pending = nil
+			a.hdsArchiveAllDone(sel, panes)
+		}
+	})
+}
+
+// hdsCloseShown is ⌘W on an agent's chat: its tab closes as from its row's
+// menu, asking first unless told not to (X: @OipsAnthony). It reports
+// whether there is such a chat.
+func (a *App) hdsCloseShown() bool {
+	sel, ok := a.convHerdrOpen()
+	if !ok {
+		return false
+	}
+	tab := sel.State.Snapshot.FindTab(sel.Pane.TabID)
+	if tab == nil {
+		return false
+	}
+	pd := hdsPending{kind: "closeTab", tab: *tab, host: sel.Host.ID}
+	if hdsCloseConfirmOn() {
+		a.hdsAsk(&pd)
+	} else {
+		a.hdsClose(sel, pd) // "Don't ask again" (hds_closeskip.go)
+	}
+	return true
 }
 
 // hdsClose closes the tab or workspace pd names. Closing what the main
@@ -448,7 +520,7 @@ func (a *App) hdsNewWorkspaceDialog(c *ui.Context, p *theme.Palette, sel hdsSel)
 			return
 		}
 		g4DlgHeader(c, p, i18n.T("herdr.newWorkspace.title", "New workspace"), "")
-		ui.Column(c).Gap(11.375).Padding(6.5, 19.5).Children(func() {
+		ui.Column(c).Gap(11.375).Padding(sgStep6, sgStep16).Children(func() {
 			a.hdsNewWsMachines(c, p, st, sel.Host) // hds_machines.go
 			ui.Column(c).Gap(4.875).Children(func() {
 				label(i18n.T("herdr.newWorkspace.folder", "Folder"))
@@ -469,7 +541,7 @@ func (a *App) hdsNewWorkspaceDialog(c *ui.Context, p *theme.Palette, sel hdsSel)
 			}
 			if recent := hdsRecentFoldersOn(st.State().Snapshot, s.newWsMachine); len(recent) > 0 {
 				ui.Column(c).Gap(3.25).Children(func() {
-					g4Text(c, strings.ToUpper(i18n.T("herdr.newWorkspace.recent", "Recent")), 10.5, 14, 600, p.MutedForeground.Alpha(0.7)).LetterSpacing(1.05)
+					mgLabelText(c, p, i18n.T("herdr.newWorkspace.recent", "Recent"))
 					ui.Scroll(c.Key("recent")).MaxHeight(104).Children(func() {
 						for _, cwd := range recent {
 							cwd := cwd
@@ -478,8 +550,8 @@ func (a *App) hdsNewWorkspaceDialog(c *ui.Context, p *theme.Palette, sel hdsSel)
 								b.Background(rowHover(p))
 							}
 							b.Children(func() {
-								// 480 dialog − 2×19.5 padding − 2×6.5 row padding − check icon + gap.
-								ui.Text(c, hdsHeadEllipsis(c, herdr.ShortCwd(cwd), textXs, 480-39-13-18)).Grow(1).Shrink(1).MinWidth(0).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).
+								// 480 dialog − its padding − 2×6.5 row padding − check icon + gap.
+								ui.Text(c, hdsHeadEllipsis(c, herdr.ShortCwd(cwd), textXs, 480-2*sgStep16-13-18)).Grow(1).Shrink(1).MinWidth(0).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).
 									TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 								if s.newWsFolder == cwd {
 									ui.Icon(c, hdsICheck).Size(11.375, 11.375).TextColor(p.Primary)

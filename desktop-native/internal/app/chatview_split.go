@@ -97,6 +97,9 @@ type cvSplitPane struct {
 	// build entered its own thread every frame, closing the model menu
 	// and dropping a queued message's edit (Discord: wembyfmvp)
 	cmpLastKey string
+	// per-pane typing/retry/compaction state (y2Sync): shared, two visible
+	// panes reset a.y2 every frame and spammed GET context-usage at 60-120Hz.
+	y2 y2State
 
 	// in is true while the pane's state is swapped in, and outer the pane
 	// that was then (App.cvPane)
@@ -875,7 +878,13 @@ func (a *App) cvSplitHost(c *ui.Context, p *theme.Palette, body func(ts *threadS
 	a.cvSplitForget(tree)
 	// The host starts under Electron's 39px-high title row, 8 DIPs into
 	// the native strip (topBarH); the routed pane pads that back.
-	ui.Column(c).Grow(1).FillWidth().Margin(cvSplitLift*-1, 0, 0, 0).Children(func() {
+	// Under QQ 2006 each split pane is its own independent floating window
+	// sitting below the 30px top metallic tab strip with no lift overlap.
+	lift := float32(cvSplitLift)
+	if qq2006On() {
+		lift = 0
+	}
+	ui.Column(c).Grow(1).FillWidth().Margin(lift*-1, 0, 0, 0).Children(func() {
 		a.cvSplitBranch(c, p, tree, true, body)
 	})
 }
@@ -1071,6 +1080,8 @@ func (a *App) splitBranch(c *ui.Context, p *theme.Palette, b *cvSplitBranch, top
 				line.Background(p.Primary.Alpha(0.6))
 			case hovered:
 				line.Background(p.Primary.Alpha(0.4)).Transition(colorFade(hoverDuration))
+			case qq2006On():
+				line.Background(ui.Transparent)
 			default:
 				line.Background(p.Border).Transition(colorFade(hoverDuration))
 			}
@@ -1116,7 +1127,11 @@ func cvSplitSettle(b *cvSplitBranch, start, end int, settled []float64) bool {
 // the header's hairline: a side pane's title row then starts under it.
 func (a *App) cvSplitLeaf(c *ui.Context, p *theme.Palette, id string, underRail, atTop bool, body func(ts *threadState)) {
 	if id == a.current {
-		ui.Column(c).Fill().Padding(cvSplitLift, 0, 0, 0).Children(func() { body(a.state(a.current)) })
+		padTop := float32(cvSplitLift)
+		if qq2006On() {
+			padTop = 0
+		}
+		ui.Column(c).Fill().Padding(padTop, 0, 0, 0).Children(func() { body(a.state(a.current)) })
 		return
 	}
 	pc := a.cvSplitPaneOf(id)
@@ -1139,6 +1154,25 @@ func (a *App) cvSplitLeaf(c *ui.Context, p *theme.Palette, id string, underRail,
 		}
 	}
 	// SecondaryPaneFrame.
+	if qq2006On() {
+		// Under QQ 2006, qq2006ChatWindow inside body(ts) draws each split
+		// pane's own glossy blue "与 <title> 聊天中" title bar and close button.
+		ui.Column(c).Fill().Children(func() {
+			routed := a.current
+			a.cvSplitSwap(pc, id)
+			prevRouted := a.routed
+			a.routed = routed
+			a.ux34Pane(ts)
+			body(ts)
+			a.routed = prevRouted
+			moved := a.current
+			a.cvSplitSwap(pc, routed)
+			if moved != id {
+				a.current = moved
+			}
+		})
+		return
+	}
 	var lift float32
 	if atTop {
 		lift = cvSplitLift
@@ -1197,6 +1231,7 @@ func (a *App) cvSplitSwap(pc *cvSplitPane, current string) {
 	a.modelMenuH, pc.modelMenuH = pc.modelMenuH, a.modelMenuH
 	a.modelPres, pc.modelPres = pc.modelPres, a.modelPres
 	a.cmp.lastKey, pc.cmpLastKey = pc.cmpLastKey, a.cmp.lastKey
+	a.y2, pc.y2 = pc.y2, a.y2
 }
 
 // cvHere remembers the chat view state in use now, a pane's while the pane is

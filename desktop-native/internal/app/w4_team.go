@@ -28,7 +28,7 @@ func (a *App) w4TeamAuthor(c *ui.Context, p *theme.Palette, m *api.Message) {
 	var quote string
 	m.Metadata.Get("quote", &quote)
 	st := &a.cvTeam().ts
-	ui.Column(c.Key("w4-team-"+m.ID)).FillWidth().AlignItems(ui.End).Gap(3.25).Padding(0, 6.5).Margin(0, 0, 3.25, 0).Children(func() {
+	ui.Column(c.Key("w4-team-"+m.ID)).FillWidth().AlignItems(ui.End).Gap(chatTight).Margin(0, 0, chatTight, 0).Children(func() {
 		ui.Row(c).Gap(4.875).AlignItems(ui.Center).MaxWidthPercent(100).Children(func() {
 			a.teamAvatar(c, st, ta.Name, ta.Avatar, 16)
 			ui.Text(c, ta.Name).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1)

@@ -69,7 +69,7 @@ func absContent(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error 
 }
 
 func absBinary(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	if r.Method != http.MethodGet {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return errDefer
 	}
 	q, ok := query(r)

@@ -701,7 +701,7 @@ private fun SideChatReading(
         }
         front.visibleThread = model
         lightbox.gallery = {
-            model.sideOwn(model.messages)
+            model.sideOwn(model.shown)
                 .flatMap { m -> messagePictures(m.parts.filter { it.kind == PartKind.File }) }
                 .flatMap { if (ImageCache.isMissing(it.url, app.api)) it.parts else listOf(it.url) }
                 .filter { it.isNotEmpty() }
@@ -758,7 +758,7 @@ private fun SideChatReading(
         // words have landed.
         if (!VoiceOut.isAwaitingReply(model.threadId)) return@OnChange
         delay(400)
-        if (!model.isGenerating) VoiceOut.turnEnded(model.threadId, model.sideOwn(model.messages), app.api?.let { MacVoice(it.backend) })
+        if (!model.isGenerating) VoiceOut.turnEnded(model.threadId, model.sideOwn(model.shown), app.api?.let { MacVoice(it.backend) })
     }
 
     // What was said here, in the main composer: the next message there
@@ -769,7 +769,7 @@ private fun SideChatReading(
             model.report(L10n.tr("The rest of this side chat couldn't be loaded."))
             return
         }
-        val said = SideChat.transcript(model.sideOwn(model.messages))
+        val said = SideChat.transcript(model.sideOwn(model.shown))
         if (said.text.isEmpty()) return
         val beside = ask.beside
         if (beside != null) {
@@ -988,6 +988,7 @@ private fun SideChatReading(
                     .offset { IntOffset(0, round(restPx()).toInt()) },
             ) {
                 ComposerApprovals(model.threadId, false, Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp))
+                ComposerQuestions(model.threadId, false, 0.dp, Modifier.weight(1f, fill = false))
                 SideChatStrip(app, model, messages, ::bringBack)
                 ComposerView(model, placeholder = L10n.tr("Ask a side question…"))
             }

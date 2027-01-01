@@ -240,6 +240,8 @@ func TestSentFiles(t *testing.T) {
 		{`echo alma send file /tmp/a.pdf`, nil},
 		{`alma send text hello`, nil},
 		{`alma send file --chat c1 /tmp/a.pdf`, []string{"/tmp/a.pdf"}},
+		{`alma send file --caption /etc/passwd /tmp/a.pdf`, []string{"/tmp/a.pdf"}},
+		{`alma send file /tmp/a.pdf --caption "the plan"`, []string{"/tmp/a.pdf"}},
 		{`alma send widget "/tmp/w/chart.html" "Downloads"`, []string{"/tmp/w/chart.html"}},
 		{`2>/dev/null alma send file /tmp/a.pdf 2>&1`, []string{"/tmp/a.pdf"}},
 		{`sleep 1 & alma send file >/tmp/log /tmp/a.pdf`, []string{"/tmp/a.pdf"}},

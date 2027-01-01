@@ -181,7 +181,7 @@ func (a *App) hdtOpenRemoteScreen(sel *hdcSel) {
 // captured or sent until Connect.
 func (a *App) hdsScreenOff(c *ui.Context, p *theme.Palette, name string, connect func()) {
 	ui.Column(c).Fill().MinHeight(0).Children(func() {
-		ui.Row(c).Height(39).Shrink(0).AlignItems(ui.Center).Gap(6.5).Padding(0, 18, 0, 14).Children(func() {
+		a.hdtRemoteHeader(c, p).Children(func() {
 			ui.Text(c, name).FontSize(13).LineHeight(16.25 / 13).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 			ui.Text(c, "/").FontSize(12).TextColor(p.MutedForeground.Alpha(0.5)).Shrink(0)
 			ui.Text(c, i18n.T("herdr.remoteScreen.title", "Remote Screen")).FontSize(13).LineHeight(16.25 / 13).FontWeight(500).

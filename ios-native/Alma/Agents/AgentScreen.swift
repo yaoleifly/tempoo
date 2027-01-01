@@ -542,6 +542,15 @@ struct PendingPrompt: Equatable, Sendable {
         /// between them (agy's approval panel, `agyApprovalOptions`).
         var keys: [[String]]? = nil
         var id: String { number }
+
+        /// agy's own row for the user's words. Claude Code's "Type
+        /// something" takes them as soon as the cursor is on it; here Enter
+        /// opens a field first, and until then letters are dropped and a
+        /// digit picks a row.
+        var isWriteIn: Bool { label == "Write-in..." || label == "Write-in…" || writeInIsOpen }
+        var writeInIsOpen: Bool { label.hasPrefix(PendingPrompt.writeInOpen) }
+        /// A row for the user's words that still shows its hint.
+        var hasNoWordsYet: Bool { label.hasPrefix("Type something") || isWriteIn }
     }
 
     /// What the question is about, from the panel above it: the tool, what
@@ -659,12 +668,17 @@ struct PendingPrompt: Equatable, Sendable {
     /// Rows from the cursor down to `row`, negative when above.
     func steps(to row: Int) -> Int? { cursor.map { row - $0 } }
 
+    /// What agy's write-in field says while it is empty: the row is
+    /// "Write-in..." until Enter, or its number, opens the field.
+    static let writeInOpen = "Write-in reply"
+
     /// Whether the option takes the user's own words: Claude Code's "Type
     /// something" row, which in a multiple-choice question shows what was
-    /// typed in place of its label, so there it is the last box.
+    /// typed in place of its label, so there it is the last box; and agy's
+    /// "Write-in...".
     func isFreeText(_ i: Int) -> Bool {
         let option = options[i]
-        if option.label.hasPrefix("Type something") { return true }
+        if option.hasNoWordsYet { return true }
         return submit != nil && option.checked != nil && i == options.lastIndex { $0.checked != nil }
     }
 
@@ -1236,14 +1250,15 @@ struct PendingPrompt: Equatable, Sendable {
                 i -= 1
             }
         }
-        // agy draws its background tasks in a panel of their own between the
-        // input box and the footer ("● [22:47:17] sleep 40 running"): the box
-        // is the next one up (X: @Orz_C).
+        // agy draws its background tasks, subagents, and swarm status in a
+        // panel of their own between the input box and the footer ("● [22:47:17]
+        // sleep 40 running", "● Agent(...)", "● Swarm(...)", "↓ 1 more"): the
+        // box is the next one up.
         var panels = 0
         while bottom >= 0, panels < 3 {
             panels += 1
             var top = -1, i = bottom - 1
-            while i >= 0, bottom - i <= 10 {
+            while i >= 0, bottom - i <= 16 {
                 if isRule(lines[i].trimmingCharacters(in: frame)) {
                     top = i
                     break
@@ -1255,8 +1270,8 @@ struct PendingPrompt: Equatable, Sendable {
             for j in (top + 1)..<bottom {
                 let t = lines[j].trimmingCharacters(in: frame)
                 if t.isEmpty { continue }
-                // A row of agy's background tasks: "● [22:47:17] sleep 40 running".
-                if t.firstMatch(of: /^[●○◉◌•]\s*\[\d{1,2}:\d{2}(:\d{2})?\]\s/) != nil {
+                // A row of agy's panel under its input box (tasks, subagents, swarm, overflow).
+                if t.firstMatch(of: /^(?:[●○◉◌•](?:\s|\[\d{1,2}:\d{2}(:\d{2})?\]\s)|[↑↓]\s+\d+\s+more\b)/) != nil {
                     tasks = true
                     continue
                 }
@@ -1392,6 +1407,9 @@ struct PendingPrompt: Equatable, Sendable {
             }
             i += 1
         }
+        // A wrapped message above the agent's own input box is chat history,
+        // never a menu whose hints sit below the input box.
+        guard !inputBoxBelow(raw, last) else { return nil }
         var rows: [(i: Int, label: String, marked: Bool)] = []
         for i in first...last {
             if let r = row(i) {
@@ -1911,7 +1929,7 @@ struct AgentScreenMenu: View {
                     .disabled(size <= TerminalTextSize.range.lowerBound)
                 Button {} label: { Text("\(Int(size.rounded())) pt") }
                     .disabled(true)
-                    .accessibilityLabel(String(localized: "Text Size"))
+                    .accessibilityLabel(String(localized: "Text size"))
                     .accessibilityValue("\(Int(size.rounded())) pt")
                 Button { step(1) } label: { Label("Larger Text", systemImage: "textformat.size.larger") }
                     .disabled(size >= TerminalTextSize.range.upperBound)

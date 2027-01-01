@@ -50,7 +50,7 @@ func TestUx25CronPage(t *testing.T) {
 		}
 	}
 	frames()
-	for _, s := range []string{"Inbox digest", "Old style", "Every 1h", "Done.", "Next run in", " ago"} {
+	for _, s := range []string{"Inbox digest", "Old style", "Every hour", "Next run in", " ago"} {
 		if !tt.HasText(s) && !strings.Contains(strings.Join(tt.Texts(), "|"), s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}

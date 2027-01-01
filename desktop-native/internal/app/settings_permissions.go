@@ -9,9 +9,9 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// PermissionsSettings.tsx: one Card with the heading and the
-// PermissionsChecklist (PermissionCard rows) over usePermissions, which
-// main keeps live by polling TCC every 1.5s (watchPlatformPermissions).
+// The Permissions page: a group with a row per permission, kept live by
+// asking the OS every 1.5s. The first launch shows the same group
+// (pj_permissions.go).
 
 func init() { settingsPages["permissions"] = (*App).settingsPermissions }
 
@@ -59,12 +59,11 @@ type permState struct {
 // left as React's ref is. The toast is for the moment the last required
 // permission is granted: a checklist that has seen one missing (sawMissing)
 // and then sees them all. Opening the page with everything already granted
-// shows the green checks and no toast (Discord: Lifesign).
+// shows no toast (Discord: Lifesign).
 type permMount struct{ toastFired, sawMissing bool }
 
 func (a *App) settingsPermissions(c *ui.Context, p *theme.Palette) {
 	st := pageState[permState](&a.sw, "permissions")
-	T := i18n.T
 	now := c.Now()
 	if st.data == nil || now.Sub(st.probed) >= permPollEvery {
 		d := permProbe()
@@ -74,97 +73,54 @@ func (a *App) settingsPermissions(c *ui.Context, p *theme.Palette) {
 
 	root := ui.Column(c.Key("permissions-page"))
 	mount := ui.Local(root, permMount{}, func() permMount { return permMount{} })
-	root.Children(func() {
-		sCard(c.Key("permissions"), p, func() {
-			ui.Column(c).Gap(sgTextY).Children(func() {
-				ui.Text(c, T("settings.permissions.heading", "System permissions")).FontSize(swTitleSize).FontWeight(500).
-					LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
-				for _, k := range []string{"intro", "local"} {
-					ui.Text(c, T("settings.permissions."+k, "")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-				}
-			})
-			a.permChecklist(c, p, st, mount)
-		})
-	})
+	root.Children(func() { a.permChecklist(c, p, st, mount) })
 }
 
-// permChecklist is PermissionsChecklist.
+// permChecklist is a group with a row for each permission: what it is
+// for, and Grant while it is missing.
 func (a *App) permChecklist(c *ui.Context, p *theme.Palette, st *permState, mount *permMount) {
 	T := i18n.T
-	muted := func(s string) {
-		ui.Text(c, s).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Padding(sgStackY, 0)
-	}
-	d := st.data
-	if d == nil {
-		muted(T("settings.permissions.checking", "Checking permissions…"))
-		return
-	}
-	if len(d.items) == 0 {
-		muted(T("settings.permissions.noneRequired", "No permissions are needed on {{platform}}.", "platform", permDisplayPlatform(d.platform)))
-		return
-	}
-	all := true
-	for _, it := range d.items {
-		all = all && (!it.required || it.granted)
-	}
-	if !all {
-		mount.sawMissing = true
-	}
-	if all && mount.sawMissing && !mount.toastFired {
-		mount.toastFired = true
-		// toast(title, {description, duration: 6000}). The Settings window
-		// has no Toaster natively; the main window's shows it.
-		a.pushToast(toastPlain, T("settings.permissions.toastTitle", "Permissions granted"),
-			T("settings.permissions.toastDesc", "Alma can now read your focused window and capture screen context."))
-	}
-	divider := p.Border.Alpha(0.6)
-	ui.Column(c).Children(func() {
-		for i, it := range d.items {
-			row := ui.Row(c.Key(it.key)).AlignItems(ui.Start).Gap(sgCheckX).Padding(sgStackY, 0)
-			if i > 0 {
-				row.BorderWidth(sgRule, 0, 0, 0).BorderColor(divider)
-			}
-			row.Children(func() { a.permRow(c, p, st, it) })
+	sGroup(c.Key("permissions"), p, "", func() {
+		d := st.data
+		if d == nil {
+			sLoadingRow(c, p)
+			return
 		}
-		if all {
-			ui.Row(c).AlignItems(ui.Center).Gap(sgIconX).Padding(sgStackY, 0, 0, 0).BorderWidth(sgRule, 0, 0, 0).BorderColor(divider).Children(func() {
-				ui.Icon(c, siCheck).Size(13, 13).TextColor(p.MutedForeground)
-				ui.Text(c, T("settings.permissions.allSet", "All set.")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-			})
+		if len(d.items) == 0 {
+			sEmptyRow(c, p, T("settings.permissions.noneRequired", "No permissions are needed on {{platform}}.", "platform", permDisplayPlatform(d.platform)), "")
+			return
+		}
+		all := true
+		for _, it := range d.items {
+			all = all && (!it.required || it.granted)
+		}
+		if !all {
+			mount.sawMissing = true
+		}
+		if all && mount.sawMissing && !mount.toastFired {
+			mount.toastFired = true
+			// toast(title, {description, duration: 6000}). The Settings window
+			// has no Toaster natively; the main window's shows it.
+			a.pushToast(toastPlain, T("settings.permissions.toastTitle", "Permissions granted"),
+				T("settings.permissions.toastDesc", "Alma can now read your focused window and capture screen context."))
+		}
+		for _, it := range d.items {
+			a.permRow(c.Key(it.key), p, st, it)
 		}
 	})
 }
 
-// permRow is PermissionCard: the glyph box, the name over its reason,
-// and Grant while the permission is missing.
+// permRow is one permission. Granted is said in words, as Computer Use
+// says it.
 func (a *App) permRow(c *ui.Context, p *theme.Palette, st *permState, it permItem) {
 	T := i18n.T
-	icon := siPermShield
-	switch it.key {
-	case "accessibility":
-		icon = siPermAccessibility
-	case "screen_recording":
-		icon = siPermMonitorUp
-	}
-	fg := p.MutedForeground
-	if it.granted {
-		// Granted reads at a glance: a green check (emerald, as a PR's
-		// "Can be merged").
-		icon, fg = siPermCheck, artGEmerald600
-		if p.Dark {
-			fg = artGEmerald400
+	sRow(c, p, T("settings.permissions.items."+it.key+".label", it.key), T("settings.permissions.items."+it.key+".description", ""), func() {
+		if it.granted {
+			ui.Icon(c, siCheck).Size(12, 12).Shrink(0).TextColor(g5Green500)
+			sValue(c, p, T("settings.computerUse.allowed", "Allowed"))
+			return
 		}
-	}
-	box := ui.Box(c).Size(22.75, 22.75).Margin(sgNudgeY, 0, 0, 0).Shrink(0).Radius(swCardRadius).Background(p.Muted).
-		Justify(ui.Center).AlignItems(ui.Center)
-	fg = fadeColor(box, fgKey{}, fg, hoverDuration) // transition-colors
-	box.Children(func() { ui.Icon(c, icon).Size(13, 13).TextColor(fg) })
-	ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(sgTextY).Children(func() {
-		ui.Text(c, T("settings.permissions.items."+it.key+".label", it.key)).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
-		ui.Text(c, T("settings.permissions.items."+it.key+".description", "")).FontSize(textXs).LineHeight(1.625).TextColor(p.MutedForeground)
-	})
-	if !it.granted {
-		if sButton(c.Key("grant"), p, btnOutlineSm, T("settings.permissions.grant", "Grant"), false).Shrink(0).Clicked() {
+		if sButton(c.Key("grant"), p, btnOutlineSm, T("settings.permissions.grant", "Grant"), false).Clicked() {
 			key := it.key
 			go func() {
 				permRequest(key)
@@ -172,7 +128,7 @@ func (a *App) permRow(c *ui.Context, p *theme.Palette, st *permState, it permIte
 				a.update(func() { st.data, st.probed = &d, time.Time{} })
 			}()
 		}
-	}
+	})
 }
 
 // permDisplayPlatform is displayPlatform.

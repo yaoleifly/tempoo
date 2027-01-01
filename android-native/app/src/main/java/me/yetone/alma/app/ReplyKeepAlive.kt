@@ -78,7 +78,7 @@ internal data class ReplyLive(
             val id = asked ?: ids.firstOrNull { id -> app.threads.any { it.id == id } } ?: ids.first()
             val title = app.threads.firstOrNull { it.id == id }?.title?.trim()?.takeIf { it.isNotEmpty() } ?: "Alma"
             val model = app.openThreadModel(id)
-            val step = if (waiting == null) model?.let { ReplyStep.of(it.messages) } else null
+            val step = if (waiting == null) model?.let { ReplyStep.of(it.shown) } else null
             return ReplyLive(id, title, waiting, app.pairing?.pushKey, step = step, ask = approval,
                 canReply = model?.editing == null, unsent = model?.sendFailed == true)
         }

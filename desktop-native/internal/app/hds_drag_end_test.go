@@ -1,18 +1,20 @@
 package app
 
 import (
+	"fmt"
 	"slices"
-	"strings"
 	"testing"
 )
 
 // hdsDragOut presses a row in the middle of the list and drags it out, over
-// where a chat would be. It returns the pane pressed.
+// where a chat would be. It returns the pane pressed: one that started no
+// other (every seventh is the one before's), whose row that would take over.
 func hdsDragOut(t *testing.T, l *hdsCullList) string {
 	t.Helper()
 	y := float32(0)
 	for _, text := range l.tt.Texts() {
-		if !strings.HasPrefix(text, "Task ") {
+		var i int
+		if n, _ := fmt.Sscanf(text, "Task %d", &i); n == 0 || i%7 == 0 || i%7 == 6 {
 			continue
 		}
 		if r, ok := l.tt.Find(text); ok && r.Y > 200 && r.Y < 500 {
@@ -81,7 +83,7 @@ func TestHdsDragEndsWithoutItsRow(t *testing.T) {
 			// Splits are kept: the runs before this one left theirs.
 			tree := cvSplitTreeOf(l.a.hdcSplit().trees, id)
 			if tree == nil {
-				t.Fatal("not opened")
+				t.Fatalf("not opened: %q in %+v, over %q", id, l.a.hdcSplit().trees, chat)
 			}
 			if on := cvSplitLeaves(cvSplitNode{br: tree}, nil); len(on) < 2 || on[0] != chat || on[1] != id {
 				t.Fatalf("not opened beside the chat: %q", on)

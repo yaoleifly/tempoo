@@ -63,7 +63,7 @@ func TestE2EAlmaDockActions(t *testing.T) {
 		t.Helper()
 		tt.CloseMenu()
 		e.idle(100 * time.Millisecond)
-		ex, ok := tt.Find("EXPLORER")
+		ex, ok := tt.Find("Explorer")
 		if !ok {
 			t.Fatalf("no explorer: %v", tt.Texts())
 		}

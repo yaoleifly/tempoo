@@ -20,7 +20,10 @@ type AgyTurnState struct{ Asks, Busy, Pending bool }
 // PaneExtras is the paneExtras HerdrService gives the hub. A nil hook
 // answers nothing (false, "", none).
 type PaneExtras struct {
-	Asleep  *HerdrSleep
+	Asleep *HerdrSleep
+	// Far is the list of another computer's sleeping chats for a pane there,
+	// nil for a pane here (SleepOf; nil: no other computers).
+	Far     func(paneID string) *HerdrSleep
 	CoreIds *HerdrCoreIds // nil without herdr-core
 	// HeldPi is heldPi.get: the session a pi or omp holds open.
 	HeldPi func(paneID string) (session string, ok bool)
@@ -64,6 +67,8 @@ type PaneExtras struct {
 	RemoteAddress func(paneID string) string
 	// PaneHealth reports abnormal states (usage limit, disconnected agent).
 	PaneHealth func(paneID string, p *jsonx.Object) (*UsageLimitInfo, *DisconnectedInfo)
+	// PaneAccountError reports non-transient account/auth errors (logged out, banned, billing).
+	PaneAccountError func(paneID string, p *jsonx.Object) *AccountErrorInfo
 	// AsleepScreen is PaneReaders.AsleepScreen: whether the pane's screen
 	// ends at Alma's sleep notice.
 	AsleepScreen func(paneID string) (info *DisconnectedInfo, asleep, known bool)
@@ -103,8 +108,9 @@ func paneFolderOf(p *jsonx.Object) any {
 
 // Extras is the paneExtras function: the fields to add to raw, nil for none.
 func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
+	sleep := sleepIn(x.Asleep, x.Far, id)
 	// A sleeping chat shows its agent and session as they were.
-	overlay, woke := x.Asleep.Overlay(id, raw)
+	overlay, woke := sleep.Overlay(id, raw)
 	if woke && x.AsleepScreen != nil && raw.Val("agent_status") != "working" {
 		// herdr names an agent again, but a screen that still ends at the
 		// sleep notice says it is a stale report, not a wake; until the
@@ -115,23 +121,23 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 			_, asleep, known = x.AsleepScreen(id)
 		}
 		if asleep || !known {
-			if ov := x.Asleep.AsleepOverlay(id); ov != nil {
+			if ov := sleep.AsleepOverlay(id); ov != nil {
 				overlay, woke = ov, false
 			}
 		}
 	}
 	if woke {
-		x.Asleep.Wake(id, -1)
+		sleep.Wake(id, -1)
 	}
 	if overlay == nil && !woke && x.AsleepScreen != nil && raw.Val("agent_status") != "working" {
 		// Asleep on screen with no entry for it: filed again, so it shows
 		// sleeping and wakes into its session.
 		if info, asleep, _ := x.AsleepScreen(id); asleep && info != nil {
 			if a, _ := routeField(raw, "agent").(string); a == "" || a == info.Agent {
-				if x.Asleep.Adopt(id, info.Agent, info.SessionID, paneFolderOf(raw), -1) {
-					overlay, _ = x.Asleep.Overlay(id, raw)
+				if sleep.Adopt(id, info.Agent, info.SessionID, paneFolderOf(raw), -1) {
+					overlay, _ = sleep.Overlay(id, raw)
 					if overlay == nil {
-						overlay = x.Asleep.AsleepOverlay(id)
+						overlay = sleep.AsleepOverlay(id)
 					}
 				}
 			}
@@ -166,7 +172,7 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 		}
 	}
 	// A chat just woken keeps its session and title until its agent reports them.
-	if carried := x.Asleep.Carry(id, pane, !herdrtranscript.IsPiAgent(agentStr) || isHeld, -1); carried != nil {
+	if carried := sleep.Carry(id, pane, !herdrtranscript.IsPiAgent(agentStr) || isHeld, -1); carried != nil {
 		pane = merged(pane, carried)
 	}
 	p := pane
@@ -278,18 +284,22 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	}
 	var usageLimit *UsageLimitInfo
 	var disconnected *DisconnectedInfo
+	var accountError *AccountErrorInfo
 	if x.PaneHealth != nil {
 		usageLimit, disconnected = x.PaneHealth(id, p)
 	}
+	if disconnected == nil && usageLimit == nil && x.PaneAccountError != nil {
+		accountError = x.PaneAccountError(id, p)
+	}
 	sleeping := jsonx.Truthy(pane.Val("sleeping"))
-	staleBlocked := disconnected == nil && usageLimit == nil && !sleeping && status == "blocked" && call1(x.StaleBlocked, id, p)
+	staleBlocked := disconnected == nil && usageLimit == nil && accountError == nil && !sleeping && status == "blocked" && call1(x.StaleBlocked, id, p)
 	if staleBlocked {
 		asks = false
 		kind = ""
 	}
 	subRuns := false
 	if x.SubagentsRunning != nil && !asks && !mainRuns && !sleeping && !staleBlocked && agentStr != "" &&
-		disconnected == nil && usageLimit == nil &&
+		disconnected == nil && usageLimit == nil && accountError == nil &&
 		status != "working" && (status != "blocked" || agyIdle) {
 		subRuns = x.SubagentsRunning(id, p, session)
 	}
@@ -314,7 +324,7 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	if x.Account != nil {
 		account, onAccount = x.Account(id, p)
 	}
-	if !onAccount && title == "" && !asks && !runs && !agyIdle && !staleBlocked && heldSession == nil && kind == "" && agy == "" && omp == nil && oc == "" && grok == "" && !hasTitleOverride && overlay == nil && !hasActive && machineID == "" && usageLimit == nil && disconnected == nil && schedResume == nil && schedSend == nil && permMode == "" {
+	if !onAccount && title == "" && !asks && !runs && !agyIdle && !staleBlocked && heldSession == nil && kind == "" && agy == "" && omp == nil && oc == "" && grok == "" && !hasTitleOverride && overlay == nil && !hasActive && machineID == "" && usageLimit == nil && disconnected == nil && accountError == nil && schedResume == nil && schedSend == nil && permMode == "" {
 		return nil
 	}
 	// The overlay is this call's own: pane was merged from a copy of it.
@@ -380,6 +390,10 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 		out.Set("agent_status", "blocked")
 		out.Set("blocked_kind", "usage_limit")
 		out.Set("usage_limit", usageLimit.JSON())
+	} else if accountError != nil && status != "working" && !runs && !asks {
+		out.Set("agent_status", "blocked")
+		out.Set("blocked_kind", "account_error")
+		out.Set("account_error", accountError.JSON())
 	}
 	if schedResume != nil {
 		out.Set("scheduled_resume", schedResume.JSON())

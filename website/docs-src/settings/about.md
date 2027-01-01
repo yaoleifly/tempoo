@@ -37,6 +37,10 @@ You can also choose **Later** to install the update next time you restart.
 Alma will automatically check for updates periodically. You'll be notified when updates are available.
 :::
 
+## Mobile App
+
+Click **iPhone** or **Android** and scan the QR code with your phone's camera to install Alma on it, or open the download from the same place: [TestFlight](https://testflight.apple.com/join/rSzrhtBH) for iPhone and iPad, the [APK](https://alma.now/android) for Android. See [iPhone and Android](/guide/mobile) for pairing.
+
 ## Feedback
 
 Click the **Feedback** button to open the feedback page and share your thoughts, report bugs, or suggest features.

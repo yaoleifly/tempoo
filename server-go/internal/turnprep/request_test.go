@@ -43,7 +43,7 @@ func TestG7cCheck(t *testing.T) {
 		Tools: []string{"Bash", "Read"}, Provider: prov, Stream: BuildStream(StreamInputs{ModelID: "m", OverflowDir: "/o"})}
 	chatty := 60000.0
 	p := &nodebridge.TurnPrepareResponse{ThreadID: "t", GoPrepare: &nodebridge.TurnGoPrepare{ID: "t:gp1"},
-		StreamTimeoutMs: 60000, ToolTimeoutMs: 600000, ChattyTimeoutMs: &chatty, OverflowDir: "/o",
+		StreamTimeoutMs: 240000, ToolTimeoutMs: 600000, ChattyTimeoutMs: &chatty, OverflowDir: "/o",
 		HistoryInGo:    json.RawMessage(`{"messages":` + msgs + `,"readTools":[],"visionInput":null,"galleryCacheDir":"/g"}`),
 		SystemTailInGo: &nodebridge.TurnSystemTail{QuickChat: true},
 		Tools: []nodebridge.TurnTool{{Name: "Bash", Builtin: "Bash", Native: &nodebridge.TurnNativeTool{Kind: "Bash", SafetyMode: "compact"}},

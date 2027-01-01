@@ -272,7 +272,7 @@ func TestArchivePaneMirrorsNode(t *testing.T) {
 		"await this.keepWorkspace(p.tab_id);\n            await this.call('tab.close', { tab_id: p.tab_id });\n        } catch (err) {\n            this.archive.remove(entry.id);\n            throw err;\n        } finally {\n            setTimeout(() => this.closing.delete(paneId), 30_000).unref();",
 		"this.lastUsed.delete(paneId);\n        this.hub.kick();\n        this.archiveChanged();\n        return entry;",
 		"const keep = keepWorkspaceParams(snap, tabId, null);",
-		"if (folder) keep.cwd = wslFolderHere(folder) ?? folder;",
+		"if (folder) keep.cwd = (!far && wslFolderHere(folder)) || folder;",
 		"if (past) svc.archive.hide(past.agent, past.session);\n        const removed = svc.archive.remove(id) || !!past;\n        if (removed) svc.archiveChanged();",
 	} {
 		if !strings.Contains(src, line) {

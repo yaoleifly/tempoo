@@ -12,9 +12,9 @@ When you set a workspace for a chat:
 
 ## Setting a Workspace
 
-### From Chat Header
-1. Click the **folder icon** in the chat header
-2. Select a directory from the file picker
+### From the Composer
+1. Click **+** in the composer, then **Select project**
+2. Pick a project, or select a directory
 3. The workspace is now active
 
 ### Creating Workspaces

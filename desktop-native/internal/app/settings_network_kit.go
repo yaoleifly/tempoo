@@ -68,32 +68,22 @@ func (s *settingsWindow) netSUnset(path string) {
 	}
 }
 
-type netSRingKey struct{}
-
-// netSInputStyle is Input's look: h-9 at the density (29.25), 1px
-// border-input, 12px corners, px-3, text-sm, shadow-xs, a transparent
-// field (dark: input/30), placeholder muted-foreground/60, and the
-// focus-visible border-ring + 3px ring/50 (transition 150ms).
+// netSInputStyle is a text field of a settings row: a hairline round a
+// see-through field, as tall as the picks and buttons beside it, and the
+// soft ring every text control has while it is typed in.
 func netSInputStyle(in ui.Element, p *theme.Palette) ui.Element {
 	in.Height(swControlH).Padding(0, sgStep10).Radius(swCardRadius).
 		FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
 		PlaceholderColor(p.MutedForeground.Alpha(0.6))
-	bg := ui.Transparent
+	bg, border := ui.Transparent, p.Input
 	if p.Dark {
 		bg = p.Input.Alpha(0.3)
 	}
-	in.Background(bg)
-	border := p.Input
-	ring := float32(0)
 	if in.Focused() {
-		border, ring = p.Ring, 3
+		border = p.Ring
 	}
-	ring = fadeValue(in, netSRingKey{}, ring, hoverDuration)
-	in.Border(1, fadeColor(in, fgKey{}, border, hoverDuration))
-	if ring > 0.01 {
-		in.Shadow(0, 0, 0, ring, p.Ring.Alpha(0.5))
-	}
-	return in
+	mpRing(in, p, in.Focused()) // mp_settings.go: the border snaps, the ring fades
+	return in.Background(bg).Border(1, border)
 }
 
 // netSInput is an Input bound to a string setting. empty reports what an
@@ -222,19 +212,7 @@ func netSSlider(c *ui.Context, p *theme.Palette, key, label string, value *float
 	return changed
 }
 
-// netSScale is the slider's flex justify-between text-xs muted scale,
-// mt-1.
-func netSScale(c *ui.Context, p *theme.Palette, labels ...string) {
-	ui.Row(c).Justify(ui.SpaceBetween).Margin(sgStep4, 0, 0, 0).Children(func() {
-		for _, l := range labels {
-			ui.Text(c, l).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-		}
-	})
-}
-
-// netSNativeSelect is a plain <select class="w-full px-3 py-2 border
-// border-gray-300 rounded-md">: Chromium's 33px menu-list button with its
-// 13px text and bold chevron, opening the system pop-up menu.
+// netSNativeSelect is a pick whose list is the system's pop-up menu.
 func netSNativeSelect(c *ui.Context, p *theme.Palette, id, value string, opts []selOpt) (string, bool) {
 	cur := value
 	for _, o := range opts {
@@ -242,22 +220,8 @@ func netSNativeSelect(c *ui.Context, p *theme.Palette, id, value string, opts []
 			cur = o.label
 		}
 	}
-	border := ui.Hex("#d1d5db")
-	if p.Dark {
-		border = ui.Hex("#4b5563")
-	}
 	picked, ok := "", false
-	b := ui.ButtonBase(c.Key("nsel-"+id)).Height(33).Padding(sgStep2, sgStep2, 0, sgStep12).Radius(swCardRadius).
-		Border(1, border).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgStep6).Label(cur)
-	if p.Dark {
-		b.Background(ui.Hex("#3b3b3b"))
-	} else {
-		b.Background(ui.Hex("#ffffff"))
-	}
-	b.Children(func() {
-		ui.Text(c, cur).FontSize(13).LineHeight(1.2).TextColor(p.Foreground).MaxLines(1).Grow(1).TextAlign(ui.Start)
-		ui.Icon(c, siNetChevron).Size(14, 14).TextColor(p.Foreground)
-	})
+	b := mgPick(c, p, "nsel-"+id, pickOpt{label: cur})
 	b.Menu(func(m *ui.Menu) {
 		for _, o := range opts {
 			if m.Item(o.label).Checked(o.value == value).Chosen() {

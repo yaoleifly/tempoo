@@ -144,7 +144,7 @@ class AgentsTimelineShotTest {
                                     Column(Modifier.foldingRows(folds, "needs-you").animateContentSize(tween(250, easing = Motion.enter))) {
                                         needs.take(3).forEach { tab ->
                                             TabListRow(
-                                                tab, snapshot, separator = true, muted = false, read = false, note = RowNote.Approval, pr = null,
+                                                tab, snapshot, muted = false, read = false, note = RowNote.Approval, pr = null,
                                                 open = {}, rename = {}, close = {}, mute = null, pin = null, leading = emptyList(), prItems = emptyList(),
                                             )
                                         }
@@ -161,7 +161,7 @@ class AgentsTimelineShotTest {
                                 tabs.forEachIndexed { i, tab ->
                                     item("row-${tab.id}") {
                                         TabListRow(
-                                            tab, snapshot, separator = i < tabs.lastIndex, muted = false, read = false, note = null, pr = null,
+                                            tab, snapshot, muted = false, read = false, note = null, pr = null,
                                             open = {}, rename = {}, close = {}, mute = null, pin = null, leading = emptyList(), prItems = emptyList(),
                                             time = AgentTimeSection.rowTime(snapshot.lastActive(tab)!!, now),
                                         )

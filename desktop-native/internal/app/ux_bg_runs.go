@@ -3,8 +3,8 @@ package app
 // Background sessions (metadata.personalRun): threads Alma started on her own
 // via `alma personal dispatch` or inbound routing. Like iOS and Android's
 // BackgroundSessionsView, they stay out of the main sidebar list (unless
-// favorited or pinned) and live behind a compact Background N pill in the
-// sidebar footer (Discord: 南京最清纯).
+// favorited or pinned) and live behind an icon in the sidebar footer, its
+// count in the tooltip and the popover's head (Discord: 南京最清纯).
 
 import (
 	"time"
@@ -16,7 +16,7 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// bgRunShelf is the Background sessions pill's popover state (on sbState).
+// bgRunShelf is the Background sessions popover's state (on sbState).
 type bgRunShelf struct {
 	open   bool
 	pres   presence
@@ -82,7 +82,22 @@ func (a *App) bgRunBanner(c *ui.Context, p *theme.Palette, id string) {
 	})
 }
 
-// bgRunPill is the sidebar footer's Background N pill and popover.
+// bgRunning is how many of list are at work now.
+func (a *App) bgRunning(list []*api.Thread) int {
+	n := 0
+	if len(a.generating) > 0 {
+		for _, t := range list {
+			if a.generating[t.ID] {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// bgRunPill is the sidebar footer's Background sessions icon and popover.
+// "Background 53" in words took half of the foot from the quota and the
+// computer: the count is in the tooltip, and a dot says some are at work.
 func (a *App) bgRunPill(c *ui.Context, p *theme.Palette) {
 	sh := &a.sb.bg
 	list := a.bgRunList()
@@ -91,11 +106,16 @@ func (a *App) bgRunPill(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	label := i18n.T("sidebar.background.shelf", "Background") + " " + itoa(len(list))
-	ui.Box(c).Width(4.875).Shrink(0)
-	b := ui.ButtonBase(c.Key("bgrun-pill")).Shrink(0).Gap(4.875).AlignItems(ui.Center).Label(label)
-	if a.sbmoPillLook(c, p, b, sbIBgRun, label) {
-		b.Tooltip(label)
+	running := a.bgRunning(list)
+	if running > 0 {
+		label += " · " + i18n.T("sidebar.background.running", "{{count}} running", "count", running)
 	}
+	a.sbFootGap(c)
+	b := footIcon(c, p, "bgrun-pill", sbIBgRun, label, sh.open, func() {
+		if running > 0 {
+			ui.Box(c.Key("running")).Absolute().Top(3.25).Right(3.25).Size(4.875, 4.875).Radius(999).Background(p.Foreground.Alpha(0.7)).PassThrough()
+		}
+	})
 	if b.Clicked() {
 		sh.open = !sh.open
 		sh.focusQ = sh.open

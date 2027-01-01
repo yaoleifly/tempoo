@@ -24,29 +24,33 @@ const botIMActionBtn = 26
 
 // botIMActions is the hover toolbar beside a bubble, bottom-aligned with it:
 // shown while the pointer is over the row, or while its emoji picker or its
-// More menu is open. It keeps its width while hidden, so the bubble never moves.
+// More menu is open. It keeps its width while hidden, so the bubble never
+// moves. A reply with other versions has its pager there all the time.
 func (a *App) botIMActions(c *ui.Context, p *theme.Palette, ts *threadState, r *botIMRow, hovered bool) {
 	m := r.msg
-	row := ui.Row(c.Key("im-acts")).Height(botIMActionBtn).Gap(1).AlignItems(ui.Center).AlignSelf(ui.End).Shrink(0)
-	toolbarFade(row, hovered || a.n3aPickerOpen(m.ID) || a.msgMenu == m.ID)
-	row.Children(func() {
-		btn := ghostIcon{w: botIMActionBtn, radius: radiusMd, icon: 9.8, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted.Alpha(.5)}
-		a.n3aReactButton(c, p, m, btn)      // n3a_reactions.go
-		a.ux24ReplyButton(c, p, ts, m, btn) // ux24_reply.go
-		a.botIMCopy(c, p, btn, m)
-		if !r.s.self {
-			a.msgReadAloud(c, p, btn, m) // messages_speak.go
-		}
-		// The chat list's own menu: copy as Markdown or plain text, branch,
-		// trace or rollback, delete (Discord: Taichi94).
-		more := btn.build(c, p, luEllipsis, i18n.T("chat.messageMenu.more", "More"))
-		if more.Clicked() {
-			a.msgMenu = m.ID
-		}
-		a.messageMenu(c, p, ts, m, more) // msgmenu.go
+	bar := ui.Row(c.Key("im-acts")).Height(botIMActionBtn).Gap(3.25).AlignItems(ui.Center).AlignSelf(ui.End).Shrink(0)
+	bar.Children(func() {
 		if a.botIMRegenerates(ts.id, m) {
 			a.versionNav(c, p, ts, m)
 		}
+		row := ui.Row(c.Key("im-hover")).Height(botIMActionBtn).Gap(1).AlignItems(ui.Center).Shrink(0)
+		toolbarFade(row, hovered || a.n3aPickerOpen(m.ID) || a.msgMenu == m.ID)
+		row.Children(func() {
+			btn := ghostIcon{w: botIMActionBtn, radius: radiusMd, icon: 9.8, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted.Alpha(.5)}
+			a.n3aReactButton(c, p, m, btn)      // n3a_reactions.go
+			a.ux24ReplyButton(c, p, ts, m, btn) // ux24_reply.go
+			a.botIMCopy(c, p, btn, m)
+			if !r.s.self {
+				a.msgReadAloud(c, p, btn, m) // messages_speak.go
+			}
+			// The chat list's own menu: copy as Markdown or plain text, branch,
+			// trace or rollback, delete (Discord: Taichi94).
+			more := btn.build(c, p, luEllipsis, i18n.T("chat.messageMenu.more", "More"))
+			if more.Clicked() {
+				a.msgMenu = m.ID
+			}
+			a.messageMenu(c, p, ts, m, more) // msgmenu.go
+		})
 	})
 }
 
@@ -163,6 +167,8 @@ func (a *App) botIMQuote(c *ui.Context, p *theme.Palette, ts *threadState, r *bo
 	} else {
 		frame = ui.Row(c.Key("im-quote")).Opacity(.8).Tooltip(i18n.T("chat.reply.unavailable", "Original message is no longer in this chat"))
 	}
+	// Part of the text it answers: closer to it than two blocks are.
+	frame.Margin(0, 0, chatStep-chatBlock, 0)
 	frame.Row().AlignItems(ui.Stretch).Justify(ui.Start).Gap(6.5).MinWidth(0).Radius(radiusMd).Padding(4, 9.75, 4, 4)
 	if listed && frame.Hovered() {
 		bg = hov

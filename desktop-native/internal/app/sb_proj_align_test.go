@@ -34,9 +34,9 @@ func sbInkLeft(img image.Image, r ui.Rect, sc float32) float32 {
 	return -1
 }
 
-// Discord (WuSix): the project list's folders and Add Project start
-// where the computer picker's and the Alma/Herdr toggle's icons do, as
-// GTD's rows do — they sat a few points to the right of them.
+// Discord (WuSix): the project list sat a few points to the right of the
+// Alma/Herdr toggle. Its arrows, and GTD's, stand at the toggle's edge, their
+// folders and Add Project's in one column after them.
 func TestSbProjectListAligned(t *testing.T) {
 	for _, mode := range []string{"project", "gtd"} {
 		a, _ := liveApp()
@@ -56,7 +56,7 @@ func TestSbProjectListAligned(t *testing.T) {
 			tt.Frame()
 		}
 		img := tt.Image()
-		row := func(label string) float32 {
+		row := func(label string) ui.Rect {
 			t.Helper()
 			all := tt.FindAll(label)
 			if len(all) == 0 {
@@ -68,19 +68,31 @@ func TestSbProjectListAligned(t *testing.T) {
 					best = r
 				}
 			}
-			return sbInkLeft(img, best, 2)
+			return best
 		}
-		host := row(hdsHostName(nil))
-		if seg := row("Alma"); seg-host > 0.6 || host-seg > 0.6 {
-			t.Fatalf("%s: the toggle's icon at %v, the computer's at %v", mode, seg, host)
-		}
+		seg := row("Alma")
 		rows := []string{"Inbox"}
 		if mode == "project" {
-			rows = []string{"Website", "Backend", "Add Project"}
+			rows = []string{"Website", "Backend"}
 		}
+		icon := float32(-1)
 		for _, l := range rows {
-			if x := row(l); x-host > 0.6 || host-x > 0.6 {
-				t.Errorf("%s: %q's icon at x %v, the computer's at %v", mode, l, x, host)
+			r := row(l)
+			lo, hi, ok := shgInk(img, r, seg.X, seg.X+15)
+			if mid := (lo + hi) / 2; !ok || mid < seg.X+6 || mid > seg.X+7.5 { // a 12px arrow from the edge
+				t.Errorf("%s: %q's arrow is at %v..%v, the toggle starts at %v", mode, l, lo, hi, seg.X)
+			}
+			lo, _, _ = shgInk(img, r, seg.X+16, seg.X+40)
+			if icon < 0 {
+				icon = lo
+			}
+			if lo-icon > 0.6 || icon-lo > 0.6 {
+				t.Errorf("%s: %q's icon at x %v, %q's at %v", mode, l, lo, rows[0], icon)
+			}
+		}
+		if mode == "project" {
+			if x := sbInkLeft(img, row("Add project"), 2); x-icon > 0.6 || icon-x > 0.6 {
+				t.Errorf("Add project's icon at x %v, the projects' at %v", x, icon)
 			}
 		}
 	}

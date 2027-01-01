@@ -197,13 +197,60 @@ function listText(lang: ContinueLang, list: ContinueThread[]): string {
         : `Alma 桌面上最近的对话：\n\n${lines}\n\n发送 /continue <序号> 接着聊。`;
 }
 
-/** /continue [n] for one chat: attaches the chat and returns the reply. A group is refused: it would see the user's desktop history. */
-export function runContinueCommand(lang: ContinueLang, platform: string, chatId: string, userId: string, args: string, isGroup: boolean): string {
+/** What a bot knows about the people who write to it. */
+export interface ContinueWho {
+    /** The owner's user id on this platform; empty when Alma was never told it. */
+    owner?: string;
+    /** The name USER.md keeps it under. */
+    key?: string;
+    /** The writer got here through a list of people the user keeps. */
+    listed?: boolean;
+}
+
+/**
+ * Whether userId may open the desktop's conversations: the owner; where Alma
+ * does not know the owner, the people on the user's list, else the first
+ * person who ever wrote to this bot directly.
+ */
+function mayContinue(platform: string, userId: string, who: ContinueWho): boolean {
+    if (who.owner) return String(userId) === who.owner;
+    if (who.listed) return true;
+    const db = sqlite();
+    if (!db) throw new Error('Database not initialized');
+    const first = db
+        .prepare("SELECT external_user_id FROM channel_mappings WHERE platform = ? AND external_user_id != 'group' ORDER BY created_at, rowid LIMIT 1")
+        .get(platform) as { external_user_id: string } | undefined;
+    return !first || first.external_user_id === String(userId);
+}
+
+function ownerOnlyText(lang: ContinueLang, key: string | undefined, userId: string): string {
+    if (lang === 'en') {
+        const s = "/continue opens the owner's conversations in the Alma app, so only the owner can use it.";
+        return key ? `${s}\nIf that is you, ask Alma on your computer to add this to USER.md: ${key}: "${userId}"` : s;
+    }
+    const s = '/continue 会打开主人在 Alma 桌面上的对话，只有主人能用。';
+    return key ? `${s}\n如果你就是主人，在电脑上让 Alma 把这一行写进 USER.md：${key}: "${userId}"` : s;
+}
+
+/**
+ * /continue [n] for one chat: attaches the chat and returns the reply. A group is
+ * refused: it would see the user's desktop history; who says whose direct message it is.
+ */
+export function runContinueCommand(
+    lang: ContinueLang,
+    platform: string,
+    chatId: string,
+    userId: string,
+    args: string,
+    isGroup: boolean,
+    who: ContinueWho = {}
+): string {
     if (isGroup) {
         return lang === 'en'
             ? '/continue works in a direct message with the bot, so your Alma conversations stay private.'
             : '/continue 只能在和机器人的私聊里用，桌面上的对话不会发到群里。';
     }
+    if (!mayContinue(platform, userId, who)) return ownerOnlyText(lang, who.key, userId);
     const list = recentDesktopThreads(platform, chatId, userId, CONTINUE_CHOICES);
     if (list.length === 0) return lang === 'en' ? 'No conversations in the Alma app to continue yet.' : 'Alma 桌面上还没有可以接着聊的对话。';
     const arg = (args || '').trim();

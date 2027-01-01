@@ -34,6 +34,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
@@ -777,24 +778,31 @@ type OpencodeSessionCandidate struct {
 // OpencodeTitleMatches reports whether an OpenCode terminal title
 // ("OC | <title>", truncated at 40 chars with "…") matches a session title.
 func OpencodeTitleMatches(paneTitle, sessionTitle string) bool {
-	trimmed := strings.TrimSpace(paneTitle)
-	if !strings.HasPrefix(trimmed, "OC | ") {
-		return false
-	}
-	want := strings.TrimSpace(trimmed[5:])
+	want, cut := opencodeTitle(paneTitle)
 	have := strings.TrimSpace(sessionTitle)
 	if want == "" || have == "" {
 		return false
 	}
-	if strings.HasSuffix(want, "…") {
-		prefix := strings.TrimSuffix(want, "…")
-		return prefix != "" && strings.HasPrefix(have, prefix)
-	}
-	if strings.HasSuffix(want, "...") {
-		prefix := strings.TrimSuffix(want, "...")
-		return prefix != "" && strings.HasPrefix(have, prefix)
+	if cut {
+		return strings.HasPrefix(have, want)
 	}
 	return have == want
+}
+
+// opencodeTitle is the session title in a terminal's title, "" when it has
+// none, and whether it is cut: only the title's beginning.
+func opencodeTitle(paneTitle string) (title string, cut bool) {
+	trimmed := strings.TrimSpace(paneTitle)
+	if !strings.HasPrefix(trimmed, "OC | ") {
+		return "", false
+	}
+	want := strings.TrimSpace(trimmed[5:])
+	for _, end := range []string{"…", "..."} {
+		if strings.HasSuffix(want, end) {
+			return strings.TrimSuffix(want, end), true
+		}
+	}
+	return want, false
 }
 
 func ocPosixDirs(cwd string) []string {
@@ -811,11 +819,6 @@ func OpencodeSessionsIn(db, cwd string, win bool, since float64) []OpencodeSessi
 	if cwd == "" {
 		return nil
 	}
-	c := ocOpen(db)
-	if c == nil {
-		return nil
-	}
-	defer c.close()
 	var args []any
 	where := "directory = ?"
 	if win {
@@ -830,6 +833,37 @@ func OpencodeSessionsIn(db, cwd string, win bool, since float64) []OpencodeSessi
 			where = "directory IN (?, ?)"
 		}
 	}
+	return ocSessionsWhere(db, where, args, since)
+}
+
+// OpencodeSessionsTitled returns the sessions of every folder that a
+// terminal's title names (OpencodeTitleMatches), newest first.
+func OpencodeSessionsTitled(db, paneTitle string) []OpencodeSessionCandidate {
+	want, cut := opencodeTitle(paneTitle)
+	if want == "" {
+		return nil
+	}
+	where, args := "trim(title) = ?", []any{want}
+	if cut {
+		where, args = "substr(ltrim(title), 1, ?) = ?", []any{utf8.RuneCountInString(want), want}
+	}
+	var out []OpencodeSessionCandidate
+	for _, c := range ocSessionsWhere(db, where, args, 0) {
+		if OpencodeTitleMatches(paneTitle, c.Title) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// ocSessionsWhere is the top-level non-archived sessions of a condition
+// updated at or after since (ms), newest first.
+func ocSessionsWhere(db, where string, args []any, since float64) []OpencodeSessionCandidate {
+	c := ocOpen(db)
+	if c == nil {
+		return nil
+	}
+	defer c.close()
 	args = append(args, since)
 	byID := map[string]OpencodeSessionCandidate{}
 	order := []string{}
@@ -1049,6 +1083,29 @@ func OpencodeSessionsFor(cwd string, since float64, db string) []OpencodeSession
 	ocListInDir.trim()
 	return list
 }
+
+// OpencodeSessionsNamed is opencodeSessionsNamed: OpencodeSessionsTitled,
+// read again only when the database has changed.
+func OpencodeSessionsNamed(paneTitle, db string) []OpencodeSessionCandidate {
+	if want, _ := opencodeTitle(paneTitle); want == "" {
+		return nil
+	}
+	ocMu.Lock()
+	defer ocMu.Unlock()
+	stamp, ok := ocDBStamp(db)
+	if !ok {
+		return nil
+	}
+	key := db + "\x00\x00" + paneTitle
+	if known, ok := ocListInDir.get(key); ok && known.stamp == stamp {
+		return known.list
+	}
+	list := OpencodeSessionsTitled(db, paneTitle)
+	ocListInDir.set(key, ocFoundList{stamp: stamp, list: list})
+	ocListInDir.trim()
+	return list
+}
+
 // OpencodeTabStarts is OpencodeTabStarts: when each pane's agent (OpenCode,
 // or Grok Build) was first seen, the fence OpencodeSessionFor reads a
 // pane's session after. A pane already running it when Alma started (seen

@@ -203,15 +203,16 @@ func extname(fp string) string {
 
 // isOwner is isOwnerChat(userId): USER.md's discord_id.
 func isOwner(userID string) bool {
-	if userID == "" {
-		return false
-	}
+	return userID != "" && userID == ownerDiscordID()
+}
+
+// ownerDiscordID is USER.md's discord_id, "" where it has none.
+func ownerDiscordID() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return false
+		return ""
 	}
-	id := readOwnerInfo(home).discordID
-	return id != "" && userID == id
+	return readOwnerInfo(home).discordID
 }
 
 // replyMedia is the 'media' call answered here (true), or Node's (false:

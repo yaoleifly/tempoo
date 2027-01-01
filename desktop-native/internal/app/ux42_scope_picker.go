@@ -139,23 +139,18 @@ func (a *App) ux42Filter(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	title := i18n.T("sidebar.contextMenu.spaceTitle", "Workspaces and projects")
-	ui.Box(c).Width(4.875).Shrink(0)
-	b := ui.ButtonBase(c.Key("ux42-trigger")).Shrink(0).Gap(4.875).AlignItems(ui.Center).Label(title).Tooltip(title)
+	var b ui.Element
 	if label != "" {
 		icon := luFolderTree
 		if a.ux72Cur() != nil {
 			icon = luLayers
 		}
+		ui.Box(c).Width(4.875).Shrink(0)
+		b = ui.ButtonBase(c.Key("ux42-trigger")).Shrink(0).Gap(4.875).AlignItems(ui.Center).Label(title).Tooltip(title)
 		a.sbmoPillLook(c, p, b, icon, label)
 	} else {
-		fg := p.MutedForeground.Alpha(0.8)
-		if b.Hovered() || ux42.open {
-			fg = p.Foreground
-			b.Background(p.Foreground.Alpha(0.08))
-		}
-		b.Size(22.75, 22.75).Radius(999).Justify(ui.Center).Transition(colorFade(hoverDuration)).Children(func() {
-			ui.Icon(c, luLayers).Size(12, 12).TextColor(fg)
-		})
+		a.sbFootGap(c)
+		b = footIcon(c, p, "ux42-trigger", luLayers, title, ux42.open, nil)
 	}
 	if b.Clicked() {
 		ux42.open = !ux42.open
@@ -220,7 +215,7 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 		panel.Children(func() {
 			ui.Row(c).Padding(0, 9.75).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Icon(c, luSearch).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(0.5)
-				ph := i18n.T("workspace.searchProjects", "Search projects...")
+				ph := i18n.T("workspace.searchProjects", "Search projects…")
 				in := ui.TextInputBase(c.Key("ux42-search"), &st.q).PlainSelection().Placeholder(ph).Label(ph).
 					PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
 					Grow(1).Height(32.5).Padding(0, 6.5).Background(ui.Transparent).BorderWidth(0)
@@ -296,7 +291,7 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 						ui.Icon(c, icon).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
 						ui.Text(c, name).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…").Grow(1).Shrink(1).TextAlign(ui.Start)
 						if id == "" && len(unread) > 0 || isSpace && ux42SpaceUnread(names[spID], unread) || isProject && unread[id] {
-							ui.Box(c).Size(6, 6).Radius(3).Background(sbSky.Alpha(0.7)).Shrink(0)
+							ui.Box(c).Size(6, 6).Radius(3).Background(sbNewsInk(p)).Shrink(0)
 						}
 						if isSpace && (hov || st.armed == spID) {
 							acted = a.ux42SpaceActions(c, p, names[spID])

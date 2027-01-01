@@ -3,6 +3,8 @@ package acp
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -20,20 +22,24 @@ import (
 )
 
 // ToolProxyServerConfig builds the MCP server entry the agent launches for
-// the tool proxy, given the proxy's name and TCP port.
-type ToolProxyServerConfig func(name string, port int) *jsjson.Object
+// the tool proxy, given the proxy's name, its TCP port and the token the
+// server sends along with every request.
+type ToolProxyServerConfig func(name string, port int, token string) *jsjson.Object
 
 // NodeToolProxyServer is the library's getServerConfig: `node -e
-// RuntimeCode` with ACP_TOOL_PROXY_PORT. node is the one the app ships
+// RuntimeCode` with ACP_TOOL_PROXY_PORT and ACP_TOOL_PROXY_TOKEN. node is the one the app ships
 // (NodeBinary), not a bare "node" the agent may not find on its PATH: a
 // Finder launch with node only under nvm failed session/new with ENOENT
 // (GitHub #308).
-func NodeToolProxyServer(name string, port int) *jsjson.Object {
+func NodeToolProxyServer(name string, port int, token string) *jsjson.Object {
 	return jsjson.Obj(
 		"name", name,
 		"command", NodeBinary(),
 		"args", []any{"-e", RuntimeCode},
-		"env", []any{jsjson.Obj("name", "ACP_TOOL_PROXY_PORT", "value", strconv.Itoa(port))},
+		"env", []any{
+			jsjson.Obj("name", "ACP_TOOL_PROXY_PORT", "value", strconv.Itoa(port)),
+			jsjson.Obj("name", "ACP_TOOL_PROXY_TOKEN", "value", token),
+		},
 	)
 }
 
@@ -54,7 +60,8 @@ func NodeBinary() string {
 
 // ToolProxyHost is the tool proxy's host side: a TCP server on 127.0.0.1
 // that the MCP runtime the agent launched connects to, answering getTools
-// and callHandler with newline-delimited JSON-RPC.
+// and callHandler with newline-delimited JSON-RPC. It serves only the
+// runtime it was started for: a request without its token ends the connection.
 type ToolProxyHost struct {
 	name string
 	// ServerConfig overrides NodeToolProxyServer.
@@ -66,6 +73,7 @@ type ToolProxyHost struct {
 	ln     net.Listener
 	conns  map[net.Conn]bool
 	port   int
+	token  string
 	ctx    context.Context
 	cancel context.CancelFunc
 }
@@ -75,7 +83,7 @@ func NewToolProxyHost(name string) *ToolProxyHost {
 	if name == "" {
 		name = "acp-tool-proxy"
 	}
-	return &ToolProxyHost{name: name, tools: map[string]Tool{}, conns: map[net.Conn]bool{}}
+	return &ToolProxyHost{name: name, token: rand.Text(), tools: map[string]Tool{}, conns: map[net.Conn]bool{}}
 }
 
 // RegisterTool adds or replaces a tool.
@@ -136,9 +144,9 @@ func (h *ToolProxyHost) Start() (*jsjson.Object, error) {
 
 func (h *ToolProxyHost) serverConfig(port int) *jsjson.Object {
 	if h.ServerConfig != nil {
-		return h.ServerConfig(h.name, port)
+		return h.ServerConfig(h.name, port, h.token)
 	}
-	return NodeToolProxyServer(h.name, port)
+	return NodeToolProxyServer(h.name, port, h.token)
 }
 
 // GetServerConfig is getServerConfig.
@@ -187,7 +195,10 @@ func (h *ToolProxyHost) handleConnection(ctx context.Context, c net.Conn) {
 			continue
 		}
 		msg := parseProxyMessage(line)
-		if msg == nil || !msg.Has("method") {
+		if msg == nil || subtle.ConstantTimeCompare([]byte(msg.GetString("token")), []byte(h.token)) != 1 {
+			return
+		}
+		if !msg.Has("method") {
 			continue
 		}
 		go func() { send(h.handleRequest(ctx, msg)) }()
@@ -558,7 +569,7 @@ func parseContentBlock(v any) (*jsjson.Object, bool) {
 // agent launches: it fetches the tool list from the host at port (none when
 // port is 0), then answers initialize, tools/list and tools/call on
 // stdin/stdout, forwarding calls to the host. It returns when stdin ends.
-func RunToolProxyRuntime(ctx context.Context, port int, stdin io.Reader, stdout, stderr io.Writer) error {
+func RunToolProxyRuntime(ctx context.Context, port int, token string, stdin io.Reader, stdout, stderr io.Writer) error {
 	const mcpVersion = "2024-11-05"
 	var (
 		wmu     sync.Mutex
@@ -593,7 +604,7 @@ func RunToolProxyRuntime(ctx context.Context, port int, stdin io.Reader, stdout,
 		ch := make(chan rpcResult, 1)
 		pending[id] = ch
 		hmu.Unlock()
-		m := jsjson.Obj("jsonrpc", "2.0", "id", id, "method", method, "params", jsjson.Undefined)
+		m := jsjson.Obj("jsonrpc", "2.0", "id", id, "method", method, "params", jsjson.Undefined, "token", token)
 		if params != nil {
 			m.Set("params", params)
 		} else {

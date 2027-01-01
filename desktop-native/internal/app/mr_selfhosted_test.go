@@ -106,11 +106,11 @@ func TestSelfHostedRelayTurnsOnWithoutKey(t *testing.T) {
 		_, _ = w.Write([]byte(`{"enabled":false,"serverUrl":"https://relay.example.com","hasToken":false,"state":"disabled"}`))
 		return true
 	})
-	sh.until(t, "Enable", func() bool { return sh.tt.HasText("Enable") })
+	sh.until(t, "the switch", func() bool { return sh.tt.HasText("Use Alma from your phone") })
 	if sh.tt.HasText("Alma account") || sh.tt.HasText("Sign in with Google") {
 		t.Errorf("an Alma account on a self-hosted relay's page: %q", sh.tt.Texts())
 	}
-	sh.click(t, "Enable")
+	sh.clickSwitch(t, "Use Alma from your phone")
 	sh.frames(20)
 	select {
 	case b := <-posted:
@@ -118,6 +118,6 @@ func TestSelfHostedRelayTurnsOnWithoutKey(t *testing.T) {
 			t.Fatalf("posted %v", b)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("Enable posted nothing")
+		t.Fatal("the switch posted nothing")
 	}
 }

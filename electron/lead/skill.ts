@@ -24,7 +24,7 @@ in Alma, \`$HERDR_PANE_ID\` / \`$HC_TERMINAL_ID\` in herdr).
 | Command | What it is for |
 |---|---|
 | \`alma lead start [--goal "…"]\` | This conversation leads. |
-| \`alma lead spawn [--agent alma\\|claude\\|codex\\|pi\\|omp\\|amp\\|opencode\\|devin\\|hermes\\|agy\\|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] "<title>" --file -\` | Start a thread; the brief comes on stdin. Prints \`#n\` and its ref. |
+| \`alma lead spawn [--agent alma\\|claude\\|codex\\|pi\\|omp\\|amp\\|opencode\\|devin\\|hermes\\|agy\\|grok\\|codebuddy] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] "<title>" --file -\` | Start a thread; the brief comes on stdin. Prints \`#n\` and its ref. |
 | \`alma lead wait [<n> …] [--any] [--timeout 9m]\` | Block until the threads stop; prints their last replies. |
 | \`alma lead send <n> [--effort E] "<text>"\` | A follow-up or a correction (\`--effort\` applies to idle Alma threads). |
 | \`alma lead read <n> [--limit 40]\` | The thread's conversation, when its last reply is not enough. |

@@ -170,4 +170,53 @@ describe('HostTunnel', () => {
         expect(clients.length).toBe(1);
         t.close();
     });
+
+    it('clears LAN failure memory when relay also fails and falls back to direct when the host returns', async () => {
+        vi.useFakeTimers();
+        try {
+            let lanUp = false;
+            const t = new HostTunnel({
+                makeClient: ({ directUrl, onStateChange }) => {
+                    const c = {
+                        state: 'connecting',
+                        connect: async () => {
+                            if (!directUrl) throw new Error("The computer isn't connected to relay.alma.now.");
+                            if (!lanUp) throw new Error('ECONNREFUSED');
+                            c.state = 'ready';
+                        },
+                        close: () => {
+                            if (c.state === 'closed') return;
+                            c.state = 'closed';
+                            onStateChange('closed');
+                        },
+                        getState: () => c.state as ReturnType<TunnelClient['getState']>,
+                        inFlight: () => 0,
+                        fetch: async () => new Response('null', { status: 404 }),
+                        openWebSocket: () => {
+                            throw new Error('unused');
+                        },
+                    };
+                    return c;
+                },
+                probe: async c => (lanUp ? c.hosts[0] : null),
+                network: () => ({ local: true, key: 'en0=10.0.0.10' }),
+                loadCandidates: () => ({ port: 23019, hosts: ['10.0.0.244'] }),
+                saveCandidates: () => {},
+            });
+
+            // Host restarting: both LAN and relay fail.
+            const first = t.connect().catch(e => e as Error);
+            await vi.advanceTimersByTimeAsync(10_000);
+            expect((await first)?.message).toMatch(/relay\.alma\.now/);
+
+            // Host comes back 2 seconds later (well within 180s LAN_FAILURE_MEMORY_MS):
+            // next connect must immediately reach it directly without staying trapped on relay.
+            lanUp = true;
+            await t.connect();
+            expect(t.getStatus()).toMatchObject({ state: 'ready', route: 'direct' });
+            t.close();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });

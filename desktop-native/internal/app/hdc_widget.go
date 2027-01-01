@@ -16,12 +16,16 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -34,7 +38,7 @@ import (
 )
 
 // hdcWidgetLimit is the most a widget page may be, as `alma send widget` allows.
-const hdcWidgetLimit = 1 << 20
+const hdcWidgetLimit = 2 << 20
 
 // What a widget's place in the chat shows.
 const (
@@ -244,6 +248,57 @@ func (a *App) hdcWidgetOwner() string {
 	return "hdc:" + s.key
 }
 
+var hdcAssetAttrRe = regexp.MustCompile(`(?i)\b(src|poster)\s*=\s*(?:"([^"]*)"|'([^']*)')`)
+
+// hdcRewriteLocalAssets rewrites local relative/file media paths inside a
+// Herdr sent widget to the pane's host /api/cards/herdr/asset route so images
+// render inline without base64 bloat.
+func (a *App) hdcRewriteLocalAssets(rawHTML string, src hdcWidgetSrc) string {
+	if rawHTML == "" || src.pane == "" || src.path == "" {
+		return rawHTML
+	}
+	baseURL := ""
+	if src.far && src.b != nil {
+		baseURL = strings.TrimRight(src.b.URL(""), "/")
+	} else if a.client != nil {
+		baseURL = strings.TrimRight(a.client.Base, "/")
+	}
+	if baseURL == "" {
+		return rawHTML
+	}
+	htmlDir := filepath.Dir(src.path)
+	return hdcAssetAttrRe.ReplaceAllStringFunc(rawHTML, func(m string) string {
+		sub := hdcAssetAttrRe.FindStringSubmatch(m)
+		if len(sub) < 4 {
+			return m
+		}
+		attr, quote, val := sub[1], `"`, sub[2]
+		if val == "" && sub[3] != "" {
+			quote, val = `'`, sub[3]
+		}
+		v := strings.TrimSpace(val)
+		lv := strings.ToLower(v)
+		if v == "" || strings.HasPrefix(v, "#") || strings.HasPrefix(v, "//") ||
+			strings.HasPrefix(lv, "http://") || strings.HasPrefix(lv, "https://") ||
+			strings.HasPrefix(lv, "data:") || strings.HasPrefix(lv, "blob:") ||
+			strings.HasPrefix(v, "/api/") {
+			return m
+		}
+		if strings.HasPrefix(lv, "file://") {
+			if u, err := url.Parse(v); err == nil && u.Path != "" {
+				v = u.Path
+			}
+		}
+		ref := v
+		if !filepath.IsAbs(ref) {
+			ref = filepath.Join(htmlDir, filepath.FromSlash(ref))
+		}
+		u := baseURL + "/api/cards/herdr/asset?pane=" + url.QueryEscape(src.pane) +
+			"&path=" + url.QueryEscape(src.path) + "&ref=" + url.QueryEscape(ref)
+		return attr + "=" + quote + u + quote
+	})
+}
+
 // hdcWidget draws the page s sent, or, while another computer's is on its
 // way or when there is none to draw, a quiet note in its place.
 func (a *App) hdcWidget(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s hdcSent) {
@@ -254,10 +309,11 @@ func (a *App) hdcWidget(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s hdcSen
 		a.hdcWidgetNote(c, p, key, ps.sel, s, state)
 		return
 	}
+	rewritten := a.hdcRewriteLocalAssets(html, src)
 	st := a.bpg()
 	in := st.inputs[key]
-	if in == nil || in.html != html || in.title != s.title {
-		in = &bpgInput{title: s.title, html: html}
+	if in == nil || in.html != rewritten || in.title != s.caption {
+		in = &bpgInput{title: s.caption, html: rewritten}
 		st.inputs[key] = in
 	}
 	prompt := func(text string) {
@@ -267,8 +323,18 @@ func (a *App) hdcWidget(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s hdcSen
 			}
 		})
 	}
+	sum := sha256.Sum256([]byte(src.host + "\x00" + src.pane + "\x00" + s.path))
+	meta := bpgCardMeta{
+		sourceKey: "herdr:" + hex.EncodeToString(sum[:8]),
+		herdrPane: src.pane,
+		herdrPath: s.path,
+	}
+	if src.far && src.b != nil {
+		meta.herdrBase = strings.TrimRight(src.b.URL(""), "/")
+		meta.herdrHTTP = src.b.HTTP
+	}
 	ui.Column(c.Key(key)).FillWidth().Children(func() {
-		a.bpWidgetFor(c, p, key, in, false, "hdc:"+ps.key, prompt)
+		a.bpWidgetWithMeta(c, p, key, in, false, "hdc:"+ps.key, prompt, meta)
 	})
 }
 
@@ -298,9 +364,9 @@ func (a *App) hdcWidgetNote(c *ui.Context, p *theme.Palette, key string, sel *hd
 		text = i18n.T("herdr.widget.failed", "Couldn't get {{name}} from {{computer}}", "name", name, "computer", computer)
 	}
 	ui.Column(c.Key(key)).FillWidth().MaxWidth(440).Margin(9.75, 0).Children(func() {
-		if s.title != "" {
+		if s.caption != "" {
 			ui.Column(c).Margin(0, 0, 16.25, 0).Padding(0, 3.25).Children(func() {
-				ui.Text(c, s.title).FontSize(13).LineHeight(19.5 / 13).FontWeight(600).TextColor(p.Foreground)
+				ui.Text(c, s.caption).FontSize(13).LineHeight(19.5 / 13).FontWeight(600).TextColor(p.Foreground)
 			})
 		}
 		// A page here that is too big still opens in its app, as a file

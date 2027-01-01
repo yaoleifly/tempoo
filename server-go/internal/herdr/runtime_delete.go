@@ -20,9 +20,9 @@ func (r *Runtime) DeletePane(ctx context.Context, paneID string, sessionRecord b
 	if p == nil {
 		return nil, &RPCError{Code: "not_found", Message: "no herdr chat " + paneID}
 	}
-	if r.Router.elsewhere(paneID) != "" {
-		return nil, &RPCError{Code: "unsupported", Message: "chats on another computer are deleted there"}
-	}
+	// Its agent runs on another computer: it closes there, the folder kept
+	// open is that computer's, and its session's record isn't in this one's.
+	far := r.Router.elsewhere(paneID) != ""
 	// p.agent === 'omp' ? 'omp' : (p.agent_session?.agent ?? p.agent ?? null)
 	agent := p.Val("agent")
 	if agent != "omp" {
@@ -46,7 +46,7 @@ func (r *Runtime) DeletePane(ctx context.Context, paneID string, sessionRecord b
 	err := func() error {
 		defer r.o.After(30_000, func() { r.Use.SetClosing(paneID, false) })
 		if others == 0 {
-			if err := r.keepWorkspace(jsonx.ToString(tabID)); err != nil {
+			if err := r.keepWorkspace(jsonx.ToString(tabID), far); err != nil {
 				return err
 			}
 			_, err := r.Calls.Call("tab.close", obj("tab_id", tabID), archiveCallTimeout)
@@ -76,7 +76,7 @@ func (r *Runtime) DeletePane(ctx context.Context, paneID string, sessionRecord b
 	removed := []string{}
 	name, _ := agent.(string)
 	sess, _ := session.(string)
-	if sessionRecord && sess != "" && hasSessionRecord(name) {
+	if sessionRecord && !far && sess != "" && hasSessionRecord(name) {
 		// The agent writes its session as it quits: wait for it to be gone.
 		r.Calls.pause(1_500)
 		removed = DeleteSessionRecord(name, sess, SessionRecordPlaces{

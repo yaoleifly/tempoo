@@ -47,17 +47,20 @@ func (a *App) botsUserSection(c *ui.Context, p *theme.Palette, st *botsSettingsS
 		return
 	}
 	T := i18n.T
-	sFold(c, p, "bot-user-"+bot.ID, T("settings.bots.userTitle", "Who it talks with (USER.md)"), nil, u.saved != "", func() {
-		ui.Column(c).Gap(6.5).Padding(sgCardPadX).Children(func() {
-			ui.Box(c).FillWidth().Radius(radiusMd).Border(1, p.Border).Background(p.Background).Padding(6, 8).Children(func() {
-				ui.TextAreaBase(c.Key("ed-user-"+bot.ID), &u.draft).Lines(3, 10).MinHeight(66).FillWidth().
-					FontSize(textXs).TextColor(p.Foreground).
-					Placeholder(T("settings.bots.userPlaceholder", "Their name, how to address them… Empty: your own profile."))
-			})
-			ui.Row(c).Justify(ui.End).Children(func() {
-				if d6SmButton(c.Key("ed-user-save"), p, btnPrimary, T("common.save", "Save"), st.busy || u.draft == u.saved).Clicked() {
-					a.botsSaveUser(st, u)
+	title := T("settings.bots.userTitle", "Who it talks with (USER.md)")
+	sFold(c, p, "bot-user-"+bot.ID, title, nil, u.saved != "", func() {
+		sBlock(c, p, func() {
+			ui.Column(c).Gap(sgFieldY).Children(func() {
+				botsArea(c.Key("ed-user"), p, &u.draft, T("settings.bots.userPlaceholder", "Their name, how to address them… Empty: your own profile.")).
+					MinHeight(66).Label("USER.md")
+				if u.draft == u.saved {
+					return
 				}
+				ui.Row(c).Justify(ui.End).Children(func() {
+					if sButton(c.Key("ed-user-save"), p, btnPrimary, T("common.save", "Save"), st.busy).Clicked() {
+						a.botsSaveUser(st, u)
+					}
+				})
 			})
 		})
 	})
@@ -74,7 +77,7 @@ func (a *App) botsSaveUser(st *botsSettingsState, u *botUserState) {
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = d6ErrText(err)
 				return
 			}
 			u.saved = content

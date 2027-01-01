@@ -13,7 +13,7 @@ import (
 )
 
 // Reply Style → Classic (Discord: zkliang): the reply in the user's
-// bubble's size and full ink, as before 0.4.1488; Reading back to 15px.
+// bubble's size and full ink, as before 0.4.1488; Reading back to its own.
 func TestE2EClassicProse(t *testing.T) {
 	b, _ := json.Marshal(map[string]any{"threads": []any{
 		polThread("classic-prose", "classic", [][2]string{{"同一句话 the same sentence 对比字号", f5Reply}}),

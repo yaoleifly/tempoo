@@ -9,7 +9,7 @@ import (
 // stay nested under their Lead parent and remain expandable/viewable, but by
 // default they do not enter unread lists, unread dots, or reply notifications
 // so the Lead main summary stays easy to find. Users can opt back in via
-// Settings → Appearance → Sidebar → "Show Lead child chats in Unread"
+// Settings → Appearance → Sidebar → "Show lead child chats in Unread"
 // (ui.showLeadChildrenInUnread). Tool approvals and user questions always
 // surface separately under Needs you and desktop/mobile alerts.
 

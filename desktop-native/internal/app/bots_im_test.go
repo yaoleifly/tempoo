@@ -642,6 +642,41 @@ func TestBotDMMarkdownReply(t *testing.T) {
 	}
 }
 
+// TestBotDMSeveralTexts: a reply with tools between its Markdown texts draws
+// each text with a state of its own. They had one key, which a Tester panics
+// on, and in the app the second took the first's hover and selection.
+func TestBotDMSeveralTexts(t *testing.T) {
+	dm := "th_bot_dm_texts"
+	a := New()
+	a.botsEnsureMaps()
+	a.bots.bots = []api.BotProfile{{ID: "trader", Slug: "trader", Name: "盯盘", Color: "#60a5fa", DmThreadID: &dm, Enabled: true}}
+	t.Cleanup(a.Close)
+	base := time.Date(2026, 12, 22, 10, 29, 0, 0, time.UTC)
+	ts := a.state(dm)
+	ts.data = &api.ThreadWithMessages{Thread: api.Thread{ID: dm, Title: "盯盘"}}
+	ts.data.Messages = []api.Message{
+		botIMMsgAt(t, "u1", "user", base, map[string]any{"type": "text", "text": "现在怎么样"}),
+		botIMMsgAt(t, "b1", "assistant", base.Add(20*time.Second),
+			map[string]any{"type": "text", "text": "**开头**\n\n第一段\n\n第二段"},
+			map[string]any{"type": "tool-Bash", "toolCallId": "t1", "state": "output-available", "input": map[string]any{"command": "ls"}, "output": "ok"},
+			map[string]any{"type": "text", "text": "第三段\n\n**结尾**"}),
+	}
+	tt := botIMTester(t, a, ts, false, false, 700)
+	botIMPump(tt)
+	var y [3]float32
+	for i, want := range []string{"第一段", "第二段", "第三段"} {
+		r, ok := tt.Find(want)
+		if !ok {
+			t.Fatalf("%q missing: %q", want, tt.Texts())
+		}
+		y[i] = r.Y
+	}
+	// Two texts of one bubble stand as far apart as two paragraphs of one.
+	if in, between := y[1]-y[0], y[2]-y[1]; between < in-1 || between > in+1 {
+		t.Errorf("paragraphs are %.1f apart, texts %.1f", in, between)
+	}
+}
+
 // TestBotDMApprovalCard: a bot's tool that waits for permission shows its
 // card under the DM's stream, though the stream draws no tool rows, and the
 // card's answers work there (Discord: ekozhan).

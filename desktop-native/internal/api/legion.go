@@ -118,8 +118,9 @@ type LegionSlot struct {
 }
 
 type LegionObjective struct {
-	Cmd string `json:"cmd"`
-	Dir string `json:"dir"`
+	Goal string `json:"goal,omitempty"`
+	Cmd  string `json:"cmd,omitempty"`
+	Dir  string `json:"dir,omitempty"`
 }
 
 type LegionOrders struct {
@@ -154,6 +155,7 @@ type LegionScaffold struct {
 }
 
 type LegionRun struct {
+	Goal string `json:"goal,omitempty"`
 	Cmd  string `json:"cmd"`
 	Dir  string `json:"dir"`
 	OK   bool   `json:"ok"`

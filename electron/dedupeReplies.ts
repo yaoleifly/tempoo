@@ -9,7 +9,7 @@ export interface DedupeSqliteLike {
         all(...params: unknown[]): unknown[];
         run(...params: unknown[]): unknown;
     };
-    transaction<T>(fn: () => T): () => T;
+    transaction<T>(fn: () => T): { immediate(): T };
 }
 
 export type DedupeRepliesResult =
@@ -260,7 +260,7 @@ export function dedupeDuplicateRepliesInDb(
             .run(JSON.stringify(nextMeta), options?.nowIso ?? new Date().toISOString(), threadId);
 
         return { status: 200 as const, removed: toDelete.length, kept: surviving.length };
-    })();
+    }).immediate();
 }
 
 /**

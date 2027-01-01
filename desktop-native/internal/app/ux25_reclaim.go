@@ -34,18 +34,13 @@ func (a *App) ux25Reclaim(c *ui.Context, p *theme.Palette) {
 		}()
 	}
 	T := i18n.T
-	ui.Row(c.Key("ux25-reclaim")).Gap(sgRowGapX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-		label := T("settings.data.database", "Database")
-		if st.bytes > 0 {
-			label += " · " + aboutBytes(st.bytes)
-		}
-		ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Grow(1).Shrink(1).MinWidth(0)
-		var icon *ui.SVG
-		if st.busy {
-			icon = siDataLoader2
-		}
-		if dataSBtn(c.Key("reclaim"), p, dataSBtnOpts{v: dataSBtnOutline, label: T("settings.data.reclaimSpace", "Reclaim space"),
-			icon: icon, iconSize: 13, spin: st.busy, disabled: st.busy || a.client == nil}).Clicked() {
+	size := ""
+	if st.bytes > 0 {
+		size = aboutBytes(st.bytes)
+	}
+	sRow(c.Key("ux25-reclaim"), p, T("settings.data.database", "Database"), size, func() {
+		if mgBtn(c.Key("reclaim"), p, btnOpt{V: btnOutline, Icon: siDataLoader2If(st.busy), Spin: st.busy, Disabled: st.busy || a.client == nil,
+			Label: T("settings.data.reclaimSpace", "Reclaim space")}).Clicked() {
 			a.ux25DoReclaim(st)
 		}
 	})

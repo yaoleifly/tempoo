@@ -45,9 +45,13 @@ func (a *App) hdsPrefs() {
 	s.snoozedFolded = flag("alma.herdr.snoozedFolded")
 	s.laterFolded = flag("alma.herdr.laterFolded")
 	s.byWorkspace = flag("alma.herdr.groupByWorkspace")
+	s.bySmart = flag("alma.herdr.groupBySmart")
+	if s.bySmart {
+		s.byWorkspace = false
+	}
 	artPrefGet(hdsWsStylePref, &s.wsStyle)
 	if !hdsWsStyleOK(s.wsStyle) {
-		s.wsStyle = hdsWsChips
+		s.wsStyle = hdsWsFilter
 	}
 	artPrefGet(hdsSpaceSortPref, &s.spaceSort)
 	s.pinnedFolded = flag("alma.herdr.pinnedFolded")
@@ -268,11 +272,17 @@ func (a *App) hdsTimeUnits(c *ui.Context, p *theme.Palette, sel hdsSel, key stri
 // hdsFoldSection is a section like Needs you: a header that folds a body,
 // coming and going by its height, and following a fold above it.
 func (a *App) hdsFoldSection(c *ui.Context, p *theme.Palette, key, label string, count int, blocked bool, folded *bool, pref string, body func()) {
+	a.hdsFoldSectionWithAction(c, p, key, label, count, blocked, folded, pref, nil, body)
+}
+
+// hdsFoldSectionWithAction is hdsFoldSection with an optional trailing action
+// widget rendered inside the header row right before the chevron.
+func (a *App) hdsFoldSectionWithAction(c *ui.Context, p *theme.Palette, key, label string, count int, blocked bool, folded *bool, pref string, action func(hov bool) bool, body func()) {
 	s := &a.hds
 	t := a.hdsGroupMotion()
 	t.Enter, t.Exit = &ui.Motion{Collapse: true}, &ui.Motion{}
 	ui.Column(c.Key("sec:"+key)).Shrink(0).Clip().Padding(w3Num(10, 7), 0, 0, 0).Margin(0, 0, 2, 0).Transition(t).Children(func() {
-		if a.hdsFoldHead(c, p, key, label, count, blocked, *folded) {
+		if a.hdsFoldHeadWithAction(c, p, key, label, count, blocked, *folded, action) {
 			*folded = !*folded
 			hdsPrefFlag(pref, *folded)
 		}
@@ -282,13 +292,37 @@ func (a *App) hdsFoldSection(c *ui.Context, p *theme.Palette, key, label string,
 	})
 }
 
-// hdsFoldHead is a section's header: its name, its count while folded, and
-// a chevron. It reports a click. Modern looks draw it as Magpie's .nav-gl
+// hdsFoldHead is a section's header: its name, its count while folded (what
+// waits and what works always say how many), and a chevron. It reports a click. Modern looks draw it as Magpie's .nav-gl
 // (11px, 500, --muted), the chevron only while hovered or folded.
 func (a *App) hdsFoldHead(c *ui.Context, p *theme.Palette, key, label string, count int, blocked, folded bool) bool {
+	return a.hdsFoldHeadWithAction(c, p, key, label, count, blocked, folded, nil)
+}
+
+func (a *App) hdsFoldHeadWithAction(c *ui.Context, p *theme.Palette, key, label string, count int, blocked, folded bool, action func(hov bool) bool) bool {
 	retro := w3On()
 	h := ui.ButtonBase(c.Key(key+"-head")).FillWidth().Gap(6).Radius(6).Padding(w3Num(4, 3), 8).AlignItems(ui.Center).Label(label)
 	hov := h.Hovered()
+	if qq2006On() {
+		alert := key == "ny" || blocked
+		qq2006DrawerStyle(h, alert)
+		fg := w3Re(qqC.text)
+		cntFg := w3Re(qqC.sub)
+		if alert {
+			fg, cntFg = qqC.flashText, qqC.flashText
+		}
+		h.Children(func() {
+			bmp := qqSprites().drawerOpen
+			if folded {
+				bmp = qqSprites().drawerClosed
+			}
+			ui.Image(c.Key(key+"-qq-ic"), bmp).Size(13, 13).Shrink(0)
+			ui.Text(c, label).FontSize(11.5).FontWeight(700).LineHeight(17.0 / 11.5).TextColor(fg)
+			ui.Box(c).Grow(1)
+			ui.Text(c, "["+strconv.Itoa(count)+"]").FontSize(11).LineHeight(17.0 / 11.0).FontFeatures("tnum").TextColor(cntFg)
+		})
+		return h.Clicked()
+	}
 	fg := p.Foreground.Alpha(0.45)
 	if !retro {
 		fg = p.MutedForeground
@@ -299,21 +333,29 @@ func (a *App) hdsFoldHead(c *ui.Context, p *theme.Palette, key, label string, co
 		fg = p.Foreground.Alpha(0.7)
 	}
 	fg = fadeColor(h, fgKey{}, fg, 150*time.Millisecond)
+	actClicked := false
 	h.Children(func() {
 		if retro {
 			ui.Text(c, label).FontSize(11.5).FontWeight(600).LineHeight(17.0 / 11.5).TextColor(fg)
 		} else {
 			hdsGroupLabel(c, p, label, fg)
 		}
-		if folded {
+		if folded || key == "ny" || key == "wk" {
 			ui.Row(c.Key(key + "-count")).Gap(5).AlignItems(ui.Center).Transition(hdsPop(.8)).Children(func() {
-				if blocked {
+				if blocked && folded {
 					hdsStatusDot(c, p, herdr.StatusBlocked, key+"-count")
 				}
-				ui.Text(c, strconv.Itoa(count)).FontSize(hdsSubFs()).LineHeight(17.0 / 11.5).FontFeatures("tnum").TextColor(fg)
+				if retro {
+					ui.Text(c, strconv.Itoa(count)).FontSize(11.5).LineHeight(17.0 / 11.5).FontFeatures("tnum").TextColor(fg)
+				} else { // on the label's line
+					hdsGroupLabel(c, p, strconv.Itoa(count), fg).FontFeatures("tnum")
+				}
 			})
 		}
 		ui.Box(c).Grow(1)
+		if action != nil && action(hov) {
+			actClicked = true
+		}
 		rot := float32(0)
 		if folded {
 			rot = -90
@@ -333,7 +375,7 @@ func (a *App) hdsFoldHead(c *ui.Context, p *theme.Palette, key, label string, co
 			}
 		}
 	})
-	return h.Clicked()
+	return h.Clicked() && !actClicked
 }
 
 // hdsWorkingRows are the agents at work, across spaces, newest first and

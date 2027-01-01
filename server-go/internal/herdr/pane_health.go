@@ -12,6 +12,11 @@ package herdr
 //     task. Any running work continues. To reconnect, run: codex resume <id>"
 //     above a PowerShell/POSIX prompt, Claude "claude --resume <id>", etc.) so
 //     the pane is NOT "idle" and can be resumed in one click.
+//  3. Account / authentication error — the agent's login expired or was logged
+//     out ("Not logged in · Please run /login", 401/authentication_failed),
+//     the account was banned/suspended/disabled/region-blocked, or billing
+//     credits ran out with no reset window, so the pane is NOT "done" and can
+//     fail over to another account or agent.
 
 import (
 	"math"
@@ -103,6 +108,39 @@ func (d *DisconnectedInfo) Equal(other *DisconnectedInfo) bool {
 	return d.Agent == other.Agent && d.SessionID == other.SessionID && d.Command == other.Command && d.Reason == other.Reason
 }
 
+// Canonical account-error kinds.
+const (
+	AccountErrorLoggedOut = "logged_out"
+	AccountErrorBanned    = "banned"
+	AccountErrorBilling   = "billing"
+)
+
+// AccountErrorInfo describes a non-transient account or authentication failure
+// on a pane (logged out, banned/suspended, or billing balance exhausted).
+type AccountErrorInfo struct {
+	Kind    string // "logged_out" | "banned" | "billing"
+	Message string
+}
+
+// JSON encodes AccountErrorInfo for snapshots and /api/herdr/workspaces.
+func (a *AccountErrorInfo) JSON() *jsonx.Object {
+	if a == nil {
+		return nil
+	}
+	o := jsonx.NewRecord(2)
+	o.Set("kind", a.Kind)
+	o.Set("message", a.Message)
+	return o
+}
+
+// Equal reports whether two AccountErrorInfo pointers carry identical values.
+func (a *AccountErrorInfo) Equal(other *AccountErrorInfo) bool {
+	if a == nil || other == nil {
+		return a == other
+	}
+	return a.Kind == other.Kind && a.Message == other.Message
+}
+
 var (
 	healthAnsiRe = lazyre.New(`\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])`)
 
@@ -112,6 +150,16 @@ var (
 	reUsageLimitError  = lazyre.New(`(?i)(?:usage_limit_reached|rate_limit_exceeded|rate_limit_error|usage limit reached|hit your (?:(?:monthly|weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit|(?:monthly|weekly|daily) limit reached|out of (?:its|your) allowance|quota exceeded|insufficient_quota|too many requests|429\b.*(?:rate|limit|quota|rejected|too many|allowance))`)
 	reScreenLimitMark  = lazyre.New(`(?i)^(?:[■⚠✕✗!]\s*|(?:api\s+)?error:\s*)(?:.*(?:rate limit|usage limit|quota exceeded|too many requests|out of (?:its|your) allowance|429\b|hit your (?:(?:monthly|weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit).*)`)
 	reBillingQuota     = lazyre.New(`(?i)(?:insufficient[_\s]quota|out of credits|credit balance is too low|insufficient (?:balance|credits?)|billing hard limit|check your (?:plan and )?billing)`)
+
+	// High-signal authentication / logout / ban / billing banners printed by coding agents.
+	// Deliberately specific so ordinary code discussion mentioning "login" or "401" never matches.
+	reLoggedOutStrong = lazyre.New(`(?i)(?:not logged in\s*[·•:\-]\s*please run /login|please run /login\b|run\s+` + "`?" + `(?:claude|codex|agy)?\s*/?login` + "`?" + `\s+to\s+(?:authenticate|sign in|log in|continue)|invalid api key\s*[·•:\-]\s*(?:fix external api key|please run /login)|you are not logged in\b|oauth token (?:has )?expired|your (?:access |session )?token (?:has )?(?:expired|been revoked)|session (?:has )?expired[.,:\s]+(?:please )?(?:log ?in|sign ?in|re-?authenticate|run /login)|token[_\s]?(?:expired|revoked)|refresh_token_reused|authentication_failed\b|authentication_error\b|not authenticated[.,:\s]+(?:please )?(?:log ?in|sign ?in|run\s+(?:claude|codex|/?login)))`)
+	reLoggedOutError  = lazyre.New(`(?i)(?:not logged in\b|please (?:run /login|log ?in|sign ?in|re-?authenticate)|authentication[_\s]?(?:failed|error|required)|invalid[_\s]+(?:api[_\s]+key|bearer|access[_\s]+token|credentials|auth)|oauth.*(?:expired|invalid|revoked)|invalid_grant|unauthorized\b|401\b.*(?:unauthorized|authentication|invalid|expired|token|key))`)
+
+	reBannedStrong = lazyre.New(`(?i)(?:your account (?:has been |is )?(?:banned|suspended|disabled|deactivated|terminated|locked|restricted|blocked)|your account can['’]t receive replies|account[_\s]?(?:banned|suspended|disabled|deactivated|terminated)|organization (?:has been )?(?:disabled|suspended|banned)|workspace (?:has been )?(?:disabled|suspended|banned)|access (?:has been )?(?:revoked|suspended|terminated)|not available in your (?:country|region)|unsupported_country_region_territory)`)
+	reBannedError  = lazyre.New(`(?i)(?:account.*(?:banned|suspended|disabled|deactivated|terminated|blocked|restricted)|organization.*(?:disabled|suspended|banned)|forbidden.*(?:account|region|country|suspended|banned|disabled)|403\b.*(?:forbidden|suspended|banned|disabled|deactivated|account|region|country|blocked))`)
+
+	reScreenAccountMark = lazyre.New(`(?i)^(?:[■⚠✕✗!]\s*|(?:api\s+)?error:\s*)(?:.*(?:not logged in|/login|authentication|unauthorized|401\b|403\b|account.*(?:banned|suspended|disabled|deactivated|can['’]t receive|blocked)|credit balance is too low|out of credits|insufficient[_\s](?:quota|credits?|balance)|billing hard limit).*)`)
 
 	// Window kind extraction patterns (precedence: monthly > weekly > daily > 5h > session).
 	reWindowMonthly = lazyre.New(`(?i)\b(?:monthly|30[- ]?days?\s+(?:usage\s+|rate\s+)?(?:limit|quota|allowance|window)|per[- ]?month)\b`)
@@ -1328,6 +1376,255 @@ func piTranscriptUsageLimit(lines []string, now time.Time) *UsageLimitInfo {
 				}
 			}
 			return ParseUsageLimitText(errMsg, now, true)
+		}
+	}
+	return nil
+}
+
+// ParseAccountErrorText inspects an error string or agent banner for a
+// non-transient account/authentication failure (logged out, banned/suspended,
+// or billing balance exhausted with no reset window). When knownError is true
+// (API error / screen error marker), looser error patterns also match.
+func ParseAccountErrorText(text string, knownError bool) *AccountErrorInfo {
+	clean := strings.TrimSpace(stripHealthAnsi(text))
+	if clean == "" {
+		return nil
+	}
+	kind := ""
+	switch {
+	case reBannedStrong.MatchString(clean):
+		kind = AccountErrorBanned
+	case reLoggedOutStrong.MatchString(clean):
+		kind = AccountErrorLoggedOut
+	case reBillingQuota.MatchString(clean):
+		// Only classify billing exhaustion as an AccountError when there is no
+		// reset timestamp (otherwise it is a normal resettable usage limit).
+		if _, resetAt := ParseResetTime(clean, time.Now()); resetAt == 0 {
+			kind = AccountErrorBilling
+		}
+	case knownError && reBannedError.MatchString(clean):
+		kind = AccountErrorBanned
+	case knownError && reLoggedOutError.MatchString(clean):
+		kind = AccountErrorLoggedOut
+	}
+	if kind == "" {
+		return nil
+	}
+	msg := clean
+	if len([]rune(msg)) > 280 {
+		msg = strings.TrimSpace(string([]rune(msg)[:280])) + "…"
+	}
+	return &AccountErrorInfo{Kind: kind, Message: msg}
+}
+
+// ParseScreenAccountError inspects the tail of a terminal screen (above any
+// live prompt row) for a logged-out, banned/suspended, or billing-exhausted
+// banner printed by a coding agent.
+func ParseScreenAccountError(screen string) *AccountErrorInfo {
+	if screen == "" {
+		return nil
+	}
+	rawLines := strings.Split(stripHealthAnsi(screen), "\n")
+	lines := make([]string, len(rawLines))
+	for i, l := range rawLines {
+		lines[i] = strings.TrimSpace(strings.TrimSuffix(l, "\r"))
+	}
+	end := len(lines)
+	start := max(0, len(lines)-10)
+	for i := len(lines) - 1; i >= start; i-- {
+		if reLivePromptRow.MatchString(lines[i]) {
+			end = i
+			break
+		}
+	}
+	var tail []string
+	for i := end - 1; i >= 0 && len(tail) < 12; i-- {
+		l := lines[i]
+		if l == "" || isHealthRule(l) {
+			continue
+		}
+		if reSentPromptRow.MatchString(l) || reModelSwitchRow.MatchString(l) {
+			break
+		}
+		tail = append(tail, l)
+	}
+	for i, j := 0, len(tail)-1; i < j; i, j = i+1, j-1 {
+		tail[i], tail[j] = tail[j], tail[i]
+	}
+	for i := len(tail) - 1; i >= 0; i-- {
+		line := tail[i]
+		marked := reScreenAccountMark.MatchString(line)
+		if !marked && !reLoggedOutStrong.MatchString(line) && !reBannedStrong.MatchString(line) && !reBillingQuota.MatchString(line) {
+			continue
+		}
+		parts := []string{strings.TrimLeft(line, "■⚠✕✗•·│ \t")}
+		for j := i + 1; j < len(tail) && j <= i+3; j++ {
+			next := tail[j]
+			if reSentPromptRow.MatchString(next) || strings.HasPrefix(next, "Tip:") {
+				break
+			}
+			parts = append(parts, next)
+		}
+		joined := strings.TrimSpace(strings.Join(parts, " "))
+		if info := ParseAccountErrorText(joined, marked); info != nil {
+			return info
+		}
+	}
+	return nil
+}
+
+// TranscriptAccountError checks the final turn of an agent's transcript for an
+// authentication/logout, ban/suspension, or billing-exhausted error. Returns
+// nil once a subsequent user message or normal assistant turn begins.
+func TranscriptAccountError(agent string, lines []string) *AccountErrorInfo {
+	switch agent {
+	case "claude":
+		return claudeTranscriptAccountError(lines)
+	case "codex":
+		return codexTranscriptAccountError(lines)
+	case "pi", "omp":
+		return piTranscriptAccountError(lines)
+	}
+	return nil
+}
+
+func claudeTranscriptAccountError(lines []string) *AccountErrorInfo {
+	for i := len(lines) - 1; i >= 0; i-- {
+		j := parseLine(lines[i])
+		if j == nil || j.Val("isSidechain") == true {
+			continue
+		}
+		switch j.Val("type") {
+		case "system":
+			continue
+		case "user":
+			if j.Val("isMeta") == true || j.Val("isCompactSummary") == true {
+				continue
+			}
+			return nil
+		case "assistant":
+			msg := objOrEmpty(j.Val("message"))
+			var text strings.Builder
+			for _, blk := range blockList(msg.Val("content")) {
+				if blk.Val("type") == "text" {
+					if text.Len() > 0 {
+						text.WriteByte(' ')
+					}
+					text.WriteString(orBlank(blk.Val("text")))
+				}
+			}
+			body := strings.TrimSpace(text.String())
+			isApiErr := j.Val("isApiErrorMessage") == true
+			apiErr := orBlank(j.Val("apiError"))
+			errKind := orBlank(j.Val("error"))
+			errType := orBlank(j.Val("apiErrorType"))
+			statusNum, _ := numAt(j, "apiErrorStatus")
+			synthetic := orBlank(msg.Val("model")) == "<synthetic>"
+			authFlag := isApiErr && (apiErr == "authentication_failed" || errKind == "authentication_failed" || errType == "authentication_error" || statusNum == 401)
+			banFlag := isApiErr && (apiErr == "account_banned" || apiErr == "account_suspended" || errType == "permission_error" || statusNum == 403)
+			billingFlag := isApiErr && (apiErr == "billing_error" || errKind == "billing_error" || statusNum == 402)
+			if !authFlag && !banFlag && !billingFlag && !synthetic && !isApiErr {
+				return nil
+			}
+			if info := ParseAccountErrorText(body, isApiErr || synthetic); info != nil {
+				return info
+			}
+			if authFlag {
+				m := body
+				if m == "" {
+					m = "Authentication failed (not logged in)"
+				}
+				return &AccountErrorInfo{Kind: AccountErrorLoggedOut, Message: m}
+			}
+			if billingFlag {
+				m := body
+				if m == "" {
+					m = "Billing or credit limit reached"
+				}
+				return &AccountErrorInfo{Kind: AccountErrorBilling, Message: m}
+			}
+			if banFlag && body != "" && reBannedError.MatchString(body) {
+				return &AccountErrorInfo{Kind: AccountErrorBanned, Message: body}
+			}
+			return nil
+		}
+	}
+	return nil
+}
+
+func codexTranscriptAccountError(lines []string) *AccountErrorInfo {
+	sawAborted := false
+	for i := len(lines) - 1; i >= 0; i-- {
+		j := parseLine(lines[i])
+		if j == nil {
+			continue
+		}
+		p := objOrEmpty(j.Val("payload"))
+		typ := orBlank(p.Val("type"))
+		switch j.Val("type") {
+		case "event_msg":
+			switch typ {
+			case "error":
+				return ParseAccountErrorText(orBlank(p.Val("message")), true)
+			case "turn_aborted":
+				reason := orBlank(p.Val("reason"))
+				msg := orBlank(p.Val("message"))
+				if info := ParseAccountErrorText(strings.TrimSpace(msg+" "+reason), true); info != nil {
+					return info
+				}
+				if strings.EqualFold(strings.TrimSpace(reason), "interrupted") {
+					return nil
+				}
+				sawAborted = true
+			case "task_started", "user_message":
+				return nil
+			case "agent_message":
+				if !sawAborted {
+					return nil
+				}
+			case "item_completed":
+				if item := objOf(p.Val("item")); item != nil && orBlank(item.Val("type")) == "AgentMessage" && !sawAborted {
+					return nil
+				}
+			}
+		case "response_item":
+			if typ == "message" && orBlank(p.Val("role")) == "assistant" && !sawAborted {
+				return nil
+			}
+		}
+	}
+	return nil
+}
+
+func piTranscriptAccountError(lines []string) *AccountErrorInfo {
+	for i := len(lines) - 1; i >= 0; i-- {
+		j := parseLine(lines[i])
+		if j == nil {
+			continue
+		}
+		if j.Val("type") == "model_change" {
+			return nil
+		}
+		if j.Val("type") != "message" {
+			continue
+		}
+		m := objOrEmpty(j.Val("message"))
+		switch m.Val("role") {
+		case "user", "toolResult":
+			return nil
+		case "assistant":
+			if m.Val("stopReason") != "error" {
+				return nil
+			}
+			errMsg := orBlank(m.Val("errorMessage"))
+			if errMsg == "" {
+				for _, blk := range blockList(m.Val("content")) {
+					if blk.Val("type") == "text" {
+						errMsg += " " + orBlank(blk.Val("text"))
+					}
+				}
+			}
+			return ParseAccountErrorText(errMsg, true)
 		}
 	}
 	return nil

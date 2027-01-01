@@ -27,6 +27,14 @@ func archiveChildEnv(env []string, r *router.Registry, port int) []string {
 	return out
 }
 
+// ownArchiveDir is the default workspace, this Alma's own folder.
+func (s *Server) ownArchiveDir() string {
+	if s.cfg.DataDir == "" {
+		return ""
+	}
+	return filepath.Join(s.cfg.DataDir, "workspaces", "default")
+}
+
 // archiveDir is initializeThreadArchiver's folder: settings workspace.path,
 // else the default workspace (userData/workspaces/default).
 func (s *Server) archiveDir(ctx context.Context) (string, error) {

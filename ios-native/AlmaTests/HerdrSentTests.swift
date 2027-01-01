@@ -31,7 +31,7 @@ final class HerdrSentTests: XCTestCase {
 
     func testWidget() {
         XCTAssertEqual(HerdrSent.sends(command: "alma send widget \"/tmp/w/sales.html\" Q3 sales && alma send file /tmp/r.pdf"),
-                       [HerdrSent.Sent(path: "/tmp/w/sales.html", widget: true, title: "Q3 sales"), HerdrSent.Sent(path: "/tmp/r.pdf")])
+                       [HerdrSent.Sent(path: "/tmp/w/sales.html", widget: true, caption: "Q3 sales"), HerdrSent.Sent(path: "/tmp/r.pdf")])
         XCTAssertEqual(HerdrSent.files(command: "alma send widget '/tmp/w/chart.html'"), ["/tmp/w/chart.html"])
     }
 
@@ -47,7 +47,7 @@ final class HerdrSentTests: XCTestCase {
             (#"2>/dev/null alma send widget /tmp/demo.html Top 10 </dev/null"#, "Top 10"),
             (#"alma send widget /tmp/demo.html "A > B & C < D" "2">&1"#, "A > B & C < D 2"),
         ] {
-            XCTAssertEqual(HerdrSent.sends(command: cmd), [HerdrSent.Sent(path: "/tmp/demo.html", widget: true, title: title)], cmd)
+            XCTAssertEqual(HerdrSent.sends(command: cmd), [HerdrSent.Sent(path: "/tmp/demo.html", widget: true, caption: title)], cmd)
         }
     }
 
@@ -97,9 +97,42 @@ final class HerdrSentTests: XCTestCase {
         // A widget has its title from the command, and is drawn only when
         // the command sent one.
         let page = "✅ Sent /tmp/w.html\(widget)"
-        XCTAssertEqual(ran("alma send widget /tmp/w.html Q3 sales", page), [HerdrSent.Sent(path: "/tmp/w.html", widget: true, title: "Q3 sales")])
+        XCTAssertEqual(ran("alma send widget /tmp/w.html Q3 sales", page), [HerdrSent.Sent(path: "/tmp/w.html", widget: true, caption: "Q3 sales")])
         XCTAssertEqual(ran("\"$A\" send widget \"$W\"", page), [HerdrSent.Sent(path: "/tmp/w.html", widget: true)])
         XCTAssertEqual(ran("cat notes.txt", page), [HerdrSent.Sent(path: "/tmp/w.html")])
+    }
+
+    /// What the agent said the file is: printed on the line after the send's,
+    /// or, by an older CLI, only on the command line. As TestHdcSentCaption
+    /// on the desktop.
+    func testCaption() {
+        let file = " to the user: it shows in their Alma chat as a file they can open."
+        let sent = "✅ Sent /tmp/r.pdf\(file)"
+        let cases: [(String, String, String, String)] = [
+            ("printed", #"alma send file "$F" "$NOTE""#, "\(sent)\nCaption: 第三季度销售，按地区分\n", "第三季度销售，按地区分"),
+            ("printed, CRLF", #"alma send file "$F""#, "\(sent)\r\nCaption: Q3 sales\r\ndone\r\n", "Q3 sales"),
+            ("printed wins", #"alma send file /tmp/r.pdf "a   b""#, "\(sent)\nCaption: a b", "a b"),
+            ("not right after", #"alma send file "$F""#, "\(sent)\n\nCaption: another tool's", ""),
+            ("older CLI", "alma send file /tmp/r.pdf Q3 sales 2>&1", "\(sent)\n", "Q3 sales"),
+            ("older CLI, a variable", #"alma send file /tmp/r.pdf "$NOTE""#, "\(sent)\n", ""),
+            ("older CLI, a price", "alma send file /tmp/r.pdf 'Costs $5 a month'", "\(sent)\n", "Costs $5 a month"),
+            ("command, flag first", #"alma send file --caption "Q3 sales" /tmp/r.pdf"#, "", "Q3 sales"),
+            ("command, flag last", #"alma send photo /tmp/r.pdf --caption "Q3 sales" && ls"#, "", "Q3 sales"),
+            ("command, other flags", "alma send file /tmp/r.pdf --thread t1 Q3 sales --id x", "", "Q3 sales"),
+            ("none", "alma send file /tmp/r.pdf", "", ""),
+        ]
+        for (name, cmd, out, want) in cases {
+            XCTAssertEqual(ran(cmd, out), [HerdrSent.Sent(path: "/tmp/r.pdf", caption: want)], name)
+        }
+        // One file sent twice by one command: each send keeps its own, and
+        // the chat, which shows the file once, the later.
+        let twice = ran("alma send file /tmp/r.pdf first; alma send file /tmp/r.pdf second", "\(sent)\n\(sent)\n")
+        XCTAssertEqual(twice.map(\.caption), ["first", "second"])
+        XCTAssertEqual(HerdrSent.once(twice + [HerdrSent.Sent(path: "/tmp/r.pdf"), HerdrSent.Sent(path: "/tmp/b.png")]),
+                       [HerdrSent.Sent(path: "/tmp/r.pdf", caption: "second"), HerdrSent.Sent(path: "/tmp/b.png")])
+        // A widget's is its title.
+        XCTAssertEqual(ran(#""$A" send widget "$W" "$T"; alma send widget --help"#, "✅ Sent /tmp/w.html to the user: their Alma chat draws it as a live widget.\nCaption: Q3 sales"),
+                       [HerdrSent.Sent(path: "/tmp/w.html", widget: true, caption: "Q3 sales")])
     }
 
     func testRouteKeepsTheWholePath() throws {
@@ -111,5 +144,9 @@ final class HerdrSentTests: XCTestCase {
         XCTAssertEqual(items.first { $0.name == "path" }?.value, "~/out/C++ & co=1.pdf")
         XCTAssertEqual(HerdrSent.name("/Users/me/out/报告.pdf"), "报告.pdf")
         XCTAssertEqual(HerdrSent.name(#"C:\Users\me\r.pdf"#), "r.pdf")
+        let videoPath = "/tmp/breeze_ref/promo_A.mp4"
+        XCTAssertTrue(ChatFilePart.isVideoName(HerdrSent.name(videoPath)))
+        let videoRoute = HerdrSent.url(pane: "hc:t1kc", path: videoPath)
+        XCTAssertEqual(AlmaAPI.backendImagePath(for: videoRoute), videoRoute)
     }
 }

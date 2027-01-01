@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.style.TextAlign
@@ -226,7 +227,7 @@ fun AgentChatGroupView(group: AgentChatGroup, held: Boolean = false, liveThought
         return
     }
     // What its calls sent with `alma send` shows under the group, folded or not.
-    val sent = remember(group.items) { group.items.flatMap { HerdrSent.sends(it.tool) }.distinctBy { it.path } }
+    val sent = remember(group.items) { HerdrSent.once(group.items.flatMap { HerdrSent.sends(it.tool) }) }
     if (sent.isEmpty()) {
         AgentStepsGroup(group.items, group.prevTime, group.span, held, liveThought)
         return
@@ -363,7 +364,7 @@ private fun AgentStepsGroup(
         }
         if (shown == StepsShown.Line && !live && images.isNotEmpty()) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                images.forEach { key(it.url) { RemoteImage(HerdrMedia.url(it.url), 200.dp) } }
+                images.forEach { key(it.url) { HerdrPicture(it.url, 200.dp) } }
             }
         }
     }
@@ -519,18 +520,25 @@ val HerdrChatItem.isStep: Boolean
 val HerdrChatItem.isStepOrThinking: Boolean
     get() = isStep || kind == HerdrChatItem.Kind.Thinking
 
-/** The row's images in the order it shows them, for paging in the lightbox. */
-val HerdrChatItem.imageURLs: List<String>
-    get() {
-        val paths: List<String> = when (kind) {
-            HerdrChatItem.Kind.User -> images.map { it.url } + HerdrMedia.imagePaths(text ?: "")
-            HerdrChatItem.Kind.Assistant -> HerdrMedia.imagePaths(text ?: "")
-            HerdrChatItem.Kind.Tool, HerdrChatItem.Kind.Notice -> tool?.resultImages?.map { it.url } ?: emptyList()
-            HerdrChatItem.Kind.Thinking,
-            HerdrChatItem.Kind.Recap, HerdrChatItem.Kind.Teammate -> emptyList()
-        }
-        return paths.map { HerdrMedia.url(it) }
+/** The row's images in the order it shows them, for paging in the lightbox;
+ *  [machine] as the rows have it ([LocalHerdrMachine]). */
+fun HerdrChatItem.imageURLs(machine: String?): List<String> {
+    val paths: List<String> = when (kind) {
+        HerdrChatItem.Kind.User -> images.map { it.url } + HerdrMedia.imagePaths(text ?: "")
+        HerdrChatItem.Kind.Assistant -> HerdrMedia.imagePaths(text ?: "")
+        HerdrChatItem.Kind.Tool, HerdrChatItem.Kind.Notice -> tool?.resultImages?.map { it.url } ?: emptyList()
+        HerdrChatItem.Kind.Thinking,
+        HerdrChatItem.Kind.Recap, HerdrChatItem.Kind.Teammate -> emptyList()
     }
+    return paths.map { HerdrMedia.url(it, machine) }
+}
+
+/** A picture an agent chat names, read from the computer the chat runs on. */
+@Composable
+private fun HerdrPicture(ref: String, maxHeight: Dp = 260.dp) {
+    val machine = LocalHerdrMachine.current
+    RemoteImage(HerdrMedia.url(ref, machine), maxHeight, HerdrMedia.fallback(ref, machine))
+}
 
 /** [id]: the chat item it shows; none (a subagent's report) has nothing to quote. */
 @Composable
@@ -553,7 +561,7 @@ private fun AssistantText(text: String, id: String = "") {
     CompositionLocalProvider(LocalMarkdownSelectable provides false, me.yetone.alma.chat.LocalLiveTranslatable provides true) {
         Column(Modifier.fillMaxWidth().contextMenuAnchor(anchor).longPressMenu { menu = true }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             MarkdownText(text)
-            HerdrMedia.imagePaths(text).forEach { key(it) { RemoteImage(HerdrMedia.url(it)) } }
+            HerdrMedia.imagePaths(text).forEach { key(it) { HerdrPicture(it) } }
         }
     }
     if (anchor.nearing || menu) {
@@ -631,8 +639,8 @@ private fun UserBubble(item: HerdrChatItem) {
         Spacer(Modifier.width(48.dp))
         Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val unwrapped = remember(item.text) { AgentQueued.display(item.text ?: "") }
-            item.images.forEach { key(it.url) { RemoteImage(HerdrMedia.url(it.url), 220.dp) } }
-            HerdrMedia.imagePaths(unwrapped).forEach { key(it) { RemoteImage(HerdrMedia.url(it), 220.dp) } }
+            item.images.forEach { key(it.url) { HerdrPicture(it.url, 220.dp) } }
+            HerdrMedia.imagePaths(unwrapped).forEach { key(it) { HerdrPicture(it, 220.dp) } }
             // What Alma added under a card's task folds under the bubble.
             val (text, boardContext) = remember(unwrapped) { BoardContext.split(unwrapped) }
             if (text.isNotEmpty()) {
@@ -1198,7 +1206,7 @@ private fun BackgroundEventCard(event: BackgroundEvent, time: java.time.Instant?
                             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            job.resultImages.forEach { key(it.url) { RemoteImage(HerdrMedia.url(it.url), 200.dp) } }
+                            job.resultImages.forEach { key(it.url) { HerdrPicture(it.url, 200.dp) } }
                         }
                     }
                 }
@@ -1381,7 +1389,7 @@ fun AgentToolCard(tool: HerdrToolCall) {
                 Modifier.padding(start = indent, top = 4.dp, bottom = 4.dp).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                tool.resultImages.forEach { key(it.url) { RemoteImage(HerdrMedia.url(it.url), 200.dp) } }
+                tool.resultImages.forEach { key(it.url) { HerdrPicture(it.url, 200.dp) } }
             }
         }
     }

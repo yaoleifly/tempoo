@@ -247,13 +247,14 @@ export function alertAsk(screen: string): string | null {
  * you trust? ❯ 1. Yes, I trust this folder  2. No, exit"; Codex: "Do you
  * trust the contents of this directory? › 1. Yes, continue  2. No, quit";
  * Claude Code 2.1: "… one you trust? ❯ No, exit  Yes, I trust this folder",
- * with no numbers and No first).
+ * with no numbers and No first; CodeBuddy: "Do you trust the files in this
+ * folder? > 1. Trust folder only (blog) … 4. No, exit (escape)").
  * Until someone answers it the agent takes no task, and typing a task into
  * it (Esc, Enter) answers it: "No" exits the agent. Returns its question.
  */
 export function trustPrompt(screen: string): string | null {
     const rows = screen.split(/\r?\n/).map(l => inner(l.replace(/\s+$/, '')));
-    const numbered = rows.some(r => /^(?:[❯›>]\s*)?1\.\s+Yes\b/.test(r));
+    const numbered = rows.some(r => /^(?:[❯›>]\s*)?1\.\s+(?:Yes|Trust folder)\b/.test(r));
     // Unnumbered rows count only as a choice with a cursor on it: a reply's
     // "Yes, …" lines are not one.
     if (!numbered && !parsePrompt(screen)?.options.some(o => /^Yes\b/.test(o.label))) return null;
@@ -328,8 +329,143 @@ export function argConflict(screen: string): string[] {
     return out;
 }
 
-/** Whether the bottom line ends like a shell's prompt (`%`, `$`, `❯`, `➜ dir`…). */
+const MULTILINE_PROMPT_RE = /^[╰└┕┗][─━-]{1,4}$/u;
+
+/** Whether the bottom line ends like a shell's prompt (`%`, `$`, `❯`, `➜ dir`, `╰─`…). */
 export function looksLikeShellPrompt(screen: string): boolean {
     const line = lastLine(screen).trim();
-    return /[%$#>❯➜λ»→✗)\]]$/u.test(line) || /^[➜❯→λ]\s/u.test(line);
+    return /[%$#>❯➜λ»→✗)\]]$/u.test(line) || /^[➜❯→λ]\s/u.test(line) || MULTILINE_PROMPT_RE.test(line);
+}
+
+const TRAILING_PROMPT_END_RE = /[%$#>❯➜λ»→✗]$/u;
+const TRAILING_PROMPT_HEAD_RE = /^[➜❯→λ]\s/u;
+const WIN_SHELL_PROMPT_RE = /^(?:PS )?[A-Za-z]:\\.*>$/;
+const BOX_PROMPT_BOTTOM_RE = /^[╰└┕┗]/u;
+const BOX_PROMPT_MID_RE = /^[│┃├┝┠┣]/u;
+const BOX_PROMPT_TOP_RE = /^[╭┌┍┏]/u;
+const BARE_PROMPT_SYMBOL_RE = /^[❯➜λ»→$%#>]$/u;
+const START_ERROR_LINE_RE = /^(?:(?:fatal\s+)?error|fatal|panic|uncaught(?:\s+\w+)?|[a-z_][a-z0-9_]*(?:error|exception)|dyld\[\d+\])(?:\s*\[[^\]]+\])?:\s+\S/;
+const RUNTIME_FOOTER_RE = /^(?:bun|node\.js)\s+v\d+\.\d+/;
+const STACK_FRAME_RE = /^at\s+\S.*:\d+(?::\d+)?\)?$/;
+const CARET_LINE_RE = /^[\^~]+$/;
+const BOX_RULE_RE = /^[─━═┄┅┈┉╭╮╰╯┌┐└┘├┤┬┴┼│┃\s]+$/u;
+
+const asciiLower = (s: string) => s.replace(/[A-Z]/g, ch => ch.toLowerCase());
+
+function nonEmptyLines(screen: string): string[] {
+    return screen
+        .split(/\r?\n/)
+        .map(l => l.trim())
+        .filter(Boolean);
+}
+
+function isTrailingPrompt(line: string, beforeLast: string): boolean {
+    if (!line) return false;
+    if (beforeLast && line === beforeLast) return true;
+    if (WIN_SHELL_PROMPT_RE.test(line)) return true;
+    if (MULTILINE_PROMPT_RE.test(line) || TRAILING_PROMPT_HEAD_RE.test(line)) return true;
+    if (TRAILING_PROMPT_END_RE.test(line)) return !(line.endsWith('>') && line.includes('<'));
+    return false;
+}
+
+function containsCommandWord(tail: string, kind: string): boolean {
+    if (!kind) return false;
+    for (const tok of tail.split(/\s+/)) if (tok === kind) return true;
+    return false;
+}
+
+function isEchoedCommand(line: string, beforeLast: string, kind: string, requireKind: boolean): boolean {
+    if (!beforeLast || !line.startsWith(beforeLast)) return false;
+    const rawTail = line.slice(beforeLast.length);
+    const tail = rawTail.trim();
+    if (!tail) return false;
+    const hasSep = rawTail !== tail;
+    if (requireKind) return containsCommandWord(tail, kind);
+    return hasSep || containsCommandWord(tail, kind);
+}
+
+function isStartErrorLine(line: string): boolean {
+    return START_ERROR_LINE_RE.test(asciiLower(line));
+}
+
+function isStartNoiseLine(line: string): boolean {
+    const low = asciiLower(line);
+    return RUNTIME_FOOTER_RE.test(low) || STACK_FRAME_RE.test(line) || CARET_LINE_RE.test(line) || BOX_RULE_RE.test(line);
+}
+
+interface StartOutput {
+    lines: string[];
+    returnedToPrompt: boolean;
+    unchanged: boolean;
+    lastRaw: string;
+}
+
+function extractStartOutput(before: string, after: string, kind: string): StartOutput {
+    const all = nonEmptyLines(after);
+    if (!all.length) return { lines: [], returnedToPrompt: false, unchanged: false, lastRaw: '' };
+    const lastRaw = all[all.length - 1];
+    const beforeLines = nonEmptyLines(before);
+    const beforeLast = beforeLines.length ? beforeLines[beforeLines.length - 1] : '';
+
+    let k = 0;
+    while (k < beforeLines.length && k < all.length && beforeLines[k] === all[k]) k++;
+    if (k === all.length) return { lines: [], returnedToPrompt: false, unchanged: true, lastRaw };
+
+    let start = k;
+    if (k > 0) {
+        if (isEchoedCommand(all[start], beforeLast, kind, false)) start++;
+    } else if (beforeLast) {
+        for (let i = all.length - 1; i >= 0; i--) {
+            if (isEchoedCommand(all[i], beforeLast, kind, true)) {
+                start = i + 1;
+                break;
+            }
+        }
+    }
+
+    const output = all.slice(start);
+    let returnedToPrompt = false;
+    if (output.length > 0 && isTrailingPrompt(output[output.length - 1], beforeLast)) {
+        const popped = output.pop()!;
+        returnedToPrompt = true;
+        if (BOX_PROMPT_BOTTOM_RE.test(popped)) {
+            while (output.length > 0 && BOX_PROMPT_MID_RE.test(output[output.length - 1])) output.pop();
+            if (output.length > 0 && BOX_PROMPT_TOP_RE.test(output[output.length - 1])) output.pop();
+        } else if (beforeLines.length >= 2 && BARE_PROMPT_SYMBOL_RE.test(popped)) {
+            const prevBefore = beforeLines[beforeLines.length - 2];
+            const top = output[output.length - 1];
+            if (top && !isStartErrorLine(top) && (top === prevBefore || top.startsWith(prevBefore + ' '))) {
+                output.pop();
+            }
+        }
+    }
+    return { lines: output, returnedToPrompt, unchanged: false, lastRaw };
+}
+
+/**
+ * Whether a typed agent command has already printed output and returned to a
+ * shell prompt (so `agent.start` need not sit out the full 30 s timeout).
+ */
+export function startReturnedToShell(before: string, after: string, kind: string): boolean {
+    const out = extractStartOutput(before, after, kind);
+    return !out.unchanged && out.returnedToPrompt && out.lines.length > 0;
+}
+
+/**
+ * Best single-line summary of why `kind` failed to start, skipping the
+ * trailing shell prompt (including multiline prompts like Powerlevel10k's
+ * `╭─…\n╰─`), stack frames, and runtime version footers, and preferring an
+ * explicit error headline (`error: …`, `Error: …`, `ModuleNotFoundError: …`).
+ */
+export function startFailureDetail(before: string, after: string, kind: string): string {
+    const out = extractStartOutput(before, after, kind);
+    if (out.unchanged) return out.lastRaw;
+    if (!out.lines.length) return '';
+    for (let i = out.lines.length - 1; i >= 0; i--) {
+        if (isStartErrorLine(out.lines[i])) return out.lines[i];
+    }
+    for (let i = out.lines.length - 1; i >= 0; i--) {
+        if (!isStartNoiseLine(out.lines[i])) return out.lines[i];
+    }
+    return out.lines[out.lines.length - 1];
 }

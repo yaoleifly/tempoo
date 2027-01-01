@@ -44,7 +44,7 @@ func TestE2ESlashShortWindow(t *testing.T) {
 	p.until(t, "connect", 20*time.Second, tt, func() bool { return a.connected && a.threadsReady && len(a.cmp.prompts) > 0 && len(a.models) > 0 && a.defaultModel != "" })
 	check := func(where string) {
 		t.Helper()
-		rr, ok := tt.Find("Attach files")
+		rr, ok := tt.Find("Add files and more")
 		if !ok {
 			t.Fatalf("%s: no composer: %v", where, tt.Texts())
 		}

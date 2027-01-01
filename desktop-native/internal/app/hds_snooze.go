@@ -303,8 +303,15 @@ func (a *App) hdsSnoozedRow(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUn
 			ui.Box(c.Key("hl")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(mgRowRadius).Background(mgNavHl(p)).PassThrough().
 				Transition(ui.ElementTransition{Animation: &hdsSpring, Match: hdsRowMatch{}})
 		}
-		m := hdsAgentMark(c, p, agent, true, true)
-		m.Margin(4.5, 0, 0, 0)
+		if look, ok := a.hdsRowSpace(sel, cv, showProject); ok {
+			on := ui.Color{}
+			if active && w3On() {
+				on = fg
+			}
+			hdsRowSpaceMark(c, p, look, active, 1, true, on)
+		} else {
+			hdsAgentMark(c, p, agent, true, true).Margin(4.5, 0, 0, 0)
+		}
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
 			a.hdsTitleFont(ui.Text(c, cv.Title), cv.Title).FontSize(textSm).LineHeight(lhSm).TextColor(fg).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 			ui.Text(c, sub).FontSize(11).LineHeight(15.0 / 11.0).FontFeatures("tnum").TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
@@ -376,4 +383,3 @@ func joinMiddleDot(parts []string) string {
 	}
 	return out
 }
-

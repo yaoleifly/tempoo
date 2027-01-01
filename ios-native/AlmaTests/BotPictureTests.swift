@@ -100,6 +100,52 @@ final class BotPictureTests: XCTestCase {
         }
     }
 
+    /// Alma's own picture stands where her face does, with the dot that says
+    /// she is at work; her own face without one (X: @LockUrLep, #387).
+    @MainActor
+    func testAlmasOwnPicture() async throws {
+        func alma(_ avatar: String?, enabled: Bool = true) throws -> BotProfile {
+            var j: [String: JSONValue] = ["id": "alma", "slug": "alma", "name": "Alma", "isDefault": true, "enabled": .bool(enabled)]
+            if let avatar { j["avatar"] = .string(avatar) }
+            return try XCTUnwrap(BotProfile(.object(j)))
+        }
+        let other = try XCTUnwrap(BotProfile(["id": "mia", "slug": "mia", "name": "Mia", "enabled": true, "avatar": .string("f:cloud:happy:\(Self.id)")]))
+        let square = try XCTUnwrap(BotPicture.square(Self.photo()))
+        let app = AppModel()
+        app.useBackendForTesting(PictureBackend(square))
+        for (avatar, want) in [(nil, nil), ("f:pebble:calm", nil), ("✨", nil), ("f:pebble:calm:\(Self.id)", Self.id)] as [(String?, String?)] {
+            app.bots.devSeed([other, try alma(avatar)])
+            XCTAssertEqual(app.bots.defaultPicture, want, avatar ?? "none")
+        }
+        app.bots.devSeed([try alma("f:pebble:calm:\(Self.id)", enabled: false)])
+        XCTAssertNil(app.bots.defaultPicture)
+
+        app.bots.devSeed([try alma("f:pebble:calm:\(Self.id)")])
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 200, height: 200)
+        window.rootViewController = UIHostingController(rootView: MascotBadge(model: nil, size: 100)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.Surface.background)
+            .ignoresSafeArea()
+            .environment(app))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        var middle = [UInt8](repeating: 0, count: 4)
+        for _ in 0..<50 {
+            try await Task.sleep(for: .milliseconds(100))
+            let shot = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+            let one = try XCTUnwrap(CGContext(data: &middle, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                              space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            one.draw(try XCTUnwrap(shot.cgImage), in: CGRect(x: -99.5, y: -99.5, width: 200, height: 200))
+            if middle[0] > 235, middle[2] < 190 { break }
+        }
+        // The pale disc in the middle of the photo.
+        XCTAssertEqual(Double(middle[0]), 245, accuracy: 8)
+        XCTAssertEqual(Double(middle[1]), 214, accuracy: 8)
+        XCTAssertEqual(Double(middle[2]), 168, accuracy: 10)
+    }
+
     /// The picker with a picture chosen, to look at (DESIGN_SHOTS_DIR).
     @MainActor
     func testPickerShot() async throws {

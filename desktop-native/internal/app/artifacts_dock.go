@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -88,6 +89,9 @@ func (a *App) artSidebarOccupied() float32 {
 		return 0
 	}
 	w := a.sbLaidW()
+	if qq2006On() {
+		return w + 8
+	}
 	return w3Num(w+10, w)
 }
 
@@ -292,59 +296,93 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	s.curW = w
-	box.Width(w).FillHeight().Shrink(0).Clip().Background(p.Muted.Alpha(0.3)).
-		BorderWidth(0, 0, 0, 1).BorderColor(p.Border)
+	if qq2006On() {
+		box.Width(w).FillHeight().Shrink(0).Clip().Background(ui.Transparent).BorderWidth(0)
+	} else {
+		box.Width(w).FillHeight().Shrink(0).Clip().Background(vbDockFill(p)).
+			BorderWidth(0, 0, 0, 1).BorderColor(p.Border)
+	}
 	if op < 1 {
 		box.Opacity(op)
 	}
 	box.Children(func() {
 		if s.contentVisible {
-			// Left 1 is the box's border.
-			ui.Column(c.Key("art-dock-content")).Width(max(cw-1, 0)).FillHeight().Shrink(0).Clip().Children(func() {
-				a.artTabBar(c, p, s, winW, effW)
-				if s.tab == artTabBoard { // needs no workspace
-					a.artBoardTab(c, p, s)
-					return
-				}
-				if s.tab == artTabLegion { // needs no workspace
-					a.lgDockTab(c, p)
-					return
-				}
-				if s.tab == artTabSideChat { // needs no workspace (ux34_side_chat.go)
-					a.ux34DockTab(c, p, s)
-					return
-				}
-				if _, plug := plpTabPanel(s.tab); plug { // needs no workspace (plp_panel.go)
-					a.plpDockTab(c, p, s)
-					return
-				}
-				if !a.artReady() {
-					if !s.hd && ((s.tab == artTabOutputs || s.tab == artTabAgents) && a.artChatThread(s) != "" ||
-						s.tab == artTabFiles && (c1ArtIsAbs(s.files.pending) || c1ArtIsAbs(s.files.view.path)) ||
-						s.tab == artTabPreview && s.wsID == "" && len(a.bpWorkspace("").tabs) > 0) {
+			renderBody := func(innerW float32) {
+				ui.Column(c.Key("art-dock-content")).Width(max(innerW, 0)).Grow(1).MinHeight(0).Shrink(0).Clip().Children(func() {
+					a.artTabBar(c, p, s, winW, effW)
+					wrapContent := func(fn func()) {
+						if !qq2006On() {
+							fn()
+							return
+						}
+						qq2006BevelWell(
+							ui.Column(c.Key("qq-art-well")).Grow(1).FillWidth().MinHeight(0).MinWidth(0).
+								Margin(4, 4, 4, 4).Clip(),
+							qqC.white,
+						).Children(fn)
+					}
+					wrapContent(func() {
+						if s.tab == artTabBoard { // needs no workspace
+							a.artBoardTab(c, p, s)
+							return
+						}
+						if s.tab == artTabLegion { // needs no workspace
+							a.lgDockTab(c, p)
+							return
+						}
+						if s.tab == artTabSideChat { // needs no workspace (ux34_side_chat.go)
+							a.ux34DockTab(c, p, s)
+							return
+						}
+						if _, plug := plpTabPanel(s.tab); plug { // needs no workspace (plp_panel.go)
+							a.plpDockTab(c, p, s)
+							return
+						}
+						if !a.artReady() {
+							if !s.hd && ((s.tab == artTabOutputs || s.tab == artTabAgents) && a.artChatThread(s) != "" ||
+								s.tab == artTabFiles && (c1ArtIsAbs(s.files.pending) || c1ArtIsAbs(s.files.view.path)) ||
+								s.tab == artTabPreview && s.wsID == "" && len(a.bpWorkspace("").tabs) > 0) {
+								a.artContent(c, p, s)
+								return
+							}
+							if s.hd && s.hdErr != "" && s.hdMach == nil && s.threadID == a.artOwner() &&
+								s.tab == artTabFiles && (c1ArtIsAbs(s.files.pending) || c1ArtIsAbs(s.files.view.path)) {
+								a.artContent(c, p, s)
+								return
+							}
+							if a.artHdUnbound(c, p, s) { // hd_term.go
+								return
+							}
+							if s.hd && s.hdMach != nil && s.hdMach.owner == a.artOwner() {
+								a.hdMachFiles(c, p, s) // hd_machine_files.go
+								return
+							}
+							if s.hd && s.hdErr != "" {
+								a.artHdUnavailable(c, p, s.hdErr) // hd_art.go
+								return
+							}
+							if a.artNoWorkspace(s) {
+								a.artNoWorkspaceView(c, p)
+								return
+							}
+							a.artPreparing(c, p)
+							return
+						}
 						a.artContent(c, p, s)
-						return
-					}
-					if a.artHdUnbound(c, p, s) { // hd_term.go
-						return
-					}
-					if s.hd && s.hdMach != nil && s.hdMach.owner == a.artOwner() {
-						a.hdMachFiles(c, p, s) // hd_machine_files.go
-						return
-					}
-					if s.hd && s.hdErr != "" {
-						a.artHdUnavailable(c, p, s.hdErr) // hd_art.go
-						return
-					}
-					if a.artNoWorkspace(s) {
-						a.artNoWorkspaceView(c, p)
-						return
-					}
-					a.artPreparing(c, p)
-					return
-				}
-				a.artContent(c, p, s)
-			})
+					})
+				})
+			}
+			if qq2006On() {
+				filled := a.bpFocusActive()
+				a.qq2006SideWindow(c, p, "qq-art-dock", qq2006ActiveDockTitle(s), filled,
+					func() { a.artSetFill(!filled) },
+					func() { a.artSetOpen(false) },
+					func() { renderBody(cw - 10) },
+				)
+			} else {
+				// Left 1 is the box's border.
+				renderBody(cw - 1)
+			}
 		}
 		a.artResizeHandle(c, p, s, winW, open)
 	})
@@ -597,21 +635,29 @@ func artDiffFileCount(raw []json.RawMessage) int {
 
 func (a *App) artTabBar(c *ui.Context, p *theme.Palette, s *artState, winW, effW float32) {
 	padL := float32(12)
-	if !a.sidebarShown {
+	if !a.sidebarShown && !qq2006On() {
 		if v := 175 - (winW - effW); v > padL {
 			padL = v
 		}
 	}
 	// px-3, or windowChromeRightPadding where the window's own controls
 	// sit over the dock's top-right corner (gwmine_controls.go).
+	// Under QQ 2006, the outer window controls sit above in the 30px top
+	// metallic strip and the dock's fill/close buttons sit in its own glossy
+	// blue title bar.
 	padR := float32(9.75)
 	ctl := false // the window's controls end this row (gwmCtlDivider)
-	if v := a.gwmChromeRightPadding(p.Dark); v > 0 {
+	if qq2006On() {
+		padL, padR = 6, 6
+	} else if v := a.gwmChromeRightPadding(p.Dark); v > 0 {
 		padR, ctl = v, true
 	}
 	// The strip's room: the dock less the padding, the border, the
 	// Outputs & Sources slot and the pin and close buttons.
 	right := float32(22.75*2) + a.srcResourcesDockSlotW()
+	if qq2006On() {
+		right = a.srcResourcesDockSlotW()
+	}
 	if ctl {
 		right += gwmCtlDividerW
 	}
@@ -668,8 +714,14 @@ func (a *App) artTabBar(c *ui.Context, p *theme.Palette, s *artState, winW, effW
 	}
 	// Its middle is the title strip's line (chromeMid), where the traffic
 	// lights, the chat's title and Herdr's chat header are.
-	ui.Row(c.Key("art-tabbar")).FillWidth().Height(w3Num(2*chromeMid, 39)).Shrink(0).AlignItems(ui.Center).
-		Padding(0, padR, 0, padL).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+	bar := ui.Row(c.Key("art-tabbar")).FillWidth().Height(w3Num(2*chromeMid, 39)).Shrink(0).AlignItems(ui.Center).
+		Padding(0, padR, 0, padL).BorderWidth(0, 0, 1, 0).BorderColor(p.Border)
+	if qq2006On() {
+		bar.Height(28).AlignItems(ui.End).Padding(3, padR, 0, padL).
+			LinearGradient(ui.LinearGradient{Angle: 180, From: w3Re(ui.Hex("#dcebfa")), To: w3Re(ui.Hex("#bad4f0"))}).
+			BorderColor(w3Re(qqC.drawerBorder))
+	}
+	bar.Children(func() {
 		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
 			strip := ui.Row(c.Key("art-tabstrip")).MaxWidthPercent(100).AlignItems(ui.Center).Gap(artTabGap).Clip()
 			var on ui.Element
@@ -706,30 +758,33 @@ func (a *App) artTabBar(c *ui.Context, p *theme.Palette, s *artState, winW, effW
 		}
 		// Fill and restore (bp_focus.go): the dock takes the content area;
 		// filled, the same button gives the chat its room back.
-		filled := a.bpFocusActive()
-		// The toggle's tip stays away until the pointer leaves the button:
-		// as the dock grows or shrinks the button slides out from under the
-		// pointer and back, which brought the other state's tip back up
-		// over it, and the first Esc only closed that tip.
-		fill := ghostIcon{w: 22.75, h: 22.75, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted.Alpha(0.5), noTip: s.fillTipHold}
-		ficon := bpIMaximize2
-		if filled {
-			ficon = bpIMinimize2
-		}
-		fb := fill.build(c.Key("art-dock-fill"), p, ficon, a.artFillLabel(filled))
-		if s.fillTipHold && s.widthSettled && !fb.Hovered() {
-			s.fillTipHold = false
-		}
-		if fb.Clicked() {
-			a.artSetFill(!filled)
-		}
-		close := ghostIcon{w: 22.75, h: 22.75, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted.Alpha(0.5)}
-		cicon := gwmPanelCloseIcon(ctl, artIX) // beside the window's ×: the panel's own glyph, then a divider
-		if close.build(c.Key("art-dock-close"), p, cicon, i18n.T("common.close", "Close")).Clicked() {
-			a.artSetOpen(false)
-		}
-		if ctl {
-			gwmCtlDivider(c, p)
+		// Under QQ 2006, these live in the dock window's own glossy blue titlebar.
+		if !qq2006On() {
+			filled := a.bpFocusActive()
+			// The toggle's tip stays away until the pointer leaves the button:
+			// as the dock grows or shrinks the button slides out from under the
+			// pointer and back, which brought the other state's tip back up
+			// over it, and the first Esc only closed that tip.
+			fill := ghostIcon{w: 22.75, h: 22.75, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted.Alpha(0.5), noTip: s.fillTipHold}
+			ficon := bpIMaximize2
+			if filled {
+				ficon = bpIMinimize2
+			}
+			fb := fill.build(c.Key("art-dock-fill"), p, ficon, a.artFillLabel(filled))
+			if s.fillTipHold && s.widthSettled && !fb.Hovered() {
+				s.fillTipHold = false
+			}
+			if fb.Clicked() {
+				a.artSetFill(!filled)
+			}
+			close := ghostIcon{w: 22.75, h: 22.75, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted.Alpha(0.5)}
+			cicon := gwmPanelCloseIcon(ctl, artIX) // beside the window's ×: the panel's own glyph, then a divider
+			if close.build(c.Key("art-dock-close"), p, cicon, i18n.T("common.close", "Close")).Clicked() {
+				a.artSetOpen(false)
+			}
+			if ctl {
+				gwmCtlDivider(c, p)
+			}
 		}
 	})
 }
@@ -761,6 +816,9 @@ func (a *App) artTabBody(c *ui.Context, p *theme.Palette, s *artState, t artTab,
 // follows the tabs at once when they only move (the dock resized, the
 // labels folded to icons).
 func (a *App) artTabThumb(c *ui.Context, strip ui.Element, p *theme.Palette, s *artState, on ui.Element) {
+	if qq2006On() {
+		return // QQ 2006 draws classic raised tabs directly in artTabButton
+	}
 	r, sr := on.LayoutBounds(), strip.LayoutBounds()
 	if on == (ui.Element{}) || r.W <= 0 || sr.W <= 0 {
 		if on != (ui.Element{}) {
@@ -838,12 +896,24 @@ func (a *App) artTabButton(c *ui.Context, p *theme.Palette, s *artState, t artTa
 		b.Tooltip(tip)
 	}
 	fg := p.MutedForeground
-	switch {
-	case active:
-		fg = p.Foreground
-	case b.Hovered():
-		fg = p.Foreground
-		b.Background(artTabHoverFill(p))
+	if qq2006On() {
+		top, bot, edge := w3Re(qqC.drawerTop), w3Re(qqC.drawerBot), w3Re(qqC.drawerBorder)
+		fg = w3Re(qqC.text)
+		if active {
+			top, bot, edge, fg = qqC.white, w3Re(qqC.listBg), w3Re(qqC.frameOuter), w3Re(qqC.frameOuter)
+		} else if b.Hovered() {
+			top, bot = qqC.drawerHoverTop, qqC.drawerHoverBot
+		}
+		b.Height(23).ForceRadius(3, 3, 0, 0).BorderWidth(1, 1, 0, 1).BorderColor(edge).
+			LinearGradient(ui.LinearGradient{Angle: 180, From: top, To: bot})
+	} else {
+		switch {
+		case active:
+			fg = p.Foreground
+		case b.Hovered():
+			fg = p.Foreground
+			b.Background(artTabHoverFill(p))
+		}
 	}
 	if active && a.f6.tabReq { // F6 (ux19_focus.go)
 		a.f6.tabReq = false
@@ -962,20 +1032,43 @@ func (a *App) artOpenChatFile(path string) {
 // (apServer.absPageURL); false when that cannot be done, and the file
 // shows as source instead.
 func (a *App) artOpenAbsHTML(abs string) bool {
-	if a.client == nil || a.win == nil {
+	s := a.artS()
+	cl := s.client
+	if s.hd && cl == nil {
+		if sel := a.hdcSelection(); sel != nil && sel.Remote {
+			var err error
+			cl, err = a.artHdClient(s, sel)
+			if err != nil || cl == nil {
+				return false
+			}
+		}
+	}
+	return a.artOpenAbsHTMLOn(cl, abs)
+}
+
+func (a *App) artOpenAbsHTMLOn(cl *api.Client, abs string) bool {
+	if (a.client == nil && cl == nil) || a.win == nil {
 		return false
 	}
 	srv := a.apServe()
 	if srv == nil {
 		return false
 	}
-	a.brOpenInDock(srv.absPageURLOn(a.artS().client, abs)) // a remote herdr pane's file is on its computer
+	a.brOpenInDock(srv.absPageURLOn(cl, abs)) // a remote herdr pane's file is on its computer
 	return true
 }
 
 // artOpenFile opens the dock on Files with path selected (the palette's
-// and the chat's file links).
+// and the chat's file links). Set pending before artOpen so any workspace
+// bind triggered by opening the dock sees pending (keeping artTabFiles and
+// preserving it across files.bind).
 func (a *App) artOpenFile(path string) {
+	s := a.artS()
+	p := strings.TrimPrefix(path, "./")
+	if s.threadID == a.artOwner() {
+		p = a.c1ArtFilePath(p)
+	}
+	s.files.extClient = nil
+	s.files.pending = p
 	a.artOpen(artTabFiles)
-	a.artS().files.pending = a.c1ArtFilePath(strings.TrimPrefix(path, "./"))
 }

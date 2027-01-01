@@ -23,7 +23,7 @@
  *     corrupt user npm cache can't wedge ACP, and can be purged and retried.
  */
 
-import { closeSync, existsSync, openSync, readdirSync, readSync, realpathSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { resolveSpawnableCommand, type SpawnableCommand } from './windows-spawn-utils';
@@ -217,6 +217,16 @@ export const BUILTIN_ACP_AGENTS: Record<string, AcpAgentSetting> = {
         binName: 'dsh',
         defaultArgs: ['--profile', 'acp'],
         installHint: 'npm install -g @deepseek-ai/dsh',
+    },
+    // Tencent's CodeBuddy Code serves ACP itself: `codebuddy --acp` (stdio, ACP
+    // v1). It reads CODEBUDDY_API_KEY, else the sign-in of its own terminal
+    // screen. It moves fast, so npx takes the newest (X: @wsyfree).
+    codebuddy: {
+        packageName: '@tencent-ai/codebuddy-code',
+        npxVersion: 'latest',
+        binName: 'codebuddy',
+        defaultArgs: ['--acp'],
+        installHint: 'npm install -g @tencent-ai/codebuddy-code',
     },
     // Antigravity CLI (`agy`) — Google's successor to Gemini CLI for personal Google
     // accounts (Gemini CLI's "Sign in with Google" was retired for them in June 2026).
@@ -499,6 +509,7 @@ export function acpAgentKeyEnv(acpCommand: string | undefined, apiKey: string | 
     if (!key) return undefined;
     if (acpCommand === 'commandcode') return { COMMAND_CODE_API_KEY: key };
     if (acpCommand === 'dsh') return { DEEPSEEK_API_KEY: key };
+    if (acpCommand === 'codebuddy') return { CODEBUDDY_API_KEY: key };
     if (acpCommand === 'cursor-agent' || acpCommand === 'agent') return { CURSOR_API_KEY: key };
     return undefined;
 }
@@ -747,6 +758,102 @@ function inspectLaunchFile(file: string): string {
         if (fd !== undefined) closeSync(fd);
     }
     return `${real}\n${head}`;
+}
+
+/** The model provider Alma hands Codex. */
+const CODEX_KEY_PROVIDER = 'alma_linked';
+
+export interface CodexKeyLaunch<T> {
+    authMethodId?: string;
+    args: string[];
+    env: T | undefined;
+}
+
+/**
+ * How codex-acp runs on an API key — a linked provider's, or the one its auth
+ * method reads from the environment.
+ *
+ * Not through the adapter's API-key sign-in: that writes the key over the
+ * login in the user's own ~/.codex/auth.json, so their Codex lost its ChatGPT
+ * login with every message (X: @fuer9981). The key goes along as a model
+ * provider of this launch alone, in the adapter's MODEL_PROVIDER and
+ * CODEX_CONFIG (Zed's old adapter takes -c), and ~/.codex stays as it is.
+ * Codex reads the address there too: it no longer looks at OPENAI_BASE_URL.
+ *
+ * A key the user set without a linked provider still signs in when there is no
+ * ChatGPT login to lose: their config.toml may name a provider of its own that
+ * uses that login. Any other agent or auth method: the method in the adapter's
+ * own words, the rest as it was. Asking twice changes nothing.
+ */
+export function codexKeyLaunch<T extends Record<string, string | undefined>>(
+    linked: boolean,
+    authMethodId: string | undefined,
+    command: string,
+    args: string[],
+    env: T | undefined,
+    inspect?: (file: string) => string
+): CodexKeyLaunch<T> {
+    const envOr = (name: string) => env?.[name] ?? process.env[name] ?? '';
+    if (
+        (authMethodId !== 'openai-api-key' && authMethodId !== 'codex-api-key') ||
+        ![command, ...args].join(' ').toLowerCase().includes('codex-acp') ||
+        (!linked && !codexChatGptLogin(envOr('CODEX_HOME')))
+    ) {
+        return { authMethodId: codexAcpAuthMethodId(authMethodId, command, args, inspect), args, env };
+    }
+    const names = authMethodId === 'codex-api-key' ? ['CODEX_API_KEY', 'OPENAI_API_KEY'] : ['OPENAI_API_KEY', 'CODEX_API_KEY'];
+    let keyName = names.find(name => envOr(name));
+    // No key to use: Codex runs on its own login.
+    if (!keyName && !linked) return { args, env };
+    const key = keyName ? envOr(keyName) : 'none'; // a provider without one; Codex refuses an empty key
+    keyName ??= 'OPENAI_API_KEY';
+    const provider = {
+        name: 'Alma',
+        base_url: envOr('OPENAI_BASE_URL') || 'https://api.openai.com/v1',
+        env_key: keyName,
+        wire_api: 'responses',
+    };
+
+    let nextArgs = args;
+    if (codexAcpFlavor(command, args, inspect) === 'legacy') {
+        nextArgs = [...args, '-c', `model_provider=${CODEX_KEY_PROVIDER}`];
+        for (const [field, value] of Object.entries(provider)) {
+            nextArgs.push('-c', `model_providers.${CODEX_KEY_PROVIDER}.${field}=${value}`);
+        }
+    }
+
+    // A CODEX_CONFIG of the user's own stays, with this provider added; one
+    // that isn't an object is the adapter's to complain about.
+    const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+    let config: Record<string, unknown> = {};
+    const own = envOr('CODEX_CONFIG');
+    if (own) {
+        let parsed: unknown;
+        try {
+            parsed = JSON.parse(own);
+        } catch {
+            /* not JSON: below */
+        }
+        if (!isObject(parsed)) return { args: nextArgs, env: { ...env, [keyName]: key } as unknown as T };
+        config = parsed;
+    }
+    const providers = isObject(config.model_providers) ? config.model_providers : {};
+    config.model_provider = CODEX_KEY_PROVIDER;
+    config.model_providers = { ...providers, [CODEX_KEY_PROVIDER]: provider };
+    return {
+        args: nextArgs,
+        env: { ...env, [keyName]: key, MODEL_PROVIDER: CODEX_KEY_PROVIDER, CODEX_CONFIG: JSON.stringify(config) } as unknown as T,
+    };
+}
+
+/** Codex on this computer is signed in with ChatGPT. */
+function codexChatGptLogin(codexHome: string): boolean {
+    try {
+        const auth = JSON.parse(readFileSync(path.join(codexHome || path.join(os.homedir(), '.codex'), 'auth.json'), 'utf-8'));
+        return !!auth?.tokens;
+    } catch {
+        return false;
+    }
 }
 
 /** Zed adapter auth method ids → @agentclientprotocol/codex-acp's. */

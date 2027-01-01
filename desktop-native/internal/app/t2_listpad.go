@@ -14,8 +14,8 @@ var t2CSSEaseOut = ui.CubicBezier(0, 0, .58, 1)
 // t2ListPadR is the message list's right padding (Chat.tsx's messages
 // container): 51px cleared the floating artifact rail. The dock's tools are
 // in the title strip now (tb_strip.go), so only the rows' own pr-[39px]
-// gutter remains — unless the conversation timeline ruler (more than five
-// user/assistant messages) docks at the pane's edge. padding-right moves
+// gutter remains — unless the conversation timeline ruler (cvTlWanted)
+// docks at the pane's edge. padding-right moves
 // with a 300ms CSS ease-out, like the dock's width.
 func (a *App) t2ListPadR(list ui.Element, ts *threadState, def float32) float32 {
 	if a.qwQuickChat() {
@@ -36,19 +36,23 @@ func (a *App) t2ListPadRTarget(ts *threadState, def float32) float32 {
 	return def
 }
 
-// t2TimelineShown mirrors Chat.tsx's showTimeline: more than five
-// user/assistant messages.
+// t2TimelineShown: whether the chat shows its timeline (cvTlWanted).
 func t2TimelineShown(ts *threadState) bool {
 	if ts == nil || ts.data == nil {
 		return false
 	}
-	n := 0
+	n, asked := 0, 0
 	for i := range ts.data.Messages {
-		if r := ts.data.Messages[i].Role(); r == "user" || r == "assistant" {
+		switch ts.data.Messages[i].Role() {
+		case "user":
+			n, asked = n+1, asked+1
+		case "assistant":
 			n++
-			if n > cvTlMinMsgs {
-				return true
-			}
+		default:
+			continue
+		}
+		if cvTlWanted(n, asked) {
+			return true
 		}
 	}
 	return false

@@ -974,23 +974,43 @@ struct FileChip: View {
     var loading = false
     /// The line under the name; the file's kind when there's none.
     var detail: String? = nil
+    /// What the sender said it is, instead of that line, as long as it is.
+    var caption: String? = nil
+    /// How a download goes, over the caption: the card keeps its height.
+    var note: String? = nil
     var symbol: String? = nil
 
     var body: some View {
-        HStack(spacing: 8) {
+        let caption = caption.flatMap { $0.isEmpty ? nil : $0 }
+        // A long caption leaves the icon by the name.
+        HStack(alignment: caption == nil ? .center : .firstTextBaseline, spacing: 8) {
             Image(systemName: symbol ?? FileKind.of(name: name, isDirectory: false).symbol)
                 .font(.body)
                 .foregroundStyle(Theme.accent)
                 .opacity(loading ? 0 : 1)
                 .overlay { if loading { Spinner(size: .small) } }
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: caption == nil ? 1 : 2) {
                 Text(name).font(.subheadline.weight(.medium)).lineLimit(1).truncationMode(.middle)
-                Text(detail ?? Self.kindLabel(name: name, mediaType: mediaType)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                if let caption {
+                    Text(caption)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.Text.secondary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .opacity(note == nil ? 1 : 0)
+                        .overlay(alignment: .topLeading) {
+                            if let note {
+                                Text(note).font(.footnote.monospacedDigit()).foregroundStyle(Theme.Text.secondary).fixedSize()
+                            }
+                        }
+                } else {
+                    Text(detail ?? Self.kindLabel(name: name, mediaType: mediaType)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .frame(maxWidth: 240, alignment: .leading)
+        .padding(.vertical, caption == nil ? 8 : 10)
+        .frame(maxWidth: caption == nil ? 240 : 300, alignment: .leading)
         .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous))
     }
 
@@ -1204,6 +1224,7 @@ private struct AssistantRow: View {
             }
             // Not the reply being written: Branch, whatever is running.
             if quotable { BranchMenuItem(thread: thread, message: message) }
+            if quotable, !workOnly { PostBackMenuItem(thread: thread, message: message) }
             if !workOnly { Divider() }
         }
         if !workOnly {

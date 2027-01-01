@@ -1,7 +1,6 @@
 package app
 
 import (
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -52,10 +51,27 @@ const (
 	cmpSlashPrompt
 	cmpSlashACP
 	cmpSlashPlugin
+	cmpSlashMoreSkills
+	cmpSlashMoreCmds
+	cmpSlashMorePrompts
+)
+
+const (
+	cmpSlashSecNone = iota
+	cmpSlashSecSkills
+	cmpSlashSecCommands
+	cmpSlashSecPrompts
+)
+
+const (
+	cmpSlashCapSkills  = 4
+	cmpSlashCapCmds    = 5
+	cmpSlashCapPrompts = 4
 )
 
 type cmpSlashItem struct {
 	kind    int
+	sec     int // section header bucket (Skills, Commands, Prompts)
 	id      string
 	name    string
 	label   string // "/compact", "/skills:name", "/prompts:name"
@@ -65,19 +81,23 @@ type cmpSlashItem struct {
 }
 
 type cmpSlashState struct {
-	key, text string
-	tail      string    // the text after the caret, kept by a pick
-	at        int       // the caret, in runes
-	sig       time.Time // the lists' load time the items were built from
-	tkGen     int       // a.tk.slashGen the items were built from
-	match     bool
-	dismissed bool
-	header    string
-	items     []cmpSlashItem
-	sel, hov  int
-	scroll    bool
-	p         cmpHover
-	ptr       cmpPtrGate
+	key, text      string
+	tail           string    // the text after the caret, kept by a pick
+	at             int       // the caret, in runes
+	sig            time.Time // the lists' load time the items were built from
+	tkGen          int       // a.tk.slashGen the items were built from
+	expandRev      int       // bumped when "All skills / commands / prompts" is toggled
+	showAllSkills  bool
+	showAllCmds    bool
+	showAllPrompts bool
+	match          bool
+	dismissed      bool
+	header         string
+	items          []cmpSlashItem
+	sel, hov       int
+	scroll         bool
+	p              cmpHover
+	ptr            cmpPtrGate
 }
 
 func (a *App) cmpSlashS() *cmpSlashState {
@@ -88,18 +108,20 @@ func (a *App) cmpSlashS() *cmpSlashState {
 }
 
 // cmpSlashRefresh finds the trigger and filters the items again, only
-// when the text, the thread or the lists changed.
+// when the text, the thread, expansion toggles, or the lists changed.
 func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 	s := a.cmpSlashS()
 	a.tkSlashLoad(key, text)
-	if s.key == key && s.text == text && s.sig.Equal(a.cmp.listsAt) && s.tkGen == a.tk.slashGen && s.items != nil {
+	if s.key == key && s.text == text && s.sig.Equal(a.cmp.listsAt) && s.tkGen == a.tk.slashGen && s.items != nil && s.expandRev == 0 {
 		return s
 	}
 	if s.key != key || s.text != text {
 		// Another query orders the rows anew: the row that was picked out
 		// can be another one now, and Enter would take that.
 		s.dismissed, s.sel, s.scroll = false, 0, true
+		s.showAllSkills, s.showAllCmds, s.showAllPrompts = false, false, false
 	}
+	s.expandRev = 0
 	s.key, s.text, s.sig, s.tkGen = key, text, a.cmp.listsAt, a.tk.slashGen
 	n := len(s.items)
 	s.items = s.items[:0]
@@ -128,12 +150,12 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 	fast := a.cmpFastOffered(key) || lower == "fast" && !a.cmpFastOwned(key)
 	hasCmds, hasPrompts, hasSkills := builtIn || fast || acpN > 0 || plugN > 0, prompts > 0, skills > 0
 	switch {
-	case hasCmds && hasPrompts && hasSkills:
-		s.header = i18n.T("chat.commandsPromptsAndSkills", "Commands, Prompts & Skills")
-	case hasCmds && hasSkills:
-		s.header = i18n.T("chat.commandsAndSkills", "Commands & Skills")
-	case hasPrompts && hasSkills:
-		s.header = i18n.T("chat.promptsAndSkills", "Prompts & Skills")
+	case hasSkills && hasCmds && hasPrompts:
+		s.header = i18n.T("chat.skillsCommandsAndPrompts", "Skills, Commands & Prompts")
+	case hasSkills && hasCmds:
+		s.header = i18n.T("chat.skillsAndCommands", "Skills & Commands")
+	case hasSkills && hasPrompts:
+		s.header = i18n.T("chat.skillsAndPrompts", "Skills & Prompts")
 	case hasCmds && hasPrompts:
 		s.header = i18n.T("chat.commandsAndPrompts", "Commands & Prompts")
 	case hasSkills:
@@ -150,34 +172,9 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 		s.sel = 0
 		return s
 	}
-	if builtIn {
-		desc := i18n.T("chat.compact.commandDescription", "Compress conversation history to save tokens")
-		if search == "" || strings.Contains("compact", lower) || strings.Contains(strings.ToLower(desc), lower) {
-			s.items = append(s.items, cmpSlashItem{kind: cmpSlashBuiltIn, id: "compact", name: "compact", label: "/compact", desc: desc})
-		}
-		// ux34_side_chat.go: not in a side chat, which cannot start one
-		if sd := i18n.T("chat.sideChat.commandDescription", "Ask a side question with this chat's context, apart from it"); ux34Of(key) == nil && !ux34IsDraftKey(key) &&
-			(search == "" || strings.Contains("side", lower) || strings.Contains("btw", lower) || strings.Contains(strings.ToLower(sd), lower)) {
-			s.items = append(s.items, cmpSlashItem{kind: cmpSlashBuiltIn, id: "side", name: "side", label: "/side", desc: sd})
-		}
-		// bots_new_chat.go
-		if nd := i18n.T("bots.newChat.command", "Start over with this bot in a new chat; this one is archived"); a.botDMFor(key) != nil &&
-			(search == "" || strings.Contains("new", lower) || strings.Contains(strings.ToLower(nd), lower)) {
-			s.items = append(s.items, cmpSlashItem{kind: cmpSlashBuiltIn, id: "new", name: "new", label: "/new", desc: nd})
-		}
-		// composer_fork_cmd.go
-		if fd := i18n.T("chat.forkCommand.description", "Fork this chat into a new one from its latest message"); !a.cmpCmdOwned(key, "fork") &&
-			(search == "" || strings.Contains("fork", lower) || strings.Contains(strings.ToLower(fd), lower)) {
-			s.items = append(s.items, cmpSlashItem{kind: cmpSlashBuiltIn, id: "fork", name: "fork", label: "/fork", desc: fd})
-		}
-	}
-	if fd := i18n.T("chat.fastCommand.description", "Turn Fast on or off for this model"); fast &&
-		(search == "" || strings.Contains("fast", lower) || strings.Contains(strings.ToLower(fd), lower)) {
-		s.items = append(s.items, cmpSlashItem{kind: cmpSlashBuiltIn, id: "fast", name: "fast", label: "/fast", desc: fd})
-	}
-	own := len(s.items)
-	s.items = a.tkSlashItems(s.items, key, search, lower)
-	skStart := len(s.items)
+
+	// 1. Skills (first-class citizens in Alma's skill-first architecture).
+	var skillItems []cmpSlashItem
 	var skScore []int
 	for _, sk := range a.cmp.skillList {
 		if !sk.Enabled {
@@ -187,14 +184,49 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 		if sc < 0 {
 			continue
 		}
-		s.items = append(s.items, cmpSlashItem{kind: cmpSlashSkill, id: sk.ID, name: sk.Name, label: "/skills:" + sk.Name, desc: strings.Join(strings.Fields(sk.Description), " ")})
+		skillItems = append(skillItems, cmpSlashItem{
+			kind: cmpSlashSkill, sec: cmpSlashSecSkills,
+			id: sk.ID, name: sk.Name, label: "/skills:" + sk.Name,
+			desc: strings.Join(strings.Fields(sk.Description), " "),
+		})
 		skScore = append(skScore, sc)
 	}
-	sort.Stable(cmpSlashByScore{s.items[skStart:], skScore})
-	// Prompts rank a name prefix over a name substring over the body.
+	sort.Stable(cmpSlashByScore{skillItems, skScore})
+
+	// 2. Commands (built-in + ACP agent + plugin commands).
+	var cmdItems []cmpSlashItem
+	if builtIn {
+		desc := i18n.T("chat.compact.commandDescription", "Compress conversation history to save tokens")
+		if search == "" || strings.Contains("compact", lower) || strings.Contains(strings.ToLower(desc), lower) {
+			cmdItems = append(cmdItems, cmpSlashItem{kind: cmpSlashBuiltIn, sec: cmpSlashSecCommands, id: "compact", name: "compact", label: "/compact", desc: desc})
+		}
+		if sd := i18n.T("chat.sideChat.commandDescription", "Ask a side question with this chat's context, apart from it"); ux34Of(key) == nil && !ux34IsDraftKey(key) &&
+			(search == "" || strings.Contains("side", lower) || strings.Contains("btw", lower) || strings.Contains(strings.ToLower(sd), lower)) {
+			cmdItems = append(cmdItems, cmpSlashItem{kind: cmpSlashBuiltIn, sec: cmpSlashSecCommands, id: "side", name: "side", label: "/side", desc: sd})
+		}
+		if nd := i18n.T("bots.newChat.command", "Start over with this bot in a new chat; this one is archived"); a.botDMFor(key) != nil &&
+			(search == "" || strings.Contains("new", lower) || strings.Contains(strings.ToLower(nd), lower)) {
+			cmdItems = append(cmdItems, cmpSlashItem{kind: cmpSlashBuiltIn, sec: cmpSlashSecCommands, id: "new", name: "new", label: "/new", desc: nd})
+		}
+		if fd := i18n.T("chat.forkCommand.description", "Fork this chat into a new one from its latest message"); !a.cmpCmdOwned(key, "fork") &&
+			(search == "" || strings.Contains("fork", lower) || strings.Contains(strings.ToLower(fd), lower)) {
+			cmdItems = append(cmdItems, cmpSlashItem{kind: cmpSlashBuiltIn, sec: cmpSlashSecCommands, id: "fork", name: "fork", label: "/fork", desc: fd})
+		}
+	}
+	if fd := i18n.T("chat.fastCommand.description", "Turn Fast on or off for this model"); fast &&
+		(search == "" || strings.Contains("fast", lower) || strings.Contains(strings.ToLower(fd), lower)) {
+		cmdItems = append(cmdItems, cmpSlashItem{kind: cmpSlashBuiltIn, sec: cmpSlashSecCommands, id: "fast", name: "fast", label: "/fast", desc: fd})
+	}
+	tkStart := len(cmdItems)
+	cmdItems = a.tkSlashItems(cmdItems, key, search, lower)
+	for i := tkStart; i < len(cmdItems); i++ {
+		cmdItems[i].sec = cmpSlashSecCommands
+	}
+
+	// 3. Saved prompts (name prefix > name substring > body).
 	bare := strings.TrimPrefix(lower, "prompts:")
-	start := len(s.items)
-	score := make([]int, 0, prompts)
+	var promptItems []cmpSlashItem
+	prScore := make([]int, 0, prompts)
 	for _, pr := range a.cmp.prompts {
 		sc := 0
 		if search != "" {
@@ -212,12 +244,86 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 				continue
 			}
 		}
-		s.items = append(s.items, cmpSlashItem{kind: cmpSlashPrompt, id: pr.ID, name: pr.Name, label: "/prompts:" + pr.Name, desc: strings.Join(strings.Fields(pr.Content), " "), content: pr.Content})
-		score = append(score, sc)
+		promptItems = append(promptItems, cmpSlashItem{
+			kind: cmpSlashPrompt, sec: cmpSlashSecPrompts,
+			id: pr.ID, name: pr.Name, label: "/prompts:" + pr.Name,
+			desc: strings.Join(strings.Fields(pr.Content), " "), content: pr.Content,
+		})
+		prScore = append(prScore, sc)
 	}
-	sort.Stable(cmpSlashByScore{s.items[start:], score})
-	named := start + sort.SearchInts(score, 2)
-	cmpSlashPromptsLead(s.items[own:named], start-own, search)
+	sort.Stable(cmpSlashByScore{promptItems, prScore})
+
+	// Assemble sections: Skills first, then Commands, then Prompts.
+	// When browsing empty "/" with multiple sections, cap previews with an inline
+	// "All … ›" row so Skills never push Commands/Prompts out of view.
+	// When typing a query, show all matches and promote exact name/label matches
+	// to the top so typing "/compact" or "/review" + Enter always runs it.
+	secCount := 0
+	if len(skillItems) > 0 {
+		secCount++
+	}
+	if len(cmdItems) > 0 {
+		secCount++
+	}
+	if len(promptItems) > 0 {
+		secCount++
+	}
+	capEmpty := search == "" && secCount > 1
+
+	appendSec := func(list []cmpSlashItem, capN int, showAll bool, moreKind int, sec int, moreLabel string) {
+		if len(list) == 0 {
+			return
+		}
+		if capEmpty && !showAll && len(list) > capN {
+			s.items = append(s.items, list[:capN]...)
+			s.items = append(s.items, cmpSlashItem{
+				kind:  moreKind,
+				sec:   sec,
+				id:    moreLabel,
+				name:  moreLabel,
+				label: moreLabel,
+			})
+			return
+		}
+		s.items = append(s.items, list...)
+	}
+
+	if search != "" {
+		isExact := func(it cmpSlashItem) bool {
+			return it.kind != cmpSlashPlugin && strings.EqualFold(it.name, search) || strings.EqualFold(it.label, "/"+search)
+		}
+		var exact, restSkills, restCmds, restPrompts []cmpSlashItem
+		for _, it := range skillItems {
+			if isExact(it) {
+				exact = append(exact, it)
+			} else {
+				restSkills = append(restSkills, it)
+			}
+		}
+		for _, it := range cmdItems {
+			if isExact(it) {
+				exact = append(exact, it)
+			} else {
+				restCmds = append(restCmds, it)
+			}
+		}
+		for _, it := range promptItems {
+			if isExact(it) {
+				exact = append(exact, it)
+			} else {
+				restPrompts = append(restPrompts, it)
+			}
+		}
+		s.items = append(s.items, exact...)
+		s.items = append(s.items, restSkills...)
+		s.items = append(s.items, restCmds...)
+		s.items = append(s.items, restPrompts...)
+	} else {
+		appendSec(skillItems, cmpSlashCapSkills, s.showAllSkills, cmpSlashMoreSkills, cmpSlashSecSkills, i18n.T("chat.slash.allSkills", "All skills"))
+		appendSec(cmdItems, cmpSlashCapCmds, s.showAllCmds, cmpSlashMoreCmds, cmpSlashSecCommands, i18n.T("chat.slash.allCommands", "All commands"))
+		appendSec(promptItems, cmpSlashCapPrompts, s.showAllPrompts, cmpSlashMorePrompts, cmpSlashSecPrompts, i18n.T("chat.slash.allPrompts", "All prompts"))
+	}
+
 	if len(s.items) != n {
 		s.sel = 0
 	}
@@ -227,29 +333,33 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 	return s
 }
 
-// cmpSlashPromptsLead moves the prompts, items[start:], above the agent's
-// commands, the plugins' and the skills before them, which can be too many
-// to see past. One of those typed out in full stays first: Enter takes the
-// first row. The caller leaves out prompts matched only by their text or by
-// the word "prompts", for the same reason.
-func cmpSlashPromptsLead(items []cmpSlashItem, start int, search string) {
-	others, prompts := slices.Clone(items[:start]), slices.Clone(items[start:])
-	typed := func(it cmpSlashItem) bool {
-		// A plugin's name is its command's title, which nobody types.
-		return search != "" && (it.kind != cmpSlashPlugin && strings.EqualFold(it.name, search) || strings.EqualFold(it.label, "/"+search))
+func cmpSlashIsMore(kind int) bool {
+	return kind == cmpSlashMoreSkills || kind == cmpSlashMoreCmds || kind == cmpSlashMorePrompts
+}
+
+func (a *App) cmpSlashExpand(s *cmpSlashState, kind int) {
+	switch kind {
+	case cmpSlashMoreSkills:
+		s.showAllSkills = true
+	case cmpSlashMoreCmds:
+		s.showAllCmds = true
+	case cmpSlashMorePrompts:
+		s.showAllPrompts = true
 	}
-	out := items[:0]
-	for _, it := range others {
-		if typed(it) {
-			out = append(out, it)
-		}
+	s.expandRev++
+	s.dismissed = false
+}
+
+func cmpSlashSecTitle(sec int) string {
+	switch sec {
+	case cmpSlashSecSkills:
+		return i18n.T("chat.skills.title", "Skills")
+	case cmpSlashSecCommands:
+		return i18n.T("chat.commands", "Commands")
+	case cmpSlashSecPrompts:
+		return i18n.T("settings.prompts.title", "Prompts")
 	}
-	out = append(out, prompts...)
-	for _, it := range others {
-		if !typed(it) {
-			out = append(out, it)
-		}
-	}
+	return ""
 }
 
 type cmpSlashByScore struct {
@@ -282,6 +392,11 @@ func (a *App) cmpSlashKey(key string, k ui.TextKey, submit func(string) bool) bo
 		s.scroll = true
 	case k.Key == ui.KeyEnter:
 		it := s.items[s.sel]
+		if cmpSlashIsMore(it.kind) {
+			a.cmpSlashExpand(s, it.kind)
+			a.update(func() {})
+			return true
+		}
 		st, _ := k.Selection()
 		t, at := a.cmpSlashPick(key, it, k.Text(), st, submit)
 		k.SetText(t)
@@ -412,7 +527,7 @@ func (a *App) cmpSlashPickHead(key string, it cmpSlashItem, input string, submit
 		}
 		return t
 	}
-	if t, ok := a.tkSlashPick(it, base, submit); ok {
+	if t, ok := a.tkSlashPick(it, base); ok {
 		return t
 	}
 	tok := "<" + it.name + ">"
@@ -529,15 +644,26 @@ func (a *App) cmpSlashPicker(c *ui.Context, p *theme.Palette, key string, ta ui.
 		panel.KeepFocus()
 		moved := s.ptr.moved(panel)
 		ui.Column(c).Radius(radiusMd).Border(1, p.Border).Background(p.Popover).Clip().Children(func() {
-			ui.Text(c, s.header).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground).Padding(4.875, 6.5)
-			ui.Scroll(c).MaxHeight(240).Padding(3.25).Children(func() {
+			ui.Scroll(c).MaxHeight(280).Padding(4).Children(func() {
 				if len(s.items) == 0 {
 					ui.Text(c, i18n.T("settings.prompts.noPrompts", "No prompts yet")).FontSize(textSm).LineHeight(lhSm).
 						TextColor(cmpGray500).Padding(13, 0).TextAlign(ui.Center).FillWidth()
 					return
 				}
 				hov := -1
+				lastSec := cmpSlashSecNone
 				for i := range s.items {
+					sec := s.items[i].sec
+					if sec != cmpSlashSecNone && sec != lastSec {
+						if lastSec != cmpSlashSecNone {
+							ui.Box(c.Key("sec-div-"+itoa(i))).Height(1).Shrink(0).Margin(4, 6).Background(p.Border.Alpha(0.55))
+						}
+						if title := cmpSlashSecTitle(sec); title != "" {
+							ui.Text(c, title).FontSize(textXs).LineHeight(lhXs).FontWeight(500).
+								TextColor(p.MutedForeground).Padding(3.5, 6.5, 2.5, 6.5)
+						}
+						lastSec = sec
+					}
 					if a.cmpSlashRow(c, p, s, i, key, text, submit) {
 						hov = i
 					}
@@ -558,6 +684,28 @@ func (a *App) cmpSlashPicker(c *ui.Context, p *theme.Palette, key string, ta ui.
 // its truncated description in gray-500. It reports whether it is hovered.
 func (a *App) cmpSlashRow(c *ui.Context, p *theme.Palette, s *cmpSlashState, i int, key string, text *string, submit func(string) bool) bool {
 	it := s.items[i]
+	if cmpSlashIsMore(it.kind) {
+		row := ui.ButtonBase(c).Gap(6.5).Padding(4.5, 6.5).Radius(radiusSm).AlignItems(ui.Center).Label(it.label)
+		hovered := row.Hovered()
+		switch {
+		case i == s.sel:
+			row.Background(p.Foreground.Alpha(0.1))
+		case hovered:
+			row.Background(p.Foreground.Alpha(0.05))
+		}
+		row.Transition(colorFade(150 * time.Millisecond)).Children(func() {
+			ui.Text(c, it.label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground).Grow(1).TextAlign(ui.Start)
+			ui.Icon(c, luChevronRight).Size(12, 12).TextColor(p.MutedForeground.Alpha(0.75)).Shrink(0)
+		})
+		if i == s.sel && s.scroll {
+			row.ScrollIntoView()
+			s.scroll = false
+		}
+		if row.Clicked() {
+			a.cmpSlashExpand(s, it.kind)
+		}
+		return hovered
+	}
 	row := ui.ButtonBase(c).Gap(6.5).Padding(4.875, 6.5).Radius(radiusSm).AlignItems(ui.Center).Label(it.label)
 	hovered := row.Hovered()
 	switch {

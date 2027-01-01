@@ -4,8 +4,11 @@ compatibility_date = "2024-12-01"
 # alma.now/zh/ is generated from website/index.html (gitignored). Building it
 # here means every `wrangler deploy` ships it, including manual deploys while
 # GitHub Actions is down — a deploy without it 404s the Chinese page.
+#
+# website/_redirects (alma.now/android, the address the apps hand out for the
+# newest APK) is made from the same page, for the same reason.
 [build]
-command = "node scripts/build-website-zh.mjs"
+command = "node scripts/build-website-zh.mjs && node scripts/build-website-redirects.mjs"
 
 [assets]
 directory = "website"

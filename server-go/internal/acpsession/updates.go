@@ -416,16 +416,22 @@ func metadata(kv ...any) *jsjson.Object {
 	return o
 }
 
+// PermissionToolName is acpPermissionToolName: what the card calls the tool.
+// CodeBuddy sends neither a title nor a kind, only its own name for the tool;
+// its cards said "Unknown Tool".
+func PermissionToolName(toolCall map[string]any) string {
+	for _, v := range []any{toolCall["title"], dig(toolCall, "_meta", "codebuddy.ai/toolName"), toolCall["kind"]} {
+		if n := str(v); n != "" {
+			return n
+		}
+	}
+	return "Unknown Tool"
+}
+
 func (m *Manager) permission(ctx context.Context, s *Session, h UpdateHooks, params map[string]any) (any, error) {
 	tc, _ := params["toolCall"].(map[string]any)
 	toolCallID := str(tc["toolCallId"])
-	toolName := str(tc["title"])
-	if toolName == "" {
-		toolName = str(tc["kind"])
-	}
-	if toolName == "" {
-		toolName = "Unknown Tool"
-	}
+	toolName := PermissionToolName(tc)
 	source, subagent := h.HookContext()
 	thread := s.requestThread()
 	options, _ := params["options"].([]any)

@@ -207,6 +207,9 @@ func TestACPDenialContinuesInANewBubble(t *testing.T) {
 	if got := lastUserText(h.prompts[1]); got != "continue" {
 		t.Fatalf("continuation prompt ends with %q", got)
 	}
+	if got := sentToRunning(h.prompts[1]); got != "continue" {
+		t.Fatalf("a running session is sent %q", got)
+	}
 	if fin.Outcome.MessageStorageID != "t1--ui2" || fin.Outcome.UIMessageID != "ui2" {
 		t.Fatalf("outcome ids %s %s", fin.Outcome.MessageStorageID, fin.Outcome.UIMessageID)
 	}
@@ -223,6 +226,34 @@ func TestACPDenialContinuationsAreCapped(t *testing.T) {
 	}
 	if b.conts != maxACPDenialContinuations || len(h.prompts) != maxACPDenialContinuations+1 {
 		t.Fatalf("conts=%d prompts=%d", b.conts, len(h.prompts))
+	}
+	for i, p := range h.prompts[1:] {
+		if got := sentToRunning(p); got != "continue" {
+			t.Fatalf("continuation %d: a running session is sent %q", i+1, got)
+		}
+	}
+}
+
+// sentToRunning is the text an agent whose session already runs is sent.
+func sentToRunning(p provider.Prompt) string {
+	var out []string
+	for _, b := range acp.ConvertMessagesToACP(p, false) {
+		s, _ := b.(*jsjson.Object).Get("text")
+		out = append(out, s.(string))
+	}
+	return strings.Join(out, "|")
+}
+
+// An agent whose session has to start over is sent the whole list: what it
+// said before the refusal is in it.
+func TestACPAfterDenialKeepsWhatTheAgentSaid(t *testing.T) {
+	before := []ai.ModelMessage{{Role: "user", Parts: []ai.ModelPart{{Type: "text", Text: "delete it"}}}}
+	got := acpAfterDenial(before, &ai.UIMessage{Parts: []ai.UIMessagePart{{Type: "text", Text: "I will delete it."}}})
+	if len(before) != 1 || len(got) != 3 || got[1].Role != "assistant" || !strings.HasPrefix(got[1].Parts[0].Text, "I will delete it.\n\n") || got[2].Parts[0].Text != "continue" {
+		t.Fatalf("%+v", got)
+	}
+	if got := acpAfterDenial(before, nil); len(got) != 3 || got[1].Parts[0].Text == "" {
+		t.Fatalf("nothing said: %+v", got)
 	}
 }
 

@@ -379,27 +379,35 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 			// gives up the tools' room and keeps the buttons on the right.
 			ui.Row(c.Key("cmp-tools")).MinWidth(0).Clip().Padding(cmpRingRoom).Margin(-cmpRingRoom).Gap(3.2).AlignItems(ui.Center).Children(func() {
 				attDisabled := noModel || busy
-				clip := ghostIcon{w: 29.3, radius: radiusMd, icon: iconSize, fg: p.MutedForeground, disabled: attDisabled}.build(c, p, luPaperclip, i18n.T("chat.attachFiles", "Attach files"))
-				if clip.Clicked() && !attDisabled {
-					a.cmpPickFiles(key)
-				}
 				tools := (m != nil || cur != "") && a.cmpSupportsTools(m) // m2: no model, no tools (ChatComposer supportsTools)
-				// composer_more.go: goal, Tools & Skills, Incognito, the
-				// debug panel and a settled project fold into More; each
-				// shows in the row again while it is on.
+				// The row reads left to right: + with all that can be added
+				// or set (composer_more.go: files, goal, Tools & Skills, …),
+				// the project and whether tools ask, then the model, how hard
+				// it thinks and how full the context is. (X: @LockUrLep: the
+				// paperclip and … were two buttons, and the project and the
+				// permission mode were rows of the menu.)
 				var more ui.Element
-				if !qc {
-					more = a.cmpMore(c, p, key, home, tools, busy)
+				if qc {
+					clip := ghostIcon{w: 29.3, radius: radiusMd, icon: iconSize, fg: p.MutedForeground, disabled: attDisabled}.build(c, p, luPaperclip, i18n.T("chat.attachFiles", "Attach files"))
+					if clip.Clicked() && !attDisabled {
+						a.cmpPickFiles(key)
+					}
+				} else {
+					more = a.cmpMore(c, p, key, cmpMoreFor{home: home, tools: tools, noFiles: attDisabled, disabled: busy})
+					if tools && !sideDock {
+						a.cmpWorkspace(c, p, key, busy)
+					}
 					a.cmpGoalAction(c, p, key, cur, false, more) // held by the server until the turn ends
-				}
-				if tools && !qc && !sideDock {
-					a.cmpWorkspace(c, p, key, busy)
+					if tools {
+						a.cmpPermAction(c, p, key) // composer_perm.go
+					}
 				}
 				if tools && qc {
 					a.qwQcTools(c, p, key, busy) // ToolSelectorAction (qw_qc_compact.go)
 				} else if tools {
 					a.cmpCaps(c, p, key, busy, more)
 				}
+				a.cmpModelChip(c, p, key, cur, showLabel)
 				// Like the model chip, it stays open while a reply streams:
 				// a level picked then is the next turn's (Discord: jym).
 				if m != nil && a.cmpSupportsReasoning(m) && !qc {
@@ -408,7 +416,6 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 				if m != nil && m.Capabilities.ImageOutput && !qc {
 					a.cmpImageAspect(c, p, key, m, busy)
 				}
-				a.cmpModelChip(c, p, key, cur, showLabel)
 				if !home && !qc {
 					a.contextGauge(c, p) // a side chat has it too (Discord: Kayphoon)
 				}

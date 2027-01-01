@@ -84,19 +84,19 @@ func TestTcEditorBubble(t *testing.T) {
 		}
 		t.Fatalf("no card %q in reach", title)
 	}
-	bring("Chat Bubble")
-	tt.Click("Chat Bubble")
+	bring("Chat bubble")
+	tt.Click("Chat bubble")
 	frames()
 	artThumbShot(t, tt, "theme-bubble")
 	if !tt.HasText("chat_bubble_bg") || !tt.HasText("chat_bubble_fg") {
 		t.Fatal("a click did not open the Chat Bubble card")
 	}
-	tt.Click("Chat Bubble")
+	tt.Click("Chat bubble")
 	frames()
 	if tt.HasText("chat_bubble_bg") {
 		t.Fatal("a second click did not fold the card")
 	}
-	tt.Click("Chat Bubble")
+	tt.Click("Chat bubble")
 	frames()
 	if v, ok := st.ed.base30["chat_bubble_fg"]; ok {
 		t.Fatalf("showing the card set the text color to %q", v)
@@ -119,15 +119,15 @@ func TestTcEditorBubble(t *testing.T) {
 	}
 	st.ed.mode = "advanced"
 	for i := 0; i < 20 && !tt.HasText("inline_code_bg"); i++ {
-		if r, ok := tt.Find("Inline Code"); ok && r.Y < 600 {
-			tt.Click("Inline Code")
+		if r, ok := tt.Find("Inline code"); ok && r.Y < 660 {
+			tt.Click("Inline code")
 		} else {
 			tt.Scroll(400, 500, 0, 80)
 		}
 		frames()
 	}
 	if !tt.HasText("inline_code_bg") {
-		t.Fatal("a click did not open the Inline Code card")
+		t.Fatal("a click did not open the inline code card")
 	}
 	d30, d16 := tcGenerate(tcSimple{"#1c1c1f", "#e8e6e3", "#c9a227", "#7aa2f7"}, "dark")
 	st.ed.open(&api.CustomTheme{Name: "night", DisplayName: "Night", Type: "dark", Base30: d30, Base16: d16})

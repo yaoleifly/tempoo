@@ -107,6 +107,8 @@ struct LeadChild: Identifiable, Equatable, Sendable {
     /// The last change of state.
     let updatedAt: Date
     let archived: Bool
+    /// The computer's Alma can delete it (POST /api/lead/delete).
+    let deletable: Bool
     let open: LeadOpen
     /// What it waits on the person for; nil from an Alma that doesn't say.
     let ask: LeadAsk?
@@ -136,6 +138,7 @@ struct LeadChild: Identifiable, Equatable, Sendable {
         lastReply = reply?.isEmpty == false ? reply : nil
         updatedAt = Lead.date(j["updatedAt"])
         archived = j["archived"]?.bool ?? false
+        deletable = j["deletable"]?.bool ?? false
         open = LeadOpen(j["open"], ref: ref)
         ask = LeadAsk(j["ask"])
         pr = j["pr"].flatMap(HerdrPR.init)
@@ -562,6 +565,11 @@ struct LeadAPI: Sendable {
     @discardableResult
     func archive(lead: String, child ref: String, archived: Bool = true) async throws -> LeadChild {
         try child(try await backend.post("/api/lead/archive", json: ["lead": .string(lead), "child": .string(ref), "archived": .bool(archived)]))
+    }
+
+    /// Deletes a lead's thread with its chat.
+    func delete(lead: String, child ref: String) async throws {
+        _ = try Self.check(try await backend.post("/api/lead/delete", json: ["lead": .string(lead), "child": .string(ref)]))
     }
 
     /// A thread as the sheet shows it opened.

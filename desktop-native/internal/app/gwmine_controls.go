@@ -213,6 +213,7 @@ var gwmRetroSets = map[string]gwmRetroTokens{
 	"winxp":         {ui.Hex("#ece9d8"), ui.Hex("#ffffff"), ui.Hex("#f5f4ea"), ui.Hex("#aca899"), ui.Hex("#1a1815")},
 	"longhorn":      {ui.Hex("#eef2fb"), ui.Hex("#ffffff"), ui.Hex("#f5f8fd"), ui.Hex("#b9c4da"), ui.Hex("#4c5468")},
 	"longhorn-dark": {ui.Hex("#1a1a1f"), ui.Hex("#34343d"), ui.Hex("#26262c"), ui.Hex("#0a0a0c"), ui.Hex("#d5d5de")},
+	"qq2006":        {ui.Hex("#cde0f5"), ui.Hex("#ffffff"), ui.Hex("#eef6ff"), ui.Hex("#7da2cc"), ui.Hex("#1c4a82")},
 }
 
 // gwmRaised is --w98-border-raised (or -sunken when down) on e: four inset
@@ -248,6 +249,9 @@ func gwmWin98Controls(c *ui.Context, name string, w *mygo.Window) ui.Element {
 		down := b.Pressed()
 		if lzXPButton(c, b, name, key[len("gwm98-"):], b.Hovered(), down, flags.blurred) {
 			return b.Clicked() // lz_winxp.go: XP.css tiles
+		}
+		if qq2006WinButton(c, b, name, key[len("gwm98-"):], b.Hovered(), down, flags.blurred) {
+			return b.Clicked() // qq2006_skin.go: glossy QQ 2006 blue/red controls
 		}
 		glyph, longhorn := wxLonghornButton(b, name, b.Hovered(), down, flags.blurred)
 		if !longhorn {
@@ -288,6 +292,7 @@ func (a *App) gwmChrome(c *ui.Context, p *theme.Palette) {
 	gwmApp = a
 	gwmDark = p.Dark
 	a.n1SyncCorners() // n1_wincorners.go: ui.largeWindowCorners
+	a.vbSyncGlass()   // vb_window.go: ui.translucentGlass
 	a.gwmTrailAttach()
 	name := a.gwmRetroName(p.Dark)
 	gwmSyncTrafficLights(a.win, name != "", gwmGOOS == "darwin")
@@ -297,7 +302,11 @@ func (a *App) gwmChrome(c *ui.Context, p *theme.Palette) {
 	gwmWindowEdge(c, p, a.win)
 	if name != "" {
 		// .win98-controls-host: fixed top 2, right 6, 26 high.
-		ui.Row(c).Absolute().Top(2).Right(6).Height(26).AlignItems(ui.Center).Children(func() {
+		top, h := float32(2), float32(26)
+		if name == "qq2006" {
+			top, h = 7, 16 // vertically centered in QQ 2006's 30px top metallic strip
+		}
+		ui.Row(c).Absolute().Top(top).Right(6).Height(h).AlignItems(ui.Center).Children(func() {
 			gwmWin98Controls(c, name, a.win)
 		})
 		return

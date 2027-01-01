@@ -35,7 +35,7 @@ import { CodexSessionFinder, codexHomes, type CodexSessionMiss } from './codex-s
 import { agyPastSessions, claudePastSessions, codexPastSessions, isPastId, pastChats } from './past-sessions';
 import { isPiAgent, ompSessionAsPi, ompTitle, PiSessionFinder, piReportSeq, piSessionReport, piSessionTitle, heldPiSession, parseLsofFiles } from './pi-session';
 import { agyHistoryCopy, isAgyHistoryCopy } from './agy-history';
-import { OpencodeTabStarts, opencodeHistoryCopy, opencodeSessionsFor, opencodeTitleMatches } from './opencode-history';
+import { OpencodeTabStarts, opencodeHistoryCopy, opencodeSessionsFor, opencodeSessionsNamed, opencodeTitleMatches, type OpencodeSessionCandidate } from './opencode-history';
 import { grokHistoryCopy, grokSessionTitle, grokSessionsFor } from './grok-history';
 import { AgySessions, agyConversations, agyDataDirs, agyIndexEntry, agySessionTitle, findAgyTranscript } from './agy-session';
 import { listFolders, makeFolder, paneFilePath, withTypedFolder, wslFolderHere, wslGuestFolder } from './files';
@@ -60,7 +60,23 @@ import { HerdrPRs } from './prs';
 import { HerdrLandedCache } from './landed';
 import { HerdrCustomIcons } from './custom-icons';
 import { HerdrProjectIcons, localFiles, machineFiles, type PaneSpace } from './project-icon';
-import { MACHINE_READ_MAX, machineListScript, machineReadScript, parseMachineList } from './machine-files';
+import {
+    MACHINE_READ_CHUNK,
+    MACHINE_READ_LIMIT,
+    MACHINE_WRITE_CHUNK,
+    MACHINE_WRITE_LIMIT,
+    machineContentType,
+    machineListScript,
+    machineRangeScript,
+    machineShellPath,
+    machineShq,
+    machineStatRangeScript,
+    machineStatScript,
+    parseMachineByteRange,
+    parseMachineList,
+    parseMachineStatOut,
+    resolveMachineByteRange,
+} from './machine-files';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
 import {
     claudePermissionModeFromRaw,
@@ -329,9 +345,9 @@ export async function placePut(o: {
             fs.chmodSync(dest, 0o644);
             return { path: dest, bytes: o.bytes };
         }
-        if (o.bytes > 8 * 1024 * 1024) {
+        if (o.bytes > MACHINE_WRITE_LIMIT) {
             drop();
-            return { error: 'too_large', status: 413, message: `${o.pane} is on ${machine}, reached through herdr-core, which takes a file of at most 8 MB` };
+            return { error: 'too_large', status: 413, message: `${o.pane} is on ${machine}, which takes a file of at most 512 MB` };
         }
         const taken = (p: string) =>
             o.coreCall('file.read', { on: machine, path: p, limit: 1 }, 15_000).then(
@@ -341,14 +357,156 @@ export async function placePut(o: {
         let i = 0;
         while (i < 50 && (await taken(P.join(dir, nameAt(i))))) i++;
         const dest = P.join(dir, nameAt(i));
-        const data = fs.readFileSync(o.file).toString('base64');
+        if (o.bytes <= MACHINE_WRITE_CHUNK) {
+            const data = fs.readFileSync(o.file).toString('base64');
+            drop();
+            const r = (await o.coreCall('file.write', { on: machine, path: dest, data }, 60_000)) as { path?: string } | null;
+            return { path: r?.path || dest, bytes: o.bytes, machine };
+        }
+        const outPath = await writeRemoteMachineFile(o.coreCall, machine, dest, '', '644', o.file);
         drop();
-        const r = (await o.coreCall('file.write', { on: machine, path: dest, data }, 60_000)) as { path?: string } | null;
-        return { path: r?.path || dest, bytes: o.bytes, machine };
+        return { path: outPath, bytes: o.bytes, machine };
     } catch (err) {
         drop();
         if (err instanceof HerdrRpcError) return { error: err.code, status: 502, message: err.message };
         return { error: 'write_failed', status: 500, message: err instanceof Error ? err.message : String(err) };
+    }
+}
+
+type CoreCallFn = (method: string, params: Record<string, unknown>, timeoutMs: number) => Promise<unknown>;
+
+async function runMachineExecInput(
+    coreCall: CoreCallFn,
+    machine: string,
+    line: string,
+    input: Buffer | null,
+    timeoutS: number
+): Promise<{ code: number | null; stdout: Buffer }> {
+    const params: Record<string, unknown> = { on: machine, line, timeout: timeoutS };
+    if (input && input.length > 0) params.input = input.toString('base64');
+    const r = (await coreCall('machine.exec', params, (timeoutS + 5) * 1000)) as { code?: number | null; stdout?: string } | null;
+    return { code: r?.code ?? null, stdout: Buffer.from(r?.stdout ?? '', 'base64') };
+}
+
+async function writeRemoteMachineFile(
+    coreCall: CoreCallFn,
+    machine: string,
+    dest: string,
+    dirMode: string,
+    fileMode: string,
+    localFile: string
+): Promise<string> {
+    const tag = crypto.randomBytes(6).toString('hex');
+    const dir = path.posix.dirname(dest);
+    const base = path.posix.basename(dest);
+    const tmpDest = path.posix.join(dir, `.alma-part-${tag}-${base}`);
+    const dirExpr = machineShellPath(dir);
+    const tmpExpr = machineShellPath(tmpDest);
+    const destExpr = machineShellPath(dest);
+    const cleanup = () => runMachineExecInput(coreCall, machine, `rm -f -- ${tmpExpr}\n`, null, 15).catch(() => undefined);
+
+    const fd = fs.openSync(localFile, 'r');
+    const buf = Buffer.allocUnsafe(MACHINE_WRITE_CHUNK);
+    let first = true;
+    try {
+        for (;;) {
+            const n = fs.readSync(fd, buf, 0, buf.length, null);
+            if (n === 0 && !first) break;
+            const line = first
+                ? `d=${dirExpr}; t=${tmpExpr}; mkdir -p -- "$d"${dirMode ? ` && chmod ${dirMode} "$d"` : ''} && cat > "$t"\n`
+                : `cat >> ${tmpExpr}\n`;
+            first = false;
+            const res = await runMachineExecInput(coreCall, machine, line, buf.subarray(0, n), 60);
+            if (res.code !== 0) throw new Error(`could not write chunk to ${machine}`);
+            if (n < buf.length) break;
+        }
+        const finLine = `t=${tmpExpr}; dst=${destExpr};${fileMode ? ` chmod ${fileMode} "$t" &&` : ''} mv -f -- "$t" "$dst" && printf '%s\\n' "$dst"\n`;
+        const fin = await runMachineExecInput(coreCall, machine, finLine, null, 30);
+        if (fin.code !== 0) throw new Error(`could not finalize file on ${machine}`);
+        const resolved = fin.stdout.toString('utf8').trim();
+        return resolved || dest;
+    } catch (err) {
+        await cleanup();
+        throw err;
+    } finally {
+        fs.closeSync(fd);
+    }
+}
+
+function remoteUploadSetup(stamp: string, name: string, ext: string, tag: string): string {
+    const rootExpr =
+        'if [ "$(uname -s)" = "Darwin" ]; then root="$HOME/Library/Application Support/alma/herdr/uploads"; ' +
+        'else root="${XDG_DATA_HOME:-$HOME/.local/share}/alma/herdr/uploads"; fi';
+    if (name) {
+        return `${rootExpr}; d="$root/${stamp}"; dst="$d/"${machineShq(name)}; t="$d/.part-${tag}"`;
+    }
+    return `${rootExpr}; d="$root"; dst="$d/${stamp}${ext}"; t="$d/.part-${tag}"`;
+}
+
+async function uploadRemoteMachineBuffer(
+    coreCall: CoreCallFn,
+    machine: string,
+    stamp: string,
+    name: string,
+    ext: string,
+    body: Buffer
+): Promise<string> {
+    const tag = crypto.randomBytes(6).toString('hex');
+    const setup = remoteUploadSetup(stamp, name, ext, tag);
+    const cleanup = () => runMachineExecInput(coreCall, machine, `${setup}; rm -f -- "$t"\n`, null, 15).catch(() => undefined);
+    try {
+        for (let off = 0; off < body.length || off === 0; off += MACHINE_WRITE_CHUNK) {
+            const chunk = body.subarray(off, off + MACHINE_WRITE_CHUNK);
+            const line = off === 0 ? `${setup}; mkdir -p -- "$d" && chmod 700 "$d" && cat > "$t"\n` : `${setup}; cat >> "$t"\n`;
+            const res = await runMachineExecInput(coreCall, machine, line, chunk, 60);
+            if (res.code !== 0) throw new Error(`could not upload to ${machine}`);
+            if (off + MACHINE_WRITE_CHUNK >= body.length) break;
+        }
+        const fin = await runMachineExecInput(coreCall, machine, `${setup}; chmod 600 "$t" && mv -f -- "$t" "$dst" && printf '%s\\n' "$dst"\n`, null, 30);
+        if (fin.code !== 0) throw new Error(`could not finalize upload on ${machine}`);
+        const resolved = fin.stdout.toString('utf8').trim();
+        if (!resolved) throw new Error('empty remote upload path');
+        return resolved;
+    } catch (err) {
+        await cleanup();
+        throw err;
+    }
+}
+
+async function uploadRemoteMachineFromFile(
+    coreCall: CoreCallFn,
+    machine: string,
+    stamp: string,
+    name: string,
+    ext: string,
+    localFile: string
+): Promise<string> {
+    const tag = crypto.randomBytes(6).toString('hex');
+    const setup = remoteUploadSetup(stamp, name, ext, tag);
+    const cleanup = () => runMachineExecInput(coreCall, machine, `${setup}; rm -f -- "$t"\n`, null, 15).catch(() => undefined);
+    const fd = fs.openSync(localFile, 'r');
+    const buf = Buffer.allocUnsafe(MACHINE_WRITE_CHUNK);
+    let first = true;
+    try {
+        for (;;) {
+            const n = fs.readSync(fd, buf, 0, buf.length, null);
+            if (n === 0 && !first) break;
+            const line = first ? `${setup}; mkdir -p -- "$d" && chmod 700 "$d" && cat > "$t"\n` : `${setup}; cat >> "$t"\n`;
+            first = false;
+            const res = await runMachineExecInput(coreCall, machine, line, buf.subarray(0, n), 60);
+            if (res.code !== 0) throw new Error(`could not upload to ${machine}`);
+            if (n < buf.length) break;
+        }
+        const fin = await runMachineExecInput(coreCall, machine, `${setup}; chmod 600 "$t" && mv -f -- "$t" "$dst" && printf '%s\\n' "$dst"\n`, null, 30);
+        if (fin.code !== 0) throw new Error(`could not finalize upload on ${machine}`);
+        const resolved = fin.stdout.toString('utf8').trim();
+        if (!resolved) throw new Error('empty remote upload path');
+        return resolved;
+    } catch (err) {
+        await cleanup();
+        throw err;
+    } finally {
+        fs.closeSync(fd);
     }
 }
 
@@ -795,7 +953,8 @@ export class HerdrService {
     private followedTimer: NodeJS.Timeout | null = null;
     /** When each pane's OpenCode started: its session is one worked on since (opencode-history.ts). */
     private readonly opencodeStarts = new OpencodeTabStarts();
-    private readonly opencodeClaims = new Map<string, { cwdKey: string; sessionId: string }>();
+    /** `away`: a session of another folder than the pane's. */
+    private readonly opencodeClaims = new Map<string, { cwdKey: string; sessionId: string; away?: boolean }>();
     private readonly grokStarts = new OpencodeTabStarts(Date.now(), 15_000, 2_000, 'grok');
     private readonly grokClaims = new Map<string, { cwdKey: string; sessionId: string }>();
     private sessionRepairTriedAt = 0;
@@ -1135,7 +1294,7 @@ export class HerdrService {
     /**
      * Matches an OpenCode pane to its session without cross-talk when several
      * local OpenCode panes share a folder:
-     * 1. Unique `OC | <title>` match against unclaimed sessions.
+     * 1. Unique `OC | <title>` match against unclaimed sessions, of this folder first, then of any other.
      * 2. Solo pane in the folder claims the newest unclaimed session >= since.
      * 3. A pane with an existing claim keeps it even after another OpenCode tab opens.
      * 4. An unsettled pane in a shared folder claims the newest unclaimed session >= since
@@ -1173,22 +1332,25 @@ export class HerdrService {
         const rawPrev = this.opencodeClaims.get(paneId);
         const prev = rawPrev && rawPrev.cwdKey === wantKey ? rawPrev : undefined;
         const cands = opencodeSessionsFor(cwd, 0);
-        const candExists = (id: string) => cands.some(c => c.id === id);
+        const prevExists = !!prev?.away || !cands.length || cands.some(c => c.id === prev?.sessionId);
 
-        if (title) {
-            const titleHits = cands.filter(c => (!taken.has(c.id) || c.id === prev?.sessionId) && opencodeTitleMatches(title, c.title));
-            if (titleHits.length === 1) {
-                this.opencodeClaims.set(paneId, { cwdKey: wantKey, sessionId: titleHits[0].id });
-                return titleHits[0].id;
-            }
-            if (titleHits.length > 1) {
-                if (prev && titleHits.some(c => c.id === prev.sessionId)) return prev.sessionId;
-                const recent = titleHits.filter(c => c.timeUpdated >= since);
-                if (recent.length === 1) {
-                    this.opencodeClaims.set(paneId, { cwdKey: wantKey, sessionId: recent[0].id });
-                    return recent[0].id;
-                }
-            }
+        // The session a title names: of this folder, else of any other
+        // (`opencode -s`, /open and the session list show those too; X:
+        // @elespitter). Several in other folders and none to tell by: no
+        // session rather than a wrong one.
+        const named = (list: OpencodeSessionCandidate[], away: boolean): { id: string | null; hits: number } => {
+            const hits = list.filter(c => (!taken.has(c.id) || c.id === prev?.sessionId) && opencodeTitleMatches(title, c.title));
+            if (hits.length > 1 && prev && hits.some(c => c.id === prev.sessionId)) return { id: prev.sessionId, hits: hits.length };
+            const left = hits.length > 1 ? hits.filter(c => c.timeUpdated >= since) : hits;
+            if (left.length !== 1) return { id: null, hits: hits.length };
+            this.opencodeClaims.set(paneId, { cwdKey: wantKey, sessionId: left[0].id, away });
+            return { id: left[0].id, hits: hits.length };
+        };
+        const here = named(cands, false);
+        if (here.id) return here.id;
+        if (!here.hits) {
+            const elsewhere = named(opencodeSessionsNamed(title), true);
+            if (elsewhere.hits) return elsewhere.id;
         }
 
         if (peers.length === 0) {
@@ -1197,13 +1359,13 @@ export class HerdrService {
                 this.opencodeClaims.set(paneId, { cwdKey: wantKey, sessionId: best.id });
                 return best.id;
             }
-            if (prev && !authTaken.has(prev.sessionId) && (cands.length === 0 || candExists(prev.sessionId))) {
+            if (prev && !authTaken.has(prev.sessionId) && prevExists) {
                 return prev.sessionId;
             }
             return null;
         }
 
-        if (prev && !authTaken.has(prev.sessionId) && (cands.length === 0 || candExists(prev.sessionId))) {
+        if (prev && !authTaken.has(prev.sessionId) && prevExists) {
             return prev.sessionId;
         }
 
@@ -1523,7 +1685,9 @@ export class HerdrService {
         say('open', made.branch);
         const r = await this.callDirect(method, { ...params, cwd: made.cwd, ...(label ? { label } : {}) }, timeoutMs);
         const id = method === 'workspace.create' ? workspaceIdOf(r) : wsId;
-        if (id) {
+        // once: this chat's own, nothing about the chats to come (a board's card).
+        const once = !!ask && typeof ask === 'object' && (ask as { once?: unknown }).once === true;
+        if (id && !once) {
             this.worktrees.set(id, { on: true, base }, method === 'workspace.create' ? cwd : (folder?.cwd ?? cwd));
             this.hub.redecorate();
         }
@@ -3800,12 +3964,12 @@ export class HerdrService {
      * Opens a terminal in `tabId`'s workspace when that tab is its last, so
      * closing it leaves the workspace on the list (keep-workspace.ts).
      */
-    private async keepWorkspace(tabId: string): Promise<void> {
+    private async keepWorkspace(tabId: string, far = false): Promise<void> {
         const snap = this.hub.currentSnapshot();
         const keep = keepWorkspaceParams(snap, tabId, null);
         if (!keep) return;
         const folder = listWorkspaces(snap).find(w => w.workspace_id === keep.workspace_id)?.folder;
-        if (folder) keep.cwd = wslFolderHere(folder) ?? folder;
+        if (folder) keep.cwd = (!far && wslFolderHere(folder)) || folder;
         await this.call('tab.create', keep);
     }
 
@@ -3819,14 +3983,16 @@ export class HerdrService {
     async deletePane(paneId: string, sessionRecord: boolean): Promise<{ removed: string[] }> {
         const p = this.paneSession(paneId) as (PaneSession & { tab_id: string }) | null;
         if (!p) throw new HerdrRpcError('not_found', `no herdr chat ${paneId}`);
-        if (this.elsewhere(paneId)) throw new HerdrRpcError('unsupported', 'chats on another computer are deleted there');
+        // Its agent runs on another computer: it closes there, the folder kept
+        // open is that computer's, and its session's record isn't in this one's.
+        const far = !!this.elsewhere(paneId);
         const agent = p.agent === 'omp' ? 'omp' : (p.agent_session?.agent ?? p.agent ?? null);
         const session = p.agent_session?.value || this.sleep.get(paneId)?.agent_session.value || '';
         const snap = this.hub.currentSnapshot() as { panes?: (PaneSession & { tab_id: string })[] } | null;
         const others = (snap?.panes ?? []).filter(q => q.tab_id === p.tab_id && q.pane_id !== paneId);
         this.closing.add(paneId);
         try {
-            if (!others.length) await this.keepWorkspace(p.tab_id);
+            if (!others.length) await this.keepWorkspace(p.tab_id, far);
             await this.call(others.length ? 'pane.close' : 'tab.close', others.length ? { pane_id: paneId } : { tab_id: p.tab_id });
         } finally {
             setTimeout(() => this.closing.delete(paneId), 30_000).unref();
@@ -3849,7 +4015,7 @@ export class HerdrService {
         this.hub.kick();
         this.archiveChanged();
         let removed: string[] = [];
-        if (sessionRecord && session && hasSessionRecord(agent)) {
+        if (sessionRecord && !far && session && hasSessionRecord(agent)) {
             // The agent writes its session as it quits: wait for it to be gone.
             await new Promise(r => setTimeout(r, 1_500));
             removed = deleteSessionRecord(agent, session, { claude: await this.claudeConfigDirs(), agy: agyDataDirs(), home: os.homedir() });
@@ -5375,6 +5541,7 @@ async function startHerdrTask(
             title: str(b.title),
             ...(args ? { args } : {}),
             ...(b.new_workspace === true || b.newWorkspace === true ? { newWorkspace: true } : {}),
+            ...(b.worktree === true ? { worktree: true } : {}),
             ...(str(b.caller_workspace) ?? str(b.callerWorkspace) ? { callerWorkspace: str(b.caller_workspace) ?? str(b.callerWorkspace) } : {}),
             ...(str(b.caller_pane) ?? str(b.callerPane) ? { callerPane: str(b.caller_pane) ?? str(b.callerPane) } : {}),
             ...(str(b.parent_pane) ? { parentPane: str(b.parent_pane)!.replace(/^herdr:/, '') } : {}),
@@ -6084,7 +6251,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
         const agent = str(b.agent);
         if (agent && !(HERDR_AGENT_KINDS as readonly string[]).includes(agent)) {
-            return res.status(400).json({ error: { code: 'bad_request', message: 'agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy or grok' } });
+            return res.status(400).json({ error: { code: 'bad_request', message: 'agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok or codebuddy' } });
         }
         await svc.ensureOnline();
         if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });
@@ -6196,11 +6363,16 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane, option?, text?, submit?}' } });
         if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });
         try {
-            const read = async () =>
-                parsePrompt(
-                    ((await svc.call('pane.read', { pane_id: pane, source: 'visible', format: 'text' }, 3_000)) as { read?: { text?: string } }).read?.text ??
-                        ''
-                );
+            const screen = async () =>
+                ((await svc.call('pane.read', { pane_id: pane, source: 'visible', format: 'text' }, 3_000)) as { read?: { text?: string } }).read?.text ?? '';
+            const read = async () => parsePrompt(await screen());
+            const shows = async (words: string) => {
+                for (let i = 0; i < 12; i++) {
+                    if ((await screen()).includes(words)) return true;
+                    await new Promise(r => setTimeout(r, 150));
+                }
+                return false;
+            };
             const prompt = await read();
             if (!prompt) {
                 return res.json({
@@ -6218,6 +6390,10 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             });
             if (typeof steps === 'string') return res.json({ error: { code: 'bad_answer', message: steps }, prompt });
             for (const step of steps) {
+                if ('until' in step) {
+                    if (await shows(step.until)) continue;
+                    return res.json({ error: { code: 'bad_answer', message: 'the write-in field did not open, so nothing was typed' }, prompt });
+                }
                 if ('keys' in step) {
                     if (step.keys.length) await svc.call('pane.send_keys', { pane_id: pane, keys: step.keys });
                 } else await svc.call('pane.send_text', { pane_id: pane, text: step.text });
@@ -6765,14 +6941,106 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     app.get('/api/herdr/machine/read', async (req: Request, res: Response) => {
         const a = machineArgs(req, res, 'path');
         if (!a) return;
+        const spec = parseMachineByteRange(typeof req.headers.range === 'string' ? req.headers.range : undefined);
+        const ct = machineContentType(a.p);
+        let closed = false;
+        req.on('close', () => {
+            closed = true;
+        });
+        const send416 = (totalSize: number) => {
+            res.setHeader('Accept-Ranges', 'bytes');
+            res.setHeader('Content-Range', `bytes */${totalSize}`);
+            res.status(416).end();
+        };
+        const streamBody = async (totalSize: number, start: number, end: number, partial: boolean, firstChunk: Buffer) => {
+            const length = end >= start ? end - start + 1 : 0;
+            res.setHeader('Content-Type', ct);
+            res.setHeader('Accept-Ranges', 'bytes');
+            res.setHeader('Cache-Control', 'private, no-cache');
+            res.setHeader('Content-Length', String(length));
+            if (partial) {
+                res.setHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
+                res.status(206);
+            } else {
+                res.status(200);
+            }
+            if (length <= 0) {
+                res.end();
+                return;
+            }
+            const head = firstChunk.length > length ? firstChunk.subarray(0, length) : firstChunk;
+            let pos = start;
+            if (head.length > 0) {
+                res.write(head);
+                pos += head.length;
+            }
+            while (pos <= end && !closed && !res.writableEnded) {
+                const want = Math.min(MACHINE_READ_CHUNK, end - pos + 1);
+                const r = await a.exec(a.machine, machineRangeScript(a.p, pos, want), 60);
+                if (r.code !== 0 || r.stdout.length === 0) break;
+                const chunk = r.stdout.length > want ? r.stdout.subarray(0, want) : r.stdout;
+                res.write(chunk);
+                pos += chunk.length;
+            }
+            if (!res.writableEnded) res.end();
+        };
         try {
-            const r = await a.exec(a.machine, machineReadScript(a.p, MACHINE_READ_MAX), 60);
+            if (req.method === 'HEAD' || spec.mode === 'invalid' || spec.mode === 'suffix') {
+                const r = await a.exec(a.machine, machineStatScript(a.p), 30);
+                if (r.code === 3) return res.status(404).json({ error: { code: 'not_found', message: 'no such file' } });
+                if (r.code !== 0) return res.status(502).json({ error: { code: 'unavailable', message: 'could not read the file' } });
+                const parsed = parseMachineStatOut(r.stdout);
+                if (!parsed) return res.status(502).json({ error: { code: 'unavailable', message: 'could not read the file' } });
+                if (parsed.size > MACHINE_READ_LIMIT) return res.status(413).json({ error: { code: 'too_large', message: 'the file is too large' } });
+                const resolved = resolveMachineByteRange(spec, parsed.size);
+                if (!resolved) return send416(parsed.size);
+                const length = resolved.end >= resolved.start ? resolved.end - resolved.start + 1 : 0;
+                if (req.method === 'HEAD') {
+                    res.setHeader('Content-Type', ct);
+                    res.setHeader('Accept-Ranges', 'bytes');
+                    res.setHeader('Cache-Control', 'private, no-cache');
+                    res.setHeader('Content-Length', String(length));
+                    if (resolved.partial) {
+                        res.setHeader('Content-Range', `bytes ${resolved.start}-${resolved.end}/${parsed.size}`);
+                        res.status(206).end();
+                    } else {
+                        res.status(200).end();
+                    }
+                    return;
+                }
+                const firstWant = Math.min(MACHINE_READ_CHUNK, length);
+                const cr = await a.exec(a.machine, machineRangeScript(a.p, resolved.start, firstWant), 60);
+                if (cr.code === 3) return res.status(404).json({ error: { code: 'not_found', message: 'no such file' } });
+                if (cr.code !== 0) return res.status(502).json({ error: { code: 'unavailable', message: 'could not read the file' } });
+                await streamBody(parsed.size, resolved.start, resolved.end, resolved.partial, cr.stdout);
+                return;
+            }
+            const initStart = spec.mode === 'span' ? spec.start : 0;
+            const initWant =
+                spec.mode === 'span' && spec.end !== undefined ? Math.min(spec.end - spec.start + 1, MACHINE_READ_CHUNK) : MACHINE_READ_CHUNK;
+            const r = await a.exec(a.machine, machineStatRangeScript(a.p, initStart, initWant), 60);
             if (r.code === 3) return res.status(404).json({ error: { code: 'not_found', message: 'no such file' } });
-            if (r.code === 4) return res.status(413).json({ error: { code: 'too_large', message: 'the file is too large' } });
+            if (r.code === 5) {
+                const parsed = parseMachineStatOut(r.stdout);
+                if (parsed) {
+                    if (parsed.size > MACHINE_READ_LIMIT) return res.status(413).json({ error: { code: 'too_large', message: 'the file is too large' } });
+                    return send416(parsed.size);
+                }
+                return res.status(502).json({ error: { code: 'unavailable', message: 'could not read the file' } });
+            }
             if (r.code !== 0) return res.status(502).json({ error: { code: 'unavailable', message: 'could not read the file' } });
-            res.type('application/octet-stream').send(r.stdout);
+            const parsed = parseMachineStatOut(r.stdout);
+            if (!parsed) return res.status(502).json({ error: { code: 'unavailable', message: 'could not read the file' } });
+            if (parsed.size > MACHINE_READ_LIMIT) return res.status(413).json({ error: { code: 'too_large', message: 'the file is too large' } });
+            const resolved = resolveMachineByteRange(spec, parsed.size);
+            if (!resolved) return send416(parsed.size);
+            await streamBody(parsed.size, resolved.start, resolved.end, resolved.partial, parsed.body);
         } catch (err) {
-            res.status(502).json({ error: { code: 'unavailable', message: err instanceof Error ? err.message : String(err) } });
+            if (!res.headersSent) {
+                res.status(502).json({ error: { code: 'unavailable', message: err instanceof Error ? err.message : String(err) } });
+            } else if (!res.writableEnded) {
+                res.end();
+            }
         }
     });
 
@@ -6985,13 +7253,15 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     // keeps its name (`?name=`), in a folder of its own. A big one comes in
     // parts (`?upload=<id>&offset=<n>`, the last with `&done=1`); each part
     // before the last answers with the bytes held so far.
-    app.post('/api/herdr/upload', express.raw({ type: () => true, limit: '30mb' }), (req: Request, res: Response) => {
+    app.post('/api/herdr/upload', express.raw({ type: () => true, limit: '30mb' }), async (req: Request, res: Response) => {
         try {
             pruneUploads(options.dataDir);
         } catch {
             /* best effort */
         }
         const name = uploadName(req.query.name);
+        const machine = typeof req.query.machine === 'string' ? req.query.machine.trim() : '';
+        const coreCall = (method: string, params: Record<string, unknown>, timeoutMs: number) => svc.coreCall(method, params, timeoutMs);
         if (req.query.upload !== undefined) {
             if (!name) return res.status(400).send('a file in parts needs a name');
             if (!Buffer.isBuffer(req.body)) return res.status(400).send('empty upload');
@@ -7004,7 +7274,26 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             if ('error' in part) return res.status(part.status).json({ error: part.error });
             if (req.query.done !== '1') return res.json({ received: part.size });
             const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
-            const dir = path.join(options.dataDir, 'uploads', `${stamp}-${crypto.randomBytes(4).toString('hex')}`);
+            const base = `${stamp}-${crypto.randomBytes(4).toString('hex')}`;
+            if (machine) {
+                try {
+                    const remotePath = await uploadRemoteMachineFromFile(coreCall, machine, base, name, '', part.file);
+                    try {
+                        fs.unlinkSync(part.file);
+                    } catch {
+                        /* gone */
+                    }
+                    return res.json({ path: remotePath });
+                } catch (err) {
+                    try {
+                        fs.unlinkSync(part.file);
+                    } catch {
+                        /* gone */
+                    }
+                    return res.status(500).send(err instanceof Error ? err.message : String(err));
+                }
+            }
+            const dir = path.join(options.dataDir, 'uploads', base);
             const file = path.join(dir, name);
             try {
                 fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -7024,6 +7313,14 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (!Buffer.isBuffer(req.body) || req.body.length === 0) return res.status(400).send('empty upload');
         const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
         const base = `${stamp}-${crypto.randomBytes(4).toString('hex')}`;
+        if (machine) {
+            try {
+                const remotePath = await uploadRemoteMachineBuffer(coreCall, machine, base, name ?? '', ext ?? '', req.body);
+                return res.json({ path: remotePath });
+            } catch (err) {
+                return res.status(500).send(err instanceof Error ? err.message : String(err));
+            }
+        }
         const dir = name ? path.join(options.dataDir, 'uploads', base) : path.join(options.dataDir, 'uploads');
         const file = path.join(dir, name ?? `${base}${ext}`);
         try {

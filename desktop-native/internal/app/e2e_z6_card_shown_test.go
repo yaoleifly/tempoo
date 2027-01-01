@@ -3,8 +3,7 @@
 package app
 
 // `alma herdr card --pane P`: the card of a chat that is mid-turn (send
-// refuses it), so the user can still open it from the reply. It reads
-// "herdr chat", not "New herdr chat" or "continued": nothing was sent.
+// refuses it), so the user can still open it from the reply.
 
 import (
 	"testing"
@@ -32,10 +31,10 @@ func TestE2EZ6HerdrCardShown(t *testing.T) {
 	mt := h.mt
 	n3aOpen(h, "It's still working, in this chat.")
 	h.until("shown card", 5*time.Second, func() bool {
-		return mt.HasText("Fixing the login timeout") && mt.HasText("Working") && mt.HasText("herdr chat · alma")
+		return mt.HasText("Fixing the login timeout") && mt.HasText("Working") && mt.HasText("alma")
 	})
-	if mt.HasText("New herdr chat · alma") || mt.HasText("herdr chat, continued · alma") {
-		t.Errorf("a shown card must not say started/continued; texts %q", mt.Texts())
+	if n := len(d6Uniq(mt, "Fixing the login timeout")); n != 1 {
+		t.Errorf("%d cards for one chat; texts %q", n, mt.Texts())
 	}
 	mt.Move(1200, 300)
 	h.shotBoth(mt, "z6-herdr-card-shown", nil)

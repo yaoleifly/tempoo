@@ -170,6 +170,10 @@ export function coreBinaryCandidates(platform: NodeJS.Platform, home: string, en
  * then ran on Alma's node, and on Windows an update stops every program
  * running from Alma's folder, so each Alma update killed those agents in
  * every Herdr terminal (Discord: sukkk).
+ *
+ * Nor has it the AppImage's own variables: they are about Alma's file, a
+ * program started in a terminal took them for its own, and zsh runs every
+ * command under the name in ARGV0.
  */
 export function coreEnv(
     env: NodeJS.ProcessEnv,
@@ -177,6 +181,10 @@ export function coreEnv(
     execPath: string = process.execPath
 ): NodeJS.ProcessEnv {
     const p = platform === 'win32' ? path.win32 : path.posix;
+    if (platform === 'linux' && env.APPIMAGE) {
+        env = { ...env };
+        for (const key of ['APPIMAGE', 'APPDIR', 'ARGV0', 'OWD']) delete env[key];
+    }
     const own: string[] = [];
     if (env.ALMA_APP_PATH && p.isAbsolute(env.ALMA_APP_PATH)) own.push(env.ALMA_APP_PATH);
     if (env.ALMA_NATIVE_BUNDLE === '1' && p.isAbsolute(execPath)) own.push(p.dirname(execPath));

@@ -128,7 +128,8 @@ func TestBotEditorKeepsWhatWasSavedOverASlowLine(t *testing.T) {
 	st.editName, st.editDesc, st.editProactive = "Scribe ", "Writes things", true
 	st.editBudget = "2.50"
 	st.soulDraft = "# Half written"
-	sh.click(t, "Save Profile")
+	sh.frames(2)
+	sh.click(t, "Save profile")
 	sh.until(t, "the save", func() bool { return !st.busy && st.msg != "" })
 	sh.frames(20)
 	check := func(when string) {

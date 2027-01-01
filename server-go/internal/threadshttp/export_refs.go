@@ -29,6 +29,16 @@ func RepairForRead(ctx context.Context, db *sql.DB, id string) error {
 }
 
 func repairForRead(ctx context.Context, db *sql.DB, id string, live bool) error {
+	_, err := repairAndRead(ctx, db, id, live)
+	return err
+}
+
+// repairAndRead is repairForRead that hands over the thread its last look
+// read, when that read was whole: nil when a repair wrote, or the read is
+// deferred. The look reads and parses every message on the path to compare
+// the chronology; a caller that wants the thread then did all of it a second
+// time.
+func repairAndRead(ctx context.Context, db *sql.DB, id string, live bool) (*jsonx.Object, error) {
 	var empty, tree, heal bool
 	if err := readTx(ctx, db, func(tx dbtx) error {
 		m, err := emptyPathMigrates(tx, id)
@@ -43,7 +53,7 @@ func repairForRead(ctx context.Context, db *sql.DB, id string, live bool) error 
 		heal = h != nil
 		return err
 	}); err != nil {
-		return err
+		return nil, err
 	}
 	switch {
 	case heal:
@@ -51,13 +61,13 @@ func repairForRead(ctx context.Context, db *sql.DB, id string, live bool) error 
 		// which the next pass makes.
 		if err := writeTx(ctx, db, func(tx *sql.Tx) error { return healPath(tx, id) }); err != nil {
 			if errors.Is(err, errDefer) {
-				return nil
+				return nil, nil
 			}
-			return err
+			return nil, err
 		}
-		return repairForRead(ctx, db, id, live)
+		return repairAndRead(ctx, db, id, live)
 	case empty:
-		return writeTx(ctx, db, func(tx *sql.Tx) error { _, err := migrateEmptyPath(tx, id); return err })
+		return nil, writeTx(ctx, db, func(tx *sql.Tx) error { _, err := migrateEmptyPath(tx, id); return err })
 	case tree:
 		// The migration and its chronology refresh, in one transaction; a
 		// read Go does not make whole leaves both to Node.
@@ -66,23 +76,27 @@ func repairForRead(ctx context.Context, db *sql.DB, id string, live bool) error 
 		if err == nil && migrated {
 			pathMigrated(id)
 		} else if errors.Is(err, errDefer) {
-			return nil
+			return nil, nil
 		}
-		return err
+		return nil, err
 	}
+	var th *jsonx.Object
 	var stale bool
 	if err := readTx(ctx, db, func(tx dbtx) error {
-		_, err := readThread(tx, id, live)
+		t, err := readThread(tx, id, live)
+		if err == nil {
+			th = t
+		}
 		var sc *staleChronology
 		stale = errors.As(err, &sc)
 		return nil
 	}); err != nil {
-		return err
+		return nil, err
 	}
 	if stale && ChronologyRefreshEnabled() {
-		return writeTx(ctx, db, func(tx *sql.Tx) error { _, _, err := refreshChronology(tx, id, live); return err })
+		return nil, writeTx(ctx, db, func(tx *sql.Tx) error { _, _, err := refreshChronology(tx, id, live); return err })
 	}
-	return nil
+	return th, nil
 }
 
 // ReadThread is databaseService.getThreadWithMessages(id) when that call

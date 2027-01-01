@@ -1,7 +1,6 @@
 package app
 
 import (
-	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -54,32 +53,34 @@ type inboxState struct {
 var inbox inboxState
 
 // inboxFolds reports whether thread id folds into Working now.
-func (a *App) inboxFolds(id string, now time.Time) bool {
-	if id == a.current {
-		return false
-	}
-	return a.inboxWorking(id, now)
+func (a *App) inboxFolds(id string, now time.Time, busy bool) bool {
+	return id != a.current && a.inboxBusy(id, now, busy)
 }
 
 // inboxWorking reports whether thread id belongs in Working, the open
 // thread included.
 func (a *App) inboxWorking(id string, now time.Time) bool {
+	return a.inboxBusy(id, now, a.sbThreadWorking(id))
+}
+
+// inboxBusy is inboxWorking for a caller that already knows whether the
+// chat's agent or a subagent of it runs: a pass over the whole list works
+// that out once (sbSubagentChats).
+func (a *App) inboxBusy(id string, now time.Time, busy bool) bool {
 	if id == "" {
 		return false
+	}
+	if !busy {
+		if until, ok := inbox.held[id]; !ok || !now.Before(until) {
+			return false // most chats: nothing more to look up
+		}
 	}
 	if sbWaitingCounts != nil {
 		if ap, q := sbWaitingCounts(a, id); ap > 0 || q > 0 {
 			return false // it needs the user
 		}
 	}
-	if a.ux26Failed(id) {
-		return false
-	}
-	if a.sbThreadWorking(id) {
-		return true
-	}
-	until, ok := inbox.held[id]
-	return ok && now.Before(until)
+	return !a.ux26Failed(id)
 }
 
 // inboxSplit parts the rows into the Working group and the rest, keeping
@@ -100,6 +101,8 @@ func (a *App) inboxSplit(rows []int) (work, rest []int) {
 	work, rest = st.work[:0], st.rest[:0]
 	st.extra = 0
 	next := map[string]bool{}
+	sub := a.sbSubagentChats()
+	busy := func(id string) bool { return a.generating[id] || sub[id] }
 
 	parent := a.sbNestParents()
 	var lgGroup map[string]string
@@ -115,18 +118,19 @@ func (a *App) inboxSplit(rows []int) (work, rest []int) {
 				continue
 			}
 			id := a.threads[ri].ID
-			if st.folded[id] && !a.sbThreadWorking(id) {
+			on := busy(id)
+			if on {
+				delete(st.held, id)
+			} else if st.folded[id] {
 				if _, ok := st.held[id]; !ok {
 					st.held[id] = now.Add(inboxHold)
 					a.inboxWake()
 				}
-			} else if a.sbThreadWorking(id) {
-				delete(st.held, id)
 			}
-			if a.inboxFolds(id, now) {
+			if a.inboxFolds(id, now, on) {
 				work = append(work, ri)
 				next[id] = true
-			} else if id == a.current && a.inboxWorking(id, now) {
+			} else if id == a.current && a.inboxBusy(id, now, on) {
 				if st.open || st.shut == id {
 					work = append(work, ri) // expanded: it stays where it was opened
 				} else {
@@ -143,13 +147,13 @@ func (a *App) inboxSplit(rows []int) (work, rest []int) {
 			if ri >= 0 && ri < len(a.threads) {
 				id := a.threads[ri].ID
 				inRows[id] = true
-				if st.folded[id] && !a.sbThreadWorking(id) {
+				if busy(id) {
+					delete(st.held, id)
+				} else if st.folded[id] {
 					if _, ok := st.held[id]; !ok {
 						st.held[id] = now.Add(inboxHold)
 						a.inboxWake()
 					}
-				} else if a.sbThreadWorking(id) {
-					delete(st.held, id)
 				}
 			}
 		}
@@ -183,7 +187,7 @@ func (a *App) inboxSplit(rows []int) (work, rest []int) {
 			if a.ux26Failed(id) {
 				g.anyNeed = true
 			}
-			if a.inboxWorking(id, now) {
+			if a.inboxBusy(id, now, busy(id)) {
 				g.anyWork = true
 			}
 		}
@@ -210,7 +214,7 @@ func (a *App) inboxSplit(rows []int) (work, rest []int) {
 			id := a.threads[ri].ID
 			if foldTree[rootOf[id]] {
 				work = append(work, ri)
-				if a.inboxWorking(id, now) {
+				if a.inboxBusy(id, now, busy(id)) {
 					next[id] = true
 				}
 			} else {
@@ -242,22 +246,15 @@ func (a *App) inboxWake() {
 // inboxHeader is the Working group's row: chevron, spinner, label, count.
 func (a *App) inboxHeader(c *ui.Context, p *theme.Palette, n int) {
 	label := i18n.T("sidebar.working", "Working")
-	b := ui.ButtonBase(c.Key("inbox-working")).Radius(radiusXl).Padding(4.875, 9.75).Gap(6.5).AlignItems(ui.Center).Label(label).Margin(0, 0, 3.25, 0)
-	fg := p.MutedForeground
+	b := sbHeadRow(ui.ButtonBase(c.Key("inbox-working"))).Margin(0, 0, sbHeadUnder(), 0).Label(label) // sidebar_head.go
 	if b.Hovered() {
-		fg = p.Foreground
+		b.Background(sbHoverFill(p))
 	}
-	b.Transition(colorFade(hoverDuration))
-	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	b.Transition(colorFade(200 * time.Millisecond))
 	b.Children(func() {
-		ch := sbIChevronRight
-		if inbox.open {
-			ch = sbIChevronDown
-		}
-		ui.Icon(c, ch).Size(12, 12).TextColor(fg).Shrink(0)
-		ui.Text(c, label).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg)
-		ui.Spinner(c).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
-		ui.Text(c, strconv.Itoa(n)).FontSize(10).LineHeight(1.3).FontFeatures("tnum").TextColor(fg).NoWrap()
+		sbHeadLead(c, p, inbox.open, func() { ui.Spinner(c).Size(sbHeadGlyph, sbHeadGlyph).TextColor(p.MutedForeground) })
+		sbHeadName(c, p, label).Grow(1)
+		sbHeadCount(c, p, n).MarginStart(6)
 	})
 	if b.Clicked() {
 		inbox.open = !inbox.open

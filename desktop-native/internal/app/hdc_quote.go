@@ -59,11 +59,7 @@ func (a *App) hdcQuoteBar(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	}
 	if !st.open && ok && sel.Visible && !sel.Dragging && sig != st.evaluated && sig != st.dismissed {
 		st.evaluated = sig
-		var lines []string
-		for _, pt := range sel.Parts {
-			lines = append(lines, msgSelPartText(pt))
-		}
-		text := strings.TrimSpace(strings.Join(lines, "\n"))
+		text := strings.TrimSpace(strings.Join(msgSelLines(sel.Parts), "\n"))
 		r, area := sel.Rect, conv.Bounds()
 		in := c.SelectionWithin(conv.ID()) && r.X < area.X+area.W && r.X+r.W > area.X && r.Y < area.Y+area.H && r.Y+r.H > area.Y
 		if n := utf8.RuneCountInString(text); in && n >= msgSelMin && n <= msgSelMax {

@@ -6,7 +6,7 @@ package app
 // thread's metadata.scheduledSend and sends it (electron/scheduledSend.ts),
 // so it goes out with the window closed, and every window and phone sees it.
 //
-//   - the composer's More menu has Schedule a send…: a dialog with the
+//   - the composer's + menu has Schedule a send…: a dialog with the
 //     message (the draft, else "Continue") and when — a few presets, or a
 //     date and a time (a time already past today means tomorrow);
 //   - while one is set, a banner over the composer says what goes out when,
@@ -103,7 +103,7 @@ func (a *App) ssDialogFor(c *ui.Context, p *theme.Palette, hd *hdcPaneSt) {
 	}
 	msgDialog(c, p, "ss-dialog", &ssDlg.pres, ssDlg.open, cancel, 380, func() {
 		g4DlgHeader(c, p, i18n.T("chat.scheduledSend.title", "Schedule a send"), "")
-		ui.Column(c).Gap(8).Padding(0, 19.5, 6.5, 19.5).Children(func() {
+		ui.Column(c).Gap(8).Padding(0, sgStep16, sgStep6, sgStep16).Children(func() {
 			msg := g3Input(c.Key("ss-text"), p, &ssDlg.text, i18n.T("chat.scheduledSend.continue", "Continue")).MinWidth(0).Radius(swCardRadius)
 			if msg.Submitted() {
 				submit()

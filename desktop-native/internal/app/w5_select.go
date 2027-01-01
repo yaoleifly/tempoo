@@ -59,11 +59,7 @@ func (a *App) w5SelEvaluate(st *msgSelToolbar, sel ui.TextSelection, sig string,
 	if !ok {
 		return false
 	}
-	var lines []string
-	for _, p := range sel.Parts {
-		lines = append(lines, msgSelPartText(p))
-	}
-	text := strings.TrimSpace(strings.Join(lines, "\n"))
+	text := strings.TrimSpace(strings.Join(msgSelLines(sel.Parts), "\n"))
 	if n := len([]rune(text)); n < msgSelMin || n > msgSelMax {
 		return true
 	}

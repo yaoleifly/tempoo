@@ -939,6 +939,9 @@ func (p *Painter) textForeground(l *text.Layout, x, y float32, color Color, ts t
 	s := p.scale
 	deco := decoration{underline: ts.underline, wavy: ts.wavy, dotted: ts.dotted, strike: ts.strike, color: ts.decoColor, thick: ts.decoThick}
 	shade := text.ShadeOf(color.R, color.G, color.B)
+	if ts.flat {
+		shade = text.Flat // alma patch: FontSmoothing
+	}
 	baseAlpha := color.Alpha(p.opacity)
 	baseScene := baseAlpha.scene()
 	baseHasWide := baseAlpha.wide.ok() && baseAlpha.A > 0
@@ -984,7 +987,9 @@ func (p *Painter) textForeground(l *text.Layout, x, y float32, color Color, ts t
 					k = sp.at(g.Cluster)
 				}
 				if glyphColor = sp.color(k, color); glyphColor != color {
-					glyphShade = text.ShadeOf(glyphColor.R, glyphColor.G, glyphColor.B)
+					if !ts.flat {
+						glyphShade = text.ShadeOf(glyphColor.R, glyphColor.G, glyphColor.B)
+					}
 					sameColor = false
 				}
 			}

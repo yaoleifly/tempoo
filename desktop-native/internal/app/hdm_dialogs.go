@@ -136,8 +136,8 @@ func (a *App) hdmAddDialog(c *ui.Context, p *theme.Palette) {
 	}
 	msgDialog(c, p, "hdm-add", &m.addPres, m.adding, cancel, 460, func() {
 		g4DlgHeader(c, p, i18n.T("herdr.add.title", "Add a computer"),
-			i18n.T("herdr.add.description", "Paste the pairing link from Settings › Remote Access › Advanced in Alma there, or type a computer you can SSH to."))
-		ui.Column(c).Gap(11.375).Padding(6.5, 19.5).Children(func() {
+			i18n.T("herdr.add.description", "Paste the pairing link from Settings › Remote access › Advanced in Alma there, or type a computer you can SSH to."))
+		ui.Column(c).Gap(11.375).Padding(sgStep6, sgStep16).Children(func() {
 			ui.Column(c).Gap(4.875).Children(func() {
 				label(i18n.T("herdr.add.link", "Pairing link or SSH host"))
 				in := g3Input(c.Key("link"), p, &m.addLink, i18n.T("herdr.add.linkPlaceholder", "alma://connect?… or user@host"))

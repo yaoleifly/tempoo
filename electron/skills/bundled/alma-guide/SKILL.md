@@ -33,7 +33,10 @@ don't go on to read Alma's own program files or change other settings.
 
 - **Sidebar** (left, Cmd/Ctrl+B hides it). At the top, a switch between
   **Alma** (your chats) and **Herdr** (coding agents running in terminals —
-  Claude Code, Codex and others), Cmd/Ctrl+Shift+A flips it.
+  Claude Code, Codex and others), Cmd/Ctrl+Shift+A flips it. At the foot,
+  Settings and, on the Herdr side, **Boards** and **Legion** as icons, and at
+  the right the computer the sidebar shows: click it to switch to another or
+  add one.
   - Alma side: **Pinned** (up to three threads, pin one from its menu with
     "Pin to sidebar"), **Favorites**, then chats grouped by project. A
     project shows its recent chats; "Show all · N more" expands it.
@@ -49,8 +52,11 @@ don't go on to read Alma's own program files or change other settings.
     the open one); both fold away at the bottom of the list. Later ends at its
     time or when the agent asks something; Done ends when there is new work, a
     question or a message to it, or with "Back to list" in its menu.
+    The filter icon beside the switch shows one workspace, or Unread only;
+    its **Group and sort** has the grouping, the sorting and **Workspace
+    style** (Filter icon, Chips, Cards, Deck, Dropdown, Tree).
 - **Chat** (middle): the conversation. Cmd/Ctrl+Alt+↑/↓ jumps between your
-  prompts; Cmd/Ctrl+Alt+S opens a **Side Chat** — a side question with this
+  prompts; Cmd/Ctrl+Alt+S opens a **Side chat** — a side question with this
   chat's context, in the workspace panel beside it. Several can be open at
   once, one tab each ("+" starts another, the clock lists the closed ones).
   It works beside a Herdr coding agent too (also `/side` in its composer, or
@@ -78,7 +84,7 @@ don't go on to read Alma's own program files or change other settings.
     next request carries. Click one to take it out of what the model is sent
     (the chat still shows it; click again to put it back), or "Keep latest"
     1 / 3 / 5; "Put all back" undoes it. Remembered per chat.
-  - Voice input: Cmd/Ctrl+Shift+V (set up in Settings › Speech).
+  - Voice input: Cmd/Ctrl+Shift+V (set up in Settings › Voice).
 - **Workspace panel** (right, Cmd/Ctrl+Alt+B) for chats in a project, with
   tabs **Terminal** (Cmd/Ctrl+J), **Changes** — the git diff
   (Cmd/Ctrl+D), **Files** (Cmd/Ctrl+P finds a file), and **Browser**;
@@ -123,59 +129,61 @@ one-shot in-thread subagents via `Task`):
 
 Sections, top to bottom, with what each holds:
 
-- **General** — language, startup, window behaviour, app icon, Quick Chat,
-  "Use Herdr" (Alma and Herdr / Alma only / Herdr only), Permission Request
-  (auto-approve tool requests or ask for high-risk commands), the Tool Model
+- **General** — language, startup, window behaviour, app icon, quick chat,
+  "Use Herdr" (Alma and Herdr / Alma only / Herdr only), Permission request
+  (auto-approve tool requests or ask for high-risk commands), the Tool model
   (a fast model for titles, memory and other background work), Vision
-  Model, Translate into, Windows Shell (Windows only), Logs, Privacy.
+  model, Translate into, Windows shell (Windows only), Logs, Privacy.
 - **Providers** — add API keys / base URLs for OpenAI, Anthropic, Google,
   DeepSeek, OpenRouter, Azure, any OpenAI-compatible API, or sign in with a
   subscription; choose which models are enabled. Open a model's options to
-  override **Function Calling** (native tool calling vs. XML middleware),
-  Vision, Reasoning levels, Context Window, pricing, custom headers, or extra
+  override **Function calling** (native tool calling vs. XML middleware),
+  Vision, Reasoning levels, Context window, pricing, custom headers, or extra
   request body fields.
 - **Agents** — the specialist roster subagents hand work to, and which
-  backend `coder` subagents use (Coding Agent).
+  backend `coder` subagents use (Coding agent).
+- **Bots & rooms** — bots with a name, face and model of their own, and rooms
+  where several of them talk together.
 - **Channels** — connect Alma to Telegram, Discord, Feishu, DingTalk, WeChat, email and
   others so people can talk to her there; bind a channel to a project.
 - **Projects** — folders Alma works in (chats in a project get the workspace
   panel, worktrees and git).
 - **Git** — commit-message generation and its output language.
-- **Chat** — Temperature, Max Tokens, turn time and cost limits, Show Token
-  Usage, "Alma card at the top of the sidebar", auto-collapse of reasoning,
+- **Chat** — Temperature, Max tokens, turn time and cost limits, Show token
+  usage, "Alma card at the top of the sidebar", auto-collapse of reasoning,
   history retention, marking inactive threads Done and auto-archiving.
-- **Image Generation** — the model the image-gen skill uses.
-- **Token Savings** — what RTK compression has saved.
+- **Image generation** — the model the image-gen skill uses.
+- **Token savings** — what RTK compression has saved.
 - **Prompts** — quick prompts you trigger with `/` in the composer.
 - **Memory** — what Alma remembers about you and how.
-- **Activity Recorder** — on-device record of what you worked on, for
+- **Activity recorder** — on-device record of what you worked on, for
   summaries.
-- **Computer Use** — let Alma see and operate this computer.
+- **Computer use** — let Alma see and operate this computer.
 - **Appshots** — screenshots of other apps Alma can attach.
-- **MCP Servers** — add, edit and turn on Model Context Protocol servers.
+- **MCP servers** — add, edit and turn on Model Context Protocol servers.
 - **Skills** — bundled and installed skills; turn each on or off, install
   more.
 - **Plugins** — installed plugins, marketplace, and **Create with AI** (or use the bundled `plugin-creator` skill in chat to build custom plugins from natural language).
 - **Hooks** — shell commands that run at lifecycle events.
-- **Scheduled Tasks** — prompts Alma runs on a schedule.
-- **Speech** — voice input engine and models.
-- **Text-to-Speech** — the voice Alma reads replies aloud with.
+- **Scheduled tasks** — prompts Alma runs on a schedule.
+- **Voice** — voice input (engine, model, shortcut) and the voice Alma reads
+  replies aloud with.
 - **People** — profiles that match one person across Telegram, Discord,
   Feishu and others.
-- **Web Search** — which search provider the web-search skill uses.
-- **Browser Extension** — add Alma's extension to Chrome, Edge or another
+- **Web search** — which search provider the web-search skill uses.
+- **Browser extension** — add Alma's extension to Chrome, Edge or another
   Chromium browser, so a chat can use it signed in as the user is, in a tab
   group of its own that leaves their tabs alone. A chat that needs it shows
   the same guide.
-- **Remote Access** — pair the iPhone/Android app with this computer (scan
+- **Remote access** — pair the iPhone/Android app with this computer (scan
   the QR code). The desktop keeps an outbound connection to a relay, so no
   port forwarding is needed; device name, a self-hosted relay (with a link to
   the installation guide and a **Set up with Alma** button backed by the
   bundled `relay-setup` skill) are set here too.
 - **Team** — shared projects and threads with teammates.
-- **User Interface** — font family and size, interface density, Chat Width,
-  Reply Style, Sidebar Width.
-- **Color Scheme** — Light / Dark / System, built-in and custom colour themes,
+- **User interface** — font family and size, interface density, Chat width,
+  Reply style, Sidebar width.
+- **Color scheme** — Light / Dark / System, built-in and custom colour themes,
   and **Create with AI** (or use the bundled `theme-creator` skill in chat to
   design and apply custom themes from natural language; Cmd/Ctrl+Alt+A tries
   themes live; Cmd/Ctrl+Alt+Shift+A cycles Light/Dark/System).
@@ -184,19 +192,21 @@ Sections, top to bottom, with what each holds:
 - **Keybindings** — every shortcut below can be rebound here.
 - **Secrets** — encrypted tokens the agent's shells receive as environment
   variables; write-only, never shown back.
-- **Data** — data storage location, automatic backups, Cloud Sync
-  (experimental), Export Data / Import Data, reclaiming database space.
+- **Data** — data storage location, automatic backups, Cloud sync
+  (experimental), Export data / Import data, reclaiming database space.
 - **Personal agent** — the agent that acts for you, and what it may do
   (Allow / Ask first / Never for web, browser, files, sending messages,
   paying).
 - **Permissions** — the operating system permissions Alma needs
   (Accessibility, Screen Recording). Tool approval is under General ›
-  Permission Request.
+  Permission request.
 - **Usage** — tokens and cost (Cmd/Ctrl+U opens it). In Bash,
   `alma usage --since 1d --by model` (or `--by day`) prints the same numbers;
   that one command answers "how much did this use", no need to open the
   database or the app's files.
-- **About** — version and updates (Check for Updates).
+- **About** — version and updates (Check for updates), and Mobile app: the
+  QR codes and links to install Alma for iPhone (TestFlight) and Android
+  (APK, also at https://alma.now/android).
 
 The search field at the top of Settings filters sections by name.
 
@@ -204,53 +214,55 @@ The search field at the top of Settings filters sections by name.
 
 | Action | macOS |
 | --- | --- |
-| New Chat Thread | Cmd+N |
-| New Chat Without Project | Cmd+Alt+N |
-| New Local Chat (project's own checkout, not a worktree) | Cmd+Shift+N |
-| New Window | Cmd+Alt+Shift+N |
-| Quick Chat | Cmd+Shift+Space |
-| Open Search | Cmd+F |
-| Send Message | Enter |
+| New chat | Cmd+N |
+| New chat without project | Cmd+Alt+N |
+| New local chat (project's own checkout, not a worktree) | Cmd+Shift+N |
+| New window | Cmd+Alt+Shift+N |
+| Quick chat | Cmd+Shift+Space |
+| Open search | Cmd+F |
+| Send message | Enter |
 | Open Settings | Cmd+, |
-| Toggle Sidebar | Cmd+B |
-| Switch Sidebar (Alma / Herdr) | Cmd+Shift+A |
-| Toggle Workspace Panel | Cmd+Alt+B |
-| Fill With Workspace Panel | Cmd+Alt+F |
-| Toggle Terminal | Cmd+J |
+| Toggle sidebar | Cmd+B |
+| Switch sidebar (Alma / Herdr) | Cmd+Shift+A |
+| Toggle workspace panel | Cmd+Alt+B |
+| Fill with workspace panel | Cmd+Alt+F |
+| Toggle terminal | Cmd+J |
 | Toggle Changes | Cmd+D |
 | Toggle Preview | Cmd+Shift+J |
-| Find File | Cmd+P |
-| Switch Branch | Cmd+Shift+G |
-| Search in Project | Cmd+Shift+F |
-| Toggle Voice Input | Cmd+Shift+V |
-| Next Thread / Previous Thread | Ctrl+Tab / Ctrl+Shift+Tab |
+| Find file | Cmd+P |
+| Switch branch | Cmd+Shift+G |
+| Search in project | Cmd+Shift+F |
+| Toggle voice input | Cmd+Shift+V |
+| Next thread / Previous thread | Ctrl+Tab / Ctrl+Shift+Tab |
 | Back / Forward | Cmd+[ / Cmd+] |
-| Stash Message | Cmd+S |
-| Command Palette | Cmd+K |
-| Choose Model | Cmd+Shift+M |
-| Reasoning Effort | Cmd+Shift+E |
-| Favorite Thread | Cmd+Shift+P |
-| Choose Theme | Cmd+Alt+A |
-| Cycle Theme | Cmd+Alt+Shift+A |
-| Open in Editor | Cmd+O |
-| Select Project | Cmd+Shift+X |
-| Open Usage | Cmd+U |
-| Copy Thread Reference | Cmd+Alt+C (Alt+Shift+C elsewhere) |
-| Copy PR Number | Cmd+Shift+K |
-| Previous Worktree | Cmd+Shift+L |
-| Focus Input | Cmd+L |
-| Regenerate Title | Cmd+Alt+R |
-| Previous Turn / Next Turn | Cmd+Alt+↑ / Cmd+Alt+↓ |
-| Side Chat | Cmd+Alt+S |
-| Run Action | Cmd+Shift+R |
-| Mark Done and Next | Cmd+Shift+S |
+| Stash message | Cmd+S |
+| Command palette | Cmd+K |
+| Choose model | Cmd+Shift+M |
+| Reasoning effort | Cmd+Shift+E |
+| Favorite thread | Cmd+Shift+P |
+| Choose theme | Cmd+Alt+A |
+| Cycle theme | Cmd+Alt+Shift+A |
+| Open in editor | Cmd+O |
+| Select project | Cmd+Shift+X |
+| Open usage | Cmd+U |
+| Copy thread reference | Cmd+Alt+C (Alt+Shift+C elsewhere) |
+| Copy PR number | Cmd+Shift+K |
+| Previous worktree | Cmd+Shift+L |
+| Focus input | Cmd+L |
+| Regenerate title | Cmd+Alt+R |
+| Previous turn / Next turn | Cmd+Alt+↑ / Cmd+Alt+↓ |
+| Side chat | Cmd+Alt+S |
+| Run action | Cmd+Shift+R |
+| Mark done and next | Cmd+Shift+S |
+| Archive conversation (again brings a thread back) | Cmd+Shift+Backspace |
+| Delete conversation | Cmd+Alt+Backspace |
 
 ## iPhone and Android apps
 
 The phone apps are a remote for the computer running Alma — chats, models
 and agents all live on the computer.
 
-- **Pairing**: on the computer open Settings › Remote Access and scan its QR
+- **Pairing**: on the computer open Settings › Remote access and scan its QR
   code with the phone. It connects over the local Wi-Fi when it can,
   otherwise through the end-to-end encrypted relay. One computer is shown at
   a time; with several paired, switch from the title of the chat list.
@@ -269,7 +281,7 @@ and agents all live on the computer.
 - **Settings** (gear on the chat list):
   - Connection — host, encryption (End-to-end or Transport only), Forget
     This Device; Add a Device to pair another computer.
-  - Notifications — needs Remote Access turned on on the computer.
+  - Notifications — needs Remote access turned on on the computer.
   - Open at Launch — Alma or herdr.
   - Appearance — Theme (System / Light / Dark), Text Size, Visual effects.
   - Live translation — translate agent replies.
@@ -281,11 +293,11 @@ and agents all live on the computer.
     scrolling, Fit to phone screen, Display size), Connection route
     (Automatic / Skip Tailscale / Relay only).
   - About — Version, Models available, Connection log. On Android, also
-    Check for Updates (the APK updates itself from alma.now).
+    Check for updates (the APK updates itself from alma.now).
 
 ## Answering well
 
-- Give the path the way the user will walk it: "Settings › Remote Access",
+- Give the path the way the user will walk it: "Settings › Remote access",
   "right-click the thread › Move to project".
 - When a feature differs between desktop and phone, say which you mean.
 - If the user describes something you can't find in this map, check

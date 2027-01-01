@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // acp-ask-user-question.ts: Claude's AskUserQuestion (and Codex's
@@ -126,6 +127,10 @@ func isFreeText(prop jrec) bool {
 	return prop.get("type") == "string" && !oneOf && !enum
 }
 
+// agyFreeQuestion is agy-acp's question without options: a plain text field
+// under a question's own key (q0, q1, …), not the "other" beside one.
+var agyFreeQuestion = lazyre.New(`^q\d+$`)
+
 func isMultiSelect(prop jrec) bool {
 	_, items := asRec(prop.get("items"))
 	return prop.get("type") == "array" || items
@@ -183,7 +188,8 @@ func hasLabel(opts []QuestionOption, label string) bool {
 }
 
 // ParseElicitation is parseAskUserQuestionElicitation: nil for an
-// elicitation that is not AskUserQuestion-shaped.
+// elicitation that is not AskUserQuestion-shaped (url mode, or a form with
+// neither a choice nor one of agy-acp's own text questions).
 func ParseElicitation(request any) *ParsedQuestion {
 	req, ok := asRec(request)
 	if !ok || req.get("mode") != "form" {
@@ -208,10 +214,10 @@ func ParseElicitation(request any) *ParsedQuestion {
 		if !ok {
 			continue
 		}
-		if enumOptionSource(p) != nil {
+		switch {
+		case enumOptionSource(p) != nil || (isFreeText(p) && agyFreeQuestion.MatchString(k)):
 			questions = append(questions, entry{k, p})
-		}
-		if isFreeText(p) {
+		case isFreeText(p):
 			freeText[k] = true
 		}
 	}
@@ -242,10 +248,15 @@ func ParseElicitation(request any) *ParsedQuestion {
 		if customKey != nil && strings.HasSuffix(*customKey, "_other") && desc == "" {
 			question, header = header, ""
 		}
+		// agy-acp has the question both as the title and as the message
+		// ("[Question 1/2] …" when there are several).
+		if header != "" && (question == header || strings.HasSuffix(question, "] "+header)) {
+			header = ""
+		}
 		opts, values := parseElicitationOptions(enumOptionSource(q.prop))
 		out.Questions = append(out.Questions, QuestionItem{
 			Header: header, Question: question, MultiSelect: isMultiSelect(q.prop),
-			AllowCustomAnswer: customKey != nil || len(freeText) > 0,
+			AllowCustomAnswer: customKey != nil || len(freeText) > 0 || len(opts) == 0,
 			Options:           opts,
 		})
 		out.FieldKeys = append(out.FieldKeys, q.key)

@@ -186,7 +186,8 @@ func TestRefreshAddsMagpieEmbedders(t *testing.T) {
 		if caps := capsOf(t, got, "openai/text-embedding-3-small"); caps.Val("embedding") != true || caps.Val("contextWindow") != 8191.0 {
 			t.Errorf("%s: %s", id, got)
 		}
-		if !strings.HasPrefix(got, `[`+chat) || modelOf(t, got, "openai/gpt-image-3") != nil {
+		// Its GPT model moves to Responses by the same list (gatewaylimits.go).
+		if !strings.HasPrefix(got, `[`+strings.TrimSuffix(chat, "}")+`,"apiFormat":"openai-responses"}`) || modelOf(t, got, "openai/gpt-image-3") != nil {
 			t.Errorf("%s: the other models changed: %s", id, got)
 		}
 	}

@@ -400,6 +400,13 @@ final class ScreenLiveModel: Identifiable {
     private(set) var shapeHold: CGSize?
     @ObservationIgnored private var shapeHoldEnd: Task<Void, Never>?
     @ObservationIgnored private var phoneFit = ScreenPhoneFit()
+    /// The room the full page's stage will tell, worked out by the page
+    /// while it waits for the first picture (the stage comes with it): the
+    /// `?fit=` of a first socket, with no room yet noted in a window of
+    /// this size. Without it the Mac sent its own display first and made
+    /// the phone's only once the stage had seen that, about 2 s of its
+    /// landscape screen in black bars (HQ log, 2026-12-11 01:31:59).
+    @ObservationIgnored private var firstRoom: (room: CGSize, window: CGSize)?
     @ObservationIgnored private var phoneReport: Task<Void, Never>?
     /// The Mac's display still not of the shape told it a while after
     /// (checkPhoneShape), and the shape already asked again for.
@@ -681,6 +688,10 @@ final class ScreenLiveModel: Identifiable {
     /// The trackpad under the picture (mouse mode, upright): on unless shut
     /// with its ×; the mode button's long press brings it back.
     static let padKey = "screen.trackpad"
+    /// The keys-and-trackpad panel under the picture (mouse mode, upright):
+    /// a computer's keys with a trackpad of its own under them, switched by
+    /// the keys bar's laptop button. Off unless switched on.
+    static let keysPadKey = "screen.keysPad"
     static let fitPhoneDefault = true
     /// Why the Mac couldn't, the last time it was asked (Settings shows it).
     static let fitPhoneErrorKey = "screen.fitPhoneError"
@@ -1371,25 +1382,60 @@ final class ScreenLiveModel: Identifiable {
     private var fitQuery: String? {
         guard Self.fitPhone, windowTarget == nil else { return nil }
         let window = ScreenFullView.keyWindow?.bounds.size
-        guard let canvas = phoneFit.canvas ?? window.flatMap({ Self.rememberedCanvas(window: $0) }) else { return nil }
+        // A stage's room first. Then the page's own, worked out before its
+        // stage came, in this window: exact (it is only worked out for a
+        // page laid out flat), where a remembered one may be from a layout
+        // switched since.
+        let first = window.flatMap { w in firstRoom.flatMap { Self.sameWindow($0.window, w) ? $0.room : nil } }
+        guard let canvas = phoneFit.canvas ?? first ?? window.flatMap({ Self.rememberedCanvas(window: $0) }) else { return nil }
         let p = Self.fitSize.points(for: canvas)
         return "fit=\(Int(p.width))x\(Int(p.height))"
     }
 
-    private static let fitCanvasKey = "screen.fitPhoneCanvas"
+    /// The full page, before its first picture: the room its stage will
+    /// tell (nil: one it can't know before, the panel's or the pad's).
+    func noteFirstRoom(_ size: CGSize?) {
+        guard let size, let window = ScreenFullView.keyWindow?.bounds.size else { firstRoom = nil; return }
+        let room = CGSize(width: size.width.rounded(), height: size.height.rounded())
+        firstRoom = room.width >= 100 && room.height >= 100 ? (room, window) : nil
+    }
 
-    /// The stage's room last noted in a window of `window`'s size ("WxH@WxH").
+    nonisolated static func sameWindow(_ a: CGSize, _ b: CGSize) -> Bool {
+        abs(a.width.rounded() - b.width.rounded()) < 1 && abs(a.height.rounded() - b.height.rounded()) < 1
+    }
+
+    /// A first socket with "Fit to phone screen" on waits this long at most
+    /// for a room to ask with: the page works it out in its first layout,
+    /// a moment after it asked for the socket.
+    static let firstRoomWait: Duration = .milliseconds(300)
+
+    private static let fitCanvasKey = "screen.fitPhoneCanvas"
+    /// Windows whose room is kept: a Duo folded and opened out, turned, an
+    /// iPad's split view. One kept only the last, so each fold met a first
+    /// socket with nothing to ask with.
+    static let rememberedWindows = 6
+
+    /// The stage's room last noted in a window of `window`'s size
+    /// ("WxH@WxH", the room then the window, newest first, ";" between).
     static func rememberedCanvas(window: CGSize, in d: UserDefaults = .standard) -> CGSize? {
         guard let v = d.string(forKey: fitCanvasKey) else { return nil }
-        let parts = v.split(separator: "@").map { $0.split(separator: "x").compactMap { Double($0) } }
-        guard parts.count == 2, parts[0].count == 2, parts[1].count == 2,
-              abs(parts[1][0] - Double(window.width.rounded())) < 1, abs(parts[1][1] - Double(window.height.rounded())) < 1,
-              parts[0][0] >= 100, parts[0][1] >= 100 else { return nil }
-        return CGSize(width: parts[0][0], height: parts[0][1])
+        return v.split(separator: ";").lazy.compactMap { Self.canvasEntry($0) }.first { Self.sameWindow($0.window, window) }?.room
     }
 
     static func rememberCanvas(_ canvas: CGSize, window: CGSize, in d: UserDefaults = .standard) {
-        d.set("\(Int(canvas.width))x\(Int(canvas.height))@\(Int(window.width.rounded()))x\(Int(window.height.rounded()))", forKey: fitCanvasKey)
+        let w = CGSize(width: window.width.rounded(), height: window.height.rounded())
+        let entry = "\(Int(canvas.width))x\(Int(canvas.height))@\(Int(w.width))x\(Int(w.height))"
+        let others = (d.string(forKey: fitCanvasKey) ?? "").split(separator: ";")
+            .filter { e in Self.canvasEntry(e).map { $0.window != w } ?? false }.map(String.init)
+        let v = ([entry] + others.prefix(rememberedWindows - 1)).joined(separator: ";")
+        if d.string(forKey: fitCanvasKey) != v { d.set(v, forKey: fitCanvasKey) }
+    }
+
+    private static func canvasEntry(_ e: Substring) -> (room: CGSize, window: CGSize)? {
+        let parts = e.split(separator: "@").map { $0.split(separator: "x").compactMap { Double($0) } }
+        guard parts.count == 2, parts[0].count == 2, parts[1].count == 2,
+              parts[0][0] >= 100, parts[0][1] >= 100 else { return nil }
+        return (CGSize(width: parts[0][0], height: parts[0][1]), CGSize(width: parts[1][0], height: parts[1][1]))
     }
 
     /// The tunnel came back or switched between relay and LAN: wake any
@@ -1437,6 +1483,16 @@ final class ScreenLiveModel: Identifiable {
             while !Task.isCancelled {
                 guard let self else { return }
                 var connectedAt: Date?
+                // A first socket asks with the room it will be fitted to:
+                // the page works it out in its first layout.
+                if attempt == 0, Self.fitPhone, windowTarget == nil {
+                    let start = ContinuousClock.now
+                    while fitQuery == nil, ContinuousClock.now - start < Self.firstRoomWait, !Task.isCancelled {
+                        try? await Task.sleep(for: .milliseconds(20))
+                    }
+                    let waited = (ContinuousClock.now - start).components
+                    Log.view.info("screen socket: first ask \(fitQuery ?? "with no fit") after \(waited.seconds * 1000 + waited.attoseconds / 1_000_000_000_000_000) ms")
+                }
                 do {
                     let s = try await backend.socket(path: socketPath)
                     socket = s
@@ -2787,7 +2843,32 @@ final class ScreenLiveModel: Identifiable {
         }
     }
 
+    #if DEBUG
+    /// What the page sent of late, for UI tests against the stand-in Mac
+    /// (no socket): clicks, presses and releases, keys, scrolls, the newest
+    /// last. Moves are left out.
+    private(set) var debugSent: [String] = []
+
+    private func debugNote(_ msg: JSONValue) {
+        guard DevFlags.screenMouse != "", let t = msg["type"]?.string else { return }
+        let entry: String
+        switch t {
+        case "pointer": entry = msg["action"]?.string ?? "pointer"
+        case "key": entry = "key:" + (msg["key"]?.string ?? "")
+        case "scroll": entry = "scroll"
+        case "text": entry = "text"
+        default: return
+        }
+        // A run of scrolls is one.
+        if entry == "scroll", debugSent.last == "scroll" { return }
+        debugSent = Array((debugSent + [entry]).suffix(16))
+    }
+    #endif
+
     private func send(_ msg: JSONValue) {
+        #if DEBUG
+        debugNote(msg)
+        #endif
         let track = shouldTrackAck(msg)
         let (msg, seq) = numberedWithSeq(msg)
         if let rtc, rtcState == "connected", !inputWatch.rtcInputBypassed, rtc.send(msg) {

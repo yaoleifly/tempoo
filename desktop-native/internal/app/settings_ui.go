@@ -1,7 +1,6 @@
 package app
 
 import (
-	"fmt"
 	"runtime"
 	"strconv"
 
@@ -66,8 +65,8 @@ type uiSPage struct {
 	widths       map[string]float32 // each font's name measured in itself
 
 	global, code, term uiSCombo
-	sidebarW     float64
-	strongPick   tcEditor // Bold Text Color's picker (msg_strong_color.go)
+	sidebarW           float64
+	strongPick         tcEditor // Bold Text Color's picker (msg_strong_color.go)
 
 	labels uiSLabels
 }
@@ -158,7 +157,7 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 				control: func() {
 					opts := []selOpt{
 						{"light", T("settings.appearance.light", "Light")},
-						{themeSoftDark, T("settings.appearance.softDark", "Soft Dark")},
+						{themeSoftDark, T("settings.appearance.softDark", "Soft dark")},
 						{"dark", T("settings.appearance.dark", "Dark")},
 						{"system", T("settings.appearance.system", "System")},
 					}
@@ -172,13 +171,13 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 					}
 				}}))
 			fam := s.str("ui.fontFamily")
-			sysDef := T("settings.ui.systemDefault", "System Default")
+			sysDef := T("settings.ui.systemDefault", "System default")
 			shown := fam
 			if shown == "" {
 				shown = sysDef
 			}
 			a2Mark(c, p, "settings-ui-font", sRowOf(c.Key("font"), p, sRowSpec{
-				title: T("settings.ui.fontFamily", "Font Family"), reset: s.resetFor("ui.fontFamily"),
+				title: T("settings.ui.fontFamily", "Font family"), reset: s.resetFor("ui.fontFamily"),
 				control: func() {
 					ui.Column(c).Width(200).Children(func() {
 						a.uiSFontCombo(c.Key("global-font"), p, st, &st.global, shown, fam, fam, sysDef, "", nil, func(v string) { s.set("ui.fontFamily", v) })
@@ -191,23 +190,23 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 				codeShown, codePreview = codeDef, theme.FontMono
 			}
 			a2Mark(c, p, "settings-ui-code-font", sRowOf(c.Key("code-font"), p, sRowSpec{
-				title: T("settings.ui.codeFontFamily", "Code Font"), reset: s.resetFor("ui.codeFontFamily"),
+				title: T("settings.ui.codeFontFamily", "Code font"), reset: s.resetFor("ui.codeFontFamily"),
 				control: func() {
 					ui.Column(c).Width(200).Children(func() {
 						a.uiSFontCombo(c.Key("code-font"), p, st, &st.code, codeShown, codePreview, codeFam, codeDef, theme.FontMono, theme.CodeFonts, func(v string) { s.set("ui.codeFontFamily", v) })
 					})
 				}}))
 			a2Mark(c, p, "settings-ui-font-size", sRowOf(c.Key("font-size"), p, sRowSpec{
-				title: T("settings.ui.fontSize", "Font Size"), reset: s.resetFor("ui.fontSize"),
-				control: px("ui.fontSize", T("settings.ui.fontSize", "Font Size"), 10, 32)}))
-			seg("settings-ui-density", "ui.density", T("settings.ui.interfaceDensity", "Interface Density"), "", []selOpt{
+				title: T("settings.ui.fontSize", "Font size"), reset: s.resetFor("ui.fontSize"),
+				control: px("ui.fontSize", T("settings.ui.fontSize", "Font size"), 10, 32)}))
+			seg("settings-ui-density", "ui.density", T("settings.ui.interfaceDensity", "Interface density"), "", []selOpt{
 				{"compact", T("settings.ui.compact", "Compact")},
 				{"comfortable", T("settings.ui.comfortable", "Comfortable")},
 				{"spacious", T("settings.ui.spacious", "Spacious")},
 			})
 			// Chat Width (ccw_chatwidth.go); no setting is standard
 			a2Mark(c, p, "settings-ui-chat-width", sRowOf(c.Key("settings-ui-chat-width"), p, sRowSpec{
-				title: T("settings.ui.chatWidth", "Chat Width"), reset: s.resetFor("ui.chatWidth"),
+				title: T("settings.ui.chatWidth", "Chat width"), reset: s.resetFor("ui.chatWidth"),
 				control: func() {
 					cur := ccwChoice(s.str("ui.chatWidth"))
 					if v, ok := sSegmented(c, p, "ui.chatWidth", cur, []selOpt{
@@ -221,7 +220,7 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 				}}))
 			// Reply Style (msg_classic_prose.go); no setting is reading
 			a2Mark(c, p, "settings-ui-reply-style", sRowOf(c.Key("settings-ui-reply-style"), p, sRowSpec{
-				title: T("settings.ui.replyStyle", "Reply Style"), reset: s.resetFor("ui.replyStyle"),
+				title: T("settings.ui.replyStyle", "Reply style"), reset: s.resetFor("ui.replyStyle"),
 				control: func() {
 					cur := msgReplyStyle(s.str("ui.replyStyle"))
 					if v, ok := sSegmented(c, p, "ui.replyStyle", cur, []selOpt{
@@ -231,6 +230,18 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 						s.set("ui.replyStyle", v)
 					}
 				}}))
+			if vbMac {
+				glassOn := s.get(vbGlassPath) == true
+				a2Mark(c, p, "settings-ui-translucent-glass", sRowOf(c.Key(vbGlassPath), p, sRowSpec{
+					title: T("settings.ui.translucentGlass", "Translucent glass"),
+					desc:  T("settings.ui.translucentGlassDesc", "Softly frost the sidebar behind the window while keeping the chat canvas solid"),
+					reset: s.resetFor(vbGlassPath),
+					control: func() {
+						if sSwitch(c, p, T("settings.ui.translucentGlass", "Translucent glass"), glassOn) {
+							s.set(vbGlassPath, !glassOn)
+						}
+					}}))
+			}
 		})
 
 		sGroup(c.Key("sidebar"), p, T("settings.groups.sidebar", "Sidebar"), func() {
@@ -239,18 +250,20 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 				"project": T("settings.ui.sidebarProjectDesc", ""),
 				"simple":  T("settings.ui.sidebarSimpleDesc", ""),
 				"gtd":     T("settings.ui.sidebarGtdDesc", ""),
+				"smart":   T("settings.ui.sidebarSmartDesc", "AI-grouped by topic"),
 			}[mode]
-			seg("settings-ui-sidebar", "ui.sidebarMode", T("settings.ui.sidebarMode", "Sidebar Mode"), desc, []selOpt{
+			seg("settings-ui-sidebar", "ui.sidebarMode", T("settings.ui.sidebarMode", "Sidebar mode"), desc, []selOpt{
 				{"project", T("settings.ui.sidebarProject", "Projects")},
 				{"simple", T("settings.ui.sidebarSimple", "Simple")},
 				{"gtd", T("settings.ui.sidebarGtd", "GTD")},
-			}, siUiFolderKanban, siUiList, siUiLayoutGrid)
+				{"smart", T("settings.ui.sidebarSmart", "Smart")},
+			}, siUiFolderKanban, siUiList, siUiLayoutGrid, ux23ISparkles)
 			sortMode := z9NormalizeSort(s.str("ui.projectThreadSort"))
 			sortDesc := T("settings.ui.projectThreadSortRecentDesc", "Active and newly updated chats move to the top")
 			if sortMode == z9SortManual {
 				sortDesc = T("settings.ui.projectThreadSortManualDesc", "Keep the order you dragged chats into within each project")
 			}
-			seg("settings-ui-project-thread-sort", "ui.projectThreadSort", T("settings.ui.projectThreadSort", "Project Chat Order"), sortDesc, []selOpt{
+			seg("settings-ui-project-thread-sort", "ui.projectThreadSort", T("settings.ui.projectThreadSort", "Project chat order"), sortDesc, []selOpt{
 				{z9SortRecent, T("settings.ui.projectThreadSortRecent", "Recent activity")},
 				{z9SortManual, T("settings.ui.projectThreadSortManual", "Manual order")},
 			}, sbIClock, luGripVertical)
@@ -262,7 +275,7 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 				}
 			}
 			switchRow("settings-ui-show-lead-unread", leadUnreadPath,
-				T("settings.ui.showLeadChildrenInUnread", "Show Lead child chats in Unread"),
+				T("settings.ui.showLeadChildrenInUnread", "Show lead child chats in Unread"),
 				T("settings.ui.showLeadChildrenInUnreadDesc", "Include completed Lead child sessions in unread lists and badges; approval and question alerts always show"))
 			if mode == "gtd" {
 				ui.Column(c.Key("labels")).Padding(0, sgCardPadX, sgCardPadY, sgCardPadX).Children(func() {
@@ -272,10 +285,10 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 		})
 
 		sGroup(c.Key("editor"), p, T("settings.groups.editor", "Editor"), func() {
-			switchRow("settings-ui-line-numbers", "ui.showLineNumbers", T("settings.ui.showLineNumbers", "Show Line Numbers"),
+			switchRow("settings-ui-line-numbers", "ui.showLineNumbers", T("settings.ui.showLineNumbers", "Show line numbers"),
 				T("settings.ui.showLineNumbersDesc", ""))
-			switchRow("settings-ui-word-wrap", "ui.wordWrap", T("settings.ui.wordWrap", "Word Wrap"), T("settings.ui.wordWrapDesc", ""))
-			switchRow("settings-ui-diff-preview", "ui.showEditDiffPreview", T("settings.ui.showEditDiffPreview", "Show Edit Diff Preview"),
+			switchRow("settings-ui-word-wrap", "ui.wordWrap", T("settings.ui.wordWrap", "Word wrap"), T("settings.ui.wordWrapDesc", ""))
+			switchRow("settings-ui-diff-preview", "ui.showEditDiffPreview", T("settings.ui.showEditDiffPreview", "Show edit diff preview"),
 				T("settings.uiShort.diffPreview", "Edit and Write calls as full diffs; turn off on slow machines"))
 		})
 
@@ -283,32 +296,32 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 			fam := s.str("terminal.fontFamily")
 			shown := fam
 			if shown == "" {
-				shown = T("settings.ui.selectFont", "Select a font...")
+				shown = T("settings.ui.selectFont", "Select a font…")
 			}
 			a2Mark(c, p, "settings-ui-terminal", sRowOf(c.Key("term-font"), p, sRowSpec{
-				title: T("settings.ui.terminalFontFamily", "Font Family"), reset: s.resetFor("terminal.fontFamily"),
+				title: T("settings.ui.terminalFontFamily", "Font family"), reset: s.resetFor("terminal.fontFamily"),
 				control: func() {
 					ui.Column(c).Width(200).Children(func() {
 						a.uiSFontCombo(c.Key("term-font"), p, st, &st.term, shown, fam, fam, "", "", theme.TerminalFonts, func(v string) { s.set("terminal.fontFamily", v) })
 					})
 				}}))
 			a2Mark(c, p, "settings-ui-terminal-font-size", sRowOf(c.Key("term-size"), p, sRowSpec{
-				title: T("settings.ui.terminalFontSize", "Font Size"), reset: s.resetFor("terminal.fontSize"),
-				control: px("terminal.fontSize", T("settings.ui.terminalFontSize", "Font Size"), 8, 24)}))
+				title: T("settings.ui.terminalFontSize", "Font size"), reset: s.resetFor("terminal.fontSize"),
+				control: px("terminal.fontSize", T("settings.ui.terminalFontSize", "Font size"), 8, 24)}))
 		})
 
 		// Trackpad Haptics, macOS only.
 		if runtime.GOOS == "darwin" {
-			sGroup(c.Key("haptics"), p, T("settings.ui.haptics", "Trackpad Haptics"), func() { a.uiSHaptics(c, p) })
+			sGroup(c.Key("haptics"), p, T("settings.ui.haptics", "Trackpad haptics"), func() { a.uiSHaptics(c, p) })
 		}
 
 		sAdvanced(c, p, "ui", uiAdvancedAnchors, func() {
 			st.sidebarW = s.num("ui.sidebarWidth")
 			a2Mark(c, p, "settings-ui-sidebar-width", sRowOf(c.Key("sidebar-width"), p, sRowSpec{
-				title: T("settings.ui.sidebarWidth", "Sidebar Width"), reset: s.resetFor("ui.sidebarWidth"),
+				title: T("settings.ui.sidebarWidth", "Sidebar width"), reset: s.resetFor("ui.sidebarWidth"),
 				control: func() {
 					ui.Column(c).Width(140).Children(func() {
-						if netSSlider(c, p, "sidebar-width", T("settings.ui.sidebarWidth", "Sidebar Width"), &st.sidebarW, 200, 400, 10) {
+						if netSSlider(c, p, "sidebar-width", T("settings.ui.sidebarWidth", "Sidebar width"), &st.sidebarW, 200, 400, 10) {
 							s.set("ui.sidebarWidth", st.sidebarW)
 						}
 					})
@@ -326,15 +339,15 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 					}
 				}}))
 			a2Mark(c, p, "settings-ui-project-recent", sRowOf(c.Key("project-recent"), p, sRowSpec{
-				title: T("settings.ui.projectRecentLimit", "Recent Chats per Project"), reset: s.resetFor("ui.projectRecentLimit"),
+				title: T("settings.ui.projectRecentLimit", "Recent chats per project"), reset: s.resetFor("ui.projectRecentLimit"),
 				control: func() {
 					ui.Column(c).Width(78).Children(func() {
-						s.netSNumber(c, p, "ui.projectRecentLimit", T("settings.ui.projectRecentLimit", "Recent Chats per Project"), "", 1, sbRecentMax, 1)
+						s.netSNumber(c, p, "ui.projectRecentLimit", T("settings.ui.projectRecentLimit", "Recent chats per project"), "", 1, sbRecentMax, 1)
 					})
 				}}))
 			// Bold Text Color: the ink of bold words in replies (Discord: WuSix).
 			a2Mark(c, p, "settings-ui-strong-color", sRowOf(c.Key("strong-color"), p, sRowSpec{
-				title: T("settings.ui.strongColor", "Bold Text Color"), reset: s.resetFor(msgStrongPath),
+				title: T("settings.ui.strongColor", "Bold text color"), reset: s.resetFor(msgStrongPath),
 				control: func() {
 					cur := s.str(msgStrongPath)
 					if _, ok := msgStrongColor(cur); !ok {
@@ -347,45 +360,27 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 						s.set(msgStrongPath, v)
 					}
 				}}))
-			switchRow("settings-ui-switcher-track", "ui.sidebarSwitcherTrack", T("settings.ui.sidebarSwitcherTrack", "Sidebar Switcher Background"), "")
+			switchRow("settings-ui-switcher-track", "ui.sidebarSwitcherTrack", T("settings.ui.sidebarSwitcherTrack", "Sidebar switcher background"), "")
 			if a.hdsHerdrOn() && a.hdsAlmaOn() { // both sides in use (hds_merge.go)
-				switchRow("settings-ui-merge-agents", hdsMergePath, T("settings.ui.sidebarMergeAgents", "Herdr Agents in Alma's Sidebar"), "")
+				switchRow("settings-ui-merge-agents", hdsMergePath, T("settings.ui.sidebarMergeAgents", "Herdr agents in Alma's sidebar"), "")
 			}
-			switchRow("settings-ui-fold-lead", leadFoldPath, T("settings.ui.foldLeadThreads", "Fold a Lead's Chats Under It"), "")
-			switchRow("settings-ui-bot-dm-view", botDMChatViewPath, T("settings.ui.botDMChatView", "Bot DMs in the Chat View"), "")
+			switchRow("settings-ui-fold-lead", leadFoldPath, T("settings.ui.foldLeadThreads", "Fold a lead's chats under it"), "")
+			switchRow("settings-ui-bot-dm-view", botDMChatViewPath, T("settings.ui.botDMChatView", "Bot DMs in the chat view"), "")
 			if n1LargeCornersOffered() { // n1_wincorners.go
-				switchRow("settings-ui-large-corners", "ui.largeWindowCorners", T("settings.ui.largeWindowCorners", "Large Window Corners (26px)"), "")
+				switchRow("settings-ui-large-corners", "ui.largeWindowCorners", T("settings.ui.largeWindowCorners", "Large window corners (26px)"), "")
 			}
-			switchRow("settings-ui-minimap", "ui.showMinimap", T("settings.ui.showMinimap", "Show Minimap"), T("settings.ui.showMinimapDesc", ""))
-			switchRow("settings-ui-system-caret", "ui.useSystemCaret", T("settings.ui.useSystemCaret", "Use System Caret"),
+			switchRow("settings-ui-minimap", "ui.showMinimap", T("settings.ui.showMinimap", "Show minimap"), T("settings.ui.showMinimapDesc", ""))
+			switchRow("settings-ui-system-caret", "ui.useSystemCaret", T("settings.ui.useSystemCaret", "Use system caret"),
 				T("settings.ui.useSystemCaretDesc", ""))
-			switchRow("settings-ui-persist-terminal", "terminal.persistTerminals", T("settings.ui.persistTerminals", "Persist Terminals"),
+			switchRow("settings-ui-persist-terminal", "terminal.persistTerminals", T("settings.ui.persistTerminals", "Persist terminals"),
 				T("settings.ui.persistTerminalsDesc", ""))
-			switchRow("settings-ui-cursor-blink", "terminal.cursorBlink", T("settings.ui.terminalCursorBlink", "Blink Cursor"), "")
+			switchRow("settings-ui-cursor-blink", "terminal.cursorBlink", T("settings.ui.terminalCursorBlink", "Blink cursor"), "")
 			switchRow("settings-ui-confirm-close", "terminal.confirmClose", T("settings.ui.terminalConfirmClose", "Ask before closing a running terminal"), "")
 			a.termShellRow(c, p) // settings_term_shell.go
 		})
 	})
 	a.uiSLabelDialog(c, p, st)
 	a.uiSDeleteDialog(c, p, st)
-}
-
-// uiSGrid is grid grid-cols-N gap-g: rows of n equal columns whose cells
-// stretch to the row's tallest.
-func uiSGrid(c *ui.Context, gap float32, n int, cells []func()) {
-	ui.Column(c).Gap(gap).Children(func() {
-		for r := 0; r < len(cells); r += n {
-			ui.Row(c.Key(fmt.Sprint("row", r))).Gap(gap).AlignItems(ui.Stretch).Children(func() {
-				for i := r; i < r+n; i++ {
-					ui.Column(c.Key(fmt.Sprint("cell", i))).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
-						if i < len(cells) {
-							cells[i]()
-						}
-					})
-				}
-			})
-		}
-	})
 }
 
 // uiSHaptics is the haptics group's rows: the switch and, while on, the

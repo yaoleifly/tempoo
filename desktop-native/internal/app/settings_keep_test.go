@@ -39,7 +39,7 @@ func TestSwKeep(t *testing.T) {
 	}
 
 	// MCP with no dialog open keeps nothing.
-	pageState[mcState](&a.sw, "mcp").tab = "installed"
+	pageState[mcState](&a.sw, "mcp").search = "git"
 	a.closeSettings()
 	if _, ok := a.sw.kept["mcp"]; ok {
 		t.Fatal("MCP kept with no dialog open")

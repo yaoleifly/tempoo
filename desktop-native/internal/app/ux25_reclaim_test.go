@@ -44,7 +44,7 @@ func TestUx25Reclaim(t *testing.T) {
 		}
 	}
 	frames()
-	if !tt.HasText("Database · 3.0 MB") {
+	if !tt.HasText("3.0 MB") {
 		t.Fatalf("no database size: %q", tt.Texts())
 	}
 	if err := tt.Click("Reclaim space"); err != nil {
@@ -54,7 +54,7 @@ func TestUx25Reclaim(t *testing.T) {
 	if !reclaimed.Load() {
 		t.Fatal("Reclaim space did not ask the server")
 	}
-	if !tt.HasText("Database · 1.0 MB") {
+	if !tt.HasText("1.0 MB") {
 		t.Fatalf("the size did not update: %q", tt.Texts())
 	}
 	if !tt.HasText("Freed 2.0 MB") {

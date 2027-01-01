@@ -44,6 +44,8 @@ func m1RevealAt(age time.Duration, after int) (k float32, ok bool) {
 	return m1RevealEase(float32(age) / float32(m1RevealDur)), true
 }
 
+type m1RevealAfterKey struct{}
+
 // m1MdAppear is Options.Appear for the assistant's Markdown.
 func m1MdAppear(c *ui.Context, a markdown.Appear) {
 	if a.At.IsZero() || c.Preferences().ReduceMotion {
@@ -56,7 +58,14 @@ func m1MdAppear(c *ui.Context, a markdown.Appear) {
 	case b.Kind == parser.CodeBlock && b.Language() == "infographic":
 		return
 	}
-	k, ok := m1RevealAt(c.Now().Sub(a.At), a.After)
+	// Latch the block's initial nth-last-child stagger on first appearance so
+	// appending new blocks below never increases its delay retroactively and
+	// rewinds an already-visible block back to opacity 0 / translateY(4px).
+	after := a.After
+	if latched := ui.Local(a.El, m1RevealAfterKey{}, func() int { return a.After }); latched != nil {
+		after = *latched
+	}
+	k, ok := m1RevealAt(c.Now().Sub(a.At), after)
 	if !ok {
 		return
 	}

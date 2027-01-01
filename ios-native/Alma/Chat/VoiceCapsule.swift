@@ -301,8 +301,8 @@ struct VoiceCapsule: View {
                 Image(systemName: phase == .playing ? "pause.fill" : "play.fill")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(onTint)
-                    // The play triangle's weight sits left of its frame.
-                    .offset(x: phase == .playing ? 0 : 1.5)
+                    // SF play.fill already has built-in optical shift; +0.5 matches play.circle.fill.
+                    .offset(x: phase == .playing ? 0 : 0.5)
                     .id(phase == .playing)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9)))
             }

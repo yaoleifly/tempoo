@@ -68,7 +68,7 @@ func (a *App) w6Result(c *ui.Context, p *theme.Palette, pt *api.Part, out string
 	if diffs := toolACPDiffs(pt.Output); len(diffs) > 0 {
 		// ToolOutput's ACP diff content: File Changes, each path over its
 		// highlighted EditToolDiff.
-		ui.Column(c).Padding(13).Gap(6.5).Clip().Children(func() {
+		msgToolSection(c).Clip().Children(func() {
 			a.msgSectionTitle(c, p, "toolBlock.fileChanges", "File Changes")
 			for i, d := range diffs {
 				ui.Column(c.Key(fmt.Sprint("w6acp", i))).Gap(3.25).Children(func() {
@@ -99,9 +99,10 @@ func (a *App) w6Result(c *ui.Context, p *theme.Palette, pt *api.Part, out string
 	mono := func(s string) {
 		ui.Text(c, s).Font(theme.FontMono).FontSize(textXs).LineHeight(1.625).TextColor(p.Foreground).Selectable()
 	}
+	bg := p.Muted.Alpha(.3).Over(p.Background)
 	fade := func(h float32) {
 		// bg-gradient-to-t from-background to-transparent
-		ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(h).Gradient(p.Background.Alpha(0), p.Background, 180).PassThrough()
+		ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(h).Gradient(bg.Alpha(0), bg, 180).PassThrough()
 	}
 	link := func(label string) bool {
 		b := ui.ButtonBase(c).Label(label).Cursor(ui.CursorPointer)
@@ -114,11 +115,11 @@ func (a *App) w6Result(c *ui.Context, p *theme.Palette, pt *api.Part, out string
 		})
 		return b.Clicked()
 	}
-	ui.Column(c).Padding(13).Gap(6.5).Children(func() {
+	msgToolSection(c).Children(func() {
 		a.msgSectionTitle(c, p, "toolBlock.result", "Result")
-		ui.Column(c).Radius(radiusMd).Border(1, p.Muted).Background(p.Muted.Alpha(.4)).Padding(9.75, 13).Gap(6.5).Children(func() {
+		msgToolSection(c).Children(func() {
 			box := func() ui.Element {
-				return ui.Column(c).Radius(radiusXs).Border(1, p.Border.Alpha(.6)).Background(p.Background.Alpha(.6)).Padding(9.75)
+				return msgToolBox(c, p).Padding(chatBoxY, chatBoxX)
 			}
 			footer := func(left func(), label string) {
 				ui.Row(c).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
@@ -139,12 +140,12 @@ func (a *App) w6Result(c *ui.Context, p *theme.Palette, pt *api.Part, out string
 					if p.Dark {
 						amber = ui.Hex("#d3bb93")
 					}
-					ui.Text(c, "⚠ Large output: "+size).FontSize(textXs).LineHeight(lhXs).TextColor(amber)
-				}, "Show full output (may be slow)")
+					ui.Text(c, i18n.T("chat.outputLarge", "⚠ Large output: {{size}}", "size", size)).FontSize(textXs).LineHeight(lhXs).TextColor(amber)
+				}, i18n.T("chat.outputShowAll", "Show full output (may be slow)"))
 			case st.full:
-				ui.Scroll(c.Key("w6-out-full")).MaxHeight(wh*.6).Radius(radiusXs).Border(1, p.Border.Alpha(.6)).Background(p.Background.Alpha(.6)).
+				ui.Scroll(c.Key("w6-out-full")).MaxHeight(wh*.6).Radius(radiusMd).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.3)).
 					Children(func() {
-						ui.Column(c).Padding(9.75).Children(func() { mono(out) })
+						ui.Column(c).Padding(chatBoxY, chatBoxX).Children(func() { mono(out) })
 					})
 				footer(func() {
 					ui.Text(c, size+" total").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
@@ -187,9 +188,8 @@ func (a *App) w6SkillResult(c *ui.Context, p *theme.Palette, md string) {
 		w6Skill.opts.Theme, w6Skill.of = &th, s.prose.Theme
 	}
 	_, wh := c.Size()
-	ui.Column(c).Padding(13).Gap(6.5).Children(func() {
-		ui.Text(c, strings.ToUpper(i18n.T("toolBlock.result", "Result"))).FontSize(textXs).LineHeight(lhXs).FontWeight(500).
-			LetterSpacing(textXs * .025).TextColor(p.MutedForeground).Unselectable()
+	msgToolSection(c).Children(func() {
+		mgLabelText(c, p, i18n.T("toolBlock.result", "Result")).Unselectable()
 		ui.Scroll(c.Key("w6-skill")).MaxHeight(wh * .6).Children(func() {
 			markdown.View(c, md, &w6Skill.opts)
 		})

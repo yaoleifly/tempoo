@@ -68,7 +68,7 @@ func TestE2EQwNtPanel(t *testing.T) {
 		tt.Move(200, 50)
 		tt.Advance(500 * time.Millisecond)
 		shot(t, tt, scheme+"-nt-hover")
-		if !tt.HasText("Clear All") {
+		if !tt.HasText("Clear all") {
 			t.Errorf("Clear all missing with a queue: %v", tt.Texts())
 		}
 		left := qwNtTop().left

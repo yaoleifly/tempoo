@@ -409,6 +409,7 @@ interface AppSettings {
     enableLogging: boolean;
     logLevel: 'error' | 'warn' | 'info' | 'debug';
     autoApproveToolRequests: boolean;  // Auto-approve all tool permission requests
+    defaultToolMode?: 'ask' | 'auto' | 'bypass';  // Permission mode of chats without one of their own
   };
 
   advanced: {

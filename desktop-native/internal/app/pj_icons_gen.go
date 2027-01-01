@@ -18,7 +18,6 @@ var (
 	pjiChevronDown       = lucide(`<path d="m6 9 6 6 6-6"></path>`)
 	pjiChevronLeft       = lucide(`<path d="m15 18-6-6 6-6"></path>`)
 	pjiChevronRight      = lucide(`<path d="m9 18 6-6-6-6"></path>`)
-	pjiChevronsUpDown    = lucide(`<path d="m7 15 5 5 5-5"></path><path d="m7 9 5-5 5 5"></path>`)
 	pjiCornerDownLeft    = lucide(`<path d="M20 4v7a4 4 0 0 1-4 4H4"></path><path d="m9 10-5 5 5 5"></path>`)
 	pjiEraser            = lucide(`<path d="M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21"></path><path d="m5.082 11.09 8.828 8.828"></path>`)
 	pjiExternalLink      = lucide(`<path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>`)

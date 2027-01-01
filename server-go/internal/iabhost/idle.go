@@ -32,6 +32,9 @@ import (
 //go:embed iab_page_engine.js
 var pageEngine string
 
+// PageEngine is the script that gives a page its locator and outline.
+func PageEngine() string { return pageEngine }
+
 // Welcome is Node's welcome frame: JSON.stringify({type:'welcome',
 // version:1, engine: IAB_PAGE_ENGINE}).
 func Welcome() []byte {

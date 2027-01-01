@@ -17,6 +17,28 @@ func kbConfig(t *testing.T, id string) kbSConfig {
 	return kbSConfig{}
 }
 
+// Every shortcut is on the page once.
+func TestKeybindingGroups(t *testing.T) {
+	seen := map[string]int{}
+	for _, g := range kbSGroups {
+		for _, id := range g.ids {
+			seen[id]++
+		}
+	}
+	for _, k := range kbSConfigs {
+		if seen[k.id] != 1 {
+			t.Errorf("%s is in %d groups", k.id, seen[k.id])
+		}
+		delete(seen, k.id)
+	}
+	if len(seen) > 0 {
+		t.Errorf("groups name shortcuts there are none of: %v", seen)
+	}
+	for id := range kbSExplain {
+		kbConfig(t, id)
+	}
+}
+
 // Unassigning a default shortcut (T3Code #31842) keeps "" in
 // settings.keybindings, distinct from a missing key (the default); the row
 // reads Unassigned with its own reset, which brings the default back.
@@ -47,7 +69,7 @@ func TestKeybindingUnassignPersists(t *testing.T) {
 	if sh.a.pageAtDefaults("keybindings") {
 		t.Fatal("an unassigned shortcut reads as at defaults")
 	}
-	r, ok := resetNear(sh, "Side Chat")
+	r, ok := resetNear(sh, "Side chat")
 	if !ok {
 		t.Fatalf("no reset on the unassigned row: %q", sh.tt.Texts())
 	}

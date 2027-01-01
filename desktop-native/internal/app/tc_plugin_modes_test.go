@@ -61,6 +61,7 @@ func TestThemePluginPerMode(t *testing.T) {
 		if !legacy {
 			click("Plugin Mocha")
 		}
+		click("Light")
 		click("Plugin Latte")
 
 		cfg := a.tcConfig()
@@ -84,10 +85,10 @@ func TestThemePluginPerMode(t *testing.T) {
 			t.Fatalf("legacy=%v: light lost Latte: %q", legacy, p)
 		}
 
-		// Clear takes the plugin themes off.
-		click("Clear")
+		// Default takes the plugin theme off.
+		click("Default")
 		if p, _ := a.tcModeTheme(a.tcConfig(), false); p != "" {
-			t.Fatalf("legacy=%v: Clear left %q on light", legacy, p)
+			t.Fatalf("legacy=%v: Default left %q on light", legacy, p)
 		}
 		srv.Close()
 	}

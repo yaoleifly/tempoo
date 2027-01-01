@@ -1,13 +1,17 @@
-// AskUserQuestion, phone edition. While the Mac is blocked the card is
-// live: tap options, type something else, Submit or Skip. Afterwards the
-// same spot shows what was chosen, read from the tool part, so history
-// reads the same after a reload as it did in the moment.
+// AskUserQuestion, phone edition. While the Mac is blocked the live card is
+// over the composer (ComposerQuestions): tap options, type something else,
+// Submit or Skip. In the conversation the step says it waits, and afterwards
+// what was chosen, read from the tool part, so history reads the same after
+// a reload as it did in the moment.
 
 import SwiftUI
 
 struct QuestionCard: View {
     let part: Part
     @AppEnvironment private var app
+    /// Nil on a page with no composer (a subagent's): there the live card
+    /// stands at the step itself.
+    @Environment(ThreadModel.self) private var thread: ThreadModel?
 
     private var pending: PendingQuestion? {
         let mine = (part.threadIdHint?.isEmpty == false) ? app.pendingQuestions(for: part.threadIdHint!) : app.pendingQuestions
@@ -18,7 +22,7 @@ struct QuestionCard: View {
     }
 
     var body: some View {
-        if let p = pending {
+        if thread == nil, let p = pending {
             PendingQuestionCard(request: p)
         } else {
             AnsweredQuestionCard(part: part)
@@ -30,6 +34,9 @@ struct QuestionCard: View {
 
 struct PendingQuestionCard: View {
     let request: PendingQuestion
+    /// The height it may have: past it the questions scroll, Skip and
+    /// Submit staying in reach. Nil: as tall as it is.
+    var room: CGFloat? = nil
     @AppEnvironment private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var answers: [QuestionAnswer] = []
@@ -39,16 +46,28 @@ struct PendingQuestionCard: View {
     private var complete: Bool { !answers.isEmpty && answers.allSatisfy(\.isAnswered) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(request.questions) { q in
-                QuestionBlock(question: q, answer: binding(q.id), counter: request.questions.count > 1 ? "\(q.id + 1)/\(request.questions.count)" : nil,
-                              focus: $focused) { returned(from: q.id) }
-                if q.id != request.questions.last?.id { Divider().padding(.horizontal, 14) }
+        PromptCardLayout(spacing: 0, room: room, least: 64) {
+            ScrollViewReader { proxy in
+                ScrollView(.vertical) { questions }
+                    .scrollBounceBehavior(.basedOnSize)
+                    // The own answer being written stays in sight as the
+                    // keyboard takes the room.
+                    .onChange(of: focused.map { "\($0) \(room ?? 0)" }) { _, _ in
+                        guard let focused else { return }
+                        proxy.scrollTo(QuestionBlock.own(focused), anchor: .bottom)
+                    }
             }
+            .layoutValue(key: PromptCardScrolls.self, value: 2)
             HStack {
-                Button("Skip") { submit(nil) }
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
+                Button { submit(nil) } label: {
+                    Text("Skip")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .frame(height: 34)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressable)
+                .disabled(sending)
                 Spacer()
                 Button { submit(answers) } label: {
                     HStack(spacing: 6) {
@@ -69,9 +88,26 @@ struct PendingQuestionCard: View {
             .padding(.bottom, 12)
         }
         .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.accent.opacity(0.35), lineWidth: 1))
-        .onAppear { if answers.count != request.questions.count { answers = request.questions.map { _ in QuestionAnswer() } } }
-        .onChange(of: request.requestId) { _, _ in answers = request.questions.map { _ in QuestionAnswer() } }
+        .onAppear { take() }
+        .onChange(of: request.requestId) { _, _ in take() }
+        .onChange(of: answers) { _, now in app.keepQuestionDraft(now, for: request.requestId) }
+    }
+
+    private var questions: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(request.questions) { q in
+                QuestionBlock(question: q, answer: binding(q.id), counter: request.questions.count > 1 ? "\(q.id + 1)/\(request.questions.count)" : nil,
+                              focus: $focused) { returned(from: q.id) }
+                if q.id != request.questions.last?.id { Divider().padding(.horizontal, 14) }
+            }
+        }
+    }
+
+    /// What was picked and written so far, when the chat was left halfway.
+    private func take() {
+        answers = app.questionDraft(request)
     }
 
     private func binding(_ i: Int) -> Binding<QuestionAnswer> {
@@ -123,6 +159,9 @@ private struct QuestionBlock: View {
     let onReturn: () -> Void
     private var customFocused: Bool { focus.wrappedValue == question.id }
 
+    /// The own answer's field, for the card to scroll to.
+    static func own(_ i: Int) -> String { "own-\(i)" }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -158,6 +197,7 @@ private struct QuestionBlock: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
                     .background(Theme.Surface.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .id(Self.own(question.id))
                 }
             }
         }
@@ -249,13 +289,12 @@ private struct OptionRow: View {
 private struct HeaderChip: View {
     let text: String
     var body: some View {
-        Text(text.uppercased())
-            .font(.caption2.weight(.semibold))
-            .tracking(0.6)
+        Text(text)
+            .font(.caption.weight(.medium))
             .foregroundStyle(Theme.accent)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(Theme.accent.opacity(0.12), in: Capsule())
+            .background(Theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 }
 

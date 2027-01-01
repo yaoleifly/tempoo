@@ -467,6 +467,49 @@ func (a *App) hdsParentRowFold(host, parentID string, folded bool, hidden int) *
 	}
 }
 
+// hdsUnitTreeShown is what a unit of two levels shows under its lead: the
+// children, those under each, and how many rows that makes.
+func (a *App) hdsUnitTreeShown(topKids []herdr.Conversation, subByParent map[string][]herdr.Conversation, parentFolded bool, activeTab string) (top []herdr.Conversation, subs map[string][]herdr.Conversation, rows int) {
+	subs = map[string][]herdr.Conversation{}
+	for _, k := range topKids {
+		var shown []herdr.Conversation
+		if under := subByParent[k.RowID()]; len(under) > 0 {
+			open := !parentFolded && !a.lgFolded("hdsub:"+k.RowID(), false)
+			for _, sub := range under {
+				if open || hdsKidPinnedWhenParentFolded(sub, activeTab) {
+					shown = append(shown, sub)
+				}
+			}
+		}
+		if !parentFolded || hdsKidPinnedWhenParentFolded(k, activeTab) || len(shown) > 0 {
+			top = append(top, k)
+			subs[k.RowID()] = shown
+			rows += 1 + len(shown)
+		}
+	}
+	return top, subs, rows
+}
+
+// hdsUnitShown is the rows hdsUnitRows draws for u, top to bottom, but for
+// a Legion's commander.
+func (a *App) hdsUnitShown(host string, u *hdsUnit, activeTab string) []herdr.Conversation {
+	if len(u.Kids) == 0 {
+		return []herdr.Conversation{u.Lead}
+	}
+	lead := u.Lead.RowID()
+	folded := a.hdsParentFolded(host, lead)
+	if topKids, subByParent := hdsUnitDirectTree(*u); len(subByParent) > 0 {
+		out := []herdr.Conversation{u.Lead}
+		top, subs, _ := a.hdsUnitTreeShown(topKids, subByParent, folded, activeTab)
+		for _, k := range top {
+			out = append(append(out, k), subs[k.RowID()]...)
+		}
+		return out
+	}
+	shown, _, _ := hdsKidsShownWithParentFold(u.Kids, activeTab, a.hds.kidsOpen[lead], folded)
+	return append([]herdr.Conversation{u.Lead}, shown...)
+}
+
 // hdsUnitRows draws a unit: its lead's row, then each child's, indented,
 // and the finished children folded into one row under them.
 // dim fades the rows neither open nor hovered (Working). It gives the
@@ -512,27 +555,7 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 
 	// Multi-level non-Legion Herdr tree (c → w → h): preserve depth 2 with fold on c and w.
 	if topKids, subByParent := hdsUnitDirectTree(u); len(subByParent) > 0 {
-		var visTop []herdr.Conversation
-		visSubByParent := map[string][]herdr.Conversation{}
-		visCount := 0
-		for _, k := range topKids {
-			subs := subByParent[k.RowID()]
-			var visSubs []herdr.Conversation
-			if len(subs) > 0 {
-				subKey := "hdsub:" + k.RowID()
-				subOpen := !a.lgFolded(subKey, false)
-				for _, sub := range subs {
-					if (!parentFolded && subOpen) || hdsKidPinnedWhenParentFolded(sub, activeTab) {
-						visSubs = append(visSubs, sub)
-					}
-				}
-			}
-			if !parentFolded || hdsKidPinnedWhenParentFolded(k, activeTab) || len(visSubs) > 0 {
-				visTop = append(visTop, k)
-				visSubByParent[k.RowID()] = visSubs
-				visCount += 1 + len(visSubs)
-			}
-		}
+		visTop, visSubByParent, visCount := a.hdsUnitTreeShown(topKids, subByParent, parentFolded, activeTab)
 		hidden := max(0, len(u.Kids)-visCount)
 		lead := oneFold(u.Lead, a.hdsParentRowFold(hostID, foldKey, parentFolded, hidden))
 		for i, k := range visTop {

@@ -134,17 +134,17 @@ func TestClientOnlySettings(t *testing.T) {
 		t.Fatalf("sections %q, want %q", tabs, want)
 	}
 	for tab, text := range map[string]string{
-		"general": "Run Alma on this computer", "ui": "Font Size", "themeConfig": "Dark Themes",
-		"keybindings": "Send Message", "network": "Remote computers", "about": "Current version",
+		"general": "Run Alma on this computer", "ui": "Font size", "themeConfig": "Dark themes",
+		"keybindings": "Send message", "network": "Remote computers", "about": "Version",
 	} {
 		r.sw = settingsWindow{}
 		r.showSettings(tab, "")
 		tt := ui.NewTester(r.SettingsView, 980, 740)
 		gd1Frames(tt)
-		if tt.HasText("Loading settings...") || !tt.HasText(text) {
+		if tt.HasText("Loading settings…") || !tt.HasText(text) {
 			t.Errorf("%s: no %q in %q", tab, text, tt.Texts())
 		}
-		if tt.HasText("More") || tt.HasText("Start a support session") || tt.HasText("Test Proxy") || tt.HasText("Custom Themes") || tt.HasText("Providers") {
+		if tt.HasText("More") || tt.HasText("Official support") || tt.HasText("Test proxy") || tt.HasText("Create theme") || tt.HasText("Providers") {
 			t.Errorf("%s shows what needs a backend: %q", tab, tt.Texts())
 		}
 		gd1Shot(t, tt, "client-only-"+tab)
@@ -245,7 +245,7 @@ func TestRemoteSettingsListThisComputersSections(t *testing.T) {
 		tt := ui.NewTester(k.SettingsView, 980, 900)
 		gd1Frames(tt)
 		name := hdsHostName(nil)
-		if !tt.HasText(name) || !tt.HasText("Keyboard Shortcuts") && !tt.HasText("Keybindings") || !tt.HasText("Workspace") {
+		if !tt.HasText(name) || !tt.HasText("Keyboard shortcuts") && !tt.HasText("Keybindings") || !tt.HasText("Projects") {
 			t.Fatalf("client-only %v: this computer's sections are missing: %q", clientOnly, tt.Texts())
 		}
 		if got, want := k.swMineTab("whisper"), !clientOnly; got != want {

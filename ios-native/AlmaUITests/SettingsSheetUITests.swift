@@ -61,7 +61,7 @@ final class SettingsSheetUITests: XCTestCase {
     @MainActor func testItsOwnPagesSheetsAndDialogs() {
         launch()
         open("first")
-        app.buttons["Add a Device"].firstMatch.tap()
+        app.buttons["Add a device"].firstMatch.tap()
         sleep(2)
         save("add")
         app.swipeDown(velocity: .fast)
@@ -76,7 +76,7 @@ final class SettingsSheetUITests: XCTestCase {
         sleep(1)
         save("textsize")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.1)).tap()
-        for _ in 0..<8 { app.swipeDown() ; if app.buttons["Add a Device"].firstMatch.isHittable { break } }
+        for _ in 0..<8 { app.swipeDown() ; if app.buttons["Add a device"].firstMatch.isHittable { break } }
         done.tap()
         gone("Done")
     }
@@ -110,7 +110,7 @@ let typed = app.textViews.matching(NSPredicate(format: "value == 'hello'")).firs
     @MainActor func testForgettingTheComputer() {
         launch()
         open("first")
-        row(app.buttons["Forget This Device"].firstMatch).tap()
+        row(app.buttons["Forget this device"].firstMatch).tap()
         let sure = app.buttons["Forget"].firstMatch
         XCTAssertTrue(sure.waitForExistence(timeout: 5), "no question")
         save("forget")

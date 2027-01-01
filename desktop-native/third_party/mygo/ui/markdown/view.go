@@ -37,6 +37,16 @@ type Options struct {
 	// leaves goes to OnLink, or, without it, scrolls to the heading of a
 	// #a-heading link and does nothing for others.
 	OnLinkClick func(url string, mods ui.Modifiers) bool
+	// CodeClick, when set, is asked at every build for what takes the
+	// clicks of inline code, nil for nothing (alma patch), so that a
+	// setting can turn it on and off under options kept over builds. It is
+	// given the code, the destination of the link the code is (its
+	// CodeLink, or a link around it alone; "" for plain code) and the
+	// modifiers held, before the link has the click, and reports whether it
+	// took it; a click it leaves goes on to the link, with the modifiers it
+	// returns. The code looks as it does without it, and a selection still
+	// starts on it (ui.Element.SelectThrough).
+	CodeClick func() func(c *ui.Context, code, dest string, mods ui.Modifiers) (ui.Modifiers, bool)
 	// Anchor scrolls to the heading of this slug, with or without its "#",
 	// when the document first shows, when another document replaces it,
 	// and when Anchor changes: a docs reader opens guide.md#install at
@@ -261,11 +271,18 @@ type viewState struct {
 	// prefix, when set, is the inside list marker the next paragraph
 	// begins with.
 	prefix *ui.Span
+	// mark is the outside marker of the list item being built, until its
+	// first element takes it (elemInfo.mark).
+	mark string
 	// linkObj tells the link being built shows as an object.
 	linkObj bool
 	// linkCode tells the link being built is code (Options.CodeLink)
 	// other than its own address.
 	linkCode bool
+	// codeClick is what Options.CodeClick gave this build; tapCode is the
+	// code the link being built is, for it.
+	codeClick func(c *ui.Context, code, dest string, mods ui.Modifiers) (ui.Modifiers, bool)
+	tapCode   string
 	// nest is set on a view inside an HTML block's (htmlblock.go).
 	nest *nestInfo
 	// align is how the blocks being built align, inside an HTML
@@ -316,7 +333,8 @@ type elemInfo struct {
 	id    uint64
 	block int
 	line  int
-	disc  bool // a paragraph opening with a list item's disc (discMarker)
+	disc  bool   // a paragraph opening with a list item's disc (discMarker)
+	mark  string // the outside marker of the list item it opens, "3. ", for copying (alma patch)
 }
 
 func newState() *viewState { return &viewState{scrollTo: -1} }
@@ -354,6 +372,10 @@ func buildIn(c *ui.Context, src string, o *Options, streaming bool, nest *nestIn
 	root := ui.Column(c)
 	st := *ui.Local(root, stateKey{}, newState)
 	st.o = o
+	st.codeClick = nil
+	if o.CodeClick != nil {
+		st.codeClick = o.CodeClick()
+	}
 	st.nest, st.align = nest, ui.Start
 	if nest != nil {
 		st.align = nest.align
@@ -464,7 +486,11 @@ func (st *viewState) forget() {
 }
 
 func (st *viewState) note(id uint64, block, line int) {
-	st.elems = append(st.elems, elemInfo{id: id, block: block, line: line})
+	st.elems = append(st.elems, elemInfo{id: id, block: block, line: line, mark: st.mark})
+	if st.mark != "" {
+		noteObjects(id, st) // for PartsText
+		st.mark = ""
+	}
 }
 
 // blocks builds the children of block parent, spaced; tight tells the
@@ -782,6 +808,9 @@ func (st *viewState) para(i int, base spanStyle) *para {
 	if st.o.CodeLinkRev != nil {
 		linkRev += st.o.CodeLinkRev()
 	}
+	if st.codeClick != nil {
+		linkRev ^= 1 << 63 // code is a piece of its own
+	}
 	if pc.ok && pc.linkRev == linkRev && pc.start == b.Start && pc.end == b.End && pc.kind == b.Kind && pc.rev == b.Revision() && pc.base == base && !pc.p.fading && !fading && !b.Healed() {
 		return &pc.p
 	}
@@ -796,6 +825,7 @@ func (st *viewState) para(i int, base spanStyle) *para {
 	sb.icon, sb.label = st.o.LinkIcon, st.o.LinkLabel
 	sb.object = st.o.LinkObject
 	sb.codeLink = st.o.CodeLink
+	sb.codeTap = st.codeClick != nil
 	sb.image = st.o.InlineImage
 	sb.emoji = st.o.InlineEmoji
 	sb.build(&pc.p, base)
@@ -931,6 +961,11 @@ func (st *viewState) piece(c *ui.Context, block int, pc *piece) {
 			return
 		}
 		code := in.Kind == parser.Code
+		name := ""
+		st.tapCode = ""
+		if st.codeClick != nil {
+			st.tapCode = codeOf(st.doc.Inlines(block), pc.link)
+		}
 		if code {
 			// Code that Options.CodeLink made a link: no address to copy
 			// (ui.LinkMenu) unless the code is its address, its title its
@@ -938,11 +973,36 @@ func (st *viewState) piece(c *ui.Context, block int, pc *piece) {
 			text := in.Text
 			in = codeLinkInline(st.o.CodeLink, &in)
 			code = in.Dest != strings.TrimSpace(text)
+			if in.Dest == "" {
+				// Plain code, which CodeClick takes the clicks of.
+				el := ui.RichText(c, pc.spans...).Cursor(ui.CursorPointer).SelectThrough()
+				if el.Clicked() {
+					st.codeClick(c, text, "", el.ClickModifiers())
+				}
+				return
+			}
+			name = text
 		}
 		st.linkObj, st.linkCode = pc.obj, code
-		st.link(c, &in, func() { ui.RichText(c, pc.spans...) })
+		l := st.link(c, &in, func() { ui.RichText(c, pc.spans...) })
+		if name != "" && !pc.obj {
+			l.Label(name) // the code alone, without the objects of its padding
+		}
 		st.linkObj, st.linkCode = false, false
 	}
+}
+
+// codeOf is the code inline k is: its text, or that of the code alone in
+// the link k; "" for others.
+func codeOf(ins []parser.Inline, k int) string {
+	n := &ins[k]
+	if n.Kind == parser.Link && k+1 < len(ins) && ins[k+1].Kind == parser.Code && ins[k+1].Next == n.Next {
+		n = &ins[k+1]
+	}
+	if n.Kind != parser.Code {
+		return ""
+	}
+	return n.Text
 }
 
 // codeLinkInline is code n as the link Options.CodeLink makes it.
@@ -955,7 +1015,7 @@ func codeLinkInline(f func(string) (string, string), n *parser.Inline) parser.In
 }
 
 // link builds a link to in.Dest whose text children builds.
-func (st *viewState) link(c *ui.Context, in *parser.Inline, children func()) {
+func (st *viewState) link(c *ui.Context, in *parser.Inline, children func()) ui.Element {
 	dest := in.Dest
 	var l ui.Element
 	switch {
@@ -963,9 +1023,17 @@ func (st *viewState) link(c *ui.Context, in *parser.Inline, children func()) {
 		l = ui.Link(c, "", "")
 	case st.o.OnLink != nil || st.o.OnLinkClick != nil:
 		l = ui.Link(c, "", "")
+		mods, taken := l.ClickModifiers(), false
+		if st.tapCode != "" {
+			if l.SelectThrough(); l.Clicked() {
+				if mods, taken = st.codeClick(c, st.tapCode, dest, mods); taken {
+					l.DropClick() // LinkElement's too
+				}
+			}
+		}
 		if l.Clicked() {
 			switch {
-			case st.o.OnLinkClick != nil && st.o.OnLinkClick(dest, l.ClickModifiers()):
+			case st.o.OnLinkClick != nil && st.o.OnLinkClick(dest, mods):
 			case st.o.OnLink != nil:
 				st.o.OnLink(dest)
 			case strings.HasPrefix(dest, "#"):
@@ -998,6 +1066,7 @@ func (st *viewState) link(c *ui.Context, in *parser.Inline, children func()) {
 	if st.o.LinkElement != nil && !in.Pending {
 		st.o.LinkElement(dest, l)
 	}
+	return l
 }
 
 // linkAllowed reports whether a link's destination opens without
@@ -1087,7 +1156,7 @@ func (st *viewState) list(c *ui.Context, i int, base spanStyle) ui.Element {
 				last = max(last, d.Block(j).Number)
 			}
 		}
-		w, _ := c.MeasureText(0, ui.Span{Text: itoa(last) + string(b.Marker), Font: th.Font, Size: th.FontSize})
+		w, _ := c.MeasureText(0, ui.Span{Text: itoa(last) + string(b.Marker), Font: th.Font, Size: th.FontSize, Features: "tnum"})
 		width = max(width, w+th.em(0.5))
 	}
 	col := ui.Column(c).Role(ui.RoleList)
@@ -1114,7 +1183,11 @@ func (st *viewState) list(c *ui.Context, i int, base spanStyle) ui.Element {
 				// li (alma patch): an outside marker stands in the list's
 				// padding, outside the li's box, as Chrome lays it out.
 				ui.MarkBlock(body, false)
+				if item.Task == parser.NoTask {
+					st.mark += markText(b, num)
+				}
 				body.Children(func() { st.blocks(c, j, b.Tight, base) })
+				st.mark = "" // an empty item's
 			})
 			n++
 			first = false
@@ -1162,10 +1235,7 @@ func (st *viewState) insideList(c *ui.Context, i, depth int, base spanStyle) ui.
 				})
 				continue
 			}
-			text := "\u2022 "
-			if b.Ordered {
-				text = itoa(num) + string(b.Marker) + " "
-			}
+			text := markText(b, num)
 			color := th.Marker
 			if st.fade != nil {
 				if a := st.fade(item.Start); a < 1 {
@@ -1286,6 +1356,23 @@ func (st *viewState) countChildren(i int) int {
 	return n
 }
 
+// tickColor is the check mark's color in a box of color box: white, and
+// near black in a light one, where white is lost (alma patch).
+func tickColor(box Color) Color {
+	if .299*float32(box.R)+.587*float32(box.G)+.114*float32(box.B) > 160 {
+		return ui.RGB(24, 24, 27)
+	}
+	return ui.RGB(255, 255, 255)
+}
+
+// markText is the marker of item n of list as text: "3. " or "\u2022 ".
+func markText(list *parser.Block, n int) string {
+	if list.Ordered {
+		return itoa(n) + string(list.Marker) + " "
+	}
+	return "\u2022 "
+}
+
 // marker builds an item's marker: a bullet, its number, or its check box.
 func (st *viewState) marker(c *ui.Context, list, item *parser.Block, n, depth int, width float32) {
 	th := &st.th
@@ -1308,19 +1395,19 @@ func (st *viewState) marker(c *ui.Context, list, item *parser.Block, n, depth in
 					path.MoveTo(r.X+r.W*0.25, r.Y+r.H*0.52)
 					path.LineTo(r.X+r.W*0.43, r.Y+r.H*0.7)
 					path.LineTo(r.X+r.W*0.76, r.Y+r.H*0.32)
-					p.StrokePath(path, max(1.5, r.W/9), ui.RGB(255, 255, 255))
+					p.StrokePath(path, max(1.5, r.W/9), tickColor(th.Checkbox))
 				})
 			} else {
-				cb.Border(1.5, th.Muted)
+				cb.Border(1, th.Muted)
 			}
 		case list.Ordered:
-			ui.Text(c, itoa(n)+string(list.Marker)).TextColor(th.Muted).Width(width - th.em(0.4)).TextAlign(ui.End).FontFeatures("tnum")
+			ui.Text(c, itoa(n)+string(list.Marker)).TextColor(th.Marker).Width(width - th.em(0.4)).TextAlign(ui.End).FontFeatures("tnum").NoWrap()
 		case th.DiscBullets:
 			sp := discMarker(th.Font, th.FontSize, th.Marker, width)
 			ui.RichText(c, sp).Width(width).DrawObjects(func(pa *ui.Painter, _ int, r ui.Rect) { drawOutsideDisc(pa, r, &sp) })
 		default:
 			bullets := [...]string{"•", "◦", "▪"}
-			ui.Text(c, bullets[min(depth, 2)]).TextColor(th.Muted).Width(width - th.em(0.5)).TextAlign(ui.Center)
+			ui.Text(c, bullets[min(depth, 2)]).TextColor(th.Marker).Width(width - th.em(0.5)).TextAlign(ui.Center)
 		}
 	})
 }

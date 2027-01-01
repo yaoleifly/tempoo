@@ -24,6 +24,9 @@ final class ThreadModel {
     /// row turns Lead mode on before the first message goes, so the first
     /// turn already leads.
     var startsLead = false
+    /// The permission mode picked in the draft (ToolModes): its row takes
+    /// it before the first message goes, so the first turn has it.
+    var startMode: ToolMode?
     /// Whether the chat has a stocking in it, and so snow.
     @ObservationIgnored let christmas = Christmas.Scan()
     private unowned let app: AppModel
@@ -69,8 +72,8 @@ final class ThreadModel {
     let workspace: WorkspaceModel
     private(set) var messages: [ChatMessage] = [] {
         didSet {
-            let nextTail = MessagesTail(messages)
-            if nextTail != tail { tail = nextTail }
+            if redo != nil, redo?.hides == nil { redo?.hold(messages) }
+            retail()
             guard !suppressSubagentRefresh else { return }
             refreshSubagentCache()
             nonStreamingMutationTick &+= 1
@@ -78,8 +81,30 @@ final class ThreadModel {
             recentStreamingIds.removeAll(keepingCapacity: true)
         }
     }
-    /// What the chat page's own body needs of `messages`, set only when it
-    /// changes: a view reading `messages` itself re-runs on every streamed
+    /// The retry or edit under way, until its turn is over however it ends
+    /// (`isGenerating`), so it hides nothing for longer than a turn runs.
+    private(set) var redo: Redo? {
+        didSet {
+            guard redo != oldValue else { return }
+            retail()
+            nonStreamingMutationTick &+= 1
+            userMarksRevision &+= 1
+            recentStreamingIds.removeAll(keepingCapacity: true)
+        }
+    }
+    /// The messages as the page draws them: `messages` without what a retry
+    /// or an edit is replacing.
+    var shown: [ChatMessage] { redo?.shown(messages) ?? messages }
+    private func retail() {
+        let next = MessagesTail(shown)
+        if next != tail { tail = next }
+    }
+    /// The reply whose retry never reached the computer: the error row's
+    /// Retry means that one, not the chat's last.
+    @ObservationIgnored private var failedRetry: String?
+
+    /// What the chat page's own body needs of `shown`, set only when it
+    /// changes: a view reading `shown` itself re-runs on every streamed
     /// delta (up to 30 a second), and the chat page is a big one.
     private(set) var tail = MessagesTail([])
     /// Cached subagent presence and calls, refreshed on structural/tool changes
@@ -101,8 +126,10 @@ final class ThreadModel {
             generatingChangedAt = Date()
             if isGenerating {
                 generatingSince = generatingChangedAt
+                failedRetry = nil
                 armStreamLivenessWatchdog()
             } else {
+                redo = nil
                 speed.reset()
                 streamLivenessTask?.cancel()
                 streamLivenessTask = nil
@@ -302,6 +329,7 @@ final class ThreadModel {
             takeServerPath(t.activePath)
             workspace.rebind(threadId: t.id)
             app.adoptDraft(self, as: t.id)
+            app.toolModes.created(t.id)
             // Another project picked from the menu while the row was made.
             if draftWorkspaceId != asked { Task { [app, draftWorkspaceId] in await app.setThreadProject(t.id, to: draftWorkspaceId) } }
             if startsLead, let api {
@@ -313,6 +341,15 @@ final class ThreadModel {
                     Log.chat.error("lead start failed \(t.id): \(error.localizedDescription)")
                 }
             }
+            // The computer's default needs no row of its own.
+            if let startMode, startMode != app.toolModes.chats[ToolModes.newChat]?.mode ?? .ask, let api {
+                // Not fatal either: the chat is as any new one.
+                do {
+                    try await app.toolModes.set(t.id, startMode, api: api)
+                } catch {
+                    Log.chat.error("permission mode failed \(t.id): \(error.localizedDescription)")
+                }
+            }
             lastError = nil
             onCreated?(t)
             return true
@@ -321,6 +358,10 @@ final class ThreadModel {
             return false
         }
     }
+
+    #if DEBUG
+    func devCreate() { Task { _ = await ensureCreated() } }
+    #endif
 
     /// True once the server row exists; a failed creation is retried here.
     private func ensureCreated() async -> Bool {
@@ -557,10 +598,15 @@ final class ThreadModel {
     /// What was said in the side chat itself. By id where the path is known:
     /// a new branch holds none of its copies, and a kept page only the last.
     var sideMessages: [ChatMessage] {
-        guard let side, side.record.base > 0 else { return messages }
-        guard pathKnown else { return Array(messages.dropFirst(side.copies(earlier: earlierCount, held: messages.count))) }
-        let copies = sideCopies
-        return Array(messages.drop { copies.contains($0.id) })
+        guard let side, side.record.base > 0 else { return shown }
+        let own: [ChatMessage]
+        if pathKnown {
+            let copies = sideCopies
+            own = Array(messages.drop { copies.contains($0.id) })
+        } else {
+            own = Array(messages.dropFirst(side.copies(earlier: earlierCount, held: messages.count)))
+        }
+        return redo?.shown(own) ?? own
     }
 
     /// The messages of the side chat itself still on the computer.
@@ -745,6 +791,35 @@ final class ThreadModel {
         }
     }
 
+    /// The conversation this one's replies can be sent to: the routine's,
+    /// when this is one of its runs (RoutinePostBack.swift).
+    var postBackTarget: String? { thread?.cronFor }
+    private(set) var postBackNotice: PostBackNotice?
+    private var postBackClear: Task<Void, Never>?
+
+    func postBack(_ messageId: String) async {
+        guard let api, postBackNotice != .sending else { return }
+        Haptics.impact(.light)
+        setPostBackNotice(.sending)
+        do {
+            let to = try await api.postBack(messageId: messageId)
+            setPostBackNotice(.sent(threadId: to, name: app.postBackName(of: to)))
+        } catch {
+            setPostBackNotice(.failed(error.localizedDescription))
+        }
+    }
+
+    private func setPostBackNotice(_ n: PostBackNotice) {
+        postBackNotice = n
+        postBackClear?.cancel()
+        guard n != .sending else { return }
+        postBackClear = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            self?.postBackNotice = nil
+        }
+    }
+
     private func setDedupeNotice(_ n: DedupeNotice?) {
         dedupeNotice = n
         dedupeClear?.cancel()
@@ -783,6 +858,7 @@ final class ThreadModel {
             let on = ids.contains { $0.string == threadId }
             if on {
                 isGenerating = true
+                replacing(Redo.replaced(in: threadId, snapshot: data))
             } else if isGenerating {
                 if ownSendInFlight {
                     Log.chat.info("snapshot says \(self.threadId) idle; keeping generating for a send in flight")
@@ -803,10 +879,18 @@ final class ThreadModel {
         }
     }
 
+    /// The computer says which message the running turn replaces; nil says
+    /// nothing new (the end of the turn is what ends it).
+    private func replacing(_ id: String?) {
+        guard let id, redo?.id != id else { return }
+        redo = Redo(id, in: messages)
+    }
+
     /// A send this page made that the Mac has not echoed yet: its turn may
     /// not have begun on the Mac, so "idle" from the Mac is not news.
     private var ownSendInFlight: Bool { sendsInFlight > 0 || !unacked.isEmpty }
     private var sendsInFlight = 0
+    private var optimisticSeq = 0
 
     /// The Mac's state says the turn is over, though its end never reached
     /// this page: settle the streaming rows as `thread_generating:false`
@@ -814,6 +898,7 @@ final class ThreadModel {
     /// `turnEndTick`, which is for the live end of a turn.
     private func endTurnFromSync() {
         flushPendingDeltas(structural: true)
+        let hadHoles = !earlyDeltas.isEmpty || accumulators.values.contains { $0.hasGap }
         isGenerating = false
         retryStatus = nil
         for id in accumulators.keys { finalizeStreaming(id) }
@@ -822,6 +907,7 @@ final class ThreadModel {
         gapResyncTask = nil
         gapResync.resetAll()
         scheduleCacheSave()
+        if hadHoles { resync() }
         drainQueue()
     }
 
@@ -1151,7 +1237,17 @@ final class ThreadModel {
         // An edit lands as a sibling of the old message: the server's
         // message_added truncates the old tail through the ledger, so no
         // optimistic row is needed (and one would double up the slot).
-        let optimisticId = replacing == nil ? (resendOf ?? "optimistic-\(Int(Date().timeIntervalSince1970 * 1000))") : nil
+        let optimisticId: String?
+        if replacing == nil {
+            if let resendOf {
+                optimisticId = resendOf
+            } else {
+                optimisticSeq &+= 1
+                optimisticId = "optimistic-\(Int(Date().timeIntervalSince1970 * 1000))-\(optimisticSeq)"
+            }
+        } else {
+            optimisticId = nil
+        }
         // Sent while a reply is streaming: it joins that turn at the next
         // step (as on the Mac) rather than waiting or racing a second turn.
         // An edit branches the tree, so it is never a steer. Nor is a bot
@@ -1177,6 +1273,8 @@ final class ThreadModel {
         }
         stoppedUnprocessedSteerCount = 0
         isGenerating = true
+        // An edit: what followed the message it changes is about to go.
+        if let replacing { redo = Redo(replacing, after: true, in: messages) }
         lastError = nil
         pendingSend = nil
         sendTick &+= 1
@@ -1192,8 +1290,9 @@ final class ThreadModel {
             pendingSend = optimisticId.map { PendingSend(optimisticId: $0, text: text, files: files, attempt: attempt, replyTo: replyTo, voice: voice) }
             // An edit has no bubble of its own: its words go back into the
             // field, still as the edit, instead of being gone.
-            if let replacing, editing == nil {
-                editing = EditTarget(id: replacing, text: text, replyTo: replyTo)
+            if let replacing {
+                redo = nil
+                if editing == nil { editing = EditTarget(id: replacing, text: text, replyTo: replyTo) }
             }
             // A failed steer leaves the running reply running, as a failed
             // send leaves a room's members thinking.
@@ -1467,13 +1566,32 @@ final class ThreadModel {
     }
 
     func retry(assistantMessageId: String) async {
-        guard let socket = self.socket else { return }
+        await replyAgain(to: assistantMessageId)
+    }
+
+    /// Asks the computer for a reply again: in place of `id`, or a new one
+    /// to the message the chat ends on. A request that can't go says so, and
+    /// the reply it was to replace is back.
+    private func replyAgain(to id: String?) async {
         stoppedUnprocessedSteerCount = 0
+        let was = isGenerating
         isGenerating = true
+        if let id { redo = Redo(id, in: messages) }
         lastError = nil
+        sendsInFlight += 1
+        defer { sendsInFlight -= 1 }
         sideAsks()
         let limits = await sideTurn()
-        try? await socket.generate(.init(threadId: threadId, model: ownModel ?? app.selectedModel, text: nil, retryOfMessageId: assistantMessageId, side: limits))
+        do {
+            guard let socket = self.socket else { throw RelayError.notConnected }
+            try await socket.generate(.init(threadId: threadId, model: ownModel ?? app.selectedModel, text: nil, retryOfMessageId: id, regenerate: id == nil, side: limits))
+        } catch {
+            Log.chat.error("retry \(self.threadId) failed: \(error.localizedDescription)")
+            redo = nil
+            if !was { isGenerating = false }
+            failedRetry = id
+            lastError = error.localizedDescription
+        }
         await sideAsked()
     }
     /// A new chat from this one up to `messageId`, opened over this one so
@@ -1552,6 +1670,10 @@ final class ThreadModel {
             return
         }
         if draftId != nil, thread == nil { _ = await ensureCreated(); return }
+        if let id = failedRetry, isListed(id) {
+            await retry(assistantMessageId: id)
+            return
+        }
         let settled = messages.filter { !$0.isOptimistic && ($0.role == .user || $0.role == .assistant) }
         // A turn that failed before writing its reply leaves the thread on
         // the user's message. Retrying "the last assistant" then retried the
@@ -1568,14 +1690,7 @@ final class ThreadModel {
 
     /// A new reply to the user message the thread ends on.
     func regenerateFromEnd() async {
-        guard let socket = self.socket else { return }
-        stoppedUnprocessedSteerCount = 0
-        isGenerating = true
-        lastError = nil
-        sideAsks()
-        let limits = await sideTurn()
-        try? await socket.generate(.init(threadId: threadId, model: ownModel ?? app.selectedModel, text: nil, regenerate: true, side: limits))
-        await sideAsked()
+        await replyAgain(to: nil)
     }
 
     func dismissStoppedSteerNotice() {
@@ -1944,11 +2059,13 @@ final class ThreadModel {
             }
             isGenerating = on
             if on {
+                replacing(e.data["replacesMessageId"]?.string)
                 stoppedUnprocessedSteerCount = 0
                 if retryStatus?.staysWhenStarting(e.data["model"]?.string) != true { retryStatus = nil }
                 noteStreamActivity()
             }
             if !on && reason != "reset" {
+                let hadHoles = !earlyDeltas.isEmpty || accumulators.values.contains { $0.hasGap }
                 retryStatus = nil
                 for id in accumulators.keys { finalizeStreaming(id) }
                 earlyDeltas.removeAll()
@@ -1957,6 +2074,7 @@ final class ThreadModel {
                 gapResync.resetAll()
                 turnEndTick &+= 1
                 scheduleCacheSave()
+                if hadHoles { resync() }
                 drainQueue()
             }
         case "generation_retry":
@@ -1984,9 +2102,15 @@ final class ThreadModel {
             if !activePath.contains(m.id) { activePath.append(m.id) }
             mergeLive(m)
             if m.role == .assistant {
-                var acc = DeltaAccumulator(message: m)
-                if let early = earlyDeltas.removeValue(forKey: m.id) { _ = acc.apply(early) }
-                accumulators[m.id] = acc
+                if accumulators[m.id] != nil {
+                    accumulators[m.id]!.reconcile(snapshot: m, authoritative: false)
+                    if let early = earlyDeltas.removeValue(forKey: m.id) { _ = accumulators[m.id]!.apply(early) }
+                } else {
+                    var acc = DeltaAccumulator(message: m)
+                    if let early = earlyDeltas.removeValue(forKey: m.id) { _ = acc.apply(early) }
+                    accumulators[m.id] = acc
+                }
+                let acc = accumulators[m.id]!
                 replace(acc.message)
                 if acc.hasGap {
                     scheduleGapResync(id: m.id)
@@ -2103,6 +2227,7 @@ final class ThreadModel {
             workspace.handleTerminalEvent(e)
         case "generation_error":
             flushPendingDeltas(structural: true)
+            let hadHoles = !earlyDeltas.isEmpty || accumulators.values.contains { $0.hasGap }
             lastError = e.data["error"]?.string
             isGenerating = false
             retryStatus = nil
@@ -2111,6 +2236,7 @@ final class ThreadModel {
             gapResyncTask?.cancel()
             gapResyncTask = nil
             gapResync.resetAll()
+            if hadHoles { resync() }
             // After a failed reply, what waits is the reader's to send.
             if !queued.isEmpty { holdQueue = true }
         case "generation_stopped":

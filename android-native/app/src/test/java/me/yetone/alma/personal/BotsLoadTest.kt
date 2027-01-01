@@ -47,6 +47,27 @@ class BotsLoadTest {
     private fun inCards(m: BotsModel): Set<String> =
         if (BotsSidebar.shows(m.supported, m.loaded, m.bots)) BotsSidebar.cardThreadIds(m.bots, m.rooms) else emptySet()
 
+    /** Alma's own picture stands where her face does (X: @LockUrLep, #387). */
+    @Test fun almasOwnPictureIsKnown() = runBlocking {
+        val id = "0123456789abcdef0123456789abcdef"
+        val mia = """{"id":"mia","slug":"mia","name":"Mia","enabled":true,"avatar":"f:cloud:happy:$id"}"""
+        fun alma(avatar: String, enabled: Boolean = true) =
+            """{"bots":[$mia,{"id":"alma","slug":"alma","name":"Alma","isDefault":true,"enabled":$enabled,"avatar":$avatar}],"templates":[]}"""
+        for ((answer, want) in listOf(
+            alma("null") to null,
+            alma("\"f:pebble:calm\"") to null,
+            alma("\"f:pebble:calm:$id\"") to id,
+            alma("\"f:pebble:calm:$id\"", enabled = false) to null,
+            """{"bots":[$mia],"templates":[]}""" to null,
+        )) {
+            val c = computer()
+            c.answers["/api/bots?all=1"] = answer
+            val m = model()
+            m.refresh(AlmaApi(c))
+            assertEquals(answer, want, m.defaultPicture)
+        }
+    }
+
     @Test fun aFailedListOfGroupsKeepsNoBotFromItsPlace() = runBlocking {
         val c = computer()
         val m = model().apply { retryDelaysMs = listOf(20L, 20L) }

@@ -61,10 +61,7 @@ type gc1TtsState struct {
 
 	uploading bool
 	refErr    string
-	text      string // the transcript field
-	textSaved string // the savedText it was last synced from
-	textInit  bool
-	focused   bool
+	text      sDraft // what the reference clip says
 }
 
 func (a *App) gc1Tts() *gc1TtsState { return pageState[gc1TtsState](&a.sw, "gc1-tts") }
@@ -167,9 +164,9 @@ func (st *gc1TtsState) setErr(id, msg string) {
 	st.errs[id] = msg
 }
 
-// gc1TtsEngines draws EngineSection and ReferenceVoice (settings_tts.go
-// hook, between notAvailable and the switches). Nothing until the engines
-// are in, or when this machine can't run them.
+// gc1TtsEngines draws the voice engine and CosyVoice's reference voice, as
+// rows of the Read Aloud group. Nothing until the engines are in, or when
+// this machine can't run them.
 func (a *App) gc1TtsEngines(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	st := a.gc1Tts()
@@ -187,265 +184,83 @@ func (a *App) gc1TtsEngines(c *ui.Context, p *theme.Palette) {
 	if e == nil || !e.Supported {
 		return
 	}
-	a.gc1EngineSection(c.Key("gc1-engine"), p, s, st, e)
+	a2Mark(c, p, "settings-tts-engine", a.gc1EngineRow(c.Key("gc1-engine"), p, s, st, e))
 	if gc1IsCosyVoice(e.Engine) {
 		a.gc1ReferenceVoice(c.Key("gc1-ref"), p, s, st)
 	}
 }
 
-func (a *App) gc1EngineSection(c *ui.Context, p *theme.Palette, s *settingsWindow, st *gc1TtsState, e *api.TTSEngines) {
+// gc1EngineRow picks the voice engine, and downloads, tests and removes
+// the one picked.
+func (a *App) gc1EngineRow(c *ui.Context, p *theme.Palette, s *settingsWindow, st *gc1TtsState, e *api.TTSEngines) ui.Element {
 	T := i18n.T
 	locked := e.Override != nil && *e.Override != ""
 	var opts []selOpt
 	for _, id := range gc1EngineChoices(e.Engine, e.Engines) {
 		opts = append(opts, selOpt{id, gc1EngineLabel(id)})
 	}
-	var selected *api.TTSEngineInfo
+	spec := sRowSpec{title: T("settings.readAloud.engine", "Voice engine")}
+	pick := func() {
+		box := ui.Box(c)
+		if locked { // ALMA_TTS_ENGINE chose it
+			box.Opacity(0.5).IgnoreInput(true)
+		}
+		box.Children(func() {
+			if v, ok := s.rowSelect(c, p, "gc1-tts-engine", e.Engine, opts); ok && v != e.Engine {
+				// updateTts({engine}) + refreshEngines(), as origin: the
+				// select shows the server's engine, the saved one.
+				gc1TtsSet(s, map[string]any{"engine": v})
+				a.gc1TtsRefresh(st)
+				a.ttsRefresh(pageState[ttsState](s, "tts")) // the engine decides which voices read
+			}
+		})
+	}
+	spec.control = pick
 	for i := range e.Engines {
 		if e.Engines[i].ID == e.Engine {
-			selected = &e.Engines[i]
+			a.gc1EngineControls(c.Key("row-"+e.Engine), p, st, e.Engines[i], &spec, pick)
 		}
 	}
-	ui.Column(c).Gap(sgFieldY).Children(func() {
-		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgRowGapX).Children(func() {
-			ui.Text(c, T("settings.readAloud.engine", "Voice engine")).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
-			// SelectTrigger w-40; disabled: opacity-50, no input.
-			box := ui.Box(c).Width(130).Shrink(0)
-			if locked {
-				box.Opacity(0.5).IgnoreInput(true)
-			}
-			box.Children(func() {
-				if v, ok := s.sSelect(c, p, "gc1-tts-engine", e.Engine, opts); ok && v != e.Engine {
-					// updateTts({engine}) + refreshEngines(), as origin: the
-					// select shows the server's engine, the saved one.
-					gc1TtsSet(s, map[string]any{"engine": v})
-					a.gc1TtsRefresh(st)
-					a.ttsRefresh(pageState[ttsState](s, "tts")) // the engine decides which voices read
-				}
-			})
-		})
-		if selected != nil {
-			a.gc1EngineRow(c.Key("row-"+selected.ID), p, st, *selected)
-		}
-	})
+	return sRowOf(c, p, spec)
 }
 
-func (a *App) gc1EngineRow(c *ui.Context, p *theme.Palette, st *gc1TtsState, info api.TTSEngineInfo) {
-	T := i18n.T
-	id := info.ID
-	busy := st.busy[id]
-	testID := "tts-test-engine-" + id
-	pl := a.ttsPlayer()
-	pl.mu.Lock()
-	testStatus := ""
-	if pl.playID == testID {
-		testStatus = pl.playStat
-	}
-	pl.mu.Unlock()
-	installing := info.Installing
-	percent := gc1InstallPercent(installing)
-	act := func(fn func() error) {
-		if st.busy == nil {
-			st.busy = map[string]bool{}
-		}
-		st.busy[id] = true
-		st.setErr(id, "")
-		go func() {
-			// A failed install reports itself as an engine-error event; a
-			// request that fails (the server gone, a 4xx) only here.
-			err := fn()
-			a.update(func() {
-				if err != nil {
-					st.setErr(id, gc1ErrText(err))
-				}
-				delete(st.busy, id)
-				a.gc1TtsRefresh(st)
-				a.ttsRefresh(pageState[ttsState](&a.sw, "tts"))
-			})
-		}()
-	}
-
-	ui.Column(c).Padding(sgRowPadY, sgListItemPad).Radius(swCardRadius).Border(1, p.Border.Alpha(0.5)).Children(func() {
-		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgRowGapX).Children(func() {
-			ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, gc1EngineLabel(id)).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
-				pill := ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Padding(sgChipPadY, sgChipPadX).Radius(9.5)
-				if info.Installed {
-					fg := g5Green600
-					if p.Dark {
-						fg = g5Green400
-					}
-					pill.Background(g5Green500.Alpha(0.15)).Children(func() {
-						ui.Icon(c, siTtsCheck).Size(9.75, 9.75).TextColor(fg)
-						ui.Text(c, T("settings.readAloud.installed", "Installed")).FontSize(11).LineHeight(15.7143 / 11).TextColor(fg)
-					})
-				} else {
-					label := "~" + gc1FormatGB(info.ApproxBytes)
-					if installing != nil {
-						label = T("settings.readAloud.notInstalled", "Not installed")
-					}
-					pill.Background(p.Muted).Children(func() {
-						ui.Text(c, label).FontSize(11).LineHeight(15.7143 / 11).TextColor(p.MutedForeground)
-					})
-				}
-			})
-			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
-				switch {
-				case installing != nil:
-					label := fmt.Sprintf("%d%%", percent)
-					if installing.Phase == "runtime" {
-						label = T("settings.readAloud.starting", "Starting…")
-					}
-					ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-						g5Spinner(c, 9.75, p.MutedForeground)
-						ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-					})
-					if g5Button(c.Key("cancel"), p, g5Btn{v: g5Outline, sm: true, disabled: busy}, T("common.cancel", "Cancel")).Clicked() {
-						act(func() error { return a.client.TTSCancelEngineInstall(a.ctx, id) })
-					}
-				case info.Installed:
-					icon, spin := siTtsPlay, false
-					switch testStatus {
-					case "loading":
-						icon, spin = siTtsLoaderCircle, true
-					case "playing":
-						icon = siTtsSquare
-					}
-					label := T("settings.readAloud.test", "Test")
-					if testStatus != "" {
-						label = T("common.stop", "Stop")
-					}
-					if g5Button(c.Key("test"), p, g5Btn{v: g5Outline, sm: true, icon: icon, spin: spin, iconSize: 9.75, iconGap: 3.25}, label).Clicked() {
-						a.ttsToggleSpeak(a.ttsPlayer(), testID, gc1EngineSample)
-					}
-					if info.Installable {
-						icon, spin := siTtsTrash2, false
-						if busy {
-							icon, spin = siTtsLoaderCircle, true
-						}
-						if g5Button(c.Key("remove"), p, g5Btn{v: g5DestructiveOutline, sm: true, icon: icon, spin: spin, iconSize: 9.75,
-							disabled: busy, title: T("settings.readAloud.removeVoice", "Remove this voice")}, "").Clicked() {
-							a.ttsStop(a.ttsPlayer())
-							act(func() error { return a.client.TTSRemoveEngine(a.ctx, id) })
-						}
-					}
-				case info.Installable:
-					if g5Button(c.Key("download"), p, g5Btn{v: g5Outline, sm: true, icon: siTtsDownload, iconSize: 9.75, iconGap: 3.25, disabled: busy},
-						T("settings.readAloud.download", "Download")).Clicked() {
-						act(func() error { return a.client.TTSInstallEngine(a.ctx, id) })
-					}
-				}
-			})
-		})
-		if installing != nil {
-			ui.Column(c).Gap(sgTextY).Margin(sgFieldY, 0, 0, 0).Children(func() {
-				runtime := installing.Phase == "runtime"
-				pct := float32(percent)
-				if runtime {
-					pct = 100
-				}
-				g5Progress(c, p, 4.875, pct, runtime)
-				if installing.Phase == "download" && installing.Total > 0 {
-					ui.Text(c, T("settings.readAloud.downloadOf", "{{downloaded}} of {{total}}", "downloaded", ttsMB(installing.Downloaded), "total", ttsMB(installing.Total))).
-						FontSize(11).LineHeight(15.7143 / 11).TextColor(p.MutedForeground)
-				}
-			})
-		} else if msg := st.errs[id]; msg != "" {
-			ui.Text(c, msg).FontSize(11).LineHeight(15.7143/11).TextColor(p.Destructive).TextAlign(ui.Start).
-				MaxLines(3).Ellipsis("…").Margin(sgFieldY, 0, 0, 0)
-		}
-	})
-}
-
-// gc1ReferenceVoice is ReferenceVoice: the clip CosyVoice clones. With its
-// transcript it reads zero-shot (closest to the clip); without one,
-// cross-lingual (timbre only).
+// gc1ReferenceVoice is the clip CosyVoice clones. With its transcript it
+// reads zero-shot (closest to the clip); without one, cross-lingual
+// (timbre only).
 func (a *App) gc1ReferenceVoice(c *ui.Context, p *theme.Palette, s *settingsWindow, st *gc1TtsState) {
 	T := i18n.T
-	refAudioPath := s.str("tts.cosyvoice.refAudioPath")
-	savedText := s.str("tts.cosyvoice.refText")
-	if !st.textInit || savedText != st.textSaved { // useEffect(() => setText(savedText), [savedText])
-		st.textInit, st.textSaved, st.text = true, savedText, savedText
-	}
-	fileName := T("settings.readAloud.referenceDefault", "Default")
-	if refAudioPath != "" {
-		fileName = filepath.Base(strings.ReplaceAll(refAudioPath, `\`, "/"))
-	}
-	commit := func() {
-		if st.textSaved == strings.TrimSpace(st.text) {
-			return
-		}
-		cv := map[string]any{}
-		if cur, ok := s.get("tts.cosyvoice").(map[string]any); ok {
-			for k, v := range cur {
-				cv[k] = v
+	path := s.str("tts.cosyvoice.refAudioPath")
+	spec := sRowSpec{title: T("settings.readAloud.referenceVoice", "Reference voice"), alert: st.refErr,
+		desc: T("settings.readAloud.referenceDefault", "Default"),
+		control: func() {
+			var icon *ui.SVG
+			if st.uploading {
+				icon = siTtsLoaderCircle
 			}
-		}
-		cv["refText"] = strings.TrimSpace(st.text)
-		gc1TtsSet(s, map[string]any{"cosyvoice": cv})
-	}
-
-	ui.Column(c).Gap(sgFieldY).Padding(sgRowPadY, sgListItemPad).Radius(swCardRadius).Border(1, p.Border.Alpha(0.5)).Children(func() {
-		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgRowGapX).Children(func() {
-			ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).MinWidth(0).Shrink(1).Children(func() {
-				ui.Text(c, T("settings.readAloud.referenceVoice", "Reference voice")).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Shrink(0)
-				ui.Text(c, fileName).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start).
-					MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
-			})
-			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Shrink(0).Children(func() {
-				icon, spin := gc1IconUpload, false
-				if st.uploading {
-					icon, spin = siTtsLoaderCircle, true
-				}
-				if g5Button(c.Key("choose"), p, g5Btn{v: g5Outline, sm: true, icon: icon, spin: spin, iconSize: 9.75, iconGap: 3.25, disabled: st.uploading},
-					T("settings.readAloud.referenceChoose", "Choose…")).Clicked() {
-					a.gc1PickReference()
-				}
-				if refAudioPath != "" {
-					if gc1IconXs(c.Key("reset"), p, gc1IconRotateCcw, T("settings.readAloud.referenceReset", "Use the default voice")).Clicked() {
-						gc1TtsSet(s, map[string]any{"cosyvoice": nil})
+			if sButtonIcon(c.Key("choose"), p, btnOutlineSm, icon, st.uploading, T("settings.readAloud.referenceChoose", "Choose…"), st.uploading).Clicked() {
+				a.gc1PickReference()
+			}
+		}}
+	if path == "" {
+		st.text = sDraft{}
+	} else {
+		spec.desc = filepath.Base(strings.ReplaceAll(path, `\`, "/"))
+		spec.reset = func() { gc1TtsSet(s, map[string]any{"cosyvoice": nil}) }
+		spec.below = func() {
+			hint := T("settings.readAloud.referenceTextPlaceholder", "What the clip says (optional, sounds closer)")
+			if _, text, ok := sDraftInput(c.Key("ref-text"), p, &st.text, s.str("tts.cosyvoice.refText"), hint, hint); ok {
+				cv := map[string]any{}
+				if cur, ok := s.get("tts.cosyvoice").(map[string]any); ok {
+					for k, v := range cur {
+						cv[k] = v
 					}
 				}
-			})
-		})
-		if refAudioPath != "" {
-			in := g5Input(c.Key("ref-text"), p, &st.text, T("settings.readAloud.referenceTextPlaceholder", "What the clip says (optional, sounds closer)")).
-				Height(26).OnTextKey(e2ImeEnter) // e2_ime.go: Enter while composing stays in the IME
-			if in.Submitted() {
-				commit()
+				cv["refText"] = text
+				gc1TtsSet(s, map[string]any{"cosyvoice": cv})
 			}
-			f := in.Focused()
-			if st.focused && !f { // onBlur
-				commit()
-			}
-			st.focused = f
-		} else {
-			st.focused = false
-		}
-		if st.refErr != "" {
-			ui.Text(c, st.refErr).FontSize(11).LineHeight(15.7143 / 11).TextColor(p.Destructive).TextAlign(ui.Start)
-		}
-	})
-}
-
-// gc1IconXs is Button size="icon-xs" variant="outline": a 19.5 square
-// (size-6, rounded-md) holding a size-3 icon.
-func gc1IconXs(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) ui.Element {
-	b := ui.ButtonBase(c).Size(19.5, 19.5).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label).Shrink(0)
-	if p.Dark {
-		bg := p.Input.Alpha(0.3)
-		if b.Hovered() {
-			bg = p.Input.Alpha(0.5)
-		}
-		b.Background(bg).Border(1, p.Input)
-	} else {
-		b.Border(1, p.Border).Background(p.Background)
-		if b.Hovered() {
-			b.Background(hoverFill(p))
 		}
 	}
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() { ui.Icon(c, icon).Size(9.75, 9.75).TextColor(p.Foreground) })
+	sRowOf(c.Key("ref"), p, spec)
 }
 
 // gc1PickReference is the hidden <input type=file accept=REFERENCE_ACCEPT>.
@@ -526,6 +341,76 @@ func (a *App) gc1TtsEngineToast(ev api.TTSEvent) {
 			if it.c2Key == key && it.removed.IsZero() {
 				it.removed = time.Now()
 			}
+		}
+	}
+}
+
+// gc1EngineControls puts what can be done with the engine picked before
+// its picker.
+func (a *App) gc1EngineControls(c *ui.Context, p *theme.Palette, st *gc1TtsState, info api.TTSEngineInfo, spec *sRowSpec, pick func()) {
+	T := i18n.T
+	id := info.ID
+	busy := st.busy[id]
+	act := func(fn func() error) {
+		if st.busy == nil {
+			st.busy = map[string]bool{}
+		}
+		st.busy[id] = true
+		st.setErr(id, "")
+		go func() {
+			// A failed install reports itself as an engine-error event; a
+			// request that fails (the server gone, a 4xx) only here.
+			err := fn()
+			a.update(func() {
+				if err != nil {
+					st.setErr(id, gc1ErrText(err))
+				}
+				delete(st.busy, id)
+				a.gc1TtsRefresh(st)
+				a.ttsRefresh(pageState[ttsState](&a.sw, "tts"))
+			})
+		}()
+	}
+	if in := info.Installing; in != nil {
+		percent, runtime := gc1InstallPercent(in), in.Phase == "runtime"
+		if spec.desc = fmt.Sprintf("%d%%", percent); runtime {
+			spec.desc = T("settings.readAloud.starting", "Starting…")
+		} else if in.Total > 0 {
+			spec.desc += " · " + T("settings.readAloud.downloadOf", "{{downloaded}} of {{total}}", "downloaded", ttsMB(in.Downloaded), "total", ttsMB(in.Total))
+		}
+		spec.below = func() { voiceProgress(c, p, float32(percent), runtime) }
+		spec.control = func() {
+			if sButton(c.Key("cancel"), p, btnOutlineSm, T("common.cancel", "Cancel"), busy).Clicked() {
+				act(func() error { return a.client.TTSCancelEngineInstall(a.ctx, id) })
+			}
+			pick()
+		}
+		return
+	}
+	spec.alert = st.errs[id]
+	switch {
+	case info.Installed:
+		if info.Installable {
+			spec.acts = func(op float32) {
+				if busy {
+					g5Spinner(c, 12, p.MutedForeground)
+				} else if sItemDel(c.Key("remove"), p, siTtsTrash2, T("settings.readAloud.removeVoice", "Remove this voice"), op) {
+					a.ttsStop(a.ttsPlayer())
+					act(func() error { return a.client.TTSRemoveEngine(a.ctx, id) })
+				}
+			}
+		}
+		spec.control = func() {
+			a.voiceTestButton(c, p, "tts-test-engine-"+id, gc1EngineSample, false)
+			pick()
+		}
+	case info.Installable:
+		spec.desc = "~" + gc1FormatGB(info.ApproxBytes)
+		spec.control = func() {
+			if sButton(c.Key("download"), p, btnOutlineSm, T("settings.readAloud.download", "Download"), busy).Clicked() {
+				act(func() error { return a.client.TTSInstallEngine(a.ctx, id) })
+			}
+			pick()
 		}
 	}
 }

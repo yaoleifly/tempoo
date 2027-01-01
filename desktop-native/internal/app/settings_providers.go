@@ -16,13 +16,12 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// NewProvidersSettings.tsx: a search box and the two "Add custom"
-// buttons over a w-64 list of every provider (built-in, plugin, custom,
-// custom ACP) beside the active provider's detail card.
+// The Providers page: every provider in a list, in groups, beside the
+// chosen one with its settings in rows.
 //
-// settings_providers.go        state, data, list, header, logo
-// settings_providers_detail.go the four detail cards and their fields
-// settings_providers_models.go models section, VirtualModelsList, model options
+// settings_providers.go        state, data, list, logo
+// settings_providers_detail.go one provider: its heading and its groups
+// settings_providers_models.go its models, and a model's options
 // settings_providers_dialogs.go custom / custom ACP dialogs, dialog frame
 // settings_providers_widgets.go inputs, badges, comboboxes, test button, proxy, icon picker
 // settings_providers_oauth.go  plugin sign-in, accounts, RemoteSignInDialog
@@ -126,7 +125,6 @@ type provState struct {
 
 	serverBase  string
 	serverAsked bool
-	proxyOpen   map[string]bool
 	copied      string
 	copiedSeq   int
 
@@ -138,11 +136,13 @@ type provState struct {
 	opts    provOptsDlg
 	signin  provSignIn
 	pops    map[string]*provPop
-	hoverQ  string // plugin account whose quota list is shown
 	autoACP map[string]bool
 	// acpAsked: an ACP agent with no models yet, asked for its list once
 	// when its card first shows (provModelsSection).
 	acpAsked map[string]bool
+	// adding is the provider whose field for a model's id shows, and
+	// addFocus the one whose field is to be typed in.
+	adding, addFocus string
 }
 
 // provPop is one open popover (combobox, test-model picker, icon picker).
@@ -178,7 +178,6 @@ func (a *App) provState() *provState {
 		st.manual = map[string]*[2]string{}
 		st.drafts = map[string]*provDraft{}
 		st.updating = map[string]time.Time{}
-		st.proxyOpen = map[string]bool{}
 		st.autoACP = map[string]bool{}
 		st.acpAsked = map[string]bool{}
 	}
@@ -227,10 +226,11 @@ var provPredefined = []provDef{
 	{id: "gemini-acp", name: "Gemini CLI (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.geminiAcp", acpCommand: "gemini", acpArgs: []string{"--experimental-acp"}, isACP: true},
 	{id: "antigravity-acp", name: "Antigravity CLI (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.antigravityAcp", acpCommand: "agy", acpArgs: []string{"acp"}, isACP: true}, // agy 1.5.1+ serves ACP itself (Discord: 思维怪怪); older rows keep agy-acp
 	{id: "codex-acp", name: "Codex CLI (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.codexAcp", acpCommand: "codex-acp", acpArgs: []string{}, isACP: true},
-	{id: "pi-acp", name: "Pi (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.piAcp", acpCommand: "pi-acp", acpArgs: []string{}, isACP: true},                                        // pi through svkozak's pi-acp adapter (Discord: Nondirectional)
-	{id: "command-code-acp", name: "Command Code (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.commandCodeAcp", acpCommand: "commandcode", acpArgs: []string{"acp"}, isACP: true}, // `cmd acp` is its own ACP server; "cmd" would be cmd.exe on Windows (Discord: ndemonctur)
-	{id: "cursor-acp", name: "Cursor CLI (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.cursorAcp", acpCommand: "cursor-agent", acpArgs: []string{"acp"}, isACP: true}, // the Cursor CLI serves ACP itself, `agent acp` (Discord: AAA)
+	{id: "pi-acp", name: "Pi (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.piAcp", acpCommand: "pi-acp", acpArgs: []string{}, isACP: true},                                                         // pi through svkozak's pi-acp adapter (Discord: Nondirectional)
+	{id: "command-code-acp", name: "Command Code (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.commandCodeAcp", acpCommand: "commandcode", acpArgs: []string{"acp"}, isACP: true},                  // `cmd acp` is its own ACP server; "cmd" would be cmd.exe on Windows (Discord: ndemonctur)
+	{id: "cursor-acp", name: "Cursor CLI (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.cursorAcp", acpCommand: "cursor-agent", acpArgs: []string{"acp"}, isACP: true},                              // the Cursor CLI serves ACP itself, `agent acp` (Discord: AAA)
 	{id: "deepseek-harness-acp", name: "DeepSeek Harness (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.deepseekHarnessAcp", acpCommand: "dsh", acpArgs: []string{"--profile", "acp"}, isACP: true}, // `dsh --profile acp` is its own ACP server (Discord: ivan_lu)
+	{id: "codebuddy-acp", name: "CodeBuddy (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.codebuddyAcp", acpCommand: "codebuddy", acpArgs: []string{"--acp"}, isACP: true},                          // `codebuddy --acp` is its own ACP server (X: @wsyfree)
 	{id: "volcengine", name: "Volcengine", typ: "volcengine", descKey: "providers.volcengine.description", baseURL: "https://ark.cn-beijing.volces.com/api/v3"},
 	{id: "ollama", name: "Ollama", typ: "ollama", descKey: "settings.providersUi.providerDescriptions.ollama", baseURL: "http://localhost:11434/v1", noAPIKey: true},
 	{id: "cloudflare-ai-gateway", name: "Cloudflare AI Gateway", typ: "cloudflare-ai-gateway", descKey: "settings.providersUi.providerDescriptions.cloudflareAiGateway", requiresBaseURL: true},
@@ -386,6 +386,16 @@ func (st *provState) pluginList() []*api.ProvConfig {
 }
 
 // provSideItem is one sidebarProviders entry.
+// The groups of the list, and the names over them.
+const (
+	provGroupOn = iota
+	provGroupHere
+	provGroupServices
+	provGroupAgents
+)
+
+var provGroupKeys = [...]string{"groupEnabled", "groupHere", "groupServices", "groupAgents"}
+
 type provSideItem struct {
 	kind  string // predefined | custom | customACP | plugin
 	id    string
@@ -396,9 +406,9 @@ type provSideItem struct {
 	here  bool // found on this computer and not set up yet
 }
 
-// sidebar is sidebarProviders: filtered by name, enabled first, then
-// those found on this computer, then built-in, plugin, custom, custom ACP; built-ins in their order, the
-// rest by name.
+// sidebar is the list, filtered by name: those in use, those found on this
+// computer, the services, the agents. In a group the built-in ones keep
+// their order, then come plugins and the user's own by name.
 func (st *provState) sidebar() []provSideItem {
 	q := strings.ToLower(strings.TrimSpace(st.search))
 	match := func(name string) bool { return q == "" || strings.Contains(strings.ToLower(name), q) }
@@ -429,12 +439,8 @@ func (st *provState) sidebar() []provSideItem {
 	typeOrder := map[string]int{"predefined": 0, "plugin": 1, "custom": 2, "customACP": 3}
 	sort.SliceStable(items, func(i, j int) bool {
 		a, b := items[i], items[j]
-		ae, be := a.inst != nil && a.inst.Enabled, b.inst != nil && b.inst.Enabled
-		if ae != be {
-			return ae
-		}
-		if a.here != b.here {
-			return a.here
+		if ag, bg := a.group(), b.group(); ag != bg {
+			return ag < bg
 		}
 		if a.kind != b.kind {
 			return typeOrder[a.kind] < typeOrder[b.kind]
@@ -602,21 +608,18 @@ func (a *App) settingsProviders(c *ui.Context, p *theme.Palette) {
 	a.provAutoFillACP(st)
 
 	_, wh := c.Size()
-	// The page fills the window's height: the list and the card scroll
+	// The page fills the window's height: the list and the provider scroll
 	// on their own, and end a page padding above the window's bottom.
 	top := float32(sgChromeH)
 	if a.sw.pageTop > 0 {
 		top = a.sw.pageTop
 	}
-	h := wh - top - 2*sgPagePadY
+	h := wh - top - sgPageTop - sgPagePadY
 	a.provSignInDialog(c, p, st)
-	ui.Column(c.Key("providers-root")).Height(h).MinHeight(0).Gap(sgCardGap).Children(func() {
-		a.provHeader(c, p, st)
-		sgMark(sgProbeBlock, ui.Row(c.Key("providers-body")).Grow(1).MinHeight(0).Gap(sgCardGap).AlignItems(ui.Stretch)).Children(func() {
-			a.provSidebar(c, p, st, items)
-			ui.Column(c.Key("providers-detail")).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-				a.provDetail(c, p, st)
-			})
+	sgMark(sgProbeBlock, ui.Row(c.Key("providers-root")).Height(h).MinHeight(0).Gap(sgCardGap).AlignItems(ui.Stretch)).Children(func() {
+		a.provSidebar(c, p, st, items)
+		ui.Column(c.Key("providers-detail")).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
+			a.provDetail(c, p, st)
 		})
 	})
 	a.provCustomDialog(c, p, st)
@@ -625,57 +628,56 @@ func (a *App) settingsProviders(c *ui.Context, p *theme.Palette) {
 	a.provConfirmDelete(c, p, st)
 }
 
-// provHeader is the search Input (pl-10, Search icon left-3) and the
-// two ml-auto buttons, mb-6.
-func (a *App) provHeader(c *ui.Context, p *theme.Palette, st *provState) {
-	sgMark(sgProbeBlock, ui.Row(c.Key("prov-header")).Shrink(0).Gap(sgCardListGap).AlignItems(ui.Center)).Children(func() {
-		ui.Box(c.Key("prov-search")).Basis(208).Shrink(1).MinWidth(104).MaxWidth(208).Children(func() {
-			ph := i18n.T("settings.providers.searchProvidersPlaceholder", "Search providers...")
-			in := provInput(c.Key("prov-search-in"), p, &st.search, ph)
-			in.Padding(sgTextY, sgListItemPad, sgTextY, sgSearchInsetX)
-			ui.Icon(c, siProvSearch).Size(13, 13).Absolute().Left(9.75).Top(8.125).PassThrough().
-				TextColor(ui.Hex("#99a1af"))
-		})
-		ui.Box(c).Grow(1)
-		ui.Row(c).Shrink(0).Gap(sgIconX).Children(func() {
-			label := provT("settings.providersUi.addCustomAcpProvider")
-			if sButtonIcon(c.Key("prov-add-acp"), p, btnOutline, siProvTerminal, false, label, false).Clicked() {
-				st.acpDlg.open = true
-				st.acpDlg.name, st.acpDlg.cmd, st.acpDlg.args = "", "", ""
-			}
-			if sButton(c.Key("prov-add-custom"), p, btnPrimary, provT("settings.providersUi.addCustomProvider"), false).Clicked() {
-				a.provOpenCustomDialog(st)
-			}
-		})
-	})
-}
-
-// provSidebar is the w-64 rounded-xl list card: the scrolling p-2 gap-2
-// TabsList over the pinned plugin hint.
+// provSidebar is the page's left side: the search with the button that adds
+// a provider beside it, over the list.
 func (a *App) provSidebar(c *ui.Context, p *theme.Palette, st *provState, items []provSideItem) {
 	primary, others := provPartitionSidebar(items, st.search)
 	provSyncOthersAutoOpen(st, others)
-	sgCardBox(c.Key("prov-list"), p).Width(sgSplitListW).Shrink(0).MinHeight(0).Clip().Children(func() {
-		ui.Scroll(c.Key("prov-list-scroll")).Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c).Padding(sgStep6).Gap(mgListGap).Children(func() {
-				for _, it := range primary {
-					if a.provTrigger(c.Key("prov-tab-"+it.id), p, st, it) {
-						st.active, st.activeInit = it.id, true
-					}
+	ui.Column(c.Key("prov-side")).Width(sgSplitListW).Shrink(0).MinHeight(0).Gap(sgCardListGap).Children(func() {
+		ui.Row(c.Key("prov-side-head")).Shrink(0).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
+			sSearchField(c.Key("prov-search"), p, &st.search, i18n.T("settings.providers.searchProvidersPlaceholder", "Search providers…"))
+			mgBtn(c.Key("prov-add"), p, btnOpt{V: btnGhost, Sm: true, Icon: artXIPlus, IconOnly: true, Label: provT("settings.providersUi.addProvider")}).
+				Size(swControlH, swControlH).Shrink(0).Menu(func(m *ui.Menu) {
+				if m.Item(provT("settings.providersUi.addCustomProvider")).Chosen() {
+					a.provOpenCustomDialog(st)
 				}
-				if len(others) > 0 {
-					a.provOthersFold(c, p, st, len(others))
-					if st.othersOpen {
-						for _, it := range others {
-							if a.provTrigger(c.Key("prov-tab-"+it.id), p, st, it) {
-								st.active, st.activeInit = it.id, true
-							}
-						}
-					}
+				if m.Item(provT("settings.providersUi.addCustomAcpProvider")).Chosen() {
+					st.acpDlg.open = true
+					st.acpDlg.name, st.acpDlg.cmd, st.acpDlg.args = "", "", ""
 				}
 			})
 		})
-		a.provPluginHint(c, p)
+		sgCardBox(c.Key("prov-list"), p).Grow(1).MinHeight(0).Clip().Children(func() {
+			ui.Scroll(c.Key("prov-list-scroll")).Grow(1).MinHeight(0).Children(func() {
+				ui.Column(c).Padding(sgStep6).Gap(mgListGap).Children(func() {
+					at := -1
+					for _, it := range primary {
+						if g := it.group(); g != at {
+							provGroupHead(c.Key("prov-group-"+strconv.Itoa(g)), p, g, at < 0)
+							at = g
+						}
+						if a.provTrigger(c.Key("prov-tab-"+it.id), p, st, it) {
+							st.active, st.activeInit = it.id, true
+						}
+					}
+					if len(others) > 0 {
+						a.provOthersFold(c, p, st, len(others))
+						if st.othersOpen {
+							for _, it := range others {
+								if a.provTrigger(c.Key("prov-tab-"+it.id), p, st, it) {
+									st.active, st.activeInit = it.id, true
+								}
+							}
+						}
+					}
+					if len(items) == 0 {
+						ui.Text(c.Key("prov-none"), i18n.T("settings.providersUi.noMatch", "No providers match")).Margin(sgStep8).
+							FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+					}
+				})
+			})
+			a.provPluginHint(c, p)
+		})
 	})
 }
 
@@ -707,7 +709,7 @@ func (a *App) provOthersFold(c *ui.Context, p *theme.Palette, st *provState, cou
 	}
 }
 
-// provTrigger is one TabsTrigger, drawn as a Magpie list row.
+// provTrigger is one provider of the list, drawn as a Magpie list row.
 func (a *App) provTrigger(c *ui.Context, p *theme.Palette, st *provState, it provSideItem) bool {
 	active := st.active == it.id
 	// Magpie's list row: no edge; --pill under the pointer, the chosen one
@@ -730,29 +732,12 @@ func (a *App) provTrigger(c *ui.Context, p *theme.Palette, st *provState, it pro
 	icon = provIconFor(it.id, icon, base)
 	b.Children(func() {
 		provLogo(c, p, it.ptype, icon, 16.25, p.Foreground.Alpha(0.6))
-		ui.Row(c).Grow(1).MinWidth(0).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, it.label).FontSize(mgText).FontWeight(weight).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…").Shrink(1)
-			switch it.kind {
-			case "custom":
-				ui.Box(c).Grow(1)
-				provListBadge(c, p, strings.ToUpper(provT("settings.providersUi.custom")))
-			case "customACP":
-				ui.Box(c).Grow(1)
-				provListBadge(c, p, "ACP")
-			}
+		ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, it.name()).FontSize(mgText).FontWeight(weight).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…").Shrink(1)
 		})
 		if it.here {
 			a.provUseHere(c, p, st, it.def)
-			return
 		}
-		dot := ui.Hex("#d1d5dc") // bg-gray-300
-		if p.Dark {
-			dot = ui.Hex("#4a5565") // dark:bg-gray-600
-		}
-		if it.inst != nil && it.inst.Enabled {
-			dot = p.Primary
-		}
-		ui.Box(c).Size(8.125, 8.125).Radius(4.0625).Shrink(0).Background(dot)
 	})
 	return b.Clicked()
 }
@@ -781,40 +766,24 @@ func (a *App) provUseHere(c *ui.Context, p *theme.Palette, st *provState, d *pro
 	}
 }
 
-// provListBadge is Badge variant="secondary" text-[10px] uppercase
-// tracking-wide.
-func provListBadge(c *ui.Context, p *theme.Palette, s string) {
-	ui.Box(c).Shrink(0).Padding(sgChipPadY, sgInlineX).Radius(999).Border(1, ui.RGBA(0, 0, 0, 0)).Background(p.Secondary).Children(func() {
-		ui.Text(c, s).FontSize(10).FontWeight(600).LineHeight(1 / 0.7).LetterSpacing(0.25).TextColor(p.SecondaryFg).MaxLines(1)
-	})
-}
-
-// provPluginHint is the border-t hint pinned under the list, its
-// "Plugins" word a link to the Plugins tab.
+// provPluginHint is the line pinned under the list: more providers come as
+// plugins.
 func (a *App) provPluginHint(c *ui.Context, p *theme.Palette) {
-	hint := i18n.T("settings.providers.pluginHint", "Can't find a provider? Install the plugin from the Plugins page first.")
-	ui.Row(c.Key("prov-hint")).Shrink(0).Gap(sgTight).AlignItems(ui.Start).Padding(sgInlineX, sgListItemPad).
-		BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.5)).Children(func() {
-		ui.Icon(c, siProvInfo).Size(11.375, 11.375).Shrink(0).Margin(sgChipPadY, 0, 0, 0).TextColor(p.MutedForeground)
-		idx := strings.Index(hint, "Plugins")
-		if idx < 0 {
-			ui.Text(c, hint).Grow(1).MinWidth(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-			return
-		}
-		ui.RichText(c).Grow(1).MinWidth(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Children(func() {
-			ui.Text(c, hint[:idx])
-			link := ui.Text(c.Key("prov-hint-link"), "Plugins").FontWeight(500).TextColor(p.Primary)
-			if link.Hovered() {
-				link.Underline()
-			}
-			if link.Clicked() {
-				// window.__almaPendingPluginCategory = 'provider'
-				a.a2St().pendingPluginCategory = "provider"
-				a.sw.tab, a.settingsTab = "plugins", "plugins"
-			}
-			ui.Text(c, hint[idx+len("Plugins"):])
-		})
+	b := ui.ButtonBase(c.Key("prov-hint")).Shrink(0).Height(sgRowH-sgStep12).Padding(0, sgCardPadX).AlignItems(ui.Center).
+		BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.6))
+	fg := p.MutedForeground
+	if b.Hovered() {
+		fg = p.Foreground
+	}
+	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	b.Children(func() {
+		ui.Text(c, i18n.T("settings.providers.morePlugins", "More in plugins")).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
 	})
+	if b.Clicked() {
+		// window.__almaPendingPluginCategory = 'provider'
+		a.a2St().pendingPluginCategory = "provider"
+		a.sw.tab, a.settingsTab = "plugins", "plugins"
+	}
 }
 
 // ---- ProviderLogo ----
@@ -879,7 +848,10 @@ func provLogo(c *ui.Context, p *theme.Palette, ptype, icon string, size float32,
 		}
 		ui.Box(c).Shrink(0).Size(size, size).Children(func() {
 			ui.Icon(c, svg).Size(size, size).TextColor(color)
-			// absolute -right-1 -top-1.5 text-[11px] font-bold leading-none
+			if svg == siProvBlocks || svg == siProvPlug {
+				return // says so by itself
+			}
+			// A brand's icon on a provider of the user's own: marked with a "*".
 			ui.Text(c, "*").Absolute().Right(-3.25).Top(-4.875).PassThrough().
 				FontSize(11).FontWeight(700).LineHeight(1).TextColor(p.Foreground.Alpha(0.45))
 		})
@@ -937,4 +909,31 @@ func (a *App) provServerBase(st *provState) string {
 // provCtx is a context for a write that should not hang the UI forever.
 func (a *App) provCtx(d time.Duration) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(a.ctx, d)
+}
+
+// The four groups of the list, in the order they stand.
+func (it provSideItem) group() int {
+	switch {
+	case it.inst != nil && it.inst.Enabled:
+		return provGroupOn
+	case it.here:
+		return provGroupHere
+	case it.ptype == "acp":
+		return provGroupAgents
+	}
+	return provGroupServices
+}
+
+// name is what the row says: the list keeps its agents together, so "(ACP)"
+// after each of them would only cut their names short.
+func (it provSideItem) name() string { return strings.TrimSuffix(it.label, " (ACP)") }
+
+// provGroupHead names a group of the list, in line with its rows' logos.
+func provGroupHead(c *ui.Context, p *theme.Palette, g int, first bool) {
+	top := float32(sgStep12)
+	if first {
+		top = sgTight
+	}
+	ui.Text(c, provT("settings.providersUi."+provGroupKeys[g])).Margin(top, sgStep8, sgTight, sgStep8).
+		FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 }

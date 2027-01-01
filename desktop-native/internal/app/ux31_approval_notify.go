@@ -140,6 +140,9 @@ func (a *App) qwNtDismissID(id string) {
 }
 
 func (a *App) ux31ThreadTitle(threadID string) string {
+	if who := a.persMainName(threadID); who != "" {
+		return who
+	}
 	for i := range a.threads {
 		if a.threads[i].ID == threadID {
 			if t := strings.TrimSpace(a.threads[i].Title); t != "" {

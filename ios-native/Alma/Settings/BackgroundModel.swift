@@ -16,7 +16,7 @@ enum BackgroundModel: String, Sendable {
     var group: String { self == .tool ? "toolModel" : "liveTranslation" }
 
     var title: String {
-        self == .tool ? String(localized: "Tool Model") : String(localized: "Model")
+        self == .tool ? String(localized: "Tool model") : String(localized: "Model")
     }
 
     /// The page's own title, away from the section that gives "Model" its
@@ -27,7 +27,7 @@ enum BackgroundModel: String, Sendable {
 
     /// The page's first row and the setting's value when none is set.
     var none: String {
-        self == .tool ? String(localized: "Automatic") : String(localized: "Tool Model")
+        self == .tool ? String(localized: "Automatic") : String(localized: "Tool model")
     }
 
     /// What PUT /api/settings sends: that one key, so the group's others

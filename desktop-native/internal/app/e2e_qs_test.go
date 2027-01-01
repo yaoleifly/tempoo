@@ -128,7 +128,7 @@ func TestE2EQuoteSelect(t *testing.T) {
 		// The link's text: its URL is in the source, not on screen.
 		{"link", "See ￼the selection docs before you change how quoting works."},
 		{"cjk", "我发现对话里的选中回复批注能力经常失效，需要参考桌面端的方案修复。"},
-		{"list", "￼Second list item with inline_code() and bold words"},
+		{"list", "Second list item with ￼inline_code()￼ and bold words"},
 		{"code", "func main() {\n    fmt.Println(\"quote me\")\n}"},
 		{"table", "alpha cell"},
 	} {

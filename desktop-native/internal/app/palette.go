@@ -649,6 +649,9 @@ func (a *App) paletteGroupsBuild(retro bool) []palGroup {
 		if it.win98 && !retro || it.needsWs && wsID == "" || it.needsThread && a.current == "" && (it.id != "action:side-chat" || a.ux34Parent() == "") {
 			continue
 		}
+		if it.id == "action:retry-turn" && a.retryTurnKind(a.current) == retryTurnNone {
+			continue // nothing was cut off
+		}
 		if sc := palHit(it.id, it.tr, it.kw, search); sc >= 0 { // ux27_palrank.go
 			acts = append(acts, palRow{value: it.id, kind: palAction, act: it})
 			actSc = append(actSc, sc)
@@ -891,6 +894,8 @@ func (a *App) paletteAction(it *paletteActionItem) {
 		a.ux28StepTurn(-1) // ux28_turnnav.go
 	case "action:next-turn":
 		a.ux28StepTurn(1)
+	case "action:retry-turn":
+		a.retryTurn(a.current, time.Now())
 	case "action:choose-theme":
 		a.th.req = true // themePicker opens it, knowing the mode
 	case "action:minesweeper":
@@ -912,17 +917,19 @@ func (a *App) paletteAction(it *paletteActionItem) {
 // native only, so not in palette_gen.go.
 func init() {
 	paletteActions = append(paletteActions,
-		paletteActionItem{id: "action:find-file", labelKey: "settings.keybindings.filePicker.label", label: "Find File",
+		paletteActionItem{id: "action:find-file", labelKey: "settings.keybindings.filePicker.label", label: "Find file",
 			keywords: []string{"file", "open", "find", "go to", "picker"}, icon: piFileCode, needsWs: true},
-		paletteActionItem{id: "action:project-search", labelKey: "settings.keybindings.projectSearch.label", label: "Search in Project",
+		paletteActionItem{id: "action:project-search", labelKey: "settings.keybindings.projectSearch.label", label: "Search in project",
 			keywords: []string{"search", "grep", "find", "contents", "project", "text"}, icon: piSearch, needsWs: true},
-		paletteActionItem{id: "action:regenerate-title", labelKey: "settings.keybindings.regenerateTitle.label", label: "Regenerate Title",
+		paletteActionItem{id: "action:regenerate-title", labelKey: "settings.keybindings.regenerateTitle.label", label: "Regenerate title",
 			keywords: []string{"title", "rename", "name", "regenerate", "thread"}, icon: piSparkles, needsThread: true},
-		paletteActionItem{id: "action:previous-turn", labelKey: "settings.keybindings.previousTurn.label", label: "Previous Turn",
+		paletteActionItem{id: "action:previous-turn", labelKey: "settings.keybindings.previousTurn.label", label: "Previous turn",
 			keywords: []string{"previous", "turn", "prompt", "message", "up", "jump", "timeline"}, icon: piChevronUp, needsThread: true},
-		paletteActionItem{id: "action:next-turn", labelKey: "settings.keybindings.nextTurn.label", label: "Next Turn",
+		paletteActionItem{id: "action:next-turn", labelKey: "settings.keybindings.nextTurn.label", label: "Next turn",
 			keywords: []string{"next", "turn", "prompt", "message", "down", "jump", "timeline"}, icon: piChevronDown, needsThread: true},
-		paletteActionItem{id: "action:choose-theme", labelKey: "settings.keybindings.themePicker.label", label: "Choose Theme",
+		paletteActionItem{id: "action:retry-turn", labelKey: "settings.keybindings.retryTurn.label", label: "Retry interrupted turn",
+			keywords: []string{"retry", "resend", "again", "continue", "resume", "regenerate", "interrupted", "failed", "f5"}, icon: luRotateCcw, needsThread: true},
+		paletteActionItem{id: "action:choose-theme", labelKey: "settings.keybindings.themePicker.label", label: "Choose theme",
 			keywords: []string{"theme", "color", "scheme", "appearance"}, icon: piPalette},
 		paletteActionItem{id: "action:legion", labelKey: "legion.title", label: "Legion",
 			keywords: []string{"legion", "squad", "team", "agents", "deploy", "orchestrate", "军团", "部队"}, icon: lgIFlag},

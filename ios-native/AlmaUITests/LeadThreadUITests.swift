@@ -48,6 +48,29 @@ final class LeadThreadUITests: XCTestCase {
         XCTAssertFalse(ask.exists)
     }
 
+    /// A try that went nowhere leaves the lead for good, once asked (X: @T_t__biu).
+    func testDeletesAThread() throws {
+        let app = launch(sheet: "lead", ["ALMA_DEV_LEAD_ASK": "none"])
+        let card = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Profile the cold start")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 20))
+        for _ in 0..<4 where !card.isHittable { app.swipeUp() }
+        card.press(forDuration: 1)
+        let item = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Delete")).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "the menu has no Delete")
+        sleep(1)
+        shot("lead-delete-menu")
+        item.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertTrue(alert.label.contains("Profile the cold start"), alert.label)
+        sleep(1)
+        shot("lead-delete-alert")
+        alert.buttons["Delete"].firstMatch.tap()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 10), "the deleted thread stays")
+        sleep(1)
+        shot("lead-deleted")
+    }
+
     func testOwnWords() throws {
         let app = launch(sheet: "thread", ["ALMA_DEV_LEAD_ASK": "multi"])
         XCTAssertTrue(app.otherElements["leadAsk"].firstMatch.waitForExistence(timeout: 20))

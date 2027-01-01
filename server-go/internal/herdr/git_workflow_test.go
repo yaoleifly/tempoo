@@ -68,6 +68,31 @@ func TestGitWorkflowFolderRollback(t *testing.T) {
 	}
 }
 
+// A chat that gets a worktree once (a board's card) leaves the workspace's
+// own choice for new chats as it is.
+func TestWorktreeOnce(t *testing.T) {
+	g := newFolderRig(t)
+	api := filepath.Join(g.shop, "api")
+	r := NewCallRouter(t.TempDir(), func(string, any, time.Duration) (any, error) {
+		return obj("workspace", obj("workspace_id", "w1")), nil
+	}, nil, func() (bool, bool) { return true, false }, func() *jsonx.Object { return obj() }, func() {})
+	for _, c := range []struct {
+		ask  *jsonx.Object
+		kept bool
+	}{{obj("once", true), false}, {obj(), true}} {
+		res, err := r.withWorktree("workspace.create", obj("cwd", api), c.ask, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p, _ := strAt(objOf(objOf(res).Val("worktree")), "path"); p == "" {
+			t.Errorf("no worktree: %s", js(objOf(res)))
+		}
+		if got, ok := r.Worktrees.Get("w1", api); (ok && got.On) != c.kept {
+			t.Errorf("ask %s: kept %+v, want on %v", js(c.ask), got, c.kept)
+		}
+	}
+}
+
 // A chat asked for in a worktree gets one by the settings.
 func TestGitWorkflowRoute(t *testing.T) {
 	g := newFolderRig(t)

@@ -7,7 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// Discord (fengweilin, Xiaomi 2106118C): "Restart to Update" spun and came
+// Discord (fengweilin, Xiaomi 2106118C): "Restart to update" spun and came
 // back to the version, and nothing was installed. Every way the session
 // install can end short of the new version has to reach the system
 // installer, except a prompt the user saw and cancelled.

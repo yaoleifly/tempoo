@@ -2557,23 +2557,34 @@ export function truncate(s: string, n: number): string {
 
 /** A line `alma send file|photo|widget …` prints in a herdr pane (bin/alma). */
 const RE_SENT_LINE = /^✅ Sent .+ to the user: (?:it shows in their Alma chat as a file they can open|their Alma chat draws it as a live widget)\.$/;
+/** The line right after it that says what the file is (a widget's title), when `alma send` was given one. */
+const RE_CAPTION_LINE = /^Caption: [ \t\r]*[^ \t\r\n]/;
 
 /**
  * truncate for what a call answered, keeping the lines `alma send` printed
- * past the cut: the chats show a sent file from its line, and one sent at the
- * end of a long build log was never shown.
+ * past the cut: the chats show a sent file from its line (and the caption's
+ * under it), and one sent at the end of a long build log was never shown.
  */
 export function truncateResult(s: string, n: number): string {
-    const out = truncate(s, n);
+    let out = truncate(s, n);
     if (out === s) return s;
     const cut = out.length - 2;
+    const lineStart = (end: number) => (end > 0 ? s.lastIndexOf('\n', end - 1) + 1 : 0);
+    const trimEnd = (line: string) => line.replace(/[ \t\r]+$/, '');
     // Half a line says nothing: from its start.
-    const rest = s.slice(s[cut] === '\n' ? cut : s.lastIndexOf('\n', cut - 1) + 1);
+    let from = s[cut] === '\n' ? cut + 1 : lineStart(cut);
+    // A caption cut away from the line of its file: both again, past the cut.
+    if (from > 0 && RE_CAPTION_LINE.test(s.slice(from))) {
+        const prev = lineStart(from - 1);
+        if (RE_SENT_LINE.test(trimEnd(s.slice(prev, from - 1)))) {
+            from = prev;
+            out = s.slice(0, Math.max(0, prev - 1)) + '\n…';
+        }
+    }
+    const rest = s.slice(from);
     if (!rest.includes('✅ Sent ')) return out;
-    const sent = rest
-        .split('\n')
-        .map((line) => line.replace(/[ \t\r]+$/, ''))
-        .filter((line) => RE_SENT_LINE.test(line));
+    const lines = rest.split('\n').map(trimEnd);
+    const sent = lines.filter((line, i) => RE_SENT_LINE.test(line) || (i > 0 && RE_CAPTION_LINE.test(line) && RE_SENT_LINE.test(lines[i - 1])));
     return [out, ...sent].join('\n');
 }
 

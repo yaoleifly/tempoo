@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 // The team tables on node:sqlite; better-sqlite3's transaction() is the
 // only call it lacks.
 const sqlite = new DatabaseSync(':memory:');
-const shim = Object.assign(sqlite, { transaction: (fn: () => void) => fn });
+const shim = Object.assign(sqlite, { transaction: (fn: () => void) => ({ immediate: fn }) });
 vi.mock('../database-sqlite', () => ({ databaseService: { getSqlite: () => shim } }));
 
 import * as svc from './service';

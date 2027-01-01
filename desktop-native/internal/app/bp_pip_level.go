@@ -127,6 +127,7 @@ func (a *App) bpPipSetChat(key string, v bool) {
 	}
 	chat[key] = v
 	a.settingsTree = next
+	a.redrawAll() // bpPipLevelFrame applies it
 	c := a.client
 	if c == nil {
 		return

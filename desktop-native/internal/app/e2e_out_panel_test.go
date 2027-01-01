@@ -99,8 +99,8 @@ func TestE2EOutPanel(t *testing.T) {
 			e.idle(800 * time.Millisecond) // the dock slides open; its content shows once it is there
 			e.until(t, "outputs panel", func() bool { return tt.HasText("index.html") })
 			outNoNestedTabs(t, e)
-			// Newest first: the Edit moved launch-notes.md up; it is picked.
-			for _, s := range []string{"launch-notes.md", "docs/report", "Today", "Attach", "+6", "app-1.0.zip", "listing.md", "docs/store"} {
+			// Newest first: the Edit moved launch-notes.md up.
+			for _, s := range []string{"launch-notes.md", "docs/report", "Today", "+6", "app-1.0.zip", "listing.md", "docs/store"} {
 				if !tt.HasText(s) {
 					t.Errorf("no %q in the panel: %s", s, strings.Join(tt.Texts(), " | "))
 				}
@@ -131,18 +131,12 @@ func TestE2EOutPanel(t *testing.T) {
 			}
 			e.idle(600 * time.Millisecond)
 			shot(t, tt, "out-files-"+scheme)
-			// Picking the other file moves its actions there.
-			// The chat's own Changed files card lists it too: the panel's row is the last.
-			all := tt.FindAll("index.html")
-			if len(all) == 0 {
-				t.Fatal("no index.html")
+			// A row's actions come with the pointer: Attach gives that file.
+			if outInPanel(e, px, "Attach") {
+				t.Error("a row's actions show without the pointer over it")
 			}
-			r := all[len(all)-1]
-			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-			e.idle(300 * time.Millisecond)
-			// The picked row's actions are its own: Attach gives that file.
-			r = e.find(t, "Attach")
-
+			outHover(e, "index.html")
+			r := outPickerAt(t, e, px, "Attach")
 			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 			e.idle(300 * time.Millisecond)
 			hs := e.a.hdcSt()
@@ -155,7 +149,23 @@ func TestE2EOutPanel(t *testing.T) {
 			if len(opened) != 1 || opened[0] != "/Users/me/alma/docs/report/index.html" {
 				t.Errorf("opened %v", opened)
 			}
-			shot(t, tt, "out-picked-"+scheme)
+			outHover(e, "index.html")
+			shot(t, tt, "out-hover-"+scheme)
+			// None of the files is on this computer anymore, as when an agent
+			// removed its worktree: a click shows what the chat wrote, the
+			// edit made to it included.
+			r = outPickerAt(t, e, px, "launch-notes.md")
+			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+			e.idle(600 * time.Millisecond)
+			for _, s := range []string{"This file isn't there anymore. Below is what this chat wrote.", "Next: a follow-up survey", "Launch notes"} {
+				if !strings.Contains(strings.Join(tt.Texts(), "\n"), s) {
+					t.Errorf("no %q for a file that is gone: %s", s, strings.Join(tt.Texts(), " | "))
+				}
+			}
+			shot(t, tt, "out-gone-"+scheme)
+			r = outPickerAt(t, e, px, "Back")
+			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+			e.idle(300 * time.Millisecond)
 			// Two subagents: the picker beside the heading, the chat's own
 			// outputs first; picking one shows what that subagent wrote, in
 			// the same place, and Main brings the chat's back.
@@ -184,6 +194,16 @@ func TestE2EOutPanel(t *testing.T) {
 			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 			e.until(t, "the chat's own outputs again", func() bool { return outInPanel(e, px, "launch-notes.md") })
 		})
+	}
+}
+
+// outHover puts the pointer over the panel's row of a file: the chat's own
+// Changed files card lists it too, the panel's is the last.
+func outHover(e *hdcE2E, name string) {
+	if all := e.tt.FindAll(name); len(all) > 0 {
+		r := all[len(all)-1]
+		e.tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		e.idle(300 * time.Millisecond)
 	}
 }
 

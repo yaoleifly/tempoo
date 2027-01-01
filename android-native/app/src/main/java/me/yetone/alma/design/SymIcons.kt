@@ -341,8 +341,8 @@ internal object SymIcons {
     val GitMerge: ImageVector by lazy { icon("git-merge") { s("M15 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0M3 6a3 3 0 1 0 6 0a3 3 0 1 0-6 0M6 21V9a9 9 0 0 0 9 9") } }
     val Gauge: ImageVector by lazy { icon("gauge") { s("M12 14l4-4M3.34 19a10 10 0 1 1 17.32 0") } }
     val Pause: ImageVector by lazy { icon("pause") { s("M14 4h4v16h-4zM6 4h4v16H6z") } }
-    /** SF `play.fill`: a solid triangle with softened corners, pointing right. */
-    val PlayFill: ImageVector by lazy { icon("PlayFill") { f("M7 4.75L7 19.25A1.15 1.15 0 0 0 8.74 20.24L20.6 13A1.15 1.15 0 0 0 20.6 11L8.74 3.76A1.15 1.15 0 0 0 7 4.75Z") } }
+    /** SF `play.fill`: a solid triangle with softened corners, pointing right, optically centered in 24x24. */
+    val PlayFill: ImageVector by lazy { icon("PlayFill") { f("M6.1 4.75L6.1 19.25A1.15 1.15 0 0 0 7.84 20.24L19.7 13A1.15 1.15 0 0 0 19.7 11L7.84 3.76A1.15 1.15 0 0 0 6.1 4.75Z") } }
     /** SF `bubble.left.and.text.bubble.right.fill`: the front bubble filled. */
     val MessagesSquareFill: ImageVector by lazy { icon("MessagesSquareFill") { f("M16.775 4L16.735 3.536L16.575 2.966L16.35 2.524L16.09 2.175L15.779 1.871L15.287 1.542L14.828 1.352L14.404 1.255L14 1.225L3.813 1.232L3.382 1.295L3.114 1.371L2.713 1.542L2.394 1.738L2.017 2.06L1.619 2.576L1.352 3.172L1.232 3.813L1.225 14.286L1.281 14.682L1.475 15.107L1.803 15.459L2.213 15.683L2.687 15.769L3.003 15.74L3.305 15.644L3.58 15.487L3.76 15.336L6.033 13.069L6.272 12.909L6.542 12.809L6.843 12.775L14.187 12.768L14.464 12.735L14.886 12.629L15.287 12.458L15.606 12.262L15.983 11.94L16.381 11.424L16.629 10.886L16.745 10.404L16.775 10Z"); s("M20 9A2 2 0 0 1 22 11L22 21.286A0.71 0.71 0 0 1 20.788 21.788L18.586 19.586A2 2 0 0 0 17.172 19L10 19A2 2 0 0 1 8 17L8 16") } }
     val MessageSquareCheck: ImageVector by lazy { icon("message-square-check") { s("M22 17A2 2 0 0 1 20 19L6.828 19A2 2 0 0 0 5.414 19.586L3.212 21.788A0.7 0.7 0 0 1 2 21.286L2 5A2 2 0 0 1 4 3L20 3A2 2 0 0 1 22 5ZM9 11L11 13L15 9") } }
@@ -352,4 +352,5 @@ internal object SymIcons {
     val ShieldCheck: ImageVector by lazy { icon("shield-check") { s("M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1zM9 12l2 2 4-4") } }
     val ShieldHalf: ImageVector by lazy { icon("shield-half") { s("M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1zM12 22V2") } }
     val ShieldOff: ImageVector by lazy { icon("shield-off") { s("m2 2 20 20M5 5a1 1 0 0 0-1 1v7c0 5 3.5 7.5 7.67 8.94a1 1 0 0 0 .67.01c2.35-.82 4.48-1.97 5.9-3.71M9.309 3.652A12.252 12.252 0 0 0 11.24 2.28a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1v7a9.784 9.784 0 0 1-.08 1.264") } }
+    val Eye: ImageVector by lazy { icon("eye") { s("M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z") } }
 }

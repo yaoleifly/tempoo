@@ -109,7 +109,6 @@ struct LeadHandOffSheet: View {
                                 .tag(Optional(c.id))
                         }
                     }
-                    .tint(Theme.Text.secondary)
                 }
             }
             Section {
@@ -118,7 +117,7 @@ struct LeadHandOffSheet: View {
             }
             if agent != "alma" {
                 Section {
-                    DisclosureGroup(String(localized: "Advanced"), isExpanded: $advanced) {
+                    FoldRow("Advanced", isExpanded: $advanced) {
                         TextField(String(localized: "lead.handoff.folder", defaultValue: "Folder"), text: $folder)
                             .font(.callout.monospaced())
                             .textInputAutocapitalization(.never)

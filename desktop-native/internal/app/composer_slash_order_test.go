@@ -12,8 +12,9 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
-// Saved prompts are listed above the agent's commands, the plugins' and the
-// skills, without taking Enter from a command or a skill the user typed.
+// Skills lead the "/" menu in their own section above Commands and Prompts,
+// with "All skills" folding long lists when browsing "/", while typing an
+// exact command or skill name still promotes it to row 0 so Enter runs it.
 func TestCmpSlashPromptsLead(t *testing.T) {
 	a, ts := liveApp()
 	a.cmpInit()
@@ -31,21 +32,19 @@ func TestCmpSlashPromptsLead(t *testing.T) {
 	}
 
 	for search, want := range map[string][]string{
-		"":         {"/prompts:notes", "/prompts:review PR", "/prompts:diff notes", "/prompts:lint fixes", "/review", "/init", "/pr-comments", "/lint.run", "/diff", "/skills:pdf"},
-		"rev":      {"/prompts:review PR", "/review", "/prompts:notes"},
+		"rev":      {"/review", "/prompts:review PR", "/prompts:notes"},
 		"review":   {"/review", "/prompts:review PR", "/prompts:notes"},
 		"Review":   {"/review", "/prompts:review PR", "/prompts:notes"},
 		"pd":       {"/skills:pdf", "/prompts:notes"},
 		"prompts:": {"/prompts:notes", "/prompts:review PR", "/prompts:diff notes", "/prompts:lint fixes"},
-		// Every prompt's label has "pr" in it: that is no match by name.
-		"pr": {"/prompts:review PR", "/pr-comments", "/prompts:notes", "/prompts:diff notes", "/prompts:lint fixes"},
+		"pr":       {"/pr-comments", "/prompts:review PR", "/prompts:notes", "/prompts:diff notes", "/prompts:lint fixes"},
 		// A plugin's command is typed by its ID, not by its title.
 		"diff": {"/diff", "/prompts:diff notes", "/prompts:review PR"},
-		"lint": {"/prompts:lint fixes", "/lint.run"},
+		"lint": {"/lint.run", "/prompts:lint fixes"},
 	} {
 		var got []string
 		for _, it := range a.cmpSlashRefresh("t1", "/"+search).items {
-			if it.kind != cmpSlashBuiltIn {
+			if it.kind != cmpSlashBuiltIn && !cmpSlashIsMore(it.kind) {
 				got = append(got, it.label)
 			}
 		}
@@ -54,15 +53,21 @@ func TestCmpSlashPromptsLead(t *testing.T) {
 		}
 	}
 
+	// On empty "/", Skills come FIRST, followed by Commands, then Prompts.
+	s0 := a.cmpSlashRefresh("t1", "/")
+	if len(s0.items) == 0 || s0.items[0].label != "/skills:pdf" {
+		t.Errorf("empty / first row = %q, want /skills:pdf", s0.items[0].label)
+	}
+
+	// Typing an exact built-in command ("/compact") still puts it first.
+	if it := a.cmpSlashRefresh("t1", "/compact").items[0]; it.label != "/compact" {
+		t.Errorf("/compact first row = %q, want /compact", it.label)
+	}
+
 	// The row picked out with the arrow keys is not carried to another query.
 	a.cmpSlashRefresh("t1", "/revie").sel = 1
 	if s := a.cmpSlashRefresh("t1", "/review"); s.items[s.sel].label != "/review" {
 		t.Errorf("/review picks out %s, want /review", s.items[s.sel].label)
-	}
-
-	// The chat's own commands stay on top, where they were.
-	if it := a.cmpSlashRefresh("t1", "/").items[0]; it.label != "/compact" {
-		t.Errorf("the first row is %s, want /compact", it.label)
 	}
 }
 

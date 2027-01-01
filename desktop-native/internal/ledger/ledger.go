@@ -152,12 +152,12 @@ func IsFreshThreadEntrySnapshot(snapshotThreadID, expectedThreadID string, fetch
 	return expectedThreadID != "" && snapshotThreadID == expectedThreadID && fetchRequestedAt != nil && *fetchRequestedAt > entryFence
 }
 
-// IsGenuineEntryFetch: a fresh entry fetch not already folded in.
+// IsGenuineEntryFetch: a fresh entry fetch newer than any fetch already folded in.
 func IsGenuineEntryFetch(snapshotThreadID, expectedThreadID string, fetchRequestedAt *int64, entryFence int64, lastApplied *int64) bool {
 	if !IsFreshThreadEntrySnapshot(snapshotThreadID, expectedThreadID, fetchRequestedAt, entryFence) {
 		return false
 	}
-	return lastApplied == nil || *fetchRequestedAt != *lastApplied
+	return lastApplied == nil || *fetchRequestedAt > *lastApplied
 }
 
 // Application is how to fold an incoming thread object into live state.

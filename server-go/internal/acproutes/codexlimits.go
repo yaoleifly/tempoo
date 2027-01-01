@@ -95,7 +95,7 @@ func askCodexLimits(in io.Writer, out io.Reader) (*jsonx.Object, error) {
 						return nil, err
 					}
 				case id == 2 && res != nil:
-					if l := codexOwnLimits(res); l != nil {
+					if l := CodexOwnLimits(res); l != nil {
 						return l, nil
 					}
 					return nil, errString("codex: no limits in the answer")
@@ -111,8 +111,8 @@ func askCodexLimits(in io.Writer, out io.Reader) (*jsonx.Object, error) {
 	}
 }
 
-// codexOwnLimits is the plan's own allowance, not one model's.
-func codexOwnLimits(res *jsonx.Object) *jsonx.Object {
+// CodexOwnLimits is the plan's own allowance, not one model's.
+func CodexOwnLimits(res *jsonx.Object) *jsonx.Object {
 	l, _ := res.Val("rateLimits").(*jsonx.Object)
 	if l != nil {
 		if id, _ := l.Val("limitId").(string); id == "" || strings.EqualFold(id, "codex") {

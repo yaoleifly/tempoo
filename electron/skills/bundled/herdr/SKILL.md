@@ -19,7 +19,7 @@ Drive herdr only with `alma herdr`. It works from here, from any conversation, o
 
 Whenever a reply of yours mentions a herdr chat — you handed it work, you asked how it is doing, you report what it did or that it finished, or you only name its pane id — the same turn must give the user that chat's card. The user can't see what a pane id like `w2:p7` points to: an id without its card tells them nothing and they can't tap it.
 
-- `alma herdr new` and `alma herdr send` already print the card for the chat they used. For any other chat you mention, run `alma herdr card --pane <pane>` (add `--computer <name>` for a chat on another computer) in the same turn, before you reply.
+- `alma herdr new`, `alma herdr send`, and `alma herdr handoff` already print the card for the chat they used. For any other chat you mention, run `alma herdr card --pane <pane>` (add `--computer <name>` for a chat on another computer) in the same turn, before you reply.
 - One card per chat. Mention three chats, give three cards; a chat whose card this turn already printed needs no second one.
 - `alma herdr card` only prints the card. It sends nothing to the chat and doesn't touch it, so it works while the chat is `working` or `blocked`. A busy chat is never a reason to skip its card.
 - If `card` says the chat is gone (`not_found`: it was closed), say in words that it was closed. Don't give its bare pane id instead.
@@ -78,7 +78,21 @@ alma herdr card --pane w2:p7      # busy or not; sends nothing to the chat
 
 It prints the same kind of line (`✅ Herdr chat: <pane> [<agent>] in "<workspace>" — <tab>`), and Alma shows it as the same card that opens the chat. Add `--computer <name>` for a chat on another computer. Use it whenever you point the user at an existing chat: "it's still running there", "that's the chat that has it", the result of `alma herdr chats` they asked about, a chat you report on. That is the rule at the top: every chat a reply mentions gets its card.
 
-If the command also says you'll be told when it stops (the personal agent's tasks), you follow the chat: each time it stops you get its last reply and anything waiting on its screen. A chat that stops has not necessarily finished: it may be asking a question or waiting for a go-ahead. Don't tell the user it's done unless the task is done the way the user counts it: for code, merged (not a branch, not an open PR), and released with the release checked when the user ships their work. Until then, send the chat its next step. Answer it for the user when you can; ask the user only what only they can decide.
+If the command also says you'll be told when it stops (the personal agent's and bots' tasks), you follow the chat: each time it stops you get its last reply and anything waiting on its screen. A chat that stops has not necessarily finished: it may be asking a question or waiting for a go-ahead. Don't tell the user it's done unless the task is done the way the user counts it: for code, merged (not a branch, not an open PR), and released with the release checked when the user ships their work. Until then, send the chat its next step. Answer it for the user when you can; ask the user only what only they can decide.
+
+### Failover & Handoff when an agent hits a limit, logs out, or is banned
+
+When a followed herdr chat cannot continue because its coding agent hit a long usage limit (weekly/monthly, unknown reset, or >15 min wait), was logged out (`Not logged in`), was banned/suspended, or ran out of billing credits, Alma automatically hands the task off to the best available backup login (same agent's alternate account first, then other installed coding agents with remaining quota) and transfers the watch silently so the task finishes instead of stalling. Short resettable limits (≤15 min with auto-resume enabled) wait for auto-resume first.
+
+You can also inspect backup candidates or trigger a handoff yourself:
+
+```bash
+alma herdr candidates --pane w2:p7                                       # ranked available backup agents/accounts & remaining quota
+alma herdr handoff --pane w2:p7                                          # auto-pick the top available backup and transfer the watch
+alma herdr handoff --pane w2:p7 --to codex [--account <id|name>] "…"     # hand off to a specific agent/account
+```
+
+`alma herdr handoff` summarizes the old chat's progress, opens the replacement chat in the same workspace/folder, transfers the active follow watch (cancelling any pending usage-limit retry on the old pane), and prints the new chat's card.
 
 The chat stays followed until you run `alma herdr follow --pane <pane> --stop` once it is over; one that sits still after a stop is checked on again. A chat you didn't start with `alma herdr new`/`send` (one that already had the work) is followed only after `alma herdr follow --pane <pane> "<the task, and what done means>"`. `alma herdr chats` marks followed chats `[followed]`.
 

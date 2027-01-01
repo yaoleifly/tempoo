@@ -86,6 +86,7 @@ private struct FileLinkSheet: View {
     @State private var source: SentFileSource?
     @State private var failure: String?
     @State private var shared: ExportedFiles?
+    @State private var item: SentDownload?
 
     private var name: String { (path as NSString).lastPathComponent }
 
@@ -112,6 +113,13 @@ private struct FileLinkSheet: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     Spinner(size: .small)
+                        .overlay(alignment: .top) {
+                            Text(item?.note ?? "")
+                                .font(.footnote.monospacedDigit())
+                                .foregroundStyle(Theme.Text.secondary)
+                                .fixedSize()
+                                .offset(y: 32)
+                        }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -130,21 +138,32 @@ private struct FileLinkSheet: View {
 
     private func load() async {
         guard source == nil else { return }
-        guard let backend = app?.backend(on: nil), let route = AlmaAPI.backendImagePath(for: path) else {
+        guard let app, let route = AlmaAPI.backendImagePath(for: path) else {
             failure = String(localized: "Not connected to your computer.")
             return
         }
+        let downloads = SentDownloads.shared
+        let item = downloads.start(name: name, route: route, on: nil, in: app)
+        self.item = item
+        let run = item.run
+        // Closed before it is here: held, and the link goes on with it next time.
+        let file = await withTaskCancellationHandler { await run?.value } onCancel: {
+            Task { @MainActor in downloads.pause(item) }
+        }
+        guard !Task.isCancelled else { return }
+        guard let file else {
+            failure = item.error ?? String(localized: "Connection lost")
+            return
+        }
         do {
-            let data = try await HerdrSent.fetch(backend, route: route)
-            let got = SentFileSource(name: name, data: data)
-            if ChatFilePart.isVideoName(name), let file = try? got.copy() {
+            let got = try SentFileSource(file: file)
+            if ChatFilePart.isVideoName(name) {
                 close()
                 try? await Task.sleep(for: .milliseconds(350))
                 FullScreenVideo.present(file)
                 return
             }
             source = got
-        } catch is CancellationError {
         } catch {
             failure = error.localizedDescription
         }

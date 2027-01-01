@@ -193,6 +193,28 @@ func TestRunnerEvicts(t *testing.T) {
 	}
 }
 
+// Warm loads a model whose files are here, once, and leaves it to the idle
+// sweep; a model that is not downloaded is left alone.
+func TestRunnerWarm(t *testing.T) {
+	t.Setenv("ALMA_NODE_LOCAL_EMBED", "")
+	cache := t.TempDir()
+	c := &clock{now: time.Unix(1e9, 0)}
+	r := c.runner(cache)
+	r.Warm(e5)
+	if r.Loaded(e5) || len(r.failed) != 0 {
+		t.Fatal("a model with no files")
+	}
+	place(t, cache, e5)
+	r.Warm(e5)
+	gm := r.loaded[e5]
+	if gm == nil || !r.armed {
+		t.Fatalf("loaded %v, sweep armed %v", r.loaded, r.armed)
+	}
+	if _, err := r.Embed(context.Background(), e5, "x"); err != nil || r.loaded[e5] != gm {
+		t.Fatalf("loaded again: %v", err)
+	}
+}
+
 // A text the loaded model has just embedded is answered from memory, also
 // to one that waited while it was embedded; the answer is the caller's own.
 func TestRunnerKeepsItsLatestAnswers(t *testing.T) {

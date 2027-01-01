@@ -63,7 +63,7 @@ class ComputerRowTest {
         rule.onNodeWithText(name).performClick()
         rule.waitForIdle()
         shot("computer-row-menu")
-        rule.onNodeWithText(L10n.tr("Add a Device")).assertExists("the name opened no menu")
+        rule.onNodeWithText(L10n.tr("Add a device")).assertExists("the name opened no menu")
     }
 
     private fun shot(name: String) {

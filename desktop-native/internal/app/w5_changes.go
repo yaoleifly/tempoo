@@ -117,8 +117,7 @@ func (a *App) w5ChangedList(c *ui.Context, p *theme.Palette, id string, files []
 	if !a.hdcChangedAll[key] && len(files) > hdcChangedFold+1 {
 		shown = files[:hdcChangedFold]
 	}
-	line := p.Border.Alpha(.7)
-	ui.Column(c.Key("w5changed")).Margin(16.3, 0, 0, 0).AlignSelf(ui.Stretch).Radius(10).Border(1, line).Clip().Children(func() {
+	replySurface(c.Key("w5changed"), p).Children(func() {
 		label := msgPlural("chat.endResource.filesChanged", "{{count}} file changed", "{{count}} files changed", len(files))
 		h := ui.ButtonBase(c.Key("head")).FillWidth().Height(32).Padding(0, 11.375, 0, 9.75).Gap(6.5).AlignItems(ui.Center).Justify(ui.Start).
 			Label(label).Expanded(!folded)
@@ -138,7 +137,7 @@ func (a *App) w5ChangedList(c *ui.Context, p *theme.Palette, id string, files []
 		if folded {
 			return
 		}
-		ui.Box(c).FillWidth().Height(1).Background(line)
+		ui.Box(c).FillWidth().Height(1).Background(p.Border.Alpha(.75))
 		for i := range shown {
 			a.w5ChangedRow(c, p, key, &shown[i], ws)
 		}

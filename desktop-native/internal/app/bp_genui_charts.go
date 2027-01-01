@@ -26,12 +26,11 @@ type bpgPie struct {
 	tips  []string
 }
 
-// bpgBar is a bar chart's geometry and labels, derived once per input.
+// bpgBar is a bar chart's scale and labels, derived once per input.
 type bpgBar struct {
-	ticks          [6]string
-	barW           float32
-	xs, ys, hs     []float32
-	labels, values []string
+	ticks  [6]string // from 0 up
+	hs     []float32
+	values []string
 }
 
 // bpgPieOf derives slices as PieChart does: clockwise from the top.
@@ -56,16 +55,15 @@ func bpgPieOf(in *bpgInput) *bpgPie {
 	return pg
 }
 
-// The bar chart's fixed SVG frame: 500×250, padding t20 r20 b50 l60.
+// The bar chart's plot: five steps of 36 over the baseline.
 const (
-	bpgBarW, bpgBarH   = 500, 250
-	bpgPadT, bpgPadL   = 20, 60
-	bpgPlotW, bpgPlotH = 420, 180
-	bpgBarGap          = 8
+	bpgPlotStep = 36
+	bpgPlotH    = 5 * bpgPlotStep
+	bpgTickH    = 13
+	bpgBarMaxW  = 56
 )
 
 func bpgBarOf(in *bpgInput) *bpgBar {
-	n := len(in.data)
 	maxV := 0.0
 	for _, d := range in.data {
 		maxV = math.Max(maxV, d.value)
@@ -74,74 +72,52 @@ func bpgBarOf(in *bpgInput) *bpgBar {
 	if niceMax == 0 || math.IsNaN(niceMax) {
 		niceMax = 5
 	}
-	b := &bpgBar{barW: float32(math.Max(10, (bpgPlotW-bpgBarGap*float64(n-1))/float64(n)))}
+	b := &bpgBar{}
 	for i := range b.ticks {
 		b.ticks[i] = bpgNum(math.Round(niceMax / 5 * float64(i)))
 	}
-	for i, d := range in.data {
-		h := float32(d.value / niceMax * bpgPlotH)
-		b.xs = append(b.xs, bpgPadL+float32(i)*(b.barW+bpgBarGap))
-		b.ys = append(b.ys, bpgPadT+bpgPlotH-h)
-		b.hs = append(b.hs, h)
-		l := d.label
-		if _, more := clipChars(l, 10); more {
-			l, _ = clipChars(l, 9)
-			l += "…"
-		}
-		b.labels = append(b.labels, l)
+	for _, d := range in.data {
+		b.hs = append(b.hs, max(0, float32(d.value/niceMax*bpgPlotH)))
 		b.values = append(b.values, d.text)
 	}
 	return b
 }
 
-// bpgGrid is the bar chart's gridlines: currentColor at 0.1, dashed 4 4
-// but the baseline.
-var bpgGrid = func() *ui.SVG {
-	s := `<svg xmlns="http://www.w3.org/2000/svg" width="500" height="250" viewBox="0 0 500 250">`
-	for i := 0; i <= 5; i++ {
-		y := bpgPadT + bpgPlotH - i*36
-		dash := ` stroke-dasharray="4 4"`
-		if i == 0 {
-			dash = ""
-		}
-		s += fmt.Sprintf(`<line x1="60" y1="%d" x2="480" y2="%d" stroke="currentColor" stroke-opacity="0.1"%s/>`, y, y, dash)
-	}
-	svg, _ := ui.ParseSVG([]byte(s + `</svg>`))
-	return svg
-}()
-
-// bpgCard is the charts' card: my-3 rounded-xl border-border/60
-// bg-background p-6 shadow-sm, with the mb-4 title and description.
-func bpgCard(c *ui.Context, p *theme.Palette, in *bpgInput, maxW float32, body func()) {
-	e := ui.Column(c).Margin(9.75, 0).Padding(19.5).Radius(12.125).Border(1, p.Border.Alpha(0.6)).
-		Background(p.Background).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.1))
-	if maxW > 0 {
-		e = e.MaxWidth(maxW)
-	}
+// bpgCard is a chart in the reply: its title and what it shows, in the
+// reply's type, then the chart, all from the text's left edge. No frame, as
+// an embedded page has none (bpCardFrame).
+func bpgCard(c *ui.Context, p *theme.Palette, in *bpgInput, body func()) {
+	e := ui.Column(c).FillWidth().Gap(chatBlock)
 	e.Children(func() {
-		ui.Column(c).Margin(0, 0, 13, 0).Children(func() {
-			ui.Text(c, in.title).FontSize(14.625).LineHeight(22.75 / 14.625).FontWeight(700).TextColor(p.Foreground)
-			ui.Text(c, in.desc).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-		})
+		if in.title != "" || in.desc != "" {
+			ui.Column(c).FillWidth().Gap(chatTight).Children(func() {
+				if in.title != "" {
+					bpgTitle(c, p, in.title)
+				}
+				if in.desc != "" {
+					bpgDesc(c, p, in.desc)
+				}
+			})
+		}
 		if len(in.data) == 0 {
-			ui.Text(c, i18n.T("common.noData", "No data available")).Padding(26, 0).FontSize(13).LineHeight(1.4).
-				TextColor(p.MutedForeground).TextAlign(ui.Center)
+			ui.Text(c, i18n.T("common.noData", "No data available")).FontSize(msgProseCodeSize).LineHeight(msgProseCodeLine).
+				TextColor(p.MutedForeground)
 			return
 		}
 		body()
 	})
 }
 
-// bpChartPie is PieChart: a 240 box with the r=100 disc, the slice under
-// the pointer as its tooltip, then the two-column legend.
+// bpChartPie is PieChart: the r=100 disc, the slice under the pointer as
+// its tooltip, with the legend beside it, or under it in a narrow chat.
 func bpChartPie(c *ui.Context, p *theme.Palette, in *bpgInput) {
-	bpgCard(c, p, in, 416, func() {
+	bpgCard(c, p, in, func() {
 		if in.pie == nil {
 			in.pie = bpgPieOf(in)
 		}
 		pg := in.pie
-		ui.Row(c).Justify(ui.Center).Children(func() {
-			ui.Box(c).Size(240, 240).Shrink(0).Padding(20).Children(func() {
+		ui.Row(c).FillWidth().Wrap().Gap(2 * chatBlock).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Size(200, 200).Shrink(0).Children(func() {
 				disc := ui.Box(c).Size(200, 200).Radius(100).ConicGradient(ui.ConicGradient{Stops: pg.stops})
 				if x, y, ok := disc.PointerPosition(); ok {
 					dx, dy := float64(x-100), float64(y-100)
@@ -159,83 +135,83 @@ func bpChartPie(c *ui.Context, p *theme.Palette, in *bpgInput) {
 					}
 				}
 			})
-		})
-		ui.Column(c).Margin(13, 0, 0, 0).Gap(6.5).Children(func() {
-			for r := 0; r < len(in.data); r += 2 {
-				ui.Row(c.Key(r)).Gap(6.5).Children(func() {
-					for i := r; i < r+2; i++ {
-						cell := ui.Row(c.Key(i)).Grow(1).Basis(0).MinWidth(0).Gap(6.5).AlignItems(ui.Center)
-						if i >= len(in.data) {
-							cell.Children(func() {})
-							continue
-						}
-						cell.Children(func() {
-							ui.Box(c).Size(9.75, 9.75).Shrink(0).Radius(4.125).Background(bpgChartColors[i%len(bpgChartColors)])
-							ui.Text(c, in.data[i].label).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
-								SingleLine().MinWidth(0).Ellipsis("…")
-						})
-					}
-				})
-			}
+			ui.Column(c).MinWidth(0).Shrink(1).Gap(chatStep).Children(func() {
+				for i := range in.data {
+					ui.Row(c.Key(i)).MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
+						ui.Box(c).Size(9, 9).Shrink(0).Radius(3).Background(bpgChartColors[i%len(bpgChartColors)])
+						ui.Text(c, in.data[i].label).FontSize(msgProseCodeSize).LineHeight(msgProseCodeLine).TextColor(p.Foreground).
+							SingleLine().MinWidth(0).Ellipsis("…")
+					})
+				}
+			})
 		})
 	})
 }
 
-// bpChartBar is BarChart: the fixed 500×250 plot centred in the card, the
-// hovered bar at 0.85 opacity with its value in a tooltip above it.
+// bpChartBar is BarChart: as wide as the text around it, the values up its
+// left edge, a hairline for each. The bar under the pointer goes to 0.85
+// with its value over it.
 func bpChartBar(c *ui.Context, p *theme.Palette, in *bpgInput) {
-	bpgCard(c, p, in, 0, func() {
+	bpgCard(c, p, in, func() {
 		if in.bar == nil {
 			in.bar = bpgBarOf(in)
 		}
 		b := in.bar
-		ui.Row(c).Justify(ui.Center).Clip().Children(func() {
-			plot := ui.Box(c).Size(bpgBarW, bpgBarH).Shrink(0)
-			hit := -1
-			if x, y, over := plot.PointerPosition(); over {
-				for i := range b.xs {
-					if x >= b.xs[i] && x <= b.xs[i]+b.barW && y >= min(b.ys[i], bpgPadT+bpgPlotH) && y <= bpgPadT+bpgPlotH+20 {
-						hit = i
-						break
+		tick := func(s string) ui.Element {
+			return ui.Text(c, s).FontSize(11).LineHeight(bpgTickH / 11.).TextColor(p.MutedForeground).SingleLine()
+		}
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
+			ui.Column(c.Key("ticks")).Shrink(0).AlignItems(ui.End).Gap(bpgPlotStep - bpgTickH).Children(func() {
+				for i := len(b.ticks) - 1; i >= 0; i-- {
+					tick(b.ticks[i])
+				}
+			})
+			// Each value is centred on its line.
+			ui.Column(c.Key("plot")).Grow(1).Basis(0).MinWidth(0).Gap(chatStep).Padding(bpgTickH/2, 0, 0, 0).Children(func() {
+				hit := -1
+				ui.Box(c.Key("bars")).FillWidth().Height(bpgPlotH).Children(func() {
+					for i := range b.ticks {
+						ui.Box(c.Key(i)).Absolute().Left(0).Right(0).Top(bpgPlotH - float32(i)*bpgPlotStep).Height(1).
+							Background(p.Border.Alpha(.6 + .4*boolf(i == 0)))
 					}
-				}
-			}
-			if hit >= 0 {
-				plot = plot.Cursor(ui.CursorPointer)
-			}
-			plot.Children(func() {
-				ui.Image(c, bpgGrid).Absolute().Left(0).Top(0).Size(bpgBarW, bpgBarH).TextColor(p.Foreground)
-				for i, t := range b.ticks {
-					y := float32(bpgPadT + bpgPlotH - i*36)
-					ui.Text(c.Key(i), t).Absolute().Right(bpgBarW - 52).Top(y - 6.5).FontSize(11).LineHeight(13.0 / 11).
-						TextColor(p.MutedForeground).SingleLine()
-				}
-				for i := range b.xs {
-					col := bpgChartColors[i%len(bpgChartColors)]
-					if b.hs[i] > 0 {
-						op := float32(1)
-						if i == hit {
-							op = 0.85
+					ui.Row(c.Key("row")).Absolute().Left(0).Right(0).Top(0).Height(bpgPlotH).Gap(8).AlignItems(ui.Stretch).Children(func() {
+						for i, h := range b.hs {
+							cell := ui.Column(c.Key(i)).Grow(1).Basis(0).MinWidth(0).Justify(ui.End).AlignItems(ui.Center)
+							over := cell.Hovered()
+							if over {
+								hit = i
+							}
+							cell.Children(func() {
+								if h <= 0 {
+									return
+								}
+								r := min(4, h/2)
+								ui.Box(c.Key("bar")).FillWidth().MaxWidth(bpgBarMaxW).Height(h).Radius(r, r, 0, 0).
+									Background(bpgChartColors[i%len(bpgChartColors)]).Opacity(1 - .15*boolf(over))
+							})
 						}
-						ui.Box(c.Key(100+i)).Absolute().Left(b.xs[i]).Top(b.ys[i]).Size(b.barW, b.hs[i]).
-							Radius(min(4, b.hs[i]/2, b.barW/2)).Background(col).Opacity(op)
+					})
+					if hit >= 0 {
+						ui.Row(c.Key("tip")).Absolute().Left(0).Right(0).Top(max(0, bpgPlotH-b.hs[hit]-26)).Gap(8).Children(func() {
+							for i := range b.hs {
+								ui.Row(c.Key(i)).Grow(1).Basis(0).MinWidth(0).Justify(ui.Center).Children(func() {
+									if i != hit {
+										return
+									}
+									ui.Text(c, b.values[i]).FontSize(11).LineHeight(16./11).FontWeight(500).Padding(3, 8).Radius(5).Shrink(0).
+										Background(p.Foreground).TextColor(p.Background).SingleLine()
+								})
+							}
+						})
 					}
-					cx := b.xs[i] + b.barW/2
-					ui.Text(c.Key(200+i), b.labels[i]).Absolute().Left(cx - 60).Width(120).Top(bpgPadT + bpgPlotH + 6).
-						FontSize(11).LineHeight(13.0 / 11).TextColor(p.MutedForeground).TextAlign(ui.Center).SingleLine()
-				}
-				if hit >= 0 {
-					// The SVG asks for hsl(var(--popover)) and hsl(var(--border)),
-					// which Electron's hex tokens make invalid: it paints a black
-					// box with no stroke, and the fill-foreground value on it (in
-					// light, dark on black, as Electron shows it).
-					cx := b.xs[hit] + b.barW/2
-					y := b.ys[hit]
-					fg := p.Foreground
-					ui.Box(c.Key("tip")).Absolute().Left(cx-30).Top(y-28).Size(60, 22).Radius(4).Background(ui.Hex("#000000"))
-					ui.Text(c.Key("tipv"), b.values[hit]).Absolute().Left(cx - 30).Width(60).Top(y - 25).FontSize(11).
-						LineHeight(13.0 / 11).FontWeight(500).TextColor(fg).TextAlign(ui.Center).SingleLine()
-				}
+				})
+				ui.Row(c.Key("labels")).FillWidth().Gap(8).Children(func() {
+					for i := range in.data {
+						ui.Row(c.Key(i)).Grow(1).Basis(0).MinWidth(0).Justify(ui.Center).Children(func() {
+							tick(in.data[i].label).MinWidth(0).Ellipsis("…")
+						})
+					}
+				})
 			})
 		})
 	})

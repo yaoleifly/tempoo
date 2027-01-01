@@ -421,9 +421,9 @@ func (ps *botAvatarPickerState) sync(key, avatar, seed string) {
 	}
 }
 
-// botAvatarPicker draws the compact avatar studio: live interactive preview,
-// Geometric/Emoji mode switch, Randomize button, 12 shapes, 8 expressions, and
-// 12 quiet color swatches (plus custom emoji text input in Emoji mode).
+// botAvatarPicker is the bot's looks, under the row that opened them: the
+// face as it is now (a click makes it blink), what it is made of, and the
+// shapes, expressions and quiet colours to choose from.
 // pick has the user choose a picture and gives its id (App.botPicPick).
 func botAvatarPicker(c *ui.Context, p *theme.Palette, key string, pick func(got func(id string)), ps *botAvatarPickerState, avatar, color *string, seed string) {
 	T := i18n.T
@@ -451,150 +451,108 @@ func botAvatarPicker(c *ui.Context, p *theme.Palette, key string, pick func(got 
 		}
 	}
 
-	ui.Column(c.Key(key)).FillWidth().Gap(9).Padding(10, 12).Radius(radiusMd).
-		Background(p.Foreground.Alpha(0.025)).Border(1, p.Border).Children(func() {
-		// Header: live preview + controls
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10).Wrap().Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-				prev := ui.ButtonBase(c.Key("prev")).Size(52, 52).Radius(radiusMd).
-					AlignItems(ui.Center).Justify(ui.Center).
-					Background(p.Background).Border(1, p.Border).
-					Label(T("settings.bots.avatar", "Avatar"))
-				mgPress(prev, 0.94, prev.Pressed())
-				if prev.Clicked() {
-					ps.blinkAt = c.Now()
-					c.Invalidate()
-				}
-				prev.Children(func() {
-					botAvatarSpecView(c.Key("face"), p, spec, curColor, seed, 40, false, forceBlink)
-				})
-				ui.Column(c).Gap(4).Children(func() {
-					ui.Text(c, T("settings.bots.avatar", "Avatar")).FontSize(textXs).FontWeight(600).TextColor(p.Foreground).Unselectable()
-					ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-						faceV, emojiV, picV := btnOutline, btnOutline, btnOutline
-						switch {
-						case ps.emojiMode:
-							emojiV = btnPrimary
-						case ps.picMode:
-							picV = btnPrimary
-						default:
-							faceV = btnPrimary
-						}
-						face := func() string { return botAvatarToken(ps.lastShape, ps.lastExpr) }
-						choose := func() {
-							pick(func(id string) {
-								if ps.syncedFor != key {
-									return // another bot's page by now
-								}
-								ps.picture, ps.picMode, ps.emojiMode = id, true, false
-								*avatar = face() + ":" + id
-							})
-						}
-						if d6SmButton(c.Key("mode-face"), p, faceV, T("settings.bots.avatarFace", "Geometric"), false).Clicked() {
-							ps.emojiMode, ps.picMode = false, false
-							*avatar = face()
-						}
-						if d6SmButton(c.Key("mode-emoji"), p, emojiV, T("settings.bots.avatarEmoji", "Emoji"), false).Clicked() {
-							ps.emojiMode, ps.picMode = true, false
-							*avatar = ps.lastEmoji
-						}
-						if d6SmButton(c.Key("mode-pic"), p, picV, T("settings.bots.avatarPicture", "Picture"), false).Clicked() {
-							// The button also picks another one when a picture is on show.
-							if ps.picture == "" || ps.picMode {
-								choose()
-							} else {
-								ps.emojiMode, ps.picMode = false, true
-								*avatar = face() + ":" + ps.picture
-							}
-						}
-					})
-				})
-			})
-			if d6SmButton(c.Key("rand"), p, btnOutline, T("settings.bots.randomize", "Randomize"), false).Clicked() {
-				ps.randStep++
-				h := botAvatarHash(fmt.Sprintf("%s:%d:%d", seed, c.Now().UnixNano(), ps.randStep))
-				ps.emojiMode, ps.picMode = false, false
-				ps.lastShape = int(h % uint32(len(botAvatarShapes)))
-				ps.lastExpr = int((h >> 8) % uint32(len(botAvatarExprs)))
-				*avatar = botAvatarToken(ps.lastShape, ps.lastExpr)
-				*color = botAvatarPalette[int((h>>16)%uint32(len(botAvatarPalette)))].hex
-				ps.blinkAt = c.Now()
+	face := func() string { return botAvatarToken(ps.lastShape, ps.lastExpr) }
+	choose := func() {
+		pick(func(id string) {
+			if ps.syncedFor != key {
+				return // another bot's page by now
 			}
+			ps.picture, ps.picMode, ps.emojiMode = id, true, false
+			*avatar = face() + ":" + id
+		})
+	}
+	mode := "face"
+	switch {
+	case ps.emojiMode:
+		mode = "emoji"
+	case ps.picMode:
+		mode = "picture"
+	}
+
+	ui.Row(c.Key(key)).FillWidth().Gap(sgCardGap).AlignItems(ui.Start).Children(func() {
+		prev := ui.ButtonBase(c.Key("prev")).Size(64, 64).Radius(sgRadius).Shrink(0).
+			AlignItems(ui.Center).Justify(ui.Center).Background(p.Muted).
+			Label(T("settings.bots.avatar", "Avatar"))
+		mgPress(prev, 0.94, prev.Pressed())
+		if prev.Clicked() {
+			ps.blinkAt = c.Now()
+			c.Invalidate()
+		}
+		prev.Children(func() {
+			botAvatarSpecView(c.Key("face"), p, spec, curColor, seed, 44, false, forceBlink)
 		})
 
-		if !ps.emojiMode && !ps.picMode {
-			// 12 shapes
-			ui.Column(c).Gap(4.5).Children(func() {
-				ui.Text(c, T("settings.bots.shape", "Shape")).FontSize(10.5).FontWeight(500).TextColor(p.MutedForeground).Unselectable()
-				ui.Row(c).Gap(4.5).Wrap().Children(func() {
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgStep10).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(sgInlineX).Wrap().Children(func() {
+				if v, ok := sSegmented(c, p, key+"-mode", mode, []selOpt{
+					{value: "face", label: T("settings.bots.avatarFace", "Geometric")},
+					{value: "emoji", label: T("settings.bots.avatarEmoji", "Emoji")},
+					{value: "picture", label: T("settings.bots.avatarPicture", "Picture")},
+				}); ok {
+					switch v {
+					case "face":
+						ps.emojiMode, ps.picMode = false, false
+						*avatar = face()
+					case "emoji":
+						ps.emojiMode, ps.picMode = true, false
+						*avatar = ps.lastEmoji
+					case "picture":
+						if ps.picture == "" {
+							choose()
+						} else {
+							ps.emojiMode, ps.picMode = false, true
+							*avatar = face() + ":" + ps.picture
+						}
+					}
+				}
+				if ps.picMode && sButton(c.Key("another"), p, btnGhost, T("settings.bots.chooseAnother", "Choose another…"), false).Clicked() {
+					choose()
+				}
+				if sButton(c.Key("rand"), p, btnGhost, T("settings.bots.randomize", "Randomize"), false).Clicked() {
+					ps.randStep++
+					h := botAvatarHash(fmt.Sprintf("%s:%d:%d", seed, c.Now().UnixNano(), ps.randStep))
+					ps.emojiMode, ps.picMode = false, false
+					ps.lastShape = int(h % uint32(len(botAvatarShapes)))
+					ps.lastExpr = int((h >> 8) % uint32(len(botAvatarExprs)))
+					*avatar = botAvatarToken(ps.lastShape, ps.lastExpr)
+					*color = botAvatarPalette[int((h>>16)%uint32(len(botAvatarPalette)))].hex
+					ps.blinkAt = c.Now()
+				}
+			})
+
+			switch mode {
+			case "face":
+				ui.Row(c).Gap(sgStep2).Wrap().Children(func() {
 					for i, sh := range botAvatarShapes {
-						idx := i
-						sel := spec.isFace() && spec.shapeIdx == idx
-						lbl := T("settings.bots.shapes."+sh.id, sh.fallback)
-						tile := ui.ButtonBase(c.Key("sh-"+sh.id)).Size(32, 32).Radius(radiusSm).
-							AlignItems(ui.Center).Justify(ui.Center).Label(lbl).Tooltip(lbl)
-						if sel {
-							tile.Background(p.Foreground.Alpha(0.08)).Border(1.5, p.Foreground.Alpha(0.65))
-						} else if tile.Hovered() {
-							tile.Background(p.Foreground.Alpha(0.04)).Border(1, p.Border)
-						} else {
-							tile.Background(p.Background).Border(1, p.Border.Alpha(0.75))
+						if botAvatarTile(c.Key("sh-"+sh.id), p, T("settings.bots.shapes."+sh.id, sh.fallback), spec.isFace() && spec.shapeIdx == i, func() {
+							botAvatarSpecView(c.Key("ic"), p, botAvatarSpec{shapeIdx: i, exprIdx: ps.lastExpr}, curColor, seed, 22, false, false)
+						}) {
+							ps.lastShape = i
+							*avatar = face()
 						}
-						if tile.Clicked() {
-							ps.lastShape = idx
-							*avatar = botAvatarToken(idx, ps.lastExpr)
-						}
-						tile.Children(func() {
-							botAvatarSpecView(c.Key("ic"), p, botAvatarSpec{shapeIdx: idx, exprIdx: ps.lastExpr}, curColor, seed, 22, false, false)
-						})
 					}
 				})
-			})
-
-			// 8 expressions
-			ui.Column(c).Gap(4.5).Children(func() {
-				ui.Text(c, T("settings.bots.expression", "Expression")).FontSize(10.5).FontWeight(500).TextColor(p.MutedForeground).Unselectable()
-				ui.Row(c).Gap(4.5).Wrap().Children(func() {
+				ui.Row(c).Gap(sgStep2).Wrap().Children(func() {
 					for i, ex := range botAvatarExprs {
-						idx := i
-						sel := spec.isFace() && spec.exprIdx == idx
-						lbl := T("settings.bots.expressions."+ex.id, ex.fallback)
-						tile := ui.ButtonBase(c.Key("ex-"+ex.id)).Size(32, 32).Radius(radiusSm).
-							AlignItems(ui.Center).Justify(ui.Center).Label(lbl).Tooltip(lbl)
-						if sel {
-							tile.Background(p.Foreground.Alpha(0.08)).Border(1.5, p.Foreground.Alpha(0.65))
-						} else if tile.Hovered() {
-							tile.Background(p.Foreground.Alpha(0.04)).Border(1, p.Border)
-						} else {
-							tile.Background(p.Background).Border(1, p.Border.Alpha(0.75))
+						if botAvatarTile(c.Key("ex-"+ex.id), p, T("settings.bots.expressions."+ex.id, ex.fallback), spec.isFace() && spec.exprIdx == i, func() {
+							botAvatarSpecView(c.Key("ic"), p, botAvatarSpec{shapeIdx: ps.lastShape, exprIdx: i}, curColor, seed, 22, false, false)
+						}) {
+							ps.lastExpr = i
+							*avatar = face()
 						}
-						if tile.Clicked() {
-							ps.lastExpr = idx
-							*avatar = botAvatarToken(ps.lastShape, idx)
-						}
-						tile.Children(func() {
-							botAvatarSpecView(c.Key("ic"), p, botAvatarSpec{shapeIdx: ps.lastShape, exprIdx: idx}, curColor, seed, 22, false, false)
-						})
 					}
 				})
-			})
-		} else if ps.emojiMode {
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				g3ShellInput(c.Key("emoji-in"), p, avatar, T("settings.bots.customEmojiPlaceholder", "Custom emoji (optional)")).Width(200)
-			})
-		}
+			case "emoji":
+				g3ShellInput(c.Key("emoji-in"), p, avatar, T("settings.bots.customEmojiPlaceholder", "Custom emoji (optional)")).Width(sTextW)
+			}
 
-		// 12 quiet color swatches
-		ui.Column(c).Gap(4.5).Children(func() {
-			ui.Text(c, T("settings.bots.colorLabel", "Color")).FontSize(10.5).FontWeight(500).TextColor(p.MutedForeground).Unselectable()
-			ui.Row(c).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(sgStep6).Wrap().AlignItems(ui.Center).Children(func() {
 				for _, sw := range botAvatarPalette {
 					hx := sw.hex
 					col := ui.Hex(hx)
-					sel := strings.EqualFold(strings.TrimSpace(*color), hx)
 					ring := ui.ButtonBase(c.Key("sw-"+sw.id)).Size(22, 22).Radius(999).
 						AlignItems(ui.Center).Justify(ui.Center).Label(sw.id).Tooltip(hx)
-					if sel {
+					if strings.EqualFold(strings.TrimSpace(*color), hx) {
 						ring.Border(1.5, p.Foreground)
 					} else if ring.Hovered() {
 						ring.Border(1, p.Foreground.Alpha(0.35))
@@ -612,4 +570,18 @@ func botAvatarPicker(c *ui.Context, p *theme.Palette, key string, pick func(got 
 			})
 		})
 	})
+}
+
+// botAvatarTile is one choice of a bot's face: a shape or an expression.
+func botAvatarTile(c *ui.Context, p *theme.Palette, label string, sel bool, face func()) (clicked bool) {
+	tile := ui.ButtonBase(c).Size(32, 32).Radius(radiusSm).AlignItems(ui.Center).Justify(ui.Center).Label(label).Tooltip(label)
+	switch {
+	case sel:
+		tile.Background(p.Foreground.Alpha(0.1))
+	case tile.Hovered():
+		tile.Background(rowHover(p))
+	}
+	tile.Transition(colorFade(hoverDuration))
+	tile.Children(face)
+	return tile.Clicked()
 }

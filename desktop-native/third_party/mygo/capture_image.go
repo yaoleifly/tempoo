@@ -63,3 +63,39 @@ func (n *webViewNative) CapturePageRaw(scale float64, cb func(*image.RGBA, error
 	}
 	cb(nil, errNoRaw)
 }
+
+// CapturePageWithin is CapturePageImage(0) for a page shown px pixels
+// wide: where the backend can (macOS), the page is rendered at that size,
+// so a mirror a few hundred pixels wide doesn't copy the whole page's
+// pixels for each frame. Elsewhere it comes as it is shown. (alma patch)
+func (v *WebView) CapturePageWithin(px int) (image.Image, error) {
+	type result struct {
+		img *image.RGBA
+		err error
+	}
+	ch := make(chan result, 1)
+	within := false
+	v.w.do(func(n platform.Window) {
+		if c, ok := n.(platform.WithinCapturer); ok {
+			within = true
+			c.CapturePageWithin(px, func(img *image.RGBA, err error) { deliver(ch, result{img, err}) })
+		} else {
+			deliver(ch, result{})
+		}
+	})
+	if v.w.IsDestroyed() {
+		return nil, errDestroyed
+	}
+	if r := await(ch); within && r.err == nil && r.img != nil {
+		return r.img, nil
+	}
+	return v.CapturePageImage(0)
+}
+
+func (n *webViewNative) CapturePageWithin(px int, cb func(*image.RGBA, error)) {
+	if c, ok := n.web.(platform.WithinCapturer); ok {
+		c.CapturePageWithin(px, cb)
+		return
+	}
+	cb(nil, errNoRaw)
+}

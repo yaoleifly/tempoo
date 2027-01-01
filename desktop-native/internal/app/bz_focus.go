@@ -46,7 +46,8 @@ func (a *App) bzFocusNear(probeNear bool, winW, winH float32) bool {
 	return probeNear || r.near
 }
 
-// bzRevealLoop polls the cursor while focus mode is on.
+// bzRevealLoop polls the cursor while focus mode is on. Only a cursor that
+// came near or left redraws, not each of its twenty looks a second.
 func (a *App) bzRevealLoop() {
 	tk := time.NewTicker(bzRevealPoll)
 	defer tk.Stop()
@@ -54,7 +55,7 @@ func (a *App) bzRevealLoop() {
 		pt := mygo.Screen.CursorScreenPoint()
 		cb := a.win.ContentBounds()
 		stop := make(chan bool, 1)
-		a.update(func() {
+		a.onUI(func() {
 			z := a.bzS()
 			r := &z.reveal
 			if !a.bpFocusActive() {
@@ -67,9 +68,7 @@ func (a *App) bzRevealLoop() {
 			near := in && (r.zone.Contains(x, y) || r.host.Contains(x, y))
 			if near != r.near {
 				r.near = near
-				if a.win != nil {
-					a.win.Invalidate()
-				}
+				a.redrawAll()
 			}
 			stop <- false
 		})

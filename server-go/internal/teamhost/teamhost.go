@@ -116,8 +116,10 @@ type Runtime struct {
 	host     *listener
 	relay    *mobilerelay.Client
 	relayKey string
-	relayLog mobilerelay.Logger
-	closed   bool
+	// relayKey without the registration key, which is relayToken
+	relayRest, relayToken string
+	relayLog              mobilerelay.Logger
+	closed                bool
 
 	notifyMu      sync.Mutex
 	notifyPending bool
@@ -200,10 +202,12 @@ func (rt *Runtime) Addr() string {
 // choice: serverUrl, connectCode, registrationKey, deviceName, port), or
 // stops it for nil. The same config again is a no-op.
 func (rt *Runtime) ApplyRelay(config *jsonx.Object) {
-	key := "null"
+	key, rest, token := "null", "null", ""
 	if config != nil {
-		key = string(jsonx.Marshal([]any{config.Val("serverUrl"), config.Val("connectCode"), config.Val("registrationKey"),
+		rest = string(jsonx.Marshal([]any{config.Val("serverUrl"), config.Val("connectCode"),
 			config.Val("port"), config.Val("deviceName")}))
+		token, _ = config.Val("registrationKey").(string)
+		key = rest + "\n" + token
 	}
 	rt.mu.Lock()
 	if rt.closed || key == rt.relayKey {
@@ -211,7 +215,14 @@ func (rt *Runtime) ApplyRelay(config *jsonx.Object) {
 		return
 	}
 	old := rt.relay
-	rt.relay, rt.relayKey = nil, key
+	if old != nil && rest == rt.relayRest && mobilerelay.SameAccount(rt.relayToken, token) {
+		// The account's token was renewed: the members on the tunnel stay.
+		rt.relayKey, rt.relayToken = key, token
+		rt.mu.Unlock()
+		old.SetRegistrationKey(token)
+		return
+	}
+	rt.relay, rt.relayKey, rt.relayRest, rt.relayToken = nil, key, rest, token
 	rt.mu.Unlock()
 	if old != nil {
 		old.Stop()

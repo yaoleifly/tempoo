@@ -313,9 +313,8 @@ struct PickerSectionHeader: View {
     var detail: String? = nil
     var body: some View {
         HStack(spacing: 6) {
-            Text(title.uppercased())
-                .font(.caption2.weight(.semibold))
-                .tracking(0.6)
+            Text(title)
+                .font(.caption.weight(.medium))
                 .foregroundStyle(Theme.Text.secondary)
             if let detail {
                 Text(detail)

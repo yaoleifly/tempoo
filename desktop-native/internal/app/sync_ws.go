@@ -23,6 +23,7 @@ import (
 func (a *App) syncSocketsStart(client *api.Client) {
 	set := &api.Socket{URL: client.WSURL("/ws/settings")}
 	set.OnEvent = func(ev api.Event) { a.syncSettingsEvent(client, ev) }
+	set.OnConnect = func() { a.relaySignInFetch(client) } // relay_signin.go
 	syncSettingsSockets.Store(a, set)
 	go set.Run(a.ctx)
 
@@ -112,6 +113,11 @@ func (a *App) syncSettingsEvent(client *api.Client, ev api.Event) {
 			a.update(func() { a.sb.proj.pluginN = n })
 		} else {
 			a.update(a.sbFetchPluginUpdates)
+		}
+	case "relay_sign_in":
+		var in api.MobileRelaySignIn
+		if json.Unmarshal(ev.Data, &in) == nil {
+			a.relaySignInTake(in)
 		}
 	case "plugin_settings_updated":
 		// Chat.tsx: reload an enabled plugin, then re-activate the thread

@@ -29,8 +29,10 @@ internal sealed interface ChatLine {
         val waiting: Boolean = false,
         val unread: Boolean = false,
         val depth: Int = 0,
-        /** How many chats a Lead has under it, open or folded. */
+        /** How many chats it has under it (a Lead's, a conversation's routine
+         *  runs), open or folded. */
         val kids: Int = 0,
+        val isLead: Boolean = false,
     ) : ChatLine {
         override val key = "$place|${thread.id}"
     }
@@ -51,7 +53,7 @@ internal sealed interface ChatLine {
         override val key = "#pinned"
     }
 
-    /** A project or a GTD section. */
+    /** A project, a GTD section, or a Smart category. */
     data class Group(
         val id: String,
         val title: String,
@@ -66,8 +68,22 @@ internal sealed interface ChatLine {
         val news: FaceMark? = null,
         val allFolded: Boolean = false,
         override val first: Boolean,
+        /** Leading SF Symbol for a Smart category header. */
+        val symbol: String? = null,
+        /** Server SmartCategory.id; null for non-smart groups or Uncategorized. */
+        val smartCategoryId: String? = null,
     ) : Label {
         override val key = "#g$id"
+    }
+
+    /** Status banner at the top of the Smart Classification layout. */
+    data class SmartBanner(val kind: Kind) : ChatLine {
+        sealed interface Kind {
+            data object Classifying : Kind
+            data object NoToolModel : Kind
+            data class Failed(val message: String) : Kind
+        }
+        override val key = "#smartBanner"
     }
 
     data class More(val id: String, val hidden: Int, val revealed: Boolean) : ChatLine {
@@ -114,10 +130,10 @@ internal object ChatLines {
     fun byProject(shape: ListShape) =
         shape.pick.layout == ThreadsLayout.Projects && (shape.groups.any { it.isProject } || shape.pick.scope.isNotEmpty())
 
-    fun of(shape: ListShape, look: Look, leadFolded: (String) -> Boolean): List<ChatLine> =
+    fun of(shape: ListShape, look: Look, leadFolded: (ThreadGrouping.NestedThread) -> Boolean): List<ChatLine> =
         Work(shape, look, leadFolded).lines()
 
-    private class Work(val shape: ListShape, val look: Look, val leadFolded: (String) -> Boolean) {
+    private class Work(val shape: ListShape, val look: Look, val leadFolded: (ThreadGrouping.NestedThread) -> Boolean) {
         val out = ArrayList<ChatLine>(shape.filtered.size + 16)
         val searching = shape.pick.query.isNotBlank()
         /** Asking for you: these never go under a fold. */
@@ -131,6 +147,7 @@ internal object ChatLines {
                     if (searching) ChatLine.Empty.Why.Search else if (shape.hasChats) ChatLine.Empty.Why.Filter else ChatLine.Empty.Why.None,
                 )
                 shape.pick.layout == ThreadsLayout.Gtd -> gtd()
+                shape.pick.layout == ThreadsLayout.Smart -> smart()
                 byProject(shape) -> projects()
                 else -> days()
             }
@@ -150,6 +167,27 @@ internal object ChatLines {
                 // The first twenty, then the rest at a tap, as the desktop's
                 // sections do. A search lists every match.
                 if (!folded) chats(shape.nestedGtd[sec.id].orEmpty(), key, ThreadGrouping.GTD_LIMIT)
+            }
+        }
+
+        private fun smart() {
+            val st = shape.live.smart
+            when {
+                st.running -> out += ChatLine.SmartBanner(ChatLine.SmartBanner.Kind.Classifying)
+                st.errorCode == "no_tool_model" -> out += ChatLine.SmartBanner(ChatLine.SmartBanner.Kind.NoToolModel)
+                st.error.isNotEmpty() -> out += ChatLine.SmartBanner(ChatLine.SmartBanner.Kind.Failed(st.error))
+            }
+            val allFolded = shape.smart.isNotEmpty() && shape.smart.all { "smart:" + it.id in look.collapsed }
+            for (sec in shape.smart) {
+                val key = "smart:" + sec.id
+                val folded = key in look.collapsed && !searching
+                out += ChatLine.Group(
+                    key, sec.title, count = sec.threads.size,
+                    collapsed = folded, news = if (folded) news(sec.threads) else null,
+                    allFolded = allFolded, first = out.isEmpty(),
+                    symbol = sec.symbol, smartCategoryId = sec.categoryId,
+                )
+                if (!folded) chats(shape.nestedSmart[sec.id].orEmpty(), key, ThreadGrouping.GTD_LIMIT)
             }
         }
 
@@ -221,13 +259,13 @@ internal object ChatLines {
 
         private fun line(r: GroupedRow, place: String, tail: ChatLine.Tail) = when (r) {
             is GroupedRow.Header -> ChatLine.Threads(r.group, r.count, r.collapsed, place)
-            is GroupedRow.Thread -> chat(r.item.thread, place, tail, r.item.depth + r.indent, r.item.kids)
+            is GroupedRow.Thread -> chat(r.item.thread, place, tail, r.item.depth + r.indent, r.item.kids, r.item.isLead)
         }
 
-        private fun chat(t: ChatThread, place: String, tail: ChatLine.Tail, depth: Int = 0, kids: Int = 0) = ChatLine.Chat(
+        private fun chat(t: ChatThread, place: String, tail: ChatLine.Tail, depth: Int = 0, kids: Int = 0, isLead: Boolean = false) = ChatLine.Chat(
             t, place, tail,
             project = if (tail == ChatLine.Tail.Project) ThreadGrouping.project(t, shape.live.workspaces)?.displayName else null,
-            waiting = t.id in waiting, unread = t.id in shape.unreadIds, depth = depth, kids = kids,
+            waiting = t.id in waiting, unread = t.id in shape.unreadIds, depth = depth, kids = kids, isLead = isLead,
         )
 
         /** What a folded group holds for you. */

@@ -20,15 +20,11 @@ import (
 
 // aboutAlign is where Settings → About puts its edges, in DIPs.
 type aboutAlign struct {
-	// Right edges: the About card's Check for updates button, the
-	// schedule select, the restart switch, Advanced's switch, and the
-	// full-width Send Feedback / Join Discord buttons.
-	CheckRight, SelectRight, RestartRight, DownloadRight, FeedbackRight, DiscordRight float32
-	// Left edges: the About card's labels and buttons, the rows' titles
-	// and Advanced's chevron (its toggle's left plus sgRule+sgCardPadX).
-	SupportLeft, VersionLeft, StatusLeft, LastLeft, CheckLeft, ScheduleLeft, RestartLeft, AdvancedLeft, FeedbackLeft, DiscordLeft float32
-	// The page column (Advanced's toggle starts at it).
-	ColumnLeft float32
+	// Right edges: each row's button, select or switch.
+	CheckRight, SelectRight, RestartRight, DownloadRight, MobileRight, SupportRight, FeedbackRight, DiscordRight float32
+	// Left edges: the rows' titles, and Advanced's caption (its toggle's
+	// left plus sgRule+sgCardPadX).
+	VersionLeft, StatusLeft, LastLeft, ScheduleLeft, RestartLeft, AdvancedLeft, MobileLeft, SupportLeft, FeedbackLeft, DiscordLeft float32
 }
 
 func edgeOf(t *testing.T, tt *ui.Tester, s string, right bool) float32 {
@@ -72,31 +68,24 @@ func drawAbout(t *testing.T, mode string) (*ui.Tester, aboutAlign) {
 		tt.Frame()
 	}
 	m := aboutAlign{
-		CheckRight:    edgeOf(t, tt, "Check for updates", true),
+		CheckRight:    edgeOf(t, tt, "Check now", true),
 		SelectRight:   edgeOf(t, tt, "Every 30 minutes", true),
 		RestartRight:  edgeOf(t, tt, "Restart automatically after updating", true),
 		DownloadRight: edgeOf(t, tt, "Download updates automatically", true),
-		FeedbackRight: edgeOf(t, tt, "Send Feedback", true),
+		MobileRight:   edgeOf(t, tt, "Android", true),
+		SupportRight:  edgeOf(t, tt, "Start a chat", true),
+		FeedbackRight: edgeOf(t, tt, "Send feedback", true),
 		DiscordRight:  edgeOf(t, tt, "Join Discord", true),
-		SupportLeft:   edgeOf(t, tt, "Start a support session", false),
-		VersionLeft:   edgeOf(t, tt, "Current version", false),
-		StatusLeft:    edgeOf(t, tt, "Update status", false),
-		LastLeft:      edgeOf(t, tt, "Last checked", false),
-		CheckLeft:     edgeOf(t, tt, "Check for updates", false),
+		VersionLeft:   edgeOf(t, tt, "Version", false),
+		StatusLeft:    edgeOf(t, tt, "Up to date · 9.9.9", false),
+		LastLeft:      edgeOf(t, tt, "Last checked "+aboutLocaleTime(aboutUpd.checkedAt), false),
 		ScheduleLeft:  edgeOf(t, tt, "Check for updates", false),
 		RestartLeft:   edgeOf(t, tt, "Restart automatically after updating", false),
-		FeedbackLeft:  edgeOf(t, tt, "Send Feedback", false),
-		DiscordLeft:   edgeOf(t, tt, "Join Discord", false),
-		ColumnLeft:    edgeOf(t, tt, "Advanced", false),
-	}
-	m.AdvancedLeft = m.ColumnLeft + sgRule + sgCardPadX // the toggle's padding
-	// "Check for updates" is both the About card's button and the
-	// schedule row's title: the button is the one right of the column's
-	// middle.
-	for _, r := range tt.FindAll("Check for updates") {
-		if r.H >= swControlH-0.5 && r.X+r.W/2 > m.ColumnLeft+300 {
-			m.CheckLeft = r.X
-		}
+		AdvancedLeft:  edgeOf(t, tt, "Advanced", false) + sgRule + sgCardPadX, // the toggle's padding
+		MobileLeft:    edgeOf(t, tt, "Mobile app", false),
+		SupportLeft:   edgeOf(t, tt, "Official support", false),
+		FeedbackLeft:  edgeOf(t, tt, "Feedback", false),
+		DiscordLeft:   edgeOf(t, tt, "Discord community", false),
 	}
 	return tt, m
 }
@@ -104,7 +93,7 @@ func drawAbout(t *testing.T, mode string) (*ui.Tester, aboutAlign) {
 // Settings → About lines up on one grid (user report 2026-11-30: the
 // Check for updates button stood ~16pt left of the schedule select and
 // the restart switch below it): every control on the right ends on one
-// line, every label and button on the left starts on one, sgCardPadX in
+// line, every title on the left starts on one, sgCardPadX in
 // from the cards, light and dark. With $ALMA_SETTINGS_SHOTS set it saves
 // about-align-<mode>.png and the edges as about-align-<mode>.json.
 func TestAboutSettingsShareOneGrid(t *testing.T) {
@@ -115,6 +104,7 @@ func TestAboutSettingsShareOneGrid(t *testing.T) {
 	aboutUpdatesEnabled = func() bool { return true }
 	defer func() { aboutUpdatesEnabled, aboutUpd, sAdvOpen["about"] = prevEnabled, prevUpd, prevAdv }()
 	sAdvOpen["about"] = true
+	aboutUpd = aboutUpdate{status: "update-not-available", version: "9.9.9", checkedAt: time.Now()}
 	dir := os.Getenv("ALMA_SETTINGS_SHOTS")
 	for _, mode := range []string{"light", "dark"} {
 		tt, m := drawAbout(t, mode)
@@ -128,10 +118,10 @@ func TestAboutSettingsShareOneGrid(t *testing.T) {
 				}
 			}
 		}
-		same("right edges (Check for updates, select, restart switch, download switch, Send Feedback, Join Discord)",
-			m.CheckRight, m.SelectRight, m.RestartRight, m.DownloadRight, m.FeedbackRight, m.DiscordRight)
-		same("left edges (support button, version, status, last checked, schedule row, restart row, Advanced chevron, Send Feedback, Join Discord)",
-			m.SupportLeft, m.VersionLeft, m.StatusLeft, m.LastLeft, m.ScheduleLeft, m.RestartLeft, m.AdvancedLeft, m.FeedbackLeft, m.DiscordLeft)
+		same("right edges (check, select, restart switch, download switch, Android, support, feedback, Discord)",
+			m.CheckRight, m.SelectRight, m.RestartRight, m.DownloadRight, m.MobileRight, m.SupportRight, m.FeedbackRight, m.DiscordRight)
+		same("left edges (version, status, last checked, schedule, restart, Advanced, Mobile app, support, feedback, Discord)",
+			m.VersionLeft, m.StatusLeft, m.LastLeft, m.ScheduleLeft, m.RestartLeft, m.AdvancedLeft, m.MobileLeft, m.SupportLeft, m.FeedbackLeft, m.DiscordLeft)
 		if dir == "" {
 			continue
 		}

@@ -1,0 +1,9 @@
+user slow⏎SAY starting ⏎WAIT 9000⏎SAY never
+assistant starting
+notice Interrupted
+user bash⏎CALL Bash {"command":"sleep 20","description":"Sleep"}⏎SAY slept
+tool Bash done=true error=true {"command":"sleep 20","description":"Sleep"}
+   → Interrupted by user
+notice Interrupted
+user /usage
+assistant All done **here**.

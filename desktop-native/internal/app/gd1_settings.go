@@ -27,9 +27,8 @@ func (a *App) gd1Stored() gd1RemoteLaunch {
 	return gd1NormalizeRemoteLaunch(a.sw.saved["remoteLaunch"])
 }
 
-// gd1RemoteLaunchFields is RemoteLaunchFields: space-y-3, the "On launch,
-// open" select (w-48, disabled client-only) and the client-only switch
-// (disabled with no remembered host), then the restart row and the error.
+// gd1RemoteLaunchFields are what Alma opens on launch and the client-only
+// switch (which needs a remembered computer), then the restart it asks for.
 func (a *App) gd1RemoteLaunchFields(c *ui.Context, p *theme.Palette, hostCount int) {
 	T := i18n.T
 	st := pageState[gd1FieldsState](&a.sw, "gd1-launch")
@@ -37,59 +36,41 @@ func (a *App) gd1RemoteLaunchFields(c *ui.Context, p *theme.Palette, hostCount i
 	if !st.mounted {
 		st.mounted, st.startedClientOnly = true, cur.ClientOnly
 	}
-	ui.Column(c.Key("gd1-launch")).Gap(sgFieldY).Children(func() {
-		ui.Row(c.Key("gd1-open")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgRowGapX).Children(func() {
-			ui.Text(c, T("remoteHandoff.launch", "On launch, open")).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
-			opts := []selOpt{
-				{gd1OpenLastRemote, T("remoteHandoff.launchLastRemote", "The host I was last in")},
+	sRowOf(c.Key("gd1-open"), p, sRowSpec{title: T("remoteHandoff.launch", "On launch, open"), control: func() {
+		box := ui.Box(c)
+		if cur.ClientOnly {
+			box.Opacity(0.5) // disabled:opacity-50
+			a.sw.selState("gd1-open-on-launch").open = false
+		}
+		box.Children(func() {
+			v, ok := a.sw.rowSelect(c, p, "gd1-open-on-launch", cur.OpenOnLaunch, []selOpt{
+				{gd1OpenLastRemote, T("remoteHandoff.launchLastRemote", "The computer I was last in")},
 				{gd1OpenLocal, T("remoteHandoff.launchLocal", "This computer")},
 				{gd1OpenAsk, T("remoteHandoff.launchAsk", "Ask every time")},
-			}
-			box := ui.Box(c).Width(156).Shrink(0) // w-48
-			if cur.ClientOnly {
-				box.Opacity(0.5) // disabled:opacity-50
-				a.sw.selState("gd1-open-on-launch").open = false
-			}
-			box.Children(func() {
-				if v, ok := a.sw.sSelect(c, p, "gd1-open-on-launch", cur.OpenOnLaunch, opts); ok && !cur.ClientOnly && v != cur.OpenOnLaunch {
-					a.gd1SaveFields(st, cur, map[string]any{"openOnLaunch": v})
-				}
 			})
-		})
-		needsHost := hostCount == 0 && !cur.ClientOnly
-		ui.Row(c.Key("gd1-client-only")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgRowGapX).Children(func() {
-			ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
-				ui.Text(c, T("remoteHandoff.clientOnly", "Use this computer only as a client")).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
-				hint := T("remoteHandoff.clientOnlyHint", "Alma here runs no agents or local services and connects straight to a remembered host.")
-				if needsHost {
-					hint = T("remoteHandoff.clientOnlyNeedsHost", "Remember a host first.")
-				}
-				ui.Text(c, hint).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start).Margin(sgTextY, 0, 0, 0) // mt-0.5
-			})
-			wrap := ui.Box(c).Shrink(0)
-			if needsHost {
-				wrap.Opacity(0.5)
-			}
-			toggled := false
-			wrap.Children(func() {
-				toggled = sSwitch(c, p, T("remoteHandoff.clientOnly", "Use this computer only as a client"), cur.ClientOnly)
-			})
-			if toggled && !needsHost {
-				a.gd1SaveFields(st, cur, map[string]any{"clientOnly": !cur.ClientOnly})
+			if ok && !cur.ClientOnly && v != cur.OpenOnLaunch {
+				a.gd1SaveFields(st, cur, map[string]any{"openOnLaunch": v})
 			}
 		})
-		if cur.ClientOnly != st.startedClientOnly {
-			ui.Row(c.Key("gd1-restart")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgRowGapX).Radius(radiusMd).Background(p.Muted).Padding(sgFieldY, sgListItemPad).Children(func() {
-				ui.Text(c, T("remoteHandoff.restartToApply", "Restart Alma to apply")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start)
-				if g5Button(c.Key("gd1-restart-now"), p, g5Btn{v: g5Outline, sm: true}, T("remoteHandoff.restart", "Restart now")).Clicked() {
-					a.gd1Relaunch(gd1Argv()[1:])
-				}
-			})
+	}})
+	needsHost := hostCount == 0 && !cur.ClientOnly
+	hint := T("remoteHandoff.clientOnlyHint", "Alma runs no agents here and goes straight to the other computer.")
+	if needsHost {
+		hint = T("remoteHandoff.clientOnlyNeedsHost", "Add a computer first.")
+	}
+	title := T("remoteHandoff.clientOnly", "Use this computer only as a client")
+	sRowOf(c.Key("gd1-client-only"), p, sRowSpec{title: title, desc: hint, alert: st.err, control: func() {
+		if w7DisabledSwitch(c, p, title, cur.ClientOnly, needsHost) {
+			a.gd1SaveFields(st, cur, map[string]any{"clientOnly": !cur.ClientOnly})
 		}
-		if st.err != "" {
-			ui.Text(c, st.err).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).TextAlign(ui.Start)
-		}
-	})
+	}})
+	if cur.ClientOnly != st.startedClientOnly {
+		sRowOf(c.Key("gd1-restart"), p, sRowSpec{title: T("remoteHandoff.restartToApply", "Restart Alma to apply"), control: func() {
+			if sButton(c.Key("gd1-restart-now"), p, btnOutlineSm, T("remoteHandoff.restart", "Restart now"), false).Clicked() {
+				a.gd1Relaunch(gd1Argv()[1:])
+			}
+		}})
+	}
 }
 
 // gd1SaveFields is the section's save: updateSettings({remoteLaunch:

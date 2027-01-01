@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -686,6 +687,96 @@ func TestMarkHealthyCleanup(t *testing.T) {
 	// The bad mark stays: the updater must not fetch that version again.
 	if got := strings.Join(readDir(t, versionsDir), ","); got != "0.4.1200,0.4.1300,0.4.1400.bad" {
 		t.Errorf("left %s", got)
+	}
+}
+
+// A service's ExecStart may name a downloaded copy: Cleanup keeps it, or
+// the service's next start finds no file (systemd: 203/EXEC).
+func TestCleanupKeepsLauncher(t *testing.T) {
+	tmp := t.TempDir()
+	versionsDir := filepath.Join(tmp, "data", "server", "versions")
+	started := filepath.Join(versionsDir, "0.4.1100", "bin", "alma-server")
+	bin := filepath.Join(tmp, "alma-server")
+	if err := os.Symlink(started, bin); err != nil {
+		t.Skip(err)
+	}
+	for _, launcher := range []string{started, bin} {
+		for _, v := range []string{"0.4.1000", "0.4.1100", "0.4.1200"} {
+			stagePackage(t, filepath.Join(versionsDir, v), v)
+		}
+		newHarness(t, nil, ModeInstall, func(o *Options) {
+			o.VersionsDir, o.Home = versionsDir, filepath.Join(versionsDir, "0.4.1200")
+			o.Launcher = func() string { return launcher }
+		}).u.Cleanup()
+		if got := strings.Join(readDir(t, versionsDir), ","); got != "0.4.1100,0.4.1200" {
+			t.Errorf("%s: left %s", launcher, got)
+		}
+	}
+}
+
+// A copy an older Cleanup removed leads to the one running again.
+func TestCleanupLinksLostLauncher(t *testing.T) {
+	tmp := t.TempDir()
+	versionsDir := filepath.Join(tmp, "data", "server", "versions")
+	started := filepath.Join(versionsDir, "0.4.1100", "bin", "alma-server")
+	link := filepath.Join(versionsDir, "0.4.1100")
+	if err := os.Symlink("x", filepath.Join(tmp, "l")); err != nil {
+		t.Skip(err)
+	}
+	at := func(version string) *harness {
+		stagePackage(t, filepath.Join(versionsDir, version), version)
+		return newHarness(t, nil, ModeInstall, func(o *Options) {
+			o.Current, o.VersionsDir, o.Home = version, versionsDir, filepath.Join(versionsDir, version)
+			o.Launcher = func() string { return started }
+		})
+	}
+	first := at("0.4.1200")
+	first.u.Cleanup()
+	if to, _ := os.Readlink(link); to != "0.4.1200" || !exists(started) || !strings.Contains(strings.Join(first.log(), ""), "linked it to 0.4.1200") {
+		t.Fatalf("link %q %v", to, first.log())
+	}
+	// The next version leaves the link and the copy it leads to.
+	next := at("0.4.1300")
+	next.u.Cleanup()
+	if got := strings.Join(readDir(t, versionsDir), ","); got != "0.4.1100,0.4.1200,0.4.1300" || len(next.log()) != 0 {
+		t.Errorf("left %s %v", got, next.log())
+	}
+	// A link that leads nowhere is made again.
+	os.RemoveAll(filepath.Join(versionsDir, "0.4.1200"))
+	next.u.Cleanup()
+	if to, _ := os.Readlink(link); to != "0.4.1300" {
+		t.Errorf("link %q", to)
+	}
+	// A package that is gone is not ours to put back.
+	next.u.o.Launcher = func() string { return filepath.Join(tmp, "opt", "bin", "alma-server") }
+	next.u.Cleanup()
+	if exists(filepath.Join(tmp, "opt")) {
+		t.Error("package linked")
+	}
+}
+
+func TestLauncherOf(t *testing.T) {
+	tmp := t.TempDir()
+	proc := filepath.Join(tmp, "proc")
+	if err := os.Symlink("x", filepath.Join(tmp, "l")); err != nil {
+		t.Skip(err)
+	}
+	pid := func(n int, args ...string) {
+		dir := filepath.Join(proc, strconv.Itoa(n))
+		os.MkdirAll(dir, 0o755)
+		os.WriteFile(filepath.Join(dir, "cmdline"), []byte(strings.Join(args, "\x00")+"\x00"), 0o644)
+		os.Symlink(tmp, filepath.Join(dir, "cwd"))
+	}
+	os.Mkdir(filepath.Join(tmp, "bin"), 0o755)
+	os.Symlink(filepath.Join("..", "gone", "bin", "alma-server"), filepath.Join(tmp, "bin", "alma-server"))
+	pid(1, "/bin/sh", filepath.Join(tmp, "x", "bin", "alma-server"), "serve")
+	pid(2, "/bin/sh", filepath.Join("bin", "alma-server"))
+	pid(3, "/usr/lib/systemd/systemd", "--user")
+	pid(4, "/sbin/init")
+	for n, want := range map[int]string{1: filepath.Join(tmp, "x", "bin", "alma-server"), 2: filepath.Join(tmp, "gone", "bin", "alma-server"), 3: "", 4: "", 5: ""} {
+		if got := launcherOf(proc, n); got != want {
+			t.Errorf("%d: %q, want %q", n, got, want)
+		}
 	}
 }
 

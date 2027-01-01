@@ -74,7 +74,6 @@ type cmpRefState struct {
 
 	kinds        []api.CmpRefKind
 	kindLabel    map[string]string // references.kinds.*
-	kindUpper    map[string]string
 	kindsAt      time.Time
 	kindsLoading bool
 
@@ -407,11 +406,8 @@ func (a *App) cmpRefLoadKinds(s *cmpRefState) {
 			}
 			s.kinds = ks
 			s.kindLabel = make(map[string]string, len(ks))
-			s.kindUpper = make(map[string]string, len(ks))
 			for _, k := range ks {
-				l := i18n.T("references.kinds."+k.Kind, k.Label)
-				s.kindLabel[k.Kind] = l
-				s.kindUpper[k.Kind] = strings.ToUpper(l)
+				s.kindLabel[k.Kind] = i18n.T("references.kinds."+k.Kind, k.Label)
 			}
 			s.anN = -1
 		})
@@ -648,10 +644,10 @@ func (s *cmpRefState) build() {
 	cap := s.perKind()
 	for _, kind := range order {
 		g := cmpRefGroup{kind: kind, from: len(s.flat)}
-		if u, ok := s.kindUpper[kind]; ok {
-			g.label = u
+		if l, ok := s.kindLabel[kind]; ok {
+			g.label = l
 		} else {
-			g.label = strings.ToUpper(kind)
+			g.label = cvCrewMode(kind)
 		}
 		for _, i := range byKind[kind] {
 			s.flat = append(s.flat, cmpRefRow{cand: &s.items[i]})
@@ -1241,22 +1237,20 @@ func cmpRefChip(c *ui.Context, p *theme.Palette, label string, fg ui.Color, lh f
 	})
 }
 
-// cmpRefSection is a section header: 10px, medium, uppercase, tracking
-// wide, muted/70.
+// cmpRefSection is a section header.
 func cmpRefSection(c *ui.Context, p *theme.Palette, label string) {
-	ui.Text(c, strings.ToUpper(label)).FontSize(10).FixedLineHeight(14).FontWeight(500).LetterSpacing(0.25).
-		TextColor(p.MutedForeground.Alpha(0.7)).Padding(3.25, 6.5, 1.625, 6.5)
+	mgLabelText(c, p, label).FixedLineHeight(14).Padding(3.25, 6.5, 1.625, 6.5)
 }
 
 func (a *App) cmpRefGroupHeader(c *ui.Context, p *theme.Palette, s *cmpRefState, g *cmpRefGroup) {
-	fg := p.MutedForeground.Alpha(0.7)
+	fg := p.MutedForeground
 	scope := "global"
 	if k := s.info(g.kind); k != nil {
 		scope = k.Scope
 	}
 	ui.Row(c).Gap(4.875).AlignItems(ui.Center).Padding(3.25, 6.5, 1.625, 6.5).Children(func() {
 		ui.Icon(c, cmpRefIcon(g.kind)).Size(11, 11).TextColor(fg)
-		ui.Text(c, g.label).FontSize(10).FixedLineHeight(14).FontWeight(500).LetterSpacing(0.25).TextColor(fg).Grow(1).Shrink(1).MinWidth(0)
+		mgLabelText(c, p, g.label).FixedLineHeight(14).Grow(1).Shrink(1).MinWidth(0)
 		cmpRefChip(c, p, cmpRefScope(scope), fg, 14)
 	})
 }
@@ -1317,7 +1311,7 @@ func (a *App) cmpRefObjRow(c *ui.Context, p *theme.Palette, s *cmpRefState, i in
 			if k := s.info(cd.Kind); k != nil {
 				l = k.Label
 			}
-			ui.Text(c, strings.ToUpper(l)).FontSize(10).FixedLineHeight(14.286).LetterSpacing(0.25).TextColor(p.MutedForeground.Alpha(0.6)).Shrink(0)
+			ui.Text(c, l).FontSize(mgTextLabel).FixedLineHeight(14.286).TextColor(p.MutedForeground.Alpha(0.8)).Shrink(0)
 		}
 		if cd.Kind == "snippet" {
 			lbl := i18n.T("references.deleteSnippet.action", "Delete snippet")

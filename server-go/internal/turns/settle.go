@@ -71,6 +71,10 @@ func (t *turn) settle(ctx context.Context) *nodebridge.TurnSettle {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+	// Barrier with queueLocalSteer / SteerTurn: mark settling BEFORE reading
+	// SteerQueue so any concurrent steer either lands in SteerQueue before we
+	// read it or observes SteerTurn() == false and launches its own follow-up.
+	t.settling.Store(true)
 	s := &nodebridge.TurnSettle{Aborted: t.isAborted(), TakenOver: held}
 	s.Steers = []string{}
 	if q := r.SteerQueue; q != nil {

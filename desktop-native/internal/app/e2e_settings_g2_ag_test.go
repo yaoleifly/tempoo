@@ -51,8 +51,11 @@ func init() {
 		pop("ag-model", func() {
 			click(i18n.T("settings.agents.preferredModelPlaceholder", "Inherit parent conversation model"))
 		})
-		// "Generalist" also labels the roster's first item, so the
-		// execution-mode trigger is clicked where the reference has it.
-		pop("ag-mode", func() { tt.ClickAt(758, 1759) })
+		// The execution mode's select ends its row.
+		pop("ag-mode", func() {
+			if r, ok := tt.Find(i18n.T("settings.agents.executionMode", "Works as")); ok {
+				tt.ClickAt(float32(900), r.Y+r.H/2)
+			}
+		})
 	}
 }

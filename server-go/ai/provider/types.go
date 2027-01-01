@@ -164,6 +164,12 @@ type Usage struct {
 	InputTokens  InputTokens  `json:"inputTokens"`
 	OutputTokens OutputTokens `json:"outputTokens"`
 	Raw          any          `json:"raw,omitempty"`
+
+	// Spent is what the call used over all its requests, when that is more
+	// than the counts above say (an ACP turn: they measure its last request,
+	// the size of the context). Nil: the counts are the whole of it. Alma's
+	// own; it isn't part of the wire format.
+	Spent *Usage `json:"-"`
 }
 
 // FinishReason pairs the unified reason with the provider's raw value.

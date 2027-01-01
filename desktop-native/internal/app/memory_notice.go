@@ -67,7 +67,7 @@ func (a *App) memNoticeToast(title, desc string) {
 	if it == nil {
 		return
 	}
-	it.action = i18n.T("settings.memory.setUp", "Set Up")
+	it.action = i18n.T("settings.memory.setUp", "Set up")
 	it.onAction = func() { a.openSettingsTab("memory", "") }
 }
 

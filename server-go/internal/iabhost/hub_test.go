@@ -456,3 +456,65 @@ func TestB98NavigateNoHost(t *testing.T) {
 		t.Errorf("GET navigate: %v %d %s", err, w.Code, w.Body.String())
 	}
 }
+
+type fakeLocal struct {
+	targets []any
+	asked   []string
+}
+
+func (f *fakeLocal) Targets() []any { return f.targets }
+
+func (f *fakeLocal) Request(_ context.Context, op string, body any) (int, any) {
+	f.asked = append(f.asked, op+" "+jsonx.MarshalString(body))
+	out := jsonx.NewObject()
+	out.Set("own", op)
+	return 200, out
+}
+
+// A server without the desktop app has a browser of its own: /api/iab goes
+// there while no app is connected, and to the app's as soon as one is.
+func TestLocalBrowser(t *testing.T) {
+	st, _ := jsonx.Parse([]byte(`{"browser":{"environments":[{"id":"work","name":"Work"}]}}`))
+	so, _ := jsonx.AsObject(st)
+	r := newRig(t, so, false)
+	page := jsonx.NewObject()
+	page.Set("workspaceId", "w2")
+	own := &fakeLocal{targets: []any{page}}
+	r.hub.cfg.Local = own
+	for _, c := range []struct {
+		method, path, body, want, asked string
+		status                          int
+	}{
+		{"GET", "/api/iab/status", "", `{"own":"status"}`, "status {}", 200},
+		{"POST", "/api/iab/navigate", `{"url":"https://x","thread":"t2"}`, `{"own":"navigate"}`, `navigate {"url":"https://x","thread":"t2","workspace":"w2"}`, 200},
+		{"POST", "/api/iab/click", `{"selector":"#a","workspace":"w2"}`, `{"own":"click"}`, `click {"selector":"#a","workspace":"w2"}`, 200},
+		{"POST", "/api/iab/navigate", `{"url":"https://x","env":"nope"}`, `{"error":"No browser environment named \"nope\". Environments: \"default\", \"Work\"."}`, "", 400},
+		{"POST", "/api/iab/navigate", `{"url":"https://x","env":"work"}`, `{"error":"The server's own browser has one profile and no other environments. Leave --env out, or connect the Alma desktop app."}`, "", 400},
+	} {
+		own.asked = nil
+		w, err := routetest.Do(t, r.reg, c.method, c.path, c.body)
+		if err != nil || w.Code != c.status || strings.TrimSpace(w.Body.String()) != c.want {
+			t.Errorf("%s %s %s: %v %d %s", c.method, c.path, c.body, err, w.Code, w.Body.String())
+		}
+		if got := strings.Join(own.asked, "|"); got != c.asked {
+			t.Errorf("%s asked the browser %s", c.path, got)
+		}
+	}
+	host := r.dial(HostPath, false)
+	want(t, read(t, host), `{"type":"welcome","version":1,"engine":"E"}`)
+	eventually(t, r.hub.Connected)
+	own.asked = nil
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = routetest.Do(t, r.reg, "POST", "/api/iab/click", `{"selector":"#a"}`)
+	}()
+	if got := read(t, host); !strings.Contains(got, `"click"`) {
+		t.Fatal(got)
+	}
+	host.CloseNow()
+	<-done
+	if len(own.asked) != 0 {
+		t.Fatalf("the app is here, and the server's browser was asked %v", own.asked)
+	}
+}

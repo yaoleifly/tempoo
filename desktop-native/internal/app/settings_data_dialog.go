@@ -34,12 +34,12 @@ func dataSDlgColors(p *theme.Palette) (bg, border, fg, title, desc ui.Color) {
 // the panel grows from scale-95. The backdrop and Escape close it. The
 // window's own Escape is held off by the key's select state.
 func (a *App) dataSDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open bool, w float32,
-	title string, titleSize, titleLH float32, desc string, onClose func(), body, footer func()) {
+	title, desc string, onClose func(), body, footer func()) {
 	a.sw.selState(key).open = open
 	if !pres.shown(open) {
 		return
 	}
-	bg, border, fg, tfg, dfg := dataSDlgColors(p)
+	bg, border, fg, _, dfg := dataSDlgColors(p)
 	ui.Overlay(c, func() {
 		root := ui.Box(c.Key(key)).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal()
 		v := pres.progress(root, open, dialogDuration, cssEaseOut)
@@ -63,15 +63,14 @@ func (a *App) dataSDialog(c *ui.Context, p *theme.Palette, key string, pres *pre
 				}
 				pres.dialogPanel(panel, open)
 				panel.Children(func() {
-					ui.Column(c).Padding(sgDialogPad, sgDialogPad, sgStackY, sgDialogPad).Gap(sgStep4).Shrink(0).Children(func() {
-						ui.Text(c, title).FontSize(titleSize).FontWeight(500).LineHeight(titleLH / titleSize).
-							LetterSpacing(-0.025 * titleSize).TextColor(tfg)
+					ui.Column(c).Padding(sgDialogPad, sgDialogPad, sgDialogGap, sgDialogPad).Gap(sgStep4).Shrink(0).Children(func() {
+						sDlgTitle(c, p, title)
 						if desc != "" {
 							ui.Text(c, desc).FontSize(textSm).LineHeight(lhSm).TextColor(dfg)
 						}
 					})
 					body()
-					ui.Row(c).Padding(sgStackY, sgDialogPad, sgDialogPad, sgDialogPad).Gap(sgStep6).Justify(ui.End).Shrink(0).Children(footer)
+					ui.Row(c).Padding(sgDialogGap, sgDialogPad, sgDialogPad, sgDialogPad).Gap(sgStep6).Justify(ui.End).Shrink(0).Children(footer)
 				})
 			})
 		})

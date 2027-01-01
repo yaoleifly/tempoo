@@ -88,4 +88,76 @@ class ScreenPictureAreaTest {
             assertTrue(l.belowTop >= l.pictureTop + l.pictureHeight)
         }
     }
+
+    // The keys-and-trackpad panel (iOS: ScreenPictureAreaTests). The
+    // phone's keyboard came up over the pad and the pad went: there was
+    // never a keyboard and a trackpad at once (a user's email, 2026-12-30).
+
+    /** Fitting the phone the pad takes two fifths of what it shares with
+     *  the picture; the keys sit between them. */
+    @Test
+    fun panelFittingThePhoneSharesThePictureAndThePadAroundTheKeys() {
+        val a = ScreenPictureArea.stacked(402f, 0f, 796f, 205f, null)!!
+        assertEquals(0f, a.pictureTop, 0.01f)
+        assertEquals(338f, a.pictureHeight, 0.01f)
+        assertEquals(346f, a.keysTop!!, 0.01f)
+        assertEquals(559f, a.belowTop, 0.01f)
+        assertEquals(225f, a.padHeight!!, 0.01f)
+    }
+
+    @Test
+    fun panelKeepsTheMacsShapeAcrossTheTop() {
+        val a = ScreenPictureArea.stacked(402f, 0f, 796f, 205f, 1.6f)!!
+        assertEquals(251f, a.pictureHeight, 0.01f)
+        assertEquals(259f, a.keysTop!!, 0.01f)
+        assertEquals(472f, a.belowTop, 0.01f)
+        assertEquals(312f, a.padHeight!!, 0.01f)
+        // The pad always ends 12 above the keys row where it rests.
+        for (floor in 500..900 step 7) {
+            val s = ScreenPictureArea.stacked(402f, 30f, floor.toFloat(), 205f, 1.6f) ?: continue
+            assertTrue(s.pictureTop >= 30f)
+            assertTrue(s.pictureHeight >= 100f)
+            assertTrue(s.padHeight!! >= ScreenPictureArea.MIN_PAD)
+            assertTrue(s.belowTop + s.padHeight!! <= floor - ScreenPictureArea.GAP + 0.01f)
+            assertTrue(s.keysTop!! + 205f < s.belowTop)
+        }
+    }
+
+    /** Too short for a picture of 100 and a pad of 140: the page as it was. */
+    @Test
+    fun panelNeedsRoomForAllThree() {
+        assertNull(ScreenPictureArea.stacked(402f, 0f, 470f, 205f, null))
+        assertNull(ScreenPictureArea.stacked(402f, 0f, 470f, 205f, 1.6f))
+        val a = ScreenPictureArea.stacked(402f, 0f, 500f, 205f, null)!!
+        assertEquals(127f, a.pictureHeight, 0.01f)
+        assertEquals(ScreenPictureArea.MIN_PAD, a.padHeight!!, 0.01f)
+        assertNull(ScreenPictureArea.stacked(402f, 0f, 796f, 0f, null))
+    }
+
+    /** The phone's keyboard up: the pad in the keys' place down to the
+     *  keys bar over it, while it is a pad's height; never outside the panel. */
+    @Test
+    fun panelPadOverThePhonesKeyboard() {
+        val a = ScreenPictureArea.stacked(402f, 0f, 796f, 205f, 1.6f)!!
+        val keysTop = a.keysTop!!
+        assertEquals(kotlin.math.floor(450f - ScreenPictureArea.GAP - keysTop), a.typingPad(450f)!!, 0.01f)
+        val low = keysTop + ScreenPictureArea.GAP + ScreenPictureArea.TYPING_MIN_PAD
+        assertEquals(ScreenPictureArea.TYPING_MIN_PAD, a.typingPad(low)!!, 0.01f)
+        assertNull(a.typingPad(low - 1f))
+        assertNull(ScreenPictureArea.shaped(402f, 796f, 1.6f)!!.typingPad(600f))
+    }
+
+    /** A phone keyboard's rows, 30 to 38 dp; five, no function row, strip or dock. */
+    @Test
+    fun panelKeysAreAPhoneKeyboards() {
+        assertEquals(37f, ScreenLaptopMetrics.panelKeyHeight(874f), 0.01f)
+        assertEquals(30f, ScreenLaptopMetrics.panelKeyHeight(568f), 0.01f)
+        assertEquals(38f, ScreenLaptopMetrics.panelKeyHeight(1000f), 0.01f)
+        val m = ScreenLaptopMetrics.panel(402f, 37f)
+        assertEquals(false, m.function)
+        assertEquals(205f, m.keysHeight, 0.01f)
+        assertEquals(394f, m.keyboardWidth, 0.01f)
+        assertEquals(0f, m.strip, 0.01f)
+        assertEquals(0f, m.dock, 0.01f)
+    }
 }

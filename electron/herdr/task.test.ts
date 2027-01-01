@@ -207,6 +207,30 @@ describe('sendTask', () => {
         expect(r).toMatchObject({ pane_id: 'w7:p1', workspace_id: 'w7', workspace: 'blog', agent: 'codex', reused: false });
     });
 
+    it('opens a chat in a git worktree of its own, as a tab of the repository\'s workspace', async () => {
+        const made = (deps: TaskDeps) => {
+            const call = deps.call;
+            deps.call = async (method, params) => {
+                const r = await call(method, params);
+                return method === 'tab.create' && params.worktree ? { ...(r as object), worktree: { path: '/wt/red-fox', branch: 'red-fox' } } : r;
+            };
+            return deps;
+        };
+        const open = fakeDeps();
+        const r = await sendTask(made(open.deps), { text: 'add rss', workspace: 'w2', agent: 'claude', worktree: true });
+        expect(open.calls[0]).toEqual({ method: 'tab.create', params: { workspace_id: 'w2', focus: false, cwd: '/Users/me/code/alma', worktree: { once: true } } });
+        expect(r).toMatchObject({ pane_id: 'w2:p9', cwd: '/wt/red-fox', branch: 'red-fox' });
+
+        const fresh = fakeDeps();
+        const n = await sendTask(made(fresh.deps), { text: 'add rss', cwd: '/Users/me/code/blog', agent: 'claude', newWorkspace: true, worktree: true });
+        expect(fresh.calls.slice(0, 3)).toEqual([
+            { method: 'workspace.create', params: { label: 'blog', cwd: '/Users/me/code/blog', focus: false } },
+            { method: 'tab.create', params: { workspace_id: 'w7', focus: false, cwd: '/Users/me/code/blog', worktree: { once: true } } },
+            { method: 'tab.close', params: { tab_id: 'w7:t1' } },
+        ]);
+        expect(n).toMatchObject({ pane_id: 'w2:p9', workspace_id: 'w7', cwd: '/wt/red-fox', branch: 'red-fox' });
+    });
+
     it('says a folder is not here instead of letting herdr fail to start its shell in it', async () => {
         const { deps, calls } = fakeDeps();
         deps.isDir = p => p === '/Users/me/code/alma';

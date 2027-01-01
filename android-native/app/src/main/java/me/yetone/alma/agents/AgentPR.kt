@@ -35,9 +35,24 @@ import me.yetone.alma.support.L10n
 /** `#N` on a row: green when the checks passed, red when they failed, amber
  *  while they run, lavender once merged, grey for a draft or a closed one. */
 @Composable
-fun PRBadge(pr: HerdrPR, modifier: Modifier = Modifier) {
-    val tint = prTint(pr)
+fun PRBadge(
+    pr: HerdrPR,
+    modifier: Modifier = Modifier,
+    /** On a chat's row: the bare number, coloured only while the pull request is open. */
+    quiet: Boolean = false,
+) {
     val label = L10n.tr(prLabel(pr))
+    if (quiet) {
+        androidx.compose.material3.Text(
+            "#${pr.number}",
+            modifier.semantics { contentDescription = label },
+            color = if (pr.state == HerdrPR.State.Open && !pr.draft) prTint(pr) else Theme.Text.tertiary,
+            style = IosFont.footnote.copy(fontFeatureSettings = "tnum"),
+            maxLines = 1,
+        )
+        return
+    }
+    val tint = prTint(pr)
     androidx.compose.material3.Text(
         "#${pr.number}",
         modifier
@@ -75,22 +90,8 @@ private fun prLabel(pr: HerdrPR): String = when (pr.state) {
     }
 }
 
-/** Whether a chat's work is in origin's default branch, beside its title,
- *  as on iOS (LandedMark): an amber branch while its folder holds
- *  uncommitted changes or commits the default branch lacks, a faint merge
- *  once it is all in. */
-@Composable
-fun LandedMark(landed: HerdrLanded) {
-    val out = landed.state != HerdrLanded.State.Landed
-    me.yetone.alma.design.Sym(
-        if (out) "arrow.triangle.branch" else "arrow.triangle.merge",
-        IosFont.caption2.copy(fontWeight = FontWeight.SemiBold),
-        if (out) Theme.Status.waiting else Theme.Status.merged.copy(alpha = 0.6f),
-        contentDescription = landedSummary(landed),
-    )
-}
-
-/** What the mark means, in words: its label, and the row's menu. */
+/** Whether a chat's work is in origin's default branch, in words for its
+ *  row's menu, as on iOS (LandedMark.summary). */
 fun landedSummary(l: HerdrLanded): String {
     val base = l.base.ifEmpty { "origin" }
     return L10n.tr(

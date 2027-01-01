@@ -62,6 +62,19 @@ function isBinaryBlock(block: unknown): block is BinaryBlock {
 }
 
 /**
+ * An explicit `{type:'text', text:''}` block inside tool_result.content is
+ * rejected by strict Anthropic-compatible endpoints (e.g. Kimi coding plan,
+ * HTTP 400 "text content is empty") on EVERY later turn — the thread wedges
+ * behind a tool result that replayed fine on a laxer gateway. Whitespace-only
+ * text (" ", "\n") is accepted, so only exactly-empty text is matched.
+ */
+function isEmptyTextBlock(block: unknown): boolean {
+    if (!block || typeof block !== 'object') return false;
+    const b = block as { type?: unknown; text?: unknown };
+    return b.type === 'text' && b.text === '';
+}
+
+/**
  * Replace corrupted inline payloads in tool results with a text note.
  *
  * Returns the same array instance when nothing was wrong — the common case, so
@@ -70,6 +83,7 @@ function isBinaryBlock(block: unknown): block is BinaryBlock {
 export function sanitizeModelMessages(messages: ModelMessage[]): { messages: ModelMessage[]; stats: SanitizeStats } {
     const dropped: string[] = [];
     let changed = false;
+    let emptyTextDropped = 0;
 
     const next = messages.map((message, messageIndex) => {
         if (message.role !== 'tool' || !Array.isArray(message.content)) return message;
@@ -80,25 +94,34 @@ export function sanitizeModelMessages(messages: ModelMessage[]): { messages: Mod
             if (!output || output.type !== 'content' || !Array.isArray(output.value)) return part;
 
             let outputChanged = false;
-            const value = output.value.map((block: unknown, blockIndex: number) => {
-                if (!isBinaryBlock(block)) return block;
-                const base64 = inlineBase64(block);
-                if (base64 === undefined || !INVALID_BASE64_CHAR.test(base64)) return block;
+            const mapped = output.value
+                .map((block: unknown, blockIndex: number) => {
+                    if (isEmptyTextBlock(block)) {
+                        outputChanged = true;
+                        emptyTextDropped++;
+                        return null;
+                    }
+                    if (!isBinaryBlock(block)) return block;
+                    const base64 = inlineBase64(block);
+                    if (base64 === undefined || !INVALID_BASE64_CHAR.test(base64)) return block;
 
-                outputChanged = true;
-                // Mirror the provider's own error path so a log line and a
-                // provider rejection are searchable by the same string.
-                const kind = String(block.mediaType ?? '').startsWith('image/') ? 'image' : 'file';
-                dropped.push(`messages.${messageIndex}.content.${partIndex}.tool_result.content.${blockIndex}.${kind}.source.base64`);
-                return {
-                    type: 'text' as const,
-                    text: '[attachment unavailable: the stored payload is not valid base64 and was dropped so the request could be sent; re-run the tool to view it]',
-                };
-            });
+                    outputChanged = true;
+                    // Mirror the provider's own error path so a log line and a
+                    // provider rejection are searchable by the same string.
+                    const kind = String(block.mediaType ?? '').startsWith('image/') ? 'image' : 'file';
+                    dropped.push(`messages.${messageIndex}.content.${partIndex}.tool_result.content.${blockIndex}.${kind}.source.base64`);
+                    return {
+                        type: 'text' as const,
+                        text: '[attachment unavailable: the stored payload is not valid base64 and was dropped so the request could be sent; re-run the tool to view it]',
+                    };
+                })
+                .filter(block => block !== null);
 
             if (!outputChanged) return part;
             messageChanged = true;
-            return { ...(part as object), output: { ...output, value } };
+            // Keep key order type, value, providerOptions to match Go's ToolResultOutput.MarshalJSON.
+            const value: unknown = mapped.length > 0 ? mapped : JSON.stringify(output);
+            return { ...(part as object), output: { ...output, type: mapped.length > 0 ? 'content' : 'text', value } };
         });
 
         if (!messageChanged) return message;
@@ -106,7 +129,11 @@ export function sanitizeModelMessages(messages: ModelMessage[]): { messages: Mod
         return { ...message, content } as ModelMessage;
     });
 
-    if (changed) {
+    if (emptyTextDropped > 0) {
+        console.warn(`[modelMessageSanitizer] dropped ${emptyTextDropped} empty text block(s) from tool result(s)`);
+    }
+
+    if (dropped.length > 0) {
         console.warn(`[modelMessageSanitizer] dropped ${dropped.length} corrupted tool-result payload(s): ${dropped.join(', ')}`);
     }
 

@@ -45,7 +45,28 @@ func (a *App) ux26DotColor(p *theme.Palette, id string) ui.Color {
 	if a.ux26Failed(id) {
 		return p.Destructive.Alpha(0.85)
 	}
-	return sbSky.Alpha(0.7)
+	return sbNewsInk(p)
+}
+
+// sbNewsInk is the unread mark's colour, a chat that finished while you were
+// elsewhere: sky, at a strength that tells it from the page. At 70 % of
+// sky-400 it was 1.7:1 on a light sidebar, and nobody could say which chat
+// was done (X: @nnnnnnmsl).
+func sbNewsInk(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return sbSky
+	}
+	return sbSkyDeep
+}
+
+// sbTitleFace is a chat row's title: semibold and in full ink while it holds
+// something unread, as an agent's row (hds_sidebar.go) and the phones' lists
+// have it; else the row's own ink, a little heavier when it is the open one.
+func (a *App) sbTitleFace(p *theme.Palette, id string, active, unread bool, fg ui.Color) (int, ui.Color) {
+	if unread && !a.sbBusy(id) {
+		return 600, p.Foreground
+	}
+	return sbRowWeight(active), fg
 }
 
 // ux26DotTip is the dot's tooltip.

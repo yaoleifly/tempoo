@@ -2,12 +2,14 @@ package app
 
 // What floats over the agents list (iOS AgentsHomeView's scrollingList and
 // AgentScrubber.swift): the queue pill once Needs you has scrolled away,
-// and the time × project scrubber at the list's right edge. Hold its
-// handle and a grid opens beside the sidebar, the times down its first
-// column and a column per project going right, the busiest nearest; up and
-// down picks a stretch of time, right picks a project, and letting go
-// shows that project (or all), unfolds the chat's section and scrolls to
-// the newest chat in the cell.
+// and the time × project scrubber at the list's right edge. Click its
+// handle and a grid opens beside the sidebar and stays, as a menu does, the
+// times down its first column and a column per project going right, the
+// busiest nearest. A click on a cell shows that project (or all), unfolds
+// the chat's section and scrolls to the newest chat in the cell; a click
+// elsewhere, on the handle again, or Escape closes it. (The phones hold the
+// handle: a finger has no hover to pick with.) As with a menu, pressing the
+// handle and dragging to a cell picks it too.
 
 import (
 	"math"
@@ -42,17 +44,21 @@ type hdsScrub struct {
 	// fed is what grid, allPage and times were last worked out from, and
 	// whether that made a grid worth showing.
 	fed hdsScrubFed
-	// While the handle is held: the pointer in window DIPs and the cell
-	// under it (row -1 for none).
-	active        bool
-	px, py        float32
-	row, col      int
-	pres          presence
-	shownR, shown int // the bubble's cell while it leaves
-	// The handle's bounds when it was taken, the panel's frame and row
-	// height.
-	frame ui.Rect
-	rowH  float32
+	// open: the panel is up. held: the handle is still pressed, the
+	// pointer now at px, py (window DIPs).
+	open, held bool
+	px, py     float32
+	// built is the frame the scrubber was last built in.
+	built uint64
+	// The cell under the pointer (row -1 for none).
+	row, col int
+	pres     presence
+	// What the panel shows, kept while it leaves: its cell, its grid (a
+	// pick may leave the list one project's), its frame and row height.
+	shownR, shown int
+	drawn         hdsScrubGrid
+	frame         ui.Rect
+	rowH          float32
 	// handle is where the handle was in the last frame (window DIPs).
 	handle ui.Rect
 }
@@ -189,59 +195,95 @@ func (a *App) hdsTrayPill(c *ui.Context, p *theme.Palette, blocked, done int) {
 	})
 }
 
-// hdsScrubber is the handle at the list's right edge and, while it is
-// held, the grid beside the sidebar.
+// hdsScrubber is the handle at the list's right edge and, once clicked,
+// the grid beside the sidebar. A pick may leave too few chats for a handle:
+// the grid still plays its exit.
 func (a *App) hdsScrubber(c *ui.Context, p *theme.Palette, sel hdsSel) {
-	s := &a.hds
-	sc := &s.scrub
-	if !sc.on {
-		sc.active = false
-		sc.pres.shown(false)
-		return
+	sc := &a.hds.scrub
+	// The sidebar was away (folded, another view) with the grid open: it
+	// comes back without it.
+	if f := c.Frame(); f != sc.built {
+		if f > sc.built+1 {
+			sc.open, sc.held, sc.pres = false, false, presence{}
+		}
+		sc.built = f
 	}
+	own := false
+	if sc.on {
+		own = a.hdsScrubHandle(c, p, sel)
+	} else {
+		sc.open, sc.held = false, false
+	}
+	if sc.pres.shown(sc.open) {
+		ui.Overlay(c, func() { a.hdsScrubPanel(c, p, sel, own) })
+	}
+}
+
+// hdsScrubHandle is the handle, and whether the pointer presses it (or
+// clicked it) in this frame.
+func (a *App) hdsScrubHandle(c *ui.Context, p *theme.Palette, sel hdsSel) bool {
+	sc := &a.hds.scrub
 	g := sc.grid
 	label := i18n.T("herdr.scrub.label", "Jump by time and project")
 	h := ui.Box(c.Key("hds-scrub")).Absolute().Right(1).TopPercent(50).Margin(-36, 0, 0, 0).Size(14, 72).
-		Justify(ui.Center).AlignItems(ui.Center).Label(label)
+		Justify(ui.Center).AlignItems(ui.Center).Role(ui.RoleButton).Label(label)
 	hb := h.Bounds()
 	sc.handle = hb
-	// Pressed ends once the press turns into a drag; Dragged's ok holds
-	// while it goes on (sbResizeHandle).
-	dx, dy, dragging := h.Dragged()
-	if h.Pressed() || dragging {
-		if !sc.active {
-			x, y, _ := h.PointerPosition()
-			sc.active, sc.px, sc.py, sc.row = true, hb.X+x, hb.Y+y, -1
-			sc.frame = a.hdsScrubFrame(c, hb)
-		} else if dragging {
-			sc.px += dx
-			sc.py += dy
+	// Dragged's ok holds for as long as the press does, on the handle or
+	// off it; a press let go within one frame is only a click.
+	clicked := h.Clicked()
+	dx, dy, held := h.Dragged()
+	switch {
+	case (held || clicked) && !sc.held:
+		x, y, _ := h.PointerPosition()
+		sc.open, sc.row = !sc.open, -1
+		sc.px, sc.py = hb.X+x, hb.Y+y
+	case held && sc.open:
+		sc.px += dx
+		sc.py += dy
+		sc.row, sc.col = -1, 0
+		if f := sc.frame; sc.px >= f.X && sc.px < f.X+f.W && sc.py >= f.Y && sc.py < f.Y+f.H {
+			sc.row, sc.col = hdsScrubHit(g, f, sc.rowH, sc.px, sc.py)
 		}
-		sc.row, sc.col = hdsScrubHit(g, sc.frame, sc.rowH, sc.px, sc.py)
-	} else if sc.active {
-		sc.active = false
-		if sc.row >= 0 {
-			a.hdsScrubLand(sel, sc.row, sc.col)
-		}
+	case sc.held && sc.open && sc.row >= 0: // let go on a cell
+		sc.open = false
+		a.hdsScrubLand(sel, sc.row, sc.col)
+	}
+	sc.held = held
+	if sc.open {
+		sc.frame, sc.drawn = a.hdsScrubFrame(c, hb), g
 	}
 	fg := p.Foreground.Alpha(.22)
-	switch {
-	case sc.active:
-		fg = p.Foreground.Alpha(0)
-	case h.Hovered():
+	if sc.open || h.Hovered() {
 		fg = p.Foreground.Alpha(.45)
 	}
 	fg = fadeColor(h, fgKey{}, fg, 150*time.Millisecond)
 	h.Children(func() {
 		ui.Box(c.Key("grip")).Size(4, 36).Radius(2).Background(fg)
 	})
-	if !sc.pres.shown(sc.active) {
-		return
+	return held || clicked
+}
+
+// hdsScrubPick is the pointer on the open panel: the cell under it, a click
+// on one, and what closes the panel. own is while the handle is pressed:
+// that press is the handle's, not one outside the panel.
+func (a *App) hdsScrubPick(panel ui.Element, sel hdsSel, own bool) {
+	sc := &a.hds.scrub
+	x, y, over := panel.PointerPosition()
+	if !own {
+		sc.row, sc.col = -1, 0
+		if over {
+			sc.row, sc.col = hdsScrubHit(sc.drawn, sc.frame, sc.rowH, sc.frame.X+x, sc.frame.Y+y)
+		}
 	}
-	if sc.active && sc.row >= 0 {
-		sc.shownR, sc.shown = sc.row, sc.col
+	sc.shownR, sc.shown = sc.row, sc.col
+	switch {
+	case panel.Clicked() && sc.row >= 0:
+		sc.open = false
+		a.hdsScrubLand(sel, sc.row, sc.col)
+	case !own && panel.PressedOutside(), panel.OverlayShortcut(0, ui.KeyEscape):
+		sc.open = false
 	}
-	ui.Overlay(c, func() { a.hdsScrubPanel(c, p, g, sc.active) })
 }
 
 // hdsScrubFrame places the panel: just right of the sidebar, level with
@@ -300,9 +342,9 @@ func hdsScrubColX(c int) float32 {
 // hdsScrubPanel reads like a menu: a row per stretch of time with its
 // count, the row under the pointer lit across the panel, and a small heat
 // square per project where that project had chats.
-func (a *App) hdsScrubPanel(c *ui.Context, p *theme.Palette, g hdsScrubGrid, open bool) {
+func (a *App) hdsScrubPanel(c *ui.Context, p *theme.Palette, sel hdsSel, own bool) {
 	sc := &a.hds.scrub
-	f := sc.frame
+	g, f, open := sc.drawn, sc.frame, sc.open
 	head := hdsScrubHead(g)
 	peak := 1
 	for _, r := range g.Counts {
@@ -310,9 +352,14 @@ func (a *App) hdsScrubPanel(c *ui.Context, p *theme.Palette, g hdsScrubGrid, ope
 			peak = max(peak, r[ci])
 		}
 	}
-	row, col := sc.shownR, sc.shown
-	panel := ui.Box(c.Key("hds-scrub-panel")).Absolute().Left(f.X).Top(f.Y).Size(f.W, f.H).Radius(12).Clip().PassThrough().
+	panel := ui.Box(c.Key("hds-scrub-panel")).Absolute().Left(f.X).Top(f.Y).Size(f.W, f.H).Radius(12).Clip().
 		BackdropBlur(24)
+	if open {
+		a.hdsScrubPick(panel, sel, own)
+	} else {
+		panel.PassThrough()
+	}
+	row, col := sc.shownR, sc.shown
 	d := hdcLeaveD
 	if open {
 		d = 200 * time.Millisecond

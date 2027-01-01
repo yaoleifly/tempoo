@@ -32,7 +32,7 @@ func TestVoiceNewProviderSettings(t *testing.T) {
 			}
 			s.set("speechProviders."+c.id+".apiKey", "e2e-not-a-key")
 			sh.frames(30)
-			for _, w := range append([]string{"API Key", "Advanced"}, c.want...) {
+			for _, w := range append([]string{"API key", "Advanced"}, c.want...) {
 				if !sh.tt.HasText(w) {
 					t.Errorf("no %q: %q", w, sh.tt.Texts())
 				}

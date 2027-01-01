@@ -1,7 +1,8 @@
-// AskUserQuestion, phone edition. While the Mac is blocked the card is
-// live: tap options, type something else, Submit or Skip. Afterwards the
-// same spot shows what was chosen, read from the tool part, so history
-// reads the same after a reload as it did in the moment.
+// AskUserQuestion, phone edition. While the Mac is blocked the live card is
+// over the composer (ComposerQuestions): tap options, type something else,
+// Submit or Skip. In the conversation the step says it waits, and afterwards
+// what was chosen, read from the tool part, so history reads the same after
+// a reload as it did in the moment.
 // Port of Chat/QuestionCard.swift.
 
 package me.yetone.alma.chat
@@ -10,9 +11,11 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,13 +25,17 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import me.yetone.alma.agents.PromptCardLayout
+import me.yetone.alma.agents.PromptCardScrolls
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.design.*
 import me.yetone.alma.networking.PendingQuestion
@@ -47,29 +54,23 @@ fun QuestionCard(part: Part) {
         val firstText = part.input["questions"]?.get(0)?.get("question")?.string
         mine.firstOrNull { it.questions.firstOrNull()?.question == firstText }
     }
-    if (pending != null) PendingQuestionCard(pending) else AnsweredQuestionCard(part)
+    // No composer on the page (a subagent's): the live card stands at the step.
+    if (pending != null && LocalThread.current == null) PendingQuestionCard(pending) else AnsweredQuestionCard(part)
 }
 
 // MARK: - Live
 
+/** [ceiling]: how far short of the page's top it ends; past that the
+ *  questions scroll, Skip and Submit staying in reach. Null in a page that
+ *  scrolls itself: as tall as it is. */
 @Composable
-fun PendingQuestionCard(request: PendingQuestion) {
+fun PendingQuestionCard(request: PendingQuestion, ceiling: Dp? = null) {
     val app = LocalApp.current ?: return
     val scope = rememberCoroutineScope()
-    var answers by remember { mutableStateOf<List<QuestionAnswer>>(emptyList()) }
-    var sending by remember { mutableStateOf(false) }
+    // What was picked and written so far, when the chat was left halfway.
+    var answers by remember(request.requestId) { mutableStateOf(app.questionDraft(request)) }
+    var sending by remember(request.requestId) { mutableStateOf(false) }
     val complete = answers.isNotEmpty() && answers.all { it.isAnswered }
-
-    LaunchedEffect(Unit) {
-        if (answers.size != request.questions.size) answers = request.questions.map { QuestionAnswer() }
-    }
-    var lastRequestId by remember { mutableStateOf(request.requestId) }
-    LaunchedEffect(request.requestId) {
-        if (lastRequestId != request.requestId) {
-            lastRequestId = request.requestId
-            answers = request.questions.map { QuestionAnswer() }
-        }
-    }
 
     val reduceMotion = LocalReduceMotion.current || plainEffects
     fun submit(a: List<QuestionAnswer>?) {
@@ -87,24 +88,38 @@ fun PendingQuestionCard(request: PendingQuestion) {
     }
 
     val shape = RoundedCornerShape(16.dp)
-    Column(
+    PromptCardLayout(
+        spacing = 0.dp,
+        ceiling = ceiling ?: 0.dp,
         Modifier.fillMaxWidth().clip(shape).background(Theme.Surface.code)
             .border(1.dp, Theme.accent.copy(alpha = 0.35f), shape),
     ) {
-        request.questions.forEachIndexed { index, q ->
-            QuestionBlock(
-                question = q,
-                answer = answers.getOrNull(index) ?: QuestionAnswer(),
-                onAnswer = { v -> if (index in answers.indices) answers = answers.toMutableList().also { it[index] = v } },
-                counter = if (request.questions.size > 1) "${q.id + 1}/${request.questions.size}" else null,
-            )
-            if (q.id != request.questions.lastOrNull()?.id) Hairline(Modifier.padding(horizontal = 14.dp))
+        Column(
+            Modifier.layoutId(PromptCardScrolls.Choices).fillMaxWidth()
+                .then(if (ceiling != null) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+        ) {
+            request.questions.forEachIndexed { index, q ->
+                QuestionBlock(
+                    question = q,
+                    answer = answers.getOrNull(index) ?: QuestionAnswer(),
+                    onAnswer = { v ->
+                        if (index in answers.indices) {
+                            answers = answers.toMutableList().also { it[index] = v }
+                            app.keepQuestionDraft(answers, request.requestId)
+                        }
+                    },
+                    counter = if (request.questions.size > 1) "${q.id + 1}/${request.questions.size}" else null,
+                )
+                if (q.id != request.questions.lastOrNull()?.id) Hairline(Modifier.padding(horizontal = 14.dp))
+            }
         }
         Row(
             Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            T("Skip", IosFont.subheadline.medium, Sys.secondaryLabel, Modifier.pressable { submit(null) })
+            Box(Modifier.height(34.dp).pressable(enabled = !sending) { submit(null) }, contentAlignment = Alignment.Center) {
+                T("Skip", IosFont.subheadline.medium, Sys.secondaryLabel)
+            }
             Spacer(Modifier.weight(1f))
             val bg by animateColorAsState(
                 if (complete) Theme.accent else Theme.Palette.mutedForeground.copy(alpha = 0.35f), Motion.snappy(), label = "submit",
@@ -229,10 +244,10 @@ private fun OptionRow(option: UserQuestion.Option, multi: Boolean, checked: Bool
 @Composable
 private fun HeaderChip(text: String) {
     T(
-        text.uppercase(),
-        IosFont.caption2.semibold.copy(letterSpacing = 0.6.sp),
+        text,
+        IosFont.caption.medium,
         Theme.accent,
-        Modifier.clip(CircleShape).background(Theme.accent.copy(alpha = 0.12f)).padding(horizontal = 7.dp, vertical = 3.dp),
+        Modifier.clip(RoundedCornerShape(6.dp)).background(Theme.accent.copy(alpha = 0.12f)).padding(horizontal = 7.dp, vertical = 3.dp),
     )
 }
 

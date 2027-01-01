@@ -40,7 +40,12 @@ struct RootView: View {
             } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "bots" {
                 DevBotsSurface()
             } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "settings" {
-                SettingsView()
+                SettingsView().onAppear {
+                    // ALMA_DEV_TOOL_MODE=ask|auto|bypass: the computer's default.
+                    guard let mode = ProcessInfo.processInfo.environment["ALMA_DEV_TOOL_MODE"].flatMap(ToolMode.init(rawValue:)) else { return }
+                    app.toolModes.devSeed(base: mode)
+                    app.toolModes.devSeed(ToolModes.newChat, .init(mode: mode, asks: true))
+                }
             } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "appearance" {
                 DevAppearanceSurface()
             } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "switches" {
@@ -84,7 +89,10 @@ struct RootView: View {
             ZStack(alignment: .top) {
                 ReconnectingNote()
                 LocalRouteNote()
-                DesktopUpdateNote()
+                VStack(spacing: 0) {
+                    RelaySignInNote()
+                    DesktopUpdateNote()
+                }
                 HerdrClosedNote()
             }
         }
@@ -512,6 +520,10 @@ private struct ReconnectingNote: View {
     /// straight onto "Reconnecting · 30s").
     @State private var awakeDown: Duration = .zero
     @State private var elapsedSeconds: Int = 0
+    /// The card about the computer's sign-in, once read, is one line like the
+    /// other notes: it may stand for hours, over a page's search field.
+    @State private var folded = false
+    @State private var unfolds = 0
 
     /// Down: the app's own link, or the agents' socket after it was up.
     private var down: Bool {
@@ -519,7 +531,7 @@ private struct ReconnectingNote: View {
         // The note for a simulator run: ALMA_DEV_RECONNECT_NOTE=1.
         if ProcessInfo.processInfo.environment["ALMA_DEV_RECONNECT_NOTE"] != nil { return true }
         // Canned Today data has no Mac behind it: no note over its shots.
-        if ProcessInfo.processInfo.environment["ALMA_DEV_TODAY"] != nil || DevFlags.siteShots { return false }
+        if ProcessInfo.processInfo.environment["ALMA_DEV_TODAY"] != nil || DevFlags.siteShots { return RelaySignIn.devAway }
         #endif
         guard app.pairing != nil else { return false }
         switch app.status {
@@ -530,13 +542,36 @@ private struct ReconnectingNote: View {
         return false
     }
 
+    /// The computer's sign-in to the relay is what keeps the phone out.
+    private var signIn: RelaySignIn? {
+        #if DEBUG
+        if RelaySignIn.devAway { return RelaySignIn.dev }
+        #endif
+        guard app.relaySignInBlocks, app.status != .online, app.desktopRestarting == nil else { return nil }
+        return app.relaySignIn
+    }
+
     var body: some View {
         ZStack {
-            if shown {
+            if shown, !folded, let signIn {
+                // Retrying goes on behind it, but only the computer can
+                // end this: it says so, and never counts seconds.
+                RelaySignInCard(title: signIn.title, caption: signIn.downCaption)
+                    .onTapGesture { app.retryConnection() }
+                    .accessibilityHint("Retries now")
+                    .accessibilityIdentifier("relaySignIn.down")
+                    .padding(.horizontal, TopChrome.noteSideMargin)
+                    .padding(.top, TopChrome.noteTop)
+                    .frame(maxWidth: .infinity, alignment: .top)
+                    .transition(.opacity)
+            } else if shown {
                 // One short line: it may stay a while.
                 HStack(spacing: 8) {
-                    ProgressView().controlSize(.mini)
-                    if app.desktopRestarting != nil {
+                    if signIn == nil { ProgressView().controlSize(.mini) }
+                    if let signIn {
+                        Text(signIn.title)
+                            .font(.footnote.weight(.semibold))
+                    } else if app.desktopRestarting != nil {
                         // A restart this phone asked for: expected, not lost.
                         Text("Computer restarting to update")
                             .font(.footnote.weight(.semibold))
@@ -558,7 +593,7 @@ private struct ReconnectingNote: View {
                 }
                 .foregroundStyle(Theme.Text.primary)
                 .lineLimit(1)
-                .padding(.leading, 12)
+                .padding(.leading, signIn == nil ? 12 : 14)
                 .padding(.trailing, 14)
                 .padding(.vertical, 8)
                 // Text passing under it stays out of the words.
@@ -567,7 +602,10 @@ private struct ReconnectingNote: View {
                 // Lifted off the messages that pass under it.
                 .shadow(color: Theme.shade(0.18), radius: 12, y: 4)
                 .contentShape(Capsule())
-                .onTapGesture { app.retryConnection() }
+                .onTapGesture {
+                    if signIn != nil { unfolds += 1 }
+                    app.retryConnection()
+                }
                 .transition(.move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.94, anchor: .top)))
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
@@ -580,6 +618,21 @@ private struct ReconnectingNote: View {
             }
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: shown)
+        .animation(.easeOut(duration: 0.2), value: signIn)
+        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: folded)
+        .task(id: "\(shown && signIn != nil)-\(unfolds)") {
+            folded = false
+            guard shown, signIn != nil else { return }
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled { folded = true }
+        }
+        // A drop that lasts may be the computer's sign-in, not the network.
+        .task(id: shown) {
+            while shown, !Task.isCancelled {
+                await app.checkRelaySignIn()
+                try? await Task.sleep(for: .seconds(15))
+            }
+        }
         .onChange(of: app.foregroundTick) { _, _ in
             // Fresh foreground return: any outage time accumulated while the
             // app was suspended gets a clean grace window while the link dials.

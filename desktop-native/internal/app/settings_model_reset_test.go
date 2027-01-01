@@ -60,7 +60,7 @@ func clickRect(sh *settingsHarness, r ui.Rect) { sh.tt.ClickAt(r.X+r.W/2, r.Y+r.
 // shown on as the detected one.
 func TestToolModelReset(t *testing.T) {
 	sh := modelResetHarness(t, "general", nil)
-	r, ok := resetNear(sh, "Tool Model")
+	r, ok := resetNear(sh, "Tool model")
 	if !ok {
 		t.Fatalf("no reset on a tool model picked by hand: %q", sh.tt.Texts())
 	}
@@ -71,7 +71,7 @@ func TestToolModelReset(t *testing.T) {
 	if v, has := tm["model"]; !has || v != nil {
 		t.Fatalf("saved toolModel = %v, want model null", tm)
 	}
-	if _, ok := resetNear(sh, "Tool Model"); ok {
+	if _, ok := resetNear(sh, "Tool model"); ok {
 		t.Error("the reset stayed after going back to automatic")
 	}
 	if sh.tt.HasText("gpt-5-mini") {
@@ -81,10 +81,10 @@ func TestToolModelReset(t *testing.T) {
 	sh.a.toolModel, sh.a.toolModelKnown = "p1:gpt-5-nano", true
 	sh.a.sw.win = nil
 	sh.frames(5)
-	if !sh.tt.HasText("gpt-5-nano") || !sh.tt.HasText("(Auto)") {
+	if !sh.tt.HasText("gpt-5-nano") || !sh.tt.HasText("Auto") {
 		t.Errorf("the detected model is not shown: %q", sh.tt.Texts())
 	}
-	if _, ok := resetNear(sh, "Tool Model"); ok {
+	if _, ok := resetNear(sh, "Tool model"); ok {
 		t.Error("the detected model has a reset")
 	}
 }
@@ -94,7 +94,7 @@ func TestToolModelListPicksAutomatically(t *testing.T) {
 	sh := modelResetHarness(t, "general", nil)
 	sh.click(t, "gpt-5-mini")
 	sh.frames(20)
-	if sh.tt.HasText("Use Default Tool Model") {
+	if sh.tt.HasText("Use default tool model") {
 		t.Error("the tool model's own list offers the default tool model")
 	}
 	sh.click(t, "Pick automatically")
@@ -114,9 +114,9 @@ func TestFallbackModelResets(t *testing.T) {
 		tab, title, group, key string
 		value                  map[string]any
 	}{
-		{"chat", "Skill Model", "chat", "skillModel", map[string]any{"defaultSkillSelection": "auto", "skillModel": "p1:gpt-5-nano"}},
+		{"chat", "Skill model", "chat", "skillModel", map[string]any{"defaultSkillSelection": "auto", "skillModel": "p1:gpt-5-nano"}},
 		{"chat", "Live translation model", "liveTranslation", "model", map[string]any{"mode": "translated", "model": "p1:gpt-5-nano"}},
-		{"memory", "Memory Tool Model", "memory", "toolModel", map[string]any{"enabled": true, "toolModel": "p1:gpt-5-nano"}},
+		{"memory", "Memory tool model", "memory", "toolModel", map[string]any{"enabled": true, "toolModel": "p1:gpt-5-nano"}},
 	} {
 		t.Run(tc.group+"."+tc.key, func(t *testing.T) {
 			sh := modelResetHarness(t, tc.tab, map[string]any{tc.group: tc.value})

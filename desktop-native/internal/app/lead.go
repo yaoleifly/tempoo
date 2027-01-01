@@ -44,6 +44,9 @@ type leadRef struct {
 	menuX, menuY float32
 	menuShown    string
 	menuPres     presence
+	del          api.LeadChild // the thread its Delete asks about
+	delOpen      bool
+	delPres      presence
 	det          leadDetailSt // the thread open in it (lead_detail.go)
 	pageShown    string       // the page last drawn: det.ref, "" for the list
 	pageDrawn    bool
@@ -669,6 +672,35 @@ func (a *App) leadArchive(r *leadRef, child string, archived bool) {
 	}()
 }
 
+// leadDelete deletes a lead's thread and its chat.
+func (a *App) leadDelete(r *leadRef, child string) {
+	c := a.client
+	if c == nil {
+		return
+	}
+	a.uxCommitHaptic()
+	// Off the list at once; the refresh brings it back if it stayed.
+	if r.links != nil {
+		l := *r.links
+		l.Children = slices.DeleteFunc(slices.Clone(l.Children), func(x api.LeadChild) bool { return x.Ref == child })
+		r.links = &l
+		a.leadHub().allVer++
+	}
+	if r.det.ref == child {
+		r.det.ref = ""
+	}
+	ref := r.ref
+	go func() {
+		err := c.LeadDelete(a.ctx, ref, child)
+		a.update(func() {
+			if err != nil {
+				a.showToast(i18n.T("herdr.delete.failed", "Couldn't delete it: {{error}}", "error", leadErrText(err)))
+			}
+			a.leadRefresh(ref)
+		})
+	}()
+}
+
 // leadNewLead is New lead: a new Alma chat in lead mode, opened.
 func (a *App) leadNewLead() {
 	c := a.client
@@ -1144,6 +1176,8 @@ func leadAgentLabel(agent string) string {
 		return "Antigravity"
 	case "grok":
 		return "Grok Build"
+	case "codebuddy":
+		return "CodeBuddy Code"
 	}
 	return agent
 }

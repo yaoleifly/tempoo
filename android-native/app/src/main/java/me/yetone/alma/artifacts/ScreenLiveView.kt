@@ -185,10 +185,12 @@ internal fun ScreenContent(
     restHeight: Float? = null,
     /** Where the keys floating over the picture begin, in the window (dp). */
     coverTop: Float? = null,
+    /** Before the first picture, work out the room the stage will tell (ScreenLiveModel.noteFirstRoom). */
+    firstRoom: Boolean = false,
     onZoom: (PageZoom) -> Unit,
 ) {
     Box(Modifier.fillMaxSize()) {
-        ScreenPicture(live, zoom, tellsCanvas, restHeight, coverTop, onZoom)
+        ScreenPicture(live, zoom, tellsCanvas, restHeight, coverTop, firstRoom, onZoom)
         if (live.hasPicture) ScreenMouseHint(Modifier.align(Alignment.TopCenter))
         if (live.hasPicture) ScreenFrozenBadge(live.frozen != null && !live.unlockAtComputer, Modifier.align(Alignment.TopCenter).padding(top = 10.dp))
         ScreenUnlockOverlay(live, Modifier.align(Alignment.BottomCenter))
@@ -221,7 +223,7 @@ private fun ScreenFrozenBadge(frozen: Boolean, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ScreenPicture(live: ScreenLiveModel, zoom: PageZoom, tellsCanvas: Boolean, restHeight: Float?, coverTop: Float?, onZoom: (PageZoom) -> Unit) {
+private fun ScreenPicture(live: ScreenLiveModel, zoom: PageZoom, tellsCanvas: Boolean, restHeight: Float?, coverTop: Float?, firstRoom: Boolean, onZoom: (PageZoom) -> Unit) {
     val err = live.lastError
     when {
         !live.connected && err != null && live.frame == null -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {
@@ -253,7 +255,17 @@ private fun ScreenPicture(live: ScreenLiveModel, zoom: PageZoom, tellsCanvas: Bo
             // page, not only from the typing field.
             Box(Modifier.fillMaxSize().screenHardwareKeys(live)) { ScreenStage(live, zoom, onZoom, tellsCanvas = tellsCanvas, restHeight = restHeight, coverTop = coverTop) }
         }
-        else -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) { Spinner() }
+        else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+            // The room the stage will tell, worked out while the first
+            // socket is asked for: it asks with it, and the first frame is
+            // already of the phone's shape (the stage comes with the
+            // picture, and the Mac's own display showed meanwhile). The
+            // stage's own sum (ScreenStage's `canvas`).
+            val room = if (firstRoom && tellsCanvas)
+                ScreenPhoneFit.steady(null, Size(maxWidth.value, maxOf(maxHeight.value, restHeight ?: 0f))) else null
+            LaunchedEffect(room) { live.noteFirstRoom(room) }
+            Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) { Spinner() }
+        }
     }
 }
 
@@ -394,7 +406,7 @@ fun ComputerSheet(live: ScreenLiveModel, link: String? = null, done: () -> Unit)
  *  computer, with no box to type into first; it also comes up by itself
  *  when the focus there enters a text field, and goes away when it leaves. */
 @Composable
-fun ScreenKeyboardBar(live: ScreenLiveModel, onHide: (() -> Unit)? = null) {
+fun ScreenKeyboardBar(live: ScreenLiveModel, onHide: (() -> Unit)? = null, keysPad: ScreenKeysPadSwitch? = null) {
     var moreShown by rememberSaveable { mutableStateOf(false) }
     // This bar's claim on the keyboard: the frontmost bar holds it.
     val owner = remember { Any() }
@@ -436,6 +448,7 @@ fun ScreenKeyboardBar(live: ScreenLiveModel, onHide: (() -> Unit)? = null) {
             )
         },
         onHide = onHide,
+        keysPad = keysPad,
     )
 }
 

@@ -110,6 +110,8 @@ type ltStore struct {
 
 	opts  map[*markdown.Options]*ltOpts
 	theme *theme.Palette
+
+	menu ltMenuState // lt_menu.go
 }
 
 // ltOpts are the looks a view's translation takes: as the view's own
@@ -202,38 +204,47 @@ func ltDefaultTarget(lang string) string {
 func ltSame(source, target string) bool { return source != ltAuto && source == target }
 
 // ltSetMode stores the mode, here at once and on the server.
-func (a *App) ltSetMode(mode string) {
+func (a *App) ltSetMode(mode string) { a.ltSave(map[string]any{"mode": mode}) }
+
+// ltSetTarget stores the language to translate into. One picked while
+// replies show as written is asked for, so they turn bilingual; and a source
+// set to that very language goes back to being detected, or nothing would be
+// translated.
+func (a *App) ltSetTarget(target string) {
+	set := map[string]any{"target": target}
+	if a.ltMode() == ltOriginal {
+		set["mode"] = ltBilingual
+	}
+	if source, _ := a.ltLangs(); source == target {
+		set["source"] = ltAuto
+	}
+	a.ltSave(set)
+}
+
+// ltSave stores some of the liveTranslation settings, here at once and on
+// the server.
+func (a *App) ltSave(set map[string]any) {
 	if a.settingsTree == nil {
 		a.settingsTree = map[string]any{}
 	}
-	setPath(a.settingsTree, "liveTranslation.mode", mode)
-	if a.sw.local != nil {
-		setPath(a.sw.local, "liveTranslation.mode", mode)
+	for _, tree := range []map[string]any{a.settingsTree, a.sw.local, a.sw.saved} {
+		if tree == nil {
+			continue
+		}
+		for k, v := range set {
+			setPath(tree, "liveTranslation."+k, v)
+		}
 	}
-	if a.sw.saved != nil {
-		setPath(a.sw.saved, "liveTranslation.mode", mode)
-	}
-	log.Printf("livetr: mode → %s", mode)
+	log.Printf("livetr: set %v", set)
 	c := a.client
 	if c == nil {
 		return
 	}
 	go func() {
-		if err := c.UpdateSettings(a.ctx, map[string]any{"liveTranslation": map[string]any{"mode": mode}}); err != nil {
-			log.Printf("livetr: saving the mode: %v", err)
+		if err := c.UpdateSettings(a.ctx, map[string]any{"liveTranslation": set}); err != nil {
+			log.Printf("livetr: saving %v: %v", set, err)
 		}
 	}()
-}
-
-// ltNextMode is the one a click of the toolbar's button goes to.
-func ltNextMode(m string) string {
-	switch m {
-	case ltOriginal:
-		return ltBilingual
-	case ltBilingual:
-		return ltTranslation
-	}
-	return ltOriginal
 }
 
 func ltModeLabel(m string) string {
@@ -246,26 +257,13 @@ func ltModeLabel(m string) string {
 	return i18n.T("liveTranslate.mode.original", "Original")
 }
 
-// ltButton is the toolbar's one-click switch, Original → Bilingual →
-// Translation → Original.
-func (a *App) ltButton(c *ui.Context, p *theme.Palette, btn ghostIcon) {
-	mode := a.ltMode()
-	b := btn
-	if mode != ltOriginal {
-		b.fg = p.Primary
-	}
-	label := i18n.T("liveTranslate.title", "Live translation") + ": " + ltModeLabel(mode)
-	if b.build(c.Key("lt-btn"), p, msgIcLanguages, label).Clicked() {
-		a.ltSetMode(ltNextMode(mode))
-	}
-}
-
 // ltFrame begins each frame of the main window: a new server forgets what
 // was asked of the old one, the mode Original stops all work, and batches
 // none of whose blocks has been built for a while are cancelled.
 func (a *App) ltFrame() {
 	st := a.lt()
 	st.frame++
+	st.ltMenuFrame() // lt_menu.go
 	if st.client != a.client {
 		st.reset()
 		st.client = a.client

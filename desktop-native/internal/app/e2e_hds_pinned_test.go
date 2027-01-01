@@ -155,6 +155,10 @@ func hdsPinnedE2E(t *testing.T, dark bool, scheme string) {
 	if r := y("Port the store to Go"); !(pn < r && r < ny) {
 		t.Fatalf("working pinned row at %v, not in Pinned; %q", r, tt.Texts())
 	}
+	// Its mode shows while the pointer is on the row.
+	r, _ := tt.Find("Port the store to Go")
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	hdtSettle(p, tt, 400*time.Millisecond)
 	var spin, mode ui.Rect
 	for _, r := range tt.FindAll("Working…") {
 		if pn < r.Y && r.Y < ny {

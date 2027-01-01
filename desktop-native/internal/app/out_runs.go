@@ -109,7 +109,7 @@ func (a *App) artRunOutputs(r outRunRef, wsPath string, m *outSubMemo) outTaskOu
 	for i := range msgs {
 		sig = artOutSig(sig, msgs[i].ID, msgs[i].Role() == "assistant", msgs[i].Message.Parts)
 	}
-	files := m.get("run:"+r.threadID, sig, wsPath, true, func(col *outCollector, memo *outMemo, links *outLinkMemo) {
+	files := m.get("run:"+r.threadID, sig, wsPath, a.artFilesHere(), func(col *outCollector, memo *outMemo, links *outLinkMemo) {
 		for i := range msgs {
 			mm := &msgs[i]
 			artCollect(col, memo, links, mm.ID, mm.ID, mm.Role() == "assistant", mm.Message.Parts, outParseTime(mm.CreatedAt), nil)

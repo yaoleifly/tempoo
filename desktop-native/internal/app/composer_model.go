@@ -374,7 +374,7 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 				ui.Icon(c, luSearch).Size(13, 13).TextColor(p.Foreground).Opacity(0.5).Margin(0, 6.5, 0, 0).Shrink(0)
 				prev := a.cmp.modelQ
 				ui.TextInputBase(c, &a.cmp.modelQ).PlainSelection().TextColor(p.Foreground).AutoFocus().
-					Placeholder(i18n.T("chat.searchModels", "Search models...")).Grow(1).Height(32.5).
+					Placeholder(i18n.T("chat.searchModels", "Search models…")).Grow(1).Height(32.5).
 					Padding(9.75, 0).Background(ui.Transparent).BorderWidth(0).FontSize(textSm).LineHeight(lhSm).
 					OnTextKey(func(k ui.TextKey) bool {
 						if len(sel) == 0 && k.Key != ui.KeyEscape {

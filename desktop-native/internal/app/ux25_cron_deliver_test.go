@@ -58,8 +58,15 @@ func TestCronDeliverDialog(t *testing.T) {
 	if all := strings.Join(tt.Texts(), "|"); !strings.Contains(all, "→ Telegram -100777") {
 		t.Fatalf("a delivering job does not say where: %q", all)
 	}
+	// It sits with the task's other seldom done things, in the opened row.
+	for _, name := range []string{"Inbox digest", "News"} {
+		if err := tt.Click(name); err != nil {
+			t.Fatal(err)
+		}
+		frames()
+	}
 	btns := tt.FindAll("Deliver results to")
-	if len(btns) != 2 {
+	if len(btns) != 2*2 { // its label and its text
 		t.Fatalf("want a deliver button per job, got %d", len(btns))
 	}
 	b := btns[0]
@@ -178,6 +185,10 @@ func TestCronDeliverToAPluginChat(t *testing.T) {
 			t.Fatalf("no %q: %q", want, all)
 		}
 	}
+	if err := tt.Click("Inbox digest"); err != nil {
+		t.Fatal(err)
+	}
+	frames()
 	b := tt.FindAll("Deliver results to")[0]
 	tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
 	frames()

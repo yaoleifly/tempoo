@@ -426,12 +426,19 @@ func (r *Registry) Get(threadID string) (Entry, bool) {
 
 // EndGo records that a Go turn's runner returned: the entry goes back to Node
 // (which still holds the controller until finish) when the turn still owns it.
+// For a Node-less (MarkLocal) turn, Node holds nothing of it, so an abnormal
+// exit must delete the entry instead of flipping it to OwnerNode (which would
+// permanently wedge Busy(threadID) == true).
 func (r *Registry) EndGo(threadID, turnID string) {
 	r.mu.Lock()
 	e, ok := r.m[threadID]
 	ended := ok && e.Owner == OwnerGo && e.TurnID == turnID
 	if ended {
-		r.setLocked(threadID, Entry{Owner: OwnerNode, Gid: e.Gid})
+		if r.local[threadID] == turnID {
+			r.deleteLocked(threadID)
+		} else {
+			r.setLocked(threadID, Entry{Owner: OwnerNode, Gid: e.Gid})
+		}
 	}
 	r.mu.Unlock()
 	if ended {

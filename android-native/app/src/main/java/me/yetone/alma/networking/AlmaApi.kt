@@ -241,6 +241,11 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
 
     suspend fun macIdentity(): me.yetone.alma.pairing.MacIdentity? = me.yetone.alma.pairing.MacIdentity.of(check(backend.get("/api/health")).json)
 
+    /** How the computer's sign-in to the relay stands (GET
+     *  /api/mobile-relay/sign-in); 404 from an Alma before 0.4.3192. */
+    suspend fun relaySignIn(): me.yetone.alma.settings.RelaySignIn? =
+        me.yetone.alma.settings.RelaySignIn.of(check(backend.get("/api/mobile-relay/sign-in")).json)
+
     /** The computer's own Alma update: what it runs, and what its updater has. */
     suspend fun desktopUpdate(): DesktopUpdate = DesktopUpdate.from(check(backend.get("/api/update/status")).json)
 
@@ -744,6 +749,37 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
      *  every later tool runs without a card, in chats started anywhere. */
     suspend fun setAutoApproveToolRequests(on: Boolean): Boolean =
         backend.put("/api/settings", JsonValue.Obj(mapOf("security" to JsonValue.Obj(mapOf("autoApproveToolRequests" to JsonValue.Bool(on)))))).isOK
+
+    // Smart Classification (/api/smart-categories)
+
+    suspend fun smartCategories(): me.yetone.alma.threads.SmartCategoriesState =
+        me.yetone.alma.threads.SmartCategoriesState.from(check(backend.get("/api/smart-categories")).json)
+
+    suspend fun classifySmartCategories(
+        mode: String = "incremental",
+        language: String = "",
+    ): me.yetone.alma.threads.SmartCategoriesState {
+        val fields = mutableListOf<Pair<String, Any?>>("mode" to mode)
+        if (language.isNotEmpty()) fields += "language" to language
+        return me.yetone.alma.threads.SmartCategoriesState.from(
+            check(backend.post("/api/smart-categories/classify", JsonValue.of(*fields.toTypedArray()))).json,
+        )
+    }
+
+    suspend fun assignSmartCategory(threadId: String, categoryId: String): me.yetone.alma.threads.SmartCategoriesState =
+        me.yetone.alma.threads.SmartCategoriesState.from(
+            check(backend.put("/api/smart-categories", JsonValue.of("assign" to JsonValue.of("id" to threadId, "categoryId" to categoryId)))).json,
+        )
+
+    suspend fun renameSmartCategory(id: String, name: String): me.yetone.alma.threads.SmartCategoriesState =
+        me.yetone.alma.threads.SmartCategoriesState.from(
+            check(backend.put("/api/smart-categories", JsonValue.of("rename" to JsonValue.of("id" to id, "name" to name)))).json,
+        )
+
+    suspend fun removeSmartCategory(id: String): me.yetone.alma.threads.SmartCategoriesState =
+        me.yetone.alma.threads.SmartCategoriesState.from(
+            check(backend.put("/api/smart-categories", JsonValue.of("remove" to JsonValue.of("id" to id)))).json,
+        )
 
     companion object {
         const val THREAD_LIST_PATH = "/api/threads?fields=list&delta=1"

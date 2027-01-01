@@ -131,6 +131,7 @@ type EventsOptions struct {
 	Groups           func() *jsonx.Object
 	Later            func() *jsonx.Object
 	Done             func() *jsonx.Object
+	SmartCategories  func() *jsonx.Object
 	Archived         func() int
 }
 
@@ -168,6 +169,10 @@ func (r *Runtime) JoinEvents(o EventsOptions) (leave func()) {
 	if o.Done != nil {
 		done = o.Done()
 	}
+	var smartCats *jsonx.Object
+	if o.SmartCategories != nil {
+		smartCats = o.SmartCategories()
+	}
 	var archived int
 	if o.Archived != nil {
 		archived = o.Archived()
@@ -198,6 +203,9 @@ func (r *Runtime) JoinEvents(o EventsOptions) (leave func()) {
 	}
 	if done != nil {
 		out(obj("type", "done", "tabs", done))
+	}
+	if smartCats != nil {
+		out(obj("type", "smart_categories", "state", smartCats))
 	}
 	out(obj("type", "archived", "count", float64(archived)))
 	out(migrate)

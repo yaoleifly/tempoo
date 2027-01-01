@@ -67,7 +67,7 @@ func (a *App) hdsFoldersDialog(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	}
 	msgDialog(c, p, "hds-folders", &f.pres, f.open, cancel, 440, func() {
 		g4DlgHeader(c, p, f.ws.Title(), "")
-		ui.Column(c).Gap(6.5).Padding(6.5, 19.5).Children(func() {
+		ui.Column(c).Gap(6.5).Padding(sgStep6, sgStep16).Children(func() {
 			g4Text(c, i18n.T("projectCard.folders", "More folders"), textXs, 13, 500, p.Foreground)
 			a.hdsDirsEditor(c.Key("dirs"), p, &f.dirs, &f.in, sel.Host == nil || !sel.Host.Remote, f.pres.entering)
 			if f.err != "" {

@@ -111,7 +111,7 @@ func fa6LogDir() string {
 // fa6OpenPath opens a folder in Finder / Explorer / the file manager.
 var fa6OpenPath = func(p string) error { return mygo.Shell.OpenPath(p) }
 
-// fa6OpenLogs is Settings → General → Advanced "Open Log Folder": the logs
+// fa6OpenLogs is Settings → General → Advanced "Open log folder": the logs
 // folder (made first, so it opens before anything was logged).
 func fa6OpenLogs() {
 	if d := fa6LogDir(); d != "" && os.MkdirAll(d, 0o700) == nil {

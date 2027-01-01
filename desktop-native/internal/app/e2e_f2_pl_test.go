@@ -108,16 +108,19 @@ func (e *f2PlE2E) run(id string) {
 func (e *f2PlE2E) focus() {
 	e.t.Helper()
 	// The placeholder when it is labeled, else the input row above the
-	// composer's toolbar (Attach files is in both composers).
+	// composer's toolbar (its first button: + in Alma's own composer, Attach
+	// files in a coding agent's).
 	var x, y float32
 	e.p.until(e.t, "composer", 10*time.Second, e.tt, func() bool {
 		if r, ok := e.tt.Find("Type a message..."); ok {
 			x, y = r.X+20, r.Y+r.H/2
 			return true
 		}
-		if r, ok := e.tt.Find("Attach files"); ok {
-			x, y = r.X+20, r.Y-40
-			return true
+		for _, first := range []string{"Add files and more", "Attach files"} {
+			if r, ok := e.tt.Find(first); ok {
+				x, y = r.X+20, r.Y-40
+				return true
+			}
 		}
 		return false
 	})

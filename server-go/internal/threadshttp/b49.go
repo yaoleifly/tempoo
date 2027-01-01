@@ -58,6 +58,9 @@ type effMsg struct {
 	before float64
 	notes  bool // pushRow put a dispatch or reply note first
 	others bool // othersWords (memmsgs.go)
+	// parts hold notes in place of old tool outputs: they, not the stored
+	// message's, go to the model (uiMessage).
+	cleared bool
 }
 
 // effRow is the part of a stored row buildEffectiveMessages reads.
@@ -187,7 +190,7 @@ func buildEffective(rows []effRow, hostZone string) ([]*effMsg, error) {
 		for i, m := range messages {
 			if len(cleared[i]) > 0 && len(parts[i]) > 0 && &cleared[i][0] != &parts[i][0] {
 				c := *m
-				c.parts = cleared[i]
+				c.parts, c.cleared = cleared[i], true
 				messages[i] = &c
 			}
 		}
@@ -854,8 +857,8 @@ func effRows(msgs []any) ([]effRow, error) {
 func (s *Service) activePathThread(r *http.Request, db *sql.DB, id string) (*jsonx.Object, error) {
 	live := s.GoOwned != nil && s.GoOwned(id)
 	if readRepairInGo() {
-		if err := repairForRead(r.Context(), db, id, live); err != nil {
-			return nil, err
+		if t, err := repairAndRead(r.Context(), db, id, live); err != nil || t != nil {
+			return t, err
 		}
 	}
 	var t *jsonx.Object

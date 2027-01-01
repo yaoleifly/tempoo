@@ -150,8 +150,9 @@ func (s *Service) attachLiveMetadata(
 }
 
 // mergeEndResourcesMeta is electron/threadFileDelivery.ts
-// mergeEndResources(current?.endResources, [resource]): preserves existing
-// entries in order and deduplicates by type + path/target.
+// deliverEndResource(current?.endResources, resource): preserves existing
+// entries in order and deduplicates by type + path/target. A file sent again
+// with a caption takes the new one, in its old place.
 func mergeEndResourcesMeta(meta *jsonx.Object, resource *jsonx.Object) error {
 	var existing []any
 	if v, has := meta.Get("endResources"); has {
@@ -167,9 +168,9 @@ func mergeEndResourcesMeta(meta *jsonx.Object, resource *jsonx.Object) error {
 	all := make([]any, 0, len(existing)+1)
 	all = append(all, existing...)
 	all = append(all, resource)
-	seen := map[string]bool{}
+	seen := map[string]int{}
 	merged := make([]any, 0, len(all))
-	for _, item := range all {
+	for i, item := range all {
 		ro, ok := jsonx.AsObject(item)
 		if !ok {
 			return errDefer
@@ -187,10 +188,13 @@ func mergeEndResourcesMeta(meta *jsonx.Object, resource *jsonx.Object) error {
 			return errDefer
 		}
 		key := typ + ":" + target
-		if seen[key] {
+		if at, ok := seen[key]; ok {
+			if i == len(existing) && jsonx.Truthy(resource.Val("description")) {
+				merged[at] = item
+			}
 			continue
 		}
-		seen[key] = true
+		seen[key] = len(merged)
 		merged = append(merged, item)
 	}
 	meta.Set("endResources", merged)

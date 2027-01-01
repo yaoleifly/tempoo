@@ -33,7 +33,7 @@ func (a *App) polTlSelected(ts *threadState, turns []cvTurn, i int) bool {
 	if len(st.tlSel) == 0 || i < 0 || i >= len(turns) {
 		return false
 	}
-	msgs := ts.data.Messages
+	msgs := a.shownMsgs(ts)
 	if turns[i].msg < 0 || turns[i].msg >= len(msgs) {
 		return false
 	}
@@ -43,7 +43,7 @@ func (a *App) polTlSelected(ts *threadState, turns []cvTurn, i int) bool {
 // polTlAnchors lists the selected turns' anchor ids in turn order.
 func (a *App) polTlAnchors(ts *threadState, turns []cvTurn) []string {
 	st := a.pol()
-	msgs := ts.data.Messages
+	msgs := a.shownMsgs(ts)
 	var ids []string
 	for _, t := range turns {
 		if t.msg >= 0 && t.msg < len(msgs) && st.tlSel[msgs[t.msg].ID] {
@@ -57,11 +57,11 @@ func (a *App) polTlAnchors(ts *threadState, turns []cvTurn) []string {
 // size-6 rounded-full border; Plus (2.2) / Check (2.5) at 13px. It
 // reports whether it took the click, so the card does not also locate.
 func (a *App) polTlSelectBtn(c *ui.Context, p *theme.Palette, ts *threadState, turns []cvTurn, i int) bool {
-	if i < 0 || i >= len(turns) || turns[i].msg < 0 || turns[i].msg >= len(ts.data.Messages) {
+	if i < 0 || i >= len(turns) || turns[i].msg < 0 || turns[i].msg >= len(a.shownMsgs(ts)) {
 		return false
 	}
 	st := a.polTlSync(ts)
-	id := ts.data.Messages[turns[i].msg].ID
+	id := a.shownMsgs(ts)[turns[i].msg].ID
 	on := st.tlSel[id]
 	label := i18n.T("references.timeline.select", "Select this turn")
 	if on {

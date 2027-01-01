@@ -154,11 +154,11 @@ describe('taskManager.syncTaskFromDisk', () => {
             },
         ]);
 
-        // Startup cleanup marked it completed in memory without changing updatedAt.
-        expect(tm.getTask('cut-1')?.status).toBe('completed');
+        // Startup cleanup marked it failed in memory without changing updatedAt.
+        expect(tm.getTask('cut-1')?.status).toBe('failed');
         // Disk still has the old resumed record (persistence mocked to noop).
         const synced = tm.syncTaskFromDisk('cut-1');
-        expect(synced?.status).toBe('completed');
+        expect(synced?.status).toBe('failed');
         expect(synced?.result?.error).toBe('Process terminated on app restart');
     });
 });

@@ -1642,12 +1642,22 @@ func (s *ListState) glideToEnd(e *node, n, lo, hi int, H, C float64, shift func(
 				was = p.height
 			}
 			if d < 0 && !follows {
-				// What is below shrank (a turn's activity folding as it
-				// ends): the end stays where it is and the rows above come
-				// down to it at once. Showing them where they were would
-				// lift the end by as much and drop it back — the reply
-				// jumping up half the window as a turn finished.
-				*ch = channel{at: now}
+				// What is below shrank (e.g. a turn's activity folding as it
+				// ends, or a tiny mid-stream re-wrap). Never lift the end
+				// upward — absorb the shrink into any active downward glide so
+				// a large turn-end collapse still settles immediately at 0,
+				// while a 1-2px mid-stream shrink does not snap a 40px glide
+				// straight to 0 in a single frame.
+				if ch.value > 0 {
+					if next := ch.value + d; next > 0.5 {
+						ch.value = next
+						ch.retarget(0, *s.FollowAnimation)
+					} else {
+						*ch = channel{at: now}
+					}
+				} else {
+					*ch = channel{at: now}
+				}
 			} else if m := followPlace(e.justify, C-d, was) - followPlace(e.justify, C, H); m > 0.5 || m < -0.5 {
 				ch.value = max(min(ch.value+m, H), -H)
 				ch.retarget(0, *s.FollowAnimation)

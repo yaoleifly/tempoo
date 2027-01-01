@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -88,40 +89,30 @@ func d6GrowthDay(day string) string {
 	return day
 }
 
-func (a *App) d6GrowthRow(c *ui.Context, p *theme.Palette, st *d6State, first bool) {
-	T := i18n.T
+func (a *App) d6GrowthRow(c *ui.Context, p *theme.Palette, st *d6State) {
+	label := i18n.T("settings.personal.grow", "Grows with you")
 	on, days := a.d6GrowthNow(st)
-	row := ui.Row(c.Key("d6-growth")).AlignItems(ui.Center).Gap(sgRowGapX).Padding(sgFieldY, 0)
-	if !first {
-		row.BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
+	desc := ""
+	if on {
+		desc = d6GrowthLine(st.growth)
 	}
-	row.Children(func() {
-		label := T("settings.personal.grow", "Grows with you")
-		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-			d6Sm(c, p, label)
-			if on {
-				d6Xs(c, p, d6GrowthLine(st.growth)).MaxLines(2).Ellipsis("…")
-			}
-		})
+	sRow(c.Key("d6-growth"), p, label, desc, func() {
 		if on {
-			opts := []selOpt{}
-			known := false
-			for _, n := range []int{1, 3, 7, 14} {
-				opts = append(opts, selOpt{g3FormatNum(float64(n)), d6GrowthEvery(n)})
-				known = known || n == days
+			steps := []int{1, 3, 7, 14}
+			if !slices.Contains(steps, days) {
+				steps = append(steps, days)
 			}
-			if !known {
-				opts = append(opts, selOpt{g3FormatNum(float64(days)), d6GrowthEvery(days)})
+			opts := make([]selOpt, len(steps))
+			for i, n := range steps {
+				opts[i] = selOpt{g3FormatNum(float64(n)), d6GrowthEvery(n)}
 			}
-			ui.Column(c).Width(120).Shrink(0).Children(func() {
-				if v, ok := a.sw.sSelect(c, p, "d6-growth-every", g3FormatNum(float64(days)), opts); ok {
-					for _, n := range []int{1, 3, 7, 14} {
-						if v == g3FormatNum(float64(n)) && n != days {
-							a.d6GrowthSet(on, n)
-						}
+			if v, ok := a.sw.sSelect(c, p, "d6-growth-every", g3FormatNum(float64(days)), opts); ok {
+				for _, n := range steps {
+					if v == g3FormatNum(float64(n)) && n != days {
+						a.d6GrowthSet(on, n)
 					}
 				}
-			})
+			}
 		}
 		if sSwitch(c.Key("switch"), p, label, on) {
 			a.d6GrowthSet(!on, days)

@@ -264,6 +264,8 @@ private fun DevChatSurface(app: AppModel) {
             )
         }
         val fill = DevFlags.env("ALMA_DEV_CONTEXT")?.toDoubleOrNull()
+        // ALMA_DEV_TOOL_MODE=ask|auto|bypass: the chat's permission mode.
+        me.yetone.alma.chat.ToolMode.of(DevFlags.env("ALMA_DEV_TOOL_MODE"))?.let { app.toolModes.devSeed(id, it) }
         app.threadModel(id).also {
             it.devSeed(thread, rows + devFileReply(now) + DevBrowserGuide.turn(app, id, now), fill?.let { f -> me.yetone.alma.chat.ContextUsage(f, (f * 2000).toInt(), 200_000) })
         }

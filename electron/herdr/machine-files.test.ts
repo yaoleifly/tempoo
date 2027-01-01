@@ -3,7 +3,18 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { machineListScript, machineReadScript, parseMachineList } from './machine-files';
+import {
+    machineContentType,
+    machineListScript,
+    machineRangeScript,
+    machineReadScript,
+    machineStatRangeScript,
+    machineStatScript,
+    parseMachineByteRange,
+    parseMachineList,
+    parseMachineStatOut,
+    resolveMachineByteRange,
+} from './machine-files';
 
 function sh(line: string): { code: number; out: Buffer } {
     try {
@@ -34,6 +45,42 @@ describe('machine files', () => {
         expect(f.out.toString()).toBe("hello it's a file");
         expect(sh(machineReadScript(path.join(d, 'b.txt'), 3)).code).toBe(4);
         expect(sh(machineReadScript(path.join(d, 'src'), 100)).code).toBe(3);
+        fs.rmSync(d, { recursive: true, force: true });
+    });
+
+    it('stats and slices byte ranges with exact MIME types', () => {
+        const d = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-range-'));
+        const clip = path.join(d, 'promo.mp4');
+        fs.writeFileSync(clip, Buffer.from('0123456789abcdef'));
+
+        expect(machineContentType(clip)).toBe('video/mp4');
+        expect(machineContentType('/a/b/clip.MOV')).toBe('video/quicktime');
+        expect(machineContentType('/a/b/doc.pdf')).toBe('application/pdf');
+
+        const st = sh(machineStatScript(clip));
+        expect(st.code).toBe(0);
+        expect(parseMachineStatOut(st.out)?.size).toBe(16);
+
+        const sr0 = sh(machineStatRangeScript(clip, 0, 4));
+        expect(sr0.code).toBe(0);
+        expect(parseMachineStatOut(sr0.out)).toEqual({ size: 16, body: Buffer.from('0123') });
+
+        const srMid = sh(machineStatRangeScript(clip, 6, 4));
+        expect(srMid.code).toBe(0);
+        expect(parseMachineStatOut(srMid.out)).toEqual({ size: 16, body: Buffer.from('6789') });
+
+        const srOob = sh(machineStatRangeScript(clip, 16, 4));
+        expect(srOob.code).toBe(5);
+        expect(parseMachineStatOut(srOob.out)?.size).toBe(16);
+
+        const rng = sh(machineRangeScript(clip, 10, 6));
+        expect(rng.code).toBe(0);
+        expect(rng.out.toString()).toBe('abcdef');
+
+        expect(resolveMachineByteRange(parseMachineByteRange('bytes=0-1'), 16)).toEqual({ start: 0, end: 1, partial: true });
+        expect(resolveMachineByteRange(parseMachineByteRange('bytes=-4'), 16)).toEqual({ start: 12, end: 15, partial: true });
+        expect(resolveMachineByteRange(parseMachineByteRange('bytes=20-'), 16)).toBeNull();
+
         fs.rmSync(d, { recursive: true, force: true });
     });
 });

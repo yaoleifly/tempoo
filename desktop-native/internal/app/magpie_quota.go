@@ -28,9 +28,8 @@ type gwQuotaState struct {
 const (
 	gwQuotaShown = 4               // accounts before "Show all"
 	gwQuotaStale = 2 * time.Minute // Magpie answers from what it has kept: cheap to ask again
-	gwQuotaBarH  = 4
-	gwQuotaNameW = 128 // the windows' names, so every bar starts at one line
-	gwQuotaLeftW = 190 // what is left and the reset, so every bar ends at one
+	gwQuotaNameW = 128             // the windows' names, so every bar starts at one line
+	gwQuotaLeftW = 190             // what is left and the reset, so every bar ends at one
 )
 
 // isMagpieProv is server-go's IsMagpieProvider.
@@ -114,59 +113,32 @@ func (a *App) gwQuotaBox(c *ui.Context, p *theme.Palette, st *provState, prov *a
 		a.gwQuotaFetch(s, prov.ID, false)
 	}
 	if s.absent || (len(s.cards) == 0 && !s.failed) {
-		return // nothing to tell, or not yet: no empty box between the fields
+		return // nothing to tell, or not yet: no empty card between the others
 	}
-	xs := func(text string, col ui.Color) ui.Element {
-		return ui.Text(c, text).FontSize(textXs).LineHeight(lhXs).TextColor(col).MaxLines(1).Ellipsis("…")
-	}
-	brOaBox(c.Key("gw-quota"), p, false, sgCardListGap, func() {
-		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, brOaClT("usageQuota", "Usage Quota")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-			rb := ui.ButtonBase(c.Key("refresh")).Size(22.75, 22.75).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-				Label(i18n.T("common.refresh", "Refresh")).Disabled(s.loading)
-			if rb.Hovered() && !s.loading {
-				rb.Background(rowHover(p))
-			}
-			if s.loading {
-				rb.Opacity(0.5)
-			}
-			rb.Children(func() {
-				if s.loading {
-					provSpinner(c, rb, brOaIRefreshCw, 11.375, p.Foreground)
-				} else {
-					ui.Icon(c, brOaIRefreshCw).Size(11.375, 11.375).TextColor(p.Foreground)
-				}
-			})
-			if rb.Clicked() {
-				a.gwQuotaFetch(s, prov.ID, true)
-			}
-		})
+	provQuotaGroup(c.Key("gw-quota"), p, s.loading, func() { a.gwQuotaFetch(s, prov.ID, true) }, func() {
 		if s.failed && !s.loading {
-			ui.Text(c.Key("qfail"), gwQuotaWhy(s.reason)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
+			sEmptyRow(c.Key("qfail"), p, gwQuotaWhy(s.reason), "")
 		}
-		switch {
-		case len(s.cards) > 0:
-			shown := s.cards
-			if !s.all && len(shown) > gwQuotaShown+1 {
-				shown = shown[:gwQuotaShown]
+		if len(s.cards) == 0 {
+			if s.loading {
+				sLoadingRow(c.Key("qload"), p)
 			}
-			ui.Column(c.Key("cards")).Gap(sgStackY).Children(func() {
-				for i := range shown {
-					gwQuotaCard(c, p, i, &shown[i], xs)
-				}
-			})
-			if len(shown) < len(s.cards) {
-				ui.Row(c.Key("more")).Children(func() {
-					if d6SmButton(c.Key("all"), p, btnGhost, gwQuotaT("showAll", "Show all ({{count}})", "count", len(s.cards)), false).Clicked() {
+			return
+		}
+		shown := s.cards
+		if !s.all && len(shown) > gwQuotaShown+1 {
+			shown = shown[:gwQuotaShown]
+		}
+		for i := range shown {
+			gwQuotaCard(c, p, i, &shown[i])
+		}
+		if len(shown) < len(s.cards) {
+			sBlock(c.Key("more"), p, func() {
+				ui.Row(c).Children(func() {
+					if g5TextLink(c.Key("all"), p, gwQuotaT("showAll", "Show all ({{count}})", "count", len(s.cards))).Clicked() {
 						s.all = true
 					}
 				})
-			}
-		case s.loading:
-			r := ui.Row(c.Key("qload")).Gap(sgIconX).AlignItems(ui.Center)
-			r.Children(func() {
-				provSpinner(c, r, brOaILoaderCircle, 13, p.MutedForeground)
-				xs(brOaClT("loadingQuota", "Loading quota..."), p.MutedForeground)
 			})
 		}
 	})
@@ -185,61 +157,57 @@ func gwQuotaWhy(reason string) string {
 	return gwQuotaT("failed", "Couldn't read the quotas. Refresh to try again.")
 }
 
-func gwQuotaCard(c *ui.Context, p *theme.Palette, i int, q *api.GatewayQuotaCard, xs func(string, ui.Color) ui.Element) {
-	ui.Column(c.Key(fmt.Sprint("q", i))).Gap(sgTight).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgCardListGap).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(sgIconX).Shrink(1).MinWidth(0).Children(func() {
-				ui.Text(c, q.Name).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1).Shrink(0)
-				who := q.Account
-				if q.Plan != "" {
-					if who != "" {
-						who = " · " + who
+// gwQuotaCard is one account: its name and plan, and a line for each window.
+func gwQuotaCard(c *ui.Context, p *theme.Palette, i int, q *api.GatewayQuotaCard) {
+	xs := func(text string, col ui.Color) ui.Element {
+		return ui.Text(c, text).FontSize(textXs).LineHeight(lhXs).TextColor(col).MaxLines(1).Ellipsis("…")
+	}
+	var who []string
+	for _, s := range []string{q.Plan, q.Account} {
+		if s != "" {
+			who = append(who, s)
+		}
+	}
+	if q.AsOf != "" {
+		who = append(who, gwQuotaT("asOf", "as of {{time}}", "time", brOaResetTime(q.AsOf, time.Now())))
+	}
+	spec := sRowSpec{title: q.Name, desc: strings.Join(who, " · ")}
+	switch {
+	case q.Balance != "":
+		spec.control = func() { sValue(c, p, q.Balance) }
+	case len(q.Windows) == 0:
+		spec.control = func() { sValue(c, p, gwQuotaT("noData", "No data")) }
+	}
+	if len(q.Windows) > 0 {
+		spec.below = func() {
+			ui.Column(c).Gap(sgIconX).Children(func() {
+				group := ""
+				for j, w := range quotaByGroup(q.Windows) {
+					// As in the sidebar's card (quotaRow): the group once, above.
+					if w.Group != group {
+						group = w.Group
+						if group != "" {
+							xs(group, p.Foreground.Alpha(0.8))
+						}
 					}
-					who = q.Plan + who
-				}
-				if who != "" {
-					xs(who, p.MutedForeground).Shrink(1).MinWidth(0)
-				}
-			})
-			ui.Row(c).AlignItems(ui.Center).Gap(sgIconX).Shrink(0).Children(func() {
-				if q.AsOf != "" {
-					xs(gwQuotaT("asOf", "as of {{time}}", "time", brOaResetTime(q.AsOf, time.Now())), p.MutedForeground)
-				}
-				if q.Balance != "" {
-					xs(q.Balance, p.Foreground).FontWeight(500)
-				} else if len(q.Windows) == 0 {
-					xs(gwQuotaT("noData", "No data"), p.MutedForeground)
-				}
-			})
-		})
-		group := ""
-		for j, w := range quotaByGroup(q.Windows) {
-			// As in the sidebar's card (quotaRow): the group once, above.
-			if w.Group != group {
-				group = w.Group
-				if group != "" {
-					xs(group, p.Foreground.Alpha(0.8))
-				}
-			}
-			w.Group = ""
-			ui.Row(c.Key(fmt.Sprint("w", j))).AlignItems(ui.Center).Gap(sgCardListGap).Children(func() {
-				xs(gwQuotaWindowName(w), p.MutedForeground).Width(gwQuotaNameW).Shrink(0)
-				if w.Text != "" || w.Unlimited {
-					ui.Box(c).Grow(1)
-				} else {
-					left := float32(1 - max(0, min(100, w.Used))/100) // filled to what is left, as the figure reads
-					ui.Row(c).Height(gwQuotaBarH).Grow(1).MinWidth(0).Radius(999).Background(p.Muted).Clip().Children(func() {
-						ui.Box(c).Height(gwQuotaBarH).Grow(left).Background(brOaQuotaColor(w.Used))
-						ui.Box(c).Height(gwQuotaBarH).Grow(1 - left)
+					w.Group = ""
+					ui.Row(c.Key(fmt.Sprint("w", j))).AlignItems(ui.Center).Gap(sgCardListGap).Children(func() {
+						xs(gwQuotaWindowName(w), p.MutedForeground).Width(gwQuotaNameW).Shrink(0)
+						if w.Text != "" || w.Unlimited {
+							ui.Box(c).Grow(1)
+						} else {
+							provQuotaBar(c, p, w.Used).Grow(1).MinWidth(0)
+						}
+						ui.Row(c).Width(gwQuotaLeftW).Shrink(0).Justify(ui.End).AlignItems(ui.Center).Gap(sgIconX).Children(func() {
+							xs(gwQuotaWindowLeft(w), p.Foreground)
+							if w.ResetsAt != "" {
+								xs(brOaClT("resetsAt", "resets {{time}}", "time", brOaResetTime(w.ResetsAt, time.Now())), p.MutedForeground)
+							}
+						})
 					})
 				}
-				ui.Row(c).Width(gwQuotaLeftW).Shrink(0).Justify(ui.End).AlignItems(ui.Center).Gap(sgIconX).Children(func() {
-					xs(gwQuotaWindowLeft(w), p.Foreground).FontWeight(500)
-					if w.ResetsAt != "" {
-						xs(brOaClT("resetsAt", "resets {{time}}", "time", brOaResetTime(w.ResetsAt, time.Now())), p.MutedForeground)
-					}
-				})
 			})
 		}
-	})
+	}
+	provRow(c, p, fmt.Sprint("q", i), spec)
 }

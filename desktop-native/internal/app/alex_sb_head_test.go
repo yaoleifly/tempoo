@@ -12,8 +12,8 @@ import (
 )
 
 // Discord (Alex): one new-chat button, the window's, on either side — on
-// Herdr it is New tab, and the header's own pen is gone — and the
-// computer above the Alma/Herdr toggle, the outer choice over the inner.
+// Herdr it is New tab, and the header's own pen is gone. The computer, the
+// outer choice, is in the foot on both sides, out of the tabs' way.
 func TestAlexSidebarHead(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		a, _ := liveApp()
@@ -38,8 +38,8 @@ func TestAlexSidebarHead(t *testing.T) {
 			if !ok {
 				t.Fatalf("%s %s: no %s segment", scheme, side, seg)
 			}
-			if host.Y+host.H > sw.Y+1 {
-				t.Fatalf("%s %s: the computer (y %v) is not above the toggle (y %v)", scheme, side, host.Y, sw.Y)
+			if sw.Y > 80 || host.Y < 700 {
+				t.Fatalf("%s %s: the toggle at y %v, want it under the strip; the computer at y %v, want it in the foot", scheme, side, sw.Y, host.Y)
 			}
 			if n := len(tt.FindAll(pen)); n != 1 {
 				t.Fatalf("%s %s: %d %q buttons, want 1", scheme, side, n, pen)

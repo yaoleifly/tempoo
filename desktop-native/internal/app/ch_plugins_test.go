@@ -2,6 +2,7 @@ package app
 
 import (
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 )
@@ -144,21 +145,32 @@ func TestPluginChatsOnTheBotsPage(t *testing.T) {
 		map[string]any{"channel": "plugin:qq:qq", "channelName": "QQ", "chat": "1/42", "name": "Reading club", "kind": "group"},
 	}}}
 	sh.a.botsRefresh()
-	for i := 0; i < 400 && !sh.tt.HasText("[QQ] Ben"); i++ {
+	for i := 0; i < 400 && !sh.tt.HasText("Ben"); i++ {
 		sh.frames(1)
 	}
-	for _, want := range []string{"[QQ] Ben", "Unbind", "+ [QQ] Reading club · Alma", "A plugin's chats keep a conversation of their own with it."} {
+	for _, want := range []string{"Ben", "QQ", "Unbind", "Keeps a conversation of its own"} {
 		if !sh.tt.HasText(want) {
 			t.Fatalf("no %q: %q", want, sh.tt.Texts())
 		}
 	}
-	if sh.tt.HasText("+ [QQ] Ben · Mira") {
-		t.Error("Mira is offered a chat that is Mira's already")
+	// What can be added is the other chat only: Ben's is Mira's already.
+	offered := func(want ...string) {
+		t.Helper()
+		sh.click(t, "Add a chat")
+		sh.frames(2)
+		if got := sh.tt.Menu(); !slices.Equal(got, want) {
+			t.Fatalf("offered %q, want %q", got, want)
+		}
 	}
+	offered("[QQ] Reading club · Alma", "-", "By chat ID…")
+	sh.tt.CloseMenu()
 	sh.frames(30)
 	artThumbShot(t, sh.tt, "bots-plugin-chats")
 	bot := func(i int) any { return sh.savedChats()[i]["bot"] }
-	sh.click(t, "+ [QQ] Reading club · Alma")
+	offered("[QQ] Reading club · Alma", "-", "By chat ID…")
+	if err := sh.tt.ChooseMenuItem("[QQ] Reading club · Alma"); err != nil {
+		t.Fatal(err)
+	}
 	sh.frames(20)
 	if bot(0) != "mira" || bot(1) != "mira" {
 		t.Fatalf("after taking the group: %v", sh.savedChats())
@@ -168,7 +180,5 @@ func TestPluginChatsOnTheBotsPage(t *testing.T) {
 	if bot(0) != nil || bot(1) != "mira" || sh.savedChats()[0]["mine"] != true {
 		t.Fatalf("after giving Ben's chat back: %v", sh.savedChats())
 	}
-	if !sh.tt.HasText("+ [QQ] Ben · Alma") {
-		t.Errorf("Ben's chat is not offered: %q", sh.tt.Texts())
-	}
+	offered("[QQ] Ben · Alma", "-", "By chat ID…")
 }

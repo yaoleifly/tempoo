@@ -65,7 +65,7 @@ func TestE2EDrWorkspacePopovers(t *testing.T) {
 		tt.SetDark(scheme == "dark")
 		tt.Move(1, 1)
 		settle(500 * time.Millisecond)
-		click(i18n.T("workspace.remote.selectRemoteFolder", "Remote Folder..."))
+		click(i18n.T("workspace.remote.selectRemoteFolder", "Remote folder…"))
 		settle(600 * time.Millisecond)
 		shot(t, tt, scheme+"-ws-remote")
 		tt.Key(0, ui.KeyEscape)

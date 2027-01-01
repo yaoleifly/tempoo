@@ -18,6 +18,7 @@ func renderN2Routing(t *testing.T, ov *api.D6PersonalOverview) *ui.Tester {
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Width(640).Padding(sgListItemPad).Gap(sgStackY).Children(func() {
 			a.n2PersonalRouting(c, p, st, ov)
+			a.n2PersonalNotifApps(c, p, st, ov)
 		})
 	}, 680, 560)
 	tt.Frame()

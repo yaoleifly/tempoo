@@ -59,6 +59,8 @@ final class HerdrMoveAllUITests: XCTestCase {
         let more = app.descendants(matching: .any)["herdrMore"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 30), "no More")
         more.tap()
+        XCTAssertTrue(button("This Computer").waitForExistence(timeout: 5), "no This Computer in More")
+        button("This Computer").tap()
         XCTAssertTrue(button("Move All to herdr TUI…").waitForExistence(timeout: 5), "not in the menu")
         sleep(1)
         save("back-1-menu")

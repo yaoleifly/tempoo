@@ -6,10 +6,10 @@ package app
 // hairlines (├ / └), context menu, and drag-and-drop drop targets.
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -187,13 +187,54 @@ func (a *App) sbDissolveThreadGroup(groupID string) {
 	if groupID == "" {
 		return
 	}
+	a.sbSetThreadGroup(a.sbGroupIDs(groupID), nil)
+}
+
+// sbGroupIDs is every chat of a group, the ones its header doesn't list
+// (archived, filtered out) too.
+func (a *App) sbGroupIDs(groupID string) []string {
 	var ids []string
 	for i := range a.threads {
 		if g := sbGroupOf(&a.threads[i]); g != nil && g.ID == groupID {
 			ids = append(ids, a.threads[i].ID)
 		}
 	}
-	a.sbSetThreadGroup(ids, nil)
+	return ids
+}
+
+// sbGroupBusy reports whether a chat of the group is mid-turn, when its
+// folder can't change (mvBusy).
+func (a *App) sbGroupBusy(groupID string) bool {
+	return slices.ContainsFunc(a.sbGroupIDs(groupID), func(id string) bool { return a.generating[id] })
+}
+
+// sbGroupToProject asks for a folder, makes it a project with the group's
+// name and moves the group's chats there. The project holds them together
+// from then on, so the group goes; a chat that couldn't move stays in it.
+func (a *App) sbGroupToProject(g sbThreadGroup) {
+	if a.client == nil || a.sbGroupBusy(g.ID) {
+		return
+	}
+	ux41Pick(a, "", func(path string) {
+		go a.sbGroupToProjectAt(g, path)
+	}, nil)
+}
+
+// sbGroupToProjectAt is sbGroupToProject with the folder picked, off the UI
+// thread.
+func (a *App) sbGroupToProjectAt(g sbThreadGroup, path string) {
+	a.update(func() {
+		ids := a.sbGroupIDs(g.ID)
+		if len(ids) == 0 {
+			return
+		}
+		go a.mvCreateAndMove(ids, path, g.Name, func(wsID string) {
+			a.sbSetThreadGroup(slices.DeleteFunc(ids, func(id string) bool {
+				t := a.threadByID(id)
+				return t == nil || a.mvCurrent(t) != wsID
+			}), nil)
+		})
+	})
 }
 
 // sbNewThreadInGroup creates a new Alma thread already belonging to g.
@@ -216,7 +257,7 @@ func (a *App) sbNewThreadInGroup(g sbThreadGroup, wsID string) {
 		t, err := c.CreateThread(a.ctx, body)
 		a.update(func() {
 			if err != nil {
-				a.showError("Couldn't create chat: " + err.Error())
+				a.showError(i18n.T("errors.createChat", "Couldn't create chat: {{error}}", "error", err.Error()))
 				return
 			}
 			a.mergeThreadMeta(*t)
@@ -528,6 +569,48 @@ func (a *App) sbGroupDropTarget(p *theme.Palette, el ui.Element, g sbThreadGroup
 	}
 }
 
+// sbPairDropTarget makes an ungrouped row of the Simple list take another
+// chat dropped on it: the two start a group, named after the one that was
+// already there until a better name is typed (X: @LockUrLep).
+func (a *App) sbPairDropTarget(p *theme.Palette, row ui.Element, t *api.Thread) {
+	if !a.sbPairs(t) {
+		return
+	}
+	id := t.ID
+	pairs := func(d cvSplitDrag) bool {
+		return !d.NewThread && d.ThreadID != id && a.sbCanGroup(a.threadByID(d.ThreadID))
+	}
+	if d, ok := ui.Drop[cvSplitDrag](row); ok && pairs(d) {
+		a.sbOpenGroupDialog("new", []string{id, d.ThreadID}, sbThreadGroup{})
+		a.sb.groupDlg.text = herdr.CleanThreadGroupName(sbTitle(t))
+		return
+	}
+	if d, over := ui.DragOver[cvSplitDrag](row); over && pairs(d) {
+		row.Background(p.Primary.Alpha(0.12)).Border(1, p.Primary.Alpha(0.5))
+	}
+}
+
+// sbCanGroup is whether t's menu offers Group: the personal chat and the
+// scheduled ones stay out.
+func (a *App) sbCanGroup(t *api.Thread) bool {
+	return t != nil && !a.persThread(t.ID) && !sbIsCron(t)
+}
+
+// sbPairs is whether a chat dropped on t's row starts a group with it. A
+// row in a group takes it into that group (sbGroupDropTarget), and one
+// nested under a Lead or a Legion has its place from there.
+func (a *App) sbPairs(t *api.Thread) bool {
+	switch a.sidebarMode {
+	case "project", "gtd", "smart":
+		return false
+	}
+	if a.selectMode || !a.sbCanGroup(t) || sbGroupOf(t) != nil || a.leadNestDepth(t.ID) > 0 {
+		return false
+	}
+	_, leaf := a.lgLeafOf(t.ID)
+	return !leaf
+}
+
 // sbThreadGroupHeader renders the collapsible heading row for an Alma Thread Group.
 func (a *App) sbThreadGroupHeader(c *ui.Context, p *theme.Palette, key string, g sbThreadGroup, memberIdxs []int, wsID string) {
 	s := &a.sb
@@ -550,16 +633,13 @@ func (a *App) sbThreadGroupHeader(c *ui.Context, p *theme.Palette, key string, g
 		}
 	}
 
-	b := ui.ButtonBase(c.Key(key)).FillWidth().Shrink(0).Height(w3Num(mgRowH, 29.3)).
-		Radius(mgRowRadius).Padding(0, 8).Gap(6).AlignItems(ui.Center).Label(g.Name)
+	b := sbHeadRow(ui.ButtonBase(c.Key(key))).FillWidth().Shrink(0).Label(g.Name) // sidebar_head.go
 	hov := (b.Hovered() && s.menu == nil && s.groupMenu == nil) || menuOpen
 	if hov {
-		b.Background(p.Muted.Alpha(0.55))
+		b.Background(sbHoverFill(p))
 	}
 	a.sbGroupDropTarget(p, b, g)
 
-	fg := p.Foreground.Alpha(0.9)
-	mutedFg := p.MutedForeground
 	openMenu := func(mx, my float32) {
 		s.menu, s.subOpen = nil, ""
 		s.groupMenu = &sbGroupMenuState{
@@ -573,40 +653,24 @@ func (a *App) sbThreadGroupHeader(c *ui.Context, p *theme.Palette, key string, g
 
 	moreClicked := false
 	b.Children(func() {
-		rot := float32(0)
-		if collapsed {
-			rot = -90
-		}
-		ic := ui.Icon(c.Key("chev"), sbIChevronDown).Size(12, 12).Shrink(0).TextColor(mutedFg)
-		if rot = ic.AnimateWith(hdsChevronKey{}, rot, 200*time.Millisecond, twEaseOut); rot != 0 {
-			ic.Rotate(rot)
-		}
-		ui.Text(c, g.Name).FontSize(mgText).LineHeight(lhSm).FontWeight(500).TextColor(fg).
-			Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+		sbHeadLeadBare(c, p, !collapsed)
+		sbHeadName(c, p, g.Name).Grow(1)
 		if collapsed {
 			if anyBusy {
-				hdsWorking(c, mutedFg, 11)
+				hdsWorking(c, p.MutedForeground, 11)
 			} else if anyUnread {
 				ui.Box(c.Key("dot")).Size(6, 6).Radius(3).Background(p.Primary).Shrink(0)
 			}
 		}
-		if hov {
-			mb := ui.ButtonBase(c.Key("more")).Size(20, 20).Radius(4).Shrink(0).
-				AlignItems(ui.Center).Justify(ui.Center).Label(i18n.T("sidebar.groups.menu", "Group options"))
-			if mb.Hovered() {
-				mb.Background(p.Foreground.Alpha(0.08))
-			}
-			mb.Children(func() {
-				ui.Icon(c, hdsIMoreHorizontal).Size(13, 13).TextColor(mutedFg)
-			})
-			if mb.Clicked() {
-				moreClicked = true
-				bb := mb.Bounds()
-				openMenu(bb.X, bb.Y+bb.H+2)
-			}
-		} else {
-			ui.Text(c, strconv.Itoa(len(memberIdxs))).FontSize(11).LineHeight(1.4).
-				FontFeatures("tnum").TextColor(mutedFg).Shrink(0)
+		if !hov {
+			sbHeadCount(c, p, len(memberIdxs)).MarginStart(6)
+			return
+		}
+		mb := sbHeadButton(c, p, "more", hdsIMoreHorizontal, i18n.T("sidebar.groups.menu", "Group options")).MarginStart(6)
+		if mb.Clicked() {
+			moreClicked = true
+			bb := mb.Bounds()
+			openMenu(bb.X, bb.Y+bb.H+2)
 		}
 	})
 	if b.Clicked() && !moreClicked {
@@ -700,6 +764,16 @@ func (a *App) sbGroupMenuView(c *ui.Context, p *theme.Palette) {
 				closeMenu()
 			}
 			if len(m.members) > 0 {
+				toProj := i18n.T("sidebar.contextMenu.turnIntoProject", "Turn into project")
+				if a.sbGroupBusy(m.group.ID) { // dimmed, as a chat's Move to project; a click says why
+					if sbMenuItem(c, p, "g-toproj", luFolderInput, p.MutedForeground, toProj, p.MutedForeground, nil).Opacity(.6).Cursor(ui.CursorNotAllowed).Clicked() && open {
+						a.showToast(mvBusyLabel())
+						closeMenu()
+					}
+				} else if sbMenuItem(c, p, "g-toproj", luFolderInput, p.Foreground, toProj, p.Foreground, nil).Clicked() && open {
+					a.sbGroupToProject(m.group)
+					closeMenu()
+				}
 				if sbMenuItem(c, p, "g-archive", sbIArchive, p.Foreground, i18n.T("sidebar.groups.archiveGroup", "Archive group"), p.Foreground, nil).Clicked() && open {
 					a.ux38ArchiveMany(m.members)
 					closeMenu()
@@ -754,7 +828,7 @@ func (a *App) sbGroupDialog(c *ui.Context, p *theme.Palette) {
 	}
 	msgDialog(c, p, "sb-group-dlg", &s.groupDlgPres, open, cancel, 400, func() {
 		g4DlgHeader(c, p, title, "")
-		ui.Column(c).Gap(6.5).Padding(6.5, 19.5).Children(func() {
+		ui.Column(c).Gap(6.5).Padding(sgStep6, sgStep16).Children(func() {
 			in := g3Input(c.Key("sb-group-in"), p, &dlg.text, i18n.T("sidebar.groups.namePlaceholder", "Group name"))
 			if s.groupDlgPres.entering {
 				in.Focus()

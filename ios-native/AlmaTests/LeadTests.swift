@@ -310,6 +310,7 @@ final class LeadTests: XCTestCase {
         XCTAssertEqual(Lead.agentTitle("hermes"), "Hermes")
         XCTAssertEqual(Lead.agentTitle("agy"), "Antigravity")
         XCTAssertEqual(Lead.agentTitle("grok"), "Grok Build")
+        XCTAssertEqual(Lead.agentTitle("codebuddy"), "CodeBuddy Code")
     }
 
     func testClientRequests() async throws {
@@ -325,6 +326,15 @@ final class LeadTests: XCTestCase {
         XCTAssertEqual(c.n, 6)
         XCTAssertEqual(backend.calls.last?.body?["brief"], "do x")
         XCTAssertNil(backend.calls.last?.body?["agent"])
+
+        // (X: @T_t__biu) Delete, from an Alma that has it.
+        XCTAssertFalse(c.deletable)
+        XCTAssertEqual(LeadChild(["ref": "herdr:p1", "deletable": true])?.deletable, true)
+        backend.answer = (200, ["ok": true])
+        try await api.delete(lead: "alma:c1", child: "herdr:p1")
+        XCTAssertEqual(backend.calls.last?.path, "/api/lead/delete")
+        XCTAssertEqual(backend.calls.last?.body?["lead"], "alma:c1")
+        XCTAssertEqual(backend.calls.last?.body?["child"], "herdr:p1")
 
         backend.answer = (409, ["error": "The chat is mid-turn"])
         do {

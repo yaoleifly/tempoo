@@ -17,6 +17,9 @@ final class AgentChatListTests: XCTestCase {
         var height: CGFloat = 800
         var sendSeq = 0
         @ObservationIgnored let handle = AgentListHandle()
+        /// What the list asks for as its top comes near, and how often.
+        @ObservationIgnored var earlier: (Stage) async -> Bool = { _ in false }
+        @ObservationIgnored var asked = 0
         @ObservationIgnored var follows: [Bool] = []
         @ObservationIgnored var atBottoms: [Bool] = []
         @ObservationIgnored var rail: [String: CGFloat] = [:]
@@ -49,7 +52,10 @@ final class AgentChatListTests: XCTestCase {
                 railGrip: stage.grip,
                 railHeld: false,
                 showsIndicator: true,
-                onLoadEarlier: {},
+                onLoadEarlier: {
+                    stage.asked += 1
+                    return await stage.earlier(stage)
+                },
                 onFollowChanged: { stage.follows.append($0) },
                 onAtBottomChanged: { stage.atBottoms.append($0) },
                 onDragBegan: {},
@@ -88,10 +94,11 @@ final class AgentChatListTests: XCTestCase {
 
     private func settle(_ s: Double = 0.1) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
 
-    private func host(_ content: AgentListContent) throws -> (Stage, AgentChatListController, UIWindow) {
+    private func host(_ content: AgentListContent, earlier: ((Stage) async -> Bool)? = nil) throws -> (Stage, AgentChatListController, UIWindow) {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let stage = Stage()
         stage.content = content
+        if let earlier { stage.earlier = earlier }
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView: Page(stage: stage))
         window.makeKeyAndVisible()
@@ -436,6 +443,99 @@ final class AgentChatListTests: XCTestCase {
             window.layoutIfNeeded()
             XCTAssertEqual(try XCTUnwrap(y("m104", list)), before, accuracy: 1)
         }
+    }
+
+    /// Scrolled up to its first rows, a chat has the page before them by
+    /// itself: one page for one approach, landing over what is being read
+    /// ("滚到顶部能否自动加载，而不需要主动去点击这里").
+    func testTheTopComingNearBringsTheEarlierPage() throws {
+        var c = Self.content(200..<260)
+        c.hasOlder = true
+        let (stage, list, window) = try host(c)
+        stage.earlier = { stage in
+            stage.content.loadingOlder = true
+            try? await Task.sleep(for: .milliseconds(80))
+            var next = Self.content(200..<260, older: 100..<200)
+            next.hasOlder = true
+            stage.content = next
+            return true
+        }
+        settle(0.5)
+        XCTAssertEqual(stage.asked, 0, "a chat at its end asked for what came long before")
+
+        let cv = list.collectionView!
+        // Up a little at a time, as a finger takes it.
+        var steps = 0
+        while stage.asked == 0, steps < 400 {
+            cv.contentOffset.y -= 60
+            cv.layoutIfNeeded()
+            settle(0.01)
+            steps += 1
+        }
+        XCTAssertEqual(stage.asked, 1)
+        XCTAssertGreaterThan(cv.contentOffset.y + cv.adjustedContentInset.top, 400, "asked for only at the very top")
+        let reading = try XCTUnwrap(shown(list).first)
+        let before = try XCTUnwrap(y(reading, list))
+        for _ in 0..<40 {
+            settle(0.016)
+            window.layoutIfNeeded()
+            XCTAssertEqual(try XCTUnwrap(y(reading, list)), before, accuracy: 1)
+        }
+        XCTAssertTrue(list.ids.contains("m100"))
+        XCTAssertEqual(stage.asked, 1, "far from the new top, another page was asked for")
+        XCTAssertFalse(list.follow)
+    }
+
+    /// A page of folded tool calls is a row or two: the next one comes too,
+    /// until there is something to scroll up to, or nothing before it.
+    func testPagesThatFoldToALineAreFollowedByTheNext() throws {
+        var c = Self.content(200..<260)
+        c.hasOlder = true
+        let (stage, list, _) = try host(c)
+        stage.earlier = { stage in
+            let first = 200 - stage.asked
+            var next = Self.content(200..<260, older: first..<200)
+            next.hasOlder = stage.asked < 4
+            stage.content = next
+            return true
+        }
+        XCTAssertTrue(stage.handle.scroll(to: "m200", fraction: 0, animated: false))
+        settle(1.5)
+        XCTAssertEqual(stage.asked, 4)
+        XCTAssertFalse(list.ids.contains(AgentRowPayload.loadEarlierID))
+    }
+
+    /// Nothing to scroll, and more before it: the top is on the screen.
+    func testAChatThatFitsItsPageIsFilled() throws {
+        var c = Self.content(250..<252)
+        c.hasOlder = true
+        let (stage, list, _) = try host(c) { stage in
+            var next = Self.content(250..<252, older: 200..<250)
+            next.hasOlder = true
+            stage.content = next
+            return true
+        }
+        settle(1)
+        XCTAssertEqual(stage.asked, 1)
+        XCTAssertTrue(list.ids.contains("m200"))
+        XCTAssertTrue(list.follow)
+        XCTAssertLessThan(abs(endGap(list)), 1)
+    }
+
+    /// A page that didn't come is not asked for at every step of the finger,
+    /// but it is asked for again, with nothing touched.
+    func testAPageThatDidNotComeIsAskedForAgainLater() throws {
+        var c = Self.content(200..<260)
+        c.hasOlder = true
+        let (stage, list, _) = try host(c)
+        XCTAssertTrue(stage.handle.scroll(to: "m203", fraction: 0, animated: false))
+        for _ in 0..<40 {
+            list.collectionView.contentOffset.y -= 2
+            settle(0.016)
+        }
+        XCTAssertEqual(stage.asked, 1)
+        settle(3.2)
+        XCTAssertEqual(stage.asked, 2)
     }
 
     /// Down through long replies nothing has measured yet: each row met on

@@ -82,6 +82,40 @@ func TestForkNestPlainList(t *testing.T) {
 	}
 }
 
+// A routine's run the person wrote in sits under its conversation, open
+// even with "Fold a lead's chats" on, and is archived by hand only
+// (X: @bxgz233).
+func TestRunFollowUpNests(t *testing.T) {
+	now := time.Now().UTC()
+	at := func(d time.Duration) string { return now.Add(-d).Format(time.RFC3339) }
+	a := New()
+	a.threads = []api.Thread{
+		{ID: "r1", Title: "Daily check", Metadata: json.RawMessage(`{"isCron":true,"cronFor":"home","cronFollowUp":true}`), UpdatedAt: at(0)},
+		{ID: "o1", Title: "Other chat", UpdatedAt: at(time.Minute)},
+		{ID: "home", Title: "Trip notes", UpdatedAt: at(2 * time.Minute)},
+		{ID: "r2", Title: "Lone check", Metadata: json.RawMessage(`{"isCron":true,"cronFor":"gone","cronFollowUp":true}`), UpdatedAt: at(3 * time.Minute)},
+	}
+	a.settingsTree = map[string]any{"ui": map[string]any{"foldLeadThreads": true}}
+	var out []string
+	for _, ri := range a.leadNestRows([]int{0, 1, 2, 3}) {
+		out = append(out, a.threads[ri].ID)
+	}
+	if got, want := strings.Join(out, ","), "o1,home,r1,r2"; got != want {
+		t.Fatalf("rows %s, want %s", got, want)
+	}
+	if n := &a.leadHub().nest; n.depth["r1"] != 1 || n.kids["home"] != 1 || n.depth["r2"] != 0 {
+		t.Fatalf("depth %v kids %v", n.depth, n.kids)
+	}
+	run := &a.threads[0]
+	if sbIsCron(run) || !sbIsRun(run) {
+		t.Fatal("a run written in is a chat to archive, but still a routine's")
+	}
+	quiet := api.Thread{ID: "q", Metadata: json.RawMessage(`{"isCron":true,"cronFor":"home"}`)}
+	if !sbIsCron(&quiet) || sbForkOf(&quiet) != "" {
+		t.Fatal("a run nobody wrote in is no chat of the list")
+	}
+}
+
 // Without its source in the list a fork is a row like any other, and a
 // loop of forks loses no row.
 func TestForkNestOrphanAndLoop(t *testing.T) {

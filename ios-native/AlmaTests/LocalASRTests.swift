@@ -22,6 +22,8 @@ final class LocalASRTests: XCTestCase {
         XCTAssertEqual(DictationEngine.alma.models, [.senseVoice])
         XCTAssertTrue(DictationEngine.alma.usesApple)
         XCTAssertFalse(DictationEngine.senseVoice.usesApple)
+        XCTAssertTrue(DictationEngine.computer.models.isEmpty)
+        XCTAssertFalse(DictationEngine.computer.usesApple, "nothing is heard by Apple's recognizer")
         XCTAssertEqual(ASRModel.senseVoice.folder, "SenseVoice/int8-2024-07-17", "existing downloads stay where they are")
     }
 

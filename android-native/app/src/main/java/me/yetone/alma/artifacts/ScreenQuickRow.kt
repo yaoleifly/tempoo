@@ -246,6 +246,10 @@ object ScreenQuick {
 
 // MARK: - The row
 
+/** The keys-and-trackpad panel's switch in the row: whether it is on, and
+ *  how to turn it (the page's: it lays the panel out). */
+class ScreenKeysPadSwitch(val on: Boolean, val toggle: () -> Unit)
+
 /**
  * The row itself: [ScreenKeyboardBar] floating (the full-screen page). The
  * bar keeps the keyboard's field and its claim on the keyboard; this is
@@ -261,6 +265,8 @@ internal fun ScreenQuickRow(
     onMore: (Boolean) -> Unit,
     field: @Composable () -> Unit,
     onHide: (() -> Unit)?,
+    /** The keys-and-trackpad panel's switch, beside the keyboard's. */
+    keysPad: ScreenKeysPadSwitch? = null,
 ) {
     /** The apps opened into a row of their own, to switch to one. */
     var appsOpen by remember { mutableStateOf(false) }
@@ -360,6 +366,20 @@ internal fun ScreenQuickRow(
                     ) {
                         Haptics.selection()
                         live.toggleLocalInput()
+                    }
+                    // The keys-and-trackpad panel: a computer's keys and a
+                    // trackpad under the picture, on or off.
+                    if (keysPad != null) {
+                        QuickButton(
+                            "laptopcomputer",
+                            if (keysPad.on) "Hide Keys and Trackpad" else "Keys and Trackpad",
+                            enabled = live.bound,
+                            tint = if (keysPad.on) Theme.accent else Theme.Text.primary,
+                            tag = "screen.keysPadToggle",
+                        ) {
+                            Haptics.selection()
+                            keysPad.toggle()
+                        }
                     }
                     // Up: the keyboard goes down (the row stays, as Yosei's
                     // goes with its keyboard only by this). Down: it comes up.

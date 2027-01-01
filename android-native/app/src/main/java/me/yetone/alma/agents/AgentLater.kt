@@ -37,6 +37,12 @@ sealed interface RowNote {
     data object UsageLimit : RowNote
     data class Later(val until: Instant) : RowNote
     data class Snoozed(val until: Instant, val autoResume: Boolean) : RowNote
+
+    /** Something is asked of you, rather than put off. */
+    val waits: Boolean get() = when (this) {
+        Approval, Answer, Exited, UsageLimit -> true
+        is Later, is Snoozed -> false
+    }
 }
 
 /** What a swipe just did, and how to take it back; no way back when it says

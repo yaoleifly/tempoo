@@ -170,6 +170,14 @@ func (a *Accumulator) Rebase(m Message, seq int64) bool {
 		return false
 	}
 	snap := m.Clone()
+	if snapEpoch, _, _ := MessageStreamWatermark(&snap); snapEpoch != "" {
+		a.Epoch = snapEpoch
+		for s, d := range a.pending {
+			if d.StreamEpoch != "" && d.StreamEpoch != a.Epoch {
+				delete(a.pending, s)
+			}
+		}
+	}
 	preserveLiveToolParts(&a.Msg, &snap)
 	a.Msg = snap
 	a.LastSeq, a.seeded, a.waiting = seq, true, false
@@ -255,7 +263,7 @@ func (a *Accumulator) Apply(batch []Delta) bool {
 		if d.Seq <= a.LastSeq {
 			continue
 		}
-		if (a.LastSeq > 0 || a.seeded) && d.Seq > a.LastSeq+1 {
+		if (a.LastSeq > 0 || a.seeded || len(a.Msg.Message.Parts) == 0) && d.Seq > a.LastSeq+1 {
 			if _, exists := a.pending[d.Seq]; exists || len(a.pending) < MaxPendingDeltas {
 				a.pending[d.Seq] = d
 			}
@@ -352,7 +360,7 @@ func (a *Accumulator) apply(d Delta) {
 		}
 	case "tool_input_append":
 		p := a.part(d.PartIndex)
-		if p == nil || !p.IsToolPrefixed() {
+		if p == nil || !p.IsTool() {
 			return
 		}
 		if in, ok := appendToInput(p.Input, d.InputKey, d.Text); ok {
@@ -368,7 +376,7 @@ func (a *Accumulator) apply(d Delta) {
 		p.Input, _ = json.Marshal(in)
 	case "tool_output_set":
 		p := a.part(a.resolveIndex(d))
-		if p == nil || !p.IsToolPrefixed() {
+		if p == nil || !p.IsTool() {
 			return
 		}
 		if toolOutputSame(p, d) {
@@ -427,7 +435,7 @@ func (a *Accumulator) apply(d Delta) {
 			s.Stderr = appendTail(s.Stderr, d.Stream.Stderr)
 			return
 		}
-		if !p.IsToolPrefixed() {
+		if !p.IsTool() {
 			return
 		}
 		if p.Stream == nil {
@@ -536,10 +544,19 @@ func mergeMetadataAndTools(acc, snap *Message) {
 				if len(ap.Input) > 0 {
 					_ = json.Unmarshal(ap.Input, &old)
 				}
+				changed := false
 				for k, v := range si {
+					if oldStr, okOld := old[k].(string); okOld {
+						if newStr, okNew := v.(string); okNew && len(newStr) < len(oldStr) {
+							continue // never truncate a streaming tool_input_append string
+						}
+					}
 					old[k] = v
+					changed = true
 				}
-				up["input"], _ = json.Marshal(old)
+				if changed {
+					up["input"], _ = json.Marshal(old)
+				}
 			}
 			if len(up) > 0 {
 				_ = ap.Merge(up)
@@ -620,6 +637,7 @@ func (a *Accumulator) ReconcileSnapshot(s Message, authoritative bool) bool {
 		a.Epoch = snapEpoch
 		a.LastSeq = snapSeq
 		a.seeded = snapHasSeq
+		a.waiting = false
 		a.pending = map[int64]Delta{}
 		a.pendingStream = map[string]*StreamOutput{}
 		return true
@@ -637,7 +655,7 @@ func (a *Accumulator) ReconcileSnapshot(s Message, authoritative bool) bool {
 				}
 			}
 		}
-		if snapSeq < a.LastSeq {
+		if !a.waiting && snapSeq < a.LastSeq {
 			a.StaleSnapshots++
 			mergeMetadataAndTools(acc, &snap)
 			return true
@@ -645,6 +663,7 @@ func (a *Accumulator) ReconcileSnapshot(s Message, authoritative bool) bool {
 		preserveLiveToolParts(acc, &snap)
 		a.Msg = snap
 		a.LastSeq = snapSeq
+		a.waiting = false
 		for seq := range a.pending {
 			if seq <= snapSeq {
 				delete(a.pending, seq)
@@ -690,7 +709,7 @@ func (a *Accumulator) ReconcileSnapshot(s Message, authoritative bool) bool {
 	}
 	for _, d := range finished {
 		p := a.part(a.resolveIndex(d))
-		if p != nil && p.IsToolPrefixed() && !terminalToolState(p.State) {
+		if p != nil && p.IsTool() && !terminalToolState(p.State) {
 			a.apply(d)
 		}
 	}

@@ -53,6 +53,10 @@ type Service struct {
 	DB  func() *sql.DB
 	Dir func(ctx context.Context) (string, error)
 	Now func() time.Time
+	// OwnDir is the default workspace, where only this Alma writes: the
+	// sweep may take a file there that it leaves in a folder of the user's
+	// choice (forget.go). "" = none.
+	OwnDir string
 
 	// Test hooks; zero means the Node values.
 	StartupDelay, Interval, Debounce time.Duration
@@ -65,6 +69,13 @@ type Service struct {
 	pending  map[string]*time.Timer
 	pass     sync.Mutex // exclusive(): one pass at a time
 	inflight sync.WaitGroup
+
+	// files is held from the last look at a chat to its file's write, and
+	// while files are removed: a delete is seen by the write, or its
+	// removal comes after it.
+	files      sync.Mutex
+	gone       map[string]struct{} // Forget's, not removed yet
+	forgetting bool
 }
 
 func (s *Service) now() time.Time {
@@ -97,7 +108,7 @@ func (s *Service) archiveRoute(w http.ResponseWriter, r *http.Request, body []by
 		httpx.Send(w, r, http.StatusServiceUnavailable, "application/json; charset=utf-8", []byte(`{"error":"Thread archiver not initialized"}`))
 		return nil
 	}
-	s.goPass(s.archiveAll)
+	s.goPass(func() { s.archiveAll(); s.sweep() })
 	httpx.Send(w, r, http.StatusOK, "application/json; charset=utf-8", []byte(`{"message":"Archive triggered"}`))
 	return nil
 }
@@ -132,6 +143,7 @@ func (s *Service) Run(ctx context.Context, ready func(context.Context) error) {
 	s.dir = archiveDir
 	s.last = loadState(filepath.Join(archiveDir, ".archive-state.json"))
 	s.started = true
+	s.forgetLocked() // deleted while the server came up
 	s.mu.Unlock()
 	log.Printf("[ThreadArchiver] Started in Go (B54), archiving to %s", archiveDir)
 
@@ -145,7 +157,7 @@ func (s *Service) Run(ctx context.Context, ready func(context.Context) error) {
 			s.Stop()
 			return
 		case <-first.C:
-			s.goPass(s.archiveUpdated)
+			s.goPass(func() { s.archiveUpdated(); s.sweep() })
 		case <-tick.C:
 			s.goPass(s.archiveUpdated)
 		}
@@ -191,21 +203,41 @@ func (s *Service) goPass(fn func()) {
 	}()
 }
 
-// ServeNode takes Node's turn end: archiveThread(threadId).
+// ServeNode takes Node's turn end ({op:'thread', threadId}: archiveThread)
+// and the chats it deleted or purged ({op:'forget', threadIds}).
 func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 	data, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	v, perr := jsonx.Parse(data)
 	o, ok := jsonx.AsObject(v)
-	if err != nil || perr != nil || !ok || o.Val("op") != "thread" {
+	if err != nil || perr != nil || !ok {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	id, ok := o.Val("threadId").(string)
-	if !ok {
+	switch o.Val("op") {
+	case "thread":
+		id, ok := o.Val("threadId").(string)
+		if !ok {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		s.ArchiveThread(id)
+	case "forget":
+		list, ok := o.Val("threadIds").([]any)
+		if !ok {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		ids := make([]string, 0, len(list))
+		for _, v := range list {
+			if id, ok := v.(string); ok {
+				ids = append(ids, id)
+			}
+		}
+		s.Forget(ids...)
+	default:
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	s.ArchiveThread(id)
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write([]byte(`{"ok":true}`))
 }
@@ -239,7 +271,11 @@ func (s *Service) ArchiveThread(threadID string) {
 				log.Printf("[ThreadArchiver] Failed to archive thread %s: %v", threadID, err)
 				return
 			}
-			if th == nil || strings.HasPrefix(th.title.String, cronPrefix) {
+			if th == nil {
+				s.Forget(threadID) // private or deleted: nothing, or what it was before
+				return
+			}
+			if strings.HasPrefix(th.title.String, cronPrefix) {
 				return
 			}
 			if _, err := s.write(th); err != nil {
@@ -270,12 +306,14 @@ func scanThreads(rows *sql.Rows) ([]*threadRow, error) {
 	return out, rows.Err()
 }
 
+// thread is a chat that may have an archive, or nil: the database says that
+// it is private or gone.
 func (s *Service) thread(id string) (*threadRow, error) {
 	db := s.DB()
 	if db == nil {
-		return nil, nil
+		return nil, errors.New("no database")
 	}
-	rows, err := db.Query(threadCols+` WHERE id = ?`, id)
+	rows, err := db.Query(threadCols+` WHERE id = ? AND NOT `+private, id)
 	if err != nil {
 		return nil, err
 	}
@@ -302,7 +340,8 @@ func (s *Service) archiveUpdated() {
 		log.Printf("[ThreadArchiver] Archive cycle failed: RangeError: Invalid time value")
 		return
 	}
-	rows, err := db.Query(threadCols+` WHERE updated_at > ? AND title NOT LIKE '⏰ Cron:%' ORDER BY updated_at ASC`, since)
+	s.forgetPrivate(db, since)
+	rows, err := db.Query(threadCols+` WHERE updated_at > ? AND `+kept+` ORDER BY updated_at ASC`, since)
 	if err == nil {
 		var list []*threadRow
 		if list, err = scanThreads(rows); err == nil {
@@ -320,14 +359,32 @@ func (s *Service) archiveUpdated() {
 	log.Printf("[ThreadArchiver] Archive cycle failed: %v", err)
 }
 
-// archiveAll is archiveAllThreads(): every thread but cron ones.
+// forgetPrivate removes the archives of chats made private since the last
+// pass by a write nothing was broadcast about.
+func (s *Service) forgetPrivate(db *sql.DB, since string) {
+	rows, err := db.Query(threadCols+` WHERE updated_at > ? AND `+private, since)
+	if err != nil {
+		return
+	}
+	list, err := scanThreads(rows)
+	if err != nil {
+		return
+	}
+	ids := make([]string, len(list))
+	for i, t := range list {
+		ids[i] = t.id
+	}
+	s.Forget(ids...)
+}
+
+// archiveAll is archiveAllThreads(): every thread but cron and private ones.
 func (s *Service) archiveAll() {
 	db := s.DB()
 	if db == nil {
 		return
 	}
 	started := s.now()
-	rows, err := db.Query(threadCols + ` WHERE title NOT LIKE '⏰ Cron:%' ORDER BY created_at ASC`)
+	rows, err := db.Query(threadCols + ` WHERE ` + kept + ` ORDER BY created_at ASC`)
 	if err == nil {
 		var list []*threadRow
 		if list, err = scanThreads(rows); err == nil {
@@ -408,7 +465,8 @@ type Message struct {
 	Text    *string
 }
 
-// write is archiveThreadInternal: false when the thread has no rows.
+// write is archiveThreadInternal: false when the thread has no rows, or may
+// have no archive any more.
 func (s *Service) write(t *threadRow) (bool, error) {
 	db := s.DB()
 	if db == nil {
@@ -458,6 +516,11 @@ func (s *Service) write(t *threadRow) (bool, error) {
 	dir := s.dir
 	s.mu.Unlock()
 	name := FileName(th)
+	s.files.Lock()
+	defer s.files.Unlock()
+	if st, _, err := s.state(t.id); err != nil || st != chatKept {
+		return false, err // deleted or made private since it was read
+	}
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(md), 0o644); err != nil {
 		return true, err
 	}

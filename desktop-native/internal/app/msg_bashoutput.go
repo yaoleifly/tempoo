@@ -141,13 +141,13 @@ func (a *App) msgBashOutputBare(c *ui.Context, p *theme.Palette, pt *api.Part) b
 	mono := func(s string, fg ui.Color) ui.Element {
 		return ui.Text(c, s).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(fg).Selectable()
 	}
-	ui.Column(c).Margin(3.25, 0).Radius(radiusMd).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.3)).Clip().Children(func() {
+	msgToolBox(c, p).Children(func() {
 		if pt.ErrorText != "" {
-			ui.Column(c).Padding(6.5, 9.75).Children(func() { mono(pt.ErrorText, msgRed(p)) })
+			ui.Column(c).Padding(chatBoxY, chatBoxX).Children(func() { mono(pt.ErrorText, msgRed(p)) })
 			return
 		}
 		if !ok {
-			ui.Column(c).Padding(6.5, 9.75).Children(func() {
+			ui.Column(c).Padding(chatBoxY, chatBoxX).Children(func() {
 				mono(i18n.T("toolBlock.shell.waiting", "Waiting for output"), p.MutedForeground)
 			})
 			return
@@ -157,7 +157,7 @@ func (a *App) msgBashOutputBare(c *ui.Context, p *theme.Palette, pt *api.Part) b
 		if bad {
 			fg = msgRed(p)
 		}
-		ui.Column(c).Padding(6.5, 9.75).Gap(3.25).Children(func() {
+		ui.Column(c).Padding(chatBoxY, chatBoxX).Gap(chatTight).Children(func() {
 			if sh, ok := msgShellCmdOf(pt); ok && sh.command != "" { // msg_shellcmd.go
 				cmd, _ := clipChars(sh.command, 400)
 				mono("$ "+cmd, p.MutedForeground)
@@ -168,7 +168,7 @@ func (a *App) msgBashOutputBare(c *ui.Context, p *theme.Palette, pt *api.Part) b
 			return
 		}
 		ui.Scroll(c).MaxHeight(234).BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(.5)).Children(func() {
-			ui.Column(c).Padding(6.5, 9.75).Gap(3.25).Children(func() {
+			ui.Column(c).Padding(chatBoxY, chatBoxX).Gap(chatTight).Children(func() {
 				if r.StdoutTruncated || r.StderrTruncated {
 					mono(i18n.T("toolBlock.shell.partial", "… only part of the output is shown"), p.MutedForeground.Alpha(.7))
 				}

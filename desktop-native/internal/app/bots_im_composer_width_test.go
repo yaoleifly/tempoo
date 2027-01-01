@@ -34,7 +34,7 @@ func TestBotIMComposerMatchesContentWidth(t *testing.T) {
 		Enabled:    true,
 		DmThreadID: &dmID,
 	}}
-	// More than five user/assistant messages so t2TimelineShown(ts) would be
+	// More than one question, so t2TimelineShown(ts) would be
 	// true for chatList; Bot IM has no timeline rail and must not steal 52pt
 	// from the composer on the right.
 	base := time.Date(2026, 12, 28, 7, 30, 0, 0, time.UTC)

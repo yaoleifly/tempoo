@@ -230,7 +230,7 @@ func (a *App) updSaveRestore() {
 	LocalFlush() // the app is about to quit
 }
 
-// updRestartUser is "Restart Now" from the Software Update dialog or
+// updRestartUser is "Restart now" from the Software Update dialog or
 // Settings → About: save the current view right before quitting, and
 // relaunch.
 func (a *App) updRestartUser() {

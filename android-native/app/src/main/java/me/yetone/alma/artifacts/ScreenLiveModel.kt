@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import java.time.Instant
 import java.util.Locale
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -202,6 +203,10 @@ private const val TIMEOUT_RETRY_DELAY_MS = 800L
 private const val UNLOCK_TIMEOUT_MS = 30_000L
 
 private const val SOUND_MUTED_KEY = "screen.soundMuted"
+/** A first socket with "Fit to phone screen" on waits this long at most
+ *  for a room to ask with: the page works it out in its first layout, a
+ *  moment after it asked for the socket. */
+private const val FIRST_ROOM_WAIT_MS = 300L
 private const val MAC_MENU_BAR_KEY = "screen.macMenuBar"
 private const val MAC_DOCK_KEY = "screen.macDock"
 
@@ -993,6 +998,13 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
             var attempt = 0
             while (isActive) {
                 var connectedAt = 0L
+                // A first socket asks with the room it will be fitted to:
+                // the page works it out in its first layout.
+                if (attempt == 0 && ScreenFitPhone.on && chosenWindowId == null) {
+                    val start = android.os.SystemClock.elapsedRealtime()
+                    while (fitQuery() == null && android.os.SystemClock.elapsedRealtime() - start < FIRST_ROOM_WAIT_MS && isActive) delay(20)
+                    Log.view.info("screen socket: first ask ${fitQuery() ?: "with no fit"} after ${android.os.SystemClock.elapsedRealtime() - start} ms")
+                }
                 try {
                     val s = backend.socket(socketPath())
                     socket = s
@@ -1087,9 +1099,29 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
      *  the display takes, then jumping. The stage's room, else the one a
      *  stage last had in a window of this size. The ask after the status
      *  still goes (a Mac that doesn't know `fit` makes it then). iOS: fitQuery. */
-    private fun fitQuery(): String? {
+    /** The room the full page's stage will tell, worked out by the page
+     *  while it waits for the first picture (the stage comes with it), and
+     *  the window it was in: the `?fit=` of a first socket with no room yet
+     *  noted in a window of this size. Without it the Mac sent its own
+     *  display first and made the phone's only once the stage had seen
+     *  that: about 2 s of its landscape screen (iOS: firstRoom). */
+    private var firstRoom: Pair<Size, IntSize>? = null
+
+    /** The full page, before its first picture: the room its stage will
+     *  tell (null: one it can't know before, the pad's or the panel's). */
+    fun noteFirstRoom(room: Size?) {
+        firstRoom = room?.let { Size(it.width.roundToInt().toFloat(), it.height.roundToInt().toFloat()) }
+            ?.takeIf { it.width >= 100f && it.height >= 100f }?.let { it to windowDp() }
+    }
+
+    internal fun fitQuery(): String? {
         if (!ScreenFitPhone.on || chosenWindowId != null) return null
-        val canvas = phoneFit.canvas ?: ScreenFitPhone.rememberedCanvas(windowDp()) ?: return null
+        // A stage's room first; then the page's own, worked out before its
+        // stage came, in this window: exact, where a remembered one may be
+        // from a layout switched since.
+        val window = windowDp()
+        val canvas = phoneFit.canvas ?: firstRoom?.takeIf { it.second == window }?.first
+            ?: ScreenFitPhone.rememberedCanvas(window) ?: return null
         val p = ScreenFitPhone.size.points(canvas)
         return "fit=${p.width.toInt()}x${p.height.toInt()}"
     }

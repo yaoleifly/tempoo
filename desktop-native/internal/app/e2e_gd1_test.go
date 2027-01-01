@@ -242,10 +242,14 @@ func TestE2EGd1LaunchSettings(t *testing.T) {
 	a.sw.tab = "mobileRelay"
 	a.settingsTab = "mobileRelay"
 	settle(1500 * time.Millisecond)
+	if err := tt.Click("Continue projects on another computer"); err != nil { // folded until a computer is remembered
+		t.Fatal(err)
+	}
+	settle(400 * time.Millisecond)
 	if _, ok := tt.Find("On launch, open"); !ok {
 		t.Fatal("no On launch, open")
 	}
-	if _, ok := tt.Find("Remember a host first."); !ok {
+	if _, ok := tt.Find("Add a computer first."); !ok {
 		t.Fatal("no needs-host hint with no host")
 	}
 	switchRect := func() ui.Rect {
@@ -275,12 +279,12 @@ func TestE2EGd1LaunchSettings(t *testing.T) {
 	gd1E2ENewHost(t, s, hoE2ECode, "Office Mac", 200)
 	a.hoRefresh(pageState[hoState](&a.sw, "handoff"))
 	settle(800 * time.Millisecond)
-	if _, ok := tt.Find("Alma here runs no agents or local services and connects straight to a remembered host."); !ok {
+	if _, ok := tt.Find("Alma runs no agents here and goes straight to the other computer."); !ok {
 		t.Fatal("no client-only hint")
 	}
 
 	// On launch, open → Ask every time: saved at once.
-	if err := tt.Click("The host I was last in"); err != nil {
+	if err := tt.Click("The computer I was last in"); err != nil {
 		t.Fatal(err)
 	}
 	settle(400 * time.Millisecond)

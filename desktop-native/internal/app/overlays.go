@@ -229,13 +229,12 @@ func (a *App) threadMenu(c *ui.Context, p *theme.Palette) {
 // Simple / Project / GTD control.
 func (a *App) sidebarModeSwitch(c *ui.Context, p *theme.Palette) {
 	ui.Column(c).Padding(1.6, 3.25, 3.25, 3.25).Children(func() {
-		ui.Text(c, "SIDEBAR").FontSize(10).FontWeight(500).LetterSpacing(0.8).
-			TextColor(p.MutedForeground.Alpha(0.7)).Padding(0, 3.25, 3.25, 3.25)
+		mgLabelText(c, p, "Sidebar").Padding(0, 3.25, 3.25, 3.25)
 		ui.Row(c).Gap(1.6).Padding(1.6).Radius(radiusMd).Background(p.Muted.Alpha(0.6)).Children(func() {
 			for _, m := range []struct {
 				value, label string
 				icon         *ui.SVG
-			}{{"simple", "Simple", luList}, {"project", "Project", luFolderKanban}, {"gtd", "GTD", luLayoutGrid}} {
+			}{{"simple", "Simple", luList}, {"project", "Project", luFolderKanban}, {"gtd", "GTD", luLayoutGrid}, {"smart", "Smart", ux23ISparkles}} {
 				on := a.sidebarMode == m.value || a.sidebarMode == "" && m.value == "simple"
 				b := ui.ButtonBase(c).Grow(1).Height(22).Radius(radiusSm).Gap(4).Justify(ui.Center).AlignItems(ui.Center).Label(m.label)
 				fg := p.MutedForeground
@@ -289,7 +288,7 @@ func (a *App) modelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, cur 
 		panel.Children(func() {
 			ui.Row(c).Height(32.5).Padding(0, 9.75).Gap(6.5).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Icon(c, luSearch).Size(13, 13).TextColor(p.MutedForeground)
-				ui.TextInputBase(c, &a.modelFilter).PlainSelection().TextColor(p.Foreground).AutoFocus().Placeholder("Search models...").Grow(1).
+				ui.TextInputBase(c, &a.modelFilter).PlainSelection().TextColor(p.Foreground).AutoFocus().Placeholder("Search models…").Grow(1).
 					Padding(0).Background(ui.Transparent).BorderWidth(0).FontSize(textSm).LineHeight(lhSm)
 			})
 			q := strings.ToLower(strings.TrimSpace(a.modelFilter))

@@ -77,18 +77,52 @@ final class SectionFolds {
     }
 }
 
-/// The header of a folding section: its title, the count while folded, a
-/// chevron that turns.
+/// A mark before a name, in a column of its own. SF Symbols run from 13 to
+/// 18 points wide at one size, and the names after them started anywhere in
+/// those five points. The mark stands on the column's leading edge, where
+/// the rows under it start; the widest (code) borrows from the gap after it.
+struct GlyphColumn: View {
+    let symbol: String
+    let size: CGFloat
+
+    static func width(_ size: CGFloat) -> CGFloat { (size * 1.45).rounded() }
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: size, weight: .medium))
+            .frame(width: Self.width(size), alignment: .leading)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The header of a folding section: its title (after a mark, for a smart
+/// category), a quiet label; while folded the count and a chevron say there
+/// is more in it.
 struct FoldHeader: View {
-    let title: LocalizedStringKey
+    let title: Text
+    var symbol: String?
     let count: Int
     let folded: Bool
     let toggle: () -> Void
+    @ScaledMetric(relativeTo: .footnote) private var glyph: CGFloat = 11
+
+    init(title: LocalizedStringKey, count: Int, folded: Bool, toggle: @escaping () -> Void) {
+        self.init(Text(title), count: count, folded: folded, toggle: toggle)
+    }
+
+    init(_ title: Text, symbol: String? = nil, count: Int, folded: Bool, toggle: @escaping () -> Void) {
+        self.title = title
+        self.symbol = symbol
+        self.count = count
+        self.folded = folded
+        self.toggle = toggle
+    }
 
     var body: some View {
         Button(action: toggle) {
             HStack(spacing: 6) {
-                Text(title)
+                if let symbol { GlyphColumn(symbol: symbol, size: glyph) }
+                title.lineLimit(1)
                 if folded {
                     Text(count, format: .number)
                         .fontWeight(.regular)
@@ -99,8 +133,9 @@ struct FoldHeader: View {
                 Image(systemName: "chevron.down")
                     .font(.caption2.weight(.semibold))
                     .rotationEffect(.degrees(folded ? -90 : 0))
+                    .opacity(folded ? 1 : 0)
             }
-            .font(.footnote.weight(.semibold))
+            .font(.footnote.weight(.medium))
             .foregroundStyle(Theme.Text.secondary)
             .contentShape(Rectangle())
             .animation(Motion.snappy, value: folded)
@@ -108,6 +143,38 @@ struct FoldHeader: View {
         .buttonStyle(.plain)
         .textCase(nil)
         .accessibilityValue(folded ? "Collapsed" : "Expanded")
+    }
+}
+
+/// A row that opens the rows after it. A DisclosureGroup moves those in from
+/// the edge; here they line up with the rest of the list.
+struct FoldRow<Rows: View>: View {
+    let title: LocalizedStringKey
+    @Binding var isExpanded: Bool
+    @ViewBuilder let rows: Rows
+
+    init(_ title: LocalizedStringKey, isExpanded: Binding<Bool>, @ViewBuilder rows: () -> Rows) {
+        self.title = title
+        _isExpanded = isExpanded
+        self.rows = rows()
+    }
+
+    var body: some View {
+        Button {
+            withAnimation(Motion.snappy) { isExpanded.toggle() }
+        } label: {
+            HStack {
+                Text(title).foregroundStyle(Theme.Text.primary)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+        if isExpanded { rows }
     }
 }
 

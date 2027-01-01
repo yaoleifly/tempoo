@@ -57,7 +57,7 @@ struct EndResource: Identifiable, Equatable, Sendable {
 }
 
 /// Under a reply, what it hands over: pictures as pictures, other files as
-/// cards that open them, pages as links.
+/// cards that open them, pages as links, each with what it was said to be.
 struct EndResourceCards: View {
     let resources: [EndResource]
 
@@ -66,12 +66,15 @@ struct EndResourceCards: View {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(resources) { r in
                     if r.isImage {
-                        RemoteImage(url: r.target)
+                        VStack(alignment: .leading, spacing: 5) {
+                            RemoteImage(url: r.target)
+                            SentCaption(r.detail)
+                        }
                     } else if let route = r.route {
-                        SentFileCard(name: r.name, route: route, detail: r.detail)
+                        SentFileCard(name: r.name, route: route, caption: r.detail)
                     } else if let url = r.webURL {
                         Link(destination: url) {
-                            FileChip(name: r.name, mediaType: "", detail: r.detail ?? url.host(), symbol: "globe")
+                            FileChip(name: r.name, mediaType: "", detail: url.host(), caption: r.detail, symbol: "globe")
                         }
                         .buttonStyle(.pressable)
                     }

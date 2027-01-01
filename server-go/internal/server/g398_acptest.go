@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"os"
-	"path/filepath"
 
 	"github.com/yetone/alma/server-go/internal/acphost"
 	"github.com/yetone/alma/server-go/internal/acpsession"
@@ -31,8 +30,8 @@ func (s *Server) acpTestGo(ctx context.Context, db *sql.DB, row *jsonx.Object) (
 }
 
 // acpTestLaunch is testProvider's acpOptions: the resolved spawn from Node's
-// cwd; Claude Code's and Codex's key from the linked provider (Codex:
-// else ~/.codex/auth.json); another agent's configured or default auth
+// cwd; Claude Code's and Codex's key from the linked provider; another
+// agent's configured or default auth
 // method; codex-acp's auth names; the user's env over the API env.
 func acpTestLaunch(ctx context.Context, p *jsonx.Object, linked func(context.Context, string) (*jsonx.Object, error), host acpsession.Host, getwd func() (string, error)) (acphost.ProbeLaunch, bool) {
 	return acpLaunch(ctx, p, linked, host, getwd, false)
@@ -111,11 +110,9 @@ func acpLaunch(ctx context.Context, p *jsonx.Object, linked func(context.Context
 				auth = "openai-api-key"
 				env = map[string]*string{"OPENAI_API_KEY": &key, "OPENAI_BASE_URL": &base}
 			}
-		} else if a, e, ok := codexAuthFile(filepath.Join(host.Home, ".codex", "auth.json")); !ok {
-			return none, false
-		} else if a != "" {
-			auth, env = a, e
 		}
+		// Not linked: Codex runs on its own login. A key in ~/.codex/auth.json
+		// needs no sign-in, and one would write over the ChatGPT login beside it.
 	default:
 		configured, ok := optString(p.Val("acpAuthMethodId"))
 		if !ok {
@@ -145,48 +142,13 @@ func acpLaunch(ctx context.Context, p *jsonx.Object, linked func(context.Context
 	if err != nil {
 		return none, false
 	}
+	auth, launchArgs, env := acpsession.CodexKeyLaunch(linkedID != "", auth, spawn.Command, spawn.Args, acpsession.WithAcpUserEnv(env, p.Val("acpEnv")), nil)
 	l := acphost.ProbeLaunch{
-		AcpCommand: acpCommand, Command: spawn.Command, Args: spawn.Args, Cwd: wd,
-		AuthMethodID: acpsession.CodexAcpAuthMethodID(auth, spawn.Command, spawn.Args, nil),
-		APIEnv:       acpsession.WithAcpUserEnv(env, p.Val("acpEnv")),
+		AcpCommand: acpCommand, Command: spawn.Command, Args: launchArgs, Cwd: wd,
+		AuthMethodID: auth, APIEnv: env,
 	}
 	if withKey {
 		l.Launcher, l.Purge = launch.Launcher, host.PurgeAcpNpxCache
 	}
 	return l, true
-}
-
-// codexAuthFile is testProvider's ~/.codex/auth.json read: the auth method
-// and env for a key there ("" for none, a missing or unreadable file).
-// ok false for a key that is not a string (Node would pass it on as is).
-func codexAuthFile(path string) (string, map[string]*string, bool) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return "", nil, true
-	}
-	v, err := jsonx.Parse(b)
-	if err != nil {
-		return "", nil, true
-	}
-	o, isObj := jsonx.AsObject(v)
-	if !isObj {
-		return "", nil, true
-	}
-	env := map[string]*string{}
-	for _, k := range []string{"OPENAI_API_KEY", "CODEX_API_KEY"} {
-		if x := o.Val(k); jsonx.Truthy(x) {
-			sx, ok := x.(string)
-			if !ok {
-				return "", nil, false
-			}
-			env[k] = &sx
-		}
-	}
-	switch {
-	case env["CODEX_API_KEY"] != nil:
-		return "codex-api-key", env, true
-	case env["OPENAI_API_KEY"] != nil:
-		return "openai-api-key", env, true
-	}
-	return "", nil, true
 }

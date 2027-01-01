@@ -19,6 +19,7 @@ package app
 //	  --banner="var __require=null;" --outfile=bm2.js && gzip -9 bm2.js
 
 import (
+	"strings"
 	"sync"
 	"time"
 )
@@ -27,6 +28,8 @@ import (
 type m2BmEntry struct {
 	code      string
 	streaming bool
+	started   bool // the worker has it
+	overtaken bool // dropped from the queue: the same block, further on, came after it
 	done      chan struct{}
 	doc       *m2SvgDoc // nil when beautiful-mermaid could not render it
 	ds        map[merColors]*merDiagram
@@ -85,23 +88,10 @@ func m2BmRequest(code string, streaming bool, wake func()) *m2BmEntry {
 	if wake != nil {
 		e.wakes = append(e.wakes, wake)
 	}
+	m2BmOvertake(e)
 	m2Bm.cache[k] = e
 	m2Bm.order = append(m2Bm.order, k)
-	for len(m2Bm.order) > m2BmCacheMax {
-		old := m2Bm.order[0]
-		m2Bm.order = m2Bm.order[1:]
-		if o := m2Bm.cache[old]; o != nil {
-			select {
-			case <-o.done:
-				delete(m2Bm.cache, old)
-			default:
-				m2Bm.order = append(m2Bm.order, old) // still running: keep it
-			}
-		}
-		if len(m2Bm.order) > 4*m2BmCacheMax {
-			break
-		}
-	}
+	m2BmTrim()
 	m2Bm.pending++
 	select {
 	case m2Bm.jobs <- e:
@@ -111,6 +101,71 @@ func m2BmRequest(code string, streaming bool, wake func()) *m2BmEntry {
 		close(e.done)
 	}
 	return e
+}
+
+// finished reports that e's render has ended, or never will come.
+func (e *m2BmEntry) finished() bool {
+	select {
+	case <-e.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// m2BmOvertake takes out of the queue the renders that e has overtaken: those
+// of the same block, shorter, still being written, whose turn has not come. A
+// block is asked for every 260ms while it is written, and a large diagram
+// takes longer than that to lay out: without this they pile up, and the last
+// one, the only one anybody will look at, waits behind all of them. Under the
+// lock.
+func m2BmOvertake(e *m2BmEntry) {
+	kept := m2Bm.order[:0]
+	for _, k := range m2Bm.order {
+		o := m2Bm.cache[k]
+		was := ""
+		if o != nil {
+			was = strings.TrimRight(o.code, " \t\r\n")
+		}
+		if was == "" || !o.streaming || o.started || o.finished() || !strings.HasPrefix(e.code, was) {
+			kept = append(kept, k)
+			continue
+		}
+		o.overtaken = true
+		for _, w := range o.wakes {
+			if len(e.wakes) < 4 {
+				e.wakes = append(e.wakes, w)
+			}
+		}
+		o.wakes = nil
+		delete(m2Bm.cache, k)
+		m2Bm.pending--
+		close(o.done)
+	}
+	clear(m2Bm.order[len(kept):])
+	m2Bm.order = kept
+}
+
+// m2BmTrim forgets the oldest renders beyond m2BmCacheMax. One that is still
+// to come is kept, and the cache is larger for it meanwhile: this goes over
+// the list once and never waits for a render, which needs the lock held here
+// to end. Under the lock.
+func m2BmTrim() {
+	over := len(m2Bm.order) - m2BmCacheMax
+	if over <= 0 {
+		return
+	}
+	kept := m2Bm.order[:0]
+	for _, k := range m2Bm.order {
+		if o := m2Bm.cache[k]; over > 0 && (o == nil || o.finished()) {
+			delete(m2Bm.cache, k)
+			over--
+			continue
+		}
+		kept = append(kept, k)
+	}
+	clear(m2Bm.order[len(kept):])
+	m2Bm.order = kept
 }
 
 // m2BmEngine runs the renderer: in goja (m2_bm_vm.go), in a page in a
@@ -124,6 +179,12 @@ type m2BmEngine interface {
 func m2BmWorker(jobs chan *m2BmEntry) {
 	var eng m2BmEngine
 	for e := range jobs {
+		m2Bm.mu.Lock()
+		e.started = !e.overtaken
+		m2Bm.mu.Unlock()
+		if !e.started {
+			continue
+		}
 		svg := ""
 		if eng == nil {
 			var err error
@@ -133,7 +194,7 @@ func m2BmWorker(jobs chan *m2BmEntry) {
 			}
 		}
 		if eng != nil {
-			s, err, broken := eng.render(e.code, e.streaming)
+			s, err, broken := eng.render(m2BmLinks(e.code), e.streaming)
 			if err != nil {
 				m2BmErr = err
 			}

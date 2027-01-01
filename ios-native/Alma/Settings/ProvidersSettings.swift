@@ -233,8 +233,8 @@ struct ProvidersSettings: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button { adding = true } label: { Label("Add Provider", systemImage: "plus") }
-                    .accessibilityLabel("Add Provider")
+                Button { adding = true } label: { Label("Add provider", systemImage: "plus") }
+                    .accessibilityLabel("Add provider")
                     .disabled(providers == nil || !app.status.isOnline)
             }
         }
@@ -305,7 +305,7 @@ private struct ProviderDetail: View {
                 }
                 if !p.isPlugin && !p.isACP {
                     Section {
-                        SecureField(p.hasKey ? (p.keyHint.isEmpty ? "••••••••" : "••••" + p.keyHint) : String(localized: "API Key"), text: $key)
+                        SecureField(p.hasKey ? (p.keyHint.isEmpty ? "••••••••" : "••••" + p.keyHint) : String(localized: "API key"), text: $key)
                             .textContentType(.password)
                             .autocorrectionDisabled()
                             .textInputAutocapitalization(.never)
@@ -328,9 +328,9 @@ private struct ProviderDetail: View {
                 }
                 modelsSection(p)
                 Section {
-                    DisclosureGroup("Advanced", isExpanded: $advanced) {
+                    FoldRow("Advanced", isExpanded: $advanced) {
                         if p.isCustom {
-                            Picker("API Format", selection: Binding(get: { p.apiFormat.isEmpty ? "openai-chat" : p.apiFormat }, set: { setFormat($0) })) {
+                            Picker("API format", selection: Binding(get: { p.apiFormat.isEmpty ? "openai-chat" : p.apiFormat }, set: { setFormat($0) })) {
                                 ForEach(ProviderAPIFormat.all, id: \.id) { Text($0.title).tag($0.id) }
                             }
                         }
@@ -338,14 +338,14 @@ private struct ProviderDetail: View {
                             Task { await test(p) }
                         } label: {
                             HStack {
-                                Text("Test Connection")
+                                Text("Test connection")
                                 Spacer()
                                 if busy == "test" { ProgressView() }
                             }
                         }
                         .disabled(busy != nil || !app.status.isOnline)
                         if !p.isPlugin {
-                            Button("Delete Provider", role: .destructive) { confirmDelete = true }
+                            Button("Delete provider", role: .destructive) { confirmDelete = true }
                         }
                     }
                 }
@@ -361,7 +361,7 @@ private struct ProviderDetail: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search models")
         .onAppear { baseURL = p?.baseURL ?? "" }
-        .alert("Add Model", isPresented: $addingModel) {
+        .alert("Add model", isPresented: $addingModel) {
             TextField("Model ID", text: $newModel)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
@@ -400,7 +400,7 @@ private struct ProviderDetail: View {
                         Task { await fetchModels() }
                     } label: {
                         HStack {
-                            Label("Fetch Models", systemImage: "arrow.down.circle")
+                            Label("Fetch models", systemImage: "arrow.down.circle")
                             Spacer()
                             if busy == "fetch" { ProgressView() }
                         }
@@ -408,7 +408,7 @@ private struct ProviderDetail: View {
                     .disabled(busy != nil || !app.status.isOnline)
                 }
                 if !p.isPlugin {
-                    Button { addingModel = true } label: { Label("Add Model…", systemImage: "plus") }
+                    Button { addingModel = true } label: { Label("Add model…", systemImage: "plus") }
                         .disabled(!app.status.isOnline)
                 }
             }
@@ -579,7 +579,7 @@ private struct AddProviderSheet: View {
                             .accessibilityIdentifier("addProvider.name")
                     }
                     if !current.noKey || current.id == "magpie" {
-                        SecureField(current.noKey ? String(localized: "API Key (optional)") : String(localized: "API Key"), text: $key)
+                        SecureField(current.noKey ? String(localized: "API key (optional)") : String(localized: "API key"), text: $key)
                             .textContentType(.password)
                             .autocorrectionDisabled()
                             .textInputAutocapitalization(.never)
@@ -597,7 +597,7 @@ private struct AddProviderSheet: View {
                 }
                 if current.type == "custom" && current.id.isEmpty {
                     Section {
-                        Picker("API Format", selection: $apiFormat) {
+                        Picker("API format", selection: $apiFormat) {
                             ForEach(ProviderAPIFormat.all, id: \.id) { Text($0.title).tag($0.id) }
                         }
                     }
@@ -606,7 +606,7 @@ private struct AddProviderSheet: View {
                     Section { Text(failure).foregroundStyle(Theme.Text.destructive) }
                 }
             }
-            .navigationTitle("Add Provider")
+            .navigationTitle("Add provider")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

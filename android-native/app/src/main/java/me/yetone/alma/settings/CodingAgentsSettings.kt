@@ -186,10 +186,10 @@ internal fun CodingAgentsSettings(app: AppModel, store: CodingAgentsStore = reme
         app.scope.launch { store.update(kinds, app.api) }
     }
     SettingsPageScaffold(
-        "Coding Agents",
+        "Coding agents",
         trailing = {
             val outdated = store.outdated
-            if (outdated.size > 1) NavTextButton("Update All") { update(outdated.map { it.kind }) }
+            if (outdated.size > 1) NavTextButton("Update all") { update(outdated.map { it.kind }) }
         },
     ) {
         val list = store.agents
@@ -202,7 +202,7 @@ internal fun CodingAgentsSettings(app: AppModel, store: CodingAgentsStore = reme
                 if (there.isNotEmpty()) IosSection {
                     there.forEachIndexed { i, a -> CodingAgentRow(a, separator = i < there.size - 1) { update(listOf(a.kind)) } }
                 }
-                if (others.isNotEmpty()) IosSection(header = "Not Installed") {
+                if (others.isNotEmpty()) IosSection(header = "Not installed") {
                     others.forEachIndexed { i, a -> CodingAgentRow(a, separator = i < others.size - 1) { update(listOf(a.kind)) } }
                 }
             }
@@ -212,7 +212,7 @@ internal fun CodingAgentsSettings(app: AppModel, store: CodingAgentsStore = reme
             IosSection {
                 IosRow(separator = list == null) { T(f, IosFont.body, Theme.Text.destructive) }
                 if (list == null) IosRow(onClick = { app.scope.launch { store.load(app.api) } }, separator = false) {
-                    T("Try Again", IosFont.body, Theme.accent, maxLines = 1)
+                    T("Try again", IosFont.body, Theme.accent, maxLines = 1)
                 }
             }
         }
@@ -252,7 +252,7 @@ private fun CodingAgentRow(a: CodingAgent, separator: Boolean, act: () -> Unit) 
                     Spinner(SpinnerSize.small)
                 }
             }
-            a.failed -> BorderedButton("Try Again", tint = Theme.Text.primary, fill = 0.08f, onClick = act)
+            a.failed -> BorderedButton("Try again", tint = Theme.Text.primary, fill = 0.08f, onClick = act)
             !a.installed -> BorderedButton("Install", tint = Theme.Text.primary, fill = 0.08f, onClick = act)
             a.update -> BorderedButton("Update", tint = Theme.Text.primary, fill = 0.08f, onClick = act)
         }

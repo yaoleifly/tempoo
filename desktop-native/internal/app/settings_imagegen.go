@@ -3,7 +3,6 @@ package app
 import (
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -185,20 +184,21 @@ func (a *App) igAddCustom(st *igState) {
 	}()
 }
 
-// igCustomForm is the endpoint form under the Add a model… select.
+// igCustomForm is an image API that is no provider yet: its address, key
+// and model, under the row that adds a model.
 func (a *App) igCustomForm(c *ui.Context, p *theme.Palette, st *igState) {
 	T := i18n.T
-	ui.Column(c.Key("image-gen-custom")).Margin(sgHintY, 0, 0, 0).Gap(sgHintY).Children(func() {
+	ui.Column(c.Key("image-gen-custom")).Gap(sgFieldY).Children(func() {
 		provInput(c.Key("url"), p, &st.cURL, "https://api.example.com/v1")
 		provInput(c.Key("key"), p, &st.cKey, T("settings.imageGen.customKey", "API key")).Password()
 		provInput(c.Key("model"), p, &st.cModel, T("settings.imageGen.customModel", "Model ID"))
-		ui.Row(c).Gap(sgIconX).Children(func() {
+		ui.Row(c).Gap(sgInlineX).Justify(ui.End).Children(func() {
 			empty := strings.TrimSpace(st.cURL) == "" || strings.TrimSpace(st.cModel) == ""
-			if sButton(c.Key("add"), p, btnPrimary, T("settings.imageGen.customAdd", "Add"), empty || st.adding).Clicked() {
-				a.igAddCustom(st)
-			}
 			if sButton(c.Key("cancel"), p, btnGhost, T("common.cancel", "Cancel"), st.adding).Clicked() {
 				st.custom, st.addErr = false, ""
+			}
+			if sButton(c.Key("add"), p, btnPrimary, T("settings.imageGen.customAdd", "Add"), empty || st.adding).Clicked() {
+				a.igAddCustom(st)
 			}
 		})
 	})
@@ -211,81 +211,65 @@ func (a *App) settingsImageGen(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
 	current := s.str("imageGen.model")
 	var models []api.ImageModel
-	best := ""
+	auto := T("settings.imageGen.auto", "Auto")
 	if st.data != nil {
 		models = st.data.Models
-		if st.data.Best != nil {
-			best = *st.data.Best
+		if st.data.Best != nil && *st.data.Best != "" {
+			auto += " · " + *st.data.Best
 		}
 	}
-	noModels := !st.loading && st.err == nil && len(models) == 0
+	opts, known := []selOpt{{igAuto, auto}}, false
+	for _, m := range models {
+		opts = append(opts, selOpt{m.Value, m.Label})
+		known = known || m.Value == current
+	}
+	model := sRowSpec{title: T("settings.imageGen.model", "Model"), desc: T("settings.imageGen.description", "")}
+	switch {
+	case st.err != nil:
+		model.alert = T("settings.imageGen.loadError", "")
+	case !st.loading && len(models) == 0:
+		model.alert = T("settings.imageGen.noProvider", "")
+	case current != "" && !st.loading && !known:
+		model.alert = T("settings.imageGen.unavailable", "") + " " + current
+	}
+	model.control = func() {
+		if st.loading {
+			ic := ui.Icon(c, siLoaderCircle).Size(14, 14).TextColor(p.MutedForeground)
+			g4Spin(ic, ic)
+		}
+		val := current
+		if val == "" {
+			val = igAuto
+		}
+		if v, ok := s.rowSelect(c, p, "image-gen-model", val, opts); ok {
+			if v == igAuto {
+				v = ""
+			}
+			s.set("imageGen.model", v)
+		}
+	}
+	add := sRowSpec{title: T("settings.imageGen.addModel", "Add a model"), alert: st.addErr}
+	if st.custom {
+		add.below = func() { a.igCustomForm(c, p, st) }
+	} else {
+		add.control = func() {
+			opts := append([]selOpt{{"", T("settings.imageGen.choose", "Choose…")}}, igAddOptions(st.provs, models)...)
+			opts = append(opts, selOpt{igCustom, T("settings.imageGen.customEndpoint", "Custom endpoint…")})
+			if v, ok := s.rowSelect(c, p, "image-gen-add", "", opts); ok && v != "" && !st.adding {
+				if v == igCustom {
+					st.custom, st.addErr = true, ""
+				} else {
+					a.igAdd(st, v)
+				}
+			}
+		}
+	}
 	sgStack(c, func() {
-		sCard(c.Key("image-gen"), p, func() {
-			sH3(c, p, T("settings.imageGen.title", "Image Generation"), 0)
-			sStack(c, sgStackY, func() {
-				ui.Column(c).Children(func() {
-					sFieldLabel(c, p, T("settings.imageGen.model", "Model"))
-					auto := T("settings.imageGen.auto", "Auto")
-					if best != "" {
-						auto += " · " + best
-					}
-					opts := []selOpt{{igAuto, auto}}
-					known := false
-					for _, m := range models {
-						opts = append(opts, selOpt{m.Value, m.Label})
-						known = known || m.Value == current
-					}
-					val := current
-					if val == "" {
-						val = igAuto
-					}
-					if v, ok := s.sSelect(c, p, "image-gen-model", val, opts); ok {
-						if v == igAuto {
-							v = ""
-						}
-						s.set("imageGen.model", v)
-					}
-					line := func(fn func()) {
-						ui.Row(c).Margin(sgHintY, 0, 0, 0).Gap(sgIconX).AlignItems(ui.Center).Children(fn)
-					}
-					if !st.loading && st.err == nil && !st.custom {
-						ui.Row(c).Margin(sgHintY, 0, 0, 0).Children(func() {
-							opts := append([]selOpt{{"", T("settings.imageGen.addModel", "Add a model…")}}, igAddOptions(st.provs, models)...)
-							opts = append(opts, selOpt{igCustom, T("settings.imageGen.customEndpoint", "Custom endpoint…")})
-							if v, ok := s.sSelect(c, p, "image-gen-add", "", opts); ok && v != "" && !st.adding {
-								if v == igCustom {
-									st.custom, st.addErr = true, ""
-								} else {
-									a.igAdd(st, v)
-								}
-							}
-						})
-					}
-					if st.custom {
-						a.igCustomForm(c, p, st)
-					}
-					if st.addErr != "" {
-						sDesc(c, p, st.addErr, 0).TextColor(p.Destructive).Margin(sgHintY, 0, 0, 0)
-					}
-					if st.loading {
-						line(func() {
-							spin := ui.Icon(c, siLoaderCircle).Size(9.75, 9.75).TextColor(p.MutedForeground)
-							spin.Spinning("spin", time.Second)
-							sDesc(c, p, T("settings.imageGen.loading", "Loading models..."), 0)
-						})
-					}
-					if noModels {
-						sDesc(c, p, T("settings.imageGen.noProvider", ""), 0).TextColor(p.Destructive).Margin(sgHintY, 0, 0, 0)
-					}
-					if st.err != nil {
-						sDesc(c, p, T("settings.imageGen.loadError", ""), 0).TextColor(p.Destructive).Margin(sgHintY, 0, 0, 0)
-					}
-					if current != "" && len(models) > 0 && !known {
-						sDesc(c, p, T("settings.imageGen.unavailable", "")+" "+current, 0).TextColor(ui.Hex("#c8a986")).Margin(sgHintY, 0, 0, 0)
-					}
-					sDesc(c, p, T("settings.imageGen.description", ""), 0).Margin(sgHintY, 0, 0, 0)
-				})
-			})
+		sGroup(c.Key("image-gen"), p, "", func() {
+			sRowOf(c.Key("model"), p, model)
+			if !st.loading && st.err == nil {
+				sRowOf(c.Key("add"), p, add)
+			}
 		})
 	})
 }

@@ -441,6 +441,7 @@ export function showsChoice(screen: string): boolean {
         const line = stripFrameLeft(raw[i]);
         const m = CHOICE_CURSOR.exec(line);
         if (!m) continue;
+        if (inputBoxBelow(raw, i)) return false;
         // Where the label begins: the rows level with it are the others.
         // pi's /model puts a ✓ between the cursor and the model in use; the
         // names line up past it, and a marked row is level with the rest.

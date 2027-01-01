@@ -99,6 +99,9 @@ func (s *Service) localSnapshot() []byte {
 			data.Set("subagents", subs)
 		}
 	}
+	if r := s.replaces.among(ids); r != nil {
+		data.Set("replacing", r)
+	}
 	out := jsonx.NewObject()
 	out.Set("type", "generating_snapshot")
 	out.Set("data", data)
@@ -188,6 +191,7 @@ func (s *Service) localBroadcast(typ string, data any) {
 		}
 	}
 	s.outcomes.onThreadEvent(typ, obj, time.Now())
+	s.replaces.onThreadEvent(typ, obj)
 	if ended := s.turnEndLocked(typ, obj); ended != "" && s.OnTurnEnd != nil {
 		go s.OnTurnEnd(ended)
 	}
@@ -388,6 +392,19 @@ func (s *Service) attach(st *clientState, id, why string) {
 			s.ctl.Gen.Release(pre.cl.ID, "not sent")
 			if pre.row != nil {
 				log.Printf("[GoTurn] WARN send %s on thread %s: user row %s written, the frame did not reach Node", pre.cl.ID, pre.cl.ThreadID, pre.row.ID)
+			}
+			// idleBuild may have already marked chat_threads.is_generating = 1
+			// and broadcast thread_generating:true before handing back to Node.
+			// Reset it if no other generation owns the thread so the chat never
+			// wedges permanently in a generating state.
+			if tid := pre.cl.ThreadID; tid != "" && !s.ctl.Gen.Running(tid) {
+				rctx, rcancel := context.WithTimeout(context.Background(), controlTimeout)
+				if db := s.ctl.DB; db != nil && db() != nil {
+					_, _ = db().ExecContext(rctx, `UPDATE chat_threads SET is_generating = 0, updated_at = ? WHERE id = ? AND is_generating != 0`,
+						time.Now().UTC().Format("2006-01-02T15:04:05.000Z"), tid)
+				}
+				_ = s.Broadcast(rctx, "thread_generating", map[string]any{"id": tid, "isGenerating": false, "reason": "reset"}, nil)
+				rcancel()
 			}
 		}
 		st.c.Close(websocket.StatusGoingAway, "")

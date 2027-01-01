@@ -1545,6 +1545,11 @@ func (m *migrator) createTables() {
 	m.try(func() {
 		m.must(`ALTER TABLE workspaces ADD COLUMN is_session INTEGER NOT NULL DEFAULT 0`)
 	})
+	// Migration: Remove CHECK constraint from providers.type to allow any provider type
+	// This replaces the old deepseek/copilot specific migrations. It copies
+	// the table with its first columns only, so it goes before every column
+	// added below.
+	m.migrateProvidersTableRemoveTypeConstraint()
 	// Migration: Add api_version column to providers for Azure OpenAI
 	m.try(func() {
 		m.must(`ALTER TABLE providers ADD COLUMN api_version TEXT`)
@@ -1648,12 +1653,7 @@ func (m *migrator) createTables() {
 	})
 	// Create FTS5 virtual table for full-text search on messages
 	m.createFtsTable()
-	// Migration: Remove CHECK constraint from providers.type to allow any provider type
-	// This replaces the old deepseek/copilot specific migrations
-	m.migrateProvidersTableRemoveTypeConstraint()
 	// Custom image services may submit a task first and require status polling.
-	// Run this after the legacy table recreation above so the column cannot be
-	// dropped during that one-time migration.
 	m.try(func() {
 		m.must(`ALTER TABLE providers ADD COLUMN image_generation_mode TEXT DEFAULT 'sync'`)
 	})

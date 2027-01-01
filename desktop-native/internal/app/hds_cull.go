@@ -119,6 +119,7 @@ func (a *App) hdsCullUnit(e ui.Element, where string, sel hdsSel, u *hdsUnit, ac
 			if y := b.Y - cu.y0; y+b.H < cu.lo || y > cu.hi {
 				e.Height(b.H).Draw(cu.seen)
 				cu.stubs++
+				a.ux3Unseen(host, u, activeTab)
 				return true
 			}
 		}

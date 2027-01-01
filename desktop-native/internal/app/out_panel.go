@@ -35,7 +35,9 @@ var outIPanel = cviPackage // matches the top bar's Outputs cube icon (Discord: 
 // outFile is one file the conversation wrote or edited.
 type outFile struct {
 	path     string // as the agent named it
+	key      string // where it is, however it was named: two chats' README.md are two files
 	abs      string // the file on this computer, "" when it is not here
+	far      string // its path on the chat's computer, when that is another one
 	rel      string // as shown: relative to the chat's folder when inside it
 	at       time.Time
 	add, del int
@@ -43,6 +45,7 @@ type outFile struct {
 	content  string // what the last Write wrote, for the preview
 	msgID    string // Alma: the message that last touched it
 	written  bool
+	changes  []outChange // what the chat did to it, shown once the file is gone (out_record.go)
 }
 
 // outTask is one subagent the conversation started.
@@ -84,7 +87,7 @@ func (m *outSubMemo) get(key string, sig uint64, cwd string, local bool, fill fu
 	if m.key != key {
 		*m = outSubMemo{}
 	}
-	col := outCollector{cwd: cwd, home: hdcHome()}
+	col := outCollector{cwd: cwd, home: hdcHome(), far: !local}
 	fill(&col, &m.memo, &m.links)
 	m.memo.sweep()
 	m.links.sweep()
@@ -150,6 +153,7 @@ func (o *outMemo) sweep() {
 // order; a file is one file however it was named (cwd, home).
 type outCollector struct {
 	cwd, home string
+	far       bool // the chat's files are on another computer
 	files     []outFile
 	at        map[string]int
 }
@@ -167,7 +171,7 @@ func (o *outCollector) slot(path string) (i int, isNew bool) {
 	if !ok {
 		i = len(o.files)
 		o.at[key] = i
-		o.files = append(o.files, outFile{path: path})
+		o.files = append(o.files, outFile{path: path, key: key})
 	}
 	return i, !ok
 }
@@ -199,13 +203,17 @@ func (o *outCollector) add(r outCallRes, t time.Time, msgID string) {
 		if msgID != "" {
 			x.msgID = msgID
 		}
+		for j, ch := range f.changes {
+			x.changes = append(x.changes, outChange{ch, j == 0 && (f.made || r.content != "")})
+		}
 	}
 }
 
 // list is the files newest first, each resolved against cwd when local.
 // Only what a person opens to read or look at is an output; source code,
 // manifests and lockfiles the chat edited are its changes (the Changes
-// tab), not outputs (Discord: xiaoyumuxi).
+// tab), not outputs (Discord: xiaoyumuxi). Nor is one that is gone with
+// nothing of it in the chat: there is nothing to open.
 func (o *outCollector) list(cwd string, local bool) []outFile {
 	home := hdcHome()
 	out := make([]outFile, 0, len(o.files))
@@ -218,7 +226,11 @@ func (o *outCollector) list(cwd string, local bool) []outFile {
 		if local {
 			if x := hdcResolvePath(f.path, cwd, home); x != "" && hdcIsFile(x) {
 				f.abs = x
+			} else if len(f.changes) == 0 {
+				continue
 			}
+		} else {
+			f.far = outFarPath(f.path, cwd)
 		}
 		out = append(out, f)
 	}
@@ -243,12 +255,18 @@ type outPanelSt struct {
 	pick     bool   // the picker's menu is open
 	pickP    presence
 	sub      outSubMemo
-	sel      string // the picked file's path; "" is the newest
+	sel      string // the path of the file last opened, or moved to
 	focus    string // the row the arrows moved to, focused on its next frame
+	opened   string // the row last opened, and when
+	openedAt time.Time
 	scroll   ui.ScrollState
 
 	// The file open in full (out_view.go); "" is the list.
-	view       string
+	view       string  // its id
+	viewFile   outFile // the file, as the chat last listed it
+	viewFar    *outFar // its text or picture, read from the chat's computer
+	viewAll    bool    // every change to it, not the last ones only
+	record     outRecordMemo
 	viewKind   int
 	viewLine   int
 	viewScroll ui.ScrollState
@@ -287,6 +305,13 @@ type outOps struct {
 	attach   func(f outFile) // nil when there is no composer to attach to
 	reveal   func(f outFile) // nil when files are not on this computer
 	download func(f outFile) // browser download when webFileUI is active
+
+	// For a chat whose files are on another computer (outFile.far): read
+	// gives one's bytes, nil when there is no way there; page shows an HTML
+	// page of it in the dock's browser; open opens what the panel can't show.
+	read func(ctx context.Context, path string) ([]byte, error)
+	page func(path string) bool
+	open func(f outFile)
 }
 
 // outPanel draws the panel's contents, filling the box it is given: one
@@ -294,8 +319,12 @@ type outOps struct {
 // choice, over the outputs picked.
 func (a *App) outPanel(c *ui.Context, p *theme.Palette, st *outPanelSt, files []outFile, tasks []outTask, ops outOps) {
 	t := outPicked(st, tasks)
-	if st.view != "" && t == nil && !outHasAbs(files, st.view) {
-		st.view = "" // another chat's, or gone from this one
+	if st.view != "" && t == nil {
+		if i := outIndex(files, st.view); i >= 0 {
+			st.viewFile = files[i]
+		} else {
+			st.view = "" // another chat's, or gone from this one
+		}
 	}
 	if st.view != "" {
 		a.outViewer(c, p, st, ops) // out_view.go
@@ -463,16 +492,9 @@ func (a *App) outFiles(c *ui.Context, p *theme.Palette, st *outPanelSt, files []
 		outEmpty(c, p, i18n.T("outputs.noFiles", "No files yet"))
 		return
 	}
-	sel := 0
-	for i, f := range files {
-		if f.path == st.sel {
-			sel = i
-		}
-	}
-	// The list leads: a row picked opens in full with Enter or a double
-	// click, the arrows move along it, and its menu holds the rest. A card
-	// with the head of the picked file only took the room (Discord:
-	// xiaoyumuxi).
+	// The list leads: a click or Enter opens a row in full, the arrows move
+	// along it, and its menu holds the rest. A card with the head of the
+	// picked file only took the room (Discord: xiaoyumuxi).
 	now := time.Now()
 	ui.Scroll(c.Key("out-files")).Grow(1).FillWidth().MinHeight(0).TrackScroll(&st.scroll).Children(func() {
 		ui.Column(c).FillWidth().Padding(0, 0, 9.75, 0).Children(func() {
@@ -483,7 +505,7 @@ func (a *App) outFiles(c *ui.Context, p *theme.Palette, st *outPanelSt, files []
 					ui.Text(c.Key("day:"+d), d).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground).
 						Padding(9.75, 6.5, 4.875, 6.5)
 				}
-				switch a.outFileRow(c.Key("f:"+f.path), p, st, f, i == sel, ops) {
+				switch a.outFileRow(c.Key("f:"+f.path), p, st, f, f.path == st.sel, ops) {
 				case 1:
 					if i+1 < len(files) {
 						st.sel, st.focus = files[i+1].path, files[i+1].path
@@ -498,11 +520,25 @@ func (a *App) outFiles(c *ui.Context, p *theme.Palette, st *outPanelSt, files []
 	})
 }
 
-// outOpen opens f in full in the panel, or in the editor when the panel
-// can't show it.
-func (a *App) outOpen(st *outPanelSt, f outFile) {
-	if !a.outViewOpen(st, f) && f.abs != "" {
-		a.outEditor(f)
+// outOpen opens f: in full in the panel, or as a click on its link does
+// when the panel can't show it (a PDF in the dock's preview, a document in
+// its app). One that is gone opens as what the chat wrote to it.
+func (a *App) outOpen(st *outPanelSt, f outFile, ops outOps) {
+	switch {
+	case f.far != "":
+		if outViewKind(f.path) == outViewNone && ops.open != nil {
+			ops.open(f)
+			return
+		}
+		st.show(f, outViewKind(f.path))
+	case outIsHere(f.abs):
+		if !a.outViewOpen(st, f) {
+			a.hdcOpenLocalFile(f.abs, f.line, 0, 0)
+		}
+	case len(f.changes) > 0:
+		st.show(f, outViewKind(f.path))
+	default: // deleted since it was listed
+		a.showToast(i18n.T("herdr.chat.fileGone", "That file isn't there anymore"))
 	}
 }
 
@@ -535,6 +571,7 @@ func (a *App) outFileRow(c *ui.Context, p *theme.Palette, st *outPanelSt, f outF
 	}
 	row := ui.Row(c).FillWidth().Height(42).Radius(8).AlignItems(ui.Center).Padding(0, 4.875, 0, 0).Gap(1.625)
 	row.Transition(colorFade(hoverDuration))
+	acts := row.Hovered()
 	row.Children(func() {
 		b := ui.ButtonBase(c.Key("b")).Grow(1).MinWidth(0).FillHeight().Padding(0, 6.5).Gap(9.75).Radius(8).AlignItems(ui.Center).Label(name)
 		switch {
@@ -547,12 +584,13 @@ func (a *App) outFileRow(c *ui.Context, p *theme.Palette, st *outPanelSt, f outF
 			st.focus = ""
 			b.Focus().ScrollIntoView()
 		}
-		if b.Clicked() {
+		if b.Clicked() || b.Shortcut(0, ui.KeyEnter) {
 			st.sel = f.path
-		}
-		if b.DoubleClicked() || b.Shortcut(0, ui.KeyEnter) {
-			st.sel = f.path
-			a.outOpen(st, f)
+			// The second click of a double one would open an app twice.
+			if now := c.Now(); st.opened != f.id() || now.Sub(st.openedAt) > 400*time.Millisecond {
+				st.opened, st.openedAt = f.id(), now
+				a.outOpen(st, f, ops)
+			}
 		}
 		if b.Shortcut(0, ui.KeyDown) {
 			move = 1
@@ -561,8 +599,8 @@ func (a *App) outFileRow(c *ui.Context, p *theme.Palette, st *outPanelSt, f outF
 			move = -1
 		}
 		b.ContextMenu(func(m *ui.Menu) {
-			if f.abs != "" && outViewKind(f.abs) != outViewNone && m.Item(i18n.T("artifactsUi.preview", "Preview")).Chosen() {
-				a.outViewOpen(st, f)
+			if outViewKind(f.path) != outViewNone && m.Item(i18n.T("artifactsUi.preview", "Preview")).Chosen() {
+				a.outOpen(st, f, ops)
 			}
 			if !webFileUI && f.abs != "" && m.Item(i18n.T("herdr.chat.openInEditor", "Open in editor")).Chosen() {
 				a.outEditor(f)
@@ -570,7 +608,7 @@ func (a *App) outFileRow(c *ui.Context, p *theme.Palette, st *outPanelSt, f outF
 			if ops.attach != nil && m.Item(i18n.T("outputs.attach", "Attach")).Chosen() {
 				ops.attach(f)
 			}
-			if webFileUI && ops.download != nil && f.abs != "" && m.Item(webDownloadLabel()).Chosen() {
+			if webFileUI && ops.download != nil && f.place() != "" && m.Item(webDownloadLabel()).Chosen() {
 				ops.download(f)
 			}
 			if !webFileUI && ops.reveal != nil && f.abs != "" && m.Item(artRevealLabel()).Chosen() {
@@ -585,6 +623,9 @@ func (a *App) outFileRow(c *ui.Context, p *theme.Palette, st *outPanelSt, f outF
 					ui.Text(c, dir).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").TextAlign(ui.Start)
 				}
 			})
+			if acts {
+				return // the actions take their place
+			}
 			if f.add > 0 || f.del > 0 {
 				ui.Row(c).Shrink(0).Gap(4.875).Children(func() {
 					if f.add > 0 {
@@ -599,15 +640,15 @@ func (a *App) outFileRow(c *ui.Context, p *theme.Palette, st *outPanelSt, f outF
 				ui.Text(c, f.at.Local().Format("15:04")).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(p.MutedForeground).Shrink(0)
 			}
 		})
-		// The picked row's own actions; the rest is in its menu.
-		if !on {
+		// The row's own actions, under the pointer; the rest is in its menu.
+		if !acts {
 			return
 		}
 		ghost := ghostIcon{w: 26, radius: 7, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground}
 		if ops.attach != nil && ghost.build(c.Key("attach"), p, artFIPaperclip, i18n.T("outputs.attach", "Attach")).Clicked() {
 			ops.attach(f)
 		}
-		if webFileUI && ops.download != nil && f.abs != "" {
+		if webFileUI && ops.download != nil && f.place() != "" {
 			if ghost.build(c.Key("download"), p, apIDownload, webDownloadLabel()).Clicked() {
 				ops.download(f)
 			}
@@ -867,7 +908,7 @@ func hdcCollect(col *outCollector, memo *outMemo, links *outLinkMemo, items []he
 func (a *App) hdcOutputs(ps *hdcPaneSt, items []herdr.ChatItem) ([]outFile, []outTask) {
 	cwd, local := "", false
 	if ps.sel != nil {
-		cwd, local = ps.sel.Pane.Cwd, !ps.sel.Remote
+		cwd, local = ps.sel.Pane.Cwd, !ps.sel.Remote && ps.sel.Machine == "" && !webFileUI
 	}
 	st := &ps.out
 	sig := hdcOutSig(cwd, local, items)
@@ -1006,7 +1047,7 @@ func artOutSig(sig uint64, id string, assistant bool, parts []api.Part) uint64 {
 func artCollect(col *outCollector, memo *outMemo, links *outLinkMemo, key, msgID string, assistant bool, parts []api.Part, at time.Time, task func(key string, pt *api.Part)) {
 	for j := range parts {
 		pt := &parts[j]
-		if pt.Type == "text" && assistant && col.cwd != "" {
+		if pt.Type == "text" && assistant && col.cwd != "" && !col.far {
 			// The files the reply links are its outputs too.
 			for _, abs := range links.links(key+"#"+strconv.Itoa(j), pt.Text, col.cwd, col.home) {
 				col.link(abs, at, msgID)
@@ -1196,7 +1237,8 @@ func (a *App) artOutputs(s *artState, threadID string, msgs []api.Message) ([]ou
 	if st.built && st.sig == sig {
 		return st.files, st.tasks
 	}
-	col := outCollector{cwd: wsPath, home: hdcHome()}
+	local := a.artFilesHere()
+	col := outCollector{cwd: wsPath, home: hdcHome(), far: !local}
 	var tasks []outTask
 	for i := range msgs {
 		m := &msgs[i]
@@ -1235,7 +1277,7 @@ func (a *App) artOutputs(s *artState, threadID string, msgs []api.Message) ([]ou
 			failed: r.status == "failed", at: r.at, open: func() { a.openThread(r.threadID) },
 			output: func(m *outSubMemo) outTaskOut { return a.artRunOutputs(r, wsPath, m) }})
 	}
-	st.built, st.sig, st.files, st.tasks = true, sig, col.list(wsPath, true), tasks
+	st.built, st.sig, st.files, st.tasks = true, sig, col.list(wsPath, local), tasks
 	return st.files, st.tasks
 }
 
@@ -1273,7 +1315,7 @@ func (a *App) artSubOutputs(threadID, msgID, callID string, output json.RawMessa
 	for _, r := range runs {
 		sig = artOutSig(sig, r.id, true, r.parts)
 	}
-	files := m.get("alma:"+callID, sig, wsPath, true, func(col *outCollector, memo *outMemo, links *outLinkMemo) {
+	files := m.get("alma:"+callID, sig, wsPath, a.artFilesHere(), func(col *outCollector, memo *outMemo, links *outLinkMemo) {
 		for _, r := range runs {
 			artCollect(col, memo, links, r.id, msgID, true, r.parts, at, nil)
 		}
@@ -1318,7 +1360,10 @@ func (a *App) artOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 		a.outPanel(c, p, &s.outputs, files, tasks, outOps{
 			attach:   func(f outFile) { a.artMentionPath(s, f.rel) },
 			reveal:   func(f outFile) { a.sideReveal(a.artSide(s), f.abs) },
-			download: func(f outFile) { a.webDownloadArtFile(s, f.abs) },
+			download: func(f outFile) { a.webDownloadArtFile(s, f.place()) },
+			read:     outReadWith(a.client),
+			page:     a.artOpenAbsHTML,
+			open:     func(f outFile) { a.artOpenChatFile(f.far) },
 		})
 	})
 }
@@ -1370,7 +1415,7 @@ func (a *App) artHdOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 		}
 	}
 	ui.Column(c.Key("art-outputs")).Grow(1).FillWidth().MinHeight(0).Children(func() {
-		a.outPanel(c, p, &s.outputs, files, tasks, outOps{
+		ops := outOps{
 			attach: func(f outFile) {
 				if sel == nil || ps == nil {
 					a.showError(i18n.T("herdr.dock.chatGone", "That Herdr chat is no longer open, so nothing was added."))
@@ -1381,7 +1426,11 @@ func (a *App) artHdOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 				d.caret, d.focus = len([]rune(d.text)), true
 			},
 			reveal:   func(f outFile) { a.sideReveal(a.artSide(s), f.abs) },
-			download: func(f outFile) { a.webDownloadArtFile(s, f.abs) },
-		})
+			download: func(f outFile) { a.webDownloadArtFile(s, f.place()) },
+		}
+		if sel != nil {
+			a.outHdFar(s, sel, &ops)
+		}
+		a.outPanel(c, p, &s.outputs, files, tasks, ops)
 	})
 }

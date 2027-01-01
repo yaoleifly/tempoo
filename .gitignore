@@ -51,6 +51,7 @@ simtool/SimTool.app/
 **/.vitepress/cache
 website/docs/
 website/zh/
+website/_redirects
 docs-publish/
 .alma-snapshots
 .worktrees/

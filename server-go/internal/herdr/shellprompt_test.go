@@ -73,15 +73,102 @@ func TestShellQuestion(t *testing.T) {
 }
 
 func TestLooksLikeShellPrompt(t *testing.T) {
-	for _, p := range []string{"me@mac app % ", "user@box:~/app$ ", "❯ ", "➜  app git:(main) ✗ ", "PS C:\\work> ", "root@x:/# ", "λ\u3000x"} {
+	for _, p := range []string{"me@mac app % ", "user@box:~/app$ ", "❯ ", "➜  app git:(main) ✗ ", "PS C:\\work> ", "root@x:/# ", "λ\u3000x", "╰─ ", "╰── ", "└─ "} {
 		if !LooksLikeShellPrompt("Last login: Mon\n" + p) {
 			t.Errorf("%q is a prompt", p)
 		}
 	}
-	for _, s := range []string{"Loading nvm...", "", "\n\n", "❯x"} {
+	for _, s := range []string{"Loading nvm...", "", "\n\n", "❯x", "╰────────────────────╯"} {
 		if LooksLikeShellPrompt(s) {
 			t.Errorf("%q is no prompt", s)
 		}
+	}
+}
+
+func TestStartFailureDetail(t *testing.T) {
+	p10kBefore := "╭─ 🥵 │ ~/workspace/projects/app │ on main\n╰─ "
+	ompCrash := strings.Join([]string{
+		"╭─ 🥵 │ ~/workspace/projects/app │ on main",
+		"╰─ omp --auto-approve",
+		"963 |   throw new Error(",
+		"                 ^",
+		"error: Failed to load pi_natives native addon for darwin-arm64.",
+		"",
+		"Tried:",
+		"- /Users/me/.bun/install/global/node_modules/@oh-my-pi/pi-natives-darwin-arm64/pi_natives.darwin-arm64.node: Loaded ...",
+		"      at loadNative (/Users/me/.bun/install/global/node_modules/@oh-my-pi/pi-coding-agent/node_modules/@oh-my-pi/pi-natives/native/loader-state.js:963:12)",
+		"      at /Users/me/.bun/install/global/node_modules/@oh-my-pi/pi-coding-agent/node_modules/@oh-my-pi/pi-natives/native/index.js:22:24",
+		"",
+		"Bun v1.4.5 (macOS arm64)",
+		"╭─ 🥵 │ ~/workspace/projects/app │ on main        ✘ 1 │ at 17:08:01",
+		"╰─ ",
+	}, "\n")
+	if !StartReturnedToShell(p10kBefore, ompCrash, "omp") {
+		t.Fatalf("expected StartReturnedToShell true for omp crash")
+	}
+	if got := StartFailureDetail(p10kBefore, ompCrash, "omp"); got != "error: Failed to load pi_natives native addon for darwin-arm64." {
+		t.Fatalf("omp crash detail = %q", got)
+	}
+
+	nodeCrash := strings.Join([]string{
+		"me@mac app % pi",
+		"node:internal/modules/cjs/loader:1228",
+		"  throw err;",
+		"  ^",
+		"",
+		"Error [ERR_MODULE_NOT_FOUND]: Cannot find package '@earendil-works/pi-coding-agent'",
+		"    at Function._resolveFilename (node:internal/modules/cjs/loader:1225:15)",
+		"Node.js v22.11.0",
+		"me@mac app % ",
+	}, "\n")
+	if !StartReturnedToShell("me@mac app % ", nodeCrash, "pi") {
+		t.Fatalf("expected StartReturnedToShell true for node crash")
+	}
+	if got := StartFailureDetail("me@mac app % ", nodeCrash, "pi"); got != "Error [ERR_MODULE_NOT_FOUND]: Cannot find package '@earendil-works/pi-coding-agent'" {
+		t.Fatalf("node crash detail = %q", got)
+	}
+
+	starshipBefore := "~/app on main\n❯ "
+	pyCrash := strings.Join([]string{
+		"~/app on main",
+		"❯ hermes",
+		"Traceback (most recent call last):",
+		`  File "/usr/local/bin/hermes", line 5, in <module>`,
+		"ModuleNotFoundError: No module named 'hermes_cli'",
+		"~/app on main took 1s",
+		"❯ ",
+	}, "\n")
+	if !StartReturnedToShell(starshipBefore, pyCrash, "hermes") {
+		t.Fatalf("expected StartReturnedToShell true for python crash")
+	}
+	if got := StartFailureDetail(starshipBefore, pyCrash, "hermes"); got != "ModuleNotFoundError: No module named 'hermes_cli'" {
+		t.Fatalf("python crash detail = %q", got)
+	}
+
+	envErr := "╭─ ~/app\n╰─ omp\nenv: bun: No such file or directory\n╭─ ~/app\n╰─ "
+	if got := StartFailureDetail("╭─ ~/app\n╰─ ", envErr, "omp"); got != "env: bun: No such file or directory" {
+		t.Fatalf("env err detail = %q", got)
+	}
+
+	updating := "me@mac app % claude\nDownloading claude (12 MB)\n"
+	if StartReturnedToShell("me@mac app % ", updating, "claude") {
+		t.Fatalf("updating screen must not count as returned to shell")
+	}
+	if got := StartFailureDetail("me@mac app % ", updating, "claude"); got != "Downloading claude (12 MB)" {
+		t.Fatalf("updating detail = %q", got)
+	}
+
+	if StartReturnedToShell("╭─ ~/app │ on loading\n╰─ ", "╭─ ~/app │ on main\n╰─ ", "omp") {
+		t.Fatalf("async p10k redraw must not count as crash")
+	}
+	if got := StartFailureDetail("╭─ ~/app\n╰─ ", "╭─ ~/app\n╰─ omp\n╭─ ~/app\n╰─ ", "omp"); got != "" {
+		t.Fatalf("silent exit detail = %q, want empty", got)
+	}
+	if StartReturnedToShell("zsh: command not found: pi\nme@box ~ % ", "zsh: command not found: pi\nme@box ~ % ", "pi") {
+		t.Fatalf("unchanged screen must not count as returned to shell")
+	}
+	if got := StartFailureDetail("zsh: command not found: pi\nme@box ~ % ", "zsh: command not found: pi\nme@box ~ % ", "pi"); got != "me@box ~ %" {
+		t.Fatalf("unchanged screen detail = %q, want prompt fallback", got)
 	}
 }
 
@@ -113,7 +200,9 @@ func TestShellPromptMirrorsNode(t *testing.T) {
 		"new RegExp(`unknown command:?\\\\s*['\"]?${esc}\\\\b`, 'i'),",
 		"new RegExp(`['\"]${esc}['\"] is not recognized`, 'i'),",
 		"new RegExp(`\\\\b${esc}\\\\b.*\\\\bis not recognized as (the name|an internal)`, 'i'),",
-		"return /[%$#>❯➜λ»→✗)\\]]$/u.test(line) || /^[➜❯→λ]\\s/u.test(line);",
+		"return /[%$#>❯➜λ»→✗)\\]]$/u.test(line) || /^[➜❯→λ]\\s/u.test(line) || MULTILINE_PROMPT_RE.test(line);",
+		"export function startReturnedToShell(before: string, after: string, kind: string): boolean {",
+		"export function startFailureDetail(before: string, after: string, kind: string): string {",
 	} {
 		if !strings.Contains(src, want) {
 			t.Errorf("prompt.ts changed: %q gone", want)

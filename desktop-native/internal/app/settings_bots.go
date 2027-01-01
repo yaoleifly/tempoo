@@ -19,22 +19,27 @@ type botsSettingsState struct {
 	busy  bool
 	msg   string
 	err   string
+	// What of them a toast has said already (botsTell).
+	toldMsg, toldErr string
 
 	// Selected bot for editing
-	selectedBotID string
-	loadedBotID   string
-	editName      string
-	editAvatar    string
-	editColor     string
-	editDesc      string
-	editModel     string
-	editBudget    string
-	editEnabled   bool
-	editProactive bool
-	soulDraft     string
-	soulLoading   bool
-	soulOf        string // the bot whose SOUL.md soulDraft was read from
-	editPicker    botAvatarPickerState
+	selectedBotID  string
+	loadedBotID    string
+	editName       string
+	editAvatar     string
+	editColor      string
+	editDesc       string
+	editModel      string
+	editBudget     string
+	editEnabled    bool
+	editProactive  bool
+	soulDraft      string
+	soulSaved      string // what SOUL.md holds
+	soulErr        string // why it could not be read
+	soulLoading    bool
+	soulOf         string // the bot whose SOUL.md soulDraft was read from
+	editPicker     botAvatarPickerState
+	editPickerOpen bool
 
 	// The selected bot's Routines and Memory (bots_routines.go,
 	// bots_memory.go): a fresh state each when another bot is picked.
@@ -45,6 +50,7 @@ type botsSettingsState struct {
 	user *botUserState
 
 	// Create new bot form
+	newOpen       bool
 	newName       string
 	newAvatar     string
 	newColor      string
@@ -53,8 +59,8 @@ type botsSettingsState struct {
 	newPickerOpen bool
 	newPicker     botAvatarPickerState
 
-	// Group chat join form (manual external group + mode)
-	groupMode       string
+	// Joining a group chat that is not in the list
+	groupManualOpen bool
 	manualPlatform  string
 	manualTargetID  string
 	manualGroupName string
@@ -66,6 +72,7 @@ type botsSettingsState struct {
 	chanName       string
 
 	// Create room form
+	roomOpen    bool
 	roomTitle   string
 	roomBudget  string
 	roomMembers map[string]bool
@@ -75,8 +82,8 @@ type botsSettingsState struct {
 }
 
 func (st *botsSettingsState) ensureDefaults() {
-	if st.groupMode == "" {
-		st.groupMode = "on_mention"
+	if st.chanPlatform == "" {
+		st.chanPlatform = "feishu"
 	}
 	if st.manualPlatform == "" {
 		st.manualPlatform = "telegram"
@@ -110,7 +117,7 @@ func (a *App) botsSettingsSyncSelected(st *botsSettingsState) {
 	}
 	st.loadedBotID = b.ID
 	st.fill(botEditOf(b))
-	st.soulDraft = b.Soul
+	st.soulDraft, st.soulSaved = b.Soul, b.Soul
 	st.user = nil
 	a.botsLoadSoul(st, b.ID)
 }
@@ -154,7 +161,7 @@ func (st *botsSettingsState) soulReady() bool {
 }
 
 func (a *App) botsLoadSoul(st *botsSettingsState, botID string) {
-	st.soulOf = ""
+	st.soulOf, st.soulErr = "", ""
 	if a.client == nil {
 		return
 	}
@@ -167,332 +174,57 @@ func (a *App) botsLoadSoul(st *botsSettingsState, botID string) {
 			}
 			st.soulLoading = false
 			if err != nil {
-				st.err = err.Error()
+				st.err, st.soulErr = d6ErrText(err), d6ErrText(err)
+				st.toldErr = st.err // the Personality group says it, with Retry
 				return
 			}
-			st.soulDraft, st.soulOf = soul, botID
+			st.soulDraft, st.soulSaved, st.soulOf = soul, soul, botID
 		})
 	}()
 }
 
 func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
-	T := i18n.T
 	st := pageState[botsSettingsState](&a.sw, "bots")
 	st.ensureDefaults()
-	page := ui.Column(c.Key("bots-page")).Gap(19.5)
+	page := ui.Column(c.Key("bots-page")).Gap(sgCardGap)
 	if g3Mounted(page) || st.stale || !a.bots.loaded {
 		st.stale = false
 		a.botsRefresh()
 	}
-	a.botsSettingsSyncSelected(st)
-
-	modelOpts := []selOpt{{value: "", label: T("settings.bots.defaultModel", "Default model")}}
-	for i := range a.models {
-		m := &a.models[i]
-		lbl := m.Name
-		if lbl == "" {
-			lbl = m.ID
-		}
-		if h := botHarness(m); h != almaHarness {
-			lbl = botRanLabel("", h, lbl) // the same model may be on offer in both
-		}
-		// "providerId:modelId", as every model setting: a bare id read its
-		// first ":" as the provider's end, so an Ollama tag
-		// "deepseek-v4.1-flash:1214" named no provider (Discord: Pin).
-		modelOpts = append(modelOpts, selOpt{value: m.ProviderID + ":" + m.ID, label: lbl})
-	}
-	st.editModel = botsQualifyModel(a.models, st.editModel)
-
 	page.Children(func() {
-		a.botsFailureCard(c, p) // server_problem.go
-		// Status / feedback banner
-		if st.err != "" {
-			sCard(c.Key("bots-err"), p, func() {
-				ui.Text(c, st.err).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive)
-			})
-		} else if st.msg != "" {
-			sCard(c.Key("bots-msg"), p, func() {
-				ui.Text(c, st.msg).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-			})
+		a.botsSettingsSyncSelected(st)
+		a.botsFailureCard(c.Key("bots-failure"), p) // server_problem.go
+		if a.bots.failure != "" && len(a.bots.bots) == 0 {
+			return // nothing was read: "No rooms yet" would be a guess
 		}
-
-		// Card 1: Pending Bot Proposals
-		if len(a.bots.proposals) > 0 {
-			sCard(c.Key("bots-proposals"), p, func() {
-				d6H3(c, p, T("settings.bots.proposals", "Pending bot proposals"))
-				d6Divided(c, p, len(a.bots.proposals), func(i int, first bool) {
-					prop := a.bots.proposals[i]
-					row := ui.Row(c.Key("prop-"+prop.ID)).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10).Padding(8, 0)
-					if !first {
-						row.BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
-					}
-					row.Children(func() {
-						ui.Row(c).AlignItems(ui.Center).Gap(8).Grow(1).MinWidth(0).Children(func() {
-							var propAv *string
-							if strings.TrimSpace(prop.Input.Avatar) != "" {
-								propAv = &prop.Input.Avatar
-							}
-							botAvatar(c.Key("av"), p, propAv, "", prop.Input.Name, 26, false)
-							ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-								d6Sm(c, p, prop.Input.Name)
-								d6Xs(c, p, prop.Reason)
-							})
-						})
-						ui.Row(c).Gap(6).Shrink(0).Children(func() {
-							pid := prop.ID
-							if d6SmButton(c.Key("prop-ok-"+pid), p, btnPrimary, T("settings.bots.approve", "Approve"), st.busy).Clicked() {
-								a.botsDecideProposal(st, pid, "approve")
-							}
-							if d6SmButton(c.Key("prop-no-"+pid), p, btnOutline, T("settings.bots.dismiss", "Dismiss"), st.busy).Clicked() {
-								a.botsDecideProposal(st, pid, "deny")
-							}
-						})
-					})
-				})
-			})
+		a.botsProposals(c.Key("bots-proposals"), p, st)
+		a.botsRoster(c.Key("bots-roster"), p, st)
+		if st.newOpen {
+			a.botsNewForm(c.Key("bots-new"), p, st)
 		}
-
-		// Card 2: Personal Bots Roster + Create
-		a2Card("settings-bots-roster", c.Key("bots-roster"), p, func() {
-			ui.Column(c).Gap(3.25).Children(func() {
-				sH3(c, p, T("settings.bots.heading", "Personal Bots"), 0)
-				d6Xs(c, p, T("settings.bots.intro", "Each bot has its own SOUL.md personality, isolated memory, 1:1 DM thread, and can join collaborative Rooms or group chats."))
-			})
-
-			// Existing bots list
-			d6Divided(c, p, len(a.bots.bots), func(i int, first bool) {
-				b := a.bots.bots[i]
-				sel := b.ID == st.selectedBotID
-				row := ui.Row(c.Key("bot-row-"+b.ID)).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10).Padding(8, 6).Radius(radiusMd)
-				if !first {
-					row.BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
-				}
-				if sel {
-					row.Background(p.Accent.Alpha(.45))
-				}
-				row.Children(func() {
-					ui.Row(c).AlignItems(ui.Center).Gap(10).Grow(1).MinWidth(0).Children(func() {
-						botAvatarLive(c.Key("av"), p, b.Avatar, b.Color, b.Slug, 30, a.botMoodOf(&b), "set", true)
-						ui.Column(c).Grow(1).MinWidth(0).Gap(1.5).Children(func() {
-							lbl := b.Name + "  @" + b.Slug
-							if b.IsDefault {
-								lbl += "  " + T("settings.bots.badgeDefault", "(Default)")
-							}
-							if !b.Enabled {
-								lbl += "  " + T("settings.bots.badgeDisabled", "[Disabled]")
-							}
-							d6Sm(c, p, lbl)
-							meta := a.botRunsLabel(&b)
-							if b.Description != "" {
-								meta += " · " + b.Description
-							}
-							if b.DailyBudgetUsd != nil {
-								meta += " · " + T("settings.bots.spentBudget", "Spent {{spent}} / {{budget}}", "spent", d6Money(b.SpentTodayUsd), "budget", d6Money(*b.DailyBudgetUsd))
-							}
-							if len(b.Groups) > 0 {
-								gKey, gFallback := "settings.bots.groupCount_other", "{{count}} groups"
-								if len(b.Groups) == 1 {
-									gKey, gFallback = "settings.bots.groupCount_one", "{{count}} group"
-								}
-								meta += " · " + T(gKey, gFallback, "count", len(b.Groups))
-							}
-							if strings.TrimSpace(meta) != "" {
-								d6Xs(c, p, strings.TrimPrefix(meta, " · "))
-							}
-						})
-					})
-					ui.Row(c).Gap(6).Shrink(0).Children(func() {
-						bid := b.ID
-						if d6SmButton(c.Key("bot-dm-"+bid), p, btnOutline, T("settings.bots.dm", "DM"), false).Clicked() {
-							a.openBotDM(bid)
-						}
-						editLabel := T("settings.bots.edit", "Edit")
-						if sel {
-							editLabel = T("settings.bots.selected", "Selected")
-						}
-						if d6SmButton(c.Key("bot-sel-"+bid), p, btnOutline, editLabel, sel).Clicked() {
-							st.selectedBotID = bid
-							st.loadedBotID = ""
-						}
-						// Delete sits on the row itself: the editor below opens on
-						// the default bot, which can't be deleted, so a Delete
-						// only there went unseen (X: @AXmake110).
-						if !b.IsDefault {
-							if d6SmButton(c.Key("bot-del-"+bid), p, btnOutline, T("settings.bots.delete", "Delete"), st.busy).Clicked() {
-								st.del.ask(b)
-							}
-						}
-					})
-				})
-				row.ContextMenu(func(m *ui.Menu) {
-					bid := b.ID
-					if m.Item(T("settings.bots.openDM", "Open 1:1 DM")).Disabled(!b.Enabled).Chosen() {
-						a.openBotDM(bid)
-					}
-					if m.Item(T("settings.bots.edit", "Edit")).Chosen() {
-						st.selectedBotID = bid
-						st.loadedBotID = ""
-					}
-					if !b.IsDefault {
-						m.Separator()
-						if m.Item(T("settings.bots.deleteBotMenu", "Delete Bot…")).Disabled(st.busy).Chosen() {
-							st.del.ask(b)
-						}
-					}
-				})
-			})
-
-			// Quick create from template
-			if len(a.bots.templates) > 0 {
-				ui.Column(c).Margin(13, 0, 0, 0).Gap(6).Children(func() {
-					d6Xs(c, p, T("settings.bots.quickCreateTemplate", "Quick create from template:"))
-					ui.Row(c).Gap(6).Wrap().Children(func() {
-						for _, tpl := range a.bots.templates {
-							t := tpl
-							av := t.Avatar
-							if botChipButton(c.Key("tpl-"+t.ID), p, btnOutline, &av, t.Color, t.ID, "+ "+botTemplateLabel(t), st.busy).Clicked() {
-								a.botsCreateFromTemplate(st, t.ID)
-							}
-						}
-					})
-				})
-			}
-
-			// Custom bot creation row
-			ui.Column(c).Margin(13, 0, 0, 0).Gap(8).Padding(10, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
-				d6H3(c, p, T("settings.bots.createCustom", "Create custom bot"))
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Wrap().Children(func() {
-					pickBtn := ui.ButtonBase(c.Key("nb-avatar-pick")).Size(34, 34).Radius(radiusSm).
-						AlignItems(ui.Center).Justify(ui.Center).
-						Background(p.Background).
-						Label(T("settings.bots.avatar", "Avatar")).
-						Tooltip(T("settings.bots.avatar", "Avatar"))
-					if st.newPickerOpen {
-						pickBtn.Border(1.5, p.Foreground.Alpha(0.65))
-					} else {
-						pickBtn.Border(1, p.Border)
-					}
-					if pickBtn.Clicked() {
-						st.newPickerOpen = !st.newPickerOpen
-					}
-					pickBtn.Children(func() {
-						av := st.newAvatar
-						botAvatar(c.Key("av"), p, &av, st.newColor, "new", 24, false)
-					})
-					g3ShellInput(c.Key("nb-name"), p, &st.newName, T("settings.bots.namePlaceholder", "Bot name (e.g. Designer)")).Width(200)
-					g3ShellInput(c.Key("nb-desc"), p, &st.newDesc, T("settings.bots.rolePlaceholder", "Role / specialty")).Grow(1).MinWidth(160)
-					if d6SmButton(c.Key("nb-create"), p, btnPrimary, T("settings.bots.createBot", "Create Bot"), st.busy || strings.TrimSpace(st.newName) == "").Clicked() {
-						a.botsCreateCustom(st)
-					}
-				})
-				if st.newPickerOpen {
-					botAvatarPicker(c, p, "nb-picker", a.botPicPick, &st.newPicker, &st.newAvatar, &st.newColor, "new")
-				}
-			})
-		})
-
-		// Card 3: Selected Bot Editor + SOUL.md + Group Chat Memberships
-		if selBot := a.botByID(st.selectedBotID); selBot != nil {
-			sCard(c.Key("bots-editor"), p, func() {
-				ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10).Children(func() {
-					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-						edAv := st.editAvatar
-						botAvatarLive(c.Key("ed-hdr-av"), p, &edAv, st.editColor, selBot.Slug, 24, a.botMoodOf(selBot), "ed", true)
-						d6H3(c, p, T("settings.bots.editHeading", "Edit {{bot}} (@{{slug}})", "bot", selBot.Name, "slug", selBot.Slug))
-					})
-					ui.Row(c).Gap(6).Children(func() {
-						if d6SmButton(c.Key("ed-dm"), p, btnOutline, T("settings.bots.openDM", "Open 1:1 DM"), false).Clicked() {
-							a.openBotDM(selBot.ID)
-						}
-						if !selBot.IsDefault {
-							if d6SmButton(c.Key("ed-del"), p, btnOutline, T("settings.bots.deleteBot", "Delete Bot"), st.busy).Clicked() {
-								st.del.ask(*selBot)
-							}
-						}
-					})
-				})
-
-				ui.Column(c).Margin(10, 0, 0, 0).Gap(10).Children(func() {
-					botAvatarPicker(c, p, "ed-picker-"+selBot.ID, a.botPicPick, &st.editPicker, &st.editAvatar, &st.editColor, selBot.Slug)
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-						g3ShellInput(c.Key("ed-name"), p, &st.editName, T("settings.bots.name", "Name")).Width(180)
-						g3ShellInput(c.Key("ed-desc"), p, &st.editDesc, T("settings.bots.description", "Description")).Grow(1).MinWidth(180)
-					})
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-						ui.Text(c, T("settings.bots.model", "Model:")).FontSize(textXs).TextColor(p.MutedForeground)
-						ui.Column(c).Width(240).Children(func() {
-							if v, ok := a.sw.sSelect(c, p, "bot-model-"+selBot.ID, st.editModel, modelOpts); ok {
-								st.editModel = v
-							}
-						})
-						ui.Text(c, T("settings.bots.dailyBudget", "Daily $:")).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 0, 6)
-						g3ShellInput(c.Key("ed-budget"), p, &st.editBudget, T("settings.bots.noLimit", "No limit")).Width(92)
-					})
-
-					if d6SwitchRow(c.Key("ed-enabled"), p, T("settings.bots.enabled", "Enabled"), T("settings.bots.enabledHint", "Disabled bots do not answer mentions or join rooms."), st.editEnabled) {
-						st.editEnabled = !st.editEnabled
-					}
-					if d6SwitchRow(c.Key("ed-proactive"), p, T("settings.bots.proactive", "Proactive"), T("settings.bots.proactiveHint", "Allow this bot to run scheduled check-ins and background tasks."), st.editProactive) {
-						st.editProactive = !st.editProactive
-					}
-
-					ui.Row(c).Justify(ui.End).Children(func() {
-						if d6SmButton(c.Key("ed-save"), p, btnPrimary, T("settings.bots.saveProfile", "Save Profile"), st.busy).Clicked() {
-							a.botsSaveProfile(st, selBot.ID)
-						}
-					})
-				})
-
-				// SOUL.md editor
-				ui.Column(c).Margin(12, 0, 0, 0).Gap(6.5).Padding(10, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
-					ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-						d6H3(c, p, "SOUL.md")
-						d6Xs(c, p, selBot.SoulPath)
-					})
-					ui.Box(c).FillWidth().Radius(radiusMd).Border(1, p.Border).Background(p.Background).Padding(6, 8).Children(func() {
-						ui.TextAreaBase(c.Key("ed-soul-"+selBot.ID), &st.soulDraft).Lines(5, 14).MinHeight(110).FillWidth().
-							ReadOnly(!st.soulReady()).FontSize(textXs).TextColor(p.Foreground).Placeholder(T("settings.bots.soulPlaceholder", "Define this bot's persona, role, strengths, and boundaries…"))
-					})
-					ui.Row(c).Justify(ui.End).Children(func() {
-						if a.client != nil && !st.soulLoading && !st.soulReady() {
-							if d6SmButton(c.Key("ed-soul-retry"), p, btnOutline, T("common.retry", "Retry"), false).Clicked() {
-								st.err = ""
-								a.botsLoadSoul(st, selBot.ID)
-							}
-							return
-						}
-						if d6SmButton(c.Key("ed-soul-save"), p, btnPrimary, T("settings.bots.saveSoul", "Save SOUL.md"), st.busy || !st.soulReady()).Clicked() {
-							a.botsSaveSoul(st, selBot.ID)
-						}
-					})
-				})
-
-				a.botsUserSection(c, p, st, selBot)
-
-				// Its own routines and memory
-				a.botsRoutinesSection(c, p, st, selBot)
-				a.botsMemorySection(c, p, st, selBot)
-
-				// Chats that belong to this bot (one conversation everywhere)
-				a.botsChannelSection(c, p, st, selBot)
-
-				// Group Chat Memberships for this bot
-				a.botsGroupSection(c, p, st, selBot)
-			})
+		if bot := a.botByID(st.selectedBotID); bot != nil {
+			c := c.Key("bot-" + bot.ID)
+			a.botsProfile(c.Key("profile"), p, st, bot)
+			a.botsPersonality(c.Key("soul"), p, st, bot)
+			a.botsUserSection(c.Key("user"), p, st, bot)
+			a.botsRoutinesSection(c.Key("routines"), p, st, bot)
+			a.botsMemorySection(c.Key("memory"), p, st, bot)
+			a.botsChannelSection(c.Key("channels"), p, st, bot)
+			a.botsGroupSection(c.Key("groups"), p, st, bot)
 		}
-
-		// Card 4: Collaborative Bot Rooms
-		a.botsRoomsCard(c, p, st)
-
-		a.botDeleteDialog(c, p, "bots-del", &st.del, func(id string) { a.botsDelete(st, id) })
-		if st.rt != nil {
-			a.cronEditDialog(c, p, st.rt)
-			a.cronDeleteDialog(c, p, st.rt)
-		}
-		if st.mem != nil {
-			a.botsMemoryNoteDialog(c, p, st.mem)
-		}
+		a.botsRoomsSection(c.Key("rooms"), p, st)
 	})
+
+	a.botDeleteDialog(c, p, "bots-del", &st.del, func(id string) { a.botsDelete(st, id) })
+	if st.rt != nil {
+		a.cronEditDialog(c, p, st.rt)
+		a.cronDeleteDialog(c, p, st.rt)
+	}
+	if st.mem != nil {
+		a.botsMemoryNoteDialog(c, p, st.mem)
+	}
+	a.botsTell(st)
+	a.dataSToaster(c, p)
 }
 
 // botDeleteConfirm is one window's "Delete {{bot}}?" alert: the editor's
@@ -535,10 +267,8 @@ func (a *App) botsChannelSection(c *ui.Context, p *theme.Palette, st *botsSettin
 	T := i18n.T
 	owner := map[string]string{} // platform:chatId → bot name
 	for _, b := range a.bots.channelBindings {
-		for i := range a.bots.bots {
-			if a.bots.bots[i].ID == b.BotID {
-				owner[b.Platform+":"+b.ChatID] = a.bots.bots[i].Name
-			}
+		if o := a.botByID(b.BotID); o != nil {
+			owner[b.Platform+":"+b.ChatID] = o.Name
 		}
 	}
 	mine := map[string]bool{}
@@ -546,103 +276,81 @@ func (a *App) botsChannelSection(c *ui.Context, p *theme.Palette, st *botsSettin
 		mine[b.Platform+":"+b.ChatID] = true
 	}
 	chats, others := a.botPluginChats(bot)
-	ui.Column(c.Key("bot-chans-"+bot.ID)).Margin(12, 0, 0, 0).Gap(8).Padding(10, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			d6H3(c, p, T("settings.bots.channels", "Channels"))
-			d6Xs(c, p, T("settings.bots.channelsHint", "Chats here continue this bot's conversation in Alma — one context everywhere."))
-			if len(chats)+len(others) > 0 {
-				d6Xs(c, p, T("settings.bots.pluginChatsHint", "A plugin's chats keep a conversation of their own with it."))
+	var avail []api.GroupTarget
+	for _, t := range a.bots.groupTargets {
+		if t.TargetKind != "team_channel" && t.Platform != "team" && !mine[t.Platform+":"+t.TargetID] {
+			avail = append(avail, t)
+		}
+	}
+	// A chat another bot answers in says whose it is: adding it here takes
+	// it from that one.
+	from := func(label, bot string) string {
+		if bot == "" {
+			return label
+		}
+		return label + " · " + bot
+	}
+	unbind := func(c *ui.Context, off bool, do func()) func(op float32) {
+		return func(op float32) {
+			if sItemDel(c.Key("unbind"), p, luX, T("settings.bots.unbind", "Unbind"), op) && !off {
+				do()
+			}
+		}
+	}
+
+	sGroupActs(c, p, T("settings.bots.channels", "Channels"), "", func() {
+		botsAddMenu(c.Key("add"), p, T("settings.bots.addChat", "Add a chat"), st.busy, func(m *ui.Menu) {
+			for _, o := range others {
+				who := ""
+				for i := range a.bots.bots {
+					if b := &a.bots.bots[i]; b.ID == chStr(o, "bot") || b.IsDefault && chStr(o, "bot") == "" {
+						who = b.Name
+					}
+				}
+				if m.Item(from(chPluginLabel(o), who)).Chosen() {
+					chPluginSet(&a.sw, chStr(o, "channel"), chStr(o, "chat"), func(m map[string]any) { m["bot"] = bot.ID })
+				}
+			}
+			for _, t := range avail {
+				if m.Item(from(botTargetLabel(t), owner[t.Platform+":"+t.TargetID])).Chosen() {
+					a.botsBindChannel(st, bot.ID, t.Platform, t.TargetID, t.TargetName)
+				}
+			}
+			if len(others)+len(avail) > 0 {
+				m.Separator()
+			}
+			if m.Item(T("settings.bots.bindById", "By chat ID…")).Chosen() {
+				st.chanManualOpen = true
 			}
 		})
-		for _, b := range bot.Channels {
-			ch := b
-			name := ch.Name
-			if name == "" {
-				name = ch.ChatID
-			}
-			ui.Row(c.Key("chan-"+ch.Platform+":"+ch.ChatID)).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).
-				Padding(5, 8).Radius(radiusMd).Background(p.Muted.Alpha(.35)).Children(func() {
-				d6Sm(c, p, fmt.Sprintf("[%s] %s", botPlatformLabel(ch.Platform), name))
-				if d6SmButton(c.Key("chan-unbind-"+ch.Platform+":"+ch.ChatID), p, btnOutline, T("settings.bots.unbind", "Unbind"), st.busy).Clicked() {
-					a.botsUnbindChannel(st, bot.ID, ch.Platform, ch.ChatID)
-				}
-			})
+	}, func() {
+		for _, ch := range bot.Channels {
+			key := "chan-" + ch.Platform + ":" + ch.ChatID
+			it := botsChat(c, p, cmp.Or(ch.Name, ch.ChatID), botPlatformLabel(ch.Platform))
+			it.acts = unbind(c, st.busy, func() { a.botsUnbindChannel(st, bot.ID, ch.Platform, ch.ChatID) })
+			sItemRow(c, p, key, it)
 		}
 		for _, m := range chats {
 			channel, chat := chStr(m, "channel"), chStr(m, "chat")
-			ui.Row(c.Key("chan-"+channel+":"+chat)).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).
-				Padding(5, 8).Radius(radiusMd).Background(p.Muted.Alpha(.35)).Children(func() {
-				d6Sm(c, p, chPluginLabel(m))
-				if !bot.IsDefault && d6SmButton(c.Key("chan-unbind-"+channel+":"+chat), p, btnOutline, T("settings.bots.unbind", "Unbind"), st.busy).Clicked() {
+			it := botsChat(c, p, cmp.Or(chStr(m, "name"), chat), cmp.Or(chStr(m, "channelName"), channel))
+			it.sub = T("settings.bots.pluginChatsHint", "Keeps a conversation of its own")
+			if !bot.IsDefault {
+				it.acts = unbind(c, st.busy, func() {
 					chPluginSet(&a.sw, channel, chat, func(m map[string]any) { delete(m, "bot") })
-				}
-			})
-		}
-		var avail []api.GroupTarget
-		for _, t := range a.bots.groupTargets {
-			if t.TargetKind == "team_channel" || t.Platform == "team" || mine[t.Platform+":"+t.TargetID] {
-				continue
+				})
 			}
-			avail = append(avail, t)
+			sItemRow(c, p, "chan-"+channel+":"+chat, it)
 		}
-		if len(avail)+len(others) > 0 {
-			ui.Row(c).Gap(6).Wrap().Children(func() {
-				for _, m := range others {
-					channel, chat := chStr(m, "channel"), chStr(m, "chat")
-					label := "+ " + chPluginLabel(m)
-					for i := range a.bots.bots {
-						if b := &a.bots.bots[i]; b.ID == chStr(m, "bot") || b.IsDefault && chStr(m, "bot") == "" {
-							label += " · " + b.Name
-						}
-					}
-					if d6SmButton(c.Key("chan-bind-"+channel+":"+chat), p, btnOutline, label, st.busy).Clicked() {
-						chPluginSet(&a.sw, channel, chat, func(m map[string]any) { m["bot"] = bot.ID })
-					}
-				}
-				for _, t := range avail {
-					tgt := t
-					key := tgt.Platform + ":" + tgt.TargetID
-					label := fmt.Sprintf("+ [%s] %s", botPlatformLabel(tgt.Platform), tgt.TargetName)
-					if o := owner[key]; o != "" {
-						label += " · " + o
-					}
-					if d6SmButton(c.Key("chan-bind-"+key), p, btnOutline, label, st.busy).Clicked() {
-						a.botsBindChannel(st, bot.ID, tgt.Platform, tgt.TargetID, tgt.TargetName)
-					}
-				}
-			})
+		if st.chanManualOpen {
+			a.botsChatByID(c.Key("by-id"), p, "chan-plat-"+bot.ID, &st.chanPlatform, &st.chanChatID, &st.chanName, T("settings.bots.bind", "Add"), st.busy,
+				func() { st.chanManualOpen = false }, func() {
+					a.botsBindChannel(st, bot.ID, st.chanPlatform, strings.TrimSpace(st.chanChatID), strings.TrimSpace(st.chanName))
+					st.chanChatID, st.chanName, st.chanManualOpen = "", "", false
+				})
 		} else if len(bot.Channels)+len(chats) == 0 {
-			d6Xs(c, p, T("settings.bots.noChannels", "No chats yet — message the Telegram, Discord, Feishu or WeChat bot first."))
+			sEmptyRow(c.Key("none"), p, T("settings.bots.noChannels", "No chats yet"),
+				T("settings.bots.channelsHint", "Write to it from Telegram, Discord, Feishu or WeChat and carry on the same conversation there."))
 		}
-		if !st.chanManualOpen {
-			ui.Row(c).Justify(ui.Start).Children(func() {
-				if d6SmButton(c.Key("chan-manual"), p, btnGhost, T("settings.bots.bindById", "Add by chat ID…"), st.busy).Clicked() {
-					st.chanManualOpen = true
-				}
-			})
-			return
-		}
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
-			plat := st.chanPlatform
-			if plat == "" {
-				plat = "feishu"
-			}
-			ui.Column(c).Width(110).Children(func() {
-				opts := []selOpt{}
-				for _, pl := range []string{"telegram", "discord", "feishu", "lark", "weixin"} {
-					opts = append(opts, selOpt{value: pl, label: botPlatformLabel(pl)})
-				}
-				if v, ok := a.sw.sSelect(c, p, "chan-plat-"+bot.ID, plat, opts); ok {
-					st.chanPlatform = v
-				}
-			})
-			g3ShellInput(c.Key("chan-id"), p, &st.chanChatID, T("settings.bots.chatIdPlaceholder", "Chat ID")).Width(190)
-			g3ShellInput(c.Key("chan-name"), p, &st.chanName, T("settings.bots.groupLabelPlaceholder", "Label (optional)")).Grow(1).MinWidth(110)
-			if d6SmButton(c.Key("chan-add"), p, btnOutline, T("settings.bots.bind", "Bind"), st.busy || strings.TrimSpace(st.chanChatID) == "").Clicked() {
-				a.botsBindChannel(st, bot.ID, plat, strings.TrimSpace(st.chanChatID), strings.TrimSpace(st.chanName))
-				st.chanChatID, st.chanName = "", ""
-			}
-		})
 	})
 }
 
@@ -675,7 +383,7 @@ func (a *App) botsBindChannel(st *botsSettingsState, botID, platform, chatID, na
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = d6ErrText(err)
 				return
 			}
 			st.msg = i18n.T("settings.bots.msgBound", "Chat bound")
@@ -694,7 +402,7 @@ func (a *App) botsUnbindChannel(st *botsSettingsState, botID, platform, chatID s
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = d6ErrText(err)
 				return
 			}
 			st.msg = i18n.T("settings.bots.msgUnbound", "Chat unbound")
@@ -703,186 +411,73 @@ func (a *App) botsUnbindChannel(st *botsSettingsState, botID, platform, chatID s
 	}()
 }
 
+// botsGroupSection is the group chats the bot sits in, and when it speaks up
+// in each.
 func (a *App) botsGroupSection(c *ui.Context, p *theme.Palette, st *botsSettingsState, bot *api.BotProfile) {
 	T := i18n.T
-	modeOpts := []selOpt{
-		{value: "on_mention", label: botGroupModeLabel("on_mention")},
-		{value: "active", label: botGroupModeLabel("active")},
-		{value: "silent", label: botGroupModeLabel("silent")},
+	var modes []selOpt
+	for _, m := range []string{"on_mention", "active", "silent"} {
+		modes = append(modes, selOpt{value: m, label: botGroupModeLabel(m)})
 	}
-	platOpts := []selOpt{
-		{value: "telegram", label: botPlatformLabel("telegram")},
-		{value: "discord", label: botPlatformLabel("discord")},
-		{value: "feishu", label: botPlatformLabel("feishu")},
-		{value: "lark", label: botPlatformLabel("lark")},
-		{value: "weixin", label: botPlatformLabel("weixin")},
+	// Joining a group it is in already sets how it answers there.
+	join := func(kind, platform, id, name, mode string) {
+		a.botsJoinGroup(st, bot.ID, map[string]any{
+			"targetKind": kind, "platform": platform, "targetId": id, "targetName": name, "mode": mode,
+		})
+	}
+	joined := map[string]bool{}
+	for _, g := range bot.Groups {
+		joined[g.Platform+":"+g.TargetID] = true
 	}
 
-	ui.Column(c.Key("bot-groups-"+bot.ID)).Margin(12, 0, 0, 0).Gap(8).Padding(10, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
-			ui.Column(c).Gap(2).Children(func() {
-				d6H3(c, p, T("settings.bots.groupChats", "Group Chats (Team Channels & External Groups)"))
-				d6Xs(c, p, T("settings.bots.groupChatsHint", "Let this bot join Alma Team channels or Telegram/Discord/Feishu/Lark/WeChat groups."))
-			})
-			ui.Column(c).Width(185).Shrink(0).Children(func() {
-				if v, ok := a.sw.sSelect(c, p, "grp-mode-"+bot.ID, st.groupMode, modeOpts); ok {
-					st.groupMode = v
+	sGroupActs(c, p, T("settings.bots.groupChats", "Group chats"), "", func() {
+		botsAddMenu(c.Key("add"), p, T("settings.bots.joinGroup", "Join a group"), st.busy, func(m *ui.Menu) {
+			n := 0
+			for _, t := range a.bots.groupTargets {
+				if joined[t.Platform+":"+t.TargetID] {
+					continue
 				}
-			})
-		})
-
-		// Current memberships
-		if len(bot.Groups) > 0 {
-			for _, g := range bot.Groups {
-				mem := g
-				name := mem.TargetID
-				if mem.TargetName != nil && *mem.TargetName != "" {
-					name = *mem.TargetName
+				n++
+				if m.Item(botTargetLabel(t)).Chosen() {
+					join(t.TargetKind, t.Platform, t.TargetID, t.TargetName, "on_mention")
 				}
-				ui.Row(c.Key("gmem-"+mem.ID)).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).
-					Padding(5, 8).Radius(radiusMd).Background(p.Muted.Alpha(.35)).Children(func() {
-					d6Sm(c, p, fmt.Sprintf("[%s] %s · %s", botPlatformLabel(mem.Platform), name, botGroupModeLabel(mem.Mode)))
-					if d6SmButton(c.Key("gleave-"+mem.ID), p, btnOutline, T("settings.bots.leave", "Leave"), st.busy).Clicked() {
-						a.botsLeaveGroup(st, bot.ID, mem.ID)
-					}
-				})
 			}
-		} else {
-			d6Xs(c, p, T("settings.bots.noGroups", "Not joined to any group chats yet."))
-		}
-
-		// Discoverable targets (Team channels & known external groups)
-		if len(a.bots.groupTargets) > 0 {
-			joined := map[string]bool{}
-			for _, g := range bot.Groups {
-				joined[g.Platform+":"+g.TargetID] = true
+			if n > 0 {
+				m.Separator()
 			}
-			ui.Column(c).Gap(4).Children(func() {
-				d6Xs(c, p, T("settings.bots.availableGroups", "Available channels & groups:"))
-				ui.Row(c).Gap(6).Wrap().Children(func() {
-					for _, t := range a.bots.groupTargets {
-						tgt := t
-						key := tgt.Platform + ":" + tgt.TargetID
-						if joined[key] {
-							continue
-						}
-						if d6SmButton(c.Key("gjoin-"+key), p, btnOutline, fmt.Sprintf("+ [%s] %s", botPlatformLabel(tgt.Platform), tgt.TargetName), st.busy).Clicked() {
-							a.botsJoinGroup(st, bot.ID, map[string]any{
-								"targetKind": tgt.TargetKind,
-								"platform":   tgt.Platform,
-								"targetId":   tgt.TargetID,
-								"targetName": tgt.TargetName,
-								"mode":       st.groupMode,
-							})
-						}
-					}
-				})
-			})
-		}
-
-		// Manual external group entry
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
-			ui.Column(c).Width(110).Children(func() {
-				if v, ok := a.sw.sSelect(c, p, "grp-plat-"+bot.ID, st.manualPlatform, platOpts); ok {
-					st.manualPlatform = v
-				}
-			})
-			g3ShellInput(c.Key("grp-tid"), p, &st.manualTargetID, T("settings.bots.externalGroupIdPlaceholder", "External group chat ID")).Width(190)
-			g3ShellInput(c.Key("grp-tname"), p, &st.manualGroupName, T("settings.bots.groupLabelPlaceholder", "Label (optional)")).Grow(1).MinWidth(110)
-			if d6SmButton(c.Key("grp-add"), p, btnOutline, T("settings.bots.joinGroup", "Join Group"), st.busy || strings.TrimSpace(st.manualTargetID) == "").Clicked() {
-				a.botsJoinGroup(st, bot.ID, map[string]any{
-					"targetKind": "external_group",
-					"platform":   st.manualPlatform,
-					"targetId":   strings.TrimSpace(st.manualTargetID),
-					"targetName": strings.TrimSpace(st.manualGroupName),
-					"mode":       st.groupMode,
-				})
-				st.manualTargetID = ""
-				st.manualGroupName = ""
+			if m.Item(T("settings.bots.bindById", "By chat ID…")).Chosen() {
+				st.groupManualOpen = true
 			}
 		})
-	})
-}
-
-func (a *App) botsRoomsCard(c *ui.Context, p *theme.Palette, st *botsSettingsState) {
-	T := i18n.T
-	a2Card("settings-bots-rooms", c.Key("bots-rooms"), p, func() {
-		ui.Column(c).Gap(3.25).Children(func() {
-			sH3(c, p, T("settings.bots.roomsHeading", "Collaborative Bot Rooms"), 0)
-			d6Xs(c, p, T("settings.bots.roomsIntro", "Shared group rooms where multiple bots plan goals, debate, and execute tasks in parallel."))
-		})
-
-		// Existing rooms
-		if len(a.bots.rooms) > 0 {
-			d6Divided(c, p, len(a.bots.rooms), func(i int, first bool) {
-				r := a.bots.rooms[i]
-				row := ui.Row(c.Key("room-row-"+r.ThreadID)).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Padding(8, 0)
-				if !first {
-					row.BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
+	}, func() {
+		for _, g := range bot.Groups {
+			name := g.TargetID
+			if g.TargetName != nil && *g.TargetName != "" {
+				name = *g.TargetName
+			}
+			it := botsChat(c, p, name, botPlatformLabel(g.Platform))
+			it.tail = func() {
+				if v, ok := a.sw.rowSelect(c, p, "grp-mode-"+g.ID, g.Mode, modes); ok && v != g.Mode && !st.busy {
+					join(g.TargetKind, g.Platform, g.TargetID, name, v)
 				}
-				row.Children(func() {
-					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						d6Sm(c, p, "# "+r.Title)
-						var names []string
-						for _, m := range r.Members {
-							names = append(names, "@"+m.Slug)
-						}
-						sub := strings.Join(names, ", ")
-						if r.Paused {
-							sub += " · " + T("settings.bots.paused", "Paused")
-						}
-						d6Xs(c, p, sub)
-					})
-					ui.Row(c).Gap(6).Shrink(0).Children(func() {
-						tid := r.ThreadID
-						if d6SmButton(c.Key("room-open-"+tid), p, btnOutline, T("settings.bots.open", "Open"), false).Clicked() {
-							a.d6OpenThread(tid)
-						}
-						if d6SmButton(c.Key("room-del-"+tid), p, btnOutline, T("settings.bots.delete", "Delete"), st.busy).Clicked() {
-							a.botsDeleteRoom(st, tid)
-						}
-					})
-				})
-			})
-		} else {
-			d6Xs(c, p, T("settings.bots.noRooms", "No Bot Rooms yet.")).Margin(8, 0, 0, 0)
+			}
+			it.acts = func(op float32) {
+				if sItemDel(c.Key("leave"), p, luX, T("settings.bots.leave", "Leave"), op) && !st.busy {
+					a.botsLeaveGroup(st, bot.ID, g.ID)
+				}
+			}
+			sItemRow(c, p, "gmem-"+g.ID, it)
 		}
-
-		// Create room form
-		ui.Column(c).Margin(12, 0, 0, 0).Gap(8).Padding(10, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
-			d6H3(c, p, T("settings.bots.newRoom", "New Bot Room"))
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-				g3ShellInput(c.Key("nr-title"), p, &st.roomTitle, T("settings.bots.roomTitlePlaceholder", "Room title (e.g. Launch Squad)")).Width(220)
-				ui.Text(c, T("settings.bots.budget", "Budget $:")).FontSize(textXs).TextColor(p.MutedForeground)
-				g3ShellInput(c.Key("nr-budget"), p, &st.roomBudget, T("settings.bots.none", "None")).Width(68)
-			})
-			ui.Row(c).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-				ui.Text(c, T("settings.bots.members", "Members:")).FontSize(textXs).TextColor(p.MutedForeground)
-				for _, b := range a.bots.bots {
-					if !b.Enabled {
-						continue
-					}
-					bid := b.ID
-					checked := st.roomMembers[bid]
-					lbl := b.Name
-					if checked {
-						lbl = "✓ " + lbl
-					}
-					v := btnOutline
-					if checked {
-						v = btnPrimary
-					}
-					if botChipButton(c.Key("nr-mem-"+bid), p, v, b.Avatar, b.Color, b.Slug, lbl, false).Clicked() {
-						st.roomMembers[bid] = !checked
-					}
-				}
-			})
-			ui.Row(c).Justify(ui.End).Children(func() {
-				if d6SmButton(c.Key("nr-create"), p, btnPrimary, T("settings.bots.createRoom", "Create Room"), st.busy || strings.TrimSpace(st.roomTitle) == "").Clicked() {
-					a.botsCreateRoom(st)
-				}
-			})
-		})
+		if st.groupManualOpen {
+			a.botsChatByID(c.Key("by-id"), p, "grp-plat-"+bot.ID, &st.manualPlatform, &st.manualTargetID, &st.manualGroupName, T("settings.bots.join", "Join"), st.busy,
+				func() { st.groupManualOpen = false }, func() {
+					join("external_group", st.manualPlatform, strings.TrimSpace(st.manualTargetID), strings.TrimSpace(st.manualGroupName), "on_mention")
+					st.manualTargetID, st.manualGroupName, st.groupManualOpen = "", "", false
+				})
+		} else if len(bot.Groups) == 0 {
+			sEmptyRow(c.Key("none"), p, T("settings.bots.noGroups", "Not in any group yet"),
+				T("settings.bots.groupChatsHint", "It can join channels of your Alma Team, and groups in Telegram, Discord, Feishu, Lark and WeChat."))
+		}
 	})
 }
 
@@ -896,10 +491,11 @@ func (a *App) botsCreateFromTemplate(st *botsSettingsState, templateID string) {
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = d6ErrText(err)
 				return
 			}
 			a.botPut(b)
+			st.newOpen = false
 			st.selectedBotID = b.ID
 			st.loadedBotID = ""
 			st.msg = i18n.T("settings.bots.msgCreated", "Created bot {{name}}", "name", b.Name)
@@ -929,13 +525,14 @@ func (a *App) botsCreateCustom(st *botsSettingsState) {
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = d6ErrText(err)
 				return
 			}
 			st.newName, st.newAvatar, st.newColor, st.newDesc = "", "", "", ""
 			st.newPickerOpen = false
 			st.newPicker = botAvatarPickerState{}
 			a.botPut(b)
+			st.newOpen = false
 			st.selectedBotID = b.ID
 			st.loadedBotID = ""
 			st.msg = i18n.T("settings.bots.msgCreated", "Created bot {{name}}", "name", b.Name)
@@ -973,7 +570,7 @@ func (a *App) botsSaveProfile(st *botsSettingsState, botID string) {
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = d6ErrText(err)
 				return
 			}
 			st.msg = i18n.T("settings.bots.msgSavedProfile", "Saved bot profile")
@@ -1005,9 +602,10 @@ func (a *App) botsSaveSoul(st *botsSettingsState, botID string) {
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = d6ErrText(err)
 				return
 			}
+			st.soulSaved = content
 			st.msg = i18n.T("settings.bots.msgSavedSoul", "Saved SOUL.md")
 			a.botsChanged()
 		})
@@ -1024,7 +622,7 @@ func (a *App) botsDelete(st *botsSettingsState, botID string) {
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = d6ErrText(err)
 				return
 			}
 			a.botDrop(botID)
@@ -1046,7 +644,7 @@ func (a *App) botsDecideProposal(st *botsSettingsState, proposalID, decision str
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = d6ErrText(err)
 				return
 			}
 			if decision == "approve" {
@@ -1069,7 +667,7 @@ func (a *App) botsJoinGroup(st *botsSettingsState, botID string, body map[string
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = d6ErrText(err)
 				return
 			}
 			st.msg = i18n.T("settings.bots.msgJoinedGroup", "Bot joined group chat")
@@ -1088,7 +686,7 @@ func (a *App) botsLeaveGroup(st *botsSettingsState, botID, membershipID string) 
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = d6ErrText(err)
 				return
 			}
 			st.msg = i18n.T("settings.bots.msgLeftGroup", "Bot left group chat")
@@ -1124,10 +722,10 @@ func (a *App) botsCreateRoom(st *botsSettingsState) {
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = d6ErrText(err)
 				return
 			}
-			st.roomTitle = ""
+			st.roomTitle, st.roomOpen = "", false
 			a.fetchThreads()
 			a.botsChanged()
 			a.d6OpenThread(room.ThreadID)
@@ -1145,7 +743,7 @@ func (a *App) botsDeleteRoom(st *botsSettingsState, threadID string) {
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = d6ErrText(err)
 				return
 			}
 			st.msg = i18n.T("settings.bots.msgDeletedRoom", "Deleted room")
@@ -1161,11 +759,11 @@ func botTemplateLabel(t api.BotTemplate) string {
 func botGroupModeLabel(mode string) string {
 	switch mode {
 	case "on_mention":
-		return i18n.T("settings.bots.groupMode.on_mention", "On @mention")
+		return i18n.T("settings.bots.groupMode.on_mention", "When mentioned")
 	case "active":
-		return i18n.T("settings.bots.groupMode.active", "Active (all messages)")
+		return i18n.T("settings.bots.groupMode.active", "Every message")
 	case "silent":
-		return i18n.T("settings.bots.groupMode.silent", "Silent (observe)")
+		return i18n.T("settings.bots.groupMode.silent", "Listens only")
 	default:
 		return mode
 	}
@@ -1254,4 +852,435 @@ func botsQualifyModel(models []api.Model, model string) string {
 		return hit
 	}
 	return model
+}
+
+// botsTell says once, in a toast, what the last action came to.
+func (a *App) botsTell(st *botsSettingsState) {
+	if st.msg != st.toldMsg {
+		if st.toldMsg = st.msg; st.msg != "" {
+			a.dataSToast(toastSuccess, st.msg)
+		}
+	}
+	if st.err != st.toldErr {
+		if st.toldErr = st.err; st.err != "" {
+			a.dataSToast(toastError, st.err)
+		}
+	}
+}
+
+// botsProposals are the bots Alma would like to make, waiting for a yes.
+func (a *App) botsProposals(c *ui.Context, p *theme.Palette, st *botsSettingsState) {
+	T := i18n.T
+	if len(a.bots.proposals) == 0 {
+		return
+	}
+	sGroup(c, p, T("settings.bots.proposals", "Proposed bots"), func() {
+		for _, prop := range a.bots.proposals {
+			id, in := prop.ID, prop.Input
+			sItemRow(c, p, "prop-"+id, sItem{
+				name: in.Name, sub: prop.Reason, subLines: 2,
+				lead: func() {
+					var av *string
+					if strings.TrimSpace(in.Avatar) != "" {
+						av = &in.Avatar
+					}
+					botAvatar(c.Key("av"), p, av, "", in.Name, 28, false)
+				},
+				tail: func() {
+					if sButton(c.Key("no"), p, btnOutline, T("settings.bots.dismiss", "Dismiss"), st.busy).Clicked() {
+						a.botsDecideProposal(st, id, "deny")
+					}
+					if sButton(c.Key("ok"), p, btnPrimary, T("settings.bots.approve", "Approve"), st.busy).Clicked() {
+						a.botsDecideProposal(st, id, "approve")
+					}
+				},
+			})
+		}
+	})
+}
+
+// botsRoster lists the bots; the one picked is set up in the groups below.
+func (a *App) botsRoster(c *ui.Context, p *theme.Palette, st *botsSettingsState) {
+	T := i18n.T
+	n := ""
+	if len(a.bots.bots) > 0 {
+		n = strconv.Itoa(len(a.bots.bots))
+	}
+	a2Mark(c, p, "settings-bots-roster", sGroupActs(c, p, T("settings.bots.heading", "Personal bots"), n, func() {
+		if sActText(c.Key("new"), p, btnGhost, artXIPlus, T("settings.bots.newBot", "New bot"), st.newOpen) {
+			st.newOpen = true
+		}
+	}, func() {
+		if len(a.bots.bots) == 0 {
+			sLoadingRow(c, p) // there is always the default bot
+			return
+		}
+		ui.Column(c).Gap(sgTextY).Padding(sgCardPadX - sgListItemPad).Children(func() {
+			for i := range a.bots.bots {
+				a.botsRosterItem(c.Key("bot-row-"+a.bots.bots[i].ID), p, st, a.bots.bots[i])
+			}
+		})
+	}))
+}
+
+// botsRosterItem is one bot of the roster. Its Delete sits on the row
+// itself: the page opens on the default bot, which can't be deleted, so a
+// Delete only in the groups below went unseen (X: @AXmake110).
+func (a *App) botsRosterItem(c *ui.Context, p *theme.Palette, st *botsSettingsState, b api.BotProfile) {
+	T := i18n.T
+	sel := b.ID == st.selectedBotID
+	pick := func() {
+		st.selectedBotID = b.ID
+		st.loadedBotID = ""
+	}
+	row := ui.Row(c).AlignItems(ui.Center).Padding(sgIconX, sgListItemPad).Gap(sgListItemPad).Radius(radiusMd)
+	shown := float32(0)
+	if sel || row.Hovered() {
+		shown = 1
+	}
+	switch {
+	case sel:
+		row.Background(p.Muted)
+	case row.Hovered():
+		row.Background(rowHover(p))
+	}
+	row.Transition(colorFade(hoverDuration))
+	op := fadeValue(row, sItemActKey{}, shown, hoverDuration)
+	row.Children(func() {
+		it := ui.ButtonBase(c.Key("pick")).Grow(1).Shrink(1).MinWidth(0).Gap(sgListItemPad).AlignItems(ui.Center).
+			Label(b.Name + "  @" + b.Slug)
+		if it.Clicked() {
+			pick()
+		}
+		it.Children(func() {
+			botAvatarLive(c.Key("av"), p, b.Avatar, b.Color, b.Slug, 30, a.botMoodOf(&b), "set", true)
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY).Children(func() {
+				ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).MinWidth(0).Children(func() {
+					sItemName(c, p, sItem{name: b.Name, dim: !b.Enabled})
+					quiet := "@" + b.Slug
+					if b.IsDefault {
+						quiet += " · " + T("settings.bots.badgeDefault", "Default")
+					}
+					if !b.Enabled {
+						quiet += " · " + T("settings.bots.badgeDisabled", "Off")
+					}
+					ui.Text(c, quiet).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Shrink(0)
+				})
+				if sub := botRosterSub(a.botRunsLabel(&b), b); sub != "" {
+					sItemSub(c, p, sItem{sub: sub}).MaxLines(1).Ellipsis("…")
+				}
+			})
+		})
+		ui.Row(c).Gap(sgTextY).AlignItems(ui.Center).Shrink(0).Children(func() {
+			if b.Enabled && sItemAct(c.Key("dm"), p, siPeopleMessageCircle, T("settings.bots.openDM", "Open 1:1 DM"), op) {
+				a.openBotDM(b.ID)
+			}
+			if !b.IsDefault && sItemDel(c.Key("del"), p, luTrash2, T("settings.bots.delete", "Delete"), op) && !st.busy {
+				st.del.ask(b)
+			}
+		})
+	})
+	row.ContextMenu(func(m *ui.Menu) {
+		if m.Item(T("settings.bots.openDM", "Open 1:1 DM")).Disabled(!b.Enabled).Chosen() {
+			a.openBotDM(b.ID)
+		}
+		if m.Item(T("settings.bots.edit", "Edit")).Chosen() {
+			pick()
+		}
+		if !b.IsDefault {
+			m.Separator()
+			if m.Item(T("settings.bots.deleteBotMenu", "Delete bot…")).Disabled(st.busy).Chosen() {
+				st.del.ask(b)
+			}
+		}
+	})
+}
+
+// botRosterSub is what the bot runs on, what it is for, what it spent today
+// of its budget, and how many group chats it is in.
+func botRosterSub(runs string, b api.BotProfile) string {
+	T := i18n.T
+	var parts []string
+	if runs != "" {
+		parts = append(parts, runs)
+	}
+	if d := strings.TrimSpace(b.Description); d != "" {
+		parts = append(parts, d)
+	}
+	if b.DailyBudgetUsd != nil {
+		parts = append(parts, T("settings.bots.spentBudget", "Spent {{spent}} / {{budget}}", "spent", d6Money(b.SpentTodayUsd), "budget", d6Money(*b.DailyBudgetUsd)))
+	}
+	switch n := len(b.Groups); {
+	case n == 1:
+		parts = append(parts, T("settings.bots.groupCount_one", "{{count}} group", "count", n))
+	case n > 1:
+		parts = append(parts, T("settings.bots.groupCount_other", "{{count}} groups", "count", n))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// botsAvatarRow shows the face and opens the picker under itself.
+func (a *App) botsAvatarRow(c *ui.Context, p *theme.Palette, key string, open *bool, ps *botAvatarPickerState, avatar, color *string, seed string) {
+	T := i18n.T
+	title := T("settings.bots.avatar", "Avatar")
+	spec := sRowSpec{title: title, control: func() {
+		if mgPick(c, p, "face", pickOpt{label: T("settings.bots.change", "Change"), open: *open, lead: func(ui.Color) {
+			av := *avatar
+			botAvatar(c.Key("av"), p, &av, *color, seed, 18, false)
+		}}).Clicked() {
+			*open = !*open
+		}
+	}}
+	if *open {
+		spec.below = func() { botAvatarPicker(c, p, key, a.botPicPick, ps, avatar, color, seed) }
+	}
+	sRowOf(c.Key("avatar"), p, spec)
+}
+
+// botsNewForm makes a bot: from a template at once, or from a name.
+func (a *App) botsNewForm(c *ui.Context, p *theme.Palette, st *botsSettingsState) {
+	T := i18n.T
+	sGroup(c, p, T("settings.bots.newBot", "New bot"), func() {
+		if len(a.bots.templates) > 0 {
+			sAreaRow(c.Key("tpl"), p, T("settings.bots.fromTemplate", "From a template"), "", func() {
+				ui.Row(c).Gap(sgStep6).Wrap().Children(func() {
+					for _, t := range a.bots.templates {
+						av := t.Avatar
+						if botChipButton(c.Key("tpl-"+t.ID), p, btnOutline, &av, t.Color, t.ID, botTemplateLabel(t), st.busy).Clicked() {
+							a.botsCreateFromTemplate(st, t.ID)
+						}
+					}
+				})
+			})
+		}
+		a.botsAvatarRow(c.Key("av"), p, "nb-picker", &st.newPickerOpen, &st.newPicker, &st.newAvatar, &st.newColor, "new")
+		name := T("settings.bots.name", "Name")
+		sRow(c.Key("name"), p, name, "", func() {
+			g3ShellInput(c.Key("nb-name"), p, &st.newName, T("settings.bots.namePlaceholder", "Designer")).Label(name).Width(sTextW)
+		})
+		role := T("settings.bots.description", "Role")
+		sRow(c.Key("role"), p, role, "", func() {
+			g3ShellInput(c.Key("nb-desc"), p, &st.newDesc, T("settings.bots.rolePlaceholder", "What it is good at")).Label(role).Width(sTextW)
+		})
+		botsFormFoot(c.Key("foot"), p, T("settings.bots.createBot", "Create bot"), st.busy, strings.TrimSpace(st.newName) == "",
+			func() { st.newOpen = false }, func() { a.botsCreateCustom(st) })
+	})
+}
+
+// botsFormFoot ends a form of the page: Cancel, and what it does.
+func botsFormFoot(c *ui.Context, p *theme.Palette, label string, busy, blank bool, cancel, ok func()) {
+	sBlock(c, p, func() {
+		ui.Row(c).Gap(sgInlineX).Justify(ui.End).Children(func() {
+			if sButton(c.Key("cancel"), p, btnOutline, i18n.T("common.cancel", "Cancel"), false).Clicked() {
+				cancel()
+			}
+			if sButton(c.Key("ok"), p, btnPrimary, label, busy || blank).Clicked() {
+				ok()
+			}
+		})
+	})
+}
+
+// botsProfile is who the picked bot is. Nothing is saved while it is typed;
+// the button that saves it is there once something differs.
+func (a *App) botsProfile(c *ui.Context, p *theme.Palette, st *botsSettingsState, bot *api.BotProfile) {
+	T := i18n.T
+	modelOpts := []selOpt{{value: "", label: T("settings.bots.defaultModel", "Default model")}}
+	for i := range a.models {
+		m := &a.models[i]
+		label := cmp.Or(m.Name, m.ID)
+		if h := botHarness(m); h != almaHarness {
+			label = botRanLabel("", h, label) // the same model may be on offer in both
+		}
+		// "providerId:modelId", as every model setting: a bare id read its
+		// first ":" as the provider's end, so an Ollama tag
+		// "deepseek-v4.1-flash:1214" named no provider (Discord: Pin).
+		modelOpts = append(modelOpts, selOpt{value: m.ProviderID + ":" + m.ID, label: label})
+	}
+	st.editModel = botsQualifyModel(a.models, st.editModel)
+	saved := botEditOf(bot)
+	saved.model = botsQualifyModel(a.models, saved.model)
+
+	sGroupActs(c, p, bot.Name, "", func() {
+		if bot.Enabled && sAct(c.Key("dm"), p, siPeopleMessageCircle, T("settings.bots.openDM", "Open 1:1 DM")) {
+			a.openBotDM(bot.ID)
+		}
+	}, func() {
+		a.botsAvatarRow(c.Key("av"), p, "ed-picker-"+bot.ID, &st.editPickerOpen, &st.editPicker, &st.editAvatar, &st.editColor, bot.Slug)
+		name := T("settings.bots.name", "Name")
+		sRow(c.Key("name"), p, name, "", func() {
+			g3ShellInput(c.Key("ed-name"), p, &st.editName, "").Label(name).Width(sTextW)
+		})
+		role := T("settings.bots.description", "Role")
+		sRow(c.Key("role"), p, role, "", func() {
+			g3ShellInput(c.Key("ed-desc"), p, &st.editDesc, T("settings.bots.rolePlaceholder", "What it is good at")).Label(role).Width(sTextW)
+		})
+		sRow(c.Key("model"), p, T("settings.bots.model", "Model"), "", func() {
+			if v, ok := a.sw.rowSelect(c, p, "bot-model-"+bot.ID, st.editModel, modelOpts); ok {
+				st.editModel = v
+			}
+		})
+		budget := T("settings.bots.dailyBudget", "Daily budget")
+		sRow(c.Key("budget"), p, budget, "", func() {
+			sNumUnit(c, p, "USD", 1e8, func() ui.Element {
+				return g3ShellInput(c.Key("ed-budget"), p, &st.editBudget, T("settings.bots.noLimit", "No limit")).Label(budget)
+			})
+		})
+		if sSwitchRow(c.Key("proactive"), p, T("settings.bots.proactive", "Proactive"), T("settings.bots.proactiveHint", "Allow this bot to run scheduled check-ins and background tasks."), st.editProactive, false) {
+			st.editProactive = !st.editProactive
+		}
+		if sSwitchRow(c.Key("enabled"), p, T("settings.bots.enabled", "Enabled"), T("settings.bots.enabledHint", "Disabled bots do not answer mentions or join rooms."), st.editEnabled, false) {
+			st.editEnabled = !st.editEnabled
+		}
+		if st.edit() != saved {
+			botsFormFoot(c.Key("foot"), p, T("settings.bots.saveProfile", "Save profile"), st.busy, false,
+				func() { st.fill(saved) }, func() { a.botsSaveProfile(st, bot.ID) })
+		}
+	})
+}
+
+// botsPersonality is the bot's SOUL.md.
+func (a *App) botsPersonality(c *ui.Context, p *theme.Palette, st *botsSettingsState, bot *api.BotProfile) {
+	T := i18n.T
+	sGroupNote(c, p, T("settings.bots.personality", "Personality"), "SOUL.md", func() {
+		sBlock(c, p, func() {
+			ui.Column(c).Gap(sgFieldY).Children(func() {
+				if st.soulErr != "" {
+					ui.Text(c, st.soulErr).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive)
+				}
+				botsArea(c.Key("ed-soul"), p, &st.soulDraft, T("settings.bots.soulPlaceholder", "Define this bot's persona, role, strengths, and boundaries…")).
+					ReadOnly(!st.soulReady()).Label("SOUL.md")
+				retry := a.client != nil && !st.soulLoading && !st.soulReady()
+				if !retry && (!st.soulReady() || st.soulDraft == st.soulSaved) {
+					return
+				}
+				ui.Row(c).Justify(ui.End).Children(func() {
+					if retry {
+						if sButton(c.Key("retry"), p, btnOutline, T("common.retry", "Retry"), false).Clicked() {
+							st.err = ""
+							a.botsLoadSoul(st, bot.ID)
+						}
+						return
+					}
+					if sButton(c.Key("save"), p, btnPrimary, T("settings.bots.saveSoul", "Save SOUL.md"), st.busy).Clicked() {
+						a.botsSaveSoul(st, bot.ID)
+					}
+				})
+			})
+		})
+	})
+}
+
+// botsArea is one of the bot's files: as tall as its text up to 14 lines,
+// then it scrolls.
+func botsArea(c *ui.Context, p *theme.Palette, text *string, placeholder string) ui.Element {
+	return g3Textarea(c, p, text, placeholder, 14).MinHeight(110)
+}
+
+// botsAddMenu is the button at a group's caption that lists what can be
+// added to it.
+func botsAddMenu(c *ui.Context, p *theme.Palette, label string, off bool, menu func(m *ui.Menu)) {
+	mgBtn(c, p, btnOpt{V: btnGhost, Sm: true, Icon: artXIPlus, Label: label, Disabled: off}).Height(sgActH).Shrink(0).Menu(menu)
+}
+
+// botsChat is a chat a bot is in, as a row: its name, and the app it is in
+// as a quiet word after it.
+func botsChat(c *ui.Context, p *theme.Palette, name, app string) sItem {
+	return sItem{name: name, badges: func() {
+		ui.Text(c, app).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Shrink(0)
+	}}
+}
+
+// botsChatByID is the form for a chat that is not in the list: the app it is
+// in, its ID, and a name for it.
+func (a *App) botsChatByID(c *ui.Context, p *theme.Palette, id string, platform, chat, name *string, ok string, busy bool, cancel, add func()) {
+	T := i18n.T
+	sRow(c.Key("plat"), p, T("settings.bots.app", "App"), "", func() {
+		var opts []selOpt
+		for _, pl := range []string{"telegram", "discord", "feishu", "lark", "weixin"} {
+			opts = append(opts, selOpt{value: pl, label: botPlatformLabel(pl)})
+		}
+		if v, picked := a.sw.rowSelect(c, p, id, *platform, opts); picked {
+			*platform = v
+		}
+	})
+	idLabel := T("settings.bots.chatIdPlaceholder", "Chat ID")
+	sRow(c.Key("id"), p, idLabel, "", func() {
+		g3ShellInput(c.Key("in"), p, chat, "").Label(idLabel).Width(sTextW)
+	})
+	nameLabel := T("settings.bots.name", "Name")
+	sRow(c.Key("name"), p, nameLabel, "", func() {
+		g3ShellInput(c.Key("in"), p, name, T("settings.bots.groupLabelPlaceholder", "Optional")).Label(nameLabel).Width(sTextW)
+	})
+	botsFormFoot(c.Key("foot"), p, ok, busy, strings.TrimSpace(*chat) == "", cancel, add)
+}
+
+// botTargetLabel names a chat a bot could be in: "[Feishu] Design".
+func botTargetLabel(t api.GroupTarget) string {
+	return fmt.Sprintf("[%s] %s", botPlatformLabel(t.Platform), t.TargetName)
+}
+
+// botsRoomsSection is the rooms where several bots work together, and the
+// form for a new one.
+func (a *App) botsRoomsSection(c *ui.Context, p *theme.Palette, st *botsSettingsState) {
+	T := i18n.T
+	n := ""
+	if len(a.bots.rooms) > 0 {
+		n = strconv.Itoa(len(a.bots.rooms))
+	}
+	a2Mark(c, p, "settings-bots-rooms", sGroupActs(c, p, T("settings.bots.roomsHeading", "Bot rooms"), n, func() {
+		if sActText(c.Key("new"), p, btnGhost, artXIPlus, T("settings.bots.newRoom", "New room"), st.roomOpen) {
+			st.roomOpen = true
+		}
+	}, func() {
+		for _, r := range a.bots.rooms {
+			var names []string
+			for _, m := range r.Members {
+				names = append(names, "@"+m.Slug)
+			}
+			sub := strings.Join(names, ", ")
+			if r.Paused {
+				sub += " · " + T("settings.bots.paused", "Paused")
+			}
+			sItemRow(c, p, "room-"+r.ThreadID, sItem{icon: siPeopleUsers, name: r.Title, sub: sub, dim: r.Paused, acts: func(op float32) {
+				if sItemAct(c.Key("open"), p, siPeopleMessageCircle, T("settings.bots.open", "Open"), op) {
+					a.d6OpenThread(r.ThreadID)
+				}
+				if sItemDel(c.Key("del"), p, luTrash2, T("settings.bots.delete", "Delete"), op) && !st.busy {
+					a.botsDeleteRoom(st, r.ThreadID)
+				}
+			}})
+		}
+		if st.roomOpen {
+			a.botsRoomForm(c.Key("form"), p, st)
+		} else if len(a.bots.rooms) == 0 {
+			sEmptyRow(c.Key("none"), p, T("settings.bots.noRooms", "No rooms yet"),
+				T("settings.bots.roomsIntro", "Several bots plan, argue and work together in one chat."))
+		}
+	}))
+}
+
+func (a *App) botsRoomForm(c *ui.Context, p *theme.Palette, st *botsSettingsState) {
+	T := i18n.T
+	title := T("settings.bots.name", "Name")
+	sRow(c.Key("title"), p, title, "", func() {
+		g3ShellInput(c.Key("nr-title"), p, &st.roomTitle, T("settings.bots.roomTitlePlaceholder", "Launch squad")).Label(title).Width(sTextW)
+	})
+	sAreaRow(c.Key("members"), p, T("settings.bots.members", "Members"), "", func() {
+		ui.Row(c).Gap(sgStep6).Wrap().Children(func() {
+			for _, b := range a.bots.bots {
+				if b.Enabled && sCheckChip(c.Key("nr-mem-"+b.ID), p, b.Name, st.roomMembers[b.ID]) {
+					st.roomMembers[b.ID] = !st.roomMembers[b.ID]
+				}
+			}
+		})
+	})
+	budget := T("settings.bots.budget", "Budget")
+	sRow(c.Key("budget"), p, budget, "", func() {
+		sNumUnit(c, p, "USD", 1e8, func() ui.Element {
+			return g3ShellInput(c.Key("nr-budget"), p, &st.roomBudget, T("settings.bots.noLimit", "No limit")).Label(budget)
+		})
+	})
+	botsFormFoot(c.Key("foot"), p, T("settings.bots.createRoom", "Create room"), st.busy, strings.TrimSpace(st.roomTitle) == "",
+		func() { st.roomOpen = false }, func() { a.botsCreateRoom(st) })
 }

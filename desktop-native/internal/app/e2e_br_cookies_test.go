@@ -127,7 +127,8 @@ func TestE2EBrCookies(t *testing.T) {
 		tt.Advance(16 * time.Millisecond)
 		tt.Frame()
 	}
-	tt.Scroll(600, 400, 0, 600) // the cookie card is below the fold
+	sAdvOpen["websearch"] = true // the cookie row is under Advanced
+	defer delete(sAdvOpen, "websearch")
 	for i := 0; i < 30; i++ {
 		tt.Advance(16 * time.Millisecond)
 		tt.Frame()

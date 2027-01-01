@@ -75,8 +75,10 @@ import kotlinx.coroutines.launch
 import me.yetone.alma.agents.AgentGlyph
 import me.yetone.alma.agents.PRBadge
 import me.yetone.alma.app.AppModel
+import me.yetone.alma.design.AlertButton
 import me.yetone.alma.design.BreathingDot
 import me.yetone.alma.design.Hairline
+import me.yetone.alma.design.IosAlert
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.IosMenu
 import me.yetone.alma.design.IosRow
@@ -284,6 +286,17 @@ private fun LeadThreads(model: LeadLinksModel, api: LeadApi, modeSwitch: Boolean
         scope.launch { model.call { api.archive(leadRef, c.ref, !c.archived) } }
         Unit
     }
+    var deleting by remember { mutableStateOf<LeadChild?>(null) }
+    deleting?.let { c ->
+        IosAlert(
+            LeadL.deleteTitle(Lead.titleOf(c.title)), if (c.kind == "alma") LeadL.deleteAlma else LeadL.deleteAgent,
+            listOf(
+                AlertButton("Cancel", AlertButton.Role.Cancel),
+                AlertButton("Delete", AlertButton.Role.Destructive) { scope.launch { model.call { api.delete(leadRef, c.ref) } } },
+            ),
+            onDismiss = { deleting = null },
+        )
+    }
     LazyColumn(Modifier.fillMaxSize().imePadding()) {
         item("head") { LeadPanelHead(model, l, api, modeSwitch) }
         if (l.children.isNotEmpty()) {
@@ -295,7 +308,7 @@ private fun LeadThreads(model: LeadLinksModel, api: LeadApi, modeSwitch: Boolean
         }
         items(shown, key = { it.ref }) { c ->
             Box(Modifier.animateItem()) {
-                LeadCard(c, model.ask(c), onPick = { onPick(c) }, onOpen = { onOpen(c.open) }, onArchive = { archive(c) })
+                LeadCard(c, model.ask(c), onPick = { onPick(c) }, onOpen = { onOpen(c.open) }, onArchive = { archive(c) }, onDelete = { deleting = c })
             }
         }
         if (archived.isNotEmpty()) {
@@ -317,7 +330,7 @@ private fun LeadThreads(model: LeadLinksModel, api: LeadApi, modeSwitch: Boolean
                     exit = shrinkVertically(tween(160, easing = Motion.enter)) + fadeOut(tween(160, easing = Motion.enter)),
                 ) {
                     Column(Modifier.alpha(0.6f)) {
-                        archived.forEach { c -> LeadCard(c, model.ask(c), onPick = { onPick(c) }, onOpen = { onOpen(c.open) }, onArchive = { archive(c) }) }
+                        archived.forEach { c -> LeadCard(c, model.ask(c), onPick = { onPick(c) }, onOpen = { onOpen(c.open) }, onArchive = { archive(c) }, onDelete = { deleting = c }) }
                     }
                 }
             }
@@ -448,7 +461,7 @@ internal fun LeadMeta(c: LeadChild, modifier: Modifier = Modifier) {
 /** One thread, with its pull request. [ask]: what it waits on the person
  *  for, shown in place of the last thing it said, as a CI that still fails is. */
 @Composable
-fun LeadCard(c: LeadChild, ask: LeadAsk?, onPick: () -> Unit, onOpen: () -> Unit, onArchive: () -> Unit) {
+fun LeadCard(c: LeadChild, ask: LeadAsk?, onPick: () -> Unit, onOpen: () -> Unit, onArchive: () -> Unit, onDelete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val fg = Theme.Palette.foreground
     val muted = Theme.Palette.mutedForeground
@@ -480,9 +493,10 @@ fun LeadCard(c: LeadChild, ask: LeadAsk?, onPick: () -> Unit, onOpen: () -> Unit
         Hairline(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp))
         IosMenu(
             menu, { menu = false },
-            listOf(
+            listOfNotNull(
                 MenuItem(LeadL.open, "arrow.up.right") { onOpen() },
                 MenuItem(if (c.archived) LeadL.unarchive else LeadL.archive, "archivebox.fill") { onArchive() },
+                if (c.deletable) MenuItem(LeadL.delete, "trash", destructive = true) { onDelete() } else null,
             ),
             alignment = Alignment.TopEnd,
             offset = DpOffset((-16).dp, 40.dp),

@@ -173,6 +173,13 @@ final class LeadModel {
         let lead = links?.lead?.ref ?? ref
         return await act { try await $0.archive(lead: lead, child: child.ref, archived: archived) }
     }
+
+    /// Deletes a thread with its chat.
+    @discardableResult
+    func delete(_ child: LeadChild) async -> Bool {
+        let lead = links?.lead?.ref ?? ref
+        return await act { try await $0.delete(lead: lead, child: child.ref) }
+    }
 }
 
 /// How a lead's threads are ordered in the strip and sheet (Discord: CHENTUOYAN).

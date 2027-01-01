@@ -6,6 +6,7 @@ import (
 	"log"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -15,6 +16,7 @@ import (
 
 // handleEvent applies one /ws/threads frame. Runs on the UI thread.
 func (a *App) handleEvent(ev api.Event) {
+	a.sfFlushPending()
 	if a.rc.dock && !a.ux34DockWants(ev) { // ux34_side_home.go
 		return
 	}
@@ -37,7 +39,8 @@ func (a *App) handleEvent(ev api.Event) {
 	}
 	a.y2OnEvent(ev)   // y2_origin.go: generating_snapshot compacting, typing-indicator state
 	a.extOnEvent(ev)  // ext_live.go: a bot chat new to the list, with Show External Chats on
-	a.bdOnEvent(ev)   // bd_api.go: board_changed
+	a.bdOnEvent(ev)         // bd_api.go: board_changed
+	a.cardSharesOnEvent(ev) // bp_card_frame.go: card_share_updated
 	a.memExtractOnEvent(ev)
 	a.lgOnEvent(ev)   // lg_page.go: legion_changed
 	if ev.Type == "lead_changed" || ev.Type == "legion_changed" {
@@ -144,6 +147,19 @@ func (a *App) handleEvent(ev api.Event) {
 		_ = json.Unmarshal(ev.Data, &d)
 		if ev.Type == "generation_error" {
 			a.ux26OnError(d.ThreadID) // ux26_failbadge.go
+			if d.ThreadID != "" && a.generating[d.ThreadID] {
+				delete(a.generating, d.ThreadID)
+				delete(ux50Since, d.ThreadID)
+				a.sb.gtdRev++
+			}
+		} else if d.ThreadID != "" && a.generating[d.ThreadID] {
+			// Early WS error before generation started (no active accumulators):
+			// clear optimistic generating flag so composer never wedges.
+			if ts := a.states[d.ThreadID]; ts == nil || len(ts.accs) == 0 {
+				delete(a.generating, d.ThreadID)
+				delete(ux50Since, d.ThreadID)
+				a.sb.gtdRev++
+			}
 		}
 		if ts := a.states[d.ThreadID]; ts != nil {
 			msg := d.Message
@@ -248,6 +264,9 @@ func (a *App) handleEvent(ev api.Event) {
 		// requestedAt stamped inside fetchThread before the request; a
 		// thread not on screen is read when it is drawn (refetchLive).
 		a.refetchLive(t.ID)
+
+	case "smart_categories_updated":
+		a.sbSmartOnEvent(ev.Data)
 
 	case "thread_workspace_set":
 		var d struct {
@@ -356,6 +375,16 @@ func (a *App) onMessage(m api.Message, added bool) {
 	if ts.ledger.IsTombstoned(m.ID) {
 		return
 	}
+	if !added {
+		// message_updated for a row that is not in the list is ignored by
+		// the renderer too (findMessageIndex === -1). Check BEFORE allocating
+		// an accumulator, consuming ts.early, or cancelling gapResync so a
+		// throttled message_updated arriving after a dropped message_added
+		// cannot swallow the reply until reload.
+		if ts.data == nil || indexOf(ts.data.Messages, m.ID) < 0 {
+			return
+		}
+	}
 	acc := ts.accs[m.ID]
 	if acc == nil {
 		acc = api.NewAccumulator(m)
@@ -379,13 +408,6 @@ func (a *App) onMessage(m api.Message, added bool) {
 		a.scheduleGapResync(m.ThreadID, m.ID)
 	} else {
 		a.clearGapResync(m.ThreadID, m.ID)
-	}
-	if !added {
-		// message_updated for a row that is not in the list is ignored by
-		// the renderer too (findMessageIndex === -1).
-		if ts.data == nil || indexOf(ts.data.Messages, m.ID) < 0 {
-			return
-		}
 	}
 	a.writeLive(ts, acc.Msg)
 	a.uxNoteStreamActivity(m.ThreadID)
@@ -599,7 +621,7 @@ func (a *App) createAndSend(text string) {
 		t, err := c.CreateThread(ctx, body)
 		a.update(func() {
 			if err != nil {
-				a.showError("Couldn't create chat: " + err.Error())
+				a.showError(i18n.T("errors.createChat", "Couldn't create chat: {{error}}", "error", err.Error()))
 				return
 			}
 			a.mergeThreadMeta(*t)
@@ -672,13 +694,18 @@ func (a *App) modelUsable(key string) bool {
 	return false
 }
 
+var optimisticSeq atomic.Uint64
+
+func nextOptimisticID() string {
+	return ledger.OptimisticID(strconv.FormatInt(nowMs(), 10) + "-" + strconv.FormatUint(optimisticSeq.Add(1), 10))
+}
+
 func (a *App) sendTo(threadID, text string) {
 	if t := a.threadByID(threadID); t != nil && !ux28Until(t).IsZero() {
 		a.ux28Unsnooze(threadID, false) // a message to it means it is for now
 	}
 	ts := a.state(threadID)
-	suffix := strconv.FormatInt(nowMs(), 10)
-	oid := ledger.OptimisticID(suffix)
+	oid := nextOptimisticID()
 	depth := 0
 	if ts.data != nil {
 		depth = len(ts.data.Messages)
@@ -847,7 +874,7 @@ func (a *App) resendLost(w *sentWatch) {
 	if a.socket != w.sock {
 		return
 	}
-	if w.sent != 0 && w.sock.Session() == w.sent || a.genSnapSeen && a.generating[w.threadID] {
+	if w.sent != 0 && w.sock.Session() == w.sent || (w.typ == "generate_response" && a.genSnapSeen && a.generating[w.threadID]) {
 		a.watchOptimistic(w)
 		return
 	}

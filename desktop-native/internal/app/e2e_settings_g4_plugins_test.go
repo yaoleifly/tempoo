@@ -58,15 +58,15 @@ func init() {
 				shot(t, tt, name)
 			}
 		}
-		step("View Details", 700*time.Millisecond, "g4-pl-details")
-		step("View Details", 500*time.Millisecond, "")
+		step("View details", 700*time.Millisecond, "g4-pl-details")
+		step("View details", 500*time.Millisecond, "")
 		step("Configuration", 700*time.Millisecond, "g4-pl-config")
 		tt.Key(0, ui.KeyEscape)
 		settle(500 * time.Millisecond)
 		step("Uninstall", 700*time.Millisecond, "g4-pl-uninstall")
 		tt.Key(0, ui.KeyEscape)
 		settle(500 * time.Millisecond)
-		step("Install", 700*time.Millisecond, "g4-pl-install")
+		step("Install plugin", 700*time.Millisecond, "g4-pl-install")
 		step("Local", 400*time.Millisecond, "g4-pl-install-local")
 		tt.Key(0, ui.KeyEscape)
 		settle(500 * time.Millisecond)

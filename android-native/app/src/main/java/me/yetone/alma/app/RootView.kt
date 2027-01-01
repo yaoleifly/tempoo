@@ -38,6 +38,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.snapshotFlow
 import me.yetone.alma.design.*
 import me.yetone.alma.pairing.PairingView
+import me.yetone.alma.settings.RelaySignIn
 import me.yetone.alma.support.AppUpdate
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.sharedStateMapOf
@@ -77,7 +78,10 @@ fun RootView(app: AppModel) {
                 LocalRouteNote(app)
                 HerdrClosedNote(app)
                 UpdateNote()
-                me.yetone.alma.settings.DesktopUpdateNote(app, noteEnter, noteExit)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    me.yetone.alma.settings.RelaySignInNote(app, noteEnter, noteExit)
+                    me.yetone.alma.settings.DesktopUpdateNote(app, noteEnter, noteExit)
+                }
             }
             // Fullscreen landscape Markdown table viewer: mounted above ThreadsView
             // so rotating to landscape never disposes it via LazyColumn recycling.
@@ -256,19 +260,58 @@ private fun ReconnectingNote(app: AppModel) {
             shown = false
         }
     }
-    AnimatedVisibility(shown, enter = noteEnter, exit = noteExit) {
+    // A drop that lasts may be the computer's sign-in, not the network.
+    LaunchedEffect(shown) {
+        while (shown) {
+            if (!me.yetone.alma.relay.AppPresence.inBackground) app.checkRelaySignIn()
+            delay(15_000)
+        }
+    }
+    // The computer's sign-in to the relay is what keeps the phone out.
+    // Retrying goes on behind it, but only the computer can end this: it
+    // says so, and never counts seconds.
+    val signIn = when {
+        RelaySignIn.devAway -> RelaySignIn.dev
+        app.relaySignInBlocks && app.desktopRestarting == null -> app.relaySignIn
+        else -> null
+    }
+    // Once read, the card is one line like the other notes: it may stand for
+    // hours, over a page's search field.
+    var folded by remember { mutableStateOf(false) }
+    var unfolds by remember { mutableIntStateOf(0) }
+    LaunchedEffect((shown || RelaySignIn.devAway) && signIn != null, unfolds) {
+        folded = false
+        if (signIn == null) return@LaunchedEffect
+        delay(8000)
+        folded = true
+    }
+    AnimatedVisibility(shown || RelaySignIn.devAway, enter = noteEnter, exit = noteExit) {
         val place = TopChrome.placement()
+        if (signIn != null && !folded) {
+            me.yetone.alma.settings.RelaySignInCard(
+                signIn.title, signIn.downCaption,
+                Modifier.padding(horizontal = 12.dp).padding(top = place?.gap ?: 58.dp),
+            ) { app.retryConnection() }
+            return@AnimatedVisibility
+        }
         val connecting = app.status == ConnectionStatus.Connecting
         Row(
             Modifier
                 .padding(top = place?.gap ?: 58.dp)
                 .offset(x = place?.shift ?: 0.dp)
                 .floatingChrome(CircleShape)
-                .clickable(remember { MutableInteractionSource() }, null) { app.retryConnection() }
-                .padding(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+                .clickable(remember { MutableInteractionSource() }, null) {
+                    if (signIn != null) unfolds++
+                    app.retryConnection()
+                }
+                .padding(start = if (signIn == null) 12.dp else 14.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (signIn != null) {
+                T(signIn.title, IosFont.footnote.semibold, Theme.Text.primary, maxLines = 1)
+                return@Row
+            }
             Spinner(SpinnerSize.mini)
             val secondary = Sys.secondaryLabel
             // A restart this phone asked for: expected, not lost.

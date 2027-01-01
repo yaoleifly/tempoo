@@ -30,10 +30,10 @@ func (a *App) sbMoreItems(c *ui.Context, p *theme.Palette, t *api.Thread,
 			close()
 		}
 	}
-	if !sbIsCron(t) {
+	if !sbIsRun(t) {
 		a.leadThreadMenuItems(c, p, t, item, check, close) // lead_ui.go: Hand off…, Lead mode
 	}
-	if a.sb.teamHosting && !sbIsCron(t) {
+	if a.sb.teamHosting && !sbIsRun(t) {
 		shared := sbThreadMeta(t).TeamShared
 		on := shared != nil && shared != false
 		label := i18n.T("sidebar.contextMenu.shareWithTeam", "Share with team")

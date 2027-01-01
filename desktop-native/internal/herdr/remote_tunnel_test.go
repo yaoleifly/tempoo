@@ -1,11 +1,14 @@
 package herdr
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -158,4 +161,205 @@ func TestRemoteTailnetSilentRacedRelayRetriesOnce(t *testing.T) {
 			t.Fatalf("relay dials = %d, want 2 (1 raced + 1 retry)", n)
 		}
 	})
+}
+
+// TestRemoteHostRestartDoesNotLockOutLanDirect reproduces the exact outage seen
+// when a LAN host restarts (e.g. for an update) while it is not registered on
+// the relay (502 host_unreachable): previously dialDirect recorded a 180s
+// lanFailure even though dialRelay also failed, trapping every request for 3
+// minutes on the dead relay while the host was already back on the LAN.
+func TestRemoteHostRestartDoesNotLockOutLanDirect(t *testing.T) {
+	rmtShorten(t)
+	savedRetry := rmtRelayRetry
+	rmtRelayRetry = nil // immediate fail on first Connect so we test the follow-up Connect
+	defer func() { rmtRelayRetry = savedRetry }()
+
+	code := strings.Repeat("m", 43)
+	const id = "0123456789abcd12"
+
+	// Relay always answers 502 (host not connected to relay).
+	deadRelay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer deadRelay.Close()
+	relay := newRmtFake(t, code)
+	origSrv := relay.srv
+	relay.srv = deadRelay
+	defer func() { relay.srv = origSrv }()
+
+	lanHost := newRmtFake(t, code)
+	lanPort := lanHost.srv.Listener.Addr().(*net.TCPAddr).Port
+	lan := `{"port":` + strconv.Itoa(lanPort) + `,"hosts":["127.0.0.1"]}`
+	lanHost.mu.Lock()
+	lanHost.lan = lan
+	lanHost.mu.Unlock()
+
+	var lanUp atomic.Bool
+	lanUp.Store(false) // host mid-restart
+
+	m := rmtHostsFor(t, relay, id, true, func(c RemoteLan, _ time.Duration) string {
+		if lanUp.Load() && c.Port == lanPort && len(c.Hosts) > 0 {
+			return c.Hosts[0]
+		}
+		return ""
+	})
+	file := `{"` + RemoteCandidateKey(code) + `":` + lan + `}`
+	if err := os.WriteFile(filepath.Join(m.cfg.DataDir, rmtLanFile), []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	tun, err := m.tunnelFor(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// First connect while host is restarting: both LAN and relay fail.
+	if err := tun.Connect(); err == nil || !strings.Contains(err.Error(), "isn't connected to") {
+		t.Fatalf("expected relay offline error while host down, got: %v", err)
+	}
+
+	// Host finishes restarting seconds later (well within rmtLanFailureMemory = 180s).
+	lanUp.Store(true)
+	if err := tun.Connect(); err != nil {
+		t.Fatalf("expected immediate LAN recovery after host restart, got: %v", err)
+	}
+	st, _ := m.Status(id)
+	if st.State != TunnelReady || st.Route != "direct" {
+		t.Fatalf("status = %+v, want ready/direct", st)
+	}
+}
+
+// TestRemoteRelayFailureFallsBackToDirect verifies that when temporary failure
+// memory (lanFailures, badHosts, or tailnetSlow) skipped direct on entry, a
+// failing relay immediately falls back to direct within the same Connect call.
+func TestRemoteRelayFailureFallsBackToDirect(t *testing.T) {
+	rmtShorten(t)
+	savedRetry := rmtRelayRetry
+	rmtRelayRetry = nil
+	defer func() { rmtRelayRetry = savedRetry }()
+
+	code := strings.Repeat("n", 43)
+	const id = "0123456789abcd13"
+
+	deadRelay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer deadRelay.Close()
+	relay := newRmtFake(t, code)
+	origSrv := relay.srv
+	relay.srv = deadRelay
+	defer func() { relay.srv = origSrv }()
+
+	lanHost := newRmtFake(t, code)
+	lanPort := lanHost.srv.Listener.Addr().(*net.TCPAddr).Port
+	lan := `{"port":` + strconv.Itoa(lanPort) + `,"hosts":["127.0.0.1"]}`
+	lanHost.mu.Lock()
+	lanHost.lan = lan
+	lanHost.mu.Unlock()
+
+	m := rmtHostsFor(t, relay, id, true, func(c RemoteLan, _ time.Duration) string {
+		if c.Port == lanPort && len(c.Hosts) > 0 {
+			return c.Hosts[0]
+		}
+		return ""
+	})
+	file := `{"` + RemoteCandidateKey(code) + `":` + lan + `}`
+	if err := os.WriteFile(filepath.Join(m.cfg.DataDir, rmtLanFile), []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	tun, err := m.tunnelFor(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Pre-populate lanFailures and badHosts to simulate recent direct failure.
+	tun.failedHere("lan-a")
+	tun.noteBad("lan-a", "127.0.0.1")
+
+	if err := tun.Connect(); err != nil {
+		t.Fatalf("expected direct fallback after relay 502, got: %v", err)
+	}
+	st, _ := m.Status(id)
+	if st.State != TunnelReady || st.Route != "direct" {
+		t.Fatalf("status = %+v, want ready/direct", st)
+	}
+}
+
+// TestRemoteRelayRetriesRecoverOnDirectWhenHostReturns verifies that if a host
+// comes back on LAN while dialRelay is retrying a failing relay, the very same
+// Connect succeeds over direct instead of surfacing a 502 error.
+func TestRemoteRelayRetriesRecoverOnDirectWhenHostReturns(t *testing.T) {
+	rmtShorten(t)
+	savedRetry := rmtRelayRetry
+	rmtRelayRetry = []time.Duration{10 * time.Millisecond}
+	defer func() { rmtRelayRetry = savedRetry }()
+
+	code := strings.Repeat("p", 43)
+	const id = "0123456789abcd14"
+
+	var relayHits atomic.Int32
+	var lanUp atomic.Bool
+	deadRelay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if relayHits.Add(1) >= 2 {
+			// Host finished restarting during relay retries.
+			lanUp.Store(true)
+		}
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer deadRelay.Close()
+	relay := newRmtFake(t, code)
+	origSrv := relay.srv
+	relay.srv = deadRelay
+	defer func() { relay.srv = origSrv }()
+
+	lanHost := newRmtFake(t, code)
+	lanPort := lanHost.srv.Listener.Addr().(*net.TCPAddr).Port
+	lan := `{"port":` + strconv.Itoa(lanPort) + `,"hosts":["127.0.0.1"]}`
+	lanHost.mu.Lock()
+	lanHost.lan = lan
+	lanHost.mu.Unlock()
+
+	m := rmtHostsFor(t, relay, id, true, func(c RemoteLan, _ time.Duration) string {
+		if lanUp.Load() && c.Port == lanPort && len(c.Hosts) > 0 {
+			return c.Hosts[0]
+		}
+		return ""
+	})
+	file := `{"` + RemoteCandidateKey(code) + `":` + lan + `}`
+	if err := os.WriteFile(filepath.Join(m.cfg.DataDir, rmtLanFile), []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	tun, err := m.tunnelFor(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tun.Connect(); err != nil {
+		t.Fatalf("expected direct fallback to catch host back on LAN, got: %v", err)
+	}
+	st, _ := m.Status(id)
+	if st.State != TunnelReady || st.Route != "direct" {
+		t.Fatalf("status = %+v, want ready/direct", st)
+	}
+}
+
+func TestRemoteWakeClearsDirectFailureMemory(t *testing.T) {
+	var mu sync.Mutex
+	tun := NewRemoteTunnel(RemoteTunnelDeps{
+		Network: func() RemoteNetwork { return RemoteNetwork{Local: true, Key: "lan-a"} },
+	})
+	tun.failedHere("lan-a")
+	tun.noteBad("lan-a", "10.0.0.2")
+	tun.mu.Lock()
+	tun.tailnetSlow["lan-a"] = time.Now()
+	tun.mu.Unlock()
+
+	tun.Wake()
+
+	mu.Lock()
+	defer mu.Unlock()
+	tun.mu.Lock()
+	defer tun.mu.Unlock()
+	if len(tun.lanFailures) != 0 || len(tun.badHosts) != 0 || len(tun.tailnetSlow) != 0 {
+		t.Fatalf("Wake did not clear direct failure memory: lan=%d bad=%d slow=%d", len(tun.lanFailures), len(tun.badHosts), len(tun.tailnetSlow))
+	}
 }

@@ -699,6 +699,7 @@ func (s *Server) toolsFrameBodies(ctx context.Context, threadID, id string) (map
 		}
 		c := *q.ToolsFrame
 		c.SkillIDs, c.SkillsWhy, c.RequiredTools = q.SkillIDs, q.SkillsWhy, q.SkillsRequired
+		c.AutoRequiredTools, c.PickedRequiredTools = q.SkillsAutoTools, q.SkillsPickedTools
 		if q.ToolsAnalysis != nil {
 			a := *q.ToolsAnalysis
 			c.Analysis = &a

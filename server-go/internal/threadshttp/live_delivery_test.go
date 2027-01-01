@@ -101,11 +101,14 @@ func TestLiveSendDocumentNodeLessTurn(t *testing.T) {
 	}
 
 	// 2. Duplicate file path deduplicates; second distinct file merges in order.
-	obj("POST", "/api/threads/t/send-document", `{"filePath":"`+esc(md)+`","caption":"dup","messageId":"t--live"}`, 200)
+	// Sent again with a caption, a file takes it in its old place.
+	obj("POST", "/api/threads/t/send-document", `{"filePath":"`+esc(md)+`","messageId":"t--live"}`, 200)
 	if b97Read(t, db, "t--live").metadata != wantMeta1 {
 		t.Fatalf("duplicate not deduped: %s", b97Read(t, db, "t--live").metadata)
 	}
+	obj("POST", "/api/threads/t/send-document", `{"filePath":"`+esc(md)+`","caption":"first","messageId":"t--live"}`, 200)
 	obj("POST", "/api/threads/t/send-document", `{"filePath":"`+esc(pdf)+`"}`, 200) // empty messageId attaches to live turn
+	obj("POST", "/api/threads/t/send-document", `{"filePath":"`+esc(md)+`","caption":"notes","messageId":"t--live"}`, 200)
 	wantMeta2 := `{"endResources":[{"type":"file","path":` + string(jsonx.Marshal(md)) + `,"title":"report.md","description":"notes"},{"type":"file","path":` + string(jsonx.Marshal(pdf)) + `,"title":"summary.pdf"}]}`
 	if gotMeta := b97Read(t, db, "t--live").metadata; gotMeta != wantMeta2 {
 		t.Fatalf("merged metadata = %s\nwant %s", gotMeta, wantMeta2)

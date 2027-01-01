@@ -288,7 +288,7 @@ func (a *App) gwGalleryView(c *ui.Context) {
 			gwCenter(c, func() {
 				ui.Column(c).AlignItems(ui.Center).Children(func() {
 					gwBorderSpinner(c, 26, p.Primary)
-					ui.Text(c, i18n.T("common.loading", "Loading...")).Selectable().FontSize(13).LineHeight(19.5/13).TextColor(p.MutedForeground).Margin(13, 0, 0, 0) // c3: setupContextMenu(galleryWin)
+					ui.Text(c, i18n.T("common.loading", "Loading…")).Selectable().FontSize(13).LineHeight(19.5/13).TextColor(p.MutedForeground).Margin(13, 0, 0, 0) // c3: setupContextMenu(galleryWin)
 				})
 			})
 		case g.err != "": // GalleryWindow: an error (a failed load-more too) replaces the grid
@@ -354,7 +354,7 @@ func (a *App) gwGalleryHeader(c *ui.Context, p *theme.Palette, mac bool) {
 		})
 		ui.Spacer(c)
 		if !g.loading && g.total > 0 {
-			if gwTextGhost(c.Key("gw-gal-clear"), p, i18n.T("gallery.clearAll", "Clear All")).Clicked() {
+			if gwTextGhost(c.Key("gw-gal-clear"), p, i18n.T("gallery.clearAll", "Clear all")).Clicked() {
 				g.clearOpen = true
 			}
 		}
@@ -459,7 +459,7 @@ func (a *App) gwGalleryScroll(c *ui.Context, p *theme.Palette, inset float32, ra
 				ui.Row(c).FillWidth().Justify(ui.Center).Padding(19.5, 0).Children(func() {
 					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
 						g5Spinner(c, 16.25, p.MutedForeground)
-						ui.Text(c, i18n.T("common.loading", "Loading...")).Selectable().FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground) // c3: setupContextMenu(galleryWin)
+						ui.Text(c, i18n.T("common.loading", "Loading…")).Selectable().FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground) // c3: setupContextMenu(galleryWin)
 					})
 				})
 			}

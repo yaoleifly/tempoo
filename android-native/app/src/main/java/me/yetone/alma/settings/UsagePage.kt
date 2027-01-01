@@ -265,17 +265,17 @@ internal fun UsagePage(app: AppModel, store: UsageStore = remember { UsageStore(
             }
         }
         if (providers.isNotEmpty()) item("providers") {
-            IosSection(header = "By Provider") {
+            IosSection(header = "By provider") {
                 providers.forEachIndexed { i, p -> ShareRow(p, metric, s.pricesPending, separator = i < providers.size - 1) }
             }
         }
         if (models.isNotEmpty()) item("models") {
             val more = !allModels && models.size > FEW
             val rows = if (more) models.take(FEW) else models
-            IosSection(header = "By Model", footer = "Costs are estimated from list prices. Coding agents' own sessions aren't included.") {
+            IosSection(header = "By model", footer = "Costs are estimated from list prices. Coding agents' own sessions aren't included.") {
                 rows.forEachIndexed { i, m -> ShareRow(m, metric, s.pricesPending, separator = more || i < rows.size - 1) }
                 if (more) IosRow(onClick = { allModels = true }, separator = false) {
-                    T("Show All ${models.size}", IosFont.body, Theme.accent, maxLines = 1)
+                    T("Show all ${models.size}", IosFont.body, Theme.accent, maxLines = 1)
                 }
             }
         }
@@ -295,7 +295,7 @@ private fun Figures(
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(SettingsGrid.rowGapX)) {
                 Total(
-                    if (bar == null) "Estimated Cost" else "Cost", bar?.let { barLabel(it.id, times) },
+                    if (bar == null) "Estimated cost" else "Cost", bar?.let { barLabel(it.id, times) },
                     if (s.pricesPending) "–" else UsageStats.money(bar?.cost ?: s.cost),
                     metric == UsageMetric.Cost, Modifier.weight(1f).testTag("usage.cost"),
                 ) { choose(UsageMetric.Cost) }
@@ -313,8 +313,8 @@ private fun Figures(
         ) {
             Line("Input", UsageStats.tokens(s.input))
             Line("Output", UsageStats.tokens(s.output))
-            if (s.cacheRead > 0) Line("Cache Read", UsageStats.tokens(s.cacheRead))
-            if (s.cacheWrite > 0) Line("Cache Write", UsageStats.tokens(s.cacheWrite))
+            if (s.cacheRead > 0) Line("Cache read", UsageStats.tokens(s.cacheRead))
+            if (s.cacheWrite > 0) Line("Cache write", UsageStats.tokens(s.cacheWrite))
             Line("Messages", NumberFormat.getIntegerInstance(Locale.US).format(s.messages.toLong()))
         }
     }
@@ -355,7 +355,7 @@ private fun ShareRow(share: UsageStats.Share, metric: UsageMetric, pending: Bool
         pending -> "–"
         share.cost > 0 || share.pricing == UsageStats.Pricing.Priced -> UsageStats.money(share.cost)
         share.pricing == UsageStats.Pricing.Included -> "Included"
-        else -> "No Price"
+        else -> "No price"
     }
     val tokens = UsageStats.tokens(share.tokens)
     val first = metric == UsageMetric.Cost

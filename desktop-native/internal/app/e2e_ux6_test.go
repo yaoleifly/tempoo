@@ -51,7 +51,7 @@ func TestE2EUx6(t *testing.T) {
 		}
 		shot(t, tt, "ux6-palette-"+name)
 	}
-	if !tt.HasText("Recent Threads") {
+	if !tt.HasText("Recent threads") {
 		t.Fatalf("no Recent Threads: %v", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEnter)

@@ -3,6 +3,7 @@ package app
 import (
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -57,6 +58,47 @@ func (a *App) sbHasAnyActiveSubagent() bool {
 	return a.msgSubHasAnyRunning() || a.leadHasAnyWorkingAlmaLead()
 }
 
+// sbSubagentChats are the chats sbHasActiveSubagent holds for, nil for none.
+// A list asks this once: asked for each chat, every subagent run of the
+// session was walked for every one of thousands of chats, in every frame.
+func (a *App) sbSubagentChats() map[string]bool {
+	var out map[string]bool
+	add := func(id string) {
+		if id == "" {
+			return
+		}
+		if out == nil {
+			out = map[string]bool{}
+		}
+		out[id] = true
+	}
+	if s := a.msgToolsPeek(); s != nil {
+		for id, on := range s.subSnap {
+			if on {
+				add(id)
+			}
+		}
+		for _, r := range s.subs {
+			if r.streaming {
+				add(r.threadID)
+			}
+		}
+	}
+	if h := a.leadHubPeek(); h != nil {
+		for ref := range h.refs {
+			if id, ok := strings.CutPrefix(ref, "alma:"); ok && leadRefHasWorkingChild(h, ref) {
+				add(id)
+			}
+		}
+		for ref := range h.all {
+			if id, ok := strings.CutPrefix(ref, "alma:"); ok && leadRefHasWorkingChild(h, ref) {
+				add(id)
+			}
+		}
+	}
+	return out
+}
+
 // sbThreadWorking reports whether thread id is actively working — either its
 // main agent is generating or a subagent/Lead child inside it is working.
 func (a *App) sbThreadWorking(id string) bool {
@@ -80,7 +122,8 @@ func (a *App) sbStatusRows() []sbStatusRow {
 		}
 	}
 	listed := a.sb.proj.statusListed
-	if len(needs) == 0 && len(a.generating) == 0 && len(a.unread) == 0 && !a.sbHasAnyActiveSubagent() {
+	sub := a.sbSubagentChats()
+	if len(needs) == 0 && len(a.generating) == 0 && len(a.unread) == 0 && len(sub) == 0 {
 		if len(listed) > 0 {
 			a.sb.proj.statusListed = nil
 		}
@@ -104,7 +147,7 @@ func (a *App) sbStatusRows() []sbStatusRow {
 		switch {
 		case needs[t.ID]:
 			n = append(n, sbStatusRow{t: *t, kind: sbStNeeds})
-		case a.sbThreadWorking(t.ID):
+		case a.generating[t.ID] || sub[t.ID]: // sbThreadWorking
 			if t.ID != a.sb.pers.id || !a.persCardShown() { // Alma's own card shows its spinner
 				r = append(r, sbStatusRow{t: *t, kind: sbStRunning})
 			}
@@ -384,7 +427,7 @@ func (a *App) sbStatusRow(c *ui.Context, p *theme.Palette, r sbStatusRow) {
 	foldClicked := false
 	row.Children(func() {
 		foldClicked = a.sbNestChevron(c, p, id, r.kids, fg)
-		ui.Box(c).Size(12, 12).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+		ui.Box(c).Size(16, 16).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 			switch r.kind {
 			case sbStNeeds:
 				dot := sbAmber

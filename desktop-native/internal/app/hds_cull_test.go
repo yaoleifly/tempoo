@@ -56,9 +56,7 @@ func newHdsCullList(t *testing.T, panes int, margin float32) *hdsCullList {
 	l.tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	l.do(func(l *hdsCullList) {
 		l.tt.Frame()
-		if err := l.tt.Click("All"); err != nil { // every workspace's
-			t.Fatal(err)
-		}
+		l.a.hdsSetProject(herdr.LocalHostID, "") // every workspace's
 		l.settle()
 	})
 	return l

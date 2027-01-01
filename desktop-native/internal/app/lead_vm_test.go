@@ -294,17 +294,18 @@ func TestLeadHandoffChoices(t *testing.T) {
 
 func TestLeadAllAgentsAndPerComputerChoices(t *testing.T) {
 	wantLabels := map[string]string{
-		"alma":     "Alma",
-		"claude":   "Claude Code",
-		"codex":    "Codex",
-		"pi":       "pi",
-		"omp":      "omp",
-		"amp":      "Amp",
-		"opencode": "OpenCode",
-		"devin":    "Devin",
-		"hermes":   "Hermes",
-		"agy":      "Antigravity",
-		"grok":     "Grok Build",
+		"alma":      "Alma",
+		"claude":    "Claude Code",
+		"codex":     "Codex",
+		"pi":        "pi",
+		"omp":       "omp",
+		"amp":       "Amp",
+		"opencode":  "OpenCode",
+		"devin":     "Devin",
+		"hermes":    "Hermes",
+		"agy":       "Antigravity",
+		"grok":      "Grok Build",
+		"codebuddy": "CodeBuddy Code",
 	}
 	for id, want := range wantLabels {
 		if got := leadAgentLabel(id); got != want {

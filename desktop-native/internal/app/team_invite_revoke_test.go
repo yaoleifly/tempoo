@@ -65,12 +65,11 @@ func TestTeamOpenInviteRevoke(t *testing.T) {
 	if !tt.HasText("Ada") || !tt.HasText("Unnamed") {
 		t.Fatalf("open invites not listed: %q", tt.Texts())
 	}
-	// Each button's label is found twice (its accessibility label and text).
-	if n := len(tt.FindAll("revoke")) / 2; n != 2 {
+	if n := len(tt.FindAll("Revoke")); n != 2 {
 		t.Fatalf("%d Revoke buttons, want 2 (used and expired ones are not open): %q", n, tt.Texts())
 	}
 	r, _ := tt.Find("Ada")
-	all := tt.FindAll("revoke")
+	all := tt.FindAll("Revoke")
 	var first ui.Rect
 	for _, b := range all {
 		if b.Y <= r.Y+r.H && b.Y+b.H >= r.Y {
@@ -96,7 +95,7 @@ func TestTeamOpenInviteRevoke(t *testing.T) {
 	if deleted != "h1" {
 		t.Fatalf("DELETE went to %q", deleted)
 	}
-	if tt.HasText("Ada") || len(tt.FindAll("revoke"))/2 != 1 {
+	if tt.HasText("Ada") || len(tt.FindAll("Revoke")) != 2 {
 		t.Fatalf("Ada's invite still listed: %q", tt.Texts())
 	}
 	shot("open-invites-after")

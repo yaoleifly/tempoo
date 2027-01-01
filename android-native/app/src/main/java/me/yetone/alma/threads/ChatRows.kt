@@ -45,6 +45,8 @@ internal class LineActions(
     val showAll: (String) -> Unit,
     val groupMenu: (ChatLine.Group) -> List<MenuItem>,
     val foot: (ChatLine.Foot.What) -> Unit,
+    val openSettings: () -> Unit = {},
+    val retrySmart: () -> Unit = {},
 )
 
 private val rowTitle @Composable get() = IosFont.callout.copy(fontSize = 16.5.sp).pitch(21.sp)
@@ -59,6 +61,7 @@ internal fun ChatLineView(line: ChatLine, clock: ListClock, a: RowActions, l: Li
         is ChatLine.Chat -> ChatLineRow(line, clock, a)
         is ChatLine.Threads -> ThreadsLine(line, l)
         is ChatLine.Label -> LabelLine(line, clock, l)
+        is ChatLine.SmartBanner -> SmartBannerLine(line, l)
         is ChatLine.More -> QuietLine(
             if (line.revealed) "Show recent only" else "${line.hidden} more", Modifier.pressableRow { l.reveal(line.id) })
         is ChatLine.FilterEmpty -> FilterEmptyLine { l.showAll(line.id) }
@@ -95,18 +98,22 @@ private fun ChatLineRow(line: ChatLine.Chat, clock: ListClock, a: RowActions) {
                 Sym(if (picked) "checkmark.circle.fill" else "circle", IosFont.title3, if (picked) Theme.accent else Theme.Text.tertiary)
                 Spacer(Modifier.width(12.dp))
             }
-            Box(Modifier.weight(1f)) { ChatLineText(line, waiting, clock, a) }
-            val fold = a.leadFold
-            if (line.kids > 0 && fold != null && picked == null) {
-                Spacer(Modifier.width(8.dp))
-                LeadFoldToggle(line.kids, fold.folded(t.id)) { fold.flip(t.id) }
+            Box(Modifier.weight(1f)) {
+                ChatLineText(line, waiting, clock, a) {
+                    val fold = a.leadFold
+                    if (line.kids > 0 && fold != null && picked == null) {
+                        LeadFoldToggle(line.kids, fold.folded(t.id, line.isLead)) { fold.flip(t.id, line.isLead) }
+                    }
+                }
             }
         }
     }
 }
 
+/** [fold]: a Lead's, before what the row says at its end, which stands on
+ *  one line down the list. */
 @Composable
-private fun ChatLineText(line: ChatLine.Chat, waiting: ThreadWaitingKind?, clock: ListClock, a: RowActions) {
+private fun ChatLineText(line: ChatLine.Chat, waiting: ThreadWaitingKind?, clock: ListClock, a: RowActions, fold: @Composable () -> Unit = {}) {
     val t = line.thread
     val app = a.app
     Row(
@@ -121,6 +128,7 @@ private fun ChatLineText(line: ChatLine.Chat, waiting: ThreadWaitingKind?, clock
             }
             T(t.displayTitle, if (waiting != null || line.unread) rowTitle.semibold else rowTitle, Theme.Text.primary, maxLines = 1)
         }
+        fold()
         when {
             waiting != null -> T(if (waiting == ThreadWaitingKind.Approval) "Your approval" else "Your answer", rowEnd.medium, Theme.Status.waiting, maxLines = 1)
             app.isThreadWorking(t) -> {
@@ -197,6 +205,24 @@ internal fun ChatRowFrame(
                     app.scope.launch { app.setThreadStatus(t.id, st.id) }
                 }
             }) else null,
+            if (a.smartLayout && app.smartCategories.categories.isNotEmpty()) {
+                val assigned = app.smartCategories.assignments[t.id]?.categoryId
+                MenuItem(
+                    "Smart Category", "sparkles", enabled = online,
+                    children = app.smartCategories.orderedCategories.map { cat ->
+                        MenuItem(cat.name, cat.symbol, checked = assigned == cat.id, enabled = online) {
+                            Haptics.selection()
+                            app.scope.launch { app.assignSmartCategory(t.id, cat.id) }
+                        }
+                    } + listOf(
+                        MenuItem.Divider,
+                        MenuItem("Move to Uncategorized", "tray", checked = assigned.isNullOrEmpty(), enabled = online) {
+                            Haptics.selection()
+                            app.scope.launch { app.assignSmartCategory(t.id, "") }
+                        },
+                    ),
+                )
+            } else null,
             if (!a.gtdLayout && t.isArchived) MenuItem("Unarchive", "tray", enabled = online) { app.scope.launch { app.unarchiveThread(t.id) } } else null,
             if (!a.gtdLayout && !t.isArchived && !busy) MenuItem("Archive", "archivebox", enabled = online) { app.scope.launch { app.archiveThread(t.id) } } else null,
             MenuItem(if (starred) "Unfavorite" else "Favorite", if (starred) "star.slash" else "star") { app.scope.launch { app.toggleFavorite(t) } },
@@ -246,6 +272,7 @@ private fun GroupLabel(line: ChatLine.Group, modifier: Modifier) {
     Row(modifier.label(line.first), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         val ink = Theme.Text.tertiary
         line.tint?.let(::labelColor)?.let { Box(Modifier.size(6.dp).background(it, CircleShape)) }
+        line.symbol?.let { Sym(it, 11.dp, ink) }
         T(line.title, labelStyle, ink, Modifier.weight(1f, fill = false), maxLines = 1)
         if (line.filter != 0) Sym("line.3.horizontal.decrease", 10.dp, ink, contentDescription = "Filter Chats")
         if (line.collapsed) {
@@ -255,6 +282,60 @@ private fun GroupLabel(line: ChatLine.Group, modifier: Modifier) {
         if (line.news != null) {
             Spacer(Modifier.weight(1f))
             MarkDot(line.news)
+        }
+    }
+}
+
+/** Status banner at the top of the Smart Classification layout. */
+@Composable
+private fun SmartBannerLine(line: ChatLine.SmartBanner, l: LineActions) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = ChatHome.margin, vertical = 8.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Sys.fill)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        when (val k = line.kind) {
+            ChatLine.SmartBanner.Kind.Classifying -> {
+                Spinner(SpinnerSize.small, Theme.Text.secondary)
+                T("Classifying…", IosFont.footnote, Theme.Text.secondary, Modifier.weight(1f), maxLines = 1)
+            }
+            ChatLine.SmartBanner.Kind.NoToolModel -> {
+                Sym("sparkles", 13.dp, Theme.Text.secondary)
+                T(
+                    "Configure a Tool Model in Settings to enable smart classification.",
+                    IosFont.footnote, Theme.Text.secondary, Modifier.weight(1f),
+                )
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Theme.Surface.background)
+                        .pressable { Haptics.selection(); l.openSettings() }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    T("Open Settings", IosFont.footnote.medium, Theme.accent, maxLines = 1)
+                }
+            }
+            is ChatLine.SmartBanner.Kind.Failed -> {
+                Sym("exclamationmark.triangle", 13.dp, Theme.Status.waiting)
+                T(
+                    k.message.ifBlank { "Smart classification failed." },
+                    IosFont.footnote, Theme.Text.secondary, Modifier.weight(1f), maxLines = 2,
+                )
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Theme.Surface.background)
+                        .pressable { Haptics.selection(); l.retrySmart() }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    T("Retry", IosFont.footnote.medium, Theme.accent, maxLines = 1)
+                }
+            }
         }
     }
 }

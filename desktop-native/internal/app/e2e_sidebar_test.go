@@ -390,10 +390,10 @@ func sbE2ERun(x *sbE2E, scheme string) {
 		x.wait(500 * time.Millisecond)
 		sh("sb-gtd-menu-status")
 		x.reset()
-		x.rclick("LABELS")
+		x.rclick("Labels")
 		x.wait(400 * time.Millisecond)
 		sh("sb-gtd-labels-menu")
-		if r, ok := x.tt.Find("Add Label"); ok {
+		if r, ok := x.tt.Find("Add label"); ok {
 			x.tt.Move(r.X+r.W/2, r.Y+r.H/2)
 			x.wait(50 * time.Millisecond)
 			x.tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)

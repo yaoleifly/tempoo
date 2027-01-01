@@ -630,7 +630,7 @@ var mimeTypes = map[string]string{
 var rangeRe = lazyre.New(`^bytes=(\d{1,15})-(\d{0,15})$`)
 
 func (s *Service) fileBinary(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	if r.Method != http.MethodGet {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return errDefer
 	}
 	db := s.db()
@@ -696,7 +696,7 @@ func (s *Service) remoteFileBinary(w http.ResponseWriter, r *http.Request, ws *w
 	if err != nil {
 		return httpx.DeferBecause("remote read shape")
 	}
-	return serveContent(w, r, bytes.NewReader(data), int64(len(data)), filePath)
+	return serveContent(w, r, bytes.NewReader(data), int64(len(data)), time.Time{}, filePath)
 }
 
 // serveBytes is Node's serveFileBytes after a 404 check for a missing file;
@@ -719,22 +719,29 @@ func serveBytes(w http.ResponseWriter, r *http.Request, full, filePath string) e
 		return errDefer
 	}
 	defer f.Close()
-	return serveContent(w, r, f, st.Size(), filePath)
+	return serveContent(w, r, f, st.Size(), st.ModTime(), filePath)
 }
 
 // serveContent is the body of serveFileBytes: the whole file or one
-// satisfiable Range of it, typed by filePath.
-func serveContent(w http.ResponseWriter, r *http.Request, f io.ReadSeeker, size int64, filePath string) error {
+// satisfiable Range of it, typed by filePath. mod is when the file was last
+// written (zero: not known, and then nothing is said about it).
+func serveContent(w http.ResponseWriter, r *http.Request, f io.ReadSeeker, size int64, mod time.Time, filePath string) error {
 	ct := mimeTypes[strings.ToLower(extname(filePath))]
 	if ct == "" {
 		ct = "application/octet-stream"
 	}
 	h := w.Header()
+	if notModified(r, size, mod) {
+		httpx.Common(h)
+		setValidators(h, size, mod)
+		w.WriteHeader(http.StatusNotModified)
+		return nil
+	}
 	rangeHdr := r.Header.Values("Range")
 	if len(rangeHdr) > 1 {
 		return errDefer
 	}
-	if len(rangeHdr) == 1 && rangeHdr[0] != "" {
+	if len(rangeHdr) == 1 && rangeHdr[0] != "" && rangeStands(r, size, mod) {
 		m := rangeRe.FindStringSubmatch(rangeHdr[0])
 		if m == nil {
 			return errDefer
@@ -748,17 +755,21 @@ func serveContent(w http.ResponseWriter, r *http.Request, f io.ReadSeeker, size 
 			return errDefer
 		}
 		httpx.Common(h)
+		setValidators(h, size, mod)
 		h.Set("Accept-Ranges", "bytes")
 		h.Set("Content-Range", "bytes "+strconv.FormatInt(start, 10)+"-"+strconv.FormatInt(end, 10)+"/"+strconv.FormatInt(size, 10))
 		h.Set("Content-Length", strconv.FormatInt(end-start+1, 10))
 		h.Set("Content-Type", ct)
 		w.WriteHeader(http.StatusPartialContent)
-		if _, err := f.Seek(start, io.SeekStart); err == nil {
-			io.CopyN(w, f, end-start+1) //nolint:errcheck
+		if r.Method != http.MethodHead {
+			if _, err := f.Seek(start, io.SeekStart); err == nil {
+				io.CopyN(w, f, end-start+1) //nolint:errcheck
+			}
 		}
 		return nil
 	}
 	httpx.Common(h)
+	setValidators(h, size, mod)
 	h.Set("Accept-Ranges", "bytes")
 	h.Set("Content-Type", ct)
 	h.Set("Content-Length", strconv.FormatInt(size, 10))
@@ -766,7 +777,9 @@ func serveContent(w http.ResponseWriter, r *http.Request, f io.ReadSeeker, size 
 		h.Set("Content-Disposition", attachmentDisposition(filePath))
 	}
 	w.WriteHeader(http.StatusOK)
-	io.CopyN(w, f, size) //nolint:errcheck
+	if r.Method != http.MethodHead {
+		io.CopyN(w, f, size) //nolint:errcheck
+	}
 	return nil
 }
 

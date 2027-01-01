@@ -2,6 +2,4 @@
 
 package app
 
-var (
-	siData3Check = lucideStroke(`<path d="M20 6 9 17l-5-5"></path>`, "3")
-)
+var ()

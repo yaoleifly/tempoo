@@ -78,22 +78,22 @@ func readAgentSettings(buf []byte) *Settings {
 	}
 	for end > 0 && !done() {
 		start := bytes.LastIndexByte(buf[:end], '\n') + 1
-		line := decode(buf[start:end])
+		line := buf[start:end]
 		if start > 0 {
 			end = start - 1
 		} else {
 			end = 0
 		}
 		modelOrEffort := out.Model == nil || (out.Effort == nil && !noEffort)
-		wanted := (modelOrEffort && (strings.Contains(line, "<local-command-stdout>") || strings.Contains(line, `"model_switched"`))) ||
-			((modelOrEffort || !contextKnown) && strings.Contains(line, `"type":"assistant"`)) ||
-			(!contextKnown && strings.Contains(line, `"compact_boundary"`)) ||
-			(out.Cwd == nil && strings.Contains(line, `"cwd"`)) ||
-			(!permissionKnown && strings.Contains(line, `"permissionMode"`))
+		wanted := (modelOrEffort && (has(line, "<local-command-stdout>") || has(line, `"model_switched"`))) ||
+			((modelOrEffort || !contextKnown) && has(line, `"type":"assistant"`)) ||
+			(!contextKnown && has(line, `"compact_boundary"`)) ||
+			(out.Cwd == nil && has(line, `"cwd"`)) ||
+			(!permissionKnown && has(line, `"permissionMode"`))
 		if !wanted {
 			continue
 		}
-		e, ok := parseJSONString(line)
+		e, ok := parseJSON(line)
 		if !ok || !truthy(e) || !isObj(e) || truthy(get(e, "isSidechain")) {
 			continue
 		}

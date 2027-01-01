@@ -15,6 +15,8 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
+// y1LanFirewallHint is a firewall in a phone's way: on Windows one click
+// lets it through, on Linux it is a command to run.
 func (a *App) y1LanFirewallHint(c *ui.Context, p *theme.Palette, fw *api.N1MobileRelayLanFirewall, refresh func()) {
 	if fw == nil {
 		return
@@ -24,24 +26,21 @@ func (a *App) y1LanFirewallHint(c *ui.Context, p *theme.Palette, fw *api.N1Mobil
 		return
 	}
 	st := &a.n1.mr
-	// rounded-md border bg-muted/50 px-3 py-2 text-xs muted space-y-2
-	ui.Column(c.Key("y1-winfw")).Gap(sgFieldY).Padding(sgFieldY, sgListItemPad).Radius(swCardRadius).Border(1, p.Border).Background(p.Muted.Alpha(0.5)).Children(func() {
-		ui.Text(c, i18n.T("settings.mobileRelay.windowsFirewallHint",
-			"Windows Firewall blocks TCP {{port}} on this network, so a phone on the same Wi-Fi goes through the relay. Allow it to connect directly (needs administrator approval):",
-			"port", strconv.Itoa(fw.Port))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start)
-		var icon *ui.SVG
-		if st.fwBusy {
-			icon = siMobileRelayLoaderCircle
-		}
-		ui.Row(c).Children(func() {
-			if g5Button(c.Key("y1-winfw-allow"), p, g5Btn{v: g5Outline, sm: true, icon: icon, iconGap: 6, spin: st.fwBusy, disabled: st.fwBusy},
-				i18n.T("settings.mobileRelay.windowsFirewallAllow", "Allow in Windows Firewall")).Clicked() && !st.fwBusy {
+	sRowOf(c.Key("y1-winfw"), p, sRowSpec{
+		title: i18n.T("settings.mobileRelay.firewallTitle", "Phones on this Wi-Fi go through the relay"),
+		desc: i18n.T("settings.mobileRelay.windowsFirewallHint",
+			"Windows Firewall blocks TCP {{port}}. Allowing it needs administrator approval.", "port", strconv.Itoa(fw.Port)),
+		alert: st.fwErr,
+		control: func() {
+			var icon *ui.SVG
+			if st.fwBusy {
+				icon = siMobileRelayLoaderCircle
+			}
+			if sButtonIcon(c.Key("y1-winfw-allow"), p, btnOutlineSm, icon, st.fwBusy,
+				i18n.T("settings.mobileRelay.windowsFirewallAllow", "Allow in Windows Firewall"), st.fwBusy).Clicked() && !st.fwBusy {
 				a.y1AllowFirewall(refresh)
 			}
-		})
-		if st.fwErr != "" {
-			ui.Text(c, st.fwErr).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).TextAlign(ui.Start).Selectable()
-		}
+		},
 	})
 }
 

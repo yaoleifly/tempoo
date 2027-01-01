@@ -25,14 +25,14 @@ func TestUx21SettingsEscape(t *testing.T) {
 	st := pageState[tcPageState](&a.sw, "themeConfig")
 	st.edOpen = true
 	frames()
-	st.ed.typeSel.open = true
+	st.ed.cloneSel.open = true
 	frames()
 	tt.Key(0, ui.KeyEscape)
 	frames()
 	if !a.settingsOpen || !st.edOpen {
 		t.Fatalf("Escape over the editor's select: settings %v, editor %v", a.settingsOpen, st.edOpen)
 	}
-	st.ed.typeSel.open = false
+	st.ed.cloneSel.open = false
 	frames()
 	tt.Key(0, ui.KeyEscape)
 	frames()

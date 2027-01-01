@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -148,14 +149,8 @@ func n3aMessageChats(m *api.Message, chats []n3aHerdrChat) []n3aHerdrChat {
 	return chats
 }
 
-// n3aHerdrDot is STATUS_DOT: amber-500, blue-500, emerald-500.
-// z6: Tailwind v4 amber/blue/emerald-500 (the v3 hexes were here).
-var n3aHerdrDot = map[herdr.AgentStatus]string{"blocked": "#fe9a00", "working": "#2b7fff", "done": "#00bc7d"}
-
-// n3aHerdrCards is HerdrChatCards at the end of an assistant reply: `mt-4
-// grid grid-cols-[repeat(auto-fit,minmax(16rem,1fr))] gap-2`. Electron's
-// MessageContent adds its own gap-2 above mt-4 (19.5 in all); the native
-// column already puts 13 between parts, so the margin here is 6.5.
+// n3aHerdrCards shows, at the end of a reply, the chats it handed work to or
+// points at: a row each (reply_rows.go).
 func (a *App) n3aHerdrCards(c *ui.Context, p *theme.Palette, m *api.Message) {
 	if m.Role() != "assistant" {
 		return
@@ -164,24 +159,10 @@ func (a *App) n3aHerdrCards(c *ui.Context, p *theme.Palette, m *api.Message) {
 	if len(chats) == 0 {
 		return
 	}
-	s := a.n3aS()
-	// auto-fit: as many 208-wide tracks as fit, the empty ones collapsed.
-	const gap, track = 6.5, 208
-	cols := 1
-	if w := s.herdrW[m.ID]; w > 0 {
-		cols = max(1, int((w+gap)/(track+gap)))
-	}
-	cols = min(cols, len(chats))
-	grid := ui.Grid(c.Key("n3a-herdr-cards")).Columns(cols).Gap(gap).Margin(6.5, 0, 0, 0).FillWidth()
-	if b := grid.Bounds(); b.W > 0 && b.W != s.herdrW[m.ID] {
-		s.herdrW[m.ID] = b.W
-		c.AnimationFrame()
-	}
-	grid.Children(func() {
-		for _, ch := range chats {
-			host, st := a.n3aCardHost(ch)
-			a.n3aHerdrCard(c.Key(ch.paneID), p, ch, host, st)
-		}
+	replyRows(c.Key("n3a-herdr-cards"), p, len(chats), func(i int) {
+		ch := chats[i]
+		host, st := a.n3aCardHost(ch)
+		a.n3aHerdrCard(c.Key(ch.computer+"/"+ch.paneID), p, ch, host, st)
 	})
 }
 
@@ -295,6 +276,8 @@ func n3aChatGone(st *herdr.State, pane *herdr.Pane) bool {
 	return st != nil && st.Live && st.HerdrOnline && pane == nil
 }
 
+// n3aHerdrCard is one chat's row: the agent's mark, the chat's name, its
+// workspace, and how it stands now.
 func (a *App) n3aHerdrCard(c *ui.Context, p *theme.Palette, ch n3aHerdrChat, host string, st *herdr.State) {
 	var pane *herdr.Pane
 	if st != nil {
@@ -319,68 +302,61 @@ func (a *App) n3aHerdrCard(c *ui.Context, p *theme.Palette, ch n3aHerdrChat, hos
 		ch.workspace = n3aWorkspaceOf(st.Snapshot, pane.WorkspaceID).Label
 	}
 	title := n3aHerdrTitle(st, pane, ch.agent, status, gone)
-	kind := i18n.T("chat.herdrChat.started", "Started")
-	switch {
-	case gone:
-		kind = i18n.T("chat.herdrChat.closed", "Closed")
-	case ch.shown:
-		kind = i18n.T("chat.herdrChat.shown", "herdr chat")
-	case ch.reused:
-		kind = i18n.T("chat.herdrChat.continued", "Continued")
+	word := n3aHerdrWord(pane, status, gone)
+	about := ch.workspace
+	if word != "" && about != "" {
+		about += ", "
 	}
-	statusText := ""
-	if !gone && pane != nil && status != "unknown" {
-		statusText = i18n.T("chat.herdrChat.status."+string(status), string(status))
+	label := title
+	if !gone {
+		label = i18n.T("chat.herdrChat.open", "Open {{title}}", "title", title)
 	}
-	b := ui.ButtonBase(c).FillWidth().MinWidth(0).Gap(8.125).AlignItems(ui.Center).Justify(ui.Start).Radius(8.125).Clip().
-		Border(1, p.Border).Padding(6.5, 8.125).Disabled(gone).
-		Label(i18n.T("chat.herdrChat.open", "Open {{title}}", "title", title)).
-		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 1, 2, -1, ui.RGBA(0, 0, 0, 0.1))
-	b.Transition(colorFade(hoverDuration))
-	hov := b.Hovered() && !gone
-	bg := p.Card.Alpha(.5)
-	if hov {
-		bg = p.Muted.Alpha(.5)
+	it := replyItem{
+		mark:   func() { hdsAgentMarkSized(c, p, agent, replyMark, false) },
+		title:  title,
+		tip:    func(t ui.Element) { szTitleTip(c, p, t, title) },
+		place:  ch.workspace,
+		label:  label,
+		about:  about + word,
+		closed: gone,
 	}
-	b.Background(bg)
-	if gone {
-		b.Opacity(.6).M3DisabledUndimmed() // z6: disabled:opacity-60 alone, not Disabled's half on top (0.3)
+	if word != "" {
+		it.state = func() { n3aHerdrState(c, p, status, word, gone) }
 	}
-	b.Children(func() {
-		ui.Box(c).Size(26, 26).Shrink(0).Radius(radiusMd).Background(p.Muted).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			hdsAgentMarkSized(c, p, agent, 14, false)
-		})
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			tt := ui.Text(c, title).FontSize(13).LineHeight(1.25).FontWeight(500).TextColor(p.Foreground).MaxLines(1).TextAlign(ui.Start)
-			szTitleTip(c, p, tt, title) // z6: title=, the system tooltip
-			ui.Row(c).Margin(1.625, 0, 0, 0).Gap(4.875).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				sub := kind
-				if ch.workspace != "" {
-					sub += " · " + ch.workspace
-				}
-				ui.Text(c, sub).FontSize(11).LineHeight(1.25).TextColor(p.MutedForeground).MaxLines(1).Shrink(1).MinWidth(0)
-				if statusText != "" {
-					ui.Row(c).Shrink(0).Gap(3.25).AlignItems(ui.Center).Children(func() {
-						if hex, ok := n3aHerdrDot[status]; ok {
-							ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(ui.Hex(hex))
-						}
-						ui.Text(c, statusText).FontSize(11).LineHeight(1.25).TextColor(p.MutedForeground).MaxLines(1)
-					})
-				}
-			})
-		})
-		if !gone {
-			op := float32(.6)
-			if hov {
-				op = 1
-			}
-			op = fadeValue(b, dimKey{}, op, hoverDuration)
-			ui.Icon(c, msgIcArrowUpRight).Size(11.375, 11.375).Shrink(0).TextColor(p.MutedForeground).Opacity(op)
-		}
-	})
-	if b.Clicked() && !gone {
+	if replyRowView(c, p, it) {
 		a.hdsOpenPane(host, ch.paneID)
 	}
+}
+
+// n3aHerdrWord is how the chat stands: what its agent is doing, or when a
+// quiet one last did something. "" when herdr doesn't say.
+func n3aHerdrWord(pane *herdr.Pane, status herdr.AgentStatus, gone bool) string {
+	switch {
+	case gone:
+		return i18n.T("chat.herdrChat.status.closed", "Closed")
+	case pane == nil || status == "unknown":
+		return ""
+	case status == herdr.StatusIdle && pane.LastActive > 0:
+		return hdsRowTime(pane.LastActive, time.Now())
+	}
+	return i18n.T("chat.herdrChat.status."+string(status), string(status))
+}
+
+// n3aHerdrState draws that word with the sidebar's marks and colours.
+func n3aHerdrState(c *ui.Context, p *theme.Palette, status herdr.AgentStatus, word string, gone bool) {
+	fg := p.MutedForeground
+	if !gone {
+		switch status {
+		case herdr.StatusWorking:
+			hdsWorking(c, p.Foreground.Alpha(.7), 12)
+		case herdr.StatusBlocked:
+			ui.Box(c).Size(6, 6).Shrink(0).Radius(3).Background(hdsOrange500)
+			fg = p.Foreground.Alpha(.86)
+		case herdr.StatusDone:
+			ui.Icon(c, luCheck).Size(12, 12).Shrink(0).TextColor(hdsEmerald500)
+		}
+	}
+	replyWord(c, word, fg)
 }
 
 // n3aHerdrTitle is the card's headline: the name the chat's tab was given

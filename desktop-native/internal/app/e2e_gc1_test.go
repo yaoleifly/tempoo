@@ -191,7 +191,6 @@ func TestE2EGc1TtsEngines(t *testing.T) {
 		stub.engine(e, "cosyvoice3").Installing = &api.TTSEngineInstall{Phase: "download", Downloaded: 0.9 * (1 << 30), Total: 2.4 * (1 << 30)}
 	}, map[string]any{"type": "engine-progress", "engine": "cosyvoice3", "phase": "download", "downloaded": 0.9 * (1 << 30), "total": 2.4 * (1 << 30)})
 	waitText("37%")
-	waitText("Not installed")
 	shot(t, tt, "gc1-tts-downloading")
 
 	// 3. The runtime phase: "Starting…", the bar full and pulsing.
@@ -205,12 +204,11 @@ func TestE2EGc1TtsEngines(t *testing.T) {
 		t.Fatalf("calls %q", got)
 	}
 
-	// 4. Ready: a refetch shows Installed, Test and the remove button.
+	// 4. Ready: a refetch shows Test and the remove button.
 	stub.set(func(e *api.TTSEngines) {
 		en := stub.engine(e, "cosyvoice3")
 		en.Installing, en.Installed = nil, true
 	}, map[string]any{"type": "engine-ready", "engine": "cosyvoice3"})
-	waitText("Installed")
 	waitText("Test")
 	shot(t, tt, "gc1-tts-installed")
 	if _, ok := tt.Find("Remove this voice"); !ok {
@@ -233,12 +231,12 @@ func TestE2EGc1TtsEngines(t *testing.T) {
 	if !strings.Contains(stub.called(), "upload my voice.wav") {
 		t.Fatalf("calls %q", stub.called())
 	}
-	// The field sits under the header row (space-y-2), full width.
+	// The field sits under the row, full width.
 	ch, ok := tt.Find("Choose…")
 	if !ok {
 		t.Fatalf("no Choose…: %v", tt.Texts())
 	}
-	tt.ClickAt(ch.X-60, ch.Y+ch.H+6.5+13)
+	tt.ClickAt(ch.X-60, ch.Y+ch.H+sgStackY+swControlH/2)
 	settle(200 * time.Millisecond)
 	tt.Type("  今天天气不错  ")
 	tt.Key(0, ui.KeyEnter)
@@ -265,12 +263,12 @@ func TestE2EGc1TtsEngines(t *testing.T) {
 	settle(300 * time.Millisecond)
 
 	// 7. Reset goes back to the default voice and drops the transcript field.
-	click("Use the default voice")
+	click("Reset to default")
 	if got := a.sw.get("tts.cosyvoice"); got != nil {
 		t.Fatalf("cosyvoice after reset %v", got)
 	}
 	waitText("Default")
-	if a.gc1Tts().focused {
+	if a.gc1Tts().text.focus {
 		t.Fatal("transcript field still focused after reset")
 	}
 

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -11,18 +12,17 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// provDetail is the active TabsContent: a built-in provider's card, a
-// custom one, a custom ACP one or a plugin one.
+// provDetail is the chosen provider, beside the list.
 func (a *App) provDetail(c *ui.Context, p *theme.Palette, st *provState) {
+	key := c.Key("card-" + st.active)
 	if d := provPredefByID(st.active); d != nil {
-		a.provPredefCard(c.Key("card-"+d.id), p, st, d)
+		a.provPredefCard(key, p, st, d)
 		return
 	}
 	prov := st.byID(st.active)
 	if prov == nil {
 		return
 	}
-	key := c.Key("card-" + prov.ID)
 	switch prov.Type {
 	case "plugin":
 		a.provPluginCard(key, p, st, prov)
@@ -33,148 +33,89 @@ func (a *App) provDetail(c *ui.Context, p *theme.Palette, st *provState) {
 	}
 }
 
-// provCardFrame is Card className="flex h-full w-full flex-col
-// overflow-hidden p-6": the header over a scrolling space-y-4 p-1 pb-3
-// pr-3 body under it, on the grid (sgCardBox).
-func provCardFrame(c *ui.Context, p *theme.Palette, header func(), body func()) {
-	sgCardBox(c.Key("frame"), p).Grow(1).MinHeight(0).Padding(sgPadY(), sgCardPadX).Gap(sgStackY).Clip().Children(func() {
-		header()
-		if body == nil {
-			return
-		}
-		ui.Scroll(c.Key("body")).Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c).Padding(0, sgScrollGutter, 0, 0).Gap(sgStackY).Children(body)
-		})
-	})
-}
-
-// provField is a block label (text-sm font-medium mb-2) over a control.
-func provField(c *ui.Context, p *theme.Palette, key, label string, fn func()) {
-	ui.Column(c.Key(key)).Children(func() {
-		provLabel(c, p, label)
-		fn()
-	})
-}
-
-// provPickField is provField over a control that isn't an input (the
-// icon picker, a list): the label keeps its mb-2.
-func provPickField(c *ui.Context, p *theme.Palette, key, label string, fn func()) {
-	ui.Column(c.Key(key)).Children(func() {
-		provPickLabel(c, p, label)
-		fn()
-	})
-}
-
-// provDeleteBtn is the 3.5rem × 2.25rem outline Trash2 button.
-func provDeleteBtn(c *ui.Context, p *theme.Palette) bool {
-	return provIconBtn(c.Key("delete"), p, siProvTrash2, 13, provT("common.delete"), "", false, false, 45.5, 29.25).Clicked()
-}
-
 // ---- built-in providers ----
 
-// provPredefCard is a PREDEFINED_PROVIDERS card.
+// provPredefCard is a built-in provider.
 func (a *App) provPredefCard(c *ui.Context, p *theme.Palette, st *provState, d *provDef) {
 	prov := st.forPredef(d)
-	header := func() {
-		ui.Row(c.Key("hdr")).Wrap().AlignItems(ui.Start).Justify(ui.SpaceBetween).Gap(sgStackY).Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).Basis(sgHeadMinW).MinWidth(0).Children(func() {
-				ui.Row(c).Wrap().Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-					provTitle(c, p, d.name)
-					provStatusBadge(c, p, prov != nil && prov.Enabled)
-				})
-				desc := provT(d.descKey)
-				if d.id == "monk" && (desc == "" || desc == d.descKey) {
-					desc = monkProviderDesc()
-				}
-				ui.Text(c, desc).Margin(sgTextY, 0, 0, 0).FontSize(textSm).LineHeight(lhSm).TextColor(spGray600)
-				if d.id == "magpie" {
-					// the gateway is Magpie's: someone without it gets it from here
-					ui.Row(c.Key("get")).Margin(sgTextY, 0, 0, 0).Children(func() {
-						if provTextLink(c.Key("link"), p, provT("settings.providersUi.getMagpie"), true).Clicked() {
-							provOpenExternal(magpieDownloadURL)
-						}
-					})
-				}
-				if prov != nil {
-					provTestLine(c, p, st, prov.ID)
-				}
-			})
-			ui.Row(c).Shrink(0).Gap(sgIconX).AlignItems(ui.Center).Padding(sgTextY, 0, 0, 0).Children(func() {
-				if prov == nil {
-					if sButton(c.Key("enable"), p, btnPrimary, provT("settings.providersUi.enableProvider"), false).Clicked() {
-						a.provCreatePredefined(st, d)
-					}
-					return
-				}
-				var disabled bool
-				switch prov.Type {
-				case "acp":
-					disabled = prov.AcpCommand == "" || st.testing[prov.ID]
-				case "ollama":
-					disabled = st.testing[prov.ID]
-				default:
-					disabled = prov.APIKey == "" || st.testing[prov.ID]
-				}
-				a.provTestButton(c, p, st, prov, disabled)
-				a.provEnableSwitch(c, p, st, prov)
-			})
-		})
+	icon, base := "", ""
+	if prov != nil {
+		icon, base = prov.Icon, prov.BaseURL
+	}
+	desc := provT(d.descKey)
+	if d.id == "monk" && (desc == "" || desc == d.descKey) {
+		desc = monkProviderDesc()
+	}
+	h := provHeading{name: strings.TrimSuffix(d.name, " (ACP)"), desc: desc, ptype: d.typ, icon: provIconFor(d.id, icon, base)}
+	if d.id == "magpie" {
+		// the gateway is Magpie's: someone without it gets it from here
+		h.link, h.linkText = magpieDownloadURL, provT("settings.providersUi.getMagpie")
 	}
 	if prov == nil {
-		provCardFrame(c, p, header, nil)
+		h.acts = func() {
+			if sButton(c.Key("enable"), p, btnPrimary, provT("settings.providersUi.enableProvider"), false).Clicked() {
+				a.provCreatePredefined(st, d)
+			}
+		}
+		a.provFrame(c, p, st, h, nil)
 		return
 	}
-	provCardFrame(c, p, header, func() {
-		a.provProxySection(c, p, st, prov.ID, prov.Name, d.typ, prov.Models, "")
+	h.test = prov.ID
+	h.acts = func() {
+		off := prov.APIKey == ""
+		switch prov.Type {
+		case "acp":
+			off = prov.AcpCommand == ""
+		case "ollama":
+			off = false
+		}
+		a.provTestButton(c, p, st, prov, off || st.testing[prov.ID])
+		a.provEnableSwitch(c, p, st, prov)
+	}
+	a.provFrame(c, p, st, h, func() {
 		switch d.typ {
 		case "copilot", "claude-subscription":
 			a.brOaProviderAuth(c, p, st, prov, d.typ) // br_oa_providers.go
-		case "ollama":
-			provField(c, p, "base", provT("settings.providersUi.baseUrl"), func() {
-				a.provBaseURLInput(c, p, st, prov, "http://localhost:11434/v1")
-				provHintText(c, p, provT("settings.providersUi.ollamaBaseUrlHint"))
-			})
-			provInfoBox(c, p, "ollama-help", provT("settings.providersUi.gettingStarted"), func() {
-				provInfoText(c, p, provT("settings.providersUi.ollamaEnsureRunning"))
-			}, []provInfoItem{
-				{label: provT("settings.providersUi.installLabel"), link: "ollama.com/download", url: "https://ollama.com/download"},
-				{label: provT("settings.providersUi.pullModelLabel"), code: "ollama pull llama3.2"},
-				{label: provT("settings.providersUi.runLabel"), code: "ollama serve"},
-			})
 		case "acp":
-			a.provACPFields(c, p, st, prov, d, nil)
-			a.agyQuotaBox(c, p, st, prov)
-			a.ccQuotaBox(c, p, st, prov)
+			a.provACPConnection(c, p, st, prov, d)
 		default:
-			a.provAPIKeyField(c, p, st, prov, d.id)
+			sGroup(c.Key("connection"), p, provT("settings.providersUi.connection"), func() {
+				if d.typ == "ollama" {
+					a.provBaseURLRow(c, p, st, prov, provT("settings.providersUi.baseUrl"), "", "http://localhost:11434/v1")
+					return
+				}
+				a.provAPIKeyRow(c, p, st, prov, d.id, "")
+				a.provTypeRows(c, p, st, prov, d)
+			})
 			a.monkStatusBox(c, p, prov)
-			a.gwQuotaBox(c, p, st, prov)
+			if d.typ == "ollama" && len(prov.Models) == 0 && len(st.avail[prov.ID]) == 0 {
+				provOllamaStart(c, p)
+			}
 		}
-		a.provTypeFields(c, p, st, prov, d)
+		var more []func()
+		if label, desc, ph := provBaseOverride(d.typ); ph != "" {
+			more = append(more, func() { a.provBaseURLRow(c, p, st, prov, label, desc, ph) })
+		}
+		if d.typ == "acp" {
+			more = append(more, a.provACPMore(c, p, st, prov, d)...)
+		} else if d.typ != "copilot" && d.typ != "claude-subscription" && d.typ != "ollama" && prov.APIKey != "" {
+			more = append(more, func() { a.provKeyRoutesRow(c, p, st, prov) }) // settings_providers_keyroutes.go
+		}
+		more = append(more, a.provProxyRows(c, p, st, prov.ID, d.typ, prov.Models, "")...)
+		a.provQuotas(c, p, st, prov)
+		provMore(c, p, prov.ID, more)
+		if prov.APIKey == "" {
+			return
+		}
+		cfg := provModelsCfg{title: provT("settings.providersUi.models"), fetch: true, search: provT("settings.providersUi.searchModelsPlaceholder")}
 		switch d.typ {
-		case "copilot", "claude-subscription", "ollama", "acp":
-		default:
-			if prov.APIKey != "" {
-				a.provKeyRoutesSection(c, p, st, prov) // settings_providers_keyroutes.go
-			}
+		case "azure":
+			cfg = provModelsCfg{title: provT("settings.providersUi.deployments"), manual: provT("settings.providersUi.deploymentNamePlaceholder"),
+				search: provT("settings.providersUi.searchDeploymentsPlaceholder"), empty: provT("settings.providersUi.azureAddDeploymentsHint")}
+		case "acp":
+			cfg.manual = provT("settings.providersUi.modelIdAcpPlaceholder")
 		}
-		if prov.APIKey != "" {
-			cfg := provModelsCfg{
-				title: provT("settings.providersUi.models"), fetch: true, search: true, headerMb: sgFieldY,
-				searchPh: provT("settings.providersUi.searchModelsPlaceholder"), loading: provT("settings.providersUi.loadingModels"),
-				big: true, showing: "settings.providersUi.showingModelsEnabledFirst", empty: true,
-			}
-			switch d.typ {
-			case "azure":
-				cfg.title, cfg.fetch, cfg.empty = provT("settings.providersUi.deployments"), false, false
-				cfg.manual, cfg.manualPh, cfg.manualHint = true, provT("settings.providersUi.deploymentNamePlaceholder"), provT("settings.providersUi.azureAddDeploymentsHint")
-				cfg.searchPh = provT("settings.providersUi.searchDeploymentsPlaceholder")
-				cfg.showing = "settings.providersUi.showingDeploymentsEnabledFirst"
-			case "acp":
-				cfg.manual, cfg.manualPh, cfg.manualHint = true, provT("settings.providersUi.modelIdAcpPlaceholder"), provT("settings.providersUi.manualAddHint")
-			}
-			a.provModelsSection(c, p, st, prov, cfg)
-		}
+		a.provModelsSection(c, p, st, prov, cfg)
 	})
 }
 
@@ -201,7 +142,7 @@ func (a *App) provCreatePredefined(st *provState, d *provDef) {
 		_, err := client.ProvCreate(a.ctx, body)
 		a.update(func() {
 			if err != nil {
-				a.showError(err.Error())
+				a.showError(d6ErrText(err))
 			}
 			a.provLoad(st)
 			a.provModelsChanged()
@@ -294,126 +235,27 @@ func (a *App) provSetBaseURL(st *provState, id, v string) {
 	a.provPatch(st, id, map[string]any{"baseURL": val}, func(x *api.ProvConfig) { x.BaseURL = v }, nil)
 }
 
-// provAPIKeyField is the API key Input with its Eye toggle and the
-// "Get your API key from" link.
-func (a *App) provAPIKeyField(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, linkID string) {
-	id := prov.ID
-	provField(c, p, "apikey", provT("settings.providersUi.apiKey"), func() {
-		ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-			show := st.showKey[id]
-			in := a.provDebounced(c, p, st, "key-"+id, prov.APIKey, provT("settings.providersUi.enterApiKeyPlaceholder"), !show, func(v string) {
-				a.provPatch(st, id, map[string]any{"apiKey": v}, func(x *api.ProvConfig) { x.APIKey = v }, nil)
-			})
-			in.Grow(1).MinWidth(0)
-			ux23Reveal(c.Key("eye"), p, &show, 26)
-			st.showKey[id] = show
-		})
-		link, ok := provAPIKeyLinks[linkID]
-		if !ok {
-			return
-		}
-		ui.Column(c.Key("keylink")).Margin(sgTight, 0, 0, 0).Children(func() {
-			ui.Row(c).Gap(sgTextY).AlignItems(ui.Center).Wrap().Children(func() {
-				ui.Text(c, provT("settings.providersUi.getApiKeyFrom")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-				if provTextLink(c.Key("link"), p, link[1], true).Clicked() {
-					openExternal(link[0])
-				}
-			})
-			if linkID == "aihubmix" {
-				ui.Row(c.Key("aff")).Margin(sgTextY, 0, 0, 0).AlignItems(ui.Center).Wrap().Children(func() {
-					col := p.MutedForeground.Alpha(0.8)
-					ui.Text(c, provT("providers.aihubmix.affiliateNoteBefore")).FontSize(textXs).LineHeight(lhXs).TextColor(col)
-					if provTextLink(c.Key("afflink"), p, provT("providers.aihubmix.affiliateLinkText"), true).Clicked() {
-						openExternal(link[0])
-					}
-					ui.Text(c, provT("providers.aihubmix.affiliateNoteAfter")).FontSize(textXs).LineHeight(lhXs).TextColor(col)
-				})
-			}
-		})
-	})
-}
-
-// provTextLink is an inline text-primary hover:underline link, with an
-// ExternalLink h-3 icon when ext.
-func provTextLink(c *ui.Context, p *theme.Palette, s string, ext bool) ui.Element {
-	b := ui.ButtonBase(c).Gap(sgTextY).AlignItems(ui.Center).Label(s).Cursor(ui.CursorPointer)
-	hov := b.Hovered()
-	return b.Children(func() {
-		t := ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(p.Primary)
-		if hov {
-			t.Underline()
-		}
-		if ext {
-			ui.Icon(c, siProvExternalLink).Size(9.75, 9.75).TextColor(p.Primary)
-		}
-	})
-}
-
-// provInfoItem is one li of a help box: a bold label and a code or link.
-type provInfoItem struct{ label, code, link, url string }
-
-// provInfoBox is the text-xs text-muted-foreground bg-muted/50
-// rounded-md p-3 space-y-2 help box with its list-disc list.
-func provInfoBox(c *ui.Context, p *theme.Palette, key, title string, intro func(), items []provInfoItem) {
-	ui.Column(c.Key(key)).Padding(sgListItemPad).Gap(sgIconX).Radius(swCardRadius).Background(p.Muted.Alpha(0.5)).Children(func() {
-		ui.Text(c, title).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground)
-		if intro != nil {
-			intro()
-		}
-		ui.Column(c).Gap(sgTextY).Margin(0, 0, 0, sgTextY).Children(func() {
-			for i, it := range items {
-				ui.Row(c.Key(i)).Gap(sgTextY).AlignItems(ui.Center).Wrap().Children(func() {
-					ui.Text(c, "•").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(0, sgTextY, 0, 0)
-					ui.Text(c, it.label).FontSize(textXs).FontWeight(700).LineHeight(lhXs).TextColor(p.MutedForeground)
-					if it.code != "" {
-						provCode(c, p, it.code)
-					}
-					if it.link != "" {
-						if provTextLink(c.Key("a"), p, it.link, false).Clicked() {
-							openExternal(it.url)
-						}
-					}
-				})
-			}
-		})
-	})
-}
-
-func provInfoText(c *ui.Context, p *theme.Palette, s string) {
-	ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
-}
-
-// provOAuthStub stands in for GithubCopilotSettings and
-// ClaudeSubscriptionSettings: their device / PKCE flows run over the
-// Electron preload, which the native app has no counterpart for. It shows
-// the sign-in state and keeps the log out.
+// provOAuthStub is the sign-in of a server without the sign-in routes: its
+// state, and the way out.
 func (a *App) provOAuthStub(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, typ string) {
 	ns := "settings.copilot."
 	if typ == "claude-subscription" {
 		ns = "settings.claudeSubscription."
 	}
 	id := prov.ID
-	authed := prov.APIKey != ""
-	ui.Column(c.Key("oauth")).Padding(sgStackY).Gap(sgIconX).Radius(swCardRadius).Border(1, p.Border).Children(func() {
-		if authed {
-			ui.Row(c).Gap(sgCardListGap).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, siProvCheckCircle2).Size(13, 13).TextColor(spEmerald600)
-					sLabel(c, p, i18n.T(ns+"authenticated", "Authenticated"))
-				})
-				if sButton(c.Key("logout"), p, btnOutlineSm, i18n.T(ns+"logout", "Log out"), false).Clicked() {
-					patch := map[string]any{"apiKey": ""}
-					if typ == "copilot" {
-						patch["copilotAccountId"] = nil
-					}
-					a.provPatch(st, id, patch, func(x *api.ProvConfig) { x.APIKey, x.CopilotAccountID = "", "" }, nil)
-				}
-			})
-			return
+	if prov.APIKey == "" {
+		provRow(c, p, "oauth", sRowSpec{title: i18n.T(ns+"authTitle", "Sign in"), desc: i18n.T(ns+"authDesc", "")})
+		return
+	}
+	provRow(c, p, "oauth", sRowSpec{title: i18n.T(ns+"authenticated", "Authenticated"), control: func() {
+		if sButton(c.Key("logout"), p, btnOutlineSm, i18n.T(ns+"logout", "Log out"), false).Clicked() {
+			patch := map[string]any{"apiKey": ""}
+			if typ == "copilot" {
+				patch["copilotAccountId"] = nil
+			}
+			a.provPatch(st, id, patch, func(x *api.ProvConfig) { x.APIKey, x.CopilotAccountID = "", "" }, nil)
 		}
-		sLabel(c, p, i18n.T(ns+"authTitle", "Sign in"))
-		ui.Text(c, i18n.T(ns+"authDesc", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
-	})
+	}})
 }
 
 // ---- type-specific fields ----
@@ -428,112 +270,6 @@ func provMatch(re *lazyre.Regexp, s string) string {
 		return m[1]
 	}
 	return ""
-}
-
-// provTypeFields are the per-type fields after the API key.
-func (a *App) provTypeFields(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, d *provDef) {
-	id := prov.ID
-	baseField := func(label, ph, hint string) {
-		provField(c, p, "base-field", label, func() {
-			a.provBaseURLInput(c, p, st, prov, ph)
-			if hint != "" { // Magpie's has none: an empty line would stand under it
-				provHintText(c, p, hint)
-			}
-		})
-	}
-	if d.id == "monk" {
-		baseField(provT("settings.providersUi.baseUrl"), monkGatewayBaseURL, "")
-	}
-	if d.id == "magpie" {
-		baseField(provT("settings.providersUi.baseUrl"), magpieGatewayBaseURL, "")
-	}
-	switch d.typ {
-	case "copilot":
-		baseField(provT("settings.providersUi.apiProxyEndpoint"), "https://api.githubcopilot.com", provT("settings.providersUi.copilotProxyHint"))
-	case "openai", "anthropic", "google":
-		ph, name := "https://api.openai.com/v1", "OpenAI"
-		switch d.typ {
-		case "anthropic":
-			ph, name = "https://api.anthropic.com/v1", "Anthropic"
-		case "google":
-			ph, name = "https://generativelanguage.googleapis.com/v1beta", "Google Gemini"
-		}
-		baseField(provT("settings.providersUi.baseUrlOptional"), ph, provT("settings.providersUi.defaultEndpointHint", "name", name))
-	case "azure":
-		baseField(provT("settings.providersUi.apiHost"), "https://your-resource-name.openai.azure.com", provT("settings.providersUi.azureEndpointHint"))
-		ui.Box(c.Key("resp")).Padding(sgIconX, 0).Children(func() {
-			if provSwitchRow(c, p, provT("settings.providersUi.responseApi"), provT("settings.providersUi.azureResponseApiHint"), prov.IsResponseAPI, false) {
-				v := !prov.IsResponseAPI
-				a.provPatch(st, id, map[string]any{"isResponseAPI": v}, func(x *api.ProvConfig) { x.IsResponseAPI = v }, nil)
-			}
-		})
-		if !prov.IsResponseAPI {
-			provField(c, p, "apiver", provT("settings.providersUi.apiVersion"), func() {
-				a.provDebounced(c, p, st, "apiver-"+id, prov.APIVersion, "2024-08-01-preview", false, func(v string) {
-					var val any = v
-					if v == "" {
-						val = nil
-					}
-					a.provPatch(st, id, map[string]any{"apiVersion": val}, func(x *api.ProvConfig) { x.APIVersion = v }, nil)
-				})
-				provHintText(c, p, provT("settings.providersUi.azureApiVersionHint"))
-			})
-		}
-	case "moonshot":
-		provField(c, p, "region", i18n.T("providers.moonshot.region", "Region"), func() {
-			cur := "china"
-			if prov.BaseURL == "https://api.moonshot.ai/v1" {
-				cur = "international"
-			}
-			opts := []selOpt{
-				{"china", i18n.T("providers.moonshot.regionChina", "China (api.moonshot.cn)")},
-				{"international", i18n.T("providers.moonshot.regionInternational", "International (api.moonshot.ai)")},
-			}
-			if v, ok := a.sw.sSelect(c, p, "prov-moonshot-"+id, cur, opts); ok && v != cur {
-				u := "https://api.moonshot.cn/v1"
-				if v == "international" {
-					u = "https://api.moonshot.ai/v1"
-				}
-				a.provSetBaseURL(st, id, u)
-			}
-			provHintText(c, p, i18n.T("providers.moonshot.regionHint", "Select China for mainland China users, International for users outside China"))
-		})
-	case "zai-coding-plan":
-		baseField(provT("settings.providersUi.baseUrl"), "https://api.z.ai/api/coding/paas/v4", provT("settings.providersUi.zaiEndpointHint"))
-	case "kimi-coding-plan":
-		baseField(provT("settings.providersUi.baseUrl"), "https://api.kimi.com/coding/v1", provT("settings.providersUi.kimiEndpointHint"))
-	case "opencode-go":
-		baseField(provT("settings.providersUi.baseUrl"), "https://opencode.ai/inference/go/v1", provT("settings.providersUi.opencodeEndpointHint"))
-	case "cloudflare-ai-gateway":
-		ui.Column(c.Key("cf")).Gap(sgCardListGap).Children(func() {
-			base := prov.BaseURL
-			provField(c, p, "acc", provT("settings.providersUi.accountId"), func() {
-				a.provDebounced(c, p, st, "cf-acc-"+id, provMatch(provCFAccount, base), "your-account-id", false, func(v string) {
-					gw := provMatch(provCFGateway, base)
-					u := base
-					if v != "" && gw != "" {
-						u = "https://gateway.ai.cloudflare.com/v1/" + v + "/" + gw
-					}
-					a.provSetBaseURL(st, id, u)
-				})
-				provHintText(c, p, provT("settings.providersUi.findInDashboardHint"))
-			})
-			provField(c, p, "gw", provT("settings.providersUi.gatewayId"), func() {
-				a.provDebounced(c, p, st, "cf-gw-"+id, provMatch(provCFGateway, base), "my-gateway", false, func(v string) {
-					acc := provMatch(provCFAccount, base)
-					u := base
-					if acc != "" && v != "" {
-						u = "https://gateway.ai.cloudflare.com/v1/" + acc + "/" + v
-					}
-					a.provSetBaseURL(st, id, u)
-				})
-			})
-			provField(c, p, "url", provT("settings.providersUi.gatewayUrlAuto"), func() {
-				a.provBaseURLInput(c, p, st, prov, "https://gateway.ai.cloudflare.com/v1/{account_id}/{gateway_id}")
-				provHintText(c, p, provT("settings.providersUi.gatewayUrlHint"))
-			})
-		})
-	}
 }
 
 // ---- ACP ----
@@ -575,214 +311,8 @@ func (st *provState) compatible(types map[string]bool) []*api.ProvConfig {
 	return out
 }
 
-// provACPFields are an ACP provider's command, arguments, auth method,
-// API provider, model mapping and MCP servers, then (models, for a custom
-// ACP provider) the installation help.
-func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, d *provDef, models func()) {
-	id := prov.ID
-	if !st.mcpAsked && a.client != nil {
-		st.mcpAsked = true
-		client := a.client
-		go func() {
-			ms, err := client.ProvMCPServers(a.ctx)
-			if err == nil {
-				a.update(func() { st.mcp = ms })
-			}
-		}()
-	}
-	patch := func(m map[string]any, local func(*api.ProvConfig)) { a.provPatch(st, id, m, local, nil) }
-	cmdPh, argsPh := provT("settings.providersUi.commandPlaceholder"), provT("settings.providersUi.argsPlaceholder")
-	if d != nil {
-		if d.acpCommand != "" {
-			cmdPh = d.acpCommand
-		}
-		if len(d.acpArgs) > 0 {
-			argsPh = strings.Join(d.acpArgs, " ")
-		}
-	}
-	if d == nil {
-		provField(c, p, "name", provT("settings.providersUi.providerName"), func() {
-			a.provDebounced(c, p, st, "name-"+id, prov.Name, provT("settings.providersUi.providerNamePlaceholder"), false, func(v string) {
-				patch(map[string]any{"name": v}, func(x *api.ProvConfig) { x.Name = v })
-			})
-		})
-	}
-	ui.Column(c.Key("cmd")).Children(func() {
-		ui.Row(c).Gap(sgTight).AlignItems(ui.Center).Margin(0, 0, sgIconX, 0).Children(func() {
-			ui.Icon(c, siProvTerminal).Size(13, 13).TextColor(p.Foreground)
-			sLabel(c, p, provT("settings.providersUi.command"))
-		})
-		a.provDebounced(c, p, st, "cmd-"+id, prov.AcpCommand, cmdPh, false, func(v string) {
-			var val any = v
-			if v == "" {
-				val = nil
-			}
-			patch(map[string]any{"acpCommand": val}, func(x *api.ProvConfig) { x.AcpCommand = v })
-		})
-		provHintText(c, p, provT("settings.providersUi.cliCommandHint")).Margin(sgTight, 0, 0, 0)
-	})
-	provField(c, p, "args", provT("settings.providersUi.argumentsLabel"), func() {
-		a.provDebounced(c, p, st, "args-"+id, strings.Join(prov.AcpArgs, " "), argsPh, false, func(v string) {
-			args := strings.Fields(v)
-			if args == nil {
-				args = []string{}
-			}
-			patch(map[string]any{"acpArgs": args}, func(x *api.ProvConfig) { x.AcpArgs = args })
-		})
-		provHintText(c, p, provT("settings.providersUi.argsHint")).Margin(sgTight, 0, 0, 0)
-	})
-	if methods := a2ACPAuthMethods(prov.AcpCommand, models != nil); len(methods) > 0 { // a2_settings.go
-		provField(c, p, "auth", provT("settings.providersUi.authenticationMethod"), func() {
-			cur := prov.AcpAuthMethodID
-			if cur == "" {
-				cur = "none"
-			}
-			opts := []selOpt{{"none", provT("settings.providersUi.noneSkipAuth")}}
-			desc := provT("settings.providersUi.selectAuthMethodHint")
-			for _, m := range methods {
-				opts = append(opts, selOpt{m.id, provT(m.name)})
-				if m.id == prov.AcpAuthMethodID {
-					desc = provT(m.desc)
-				}
-			}
-			if v, ok := a.provFitSelect(c, p, "prov-acp-auth-"+id, cur, opts); ok && v != cur {
-				var val any = v
-				if v == "none" {
-					val, v = nil, ""
-				}
-				patch(map[string]any{"acpAuthMethodId": val}, func(x *api.ProvConfig) { x.AcpAuthMethodID = v })
-			}
-			provHintText(c, p, desc).Margin(sgTight, 0, 0, 0)
-		})
-	}
-	switch prov.AcpCommand {
-	case "agy":
-		ui.Text(c.Key("agy"), provT("settings.providersUi.runAgyAcpLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
-	case "commandcode":
-		// Its own key, passed as COMMAND_CODE_API_KEY in place of `cmd login` (Discord: ndemonctur).
-		a.provAPIKeyField(c, p, st, prov, "")
-		ui.Text(c.Key("commandcode"), provT("settings.providersUi.runCommandCodeLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
-	case "dsh":
-		// A DeepSeek key, passed as DEEPSEEK_API_KEY; else dsh's own sign-in (Discord: ivan_lu).
-		a.provAPIKeyField(c, p, st, prov, "")
-		ui.Text(c.Key("dsh"), provT("settings.providersUi.runDshLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
-	case "cursor-agent":
-		a.provAPIKeyField(c, p, st, prov, "")
-		ui.Text(c.Key("cursor"), provT("settings.providersUi.runCursorLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
-	case "agy-acp":
-		// The community adapter drives agy's TUI — what Google's FAQ warns about.
-		ui.Column(c.Key("agy")).Gap(sgTextY).Children(func() {
-			ui.Text(c, provT("settings.providersUi.runAgyLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
-			provNote(c, p, provT("settings.providersUi.agyTermsCaveat")).Margin(0)
-		})
-	}
-	apiProvider := func(types map[string]bool, noneKey, linkedKey, unlinkedKey, emptyKey string) []*api.ProvConfig {
-		list := st.compatible(types)
-		provField(c, p, "apiprov", provT("settings.providersUi.apiProvider"), func() {
-			cur := prov.AcpAPIProviderID
-			if cur == "" {
-				cur = "none"
-			}
-			opts := []selOpt{{"none", provT(noneKey)}}
-			for _, x := range list {
-				opts = append(opts, selOpt{x.ID, x.Name + " (" + x.Type + ")"})
-			}
-			if v, ok := a.provFitSelect(c, p, "prov-acp-api-"+id, cur, opts); ok && v != cur {
-				var val any = v
-				if v == "none" {
-					val, v = nil, ""
-				}
-				patch(map[string]any{"acpApiProviderId": val, "acpModelMapping": nil, "models": []string{}}, func(x *api.ProvConfig) {
-					x.AcpAPIProviderID, x.AcpModelMapping, x.Models = v, nil, []string{}
-				})
-			}
-			hint := provT(unlinkedKey)
-			if prov.AcpAPIProviderID != "" {
-				hint = provT(linkedKey)
-			}
-			provHintText(c, p, hint).Margin(sgTight, 0, 0, 0)
-			if len(list) == 0 {
-				provNote(c, p, provT(emptyKey))
-			}
-		})
-		return list
-	}
-	if prov.AcpCommand == "claude-code-acp" {
-		list := apiProvider(provAnthropicCompat, "settings.providersUi.noneUseAnthropicDirectly", "settings.providersUi.usesProviderKeyClaudeCode",
-			"settings.providersUi.runClaudeLoginHint", "settings.providersUi.noCompatibleProvidersAnthropic")
-		var linked *api.ProvConfig
-		for _, x := range list {
-			if x.ID == prov.AcpAPIProviderID {
-				linked = x
-			}
-		}
-		if linked != nil && linked.Type != "anthropic" {
-			a.provModelMapping(c, p, st, prov, linked)
-		}
-	}
-	if prov.AcpCommand == "codex-acp" {
-		apiProvider(provOpenAICompat, "settings.providersUi.noneUseBuiltinAuth", "settings.providersUi.usesProviderKeyCodex",
-			"settings.providersUi.usesBuiltinCodexAuth", "settings.providersUi.noCompatibleProvidersOpenai")
-	}
-	a.provAcpEnvSection(c, p, st, prov) // settings_providers_acpenv.go
-	if len(st.mcp) > 0 {
-		provPickField(c, p, "mcp", provT("settings.providersUi.mcpServers"), func() {
-			ui.Scroll(c.Key("mcp-list")).MaxHeight(130).Radius(swCardRadius).Border(1, p.Border).Children(func() {
-				ui.Column(c).Padding(sgListItemPad).Gap(sgIconX).Children(func() {
-					for _, s := range st.mcp {
-						on := false
-						for _, x := range prov.AcpMcpServerIDs {
-							if x == s.ID {
-								on = true
-							}
-						}
-						sid := s.ID
-						ui.Row(c.Key(sid)).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-							if sCheckbox(c.Key("cb"), p, s.Name, on, false) {
-								var ids []string
-								for _, x := range prov.AcpMcpServerIDs {
-									if x != sid {
-										ids = append(ids, x)
-									}
-								}
-								if !on {
-									ids = append(ids, sid)
-								}
-								if ids == nil {
-									ids = []string{}
-								}
-								patch(map[string]any{"acpMcpServerIds": ids}, func(x *api.ProvConfig) { x.AcpMcpServerIDs = ids })
-							}
-							ui.Box(c).Grow(1)
-							if !s.Enabled {
-								provBadge(c, p, provT("settings.providersUi.disabledBadge"), false)
-							}
-						})
-					}
-				})
-			})
-			provHintText(c, p, provT("settings.providersUi.selectMcpServersHint")).Margin(sgTight, 0, 0, 0)
-		})
-	}
-	if models != nil {
-		models()
-	}
-	provInfoBox(c, p, "acp-install", provT("settings.providersUi.installation"), func() {
-		ui.Row(c).Gap(sgTextY).AlignItems(ui.Center).Wrap().Children(func() {
-			provInfoText(c, p, provT("settings.providersUi.installNoSetupBefore"))
-			provCode(c, p, "npx")
-			provInfoText(c, p, provT("settings.providersUi.installNoSetupAfter"))
-		})
-	}, []provInfoItem{
-		{label: "Claude Code:", code: "npm i -g acp-extension-claude"},
-		{label: "Gemini CLI:", code: "npm i -g @google/gemini-cli"},
-		{label: "Antigravity CLI:", code: "curl -fsSL https://antigravity.google/cli/install.sh | bash"},
-		{label: "Codex CLI:", code: "npm i -g @agentclientprotocol/codex-acp"},
-	})
-}
-
-// provModelMapping is the Claude Code ACP model mapping grid for a
-// third-party Anthropic-compatible provider.
+// provModelMapping says which of another provider's models stand in for
+// Claude Code's own.
 func (a *App) provModelMapping(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, linked *api.ProvConfig) {
 	id := prov.ID
 	fields := [][3]string{
@@ -792,93 +322,47 @@ func (a *App) provModelMapping(c *ui.Context, p *theme.Palette, st *provState, p
 		{"haikuModel", "settings.providersUi.haikuModel", "settings.providersUi.selectHaikuModel"},
 		{"subagentModel", "settings.providersUi.subagentModel", "settings.providersUi.selectSubagentModel"},
 	}
-	ui.Column(c.Key("mapping")).Padding(sgListItemPad).Gap(sgCardListGap).Radius(swCardRadius).Border(1, p.Border).Background(p.Muted.Alpha(0.3)).Children(func() {
-		sLabel(c, p, provT("settings.providersUi.modelMapping"))
-		ui.Text(c, provT("settings.providersUi.mapClaudeTiers", "name", linked.Name)).Margin(-sgTextY, 0, 0, 0).
-			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
-		ui.Grid(c.Key("grid")).Columns(2).Gap(sgCardListGap).Children(func() {
-			for i, f := range fields {
-				cell := ui.Column(c.Key(f[0]))
-				if i == 4 {
-					cell.ColumnSpan(2)
+	sGroup(c.Key("mapping"), p, provT("settings.providersUi.modelMapping"), func() {
+		for _, f := range fields {
+			field := f[0]
+			provFieldRow(c, p, "map-"+field, sRowSpec{title: provT(f[1])}, func() {
+				cur := prov.AcpModelMapping[field]
+				v, ok := a.provModelCombobox(c, p, st, "map-"+id+"-"+field, linked.AvailableModels, cur, provT(f[2]))
+				if !ok {
+					return
 				}
-				field := f[0]
-				cell.MinWidth(0).Children(func() {
-					ui.Text(c, provT(f[1])).Margin(0, 0, sgTextY, 0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-					cur := prov.AcpModelMapping[field]
-					if v, ok := a.provModelCombobox(c, p, st, "map-"+id+"-"+field, linked.AvailableModels, cur, provT(f[2])); ok {
-						m := map[string]string{}
-						for k, x := range prov.AcpModelMapping {
-							if x != "" {
-								m[k] = x
-							}
-						}
-						if v == "" {
-							delete(m, field)
-						} else {
-							m[field] = v
-						}
-						var val any = m
-						if len(m) == 0 {
-							val, m = nil, nil
-						}
-						a.provPatch(st, id, map[string]any{"acpModelMapping": val}, func(x *api.ProvConfig) { x.AcpModelMapping = m }, nil)
+				m := map[string]string{}
+				for k, x := range prov.AcpModelMapping {
+					if x != "" {
+						m[k] = x
 					}
-				})
-			}
-		})
+				}
+				if v == "" {
+					delete(m, field)
+				} else {
+					m[field] = v
+				}
+				var val any = m
+				if len(m) == 0 {
+					val, m = nil, nil
+				}
+				a.provPatch(st, id, map[string]any{"acpModelMapping": val}, func(x *api.ProvConfig) { x.AcpModelMapping = m }, nil)
+			})
+		}
 	})
 }
 
 // ---- custom providers ----
 
-// provCustomCard is a custom (OpenAI-compatible / Anthropic) provider.
+// provCustomCard is a provider the user added: any endpoint that speaks one
+// of the usual formats.
 func (a *App) provCustomCard(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig) {
 	id := prov.ID
-	header := func() {
-		ui.Row(c.Key("hdr")).Wrap().AlignItems(ui.Start).Justify(ui.SpaceBetween).Gap(sgStackY).Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).Basis(sgHeadMinW).MinWidth(0).Children(func() {
-				ui.Row(c).Wrap().Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-					provTitle(c, p, prov.Name)
-					provListBadge(c, p, strings.ToUpper(provT("settings.providersUi.custom")))
-					provStatusBadge(c, p, prov.Enabled)
-				})
-				t := ui.Text(c, prov.BaseURL).Margin(sgTextY, 0, 0, 0).FontSize(textSm).LineHeight(lhSm).TextColor(spGray600).MaxLines(1).Ellipsis("…")
-				if prov.BaseURL != "" {
-					t.Tooltip(prov.BaseURL)
-				}
-				provTestLine(c, p, st, id)
-			})
-			ui.Row(c).Shrink(0).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-				if provDeleteBtn(c, p) {
-					st.confirmDelete, st.confirmOpen = id, true
-				}
-				a.provTestButton(c, p, st, prov, prov.APIKey == "" || prov.BaseURL == "" || st.testing[id])
-				a.provEnableSwitch(c, p, st, prov)
-			})
-		})
-	}
-	provCardFrame(c, p, header, func() {
+	h := provHeading{name: prov.Name, ptype: "custom", icon: provIconFor(id, prov.Icon, prov.BaseURL), test: id, acts: func() {
+		a.provOwnActs(c, p, st, prov, prov.APIKey == "" || prov.BaseURL == "")
+	}}
+	a.provFrame(c, p, st, h, func() {
 		patch := func(m map[string]any, local func(*api.ProvConfig)) { a.provPatch(st, id, m, local, nil) }
-		a.provProxySection(c, p, st, id, prov.Name, prov.Type, prov.Models, "")
-		provField(c, p, "name", provT("settings.providersUi.providerName"), func() {
-			a.provDebounced(c, p, st, "name-"+id, prov.Name, provT("settings.providersUi.providerNamePlaceholder"), false, func(v string) {
-				patch(map[string]any{"name": v}, func(x *api.ProvConfig) { x.Name = v })
-			})
-		})
-		if prov.Type == "custom" {
-			provPickField(c, p, "icon", provT("settings.providersUi.icon"), func() {
-				if v, ok := a.provIconPicker(c, p, st, "icon-"+id, prov.Icon, false); ok {
-					a.provSetIcon(st, id, v)
-				}
-			})
-		}
-		provField(c, p, "base", provT("settings.providersUi.baseUrl"), func() {
-			a.provBaseURLInput(c, p, st, prov, "https://api.example.com/v1")
-			provVersionHint(c, p, prov.BaseURL)
-		})
-		a.provAPIKeyField(c, p, st, prov, "")
-		a.gwQuotaBox(c, p, st, prov)
 		format := prov.APIFormat
 		if format == "" {
 			format = "openai-chat"
@@ -886,43 +370,66 @@ func (a *App) provCustomCard(c *ui.Context, p *theme.Palette, st *provState, pro
 				format = "openai-responses"
 			}
 		}
-		provField(c, p, "format", provT("settings.providersUi.apiFormat"), func() {
-			if v, ok := a.provFitSelect(c, p, "prov-format-"+id, format, provAPIFormats); ok && v != format {
-				patch(map[string]any{"apiFormat": v}, func(x *api.ProvConfig) { x.APIFormat = v })
+		sGroup(c.Key("connection"), p, provT("settings.providersUi.connection"), func() {
+			a.provNameRow(c, p, st, prov)
+			if prov.Type == "custom" {
+				provRow(c, p, "icon", sRowSpec{title: provT("settings.providersUi.icon"), control: func() {
+					if v, ok := a.provIconPicker(c, p, st, "icon-"+id, prov.Icon, false); ok {
+						a.provSetIcon(st, id, v)
+					}
+				}})
 			}
-			provHintText(c, p, provT("settings.providersUi.apiFormatHint")).Margin(sgTight, 0, 0, 0)
-		})
-		if format == "openai-chat" {
-			if provSwitchRow(c.Key("maxtok"), p, provT("settings.providersUi.useMaxCompletionTokens"), provT("settings.providersUi.maxCompletionTokensHint"), prov.UseMaxCompletionTokens, false) {
-				v := !prov.UseMaxCompletionTokens
-				patch(map[string]any{"useMaxCompletionTokens": v}, func(x *api.ProvConfig) { x.UseMaxCompletionTokens = v })
-			}
-		}
-		async := prov.ImageGenerationMode == "async"
-		if provSwitchRow(c.Key("async"), p, provT("settings.providersUi.asyncImageGeneration"), provT("settings.providersUi.asyncImageGenerationHint"), async, true) {
-			mode := "async"
-			if async {
-				mode = "sync"
-			}
-			patch(map[string]any{"imageGenerationMode": mode}, func(x *api.ProvConfig) { x.ImageGenerationMode = mode })
-		}
-		ui.Column(c.Key("headers")).Margin(sgStackY, 0, sgStackY, 0).Children(func() {
-			provLabel(c, p, provT("settings.providersUi.customHeadersJson"))
-			a.provDebouncedArea(c, p, st, "headers-"+id, prov.CustomHeaders, "{\n  \"User-Agent\": \"claude-code/0.1.0\"\n}", func(v string) {
-				var val any = v
-				if v == "" {
-					val = nil
+			a.provBaseURLRow(c, p, st, prov, provT("settings.providersUi.baseUrl"), provVersionHint(prov.BaseURL), "https://api.example.com/v1")
+			a.provAPIKeyRow(c, p, st, prov, "", "")
+			provRow(c, p, "format", sRowSpec{title: provT("settings.providersUi.apiFormat"), control: func() {
+				if v, ok := a.sw.rowSelect(c, p, "prov-format-"+id, format, provAPIFormats); ok && v != format {
+					patch(map[string]any{"apiFormat": v}, func(x *api.ProvConfig) { x.APIFormat = v })
 				}
-				patch(map[string]any{"customHeaders": val}, func(x *api.ProvConfig) { x.CustomHeaders = v })
-			})
-			provHintText(c, p, provT("settings.providersUi.customHeadersHint")).Margin(sgTight, 0, 0, 0)
+			}})
 		})
-		a.provKeyRoutesSection(c, p, st, prov) // settings_providers_keyroutes.go
+		var more []func()
+		if format == "openai-chat" {
+			more = append(more, func() {
+				label := provT("settings.providersUi.useMaxCompletionTokens")
+				provRow(c, p, "maxtok", sRowSpec{title: label, desc: provT("settings.providersUi.maxCompletionTokensHint"), control: func() {
+					if sSwitch(c.Key("sw"), p, label, prov.UseMaxCompletionTokens) {
+						v := !prov.UseMaxCompletionTokens
+						patch(map[string]any{"useMaxCompletionTokens": v}, func(x *api.ProvConfig) { x.UseMaxCompletionTokens = v })
+					}
+				}})
+			})
+		}
+		more = append(more, func() {
+			async, label := prov.ImageGenerationMode == "async", provT("settings.providersUi.asyncImageGeneration")
+			provRow(c, p, "async", sRowSpec{title: label, desc: provT("settings.providersUi.asyncImageGenerationHint"), control: func() {
+				if sSwitch(c.Key("sw"), p, label, async) {
+					mode := "async"
+					if async {
+						mode = "sync"
+					}
+					patch(map[string]any{"imageGenerationMode": mode}, func(x *api.ProvConfig) { x.ImageGenerationMode = mode })
+				}
+			}})
+		}, func() {
+			provRow(c, p, "headers", sRowSpec{title: provT("settings.providersUi.customHeadersJson"), below: func() {
+				a.provDebouncedArea(c, p, st, "headers-"+id, prov.CustomHeaders, "{\n  \"User-Agent\": \"claude-code/0.1.0\"\n}", func(v string) {
+					var val any = v
+					if v == "" {
+						val = nil
+					}
+					patch(map[string]any{"customHeaders": val}, func(x *api.ProvConfig) { x.CustomHeaders = v })
+				})
+			}})
+		}, func() {
+			a.provKeyRoutesRow(c, p, st, prov) // settings_providers_keyroutes.go
+		})
+		more = append(more, a.provProxyRows(c, p, st, id, prov.Type, prov.Models, "")...)
+		a.provQuotas(c, p, st, prov)
+		provMore(c, p, id, more)
 		a.provModelsSection(c, p, st, prov, provModelsCfg{
-			title: provT("settings.providersUi.models"), fetch: true, search: true, headerMb: sgFieldY,
-			manual: true, manualPh: provT("settings.providersUi.modelIdPlaceholder"), manualHint: provT("settings.providersUi.addModelsManuallyHint"),
-			searchPh: provT("settings.providersUi.searchModelsPlaceholder"), loading: provT("settings.providersUi.fetchingModels"), big: true,
-			showing: "settings.providersUi.showingModelsEnabledShownFirst",
+			title: provT("settings.providersUi.models"), fetch: true,
+			manual: provT("settings.providersUi.modelIdPlaceholder"), search: provT("settings.providersUi.searchModelsPlaceholder"),
+			empty: provT("settings.providersUi.addModelsManuallyHint"),
 		})
 	})
 }
@@ -936,38 +443,385 @@ func (a *App) provSetIcon(st *provState, id, v string) {
 	a.provPatch(st, id, map[string]any{"icon": val}, func(x *api.ProvConfig) { x.Icon = v }, nil)
 }
 
-// provCustomACPCard is a user-added ACP agent.
+// provCustomACPCard is an agent the user added.
 func (a *App) provCustomACPCard(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig) {
-	id := prov.ID
-	header := func() {
-		ui.Row(c.Key("hdr")).Wrap().AlignItems(ui.Start).Justify(ui.SpaceBetween).Gap(sgStackY).Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).Basis(sgHeadMinW).MinWidth(0).Children(func() {
-				ui.Row(c).Wrap().Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-					provTitle(c, p, prov.Name)
-					provListBadge(c, p, "ACP")
-					provStatusBadge(c, p, prov.Enabled)
-				})
-				ui.Text(c, prov.AcpCommand+" "+strings.Join(prov.AcpArgs, " ")).Margin(sgTextY, 0, 0, 0).FontSize(textSm).LineHeight(lhSm).TextColor(spGray600).Wrap()
-				provTestLine(c, p, st, id)
-			})
-			ui.Row(c).Shrink(0).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-				if provDeleteBtn(c, p) {
-					st.confirmDelete, st.confirmOpen = id, true
-				}
-				a.provTestButton(c, p, st, prov, prov.AcpCommand == "" || st.testing[id])
-				a.provEnableSwitch(c, p, st, prov)
-			})
-		})
-	}
-	provCardFrame(c, p, header, func() {
-		a.provACPFields(c, p, st, prov, nil, func() {
-			a.agyQuotaBox(c, p, st, prov)
-			a.ccQuotaBox(c, p, st, prov)
-			a.provModelsSection(c, p, st, prov, provModelsCfg{
-				title: provT("settings.providersUi.models"), fetch: true, headerMb: sgFieldY,
-				manual: true, manualPh: provT("settings.providersUi.modelIdAcpPlaceholder"), manualHint: provT("settings.providersUi.manualAddHint"),
-				loading: provT("settings.providersUi.loadingModels"), showing: "settings.providersUi.showingModelsEnabledFirst",
-			})
+	h := provHeading{name: prov.Name, ptype: "acp", icon: provIconFor(prov.ID, prov.Icon, prov.BaseURL), test: prov.ID, acts: func() {
+		a.provOwnActs(c, p, st, prov, prov.AcpCommand == "")
+	}}
+	a.provFrame(c, p, st, h, func() {
+		a.provACPConnection(c, p, st, prov, nil)
+		a.provQuotas(c, p, st, prov)
+		provMore(c, p, prov.ID, a.provACPMore(c, p, st, prov, nil))
+		a.provModelsSection(c, p, st, prov, provModelsCfg{
+			title: provT("settings.providersUi.models"), fetch: true, manual: provT("settings.providersUi.modelIdAcpPlaceholder"),
+			empty: provT("settings.providersUi.manualAddHint"),
 		})
 	})
+}
+
+// provAPIKeyRow is the API key with its eye, and the way to get one.
+func (a *App) provAPIKeyRow(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, linkID, desc string) {
+	id := prov.ID
+	spec := sRowSpec{title: provT("settings.providersUi.apiKey"), desc: desc}
+	if link, ok := provAPIKeyLinks[linkID]; ok {
+		spec.link, spec.linkText = link[0], provT("settings.providersUi.getKey")
+		if linkID == "aihubmix" {
+			spec.desc = provT("providers.aihubmix.affiliateNoteBefore") + provT("providers.aihubmix.affiliateLinkText") + provT("providers.aihubmix.affiliateNoteAfter")
+		}
+	}
+	provFieldRow(c, p, "apikey", spec, func() {
+		show := st.showKey[id]
+		a.provDebounced(c, p, st, "key-"+id, prov.APIKey, provT("settings.providersUi.enterApiKeyPlaceholder"), !show, func(v string) {
+			a.provPatch(st, id, map[string]any{"apiKey": v}, func(x *api.ProvConfig) { x.APIKey = v }, nil)
+		}).Grow(1).MinWidth(0)
+		ux23Reveal(c.Key("eye"), p, &show, swControlH)
+		st.showKey[id] = show
+	})
+}
+
+// provTypeRows are the rows a kind of provider needs after its key.
+func (a *App) provTypeRows(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, d *provDef) {
+	id := prov.ID
+	if d.id == "monk" {
+		a.provBaseURLRow(c, p, st, prov, provT("settings.providersUi.baseUrl"), "", monkGatewayBaseURL)
+	}
+	if d.id == "magpie" {
+		a.provBaseURLRow(c, p, st, prov, provT("settings.providersUi.baseUrl"), "", magpieGatewayBaseURL)
+	}
+	switch d.typ {
+	case "azure":
+		a.provBaseURLRow(c, p, st, prov, provT("settings.providersUi.apiHost"), "", "https://your-resource-name.openai.azure.com")
+		provRow(c, p, "resp", sRowSpec{title: provT("settings.providersUi.responseApi"), desc: provT("settings.providersUi.azureResponseApiHint"), control: func() {
+			if sSwitch(c.Key("sw"), p, provT("settings.providersUi.responseApi"), prov.IsResponseAPI) {
+				v := !prov.IsResponseAPI
+				a.provPatch(st, id, map[string]any{"isResponseAPI": v}, func(x *api.ProvConfig) { x.IsResponseAPI = v }, nil)
+			}
+		}})
+		if !prov.IsResponseAPI {
+			provFieldRow(c, p, "apiver", sRowSpec{title: provT("settings.providersUi.apiVersion")}, func() {
+				a.provDebounced(c, p, st, "apiver-"+id, prov.APIVersion, "2024-08-01-preview", false, func(v string) {
+					var val any = v
+					if v == "" {
+						val = nil
+					}
+					a.provPatch(st, id, map[string]any{"apiVersion": val}, func(x *api.ProvConfig) { x.APIVersion = v }, nil)
+				}).Grow(1).MinWidth(0)
+			})
+		}
+	case "moonshot":
+		provRow(c, p, "region", sRowSpec{title: i18n.T("providers.moonshot.region", "Region"), control: func() {
+			cur := "china"
+			if prov.BaseURL == "https://api.moonshot.ai/v1" {
+				cur = "international"
+			}
+			opts := []selOpt{
+				{"china", i18n.T("providers.moonshot.regionChina", "China (api.moonshot.cn)")},
+				{"international", i18n.T("providers.moonshot.regionInternational", "International (api.moonshot.ai)")},
+			}
+			if v, ok := a.sw.rowSelect(c, p, "prov-moonshot-"+id, cur, opts); ok && v != cur {
+				u := "https://api.moonshot.cn/v1"
+				if v == "international" {
+					u = "https://api.moonshot.ai/v1"
+				}
+				a.provSetBaseURL(st, id, u)
+			}
+		}})
+	case "cloudflare-ai-gateway":
+		base := prov.BaseURL
+		provFieldRow(c, p, "cf-acc", sRowSpec{title: provT("settings.providersUi.accountId"), desc: provT("settings.providersUi.findInDashboardHint")}, func() {
+			a.provDebounced(c, p, st, "cf-acc-"+id, provMatch(provCFAccount, base), "your-account-id", false, func(v string) {
+				gw := provMatch(provCFGateway, base)
+				u := base
+				if v != "" && gw != "" {
+					u = "https://gateway.ai.cloudflare.com/v1/" + v + "/" + gw
+				}
+				a.provSetBaseURL(st, id, u)
+			}).Grow(1).MinWidth(0)
+		})
+		provFieldRow(c, p, "cf-gw", sRowSpec{title: provT("settings.providersUi.gatewayId")}, func() {
+			a.provDebounced(c, p, st, "cf-gw-"+id, provMatch(provCFGateway, base), "my-gateway", false, func(v string) {
+				acc := provMatch(provCFAccount, base)
+				u := base
+				if acc != "" && v != "" {
+					u = "https://gateway.ai.cloudflare.com/v1/" + acc + "/" + v
+				}
+				a.provSetBaseURL(st, id, u)
+			}).Grow(1).MinWidth(0)
+		})
+		a.provBaseURLRow(c, p, st, prov, provT("settings.providersUi.gatewayUrlAuto"), provT("settings.providersUi.gatewayUrlHint"), "https://gateway.ai.cloudflare.com/v1/{account_id}/{gateway_id}")
+	}
+}
+
+// provBaseOverride is the endpoint of a provider that has one of its own:
+// the row's title and description, and that endpoint. "" for the others.
+func provBaseOverride(typ string) (label, desc, ph string) {
+	label = provT("settings.providersUi.baseUrl")
+	switch typ {
+	case "copilot":
+		return provT("settings.providersUi.apiProxyEndpoint"), provT("settings.providersUi.copilotProxyHint"), "https://api.githubcopilot.com"
+	case "openai":
+		ph = "https://api.openai.com/v1"
+	case "anthropic":
+		ph = "https://api.anthropic.com/v1"
+	case "google":
+		ph = "https://generativelanguage.googleapis.com/v1beta"
+	case "zai-coding-plan":
+		ph = "https://api.z.ai/api/coding/paas/v4"
+	case "kimi-coding-plan":
+		ph = "https://api.kimi.com/coding/v1"
+	case "opencode-go":
+		ph = "https://opencode.ai/inference/go/v1"
+	}
+	return label, "", ph
+}
+
+// provBaseURLRow is the endpoint requests go to; left empty it is ph.
+func (a *App) provBaseURLRow(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, label, desc, ph string) {
+	provFieldRow(c, p, "base", sRowSpec{title: label, desc: desc}, func() {
+		a.provBaseURLInput(c, p, st, prov, ph).Grow(1).MinWidth(0)
+	})
+}
+
+// provOllamaStart is how to get going, while Ollama has no models yet.
+func provOllamaStart(c *ui.Context, p *theme.Palette) {
+	sGroup(c.Key("start"), p, provT("settings.providersUi.gettingStarted"), func() {
+		provRow(c, p, "install", sRowSpec{title: provT("settings.providersUi.installLabel"), control: func() {
+			if sLink(c, p, "ollama.com/download").Clicked() {
+				openExternal("https://ollama.com/download")
+			}
+		}})
+		provRow(c, p, "serve", sRowSpec{title: provT("settings.providersUi.runLabel"), control: func() { provCode(c, p, "ollama serve") }})
+		provRow(c, p, "pull", sRowSpec{title: provT("settings.providersUi.pullModelLabel"), control: func() { provCode(c, p, "ollama pull llama3.2") }})
+	})
+}
+
+// provACPSelf is an agent's name (the user's own only), command and arguments.
+func (a *App) provACPSelf(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, d *provDef) {
+	id := prov.ID
+	patch := func(m map[string]any, local func(*api.ProvConfig)) { a.provPatch(st, id, m, local, nil) }
+	cmdPh, argsPh := provT("settings.providersUi.commandPlaceholder"), provT("settings.providersUi.argsPlaceholder")
+	if d != nil {
+		if d.acpCommand != "" {
+			cmdPh = d.acpCommand
+		}
+		if len(d.acpArgs) > 0 {
+			argsPh = strings.Join(d.acpArgs, " ")
+		}
+	} else {
+		a.provNameRow(c, p, st, prov)
+	}
+	provFieldRow(c, p, "cmd", sRowSpec{title: provT("settings.providersUi.command")}, func() {
+		a.provDebounced(c, p, st, "cmd-"+id, prov.AcpCommand, cmdPh, false, func(v string) {
+			var val any = v
+			if v == "" {
+				val = nil
+			}
+			patch(map[string]any{"acpCommand": val}, func(x *api.ProvConfig) { x.AcpCommand = v })
+		}).Grow(1).MinWidth(0)
+	})
+	provFieldRow(c, p, "args", sRowSpec{title: provT("settings.providersUi.argumentsLabel")}, func() {
+		a.provDebounced(c, p, st, "args-"+id, strings.Join(prov.AcpArgs, " "), argsPh, false, func(v string) {
+			args := strings.Fields(v)
+			if args == nil {
+				args = []string{}
+			}
+			patch(map[string]any{"acpArgs": args}, func(x *api.ProvConfig) { x.AcpArgs = args })
+		}).Grow(1).MinWidth(0)
+	})
+}
+
+// provNameRow is the name of a provider the user added.
+func (a *App) provNameRow(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig) {
+	id := prov.ID
+	provFieldRow(c, p, "name", sRowSpec{title: provT("settings.providersUi.providerName")}, func() {
+		a.provDebounced(c, p, st, "name-"+id, prov.Name, provT("settings.providersUi.providerNamePlaceholder"), false, func(v string) {
+			a.provPatch(st, id, map[string]any{"name": v}, func(x *api.ProvConfig) { x.Name = v }, nil)
+		}).Grow(1).MinWidth(0)
+	})
+}
+
+// provACPConnection is what an agent signs in with. d is nil for one the
+// user added, whose command is told here too.
+func (a *App) provACPConnection(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, d *provDef) {
+	id := prov.ID
+	patch := func(m map[string]any, local func(*api.ProvConfig)) { a.provPatch(st, id, m, local, nil) }
+	var rows []func()
+	if d == nil {
+		rows = append(rows, func() { a.provACPSelf(c, p, st, prov, nil) })
+	}
+	if methods := a2ACPAuthMethods(prov.AcpCommand, d == nil); len(methods) > 0 { // a2_settings.go
+		rows = append(rows, func() {
+			cur := prov.AcpAuthMethodID
+			if cur == "" {
+				cur = "none"
+			}
+			opts := []selOpt{{"none", provT("settings.providersUi.noneSkipAuth")}}
+			desc := ""
+			for _, m := range methods {
+				opts = append(opts, selOpt{m.id, provT(m.name)})
+				if m.id == prov.AcpAuthMethodID {
+					desc = provT(m.desc)
+				}
+			}
+			provRow(c, p, "auth", sRowSpec{title: provT("settings.providersUi.authenticationMethod"), desc: desc, control: func() {
+				if v, ok := a.sw.rowSelect(c, p, "prov-acp-auth-"+id, cur, opts); ok && v != cur {
+					var val any = v
+					if v == "none" {
+						val, v = nil, ""
+					}
+					patch(map[string]any{"acpAuthMethodId": val}, func(x *api.ProvConfig) { x.AcpAuthMethodID = v })
+				}
+			}})
+		})
+	}
+	signIn := func(text string) {
+		rows = append(rows, func() { provRow(c, p, "signin", sRowSpec{title: provT("settings.providersUi.signIn"), desc: text}) })
+	}
+	// The key is passed to the agent in its own variable: COMMAND_CODE_API_KEY
+	// (Discord: ndemonctur), DEEPSEEK_API_KEY (Discord: ivan_lu), CURSOR_API_KEY,
+	// CODEBUDDY_API_KEY (X: @wsyfree);
+	// without one it uses its own sign-in, which the row says how to do.
+	withKey := func(text string) {
+		rows = append(rows, func() { a.provAPIKeyRow(c, p, st, prov, "", text) })
+	}
+	switch prov.AcpCommand {
+	case "agy":
+		signIn(provT("settings.providersUi.runAgyAcpLoginHint"))
+	case "agy-acp":
+		// The community adapter drives agy's TUI — what Google's FAQ warns about.
+		signIn(provT("settings.providersUi.runAgyLoginHint") + " " + provT("settings.providersUi.agyTermsCaveat"))
+	case "commandcode":
+		withKey(provT("settings.providersUi.runCommandCodeLoginHint"))
+	case "dsh":
+		withKey(provT("settings.providersUi.runDshLoginHint"))
+	case "cursor-agent":
+		withKey(provT("settings.providersUi.runCursorLoginHint"))
+	case "codebuddy":
+		withKey(provT("settings.providersUi.runCodeBuddyLoginHint"))
+	case "claude-code-acp":
+		rows = append(rows, func() {
+			a.provACPSource(c, p, st, prov, provAnthropicCompat, "settings.providersUi.noneUseAnthropicDirectly", "settings.providersUi.usesProviderKeyClaudeCode",
+				"settings.providersUi.runClaudeLoginHint", "settings.providersUi.noCompatibleProvidersAnthropic")
+		})
+	case "codex-acp":
+		rows = append(rows, func() {
+			a.provACPSource(c, p, st, prov, provOpenAICompat, "settings.providersUi.noneUseBuiltinAuth", "settings.providersUi.usesProviderKeyCodex",
+				"settings.providersUi.usesBuiltinCodexAuth", "settings.providersUi.noCompatibleProvidersOpenai")
+		})
+	}
+	if len(rows) > 0 {
+		sGroup(c.Key("connection"), p, provT("settings.providersUi.connection"), func() {
+			for _, row := range rows {
+				row()
+			}
+		})
+	}
+	if prov.AcpCommand != "claude-code-acp" {
+		return
+	}
+	for _, x := range st.compatible(provAnthropicCompat) {
+		if x.ID == prov.AcpAPIProviderID && x.Type != "anthropic" {
+			a.provModelMapping(c, p, st, prov, x)
+		}
+	}
+}
+
+// provACPSource is the provider whose key an agent runs on, or its own sign-in.
+func (a *App) provACPSource(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, types map[string]bool, noneKey, linkedKey, unlinkedKey, emptyKey string) {
+	id := prov.ID
+	list := st.compatible(types)
+	cur := prov.AcpAPIProviderID
+	if cur == "" {
+		cur = "none"
+	}
+	opts := []selOpt{{"none", provT(noneKey)}}
+	for _, x := range list {
+		opts = append(opts, selOpt{x.ID, x.Name})
+	}
+	desc := provT(unlinkedKey)
+	switch {
+	case prov.AcpAPIProviderID != "":
+		desc = provT(linkedKey)
+	case len(list) == 0:
+		desc += " " + provT(emptyKey)
+	}
+	provRow(c, p, "apiprov", sRowSpec{title: provT("settings.providersUi.apiProvider"), desc: desc, control: func() {
+		if v, ok := a.sw.rowSelect(c, p, "prov-acp-api-"+id, cur, opts); ok && v != cur {
+			var val any = v
+			if v == "none" {
+				val, v = nil, ""
+			}
+			a.provPatch(st, id, map[string]any{"acpApiProviderId": val, "acpModelMapping": nil, "models": []string{}}, func(x *api.ProvConfig) {
+				x.AcpAPIProviderID, x.AcpModelMapping, x.Models = v, nil, []string{}
+			}, nil)
+		}
+	}})
+}
+
+// provACPMore are an agent's rows under Advanced.
+func (a *App) provACPMore(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, d *provDef) []func() {
+	if !st.mcpAsked && a.client != nil {
+		st.mcpAsked = true
+		client := a.client
+		go func() {
+			ms, err := client.ProvMCPServers(a.ctx)
+			if err == nil {
+				a.update(func() { st.mcp = ms })
+			}
+		}()
+	}
+	var rows []func()
+	if d != nil {
+		rows = append(rows, func() { a.provACPSelf(c, p, st, prov, d) })
+	}
+	rows = append(rows, func() { a.provAcpEnvRow(c, p, st, prov) }) // settings_providers_acpenv.go
+	if len(st.mcp) > 0 {
+		rows = append(rows, func() { a.provACPServers(c, p, st, prov) })
+	}
+	if cmd := provACPInstall[prov.AcpCommand]; cmd != "" {
+		rows = append(rows, func() {
+			provRow(c, p, "install", sRowSpec{title: provT("settings.providersUi.install"), desc: provT("settings.providersUi.installHint"), below: func() {
+				ui.Row(c.Key("code")).Wrap().Children(func() { provCode(c, p, cmd) })
+			}})
+		})
+	}
+	return rows
+}
+
+// provACPServers are the MCP servers an agent may use.
+func (a *App) provACPServers(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig) {
+	id := prov.ID
+	provRow(c, p, "mcp", sRowSpec{title: provT("settings.providersUi.mcpServers"), below: func() {
+		ui.Row(c.Key("list")).Wrap().Gap(sgIconX).Children(func() {
+			for _, s := range st.mcp {
+				sid, name := s.ID, s.Name
+				if !s.Enabled {
+					name += " · " + provT("settings.providersUi.disabledBadge")
+				}
+				on := slices.Contains(prov.AcpMcpServerIDs, sid)
+				if !sCheckChip(c.Key(sid), p, name, on) {
+					continue
+				}
+				ids := []string{}
+				for _, x := range prov.AcpMcpServerIDs {
+					if x != sid {
+						ids = append(ids, x)
+					}
+				}
+				if !on {
+					ids = append(ids, sid)
+				}
+				a.provPatch(st, id, map[string]any{"acpMcpServerIds": ids}, func(x *api.ProvConfig) { x.AcpMcpServerIDs = ids }, nil)
+			}
+		})
+	}})
+}
+
+// provOwnActs are the heading's buttons of a provider the user added.
+func (a *App) provOwnActs(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, off bool) {
+	if sIconButton(c.Key("delete"), p, siProvTrash2, provT("common.delete"), swControlH, swControlH).Clicked() {
+		st.confirmDelete, st.confirmOpen = prov.ID, true
+	}
+	a.provTestButton(c, p, st, prov, off || st.testing[prov.ID])
+	a.provEnableSwitch(c, p, st, prov)
 }

@@ -20,7 +20,7 @@ func init() {
 		x.shot("ui-hover-dark")
 		tt.Move(1, 1)
 
-		if err := tt.Click("System Default"); err != nil {
+		if err := tt.Click("System default"); err != nil {
 			x.t.Errorf("ui: font combobox: %v", err)
 			return
 		}
@@ -59,7 +59,7 @@ func init() {
 		x.settle(800 * time.Millisecond)
 		x.shot("ui-gtd")
 
-		if err := tt.Click("Add Label"); err != nil {
+		if err := tt.Click("Add label"); err != nil {
 			x.t.Errorf("ui: add label: %v", err)
 			return
 		}

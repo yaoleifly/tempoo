@@ -7,17 +7,29 @@ import SwiftUI
 /// tinted capsules in one list read as confetti (Discord: Alex).
 struct PRBadge: View {
     let pr: HerdrPR
+    /// The number alone, as the Agents list's rows say it: no capsule, and
+    /// one that is settled in the ink of the time beside it.
+    var quiet = false
 
     var body: some View {
-        Text(verbatim: "#\(pr.number)")
-            .font(.caption2.monospacedDigit().weight(.semibold))
-            .lineLimit(1)
-            .fixedSize()
-            .foregroundStyle(tint)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1)
-            .background(Color.primary.opacity(0.06), in: Capsule())
-            .accessibilityLabel(Text(label))
+        if quiet {
+            Text(verbatim: "#\(pr.number)")
+                .font(.footnote.monospacedDigit())
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(pr.state == .open && !pr.draft ? tint : Theme.Text.tertiary)
+                .accessibilityLabel(Text(label))
+        } else {
+            Text(verbatim: "#\(pr.number)")
+                .font(.caption2.monospacedDigit().weight(.semibold))
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(tint)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(Color.primary.opacity(0.06), in: Capsule())
+                .accessibilityLabel(Text(label))
+        }
     }
 
     var tint: Color { Self.tint(pr) }
@@ -55,22 +67,10 @@ struct PRBadge: View {
     }
 }
 
-/// Whether a chat's work is in origin's default branch, beside its title:
-/// an amber branch while its folder holds uncommitted changes or commits
-/// the default branch lacks, a faint merge once it is all in. So a chat
-/// whose changes were never merged, and so never released, doesn't slip by.
-struct LandedMark: View {
-    let landed: HerdrLanded
-
-    var body: some View {
-        let out = landed.state != .landed
-        Image(systemName: out ? "arrow.triangle.branch" : "arrow.triangle.merge")
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(out ? Theme.Status.waiting : PRBadge.merged.opacity(0.6))
-            .accessibilityLabel(Text(Self.summary(landed)))
-    }
-
-    /// What it means, in words: the mark's label, and the row's menu.
+/// Whether a chat's work is in origin's default branch, in words for its
+/// row's menu: so changes that were never merged, and so never released,
+/// can be told apart.
+enum LandedMark {
     static func summary(_ l: HerdrLanded) -> String {
         let base = l.base.isEmpty ? "origin" : l.base
         switch l.state {

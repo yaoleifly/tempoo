@@ -10,68 +10,66 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// The Keybindings section (KeybindingSettings.tsx): the eleven shortcuts,
+// The Keybindings section: every shortcut, grouped by what it acts on,
 // each recorded by clicking its field and pressing the keys, cleared or
-// reset one by one or all at once, and a tips card. The values live in
-// settings.keybindings and are saved with the window's Save, as the
-// renderer's onUpdate does; the main window reads them back (kbSShortcut).
+// reset one by one or all at once. The values live in settings.keybindings;
+// the main window reads them back (kbSShortcut).
 
 func init() { settingsPages["keybindings"] = (*App).settingsKeybindings }
 
-// kbSConfig is one keybindingConfigs entry. key and descKey are empty
-// where the renderer hardcodes the English label (quickChat,
-// searchThreads).
+// kbSConfig is one keybindingConfigs entry; key names its strings.
 type kbSConfig struct {
 	id, key, label, desc string
 	mac, other           string // defaultValue on darwin and elsewhere
 }
 
 var kbSConfigs = []kbSConfig{
-	{"newChatThread", "newChatThread", "New Chat", "Create a new chat", "Cmd+N", "Ctrl+N"},
-	{"newChatWithoutProject", "newChatWithoutProject", "New Chat Without Project", "Start a new chat with no project, whatever the default is", "Cmd+Alt+N", "Ctrl+Alt+N"},
-	{"newLocalChat", "newLocalChat", "New Local Chat", "Start a new chat in the open chat's project, on its own checkout rather than a worktree", "Cmd+Shift+N", "Ctrl+Shift+N"},
-	{"newWindow", "newWindow", "New Window", "Open another Alma window, on a new chat", "Cmd+Alt+Shift+N", "Ctrl+Alt+Shift+N"},
-	{"quickChat", "", "Quick Chat", "Open quick chat overlay window", "Cmd+Shift+Space", "Ctrl+Shift+Space"},
-	{"searchThreads", "", "Open Search", "Open thread search modal", "Cmd+F", "Ctrl+F"},
-	{"sendMessage", "sendMessage", "Send Message", "Send the current message", "Enter", "Enter"},
+	{"newChatThread", "newChatThread", "New chat", "Create a new chat", "Cmd+N", "Ctrl+N"},
+	{"newChatWithoutProject", "newChatWithoutProject", "New chat without project", "Start a new chat with no project, whatever the default is", "Cmd+Alt+N", "Ctrl+Alt+N"},
+	{"newLocalChat", "newLocalChat", "New local chat", "Start a new chat in the open chat's project, on its own checkout rather than a worktree", "Cmd+Shift+N", "Ctrl+Shift+N"},
+	{"newWindow", "newWindow", "New window", "Open another Alma window, on a new chat", "Cmd+Alt+Shift+N", "Ctrl+Alt+Shift+N"},
+	{"quickChat", "quickChat", "Quick chat", "Open quick chat overlay window", "Cmd+Shift+Space", "Ctrl+Shift+Space"},
+	{"searchThreads", "searchThreads", "Open search", "Open thread search modal", "Cmd+F", "Ctrl+F"},
+	{"sendMessage", "sendMessage", "Send message", "Send the current message", "Enter", "Enter"},
 	{"openSettings", "openSettings", "Open Settings", "Open the settings window", "Cmd+,", "Ctrl+,"},
-	{"toggleSidebar", "toggleSidebar", "Toggle Sidebar", "Show or hide the sidebar", "Cmd+B", "Ctrl+B"},
-	{"switchSidebar", "switchSidebar", "Switch Sidebar", "Switch the sidebar between Alma and Herdr", "Cmd+Shift+A", "Ctrl+Shift+A"},
-	{"toggleArtifacts", "toggleArtifacts", "Toggle Workspace Panel", "Open or close the panel with the terminal, changes and preview", "Cmd+Alt+B", "Ctrl+Alt+B"},
-	{"toggleDockFill", "toggleDockFill", "Fill With Workspace Panel", "Let the workspace panel fill the window, or restore it to its width", "Cmd+Alt+F", "Ctrl+Alt+F"},
-	{"toggleTerminal", "toggleTerminal", "Toggle Terminal", "Open the panel on Terminal, or close it", "Cmd+J", "Ctrl+J"},
+	{"toggleSidebar", "toggleSidebar", "Toggle sidebar", "Show or hide the sidebar", "Cmd+B", "Ctrl+B"},
+	{"switchSidebar", "switchSidebar", "Switch sidebar", "Switch the sidebar between Alma and Herdr", "Cmd+Shift+A", "Ctrl+Shift+A"},
+	{"toggleArtifacts", "toggleArtifacts", "Toggle workspace panel", "Open or close the panel with the terminal, changes and preview", "Cmd+Alt+B", "Ctrl+Alt+B"},
+	{"toggleDockFill", "toggleDockFill", "Fill with workspace panel", "Let the workspace panel fill the window, or restore it to its width", "Cmd+Alt+F", "Ctrl+Alt+F"},
+	{"toggleTerminal", "toggleTerminal", "Toggle terminal", "Open the panel on Terminal, or close it", "Cmd+J", "Ctrl+J"},
 	{"toggleDiff", "toggleDiff", "Toggle Changes", "Open the panel on Changes, or close it", "Cmd+D", "Ctrl+D"},
 	{"togglePreview", "togglePreview", "Toggle Preview", "Open the panel on Preview, or close it", "Cmd+Shift+J", "Ctrl+Shift+J"},
-	{"filePicker", "filePicker", "Find File", "Open Files in the workspace panel with the filter focused; Enter opens the first match", "Cmd+P", "Ctrl+P"},
-	{"branchPicker", "branchPicker", "Switch Branch", "Open the workspace's branch picker to find, switch or create a branch", "Cmd+Shift+G", "Ctrl+Shift+G"},
-	{"projectSearch", "projectSearch", "Search in Project", "Search the contents of the chat's workspace", "Cmd+Shift+F", "Ctrl+Shift+F"},
-	{"toggleWhisper", "toggleWhisper", "Toggle Voice Input", "Start or stop voice recording", "Cmd+Shift+V", "Ctrl+Shift+V"},
-	{"nextThread", "nextThread", "Next Thread", "Switch to the next chat thread", "Ctrl+Tab", "Ctrl+Tab"},
-	{"previousThread", "previousThread", "Previous Thread", "Switch to the previous chat thread", "Ctrl+Shift+Tab", "Ctrl+Shift+Tab"},
+	{"filePicker", "filePicker", "Find file", "Open Files in the workspace panel with the filter focused; Enter opens the first match", "Cmd+P", "Ctrl+P"},
+	{"branchPicker", "branchPicker", "Switch branch", "Open the workspace's branch picker to find, switch or create a branch", "Cmd+Shift+G", "Ctrl+Shift+G"},
+	{"projectSearch", "projectSearch", "Search in project", "Search the contents of the chat's workspace", "Cmd+Shift+F", "Ctrl+Shift+F"},
+	{"toggleWhisper", "toggleWhisper", "Toggle voice input", "Start or stop voice recording", "Cmd+Shift+V", "Ctrl+Shift+V"},
+	{"nextThread", "nextThread", "Next thread", "Switch to the next chat thread", "Ctrl+Tab", "Ctrl+Tab"},
+	{"previousThread", "previousThread", "Previous thread", "Switch to the previous chat thread", "Ctrl+Shift+Tab", "Ctrl+Shift+Tab"},
 	{"goBack", "goBack", "Back", "Return to the previous page in history", "Cmd+[", "Ctrl+["},
 	{"goForward", "goForward", "Forward", "Go to the next page in history", "Cmd+]", "Ctrl+]"},
-	{"stashPrompt", "stashPrompt", "Stash Message", "Put the message being written aside, or bring it back", "Cmd+S", "Ctrl+S"},
-	{"commandPalette", "commandPalette", "Command Palette", "Open or close the command palette", "Cmd+K", "Ctrl+K"},
-	{"modelPicker", "modelPicker", "Choose Model", "Open the composer's model menu", "Cmd+Shift+M", "Ctrl+Shift+M"},
-	{"reasoningEffort", "reasoningEffort", "Reasoning Effort", "Step to the next reasoning level", "Cmd+Shift+E", "Ctrl+Shift+E"},
-	{"favoriteThread", "favoriteThread", "Favorite Thread", "Add the open thread to Favorites, or take it out", "Cmd+Shift+P", "Ctrl+Shift+P"},
-	{"themePicker", "themePicker", "Choose Theme", "Try the color themes on the window as you move through them", "Cmd+Alt+A", "Ctrl+Alt+A"},
-	{"cycleTheme", "cycleTheme", "Cycle Theme", "Switch between Light, Dark and System", "Cmd+Alt+Shift+A", "Ctrl+Alt+Shift+A"},
-	{"openInEditor", "openInEditor", "Open in Editor", "Open the chat's workspace in your editor", "Cmd+O", "Ctrl+O"},
-	{"workspacePicker", "workspacePicker", "Select Project", "Open the composer's project picker", "Cmd+Shift+X", "Ctrl+Shift+X"},
-	{"openUsage", "openUsage", "Open Usage", "Open Settings at Usage: tokens and cost", "Cmd+U", "Ctrl+U"},
-	{"copyThreadReference", "copyThreadReference", "Copy Thread Reference", "Copy the open thread as a reference to paste into another chat", "Cmd+Alt+C", "Alt+Shift+C"},
-	{"copyPRNumber", "copyPRNumber", "Copy PR Number", "Copy the number of the open chat's pull request, as #123", "Cmd+Shift+K", "Ctrl+Shift+K"},
-	{"previousWorktree", "previousWorktree", "Previous Worktree", "Start a new chat in the worktree worked in most recently", "Cmd+Shift+L", "Ctrl+Shift+L"},
-	{"focusInput", "focusInput", "Focus Input", "Move the caret into the chat's message box", "Cmd+L", "Ctrl+L"},
-	{"regenerateTitle", "regenerateTitle", "Regenerate Title", "Name the open thread again from its conversation as it stands now", "Cmd+Alt+R", "Ctrl+Alt+R"},
-	{"previousTurn", "previousTurn", "Previous Turn", "Scroll the open thread to the prompt before the one being read", "Cmd+Alt+ArrowUp", "Ctrl+Alt+ArrowUp"},
-	{"nextTurn", "nextTurn", "Next Turn", "Scroll the open thread to the next prompt, or past the last to the end", "Cmd+Alt+ArrowDown", "Ctrl+Alt+ArrowDown"},
-	{"sideChat", "sideChat", "Side Chat", "Ask a side question with the open chat's context, in a pane beside it", "Cmd+Alt+S", "Ctrl+Alt+S"},
-	{"runAction", "runAction", "Run Action", "Run the open project's last action again in the dock's terminal", "Cmd+Shift+R", "Ctrl+Shift+R"},
-	{"settleThread", "settleThread", "Mark Done and Next", "Mark the open conversation Done, an agent chat too, and open the next one; again on a Done one puts it back", "Cmd+Shift+S", "Ctrl+Shift+S"},
-	{"archiveConversation", "archiveConversation", "Archive Conversation", "Archive the open conversation, an agent chat too; again on an archived thread brings it back", "Cmd+Shift+Backspace", "Ctrl+Shift+Backspace"},
-	{"deleteConversation", "deleteConversation", "Delete Conversation", "Delete the open conversation (Undo brings a thread back; an agent chat asks first)", "Cmd+Alt+Backspace", "Ctrl+Alt+Backspace"},
+	{"stashPrompt", "stashPrompt", "Stash message", "Put the message being written aside, or bring it back", "Cmd+S", "Ctrl+S"},
+	{"commandPalette", "commandPalette", "Command palette", "Open or close the command palette", "Cmd+K", "Ctrl+K"},
+	{"modelPicker", "modelPicker", "Choose model", "Open the composer's model menu", "Cmd+Shift+M", "Ctrl+Shift+M"},
+	{"reasoningEffort", "reasoningEffort", "Reasoning effort", "Step to the next reasoning level", "Cmd+Shift+E", "Ctrl+Shift+E"},
+	{"favoriteThread", "favoriteThread", "Favorite thread", "Add the open thread to Favorites, or take it out", "Cmd+Shift+P", "Ctrl+Shift+P"},
+	{"themePicker", "themePicker", "Choose theme", "Try the color themes on the window as you move through them", "Cmd+Alt+A", "Ctrl+Alt+A"},
+	{"cycleTheme", "cycleTheme", "Cycle theme", "Switch between light, dark and system", "Cmd+Alt+Shift+A", "Ctrl+Alt+Shift+A"},
+	{"openInEditor", "openInEditor", "Open in editor", "Open the chat's workspace in your editor", "Cmd+O", "Ctrl+O"},
+	{"workspacePicker", "workspacePicker", "Select project", "Open the composer's project picker", "Cmd+Shift+X", "Ctrl+Shift+X"},
+	{"openUsage", "openUsage", "Open usage", "Open Settings at Usage: tokens and cost", "Cmd+U", "Ctrl+U"},
+	{"copyThreadReference", "copyThreadReference", "Copy thread reference", "Copy the open thread as a reference to paste into another chat", "Cmd+Alt+C", "Alt+Shift+C"},
+	{"copyPRNumber", "copyPRNumber", "Copy PR number", "Copy the number of the open chat's pull request, as #123", "Cmd+Shift+K", "Ctrl+Shift+K"},
+	{"previousWorktree", "previousWorktree", "Previous worktree", "Start a new chat in the worktree worked in most recently", "Cmd+Shift+L", "Ctrl+Shift+L"},
+	{"focusInput", "focusInput", "Focus input", "Move the caret into the chat's message box", "Cmd+L", "Ctrl+L"},
+	{"regenerateTitle", "regenerateTitle", "Regenerate title", "Name the open thread again from its conversation as it stands now", "Cmd+Alt+R", "Ctrl+Alt+R"},
+	{"previousTurn", "previousTurn", "Previous turn", "Scroll the open thread to the prompt before the one being read", "Cmd+Alt+ArrowUp", "Ctrl+Alt+ArrowUp"},
+	{"nextTurn", "nextTurn", "Next turn", "Scroll the open thread to the next prompt, or past the last to the end", "Cmd+Alt+ArrowDown", "Ctrl+Alt+ArrowDown"},
+	{"retryTurn", "retryTurn", "Retry interrupted turn", "Run a turn that was cut off again, going on from the steps it finished", "F5", "F5"},
+	{"sideChat", "sideChat", "Side chat", "Ask a side question with the open chat's context, in a pane beside it", "Cmd+Alt+S", "Ctrl+Alt+S"},
+	{"runAction", "runAction", "Run action", "Run the open project's last action again in the dock's terminal", "Cmd+Shift+R", "Ctrl+Shift+R"},
+	{"settleThread", "settleThread", "Mark done and next", "Mark the open conversation Done, an agent chat too, and open the next one; again on a Done one puts it back", "Cmd+Shift+S", "Ctrl+Shift+S"},
+	{"archiveConversation", "archiveConversation", "Archive conversation", "Archive the open conversation, an agent chat too; again on an archived thread brings it back", "Cmd+Shift+Backspace", "Ctrl+Shift+Backspace"},
+	{"deleteConversation", "deleteConversation", "Delete conversation", "Delete the open conversation (Undo brings a thread back; an agent chat asks first)", "Cmd+Alt+Backspace", "Ctrl+Alt+Backspace"},
 }
 
 // unassignable is whether the binding can be left with no keys: every
@@ -87,10 +85,34 @@ func (k kbSConfig) def() string {
 }
 
 func (k kbSConfig) name() (string, string) {
-	if k.key == "" {
-		return k.label, k.desc
-	}
 	return i18n.T("settings.keybindings."+k.key+".label", k.label), i18n.T("settings.keybindings."+k.key+".description", k.desc)
+}
+
+// kbSGroups is the page's order: the shortcuts by what they act on. Every
+// kbSConfigs entry is in one of them (TestKeybindingGroups).
+var kbSGroups = []struct {
+	key, title string
+	ids        []string
+}{
+	{"chats", "Chats", []string{"newChatThread", "newChatWithoutProject", "newLocalChat", "quickChat", "sideChat", "searchThreads",
+		"nextThread", "previousThread", "favoriteThread", "settleThread", "archiveConversation", "deleteConversation",
+		"regenerateTitle", "copyThreadReference"}},
+	{"writing", "Writing", []string{"sendMessage", "focusInput", "stashPrompt", "modelPicker", "reasoningEffort", "workspacePicker",
+		"toggleWhisper", "previousTurn", "nextTurn", "retryTurn"}},
+	{"project", "Project", []string{"filePicker", "projectSearch", "branchPicker", "previousWorktree", "copyPRNumber", "openInEditor",
+		"runAction"}},
+	{"panels", "Sidebar and panel", []string{"toggleSidebar", "switchSidebar", "toggleArtifacts", "toggleDockFill", "toggleTerminal",
+		"toggleDiff", "togglePreview"}},
+	{"app", "App", []string{"newWindow", "commandPalette", "openSettings", "openUsage", "themePicker", "cycleTheme", "goBack",
+		"goForward"}},
+}
+
+// kbSExplain is the shortcuts whose name doesn't say all they do: their
+// rows keep the description, the others are the name alone.
+var kbSExplain = map[string]bool{
+	"newLocalChat": true, "sideChat": true, "settleThread": true, "archiveConversation": true, "copyThreadReference": true,
+	"stashPrompt": true, "reasoningEffort": true, "previousTurn": true, "nextTurn": true, "retryTurn": true, "previousWorktree": true,
+	"runAction": true, "switchSidebar": true, "toggleArtifacts": true, "toggleDockFill": true, "cycleTheme": true,
 }
 
 // kbSState is the section's state: which field records.
@@ -106,15 +128,20 @@ const kbSRecHold = "kbS-recording"
 func (a *App) settingsKeybindings(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	st := pageState[kbSState](s, "kbS")
-	T := i18n.T
 	conflicts := kbSConflicts(s)
+	byID := make(map[string]kbSConfig, len(kbSConfigs))
+	for _, k := range kbSConfigs {
+		byID[k.id] = k
+	}
 	sgStack(c, func() {
 		// Restore defaults (every binding) is the nav row's ↺.
-		sGroup(c.Key("kbS-shortcuts"), p, T("settings.keybindings.shortcuts", "Shortcuts"), func() {
-			for _, k := range kbSConfigs {
-				a.kbSRow(c.Key("kbS-"+k.id), p, st, k, conflicts[k.id])
-			}
-		})
+		for _, g := range kbSGroups {
+			sGroup(c.Key("kbS-group-"+g.key), p, i18n.T("settings.keybindings.groups."+g.key, g.title), func() {
+				for _, id := range g.ids {
+					a.kbSRow(c.Key("kbS-"+id), p, st, byID[id], conflicts[id])
+				}
+			})
+		}
 		kbSTips(c, p)
 	})
 	hold := s.selState(kbSRecHold)
@@ -190,18 +217,27 @@ func (a *App) kbSResetAll() {
 
 type kbSFieldKey struct{}
 
-// kbSRow is one shortcut as a group row: its name (with a Custom badge
-// when changed) and description on the left, a destructive "Conflicts
-// with …" under them when another action has the same keys; Reset (when
-// changed), the read-only field and Clear (when set) on the right.
-// kbSFieldPadX is the shortcut field's inline padding, either side of its
-// text.
-const kbSFieldPadX = 12
+// kbSAnchor is where a search for a shortcut lands: its row.
+func kbSAnchor(id string) string { return "settings-kb-" + id }
 
+// The shortcut field: its least width, and the padding either side of its
+// text.
+const (
+	kbSFieldW    = 104
+	kbSFieldPadX = 12
+)
+
+// kbSRow is one shortcut as a group row: its name (with a Custom badge
+// when changed) on the left, a destructive "Conflicts with …" under it
+// when another action has the same keys; Reset (when changed), Unassign
+// (while the pointer is on the row) and the field on the right.
 func (a *App) kbSRow(c *ui.Context, p *theme.Palette, st *kbSState, k kbSConfig, conflict string) {
 	s := &a.sw
 	T := i18n.T
 	label, desc := k.name()
+	if !kbSExplain[k.id] {
+		desc = ""
+	}
 	value, custom := kbSValue(s, k)
 	recording := st.recording == k.id
 	spec := sRowSpec{title: label, desc: desc}
@@ -209,7 +245,7 @@ func (a *App) kbSRow(c *ui.Context, p *theme.Palette, st *kbSState, k kbSConfig,
 		// An unassigned row says so in its field; a second badge would repeat it.
 		if value != "" {
 			badge := T("settings.reset.custom", "Custom")
-			spec.badge = func() { sBadge(c, p, badge, p.MutedForeground, p.Muted) }
+			spec.badge = func() { mgBadge(c, p, badge, false) }
 		}
 		spec.reset = func() { a.kbSSet(k.id, k.def()) }
 	}
@@ -219,110 +255,103 @@ func (a *App) kbSRow(c *ui.Context, p *theme.Palette, st *kbSState, k kbSConfig,
 			spec.alert = T("settings.reset.conflictsWith", "Conflicts with {{action}}", "action", name)
 		}
 	}
-	spec.control = func() {
-		ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Shrink(0).Children(func() {
-			shown := value
-			fg := p.Foreground
-			switch {
-			case recording:
-				shown = T("settings.keybindings.pressKeys", "Press keys...")
-			case value == "":
-				shown = T("settings.keybindings.unassigned", "Unassigned")
-				fg = p.MutedForeground
-			}
-			// The field fits its chord ("Cmd+Shift+Space", "Press keys...")
-			// and never narrows below the 104pt the short ones share.
-			f := ui.Box(c.Key("field")).MinWidth(104).Height(swControlH).Shrink(0).Padding(0, kbSFieldPadX).Radius(swCardRadius).
-				Justify(ui.Center).AlignItems(ui.Center).Focusable().Label(label).Value(shown).Cursor(ui.CursorPointer)
-			border := p.Input
-			if conflict != "" {
-				border = p.Destructive.Alpha(0.7)
-			}
-			if p.Dark {
-				f.Background(p.Input.Alpha(0.3))
-			}
-			if recording {
-				border = ui.Hex("#728aaf") // border-blue-500
-				if p.Dark {
-					f.Background(ui.RGBA(55, 69, 99, 0.3)) // dark:bg-blue-900/30
-				} else {
-					f.Background(ui.Hex("#eff6ff")) // bg-blue-50
-				}
-			}
-			focused := f.Focused()
-			if focused {
-				// focus-visible:border-ring ring-[3px] ring-ring/50.
-				border = p.Ring
-				f.InsetShadow(0, 0, 0, 3, p.Ring.Alpha(0.5))
-			}
-			f.Border(1, border).Transition(colorFade(hoverDuration))
-			if f.Clicked() && !recording {
-				st.recording, st.focusSeen = k.id, false
-			}
-			if recording && st.focusSeen && !focused {
-				// onBlur: the focus went elsewhere.
-				st.recording, recording = "", false
-			}
-			if recording {
-				if focused {
-					st.focusSeen = true
-				}
-				f.Focus()
-				// Escape cancels; the field takes it ahead of the window's
-				// Escape (close Settings) and Cmd+S (save), which it records.
-				if f.Shortcut(0, ui.KeyEscape) {
-					st.recording = ""
-				}
-				if f.Shortcut(ui.Cmd, ui.KeyS) {
-					a.kbSSet(k.id, kbSFormat(ui.Cmd, ui.KeyS))
-					st.recording = ""
-				}
-				f.HandleInput(func(ev ui.InputEvent) bool {
-					if ev.Kind != ui.InputKeyDown || st.recording != k.id {
-						return ev.Kind == ui.InputText && st.recording == k.id
-					}
-					switch ev.Key {
-					case ui.KeyUnknown:
-						return true // a modifier alone
-					case ui.KeyEscape:
-						st.recording = ""
-						return true
-					case ui.KeyBackspace, ui.KeyDelete:
-						if k.unassignable() {
-							a.kbSSet(k.id, "")
-						}
-						st.recording = ""
-						return true
-					}
-					v := kbSFormat(ev.Mods, ev.Key)
-					if v == "" {
-						return true
-					}
-					a.kbSSet(k.id, v)
-					st.recording = ""
-					return true
-				})
-			}
-			f.Children(func() {
-				ui.Column(c).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, shown).FontSize(textSm).LineHeight(lhSm).TextColor(fg).NoWrap()
-					if recording && value != "" {
-						// The chord holds its width while recording, so the
-						// field and the reset beside it do not jump.
-						ui.Text(c, value).FontSize(textSm).LineHeight(lhSm).NoWrap().Height(0).Opacity(0)
-					}
-				})
-			})
-			// Unassign keeps its place, so the field does not shift.
-			clear := kbSGhostIcon(c.Key("clear"), p, siKbX, T("settings.keybindings.unassign", "Unassign shortcut"))
-			if value == "" || !k.unassignable() {
-				clear.Opacity(0).IgnoreInput(true)
-			} else if clear.Clicked() {
+	if value != "" && k.unassignable() {
+		spec.acts = func(op float32) {
+			if sItemAct(c.Key("clear"), p, siKbX, T("settings.keybindings.unassign", "Unassign shortcut"), op) {
 				a.kbSSet(k.id, "")
 			}
+		}
+	}
+	spec.control = func() {
+		keys := kbLabel(value)
+		shown := keys
+		fg := p.Foreground
+		switch {
+		case recording:
+			shown = T("settings.keybindings.pressKeys", "Press keys…")
+			fg = p.MutedForeground
+		case value == "":
+			shown = T("settings.keybindings.unassigned", "Unassigned")
+			fg = p.MutedForeground
+		}
+		// The field fits its chord and "Press keys…", and never narrows
+		// below the width the short ones share. It is a pick until it
+		// records, then a place to type.
+		f := ui.Box(c.Key("field")).MinWidth(kbSFieldW).Height(swControlH).Shrink(0).Padding(0, kbSFieldPadX).Radius(swCardRadius).
+			Justify(ui.Center).AlignItems(ui.Center).Focusable().Label(label).Value(shown).Cursor(ui.CursorPointer)
+		focused := f.Focused()
+		bg, border := p.Muted, ui.Transparent
+		switch {
+		case recording:
+			bg, border = ui.Transparent, p.Ring
+			f.InsetShadow(0, 0, 0, 1, p.Ring)
+		case conflict != "":
+			border = p.Destructive.Alpha(0.7)
+		case focused:
+			border = p.Ring
+		case f.Hovered():
+			bg = hoverFill(p)
+		}
+		f.Background(bg).Border(1, border).Transition(colorFade(hoverDuration))
+		if f.Clicked() && !recording {
+			st.recording, st.focusSeen = k.id, false
+		}
+		if recording && st.focusSeen && !focused {
+			// onBlur: the focus went elsewhere.
+			st.recording, recording = "", false
+		}
+		if recording {
+			if focused {
+				st.focusSeen = true
+			}
+			f.Focus()
+			// Escape cancels; the field takes it ahead of the window's
+			// Escape (close Settings) and Cmd+S (save), which it records.
+			if f.Shortcut(0, ui.KeyEscape) {
+				st.recording = ""
+			}
+			if f.Shortcut(ui.Cmd, ui.KeyS) {
+				a.kbSSet(k.id, kbSFormat(ui.Cmd, ui.KeyS))
+				st.recording = ""
+			}
+			f.HandleInput(func(ev ui.InputEvent) bool {
+				if ev.Kind != ui.InputKeyDown || st.recording != k.id {
+					return ev.Kind == ui.InputText && st.recording == k.id
+				}
+				switch ev.Key {
+				case ui.KeyUnknown:
+					return true // a modifier alone
+				case ui.KeyEscape:
+					st.recording = ""
+					return true
+				case ui.KeyBackspace, ui.KeyDelete:
+					if k.unassignable() {
+						a.kbSSet(k.id, "")
+					}
+					st.recording = ""
+					return true
+				}
+				v := kbSFormat(ev.Mods, ev.Key)
+				if v == "" {
+					return true
+				}
+				a.kbSSet(k.id, v)
+				st.recording = ""
+				return true
+			})
+		}
+		f.Children(func() {
+			ui.Column(c).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, shown).FontSize(textSm).LineHeight(lhSm).TextColor(fg).NoWrap()
+				if recording && value != "" {
+					// The chord holds its width while recording, so the
+					// field and the reset beside it do not jump.
+					ui.Text(c, keys).FontSize(textSm).LineHeight(lhSm).NoWrap().Height(0).Opacity(0)
+				}
+			})
 		})
 	}
-	sRowOf(c, p, spec)
+	a2Mark(c, p, kbSAnchor(k.id), sRowOf(c, p, spec))
 }
 
 // kbSSet is handleKeybindingUpdate: settings.keybindings[id] = v in the
@@ -341,40 +370,15 @@ func (a *App) kbSSet(id, v string) {
 	a.sw.set("keybindings", kb)
 }
 
-// kbSGhostIcon is Button variant="ghost" size="sm" around a 13px icon,
-// text-muted-foreground hover:text-foreground: 29.9×26.
-func kbSGhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) ui.Element {
-	b := ui.ButtonBase(c).Size(29.9, 26).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
-	fg := p.MutedForeground
-	if b.Hovered() {
-		fg = p.Foreground
-		b.Background(hoverFill(p))
-	}
-	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() { ui.Icon(c, icon).Size(13, 13).TextColor(fg) })
-}
-
-// kbSTips is the Tips card: a plain card, so it doesn't outshout the list.
+// kbSTips is what the rows don't say themselves, in one quiet paragraph
+// under them.
 func kbSTips(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
-	title, text := p.Foreground, p.MutedForeground
-	sgCardBox(c, p).Padding(sgPadY(), sgCardPadX).Gap(sgFieldY).Children(func() {
-		ui.Text(c, T("settings.keybindings.tips.title", "Tips")).FontSize(13).FontWeight(500).LineHeight(czDenLH()).TextColor(title)
-		ui.Column(c).Gap(sgTextY).Children(func() {
-			for _, k := range [][2]string{
-				{"clickField", "Click on a keybinding field and press the desired key combination"},
-				{"useModifiers", "Use Cmd (⌘) on macOS or Ctrl on Windows/Linux for system shortcuts"},
-				{"escapeToCancel", "Press Escape while recording to cancel"},
-				{"backspaceToClear", "Press Backspace or Delete while recording to clear the shortcut"},
-				{"systemShortcuts", "Some system shortcuts may not be available or may be overridden"},
-			} {
-				ui.Text(c, "• "+T("settings.keybindings.tips."+k[0], k[1])).FontSize(textSm).LineHeight(lhSm).TextColor(text)
-			}
-			// ⌘1–⌘9 are fixed, so they are told here (ux3_jump.go).
-			ui.Text(c, "• "+T("settings.keybindings.tips.jumpToChat", "{{first}}–{{last}} open the first nine chats in the sidebar",
-				"first", ux3Label(1), "last", ux3Label(9))).FontSize(textSm).LineHeight(lhSm).TextColor(text)
-		})
+	ui.Column(c).Padding(0, sgCardPadX).Gap(sgTextY).Children(func() {
+		sDesc(c, p, T("settings.keybindings.tips.record", "Click a shortcut, then press the new keys. Esc cancels, Delete clears it."), 0)
+		// ⌘1–⌘9 are fixed, so they are told here (ux3_jump.go).
+		sDesc(c, p, T("settings.keybindings.tips.jumpToChat", "{{first}} to {{last}} open the first nine chats in the sidebar.",
+			"first", ux3Label(1), "last", ux3Label(9)), 0)
 	})
 }
 

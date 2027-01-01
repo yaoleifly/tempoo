@@ -155,13 +155,15 @@ object ThreadGrouping {
     }
 
     /** One row in a Lead-nested list (depth 0 = top-level, 1..MAX_NEST_DEPTH = child);
-     *  [kids] = how many chats nest right under it in the same list. */
-    data class NestedThread(val thread: ChatThread, val depth: Int, val kids: Int = 0)
+     *  [kids] = how many chats nest right under it in the same list, [isLead] =
+     *  one of them is a Lead's, which "fold a Lead's chats" folds: a routine's
+     *  run you wrote in starts in sight. */
+    data class NestedThread(val thread: ChatThread, val depth: Int, val kids: Int = 0, val isLead: Boolean = false)
 
     const val MAX_NEST_DEPTH = 4
 
-    /** Places each thread whose [ChatThread.leadParentId] is present in [threads]
-     *  right under its Lead parent, indented by depth (cycle-safe). When no thread
+    /** Places each thread whose [ChatThread.nestParentId] is present in [threads]
+     *  right under that chat, indented by depth (cycle-safe). When no thread
      *  nests under another in [threads], the original order is preserved. */
     fun nested(threads: List<ChatThread>): List<NestedThread> {
         if (threads.size <= 1) return threads.map { NestedThread(it, 0) }
@@ -169,7 +171,7 @@ object ThreadGrouping {
         val kidsOf = HashMap<String, MutableList<ChatThread>>()
         val top = ArrayList<ChatThread>(threads.size)
         for (t in threads) {
-            val pid = t.leadParentId
+            val pid = t.nestParentId
             if (pid != null && pid != t.id && pid in shown) {
                 kidsOf.getOrPut(pid) { mutableListOf() }.add(t)
             } else {
@@ -181,8 +183,9 @@ object ThreadGrouping {
         val seen = HashSet<String>(threads.size)
         fun emit(t: ChatThread, depth: Int) {
             if (!seen.add(t.id)) return
-            out.add(NestedThread(t, depth, kidsOf[t.id]?.size ?: 0))
-            kidsOf[t.id]?.forEach { emit(it, minOf(depth + 1, MAX_NEST_DEPTH)) }
+            val kids = kidsOf[t.id].orEmpty()
+            out.add(NestedThread(t, depth, kids.size, kids.any { it.leadParentId == t.id }))
+            kids.forEach { emit(it, minOf(depth + 1, MAX_NEST_DEPTH)) }
         }
         top.forEach { emit(it, 0) }
         threads.forEach { if (it.id !in seen) emit(it, 0) }
@@ -193,13 +196,13 @@ object ThreadGrouping {
      *  sidebar's fold (lead_nest.go): the open chat and the Leads above it
      *  stay, so the page beside the list keeps its row; so do those in
      *  [kept], which wait for you. */
-    fun foldLeads(items: List<NestedThread>, isFolded: (String) -> Boolean, openId: String?, kept: Set<String> = emptySet()): List<NestedThread> {
+    fun foldLeads(items: List<NestedThread>, isFolded: (NestedThread) -> Boolean, openId: String?, kept: Set<String> = emptySet()): List<NestedThread> {
         if (items.none { it.kids > 0 }) return items
         val keep = HashSet<String>()
         if (openId != null) {
             val byId = items.associateBy { it.thread.id }
             var id: String? = openId
-            while (id != null && byId.containsKey(id) && keep.add(id)) id = byId[id]?.thread?.leadParentId
+            while (id != null && byId.containsKey(id) && keep.add(id)) id = byId[id]?.thread?.nestParentId
         }
         keep += kept
         val out = ArrayList<NestedThread>(items.size)
@@ -208,7 +211,7 @@ object ThreadGrouping {
             if (foldedAt >= 0 && it.depth <= foldedAt) foldedAt = -1
             if (foldedAt >= 0 && it.thread.id !in keep) continue
             out.add(it)
-            if (foldedAt < 0 && it.kids > 0 && isFolded(it.thread.id)) foldedAt = it.depth
+            if (foldedAt < 0 && it.kids > 0 && isFolded(it)) foldedAt = it.depth
         }
         return out
     }

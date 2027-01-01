@@ -111,10 +111,17 @@ type Service struct {
 	// a thread that exists, with the body's model ("" none): the status and
 	// answer, or why it stays Node's. nil = Node's.
 	CompactManual func(ctx context.Context, threadID, model string) (status int, answer *jsonx.Object, why string)
+	// SnapshotWidget persists an HTML file + companion local assets into the
+	// local cards store for POST /api/threads/:threadId/send-widget.
+	SnapshotWidget func(ctx context.Context, threadID, existingID, filePath, title, desc string, assets []string) (cardID string, version int, finalTitle, finalDesc, rewrittenHTML string, err error)
 	// GoOwned (B26, ALMA_GO_TURNS=1): a Go turn owns the thread's running
 	// generation (Go writes its rows), so GET /api/threads/:id is served
 	// here while it generates. nil = such a read defers to Node.
 	GoOwned func(threadID string) bool
+	// StopNodeLess stops a Node-less Go turn (MarkLocal) on threadID before
+	// deleting the thread so the turn never keeps streaming or mutating disk
+	// after Node's deleteThreadCore removes the SQLite row. nil = none.
+	StopNodeLess func(threadID string) bool
 	// ShadowGet (contract runs only, ALMA_CT_SHADOW_READS=1) reads Node's
 	// answer to a route, to compare a while-generating read Go served.
 	ShadowGet func(ctx context.Context, path string) (int, []byte, error)
@@ -126,9 +133,18 @@ type Service struct {
 	// manager, for a delete cleaned up in Go while Node is idle. nil = Go
 	// owns no terminals (Node's own die with Node's child).
 	KillThread func(threadID string)
+	// ArchiveForget removes the Markdown archives of chats that leave
+	// Recently Deleted for good, and ArchiveSoon writes a restored chat's
+	// again (package archiver). nil = Node has the archiver.
+	ArchiveForget func(threadIDs ...string)
+	ArchiveSoon   func(threadID string)
 	// ThreadBotAuthor returns the active botAuthor metadata object for an
 	// assistant message inserted into threadID, or nil for default non-room turns.
 	ThreadBotAuthor func(ctx context.Context, threadID string) *jsonx.Object
+	// BotAuthorByID returns the botAuthor metadata object for an explicit botId
+	// (nil for unknown or default Alma). Used when a Bot Room notice speaks as
+	// a specific bot.
+	BotAuthorByID func(ctx context.Context, botID string) *jsonx.Object
 	// Tasks (B51) is go-bridge(b35) op "list": taskManager's records as
 	// JSON.stringify text. nil = GET agent-crew with runs defers.
 	Tasks func(ctx context.Context) (string, error)
@@ -343,10 +359,6 @@ func writeTx(ctx context.Context, db *sql.DB, fn func(tx *sql.Tx) error) error {
 		return errDefer
 	}
 	defer conn.Close()
-	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = ON`); err != nil {
-		return errDefer
-	}
-	defer conn.ExecContext(context.Background(), `PRAGMA foreign_keys = OFF`) //nolint:errcheck
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return errDefer
@@ -560,8 +572,9 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 				return err
 			}
 			// includeCron=true (alma threads --cron): the cron-run threads
-			// too, so a plugin can find their ids (Discord: Lutra.x).
-			if !cron || q["includeCron"] == "true" {
+			// too, so a plugin can find their ids (Discord: Lutra.x). A run
+			// the person wrote in is a chat of theirs: always listed.
+			if !cron || q["includeCron"] == "true" || jsonx.Truthy(metaField(t, "cronFollowUp")) {
 				out = append(out, t)
 			}
 		}

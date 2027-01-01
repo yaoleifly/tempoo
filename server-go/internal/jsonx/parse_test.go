@@ -126,6 +126,116 @@ func TestParseMatchesEncodingJSON(t *testing.T) {
 	}
 }
 
+// TestParseLongStrings: text is read eight bytes at a time and copied in
+// runs, so whatever ends a run stands at every place of a word here.
+func TestParseLongStrings(t *testing.T) {
+	odd := []string{
+		`\n`, `\"`, `\\`, `\u4f60`, `\ud83d\ude00`, `\ud83d`, `\ude00\ud83d`, `\ud83dx`, `\u00e9`, "é", "你好", "😀",
+		"\xff", "\xe4\xbd", "\xf0\x9f\x98", "\x80\x80", "\x01", "\x7f", "\x1f", `\`, `\x`, `\u12`, `"`, "\xed\xa0\x80", "",
+	}
+	for before := 0; before < 20; before++ {
+		for _, a := range odd {
+			for _, b := range odd {
+				for _, between := range []int{0, 1, 7, 8, 9} {
+					checkSame(t, []byte(`{"k":"`+strings.Repeat("a", before)+a+strings.Repeat("b", between)+b+`","n":1}`))
+				}
+			}
+		}
+	}
+}
+
+func TestParseString(t *testing.T) {
+	for _, s := range append([]string{`{"a":"` + strings.Repeat(`x\n`, 3000) + `","b":[1,"\u4f60"]}`}, parseSeeds...) {
+		a, aerr := Parse([]byte(s))
+		b, berr := ParseString(s)
+		if (aerr == nil) != (berr == nil) || (aerr == nil && !sameValue(a, b)) {
+			t.Fatalf("%q: ParseString %v, %v; Parse %v, %v", s, b, berr, a, aerr)
+		}
+	}
+}
+
+// TestParseKeepsNothingOfTheText: a caller may reuse what it parsed from.
+func TestParseKeepsNothingOfTheText(t *testing.T) {
+	in := []byte(`{"key":"plain text","esc":"a\tb","raw":[1.5,"你好"]}`)
+	v, err := Parse(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := string(Marshal(v))
+	for i := range in {
+		in[i] = '#'
+	}
+	if got := string(Marshal(v)); got != want {
+		t.Fatalf("%s after the text was written over, %s before", got, want)
+	}
+}
+
+// TestParseEscapedStringAllocs: a string with escapes costs its own size,
+// not a scratch grown to it by doubling.
+func TestParseEscapedStringAllocs(t *testing.T) {
+	in := `"` + strings.Repeat(`line of output\n`, 4096) + `"`
+	size := testing.Benchmark(func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			if _, err := ParseString(in); err != nil {
+				b.Fatal(err)
+			}
+		}
+	}).AllocedBytesPerOp()
+	if text := int64(4096 * 15); size > text*3/2 {
+		t.Fatalf("%d bytes for a string of %d", size, text)
+	}
+}
+
+func BenchmarkParseEscaped(b *testing.B) {
+	in := []byte(`{"output":"` + strings.Repeat(`\tif err != nil {\n\t\treturn \"x\"\n`, 170) + `"}`)
+	b.SetBytes(int64(len(in)))
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		if _, err := Parse(in); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkParseScreen is a terminal's screen as herdr-core answers it:
+// colour escapes on every line.
+func BenchmarkParseScreen(b *testing.B) {
+	line := `\u001b[38;5;244m\u001b[1m│\u001b[0m some words of an agent's reply, then \u001b[32mgreen\u001b[39m and more text\r\n`
+	in := []byte(`{"id":7,"jsonrpc":"2.0","result":{"text":"` + strings.Repeat(line, 60) + `","cols":160}}`)
+	b.SetBytes(int64(len(in)))
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		if _, err := Parse(in); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// plain against a byte-by-byte look, at every start.
+func TestPlainFindsTheEnd(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	some := []byte{'"', '\\', 0, 0x1f, 0x20, 0x21, 0x23, 0x5b, 0x5d, 0x7f, 0x80, 0xa2, 0xdc, 0xff, 'a', 'b', 'c', 'd', 'e', 'f'}
+	for n := 0; n < 20000; n++ {
+		s := make([]byte, r.Intn(30))
+		for i := range s {
+			s[i] = some[r.Intn(len(some))]
+			if r.Intn(3) > 0 {
+				s[i] = 'x'
+			}
+		}
+		for at := 0; at <= len(s); at++ {
+			end, ascii := at, true
+			for ; end < len(s) && s[end] != '"' && s[end] != '\\' && s[end] >= 0x20; end++ {
+				ascii = ascii && s[end] < 0x80
+			}
+			if e, a := plain(s, at); e != end || a != ascii {
+				t.Fatalf("plain(%q, %d) = %d %v, want %d %v", s, at, e, a, end, ascii)
+			}
+		}
+	}
+}
+
 func FuzzParse(f *testing.F) {
 	for _, s := range parseSeeds {
 		f.Add([]byte(s))

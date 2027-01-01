@@ -201,6 +201,8 @@ var fastTiming = timing{
 	dialStuck:       time.Hour,
 	watchdog:        time.Hour,
 	drainPoll:       5 * time.Millisecond,
+	refusedMin:      20 * time.Millisecond,
+	refusedMax:      time.Hour,
 }
 
 func startClient(t *testing.T, cfg ClientConfig, tm timing) *Client {

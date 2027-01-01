@@ -38,7 +38,9 @@ func lowerName(v any) string { return strings.ToLower(jsonx.TrimJS(strOr(v))) }
 func trimHash(s string) string { return strings.TrimPrefix(s, "#") }
 
 var (
-	paneInErr = lazyre.New(`--pane ([^` + jsS + `]+)`)
+	// The error names the pane inside a `command`: the closing backtick is
+	// not part of it.
+	paneInErr = lazyre.New(`--pane ([^` + jsS + `\x60]+)`)
 	modelRE   = lazyre.New(`^[A-Za-z0-9_./:@\[\]-]+$`)
 	channelRE = NameRE
 )
@@ -114,10 +116,6 @@ func (s *Service) Add(b *jsonx.Object) (*AddResult, error) {
 		}
 		st = &State{ID: newID(), Title: title, CreatedAt: now, UpdatedAt: now, WorkspaceID: sp.WorkspaceID, Cwd: sp.Cwd, Channels: []Channel{{Name: Main}}, Monitor: &Monitor{}, NextSeq: 1}
 		st.Members.Set(&Member{Name: Coordinator, Role: "coordinator", PaneID: pane, Agent: agent, Channels: []string{Main}, JoinedAt: now})
-		s.swarms[st.ID] = st
-		s.order = append(s.order, st.ID)
-		s.posts[st.ID] = []*Post{}
-		s.save(st)
 		adder = st.Members.Get(Coordinator)
 	}
 	res, started, err := s.addMembers(st, adder, b, name, brief, tasks, n)
@@ -178,8 +176,9 @@ type startJob struct {
 	briefSeq  int
 }
 
-// addMembers checks the request and writes the brief and the members; the
-// lock is held.
+// addMembers checks the request and writes the brief and the members; a new
+// swarm is kept only from there on, so a refused first `add` leaves no board
+// behind (X: @ycyc0421). The lock is held.
 func (s *Service) addMembers(st *State, adder *Member, b *jsonx.Object, name, brief string, tasks []string, n int) (*AddResult, []startJob, error) {
 	names := []string{name}
 	if n > 0 {
@@ -263,6 +262,12 @@ func (s *Service) addMembers(st *State, adder *Member, b *jsonx.Object, name, br
 	home := ""
 	if len(channels) > 1 {
 		home = channels[1]
+	}
+	if s.swarms[st.ID] == nil {
+		s.swarms[st.ID] = st
+		s.order = append(s.order, st.ID)
+		s.posts[st.ID] = []*Post{}
+		s.save(st)
 	}
 	now := isoOf(s.now())
 	l := s.liveOf(st.ID)

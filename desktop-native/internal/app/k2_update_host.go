@@ -358,7 +358,7 @@ func (a *App) k2UpdDownload(ctx context.Context) map[string]any {
 	}
 }
 
-// k2UpdInstall is quitAndInstall: "Restart Now" of the About page's
+// k2UpdInstall is quitAndInstall: "Restart now" of the About page's
 // dialog, when an update is staged (on the UI goroutine).
 func (a *App) k2UpdInstall() {
 	u := &aboutUpd
@@ -398,7 +398,7 @@ func k2UpdAsk(a *App, source string) bool {
 		Type:          mygo.MessageQuestion,
 		Message:       "Restart Alma to install the update?",
 		Detail:        "Requested by " + source + ". Running tasks will be interrupted.",
-		Buttons:       []string{"Restart Now", "Later"},
+		Buttons:       []string{"Restart now", "Later"},
 		DefaultButton: 1,
 		CancelButton:  1,
 	})

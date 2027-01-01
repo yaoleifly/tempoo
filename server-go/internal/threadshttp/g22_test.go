@@ -71,7 +71,7 @@ func TestG22DeletedEffectsIdle(t *testing.T) {
 		n++
 		id := "th" + string(rune('a'+n))
 		thread(t, db, id, "T", `{}`)
-		exec(t, db, `UPDATE chat_threads SET workspace_id = ? WHERE id = ?`, ws, id)
+		exec(t, db, `UPDATE chat_threads SET workspace_id = NULLIF(?, '') WHERE id = ?`, ws, id)
 		// For good: a Recently Deleted chat keeps its folder until purged.
 		rec, err := routetest.Do(t, reg, "DELETE", "/api/threads/"+id+"?permanent=1", "")
 		if err != nil || rec.Code != 204 {

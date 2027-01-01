@@ -178,6 +178,8 @@ type textStyle struct {
 	background Color
 	// selection is the highlight of selected text, the theme's when unset.
 	selection Color
+	// flat draws the glyphs without font smoothing (FontSmoothing).
+	flat bool
 }
 
 const (
@@ -197,9 +199,10 @@ const (
 	setBackground
 	setSelection
 	setLang
+	setSmoothing
 
 	// setAll has every bit of textStyle.set.
-	setAll = setLang<<1 - 1
+	setAll = setSmoothing<<1 - 1
 )
 
 // layoutStyle is what lays an element out, of what the view sets on it:
@@ -382,7 +385,9 @@ type node struct {
 	takesText  bool
 	noIME      bool // InputMethod(false)
 	copyData   func(parts []SelectedText) transfer.Data
-	linkURL    string // a Link's destination (LinkTarget), for LinkMenu
+	// selectThrough: Element.SelectThrough (alma patch).
+	selectThrough bool
+	linkURL       string // a Link's destination (LinkTarget), for LinkMenu
 
 	// Content.
 	spans    []Span // of a RichText
@@ -1553,6 +1558,17 @@ func (e *node) LetterSpacing(v float32) *node {
 func (e *node) FontFeatures(features ...string) *node {
 	e.ts.features = strings.Join(features, ",")
 	e.ts.set |= setFeatures
+	return e
+}
+
+// FontSmoothing(false) draws the element's text, and that of the elements
+// inside it, without macOS's font smoothing, which thickens glyphs: as
+// text styled -webkit-font-smoothing: antialiased. It is only paint: the
+// text lays out the same. Systems that do not smooth fonts draw the text
+// as they do. (alma patch)
+func (e *node) FontSmoothing(on bool) *node {
+	e.ts.flat = !on
+	e.ts.set |= setSmoothing
 	return e
 }
 

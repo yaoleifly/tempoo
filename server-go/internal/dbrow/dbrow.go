@@ -157,7 +157,7 @@ func fromDriver(c Col, v any, raw bool) (any, error) {
 			if raw && jsonx.Canonical(x) {
 				return jsonx.Raw(x), nil
 			}
-			p, err := jsonx.Parse([]byte(x))
+			p, err := jsonx.ParseString(x)
 			if err != nil {
 				return nil, httpx.ErrDefer // JSON.parse throws: Node's 500
 			}

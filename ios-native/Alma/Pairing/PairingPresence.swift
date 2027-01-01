@@ -6,6 +6,9 @@
 // `x-alma-tunnel-offline`; any other answer came from the desktop (which
 // turns away a plain request on an E2E pairing with a 403) and means it is
 // there. A LAN pairing is asked for /api/health directly.
+//
+// Since alma-relay 1.10.0 the 502 also says when the desktop is away because
+// the relay turned it down: its sign-in there has run out.
 
 import Foundation
 
@@ -44,6 +47,7 @@ struct MacIdentity: Equatable, Sendable {
 
 enum PairingPresenceProbe {
     static let offlineHeader = "x-alma-tunnel-offline"
+    static let signInHeader = "x-alma-desktop-sign-in"
     static let timeout: TimeInterval = 8
 
     /// The URL the probe asks: the relay's client path for the pairing's
@@ -68,14 +72,22 @@ enum PairingPresenceProbe {
         return (200..<300).contains(status) ? .online : .offline
     }
 
+    /// Whether the relay's own refusal says the desktop's sign-in has run
+    /// out. Only a refusal can: any other answer came from the desktop.
+    static func signInExpired(_ http: HTTPURLResponse?) -> Bool {
+        guard let http, http.statusCode == 502 else { return false }
+        return http.value(forHTTPHeaderField: signInHeader) == "expired"
+    }
+
     static func probe(_ link: PairingLink) async -> PairingPresence? {
         await probeWithIdentity(link).presence
     }
 
     /// The probe, with what a LAN pairing's /api/health said about the
-    /// computer (a relay probe never reaches it, so there is none).
-    static func probeWithIdentity(_ link: PairingLink) async -> (presence: PairingPresence?, identity: MacIdentity?) {
-        guard let url = url(for: link) else { return (nil, nil) }
+    /// computer (a relay probe never reaches it, so there is none), and
+    /// whether the relay says the computer's sign-in there has run out.
+    static func probeWithIdentity(_ link: PairingLink) async -> (presence: PairingPresence?, identity: MacIdentity?, signInExpired: Bool) {
+        guard let url = url(for: link) else { return (nil, nil, false) }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         req.httpMethod = "GET"
         let config = URLSessionConfiguration.ephemeral
@@ -87,9 +99,9 @@ enum PairingPresenceProbe {
             let (data, resp) = try await session.data(for: req)
             let http = resp as? HTTPURLResponse
             let state = classify(e2e: link.e2e, status: http?.statusCode, offlineHeader: http?.value(forHTTPHeaderField: offlineHeader) != nil)
-            return (state, !link.e2e && state == .online ? MacIdentity(healthBody: data) : nil)
+            return (state, !link.e2e && state == .online ? MacIdentity(healthBody: data) : nil, link.e2e && signInExpired(http))
         } catch {
-            return (classify(e2e: link.e2e, status: nil, offlineHeader: false), nil)
+            return (classify(e2e: link.e2e, status: nil, offlineHeader: false), nil, false)
         }
     }
 }

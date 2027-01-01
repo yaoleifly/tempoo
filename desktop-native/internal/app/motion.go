@@ -29,6 +29,9 @@ type presence struct {
 	// resume: it opened again while it was still leaving, so its enter
 	// goes on from where the exit had got to (menuPop).
 	resume bool
+	// inPlace: it opens where a menu stood that opened it, and stands there
+	// at once, without the enter (menuPop).
+	inPlace bool
 }
 
 type presenceKey struct{}
@@ -113,8 +116,14 @@ func (s *presence) radix(panel ui.Element, open bool, dx, dy, ox, oy float32) {
 // opened again on its way out, turns round there instead of jumping to
 // its end or replaying its enter from 0. It returns where the menu is.
 func (s *presence) menuPop(panel ui.Element, open bool, dx, dy, ox, oy float32) float32 {
-	if s.entering && !s.resume {
+	switch {
+	case s.entering && s.inPlace:
+		panel.Jump(menuPopKey{}, 1)
+	case s.entering && !s.resume:
 		panel.Jump(menuPopKey{}, 0)
+	}
+	if s.entering {
+		s.inPlace = false
 	}
 	panel.TransformOrigin(ox, oy)
 	d, target := menuExitDur, float32(0)

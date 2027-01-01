@@ -10,7 +10,7 @@ When one agent isn't enough, Alma has two ways to use several:
 - **Boards**: you have a list of separate tasks. Each card is done by one agent and then waits for your review.
 - **Legion**: you have one big task. A squad splits it up: one member plans, some write code, one reviews.
 
-Both are at the top of the agents sidebar (⌘⇧A on a Mac switches to it).
+Both are icons at the bottom of the agents sidebar, beside Settings (⌘⇧A on a Mac switches to it).
 
 ## Boards
 
@@ -31,7 +31,7 @@ From then on the card moves by itself:
 
 If something is missing, send the card back with a note, and the same agent carries on.
 
-With **Auto-run** on, the top card in To do starts by itself. A new board runs up to 5 cards at once. You can change that in the board's settings, or turn it off so that cards start only when you move them.
+With **Auto-run** on, the top card in To do starts by itself. A new board runs up to 5 cards at once. You can change that in the board's settings, or turn it off so that cards start only when you move them. If cards in one repository get in each other's way, turn on **A Git worktree for each card** under Advanced in the board's settings, and each card works in a worktree and a branch of its own.
 
 ## Legion
 

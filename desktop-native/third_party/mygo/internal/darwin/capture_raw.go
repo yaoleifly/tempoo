@@ -51,9 +51,9 @@ var errRawFormat = errors.New("mygo: snapshot pixels in an unhandled format")
 // rawOffsets is where red, green, blue and alpha sit in a 32-bit pixel of
 // the bitmap info, alpha -1 when the pixel has none.
 func rawOffsets(info uint32) (r, g, b, a int, ok bool) {
-	alpha := info & 0x1f       // kCGBitmapAlphaInfoMask
-	order := info & 0x7000     // kCGBitmapByteOrderMask
-	little := order == 0x2000  // kCGBitmapByteOrder32Little
+	alpha := info & 0x1f      // kCGBitmapAlphaInfoMask
+	order := info & 0x7000    // kCGBitmapByteOrderMask
+	little := order == 0x2000 // kCGBitmapByteOrder32Little
 	if order != 0 && order != 0x2000 && order != 0x4000 {
 		return 0, 0, 0, 0, false
 	}
@@ -135,18 +135,39 @@ func rawFromImage(img id) (*image.RGBA, error) {
 // CapturePageRaw is CapturePageScaled (CapturePage for scale <= 0) as
 // pixels (platform.RawCapturer).
 func (w *window) CapturePageRaw(scale float64, cb func(*image.RGBA, error)) {
+	w.captureRaw(func(width, backing float64) float64 {
+		if scale <= 0 {
+			return 0
+		}
+		return width * scale / backing
+	}, cb)
+}
+
+// CapturePageWithin is CapturePageRaw at most px pixels wide
+// (platform.WithinCapturer). (alma patch)
+func (w *window) CapturePageWithin(px int, cb func(*image.RGBA, error)) {
+	w.captureRaw(func(width, backing float64) float64 {
+		if px <= 0 || float64(px) >= width*backing {
+			return 0
+		}
+		return float64(px) / backing
+	}, cb)
+}
+
+// captureRaw snapshots the page as wide as points says for the web view's
+// width in points and its screen's pixels per point; 0 is as it is shown.
+func (w *window) captureRaw(points func(width, backing float64) float64, cb func(*image.RGBA, error)) {
 	withPool(func() {
-		var conf id
-		if scale > 0 {
-			backing := 1.0
-			if win := send(w.web, "window"); win != 0 {
-				if f := msgFloat(win, sel("backingScaleFactor")); f > 0 {
-					backing = f
-				}
+		backing := 1.0
+		if win := send(w.web, "window"); win != 0 {
+			if f := msgFloat(win, sel("backingScaleFactor")); f > 0 {
+				backing = f
 			}
-			width := msgRect(w.web, sel("bounds")).Size.Width
+		}
+		var conf id
+		if pts := points(msgRect(w.web, sel("bounds")).Size.Width, backing); pts > 0 {
 			conf = autorelease(send(send(class("WKSnapshotConfiguration"), "alloc"), "init"))
-			send(conf, "setSnapshotWidth:", uintptr(msgFloatID(class("NSNumber"), sel("numberWithDouble:"), width*scale/backing)))
+			send(conf, "setSnapshotWidth:", uintptr(msgFloatID(class("NSNumber"), sel("numberWithDouble:"), pts)))
 		}
 		blk := newBlock(func(_ objc.Block, img id, err id) {
 			if err != 0 || img == 0 {

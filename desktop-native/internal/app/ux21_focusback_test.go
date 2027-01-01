@@ -18,7 +18,7 @@ func TestUx21FocusBack(t *testing.T) {
 	a.defaultModel = "p:m"
 	tt := ui.NewTester(a.View, 1200, 800)
 	tt.Frame()
-	r, ok := tt.Find("Attach files")
+	r, ok := tt.Find("Add files and more")
 	if !ok {
 		t.Fatalf("no composer: %v", tt.Texts())
 	}

@@ -88,7 +88,7 @@ export interface SwarmServiceOptions {
     now?: () => number;
 }
 
-const AGENTS = ['claude', 'codex', 'pi'];
+const AGENTS = ['claude', 'codex', 'pi', 'codebuddy'];
 const TICK_MS = 5_000;
 /** A stop held this long ends a turn: chats flip through states as they answer. */
 const SETTLE_MS = 4_000;
@@ -572,9 +572,6 @@ export class SwarmService {
                 monitor: { alerts: 0 },
                 nextSeq: 1,
             };
-            this.swarms.set(s.id, s);
-            this.posts.set(s.id, []);
-            this.save(s);
             found = { s, m: s.members[COORDINATOR] };
         }
         const { s, m: adder } = found;
@@ -606,6 +603,12 @@ export class SwarmService {
             if (c !== MAIN && !s.channels.some(x => x.name === c && !x.archived)) throw new SwarmError(404, 'no_channel', `no channel #${c}; create it first`);
         const channels = [MAIN, ...(asked.length ? asked : liveChannels(s, adder.channels)).filter(c => c !== MAIN)];
         const home = channels.find(c => c !== MAIN);
+        // Kept only once the request stands: a refused first `add` leaves no board behind.
+        if (!this.swarms.has(s.id)) {
+            this.swarms.set(s.id, s);
+            this.posts.set(s.id, []);
+            this.save(s);
+        }
         const now = new Date(this.now()).toISOString();
         const l = this.liveOf(s.id);
 
@@ -670,7 +673,7 @@ export class SwarmService {
                     const msg = err instanceof Error ? err.message : String(err);
                     // A chat that opened but stopped at its trust screen is still a member: its first
                     // message goes once the user answers the screen and the agent waits.
-                    const paneMatch = /--pane (\S+)/.exec(msg);
+                    const paneMatch = /--pane ([^\s`]+)/.exec(msg);
                     if (paneMatch) {
                         m.paneId = paneMatch[1];
                         m.intro = intro;

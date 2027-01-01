@@ -20,6 +20,7 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/lazyre"
+	"github.com/yetone/alma/desktop-native/internal/ledger"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -201,7 +202,23 @@ func botIMVisible(m *api.Message) bool {
 		m.Role() == "user" && msgMetaBool(m, "personalNudge") || recoveryInjected(m) || n4IsSilentReply(m, false) || y1IsHiddenDuplicateReply(m) {
 		return false
 	}
-	return botIMHasBubble(m) || len(botIMHerdrChats(m)) > 0
+	return botIMHasBubble(m) || len(botIMHerdrChats(m)) > 0 || len(botIMWidgets(m)) > 0
+}
+
+// botIMWidgets returns the finished generative-UI widget parts carried by a
+// bot's message (from widgetRenderer or `alma send widget`).
+func botIMWidgets(m *api.Message) []*api.Part {
+	if m == nil || m.Role() != "assistant" {
+		return nil
+	}
+	var out []*api.Part
+	for i := range m.Message.Parts {
+		pt := &m.Message.Parts[i]
+		if msgToolName(pt) == "widgetRenderer" && !bpgStreaming(pt) {
+			out = append(out, pt)
+		}
+	}
+	return out
 }
 
 // botIMHerdrChats is the herdr chats a bot's reply carries cards for: the
@@ -392,7 +409,7 @@ func (a *App) botIMList(c *ui.Context, p *theme.Palette, ts *threadState, msgs [
 	a.botIMLoadEarlier(c, ts, msgs, ls)
 	ls.Key = func(i int) any {
 		if i >= 0 && i < len(rows) {
-			return rows[i].msg.ID
+			return ledger.SendKey(rows[i].msg)
 		}
 		return i
 	}
@@ -419,6 +436,7 @@ func (a *App) botIMList(c *ui.Context, p *theme.Palette, ts *threadState, msgs [
 		el, er = ccwExtra(w, a.ccwMaxW(), botIMPadX, botIMPadX)
 	}
 	list.FillWidth().Grow(1).Padding(9.75, botIMPadX+er, 13, botIMPadX+el)
+	list.FontSmoothing(false) // as the chat list's (mainpane.go)
 }
 
 // botIMPadX is the stream's side padding.
@@ -471,7 +489,7 @@ func (a *App) botIMListState(threadID string) *ui.ListState {
 // sender's avatar and name on a group's head — on the left for a bot, on the
 // right for the user.
 func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *botIMRow, avail float32) {
-	ui.Column(c.Key("im-row-" + r.msg.ID)).Shrink(0).Children(func() {
+	ui.Column(c.Key("im-row-" + ledger.SendKey(r.msg))).Shrink(0).Children(func() {
 		if r.sep != "" {
 			ui.Row(c.Key("im-sep")).Padding(6.5, 0, 6.5, 0).Justify(ui.Center).Children(func() {
 				ui.Text(c, r.sep).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
@@ -499,8 +517,12 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 			}
 			col := ui.Column(c.Key("im-body")).Shrink(1).MinWidth(0).MaxWidthPercent(botIMBodyPct(r))
 			herdrChats := !r.s.self && len(botIMHerdrChats(r.msg)) > 0
+			widgets := []*api.Part(nil)
+			if !r.s.self {
+				widgets = botIMWidgets(r.msg)
+			}
 			named := r.head && !r.s.self && !r.dm && r.s.name != ""
-			if herdrChats || named && r.s.ran != "" {
+			if herdrChats || len(widgets) > 0 || named && r.s.ran != "" {
 				col.AlignItems(ui.Start) // the cards' or the name's width doesn't stretch a short bubble
 			}
 			col.Children(func() {
@@ -517,17 +539,44 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 				if botIMHasBubble(r.msg) {
 					a.botIMBubble(c, p, ts, r, avail)
 				}
+				// What stands under the bubble stands a block's space from it
+				// and from its neighbours (chat_rhythm.go): these bring no
+				// margin of their own.
+				under := func() float32 {
+					if botIMHasBubble(r.msg) {
+						return chatBlock
+					}
+					return 0
+				}()
+				if len(widgets) > 0 {
+					cardW := float32(600)
+					if avail > 0 {
+						w := avail * botIMBodyPct(r) / 100
+						if !r.dm {
+							w -= botIMAvatar + botIMAvatarGap
+						}
+						if w > 0 {
+							cardW = min(w, 680)
+						}
+					}
+					ui.Column(c.Key("im-widgets")).Width(cardW).MaxWidthPercent(100).Margin(under, 0, 0, 0).Gap(chatBlock).Children(func() {
+						for _, pt := range widgets {
+							a.bpGenUI(c, p, r.msg, pt)
+						}
+					})
+					under = chatBlock
+				}
 				// The herdr chats the reply handed work to or points at: their
 				// cards under its bubble, as Alma's chat list puts them under the
 				// reply (n3a_herdrcards.go). The stream hides the tool rows that
 				// print them, so without this the main conversation (Alma's DM)
 				// named a chat no one could open (yetone, 12-22: hc:t1fx).
 				if herdrChats {
-					ui.Column(c.Key("im-herdr")).MinWidth(botIMHerdrW(r, avail)).
+					ui.Column(c.Key("im-herdr")).MinWidth(botIMHerdrW(r, avail)).Margin(under, 0, 0, 0).
 						Children(func() { a.n3aHerdrCards(c, p, r.msg) })
 				}
 				if !r.s.self {
-					a.d6RoutineChip(c, p, r.msg, r.live)
+					a.d6RoutineChip(c, p, r.msg, r.live, chatTight)
 				}
 				a.n3aReactionChips(c, p, r.msg, r.s.self) // n3a_reactions.go
 			})
@@ -568,7 +617,7 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 			rad[3] = botIMTailR // bottom left, toward the avatar
 		}
 	}
-	bubble := ui.Column(c.Key("im-bubble")).Padding(8, 12).Gap(6).Radius(rad[0], rad[1], rad[2], rad[3]).
+	bubble := ui.Column(c.Key("im-bubble")).Padding(8, 12).Gap(chatBlock).Radius(rad[0], rad[1], rad[2], rad[3]).
 		Background(bg).Clip()
 	// The bubble hugs its own content. Stretched across the body column, a
 	// group's first bubble took the sender's name line's width, so "了" from
@@ -604,6 +653,7 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 		if v, ok := r.msg.Voice(); ok {
 			ui.Row(c.Key("vc")).Children(func() { a.vcCapsule(c, p, r.msg, v, r.s.self) })
 		}
+		drawn := false // a part above, which a heading stands off from
 		renderWords := func(partIdx int, raw string) {
 			// A reply's "\n\n" at its end drew two blank lines at the
 			// bubble's foot.
@@ -619,9 +669,15 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 				switch {
 				case txt == "":
 				case !r.s.self && botIMMarkdownRe.MatchString(txt):
-					a.botIMMarkdownText(c, p, txt)
+					top := float32(0)
+					if drawn {
+						top = chatHeadPad(txt)
+					}
+					a.botIMMarkdownText(c, p, "im-md-"+strconv.Itoa(partIdx)+"-"+strconv.Itoa(j), txt, top)
+					drawn = true
 				default:
 					a.botIMText(c, p, txt, fg, r.s.self)
+					drawn = true
 				}
 			}
 		}
@@ -646,9 +702,11 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 					if !draw {
 						continue
 					}
+					drawn = true
 					a.msgImageFit(c, p, ts, u, name, imgMaxW, maxH, botIMImgR, false)
 					continue
 				}
+				drawn = true
 				a.botIMFile(c, p, pt, fg, r.s.self)
 			default:
 				if res := botIMCompletionText(pt); botIMShowsText(res) && !strings.Contains(seenText.String(), strings.TrimSpace(res)) {
@@ -702,6 +760,9 @@ func botIMBodyPct(r *botIMRow) float32 {
 	if r.s.self {
 		return botIMMaxPct
 	}
+	if len(botIMWidgets(r.msg)) > 0 {
+		return 92
+	}
 	for i := range r.msg.Message.Parts {
 		pt := &r.msg.Message.Parts[i]
 		txt := ""
@@ -726,8 +787,10 @@ type botIMMd struct {
 var botIMMds = map[*App]*botIMMd{}
 
 // botIMMarkdownText is a bot's Markdown text in its bubble: Alma's prose,
-// at the bubble's 14px and 1.5, tables scrolling inside the bubble.
-func (a *App) botIMMarkdownText(c *ui.Context, p *theme.Palette, text string) {
+// at the bubble's 14px and 1.5, tables scrolling inside the bubble. key is
+// its own within the bubble, as a reply can hold several texts; top is the
+// space it adds above itself.
+func (a *App) botIMMarkdownText(c *ui.Context, p *theme.Palette, key, text string, top float32) {
 	s := a.msgMarkdown(p)
 	m := botIMMds[a]
 	if m == nil {
@@ -748,10 +811,10 @@ func (a *App) botIMMarkdownText(c *ui.Context, p *theme.Palette, text string) {
 		th.NestedListIndent *= k
 		th.NestedListSpacing *= k
 		th.FontSize, th.LineHeight = botIMTextSize, botIMTextLH
-		th.Text = p.Foreground
+		th.Text, th.Marker, th.QuoteText = p.Foreground, p.Foreground, p.Foreground
 		m.o.Theme = &th
 	}
-	ui.Column(c.Key("im-md")).MinWidth(0).Shrink(1).Children(func() {
+	ui.Column(c.Key(key)).Margin(top, 0, 0, 0).MinWidth(0).Shrink(1).Children(func() {
 		markdown.View(c, strings.TrimSpace(text), &m.o)
 	})
 }

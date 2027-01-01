@@ -84,6 +84,15 @@ var extraRestartFlags = map[string]flagTable{
 		dropBool:  []string{"-c", "--continue", "--fork-session"},
 		dropValue: []string{"-s", "--session-id", "-p", "--single", "--prompt-file", "--prompt-json"},
 	},
+	"codebuddy": {
+		value: []string{"--model", "--effort", "--permission-mode", "--permission-mode-before-plan", "--subagent-permission-mode", "--context-window", "--autocompact",
+			"--append-system-prompt", "--system-prompt", "--system-prompt-file", "--prompt-vars-file", "--settings", "--setting-sources", "--agent", "--agents", "--tools",
+			"--tool-mode", "--text-to-image-model", "--image-to-image-model", "--channels", "--max-turns", "--port", "--host"},
+		variadic:  []string{"--add-dir", "--mcp-config", "--allowedTools", "--disallowedTools", "--plugin-dir", "-H", "--header"},
+		boolean:   []string{"-y", "--dangerously-skip-permissions", "--verbose", "--ide", "--strict-mcp-config", "--brief", "--multitask", "--swarm"},
+		dropBool:  []string{"-c", "--continue", "-p", "--print", "--fork-session", "--resume-create-missing", "--worktree", "-w"},
+		dropValue: []string{"--session-id", "--worktree-branch"},
+	},
 	"devin": {
 		value:     []string{"--model", "--permission-mode", "--config", "--process-model", "--verbosity", "--respect-workspace-trust"},
 		boolean:   []string{"--sandbox", "--cloud"},
@@ -139,6 +148,10 @@ func programAt(agent string, argv []string) int {
 }
 
 func isResumable(agent string) bool { _, ok := restartFlags[agent]; return ok }
+
+// canRestart is whether an agent is started again in its pane on the session
+// it has: a CodeBuddy too, whose chats can't be slept or archived yet.
+func canRestart(agent string) bool { return isResumable(agent) || agent == "codebuddy" }
 
 // keptFlags is the command line's flags but the session it opened and a
 // first prompt.
@@ -464,7 +477,7 @@ func (h *hubSession) restartAgentWithOptions(paneID, thenPrompt, fallbackAgent, 
 			}
 			return "", rpcErr("unsupported_agent", name+" does not support per-pane permission modes")
 		}
-	} else if agentPtr == nil || !isResumable(*agentPtr) {
+	} else if agentPtr == nil || !canRestart(*agentPtr) {
 		name := "this agent"
 		if agentPtr != nil {
 			name = *agentPtr

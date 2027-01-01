@@ -15,6 +15,7 @@ import {
     ACP_BACKGROUND_NOTICE_PREFIX,
     agentTakesSystemPromptAppend,
     appliedSystemPrompt,
+    CODEX_EPHEMERAL_META,
     extractTrailingAcpNotices,
     installAcpSystemPrompt,
     RESEND_INTERVAL_MS,
@@ -55,7 +56,7 @@ process.stdin.on('data', d => {
                     protocolVersion: 1,
                     agentCapabilities: {
                         loadSession: true,
-                        sessionCapabilities: { resume: {}, ...(std ? { systemPrompt: {} } : {}), ...(process.env.FAKE_CLOSE === '1' ? { close: {} } : {}) },
+                        sessionCapabilities: { resume: {}, ...(std ? { systemPrompt: {} } : {}), ...(process.env.FAKE_CLOSE === '1' ? { close: {} } : {}), ...(process.env.FAKE_EPHEMERAL === '1' ? { _meta: { ephemeral: {} } } : {}) },
                         ...(append ? { _meta: { antigravity: { systemPrompt: { append: true } } } } : {}),
                     },
                     agentInfo: { name, version: '1.0.0' },
@@ -128,13 +129,13 @@ function promptTexts(i: number): string[] {
     return (p.params.prompt as Array<{ text?: string }>).map(b => b.text ?? '');
 }
 
-async function makeModel(env: Record<string, string>, opts: { now?: () => number } = {}) {
+async function makeModel(env: Record<string, string>, { _meta, ...opts }: { now?: () => number; _meta?: Record<string, unknown> } = {}) {
     const { createACPProvider } = await loadAcpSdk();
     const provider = createACPProvider({
         command: process.execPath,
         args: [agentPath],
         env: { FAKE_LOG: logPath, ...env },
-        session: { cwd: dir, mcpServers: [{ name: 'alma', command: 'node', args: ['x.js'], env: [] }] },
+        session: { cwd: dir, mcpServers: [{ name: 'alma', command: 'node', args: ['x.js'], env: [] }], ...(_meta ? { _meta } : {}) },
         persistSession: true,
     } as Parameters<typeof createACPProvider>[0]);
     const model = provider.languageModel() as unknown as {
@@ -389,6 +390,27 @@ describe('installAcpSystemPrompt with the real provider', () => {
         expect(live.currentModelId).toBe('picked');
         expect(sent('session/set_model')).toHaveLength(0);
         expect(promptTexts(0)).toEqual(['question']);
+    });
+
+    it('sends a Codex session it does not save no changed prompt, which Codex would refuse', async () => {
+        const run = async (env: Record<string, string>) => {
+            writeFileSync(logPath, '');
+            let now = 1_000_000;
+            const model = await makeModel(
+                { FAKE_STD: '1', FAKE_NAME: '@agentclientprotocol/codex-acp', ...env },
+                { now: () => now, _meta: CODEX_EPHEMERAL_META }
+            );
+            await turn(model, 'Monday', 'one');
+            now += RESEND_INTERVAL_MS;
+            await turn(model, 'Tuesday', 'two');
+            expect(sent('session/new')).toHaveLength(1);
+            expect(sent('session/new')[0].params._meta).toEqual({ codex: { ephemeral: true } });
+            expect(promptTexts(1)).toEqual(['two']);
+            return sent('session/resume').length;
+        };
+        expect(await run({ FAKE_EPHEMERAL: '1' })).toBe(0);
+        // An adapter before 2.17 saved it: resumed as any other.
+        expect(await run({})).toBe(1);
     });
 
     it('keeps a Codex session with conversation history across later turns', async () => {

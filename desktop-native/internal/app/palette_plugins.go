@@ -15,7 +15,7 @@ import (
 )
 
 func palPluginsHeading() string {
-	return i18n.T("commandPalette.group.plugins", "Plugin Commands")
+	return i18n.T("commandPalette.group.plugins", "Plugin commands")
 }
 
 // palPluginTitle is the command's name: its title, else its id.

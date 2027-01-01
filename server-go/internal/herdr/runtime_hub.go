@@ -26,9 +26,11 @@ type RuntimeHubOptions struct {
 	// Host is macDisplayName() (nil: null).
 	Host func() any
 	// Follows is !!options.onTaskStopped; FollowerOf is options.followerOf
-	// (nil, or "" with ok false: null).
-	Follows    bool
-	FollowerOf func(thread string) (string, bool)
+	// (nil, or "" with ok false: null). FollowerMeta, when set, also returns
+	// the owning Bot ID and Bot Room thread ID for non-default Bots.
+	Follows      bool
+	FollowerOf   func(thread string) (string, bool)
+	FollowerMeta func(thread string) (follower, botID, roomThreadID string, ok bool)
 	// TurnAttachments is options.turnAttachments (nil: has false);
 	// message nil is undefined.
 	TurnAttachments func(thread string, message *string) (any, error)
@@ -135,15 +137,16 @@ func (r *Runtime) hubOp(o RuntimeHubOptions, op string, b *jsonx.Object) (*jsonx
 			}
 			watch.Set(k, s)
 		}
-		// G141: followOptions', when the follow gave them.
-		for _, k := range []string{"nudgeMs", "maxNudges", "projectId"} {
+		// G141: followOptions', when the follow gave them, plus bot/room/account metadata.
+		for _, k := range []string{"nudgeMs", "maxNudges", "projectId", "botId", "roomThreadId", "account"} {
 			v, has := w.Get(k)
 			if !has {
 				continue
 			}
 			_, isNum := v.(float64)
 			_, isStr := v.(string)
-			if (k == "projectId" && !isStr) || (k != "projectId" && !isNum) {
+			isStrKey := k == "projectId" || k == "botId" || k == "roomThreadId" || k == "account"
+			if (isStrKey && !isStr) || (!isStrKey && !isNum) {
 				return nil, errBadBridge
 			}
 			watch.Set(k, v)
@@ -163,12 +166,26 @@ func (r *Runtime) hubOp(o RuntimeHubOptions, op string, b *jsonx.Object) (*jsonx
 			return nil, errBadBridge
 		}
 		var follower any
-		if thread != "" && o.Follows && o.FollowerOf != nil {
-			if f, ok := o.FollowerOf(thread); ok {
-				follower = f
+		var botID, roomThreadID string
+		if thread != "" && o.Follows {
+			if o.FollowerMeta != nil {
+				if f, bID, rID, ok := o.FollowerMeta(thread); ok {
+					follower, botID, roomThreadID = f, bID, rID
+				}
+			} else if o.FollowerOf != nil {
+				if f, ok := o.FollowerOf(thread); ok {
+					follower = f
+				}
 			}
 		}
-		return found("stops", o.Follows, "follower", follower), nil
+		out := found("stops", o.Follows, "follower", follower)
+		if botID != "" {
+			out.Set("botId", botID)
+		}
+		if roomThreadID != "" {
+			out.Set("roomThreadId", roomThreadID)
+		}
+		return out, nil
 	case "attachments":
 		thread, ok := str("thread")
 		var message *string

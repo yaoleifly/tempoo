@@ -77,14 +77,14 @@ func TestF1ComposerMore(t *testing.T) {
 	if _, ok := tt.Find("Keep this thread working"); ok {
 		t.Errorf("Keep this thread working is still in the toolbar")
 	}
-	for _, k := range []string{"Attach files", "More options", "Send Message"} {
+	for _, k := range []string{"Add files and more", "Send message"} {
 		if _, ok := tt.Find(k); !ok {
 			t.Errorf("no %q in the toolbar: %q", k, tt.Texts())
 		}
 	}
 	open := func() {
 		t.Helper()
-		if err := tt.Click("More options"); err != nil {
+		if err := tt.Click("Add files and more"); err != nil {
 			t.Fatalf("more: %v", err)
 		}
 		tt.Advance(300 * time.Millisecond)
@@ -111,7 +111,7 @@ func TestF1ComposerMore(t *testing.T) {
 	rfFrames(tt, 5)
 	// A second press on the trigger closes the menu again.
 	open()
-	if err := tt.Click("More options"); err != nil {
+	if err := tt.Click("Add files and more"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)

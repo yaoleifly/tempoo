@@ -312,6 +312,12 @@ type engine struct {
 	texts        []*state
 	selection    textSelection
 	focusVisible bool
+	// alma patch: copyOnSelect copies a selection as the pointer that made
+	// it lets go (Context.CopyOnSelect); through is the element of a
+	// paragraph a press went down on that lets selections start on it
+	// (Element.SelectThrough), 0 for none.
+	copyOnSelect bool
+	through      uint64
 	// keys are the keys pressed since the last frame, for its shortcuts;
 	// retried, keys no shortcut of the frame they came to took, which the
 	// shortcuts that frame built take in the next one; unrouted, those
@@ -636,6 +642,7 @@ func (rt *engine) runFrame() {
 	rt.repeatBarHold(now)  // alma patch
 	rt.stepAutoscroll(now) // alma patch
 	rt.scrollTextSelection()
+	rt.scrollEditorDrag(now) // alma patch
 	if rt.listDrag != nil {
 		rt.listDrag(rt)
 	}
@@ -1353,6 +1360,7 @@ func (rt *engine) commitElement(e *node, clip Rect, hidden bool) {
 	s.role = e.role
 	s.input, s.caret, s.takesText, s.noIME = e.inputFn, e.caret, e.takesText, e.noIME
 	s.copyData = e.copyData
+	s.selectThrough = e.selectThrough
 	s.linkURL = e.linkURL
 	if s.textClient != e.textClient {
 		if s.textAdapter != nil {

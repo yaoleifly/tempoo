@@ -9,7 +9,7 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// provCustomDlg is the "Add Custom Provider" dialog's form.
+// provCustomDlg is the "Add custom provider" dialog's form.
 type provCustomDlg struct {
 	open                     bool
 	pres                     presence
@@ -17,9 +17,10 @@ type provCustomDlg struct {
 	apiFormat, headers, icon string
 	maxTokens, async         bool
 	busy                     bool
+	more                     bool // Advanced is open
 }
 
-// provACPDlg is the "Add Custom ACP Provider" dialog's form.
+// provACPDlg is the "Add custom ACP provider" dialog's form.
 type provACPDlg struct {
 	open            bool
 	pres            presence
@@ -69,10 +70,10 @@ func (a *App) provDialog(c *ui.Context, p *theme.Palette, key string, pres *pres
 					ui.Scroll(c.Key("panel-scroll")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
 						ui.Column(c).Children(func() {
 							// DialogHeader: px-5 pt-5 pb-3 space-y-1.5.
-							ui.Column(c.Key("hdr")).Padding(sgDialogPad, sgDialogPad, sgListItemPad, sgDialogPad).Gap(sgTight).Children(title)
+							ui.Column(c.Key("hdr")).Padding(sgDialogPad, sgDialogPad, sgDialogGap, sgDialogPad).Gap(sgTight).Children(title)
 							body()
 							// DialogFooter: px-5 pb-5 pt-3, justify-end space-x-2.
-							ui.Row(c.Key("ftr")).Padding(sgListItemPad, sgDialogPad, sgDialogPad, sgDialogPad).Gap(sgIconX).Justify(ui.End).AlignItems(ui.Center).Children(footer)
+							ui.Row(c.Key("ftr")).Padding(sgDialogGap, sgDialogPad, sgDialogPad, sgDialogPad).Gap(sgIconX).Justify(ui.End).AlignItems(ui.Center).Children(footer)
 						})
 					})
 				})
@@ -86,19 +87,9 @@ func (a *App) provDialog(c *ui.Context, p *theme.Palette, key string, pres *pres
 	})
 }
 
-// provDialogTitle is DialogTitle: text-base font-medium leading-none
-// tracking-tight text-gray-700.
-func provDialogTitle(c *ui.Context, p *theme.Palette, icon *ui.SVG, s string) {
-	col := ui.Hex("#364153")
-	if p.Dark {
-		col = ui.Hex("#e5e7eb")
-	}
-	ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-		if icon != nil {
-			ui.Icon(c, icon).Size(16.25, 16.25).Shrink(0).TextColor(col)
-		}
-		ui.Text(c, s).FontSize(textBody).FontWeight(500).LineHeight(1).LetterSpacing(-0.325).TextColor(col)
-	})
+// provDialogTitle is a dialog's title.
+func provDialogTitle(c *ui.Context, p *theme.Palette, s string) {
+	sDlgTitle(c, p, s)
 }
 
 // provDialogDesc is DialogDescription: text-sm text-gray-500.
@@ -147,7 +138,8 @@ func (a *App) provOpenCustomDialog(st *provState) {
 	st.custom.open = true
 }
 
-// provCustomDialog is the Add Custom Provider dialog.
+// provCustomDialog is the dialog for a provider with an address of its own:
+// what it is called, where it is and its key; the rest is under Advanced.
 func (a *App) provCustomDialog(c *ui.Context, p *theme.Palette, st *provState) {
 	d := &st.custom
 	if d.apiFormat == "" {
@@ -159,51 +151,49 @@ func (a *App) provCustomDialog(c *ui.Context, p *theme.Palette, st *provState) {
 			fn()
 		})
 	}
-	hint := func(s string) {
-		ui.Text(c, s).Margin(sgTight, 0, 0, 0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-	}
 	a.provDialog(c, p, "prov-custom-dialog", &d.pres, &d.open, 364, func() {
-		provDialogTitle(c, p, nil, provT("settings.providersUi.addCustomProvider"))
+		provDialogTitle(c, p, provT("settings.providersUi.addCustomProvider"))
 	}, func() {
-		ui.Column(c.Key("body")).Padding(0, sgDialogPad, sgDialogPad, sgDialogPad).Gap(sgStackY).Children(func() {
+		ui.Column(c.Key("body")).Padding(0, sgDialogPad).Gap(sgStackY).Children(func() {
 			field("name", provT("settings.providersUi.providerName"), func() {
-				provInput(c.Key("cd-name"), p, &d.name, provT("settings.providersUi.myCustomProviderPlaceholder")).Radius(radiusMd)
-			})
-			provPickField(c, p, "icon", provT("settings.providersUi.icon"), func() {
-				if v, ok := a.provIconPicker(c, p, st, "custom-dialog", d.icon, false); ok {
-					d.icon = v
-				}
-				hint(provT("settings.providersUi.iconPickHint"))
+				provInput(c.Key("cd-name"), p, &d.name, provT("settings.providersUi.myCustomProviderPlaceholder"))
 			})
 			field("base", provT("settings.providersUi.baseUrl"), func() {
-				provInput(c.Key("cd-base"), p, &d.baseURL, "https://api.example.com/v1").Radius(radiusMd)
-				provVersionHint(c, p, d.baseURL)
+				provInput(c.Key("cd-base"), p, &d.baseURL, "https://api.example.com/v1")
+				if s := provVersionHint(d.baseURL); s != "" {
+					sHint(c.Key("version"), p, s, sgTight)
+				}
 			})
-			ui.Column(c.Key("key")).Children(func() {
-				ui.RichText(c).Margin(0, 0, provFieldGap, 0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Children(func() {
-					ui.Text(c, provT("settings.providersUi.apiKey")).FontWeight(500)
-					ui.Text(c, " ("+i18n.T("common.optional", "optional")+")").TextColor(p.MutedForeground)
-				})
-				provInput(c.Key("cd-key"), p, &d.apiKey, "your-api-key").Radius(radiusMd).Password()
+			field("key", provT("settings.providersUi.apiKey"), func() {
+				provInput(c.Key("cd-key"), p, &d.apiKey, i18n.T("common.optional", "optional")).Password()
 			})
 			field("format", provT("settings.providersUi.apiFormat"), func() {
 				if v, ok := a.provFitSelect(c, p, "prov-cd-format", d.apiFormat, provAPIFormats); ok {
 					d.apiFormat = v
 				}
-				hint(provT("settings.providersUi.apiFormatHint"))
+			})
+			if sFoldLabel(c.Key("cd-more"), p, i18n.T("settings.advanced.title", "Advanced"), d.more, 0) {
+				d.more = !d.more
+			}
+			if !d.more {
+				return
+			}
+			ui.Row(c.Key("icon")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgStackY).Children(func() {
+				ui.Text(c, provT("settings.providersUi.icon")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
+				if v, ok := a.provIconPicker(c, p, st, "custom-dialog", d.icon, false); ok {
+					d.icon = v
+				}
 			})
 			if d.apiFormat == "openai-chat" {
 				if provSwitchRow(c.Key("maxtok"), p, provT("settings.providersUi.useMaxCompletionTokens"), provT("settings.providersUi.maxCompletionTokensHint"), d.maxTokens, false) {
 					d.maxTokens = !d.maxTokens
 				}
 			}
-			if provSwitchRow(c.Key("async"), p, provT("settings.providersUi.asyncImageGeneration"), provT("settings.providersUi.asyncImageGenerationHint"), d.async, true) {
+			if provSwitchRow(c.Key("async"), p, provT("settings.providersUi.asyncImageGeneration"), provT("settings.providersUi.asyncImageGenerationHint"), d.async, false) {
 				d.async = !d.async
 			}
-			ui.Column(c.Key("headers")).Margin(0, 0, sgIconX, 0).Children(func() {
-				provLabel(c, p, provT("settings.providersUi.customHeadersJson"))
-				provTextarea(c.Key("cd-headers"), p, &d.headers, "{\n  \"User-Agent\": \"claude-code/0.1.0\"\n}", 5, 12, true).Radius(radiusMd)
-				hint(provT("settings.providersUi.customHeadersHint"))
+			field("headers", provT("settings.providersUi.customHeadersJson"), func() {
+				provTextarea(c.Key("cd-headers"), p, &d.headers, "{\n  \"User-Agent\": \"claude-code/0.1.0\"\n}", 5, 12, true)
 			})
 		})
 	}, func() {
@@ -248,7 +238,7 @@ func (a *App) provCreateCustom(st *provState) {
 		a.update(func() {
 			d.busy = false
 			if err != nil {
-				a.showError(err.Error())
+				a.showError(d6ErrText(err))
 				return
 			}
 			a.gb1Track("provider_custom_added", map[string]any{"provider_name": body["name"]}) // gb1_analytics.go
@@ -262,41 +252,39 @@ func (a *App) provCreateCustom(st *provState) {
 	}()
 }
 
-// provACPDialog is the Add Custom ACP Provider dialog.
+// provACPDialog is the dialog for an agent started by a command.
 func (a *App) provACPDialog(c *ui.Context, p *theme.Palette, st *provState) {
 	d := &st.acpDlg
-	hint := func(s string) {
-		ui.Text(c, s).Margin(sgTight, 0, 0, 0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+	field := func(key, label, hint string, fn func()) {
+		ui.Column(c.Key(key)).Children(func() {
+			provLabel(c, p, label)
+			fn()
+			if hint != "" {
+				sHint(c, p, hint, sgTight)
+			}
+		})
 	}
 	a.provDialog(c, p, "prov-acp-dialog", &d.pres, &d.open, 364, func() {
-		provDialogTitle(c, p, siProvTerminal, provT("settings.providersUi.addCustomAcpProvider"))
+		provDialogTitle(c, p, provT("settings.providersUi.addCustomAcpProvider"))
 	}, func() {
-		ui.Column(c.Key("body")).Padding(0, sgDialogPad, sgDialogPad, sgDialogPad).Gap(sgStackY).Children(func() {
-			ui.Column(c.Key("name")).Children(func() {
-				provLabel(c, p, provT("settings.providersUi.providerName"))
-				provInput(c.Key("ad-name"), p, &d.name, provT("settings.providersUi.myCustomAcpProviderPlaceholder")).Radius(radiusMd)
+		ui.Column(c.Key("body")).Padding(0, sgDialogPad).Gap(sgStackY).Children(func() {
+			field("name", provT("settings.providersUi.providerName"), "", func() {
+				provInput(c.Key("ad-name"), p, &d.name, provT("settings.providersUi.myCustomAcpProviderPlaceholder"))
 			})
-			ui.Column(c.Key("cmd")).Children(func() {
-				provLabel(c, p, provT("settings.providersUi.command"))
-				provInput(c.Key("ad-cmd"), p, &d.cmd, provT("settings.providersUi.commandPlaceholder")).Radius(radiusMd)
-				hint(provT("settings.providersUi.cliCommandHint"))
+			field("cmd", provT("settings.providersUi.command"), "", func() {
+				provInput(c.Key("ad-cmd"), p, &d.cmd, provT("settings.providersUi.commandPlaceholder"))
 			})
-			ui.Column(c.Key("args")).Children(func() {
-				provLabel(c, p, provT("settings.providersUi.argumentsOptional"))
-				provInput(c.Key("ad-args"), p, &d.args, provT("settings.providersUi.argsPlaceholder")).Radius(radiusMd)
-				hint(provT("settings.providersUi.argsHint"))
+			field("args", provT("settings.providersUi.argumentsOptional"), provT("settings.providersUi.argsHint"), func() {
+				provInput(c.Key("ad-args"), p, &d.args, provT("settings.providersUi.argsPlaceholder"))
 			})
-			ui.Column(c.Key("note")).Padding(sgListItemPad).Gap(sgTextY).Radius(radiusMd).Background(p.Muted.Alpha(0.5)).Children(func() {
-				ui.Text(c, provT("settings.providersUi.note")).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground)
-				ui.Text(c, provT("settings.providersUi.acpNote")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-			})
+			sHint(c.Key("note"), p, provT("settings.providersUi.acpNote"), 0)
 		})
 	}, func() {
 		if sButton(c.Key("ad-cancel"), p, btnOutline, provT("settings.providersUi.cancel"), false).Clicked() {
 			d.open = false
 		}
 		ok := strings.TrimSpace(d.name) != "" && strings.TrimSpace(d.cmd) != ""
-		if sButton(c.Key("ad-add"), p, btnPrimary, provT("settings.providersUi.addCustomAcpProvider"), !ok || d.busy).Clicked() && ok {
+		if sButton(c.Key("ad-add"), p, btnPrimary, provT("settings.providersUi.addProvider"), !ok || d.busy).Clicked() && ok {
 			a.provCreateACP(st)
 		}
 	})
@@ -330,7 +318,7 @@ func (a *App) provCreateACP(st *provState) {
 		a.update(func() {
 			d.busy = false
 			if err != nil {
-				a.showError(err.Error())
+				a.showError(d6ErrText(err))
 				return
 			}
 			d.open = false
@@ -366,7 +354,7 @@ func (a *App) provDelete(st *provState, id string) {
 		err := client.ProvDelete(a.ctx, id)
 		a.update(func() {
 			if err != nil {
-				a.showError(err.Error())
+				a.showError(d6ErrText(err))
 				return
 			}
 			if st.active == id {

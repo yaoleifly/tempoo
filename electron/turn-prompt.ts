@@ -20,6 +20,7 @@
 import fs from 'fs';
 import path from 'path';
 
+import { activeTasksBlock } from './active-tasks';
 import { databaseService } from './database-sqlite';
 import { loadMoodContext, type MoodContext } from './mood-context';
 import { splitMood } from './mood-once';
@@ -107,6 +108,12 @@ export interface BasePromptFacts {
      * room draws no stocking for the marker, and nobody greets a headless run.
      */
     christmasOff?: boolean;
+    /**
+     * A chat app answers in this thread (Telegram, Discord, …): no
+     * `alma://` links, which only Alma opens, and no Markdown links, which
+     * most channels' own rules forbid.
+     */
+    channelChat?: boolean;
 }
 
 export interface BasePrompt {
@@ -252,19 +259,26 @@ export async function gatherBasePromptFacts(req: BasePromptRequest): Promise<Bas
         ...(isolated ? { isolated: true } : {}),
         ...(req.plainChat ? { plainChat: true } : {}),
         ...(req.headless === true || drawsNoStocking(req.threadId) ? { christmasOff: true } : {}),
+        ...(answersInChannel(req.threadId) ? { channelChat: true } : {}),
     };
+}
+
+function threadHasRow(sql: string, threadId: string): boolean {
+    try {
+        return databaseService.getSqlite?.()?.prepare(sql).get(threadId) !== undefined;
+    } catch {
+        return false;
+    }
+}
+
+/** Go's answersInChannel: the thread answers in a chat app. */
+function answersInChannel(threadId: string): boolean {
+    return threadHasRow('SELECT 1 FROM channel_mappings WHERE thread_id = ? LIMIT 1', threadId);
 }
 
 /** Go's noStocking: the thread answers in a chat app or a bot room. */
 function drawsNoStocking(threadId: string): boolean {
-    const has = (sql: string): boolean => {
-        try {
-            return databaseService.getSqlite?.()?.prepare(sql).get(threadId) !== undefined;
-        } catch {
-            return false;
-        }
-    };
-    return has('SELECT 1 FROM channel_mappings WHERE thread_id = ? LIMIT 1') || has('SELECT 1 FROM bot_rooms WHERE thread_id = ? LIMIT 1');
+    return answersInChannel(threadId) || threadHasRow('SELECT 1 FROM bot_rooms WHERE thread_id = ? LIMIT 1', threadId);
 }
 
 function resolveChannelBindingPrompt(threadId: string, parsed: Record<string, unknown> | null): string {
@@ -375,7 +389,9 @@ export function assembleBasePrompt(f: BasePromptFacts): BasePrompt {
     const platform = f.platform;
     const platformInfo =
         platform === 'darwin'
-            ? `macOS (you can use osascript via Bash to interact with system features like Reminders, Mail, Notifications, and other apps).
+            ? `macOS (you can use osascript via Bash to interact with system features like Mail, Notifications, and other apps).
+
+REMINDERS: when the user asks to be reminded of something, schedule it in Alma with 'alma cron add'. Use the macOS Reminders app only when the user names it; never open it to look around or to check access, because that launches the app and asks the user for permission.
 
 IMPORTANT for AppleScript date handling: When setting dates in AppleScript (for Reminders, Calendar, etc.), use the current date as a base and modify it. Do NOT use string date parsing like 'date "2025-12-09 16:00:00"' as it's unreliable. Instead use:
   set targetDate to current date
@@ -628,7 +644,7 @@ WEB LINKS — When you cite a web page, weave it into the sentence as a markdown
         userContext +
         (headless ? '' : globalConfigPrompt) +
         skillsFirstPrompt +
-        (headless ? '' : deepLinksPrompt);
+        (headless || f.channelChat === true ? '' : deepLinksPrompt);
 
     // Hidden notification channel: the model hands us a one-line
     // task overview that becomes the desktop-notification body when
@@ -696,7 +712,8 @@ Keep it casual and warm — you're getting to know your new owner, not running a
         (f.workspacePath ? `\n\nTHREAD ID - Your current thread ID is: ${f.threadId}. Use this when creating thread-specific files (e.g., .alma/todos-${f.threadId}.md).` : '') +
         parentThreadPrompt;
     const mood = plain ? { state: '', once: [] } : splitMood(emotionPrompt, fatiguePrompt, selfiePrompt);
-    const dynamicContext = `${dateReminder}${mood.state}${activeTasksPrompt}${fileMemoryContext}${threadNote}`;
+    const dynamicContext = `${dateReminder}${mood.state}${fileMemoryContext}${threadNote}`;
+    const once = [...mood.once, activeTasksBlock(activeTasksPrompt)];
 
     // An ACP agent: identity, system info, the persona files the user wrote
     // about themselves and their rules, and the alma CLI. Alma's own agent
@@ -715,7 +732,7 @@ Keep it casual and warm — you're getting to know your new owner, not running a
             ACP_ALMA_CLI_PROMPT +
             (f.poweredByAlma === true ? POWERED_BY_ALMA_PROMPT : '') +
             formatChannelBindingPrompt(f.channelBindingPrompt);
-        return { systemPrompt: acpPrompt, dynamicContext, fileMemoryContext };
+        return { systemPrompt: acpPrompt, dynamicContext, fileMemoryContext, once };
     }
 
     // Default to false since LLMs often generate incorrect Infographic DSL syntax
@@ -905,5 +922,5 @@ Any auto-retrieved "Relevant Memories" you were handed are only a small semantic
     if (f.poweredByAlma === true) systemPrompt += POWERED_BY_ALMA_PROMPT;
     systemPrompt += formatChannelBindingPrompt(f.channelBindingPrompt);
 
-    return { systemPrompt, dynamicContext, fileMemoryContext, ...(mood.once.length > 0 ? { once: mood.once } : {}) };
+    return { systemPrompt, dynamicContext, fileMemoryContext, once };
 }

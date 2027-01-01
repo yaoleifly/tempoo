@@ -303,7 +303,7 @@ func (s *Server) reviveBotDM(ctx context.Context, id string) {
 	}
 	var st sql.NullString
 	if db.QueryRowContext(ctx, `SELECT json_extract("metadata", '$.gtdStatus') FROM "chat_threads" WHERE "id" = ? AND json_valid("metadata")`, id).Scan(&st) == nil && st.String == "archived" {
-		s.botThreads.ReviveOnSend(ctx, id)
+		s.botThreads.ReviveOnSend(ctx, id, false)
 	}
 }
 
@@ -606,6 +606,29 @@ func (s *Server) resolveTurnBot(ctx context.Context, threadID, explicitBotID, ex
 	return nil, roomID
 }
 
+// botAuthorByID returns the botAuthor JSON object for an explicit botID
+// (nil for unknown or default Alma). Used when a Bot Room or Bot DM notice
+// speaks as a specific bot.
+func (s *Server) botAuthorByID(ctx context.Context, botID string) *jsonx.Object {
+	if s.Bots == nil || botID == "" || botID == bots.DefaultBotID {
+		return nil
+	}
+	bot, _ := s.Bots.Registry.GetBot(ctx, botID)
+	if bot == nil || bot.IsDefault {
+		return nil
+	}
+	a := s.Bots.Registry.AuthorOf(bot)
+	o := jsonx.NewObject()
+	o.Set("botId", a.BotID)
+	o.Set("slug", a.Slug)
+	o.Set("name", a.Name)
+	if a.Avatar != nil && *a.Avatar != "" {
+		o.Set("avatar", *a.Avatar)
+	}
+	o.Set("color", a.Color)
+	return o
+}
+
 // botAuthorForThread returns the botAuthor JSON object to stamp on assistant
 // messages and thread_generating broadcasts (nil for plain default-Alma turns).
 func (s *Server) botAuthorForThread(ctx context.Context, threadID string) *jsonx.Object {
@@ -725,6 +748,7 @@ func botIdentityPrompt(bot *bots.BotProfile, memDir string) string {
 		"- Search your memory with `alma bot memory " + bot.Slug + " search \"<query>\"` (your files, the memories your conversations left, and the best matches from your own chats); `alma people` reads and writes your own people profiles.",
 		"- Chat history: when the answer depends on something said before and not in front of you — a past decision, who said what, a number or name agreed earlier, old context for a task — search it by keyword instead of guessing: `alma messages search \"<words>\" --bot " + bot.Slug + "` (your own chats; drop --bot to search every chat), `--sort time` for the newest first (default: best match), `--since 7d` / `--until 2026-12-01` for a time range, then `alma thread messages <threadId>` to read around a hit. Not for things already in this conversation.",
 		"- YOUR OWN ROUTINES: `alma bot routines " + bot.Slug + "` lists them. To schedule work for yourself, run `alma cron add <name> <at|every|cron> <schedule> --prompt \"...\" --bot " + bot.Slug + "`; each run wakes you and its result is posted in your DM (add `--deliver-to <chatId> --delivery-platform <platform>` to post it in one of your bound channels instead).",
+		"- CODING TASKS IN HERDR: When you hand coding work to herdr (`alma herdr new` / `alma herdr send`), Alma automatically follows that herdr chat for you and wakes you when it stops so you can drive it to completion. If the coding agent hits a long usage limit, gets logged out, or is banned, Alma automatically hands it off to an available backup account/agent (or you can trigger it with `alma herdr handoff --pane <pane>`). Whenever your reply mentions a herdr chat, make sure its card is printed in that same turn (`alma herdr card --pane <pane>` if `new`/`send`/`handoff` didn't already print it).",
 	}
 	if bot.Description != "" {
 		lines = append(lines, "- Specialty: "+bot.Description)
@@ -978,18 +1002,7 @@ func (h *serverBotHost) DeleteThread(ctx context.Context, threadID string) error
 	if db == nil {
 		return errors.New("Database not initialized")
 	}
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM "chat_messages" WHERE "thread_id" = ?`, threadID); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM "chat_threads" WHERE "id" = ?`, threadID); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
+	if err := threadshttp.DeleteThreadForGood(ctx, db, threadID); err != nil {
 		return err
 	}
 	if h.s.Threads != nil {

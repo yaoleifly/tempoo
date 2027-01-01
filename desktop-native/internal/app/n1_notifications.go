@@ -43,6 +43,9 @@ func n1NtIcon(c *ui.Context) {
 // n1NtCard is NotificationCard (replaces qwNtCard).
 func (a *App) n1NtCard(c *ui.Context, p *theme.Palette, it *qwNtItem, m *qwNtManager) {
 	_ = m
+	if a.qq2006NotificationCard(c, p, it) {
+		return
+	}
 	card := ui.Column(c.Key("card")).Width(qwNtCardW).Radius(qwNtCardRadius).Background(p.Card.Alpha(0.96))
 	qwNtShadows(card, p.Dark)
 	hasActions := len(it.n.Actions) > 0
@@ -65,7 +68,7 @@ func (a *App) n1NtCard(c *ui.Context, p *theme.Palette, it *qwNtItem, m *qwNtMan
 						ui.Text(c, it.n.Title).FontSize(13).FontWeight(600).LineHeight(n1NtRowLH / 13).
 							LetterSpacing(-0.025 * 13).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0).TextAlign(ui.Start)
 						if it.n.Subtitle != "" {
-							ui.Text(c, it.n.Subtitle).FontSize(11).LetterSpacing(-0.065).LineHeight(n1NtRowLH / 11).TextColor(p.Foreground.Alpha(0.5)).
+							ui.Text(c, it.n.Subtitle).FontSize(11).LetterSpacing(-0.065).LineHeight(n1NtRowLH / 11.0).TextColor(p.Foreground.Alpha(0.5)).
 								MaxLines(1).Ellipsis("…").Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start)
 						} else {
 							ui.Box(c).Grow(1) // the status's ml-auto
@@ -137,7 +140,7 @@ func n1NtStatusView(c *ui.Context, p *theme.Palette, st *n1NtStatus, cta string,
 			}
 			ui.Row(c).AlignItems(ui.Center).Gap(3.25).Opacity(op).Children(func() {
 				ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(dot)
-				ui.Text(c, st.Label).FontSize(11).LetterSpacing(-0.065).FontWeight(500).LineHeight(n1NtRowLH / 11).TextColor(p.Foreground).MaxLines(1)
+				ui.Text(c, st.Label).FontSize(11).LetterSpacing(-0.065).FontWeight(500).LineHeight(n1NtRowLH / 11.0).TextColor(p.Foreground).MaxLines(1)
 			})
 		}
 		if cta != "" {
@@ -146,7 +149,7 @@ func n1NtStatusView(c *ui.Context, p *theme.Palette, st *n1NtStatus, cta string,
 				op = 0.7
 			}
 			op = fadeValue(cell, n1NtCtaKey{}, op, hoverDuration)
-			t := ui.Text(c, cta).FontSize(11).LetterSpacing(-0.065).FontWeight(500).LineHeight(n1NtRowLH / 11).TextColor(p.Foreground).MaxLines(1).Opacity(op)
+			t := ui.Text(c, cta).FontSize(11).LetterSpacing(-0.065).FontWeight(500).LineHeight(n1NtRowLH / 11.0).TextColor(p.Foreground).MaxLines(1).Opacity(op)
 			if st != nil {
 				t.Absolute().Right(0).Top(0) // col-start-1 row-start-1 over the status
 			}

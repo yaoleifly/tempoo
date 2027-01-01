@@ -9,17 +9,16 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// The Alma side's head puts the route icon (Local network / Via relay)
-// before a remote computer's name; Herdr's head does too, so switching
-// sides doesn't move the name.
-func TestHdsHeadRouteIconLikeAlmaSide(t *testing.T) {
+// The foot puts the route icon (Local network / Via relay) before a remote
+// computer's name, and nothing before this one's.
+func TestHdsFootRouteIcon(t *testing.T) {
 	a, _ := liveApp()
 	a.hds.reg = herdr.NewRegistry("http://127.0.0.1:1", hdmRemote(), hdsPrefs{})
-	nameX := func(h *herdr.Host) float32 {
+	left := func(h *herdr.Host) float32 { // from the button's edge to the name
 		tt := ui.NewTester(func(c *ui.Context) {
 			p := theme.Light()
 			ui.Column(c).Width(280).Children(func() {
-				a.hdsHeader(c, p, hdsSel{Reg: a.hds.reg, Host: h})
+				hdsTestFoot(a, c, p, hdsSel{Reg: a.hds.reg, Host: h})
 			})
 		}, 280, 60)
 		tt.Frame()
@@ -29,15 +28,15 @@ func TestHdsHeadRouteIconLikeAlmaSide(t *testing.T) {
 		if len(rs) < 2 {
 			t.Fatalf("no %q text in the head: %q", hdsHostName(h), tt.Texts())
 		}
-		x := rs[0].X
+		lo, hi := rs[0].X, rs[0].X
 		for _, r := range rs[1:] {
-			x = max(x, r.X)
+			lo, hi = min(lo, r.X), max(hi, r.X)
 		}
-		return x
+		return hi - lo
 	}
-	local := nameX(&herdr.Host{ID: herdr.LocalHostID})
+	local := left(&herdr.Host{ID: herdr.LocalHostID})
 	for _, route := range []herdr.Route{"direct", "relay"} {
-		remote := nameX(&herdr.Host{ID: "hq", Label: "hq", Remote: true, Status: &herdr.TunnelStatus{State: herdr.TunnelReady, Route: route}})
+		remote := left(&herdr.Host{ID: "hq", Label: "hq", Remote: true, Status: &herdr.TunnelStatus{State: herdr.TunnelReady, Route: route}})
 		if d := remote - local; d < 14 || d > 18 {
 			t.Fatalf("%s: the name moved %.1f, want the 12pt icon + 4pt gap before it", route, d)
 		}

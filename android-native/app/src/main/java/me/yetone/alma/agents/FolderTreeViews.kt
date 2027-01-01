@@ -105,10 +105,10 @@ internal fun treeLines(tree: FolderTree, closed: Set<String>, snapshot: HerdrSna
 }
 
 /** How far in each level stands. */
-internal val FolderStep = 20.dp
+internal val FolderStep = AgentRowMetrics.mark
 
 /** The folder's mark, whose middle the line down to its rows hangs from. */
-private val FolderIcon = 20.dp
+private val FolderIcon = AgentRowMetrics.mark
 
 /** The faint lines down from the folders a row is in, from edge to edge so
  *  that rows meet with no gap, and the row itself moved in under them. Drawn
@@ -146,7 +146,7 @@ internal fun AgentFolderRow(
             .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
             .padding(horizontal = margin, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(AgentRowMetrics.gap),
     ) {
         Box(Modifier.width(FolderIcon), contentAlignment = Alignment.Center) {
             Sym(symbol, IosFont.subheadline, Theme.Text.secondary)

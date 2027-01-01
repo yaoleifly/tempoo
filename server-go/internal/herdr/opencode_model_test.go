@@ -342,6 +342,15 @@ func TestOpencodeStartsOnAModel(t *testing.T) {
 			t.Errorf("%s: %v %s", args, err, got)
 		}
 	}
+	// No list at all: with what OpenCode said of it.
+	why := ""
+	none := &OpencodeModels{Models: func(string, bool) []AgentModel { return nil }, Problem: func(string) string { return why }}
+	for said, want := range map[string]string{"": "OpenCode didn't list its models", "port 49374 is in use": "OpenCode didn't list its models: port 49374 is in use"} {
+		why = said
+		if _, _, err := none.find("/w", "fake/fake-a"); err == nil || err.Error() != want {
+			t.Errorf("no list: %v, want %s", err, want)
+		}
+	}
 	// One it has only just been given is found by asking again.
 	g.fresh = []AgentModel{{ID: "new/one", HasEfforts: true}}
 	if got, err := g.start("--model", "new/one"); err != nil || got != sentArgs(`"--session","ses_New1"`) {

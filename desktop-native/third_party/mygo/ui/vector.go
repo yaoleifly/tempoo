@@ -159,9 +159,9 @@ func fa3SpanRuns(l *text.Layout, line *text.Line, sp *spanPaint, x, y, s float32
 		if ellipsis {
 			vl.text += "…"
 		}
-		if k >= 0 && k < len(sp.styles) {
-			st := sp.styles[k]
-			vl.family, vl.weight, vl.italic = st.Family, st.Weight, st.Italic
+		if k >= 0 {
+			st := &sp.spans[k]
+			vl.family, vl.weight, vl.italic = st.Font, st.Weight, st.Italic
 		}
 		if vl.text != "" {
 			out = append(out, vl)

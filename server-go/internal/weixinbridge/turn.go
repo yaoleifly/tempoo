@@ -408,7 +408,8 @@ func (b *Bot) commandText(conv, command, args string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return channelcontinue.Run(context.Background(), db, channelcontinue.ZH, platform, conv, userID, args, false)
+		// A WeChat bot belongs to the account that scanned its code.
+		return channelcontinue.Run(context.Background(), db, channelcontinue.ZH, platform, conv, userID, args, false, channelcontinue.Who{Owner: userID})
 	case "new":
 		title := args
 		if title == "" {

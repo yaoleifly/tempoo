@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -35,6 +36,12 @@ func TestHdMachineFilesListedThere(t *testing.T) {
 				return
 			}
 			w.Write([]byte("# on mac2\n"))
+		case "/api/herdr/upload":
+			mu.Lock()
+			asked[len(asked)-1] = r.URL.Path + " " + q.Get("machine")
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`{"path":"/Users/me/Library/Application Support/alma/herdr/uploads/20261228-shot.png"}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -87,6 +94,30 @@ func TestHdMachineFilesListedThere(t *testing.T) {
 	if m.view.msg == "" || m.view.text != "" {
 		t.Fatalf("too large a file shown: %+v", m.view)
 	}
+
+	// Videos and PDFs open via streaming apBinaryPreview without buffering into
+	// RAM or hitting the old 8 MB limit.
+	beforeCount := len(asked)
+	a.hdMachOpen(m, "/srv/app/promo.mp4")
+	if m.view.loading || m.view.artKind != artKindVideo || m.view.msg != "" {
+		t.Fatalf("video view: %+v", m.view)
+	}
+	if len(asked) != beforeCount {
+		t.Fatalf("video should stream via apServer, not buffer via HerdrMachineRead")
+	}
+	if u := hdMachFileURL(a.client, "mac2", "/srv/app/promo.mp4"); u != srv.URL+"/api/herdr/machine/read?machine=mac2&path=%2Fsrv%2Fapp%2Fpromo.mp4" {
+		t.Fatalf("hdMachFileURL = %q", u)
+	}
+
+	// Machine chat image URLs read from /api/herdr/machine/read rather than local disk.
+	sel.Backend = herdr.NewChatBackend("local", srv.URL)
+	if u := hdcImageURLFor(sel, "/Users/me/Library/Application Support/alma/herdr/uploads/shot.png"); u != srv.URL+"/api/herdr/machine/read?machine=mac2&path=%2FUsers%2Fme%2FLibrary%2FApplication+Support%2Falma%2Fherdr%2Fuploads%2Fshot.png" {
+		t.Fatalf("hdcImageURLFor machine = %q", u)
+	}
+	if up, err := sel.Backend.UploadTo(context.Background(), []byte("PNG"), "image/png", "", "mac2"); err != nil || up != "/Users/me/Library/Application Support/alma/herdr/uploads/20261228-shot.png" {
+		t.Fatalf("UploadTo machine = %q, err=%v", up, err)
+	}
+
 	mu.Lock()
 	defer mu.Unlock()
 	for _, q := range asked {

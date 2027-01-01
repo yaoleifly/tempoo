@@ -196,7 +196,7 @@ func TestE2EHandoffSettings(t *testing.T) {
 		tt.Move(1, 1)
 		settle(500 * time.Millisecond)
 		shot(t, tt, scheme+"-ho-hosts")
-		if fx := tt.FindAll("Forget this host"); len(fx) > 0 { // the first host's ×
+		if fx := tt.FindAll("Forget this computer"); len(fx) > 0 { // the first host's ×
 			tt.Move(fx[0].X+fx[0].W/2, fx[0].Y+fx[0].H/2)
 		}
 		settle(400 * time.Millisecond)
@@ -204,7 +204,7 @@ func TestE2EHandoffSettings(t *testing.T) {
 		tt.Move(1, 1)
 		st.link, st.label = link, "Home iMac"
 		settle(200 * time.Millisecond)
-		if r, ok := tt.Find("Name (optional), e.g. Office Mac"); ok { // focus the name field, as the reference leaves it
+		if r, ok := tt.Find("Name (optional)"); ok { // focus the name field, as the reference leaves it
 			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 		}
 		tt.Move(1, 1)
@@ -213,7 +213,7 @@ func TestE2EHandoffSettings(t *testing.T) {
 	}
 	tt.SetDark(false)
 
-	// Open project handoff: an unreachable host is never remembered; the
+	// Connect: an unreachable host is never remembered; the
 	// error lands on the page's error line.
 	prevAdd, prevProbe := hoConnectAdd, gd1ProbeFn
 	hoConnectAdd = func(context.Context, string, string) (hoHost, error) {
@@ -222,7 +222,7 @@ func TestE2EHandoffSettings(t *testing.T) {
 	gd1ProbeFn = func(context.Context, string) error { return nil }
 	a.gd1.openFn = func(string) bool { return true }
 	defer func() { hoConnectAdd, gd1ProbeFn = prevAdd, prevProbe }()
-	if err := tt.Click("Open project handoff"); err != nil {
+	if err := tt.Click("Connect"); err != nil {
 		t.Fatal(err)
 	}
 	p.until(t, "open error", 5*time.Second, tt, func() bool { return !st.busy && mr.err != "" })
@@ -235,7 +235,7 @@ func TestE2EHandoffSettings(t *testing.T) {
 	st.link = "alma://connect?k=x"
 	settle(200 * time.Millisecond)
 	mr.err = ""
-	_ = tt.Click("Open project handoff")
+	_ = tt.Click("Connect")
 	settle(300 * time.Millisecond)
 	if st.busy || mr.err != "" {
 		t.Error("disabled button acted")
@@ -258,7 +258,7 @@ func TestE2EHandoffSettings(t *testing.T) {
 	// × forgets it.
 	tt.Move(1, 1)
 	settle(200 * time.Millisecond)
-	if fx := tt.FindAll("Forget this host"); len(fx) > 0 {
+	if fx := tt.FindAll("Forget this computer"); len(fx) > 0 {
 		tt.ClickAt(fx[0].X+fx[0].W/2, fx[0].Y+fx[0].H/2)
 	}
 	p.until(t, "forget", 5*time.Second, tt, func() bool { return len(st.hosts) == 1 })

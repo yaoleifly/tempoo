@@ -25,7 +25,10 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
-const putRemoteMaxBytes = 8 * 1024 * 1024
+const (
+	putRemoteInlineBytes = 4 * 1024 * 1024
+	putRemoteMaxBytes    = machineWriteLimit
+)
 
 // put handles POST /api/herdr/put on the Go Herdr runtime (ALMA_GO_HERDR=1),
 // or the G23 Node-idle no-herdr fast path when s.Runtime is nil.
@@ -232,7 +235,8 @@ func placePut(o putOptions) (out *jsonx.Object, status int, code, message string
 		return obj("path", dest, "bytes", float64(o.bytes)), 0, "", ""
 	}
 
-	// Remote herdr-core machine: POSIX paths, capped at 8 MB, placed via file.write.
+	// Remote herdr-core machine: POSIX paths, placed via file.write for small
+	// files and chunked machine.exec stdin for larger ones (up to 512 MiB).
 	var dir string
 	switch {
 	case to == "~" || strings.HasPrefix(to, "~/"):
@@ -252,7 +256,7 @@ func placePut(o putOptions) (out *jsonx.Object, status int, code, message string
 	}
 	if o.bytes > putRemoteMaxBytes {
 		drop()
-		return nil, http.StatusRequestEntityTooLarge, "too_large", o.pane + " is on " + o.machine + ", reached through herdr-core, which takes a file of at most 8 MB"
+		return nil, http.StatusRequestEntityTooLarge, "too_large", o.pane + " is on " + o.machine + ", which takes a file of at most 512 MB"
 	}
 	i := 0
 	for i < 50 {
@@ -266,23 +270,40 @@ func placePut(o putOptions) (out *jsonx.Object, status int, code, message string
 		i++
 	}
 	dest := path.Join(dir, nameAt(i))
-	raw, err := os.ReadFile(o.file)
-	drop()
+	if o.bytes <= putRemoteInlineBytes {
+		raw, err := os.ReadFile(o.file)
+		drop()
+		if err != nil {
+			return nil, http.StatusInternalServerError, "write_failed", err.Error()
+		}
+		res, err := o.coreCall("file.write", obj("on", o.machine, "path", dest, "data", base64.StdEncoding.EncodeToString(raw)), 60*time.Second)
+		if err != nil {
+			if re, ok := asRPCError(err); ok {
+				return nil, http.StatusBadGateway, re.Code, re.Message
+			}
+			return nil, http.StatusInternalServerError, "write_failed", err.Error()
+		}
+		outPath := dest
+		if ro, ok := jsonx.AsObject(res); ok {
+			if p, ok := ro.Val("path").(string); ok && p != "" {
+				outPath = p
+			}
+		}
+		return obj("path", outPath, "bytes", float64(o.bytes), "machine", o.machine), 0, "", ""
+	}
+	f, err := os.Open(o.file)
 	if err != nil {
+		drop()
 		return nil, http.StatusInternalServerError, "write_failed", err.Error()
 	}
-	res, err := o.coreCall("file.write", obj("on", o.machine, "path", dest, "data", base64.StdEncoding.EncodeToString(raw)), 60*time.Second)
+	outPath, err := writeRemoteMachineFile(o.coreCall, o.machine, dest, "", "644", f)
+	_ = f.Close()
+	drop()
 	if err != nil {
 		if re, ok := asRPCError(err); ok {
 			return nil, http.StatusBadGateway, re.Code, re.Message
 		}
 		return nil, http.StatusInternalServerError, "write_failed", err.Error()
-	}
-	outPath := dest
-	if ro, ok := jsonx.AsObject(res); ok {
-		if p, ok := ro.Val("path").(string); ok && p != "" {
-			outPath = p
-		}
 	}
 	return obj("path", outPath, "bytes", float64(o.bytes), "machine", o.machine), 0, "", ""
 }

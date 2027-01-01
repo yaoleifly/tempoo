@@ -17,6 +17,7 @@ import Foundation
 enum DevLeadFixture {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var archived: Set<String> = ["alma:lead-c5"]
+    nonisolated(unsafe) private static var deleted: Set<String> = []
     nonisolated(unsafe) private static var goal = "Ship 0.4.1200: the iOS archive green on CI, the ledger tests in Go, release notes drafted."
     nonisolated(unsafe) private static var active = true
     nonisolated(unsafe) private static var revision = 1
@@ -56,6 +57,10 @@ enum DevLeadFixture {
                 revision += 1
                 let c = children().first { $0["ref"]?.string == child } ?? .null
                 return (200, c)
+            case ("POST", "/api/lead/delete"):
+                deleted.insert(input?["child"]?.string ?? "")
+                revision += 1
+                return (200, ["ok": true])
             case ("POST", "/api/lead/goal"):
                 goal = input?["goal"]?.string ?? goal
                 revision += 1
@@ -182,7 +187,7 @@ enum DevLeadFixture {
                    computer: JSONValue = .null, reply: String?, open: JSONValue) -> JSONValue {
             ["ref": .string(ref), "n": .number(Double(n)), "agent": .string(agent), "kind": agent == "alma" ? "alma" : "herdr",
              "computer": computer, "title": .string(title), "origin": "spawn", "state": .string(state),
-             "lastReply": reply.map(JSONValue.string) ?? .null, "updatedAt": now(ago), "archived": .bool(archived.contains(ref)), "open": open]
+             "lastReply": reply.map(JSONValue.string) ?? .null, "updatedAt": now(ago), "archived": .bool(archived.contains(ref)), "deletable": true, "open": open]
         }
         var first = child(1, "herdr:p1", "claude", "Fix the iOS archive on CI", answered ? "working" : "needs_you", answered ? 1 : 120,
                           reply: "The archive step needs the App Store Connect key. Use the one in 1Password, or make a new one for CI?", open: ["pane": "p1"])
@@ -199,7 +204,7 @@ enum DevLeadFixture {
             child(4, "herdr:p4", "pi", "Profile the cold start", "starting", 8, reply: nil, open: ["pane": "p4"]),
             child(5, "alma:lead-c5", "alma", "Try the old relay route", "stopped", 7200,
                   reply: "The old route drops the socket after 60 s; not worth keeping.", open: ["threadId": "c5"]),
-        ]
+        ].filter { !deleted.contains($0["ref"]?.string ?? "") }
     }
 
     private static func links(ref: String, etag: String) -> JSONValue {

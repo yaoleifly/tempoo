@@ -18,7 +18,7 @@ func TestKeybindingFieldFitsChord(t *testing.T) {
 	sh.a.kbSSet("cycleTheme", "Cmd+Alt+Shift+A")
 	sh.frames(20)
 	// The field carries its row's name as its label; the title is the
-	// other "Quick Chat", at the row's left.
+	// other "Quick chat", at the row's left.
 	field := func(row string) ui.Rect {
 		var f ui.Rect
 		for _, r := range sh.tt.FindAll(row) {
@@ -28,9 +28,9 @@ func TestKeybindingFieldFitsChord(t *testing.T) {
 		}
 		return f
 	}
-	for _, rc := range [][2]string{{"Quick Chat", "Cmd+Shift+Space"}, {"Cycle Theme", "Cmd+Alt+Shift+A"}} {
+	for _, rc := range [][2]string{{"Quick chat", "Cmd+Shift+Space"}, {"Cycle theme", "Cmd+Alt+Shift+A"}} {
 		f := field(rc[0])
-		text, ok := sh.tt.Find(rc[1])
+		text, ok := sh.tt.Find(kbLabel(rc[1]))
 		if !ok || f.X < 500 {
 			t.Fatalf("%s: field %v, text %v %v", rc[0], f, text, ok)
 		}
@@ -38,15 +38,15 @@ func TestKeybindingFieldFitsChord(t *testing.T) {
 			t.Errorf("%s: text %v is not inside field %v with room either side", rc[1], text, f)
 		}
 	}
-	before := field("Quick Chat")
+	before := field("Quick chat")
 	pageState[kbSState](&sh.a.sw, "kbS").recording = "quickChat"
 	sh.frames(10)
-	if got := field("Quick Chat"); got.W < before.W-0.5 || got.W > before.W+0.5 {
+	if got := field("Quick chat"); got.W < before.W-0.5 || got.W > before.W+0.5 {
 		t.Errorf("recording resized the Quick Chat field %v -> %v", before, got)
 	}
 	pageState[kbSState](&sh.a.sw, "kbS").recording = ""
 	sh.frames(5)
-	if f := field("New Chat"); f.W < 104 {
+	if f := field("New chat"); f.W < 104 {
 		t.Errorf("a short chord's field narrowed to %v", f.W)
 	}
 }

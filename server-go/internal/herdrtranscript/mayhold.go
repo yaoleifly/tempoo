@@ -31,7 +31,7 @@ func (t *Transcript) MayHoldUser(line []byte) bool {
 // false is certain, Parse would give no "user" and no "assistant" item.
 func (t *Transcript) MayHoldMessage(line []byte) bool {
 	switch t.format() {
-	case Claude, OpenCode, Grok:
+	case Claude, OpenCode, Grok, CodeBuddy:
 		if bytes.Contains(line, agentWord) && (bytes.Contains(line, textBlockWord) || bytes.Contains(line, textContentWord)) {
 			return true
 		}

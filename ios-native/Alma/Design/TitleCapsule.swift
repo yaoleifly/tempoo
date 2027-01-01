@@ -695,7 +695,7 @@ extension TitleToken where Icon == Image {
 /// Lays its one child out at its own width, never wider than `cap` (or the
 /// width offered, if less): a `.frame(maxWidth:)` would stretch to the cap
 /// whenever more is offered, and the bar offers its middle item all it has.
-private struct CappedWidth: Layout {
+struct CappedWidth: Layout {
     let cap: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

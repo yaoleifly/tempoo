@@ -53,7 +53,7 @@ func (a *App) ux25AutoSettle(now time.Time) []string {
 	for i := range a.threads {
 		t := &a.threads[i]
 		if t.ID == a.current || t.IsGenerating || a.sbThreadWorking(t.ID) || t.IsFavorited || t.IsFavoritePinned ||
-			t.SidebarPinSlot != nil || a.goneThreads[t.ID] || sbIsCron(t) {
+			t.SidebarPinSlot != nil || a.goneThreads[t.ID] || sbIsRun(t) {
 			continue
 		}
 		if m := sbThreadMeta(t); m.AutoSettleOff || m.GtdStatus != "" && m.GtdStatus != "inbox" {
@@ -126,7 +126,7 @@ func (a *App) ux25AutoSettleRow(c *ui.Context, p *theme.Palette) {
 
 // ux45Label is the menu item for t, while auto-settle is on.
 func (a *App) ux45Label(t *api.Thread) (string, bool) {
-	if a.ux25SettleDays() <= 0 || sbIsCron(t) {
+	if a.ux25SettleDays() <= 0 || sbIsRun(t) {
 		return "", false
 	}
 	if sbThreadMeta(t).AutoSettleOff {

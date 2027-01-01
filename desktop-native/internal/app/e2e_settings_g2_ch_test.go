@@ -54,14 +54,16 @@ func init() {
 			settle(2500 * time.Millisecond)
 		}
 		if want("cx-bind-sel") {
-			click(i18n.T("settings.channelBindings.selectWorkspace", "Select workspace..."))
+			click(i18n.T("settings.channelBindings.add", "Add chat"))
+			settle(400 * time.Millisecond)
+			click(i18n.T("settings.channelBindings.selectWorkspace", "Select project…"))
 			settle(400 * time.Millisecond)
 			shot(t, tt, "cx-bind-sel")
 			tt.Key(0, ui.KeyEscape)
 			settle(400 * time.Millisecond)
 		}
 		if want("cx-tg-model") {
-			click(i18n.T("settings.telegram.selectModelPlaceholder", "Select a model..."))
+			click(i18n.T("settings.channels.selectModel", "Select a model…"))
 			// settle's clock moves per frame, and the tall page's frames
 			// are slow: give the fade-in time to finish.
 			settle(2000 * time.Millisecond)

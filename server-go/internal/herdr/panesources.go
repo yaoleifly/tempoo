@@ -7,6 +7,7 @@ package herdr
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +32,8 @@ type PaneSourcesOptions struct {
 	HasCore bool
 	CoreIds *HerdrCoreIds
 	Sleep   *HerdrSleep
+	// FarSleep is PaneExtras.Far.
+	FarSleep func(paneID string) *HerdrSleep
 	// Redecorate is hub.redecorate; Snapshot is hub.currentSnapshot;
 	// RawSnapshot is hub.rawSnapshot.
 	Redecorate  func()
@@ -95,6 +98,7 @@ type PaneSources struct {
 type opencodeClaim struct {
 	cwdKey    string
 	sessionID string
+	away      bool // a session of another folder than the pane's
 }
 
 // NewPaneSources builds the readers as the service's constructor does.
@@ -165,6 +169,7 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 	s.Attach = &herdrtranscript.ClaudeAttached{Home: o.Home, EnvDir: o.Getenv("CLAUDE_CONFIG_DIR")}
 	s.extras = &PaneExtras{
 		Asleep:         o.Sleep,
+		Far:            o.FarSleep,
 		CoreIds:        o.CoreIds,
 		ClaudeAttached: s.Attach.Session,
 		HeldPi: func(id string) (string, bool) {
@@ -209,6 +214,7 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 		LastActive:      s.Active.Minute,
 		RemoteAddress:   s.RemoteAddress,
 		PaneHealth:        s.Readers.PaneHealth,
+		PaneAccountError:  s.Readers.PaneAccountError,
 		StaleBlocked:      s.Readers.StaleBlocked,
 		AsleepScreen:      s.Readers.AsleepScreen,
 		ObserveUsageLimit: o.ObserveUsageLimit,
@@ -268,7 +274,8 @@ func (s *PaneSources) hasSharedFolderAgent(paneID, agent, cwd string) bool {
 
 // resolveOpencodeSession matches an OpenCode pane to its session without
 // cross-talk when multiple local OpenCode panes share a folder:
-// 1. Match `OC | <title>` uniquely against unclaimed sessions when present.
+// 1. Match `OC | <title>` uniquely against unclaimed sessions when present, of
+//    this folder first, then of any other.
 // 2. Solo pane in a folder picks the newest unclaimed session >= since and claims it.
 // 3. A pane with an existing claim keeps it even after another OpenCode tab opens in the same folder.
 // 4. An unsettled pane in a shared folder claims the newest unclaimed session >= since
@@ -343,46 +350,46 @@ func (s *PaneSources) resolveOpencodeSession(paneID, cwd, title string, since fl
 		prev = opencodeClaim{}
 	}
 	cands := herdrtranscript.OpencodeSessionsFor(cwd, 0, db)
-	candExists := func(id string) bool {
-		for _, c := range cands {
-			if c.ID == id {
-				return true
-			}
-		}
-		return false
-	}
+	prevExists := prev.away || len(cands) == 0 || slices.ContainsFunc(cands, func(c herdrtranscript.OpencodeSessionCandidate) bool {
+		return c.ID == prev.sessionID
+	})
 
-	// 1. Disambiguate by OpenCode's terminal title (`OC | <title>`).
-	if title != "" {
-		var titleHits []herdrtranscript.OpencodeSessionCandidate
-		for _, c := range cands {
-			if taken[c.ID] && c.ID != prev.sessionID {
+	// 1. Disambiguate by OpenCode's terminal title (`OC | <title>`): a session
+	//    of this folder, else of any other (`opencode -s`, /open and the
+	//    session list show those too; X: @elespitter). Several in other
+	//    folders and none to tell by: no session rather than a wrong one.
+	named := func(list []herdrtranscript.OpencodeSessionCandidate, away bool) (id string, hits int) {
+		only, recent, recents, kept := "", "", 0, false
+		for _, c := range list {
+			if taken[c.ID] && c.ID != prev.sessionID || !herdrtranscript.OpencodeTitleMatches(title, c.Title) {
 				continue
 			}
-			if herdrtranscript.OpencodeTitleMatches(title, c.Title) {
-				titleHits = append(titleHits, c)
+			hits++
+			only = c.ID
+			kept = kept || c.ID == prev.sessionID
+			if c.TimeUpdated >= since {
+				recent = c.ID
+				recents++
 			}
 		}
-		if len(titleHits) == 1 {
-			s.ocClaims[paneID] = opencodeClaim{cwdKey: wantKey, sessionID: titleHits[0].ID}
-			return titleHits[0].ID
+		switch {
+		case hits == 1:
+			id = only
+		case kept:
+			return prev.sessionID, hits
+		case recents == 1:
+			id = recent
 		}
-		if len(titleHits) > 1 {
-			for _, c := range titleHits {
-				if c.ID == prev.sessionID {
-					return prev.sessionID
-				}
-			}
-			var recent []herdrtranscript.OpencodeSessionCandidate
-			for _, c := range titleHits {
-				if c.TimeUpdated >= since {
-					recent = append(recent, c)
-				}
-			}
-			if len(recent) == 1 {
-				s.ocClaims[paneID] = opencodeClaim{cwdKey: wantKey, sessionID: recent[0].ID}
-				return recent[0].ID
-			}
+		if id != "" {
+			s.ocClaims[paneID] = opencodeClaim{cwdKey: wantKey, sessionID: id, away: away}
+		}
+		return id, hits
+	}
+	if id, hits := named(cands, false); id != "" {
+		return id
+	} else if hits == 0 {
+		if id, hits := named(herdrtranscript.OpencodeSessionsNamed(title, db), true); hits > 0 {
+			return id
 		}
 	}
 
@@ -394,14 +401,14 @@ func (s *PaneSources) resolveOpencodeSession(paneID, cwd, title string, since fl
 				return c.ID
 			}
 		}
-		if prev.sessionID != "" && !authTaken[prev.sessionID] && (len(cands) == 0 || candExists(prev.sessionID)) {
+		if prev.sessionID != "" && !authTaken[prev.sessionID] && prevExists {
 			return prev.sessionID
 		}
 		return ""
 	}
 
 	// 3. Shared folder: keep an already-claimed session so opening another tab never blanks this one.
-	if prev.sessionID != "" && !authTaken[prev.sessionID] && (len(cands) == 0 || candExists(prev.sessionID)) {
+	if prev.sessionID != "" && !authTaken[prev.sessionID] && prevExists {
 		return prev.sessionID
 	}
 

@@ -91,19 +91,19 @@ func TestE2EDnPeople(t *testing.T) {
 		}
 		tt.Move(1, 1)
 		settle(700 * time.Millisecond)
-		if st.expanded != "Ada Lovelace" {
-			t.Errorf("%s: row not expanded (%q)", scheme, st.expanded)
+		if st.editing == nil || st.editing.name != "Ada Lovelace" {
+			t.Errorf("%s: the row's form did not open (%+v)", scheme, st.editing)
 		}
 		shot(t, tt, scheme+"-people-2-expanded")
 		_ = tt.Click("Ada Lovelace")
 		settle(400 * time.Millisecond)
-		if err := tt.Click("Add Person"); err != nil {
+		if err := tt.Click("Add person"); err != nil {
 			t.Fatal(err)
 		}
 		tt.Move(1, 1)
 		settle(700 * time.Millisecond)
 		if !st.isNew {
-			t.Errorf("%s: Add Person did not open the form", scheme)
+			t.Errorf("%s: Add person did not open the form", scheme)
 		}
 		shot(t, tt, scheme+"-people-3-new")
 		st.isNew, st.editing = false, nil

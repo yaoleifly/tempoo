@@ -69,12 +69,16 @@ func (a *App) botsFailureCard(c *ui.Context, p *theme.Palette) {
 	if a.bots.failure == "" {
 		return
 	}
-	sCard(c.Key("bots-failure"), p, func() {
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Children(func() {
-			ui.Text(c, a.bots.failure).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).Grow(1).Shrink(1).MinWidth(0)
-			if d6SmButton(c.Key("bots-again"), p, btnOutline, i18n.T("settings.bots.tryAgain", "Try again"), a.bots.loading).Clicked() {
-				a.botsRefresh()
-			}
+	sGroup(c, p, "", func() {
+		sItemRow(c, p, "failure", sItem{
+			body: func() {
+				ui.Text(c, a.bots.failure).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).Selectable()
+			},
+			tail: func() {
+				if sButton(c.Key("bots-again"), p, btnOutline, i18n.T("settings.bots.tryAgain", "Try again"), a.bots.loading).Clicked() {
+					a.botsRefresh()
+				}
+			},
 		})
 	})
 }

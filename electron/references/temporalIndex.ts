@@ -116,7 +116,7 @@ export async function indexTemporalMessage(db: DatabaseService, generate: SmallT
                     fact.completedDate,
                     JSON.stringify(fact)
                 );
-        })();
+        }).immediate();
     }
     return {
         messageId: row.id,

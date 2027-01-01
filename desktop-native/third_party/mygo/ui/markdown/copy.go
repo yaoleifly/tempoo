@@ -80,10 +80,48 @@ func PartText(p ui.SelectedText) string {
 	return strings.ReplaceAll(runeSlice(p.Text, p.Start, p.End), "\uFFFC", "")
 }
 
+// PartsText returns PartText of each of parts, those that open a list's
+// items with their markers, "3. " and "\u2022 ", which stand outside the
+// text (alma patch).
+func PartsText(parts []ui.SelectedText) []string {
+	out := make([]string, len(parts))
+	several := severalParts(parts)
+	for k, p := range parts {
+		out[k] = PartText(p)
+		if !several || p.Start != 0 || p.End <= 0 {
+			continue
+		}
+		v := &objectViews
+		v.Lock()
+		w := v.m[p.ID]
+		v.Unlock()
+		if st := w.Value(); st != nil {
+			if inf, ok := st.elem(p.ID); ok {
+				out[k] = inf.mark + out[k]
+			}
+		}
+	}
+	return out
+}
+
+// severalParts reports whether the selection takes in text of more than
+// one element. Only then do the outside markers of a list's items come
+// with them: a word of an item, or the item alone, is what is selected.
+func severalParts(parts []ui.SelectedText) bool {
+	n := 0
+	for _, p := range parts {
+		if p.End > p.Start {
+			n++
+		}
+	}
+	return n > 1
+}
+
 // copyText returns the text of the selected parts.
 func (st *viewState) copyText(parts []ui.SelectedText) string {
 	var b strings.Builder
 	var prev elemInfo
+	several := severalParts(parts)
 	for k, p := range parts {
 		inf, ok := st.elem(p.ID)
 		if k > 0 {
@@ -94,6 +132,9 @@ func (st *viewState) copyText(parts []ui.SelectedText) string {
 			}
 		}
 		if ok {
+			if several && p.Start == 0 && p.End > 0 {
+				b.WriteString(inf.mark)
+			}
 			st.writeText(&b, inf, p)
 		} else {
 			b.WriteString(runeSlice(p.Text, p.Start, p.End))

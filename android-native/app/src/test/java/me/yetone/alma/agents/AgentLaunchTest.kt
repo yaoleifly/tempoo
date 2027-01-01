@@ -565,7 +565,7 @@ class AgentLaunchTest {
         assertTrue(piPane.canSetPermission)
         assertEquals("ask", piPane.effectivePermissionMode)
 
-        for (agent in listOf("agy", "omp", "opencode", "grok", "devin", "amp", "gemini")) {
+        for (agent in listOf("agy", "omp", "opencode", "grok", "devin", "amp", "gemini", "codebuddy")) {
             val p = HerdrPane.from(JsonValue.parse("""{"pane_id":"p-$agent","workspace_id":"w1","tab_id":"t3","agent":"$agent","permission_mode":"bypass"}""")!!)!!
             assertTrue("$agent should support permission mode", p.supportsPermissionMode)
             assertTrue("$agent should allow setting permission", p.canSetPermission)

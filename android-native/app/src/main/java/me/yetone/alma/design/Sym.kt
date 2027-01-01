@@ -159,6 +159,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "desktopcomputer" -> SymIcons.Monitor
     "macwindow" -> SymIcons.MacWindow
     "mac" -> SymIcons.Laptop
+    "laptopcomputer" -> SymIcons.Laptop
     "lock.fill" -> SymIcons.LockFill
     "lock" -> SymIcons.LockOpen
     "rectangle.landscape.rotate" -> RotateSymbols.Landscape
@@ -232,6 +233,8 @@ fun symbol(name: String): ImageVector = when (name) {
     "checkmark.shield" -> SymIcons.ShieldCheck
     "shield.lefthalf.filled" -> SymIcons.ShieldHalf
     "shield.slash" -> SymIcons.ShieldOff
+    "eye" -> SymIcons.Eye
+    "link" -> SymIcons.Link
     else -> SimulatorSymbols[name] ?: DeckSymbols[name] ?: SymIcons.CircleHelp
 }
 

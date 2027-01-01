@@ -100,6 +100,7 @@ struct AlmaApp: App {
                 AppIconStore.shared.refresh()
                 app.resume()
                 app.takeShares()
+                SentDownloads.shared.resume()
             }
             switch phase {
             case .active: LaunchGuard.shared.sceneActive()

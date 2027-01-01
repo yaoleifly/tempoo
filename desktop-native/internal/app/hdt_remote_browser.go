@@ -109,7 +109,7 @@ func (a *App) hdtRemoteOpening(c *ui.Context, p *theme.Palette, pane *hdtPane, l
 		site = u.Host
 	}
 	ui.Column(c).Fill().MinHeight(0).Children(func() {
-		ui.Row(c).Height(39).Shrink(0).AlignItems(ui.Center).Gap(6.5).Padding(0, 18, 0, 14).Children(func() {
+		a.hdtRemoteHeader(c, p).Children(func() {
 			back := hdtGhost(c, hdtIconChevronLeft, 26, 13, radiusMd, p.MutedForeground, p.Foreground, p.Muted, i18n.T("common.back", "Back"), false)
 			if back.Clicked() {
 				delete(a.hdt().remoteOpening, pane.HostID)
@@ -249,7 +249,7 @@ func (a *App) hdtRemoteBrowser(c *ui.Context, p *theme.Palette, pane *hdtPane, t
 	}
 
 	ui.Column(c).Fill().MinHeight(0).Children(func() {
-		ui.Row(c).Height(39).Shrink(0).AlignItems(ui.Center).Gap(6.5).Padding(0, 18, 0, 14).Children(func() {
+		a.hdtRemoteHeader(c, p).Children(func() {
 			back := hdtGhost(c, hdtIconChevronLeft, 26, 13, radiusMd, p.MutedForeground, p.Foreground, p.Muted, i18n.T("common.back", "Back"), false)
 			if back.Clicked() && onBack != nil {
 				onBack()

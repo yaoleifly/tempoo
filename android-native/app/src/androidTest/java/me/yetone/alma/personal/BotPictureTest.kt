@@ -79,6 +79,8 @@ class BotPictureTest {
                 HttpResponse(200, emptyMap(), """{"id":"$id"}""".toByteArray())
             }
             path == BotPicture.path(id) -> HttpResponse(200, emptyMap(), picture)
+            path == "/api/bots?all=1" -> HttpResponse(200, emptyMap(), """{"bots":[{"id":"alma","slug":"alma","name":"Alma",
+                "isDefault":true,"enabled":true,"avatar":"f:pebble:calm:$id"}],"templates":[]}""".toByteArray())
             else -> HttpResponse(404, emptyMap(), ByteArray(0))
         }
         override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?): Pair<RelayResponseHead, TunnelBody> = error("no")
@@ -112,6 +114,33 @@ class BotPictureTest {
         } catch (e: ApiError) {
             assertTrue(e.message!!, "Alma" in e.message!!)
         }
+    }
+
+    /** Alma's own picture stands where her face does (X: @LockUrLep, #387). */
+    @Test fun almasOwn() {
+        val app = AlmaApplication.app
+        val pc = Computer(BotPicture.square(photo)!!)
+        rule.runOnUiThread { app.useBackendForTesting(pc) }
+        runBlocking { app.bots.refresh(AlmaApi(pc)) }
+        assertEquals(id, app.bots.defaultPicture)
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            CompositionLocalProvider(LocalApp provides app) {
+                Column(Modifier.background(Theme.Surface.background).padding(20.dp)) { MascotBadge(null, size = 100.dp) }
+            }
+        }
+        var middle = 0
+        for (i in 0 until 60) {
+            Thread.sleep(100)
+            rule.mainClock.advanceTimeBy(100)
+            val b = rule.onRoot().captureToImage().asAndroidBitmap()
+            val at = (70 * rule.density.density).toInt()
+            middle = b.getPixel(at, at)
+            if (Color.red(middle) > 235 && Color.blue(middle) < 190) break
+        }
+        shot("almas-own")
+        assertTrue("her picture's middle is #${Integer.toHexString(middle)}",
+            Color.red(middle) in 237..253 && Color.green(middle) in 206..222 && Color.blue(middle) in 156..180)
     }
 
     /** Shown once read, the face when the picture is gone, and the picker. */

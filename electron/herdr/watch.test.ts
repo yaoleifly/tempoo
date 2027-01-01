@@ -154,6 +154,15 @@ describe('herdr task watches', () => {
         const free = parsePrompt('Which database?\n❯ 1. SQLite\n  2. Postgres\n  3. Type something.')!;
         expect(answerSteps(free, { option: 3 })).toMatch(/--text/);
         expect(answerSteps(free, { option: 3, text: 'DuckDB' })).toEqual([{ keys: ['down', 'down'] }, { text: 'DuckDB' }, { keys: ['enter'] }]);
+        // agy's row opens a field first; the words wait for it on screen.
+        const agy = 'Question 1/1: Which colour?\n\n> 1. Red\n  2. Blue\n  3. Write-in...\n\n  ↑/↓ Navigate · enter Select · esc Skip';
+        expect(answerSteps(parsePrompt(agy)!, { option: 3, text: 'teal 2' })).toEqual([
+            { keys: ['down', 'down', 'enter'] },
+            { until: 'Write-in reply' },
+            { text: 'teal 2' },
+            { keys: ['enter'] }
+        ]);
+        expect(answerSteps(parsePrompt(agy)!, { option: 3 })).toMatch(/--text/);
         // No cursor on screen: type the option's number.
         const blind = parsePrompt('Pick one\n  1. A\n  2. B')!;
         expect(answerSteps(blind, { option: 2 })).toEqual([{ text: '2' }]);

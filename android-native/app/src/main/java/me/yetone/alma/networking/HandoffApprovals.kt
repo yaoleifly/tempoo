@@ -11,7 +11,7 @@ import me.yetone.alma.support.JsonValue
 
 data class PendingApproval(
     val requestId: String,
-    val threadId: String?,
+    override val threadId: String?,
     val toolCallId: String?,
     val title: String,
     val command: String?,
@@ -20,7 +20,7 @@ data class PendingApproval(
     /** What it asks, in the server's words: all there is to read for a
      *  request without a [command] (an ACP agent's, a script's). */
     val message: String? = null,
-) {
+) : AsksInChat {
     /** What there is to read before answering: the command, else the
      *  server's words when no [description] says it. */
     val asked: String? get() = command?.takeIf { it.isNotEmpty() } ?: message?.takeIf { it.isNotEmpty() && description.isNullOrEmpty() }

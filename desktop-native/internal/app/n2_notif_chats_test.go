@@ -65,6 +65,7 @@ func TestN2NotifChatSwitches(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Width(640).Padding(sgListItemPad).Gap(sgStackY).Children(func() {
 			a.n2PersonalRouting(c, p, st, st.ov)
+			a.n2PersonalNotifApps(c, p, st, st.ov)
 		})
 	}, 680, 700)
 	tt.Frame()
@@ -143,6 +144,7 @@ func TestN2NotifAppsEmptyLine(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Width(640).Padding(sgListItemPad).Gap(sgStackY).Children(func() {
 			a.n2PersonalRouting(c, p, st, st.ov)
+			a.n2PersonalNotifApps(c, p, st, st.ov)
 		})
 	}, 680, 700)
 	tt.Frame()

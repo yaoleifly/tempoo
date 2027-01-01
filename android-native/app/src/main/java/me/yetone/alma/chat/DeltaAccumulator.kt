@@ -70,7 +70,7 @@ class DeltaAccumulator(message: ChatMessage) {
                 else if (d.streamEpoch != epoch) continue
             }
             if ((lastSeq > 0 || seeded) && d.seq <= lastSeq) continue
-            if ((lastSeq > 0 || seeded) && d.seq > lastSeq + 1) {
+            if ((lastSeq > 0 || seeded || parts.isEmpty()) && d.seq > lastSeq + 1) {
                 if (pending.containsKey(d.seq) || pending.size < MAX_PENDING_DELTAS) {
                     pending[d.seq] = d
                 }
@@ -137,6 +137,7 @@ class DeltaAccumulator(message: ChatMessage) {
                 val updates = d.json["updates"] ?: return false
                 val old = parts[idx]
                 var p = Part.from(old.raw.merging(updates), idx)
+                if (updates["text"] == null) p = p.copy(text = old.text)
                 if (updates["input"] == null) p = p.copy(input = old.input)
                 if (updates["output"] == null) p = p.copy(output = old.output)
                 if (updates["state"] == null) p = p.copy(state = old.state)

@@ -38,6 +38,8 @@ func AcpAgentKeyEnv(acpCommand, apiKey string) map[string]*string {
 		name = "COMMAND_CODE_API_KEY"
 	case "dsh":
 		name = "DEEPSEEK_API_KEY"
+	case "codebuddy":
+		name = "CODEBUDDY_API_KEY"
 	case "cursor-agent", "agent":
 		name = "CURSOR_API_KEY"
 	default:

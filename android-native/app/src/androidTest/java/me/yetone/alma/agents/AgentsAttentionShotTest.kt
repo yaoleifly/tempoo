@@ -137,7 +137,7 @@ class AgentsAttentionShotTest {
                                 val t = snapshot.tab(id)!!
                                 val note = when (id) { "t1" -> RowNote.Approval; "t2" -> RowNote.Answer; else -> RowNote.Exited }
                                 TabListRow(
-                                    t, snapshot, separator = i < 2, muted = false, read = false, note = note, pr = null,
+                                    t, snapshot, muted = false, read = false, note = note, pr = null,
                                     open = {}, rename = {}, close = {}, mute = null, pin = null,
                                     leading = listOf(SwipeAction("Handled", "checkmark", Sys.green) {}, SwipeAction("Later", "clock", Sys.indigo) {}),
                                     prItems = emptyList(),
@@ -150,7 +150,7 @@ class AgentsAttentionShotTest {
                                 val items = if (id == "t5") prMenuItems(PRTarget(p!!, pane), agents, scope, uri) {} else emptyList()
                                 Box(Modifier.testTag("row-$id")) {
                                     TabListRow(
-                                        t, snapshot, separator = i < 2, muted = false, read = false, note = null, pr = p,
+                                        t, snapshot, muted = false, read = false, note = null, pr = p,
                                         open = {}, rename = {}, close = {}, mute = null, pin = null,
                                         leading = emptyList(), prItems = items,
                                     )
@@ -159,7 +159,7 @@ class AgentsAttentionShotTest {
                             FoldHeader("Later", 1, false) {}
                             Box(Modifier.graphicsLayer { alpha = 0.55f }) {
                                 TabListRow(
-                                    snapshot.tab("t7")!!, snapshot, separator = false, muted = false, read = false,
+                                    snapshot.tab("t7")!!, snapshot, muted = false, read = false,
                                     note = RowNote.Later(tomorrow), pr = null,
                                     open = {}, rename = {}, close = {}, mute = null, pin = null,
                                     leading = listOf(SwipeAction("Back to List", "arrow.uturn.backward", Sys.indigo) {}),

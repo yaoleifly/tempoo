@@ -79,7 +79,7 @@ func pumpSettingsFrames(t *testing.T, tt *ui.Tester, ch chan func(), timeout tim
 // Regression test (Discord: kenton): transient 503 ("Alma server is starting")
 // during startup automatically retries with bounded backoff and renders
 // Settings once the server is ready, instead of getting stuck on
-// "Loading settings..." forever.
+// "Loading settings…" forever.
 func TestSettingsLoadRetriesTransient503AndRenders(t *testing.T) {
 	withFastSettingsBackoffs(t, []time.Duration{
 		10 * time.Millisecond,
@@ -105,7 +105,7 @@ func TestSettingsLoadRetriesTransient503AndRenders(t *testing.T) {
 
 	tt := ui.NewTester(a.SettingsView, 980, 740)
 	pumpSettingsFrames(t, tt, ch, 3*time.Second, func() bool {
-		return a.settingsTree != nil && !tt.HasText("Loading settings...") && tt.HasText("Tool Model")
+		return a.settingsTree != nil && !tt.HasText("Loading settings…") && tt.HasText("Tool model")
 	})
 
 	if got := calls.Load(); got < 3 {
@@ -149,7 +149,7 @@ func TestSettingsLoadPersistent503ShowsRetryAndRecovers(t *testing.T) {
 	pumpSettingsFrames(t, tt, ch, 3*time.Second, func() bool {
 		return !a.settingsLoading && tt.HasText("Failed to load settings") && tt.HasText("Retry")
 	})
-	if tt.HasText("Loading settings...") {
+	if tt.HasText("Loading settings…") {
 		t.Fatal("still showing loading spinner after retries exhausted")
 	}
 	if !tt.HasText("alma api 503: Alma server is starting") {
@@ -165,7 +165,7 @@ func TestSettingsLoadPersistent503ShowsRetryAndRecovers(t *testing.T) {
 		t.Fatalf("Retry button click failed: %v", err)
 	}
 	pumpSettingsFrames(t, tt, ch, 3*time.Second, func() bool {
-		return a.settingsTree != nil && tt.HasText("Tool Model") && !tt.HasText("Failed to load settings")
+		return a.settingsTree != nil && tt.HasText("Tool model") && !tt.HasText("Failed to load settings")
 	})
 }
 
@@ -183,7 +183,7 @@ func (tr *cancelOnceTransport) RoundTrip(req *http.Request) (*http.Response, err
 
 // Regression test (Discord: kenton): a context.Canceled error must clear
 // settingsLoading so closing & reopening Settings (or switching sections)
-// immediately recovers rather than remaining wedged on "Loading settings...".
+// immediately recovers rather than remaining wedged on "Loading settings…".
 func TestSettingsLoadRecoversAfterCanceledOnReopenAndTabSwitch(t *testing.T) {
 	withFastSettingsBackoffs(t, []time.Duration{10 * time.Millisecond})
 
@@ -213,7 +213,7 @@ func TestSettingsLoadRecoversAfterCanceledOnReopenAndTabSwitch(t *testing.T) {
 		a.closeSettings()
 		a.showSettings("general", "")
 		pumpSettingsFrames(t, tt, ch, 3*time.Second, func() bool {
-			return a.settingsTree != nil && tt.HasText("Tool Model")
+			return a.settingsTree != nil && tt.HasText("Tool model")
 		})
 	})
 
@@ -245,7 +245,7 @@ func TestSettingsLoadRecoversAfterCanceledOnReopenAndTabSwitch(t *testing.T) {
 			t.Fatalf("Chat sidebar tab click failed: %v", err)
 		}
 		pumpSettingsFrames(t, tt, ch, 3*time.Second, func() bool {
-			return a.settingsTree != nil && a.sw.tab == "chat" && !tt.HasText("Failed to load settings") && !tt.HasText("Loading settings...")
+			return a.settingsTree != nil && a.sw.tab == "chat" && !tt.HasText("Failed to load settings") && !tt.HasText("Loading settings…")
 		})
 	})
 }
@@ -278,7 +278,7 @@ func TestSettingsLoadRendersWhenCompanionToolModelFails503(t *testing.T) {
 
 	tt := ui.NewTester(a.SettingsView, 980, 740)
 	pumpSettingsFrames(t, tt, ch, 2*time.Second, func() bool {
-		return a.settingsTree != nil && tt.HasText("Tool Model") && !tt.HasText("Loading settings...")
+		return a.settingsTree != nil && tt.HasText("Tool model") && !tt.HasText("Loading settings…")
 	})
 }
 
@@ -329,7 +329,7 @@ func TestSettingsLoadWakesBackoffImmediately(t *testing.T) {
 		t.Fatalf("wake took %v, expected immediate retry (backoff was 10s)", elapsed)
 	}
 	pumpSettingsFrames(t, tt, ch, 10*time.Second, func() bool {
-		return a.settingsTree != nil && tt.HasText("Tool Model")
+		return a.settingsTree != nil && tt.HasText("Tool model")
 	})
 }
 

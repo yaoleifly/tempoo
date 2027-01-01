@@ -307,7 +307,11 @@ func (s *apServer) dir(w http.ResponseWriter, r *http.Request) {
 // types only media and documents, so a page's HTML, CSS and scripts would
 // come as octet-stream and not render).
 func (s *apServer) proxy(w http.ResponseWriter, r *http.Request, c *api.Client, u, ct string) {
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, u, nil)
+	method := http.MethodGet
+	if r.Method == http.MethodHead {
+		method = http.MethodHead
+	}
+	req, err := http.NewRequestWithContext(r.Context(), method, u, nil)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -316,7 +320,10 @@ func (s *apServer) proxy(w http.ResponseWriter, r *http.Request, c *api.Client, 
 		req.Header.Set("Range", rg)
 	}
 	// Media streams outlive the client's request timeout.
-	hc := *c.HTTP
+	var hc http.Client
+	if c.HTTP != nil {
+		hc = *c.HTTP
+	}
 	hc.Timeout = 0
 	resp, err := hc.Do(req)
 	if err != nil {

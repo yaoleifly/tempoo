@@ -124,16 +124,7 @@ func (h *leadHost) herdrCall(ctx context.Context, p *lead.Ref, method, path stri
 		return nil, &lead.Error{Status: http.StatusBadGateway, Msg: "herdr did not answer"}
 	}
 	if status >= 400 {
-		msg := "herdr did not answer"
-		switch e := o.Val("error").(type) {
-		case string:
-			msg = e
-		case *jsonx.Object:
-			if m, ok := e.Val("message").(string); ok {
-				msg = m
-			}
-		}
-		return nil, &lead.Error{Status: http.StatusBadGateway, Msg: msg}
+		return nil, &lead.Error{Status: http.StatusBadGateway, Msg: errorText(o, "herdr did not answer")}
 	}
 	return o, nil
 }

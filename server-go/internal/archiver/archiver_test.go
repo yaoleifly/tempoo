@@ -17,7 +17,7 @@ import (
 )
 
 const schema = `
-CREATE TABLE chat_threads (id TEXT PRIMARY KEY, title TEXT, model TEXT, created_at TEXT, updated_at TEXT);
+CREATE TABLE chat_threads (id TEXT PRIMARY KEY, title TEXT, model TEXT, created_at TEXT, updated_at TEXT, is_incognito INTEGER NOT NULL DEFAULT 0, metadata TEXT);
 CREATE TABLE chat_messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, message TEXT, created_at TEXT);
 `
 
@@ -75,7 +75,7 @@ func seed(t *testing.T) *sql.DB {
 			t.Fatal(err)
 		}
 	}
-	ex(`INSERT INTO chat_threads VALUES ('t1', 'One', 'p:m', '2026-11-01T00:00:00.000Z', '2026-11-02T00:00:00.000Z'),
+	ex(`INSERT INTO chat_threads (id, title, model, created_at, updated_at) VALUES ('t1', 'One', 'p:m', '2026-11-01T00:00:00.000Z', '2026-11-02T00:00:00.000Z'),
 		('t2', 'Two', NULL, '2026-11-03T00:00:00.000Z', '2026-11-04T00:00:00.000Z'),
 		('t3', '⏰ Cron: daily', NULL, '2026-11-05T00:00:00.000Z', '2026-11-06T00:00:00.000Z'),
 		('t4', 'Empty', NULL, '2026-11-05T00:00:00.000Z', '2026-11-06T00:00:00.000Z')`)

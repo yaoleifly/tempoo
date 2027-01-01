@@ -24,27 +24,21 @@ func (s *Service) ScheduleSendTitle(ctx context.Context, threadID string, msg an
 }
 
 // ReviveOnSend is the step after a send's user message is saved: an
-// archived chat comes back (revivePatch: the status it was archived from,
-// else inbox; metadata only, updated_at kept), then thread_updated with
-// the row either way. false: the thread could not be read or written.
-func (s *Service) ReviveOnSend(ctx context.Context, threadID string) bool {
+// archived chat comes back, and one marked Done is open again (revivePatch;
+// metadata only, updated_at kept), then thread_updated with the row either
+// way. byHand: the person wrote it, so a routine's run is listed from now
+// on (followUpPatch). false: the thread could not be read or written.
+func (s *Service) ReviveOnSend(ctx context.Context, threadID string, byHand bool) bool {
 	db, err := s.db()
 	if err != nil || threadID == "" {
 		return false
 	}
-	err = writeTx(ctx, db, func(tx *sql.Tx) error {
-		t, err := threadsTable.One(tx, `WHERE "id" = ?`, threadID)
-		if err != nil || t == nil {
-			return err
+	_, err = patchMetadata(ctx, db, threadID, func(meta any) *jsonx.Object {
+		patch := revivePatch(meta)
+		if byHand {
+			patch = followUpPatch(meta, patch)
 		}
-		patch := revivePatch(t.Val("metadata"))
-		if patch == nil {
-			return nil
-		}
-		upd := jsonx.NewObject()
-		upd.Set("metadata", patch)
-		_, err = updateRow(tx, threadID, upd, true)
-		return err
+		return patch
 	})
 	if err != nil {
 		log.Printf("[threads-http] thread %s: revive on send: %v", threadID, err)
@@ -57,21 +51,80 @@ func (s *Service) ReviveOnSend(ctx context.Context, threadID string) bool {
 	return true
 }
 
+// listSteeredRun is followUpPatch for a message that joins the turn at
+// work: such a message is no send of its own, so nothing revives there.
+func (s *Service) listSteeredRun(ctx context.Context, threadID string) {
+	db, err := s.db()
+	if err != nil {
+		return
+	}
+	changed, err := patchMetadata(ctx, db, threadID, func(meta any) *jsonx.Object { return followUpPatch(meta, nil) })
+	if err != nil {
+		log.Printf("[threads-http] thread %s: list the steered run: %v", threadID, err)
+	}
+	if !changed {
+		return
+	}
+	if row, err := threadsTable.One(db, `WHERE "id" = ?`, threadID); err == nil && row != nil {
+		s.broadcast(ctx, "thread_updated", row)
+	}
+}
+
+// patchMetadata merges patch's keys into the thread's metadata, updated_at
+// kept; nothing is written for a nil patch or a thread that is gone.
+func patchMetadata(ctx context.Context, db *sql.DB, threadID string, patch func(meta any) *jsonx.Object) (changed bool, err error) {
+	err = writeTx(ctx, db, func(tx *sql.Tx) error {
+		t, err := threadsTable.One(tx, `WHERE "id" = ?`, threadID)
+		if err != nil || t == nil {
+			return err
+		}
+		p := patch(t.Val("metadata"))
+		if p == nil {
+			return nil
+		}
+		upd := jsonx.NewObject()
+		upd.Set("metadata", p)
+		_, err = updateRow(tx, threadID, upd, true)
+		changed = err == nil
+		return err
+	})
+	return changed && err == nil, err
+}
+
+// followUpPatch is thread-auto-archive.ts followUpPatch: revive with
+// cronFollowUp for a routine's run the person writes in for the first time.
+func followUpPatch(metadata any, revive *jsonx.Object) *jsonx.Object {
+	meta, ok := jsonx.AsObject(metadata)
+	if !ok || !jsonx.Truthy(meta.Val("isCron")) || jsonx.Truthy(meta.Val("cronFollowUp")) {
+		return revive
+	}
+	if revive == nil {
+		revive = jsonx.NewObject()
+	}
+	revive.Set("cronFollowUp", true)
+	return revive
+}
+
 // revivePatch is thread-auto-archive.ts revivePatch: nil when the thread
-// is not archived.
+// is neither archived nor done.
 func revivePatch(metadata any) *jsonx.Object {
 	meta, ok := jsonx.AsObject(metadata)
 	if !ok {
 		return nil
 	}
-	if st, _ := meta.Val("gtdStatus").(string); st != "archived" {
+	p := jsonx.NewObject()
+	st, _ := meta.Val("gtdStatus").(string)
+	if st == "done" {
+		p.Set("gtdStatus", "inbox")
+		return p
+	}
+	if st != "archived" {
 		return nil
 	}
 	from := "inbox"
-	if f, ok := meta.Val("archivedFrom").(string); ok && f != "" && f != "archived" {
+	if f, ok := meta.Val("archivedFrom").(string); ok && f != "" && f != "archived" && f != "done" {
 		from = f
 	}
-	p := jsonx.NewObject()
 	p.Set("gtdStatus", from)
 	p.Set("archivedFrom", nil)
 	return p

@@ -12,7 +12,7 @@ enum LogRange: String, CaseIterable, Identifiable {
     var title: LocalizedStringKey {
         switch self {
         case .tenMinutes: "Last 10 Minutes"
-        case .hour: "Last Hour"
+        case .hour: "Last hour"
         case .all: "Everything"
         }
     }
@@ -85,7 +85,7 @@ struct ConnectionLogView: View {
                         Label("Copy", systemImage: "doc.on.doc")
                     }
                     ShareLink(item: LogFile(text: exportText), preview: SharePreview("alma-connection-log.txt")) {
-                        Label("Share as File", systemImage: "square.and.arrow.up")
+                        Label("Share as file", systemImage: "square.and.arrow.up")
                     }
                 } label: {
                     Label("Export log", systemImage: copied ? "checkmark" : "square.and.arrow.up")

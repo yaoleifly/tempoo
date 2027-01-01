@@ -92,7 +92,7 @@ func (a *App) msgPending() *msgPendState {
 		s.client, s.cancel = cl, cancel
 		s.approvals, s.questions = nil, nil
 		go cl.WatchHandoff(ctx, api.HandoffApprovalsWS, func() {
-			a.cgLoad(cl) // chat_grants.go
+			a.cgLoad(cl, "") // chat_grants.go
 			list, err := cl.HandoffApprovals(ctx)
 			if err == nil {
 				a.update(func() {
@@ -107,6 +107,11 @@ func (a *App) msgPending() *msgPendState {
 			a.update(func() {
 				if s.client == cl {
 					a.w6ApprovalResolved(s, f) // w6_approvals.go
+					if f.Type == "mode" && f.ThreadID != "" {
+						a.cgMode(f.ThreadID, f.Mode) // chat_grants.go: set here, on a phone, by "Allow in This Chat"
+					} else if f.Type == "mode" {
+						a.cgDefault(cl, f.Mode) // the default changed in Settings
+					}
 					if f.Type == "show" {
 						var r api.ApprovalRequest
 						if json.Unmarshal(f.Request, &r) == nil {
@@ -249,7 +254,7 @@ func (a *App) msgApprovalBlock(c *ui.Context, p *theme.Palette, pt *api.Part) {
 		return
 	}
 	if r := a.msgApprovalFor(pt.ToolCallID); r != nil {
-		ui.Column(c.Key("appr")).Margin(6, 0, 2, 0).Children(func() { a.msgApprovalCard(c, p, r) })
+		ui.Column(c.Key("appr")).Children(func() { a.msgApprovalCard(c, p, r) })
 	}
 }
 
@@ -399,7 +404,7 @@ func (a *App) msgRespondApproval(r *api.ApprovalRequest, resp api.ApprovalRespon
 				return
 			}
 			if resp.Action == "allow_always" {
-				a.cgLoad(cl) // chat_grants.go
+				a.cgLoad(cl, "") // chat_grants.go
 			}
 			// Ensure settled if RPC finished faster than the hitstop window.
 			if tcid != "" {

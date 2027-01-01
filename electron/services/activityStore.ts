@@ -517,7 +517,7 @@ export class ActivityStore {
             this.db.prepare('DELETE FROM activity_sessions WHERE id = ?').run(fromId);
         });
         try {
-            tx();
+            tx.immediate();
             this.closedPerAppCache.delete(fromId);
             this.closedPerAppCache.delete(toId);
             return true;

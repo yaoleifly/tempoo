@@ -9,8 +9,11 @@ package app
 
 import (
 	"encoding/base64"
+	"hash/maphash"
 	"image"
 	_ "image/png" // CapturePage's frames
+	"math"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -33,16 +36,20 @@ type bpPipItem struct {
 }
 
 type bpPipState struct {
-	win     *mygo.Window
-	opening bool
-	items   []bpPipItem
-	active  string
-	frame   ui.ImageSource
-	cursor  *[2]float64
-	frameW  int
-	seq     int
-	server  bool // computer-use polling started
-	busy    bool
+	win      *mygo.Window
+	opening  bool
+	items    []bpPipItem
+	active   string
+	frame    ui.ImageSource
+	cursor   *[2]float64
+	look     uint64      // what frame looks like (bpPipLook), to tell a still page
+	still    int         // polls in a row that found the picture as it was
+	px       int         // the panel's width in pixels, as last drawn
+	lookPx   int         // px when frame was asked for: a wider panel needs a sharper one
+	services ui.Services // the panel's window
+	seq      int
+	server   bool // computer-use polling started
+	busy     bool
 	// aboveApps is the placement win was made with (bp_pip_level.go).
 	aboveApps bool
 	// autoShown records that the open panel was triggered automatically by
@@ -102,7 +109,7 @@ func (a *App) bpPipOpenTab(w *bpWs, t *bpTab) {
 
 func (a *App) bpPipShow() {
 	ps := &a.bpS().pip
-	ps.frame, ps.cursor = nil, nil
+	ps.frame, ps.cursor, ps.still = nil, nil, 0
 	ps.seq++
 	a.bzPipRefit() // bz_pip.go: a new source reshapes the panel
 	if ps.win != nil {
@@ -221,7 +228,16 @@ func (a *App) bpPipRetire(id string) {
 	a.bpPipShow()
 }
 
-// bpPipPoll fetches the active item's frame every 220ms for one session.
+// bpPipWait is the time to the next frame: the frame rate while the picture
+// changes, down to a third of it once still frames in a row looked the
+// same. The first change after a rest shows that much later, and sets the
+// full rate again.
+func bpPipWait(still int) time.Duration {
+	return bpPipFrameMs * time.Millisecond * time.Duration(min(1+still/4, 3))
+}
+
+// bpPipPoll fetches the active item's frame for one session, bpPipWait
+// apart.
 func (a *App) bpPipPoll(seq int) {
 	ps := &a.bpS().pip
 	if ps.seq != seq || ps.win == nil || ps.busy {
@@ -231,29 +247,55 @@ func (a *App) bpPipPoll(seq int) {
 	if it == nil {
 		return
 	}
+	// Neither a poll nor a frame changes anything the main window shows, so
+	// they run without an update: it built the whole window twice a frame.
 	next := func() {
-		time.AfterFunc(bpPipFrameMs*time.Millisecond, func() { a.update(func() { a.bpPipPoll(seq) }) })
+		time.AfterFunc(bpPipWait(ps.still), func() { a.onUI(func() { a.bpPipPoll(seq) }) })
+	}
+	if ps.services.Occluded() { // hidden, covered or behind the lock screen
+		ps.still = 0
+		next()
+		return
 	}
 	ps.busy = true
-	done := func(img ui.ImageSource, cur *[2]float64) {
-		a.update(func() {
+	last, px := ps.look, ps.px
+	if ps.frame == nil || ps.lookPx != px {
+		last = 0
+	}
+	// done takes the frame, or none when it looks as the last one did.
+	done := func(img ui.ImageSource, look uint64, cur *[2]float64) {
+		a.onUI(func() {
 			ps.busy = false
 			if ps.seq != seq {
+				// Another item came up meanwhile, and its first poll found
+				// this one busy: it starts here, or nothing polls it.
+				a.bpPipPoll(ps.seq)
 				return
 			}
-			if img != nil && !a.bzPipCompleting(it.id) {
-				ps.frame, ps.cursor = img, cur
-				a.bzPipFit(it.id, img) // bz_pip.go: the source's aspect
+			moved := look != 0 && !bpPipSameSpot(ps.cursor, cur)
+			if ps.still++; img != nil || moved || ps.frame == nil {
+				ps.still = 0
 			}
-			if ps.win != nil {
-				ps.win.Invalidate()
+			if (img != nil || moved) && !a.bzPipCompleting(it.id) {
+				if img != nil {
+					ps.frame, ps.look, ps.lookPx = img, look, px
+					a.bzPipFit(it.id, img) // bz_pip.go: the source's aspect
+				}
+				ps.cursor = cur
+				if ps.win != nil {
+					ps.win.Invalidate()
+				}
 			}
 			next()
 		})
 	}
 	switch it.kind {
 	case "browser":
+		label := it.label
 		a.c4PipFollow(it) // c4_pip.go: the agent's tab, the thread title
+		if it.label != label {
+			ps.win.Invalidate()
+		}
 		if it.ws == nil || it.tab == nil || it.ws.find(it.tab.id) == nil {
 			a.bzPipComplete(it.id) // bz_pip.go: the tab is gone
 			ps.busy = false
@@ -263,6 +305,7 @@ func (a *App) bpPipPoll(seq int) {
 		v := it.tab.view
 		if v != nil && v.IsDestroyed() {
 			a.bpRebuildTab(it.ws, it.tab)
+			a.redrawAll() // the tab is the main window's too
 			ps.busy = false
 			next()
 			return
@@ -270,6 +313,7 @@ func (a *App) bpPipPoll(seq int) {
 		if v == nil {
 			if it.tab.url != "" && !it.tab.creating {
 				a.bpEnsureView(it.ws, it.tab)
+				a.redrawAll()
 			}
 			ps.busy = false
 			next()
@@ -284,12 +328,18 @@ func (a *App) bpPipPoll(seq int) {
 			// Pixels where the platform hands them over (macOS, Linux):
 			// a PNG encoded on the main thread every frame stalled the
 			// whole app on Linux while the panel was up (Discord: tangcuyu).
-			m, err := v.CapturePageImage(0)
-			var img ui.ImageSource
-			if err == nil && m != nil && !bpPipBlankFrame(m) {
-				img = ui.NewBitmap(m)
+			// No wider than the panel: the whole page is some 20 MB a frame.
+			m, err := v.CapturePageWithin(px)
+			if err != nil || m == nil {
+				done(nil, 0, nil)
+				return
 			}
-			done(img, nil)
+			look := bpPipLook(m)
+			if look == last || bpPipBlankFrame(m) {
+				done(nil, 0, nil)
+				return
+			}
+			done(ui.NewBitmapWithin(m, px), look, nil)
 		}()
 	default:
 		if a.client == nil {
@@ -301,16 +351,20 @@ func (a *App) bpPipPoll(seq int) {
 			f, err := a.client.BpPipFrame(a.ctx, id)
 			var img ui.ImageSource
 			var cur *[2]float64
+			var look uint64
 			if err == nil && f.Success && f.ImageBase64 != "" {
-				if b, err := base64.StdEncoding.DecodeString(f.ImageBase64); err == nil {
-					img, _ = ui.DecodeImage(b)
-					releaseBitmapPixels(img)
+				look = maphash.String(bpPipSeed, f.ImageBase64)
+				if look != last { // a screen at rest answers the same bytes
+					if b, err := base64.StdEncoding.DecodeString(f.ImageBase64); err == nil {
+						img, _ = ui.DecodeImage(b)
+						releaseBitmapPixels(img)
+					}
 				}
 				if f.Cursor != nil {
 					cur = &[2]float64{f.Cursor.X, f.Cursor.Y}
 				}
 			}
-			done(img, cur)
+			done(img, look, cur)
 		}()
 	}
 }
@@ -426,6 +480,36 @@ func bpPipBlankFrame(m image.Image) bool {
 	return true
 }
 
+var bpPipSeed = maphash.MakeSeed()
+
+// bpPipLook is the frame's pixels in one number, never 0: two frames of a
+// still page have the same.
+func bpPipLook(m image.Image) uint64 {
+	b := m.Bounds()
+	var h maphash.Hash
+	h.SetSeed(bpPipSeed)
+	var pix []byte
+	switch p := m.(type) {
+	case *image.RGBA:
+		pix = p.Pix
+	case *image.NRGBA:
+		pix = p.Pix
+	}
+	if pix == nil {
+		return bpPipLooks.Add(1) // a kind it can't read: always new
+	}
+	maphash.WriteComparable(&h, [2]int{b.Dx(), b.Dy()})
+	h.Write(pix)
+	return h.Sum64() | 1<<63
+}
+
+// bpPipLooks numbers the frames bpPipLook can't read, below any hash.
+var bpPipLooks atomic.Uint64
+
+func bpPipSameSpot(a, b *[2]float64) bool {
+	return a == b || a != nil && b != nil && *a == *b
+}
+
 // bpPipFlatPix is bpPipBlankFrame over 4-byte pixels.
 func bpPipFlatPix(pix []byte, stride, w, h int) bool {
 	if len(pix) < 4 {
@@ -446,6 +530,10 @@ func bpPipFlatPix(pix []byte, stride, w, h int) bool {
 func (a *App) bpPipView(c *ui.Context) {
 	ps := &a.bpS().pip
 	it := a.bpPipActive()
+	ps.services = c.Services()
+	if w, _ := c.Size(); w > 0 {
+		ps.px = int(math.Ceil(float64(w * c.DeviceScale())))
+	}
 	dark := ui.RGBA(28, 28, 30, 1)
 	root := ui.Box(c.Key("bp-pip")).Fill().Background(vbPipBackdrop(c, dark)).Radius(10).Clip().DragWindow()
 	root.ContextMenu(a.bpPipMenu) // bp_pip_level.go: hide it, or keep it above other apps

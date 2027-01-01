@@ -1,0 +1,14 @@
+user go⏎CALL Bash {"command":"seq 1 9000","description":"count"}⏎CALL Bash {"command":"true"}⏎C…l":"greet"}⏎SAY ok
+tool Bash done=true error=false {"command":"seq 1 9000","description":"count"}
+   → <persisted-output>⏎Output too large (42.9KB). Full output saved to: /Users/me/.codebuddy/p…/persisted-output>
+tool Bash done=true error=false {"command":"true"}
+   → 
+tool Bash done=true error=true {"command":"sleep 2; echo late","run_in_background":true}
+   → Command rejected.⏎Reason: Background command execution is not supported in print mode (-p)…json mode instead.
+tool Skill done=true error=false {"skill":"greet"}
+   → Base directory for this skill: /Users/me/dev/work/.codebuddy/skills/greet⏎SAY greetings
+assistant ok
+notice input /hello big world
+assistant hello big world
+notice input /greet
+assistant All done **here**.

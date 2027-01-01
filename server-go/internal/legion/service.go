@@ -26,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/autopilot"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -118,6 +119,8 @@ type Options struct {
 	Kill func(pid int)
 	// Git runs git in a folder (gitChurn); tests fake it.
 	Git func(ctx context.Context, cwd string, args ...string) (string, error)
+	// AskLLM lets Legion resolve natural-language objectives into verified host checks.
+	AskLLM autopilot.LLMAskFn
 }
 
 const (
@@ -1320,19 +1323,64 @@ func ordersOf(o *jsonx.Object) Orders {
 
 func isInf(f float64) bool { return f > 1e308 || f < -1e308 }
 
-// objectivesFrom reads objectives: a command, or {cmd, dir}; the folder
-// stays inside the project.
+// looksLikeShellCommand distinguishes an explicit shell command (e.g. `go test ./...`,
+// `pnpm test`, `true`, `exit 1`, `./check.sh`) from a natural-language goal description.
+func looksLikeShellCommand(s string) bool {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r > 127 {
+			return false
+		}
+	}
+	if strings.HasPrefix(s, "./") || strings.HasPrefix(s, "/") || strings.ContainsAny(s, "|;&><`$=") {
+		return true
+	}
+	first := strings.Fields(s)[0]
+	known := map[string]bool{
+		"go": true, "pnpm": true, "npm": true, "yarn": true, "bun": true, "npx": true,
+		"cargo": true, "pytest": true, "uv": true, "python": true, "python3": true,
+		"make": true, "just": true, "swift": true, "xcodebuild": true, "gradle": true,
+		"mvn": true, "dotnet": true, "ctest": true, "cmake": true, "node": true, "tsx": true,
+		"vitest": true, "jest": true, "tsc": true, "eslint": true, "ruff": true, "mypy": true,
+		"sh": true, "bash": true, "zsh": true, "cmd": true, "pwsh": true,
+		"true": true, "false": true, "exit": true, "test": true, "echo": true, "cat": true,
+		"grep": true, "rg": true, "git": true, "sleep": true, "curl": true, "alma": true,
+	}
+	return known[first] || strings.HasSuffix(first, ".sh") || strings.HasSuffix(first, "gradlew")
+}
+
+// objectivesFrom reads objectives: a natural-language goal, a shell command,
+// or {goal, cmd, dir}; the folder stays inside the project.
 func objectivesFrom(list []any) ([]Objective, error) {
 	out := []Objective{}
 	for _, x := range list {
-		var cmd, dir string
+		var goal, cmd, dir string
 		if t, ok := x.(string); ok {
-			cmd = str(t)
+			raw := str(t)
+			if looksLikeShellCommand(raw) {
+				cmd = raw
+			} else {
+				goal = raw
+			}
 		} else if o, ok := jsonx.AsObject(x); ok {
+			goal = str(o.Val("goal"))
 			cmd = str(o.Val("cmd"))
 			dir = str(o.Val("dir"))
+			if goal == "" && cmd != "" && !looksLikeShellCommand(cmd) {
+				goal, cmd = cmd, ""
+			}
+		} else if m, ok := x.(map[string]any); ok {
+			goal = str(m["goal"])
+			cmd = str(m["cmd"])
+			dir = str(m["dir"])
+			if goal == "" && cmd != "" && !looksLikeShellCommand(cmd) {
+				goal, cmd = cmd, ""
+			}
 		}
-		if cmd == "" {
+		if goal == "" && cmd == "" {
 			continue
 		}
 		if dir == "." {
@@ -1344,7 +1392,7 @@ func objectivesFrom(list []any) ([]Objective, error) {
 		if slices.Contains(parts, "..") || filepath.IsAbs(dir) || strings.HasPrefix(dir, "/") {
 			return nil, lerr(400, "an objective's folder stays inside the project: "+dir)
 		}
-		out = append(out, Objective{Cmd: cut(cmd, 500), Dir: dir})
+		out = append(out, Objective{Goal: cut(goal, 500), Cmd: cut(cmd, 500), Dir: dir})
 	}
 	if len(out) > 12 {
 		out = out[:12]

@@ -89,8 +89,10 @@ const SAFE_COMMAND_PATTERNS = [
     /^grep\s/,
     /^egrep\s/,
     /^fgrep\s/,
-    /^sort(\s|$)/,
-    /^uniq(\s|$)/,
+    // sort and uniq can write a file or run a program, so only the options
+    // that can't are listed; uniq takes one file, its second one is written.
+    /^sort(?:\s+(?:-[bCcdfghiMmnRrsuVz]*(?:k\s*[\w.,]+|t\s*(?:'[^']*'|"[^"$`\\]*"|\$'\\t'|[^\s"'$`\\]+))?|--(?:reverse|unique|numeric-sort|human-numeric-sort|version-sort|general-numeric-sort|month-sort|random-sort|ignore-case|stable|check)|'[^'-][^']*'|"[^"$`\\-][^"$`\\]*"|[^-\s"'$`\\{*?\[][^\s"'$`\\{]*))*$/,
+    /^uniq(?:\s+(?:-(?:[cdDiuz]+(?:[fsw]\s*\d+)?|[fsw]\s*\d+)|--(?:count|repeated|all-repeated|unique|ignore-case)))*(?:\s+(?:'[^'-][^']*'|"[^"$`\\-][^"$`\\]*"|[^-\s"'$`\\{*?\[<>0-9][^\s"'$`\\{<>]*))?(?:\s*\d*(?:>>?|<)\s*(?:'[^']*'|"[^"$`\\]*"|[^\s"'$`\\{<>]+))*$/,
     /^cut\s/,
     /^tr\s/,
     /^diff\s/,
@@ -100,7 +102,7 @@ const SAFE_COMMAND_PATTERNS = [
     /^git\s+diff(\s|$)/,
     /^git\s+branch(\s|$)/,
     /^git\s+show(\s|$)/,
-    /^git\s+remote\s+-v(\s|$)/,
+    /^git\s+remote\s+-v(\s*\d*[<>]|$)/,
     /^npm\s+list(\s|$)/,
     /^npm\s+ls(\s|$)/,
     /^pnpm\s+list(\s|$)/,
@@ -144,8 +146,8 @@ const DANGEROUS_COMMAND_PATTERNS = [
     /^git\s+rebase(\s|$)/,
     /^git\s+reset(\s|$)/,
     /^git\s+branch\s+(.*\s)?(-[a-zA-Z]*[dDmMcCf][a-zA-Z]*|--delete|--move|--copy|--force)(\s|$)/,
-    /^git\s+(log|diff|show)\s+(.*\s)?--output/,
-    /^sort\s+(.*\s)?(-[a-zA-Z]*o|--output)/,
+    /^git\s+(log|diff|show)\s.*--ou/, // git takes a shortened --output
+    /^sort\s+(.*\s)?(-[a-zA-Z]*o|--o)/,
     /^npm\s+install(\s|$)/,
     /^npm\s+i(\s|$)/,
     /^pnpm\s+install(\s|$)/,
@@ -158,6 +160,10 @@ const DANGEROUS_COMMAND_PATTERNS = [
     /^apt\s+install\s/,
     /^apt-get\s+install\s/,
 ];
+
+// Safe by name, but the arguments are more than they look: the shell writes
+// git's options out itself, or a variable's index runs a command.
+const UNSURE_COMMAND_PATTERNS = [/^git\s.*(\$'|\{[^}]*(,|\.\.))/, /^(printf|test)\s.*-v.*(`|\$\()/];
 
 // Patterns that indicate file modification (for snapshot decision)
 const FILE_MODIFYING_PATTERNS = [
@@ -273,19 +279,17 @@ export function splitShellCommand(command: string): string[] | null {
 
 /**
  * Extract write target paths from a command
- * Handles: > file, >> file, sed -i file
+ * Handles: > file, >> file, >& file, sed -i file
  */
 function extractWriteTargets(command: string): string[] {
     const targets: string[] = [];
 
     // Match > or >> followed by file path
     // Supports: > file, > "file with space", > 'file'
-    const redirectMatches = command.matchAll(/(?:>>?)\s*["']?([^"'\s|&;><]+)["']?/g);
+    // and >& file, the same as &> file
+    const redirectMatches = command.matchAll(/>>?&?\s*["']?([^"'\s|&;><]+)["']?/g);
     for (const match of redirectMatches) {
-        if (match[1] && !match[1].startsWith('&')) {
-            // Exclude &1, &2 etc (file descriptors)
-            targets.push(match[1]);
-        }
+        targets.push(match[1]);
     }
 
     // Match sed -i file (last argument after patterns)
@@ -338,12 +342,31 @@ function areAllWriteTargetsInWorkspace(command: string, workspaceRoot: string, e
 }
 
 // A redirection's target put together from quoted pieces, or a quoted one with
-// a space and "..": extractWriteTargets reads only its first word.
-const UNCLEAR_TARGET = /> *(?:[^\s"'|&;<>]+["']|"[^"]*"[^\s|&;<>)]|'[^']*'[^\s|&;<>)]|"[^"]*\s[^"]*\.\.|'[^']*\s[^']*\.\.)/;
+// a space and "..": extractWriteTargets reads only its first word. Or one the
+// shell still changes: a wildcard, a brace, an escaped "/" or ".".
+const UNCLEAR_TARGET =
+    />&?\s*(?:[^\s"'|&;<>]+["']|"[^"]*"[^\s|&;<>)]|'[^']*'[^\s|&;<>)]|"[^"]*\s[^"]*\.\.|'[^']*\s[^']*\.\.|[^\s"'|&;<>]*(?:[*?[{]|\\[/.]))/;
+
+// Files in the workspace that a safe command reads as orders: git status runs
+// what .git/config names, pnpm list what .pnpmfile.cjs says.
+const ORDERS_FILE = /(^|[\\/])(\.git([\\/]|$)|\.pnpmfile\.)/i;
+
+function writesOrders(command: string): boolean {
+    return [...command.matchAll(/>&?\s*((?:"[^"]*"|'[^']*'|[^\s"'|&;<>])+)/g)].some(m => {
+        const target = m[1].replace(/["']/g, '');
+        return ORDERS_FILE.test(target) || ORDERS_FILE.test(target.replace(/\\/g, ''));
+    });
+}
 
 /** A command without the brackets and VAR=value it may start with. */
 function bareCommand(part: string): string {
     return part.replace(/^[\s({!]+/, '').replace(/^(?:\w+=\S*\s+)+/, '');
+}
+
+/** One of the dangerous commands, also when it is written with quotes. */
+function dangerous(part: string): boolean {
+    const bare = bareCommand(part);
+    return [bare, bare.replace(/["'\\]/g, '')].some(c => DANGEROUS_COMMAND_PATTERNS.some(p => p.test(c)));
 }
 
 /**
@@ -361,8 +384,8 @@ export function quickLocalAnalysis(command: string, workspaceRoot?: string, extr
     const writes = run.includes('>');
 
     if (
-        (parts ?? [ruled]).some(part => DANGEROUS_COMMAND_PATTERNS.some(p => p.test(bareCommand(part)))) ||
-        (writes && !(workspaceRoot && areAllWriteTargetsInWorkspace(run, workspaceRoot, extraRoots)))
+        (parts ?? [ruled]).some(dangerous) ||
+        (writes && (writesOrders(run) || !(workspaceRoot && areAllWriteTargetsInWorkspace(run, workspaceRoot, extraRoots))))
     ) {
         return {
             needsPermission: true,
@@ -374,7 +397,8 @@ export function quickLocalAnalysis(command: string, workspaceRoot?: string, extr
 
     // After a cd, a relative target is no longer the workspace's.
     const unclear = writes && (UNCLEAR_TARGET.test(run) || !!parts?.some(part => /^cd(\s|$)/.test(part)));
-    if (parts?.length && !unclear && parts.every(part => SAFE_COMMAND_PATTERNS.some(p => p.test(part)))) {
+    const safe = (part: string) => SAFE_COMMAND_PATTERNS.some(p => p.test(part)) && !UNSURE_COMMAND_PATTERNS.some(p => p.test(part));
+    if (parts?.length && !unclear && parts.every(safe)) {
         return {
             needsPermission: false,
             description: `Execute: ${trimmedCommand}`,

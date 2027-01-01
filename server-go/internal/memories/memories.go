@@ -61,6 +61,9 @@ type Service struct {
 	Ready func(ctx context.Context) (bool, error)
 	// Embed is nodebridge.MemoryEmbed; without it the writes stay in Node.
 	Embed Embedder
+	// Warm gets the embedding model ready while a turn's search is still
+	// being rewritten; nil: it is loaded when it is needed.
+	Warm func(ctx context.Context)
 	// Rewrite is QueryRewriter; without it search stays in Node.
 	Rewrite Rewriter
 	// Rebuild runs the embedding rebuild (rebuild.go); nil leaves it,

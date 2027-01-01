@@ -103,7 +103,7 @@ func TestE2EPalSettings(t *testing.T) {
 			search("theme")
 			t.Log("theme:", palE2ERows(a))
 			shot(t, tt, "palset-"+scheme+"-2-theme")
-			if err := tt.Click("Soft Dark"); err != nil {
+			if err := tt.Click("Soft dark"); err != nil {
 				t.Fatal(err)
 			}
 			tt.Advance(400 * time.Millisecond)
@@ -204,7 +204,7 @@ func TestE2EPalSettingsMouse(t *testing.T) {
 	}
 
 	search("stream")
-	press(right, y("Streaming Response"))
+	press(right, y("Streaming response"))
 	if !a.pal.open || a.sw.on("chat.streamResponse") {
 		t.Fatalf("switch: open %v, on %v", a.pal.open, a.sw.on("chat.streamResponse"))
 	}
@@ -242,7 +242,7 @@ func TestE2EPalSettingsMouse(t *testing.T) {
 	}
 	p.until(t, "the models to pick from", 10*time.Second, tt, func() bool { return a.a2PickSt().loaded })
 	step()
-	ty := y("Tool Model")
+	ty := y("Tool model")
 	press(700, ty+36)
 	shot(t, tt, "palset-mouse-2-model-list")
 	if !a.sw.toolPick.open {
@@ -271,7 +271,7 @@ func TestE2EPalSettingsMouse(t *testing.T) {
 		return st.fontsAsked && !st.fontsLoading
 	})
 	step()
-	press(right, y("Code Font"))
+	press(right, y("Code font"))
 	shot(t, tt, "palset-mouse-4-font")
 	if !a.pal.set.pop {
 		t.Error("the font list did not open")

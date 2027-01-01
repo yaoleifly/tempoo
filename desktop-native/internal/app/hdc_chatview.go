@@ -439,6 +439,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	if onLast && len(groups) > 0 {
 		trailingGroupID = groups[len(groups)-1][0].ID
 	}
+	headed := hdcHeadedGroups(groups)
 	turnHov := false // ux58TurnHover: the turn being built is under the pointer
 	renderGroupEl := func(g []herdr.ChatItem) (el ui.Element) {
 		id := g[0].ID
@@ -474,7 +475,10 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			zone := ux58HoverZone(c)
 			hov := ux58TurnHover(g, zone.Hovered(), &turnHov)
 			zone.Children(func() {
-				col := ui.Column(c).FillWidth().Gap(13)
+				col := ui.Column(c).FillWidth().Gap(chatBlock)
+				if headed[id] {
+					col.Padding(chatHeadExtra, 0, 0, 0)
+				}
 				hdcCiteRow(c, p, ps, id, col) // hdc_cite.go: a cite's jump lands here
 				col.Children(func() {
 					if hdcIsStepsGroup(g) {
@@ -499,8 +503,8 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						a.hdcChangedCard(c, p, ps, id, e.files)
 					}
 					if e, ok := ends[id]; ok || id == trailingGroupID {
-						hdcRevealGap(c, "foot", ok, 13, func() {
-							ui.Column(c).FillWidth().Gap(13).Children(func() { foot(e) })
+						hdcRevealGap(c, "foot", ok, chatBlock, func() {
+							ui.Column(c).FillWidth().Gap(chatBlock).Children(func() { foot(e) })
 						})
 					}
 					if anchored != nil {
@@ -554,10 +558,10 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 					ps.olderKeepID = all[len(all)-1].ID
 				}
 			}
-			ui.Scroll(c.Key("hdc-scroll")).TrackScroll(sc).Absolute().Left(0).Top(0).Right(0).Bottom(0).Children(func() {
+			ui.Scroll(c.Key("hdc-scroll")).TrackScroll(sc).Absolute().Left(0).Top(0).Right(0).Bottom(0).FontSmoothing(false).Children(func() {
 				inScroll = true
 				// p1: the page's leading (1.4, body's) for every item text without its own
-				rows := ui.Column(c.Key("hdc-rows")).Gap(18).Padding(19.5+a.hdcFindRoom(ps), rowsR, 19.5, rowsL).LineHeight(1.4)
+				rows := ui.Column(c.Key("hdc-rows")).Gap(chatBlock).Padding(19.5+a.hdcFindRoom(ps), rowsR, 19.5, rowsL).LineHeight(1.4)
 				rbW := rows.LayoutBounds().W
 				cullW := rbW - rowsL - rowsR
 				if holdContentW > 0 {
@@ -742,7 +746,7 @@ func hdcRestartLine(c *ui.Context, p *theme.Palette, r *hdcRestart) {
 	if at.IsZero() {
 		at = time.Now()
 	}
-	ui.Row(c.Key("hdc-restarted")).AlignItems(ui.Center).Gap(6.5).Padding(3.25, 0).Children(func() {
+	ui.Row(c.Key("hdc-restarted")).AlignItems(ui.Center).Gap(6.5).Children(func() {
 		ui.Box(c).Height(1).Grow(1).Background(p.Border)
 		ui.Icon(c, hdciRotateCw).Size(9.75, 9.75).TextColor(p.MutedForeground)
 		ui.Text(c, i18n.T("herdr.restart.line", "Restarted · {{time}}", "time", at.Format("15:04"))).FontSize(11.5).TextColor(p.MutedForeground)

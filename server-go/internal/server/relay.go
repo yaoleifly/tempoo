@@ -2,17 +2,21 @@ package server
 
 import (
 	"context"
+	"encoding/json"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/yetone/alma/server-go/internal/health"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/mobilerelay"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -47,6 +51,7 @@ func relayChildEnv(env []string, r *router.Registry, port int) []string {
 // relaySyncWritten is restartSettingsDependents' relay line (G37): a write
 // that carries a mobileRelay section (or renames this computer) syncs.
 func (s *Server) relaySyncWritten(_, current *jsonx.Object) {
+	s.RelayRenew.Poke()
 	if s.RelaySync == nil || !jsonx.Truthy(current.Val("mobileRelay")) {
 		return
 	}
@@ -116,6 +121,65 @@ func (s *Server) runRelaySync(ctx context.Context) {
 		return
 	}
 	s.RelaySync.Sync(ctx)
+}
+
+// newRelayRenewer keeps the relay sign-in alive (mobilerelay.Renewer). The
+// two addresses change only in a test rig, with a relay of its own.
+func (s *Server) newRelayRenewer() *mobilerelay.Renewer {
+	return mobilerelay.NewRenewer(mobilerelay.RenewerConfig{
+		Relay:        s.Relay,
+		Settings:     s.Settings.Stored,
+		Mutate:       s.Settings.Mutate,
+		Renewed:      s.relayRenewed,
+		Changed:      s.relaySignInChanged,
+		HTTP:         func() *http.Client { return providers.GlobalClient(s.DB) },
+		URL:          os.Getenv("ALMA_RELAY_REFRESH_URL"),
+		AccountRelay: os.Getenv("ALMA_RELAY_ACCOUNT_URL"),
+	})
+}
+
+// relaySignIn is mobilerelay.Service.SignIn (nil without the relay group).
+func (s *Server) relaySignIn() func() mobilerelay.SignIn {
+	if s.RelayRenew == nil {
+		return nil
+	}
+	return s.RelayRenew.SignIn
+}
+
+func (s *Server) runRelayRenew(ctx context.Context) {
+	if s.RelayRenew == nil || s.goReady(ctx) != nil {
+		return
+	}
+	s.RelayRenew.Run(ctx)
+}
+
+// relayRenewed: a fresh token is stored. The phones' relay takes it here, the
+// team tunnel (it signs in with the same token) from Node when it is awake,
+// else here; an idle Node is not woken for it.
+func (s *Server) relayRenewed(ctx context.Context, saved *jsonx.Object) {
+	if s.RelaySync != nil {
+		s.RelaySync.Sync(ctx)
+	}
+	if s.nodeIdle() {
+		s.teamHostIdle(ctx)
+	} else {
+		nctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		extra := jsonx.NewRecord(1)
+		extra.Set("relay", s.Relay.Status().JSON())
+		if _, err := s.mobileRelayLive(nctx, true, extra); err != nil {
+			log.Printf("[mobile-relay] Node did not take the renewed sign-in: %v", err)
+		}
+		cancel()
+	}
+	s.Settings.Broadcast("settings_updated", saved)
+}
+
+// relaySignInChanged tells the desktop (/ws/settings) and the phones (/ws/threads).
+func (s *Server) relaySignInChanged(a mobilerelay.SignIn) {
+	s.Settings.Broadcast(mobilerelay.SignInEvent, a.JSON())
+	if s.Threads != nil {
+		_ = s.Threads.Broadcast(context.Background(), mobilerelay.SignInEvent, json.RawMessage(jsonx.Marshal(a.JSON())), nil)
+	}
 }
 
 // relayRT is the relay runtime's way into Node. A status report only feeds

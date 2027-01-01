@@ -72,8 +72,8 @@ Tools allow the AI to perform actions like searching the web or reading files.
 
 Workspaces connect chats to project directories for coding assistance.
 
-1. Click the **folder icon** in the chat header
-2. Select a directory to use as workspace
+1. Click **+** in the composer, then **Select project**
+2. Pick a project, or select a directory
 3. The AI can now read and write files in that directory
 
 ## Keyboard Shortcuts

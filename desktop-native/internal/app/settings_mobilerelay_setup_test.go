@@ -206,20 +206,23 @@ func TestMobileRelaySelfHostRowRenderedAndClickable(t *testing.T) {
 		HasToken:      true,
 		State:         "connected",
 		E2EEncryption: func() *bool { b := true; return &b }(),
-		PairingLink:   func() *string { s := "alma://connect?u=https%3A%2F%2Frelay.alma.now&k=4hkhciVxqZqxvLkhouES9u8abcdefghijklmnopqrstu&e2e=1"; return &s }(),
+		PairingLink: func() *string {
+			s := "alma://connect?u=https%3A%2F%2Frelay.alma.now&k=4hkhciVxqZqxvLkhouES9u8abcdefghijklmnopqrstu&e2e=1"
+			return &s
+		}(),
 	}
 
 	tt := ui.NewTester(a.SettingsView, 980, 820)
 	tt.Frame()
 	tt.Frame()
 
-	for _, want := range []string{"Self-hosted relay", "How to install", "Set up with Alma"} {
+	for _, want := range []string{"Self-hosted relay", "Learn more", "Set up with Alma"} {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("Remote Access (on) missing %q", want)
 		}
 	}
-	if err := tt.Click("How to install"); err != nil {
-		t.Fatalf("click How to install: %v", err)
+	if err := tt.Click("Learn more"); err != nil {
+		t.Fatalf("click Learn more: %v", err)
 	}
 	tt.Frame()
 	opened := tt.OpenedURLs()

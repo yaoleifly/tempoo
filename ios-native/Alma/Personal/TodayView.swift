@@ -580,7 +580,6 @@ private struct TodaySectionHeader: View {
         HStack(spacing: 6) {
             title
                 .font(.system(size: 13, weight: .semibold))
-                .tracking(0.2)
                 .foregroundStyle(count == nil ? Theme.Personal.mutedOnPage : Theme.Personal.ink)
             if let count {
                 Text(verbatim: "\(count)")

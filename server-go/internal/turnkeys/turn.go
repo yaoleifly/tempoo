@@ -92,6 +92,12 @@ type KeysRequest struct {
 	// SkillRequiredTools is turnSkillsResult.requiredTools when the turn
 	// has skills ([] otherwise).
 	SkillRequiredTools []any `json:"skillRequiredTools"`
+	// SkillAutoTools are the tools in SkillRequiredTools introduced solely
+	// by auto-selected skills (held back on long threads like AnalysisTools).
+	SkillAutoTools []any `json:"skillAutoTools,omitempty"`
+	// SkillPickedTools is the subset of SkillAutoTools required by this
+	// turn's newly auto-selected skills (named in LaterTools when held back).
+	SkillPickedTools []any `json:"skillPickedTools,omitempty"`
 	// Catalog is Object.keys(selectedTools) (null: no tools).
 	Catalog []string `json:"catalog"`
 }
@@ -222,8 +228,9 @@ func (s *Service) Keys(ctx context.Context, req KeysRequest) (*KeysResult, error
 	// duplicates; later additions are includes-checked.
 	eff := append([]string{}, toolKeys...)
 	var loaded, later []string
+	var longThread bool
 	if req.Auto {
-		eff, loaded, later, err = s.autoSelection(ctx, db, req)
+		eff, loaded, later, longThread, err = s.autoSelection(ctx, db, req)
 		if err != nil {
 			return nil, err
 		}
@@ -263,19 +270,51 @@ func (s *Service) Keys(ctx context.Context, req KeysRequest) (*KeysResult, error
 		if err != nil {
 			return nil, err
 		}
-		for _, t := range skill {
-			push(t)
-		}
 		if req.Catalog == nil {
 			return nil, errNode
-		}
-		ptc, err := s.ptcEnabled(ctx)
-		if err != nil {
-			return nil, err
 		}
 		avail := map[string]bool{}
 		for _, k := range req.Catalog {
 			avail[k] = true
+		}
+		var autoOnly, pickedOnly map[string]bool
+		var loadedAvail map[string]bool
+		if longThread && len(req.SkillAutoTools) > 0 {
+			at, err := strs(req.SkillAutoTools)
+			if err != nil {
+				return nil, err
+			}
+			pt, err := strs(req.SkillPickedTools)
+			if err != nil {
+				return nil, err
+			}
+			autoOnly = map[string]bool{}
+			for _, t := range at {
+				autoOnly[t] = true
+			}
+			pickedOnly = map[string]bool{}
+			for _, t := range pt {
+				pickedOnly[t] = true
+			}
+			loadedAvail = map[string]bool{}
+			for _, t := range loaded {
+				if avail[t] {
+					loadedAvail[t] = true
+				}
+			}
+		}
+		for _, t := range skill {
+			if autoOnly[t] && !has(t) && !loadedAvail[t] {
+				if pickedOnly[t] && !slices.Contains(later, t) {
+					later = append(later, t)
+				}
+				continue
+			}
+			push(t)
+		}
+		ptc, err := s.ptcEnabled(ctx)
+		if err != nil {
+			return nil, err
 		}
 		// ...and every tool an earlier turn ended with active (its row's
 		// metadata.loadedTools) still in the catalog: the wire's tool list
@@ -315,10 +354,10 @@ func (s *Service) Keys(ctx context.Context, req KeysRequest) (*KeysResult, error
 // earlier turns ended with active (every message's metadata.loadedTools,
 // its strings, in order), which Keys keeps active while in the catalog; and
 // later, this turn's new picks when the thread is long (LongThreadTokens).
-func (s *Service) autoSelection(ctx context.Context, db *sql.DB, req KeysRequest) (eff, loadedTools, later []string, err error) {
+func (s *Service) autoSelection(ctx context.Context, db *sql.DB, req KeysRequest) (eff, loadedTools, later []string, longThread bool, err error) {
 	enabledIDs, err := strs(req.EnabledMCPServerIDs)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, false, err
 	}
 	enabledDNS := map[string]bool{}
 	for _, id := range enabledIDs {
@@ -336,24 +375,24 @@ func (s *Service) autoSelection(ctx context.Context, db *sql.DB, req KeysRequest
 	held := 0.0
 	rows, err := db.QueryContext(ctx, `SELECT metadata FROM chat_messages WHERE thread_id = ? ORDER BY timestamp ASC`, req.ThreadID)
 	if err != nil {
-		return nil, nil, nil, errNode
+		return nil, nil, nil, false, errNode
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var mv any
 		if err := rows.Scan(&mv); err != nil {
-			return nil, nil, nil, errNode
+			return nil, nil, nil, false, errNode
 		}
 		meta, err := jsonColumn(mv)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, false, err
 		}
 		o, ok := jsonx.AsObject(meta)
 		if !ok {
 			if meta != nil {
 				// A JSON scalar or array: metadata?.autoSelectedTools reads
 				// what JS reads off it; leave that to Node.
-				return nil, nil, nil, errNode
+				return nil, nil, nil, false, errNode
 			}
 			continue
 		}
@@ -377,12 +416,12 @@ func (s *Service) autoSelection(ctx context.Context, db *sql.DB, req KeysRequest
 		if v := o.Val("autoSelectedTools"); truthy(v) {
 			list, ok := v.([]any)
 			if !ok {
-				return nil, nil, nil, errNode
+				return nil, nil, nil, false, errNode
 			}
 			for _, x := range list {
 				t, ok := x.(string)
 				if !ok {
-					return nil, nil, nil, errNode
+					return nil, nil, nil, false, errNode
 				}
 				r.picks = append(r.picks, t)
 				pickedMCP = pickedMCP || (strings.Contains(t, "__") && enabledDNS[strings.Split(t, "__")[0]])
@@ -391,15 +430,15 @@ func (s *Service) autoSelection(ctx context.Context, db *sql.DB, req KeysRequest
 		rowsRead = append(rowsRead, r)
 	}
 	if rows.Err() != nil {
-		return nil, nil, nil, errNode
+		return nil, nil, nil, false, errNode
 	}
 	cur, err := strs(req.AnalysisTools)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, false, err
 	}
 	mcpPicks, err := strs(req.AnalysisMcpTools)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, false, err
 	}
 	enabled := map[string]bool{}
 	for _, id := range enabledIDs {
@@ -412,7 +451,7 @@ func (s *Service) autoSelection(ctx context.Context, db *sql.DB, req KeysRequest
 	var snap *mcpclient.Snapshot
 	if pickedMCP || len(mcpPicks) > 0 {
 		if snap, err = s.mcpView(req.MCPSeq); err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, false, err
 		}
 	} else if loadedMCP {
 		snap, _ = s.mcpView(req.MCPSeq)
@@ -426,7 +465,7 @@ func (s *Service) autoSelection(ctx context.Context, db *sql.DB, req KeysRequest
 			for _, t := range sv.Tools {
 				name, ok := t.Val("name").(string)
 				if !ok {
-					return nil, nil, nil, errNode
+					return nil, nil, nil, false, errNode
 				}
 				ms.tools = append(ms.tools, mcpclient.ToolID(sv.Name, name))
 			}
@@ -465,6 +504,7 @@ func (s *Service) autoSelection(ctx context.Context, db *sql.DB, req KeysRequest
 		}
 	}
 	if held >= LongThreadTokens && !req.ACP && !req.NoTools && slices.Contains(req.Catalog, "ToolSearch") {
+		longThread = true
 		cur, later = holdNew(cur, func(t string) bool { return merged.has[t] || loaded.has[t] })
 		var laterMCP []string
 		mcpPicks, laterMCP = holdNew(mcpPicks, func(t string) bool {
@@ -500,7 +540,7 @@ func (s *Service) autoSelection(ctx context.Context, db *sql.DB, req KeysRequest
 	if eff == nil {
 		eff = []string{}
 	}
-	return eff, loaded.list, later, nil
+	return eff, loaded.list, later, longThread, nil
 }
 
 // holdNew splits picks into the ones the thread already has and the new ones.

@@ -40,12 +40,7 @@ func g4Spin(e ui.Element, icon ui.Element) ui.Element {
 }
 
 // g4Green is Tailwind v4's green-500, g4Amber600 its amber-600.
-var (
-	g4Green    = ui.RGB(0, 201, 80)
-	g4Amber500 = ui.RGB(254, 154, 0)
-	g4Amber600 = ui.RGB(225, 113, 0)
-	g4Red500   = ui.RGB(251, 44, 54)
-)
+var ()
 
 // ---- Button ----
 
@@ -56,7 +51,6 @@ const (
 	g4Primary
 	g4Ghost
 	g4Danger // outline in text-destructive, filled on hover (CLAUDE.md)
-	g4Secondary
 	g4LinkBtn
 )
 
@@ -168,43 +162,6 @@ func g4LinkButton(c *ui.Context, p *theme.Palette, o g4B) ui.Element {
 				t.Underline()
 			}
 		}
-	})
-}
-
-// ---- Badge ----
-
-type g4BadgeV int
-
-const (
-	g4BadgeDefault g4BadgeV = iota
-	g4BadgeSecondary
-	g4BadgeOutline
-	g4BadgeDestructive
-)
-
-// g4Badge is Badge: rounded-full border px-2.5 py-0.5 text-xs
-// font-semibold (8.125 sides, 1.625 top and bottom at the density).
-func g4Badge(c *ui.Context, p *theme.Palette, v g4BadgeV, s string, icon *ui.SVG) ui.Element {
-	b := ui.Row(c).Padding(sgStep2, sgStep8).Radius(999).AlignItems(ui.Center).Gap(sgStep4).Shrink(0)
-	fg := p.Foreground
-	switch v {
-	case g4BadgeDefault:
-		b.Background(p.Primary).Border(1, ui.Color{})
-		fg = p.PrimaryForeground
-	case g4BadgeSecondary:
-		b.Background(p.Secondary).Border(1, ui.Color{})
-		fg = p.SecondaryFg
-	case g4BadgeDestructive:
-		b.Background(p.Destructive).Border(1, ui.Color{})
-		fg = ui.Hex("#ffffff")
-	case g4BadgeOutline:
-		b.Border(1, p.Border)
-	}
-	return b.Children(func() {
-		if icon != nil {
-			ui.Icon(c, icon).Size(8.125, 8.125).TextColor(fg)
-		}
-		g4Text(c, s, textXs, 13, 600, fg).MaxLines(1)
 	})
 }
 
@@ -361,7 +318,7 @@ func (a *App) g4Modal(c *ui.Context, p *theme.Palette, id string, d *g4Dlg, aler
 				}
 				d.pres.dialogPanel(panel, open)
 				if alert {
-					panel.Padding(sgStep20).Gap(sgStep12).Radius(swCardRadius).Border(1, p.Border).Background(p.Background).
+					panel.Padding(sgDialogPad).Gap(sgStep12).Radius(swCardRadius).Border(1, p.Border).Background(p.Background).
 						Shadow(n1DlgShadow(p.Dark))
 				} else {
 					bg, bd := ui.Hex("#ffffff"), ui.RGB(229, 231, 235).Alpha(0.6)
@@ -393,18 +350,13 @@ func g4AlertFooter(c *ui.Context, fn func()) {
 	ui.Row(c).Justify(ui.End).Gap(sgStep6).Children(fn)
 }
 
-// g4DlgHeader is the custom DialogHeader: px-5 pt-5 pb-3 space-y-1.5, a
-// text-base font-medium leading-none gray-700 title over a text-sm
-// gray-500 description.
+// g4DlgHeader is a dialog's title, with a line under it when there is one.
+// Its sides are the ones a body should have too (sgStep16).
 func g4DlgHeader(c *ui.Context, p *theme.Palette, title, desc string) {
-	tc, dc := ui.RGB(55, 65, 81), ui.RGB(107, 114, 128)
-	if p.Dark {
-		tc, dc = ui.RGB(229, 231, 235), ui.RGB(156, 163, 175)
-	}
 	ui.Column(c).Padding(sgStep16, sgStep16, sgStep10, sgStep16).Gap(sgStep4).Children(func() {
-		g4Text(c, title, 13, 13, 500, tc)
+		g4Text(c, title, swTitleSize, swTitleLH, 600, p.Foreground)
 		if desc != "" {
-			g4Sm(c, desc, dc)
+			g4Sm(c, desc, p.MutedForeground)
 		}
 	})
 }

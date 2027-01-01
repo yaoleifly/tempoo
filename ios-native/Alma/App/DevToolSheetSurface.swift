@@ -28,7 +28,7 @@ struct DevToolSheetSurface: View {
             // ALMA_DEV_TOOLSHEET=<kind>: open at once, for shots without taps.
             shown = ProcessInfo.processInfo.environment["ALMA_DEV_TOOLSHEET"].flatMap(Kind.init)
         }
-        .sheet(item: $shown) { kind in
+        .pageSheet(item: $shown) { kind in
             if kind == .git {
                 AgentDockSheet(model: dock, title: "alma", tab: .git)
             } else if let part = Self.parts[kind] {

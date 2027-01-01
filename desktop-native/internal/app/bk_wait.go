@@ -46,7 +46,7 @@ func (a *App) bkPanel(c *ui.Context, p *theme.Palette) {
 			if sButton(c.Key("bk-retry"), p, btnPrimary, i18n.T("chat.loadRetry", "Retry"), false).Shrink(0).Clicked() {
 				mygo.App.Relaunch()
 			}
-			if sButton(c.Key("bk-logs"), p, btnOutline, i18n.T("settings.general.openLogFolder", "Open Log Folder"), false).Shrink(0).Clicked() {
+			if sButton(c.Key("bk-logs"), p, btnOutline, i18n.T("settings.general.openLogFolder", "Open log folder"), false).Shrink(0).Clicked() {
 				fa6OpenLogs() // fa6_logs.go
 			}
 		})

@@ -1106,12 +1106,10 @@ func (a *App) msgMermaidBlock(dark bool) func(c *ui.Context, b *markdown.CodeBlo
 			p = paletteDark
 		}
 		code := b.Code()
-		// One state per block: its code grows while it streams.
-		key := "mermaid-open"
-		if !b.Open {
-			key = code
-		}
-		st := mdBlockState("mermaid:"+map[bool]string{true: "d", false: "l"}[dark]+":"+strconv.Itoa(b.Index), key)
+		// Keep one stable state key across the open -> closed transition so
+		// st.mer survives fence close and w5MerMorph smoothly morphs instead of
+		// dropping the diagram back to raw code.
+		st := mdBlockState("mermaid:"+map[bool]string{true: "d", false: "l"}[dark]+":"+strconv.Itoa(b.Index), "mermaid")
 		// Lay out again when the code changed: at most every 260ms while
 		// streaming, as the renderer's throttle.
 		if (st.merCode != code || m2BmStale(st.mer, code, b.Open)) && (!b.Open || st.mer == nil || c.Now().Sub(st.merAt) >= 260*time.Millisecond) {
@@ -1133,16 +1131,8 @@ func (a *App) msgMermaidBlock(dark bool) func(c *ui.Context, b *markdown.CodeBlo
 		box := ui.Column(c).AlignSelf(ui.Stretch).MinHeight(97.5).Background(p.Background).Border(1, p.Border).
 			Radius(radiusXl).Clip().Justify(ui.Center).AlignItems(ui.Stretch).Unselectable()
 		azZoomInput(box, &st.zoom, 0.25, 4, 0.25, true)
-		dragging := false
-		if dx, dy, ok := box.Dragged(); ok {
-			st.panX += dx
-			st.panY += dy
-			dragging = true
-		}
-		if dragging {
-			box.Cursor(ui.CursorGrabbing)
-		} else {
-			box.Cursor(ui.CursorGrab)
+		if open, _ := st.pointer(box); open {
+			a.apExpandMermaid(code)
 		}
 		hover := box.Hovered()
 		box.Children(func() {
@@ -1180,12 +1170,12 @@ func (a *App) msgMermaidBlock(dark bool) func(c *ui.Context, b *markdown.CodeBlo
 				mdDivider(c, p, 1.625)
 				icon, label := msgIcCopy, i18n.T("codeBlock.copyCode", "Copy code")
 				if mdCopied(c, st) {
-					icon, label = msgIcCheck, i18n.T("codeBlock.copied", "Copied!")
+					icon, label = msgIcCheck, i18n.T("codeBlock.copied", "Copied")
 				}
 				if merToolBtn(c, p, icon, label, false) {
 					mdCopy(c, st, code)
 				}
-				a.polMerToolbar(c, p, d, code, dark)
+				a.polMerToolbar(c, p, d, code)
 			})
 		})
 	}

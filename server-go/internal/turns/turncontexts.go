@@ -18,11 +18,13 @@ import (
 	"database/sql"
 	"log"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/turnprompt"
 )
 
 // TurnContextsEnv tells Node that Go places a Go-driven turn's contexts.
@@ -83,6 +85,7 @@ func applyTurnContext(m *ai.ModelMessage, c turnContext) {
 
 // newOnceBlocks is turnContext.ts's: the once blocks (each "<tag>…</tag>")
 // the history does not already say, judged by the last block of the kind.
+// That no task is left is only news to a history that names some.
 func newOnceBlocks(once []string, earlier []turnContext) []string {
 	var out []string
 next:
@@ -92,20 +95,57 @@ next:
 			if !strings.Contains(earlier[i].dynamic, "\n\n"+tag) {
 				continue
 			}
-			if strings.Contains(earlier[i].dynamic, "\n\n"+block) {
-				continue next
+			if !strings.Contains(earlier[i].dynamic, "\n\n"+block) {
+				out = append(out, block)
 			}
-			break
+			continue next
 		}
-		out = append(out, block)
+		if block != turnprompt.NoTasksBlock ||
+			slices.ContainsFunc(earlier, func(c turnContext) bool { return strings.Contains(c.dynamic, inlineTasksHead) }) {
+			out = append(out, block)
+		}
 	}
 	return out
 }
 
+// inlineTasksHead starts the task list as a turn's context carried it before
+// it was a once block.
+const inlineTasksHead = "\n\nACTIVE TASKS — "
+
+// fileMemoryHeads is how the file memory starts in a turn's context
+// (persona.Context.FileMemoryContext, turnprompt's plainMemory), and
+// afterFileMemory what can stand right behind it there.
+var (
+	fileMemoryHeads = []string{"\n\nFILE-BASED MEMORY — ", "\n\nMEMORY — What you remember from earlier conversations:"}
+	afterFileMemory = []string{
+		"\n\nTHREAD ID - ", "\n\nPARENT THREAD — ", "\n\nTELEGRAM GROUPS — ", "\n\nACTIVE DISCORD CHANNELS — ",
+		"\n\nTELEGRAM GROUPS DIRECTORY:", "\n\n## Recent activity context", "\n\n## Relevant past activity (matched to your message)", "\n\n<",
+	}
+)
+
+// fileMemoryStands is turnContext.ts's: the last file memory the history
+// carries is this one, whole. An older copy does not count: a note changed
+// and changed back is what the model must hear again.
+func fileMemoryStands(fileMemory string, earlier []turnContext) bool {
+	at := slices.IndexFunc(fileMemoryHeads, func(h string) bool { return strings.HasPrefix(fileMemory, h) })
+	if at < 0 {
+		return false
+	}
+	for i := len(earlier) - 1; i >= 0; i-- {
+		_, said, has := strings.Cut(earlier[i].dynamic, fileMemoryHeads[at])
+		if !has {
+			continue
+		}
+		rest, same := strings.CutPrefix(fileMemoryHeads[at]+said, fileMemory)
+		return same && (rest == "" || slices.ContainsFunc(afterFileMemory, func(s string) bool { return strings.HasPrefix(rest, s) }))
+	}
+	return false
+}
+
 // placeTurnContexts is turnContext.ts's: the saved contexts go into the
 // earlier user messages (paired by order when the counts match), the current
-// one gets its saved context or the fresh one minus what an earlier turn
-// already carries, plus the once blocks it does not. ok=false: no user message or no id (Node's null).
+// one gets its saved context or the fresh one minus what the history already
+// says, plus the once blocks it does not. ok=false: no user message or no id (Node's null).
 func placeTurnContexts(msgs []ai.ModelMessage, userIDs []string, saved map[string]turnContext, fresh turnContext, fileMemory string, once []string) (ctx turnContext, isNew, ok bool) {
 	var users []int
 	for i := range msgs {
@@ -132,13 +172,8 @@ func placeTurnContexts(msgs []ai.ModelMessage, userIDs []string, saved map[strin
 		ctx = kept
 	} else {
 		memory, dynamic := fresh.memory, fresh.dynamic
-		if fileMemory != "" {
-			for _, c := range earlier {
-				if strings.Contains(c.dynamic, fileMemory) {
-					dynamic = strings.Replace(dynamic, fileMemory, "", 1)
-					break
-				}
-			}
+		if fileMemoryStands(fileMemory, earlier) {
+			dynamic = strings.Replace(dynamic, fileMemory, "", 1)
 		}
 		if memory != "" {
 			for _, c := range earlier {

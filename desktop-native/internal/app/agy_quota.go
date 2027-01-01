@@ -4,12 +4,10 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
-	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -72,59 +70,16 @@ func (a *App) agyQuotaBox(c *ui.Context, p *theme.Palette, st *provState, prov *
 	if !s.asked {
 		a.agyQuotaFetch(s)
 	}
-	brOaBox(c.Key("agy-quota"), p, false, 9.75, func() {
-		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, brOaClT("usageQuota", "Usage Quota")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-			rb := ui.ButtonBase(c.Key("refresh")).Size(22.75, 22.75).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-				Label(i18n.T("common.refresh", "Refresh")).Disabled(s.loading)
-			if rb.Hovered() && !s.loading {
-				rb.Background(rowHover(p))
-			}
-			if s.loading {
-				rb.Opacity(0.5)
-			}
-			rb.Children(func() {
-				if s.loading {
-					provSpinner(c, rb, brOaIRefreshCw, 11.375, p.Foreground)
-				} else {
-					ui.Icon(c, brOaIRefreshCw).Size(11.375, 11.375).TextColor(p.Foreground)
-				}
-			})
-			if rb.Clicked() {
-				a.agyQuotaFetch(s)
-			}
-		})
+	provQuotaGroup(c.Key("agy-quota"), p, s.loading, func() { a.agyQuotaFetch(s) }, func() {
+		for i, w := range s.windows {
+			provQuotaRow(c, p, fmt.Sprint("q", i), agyQuotaWindowLabel(w), w.ResetsAt, 100-max(0, min(100, w.Remaining)))
+		}
 		switch {
 		case len(s.windows) > 0:
-			ui.Column(c.Key("rows")).Gap(sgCardListGap).Children(func() {
-				for i, w := range s.windows {
-					used := 100 - max(0, min(100, w.Remaining))
-					ui.Column(c.Key(fmt.Sprint("q", i))).Gap(sgTight).Children(func() {
-						ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgIconX).Children(func() {
-							ui.Text(c, agyQuotaWindowLabel(w)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
-							ui.Row(c).Shrink(0).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-								ui.Text(c, brOaClT("left", "{{pct}} left", "pct", brOaPct(w.Remaining))).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground)
-								if w.ResetsAt != "" {
-									ui.Text(c, brOaClT("resetsAt", "resets {{time}}", "time", brOaResetTime(w.ResetsAt, time.Now()))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-								}
-							})
-						})
-						frac := float32(1 - used/100) // filled to what is left, as the label reads
-						ui.Row(c).Height(6.5).Radius(999).Background(p.Primary.Alpha(0.2)).Clip().Children(func() {
-							ui.Box(c).Height(6.5).Grow(frac).Background(brOaQuotaColor(used))
-							ui.Box(c).Height(6.5).Grow(1 - frac)
-						})
-					})
-				}
-			})
 		case s.loading:
-			r := ui.Row(c.Key("qload")).Padding(sgIconX, 0).Gap(sgIconX).AlignItems(ui.Center)
-			r.Children(func() {
-				provSpinner(c, r, brOaILoaderCircle, 13, p.MutedForeground)
-				ui.Text(c, brOaClT("loadingQuota", "Loading quota...")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-			})
+			sLoadingRow(c.Key("qload"), p)
 		default:
-			ui.Text(c.Key("qfail"), brOaClT("agyQuotaFailed", "Couldn't read agy usage.")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Padding(sgTextY, 0).Wrap()
+			sEmptyRow(c.Key("qfail"), p, brOaClT("agyQuotaFailed", "Couldn’t read agy’s usage. Sign in to agy, then refresh."), "")
 		}
 	})
 }

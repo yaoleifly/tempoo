@@ -188,39 +188,70 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 				info, home = st.Settings, st.Home
 			}
 			a.hdcHeader(c, p, sel, ps, restart, chatCapable, current, info, home)
-			// Other chats opened beside this one share the area under the
-			// header (hdc_split.go), as Alma's threads do.
-			a.hdcSplitHost(c, p, sel, func() {
-				// Chat and screen hand over with a quick crossfade (AnimatePresence
-				// mode="wait": 0.08s out, then 0.18s in); moving between panes
-				// does not animate.
-				body := ui.Column(c.Key("hdc-body")).Grow(1).MinWidth(0).MinHeight(0).FillWidth()
-				var o float32 = 1
-				if ps.shown != current {
-					o = body.AnimateWith(hdcModeFadeK{}, 0, 80*time.Millisecond, hdcEaseOut)
-					if body.Settled(hdcModeFadeK{}) {
-						ps.shown = current
+			renderAgentBody := func() {
+				if qq2006On() {
+					lead := hdcSubtitle(pane)
+					if lead == "" {
+						lead = pane.ConversationTitle()
 					}
-				} else {
-					o = body.AnimateWith(hdcModeFadeK{}, 1, 180*time.Millisecond, hdcEaseOut)
+					a.qq2006ChatBanner(c, p, pane.ID, lead, "", pane.AgentStatus == string(herdr.StatusBlocked))
 				}
-				body.Opacity(o)
-				a.n3bTakePaneFocus(c, ps, tp, pane.ID, current) // n3b: a sidebar pick
-				body.Children(func() {
-					if ps.shown == "chat" {
-						ps.screenFocused = ""
-						a.hdcChatView(c.Key("hdc-chat-"+pane.ID), p, s, ps, restart)
-					} else {
-						// PaneView passes autoFocus to the screen: picking Terminal, or
-						// a pane opening on it, puts the typing there at once.
-						if ps.screenFocused != pane.ID {
-							ps.screenFocused = pane.ID
-							a.hdtScreenFor(tp).focusReq = true
+				// Other chats opened beside this one share the area under the
+				// header (hdc_split.go), as Alma's threads do.
+				a.hdcSplitHost(c, p, sel, func() {
+					// Chat and screen hand over with a quick crossfade (AnimatePresence
+					// mode="wait": 0.08s out, then 0.18s in); moving between panes
+					// does not animate.
+					body := ui.Column(c.Key("hdc-body")).Grow(1).MinWidth(0).MinHeight(0).FillWidth()
+					var o float32 = 1
+					if ps.shown != current {
+						o = body.AnimateWith(hdcModeFadeK{}, 0, 80*time.Millisecond, hdcEaseOut)
+						if body.Settled(hdcModeFadeK{}) {
+							ps.shown = current
 						}
-						a.hdtScreen(c.Key("hdc-screen-"+pane.ID), p, tp)
+					} else {
+						o = body.AnimateWith(hdcModeFadeK{}, 1, 180*time.Millisecond, hdcEaseOut)
 					}
+					body.Opacity(o)
+					a.n3bTakePaneFocus(c, ps, tp, pane.ID, current) // n3b: a sidebar pick
+					body.Children(func() {
+						if ps.shown == "chat" {
+							ps.screenFocused = ""
+							a.hdcChatView(c.Key("hdc-chat-"+pane.ID), p, s, ps, restart)
+						} else {
+							// PaneView passes autoFocus to the screen: picking Terminal, or
+							// a pane opening on it, puts the typing there at once.
+							if ps.screenFocused != pane.ID {
+								ps.screenFocused = pane.ID
+								a.hdtScreenFor(tp).focusReq = true
+							}
+							a.hdtScreen(c.Key("hdc-screen-"+pane.ID), p, tp)
+						}
+					})
 				})
-			})
+			}
+			if qq2006On() {
+				badge := hdcSubtitle(pane)
+				alert := pane.AgentStatus == string(herdr.StatusBlocked)
+				if alert {
+					badge = i18n.T("qq2006.badgeWaiting", "Waiting for reply!")
+				} else if pane.AgentStatus == string(herdr.StatusWorking) {
+					badge = i18n.T("qq2006.badgeTyping", "Typing…")
+				}
+				a.qq2006ChatWindow(c, p, qq2006WinOpts{
+					key:        "hd-" + pane.ID,
+					seed:       pane.ID,
+					title:      pane.ConversationTitle(),
+					badge:      badge,
+					badgeAlert: alert,
+					focused:    true,
+					onMin:      func() { a.sidebarShown = !a.sidebarShown },
+					onMax:      func() { a.sidebarShown = !a.sidebarShown },
+					onClose:    func() { a.navigate("/agents") },
+				}, renderAgentBody)
+			} else {
+				renderAgentBody()
+			}
 		})
 		// The docked simulator sits right of the pane column (PaneView).
 		a.hdtSimulatorDock(c.Key("hdc-dock"), p, tp)
@@ -264,6 +295,52 @@ func hdcStatusLabel(status string) string {
 		return i18n.T("herdr.status.idle", "Idle")
 	}
 	return i18n.T("herdr.status.unknown", "—")
+}
+
+// hdcPaneAgent returns the effective agent kind for a Herdr pane's mark:
+// the active/session agent (preserving omp over pi), falling back to a
+// disconnected session's agent. Returns "" for plain shells.
+func hdcPaneAgent(pane herdr.ChatPane) string {
+	if a := herdr.SlashAgent(pane.Agent, pane.SessionAgent); a != "" {
+		return a
+	}
+	if pane.Disconnected != nil && pane.Disconnected.Agent != "" {
+		return pane.Disconnected.Agent
+	}
+	return ""
+}
+
+// hdcHeaderAgentMark renders the current agent's brand mark right before the
+// conversation title in a Herdr pane header. Plain shells and unknown agents
+// render nothing so no blank gap appears after "/".
+func hdcHeaderAgentMark(c *ui.Context, p *theme.Palette, pane herdr.ChatPane) ui.Element {
+	agent := hdcPaneAgent(pane)
+	if !hdsHasAgentMark(agent) {
+		return ui.Element{}
+	}
+	return hdsAgentMark(c.Key("hdc-agent-mark"), p, agent, false, false).MarginEnd(-1.5)
+}
+
+// hdcHeaderSpaceW is what the project's mark takes of the title's row: the
+// mark, its gap and its margin.
+const hdcHeaderSpaceW = hdsRowMarkW + 6.5 - 1.5
+
+// hdcHeaderSpace starts a herdr header's title: the project's mark as its
+// rows in the sidebar wear it (its logo, else its letter), its name and "/".
+// It tells whether there was a mark; a space no longer there has none.
+func (a *App) hdcHeaderSpace(c *ui.Context, p *theme.Palette, sel hdsSel, id, name string) bool {
+	var l hdsWsLook
+	if sel.Store != nil && id != "" {
+		a.hdsPollWsIcons(sel) // the sidebar may be on another computer
+		l = a.hdsWsLookOf(sel, id)
+	}
+	marked := l.img != nil || l.letter != ""
+	if marked {
+		hdsWsMark(c.Key("hdc-space-mark"), p, l, hdsRowMarkW, 1).MarginEnd(-1.5)
+	}
+	ui.Text(c, name).FontSize(13).LineHeight(16.25 / 13).TextColor(p.MutedForeground).Shrink(0).SingleLine()
+	ui.Text(c, "/").FontSize(12).TextColor(p.MutedForeground.Alpha(.5)).Shrink(0)
+	return marked
 }
 
 func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPaneSt, restart *hdcRestart, chatCapable bool, current string, info *herdr.AgentSettings, home string) {
@@ -311,9 +388,15 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 		title := func() {
 			ui.Row(c).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(6.5).Children(func() {
 				if pane.WorkspaceLabel != "" && !onBoard {
-					ui.Text(c, pane.WorkspaceLabel).FontSize(13).LineHeight(16.25 / 13).TextColor(p.MutedForeground).Shrink(0).SingleLine()
-					ui.Text(c, "/").FontSize(12).TextColor(p.MutedForeground.Alpha(.5)).Shrink(0)
+					on := a.hdsOnHost(a.hdsSelected(), sel.HostID)
+					if on.Host == nil || on.Host.ID != sel.HostID {
+						on = hdsSel{} // another computer's space can have the same id
+					}
+					if a.hdcHeaderSpace(c, p, on, pane.WorkspaceID, pane.WorkspaceLabel) {
+						fixedW += hdcHeaderSpaceW // the title keeps its least beside it
+					}
 				}
+				hdcHeaderAgentMark(c, p, pane)
 				ui.Text(c, pane.ConversationTitle()).FontSize(13).LineHeight(16.25 / 13).FontWeight(500).TextColor(p.Foreground).
 					SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 				if pane.CanRestart() {

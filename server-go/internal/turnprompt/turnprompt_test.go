@@ -426,6 +426,35 @@ func TestChristmasOnlyWhereAStockingIsDrawn(t *testing.T) {
 	}
 }
 
+// `alma://` links open in Alma only, and the rules of most channels forbid
+// Markdown links: a chat a channel answers in is not told to write either.
+func TestNoDeepLinksInAChannelsChat(t *testing.T) {
+	db := routetest.DB(t, schema)
+	for _, q := range []string{
+		`CREATE TABLE IF NOT EXISTS channel_mappings (thread_id TEXT)`,
+		`INSERT INTO channel_mappings (thread_id) VALUES ('tg')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := &Bridge{DB: func() *sql.DB { return db }, Home: func() string { return t.TempDir() },
+		Persona: func(persona.Request) (*persona.Context, error) { return &persona.Context{OwnerName: "Ann"}, nil }}
+	for thread, want := range map[string]bool{"plain": true, "tg": false} {
+		f, err := b.Gather(Request{ThreadID: thread})
+		if err != nil {
+			t.Fatal(thread, err)
+		}
+		sp := Assemble(f).SystemPrompt
+		if got := strings.Contains(sp, "alma://thread/") || strings.Contains(sp, "WEB LINKS"); got != want {
+			t.Errorf("%s: links %v, want %v", thread, got, want)
+		}
+		if !strings.Contains(sp, "SKILLS FIRST") || !strings.Contains(sp, "<notification_protocol>") {
+			t.Errorf("%s: lost its neighbours", thread)
+		}
+	}
+}
+
 // A bot's DM whose send stayed in Node (a plugin with hooks is on) asked for
 // the prompt with no bot in it and answered as Alma, with Alma's SOUL.md and
 // memory. The bridge now finds the thread's bot itself (Discord: 命定之诗).

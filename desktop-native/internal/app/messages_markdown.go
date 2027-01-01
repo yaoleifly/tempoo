@@ -1,9 +1,10 @@
 package app
 
 // The assistant's prose, set as a calm article rather than a dashboard:
-// 15px text at 1.7 in a softened ink, headings that bind to what follows
-// them, code and tables without frames, one hue for keywords, one for
-// strings, and the table's copy/download floating on hover.
+// 14px text on 23px lines in a softened ink, headings that bind to what
+// follows them, list text in one column beside its markers, code and
+// tables without frames, one hue for keywords, one for strings, and the
+// table's copy/download floating on hover.
 
 import (
 	"encoding/csv"
@@ -23,64 +24,75 @@ import (
 
 var msgIcDownload = lucide(`<path d="M12 15V3"></path><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m7 10 5 5 5-5"></path>`)
 
-// The reply's type and rhythm: 15px (Font Size zooms the window) at 1.7;
-// blocks .85em apart; a heading 1.7em below what comes before it and .4em
-// above its text; a rule 1.6em clear.
+// The reply's type and rhythm, in ems of its 14px (Font Size zooms the
+// window). Every line is a whole number of pixels, so that on a screen of
+// one pixel a point the lines of a paragraph stand evenly: text on 23px,
+// code on 20. Blocks are 12px apart (chatBlock), a rule too; a heading is
+// 20px below what comes before it and 8px above its text.
 const (
-	msgProseSize       = 15
-	msgProseLine       = 1.7
-	msgProseBlockGap   = .85
-	msgProseHeadTop    = 1.7
-	msgProseHeadBottom = .4
-	msgProseRuleGap    = 1.6
+	msgProseSize       = 14
+	msgProseLine       = 23. / msgProseSize
+	msgProseBlockGap   = float32(chatBlock) / msgProseSize
+	msgProseHeadTop    = 20. / msgProseSize
+	msgProseHeadBottom = 8. / msgProseSize
+	msgProseRuleGap    = msgProseBlockGap
+	msgProseListIndent = 20. / msgProseSize
+	msgProseItemGap    = 4. / msgProseSize
 	msgProseCodeSize   = 13 // a code block's code, at msgProseCodeLine
-	msgProseCodeLine   = 1.6
+	msgProseCodeLine   = 20. / msgProseCodeSize
 )
+
+// msgProseHeads are the sizes and line heights of headings 1 to 6, px.
+var msgProseHeads = [6][2]float32{{20, 27}, {18, 25}, {16, 23}, {14, 21}, {14, 21}, {14, 21}}
+
+// msgHangingLists sets th's lists with their markers beside the text
+// rather than in it: a wrapped line starts under the text above it, not
+// under the number.
+func msgHangingLists(th *markdown.Theme) {
+	th.InsideMarkers, th.DiscBullets = false, true
+	th.ListIndent, th.ItemSpacing = msgProseListIndent, msgProseItemGap
+}
 
 // msgProseTheme turns th (a copy of a.md's) into the chat prose look.
 func msgProseTheme(th *markdown.Theme, p *theme.Palette) {
-	// a.md's list room is in ems of its 13px text: keep it in pixels.
-	k := th.FontSize / msgProseSize
-	th.ListPadding *= k
-	th.NestedListIndent *= k
-	th.NestedListSpacing *= k
 	th.FontSize, th.LineHeight = msgProseSize, msgProseLine
 	th.CodeLineHeight = msgProseCodeLine
 	th.CodeBlockPadding = 14. / msgProseSize // w5_codeblock.go adds 2px at the sides
 	// Ink: running text a step softer than the page's foreground, so a
 	// screenful of it does not glare; headings, strong text and table
 	// headers keep the full colour (strong at 600).
-	th.Text, th.Strong, th.StrongWeight = p.Foreground.Alpha(.86), p.Foreground, 600
-	th.Marker = p.MutedForeground
-	th.ListItemPadding = .15 // .3em between a list's items
-	sizes := [6]float32{1.3, 1.15, 1.05, 1.05, 1.05, 1.05}
-	for i := range th.Headings {
-		th.Headings[i] = markdown.HeadingStyle{Size: sizes[i], Weight: 600, Color: p.Foreground, Top: msgProseHeadTop, Bottom: msgProseHeadBottom, LineHeight: 1.35}
+	th.Text, th.Strong, th.StrongWeight = p.Foreground.Alpha(.9), p.Foreground, 600
+	// Numbers and discs are the text's own ink.
+	th.Marker = th.Text
+	msgHangingLists(th)
+	for i, h := range msgProseHeads {
+		th.Headings[i] = markdown.HeadingStyle{Size: h[0] / msgProseSize, Weight: 600, Color: p.Foreground, Top: msgProseHeadTop, Bottom: msgProseHeadBottom, LineHeight: h[1] / h[0]}
 	}
 	th.BlockSpacing = msgProseBlockGap
 	th.FigureSpacing = 0
 	th.Rule, th.RuleSpacing = p.Border.Alpha(.6), msgProseRuleGap
-	// Inline code is a tinted word: mono at .88em in 90% ink over the
-	// code wash, 3.5px across, 4px corners.
+	// Inline code is a tinted word: mono at 12px in 90% ink over the
+	// code wash, 4px across, 4px corners.
 	bg, fg := fb1InlineCode(p, p.Foreground.Alpha(.9))
-	fb1CodePill(th, bg, fg, msgProseSize*.88, 3.5, 1, 4)
-	// The table: sized to its content, no frame, no fills, no column
-	// lines; 13px muted headers over one hairline, body rows apart by a
-	// fainter one, cells 10px across and 8px down at 14px.
-	th.TableFill, th.TableFit, th.TableNoFrame, th.TableNoColumnLines = false, true, true, true
+	fb1CodePill(th, bg, fg, 12, 4, 1, 4)
+	// The table: as wide as the text around it and flush with its sides,
+	// no frame, no fills, no column lines; headers in full ink over one
+	// hairline, body rows apart by a fainter one, cells 12px across and
+	// 7px down.
+	th.TableFill, th.TableFit, th.TableFlush, th.TableNoFrame, th.TableNoColumnLines = true, false, true, true, true
 	th.TableBorder, th.TableHeaderRule = p.Border.Alpha(.5), p.Border
 	// No header fill: a zero colour falls back to the default tint, a clear one paints nothing.
 	th.TableHeader, th.TableBody = p.Background.Alpha(0), ui.Color{}
-	th.TableHeaderText, th.TableHeaderSize = p.MutedForeground, 13./msgProseSize
-	th.TableCellPadding = [2]float32{10. / msgProseSize, 8. / msgProseSize}
-	th.TableFontSize = 14. / msgProseSize
-	th.TableLineHeight = 1.55
+	th.TableHeaderText, th.TableHeaderSize = p.Foreground, 0
+	th.TableCellPadding = [2]float32{12. / msgProseSize, 7. / msgProseSize}
+	th.TableFontSize = 1
+	th.TableLineHeight = 21. / msgProseSize
 	th.TableMaxColumn = 30
-	// A quote: a 2px faint bar and muted text, upright (italic CJK is
-	// ugly). Links: font-medium text-primary.
-	th.QuoteBar, th.QuoteBarWidth, th.QuoteText = p.MutedForeground.Alpha(.25), 2, p.MutedForeground
+	// A quote: a 2px bar beside the reply's own ink, upright (italic CJK
+	// is ugly). Links: font-medium text-primary.
+	th.QuoteBar, th.QuoteBarWidth, th.QuoteText = p.MutedForeground.Alpha(.35), 2, th.Text
 	th.QuoteItalic = false
-	th.QuotePadding = 14. / msgProseSize
+	th.QuotePadding = 13. / msgProseSize
 	th.Link, th.LinkWeight = p.Primary, 500
 	th.CodeColors = msgCodeColors(th.CodeColors, p.Dark)
 }

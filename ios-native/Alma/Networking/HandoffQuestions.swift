@@ -71,6 +71,8 @@ enum HandoffEvent: Sendable {
     case connected
     case show(JSONValue)
     case resolved(requestId: String)
+    /// A chat's permission mode changed (ToolModes).
+    case mode(threadId: String, mode: String)
 }
 
 /// Long-lived subscription to the Mac's pending questions (or tool
@@ -145,6 +147,8 @@ actor HandoffSocket {
                         if let r = json["request"] { publish(.show(r)) }
                     case "resolved":
                         if let rid = json["decision"]?["requestId"]?.string { publish(.resolved(requestId: rid)) }
+                    case "mode":
+                        if let id = json["threadId"]?.string, let mode = json["mode"]?.string { publish(.mode(threadId: id, mode: mode)) }
                     default:
                         break
                     }
